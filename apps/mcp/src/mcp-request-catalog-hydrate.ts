@@ -75,6 +75,24 @@ export async function hydrateMcpRequestCatalog({
 		);
 	}
 
+	// Aggregate app hydration leaves the tedi config unchanged, so the
+	// caller's own tedi lookup runs beside it rather than after it. A call that
+	// mounts no aggregate tedi does not need it.
+	const configuredTediEntries = multiOrgResource
+		? undefined
+		: (preparedAppData?.metadata?.mcpConfig?.aggregateTedis as
+				| AggregateTediEntry[]
+				| undefined);
+	const configuredTedis =
+		aggregateNamespaces?.size === 0 && requestedToolName !== "code"
+			? Promise.resolve(configuredTediEntries)
+			: withSelfTediSkills({
+					entries: configuredTediEntries,
+					caller: callerIdentity,
+					organizationId: resolvedApp.app.organizationId,
+					env,
+					ctx,
+				});
 	const aggregate = await hydrateRequestAggregateApps({
 		cachedData: preparedAppData,
 		resolvedApp,
@@ -93,16 +111,7 @@ export async function hydrateMcpRequestCatalog({
 	if (aggregate instanceof Response) return aggregate;
 	let { cachedData, codeModeCatalogComplete } = aggregate;
 
-	const configuredAggregateTedis = await withSelfTediSkills({
-		entries: multiOrgResource
-			? undefined
-			: (cachedData?.metadata?.mcpConfig?.aggregateTedis as
-					| AggregateTediEntry[]
-					| undefined),
-		caller: callerIdentity,
-		organizationId: resolvedApp.app.organizationId,
-		env,
-	});
+	const configuredAggregateTedis = await configuredTedis;
 	const aggregateTedis = filterAggregateTedisForCodeNamespaces(
 		configuredAggregateTedis,
 		aggregateNamespaces,

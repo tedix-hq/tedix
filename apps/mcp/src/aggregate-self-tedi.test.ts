@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { resolveDefaultCallableTedis } from "./aggregate-default-tedis";
 import { withSelfTediSkills } from "./aggregate-self-tedi";
+import {
+	PRE_TOOL_DEADLINE_MS,
+	requestPhaseTimings,
+	withPreToolDeadline,
+} from "./mcp/phase-timings";
 import { directlyCalledCodeModeNamespaces } from "./mcp/code-mode-namespaces";
 import { UPSTREAM_ATTEMPT_TIMEOUT_MS } from "./upstream";
 
@@ -68,6 +73,64 @@ describe("self skill namespace", () => {
 				expect(withSelfTediSkills(args)).resolves.toBe(args.entries),
 				vi.advanceTimersByTimeAsync(UPSTREAM_ATTEMPT_TIMEOUT_MS),
 			]);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("starts the tool before the pre-tool deadline while a cold self lookup waits, and reuses its late answer", async () => {
+		vi.useFakeTimers();
+		try {
+			const args = {
+				...input(),
+				caller: { ...input().caller, tediId: "tedi-cold" },
+			};
+			const coldTedi = { ...tedi, id: "tedi-cold", slug: "cold" };
+			// 19 Dec 2026: the lookup waited 2.4 s for a database connection,
+			// after authentication and a 1.1 s cold aggregate surface read.
+			get.mockImplementationOnce(
+				() =>
+					new Promise((resolve) => setTimeout(() => resolve(coldTedi), 2_400)),
+			);
+			const call = async () => {
+				const pending: Promise<unknown>[] = [];
+				const ctx = {
+					waitUntil: (task: Promise<unknown>) => pending.push(task),
+				} as unknown as ExecutionContext;
+				let entries: unknown;
+				const response = await withPreToolDeadline(
+					ctx,
+					async () => {
+						// Authentication spent the first 1.5 s.
+						await new Promise((resolve) => setTimeout(resolve, 1_500));
+						const self = withSelfTediSkills({ ...args, ctx });
+						await new Promise((resolve) => setTimeout(resolve, 1_100));
+						entries = await self;
+						return requestPhaseTimings(ctx).reachTool()
+							? new Response("tool")
+							: new Response("late", { status: 500 });
+					},
+					() => new Response("refused", { status: 503 }),
+				);
+				return { response, entries, pending };
+			};
+
+			const cold = call();
+			await vi.advanceTimersByTimeAsync(PRE_TOOL_DEADLINE_MS);
+			const first = await cold;
+			expect(first.response.status).toBe(200);
+			expect(first.entries).toBe(args.entries);
+			await Promise.all(first.pending);
+
+			const warmCall = call();
+			await vi.advanceTimersByTimeAsync(2_600);
+			const warm = await warmCall;
+			expect(warm.response.status).toBe(200);
+			expect(warm.entries).toEqual([
+				...args.entries,
+				expect.objectContaining({ slug: "cold", selfSkillsOnly: true }),
+			]);
+			expect(get).toHaveBeenCalledOnce();
 		} finally {
 			vi.useRealTimers();
 		}
