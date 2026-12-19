@@ -19,7 +19,7 @@ import {
 	workspaceFeedLedger as d1WorkspaceFeedLedger,
 } from "../../schema/workspace-feed";
 
-const APPEND_ATTEMPTS = 5;
+const APPEND_ATTEMPTS = 64;
 
 function toEvent(row: WorkspaceFeedLedgerRow): WorkspaceChangeEvent {
 	return {
@@ -38,66 +38,54 @@ function toEvent(row: WorkspaceFeedLedgerRow): WorkspaceChangeEvent {
 
 /**
  * Append one change and allocate its `seq`. D1 has no transactions, so the
- * next sequence is read, then inserted under the `(workspace_id, seq)`
- * unique index; a concurrent writer that took the same number makes the
- * insert fail and the append retries with a fresh read.
+ * next sequence is computed and inserted in one statement. A concurrent writer
+ * that took the same number makes the insert a no-op (`ON CONFLICT DO
+ * NOTHING`) instead of a unique-key error, and the append retries. Every
+ * round commits at least one contender, so the attempt budget covers a burst
+ * of that many concurrent appends to one workspace.
  */
 export async function appendWorkspaceFeedLedger(
 	db: DbQueryClient,
 	input: WorkspaceChangeInput,
 ): Promise<WorkspaceChangeEvent> {
 	const workspaceFeedLedger = coreTable(db, d1WorkspaceFeedLedger);
-	let lastError: unknown;
+	const summary = input.summary ?? {};
+	const nextSeq = sql`COALESCE(MAX(${workspaceFeedLedger.seq}), 0) + 1`;
 	for (let attempt = 0; attempt < APPEND_ATTEMPTS; attempt += 1) {
-		const seq = (await lastWorkspaceFeedLedgerSeq(db, input)) + 1;
-		const summary = input.summary ?? {};
-		try {
-			const [row] = await db
-				.insert(workspaceFeedLedger)
-				.values({
-					id: `${input.workspaceId}:${seq}`,
-					organizationId: input.organizationId,
-					workspaceId: input.workspaceId,
-					seq,
-					kind: input.kind,
-					entityId: input.id,
-					revision: input.revision,
-					actorKind: input.actor.kind,
-					actorId: input.actor.id,
-					changeRecordId: input.changeRecordId,
-					summary: JSON.stringify(summary),
-					at: input.at,
-				})
-				.returning();
-			if (row) return toEvent(row);
-		} catch (error) {
-			lastError = error;
-		}
+		const [row] = (await db.all(sql`
+			INSERT INTO ${workspaceFeedLedger} (
+				id, organization_id, workspace_id, seq, kind, entity_id, revision,
+				actor_kind, actor_id, change_record_id, summary, at
+			)
+			SELECT
+				CAST(${input.workspaceId} AS TEXT) || ':' || CAST(${nextSeq} AS TEXT),
+				CAST(${input.organizationId} AS TEXT), CAST(${input.workspaceId} AS TEXT),
+				${nextSeq}, CAST(${input.kind} AS TEXT), CAST(${input.id} AS TEXT),
+				CAST(${input.revision} AS INTEGER), CAST(${input.actor.kind} AS TEXT),
+				CAST(${input.actor.id} AS TEXT), CAST(${input.changeRecordId} AS TEXT),
+				CAST(${JSON.stringify(summary)} AS TEXT), CAST(${input.at} AS TEXT)
+			FROM ${workspaceFeedLedger}
+			WHERE ${workspaceFeedLedger.workspaceId} = ${input.workspaceId}
+			ON CONFLICT DO NOTHING
+			RETURNING seq
+		`)) as Array<{ seq: number | string }>;
+		if (row)
+			return {
+				workspaceId: input.workspaceId,
+				organizationId: input.organizationId,
+				kind: input.kind,
+				id: input.id,
+				revision: input.revision,
+				actor: { kind: input.actor.kind, id: input.actor.id },
+				changeRecordId: input.changeRecordId,
+				at: input.at,
+				seq: Number(row.seq),
+				summary,
+			};
 	}
 	throw new Error(
-		`WORKSPACE_FEED_APPEND_CONFLICT: could not allocate a sequence for workspace ${input.workspaceId}: ${
-			lastError instanceof Error ? lastError.message : String(lastError)
-		}`,
+		`WORKSPACE_FEED_APPEND_CONFLICT: could not allocate a sequence for workspace ${input.workspaceId} after ${APPEND_ATTEMPTS} attempts`,
 	);
-}
-
-async function lastWorkspaceFeedLedgerSeq(
-	db: DbQueryClient,
-	scope: Pick<WorkspaceChangeInput, "organizationId" | "workspaceId">,
-): Promise<number> {
-	const workspaceFeedLedger = coreTable(db, d1WorkspaceFeedLedger);
-	const [row] = await db
-		.select({
-			lastSeq: sql<number>`COALESCE(MAX(${workspaceFeedLedger.seq}), 0)`,
-		})
-		.from(workspaceFeedLedger)
-		.where(
-			and(
-				eq(workspaceFeedLedger.organizationId, scope.organizationId),
-				eq(workspaceFeedLedger.workspaceId, scope.workspaceId),
-			),
-		);
-	return Number(row?.lastSeq ?? 0);
 }
 
 export async function listWorkspaceFeedLedger(

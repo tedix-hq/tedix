@@ -262,6 +262,29 @@ for (const store of ["d1", "postgres"] as const) {
 				},
 			});
 		});
+
+		it("gives concurrent appends distinct contiguous sequences", async () => {
+			const db = await fixture();
+			// A separate MAX(seq) read before the insert let every caller read
+			// the same number, failing on workspace_feed_ledger_pkey (23505).
+			const appended = await Promise.all(
+				Array.from({ length: 12 }, (_, i) =>
+					appendWorkspaceFeedLedger(db, event(i + 1, { revision: i + 1 })),
+				),
+			);
+			expect(appended.map((row) => row.seq).sort((a, b) => a - b)).toEqual(
+				Array.from({ length: 12 }, (_, i) => i + 1),
+			);
+			expect(
+				(await listWorkspaceFeedLedger(db, { ...scope, fromSeq: 1 })).map(
+					(row) => [row.seq, row.revision],
+				),
+			).toEqual(
+				appended
+					.map((row) => [row.seq, row.revision])
+					.sort(([a], [b]) => (a as number) - (b as number)),
+			);
+		});
 	});
 
 	describe(`activity coverage: ${store}`, () => {
