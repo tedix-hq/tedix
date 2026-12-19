@@ -116,7 +116,8 @@ export function createSheetGridPaint(ctx: GridPaintContext) {
 	/**
 	 * Fit columns to what their cells show, each in its own font: the column
 	 * double-clicked, or every selected whole column when it is one of them.
-	 * The heading does not count; a filter heading leaves room for its button.
+	 * The heading and rows a filter hides do not count; a filter heading
+	 * leaves room for its button.
 	 */
 	function fitColumn(col: number) {
 		if (!editable() || !state.draft) return;
@@ -145,6 +146,7 @@ export function createSheetGridPaint(ctx: GridPaintContext) {
 		const sizes = columns.map((column) => {
 			let widest = 0;
 			for (const [row, line] of s.rows.entries()) {
+				if (state.hiddenRows.has(row)) continue;
 				const cell = line?.[column];
 				if (!cell) continue;
 				const shown = formatWorkbookNumber(cell, state.draft!.workbook);
