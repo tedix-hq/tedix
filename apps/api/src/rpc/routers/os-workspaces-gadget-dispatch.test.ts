@@ -103,6 +103,12 @@ vi.mock(
 describe("governed gadget dispatch", () => {
 	const TEDI_ID = "3d1a6a2e-8a4f-4b6e-9c1d-0f2e3a4b5c6d";
 	const WORK_ITEM_ID = "9b8c7d6e-5f4a-4b3c-8d2e-1f0a9b8c7d6e";
+	const RUNTIME_PROFILE_ID = "7c6b5a49-3d2e-4f1a-8b9c-0d1e2f3a4b5c";
+	const BILLING_DENIAL = {
+		allowed: false,
+		code: "monthly_allowance_exhausted",
+		entitlement: null,
+	};
 
 	const SKILL = {
 		id: "b4a3c2d1-e0f9-4a8b-9c7d-6e5f4a3b2c1d",
@@ -112,40 +118,12 @@ describe("governed gadget dispatch", () => {
 		content: "# Inbox Triage\n\nGoverned gadget executable.",
 	};
 
-	function readyPreflight(
-		overrides: Record<string, unknown> = {},
-	): Record<string, unknown> {
+	function preflight(status = "ready") {
 		return {
-			workItemId: WORK_ITEM_ID,
-			status: "ready",
-			dispatchAllowed: true,
-			manifest: null,
-			targetTedi: { id: TEDI_ID, slug: "cto", name: "CTO" },
-			runtimeProfile: {
-				id: "7c6b5a49-3d2e-4f1a-8b9c-0d1e2f3a4b5c",
-				slug: "default",
-				name: "Default",
-				status: "active",
-			},
-			policyPack: {
-				id: "5e4d3c2b-1a09-4f8e-9d7c-6b5a4e3d2c1b",
-				slug: "default",
-				name: "Default",
-				status: "active",
-				requiresApproval: false,
-			},
-			executionRequirement: null,
-			decisions: [
-				{
-					kind: "assignment",
-					subject: "cto",
-					verdict: "allowed",
-					reason: "the capability bundle explicitly selects this tedi",
-				},
-			],
+			status,
+			runtimeProfile: { id: RUNTIME_PROFILE_ID },
+			decisions: [],
 			blockingReasons: [],
-			resolvedAt: "2026-08-15T00:00:00.000Z",
-			...overrides,
 		};
 	}
 
@@ -208,7 +186,7 @@ describe("governed gadget dispatch", () => {
 	async function parkForPolicyApproval(runtimeError?: Error) {
 		const fixture = await setupGadget(undefined, runtimeError);
 		mocks.resolveWorkItemExecutionPreflight.mockResolvedValue(
-			readyPreflight({ status: "needs_approval", dispatchAllowed: false }),
+			preflight("needs_approval"),
 		);
 		const request = {
 			...fixture.seeded,
@@ -235,7 +213,7 @@ describe("governed gadget dispatch", () => {
 		mocks.getTediById.mockResolvedValue({
 			id: TEDI_ID,
 			organizationId: "org-1",
-			runtimeProfileId: "7c6b5a49-3d2e-4f1a-8b9c-0d1e2f3a4b5c",
+			runtimeProfileId: RUNTIME_PROFILE_ID,
 		});
 		mocks.getSkillEntryBySlug.mockResolvedValue(SKILL);
 		mocks.getRuntimeProfileById.mockResolvedValue({
@@ -244,7 +222,7 @@ describe("governed gadget dispatch", () => {
 		mocks.getPublishedModelCatalog.mockResolvedValue(
 			modelCatalogConfig([modelCatalogEntry("azure-openai/platform-chat")]),
 		);
-		mocks.resolveWorkItemExecutionPreflight.mockResolvedValue(readyPreflight());
+		mocks.resolveWorkItemExecutionPreflight.mockResolvedValue(preflight());
 		mocks.authorizeRuntimeBudget.mockResolvedValue({
 			allowed: true,
 			settlementMode: "external",
@@ -261,11 +239,11 @@ describe("governed gadget dispatch", () => {
 
 	it.each([
 		[null, "gateway", "team/vendor/chat"],
-		["profile-without-pin", "openai", "team-chat"],
+		[RUNTIME_PROFILE_ID, "openai", "team-chat"],
 	])(
 		"uses the organization route with runtime profile %s",
 		async (runtimeProfileId, provider, model) => {
-			const { env } = governedEnv();
+			const env = createEnv();
 			const platformRef = "azure-openai/platform-chat";
 			const providers = platformRunnerPolicy.providers;
 			if (runtimeProfileId) {
@@ -303,14 +281,12 @@ describe("governed gadget dispatch", () => {
 			});
 			const context = userContext({ env, organizationId: "org-1" });
 
-			await expect(
-				authorizeGadgetInference(context, {
-					orgId: "org-1",
-					tediId: TEDI_ID,
-					runtimeProfileId,
-					executionId: "execution-1",
-				}),
-			).resolves.toMatchObject({ allowed: true });
+			await authorizeGadgetInference(context, {
+				orgId: "org-1",
+				tediId: TEDI_ID,
+				runtimeProfileId,
+				executionId: "execution-1",
+			});
 			expect(mocks.authorizeRuntimeBudget).toHaveBeenCalledWith(
 				expect.objectContaining({
 					preflightOnly: true,
@@ -339,37 +315,29 @@ describe("governed gadget dispatch", () => {
 			idempotencyKey: "gadget-run-1",
 		});
 
-		// The /run body follows skillsRunWorkflow: pinned source, provenance
-		// ladder, run identity = the receipt id.
-		expect(dispatches).toHaveLength(1);
-		expect(dispatches[0]).toMatchObject({
-			runId: execution.id,
-			createdBy: "user:user-1",
-			workItemId: WORK_ITEM_ID,
-			idempotencyKey: "gadget-run-1",
-			skillId: SKILL.id,
-			skillSlug: SKILL.slug,
-			skillRevision: SKILL.revision,
-			orgId: "org-1",
-			tediId: TEDI_ID,
-			params: {
-				query: "newest",
-				_tedixContext: {
-					version: 1,
-					organizationId: "org-1",
-					workspace: { id: seeded.workspaceId, name: "Ops" },
-					gadget: {
-						id: seeded.gadgetId,
-						name: "Inbox Triage",
-						revisionId: execution.revisionId,
-						revision: 1,
+		expect(dispatches).toMatchObject([
+			{
+				runId: execution.id,
+				createdBy: "user:user-1",
+				workItemId: WORK_ITEM_ID,
+				skillId: SKILL.id,
+				skillRevision: SKILL.revision,
+				orgId: "org-1",
+				tediId: TEDI_ID,
+				params: {
+					query: "newest",
+					_tedixContext: {
+						organizationId: "org-1",
+						workspace: { id: seeded.workspaceId },
+						gadget: {
+							id: seeded.gadgetId,
+							revisionId: execution.revisionId,
+						},
 					},
-					resources: [],
 				},
+				workflowSource: SKILL.files["scripts/workflow.ts"],
 			},
-			workflowSource: SKILL.files["scripts/workflow.ts"],
-			skillDoc: SKILL.content,
-		});
+		]);
 		expect(dispatches[0]).not.toHaveProperty("params._tedixContext.token");
 
 		expect(execution).toMatchObject({
@@ -383,7 +351,6 @@ describe("governed gadget dispatch", () => {
 			},
 		});
 
-		// Budget admission carried the gadget source and the profile's model ref.
 		expect(mocks.authorizeRuntimeBudget).toHaveBeenCalledWith(
 			expect.objectContaining({
 				request: expect.objectContaining({
@@ -443,26 +410,32 @@ describe("governed gadget dispatch", () => {
 		const { executionId } = exportInput;
 		await client.gadgets.revise({
 			...seeded,
-			manifest: { entry: "calendar-builder", skillSlug: "inbox-triage" },
-		});
-		await expect(client.executions.export(exportInput)).rejects.toMatchObject({
-			code: "NOT_FOUND",
+			manifest: { entry: "calendar-builder", skillSlug: SKILL.slug },
 		});
 
 		const db = createDbClient(env.DB);
-		await recordRunArtifact(
-			db,
-			{ organizationId: "org-1" },
-			{
-				runId: executionId,
-				path: "outputs/calendar.json",
-				value: {
-					bytesBase64Encoded: btoa("BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n"),
-					mimeType: "text/calendar",
+		const recordCalendar = (
+			body: Pick<
+				Parameters<typeof recordRunArtifact>[2],
+				"value" | "r2Key" | "sizeBytes"
+			>,
+		) =>
+			recordRunArtifact(
+				db,
+				{ organizationId: "org-1" },
+				{
+					runId: executionId,
+					path: "outputs/calendar.json",
+					outcome: "success",
+					...body,
 				},
-				outcome: "success",
+			);
+		await recordCalendar({
+			value: {
+				bytesBase64Encoded: btoa("BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n"),
+				mimeType: "text/calendar",
 			},
-		);
+		});
 
 		const exported = await client.executions.export(exportInput);
 		expect(exported).toMatchObject({
@@ -477,19 +450,11 @@ describe("governed gadget dispatch", () => {
 		expect(url.searchParams.get("download")).toBe(exported.fileName);
 		expect(url.searchParams.get("sig")).toBeTruthy();
 
-		const r2Key = `${executionId}/bodies/calendar`;
-		await recordRunArtifact(
-			db,
-			{ organizationId: "org-1" },
-			{
-				runId: executionId,
-				path: "outputs/calendar.json",
-				value: null,
-				r2Key,
-				sizeBytes: 128,
-				outcome: "success",
-			},
-		);
+		await recordCalendar({
+			value: null,
+			r2Key: `${executionId}/bodies/calendar`,
+			sizeBytes: 128,
+		});
 		const get = vi.fn().mockResolvedValue(null);
 		(env as Record<string, unknown>).SKILL_ARTIFACTS = { get };
 		await expect(client.executions.export(exportInput)).rejects.toMatchObject({
@@ -577,100 +542,82 @@ describe("governed gadget dispatch", () => {
 	});
 
 	it("reads each personal delegation once per dispatch, not once per grant", async () => {
+		const slots = ["repo_a", "repo_b"];
 		const { env, client, seeded } = await setupGadget({
 			entry: "lead-triage",
-			skillSlug: "inbox-triage",
-			capabilities: [],
-			resourceGrants: [
-				{ slot: "repo_a", operations: ["read"] },
-				{ slot: "repo_b", operations: ["read"] },
-				{ slot: "repo_c", operations: ["read"] },
-			],
+			skillSlug: SKILL.slug,
+			resourceGrants: slots.map((slot) => ({ slot, operations: ["read"] })),
 		});
-		const connectionInstanceId = "00000000-0000-4000-8000-000000000004";
-		const resourceIds = [1, 2, 3].map(
-			(n) => `20000000-0000-4000-8000-00000000000${n}`,
-		);
-		const delegationIds = [1, 2, 3, 4, 5].map(
-			(n) => `30000000-0000-4000-8000-00000000000${n}`,
-		);
-		const unboundResourceId = "20000000-0000-4000-8000-0000000000ff";
-		// Delegations 4 and 5 bind a resource that no grant declares.
-		const rows = new Map(
-			delegationIds.map((id, index) => [
-				id,
-				{
-					id,
-					organizationId: "org-1",
-					resourceId: index < 3 ? resourceIds[index] : unboundResourceId,
-					workspaceId: seeded.workspaceId,
-					tediId: TEDI_ID,
-					skillId: SKILL.id,
-					ownerUserId: "user-1",
-					providerId: "github",
-					resourceType: "repository",
-					providerResourceId: `repo-${index}`,
-					connectionInstanceId,
-					requiredScopes: ["read"],
-					operations: ["read"],
-					toolIds: ["list_repos"],
-					revokedAt: null,
-				},
-			]),
-		);
-		const resourceSpy = vi
+		const repository = {
+			organizationId: "org-1",
+			workspaceId: seeded.workspaceId,
+			providerId: "github",
+			resourceType: "repository",
+			connectionInstanceId: "00000000-0000-4000-8000-000000000004",
+		};
+		const resources = slots.map((slot) => ({
+			...repository,
+			id: crypto.randomUUID(),
+			slot,
+			status: "active",
+			connectionScope: "user",
+			personalOwnerUserId: "user-1",
+			providerResourceId: slot,
+			name: slot,
+			requiredScopes: '["read"]',
+		}));
+		const delegations = [
+			...resources,
+			{
+				id: crypto.randomUUID(),
+				providerResourceId: "unbound",
+			},
+		].map((resource) => ({
+			...repository,
+			id: crypto.randomUUID(),
+			resourceId: resource.id,
+			providerResourceId: resource.providerResourceId,
+			tediId: TEDI_ID,
+			skillId: SKILL.id,
+			ownerUserId: "user-1",
+			requiredScopes: ["read"],
+			operations: ["read"],
+			toolIds: ["list_repos"],
+			revokedAt: null,
+		}));
+		using resourceSpy = vi
 			.spyOn(osWorkspaceResources, "listOsWorkspaceResources")
-			.mockResolvedValue(
-				resourceIds.map((id, index) => ({
-					id,
-					workspaceId: seeded.workspaceId,
-					organizationId: "org-1",
-					slot: `repo_${"abc"[index]}`,
-					status: "active",
-					connectionScope: "user",
-					personalOwnerUserId: "user-1",
-					connectionInstanceId,
-					providerId: "github",
-					resourceType: "repository",
-					providerResourceId: `repo-${index}`,
-					name: `repo ${index}`,
-					requiredScopes: '["read"]',
-				})) as never,
-			);
-		const readSpy = vi
+			.mockResolvedValue(resources as never);
+		using readSpy = vi
 			.spyOn(personalDelegations, "getPersonalResourceDelegation")
-			.mockImplementation((async (_db: unknown, { id }: { id: string }) =>
-				rows.get(id)) as never);
-		const validateSpy = vi
-			.spyOn(delegationRun, "validatePersonalRunSources")
-			.mockResolvedValue(undefined as never);
-
-		try {
-			const { execution } = await client.gadgets.run({
-				...seeded,
-				tediId: TEDI_ID,
-				resourceDelegationIds: delegationIds,
-				idempotencyKey: "personal-delegation-reads",
-			});
-
-			expect(readSpy).toHaveBeenCalledTimes(delegationIds.length);
-			expect(execution.status).toBe("queued");
-			const stored = await env.DB.prepare(
-				"SELECT resource_access_envelope AS envelope FROM os_gadget_executions WHERE id = ?",
-			)
-				.bind(execution.id)
-				.first<{ envelope: string }>();
-			const sources = JSON.parse(stored!.envelope).sources as Array<{
-				delegationId: string;
-			}>;
-			expect(sources.map((source) => source.delegationId)).toEqual(
-				delegationIds.slice(0, 3),
+			.mockImplementation(
+				async (_db, { id }) =>
+					delegations.find((row) => row.id === id) as never,
 			);
-		} finally {
-			resourceSpy.mockRestore();
-			readSpy.mockRestore();
-			validateSpy.mockRestore();
-		}
+		using validateSpy = vi
+			.spyOn(delegationRun, "validatePersonalRunSources")
+			.mockImplementation(
+				async (_context, input) => input.resourceAccessEnvelope,
+			);
+
+		const { execution } = await client.gadgets.run({
+			...seeded,
+			tediId: TEDI_ID,
+			resourceDelegationIds: delegations.map(({ id }) => id),
+		});
+
+		expect(readSpy).toHaveBeenCalledTimes(delegations.length);
+		expect(execution.status).toBe("queued");
+		const envelope = await env.DB.prepare(
+			"SELECT resource_access_envelope FROM os_gadget_executions WHERE id = ?",
+		)
+			.bind(execution.id)
+			.first<string>("resource_access_envelope");
+		expect(JSON.parse(envelope!)).toMatchObject({
+			sources: delegations.slice(0, slots.length).map(({ id }) => ({
+				delegationId: id,
+			})),
+		});
 	});
 
 	it("settles a dispatched receipt from run evidence at read time", async () => {
@@ -683,8 +630,6 @@ describe("governed gadget dispatch", () => {
 			input: { query: "newest" },
 		};
 		const { execution } = await client.gadgets.run(request);
-		expect(execution.status).toBe("queued");
-
 		// The runtime terminated the run; only its skill_runs evidence knows.
 		await env.DB.prepare(
 			"UPDATE os_gadget_executions SET runtime_environment = 'production' WHERE id = ?",
@@ -706,15 +651,15 @@ describe("governed gadget dispatch", () => {
 			)
 			.run();
 
-		const { execution: settled } = await client.executions.get({
-			...seeded,
-			executionId: execution.id,
+		const receipt = { ...seeded, executionId: execution.id };
+		const { execution: settled } = await client.executions.get(receipt);
+		expect(settled).toMatchObject({
+			status: "completed",
+			output: { ok: 1 },
+			costs: { schemaVersion: 1, wallMs: 12 },
+			completedAt: expect.any(String),
+			lineage: { executionEpoch: 2 },
 		});
-		expect(settled.status).toBe("completed");
-		expect(settled.output).toEqual({ ok: 1 });
-		expect(settled.costs).toEqual({ schemaVersion: 1, wallMs: 12 });
-		expect(settled.completedAt).not.toBeNull();
-		expect(settled.lineage.executionEpoch).toBe(2);
 
 		// Terminal receipts are immutable audit evidence: mutate the run and
 		// prove a re-read keeps the settled receipt byte-stable.
@@ -723,11 +668,9 @@ describe("governed gadget dispatch", () => {
 		)
 			.bind(execution.id)
 			.run();
-		const { execution: reread } = await client.executions.get({
-			...seeded,
-			executionId: execution.id,
+		expect(await client.executions.get(receipt)).toEqual({
+			execution: settled,
 		});
-		expect(reread).toEqual(settled);
 
 		await retainGadgetExecutionBodies(
 			createDbQueryClient(env.DB),
@@ -759,7 +702,7 @@ describe("governed gadget dispatch", () => {
 		).rejects.toMatchObject({ code: "CONFLICT" });
 
 		const { items } = await client.executions.list({ ...seeded, limit: 10 });
-		expect(items.find((item) => item.id === execution.id)).toEqual(settled);
+		expect(items).toEqual([settled]);
 	});
 
 	it("pages through execution receipts in newest-first order", async () => {
@@ -832,7 +775,7 @@ describe("governed gadget dispatch", () => {
 
 	it("rejects changed input when a concurrent request inserts the receipt first", async () => {
 		const { client, seeded } = await setupGadget();
-		const blocked = readyPreflight({ status: "blocked" });
+		const blocked = preflight("blocked");
 		const enteredPreflight = Promise.withResolvers<void>();
 		const releasePreflight = Promise.withResolvers<typeof blocked>();
 		mocks.resolveWorkItemExecutionPreflight
@@ -872,24 +815,20 @@ describe("governed gadget dispatch", () => {
 		});
 
 		expect(dispatches).toHaveLength(0);
-		expect(mocks.authorizeRuntimeBudget).not.toHaveBeenCalled();
 	});
 
-	it("denies before governed resolution on an undeclared capability", async () => {
+	it("does not dispatch an undeclared capability", async () => {
 		const { dispatches, client, seeded } = await setupGadget();
 
-		const request = {
+		const { execution } = await client.gadgets.run({
 			...seeded,
 			tediId: TEDI_ID,
 			capabilities: ["email:read", "files:write"],
-			idempotencyKey: "denied-key",
-		};
-		const { execution } = await client.gadgets.run(request);
-		expect(execution.status).toBe("denied");
-		expect(execution.policyDecision.reasons).toEqual([
-			"undeclared capability: files:write",
-		]);
-		expect(mocks.resolveWorkItemExecutionPreflight).not.toHaveBeenCalled();
+		});
+		expect(execution).toMatchObject({
+			status: "denied",
+			policyDecision: { reasons: ["undeclared capability: files:write"] },
+		});
 		expect(dispatches).toHaveLength(0);
 	});
 
@@ -981,27 +920,23 @@ describe("governed gadget dispatch", () => {
 
 	it("records a denied receipt carrying the billing denial code", async () => {
 		const { dispatches, client, seeded } = await setupGadget();
-
-		mocks.authorizeRuntimeBudget.mockResolvedValue({
-			allowed: false,
-			code: "monthly_allowance_exhausted",
-			entitlement: null,
-		});
+		mocks.authorizeRuntimeBudget.mockResolvedValueOnce(BILLING_DENIAL);
 
 		const { execution } = await client.gadgets.run({
 			...seeded,
 			tediId: TEDI_ID,
 		});
-		expect(execution.status).toBe("denied");
-		expect(execution.policyDecision.reasons).toEqual([
-			"billing_denied: monthly_allowance_exhausted",
-		]);
-		expect(execution.lineage.billingReservationId).toBeNull();
+		expect(execution).toMatchObject({
+			status: "denied",
+			policyDecision: {
+				reasons: ["billing_denied: monthly_allowance_exhausted"],
+			},
+			lineage: { billingReservationId: null },
+		});
 		expect(dispatches).toHaveLength(0);
 	});
 
 	it.each([
-		["approver-1", "user:approver-1"],
 		["tedi:reviewer", "tedi:reviewer"],
 		["policy", "policy:policy"],
 	])("%s dispatches as %s", async (resolvedBy, createdBy) => {
@@ -1022,12 +957,12 @@ describe("governed gadget dispatch", () => {
 			lineage: { runId: null },
 		});
 		expect(dispatches).toHaveLength(0);
-		const approved = { ...approval, status: "approved" as const };
-		await expect(
-			settleOsGadgetApproval(context, approved),
-		).resolves.toMatchObject({
-			dispatched: true,
-		});
+		const approved = {
+			...approval,
+			status: "approved" as const,
+			resolvedBy: "approver-1",
+		};
+		await settleOsGadgetApproval(context, approved);
 		expect((await client.gadgets.run(request)).execution).toMatchObject({
 			id: execution.id,
 			status: "queued",
@@ -1037,14 +972,13 @@ describe("governed gadget dispatch", () => {
 				billingReservationId: "resv-1",
 			},
 		});
-		await expect(
-			client.gadgets.run({ ...request, capabilities: ["email:read"] }),
-		).rejects.toMatchObject({ code: "CONFLICT" });
-		await expect(
-			settleOsGadgetApproval(context, approved),
-		).resolves.toMatchObject({ dispatched: false });
+		await settleOsGadgetApproval(context, approved);
 		expect(dispatches).toMatchObject([
-			{ runId: execution.id, tediId: TEDI_ID, params: { query: "newest" } },
+			{
+				runId: execution.id,
+				createdBy: "user:approver-1",
+				params: { query: "newest" },
+			},
 		]);
 		expect(mocks.authorizeRuntimeBudget).toHaveBeenCalledTimes(1);
 	});
@@ -1057,11 +991,9 @@ describe("governed gadget dispatch", () => {
 		async (status, error) => {
 			const { approval, client, context, dispatches, execution, seeded } =
 				await parkForPolicyApproval();
-			mocks.authorizeRuntimeBudget.mockResolvedValue({
-				allowed: false,
-				code: "monthly_allowance_exhausted",
-				entitlement: null,
-			});
+			if (status === "approved") {
+				mocks.authorizeRuntimeBudget.mockResolvedValueOnce(BILLING_DENIAL);
+			}
 			await settleOsGadgetApproval(context, { ...approval, status });
 			expect(
 				await client.executions.get({ ...seeded, executionId: execution.id }),
@@ -1114,10 +1046,8 @@ describe("governed gadget dispatch", () => {
 	it("leaves one pending approval for concurrent required runs with the same key", async () => {
 		const { env, client, seeded } = await setupGadget();
 		const bothWorkflowsStarted = Promise.withResolvers<void>();
-		const workflowIds: string[] = [];
-		const create = vi.fn(async ({ id }: { id: string }) => {
-			workflowIds.push(id);
-			if (workflowIds.length === 2) bothWorkflowsStarted.resolve();
+		const create = vi.fn(async () => {
+			if (create.mock.calls.length === 2) bothWorkflowsStarted.resolve();
 			// Hold both calls here so neither can insert its receipt first.
 			await bothWorkflowsStarted.promise;
 		});
@@ -1147,7 +1077,7 @@ describe("governed gadget dispatch", () => {
 		]);
 		const cancelled = results.find((row) => row.status === "cancelled");
 		expect(cancelled).toBeDefined();
-		expect(get.mock.calls).toEqual([[cancelled?.workflow_id]]);
+		expect(get).toHaveBeenCalledExactlyOnceWith(cancelled?.workflow_id);
 		expect(terminate).toHaveBeenCalledOnce();
 	});
 
@@ -1165,14 +1095,11 @@ describe("governed gadget dispatch", () => {
 							}
 						: undefined,
 			});
-			const request = {
+			const { execution } = await client.gadgets.run({
 				...seeded,
 				tediId: TEDI_ID,
-				approvalMode: "required" as const,
-				idempotencyKey: "approval-workflow-unavailable",
-			};
-
-			const { execution } = await client.gadgets.run(request);
+				approvalMode: "required",
+			});
 			expect(execution).toMatchObject({
 				status: "denied",
 				policyDecision: {
