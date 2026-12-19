@@ -1,5 +1,6 @@
 import type { CommitCollaborationOutputParams } from "@tedix/db/queries/os-workspaces/collaboration-merge";
 import { env, waitUntil } from "cloudflare:workers";
+import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import type { TenantScope } from "@tedix/db/tenant-scope";
 import type {
 	NewOsOutputRow,
@@ -60,7 +61,7 @@ async function refreshCommittedOutput(
 	} catch (error) {
 		console.warn("workspace_output_projection_pending", {
 			outputId,
-			error: error instanceof Error ? error.message : String(error),
+			exception: safeExceptionTopology(error),
 		});
 	}
 }
@@ -478,7 +479,7 @@ export async function deleteOsOutput(
 		await deleteOutputAssets(params).catch((error) => {
 			console.warn("os_output_assets_delete_failed", {
 				outputId: params.outputId,
-				error: error instanceof Error ? error.message : String(error),
+				exception: safeExceptionTopology(error),
 			});
 		});
 	return removed;
