@@ -3,6 +3,7 @@ import {
 	getDescopeManagement,
 	isLocalWithoutDescope,
 } from "../../../lib/descope-management";
+import { auditActor, emitAuditEvent } from "../../audit-helpers";
 import { AUTHZ } from "../../orpc-authorization";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import {
@@ -173,11 +174,29 @@ export const setProviderAccountMode = authedOs.setProviderAccountMode
 				ErrorCodes.BAD_REQUEST,
 				"Provider sign-in supports only one account per owner",
 			);
+		const previousAccountMode = provider.accountMode;
 		await setConnectionProviderAccountMode(context.db, {
 			organizationId,
 			providerId: input.appId,
 			accountMode: input.accountMode,
 		});
+		if (previousAccountMode !== input.accountMode) {
+			const { actorId, actorType, actorMetadata } = auditActor(context);
+			await emitAuditEvent(context.db, {
+				organizationId,
+				actorId,
+				actorType,
+				action: "connection.provider_account_mode_changed",
+				resourceType: "connection_provider",
+				resourceId: input.appId,
+				metadata: {
+					...actorMetadata,
+					providerId: input.appId,
+					previousAccountMode,
+					accountMode: input.accountMode,
+				},
+			});
+		}
 		return { appId: input.appId, accountMode: input.accountMode };
 	});
 

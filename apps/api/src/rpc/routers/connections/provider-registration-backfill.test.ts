@@ -7,10 +7,12 @@ import {
 	it,
 	vi,
 } from "vite-plus/test";
+import * as audit from "@tedix/db/queries/audit";
 import * as providers from "@tedix/db/queries/connection-providers";
 import { TEDIX_OUTBOUND_MCP_OAUTH_CLIENT_ID } from "@tedix/auth/oauth-client-registration";
 import { apiKeyContext, userContext } from "../../test-context";
 import { auditOutboundAppRecord } from "./provider-discovery";
+import * as references from "./provider-references";
 
 const mocks = vi.hoisted(() => ({ loadAllApplications: vi.fn() }));
 vi.mock("../../../lib/descope-management", () => ({
@@ -23,7 +25,7 @@ vi.mock("../../../lib/descope-management", () => ({
 	}),
 }));
 
-const { recordProviderRegistration } =
+const { recordProviderRegistration, setProviderAccountMode } =
 	await import("./connection-providers-read");
 
 const reviewBy = new Date(Date.now() + 90 * 86_400_000)
@@ -148,6 +150,54 @@ describe("recording registration provenance for existing providers", () => {
 			client.record({ appId: "cimd-app", provenance: "cimd" }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(record).not.toHaveBeenCalled();
+	});
+});
+
+describe("changing a provider's account mode", () => {
+	it("records one audit event with the actor and both modes", async () => {
+		vi.spyOn(references, "collectReferencedProviders").mockResolvedValue({
+			ids: new Set(),
+			credentialProfiles: new Map(),
+		} as never);
+		vi.spyOn(providers, "listConnectionProviderSettings").mockResolvedValue([]);
+		vi.spyOn(
+			providers,
+			"listConnectionProviderOwnershipAppIds",
+		).mockResolvedValue([]);
+		const write = vi
+			.spyOn(providers, "setConnectionProviderAccountMode")
+			.mockResolvedValue();
+		const insert = vi.spyOn(audit, "insertAuditEvent").mockResolvedValue("a");
+		const client = createRouterClient(
+			{ set: setProviderAccountMode },
+			{
+				context: userContext({
+					sub: "user-7",
+					permissions: ["integrations:manage"],
+				}),
+			},
+		);
+
+		await client.set({ appId: "static-app", accountMode: "single" });
+		expect(write).toHaveBeenCalledTimes(1);
+		expect(insert).toHaveBeenCalledTimes(1);
+		expect(insert).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({
+				actorId: "user-7",
+				action: "connection.provider_account_mode_changed",
+				resourceId: "static-app",
+				metadata: expect.objectContaining({
+					providerId: "static-app",
+					previousAccountMode: "multiple",
+					accountMode: "single",
+				}),
+			}),
+		);
+
+		insert.mockClear();
+		await client.set({ appId: "static-app", accountMode: "multiple" });
+		expect(insert).not.toHaveBeenCalled();
 	});
 });
 
