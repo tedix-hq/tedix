@@ -152,8 +152,23 @@ export function createEnv(
 	const outputStore =
 		configure?.(sqlite) ??
 		workspaceOutputFixture(sqlite, { coreSchemaExists: true });
+	const workspaceFiles = new Map<string, unknown>();
 	const env = {
 		ENVIRONMENT: "test",
+		// Workspace deletion lists and removes files here; a missing binding fails it.
+		SKILL_ARTIFACTS: {
+			async list({ prefix }: { prefix: string }) {
+				return {
+					objects: [...workspaceFiles.keys()]
+						.filter((key) => key.startsWith(prefix))
+						.map((key) => ({ key })),
+					truncated: false,
+				};
+			},
+			async delete(keys: string[]) {
+				for (const key of keys) workspaceFiles.delete(key);
+			},
+		},
 		API_URL: "https://api.tedix.test",
 		SECRETS_MASTER_KEY: "test-gadget-export-secret",
 		AZURE_CHAT_DEPLOYMENT: "gpt-5.6-luna",
