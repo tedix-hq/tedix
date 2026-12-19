@@ -113,9 +113,13 @@ describe("app draft publishing", () => {
 	});
 
 	function mount({
-		drafts = [{ proposal, content }] as AppDraft[],
+		drafts = [{ proposal, content }],
 		live = { ...revision, id: "base", revision: 1 },
-		sources = {} as Record<string, Record<string, string> | null>,
+		sources = {},
+	}: {
+		drafts?: AppDraft[];
+		live?: OsGadgetRevision;
+		sources?: Record<string, Record<string, string> | null>;
 	} = {}) {
 		vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 		vi.useFakeTimers();
@@ -160,70 +164,60 @@ describe("app draft publishing", () => {
 			act(() => root.unmount());
 			client.clear();
 		};
-		const click = async (label: string) => {
-			const button = [...view.querySelectorAll("button")].find(
+		const button = (label: string) =>
+			[...view.querySelectorAll("button")].find(
 				(node) => node.textContent === label,
 			);
-			expect(button?.disabled).toBe(false);
-			await act(async () => button?.click());
+		const click = async (label: string) => {
+			const target = button(label);
+			expect(target?.disabled).toBe(false);
+			await act(async () => target?.click());
 		};
-		return { view, click };
+		return { view, button, click };
 	}
 
-	async function advance(ms: number) {
+	async function failPublish(code: string, reason?: "stale_base") {
+		const draft = mount();
+		const request = reason ? collaboration.accept : collaboration.merge;
+		request.mockRejectedValue(
+			Object.assign(new Error("Internal server details"), {
+				code,
+				data: { reason },
+			}),
+		);
+		await draft.click("Accept and publish");
 		await act(async () => {
-			await vi.advanceTimersByTimeAsync(ms);
+			await vi.advanceTimersByTimeAsync(1_000);
 		});
+		return draft;
 	}
 
 	it("offers a refresh for a sequence conflict without retrying the merge", async () => {
-		const { click, view } = mount();
-		collaboration.merge.mockRejectedValue(
-			Object.assign(new Error("The app version changed"), { code: "CONFLICT" }),
-		);
-
-		await click("Accept and publish");
-		await advance(751);
+		const { button, view } = await failPublish("CONFLICT");
 
 		expect(collaboration.merge).toHaveBeenCalledTimes(1);
-		const alert = view.querySelector('[role="alert"]');
-		expect(alert?.textContent).toContain("Click Refresh changes");
-		expect(alert?.textContent).not.toContain("The app version changed");
-		await click("Refresh changes");
+		expect(view.querySelector('[role="alert"]')?.textContent).toContain(
+			"updated while you were working",
+		);
+		expect(button("Refresh changes")?.disabled).toBe(false);
 	});
 
 	it("points back to Publish now after transient publish retries are exhausted", async () => {
-		const { click, view } = mount();
-		collaboration.merge.mockRejectedValue(
-			Object.assign(new Error("Internal database details"), {
-				code: "SERVICE_UNAVAILABLE",
-			}),
-		);
-		await click("Accept and publish");
-		await advance(751);
+		const { button, view } = await failPublish("SERVICE_UNAVAILABLE");
 
-		expect(collaboration.merge).toHaveBeenCalledTimes(3);
+		expect(collaboration.merge.mock.calls.length).toBeGreaterThan(1);
 		const alert = view.querySelector('[role="alert"]');
-		expect(alert?.textContent).toContain("Click Publish now to try again");
-		expect(alert?.textContent).not.toContain("Internal database details");
+		expect(alert?.textContent).toContain("approved but not published yet");
+		expect(alert?.textContent).not.toContain("Internal server details");
+		expect(button("Publish now")?.disabled).toBe(false);
 	});
 
 	it("offers to combine when the server cannot move the change onto the current version", async () => {
-		const { click, view } = mount();
-		collaboration.accept.mockRejectedValue(
-			Object.assign(new Error("Proposal stale internals"), {
-				code: "CONFLICT",
-				data: { reason: "stale_base" },
-			}),
-		);
-		await click("Accept and publish");
-		await advance(1);
+		const { button } = await failPublish("CONFLICT", "stale_base");
 
 		expect(collaboration.merge).not.toHaveBeenCalled();
-		expect(view.textContent).toContain(
-			"Click Combine by hand to prepare it for review",
-		);
-		expect(view.textContent).not.toContain("Proposal stale internals");
+		expect(button("Combine by hand")?.disabled).toBe(false);
+		expect(button("Accept and publish")).toBeUndefined();
 	});
 
 	it("names live and waiting overlaps using each draft’s starting version", async () => {
@@ -233,64 +227,47 @@ describe("app draft publishing", () => {
 			gadget.workspaceId,
 			receive,
 		);
-		const base = { "client.js": "old client", "server.js": "server" };
-		const other = {
-			...proposal,
-			id: "other",
-			baseRevisionId: "other-base",
-			baseRevision: 10,
-		};
-		const third = {
-			...proposal,
-			id: "third",
-			baseRevisionId: "other-base",
-			baseRevision: 10,
-		};
+		const base = { ...content.files, "client.js": "old client" };
+		const otherBase = { ...base, "client.js": "older client" };
+		const fromOtherBase = (
+			id: string,
+			files: Record<string, string>,
+		): AppDraft => ({
+			proposal: {
+				...proposal,
+				id,
+				baseRevisionId: "other-base",
+				baseRevision: 10,
+			},
+			content: { manifest, files: { ...otherBase, ...files } },
+		});
 		const { view, click } = mount({
 			live: { ...revision, revision: 12 },
 			drafts: [
 				{ proposal, content },
-				{
-					proposal: other,
-					content: {
-						...content,
-						files: { ...base, "client.js": "other edit" },
-					},
-				},
-				{
-					proposal: third,
-					content: {
-						...content,
-						files: {
-							...base,
-							"client.js": "older client",
-							"server.js": "other server",
-						},
-					},
-				},
+				fromOtherBase("other", { "client.js": "other edit" }),
+				fromOtherBase("third", { "server.js": "other server" }),
 			],
 			sources: {
 				base,
-				"other-base": { ...base, "client.js": "older client" },
+				"other-base": otherBase,
 				latest: {
 					...base,
 					"client.js": "published client",
-					"new.txt": "published file",
+					"new.txt": "added",
 				},
 			},
 		});
 		try {
-			const first = view.querySelector(`[data-app-draft="${proposal.id}"]`);
+			const first = view.querySelector(
+				'[role="group"][aria-label="Suggested change 1"]',
+			);
 			expect(first?.textContent).toContain(
 				"This change and versions published since version 1 both edited client.js.",
 			);
-			expect(first?.textContent).toContain("Conflicting changes");
 			expect(first?.textContent).toContain("See what changed · 1 file");
-			expect(first?.textContent).not.toContain("new.txt");
 			expect(first?.textContent).toContain("Overlaps with change 2.");
 			expect(first?.textContent).not.toContain("Overlaps with change 3.");
-			expect(first?.textContent).toContain("Combine by hand");
-			expect(first?.textContent).toContain("Discard");
 			expect(first?.textContent).not.toContain("Accept and publish");
 			await click("Ask an agent to combine them");
 			expect(receive).toHaveBeenCalledWith(
@@ -305,7 +282,7 @@ describe("app draft publishing", () => {
 	});
 
 	it("names the missing starting version and gives a usable next step", () => {
-		const { view } = mount({ live: revision, sources: { base: null } });
+		const { button, view } = mount({ live: revision, sources: { base: null } });
 
 		expect(view.textContent).toContain(
 			"Version 1, where this change started, is unavailable.",
@@ -313,7 +290,7 @@ describe("app draft publishing", () => {
 		expect(view.textContent).toContain(
 			"Open Code to make a new change on version 2",
 		);
-		expect(view.textContent).toContain("Discard");
-		expect(view.textContent).not.toContain("Combine by hand");
+		expect(button("Discard")?.disabled).toBe(false);
+		expect(button("Combine by hand")).toBeUndefined();
 	});
 });

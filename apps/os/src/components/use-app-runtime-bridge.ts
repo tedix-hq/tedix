@@ -2,10 +2,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef } from "react";
 import { osApi } from "@/lib/api";
 import { exportAppRuntimeOutput } from "@/lib/app-runtime-export";
-import {
-	handleAppRuntimeCall,
-	type AppRuntimeHostDeps,
-} from "@/lib/app-runtime-host";
+import { handleAppRuntimeCall } from "@/lib/app-runtime-host";
+import type { AppRuntimeHostDeps } from "@/lib/app-runtime-host-types";
 import { replaceAppRuntimeOutput } from "@/lib/app-runtime-output";
 import { osQueryKeys } from "@/lib/os-query-options";
 import { outputLiveChannel } from "@/lib/output-live-channel";

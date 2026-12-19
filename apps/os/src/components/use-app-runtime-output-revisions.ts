@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { AppRuntimeRole } from "@tedix/api-contract/schemas/os-app-runtime";
 import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
 import { osApi } from "@/lib/api";
-import type { AppRuntimeHostDeps } from "@/lib/app-runtime-host";
+import type { AppRuntimeHostDeps } from "@/lib/app-runtime-host-types";
 import { subscribeOutputRevisionNotices } from "@/lib/output-revision-notices";
 import {
 	canvasOutputsQueryOptions,
