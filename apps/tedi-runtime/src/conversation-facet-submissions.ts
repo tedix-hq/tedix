@@ -1,13 +1,9 @@
 import { withCoreStore } from "@tedix/db/core-store/scope";
-import { resolveTurnExecutionRestriction } from "./turn-execution-restriction";
-import { getModelCatalogConfig } from "@tedix/db/queries/model-catalog";
-import { ModelCatalogConfigSchema } from "@tedix/api-contract/schemas/model-catalog-config";
 import { assistantMessageText } from "./facet-submission-result";
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import type { SessionMessage } from "agents/sessions";
 import { canceledChatRunMessage, clearNativeRecoveryKeys } from "./pi-recovery";
-import { configureFacetGeneration } from "./facet-generation-settings";
 import { workflowImageUri } from "./workflow-image-handoff";
 import { loadTediModelFallback } from "./model-fallback";
 import { attributableConversationModel } from "./turn-model-attribution";
@@ -25,149 +21,30 @@ import {
 	selectedModelRef,
 	type FinalReportStop,
 } from "./facet-turn-stop";
-import { promptCacheKey } from "./prompt-cache";
 import { MODEL_TURN_FAILED_PREFIX } from "./runtime-error-settlement";
 import { logTediFinalReportFailure } from "./runtime-failure-log";
-import {
-	DelegationBudgetGate,
-	isDelegatedToolCallBudgetStop,
-} from "./delegation-budget";
+import { isDelegatedToolCallBudgetStop } from "./delegation-budget";
 import type { ConversationFacet } from "./conversation-facet";
-import {
-	conversationStableSystemPrefix,
-	type ConfiguredConversationTurn,
-	type ConversationTurnConfiguration,
-	type PendingFacetSubmission,
+import type {
+	ConfiguredConversationTurn,
+	PendingFacetSubmission,
 } from "./conversation-facet-configuration";
 import type { ConversationFacetTurnResult } from "./conversation-facet-state";
+import {
+	PENDING_SUBMISSION_KEY,
+	readCompletedSubmission,
+	readPendingSubmission,
+	submissionResultKey,
+	waitForSteeredSubmission,
+	type CompletedFacetSubmission,
+} from "./conversation-facet-submission-queue";
+import { configureConversationTurn } from "./conversation-facet-turn-setup";
 
 export const conversationSubmissions = {
-	async runningTurnOperation(this: ConversationFacet, submissionId: string) {
-		const session = await this.nativePiSession();
-		return (await this.piHarness.pending({ session: session.id })).find(
-			(item) =>
-				item.status === "running" &&
-				(item.operationId === submissionId ||
-					item.operationId === `${submissionId}:final-report` ||
-					item.operationId.startsWith(`${submissionId}:steer:`)),
-		)?.operationId;
-	},
-
-	async waitForSteeredSubmission(
-		this: ConversationFacet,
-		runId: string,
-		submissionId: string,
-		previousSteering?: string,
-	) {
-		let result = await this.waitForSubmission(submissionId);
-		// If the model finished without tools, Pi places the queued input
-		// after its answer. Keep waiting for that input under this chat turn.
-		while (result.status === "completed") {
-			const next = await this["runSteering"].latestPlacedOperation(runId);
-			if (!next || next === previousSteering || next === result.submissionId)
-				break;
-			result = await this.waitForSubmission(next);
-		}
-		return result;
-	},
-
-	async configureConversationTurn(
-		this: ConversationFacet,
-		input: ConversationTurnConfiguration,
-	): Promise<number> {
-		const executionRestriction = resolveTurnExecutionRestriction(
-			input.executionRestriction ?? undefined,
-			input,
-		);
-		if (executionRestriction && input.toolDescriptors.length)
-			throw new Error("Restricted turn cannot register tools");
-		if (
-			this.state.runId === input.runId &&
-			JSON.stringify(this.state.executionRestriction ?? null) !==
-				JSON.stringify(executionRestriction ?? null)
-		)
-			throw new Error("Original conversation execution restriction changed");
-		const modelCatalog =
-			this.state.runId === input.runId && this.state.modelCatalog
-				? ModelCatalogConfigSchema.parse(this.state.modelCatalog)
-				: await import("@tedix/db/core-store/scope").then(
-						({ withCoreStore, coreDb }) =>
-							withCoreStore(this["env"], () =>
-								getModelCatalogConfig(
-									coreDb(this["env"]),
-									input.aigMetadata.orgId ?? null,
-								),
-							),
-					);
-		const prior = this.state.turnCount;
-		const gate = new DelegationBudgetGate(this["ctx"].storage);
-		await gate.enroll(input.runId, input.delegationBudget);
-		const retainedBudget = await gate.inspect(input.runId);
-		if (retainedBudget)
-			input = {
-				...input,
-				delegationBudget: {
-					maxToolCalls: retainedBudget.maxToolCalls,
-					maxTokens: retainedBudget.maxTokens,
-					maxUsd: retainedBudget.maxUsd,
-					deadlineAt: retainedBudget.deadlineAt,
-				},
-			};
-		if (
-			this.state.runId === input.runId &&
-			JSON.stringify(this.state.turnMetadata ?? null) !==
-				JSON.stringify(input.turnMetadata ?? null)
-		)
-			throw new Error(
-				"Authenticated Pi turn metadata changed for an existing run",
-			);
-		await this["accounting"].enrollDispatch(input.runId, async () => {
-			await (await this["parent"]()).enrollFacetDispatchRun(input.runId);
-		});
-		const stableSystemPrefix = conversationStableSystemPrefix(input);
-		const cacheIdentity =
-			stableSystemPrefix &&
-			input.promptCacheSurface &&
-			input.aigMetadata.orgId &&
-			input.aigMetadata.tediId
-				? {
-						orgId: input.aigMetadata.orgId,
-						tediId: input.aigMetadata.tediId,
-						surface: input.promptCacheSurface,
-						stableSystemPrefix,
-					}
-				: null;
-		this["setState"]({
-			...this.state,
-			...input,
-			modelCatalog,
-			stableSystemPrefix,
-			promptCacheKey: cacheIdentity
-				? await promptCacheKey(cacheIdentity)
-				: null,
-			adaptiveRouting: input.adaptiveRouting ?? null,
-			observerModelRef: input.observerModelRef ?? null,
-			observerDeployment: input.observerDeployment ?? null,
-			turnMetadata: input.turnMetadata ?? null,
-			executionRestriction: executionRestriction ?? null,
-			generation: configureFacetGeneration(this.state, input),
-			toolRegistryUnavailableRunId: null,
-			budgetStop: null,
-			finalReportStop: null,
-			lastModelError: null,
-			lastToolsOffAnswer: null,
-			selectedTurnModels: [],
-			imageRefs: [],
-		});
-		await this["accounting"].begin(input.runId);
-		await this.configurePiTurn();
-		return prior;
-	},
-
 	async runConfiguredConversationTurn(
 		this: ConversationFacet,
 		input: ConfiguredConversationTurn,
-	): Promise<{ priorTurnCount: number; result: ConversationFacetTurnResult }> {
+	): Promise<CompletedFacetSubmission> {
 		return withCoreStore(
 			this["env"],
 			() =>
@@ -182,7 +59,7 @@ export const conversationSubmissions = {
 		this: ConversationFacet,
 		input: ConfiguredConversationTurn,
 		onReady?: (submissionId: string) => Promise<void>,
-	): Promise<{ priorTurnCount: number; result: ConversationFacetTurnResult }> {
+	): Promise<CompletedFacetSubmission> {
 		if (input.images?.length && input.durableSubmissionId)
 			throw new Error("Durable image turns require private imageRefs");
 		const id = input.durableSubmissionId ?? crypto.randomUUID();
@@ -195,16 +72,16 @@ export const conversationSubmissions = {
 		});
 		this["readmitToolRegistry"]();
 		await this["recoverPendingSubmission"](id);
-		const previous = await this["ctx"].storage.get<{
-			priorTurnCount: number;
-			result: ConversationFacetTurnResult;
-		}>(`facet-submission-result:${id}`);
+		const previous = await readCompletedSubmission(this["ctx"].storage, id);
 		if (previous) return previous;
 		if (!(await this.waitUntilStable({ timeout: 30000 })))
 			throw new Error("Pi turn configuration is waiting on unfinished work");
 		if (input.regenerationOf)
 			await this.forkForRegeneration(input.regenerationOf);
-		const prior = await this["configureConversationTurn"](input.configuration);
+		const prior = await configureConversationTurn.call(
+			this,
+			input.configuration,
+		);
 		// Clearing a fresh session invokes Pi settings, which need the turn's model.
 		if (!input.regenerationOf && input.freshHistory)
 			await this.session.clearMessages();
@@ -218,9 +95,7 @@ export const conversationSubmissions = {
 			priorTurnCount: prior,
 			turnInput: { text, imageRefs: input.imageRefs, images: input.images },
 		};
-		const replaced = await this["ctx"].storage.get<PendingFacetSubmission>(
-			"pi-facet-pending-submission",
-		);
+		const replaced = await readPendingSubmission(this["ctx"].storage);
 		this["ctx"].storage.transactionSync(() => {
 			// A later turn replaces a sealed or canceled run's pending submission.
 			if (
@@ -235,7 +110,7 @@ export const conversationSubmissions = {
 					`run-steering:${replaced.configuration.runId}`,
 				);
 			}
-			this["ctx"].storage.kv.put("pi-facet-pending-submission", pending);
+			this["ctx"].storage.kv.put(PENDING_SUBMISSION_KEY, pending);
 		});
 		await onReady?.(id);
 		const result = await this["runSubmittedConversationTurn"](pending);
@@ -246,9 +121,7 @@ export const conversationSubmissions = {
 		this: ConversationFacet,
 		submissionId: string,
 	): Promise<void> {
-		const pending = await this["ctx"].storage.get<PendingFacetSubmission>(
-			"pi-facet-pending-submission",
-		);
+		const pending = await readPendingSubmission(this["ctx"].storage);
 		if (!pending) return;
 		await this["assertFacetRuntimeDispatch"]();
 		if (this.state.runId !== pending.configuration.runId)
@@ -337,7 +210,9 @@ export const conversationSubmissions = {
 		if (pending.originalUiMessage)
 			await this.registerOriginalUiMessage(id, pending.originalUiMessage);
 		await this.submitMessages([message], { submissionId: id });
-		const terminal = await this["waitForSteeredSubmission"](
+		const terminal = await waitForSteeredSubmission(
+			this,
+			this["runSteering"],
 			pending.configuration.runId,
 			id,
 		);
@@ -430,7 +305,9 @@ export const conversationSubmissions = {
 				],
 				{ submissionId: reportId },
 			);
-			const settledReport = await this["waitForSteeredSubmission"](
+			const settledReport = await waitForSteeredSubmission(
+				this,
+				this["runSteering"],
 				pending.configuration.runId,
 				reportId,
 				terminal.submissionId,
@@ -479,7 +356,7 @@ export const conversationSubmissions = {
 			...(stop && budgetName ? { stopReason: stop.kind, budgetName } : {}),
 		};
 		this["ctx"].storage.transactionSync(() => {
-			this["ctx"].storage.kv.put(`facet-submission-result:${id}`, {
+			this["ctx"].storage.kv.put(submissionResultKey(id), {
 				priorTurnCount: pending.priorTurnCount,
 				result,
 			});
@@ -487,7 +364,7 @@ export const conversationSubmissions = {
 				...this.state,
 				turnCount: Math.max(this.state.turnCount, result.turnCount),
 			});
-			this["ctx"].storage.kv.delete("pi-facet-pending-submission");
+			this["ctx"].storage.kv.delete(PENDING_SUBMISSION_KEY);
 			clearNativeRecoveryKeys(
 				this["ctx"].storage.kv,
 				pending.configuration.runId,

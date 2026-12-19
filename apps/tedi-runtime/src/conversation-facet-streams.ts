@@ -7,11 +7,11 @@ import {
 } from "./pi-event-projection";
 import type { PiContext } from "./pi-types";
 import type { ConversationFacet } from "./conversation-facet";
-import type {
-	ConfiguredConversationTurn,
-	PendingFacetSubmission,
-} from "./conversation-facet-configuration";
-import type { ConversationFacetTurnResult } from "./conversation-facet-state";
+import type { ConfiguredConversationTurn } from "./conversation-facet-configuration";
+import {
+	readCompletedSubmission,
+	readPendingSubmission,
+} from "./conversation-facet-submission-queue";
 
 export const conversationStreams = {
 	/**
@@ -169,9 +169,7 @@ export const conversationStreams = {
 		return withCoreStore(
 			this["env"],
 			async () => {
-				const pending = await this["ctx"].storage.get<PendingFacetSubmission>(
-					"pi-facet-pending-submission",
-				);
+				const pending = await readPendingSubmission(this["ctx"].storage);
 				if (!pending || (submissionId && pending.submissionId !== submissionId))
 					return null;
 				if (pending.configuration.runId !== this.state.runId)
@@ -204,15 +202,13 @@ export const conversationStreams = {
 									});
 								const completed = await this["configuredTurnGate"].run(
 									async () => {
-										const cached = await this["ctx"].storage.get<{
-											priorTurnCount: number;
-											result: ConversationFacetTurnResult;
-										}>(`facet-submission-result:${pending.submissionId}`);
+										const cached = await readCompletedSubmission(
+											this["ctx"].storage,
+											pending.submissionId,
+										);
 										if (cached) return cached;
-										const active = await this[
-											"ctx"
-										].storage.get<PendingFacetSubmission>(
-											"pi-facet-pending-submission",
+										const active = await readPendingSubmission(
+											this["ctx"].storage,
 										);
 										if (active?.submissionId !== pending.submissionId)
 											throw new Error(
@@ -263,11 +259,7 @@ export const conversationStreams = {
 					},
 					cancel: async () => {
 						cancelled = true;
-						const active = await this[
-							"ctx"
-						].storage.get<PendingFacetSubmission>(
-							"pi-facet-pending-submission",
-						);
+						const active = await readPendingSubmission(this["ctx"].storage);
 						if (active?.submissionId === pending.submissionId)
 							await this.cancelPiTurn();
 					},

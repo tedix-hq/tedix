@@ -1,6 +1,11 @@
 import { conversationStreams } from "./conversation-facet-streams";
 import { conversationSubmissions } from "./conversation-facet-submissions";
 import {
+	readPendingSubmission,
+	runningTurnOperation,
+	type CompletedFacetSubmission,
+} from "./conversation-facet-submission-queue";
+import {
 	conversationProjection,
 	FALLBACK_SYSTEM,
 	PI_MODEL,
@@ -16,7 +21,6 @@ import {
 import {
 	normalizeConversationFacetWireConfiguration,
 	type ConfiguredConversationTurn,
-	type PendingFacetSubmission,
 } from "./conversation-facet-configuration";
 import {
 	EMPTY_CONVERSATION_FACET_STATE,
@@ -95,19 +99,15 @@ export class ConversationFacet extends PiAgent<
 				throw new Error("Steering targets a different run");
 			await this.assertFacetRuntimeDispatch();
 			await (await this.parent()).assertChatTurnActive(runId);
-			const pending = await this.ctx.storage.get<PendingFacetSubmission>(
-				"pi-facet-pending-submission",
-			);
+			const pending = await readPendingSubmission(this.ctx.storage);
 			if (!pending || pending.configuration.runId !== runId)
 				throw new Error("Run has no active submission");
-			if (!(await this.runningTurnOperation(pending.submissionId)))
+			if (!(await runningTurnOperation(this, pending.submissionId)))
 				throw new Error("Run is no longer running");
 			return pending.submissionId;
 		},
 		submit: async (operationId, content, sentByPerson) => {
-			const pending = await this.ctx.storage.get<PendingFacetSubmission>(
-				"pi-facet-pending-submission",
-			);
+			const pending = await readPendingSubmission(this.ctx.storage);
 			const delegated =
 				pending !== undefined &&
 				operationId.startsWith(`${pending.submissionId}:steer:`) &&
@@ -476,11 +476,10 @@ export class ConversationFacet extends PiAgent<
 			this.env,
 			async () => {
 				try {
-					const pending = await this.ctx.storage.get<PendingFacetSubmission>(
-						"pi-facet-pending-submission",
-					);
+					const pending = await readPendingSubmission(this.ctx.storage);
 					if (pending?.configuration.runId !== runId) return;
-					const operationId = await this.runningTurnOperation(
+					const operationId = await runningTurnOperation(
+						this,
 						pending.submissionId,
 					);
 					if (operationId)
@@ -498,32 +497,9 @@ export class ConversationFacet extends PiAgent<
 		if (this.state.runId) await this.runSteering.clear(this.state.runId);
 	}
 
-	private async runningTurnOperation(
-		...args: Parameters<typeof conversationSubmissions.runningTurnOperation>
-	) {
-		return conversationSubmissions.runningTurnOperation.call(this, ...args);
-	}
-
-	private async waitForSteeredSubmission(
-		...args: Parameters<typeof conversationSubmissions.waitForSteeredSubmission>
-	) {
-		return conversationSubmissions.waitForSteeredSubmission.call(this, ...args);
-	}
-
-	private async configureConversationTurn(
-		...args: Parameters<
-			typeof conversationSubmissions.configureConversationTurn
-		>
-	): Promise<number> {
-		return conversationSubmissions.configureConversationTurn.call(
-			this,
-			...args,
-		);
-	}
-
 	async runConfiguredConversationTurn(
 		input: ConfiguredConversationTurn,
-	): Promise<{ priorTurnCount: number; result: ConversationFacetTurnResult }> {
+	): Promise<CompletedFacetSubmission> {
 		return conversationSubmissions.runConfiguredConversationTurn.call(
 			this,
 			input,
@@ -532,7 +508,7 @@ export class ConversationFacet extends PiAgent<
 
 	private async executeConfiguredTurn(
 		...args: Parameters<typeof conversationSubmissions.executeConfiguredTurn>
-	): Promise<{ priorTurnCount: number; result: ConversationFacetTurnResult }> {
+	): Promise<CompletedFacetSubmission> {
 		return conversationSubmissions.executeConfiguredTurn.call(this, ...args);
 	}
 
