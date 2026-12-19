@@ -1,15 +1,15 @@
-import { expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../../query-client";
-import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
+import { expect, it, onTestFinished } from "vite-plus/test";
 import { sweepSupersededSupportDraftInteractions } from "@tedix/db/queries/work-items/interaction-support-drafts";
+import { createMigratedPostgres } from "../../test/test-postgres";
 
-function fixture(
+async function fixture(
 	latest: { targetId?: string; source?: string; version?: number } = {},
 ) {
-	const sqlite = createMigratedSqlite();
-	sqlite.exec(`INSERT INTO organizations(id,name,slug) VALUES('orchard','Orchard','orchard');
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`INSERT INTO organizations(id,name,slug) VALUES('orchard','Orchard','orchard');
 		INSERT INTO projects(id,org_id,key,name,created_at) VALUES('support','orchard','SUP','Support','2026-10-01T00:00:00Z');
+		INSERT INTO users(id,email) VALUES ('author','author@example.test'), ('river','river@example.test'), ('other-person','other@example.test');
 		INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role,status) VALUES
 			('m-author','orchard','author','author','author@example.test','member','active'),
 			('m-river','orchard','river','river','river@example.test','member','active'),
@@ -31,22 +31,16 @@ function fixture(
 					}
 				: {}),
 		};
-		sqlite
-			.prepare(
-				"INSERT INTO work_interactions(id,org_id,project_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,status,metadata) VALUES(?,'orchard','support','question','Draft','Retained reply','user','author','user',?,'2026-10-19T00:00:00Z','open',?)",
-			)
-			.run(
-				id,
-				id === "latest" ? (latest.targetId ?? "river") : "river",
-				JSON.stringify(metadata),
-			);
+		await engine.query(
+			"INSERT INTO work_interactions(id,org_id,project_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,status,metadata) VALUES($1,'orchard','support','question','Draft','Retained reply','user','author','user',$2,'2026-10-19T00:00:00Z','open',$3)",
+			[id, id === "latest" ? (latest.targetId ?? "river") : "river", metadata],
+		);
 	}
-	return sqlite;
+	return { db, engine };
 }
 
 it("supersedes both producer forms under the deployed guards without answering or changing source content", async () => {
-	const sqlite = fixture();
-	const db = createDbQueryClient(createD1Facade(sqlite));
+	const { db, engine } = await fixture();
 	expect(
 		await sweepSupersededSupportDraftInteractions(db, {
 			orgId: "orchard",
@@ -57,28 +51,31 @@ it("supersedes both producer forms under the deployed guards without answering o
 	).toEqual({ superseded: 2, scanned: 2, hasMore: false });
 	for (const id of ["older", "adapter"]) {
 		expect(
-			sqlite
-				.prepare(
-					"SELECT status,prompt,version,json_extract(metadata,'$.supersession.supersededBy') AS successor FROM work_interactions WHERE id=?",
+			(
+				await engine.query(
+					"SELECT status,prompt,version,metadata #>> '{supersession,supersededBy}' AS successor FROM work_interactions WHERE id=$1",
+					[id],
 				)
-				.get(id),
-		).toEqual({
-			status: "expired",
-			prompt: "Retained reply",
-			version: 2,
-			successor: "latest",
-		});
+			).rows,
+		).toEqual([
+			{
+				status: "expired",
+				prompt: "Retained reply",
+				version: 2,
+				successor: "latest",
+			},
+		]);
 	}
 	expect(
-		sqlite
-			.prepare("SELECT status FROM work_interactions WHERE id='latest'")
-			.get(),
-	).toEqual({ status: "open" });
+		(
+			await engine.query(
+				"SELECT status FROM work_interactions WHERE id='latest'",
+			)
+		).rows,
+	).toEqual([{ status: "open" }]);
 	expect(
-		sqlite
-			.prepare("SELECT count(*) AS count FROM work_interaction_responses")
-			.get(),
-	).toEqual({ count: 0 });
+		(await engine.query("SELECT id FROM work_interaction_responses")).rows,
+	).toEqual([]);
 });
 
 it.each([
@@ -86,21 +83,20 @@ it.each([
 	["recipient", "target_id='other-person',"],
 	["resolution", "resolved_at='2026-10-20T08:00:00.000Z',"],
 	["cancellation", "cancelled_at='2026-10-20T08:00:00.000Z',"],
-])("rejects %s changes disguised as supersession", (_name, extra) => {
-	const sqlite = fixture();
-	expect(() =>
-		sqlite
-			.prepare(
-				`UPDATE work_interactions SET ${extra} status='expired',version=version+1,resolution_fence='new-fence',expired_at='2026-10-20T08:00:00.000Z',metadata=json_set(metadata,'$.supersession',json(?)) WHERE id='older'`,
-			)
-			.run(
-				JSON.stringify({
+])("rejects %s changes disguised as supersession", async (_name, extra) => {
+	const { engine } = await fixture();
+	await expect(
+		engine.query(
+			`UPDATE work_interactions SET ${extra} status='expired',version=version+1,resolution_fence='new-fence',expired_at='2026-10-20T08:00:00.000Z',metadata=jsonb_set(metadata,'{supersession}',$1) WHERE id='older'`,
+			[
+				{
 					reason: "newer_support_draft",
 					supersededBy: "latest",
 					at: "2026-10-20T08:00:00.000Z",
-				}),
-			),
-	).toThrow();
+				},
+			],
+		),
+	).rejects.toMatchObject({ code: "23514" });
 });
 
 it.each([
@@ -109,27 +105,26 @@ it.each([
 	"wrong-version",
 	"wrong-source",
 	"wrong-time",
-])("rejects an invalid successor or timestamp: %s", (variant) => {
-	const sqlite = fixture({
+])("rejects an invalid successor or timestamp: %s", async (variant) => {
+	const { engine } = await fixture({
 		...(variant === "wrong-person" ? { targetId: "other-person" } : {}),
 		...(variant === "wrong-version" ? { version: 2 } : {}),
 		...(variant === "wrong-source" ? { source: "manual" } : {}),
 	});
 	const successor = variant === "missing" ? "missing" : "latest";
-	expect(() =>
-		sqlite
-			.prepare(
-				"UPDATE work_interactions SET status='expired',version=version+1,resolution_fence='new-fence',expired_at='2026-10-20T08:00:00.000Z',metadata=json_set(metadata,'$.supersession',json(?)) WHERE id='older'",
-			)
-			.run(
-				JSON.stringify({
+	await expect(
+		engine.query(
+			"UPDATE work_interactions SET status='expired',version=version+1,resolution_fence='new-fence',expired_at='2026-10-20T08:00:00.000Z',metadata=jsonb_set(metadata,'{supersession}',$1) WHERE id='older'",
+			[
+				{
 					reason: "newer_support_draft",
 					supersededBy: successor,
 					at:
 						variant === "wrong-time"
 							? "2026-10-21T08:00:00.000Z"
 							: "2026-10-20T08:00:00.000Z",
-				}),
-			),
-	).toThrow();
+				},
+			],
+		),
+	).rejects.toMatchObject({ code: "23514" });
 });
