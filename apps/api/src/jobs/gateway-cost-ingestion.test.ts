@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { encodeAiGatewayAttribution } from "@tedix/api-contract/schemas/ai-gateway-attribution";
 import { createDbClient } from "@tedix/db/client";
 import type { findProviderModelRates } from "@tedix/db/queries/billing/provider-model-rates";
-import { getGatewayLogIngestionCursor } from "@tedix/db/queries/platform-job-storage";
+import { getGatewayLogIngestionCursor } from "@tedix/db/queries/gateway-log-ingestion";
 import {
 	getExistingGatewayLogIds,
 	insertCallCosts,
@@ -43,9 +43,9 @@ vi.mock("@tedix/db/queries/provider-executions", () => ({
 vi.mock("@tedix/db/queries/billing/provider-model-rates", () => ({
 	createProviderModelRateLookup: () => lookupRates,
 }));
-vi.mock("@tedix/db/queries/platform-job-storage", async (original) => ({
+vi.mock("@tedix/db/queries/gateway-log-ingestion", async (original) => ({
 	...(await original<
-		typeof import("@tedix/db/queries/platform-job-storage")
+		typeof import("@tedix/db/queries/gateway-log-ingestion")
 	>()),
 	loadKnownGatewayAttributionIds: async () => ({
 		organizationIds: ["org-1"],

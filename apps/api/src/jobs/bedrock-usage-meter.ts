@@ -39,7 +39,7 @@ import { recordBillingProviderReconciliation } from "@tedix/db/queries/billing/h
 import {
 	advanceGatewayLogIngestionCursor,
 	getGatewayLogIngestionCursor,
-} from "@tedix/db/queries/platform-job-storage";
+} from "@tedix/db/queries/gateway-log-ingestion";
 import {
 	getExistingGatewayLogIds,
 	insertCallCosts,

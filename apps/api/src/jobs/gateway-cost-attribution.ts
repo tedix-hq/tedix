@@ -1,5 +1,5 @@
 import type { DbClient } from "@tedix/db/client";
-import { loadKnownGatewayAttributionIds } from "@tedix/db/queries/platform-job-storage";
+import { loadKnownGatewayAttributionIds } from "@tedix/db/queries/gateway-log-ingestion";
 import type { NewTediCallCost } from "@tedix/db/schema/tedi-usage";
 
 /**

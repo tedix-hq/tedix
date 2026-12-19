@@ -543,9 +543,10 @@ The main floor is 90 days (20 Nov 2026; it was 400). Every main-only reader
 below looks back at most 45 days, and billing still joins source calls to
 main-only authority in a single statement or batch:
 
-- `platform-job-storage.ts` scans insertion-order settlement watermarks and
-  joins charges, quarantines and provider usage; moving pending rows would
-  silently remove work from those queues.
+- `unsettled-gateway-calls.ts` scans insertion-order settlement watermarks,
+  and `unrecorded-provider-usage.ts` finds calls that lack provider-usage
+  records. Moving pending rows would silently remove work from those queues.
+  `call-cost-retention-sample.ts` checks for pending settlement before removal.
 - `billing/health.ts` joins reservations, charges and quarantines for settlement
   and provider attribution health. `billing/provider-cost-evidence.ts` verifies
   source snapshots and approval/admission authority in the same database.

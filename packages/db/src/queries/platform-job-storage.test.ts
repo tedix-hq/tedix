@@ -18,11 +18,13 @@ import { schemaDdl } from "../test/schema-ddl";
 import { recordBillingUsageQuarantines } from "./billing/provider-usage";
 import {
 	advanceGatewayLogIngestionCursor,
-	commitUnsettledBillableGatewayScan,
 	getGatewayLogIngestionCursor,
-	listUnrecordedProviderUsageCalls,
+} from "./gateway-log-ingestion";
+import { listUnrecordedProviderUsageCalls } from "./unrecorded-provider-usage";
+import {
+	commitUnsettledBillableGatewayScan,
 	scanUnsettledBillableGatewayCalls,
-} from "./platform-job-storage";
+} from "./unsettled-gateway-calls";
 
 it("watermarks settlement in bounded windows, includes late rows and rejects stale commits", async () => {
 	const sqlite = new DatabaseSync(":memory:");

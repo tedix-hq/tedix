@@ -41,7 +41,7 @@ import type { DbClient } from "@tedix/db/client";
 import {
 	getGatewayLogIngestionCursor,
 	advanceGatewayLogIngestionCursor,
-} from "@tedix/db/queries/platform-job-storage";
+} from "@tedix/db/queries/gateway-log-ingestion";
 import {
 	getExistingGatewayLogIds,
 	insertCallCosts,

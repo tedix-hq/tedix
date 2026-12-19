@@ -20,7 +20,7 @@ vi.mock("@tedix/db/client", () => ({ createDbClient: () => ({}) }));
 vi.mock("../services/runtime-entitlement-admission", () => ({
 	authorizeRuntimeInference: mocks.authorize,
 }));
-vi.mock("@tedix/db/queries/platform-job-storage", () => ({
+vi.mock("@tedix/db/queries/unsettled-gateway-calls", () => ({
 	scanUnsettledBillableGatewayCalls: async () => ({
 		mode: "incremental",
 		expected: null,
@@ -33,6 +33,8 @@ vi.mock("@tedix/db/queries/platform-job-storage", () => ({
 		})),
 	}),
 	commitUnsettledBillableGatewayScan: async () => true,
+}));
+vi.mock("@tedix/db/queries/unrecorded-provider-usage", () => ({
 	listUnrecordedProviderUsageCalls: mocks.units,
 }));
 vi.mock("@tedix/db/queries/billing/settlement", () => ({

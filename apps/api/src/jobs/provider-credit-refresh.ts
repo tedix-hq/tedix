@@ -36,7 +36,7 @@ import {
 	bedrockMeterCoverageId,
 	sumBedrockAccountLedgerCost,
 } from "@tedix/db/queries/billing/bedrock-usage";
-import { getGatewayLogIngestionCursor } from "@tedix/db/queries/platform-job-storage";
+import { getGatewayLogIngestionCursor } from "@tedix/db/queries/gateway-log-ingestion";
 import {
 	appendRunnerPolicyRevision,
 	listCurrentProviderPolicies,

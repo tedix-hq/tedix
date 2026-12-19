@@ -22,11 +22,11 @@ import type {
 	WalletRpc,
 	WalletSettleHoldResult,
 } from "@tedix/api-contract/schemas/billing-wallet";
+import { listUnrecordedProviderUsageCalls } from "@tedix/db/queries/unrecorded-provider-usage";
 import {
 	commitUnsettledBillableGatewayScan,
-	listUnrecordedProviderUsageCalls,
 	scanUnsettledBillableGatewayCalls,
-} from "@tedix/db/queries/platform-job-storage";
+} from "@tedix/db/queries/unsettled-gateway-calls";
 import type { TediCallCost } from "@tedix/db/schema/tedi-usage";
 import type { StripeEnvironment } from "@tedix/api-contract/schemas/billing";
 

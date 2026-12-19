@@ -3,7 +3,7 @@ import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
 import { providerExecutionAttempts as schemaProviderExecutionAttempts } from "../../schema/provider-executions";
 import { tediCallCosts as schemaTediCallCosts } from "../../schema/tedi-usage";
-import { getGatewayLogIngestionCursor } from "../platform-job-storage";
+import { getGatewayLogIngestionCursor } from "../gateway-log-ingestion";
 
 /** Sentinel gateway of call-cost rows metered from CloudWatch, not AI Gateway logs. */
 export const BEDROCK_METER_GATEWAY_ID = "aws-cloudwatch";

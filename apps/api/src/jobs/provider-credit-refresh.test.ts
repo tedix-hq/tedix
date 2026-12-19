@@ -11,7 +11,7 @@ import type { BedrockUsageReader } from "../lib/aws-bedrock-usage";
 import { refreshProviderCreditBalances } from "./provider-credit-refresh";
 
 const mocks = vi.hoisted(() => ({ cursor: vi.fn(), ledger: vi.fn() }));
-vi.mock("@tedix/db/queries/platform-job-storage", () => ({
+vi.mock("@tedix/db/queries/gateway-log-ingestion", () => ({
 	getGatewayLogIngestionCursor: mocks.cursor,
 }));
 vi.mock("@tedix/db/queries/billing/bedrock-usage", () => ({

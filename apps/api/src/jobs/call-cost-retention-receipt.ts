@@ -9,7 +9,7 @@ import {
 	type CallCostRetentionSampleCursor,
 	readCallCostRetentionSample,
 	readCallCostSettlementSample,
-} from "@tedix/db/queries/platform-job-storage";
+} from "@tedix/db/queries/call-cost-retention-sample";
 import type { D1RetentionPolicyRow } from "@tedix/db/schema/d1-retention";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { resolveWorkerRevision } from "../lib/safe-log-metadata";

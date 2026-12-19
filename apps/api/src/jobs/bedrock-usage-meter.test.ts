@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
 	gatewayUsage: vi.fn(),
 	price: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/platform-job-storage", () => ({
+vi.mock("@tedix/db/queries/gateway-log-ingestion", () => ({
 	getGatewayLogIngestionCursor: mocks.cursor,
 	advanceGatewayLogIngestionCursor: mocks.advance,
 }));

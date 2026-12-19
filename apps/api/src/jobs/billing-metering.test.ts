@@ -32,21 +32,22 @@ const storageMocks = vi.hoisted(() => ({
 	results: [] as Array<Array<{ call: unknown }>>,
 	commitScan: vi.fn(async () => true),
 }));
-vi.mock("@tedix/db/queries/platform-job-storage", () => {
-	const next = () => (storageMocks.results.shift() ?? []).map((r) => r.call);
-	return {
-		scanUnsettledBillableGatewayCalls: async () => ({
-			mode: "incremental",
-			expected: { afterRowid: 0, fullSweepAt: "2026-07-27T00:00:00.000Z" },
-			limit: 500,
-			throughRowid: 0,
-			moreAbove: false,
-			calls: next().map((call, i) => ({ rowid: i + 1, call })),
-		}),
-		commitUnsettledBillableGatewayScan: storageMocks.commitScan,
-		listUnrecordedProviderUsageCalls: async () => next(),
-	};
-});
+const nextStorageCalls = () =>
+	(storageMocks.results.shift() ?? []).map((row) => row.call);
+vi.mock("@tedix/db/queries/unsettled-gateway-calls", () => ({
+	scanUnsettledBillableGatewayCalls: async () => ({
+		mode: "incremental",
+		expected: { afterRowid: 0, fullSweepAt: "2026-07-27T00:00:00.000Z" },
+		limit: 500,
+		throughRowid: 0,
+		moreAbove: false,
+		calls: nextStorageCalls().map((call, i) => ({ rowid: i + 1, call })),
+	}),
+	commitUnsettledBillableGatewayScan: storageMocks.commitScan,
+}));
+vi.mock("@tedix/db/queries/unrecorded-provider-usage", () => ({
+	listUnrecordedProviderUsageCalls: async () => nextStorageCalls(),
+}));
 
 import {
 	drainStripeMeterOutbox,
