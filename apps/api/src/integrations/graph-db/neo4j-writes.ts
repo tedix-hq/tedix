@@ -3,7 +3,7 @@ import type { AdoptUnownedLegacyNodes } from "./neo4j-params";
 import { createNeo4jEntityWrites } from "./neo4j-writes-entities";
 import { createNeo4jMaintenanceWrites } from "./neo4j-writes-maintenance";
 import { createNeo4jRelationshipWrites } from "./neo4j-writes-relationships";
-import type { GraphWriter } from "./sync";
+import type { GraphWriter } from "./graph-writer";
 
 type DecisionWriter = Pick<
 	GraphWriter,

@@ -1,5 +1,5 @@
 import type { GraphProjectionOutboxEvent } from "@tedix/db/schema/graph-projection";
-import type { GraphWriter } from "../integrations/graph-db/sync";
+import type { GraphWriter } from "../integrations/graph-db/graph-writer";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 const queryMocks = vi.hoisted(() => ({

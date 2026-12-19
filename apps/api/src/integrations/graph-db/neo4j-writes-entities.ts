@@ -4,7 +4,7 @@ import {
 	toNumber,
 	type AdoptUnownedLegacyNodes,
 } from "./neo4j-params";
-import type { GraphWriter } from "./sync";
+import type { GraphWriter } from "./graph-writer";
 
 export function createNeo4jEntityWrites(
 	http: HttpClient,

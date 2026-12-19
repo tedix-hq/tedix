@@ -1,9 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import {
-	type GraphWriter,
-	processProjectionBatch,
-	processSyncEvent,
-} from "./sync";
+import type { GraphWriter } from "./graph-writer";
+import { processProjectionBatch } from "./projection-batch";
+import { processSyncEvent } from "./sync";
 import type { GraphDecisionEdge, GraphFact, SyncEvent } from "./types";
 
 function writer(overrides: Partial<GraphWriter> = {}): GraphWriter {

@@ -29,7 +29,7 @@ import {
 import { createNeo4jReads } from "./neo4j-reads";
 import { createNeo4jWrites } from "./neo4j-writes";
 import { createNeo4jMaintenance } from "./neo4j-maintenance";
-import type { GraphWriter } from "./sync";
+import type { GraphWriter } from "./graph-writer";
 import type {
 	GraphDbConfig,
 	GraphDecision,

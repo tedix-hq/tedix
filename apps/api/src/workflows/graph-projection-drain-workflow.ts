@@ -80,7 +80,7 @@ export class GraphProjectionDrainWorkflow extends WorkflowEntrypoint<
 			{ ensureGraphProjectionSchema, sweepGraphProjectionEpoch },
 		] = await Promise.all([
 			import("../integrations/graph-db/neo4j"),
-			import("../integrations/graph-db/sync"),
+			import("../integrations/graph-db/projection-batch"),
 			import("../services/graph-projection-certification"),
 			import("../services/graph-projection-schema"),
 		]);

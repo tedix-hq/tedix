@@ -7,7 +7,7 @@ import {
 	type AdoptUnownedLegacyNodes,
 } from "./neo4j-params";
 import type { GraphSyncEdge } from "./types";
-import type { GraphWriter } from "./sync";
+import type { GraphWriter } from "./graph-writer";
 
 export function createNeo4jRelationshipWrites(
 	http: HttpClient,

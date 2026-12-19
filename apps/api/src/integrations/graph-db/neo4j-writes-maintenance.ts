@@ -1,5 +1,5 @@
+import type { GraphWriter } from "./graph-writer";
 import { runQuery, type HttpClient } from "./neo4j-http";
-import type { GraphWriter } from "./sync";
 
 export function createNeo4jMaintenanceWrites(
 	http: HttpClient,

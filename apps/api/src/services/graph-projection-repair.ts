@@ -11,10 +11,8 @@ import type {
 } from "@tedix/db/schema/graph-projection";
 import type { memoryEdges } from "@tedix/db/schema/memory-edges";
 import type { memoryFacts } from "@tedix/db/schema/memory-facts";
-import {
-	type GraphWriter,
-	processProjectionBatch,
-} from "../integrations/graph-db/sync";
+import type { GraphWriter } from "../integrations/graph-db/graph-writer";
+import { processProjectionBatch } from "../integrations/graph-db/projection-batch";
 import type { GraphDecision, SyncEvent } from "../integrations/graph-db/types";
 import {
 	graphDomainFromCanonical,

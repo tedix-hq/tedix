@@ -10,10 +10,8 @@ import {
 	releaseGraphProjectionLease,
 } from "@tedix/db/queries/graph-projection/lease-cursor";
 import { getGraphProjectionReadState } from "@tedix/db/queries/graph-projection/readiness";
-import {
-	type GraphWriter,
-	processProjectionBatch,
-} from "../integrations/graph-db/sync";
+import type { GraphWriter } from "../integrations/graph-db/graph-writer";
+import { processProjectionBatch } from "../integrations/graph-db/projection-batch";
 import { runGraphProjectionDrain } from "./graph-projection-drain-engine";
 import {
 	type GraphProjectionExtensionHydrator,

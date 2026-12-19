@@ -17,8 +17,8 @@
 
 /// <reference path="../../../worker-configuration.d.ts" />
 
+import type { GraphWriter } from "./graph-writer";
 import type { GraphClient } from "./neo4j";
-import type { GraphWriter } from "./sync";
 
 type Neo4jModule = typeof import("./neo4j");
 
