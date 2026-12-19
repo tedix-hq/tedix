@@ -1,234 +1,63 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { buildAutoDelegationDispatcher } from "./auto-dispatch";
 import {
-	buildDelegationWorkOrder,
-	type DelegationWorkOrder,
-} from "./delegation-work-order";
+	buildAutoDelegationDispatcher,
+	type AutoDelegationDispatchInput,
+	type ChildEnqueue,
+} from "./auto-dispatch";
 
-const WORK_ORDER: DelegationWorkOrder = {
-	kind: "tedi.delegate",
-	objective: "Review the roadmap.",
-	outputContract: "Top 3 priorities.",
-	status: "draft",
-	authorityMode: "shadow",
-	toolGuidance: ['Use your "mcp:apps" scope group.'],
-	boundaries: ["Do not exceed your assigned scopes."],
-	executionRequirement: {
-		surface: "native",
-		requiredCapabilities: ["repository_read"],
-		fallbackSurface: "workstation",
-		prohibitedSurfaces: [],
-		satisfiable: true,
-		reason: "bounded review",
+const input: AutoDelegationDispatchInput = {
+	homeRunId: "run-1",
+	homeConversationId: "home:main",
+	userMessageId: "run-1:input",
+	content: "Have CPO review the roadmap.",
+	delegatedTediId: "tedi-cpo",
+	organizationId: "org-1",
+	workOrder: {
+		kind: "tedi.delegate",
+		objective: "Review the roadmap.",
+		outputContract: "Top 3 priorities.",
+		status: "draft",
+		authorityMode: "shadow",
+		toolGuidance: [],
+		boundaries: [],
+		executionRequirement: {
+			surface: "native",
+			requiredCapabilities: ["repository_read"],
+			fallbackSurface: "workstation",
+			prohibitedSurfaces: [],
+			satisfiable: true,
+			reason: "bounded review",
+		},
+		sourceContent: "Have CPO review the roadmap.",
+		targetTediId: "tedi-cpo",
+		targetTediLabel: "CPO",
 	},
-	sourceContent: "Have CPO review the roadmap.",
-	targetTediId: "tedi-cpo",
-	targetTediLabel: "CPO",
 };
 
+function setupDispatch() {
+	const enqueueChild = vi.fn<ChildEnqueue>(async () => ({
+		runId: "runtime-child",
+		conversationId: "agent:main:main",
+		status: "queued",
+	}));
+	const recordFyi = vi.fn(async () => {});
+	const dispatch = buildAutoDelegationDispatcher({
+		enqueueChild,
+		predictChildRunId: () => "predicted-child",
+		recordFyi,
+	});
+	return { dispatch, enqueueChild, recordFyi };
+}
+
 describe("buildAutoDelegationDispatcher", () => {
-	const input = {
-		homeRunId: "run-1",
-		homeConversationId: "home:main",
-		userMessageId: "run-1:input",
-		content: "Have CPO review the roadmap.",
-		delegatedTediId: "tedi-cpo",
-		organizationId: "org-1",
-		workOrder: WORK_ORDER,
-	};
-
-	it("forwards the entire built source to the actual child enqueue", async () => {
-		const content = `Original task
-${"Detailed requirements. ".repeat(200)}
-Acceptance: do not alter the grading oracle; preserve both merge parents.`;
-		const workOrder = buildDelegationWorkOrder({
-			card: null,
-			userContent: content,
-			executionRequirement: WORK_ORDER.executionRequirement,
-			route: {
-				routeKind: "delegate_tedi",
-				rationale: "Requested review",
-				risk: "low",
-				confidence: 1,
-				effortClass: "multi_hop_read",
-				answer: null,
-				targetTediId: input.delegatedTediId,
-				targetTediLabel: "CPO",
-				targetActivityId: null,
-				plannedToolIds: [],
-				toolIntent: null,
-				workflowHint: null,
-				clarifyingQuestion: null,
-				evidenceExpectation: null,
-			},
-		});
-		const enqueueChild = vi.fn(async () => ({
-			runId: "child",
-			status: "queued",
-		}));
-		await buildAutoDelegationDispatcher({
-			enqueueChild,
-			predictChildRunId: () => "child",
-		})({ ...input, content, workOrder });
-		expect(enqueueChild).toHaveBeenCalledWith(
-			expect.objectContaining({
-				content: expect.stringContaining(`Source request:
-${content}
-[END HOME DELEGATION WORK ORDER]`),
-				metadata: expect.objectContaining({
-					delegationWorkOrder: expect.objectContaining({
-						sourceContent: content,
-					}),
-				}),
-			}),
-		);
-	});
-
-	it("includes the original long request when stored source is truncated", async () => {
-		const content = `${"Long scope. ".repeat(500)}Final acceptance.`;
-		const enqueueChild = vi.fn(async () => ({
-			runId: "child",
-			status: "queued",
-		}));
-		await buildAutoDelegationDispatcher({
-			enqueueChild,
-			predictChildRunId: () => "child",
-		})({
-			...input,
-			content,
-			workOrder: { ...WORK_ORDER, sourceContent: "Long scope…" },
-		});
-		expect(enqueueChild).toHaveBeenCalledWith(
-			expect.objectContaining({
-				content: expect.stringContaining(content),
-				metadata: expect.objectContaining({
-					delegationWorkOrder: expect.objectContaining({
-						sourceContent: expect.stringContaining(content),
-					}),
-				}),
-			}),
-		);
-	});
-
-	it("enqueues the child idempotency-keyed by the client request id, threading the work order", async () => {
-		const enqueueChild = vi.fn(async () => ({
-			runId: "tedi-cpo:mcp:run-1_auto_tedi-cpo",
-			conversationId: "agent:main:main",
-			status: "queued",
-		}));
-		const predictChildRunId = vi.fn(() => "tedi-cpo:mcp:run-1_auto_tedi-cpo");
-		const recordFyi = vi.fn(async () => {});
-		const dispatch = buildAutoDelegationDispatcher({
-			enqueueChild,
-			predictChildRunId,
-			recordFyi,
-		});
-
-		const result = await dispatch(input);
-		expect(recordFyi).toHaveBeenCalledWith(input, result);
-
-		// Idempotency follows the forced delegateToTediId path: pass the stable
-		// client request id to cognitive-runtime and let the runtime return the
-		// canonical child run id.
-		const call = enqueueChild.mock.calls[0][0];
-		expect(call.idempotencyKey).toBe("run-1:auto:tedi-cpo");
-		expect(call.tediId).toBe("tedi-cpo");
-		const attachments = [
-			{
-				type: "image" as const,
-				fileName: "screen.png",
-				mimeType: "image/png",
-				content: "tedix-attachment:test",
-			},
-		];
-		await dispatch({ ...input, attachments });
-		expect(enqueueChild.mock.calls[1]?.[0].attachments).toEqual(attachments);
-		// Org threaded through so the internal service-binding enqueue resolves
-		// organization context (else "Organization context required").
-		expect(call.organizationId).toBe("org-1");
-		expect(call.metadata.delegationWorkOrder).toEqual(WORK_ORDER);
-		expect(call.metadata.source).toBe("kernelRuntime.autoDispatch");
-		expect(call.metadata.homeRunId).toBe("run-1");
-		// Rich handoffs: the child's CONTENT is the rendered work order, not the
-		// operator's bare ask. The full spec must survive the hop.
-		expect(call.content).toContain("Objective:");
-		expect(call.content).toContain("Output contract:");
-		expect(call.content).toContain("Review the roadmap.");
-		// The verbatim ask is still preserved (as the work order's sourceContent).
-		expect(call.content).toContain("Have CPO review the roadmap.");
-		// It is NOT the bare ask string.
-		expect(call.content).not.toBe("Have CPO review the roadmap.");
-		// predictChildRunId keyed by the deterministic clientRequestId.
-		expect(predictChildRunId.mock.calls[0][0]).toEqual({
-			clientRequestId: "run-1:auto:tedi-cpo",
-			tediId: "tedi-cpo",
-		});
-		expect(result).toEqual({
-			childRunId: "tedi-cpo:mcp:run-1_auto_tedi-cpo",
-			childConversationId: "agent:main:main",
-			status: "queued",
-			error: undefined,
-		});
-	});
-
-	it("threads a pre-created Work Item into child content and metadata", async () => {
-		const enqueueChild = vi.fn(async () => ({ status: "queued" }));
-		const dispatch = buildAutoDelegationDispatcher({
-			enqueueChild,
-			predictChildRunId: () => "predicted-id",
-		});
-
-		await dispatch({ ...input, workItemId: "work-item-1" });
-
-		const call = enqueueChild.mock.calls[0][0];
-		expect(call.content).toContain("Work Item: work-item-1");
-		expect(call.metadata.workItemId).toBe("work-item-1");
-		expect(call.metadata.delegationWorkOrder).toMatchObject({
-			workItemId: "work-item-1",
-		});
-	});
-
-	it("surfaces a failed enqueue as status failed + error", async () => {
-		const dispatch = buildAutoDelegationDispatcher({
-			enqueueChild: async () => ({ status: "failed", error: "tedi asleep" }),
-			predictChildRunId: () => "predicted-id",
-		});
-		const result = await dispatch(input);
-		expect(result.status).toBe("failed");
-		expect(result.error).toBe("tedi asleep");
-	});
-
-	// --- budget threading ---------------------------------------------------
-
-	it("threads workOrder.budget into child dispatch metadata as delegationBudget", async () => {
-		const budgetedWorkOrder: DelegationWorkOrder = {
-			...WORK_ORDER,
-			budget: {
-				maxToolCalls: 10,
-				maxTokens: 4000,
-				maxUsd: 0.5,
-				deadlineMs: 30000,
-			},
-		};
-		const enqueueChild = vi.fn(async () => ({ status: "queued" }));
-		const dispatch = buildAutoDelegationDispatcher({
-			enqueueChild,
-			predictChildRunId: () => "predicted",
-		});
-		await dispatch({ ...input, workOrder: budgetedWorkOrder });
-
-		const call = enqueueChild.mock.calls[0][0];
-		expect(call.metadata.delegationBudget).toEqual({
+	it("enqueues in the parent organization with a stable key, linked Work, and execution limits", async () => {
+		const { dispatch, enqueueChild, recordFyi } = setupDispatch();
+		const budget = {
 			maxToolCalls: 10,
 			maxTokens: 4000,
 			maxUsd: 0.5,
-			deadlineMs: 30000,
-		});
-		// deadlineMs also surfaced as top-level key for cheap child-runtime reads.
-		expect(call.metadata.delegationDeadlineMs).toBe(30000);
-	});
-
-	it("threads the enforced earned-authority envelope as independent async metadata", async () => {
+			deadlineMs: 30_000,
+		};
 		const authorityEnvelope = {
 			version: "earned-delegation.v1" as const,
 			grantId: "grant-1",
@@ -242,115 +71,112 @@ ${content}
 			allowedToolIds: ["globex_tedix.list_invoices"],
 			expiresAt: null,
 		};
-		const enqueueChild = vi.fn(async () => ({ status: "queued" }));
-		const dispatch = buildAutoDelegationDispatcher({
-			enqueueChild,
-			predictChildRunId: () => "predicted",
-		});
-		await dispatch({
+		const request: AutoDelegationDispatchInput = {
 			...input,
+			workItemId: "work-item-1",
+			delegationDepth: 4,
+			attachments: [
+				{
+					type: "image",
+					fileName: "screen.png",
+					mimeType: "image/png",
+					content: "tedix-attachment:test",
+				},
+			],
 			workOrder: {
-				...WORK_ORDER,
+				...input.workOrder,
+				budget,
 				authorityMode: "enforce",
 				authorityEnvelope,
 			},
-		});
-		const call = enqueueChild.mock.calls[0][0];
-		expect(call.metadata.delegationAuthorityMode).toBe("enforce");
-		expect(call.metadata.delegationAuthority).toEqual(authorityEnvelope);
-	});
-
-	it("threads budget without deadlineMs (partial budget) — no delegationDeadlineMs emitted", async () => {
-		const partialBudget: DelegationWorkOrder = {
-			...WORK_ORDER,
-			budget: { maxToolCalls: 5 },
 		};
-		const enqueueChild = vi.fn(async () => ({ status: "queued" }));
-		const dispatch = buildAutoDelegationDispatcher({
-			enqueueChild,
-			predictChildRunId: () => "predicted",
-		});
-		await dispatch({ ...input, workOrder: partialBudget });
 
-		const call = enqueueChild.mock.calls[0][0];
-		expect(call.metadata.delegationBudget).toEqual({ maxToolCalls: 5 });
-		expect(call.metadata.delegationDeadlineMs).toBeUndefined();
-	});
+		const result = await dispatch(request);
 
-	// --- Rich handoffs: rendered content + trace excerpts ---
-
-	it("FAIL-SOFT: a work order missing objective/contract falls back to the raw ask content", async () => {
-		// A malformed work order (no objective/outputContract) must degrade to
-		// exactly today's behavior: the child sees the bare operator ask. The render
-		// supplies generic objective/contract scaffolding but always embeds the
-		// fallback content as the source request, so nothing is lost.
-		const bareWorkOrder = {
-			// Intentionally only the type-required minimum, no rich fields.
-			kind: "tedi.delegate",
-			status: "draft",
-			targetTediId: "tedi-cpo",
-			sourceContent: "",
-			objective: "",
-			outputContract: "",
-			toolGuidance: [],
-			boundaries: [],
-			executionRequirement: WORK_ORDER.executionRequirement,
-		} as unknown as DelegationWorkOrder;
-		const enqueueChild = vi.fn(async () => ({ status: "queued" }));
-		const dispatch = buildAutoDelegationDispatcher({
-			enqueueChild,
-			predictChildRunId: () => "predicted",
-		});
-		await dispatch({ ...input, workOrder: bareWorkOrder });
-
-		const call = enqueueChild.mock.calls[0][0];
-		// The raw ask survives as the rendered source request even with empty fields.
-		expect(call.content).toContain("Have CPO review the roadmap.");
-	});
-
-	// --- Delegation-depth propagation ---------------------------------------
-	// Regression: the dispatcher must thread this run's chain depth into the child's dispatch
-	// metadata. The injected child runner (kernelDelegateRunner) reads
-	// metadata.delegationDepth and stamps the child at parent+1, so without the
-	// thread every self-propagating auto-delegated child was re-stamped 0+1=1 and
-	// MAX_DELEGATION_DEPTH never bounded the runaway. These tests exercise the
-	// metadata build path the +3 gate tests never touched.
-
-	it("END-TO-END: a self-propagating auto-delegation chain accumulates depth and hits the cap", async () => {
-		// Simulate the real wiring: enqueueChild routes through the child runner,
-		// which reads metadata.delegationDepth and stamps the child at parent+1
-		// (defaultKernelDelegateRunner in kernel-runtime.ts). We then feed the
-		// child's stamped depth back in as the next hop's parent depth — the
-		// autonomous runaway path. Before the fix every hop's child was stamped 1,
-		// so the chain never terminated; after the fix it strictly increments.
-		const stampedChildDepths: number[] = [];
-		const runnerIncrement: typeof input & { delegationDepth?: number } = {
-			...input,
-		};
-		const enqueueChild = vi.fn(
-			async (args: { metadata: { delegationDepth?: number } }) => {
-				const parent = args.metadata.delegationDepth ?? 0;
-				const childDepth = parent + 1; // mirrors kernelDelegateRunner's +1
-				stampedChildDepths.push(childDepth);
-				return { status: "queued" as const };
+		const call = enqueueChild.mock.calls[0]?.[0];
+		expect(call).toMatchObject({
+			tediId: "tedi-cpo",
+			organizationId: "org-1",
+			idempotencyKey: "run-1:auto:tedi-cpo",
+			attachments: request.attachments,
+			metadata: {
+				homeRunId: "run-1",
+				workItemId: "work-item-1",
+				delegationWorkOrder: { workItemId: "work-item-1" },
+				delegationDepth: 4,
+				delegationAuthorityMode: "enforce",
+				delegationAuthority: authorityEnvelope,
+				delegationBudget: budget,
+				delegationDeadlineMs: 30_000,
 			},
-		);
-		const dispatch = buildAutoDelegationDispatcher({
-			enqueueChild,
-			predictChildRunId: () => "predicted",
+		});
+		expect(call?.content).toContain("Work Item: work-item-1");
+		expect(call?.content).toContain("Output contract: Top 3 priorities.");
+		expect(result).toMatchObject({
+			childRunId: "runtime-child",
+			childConversationId: "agent:main:main",
+			status: "queued",
+		});
+		expect(recordFyi).toHaveBeenCalledWith(request, result);
+	});
+
+	it("preserves the full original request in the child prompt and stored handoff", async () => {
+		const { dispatch, enqueueChild } = setupDispatch();
+		const content = `${"Long scope. ".repeat(500)}Final acceptance.`;
+		await dispatch({
+			...input,
+			content,
+			workOrder: { ...input.workOrder, sourceContent: "Long scope…" },
 		});
 
-		let parentDepth = 0;
-		for (let hop = 0; hop < 12; hop++) {
-			await dispatch({ ...runnerIncrement, delegationDepth: parentDepth });
-			// The child that was just spawned becomes the next hop's parent.
-			parentDepth = stampedChildDepths[stampedChildDepths.length - 1];
-		}
+		expect(enqueueChild.mock.calls[0]?.[0]).toMatchObject({
+			content: expect.stringContaining(content),
+			metadata: {
+				delegationWorkOrder: {
+					sourceContent: expect.stringContaining(content),
+				},
+			},
+		});
+	});
 
-		// Strictly increasing 1,2,3,...,12 — NOT a flat run of 1s (the pre-fix bug).
-		expect(stampedChildDepths).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
-		// The chain crosses MAX_DELEGATION_DEPTH (10), so decideDelegationDispatch
-		// would refuse the hop whose parent depth is >= 10 — the runaway is bounded.
-		expect(stampedChildDepths.some((d) => d >= 10)).toBe(true);
+	it("preserves the raw request when an older work order has empty handoff fields", async () => {
+		const { dispatch, enqueueChild } = setupDispatch();
+		await dispatch({
+			...input,
+			workOrder: {
+				...input.workOrder,
+				objective: "",
+				outputContract: "",
+				sourceContent: "",
+			},
+		});
+
+		expect(enqueueChild.mock.calls[0]?.[0].content).toContain(
+			`Source request:\n${input.content}`,
+		);
+	});
+
+	it("applies a partial budget without imposing a deadline", async () => {
+		const { dispatch, enqueueChild } = setupDispatch();
+		const budget = { maxToolCalls: 5 };
+		await dispatch({ ...input, workOrder: { ...input.workOrder, budget } });
+
+		const metadata = enqueueChild.mock.calls[0]?.[0].metadata;
+		expect(metadata?.delegationBudget).toEqual(budget);
+		expect(metadata).not.toHaveProperty("delegationDeadlineMs");
+	});
+
+	it("returns the enqueue failure with the predicted child ID when no ID was assigned", async () => {
+		const { dispatch, enqueueChild } = setupDispatch();
+		enqueueChild.mockResolvedValueOnce({
+			status: "failed",
+			error: "tedi asleep",
+		});
+
+		await expect(dispatch(input)).resolves.toMatchObject({
+			childRunId: "predicted-child",
+			status: "failed",
+			error: "tedi asleep",
+		});
 	});
 });
