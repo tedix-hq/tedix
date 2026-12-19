@@ -2,9 +2,9 @@ import {
 	DECISION_AUTHORITY_ACTOR_TYPES,
 	ENTRUSTMENT_LEVELS,
 	ENTRUSTMENT_STATUSES,
-	TEDI_CAREER_STAGES,
 } from "@tedix/api-contract/schemas/earned-delegation";
 import type { DelegationAuthorityEnvelope } from "@tedix/api-contract/schemas/kernel-delegation";
+import { TEDI_CAREER_STAGES } from "@tedix/api-contract/schemas/tedi-career-stage";
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 import type { ActiveDelegationEntrustmentProjection } from "@tedix/db/queries/earned-delegation/entrustments";
 import type { TediEntrustmentRow } from "@tedix/db/schema/earned-delegation-authority";

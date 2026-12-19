@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { AgentReplyDraftEligibilitySchema } from "./agent-turn-triage-policy";
-import { TediCareerStageSchema } from "./earned-delegation";
+import { TediCareerStageSchema } from "./tedi-career-stage";
 
 export const GetAgentReplyDraftAcceptanceInputSchema = z.strictObject({
 	since: z.iso

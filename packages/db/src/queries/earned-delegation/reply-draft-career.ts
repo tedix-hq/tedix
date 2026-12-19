@@ -5,9 +5,11 @@
 import {
 	type CompetencyCareerLadder,
 	CompetencyCareerLadderSchema,
+} from "@tedix/api-contract/schemas/competency-career-ladder";
+import {
 	TEDI_CAREER_STAGES,
 	type TediCareerStage,
-} from "@tedix/api-contract/schemas/earned-delegation";
+} from "@tedix/api-contract/schemas/tedi-career-stage";
 import { and, desc, eq, gte, inArray, isNull, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { competencyObservations } from "../../schema/competency-observations";

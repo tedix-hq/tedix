@@ -2,8 +2,8 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import {
 	ENTRUSTMENT_LEVELS,
 	type EvidencePolicy,
-	TEDI_CAREER_STAGES,
 } from "@tedix/api-contract/schemas/earned-delegation";
+import { TEDI_CAREER_STAGES } from "@tedix/api-contract/schemas/tedi-career-stage";
 import { sql } from "drizzle-orm";
 import {
 	type AnySQLiteColumn,

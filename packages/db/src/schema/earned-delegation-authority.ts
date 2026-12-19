@@ -8,8 +8,8 @@ import {
 	OWNER_PERMISSION_SETTINGS,
 	PROMOTION_DECISION_KINDS,
 	PROMOTION_DECISION_STATUSES,
-	TEDI_CAREER_STAGES,
 } from "@tedix/api-contract/schemas/earned-delegation";
+import { TEDI_CAREER_STAGES } from "@tedix/api-contract/schemas/tedi-career-stage";
 import { sql } from "drizzle-orm";
 import {
 	check,

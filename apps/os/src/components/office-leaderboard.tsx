@@ -1,7 +1,7 @@
 import { LoadingArea } from "@/components/loading-area";
 import { useQuery } from "@tanstack/react-query";
 import type { GetAgentReplyDraftLeaderboardResultSchema } from "@tedix/api-contract/schemas/agent-reply-draft-metrics";
-import { TEDI_CAREER_STAGES } from "@tedix/api-contract/schemas/earned-delegation";
+import { TEDI_CAREER_STAGES } from "@tedix/api-contract/schemas/tedi-career-stage";
 import type * as z from "zod";
 import { useState } from "react";
 import { EntityAvatar } from "@/shared/entity-avatar";

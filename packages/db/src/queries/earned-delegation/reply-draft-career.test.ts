@@ -1,8 +1,6 @@
 import { entrustableActivities } from "../../schema/earned-delegation-roles";
-import {
-	type CompetencyCareerLadder,
-	EvidencePolicySchema,
-} from "@tedix/api-contract/schemas/earned-delegation";
+import type { CompetencyCareerLadder } from "@tedix/api-contract/schemas/competency-career-ladder";
+import { EvidencePolicySchema } from "@tedix/api-contract/schemas/earned-delegation";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../../client";
 import { createD1Facade } from "../../test/d1-facade";

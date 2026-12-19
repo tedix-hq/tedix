@@ -1,8 +1,8 @@
 import type {
 	EntrustmentLevel,
 	EntrustmentScope,
-	TediCareerStage,
 } from "@tedix/api-contract/schemas/earned-delegation";
+import type { TediCareerStage } from "@tedix/api-contract/schemas/tedi-career-stage";
 import { and, desc, eq, isNull, lt, or } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import {

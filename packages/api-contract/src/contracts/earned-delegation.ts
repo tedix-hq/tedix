@@ -14,12 +14,12 @@ import {
 	PromotionDecisionKindSchema,
 	PromotionDecisionSchema,
 	PromotionDecisionStatusSchema,
-	TediCareerStageSchema,
 	TediEntrustmentSchema,
 	TediPermissionSchema,
 	TediRoleAssignmentSchema,
 	ValidatedExperienceSchema,
 } from "../schemas/earned-delegation";
+import { TediCareerStageSchema } from "../schemas/tedi-career-stage";
 
 const OrganizationIdInputSchema = z.uuid().optional();
 const JsonRecordSchema = z.record(z.string(), z.unknown());

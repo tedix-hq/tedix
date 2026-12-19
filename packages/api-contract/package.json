@@ -486,6 +486,8 @@
 		"./schemas/machine-state-snapshot": "./src/schemas/machine-state-snapshot.ts",
 		"./schemas/machine-grants": "./src/schemas/machine-grants.ts",
 		"./schemas/earned-delegation": "./src/schemas/earned-delegation.ts",
+		"./schemas/competency-career-ladder": "./src/schemas/competency-career-ladder.ts",
+		"./schemas/tedi-career-stage": "./src/schemas/tedi-career-stage.ts",
 		"./schemas/evaluation-context": "./src/schemas/evaluation-context.ts",
 		"./schemas/turn-execution-restriction": "./src/schemas/turn-execution-restriction.ts",
 		"./schemas/execution-evidence": "./src/schemas/execution-evidence.ts",

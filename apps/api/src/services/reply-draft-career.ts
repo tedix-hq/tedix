@@ -6,7 +6,7 @@
 import {
 	TEDI_CAREER_STAGES,
 	type TediCareerStage,
-} from "@tedix/api-contract/schemas/earned-delegation";
+} from "@tedix/api-contract/schemas/tedi-career-stage";
 import type { DbClient } from "@tedix/db/client";
 import {
 	evaluateCareerLadder,

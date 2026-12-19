@@ -25,7 +25,7 @@ import {
 	PaginationMetaSchema,
 	PaginationSchema,
 } from "../schemas/common";
-import { TediCareerStageSchema } from "../schemas/earned-delegation";
+import { TediCareerStageSchema } from "../schemas/tedi-career-stage";
 import { GateConfigSchema } from "./tedi-objectives";
 
 // =============================================================================
