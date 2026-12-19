@@ -158,7 +158,13 @@ export function gatewayPortableTediDestination(
 							`Portable import ${section} HTTP ${response.status}`,
 						);
 					}
-					return (await response.json()) as unknown;
+					try {
+						return (await response.json()) as unknown;
+					} catch {
+						throw new Error(
+							`Portable import ${section} receipt is not JSON (HTTP ${response.status}, ${response.headers.get("content-type") ?? "no content type"})`,
+						);
+					}
 				},
 			);
 			if (!isRecord(receipt) || receipt.acceptedRows !== rows.length) {

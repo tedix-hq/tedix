@@ -257,6 +257,35 @@ describe("portable tedi signed requests", () => {
 			await rm(base, { recursive: true, force: true });
 		}
 	});
+
+	test("names the section when an import upload returns an HTML success page", async () => {
+		const realFetch = globalThis.fetch;
+		globalThis.fetch = (async () =>
+			new Response("<html>sign in</html>", {
+				status: 200,
+				headers: { "Content-Type": "text/html" },
+			})) as unknown as typeof fetch;
+		try {
+			await expect(
+				gatewayPortableTediDestination({} as never).upload({
+					access: {
+						tediId,
+						manifestSha256: "0".repeat(64),
+						snapshot: {
+							url: `https://api.tedix.dev/portable/tedis/${tediId}/import`,
+							token: "test-import-token",
+						},
+					} as never,
+					section: "memoryFacts",
+					rows: [],
+				}),
+			).rejects.toThrow(
+				"Portable import memoryFacts receipt is not JSON (HTTP 200, text/html)",
+			);
+		} finally {
+			globalThis.fetch = realFetch;
+		}
+	});
 });
 
 describe("portable tedi import begin", () => {
