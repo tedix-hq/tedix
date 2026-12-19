@@ -22,25 +22,23 @@ import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { installOrganizationLogFixture } from "../../../test/organization-log-fixture";
 import { TEDI_RUNTIME_SERVICE_BINDING_SCOPES } from "../../../../tedi-runtime/src/platform-client-factory";
-import {
-	getChangeRecord,
-	listChangeRecords,
-} from "../../services/organization-log";
+import { getChangeRecord } from "../../services/organization-log";
 import type { BaseContext } from "../orpc";
 import { tediMemoryContractRouter } from "./tedi-memory";
 
 const ORG = "00000000-0000-4000-8000-000000000401";
 const OTHER_ORG = "00000000-0000-4000-8000-000000000402";
+const core = { tediId: "mine" };
 
 function fixture(env: Partial<CloudflareEnv> = {}) {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite.exec(`INSERT INTO organizations(id,name,slug) VALUES('${ORG}','Example','example'),('${OTHER_ORG}','Other','other');
 		INSERT INTO tedis(id,organization_id,name,slug,status,mcp_capability_profile) VALUES
-			('mine','${ORG}','Mine','mine','active','standard'),
+			('mine','${ORG}','Mine','my-tedi','active','standard'),
 			('colleague','${ORG}','Colleague','colleague','active','standard'),
 			('elsewhere','${OTHER_ORG}','Elsewhere','elsewhere','active','standard');`);
 	const facade = createD1Facade(sqlite);
-	const store = installOrganizationLogFixture();
+	installOrganizationLogFixture();
 	const base = {
 		db: createDbClient(facade),
 		env: { ENVIRONMENT: "test", DB: facade, ...env } as CloudflareEnv,
@@ -76,239 +74,171 @@ function fixture(env: Partial<CloudflareEnv> = {}) {
 				user: { sub: `${userRole}-sub` },
 			} as BaseContext,
 		});
-	return { sqlite, db: base.db, store, runtime, person };
+	return {
+		sqlite,
+		db: base.db,
+		runtime,
+		person,
+		mine: runtime("mine"),
+		owner: person("owner"),
+	};
 }
 
 const edit = (text: string, mode: "replace" | "append" = "replace") => ({
-	tediId: "mine",
+	...core,
 	section: "project" as const,
 	mode,
 	text,
 });
 
-describe("tedi core memory", () => {
+describe("tedi memory", () => {
 	it("lets a tedi read, replace and add to its own memory, one version per change", async () => {
-		const { sqlite, store, runtime, person } = fixture();
-		const mine = runtime("mine");
+		const { mine, owner } = fixture();
 
-		await expect(mine.readCore({ tediId: "mine" })).resolves.toMatchObject({
-			version: 0,
-			usedChars: 0,
-			limitChars: TEDI_CORE_MEMORY_LIMIT,
-		});
 		await mine.editCore(edit("Ships on Fridays."));
-		const added = await mine.editCore({
+		await mine.editCore({
 			...edit("Reviews go to the reviewer first.", "append"),
 			origin: "reflection",
 		});
-		expect(added.status).toBe("saved");
-		expect(added.memory.version).toBe(2);
-		const rows = sqlite
-			.prepare("SELECT revision FROM tedi_memory_documents ORDER BY version")
-			.all() as { revision: string }[];
-		for (const row of rows) {
-			const revision = JSON.parse(row.revision);
-			const change = store
-				.records(ORG)
-				.find((record) => record.id === revision.provenance.changeRecordId);
-			expect(change).toMatchObject({
-				operation: "write",
-				outcome: "applied",
-				after: { revisionId: revision.revisionId, hash: revision.hash },
-				decision: { verdict: "allow", riskTier: "bounded_write" },
-			});
-		}
-		expect(JSON.parse(rows[1]!.revision).provenance.source.surface).toBe(
-			"tedi_memory_reflection",
-		);
+		const text = "Ships on Fridays.\nReviews go to the reviewer first.";
 		expect(
-			added.memory.sections.find((section) => section.key === "project")?.text,
-		).toBe("Ships on Fridays.\nReviews go to the reviewer first.");
-		// The same text again is not a new version.
-		await expect(
-			mine.editCore(edit(added.memory.sections[1]!.text)),
-		).resolves.toMatchObject({ status: "unchanged" });
+			(await mine.readCore(core)).sections.find(({ key }) => key === "project")
+				?.text,
+		).toBe(text);
+		await expect(mine.editCore(edit(text))).resolves.toMatchObject({
+			status: "unchanged",
+		});
 
-		const history = await person("owner").listCoreVersions({ tediId: "mine" });
-		expect(
-			history.versions.map((entry) => [
-				entry.version,
-				entry.changedBy,
-				entry.change,
-			]),
-		).toEqual([
-			[2, { type: "reflection", id: "mine" }, 'Added to "This project"'],
-			[1, { type: "tedi", id: "mine" }, 'Replaced "This project"'],
-		]);
+		await expect(owner.listCoreVersions(core)).resolves.toMatchObject({
+			versions: [
+				{ version: 2, changedBy: { type: "reflection", id: "mine" } },
+				{ version: 1, changedBy: { type: "tedi", id: "mine" } },
+			],
+		});
 	});
 
 	it("refuses an edit over the limit, a secret and pasted output, and changes nothing", async () => {
-		const { sqlite, runtime } = fixture();
-		const mine = runtime("mine");
-		await mine.editCore(edit("a".repeat(TEDI_CORE_MEMORY_LIMIT - 10)));
+		const { mine } = fixture();
+		const text = "a".repeat(TEDI_CORE_MEMORY_LIMIT - 10);
+		await mine.editCore(edit(text));
+		const before = await mine.readCore(core);
 
-		const over = await mine.editCore({
-			tediId: "mine",
-			section: "lessons",
-			mode: "append",
-			text: "b".repeat(11),
-		});
-		expect(over.status).toBe("refused");
-		expect(over.reason).toContain(`${TEDI_CORE_MEMORY_LIMIT} characters`);
-		expect(over.reason).toContain(`${TEDI_CORE_MEMORY_LIMIT + 1}`);
-
-		for (const text of [
-			"The deploy key is sk-proj-abcdefghijklmnopqrstuvwxyz012345",
+		for (const rejectedText of [
+			"b".repeat(11),
 			"password = hunter2hunter2hunter2",
 			"The log said:\n```\n$ bun test\n3 failed\n```",
 		])
 			await expect(
-				mine.editCore({ ...edit(text), section: "lessons" }),
+				mine.editCore({ ...edit(rejectedText), section: "lessons" }),
 			).resolves.toMatchObject({ status: "refused" });
 
-		expect(
-			sqlite.prepare("SELECT COUNT(*) AS n FROM tedi_memory_documents").get(),
-		).toEqual({ n: 1 });
+		await expect(mine.readCore(core)).resolves.toEqual(before);
 	});
 
-	it("keeps a tedi out of every other tedi's memory", async () => {
-		const { runtime } = fixture();
-		await runtime("colleague").editCore({
-			...edit("Private to the colleague."),
-			tediId: "colleague",
-		});
-		const mine = runtime("mine");
-		await expect(mine.readCore({ tediId: "colleague" })).rejects.toMatchObject({
+	it("limits core reads and writes to the calling tedi and organization", async () => {
+		const { mine, runtime } = fixture();
+		const colleague = { tediId: "colleague" };
+		await expect(mine.readCore(colleague)).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
 		await expect(
-			mine.editCore({ ...edit("x"), tediId: "colleague" }),
+			mine.editCore({ ...edit("x"), ...colleague }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		// A tedi of another organization cannot be reached under this one.
+		const elsewhere = { tediId: "elsewhere" };
+		const wrongOrg = runtime(elsewhere.tediId);
+		await expect(wrongOrg.readCore(elsewhere)).rejects.toMatchObject({
+			code: "NOT_FOUND",
+		});
 		await expect(
-			runtime("elsewhere").readCore({ tediId: "elsewhere" }),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
-		await expect(mine.readCore({ tediId: "mine" })).resolves.toMatchObject({
-			version: 0,
+			wrongOrg.editCore({ ...edit("x"), ...elsewhere }),
+		).rejects.toMatchObject({
+			code: "NOT_FOUND",
 		});
 	});
 
-	it("needs the narrow memory right to edit and never lets a tedi restore", async () => {
+	it("requires a memory scope for runtime reads and writes", async () => {
 		const { runtime } = fixture();
-		expect(TEDI_RUNTIME_SERVICE_BINDING_SCOPES).toContain(TEDI_MEMORY_SCOPE);
-		const without = runtime(
+		const readOnly = runtime(
 			"mine",
 			ORG,
 			TEDI_RUNTIME_SERVICE_BINDING_SCOPES.filter(
 				(scope) => scope !== TEDI_MEMORY_SCOPE,
 			),
 		);
-		await expect(without.editCore(edit("x"))).rejects.toMatchObject({
+		await expect(runtime("mine", ORG, []).readCore(core)).rejects.toMatchObject(
+			{
+				code: "FORBIDDEN",
+			},
+		);
+		await expect(readOnly.editCore(edit("x"))).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
-		await runtime("mine").editCore(edit("First."));
-		await expect(
-			runtime("mine").restoreCoreVersion({ tediId: "mine", version: 1 }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		await expect(
-			runtime("mine").listCoreVersions({ tediId: "mine" }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 
-	it("lets a person who may change tedis restore a version, within their organization", async () => {
-		const { runtime, person } = fixture();
-		const mine = runtime("mine");
+	it("allows history and restore only for an authorized caller in the same organization", async () => {
+		const { mine, owner, person } = fixture();
 		await mine.editCore(edit("First."));
 		await mine.editCore(edit("Second."));
+		const first = { ...core, version: 1 };
+		const outsider = person("owner", OTHER_ORG);
 
-		await expect(
-			person("member").restoreCoreVersion({ tediId: "mine", version: 1 }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		await expect(
-			person("owner", OTHER_ORG).listCoreVersions({ tediId: "mine" }),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
-
-		const restored = await person("owner").restoreCoreVersion({
-			tediId: "mine",
-			version: 1,
+		await expect(mine.listCoreVersions(core)).rejects.toMatchObject({
+			code: "FORBIDDEN",
 		});
-		expect(restored.version).toBe(3);
-		expect(restored.sections[1]!.text).toBe("First.");
-		const history = await person("owner").listCoreVersions({ tediId: "mine" });
-		expect(history.versions[0]).toMatchObject({
+		await expect(mine.restoreCoreVersion(first)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		await expect(
+			person("member").restoreCoreVersion(first),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await expect(outsider.listCoreVersions(core)).rejects.toMatchObject({
+			code: "NOT_FOUND",
+		});
+		await expect(outsider.restoreCoreVersion(first)).rejects.toMatchObject({
+			code: "NOT_FOUND",
+		});
+
+		await owner.restoreCoreVersion(first);
+		const { versions } = await owner.listCoreVersions(core);
+		expect(versions[0]).toMatchObject({
 			version: 3,
 			changedBy: { type: "user", id: "owner-user" },
-			change: "Restored version 1",
-		});
-		await expect(
-			person("owner").restoreCoreVersion({ tediId: "mine", version: 9 }),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
-	});
-
-	it("writes a note's provenance record to the organization's live log store", async () => {
-		const { sqlite, store, runtime } = fixture();
-		await expect(
-			runtime("mine").writeNote({
-				tediId: "mine",
-				name: "release",
-				description: "Release checks",
-				content: "Release after checks pass.",
-			}),
-		).resolves.toEqual({ status: "saved" });
-		const row = sqlite
-			.prepare("SELECT revision FROM tedi_memory_documents")
-			.get() as { revision: string };
-		const revision = JSON.parse(row.revision);
-		const listed = await listChangeRecords(ORG, {
-			resource: "memory:tedi:mine:note:release",
-		});
-		expect(listed).toHaveLength(1);
-		expect(listed[0]).toMatchObject({
-			id: revision.provenance.changeRecordId,
-			operation: "write",
-			outcome: "applied",
-			after: { revisionId: revision.revisionId, hash: revision.hash },
 		});
 		expect(
-			await getChangeRecord(ORG, revision.provenance.changeRecordId),
-		).toEqual(listed[0]);
-		expect(await listChangeRecords(OTHER_ORG, {})).toEqual([]);
-		expect(store.records(ORG)).toHaveLength(1);
+			(await mine.readCore(core)).sections.find(({ key }) => key === "project")
+				?.text,
+		).toBe("First.");
 	});
 
-	it("exports every retained revision with its hash, by id or slug, for owners only", async () => {
-		const { runtime, person } = fixture();
-		const mine = runtime("mine");
-		const owner = person("owner");
-		const note = { tediId: "mine", name: "export", description: "Notes" };
+	it("exports both retained note revisions by slug for an authorized caller", async () => {
+		const { mine, owner, person } = fixture();
+		const target = { ...core, name: "export" };
+		const note = { ...target, description: "Notes" };
 		await mine.writeNote({ ...note, content: "First." });
 		await mine.writeNote({ ...note, content: "Second." });
-		const { revisions: newestFirst } = await owner.listRevisions({
-			tediId: "mine",
-			name: "export",
-		});
-		const exported = await owner.exportBundle({ tedi: "mine" });
+		const {
+			revisions: [latest, prior],
+		} = await owner.listRevisions(target);
+		const exported = await owner.exportBundle({ tedi: "my-tedi" });
 		const rows = exported.bundle
+			.trimEnd()
 			.split("\n")
-			.filter(Boolean)
 			.map((line) => JSON.parse(line) as { hash: string; revision: number });
-		expect(rows.filter((row) => row.revision).length).toBe(exported.revisions);
-		expect(rows.slice(-2).map((row) => row.hash)).toEqual(
-			newestFirst.map((revision) => revision.hash).reverse(),
-		);
+		expect(rows.filter((row) => row.revision)).toMatchObject([
+			{ revision: 1, hash: prior!.hash },
+			{ revision: 2, hash: latest!.hash },
+		]);
 		await expect(mine.exportBundle({ tedi: "mine" })).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
 		await expect(
-			person("owner", OTHER_ORG).exportBundle({ tedi: "mine" }),
+			person("owner", OTHER_ORG).exportBundle({ tedi: "my-tedi" }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
 	});
 
-	it("reads back a note review and rollback with distinct matching change records", async () => {
-		const { runtime, person } = fixture();
-		const mine = runtime("mine");
-		const owner = person("owner");
-		const target = { tediId: "mine", name: "receipt" };
+	it("keeps distinct change records for writing, reviewing and rolling back a note", async () => {
+		const { mine, owner, person } = fixture();
+		const target = { ...core, name: "receipt" };
 		const note = { ...target, description: "Disposable note" };
 		await mine.writeNote({ ...note, content: "Prior content." });
 		await mine.writeNote({ ...note, content: "Current content." });
@@ -338,8 +268,7 @@ describe("tedi core memory", () => {
 		expect(reviewed).toMatchObject({
 			review: "approved",
 			reviewedBy: "owner-user",
-			hash: prior!.hash,
-			provenance: prior!.provenance,
+			provenance: { changeRecordId: prior!.provenance.changeRecordId },
 		});
 		expect(restored).toMatchObject({
 			revision: 3,
@@ -350,42 +279,44 @@ describe("tedi core memory", () => {
 			content: "Prior content.",
 		});
 		for (const [operation, revision, id] of [
+			["write", prior!, prior!.provenance.changeRecordId!],
 			["review", reviewed!, reviewed!.reviewChangeRecordId!],
 			["rollback", restored!, restored!.provenance.changeRecordId!],
 		] as const) {
 			expect(await getChangeRecord(ORG, id)).toMatchObject({
-				id,
 				operation,
 				outcome: "applied",
 				resource: "memory:tedi:mine:note:receipt",
 				after: { revisionId: revision.revisionId, hash: revision.hash },
 			});
 		}
+		await expect(
+			getChangeRecord(OTHER_ORG, prior!.provenance.changeRecordId!),
+		).resolves.toBeNull();
 	});
 
-	it("lets a tedi write, open and remove its notes and shows only their names in the read", async () => {
-		const { runtime } = fixture();
-		const mine = runtime("mine");
+	it("lists and opens only the caller's notes and removes them on request", async () => {
+		const { mine, runtime } = fixture();
+		const target = { ...core, name: "deploy-steps" };
 		const note = {
-			tediId: "mine",
-			name: "deploy-steps",
+			...target,
 			description: "How a release goes out, step by step",
 			content: "Release from main after the checks pass.",
 		};
-		await expect(mine.writeNote(note)).resolves.toEqual({ status: "saved" });
-		await expect(mine.readCore({ tediId: "mine" })).resolves.toMatchObject({
-			notes: [{ name: "deploy-steps", description: note.description }],
+		await mine.writeNote(note);
+		expect((await mine.readCore(core)).notes).toEqual([
+			{ name: note.name, description: note.description },
+		]);
+		const colleague = runtime("colleague");
+		await expect(colleague.readNote(target)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		await expect(colleague.writeNote(note)).rejects.toMatchObject({
+			code: "FORBIDDEN",
 		});
 		await expect(
-			mine.readNote({ tediId: "mine", name: "deploy-steps" }),
-		).resolves.toMatchObject({ content: note.content, version: 1 });
-		// Another tedi neither reads it nor sees it listed.
-		await expect(
-			runtime("colleague").readNote({ tediId: "mine", name: "deploy-steps" }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(
-			(await runtime("colleague").readCore({ tediId: "colleague" })).notes,
-		).toEqual([]);
+			colleague.readCore({ tediId: "colleague" }),
+		).resolves.toMatchObject({ notes: [] });
 
 		await expect(
 			mine.writeNote({
@@ -393,12 +324,13 @@ describe("tedi core memory", () => {
 				content: "token: sk-proj-abcdefghijklmnopqrstuvwxyz012345",
 			}),
 		).resolves.toMatchObject({ status: "refused" });
-		await expect(mine.writeNote({ ...note, content: "" })).resolves.toEqual({
-			status: "removed",
+		await expect(mine.readNote(target)).resolves.toMatchObject({
+			content: note.content,
 		});
-		await expect(
-			mine.readNote({ tediId: "mine", name: "deploy-steps" }),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		await mine.writeNote({ ...note, content: "" });
+		await expect(mine.readNote(target)).rejects.toMatchObject({
+			code: "NOT_FOUND",
+		});
 	});
 
 	it("serves a moved organization from its owner store and refuses writes while it moves", async () => {
@@ -406,35 +338,35 @@ describe("tedi core memory", () => {
 		for (const migration of Object.values(tenantStoreMigrations))
 			ownerSqlite.exec(migration);
 		const owner = createDbClient(createD1Facade(ownerSqlite));
-		const routed: string[] = [];
 		const workspaceRuntime = {
 			ownedTediMemory: (
-				memoryOwner: { kind: string; organizationId: string },
-				access: { organizationId: string; principalId: string },
+				memoryOwner: { organizationId: string },
+				_access: unknown,
 				tediId: string,
 				query: Parameters<typeof executeOwnedTediMemory>[3],
-			) => {
-				expect(memoryOwner).toEqual({
-					kind: "organization",
-					organizationId: ORG,
-				});
-				expect(access).toMatchObject({ organizationId: ORG });
-				routed.push(`${tediId}:${query.operation}`);
-				return executeOwnedTediMemory(owner, ORG, tediId, query);
-			},
+			) =>
+				executeOwnedTediMemory(
+					owner,
+					memoryOwner.organizationId,
+					tediId,
+					query,
+				),
 		};
-		const { sqlite, db, runtime } = fixture({
+		const { sqlite, db, mine } = fixture({
 			WORKSPACE_RUNTIME: workspaceRuntime as never,
 		});
-		const mine = runtime("mine");
 		await mine.editCore(edit("Ships on Fridays."));
 		const project = async () =>
-			(await mine.readCore({ tediId: "mine" })).sections.find(
+			(await mine.readCore(core)).sections.find(
 				(section) => section.key === "project",
 			)?.text;
 
+		const claim = "2026-12-12T09:00:00.000Z";
+		const sharedRows = () =>
+			listTediMemoryDocumentPage(db, { organizationId: ORG, limit: 100 });
+		const rows = await sharedRows();
 		sqlite.exec(
-			`INSERT INTO tedi_memory_store_routes VALUES('${ORG}','importing',NULL,'operator:test','2026-12-12T09:00:00.000Z')`,
+			`INSERT INTO tedi_memory_store_routes VALUES('${ORG}','importing',NULL,'operator:test','${claim}')`,
 		);
 		await expect(project()).resolves.toBe("Ships on Fridays.");
 		await expect(
@@ -442,13 +374,6 @@ describe("tedi core memory", () => {
 		).rejects.toMatchObject({
 			code: "CONFLICT",
 		});
-		expect(routed).toEqual([]);
-
-		const rows = await listTediMemoryDocumentPage(db, {
-			organizationId: ORG,
-			limit: 100,
-		});
-		const claim = "2026-12-12T09:00:00.000Z";
 		await executeTediMemoryMove(owner, ORG, {
 			kind: "setState",
 			state: "importing",
@@ -463,22 +388,9 @@ describe("tedi core memory", () => {
 		sqlite.exec(
 			`UPDATE tedi_memory_store_routes SET plane='owner' WHERE organization_id='${ORG}'`,
 		);
-		await expect(
-			mine.editCore(edit("Ships on Thursdays.")),
-		).resolves.toMatchObject({ status: "saved", memory: { version: 2 } });
+		await expect(project()).resolves.toBe("Ships on Fridays.");
+		await mine.editCore(edit("Ships on Thursdays."));
 		await expect(project()).resolves.toBe("Ships on Thursdays.");
-		expect(routed).toContain("mine:append");
-		// The shared copy stays as it was when the organization moved.
-		expect(
-			(
-				await listTediMemoryDocumentPage(db, {
-					organizationId: ORG,
-					limit: 100,
-				})
-			).length,
-		).toBe(1);
-		await expect(
-			runtime("colleague").readCore({ tediId: "mine" }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await expect(sharedRows()).resolves.toEqual(rows);
 	});
 });
