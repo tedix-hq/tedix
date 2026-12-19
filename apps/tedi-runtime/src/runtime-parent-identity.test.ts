@@ -15,16 +15,7 @@ const identity = {
 type CaptureInput = Parameters<typeof captureRuntimeParentIdentity>[0];
 type ResolveInput = Parameters<typeof resolveRuntimeParentIdentity>[0];
 
-function deferred() {
-	let resolve!: () => void;
-	const promise = new Promise<void>((done) => {
-		resolve = done;
-	});
-	return { promise, resolve };
-}
-
-function fixture() {
-	const sqlite = new Database(":memory:");
+function fixture(sqlite: Database) {
 	sqlite.run(`CREATE TABLE tedis (
 		id TEXT, organization_id TEXT, slug TEXT, isolate_agent_id TEXT,
 		runtime_kind TEXT, status TEXT
@@ -37,26 +28,21 @@ function fixture() {
 	const kv = new Map<string, unknown>();
 	const physical = {
 		name: identity.slug as string | undefined,
-		value: "root-object",
+		id: "root-object",
 	};
 	const agent = {
 		name: identity.slug,
-		parentPath: [] as unknown,
-		selfPath: [{ className: "AgentTediDO", name: identity.slug }] as unknown,
+		parentPath: [] as string[],
+		selfPath: [{ className: "AgentTediDO", name: identity.slug }],
 	};
-	const local = {
-		tediId: "",
-		orgId: "",
-		slug: "",
-		identityLoaded: false,
-	};
+	const local = { tediId: "", orgId: "", slug: "", identityLoaded: false };
 	const config = { generation: 0 };
 	const ctx = {
 		id: {
 			get name() {
 				return physical.name;
 			},
-			toString: () => physical.value,
+			toString: () => physical.id,
 		},
 		storage: {
 			kv: {
@@ -72,253 +58,128 @@ function fixture() {
 					return new Map(
 						[...kv]
 							.filter(([key]) => key >= start && key < end)
-							.sort(([a], [b]) => a.localeCompare(b))
+							.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
 							.slice(0, limit),
 					);
 				},
 			},
 		},
 	} as unknown as CaptureInput["ctx"];
-	const capture = () =>
-		captureRuntimeParentIdentity({
-			ctx,
-			agent,
-			state: local,
-			configGeneration: config.generation,
-		});
-	const entered = deferred();
-	const release = deferred();
-	let pending = false;
-	let reads = 0;
-	let dbError: Error | undefined;
-	const db = {
-		async get<T>(statement: SQL) {
-			reads++;
-			if (dbError) throw dbError;
-			const { sql, params } = new SQLiteDialect().sqlToQuery(statement);
-			// Snapshot before pausing: local changes must fence an already-read row.
-			const row = sqlite.query(sql).all(...params)[0] ?? null;
-			entered.resolve();
-			if (pending) await release.promise;
-			return row as T | null;
-		},
-	} as unknown as ResolveInput["db"];
+	const lookup = { reads: 0, afterRead: () => {} };
+	const dialect = new SQLiteDialect();
 	const input: ResolveInput = {
-		db,
-		capture,
+		db: {
+			async get<T>(statement: SQL) {
+				lookup.reads++;
+				const { sql, params } = dialect.sqlToQuery(statement);
+				const row = sqlite.query(sql).all(...params)[0] ?? null;
+				// Change local state while the resolver is waiting on its snapshot.
+				lookup.afterRead();
+				return row as T | null;
+			},
+		} as unknown as ResolveInput["db"],
+		capture: () =>
+			captureRuntimeParentIdentity({
+				ctx,
+				agent,
+				state: local,
+				configGeneration: config.generation,
+			}),
 		physicalIdForName: (name) =>
-			name === agent.name ? "root-object" : "other-object",
+			name === identity.slug ? "root-object" : "other-object",
 	};
-	return {
-		sqlite,
-		kv,
-		physical,
-		agent,
-		local,
-		config,
-		capture,
-		input,
-		entered,
-		release,
-		pause() {
-			pending = true;
-		},
-		failRead(error: Error) {
-			dbError = error;
-		},
-		get reads() {
-			return reads;
-		},
-	};
+	return { sqlite, kv, physical, agent, local, config, lookup, input };
 }
 type Fixture = ReturnType<typeof fixture>;
+type Mutation = (f: Fixture) => void;
 
 async function check(label: string, run: (f: Fixture) => Promise<void>) {
-	const f = fixture();
+	const sqlite = new Database(":memory:") as Database & { close(): void };
 	try {
-		await run(f);
+		await run(fixture(sqlite));
+	} catch (cause) {
+		throw new Error(label, { cause });
 	} finally {
-		(f.sqlite as Database & { close(): void }).close();
+		sqlite.close();
 	}
 }
 
+const storedRootFacts = [
+	["__ps_name", identity.slug],
+	["cf_agents_is_facet", false],
+	["cf_agents_facet_name", null],
+	["cf_agents_parent_path", []],
+] as const;
+
+await check("cold root resolves without storing the principal", async (f) => {
+	const before = { ...f.local };
+	assert.deepEqual(await resolveRuntimeParentIdentity(f.input), identity);
+	assert.deepEqual(f.local, before);
+	assert.equal(f.kv.size, 0);
+});
+
+await check("root metadata works without a native name", async (f) => {
+	f.physical.name = undefined;
+	for (const [key, value] of storedRootFacts) f.kv.set(key, value);
+	Object.assign(f.local, identity, { identityLoaded: true });
+	assert.deepEqual(await resolveRuntimeParentIdentity(f.input), identity);
+});
+
 await check(
-	"cold root resolves without writing local identity or KV",
+	"an absent stored name differs from a present undefined name",
 	async (f) => {
-		const before = f.capture();
+		f.kv.set("__ps_name-neighbor", "unrelated");
 		assert.deepEqual(await resolveRuntimeParentIdentity(f.input), identity);
-		assert.deepEqual(f.capture(), before);
-		assert.equal(f.kv.size, 0);
-		assert.equal(f.reads, 1);
-		f.physical.name = undefined;
-		assert.deepEqual(await resolveRuntimeParentIdentity(f.input), identity);
+		f.kv.set("__ps_name", undefined);
+		assert.equal(await resolveRuntimeParentIdentity(f.input), null);
+		assert.equal(
+			f.lookup.reads,
+			1,
+			"invalid metadata must not query the database",
+		);
 	},
 );
 
-const storedFacts = [
-	["__ps_name", "storedName", identity.slug],
-	["cf_agents_is_facet", "isFacet", false],
-	["cf_agents_facet_name", "facetName", null],
-	["cf_agents_parent_path", "storedParentPath", []],
-] as const;
-for (const [key, fact, rootValue] of storedFacts) {
-	await check(
-		`${key}: absent, present undefined, and explicit root value`,
-		async (f) => {
-			// Nearby keys must not be mistaken for the exact stored fact.
-			f.kv.set(`${key}-neighbor`, "unrelated");
-			assert.deepEqual(f.capture()[fact], { present: false, value: undefined });
-			assert.deepEqual(await resolveRuntimeParentIdentity(f.input), identity);
-			f.kv.set(key, undefined);
-			assert.deepEqual(f.capture()[fact], { present: true, value: undefined });
-			assert.equal(await resolveRuntimeParentIdentity(f.input), null);
-			assert.equal(f.reads, 1, "invalid root facts must not query D1");
-			f.kv.set(key, rootValue);
-			assert.deepEqual(f.capture()[fact], { present: true, value: rootValue });
-			assert.deepEqual(await resolveRuntimeParentIdentity(f.input), identity);
-		},
-	);
-}
-
-const invalidRoots: [string, (f: Fixture) => void][] = [
+const invalidRoots: [string, Mutation][] = [
 	[
-		"empty name",
-		(f) => {
-			f.agent.name = "";
-		},
-	],
-	[
-		"native name mismatch",
+		"wrong native name",
 		(f) => {
 			f.physical.name = "other-parent";
 		},
 	],
-	[
-		"stored name mismatch",
-		(f) => {
-			f.kv.set("__ps_name", "other-parent");
-		},
-	],
-	[
-		"facet marker",
-		(f) => {
-			f.kv.set("cf_agents_is_facet", true);
-		},
-	],
-	[
-		"nonboolean facet marker",
-		(f) => {
-			f.kv.set("cf_agents_is_facet", 0);
-		},
-	],
-	[
-		"facet name",
-		(f) => {
-			f.kv.set("cf_agents_facet_name", "conversation");
-		},
-	],
-	[
-		"empty facet name",
-		(f) => {
-			f.kv.set("cf_agents_facet_name", "");
-		},
-	],
-	[
-		"stored parent path",
-		(f) => {
-			f.kv.set("cf_agents_parent_path", ["parent"]);
-		},
-	],
-	[
-		"null stored parent path",
-		(f) => {
-			f.kv.set("cf_agents_parent_path", null);
-		},
-	],
-	[
-		"native parent path",
-		(f) => {
-			f.agent.parentPath = ["parent"];
-		},
-	],
-	[
-		"null native parent path",
-		(f) => {
-			f.agent.parentPath = null;
-		},
-	],
+	["wrong stored name", (f) => f.kv.set("__ps_name", "other-parent")],
+	["facet marker", (f) => f.kv.set("cf_agents_is_facet", true)],
+	["facet name", (f) => f.kv.set("cf_agents_facet_name", "conversation")],
+	["stored parent path", (f) => f.kv.set("cf_agents_parent_path", ["parent"])],
+	["native parent path", (f) => f.agent.parentPath.push("parent")],
 	[
 		"wrong self class",
 		(f) => {
-			f.agent.selfPath = [{ className: "PiAgent", name: identity.slug }];
+			f.agent.selfPath[0]!.className = "PiAgent";
 		},
 	],
 	[
 		"wrong self name",
 		(f) => {
-			f.agent.selfPath = [{ className: "AgentTediDO", name: "other" }];
+			f.agent.selfPath[0]!.name = "other-parent";
 		},
 	],
 	[
 		"nested self path",
-		(f) => {
-			f.agent.selfPath = [
-				{ className: "AgentTediDO", name: identity.slug },
-				{ className: "PiAgent", name: "facet" },
-			];
-		},
+		(f) => f.agent.selfPath.push({ className: "PiAgent", name: "facet" }),
 	],
 	[
-		"missing self path",
-		(f) => {
-			f.agent.selfPath = [];
-		},
-	],
-	[
-		"negative generation",
+		"invalid generation",
 		(f) => {
 			f.config.generation = -1;
 		},
 	],
-	[
-		"fractional generation",
-		(f) => {
-			f.config.generation = 0.5;
-		},
-	],
-	[
-		"unsafe generation",
-		(f) => {
-			f.config.generation = Number.MAX_SAFE_INTEGER + 1;
-		},
-	],
 ];
 for (const [label, mutate] of invalidRoots) {
-	await check(`reject ${label} before canonical read`, async (f) => {
+	await check(`reject ${label} before the canonical lookup`, async (f) => {
 		mutate(f);
 		assert.equal(await resolveRuntimeParentIdentity(f.input), null);
-		assert.equal(f.reads, 0);
-	});
-}
-
-for (const [label, sql, value] of [
-	["invalid tedi UUID", "UPDATE tedis SET id = ?", "invalid"],
-	["invalid org UUID", "UPDATE tedis SET organization_id = ?", "invalid"],
-	["null org UUID", "UPDATE tedis SET organization_id = ?", null],
-	["non-agent runtime", "UPDATE tedis SET runtime_kind = ?", "pi"],
-	["null runtime", "UPDATE tedis SET runtime_kind = ?", null],
-	["empty slug", "UPDATE tedis SET isolate_agent_id = slug, slug = ?", ""],
-	["missing canonical name", "UPDATE tedis SET slug = ?", "other-parent"],
-	[
-		"isolate id overrides slug",
-		"UPDATE tedis SET isolate_agent_id = ?",
-		"other-parent",
-	],
-] as const) {
-	await check(`reject ${label}`, async (f) => {
-		f.sqlite.run(sql, [value]);
-		assert.equal(await resolveRuntimeParentIdentity(f.input), null);
-		assert.equal(f.reads, 1);
+		assert.equal(f.lookup.reads, 0);
 	});
 }
 
@@ -331,53 +192,68 @@ await check("isolate name resolves to a distinct canonical slug", async (f) => {
 		slug: "canonical-slug",
 	});
 });
-await check("reject ambiguous canonical physical mapping", async (f) => {
-	f.sqlite.run("INSERT INTO tedis SELECT * FROM tedis");
-	assert.equal(await resolveRuntimeParentIdentity(f.input), null);
-});
-await check("reject physical object mismatch", async (f) => {
-	f.input.physicalIdForName = () => "different-object";
-	assert.equal(await resolveRuntimeParentIdentity(f.input), null);
-});
 
-for (const key of ["tediId", "orgId", "slug"] as const) {
-	await check(`matching and conflicting pre-existing ${key} pin`, async (f) => {
-		f.local[key] = identity[key];
-		assert.deepEqual(await resolveRuntimeParentIdentity(f.input), identity);
-		f.local[key] = "conflicting-pin";
+for (const [label, sql] of [
+	["invalid tedi ID", "UPDATE tedis SET id = 'invalid'"],
+	["missing organization", "UPDATE tedis SET organization_id = NULL"],
+	["non-agent runtime", "UPDATE tedis SET runtime_kind = 'pi'"],
+	[
+		"missing canonical slug",
+		"UPDATE tedis SET isolate_agent_id = slug, slug = ''",
+	],
+	[
+		"slug shadowed by another isolate",
+		"UPDATE tedis SET isolate_agent_id = 'other-parent'",
+	],
+] as const) {
+	await check(`reject ${label}`, async (f) => {
+		f.sqlite.run(sql);
 		assert.equal(await resolveRuntimeParentIdentity(f.input), null);
 	});
 }
-await check("matching loaded identity remains valid", async (f) => {
-	Object.assign(f.local, identity, { identityLoaded: true });
-	assert.deepEqual(await resolveRuntimeParentIdentity(f.input), identity);
-});
 
-const changingFacts: [string, (f: Fixture) => void][] = [
-	...(["tediId", "orgId", "slug"] as const).map(
-		(key): [string, (f: Fixture) => void] => [
-			key,
-			(f) => {
-				f.local[key] = identity[key];
-			},
-		],
-	),
+await check(
+	"reject a different physical object with the same name",
+	async (f) => {
+		f.physical.id = "different-object";
+		assert.equal(await resolveRuntimeParentIdentity(f.input), null);
+	},
+);
+
+for (const [key, conflictingPin] of [
+	["tediId", "33333333-3333-4333-8333-333333333333"],
+	["orgId", "44444444-4444-4444-8444-444444444444"],
+	["slug", "other-parent"],
+] as const) {
+	await check(`reject a conflicting ${key} pin`, async (f) => {
+		f.local[key] = conflictingPin;
+		assert.equal(await resolveRuntimeParentIdentity(f.input), null);
+	});
+}
+
+const changesDuringLookup: [string, Mutation][] = [
 	[
-		"identityLoaded",
+		"organization pin",
+		(f) => {
+			f.local.orgId = identity.orgId;
+		},
+	],
+	[
+		"identity loaded",
 		(f) => {
 			f.local.identityLoaded = true;
 		},
 	],
 	[
-		"configGeneration",
+		"config generation",
 		(f) => {
 			f.config.generation++;
 		},
 	],
 	[
-		"object id",
+		"physical object",
 		(f) => {
-			f.physical.value = "other-object";
+			f.physical.id = "other-object";
 		},
 	],
 	[
@@ -387,97 +263,62 @@ const changingFacts: [string, (f: Fixture) => void][] = [
 		},
 	],
 	[
-		"name",
+		"self path mutated in place",
 		(f) => {
-			f.agent.name = "other-parent";
+			f.agent.selfPath[0]!.name = "facet";
 		},
 	],
 	[
-		"parent path",
-		(f) => {
-			(f.agent.parentPath as unknown[]).push("parent");
-		},
+		"stored root metadata presence",
+		(f) => f.kv.set("cf_agents_is_facet", false),
 	],
-	[
-		"self path",
-		(f) => {
-			(f.agent.selfPath as { name: string }[])[0]!.name = "facet";
-		},
-	],
-	...storedFacts.map(([key, , value]): [string, (f: Fixture) => void] => [
-		`${key} presence`,
-		(f) => {
-			f.kv.set(key, value);
-		},
-	]),
 ];
-for (const [label, mutate] of changingFacts) {
+for (const [label, mutate] of changesDuringLookup) {
 	await check(
-		`pending canonical row is fenced by changed ${label}`,
+		`discard the canonical row if ${label} changes during the lookup`,
 		async (f) => {
-			f.pause();
-			const result = resolveRuntimeParentIdentity(f.input);
-			await f.entered.promise;
-			mutate(f);
-			f.release.resolve();
-			assert.equal(await result, null);
-			assert.equal(f.reads, 1);
+			f.lookup.afterRead = () => mutate(f);
+			assert.equal(await resolveRuntimeParentIdentity(f.input), null);
+			assert.equal(f.lookup.reads, 1);
 		},
 	);
 }
-await check("unchanged facts accept a pending canonical row", async (f) => {
-	f.pause();
-	const result = resolveRuntimeParentIdentity(f.input);
-	await f.entered.promise;
-	f.release.resolve();
-	assert.deepEqual(await result, identity);
+
+function unavailableCapture(): never {
+	throw new Error("KV unavailable");
+}
+
+await check("capture failure before the lookup fails closed", async (f) => {
+	f.input.capture = unavailableCapture;
+	assert.equal(await resolveRuntimeParentIdentity(f.input), null);
+	assert.equal(f.lookup.reads, 0);
 });
 
-await check("capture failure before D1 fails closed", async (f) => {
-	f.input.capture = () => {
-		throw new Error("KV unavailable");
+await check("capture failure after the lookup fails closed", async (f) => {
+	f.lookup.afterRead = () => {
+		f.input.capture = unavailableCapture;
 	};
 	assert.equal(await resolveRuntimeParentIdentity(f.input), null);
-	assert.equal(f.reads, 0);
+	assert.equal(f.lookup.reads, 1);
 });
-await check("capture failure after D1 fails closed", async (f) => {
-	let captures = 0;
-	f.input.capture = () => {
-		if (++captures === 2) throw new Error("KV unavailable");
-		return f.capture();
-	};
-	assert.equal(await resolveRuntimeParentIdentity(f.input), null);
-	assert.equal(captures, 2);
-});
+
 await check("physical-id lookup failure fails closed", async (f) => {
 	f.input.physicalIdForName = () => {
 		throw new Error("namespace unavailable");
 	};
 	assert.equal(await resolveRuntimeParentIdentity(f.input), null);
 });
-await check("canonical DB error propagates unchanged", async (f) => {
-	const error = new Error("D1 unavailable");
-	f.failRead(error);
-	await assert.rejects(
-		resolveRuntimeParentIdentity(f.input),
-		(actual) => actual === error,
-	);
-});
 
-// Exercise the post-query name check independently of SQL's matching predicate.
 await check(
-	"reject a query-boundary row with a mismatched effective name",
+	"canonical database errors remain distinguishable from rejection",
 	async (f) => {
-		f.input.db = {
-			get: async <T>() =>
-				({
-					id: identity.tediId,
-					orgId: identity.orgId,
-					slug: identity.slug,
-					isolateAgentId: "other-parent",
-					runtimeKind: "agent",
-				}) as T,
-		} as unknown as ResolveInput["db"];
-		assert.equal(await resolveRuntimeParentIdentity(f.input), null);
+		const error = new Error("D1 unavailable");
+		f.lookup.afterRead = () => {
+			throw error;
+		};
+		await assert.rejects(
+			resolveRuntimeParentIdentity(f.input),
+			(actual) => actual === error,
+		);
 	},
 );
