@@ -1,11 +1,13 @@
 import { DatabaseSync } from "node:sqlite";
-import { PGlite } from "@electric-sql/pglite";
-import { drizzle } from "drizzle-orm/pglite";
 import { describe, expect, it } from "vite-plus/test";
-import { adaptPostgresClient } from "../core-store/postgres-adapter";
 import { createDbQueryClient } from "../query-client";
-import { getPostgresRelations } from "../schema-pg/relations";
 import { createD1Facade } from "../test/d1-facade";
+import {
+	createIsolatedDatabase,
+	createPostgresSessionStore,
+	migratedTemplate,
+	testPostgresUrl,
+} from "../test/test-postgres";
 import {
 	abortCmsCaptureCronPause,
 	assertCmsCaptureCronPause,
@@ -36,15 +38,16 @@ import {
 	renewCmsRestorePermitLease,
 } from "./cms-restore-fences/leases";
 
-function countPermits(sqlite: DatabaseSync, siteId: string): number {
-	const row = sqlite
-		.prepare("SELECT COUNT(*) AS n FROM cms_restore_permits WHERE site_id = ?")
-		.get(siteId) as { n: number };
-	return row.n;
+function permitIds(sqlite: DatabaseSync) {
+	return sqlite
+		.prepare("SELECT id FROM cms_restore_permits ORDER BY id")
+		.all()
+		.map((row) => row.id);
 }
 
-function fixture() {
+function fixture(onTestFinished: (cleanup: () => void) => void) {
 	const sqlite = new DatabaseSync(":memory:");
+	onTestFinished(() => sqlite.close());
 	sqlite.exec(`
 		CREATE TABLE cms_sites (
 			id TEXT PRIMARY KEY,
@@ -109,14 +112,22 @@ const two = {
 	kind: "outer" as const,
 };
 const closed = { ...one, generation: "generation-1", captureId: "capture-1" };
+const capture = { siteId: one.siteId, slug: one.slug, captureId: "capture-1" };
+const scheduled = { ...one, kind: "scheduled" as const, permitId: "cron" };
 
 describe("CMS restore fence", () => {
-	it("ignores runtime leftovers while preserving unknown administrative outcomes until explicit completion", async () => {
-		const { db, sqlite } = fixture();
+	it("clears runtime leftovers only under the owning fence and preserves unknown administrative outcomes", async ({
+		onTestFinished,
+	}) => {
+		const { db, sqlite } = fixture(onTestFinished);
 		const runtime = [
-			{ ...one, kind: "outer" as const, permitId: "outer-leftover" },
-			{ ...one, kind: "nested" as const, permitId: "lease:v1:nested-leftover" },
-			{ ...one, kind: "scheduled" as const, permitId: "scheduled-leftover" },
+			{ ...one, permitId: "outer-leftover" },
+			cmsRestoreLeasePermit({
+				...one,
+				kind: "nested",
+				permitId: "nested-leftover",
+			}),
+			scheduled,
 		];
 		const admin = {
 			...one,
@@ -144,20 +155,17 @@ describe("CMS restore fence", () => {
 				generation: "wrong",
 			}),
 		).toBe(0);
-		expect(countPermits(sqlite, one.siteId)).toBe(4);
 		expect(await deleteCmsRestoreRuntimePermits(db, closed)).toBe(3);
-		expect(countPermits(sqlite, two.siteId)).toBe(1);
+		expect(permitIds(sqlite)).toEqual([admin.permitId, "other"]);
 		expect(await releaseCmsRestoreFence(db, closed)).toBe(false);
 		expect(await leaveCmsRestorePermit(db, admin)).toBe(true);
-		expect(
-			await countCmsRestoreAdministrativePermitsForSite(db, one.siteId),
-		).toBe(0);
 		expect(await releaseCmsRestoreFence(db, closed)).toBe(true);
-		expect(await checkCmsRestoreWriteAdmission(db, one)).toBe(false);
 	});
 
-	it("sweeps lost leases without passing a renewed holder or reviving an expired generation", async () => {
-		const { db, sqlite } = fixture();
+	it("sweeps lost leases without passing a renewed holder or reviving an expired generation", async ({
+		onTestFinished,
+	}) => {
+		const { db, sqlite } = fixture(onTestFinished);
 		const active = cmsRestoreLeasePermit({
 			...one,
 			kind: "nested",
@@ -176,7 +184,7 @@ describe("CMS restore fence", () => {
 		const admin = {
 			...one,
 			kind: "nested" as const,
-			permitId: `admin:cms-agent:${crypto.randomUUID()}`,
+			permitId: "admin:cms-agent:unknown",
 		};
 		for (const permit of [active, expired, other, admin])
 			expect(await enterCmsRestorePermit(db, permit)).toBe(true);
@@ -198,34 +206,28 @@ describe("CMS restore fence", () => {
 			).toBe(false);
 		expect(await renewCmsRestorePermitLease(db, active)).toBe(true);
 		expect(await renewCmsRestorePermitLease(db, expired)).toBe(false);
-		expect(
-			await deleteExpiredCmsRestorePermitLeases(db, {
-				siteId: one.siteId,
-				limit: 1,
-			}),
-		).toEqual([{ id: expired.permitId, siteId: one.siteId, kind: "nested" }]);
+		const sweep = () =>
+			deleteExpiredCmsRestorePermitLeases(db, { siteId: one.siteId, limit: 1 });
+		expect(await sweep()).toEqual([
+			{ id: expired.permitId, siteId: one.siteId, kind: "nested" },
+		]);
 		expect(await renewCmsRestorePermitLease(db, expired)).toBe(false);
-		expect(
-			await deleteExpiredCmsRestorePermitLeases(db, {
-				siteId: one.siteId,
-				limit: 1,
-			}),
-		).toEqual([]);
-		expect(await releaseCmsRestoreFence(db, closed)).toBe(false);
-		expect(
-			sqlite
-				.prepare("SELECT id FROM cms_restore_permits ORDER BY id")
-				.all()
-				.map((row) => row.id),
-		).toEqual([active.permitId, other.permitId, admin.permitId].sort());
+		expect(await sweep()).toEqual([]);
+		expect(permitIds(sqlite)).toEqual([
+			admin.permitId,
+			active.permitId,
+			other.permitId,
+		]);
 		expect(await leaveCmsRestorePermit(db, admin)).toBe(true);
 		expect(await releaseCmsRestoreFence(db, closed)).toBe(false);
 		expect(await leaveCmsRestorePermit(db, active)).toBe(true);
 		expect(await releaseCmsRestoreFence(db, closed)).toBe(true);
 	});
 
-	it("reclaims only expired cron retention permits, bounded and scoped to the exact site", async () => {
-		const { db, sqlite } = fixture();
+	it("reclaims only expired cron retention permits, bounded and scoped to the exact site", async ({
+		onTestFinished,
+	}) => {
+		const { db, sqlite } = fixture(onTestFinished);
 		sqlite.exec(`
 			INSERT INTO cms_restore_permits (id, site_id, slug, kind, entered_at) VALUES
 				('bundle-retention:old-1', 'site-1', 'one', 'scheduled', datetime('now', '-2 hours')),
@@ -241,13 +243,7 @@ describe("CMS restore fence", () => {
 			deleteExpiredCmsBundleRetentionPermits(db, { site: one, limit: 1 });
 		expect(await sweep()).toBe(1);
 		expect(await sweep()).toBe(1);
-		expect(await sweep()).toBe(0);
-		expect(
-			sqlite
-				.prepare("SELECT id FROM cms_restore_permits ORDER BY id")
-				.all()
-				.map((row) => row.id),
-		).toEqual([
+		expect(permitIds(sqlite)).toEqual([
 			"bundle-retention:nested",
 			"bundle-retention:other-site",
 			"bundle-retention:other-slug",
@@ -260,156 +256,85 @@ describe("CMS restore fence", () => {
 		).toBe(2);
 	});
 
-	it("checks write admission independently of an existing permit and rejects stale epochs after release", async () => {
-		const { db, sqlite } = fixture();
-		const writer = { ...one, permitId: "cached" };
-		expect(await enterCmsRestorePermit(db, writer)).toBe(true);
-		expect(await checkCmsRestoreWriteAdmission(db, writer)).toBe(true);
-		expect(
-			await checkCmsRestoreWriteAdmission(db, { ...writer, slug: "wrong" }),
-		).toBe(false);
-		expect(
-			await checkCmsRestoreWriteAdmission(db, {
-				...writer,
-				siteId: two.siteId,
-			}),
-		).toBe(false);
-		expect(await closeCmsRestoreFence(db, closed)).toBe(true);
-		expect(await checkCmsRestoreWriteAdmission(db, writer)).toBe(false);
-		expect(await leaveCmsRestorePermit(db, writer)).toBe(true);
-		expect(await releaseCmsRestoreFence(db, closed)).toBe(true);
-		expect(await checkCmsRestoreWriteAdmission(db, writer)).toBe(false);
-		expect(
-			await checkCmsRestoreWriteAdmission(db, { ...writer, restoreEpoch: 1 }),
-		).toBe(true);
-		sqlite.exec("UPDATE cms_sites SET status = 'paused' WHERE id = 'site-1'");
-		expect(
-			await checkCmsRestoreWriteAdmission(db, { ...writer, restoreEpoch: 1 }),
-		).toBe(false);
-	});
-
-	it("releases completed scheduled owners idempotently without deleting conflicts", async () => {
-		const { db, sqlite } = fixture();
-		const permit = {
-			...one,
-			kind: "scheduled" as const,
-			permitId: "completed",
-		};
-		expect(await enterCmsRestorePermit(db, permit)).toBe(true);
+	it("releases completed scheduled owners idempotently without deleting conflicts", async ({
+		onTestFinished,
+	}) => {
+		const { db, sqlite } = fixture(onTestFinished);
+		expect(await enterCmsRestorePermit(db, scheduled)).toBe(true);
 		expect(
 			await leaveCompletedCmsScheduledPermit(db, {
-				...permit,
+				...scheduled,
 				restoreEpoch: 1,
 			}),
 		).toBe(false);
 		expect(
-			await leaveCompletedCmsScheduledPermit(db, { ...permit, kind: "nested" }),
+			await leaveCompletedCmsScheduledPermit(db, {
+				...scheduled,
+				kind: "nested",
+			}),
 		).toBe(false);
-		expect(countPermits(sqlite, one.siteId)).toBe(1);
-		expect(await leaveCompletedCmsScheduledPermit(db, permit)).toBe(true);
-		expect(await leaveCompletedCmsScheduledPermit(db, permit)).toBe(true);
+		expect(permitIds(sqlite)).toEqual([scheduled.permitId]);
+		expect(await leaveCompletedCmsScheduledPermit(db, scheduled)).toBe(true);
+		expect(await leaveCompletedCmsScheduledPermit(db, scheduled)).toBe(true);
+		expect(permitIds(sqlite)).toEqual([]);
 	});
 
-	it("never reconciles an in-flight scheduled permit as an abandoned response", async () => {
-		const { db } = fixture();
-		const scheduled = { ...one, kind: "scheduled" as const, permitId: "cron" };
-		expect(await enterCmsRestorePermit(db, scheduled)).toBe(true);
-		expect(await closeCmsRestoreFence(db, closed)).toBe(true);
-		expect(await reconcileCmsRestoreOuterPermits(db, closed)).toBe(0);
-		expect(await getCmsRestoreFenceState(db, one)).toMatchObject({
-			inFlight: 1,
-		});
-		expect(await leaveCmsRestorePermit(db, scheduled)).toBe(true);
-		expect(await releaseCmsRestoreFence(db, closed)).toBe(true);
-	});
-
-	it("captures with leftover permits while excluding new exact-site scheduled admissions", async () => {
-		const { db, sqlite } = fixture();
-		const capture = {
-			siteId: one.siteId,
-			slug: one.slug,
-			captureId: "capture-1",
-		};
-		const scheduled = {
-			...one,
-			kind: "scheduled" as const,
-			permitId: "cron-1",
-		};
+	it("blocks new scheduled work only at the paused site and clears scheduled leftovers on release", async ({
+		onTestFinished,
+	}) => {
+		const { db, sqlite } = fixture(onTestFinished);
+		const next = { ...scheduled, permitId: "next-cron" };
 		expect(await enterCmsRestorePermit(db, scheduled)).toBe(true);
 		expect(await claimCmsCaptureCronPause(db, capture)).toBe(true);
+		expect(await releaseCmsCaptureCronPause(db, capture)).toBe(false);
+		expect(await enterCmsRestorePermit(db, next)).toBe(false);
 		expect(await confirmCmsCaptureCronPause(db, capture)).toBe(true);
 		expect(
-			await enterCmsRestorePermit(db, { ...scheduled, permitId: "cron-2" }),
-		).toBe(false);
-		expect(
 			await enterCmsRestorePermit(db, {
-				...two,
-				kind: "scheduled",
+				...scheduled,
+				siteId: two.siteId,
+				slug: two.slug,
 				permitId: "other-cron",
 			}),
 		).toBe(true);
 		expect(
 			await enterCmsRestorePermit(db, { ...one, permitId: "public-read" }),
 		).toBe(true);
-		expect(countPermits(sqlite, one.siteId)).toBe(2);
-		expect(await confirmCmsCaptureCronPause(db, capture)).toBe(true);
 		expect(await assertCmsCaptureCronPause(db, capture)).toBe(true);
-		expect(
-			await releaseCmsCaptureCronPause(db, { ...capture, captureId: "wrong" }),
-		).toBe(false);
 		expect(await releaseCmsCaptureCronPause(db, capture)).toBe(true);
-		expect(countPermits(sqlite, one.siteId)).toBe(1);
-		expect(countPermits(sqlite, two.siteId)).toBe(1);
+		expect(permitIds(sqlite)).toEqual(["other-cron", "public-read"]);
 		// A lost D1 response can replay the same exact release.
 		expect(await releaseCmsCaptureCronPause(db, capture)).toBe(true);
-		expect(
-			await enterCmsRestorePermit(db, { ...scheduled, permitId: "cron-2" }),
-		).toBe(true);
+		expect(await enterCmsRestorePermit(db, next)).toBe(true);
 	});
 
-	it("expires a crashed capture and never lets it release its replacement", async () => {
-		const { db, sqlite } = fixture();
-		const first = {
-			siteId: one.siteId,
-			slug: one.slug,
-			captureId: "capture-1",
-		};
-		const second = { ...first, captureId: "capture-2" };
-		expect(await claimCmsCaptureCronPause(db, first)).toBe(true);
-		expect(await claimCmsCaptureCronPause(db, second)).toBe(false);
+	it("expires a crashed capture without letting it release its replacement", async ({
+		onTestFinished,
+	}) => {
+		const { db, sqlite } = fixture(onTestFinished);
+		const replacement = { ...capture, captureId: "replacement" };
+		expect(await claimCmsCaptureCronPause(db, capture)).toBe(true);
+		expect(await confirmCmsCaptureCronPause(db, capture)).toBe(true);
+		expect(await claimCmsCaptureCronPause(db, replacement)).toBe(false);
 		sqlite.exec(
 			"UPDATE cms_capture_cron_pauses SET expires_at_unix = unixepoch() - 1",
 		);
-		expect(await assertCmsCaptureCronPause(db, first)).toBe(false);
-		expect(await confirmCmsCaptureCronPause(db, first)).toBe(false);
-		expect(
-			await enterCmsRestorePermit(db, {
-				...one,
-				kind: "scheduled",
-				permitId: "resumed-cron",
-			}),
-		).toBe(true);
-		expect(await claimCmsCaptureCronPause(db, second)).toBe(true);
-		expect(await releaseCmsCaptureCronPause(db, first)).toBe(false);
-		expect(await confirmCmsCaptureCronPause(db, first)).toBe(false);
-		expect(await confirmCmsCaptureCronPause(db, second)).toBe(true);
+		expect(await assertCmsCaptureCronPause(db, capture)).toBe(false);
+		expect(await confirmCmsCaptureCronPause(db, capture)).toBe(false);
+		expect(await releaseCmsCaptureCronPause(db, capture)).toBe(false);
+		expect(await enterCmsRestorePermit(db, scheduled)).toBe(true);
+		expect(await claimCmsCaptureCronPause(db, replacement)).toBe(true);
+		expect(await releaseCmsCaptureCronPause(db, capture)).toBe(false);
+		expect(await confirmCmsCaptureCronPause(db, replacement)).toBe(true);
+		expect(permitIds(sqlite)).toEqual([scheduled.permitId]);
 	});
 
-	it("aborts only the exact failed capture and clears its scheduled leftovers", async () => {
-		const { db, sqlite } = fixture();
-		const capture = {
-			siteId: one.siteId,
-			slug: one.slug,
-			captureId: "failed-capture",
-		};
-		const scheduled = {
-			...one,
-			kind: "scheduled" as const,
-			permitId: "in-flight-cron",
-		};
+	it("aborts only the exact failed capture and clears its scheduled leftovers", async ({
+		onTestFinished,
+	}) => {
+		const { db, sqlite } = fixture(onTestFinished);
 		expect(await enterCmsRestorePermit(db, scheduled)).toBe(true);
 		expect(await claimCmsCaptureCronPause(db, capture)).toBe(true);
-		expect(await confirmCmsCaptureCronPause(db, capture)).toBe(true);
 		expect(
 			await abortCmsCaptureCronPause(db, { ...capture, slug: "wrong" }),
 		).toBe(0);
@@ -418,231 +343,145 @@ describe("CMS restore fence", () => {
 		).toBe(0);
 		expect(await abortCmsCaptureCronPause(db, capture)).toBe(1);
 		expect(await abortCmsCaptureCronPause(db, capture)).toBe(0);
-		expect(countPermits(sqlite, one.siteId)).toBe(0);
-		expect(
-			await enterCmsRestorePermit(db, { ...scheduled, permitId: "new-cron" }),
-		).toBe(true);
+		expect(await enterCmsRestorePermit(db, scheduled)).toBe(true);
 		const replacement = { ...capture, captureId: "replacement" };
 		expect(await claimCmsCaptureCronPause(db, replacement)).toBe(true);
 		expect(await abortCmsCaptureCronPause(db, capture)).toBe(0);
-		expect(
-			await enterCmsRestorePermit(db, {
-				...scheduled,
-				permitId: "blocked-cron",
-			}),
-		).toBe(false);
+		expect(permitIds(sqlite)).toEqual([scheduled.permitId]);
 		sqlite.exec(
 			"UPDATE cms_capture_cron_pauses SET expires_at_unix = unixepoch() - 1",
 		);
 		expect(await abortCmsCaptureCronPause(db, replacement)).toBe(1);
+		expect(permitIds(sqlite)).toEqual([]);
 	});
 
-	it("never releases an expired or unconfirmed capture pause", async () => {
-		const { db, sqlite } = fixture();
-		const capture = {
-			siteId: one.siteId,
-			slug: one.slug,
-			captureId: "capture-1",
-		};
-		expect(await claimCmsCaptureCronPause(db, capture)).toBe(true);
-		expect(await releaseCmsCaptureCronPause(db, capture)).toBe(false);
-		expect(await confirmCmsCaptureCronPause(db, capture)).toBe(true);
-		sqlite.exec(
-			"UPDATE cms_capture_cron_pauses SET expires_at_unix = unixepoch() - 1",
-		);
-		expect(await releaseCmsCaptureCronPause(db, capture)).toBe(false);
-		expect(
-			sqlite
-				.prepare(
-					"SELECT capture_id FROM cms_capture_cron_pauses WHERE site_id = ?",
-				)
-				.get(capture.siteId),
-		).toMatchObject({ capture_id: capture.captureId });
-	});
-
-	it("reconciles only stale outer permits after nested work drains", async () => {
-		const { db, sqlite } = fixture();
-		expect(await enterCmsRestorePermit(db, { ...one, permitId: "outer" })).toBe(
-			true,
-		);
-		expect(
-			await enterCmsRestorePermit(db, {
-				...one,
-				permitId: "nested",
-				kind: "nested",
-			}),
-		).toBe(true);
-		expect(await closeCmsRestoreFence(db, closed)).toBe(true);
-		expect(await reconcileCmsRestoreOuterPermits(db, closed)).toBe(0);
-		expect(
-			await leaveCmsRestorePermit(db, {
-				...one,
-				permitId: "nested",
-				kind: "nested",
-			}),
-		).toBe(true);
-		expect(await reconcileCmsRestoreOuterPermits(db, closed)).toBe(1);
-		expect(countPermits(sqlite, one.siteId)).toBe(0);
-		expect(await reconcileCmsRestoreOuterPermits(db, closed)).toBe(0);
-		expect(await releaseCmsRestoreFence(db, closed)).toBe(true);
-	});
-
-	it("rejects wrong fence identity, old slug, other site, and post-release reclaim", async () => {
-		const { db, sqlite } = fixture();
-		expect(await enterCmsRestorePermit(db, { ...one, permitId: "outer" })).toBe(
-			true,
-		);
-		expect(
-			await enterCmsRestorePermit(db, { ...two, permitId: "other-site" }),
-		).toBe(true);
-		sqlite.exec(`INSERT INTO cms_restore_permits (id, site_id, slug, kind)
-			VALUES ('old-slug', 'site-1', 'before-rename', 'outer')`);
+	it("reclaims only abandoned outer permits after nested work drains under the exact fence", async ({
+		onTestFinished,
+	}) => {
+		const { db, sqlite } = fixture(onTestFinished);
+		const outer = { ...one, permitId: "abandoned" };
+		const nested = { ...one, kind: "nested" as const, permitId: "nested" };
+		const leased = cmsRestoreLeasePermit({ ...one, permitId: "live" });
+		for (const permit of [
+			outer,
+			nested,
+			leased,
+			scheduled,
+			{ ...two, permitId: "other-site" },
+		])
+			expect(await enterCmsRestorePermit(db, permit)).toBe(true);
+		sqlite.exec(`
+			UPDATE cms_restore_permits SET entered_at = '2000-01-01' WHERE id = 'abandoned';
+			INSERT INTO cms_restore_permits (id, site_id, slug, kind)
+				VALUES ('old-slug', 'site-1', 'before-rename', 'outer');
+		`);
 		expect(await reconcileCmsRestoreOuterPermits(db, closed)).toBe(0);
 		expect(await closeCmsRestoreFence(db, closed)).toBe(true);
-		expect(
-			await reconcileCmsRestoreOuterPermits(db, {
-				...closed,
-				generation: "wrong",
-			}),
-		).toBe(0);
-		expect(
-			await reconcileCmsRestoreOuterPermits(db, {
-				...closed,
-				captureId: "wrong",
-			}),
-		).toBe(0);
-		expect(
-			await reconcileCmsRestoreOuterPermits(db, {
-				...closed,
-				slug: "before-rename",
-			}),
-		).toBe(0);
-		expect(
-			await reconcileCmsRestoreOuterPermits(db, {
-				...closed,
-				siteId: two.siteId,
-			}),
-		).toBe(0);
+		expect(await getCmsRestoreFenceState(db, one)).toMatchObject({
+			inFlight: 4,
+		});
+		expect(await reconcileCmsRestoreOuterPermits(db, closed)).toBe(0);
+		expect(await leaveCmsRestorePermit(db, nested)).toBe(true);
+		for (const mismatch of [
+			{ generation: "wrong" },
+			{ captureId: "wrong" },
+			{ slug: "before-rename" },
+			{ siteId: two.siteId },
+		])
+			expect(
+				await reconcileCmsRestoreOuterPermits(db, { ...closed, ...mismatch }),
+			).toBe(0);
 		expect(await reconcileCmsRestoreOuterPermits(db, closed)).toBe(1);
-		expect(
-			sqlite.prepare("SELECT id FROM cms_restore_permits ORDER BY id").all(),
-		).toEqual([{ id: "old-slug" }, { id: "other-site" }]);
+		expect(permitIds(sqlite)).toEqual([
+			scheduled.permitId,
+			leased.permitId,
+			"old-slug",
+			"other-site",
+		]);
+		expect(await leaveCmsRestorePermit(db, leased)).toBe(true);
+		expect(await leaveCmsRestorePermit(db, scheduled)).toBe(true);
 		expect(await releaseCmsRestoreFence(db, closed)).toBe(false);
 		sqlite.exec("DELETE FROM cms_restore_permits WHERE id = 'old-slug'");
 		expect(await releaseCmsRestoreFence(db, closed)).toBe(true);
-		expect(
-			await enterCmsRestorePermit(db, {
-				...one,
-				restoreEpoch: 1,
-				permitId: "fresh",
-			}),
-		).toBe(true);
+		const fresh = { ...outer, restoreEpoch: 1, permitId: "fresh" };
+		expect(await enterCmsRestorePermit(db, fresh)).toBe(true);
 		expect(await reconcileCmsRestoreOuterPermits(db, closed)).toBe(0);
-		expect(countPermits(sqlite, one.siteId)).toBe(1);
+		expect(await leaveCmsRestorePermit(db, fresh)).toBe(true);
 	});
 
-	it("pins new permits to a typed epoch and rotates once across close and release", async () => {
-		const { db, sqlite } = fixture();
-		expect(await getCmsRestoreEpoch(db, one)).toBe(0);
-		expect(
-			await enterCmsRestorePermit(db, {
-				...one,
-				permitId: "outer",
-				kind: "outer",
-			}),
-		).toBe(true);
-		expect(
-			await enterCmsRestorePermit(db, {
-				...one,
-				permitId: "nested",
-				kind: "nested",
-			}),
-		).toBe(true);
-		expect(
-			sqlite
-				.prepare(
-					"SELECT id, restore_epoch, kind FROM cms_restore_permits ORDER BY id",
-				)
-				.all(),
-		).toEqual([
-			{ id: "nested", restore_epoch: 0, kind: "nested" },
-			{ id: "outer", restore_epoch: 0, kind: "outer" },
-		]);
+	it("rotates admission once on close and releases only the exact drained fence", async ({
+		onTestFinished,
+	}) => {
+		const { db, sqlite } = fixture(onTestFinished);
+		const writer = { ...one, permitId: "writer" };
+		const next = { ...one, restoreEpoch: 1, permitId: "next" };
+		expect(await enterCmsRestorePermit(db, writer)).toBe(true);
+		sqlite.exec(`
+			CREATE TRIGGER fail_epoch_rotation BEFORE UPDATE OF restore_epoch ON cms_sites
+			BEGIN SELECT RAISE(ABORT, 'epoch rotation failed'); END;
+		`);
+		await expect(closeCmsRestoreFence(db, closed)).rejects.toThrow();
+		expect(await getCmsRestoreFenceState(db, one)).toEqual({
+			fence: null,
+			inFlight: 1,
+		});
+		sqlite.exec("DROP TRIGGER fail_epoch_rotation");
 		expect(await closeCmsRestoreFence(db, closed)).toBe(true);
-		expect(await getCmsRestoreEpoch(db, one)).toBe(1);
 		expect(await closeCmsRestoreFence(db, closed)).toBe(false);
+		expect(
+			await closeCmsRestoreFence(db, { ...closed, generation: "competing" }),
+		).toBe(false);
 		expect(await getCmsRestoreEpoch(db, one)).toBe(1);
-		expect(
-			await enterCmsRestorePermit(db, {
-				...one,
-				permitId: "late",
-				kind: "nested",
-			}),
-		).toBe(false);
-		expect(countPermits(sqlite, one.siteId)).toBe(2);
+		expect(await checkCmsRestoreWriteAdmission(db, next)).toBe(false);
+		expect(await enterCmsRestorePermit(db, next)).toBe(false);
+		expect(await enterCmsRestorePermit(db, { ...two, permitId: "other" })).toBe(
+			true,
+		);
 		expect(await releaseCmsRestoreFence(db, closed)).toBe(false);
+		expect(await leaveCmsRestorePermit(db, { ...writer, ...two })).toBe(false);
+		expect(await leaveCmsRestorePermit(db, { ...writer, kind: "nested" })).toBe(
+			false,
+		);
+		expect(await leaveCmsRestorePermit(db, writer)).toBe(true);
+		expect(await leaveCmsRestorePermit(db, writer)).toBe(false);
 		expect(
-			await leaveCmsRestorePermit(db, {
-				...one,
-				permitId: "outer",
-				kind: "nested",
-			}),
+			await releaseCmsRestoreFence(db, { ...closed, generation: "stale" }),
 		).toBe(false);
 		expect(
-			await leaveCmsRestorePermit(db, {
-				...one,
-				permitId: "nested",
-				kind: "nested",
-			}),
-		).toBe(true);
-		expect(
-			await leaveCmsRestorePermit(db, {
-				...one,
-				permitId: "outer",
-				kind: "outer",
-			}),
-		).toBe(true);
+			await releaseCmsRestoreFence(db, { ...closed, captureId: "wrong" }),
+		).toBe(false);
 		expect(await releaseCmsRestoreFence(db, closed)).toBe(true);
-		expect(
-			await enterCmsRestorePermit(db, {
-				...one,
-				permitId: "stale",
-				kind: "nested",
-			}),
-		).toBe(false);
-		expect(
-			await enterCmsRestorePermit(db, {
-				...one,
-				restoreEpoch: 1,
-				permitId: "fresh",
-			}),
-		).toBe(true);
+		expect(await checkCmsRestoreWriteAdmission(db, writer)).toBe(false);
+		expect(await enterCmsRestorePermit(db, writer)).toBe(false);
+		expect(await checkCmsRestoreWriteAdmission(db, next)).toBe(true);
+		expect(await enterCmsRestorePermit(db, next)).toBe(true);
+		expect(await leaveCmsRestorePermit(db, next)).toBe(true);
 	});
 
-	it("does not rotate a historical closed fence with a null epoch", async () => {
-		const { db, sqlite } = fixture();
+	it("does not rotate a historical closed fence with a null epoch", async ({
+		onTestFinished,
+	}) => {
+		const { db, sqlite } = fixture(onTestFinished);
 		sqlite.exec(`INSERT INTO cms_restore_fences (site_id, slug, generation, capture_id)
 			VALUES ('site-1', 'one', 'generation-1', 'capture-1')`);
 		expect(await closeCmsRestoreFence(db, closed)).toBe(false);
 		expect(await getCmsRestoreEpoch(db, one)).toBe(0);
-		expect(await reconcileCmsRestoreOuterPermits(db, closed)).toBe(0);
 		expect(await releaseCmsRestoreFence(db, closed)).toBe(true);
 	});
 
-	it("admits only the exact provisioning site and blocks fences and teardown receipts", async () => {
-		const { db, sqlite } = fixture();
+	it("admits only the exact provisioning site and blocks fences and teardown receipts", async ({
+		onTestFinished,
+	}) => {
+		const { db, sqlite } = fixture(onTestFinished);
 		const provisioning = {
 			siteId: "site-4",
 			slug: "four",
 			restoreEpoch: 0,
 			kind: "outer" as const,
+			permitId: "provision",
 		};
-		expect(
-			await enterCmsProvisioningPermit(db, { ...provisioning, permitId: "p1" }),
-		).toBe(true);
-		expect(
-			await enterCmsProvisioningPermit(db, { ...provisioning, permitId: "p1" }),
-		).toBe(false);
+		expect(await enterCmsProvisioningPermit(db, provisioning)).toBe(true);
+		expect(await enterCmsProvisioningPermit(db, provisioning)).toBe(false);
 		expect(
 			await enterCmsProvisioningPermit(db, { ...one, permitId: "active" }),
 		).toBe(false);
@@ -673,144 +512,34 @@ describe("CMS restore fence", () => {
 				permitId: "retired",
 			}),
 		).toBe(false);
-		expect(await getCmsRestoreFenceState(db, provisioning)).toMatchObject({
-			inFlight: 1,
-		});
-		expect(
-			await leaveCmsRestorePermit(db, { ...provisioning, permitId: "p1" }),
-		).toBe(true);
+		expect(permitIds(sqlite)).toEqual([provisioning.permitId]);
 	});
 
-	it("admits only an exact active site and isolates another site", async () => {
-		const { db } = fixture();
-		expect(await enterCmsRestorePermit(db, { ...one, permitId: "p1" })).toBe(
-			true,
-		);
-		expect(await enterCmsRestorePermit(db, { ...one, permitId: "p1" })).toBe(
-			false,
-		);
-		expect(
-			await enterCmsRestorePermit(db, {
-				...one,
-				slug: "wrong",
-				permitId: "p2",
-			}),
-		).toBe(false);
-		expect(
-			await enterCmsRestorePermit(db, {
-				siteId: "missing",
-				slug: "missing",
-				permitId: "p2",
-				restoreEpoch: 0,
-				kind: "outer",
-			}),
-		).toBe(false);
-		expect(
-			await enterCmsRestorePermit(db, {
-				siteId: "site-3",
-				slug: "three",
-				permitId: "p2",
-				restoreEpoch: 0,
-				kind: "outer",
-			}),
-		).toBe(false);
-		expect(await enterCmsRestorePermit(db, { ...two, permitId: "p2" })).toBe(
-			true,
-		);
-		expect(await getCmsRestoreFenceState(db, one)).toMatchObject({
-			fence: null,
-			inFlight: 1,
-		});
-		expect(await getCmsRestoreFenceState(db, two)).toMatchObject({
-			fence: null,
-			inFlight: 1,
-		});
+	it("admits writes and permits only for an exact active site", async ({
+		onTestFinished,
+	}) => {
+		const { db } = fixture(onTestFinished);
+		for (const target of [
+			{ ...one, slug: "wrong" },
+			{ ...one, siteId: two.siteId },
+			{ ...one, siteId: "site-3", slug: "three" },
+			{ ...one, siteId: "missing", slug: "missing" },
+		]) {
+			expect(await checkCmsRestoreWriteAdmission(db, target)).toBe(false);
+			expect(
+				await enterCmsRestorePermit(db, { ...target, permitId: "denied" }),
+			).toBe(false);
+		}
+		const permit = { ...one, permitId: "active" };
+		expect(await checkCmsRestoreWriteAdmission(db, permit)).toBe(true);
+		expect(await enterCmsRestorePermit(db, permit)).toBe(true);
+		expect(await enterCmsRestorePermit(db, permit)).toBe(false);
 	});
 
-	it("closes admission atomically, drains owned permits, and releases exact generation and capture", async () => {
-		const { db } = fixture();
-		expect(await enterCmsRestorePermit(db, { ...one, permitId: "p1" })).toBe(
-			true,
-		);
-		expect(await closeCmsRestoreFence(db, closed)).toBe(true);
-		expect(await enterCmsRestorePermit(db, { ...one, permitId: "p2" })).toBe(
-			false,
-		);
-		expect(await enterCmsRestorePermit(db, { ...two, permitId: "p2" })).toBe(
-			true,
-		);
-		expect(
-			await closeCmsRestoreFence(db, { ...closed, generation: "generation-2" }),
-		).toBe(false);
-		expect(await getCmsRestoreFenceState(db, one)).toMatchObject({
-			fence: { generation: "generation-1", captureId: "capture-1" },
-			inFlight: 1,
-		});
-		expect(await releaseCmsRestoreFence(db, closed)).toBe(false);
-		expect(await leaveCmsRestorePermit(db, { ...two, permitId: "p1" })).toBe(
-			false,
-		);
-		expect(await getCmsRestoreFenceState(db, one)).toMatchObject({
-			inFlight: 1,
-		});
-		expect(await leaveCmsRestorePermit(db, { ...one, permitId: "p1" })).toBe(
-			true,
-		);
-		expect(await leaveCmsRestorePermit(db, { ...one, permitId: "p1" })).toBe(
-			false,
-		);
-		expect(
-			await releaseCmsRestoreFence(db, { ...closed, generation: "stale" }),
-		).toBe(false);
-		expect(
-			await releaseCmsRestoreFence(db, { ...closed, captureId: "wrong" }),
-		).toBe(false);
-		expect(await getCmsRestoreFenceState(db, one)).toMatchObject({
-			inFlight: 0,
-		});
-		expect(await releaseCmsRestoreFence(db, closed)).toBe(true);
-		expect(await getCmsRestoreFenceState(db, one)).toMatchObject({
-			fence: null,
-			inFlight: 0,
-		});
-		expect(
-			await enterCmsRestorePermit(db, {
-				...one,
-				restoreEpoch: 1,
-				permitId: "p3",
-			}),
-		).toBe(true);
-	});
-
-	it("keeps orphan permits and closed fences until explicit reconciliation", async () => {
-		const { db, sqlite } = fixture();
-		expect(
-			await enterCmsRestorePermit(db, { ...one, permitId: "orphan" }),
-		).toBe(true);
-		expect(await closeCmsRestoreFence(db, closed)).toBe(true);
-		sqlite.exec("UPDATE cms_restore_permits SET entered_at = '2020-01-01'");
-		expect(await getCmsRestoreFenceState(db, one)).toMatchObject({
-			inFlight: 1,
-		});
-		expect(await releaseCmsRestoreFence(db, closed)).toBe(false);
-		expect(await enterCmsRestorePermit(db, { ...one, permitId: "new" })).toBe(
-			false,
-		);
-	});
-
-	it("does not release while an old-slug permit still belongs to the immutable site", async () => {
-		const { db, sqlite } = fixture();
-		expect(await closeCmsRestoreFence(db, closed)).toBe(true);
-		sqlite.exec(`INSERT INTO cms_restore_permits (id, site_id, slug, kind)
-			VALUES ('old-slug-permit', 'site-1', 'before-rename', 'outer')`);
-		expect(countPermits(sqlite, one.siteId)).toBe(1);
-		expect(await releaseCmsRestoreFence(db, closed)).toBe(false);
-		sqlite.exec("DELETE FROM cms_restore_permits WHERE id = 'old-slug-permit'");
-		expect(await releaseCmsRestoreFence(db, closed)).toBe(true);
-	});
-
-	it("keeps the immutable site fenced if its slug changes", async () => {
-		const { db, sqlite } = fixture();
+	it("keeps the immutable site fenced if its slug changes", async ({
+		onTestFinished,
+	}) => {
+		const { db, sqlite } = fixture(onTestFinished);
 		expect(await closeCmsRestoreFence(db, closed)).toBe(true);
 		sqlite.exec("UPDATE cms_sites SET slug = 'renamed' WHERE id = 'site-1'");
 		expect(
@@ -818,14 +547,16 @@ describe("CMS restore fence", () => {
 				siteId: "site-1",
 				slug: "renamed",
 				permitId: "after-rename",
-				restoreEpoch: 0,
+				restoreEpoch: 1,
 				kind: "outer",
 			}),
 		).toBe(false);
 	});
 
-	it("lets a replacement site close a fence after a deprovisioned site used its slug", async () => {
-		const { db, sqlite } = fixture();
+	it("lets a replacement site close a fence after a deprovisioned site used its slug", async ({
+		onTestFinished,
+	}) => {
+		const { db, sqlite } = fixture(onTestFinished);
 		expect(await closeCmsRestoreFence(db, closed)).toBe(true);
 		sqlite.exec("DELETE FROM cms_sites WHERE id = 'site-1'");
 		sqlite.exec(
@@ -841,7 +572,7 @@ describe("CMS restore fence", () => {
 		expect(
 			await enterCmsRestorePermit(db, {
 				...replacement,
-				restoreEpoch: 0,
+				restoreEpoch: 1,
 				kind: "outer",
 				permitId: "p4",
 			}),
@@ -855,123 +586,60 @@ describe("CMS restore fence", () => {
 	});
 });
 
-// Every public CMS request and every 20 s lease renewal used to queue on one
-// exclusive fleet lock. Only writes that change admission state may take it.
-describe("CMS restore fence advisory locks on Postgres", () => {
-	const EXCLUSIVE = "pg_advisory_xact_lock(hashtextextended('cms-write', 0))";
-	const SHARED =
-		"pg_advisory_xact_lock_shared(hashtextextended('cms-write', 0))";
+it("orders Postgres admission against the fleet lock without making lease maintenance wait", async ({
+	onTestFinished,
+}) => {
+	const url = testPostgresUrl();
+	const database = await createIsolatedDatabase(
+		url,
+		await migratedTemplate(url),
+	);
+	onTestFinished(database.drop);
+	const { db, engine, close } = await createPostgresSessionStore(database.url);
+	onTestFinished(close);
+	const peer = await createPostgresSessionStore(database.url);
+	onTestFinished(peer.close);
+	await engine.exec(`
+		INSERT INTO organizations (id, slug, name) VALUES ('org-1', 'test', 'Test');
+		INSERT INTO cms_sites (id, organization_id, slug, name, canonical_url)
+			VALUES ('site-1', 'org-1', 'one', 'One', 'https://one.example.test');
+		SET lock_timeout = '250ms';
+	`);
 
-	async function postgresFixture() {
-		const engine = new PGlite();
-		await engine.exec(`
-			CREATE TABLE cms_sites (id text PRIMARY KEY, slug text NOT NULL UNIQUE,
-				status text NOT NULL, restore_epoch bigint NOT NULL DEFAULT 0);
-			INSERT INTO cms_sites (id, slug, status) VALUES ('site-1', 'one', 'active');
-			CREATE TABLE cms_restore_fences (site_id text PRIMARY KEY, slug text NOT NULL,
-				generation text NOT NULL, capture_id text NOT NULL, restore_epoch bigint,
-				closed_at text NOT NULL DEFAULT '2026-11-29 00:00:00');
-			CREATE TABLE cms_capture_cron_pauses (site_id text PRIMARY KEY,
-				slug text NOT NULL, capture_id text NOT NULL,
-				expires_at_unix bigint NOT NULL, drained_at_unix bigint);
-			CREATE TABLE cms_restore_permits (id text PRIMARY KEY, site_id text NOT NULL,
-				slug text NOT NULL, restore_epoch bigint NOT NULL DEFAULT 0,
-				kind text NOT NULL, entered_at text NOT NULL);
-			CREATE TABLE cms_deprovision_operations (id text PRIMARY KEY,
-				organization_id text NOT NULL, slug text NOT NULL, status text NOT NULL);
-		`);
-		const batches: string[][] = [];
-		const db = adaptPostgresClient(
-			drizzle({ client: engine, relations: getPostgresRelations() }),
-			(statements) => {
-				batches.push(statements.map((statement) => statement.sql));
-				return engine.transaction(async (transaction) => {
-					const results = [];
-					for (const statement of statements) {
-						const result = await transaction.query(
-							statement.sql,
-							statement.params,
-							{ rowMode: "array" },
-						);
-						results.push({
-							rows: result.rows as unknown[][],
-							count: result.affectedRows ?? result.rows.length,
-							columns: result.fields.map((field) => field.name),
-						});
-					}
-					return results;
-				});
-			},
-		);
-		const locks = async (run: () => Promise<unknown>) => {
-			batches.length = 0;
-			await run();
-			const text = batches.flat().join("\n");
-			return {
-				exclusive: text.includes(EXCLUSIVE),
-				shared: text.includes(SHARED),
-				any: text.includes("pg_advisory"),
-			};
-		};
-		return { db, engine, locks };
-	}
+	const live = cmsRestoreLeasePermit({ ...one, permitId: "live" });
+	const expired = cmsRestoreLeasePermit({ ...one, permitId: "expired" });
+	const late = cmsRestoreLeasePermit({ ...one, permitId: "late" });
+	const lockTimeout = { code: "55P03" };
 
-	it("keeps renewal and sweeps off the fleet lock and orders admission against a close", async () => {
-		const { db, engine, locks } = await postgresFixture();
-		const live = cmsRestoreLeasePermit({ ...one, permitId: "live" });
-		const expired = cmsRestoreLeasePermit({ ...one, permitId: "expired" });
+	await peer.engine.exec(
+		"BEGIN; SELECT pg_advisory_xact_lock_shared(hashtextextended('cms-write', 0))",
+	);
+	expect(await enterCmsRestorePermit(db, live)).toBe(true);
+	expect(await enterCmsRestorePermit(db, expired)).toBe(true);
+	expect(await checkCmsRestoreWriteAdmission(db, one)).toBe(true);
+	await expect(closeCmsRestoreFence(db, closed)).rejects.toMatchObject(
+		lockTimeout,
+	);
+	await peer.engine.exec("ROLLBACK");
 
-		// Admission reads fence state: shared fleet lock plus the site key.
-		expect(
-			await locks(async () => {
-				expect(await enterCmsRestorePermit(db, live)).toBe(true);
-				expect(await enterCmsRestorePermit(db, expired)).toBe(true);
-			}),
-		).toEqual({ exclusive: false, shared: true, any: true });
-		expect(
-			await locks(async () =>
-				expect(await checkCmsRestoreWriteAdmission(db, one)).toBe(true),
-			),
-		).toEqual({ exclusive: false, shared: true, any: true });
+	await engine.query(
+		"UPDATE cms_restore_permits SET entered_at = '2000-01-01 00:00:00' WHERE id = $1",
+		[expired.permitId],
+	);
+	await peer.engine.exec(
+		"BEGIN; SELECT pg_advisory_xact_lock(hashtextextended('cms-write', 0))",
+	);
+	await expect(enterCmsRestorePermit(db, late)).rejects.toMatchObject(
+		lockTimeout,
+	);
+	await expect(checkCmsRestoreWriteAdmission(db, one)).rejects.toMatchObject(
+		lockTimeout,
+	);
+	expect(await renewCmsRestorePermitLease(db, live)).toBe(true);
+	expect(await deleteExpiredCmsRestorePermitLeases(db, { limit: 1 })).toEqual([
+		{ id: expired.permitId, siteId: one.siteId, kind: "outer" },
+	]);
+	await peer.engine.exec("ROLLBACK");
 
-		await engine.query(
-			"UPDATE cms_restore_permits SET entered_at = '2026-01-01 00:00:00' WHERE id = $1",
-			[expired.permitId],
-		);
-		expect(
-			await locks(async () => {
-				expect(await renewCmsRestorePermitLease(db, live)).toBe(true);
-				expect(await renewCmsRestorePermitLease(db, expired)).toBe(false);
-			}),
-		).toEqual({ exclusive: false, shared: false, any: false });
-		expect(
-			await locks(async () =>
-				expect(
-					await deleteExpiredCmsRestorePermitLeases(db, { limit: 1_000 }),
-				).toEqual([
-					{ id: expired.permitId, siteId: one.siteId, kind: "outer" },
-				]),
-			),
-		).toEqual({ exclusive: false, shared: false, any: false });
-
-		// A close changes admission state and still excludes every shared holder.
-		expect(
-			await locks(async () =>
-				expect(await closeCmsRestoreFence(db, closed)).toBe(true),
-			),
-		).toEqual({ exclusive: true, shared: false, any: true });
-		expect(await checkCmsRestoreWriteAdmission(db, one)).toBe(false);
-		expect(
-			await enterCmsRestorePermit(
-				db,
-				cmsRestoreLeasePermit({ ...one, permitId: "late" }),
-			),
-		).toBe(false);
-		const remaining = await engine.query(
-			"SELECT COUNT(*)::int AS n FROM cms_restore_permits WHERE site_id = $1",
-			[one.siteId],
-		);
-		expect((remaining.rows[0] as { n: number }).n).toBe(1);
-		await engine.close();
-	});
+	expect(await closeCmsRestoreFence(db, closed)).toBe(true);
 });
