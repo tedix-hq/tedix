@@ -148,6 +148,29 @@ describe("startOauthConnect", () => {
 		expect(popup?.closed).toBe(true);
 	});
 
+	it("asks for a sign-in refresh when the session broker returns an HTML 502", async () => {
+		vi.mocked(fetch).mockResolvedValueOnce(
+			new Response("<html>Bad gateway</html>", { status: 502 }),
+		);
+		await expect(
+			startOauthConnect({ appId: "acme-api", effectiveScope: "user" }),
+		).rejects.toThrow(
+			new Error("Your Tedix sign-in must be refreshed before connecting."),
+		);
+		expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
+	});
+
+	it("reports a connection error when the provider bridge returns malformed JSON", async () => {
+		vi.mocked(fetch)
+			.mockResolvedValueOnce(Response.json({ authenticated: true }))
+			.mockResolvedValueOnce(new Response("<html>Invalid reply</html>"));
+		await expect(
+			startOauthConnect({ appId: "acme-api", effectiveScope: "user" }),
+		).rejects.toThrow(
+			new Error("Descope could not start the provider connection."),
+		);
+	});
+
 	it("ignores a completion message from a foreign origin and reports abandonment", async () => {
 		const started = startOauthConnect({
 			appId: "acme-api",

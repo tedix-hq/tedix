@@ -337,11 +337,11 @@ async function resolveAuthorizeUrl(input: {
 	const response = await fetch("/auth/session-broker/status", {
 		credentials: "same-origin",
 	});
-	const status = (await response.json()) as {
+	const status: {
 		authenticated?: boolean;
 		tenantId?: unknown;
-	};
-	if (!response.ok || status.authenticated !== true) {
+	} | null = response.ok ? await response.json().catch(() => null) : null;
+	if (status?.authenticated !== true) {
 		throw new Error("Your Tedix sign-in must be refreshed before connecting.");
 	}
 	const tenantConnect = input.effectiveScope === "tenant";
@@ -372,12 +372,10 @@ async function resolveAuthorizeUrl(input: {
 			}),
 		},
 	);
-	const result = (await connectResponse.json()) as { url?: unknown };
-	if (
-		!connectResponse.ok ||
-		typeof result.url !== "string" ||
-		result.url.length === 0
-	) {
+	const result: { url?: unknown } | null = connectResponse.ok
+		? await connectResponse.json().catch(() => null)
+		: null;
+	if (typeof result?.url !== "string" || result.url.length === 0) {
 		throw new Error("Descope could not start the provider connection.");
 	}
 	return result.url;
