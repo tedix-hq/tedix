@@ -10,8 +10,15 @@ export function McpApprovalReview({
 	context: McpApprovalContext;
 	onNavigate?: () => void;
 }) {
-	const { requester, workItemId, targetWorkId, commentId, operation, reason } =
-		context;
+	const {
+		requester,
+		workItemId,
+		targetWorkId,
+		commentId,
+		operation,
+		reason,
+		delegationRule,
+	} = context;
 	const references = [
 		["Source Work", workItemId],
 		["Target Work", targetWorkId],
@@ -45,8 +52,20 @@ export function McpApprovalReview({
 			</Text>
 			<Text as="p" className="m-0 wrap-anywhere" role="label">
 				<span className="text-kumo-subtle">Why review: </span>
-				{sanitizeUntrustedText(reason)} Approval covers only this exact call
-				with the submitted inputs.
+				{sanitizeUntrustedText(reason)}
+				{delegationRule && (
+					<>
+						{" "}
+						<span className="text-kumo-subtle">Recorded rule: </span>
+						{delegationRule.rule}.{" "}
+						<span className="text-kumo-subtle">Source: </span>
+						{delegationRule.source}.{" "}
+						{delegationRule.eligible
+							? "Eligible for standing delegation. Eligibility alone does not grant approval."
+							: "Not eligible for standing delegation."}
+					</>
+				)}{" "}
+				Approval covers only this exact call with the submitted inputs.
 			</Text>
 		</div>
 	);

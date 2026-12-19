@@ -1,4 +1,5 @@
 import { asRecord } from "@tedix/api-contract/utils/is-record";
+import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 
 export const MCP_TOOL_CALL = "mcp.tool_call";
 
@@ -11,6 +12,18 @@ export function payloadText(
 }
 
 export type McpApprovalContext = ReturnType<typeof mcpApprovalContext>;
+
+function recordedDelegationRule(value: unknown) {
+	const record = asRecord(value);
+	if (typeof record?.eligible !== "boolean") return null;
+	const readText = (key: string) =>
+		sanitizeUntrustedText(payloadText(record, key) ?? "").trim();
+	const rule = readText("rule");
+	const source = readText("source");
+	const reason = readText("reason");
+	if (!rule || !source || !reason) return null;
+	return { eligible: record.eligible, rule, source, reason };
+}
 
 export function mcpApprovalContext(
 	payload: Record<string, unknown>,
@@ -63,7 +76,9 @@ export function mcpApprovalContext(
 		(workComment ? payloadText(args, "id") : null);
 	const commentId = payloadText(args, "commentId");
 	const operation = payloadText(target, "mcpToolName") ?? endpoint ?? toolId;
+	const delegationRule = recordedDelegationRule(payload.delegationRule);
 	const reason =
+		delegationRule?.reason ??
 		payloadText(payload, "approvalReason") ??
 		(deletingComment
 			? "Tedix paused this comment deletion for review."
@@ -80,5 +95,6 @@ export function mcpApprovalContext(
 		commentId,
 		operation,
 		reason,
+		delegationRule,
 	};
 }

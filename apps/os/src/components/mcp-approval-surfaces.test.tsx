@@ -57,8 +57,11 @@ const deletions = [
 		comment: "88e303b3-c562-4774-b2ac-bfe4e84b7906",
 	},
 ];
-const items = deletions.map(({ id, work, comment }) => {
-	const description = `Delete comment — id: ${work}, commentId: ${comment}`;
+function approvalItem(
+	id: string,
+	description: string,
+	payload: Record<string, unknown>,
+) {
 	const row: ApprovalRequest = {
 		id,
 		tediId: "anchor",
@@ -67,13 +70,10 @@ const items = deletions.map(({ id, work, comment }) => {
 		description,
 		payload: {
 			kind: "mcp_tool_call",
-			appSlug: "work",
-			toolId: "delete_comment",
-			target: { transport: "rpc", endpoint: "workItems/deleteComment" },
-			args: { id: work, commentId: comment },
 			requestingAgent: { principalId: agent },
 			initiatedByUserId: "backing-user",
 			workItemId: sourceWork,
+			...payload,
 		},
 		status: "pending",
 		createdAt: "2026-12-15T10:00:00Z",
@@ -101,7 +101,49 @@ const items = deletions.map(({ id, work, comment }) => {
 		},
 	};
 	return runtimeApprovalItem(row, { anchor: "Approver's tedi" });
-});
+}
+
+const ruleFixtures = [
+	{
+		eligible: false,
+		rule: "undeclared_class",
+		source: "tool declaration",
+		reason: "The tool does not declare a write class and risk tier.",
+	},
+	{
+		eligible: false,
+		rule: "identity",
+		source: "tool endpoint",
+		reason: "This call creates an agent identity and credential.",
+	},
+	{
+		eligible: true,
+		rule: "reversible_internal_write",
+		source: "tool declaration",
+		reason: "The tool is declared a bounded write inside this organization.",
+	},
+];
+
+const items = [
+	...deletions.map(({ id, work, comment }) =>
+		approvalItem(id, `Delete comment — id: ${work}, commentId: ${comment}`, {
+			appSlug: "work",
+			toolId: "delete_comment",
+			target: { transport: "rpc", endpoint: "workItems/deleteComment" },
+			args: { id: work, commentId: comment },
+		}),
+	),
+	...ruleFixtures.map((delegationRule) =>
+		approvalItem(delegationRule.rule, delegationRule.rule, {
+			delegationRule,
+			approvalReason: "A reason recorded before the delegation rule.",
+		}),
+	),
+	approvalItem("legacy", "Legacy request", {
+		approvalReason: "A legacy review reason.",
+		delegationRule: { ...ruleFixtures[2], source: "\u202E" },
+	}),
+];
 
 it("keeps independently filed MCP approvals separate even for the same inputs", () => {
 	const [item] = items;
@@ -200,8 +242,11 @@ it("shows a load error with Retry, not the empty state, when approvals cannot be
 	}
 });
 
-it.each([["Activity popover", <ApprovalNotifications />]] as const)(
-	"%s shows and decides distinct comment deletions separately",
+it.each([
+	["Activity popover", <ApprovalNotifications />],
+	["Work approvals", <WorkApprovalsPage />],
+] as const)(
+	"%s shows recorded review rules, keeps legacy fallback, and decides calls separately",
 	async (surface, view) => {
 		decide.mockClear();
 		expect(items[0]?.title).toBe(items[1]?.title);
@@ -230,6 +275,26 @@ it.each([["Activity popover", <ApprovalNotifications />]] as const)(
 			expect(panel.textContent).not.toMatch(
 				/identical|Approve all|Reject all|backing-user|Approver's tedi/,
 			);
+			const reviewText = [...panel.querySelectorAll("p")]
+				.map((line) => line.textContent ?? "")
+				.filter((text) => text.startsWith("Why review:"));
+			for (const { reason, rule, source, eligible } of ruleFixtures) {
+				const text = reviewText.find((line) => line.includes(reason));
+				expect(text).toContain(`Recorded rule: ${rule}. Source: ${source}.`);
+				expect(text).toContain(
+					eligible
+						? "Eligibility alone does not grant approval."
+						: "Not eligible for standing delegation.",
+				);
+			}
+			expect(panel.textContent).not.toContain(
+				"A reason recorded before the delegation rule.",
+			);
+			expect(
+				reviewText.find((line) => line.includes("A legacy review reason.")),
+			).toBe(
+				"Why review: A legacy review reason. Approval covers only this exact call with the submitted inputs.",
+			);
 			for (const [index, request] of deletions.entries()) {
 				const row = Array.from(panel.querySelectorAll("li")).find((entry) =>
 					entry.textContent?.includes(`Comment ${request.comment}`),
@@ -238,10 +303,7 @@ it.each([["Activity popover", <ApprovalNotifications />]] as const)(
 				expect(row.textContent).toContain(`Source Work: ${sourceWork}`);
 				expect(row.textContent).toContain(`Target Work: ${request.work}`);
 				expect(row.textContent).toContain(
-					"Tedix paused this comment deletion for review.",
-				);
-				expect(row.textContent).toContain(
-					"Approval covers only this exact call with the submitted inputs.",
+					"Why review: Tedix paused this comment deletion for review. Approval covers only this exact call with the submitted inputs.",
 				);
 				const label = index === 0 ? "Approve" : "Reject";
 				const button = Array.from(row.querySelectorAll("button")).find(
