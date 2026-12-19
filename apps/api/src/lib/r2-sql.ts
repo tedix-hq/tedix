@@ -264,8 +264,9 @@ export async function getToolCallPayloadsFromR2(
  * Build the SELECT for tool-call payloads. Exported for unit testing of the
  * WHERE/ORDER/LIMIT construction and escaping without hitting the network.
  *
- * Requires at least one correlation identifier (traceId or executionId);
- * callers (the procedure) enforce this and surface BAD_REQUEST otherwise.
+ * Requires at least one correlation identifier (traceId or executionId) and
+ * throws R2SqlInputError without one, so a caller cannot list an
+ * organization's newest payloads by omission.
  */
 export function buildToolCallPayloadsQuery(
 	table: string,
@@ -292,6 +293,10 @@ export function buildToolCallPayloadsQuery(
 		}
 		wheres.push(
 			`${quoteIdent("executionId")} = '${escapeSql(options.executionId)}'`,
+		);
+	} else {
+		throw new R2SqlInputError(
+			"traceId or executionId is required for payload query",
 		);
 	}
 

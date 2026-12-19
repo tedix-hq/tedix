@@ -3,6 +3,7 @@ import {
 	buildToolCallPayloadsQuery,
 	getToolCallPayloadsFromR2,
 	R2_SQL_TIMEOUT_MS,
+	R2SqlInputError,
 	R2SqlQueryError,
 } from "./r2-sql";
 
@@ -128,5 +129,11 @@ describe("buildToolCallPayloadsQuery", () => {
 				5,
 			),
 		).toThrow(/Invalid toolName/);
+	});
+
+	it("refuses an organization-wide read without a trace or execution id", () => {
+		expect(() =>
+			buildToolCallPayloadsQuery(TABLE, { organizationId: ORG }, 5),
+		).toThrow(R2SqlInputError);
 	});
 });
