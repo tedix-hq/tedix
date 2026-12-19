@@ -668,6 +668,47 @@ describe("Tedix OS origin router", () => {
 		expect(oversized.seen).toHaveLength(0);
 	});
 
+	it("drains an oRPC body before apps/api answers 429 or 401 unread", async () => {
+		// Production: getFile hit an immediate 429 and workerd then faulted the
+		// forwarded stream ("Can't read from request stream after response").
+		for (const status of [429, 401]) {
+			let drained = false;
+			const env = recordingApi(() => {
+				expect(drained).toBe(true);
+				return new Response("early", { status });
+			});
+			const response = await tenantRequest(
+				"/api/rpc/osWorkspaces/resources/getFile",
+				env,
+				{
+					method: "POST",
+					headers: { Cookie: HOST_COOKIE },
+					body: new ReadableStream<Uint8Array>({
+						start(controller) {
+							controller.enqueue(new TextEncoder().encode('{"json":{}}'));
+						},
+						pull(controller) {
+							drained = true;
+							controller.close();
+						},
+					}),
+					duplex: "half",
+				} as RequestInit,
+			);
+			expect(response.status).toBe(status);
+			expect(await env.seen[0]!.text()).toBe('{"json":{}}');
+		}
+
+		const oversized = recordingApi();
+		const tooLarge = await tenantRequest("/api/rpc/anything", oversized, {
+			method: "POST",
+			headers: { Cookie: HOST_COOKIE, "Content-Length": "33554433" },
+			body: "{}",
+		});
+		expect(tooLarge.status).toBe(413);
+		expect(oversized.seen).toHaveLength(0);
+	});
+
 	it("refuses a mismatched product session before the API binding", async () => {
 		const env = recordingApi();
 		const response = await tenantRequest("/api/rpc/anything", env, {

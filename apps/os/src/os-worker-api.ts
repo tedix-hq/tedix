@@ -7,7 +7,7 @@ import {
 	CLI_BROKER_SESSION_COOKIE,
 	OS_BROKER_SESSION_COOKIE,
 } from "./auth/session-broker";
-import { refuse, refuseApi } from "./os-worker-responses";
+import { isOrpcTransportPath, refuse, refuseApi } from "./os-worker-responses";
 import {
 	withBrokerApiSession,
 	hostRecipientSessionCookie,
@@ -27,6 +27,8 @@ const GUEST_SHARE_FILE_PATH =
  * (`credentials: "omit"`), so these PUTs pass without a product session.
  */
 const WORKSPACE_FILE_UPLOAD_API_PATH = /^\/api\/workspace-file-uploads\//;
+/** Above the largest oRPC input (base64 Drive export of an 8 MB Output). */
+const RPC_REQUEST_BODY_MAX_BYTES = 32 * 1024 * 1024;
 /**
  * The share calls that may carry the visitor's own host session: an
  * `organization` or `invited` link needs to know who is opening it. The app
@@ -160,9 +162,9 @@ async function proxyApiRequest(
 	// A service binding may consume a forwarded ReadableStream after this
 	// proxy handler has returned. Workerd then rejects multipart dictation with
 	// "Can't read from request stream after response has been sent." Buffer the
-	// explicitly size-bounded voice upload and workspace-file parts (apps/api
-	// can refuse a part before reading it); keep all other API bodies and SSE
-	// responses streaming.
+	// explicitly size-bounded voice upload, workspace-file parts and oRPC calls
+	// (apps/api can answer 401/429 before reading any of them); keep all other
+	// API bodies and SSE responses streaming.
 	let body: BodyInit | null = null;
 	if (hasBody) {
 		if (isKernelVoiceTranscriptionPath(url.pathname)) {
@@ -178,6 +180,16 @@ async function proxyApiRequest(
 					"This file part is too large. Retry the part from the upload instructions.",
 				);
 			body = part;
+		} else if (isOrpcTransportPath(url.pathname)) {
+			const call = await readBoundedBody(request, RPC_REQUEST_BODY_MAX_BYTES);
+			if (!call)
+				return refuseApi(
+					url,
+					413,
+					"PAYLOAD_TOO_LARGE",
+					"This request is too large.",
+				);
+			body = call;
 		} else {
 			body = request.body;
 		}
