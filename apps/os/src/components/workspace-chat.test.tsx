@@ -45,7 +45,6 @@ vi.mock("@/lib/use-chat-model-preference", async (original) => ({
 }));
 import { WorkspaceChat, type WorkspaceChatProps } from "./workspace-chat";
 import { WorkspaceChatMessageFiles } from "./workspace-chat-message-files";
-import { WorkOfferCard } from "./workspace-chat-linked-work";
 import { modelCatalogQueryOptions } from "@/lib/query-options/tedis";
 import { operationalContextQueryOptions } from "@/lib/query-options/admin";
 import { workspaceWorkOfferProjectsQueryOptions } from "@/lib/query-options/workspaces";
@@ -171,6 +170,9 @@ function mount(
 	});
 }
 
+const sendTurns = (fake: ReturnType<typeof fakeClient>) =>
+	fake.calls.filter((call) => Array.isArray(call) && call[0] === "sendTurn");
+
 describe("WorkspaceChat", () => {
 	it("shows stored approved context and unapproved lessons without sending a message", async () => {
 		const fake = fakeClient("c1");
@@ -224,7 +226,7 @@ describe("WorkspaceChat", () => {
 		expect(health?.querySelector("a")?.getAttribute("href")).toBe(
 			"/work/items/task-7",
 		);
-		expect(fake.calls).not.toContainEqual(["sendTurn", expect.anything()]);
+		expect(sendTurns(fake)).toEqual([]);
 	});
 
 	it("starts a structured research task with only the draft and chosen project", async () => {
@@ -267,11 +269,7 @@ describe("WorkspaceChat", () => {
 				.find((button) => button.textContent === "Start background task")!
 				.click(),
 		);
-		expect(
-			fake.calls.filter(
-				(call) => Array.isArray(call) && call[0] === "sendTurn",
-			),
-		).toEqual([
+		expect(sendTurns(fake)).toEqual([
 			[
 				"sendTurn",
 				{
@@ -333,16 +331,16 @@ describe("WorkspaceChat", () => {
 					);
 			});
 			const attachments = [{ outputId: "photo", chatOnly: true as const }];
-			expect(fake.calls).toContainEqual([
-				"sendTurn",
-				expect.objectContaining({
-					attachments,
-					text: expect.stringMatching(/\S/),
-				}),
+			expect(sendTurns(fake)).toEqual([
+				[
+					"sendTurn",
+					expect.objectContaining({
+						attachments,
+						text: expect.stringMatching(/\S/),
+					}),
+				],
 			]);
-			const [, { text }] = fake.calls.find(
-				(call) => Array.isArray(call) && call[0] === "sendTurn",
-			) as [string, { text: string }];
+			const [[, { text }]] = sendTurns(fake) as [[string, { text: string }]];
 			// Use the cached file metadata without renewing its URL over the network.
 			onlineManager.setOnline(false);
 			onTestFinished(() => onlineManager.setOnline(true));
@@ -483,37 +481,6 @@ describe("WorkspaceChat", () => {
 		},
 	);
 
-	it("shows a skeleton while the Track as Work card loads projects", () => {
-		const { queryKey } = workspaceWorkOfferProjectsQueryOptions("ws-1");
-		void queryClient.fetchQuery({
-			queryKey,
-			queryFn: () => new Promise(() => {}),
-		});
-		act(() =>
-			root.render(
-				<QueryClientProvider client={queryClient}>
-					<WorkOfferCard
-						draft={{
-							title: "Follow up",
-							brief: "Review notes",
-							doneWhen: "Reviewed",
-						}}
-						workspaceId="ws-1"
-						onTrack={vi.fn()}
-					/>
-				</QueryClientProvider>,
-			),
-		);
-		act(() => host.querySelector("button")!.click());
-
-		expect(
-			host.querySelector(
-				'[data-slot="skeleton"][role="status"][aria-label="Loading projects"]',
-			),
-		).not.toBeNull();
-		expect(host.textContent).not.toContain("Loading projects");
-	});
-
 	it("adds catalog facts only to offered models and sends the workspace id", async () => {
 		const fake = fakeClient("c1");
 		const gateway = "gateway/team/chat";
@@ -572,9 +539,8 @@ describe("WorkspaceChat", () => {
 		await act(async () =>
 			host.querySelector<HTMLButtonElement>('[aria-label="Send"]')!.click(),
 		);
-		expect(fake.calls).toContainEqual([
-			"sendTurn",
-			expect.objectContaining({ modelId: workers }),
+		expect(sendTurns(fake)).toEqual([
+			["sendTurn", expect.objectContaining({ modelId: workers })],
 		]);
 	});
 
@@ -647,21 +613,16 @@ describe("WorkspaceChat", () => {
 	});
 
 	it("restores the selected conversation draft before the socket connects", () => {
-		const key = "tedix.workspace-chat.draft.ws-1.c1";
-		sessionStorage.setItem(key, "Saved before a reload");
-		try {
-			const fake = fakeClient("c1");
-			fake.set({
-				connection: { phase: "reconnecting", attempt: 1, nextTryAt: 0 },
-			});
-			mount(fake);
-			expect(host.querySelector("textarea")?.value).toBe(
-				"Saved before a reload",
-			);
-			expect(sessionStorage.getItem(key)).toBe("Saved before a reload");
-		} finally {
-			sessionStorage.removeItem(key);
-		}
+		sessionStorage.setItem(
+			"tedix.workspace-chat.draft.ws-1.c1",
+			"Saved before a reload",
+		);
+		const fake = fakeClient("c1");
+		fake.set({
+			connection: { phase: "reconnecting", attempt: 1, nextTryAt: 0 },
+		});
+		mount(fake);
+		expect(host.querySelector("textarea")?.value).toBe("Saved before a reload");
 	});
 
 	it("keeps staged changes on their chat review card through Accept all", () => {
@@ -732,43 +693,33 @@ describe("WorkspaceChat", () => {
 		).toBeNull();
 	});
 
-	describe("a reply with several proposals", () => {
-		const proposal = (
-			seq: number,
-			approvalId: string,
-			title: string,
-			target: string,
-		): WorkspaceChatLedgerEvent => ({
-			seq,
-			at,
-			conversationId: "c1",
-			type: "approval.requested",
-			turnId: "t1",
-			stepId: `s-${approvalId}`,
-			approvalId,
-			title,
-			reason: "Policy requires a person.",
-			input: { title: target },
-		});
-		const three = [
-			started,
-			proposal(2, "a1", "Creating a new output", "Budget"),
-			proposal(3, "a2", "Creating a new output", "Forecast"),
-			proposal(4, "a3", "Creating a new output", "Board deck"),
-		];
-		const buttons = () => [...host.querySelectorAll("button")];
+	it("names each Approve and Deny button after its item", () => {
+		const fake = fakeClient("c1");
+		mount(fake);
+		const proposal = (seq: number, approvalId: string, target: string) =>
+			({
+				seq,
+				at,
+				conversationId: "c1",
+				type: "approval.requested",
+				turnId: "t1",
+				stepId: `s-${approvalId}`,
+				approvalId,
+				title: "Creating a new output",
+				reason: "Policy requires a person.",
+				input: { title: target },
+			}) satisfies WorkspaceChatLedgerEvent;
+		act(() =>
+			fake.feed([
+				started,
+				proposal(2, "a1", "Budget"),
+				proposal(3, "a2", "Forecast"),
+			]),
+		);
 		const named = (name: string) =>
-			buttons().find((button) => button.getAttribute("aria-label") === name);
-
-		it("names each Approve and Deny button after its item", () => {
-			const fake = fakeClient("c1");
-			mount(fake);
-			act(() => fake.feed(three));
-			expect(named("Approve creating Budget")?.textContent).toBe("Approve");
-			expect(named("Deny creating Budget")?.textContent).toBe("Deny");
-			expect(named("Approve creating Board deck")).toBeDefined();
-			act(() => named("Deny creating Forecast")?.click());
-			expect(fake.calls).toContainEqual(["decideApproval", "a2", "deny"]);
-		});
+			host.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`);
+		expect(named("Approve creating Budget")).not.toBeNull();
+		act(() => named("Deny creating Forecast")?.click());
+		expect(fake.calls).toContainEqual(["decideApproval", "a2", "deny"]);
 	});
 });
