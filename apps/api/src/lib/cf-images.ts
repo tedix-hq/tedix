@@ -12,7 +12,8 @@
  * delivery hash that appears in every imagedelivery.net URL.
  */
 
-import { createUnavailableError } from "../rpc/orpc";
+import { CloudflareImageIdSchema } from "@tedix/api-contract/schemas/cloudflare-image-id";
+import { createError, createUnavailableError, ErrorCodes } from "../rpc/orpc";
 
 const IMAGES_API_BASE = "https://api.cloudflare.com/client/v4";
 
@@ -167,6 +168,14 @@ export async function importImageFromUrl(
 	);
 }
 
+function imageApiUrl(env: CfImagesEnv, imageId: string): string {
+	const id = CloudflareImageIdSchema.safeParse(imageId);
+	if (!id.success) {
+		throw createError(ErrorCodes.BAD_REQUEST, "Invalid Cloudflare image ID");
+	}
+	return `${IMAGES_API_BASE}/accounts/${env.CF_ACCOUNT_ID}/images/v1/${id.data}`;
+}
+
 /** Fetch image details — used to confirm a Direct Creator Upload actually landed. */
 export async function getCfImage(
 	env: CfImagesEnv,
@@ -176,11 +185,13 @@ export async function getCfImage(
 	uploaded: string;
 	meta?: Record<string, string>;
 } | null> {
+	const url = imageApiUrl(env, imageId);
 	return withDeadline("get image", API_TIMEOUT_MS, async (signal) => {
-		const res = await fetch(
-			`${IMAGES_API_BASE}/accounts/${env.CF_ACCOUNT_ID}/images/v1/${imageId}`,
-			{ method: "GET", headers: authHeaders(env), signal },
-		);
+		const res = await fetch(url, {
+			method: "GET",
+			headers: authHeaders(env),
+			signal,
+		});
 		if (res.status === 404) return null;
 		return readCfJson<{
 			id: string;
@@ -195,11 +206,13 @@ export async function deleteCfImage(
 	env: CfImagesEnv,
 	imageId: string,
 ): Promise<void> {
+	const url = imageApiUrl(env, imageId);
 	await withDeadline("delete image", API_TIMEOUT_MS, async (signal) => {
-		const res = await fetch(
-			`${IMAGES_API_BASE}/accounts/${env.CF_ACCOUNT_ID}/images/v1/${imageId}`,
-			{ method: "DELETE", headers: authHeaders(env), signal },
-		);
+		const res = await fetch(url, {
+			method: "DELETE",
+			headers: authHeaders(env),
+			signal,
+		});
 		if (res.status === 404) return;
 		await readCfJson<unknown>(res, "delete image");
 	});

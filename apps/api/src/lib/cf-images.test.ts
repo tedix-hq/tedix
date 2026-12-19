@@ -38,7 +38,7 @@ describe("extractImageId", () => {
 	});
 });
 
-describe("Images API timeouts", () => {
+describe("Images API requests", () => {
 	const env = {
 		CF_ACCOUNT_ID: "account",
 		CF_IMAGES_TOKEN: "token",
@@ -49,6 +49,19 @@ describe("Images API timeouts", () => {
 		vi.unstubAllGlobals();
 		vi.restoreAllMocks();
 	});
+
+	it.each([getCfImage, deleteCfImage])(
+		"%s rejects IDs with path separators before fetching",
+		async (call) => {
+			const fetchMock = vi.fn();
+			vi.stubGlobal("fetch", fetchMock);
+
+			await expect(call(env, "folder/image")).rejects.toMatchObject({
+				code: "BAD_REQUEST",
+			});
+			expect(fetchMock).not.toHaveBeenCalled();
+		},
+	);
 
 	it.each([
 		["direct_upload", () => requestDirectUpload(env)],

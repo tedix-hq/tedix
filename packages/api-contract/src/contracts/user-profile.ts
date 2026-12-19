@@ -4,6 +4,7 @@ import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { baseErrors } from "../errors";
+import { CloudflareImageIdSchema } from "../schemas/cloudflare-image-id";
 import { UserWelcomeStateSchema } from "../schemas/user-settings";
 
 export const UserProfileSchema = z.object({
@@ -125,7 +126,7 @@ export const userProfileContract = oc
 			.errors(profileConflictErrors)
 			.input(
 				z.object({
-					imageId: z.string().min(1),
+					imageId: CloudflareImageIdSchema,
 					uploadNonce: z.uuid(),
 				}),
 			)
