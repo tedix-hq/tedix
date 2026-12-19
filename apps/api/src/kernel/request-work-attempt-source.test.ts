@@ -18,11 +18,9 @@ import { workEvents } from "@tedix/db/schema/work-events";
 import { workItemComments, workItems } from "@tedix/db/schema/work-items";
 import { getKernelRequest } from "@tedix/db/queries/kernel-requests/requests";
 import type { BaseContext } from "../rpc/orpc";
-import {
-	captureDispatcherWorkAttempts,
-	reconcileWorkAttemptKernelRequest,
-	completeVerifiedDispatcherWork,
-} from "./request-work-attempt-source";
+import { captureDispatcherWorkAttempts } from "./request-work-attempt-capture";
+import { completeVerifiedDispatcherWork } from "./request-work-attempt-completion";
+import { reconcileWorkAttemptKernelRequest } from "./request-work-attempt-reconcile";
 
 const ship = vi.hoisted(() => vi.fn());
 vi.mock("./request-target-readers", () => ({

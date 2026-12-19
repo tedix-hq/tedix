@@ -427,7 +427,7 @@ async function reconcileDueRequests(
 	if (policy?.workAttemptDelivery)
 		await measureReconcileStage("capture", async () =>
 			(
-				await import("./request-work-attempt-source")
+				await import("./request-work-attempt-capture")
 			).captureDispatcherWorkAttempts(context, organizationId, policy),
 		);
 	const sources = await measureReconcileStage("due", () =>
@@ -499,7 +499,7 @@ async function reconcileDueRequests(
 						)
 					: row.sourceKind === "work_attempt"
 						? await (
-								await import("./request-work-attempt-source")
+								await import("./request-work-attempt-reconcile")
 							).reconcileWorkAttemptKernelRequest(context, row, rowPolicy)
 						: await (
 								await import("./request-local-source")
