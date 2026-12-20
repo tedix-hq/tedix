@@ -37,6 +37,10 @@ vi.mock("@tedix/db/queries/migration-inspection", () => ({
 	readAppliedPostgresMigrations: h.readAppliedPostgresMigrations,
 }));
 
+vi.mock("./http/mcp-app-discovery-app", () => ({
+	default: { fetch: () => new Response("app discovery handler") },
+}));
+
 vi.mock("./http/mcp-session-auth-app", () => ({
 	default: {
 		fetch: (_request: Request, _env: CloudflareEnv, ctx: ExecutionContext) => {
@@ -301,6 +305,21 @@ it("derives MCP authority from the configured entrypoint, never headers", async 
 	expect(internalResult.headers.get("X-Seen-Principal")).toBe("absent");
 	const mcpResult = await new McpEntrypoint(ctx, env).fetch(request());
 	expect(mcpResult.headers.get("X-Seen-Principal")).toBe("mcp-edge");
+});
+
+it("keeps the app surface read on the lean path only for the MCP binding", async () => {
+	const request = () =>
+		new Request("https://api.test/rpc/apps/getBySlugWithTools", {
+			method: "POST",
+			headers: { "X-Service-Binding": "true" },
+		});
+	const before = h.evaluations;
+	const response = await new McpEntrypoint(ctx, env).fetch(request());
+	expect(await response.text()).toBe("app discovery handler");
+	expect(h.evaluations).toBe(before);
+	expect(await (await worker.fetch(request(), env, ctx)).text()).toBe(
+		"from worker-app",
+	);
 });
 
 describe("version-bound public API release manifest", () => {

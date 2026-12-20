@@ -25,6 +25,7 @@ import {
 	writeAppResolutionR2,
 } from "./resolution-snapshot";
 import type { ResolvedApp } from "./resolution-types";
+import { isRetryableUpstreamError } from "./upstream";
 
 const log = createMcpLogger("mcp.resolution");
 
@@ -34,6 +35,7 @@ interface CachedResolvedApp {
 	epoch: string | null;
 	/** When apps/api produced the value; bounds how long a stale copy may be served. */
 	cachedAt: number;
+	refreshAfter?: number;
 }
 
 interface ResolutionEpoch {
@@ -61,6 +63,7 @@ const APP_RESOLUTION_EPOCH_WAIT_MS = 6_000;
  * only started a second cold lookup and logged both as timeouts.
  */
 const APP_RESOLUTION_REFRESH_TIMEOUT_MS = 25_000;
+const APP_RESOLUTION_REFRESH_BACKOFF_MS = 15_000;
 const APP_RESOLUTION_NEGATIVE_TTL_MS = 5_000;
 const MAX_APP_RESOLUTION_CACHE_ENTRIES = 500;
 const appResolutionCache = new Map<string, CachedResolvedApp>();
@@ -361,7 +364,15 @@ export async function resolveCachedApp(
 	// ends the snapshot's use at once. The lookup waits until the request's own
 	// checks have had first use of apps/api.
 	const refreshInBackground = () => {
-		if (!ctx || appResolutionInFlight.has(refreshKey)) return;
+		const snapshot = appResolutionCache.get(cacheKey);
+		if (
+			!ctx ||
+			!snapshot ||
+			snapshot.epoch !== epoch ||
+			Date.now() < (snapshot.refreshAfter ?? 0) ||
+			appResolutionInFlight.has(refreshKey)
+		)
+			return;
 		const refresh = new Promise((resolve) =>
 			setTimeout(resolve, PRE_TOOL_DEADLINE_MS),
 		)
@@ -384,9 +395,15 @@ export async function resolveCachedApp(
 					return resolved;
 				},
 				(error: unknown) => {
+					// Keep serving this snapshot while the upstream recovers. The
+					// cooldown ends with the entry on replacement, purge or hard TTL.
+					if (isRetryableUpstreamError(error))
+						snapshot.refreshAfter =
+							Date.now() + APP_RESOLUTION_REFRESH_BACKOFF_MS;
 					log.warn("App resolution refresh failed", {
 						event: "resolution.refresh_failed",
 						outcome: "unavailable",
+						...mcpFailureClass(error),
 						error: contentFreeMcpException(error),
 					});
 					return null;

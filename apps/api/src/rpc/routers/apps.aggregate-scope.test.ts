@@ -1,5 +1,7 @@
 import { createRouterClient } from "@orpc/server";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import mcpAppDiscoveryApp from "../../http/mcp-app-discovery-app";
+import { bindMcpServicePrincipal } from "../../service-principal";
 import type { BaseContext } from "../orpc";
 const reads = vi.hoisted(() => ({ batch: vi.fn(), single: vi.fn() }));
 vi.mock("@tedix/db/queries/app-records", async (original) => ({
@@ -52,6 +54,29 @@ beforeEach(() => {
 	reads.single.mockReset().mockResolvedValue(null);
 });
 describe("aggregate read caller boundary", () => {
+	it("serves the app surface over the lean MCP RPC route", async () => {
+		const request = new Request("https://api/rpc/apps/getBySlugWithTools", {
+			method: "POST",
+			headers: {
+				"Content-Type": "application/json",
+				"X-Service-Binding": "true",
+				"X-Tedix-Tedi-Scopes": "apps:read",
+			},
+			body: JSON.stringify({ json: { slug: "shared" } }),
+		});
+		bindMcpServicePrincipal(request);
+		const response = await mcpAppDiscoveryApp.fetch(
+			request,
+			{
+				API_URL: "https://api.example.test",
+				DB: { withSession: () => ({ getBookmark: () => null }) },
+			} as unknown as CloudflareEnv,
+			{ waitUntil: vi.fn() } as unknown as ExecutionContext,
+		);
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual({ json: { app: null, tools: [] } });
+		expect(reads.single).toHaveBeenCalledOnce();
+	});
 	it.each([undefined, "org-privileged"])(
 		"binds a tenant batch to its organization despite host %s",
 		async (hostOrganizationId) => {

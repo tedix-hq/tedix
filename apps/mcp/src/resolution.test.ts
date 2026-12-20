@@ -128,6 +128,43 @@ it("serves a stale app during refresh and renews unchanged snapshots before they
 	expect(JSON.parse(bucket.put.mock.lastCall![1]).cachedAt).toBe(Date.now());
 });
 
+it("backs off after a transient refresh failure without postponing a purge", async () => {
+	vi.useFakeTimers();
+	const host = { type: "subdomain", appSlug: "refresh-backoff" } as const;
+	const { bucket } = memoryBucket();
+	const env = { AGGREGATE_CACHE: bucket } as unknown as CloudflareEnv;
+	const ctx = backgroundTasks();
+	const resolve = () => resolveAppFromHostname(host, env, ctx);
+	getBySlugWithTools
+		.mockResolvedValueOnce({ app: { id: "cached" } })
+		.mockRejectedValueOnce({ code: "SERVICE_UNAVAILABLE" })
+		.mockResolvedValueOnce({ app: { id: "after-purge" } });
+
+	const cold = resolve();
+	await vi.advanceTimersByTimeAsync(0);
+	await expect(cold).resolves.toMatchObject({ app: { id: "cached" } });
+	await ctx.drain();
+	await vi.advanceTimersByTimeAsync(61_000);
+	await expect(resolve()).resolves.toMatchObject({ app: { id: "cached" } });
+	await vi.advanceTimersByTimeAsync(PRE_TOOL_DEADLINE_MS);
+	await ctx.drain();
+	expect(getBySlugWithTools).toHaveBeenCalledTimes(2);
+
+	await expect(resolve()).resolves.toMatchObject({ app: { id: "cached" } });
+	await vi.advanceTimersByTimeAsync(PRE_TOOL_DEADLINE_MS);
+	expect(getBySlugWithTools).toHaveBeenCalledTimes(2);
+	await ctx.drain();
+
+	await purgeAppResolutionCacheKeys(env, ["mcp-subdomain:refresh-backoff"]);
+	const afterPurge = resolve();
+	await vi.advanceTimersByTimeAsync(0);
+	await expect(afterPurge).resolves.toMatchObject({
+		app: { id: "after-purge" },
+	});
+	await ctx.drain();
+	expect(getBySlugWithTools).toHaveBeenCalledTimes(3);
+});
+
 it("serves a stale snapshot to a cold isolate and stops using it once a purge rolls the epoch", async () => {
 	vi.useFakeTimers();
 	const host = { type: "subdomain", appSlug: "cold-snapshot" } as const;

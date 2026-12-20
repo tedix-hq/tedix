@@ -16,6 +16,7 @@ import {
 } from "@tedix/worker-kit/request-auth";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { bindBrowserAgentSeat } from "./browser-agent-seat";
+import type { BaseContext } from "./context";
 import {
 	isForwardedMcpUserCall,
 	resolveServiceBindingOrganizationId,
@@ -201,7 +202,11 @@ export const withAuth = base.middleware(async (options, input) => {
 				ErrorCodes.FORBIDDEN,
 				"Bootstrap credentials are no longer accepted",
 			);
-		if (!context.env.AGENT_REVIEW_PROJECT_ID) return options.next(...args);
+		if (
+			!context.env.AGENT_REVIEW_PROJECT_ID ||
+			isUnattributedMcpBootstrapRead(context, options.path)
+		)
+			return options.next(...args);
 		const { guardAgentReviewAccess } =
 			await import("../services/agent-review-access");
 		return guardAgentReviewAccess(
@@ -360,3 +365,26 @@ export const withAuth = base.middleware(async (options, input) => {
 	if (!alreadyAuthenticated) await bindBrowserAgentSeat(context);
 	return next({ context });
 });
+
+function isUnattributedMcpBootstrapRead(
+	context: BaseContext,
+	path: readonly string[],
+): boolean {
+	// These reads let the trusted edge find a mount or verify a session before
+	// it has a tool caller. They do not read Work. Forwarded tool calls retain
+	// the private review fence, including when they target the same procedures.
+	return (
+		context.serviceBindingPrincipal === "mcp-edge" &&
+		context.authType === "service-binding" &&
+		!context.user &&
+		!context.descopeUserId &&
+		!context.gatewayEndUserId &&
+		!context.tediId &&
+		!context.externalAgentPrincipalId &&
+		!context.approvedToolUserId &&
+		!context.headers.has("X-Tedix-Mcp-Tool-Id") &&
+		!context.exchangedToken &&
+		(path.join("/") === "apps/getBySlugWithTools" ||
+			path.join("/") === "externalAgentIdentity/resolveSessionAuth")
+	);
+}

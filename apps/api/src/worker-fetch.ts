@@ -31,6 +31,8 @@ function mcpAppLoader(pathname: string) {
 			return loadMcpGrantApp;
 		case RESOLVE_SESSION_AUTH_PATH:
 			return () => import("./http/mcp-session-auth-app");
+		case "/rpc/apps/getBySlugWithTools":
+			return () => import("./http/mcp-app-discovery-app");
 		default:
 			return undefined;
 	}
