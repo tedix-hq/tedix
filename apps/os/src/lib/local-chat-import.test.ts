@@ -1,5 +1,5 @@
 import { expect, it } from "vite-plus/test";
-import { readLocalChat } from "./local-chat-import";
+import { readLocalChat } from "@tedix/api-contract/utils/local-chat-import";
 
 function lines(...rows: unknown[]) {
 	return rows.map((row) => JSON.stringify(row)).join("\r\n");

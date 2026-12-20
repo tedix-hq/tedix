@@ -1,4 +1,6 @@
-import { shell } from "electron";
+import { homedir } from "node:os";
+import { Menu, shell } from "electron";
+import { recentChats } from "./recent-chats";
 import { osOrigin, tell, windowState } from "./desktop-window-state";
 import { log } from "./log";
 import {
@@ -39,9 +41,91 @@ export function createWindowNavigation({
 		else if (/^https?:/.test(url)) void shell.openExternal(url);
 	}
 
+	let choosing = false;
+	async function chooseRecent(contents: Electron.WebContents, page: string) {
+		const owner = windowState.mainWindow;
+		if (
+			!owner ||
+			choosing ||
+			!isOsPage(page) ||
+			contents !== windowState.os?.webContents
+		)
+			return;
+		const frame = contents.mainFrame;
+		const current = () =>
+			!owner.isDestroyed() &&
+			!contents.isDestroyed() &&
+			contents === windowState.os?.webContents &&
+			contents.mainFrame === frame &&
+			contents.getURL() === page;
+		choosing = true;
+		try {
+			if (
+				!contents.isFocused() ||
+				!(await frame.executeJavaScript("navigator.userActivation.isActive")) ||
+				!current()
+			)
+				return;
+			const entries = await recentChats(homedir());
+			if (!current()) return;
+			if (!entries.length) {
+				await tell(
+					"No recent conversations found",
+					"Choose a Claude Code or Codex session file manually, or try a share link.",
+				);
+				return;
+			}
+			const template: Electron.MenuItemConstructorOptions[] = [
+				{ label: `Preview in ${new URL(page).host}`, enabled: false },
+				{ type: "separator" },
+				...entries.map(({ time, chat }) => ({
+					label: `${new Date(time).toLocaleString()}   ${chat.transcript.title.replace(/[\p{C}\s]+/gu, " ")}`,
+					click: () => {
+						if (!current()) return;
+						// Only a native selection releases the parsed dialogue to this document.
+						void frame
+							.executeJavaScript(
+								`if (location.href === ${JSON.stringify(page)}) window.dispatchEvent(new CustomEvent("tedix-recent-chat", {detail:${JSON.stringify(chat)}}))`,
+							)
+							.catch(() =>
+								tell(
+									"Could not preview this conversation",
+									"Open Import and try again.",
+								),
+							);
+					},
+				})),
+			];
+			await new Promise<void>((resolve) =>
+				Menu.buildFromTemplate(template).popup({
+					window: owner,
+					callback: resolve,
+				}),
+			);
+		} finally {
+			choosing = false;
+		}
+	}
+
 	function configureOsNavigation(contents: Electron.WebContents): void {
-		contents.setUserAgent(`${contents.getUserAgent()} TedixDesktopOAuth/1`);
+		contents.setUserAgent(
+			`${contents.getUserAgent()} TedixDesktopOAuth/1 TedixRecentChats/1`,
+		);
 		contents.on("will-navigate", (event, url) => {
+			const page = contents.getURL();
+			if (
+				isOsPage(page) &&
+				url === `${new URL(page).origin}/desktop/recent-chats`
+			) {
+				event.preventDefault();
+				void chooseRecent(contents, page).catch(() =>
+					tell(
+						"Could not list recent conversations",
+						"Choose a session file instead.",
+					),
+				);
+				return;
+			}
 			if (isDesktopOauthHandoff(url, contents.getURL())) {
 				event.preventDefault();
 				void shell.openExternal(url).then(

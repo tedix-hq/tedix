@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
 	CHAT_IMPORT_MAX_EXPORT_BYTES,
+	ChatImportTranscriptSchema,
 	type ChatImportConfirmInput,
 	type ChatImportTranscript,
 	chatImportSpeaker,
@@ -10,7 +11,8 @@ import {
 	readChatExport,
 	readChatImportConversation,
 } from "@tedix/api-contract/utils/chat-import";
-import { useState } from "react";
+import { readLocalChat } from "@tedix/api-contract/utils/local-chat-import";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/kumo/button";
 import {
 	Dialog,
@@ -27,7 +29,6 @@ import { Text } from "@/components/kumo/text";
 import { LoadingArea } from "@/components/loading-area";
 import { osApi } from "@/lib/api";
 import { tediChatConversationId } from "@/lib/chat-tedi-conversations";
-import { readLocalChat } from "@/lib/local-chat-import";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
 
@@ -59,6 +60,21 @@ export function ChatImportApp() {
 		onError: (error) =>
 			setFailure(errorMessage(error, "The share link could not be read.")),
 	});
+	const desktop = navigator.userAgent.includes("TedixRecentChats/1");
+	useEffect(() => {
+		if (!desktop || !open || preview || readingFile || linkPreview.isPending)
+			return;
+		function receive(event: Event) {
+			if (!(event instanceof CustomEvent)) return;
+			const parsed = ChatImportTranscriptSchema.safeParse(
+				event.detail?.transcript,
+			);
+			if (parsed.success)
+				showPreview(parsed.data, event.detail.omitted === true);
+		}
+		window.addEventListener("tedix-recent-chat", receive);
+		return () => window.removeEventListener("tedix-recent-chat", receive);
+	}, [desktop, open, preview, readingFile, linkPreview.isPending]);
 	const confirm = useMutation({
 		gcTime: 0,
 		mutationFn: (input: ChatImportConfirmInput) =>
@@ -177,6 +193,22 @@ export function ChatImportApp() {
 					</section>
 				) : (
 					<div className="my-4 flex flex-col gap-4">
+						{desktop && (
+							<div className="flex flex-col items-start gap-2">
+								<Button
+									disabled={busy}
+									onClick={() =>
+										window.location.assign("/desktop/recent-chats")
+									}
+								>
+									Recent conversations
+								</Button>
+								<Text role="caption" tone="secondary">
+									Choose a Claude Code or Codex conversation on this Mac to
+									preview.
+								</Text>
+							</div>
+						)}
 						<form
 							className="flex flex-col items-start gap-2"
 							onSubmit={(event) => {

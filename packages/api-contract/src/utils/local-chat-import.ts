@@ -4,8 +4,8 @@ import {
 	ChatImportTranscriptSchema,
 	type ChatImportTranscript,
 	chatImportProviderName,
-} from "@tedix/api-contract/schemas/chat-import";
-import { jsonObject } from "@tedix/api-contract/utils/chat-import";
+} from "../schemas/chat-import";
+import { jsonObject } from "./chat-import";
 
 function visibleTurn(row: Record<string, unknown>) {
 	// Codex also records model inputs as response_items, including injected context.
