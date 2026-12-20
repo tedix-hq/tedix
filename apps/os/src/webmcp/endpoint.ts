@@ -1,5 +1,5 @@
 import { MCP_SKILLS_EXTENSION } from "@tedix/mcp-shared/skills";
-import { readBytesCapped, readTextCapped } from "@tedix/worker-kit/capped-body";
+import { readBytesCapped } from "@tedix/worker-kit/capped-body";
 import { createLogger } from "@tedix/worker-kit/logger";
 import {
 	contentFreeProxyException,
@@ -9,6 +9,12 @@ import {
 	type WidgetProxyFetch,
 	type WidgetServiceIdentity,
 } from "../widgets/proxy";
+import {
+	PORTABLE_CALLABLE,
+	portableFailure,
+	readPortableCall,
+} from "./portable-call";
+import { rpcError, rpcResponse } from "./rpc-response";
 
 /**
  * Same-origin MCP endpoint for WebMCP browser agents.
@@ -43,14 +49,12 @@ const RELAYED_METHODS: ReadonlySet<string> = new Set([
 ]);
 
 const MAX_BODY_BYTES = 256 * 1024;
-const MAX_PORTABLE_CALL_BYTES = 32_000;
 const LEGACY_INITIALIZE_PROTOCOL_VERSION = "2025-06-18";
 
 /** Stable log-line prefix so an observability query can select on it. */
 export const WEBMCP_RELAY_LOG_EVENT = "webmcp.relay";
 /** Caller-controlled string; bound it before it reaches a log line. */
 const RELAY_LOG_TOOL_NAME_MAX_CHARS = 128;
-const PORTABLE_CALLABLE = /^([a-z][a-z0-9_]{1,127})\.([a-z][a-z0-9_]{1,127})$/;
 
 const relayLogger = createLogger<{
 	failure: ReturnType<typeof contentFreeProxyException>;
@@ -74,61 +78,9 @@ export async function handleOsPortableCall(
 	authorize: (input: OsPortableAuthorizationRequest) => Promise<boolean>,
 	fetchImpl: WidgetProxyFetch = fetch,
 ): Promise<Response> {
-	const fail = (status: number, error: string) =>
-		Response.json(
-			{ error },
-			{ status, headers: { "Cache-Control": "private, no-store" } },
-		);
-	if (request.method !== "POST" || request.headers.get("Origin") !== url.origin)
-		return fail(403, "Same-origin POST required");
-	if (
-		request.headers.get("Content-Type")?.split(";", 1)[0]?.trim() !==
-		"application/json"
-	)
-		return fail(415, "JSON request required");
-	const referer = request.headers.get("Referer");
-	if (!referer) return fail(403, "Current page route required");
-	let refererPathname: string;
-	try {
-		const page = new URL(referer);
-		if (page.origin !== url.origin) return fail(403, "Page origin mismatch");
-		refererPathname = page.pathname;
-	} catch {
-		return fail(403, "Invalid page route");
-	}
-	let body: string | null;
-	try {
-		body = await readTextCapped(request, MAX_PORTABLE_CALL_BYTES);
-	} catch {
-		return fail(400, "Unreadable portable call");
-	}
-	if (body === null) return fail(413, "Portable call is too large");
-	let parsed: unknown;
-	try {
-		parsed = JSON.parse(body);
-	} catch {
-		return fail(400, "Invalid portable call");
-	}
-	if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
-		return fail(400, "Invalid portable call");
-	const input = parsed as Record<string, unknown>;
-	if (
-		typeof input.token !== "string" ||
-		input.token.length < 1 ||
-		input.token.length > 24_000 ||
-		typeof input.routeId !== "string" ||
-		!/^[a-z][a-z0-9_-]{0,79}$/.test(input.routeId) ||
-		typeof input.callable !== "string" ||
-		!PORTABLE_CALLABLE.test(input.callable) ||
-		!input.args ||
-		typeof input.args !== "object" ||
-		Array.isArray(input.args) ||
-		Object.keys(input).some(
-			(key) => !["token", "routeId", "callable", "args"].includes(key),
-		)
-	)
-		return fail(400, "Invalid portable call");
-	const args = input.args as Record<string, unknown>;
+	const input = await readPortableCall(request, url);
+	if (input instanceof Response) return input;
+	const { args, refererPathname } = input;
 	const authorized = await authorize({
 		token: input.token,
 		routeId: input.routeId,
@@ -137,7 +89,7 @@ export async function handleOsPortableCall(
 		origin: url.origin,
 		refererPathname,
 	}).catch(() => false);
-	if (!authorized) return fail(403, "Portable route unauthorized");
+	if (!authorized) return portableFailure(403, "Portable route unauthorized");
 	const [, namespace, tool] = PORTABLE_CALLABLE.exec(input.callable)!;
 	const code = `async () => await ${namespace}.${tool}(${JSON.stringify(args)})`;
 	try {
@@ -154,7 +106,7 @@ export async function handleOsPortableCall(
 		);
 	} catch (error) {
 		if (error instanceof McpProxyError)
-			return fail(
+			return portableFailure(
 				error.status === 401 || error.status === 403 ? error.status : 502,
 				error.message,
 			);
@@ -162,7 +114,7 @@ export async function handleOsPortableCall(
 			event: "webmcp.portable_relay.failed",
 			failure: contentFreeProxyException(error),
 		});
-		return fail(502, "Portable tool unavailable");
+		return portableFailure(502, "Portable tool unavailable");
 	}
 }
 
@@ -177,32 +129,6 @@ interface JsonRpcRequest {
 	id?: unknown;
 	method?: unknown;
 	params?: unknown;
-}
-
-function rpcResponse(
-	id: unknown,
-	body: { result?: unknown; error?: { code: number; message: string } },
-	status = 200,
-): Response {
-	return new Response(
-		JSON.stringify({ jsonrpc: "2.0", id: id ?? null, ...body }),
-		{
-			status,
-			headers: {
-				"Content-Type": "application/json",
-				"Cache-Control": "private, no-store",
-			},
-		},
-	);
-}
-
-function rpcError(
-	id: unknown,
-	code: number,
-	message: string,
-	status = 200,
-): Response {
-	return rpcResponse(id, { error: { code, message } }, status);
 }
 
 /**
