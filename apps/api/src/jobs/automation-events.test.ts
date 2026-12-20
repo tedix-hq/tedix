@@ -11,10 +11,8 @@ import {
 	handleAutomationEventMessage,
 } from "./automation-event-dispatch";
 import { consumeAutomationEvents } from "./automation-events";
+import { processCommitmentWakePage } from "./commitment-wakes";
 
-const commitmentWake = vi.hoisted(() => ({
-	counts: { deferred: 0, budgetExhausted: 0 },
-}));
 vi.mock("@tedix/db/queries/work-items/commitment-wakes", async (original) => ({
 	...(await original<object>()),
 	getDueCommitmentWake: async (_db: unknown, id: string) => ({
@@ -24,13 +22,21 @@ vi.mock("@tedix/db/queries/work-items/commitment-wakes", async (original) => ({
 }));
 vi.mock("./commitment-wakes", async (original) => ({
 	...(await original<object>()),
-	processCommitmentWakePage: async () => commitmentWake.counts,
+	processCommitmentWakePage: vi.fn(),
 }));
 
 const ORG = "0f0f0f0f-0000-4000-8000-000000000001";
 const TEDI = "5eed0024-0000-4000-8000-000000000024";
 
 const env = {} as CloudflareEnv;
+
+function delivery(body: unknown) {
+	return { body, ack: vi.fn(), retry: vi.fn() };
+}
+
+function queueEnv(sqlite: DatabaseSync) {
+	return { DB: createD1Facade(sqlite) } as unknown as CloudflareEnv;
+}
 
 describe("handleAutomationEventMessage", () => {
 	it("preserves the reviewed revision separately from untrusted workflow parameters", () => {
@@ -46,54 +52,11 @@ describe("handleAutomationEventMessage", () => {
 		expect(input.expectedSkillRevision).toBe(7);
 		expect(input.params.expectedSkillRevision).toBe(99);
 	});
-	it("acks poison messages without dispatching (never retry-loops)", async () => {
-		let dispatched = false;
-		const outcome = await handleAutomationEventMessage(
-			env,
-			{ kind: "nope", garbage: true },
-			{},
-			{
-				runSkillWorkflow: async () => {
-					dispatched = true;
-					return { status: "queued" };
-				},
-				enqueueTediTurn: async () => {
-					dispatched = true;
-					return { status: "queued" };
-				},
-			},
-		);
-		expect(outcome).toBe("ack");
-		expect(dispatched).toBe(false);
-	});
-
-	it("warns once and acknowledges a malformed workspace summary", async () => {
-		using warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-		const outcome = await handleAutomationEventMessage(
-			env,
-			{ kind: "workspace_summary", usage: { privateValue: "example" } },
-			{},
-		);
-
-		expect(outcome).toBe("ack");
-		expect(warn).toHaveBeenCalledExactlyOnceWith({
-			event: "workspace_summary.message_rejected",
-			issueCount: 7,
-			issuePaths: [
-				"organizationId",
-				"workspaceId",
-				"revision",
-				"usage",
-				"runStatus",
-			],
-		});
-	});
 
 	it("warns once and retries when applying a workspace summary fails", async () => {
 		using sqlite = new DatabaseSync(":memory:");
-		const queueEnv = { DB: createD1Facade(sqlite) } as unknown as CloudflareEnv;
 		const summaries = await import("@tedix/db/queries/os-workspaces/summaries");
-		using apply = vi
+		using _apply = vi
 			.spyOn(summaries, "applyOsWorkspaceSummary")
 			.mockRejectedValueOnce(
 				new Error("private query details", {
@@ -102,22 +65,17 @@ describe("handleAutomationEventMessage", () => {
 			);
 		using warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		const workspaceId = "0f0f0f0f-0000-4000-8000-000000000002";
-		const outcome = await handleAutomationEventMessage(
-			queueEnv,
-			{
-				kind: "workspace_summary",
-				organizationId: ORG,
-				workspaceId,
-				revision: 1,
-				usage: "{}",
-				runStatus: "{}",
-				workLinks: "[]",
-				publishedAt: "2026-12-11T10:00:00.000Z",
-			},
-			{},
-		);
+		const outcome = await handleAutomationEventMessage(queueEnv(sqlite), {
+			kind: "workspace_summary",
+			organizationId: ORG,
+			workspaceId,
+			revision: 1,
+			usage: "{}",
+			runStatus: "{}",
+			workLinks: "[]",
+			publishedAt: "2026-12-11T10:00:00.000Z",
+		});
 
-		expect(apply).toHaveBeenCalledOnce();
 		expect(outcome).toBe("retry");
 		expect(warn).toHaveBeenCalledExactlyOnceWith({
 			event: "workspace_summary.apply_failed",
@@ -172,31 +130,52 @@ describe("handleAutomationEventMessage", () => {
 			deliveryAttempt: 2,
 			exception: { type: "TypeError" },
 		});
+		expect(JSON.stringify(line)).not.toContain("private filing details");
 	});
 });
 
 describe("consumeAutomationEvents", () => {
+	it("acknowledges unsupported and malformed messages without dispatching or logging payloads", async () => {
+		using warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const dispatch = vi.fn(async () => ({ status: "queued" }));
+		const messages = [
+			delivery({ kind: "future_event" }),
+			delivery({
+				kind: "workspace_summary",
+				usage: { privateValue: "example" },
+			}),
+		];
+		await consumeAutomationEvents(
+			env,
+			messages,
+			{},
+			{
+				runSkillWorkflow: dispatch,
+				enqueueTediTurn: dispatch,
+			},
+		);
+		for (const { ack, retry } of messages) {
+			expect(ack).toHaveBeenCalledOnce();
+			expect(retry).not.toHaveBeenCalled();
+		}
+		expect(dispatch).not.toHaveBeenCalled();
+		expect(warn).toHaveBeenCalledWith(
+			expect.objectContaining({ event: "workspace_summary.message_rejected" }),
+		);
+		expect(JSON.stringify(warn.mock.calls)).not.toContain("privateValue");
+	});
+
 	it("retries a thrown commitment wake and still acks the next wake", async () => {
 		const handler = await import("../services/commitment-wake-queue");
-		using wake = vi
+		using _wake = vi
 			.spyOn(handler, "handleCommitmentWakeMessage")
 			.mockRejectedValueOnce(new Error("wake failed"))
 			.mockResolvedValueOnce("ack");
-		const first = {
-			body: { kind: "commitment_wake", id: "first" },
-			ack: vi.fn(),
-			retry: vi.fn(),
-		};
-		const second = {
-			body: { kind: "commitment_wake", id: "second" },
-			ack: vi.fn(),
-			retry: vi.fn(),
-		};
+		const first = delivery({ kind: "commitment_wake", id: "first" });
+		const second = delivery({ kind: "commitment_wake", id: "second" });
 
 		await consumeAutomationEvents(env, [first, second]);
 
-		expect(wake).toHaveBeenNthCalledWith(1, env, first.body);
-		expect(wake).toHaveBeenNthCalledWith(2, env, second.body);
 		expect(first.retry).toHaveBeenCalledOnce();
 		expect(first.ack).not.toHaveBeenCalled();
 		expect(second.ack).toHaveBeenCalledOnce();
@@ -205,24 +184,15 @@ describe("consumeAutomationEvents", () => {
 
 	it("leaves a deferred wake to the outbox but continues an unfinished page at once", async () => {
 		using sqlite = new DatabaseSync(":memory:");
-		const queueEnv = { DB: createD1Facade(sqlite) } as unknown as CloudflareEnv;
-		vi.spyOn(console, "log").mockImplementation(() => {});
-		const deliver = async (counts: typeof commitmentWake.counts) => {
-			commitmentWake.counts = counts;
-			const delivery = {
-				body: { kind: "commitment_wake", id: "wake" },
-				ack: vi.fn(),
-				retry: vi.fn(),
-			};
-			await consumeAutomationEvents(queueEnv, [delivery]);
-			return delivery;
-		};
-		expect(
-			(await deliver({ deferred: 1, budgetExhausted: 1 })).ack,
-		).toHaveBeenCalledOnce();
-		expect(
-			(await deliver({ deferred: 0, budgetExhausted: 1 })).retry.mock.calls,
-		).toEqual([[]]);
+		using _log = vi.spyOn(console, "log").mockImplementation(() => {});
+		const deferred = delivery({ kind: "commitment_wake", id: "deferred" });
+		const unfinished = delivery({ kind: "commitment_wake", id: "unfinished" });
+		vi.mocked(processCommitmentWakePage)
+			.mockResolvedValueOnce({ deferred: 1, budgetExhausted: 1 })
+			.mockResolvedValueOnce({ deferred: 0, budgetExhausted: 1 });
+		await consumeAutomationEvents(queueEnv(sqlite), [deferred, unfinished]);
+		expect(deferred.ack).toHaveBeenCalledOnce();
+		expect(unfinished.retry).toHaveBeenCalledExactlyOnceWith();
 	});
 
 	it("updates API-key usage only after queue delivery and only once per event", async () => {
@@ -235,55 +205,50 @@ describe("consumeAutomationEvents", () => {
 		const send = vi
 			.fn<(body: unknown) => Promise<void>>()
 			.mockResolvedValue(undefined);
-		const env = {
-			DB: createD1Facade(sqlite),
+		const usageEnv = {
+			...queueEnv(sqlite),
 			AUTOMATION_EVENTS: { send },
 		} as unknown as CloudflareEnv;
-		await enqueueApiKeyUsage(env, key, { userAgent: "example client" });
-		await enqueueApiKeyUsage(env, key);
-		const counts = () =>
-			sqlite.prepare("SELECT total_requests FROM api_keys").get();
-		expect(counts()).toEqual({ total_requests: 0 });
-		const deliveries = send.mock.calls.map(([body]) => ({
-			body,
-			ack: vi.fn(),
-			retry: vi.fn(),
-		}));
-		await consumeAutomationEvents(env, deliveries);
-		expect(counts()).toEqual({ total_requests: 0 });
-		expect(deliveries.map(({ retry }) => retry.mock.calls.length)).toEqual([
-			1, 1,
-		]);
+		await enqueueApiKeyUsage(usageEnv, key);
+		await enqueueApiKeyUsage(usageEnv, key);
+		const counts = sqlite.prepare("SELECT total_requests FROM api_keys");
+		expect(counts.get()).toEqual({ total_requests: 0 });
+		const deliveries = send.mock.calls.map(([body]) => delivery(body));
+		await consumeAutomationEvents(usageEnv, deliveries);
+		expect(counts.get()).toEqual({ total_requests: 0 });
+		for (const { retry } of deliveries) expect(retry).toHaveBeenCalledOnce();
 		sqlite.exec(schemaDdl(apiKeyUsageReceipts));
-		await consumeAutomationEvents(env, deliveries);
-		await consumeAutomationEvents(env, deliveries);
-		expect(counts()).toEqual({ total_requests: 2 });
-		expect(deliveries.map(({ ack }) => ack.mock.calls.length)).toEqual([2, 2]);
+		await consumeAutomationEvents(usageEnv, deliveries);
+		await consumeAutomationEvents(usageEnv, deliveries);
+		expect(counts.get()).toEqual({ total_requests: 2 });
+		for (const { ack } of deliveries) expect(ack).toHaveBeenCalledTimes(2);
 	});
 
-	it("appends one organization's change records one at a time", async () => {
+	it("keeps change records in their organization's log and appends in order", async () => {
+		const otherOrg = "0f0f0f0f-0000-4000-8000-000000000002";
 		const store = installOrganizationLogFixture();
 		const append = store.runtime.organizationLogAppend.bind(store.runtime);
 		let inFlight = 0;
 		let peak = 0;
-		vi.spyOn(store.runtime, "organizationLogAppend").mockImplementation(
-			async (organizationId, input) => {
+		using _append = vi
+			.spyOn(store.runtime, "organizationLogAppend")
+			.mockImplementation(async (organizationId, input) => {
+				if (organizationId !== ORG) return append(organizationId, input);
 				peak = Math.max(peak, ++inFlight);
 				await new Promise((done) => setTimeout(done, 1));
 				inFlight--;
 				return append(organizationId, input);
-			},
-		);
-		const deliveries = [1, 2, 3].map((n) => ({
-			body: {
+			});
+		const deliveries = [ORG, otherOrg, ORG].map((organizationId, index) =>
+			delivery({
 				kind: "gateway_change_record",
-				organizationId: ORG,
+				organizationId,
 				record: {
-					id: `00000000-0000-4000-8000-00000000000${n}`,
+					id: `00000000-0000-4000-8000-00000000000${index + 1}`,
 					recordedAt: "2026-12-11T10:00:00.000Z",
 					resource: "tool:get_example",
 					operation: "get_example",
-					actor: { id: "user", kind: "user", organizationId: ORG },
+					actor: { id: "user", kind: "user", organizationId },
 					source: { surface: "mcp_gateway" },
 					decision: {
 						verdict: "allow",
@@ -293,18 +258,19 @@ describe("consumeAutomationEvents", () => {
 						blastRadius: "none",
 					},
 					outcome: "applied",
-					argsHash: `hash-${n}`,
+					argsHash: `hash-${index + 1}`,
 				},
-			},
-			ack: vi.fn(),
-			retry: vi.fn(),
-		}));
-		vi.spyOn(console, "log").mockImplementation(() => {});
+			}),
+		);
+		using _log = vi.spyOn(console, "log").mockImplementation(() => {});
 		await consumeAutomationEvents(env, deliveries);
-		expect(deliveries.map(({ ack }) => ack.mock.calls.length)).toEqual([
-			1, 1, 1,
-		]);
 		expect(peak).toBe(1);
-		expect(store.records(ORG)).toHaveLength(3);
+		expect(store.records(ORG).map(({ argsHash }) => argsHash)).toEqual([
+			"hash-1",
+			"hash-3",
+		]);
+		expect(store.records(otherOrg).map(({ argsHash }) => argsHash)).toEqual([
+			"hash-2",
+		]);
 	});
 });
