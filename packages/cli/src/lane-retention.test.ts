@@ -437,6 +437,42 @@ describe("runRetention expiry", () => {
 		}
 	});
 
+	test("releases only clean dispatcher-owned siblings of an unstarted retry", async () => {
+		const f = fixture();
+		const siblings = ["repo-2", "repo-3", "repo-4", "repo-5"].map((name) =>
+			join(f.runDir, name),
+		);
+		for (const path of siblings) {
+			git(f.source, ["worktree", "add", "--detach", path, "main"]);
+			if (path !== siblings[3])
+				git(f.source, [
+					"worktree",
+					"lock",
+					"--reason",
+					LANE_WORKTREE_LOCK_REASON,
+					path,
+				]);
+		}
+		writeFileSync(join(siblings[1]!, "draft"), "unique");
+		git(siblings[2]!, ["commit", "--allow-empty", "-m", "local"]);
+		f.writeReceipt({
+			phase: "deferred",
+			admissionState: "not_sent",
+			sourceRepo: f.source,
+		});
+		const options = {
+			env: envOf(f),
+			now: Date.now() + 2 * HOUR,
+			freeDiskBytes: ampleDisk,
+		};
+		await runRetention({ ...options, apply: false });
+		expect(siblings.every((path) => existsSync(path))).toBe(true);
+		await runRetention(options);
+		expect(siblings.map(existsSync)).toEqual([false, true, true, true]);
+		expect(existsSync(f.repo)).toBe(true);
+		expect(existsSync(f.receipt)).toBe(true);
+	});
+
 	test("compacts deferred checkouts under pressure without expiring the run or losing work", async () => {
 		const f = fixture();
 		const superseded = join(f.runDir, "repo-2");

@@ -235,15 +235,26 @@ export async function prepareRunCheckout(
 		}
 	}
 	const defaultRepo = join(dir, "repo");
-	const unstartedCheckout =
-		previous?.repo === defaultRepo && !previous.attemptId && !previous.t3Turn;
+	const prepared =
+		previous?.repo &&
+		previous.itemId === item.id &&
+		previous.version === item.version &&
+		previous.admissionState === "not_sent" &&
+		!previous.attemptId &&
+		!previous.retainedAttemptId &&
+		!previous.t3Turn &&
+		previous.sourceRepo === source &&
+		/^repo(?:-\d+)*$/.test(basename(previous.repo)) &&
+		previous.repo === join(dir, basename(previous.repo))
+			? previous.repo
+			: undefined;
 	// Provisioning can reuse a clean destination. An unreferenced checkout
 	// may still belong to an abandoned turn whose receipt has been replaced.
 	const destination =
 		!retainedRepo &&
-		(abandonedCheckout || (!unstartedCheckout && existsSync(defaultRepo)))
+		(abandonedCheckout || (!prepared && existsSync(defaultRepo)))
 			? join(dir, `repo-${Date.now()}`)
-			: defaultRepo;
+			: (prepared ?? defaultRepo);
 	mkdirSync(dir, { recursive: true, mode: 0o700 });
 	const repo =
 		retainedRepo ??

@@ -11,6 +11,11 @@ export const MachineAdmissionSettings = z.object({
 		.positive()
 		.default(5 * 1024 ** 3),
 	minAvailableDiskBytes: z.number().int().positive().default(100_000_000_000),
+	checkoutReserveBytes: z
+		.number()
+		.int()
+		.nonnegative()
+		.default(4 * 1024 ** 3),
 });
 
 export interface MachineAdmissionStatus {
@@ -46,26 +51,33 @@ export function checkMachineAdmission(
 		count,
 		held,
 		alreadyReserved,
+		preparing,
 	}: {
 		count: number;
 		held: number;
 		alreadyReserved: boolean;
+		preparing: number;
 	},
 ) {
 	const floorGiB = (settings.minAvailableMemoryBytes / 1024 ** 3).toFixed(1);
 	const freeGiB = (sample.availableBytes / 1024 ** 3).toFixed(1);
 	const diskFloorGB = settings.minAvailableDiskBytes / 1e9;
 	const freeDiskGB = (availableDiskBytes / 1e9).toFixed(1);
+	const needed = alreadyReserved
+		? 0
+		: (preparing + 1) * settings.checkoutReserveBytes;
 	const holdReason =
 		availableDiskBytes < settings.minAvailableDiskBytes
 			? `Free disk space ${freeDiskGB} GB is below the ${diskFloorGB} GB floor; new runs are held`
-			: sample.availableBytes < settings.minAvailableMemoryBytes
-				? `Free RAM ${freeGiB} GiB is below the ${floorGiB} GiB floor; new runs are held`
-				: sample.pressure === "critical"
-					? `macOS memory pressure is critical (free RAM ${freeGiB} GiB, floor ${floorGiB} GiB); new runs are held`
-					: count + held >= settings.maxRuns + (alreadyReserved ? 1 : 0)
-						? `${MACHINE_RUN_CAP_REACHED} (${count}/${settings.maxRuns}${held ? `, ${held} kept for paused and urgent runs` : ""}); new runs are held`
-						: null;
+			: availableDiskBytes - settings.minAvailableDiskBytes < needed
+				? `Free disk space ${freeDiskGB} GB cannot cover the ${diskFloorGB} GB floor and ${(needed / 1e9).toFixed(1)} GB for ${preparing + 1} checkout preparations; new runs are held`
+				: sample.availableBytes < settings.minAvailableMemoryBytes
+					? `Free RAM ${freeGiB} GiB is below the ${floorGiB} GiB floor; new runs are held`
+					: sample.pressure === "critical"
+						? `macOS memory pressure is critical (free RAM ${freeGiB} GiB, floor ${floorGiB} GiB); new runs are held`
+						: count + held >= settings.maxRuns + (alreadyReserved ? 1 : 0)
+							? `${MACHINE_RUN_CAP_REACHED} (${count}/${settings.maxRuns}${held ? `, ${held} kept for paused and urgent runs` : ""}); new runs are held`
+							: null;
 	return {
 		count,
 		cap: settings.maxRuns,

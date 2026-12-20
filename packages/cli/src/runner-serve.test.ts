@@ -553,6 +553,37 @@ describe("dispatcher admission", () => {
 		},
 	);
 
+	it("retries the recorded numbered checkout when disk drops after preparation", async () => {
+		const f = fixture();
+		const { id, version } = f.items[0]!;
+		const root = join(f.dir, "runs", `${id}-${version}`);
+		const prepared = join(root, "repo-123456789");
+		mkdirSync(join(root, "repo"), { recursive: true });
+		mkdirSync(prepared);
+		saveReceipt(f.dir, {
+			phase: "deferred",
+			admissionState: "not_sent",
+			repo: prepared,
+			sourceRepo: f.config.repo,
+		});
+		let available = Number.MAX_SAFE_INTEGER;
+		f.deps.freeDiskBytes = () => available;
+		const destinations: string[] = [];
+		f.deps.provision = (_source, path) => {
+			destinations.push(path);
+			available = 40_000_000_000;
+			return path;
+		};
+		const dispatcher = f.restart();
+		for (let i = 0; i < 2; i++) {
+			available = Number.MAX_SAFE_INTEGER;
+			await dispatcher.tick();
+			await dispatcher.drain();
+		}
+		expect(workStarts(f.events)).toHaveLength(0);
+		expect(destinations).toEqual([prepared, prepared]);
+	});
+
 	it("holds a fresh checkout when disk drops below the floor during routing", async () => {
 		const f = fixture();
 		let freeBytes = Number.MAX_SAFE_INTEGER;

@@ -236,6 +236,7 @@ export function machineAdmission(
 		for (const path of reservations.keys()) candidates.add(path);
 		const active = new Map<string, string | undefined>();
 		const sharedAccounts = new Map<string, string>();
+		let preparing = 0;
 		for (const path of candidates) {
 			const { row, liveProcess, liveAttempt, unsettledAttempt } = readReceipt(
 				checkPath(path),
@@ -261,6 +262,7 @@ export function machineAdmission(
 					liveProcess ||
 					unsettledAttempt)
 			) {
+				if (!reservation.receiptSeen || row?.phase === "preparing") preparing++;
 				active.set(
 					path,
 					reservation.executor ??
@@ -282,6 +284,7 @@ export function machineAdmission(
 				count: active.size,
 				held,
 				alreadyReserved: active.has(reservedReceipt ?? ""),
+				preparing,
 			}),
 		};
 	};
@@ -292,10 +295,9 @@ export function machineAdmission(
 	) => {
 		const discovery = discover();
 		const sample = memory();
-		const availableDiskBytes = freeDiskBytes();
 		return lock(() =>
 			operation(
-				inspect(sample, availableDiskBytes, discovery, reservedReceipt, holder),
+				inspect(sample, freeDiskBytes(), discovery, reservedReceipt, holder),
 			),
 		);
 	};

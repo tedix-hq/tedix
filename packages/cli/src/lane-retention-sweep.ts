@@ -24,6 +24,7 @@ import {
 	type RunReceipt,
 } from "./lane-retention-runs";
 import {
+	deferredPreparation,
 	runFolderDeferred,
 	runFolderSettled,
 	runRecordOpen,
@@ -31,6 +32,14 @@ import {
 } from "./lane-run-guard";
 import { UUID_RE } from "./work-identity";
 import { INTERRUPTED_REMOVAL } from "./lane-worktree-folder";
+import { git } from "./lane-retention-git";
+import { withLaneWorktreeLock } from "./lane-git-locks";
+import { laneCheckoutInterrupted } from "./lane-git";
+import {
+	canonicalPath,
+	LANE_WORKTREE_LOCK_REASON,
+	lockLaneWorktreeArgs,
+} from "./lane-worktree-registration";
 
 interface SweepOptions {
 	runners: string[];
@@ -143,6 +152,79 @@ export async function sweepRunFolders({
 	}
 	/** Run folders the pressure pass already expired (planned, in a dry run). */
 	const relieved = new Set<string>();
+	const visited = new Set<string>();
+	async function reconcilePreparation(
+		runDir: string,
+		needsSpace: () => boolean,
+	) {
+		const prepared = deferredPreparation(runDir);
+		if (!prepared || visited.has(runDir)) return;
+		visited.add(runDir);
+		for (const child of runDirectories(runDir)) {
+			if (outOfTime() || !needsSpace()) break;
+			const path = join(runDir, child);
+			if (path === prepared.repo || !/^repo(?:-\d+)*$/.test(child)) continue;
+			const { source } = prepared;
+			const disposable = async () => {
+				const list = await git(source, [
+					"worktree",
+					"list",
+					"--porcelain",
+					"-z",
+				]);
+				const registered =
+					list.ok &&
+					list.stdout.split("\0\0").some((block) => {
+						const lines = block.split("\0");
+						return (
+							lines[0] === `worktree ${canonicalPath(path)}` &&
+							lines.includes("detached") &&
+							lines.includes(`locked ${LANE_WORKTREE_LOCK_REASON}`)
+						);
+					});
+				if (!registered || (await laneCheckoutInterrupted(path))) return false;
+				const status = await git(path, [
+					"status",
+					"--porcelain",
+					"--ignored",
+					"--untracked-files=normal",
+					"--ignore-submodules=none",
+				]);
+				return (
+					status.ok &&
+					!status.stdout &&
+					(
+						await git(path, [
+							"merge-base",
+							"--is-ancestor",
+							"HEAD",
+							"refs/remotes/origin/main",
+						])
+					).ok
+				);
+			};
+			if (!(await disposable())) continue;
+			if (!takeItem()) return;
+			report.compactedBytes += await reclaim(path, () =>
+				withLaneWorktreeLock(source, "remove unused preparation", async () => {
+					if (
+						(await pathInUse(runDir)) ||
+						!(await disposable()) ||
+						!runFolderDeferred(runDir, (row) => busy(runDir, row)) ||
+						deferredPreparation(runDir)?.repo !== prepared.repo
+					)
+						throw new Error("Preparation changed during cleanup");
+					if (!(await git(source, ["worktree", "unlock", path])).ok)
+						throw new Error("Cannot unlock unused preparation");
+					if (!(await git(source, ["worktree", "remove", path])).ok) {
+						await git(source, lockLaneWorktreeArgs(path));
+						throw new Error("Cannot remove unused preparation");
+					}
+				}),
+			);
+			report.compactedDirs++;
+		}
+	}
 	const compactDeferredRuns = async (needsSpace: () => boolean) => {
 		for (const { runDir, dispatcherDir, name } of deferredRuns) {
 			if (!needsSpace() || outOfTime()) break;
@@ -160,6 +242,7 @@ export async function sweepRunFolders({
 					continue;
 				progress(`compacting deferred run ${name} under disk pressure`);
 				await compactRun(runDir, runDirectories(runDir), needsSpace);
+				await reconcilePreparation(runDir, needsSpace);
 			} catch (error) {
 				reportEntryError(name, error);
 			} finally {
@@ -296,7 +379,19 @@ export async function sweepRunFolders({
 						!(lock = tryRunFolderLock(dispatcherDir, name.slice(0, 36)))
 					)
 						continue;
-					if (!runFolderSettled(runDir, false, endedTime)) continue;
+					if (!runFolderSettled(runDir, false, endedTime)) {
+						if (
+							compact &&
+							!visited.has(runDir) &&
+							deferredPreparation(runDir) &&
+							runFolderDeferred(runDir, (row) => busy(runDir, row)) &&
+							!(await pathInUse(runDir))
+						) {
+							await compactRun(runDir, dirs, () => !outOfTime());
+							await reconcilePreparation(runDir, () => true);
+						}
+						continue;
+					}
 					if (await pathInUse(runDir)) {
 						report.protectedRuns.push(`${name}: a process still uses it`);
 						continue;

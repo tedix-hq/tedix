@@ -148,6 +148,12 @@ floors in `~/.tedix/machine-admission/settings.json`, for example
 when runners use different workspaces or `TEDIX_CONFIG_DIR` values. Changes
 apply on the next admission check.
 
+Allow room for each checkout being prepared at the same time. The runner
+reserves 4 GiB per preparation above the disk floor by default. Set
+`checkoutReserveBytes` in the same file to adjust this estimate. A value of
+`0` keeps only the disk floor. Once preparation finishes, the runner uses
+the actual free space for that checkout.
+
 New runs wait when the cap is reached, free RAM falls below 5 GiB by
 default, macOS reports critical memory pressure, or the disk holding
 dispatcher checkouts has less than 100 GB free by default. Existing runs

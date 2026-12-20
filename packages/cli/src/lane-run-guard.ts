@@ -88,6 +88,29 @@ function* runFolderReceipts(runDir: string) {
 	}
 }
 
+/** Only a single, never-launched preparation may release its older siblings. */
+export function deferredPreparation(runDir: string) {
+	try {
+		const records = [...runFolderReceipts(runDir)];
+		const row = records[0]?.row;
+		if (
+			records.length === 1 &&
+			row?.phase === "deferred" &&
+			row.admissionState === "not_sent" &&
+			!row.attemptId &&
+			!row.retainedAttemptId &&
+			!row.t3Turn &&
+			!row.pid &&
+			row.repo &&
+			dirname(row.repo) === runDir &&
+			row.sourceRepo
+		)
+			return { repo: row.repo, source: row.sourceRepo };
+	} catch {
+		// An unreadable receipt cannot establish ownership.
+	}
+}
+
 /** Recheck all receipts pointing here under the run folder lock. */
 export function runFolderDeferred(
 	runDir: string,

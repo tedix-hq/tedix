@@ -92,6 +92,20 @@ console.log(machineAdmission({ ${childProbes} }).status().count);
 	expect(readFileSync(liveState, "utf8")).toBe(original);
 });
 
+it("reserves disk across dispatchers until a checkout finishes preparing", () => {
+	const { options, settings, receipt } = fixture(3);
+	writeJson(settings, { checkoutReserveBytes: 60_000_000_000 });
+	const first = machineAdmission(options).reserve(receipt());
+	const other = machineAdmission(options);
+	expect(first.token).toBeDefined();
+	expect(other.reserve(receipt(2)).token).toBeUndefined();
+	writeJson(receipt(), { machineReservation: first.token, phase: "preparing" });
+	expect(other.reserve(receipt(2)).token).toBeUndefined();
+	expect(first.claimExecutor?.("executor", 1)).toBeNull();
+	writeRunningReceipt(receipt(), "normal");
+	expect(other.reserve(receipt(2)).token).toBeDefined();
+});
+
 it("rechecks the configured disk floor before reserving and claiming an executor", () => {
 	const { options, settings, receipt } = fixture();
 	let available = 99_000_000_000;
