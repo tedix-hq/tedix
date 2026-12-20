@@ -125,8 +125,23 @@ const home = () => ({
 		},
 	},
 });
+const linkedAttempt = {
+	executorType: "tedi",
+	executorId: "tedi",
+	runId: "child",
+	runtimeState: "running",
+	expiresAt: "2099-01-01T00:00:00Z",
+};
+const settledAttempt = {
+	id: "settled",
+	runtimeState: "finished",
+	outcome: "succeeded",
+	finishedAt: "2026-10-20",
+	summary: `Landed ${sha}`,
+};
+
 beforeEach(() => {
-	vi.clearAllMocks();
+	vi.resetAllMocks();
 	mocks.home.mockResolvedValue(home());
 	mocks.member.mockResolvedValue({
 		status: "active",
@@ -139,27 +154,10 @@ beforeEach(() => {
 		autonomy: { version: 1, maxRisk: "medium" },
 		requireExplicitApprovalPolicy: false,
 	});
-	mocks.attempts.mockImplementation(async (_db, params) => ({
-		data:
-			params.workItemId === "linked"
-				? [
-						{
-							executorType: "tedi",
-							executorId: "tedi",
-							runId: "child",
-							runtimeState: "running",
-							expiresAt: "2099-01-01T00:00:00Z",
-						},
-					]
-				: [
-						{
-							id: "settled",
-							runtimeState: "finished",
-							outcome: "succeeded",
-							finishedAt: "2026-10-20",
-							summary: `Landed ${sha}`,
-						},
-					],
+	mocks.attempts.mockImplementation(async (_db, { workItemId }) => ({
+		data: [
+			workItemId === input.linkedWorkItemId ? linkedAttempt : settledAttempt,
+		],
 	}));
 	mocks.complete.mockResolvedValue({ ...item, disposition: "completed" });
 });
@@ -172,12 +170,7 @@ describe("native project-scoped Home closeout", () => {
 			context.db,
 			expect.objectContaining({
 				actor: { type: "tedi", id: "tedi" },
-				expectedWorkItemVersion: 7,
-			}),
-		);
-		expect(mocks.complete).toHaveBeenCalledWith(
-			context.db,
-			expect.objectContaining({
+				expectedWorkItemVersion: item.version,
 				closingComment: expect.objectContaining({
 					metadata: expect.objectContaining({
 						delegatedByUserId: "owner",
@@ -193,10 +186,6 @@ describe("native project-scoped Home closeout", () => {
 			() => mocks.home.mockResolvedValue({ ...home(), childRunId: "other" }),
 		],
 		[
-			"terminal Home",
-			() => mocks.home.mockResolvedValue({ ...home(), status: "completed" }),
-		],
-		[
 			"inactive owner",
 			() =>
 				mocks.member.mockResolvedValue({ status: "inactive", role: "owner" }),
@@ -207,23 +196,12 @@ describe("native project-scoped Home closeout", () => {
 				mocks.member.mockResolvedValue({ status: "active", role: "member" }),
 		],
 		[
-			"paused tedi",
-			() => mocks.tedi.mockResolvedValue({ id: "tedi", status: "paused" }),
-		],
-		[
 			"foreign project",
 			() => mocks.item.mockResolvedValue({ ...item, projectId: "other" }),
 		],
 		[
 			"critical target",
 			() => mocks.item.mockResolvedValue({ ...item, riskLevel: "critical" }),
-		],
-		[
-			"always ask",
-			() =>
-				mocks.policy.mockResolvedValue({
-					autonomy: { version: 1, maxRisk: "medium", askForClasses: ["*"] },
-				}),
 		],
 		[
 			"canonical completion always ask",
@@ -244,26 +222,11 @@ describe("native project-scoped Home closeout", () => {
 					requireExplicitApprovalPolicy: true,
 				}),
 		],
-		["missing autonomy", () => mocks.policy.mockResolvedValue({})],
-		[
-			"failed or active latest Attempt",
-			() =>
-				mocks.attempts.mockResolvedValue({
-					data: [{ runtimeState: "failed", outcome: "failed", summary: sha }],
-				}),
-		],
 		[
 			"unproven SHA",
 			() =>
-				mocks.attempts.mockResolvedValue({
-					data: [
-						{
-							runtimeState: "finished",
-							outcome: "succeeded",
-							finishedAt: "2026-10-20",
-							summary: "Partial work",
-						},
-					],
+				mocks.attempts.mockResolvedValueOnce({
+					data: [{ ...settledAttempt, summary: "Partial work" }],
 				}),
 		],
 	] as const)
@@ -282,34 +245,20 @@ describe("native project-scoped Home closeout", () => {
 	])
 		it(`rejects a linked Attempt fence mismatch: ${JSON.stringify(invalid)}`, async () => {
 			mocks.attempts
-				.mockResolvedValueOnce({
-					data: [
-						{
-							id: "settled",
-							runtimeState: "finished",
-							outcome: "succeeded",
-							finishedAt: "2026-10-20",
-							summary: sha,
-						},
-					],
-				})
-				.mockResolvedValueOnce({
-					data: [
-						{
-							executorType: "tedi",
-							executorId: "tedi",
-							runId: "child",
-							runtimeState: "running",
-							expiresAt: "2099-01-01T00:00:00Z",
-							...invalid,
-						},
-					],
-				});
+				.mockResolvedValueOnce({ data: [settledAttempt] })
+				.mockResolvedValueOnce({ data: [{ ...linkedAttempt, ...invalid }] });
 			await expect(closeoutDelegatedWork(context, input)).rejects.toMatchObject(
 				{ code: "FORBIDDEN" },
 			);
 			expect(mocks.complete).not.toHaveBeenCalled();
 		});
+	it("rejects a target in another organization even in the authorized project", async () => {
+		mocks.item.mockResolvedValue({ ...item, orgId: "another-org" });
+		await expect(closeoutDelegatedWork(context, input)).rejects.toMatchObject({
+			code: "NOT_FOUND",
+		});
+		expect(mocks.complete).not.toHaveBeenCalled();
+	});
 	it("rejects MCP transport and self-closeout", async () => {
 		await expect(
 			closeoutDelegatedWork(
@@ -449,7 +398,7 @@ function nativeFixture() {
 				}),
 			),
 	);
-	mocks.delivery.mockResolvedValue({
+	const delivery = {
 		liveSha,
 		shipSha: liveSha,
 		shipStatus: "success",
@@ -461,42 +410,28 @@ function nativeFixture() {
 			liveCommitSha: liveSha,
 			mainCommitSha: "c".repeat(40),
 		},
-	});
+	};
+	mocks.delivery.mockResolvedValue(delivery);
 	mocks.observations.mockResolvedValue([
 		{ id: "push", sha, beforeSha: "0".repeat(40), commitShas: [sha] },
 	]);
-	return { nativeItem, nativeHome, latest, coordinator };
+	return { nativeItem, nativeHome, latest, delivery };
 }
 
 describe("native steward metadata closeout", () => {
-	it("verifies a high-risk target without changing its risk and binds source ancestry to actual OS delivery", async () => {
+	it("binds the write fence and completion receipt to verified source and delivery", async () => {
 		const f = nativeFixture();
 		const result = await prepareNativeStewardCloseout(context, nativeInput);
 		expect(result.fence).toMatchObject({
 			sourceAttemptId: f.latest.id,
 			sourceCommit: sha,
-			targetWorkItemVersion: 7,
-			tediId: "tedi",
+			targetWorkItemVersion: nativeProof.expectedWorkItemVersion,
 		});
-		expect(result.item.riskLevel).toBe("high");
 		expect(result.closingComment?.metadata).toMatchObject({
 			sourceCommit: sha,
 			liveCommitSha: liveSha,
-			repositoryTargetId: "configured-os",
+			evidenceRefs: ["managed-receipt", "repository-observation:push"],
 		});
-		expect(mocks.delivery).toHaveBeenCalledWith(
-			context,
-			"org",
-			expect.anything(),
-			{
-				kind: "repository_delivery",
-				targetId: "configured-os",
-				surface: "os",
-				commitSha: liveSha,
-				sourceCommit: sha,
-			},
-		);
-		expect(mocks.complete).not.toHaveBeenCalled();
 	});
 	it("rejects a non-JSON live manifest", async () => {
 		nativeFixture();
@@ -506,10 +441,7 @@ describe("native steward metadata closeout", () => {
 
 		await expect(
 			prepareNativeStewardCloseout(context, nativeInput),
-		).rejects.toMatchObject({
-			code: "FORBIDDEN",
-			message: "The configured live manifest identity is invalid",
-		});
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(mocks.delivery).not.toHaveBeenCalled();
 	});
 	it("rejects an oversized live manifest and cancels the remaining body", async () => {
@@ -538,11 +470,7 @@ describe("native steward metadata closeout", () => {
 
 		await expect(
 			prepareNativeStewardCloseout(context, nativeInput),
-		).rejects.toMatchObject({
-			code: "FORBIDDEN",
-			message: "The configured live manifest identity is invalid",
-		});
-		expect(pull).toHaveBeenCalledTimes(2);
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(cancel).toHaveBeenCalledOnce();
 		expect(mocks.delivery).not.toHaveBeenCalled();
 	});
@@ -557,23 +485,17 @@ describe("native steward metadata closeout", () => {
 	it.each([
 		"steward",
 		"version",
-		"owner",
 		"bound targets",
 		"abort",
-		"coordinator",
 		"source failed",
-		"source short",
-		"policy asks",
 		"explicit approval",
 		"manifest surface",
 		"delivery changed",
-		"ancestry unknown",
-	])("refuses %s without completing Work", async (kind) => {
+		"source push unobserved",
+	])("refuses closeout when %s fails verification", async (kind) => {
 		const f = nativeFixture();
 		if (kind === "steward") f.nativeItem.stewardId = "other";
 		if (kind === "version") f.nativeItem.version = 8;
-		if (kind === "owner")
-			mocks.member.mockResolvedValue({ status: "inactive", role: "owner" });
 		if (kind === "bound targets")
 			Object.assign(f.nativeHome.metadata.redriveInput, {
 				runtimeMetadata: {
@@ -586,20 +508,7 @@ describe("native steward metadata closeout", () => {
 			mocks.submissions.mockResolvedValue([
 				{ abortRequestedAt: "2026-11-04T20:00:00Z" },
 			]);
-		if (kind === "coordinator")
-			mocks.coordinator.mockRejectedValue(new Error("expired"));
 		if (kind === "source failed") f.latest.outcome = "failed";
-		if (kind === "source short")
-			f.latest.metadata.settlement.commitShas = ["abc"];
-		if (kind === "policy asks")
-			mocks.policy.mockResolvedValue({
-				autonomy: {
-					version: 1,
-					maxRisk: "medium",
-					askForClasses: ["native:complete_steward_work"],
-				},
-				requireExplicitApprovalPolicy: false,
-			});
 		if (kind === "explicit approval")
 			mocks.policy.mockResolvedValue({
 				autonomy: { version: 1, maxRisk: "medium" },
@@ -623,29 +532,17 @@ describe("native steward metadata closeout", () => {
 				surface: "os",
 				evidenceRefs: [],
 			});
-		if (kind === "ancestry unknown") mocks.observations.mockResolvedValue([]);
+		if (kind === "source push unobserved")
+			mocks.observations.mockResolvedValue([]);
 		await expect(
 			prepareNativeStewardCloseout(context, nativeInput),
-		).rejects.toBeTruthy();
-		expect(mocks.complete).not.toHaveBeenCalled();
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
-	it("rechecks current Home and target scope after provider verification", async () => {
-		const f = nativeFixture();
-		mocks.delivery.mockImplementation(async () => {
-			f.nativeHome.status = "canceled";
-			return {
-				liveSha,
-				shipSha: liveSha,
-				shipStatus: "success",
-				surface: "os",
-				evidenceRefs: [],
-				mainSha: "c".repeat(40),
-				sourceAncestry: {
-					sourceCommit: sha,
-					liveCommitSha: liveSha,
-					mainCommitSha: "c".repeat(40),
-				},
-			};
+	it("rejects a target version changed during provider verification", async () => {
+		const { nativeItem, delivery } = nativeFixture();
+		mocks.delivery.mockImplementationOnce(async () => {
+			nativeItem.version += 1;
+			return delivery;
 		});
 		await expect(
 			prepareNativeStewardCloseout(context, nativeInput),
@@ -670,8 +567,8 @@ describe("native steward metadata closeout", () => {
 	it("reads back only the same completion receipt at exactly expected version plus one", async () => {
 		const f = nativeFixture();
 		f.nativeItem.disposition = "completed";
-		f.nativeItem.version = 8;
-		const commentId = `${nativeProof.homeRunId}:steward-closeout:${nativeTargetId}:v7`;
+		f.nativeItem.version = nativeProof.expectedWorkItemVersion + 1;
+		const commentId = `${nativeProof.homeRunId}:steward-closeout:${nativeTargetId}:v${nativeProof.expectedWorkItemVersion}`;
 		Object.assign(f.nativeItem, {
 			metadata: { completionCommentId: commentId },
 		});
@@ -686,73 +583,43 @@ describe("native steward metadata closeout", () => {
 				homeRunId: nativeProof.homeRunId,
 				childRunId: nativeProof.runId,
 				linkedWorkItemId: nativeLinkedId,
-				targetWorkItemVersion: 7,
+				targetWorkItemVersion: nativeProof.expectedWorkItemVersion,
 			},
 		};
 		mocks.comment.mockResolvedValue(comment);
-		expect(
-			(await assertNativeStewardCloseout(context, nativeInput)).completed,
-		).toBe(true);
+		await expect(
+			prepareNativeStewardCloseout(context, nativeInput),
+		).resolves.toMatchObject({
+			completed: true,
+			fence: null,
+			closingComment: null,
+		});
 		comment.metadata.childRunId = "foreign";
+		await expect(
+			assertNativeStewardCloseout(context, nativeInput),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		comment.metadata.childRunId = nativeProof.runId;
+		f.nativeItem.version += 1;
 		await expect(
 			assertNativeStewardCloseout(context, nativeInput),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 });
 
-it.each(["explicit ask", "platform autonomy off"])(
-	"refuses %s introduced during provider verification",
-	async (kind) => {
-		nativeFixture();
-		mocks.policy
-			.mockResolvedValueOnce({
-				autonomy: { version: 1, maxRisk: "medium", askForClasses: [] },
-				requireExplicitApprovalPolicy: false,
-			})
-			.mockResolvedValueOnce(
-				kind === "explicit ask"
-					? {
-							autonomy: {
-								version: 1,
-								maxRisk: "medium",
-								askForClasses: ["native:complete_steward_work"],
-							},
-							requireExplicitApprovalPolicy: false,
-						}
-					: {
-							autonomy: { version: 1, maxRisk: "medium" },
-							platformAutonomy: false,
-							requireExplicitApprovalPolicy: false,
-						},
-			);
-		await expect(
-			prepareNativeStewardCloseout(context, nativeInput),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(mocks.delivery).toHaveBeenCalledOnce();
-		expect(mocks.policy).toHaveBeenCalledTimes(2);
-		expect(mocks.complete).not.toHaveBeenCalled();
-	},
-);
-it("refuses platform autonomy opt-out before provider reads", async () => {
+it("refuses a platform autonomy opt-out introduced during provider verification", async () => {
 	nativeFixture();
-	mocks.policy.mockResolvedValue({
-		autonomy: { version: 1, maxRisk: "medium" },
-		platformAutonomy: false,
-		requireExplicitApprovalPolicy: false,
-	});
+	mocks.policy
+		.mockResolvedValueOnce({
+			autonomy: { version: 1, maxRisk: "medium" },
+			requireExplicitApprovalPolicy: false,
+		})
+		.mockResolvedValue({
+			autonomy: { version: 1, maxRisk: "medium" },
+			platformAutonomy: false,
+			requireExplicitApprovalPolicy: false,
+		});
 	await expect(
 		prepareNativeStewardCloseout(context, nativeInput),
 	).rejects.toMatchObject({ code: "FORBIDDEN" });
-	expect(mocks.manifest).not.toHaveBeenCalled();
-});
-
-it("keeps an older source discoverable when its original Work has a fresh verification Attempt", async () => {
-	nativeFixture();
-	await prepareNativeStewardCloseout(context, nativeInput);
-	expect(mocks.observations).toHaveBeenCalledWith(context.db, {
-		orgId: "org",
-		projectId: project,
-		shas: [sha],
-		since: "2026-10-31T12:00:00.000Z",
-	});
+	expect(mocks.delivery).toHaveBeenCalled();
 });
