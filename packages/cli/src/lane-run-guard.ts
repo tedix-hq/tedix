@@ -65,33 +65,65 @@ function runItemId(runDir: string) {
 	if (item !== name && UUID_RE.test(item)) return item;
 }
 
+function* runFolderReceipts(runDir: string) {
+	const name = basename(runDir);
+	const dispatcher = dirname(dirname(runDir));
+	const item = runItemId(runDir);
+	if (!item) return;
+	for (const file of readdirSync(dispatcher)) {
+		if (
+			!file.startsWith(`${item}-`) ||
+			!/^\d+\.json$/.test(file.slice(item.length + 1))
+		)
+			continue;
+		const path = join(dispatcher, file);
+		const row = readReceipt(path);
+		if (row.itemId !== undefined && row.itemId !== item)
+			throw new Error("Run receipt has a different Work Item ID");
+		if (
+			file === `${name}.json` ||
+			(row.repo && resolve(dirname(row.repo)) === resolve(runDir))
+		)
+			yield { path, row };
+	}
+}
+
+/** Recheck all receipts pointing here under the run folder lock. */
+export function runFolderDeferred(
+	runDir: string,
+	sessionBusy: (receipt: { session?: string }) => boolean,
+): boolean {
+	let deferred = false;
+	try {
+		for (const { row } of runFolderReceipts(runDir)) {
+			if (
+				(row.pid && alive(row.pid)) ||
+				sessionBusy(row) ||
+				row.admissionState === "unknown" ||
+				row.sessionRecovery === "pending" ||
+				row.pendingTurnEnd !== undefined ||
+				row.pendingCommitProof !== undefined
+			)
+				return false;
+			if (row.phase === "deferred") deferred = true;
+			else if (row.phase !== "settled" && row.phase !== "failed") return false;
+		}
+	} catch {
+		return false;
+	}
+	return deferred;
+}
+
 function runRecordState(
 	runDir: string,
 	evictRetry = false,
 	endedTime?: EndedReceiptTime,
 	unconfirmedBefore?: number,
 ): "settled" | "unconfirmed" | "open" | "none" {
-	const name = basename(runDir);
-	const dispatcher = dirname(dirname(runDir));
-	const item = runItemId(runDir);
-	if (!item) return "none";
 	let settled = false;
 	let unconfirmed = false;
 	try {
-		const files = readdirSync(dispatcher).filter(
-			(file) =>
-				file.startsWith(`${item}-`) &&
-				/^\d+\.json$/.test(file.slice(item.length + 1)),
-		);
-		for (const file of files) {
-			const path = join(dispatcher, file);
-			const row = readReceipt(path);
-			if (row.itemId !== undefined && row.itemId !== item) return "open";
-			if (
-				file !== `${name}.json` &&
-				!(row.repo && resolve(dirname(row.repo)) === resolve(runDir))
-			)
-				continue;
+		for (const { path, row } of runFolderReceipts(runDir)) {
 			if (
 				(!!row.pid && alive(row.pid)) ||
 				row.admissionState === "unknown" ||
@@ -106,7 +138,7 @@ function runRecordState(
 				(row.phase === "deferred" && isSettlementOutcome(row.outcome)) ||
 				endedTime?.(path, {
 					...row,
-					name: file.slice(0, -5),
+					name: basename(path, ".json"),
 					mtimeMs: statSync(path).mtimeMs,
 				}) !== undefined
 			) {

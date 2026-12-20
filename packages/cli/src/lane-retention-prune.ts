@@ -93,16 +93,21 @@ export function createRetentionPruner({
 		}
 	}
 
-	async function compactRun(runDir: string, dirs: string[]) {
+	async function compactRun(
+		runDir: string,
+		dirs: string[],
+		needsSpace?: () => boolean,
+	) {
 		const plannedCompaction = new Set<string>();
 		const trash = join(runDir, ".compact-trash");
-		if (existsSync(trash) && takeItem()) {
+		if (!needsSpace && existsSync(trash) && takeItem()) {
 			report.compactedBytes += await disk.reclaim(trash, () =>
 				rm(trash, { recursive: true, force: true }),
 			);
 			if (!apply) plannedCompaction.add(trash);
 		}
 		for (const child of dirs) {
+			if (needsSpace && !needsSpace()) break;
 			const checkout = join(runDir, child);
 			if (
 				!RUN_CHECKOUT.test(child) ||
@@ -118,6 +123,7 @@ export function createRetentionPruner({
 				);
 				report.compactedDirs++;
 				if (!apply) plannedCompaction.add(path);
+				if (needsSpace && !needsSpace()) return plannedCompaction;
 			}
 		}
 		return plannedCompaction;

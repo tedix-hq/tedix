@@ -437,6 +437,79 @@ describe("runRetention expiry", () => {
 		}
 	});
 
+	test("compacts deferred checkouts under pressure without expiring the run or losing work", async () => {
+		const f = fixture();
+		const superseded = join(f.runDir, "repo-2");
+		const dirty = join(f.runDir, "repo-3");
+		for (const repo of [superseded, dirty])
+			git(f.source, ["worktree", "add", "--detach", repo, "main"]);
+		writeFileSync(join(superseded, "change.txt"), "unpushed\n");
+		git(superseded, ["add", "change.txt"]);
+		git(superseded, ["commit", "-m", "unpushed"]);
+		const commit = git(superseded, ["rev-parse", "HEAD"]);
+		writeFileSync(join(dirty, "README.md"), "uncommitted\n");
+		const deps = join(f.repo, "node_modules");
+		const dist = join(superseded, "dist");
+		const dirtyDeps = join(dirty, "node_modules");
+		for (const generated of [deps, dist, dirtyDeps]) {
+			mkdirSync(generated);
+			writeFileSync(join(generated, "output"), "generated\n");
+		}
+		f.writeReceipt({ phase: "deferred" });
+		const receipt = readFileSync(f.receipt, "utf8");
+		const freeDiskBytes = () =>
+			92_000_000_000 +
+			(existsSync(deps) ? 0 : 12_000_000_000) +
+			(existsSync(dist) ? 0 : 12_000_000_000);
+		const options = { env: envOf(f), freeDiskBytes };
+
+		await runRetention({
+			env: envOf(f),
+			now: Date.now() + 20 * DAY,
+			freeDiskBytes: ampleDisk,
+		});
+		expect(existsSync(deps)).toBe(true);
+		const preview = await runRetention({ ...options, apply: false });
+		expect(preview.compactedDirs).toBe(2);
+		expect([deps, dist].map(existsSync)).toEqual([true, true]);
+		const report = await runRetention(options);
+		expect(report).toMatchObject({
+			compactedDirs: 2,
+			expiredRuns: 0,
+			freeBefore: 92_000_000_000,
+			freeAfter: 116_000_000_000,
+			errors: [],
+		});
+		expect([deps, dist, dirtyDeps].map(existsSync)).toEqual([
+			false,
+			false,
+			true,
+		]);
+		expect(git(superseded, ["rev-parse", "HEAD"])).toBe(commit);
+		expect(readFileSync(join(dirty, "README.md"), "utf8")).toBe(
+			"uncommitted\n",
+		);
+		expect(readFileSync(f.receipt, "utf8")).toBe(receipt);
+	});
+
+	test("keeps generated files in a deferred checkout while a retry holds its lock", async () => {
+		const f = fixture();
+		f.writeReceipt({ phase: "deferred" });
+		const deps = join(f.repo, "node_modules");
+		mkdirSync(deps);
+		const lock = tryRunFolderLock(f.dispatcherDir, ITEM)!;
+		try {
+			const report = await runRetention({
+				env: envOf(f),
+				freeDiskBytes: lowDisk,
+			});
+			expect(report.compactedDirs).toBe(0);
+			expect(existsSync(deps)).toBe(true);
+		} finally {
+			lock.release();
+		}
+	});
+
 	test("keeps retry files in normal, interrupted-expiry and archived folders", async () => {
 		const f = fixture();
 		const now = Date.now();
@@ -1032,32 +1105,35 @@ describe("runRetention stale live receipts", () => {
 		}
 	});
 
-	test("disk pressure keeps an old pid-less receipt when its host thread is busy", async () => {
-		const f = quietRun(
-			{ phase: "running", session: SESSION, attemptId: ATTEMPT },
-			2 * DAY,
-		);
-		const report = await runRetention({
-			env: envOf(f),
-			freeDiskBytes: lowDisk,
-			readers: {
-				threads: async (view) =>
-					view ? [] : [{ id: "thread", busy: true, worktreePath: f.repo }],
-				attempt: async () => ({
-					id: ATTEMPT,
-					runtimeState: "expired",
-					outcome: null,
-					finishedAt: null,
-					expiresAt: null,
-				}),
-			},
-		});
-		expect(report.pressure?.held?.[0]).toMatchObject({
-			name: RUN,
-			reason: "live",
-		});
-		expect(existsSync(join(f.deps, "x"))).toBe(true);
-	});
+	test.each(["running", "deferred"])(
+		"disk pressure keeps an old pid-less %s receipt when its host thread is busy",
+		async (phase) => {
+			const f = quietRun(
+				{ phase, session: SESSION, attemptId: ATTEMPT },
+				2 * DAY,
+			);
+			const report = await runRetention({
+				env: envOf(f),
+				freeDiskBytes: lowDisk,
+				readers: {
+					threads: async (view) =>
+						view ? [] : [{ id: "thread", busy: true, worktreePath: f.repo }],
+					attempt: async () => ({
+						id: ATTEMPT,
+						runtimeState: "expired",
+						outcome: null,
+						finishedAt: null,
+						expiresAt: null,
+					}),
+				},
+			});
+			expect(report.pressure?.held?.[0]).toMatchObject({
+				name: RUN,
+				reason: "live",
+			});
+			expect(existsSync(join(f.deps, "x"))).toBe(true);
+		},
+	);
 
 	test("a missing host thread cannot override a live Attempt lease", async () => {
 		const f = quietRun(

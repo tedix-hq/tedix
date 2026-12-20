@@ -24,6 +24,7 @@ import {
 	type RunReceipt,
 } from "./lane-retention-runs";
 import {
+	runFolderDeferred,
 	runFolderSettled,
 	runRecordOpen,
 	tryRunFolderLock,
@@ -79,6 +80,11 @@ export async function sweepRunFolders({
 		runDir: string;
 		settledAt: number;
 	}[] = [];
+	const deferredRuns: {
+		runDir: string;
+		dispatcherDir: string;
+		name: string;
+	}[] = [];
 	/** Run folders the pressure pass keeps, by path, and why. */
 	const pressureKept = new Map<
 		string,
@@ -123,17 +129,44 @@ export async function sweepRunFolders({
 					runDir,
 					settledAt,
 				});
-			else
+			else {
+				if (receipt?.phase === "deferred")
+					deferredRuns.push({ runDir, dispatcherDir, name });
 				keep(
 					"unsettled",
 					receipt
 						? `phase ${receipt.phase ?? "unknown"}${receipt.outcome ? `, outcome ${receipt.outcome}` : ""}`
 						: "no receipt",
 				);
+			}
 		}
 	}
 	/** Run folders the pressure pass already expired (planned, in a dry run). */
 	const relieved = new Set<string>();
+	const compactDeferredRuns = async (needsSpace: () => boolean) => {
+		for (const { runDir, dispatcherDir, name } of deferredRuns) {
+			if (!needsSpace() || outOfTime()) break;
+			let lock;
+			try {
+				if (
+					apply &&
+					!(lock = tryRunFolderLock(dispatcherDir, name.slice(0, 36)))
+				)
+					continue;
+				if (
+					!runFolderDeferred(runDir, (row) => busy(runDir, row)) ||
+					(await pathInUse(runDir))
+				)
+					continue;
+				progress(`compacting deferred run ${name} under disk pressure`);
+				await compactRun(runDir, runDirectories(runDir), needsSpace);
+			} catch (error) {
+				reportEntryError(name, error);
+			} finally {
+				lock?.release();
+			}
+		}
+	};
 	/**
 	 * When free disk is within the headroom of the admission floor, expire
 	 * settled run folders before their deadline, oldest first, until the
@@ -143,6 +176,8 @@ export async function sweepRunFolders({
 	const relieveDiskPressure = async () => {
 		const pressure = report.pressure;
 		if (!pressure || pressureFree() >= pressure.target) return;
+		// Retries can rebuild generated files; their checkout and receipt stay put.
+		await compactDeferredRuns(() => pressureFree() < pressure.target);
 		pressureCandidates.sort((a, b) => a.settledAt - b.settledAt);
 		for (const { runsDir, name, runDir, settledAt } of pressureCandidates) {
 			if (pressureFree() >= pressure.target) break;
@@ -212,8 +247,7 @@ export async function sweepRunFolders({
 		pressure.held.sort((a, b) => b.bytes - a.bytes);
 		pressure.heldPartial = partial;
 	};
-	// Oldest settled runs go first when the disk is short: a sweep over every
-	// run folder can take longer than the disk has.
+	// Reclaim space before the full age-based sweep when the disk is short.
 	progress("checking free disk");
 	await relieveDiskPressure();
 	for (const dispatcherDir of runners) {

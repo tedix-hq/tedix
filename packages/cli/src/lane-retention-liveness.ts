@@ -76,7 +76,7 @@ export async function readRetentionLiveness(
 				: [],
 		),
 	);
-	const busy = (runDir: string, receipt?: RunReceipt) =>
+	const busy = (runDir: string, receipt?: Pick<RunReceipt, "session">) =>
 		busyFolders.has(resolve(runDir)) ||
 		(!!receipt?.session && busyIds.has(normalizeT3ThreadId(receipt.session)));
 

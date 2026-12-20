@@ -39,7 +39,8 @@ processes and live Attempts are protected. Logs rotate at 10 MiB with 10 backups
 
 Below the low free-space watermark (100 GB by default), cleanup works toward
 the high watermark (125 GiB by default). It removes cache entries and verified
-backup dependencies first, then eligible settled checkouts oldest first.
+backup dependencies first, then regenerable files in quiet deferred runs
+and eligible settled checkouts (oldest first).
 A bounded preflight can remove one cache entry; the supervisor repeats
 pressured passes every 10 minutes. A pass that cannot reach the target
 logs what the run folders it kept hold, by reason (live, protected,
