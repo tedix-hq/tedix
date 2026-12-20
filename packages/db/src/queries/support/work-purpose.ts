@@ -1,6 +1,6 @@
 import { and, eq, sql } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
-import { jsonParameter } from "../../core-store/dialect";
+import { coreStore, jsonParameter } from "../../core-store/dialect";
 import { noteWorkItemChange } from "../../core-store/work-change";
 import type { DbQueryClient } from "../../query-client";
 import { projects as schemaProjects } from "../../schema/projects";
@@ -11,6 +11,13 @@ import {
 	workItemStoredColumns,
 } from "../../schema/work-items";
 import { workItemPurposeFor } from "../work-items/purpose";
+
+/** A fresh admission spec revision, 32 lowercase hex characters on both stores. */
+export function freshSpecRevision(db: DbQueryClient) {
+	return coreStore(db) === "postgres"
+		? sql`replace(gen_random_uuid()::text, '-', '')`
+		: sql`lower(hex(randomblob(16)))`;
+}
 
 export async function supportWorkPurpose(
 	db: DbQueryClient,
