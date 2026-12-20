@@ -9,7 +9,7 @@ import { markExternalAgentMcpCredentialsReaped } from "@tedix/db/queries/externa
 import {
 	finishExternalAgentProviderCleanup,
 	listPendingExternalAgentProviderCleanup,
-} from "@tedix/db/queries/external-agent-identity/mcp-credentials";
+} from "@tedix/db/queries/external-agent-identity/mcp-credential-provider-cleanup";
 import { getExternalAgentPrincipal } from "@tedix/db/queries/external-agent-identity/principal-reads";
 import {
 	createExternalAgentPrincipal,

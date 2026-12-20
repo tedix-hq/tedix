@@ -37,10 +37,8 @@ import { resolveOwnerHostSession } from "./external-agent-identity/owner-host-se
 import { recordVerifiedExternalAgentMcpExecution } from "./external-agent-identity/mcp-executions";
 import { resolveCanonicalWorkParties } from "./external-agent-identity/canonical-party";
 import { acquireExternalAgentMcpIssuanceLease } from "./external-agent-identity/mcp-credential-leases";
-import {
-	recordExternalAgentMcpCredential,
-	listPendingExternalAgentProviderCleanup,
-} from "./external-agent-identity/mcp-credentials";
+import { recordExternalAgentMcpCredential } from "./external-agent-identity/mcp-credentials";
+import { listPendingExternalAgentProviderCleanup } from "./external-agent-identity/mcp-credential-provider-cleanup";
 import {
 	listReapableExternalAgentMcpCredentials,
 	markExternalAgentMcpCredentialsReaped,

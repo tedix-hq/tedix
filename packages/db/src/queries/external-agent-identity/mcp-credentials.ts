@@ -1,4 +1,4 @@
-import { jsonWrite, jsonParameter } from "../../core-store/dialect";
+import { jsonParameter } from "../../core-store/dialect";
 import { coreTable } from "../../core-store/client";
 import { and, eq, gt, isNull, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
@@ -8,12 +8,15 @@ import {
 	type ExternalAgentMcpCredential,
 	type ExternalAgentPrincipal,
 	type ExternalAgentSession,
-	externalAgentBindingCleanup as d1ExternalAgentBindingCleanup,
 	externalAgentMcpCredentials as d1ExternalAgentMcpCredentials,
 	externalAgentPrincipals as d1ExternalAgentPrincipals,
 	externalAgentSessions as d1ExternalAgentSessions,
 } from "../../schema/external-agent-identity";
-import { noOutstandingProviderCleanup } from "./mcp-credential-reaping";
+import {
+	activePrincipalKey,
+	activeSessionScope,
+	joinActivePrincipal,
+} from "./mcp-credential-scope";
 import { ExternalAgentIdentityError } from "./errors";
 import { diagnoseMutableSession } from "./session-state";
 import { isPostgresUnavailable } from "../../utils/d1-retry";
@@ -271,121 +274,4 @@ export async function findFederatedWorkloadCredential(
 		)
 		.limit(1);
 	return rows[0] ?? null;
-}
-
-export async function listPendingExternalAgentProviderCleanup(
-	db: DbClient,
-	params: { organizationId: string; principalId: string },
-) {
-	const externalAgentMcpCredentials = coreTable(
-		db,
-		d1ExternalAgentMcpCredentials,
-	);
-	const bindingCleanup = coreTable(db, d1ExternalAgentBindingCleanup);
-	const pending = db
-		.select({
-			clientRecordId: externalAgentMcpCredentials.clientRecordId,
-			mcpServerId: externalAgentMcpCredentials.mcpServerId,
-			queuedAt: externalAgentMcpCredentials.issuedAt,
-		})
-		.from(externalAgentMcpCredentials)
-		.where(
-			and(
-				eq(externalAgentMcpCredentials.organizationId, params.organizationId),
-				eq(externalAgentMcpCredentials.principalId, params.principalId),
-				eq(externalAgentMcpCredentials.status, "revoked"),
-				isNull(externalAgentMcpCredentials.providerCleanupAt),
-			),
-		)
-		.unionAll(
-			db
-				.select({
-					clientRecordId: bindingCleanup.clientRecordId,
-					mcpServerId: bindingCleanup.mcpServerId,
-					queuedAt: bindingCleanup.queuedAt,
-				})
-				.from(bindingCleanup)
-				.where(
-					and(
-						eq(bindingCleanup.organizationId, params.organizationId),
-						eq(bindingCleanup.principalId, params.principalId),
-						isNull(bindingCleanup.cleanedAt),
-					),
-				),
-		)
-		.as("pending_cleanup");
-	return db
-		.select({
-			clientRecordId: pending.clientRecordId,
-			mcpServerId: pending.mcpServerId,
-		})
-		.from(pending)
-		.orderBy(pending.queuedAt)
-		.limit(500);
-}
-
-export async function finishExternalAgentProviderCleanup(
-	db: DbClient,
-	params: { organizationId: string; principalId: string; failed: boolean },
-) {
-	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
-	const [row] = await db
-		.update(externalAgentPrincipals)
-		.set({
-			metadata: sql`CASE WHEN ${noOutstandingProviderCleanup(db)} THEN ${jsonWrite(db, externalAgentPrincipals.metadata, ["providerCleanup"], "done")} ELSE ${jsonWrite(db, externalAgentPrincipals.metadata, ["providerCleanup"], params.failed ? "failed" : "pending")} END`,
-		})
-		.where(
-			and(
-				eq(externalAgentPrincipals.organizationId, params.organizationId),
-				eq(externalAgentPrincipals.id, params.principalId),
-			),
-		)
-		.returning();
-	if (!row)
-		throw new ExternalAgentIdentityError(
-			"principal_not_found",
-			"External-agent principal not found",
-		);
-	return row;
-}
-
-export function joinActivePrincipal(db: DbClient) {
-	const externalAgentSessions = coreTable(db, d1ExternalAgentSessions);
-	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
-	const activeSession = alias(externalAgentSessions, "active_session");
-	const activePrincipal = alias(externalAgentPrincipals, "active_principal");
-	return and(
-		eq(activePrincipal.organizationId, activeSession.organizationId),
-		eq(activePrincipal.id, activeSession.principalId),
-	);
-}
-
-export function activeSessionScope(
-	db: DbClient,
-	input: {
-		organizationId: string;
-		principalId: string;
-		sessionId: string;
-	},
-) {
-	const externalAgentSessions = coreTable(db, d1ExternalAgentSessions);
-	const activeSession = alias(externalAgentSessions, "active_session");
-	return and(
-		eq(activeSession.organizationId, input.organizationId),
-		eq(activeSession.principalId, input.principalId),
-		eq(activeSession.id, input.sessionId),
-		eq(activeSession.status, "active"),
-	);
-}
-
-/** References the `active_principal` alias of the enclosing statement. */
-export function activePrincipalKey(db: DbClient, now: ReturnType<typeof sql>) {
-	const apiKeys = coreTable(db, d1ApiKeys);
-	return sql`(active_principal.credential_binding_type != 'api_key' OR EXISTS (
-  SELECT 1 FROM ${apiKeys} AS issuance_key
-  WHERE issuance_key.id = active_principal.credential_binding_id
-   AND issuance_key.organization_id = active_principal.organization_id
-   AND issuance_key.status = 'active'
-   AND (issuance_key.expires_at IS NULL OR issuance_key.expires_at > ${now})
- ))`;
 }

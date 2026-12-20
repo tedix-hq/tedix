@@ -13,8 +13,8 @@ import {
 	activePrincipalKey,
 	activeSessionScope,
 	joinActivePrincipal,
-	type recordExternalAgentMcpCredential,
-} from "./mcp-credentials";
+} from "./mcp-credential-scope";
+import type { recordExternalAgentMcpCredential } from "./mcp-credentials";
 import { ExternalAgentIdentityError } from "./errors";
 
 export async function acquireExternalAgentMcpIssuanceLease(
