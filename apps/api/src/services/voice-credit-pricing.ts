@@ -9,7 +9,7 @@ import type { RuntimeEntitlementDenialCode } from "@tedix/api-contract/schemas/r
 import {
 	resolveDirectProviderUsagePrice,
 	resolveVendorModelUsagePrice,
-} from "@tedix/db/queries/billing/provider-model-rates";
+} from "@tedix/db/queries/billing/provider-usage-prices";
 import type { BillingUsageSource } from "@tedix/db/schema/billing-usage";
 import {
 	type VoiceProvider,

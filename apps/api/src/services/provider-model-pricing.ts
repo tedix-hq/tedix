@@ -9,10 +9,8 @@ import {
 	computeCostMicros,
 	type ProviderTokenUsage,
 } from "@tedix/db/utils/model-pricing";
-import {
-	createProviderModelRateLookup,
-	type findProviderModelRates,
-} from "@tedix/db/queries/billing/provider-model-rates";
+import type { findProviderModelRates } from "@tedix/db/queries/billing/provider-model-rates";
+import { createProviderModelRateLookup } from "@tedix/db/queries/billing/provider-usage-prices";
 
 const lookupProviderModelRate: typeof findProviderModelRates = (db, input) =>
 	createProviderModelRateLookup(db)(input);

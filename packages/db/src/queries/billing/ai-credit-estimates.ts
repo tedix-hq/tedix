@@ -12,7 +12,7 @@ import type { DbClient } from "../../client";
 import type { NewProviderExecutionAttemptRow } from "../../schema/provider-executions";
 import { computeCostMicros } from "../../utils/model-pricing";
 import { parseCreditFx } from "./credit-pool";
-import { createProviderModelRateLookup } from "./provider-model-rates";
+import { createProviderModelRateLookup } from "./provider-usage-prices";
 
 /**
  * Estimated provider cost of one call in USD micros from the one governed
@@ -198,4 +198,3 @@ export async function prepareAiCreditEstimate(
 		return most;
 	};
 }
-

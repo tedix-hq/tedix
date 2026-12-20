@@ -18,13 +18,15 @@ import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	findProviderModelRates,
-	createProviderModelRateLookup,
-	listEffectiveProviderModelRates,
 	listProviderModelRates,
 	publishProviderModelRate,
 	getProviderModelRateReceipt,
-	resolveVendorModelUsagePrice,
 } from "./provider-model-rates";
+import {
+	createProviderModelRateLookup,
+	listEffectiveProviderModelRates,
+	resolveVendorModelUsagePrice,
+} from "./provider-usage-prices";
 
 const optionalExpiryMigration = new URL(
 	"../../../drizzle/20261003143639_open-provider-rate-intervals/migration.sql",

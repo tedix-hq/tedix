@@ -15,7 +15,7 @@ import type { LaneTelemetry } from "@tedix/db/schema/work-agent-sessions";
 import type * as z from "zod";
 import { scrubText } from "@tedix/context-core/trace-safety";
 import { isD1CoreStore } from "@tedix/db/core-store/scope";
-import { listEffectiveProviderModelRates } from "@tedix/db/queries/billing/provider-model-rates";
+import { listEffectiveProviderModelRates } from "@tedix/db/queries/billing/provider-usage-prices";
 import { listRunnerPolicyRevisions } from "@tedix/db/queries/runner-policy";
 import { computeCostMicros } from "@tedix/db/utils/model-pricing";
 import { resolveFleetAuthorityDb } from "../lib/fleet-authority";

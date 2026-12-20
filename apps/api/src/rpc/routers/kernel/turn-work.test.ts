@@ -1930,7 +1930,7 @@ describe("runKernelTurnWork operator-cancel gates (P0)", () => {
 	});
 });
 
-vi.mock("@tedix/db/queries/billing/provider-model-rates", () => ({
+vi.mock("@tedix/db/queries/billing/provider-usage-prices", () => ({
 	createProviderModelRateLookup: () => async () => [
 		{
 			id: "rate",

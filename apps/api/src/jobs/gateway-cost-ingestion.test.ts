@@ -40,7 +40,7 @@ const lookupRates = vi.hoisted(() =>
 vi.mock("@tedix/db/queries/provider-executions", () => ({
 	getProviderExecutionsByIds: lookupExecutions,
 }));
-vi.mock("@tedix/db/queries/billing/provider-model-rates", () => ({
+vi.mock("@tedix/db/queries/billing/provider-usage-prices", () => ({
 	createProviderModelRateLookup: () => lookupRates,
 }));
 vi.mock("@tedix/db/queries/gateway-log-ingestion", async (original) => ({

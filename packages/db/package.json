@@ -1092,6 +1092,7 @@
 		"./queries/billing/historical-exposure-reads": "./src/queries/billing/historical-exposure-reads.ts",
 		"./queries/billing/historical-request-hash": "./src/queries/billing/historical-request-hash.ts",
 		"./queries/billing/provider-model-rates": "./src/queries/billing/provider-model-rates.ts",
+		"./queries/billing/provider-usage-prices": "./src/queries/billing/provider-usage-prices.ts",
 		"./queries/models-dev": "./src/queries/models-dev.ts",
 		"./queries/provider-executions": "./src/queries/provider-executions.ts",
 		"./schema/provider-executions": "./src/schema/provider-executions.ts",

@@ -8,8 +8,7 @@ const env = {
 	TEDIX_FLEET_AUTHORITY_MODE: "co-located",
 	DB: tenant,
 } as never;
-vi.mock("@tedix/db/queries/billing/provider-model-rates", () => ({
-	findProviderModelRates: findRates,
+vi.mock("@tedix/db/queries/billing/provider-usage-prices", () => ({
 	createProviderModelRateLookup: (db: unknown) => (input: unknown) =>
 		findRates(db, input),
 }));

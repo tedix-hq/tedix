@@ -76,7 +76,7 @@ import {
 	callCostAnalyticsEvent,
 	type CallCostAnalyticsEvent,
 } from "@tedix/api-contract/schemas/call-cost-analytics";
-import { resolveDirectProviderUsagePrice } from "@tedix/db/queries/billing/provider-model-rates";
+import { resolveDirectProviderUsagePrice } from "@tedix/db/queries/billing/provider-usage-prices";
 import {
 	assertVertexBudgetAllowed,
 	evaluateVertexDailyBudget,

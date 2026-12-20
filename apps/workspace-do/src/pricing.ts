@@ -2,7 +2,7 @@
  * Prices one workspace chat turn against the governed provider rate table, so
  * the chat can show what a turn cost or say exactly why it cannot.
  */
-import { resolveDirectProviderUsagePrice } from "@tedix/db/queries/billing/provider-model-rates";
+import { resolveDirectProviderUsagePrice } from "@tedix/db/queries/billing/provider-usage-prices";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { azureDeploymentOf } from "./model-azure";
