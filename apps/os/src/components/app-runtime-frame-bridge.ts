@@ -32,8 +32,10 @@ import {
 } from "@/lib/app-runtime-theme";
 import {
 	APP_RUNTIME_PRESENT_METHOD,
-	appRuntimeResourceReady,
+	APP_RUNTIME_PROXY_READY_METHOD,
+	buildAppRuntimeResourceReady,
 	postToAppRuntimeProxy,
+	readAppRuntimeProxyMessage,
 } from "./app-runtime-frame-resource";
 import { useAppRuntimePresentation } from "./app-runtime-frame-presentation";
 
@@ -59,8 +61,6 @@ export interface AppRuntimeBridgeOptions {
 	onFocusChange?: (focus: AppRuntimeFocus | null) => void;
 }
 
-const PROXY_READY = "ui/notifications/sandbox-proxy-ready";
-
 /** How long one start may take before the frame is rebuilt. */
 const START_TIMEOUT_MS = 15_000;
 /** Quiet restarts before the person is told the app did not start. */
@@ -69,12 +69,13 @@ const AUTO_RETRIES = 2;
 /** The last height each app asked for, so reopening it does not jump. */
 const lastHeights = new Map<string, number>();
 
-type JsonRpcMessage = {
-	jsonrpc?: string;
-	id?: number | string;
-	method?: string;
-	params?: unknown;
-};
+function appRuntimeResourceReady(html: string, colorMode?: "light" | "dark") {
+	return buildAppRuntimeResourceReady(
+		html,
+		appRuntimeFormattingPreferences(),
+		readAppRuntimeTheme(document.documentElement, colorMode),
+	);
+}
 
 export function useAppRuntimeFrameBridge({
 	html,
@@ -154,12 +155,13 @@ export function useAppRuntimeFrameBridge({
 		}, START_TIMEOUT_MS);
 		const post = (data: unknown) => postToAppRuntimeProxy(iframe, data);
 		const onMessage = (event: MessageEvent) => {
-			// Only the proxy document we created may speak to this frame.
-			if (event.source !== iframe.contentWindow) return;
-			if (event.origin !== window.location.origin) return;
-			const data = event.data as JsonRpcMessage | null;
-			if (!data || typeof data !== "object" || data.jsonrpc !== "2.0") return;
-			if (data.method === PROXY_READY) {
+			const data = readAppRuntimeProxyMessage(
+				event,
+				iframe.contentWindow,
+				window.location.origin,
+			);
+			if (!data) return;
+			if (data.method === APP_RUNTIME_PROXY_READY_METHOD) {
 				sentHtml.current = latest.current.html;
 				post(
 					appRuntimeResourceReady(

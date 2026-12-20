@@ -29,9 +29,10 @@ export function appRuntimeFormattingPreferences() {
 	return { locale: osLocale(), timeZone: osTimeZone() };
 }
 
-export function withAppRuntimeFormatting(html: string): string {
-	const preferences = JSON.stringify(
-		appRuntimeFormattingPreferences(),
-	).replaceAll("<", "\\u003c");
-	return html.replace(PREFERENCES_MARKER, () => preferences);
+export function withAppRuntimeFormatting(
+	html: string,
+	preferences: ReturnType<typeof appRuntimeFormattingPreferences>,
+): string {
+	const serialized = JSON.stringify(preferences).replaceAll("<", "\\u003c");
+	return html.replace(PREFERENCES_MARKER, () => serialized);
 }

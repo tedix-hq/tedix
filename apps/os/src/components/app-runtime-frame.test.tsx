@@ -28,13 +28,45 @@ describe("runtime app frame", () => {
 				/>,
 			);
 		});
-		const frame = node.querySelector("iframe");
-		expect(frame?.getAttribute("allow")).toBe(
+		const frame = node.querySelector("iframe")!;
+		expect(frame.getAttribute("allow")).toBe(
 			"clipboard-write; translator; language-detector",
 		);
 		expect(
 			JSON.parse(new URL(src).searchParams.get("permissions") ?? "{}"),
 		).toEqual({ clipboardWrite: {}, translator: {}, languageDetector: {} });
+		const proxy = frame.contentWindow!;
+		const postMessage = vi
+			.spyOn(proxy, "postMessage")
+			.mockImplementation(() => {});
+		await act(async () => {
+			window.dispatchEvent(
+				new MessageEvent("message", {
+					source: proxy,
+					origin: window.location.origin,
+					data: {
+						jsonrpc: "2.0",
+						method: "ui/notifications/sandbox-proxy-ready",
+					},
+				}),
+			);
+		});
+		expect(postMessage).toHaveBeenCalledWith(
+			{
+				jsonrpc: "2.0",
+				method: "ui/notifications/sandbox-resource-ready",
+				params: {
+					html: "<p>app</p>",
+					csp: {
+						connectDomains: [],
+						resourceDomains: ["data:"],
+						frameDomains: [],
+						baseUriDomains: [],
+					},
+				},
+			},
+			window.location.origin,
+		);
 		await act(async () => root.unmount());
 		node.remove();
 	});
