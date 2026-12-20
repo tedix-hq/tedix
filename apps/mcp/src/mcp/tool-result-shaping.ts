@@ -5,6 +5,7 @@ import {
 } from "./work-read-detail";
 import { sanitizeToolName } from "@cloudflare/codemode";
 import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-namespaces";
+import { platformDomain } from "@tedix/worker-kit/platform-hosts";
 import { contentFreeMcpException, createMcpLogger } from "../log";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import {
@@ -120,7 +121,6 @@ export async function shapeToolResult(input: {
 	finishTiming: () => void;
 	saveLap: (stage: string) => void;
 	executeTool: ExecuteToolReadback;
-	getReceiptOrigin: (env: ServerContext["env"]) => string;
 }) {
 	const {
 		agent,
@@ -138,7 +138,6 @@ export async function shapeToolResult(input: {
 		finishTiming,
 		saveLap,
 		executeTool,
-		getReceiptOrigin,
 	} = input;
 	const { config: toolConfig, executionId, clientSupportsTasks, signal } = ctx;
 	const themeSource = sanitizeToolResult(result, ctx, personalDataRedacted);
@@ -327,7 +326,7 @@ export async function shapeToolResult(input: {
 							: agent.callerIdentity?.userId
 								? `user:${agent.callerIdentity.userId}`
 								: "authenticated service",
-					origin: getReceiptOrigin(agent.env),
+					origin: `https://os.${platformDomain(agent.env)}`,
 					read: async (name, input, endpoint) => {
 						const namespaces = agent.appMetadata?.mcpConfig
 							?.codeModeNamespaces as Record<string, string> | undefined;

@@ -92,7 +92,6 @@ const log = createMcpLogger("mcp.tool_execution");
  */
 export async function executeWithHandler(
 	executeTool: ExecuteToolReadback,
-	getReceiptOrigin: (env: ServerContext["env"]) => string,
 	agent: ServerContext,
 	tool: AppTool,
 	toolConfig: ToolConfig,
@@ -242,7 +241,6 @@ export async function executeWithHandler(
 			finishTiming,
 			saveLap,
 			executeTool,
-			getReceiptOrigin,
 		});
 	} catch (error) {
 		return shapeToolError(
