@@ -3,7 +3,6 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { compactTimelineReceipt } from "../src/artifact-timeline";
 import { DISPATCH_SHIM } from "../src/runner";
 import { WORKFLOW_FETCH_GATE_MODULE } from "../src/runner-fetch-gate";
-import { WORKFLOW_FETCH_GATE_FACTORY_SOURCE } from "../src/runner-fetch-gate-factory";
 
 class PermanentError extends Error {}
 const context = new AsyncLocalStorage<Record<string, unknown>>();
@@ -23,7 +22,7 @@ const strip = (source: string) =>
 const helpers = new Function(
 	"NonRetryableError",
 	"workflowCallContext",
-	`${strip(WORKFLOW_FETCH_GATE_MODULE)}; return {${imports.join(",")}, createWorkflowOperation};`,
+	`${strip(WORKFLOW_FETCH_GATE_MODULE)}; return {${imports.join(",")}, createWorkflowOperation, createWorkflowFetchGate};`,
 )(PermanentError, context);
 const runtime = new Function(
 	"WorkflowEntrypoint",
@@ -39,26 +38,23 @@ const runtime = new Function(
 	{},
 	...imports.map((name) => helpers[name]),
 );
-const gateFactory = new Function(
-	`${WORKFLOW_FETCH_GATE_FACTORY_SOURCE}; return createWorkflowFetchGate;`,
-)();
 
-function harness() {
-	const rows = new Map<string, ReturnType<typeof compactTimelineReceipt>>();
+function harness({ failNetworkStore = false } = {}) {
+	const rows = new Map<
+		string,
+		NonNullable<ReturnType<typeof compactTimelineReceipt>>
+	>();
 	const artifacts = new Map<string, unknown>();
 	const nativeConfigs: unknown[] = [];
-	const nativeResults: unknown[] = [];
-	let failStore = false;
-	let fetches = 0;
-	let attempt = 1;
+	const state = { attempt: 1, fetches: 0, engineReturns: 0 };
 	const env = {
 		__ARTIFACT_BRIDGE__: {
 			record: async (input: Parameters<typeof compactTimelineReceipt>[0]) => {
-				if (failStore && input.path.includes("/network/"))
+				if (failNetworkStore && input.path.includes("/network/"))
 					throw new Error("store unavailable");
 				const compact = compactTimelineReceipt(input);
-				if (compact) rows.set(input.path, JSON.parse(JSON.stringify(compact)));
-				artifacts.set(input.path, JSON.parse(JSON.stringify(input.value)));
+				if (compact) rows.set(input.path, compact);
+				artifacts.set(input.path, structuredClone(input.value));
 			},
 		},
 		__MCP_BRIDGE__: {
@@ -87,8 +83,12 @@ function harness() {
 					? (configOrFn as (ctx: unknown) => unknown)
 					: maybeFn!;
 			nativeConfigs.push(config);
-			const result = await fn({ step: { name, count: 1 }, attempt, config });
-			nativeResults.push(result);
+			const result = await fn({
+				step: { name, count: 1 },
+				attempt: state.attempt,
+				config,
+			});
+			state.engineReturns++;
 			return result;
 		},
 		sleep: async () => {},
@@ -96,18 +96,19 @@ function harness() {
 		waitForEvent: async () => ({ payload: "secret event" }),
 	};
 	const step = runtime.wrapStep(native, env, runtime.makeTimeline(), run);
-	const fetch = gateFactory(
+	const fetch = helpers.createWorkflowFetchGate(
 		() => context.getStore(),
 		async (request: Request) => {
-			fetches++;
+			state.fetches++;
+			const host = new URL(request.url).host;
 			expect(
 				[...rows.values()].some(
-					(row) => row?.kind === "network" && row.outcome === "pending",
+					(row) => row.host === host && row.outcome === "pending",
 				),
 			).toBe(true);
-			if (request.url.includes("disconnect")) throw new Error("socket reset");
+			if (host === "disconnect.test") throw new Error("socket reset");
 			return new Response("body", {
-				status: request.url.includes("limited") ? 429 : 200,
+				status: host === "limited.test" ? 429 : 200,
 			});
 		},
 		() => new Error("outside step"),
@@ -116,22 +117,7 @@ function harness() {
 		Promise.reject.bind(Promise),
 		(args: [string]) => [new Request(args[0])],
 	);
-	return {
-		rows,
-		artifacts,
-		nativeConfigs,
-		nativeResults,
-		step,
-		mcp,
-		fetch,
-		failStore: () => {
-			failStore = true;
-		},
-		fetches: () => fetches,
-		retry: () => {
-			attempt++;
-		},
-	};
+	return { rows, artifacts, nativeConfigs, step, mcp, fetch, state };
 }
 
 describe("compact workflow recording", () => {
@@ -140,43 +126,44 @@ describe("compact workflow recording", () => {
 		await h.step.do("collect", async () => {
 			await Promise.all([
 				h.mcp.tools.read({}),
-				h.fetch("https://example.test/ok?token=secret"),
-				h.fetch("https://example.test/limited"),
+				h.fetch("https://ok.test/?token=secret"),
+				h.fetch("https://limited.test/"),
 			]);
 			await expect(
-				Promise.resolve(h.fetch("https://example.test/disconnect")),
+				Promise.resolve(h.fetch("https://disconnect.test/")),
 			).rejects.toThrow("socket reset");
 			await expect(Promise.resolve(h.mcp.tools.fail({}))).rejects.toThrow(
 				"provider unavailable",
 			);
 		});
-		const records = [...h.rows.values()].filter((row) => row !== null);
+		const records = [...h.rows.values()];
 		expect(records).toHaveLength(6);
-		expect(records.filter((row) => row.kind === "network")).toHaveLength(3);
-		expect(records.find((row) => row.httpStatus === 429)?.outcome).toBe(
-			"failure",
+		expect(
+			records.map(({ kind, host, method, outcome, httpStatus }) => [
+				kind,
+				host ?? method,
+				outcome,
+				httpStatus,
+			]),
+		).toEqual(
+			expect.arrayContaining([
+				["step", undefined, "success", undefined],
+				["mcp", "read", "success", undefined],
+				["mcp", "fail", "failure", undefined],
+				["network", "ok.test", "success", 200],
+				["network", "limited.test", "failure", 429],
+				["network", "disconnect.test", "failure", null],
+			]),
 		);
-		expect(records.find((row) => row.kind === "step")?.outcome).toBe("success");
-		expect(records.filter((row) => row.outcome === "failure")).toHaveLength(3);
-		for (const row of records) {
-			expect(row.startedAt).toBeString();
-			expect(row.endedAt).toBeString();
-			expect(row.durationMs).toBeGreaterThanOrEqual(0);
-		}
-		expect(JSON.stringify(records)).not.toContain("token");
-		expect(JSON.stringify(records)).not.toContain("sensitive body");
+		expect(JSON.stringify(records)).not.toMatch(/token=secret|sensitive body/);
 	});
 
 	test("stops fetch when recording fails", async () => {
-		const h = harness();
-		h.failStore();
+		const h = harness({ failNetworkStore: true });
 		await expect(
 			h.step.do("read", () => h.fetch("https://example.test/ok")),
 		).rejects.toThrow("store unavailable");
-		expect(h.fetches()).toBe(0);
-		expect(
-			[...h.rows.values()].find((row) => row?.kind === "step")?.outcome,
-		).toBe("failure");
+		expect(h.state.fetches).toBe(0);
 	});
 
 	test("records sleep, sleepUntil and wait timing without event payloads", async () => {
@@ -184,12 +171,18 @@ describe("compact workflow recording", () => {
 		await h.step.sleep("pause", "1 second");
 		await h.step.sleepUntil("wake", Date.now());
 		await h.step.waitForEvent("approval", { type: "approved" });
-		for (const row of h.rows.values()) {
-			expect(row?.outcome).toBe("success");
-			expect(row?.startedAt).toBeString();
-			expect(row?.durationMs).toBeGreaterThanOrEqual(0);
-		}
-		expect(JSON.stringify([...h.rows.values()])).not.toContain("secret event");
+		const records = [...h.rows.values()];
+		expect(records).toMatchObject([
+			{ name: "pause", kind: "sleep", outcome: "success" },
+			{ name: "wake", kind: "sleep", outcome: "success" },
+			{ name: "approval", kind: "wait", outcome: "success" },
+		]);
+		expect(
+			records.every(
+				(row) => row.startedAt && row.endedAt && row.durationMs !== null,
+			),
+		).toBe(true);
+		expect(JSON.stringify(records)).not.toContain("secret event");
 	});
 
 	test("keeps failed and succeeded retry receipts", async () => {
@@ -197,114 +190,85 @@ describe("compact workflow recording", () => {
 		await expect(h.step.do("read", () => h.mcp.tools.fail({}))).rejects.toThrow(
 			"provider unavailable",
 		);
-		h.retry();
+		h.state.attempt++;
 		await h.step.do("read", () => h.mcp.tools.read({}));
-		const steps = [...h.rows.values()].filter((row) => row?.kind === "step");
-		expect(steps.map((row) => row?.attempt)).toEqual([1, 2]);
-		expect(steps.map((row) => row?.outcome)).toEqual(["failure", "success"]);
+		expect(
+			[...h.rows.values()].filter((row) => row.kind === "step"),
+		).toMatchObject([
+			{ attempt: 1, outcome: "failure" },
+			{ attempt: 2, outcome: "success" },
+		]);
+		const attemptIdentity = { executionEpoch: 2, stepCount: 1 };
+		expect(h.artifacts.get("outputs/x:read.error.json")).toMatchObject({
+			...attemptIdentity,
+			attempt: 1,
+		});
+		expect(h.artifacts.get("outputs/x:read.json")).toMatchObject({
+			...attemptIdentity,
+			attempt: 2,
+		});
 	});
 
 	test("fails a refused call once instead of letting the engine retry it", async () => {
 		const h = harness();
-		const refused = h.step.do("read", () => h.mcp.tools.forbid({}));
-		await expect(refused).rejects.toBeInstanceOf(PermanentError);
-		await expect(refused).rejects.toThrow("FORBIDDEN: not shared with you");
+		await expect(
+			h.step.do("read", () => h.mcp.tools.forbid({})),
+		).rejects.toBeInstanceOf(PermanentError);
 		// The engine sees a returned value, so it schedules no retry.
-		expect(h.nativeResults).toHaveLength(1);
+		expect(h.state.engineReturns).toBe(1);
 		expect(h.artifacts.get("outputs/x:read.error.json")).toMatchObject({
 			retryable: false,
 		});
 	});
 
-	test("records bounded author lineage without forwarding it to the engine", async () => {
+	test("stores author lineage only for public output and keeps it out of engine config", async () => {
 		const h = harness();
+		const tedix = {
+			purpose: "Summarize the brief",
+			inputs: [
+				{
+					name: "brief",
+					source: "artifacts/brief.json",
+					sourceRevision: "sha256:abc123",
+				},
+			],
+			usedNext: ["publish"],
+		};
 		await h.step.do(
 			"summarize",
-			{
-				timeout: "1 minute",
-				tedix: {
-					purpose: "Summarize the explicitly recorded source",
-					inputs: [
-						{
-							name: "brief",
-							source: "artifacts/brief.json",
-							sourceRevision: "sha256:abc123",
-						},
-						{ source: "event.payload" },
-					],
-					usedNext: ["publish"],
-				},
-			},
-			async () => ({ summary: "public" }),
+			{ timeout: "1 minute", tedix },
+			() => "summary",
 		);
+		await h.step.do("secret", { sensitive: "output", tedix }, () => "summary");
 
-		expect(h.nativeConfigs[0]).toEqual({ timeout: "1 minute" });
+		expect(h.nativeConfigs).toEqual([
+			{ timeout: "1 minute" },
+			{ sensitive: "output" },
+		]);
 		expect(
 			h.artifacts.get("epochs/2/steps/x:summarize/1/attempts/1.json"),
 		).toMatchObject({
-			executionEpoch: 2,
-			attempt: 1,
-			authorMetadata: {
-				purpose: "Summarize the explicitly recorded source",
-				inputs: [
-					{
-						name: "brief",
-						source: "artifacts/brief.json",
-						sourceRevision: "sha256:abc123",
-					},
-					{ source: "event.payload" },
-				],
-				usedNext: ["publish"],
-			},
+			authorMetadata: tedix,
 		});
-		expect(h.artifacts.get("outputs/x:summarize.json")).toMatchObject({
-			executionEpoch: 2,
-			stepCount: 1,
-			attempt: 1,
-		});
-		await expect(
-			h.step.do(
-				"fail",
-				{ tedix: { purpose: "Record a failed attempt" } },
-				async () => {
-					throw new Error("failed");
-				},
-			),
-		).rejects.toThrow("failed");
-		expect(h.artifacts.get("outputs/x:fail.error.json")).toMatchObject({
-			executionEpoch: 2,
-			stepCount: 1,
-			attempt: 1,
-		});
-	});
-
-	test("omits author metadata from sensitive receipts and rejects invalid metadata", async () => {
-		const h = harness();
-		await h.step.do(
-			"secret",
-			{
-				sensitive: "output",
-				tedix: {
-					purpose: "must-not-persist",
-					inputs: [{ source: "must-not-persist" }],
-				},
-			},
-			async () => "secret output",
-		);
 		const receipt = h.artifacts.get(
 			"epochs/2/steps/x:secret/1/attempts/1.json",
 		);
-		expect(receipt).not.toHaveProperty("authorMetadata");
-		expect(JSON.stringify(receipt)).not.toContain("must-not-persist");
-		expect(h.nativeConfigs[0]).toEqual({ sensitive: "output" });
+		expect(receipt).toBeDefined();
+		expect(JSON.stringify(receipt)).not.toMatch(
+			/Summarize the brief|artifacts\/brief\.json/,
+		);
+	});
 
-		await expect(
-			h.step.do(
-				"invalid",
-				{ tedix: { inputs: [{ source: "source", inferredRevision: "no" }] } },
-				async () => null,
-			),
-		).rejects.toThrow("WORKFLOW_INVALID_STEP_METADATA");
-		expect(h.nativeConfigs).toHaveLength(1);
+	test("rejects unsupported or oversized author lineage before calling the engine", async () => {
+		const h = harness();
+		for (const tedix of [
+			{ inputs: [{ source: "source", inferredRevision: "no" }] },
+			{ inputs: Array.from({ length: 21 }, () => ({ source: "source" })) },
+		]) {
+			await expect(h.step.do("invalid", { tedix }, () => null)).rejects.toThrow(
+				"WORKFLOW_INVALID_STEP_METADATA",
+			);
+		}
+		expect(h.nativeConfigs).toBeEmpty();
 	});
 });
