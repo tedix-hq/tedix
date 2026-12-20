@@ -2,52 +2,16 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import type {
+	CaptureCheckReport,
+	CaptureCheckRow,
+	Counts,
+	LocalChat,
+	StoredEvent,
+} from "./capture-check-types";
 import { isObject, type JsonObject } from "./hooks/hook-json";
 import { outboxDir, type SessionEvent } from "./hooks/request-ledger";
 import { humanText } from "./learn-sessions";
-
-export const captureCheckUsage =
-	() => `tedix capture check [days] [--limit <chats>] [--json]
-
-Compare recent local Claude Code, Codex, OpenCode and Devin chats with this
-organization's stored session events. This command is read-only: it does not
-enable capture, run hooks, retry the outbox or inspect any other provider.`;
-
-type Harness = "claude-code" | "codex" | "opencode" | "devin";
-type CaptureStatus = "captured" | "pending" | "skipped" | "missing";
-
-interface Counts {
-	prompts: number;
-	turns: number;
-}
-
-export interface LocalChat {
-	harness: Harness;
-	sessionKey: string;
-	updatedAt: string;
-	transcript: Counts;
-	skipReason?: string;
-}
-
-export interface StoredEvent {
-	harness: string;
-	sessionKey: string;
-	kind: "prompt" | "turn";
-}
-
-export interface CaptureCheckRow extends LocalChat {
-	status: CaptureStatus;
-	reason?: string;
-	stored: Counts;
-	pending: Counts;
-}
-
-export interface CaptureCheckReport {
-	since: string;
-	through: string;
-	chats: CaptureCheckRow[];
-	note?: string;
-}
 
 function text(
 	content: unknown,

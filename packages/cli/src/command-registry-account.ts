@@ -13,7 +13,7 @@ import { hooksUsage } from "./hooks/command";
 import { learnUsage } from "./learn-command";
 import { hostAgentUsage } from "./supervise-command";
 import { localInstallationUsage } from "./local-installation";
-import { captureCheckUsage } from "./capture-check";
+import { captureCheckUsage } from "./capture-check-usage";
 import { authUsage, chatUsage, loginUsage } from "./usage";
 import type { TopLevelCommandSpec } from "./command-registry";
 
