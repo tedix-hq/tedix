@@ -4,10 +4,7 @@ import {
 	listCreditUsageBuckets,
 	listDailyCreditUsage,
 } from "@tedix/db/queries/billing/dashboard";
-import {
-	summarizeWorkAttemptOutcomes,
-	type WorkAttemptOutcomeSummaryRow,
-} from "@tedix/db/queries/work-items/attempt-outcomes";
+import { summarizeWorkAttemptOutcomes } from "@tedix/db/queries/work-items/attempt-outcomes";
 import { readRunnerUsage } from "@tedix/db/queries/work-items/runner-usage";
 import { listWorkOverEstimate } from "@tedix/db/queries/work-items/work-cost-variance";
 import { listDispatcherHealthReports } from "@tedix/db/queries/work-items/dispatcher-health-reports";
@@ -29,6 +26,7 @@ import { withAuthorization } from "../../orpc-authorization";
 import { withFleetAuthority } from "../../orpc";
 import { withAuth } from "../../orpc-forwarded-identity";
 import { os, requireCreditPool, billingOrganization } from "./shared";
+import { limitDbReads, summarizeModelOutcomes } from "./usage-outcomes";
 
 const DAY_MS = 86_400_000;
 
@@ -96,49 +94,6 @@ export const getDailyUsageContract = os.getDailyUsage
 		return [...days.values()];
 	});
 
-/** Fold the per-kind, tool and effort outcome rows into one row per model. */
-function summarizeModelOutcomes(rows: WorkAttemptOutcomeSummaryRow[]) {
-	const models = new Map<
-		string | null,
-		{
-			attempts: number;
-			succeeded: number;
-			successCostMicros: number;
-			unpricedSuccess: boolean;
-		}
-	>();
-	for (const row of rows) {
-		const model = models.get(row.model) ?? {
-			attempts: 0,
-			succeeded: 0,
-			successCostMicros: 0,
-			unpricedSuccess: false,
-		};
-		model.attempts += row.attempts;
-		model.succeeded += row.succeeded;
-		if (row.succeeded > 0) {
-			if (row.costPerSuccessMicros === null) model.unpricedSuccess = true;
-			else model.successCostMicros += row.costPerSuccessMicros * row.succeeded;
-		}
-		models.set(row.model, model);
-	}
-	return [...models]
-		.map(([model, row]) => ({
-			model,
-			attempts: row.attempts,
-			succeeded: row.succeeded,
-			successRate: row.succeeded / row.attempts,
-			costPerSuccessUsd:
-				row.succeeded > 0 && !row.unpricedSuccess
-					? row.successCostMicros / row.succeeded / 1_000_000
-					: null,
-		}))
-		.sort(
-			(a, b) =>
-				b.attempts - a.attempts || (a.model ?? "").localeCompare(b.model ?? ""),
-		);
-}
-
 const agentUsageDays = { "24h": 1, "7d": 7, "30d": 30, "90d": 90 };
 
 /**
@@ -150,22 +105,6 @@ const agentUsageDays = { "24h": 1, "7d": 7, "30d": 30, "90d": 90 };
 const SHARED_DB_READS = 2;
 /** Cloudflare, Bedrock and credit-pool readings are dropped after this. */
 const SIDE_READ_BUDGET_MS = 6_000;
-
-function limitDbReads(slots: number) {
-	let active = 0;
-	const waiting: (() => void)[] = [];
-	return async <T>(read: () => Promise<T>): Promise<T> => {
-		if (active < slots) active++;
-		else await new Promise<void>((start) => waiting.push(start));
-		try {
-			return await read();
-		} finally {
-			const next = waiting.shift();
-			if (next) next();
-			else active--;
-		}
-	};
-}
 
 export const getAgentUsageContract = os.getAgentUsage
 	.use(withAuth)
