@@ -45,7 +45,9 @@ const AUTHORIZATION_PATH = join(
  */
 export const HAND_ROLLED_AUTHZ: Record<string, string> = {
 	"external-agent-identity.ts":
-		"External-agent identity reads, workload exchange, and attribution use the shared identity policy and operation-specific governance, workload identity, or verified gateway checks.",
+		"External-agent identity reads, knowledge lifecycle, and verification fixtures use governance or verified agent session checks.",
+	"external-agent-session-auth.ts":
+		"Workload exchange verifies the bound identity and scope ceiling. Session resolution and attribution require the trusted gateway binding.",
 	"external-agent-mcp-credentials.ts":
 		"MCP credential revocation requires the matching gateway-verified session and client.",
 	"mcp-credential-issue.ts":
