@@ -1,14 +1,17 @@
 import { AREA_LESSON_PREFIX } from "@tedix/api-contract/schemas/memory-revision";
 import type { MemoryPolicy } from "@tedix/api-contract/schemas/memory-policy";
-import type {
-	MemoryProvenance,
-	MemoryRevision,
-} from "@tedix/agent-governance/types";
+import type { MemoryProvenance } from "@tedix/agent-governance/types";
 import { getRecordedWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-reads";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { memberAgentDefaults } from "./member-agent-defaults";
 import type { AgentRunRef, WorkspaceEnv, WorkspaceScope } from "./env";
 import type { SqlMemoryAdapter } from "./memory-adapter";
+import {
+	formatLessonRevision,
+	hasDuplicateLesson,
+	type Lesson,
+	provenance,
+} from "./workspace-memory-lessons";
 import {
 	CURATED_TOPIC_CEILING,
 	type CuratedMemoryValue,
@@ -26,12 +29,8 @@ import {
 	resultSupportsLesson,
 	safeLesson,
 	splitLesson,
-	wordingOverlap,
 } from "./workspace-memory-policy";
 
-type Lesson = NonNullable<ReturnType<typeof parseLesson>>;
-/** Word overlap at which `similar_wording` treats two lessons as one. */
-const SIMILAR_WORDING = 0.8;
 type OwnerCheck = (scope: WorkspaceScope, userId: string) => Promise<boolean>;
 
 const HELP = [
@@ -39,37 +38,6 @@ const HELP = [
 	"To see changes, say `Show workspace memory from YYYY-MM-DD` (UTC) or use a source ID from Brief.",
 	"To change a specific revision, say `Undo workspace memory REVISION from SOURCE`, `Restore workspace memory REVISION from SOURCE`, or `Correct workspace memory REVISION from SOURCE: New decision`. The source can also be the revision’s UTC date.",
 ].join("\n\n");
-
-function valueLesson(revision: MemoryRevision) {
-	const value = revision.value;
-	if (
-		value &&
-		typeof value === "object" &&
-		"lesson" in value &&
-		typeof value.lesson === "string"
-	)
-		return value.lesson;
-	return typeof value === "string" ? value : "";
-}
-
-function provenance(
-	scope: WorkspaceScope,
-	actorId: string,
-	turnId: string,
-	run: boolean,
-): MemoryProvenance {
-	return {
-		actor: {
-			id: actorId,
-			kind: run ? "agent" : "user",
-			organizationId: scope.organizationId,
-		},
-		source: {
-			surface: run ? "workspace_run_report" : "workspace_memory_chat",
-			traceId: turnId,
-		},
-	};
-}
 
 export function createWorkspaceMemoryCuration(
 	memory: SqlMemoryAdapter,
@@ -82,22 +50,15 @@ export function createWorkspaceMemoryCuration(
 		candidate: Lesson,
 		policy: MemoryPolicy,
 	) {
-		const signature = lessonSignature(candidate.lesson);
 		const curated = memory
 			.curatedHeads()
 			.filter((head) => curatedValue(head).ownerId === ownerId);
-		return [...curated, ...memory.recentReviewedLessons()].some((prior) => {
-			const text = valueLesson(prior);
-			const split = splitLesson(text);
-			if (split && curatedMemoryKey(split.topic) === key) return true;
-			if (policy.dedupStrategy === "topic") return false;
-			const lesson = split?.lesson ?? text;
-			return (
-				lessonSignature(lesson) === signature ||
-				(policy.dedupStrategy === "similar_wording" &&
-					wordingOverlap(lesson, candidate.lesson) >= SIMILAR_WORDING)
-			);
-		});
+		return hasDuplicateLesson(
+			[...curated, ...memory.recentReviewedLessons()],
+			key,
+			candidate,
+			policy.dedupStrategy,
+		);
 	}
 
 	/** The owner's lesson this candidate repeats, when policy lets it be renewed now. */
@@ -252,12 +213,7 @@ export function createWorkspaceMemoryCuration(
 				: { source: scope },
 		);
 		return history.length
-			? history
-					.map((revision) => {
-						const item = curatedValue(revision);
-						return `- ${item.topic} — ${item.lesson ?? "Retired"}. ${item.reason} Source ${item.sourceId}. Revision ${revision.revisionId}. ${revision.writtenAt} by ${revision.provenance.actor.id}.`;
-					})
-					.join("\n")
+			? history.map(formatLessonRevision).join("\n")
 			: "No workspace memory changes matched that source or date.";
 	}
 
