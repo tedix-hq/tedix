@@ -118,6 +118,88 @@ it("keeps active tools and the open drift report when upstream lists no tools", 
 	});
 });
 
+it("counts multiple drift entries for one tool once and reconciles the snapshot", async () => {
+	const { db, appCatalog, appCatalogMcpTools } = await setup();
+	await db.insert(appCatalog).values({
+		id: CATALOG_APP_ID,
+		name: "Search",
+		slug: "search",
+		connectorType: "MCP",
+		toolSource: "upstream_mcp",
+		mcpEndpointNormalized: "https://example.test/mcp",
+		lastSyncedAt: "2026-09-20T00:00:00.000Z",
+	});
+	await syncCatalogMcpTools(db, CATALOG_APP_ID, [
+		{ name: "search_pages", description: "Search", title: "Search" },
+		{ name: "get_page", description: "Read a page" },
+		{ name: "old_tool" },
+	]);
+	const [returning] = await db
+		.update(appCatalogMcpTools)
+		.set({ removedAt: "2026-09-20T00:00:00.000Z" })
+		.where(eq(appCatalogMcpTools.toolName, "get_page"))
+		.returning();
+	if (!returning) throw new Error("Missing get_page snapshot");
+
+	const outputSchema = {
+		type: "object",
+		properties: { found: { type: "boolean" } },
+	};
+	const result = await checkUpstreamDrift(db, CATALOG_APP_ID, async () => ({
+		kind: "listed",
+		tools: [
+			{
+				name: "search_pages",
+				description: "Search pages",
+				title: "Page search",
+				outputSchema,
+			},
+			{ name: "get_page" },
+			{ name: "list_pages" },
+		],
+	}));
+
+	expect(result).toMatchObject({
+		addedTools: 2,
+		removedTools: 1,
+		changedTools: 1,
+		drifts: [
+			{
+				toolName: "search_pages",
+				driftType: "schema_changed",
+				upstreamOutputSchema: outputSchema,
+			},
+			{ toolName: "search_pages", driftType: "description_changed" },
+			{ toolName: "search_pages", driftType: "metadata_changed" },
+			{
+				toolName: "get_page",
+				driftType: "new_upstream",
+				catalogToolId: returning.id,
+			},
+			{ toolName: "list_pages", driftType: "new_upstream" },
+			{ toolName: "old_tool", driftType: "removed_upstream" },
+		],
+	});
+	expect(
+		await getCatalogMcpTools(db, CATALOG_APP_ID, { includeRemoved: true }),
+	).toMatchObject([
+		{
+			toolName: "get_page",
+			id: returning.id,
+			description: "Read a page",
+			removedAt: null,
+		},
+		{ toolName: "list_pages", removedAt: null },
+		{ toolName: "old_tool", removedAt: expect.any(String) },
+		{
+			toolName: "search_pages",
+			title: "Page search",
+			outputSchema,
+			removedAt: null,
+		},
+	]);
+});
+
 describe("syncCatalogMcpTools", () => {
 	it("persists output-only drift and reports it only when the schema changes", async () => {
 		const { db, appCatalog, appCatalogMcpTools } = await setup();
