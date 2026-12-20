@@ -1,9 +1,30 @@
+import { Buffer } from "node:buffer";
 import { execFileSync } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { brotliDecompressSync } from "node:zlib";
 import type { Plugin } from "vite-plus";
 import { OFFICE_EDITOR_VERSIONS } from "../../../packages/api-contract/src/assets/office-editor-versions";
 import clientShas from "../../../packages/api-contract/src/assets/office-editor-client-shas.json";
+
+export function officeEditorClientMatches(
+	generated: string,
+	source: string,
+	sha256: string,
+): boolean {
+	try {
+		const client = JSON.parse(generated);
+		return (
+			client?.sha256 === sha256 &&
+			typeof client.sourceBrotliBase64 === "string" &&
+			brotliDecompressSync(
+				Buffer.from(client.sourceBrotliBase64, "base64"),
+			).equals(Buffer.from(source, "utf8"))
+		);
+	} catch {
+		return false;
+	}
+}
 
 export function assertOfficeEditorVersion(
 	editor: keyof typeof OFFICE_EDITOR_VERSIONS,

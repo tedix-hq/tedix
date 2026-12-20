@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { brotliCompressSync } from "node:zlib";
 import {
 	assertOfficeEditorVersion,
+	officeEditorClientMatches,
 	recordOfficeEditorVersion,
 } from "../dev/office-editor-build";
 
@@ -91,15 +92,23 @@ const legal = [...notices]
 const source = `${result.outputFiles[0]!.text}\n/*! Third-party notices\n${legal}\n*/\n`;
 const sha256 = createHash("sha256").update(source).digest("hex");
 const check = process.argv.includes("--check");
-if (check) assertOfficeEditorVersion("presentation", sha256);
-else await recordOfficeEditorVersion("presentation", sha256);
-const sourceBrotliBase64 = brotliCompressSync(source).toString("base64");
-const generated =
-	JSON.stringify({ sha256, sourceBrotliBase64 }, null, "\t") + "\n";
 if (check) {
-	if ((await readFile(destination, "utf8")) !== generated)
+	assertOfficeEditorVersion("presentation", sha256);
+	if (
+		!officeEditorClientMatches(
+			await readFile(destination, "utf8"),
+			source,
+			sha256,
+		)
+	)
 		throw new Error(
 			"Slides client is stale. Run bun run --cwd apps/os slides:generate",
 		);
-} else await writeFile(destination, generated);
+} else {
+	await recordOfficeEditorVersion("presentation", sha256);
+	const sourceBrotliBase64 = brotliCompressSync(source).toString("base64");
+	const generated =
+		JSON.stringify({ sha256, sourceBrotliBase64 }, null, "\t") + "\n";
+	await writeFile(destination, generated);
+}
 console.log(`Slides client ${source.length} units; SHA-256 ${sha256}`);

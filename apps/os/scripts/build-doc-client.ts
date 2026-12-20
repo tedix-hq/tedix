@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { brotliCompressSync, constants } from "node:zlib";
 import {
 	assertOfficeEditorVersion,
+	officeEditorClientMatches,
 	recordOfficeEditorVersion,
 } from "../dev/office-editor-build";
 import {
@@ -106,19 +107,25 @@ if (total > APP_RUNTIME_MAX_FILES_BYTES)
 	);
 const sha256 = createHash("sha256").update(source).digest("hex");
 const check = process.argv.includes("--check");
-if (check) assertOfficeEditorVersion("document", sha256);
-else await recordOfficeEditorVersion("document", sha256);
-const sourceBrotliBase64 = brotliCompressSync(source, {
-	params: { [constants.BROTLI_PARAM_QUALITY]: constants.BROTLI_MAX_QUALITY },
-}).toString("base64");
-const generated =
-	JSON.stringify({ sha256, sourceBrotliBase64 }, null, "\t") + "\n";
 if (check) {
-	if ((await readFile(destination, "utf8")) !== generated)
+	assertOfficeEditorVersion("document", sha256);
+	if (
+		!officeEditorClientMatches(
+			await readFile(destination, "utf8"),
+			source,
+			sha256,
+		)
+	)
 		throw new Error(
 			"Doc client is stale. Run bun run --cwd apps/os doc:generate",
 		);
 } else {
+	await recordOfficeEditorVersion("document", sha256);
+	const sourceBrotliBase64 = brotliCompressSync(source, {
+		params: { [constants.BROTLI_PARAM_QUALITY]: constants.BROTLI_MAX_QUALITY },
+	}).toString("base64");
+	const generated =
+		JSON.stringify({ sha256, sourceBrotliBase64 }, null, "\t") + "\n";
 	await writeFile(destination, generated);
 }
 console.log(
