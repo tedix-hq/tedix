@@ -1,5 +1,8 @@
 import { MACHINE_TOOL_CALL_LIST_MAX_RANGE_MS } from "@tedix/api-contract/schemas/machine-constants";
-import { machinePermissionProfiles } from "@tedix/api-contract/schemas/machine-grants";
+import {
+	MACHINE_ISOLATED_COMMAND_GRANT,
+	machinePermissionProfiles,
+} from "@tedix/api-contract/schemas/machine-grants";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
 import {
 	createMachineToolGrants,
@@ -191,7 +194,10 @@ export const createGrantProcedure = machinesOs.createGrant
 				granteeId: tedi.id,
 				assignmentId,
 				profileRevision: profile?.revision ?? null,
-				tool,
+				tool:
+					tool === "run_command" && profile?.commandIsolation
+						? MACHINE_ISOLATED_COMMAND_GRANT
+						: tool,
 				command,
 				folder: input.folder ?? null,
 				grantedBy: person.id,

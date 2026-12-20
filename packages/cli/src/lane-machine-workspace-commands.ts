@@ -4,6 +4,10 @@ import { readdir, realpath, rm, stat } from "node:fs/promises";
 import { join, sep } from "node:path";
 import { MACHINE_COMMAND_DEFAULT_TIMEOUT_SECONDS } from "@tedix/api-contract/schemas/machine-constants";
 import type { MachineToolInput } from "@tedix/api-contract/schemas/machine-tool-inputs";
+import {
+	checkoutCommandIsolation,
+	verifyCheckoutCommandStart,
+} from "./lane-machine-command-isolation";
 import { refusedMachineCommand } from "./lane-machine-refused";
 import { runShellCommand } from "./lane-shell-command";
 
@@ -12,6 +16,7 @@ export type MachineCommandContext = {
 	signal?: AbortSignal;
 	onChatText?: (text: string) => void;
 	commandSession?: string;
+	checkoutIsolation?: boolean;
 };
 
 const COMMAND_LOG_IDLE_MS = 24 * 60 * 60_000;
@@ -59,6 +64,12 @@ export function machineWorkspaceCommands(options: {
 			context?: MachineCommandContext,
 		) {
 			const command = String(input.command);
+			const isolated = context?.checkoutIsolation === true;
+			if (
+				isolated &&
+				(typeof input.folder !== "string" || input.workspace !== undefined)
+			)
+				throw new Error("Checkout isolation requires an approved folder");
 			const refused = refusedMachineCommand(command);
 			if (refused) throw new Error(`Refused: ${refused}`);
 			const seconds = Number(
@@ -74,13 +85,17 @@ export function machineWorkspaceCommands(options: {
 					input.workspace === undefined && input.folder === undefined
 						? home
 						: await location(input);
-				const key = context?.commandSession
-					? JSON.stringify([
-							context.commandSession,
-							input.workspace,
-							input.folder,
-						])
+				const isolation = isolated
+					? await checkoutCommandIsolation(base)
 					: undefined;
+				const key =
+					!isolation && context?.commandSession
+						? JSON.stringify([
+								context.commandSession,
+								input.workspace,
+								input.folder,
+							])
+						: undefined;
 				const remembered = key && workingFolders.get(key);
 				const rememberedFolder =
 					remembered && (await realpath(remembered).catch(() => undefined));
@@ -96,6 +111,7 @@ export function machineWorkspaceCommands(options: {
 				const ran = await runShellCommand(command, {
 					cwd,
 					env,
+					isolation,
 					trackCwd: key !== undefined,
 					openOutputLog,
 					timeoutMs: seconds * 1_000,
@@ -104,6 +120,8 @@ export function machineWorkspaceCommands(options: {
 						output = read;
 					},
 				});
+				if (isolation && !ran.cancelled && !ran.timedOut)
+					verifyCheckoutCommandStart(cwd, ran.cwd);
 				if (
 					key &&
 					ran.cwd &&
@@ -125,7 +143,9 @@ export function machineWorkspaceCommands(options: {
 						: ran.exitCode === null
 							? `Ended by signal ${ran.signal}`
 							: `Exit code ${ran.exitCode}`;
-				return `${status}\n${ran.output || "(no output)"}`;
+				const proof =
+					isolation && ran.cwd === cwd ? `Isolated checkout: ${cwd}\n` : "";
+				return `${status}\n${proof}${ran.output || "(no output)"}`;
 			})();
 			if (context)
 				commands.set(context.callId, {

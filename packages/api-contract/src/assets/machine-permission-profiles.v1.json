@@ -18,5 +18,17 @@
 			{ "tool": "write_file", "command": null },
 			{ "tool": "edit_file", "command": null }
 		]
+	},
+	{
+		"revision": "scoped-development.v1",
+		"name": "Scoped development",
+		"requiresFolder": true,
+		"commandIsolation": "checkout-v1",
+		"rules": [
+			{ "tool": "write_file", "command": null },
+			{ "tool": "edit_file", "command": null },
+			{ "tool": "run_command", "command": "pwd" },
+			{ "tool": "run_command", "command": "git diff --check" }
+		]
 	}
 ]

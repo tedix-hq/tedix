@@ -5,6 +5,8 @@
  */
 
 import {
+	MACHINE_CHECKOUT_ISOLATION,
+	MACHINE_ISOLATED_COMMAND_GRANT,
 	type MachineToolGrant,
 	machineGrantCommandParts,
 	machineGrantCovers,
@@ -22,6 +24,8 @@ export function toMachineToolGrant(
 	row: MachineToolGrantRow,
 	at = new Date().toISOString(),
 ): MachineToolGrant {
+	const tool =
+		row.tool === MACHINE_ISOLATED_COMMAND_GRANT ? "run_command" : row.tool;
 	return {
 		grantId: row.id,
 		...(row.assignmentId && row.profileRevision
@@ -32,10 +36,10 @@ export function toMachineToolGrant(
 			: {}),
 		machine: row.machineName,
 		tediId: row.granteeId,
-		tool: row.tool,
+		tool,
 		command: row.command,
 		folder: row.folder,
-		rule: machineGrantRule(row),
+		rule: machineGrantRule({ ...row, tool }),
 		grantedBy: row.grantedBy,
 		createdAt: row.createdAt,
 		expiresAt: row.expiresAt,
@@ -72,8 +76,41 @@ export async function machineGrantApproval(
 	const owner = await machineOwner(deps, params.orgId, params.machineName);
 	if (!owner) return undefined;
 	const owned = grants.filter((grant) => grant.grantedBy === owner.id);
-	const cover = (input: MachineToolInput, candidates = owned) =>
-		candidates.find((grant) => machineGrantCovers(grant, params.tool, input));
+	const ordinary = owned.filter(
+		(grant) => grant.tool !== MACHINE_ISOLATED_COMMAND_GRANT,
+	);
+	const cover = (input: MachineToolInput, candidates = ordinary) =>
+		candidates.find(
+			(grant) =>
+				grant.tool !== MACHINE_ISOLATED_COMMAND_GRANT &&
+				machineGrantCovers({ ...grant, tool: grant.tool }, params.tool, input),
+		);
+	const command = params.input.command;
+	const commandParts =
+		params.tool === "run_command" && typeof command === "string"
+			? (machineGrantCommandParts(command) ?? [command.trim()])
+			: [];
+	const isolated = owned.filter(
+		(grant) =>
+			grant.tool === MACHINE_ISOLATED_COMMAND_GRANT &&
+			grant.assignmentId &&
+			grant.folder !== null &&
+			grant.folder === params.input.folder,
+	);
+	// Each exact command must come from the same owner assignment.
+	const isolatedUsed = commandParts.length
+		? isolated
+				.map((grant) =>
+					commandParts.map((part) =>
+						isolated.find(
+							(candidate) =>
+								candidate.assignmentId === grant.assignmentId &&
+								candidate.command === part,
+						),
+					),
+				)
+				.find((matches) => matches.every((grant) => grant !== undefined))
+		: undefined;
 	const single = cover(params.input);
 	const parts =
 		single ||
@@ -83,18 +120,22 @@ export async function machineGrantApproval(
 			: machineGrantCommandParts(params.input.command);
 	// A separate grant could change the working folder in mid-command. A
 	// folder-scoped profile only covers a chain made entirely of its checks.
-	const scopedChecks = owned.filter(
+	const scopedChecks = ordinary.filter(
 		(grant) => grant.assignmentId && grant.folder !== null,
 	);
 	const candidates =
 		parts &&
 		scopedChecks.length &&
 		!parts.every((command) => cover({ ...params.input, command }, scopedChecks))
-			? owned.filter((grant) => !grant.assignmentId || grant.folder === null)
-			: owned;
-	const used = single
-		? [single]
-		: parts?.map((command) => cover({ ...params.input, command }, candidates));
+			? ordinary.filter((grant) => !grant.assignmentId || grant.folder === null)
+			: ordinary;
+	const used =
+		isolatedUsed ??
+		(single
+			? [single]
+			: parts?.map((command) =>
+					cover({ ...params.input, command }, candidates),
+				));
 	if (
 		!used?.every((grant): grant is MachineToolGrantRow => grant !== undefined)
 	)
@@ -108,6 +149,7 @@ export async function machineGrantApproval(
 			.at(-1)!,
 		kind: "durable_grant" as const,
 		singleUse: false,
+		commandIsolation: isolatedUsed ? MACHINE_CHECKOUT_ISOLATION : undefined,
 		policy: {
 			ruleId: `machine_grant:${distinct.map((grant) => grant.id).join(",")}`,
 		},

@@ -10,7 +10,7 @@ import {
 } from "drizzle-orm/sqlite-core";
 import { MACHINE_TOOL_CALL_STATUS_VALUES } from "@tedix/api-contract/schemas/machine-tool-calls";
 import { MACHINE_STORED_TOOL_NAMES } from "@tedix/api-contract/schemas/machine-tool-names";
-import { MACHINE_GRANT_TOOL_VALUES } from "@tedix/api-contract/schemas/machine-grants";
+import { MACHINE_STORED_GRANT_TOOL_VALUES } from "@tedix/api-contract/schemas/machine-grants";
 import { organizations } from "./organizations";
 
 /** Last successful tool-queue poll per machine, keyed by its lowercase name. */
@@ -147,7 +147,7 @@ export const machineToolGrants = sqliteTable(
 			enum: MACHINE_TOOL_CALL_REQUESTER_TYPE_VALUES,
 		}).notNull(),
 		granteeId: text("grantee_id").notNull(),
-		tool: text("tool", { enum: MACHINE_GRANT_TOOL_VALUES }).notNull(),
+		tool: text("tool", { enum: MACHINE_STORED_GRANT_TOOL_VALUES }).notNull(),
 		command: text("command"),
 		assignmentId: text("assignment_id"),
 		profileRevision: text("profile_revision"),

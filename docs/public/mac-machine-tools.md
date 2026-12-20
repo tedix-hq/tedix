@@ -266,6 +266,14 @@ program. To let a tedi edit files instead, choose **Folder development** and
 name a folder already approved on the Mac. That profile grants file tools
 only; it does not grant a command shell.
 
+Choose **Scoped development** to let a tedi edit files and run the selected
+checks in an approved Git checkout. Every command starts at that checkout's
+root. The macOS runner limits file access to the checkout and system tools,
+and blocks network access. Runners without checkout isolation refuse the
+checks. Git commands that need metadata outside the checkout, as some linked
+worktrees do, may fail. Commands outside the assignment still need their own
+permission.
+
 ## Related
 
 - [Desktop app (beta)](./desktop-app.md): install the Mac app and sign in.

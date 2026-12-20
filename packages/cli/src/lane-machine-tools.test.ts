@@ -6,12 +6,19 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	realpathSync,
 	rmSync,
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import {
+	MACHINE_CHECKOUT_ISOLATION,
+	MACHINE_CHECKOUT_ISOLATION_KEY,
+} from "@tedix/api-contract/schemas/machine-grants";
+import { parseMachineToolInput } from "@tedix/api-contract/schemas/machine-tool-inputs";
 import { createMachineWritePolicy } from "./lane-machine-tools";
 import { adoptMachineWorkspace } from "./lane-machine-workspace-lifecycle";
 import { machineWorkspaces } from "./lane-machine-workspaces";
@@ -86,6 +93,98 @@ function runnerConfig(
 	);
 	return { TEDIX_CONFIG_DIR: root };
 }
+
+test("unknown checkout isolation is rejected by current and legacy runner input handling", async () => {
+	const handler = mock(async () => "ran");
+	const input = {
+		command: "pwd",
+		folder: "project",
+		[MACHINE_CHECKOUT_ISOLATION_KEY]: "future",
+	};
+	expect(parseMachineToolInput("run_command", input).ok).toBe(false);
+	expect(
+		await answerMachineToolCall(
+			{ run_command: handler },
+			"run_command",
+			input,
+			{ callId: "isolated" },
+		),
+	).toEqual({
+		ok: false,
+		error: "Runner does not support the requested checkout isolation",
+	});
+	expect(handler).not.toHaveBeenCalled();
+});
+
+test.skipIf(process.platform !== "darwin")(
+	"isolated commands prove the checkout and restrict descendants' file and network access",
+	async () => {
+		const root = realpathSync(tempRoot("isolated"));
+		const checkout = join(root, "repo");
+		const sibling = join(root, "repo-other");
+		mkdirSync(checkout);
+		mkdirSync(sibling);
+		initRepo(checkout);
+		writeFileSync(join(sibling, "sentinel"), "outside");
+		symlinkSync(sibling, join(checkout, "outside"));
+		const handlers = machineWorkspaces({
+			checkout,
+			configDir: root,
+			mainCommit: async () => "",
+			home: root,
+			approvedFolders: { project: checkout, parent: sibling },
+			env: { TEDIX_TEST_SECRET: "must-not-be-inherited" },
+		}).handlers;
+		const run = (command: string, folder = "project") =>
+			answerMachineToolCall(
+				handlers,
+				"run_command",
+				{
+					command,
+					folder,
+					[MACHINE_CHECKOUT_ISOLATION_KEY]: MACHINE_CHECKOUT_ISOLATION,
+				},
+				{ callId: "isolated" },
+			);
+		const server = createServer((socket) => socket.end());
+		await new Promise<void>((resolve, reject) => {
+			server.once("error", reject);
+			server.listen(0, "127.0.0.1", resolve);
+		});
+		try {
+			const address = server.address();
+			if (!address || typeof address === "string")
+				throw new Error("Missing test listener");
+			const dial = `/usr/bin/nc -z -w 2 127.0.0.1 ${address.port}`;
+			expect(Bun.spawnSync(dial.split(" ")).exitCode).toBe(0);
+			const result = await run(
+				[
+					"git diff --check || exit 3",
+					'test -z "$TEDIX_TEST_SECRET" || exit 4',
+					"printf inside > proof && /bin/cat proof || exit 5",
+					"if /bin/cat ../repo-other/sentinel; then exit 6; fi",
+					"if /bin/cat outside/sentinel; then exit 7; fi",
+					"if (/bin/echo changed > ../repo-other/sentinel); then exit 8; fi",
+					`if ${dial}; then exit 9; fi`,
+				].join("\n"),
+			);
+			expect(result).toMatchObject({
+				ok: true,
+				result: expect.stringContaining(
+					`Exit code 0\nIsolated checkout: ${checkout}\ninside`,
+				),
+			});
+			expect(readFileSync(join(checkout, "proof"), "utf8")).toBe("inside");
+			expect(readFileSync(join(sibling, "sentinel"), "utf8")).toBe("outside");
+			expect(await run("pwd", "parent")).toMatchObject({
+				ok: false,
+				error: expect.stringContaining("approved Git checkout root"),
+			});
+		} finally {
+			await new Promise<void>((resolve) => server.close(() => resolve()));
+		}
+	},
+);
 
 test("failed policy reads keep writes allowed, retry quickly, and do not extend policy lifetime", async () => {
 	vi.useFakeTimers();

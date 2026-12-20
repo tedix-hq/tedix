@@ -15,6 +15,7 @@ import {
 	type HomeMachineWriteTool,
 } from "@tedix/api-contract/schemas/machine-tool-names";
 import { parseMachineToolInput } from "@tedix/api-contract/schemas/machine-tool-inputs";
+import { MACHINE_CHECKOUT_ISOLATION_KEY } from "@tedix/api-contract/schemas/machine-grants";
 import { listActiveMachineToolGrantsFor } from "@tedix/db/queries/machine-grants";
 import { findMachineDeviceForName } from "@tedix/db/queries/machine-devices";
 import { listMachines } from "@tedix/db/queries/machines/reports";
@@ -353,6 +354,7 @@ export async function queueMachineToolCall(
 		tool: input.tool,
 		input: JSON.stringify({
 			...checked.input,
+			[MACHINE_CHECKOUT_ISOLATION_KEY]: grantApproval?.commandIsolation,
 			commandSession,
 			replyConversationId,
 			workspaceCommandOrigin: params.workspaceCommandOrigin,

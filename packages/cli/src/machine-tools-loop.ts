@@ -13,6 +13,10 @@ import {
 	MACHINE_TOOL_RESULT_MAX_CHARS,
 } from "@tedix/api-contract/schemas/machine-constants";
 import { parseMachineToolInput } from "@tedix/api-contract/schemas/machine-tool-inputs";
+import {
+	MACHINE_CHECKOUT_ISOLATION,
+	MACHINE_CHECKOUT_ISOLATION_KEY,
+} from "@tedix/api-contract/schemas/machine-grants";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { scrubText } from "@tedix/context-core/trace-safety";
 import { resolveStoredLoginAuth } from "./auth-resolve";
@@ -66,6 +70,22 @@ export async function answerMachineToolCall(
 		const handler = handlers[tool];
 		const known = MACHINE_STORED_TOOL_NAMES.find((name) => name === tool);
 		if (!handler || !known) throw new Error(`This machine has no ${tool}`);
+		if (
+			isRecord(input) &&
+			Object.hasOwn(input, MACHINE_CHECKOUT_ISOLATION_KEY)
+		) {
+			const { [MACHINE_CHECKOUT_ISOLATION_KEY]: isolation, ...args } = input;
+			if (
+				!context ||
+				known !== "run_command" ||
+				isolation !== MACHINE_CHECKOUT_ISOLATION
+			)
+				throw new Error(
+					"Runner does not support the requested checkout isolation",
+				);
+			input = args;
+			context = { ...context, checkoutIsolation: true };
+		}
 		const parsed = parseMachineToolInput(known, input);
 		if (!parsed.ok) throw new Error(parsed.message);
 		const result = await handler(parsed.input, context);

@@ -28,6 +28,10 @@ import {
 	MACHINES_USE_SCOPE,
 	MACHINES_WRITE_SCOPE,
 } from "@tedix/api-contract/schemas/machine-constants";
+import {
+	MACHINE_CHECKOUT_ISOLATION,
+	MACHINE_CHECKOUT_ISOLATION_KEY,
+} from "@tedix/api-contract/schemas/machine-grants";
 import { createDbClient } from "@tedix/db/client";
 import { apiKeys } from "@tedix/db/schema/api-keys";
 import { dispatcherHealthReports } from "@tedix/db/schema/dispatcher-health";
@@ -812,6 +816,68 @@ describe("machines", () => {
 		await check("pwd && git status --short", "project");
 		await refuses(check("pwd", "other"));
 		await refuses(check("cd elsewhere && pwd", "project"));
+	});
+
+	it("delivers isolated commands only for the assigned folder and exact selected checks", async () => {
+		const f = await reportingFixture(["run_command"]);
+		const owner = f.runner.machines;
+		const target = {
+			machine: "Studio",
+			tediId: "tedi-1",
+			profileRevision: "scoped-development.v1",
+		};
+		await refuses(owner.createGrant(target), "BAD_REQUEST");
+		const assignment = await owner.createGrant({
+			...target,
+			folder: "project",
+			selectedRules: ["pwd", "git diff --check"],
+		});
+		expect(
+			assignment.grants.map(({ tool, command }) => ({ tool, command })),
+		).toEqual([
+			{ tool: "run_command", command: "pwd" },
+			{ tool: "run_command", command: "git diff --check" },
+		]);
+		const request = f.runtime("tedi-1", without(MACHINES_WRITE_SCOPE)).machines
+			.requestToolCall;
+		const run = (command: string, folder: string, extra?: object) =>
+			request({
+				machine: "Studio",
+				tool: "run_command",
+				input: { command, folder, ...extra },
+			});
+		const match = await run("pwd && git diff --check", "project");
+		expect(await f.claims(f.runner)).toMatchObject([
+			{
+				callId: match.callId,
+				tool: "run_command",
+				input: {
+					command: "pwd && git diff --check",
+					folder: "project",
+					[MACHINE_CHECKOUT_ISOLATION_KEY]: MACHINE_CHECKOUT_ISOLATION,
+				},
+			},
+		]);
+		await refuses(run("pwd", "other"));
+		await refuses(run("pwd && git push", "project"));
+		const review = await f.runtime("tedi-1").machines.requestToolCall({
+			machine: "Studio",
+			tool: "run_command",
+			commandChat: "home-chat",
+			input: { command: "git status --short", folder: "project" },
+		});
+		expect(review.approvalRequestId).toBeDefined();
+		await refuses(
+			run("pwd", "project", {
+				[MACHINE_CHECKOUT_ISOLATION_KEY]: MACHINE_CHECKOUT_ISOLATION,
+			}),
+			"BAD_REQUEST",
+		);
+		await owner.revokeGrant({
+			grantId: assignment.grants[0]!.grantId,
+			entireAssignment: true,
+		});
+		await refuses(run("pwd", "project"));
 	});
 
 	it("lets a verified MCP runner list and revoke grants only on its enrolled Mac", async () => {

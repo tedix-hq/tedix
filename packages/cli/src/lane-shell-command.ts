@@ -2,6 +2,10 @@ import { spawn } from "node:child_process";
 import { closeSync, writeFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import type { Readable } from "node:stream";
+import {
+	checkoutCommandScript,
+	type checkoutCommandIsolation,
+} from "./lane-machine-command-isolation";
 
 const KILL_GRACE_MS = 2_000;
 /** Kept from each end of a long output; together under the stored limit. */
@@ -24,6 +28,7 @@ export function runShellCommand(
 		signal?: AbortSignal;
 		onStart?: (output: () => string) => void;
 		trackCwd?: boolean;
+		isolation?: Awaited<ReturnType<typeof checkoutCommandIsolation>>;
 		openOutputLog?: () => { path: string; fd: number };
 	},
 ): Promise<{
@@ -53,16 +58,37 @@ export function runShellCommand(
 				: "/bin/bash";
 		// Keep the directory out of stdout and stderr. The EXIT trap also runs
 		// after a nonzero exit, as long as the shell had a chance to exit normally.
-		const script = options.trackCwd
-			? `trap 'builtin pwd -P >&3' EXIT
+		const isolation = options.isolation;
+		const script = isolation
+			? checkoutCommandScript(command)
+			: options.trackCwd
+				? `trap 'builtin pwd -P >&3' EXIT
 ${command}`
-			: command;
-		const child = spawn(shell, ["-lc", script], {
-			cwd: options.cwd,
-			env: options.env,
-			detached: true,
-			stdio: ["ignore", "pipe", "pipe", options.trackCwd ? "pipe" : "ignore"],
-		});
+				: command;
+		const child = spawn(
+			isolation?.launcher ?? shell,
+			isolation
+				? [
+						...isolation.args,
+						"/bin/bash",
+						"--noprofile",
+						"--norc",
+						"-c",
+						script,
+					]
+				: ["-lc", script],
+			{
+				cwd: options.cwd,
+				env: isolation?.env ?? options.env,
+				detached: true,
+				stdio: [
+					"ignore",
+					"pipe",
+					"pipe",
+					isolation || options.trackCwd ? "pipe" : "ignore",
+				],
+			},
+		);
 		// A fourth stdio entry widens spawn's return type; the first three are fixed.
 		const [, stdout, stderr, folderPipe] = child.stdio as [
 			unknown,

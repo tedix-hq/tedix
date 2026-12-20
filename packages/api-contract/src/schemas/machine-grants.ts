@@ -31,6 +31,17 @@ export const MACHINE_GRANT_TOOL_VALUES = [
 ] as const;
 export const MachineGrantToolSchema = z.enum(MACHINE_GRANT_TOOL_VALUES);
 export type MachineGrantTool = z.infer<typeof MachineGrantToolSchema>;
+// Store isolated grants under a separate tool name so older APIs cannot use
+// one as an ordinary run_command grant during a rolling release or rollback.
+export const MACHINE_ISOLATED_COMMAND_GRANT = "isolated_checkout_command";
+export const MACHINE_STORED_GRANT_TOOL_VALUES = [
+	...MACHINE_GRANT_TOOL_VALUES,
+	MACHINE_ISOLATED_COMMAND_GRANT,
+] as const;
+// Keep this key in the delivered input. Older runners reject unknown input
+// fields instead of silently running the command with their normal rights.
+export const MACHINE_CHECKOUT_ISOLATION_KEY = "runnerRequiresCheckoutIsolation";
+export const MACHINE_CHECKOUT_ISOLATION = "checkout-v1";
 
 export const MACHINE_GRANT_DEFAULT_MINUTES = 120;
 export const MACHINE_GRANT_MAX_MINUTES = 30 * 24 * 60;
@@ -45,6 +56,7 @@ export const machinePermissionProfiles = z
 				revision: z.string().min(1),
 				name: z.string().min(1),
 				requiresFolder: z.boolean(),
+				commandIsolation: z.literal(MACHINE_CHECKOUT_ISOLATION).optional(),
 				rules: z
 					.array(
 						z.discriminatedUnion("tool", [
@@ -64,7 +76,8 @@ export const machinePermissionProfiles = z
 			.refine(
 				(profile) =>
 					profile.requiresFolder ||
-					profile.rules.every((rule) => rule.tool === "run_command"),
+					(!profile.commandIsolation &&
+						profile.rules.every((rule) => rule.tool === "run_command")),
 			),
 	)
 	.parse(profileCatalog);
