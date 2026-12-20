@@ -1,14 +1,9 @@
-import * as z from "zod";
-import { readFileSync } from "node:fs";
+import type * as z from "zod";
 import type { T3Status } from "./t3";
 import type { ProviderRecent } from "./lane-tool-load";
 import type { BudgetSnapshot } from "./scheduler-budget";
-import {
-	defaultPaceReservePercent,
-	defaultRoutingPolicy,
-} from "./lane-routing-defaults";
+import { defaultPaceReservePercent } from "./lane-routing-defaults";
 import { agentTraits } from "./agent-traits";
-import { migrateHostedCredits } from "./scheduler-startup-credits";
 import { credentialExpired } from "./agent-failure";
 import type {
 	BuiltInLocalExecutorSchema,
@@ -17,13 +12,17 @@ import type {
 import {
 	configuredExecutor,
 	localExecutors,
-	routingPolicySchema,
 	type LocalExecutor,
 	type RoutingPolicy,
 } from "@tedix/api-contract/schemas/runner-routing";
 
 export { localExecutors };
 export type { LocalExecutor, RoutingPolicy };
+export {
+	loadRoutingPolicy,
+	parseRoutingPolicy,
+	readRoutingPolicy,
+} from "./lane-routing-policy";
 
 export const builtInExecutors = {
 	codex: { name: "Codex", command: "codex" },
@@ -56,34 +55,6 @@ export function executorName(id: string, policy?: RoutingPolicy): string {
 	return (policy && configuredExecutor(policy, id)?.name) ?? id;
 }
 
-export function parseRoutingPolicy(raw: string): RoutingPolicy {
-	return migrateHostedCredits(routingPolicySchema.parse(JSON.parse(raw)));
-}
-export function loadRoutingPolicy(path: string): {
-	raw: string;
-	policy: RoutingPolicy;
-} {
-	try {
-		const raw = readFileSync(path, "utf8");
-		return { raw, policy: parseRoutingPolicy(raw) };
-	} catch (error) {
-		const issue = error instanceof z.ZodError ? error.issues[0] : undefined;
-		const location = issue?.path.length ? `${issue.path.join(".")}: ` : "";
-		const detail =
-			issue?.message ??
-			(error instanceof Error ? error.message : String(error));
-		const message = `Routing file ${path} is not valid: ${location}${detail}`;
-		throw new Error(message.replace(/[\r\n\u2028\u2029]+/g, " "), {
-			cause: error,
-		});
-	}
-}
-
-export function readRoutingPolicy(path?: string): RoutingPolicy {
-	return path
-		? loadRoutingPolicy(path).policy
-		: structuredClone(defaultRoutingPolicy);
-}
 /** A kind of task in plain words, from what a routing rule matches. */
 function taskKind(rule: RoutingPolicy["rules"][number]): string {
 	const criteria = [
