@@ -1,6 +1,5 @@
 import { ConfiguredLocalExecutorSchema } from "@tedix/api-contract/schemas/local-executor";
 import {
-	WorkExecutorSchema,
 	localWorkExecutorReference,
 	workExecutorReference,
 } from "@tedix/api-contract/schemas/work-execution";
@@ -14,13 +13,20 @@ import { nearestHostHarness } from "./host-ancestry";
 import type { WorkAttemptKey } from "./work-attempt-store";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { WorkContext } from "./work";
+import { isUuid, LOCAL_TEDI_EXECUTOR } from "./work-arg-parsers";
+
+export {
+	isUuid,
+	LOCAL_TEDI_EXECUTOR,
+	parseExpectedWorkItemVersion,
+	parseFlagChoice,
+	UUID_RE,
+	workExecutorArg,
+} from "./work-arg-parsers";
 
 // Any non-zero exit signals "the board operation did not succeed" — matching the
 // CLI's failed/canceled → 2 convention so automation can branch on it.
 export const WORK_EXIT_FAIL = 2;
-
-export const UUID_RE =
-	/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface BoardError {
 	reason?: string;
@@ -35,38 +41,6 @@ export interface BoardError {
 export interface BoardResult {
 	value: unknown;
 	error?: BoardError;
-}
-
-/** Parse --expected-work-item-version before anything is sent to the board. */
-export function parseExpectedWorkItemVersion(
-	value: string | undefined,
-): number | undefined {
-	if (value === undefined) return undefined;
-	const text = value.trim();
-	const version = Number(text);
-	if (!/^\d+$/.test(text) || !Number.isSafeInteger(version) || version < 1)
-		throw new Error("--expected-work-item-version must be a positive integer");
-	return version;
-}
-
-/** Parse a flag value against an enum schema, failing with one plain line. */
-export function parseFlagChoice<T extends string>(
-	flag: string,
-	schema: {
-		options: readonly T[];
-		safeParse(value: unknown): { success: true; data: T } | { success: false };
-	},
-	value: unknown,
-): T {
-	const parsed = schema.safeParse(value);
-	if (parsed.success) return parsed.data;
-	throw new Error(
-		`${flag} must be one of ${schema.options.join("|")}, got "${String(value)}"`,
-	);
-}
-
-export function isUuid(value: string): boolean {
-	return UUID_RE.test(value.trim());
 }
 
 /** Aggregate native catalog namespaces sanitize slug → `[^a-zA-Z0-9_]` = `_`. */
@@ -366,9 +340,6 @@ export function withSession(
 	return { ...args, metadata: { ...existing, ...meta } };
 }
 
-/** `--executor local:tedi`: the tedi lane on a local runner, not the cloud tedi. */
-export const LOCAL_TEDI_EXECUTOR = "local:tedi";
-
 /** Reference to send for an `--executor` value; `local:tedi` stays on the Mac. */
 export function workExecutorReferenceArg(
 	executor: string,
@@ -376,18 +347,4 @@ export function workExecutorReferenceArg(
 	return executor === LOCAL_TEDI_EXECUTOR
 		? localWorkExecutorReference("tedi")
 		: workExecutorReference(executor);
-}
-
-export function workExecutorArg(
-	value: string | undefined,
-	flag = "--executor",
-) {
-	if (value === undefined) return undefined;
-	if (value.trim() === LOCAL_TEDI_EXECUTOR) return LOCAL_TEDI_EXECUTOR;
-	const parsed = WorkExecutorSchema.safeParse(value.trim());
-	if (!parsed.success)
-		throw new Error(
-			`${flag} must be one of the built-in executors or a local-<name> lane, got "${value}"`,
-		);
-	return parsed.data;
 }
