@@ -26,6 +26,11 @@ import type {
 	ComputerEnvironment,
 	ComputerEnvironmentActions,
 } from "./computer-environment-types";
+import {
+	isLeasePreparationReady,
+	preparedRepositoryStartSha,
+	validatePersistedLeaseStatus,
+} from "./computer-lease-preparation-validation";
 
 const REPOSITORY_FAILED_INSTRUCTION =
 	"Repository preparation failed. This computer is retained and its shell still works: call open_computer({ repository: false }) to keep using it without the checkout, or call open_computer({ repository: true }) again to retry the checkout.";
@@ -155,68 +160,14 @@ export class ComputerLeasePreparation {
 			);
 			delete context.initialStatus;
 			await assertOpenScope(this.store, this.key, context);
-			if (context.refreshNative && context.work) {
-				const lease = record(status.workstationLease);
-				if (lease.workItemId !== context.work.workItemId) {
-					return {
-						ok: false,
-						ready: false,
-						error: "Selected Computer lease is not owned by this Work Item",
-					};
-				}
-				if (lease.attemptId !== context.work.attemptId) {
-					return {
-						ok: false,
-						ready: false,
-						dependency: "computer_attempt_ownership",
-						error:
-							"Selected Computer lease has no confirmed Attempt authority for this continuation",
-						instruction:
-							"Retain the existing lease and acquisition. Reconcile its original Work Attempt before continuing; this call will not rebind or replace it.",
-					};
-				}
-			}
+			const refusal = validatePersistedLeaseStatus(
+				status,
+				environment.leaseId,
+				preparation,
+				context.refreshNative ? context.work : undefined,
+			);
+			if (refusal) return refusal;
 			const reportedLease = record(status.workstationLease).id;
-			const fiber = record(status.provisioningFiber);
-			if (
-				reportedLease === environment.leaseId &&
-				["completed", "error", "aborted"].includes(String(fiber.status)) &&
-				status.ready !== true &&
-				!(
-					record(status.readiness).toolsReady === true &&
-					(preparation === "shell" ||
-						record(status.readiness).repoReady === true)
-				)
-			) {
-				const missingRepository =
-					fiber.status === "completed" &&
-					record(status.readiness).toolsReady === true &&
-					preparation === "repository" &&
-					record(status.repoSync).configured === false &&
-					record(status.repoSync).status === "not_configured";
-				return {
-					ok: false,
-					ready: false,
-					dependency: missingRepository
-						? "repository_not_configured"
-						: "computer_provisioning_ended",
-					error: missingRepository
-						? "No repository is configured for this Computer"
-						: "Computer provisioning ended without confirmed readiness",
-					lastObservation: workstationPreparationObservation({
-						leaseId: environment.leaseId,
-						source: "persisted_status",
-						receipt: status,
-						fiber: {
-							fiberId: String(fiber.fiberId),
-							status: String(fiber.status),
-						},
-					}),
-					instruction: missingRepository
-						? "No repository is connected for this tedi, so repository work cannot start. Tell the person in plain words, opening with `Blocked (missing_repository): no repository is connected for this worker yet.` The existing lease is retained; reopening cannot supply missing configuration."
-						: "Inspect the retained provisioning failure and resolve its dependency before continuing this acquisition. The existing lease is retained; this call will not replace it.",
-				};
-			}
 			if (
 				(reportedLease === undefined ||
 					reportedLease === environment.leaseId) &&
@@ -324,13 +275,8 @@ export class ComputerLeasePreparation {
 						await this.store.put(this.key, { ...environment });
 					});
 				}
-				const prior = record(status.readiness ?? status.bootstrap);
-				const previouslyReady =
-					environment.preparation === "shell"
-						? prior.toolsReady === true || status.ready === true
-						: prior.toolsReady === true && prior.repoReady === true;
 				if (
-					previouslyReady &&
+					isLeasePreparationReady(status, environment.preparation) &&
 					environment.revalidationStartedAt === undefined
 				) {
 					// An old lease is not an old cold start. Persist one fresh grace
@@ -374,18 +320,12 @@ export class ComputerLeasePreparation {
 				}
 				repoSync = record(status.repoSync);
 			}
-			const readiness = record(status.readiness ?? status.bootstrap);
-			environment.ready =
-				preparation === "shell"
-					? readiness.toolsReady === true || status.ready === true
-					: readiness.repoReady === true && readiness.toolsReady === true;
+			environment.ready = isLeasePreparationReady(status, preparation);
 			if (context.refreshNative && environment.ready) {
 				delete environment.revalidationStartedAt;
 				delete environment.revalidationId;
 			}
-			const startSha = record(repoSync.treePreflight).startSha;
-			if (typeof startSha === "string" && /^[0-9a-f]{40}$/.test(startSha))
-				preparedStartSha = startSha;
+			preparedStartSha = preparedRepositoryStartSha(repoSync);
 			const workdir = record(status.repoSync).workdir;
 			if (preparation === "repository" && typeof workdir === "string")
 				environment.cwd = workdir;
