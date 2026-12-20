@@ -5,6 +5,7 @@ import {
 	LAYOUT_CATALOG_JSON_SCHEMA,
 	LAYOUT_CATALOG_YAML_PROMPT,
 } from "@tedix/api-contract/generated/layout-catalog-prompt";
+import { GENERATED_REPLY_GUIDANCE } from "@tedix/api-contract/utils/generated-reply-guidance";
 import {
 	createCodeModeHealthSweep,
 	normalizeUiHealthSweepInput,
@@ -45,7 +46,7 @@ export const UI_CATALOG_TOOLS = {
 	get_catalog: {
 		name: "Inspect UI Catalog",
 		description:
-			"Return the json-render catalog and exact props before building visual answer cards. Use Markdown for the takeaway and simple tables, json-render for charts and progress, and sandboxed HTML/CSS only when the catalog cannot express the visual.",
+			"Return the json-render catalog and exact props before building visual answer cards. Includes guidance for Markdown takeaways, json-render comparisons and local what-if controls, and sandboxed HTML/CSS.",
 		parameters: {
 			type: "object",
 			properties: {
@@ -266,14 +267,14 @@ const DEFAULT_UI_CATALOG_COMPONENTS = [
 	"Grid",
 	"Card",
 	"Text",
-	"Badge",
 	"DataTable",
 	"DataChart",
 	"StatGrid",
 	"KeyValuePanel",
 	"BarList",
 	"StatusTimeline",
-	"AnswerBlock",
+	"Accordion",
+	"Switch",
 ] as const;
 
 function codeModeUiCatalog(input: unknown): Record<string, unknown> {
@@ -308,8 +309,7 @@ function codeModeUiCatalog(input: unknown): Record<string, unknown> {
 			"Every spec has root and elements; every element has type, props, and children.",
 			"Use only the returned component and action names.",
 			"Put runtime values in data and bind them with $state JSON pointers instead of duplicating them in props.",
-			"Use DataChart bars for categories like people or meals; reserve lines and areas for ordered time data. Label every series and state the units.",
-			"For daily target comparisons, group one Card per person with a headline total and a BarList. Each item takes label, value (actual), max (known target), valueLabel (actual with units) and description (target and actual percent). Keep the true percentage above 100%, and mark unknowns rather than guessing. Use DataTable for exact meal totals and Markdown for the takeaway.",
+			...GENERATED_REPLY_GUIDANCE,
 			"Every child key and named-slot key must resolve to an element.",
 			"Use repeat for state-backed arrays and keep on, visible, repeat, and slots beside props rather than inside it.",
 			"Call ui.validate_layout({ layoutSpec }) before ui.create_view({ layoutSpec, data, ... }).",

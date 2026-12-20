@@ -68,10 +68,15 @@ const axisNumberFormat = new Intl.NumberFormat(undefined, {
 	maximumSignificantDigits: 15,
 });
 
-const valueAxisProps = {
+const axisProps = {
 	axisLine: false,
+	tick: { fill: "var(--foreground)" },
 	tickLine: false,
 	tickMargin: 8,
+} as const;
+
+const valueAxisProps = {
+	...axisProps,
 	width: "auto",
 	tickFormatter: (value: number) => axisNumberFormat.format(value),
 } as const;
@@ -123,7 +128,7 @@ export function GeneratedChart({
 				<ChartContainer
 					config={{ value: { label: "Value", color: CHART_COLORS[0] } }}
 					isEmpty
-					className={cn("w-full", className ?? undefined)}
+					className={cn("aspect-auto w-full", className ?? undefined)}
 					style={{ height: chartHeight }}
 				>
 					<LineChart data={[]} />
@@ -137,19 +142,13 @@ export function GeneratedChart({
 			<ChartTitle title={title} description={description} />
 			<ChartContainer
 				config={chartConfig}
-				className={cn("w-full", className ?? undefined)}
+				className={cn("aspect-auto w-full", className ?? undefined)}
 				style={{ height: chartHeight }}
 			>
 				{resolvedVariant === "area" ? (
 					<AreaChart data={rows} margin={{ left: 0, right: 12, top: 8 }}>
 						<CartesianGrid vertical={false} />
-						<XAxis
-							dataKey={resolvedXKey}
-							axisLine={false}
-							tickLine={false}
-							tickMargin={8}
-							minTickGap={24}
-						/>
+						<XAxis dataKey={resolvedXKey} {...axisProps} minTickGap={24} />
 						<YAxis {...valueAxisProps} />
 						{showTooltip !== false && (
 							<ChartTooltip content={<ChartTooltipContent />} />
@@ -175,13 +174,7 @@ export function GeneratedChart({
 				) : resolvedVariant === "bar" ? (
 					<BarChart data={rows} margin={{ left: 0, right: 12, top: 8 }}>
 						<CartesianGrid vertical={false} />
-						<XAxis
-							dataKey={resolvedXKey}
-							axisLine={false}
-							tickLine={false}
-							tickMargin={8}
-							minTickGap={16}
-						/>
+						<XAxis dataKey={resolvedXKey} {...axisProps} minTickGap={16} />
 						<YAxis {...valueAxisProps} />
 						{showTooltip !== false && (
 							<ChartTooltip content={<ChartTooltipContent />} />
@@ -232,13 +225,7 @@ export function GeneratedChart({
 				) : (
 					<LineChart data={rows} margin={{ left: 0, right: 12, top: 8 }}>
 						<CartesianGrid vertical={false} />
-						<XAxis
-							dataKey={resolvedXKey}
-							axisLine={false}
-							tickLine={false}
-							tickMargin={8}
-							minTickGap={24}
-						/>
+						<XAxis dataKey={resolvedXKey} {...axisProps} minTickGap={24} />
 						<YAxis {...valueAxisProps} />
 						{showTooltip !== false && (
 							<ChartTooltip content={<ChartTooltipContent />} />

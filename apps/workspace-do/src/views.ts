@@ -83,7 +83,7 @@ function firstRecordArray(
 	return null;
 }
 
-function textElement(text: string, variant: "default" | "muted") {
+function textElement(text: string, variant: "body" | "muted") {
 	return { type: "Text", props: { text, variant }, children: [] };
 }
 
@@ -94,7 +94,7 @@ export function defaultLayoutSpec(
 	data: Record<string, unknown>,
 ): Record<string, unknown> {
 	const head = {
-		title: textElement(title, "default"),
+		title: textElement(title, "body"),
 		...(summary ? { summary: textElement(summary, "muted") } : {}),
 	};
 	const headIds = Object.keys(head);
@@ -112,7 +112,7 @@ export function defaultLayoutSpec(
 			elements: {
 				shell: {
 					type: "Stack",
-					props: { gap: 3 },
+					props: { direction: "vertical", gap: "sm" },
 					children: [...headIds, "table"],
 				},
 				...head,
@@ -149,7 +149,7 @@ export function defaultLayoutSpec(
 		elements: {
 			shell: {
 				type: "Stack",
-				props: { gap: 3 },
+				props: { direction: "vertical", gap: "sm" },
 				children: items.length ? [...headIds, "facts"] : headIds,
 			},
 			...head,
