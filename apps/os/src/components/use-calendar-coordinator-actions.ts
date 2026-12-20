@@ -4,6 +4,10 @@ import { osQuery } from "@/lib/os-query-options";
 import { workspaceResourcesQueryOptions } from "@/lib/query-options/workspaces";
 import { calendarResourceSelection } from "./calendar-resource-picker";
 import {
+	buildCalendarConfigurationRequest,
+	buildCalendarDelegationRequest,
+} from "./calendar-coordinator-action-requests";
+import {
 	compensationCandidates,
 	grantCoversCalendar,
 	type CalendarAction,
@@ -129,17 +133,18 @@ export function useCalendarCoordinatorActions({
 					)
 				)
 					continue;
-				await osApi.personalResourceDelegations.create({
-					workspaceId,
-					resourceId: resource.id,
-					connectionInstanceId: resource.connectionInstanceId!,
-					tediId: workerId,
-					skillId,
-					skillRevision: reviewedRevision!,
-					operations: ["read", "subscribe", ...actions],
-					toolIds: tools,
-					expiresAt,
-				});
+				await osApi.personalResourceDelegations.create(
+					buildCalendarDelegationRequest({
+						workspaceId,
+						resource,
+						workerId,
+						skillId,
+						skillRevision: reviewedRevision!,
+						actions,
+						tools,
+						expiresAt,
+					}),
+				);
 			}
 		},
 		onSuccess: () => {
@@ -158,53 +163,25 @@ export function useCalendarCoordinatorActions({
 			const days = Number(windowDays);
 			if (!Number.isInteger(days) || days < 1 || days > 90)
 				throw new Error("Preview between 1 and 90 days.");
-			return osApi.calendarCoordinator.configure({
-				...(configuration ? { id: configuration.id } : {}),
-				workspaceId,
-				expectedRevision: configuration?.revision ?? 0,
-				tediId: workerId,
-				skillId,
-				skillRevision: reviewedRevision!,
-				timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-				windowMode: "rolling",
-				rollingDays: days,
-				window: {
-					start: start.toISOString(),
-					end: new Date(start.getTime() + days * 86400000).toISOString(),
-				},
-				calendars: selected.map((resource) => {
-					const account = allAccounts.find(
-						(row) => row.connectionInstanceId === resource.connectionInstanceId,
-					);
-					if (!account)
-						throw new Error(
-							`Reconnect the account for ${resource.name} first.`,
-						);
-					return {
-						adapter: account.adapter,
-						providerId: resource.providerId,
-						connectionScope: resource.connectionScope,
-						connectionInstanceId: resource.connectionInstanceId!,
-						calendarId: resource.providerResourceId,
-						workspaceResourceId: resource.id,
-						key: resource.id,
-						deliveryMode: deliveryModes[resource.id] ?? "push",
-						delegationId:
-							resource.connectionScope === "user"
-								? (grants.data ?? []).find((grant) =>
-										grantCoversCalendar(
-											grant,
-											resource,
-											workerId,
-											skillId,
-											actions,
-											tools,
-										),
-									)?.id
-								: undefined,
-					};
+			return osApi.calendarCoordinator.configure(
+				buildCalendarConfigurationRequest({
+					workspaceId,
+					configuration,
+					workerId,
+					skillId,
+					skillRevision: reviewedRevision!,
+					timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+					start,
+					days,
+					selected,
+					accounts: allAccounts,
+					deliveryModes,
+					grants: grants.data ?? [],
+					actions,
+					tools,
+					now: Date.now(),
 				}),
-			});
+			);
 		},
 		onSuccess: async (result) => {
 			setConfiguration(result);
