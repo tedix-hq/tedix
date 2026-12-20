@@ -1,22 +1,6 @@
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { serializeException } from "@tedix/worker-kit/logger";
-import { encodeAiGatewayAttribution } from "@tedix/api-contract/schemas/ai-gateway-attribution";
-import { hashAnalyticsLabel } from "@tedix/api-contract/schemas/facet-turn-analytics";
-import {
-	type BrowserHostnamePolicy,
-	BrowserHostnamePolicySchema,
-} from "@tedix/api-contract/schemas/tedi-browser-policy";
-import {
-	type TediBudgets,
-	TediBudgetsSchema,
-	type ToolPolicy,
-	ToolPolicySchema,
-} from "@tedix/api-contract/schemas/tedi-config";
-import {
-	type WebSearchPolicy,
-	WebSearchPolicySchema,
-} from "@tedix/api-contract/schemas/web-search";
 import {
 	getTediRuntimeChannels,
 	getTediRuntimeEncryptedSecret,
@@ -25,15 +9,22 @@ import {
 import { decryptTediSecret } from "@tedix/db/utils/secrets-encryption";
 import { TEDIX_ARTIFACTS_NAMESPACE_PRODUCTION } from "./artifacts-contract";
 import type { HttpPlatformClient } from "./brain/platform-client";
-import { inferenceSource } from "./inference-guardrails";
 import { type AigMetadata } from "./llm";
+import {
+	buildParentTurnAigMetadata,
+	failClosedGovernance,
+	normalizeParentTurnGovernance,
+	type ParentTurnGovernance,
+	type ParentTurnIdentityHints,
+	readIdentityHints,
+	type TurnAttributionCorrelation,
+} from "./parent-turn-identity-normalization";
 import { resolveBrainBridgePlatformClient } from "./platform-client-factory";
 import { identityValue } from "./facet-turn-context";
 import {
 	AGENT_PROMPT_VERSION,
 	AGENT_RUNTIME_PROMPT,
 } from "./runtime-tool-guidance";
-import { resolveTediBudgets } from "./tedi-governance";
 import { type TelegramChannelLike } from "./telegram-config";
 import { telegramChannelIsCurrent } from "./telegram-secret-pilot";
 import {
@@ -103,55 +94,18 @@ export const parentTurnIdentity = {
 	async loadTediGovernance(
 		this: RuntimeParentTurnsHost,
 		tediId: string,
-	): Promise<{
-		budgets: TediBudgets;
-		organizationBrowserEgress?: BrowserHostnamePolicy;
-		organizationWebSearch?: WebSearchPolicy;
-		poppyAgentEnabled?: boolean;
-		toolPolicy: ToolPolicy;
-	}> {
-		const defaults = {
-			budgets: TediBudgetsSchema.parse({}),
-			toolPolicy: ToolPolicySchema.parse({}),
-		};
-		const failClosed = {
-			budgets: { ...defaults.budgets, browserBudgetDaily: 0 },
-			poppyAgentEnabled: false,
-			toolPolicy: {
-				...defaults.toolPolicy,
-				browser: "always-approve" as const,
-			},
-		};
+	): Promise<ParentTurnGovernance> {
 		const key = identityValue(tediId);
-		if (!key) return failClosed;
+		if (!key) return failClosedGovernance();
 		try {
 			const row = await getTediRuntimeGovernance(coreQueryDb(this.env), key);
-			const decode = (value: unknown): unknown =>
-				typeof value === "string" ? JSON.parse(value) : value;
-			const organizationMetadata = decode(row?.organizationMetadata) as {
-				browserEgress?: unknown;
-				webSearch?: unknown;
-			} | null;
-			// Opt-in switch: an invalid value reads as off instead of failing
-			// the rest of the governance load closed.
-			const webSearch = WebSearchPolicySchema.safeParse(
-				organizationMetadata?.webSearch,
-			);
-			return {
-				budgets: resolveTediBudgets(decode(row?.budgets)),
-				organizationBrowserEgress: BrowserHostnamePolicySchema.optional().parse(
-					organizationMetadata?.browserEgress,
-				),
-				organizationWebSearch: webSearch.success ? webSearch.data : undefined,
-				poppyAgentEnabled: row?.poppyAgentEnabled === 1,
-				toolPolicy: ToolPolicySchema.parse(decode(row?.toolPolicy) ?? {}),
-			};
+			return normalizeParentTurnGovernance(row);
 		} catch (error) {
 			console.error(
 				`[isolate.governance] failed to load policy/budgets for ${tediId}; using fail-safe defaults`,
 				{ exception: serializeException(error) },
 			);
-			return failClosed;
+			return failClosedGovernance();
 		}
 	},
 	async getPlatformClient(
@@ -175,12 +129,7 @@ export const parentTurnIdentity = {
 	 */
 	async ensureIdentity(
 		this: RuntimeParentTurnsHost,
-		hints?: {
-			slug?: string;
-			tediId?: string;
-			orgId?: string;
-			authSubject?: string;
-		},
+		hints?: ParentTurnIdentityHints,
 	): Promise<void> {
 		const configGeneration = this.runtimeConfigCache.generation;
 		const hintSlug = identityValue(hints?.slug);
@@ -317,27 +266,9 @@ export const parentTurnIdentity = {
 	hintsFromHeaders(
 		this: RuntimeParentTurnsHost,
 		headers: Headers,
-	): {
-		slug?: string;
-		tediId?: string;
-		orgId?: string;
-		authSubject?: string;
-	} {
-		return {
-			slug: headers.get("X-Tedi-Slug") ?? undefined,
-			tediId: headers.get("X-Tedi-Id") ?? undefined,
-			orgId: headers.get("X-Tedi-Org-Id") ?? undefined,
-			// Set by `authenticateAcpUpgrade` in apps/tedi-runtime/src/index.ts
-			// for authenticated WS upgrades. Plumbed onto `state.authSubject`
-			// so rationale / audit records can attribute the verified owner.
-			authSubject: headers.get("X-Tedi-Auth-Subject") ?? undefined,
-		};
+	): ParentTurnIdentityHints {
+		return readIdentityHints(headers);
 	},
-	/**
-	 * Parent governance: model + system prompt + base tools.
-	 * MCP tools are per-turn (they need a freshly-bound runtime) so they're
-	 * added in `beforeTurn`.
-	 */
 	/**
 	 * Per-tedi AI Gateway attribution tags (`cf-aig-metadata`) for this DO's LLM
 	 * calls. Every paid call carries an explicit run, work-item/system purpose,
@@ -347,42 +278,13 @@ export const parentTurnIdentity = {
 	tediAigMetadata(
 		this: RuntimeParentTurnsHost,
 		source?: string,
-		correlation?: {
-			runId?: string;
-			sessionKey?: string;
-			workItemId?: string;
-			actingUserId?: string;
-		},
+		correlation?: TurnAttributionCorrelation,
 	): AigMetadata {
-		const purpose = source ?? inferenceSource(correlation?.sessionKey, "chat");
-		const candidateBinding = this.activeTurnBinding;
-		// Facets pass an immutable run id. Never borrow a mutable parent binding
-		// from another concurrent turn merely to fill its work-item field.
-		const binding =
-			correlation?.runId && candidateBinding?.runId === correlation.runId
-				? candidateBinding
-				: null;
-		const runId =
-			correlation?.runId ??
-			binding?.runId ??
-			`system:${this.state.tediId ?? "unknown"}:${purpose}`;
-		const sessionKey =
-			correlation?.sessionKey ?? binding?.sessionKey ?? `system:${purpose}`;
-		const workItemId =
-			correlation?.workItemId ?? binding?.workItemId ?? `system:${purpose}`;
-		return {
-			tediId: this.state.tediId,
-			orgId: this.state.orgId,
-			sessionKeyHash: hashAnalyticsLabel(sessionKey),
-			source: purpose,
-			attribution: encodeAiGatewayAttribution({
-				runId,
-				workItemId,
-			}),
-			// Admission-only: member caps follow the person who started the turn.
-			...(correlation?.actingUserId
-				? { actingUserId: correlation.actingUserId }
-				: {}),
-		};
+		return buildParentTurnAigMetadata(
+			this.state,
+			this.activeTurnBinding,
+			source,
+			correlation,
+		);
 	},
 };
