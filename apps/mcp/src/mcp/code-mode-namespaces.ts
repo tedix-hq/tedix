@@ -1,5 +1,8 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { parse, type Expression } from "acorn";
+import {
+	maskCodeModeLiterals,
+	readDiscoveryLiteralArgument,
+} from "./code-mode-literals";
 
 const CODEMODE_BUILTIN_GLOBALS = new Set([
 	"Array",
@@ -32,62 +35,6 @@ const JS_RESERVED_WORDS = new Set(
 );
 
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
-
-/**
- * The program with comments and string literals blanked out, plus the values
- * of its plain string literals. Template literals are blanked whole.
- */
-function maskCodeModeLiterals(
-	code: string,
-	preserveQuotes = false,
-): {
-	masked: string;
-	strings: string[];
-	dynamicTemplate: boolean;
-} {
-	let masked = "";
-	let dynamicTemplate = false;
-	const strings: string[] = [];
-	let index = 0;
-	while (index < code.length) {
-		const char = code[index]!;
-		const next = code[index + 1];
-		if (char === "/" && (next === "/" || next === "*")) {
-			const end =
-				next === "/"
-					? code.indexOf("\n", index)
-					: code.indexOf("*/", index + 2) + 2;
-			const stop = end <= index ? code.length : end;
-			masked += " ".repeat(stop - index);
-			index = stop;
-			continue;
-		}
-		if (char === '"' || char === "'" || char === "`") {
-			let cursor = index + 1;
-			let value = "";
-			while (cursor < code.length && code[cursor] !== char) {
-				if (code[cursor] === "\\") {
-					value += code[cursor + 1] ?? "";
-					cursor += 2;
-				} else {
-					value += code[cursor];
-					cursor++;
-				}
-			}
-			if (char !== "`") strings.push(value);
-			const stop = Math.min(cursor + 1, code.length);
-			if (char === "`" && value.includes("${")) dynamicTemplate = true;
-			masked += preserveQuotes
-				? char + " ".repeat(Math.max(0, stop - index - 2)) + char
-				: " ".repeat(stop - index);
-			index = stop;
-			continue;
-		}
-		masked += char;
-		index++;
-	}
-	return { masked, strings, dynamicTemplate };
-}
 
 /** Dynamic calls and namespace aliases cannot safely bound catalog hydration. */
 function hasOpaqueNamespaceCalls(
@@ -203,55 +150,6 @@ export function directlyCalledCodeModeNamespaces(code: string): Set<string> {
 	return namespaces;
 }
 
-/** Read constant syntax only; evaluating even one expression could run caller code. */
-function discoveryLiteralValue(node: Expression, depth = 0): unknown {
-	if (depth > 32) throw new Error("Discovery literal is too deeply nested");
-	if (node.type === "Literal") {
-		if (
-			node.value === null ||
-			["string", "number", "boolean"].includes(typeof node.value)
-		)
-			return node.value;
-	} else if (node.type === "ObjectExpression") {
-		const value: Record<string, unknown> = Object.create(null);
-		for (const property of node.properties) {
-			if (
-				property.type !== "Property" ||
-				property.kind !== "init" ||
-				property.computed ||
-				property.method ||
-				property.shorthand
-			)
-				throw new Error("Discovery property is not constant");
-			const key =
-				property.key.type === "Identifier"
-					? property.key.name
-					: property.key.type === "Literal" &&
-						  typeof property.key.value === "string"
-						? property.key.value
-						: null;
-			if (key === null || key === "__proto__" || Object.hasOwn(value, key))
-				throw new Error("Discovery property is ambiguous");
-			value[key] = discoveryLiteralValue(property.value, depth + 1);
-		}
-		return value;
-	} else if (node.type === "ArrayExpression") {
-		return node.elements.map((element) => {
-			if (!element || element.type === "SpreadElement")
-				throw new Error("Discovery array is not constant");
-			return discoveryLiteralValue(element, depth + 1);
-		});
-	} else if (
-		node.type === "UnaryExpression" &&
-		(node.operator === "-" || node.operator === "+") &&
-		node.argument.type === "Literal" &&
-		typeof node.argument.value === "number"
-	) {
-		return node.operator === "-" ? -node.argument.value : node.argument.value;
-	}
-	throw new Error("Discovery argument is not constant");
-}
-
 /**
  * Namespaces named by the program's `discover` calls, or null when any call
  * cannot be bounded statically. A program without discovery yields an empty set.
@@ -265,21 +163,8 @@ function literalDiscoveryNamespaces(
 	let match = callStart.exec(masked);
 	while (match !== null) {
 		const method = match[1];
-		const argument = balancedArgument(code, callStart.lastIndex);
-		if (argument === null) return null;
-		let input: unknown;
-		try {
-			const program = parse(`(${argument}\n)`, { ecmaVersion: "latest" });
-			const statement = program.body[0];
-			if (
-				program.body.length !== 1 ||
-				statement?.type !== "ExpressionStatement"
-			)
-				return null;
-			input = discoveryLiteralValue(statement.expression);
-		} catch {
-			return null;
-		}
+		const input = readDiscoveryLiteralArgument(code, callStart.lastIndex);
+		if (input === undefined) return null;
 		if (method === "search") {
 			const namespace = isRecord(input) ? input.namespace : undefined;
 			if (
@@ -312,24 +197,6 @@ function literalDiscoveryNamespaces(
 	const calls =
 		masked.match(/\bdiscover\s*\.\s*[A-Za-z_$][\w$]*\s*\(/g)?.length ?? 0;
 	return references === calls ? namespaces : null;
-}
-
-/** Text between an opening parenthesis (already consumed) and its match. */
-function balancedArgument(code: string, from: number): string | null {
-	let depth = 1;
-	let quote: string | null = null;
-	for (let index = from; index < code.length; index++) {
-		const char = code[index]!;
-		if (quote) {
-			if (char === "\\") index++;
-			else if (char === quote) quote = null;
-			continue;
-		}
-		if (char === '"' || char === "'" || char === "`") quote = char;
-		else if (char === "(") depth++;
-		else if (char === ")" && --depth === 0) return code.slice(from, index);
-	}
-	return null;
 }
 
 export function extractCodeModeProviderNamespacesFromCode(
