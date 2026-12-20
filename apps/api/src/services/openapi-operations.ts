@@ -6,12 +6,11 @@ import {
 import { type ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
-	type JsonObject,
-	derefSchema,
 	loosenExternalInputSchema,
 	normalizeBinaryInputSchemas,
 	normalizeOpenApiSchema,
 } from "./openapi-schema-normalize";
+import { derefSchema, type JsonObject } from "./openapi-schema-refs";
 
 type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
