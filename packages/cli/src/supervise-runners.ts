@@ -8,7 +8,7 @@ import {
 } from "./runner-policy-client";
 import { laneChildEnv } from "./lane-child-env";
 import { selfCommand } from "./shared";
-import { alive, configDir, supervisorLog } from "./supervise-drivers";
+import { alive, configDir, supervisorLog } from "./supervise-runtime";
 import { RunnerPredecessors } from "./supervise-runner-drain";
 import {
 	isPlannedRunnerRestart,

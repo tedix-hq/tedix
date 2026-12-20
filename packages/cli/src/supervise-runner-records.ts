@@ -15,7 +15,7 @@ import {
 } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
-import { alive, configDir } from "./supervise-drivers";
+import { alive, configDir } from "./supervise-runtime";
 
 /** The runner duty file `~/.tedix/supervisor-runners.json`, its lock, and the keys that name each dispatcher. */
 

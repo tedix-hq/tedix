@@ -1,6 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
 import {
-	appendFileSync,
 	closeSync,
 	existsSync,
 	fstatSync,
@@ -13,90 +12,22 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { join, sep } from "node:path";
+import { join } from "node:path";
 import { Database } from "bun:sqlite";
 import { agentTraits } from "./agent-traits";
 import { codexThreadPath } from "./codex-thread";
-import { peek, type DeliveryVia } from "./hooks/decision-capture-state";
-import { isoSeconds } from "./hooks/hook-io";
+import { peek } from "./hooks/decision-capture-state";
 import type { JsonObject } from "./hooks/hook-json";
 import { laneChildEnv } from "./lane-child-env";
-
-/**
- * True for a path in a folder macOS privacy protection (TCC) guards.
- * Whether the supervisor can read it depends on the user's access grant.
- */
-export function privacyProtected(
-	path: string,
-	home: string,
-	platform: NodeJS.Platform = process.platform,
-): boolean {
-	if (platform !== "darwin") return false;
-	return [
-		"Desktop",
-		"Documents",
-		"Downloads",
-		join("Library", "Mobile Documents"),
-	]
-		.map((folder) => join(home, folder))
-		.some((folder) => path === folder || path.startsWith(folder + sep));
-}
-
-/**
- * Probe access in a bounded child process: Bun can retry denied filesystem
- * reads indefinitely on macOS. Never reject a checkout solely by its folder.
- */
-export function protectedResumeReason(
-	cwd: string,
-	env: NodeJS.ProcessEnv,
-	platform: NodeJS.Platform = process.platform,
-): string | undefined {
-	if (!privacyProtected(cwd, env.HOME || homedir(), platform)) return undefined;
-	const access = spawnSync("/bin/ls", ["-A", cwd], {
-		stdio: "ignore",
-		timeout: 2000,
-		killSignal: "SIGKILL",
-	});
-	if (access.status === 0) return undefined;
-	return `not resumed headless: could not read ${cwd}; keep checkouts outside Documents, Desktop and Downloads`;
-}
+import {
+	resumeReceipt,
+	type LeadHost,
+	type ResumeDriver,
+} from "./supervise-delivery";
+import { protectedResumeReason } from "./supervise-privacy";
+import { alive, configDir, pause, supervisorLog } from "./supervise-runtime";
 
 const RESUME_CONFIRM_MS = 60_000;
-
-export type LeadHost =
-	| "claude-code"
-	| "codex"
-	| "cursor"
-	| "antigravity"
-	| "devin"
-	| "opencode";
-
-export interface LeadDelivery {
-	via?: DeliveryVia;
-	done?: Promise<boolean>;
-	reason?: string;
-	unconfirmed?: boolean;
-}
-
-/** All supervisor deliveries use the same lifecycle, independent of the CLI. */
-export interface LeadDriver {
-	open?(session: string): boolean | undefined;
-	deliver(
-		session: string,
-		message: string,
-		cwd: string,
-		deliveryKey?: string,
-	): Promise<LeadDelivery>;
-}
-
-interface ResumeResult {
-	started: boolean;
-	done: Promise<boolean>;
-}
-
-interface ResumeDriver {
-	resume(session: string, message: string, cwd: string): Promise<ResumeResult>;
-}
 
 /** The Codex operations the supervisor needs; tests replace them with fakes. */
 export interface CodexDriver {
@@ -125,29 +56,6 @@ export interface ClaudeDriver extends ResumeDriver {
 	 * window), false when none does, undefined when it cannot tell.
 	 */
 	open(session: string): boolean | undefined;
-}
-
-/** The one background service the Tedix CLI installs per user. */
-export const LAUNCH_AGENT_LABEL = "dev.tedix.supervisor";
-
-export const pause = (ms: number) =>
-	new Promise<void>((done) => setTimeout(done, ms));
-
-export function configDir(env: NodeJS.ProcessEnv): string {
-	return env.TEDIX_CONFIG_DIR || join(homedir(), ".tedix");
-}
-
-export function supervisorLog(env: NodeJS.ProcessEnv, line: string): void {
-	try {
-		const directory = configDir(env);
-		mkdirSync(directory, { recursive: true, mode: 0o700 });
-		const path = join(directory, "supervisor.log");
-		appendFileSync(path, `${isoSeconds(new Date(), true)} ${line}\n`, {
-			mode: 0o600,
-		});
-	} catch {
-		// Logging is best effort.
-	}
 }
 
 /** Real Codex CLI and queue store. */
@@ -328,45 +236,6 @@ export function claudeDriver(env: NodeJS.ProcessEnv): ClaudeDriver {
 	};
 }
 
-/** Native JSON streams and Devin's ATIF export both carry a session identifier. */
-export function resumeReceipt(text: string): {
-	sessions: string[];
-	failed: boolean;
-} {
-	let rows: JsonObject[];
-	try {
-		rows = [JSON.parse(text)];
-	} catch {
-		rows = text.split("\n").flatMap((line) => {
-			try {
-				return [JSON.parse(line)];
-			} catch {
-				return [];
-			}
-		});
-	}
-	return {
-		sessions: rows.flatMap((row) => {
-			if (!row || typeof row !== "object") return [];
-			const id =
-				row.conversation_id ??
-				row.result?.conversation_id ??
-				row.thread_id ??
-				row.session_id ??
-				row.sessionID ??
-				row.chat_id ??
-				row.chatId;
-			return typeof id === "string" ? [id] : [];
-		}),
-		failed: rows.some(
-			(row) =>
-				row?.type === "error" ||
-				row?.is_error === true ||
-				(row?.event === "result" && row?.result?.status !== "SUCCESS"),
-		),
-	};
-}
-
 export function resumeDriver(
 	host: LeadHost,
 	env: NodeJS.ProcessEnv,
@@ -439,31 +308,4 @@ export function resumeDriver(
 			return { started: false, done };
 		},
 	};
-}
-
-export function headlessLeadDriver(
-	driver: ResumeDriver,
-	open?: ClaudeDriver["open"],
-): LeadDriver {
-	return {
-		open,
-		async deliver(session, message, cwd) {
-			const run = await driver.resume(session, message, cwd);
-			return run.started
-				? { via: "supervisor_resume", done: run.done }
-				: {
-						reason:
-							"headless resume did not confirm this session; not delivered",
-					};
-		},
-	};
-}
-
-export function alive(pid: number): boolean {
-	try {
-		process.kill(pid, 0);
-		return true;
-	} catch (error) {
-		return (error as NodeJS.ErrnoException).code !== "ESRCH";
-	}
 }

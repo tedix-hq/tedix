@@ -18,7 +18,7 @@ import {
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { kernelProcessTable } from "./process-facts";
-import { configDir } from "./supervise-drivers";
+import { configDir } from "./supervise-runtime";
 import {
 	runnerKey,
 	runnerSchema,

@@ -9,7 +9,7 @@ import type { HeldReason, RetentionReport } from "./lane-retention-report";
 import { nextRetentionDeadline } from "./lane-retention-runs";
 import { runRetention } from "./lane-retention";
 import { measureStorage, quickStorage } from "./storage-blocks";
-import { supervisorLog } from "./supervise-drivers";
+import { supervisorLog } from "./supervise-runtime";
 
 export const storageUsage = `Show what Tedix uses on disk, or reclaim it now
 

@@ -17,7 +17,7 @@ import {
 	LAUNCH_AGENT_LABEL,
 	pause,
 	supervisorLog,
-} from "./supervise-drivers";
+} from "./supervise-runtime";
 
 /** One supervisor per user: a PID file, taken over when its owner is gone. */
 export function acquireLock(env: NodeJS.ProcessEnv): (() => void) | undefined {

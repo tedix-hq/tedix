@@ -8,13 +8,13 @@ import { AGENT_IDENTITY_ENV, IS_STANDALONE_BUILD } from "./shared";
 import { startRetention } from "./storage";
 import { HostAgent, HOST_AGENT_INTERVAL_MS, hostAgentRead } from "./host-agent";
 import { holdAwake } from "./supervise-awake";
+import { codexDriver } from "./supervise-drivers";
 import {
-	codexDriver,
 	configDir,
 	LAUNCH_AGENT_LABEL,
 	pause,
 	supervisorLog,
-} from "./supervise-drivers";
+} from "./supervise-runtime";
 import {
 	acquireLock,
 	install,

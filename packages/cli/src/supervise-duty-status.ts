@@ -8,7 +8,7 @@ import {
 } from "node:fs";
 import { basename, join } from "node:path";
 import { z } from "zod";
-import { configDir } from "./supervise-drivers";
+import { configDir } from "./supervise-runtime";
 
 export const DUTY_STATUS_FILE = "supervisor-duties-status.json";
 export const RUNNER_DISABLED_PROBLEM = "Runner disabled on this machine";

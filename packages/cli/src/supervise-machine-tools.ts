@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { laneChildEnv } from "./lane-child-env";
 import { machineToolsIdentity } from "./machine-tools-identity";
 import { selfCommand } from "./shared";
-import { configDir, supervisorLog } from "./supervise-drivers";
+import { configDir, supervisorLog } from "./supervise-runtime";
 import { readRunnerDuties, runnerKey } from "./supervise-runner-records";
 import {
 	capRunnerLog,

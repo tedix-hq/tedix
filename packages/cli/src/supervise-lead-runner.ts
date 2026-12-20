@@ -17,11 +17,9 @@ import { AgentRuntime } from "./agent-runtime";
 import { agentTraits } from "./agent-traits";
 import { runSessionTurn } from "./lane-session";
 import { laneChildEnv } from "./lane-child-env";
-import {
-	configDir,
-	protectedResumeReason,
-	resumeReceipt,
-} from "./supervise-drivers";
+import { resumeReceipt } from "./supervise-delivery";
+import { protectedResumeReason } from "./supervise-privacy";
+import { configDir } from "./supervise-runtime";
 import type { LeadRun } from "./supervise-lead-config";
 
 /** Wait for process exit, not just a session-start receipt, before falling back. */

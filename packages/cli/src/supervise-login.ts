@@ -5,7 +5,7 @@ import { credentialLockPath } from "./credential-lock";
 import { readWorkspaceCredentials } from "./credential-store";
 import { loginRecoveryKey } from "./login-recovery";
 import { beginFileLock } from "./local-file-lock";
-import { configDir, supervisorLog } from "./supervise-drivers";
+import { configDir, supervisorLog } from "./supervise-runtime";
 import { readRunnerDuties } from "./supervise-runner-records";
 
 function notifyLoginOwner(message: string): boolean {

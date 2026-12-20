@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { dispatcherCliVersion } from "./dispatcher-health-source";
 import { fileLockOwnerPid } from "./local-file-lock";
 import { CLI_VERSION } from "./shared";
-import { alive, configDir } from "./supervise-drivers";
+import { alive, configDir } from "./supervise-runtime";
 import {
 	readRunnerChildRecord,
 	runnerKey,

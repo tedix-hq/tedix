@@ -4,7 +4,7 @@ import {
 	SUPERVISOR_MACHINE_EVENT_KINDS,
 	type SupervisorMachineEvents,
 } from "@tedix/api-contract/schemas/dispatcher-health";
-import { configDir } from "./supervise-drivers";
+import { configDir } from "./supervise-runtime";
 import { logFilePath, tailLines } from "./supervise-logs";
 
 type Kind = (typeof SUPERVISOR_MACHINE_EVENT_KINDS)[number];

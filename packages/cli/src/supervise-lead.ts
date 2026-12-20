@@ -17,7 +17,7 @@ import {
 	supervisorDutyHealth,
 	supervisorTaskLaneId,
 } from "./dispatcher-health";
-import { alive, configDir, supervisorLog } from "./supervise-drivers";
+import { alive, configDir, supervisorLog } from "./supervise-runtime";
 import { leadConfigSchema, type LeadRun } from "./supervise-lead-config";
 import { leadRunner } from "./supervise-lead-runner";
 

@@ -6,7 +6,7 @@ import {
 	writeRunnerDuty,
 } from "./supervise-runner-records";
 import { runnerDutyFromServeOptions } from "./supervise-runner-process";
-import { LAUNCH_AGENT_LABEL } from "./supervise-drivers";
+import { LAUNCH_AGENT_LABEL } from "./supervise-runtime";
 
 /** True when the supervisor LaunchAgent is loaded; undefined off macOS. */
 export function supervisorLoaded(

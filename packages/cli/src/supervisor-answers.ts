@@ -25,11 +25,11 @@ import type { ReadJson } from "./hooks/cli-json-read";
 import { CLI_VERSION } from "./shared";
 import type { HostAgentDeps } from "./host-agent";
 import {
-	protectedResumeReason,
 	type LeadDelivery,
 	type LeadDriver,
 	type LeadHost,
-} from "./supervise-drivers";
+} from "./supervise-delivery";
+import { protectedResumeReason } from "./supervise-privacy";
 import {
 	answerAction,
 	type LocalSession,

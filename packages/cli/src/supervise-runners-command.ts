@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { dispatcherRestartSignal } from "./dispatcher-health-source";
 import { laneProcessIdentity } from "./lane-process-recovery";
-import { alive, configDir } from "./supervise-drivers";
+import { alive, configDir } from "./supervise-runtime";
 import {
 	dutyProblemText,
 	readAvailableDutyStatuses,

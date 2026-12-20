@@ -17,7 +17,7 @@ import {
 } from "./hooks/decision-capture-state";
 import { UUID } from "./hooks/hook-identifiers";
 import type { JsonObject } from "./hooks/hook-json";
-import { configDir } from "./supervise-drivers";
+import { configDir } from "./supervise-runtime";
 
 /** Questions expire after a day; nothing older is worth a read. */
 const QUESTION_MAX_AGE_MS = 24 * 60 * 60 * 1000;

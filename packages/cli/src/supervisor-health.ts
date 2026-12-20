@@ -8,7 +8,7 @@ import { machineAdmission } from "./scheduler-admission";
 import { reportedMachineToolsIdentity } from "./machine-tools-identity";
 import { retryRead } from "./read-retry";
 import type { HostAgentDeps } from "./host-agent";
-import { configDir } from "./supervise-drivers";
+import { configDir } from "./supervise-runtime";
 import { supervisorMachineEvents } from "./supervisor-machine-events";
 
 export const LIVE_HEALTH_INTERVAL_MS = 4_000;
