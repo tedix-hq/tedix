@@ -15,33 +15,18 @@ import {
 	requeueTediSubmissionInPlace,
 	type TediRequeueDeps,
 } from "./tedi-submission-requeue";
-import {
-	loadRuntimeSubmissionBridge,
-	loadKernelChildRunSummary,
-	loadTediHelpers,
-} from "./kernel-lazy";
+import { loadRuntimeSubmissionBridge, loadTediHelpers } from "./kernel-lazy";
 import type { RunReconcileHost } from "./kernel-run-reconcile";
 import type { KernelTurnWorkInput } from "../rpc/routers/kernel/turn-work-contracts";
 import { isCapacityDeferredDelegation } from "./delegation-deferral";
 
-/**
- * Don't sweep a submission until the normal settle path (turn-work completion + the run-reconcile at terminalization)
- * has had time to fire — the sweep is the missed-settle safety net, not the primary settler.
- */
-const STALE_SUBMISSION_RECONCILE_THRESHOLD_MS = 2 * 60_000;
-const STALE_SUBMISSION_RECONCILE_LIMIT = 50;
-/**
- * A submission in `reserved` status older than this was latched by Step A (the reserve CAS won) but the finalize Step B
- * never committed — the DO was evicted between the two steps. 30 s is generous enough that a live two-step settle is
- * never raced (A→B is sub-millisecond when the DO is alive) while still giving fast recovery.
- */
-const RESERVED_LATCH_SWEEP_MS = 30_000;
-/** Terminal tedi run-event kinds (a settle from the choke point). */
-const TERMINAL_TEDI_RUN_EVENT_KINDS = [
-	"run.completed",
-	"run.failed",
-	"run.canceled",
-] as const;
+import {
+	readTediRunStatus,
+	recoverParentFromChildStatus,
+	scanStaleRunningSubmissions,
+	sweepReservedSubmissionLatches,
+} from "./kernel-stale-submission-sweep";
+
 /**
  * A `tedi_message` run that emits no event for this long, with no terminal event,
  * is treated as crashed and terminalized. Deliberately generous — well beyond any
@@ -86,16 +71,10 @@ export async function reconcileStaleSubmissions(
 	try {
 		const submissionBridge = await loadRuntimeSubmissionBridge();
 		const nowMs = Date.now();
-		const olderThanIso = new Date(
-			nowMs - STALE_SUBMISSION_RECONCILE_THRESHOLD_MS,
-		).toISOString();
-		const stale = await (
-			await import("@tedix/db/queries/runtime-submissions/read-models")
-		).listStaleRunningSubmissions(
+		const stale = await scanStaleRunningSubmissions(
 			context.db,
 			organizationId,
-			olderThanIso,
-			STALE_SUBMISSION_RECONCILE_LIMIT,
+			nowMs,
 		);
 		let reconciled = 0;
 		let requeued = 0;
@@ -124,13 +103,14 @@ export async function reconcileStaleSubmissions(
 					const lastSignalRaw =
 						runRow.latestEventAt ?? runRow.updatedAt ?? submission.updatedAt;
 					const lastSignalMs = parseDbTimestampMs(lastSignalRaw);
-					const outcome = decideKernelSubmissionRecovery({
+					const recovery = {
 						runStatus: runRow.status,
 						abortRequestedAt: submission.abortRequestedAt,
 						lastSignalMs,
 						nowMs,
 						crashLeaseMs,
-					});
+					};
+					const outcome = decideKernelSubmissionRecovery(recovery);
 					if (!outcome) continue;
 					const conversationId =
 						submission.conversationId ?? runRow.conversationId;
@@ -153,77 +133,21 @@ export async function reconcileStaleSubmissions(
 							typeof childRunId === "string" &&
 							childRunId.length > 0
 						) {
-							try {
-								const { summary: childSummary, readAvailable } = await (
-									await loadKernelChildRunSummary()
-								).readSingleChildRunObservation(context, {
+							const childRecovery = await recoverParentFromChildStatus(
+								context,
+								submissionBridge,
+								{
 									organizationId,
-									tediId: delegatedTediId,
-									runId: childRunId,
-								});
-								if (!readAvailable && !submission.abortRequestedAt) continue;
-								// Native command waits publish real observations without completing the child. Recheck freshness under the same
-								// terminal/abort precedence before declaring its parent dead.
-								if (
-									decideKernelSubmissionRecovery({
-										runStatus: runRow.status,
-										abortRequestedAt: submission.abortRequestedAt,
-										lastSignalMs,
-										nowMs,
-										crashLeaseMs,
-										childRun: childSummary
-											? {
-													status: childSummary.childRunStatus,
-													latestEventAt: childSummary.childRunLatestEventAt,
-												}
-											: null,
-									}) === null
-								)
-									continue;
-								if (childSummary?.childRunStatus === "completed") {
-									// Child completed substantively — settle parent completed.
-									const now = new Date().toISOString();
-									const existingMetadata = runRow.metadata;
-									const patched = await (
-										await import("@tedix/db/queries/kernel-do-storage")
-									).transitionKernelRunForRecovery(context.db, {
-										id: submission.runId,
-										organizationId,
-										expectedStatus: runRow.status,
-										patch: {
-											status: "completed",
-											progressLabel: "Done",
-											progressDetail: null,
-											completedAt: now,
-											updatedAt: now,
-											metadata: {
-												...existingMetadata,
-												...childSummary,
-												source: "reconcileStaleSubmissions.crashSelfHeal",
-											},
-										},
-									});
-									if (!patched) continue;
-									await submissionBridge.settleKernelSubmission(context.db, {
-										runId: submission.runId,
-										organizationId,
-										conversationId,
-										outcome: "settled",
-										error: null,
-									});
-									reconciled += 1;
-									continue;
-								}
-							} catch (selfHealError) {
-								console.warn(
-									"[kernel] crash self-heal child re-check unavailable",
-									{
-										runId: submission.runId,
-										exception: safeExceptionTopology(selfHealError),
-									},
-								);
-								if (!submission.abortRequestedAt) continue;
-							}
+									runId: submission.runId,
+									conversationId,
+									delegatedTediId,
+									childRunId,
+									runRow,
+									recovery,
+								},
+							);
+							if (childRecovery === "settled") reconciled += 1;
+							if (childRecovery !== "proceed") continue;
 						}
 						// Pre-side-effect crash → re-drive instead of sealing failed. The inline kernel routing turn is wrap-or-lose on a
 						// deploy/DO eviction; if it crashed before deciding a route and before dispatching a delegation it did nothing
@@ -359,34 +283,17 @@ export async function reconcileStaleSubmissions(
 				// terminal event). Settle from a terminal event if one already exists (a missed fail-soft choke-point settle);
 				// otherwise use the run's own event stream as the liveness signal — if it stopped emitting past the crash lease,
 				// the turn died, so terminalize it. skill_workflow needs a skill-runtime poll — deferred.
-				const terminalEvent = await (
-					await import("@tedix/db/queries/kernel-runtime-events/tedi-reads")
-				)
-					.listTediRuntimeEvents(context.db, {
+				const { terminalEvent, latestEventAt } = await readTediRunStatus(
+					context.db,
+					{
 						organizationId,
 						tediId: submission.tediId,
 						runId: submission.runId,
-						kinds: [...TERMINAL_TEDI_RUN_EVENT_KINDS],
-						limit: 1,
-					})
-					.then((rows) => rows[0]?.kind ?? null);
+					},
+				);
 				// Liveness floor: max(latest event timestamp, submission.updatedAt) — the run is alive while either its event
 				// stream emits or its submission row advances (a just-requeued row bumps updatedAt while the latest event is still
 				// the pre-crash one; without the max it would look stale again on the very next pass and burn the budget).
-				let latestEventAt: string | null = null;
-				if (!terminalEvent) {
-					latestEventAt = await (
-						await import("@tedix/db/queries/kernel-runtime-events/tedi-reads")
-					)
-						.listTediRuntimeEvents(context.db, {
-							organizationId,
-							tediId: submission.tediId,
-							runId: submission.runId,
-							order: "desc",
-							limit: 1,
-						})
-						.then((rows) => rows[0]?.createdAt ?? null);
-				}
 				const decision = decideTediSubmissionRecovery({
 					terminalEventKind: terminalEvent,
 					// Phase-aware recovery: engage the journal phase + durable retry budget so a provably-pre-provider crash is
@@ -515,86 +422,12 @@ export async function reconcileStaleSubmissions(
 			}
 		}
 
-		// ── Reserved-latch sweep ────────────────────────────────────────────
-		// Step A of the two-step settle (reserve CAS) can win while Step B
-		// (finalize) never commits — the DO is evicted between the two steps.
-		// The row sits `reserved` with `metadata.reservedOutcome` recording the
-		// intended terminal status. Re-drive Step B for any reserved row older
-		// than RESERVED_LATCH_SWEEP_MS; `settleSubmission` internally handles
-		// the re-drive path (CAS on `status='reserved'`), so this is exactly-once.
-		const reservedOlderThan = new Date(
-			nowMs - RESERVED_LATCH_SWEEP_MS,
-		).toISOString();
-		let reservedSwept = 0;
-		try {
-			const reservedRows = await (
-				await import("@tedix/db/queries/runtime-submissions/read-models")
-			).listPendingReservedSubmissions(
-				context.db,
-				organizationId,
-				reservedOlderThan,
-				STALE_SUBMISSION_RECONCILE_LIMIT,
-			);
-			for (const row of reservedRows) {
-				if (!row.runId) continue;
-				// Read the intended outcome from the metadata stamp written by Step A. Fall back to "failed" for a reserved row
-				// that has no recorded outcome (corrupt latch — fail-closed).
-				const reservedOutcome = (row.metadata as Record<string, unknown> | null)
-					?.reservedOutcome;
-				const outcome: import("@tedix/db/queries/runtime-submissions/settlement").SubmissionSettleOutcome =
-					reservedOutcome === "settled" ||
-					reservedOutcome === "failed" ||
-					reservedOutcome === "canceled"
-						? (reservedOutcome as import("@tedix/db/queries/runtime-submissions/settlement").SubmissionSettleOutcome)
-						: "failed";
-				try {
-					if (row.subjectKind === "kernel") {
-						const conversationId =
-							row.conversationId ??
-							(
-								await (
-									await import("@tedix/db/queries/kernel-do-storage")
-								).getKernelRunForRecovery(context.db, {
-									id: row.runId,
-									organizationId,
-								})
-							)?.conversationId;
-						await submissionBridge.settleKernelSubmission(context.db, {
-							runId: row.runId,
-							organizationId,
-							conversationId: conversationId ?? "",
-							outcome,
-							error:
-								outcome === "failed"
-									? "reserved latch sweep — finalize step never committed"
-									: null,
-						});
-					} else {
-						// tedi subject (tedi_message or skill_workflow)
-						await submissionBridge.settleTediSubmission(context.db, {
-							runId: row.runId,
-							organizationId,
-							outcome,
-							error:
-								outcome === "failed"
-									? "reserved latch sweep — finalize step never committed"
-									: null,
-						});
-					}
-					reservedSwept += 1;
-				} catch (rowError) {
-					console.warn("[kernel] reserved-latch sweep error for run", {
-						runId: row.runId,
-						exception: safeExceptionTopology(rowError),
-					});
-				}
-			}
-		} catch (reservedSweepError) {
-			console.warn(
-				"[kernel] reserved-latch sweep failed",
-				kernelErrorMessage(reservedSweepError),
-			);
-		}
+		const reservedSwept = await sweepReservedSubmissionLatches(
+			context,
+			submissionBridge,
+			organizationId,
+			nowMs,
+		);
 
 		// Visibility into the self-heal: how many orphaned submissions this pass
 		// reconciled (and how many stale rows it scanned). Silent on a no-op pass.
