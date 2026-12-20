@@ -1,54 +1,33 @@
-import {
-	DECISION_AUTHORITY_ACTOR_TYPES,
-	ENTRUSTMENT_LEVELS,
-	ENTRUSTMENT_STATUSES,
-} from "@tedix/api-contract/schemas/earned-delegation";
 import type { DelegationAuthorityEnvelope } from "@tedix/api-contract/schemas/kernel-delegation";
-import { TEDI_CAREER_STAGES } from "@tedix/api-contract/schemas/tedi-career-stage";
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 import type { ActiveDelegationEntrustmentProjection } from "@tedix/db/queries/earned-delegation/entrustment-projections";
 import type { TediEntrustmentRow } from "@tedix/db/schema/earned-delegation-authority";
 import type { TediRoleAssignmentRow } from "@tedix/db/schema/earned-delegation-roles";
 import type { DoSqlRunner } from "./brain-bridge-do";
+import {
+	assertEntitlement,
+	assertEntitlementEpoch,
+	assertMatchingSnapshot,
+	assertOwner,
+	type Change,
+	type DelegationStateSnapshot,
+	deny,
+	type Owner,
+	type PrivateRecord,
+	type RowsByKind,
+	validateChange,
+	validateDecisionChanges,
+	validateRecord,
+	validateSnapshotRevision,
+} from "./delegation-state-validation";
 import type { SessionObjectiveAccess } from "./session-objective-store-do";
 
-type Owner = Pick<SessionObjectiveAccess, "orgId" | "tediId">;
+export {
+	DelegationStateDeniedError,
+	type DelegationStateSnapshot,
+} from "./delegation-state-validation";
+
 type Storage = DoSqlRunner & Pick<DurableObjectStorage, "transactionSync">;
-
-type RowsByKind = { role: TediRoleAssignmentRow; grant: TediEntrustmentRow };
-type PrivateRecord =
-	| { kind: "role"; row: RowsByKind["role"] }
-	| { kind: "grant"; row: RowsByKind["grant"] };
-type Change = PrivateRecord & { expectedRevision: number | null };
-
-export interface DelegationStateSnapshot {
-	owner: Owner;
-	entitlementEpoch: number;
-	revision: number;
-	roles: TediRoleAssignmentRow[];
-	grants: TediEntrustmentRow[];
-}
-
-type Denial =
-	| "wrong_owner"
-	| "stale_entitlement"
-	| "expired_entitlement"
-	| "invalid_entitlement"
-	| "operation_conflict"
-	| "revision_conflict"
-	| "invalid_transition"
-	| "restore_conflict";
-
-export class DelegationStateDeniedError extends Error {
-	constructor(readonly code: Denial) {
-		super(`Private delegation state access denied: ${code}`);
-		this.name = "DelegationStateDeniedError";
-	}
-}
-
-function deny(code: Denial): never {
-	throw new DelegationStateDeniedError(code);
-}
 
 /**
  * Owner-local storage for private role assignments and earned grants. The
@@ -81,7 +60,7 @@ export class DoDelegationStateStore {
 			const [bound] = storage.sql<{ org_id: string; tedi_id: string }>`
 				SELECT org_id, tedi_id FROM agent_delegation_owner WHERE id = 1
 			`;
-			this.assertOwner({ orgId: bound!.org_id, tediId: bound!.tedi_id });
+			assertOwner(this.owner, { orgId: bound!.org_id, tediId: bound!.tedi_id });
 			storage.sql`
 				CREATE TABLE IF NOT EXISTS agent_delegation_records (
 					kind TEXT NOT NULL CHECK (kind IN ('role', 'grant')),
@@ -108,22 +87,11 @@ export class DoDelegationStateStore {
 		});
 	}
 
-	private assertOwner(owner: Owner): void {
-		if (owner.orgId !== this.owner.orgId || owner.tediId !== this.owner.tediId)
-			deny("wrong_owner");
-	}
-
 	/** Persist the admission floor before opening a rollbackable state transaction. */
 	private admit(access: SessionObjectiveAccess, now: number): void {
-		this.assertOwner(access);
+		assertOwner(this.owner, access);
 		const { entitlementEpoch, entitlementExpiresAt } = access;
-		if (
-			!Number.isSafeInteger(entitlementEpoch) ||
-			entitlementEpoch < 0 ||
-			!Number.isSafeInteger(entitlementExpiresAt)
-		)
-			deny("invalid_entitlement");
-		if (entitlementExpiresAt <= now) deny("expired_entitlement");
+		assertEntitlement(entitlementEpoch, entitlementExpiresAt, now);
 		const [owner] = this.storage.sql<{ entitlement_epoch: number }>`
 			SELECT entitlement_epoch FROM agent_delegation_owner WHERE id = 1
 		`;
@@ -141,8 +109,8 @@ export class DoDelegationStateStore {
 
 	/** Called by the trusted owner control path when it invalidates admission. */
 	raiseEntitlementFloor(owner: Owner, epoch: number): void {
-		this.assertOwner(owner);
-		if (!Number.isSafeInteger(epoch) || epoch < 0) deny("invalid_entitlement");
+		assertOwner(this.owner, owner);
+		assertEntitlementEpoch(epoch);
 		this.setFloor(epoch);
 	}
 
@@ -236,31 +204,8 @@ export class DoDelegationStateStore {
 
 	private write(record: PrivateRecord): void {
 		const { row } = record;
-		this.assertOwner({ orgId: row.organizationId, tediId: row.tediId });
-		if (!Number.isSafeInteger(row.revision) || row.revision < 1)
-			deny("invalid_transition");
-		if (record.kind === "role") {
-			const role = record.row;
-			if (
-				!TEDI_CAREER_STAGES.includes(role.careerStage) ||
-				(role.status !== "active" && role.status !== "ended") ||
-				(role.status === "active") !== (role.endedAt === null) ||
-				(role.careerStage !== "shadow" &&
-					(!role.lastDecisionId || !role.evidenceSnapshotHash))
-			)
-				deny("invalid_transition");
-		} else {
-			const grant = record.row;
-			if (
-				!ENTRUSTMENT_LEVELS.includes(grant.level) ||
-				!ENTRUSTMENT_STATUSES.includes(grant.status) ||
-				!DECISION_AUTHORITY_ACTOR_TYPES.includes(grant.grantedByType) ||
-				!grant.lastDecisionId ||
-				!Number.isSafeInteger(grant.activityVersion) ||
-				grant.activityVersion < 1
-			)
-				deny("invalid_transition");
-		}
+		assertOwner(this.owner, { orgId: row.organizationId, tediId: row.tediId });
+		validateRecord(record);
 		const recordKey =
 			record.kind === "role"
 				? stableStringify([record.row.roleKey, record.row.assignedAt])
@@ -315,48 +260,16 @@ export class DoDelegationStateStore {
 				if (prior.fingerprint !== fingerprint) deny("operation_conflict");
 				return { replayed: true };
 			}
-			if (
-				changes.length === 0 ||
-				(decisionId === null &&
-					(changes.length !== 1 ||
-						changes[0]?.kind !== "role" ||
-						changes[0].row.status !== "active" ||
-						changes[0].row.careerStage !== "shadow" ||
-						changes[0].expectedRevision !== null))
-			)
-				deny("invalid_transition");
+			validateDecisionChanges(decisionId, changes);
 
 			for (const change of changes) {
-				const { kind, row, expectedRevision } = change;
-				this.assertOwner({ orgId: row.organizationId, tediId: row.tediId });
+				const { kind, row } = change;
+				assertOwner(this.owner, {
+					orgId: row.organizationId,
+					tediId: row.tediId,
+				});
 				const old = this.readRecord(kind, row.id);
-				if (
-					(old?.revision ?? null) !== expectedRevision ||
-					row.revision !== (expectedRevision ?? 0) + 1
-				)
-					deny("revision_conflict");
-				if (
-					row.lastDecisionId !== decisionId ||
-					old?.lastDecisionId === decisionId
-				)
-					deny("invalid_transition");
-				if (
-					kind === "role" &&
-					old &&
-					"roleKey" in old &&
-					(old.status === "ended" ||
-						old.roleKey !== change.row.roleKey ||
-						old.assignedAt !== change.row.assignedAt)
-				)
-					deny("invalid_transition");
-				if (
-					kind === "grant" &&
-					old &&
-					"activityId" in old &&
-					(old.activityId !== change.row.activityId ||
-						old.roleAssignmentId !== change.row.roleAssignmentId)
-				)
-					deny("invalid_transition");
+				validateChange(change, old, decisionId);
 				this.storage.sql`
 					DELETE FROM agent_delegation_records WHERE kind = ${kind} AND id = ${row.id}
 				`;
@@ -388,27 +301,15 @@ export class DoDelegationStateStore {
 	): void {
 		this.admit(access, now);
 		this.storage.transactionSync(() => {
-			this.assertOwner(snapshot.owner);
-			if (
-				snapshot.entitlementEpoch !== access.entitlementEpoch ||
-				snapshot.revision !== currentRevision ||
-				!Number.isSafeInteger(currentRevision) ||
-				currentRevision < 0
-			)
-				deny("restore_conflict");
+			assertOwner(this.owner, snapshot.owner);
+			validateSnapshotRevision(
+				snapshot,
+				access.entitlementEpoch,
+				currentRevision,
+			);
 			if (this.stateRevision() !== null) {
 				const current = this.readSnapshot(access.entitlementEpoch);
-				const byId = (a: { id: string }, b: { id: string }) =>
-					a.id === b.id ? 0 : a.id < b.id ? -1 : 1;
-				if (
-					stableStringify(current) !==
-					stableStringify({
-						...snapshot,
-						roles: [...snapshot.roles].sort(byId),
-						grants: [...snapshot.grants].sort(byId),
-					})
-				)
-					deny("restore_conflict");
+				assertMatchingSnapshot(current, snapshot);
 				return;
 			}
 			for (const row of snapshot.roles) this.write({ kind: "role", row });
