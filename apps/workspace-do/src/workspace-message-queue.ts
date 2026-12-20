@@ -5,7 +5,7 @@ import type {
 	WorkspaceUserMessage,
 } from "./attachments";
 import type { SqlEventLedger } from "./event-ledger";
-import type { ActorKind, TurnRequest, WorkspaceScope } from "./env";
+import type { TurnRequest, WorkspaceScope } from "./env";
 import type { WorkspaceSession } from "./session-access";
 import { workspaceLog, type WorkspaceLogFields } from "./log";
 import type { WorkspaceStorage } from "./runtime";
@@ -13,6 +13,16 @@ import type { AddedMessage } from "./turn-loop";
 import type { ClientFrame } from "./wire-client-frames";
 import type { WireEventBody } from "./wire-events";
 import type { WorkspaceDoHost } from "./workspace-do-host";
+import {
+	createQueuedMessageRow,
+	editQueuedRequest,
+	formatDecisionNotes,
+	queuedChangeEvent,
+	readQueuedRequest,
+	type QueueMessageInput,
+} from "./workspace-message-queue-rows";
+
+export { queuedReceipt } from "./workspace-message-queue-rows";
 
 /** What a queued message needs to start a turn of its own. */
 export interface QueuedRequest {
@@ -41,16 +51,6 @@ export interface DecisionNote {
 	text: string;
 	/** What the chat shows, e.g. "Approved the requested action." */
 	displayText: string;
-}
-
-/** What `sendTurn` answers for a message held for the working turn. */
-export function queuedReceipt(message: QueuedMessageRow) {
-	return {
-		turnId: message.turn_id,
-		conversationId: message.conversation_id,
-		seq: message.seq,
-		queued: true as const,
-	};
 }
 
 interface Host {
@@ -86,25 +86,9 @@ export function createWorkspaceMessageQueue(host: Host) {
 		working: TurnRow,
 		messageId: string,
 		now: string,
-		message: {
-			actorId: string;
-			actorKind: ActorKind;
-			modelText: string;
-			request: QueuedRequest;
-		},
+		message: QueueMessageInput,
 	): QueuedMessageRow {
-		const row: QueuedMessageRow = {
-			message_id: messageId,
-			conversation_id: working.conversation_id,
-			at: now,
-			status: "queued",
-			turn_id: working.turn_id,
-			seq: 0,
-			actor_id: message.actorId,
-			actor_kind: message.actorKind,
-			model_text: message.modelText,
-			request: JSON.stringify(message.request),
-		};
+		const row = createQueuedMessageRow(working, messageId, now, message);
 		// The row comes first: the activity feed names the sender from it.
 		host.store.run(
 			"INSERT OR REPLACE INTO queued_messages (message_id, conversation_id, at, status, turn_id, seq, actor_id, actor_kind, model_text, request) VALUES (?, ?, ?, 'queued', ?, 0, ?, ?, ?, ?)",
@@ -146,7 +130,7 @@ export function createWorkspaceMessageQueue(host: Host) {
 			type: "message.returned",
 			turnId: message.turn_id,
 			messageId: message.message_id,
-			...(JSON.parse(message.request) as QueuedRequest).shown,
+			...readQueuedRequest(message).shown,
 		});
 	}
 
@@ -155,16 +139,10 @@ export function createWorkspaceMessageQueue(host: Host) {
 		request: QueuedRequest,
 		status: "queued" | "next" | "editing",
 	) {
-		host.events.append(message.conversation_id, {
-			type: "message.queue_updated",
-			turnId: message.turn_id,
-			messageId: message.message_id,
-			queuedAt: message.at,
-			queuedSeq: message.seq,
-			next: status === "next",
-			...(status === "editing" ? { editing: true } : {}),
-			...request.shown,
-		});
+		host.events.append(
+			message.conversation_id,
+			queuedChangeEvent(message, request, status),
+		);
 	}
 
 	function changeQueuedMessage(
@@ -211,7 +189,7 @@ export function createWorkspaceMessageQueue(host: Host) {
 						status,
 						message.message_id,
 					);
-					publishQueuedChange(message, JSON.parse(message.request), status);
+					publishQueuedChange(message, readQueuedRequest(message), status);
 					return status === "queued";
 				}
 				case "edit":
@@ -220,16 +198,7 @@ export function createWorkspaceMessageQueue(host: Host) {
 					if (!text) throw new Error("A message needs text");
 					if (!text.isWellFormed())
 						throw new Error("The edited text has an incomplete character");
-					const request = JSON.parse(message.request) as QueuedRequest;
-					let modelText = message.model_text;
-					if (text !== (request.shown.displayText ?? request.shown.text)) {
-						modelText =
-							text + modelText.slice(request.input.text.trim().length);
-						request.input.text = text;
-						request.shown.text = text;
-						delete request.displayText;
-						delete request.shown.displayText;
-					}
+					const { request, modelText } = editQueuedRequest(message, text);
 					const status = message.status === "next" ? "next" : "queued";
 					host.store.run(
 						"UPDATE queued_messages SET status = ?, model_text = ?, request = ? WHERE message_id = ?",
@@ -266,7 +235,7 @@ export function createWorkspaceMessageQueue(host: Host) {
 						);
 						publishQueuedChange(
 							previous,
-							JSON.parse(previous.request),
+							readQueuedRequest(previous),
 							"queued",
 						);
 					}
@@ -274,7 +243,7 @@ export function createWorkspaceMessageQueue(host: Host) {
 						"UPDATE queued_messages SET status = 'next' WHERE message_id = ?",
 						message.message_id,
 					);
-					publishQueuedChange(message, JSON.parse(message.request), "next");
+					publishQueuedChange(message, readQueuedRequest(message), "next");
 					return false;
 				}
 				default:
@@ -297,7 +266,7 @@ export function createWorkspaceMessageQueue(host: Host) {
 		if (!turn || turn.status !== "running") return [];
 		const taken: AddedMessage[] = [];
 		for (const message of queuedMessages(turn.conversation_id)) {
-			const request = JSON.parse(message.request) as QueuedRequest;
+			const request = readQueuedRequest(message);
 			// A model pick must reach its own admission, not join another model's
 			// context. Local defaults also need their own runner turn.
 			if (
@@ -362,7 +331,7 @@ export function createWorkspaceMessageQueue(host: Host) {
 		if (host.runningTurnIn(conversationId)) return false;
 		const [next] = queuedMessages(conversationId);
 		if (!next) return false;
-		const request = JSON.parse(next.request) as QueuedRequest;
+		const request = readQueuedRequest(next);
 		host.store.run(
 			"UPDATE queued_messages SET status = 'started' WHERE message_id = ?",
 			next.message_id,
@@ -433,22 +402,21 @@ export function createWorkspaceMessageQueue(host: Host) {
 		conversationId: string,
 		notes: DecisionNote[],
 	) {
-		const last = notes.at(-1)!;
+		const { actorId, text, displayText, tediId, originTurnIds } =
+			formatDecisionNotes(notes);
 		const turnId = crypto.randomUUID();
-		host.store.put(`create-origins:${turnId}`, [
-			...new Set(notes.flatMap((note) => note.originTurnIds ?? [])),
-		]);
+		host.store.put(`create-origins:${turnId}`, originTurnIds);
 		return host.sendTurn(
 			scope,
 			{
 				turnId,
 				conversationId,
-				actorId: last.by,
+				actorId,
 				actorKind: "user",
-				text: notes.map((note) => note.text).join("\n"),
-				...(notes[0]?.tediId ? { tediId: notes[0].tediId } : {}),
+				text,
+				...(tediId ? { tediId } : {}),
 			},
-			notes.map((note) => note.displayText).join(" "),
+			displayText,
 		);
 	}
 	return {
