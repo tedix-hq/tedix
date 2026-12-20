@@ -66,10 +66,10 @@ export async function resolveExternalAgentSessionAuth(
 		{
 			apiUrl: "https://api",
 			fetch: serviceBindingFetch(env.API_SERVICE),
-			headers: {
-				"X-Service-Binding": "true",
-				"X-Tedix-Org-Id": identity.organizationId,
-			},
+			// The API binds the credential, principal and session to the
+			// organization in the input. A routing header would make generic
+			// service authentication resolve that same organization first.
+			headers: { "X-Service-Binding": "true" },
 		},
 	);
 	if (

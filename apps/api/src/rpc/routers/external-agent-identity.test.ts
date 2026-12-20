@@ -207,12 +207,11 @@ describe("external-agent review API identity", () => {
 			"https://api.internal/rpc/externalAgentIdentity/resolveSessionAuth",
 			{ method: "POST", headers: { "X-Service-Binding": "true" } },
 		);
-		const client = rpc({
-			...createContext(request, {
+		const client = rpc(
+			createContext(request, {
 				DB: { withSession },
 			} as unknown as CloudflareEnv),
-			organizationId: ORG,
-		});
+		);
 		const params = { ...subject, clientRecordId: "subject-client" };
 		try {
 			await expect(client.resolveSessionAuth(params)).resolves.toMatchObject({
@@ -235,13 +234,19 @@ describe("external-agent review API identity", () => {
 					includeTenantPolicyPresence: true,
 				}),
 			).resolves.toMatchObject({ tenantPolicyFenced: true });
+			await expect(
+				client.resolveSessionAuth({
+					...params,
+					organizationId: "00000000-0000-4000-8000-000000000099",
+				}),
+			).rejects.toMatchObject({ code: "NOT_FOUND" });
 			sqlite.exec(
 				"UPDATE external_agent_mcp_credentials SET status = 'revoked', revoked_at = '2026-07-20T00:02:00.000Z'",
 			);
 			await expect(client.resolveSessionAuth(params)).rejects.toMatchObject({
 				code: "NOT_FOUND",
 			});
-			expect(withSession).toHaveBeenCalledTimes(5);
+			expect(withSession).toHaveBeenCalledTimes(6);
 		} finally {
 			replicaSqlite.close();
 		}

@@ -631,6 +631,11 @@ describe("resolveFreshExternalAgentAihAuthority", () => {
 					},
 				});
 			}
+			expect(request.headers.get("X-Service-Binding")).toBe("true");
+			expect(request.headers.has("X-Tedix-Org-Id")).toBe(false);
+			expect(await request.json()).toMatchObject({
+				json: { organizationId: identity.organizationId },
+			});
 			if (!sessionActive) return new Response(null, { status: 404 });
 			return Response.json({
 				json: {
