@@ -1,7 +1,5 @@
-import { expect, it } from "vite-plus/test";
-import { createDbClient } from "../../client";
-import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
+import { expect, it, onTestFinished } from "vite-plus/test";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	countTriageQueues,
 	declineProposedWorkItem,
@@ -15,8 +13,17 @@ const NOW = "2026-11-15T12:00:00.000Z";
 const LATER = "2026-11-16T12:00:00.000Z";
 const actor = { type: "user" as const, id: "fictional-owner" };
 
-function fixture() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
+async function fixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.query(
+		"INSERT INTO organizations (id,name,slug) VALUES ($1,'Primary','primary'), ('org-other','Other','other')",
+		[ORG],
+	);
+	await engine.query(
+		"INSERT INTO projects (id,org_id,key,name,created_at) VALUES ('project-a',$1,'A','Project A',$2)",
+		[ORG, NOW],
+	);
 	const seed = (
 		id: string,
 		options: {
@@ -27,11 +34,9 @@ function fixture() {
 			createdAt?: string;
 		} = {},
 	) =>
-		sqlite
-			.prepare(
-				"INSERT INTO work_items(id,org_id,title,disposition,priority_level,project_id,created_at,admission_spec_revision) VALUES(?,?,?,?,?,?,?,'test')",
-			)
-			.run(
+		engine.query(
+			"INSERT INTO work_items(id,org_id,title,disposition,priority_level,project_id,created_at,admission_spec_revision) VALUES($1,$2,$3,$4,$5,$6,$7,'test')",
+			[
 				id,
 				options.org ?? ORG,
 				id,
@@ -39,18 +44,24 @@ function fixture() {
 				options.priority ?? "normal",
 				options.projectId ?? null,
 				options.createdAt ?? "2026-11-01T00:00:00.000Z",
-			);
-	const row = (id: string) =>
-		sqlite
-			.prepare("SELECT disposition, metadata FROM work_items WHERE id=?")
-			.get(id) as { disposition: string; metadata: string | null };
-	return { sqlite, db: createDbClient(createD1Facade(sqlite)), seed, row };
+			],
+		);
+	const row = async (id: string) => {
+		const {
+			rows: [found],
+		} = await engine.query<{ disposition: string; metadata: unknown }>(
+			"SELECT disposition, metadata FROM work_items WHERE id=$1",
+			[id],
+		);
+		return found;
+	};
+	return { engine, db, seed, row };
 }
 
 it("declines only a proposal, and only with a reason", async () => {
-	const { sqlite, db, seed, row } = fixture();
-	seed("ask");
-	seed("running", { disposition: "accepted" });
+	const { engine, db, seed, row } = await fixture();
+	await seed("ask");
+	await seed("running", { disposition: "accepted" });
 	const base = { orgId: ORG, actor, at: NOW };
 	await expect(
 		declineProposedWorkItem(db, { ...base, workItemId: "ask", reason: "  " }),
@@ -62,7 +73,7 @@ it("declines only a proposal, and only with a reason", async () => {
 			reason: "Not now",
 		}),
 	).rejects.toThrow(/Only proposed work/);
-	expect(row("running").disposition).toBe("accepted");
+	expect((await row("running"))?.disposition).toBe("accepted");
 	const declined = await declineProposedWorkItem(db, {
 		...base,
 		workItemId: "ask",
@@ -73,15 +84,14 @@ it("declines only a proposal, and only with a reason", async () => {
 		cancelledAt: NOW,
 	});
 	expect(
-		sqlite
-			.prepare(
+		(
+			await engine.query(
 				"SELECT event_type, payload FROM work_events WHERE work_item_id='ask'",
 			)
-			.all()
-			.map((event) => ({
-				type: event.event_type,
-				payload: JSON.parse(String(event.payload)),
-			})),
+		).rows.map((event) => ({
+			type: event.event_type,
+			payload: event.payload,
+		})),
 	).toMatchObject([
 		{
 			type: "work.cancelled",
@@ -91,12 +101,12 @@ it("declines only a proposal, and only with a reason", async () => {
 });
 
 it("marks a duplicate by recording the relation and cancelling together", async () => {
-	const { sqlite, db, seed, row } = fixture();
-	seed("original", { disposition: "accepted" });
-	seed("copy");
-	seed("gone", { disposition: "cancelled" });
-	seed("finished", { disposition: "completed" });
-	seed("foreign", { org: "org-other" });
+	const { engine, db, seed, row } = await fixture();
+	await seed("original", { disposition: "accepted" });
+	await seed("copy");
+	await seed("gone", { disposition: "cancelled" });
+	await seed("finished", { disposition: "completed" });
+	await seed("foreign", { org: "org-other" });
 	const base = { orgId: ORG, actor, at: NOW, relationId: "relation-1" };
 	await expect(
 		markWorkItemDuplicate(db, {
@@ -119,7 +129,7 @@ it("marks a duplicate by recording the relation and cancelling together", async 
 			duplicateOfWorkItemId: "gone",
 		}),
 	).rejects.toMatchObject({ code: "INVALID_INPUT" });
-	expect(row("copy").disposition).toBe("proposed");
+	expect((await row("copy"))?.disposition).toBe("proposed");
 	// An accepted item is not in triage: nothing is cancelled or related.
 	await expect(
 		markWorkItemDuplicate(db, {
@@ -129,7 +139,8 @@ it("marks a duplicate by recording the relation and cancelling together", async 
 		}),
 	).rejects.toThrow(/Only proposed work/);
 	expect(
-		sqlite.prepare("SELECT count(*) AS n FROM work_item_relations").get()?.n,
+		(await engine.query("SELECT count(*)::int AS n FROM work_item_relations"))
+			.rows[0]?.n,
 	).toBe(0);
 	const cancelled = await markWorkItemDuplicate(db, {
 		...base,
@@ -137,13 +148,13 @@ it("marks a duplicate by recording the relation and cancelling together", async 
 		duplicateOfWorkItemId: "original",
 	});
 	expect(cancelled.disposition).toBe("cancelled");
-	expect(row("original").disposition).toBe("accepted");
+	expect((await row("original"))?.disposition).toBe("accepted");
 	expect(
-		sqlite
-			.prepare(
+		(
+			await engine.query(
 				"SELECT id, org_id, from_work_item_id, to_work_item_id, relation_type FROM work_item_relations",
 			)
-			.all(),
+		).rows,
 	).toEqual([
 		{
 			id: "relation-1",
@@ -154,13 +165,11 @@ it("marks a duplicate by recording the relation and cancelling together", async 
 		},
 	]);
 	expect(
-		JSON.parse(
-			String(
-				sqlite
-					.prepare("SELECT payload FROM work_events WHERE work_item_id='copy'")
-					.get()?.payload,
-			),
-		),
+		(
+			await engine.query(
+				"SELECT payload FROM work_events WHERE work_item_id='copy'",
+			)
+		).rows[0]?.payload,
 	).toMatchObject({
 		triageExit: "duplicate",
 		duplicateOfWorkItemId: "original",
@@ -168,9 +177,9 @@ it("marks a duplicate by recording the relation and cancelling together", async 
 });
 
 it("snoozes a proposal out of its queue until the wake time, and wakes it early", async () => {
-	const { sqlite, db, seed, row } = fixture();
-	seed("later");
-	seed("running", { disposition: "accepted" });
+	const { engine, db, seed, row } = await fixture();
+	await seed("later");
+	await seed("running", { disposition: "accepted" });
 	const base = { orgId: ORG, actor, at: NOW };
 	await expect(
 		snoozeProposedWorkItem(db, {
@@ -220,34 +229,33 @@ it("snoozes a proposal out of its queue until the wake time, and wakes it early"
 		workItemId: "later",
 		until: null,
 	});
-	expect(JSON.parse(String(row("later").metadata))).toEqual({});
+	expect((await row("later"))?.metadata).toEqual({});
 	expect((await queue(NOW)).total).toBe(1);
 	expect(
-		sqlite
-			.prepare(
+		(
+			await engine.query(
 				"SELECT event_type FROM work_events WHERE work_item_id='later' ORDER BY sequence",
 			)
-			.all()
-			.map((event) => event.event_type),
+		).rows.map((event) => event.event_type),
 	).toEqual(["work.snoozed", "work.woken"]);
 });
 
 it("lists proposals per project and organization-wide for work with no project", async () => {
-	const { db, seed } = fixture();
-	seed("unfiled-old", { createdAt: "2026-11-01T00:00:00.000Z" });
-	seed("unfiled-urgent", {
+	const { db, seed } = await fixture();
+	await seed("unfiled-old", { createdAt: "2026-11-01T00:00:00.000Z" });
+	await seed("unfiled-urgent", {
 		priority: "urgent",
 		createdAt: "2026-11-10T00:00:00.000Z",
 	});
-	seed("unfiled-new", { createdAt: "2026-11-12T00:00:00.000Z" });
-	seed("in-project", { projectId: "project-a" });
-	seed("accepted", { disposition: "accepted" });
-	seed("accepted-in-project", {
+	await seed("unfiled-new", { createdAt: "2026-11-12T00:00:00.000Z" });
+	await seed("in-project", { projectId: "project-a" });
+	await seed("accepted", { disposition: "accepted" });
+	await seed("accepted-in-project", {
 		projectId: "project-a",
 		disposition: "accepted",
 	});
-	seed("cancelled", { disposition: "cancelled" });
-	seed("foreign", { org: "org-other" });
+	await seed("cancelled", { disposition: "cancelled" });
+	await seed("foreign", { org: "org-other" });
 	const organization = await listTriageQueue(db, {
 		orgId: ORG,
 		projectId: null,

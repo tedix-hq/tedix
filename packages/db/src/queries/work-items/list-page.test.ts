@@ -1,8 +1,8 @@
-import type { DatabaseSync } from "node:sqlite";
 import { readdirSync, readFileSync } from "node:fs";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-lists";
@@ -12,10 +12,7 @@ const OTHER_ORG = "org-2";
 const OBJECTIVE = "objective-1";
 const PROJECT = "project-1";
 
-let sqlite: DatabaseSync;
-let db: ReturnType<typeof createDbQueryClient>;
-
-function insert(row: {
+type InsertWork = {
 	id: string;
 	orgId?: string;
 	title?: string;
@@ -31,32 +28,64 @@ function insert(row: {
 	dueDate?: string | null;
 	deadline?: string | null;
 	createdAt?: string;
-}) {
-	sqlite
-		.prepare(
+};
+
+const insertSql = `INSERT INTO work_items
+			 (id,org_id,title,disposition,work_kind,objective_id,project_id,accountable_owner_type,accountable_owner_id,executor_type,executor_id,dispatch_state,metadata,priority_level,due_date,deadline,created_at,admission_spec_revision)
+			 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'test')`;
+const values = (row: InsertWork) => [
+	row.id,
+	row.orgId ?? ORG,
+	row.title ?? "Seed",
+	row.disposition ?? "proposed",
+	row.workKind ?? "other",
+	row.objectiveId ?? null,
+	row.projectId ?? null,
+	row.accountableOwnerId ? "tedi" : null,
+	row.accountableOwnerId ?? null,
+	row.executorId ? "external_agent" : null,
+	row.executorId ?? null,
+	row.dispatchState ?? null,
+	row.metadata ?? {},
+	row.priority ?? "normal",
+	row.dueDate ?? null,
+	row.deadline ?? null,
+	row.createdAt ?? "2026-08-20T00:00:00.000Z",
+];
+
+function d1Fixture() {
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	onTestFinished(() => sqlite.close());
+	const db = createDbQueryClient(createD1Facade(sqlite));
+	const insert = (row: InsertWork) => {
+		const args = values(row);
+		args[12] = JSON.stringify(args[12]);
+		sqlite.prepare(insertSql).run(...(args as (string | null)[]));
+	};
+	return { sqlite, db, insert };
+}
+
+async function fixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations (id,name,slug) VALUES ('${ORG}','Org','org'), ('${OTHER_ORG}','Other','other');
+		INSERT INTO tedis (id,organization_id,name,slug) VALUES ('goal-tedi','${ORG}','Goal','goal');
+		INSERT INTO tedi_objectives (id,org_id,tedi_id,title,accountable_owner_type,accountable_owner_id,created_at)
+		VALUES ('${OBJECTIVE}','${ORG}','goal-tedi','Goal','tedi','goal-tedi','2026-08-20');
+		INSERT INTO projects (id,org_id,key,name,objective_id,created_at) VALUES
+			('${PROJECT}','${ORG}','P','Project','${OBJECTIVE}','2026-08-20'),
+			('private-project','${ORG}','PRIVATE','Private',NULL,'2026-08-20'),
+			('foreign-project','${OTHER_ORG}','FOREIGN','Foreign',NULL,'2026-08-20');
+	`);
+	const insert = (row: InsertWork) =>
+		engine.query(
 			`INSERT INTO work_items
 			 (id,org_id,title,disposition,work_kind,objective_id,project_id,accountable_owner_type,accountable_owner_id,executor_type,executor_id,dispatch_state,metadata,priority_level,due_date,deadline,created_at,admission_spec_revision)
-			 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'test')`,
-		)
-		.run(
-			row.id,
-			row.orgId ?? ORG,
-			row.title ?? "Seed",
-			row.disposition ?? "proposed",
-			row.workKind ?? "other",
-			row.objectiveId ?? null,
-			row.projectId ?? null,
-			row.accountableOwnerId ? "tedi" : null,
-			row.accountableOwnerId ?? null,
-			row.executorId ? "external_agent" : null,
-			row.executorId ?? null,
-			row.dispatchState ?? null,
-			JSON.stringify(row.metadata ?? {}),
-			row.priority ?? "normal",
-			row.dueDate ?? null,
-			row.deadline ?? null,
-			row.createdAt ?? "2026-08-20T00:00:00.000Z",
+			 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,'test')`,
+			values(row),
 		);
+	return { db, engine, insert };
 }
 
 function readMigration(directory: string, suffix: string) {
@@ -66,12 +95,8 @@ function readMigration(directory: string, suffix: string) {
 	return readFileSync(new URL(`${name}/migration.sql`, migrations), "utf8");
 }
 
-beforeEach(() => {
-	sqlite = createMigratedSqlite({ foreignKeys: false });
-	db = createDbQueryClient(createD1Facade(sqlite));
-});
-
 it("reads valid Work alongside rows with malformed or non-object contracts", async () => {
+	const { sqlite, db, insert } = d1Fixture();
 	const writeContract = sqlite.prepare(
 		"UPDATE work_items SET acceptance_contract = ? WHERE id = ?",
 	);
@@ -108,21 +133,36 @@ it("reads valid Work alongside rows with malformed or non-object contracts", asy
 
 describe("listWorkItemsPage filters and counts in SQL", () => {
 	it("pages and counts open Work with no group in the selected scope", async () => {
-		insert({ id: "proposal", projectId: PROJECT });
-		insert({ id: "accepted", projectId: PROJECT, disposition: "accepted" });
-		insert({ id: "done", projectId: PROJECT, disposition: "completed" });
-		insert({ id: "cancelled", projectId: PROJECT, disposition: "cancelled" });
-		insert({ id: "grouped", projectId: PROJECT, disposition: "accepted" });
-		insert({
+		const { db, insert, engine } = await fixture();
+		await insert({ id: "proposal", projectId: PROJECT });
+		await insert({
+			id: "accepted",
+			projectId: PROJECT,
+			disposition: "accepted",
+		});
+		await insert({ id: "done", projectId: PROJECT, disposition: "completed" });
+		await insert({
+			id: "cancelled",
+			projectId: PROJECT,
+			disposition: "cancelled",
+		});
+		await insert({
+			id: "grouped",
+			projectId: PROJECT,
+			disposition: "accepted",
+		});
+		await insert({
 			id: "direct-goal",
 			objectiveId: OBJECTIVE,
 			disposition: "accepted",
 		});
-		insert({ id: "unrelated", disposition: "accepted" });
-		insert({ id: "other-org", orgId: OTHER_ORG, projectId: PROJECT });
-		sqlite.exec(`
-			INSERT INTO projects (id, org_id, key, name, objective_id, created_at, updated_at)
-			VALUES ('project-1', 'org-1', 'P', 'Project', 'objective-1', '2026-08-20', '2026-08-20');
+		await insert({ id: "unrelated", disposition: "accepted" });
+		await insert({
+			id: "other-org",
+			orgId: OTHER_ORG,
+			projectId: "foreign-project",
+		});
+		await engine.exec(`
 			INSERT INTO work_cases (id, org_id, title, kind, stage, accountable_owner_type, accountable_owner_id, opened_at, created_at, updated_at)
 			VALUES ('group', 'org-1', 'Group', 'delivery', 'executing', 'system', 'tedix', '2026-08-20', '2026-08-20', '2026-08-20');
 			INSERT INTO work_case_items (id, org_id, case_id, work_item_id, discovered_at)
@@ -153,9 +193,10 @@ describe("listWorkItemsPage filters and counts in SQL", () => {
 	});
 
 	it("leaves out one project's rows and counts without them", async () => {
-		insert({ id: "private", projectId: "private-project" });
-		insert({ id: "other", projectId: PROJECT });
-		insert({ id: "none" });
+		const { db, insert } = await fixture();
+		await insert({ id: "private", projectId: "private-project" });
+		await insert({ id: "other", projectId: PROJECT });
+		await insert({ id: "none" });
 		const page = await listWorkItemsPage(db, {
 			orgId: ORG,
 			excludeProjectId: "private-project",
@@ -165,6 +206,7 @@ describe("listWorkItemsPage filters and counts in SQL", () => {
 	});
 
 	it("backfills long title matches and keeps the search index current through edits and deletion", async () => {
+		const { sqlite, db, insert } = d1Fixture();
 		sqlite.exec(`DROP TRIGGER work_item_title_search_insert;
 			DROP TRIGGER work_item_title_search_update;
 			DROP TRIGGER work_item_title_search_delete;
@@ -206,6 +248,7 @@ describe("listWorkItemsPage filters and counts in SQL", () => {
 	});
 
 	it("does not dispatch a settled result again until the Work is revised", async () => {
+		const { sqlite, db, insert } = d1Fixture();
 		insert({
 			id: "work",
 			disposition: "accepted",
@@ -266,17 +309,17 @@ describe("listWorkItemsPage filters and counts in SQL", () => {
 	});
 
 	it("leaves out Work held by an unexpired Attempt until its lease ends", async () => {
-		sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
-		insert({
+		const { db, insert, engine } = await fixture();
+		await insert({
 			id: "work",
 			disposition: "accepted",
 			executorId: "codex",
 			dispatchState: "ready",
 		});
-		sqlite.exec(`
+		await engine.exec(`
 			INSERT INTO tedis (id,organization_id,name,slug,status) VALUES ('tedi','org-1','Runner','runner','active');
 			INSERT INTO work_admissions (id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at)
-			VALUES ('admission','org-1','work',1,'test','tedi','tedi','admitted','2026-12-04T00:00:00.000Z','2026-12-05T00:00:00.000Z','2026-12-04T00:00:00.000Z');
+			VALUES ('admission','org-1','work',1,'test','tedi','tedi','admitted','2026-12-04T00:00:00.000Z','2026-12-04T01:00:00.000Z','2026-12-04T00:00:00.000Z');
 			INSERT INTO work_attempts (id,org_id,work_item_id,admission_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at,expires_at)
 			VALUES ('attempt','org-1','work','admission','tedi','tedi','running',1,'2026-12-04T00:00:00.000Z','2026-12-04T00:00:00.000Z','2026-12-04T01:00:00.000Z');
 		`);
@@ -295,14 +338,15 @@ describe("listWorkItemsPage filters and counts in SQL", () => {
 });
 
 it("finds an owner's Work beyond a full page of someone else's Work", async () => {
+	const { db, insert } = await fixture();
 	for (let index = 0; index < 100; index += 1) {
-		insert({
+		await insert({
 			id: `cto-${index}`,
 			disposition: "accepted",
 			accountableOwnerId: "tedi-cto",
 		});
 	}
-	insert({
+	await insert({
 		id: "ceo-work",
 		disposition: "accepted",
 		accountableOwnerId: "tedi-ceo",
@@ -327,8 +371,12 @@ it("finds an owner's Work beyond a full page of someone else's Work", async () =
 });
 
 it("excludes agent sessions and internal purposes from the customer page", async () => {
-	insert({ id: "session", metadata: { agentSession: "claude-code:abc" } });
-	insert({
+	const { db, insert } = await fixture();
+	await insert({
+		id: "session",
+		metadata: { agentSession: "claude-code:abc" },
+	});
+	await insert({
 		id: "internal",
 		metadata: { purposeContext: "transitional_home_exception" },
 	});
@@ -353,11 +401,12 @@ it("excludes agent sessions and internal purposes from the customer page", async
 });
 
 it("pages and counts both single and multiple executor matches in the organization", async () => {
-	insert({ id: "a-codex", executorId: "codex" });
-	insert({ id: "b-claude", executorId: "claude-code" });
-	insert({ id: "c-devin", executorId: "devin" });
-	insert({ id: "d-unassigned" });
-	insert({ id: "e-other-org", orgId: OTHER_ORG, executorId: "codex" });
+	const { db, insert } = await fixture();
+	await insert({ id: "a-codex", executorId: "codex" });
+	await insert({ id: "b-claude", executorId: "claude-code" });
+	await insert({ id: "c-devin", executorId: "devin" });
+	await insert({ id: "d-unassigned" });
+	await insert({ id: "e-other-org", orgId: OTHER_ORG, executorId: "codex" });
 	const list = (executor: string | string[], offset = 0) =>
 		listWorkItemsPage(db, {
 			orgId: ORG,
@@ -379,10 +428,11 @@ it("pages and counts both single and multiple executor matches in the organizati
 });
 
 it("dispatches only Work marked ready in the organization and returns grant counts", async () => {
+	const { db, insert } = await fixture();
 	const lane = { executorId: "codex", disposition: "accepted" };
-	insert({ ...lane, id: "ready", dispatchState: "ready" });
-	insert({ ...lane, id: "held", dispatchState: "held" });
-	insert({
+	await insert({ ...lane, id: "ready", dispatchState: "ready" });
+	await insert({ ...lane, id: "held", dispatchState: "held" });
+	await insert({
 		...lane,
 		id: "old-plan",
 		metadata: { laneDispatch: { state: "ready" } },
@@ -410,9 +460,10 @@ it("dispatches only Work marked ready in the organization and returns grant coun
 });
 
 it("lists accepted Work with no executor for the any-local lane, never held Work", async () => {
-	insert({ id: "unassigned", disposition: "accepted" });
-	insert({ id: "held", disposition: "accepted", dispatchState: "held" });
-	insert({ id: "proposal" });
+	const { db, insert } = await fixture();
+	await insert({ id: "unassigned", disposition: "accepted" });
+	await insert({ id: "held", disposition: "accepted", dispatchState: "held" });
+	await insert({ id: "proposal" });
 	const list = (executor: string | string[]) =>
 		listWorkItemsPage(db, {
 			orgId: ORG,
@@ -428,24 +479,42 @@ it("lists accepted Work with no executor for the any-local lane, never held Work
 it.each(["drizzle", "drizzle-pg"])(
 	"backfills the stored lane default without releasing Work in %s",
 	async (directory) => {
-		insert({ id: "open", disposition: "accepted", workKind: "operations" });
-		insert({
+		const store = directory === "drizzle" ? d1Fixture() : await fixture();
+		const { db, insert } = store;
+		const exec = (command: string) =>
+			"engine" in store
+				? store.engine.exec(command)
+				: store.sqlite.exec(command);
+		await insert({
+			id: "open",
+			disposition: "accepted",
+			workKind: "operations",
+		});
+		await insert({
 			id: "held",
 			disposition: "accepted",
 			workKind: "coding",
 			dispatchState: "held",
 		});
-		insert({ id: "blocked", disposition: "accepted", workKind: "coding" });
-		insert({ id: "assigned", disposition: "accepted", executorId: "codex" });
-		insert({ id: "predecessor" });
-		sqlite.exec(`
+		await insert({
+			id: "blocked",
+			disposition: "accepted",
+			workKind: "coding",
+		});
+		await insert({
+			id: "assigned",
+			disposition: "accepted",
+			executorId: "codex",
+		});
+		await insert({ id: "predecessor" });
+		await exec(`
 			INSERT INTO work_item_relations
 				(id, org_id, from_work_item_id, to_work_item_id, relation_type, created_at)
 			VALUES ('dependency', 'org-1', 'predecessor', 'blocked', 'blocks', '2026-08-20');
 		`);
 		const sql = readMigration(directory, "_backfill-accepted-work-executor");
-		sqlite.exec(sql);
-		sqlite.exec(sql);
+		await exec(sql);
+		await exec(sql);
 
 		const assignments = await listWorkItemsPage(db, {
 			orgId: ORG,
@@ -474,7 +543,7 @@ it.each(["drizzle", "drizzle-pg"])(
 				dispatchReadyOnly: true,
 			});
 		expect((await ready()).data.map((item) => item.id)).toEqual(["open"]);
-		sqlite.exec(
+		await exec(
 			"UPDATE work_items SET disposition = 'completed' WHERE id = 'predecessor'",
 		);
 		expect((await ready()).data.map((item) => item.id).sort()).toEqual([
@@ -487,6 +556,7 @@ it.each(["drizzle", "drizzle-pg"])(
 it.each([{ executor: [] }, { executor: Array(11).fill("codex") }])(
 	"rejects an invalid executor filter size",
 	async ({ executor }) => {
+		const { db } = await fixture();
 		await expect(
 			listWorkItemsPage(db, { orgId: ORG, executor }),
 		).rejects.toThrow("between 1 and 10");
@@ -494,8 +564,9 @@ it.each([{ executor: [] }, { executor: Array(11).fill("codex") }])(
 );
 
 it("selects high-priority and due Work before paging", async () => {
-	insert({ id: "high", disposition: "accepted", priority: "high" });
-	insert({
+	const { db, insert } = await fixture();
+	await insert({ id: "high", disposition: "accepted", priority: "high" });
+	await insert({
 		id: "due",
 		disposition: "accepted",
 		dueDate: "2026-11-20T12:00:00.000Z",
@@ -521,12 +592,22 @@ it("selects high-priority and due Work before paging", async () => {
 });
 
 it("filters recent completed Work to the epic before taking the newest completion", async () => {
-	const update = sqlite.prepare(
-		"UPDATE work_items SET completed_at = ?, updated_at = ? WHERE id = ?",
-	);
-	const attach = sqlite.prepare(
-		"INSERT INTO work_case_items (id, org_id, case_id, work_item_id, discovered_at) VALUES (?, ?, 'epic', ?, ?)",
-	);
+	const { db, insert, engine } = await fixture();
+	await engine.exec(`
+		INSERT INTO work_cases (id,org_id,title,kind,stage,accountable_owner_type,accountable_owner_id,opened_at,created_at,updated_at)
+		VALUES ('epic','${ORG}','Epic','delivery','executing','system','tedix','2026-08-20','2026-08-20','2026-08-20'),
+			('foreign-epic','${OTHER_ORG}','Foreign','delivery','executing','system','tedix','2026-08-20','2026-08-20','2026-08-20');
+	`);
+	const update = (...params: string[]) =>
+		engine.query(
+			"UPDATE work_items SET completed_at=$1, updated_at=$2 WHERE id=$3",
+			params,
+		);
+	const attach = (...params: string[]) =>
+		engine.query(
+			"INSERT INTO work_case_items (id,org_id,case_id,work_item_id,discovered_at) VALUES ($1,$2,$3,$4,$5)",
+			params,
+		);
 	const cutoff = "2026-12-01T00:00:00.000Z";
 	for (const [id, completedAt, changedAt, disposition, memberOrg] of [
 		["with-recent-edit", "2026-11-28", "2026-12-05", "completed", ORG],
@@ -535,13 +616,24 @@ it("filters recent completed Work to the epic before taking the newest completio
 		["open", "2026-12-05", "2026-12-05", "accepted", ORG],
 		["wrong-epic", "2026-12-05", "2026-12-05", "completed", OTHER_ORG],
 	] as const) {
-		insert({ id, disposition, projectId: PROJECT });
-		update.run(
+		await insert({
+			id,
+			disposition,
+			orgId: memberOrg,
+			projectId: memberOrg === ORG ? PROJECT : "foreign-project",
+		});
+		await update(
 			`${completedAt}T12:00:00.000Z`,
 			`${changedAt}T12:00:00.000Z`,
 			id,
 		);
-		attach.run(id, memberOrg, id, cutoff);
+		await attach(
+			id,
+			memberOrg,
+			memberOrg === ORG ? "epic" : "foreign-epic",
+			id,
+			cutoff,
+		);
 	}
 
 	const result = await listWorkItemsPage(db, {

@@ -1,7 +1,10 @@
-import type { DatabaseSync } from "node:sqlite";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
+import {
+	createMigratedPostgres,
+	type PostgresTestEngine,
+} from "../../test/test-postgres";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { findWorkToolApprovalWait } from "./tool-approval-wait";
 import { replaceWorkAdmissionSpecification } from "./admission-specifications";
@@ -21,22 +24,20 @@ const LIMIT = 25_000_000;
 const scope = { orgId: ORG, workItemId: ITEM };
 const executor = { type: "tedi", id: "worker" } as const;
 
-let sqlite: DatabaseSync;
+let engine: PostgresTestEngine;
 let db: ReturnType<typeof createDbQueryClient>;
 
-function seedItemWithEnvelope() {
-	sqlite
-		.prepare(
-			`INSERT INTO work_items (id,org_id,title,disposition,admission_spec_revision,accountable_owner_type,accountable_owner_id,created_at,accepted_at)
-			 VALUES (?,?,'item','accepted','rev-1','system','test',?,?)`,
-		)
-		.run(ITEM, ORG, PAST, PAST);
-	sqlite
-		.prepare(
-			`INSERT INTO work_budget_envelopes (id,org_id,scope_type,scope_id,limit_micros,reservation_micros,created_at)
-			 VALUES ('env-1',?,'work_item',?,?,?,?)`,
-		)
-		.run(ORG, ITEM, LIMIT, LIMIT, PAST);
+async function seedItemWithEnvelope() {
+	await engine.query(
+		`INSERT INTO work_items (id,org_id,title,disposition,admission_spec_revision,accountable_owner_type,accountable_owner_id,created_at,accepted_at)
+			 VALUES ($1,$2,'item','accepted','rev-1','system','test',$3,$4)`,
+		[ITEM, ORG, PAST, PAST],
+	);
+	await engine.query(
+		`INSERT INTO work_budget_envelopes (id,org_id,scope_type,scope_id,limit_micros,reservation_micros,created_at)
+			 VALUES ('env-1',$1,'work_item',$2,$3,$4,$5)`,
+		[ORG, ITEM, LIMIT, LIMIT, PAST],
+	);
 }
 
 async function startAttempt(
@@ -44,24 +45,21 @@ async function startAttempt(
 	expiresAt = FUTURE,
 	startedAt = PAST,
 ) {
-	sqlite
-		.prepare(
-			`INSERT INTO work_admissions (id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at)
-			 VALUES (?,?,?,1,'rev-1','tedi','worker','admitted',?,?,?)`,
-		)
-		.run(id, ORG, ITEM, startedAt, expiresAt, startedAt);
-	sqlite
-		.prepare(
-			`INSERT INTO work_budget_reservations (id,org_id,admission_id,work_item_id,envelope_id,envelope_version,amount_micros,state,reserved_at,expires_at)
-			 VALUES (?,?,?,?,'env-1',1,?,'active',?,?)`,
-		)
-		.run(`bud-${id}`, ORG, id, ITEM, LIMIT, startedAt, expiresAt);
-	sqlite
-		.prepare(
-			`INSERT INTO work_resource_reservations (id,org_id,admission_id,work_item_id,pool_id,pool_version,resource_key,quantity,state,reserved_at,expires_at)
-			 VALUES (?,?,?,?,'pool-1',1,'runner',1,'active',?,?)`,
-		)
-		.run(`res-${id}`, ORG, id, ITEM, startedAt, expiresAt);
+	await engine.query(
+		`INSERT INTO work_admissions (id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at)
+			 VALUES ($1,$2,$3,1,'rev-1','tedi','worker','admitted',$4,$5,$6)`,
+		[id, ORG, ITEM, startedAt, expiresAt, startedAt],
+	);
+	await engine.query(
+		`INSERT INTO work_budget_reservations (id,org_id,admission_id,work_item_id,envelope_id,envelope_version,amount_micros,state,reserved_at,expires_at)
+			 VALUES ($1,$2,$3,$4,'env-1',1,$5,'active',$6,$7)`,
+		[`bud-${id}`, ORG, id, ITEM, LIMIT, startedAt, expiresAt],
+	);
+	await engine.query(
+		`INSERT INTO work_resource_reservations (id,org_id,admission_id,work_item_id,pool_id,pool_version,resource_key,quantity,state,reserved_at,expires_at)
+			 VALUES ($1,$2,$3,$4,'pool-1',1,'runner',1,'active',$5,$6)`,
+		[`res-${id}`, ORG, id, ITEM, startedAt, expiresAt],
+	);
 	return startWorkItemAttempt(db, {
 		...scope,
 		priceRunnerSample: async () => null,
@@ -72,12 +70,14 @@ async function startAttempt(
 	});
 }
 
-function budgetRow(admissionId: string) {
-	return sqlite
-		.prepare(
-			`SELECT state, consumed_micros, settled_at FROM work_budget_reservations WHERE admission_id = ?`,
-		)
-		.get(admissionId);
+async function budgetRow(admissionId: string) {
+	const {
+		rows: [row],
+	} = await engine.query(
+		"SELECT state, consumed_micros::int, settled_at FROM work_budget_reservations WHERE admission_id=$1",
+		[admissionId],
+	);
+	return row;
 }
 
 async function committedMicros(at: string) {
@@ -90,29 +90,27 @@ async function committedMicros(at: string) {
 	return page.data[0]?.committedMicros;
 }
 
-beforeEach(() => {
-	sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite
-		.prepare(
-			"INSERT INTO organizations(id,name,slug) VALUES (?,'Example','example')",
-		)
-		.run(ORG);
-	sqlite.exec(
+async function setup() {
+	const fixture = await createMigratedPostgres();
+	onTestFinished(fixture.close);
+	({ db, engine } = fixture);
+	await engine.query(
+		"INSERT INTO organizations(id,name,slug) VALUES ($1,'Example','example')",
+		[ORG],
+	);
+	await engine.exec(
 		"INSERT INTO tedis(id,organization_id,name,slug) VALUES ('worker','org-1','Worker','worker'),('anchor','org-1','Anchor','anchor')",
 	);
-	db = createDbQueryClient(createD1Facade(sqlite));
-	seedItemWithEnvelope();
-	sqlite
-		.prepare(
-			`INSERT INTO work_resource_pools (id,org_id,resource_key,allocation_mode,capacity,created_at) VALUES ('pool-1',?,'runner','exclusive',1,?)`,
-		)
-		.run(ORG, PAST);
-	sqlite
-		.prepare(
-			`INSERT INTO work_resource_requirements (org_id,work_item_id,resource_key,quantity,created_at,updated_at) VALUES (?,?,'runner',1,?,?)`,
-		)
-		.run(ORG, ITEM, PAST, PAST);
-});
+	await seedItemWithEnvelope();
+	await engine.query(
+		`INSERT INTO work_resource_pools (id,org_id,resource_key,allocation_mode,capacity,created_at) VALUES ('pool-1',$1,'runner','exclusive',1,$2)`,
+		[ORG, PAST],
+	);
+	await engine.query(
+		`INSERT INTO work_resource_requirements (org_id,work_item_id,resource_key,quantity,created_at,updated_at) VALUES ($1,$2,'runner',1,$3,$4)`,
+		[ORG, ITEM, PAST, PAST],
+	);
+}
 
 describe("budget reservation settlement", () => {
 	it.each([
@@ -121,6 +119,7 @@ describe("budget reservation settlement", () => {
 	])(
 		"sweeps an expired hold to $state with reported cost $costMicros",
 		async ({ costMicros, state, consumed }) => {
+			await setup();
 			const { attempt } = await startAttempt("adm-1", LEASE_END);
 			const heartbeatAt = "2026-09-29T10:30:00.000Z";
 			if (costMicros !== undefined) {
@@ -136,7 +135,7 @@ describe("budget reservation settlement", () => {
 			expect(await committedMicros(heartbeatAt)).toBe(LIMIT);
 			expect(await committedMicros(NOW)).toBe(0);
 			await sweepElapsedWorkAttempts(db, { now: NOW });
-			expect(budgetRow("adm-1")).toEqual({
+			expect(await budgetRow("adm-1")).toEqual({
 				state,
 				consumed_micros: consumed,
 				settled_at: NOW,
@@ -146,55 +145,41 @@ describe("budget reservation settlement", () => {
 	);
 
 	it("releases the expired hold when a successor starts and keeps the new hold", async () => {
+		await setup();
 		await startAttempt("adm-1", LEASE_END);
 		await startAttempt("adm-2", FUTURE, NOW);
-		expect(budgetRow("adm-1")).toMatchObject({ state: "released" });
+		expect(await budgetRow("adm-1")).toMatchObject({ state: "released" });
 		expect(await committedMicros(NOW)).toBe(LIMIT);
 	});
 
 	it("releases both reservations when cancelling to wait for a tool approval", async () => {
+		await setup();
 		const { attempt } = await startAttempt();
 		const wait = { id: "approval", expiresAt: "2026-09-30T12:00:00.000Z" };
-		sqlite
-			.prepare(`INSERT INTO tedi_approval_requests
+		await engine.query(
+			`INSERT INTO tedi_approval_requests
 			(id,tedi_id,org_id,action_type,description,payload,created_at,expires_at)
-			VALUES (?,'anchor',?,'mcp.tool_call','Exact call',?,?,?)`)
-			.run(
+			VALUES ($1,'anchor',$2,'mcp.tool_call','Exact call',$3,$4,$5)`,
+			[
 				wait.id,
 				ORG,
-				JSON.stringify({
+				{
 					workItemId: ITEM,
 					requestingWorkVersion: 1,
 					requestingAttemptId: attempt.id,
 					requestingAgent: { principalId: "agent" },
-				}),
+				},
 				PAST,
 				wait.expiresAt,
-			);
-		const approvalScope = { ...scope, workVersion: 1, now: NOW };
-		const plans: string[] = [];
-		const approvalDb = createDbQueryClient(
-			createD1Facade(sqlite, {
-				onPrepare(query) {
-					if (!query.includes('from "tedi_approval_requests"')) return;
-					plans.push(
-						...sqlite
-							.prepare(`EXPLAIN QUERY PLAN ${query}`)
-							.all(...Array((query.match(/\?/g) ?? []).length).fill(null))
-							.map((row) => String(row.detail)),
-					);
-				},
-			}),
+			],
 		);
+		const approvalScope = { ...scope, workVersion: 1, now: NOW };
 		expect(
-			await findWorkToolApprovalWait(approvalDb, {
+			await findWorkToolApprovalWait(db, {
 				...approvalScope,
 				attemptId: attempt.id,
 			}),
 		).toEqual(wait);
-		expect(plans.join("\n")).toContain(
-			"USING INDEX idx_approval_requests_org_action_work_status (org_id=? AND action_type=? AND work_item_id=?",
-		);
 		for (const patch of [{ orgId: "other" }, { workItemId: "other" }])
 			expect(
 				await findWorkToolApprovalWait(db, {
@@ -211,22 +196,27 @@ describe("budget reservation settlement", () => {
 			metadata: { dispatchVersion: 1, approvalWait: wait },
 			settledAt: NOW,
 		});
-		expect(budgetRow("adm-1")).toMatchObject({
+		expect(await budgetRow("adm-1")).toMatchObject({
 			state: "released",
 			consumed_micros: null,
 		});
 		expect(
-			sqlite
-				.prepare(
+			(
+				await engine.query(
 					"SELECT state FROM work_resource_reservations WHERE admission_id='adm-1'",
 				)
-				.get(),
+			).rows[0],
 		).toEqual({ state: "released" });
-		sqlite.exec("UPDATE tedi_approval_requests SET status='approved'");
+		await engine.exec("UPDATE tedi_approval_requests SET status='approved'");
 		expect(await findWorkToolApprovalWait(db, approvalScope)).toEqual(wait);
-		sqlite.exec(
-			"UPDATE tedi_approval_requests SET payload=json_set(payload,'$.workItemId',1234)",
-		);
+		await engine.query("UPDATE tedi_approval_requests SET payload=$1", [
+			{
+				workItemId: 1234,
+				requestingWorkVersion: 1,
+				requestingAttemptId: attempt.id,
+				requestingAgent: { principalId: "agent" },
+			},
+		]);
 		expect(
 			await findWorkToolApprovalWait(db, {
 				...approvalScope,
@@ -268,6 +258,7 @@ describe("budget reservation settlement", () => {
 			consumed: null,
 		},
 	] as const)("$name", async ({ input, consumed }) => {
+		await setup();
 		const { attempt } = await startAttempt();
 		await settleWorkItemAttempt(db, {
 			...scope,
@@ -276,7 +267,7 @@ describe("budget reservation settlement", () => {
 			settledAt: NOW,
 			...input,
 		});
-		expect(budgetRow("adm-1")).toEqual({
+		expect(await budgetRow("adm-1")).toEqual({
 			state: consumed === null ? "released" : "consumed",
 			consumed_micros: consumed,
 			settled_at: NOW,
@@ -285,11 +276,11 @@ describe("budget reservation settlement", () => {
 });
 
 it("reports disabled and missing pools by key when rejecting a specification", async () => {
-	sqlite
-		.prepare(
-			`INSERT INTO work_resource_pools (id,org_id,resource_key,allocation_mode,capacity,enabled,created_at) VALUES ('disabled-pool',?,'disabled','exclusive',1,0,?)`,
-		)
-		.run(ORG, PAST);
+	await setup();
+	await engine.query(
+		`INSERT INTO work_resource_pools (id,org_id,resource_key,allocation_mode,capacity,enabled,created_at) VALUES ('disabled-pool',$1,'disabled','exclusive',1,false,$2)`,
+		[ORG, PAST],
+	);
 	await expect(
 		replaceWorkAdmissionSpecification(db, {
 			...scope,
@@ -308,4 +299,51 @@ it("reports disabled and missing pools by key when rejecting a specification", a
 		code: "NOT_ELIGIBLE",
 		missingResourceKeys: ["disabled", "missing"],
 	});
+});
+
+it("seeks the exact tool approval on D1", async () => {
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	onTestFinished(() => sqlite.close());
+	const wait = { id: "approval", expiresAt: "2026-09-30T12:00:00.000Z" };
+	const attemptId = "fixture-attempt";
+	const approvalScope = { ...scope, workVersion: 1, now: NOW };
+	sqlite
+		.prepare(`INSERT INTO tedi_approval_requests
+		(id,tedi_id,org_id,action_type,description,payload,created_at,expires_at)
+		VALUES (?,'anchor',?,'mcp.tool_call','Exact call',?,?,?)`)
+		.run(
+			wait.id,
+			ORG,
+			JSON.stringify({
+				workItemId: ITEM,
+				requestingWorkVersion: 1,
+				requestingAttemptId: attemptId,
+				requestingAgent: { principalId: "agent" },
+			}),
+			PAST,
+			wait.expiresAt,
+		);
+	const plans: string[] = [];
+	const approvalDb = createDbQueryClient(
+		createD1Facade(sqlite, {
+			onPrepare(query) {
+				if (!query.includes('from "tedi_approval_requests"')) return;
+				plans.push(
+					...sqlite
+						.prepare(`EXPLAIN QUERY PLAN ${query}`)
+						.all(...Array((query.match(/\?/g) ?? []).length).fill(null))
+						.map((row) => String(row.detail)),
+				);
+			},
+		}),
+	);
+	expect(
+		await findWorkToolApprovalWait(approvalDb, {
+			...approvalScope,
+			attemptId: attemptId,
+		}),
+	).toEqual(wait);
+	expect(plans.join("\n")).toContain(
+		"USING INDEX idx_approval_requests_org_action_work_status (org_id=? AND action_type=? AND work_item_id=?",
+	);
 });
