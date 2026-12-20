@@ -151,6 +151,10 @@ describe("canonical party separation of duties", () => {
 			`UPDATE work_items SET risk_level='critical', executor_type='external_agent', executor_id='owner-host', version=2, admission_spec_revision='revision-2' WHERE id='work';
 			 UPDATE organization_members SET role='owner' WHERE id='m-owner';
 			 UPDATE organization_members SET role='admin' WHERE id='m-other';
+			 INSERT INTO users(id,email) VALUES('absent','absent@example.test');
+			 INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,status,role)
+			 VALUES('m-absent','org','descope-absent','absent','absent@example.test','active','admin');
+			 INSERT INTO work_approval_proposals(id,org_id,work_item_id,work_item_version,authority_key,action,proposal,requester_type,requester_id,approver_type,approver_id,rationale,expires_at,created_at) VALUES('lapsed','org','work',2,'risk:critical','admission','{}','system','tedix','user','absent','Need second approval','2026-08-20T00:29:00.000Z','2026-08-20T00:15:00.000Z');
 			 INSERT INTO work_approval_proposals(id,org_id,work_item_id,work_item_version,authority_key,action,proposal,requester_type,requester_id,approver_type,approver_id,rationale,expires_at,created_at) VALUES('approval','org','work',2,'risk:critical','admission','{}','system','tedix','user','owner','Need approval','2026-08-21T00:00:00.000Z','2026-08-20T00:00:00.000Z')`,
 		);
 		await decideWorkApproval(db, {

@@ -12,6 +12,7 @@ import {
 import { workApprovalProposals as d1WorkApprovalProposals } from "../../schema/work-approvals";
 import { workInteractions as d1WorkInteractions } from "../../schema/work-interactions";
 import { CREDIT_BUDGET_CURRENCY } from "../../schema/work-budget";
+import { effectiveApprovalStatus } from "./approval-reads";
 
 // Postgres returns COUNT/SUM as bigint/numeric text; mapWith(Number) keeps numbers.
 type CountRow = { key: string; count: number };
@@ -134,12 +135,17 @@ export async function getWorkFleetProjection(
 			),
 		db
 			.select({
-				key: sql<string>`CASE WHEN ${workApprovalProposals.status}='pending' AND ${workApprovalProposals.expiresAt}<=${p.now} THEN 'expired' ELSE ${workApprovalProposals.status} END`.as(
-					"key",
-				),
+				key: effectiveApprovalStatus(db, p.now).as("key"),
 				count: sql<number>`COUNT(*)`.mapWith(Number).as("count"),
 			})
 			.from(workApprovalProposals)
+			.innerJoin(
+				workItems,
+				and(
+					eq(workItems.orgId, workApprovalProposals.orgId),
+					eq(workItems.id, workApprovalProposals.workItemId),
+				),
+			)
 			.where(eq(workApprovalProposals.orgId, p.orgId))
 			.groupBy(
 				// The first column: Postgres does not match a repeated expression with new bound parameters.

@@ -201,6 +201,11 @@ export async function ensureWorkRiskApproval(
 			runnerOwnerIds,
 		);
 	const second = existing.some(ownApproval);
+	const expiredReviewers = second
+		? existing
+				.filter((row) => row.approverType === "user" && lapsed(row))
+				.map((row) => row.approverId)
+		: [];
 	// A person's decision stands for this version. A tedi that rejected the
 	// Work or let its request lapse hands the decision to a person, so accepted
 	// Work never waits for an approval nobody can give.
@@ -208,8 +213,9 @@ export async function ensureWorkRiskApproval(
 		existing.some(
 			(row) =>
 				!ownApproval(row) &&
-				(row.approverType === "user" ||
-					(!lapsed(row) && row.status !== "rejected")),
+				(row.approverType === "user"
+					? !second || !lapsed(row)
+					: !lapsed(row) && row.status !== "rejected"),
 		)
 	)
 		return;
@@ -227,6 +233,7 @@ export async function ensureWorkRiskApproval(
 			);
 	let approverId = tediId;
 	if (second) {
+		const excluded = [...new Set([...runnerOwnerIds, ...expiredReviewers])];
 		const [approver] = await db
 			.select({ userId: organizationMembers.userId })
 			.from(organizationMembers)
@@ -237,9 +244,9 @@ export async function ensureWorkRiskApproval(
 					eq(organizationMembers.kind, "human"),
 					inArray(organizationMembers.role, ["owner", "admin"]),
 					sql`${organizationMembers.userId} IS NOT NULL`,
-					runnerOwnerIds.length
+					excluded.length
 						? sql`${organizationMembers.userId} NOT IN (${sql.join(
-								runnerOwnerIds.map((id) => sql`${id}`),
+								excluded.map((id) => sql`${id}`),
 								sql`, `,
 							)})`
 						: undefined,
@@ -285,27 +292,6 @@ export async function ensureWorkRiskApproval(
 		byte.toString(16).padStart(2, "0"),
 	).join("");
 	const id = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
-	// Requests Tedix opened for an earlier version cannot admit this one; keep
-	// a single open request for the Work.
-	await db
-		.update(workApprovalProposals)
-		.set({
-			status: "cancelled",
-			resolutionFence: crypto.randomUUID(),
-			resolvedAt: now,
-			version: sql`${workApprovalProposals.version}+1`,
-		})
-		.where(
-			and(
-				eq(workApprovalProposals.orgId, item.orgId),
-				eq(workApprovalProposals.workItemId, item.id),
-				sql`${workApprovalProposals.workItemVersion}<${item.version}`,
-				eq(workApprovalProposals.authorityKey, authorityKey),
-				eq(workApprovalProposals.action, "admission"),
-				eq(workApprovalProposals.requesterType, "system"),
-				eq(workApprovalProposals.status, "pending"),
-			),
-		);
 	try {
 		await proposeWorkApproval(db, {
 			id,

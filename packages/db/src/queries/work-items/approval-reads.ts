@@ -7,12 +7,24 @@ import {
 	workApprovalDecisions as d1WorkApprovalDecisions,
 	workApprovalProposals as d1WorkApprovalProposals,
 	type WorkApprovalProposal,
+	type WorkApprovalProposalStatus,
 } from "../../schema/work-approvals";
 import { workItems as d1WorkItems } from "../../schema/work-items";
 import { chunkForBoundParams } from "../../utils/batch";
 import { prefixedColumns } from "../../utils/select";
 import { normalizeWorkItemRow } from "./normalization";
 import { excludeWorkItemProject } from "./project-access";
+
+// The ledger records decisions. Closing or revising Work does not create one.
+export function effectiveApprovalStatus(db: DbQueryClient, observedAt: string) {
+	const p = coreTable(db, d1WorkApprovalProposals);
+	const w = coreTable(db, d1WorkItems);
+	return sql<WorkApprovalProposalStatus>`CASE
+		WHEN ${p.status} <> 'pending' THEN ${p.status}
+		WHEN ${p.expiresAt} <= ${observedAt} THEN 'expired'
+		WHEN ${w.disposition} IN ('completed','cancelled') OR ${p.workItemVersion} <> ${w.version} THEN 'cancelled'
+		ELSE 'pending' END`;
+}
 
 export interface PendingTediWorkApproval {
 	id: string;
@@ -74,6 +86,8 @@ export async function listPendingTediWorkApprovals(
 					: undefined,
 				eq(workApprovalProposals.status, "pending"),
 				eq(workApprovalProposals.approverType, "tedi"),
+				sql`${workItems.disposition} NOT IN ('completed','cancelled')`,
+				eq(workApprovalProposals.workItemVersion, workItems.version),
 				sql`${workApprovalProposals.expiresAt}>${input.observedAt}`,
 			),
 		)
@@ -124,10 +138,9 @@ export async function listTaskMemoryApprovals(
 		expiresAt: sql`${workApprovalProposals.expiresAt}`
 			.mapWith(workApprovalProposals.expiresAt)
 			.as("memory_approval_expiresAt"),
-		effectiveStatus:
-			sql<string>`CASE WHEN ${workApprovalProposals.status}='pending' AND ${workApprovalProposals.expiresAt}<=${p.observedAt} THEN 'expired' ELSE ${workApprovalProposals.status} END`.as(
-				"effective_status",
-			),
+		effectiveStatus: effectiveApprovalStatus(db, p.observedAt).as(
+			"effective_status",
+		),
 	};
 	const result: Array<{
 		id: string;
@@ -242,9 +255,7 @@ export async function listWorkApprovalInbox(
 				: p.party
 					? or(asApprover, asRequester)
 					: undefined;
-	const effective = sql<
-		"pending" | "approved" | "rejected" | "cancelled" | "expired"
-	>`CASE WHEN ${workApprovalProposals.status}='pending' AND ${workApprovalProposals.expiresAt}<=${p.observedAt} THEN 'expired' ELSE ${workApprovalProposals.status} END`;
+	const effective = effectiveApprovalStatus(db, p.observedAt);
 	const limit = Math.min(p.limit ?? 50, 200);
 	const rows = await db
 		.select({

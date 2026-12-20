@@ -134,6 +134,28 @@ function decide(
 }
 
 describe("automatic risk approvals", () => {
+	it("retires pending decisions for closed Work without recording a human decision", async () => {
+		const { db, item } = await setup({ tediStatus: null });
+		await ensureWorkRiskApproval(db, item, now);
+		const [request] = await pendingProposals(db);
+		await db.update(coreTable(db, workItems)).set({ disposition: "cancelled" });
+		expect(await pendingProposals(db)).toEqual([]);
+		await expect(decide(db, request!, "rejected")).rejects.toMatchObject({
+			code: "CONFLICT",
+		});
+		const history = await listWorkApprovalInbox(db, {
+			orgId: "org",
+			statuses: ["cancelled"],
+			observedAt: now,
+		});
+		expect(history.data).toMatchObject([
+			{
+				proposal: { id: request!.id },
+				effectiveStatus: "cancelled",
+				decision: { id: null },
+			},
+		]);
+	});
 	it.each([
 		{
 			decider: "accountable",

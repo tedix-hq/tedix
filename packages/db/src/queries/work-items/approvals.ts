@@ -122,6 +122,11 @@ export async function proposeWorkApproval(
 			"Approval proposal Work Item version is stale",
 		);
 	const action = p.action ?? WORK_ADMISSION_APPROVAL_ACTION;
+	if (item.disposition === "completed" || item.disposition === "cancelled")
+		throw new WorkControlError(
+			"NOT_ELIGIBLE",
+			"This Work Item is already closed",
+		);
 	if (action !== "admission" && action !== "acceptance")
 		throw new WorkControlError(
 			"NOT_ELIGIBLE",
@@ -501,9 +506,9 @@ export async function decideWorkApproval(
 						eq(workApprovalProposals.status, "pending"),
 						sql`${workApprovalProposals.resolutionFence} IS NULL`,
 						sql`${workApprovalProposals.expiresAt}>${p.now}`,
-						proposal.action === "admission" && p.decision === "approved"
-							? sql`EXISTS (SELECT 1 FROM ${workItems} WHERE ${workItems.orgId}=${p.orgId} AND ${workItems.id}=${proposal.workItemId} AND ${workItems.version}=${proposal.workItemVersion})`
-							: undefined,
+						sql`EXISTS (SELECT 1 FROM ${workItems} WHERE ${workItems.orgId}=${p.orgId} AND ${workItems.id}=${proposal.workItemId}
+							AND ${workItems.disposition} NOT IN ('completed','cancelled')
+							AND ${workItems.version}=${proposal.workItemVersion})`,
 						contract
 							? sql`EXISTS (SELECT 1 FROM ${workItems} WHERE ${workItems.orgId}=${p.orgId} AND ${workItems.id}=${proposal.workItemId} AND ${workItems.version}=${proposal.workItemVersion} AND ${workItems.disposition}='proposed')`
 							: undefined,
