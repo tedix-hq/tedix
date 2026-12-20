@@ -318,10 +318,14 @@ export class ShopifyAdapter extends BaseAdapter {
 				ctx,
 			);
 
+			const errors = result.success ? result.data.errors : undefined;
+			const hasGraphQLErrors = errors && errors.length > 0;
 			return {
-				healthy: result.success,
+				healthy: result.success && !hasGraphQLErrors,
 				latencyMs: Date.now() - startTime,
-				error: result.success ? undefined : result.error,
+				error: hasGraphQLErrors
+					? errors.map((error) => error.message).join("; ")
+					: result.error,
 			};
 		} catch (error) {
 			return {

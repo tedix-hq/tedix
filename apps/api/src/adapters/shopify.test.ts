@@ -124,3 +124,27 @@ it("rejects numeric offsets before sending a Shopify request", async () => {
 	});
 	expect(fetcher).not.toHaveBeenCalled();
 });
+
+it("reports Shopify as unhealthy when HTTP 200 contains GraphQL errors", async () => {
+	vi.stubGlobal(
+		"fetch",
+		vi.fn(async () =>
+			Response.json(
+				{
+					errors: [
+						{ message: "Access denied" },
+						{ message: "Unsupported API version" },
+					],
+				},
+				{ status: 200 },
+			),
+		),
+	);
+
+	await expect(createAdapter().healthCheck({ env: {} })).resolves.toMatchObject(
+		{
+			healthy: false,
+			error: "Access denied; Unsupported API version",
+		},
+	);
+});
