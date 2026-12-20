@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { configureLogStore, createDbClient } from "../client";
+import { createDbClient } from "../client";
+import { configureLogStore } from "../log-stores";
 import { auditEvents } from "../schema/audit-events";
 import { auditMetadataRefs } from "../schema/audit-metadata-refs";
 import {

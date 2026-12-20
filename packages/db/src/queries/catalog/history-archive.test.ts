@@ -1,7 +1,8 @@
 import { DatabaseSync } from "node:sqlite";
 import { lt } from "drizzle-orm";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { configureLogStore, createDbClient } from "../../client";
+import { createDbClient } from "../../client";
+import { configureLogStore } from "../../log-stores";
 import { coreTable, postgresClientView } from "../../core-store/client";
 import {
 	appCatalogHealthHistory as schemaHealthHistory,

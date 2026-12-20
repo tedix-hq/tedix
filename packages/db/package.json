@@ -132,6 +132,8 @@
 		"./queries/os-workspaces/gadget-state": "./src/queries/os-workspaces/gadget-state.ts",
 		"./identity-routing-cache": "./src/identity-routing-cache.ts",
 		"./client": "./src/client.ts",
+		"./d1-client-factory": "./src/d1-client-factory.ts",
+		"./log-stores": "./src/log-stores.ts",
 		"./tenant-store/router": "./src/tenant-store/router.ts",
 		"./tenant-store/memory-owner": "./src/tenant-store/memory-owner.ts",
 		"./tenant-store/migrations": "./src/tenant-store/migrations.ts",

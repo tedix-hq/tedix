@@ -1,5 +1,5 @@
 import { isPlatformPrincipal } from "@tedix/auth/types";
-import { getLogStores } from "@tedix/db/client";
+import { getLogStores } from "@tedix/db/log-stores";
 import { getActiveSystemPolicyDefinition } from "@tedix/db/queries/control-plane/system-policy";
 import {
 	EVENT_LEDGER_PILOT_POLICY,

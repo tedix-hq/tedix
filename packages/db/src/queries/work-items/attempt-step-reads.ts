@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
-import { getLogStores } from "../../client";
+import { getLogStores } from "../../log-stores";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import { anyIds, coreStore, sqliteIndexHint } from "../../core-store/dialect";

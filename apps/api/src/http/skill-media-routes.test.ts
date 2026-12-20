@@ -18,8 +18,11 @@ vi.mock("@tedix/db/queries/artifact-reads", () => ({
 vi.mock("@tedix/db/queries/artifact-scope", () => ({
 	resolveRunArtifactTenantScope,
 }));
-vi.mock("@tedix/db/client", () => ({
-	createDbClient: () => ({}),
+vi.mock("@tedix/db/d1-client-factory", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/db/d1-client-factory")>()),
+	d1ClientFactory: () => ({ createDbClient: () => ({}) }),
+}));
+vi.mock("@tedix/db/log-stores", () => ({
 	configureLogStore: vi.fn(),
 }));
 

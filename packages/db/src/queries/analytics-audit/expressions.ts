@@ -1,5 +1,4 @@
 import { eq, sql } from "drizzle-orm";
-import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
 import {
 	booleanValue,
@@ -11,8 +10,9 @@ import {
 import { auditMetadataRefs as d1AuditMetadataRefs } from "../../schema/audit-metadata-refs";
 import { isMissingAuditMetadataRefsTable } from "../../utils/audit-metadata-refs";
 import { auditReadTable } from "../audit-delivery/tables";
+import type { DbQueryClient } from "../../query-client";
 
-export function auditWindowTime(db: DbClient, seconds: number) {
+export function auditWindowTime(db: DbQueryClient, seconds: number) {
 	return coreStore(db) === "postgres"
 		? dateTime(db, sql`${seconds}`)
 		: sql`${seconds}`;
@@ -34,7 +34,7 @@ export async function withAuditMetadataRefs<T>(
 	}
 }
 
-export function auditExpressions(db: DbClient) {
+export function auditExpressions(db: DbQueryClient) {
 	const auditEvents = auditReadTable(db);
 	const auditMetadataRefs = coreTable(db, d1AuditMetadataRefs);
 	const auditSubjectUserId = sql<string | null>`coalesce(

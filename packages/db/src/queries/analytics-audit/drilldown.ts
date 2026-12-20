@@ -1,5 +1,6 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
-import { type DbClient, getLogStores } from "../../client";
+import type { DbQueryClient } from "../../query-client";
+import { getLogStores } from "../../log-stores";
 import { coreStore, jsonRead, likeText } from "../../core-store/dialect";
 import { readAuditStores } from "../audit-delivery/read";
 import { auditExpressions, withAuditMetadataRefs } from "./expressions";
@@ -9,7 +10,7 @@ import type {
 } from "./rows";
 
 export async function listAnalyticsExecutionAuditRows(
-	db: DbClient,
+	db: DbQueryClient,
 	input: { executionId: string; organizationId?: string },
 ): Promise<AnalyticsAuditDrilldownRow[]> {
 	const {
@@ -70,7 +71,7 @@ export async function listAnalyticsExecutionAuditRows(
 }
 
 export async function listAnalyticsTraceActivity(
-	db: DbClient,
+	db: DbQueryClient,
 	input: { traceId: string; organizationId?: string },
 ): Promise<(AnalyticsAuditActivityRow & { id: string })[]> {
 	const { auditEvents, auditActivityFields, optionalOrganization } =

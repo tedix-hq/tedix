@@ -1,5 +1,5 @@
 import { getTableName } from "drizzle-orm";
-import { createDbClient, type DbClient } from "../client";
+import type { DbClient } from "../client";
 import { coreStore, registerCoreStore } from "./dialect";
 import type { CoreStoreStats } from "./postgres";
 import { postgresTable } from "./postgres-tables";
@@ -61,12 +61,14 @@ export async function createCoreStore(
 	/** Statement count and optional request-relative timings, Postgres only. */
 	stats?: CoreStoreStats;
 }> {
-	if (!env.CORE_STORE || env.CORE_STORE === "d1")
+	if (!env.CORE_STORE || env.CORE_STORE === "d1") {
+		const { createDbClient } = await import("../client");
 		return {
 			// Preserve the D1 factory's first-use failure for a missing binding.
 			db: createDbClient(env.DB as D1Database),
 			close: async () => {},
 		};
+	}
 	if (env.CORE_STORE !== "postgres") throw new Error("Unknown CORE_STORE");
 	const connectionString = coreConnectionString(env);
 	if (!connectionString)

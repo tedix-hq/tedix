@@ -7,7 +7,7 @@ import { agentMemoryProfileName } from "@tedix/api-contract/utils/agent-memory";
 import { D1_RETENTION_TABLES } from "@tedix/db/queries/d1-retention";
 import { D1_ARCHIVE_RECEIPT_FAMILY } from "./d1-retention-archive-receipts";
 import { agentMemoryOrgProfileName } from "../integrations/cloudflare/agent-memory";
-import { getLogStores } from "@tedix/db/client";
+import { getLogStores } from "@tedix/db/log-stores";
 import { readLogPartition } from "@tedix/db/queries/log-partitions";
 import { listRowDependents } from "@tedix/db/queries/row-dependents";
 import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";

@@ -9,7 +9,7 @@ import {
 	it,
 	onTestFinished,
 } from "vite-plus/test";
-import { configureLogStore } from "../client";
+import { configureLogStore } from "../log-stores";
 import { logPartition } from "../schema/logs-db";
 import { tediCallCosts } from "../schema/tedi-usage";
 import { createD1Facade } from "../test/d1-facade";

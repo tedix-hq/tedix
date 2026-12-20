@@ -10,7 +10,7 @@ import { organizations } from "../schema/organizations";
 import { users } from "../schema/users";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
-import { configureLogStore } from "../client";
+import { configureLogStore } from "../log-stores";
 import {
 	listMemberAccountSlots,
 	listOrganizationAccountAccessFacts,

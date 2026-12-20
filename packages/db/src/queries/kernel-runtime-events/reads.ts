@@ -10,7 +10,7 @@ import {
 	or,
 	sql,
 } from "drizzle-orm";
-import { getLogStores } from "../../client";
+import { getLogStores } from "../../log-stores";
 import { coreTable } from "../../core-store/client";
 import { coreStore, jsonRead, jsonType } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";

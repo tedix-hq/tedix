@@ -7,6 +7,7 @@ import { auditReadColumns, auditReadTable } from "./audit-delivery/tables";
 import { memoryFacts } from "../schema/memory-facts";
 import { kernelRuntimeEvents } from "../schema/runtime-event-ledgers";
 import { compareTimestampId, mergeLogStoreRows } from "../utils/log-store";
+import type { DbQueryClient } from "../query-client";
 
 export async function hasActiveMemoryFactSource(
 	db: DbClient,
@@ -56,7 +57,7 @@ export async function listHomeOperatorDecisionAuditEvents(
 		limit: number;
 	},
 ) {
-	const read = async (store: DbClient) => {
+	const read = async (store: DbQueryClient) => {
 		const auditEvents = auditReadTable(store);
 		return store
 			.select(auditReadColumns(store))

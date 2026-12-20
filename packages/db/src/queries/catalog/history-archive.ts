@@ -7,7 +7,7 @@
  */
 
 import { and, asc, eq, gt, inArray, isNotNull, lt, or } from "drizzle-orm";
-import { getLogStores } from "../../client";
+import { getLogStores } from "../../log-stores";
 import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import {

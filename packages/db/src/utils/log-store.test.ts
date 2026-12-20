@@ -1,11 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import {
-	configureLogStore,
-	createDbClient,
-	createDbSession,
-	getLogStores,
-} from "../client";
+import { createDbClient, createDbSession } from "../client";
+import { configureLogStore, getLogStores } from "../log-stores";
 import { logPartition } from "../schema/logs-db";
 import { withD1Ledger } from "../d1-ledger";
 import { createD1Facade } from "../test/d1-facade";
@@ -15,6 +11,7 @@ import {
 	readLogStores,
 	readLogStoresAndArchives,
 } from "./log-store";
+import type { DbQueryClient } from "../query-client";
 import type { LogArchiveSource } from "./log-archive";
 
 function store(partition?: { from: string; to?: string }) {
@@ -96,7 +93,7 @@ describe("log partition directory", () => {
 		const main = store();
 		const logs = store();
 		configureLogStore(main.db, { LOGS_DB: logs.binding });
-		const source = (db: typeof main.db) =>
+		const source = (db: DbQueryClient) =>
 			Promise.resolve(db.$client === main.db.$client ? "main" : "logs");
 		expect(await readLogStores(main.db, source)).toEqual(["main", "logs"]);
 		expect(

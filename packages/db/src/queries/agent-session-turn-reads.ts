@@ -13,7 +13,7 @@ import {
 	sql,
 	type SQLWrapper,
 } from "drizzle-orm";
-import { getLogStores } from "../client";
+import { getLogStores } from "../log-stores";
 import { coreTable } from "../core-store/client";
 import {
 	anyIds,

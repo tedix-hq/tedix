@@ -20,7 +20,9 @@
  */
 
 import { type SQL, and, eq, isNotNull, sql } from "drizzle-orm";
-import { getLogStores, type DbClient } from "../../client";
+import type { DbClient } from "../../client";
+import type { DbQueryClient } from "../../query-client";
+import { getLogStores } from "../../log-stores";
 import { coreTable } from "../../core-store/client";
 import { overlappingLogPartitions } from "../../utils/log-store";
 import { anyIds, coreStore } from "../../core-store/dialect";
@@ -213,7 +215,7 @@ async function activeExternalPrincipalIds(
 }
 
 function readLatestAgentActivity(
-	store: DbClient,
+	store: DbQueryClient,
 	{ organizationId, periodStart, periodEnd }: ListActiveBillingAgentsParams,
 	table: typeof schemaExternalAgentAttributions | typeof schemaTediCallCosts,
 	orgColumn: { name: string },

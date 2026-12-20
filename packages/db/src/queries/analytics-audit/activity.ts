@@ -1,5 +1,4 @@
 import { and, desc, sql } from "drizzle-orm";
-import type { DbClient } from "../../client";
 import { likeText } from "../../core-store/dialect";
 import { readAuditStores } from "../audit-delivery/read";
 import {
@@ -8,9 +7,10 @@ import {
 	withAuditMetadataRefs,
 } from "./expressions";
 import type { AnalyticsAuditActivityRow } from "./rows";
+import type { DbQueryClient } from "../../query-client";
 
 export async function listRecentAnalyticsAuditActivity(
-	db: DbClient,
+	db: DbQueryClient,
 	input: {
 		organizationId?: string;
 		appId?: string;
@@ -47,7 +47,7 @@ export async function listRecentAnalyticsAuditActivity(
 }
 
 export async function listAnalyticsAuditActivityWindow(
-	db: DbClient,
+	db: DbQueryClient,
 	input: {
 		organizationId?: string;
 		appId?: string;

@@ -1,10 +1,14 @@
-import { describe, expect, it, vi } from "vite-plus/test";
+import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { loadD1ClientFactory } from "@tedix/db/d1-client-factory";
 import { createContext, d1SessionConstraintFor } from "./context";
 import type { BaseContext } from "./context";
 import { os } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import "@orpc/openapi/extensions/route";
 import { withD1ReadRouting } from "./d1-read-routing";
+
+// The API's withCoreStore loads the D1 client before any D1 request work.
+beforeAll(() => loadD1ClientFactory());
 
 const at = (path: string) =>
 	new Request(`https://api.internal${path}`, { method: "POST" });

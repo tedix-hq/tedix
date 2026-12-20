@@ -16,7 +16,8 @@ import {
 	getColumns,
 	type SQL,
 } from "drizzle-orm";
-import { getLogStores, type DbClient } from "../client";
+import type { DbClient } from "../client";
+import { getLogStores } from "../log-stores";
 import { mergeLogStoreRows, readLogStores } from "../utils/log-store";
 import { tediCallCosts, type TediCallCost } from "../schema/tedi-usage";
 import { tedis } from "../schema/tedis";
@@ -46,7 +47,8 @@ export async function listOrgCallCostLedger(
 	const pages = await readLogStores(
 		db,
 		async (store) => {
-			if (store === stores.main) return readOrgCallCostLedger(store, filters);
+			if (store === stores.main)
+				return readOrgCallCostLedger(stores.main, filters);
 			const rows = await store
 				.select()
 				.from(tediCallCosts)

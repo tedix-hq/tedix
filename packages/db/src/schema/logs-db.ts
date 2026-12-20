@@ -48,7 +48,7 @@
  *   pilot organization (`queries/event-ledger-archive/staging.ts`). Core keeps every
  *   source row; these are not movable by the retention engine.
  *
- * Readers merge both stores through `getLogStores()` in `client.ts`. The
+ * Readers merge both stores through `getLogStores()` in `log-stores.ts`. The
  * checked-in DDL under `packages/db/logs-db/migrations` is derived from this
  * list; `scripts/logs-db-schema.test.ts` keeps the two in step.
  */

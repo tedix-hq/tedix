@@ -1,12 +1,9 @@
 import { and, eq } from "drizzle-orm";
-import {
-	configureLogStore,
-	createDbClient,
-	getLogStores,
-	type DbClient,
-} from "../../client";
+import type { DbClient } from "../../client";
 import { postgresClientView } from "../../core-store/client";
 import { coreStore, indexedIdPredicates } from "../../core-store/dialect";
+import { d1ClientFactory } from "../../d1-client-factory";
+import { configureLogStore, getLogStores } from "../../log-stores";
 import type { DbQueryClient } from "../../query-client";
 import { auditEvents } from "../../schema/audit-events";
 import { findLogArchiveRow } from "../../utils/log-archive";
@@ -26,7 +23,7 @@ const reading = new WeakSet<object>();
 /** Existing historical stores plus pending delivery, visible before the next drain. */
 export async function readAuditStores<T>(
 	db: object,
-	read: (store: DbClient) => Promise<T>,
+	read: (store: DbQueryClient) => Promise<T>,
 	options: ReadLogStoresOptions = {},
 ): Promise<T[] | null> {
 	if (reading.has(db)) return null;
@@ -34,7 +31,7 @@ export async function readAuditStores<T>(
 	let queued: T[] = [];
 	if (bindings && coreStore(db) === "d1") {
 		configureLogStore(db as DbClient, bindings);
-		const outbox = createDbClient((db as DbClient).$client);
+		const outbox = d1ClientFactory().createDbClient((db as DbClient).$client);
 		reading.add(outbox);
 		markAuditOutboxReader(outbox);
 		// Read pending first: delivery may remove it after writing the projection.
@@ -59,7 +56,7 @@ export async function readAuditStores<T>(
 	const main =
 		coreStore(db) === "postgres"
 			? postgresClientView(db as DbClient)
-			: createDbClient((db as DbClient).$client);
+			: d1ClientFactory().createDbClient((db as DbClient).$client);
 	reading.add(main);
 	return [await read(main), ...queued];
 }

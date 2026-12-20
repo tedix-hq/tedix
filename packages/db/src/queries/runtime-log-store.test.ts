@@ -9,7 +9,8 @@ import { fileURLToPath } from "node:url";
 import { sql } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { configureLogStore, createDbClient } from "../client";
+import { createDbClient } from "../client";
+import { configureLogStore } from "../log-stores";
 import { postgresClientView } from "../core-store/client";
 import { skillRunArtifacts } from "../schema/cognitive";
 import {

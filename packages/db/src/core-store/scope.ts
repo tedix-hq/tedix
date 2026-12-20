@@ -14,9 +14,21 @@
  * close it. Every Worker entrypoint (fetch, scheduled, queue, Durable
  * Object methods, Workflow `run`, WorkerEntrypoint RPC) must therefore run
  * its work inside `withCoreStore`.
+ *
+ * This module does not import `client.ts` statically. It starts loading it
+ * once evaluated, and a D1 scope waits for it before running `fn`; a Worker
+ * that opts into `loadD1ClientOnDemand()` keeps the D1 schema off its Postgres
+ * requests (see `d1-client-factory.ts`).
  */
 import { AsyncLocalStorage } from "node:async_hooks";
-import { configureLogStore, createDbClient, type DbClient } from "../client";
+import type { DbClient } from "../client";
+import {
+	d1ClientFactory,
+	loadD1ClientFactory,
+	loadedD1ClientFactory,
+	preloadD1ClientFactory,
+} from "../d1-client-factory";
+import { configureLogStore } from "../log-stores";
 import { createDbQueryClient, type DbQueryClient } from "../query-client";
 import {
 	createCoreStore,
@@ -28,6 +40,8 @@ import {
 	withAuditDelivery,
 } from "../queries/audit-delivery-context";
 import { collectWorkItemChanges } from "./work-change";
+
+preloadD1ClientFactory();
 
 export interface CoreStoreScope {
 	db: DbClient;
@@ -95,6 +109,7 @@ export async function withCoreStore<T>(
 	firstQueryTimingStart?: number,
 ): Promise<T> {
 	if (isD1CoreStore(env)) {
+		if (!loadedD1ClientFactory()) await loadD1ClientFactory();
 		const notes = collectWorkItemChanges(() => withAuditDelivery(env, fn));
 		try {
 			return await notes.result;
@@ -231,7 +246,10 @@ export function coreDb(env: CoreStoreEnv): DbClient {
 	const scope = storage.getStore();
 	if (scope) return scope.db;
 	if (isD1CoreStore(env))
-		return configureAuditDelivery(createDbClient(env.DB as D1Database), env);
+		return configureAuditDelivery(
+			d1ClientFactory().createDbClient(env.DB as D1Database),
+			env,
+		);
 	throw new Error(
 		"CORE_STORE=postgres database access requires a withCoreStore scope",
 	);

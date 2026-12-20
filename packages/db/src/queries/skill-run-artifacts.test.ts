@@ -7,7 +7,8 @@ import {
 	onTestFinished,
 	vi,
 } from "vite-plus/test";
-import { configureLogStore, createDbClient } from "../client";
+import { createDbClient } from "../client";
+import { configureLogStore } from "../log-stores";
 import { postgresClientView } from "../core-store/client";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedPostgres } from "../test/test-postgres";

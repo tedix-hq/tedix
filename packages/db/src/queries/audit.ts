@@ -13,7 +13,9 @@ import {
 	jsonRead,
 } from "../core-store/dialect";
 import { coreTable } from "../core-store/client";
-import { getLogStores, type DbClient } from "../client";
+import type { DbClient } from "../client";
+import type { DbQueryClient } from "../query-client";
+import { getLogStores } from "../log-stores";
 import { auditEvents } from "../schema/audit-events";
 import {
 	auditReadColumns,
@@ -295,7 +297,7 @@ async function expandAuditMetadataRefs<
 		actorId: string;
 		metadata: Record<string, JsonValue> | null;
 	},
->(db: DbClient, rows: T[]): Promise<T[]> {
+>(db: DbQueryClient, rows: T[]): Promise<T[]> {
 	const refs = [
 		...new Set(
 			rows.flatMap((row) => {
@@ -352,7 +354,7 @@ async function expandAuditMetadataRefs<
 
 /** Unexecuted audit insert, for `db.batch()` composition. */
 export function buildInsertAuditEventStatement(
-	db: DbClient,
+	db: DbQueryClient,
 	event: InsertAuditEventParams,
 ) {
 	const id = event.id ?? crypto.randomUUID();
@@ -435,7 +437,7 @@ async function readMatchingAuditArchiveRows(
 }
 
 async function queryAuditEvents(
-	db: DbClient,
+	db: DbQueryClient,
 	options: SearchAuditEventsOptions,
 	dailyExport: boolean,
 ): Promise<{ data: (typeof auditEvents.$inferSelect)[]; total: number }> {
@@ -569,7 +571,7 @@ async function queryAuditEvents(
  * so frequent reads on the resource cannot push its changes past the limit.
  */
 export async function getAuditEventsByResource(
-	db: DbClient,
+	db: DbQueryClient,
 	organizationId: string,
 	resourceType: string,
 	resourceId: string,

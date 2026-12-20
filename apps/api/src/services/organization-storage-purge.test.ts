@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { env } from "cloudflare:workers";
 import { expect, it, vi, onTestFinished } from "vite-plus/test";
-import { configureLogStore } from "@tedix/db/client";
+import { configureLogStore } from "@tedix/db/log-stores";
 import { postgresClientView } from "@tedix/db/core-store/client";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { createDbQueryClient } from "@tedix/db/query-client";

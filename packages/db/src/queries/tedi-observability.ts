@@ -1,5 +1,6 @@
 import { and, desc, eq, gte, lte } from "drizzle-orm";
-import { getLogStores, type DbClient } from "../client";
+import type { DbClient } from "../client";
+import { getLogStores } from "../log-stores";
 import { coreTable } from "../core-store/client";
 import { auditEvents as schemaAuditEvents } from "../schema/audit-events";
 import { tediRuntimeEvents as schemaTediRuntimeEvents } from "../schema/runtime-event-ledgers";
@@ -13,6 +14,7 @@ import {
 import { searchAuditEvents } from "./audit";
 import { auditDeliveryBindings } from "./audit-delivery-context";
 import type { TediRuntimeEventRow } from "./tedi-runtime-events";
+import type { DbQueryClient } from "../query-client";
 
 export type TediObservabilityRuntimeRow = Pick<
 	TediRuntimeEventRow,
@@ -45,7 +47,7 @@ export async function listTediObservabilityRows(
 	const tedis = coreTable(db, schemaTedis);
 	input = { ...input, ...normalizeTenantScope(input) };
 	const rowLimit = input.limit + 1;
-	const readRuntimeRows = (store: DbClient) => {
+	const readRuntimeRows = (store: DbQueryClient) => {
 		const tediRuntimeEvents = coreTable(store, schemaTediRuntimeEvents);
 		return store
 			.select({

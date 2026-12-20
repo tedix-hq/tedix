@@ -28,6 +28,7 @@ import {
 	pgCast,
 	pgColumnType,
 } from "./snapshot-json-sql";
+import type { DbQueryClient } from "../../query-client";
 
 export type NewProviderCostEvidenceRow = typeof evidence.$inferInsert;
 
@@ -212,7 +213,7 @@ export async function getProviderCostEvidenceRelationships(
 				.limit(1);
 		})(),
 		(async () => {
-			const read = (store: DbClient) => {
+			const read = (store: DbQueryClient) => {
 				const quarantines = coreTable(store, billingUsageQuarantines);
 				return store
 					.select()

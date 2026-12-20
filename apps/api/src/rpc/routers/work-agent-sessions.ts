@@ -7,7 +7,7 @@ import {
 import { readAttentionLayout } from "../../services/attention-layout";
 import { scrubText } from "@tedix/context-core/trace-safety";
 import { isPlatformPrincipal } from "@tedix/auth/types";
-import { getLogStores } from "@tedix/db/client";
+import { getLogStores } from "@tedix/db/log-stores";
 import { listAgentSessionRequests } from "@tedix/db/queries/agent-session-requests";
 import {
 	AgentSessionArchiveScopeError,

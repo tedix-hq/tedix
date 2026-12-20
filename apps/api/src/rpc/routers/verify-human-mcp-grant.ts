@@ -1,7 +1,7 @@
 import { implement } from "@orpc/server";
 import { organizationMcpGrantProcedures } from "@tedix/api-contract/contracts/organizations-mcp-grants";
-import { createDbSession } from "@tedix/db/client";
 import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
+import { d1ClientFactory } from "@tedix/db/d1-client-factory";
 import { verifyHumanMcpGrant } from "../../lib/human-mcp-grant-verify";
 import type { BaseContext } from "../context";
 import { withServiceAuth } from "../service-auth";
@@ -25,7 +25,11 @@ export const verifyHumanMcpGrantContract = implement(
 		};
 		const primary = {
 			db: d1
-				? createDbSession(context.env.DB, null, "first-primary").db
+				? d1ClientFactory().createDbSession(
+						context.env.DB,
+						null,
+						"first-primary",
+					).db
 				: coreDb(context.env),
 		};
 		return verifyHumanMcpGrant(primary.db, context.env, input, options);

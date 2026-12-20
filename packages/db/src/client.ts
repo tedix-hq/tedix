@@ -4,12 +4,14 @@
  */
 
 import { drizzle } from "drizzle-orm/d1";
-import { coreStore } from "./core-store/dialect";
+import {
+	type D1SessionConstraint,
+	registerD1ClientFactory,
+} from "./d1-client-factory";
 import * as schema from "./schema/index";
 import { getD1Relations } from "./schema/relations";
 import { registerD1BindingKey } from "./d1-binding-key";
 import { observeD1 } from "./slow-query";
-import type { LogArchiveSource } from "./utils/log-archive";
 
 export function createDbClient(d1: D1Database) {
 	return drizzle(observeD1(d1), { relations: getD1Relations() });
@@ -37,86 +39,6 @@ export async function readReplicaFirst<T>(
 	return read(d1);
 }
 
-/**
- * Log-store routing. The logs database (`LOGS_DB`) is a second D1 that takes
- * the append-only log tables (see `schema/logs-db.ts`). A request-scoped
- * client registered here reads both stores and writes `mcp.tool.execute`
- * audit rows to the logs store; a client with no registration behaves exactly
- * as before, so a Worker without the binding is unchanged. The binding's
- * presence is the only switch.
- */
-export interface LogStores {
-	/** The main database, as a plain client (not itself registered). */
-	main: DbClient;
-	/** Current writer target; numbered bindings are read-only partitions. */
-	logs?: DbClient;
-	partitions: { binding: string; db: DbClient }[];
-	/** Verified-receipt archive sources merged after the database stores. */
-	archives?: LogArchiveSource[];
-}
-
-const logStores = new WeakMap<object, LogStores>();
-
-/**
- * The plain main store for `db`. A registered client keeps its main: on the
- * Postgres core store that is a view of the scope client, while `db.$client`
- * is the pg pool, which a D1 client cannot query.
- */
-function mainStore(db: DbClient): DbClient {
-	const registered = logStores.get(db)?.main;
-	if (registered) return registered;
-	if (coreStore(db) === "postgres")
-		throw new Error("A Postgres client needs an explicit main log store");
-	return createDbClient(db.$client);
-}
-
-/**
- * Discover current and historical logs bindings without a fixed partition cap.
- * Configuring a registered client again keeps its main store and archives
- * unless the caller passes new ones.
- */
-export function configureLogStore(
-	db: DbClient,
-	bindings: object,
-	archives: readonly LogArchiveSource[] = logStores.get(db)?.archives ?? [],
-	main?: DbClient,
-): void {
-	const seen = new Set<D1Database>();
-	const partitions = Object.entries(bindings)
-		.filter(([name, value]) => /^LOGS_DB(?:_\d+)?$/.test(name) && value)
-		.sort(([a], [b]) => a.localeCompare(b, "en", { numeric: true }))
-		.flatMap(([binding, value]: [string, D1Database]) => {
-			if (seen.has(value)) return [];
-			seen.add(value);
-			return [{ binding, db: createDbClient(value) }];
-		});
-	if (!partitions.length && !archives.length) return;
-	logStores.set(db, {
-		main: main ?? mainStore(db),
-		logs: partitions.find((partition) => partition.binding === "LOGS_DB")?.db,
-		partitions,
-		archives: [...archives],
-	});
-}
-
-/** Attach archive sources to an already-configured (or archive-only) client. */
-export function configureLogArchives(
-	db: DbClient,
-	archives: readonly LogArchiveSource[],
-): void {
-	const stores = logStores.get(db) ?? {
-		main: mainStore(db),
-		partitions: [],
-	};
-	stores.archives = [...archives];
-	logStores.set(db, stores);
-}
-
-/** The registered stores for `db`, or undefined when there is no logs binding. */
-export function getLogStores(db: object): LogStores | undefined {
-	return logStores.get(db);
-}
-
 export type DbClient = ReturnType<typeof createDbClient>;
 
 /**
@@ -128,22 +50,6 @@ export type DbClient = ReturnType<typeof createDbClient>;
  * modules run against either a database or a session.
  */
 export type D1Executor = Pick<D1Database, "prepare" | "batch">;
-
-/**
- * The bookmark header a client uses to chain sequential consistency across
- * requests. Read it off the request, hand it to `createDbSession`, and write
- * `getBookmark()` back onto the response.
- */
-export const D1_BOOKMARK_HEADER = "x-d1-bookmark";
-
-/**
- * How the session's *first* query is routed. Later queries in the same session
- * follow from it, which is what makes the session sequentially consistent.
- *
- * - `first-unconstrained` — any instance, including a replica. Lowest latency.
- * - `first-primary` — the primary. Always current, no latency win.
- */
-export type D1SessionConstraint = "first-unconstrained" | "first-primary";
 
 export interface DbSession {
 	metrics: {
@@ -274,5 +180,7 @@ export function createDbSession(
 		getBookmark: () => session.getBookmark() ?? null,
 	};
 }
+
+registerD1ClientFactory({ createDbClient, createDbSession });
 
 export { schema };

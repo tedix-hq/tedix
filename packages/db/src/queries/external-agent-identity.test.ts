@@ -5,7 +5,8 @@ import { DatabaseSync } from "node:sqlite";
 import { eq } from "drizzle-orm";
 import { renderLogsDbSchema } from "../../scripts/logs-db-schema";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { configureLogStore, type DbClient } from "../client";
+import type { DbClient } from "../client";
+import { configureLogStore } from "../log-stores";
 import {
 	externalAgentAttributions,
 	externalAgentMcpCredentials,

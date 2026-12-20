@@ -20,6 +20,7 @@ try {
 			"esbuild",
 			"src/index.ts",
 			"src/worker-app.ts",
+			"src/http/mcp-grant-app.ts",
 			"--bundle",
 			"--format=esm",
 			"--platform=node",
@@ -46,6 +47,14 @@ try {
 			`${entry} eagerly imports ${violations.join(", ")}. Keep the app and workflows deferred at startup and router implementations behind dynamic imports.`,
 		);
 	}
+	// Fresh isolates answer the MCP grant check first; the D1 client loads the
+	// whole D1 schema, which a Postgres grant check never uses.
+	assert.ok(
+		!eagerModules(inputs, "src/http/mcp-grant-app.ts").has(
+			"../../packages/db/src/client.ts",
+		),
+		"src/http/mcp-grant-app.ts eagerly imports @tedix/db/client. Load the D1 client through @tedix/db/d1-client-factory.",
+	);
 	console.log("apps/api lazy import boundaries passed");
 } finally {
 	rmSync(outdir, { recursive: true, force: true });

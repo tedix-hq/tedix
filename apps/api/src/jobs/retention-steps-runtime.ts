@@ -182,7 +182,7 @@ export function runtimeRetentionSteps({
 	const auditExport: RetentionStep = {
 		id: "audit-daily-export",
 		run: async ({ deadlineMs }) => {
-			const { configureLogStore } = await import("@tedix/db/client");
+			const { configureLogStore } = await import("@tedix/db/log-stores");
 			const { runAuditDailyExport } =
 				await import("../services/audit-daily-export");
 			// Tool events live in the logs store; read both like the audit API does.

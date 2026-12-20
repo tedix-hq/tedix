@@ -9,6 +9,7 @@ import {
 } from "../../schema/kernel-conversations";
 import { kernelRuntimeEvents } from "../../schema/runtime-event-ledgers";
 import { mergeLogStoreRows, readLogStores } from "../../utils/log-store";
+import type { DbQueryClient } from "../../query-client";
 
 type ConversationCreation = Pick<
 	KernelConversation,
@@ -26,7 +27,7 @@ export async function listKernelConversationOpeningTurns(
 	organizationId: string,
 	conversations: readonly [ConversationCreation, ...ConversationCreation[]],
 ) {
-	const read = async (store: DbClient) => {
+	const read = async (store: DbQueryClient) => {
 		const events = coreTable(store, kernelRuntimeEvents);
 		const statement = ({ conversationId, createdAt }: ConversationCreation) =>
 			store

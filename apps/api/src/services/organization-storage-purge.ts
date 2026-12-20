@@ -1,4 +1,4 @@
-import { getLogStores } from "@tedix/db/client";
+import { getLogStores } from "@tedix/db/log-stores";
 import { withDeletionLedger } from "@tedix/db/core-store/deletion-ledger";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { listIdentityRoutingCacheKeys } from "@tedix/db/queries/deletion-inventory/identity-routing-cache-keys";

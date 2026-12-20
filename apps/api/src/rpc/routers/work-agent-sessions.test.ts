@@ -10,7 +10,8 @@ import { LaneTelemetryInputSchema } from "@tedix/api-contract/schemas/work-agent
 import { DEFAULT_ATTENTION_LAYOUT } from "@tedix/api-contract/schemas/attention-layout";
 import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
-import { configureLogStore, createDbClient } from "@tedix/db/client";
+import { createDbClient } from "@tedix/db/client";
+import { configureLogStore } from "@tedix/db/log-stores";
 import { workAgentSessions } from "@tedix/db/schema/work-agent-sessions";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";

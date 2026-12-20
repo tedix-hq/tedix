@@ -3,7 +3,8 @@ import {
 	type CommitAliasCountInput,
 	type CommitAliasCountCursor,
 } from "@tedix/api-contract/schemas/commit-alias-counts";
-import { getLogStores, type DbClient } from "@tedix/db/client";
+import type { DbClient } from "@tedix/db/client";
+import { getLogStores } from "@tedix/db/log-stores";
 import {
 	hasCommitAliases,
 	readCommitAliasCountPage,

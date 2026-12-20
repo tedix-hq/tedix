@@ -8,7 +8,7 @@ vi.mock("@tedix/db/core-store/scope", () => ({
 	coreDb: vi.fn(),
 	coreQueryDb: vi.fn(),
 }));
-vi.mock("@tedix/db/client", () => ({ configureLogStore: vi.fn() }));
+vi.mock("@tedix/db/log-stores", () => ({ configureLogStore: vi.fn() }));
 vi.mock("@tedix/db/queries/audit", () => ({
 	moveRoutineAuditEventsToLogs: vi.fn().mockResolvedValue(9),
 }));

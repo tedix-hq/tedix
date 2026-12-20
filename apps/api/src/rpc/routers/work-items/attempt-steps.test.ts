@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
-import { configureLogStore, createDbClient } from "@tedix/db/client";
+import { createDbClient } from "@tedix/db/client";
+import { configureLogStore } from "@tedix/db/log-stores";
 import { settleWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-settlement";
 import { workAttemptSteps } from "@tedix/db/schema/work-attempt-activity";
 import { createD1Facade } from "@tedix/db/test/d1-facade";

@@ -1,5 +1,6 @@
 import { isD1CoreStore } from "@tedix/db/core-store/scope";
-import { createDbSession, type D1SessionConstraint } from "@tedix/db/client";
+import { createDbSession } from "@tedix/db/client";
+import type { D1SessionConstraint } from "@tedix/db/d1-client-factory";
 import { resolveUserTenantIdentityContext } from "@tedix/db/queries/principal-identities";
 import type { BaseContext } from "./context";
 

@@ -6,7 +6,7 @@ import {
 	RequestLimitHandlerPlugin,
 	RethrowHandlerPlugin,
 } from "@orpc/server/plugins";
-import { D1_BOOKMARK_HEADER } from "@tedix/db/client";
+import { D1_BOOKMARK_HEADER } from "@tedix/db/d1-client-factory";
 import type { Hono } from "hono";
 import { enrichInputValidationError } from "../rpc/input-validation-error";
 import { withD1ReadRouting } from "../rpc/d1-read-routing";

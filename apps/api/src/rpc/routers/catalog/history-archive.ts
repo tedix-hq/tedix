@@ -1,7 +1,7 @@
 import { AUTHZ } from "../../orpc-authorization";
 import { ErrorCodes, createError } from "../../orpc";
 import { isPlatformPrincipal } from "@tedix/auth/types";
-import { getLogStores } from "@tedix/db/client";
+import { getLogStores } from "@tedix/db/log-stores";
 import {
 	CatalogHistoryCopyError,
 	copyCatalogHealthHistory,

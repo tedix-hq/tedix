@@ -11,7 +11,8 @@ import {
 	lt,
 	sql,
 } from "drizzle-orm";
-import { getLogStores, type DbClient } from "../client";
+import type { DbClient } from "../client";
+import { getLogStores } from "../log-stores";
 import { coreTable } from "../core-store/client";
 import { anyIds, coreStore } from "../core-store/dialect";
 import { tediRuntimeEvents as schemaTediRuntimeEvents } from "../schema/runtime-event-ledgers";
@@ -25,6 +26,7 @@ import {
 	readLogStoresAndArchives,
 } from "../utils/log-store";
 import { D1_RETENTION_TABLES, d1RetentionCutoff } from "./d1-retention";
+import type { DbQueryClient } from "../query-client";
 
 export type TediRuntimeEventRow = typeof schemaTediRuntimeEvents.$inferSelect;
 export type TediRuntimeEventInsert =
@@ -70,7 +72,7 @@ export async function getTediRuntimeEventById(
 	id: string,
 ): Promise<TediRuntimeEventRow | null> {
 	scope = { ...scope, ...normalizeTenantScope(scope) };
-	const read = (store: DbClient) => {
+	const read = (store: DbQueryClient) => {
 		const tediRuntimeEvents = coreTable(store, schemaTediRuntimeEvents);
 		return store
 			.select()
@@ -121,7 +123,7 @@ export async function updateTediRuntimeEventPayload(
 export const MAX_TEDI_RUNTIME_EVENT_READ_LIMIT = 1_000;
 
 export async function listTediRuntimeEventsForRouter(
-	db: DbClient,
+	db: DbQueryClient,
 	input: {
 		tediId: string;
 		conversationId?: string;

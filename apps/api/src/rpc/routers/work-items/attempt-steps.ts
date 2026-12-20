@@ -5,7 +5,7 @@
  */
 
 import { isPlatformPrincipal } from "@tedix/auth/types";
-import { getLogStores } from "@tedix/db/client";
+import { getLogStores } from "@tedix/db/log-stores";
 import { copySettledWorkAttemptSteps } from "@tedix/db/queries/work-items/attempt-step-archive";
 import { appendWorkAttemptSteps } from "@tedix/db/queries/work-items/attempt-step-writes";
 import { listWorkAttemptSteps } from "@tedix/db/queries/work-items/attempt-step-reads";

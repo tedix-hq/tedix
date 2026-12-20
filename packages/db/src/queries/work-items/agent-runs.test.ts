@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { configureLogStore } from "../../client";
+import { configureLogStore } from "../../log-stores";
 import { coreTable, postgresClientView } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import { createDbQueryClient } from "../../query-client";

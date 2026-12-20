@@ -1,7 +1,8 @@
 import { DatabaseSync } from "node:sqlite";
 import { gzipSync } from "node:zlib";
 import { createRouterClient } from "@orpc/server";
-import { configureLogStore, createDbClient } from "@tedix/db/client";
+import { createDbClient } from "@tedix/db/client";
+import { configureLogStore } from "@tedix/db/log-stores";
 import { postgresClientView } from "@tedix/db/core-store/client";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
 import { auditEvents } from "@tedix/db/schema/audit-events";

@@ -6,7 +6,8 @@ import {
 	onTestFinished,
 	vi,
 } from "vite-plus/test";
-import { configureLogStore, createDbClient } from "@tedix/db/client";
+import { createDbClient } from "@tedix/db/client";
+import { configureLogStore } from "@tedix/db/log-stores";
 import * as coreScope from "@tedix/db/core-store/scope";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";

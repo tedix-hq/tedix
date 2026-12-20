@@ -10,7 +10,8 @@ import {
 	type SQL,
 	type SQLWrapper,
 } from "drizzle-orm";
-import { configureLogStore, getLogStores, type DbClient } from "../../client";
+import type { DbClient } from "../../client";
+import { configureLogStore, getLogStores } from "../../log-stores";
 import { coreTable, postgresClientView } from "../../core-store/client";
 import { anyIds, coreStore } from "../../core-store/dialect";
 import { auditDeliveryOutbox, auditEvents } from "../../schema/audit-events";

@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { OpenAPIHandler } from "@orpc/openapi/fetch";
 import { createRouterClient } from "@orpc/server";
-import { configureLogStore } from "@tedix/db/client";
+import { configureLogStore } from "@tedix/db/log-stores";
 import { postgresClientView } from "@tedix/db/core-store/client";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
 import { auditEvents } from "@tedix/db/schema/audit-events";

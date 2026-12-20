@@ -18,6 +18,7 @@ import { auditReadTable } from "./audit-delivery/tables";
 import { skillEntries } from "../schema/cognitive";
 import { tediCronExecutions } from "../schema/cron-executions";
 import { compareTimestampId, mergeLogStoreRows } from "../utils/log-store";
+import type { DbQueryClient } from "../query-client";
 
 /** Grouped count keyed by tedi. `tediId: null` = org-scoped rows. */
 export interface TediGovernanceCount {
@@ -144,7 +145,7 @@ export async function listGovernanceAuditEvents(
 	organizationId: string,
 	limit = 10,
 ): Promise<GovernanceAuditEventRow[]> {
-	const read = async (store: DbClient) => {
+	const read = async (store: DbQueryClient) => {
 		const auditEvents = auditReadTable(store);
 		return store
 			.select({

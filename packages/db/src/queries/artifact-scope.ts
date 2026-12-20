@@ -14,7 +14,8 @@ import {
 	type SQL,
 	type SQLWrapper,
 } from "drizzle-orm";
-import { getLogStores, type DbClient } from "../client";
+import type { DbClient } from "../client";
+import { getLogStores } from "../log-stores";
 import type { DbQueryClient } from "../query-client";
 import { coreTable } from "../core-store/client";
 import { osGadgetExecutions as d1OsGadgetExecutions } from "../schema/os-gadget-executions";
@@ -111,7 +112,7 @@ export async function readScopedArtifactStores(
 	db: DbClient,
 	scope: TenantScope,
 	runId: string,
-	read: (store: DbClient, ownership?: SQL) => Promise<SkillRunArtifact[]>,
+	read: (store: DbQueryClient, ownership?: SQL) => Promise<SkillRunArtifact[]>,
 ): Promise<SkillRunArtifact[][]> {
 	const stores = getLogStores(db);
 	const readCore = (store: DbClient) =>
@@ -128,7 +129,7 @@ export async function readScopedArtifactStores(
 	// before sending that single scoped ID to any partition.
 	if (!(await ownsArtifactRun(db, scope, runId))) return [];
 	return (await readLogStores(db, (store) =>
-		store === stores.main ? readCore(store) : read(store),
+		store === stores.main ? readCore(stores.main) : read(store),
 	))!;
 }
 

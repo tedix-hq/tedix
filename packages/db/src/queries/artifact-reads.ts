@@ -4,7 +4,8 @@ import { chunkForBoundParams } from "../utils/batch";
 import { mergeLogStoreRows } from "../utils/log-store";
 
 import { and, asc, eq, inArray, like, or } from "drizzle-orm";
-import { getLogStores, type DbClient } from "../client";
+import type { DbClient } from "../client";
+import { getLogStores } from "../log-stores";
 import { coreTable } from "../core-store/client";
 import {
 	type SkillRunArtifact,

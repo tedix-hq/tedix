@@ -3,7 +3,8 @@ import { coreTable } from "../../core-store/client";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, gte, isNull, lte, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
-import { getLogStores, type DbClient } from "../../client";
+import type { DbClient } from "../../client";
+import { getLogStores } from "../../log-stores";
 import {
 	type ExternalAgentAttribution,
 	externalAgentAttributions as d1ExternalAgentAttributions,

@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
-import { configureLogStore, createDbClient } from "@tedix/db/client";
+import { createDbClient } from "@tedix/db/client";
+import { configureLogStore } from "@tedix/db/log-stores";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
 import { auditEvents } from "@tedix/db/schema/audit-events";
 import { logPartition } from "@tedix/db/schema/logs-db";

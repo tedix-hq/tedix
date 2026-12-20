@@ -8,7 +8,7 @@ import {
 	onTestFinished,
 } from "vite-plus/test";
 import { renderLogsDbSchema } from "../../scripts/logs-db-schema";
-import { configureLogStore } from "../client";
+import { configureLogStore } from "../log-stores";
 import { postgresClientView } from "../core-store/client";
 import type { NewProviderExecutionAttemptRow } from "../schema/provider-executions";
 import { createD1Facade } from "../test/d1-facade";

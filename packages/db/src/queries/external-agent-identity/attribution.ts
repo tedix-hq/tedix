@@ -2,7 +2,9 @@ import { jsonParameter } from "../../core-store/dialect";
 import { coreTable } from "../../core-store/client";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, eq, sql, type SQL } from "drizzle-orm";
-import { getLogStores, type DbClient } from "../../client";
+import type { DbClient } from "../../client";
+import type { DbQueryClient } from "../../query-client";
+import { getLogStores } from "../../log-stores";
 import {
 	type ExternalAgentAttribution,
 	externalAgentAttributions as d1ExternalAgentAttributions,
@@ -49,7 +51,7 @@ async function readAttribution(
 	where: (table: typeof d1ExternalAgentAttributions) => SQL | undefined,
 	includeLogs: boolean,
 ): Promise<ExternalAgentAttribution | undefined> {
-	const read = (store: DbClient) => {
+	const read = (store: DbQueryClient) => {
 		const table = coreTable(store, d1ExternalAgentAttributions);
 		return store.select().from(table).where(where(table)).limit(1);
 	};
@@ -82,7 +84,7 @@ export const EXTERNAL_AGENT_ATTRIBUTION_MIN_KEEP_DAYS = 7;
 const DAY_MS = 86_400_000;
 
 async function partitionMayHoldReceipt(
-	store: DbClient,
+	store: DbQueryClient,
 	occurredAtMs: number,
 ): Promise<boolean> {
 	try {
@@ -111,9 +113,9 @@ export async function readExternalAgentMcpAttributionBeforeWrite(
 	key: AttributionKey,
 	occurredAt: string,
 	routed: boolean,
-	skip?: DbClient,
+	skip?: DbQueryClient,
 ): Promise<ExternalAgentAttribution | undefined> {
-	const read = (store: DbClient) => {
+	const read = (store: DbQueryClient) => {
 		const table = coreTable(store, d1ExternalAgentAttributions);
 		return store
 			.select()
@@ -152,7 +154,7 @@ export function readExternalAgentAttributionById(
 	);
 }
 
-export function requireMcpAttributionLogs(db: DbClient): DbClient {
+export function requireMcpAttributionLogs(db: DbClient): DbQueryClient {
 	const logs = getLogStores(db)?.logs;
 	if (!logs) throw new Error("MCP attribution pilot requires LOGS_DB");
 	return logs;
@@ -164,7 +166,7 @@ export function requireMcpAttributionLogs(db: DbClient): DbClient {
  * direct receipt. A reservation is never returned as execution evidence.
  */
 export async function reserveCoreMcpAttributionKey(
-	logs: DbClient,
+	logs: DbQueryClient,
 	key: AttributionKey,
 ): Promise<boolean> {
 	const keys = logCoreMcpAttributionKeys;
@@ -197,7 +199,7 @@ export async function reserveCoreMcpAttributionKey(
 }
 
 export async function insertMcpAttributionInLogs(
-	logs: DbClient,
+	logs: DbQueryClient,
 	row: ExternalAgentAttribution,
 ): Promise<ExternalAgentAttribution | undefined> {
 	const keys = logCoreMcpAttributionKeys;

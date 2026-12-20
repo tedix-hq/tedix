@@ -1,5 +1,6 @@
 import { and, desc, eq, sql } from "drizzle-orm";
-import { type DbClient, getLogStores } from "../../client";
+import type { DbClient } from "../../client";
+import { getLogStores } from "../../log-stores";
 import { readAuditStores } from "../audit-delivery/read";
 import {
 	auditExpressions,
@@ -10,6 +11,7 @@ import type {
 	AnalyticsFreshnessCountsRow,
 	AnalyticsLatestAuditRow,
 } from "./rows";
+import type { DbQueryClient } from "../../query-client";
 
 export async function getAnalyticsAppFreshness(
 	db: DbClient,
@@ -65,7 +67,7 @@ export async function getAnalyticsAppFreshness(
 }
 
 async function readAnalyticsAppFreshness(
-	db: DbClient,
+	db: DbQueryClient,
 	input: {
 		organizationId: string;
 		appId: string;

@@ -44,15 +44,13 @@ import { getServiceBindingPrincipal } from "../service-principal";
 // Type-only: erased at compile time, so it costs the eager graph nothing.
 import type { ApiKeyPurpose } from "@tedix/api-contract/schemas/organization-api-keys";
 import type { JWTPayload } from "@tedix/auth/types";
+import type { createDbClient, DbSession } from "@tedix/db/client";
 import {
-	configureLogStore,
-	type createDbClient,
 	type D1SessionConstraint,
-	type DbSession,
-	createDbSession,
 	D1_BOOKMARK_HEADER,
-	getLogStores,
-} from "@tedix/db/client";
+	d1ClientFactory,
+} from "@tedix/db/d1-client-factory";
+import { configureLogStore, getLogStores } from "@tedix/db/log-stores";
 import { createDbQueryClient } from "@tedix/db/query-client";
 
 /**
@@ -296,7 +294,8 @@ export function createContext(
 	let session: DbSession | undefined;
 	const getSession = () => {
 		if (!session) {
-			session = createDbSession(
+			// The request's D1 core-store scope has loaded the D1 client.
+			session = d1ClientFactory().createDbSession(
 				env.DB,
 				request.headers.get(D1_BOOKMARK_HEADER),
 				context.dbReadOnly

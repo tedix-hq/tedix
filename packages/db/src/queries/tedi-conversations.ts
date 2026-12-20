@@ -13,6 +13,7 @@ import {
 	type TediRuntimeEventCursor,
 	type TediRuntimeEventRow,
 } from "./tedi-runtime-events";
+import type { DbQueryClient } from "../query-client";
 
 export type TediConversationCompactionEventRow = Pick<
 	TediRuntimeEventRow,
@@ -121,7 +122,7 @@ export async function isTediConversationDeleted(
 }
 
 export async function listTediConversationTranscriptRows(
-	db: DbClient,
+	db: DbQueryClient,
 	input: {
 		tediId: string;
 		conversationId: string;

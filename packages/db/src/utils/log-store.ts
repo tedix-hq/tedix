@@ -1,6 +1,6 @@
 /**
  * Merge helpers for readers that span the main database and the logs
- * database (`client.ts` `getLogStores`).
+ * database (`log-stores.ts` `getLogStores`).
  *
  * Rules every merged reader follows:
  * - Run the SAME statement against each store, with the same filters and the
@@ -12,7 +12,8 @@
  *   store's copy wins because it is listed first.
  */
 
-import { getLogStores, type LogStores } from "../client";
+import { getLogStores, type LogStores } from "../log-stores";
+import type { DbQueryClient } from "../query-client";
 import {
 	getCachedLogPartition,
 	readLogPartition,
@@ -35,7 +36,7 @@ export interface ReadLogStoresOptions {
  */
 export async function readLogStores<T>(
 	db: object,
-	read: (store: LogStores["main"]) => Promise<T>,
+	read: (store: DbQueryClient) => Promise<T>,
 	options: ReadLogStoresOptions = {},
 ): Promise<T[] | null> {
 	options.signal?.throwIfAborted();
@@ -97,7 +98,7 @@ export interface ReadLogStoresAndArchivesOptions<
  */
 export async function readLogStoresAndArchives<T>(
 	db: object,
-	read: (store: LogStores["main"]) => Promise<T[]>,
+	read: (store: DbQueryClient) => Promise<T[]>,
 	options: ReadLogStoresAndArchivesOptions<T>,
 ): Promise<T[][] | null> {
 	const stores = getLogStores(db);

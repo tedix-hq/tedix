@@ -1,4 +1,3 @@
-import type { DbClient } from "../client";
 import { getD1BindingKey } from "../d1-binding-key";
 import { logPartition } from "../schema/logs-db";
 import {
@@ -75,13 +74,13 @@ const partitionCache = new WeakMap<
 const partitionReadKey = "log_partition";
 
 /** Undefined means no fresh directory read; null means the directory was empty. */
-export function getCachedLogPartition(db: DbClient) {
+export function getCachedLogPartition(db: DbQueryClient) {
 	const cached = partitionCache.get(getD1BindingKey(db.$client));
 	return cached && cached.expiresAt > Date.now() ? cached.row : undefined;
 }
 
 /** Share validated data across requests, but keep pending D1 I/O invocation-local. */
-export async function readLogPartition(db: DbClient) {
+export async function readLogPartition(db: DbQueryClient) {
 	const row = getCachedLogPartition(db);
 	if (row !== undefined) return row;
 	const binding = getD1BindingKey(db.$client);
