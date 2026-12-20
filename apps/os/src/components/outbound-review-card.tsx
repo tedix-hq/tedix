@@ -9,6 +9,7 @@ import { WorkDecisionCard } from "@/components/work-decision-card";
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+	outboundIsPending,
 	reviewedOutbound,
 	type OutboundRecord,
 	OutboundActionSchema,
@@ -16,6 +17,7 @@ import {
 import { useCopyText } from "@/hooks/use-copy-text";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
+import { absoluteTime } from "@/lib/time";
 import { tediRosterQueryOptions } from "@/lib/query-options/tedis";
 import { workAttentionQueryOptions } from "@/lib/query-options/work-operations";
 import { ChatMarkdown } from "@/components/chat-markdown";
@@ -68,9 +70,12 @@ export function OutboundReviewCard({
 		enabled: state.draft.channel === "email",
 	});
 	const ready = reviewedOutbound(state);
-	const open = ["reviewing", "waiting_on_you", "feedback"].includes(
-		state.status,
-	);
+	const pending = outboundIsPending(state.status);
+	const expired =
+		pending &&
+		!!state.stageExpiresAt &&
+		Date.parse(state.stageExpiresAt) <= Date.now();
+	const open = pending && !expired;
 	const accounts = connections.data ?? [];
 	const actions: DecisionCardAction[] = open
 		? [
@@ -210,14 +215,24 @@ export function OutboundReviewCard({
 						{presentation && (
 							<p className="fd-recommendation">{presentation.recommendation}</p>
 						)}
-						{ready ? (
+						{expired ? (
+							<p>This staged draft expired before it was sent.</p>
+						) : open && ready ? (
 							<p className="text-kumo-subtle">Ready for your review</p>
 						) : open ? (
 							<p className="text-kumo-subtle">
 								Your reviewer is checking this revision before approval.
 							</p>
 						) : null}
-						{state.status === "approved_manual" ? (
+						{open && state.stageExpiresAt && (
+							<p>
+								Staged in Decisions. Expires{" "}
+								{absoluteTime(state.stageExpiresAt)}.
+							</p>
+						)}
+						{state.status === "rejected" ? (
+							<p>Rejected. The draft was discarded for sending.</p>
+						) : state.status === "approved_manual" ? (
 							<p>Approved for you to send. Delivery is unconfirmed.</p>
 						) : state.status === "sent" ? (
 							<p>

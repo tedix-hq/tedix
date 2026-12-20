@@ -196,6 +196,8 @@ export async function readInteractionInbox(
 				? {
 						...row.request,
 						subject: overlay.subject,
+						expiresAt:
+							overlay.record.outbound.stageExpiresAt ?? row.request.expiresAt,
 						metadata: {
 							...row.request.metadata,
 							schema: "tedix.outbound.v1",

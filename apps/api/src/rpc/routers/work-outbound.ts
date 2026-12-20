@@ -102,10 +102,12 @@ export const outboundRouter = os.router({
 				before: {
 					routes: previous.routes,
 					reviewTimeoutMinutes: previous.reviewTimeoutMinutes ?? null,
+					emailDraftTtlMinutes: previous.emailDraftTtlMinutes ?? null,
 				},
 				after: {
 					routes: input.routes,
 					reviewTimeoutMinutes: input.reviewTimeoutMinutes ?? null,
+					emailDraftTtlMinutes: input.emailDraftTtlMinutes ?? null,
 				},
 			},
 			ipAddress: context.headers.get("CF-Connecting-IP"),
@@ -150,6 +152,12 @@ export const outboundRouter = os.router({
 				ErrorCodes.FORBIDDEN,
 				"An outbound author needs a different reviewer",
 			);
+		let stageExpiresAt =
+			input.draft.channel === "email"
+				? new Date(
+						Date.now() + (policy.emailDraftTtlMinutes ?? 1440) * 60_000,
+					).toISOString()
+				: undefined;
 		let interactionId = input.interactionId;
 		if (interactionId) {
 			const request = await getWorkInteraction(context.db, {
@@ -169,6 +177,12 @@ export const outboundRouter = os.router({
 					ErrorCodes.CONFLICT,
 					"Choose the existing open request addressed to this owner on this Work",
 				);
+			if (
+				stageExpiresAt &&
+				request.expiresAt &&
+				request.expiresAt < stageExpiresAt
+			)
+				stageExpiresAt = request.expiresAt;
 		} else {
 			interactionId = crypto.randomUUID();
 		}
@@ -187,6 +201,7 @@ export const outboundRouter = os.router({
 				ownerUserId: input.ownerUserId,
 				reviewerTediId,
 				interactionId,
+				stageExpiresAt,
 				status: "reviewing",
 				review: null,
 			},

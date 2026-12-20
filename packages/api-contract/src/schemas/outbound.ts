@@ -57,6 +57,8 @@ export const OutboundPolicySchema = z.strictObject({
 	/** A provider identifier is configuration; it is never a credential or tenant fallback. */
 	gmailProviderId: text.max(200).optional(),
 	reviewTimeoutMinutes: z.number().int().min(1).max(1440).optional(),
+	/** Lifetime of newly staged email drafts. Defaults to 24 hours. */
+	emailDraftTtlMinutes: z.number().int().min(1).max(10_080).optional(),
 });
 export type OutboundPolicy = z.infer<typeof OutboundPolicySchema>;
 
@@ -79,6 +81,7 @@ export const OutboundStateSchema = z.strictObject({
 	ownerUserId: text,
 	reviewerTediId: z.uuid(),
 	interactionId: z.uuid(),
+	stageExpiresAt: z.iso.datetime().optional(),
 	reviewRequestedAt: z.iso.datetime().optional(),
 	reviewTimedOutAt: z.iso.datetime().optional(),
 	status: z.enum([
@@ -142,5 +145,13 @@ export function reviewedOutbound(state: OutboundState): boolean {
 		state.review?.verdict === "ready" &&
 		state.review.draftRevision === state.draftRevision &&
 		state.review.reviewerTediId === state.reviewerTediId
+	);
+}
+
+export function outboundIsPending(status: unknown): boolean {
+	return (
+		status === "reviewing" ||
+		status === "waiting_on_you" ||
+		status === "feedback"
 	);
 }

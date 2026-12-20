@@ -149,41 +149,32 @@ export async function deliverOutbound(
 		connectionInstanceId,
 	}: Awaited<ReturnType<typeof prepareOutboundDelivery>>,
 ) {
+	let receipt: string | undefined;
 	try {
-		const receipt = await sendOutboundGmail(token, raw);
-		return await save(
-			context,
-			current,
-			{
-				...current.outbound,
-				status: "sent",
-				providerReceipt: receipt,
-				connectionInstanceId,
-			},
-			"sent",
-			{
-				body: previous.draft.body,
-				before: previous.draft.body,
-				resolves: true,
-			},
-		);
+		receipt = await sendOutboundGmail(token, raw);
 	} catch (error) {
 		if (error instanceof OutboundGmailNotSentError) {
 			// Nothing reached Gmail's send call: reopen the same decision.
-			await save(
-				context,
-				current,
-				{ ...current.outbound, status: previous.status },
-				"send_not_started",
-			);
+			await save(context, current, previous, "send_not_started");
 			throw createError(ErrorCodes.CONFLICT, error.message);
 		}
 		// A provider may have sent despite a timeout. Never retry automatically.
-		return save(
-			context,
-			current,
-			{ ...current.outbound, status: "send_unknown" },
-			"send_unknown",
-		);
 	}
+	const status = receipt ? "sent" : "send_unknown";
+	return save(
+		context,
+		current,
+		{
+			...current.outbound,
+			status,
+			providerReceipt: receipt,
+			connectionInstanceId,
+		},
+		status,
+		{
+			body: previous.draft.body,
+			before: previous.draft.body,
+			resolves: true,
+		},
+	);
 }

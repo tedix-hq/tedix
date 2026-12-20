@@ -35,6 +35,11 @@ export async function actOnOutboundDraft(
 			ErrorCodes.FORBIDDEN,
 			"This card is addressed to another person",
 		);
+	if (state.stageExpiresAt && Date.parse(state.stageExpiresAt) <= Date.now())
+		throw createError(
+			ErrorCodes.CONFLICT,
+			"This staged email draft has expired",
+		);
 	if (
 		current.version !== input.expectedVersion ||
 		!["reviewing", "waiting_on_you", "feedback"].includes(state.status)
@@ -120,6 +125,9 @@ export async function actOnOutboundDraft(
 			: undefined;
 	const nextState: OutboundState = {
 		...state,
+		...(delivery
+			? { connectionInstanceId: delivery.connectionInstanceId }
+			: {}),
 		status:
 			input.action === "approve_send"
 				? "sending"
@@ -164,6 +172,7 @@ export async function actOnOutboundDraft(
 		},
 	);
 	const learningClientEventId = `outbound:${current.workItemId}:${next.version}`;
+	if (delivery) next = await deliverOutbound(context, next, state, delivery);
 	await recordObservedLearningInteraction(context, {
 		organizationId: requireOrgId(context),
 		clientEventId: learningClientEventId,
@@ -253,7 +262,5 @@ export async function actOnOutboundDraft(
 				"Outbound feedback turn not queued; canonical feedback remains on Work",
 			);
 		});
-	if (delivery?.token && delivery.raw)
-		next = await deliverOutbound(context, next, state, delivery);
 	return { ...next, learningClientEventId };
 }

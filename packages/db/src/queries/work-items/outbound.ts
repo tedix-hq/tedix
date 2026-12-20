@@ -159,6 +159,9 @@ export async function saveOutbound(
 	const workInteractionResponses = coreTable(db, responsesTable);
 	const revisions = coreTable(db, workInteractionCardRevisions);
 	const transitionId = crypto.randomUUID();
+	const finishingSend = ["sent", "send_unknown", "send_not_started"].includes(
+		p.action,
+	);
 	const changed = sql`EXISTS (SELECT 1 FROM work_items WHERE org_id=${p.orgId} AND id=${p.workItemId} AND version=${nextVersion} AND ${jsonRead(db, sql`metadata`, ["outboundTransitionId"])}=${transitionId})`;
 	const changeRequest = (column: string, kind: "text" | "json" = "text") =>
 		sql`(SELECT ${column === "id" ? sql`id` : jsonRead(db, sql`metadata`, [column], kind)} FROM work_interaction_responses WHERE org_id=${p.orgId} AND interaction_id=${p.state.interactionId} AND ${jsonRead(db, sql`metadata`, ["cardAction"])}='ask_changes' ORDER BY resolved_request_version DESC,responded_at DESC,id DESC LIMIT 1)`;
@@ -183,9 +186,14 @@ export async function saveOutbound(
 					eq(workItems.orgId, p.orgId),
 					eq(workItems.id, p.workItemId),
 					eq(workItems.version, p.expectedVersion),
-					p.createInteraction
-						? undefined
-						: sql`EXISTS (SELECT 1 FROM work_interactions q WHERE q.org_id=${p.orgId} AND q.id=${p.state.interactionId} AND q.work_item_id=${p.workItemId} AND q.target_type='user' AND q.target_id=${p.state.ownerUserId} AND q.kind IN ('question','input') AND q.status='open' AND (q.expires_at IS NULL OR q.expires_at>${p.now}))`,
+					!finishingSend && p.state.stageExpiresAt
+						? sql`${p.state.stageExpiresAt}>${p.now}`
+						: undefined,
+					finishingSend
+						? sql`${jsonRead(db, workItems.metadata, ["outbound", "status"])}='sending'`
+						: p.createInteraction
+							? undefined
+							: sql`EXISTS (SELECT 1 FROM work_interactions q WHERE q.org_id=${p.orgId} AND q.id=${p.state.interactionId} AND q.work_item_id=${p.workItemId} AND q.target_type='user' AND q.target_id=${p.state.ownerUserId} AND q.kind IN ('question','input') AND q.status='open' AND (q.expires_at IS NULL OR q.expires_at>${p.now}))`,
 				),
 			)
 			.returning({ id: workItems.id }),
@@ -202,7 +210,7 @@ export async function saveOutbound(
 						"actor_session_id",
 					),
 					payload:
-						sql`${jsonParameter(db, { action: p.action, draftRevision: p.state.draftRevision })}`.as(
+						sql`${jsonParameter(db, { action: p.action, draftRevision: p.state.draftRevision, connectionInstanceId: p.state.connectionInstanceId, providerReceipt: p.state.providerReceipt })}`.as(
 							"payload",
 						),
 					occurredAt: sql<string>`${p.now}`.as("occurred_at"),
@@ -250,6 +258,9 @@ export async function saveOutbound(
 						targetType: sql<string>`'user'`.as("target_type"),
 						targetId: sql<string>`${p.state.ownerUserId}`.as("target_id"),
 						createdAt: sql<string>`${p.now}`.as("created_at"),
+						expiresAt: sql<string | null>`${p.state.stageExpiresAt ?? null}`.as(
+							"expires_at",
+						),
 						metadata:
 							sql`${jsonParameter(db, { schema: OUTBOUND_SCHEMA, outboundWorkItemId: p.workItemId, decisionClass: p.state.draft.topic, channel: p.state.draft.channel, personId: p.state.draft.recipient, proposerTediId: p.state.reviewerTediId })}`.as(
 								"metadata",
@@ -309,6 +320,9 @@ export async function saveOutbound(
 						and(
 							eq(workInteractions.orgId, p.orgId),
 							eq(workInteractions.id, p.state.interactionId),
+							finishingSend
+								? sql`${workInteractions.status}='open' AND (${workInteractions.expiresAt} IS NULL OR ${workInteractions.expiresAt}>${p.now})`
+								: undefined,
 							changed,
 						),
 					),

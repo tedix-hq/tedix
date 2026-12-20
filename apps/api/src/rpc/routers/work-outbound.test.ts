@@ -99,9 +99,15 @@ function fixture(overrides: Partial<OutboundState> = {}) {
 		);
 	sqlite
 		.prepare(
-			"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at) VALUES(?,?,?,'question','Review reply','Draft','user','rosa','user','rosa',?)",
+			"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,expires_at) VALUES(?,?,?,'question','Review reply','Draft','user','rosa','user','rosa',?,?)",
 		)
-		.run(QUESTION, ORG, WORK, "2026-10-17T10:00:00Z");
+		.run(
+			QUESTION,
+			ORG,
+			WORK,
+			"2026-10-17T10:00:00Z",
+			overrides.stageExpiresAt ?? null,
+		);
 	const queue = vi.fn(
 		async (_event: Extract<AutomationEvent, { kind: "tedi_turn" }>) => {},
 	);
@@ -139,10 +145,114 @@ function fixture(overrides: Partial<OutboundState> = {}) {
 
 beforeEach(() => {
 	gmail.send.mockReset().mockResolvedValue("sent-fictional-message");
-	gmail.credential.mockClear();
+	gmail.credential.mockReset().mockResolvedValue("fictional-token");
 });
 
 describe("outbound authorization and delivery", () => {
+	it("stages email on an owner card without creating a Work blocker or contacting Gmail", async () => {
+		const { client, sqlite, queue } = fixture();
+		sqlite
+			.prepare(
+				"UPDATE work_items SET metadata='{}', disposition='accepted', dispatch_state='ready' WHERE id=?",
+			)
+			.run(WORK);
+		await client().configure({
+			routes: [{ channel: "email", reviewerTediId: REVIEWER }],
+			gmailProviderId: "fictional-gmail",
+			emailDraftTtlMinutes: 45,
+		});
+		const startedAt = Date.now();
+		const result = await client().submit({
+			...pending,
+			ownerUserId: "rosa",
+			draft: state.draft,
+		});
+		const expiry = result.outbound.stageExpiresAt!;
+		expect(Date.parse(expiry)).toBeGreaterThanOrEqual(startedAt + 45 * 60_000);
+		expect(Date.parse(expiry)).toBeLessThanOrEqual(Date.now() + 45 * 60_000);
+		expect(result.outbound.status).toBe("reviewing");
+		expect(queue).toHaveBeenCalledOnce();
+		expect(gmail.credential).not.toHaveBeenCalled();
+		expect(
+			sqlite
+				.prepare(
+					"SELECT target_id, status, expires_at FROM work_interactions WHERE id=?",
+				)
+				.get(result.outbound.interactionId),
+		).toMatchObject({
+			target_id: "rosa",
+			status: "open",
+			expires_at: expiry,
+		});
+		expect(
+			sqlite
+				.prepare(
+					"SELECT disposition, dispatch_state, json_extract(metadata, '$.runBlock') AS run_block FROM work_items WHERE id=?",
+				)
+				.get(WORK),
+		).toMatchObject({
+			disposition: "accepted",
+			dispatch_state: "ready",
+			run_block: null,
+		});
+		await expect(
+			client("lina").act({
+				...pending,
+				expectedVersion: result.version,
+				action: "reject",
+			}),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		const rejected = await client().act({
+			...pending,
+			expectedVersion: result.version,
+			action: "reject",
+		});
+		expect(rejected.outbound.status).toBe("rejected");
+		await expect(
+			client().act({ ...approveSend, expectedVersion: rejected.version }),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+		expect(gmail.send).not.toHaveBeenCalled();
+	});
+
+	it("blocks expired staging and uses current Gmail consent at approval", async () => {
+		const expired = fixture({ stageExpiresAt: "2000-01-01T00:00:00.000Z" });
+		await expect(expired.client().act(approveSend)).rejects.toThrow(/expired/);
+		expect(gmail.credential).not.toHaveBeenCalled();
+
+		const staged = fixture({
+			stageExpiresAt: new Date(Date.now() + 60_000).toISOString(),
+		});
+		gmail.credential.mockRejectedValueOnce(
+			new Error("Gmail compose consent is required"),
+		);
+		await expect(staged.client().act(approveSend)).rejects.toThrow(/consent/);
+		expect(
+			(await staged.client().get({ workItemId: WORK })).outbound.status,
+		).toBe("waiting_on_you");
+		expect(gmail.send).not.toHaveBeenCalled();
+	});
+
+	it("retains a provider receipt if the approval card expires during delivery", async () => {
+		const expiry = Date.now() + 60_000;
+		const { client } = fixture({
+			stageExpiresAt: new Date(expiry).toISOString(),
+		});
+		gmail.send.mockImplementationOnce(async () => {
+			vi.setSystemTime(expiry + 1);
+			return "sent-before-finalization";
+		});
+		const result = await client()
+			.act(approveSend)
+			.finally(() => vi.useRealTimers());
+		expect(result.outbound).toMatchObject({
+			status: "sent",
+			providerReceipt: "sent-before-finalization",
+		});
+		await expect(
+			client().act({ ...approveSend, expectedVersion: result.version }),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+		expect(gmail.send).toHaveBeenCalledOnce();
+	});
 	it("audits reviewer policy changes with the actor and old and new routes", async () => {
 		const { client, sqlite } = fixture();
 		const routes = [{ channel: "email", reviewerTediId: OTHER_REVIEWER }];

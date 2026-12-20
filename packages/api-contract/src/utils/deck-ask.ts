@@ -5,6 +5,7 @@ import defaults from "../assets/deck-pipeline.v1.json";
 import { agentDecisionReviewIds } from "./agent-decision-journal";
 import { classifyDeckAsk } from "./deck-qualification";
 import type { DeckPipelineConfig } from "../schemas/deck-pipeline";
+import { OUTBOUND_SCHEMA, outboundIsPending } from "../schemas/outbound";
 
 export const DECK_ASK_KINDS = [
 	"task",
@@ -308,10 +309,14 @@ export function deckAsk(
 		overdue: actionable && deadlineOverdue(deadline, now, options.timeZone),
 		...(handled ? { handled } : {}),
 		...(expired ? { expired } : {}),
-		draftedNotSent: draftedNotSent(
-			{ askKind, requestedAt: card.requestedAt },
-			now,
-			options.staleDraftHours ?? 24,
-		),
+		draftedNotSent:
+			card.request?.metadata?.schema === OUTBOUND_SCHEMA &&
+			typeof card.request.metadata.outboundStatus === "string"
+				? actionable && outboundIsPending(card.request.metadata.outboundStatus)
+				: draftedNotSent(
+						{ askKind, requestedAt: card.requestedAt },
+						now,
+						options.staleDraftHours ?? 24,
+					),
 	};
 }

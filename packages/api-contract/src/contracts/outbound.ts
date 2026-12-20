@@ -117,7 +117,7 @@ export const outboundContract = oc.errors(baseErrors).router({
 	submit: oc
 		.route({
 			description:
-				"Create an outbound draft for the configured review process.",
+				"Stage an outbound draft for review in Decisions and continue independent work. Only the addressed human can approve delivery. Staged email drafts expire.",
 			mcp: {
 				tool: "submit_outbound_draft",
 				kind: "write",
