@@ -34,20 +34,28 @@ import { listHomeRunFinishedEvents } from "./kernel-runtime-events/home-run-fini
 import { listTediArtifacts } from "./kernel-runtime-events/artifact-reads";
 import { listTediRuntimeEvents } from "./kernel-runtime-events/tedi-reads";
 
-it("seeks the completed output message in index order on D1", async () => {
+it("seeks D1 assistant replies by timestamp without parsing row payloads", async () => {
 	const sqlite = new DatabaseSync(":memory:");
 	try {
 		sqlite.exec(
-			tableDdl(kernelRuntimeEvents, { foreignKeys: false }).join("\n"),
+			tableDdl(kernelRuntimeEvents, {
+				foreignKeys: false,
+				expressionIndexes: true,
+			}).join("\n"),
 		);
 		const plan: string[] = [];
+		const functions: string[] = [];
 		const db = createDbClient(
 			createD1Facade(sqlite, {
 				onPrepare(query) {
+					const bindings = Array((query.match(/\?/g) ?? []).length).fill(null);
 					const rows = sqlite
 						.prepare(`EXPLAIN QUERY PLAN ${query}`)
-						.all(...Array((query.match(/\?/g) ?? []).length).fill(null));
+						.all(...bindings);
 					plan.push(...rows.map((row) => String(row.detail)));
+					for (const op of sqlite.prepare(`EXPLAIN ${query}`).all(...bindings))
+						if (op.opcode === "Function" || op.opcode === "PureFunc")
+							functions.push(String(op.p4));
 				},
 			}),
 		);
@@ -58,11 +66,12 @@ it("seeks the completed output message in index order on D1", async () => {
 			messageId: "answer",
 			notBefore: "2026-01-01",
 		});
-		expect(plan).toEqual([
+		expect(plan).toContainEqual(
 			expect.stringMatching(
-				/^SEARCH kernel_runtime_events USING INDEX idx_kernel_runtime_events_run_created_reply \(organization_id=\? AND run_id=\? AND conversation_id=\? AND message_id=\?\)$/,
+				/^SEARCH kernel_runtime_events USING COVERING INDEX idx_kernel_runtime_events_assistant_reply_time \(organization_id=\? AND run_id=\? AND conversation_id=\? AND message_id=\? AND <expr>>\?\)$/,
 			),
-		]);
+		);
+		expect(functions).toEqual(["julianday(-1)"]);
 	} finally {
 		sqlite.close();
 	}
@@ -124,7 +133,10 @@ for (const store of ["d1", "postgres"] as const)
 					chatDispatchIdempotency,
 					workDue,
 				])
-					for (const ddl of tableDdl(table)) sqlite.exec(ddl);
+					for (const ddl of tableDdl(table, {
+						expressionIndexes: table === kernelRuntimeEvents,
+					}))
+						sqlite.exec(ddl);
 				sqlite.exec(priorEvents);
 				for (const statement of d1MigrationStatements(
 					"20261116000545_d1_recovery_read_indexes",
@@ -297,6 +309,16 @@ for (const store of ["d1", "postgres"] as const)
 				id: "reply-final",
 				createdAt: plus(7),
 			});
+			const legacy = {
+				...reply("reply-legacy", 8, { role: "assistant", content: "Legacy" }),
+				createdAt: plus(8).replace("T", " ").replace(".000Z", ""),
+			};
+			await insertKernelRuntimeEventIfAbsent(db, legacy);
+			expect(await find(plus(8))).toEqual({
+				id: legacy.id,
+				createdAt: legacy.createdAt,
+			});
+			expect(await find(plus(9))).toBeUndefined();
 		});
 
 		it("searches nested message JSON, keeps ASCII folding and offset-only pagination", async () => {

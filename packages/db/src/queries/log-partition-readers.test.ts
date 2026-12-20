@@ -145,7 +145,10 @@ describe("partition-aware query callers", () => {
 		const { main, active, old } = await split();
 		const prepares = [main, active, old].map(({ binding, sqlite }) => {
 			sqlite.exec(
-				tableDdl(kernelRuntimeEvents, { foreignKeys: false }).join("\n"),
+				tableDdl(kernelRuntimeEvents, {
+					foreignKeys: false,
+					expressionIndexes: true,
+				}).join("\n"),
 			);
 			return vi.spyOn(binding, "prepare");
 		});

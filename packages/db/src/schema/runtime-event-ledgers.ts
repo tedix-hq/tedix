@@ -1,5 +1,5 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { sql } from "drizzle-orm";
+import { sql, type SQLWrapper } from "drizzle-orm";
 import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import {
 	TEDI_RUNTIME_BACKEND_VALUES,
@@ -7,6 +7,22 @@ import {
 } from "./cognitive-runtime-enums";
 import { organizations } from "./organizations";
 import { tedis } from "./tedis";
+
+export function kernelReplyTimestamp(createdAt: SQLWrapper) {
+	// SQLite accepts volatile date inputs such as 'now'. Index only stored dates.
+	return sql`CASE WHEN ${createdAt} GLOB '*[0-9]*' THEN julianday(${createdAt}) END`;
+}
+
+export function isD1KernelAssistantReply(
+	kind: SQLWrapper,
+	payload: SQLWrapper,
+) {
+	return sql`${kind} = 'message.completed' AND CASE WHEN json_valid(${payload}) THEN
+		json_extract(${payload}, '$.role') = 'assistant'
+		AND json_type(${payload}, '$.content') = 'text'
+		AND trim(json_extract(${payload}, '$.content'), char(32, 9, 10, 13)) <> ''
+	END`;
+}
 
 export const tediRuntimeEvents = sqliteTable(
 	"tedi_runtime_events",
@@ -202,6 +218,17 @@ export const kernelRuntimeEvents = sqliteTable(
 				table.id,
 			)
 			.where(sql`${table.kind} = 'message.completed'`),
+		index("idx_kernel_runtime_events_assistant_reply_time")
+			.on(
+				table.organizationId,
+				table.runId,
+				table.conversationId,
+				table.messageId,
+				kernelReplyTimestamp(table.createdAt),
+				table.createdAt,
+				table.id,
+			)
+			.where(isD1KernelAssistantReply(table.kind, table.payload)),
 		index("idx_kernel_runtime_events_delegated_tedi").on(table.delegatedTediId),
 	],
 );

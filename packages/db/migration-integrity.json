@@ -2580,6 +2580,10 @@
 		{
 			"name": "20261219232130_kernel-runtime-reply-index/migration.sql",
 			"sha256": "d9dd7b1ecf6f32fb66eab9ccd95a8e0cd5e5829b5438d2b140feef069c4d7a44"
+		},
+		{
+			"name": "20261220084433_kernel-assistant-reply-time/migration.sql",
+			"sha256": "39252f20c49bebff6a25152887b72eaca707354fa180c0b8793fcc8a6f1d43b1"
 		}
 	]
 }

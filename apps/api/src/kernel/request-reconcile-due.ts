@@ -22,6 +22,7 @@ import {
 } from "./request-reconcile-budget";
 
 const DEFAULT_MAX_READER_ATTEMPTS = 3;
+const HOME_RECONCILE_CONCURRENCY = 2;
 
 const kernelRequestLog = createLogger<{
 	requestId: string;
@@ -269,8 +270,21 @@ async function reconcileDueRequests(
 			(check) =>
 				check.kind === "home_response" || check.kind === "os_output_revision",
 		);
+	const failures: unknown[] = [];
+	const homeRows = rows.filter(databaseOnly).values();
 	const results = await Promise.allSettled([
-		...rows.filter(databaseOnly).map(reconcile),
+		...Array.from({ length: HOME_RECONCILE_CONCURRENCY }, async () => {
+			// Each Home reply can touch several log databases. Wait for a slot
+			// before starting another row, leaving unstarted timers due.
+			for (const row of homeRows) {
+				if (Date.now() >= deadline) break;
+				try {
+					await reconcile(row);
+				} catch (error) {
+					failures.push(error);
+				}
+			}
+		}),
 		(async () => {
 			let repositoryRows = 0;
 			for (const row of rows.filter((row) => !databaseOnly(row))) {
@@ -287,9 +301,8 @@ async function reconcileDueRequests(
 	]);
 	await transitionKernelRequests(context.db, transitions);
 	await rearmKernelRequestTimers(context.db, rearms);
-	const failures = results.flatMap((result) =>
-		result.status === "rejected" ? [result.reason] : [],
-	);
+	for (const result of results)
+		if (result.status === "rejected") failures.push(result.reason);
 	if (failures.length)
 		throw new AggregateError(failures, "Kernel request recovery failed");
 	return recovered;

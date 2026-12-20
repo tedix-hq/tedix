@@ -14,6 +14,8 @@ import { coreTable } from "../../core-store/client";
 import { coreStore, jsonRead, jsonType } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import {
+	isD1KernelAssistantReply,
+	kernelReplyTimestamp,
 	kernelRuntimeEvents as d1KernelRuntimeEvents,
 	type KernelRuntimeEvent,
 } from "../../schema/runtime-event-ledgers";
@@ -217,7 +219,7 @@ export async function getKernelRuntimeEventById(
 }
 
 /**
- * Seek completed events for the run's output message before checking payloads.
+ * Find the latest eligible assistant reply for the run's output message.
  * Only the matching reply's ID and timestamp leave the database.
  */
 export async function findKernelRunAssistantReply(
@@ -231,6 +233,9 @@ export async function findKernelRunAssistantReply(
 		notBefore: string;
 	},
 ): Promise<{ id: string; createdAt: string } | undefined> {
+	const notBefore = Date.parse(input.notBefore);
+	if (!Number.isFinite(notBefore)) return undefined;
+	const cutoff = new Date(notBefore).toISOString();
 	const kernelRuntimeEvents = coreTable(db, d1KernelRuntimeEvents);
 	// This exact run lookup is indexed on each store. A cold directory read
 	// would add a serial D1 round trip before reconciliation can see any reply.
@@ -240,7 +245,7 @@ export async function findKernelRunAssistantReply(
 			const row = await findKernelRunAssistantReply(store, input);
 			return row ? [row] : [];
 		},
-		{ from: input.notBefore, cachedRangesOnly: true },
+		{ from: cutoff, cachedRangesOnly: true },
 	);
 	if (pages)
 		return mergeLogStoreRows(pages, {
@@ -249,14 +254,7 @@ export async function findKernelRunAssistantReply(
 		})[0];
 	const content = jsonRead(db, kernelRuntimeEvents.payload, ["content"]);
 	const postgres = coreStore(db) === "postgres";
-	const notBefore = Date.parse(input.notBefore);
-	if (!Number.isFinite(notBefore)) return undefined;
-	const cutoff = new Date(notBefore).toISOString();
 	const createdAt = kernelRuntimeEvents.createdAt;
-	// Match String.prototype.trim for the whitespace a model emits.
-	const trimmed = postgres
-		? sql`btrim(${content}, chr(32) || chr(9) || chr(10) || chr(13))`
-		: sql`trim(${content}, char(32, 9, 10, 13))`;
 	const [row] = await db
 		.select({
 			id: sql<string>`${kernelRuntimeEvents.id}`,
@@ -265,25 +263,32 @@ export async function findKernelRunAssistantReply(
 		.from(
 			postgres
 				? kernelRuntimeEvents
-				: sql`${kernelRuntimeEvents} INDEXED BY idx_kernel_runtime_events_run_created_reply`,
+				: sql`${kernelRuntimeEvents} INDEXED BY idx_kernel_runtime_events_assistant_reply_time`,
 		)
 		.where(
 			and(
 				eq(kernelRuntimeEvents.organizationId, input.organizationId),
 				eq(kernelRuntimeEvents.runId, input.runId),
-				// The literal lets SQLite prove the partial index applies.
-				sql`${kernelRuntimeEvents.kind} = 'message.completed'`,
 				eq(kernelRuntimeEvents.conversationId, input.conversationId),
 				eq(kernelRuntimeEvents.messageId, input.messageId),
-				// Stored timestamps can omit milliseconds or use CURRENT_TIMESTAMP format.
-				postgres
-					? sql`CASE WHEN pg_input_is_valid(${createdAt}, 'timestamptz') THEN ${createdAt}::timestamptz END >= ${cutoff}::timestamptz`
-					: sql`julianday(${createdAt}) >= julianday(${cutoff})`,
-				sql`${jsonRead(db, kernelRuntimeEvents.payload, ["role"])} = 'assistant'`,
-				sql`${jsonType(db, kernelRuntimeEvents.payload, ["content"])} = 'string'`,
-				sql`${trimmed} <> ''`,
+				...(postgres
+					? [
+							sql`${kernelRuntimeEvents.kind} = 'message.completed'`,
+							sql`CASE WHEN pg_input_is_valid(${createdAt}, 'timestamptz') THEN ${createdAt}::timestamptz END >= ${cutoff}::timestamptz`,
+							sql`${jsonRead(db, kernelRuntimeEvents.payload, ["role"])} = 'assistant'`,
+							sql`${jsonType(db, kernelRuntimeEvents.payload, ["content"])} = 'string'`,
+							sql`btrim(${content}, chr(32) || chr(9) || chr(10) || chr(13)) <> ''`,
+						]
+					: [
+							isD1KernelAssistantReply(
+								kernelRuntimeEvents.kind,
+								kernelRuntimeEvents.payload,
+							),
+							sql`${kernelReplyTimestamp(createdAt)} >= julianday(${cutoff})`,
+						]),
 			),
 		)
+		// Keep the event cursor's text ordering for legacy timestamps and ties.
 		.orderBy(
 			desc(kernelRuntimeEvents.createdAt),
 			desc(
