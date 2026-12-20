@@ -48,22 +48,14 @@ async function sessionAuthRequest() {
 	);
 }
 
-it("starts session auth beside a cold schema check but refuses a behind schema", async () => {
-	let finishLedger!: (names: string[]) => void;
-	readAppliedPostgresMigrations.mockReturnValueOnce(
-		new Promise((resolve) => {
-			finishLedger = resolve;
-		}),
-	);
-	sessionAuthFetch.mockResolvedValue(Response.json({ ok: true }));
+it("refuses a behind schema before opening a session auth connection", async () => {
+	readAppliedPostgresMigrations.mockResolvedValueOnce([]);
 	const log = vi.spyOn(console, "error").mockImplementation(() => {});
 	try {
-		const response = sessionAuthRequest();
-		await vi.waitFor(() => expect(sessionAuthFetch).toHaveBeenCalledOnce());
-		finishLedger([]);
-		const refused = await response;
+		const refused = await sessionAuthRequest();
 		expect(refused.status).toBe(503);
 		expect(await refused.json()).toMatchObject({ error: "schema_behind" });
+		expect(sessionAuthFetch).not.toHaveBeenCalled();
 	} finally {
 		log.mockRestore();
 	}

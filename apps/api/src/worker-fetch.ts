@@ -24,13 +24,17 @@ const VERIFY_HUMAN_MCP_GRANT_PATH = "/rpc/organizations/verifyMultiOrgMcpGrant";
 const RESOLVE_SESSION_AUTH_PATH =
 	"/rpc/externalAgentIdentity/resolveSessionAuth";
 const loadMcpGrantApp = () => import("./http/mcp-grant-app");
+const loadSessionAuthApp = () => import("./http/mcp-session-auth-app");
+// Two default 5 s connect attempts alone can exhaust the entire MCP auth
+// budget. Leave time for the edge to retry this read on a fresh API request.
+const SESSION_AUTH_CONNECT_TIMEOUT_MS = 1_500;
 
 function mcpAppLoader(pathname: string) {
 	switch (pathname) {
 		case VERIFY_HUMAN_MCP_GRANT_PATH:
 			return loadMcpGrantApp;
 		case RESOLVE_SESSION_AUTH_PATH:
-			return () => import("./http/mcp-session-auth-app");
+			return loadSessionAuthApp;
 		case "/rpc/apps/getBySlugWithTools":
 			return () => import("./http/mcp-app-discovery-app");
 		default:
@@ -108,8 +112,8 @@ export async function serveFetch(
 		getServiceBindingPrincipal(request) === "mcp-edge"
 			? mcpAppLoader(pathname)
 			: undefined;
-	const readsBesideSchemaCheck =
-		loadRequestApp !== undefined && pathname === RESOLVE_SESSION_AUTH_PATH;
+	const loadAfterSchemaCheck =
+		loadRequestApp === loadMcpGrantApp || loadRequestApp === loadSessionAuthApp;
 	if (!loadRequestApp) {
 		const appReady = loadApp();
 		appReady.catch(() => {});
@@ -128,25 +132,11 @@ export async function serveFetch(
 			withCoreStore(
 				env,
 				async () => {
-					// Session auth only reads, so it runs beside a cold schema check
-					// and its answer is discarded if the schema is behind. Serially,
-					// a cold isolate spent 3.5 s on the check before a 3 s lookup and
-					// missed the gateway's session budget (20 Dec).
-					if (readsBesideSchemaCheck) {
-						const answer = loadRequestApp().then(({ default: handlers }) =>
-							handlers.fetch(request, env, tracked(ctx, trackCoreStoreWork)),
-						);
-						answer.catch(() => {});
-						const issue = await postgresSchemaIssue(env, ctx);
-						if (issue) return Response.json(issue, { status: 503 });
-						return answer;
-					}
-					// Inside the scope, the check shares the request's connection.
-					// Let the cold grant's cache timer and ledger I/O run before
-					// evaluating the grant graph on the same isolate.
+					// Let the schema cache answer before cold auth imports occupy the
+					// isolate. On a miss, the auth query can reuse the ledger connection.
 					const [issue, app] = await Promise.all([
 						postgresSchemaIssue(env, ctx),
-						loadRequestApp === loadMcpGrantApp ? undefined : loadRequestApp(),
+						loadAfterSchemaCheck ? undefined : loadRequestApp(),
 					]);
 					if (issue) return Response.json(issue, { status: 503 });
 					const { default: handlers } = app ?? (await loadRequestApp());
@@ -163,6 +153,9 @@ export async function serveFetch(
 				`${request.method} ${pathname}`,
 				false,
 				firstQueryTimingStart,
+				loadRequestApp === loadSessionAuthApp
+					? SESSION_AUTH_CONNECT_TIMEOUT_MS
+					: undefined,
 			),
 		{
 			maxInFlight: 6,

@@ -52,26 +52,39 @@ export async function resolveExternalAgentSessionAuth(
 	connectGateway = false,
 	includeTenantPolicyPresence = false,
 ): Promise<ResolvedExternalAgentSessionAuth & { scopes: string[] }> {
-	const resolved = await callRpc<ResolvedExternalAgentSessionAuth | null>(
-		RESOLVE_SESSION_AUTH_RPC,
-		{
-			...identity,
-			clientRecordId,
-			...(fresh ? { fresh: true } : {}),
-			...(connectGateway ? { connectGateway: true } : {}),
-			...(includeTenantPolicyPresence
-				? { includeTenantPolicyPresence: true }
-				: {}),
-		},
-		{
-			apiUrl: "https://api",
-			fetch: serviceBindingFetch(env.API_SERVICE),
-			// The API binds the credential, principal and session to the
-			// organization in the input. A routing header would make generic
-			// service authentication resolve that same organization first.
-			headers: { "X-Service-Binding": "true" },
-		},
-	);
+	const started = performance.now();
+	const read = () =>
+		callRpc<ResolvedExternalAgentSessionAuth | null>(
+			RESOLVE_SESSION_AUTH_RPC,
+			{
+				...identity,
+				clientRecordId,
+				...(fresh ? { fresh: true } : {}),
+				...(connectGateway ? { connectGateway: true } : {}),
+				...(includeTenantPolicyPresence
+					? { includeTenantPolicyPresence: true }
+					: {}),
+			},
+			{
+				apiUrl: "https://api",
+				fetch: serviceBindingFetch(env.API_SERVICE),
+				// The API binds the credential, principal and session to the
+				// organization in the input. A routing header would make generic
+				// service authentication resolve that same organization first.
+				headers: { "X-Service-Binding": "true" },
+			},
+		);
+	const resolved = await read().catch((error: unknown) => {
+		// A fast disconnect can recover on a fresh API pool. Do not repeat
+		// several seconds of connect timeouts, or a definitive auth refusal.
+		if (
+			!(error instanceof RpcCallError) ||
+			error.status !== 503 ||
+			performance.now() - started >= 2_000
+		)
+			throw error;
+		return read();
+	});
 	if (
 		!resolved ||
 		resolved.principal.id !== identity.principalId ||

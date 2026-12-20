@@ -606,6 +606,46 @@ describe("resolveFreshExternalAgentAihAuthority", () => {
 		).rejects.toBe(timeout);
 	});
 
+	it("recovers from a 503 on the session read but does not retry a revoked session", async () => {
+		const fetch = vi
+			.fn()
+			.mockResolvedValueOnce(new Response(null, { status: 503 }))
+			.mockResolvedValueOnce(
+				Response.json({
+					json: {
+						principal: {
+							id: identity.principalId,
+							organizationId: identity.organizationId,
+						},
+						session: { id: identity.sessionId },
+						credentialScopes: ["mcp:work.read"],
+					},
+				}),
+			)
+			.mockResolvedValueOnce(new Response(null, { status: 404 }));
+		const env = apiEnv(fetch);
+		const resolve = () =>
+			resolveFreshExternalAgentAihAuthority(env, {
+				...identity,
+				clientRecordId: "session:credential",
+				clientId: `external-agent:${identity.principalId}`,
+			});
+		await expect(resolve()).resolves.toEqual({ scopes: ["mcp:work.read"] });
+		await expect(resolve()).resolves.toBeNull();
+		expect(fetch).toHaveBeenCalledTimes(3);
+		vi.useFakeTimers({ toFake: ["performance"] });
+		try {
+			fetch.mockImplementationOnce(async () => {
+				vi.advanceTimersByTime(3_600);
+				return new Response(null, { status: 503 });
+			});
+			await expect(resolve()).rejects.toMatchObject({ status: 503 });
+			expect(fetch).toHaveBeenCalledTimes(4);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it("rechecks provider registration and session on every call and fails closed", async () => {
 		let scopes = ["connections.execute"];
 		let recordId = identity.clientRecordId;

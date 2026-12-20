@@ -55,6 +55,7 @@ export function postgresClientView(db: DbClient): DbClient {
 export async function createCoreStore(
 	env: CoreStoreEnv,
 	firstQueryTimingStart?: number,
+	connectTimeoutMs?: number,
 ): Promise<{
 	db: DbClient;
 	close(): Promise<void>;
@@ -76,5 +77,9 @@ export async function createCoreStore(
 			"CORE_STORE=postgres requires CORE_HYPERDRIVE or CORE_DATABASE_URL",
 		);
 	const { createPostgresStore } = await import("./postgres");
-	return createPostgresStore(connectionString, firstQueryTimingStart);
+	return createPostgresStore(
+		connectionString,
+		firstQueryTimingStart,
+		connectTimeoutMs,
+	);
 }

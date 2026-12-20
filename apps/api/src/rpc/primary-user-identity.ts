@@ -1,5 +1,4 @@
 import { isD1CoreStore } from "@tedix/db/core-store/scope";
-import { createDbSession } from "@tedix/db/client";
 import type { D1SessionConstraint } from "@tedix/db/d1-client-factory";
 import { resolveUserTenantIdentityContext } from "@tedix/db/queries/principal-identities";
 import type { BaseContext } from "./context";
@@ -127,6 +126,7 @@ async function readIdentity(
 	constraint: D1SessionConstraint,
 	input: IdentityInput,
 ) {
+	const { createDbSession } = await import("@tedix/db/client");
 	const session = createDbSession(context.env.DB, undefined, constraint);
 	try {
 		return await resolveUserTenantIdentityContext(session.db, input);

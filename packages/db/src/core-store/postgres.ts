@@ -35,6 +35,7 @@ export interface CoreStoreStats {
 export function createPostgresStore(
 	connectionString: string,
 	firstQueryTimingStart?: number,
+	connectTimeoutMs = CONNECT_TIMEOUT_MS,
 ) {
 	// Per request: Hyperdrive owns pooling. Queries and atomic batches use
 	// node-postgres, Cloudflare's recommended Hyperdrive driver, which sends a
@@ -149,7 +150,7 @@ export function createPostgresStore(
 	const client: ScopePool = new ObservedPgPool({
 		connectionString,
 		max: SCOPE_CONNECTIONS,
-		connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
+		connectionTimeoutMillis: connectTimeoutMs,
 		idleTimeoutMillis: 5_000,
 		Client: CountingPgClient,
 	});

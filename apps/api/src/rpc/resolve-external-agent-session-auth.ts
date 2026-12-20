@@ -1,7 +1,7 @@
 import { implement } from "@orpc/server";
 import { externalAgentIdentityContract } from "@tedix/api-contract/contracts/external-agent-identity";
 import { isD1CoreStore } from "@tedix/db/core-store/scope";
-import { createDbSession } from "@tedix/db/client";
+import { d1ClientFactory } from "@tedix/db/d1-client-factory";
 import { getOrganizationAggregatorGateways } from "@tedix/db/queries/member-memberships";
 import { getOrganizationDescopeTenantId } from "@tedix/db/queries/organizations/records";
 import { hasTenantToolPolicyFenceInOrganization } from "@tedix/db/queries/tenant-tool-policy/policies";
@@ -29,7 +29,11 @@ export const resolveSessionAuth = implement(
 		);
 		if (!resolved && isD1CoreStore(context.env) && context.env.DB) {
 			// Replica lag must not deny a newly active session or credential.
-			const primary = createDbSession(context.env.DB, null, "first-primary");
+			const primary = d1ClientFactory().createDbSession(
+				context.env.DB,
+				null,
+				"first-primary",
+			);
 			resolved = await resolveAuthorizedExternalAgentMcpSession(
 				primary.db,
 				params,
@@ -68,7 +72,11 @@ export const resolveSessionAuth = implement(
 				input.includeTenantPolicyPresence
 					? hasTenantToolPolicyFenceInOrganization(
 							isD1CoreStore(context.env) && context.env.DB
-								? createDbSession(context.env.DB, null, "first-primary").db
+								? d1ClientFactory().createDbSession(
+										context.env.DB,
+										null,
+										"first-primary",
+									).db
 								: context.db,
 							organizationId,
 						).catch(() => undefined)
