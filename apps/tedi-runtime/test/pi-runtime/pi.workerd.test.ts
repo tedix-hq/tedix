@@ -17,6 +17,7 @@ import {
 	AiRequestTooLargeError,
 } from "../../src/ai-request-guard";
 import { parseFacetStreamFrames } from "../../src/facet-stream-frames";
+import { CONVERSATION_TURN_DEADLINE_MESSAGE } from "../../src/runtime-error-settlement";
 import {
 	TOOL_FREE_RESULT_LIMIT,
 	TOOL_FREE_RESULT_PREFIX,
@@ -380,6 +381,28 @@ describe("Production ConversationFacet on native Pi", () => {
 		await agent.cancelFixture();
 		expect(await running).toMatch(/aborted|cancelled/);
 		expect((await inspect(agent)).stats.requests).toBe(1);
+	});
+	it("aborts a stalled turn across RPC and does not replay its timed-out submission", async () => {
+		const agent = await fixture(crypto.randomUUID());
+		await agent.setup("stall");
+		const running = agent
+			.turn("expired-turn", {}, Date.now() + 2_000)
+			.catch(String);
+		await Promise.race([
+			agent.waitForStalledRequest(),
+			running.then((outcome) => {
+				throw new Error(`Turn settled before reaching the stall: ${outcome}`);
+			}),
+		]);
+		expect(await running).toContain(CONVERSATION_TURN_DEADLINE_MESSAGE);
+		expect(await agent.turn("expired-turn").catch(String)).toContain(
+			CONVERSATION_TURN_DEADLINE_MESSAGE,
+		);
+		await agent.setup("text");
+		expect((await agent.turn("next-turn")).result.assistantText).toContain(
+			"owned answer",
+		);
+		expect((await inspect(agent)).stats.requests).toBe(2);
 	});
 });
 

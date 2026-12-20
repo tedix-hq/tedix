@@ -99,7 +99,14 @@ export function logTediRuntimeFailure(
 				sqlState?: string;
 		  }
 		| { parserCode: (typeof POSTAL_ERROR_CODES)[number] | "unknown" }
-		| { errorName: string; stage: ConversationTurnStage }
+		| {
+				errorName: string;
+				stage: ConversationTurnStage;
+				reason: string;
+				wallMs: number;
+				billingCode?: string;
+				status?: number;
+		  }
 		| { task: ParentMaintenanceTask; operationId: string }
 		| { submissionStatus: string; sqlState?: string }
 		| {

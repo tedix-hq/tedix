@@ -11,6 +11,8 @@ import {
 
 /** A native Pi submission ended failed; replaying its id re-reads that failure. */
 export const MODEL_TURN_FAILED_PREFIX = "Model turn failed: ";
+export const CONVERSATION_TURN_DEADLINE_MESSAGE =
+	"Conversation facet turn deadline exceeded";
 
 export interface RuntimeErrorWorkflowResult {
 	text: string;
@@ -24,6 +26,7 @@ export function runtimeErrorWorkflowResult(
 	const message = error instanceof Error ? error.message : String(error);
 	if (
 		message !== "cron_tool_failure" &&
+		message !== CONVERSATION_TURN_DEADLINE_MESSAGE &&
 		message !== "Durable provider-call ceiling reached" &&
 		message !==
 			"Interrupted tool effects require reconciliation before recovery" &&

@@ -499,10 +499,12 @@ export class ConversationFacet extends PiAgent<
 
 	async runConfiguredConversationTurn(
 		input: ConfiguredConversationTurn,
+		deadlineAt?: number,
 	): Promise<CompletedFacetSubmission> {
 		return conversationSubmissions.runConfiguredConversationTurn.call(
 			this,
 			input,
+			deadlineAt,
 		);
 	}
 

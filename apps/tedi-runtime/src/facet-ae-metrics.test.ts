@@ -6,6 +6,10 @@
  */
 import assert from "node:assert/strict";
 import { BillingAdmissionError } from "./billing-policy-denial";
+import {
+	CONVERSATION_TURN_DEADLINE_MESSAGE,
+	runtimeErrorWorkflowResult,
+} from "./runtime-error-settlement";
 import { facetRunnerProbe, tediDo } from "../test/tedi-do";
 
 // --- emission is fail-soft behind an optional binding ---
@@ -191,6 +195,65 @@ for (const { resetAt, retrySucceeds, submissionId } of [
 		);
 	} finally {
 		console.warn = warn;
+	}
+}
+
+// An unresponsive RPC cannot hold the parent past the deadline or finish a receipt.
+{
+	const errorEvents: Array<Record<string, unknown>> = [];
+	let facetDeadline: number | undefined;
+	const controller = new AbortController();
+	const probe = facetRunnerProbe({
+		fields: {
+			activeTurnAborts: new Map([[conversationInput.runId, controller]]),
+			async subAgent() {
+				return {
+					async runConfiguredConversationTurn(
+						_input: unknown,
+						deadlineAt: number,
+					) {
+						facetDeadline = deadlineAt;
+						return new Promise(() => {});
+					},
+				};
+			},
+			actionReceiptJournal: {
+				finish() {
+					assert.fail("Timed-out facet must not seal a successful receipt");
+				},
+			},
+		},
+	});
+	// Place the delegation deadline just inside its settlement grace.
+	const { error } = console;
+	console.error = (event: Record<string, unknown>) => errorEvents.push(event);
+	try {
+		const budgetDeadline = Date.now() - 4900;
+		const result = await probe.agent.runConversationFacetTurn({
+			...conversationInput,
+			surface: "mcp",
+			delegationBudget: { deadlineAt: budgetDeadline },
+		});
+		assert.equal(result.turnError, CONVERSATION_TURN_DEADLINE_MESSAGE);
+		assert.equal(facetDeadline, budgetDeadline + 5000);
+		assert.equal(controller.signal.aborted, true);
+		assert.equal(
+			runtimeErrorWorkflowResult(new Error(result.turnError!))?.stopReason,
+			"runtime_error",
+		);
+		const log = errorEvents.find(
+			(event) => event.event === "tedi.facet.conversation_turn_failed",
+		);
+		assert.equal(log?.stage, "run_turn");
+		assert.equal(log?.errorName, "TimeoutError");
+		assert.equal(log?.reason, "turn_deadline");
+		assert.equal(typeof log?.wallMs, "number");
+		assert.equal(
+			probe.agent.activeFacetTurnTools.has(conversationInput.runId),
+			false,
+		);
+	} finally {
+		console.error = error;
 	}
 }
 

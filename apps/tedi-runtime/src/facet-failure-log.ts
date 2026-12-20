@@ -1,4 +1,10 @@
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
+import { billingPolicyDenialCode } from "./billing-policy-denial";
+import { isDurableObjectDeploymentResetError } from "./durable-object-recovery";
+import {
+	CONVERSATION_TURN_DEADLINE_MESSAGE,
+	MODEL_TURN_FAILED_PREFIX,
+} from "./runtime-error-settlement";
 import {
 	runtimeFailureClasses,
 	runtimeFailureName,
@@ -67,10 +73,36 @@ export function logTediProxiedToolFailure(tool: string, error: unknown): void {
 export function logTediConversationTurnFailure(
 	error: unknown,
 	stage: ConversationTurnStage,
-	level: "warn" | "error",
+	wallMs: number,
 ): void {
-	logTediRuntimeFailure("tedi.facet.conversation_turn_failed", error, level, {
-		errorName: runtimeFailureName(error),
-		stage,
-	});
+	const errorName = runtimeFailureName(error);
+	const status = upstreamStatus(error);
+	const billingCode = billingPolicyDenialCode(error);
+	const deploymentReset = isDurableObjectDeploymentResetError(error);
+	const message = error instanceof Error ? error.message : "";
+	const reason =
+		message === CONVERSATION_TURN_DEADLINE_MESSAGE
+			? "turn_deadline"
+			: deploymentReset
+				? "deployment_reset"
+				: billingCode
+					? "billing_policy_denied"
+					: errorName === "TimeoutError"
+						? "timeout"
+						: message.startsWith(MODEL_TURN_FAILED_PREFIX)
+							? "model_submission_failed"
+							: "execution_failed";
+	logTediRuntimeFailure(
+		"tedi.facet.conversation_turn_failed",
+		error,
+		deploymentReset || billingCode ? "warn" : "error",
+		{
+			errorName,
+			stage,
+			reason,
+			wallMs,
+			...(billingCode ? { billingCode } : {}),
+			...(status !== undefined ? { status } : {}),
+		},
+	);
 }

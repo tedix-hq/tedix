@@ -648,17 +648,21 @@ export class PiConversationFixture extends ProductionConversationFacet {
 			freshHistory?: boolean;
 			delegationBudget?: { maxToolCalls?: number; deadlineAt?: number };
 		} = {},
+		deadlineAt?: number,
 	) {
-		return this.runConfiguredConversationTurn({
-			text: `input ${id}`,
-			durableSubmissionId: id,
-			freshHistory: input.freshHistory,
-			configuration: {
-				...this.configuration(id, input.approval, input.maxSteps ?? null),
-				modelRef: input.modelRef ?? null,
-				delegationBudget: input.delegationBudget,
+		return this.runConfiguredConversationTurn(
+			{
+				text: `input ${id}`,
+				durableSubmissionId: id,
+				freshHistory: input.freshHistory,
+				configuration: {
+					...this.configuration(id, input.approval, input.maxSteps ?? null),
+					modelRef: input.modelRef ?? null,
+					delegationBudget: input.delegationBudget,
+				},
 			},
-		});
+			deadlineAt,
+		);
 	}
 	async streamTurn(
 		id: string,

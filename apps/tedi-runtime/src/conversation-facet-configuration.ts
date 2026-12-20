@@ -51,6 +51,7 @@ export interface PendingFacetSubmission {
 	originalUiMessage?: SessionMessage;
 	configuration: ConversationTurnConfiguration;
 	submissionId: string;
+	deadlineExceeded?: true;
 	priorTurnCount: number;
 	turnInput: {
 		text: string;

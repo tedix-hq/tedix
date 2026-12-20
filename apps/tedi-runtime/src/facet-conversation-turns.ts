@@ -2,7 +2,7 @@ import { hashAnalyticsLabel } from "@tedix/api-contract/schemas/facet-turn-analy
 import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
 import { executeRuntimeAdapterTurn } from "@tedix/context-core/runtime-adapter";
 import type { TediSessionModelIdentity } from "@tedix/tedi-session/session-harness";
-import { billingPolicyDenialCode } from "./billing-policy-denial";
+import { untilAborted } from "@tedix/workers-ai/stream-deadlines";
 import { cloudflareRuntimeAdapter } from "./cloudflare-runtime-adapter";
 import { configuredRuntimeTools } from "./configured-tool-surface";
 import { ConversationFacet } from "./conversation-facet";
@@ -26,6 +26,7 @@ import { releaseOnExit } from "./rpc-lifetime";
 import type { RuntimeFacetTurnsHost } from "./runtime-facet-turns";
 import { logTediFacetBudgetStop } from "./facet-budget-log";
 import { logTediConversationTurnFailure } from "./facet-failure-log";
+import { CONVERSATION_TURN_DEADLINE_MESSAGE } from "./runtime-error-settlement";
 import { runtimeFailureType } from "./runtime-failure-classification";
 import {
 	type ConversationTurnStage,
@@ -37,6 +38,10 @@ import { resolveTurnExecutionRestriction } from "./turn-execution-restriction";
 import { tediLogRef } from "./turn-trigger";
 
 const FACET_OPEN_RESET_RETRY_DELAY_MS = 250;
+const CONVERSATION_TURN_TIMEOUT_MS = 90_000;
+const CRON_CONVERSATION_TURN_TIMEOUT_MS = 9 * 60_000;
+const DELEGATED_CONVERSATION_TURN_TIMEOUT_MS = 29 * 60_000;
+const DELEGATION_SETTLEMENT_GRACE_MS = 5_000;
 
 export const facetConversationTurns = {
 	async runConversationFacetTurn(
@@ -97,9 +102,28 @@ export const facetConversationTurns = {
 		}
 		const facetName = input.sessionKey.replace(/[^a-zA-Z0-9_-]/g, "_");
 		const t0 = Date.now();
+		const turnLimit = input.delegated
+			? DELEGATED_CONVERSATION_TURN_TIMEOUT_MS
+			: input.modelSurface === "cron"
+				? CRON_CONVERSATION_TURN_TIMEOUT_MS
+				: CONVERSATION_TURN_TIMEOUT_MS;
+		// The facet stops dispatch at the delegation deadline. Give it a short
+		// window to account for the last step and return the existing budget stop.
+		const deadlineAt = Math.min(
+			t0 + turnLimit,
+			(input.delegationBudget?.deadlineAt ?? Infinity) +
+				DELEGATION_SETTLEMENT_GRACE_MS,
+		);
+		const deadline = new AbortController();
+		const expire = () =>
+			deadline.abort(
+				new DOMException(CONVERSATION_TURN_DEADLINE_MESSAGE, "TimeoutError"),
+			);
+		const timer = setTimeout(expire, Math.max(0, deadlineAt - Date.now()));
 		let firstFacetTurn = false;
 		let stage: ConversationTurnStage = "configure";
 		try {
+			if (deadlineAt <= Date.now()) expire();
 			const turnConfiguration = prepareConversationTurnConfiguration(
 				this,
 				input,
@@ -116,27 +140,37 @@ export const facetConversationTurns = {
 				input.durableSubmissionId ??
 				(input.images?.length ? undefined : input.runId);
 			const execute = async () => {
+				deadline.signal.throwIfAborted();
 				stage = "open_facet";
 				const facet = await this.subAgent(ConversationFacet, facetName);
 				using _facet = releaseOnExit(facet);
+				deadline.signal.throwIfAborted();
 				stage = "run_turn";
-				return await executeRuntimeAdapterTurn({
-					adapter: cloudflareRuntimeAdapter(scope, facet),
-					scope,
-					control: {
-						assertActive: () => this.assertChatTurnActive(input.runId),
-					},
-					payload: {
-						configuration: turnConfiguration,
-						text: input.guardedUserText,
-						freshHistory: input.freshHistory,
-						durableSubmissionId,
-						...(input.images?.length ? { images: input.images } : {}),
-						...(input.imageRefs?.length ? { imageRefs: input.imageRefs } : {}),
-					},
-				});
+				return await untilAborted(
+					executeRuntimeAdapterTurn({
+						adapter: cloudflareRuntimeAdapter(scope, facet, deadlineAt),
+						scope,
+						control: {
+							assertActive: async () => {
+								await this.assertChatTurnActive(input.runId);
+								deadline.signal.throwIfAborted();
+							},
+						},
+						payload: {
+							configuration: turnConfiguration,
+							text: input.guardedUserText,
+							freshHistory: input.freshHistory,
+							durableSubmissionId,
+							...(input.images?.length ? { images: input.images } : {}),
+							...(input.imageRefs?.length
+								? { imageRefs: input.imageRefs }
+								: {}),
+						},
+					}),
+					deadline.signal,
+				);
 			};
-			const { output, receipt } = await execute().catch(async (error) => {
+			const attempt = execute().catch(async (error) => {
 				if (!isDurableObjectDeploymentResetError(error)) throw error;
 				if (stage === "open_facet") {
 					// No turn has run yet. Give the new code time to take over
@@ -149,6 +183,7 @@ export const facetConversationTurns = {
 				}
 				return execute();
 			});
+			const { output, receipt } = await untilAborted(attempt, deadline.signal);
 			const { priorTurnCount, result } = output;
 			console.log("[runtime-adapter] turn returned", receipt);
 			firstFacetTurn = priorTurnCount === 0;
@@ -182,6 +217,7 @@ export const facetConversationTurns = {
 				turnCount: result.turnCount,
 			});
 			stage = "finish_receipt";
+			clearTimeout(timer);
 			return {
 				assistantText: await this.actionReceiptJournal.finish(
 					input.runId,
@@ -196,14 +232,9 @@ export const facetConversationTurns = {
 			};
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
-			logTediConversationTurnFailure(
-				error,
-				stage,
-				isDurableObjectDeploymentResetError(error) ||
-					billingPolicyDenialCode(error) !== null
-					? "warn"
-					: "error",
-			);
+			if (message === CONVERSATION_TURN_DEADLINE_MESSAGE)
+				this.activeTurnAborts.get(input.runId)?.abort(error);
+			logTediConversationTurnFailure(error, stage, Date.now() - t0);
 			this.emitFacetTurnDatapoint({
 				surface: input.surface,
 				outcome: "error",
@@ -214,6 +245,7 @@ export const facetConversationTurns = {
 			});
 			return { assistantText: "", turnError: message };
 		} finally {
+			clearTimeout(timer);
 			this.activeFacetTurnTools.delete(input.runId);
 			this.activeTurnAborts.delete(input.runId);
 			this.activeFacetTurnConversations.delete(input.runId);

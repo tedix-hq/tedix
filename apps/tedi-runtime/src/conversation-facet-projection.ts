@@ -116,6 +116,7 @@ export const conversationProjection = {
 		models.setProvider(
 			createTedixPiProvider<ConversationProviderReceipt>({
 				retainProgressOnStreamDeadline: true,
+				idleTimeoutMs: 60_000,
 				beforeDispatch: async (call, receipt) => {
 					const prefix = this.state.stableSystemPrefix;
 					console.log({

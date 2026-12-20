@@ -12,6 +12,7 @@ type FacetExecution = Pick<ConversationFacet, "runConfiguredConversationTurn">;
 export function cloudflareRuntimeAdapter(
 	boundScope: RuntimeTurnScope,
 	facet: FacetExecution,
+	deadlineAt?: number,
 ): RuntimeAdapter<
 	ConfiguredConversationTurn,
 	Awaited<ReturnType<FacetExecution["runConfiguredConversationTurn"]>>
@@ -29,7 +30,7 @@ export function cloudflareRuntimeAdapter(
 				sessionKey: configuration.sessionKey,
 			});
 			// The facet's parent proxy rechecks admission, tool scope and human gates.
-			return facet.runConfiguredConversationTurn(input);
+			return facet.runConfiguredConversationTurn(input, deadlineAt);
 		},
 	};
 }

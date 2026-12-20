@@ -374,7 +374,7 @@ export abstract class PiAgent<
 
 	async submitMessages(
 		messages: readonly SessionMessage[],
-		options: ChatOptions & { submissionId?: string } = {},
+		options: ChatOptions & { submissionId?: string; signal?: AbortSignal } = {},
 	): Promise<{ submissionId: string }> {
 		return withCoreStore(
 			this.env,
@@ -391,9 +391,10 @@ export abstract class PiAgent<
 					`pi-operation-conversation:${operationId}`,
 					(await this.nativeConversation()).id,
 				);
-				const receipt = await (
-					await this.nativePiSession()
-				).submit(await this.appProjection.input(messages[0]), { operationId });
+				const session = await this.nativePiSession();
+				const input = await this.appProjection.input(messages[0]);
+				options.signal?.throwIfAborted();
+				const receipt = await session.submit(input, { operationId });
 				return { submissionId: receipt.operationId };
 			},
 			(promise) => this.ctx.waitUntil(promise),

@@ -21,7 +21,10 @@ import {
 	selectedModelRef,
 	type FinalReportStop,
 } from "./facet-turn-stop";
-import { MODEL_TURN_FAILED_PREFIX } from "./runtime-error-settlement";
+import {
+	CONVERSATION_TURN_DEADLINE_MESSAGE,
+	MODEL_TURN_FAILED_PREFIX,
+} from "./runtime-error-settlement";
 import { logTediFinalReportFailure } from "./pi-report-log";
 import { isDelegatedToolCallBudgetStop } from "./delegation-budget";
 import type { ConversationFacet } from "./conversation-facet";
@@ -44,22 +47,41 @@ export const conversationSubmissions = {
 	async runConfiguredConversationTurn(
 		this: ConversationFacet,
 		input: ConfiguredConversationTurn,
+		deadlineAt?: number,
 	): Promise<CompletedFacetSubmission> {
-		return withCoreStore(
-			this["env"],
-			() =>
-				this["configuredTurnGate"].run(() =>
-					this["executeConfiguredTurn"](input),
-				),
-			(promise) => this["ctx"].waitUntil(promise),
-		);
+		// Use the parent's absolute deadline outside immutable submission input.
+		// A durable replay therefore keeps the identity it was first admitted with.
+		const remaining = (deadlineAt ?? Infinity) - Date.now();
+		if (remaining <= 0) throw new Error(CONVERSATION_TURN_DEADLINE_MESSAGE);
+		const deadline =
+			deadlineAt === undefined ? undefined : new AbortController();
+		const timer =
+			deadline &&
+			setTimeout(
+				() => deadline.abort(new Error(CONVERSATION_TURN_DEADLINE_MESSAGE)),
+				remaining,
+			);
+		try {
+			return await withCoreStore(
+				this["env"],
+				() =>
+					this["configuredTurnGate"].run(() =>
+						this["executeConfiguredTurn"](input, undefined, deadline?.signal),
+					),
+				(promise) => this["ctx"].waitUntil(promise),
+			);
+		} finally {
+			clearTimeout(timer);
+		}
 	},
 
 	async executeConfiguredTurn(
 		this: ConversationFacet,
 		input: ConfiguredConversationTurn,
 		onReady?: (submissionId: string) => Promise<void>,
+		signal?: AbortSignal,
 	): Promise<CompletedFacetSubmission> {
+		signal?.throwIfAborted();
 		if (input.images?.length && input.durableSubmissionId)
 			throw new Error("Durable image turns require private imageRefs");
 		const id = input.durableSubmissionId ?? crypto.randomUUID();
@@ -71,7 +93,8 @@ export const conversationSubmissions = {
 			operationId: id,
 		});
 		this["readmitToolRegistry"]();
-		await this["recoverPendingSubmission"](id);
+		await this["recoverPendingSubmission"](id, signal);
+		signal?.throwIfAborted();
 		const previous = await readCompletedSubmission(this["ctx"].storage, id);
 		if (previous) return previous;
 		if (!(await this.waitUntilStable({ timeout: 30000 })))
@@ -113,23 +136,32 @@ export const conversationSubmissions = {
 			this["ctx"].storage.kv.put(PENDING_SUBMISSION_KEY, pending);
 		});
 		await onReady?.(id);
-		const result = await this["runSubmittedConversationTurn"](pending);
+		const result = await this["runSubmittedConversationTurn"](pending, signal);
 		return { priorTurnCount: prior, result };
 	},
 
 	async recoverPendingSubmission(
 		this: ConversationFacet,
 		submissionId: string,
+		signal?: AbortSignal,
 	): Promise<void> {
 		const pending = await readPendingSubmission(this["ctx"].storage);
 		if (!pending) return;
+		if (pending.deadlineExceeded) {
+			if (pending.submissionId === submissionId)
+				throw new Error(CONVERSATION_TURN_DEADLINE_MESSAGE);
+			return;
+		}
 		await this["assertFacetRuntimeDispatch"]();
 		if (this.state.runId !== pending.configuration.runId)
 			throw new Error(
 				"Pending Pi submission lost its original run configuration",
 			);
 		try {
-			await this["runSubmittedConversationTurn"](pending);
+			await this["runSubmittedConversationTurn"](
+				pending,
+				pending.submissionId === submissionId ? signal : undefined,
+			);
 		} catch (error) {
 			// A sealed failure stays pending and already failed its own run. Only a
 			// re-drive of that submission re-reads it; a later turn replaces it.
@@ -182,6 +214,46 @@ export const conversationSubmissions = {
 	async runSubmittedConversationTurn(
 		this: ConversationFacet,
 		pending: PendingFacetSubmission,
+		signal?: AbortSignal,
+	): Promise<ConversationFacetTurnResult> {
+		let stopping: Promise<void> | undefined;
+		const onDeadline = () => {
+			const current = this["ctx"].storage.kv.get<PendingFacetSubmission>(
+				PENDING_SUBMISSION_KEY,
+			);
+			if (current?.submissionId !== pending.submissionId) return;
+			this["ctx"].storage.kv.put(PENDING_SUBMISSION_KEY, {
+				...current,
+				deadlineExceeded: true,
+			});
+			stopping = this.stopConversationTurn(pending.configuration.runId).catch(
+				(error) => {
+					console.warn({
+						event: "tedi.facet.conversation_deadline_stop_failed",
+						exception: exceptionTopology(error),
+					});
+				},
+			);
+		};
+		signal?.addEventListener("abort", onDeadline, { once: true });
+		try {
+			if (signal?.aborted) onDeadline();
+			signal?.throwIfAborted();
+			return await conversationSubmissions.settleSubmittedTurn.call(
+				this,
+				pending,
+				signal,
+			);
+		} finally {
+			signal?.removeEventListener("abort", onDeadline);
+			await stopping;
+		}
+	},
+
+	async settleSubmittedTurn(
+		this: ConversationFacet,
+		pending: PendingFacetSubmission,
+		signal?: AbortSignal,
 	): Promise<ConversationFacetTurnResult> {
 		const at = Date.now();
 		const id = pending.submissionId;
@@ -209,13 +281,14 @@ export const conversationSubmissions = {
 		};
 		if (pending.originalUiMessage)
 			await this.registerOriginalUiMessage(id, pending.originalUiMessage);
-		await this.submitMessages([message], { submissionId: id });
+		await this.submitMessages([message], { submissionId: id, signal });
 		const terminal = await waitForSteeredSubmission(
 			this,
 			this["runSteering"],
 			pending.configuration.runId,
 			id,
 		);
+		signal?.throwIfAborted();
 		await this["checkDelegationBudget"]();
 		const delegatedStop = this.state.budgetStop?.kind === "delegation_budget";
 		// Pi already spent its own retries, and a re-drive reuses this submission
@@ -303,7 +376,7 @@ export const conversationSubmissions = {
 						parts: [{ type: "text", text: finalReportPrompt(finalReportStop) }],
 					},
 				],
-				{ submissionId: reportId },
+				{ submissionId: reportId, signal },
 			);
 			const settledReport = await waitForSteeredSubmission(
 				this,
@@ -312,6 +385,7 @@ export const conversationSubmissions = {
 				reportId,
 				terminal.submissionId,
 			);
+			signal?.throwIfAborted();
 			if (settledReport.status === "completed" && settledReport.messageId) {
 				const answer = await this.session.getMessage(settledReport.messageId);
 				report = assistantMessageText(answer?.parts ?? []);
@@ -355,6 +429,7 @@ export const conversationSubmissions = {
 			...(usage.totalTokens == null ? {} : { usage }),
 			...(stop && budgetName ? { stopReason: stop.kind, budgetName } : {}),
 		};
+		signal?.throwIfAborted();
 		this["ctx"].storage.transactionSync(() => {
 			this["ctx"].storage.kv.put(submissionResultKey(id), {
 				priorTurnCount: pending.priorTurnCount,

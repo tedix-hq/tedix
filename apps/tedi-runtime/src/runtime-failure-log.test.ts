@@ -52,10 +52,12 @@ try {
 
 	logTediConversationTurnFailure(
 		new Error(`${privateText}: context_length_exceeded`, {
-			cause: new Error(`no such column: ${privateText}`),
+			cause: Object.assign(new Error(`no such column: ${privateText}`), {
+				status: 503,
+			}),
 		}),
 		"run_turn",
-		"error",
+		99_777,
 	);
 	assert.deepEqual(errors.pop(), [
 		{
@@ -63,6 +65,9 @@ try {
 			event: "tedi.facet.conversation_turn_failed",
 			errorName: "Error",
 			stage: "run_turn",
+			reason: "execution_failed",
+			wallMs: 99_777,
+			status: 503,
 			exception: { type: "Error", cause: { type: "Error" } },
 			messageClass: ["context_length_exceeded", "no such column"],
 		},
@@ -74,13 +79,15 @@ try {
 	billing.name = "BillingAdmissionError";
 	const accounting = new Error(billing.message, { cause: billing });
 	accounting.name = "PiAccountingError";
-	logTediConversationTurnFailure(accounting, "run_turn", "error");
+	logTediConversationTurnFailure(accounting, "run_turn", 12);
 	assert.deepEqual(errors.pop(), [
 		{
 			component: "tedi-runtime",
 			event: "tedi.facet.conversation_turn_failed",
 			errorName: "PiAccountingError",
 			stage: "run_turn",
+			reason: "execution_failed",
+			wallMs: 12,
 			exception: { type: "UnknownThrown", cause: { type: "UnknownThrown" } },
 			messageClass: ["Inference blocked by billing policy"],
 			exceptionNames: ["PiAccountingError", "BillingAdmissionError"],
