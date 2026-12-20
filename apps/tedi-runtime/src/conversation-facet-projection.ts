@@ -10,8 +10,7 @@ import {
 	governedPiCompactionCompletion,
 	summarizeContextEntries,
 } from "./pi-compaction";
-import { sessionUserInput } from "./pi-session-messages";
-import { createPiEventProjection } from "./pi-event-projection";
+import { createConversationTranscriptProjection } from "./conversation-facet-transcript";
 import type { PiApplicationProjection, PiContext } from "./pi-types";
 import { createTedixPiProvider, type TedixSdkModel } from "./pi-model";
 import { piToSdkPrompt } from "./pi-prompt-conversion";
@@ -466,12 +465,7 @@ export const conversationProjection = {
 		);
 		return {
 			models: () => models,
-			input: async (message) =>
-				sessionUserInput(await this["imageBridge"]().project(message)),
-			message: (entry) => this.projectDisplayMessage(entry),
-			event: createPiEventProjection((entry) =>
-				this.projectDisplayMessage(entry),
-			),
+			...createConversationTranscriptProjection(this),
 		};
 	},
 };
