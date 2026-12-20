@@ -4,16 +4,12 @@ import {
 	useMutation,
 	useInfiniteQuery,
 	useQueryClient,
-	type UseMutationResult,
 } from "@tanstack/react-query";
 import {
-	cardRevisionDiff,
-	cardRevisionHunks,
-	keepOriginalHunks,
-	proposalRevisionHunks,
-	keepOriginalProposalHunks,
-	proposalRevisionBody,
-} from "@/lib/card-revision-diff";
+	deriveCardRevisionState,
+	prepareKeepOriginal,
+	revisionAction,
+} from "./card-revision-state";
 import { OS_COPY } from "@/shared/os-copy";
 import type { CardFeedbackAnchor } from "@tedix/api-contract/schemas/card-revisions";
 import { DecisionCardPresentationSchema } from "@tedix/api-contract/schemas/decision-card-presentation";
@@ -28,20 +24,6 @@ import {
 import type { CardRevisionTarget } from "@/components/card-revision-panel";
 
 export type CardRevisionsState = ReturnType<typeof useCardRevisions>;
-
-// Replay the submitted payload, including its version checks, after a failure.
-function revisionAction<Data, Input, Args extends unknown[]>(
-	mutation: UseMutationResult<Data, Error, Input>,
-	prepare: (...args: Args) => Input,
-) {
-	return {
-		...mutation,
-		mutate: (...args: Args) => mutation.mutate(prepare(...args)),
-		retry: () => {
-			if (mutation.variables !== undefined) mutation.mutate(mutation.variables);
-		},
-	};
-}
 
 export function useCardRevisions({
 	target,
@@ -204,36 +186,16 @@ export function useCardRevisions({
 				document.removeEventListener("selectionchange", select);
 		};
 	}, [disabled, optimistic, field, history.data, cardRef, onOpen]);
-	const revisions = (
-		history.data?.pages.flatMap((page) => page.revisions) ?? []
-	).sort((a, b) => a.revision - b.revision);
-	const current = revisions.at(-1);
-	const keptHunks = current?.keptHunks ?? [];
-	const reviewed = keptHunks.length
-		? revisions.find(
-				(revision) => revision.revision === keptHunks[0]!.fromRevision,
-			)
-		: current;
-	const previous = revisions.find(
-		(revision) => revision.revision === (reviewed?.revision ?? 0) - 1,
-	);
-	const hunks =
-		reviewed && previous
-			? reviewed.proposal && previous.proposal
-				? proposalRevisionHunks(previous.proposal, reviewed.proposal)
-				: cardRevisionHunks(previous.body, reviewed.body)
-			: [];
 	const [showClean, setShowClean] = useState(false);
 	const [historyOpen, setHistoryOpen] = useState(false);
 	const [compareBefore, setCompareBefore] = useState<number>();
 	const [compareAfter, setCompareAfter] = useState<number>();
-	const left =
-		revisions.find((revision) => revision.revision === compareBefore) ??
-		revisions.at(-2);
-	const right =
-		revisions.find((revision) => revision.revision === compareAfter) ?? current;
-	const comparison =
-		left && right ? cardRevisionDiff(left.body, right.body) : [];
+	const revisionState = deriveCardRevisionState(
+		history.data?.pages,
+		compareBefore,
+		compareAfter,
+	);
+	const { current } = revisionState;
 
 	const revising = Boolean(history.data?.pages[0]?.pending) || optimistic;
 	useEffect(() => {
@@ -339,38 +301,8 @@ export function useCardRevisions({
 			osApi.workInteractions.reviseCard(input),
 		onSuccess: refresh,
 	});
-	const prepareKeep = (index: number) => {
-		const hunk = hunks.find((hunk) => hunk.index === index)!;
-		const kept = [
-			...keptHunks,
-			{
-				fromRevision: reviewed!.revision,
-				index,
-				original: hunk.original,
-				replacement: hunk.replacement,
-			},
-		];
-		const keptIndexes = kept.map((hunk) => hunk.index);
-		const proposal =
-			reviewed!.proposal && previous?.proposal
-				? keepOriginalProposalHunks(
-						previous.proposal,
-						reviewed!.proposal,
-						keptIndexes,
-					)
-				: undefined;
-		return {
-			requestId: target.requestId,
-			expectedRequestVersion: target.version,
-			expectedRevision: current!.revision,
-			body: proposal
-				? proposalRevisionBody(proposal)
-				: keepOriginalHunks(hunks, keptIndexes),
-			proposal,
-			keptHunks: kept,
-			summary: `Kept original wording in ${kept.length} ${kept.length === 1 ? "change" : "changes"}.`,
-		};
-	};
+	const prepareKeep = (index: number) =>
+		prepareKeepOriginal(target, revisionState, index);
 	const keep = useMutation({
 		mutationFn: (input: ReturnType<typeof prepareKeep>) =>
 			osApi.workInteractions.reviseCard(input),
@@ -397,21 +329,13 @@ export function useCardRevisions({
 		options,
 		addComment,
 		history,
-		revisions,
-		current,
-		reviewed,
-		previous,
-		hunks,
-		keptHunks,
+		...revisionState,
 		showClean,
 		setShowClean,
 		historyOpen,
 		setHistoryOpen,
 		setCompareBefore,
 		setCompareAfter,
-		left,
-		right,
-		comparison,
 		revising,
 		changes: revisionAction(changes, prepareChanges),
 		rules,
