@@ -1,19 +1,24 @@
-import { ORPCError } from "@orpc/server";
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
-import type { AihEnv } from "@tedix/auth/aih-config";
 import {
 	createDescopeMcpServerClient,
 	deleteDescopeMcpServerClient,
-	type McpServerClientRecord,
 	searchDescopeMcpServerClients,
 	updateDescopeMcpServerClient,
 } from "@tedix/auth/aih-client";
 import { loadDescopeMcpServer } from "@tedix/auth/aih-mcp-server";
 import { exchangeAihClientCredentials } from "@tedix/auth/aih-token";
 import { forgetMcpServerClients } from "../../lib/provider-facts-cache";
-import { auditActor, emitAuditEvent } from "../audit-helpers";
-import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { AUTHZ } from "../orpc-authorization";
+import {
+	clientAccess,
+	clientAudit,
+	clientIdOf,
+	descopeGateway,
+	extractApprovedScopeNames,
+	loadClientBeforeChange,
+	recordClientChange,
+	slugifyTag,
+} from "./descope-aih-client-helpers";
 import { requireAihEnv } from "./descope-aih-env";
 import {
 	assertAihManagementAccess,
@@ -21,120 +26,6 @@ import {
 	sameStringSet,
 	sortedUnique,
 } from "./descope-aih-shared";
-
-function clientIdOf(client: McpServerClientRecord): string | null {
-	return client.clientId ?? client.client_id ?? null;
-}
-
-function clientAudit(client: McpServerClientRecord) {
-	return {
-		id: client.id,
-		name: client.name ?? null,
-		clientId: clientIdOf(client),
-		mcpServerId: client.mcpServerId ?? null,
-		status: client.status ?? null,
-		scopes: sortedUnique(client.scopes ?? []),
-		tags: sortedUnique(client.tags ?? []),
-	};
-}
-
-type ClientAccess = { scopes: string[] | null; tags: string[] | null };
-
-function clientAccess(
-	client: Pick<McpServerClientRecord, "scopes" | "tags">,
-	fallback?: Pick<McpServerClientRecord, "scopes" | "tags">,
-): ClientAccess {
-	const scopes = client.scopes ?? fallback?.scopes;
-	const tags = client.tags ?? fallback?.tags;
-	return {
-		scopes: scopes ? sortedUnique(scopes) : null,
-		tags: tags ? sortedUnique(tags) : null,
-	};
-}
-
-function recordClientChange(
-	context: BaseContext,
-	action: "created" | "updated" | "deleted" | "repaired" | "pruned",
-	mcpServerId: string,
-	client: McpServerClientRecord,
-	before: ClientAccess | null,
-	after: ClientAccess | null,
-) {
-	const actor = auditActor(context);
-	return emitAuditEvent(context.db, {
-		// Platform management also accepts callers with no tenant context.
-		organizationId: context.organizationId ?? "system",
-		actorId: actor.actorId,
-		actorType: actor.actorType,
-		action: `aih_mcp_client.${action}`,
-		resourceType: "aih_mcp_client",
-		resourceId: client.id,
-		metadata: {
-			...actor.actorMetadata,
-			mcpServerId,
-			clientId: clientIdOf(client),
-			clientName: client.name ?? null,
-			before,
-			after,
-		},
-	});
-}
-
-async function loadClientBeforeChange(
-	env: AihEnv,
-	{ mcpServerId, id }: { mcpServerId: string; id: string },
-) {
-	const clients = await searchDescopeMcpServerClients(env, { mcpServerId });
-	return clients.find((client) => client.id === id);
-}
-
-function extractApprovedScopeNames(
-	approvedScopes: Record<string, unknown> | null | undefined,
-): string[] {
-	const names: string[] = [];
-	for (const value of Object.values(approvedScopes ?? {})) {
-		if (!Array.isArray(value)) continue;
-		for (const entry of value) {
-			if (typeof entry === "string") {
-				names.push(entry);
-				continue;
-			}
-			if (entry && typeof entry === "object" && "name" in entry) {
-				const name = (entry as { name?: unknown }).name;
-				if (typeof name === "string" && name.trim()) names.push(name);
-			}
-		}
-	}
-	return sortedUnique(names);
-}
-
-/**
- * Run a Descope helper call and report its plain-Error failure as
- * BAD_GATEWAY with the Descope message. ORPCErrors pass through unchanged.
- */
-async function descopeGateway<T>(
-	action: string,
-	run: () => Promise<T>,
-): Promise<T> {
-	try {
-		return await run();
-	} catch (error) {
-		if (error instanceof ORPCError) throw error;
-		throw createError(
-			ErrorCodes.BAD_GATEWAY,
-			error instanceof Error
-				? `${action} failed: ${error.message}`
-				: `${action} failed`,
-		);
-	}
-}
-
-function slugifyTag(value: string): string {
-	return value
-		.toLowerCase()
-		.replace(/[^a-z0-9]+/g, "-")
-		.replace(/^-+|-+$/g, "");
-}
 
 export const createMcpClientProcedure = authedOs.createMcpClient
 	.use(AUTHZ.platformAdmin)
