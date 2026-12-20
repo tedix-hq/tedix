@@ -1,9 +1,8 @@
 import { isAuthError } from "./operator/runtime-errors";
 /**
  * readline-based interactive REPL (non-TTY / --json) plus the shared
- * interactive line dispatcher and inline approval prompt. The TTY path
- * delegates to the ink REPL in interactive-ink.ts. Extracted verbatim from
- * index.ts.
+ * interactive line dispatcher. The TTY path delegates to the ink REPL in
+ * interactive-ink.ts.
  */
 
 import { stdin as input, stdout as output } from "node:process";
@@ -12,14 +11,8 @@ import { StatusSpinner } from "./activity";
 import type { CommandContext } from "./command-types";
 import { commandNames, findCommand, formatCommandHelp } from "./commands";
 import { formatSendResult, reportSendResult } from "./commands-run-result";
-import {
-	approvalScopeKey,
-	completeInput,
-	composeMultiline,
-	expandFileMentions,
-} from "./composer";
+import { completeInput, expandFileMentions } from "./composer";
 import { dim } from "./format-colors";
-import { printUnknownPayload } from "./format-payloads";
 import { errorText } from "./format-trace-inspect";
 import type { ColorMode } from "./terminal";
 import { DEFAULT_TEDIX_MCP_URL, type TedixHomeClient } from "./home-client";
@@ -31,35 +24,17 @@ import {
 import { InFlightRegistry } from "./inflight";
 import { runInteractiveInk } from "./interactive-ink";
 import { printInFlightRunSnapshot } from "./interactive-ink-format";
+import {
+	formatInteractivePrompt,
+	printAbovePrompt,
+	printApprovalCommands,
+	promptApproval,
+	readComposedLine,
+} from "./interactive-prompts";
 import { classifyInterrupt } from "./interrupt";
 import { LiveActivityPanel } from "./live-panel";
 import { type CliOptions, firstWord, withTimeout } from "./shared";
-import { faint, muted, warn } from "./theme";
 import { waitForSettlement } from "./turn-settlement";
-
-// ─── CLEAR_LINE mirror so printAbovePrompt can erase the prompt line ─────────
-const CLEAR_LINE = "\r[K";
-
-/**
- * Print a settled result ABOVE the live readline prompt without corrupting it —
- * the non-TTY / --json readline fallback (the ink REPL commits to its transcript
- * instead). CLEAR_LINE erases the prompt line, we write the content, then
- * repaint the prompt + partial input so the operator sees what they were typing.
- */
-function printAbovePrompt(
-	label: string,
-	lines: string[],
-	rl: ReturnType<typeof createInterface>,
-): void {
-	const stream = process.stdout;
-	stream.write(CLEAR_LINE);
-	stream.write(`↳ [${label}]\n`);
-	for (const line of lines) {
-		stream.write(`${line}\n`);
-	}
-	const partial = (rl.line ?? "").slice(0, rl.cursor ?? 0);
-	stream.write(`tedix> ${partial}`);
-}
 
 /**
  * Background settler for a non-blocking dispatched run.
@@ -135,67 +110,6 @@ async function backgroundSettle(opts: {
 }
 
 /**
- * When an interactive turn parks on requires_approval, drive the decision inline
- * instead of telling the operator to leave for Tedix OS. Supports a session-scoped
- * "always approve" cache (a common pattern): `[a]lways` approves this card AND
- * auto-approves future cards with the same scope key (e.g. the same write
- * capability or delegation target) for the rest of the REPL session. The cache
- * is in-memory only — never persisted, never cross-session.
- */
-async function promptApproval(
-	summary: HomeRunSummary,
-	ctx: CommandContext,
-	rl: ReturnType<typeof createInterface>,
-	alwaysApprove: Set<string>,
-): Promise<void> {
-	const scope = approvalScopeKey(summary);
-	const respond = async (decision: "approve" | "reject", always: boolean) => {
-		printUnknownPayload(
-			await ctx.client.respondHomeApproval({
-				decision,
-				homeRunId: summary.homeRunId,
-				note: `${decision}${always ? ` (always:${scope})` : ""} from tedix-cli`,
-			}),
-			ctx.json,
-		);
-	};
-
-	if (alwaysApprove.has(scope)) {
-		console.log(dim(`  ↳ auto-approved (always: ${scope})`, ctx.color));
-		await respond("approve", true);
-		return;
-	}
-
-	let answer: string;
-	try {
-		answer = (
-			await rl.question(
-				`Approve this run? [y]es / [n]o / [a]lways (${scope}) / Enter to skip: `,
-			)
-		)
-			.trim()
-			.toLowerCase();
-	} catch {
-		return;
-	}
-	const always = answer === "a" || answer === "always";
-	const decision =
-		answer === "y" || answer === "yes" || always
-			? "approve"
-			: answer === "n" || answer === "no"
-				? "reject"
-				: undefined;
-	if (!decision) return; // skip — leave it parked for later /approve
-	if (always) {
-		alwaysApprove.add(scope);
-		console.log(
-			dim(`  ↳ will auto-approve "${scope}" for this session`, ctx.color),
-		);
-	}
-	await respond(decision, always);
-}
-
-/**
  * Dispatch one interactive line without touching readline. Returns "exit" for
  * `/exit`/`/quit`, "handled" for slash commands (including /help and unknown
  * /name), and the HomeRunSummary for plain lines (so the caller can drive the
@@ -249,53 +163,6 @@ export async function dispatchInteractiveLine(
 	const summary = await ctx.ops.send(text);
 	reportSendResult(summary, ctx);
 	return summary;
-}
-
-/**
- * Read one logical input line with `\`-continuation multiline. Gated to an
- * interactive TTY: over a non-TTY pipe, node:readline
- * won't deliver the continuation line to a second `question`, so we keep the
- * line literal there (composeMultiline is null-safe so a dropped continuation
- * never throws + drops the turn).
- */
-async function readComposedLine(
-	rl: ReturnType<typeof createInterface>,
-	prompt: string,
-): Promise<string> {
-	return composeMultiline(
-		(p) => rl.question(p),
-		prompt,
-		Boolean(process.stdin.isTTY),
-	);
-}
-
-/**
- * Non-interactive surfacing of a parked approval (the inline [y]/[n]/[a] prompt
- * needs a TTY). Print the exact resolve commands so a scripted/piped operator
- * isn't left with a silently-skipped safety gate.
- *
- * Fix #8: in --json mode the message goes to stderr so it doesn't corrupt the
- * JSON stdout stream.
- */
-function printApprovalCommands(
-	summary: HomeRunSummary,
-	color: ColorMode,
-	json = false,
-): void {
-	const id = summary.homeRunId;
-	const detail = summary.assistantText?.trim() ?? "";
-	if (json) {
-		console.error(
-			`Run ${id} is parked for approval — resolve with: tedix approve ${id} / tedix reject ${id}`,
-		);
-		return;
-	}
-	const lines = [
-		`${warn("●", color)} ${warn("Approval required", color)}  ${faint(`run ${id}`, color)}`,
-		...(detail ? [`  ${muted(detail.slice(0, 240), color)}`] : []),
-		`  ${faint("approve", color)} tedix approve ${id}    ${faint("reject", color)} tedix reject ${id}    ${faint("steer", color)} tedix steer ${id} "…"`,
-	];
-	console.log(lines.join("\n"));
 }
 
 export async function runInteractive(
@@ -363,15 +230,6 @@ export async function runInteractive(
 	if (idleInterruptHandler) {
 		process.prependListener("SIGINT", idleInterruptHandler);
 	}
-
-	/** Build the prompt string, including in-flight count when > 0. */
-	const buildPrompt = (): string => {
-		const n = registry.count;
-		// When the panel is active (TTY + non-json), the count is shown in the panel
-		// header above the prompt, but we still include it in the prompt itself for
-		// clarity and to keep the readComposedLine prompt consistent.
-		return n > 0 ? `tedix [${n} running]> ` : "tedix> ";
-	};
 
 	/**
 	 * Non-blocking dispatch for TTY mode.
@@ -617,7 +475,9 @@ export async function runInteractive(
 			while (!exitRequested) {
 				let line: string;
 				try {
-					line = (await readComposedLine(rl, buildPrompt())).trim();
+					line = (
+						await readComposedLine(rl, formatInteractivePrompt(registry.count))
+					).trim();
 				} catch {
 					// readline closed: Ctrl-D (EOF), /exit, or our idle handler → quit.
 					// Wait for in-flight runs before exiting gracefully.
