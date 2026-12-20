@@ -1,8 +1,7 @@
-import { expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../../query-client";
+import { expect, it, onTestFinished } from "vite-plus/test";
+import { coreTable } from "../../core-store/client";
 import { workItems } from "../../schema/work-items";
-import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	CHECK_VERDICT_HOLD_REASON,
 	grantLaneAttempt,
@@ -15,25 +14,24 @@ import { listWorkItemReadinessProjection } from "./readiness-projection";
 const now = "2026-12-09T12:00:00.000Z";
 const old = "2026-12-01T12:00:00.000Z";
 
-function fixture({ risk = "low", hygiene = false } = {}) {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite.exec(`DROP TRIGGER work_attempt_admission_insert_guard;
+async function fixture({ risk = "low", hygiene = false } = {}) {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	// Seeds write Attempt history directly; admission is not under test.
+	await engine.exec(`ALTER TABLE work_attempts DISABLE TRIGGER work_attempt_admission_insert_guard;
 		INSERT INTO organizations(id,name,slug) VALUES('org-acme','Example','example');
+		INSERT INTO users(id,email) VALUES('owner','owner@example.test');
 		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES
-			('m-owner','org-acme','owner','owner','owner@example.test','owner','active');`);
-	sqlite
-		.prepare(
-			"INSERT INTO work_items(id,org_id,title,created_at,updated_at,disposition,version,project_id,acceptance_contract,metadata,executor_type,executor_id,dispatch_state,admission_spec_revision,risk_level,accountable_owner_type,accountable_owner_id) VALUES('work','org-acme','Fix widget',?,?,'accepted',3,'project',?,'{}','external_agent','codex','ready','test',?,'user','owner')",
-		)
-		.run(old, old, JSON.stringify({ version: 1, doneLooksLike: "ok" }), risk);
+			('m-owner','org-acme','owner','owner','owner@example.test','owner','active');
+		INSERT INTO projects(id,org_id,key,name,created_at) VALUES('project','org-acme','P','Project','${old}');`);
+	await engine.query(
+		"INSERT INTO work_items(id,org_id,title,created_at,updated_at,disposition,version,project_id,acceptance_contract,metadata,executor_type,executor_id,dispatch_state,admission_spec_revision,risk_level,accountable_owner_type,accountable_owner_id) VALUES('work','org-acme','Fix widget',$1,$1,'accepted',3,'project',$2,'{}','external_agent','codex','ready','test',$3,'user','owner')",
+		[old, { version: 1, doneLooksLike: "ok" }, risk],
+	);
 	if (hygiene)
-		sqlite.exec(
+		await engine.exec(
 			`UPDATE work_items SET work_class='hygiene', purpose_exception_expires_at='2026-12-10T00:00:00.000Z'`,
 		);
-	const insertAttempt = sqlite.prepare(
-		`INSERT INTO work_attempts(id,org_id,work_item_id,attempt_number,runtime_state,outcome,executor_type,executor_id,executor_session_id,started_at,heartbeat_at,finished_at,summary,metadata)
-		VALUES(?, 'org-acme', 'work', ?, 'failed', ?, 'external_agent', 'agent', 'session', ?, ?, ?, ?, '{"dispatchVersion":3,"failureSource":"agent"}')`,
-	);
 	const attempt = (
 		n: number,
 		{
@@ -46,16 +44,19 @@ function fixture({ risk = "low", hygiene = false } = {}) {
 			summary?: string;
 		} = {},
 	) =>
-		insertAttempt.run(
-			`attempt-${n}`,
-			n,
-			outcome,
-			old,
-			old,
-			finishedAt,
-			summary ?? null,
+		engine.query(
+			`INSERT INTO work_attempts(id,org_id,work_item_id,attempt_number,runtime_state,outcome,executor_type,executor_id,executor_session_id,external_session_key,started_at,heartbeat_at,finished_at,summary,metadata)
+			VALUES($1, 'org-acme', 'work', $2, $3, $4, 'external_agent', 'agent', 'session', 'codex:session', $5, $5, $6, $7, '{"dispatchVersion":3,"failureSource":"agent"}')`,
+			[
+				`attempt-${n}`,
+				n,
+				outcome === "succeeded" ? "finished" : "failed",
+				outcome,
+				old,
+				finishedAt,
+				summary ?? null,
+			],
 		);
-	const db = createDbQueryClient(createD1Facade(sqlite));
 	const recover = () => recoverStuckLaneWork(db, now);
 	const ownerInbox = () =>
 		listWorkInteractionInbox(db, {
@@ -65,15 +66,15 @@ function fixture({ risk = "low", hygiene = false } = {}) {
 			states: ["open"],
 			observedAt: now,
 		});
-	return { sqlite, db, attempt, recover, ownerInbox };
+	return { engine, db, attempt, recover, ownerInbox };
 }
 
 it("asks the owner once after the automatic retry and clears the hold with one owner grant", async () => {
-	const { sqlite, db, attempt, recover, ownerInbox } = fixture({
+	const { engine, db, attempt, recover, ownerInbox } = await fixture({
 		hygiene: true,
 	});
-	attempt(1);
-	attempt(2);
+	await attempt(1);
+	await attempt(2);
 	expect(await recover()).toMatchObject({
 		laneRerouted: 1,
 		laneFailureQuestions: 0,
@@ -82,8 +83,8 @@ it("asks the owner once after the automatic retry and clears the hold with one o
 		laneRerouted: 0,
 		laneFailureQuestions: 0,
 	});
-	attempt(3, { finishedAt: now, summary: "The build failed." });
-	sqlite.exec(`INSERT INTO work_interactions
+	await attempt(3, { finishedAt: now, summary: "The build failed." });
+	await engine.exec(`INSERT INTO work_interactions
 		(id, org_id, work_item_id, project_id, kind, subject, prompt, creator_type, creator_id, target_type, target_id, created_at, metadata)
 		VALUES ('lane-failure-limit:work:3', 'org-acme', 'work', 'project', 'question', 'Old question', 'Should it run again?', 'system', 'tedix', 'user', 'owner', '${old}', '{"source":"lane-failure-limit"}')`);
 	expect((await recover()).laneFailureQuestions).toBe(1);
@@ -133,13 +134,14 @@ it("asks the owner once after the automatic retry and clears the hold with one o
 	});
 	expect(readiness?.readiness.ready).toBe(true);
 	expect(
-		sqlite.prepare("SELECT status FROM work_interactions ORDER BY id").all(),
+		(await engine.query("SELECT status FROM work_interactions ORDER BY id"))
+			.rows,
 	).toEqual([{ status: "cancelled" }, { status: "cancelled" }]);
 });
 
 it("recovers an already recorded Check grant only for the latest run of the held version", async () => {
-	const { sqlite, db, attempt, recover } = fixture();
-	await db.update(workItems).set({
+	const { engine, db, attempt, recover } = await fixture();
+	await db.update(coreTable(db, workItems)).set({
 		deadline: now,
 		dispatchState: "held",
 		metadata: {
@@ -147,23 +149,31 @@ it("recovers an already recorded Check grant only for the latest run of the held
 			laneDispatch: { reason: CHECK_VERDICT_HOLD_REASON },
 		},
 	});
-	attempt(1);
-	attempt(2);
-	const recordGrant = sqlite.prepare(
-		`INSERT INTO work_events(id, org_id, work_item_id, attempt_id, event_type, actor_type, actor_id, payload, occurred_at)
-		 VALUES (?, 'org-acme', 'work', ?, 'lane.attempt_granted', 'external_agent', 'lead', ?, ?)`,
-	);
-	recordGrant.run("grant-1", "attempt-1", '{"workItemVersion":3}', old);
+	await attempt(1);
+	await attempt(2);
+	const recordGrant = (
+		id: string,
+		attemptId: string,
+		workItemVersion: number,
+	) =>
+		engine.query(
+			`INSERT INTO work_events(id, org_id, work_item_id, attempt_id, event_type, actor_type, actor_id, payload, occurred_at)
+			VALUES ($1, 'org-acme', 'work', $2, 'lane.attempt_granted', 'external_agent', 'lead', $3, $4)`,
+			[id, attemptId, { workItemVersion }, old],
+		);
+	await recordGrant("grant-1", "attempt-1", 3);
 	expect((await recover()).laneCheckHoldsReleased).toBe(0);
-	recordGrant.run("grant-2", "attempt-2", '{"workItemVersion":2}', old);
+	await recordGrant("grant-2", "attempt-2", 2);
 	expect((await recover()).laneCheckHoldsReleased).toBe(0);
-	sqlite.exec(
+	await engine.exec(
 		`UPDATE work_events SET payload = '{"workItemVersion":3}' WHERE id = 'grant-2'`,
 	);
 	expect((await recover()).laneCheckHoldsReleased).toBe(1);
 	expect((await recover()).laneCheckHoldsReleased).toBe(0);
 	expect(
-		await db.select({ metadata: workItems.metadata }).from(workItems),
+		await db
+			.select({ metadata: coreTable(db, workItems).metadata })
+			.from(coreTable(db, workItems)),
 	).toEqual([{ metadata: { reviewStep: "check", laneDispatch: {} } }]);
 });
 
@@ -174,11 +184,11 @@ it.each([
 ])(
 	"recovers the legacy $outcome hold only for failed or rejected results",
 	async ({ outcome, cap, state }) => {
-		const { db, attempt, recover } = fixture({ hygiene: true });
-		attempt(1, { outcome });
+		const { db, attempt, recover } = await fixture({ hygiene: true });
+		await attempt(1, { outcome });
 		const reason =
 			"An earlier run already recorded a result for this version of the task, so no agent starts it again.";
-		await db.update(workItems).set({
+		await db.update(coreTable(db, workItems)).set({
 			version: 4,
 			maxAttempts: cap,
 			dispatchState: "held",
@@ -210,44 +220,44 @@ it.each([
 );
 
 it("asks on high-risk Work without automatically retrying and retires the decision after revision", async () => {
-	const { sqlite, db, attempt, recover, ownerInbox } = fixture({
+	const { engine, db, attempt, recover, ownerInbox } = await fixture({
 		risk: "high",
 	});
-	attempt(1);
-	attempt(2);
-	sqlite.exec("UPDATE organization_members SET status='deactivated'");
+	await attempt(1);
+	await attempt(2);
+	await engine.exec("UPDATE organization_members SET status='deactivated'");
 	expect((await recover()).laneFailureQuestions).toBe(0);
-	sqlite.exec("UPDATE organization_members SET status='active'");
+	await engine.exec("UPDATE organization_members SET status='active'");
 	expect(await recover()).toMatchObject({
 		laneRerouted: 0,
 		laneFailureQuestions: 1,
 	});
-	await db.update(workItems).set({ version: 4 });
+	await db.update(coreTable(db, workItems)).set({ version: 4 });
 	expect((await ownerInbox()).data).toEqual([]);
 	await recover();
-	expect(sqlite.prepare("SELECT status FROM work_interactions").all()).toEqual([
-		{ status: "cancelled" },
-	]);
+	expect(
+		(await engine.query("SELECT status FROM work_interactions")).rows,
+	).toEqual([{ status: "cancelled" }]);
 });
 
 it("releases a reasonless plan hold after 24 hours but keeps one with a reason", async () => {
-	const { sqlite, recover } = fixture();
-	sqlite.exec(
+	const { engine, recover } = await fixture();
+	await engine.exec(
 		`UPDATE work_items SET dispatch_state='held', metadata='{"laneDispatch":{"reason":"Wait for LEAD"}}'`,
 	);
 	expect((await recover()).lanePlanHoldsReleased).toBe(0);
-	sqlite.exec(`UPDATE work_items SET metadata='{}', updated_at='${now}'`);
+	await engine.exec(`UPDATE work_items SET metadata='{}', updated_at='${now}'`);
 	expect((await recover()).lanePlanHoldsReleased).toBe(0);
-	sqlite.exec(`UPDATE work_items SET updated_at='${old}'`);
+	await engine.exec(`UPDATE work_items SET updated_at='${old}'`);
 	expect((await recover()).lanePlanHoldsReleased).toBe(1);
 });
 
 const coordinator = "claude-code:lead-session";
 
 async function coordinatorFixture(lastEventAt: string) {
-	const setup = fixture({ risk: "medium" });
-	const { sqlite, db } = setup;
-	await db.update(workItems).set({
+	const setup = await fixture({ risk: "medium" });
+	const { engine, db } = setup;
+	await db.update(coreTable(db, workItems)).set({
 		dispatchState: "held",
 		metadata: {
 			agentHarness: "claude-code",
@@ -256,51 +266,54 @@ async function coordinatorFixture(lastEventAt: string) {
 		},
 	});
 	// An open request blocks the inactivity sweep, but not orphan recovery.
-	sqlite.exec(`INSERT INTO work_interactions(id,org_id,work_item_id,kind,status,subject,prompt,creator_type,creator_id,created_at)
+	await engine.exec(`INSERT INTO work_interactions(id,org_id,work_item_id,kind,status,subject,prompt,creator_type,creator_id,created_at)
 		VALUES('open','org-acme','work','handoff','open','Review a Work blocker','Waiting','system','tedix','${old}')`);
-	sqlite
-		.prepare(`INSERT INTO work_agent_sessions(id,organization_id,user_id,harness,session_key,state,state_since,last_event_at)
-			VALUES('board','org-acme','owner','claude-code','lead-session','working',?,?)`)
-		.run(old, lastEventAt);
+	await engine.query(
+		`INSERT INTO work_agent_sessions(id,organization_id,user_id,harness,session_key,state,state_since,last_event_at)
+		VALUES('board','org-acme','owner','claude-code','lead-session','working',$1,$2)`,
+		[old, lastEventAt],
+	);
 	return setup;
 }
 
 it("releases an ended coordinator's hold and records the release once", async () => {
-	const { sqlite, recover } = await coordinatorFixture(
+	const { engine, recover } = await coordinatorFixture(
 		"2026-12-09T06:00:00.000Z",
 	);
 	expect((await recover()).lanePlanHoldsReleased).toBe(0);
 
-	sqlite.exec("UPDATE work_agent_sessions SET state='ended'");
+	await engine.exec("UPDATE work_agent_sessions SET state='ended'");
 	expect((await recover()).lanePlanHoldsReleased).toBe(1);
 	await recover();
-	expect(sqlite.prepare("SELECT metadata FROM work_items").get()).toEqual({
-		metadata: JSON.stringify({
-			agentHarness: "claude-code",
-			agentSession: coordinator,
-			laneDispatch: { repository: "example/ops" },
-		}),
-	});
+	expect((await engine.query("SELECT metadata FROM work_items")).rows).toEqual([
+		{
+			metadata: {
+				agentHarness: "claude-code",
+				agentSession: coordinator,
+				laneDispatch: { repository: "example/ops" },
+			},
+		},
+	]);
 	expect(
-		sqlite.prepare("SELECT event_type, payload FROM work_events").all(),
+		(await engine.query("SELECT event_type, payload FROM work_events")).rows,
 	).toEqual([
 		{
 			event_type: "lane.plan_hold_released",
-			payload: expect.stringContaining(coordinator),
+			payload: expect.objectContaining({ coordinatorSession: coordinator }),
 		},
 	]);
-	expect(sqlite.prepare("SELECT body FROM work_item_comments").all()).toEqual([
-		{ body: expect.stringContaining(coordinator) },
-	]);
+	expect(
+		(await engine.query("SELECT body FROM work_item_comments")).rows,
+	).toEqual([{ body: expect.stringContaining(coordinator) }]);
 });
 
 it("keeps a stale coordinator's hold until the running Attempt is gone", async () => {
-	const { sqlite, recover } = await coordinatorFixture(old);
-	sqlite.exec(
-		`INSERT INTO work_attempts(id,org_id,work_item_id,attempt_number,runtime_state,executor_type,executor_id,executor_session_id,started_at,heartbeat_at)
-		VALUES('running','org-acme','work',1,'running','external_agent','agent','session','${old}','${old}')`,
+	const { engine, recover } = await coordinatorFixture(old);
+	await engine.exec(
+		`INSERT INTO work_attempts(id,org_id,work_item_id,attempt_number,runtime_state,executor_type,executor_id,executor_session_id,external_session_key,started_at,heartbeat_at)
+		VALUES('running','org-acme','work',1,'running','external_agent','agent','session','codex:session','${old}','${old}')`,
 	);
 	expect((await recover()).lanePlanHoldsReleased).toBe(0);
-	sqlite.exec("DELETE FROM work_attempts");
+	await engine.exec("DELETE FROM work_attempts");
 	expect((await recover()).lanePlanHoldsReleased).toBe(1);
 });

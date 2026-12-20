@@ -1,10 +1,6 @@
-import type { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { coreTable } from "../../core-store/client";
-import { createDbQueryClient } from "../../query-client";
-import { createD1Facade, type D1FacadeOptions } from "../../test/d1-facade";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
-import { createMigratedPGlite } from "../../test/pglite-facade";
+import type { DbQueryClient } from "../../query-client";
 import {
 	applyMigrations,
 	corePostgresMigrations,
@@ -36,25 +32,29 @@ import {
 } from "./routing-outcome-summaries";
 import { listRoutingCalibrationAttempts } from "../routing-calibration";
 
-type Db = ReturnType<typeof createDbQueryClient>;
+type Db = DbQueryClient;
 type StartParams = Parameters<typeof startWorkItemAttempt>[1];
 type SettleParams = Parameters<typeof settleWorkItemAttempt>[1];
 
 const NOW = "2026-10-01T12:00:00.000Z";
 const LATER = "2026-10-01T13:00:00.000Z";
 const FOREVER = "2099-01-01T00:00:00.000Z";
-const CONTRACT = '{"version":1,"doneLooksLike":"Done when it is delivered"}';
 
-function fixture(options?: D1FacadeOptions) {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite.exec(
-		"INSERT INTO organizations(id,name,slug) VALUES ('org','Fixture','fixture'),('other','Other','other'); INSERT INTO tedis(id,organization_id,name,slug) VALUES ('worker','org','Worker','worker'),('other-worker','other','Other worker','other-worker'); INSERT INTO projects(id,org_id,key,name,created_at) VALUES ('alpha','org','ALPHA','Alpha','2026-10-01T00:00:00.000Z')",
-	);
-	return { sqlite, db: createDbQueryClient(createD1Facade(sqlite, options)) };
-}
+type WorkSeed = {
+	orgId?: string;
+	executorId?: string;
+	projectId?: string;
+	riskLevel?: string;
+	workClass?: string;
+	metadata?: Record<string, unknown>;
+	admissions?: string[];
+	admissionWindow?: { decidedAt: string; expiresAt: string };
+};
 
-async function postgresFixture() {
-	const { db, engine, close } = await createMigratedPostgres();
+async function postgresFixture(
+	observe?: Parameters<typeof createMigratedPostgres>[0],
+) {
+	const { db, engine, close } = await createMigratedPostgres(observe);
 	onTestFinished(close);
 	await engine.exec(`
 		INSERT INTO organizations (id,name,slug) VALUES ('org','Fixture','fixture'), ('other','Other','other');
@@ -71,24 +71,29 @@ async function postgresFixture() {
 			orgId = "org",
 			executorId = "worker",
 			projectId,
+			riskLevel = "medium",
+			workClass = "objective",
+			metadata = {},
 			admissions = ["a1"],
-		}: {
-			orgId?: string;
-			executorId?: string;
-			projectId?: string;
-			admissions?: string[];
-		} = {},
+			admissionWindow: { decidedAt, expiresAt } = {
+				decidedAt: NOW,
+				expiresAt: FOREVER,
+			},
+		}: WorkSeed = {},
 	) => {
 		await engine.query(
 			`INSERT INTO work_items
-				(id,org_id,title,disposition,work_kind,risk_level,project_id,acceptance_contract,accountable_owner_type,accountable_owner_id,created_at,accepted_at,work_class,objective_id,admission_spec_revision)
-			VALUES ($1,$2,$1,'accepted','coding','medium',$3,$4,'system','test',$5,$5,'objective',$6,'test-revision')`,
+				(id,org_id,title,disposition,work_kind,risk_level,project_id,acceptance_contract,accountable_owner_type,accountable_owner_id,metadata,created_at,accepted_at,work_class,objective_id,admission_spec_revision)
+			VALUES ($1,$2,$1,'accepted','coding',$3,$4,$5,'system','test',$6,$7,$7,$8,$9,'test-revision')`,
 			[
 				id,
 				orgId,
+				riskLevel,
 				projectId ?? null,
 				{ version: 1, doneLooksLike: "Done when it is delivered" },
+				metadata,
 				NOW,
+				workClass,
 				orgId === "org" ? "objective" : "foreign-objective",
 			],
 		);
@@ -96,38 +101,104 @@ async function postgresFixture() {
 			await engine.query(
 				`INSERT INTO work_admissions
 					(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at)
-				VALUES ($1,$2,$3,1,'test-revision','tedi',$4,'admitted',$5,$6,$5)`,
-				[`admission-${id}-${admission}`, orgId, id, executorId, NOW, FOREVER],
+				VALUES ($1,$2,$3,1,'test-revision','tedi',$4,'admitted',$5,$6,$7)`,
+				[
+					`admission-${id}-${admission}`,
+					orgId,
+					id,
+					executorId,
+					decidedAt,
+					expiresAt,
+					NOW,
+				],
 			);
 		}
 	};
-	return { db, seedWork };
-}
-
-function seed(
-	sqlite: DatabaseSync,
-	id: string,
-	options: {
-		orgId?: string;
-		executorId?: string;
-		riskLevel?: string;
-		projectId?: string;
-		metadata?: string;
-		admissions?: string[];
-		admissionWindow?: { decidedAt: string; expiresAt: string };
-	} = {},
-) {
-	const { orgId = "org", executorId = "worker", projectId } = options;
-	const { decidedAt = NOW, expiresAt = FOREVER } =
-		options.admissionWindow ?? {};
-	sqlite.exec(`INSERT INTO work_items
-		(id,org_id,title,disposition,work_kind,risk_level,project_id,acceptance_contract,accountable_owner_type,accountable_owner_id,metadata,created_at,accepted_at,work_class,objective_id,admission_spec_revision)
-		VALUES ('${id}','${orgId}','${id}','accepted','coding','${options.riskLevel ?? "medium"}',${projectId ? `'${projectId}'` : "NULL"},'${CONTRACT}','system','test','${options.metadata ?? "{}"}','${NOW}','${NOW}','objective','objective','test-revision')`);
-	for (const admission of options.admissions ?? ["a1"]) {
-		sqlite.exec(`INSERT INTO work_admissions
-			(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at)
-			VALUES ('admission-${id}-${admission}','${orgId}','${id}',1,'test-revision','tedi','${executorId}','admitted','${decidedAt}','${expiresAt}','${NOW}')`);
-	}
+	const seedExternalRunner = async (
+		workItemId: string,
+		expiresAt = FOREVER,
+		work: WorkSeed = {},
+	) => {
+		await seedWork(workItemId, { ...work, admissions: [] });
+		// The session's host harness and the route's model executor can differ.
+		await engine.query(
+			`INSERT INTO external_agent_principals (id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id,status)
+			VALUES ('runner','org','runner','Runner','api_key','binding','system','tedix','active')`,
+		);
+		await engine.query(
+			`INSERT INTO external_agent_sessions (id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,started_at,last_seen_at)
+			VALUES ('session','org','runner','t3:thread','t3','1','opencode','test-model','1','verified',$1,$1)`,
+			[NOW],
+		);
+		await engine.query(
+			`INSERT INTO work_admissions (id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,executor_session_id,external_session_key,decision,decided_at,expires_at,created_at)
+			VALUES ($1,'org',$2,1,'test-revision','external_agent','runner','session','t3:thread','admitted',$3,$4,$3)`,
+			[`admission-${workItemId}-a1`, workItemId, NOW, expiresAt],
+		);
+		return {
+			executor: { type: "external_agent", id: "runner" },
+			sessionId: "session",
+			externalSessionKey: "t3:thread",
+		} as const;
+	};
+	/** Seeds report rows without the Attempts or Work Items they would reference. */
+	const detached = async (seed: () => Promise<unknown>) => {
+		await engine.exec("SET session_replication_role = replica");
+		try {
+			await seed();
+		} finally {
+			await engine.exec("SET session_replication_role = origin");
+		}
+	};
+	const insertOutcomes = (
+		rows: (Partial<NewWorkAttemptOutcomeRow> & { id: string })[],
+	) =>
+		detached(() =>
+			db.insert(coreTable(db, workAttemptOutcomes)).values(
+				rows.map((row): NewWorkAttemptOutcomeRow => ({
+					orgId: "org",
+					workItemId: row.id,
+					attemptId: row.id,
+					attemptNumber: 1,
+					workKind: "coding",
+					riskLevel: "medium",
+					executorType: "tedi",
+					executorId: "worker",
+					startedAt: NOW,
+					finishedAt: LATER,
+					outcome: "succeeded",
+					...row,
+				})),
+			),
+		);
+	/** Plans each statement on current statistics with sequential scans off, so a missing index still shows as a Seq Scan. */
+	const explain = async (
+		statements: { query: string; params: unknown[] }[],
+	) => {
+		await engine.exec("ANALYZE; SET enable_seqscan = off");
+		try {
+			const plans: string[] = [];
+			for (const { query, params } of statements) {
+				const { rows } = await engine.query<{ "QUERY PLAN": string }>(
+					`EXPLAIN (COSTS OFF) ${query}`,
+					params,
+				);
+				plans.push(rows.map((row) => row["QUERY PLAN"]).join("\n"));
+			}
+			return plans;
+		} finally {
+			await engine.exec("RESET enable_seqscan");
+		}
+	};
+	return {
+		db,
+		engine,
+		seedWork,
+		seedExternalRunner,
+		detached,
+		insertOutcomes,
+		explain,
+	};
 }
 
 function start(
@@ -146,46 +217,6 @@ function start(
 		workItemId,
 		startedAt: input.startedAt ?? NOW,
 	});
-}
-
-async function insertOutcomes(
-	db: Db,
-	rows: (Partial<NewWorkAttemptOutcomeRow> & { id: string })[],
-) {
-	for (const row of rows) {
-		await db.insert(workAttemptOutcomes).values({
-			orgId: "org",
-			workItemId: row.id,
-			attemptId: row.id,
-			attemptNumber: 1,
-			workKind: "coding",
-			riskLevel: "medium",
-			executorType: "tedi",
-			executorId: "worker",
-			startedAt: NOW,
-			finishedAt: LATER,
-			outcome: "succeeded",
-			...row,
-		});
-	}
-}
-
-function seedExternalRunner(
-	sqlite: DatabaseSync,
-	workItemId: string,
-	expiresAt = FOREVER,
-	work?: Parameters<typeof seed>[2],
-) {
-	seed(sqlite, workItemId, { ...work, admissions: [] });
-	// The session's host harness and the route's model executor can differ.
-	sqlite.exec(`INSERT INTO external_agent_principals(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id,status) VALUES('runner','org','runner','Runner','api_key','binding','system','tedix','active');
-		INSERT INTO external_agent_sessions(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,started_at,last_seen_at) VALUES('session','org','runner','t3:thread','t3','1','opencode','test-model','1','verified','${NOW}','${NOW}');
-		INSERT INTO work_admissions(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,executor_session_id,external_session_key,decision,decided_at,expires_at,created_at) VALUES('admission-${workItemId}-a1','org','${workItemId}',1,'test-revision','external_agent','runner','session','t3:thread','admitted','${NOW}','${expiresAt}','${NOW}');`);
-	return {
-		executor: { type: "external_agent", id: "runner" },
-		sessionId: "session",
-		externalSessionKey: "t3:thread",
-	} as const;
 }
 
 /** Starts and settles one tedi Attempt; settlement defaults to success at LATER. */
@@ -261,17 +292,17 @@ function weeklyReading(
 
 describe("attempt outcome records", () => {
 	it("clamps the cost variance group limit and reports omitted groups", async () => {
-		const { sqlite, db } = fixture();
-		seed(sqlite, "cost-work");
-		const addAttempt = sqlite.prepare(
-			`INSERT INTO work_attempt_outcomes
-			 (id, org_id, work_item_id, attempt_id, attempt_number, work_kind, risk_level, executor_type, executor_id, tool, model, started_at, finished_at, outcome)
-			 VALUES (?, 'org', 'cost-work', ?, ?, 'coding', 'medium', 'tedi', 'worker', 'tedi', ?, ?, ?, 'succeeded')`,
+		const { db, seedWork, insertOutcomes } = await postgresFixture();
+		await seedWork("cost-work");
+		await insertOutcomes(
+			Array.from({ length: 501 }, (_, index) => ({
+				id: `attempt-${index + 1}`,
+				workItemId: "cost-work",
+				attemptNumber: index + 1,
+				tool: "tedi",
+				model: `model-${index + 1}`,
+			})),
 		);
-		for (let attempt = 1; attempt <= 501; attempt++) {
-			const id = `attempt-${attempt}`;
-			addAttempt.run(id, id, attempt, `model-${attempt}`, NOW, LATER);
-		}
 
 		for (const [limit, expected] of [
 			[1000, 500],
@@ -289,12 +320,9 @@ describe("attempt outcome records", () => {
 	});
 
 	it("counts completed items once and includes retries in project costs and Work estimates", async () => {
-		const { sqlite, db } = fixture();
+		const { db, engine, seedWork, insertOutcomes } = await postgresFixture();
 		const since = "2026-10-02T00:00:00.000Z";
 		const completedAt = "2026-10-02T12:00:00.000Z";
-		const complete = sqlite.prepare(
-			"UPDATE work_items SET disposition = 'completed', completed_at = ? WHERE id = ?",
-		);
 		for (const [id, projectId, completion] of [
 			["retried", "alpha", completedAt],
 			["first-try", "alpha", completedAt],
@@ -302,8 +330,12 @@ describe("attempt outcome records", () => {
 			["previous-period", "alpha", NOW],
 			["unpriced", null, completedAt],
 		] as const) {
-			seed(sqlite, id, { projectId: projectId ?? undefined });
-			if (completion) complete.run(completion, id);
+			await seedWork(id, { projectId: projectId ?? undefined });
+			if (completion)
+				await engine.query(
+					"UPDATE work_items SET disposition = 'completed', completed_at = $1 WHERE id = $2",
+					[completion, id],
+				);
 		}
 		const amounts = [
 			["retried", 1, NOW, "failed", 1_000_000, 0.5],
@@ -332,7 +364,7 @@ describe("attempt outcome records", () => {
 				estimatedCostUsd,
 			}),
 		);
-		await insertOutcomes(db, [
+		await insertOutcomes([
 			...attempts,
 			{
 				id: "foreign",
@@ -425,20 +457,15 @@ describe("attempt outcome records", () => {
 	});
 
 	it("uses only exact native run receipts and leaves a partially priced run unpriced", async () => {
-		const plans: string[] = [];
-		const { sqlite, db } = fixture({
-			onPrepare(query, source) {
-				if (!query.includes("tedi_call_costs")) return;
-				const steps = source
-					.prepare(`EXPLAIN QUERY PLAN ${query}`)
-					.all(...Array(query.match(/\?/g)?.length ?? 0).fill(null)) as {
-					detail: string;
-				}[];
-				plans.push(steps.map(({ detail }) => detail).join("\n"));
+		const receiptReads: { query: string; params: unknown[] }[] = [];
+		const { db, engine, seedWork, explain } = await postgresFixture(
+			(query, params) => {
+				if (query.includes("tedi_call_costs"))
+					receiptReads.push({ query, params });
 			},
-		});
+		);
 		for (const id of ["complete", "partial", "never-started"]) {
-			seed(sqlite, id);
+			await seedWork(id);
 			await run(db, id, {
 				runId: `run-${id}`,
 				outcome: "failed",
@@ -446,25 +473,38 @@ describe("attempt outcome records", () => {
 				metadata: id === "never-started" ? { agentTurnStarted: false } : {},
 			});
 		}
-		const insert = sqlite.prepare(
-			`INSERT INTO tedi_call_costs
-			 (id, gateway_log_id, gateway_id, org_id, tedi_id, run_id, work_item_id, snapshot_at, model, input_tokens, output_tokens, estimated_cost_usd, cost_basis, billing_reservation_id)
-			 VALUES ('call-' || ?1, 'log-' || ?1, 'test', ?2, ?3, ?4, ?5, '${NOW}', 'opencode/amazon-bedrock/test-model', 8, 2, ?6,
-			   CASE WHEN ?6 IS NULL THEN 'unknown' ELSE 'governed_estimate' END, CASE ?1 WHEN 1 THEN 'test-reservation' END)`,
-		);
-		for (const row of [
+		for (const [call, orgId, tediId, runId, workItemId, costUsd] of [
 			[1, "org", "worker", "run-complete", "complete", 0.25],
 			[2, "org", "worker", "run-partial", "partial", 0.5],
 			[3, "org", "worker", "run-partial", "partial", null],
 			[4, "other", "other-worker", "run-complete", "complete", 42],
 			[5, "org", "worker", "different-attempt", "complete", 42],
 		] as const)
-			insert.run(...row);
+			await engine.query(
+				`INSERT INTO tedi_call_costs
+				 (id, gateway_log_id, gateway_id, org_id, tedi_id, run_id, work_item_id, snapshot_at, model, input_tokens, output_tokens, estimated_cost_usd, cost_basis, billing_reservation_id)
+				 VALUES ($1, $2, 'test', $3, $4, $5, $6, $7, 'opencode/amazon-bedrock/test-model', 8, 2, $8, $9, $10)`,
+				[
+					`call-${call}`,
+					`log-${call}`,
+					orgId,
+					tediId,
+					runId,
+					workItemId,
+					NOW,
+					costUsd,
+					costUsd === null ? "unknown" : "governed_estimate",
+					call === 1 ? "test-reservation" : null,
+				],
+			);
 		const report = await usage(db);
-		expect(plans.length).toBeGreaterThan(0);
-		const indexed =
-			/SEARCH tedi_call_costs USING INDEX idx_call_costs_(run|gateway_log_id)/;
-		for (const plan of plans) expect(plan).toMatch(indexed);
+		expect(receiptReads.length).toBeGreaterThan(0);
+		const indexed = /idx_call_costs_(run|gateway_log_id)/;
+		const fullScan = /Seq Scan on tedi_call_costs/;
+		for (const plan of await explain(receiptReads)) {
+			expect(plan).toMatch(indexed);
+			expect(plan).not.toMatch(fullScan);
+		}
 		expect(
 			report.groups.find((group) => group.basis === "provider_receipt"),
 		).toMatchObject({
@@ -492,12 +532,14 @@ describe("attempt outcome records", () => {
 		const page = await usage(db, { unpricedBefore: report.unpriced[0] });
 		expect(page.unpriced).toEqual([]);
 		const split = "2026-10-01T12:10:00.000Z";
-		plans.length = 0;
+		receiptReads.length = 0;
 		const bedrockPage = await usage(db, {
 			groupsDeadline: Date.now() + 9_000,
 			bedrockWindow: { from: NOW, to: split },
 		});
-		expect(plans.at(-1)).toMatch(indexed);
+		const [bedrockPlan] = await explain(receiptReads.slice(-1));
+		expect(bedrockPlan).toMatch(indexed);
+		expect(bedrockPlan).not.toMatch(fullScan);
 		expect(bedrockPage.groups).toEqual(
 			report.groups.filter(
 				(group) => group.model === "opencode/amazon-bedrock/test-model",
@@ -514,9 +556,9 @@ describe("attempt outcome records", () => {
 	});
 
 	it("reconciles an expired runner once and uses an exact late gateway receipt", async () => {
-		const { sqlite, db } = fixture();
+		const { db, engine, seedExternalRunner } = await postgresFixture();
 		const expiresAt = "2026-10-01T12:05:00.000Z";
-		const session = seedExternalRunner(sqlite, "recovered", expiresAt);
+		const session = await seedExternalRunner("recovered", expiresAt);
 		const { attempt } = await start(db, "recovered", {
 			...session,
 			expiresAt,
@@ -559,12 +601,23 @@ describe("attempt outcome records", () => {
 				basis: "metered_rate",
 			},
 		]);
-		const insert = sqlite.prepare(`INSERT INTO tedi_call_costs
-			(id, gateway_log_id, gateway_id, org_id, work_item_id, snapshot_at, model, input_tokens, output_tokens, cache_read_tokens, estimated_cost_usd, cost_basis)
-			VALUES (?1, 'provider-key-attempt:' || ?2 || ':' || ?1, 'provider-key-attempt', ?3, 'recovered', '${NOW}', 'test-model', 8, 2, 1, ?4, 'governed_estimate')`);
-		insert.run("other-work-attempt", `${attempt.id}-later`, "org", 5);
-		insert.run("foreign-org", attempt.id, "other", 5);
-		insert.run("exact-attempt", attempt.id, "org", 0.25);
+		for (const [id, gatewayAttempt, orgId, costUsd] of [
+			["other-work-attempt", `${attempt.id}-later`, "org", 5],
+			["foreign-org", attempt.id, "other", 5],
+			["exact-attempt", attempt.id, "org", 0.25],
+		] as const)
+			await engine.query(
+				`INSERT INTO tedi_call_costs
+				(id, gateway_log_id, gateway_id, org_id, work_item_id, snapshot_at, model, input_tokens, output_tokens, cache_read_tokens, estimated_cost_usd, cost_basis)
+				VALUES ($1, $2, 'provider-key-attempt', $3, 'recovered', $4, 'test-model', 8, 2, 1, $5, 'governed_estimate')`,
+				[
+					id,
+					`provider-key-attempt:${gatewayAttempt}:${id}`,
+					orgId,
+					NOW,
+					costUsd,
+				],
+			);
 		expect((await usage(db)).groups).toMatchObject([
 			{
 				runs: 1,
@@ -578,34 +631,54 @@ describe("attempt outcome records", () => {
 	});
 
 	it("records and prices expired outcomes without treating them as routing failures", async () => {
-		const { sqlite, db } = fixture();
+		const { db, engine, seedWork } = await postgresFixture();
 		const { at, iso } = clock();
 		// Expired runs keep the last runner sample the lease sweep finds.
 		for (const [id, executor, modelProvider, modelId, input] of [
 			["expired-bedrock", "t3", "opencode", "bedrock-haiku", 50],
 			["expired-codex", "codex", "openai", "gpt-6.2-sol", 300],
 		] as const) {
-			seed(sqlite, id, {
+			await seedWork(id, {
 				projectId: "alpha",
 				admissionWindow: { decidedAt: iso(-10), expiresAt: iso(3) },
 			});
-			const metadata = JSON.stringify({
-				routing: { executor, modelProvider },
-				runnerMetrics: { modelId, usage: { input, output: 0 } },
-			});
-			sqlite.exec(`INSERT INTO work_attempts
+			await engine.query(
+				`INSERT INTO work_attempts
 				(id,admission_id,work_item_id,org_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at,expires_at,metadata)
-				VALUES ('attempt-${id}','admission-${id}-a1','${id}','org','tedi','worker','running',1,'${iso(0)}','${iso(1)}','${iso(3)}','${metadata}')`);
+				VALUES ($1,$2,$3,'org','tedi','worker','running',1,$4,$5,$6,$7)`,
+				[
+					`attempt-${id}`,
+					`admission-${id}-a1`,
+					id,
+					iso(0),
+					iso(1),
+					iso(3),
+					{
+						routing: { executor, modelProvider },
+						runnerMetrics: { modelId, usage: { input, output: 0 } },
+					},
+				],
+			);
 		}
-		sqlite.exec(`INSERT INTO work_budget_envelopes
+		await engine.query(
+			`INSERT INTO work_budget_envelopes
 			(id,org_id,scope_type,scope_id,limit_micros,reservation_micros,created_at)
-			VALUES ('envelope','org','work_item','expired-bedrock',10000000,2000000,'${iso(-10)}');
-		INSERT INTO work_budget_reservations
+			VALUES ('envelope','org','work_item','expired-bedrock',10000000,2000000,$1)`,
+			[iso(-10)],
+		);
+		await engine.query(
+			`INSERT INTO work_budget_reservations
 			(id,org_id,admission_id,work_item_id,envelope_id,envelope_version,amount_micros,state,reserved_at,expires_at)
-			VALUES ('budget','org','admission-expired-bedrock-a1','expired-bedrock','envelope',1,2000000,'active','${iso(-10)}','${iso(3)}');
-		UPDATE work_budget_reservations SET consumed_micros=1200, version=2 WHERE id='budget';`);
+			VALUES ('budget','org','admission-expired-bedrock-a1','expired-bedrock','envelope',1,2000000,'active',$1,$2)`,
+			[iso(-10), iso(3)],
+		);
+		await engine.query(
+			"UPDATE work_budget_reservations SET consumed_micros=1200, version=2 WHERE id='budget'",
+		);
 		await sweepElapsedWorkAttempts(db, { now: iso(5) });
-		const expiredRows = await db.select().from(workAttemptOutcomes);
+		const expiredRows = await db
+			.select()
+			.from(coreTable(db, workAttemptOutcomes));
 		expect(expiredRows).toHaveLength(2);
 		expect(
 			expiredRows.find((row) => row.attemptId === "attempt-expired-bedrock"),
@@ -624,7 +697,7 @@ describe("attempt outcome records", () => {
 			rateVersionIds: [],
 			costTypeSegments: null,
 		});
-		seed(sqlite, "settled-codex", { projectId: "alpha" });
+		await seedWork("settled-codex", { projectId: "alpha" });
 		const reading = { before: 11, beforeAt: 0, after: 12, afterAt: 10 };
 		await run(db, "settled-codex", {
 			startedAt: iso(0),
@@ -842,12 +915,10 @@ describe("attempt outcome records", () => {
 	});
 
 	it("records routed identity and settled usage on an expired external Attempt", async () => {
-		const { sqlite, db } = fixture();
-		const session = seedExternalRunner(sqlite, "work", FOREVER, {
+		const { db, seedExternalRunner } = await postgresFixture();
+		const session = await seedExternalRunner("work", FOREVER, {
 			projectId: "alpha",
-			metadata: JSON.stringify({
-				routingRisk: "high",
-			}),
+			metadata: { routingRisk: "high" },
 		});
 		const usageSample = {
 			input: 1200,
@@ -891,7 +962,9 @@ describe("attempt outcome records", () => {
 				},
 			},
 		});
-		expect(await db.select().from(workAttemptOutcomes)).toMatchObject([
+		expect(
+			await db.select().from(coreTable(db, workAttemptOutcomes)),
+		).toMatchObject([
 			{
 				attemptId: attempt.id,
 				projectId: "alpha",
@@ -1000,9 +1073,8 @@ describe("attempt outcome records", () => {
 	});
 
 	it("credits a landing below a verified success until a Check confirms or fails it", async () => {
-		const { sqlite, db } = fixture();
+		const { db, engine, insertOutcomes, detached } = await postgresFixture();
 		await insertOutcomes(
-			db,
 			["confirmed", "refuted", "sent-back", "pending"].map((id) => ({
 				id,
 				outcome: "landed_unverified",
@@ -1016,16 +1088,39 @@ describe("attempt outcome records", () => {
 			selfReportedSuccesses: 4,
 		});
 		expect(before.weightedSuccesses).toBeCloseTo(before.weightedAttempts / 2);
-		const event = sqlite.prepare(
-			"INSERT INTO work_events (id,org_id,work_item_id,event_type,actor_type,actor_id,payload,occurred_at) VALUES (?,'org',?,?,'system','check',?,'2026-10-01T14:00:00.000Z')",
-		);
-		const check = '{"verification":{"method":"check"}}';
-		event.run("passed", "confirmed", "work.completed", check);
-		event.run("failed", "refuted", "work.review_failed", "{}");
-		// A send-back refutes only its own Attempt's landing.
-		sqlite.exec(
-			"INSERT INTO work_events (id,org_id,work_item_id,attempt_id,event_type,actor_type,actor_id,payload,occurred_at) SELECT 'returned','org','sent-back',attempt_id,'work.hand_in_sent_back','user','approver','{}','2026-10-01T14:00:00.000Z' FROM work_attempt_outcomes WHERE work_item_id = 'sent-back'",
-		);
+		await detached(async () => {
+			const event = `INSERT INTO work_events (id,org_id,work_item_id,attempt_id,event_type,actor_type,actor_id,payload,occurred_at)
+				VALUES ($1,'org',$2,$3,$4,$5,$6,$7,'2026-10-01T14:00:00.000Z')`;
+			const check = { verification: { method: "check" } };
+			await engine.query(event, [
+				"passed",
+				"confirmed",
+				null,
+				"work.completed",
+				"system",
+				"check",
+				check,
+			]);
+			await engine.query(event, [
+				"failed",
+				"refuted",
+				null,
+				"work.review_failed",
+				"system",
+				"check",
+				{},
+			]);
+			// A send-back refutes only its own Attempt's landing.
+			await engine.query(event, [
+				"returned",
+				"sent-back",
+				"sent-back",
+				"work.hand_in_sent_back",
+				"user",
+				"approver",
+				{},
+			]);
+		});
 		const after = await summary();
 		expect(after).toMatchObject({
 			attempts: 4,
@@ -1040,26 +1135,18 @@ describe("attempt outcome records", () => {
 	});
 
 	it("reports repeated labeling errors by Work class and matches settled observations", async () => {
-		const plans = new Map<string, string>();
-		const { sqlite, db } = fixture({
-			onPrepare(query, source) {
+		const reads = new Map<string, { query: string; params: unknown[] }>();
+		const { db, engine, seedWork, explain } = await postgresFixture(
+			(query, params) => {
 				const kind = query.includes('"label_attempts"')
 					? "report"
 					: query.includes('"g_weighted_attempts"') &&
 						  query.includes("realizedTaskFeatures")
 						? "match"
 						: null;
-				if (!kind || plans.has(kind)) return;
-				const params = Array.from(
-					{ length: query.match(/\?/g)?.length ?? 0 },
-					() => "fixture",
-				);
-				const steps = source
-					.prepare(`EXPLAIN QUERY PLAN ${query}`)
-					.all(...params) as { detail: string }[];
-				plans.set(kind, steps.map((step) => step.detail).join("\n"));
+				if (kind && !reads.has(kind)) reads.set(kind, { query, params });
 			},
-		});
+		);
 		const prediction = {
 			difficulty: "mechanical",
 			area: "other",
@@ -1073,10 +1160,7 @@ describe("attempt outcome records", () => {
 			["small", "maintenance", 1, 200, "succeeded"],
 			["old", "objective", 12, 45_000, "succeeded"],
 		] as const) {
-			seed(sqlite, id);
-			sqlite
-				.prepare("UPDATE work_items SET work_class = ? WHERE id = ?")
-				.run(workClass, id);
+			await seedWork(id, { workClass });
 			await run(db, id, {
 				outcome,
 				...(id === "old" && {
@@ -1099,11 +1183,11 @@ describe("attempt outcome records", () => {
 				},
 			});
 		}
-		seed(sqlite, "running");
+		await seedWork("running");
 		await start(db, "running");
 		// Exercise older outcome rows that still have their original Attempt.
-		sqlite.exec(
-			"UPDATE work_attempt_outcomes SET metadata = json_remove(metadata, '$.realizedTaskFeatures') WHERE work_item_id = 'two'",
+		await engine.exec(
+			"UPDATE work_attempt_outcomes SET metadata = metadata - 'realizedTaskFeatures' WHERE work_item_id = 'two'",
 		);
 		expect(await routing(db, { features: actual })).toMatchObject([
 			{ attempts: 2, successes: 1 },
@@ -1130,13 +1214,18 @@ describe("attempt outcome records", () => {
 			compared: 1,
 			agreementRate: 1,
 		});
-		for (const kind of ["report", "match"]) {
-			expect(plans.get(kind)).toMatch(
-				/SEARCH work_attempt_outcomes USING INDEX idx_work_attempt_outcome_org_finished/,
+		const kinds = ["report", "match"];
+		expect([...reads.keys()].sort()).toEqual(["match", "report"]);
+		const plans = await explain(kinds.map((kind) => reads.get(kind)!));
+		for (const plan of plans) {
+			// Outcomes by the org's finished range, each Attempt by its key.
+			expect(plan).toMatch(
+				/Index Scan using idx_work_attempt_outcome_org_(kind_)?finished on work_attempt_outcomes\n\s+Index Cond: \(\(org_id = 'org'::text\) AND \(finished_at >= /,
 			);
-			expect(plans.get(kind)).toMatch(
-				/SEARCH work_attempts USING INDEX sqlite_autoindex_work_attempts_1/,
+			expect(plan).toMatch(
+				/Index Scan using \w+ on work_attempts\b[^\n]*\n\s+Index Cond: [^\n]*\(id = work_attempt_outcomes\.attempt_id\)/,
 			);
+			expect(plan).not.toMatch(/Seq Scan on work_attempt/);
 		}
 	});
 
@@ -1191,7 +1280,7 @@ describe("attempt outcome records", () => {
 });
 
 it("reads only metered tenant spend after the balance and splits out the new budget window", async () => {
-	const { db } = fixture();
+	const { db, insertOutcomes } = await postgresFixture();
 	const finish = "2026-10-02T01:00:00.000Z";
 	const windowStart = "2026-10-02T00:00:00.000Z";
 	const costs = [
@@ -1202,7 +1291,6 @@ it("reads only metered tenant spend after the balance and splits out the new bud
 		["other tenant", "other", finish, "metered_rate", 100],
 	] as const;
 	await insertOutcomes(
-		db,
 		costs.map(([id, orgId, finishedAt, costBasis, usd]) => ({
 			id,
 			orgId,
@@ -1290,7 +1378,7 @@ it("finds exact relay receipts on Postgres with the production collation", async
 	}
 }, 60_000);
 
-it("reads the same runner usage from Postgres usage facts as from D1 metadata", async () => {
+it("reads the same runner usage from Postgres usage facts as from the full Attempt metadata", async () => {
 	const { iso, at } = clock();
 	const runner = {
 		harness: "codex",
@@ -1346,58 +1434,119 @@ it("reads the same runner usage from Postgres usage facts as from D1 metadata", 
 			routing: { ...routed, model: null },
 		},
 	};
-	const rows = Object.keys(metadata).map(
-		(id, index) =>
-			`('${id}', 'item', 'org', 'external_agent', 'agent', 'session-${id}', 'key-${id}', 'finished', 'succeeded', ${index + 1}, '${iso(index)}', '${iso(index)}', '${iso(30)}')`,
-	);
-	const insert = `INSERT INTO work_attempts (id, work_item_id, org_id, executor_type, executor_id, executor_session_id, external_session_key, runtime_state, outcome, attempt_number, started_at, heartbeat_at, finished_at) VALUES ${rows.join(", ")};`;
-	const updates = Object.entries(metadata)
-		.map(
-			([id, value]) =>
-				`UPDATE work_attempts SET metadata = '${JSON.stringify(value)}' WHERE id = '${id}';`,
-		)
-		.join("\n");
-	const read = (db: Db) =>
-		usage(db, { from: iso(0), to: iso(60), hourly: false });
-
-	const { sqlite, db: d1 } = fixture();
-	seed(sqlite, "item", { projectId: "alpha" });
-	sqlite.exec(`DROP TRIGGER work_attempt_admission_insert_guard;
-		DROP TRIGGER work_attempt_admission_update_guard;
-		${insert}
-		${updates}`);
 	const statements: { sql: string }[] = [];
-	const pg = await createMigratedPGlite({
+	const { db, engine, seedWork, detached } = await postgresFixture({
 		onBatch: (batch) => void statements.push(...batch),
 	});
-	try {
-		// The usage facts triggers still fire with the admission guards skipped.
-		await pg.engine
-			.exec(`ALTER TABLE work_attempts ENABLE ALWAYS TRIGGER work_attempts_usage_facts_insert;
-			ALTER TABLE work_attempts ENABLE ALWAYS TRIGGER work_attempts_usage_facts_update;
-			SET session_replication_role = replica;
-			INSERT INTO organizations (id, name, slug) VALUES ('org', 'Fixture', 'fixture');
-			INSERT INTO projects (id, org_id, key, name, created_at) VALUES ('alpha', 'org', 'ALPHA', 'Alpha', '${iso(0)}');
-			INSERT INTO work_items (id, org_id, title, project_id, created_at) VALUES ('item', 'org', 'Work', 'alpha', '${iso(0)}');
-			${insert}
-			${updates}
-			SET session_replication_role = origin;`);
-		const expected = await read(d1);
-		expect(expected.groups.length).toBeGreaterThan(2);
-		expect(expected.planMovement.length).toBeGreaterThan(0);
-		const facts = await pg.engine.query<{ attempt_id: string }>(
-			"SELECT attempt_id FROM work_attempt_usage_facts WHERE facts::text NOT LIKE '%xxxx%'",
-		);
-		expect(facts.rows).toHaveLength(4);
-		expect(await read(pg.db)).toEqual(expected);
-		// JIT compiling these reports took seconds per statement in production.
-		expect(statements[0]?.sql).toContain("set_config('jit', 'off', true)");
-		// An Attempt without a facts row falls back to its metadata.
-		await pg.engine.exec(
-			"DELETE FROM work_attempt_usage_facts WHERE attempt_id = 'plan'",
-		);
-		expect(await read(pg.db)).toEqual(expected);
-	} finally {
-		await pg.close();
-	}
+	await seedWork("item", { projectId: "alpha", admissions: [] });
+	// The usage facts triggers still fire with the admission guards skipped.
+	await engine.exec(`ALTER TABLE work_attempts ENABLE ALWAYS TRIGGER work_attempts_usage_facts_insert;
+		ALTER TABLE work_attempts ENABLE ALWAYS TRIGGER work_attempts_usage_facts_update;`);
+	await detached(async () => {
+		for (const [index, [id, value]] of Object.entries(metadata).entries()) {
+			await engine.query(
+				`INSERT INTO work_attempts (id, work_item_id, org_id, executor_type, executor_id, executor_session_id, external_session_key, runtime_state, outcome, attempt_number, started_at, heartbeat_at, finished_at)
+				VALUES ($1, 'item', 'org', 'external_agent', 'agent', $2, $3, 'finished', 'succeeded', $4, $5, $5, $6)`,
+				[id, `session-${id}`, `key-${id}`, index + 1, iso(index), iso(30)],
+			);
+			await engine.query(
+				"UPDATE work_attempts SET metadata = $1 WHERE id = $2",
+				[value, id],
+			);
+		}
+	});
+	const read = () => usage(db, { from: iso(0), to: iso(60), hourly: false });
+	const group = {
+		bucket: "2026-10-02",
+		harness: "codex",
+		model: "gpt-test",
+		unpricedReason: null,
+		runs: 1,
+		creditBackedCostUsd: null,
+		input: 900,
+		output: 90,
+		cached: 300,
+		cacheEligibleInput: 900,
+	};
+	const planCostUsd = expect.closeTo(0.933333, 6);
+	// What the report reads from the full metadata documents.
+	const expected = {
+		groups: [
+			{
+				...group,
+				model: "gpt-routed",
+				basis: "no_agent_turn",
+				costUsd: 0,
+				input: null,
+				output: null,
+				cached: null,
+				cacheEligibleInput: null,
+			},
+			{ ...group, basis: "metered_rate", costUsd: 0.42 },
+			{
+				...group,
+				harness: "claude-code",
+				model: "claude-test",
+				basis: "subscription_share",
+				costUsd: planCostUsd,
+				input: 400,
+				output: 40,
+				cached: 100,
+				cacheEligibleInput: 400,
+			},
+			{
+				...group,
+				basis: null,
+				unpricedReason: "no_subscription_allocation",
+				costUsd: null,
+			},
+		],
+		unpriced: [
+			{
+				attemptId: "unknown",
+				workItemId: "item",
+				startedAt: iso(3),
+				harness: "codex",
+				model: "gpt-test",
+				reason: "no_subscription_allocation",
+			},
+		],
+		projects: [
+			{
+				projectId: "alpha",
+				name: "Alpha",
+				runs: 4,
+				unpricedRuns: 1,
+				costUsd: expect.closeTo(1.353333, 6),
+			},
+		],
+		planMovement: [
+			{
+				provider: "anthropic",
+				window: "weekly",
+				resetAt: at(24 * 60),
+				from: at(0),
+				to: at(30),
+				observedPercent: 2,
+				observedUsd: planCostUsd,
+				recordedAttemptCostUsd: 0,
+				unpricedAttempts: 1,
+				unexplainedUsd: planCostUsd,
+			},
+		],
+	};
+	const facts = await engine.query<{ attempt_id: string }>(
+		"SELECT attempt_id FROM work_attempt_usage_facts WHERE facts::text NOT LIKE '%xxxx%'",
+	);
+	expect(facts.rows).toHaveLength(4);
+	expect(await read()).toEqual(expected);
+	// JIT compiling these reports took seconds per statement in production.
+	expect(statements[0]?.sql).toContain("set_config('jit', 'off', true)");
+	// An Attempt without a facts row falls back to its metadata.
+	await engine.exec(
+		"DELETE FROM work_attempt_usage_facts WHERE attempt_id = 'plan'",
+	);
+	expect(await read()).toEqual(expected);
+	await engine.exec("DELETE FROM work_attempt_usage_facts");
+	expect(await read()).toEqual(expected);
 }, 60_000);

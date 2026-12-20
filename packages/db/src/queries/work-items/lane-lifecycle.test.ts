@@ -2,13 +2,9 @@ import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { coreTable } from "../../core-store/client";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import type { DbQueryClient } from "../../query-client";
-import { createDbQueryClient } from "../../query-client";
-import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { workAttempts } from "../../schema/work-attempts";
 import { workItems } from "../../schema/work-items";
 import { workInteractions } from "../../schema/work-interactions";
-import { externalAgentPrincipals } from "../../schema/external-agent-identity";
 import {
 	recordStaleLanes,
 	notifyStoppedLanes,
@@ -49,44 +45,7 @@ async function retryGate(db: DbQueryClient, now: string) {
 	return { available: Boolean(row?.available), wait: row?.wait };
 }
 
-async function fixture() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	onTestFinished(() => sqlite.close());
-	// Seeds write and move Attempts and asks directly; admission, sessions and
-	// ask resolution are outside this suite.
-	for (const trigger of [
-		"work_attempt_admission_insert_guard",
-		"work_attempt_admission_update_guard",
-		"work_interaction_update_guard",
-	])
-		sqlite.exec(`DROP TRIGGER ${trigger}`);
-	const db = createDbQueryClient(createD1Facade(sqlite));
-	await db.insert(workItems).values({
-		id: "item",
-		orgId: "org-example",
-		title: "Improve search",
-		disposition: "accepted",
-		executorType: "external_agent",
-		dispatchState: "ready",
-		projectId: "project",
-		admissionSpecRevision: "test",
-		createdAt: start,
-	});
-	await db.insert(externalAgentPrincipals).values({
-		id: "agent",
-		organizationId: "org-example",
-		key: "agent",
-		displayName: "Worker",
-		credentialBindingType: "owner_user",
-		credentialBindingId: "user-example",
-		createdByType: "user",
-		createdById: "user-example",
-	});
-	await db.insert(workAttempts).values(initialAttempt);
-	return { sqlite, db };
-}
-
-async function postgresFixture() {
+async function postgresFixture(version = 1) {
 	const { db, engine, close } = await createMigratedPostgres();
 	onTestFinished(close);
 	await engine.exec(`
@@ -95,8 +54,8 @@ async function postgresFixture() {
 		INSERT INTO projects (id,org_id,key,name,created_at)
 		VALUES ('project','org-example','P','Project','${start}');
 		INSERT INTO work_items
-			(id,org_id,title,disposition,executor_type,dispatch_state,project_id,admission_spec_revision,created_at)
-		VALUES ('item','org-example','Improve search','accepted','external_agent','ready','project','test','${start}');
+			(id,org_id,title,disposition,executor_type,dispatch_state,project_id,admission_spec_revision,created_at,version)
+		VALUES ('item','org-example','Improve search','accepted','external_agent','ready','project','test','${start}',${version});
 		INSERT INTO external_agent_principals
 			(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id)
 		VALUES ('agent','org-example','agent','Worker','owner_user','user-example','user','user-example');
@@ -105,7 +64,7 @@ async function postgresFixture() {
 		VALUES ('session','org-example','agent','codex:example','codex','1','fixture','fixture','1','verified','${start}','${start}');
 		INSERT INTO work_admissions
 			(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,executor_session_id,external_session_key,decision,decided_at,expires_at,created_at)
-		VALUES ('admission','org-example','item',1,'test','external_agent','agent','session','codex:example','admitted','${start}','${expiry}','${start}');
+		VALUES ('admission','org-example','item',${version},'test','external_agent','agent','session','codex:example','admitted','${start}','${expiry}','${start}');
 	`);
 	await db.insert(coreTable(db, workAttempts)).values({
 		...initialAttempt,
@@ -113,6 +72,15 @@ async function postgresFixture() {
 		runtimeState: "running",
 	});
 	return { db, engine };
+}
+
+/** Seeds write Attempt history directly; admission is not under test. */
+async function historyFixture(version?: number) {
+	const fixture = await postgresFixture(version);
+	await fixture.engine.exec(
+		"ALTER TABLE work_attempts DISABLE TRIGGER work_attempt_admission_insert_guard, DISABLE TRIGGER work_attempt_admission_update_guard",
+	);
+	return fixture;
 }
 
 describe("server lane lifecycle", () => {
@@ -152,9 +120,8 @@ describe("server lane lifecycle", () => {
 		).toBe("accepted");
 	});
 	it("backs off repeated environment failures and holds only after task failures on the same revision", async () => {
-		const { db, sqlite } = await fixture();
-		sqlite.exec(`
-			UPDATE work_items SET version=3;
+		const { db, engine } = await historyFixture(3);
+		await engine.exec(`
 			UPDATE work_attempts SET attempt_number=21, metadata='{"lane":true,"dispatchVersion":3}';
 		`);
 		await sweepElapsedWorkAttempts(db, { now: expiry });
@@ -163,7 +130,7 @@ describe("server lane lifecycle", () => {
 			version: number,
 			failureSource: string,
 		) =>
-			db.insert(workAttempts).values({
+			db.insert(coreTable(db, workAttempts)).values({
 				...initialAttempt,
 				id: `run-${attemptNumber}`,
 				attemptNumber,
@@ -191,7 +158,7 @@ describe("server lane lifecycle", () => {
 		expect((await retryGate(db, afterBackoff)).available).toBe(true);
 		await addFailure(25, 3, "agent");
 		expect((await retryGate(db, afterBackoff)).available).toBe(false);
-		sqlite.exec("UPDATE work_items SET version=4");
+		await engine.exec("UPDATE work_items SET version=4");
 		expect(await retryGate(db, expiry)).toEqual({
 			available: true,
 			wait: null,
@@ -253,10 +220,10 @@ describe("server lane lifecycle", () => {
 		});
 	});
 	it("reoffers elapsed leases and counts only current revision grants for a task failure", async () => {
-		const { db, sqlite } = await fixture();
-		sqlite.exec(`
+		const { db, engine } = await historyFixture(3);
+		await engine.exec(`
 			INSERT INTO tedis(id,organization_id,name,slug) VALUES('tedi','org-example','Tedi','tedi');
-			UPDATE work_items SET version=3, max_attempts=1, work_class='hygiene',
+			UPDATE work_items SET max_attempts=1, work_class='hygiene',
 				purpose_exception_expires_at='2026-10-25T00:00:00.000Z';
 			UPDATE work_attempts SET metadata='{"dispatchVersion":3}';
 		`);
@@ -282,7 +249,7 @@ describe("server lane lifecycle", () => {
 
 		await sweepElapsedWorkAttempts(db, { now });
 		expect((await dispatch(now)).data.map((item) => item.id)).toEqual(["item"]);
-		sqlite.exec(`
+		await engine.exec(`
 			UPDATE work_attempts SET outcome='failed', runtime_state='failed', finished_at='${expiry}',
 				metadata='{"dispatchVersion":3,"failureSource":"agent"}';
 			UPDATE work_items SET dispatch_state='held';
@@ -304,7 +271,7 @@ describe("server lane lifecycle", () => {
 			reason: "Test a grant on the current revision",
 			now,
 		});
-		sqlite.exec("UPDATE work_items SET dispatch_state='ready'");
+		await engine.exec("UPDATE work_items SET dispatch_state='ready'");
 		expect(await dispatch(now)).toMatchObject({
 			data: [{ id: "item", version: 3, attemptGrantCount: 1 }],
 		});
@@ -324,19 +291,20 @@ describe("server lane lifecycle", () => {
 		expect(await notifyStoppedLanes(db, "2026-10-17T12:05:30.000Z")).toBe(1);
 	});
 	it("does not route a foreign principal or a superseded lane to the owner", async () => {
-		const { db, sqlite } = await fixture();
+		const { db, engine } = await historyFixture();
 		await recordStaleLanes(db, stale);
-		sqlite.exec(
-			"UPDATE external_agent_principals SET organization_id='foreign-org'",
-		);
+		await engine.exec(`
+			INSERT INTO external_agent_principals
+				(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id)
+			VALUES ('foreign-agent','foreign-org','agent','Worker','owner_user','user-example','user','user-example');
+			UPDATE work_attempts SET executor_id='foreign-agent';
+		`);
 		expect(await notifyStoppedLanes(db, stale)).toBe(0);
-		sqlite.exec(
-			"UPDATE external_agent_principals SET organization_id='org-example'",
-		);
+		await engine.exec("UPDATE work_attempts SET executor_id='agent'");
 		expect((await sweepElapsedWorkAttempts(db, { now: expiry })).expired).toBe(
 			1,
 		);
-		await db.insert(workAttempts).values({
+		await db.insert(coreTable(db, workAttempts)).values({
 			...initialAttempt,
 			id: "successor",
 			executorSessionId: "new-session",
