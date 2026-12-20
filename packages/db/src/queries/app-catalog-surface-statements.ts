@@ -1,0 +1,249 @@
+/** Statement builders and catalog row grouping for app surface hydration. */
+
+import { anyIds, coreStore, jsonRead } from "../core-store/dialect";
+import { coreTable } from "../core-store/client";
+import { and, asc, eq, getColumns, exists, isNull, or, sql } from "drizzle-orm";
+import type { DbClient } from "../client";
+import { appCatalog as schemaAppCatalog } from "../schema/catalog";
+import {
+	appCatalogMcpPrompts as schemaAppCatalogMcpPrompts,
+	appCatalogMcpResources as schemaAppCatalogMcpResources,
+	appCatalogMcpResourceTemplates as schemaAppCatalogMcpResourceTemplates,
+} from "../schema/catalog-mcp";
+import { appToolCspDomains as schemaAppToolCspDomains } from "../schema/configuration";
+import { appTools as schemaAppTools } from "../schema/tools";
+import { toolDefinitionIsLive } from "./tool-review-visibility";
+
+import type { ToolSelectionOptions } from "./app-catalog-surface";
+
+export type CatalogMcpSurface = {
+	catalogMcp: {
+		id: string;
+		slug: string | null;
+		mcpEndpointNormalized: string | null;
+		baseUrl: string | null;
+		scanConnectionId: string | null;
+		scanConnectionHeader: string | null;
+		scanConnectionTemplate: string | null;
+	} | null;
+	catalogResources: Array<typeof schemaAppCatalogMcpResources.$inferSelect>;
+	catalogResourceTemplates: Array<
+		typeof schemaAppCatalogMcpResourceTemplates.$inferSelect
+	>;
+	catalogPrompts: Array<typeof schemaAppCatalogMcpPrompts.$inferSelect>;
+};
+
+export function emptyCatalogMcpSurface(): CatalogMcpSurface {
+	return {
+		catalogMcp: null,
+		catalogResources: [],
+		catalogResourceTemplates: [],
+		catalogPrompts: [],
+	};
+}
+
+/**
+ * Four statements for the bound set of catalog ids, for `db.batch()`
+ * composition: catalog rows, resources, resource templates and prompts.
+ *
+ * Ordering within a catalog app is unchanged: rows come back ordered by
+ * (catalog id, natural key), and grouping by catalog id restricts that to the
+ * same relative order a per-app query produced.
+ */
+export function buildCatalogMcpSurfaceStatements(
+	db: DbClient,
+	catalogAppIds: string[],
+) {
+	const appCatalog = coreTable(db, schemaAppCatalog);
+	const appCatalogMcpPrompts = coreTable(db, schemaAppCatalogMcpPrompts);
+	const appCatalogMcpResources = coreTable(db, schemaAppCatalogMcpResources);
+	const appCatalogMcpResourceTemplates = coreTable(
+		db,
+		schemaAppCatalogMcpResourceTemplates,
+	);
+	return [
+		db
+			.select({
+				id: appCatalog.id,
+				slug: appCatalog.slug,
+				mcpEndpointNormalized: appCatalog.mcpEndpointNormalized,
+				baseUrl: appCatalog.baseUrl,
+				scanConnectionId: appCatalog.scanConnectionId,
+				scanConnectionHeader: appCatalog.scanConnectionHeader,
+				scanConnectionTemplate: appCatalog.scanConnectionTemplate,
+			})
+			.from(appCatalog)
+			.where(anyIds(db, appCatalog.id, catalogAppIds)),
+		db
+			.select()
+			.from(appCatalogMcpResources)
+			.where(
+				and(
+					anyIds(db, appCatalogMcpResources.catalogAppId, catalogAppIds),
+					isNull(appCatalogMcpResources.removedAt),
+				),
+			)
+			.orderBy(
+				asc(appCatalogMcpResources.catalogAppId),
+				asc(appCatalogMcpResources.uri),
+			),
+		db
+			.select()
+			.from(appCatalogMcpResourceTemplates)
+			.where(
+				and(
+					anyIds(
+						db,
+						appCatalogMcpResourceTemplates.catalogAppId,
+						catalogAppIds,
+					),
+					isNull(appCatalogMcpResourceTemplates.removedAt),
+				),
+			)
+			.orderBy(
+				asc(appCatalogMcpResourceTemplates.catalogAppId),
+				asc(appCatalogMcpResourceTemplates.name),
+			),
+		db
+			.select()
+			.from(appCatalogMcpPrompts)
+			.where(
+				and(
+					anyIds(db, appCatalogMcpPrompts.catalogAppId, catalogAppIds),
+					isNull(appCatalogMcpPrompts.removedAt),
+				),
+			)
+			.orderBy(
+				asc(appCatalogMcpPrompts.catalogAppId),
+				asc(appCatalogMcpPrompts.promptName),
+			),
+	] as const;
+}
+
+export type CatalogMcpSurfaceRows = {
+	[K in keyof ReturnType<typeof buildCatalogMcpSurfaceStatements>]: Awaited<
+		ReturnType<typeof buildCatalogMcpSurfaceStatements>[K]
+	>;
+};
+
+/** Group the rows of {@link buildCatalogMcpSurfaceStatements} by catalog id. */
+export function groupCatalogMcpSurfaces(
+	catalogAppIds: string[],
+	[
+		catalogRows,
+		catalogResources,
+		catalogResourceTemplates,
+		catalogPrompts,
+	]: CatalogMcpSurfaceRows,
+): Map<string, CatalogMcpSurface> {
+	const out = new Map<string, CatalogMcpSurface>();
+	for (const id of catalogAppIds) out.set(id, emptyCatalogMcpSurface());
+	for (const row of catalogRows) {
+		const surface = out.get(row.id);
+		if (surface) surface.catalogMcp = row;
+	}
+	for (const row of catalogResources) {
+		out.get(row.catalogAppId)?.catalogResources.push(row);
+	}
+	for (const row of catalogResourceTemplates) {
+		out.get(row.catalogAppId)?.catalogResourceTemplates.push(row);
+	}
+	for (const row of catalogPrompts) {
+		out.get(row.catalogAppId)?.catalogPrompts.push(row);
+	}
+	return out;
+}
+
+function buildToolSelectionConditions(
+	db: DbClient,
+	options?: ToolSelectionOptions,
+) {
+	const appTools = coreTable(db, schemaAppTools);
+	const conditions = [eq(appTools.enabled, true), toolDefinitionIsLive()];
+	const toolIds = options?.toolIds?.filter(Boolean) ?? [];
+	const endpointPrefixes = options?.endpointPrefixes?.filter(Boolean) ?? [];
+
+	if (toolIds.length > 0) {
+		conditions.push(anyIds(db, appTools.toolId, toolIds));
+	}
+
+	if (endpointPrefixes.length > 0) {
+		const endpoint = jsonRead(db, appTools.config, ["endpoint"]);
+		const prefixes =
+			coreStore(db) === "postgres"
+				? sql`jsonb_array_elements_text(${JSON.stringify(endpointPrefixes)}::text::jsonb) AS prefix(value)`
+				: sql`json_each(${JSON.stringify(endpointPrefixes)}) AS prefix`;
+		const nestedPattern = sql`replace(replace(replace(prefix.value, '!', '!!'), '%', '!%'), '_', '!_') || '/%'`;
+		const nested =
+			coreStore(db) === "postgres"
+				? sql`translate(${endpoint}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') LIKE translate(${nestedPattern}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') ESCAPE '!'`
+				: sql`${endpoint} LIKE ${nestedPattern} ESCAPE '!'`;
+		conditions.push(
+			exists(
+				db
+					.select({ one: sql`1` })
+					.from(prefixes)
+					.where(or(sql`${endpoint} = prefix.value`, nested)),
+			),
+		);
+	}
+
+	return conditions;
+}
+
+/** Enabled, live tools of `appIds` matching one selection, in surface order. */
+export function buildAppSurfaceToolsStatement(
+	db: DbClient,
+	appIds: string[],
+	options: ToolSelectionOptions,
+) {
+	const appTools = coreTable(db, schemaAppTools);
+	return db
+		.select(
+			options.projection === "contract"
+				? {
+						...getColumns(appTools),
+						...(options.schemaChars === false
+							? {}
+							: {
+									inputSchemaChars:
+										sql<number>`${coreStore(db) === "postgres" ? sql`length(regexp_replace(${appTools.inputSchema}::text, ${String.raw`("(?:[^"\\]|\\.)*")|\s+`}, ${String.raw`\1`}, 'g'))` : sql`length(${appTools.inputSchema})`}`
+											.mapWith(Number)
+											.as("input_schema_chars"),
+								}),
+						inputSchema: (coreStore(db) === "postgres"
+							? sql`'{"type":"object"}'::jsonb`
+							: sql`'{"type":"object"}'`
+						)
+							.mapWith(appTools.inputSchema)
+							.as("input_schema"),
+						outputSchema: sql<null>`null`.as("output_schema"),
+						outputTemplate: sql<null>`null`.as("output_template"),
+						icons: sql<null>`null`.as("icons"),
+						reviewDiff: sql<null>`null`.as("review_diff"),
+					}
+				: getColumns(appTools),
+		)
+		.from(appTools)
+		.where(
+			and(
+				anyIds(db, appTools.appId, appIds),
+				...buildToolSelectionConditions(db, options),
+			),
+		)
+		.orderBy(
+			sql`${appTools.sortOrder} ASC NULLS FIRST`,
+			sql`${appTools.createdAt} ASC NULLS FIRST`,
+		);
+}
+
+/** CSP rows of every tool of `appIds`; tool count never adds a statement. */
+export function buildAppSurfaceCspStatement(db: DbClient, appIds: string[]) {
+	const appToolCspDomains = coreTable(db, schemaAppToolCspDomains);
+	const appTools = coreTable(db, schemaAppTools);
+	return db
+		.select(getColumns(appToolCspDomains))
+		.from(appToolCspDomains)
+		.innerJoin(appTools, eq(appTools.id, appToolCspDomains.appToolId))
+		.where(anyIds(db, appTools.appId, appIds));
+}
