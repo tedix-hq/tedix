@@ -1,4 +1,3 @@
-import { formatDateTime } from "@/lib/time";
 import {
 	Collapsible,
 	CollapsibleDefaultTrigger,
@@ -6,8 +5,6 @@ import {
 } from "@/components/kumo/collapsible";
 import { Paperclip, PuzzlePiece, X } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { Capability } from "@tedix/api-contract/contracts/capabilities";
-import type { ConversationCapability } from "@tedix/api-contract/schemas/kernel-conversations";
 import { useMemo, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
@@ -46,24 +43,12 @@ import {
 import { LoadingArea } from "@/components/loading-area";
 import { attributionLabel } from "@/lib/capability-attribution";
 import { useTediNames } from "@/lib/use-tedi-names";
-
-const REPLAY_NAME_PATTERN = /^[a-z][a-z0-9_]*$/;
-
-function replayNameFor(capability: Capability): string {
-	const normalized = capability.slug.replaceAll("-", "_");
-	return /^[a-z]/.test(normalized) ? normalized : `cap_${normalized}`;
-}
-
-function provenanceLabel(
-	capability: ConversationCapability,
-	tediNames: Record<string, string>,
-): string {
-	const attachedAt = new Date(capability.whyPresent.attachedAt);
-	const when = Number.isNaN(attachedAt.getTime())
-		? capability.whyPresent.attachedAt
-		: formatDateTime(attachedAt);
-	return `${attributionLabel(capability.whyPresent, tediNames)} on ${when}`;
-}
+import {
+	availableCapabilities,
+	provenanceLabel,
+	REPLAY_NAME_PATTERN,
+	replayNameFor,
+} from "./conversation-capability-helpers";
 
 export function ConversationCapabilityPalette({
 	conversationId,
@@ -86,14 +71,13 @@ export function ConversationCapabilityPalette({
 		conversationArtifactPinsQueryOptions(conversationId),
 	);
 	const pins = pinsQuery.data?.pins ?? [];
-	const attached = attachedQuery.data?.capabilities ?? [];
-	const attachedIds = useMemo(
-		() => new Set(attached.map((capability) => capability.capabilityId)),
-		[attached],
+	const attached = attachedQuery.data?.capabilities;
+	const catalog = catalogQuery.data?.data;
+	const available = useMemo(
+		() => availableCapabilities(catalog ?? [], attached ?? []),
+		[catalog, attached],
 	);
-	const available = (catalogQuery.data?.data ?? []).filter(
-		(capability) => !attachedIds.has(capability.id),
-	);
+	const attachedCapabilities = attached ?? [];
 
 	const refresh = () =>
 		queryClient.invalidateQueries({
@@ -177,7 +161,9 @@ export function ConversationCapabilityPalette({
 			>
 				<PuzzlePiece aria-hidden className="size-4" />
 				Context
-				{attached.length > 0 ? <Badge>{attached.length}</Badge> : null}
+				{attachedCapabilities.length > 0 ? (
+					<Badge>{attachedCapabilities.length}</Badge>
+				) : null}
 			</Button>
 			<Dialog open={open} onOpenChange={setOpen}>
 				<DialogContent>
@@ -247,7 +233,7 @@ export function ConversationCapabilityPalette({
 								size="base"
 								label="Loading context"
 							/>
-						) : attached.length === 0 ? (
+						) : attachedCapabilities.length === 0 ? (
 							<Empty>
 								<EmptyHeader>
 									<EmptyTitle>No extra context added</EmptyTitle>
@@ -258,7 +244,7 @@ export function ConversationCapabilityPalette({
 								</EmptyHeader>
 							</Empty>
 						) : (
-							attached.map((capability) => (
+							attachedCapabilities.map((capability) => (
 								<Surface
 									key={capability.id}
 									className="flex items-start justify-between gap-3 p-3"
