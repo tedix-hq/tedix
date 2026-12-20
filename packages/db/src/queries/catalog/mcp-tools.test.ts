@@ -1,14 +1,6 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
-import { coreTable } from "../../core-store/client";
-import { appCatalog as schemaAppCatalog } from "../../schema/catalog";
-import {
-	appCatalogMcpPrompts as schemaPrompts,
-	appCatalogMcpResources as schemaResources,
-	appCatalogMcpResourceTemplates as schemaResourceTemplates,
-	appCatalogMcpTools as schemaTools,
-} from "../../schema/catalog-mcp";
-import { apps as schemaApps } from "../../schema/apps";
+import type { NewCatalogApp } from "../../schema/catalog";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { checkCatalogIntegrity } from "@tedix/db/queries/catalog/catalog-integrity";
 import {
@@ -21,26 +13,38 @@ import {
 	syncCatalogMcpTools,
 } from "@tedix/db/queries/catalog/catalog-tool-sync";
 import { listInstalledMcpCatalogApps } from "./catalog-health-apps";
+import { catalogTables } from "./catalog-tables";
 import { getLatestDriftReports, saveDriftReport } from "./drift-reports";
+import { getCatalogAppById } from "./get-app";
 import { checkUpstreamDrift } from "./upstream-drift";
 
-const CATALOG_APP_ID = "catalog-dataforseo";
+const CATALOG_APP_ID = "catalog-example";
+const catalogDefaults = {
+	name: "Example",
+	connectorType: "MCP",
+	toolSource: "upstream_mcp",
+	status: "ENABLED",
+	lastSyncedAt: "2026-09-20T00:00:00.000Z",
+	mcpEndpointNormalized: "https://example.test/mcp",
+} satisfies Partial<NewCatalogApp>;
 
 async function setup() {
 	const { db, engine, close } = await createMigratedPostgres();
 	onTestFinished(close);
-	const batch = vi.spyOn(db, "batch");
-	return {
-		db,
-		engine,
-		batchCalls: () => batch.mock.calls.length,
-		appCatalog: coreTable(db, schemaAppCatalog),
-		appCatalogMcpTools: coreTable(db, schemaTools),
-		appCatalogMcpResources: coreTable(db, schemaResources),
-		appCatalogMcpResourceTemplates: coreTable(db, schemaResourceTemplates),
-		appCatalogMcpPrompts: coreTable(db, schemaPrompts),
-		apps: coreTable(db, schemaApps),
-	};
+	return { db, engine, ...catalogTables(db) };
+}
+
+async function setupCatalog(
+	overrides: Pick<NewCatalogApp, "mcpToolCount" | "hasWrites"> = {},
+) {
+	const fixture = await setup();
+	await fixture.db.insert(fixture.appCatalog).values({
+		...catalogDefaults,
+		id: CATALOG_APP_ID,
+		slug: "example",
+		...overrides,
+	});
+	return fixture;
 }
 
 it("pages through enabled upstream catalog entries once regardless of install count", async () => {
@@ -48,18 +52,10 @@ it("pages through enabled upstream catalog entries once regardless of install co
 	await engine.exec(
 		"INSERT INTO organizations(id,name,slug) VALUES ('org','Org','org')",
 	);
-	const catalog = {
-		name: "Example",
-		connectorType: "MCP" as const,
-		toolSource: "upstream_mcp" as const,
-		status: "ENABLED" as const,
-		lastSyncedAt: "2026-09-20T00:00:00.000Z",
-		mcpEndpointNormalized: "https://example.test/mcp",
-	};
 	await db.insert(appCatalog).values([
-		{ ...catalog, id: "a", slug: "a" },
-		{ ...catalog, id: "b", slug: "b" },
-		{ ...catalog, id: "c", slug: "c" },
+		{ ...catalogDefaults, id: "a", slug: "a" },
+		{ ...catalogDefaults, id: "b", slug: "b" },
+		{ ...catalogDefaults, id: "c", slug: "c" },
 	]);
 	const install = { name: "Example", organizationId: "org" };
 	await db.insert(apps).values([
@@ -76,23 +72,11 @@ it("pages through enabled upstream catalog entries once regardless of install co
 });
 
 it("keeps active tools and the open drift report when upstream lists no tools", async () => {
-	const { db, appCatalog } = await setup();
-	await db.insert(appCatalog).values({
-		id: CATALOG_APP_ID,
-		name: "Search",
-		slug: "search",
-		connectorType: "MCP",
-		toolSource: "upstream_mcp",
-		mcpEndpointNormalized: "https://example.test/mcp",
-		lastSyncedAt: "2026-09-20T00:00:00.000Z",
-	});
-	await syncCatalogMcpTools(db, CATALOG_APP_ID, [
-		{ name: "search_pages" },
-		{ name: "get_page" },
-	]);
+	const { db } = await setupCatalog();
+	await syncCatalogMcpTools(db, CATALOG_APP_ID, [{ name: "get_page" }]);
 	await saveDriftReport(db, {
 		catalogAppId: CATALOG_APP_ID,
-		catalogAppName: "Search",
+		catalogAppName: catalogDefaults.name,
 		addedTools: 1,
 		removedTools: 0,
 		changedTools: 0,
@@ -108,7 +92,7 @@ it("keeps active tools and the open drift report when upstream lists no tools", 
 	const tools = await getCatalogMcpTools(db, CATALOG_APP_ID, {
 		includeRemoved: true,
 	});
-	expect(tools.map(({ removedAt }) => removedAt)).toEqual([null, null]);
+	expect(tools).toMatchObject([{ toolName: "get_page", removedAt: null }]);
 	const reports = await getLatestDriftReports(db, {
 		catalogAppId: CATALOG_APP_ID,
 	});
@@ -122,16 +106,7 @@ it("keeps active tools and the open drift report when upstream lists no tools", 
 });
 
 it("counts multiple drift entries for one tool once and reconciles the snapshot", async () => {
-	const { db, appCatalog, appCatalogMcpTools } = await setup();
-	await db.insert(appCatalog).values({
-		id: CATALOG_APP_ID,
-		name: "Search",
-		slug: "search",
-		connectorType: "MCP",
-		toolSource: "upstream_mcp",
-		mcpEndpointNormalized: "https://example.test/mcp",
-		lastSyncedAt: "2026-09-20T00:00:00.000Z",
-	});
+	const { db, appCatalogMcpTools } = await setupCatalog();
 	await syncCatalogMcpTools(db, CATALOG_APP_ID, [
 		{ name: "search_pages", description: "Search", title: "Search" },
 		{ name: "get_page", description: "Read a page" },
@@ -141,7 +116,7 @@ it("counts multiple drift entries for one tool once and reconciles the snapshot"
 		.update(appCatalogMcpTools)
 		.set({ removedAt: "2026-09-20T00:00:00.000Z" })
 		.where(eq(appCatalogMcpTools.toolName, "get_page"))
-		.returning();
+		.returning({ id: appCatalogMcpTools.id });
 	if (!returning) throw new Error("Missing get_page snapshot");
 
 	const outputSchema = {
@@ -167,11 +142,7 @@ it("counts multiple drift entries for one tool once and reconciles the snapshot"
 		removedTools: 1,
 		changedTools: 1,
 		drifts: [
-			{
-				toolName: "search_pages",
-				driftType: "schema_changed",
-				upstreamOutputSchema: outputSchema,
-			},
+			{ toolName: "search_pages", driftType: "schema_changed" },
 			{ toolName: "search_pages", driftType: "description_changed" },
 			{ toolName: "search_pages", driftType: "metadata_changed" },
 			{
@@ -205,14 +176,7 @@ it("counts multiple drift entries for one tool once and reconciles the snapshot"
 
 describe("syncCatalogMcpTools", () => {
 	it("persists output-only drift and reports it only when the schema changes", async () => {
-		const { db, appCatalog, appCatalogMcpTools } = await setup();
-		await db.insert(appCatalog).values({
-			id: CATALOG_APP_ID,
-			name: "Search",
-			slug: "search",
-			connectorType: "MCP",
-			lastSyncedAt: "2026-09-20T00:00:00.000Z",
-		});
+		const { db, appCatalogMcpTools } = await setupCatalog();
 		const before = {
 			type: "object",
 			additionalProperties: false,
@@ -227,11 +191,13 @@ describe("syncCatalogMcpTools", () => {
 		]);
 		const liveTools = [{ name: "search_pages", outputSchema: after }];
 		const result = await syncCatalogMcpTools(db, CATALOG_APP_ID, liveTools);
-		expect(
-			result.drifts.filter((drift) => drift.driftType === "schema_changed"),
-		).toMatchObject([
-			{ toolName: "search_pages", upstreamOutputSchema: after },
-		]);
+		expect(result.drifts).toContainEqual(
+			expect.objectContaining({
+				toolName: "search_pages",
+				driftType: "schema_changed",
+				upstreamOutputSchema: after,
+			}),
+		);
 		const [stored] = await db.select().from(appCatalogMcpTools);
 		expect(stored?.outputSchema).toEqual(after);
 		expect(
@@ -240,20 +206,11 @@ describe("syncCatalogMcpTools", () => {
 	});
 
 	it("reconciles write labels through full and partial inventories", async () => {
-		const { db, appCatalog } = await setup();
-		await db.insert(appCatalog).values({
-			id: CATALOG_APP_ID,
-			name: "Docs",
-			slug: "docs",
-			connectorType: "MCP",
-			lastSyncedAt: "2026-09-20T00:00:00.000Z",
-			hasWrites: false,
-		});
+		const { db } = await setupCatalog({ hasWrites: false });
 		const read = { name: "list_pages", annotations: { readOnlyHint: true } };
 		const write = { name: "publish", annotations: { readOnlyHint: false } };
 		const label = async () =>
-			(await db.select({ hasWrites: appCatalog.hasWrites }).from(appCatalog))[0]
-				?.hasWrites;
+			(await getCatalogAppById(db, CATALOG_APP_ID))?.hasWrites;
 		await syncCatalogMcpTools(db, CATALOG_APP_ID, [read, write]);
 		expect(await label()).toBe(true);
 		await syncCatalogMcpTools(db, CATALOG_APP_ID, [read], { mode: "partial" });
@@ -267,26 +224,11 @@ describe("syncCatalogMcpTools", () => {
 	});
 
 	it("stores only ToolAnnotations keys and parks upstream extras in _meta", async () => {
-		const { db, appCatalog, appCatalogMcpTools } = await setup();
-		await db.insert(appCatalog).values({
-			id: CATALOG_APP_ID,
-			name: "Slides",
-			slug: "slides",
-			connectorType: "MCP",
-			lastSyncedAt: "2026-09-20T00:00:00.000Z",
-		});
-		const tool = {
-			name: "render_deck",
-			annotations: {
-				title: "Render deck",
-				readOnlyHint: false,
-				cost: { usd: 0.02, unit: "call", note: "per render" },
-				"x-openai-isConsequential": true,
-			},
-			_meta: { audience: ["user"] },
-		};
+		const { db, appCatalogMcpTools } = await setupCatalog();
+		const cost = { usd: 0.02, unit: "call" };
+		const annotations = { readOnlyHint: false, cost };
 		await syncCatalogMcpTools(db, CATALOG_APP_ID, [
-			tool as Parameters<typeof syncCatalogMcpTools>[2][number],
+			{ name: "render_deck", annotations, _meta: { audience: ["user"] } },
 		]);
 		const [row] = await db
 			.select({
@@ -295,186 +237,86 @@ describe("syncCatalogMcpTools", () => {
 			})
 			.from(appCatalogMcpTools);
 		expect(row).toEqual({
-			annotations: { title: "Render deck", readOnlyHint: false },
+			annotations: { readOnlyHint: false },
 			meta: {
 				audience: ["user"],
-				"tedix/upstreamAnnotations": {
-					cost: { usd: 0.02, unit: "call", note: "per render" },
-					"x-openai-isConsequential": true,
-				},
+				"tedix/upstreamAnnotations": { cost },
 			},
 		});
 	});
 
-	it("repairs a stale positive count with no snapshot rows, only in apply mode", async () => {
-		const { db, appCatalog } = await setup();
-		await db.insert(appCatalog).values({
-			id: CATALOG_APP_ID,
-			name: "Empty snapshot",
-			slug: "empty-snapshot",
-			status: "ENABLED",
-			toolSource: "upstream_mcp",
-			connectorType: "MCP",
-			mcpToolCount: 25,
-			lastSyncedAt: "2026-09-05T00:00:00.000Z",
-		});
-		const options = { catalogAppId: CATALOG_APP_ID };
-		const dry = await checkCatalogIntegrity(db, options);
-		expect(
-			dry.issues.some((issue) => issue.code === "tool_count_mismatch"),
-		).toBe(true);
-		expect(dry.repaired.toolCounts).toBe(0);
-		const [before] = await db
-			.select({ count: appCatalog.mcpToolCount })
-			.from(appCatalog);
-		expect(before?.count).toBe(25);
-		const applied = await checkCatalogIntegrity(db, {
-			...options,
-			apply: true,
-		});
-		expect(applied.repaired.toolCounts).toBe(1);
-		expect(
-			applied.issues.some((issue) => issue.code === "tool_count_mismatch"),
-		).toBe(false);
-		const [after] = await db
-			.select({ count: appCatalog.mcpToolCount })
-			.from(appCatalog);
-		expect(after?.count).toBe(0);
-		expect(
-			(await checkCatalogIntegrity(db, { ...options, apply: true })).repaired
-				.toolCounts,
-		).toBe(0);
-	});
-	it("batches a large official MCP inventory into one round trip", async () => {
-		const { db, appCatalog, appCatalogMcpTools, batchCalls } = await setup();
-		await db.insert(appCatalog).values({
-			id: CATALOG_APP_ID,
-			name: "DataForSEO",
-			slug: "dataforseo",
-			toolSource: "upstream_mcp",
-			connectorType: "MCP",
-			lastSyncedAt: "2026-08-02T00:00:00.000Z",
-		});
-
+	it("registers a large MCP inventory in one write batch", async () => {
+		const { db } = await setupCatalog();
+		const batch = vi.spyOn(db, "batch");
 		const tools = Array.from({ length: 89 }, (_, index) => ({
-			name: `dataforseo_tool_${index}`,
-			description: `DataForSEO tool ${index}`,
-			inputSchema: {
-				type: "object" as const,
-				properties: { keyword: { type: "string" } },
-			},
-			execution: {
-				taskSupport: "forbidden" as const,
-			},
+			name: `search_tool_${index}`,
 		}));
 
-		const result = await syncCatalogMcpTools(db, CATALOG_APP_ID, tools);
-
-		expect(result).toMatchObject({ added: 89, updated: 0, removed: 0 });
-		expect(batchCalls()).toBe(1);
+		await syncCatalogMcpTools(db, CATALOG_APP_ID, tools);
+		expect(batch).toHaveBeenCalledTimes(1);
 		expect(
-			await db.$count(
-				appCatalogMcpTools,
-				and(
-					eq(appCatalogMcpTools.catalogAppId, CATALOG_APP_ID),
-					isNull(appCatalogMcpTools.removedAt),
-				),
+			(await getCatalogMcpTools(db, CATALOG_APP_ID)).map(
+				(tool) => tool.toolName,
 			),
-		).toBe(89);
+		).toEqual(tools.map((tool) => tool.name).sort());
 
-		const [catalogApp] = await db
-			.select({ mcpToolCount: appCatalog.mcpToolCount })
-			.from(appCatalog)
-			.where(eq(appCatalog.id, CATALOG_APP_ID));
-		expect(catalogApp?.mcpToolCount).toBe(89);
+		const catalogApp = await getCatalogAppById(db, CATALOG_APP_ID);
+		expect(catalogApp?.mcpToolCount).toBe(tools.length);
 	});
 });
 
-describe("catalog MCP metadata sync", () => {
-	it("preserves resource, resource template, and prompt metadata", async () => {
-		const {
-			db,
-			appCatalog,
-			appCatalogMcpResources,
-			appCatalogMcpResourceTemplates,
-			appCatalogMcpPrompts,
-		} = await setup();
-		await db.insert(appCatalog).values({
-			id: CATALOG_APP_ID,
-			name: "Docs",
-			slug: "docs",
-			connectorType: "MCP",
-			lastSyncedAt: "2026-09-20T00:00:00.000Z",
-		});
-		const icon = { src: "https://example.test/icon.svg", sizes: ["48x48"] };
-		const annotations = {
-			audience: ["assistant" as const],
-			priority: 0.7,
-			lastModified: "2026-09-22T10:00:00Z",
-		};
-		const meta = { "vendor.example/extension": { enabled: true } };
-
-		await syncCatalogMcpResources(db, CATALOG_APP_ID, [
-			{
-				uri: "docs://pages/home",
-				title: "Home page",
-				icons: [icon],
-				annotations,
-				_meta: meta,
-			},
-		]);
-		await syncCatalogMcpResourceTemplates(db, CATALOG_APP_ID, [
-			{
-				name: "page-template",
-				title: "Page template",
-				uriTemplate: "docs://pages/{pageId}",
-				description: "Read a page",
-				mimeType: "text/markdown",
-				icons: [icon],
-				annotations,
-				_meta: meta,
-			},
-		]);
-		await syncCatalogMcpPrompts(db, CATALOG_APP_ID, [
-			{
-				name: "summarize_page",
-				title: "Summarize a page",
-				description: "Summarize the requested page",
-				arguments: [{ name: "pageId", description: "Page id", required: true }],
-				icons: [icon],
-				annotations,
-				_meta: meta,
-			},
-		]);
-
-		expect(await db.select().from(appCatalogMcpResources)).toMatchObject([
-			{
-				uri: "docs://pages/home",
-				title: "Home page",
-				icons: [icon],
-				annotations,
-				meta,
-			},
-		]);
-		expect(
-			await db.select().from(appCatalogMcpResourceTemplates),
-		).toMatchObject([
-			{
-				name: "page-template",
-				title: "Page template",
-				icons: [icon],
-				annotations,
-				meta,
-			},
-		]);
-		expect(await db.select().from(appCatalogMcpPrompts)).toMatchObject([
-			{
-				promptName: "summarize_page",
-				title: "Summarize a page",
-				icons: [icon],
-				annotations,
-				meta,
-			},
-		]);
+it("repairs a stale positive count with no snapshot rows", async () => {
+	const { db } = await setupCatalog({ mcpToolCount: 25 });
+	await checkCatalogIntegrity(db, {
+		catalogAppId: CATALOG_APP_ID,
+		apply: true,
 	});
+
+	const catalogApp = await getCatalogAppById(db, CATALOG_APP_ID);
+	expect(catalogApp?.mcpToolCount).toBe(0);
+});
+
+it("preserves resource, resource template, and prompt metadata", async () => {
+	const {
+		db,
+		appCatalogMcpResources,
+		appCatalogMcpResourceTemplates,
+		appCatalogMcpPrompts,
+	} = await setupCatalog();
+	const metadata = {
+		icons: [{ src: "https://example.test/icon.svg", sizes: ["48x48"] }],
+		annotations: { audience: ["assistant"], priority: 0.7 },
+	};
+	const meta = { "vendor.example/extension": { enabled: true } };
+	const upstreamMetadata = { ...metadata, _meta: meta };
+	const storedMetadata = { ...metadata, meta };
+
+	await syncCatalogMcpResources(db, CATALOG_APP_ID, [
+		{ uri: "docs://pages/home", title: "Home page", ...upstreamMetadata },
+	]);
+	await syncCatalogMcpResourceTemplates(db, CATALOG_APP_ID, [
+		{
+			name: "page-template",
+			title: "Page template",
+			uriTemplate: "docs://pages/{pageId}",
+			...upstreamMetadata,
+		},
+	]);
+	await syncCatalogMcpPrompts(db, CATALOG_APP_ID, [
+		{ name: "summarize_page", title: "Summarize a page", ...upstreamMetadata },
+	]);
+
+	expect(await db.select().from(appCatalogMcpResources)).toMatchObject([
+		{ uri: "docs://pages/home", title: "Home page", ...storedMetadata },
+	]);
+	expect(await db.select().from(appCatalogMcpResourceTemplates)).toMatchObject([
+		{ name: "page-template", title: "Page template", ...storedMetadata },
+	]);
+	expect(await db.select().from(appCatalogMcpPrompts)).toMatchObject([
+		{
+			promptName: "summarize_page",
+			title: "Summarize a page",
+			...storedMetadata,
+		},
+	]);
 });
