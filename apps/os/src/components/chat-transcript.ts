@@ -6,7 +6,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import {
 	type DelegationWork,
 	dedupeDelegations,
-} from "@/components/chat-delegation-cards";
+} from "@/components/chat-delegation-data";
 import type { RuntimeStreamEvent } from "@tedix/api-contract/schemas/runtime-submissions";
 import { provisionalSendMessageId } from "@/lib/provisional-send";
 import { chatWidgetTargetsFromMetadata } from "@/lib/chat-widget-targets";
