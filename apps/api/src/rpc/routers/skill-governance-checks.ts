@@ -1,10 +1,6 @@
 /** Shared governance checks for skill proposals and lifecycle changes. */
 
 import { updateSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
-import {
-	getSkillEntry,
-	getSkillEntryBySlug,
-} from "@tedix/db/queries/cognitive/skill-lookups";
 import { invalidateSkillCaches } from "../../services/skill-cache-invalidation";
 import {
 	type SkillValidationResult,
@@ -28,27 +24,6 @@ import {
 } from "../orpc";
 import { extractMcpToolMetadata } from "./cognitive-skill-normalization";
 import { isLifecycleOverrideAuthority, sha256Digest } from "./cognitive-shared";
-
-export async function getSkillWorkshopProposal(
-	context: BaseContext,
-	orgId: string,
-	input: { id?: string; slug?: string },
-): Promise<SkillEntry> {
-	if (!input.id && !input.slug) {
-		throw createError(ErrorCodes.BAD_REQUEST, "Either id or slug is required");
-	}
-	const existing = input.id
-		? await getSkillEntry(context.db, input.id, orgId)
-		: await getSkillEntryBySlug(context.db, orgId, input.slug!);
-	if (!existing) throw createError(ErrorCodes.NOT_FOUND, "Skill not found");
-	if (!existing.tediId) {
-		throw createError(
-			ErrorCodes.BAD_REQUEST,
-			"Skill Workshop actions require a tedi-scoped proposal",
-		);
-	}
-	return existing;
-}
 
 export const WORKFLOW_IMPROVEMENT_TAG = "workflow-improvement";
 export const BASELINE_RUN_TAG_PREFIX = "baseline-run:";

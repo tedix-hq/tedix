@@ -10,7 +10,6 @@ import {
 	defaultPromotedLifecycleState,
 } from "@tedix/db/queries/cognitive/skill-promotion";
 import { resolveToolSlugsForApp } from "@tedix/db/queries/cognitive/skill-tool-metadata";
-import { validateSkillInput } from "@tedix/db/queries/cognitive/skill-validation";
 import { getOrCreateDomain } from "@tedix/db/queries/memory-graph/domains";
 import { clampLifecycleToTediForceCeiling } from "@tedix/db/queries/skill-lifecycle";
 import { toJsonRecord } from "@tedix/db/utils/json";
@@ -20,7 +19,6 @@ import { createError, ErrorCodes } from "../orpc";
 import { withOrg } from "../org-scope";
 import {
 	coerceArrayOptional,
-	extractMcpToolMetadata,
 	mergeToolSlugsFromInputAndMetadata,
 } from "./cognitive-skill-normalization";
 import {
@@ -36,13 +34,16 @@ import {
 	skillProposalApplyAuthority,
 } from "./cognitive-shared";
 import {
-	getSkillWorkshopProposal,
 	WORKFLOW_IMPROVEMENT_TAG,
 	BASELINE_RUN_TAG_PREFIX,
 	BASELINE_WORKFLOW_TAG_PREFIX,
 	CANDIDATE_WORKFLOW_TAG_PREFIX,
 	updateSkillEntryGated,
 } from "./skill-governance-checks";
+import {
+	getSkillWorkshopProposal,
+	validateWorkshopProposal,
+} from "./skill-workshop-shared";
 
 export const skillsInspectWorkshop = authedSkills.inspectWorkshop
 	.use(AUTHZ.tedisRead)
@@ -50,19 +51,7 @@ export const skillsInspectWorkshop = authedSkills.inspectWorkshop
 	.handler(async ({ input, context }) => {
 		const orgId = context.organizationId;
 		const existing = await getSkillWorkshopProposal(context, orgId, input);
-		const validation = await validateSkillInput(
-			context.db,
-			{
-				title: existing.title,
-				description: existing.description ?? undefined,
-				summary: existing.summary ?? undefined,
-				content: existing.content,
-				files: existing.files ?? null,
-				toolSlugs: extractMcpToolMetadata(existing.content),
-				metadataToolSlugs: extractMcpToolMetadata(existing.content),
-			},
-			existing.appId ?? null,
-		);
+		const validation = await validateWorkshopProposal(context, existing);
 		const blockers = await computeSkillPromotionBlockers(context.db, existing);
 		const { changes } = computeSkillPromotion(existing);
 		return {
@@ -111,19 +100,12 @@ export const skillsReviseWorkshop = authedSkills.reviseWorkshop
 		}
 		const validateMode = input.validate ?? "error";
 		if (validateMode !== "skip") {
-			const result = await validateSkillInput(
-				context.db,
-				{
-					title: input.title ?? existing.title,
-					description: input.description ?? existing.description ?? undefined,
-					summary: input.summary ?? existing.summary ?? undefined,
-					content: effectiveContent,
-					files: input.files ?? existing.files ?? null,
-					toolSlugs: allToolSlugs,
-					metadataToolSlugs,
-				},
-				scopeAppId,
-			);
+			const result = await validateWorkshopProposal(context, existing, {
+				input,
+				appId: scopeAppId,
+				toolSlugs: allToolSlugs,
+				metadataToolSlugs,
+			});
 			applyValidationGate(result, validateMode);
 		}
 

@@ -22,7 +22,6 @@ import {
 	sha256Digest,
 } from "./cognitive-shared";
 import {
-	getSkillWorkshopProposal,
 	WORKFLOW_IMPROVEMENT_TAG,
 	BASELINE_RUN_TAG_PREFIX,
 	BASELINE_WORKFLOW_TAG_PREFIX,
@@ -34,6 +33,7 @@ import {
 	validateWorkflowImprovementEntry,
 	workflowImprovementGovernance,
 } from "./skill-governance-checks";
+import { getSkillWorkshopProposal } from "./skill-workshop-shared";
 
 export const skillsProposeWorkflowImprovement =
 	authedSkills.proposeWorkflowImprovement
