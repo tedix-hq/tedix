@@ -24,6 +24,10 @@ import {
 } from "./repo-commit-snapshot";
 import { identityValue, unknownRecord } from "./facet-turn-context";
 import type { ActiveTurnBinding } from "./runtime-state";
+import {
+	findWorkstationTerminalEvidenceRef,
+	workstationProcessArtifactRefs,
+} from "./runtime-workstation-artifact-refs";
 import type { RuntimeWorkstationHost } from "./runtime-workstation-host";
 import {
 	cancelWorkstationProcess,
@@ -47,12 +51,6 @@ import {
 	workstationProcessConversationProvenance,
 	type WorkstationTurnContext,
 } from "./workstation-turn-context";
-
-function stringArrayFromUnknown(value: unknown): string[] {
-	return Array.isArray(value)
-		? value.filter((item): item is string => typeof item === "string")
-		: [];
-}
 
 export const runtimeWorkstation = {
 	async runRepoCommitGate(
@@ -156,15 +154,9 @@ export const runtimeWorkstation = {
 				manifest,
 			);
 			const evidence = unknownRecord(result.evidence);
-			const refs = result.artifactRefs ?? evidence?.artifactRefs;
-			const terminalEvidenceRef = Array.isArray(refs)
-				? refs.find(
-						(ref): ref is string =>
-							typeof ref === "string" &&
-							ref.startsWith("r2://") &&
-							ref.endsWith("/evidence.json"),
-					)
-				: undefined;
+			const terminalEvidenceRef = findWorkstationTerminalEvidenceRef(
+				result.artifactRefs ?? evidence?.artifactRefs,
+			);
 			if (
 				!receipt ||
 				!terminalEvidenceRef ||
@@ -373,9 +365,10 @@ export const runtimeWorkstation = {
 			return result;
 		}
 		const evidence = unknownRecord(job.evidence) ?? undefined;
-		const artifactRefs = stringArrayFromUnknown(job.artifactRefs);
-		const evidenceRefs = stringArrayFromUnknown(evidence?.artifactRefs);
-		const refs = artifactRefs.length > 0 ? artifactRefs : evidenceRefs;
+		const refs = workstationProcessArtifactRefs(
+			job.artifactRefs,
+			evidence?.artifactRefs,
+		);
 		if (refs.length === 0) return result;
 
 		const active = binding;
