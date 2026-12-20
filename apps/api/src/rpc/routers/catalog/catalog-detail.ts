@@ -19,7 +19,7 @@ import { calculateCatalogInstallability } from "./catalog-installability";
 import {
 	normalizeOutputJsonSchema,
 	normalizeToolJsonSchema,
-} from "./catalog-openapi-sync";
+} from "./catalog-tool-schemas";
 import {
 	calculateCatalogQuality,
 	calculateDiscoverability,

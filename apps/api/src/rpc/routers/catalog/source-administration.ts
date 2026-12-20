@@ -37,7 +37,7 @@ import { fleetCatalogOs } from "./policy-quality";
 import {
 	normalizeOutputJsonSchema,
 	normalizeToolJsonSchema,
-} from "./catalog-openapi-sync";
+} from "./catalog-tool-schemas";
 
 export const updateCatalogAppProcedure = fleetCatalogOs.updateApp
 	.use(AUTHZ.catalogWrite)

@@ -1,11 +1,6 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
-import { stableStringify } from "@tedix/api-contract/utils/stable-json";
-import { MCP_EVENTS_EXTENSION } from "@tedix/api-contract/schemas/mcp-events";
 import { readMcpToolSignInRequired } from "../../../lib/mcp-tool-sign-in";
 import { withAuthorization } from "../../orpc-authorization";
-import { ErrorCodes, createError } from "../../orpc";
-import { validateUrl } from "@tedix/ssrf-guard";
-import { getCatalogAppById } from "@tedix/db/queries/catalog/get-app";
 import {
 	syncCatalogMcpPrompts,
 	syncCatalogMcpResourceTemplates,
@@ -14,16 +9,13 @@ import {
 import { syncCatalogMcpTools } from "@tedix/db/queries/catalog/catalog-tool-sync";
 import { publishMcpCatalogInventoryEvents } from "../../../lib/mcp-subscriptions";
 import { requireCatalogOperatorAccess } from "../catalog-operator-access";
-import {
-	createCatalogScanFetch,
-	externalCatalogScanHeaders,
-	resolveCatalogBuilderSite,
-} from "../../../lib/catalog-internal-scan";
 import { syncCatalogAppFromStore } from "@tedix/db/queries/catalog/upsert-sync";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { updateCatalogAppHealthMetrics } from "@tedix/db/queries/catalog/catalog-health-apps";
 import { fleetCatalogOs } from "./policy-quality";
-import { normalizeToolJsonSchema } from "./catalog-openapi-sync";
+import { normalizeToolJsonSchema } from "./catalog-tool-schemas";
+import { importCatalogDefinitions } from "./source-import-definitions";
+import { prepareCatalogEndpointScan } from "./source-import-endpoint";
 
 /**
  * Create an official catalog listing from an MCP scan or supplied definitions.
@@ -36,98 +28,7 @@ export const createFromEndpointCatalog = fleetCatalogOs.createFromEndpoint
 		requireCatalogOperatorAccess(context);
 		const { db } = context;
 		if (!input.mcpEndpointUrl) {
-			const name = input.name?.trim();
-			if (!name || !input.definitions) {
-				throw baseErrorConstructors.BAD_REQUEST({
-					message: "Supply an upstream URL or a listing name and definitions",
-				});
-			}
-			const { id, tools, events } = input.definitions;
-			const result = await syncCatalogAppFromStore(
-				db,
-				{
-					source: "official",
-					sourceAppId: id,
-					name,
-					description: input.description,
-					category: input.category,
-					developer: input.developer,
-					website: input.website,
-					logoUrl: input.logoUrl,
-					connectorType: "MCP",
-					distributionChannel: "INDIVIDUAL",
-					developerType: "THIRD_PARTY",
-					status: "ENABLED",
-					reviewStatus: "RELEASED",
-					authTypes: [input.authType],
-					rawData: { definitionImport: true },
-					mcpMetadata: {
-						capabilities: {
-							...(tools.length ? { tools: {} } : {}),
-							...(events.length
-								? { extensions: { [MCP_EVENTS_EXTENSION]: { events } } }
-								: {}),
-						},
-					},
-				},
-				{ definitionImport: true, assetBaseUrl: context.env.ASSETS_URL },
-			);
-			if (!result) {
-				throw baseErrorConstructors.CONFLICT({
-					message: "The definition ID is unavailable for this catalog listing",
-				});
-			}
-			await syncCatalogMcpTools(db, result.app.id, tools);
-			// Metadata and tools are written separately, so a concurrent reimport
-			// of the same ID can interleave. Publish only if the stored set is
-			// exactly what this caller submitted; otherwise reject so the caller
-			// retries rather than receiving success for a mixed set.
-			const { getCatalogMcpTools } =
-				await import("@tedix/db/queries/catalog/catalog-tool-sync");
-			const [stored, storedTools] = await Promise.all([
-				getCatalogAppById(db, result.app.id),
-				getCatalogMcpTools(db, result.app.id, { includeRemoved: false }),
-			]);
-			const storedExtension = stored?.mcpMetadata?.capabilities?.extensions?.[
-				MCP_EVENTS_EXTENSION
-			] as { events?: unknown } | undefined;
-			const storedEvents = storedExtension?.events ?? [];
-			const sameTools =
-				storedTools.length === tools.length &&
-				storedTools.every((row) => tools.some((t) => t.name === row.toolName));
-			if (
-				!sameTools ||
-				// JSONB reorders object keys, so compare structurally; round-trip the
-				// submitted events so dropped `undefined` members match storage.
-				stableStringify(storedEvents) !==
-					stableStringify(JSON.parse(JSON.stringify(events)))
-			) {
-				throw baseErrorConstructors.CONFLICT({
-					message:
-						"Another import of this definition ID changed the listing; retry",
-				});
-			}
-			return {
-				catalogApp: {
-					id: result.app.id,
-					slug: result.app.slug,
-					name,
-					mcpEndpointNormalized: null,
-				},
-				created: result.created,
-				toolsDiscovered: tools.length,
-				signInRequiredToolsDiscovered: tools.filter(
-					(tool) => readMcpToolSignInRequired(tool._meta) === true,
-				).length,
-				eventsImported: events.length,
-				resourcesDiscovered: 0,
-				promptsDiscovered: 0,
-				transport: null,
-				serverName: null,
-				serverVersion: null,
-				healthStatus: "unknown",
-				connectTimeMs: null,
-			};
+			return importCatalogDefinitions(input, context);
 		}
 
 		const { connectMcpServer } = await import("../../../lib/mcp-client-scan");
@@ -142,102 +43,15 @@ export const createFromEndpointCatalog = fleetCatalogOs.createFromEndpoint
 			website,
 			logoUrl,
 			authType,
-			authHeaders: rawAuthHeaders,
 			connectionId,
 			connectionHeader,
 			connectionTemplate,
 		} = input;
-		// Tedix-served MCP endpoints (`builder.tedix.dev/mcp`, tenant
-		// `{slug}.mcp.tedix.dev`) are legitimate catalog sources; local names and
-		// private/loopback/metadata IPs in every textual form are not.
-		if (
-			validateUrl(mcpEndpointUrl, { allowHttp: true, allowTedixHosts: true })
-		) {
-			throw createError(
-				ErrorCodes.BAD_REQUEST,
-				"Private or loopback URLs are not allowed",
-			);
-		}
-
-		const fetchFn = createCatalogScanFetch(mcpEndpointUrl, context.env, () =>
-			resolveCatalogBuilderSite(db, { organizationId: context.organizationId }),
+		const { fetchFn, authHeaders } = await prepareCatalogEndpointScan(
+			mcpEndpointUrl,
+			input,
+			context,
 		);
-		let authHeaders = fetchFn
-			? undefined
-			: externalCatalogScanHeaders(
-					rawAuthHeaders,
-					context.env.PLATFORM_SERVICE_TOKEN,
-				);
-		// Resolve the caller's credential, then the tenant credential.
-		if (!fetchFn && connectionId && !authHeaders && context.organizationId) {
-			const managementKey = context.env.DESCOPE_MANAGEMENT_KEY;
-			if (!managementKey) {
-				throw baseErrorConstructors.SERVICE_UNAVAILABLE({
-					message: "Connection lookup is unavailable",
-				});
-			}
-
-			let resolvedToken: string | undefined;
-			let resolvedVia = "";
-			const { getManagementClient } = await import("@tedix/auth/client");
-			const { fetchConnectionToken, fetchTenantConnectionToken } =
-				await import("@tedix/auth/connections");
-			const { getOrganizationById } =
-				await import("@tedix/db/queries/organizations/records");
-			const descopeClient = getManagementClient({
-				DESCOPE_PROJECT_ID: context.env.DESCOPE_PROJECT_ID,
-				DESCOPE_MANAGEMENT_KEY: managementKey,
-				DESCOPE_BASE_URL: context.env.DESCOPE_BASE_URL,
-			});
-			const callerUserId = context.user?.sub;
-			if (callerUserId) {
-				try {
-					const userResult = await fetchConnectionToken(
-						descopeClient,
-						connectionId,
-						callerUserId,
-					);
-					if (userResult?.accessToken) {
-						resolvedToken = userResult.accessToken;
-						resolvedVia = "descope-user";
-					}
-				} catch {
-					/* non-fatal */
-				}
-			}
-			if (!resolvedToken) {
-				const org = await getOrganizationById(db, context.organizationId);
-				if (org?.descopeTenantId) {
-					try {
-						const tenantResult = await fetchTenantConnectionToken(
-							descopeClient,
-							connectionId,
-							org.descopeTenantId,
-						);
-						if (tenantResult?.accessToken) {
-							resolvedToken = tenantResult.accessToken;
-							resolvedVia = "descope-tenant";
-						}
-					} catch {
-						/* non-fatal */
-					}
-				}
-			}
-			if (!resolvedToken) {
-				throw baseErrorConstructors.NOT_FOUND({
-					message: "No connection found. Store it via the connections API.",
-				});
-			}
-			const header = connectionHeader || "Authorization";
-			const template = connectionTemplate || "{token}";
-			authHeaders = externalCatalogScanHeaders(
-				{ [header]: template.replace("{token}", resolvedToken) },
-				context.env.PLATFORM_SERVICE_TOKEN,
-			);
-			console.log(
-				`[Catalog] Resolved connectionId="${connectionId}" via ${resolvedVia}, header=${header}`,
-			);
-		}
 
 		const connectionResult = await connectMcpServer(mcpEndpointUrl, {
 			timeout: 30000,

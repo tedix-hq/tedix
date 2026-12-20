@@ -1,12 +1,5 @@
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import type { OpenApiImportInput } from "@tedix/api-contract/schemas/catalog-openapi";
-import {
-	EMPTY_TOOL_INPUT_SCHEMA,
-	type ToolInputJsonSchema,
-	ToolInputJsonSchemaSchema,
-	type ToolJsonSchema,
-	ToolJsonSchemaSchema,
-} from "@tedix/api-contract/schemas/tools";
 import { getAppByIdForOrganization } from "@tedix/db/queries/app-records";
 import { getLinkedOpenApiCatalogSnapshot } from "@tedix/db/queries/apps";
 import {
@@ -86,17 +79,4 @@ export async function requireOpenApiImportAccess(
 			"OpenAPI import requires platform catalog access or an org-owned OpenAPI base app",
 		);
 	}
-}
-
-export function normalizeToolJsonSchema(schema: unknown): ToolInputJsonSchema {
-	const parsed = ToolInputJsonSchemaSchema.safeParse(schema);
-	return parsed.success ? parsed.data : EMPTY_TOOL_INPUT_SCHEMA;
-}
-
-export function normalizeOutputJsonSchema(
-	schema: unknown,
-): ToolJsonSchema | null {
-	if (schema == null) return null;
-	const parsed = ToolJsonSchemaSchema.safeParse(schema);
-	return parsed.success ? parsed.data : null;
 }
