@@ -199,8 +199,10 @@ local skill list is still evicted; other isolates fall back to the one-minute TT
 Budgeted cache reads first yield once so a read requested
 after long synchronous work gets its full budget; a budget line names the slow
 `phase` (`isolate_busy` when the timer itself ran late). An aggregate L2 read
-whose snapshot body is still arriving keeps running up to 5 s; a body that
-stops for one full budget still trips. Caller authorization and tool projections stay local to
+buffers its compressed body in the runtime, then decodes it; each finished
+stage (match, body, decode) gets a fresh 2.5 s budget, up to 5 s in total, and
+never past one second before the pre-tool deadline, which it leaves for the R2
+fallback. Caller authorization and tool projections stay local to
 the request. The full-content registration snapshot remains a separate cache.
 
 Gateway grant verification, ordinary external-agent session checks and transport

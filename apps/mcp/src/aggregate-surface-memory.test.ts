@@ -60,6 +60,7 @@ import {
 } from "./aggregate-discovery-shard-storage";
 import { DiscoveryShardRebuildEntrypoint } from "./discovery-shard-rebuild";
 import { hashAggregateCacheKey } from "./lib/cache-key-hash";
+import { PRE_TOOL_DEADLINE_MS, requestPhaseTimings } from "./mcp/phase-timings";
 
 type StoredResponse = { body: ArrayBuffer; headers: [string, string][] };
 
@@ -487,6 +488,52 @@ describe("aggregate snapshot memory", () => {
 		expect(fromL2.tools.map((tool) => tool.toolId)).toEqual(
 			built.tools.map((tool) => tool.toolId),
 		);
+	});
+
+	it("falls back to R2 before the pre-tool deadline while an L2 body is still trickling in", async () => {
+		await loadRoot();
+		await settleBackground();
+		aggregateSurfaceCache.clear();
+		const now = Date.now();
+		vi.useRealTimers();
+		vi.useFakeTimers({
+			toFake: ["setTimeout", "clearTimeout", "Date", "performance"],
+		});
+		vi.setSystemTime(now);
+		vi.spyOn(console, "warn").mockImplementation(() => {});
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		const match = colo.cache.match.getMockImplementation()!;
+		colo.cache.match.mockImplementation(async (request: Request) => {
+			const stored = colo.store.get(request.url);
+			if (!stored || request.url.includes("/revalidation-lease/"))
+				return match(request);
+			// 20 Dec 2026: the match was slow and the body kept arriving for 5 s.
+			await new Promise((resolve) => setTimeout(resolve, 1_000));
+			const bytes = new Uint8Array(stored.body);
+			let offset = 0;
+			const body = new ReadableStream<Uint8Array>({
+				async pull(controller) {
+					await new Promise((resolve) => setTimeout(resolve, 400));
+					if (offset >= bytes.length) return controller.close();
+					controller.enqueue(bytes.slice(offset, offset + 16));
+					offset += 16;
+				},
+			});
+			return new Response(body, { headers: stored.headers });
+		});
+		// A new request: its timings start under the fake clock.
+		ctx = { waitUntil: ctx.waitUntil } as ExecutionContext;
+		requestPhaseTimings(ctx).armPreToolDeadline(PRE_TOOL_DEADLINE_MS);
+		r2.bucket.get.mockClear();
+
+		const load = loadRoot();
+		await vi.advanceTimersByTimeAsync(PRE_TOOL_DEADLINE_MS - 500);
+		expect(r2.bucket.get).toHaveBeenCalledTimes(1);
+
+		await vi.advanceTimersByTimeAsync(500);
+		expect((await load).tools.length).toBeGreaterThan(0);
+		await vi.runAllTimersAsync();
+		await settleBackground();
 	});
 
 	it("loads only the requested definition after a cold gateway reads its contract snapshot", async () => {

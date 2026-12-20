@@ -20,6 +20,7 @@ import {
 	withCacheReadBudget,
 } from "./lib/step-budget";
 import { contentFreeMcpException, createMcpLogger } from "./log";
+import { requestPhaseTimings } from "./mcp/phase-timings";
 const log = createMcpLogger("mcp.router");
 
 // ── Durable L2 aggregate-surface cache (Workers Cache API) + stale-while-revalidate ──
@@ -45,28 +46,36 @@ const AGGREGATE_GENERATION_HEADER = "X-Tedix-Aggregate-Generation";
 // gzip R2 copy of the same snapshot read and parsed in 0.6 s (18 Dec 2026).
 // A custom header keeps the runtime from decoding or re-encoding the bytes.
 const AGGREGATE_ENCODING_HEADER = "X-Tedix-Aggregate-Encoding";
-/** Longest an L2 read may run while its body keeps arriving. */
-const AGGREGATE_L2_STREAMING_READ_MAX_MS = 2 * CACHE_TIER_BUDGET_MS;
-
-/** Stop a body read once its caller has given up on it. */
-function abandonableBody(
-	body: ReadableStream<Uint8Array>,
-	isAbandoned: () => boolean,
-	onChunk?: (bytes: number) => void,
-): ReadableStream<Uint8Array> {
-	return body.pipeThrough(
-		new TransformStream<Uint8Array, Uint8Array>({
-			transform(chunk, controller) {
-				if (isAbandoned()) throw new Error("aggregate snapshot read abandoned");
-				onChunk?.(chunk.byteLength);
-				controller.enqueue(chunk);
-			},
-		}),
-	);
-}
+/** Longest an L2 read may run while each of its stages finishes in budget. */
+const AGGREGATE_L2_READ_MAX_MS = 2 * CACHE_TIER_BUDGET_MS;
+/**
+ * Pre-tool time an L2 read leaves for the R2 fallback. A 5 s L2 read of a
+ * 1.1 MB gzip snapshot outlived the 4 s pre-tool deadline, while R2 read and
+ * parsed the same snapshot in 0.4 s right after it (20 Dec 2026).
+ */
+const AGGREGATE_L2_FALLBACK_RESERVE_MS = 1_000;
 
 function aggregateL2Request(cacheKey: string): Request {
 	return aggregateL2RequestFromHash(hashAggregateCacheKey(cacheKey));
+}
+
+/**
+ * Decode a snapshot body read in full. Each step runs in the runtime, not in
+ * a JavaScript pump that needs the isolate for every chunk: on a busy isolate
+ * the streamed 1.1 MB body was still arriving after 5 s (20 Dec 2026).
+ * Parsing waits for `isAbandoned`, so a late read never builds the graph.
+ */
+async function decodeSnapshotBody(
+	bytes: ArrayBuffer,
+	gzip: boolean,
+	isAbandoned: () => boolean,
+): Promise<unknown> {
+	const text = gzip
+		? await new Response(
+				new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip")),
+			).text()
+		: new TextDecoder().decode(bytes);
+	return isAbandoned() ? undefined : JSON.parse(text);
 }
 
 export async function readAggregateL2(
@@ -77,44 +86,52 @@ export async function readAggregateL2(
 	// the abandoned read went on to parse the snapshot while the caller built a
 	// second copy on the next tier.
 	let abandoned = false;
-	let phase: "match" | "body" | undefined;
-	let receivedBytes: number | undefined;
-	let lastChunkAt: number | undefined;
+	let phase: "match" | "body" | "decode" | undefined;
+	let payloadBytes: number | undefined;
+	let lastProgressAt: number | undefined;
+	// Each finished stage (match, body, decode) gives the next one a fresh
+	// budget, up to this ceiling, which never reaches into the time the R2
+	// fallback needs before the pre-tool deadline.
+	const preToolMs = options.ctx
+		? requestPhaseTimings(options.ctx).preToolBudgetMs(
+				AGGREGATE_L2_FALLBACK_RESERVE_MS,
+			)
+		: undefined;
+	const maxMs = Math.min(
+		AGGREGATE_L2_READ_MAX_MS,
+		preToolMs ?? AGGREGATE_L2_READ_MAX_MS,
+	);
 	try {
 		if (typeof caches === "undefined" || !caches.default) return null;
-		// Budgeted (match + body read together): an unbudgeted Cache API hang here
-		// sits at the top of the shared aggregate load — the silent-hang class in
-		// `docs/engineering/mcp/runtime.md`. A trip emits the
-		// diagnosis line and fails open to the next tier. A body that is still
-		// arriving keeps its read alive: a root snapshot body occasionally took
-		// over 2.5 s while it kept streaming, and abandoning it then made the
-		// request read the whole snapshot again from R2 (18 Dec 2026).
+		// Budgeted (match, body and decode together): an unbudgeted Cache API
+		// hang here sits at the top of the shared aggregate load — the
+		// silent-hang class in `docs/engineering/mcp/runtime.md`. A trip emits
+		// the diagnosis line and fails open to the next tier.
 		const read = await withCacheReadBudget(
 			"aggregate_l2_read",
 			async () => {
 				phase = "match";
 				const hit = await caches.default.match(aggregateL2Request(cacheKey));
 				if (!hit) return null;
+				lastProgressAt = Date.now();
+				const contentLength = Number(hit.headers.get("Content-Length"));
+				if (contentLength > 0) payloadBytes = contentLength;
 				return readSnapshotBody(
 					{
 						cachedAt: hit.headers.get(AGGREGATE_CACHED_AT_HEADER),
 						generation: hit.headers.get(AGGREGATE_GENERATION_HEADER),
-						json: () => {
+						json: async () => {
 							phase = "body";
-							if (!hit.body) return hit.json();
-							const body = abandonableBody(
-								hit.body,
+							const bytes = await hit.arrayBuffer();
+							payloadBytes = bytes.byteLength;
+							lastProgressAt = Date.now();
+							if (abandoned) return undefined;
+							phase = "decode";
+							return decodeSnapshotBody(
+								bytes,
+								hit.headers.get(AGGREGATE_ENCODING_HEADER) === "gzip",
 								() => abandoned,
-								(bytes) => {
-									receivedBytes = (receivedBytes ?? 0) + bytes;
-									lastChunkAt = Date.now();
-								},
 							);
-							return new Response(
-								hit.headers.get(AGGREGATE_ENCODING_HEADER) === "gzip"
-									? body.pipeThrough(new DecompressionStream("gzip"))
-									: body,
-							).json();
 						},
 						cancel: () => hit.body?.cancel(),
 					},
@@ -127,10 +144,8 @@ export async function readAggregateL2(
 			undefined,
 			options.ctx,
 			"read",
-			{
-				lastProgressAt: () => lastChunkAt,
-				maxMs: AGGREGATE_L2_STREAMING_READ_MAX_MS,
-			},
+			{ lastProgressAt: () => lastProgressAt, maxMs },
+			Math.min(CACHE_TIER_BUDGET_MS, maxMs),
 		).catch((error: unknown) => {
 			abandoned = true;
 			throw error;
@@ -144,7 +159,8 @@ export async function readAggregateL2(
 					event: "aggregate.l2_read_timeout",
 					step: "l2",
 					reason: phase,
-					payloadBytes: receivedBytes,
+					payloadBytes,
+					budgetMs: maxMs,
 					outcome: "unavailable",
 				});
 		} else {
