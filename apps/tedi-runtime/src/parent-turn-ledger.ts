@@ -12,17 +12,19 @@ import {
 } from "./ledger-mirror";
 import { ledgerMessageForRead, readLedgerConversation } from "./ledger-reader";
 import { isEphemeralSession } from "./ledger-turn-identity";
+import {
+	buildStepCompletedEvent,
+	completedTurnUsage,
+	ledgerAssistantTurn,
+	ledgerUserTurn,
+} from "./parent-turn-ledger-payloads";
 import { LEDGER_OUTBOX_REDRIVE_SECONDS } from "./runtime-event-outbox-queue";
 import {
 	logTediRuntimeDiagnostic,
 	logTediRuntimeFailure,
 } from "./runtime-failure-log";
 import { markStepCompleted } from "./runtime-latency-markers";
-import {
-	bodyExecutionUsageFromSteps,
-	type FacetTurnUsage,
-	type StepTelemetryPayload,
-} from "./step-telemetry";
+import type { FacetTurnUsage, StepTelemetryPayload } from "./step-telemetry";
 import type { RuntimeParentTurnsHost } from "./runtime-parent-turns";
 
 export const parentTurnLedger = {
@@ -137,17 +139,16 @@ export const parentTurnLedger = {
 			// platform client, so a no-platform DO records nothing (unchanged).
 			// `onLedgerMirror` drains the run before the terminal chain, so
 			// run-completion visibility still implies step visibility.
-			await this.eventOutbox.publish({
-				id: `${runId}:step:${payload.stepNumber}:${sequence}`,
-				tediId,
-				kind: "step.completed",
-				conversationId,
-				runId,
-				sequence,
-				payload,
-				runtime: { backend: "cloudflare-agents" },
-				createdAt: new Date().toISOString(),
-			});
+			await this.eventOutbox.publish(
+				buildStepCompletedEvent({
+					tediId,
+					conversationId,
+					runId,
+					sequence,
+					payload,
+					createdAt: new Date().toISOString(),
+				}),
+			);
 			markStepCompleted({
 				heapProxy: payload.heapProxy,
 				tediId,
@@ -285,22 +286,12 @@ export const parentTurnLedger = {
 			// computes, lifted into run.completed so the durable ledger carries
 			// turn-level token counts for the isolate body (parity with the kernel).
 			const stepTotalTokens = this.peekTotalTokens(payload.runId);
-			// Both terminal envelopes use the same real step usage and observed
-			// identity. Mixed or missing model identities remain unknown.
 			const usageSteps = this.peekPendingToolSteps(payload.runId);
-			const usage =
-				stepTotalTokens != null
-					? bodyExecutionUsageFromSteps(usageSteps)
-					: undefined;
-			// Scalar tokensUsed for run.completed (the flywheel's `averageTokenCost`
-			// read): prefer the FACET-reported turn total when present, else the
-			// parent step-buffer total. Strict superset — a facet turn goes null →
-			// its real total; a parent-loop turn (facetUsage absent) is byte-identical
-			// to before. NULL-ABSENT preserved end to end: `facetUsage.totalTokens` is
-			// itself null unless a facet step reported a finite total, so `?? step`
-			// still yields null when neither source has data and `mirrorTurnToLedger`
-			// omits the field (never a fabricated zero).
-			const tokensUsed = payload.facetUsage?.totalTokens ?? stepTotalTokens;
+			const { tokensUsed, usage } = completedTurnUsage(
+				stepTotalTokens,
+				usageSteps,
+				payload.facetUsage,
+			);
 			// Visibility barrier. Step/tool rows for this run publish in the
 			// background (see `runtime-event-outbox.ts`); the kernel reconstructs a
 			// delegated child's answer from its `tool.completed` rows as soon as it
@@ -316,17 +307,8 @@ export const parentTurnLedger = {
 				conversationId,
 				runId: payload.runId,
 				traceId: payload.traceId,
-				userTurn: {
-					content: payload.user.content,
-					...(payload.user.attachments?.length
-						? { attachments: payload.user.attachments }
-						: {}),
-					ts: payload.user.ts,
-				},
-				assistantTurn: {
-					content: payload.assistant.content,
-					ts: payload.assistant.ts,
-				},
+				userTurn: ledgerUserTurn(payload.user),
+				assistantTurn: ledgerAssistantTurn(payload.assistant),
 				emitConversationCreated,
 				tokensUsed,
 				usage,
@@ -466,15 +448,9 @@ export const parentTurnLedger = {
 				conversationId,
 				runId: input.runId,
 				traceId: input.traceId,
-				userTurn: {
-					content: input.user.content,
-					...(input.user.attachments?.length
-						? { attachments: input.user.attachments }
-						: {}),
-					ts: input.user.ts,
-				},
+				userTurn: ledgerUserTurn(input.user),
 				assistantTurn: input.assistant
-					? { content: input.assistant.content, ts: input.assistant.ts }
+					? ledgerAssistantTurn(input.assistant)
 					: undefined,
 				error: input.error,
 				recovery: input.recovery,
