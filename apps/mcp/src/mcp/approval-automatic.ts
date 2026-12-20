@@ -3,19 +3,8 @@ import { hasScope } from "@tedix/mcp-shared/auth/scopes";
 import { resolveFreshExternalAgentAihAuthority } from "../external-agent-aih-authority";
 import { prepareMachineProviderProof } from "./tenant-machine-probe";
 import type { CallToolResult } from "@modelcontextprotocol/server";
-import {
-	evaluateOrganizationApprovalPolicy,
-	organizationApprovalRisk,
-} from "@tedix/api-contract/utils/organization-approval-policy";
-import {
-	humanReservedActionClasses,
-	isPlatformCriticalActionType,
-} from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import { decideAutoApproval } from "@tedix/api-contract/utils/approval-policy";
-import {
-	ToolActionTypeSchema,
-	type ToolAnnotations,
-} from "@tedix/api-contract/schemas/tool-policy-metadata";
+import type { ToolAnnotations } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { sensitiveDataLatchRefusal } from "@tedix/api-contract/schemas/sensitive-data-latch";
 import { boundedStep } from "./phase-timings";
 import { callerRunRef, type LatchLookup } from "./sensitive-data-latch";
@@ -33,9 +22,11 @@ import {
 	emitGovernanceAuditEvent,
 } from "./governance";
 import {
-	isTedixOwnedChannelPublishBoundary,
-	readApprovalPolicy,
-} from "./approval-policy";
+	isSingleResourceBoundedWrite,
+	organizationAllowsAutomaticApproval,
+	requiresSeparatePlatformApproval,
+	skipPolicyApprovalQueueRow,
+} from "./approval-automatic-checks";
 import {
 	ownerToolApproval,
 	resolveTrustedRecipientSkip,
@@ -65,18 +56,13 @@ export function automaticApprovalChecks(
 			if (
 				!organizationId ||
 				!policy?.approvalPolicy ||
-				!evaluateOrganizationApprovalPolicy({
-					policy: policy.approvalPolicy,
+				!organizationAllowsAutomaticApproval(
 					organizationId,
-					subject: "runtime",
-					actionKind: "mcp.tool_call",
-					riskLevel: organizationApprovalRisk(
-						options?.nativePolicyCandidate?.effect.riskTier ??
-							options?.tenantPolicyCandidate?.effect.riskTier ??
-							resolveToolRiskPolicy({ meta: tool.meta ?? null })?.riskTier,
-					),
-					toolSlug: `${agent.appSlug}.${tool.toolId}`,
-				}).automaticApprovalAllowed
+					policy.approvalPolicy,
+					agent,
+					tool,
+					options,
+				)
 			)
 				return approvalFailure(
 					"The organization approval policy requires a named decision; automatic approval is unavailable.",
@@ -131,22 +117,7 @@ export function automaticApprovalChecks(
 					);
 		}
 		if (!ruleId) return null;
-		// Runner bookkeeping and Work Item changes allowed by platform default
-		// keep the gateway audit event and policy evidence; nobody reviews an
-		// approval queue row for each status update or comment, and Work keeps
-		// its own history. One organization had written 204k such rows.
-		const skipQueueRow =
-			queueRow?.inWorkHistory === true ||
-			(tool.config?.transport === "rpc" &&
-				typeof tool.config.endpoint === "string" &&
-				[
-					"workAgentSessions/report",
-					"dispatcherHealth/report",
-					"workItems/updateSpecification",
-					"agentTurnTriage/recordSessionFeedback",
-					"workAgentSessions/recordEvents",
-					"machines/claimToolCalls",
-				].includes(tool.config.endpoint));
+		const skipQueueRow = skipPolicyApprovalQueueRow(tool, queueRow);
 		let policyApprovalRequestId: string | undefined;
 		try {
 			if (
@@ -270,15 +241,7 @@ export async function checkPolicyCandidates(
 	if (options?.nativePolicyCandidate?.effect.disposition === "ask") {
 		const candidate = options.nativePolicyCandidate;
 		const caller = agent.callerIdentity;
-		const declared = ToolActionTypeSchema.safeParse(tool.actionType);
-		if (
-			isTedixOwnedChannelPublishBoundary(agent, tool) ||
-			readApprovalPolicy(agent, tool) ||
-			humanReservedActionClasses(
-				`${agent.appSlug ?? ""}:${tool.toolId} ${tool.config?.endpoint ?? ""}`,
-			).length > 0 ||
-			(declared.success && isPlatformCriticalActionType(declared.data))
-		)
+		if (requiresSeparatePlatformApproval(agent, tool, "native"))
 			return approvalFailure(
 				"This action requires a separate platform approval path.",
 			);
@@ -383,8 +346,7 @@ export async function checkPolicyCandidates(
 	}
 	if (
 		options?.nativePolicyCandidate &&
-		(options.nativePolicyCandidate.effect.riskTier !== "bounded_write" ||
-			options.nativePolicyCandidate.effect.blastRadius !== "single_resource")
+		!isSingleResourceBoundedWrite(options.nativePolicyCandidate.effect)
 	)
 		return approvalFailure(
 			"This native action requires separate human approval.",
@@ -396,23 +358,14 @@ export async function checkPolicyCandidates(
 			candidate.descriptor.kind === "machine" &&
 			caller?.authType === "external_agent"
 		) {
-			const declared = ToolActionTypeSchema.safeParse(tool.actionType);
 			const toolRisk = resolveToolRiskPolicy({
 				meta: tool.meta ?? null,
 			})?.riskTier;
 			const requiresAdmin =
-				candidate.effect.riskTier !== "bounded_write" ||
-				candidate.effect.blastRadius !== "single_resource" ||
+				!isSingleResourceBoundedWrite(candidate.effect) ||
 				toolRisk === "high_impact_write" ||
 				toolRisk === "external_side_effect";
-			if (
-				isTedixOwnedChannelPublishBoundary(agent, tool) ||
-				readApprovalPolicy(agent, tool) ||
-				humanReservedActionClasses(
-					`${agent.appSlug ?? ""}:${tool.toolId} ${tool.config?.endpoint ?? ""} ${tool.config?.mcpToolName ?? ""}`,
-				).length > 0 ||
-				(declared.success && isPlatformCriticalActionType(declared.data))
-			)
+			if (requiresSeparatePlatformApproval(agent, tool, "tenant"))
 				return approvalFailure(
 					"This action requires a separate platform approval path.",
 				);
