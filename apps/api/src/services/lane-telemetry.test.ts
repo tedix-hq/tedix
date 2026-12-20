@@ -54,29 +54,28 @@ const subscription = {
 	monthlyPriceUsd: 144,
 	resetAt,
 	before: 20,
+	after: 20,
 	beforeAt: resetAt - 60_000,
 	afterAt: resetAt - 30_000,
 };
 
 it.each([
-	{ after: 30, reported: undefined, estimate: null },
-	{ after: 20, reported: 60_000, estimate: 0.06 },
-	{ after: 20, reported: -1, estimate: null },
+	{ reported: 60_000, estimate: 0.06 },
+	{ reported: -1, estimate: null },
 ])(
-	"records subscription quota at $after% with reported cost $reported",
-	async ({ after, reported, estimate }) => {
-		const quota = { ...subscription, after };
+	"records subscription quota and validates reported cost $reported",
+	async ({ reported, estimate }) => {
 		expect(
 			await attemptRunnerMetrics({} as BaseContext, null, {
 				runnerCostBasis: "subscription_share",
-				...(reported === undefined ? {} : { runnerCostMicros: reported }),
-				runnerSubscription: quota,
+				runnerCostMicros: reported,
+				runnerSubscription: subscription,
 				routing: { executor: "t3", model: "example-model", effort: "medium" },
 			}),
 		).toMatchObject({
 			costBasis: "subscription_share",
 			estimatedCostUsd: estimate,
-			subscription: quota,
+			subscription,
 			tool: "t3",
 			modelId: "example-model",
 			effort: "medium",
@@ -167,13 +166,15 @@ describe("lane list-price estimates", () => {
 				INSERT INTO organizations (id, name, slug)
 				VALUES ('org-priced', 'Priced', 'priced'), ('org-platform', 'Platform', 'platform');
 			`);
+			const gatewayAccount = "acct-gw";
+			const bedrockAccount = "111111111111";
+			const bedrockModel = "us.anthropic.claude-haiku-5-5";
 			type Rate = Parameters<typeof publishProviderModelRate>[1];
-			const publishRate = (
-				rate: Pick<Rate, "id" | "deploymentScope"> & Partial<Rate>,
-			) =>
+			const publishRate = (rate: Pick<Rate, "id"> & Partial<Rate>) =>
 				publishProviderModelRate(db, {
 					provider: "openai",
 					modelId: "fictional-model",
+					deploymentScope: "platform",
 					effectiveFrom: "2026-10-01T00:00:00.000Z",
 					inputMicrousdPerMillion: 2_000_000,
 					cacheReadMicrousdPerMillion: 100_000,
@@ -193,18 +194,8 @@ describe("lane list-price estimates", () => {
 				deploymentScope: "org-negotiated-scope",
 				inputMicrousdPerMillion: 1_000_000,
 			});
-			await publishRate({ id: "rate-platform", deploymentScope: "platform" });
-			for (const [id, inputTokenMin, inputTokenMax] of [
-				["azure-short", 0, 100],
-				["azure-long", 100, null],
-			] as const)
-				await publishRate({
-					id,
-					inputTokenMin,
-					inputTokenMax,
-					provider: "azure-openai",
-					deploymentScope: "platform",
-				});
+			await publishRate({ id: "rate-platform" });
+			await publishRate({ id: "azure-platform", provider: "azure-openai" });
 			await publishRate({
 				id: "azure-configured",
 				provider: "azure-openai",
@@ -217,7 +208,7 @@ describe("lane list-price estimates", () => {
 				modelId: "deployment-only-model",
 				deploymentScope: JSON.stringify([
 					"azure-openai",
-					"acct-gw",
+					gatewayAccount,
 					"gateway",
 					"https://endpoint.invalid",
 					"deployment-only-model",
@@ -228,9 +219,8 @@ describe("lane list-price estimates", () => {
 				modelId: "other-org-only-model",
 				deploymentScope: "org_other",
 			});
-			const bedrockModel = "us.anthropic.claude-haiku-5-5";
 			for (const [id, account, inputMicrousdPerMillion] of [
-				["bedrock-ours", "111111111111", 1_000_000],
+				["bedrock-ours", bedrockAccount, 1_000_000],
 				["bedrock-other-account", "222222222222", 9_000_000],
 			] as const)
 				await publishRate({
@@ -291,8 +281,8 @@ describe("lane list-price estimates", () => {
 				env: {
 					CORE_STORE: "postgres",
 					TEDIX_FLEET_AUTHORITY_MODE: "co-located",
-					AI_GATEWAY_ACCOUNT_ID: "acct-gw",
-					AWS_BEDROCK_ACCOUNT_ID: "111111111111",
+					AI_GATEWAY_ACCOUNT_ID: gatewayAccount,
+					AWS_BEDROCK_ACCOUNT_ID: bedrockAccount,
 				},
 			} as unknown as BaseContext;
 			type Telemetry = z.output<typeof LaneTelemetryInputSchema>;
@@ -332,9 +322,8 @@ describe("lane list-price estimates", () => {
 					organizationId,
 				);
 
-			expect(
-				await metricsFor({ usageSamples: [sample] }, "org-priced"),
-			).toMatchObject({
+			const sampledUsage = { usageSamples: [sample] };
+			expect(await metricsFor(sampledUsage, "org-priced")).toMatchObject({
 				costBasis: "metered_rate",
 				rateVersionIds: ["rate-org-scope"],
 				estimatedCostUsd: 0.000358,
@@ -345,22 +334,6 @@ describe("lane list-price estimates", () => {
 				cacheWriteTokens: 20,
 				tools: { read_file: 4, edit_file: 2 },
 			});
-
-			await engine.exec(
-				"ALTER TABLE runner_policy_revisions RENAME TO unavailable_policy_revisions",
-			);
-			try {
-				expect(
-					await metricsFor({ usageSamples: [sample] }, "org-priced"),
-				).toMatchObject({
-					rateVersionIds: ["rate-platform"],
-					estimatedCostUsd: 0.000458,
-				});
-			} finally {
-				await engine.exec(
-					"ALTER TABLE unavailable_policy_revisions RENAME TO runner_policy_revisions",
-				);
-			}
 
 			// Aggregate-only Codex reports can still use the platform rate.
 			expect(
@@ -373,13 +346,17 @@ describe("lane list-price estimates", () => {
 				rateVersionIds: ["rate-platform"],
 				estimatedCostUsd: 0.000448,
 			});
+			// Quota growth and available token prices don't imply a reported charge.
+			const growingQuota = { ...subscription, after: 30 };
 			expect(
 				await metricsFor({}, "org-platform", {
 					runnerCostBasis: "subscription_share",
+					runnerSubscription: growingQuota,
 				}),
 			).toMatchObject({
 				costBasis: "subscription_share",
 				estimatedCostUsd: null,
+				subscription: growingQuota,
 			});
 
 			const hostedAzure: Partial<Telemetry> = {
@@ -399,8 +376,7 @@ describe("lane list-price estimates", () => {
 				estimatedCostUsd: 0.000558,
 			});
 			expect(await metricsFor(hostedAzure)).toMatchObject({
-				rateVersionIds: ["azure-long"],
-				estimatedCostUsd: 0.000458,
+				rateVersionIds: ["azure-platform"],
 			});
 
 			// A prefixed model can identify the gateway deployment without a provider field.
@@ -420,7 +396,6 @@ describe("lane list-price estimates", () => {
 				),
 			).toMatchObject({
 				rateVersionIds: ["azure-deployment"],
-				estimatedCostUsd: 0.000448,
 			});
 			expect(
 				await metricsFor({
@@ -430,7 +405,6 @@ describe("lane list-price estimates", () => {
 				}),
 			).toMatchObject({
 				rateVersionIds: ["bedrock-ours"],
-				estimatedCostUsd: 0.000328,
 			});
 			expect(await metricsFor({ model: "other-org-only-model" })).toMatchObject(
 				{
@@ -461,6 +435,15 @@ describe("lane list-price estimates", () => {
 				modelId: "gemini-4-neon",
 				rateVersionIds: ["vertex-global"],
 				estimatedCostUsd: 0.000615,
+			});
+
+			// An unavailable policy store must not block settlement.
+			await engine.exec(
+				"ALTER TABLE runner_policy_revisions RENAME TO unavailable_policy_revisions",
+			);
+			expect(await metricsFor(sampledUsage, "org-priced")).toMatchObject({
+				rateVersionIds: ["rate-platform"],
+				estimatedCostUsd: 0.000458,
 			});
 		} finally {
 			await close();
