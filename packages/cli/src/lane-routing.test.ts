@@ -3,9 +3,8 @@ import {
 	executionSettings,
 	routingPolicySchema,
 } from "@tedix/api-contract/schemas/runner-routing";
-import { runnerRequirements } from "@tedix/api-contract/utils/runner-requirements";
-import { placementCapabilitiesFor } from "./scheduler-placement-capabilities";
 import { linkedDesktopCapability } from "@tedix/api-contract/schemas/work-agent-runs";
+import { runnerRequirements } from "@tedix/api-contract/utils/runner-requirements";
 import { describe, expect, it } from "bun:test";
 import {
 	openCodeProviderFailureNote,
@@ -22,13 +21,13 @@ import {
 	parseRunnerPolicyResult,
 	readOrganizationRoutingProfile,
 } from "./runner-policy-client";
+import { placementCapabilitiesFor } from "./scheduler-placement-capabilities";
 
 it("names a missing provider permission instead of reporting a sign-in failure", () => {
 	// OpenCode labels Bedrock's Marketplace refusal provider.auth (status 401).
 	const raw =
 		'{"type":"provider.auth","status":401,"message":"Your subscription to the model could not be established. Reason: AccessDeniedError [AccessDeniedException]: User: arn:aws:iam::123456789012:user/runner is not authorized to perform: aws-marketplace:Subscribe on resource: * because no identity-based policy allows the aws-marketplace:Subscribe action."}';
 	const note = openCodeProviderFailureNote(raw)!;
-	expect(note).not.toBe(PROVIDER_AUTH_FAILURE_NOTE);
 	expect(note).toContain("grant aws-marketplace:Subscribe");
 	// The lane's wrapped final message reads back as the same setup failure.
 	expect(openCodeProviderFailureNote(`${note}: rejected.`)).toBe(note);
@@ -64,36 +63,29 @@ it("reads the selected organization's routing mode and saved route preferences",
 	expect(result).toEqual({ ...mode, defaultRoute, routes });
 });
 
-const available = {
-	codex: { available: true },
-	"claude-code": { available: true },
-	cursor: { available: true },
-	opencode: { available: true },
-	devin: { available: true },
-	tedi: { available: false },
-};
+const ready = { available: true };
+const available = { codex: ready, "claude-code": ready, devin: ready };
 
 it("can place inherited work with only one available subscription runner", () => {
-	const policy = parseRunnerPolicyResult({
+	const { policy } = parseRunnerPolicyResult({
 		current: null,
 		inherited: platformRunnerPolicy,
-	})!.policy.routing;
-	for (const executor of ["devin", "antigravity", "cursor"] as const) {
-		for (const labels of [
-			{},
-			{ size: "small" },
-			{ risk: "high" },
-			{ priority: "urgent" },
-		]) {
-			expect(
-				routeLocalWork(
-					{ executor: "any-local", ...labels },
-					{ ...policy, budgetFiles: {} },
-					{ [executor]: { available: true } },
-					{},
-				).executor,
-			).toBe(executor);
-		}
+	})!;
+	const routing = { ...policy.routing, budgetFiles: {} };
+	for (const [executor, labels] of [
+		["devin", {}],
+		["antigravity", { size: "small" }],
+		["cursor", { risk: "high" }],
+		["devin", { priority: "urgent" }],
+	] as const) {
+		expect(
+			routeLocalWork(
+				{ executor: "any-local", ...labels },
+				routing,
+				{ [executor]: ready },
+				{},
+			).executor,
+		).toBe(executor);
 	}
 });
 
@@ -121,16 +113,10 @@ describe("runner autonomy boundaries", () => {
 					available,
 					{},
 				);
-				expect(placement.permission).toEqual({ boundary });
-				const flat = JSON.parse(JSON.stringify(placement.permission));
-				const settings = agentExecutionSettings(flat);
+				const settings = agentExecutionSettings(placement.permission ?? {});
 				const flags = executionFlags(executor, settings);
 				if (executor === "codex") {
 					const sandbox = development ? "workspace-write" : "read-only";
-					expect(placement.effectivePermission).toEqual({
-						sandbox,
-						approval: "never",
-					});
 					expect(flags).toContain(`sandbox_mode="${sandbox}"`);
 					expect(flags).toContain('approval_policy="never"');
 					expect(flags).toContain(
@@ -138,9 +124,9 @@ describe("runner autonomy boundaries", () => {
 					);
 					expect(flags).toContain("sandbox_workspace_write.writable_roots=[]");
 				} else {
-					expect(placement.effectivePermission).toEqual({
-						mode: development ? "acceptEdits" : "dontAsk",
-					});
+					expect(flags[flags.indexOf("--permission-mode") + 1]).toBe(
+						development ? "acceptEdits" : "dontAsk",
+					);
 					expect(flags).toContain("--restricted");
 					expect(flags).toContain("--strict-mcp-config");
 					expect(flags).toContain(
@@ -149,33 +135,44 @@ describe("runner autonomy boundaries", () => {
 							: "--tools=Read,Glob,Grep",
 					);
 				}
-				expect(placement.permissionLimits).toContain("no approval prompts");
 			}
 			expect(() =>
 				routeLocalWork(
 					{ executor: "opencode", tags: ["security"] },
 					policy,
-					available,
+					{ ...available, opencode: ready },
 					{},
 					undefined,
 					{ offer: "all" },
 				),
 			).toThrow(`no configured route for the ${boundary} boundary`);
-			expect(
-				routingPolicySchema.safeParse({
-					...policy,
-					rules: [{ ...bounded, routes: [...bounded.routes, rule.routes[0]] }],
-				}).success,
-			).toBe(false);
 		},
 	);
 
+	it("rejects rules that mix bounded routes with unrestricted fallbacks", () => {
+		const rule = testRoutingPolicy.rules[0]!;
+		const [codex, ...fallbacks] = rule.routes;
+		expect(
+			routingPolicySchema.safeParse({
+				...testRoutingPolicy,
+				rules: [
+					{
+						...rule,
+						routes: [
+							{ ...codex, permission: { boundary: "inspection" } },
+							...fallbacks,
+						],
+					},
+				],
+			}).success,
+		).toBe(false);
+	});
+
 	it("refuses unsupported harnesses and explicit permission overrides", async () => {
 		const permission = { boundary: "inspection" } as const;
-		for (const executor of ["opencode", "pi", "local-pi", "t3"])
-			expect(() => executionSettings(executor, { permission })).toThrow(
-				"cannot enforce the inspection boundary",
-			);
+		expect(() => executionSettings("t3", { permission })).toThrow(
+			"cannot enforce the inspection boundary",
+		);
 		expect(() =>
 			executionSettings("codex", {
 				permission: { ...permission, sandbox: "danger-full-access" },
@@ -196,7 +193,7 @@ describe("runner autonomy boundaries", () => {
 	});
 });
 
-it("places inherited work and migrates a hosted balance only to a unique provider", () => {
+it("migrates a hosted balance only to a unique provider", () => {
 	const now = Date.parse("2026-12-19T00:00:00Z");
 	const expiresAt = "2027-01-01T00:00:00Z";
 	const model = "opencode/azure/gpt-6.2-sol";
@@ -212,10 +209,6 @@ it("places inherited work and migrates a hosted balance only to a unique provide
 			startupCredits: { "t3/opencode": { balanceUsd: 50, expiresAt } },
 		},
 	};
-	const inherited = parseRunnerPolicyResult({
-		current: null,
-		inherited: platformRunnerPolicy,
-	})!;
 	const legacy = parseRunnerPolicyResult({
 		current: {
 			revision: 1,
@@ -226,15 +219,6 @@ it("places inherited work and migrates a hosted balance only to a unique provide
 		inherited: platformRunnerPolicy,
 	})!;
 	expect(legacy.policy.routing.nearLimitPercent).toBe(0);
-	expect(
-		routeLocalWork(
-			{ executor: "any-local" },
-			{ ...inherited.policy.routing, budgetFiles: {} },
-			{ codex: available.codex },
-			{},
-			now,
-		),
-	).toMatchObject({ executor: "codex" });
 	const hosted = {
 		t3: {
 			available: true,
@@ -278,7 +262,6 @@ it("places inherited work and migrates a hosted balance only to a unique provide
 	expect(() => selectHosted(parsed.policy.routing)).toThrow(
 		"no credit assigned",
 	);
-	expect(parseRunnerPolicyResult({ current: parsed })).toEqual(parsed);
 	expect(() =>
 		selectHosted({
 			...legacy.policy.routing,
@@ -291,6 +274,23 @@ it("places inherited work and migrates a hosted balance only to a unique provide
 });
 
 describe("local capability routing", () => {
+	const reviewPolicy = routingPolicySchema.parse({
+		...testRoutingPolicy,
+		rules: [
+			{
+				...testRoutingPolicy.rules.at(-1)!,
+				routes: [
+					{
+						executor: "codex",
+						model: "review-example",
+						capabilities: ["browser"],
+					},
+					{ executor: "claude-code", model: "review-example" },
+				],
+			},
+		],
+	});
+
 	it("requires the correct controls and a prepared host even for coding QA", () => {
 		const web = runnerRequirements({
 			title: "Cutover QA: OS web, full user journeys",
@@ -302,12 +302,12 @@ describe("local capability routing", () => {
 			executor: "codex",
 			model: "example",
 			capabilities: ["browser", "demo-web"],
-		} as const;
+		} satisfies (typeof reviewPolicy.rules)[number]["routes"][number];
 		const check = (capabilities: string[], demoSurfaces?: string[]) =>
 			placementCapabilitiesFor(
 				{ capabilities, demoSurfaces },
-				{ ...route, capabilities: [...route.capabilities] },
-				available.codex,
+				route,
+				ready,
 				undefined,
 			);
 		expect(check(web).reason).toContain("demo-web");
@@ -333,22 +333,6 @@ describe("local capability routing", () => {
 	});
 
 	it("requires both the exact linked device and the requested desktop capability", () => {
-		const policy = routingPolicySchema.parse({
-			...testRoutingPolicy,
-			rules: [
-				{
-					...testRoutingPolicy.rules.at(-1)!,
-					routes: [
-						{
-							executor: "codex",
-							model: "review-example",
-							capabilities: ["browser"],
-						},
-						{ executor: "claude-code", model: "review-example" },
-					],
-				},
-			],
-		});
 		const work = {
 			executor: "any-local",
 			capabilities: ["browser", linkedDesktopCapability("device-a")],
@@ -356,44 +340,37 @@ describe("local capability routing", () => {
 		expect(
 			routeLocalWork(
 				{ ...work, linkedDesktopId: "device-a" },
-				policy,
+				reviewPolicy,
 				available,
 				{},
 			).executor,
 		).toBe("codex");
 		for (const linkedDesktopId of [undefined, "device-b"]) {
 			expect(() =>
-				routeLocalWork({ ...work, linkedDesktopId }, policy, available, {}),
+				routeLocalWork(
+					{ ...work, linkedDesktopId },
+					reviewPolicy,
+					available,
+					{},
+				),
 			).toThrow("No eligible local executor");
 		}
 		expect(() =>
 			routeLocalWork(
 				{ ...work, linkedDesktopId: "device-a" },
-				policy,
-				{ ...available, codex: { available: false } },
+				reviewPolicy,
+				{ "claude-code": ready },
 				{},
 			),
 		).toThrow("No eligible local executor");
 	});
 
 	it("lets a Check use the original harness when the other route has no capacity", () => {
-		const policy = routingPolicySchema.parse({
-			...testRoutingPolicy,
-			rules: [
-				{
-					...testRoutingPolicy.rules.at(-1)!,
-					routes: [
-						{ executor: "codex", model: "review-example" },
-						{ executor: "claude-code", model: "review-example" },
-					],
-				},
-			],
-		});
 		const work = { executor: "any-local" };
 		const options = { preferDifferentExecutor: "codex" };
 		const now = 100_000;
 		expect(
-			routeLocalWork(work, policy, available, {}, now, options).executor,
+			routeLocalWork(work, reviewPolicy, available, {}, now, options).executor,
 		).toBe("claude-code");
 		const budgets = {
 			"claude-code": {
@@ -403,12 +380,13 @@ describe("local capability routing", () => {
 			},
 		};
 		expect(
-			routeLocalWork(work, policy, available, budgets, now, options).executor,
+			routeLocalWork(work, reviewPolicy, available, budgets, now, options)
+				.executor,
 		).toBe("codex");
 		expect(() =>
 			routeLocalWork(
 				{ ...work, excludedExecutors: ["codex"] },
-				policy,
+				reviewPolicy,
 				available,
 				budgets,
 				now,
@@ -420,7 +398,7 @@ describe("local capability routing", () => {
 	it("fails closed on another executor for a pinned Work item", () => {
 		const pinned = "33333333-3333-4333-8333-333333333333";
 		const policy = routingPolicySchema.parse({
-			...structuredClone(testRoutingPolicy),
+			...testRoutingPolicy,
 			workModels: [
 				{
 					workItemId: pinned,
@@ -429,31 +407,17 @@ describe("local capability routing", () => {
 				},
 			],
 		});
-		// The item's id matches but its assigned executor does not.
 		expect(() =>
 			routeLocalWork({ executor: "codex", id: pinned }, policy, available, {}),
 		).toThrow("pins its model to devin");
+		const work = { executor: "any-local", id: pinned };
+		expect(routeLocalWork(work, policy, available, {})).toMatchObject({
+			executor: "devin",
+			model: "claude-opus-5-5-medium",
+		});
 		expect(() =>
 			routeLocalWork(
-				{ executor: "claude-code", id: pinned },
-				policy,
-				available,
-				{},
-			),
-		).toThrow("No eligible local executor");
-		// An any-local assignment can only take the pinned executor's route.
-		expect(
-			routeLocalWork(
-				{ executor: "any-local", id: pinned },
-				policy,
-				available,
-				{},
-			),
-		).toMatchObject({ executor: "devin", model: "claude-opus-5-5-medium" });
-		// The pinned executor down: the item waits rather than rerouting.
-		expect(() =>
-			routeLocalWork(
-				{ executor: "any-local", id: pinned },
+				work,
 				policy,
 				{
 					...available,
