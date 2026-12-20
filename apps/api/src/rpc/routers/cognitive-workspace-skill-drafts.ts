@@ -1,109 +1,25 @@
-import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
 import { validateSkillInput } from "@tedix/db/queries/cognitive/skill-validation";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
 import { getMemberByIdForOrganization } from "@tedix/db/queries/member-reads";
-import { getOsWorkspaceResource } from "@tedix/db/queries/os-workspaces/resources";
 import type { SkillCollaborationQuery } from "@tedix/db/queries/durable-sqlite/workspace-skill-collaboration";
 import { workspaceSkillCollaboration } from "../../services/workspace-skill-collaboration";
-import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { validateSkillSchedulePolicy } from "@tedix/api-contract/utils/skill-schedule";
 import { auditActor, emitAuditEvent } from "../audit-helpers";
-import { requireOrgId } from "../org-scope";
-import { getRequestOrganizationMembership } from "../org-membership";
 import { AUTHZ, withAuthorization } from "../orpc-authorization";
-import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { createError, ErrorCodes } from "../orpc";
 import {
 	authedSkills,
 	skillSchedulePolicyChanged,
 	sha256Digest,
 } from "./cognitive-shared";
 import { applyValidationGate } from "./cognitive-skill-shared";
+import {
+	assertHumanDraftAdministrator,
+	canReviewDrafts,
+	requireLinkedSkill,
+	requireMember,
+} from "./cognitive-workspace-skill-draft-guards";
 import { requireWorkspace } from "./workspace-guards";
-
-async function requireMember(context: BaseContext) {
-	const organizationId = requireOrgId(context);
-	let subject = context.authType === "user" ? context.user?.sub : undefined;
-	// A trusted Home call may act only for its own member, never a supplied user id.
-	if (
-		context.authType === "service-binding" &&
-		context.tediId &&
-		context.descopeUserId
-	) {
-		const tedi = await getTediByIdForOrganization(
-			context.db,
-			context.tediId,
-			organizationId,
-		);
-		if (tedi?.status === "active" && tedi.ownerUserId === context.descopeUserId)
-			subject = context.descopeUserId;
-	}
-	const member = subject
-		? await getRequestOrganizationMembership(context, organizationId, subject)
-		: undefined;
-	if (!member || member.status !== "active")
-		throw createError(
-			ErrorCodes.FORBIDDEN,
-			"An active member identity is required for workspace skill drafts",
-		);
-	return member;
-}
-
-async function requireLinkedSkill(
-	context: BaseContext,
-	target: { workspaceId: string; resourceId: string },
-) {
-	const workspace = await requireWorkspace(context, target.workspaceId);
-	if (workspace.status !== "active")
-		throw createError(ErrorCodes.FORBIDDEN, "Workspace is not active");
-	const resource = await getOsWorkspaceResource(context.db, {
-		organizationId: workspace.organizationId,
-		...target,
-	});
-	if (
-		!resource ||
-		resource.status !== "active" ||
-		resource.providerId !== "tedix" ||
-		resource.resourceType !== "skill" ||
-		resource.connectionScope !== "tenant"
-	) {
-		throw createError(
-			ErrorCodes.NOT_FOUND,
-			"Active workspace skill resource not found",
-		);
-	}
-	const skill = await getSkillEntry(
-		context.db,
-		resource.providerResourceId,
-		workspace.organizationId,
-	);
-	if (!skill || skill.lifecycleState === "archived")
-		throw createError(ErrorCodes.NOT_FOUND, "Linked skill not found");
-	return { workspace, resource, skill };
-}
-
-function canReviewDrafts(
-	context: BaseContext,
-	actor: Awaited<ReturnType<typeof requireMember>>,
-) {
-	return (
-		context.authType === "user" &&
-		!context.tediId &&
-		!context.externalAgentPrincipalId &&
-		actor.kind === "human" &&
-		["owner", "admin"].includes(actor.role)
-	);
-}
-
-function assertHumanDraftAdministrator(
-	context: BaseContext,
-	actor: Awaited<ReturnType<typeof requireMember>>,
-) {
-	if (!canReviewDrafts(context, actor))
-		throw createError(
-			ErrorCodes.FORBIDDEN,
-			"An active human owner or administrator is required to manage workspace skill draft access",
-		);
-}
 
 export const skillsGetWorkspaceDraftGrant = authedSkills.getWorkspaceDraftGrant
 	.use(AUTHZ.osRead)
