@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import {
 	listDispatcherHealthReports,
@@ -16,38 +17,39 @@ import {
 	readDispatcherActivity,
 	readDispatcherHealthPage,
 } from "./dispatcher-health";
+import { cancelWorkInteraction } from "./interaction-transitions";
 import { listDispatcherWorkReferences } from "./dispatcher-work-references";
 
 const T0 = "2026-10-21T20:00:00.000Z";
 const T1 = "2026-10-21T21:00:00.000Z";
 
 it("pages active organizations across empty alarm pages, clears old alerts, and fences retries", async () => {
-	const sqlite = seed();
-	const db = createDbQueryClient(createD1Facade(sqlite));
+	const { db, engine } = await fixture();
 	// Active Work without a tracker produces empty alarm pages. Progress must
 	// follow candidates rather than the subset that has alarm facts.
 	for (let i = 0; i < 12; i++) {
 		const org = `a-${String(i).padStart(2, "0")}`;
-		sqlite
-			.prepare("INSERT INTO organizations(id,name,slug) VALUES(?,?,?)")
-			.run(org, org, org);
-		sqlite
-			.prepare(
-				"INSERT INTO work_items(id,org_id,title,disposition,executor_type,executor_id,dispatch_state,admission_spec_revision,created_at) VALUES(?,?,?,'accepted','external_agent','codex','ready','revision-1','2026-10-01')",
-			)
-			.run(`w-${org}`, org, "Pending");
+		await engine.query(
+			"INSERT INTO organizations(id,name,slug) VALUES($1,$2,$3)",
+			[org, org, org],
+		);
+		await engine.query(
+			"INSERT INTO work_items(id,org_id,title,disposition,executor_type,executor_id,dispatch_state,admission_spec_revision,created_at) VALUES($1,$2,$3,'accepted','external_agent','codex','ready','revision-1','2026-10-01')",
+			[`w-${org}`, org, "Pending"],
+		);
 	}
-	sqlite.exec(
-		"INSERT INTO organizations(id,name,slug) VALUES('z-old','Old','z-old')",
-	);
-	sqlite.exec(
+	await engine.exec(`
+		INSERT INTO organizations(id,name,slug) VALUES('z-old','Old','z-old');
+		INSERT INTO work_items(id,org_id,title,disposition,created_at,admission_spec_revision)
+		VALUES ('gone','z-old','Gone','completed','${T0}','revision-1');
+	`);
+	await engine.exec(
 		"INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES('old-owner','z-old','owner','owner','owner@example.com','owner','active')",
 	);
-	sqlite
-		.prepare(
-			"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata) VALUES('old','z-old','gone','coordination','S','P','user','owner','user','owner',?,?)",
-		)
-		.run(T1, JSON.stringify({ schema: DISPATCHER_HEALTH_SCHEMA }));
+	await engine.query(
+		"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata) VALUES('old','z-old','gone','coordination','S','P','user','owner','user','owner',$1,$2)",
+		[T1, { schema: DISPATCHER_HEALTH_SCHEMA }],
+	);
 	let time = 1;
 	const visited: string[] = [];
 	let first = await readDispatcherHealthPage(db, "production", time++);
@@ -73,13 +75,11 @@ it("pages active organizations across empty alarm pages, clears old alerts, and 
 	expect(
 		(await readDispatcherHealthPage(db, "staging", time)).orgsChecked,
 	).toBe(5);
-	sqlite.close();
 });
 
 it("persists per-organization alarm cadence without delaying default organizations", async () => {
-	const sqlite = seed();
-	const db = createDbQueryClient(createD1Facade(sqlite));
-	sqlite.exec(
+	const { db, engine } = await fixture();
+	await engine.exec(
 		`UPDATE organizations SET metadata = '{"dispatcherHealth":{"staleAfterMinutes":90,"alarmIntervalMinutes":10,"reportStaleAfterSeconds":600}}' WHERE id = 'busy'`,
 	);
 	expect(await getDispatcherHealthSettings(db, "busy")).toMatchObject({
@@ -102,7 +102,9 @@ it("persists per-organization alarm cadence without delaying default organizatio
 	expect(
 		(await readDispatcherHealthPage(db, "test", start + 600000)).rows[0]?.orgId,
 	).toBe("busy");
-	sqlite.exec(`UPDATE organizations SET metadata = NULL WHERE id = 'busy'`);
+	await engine.exec(
+		`UPDATE organizations SET metadata = NULL WHERE id = 'busy'`,
+	);
 	expect(
 		(await readDispatcherHealthPage(db, "test", start + 120000)).rows[0],
 	).toMatchObject({
@@ -110,87 +112,58 @@ it("persists per-organization alarm cadence without delaying default organizatio
 		staleAfterMinutes: null,
 		alarmIntervalMinutes: 2,
 	});
-	sqlite.close();
 });
 
-function seed() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	// Admission machinery is out of scope here; only the attempt row matters.
-	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
-	sqlite.exec(`
+const seedBase = `
 		INSERT INTO organizations(id,name,slug,metadata) VALUES('busy','Busy','busy','{"dispatcherHealth":{"staleAfterMinutes":10}}');
 		INSERT INTO organizations(id,name,slug) VALUES('idle','Idle','idle');
 		INSERT INTO policy_packs(id,organization_id,name,slug,status,version,definition,published_at) VALUES('pp-old','busy','P','p','active',1,'{}','2026-01-01T00:00:00.000Z');
 		INSERT INTO policy_packs(id,organization_id,name,slug,status,version,definition,published_at) VALUES('pp','busy','P','p','active',2,'{"kernelRequestCoordinator":{"enabled":true}}','2026-01-01T00:00:00.000Z');
 		INSERT INTO users(id,email) VALUES('owner','owner@example.com');
 		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES('m1','busy','owner','owner','owner@example.com','owner','active');
+	INSERT INTO work_items(id,org_id,title,disposition,executor_type,executor_id,dispatch_state,created_at,admission_spec_revision)
+	VALUES
+		('ready','busy','Ready','accepted','external_agent','codex','ready','${T0}','revision-1'),
+		('ready2','busy','Ready too','accepted','external_agent','codex','ready','${T1}','revision-1'),
+		('blocked','busy','Blocked','accepted','external_agent','codex',NULL,'${T0}','revision-1'),
+		('noexec','busy','No executor','accepted',NULL,NULL,NULL,'${T0}','revision-1'),
+		('proposed','busy','Proposed','proposed','external_agent','codex',NULL,'${T0}','revision-1'),
+		('running','busy','Running','accepted','external_agent','codex',NULL,'${T0}','revision-1');
+`;
+
+function d1Fixture() {
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	onTestFinished(() => {
+		if (sqlite.isOpen) sqlite.close();
+	});
+	sqlite.exec(seedBase);
+	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
+	sqlite.exec(`
+		INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at)
+		VALUES ('a1','running','busy','tedi','x','running',1,'${T1}','${T1}');
 	`);
-	const item = sqlite.prepare(
-		"INSERT INTO work_items(id,org_id,title,disposition,executor_type,executor_id,dispatch_state,created_at,admission_spec_revision) VALUES(?,?,?,?,?,?,?,?,'revision-1')",
-	);
-	item.run(
-		"ready",
-		"busy",
-		"Ready",
-		"accepted",
-		"external_agent",
-		"codex",
-		"ready",
-		T0,
-	);
-	item.run(
-		"ready2",
-		"busy",
-		"Ready too",
-		"accepted",
-		"external_agent",
-		"codex",
-		"ready",
-		T1,
-	);
-	item.run(
-		"blocked",
-		"busy",
-		"Blocked",
-		"accepted",
-		"external_agent",
-		"codex",
-		null,
-		T0,
-	);
-	item.run("noexec", "busy", "No executor", "accepted", null, null, null, T0);
-	item.run(
-		"proposed",
-		"busy",
-		"Proposed",
-		"proposed",
-		"external_agent",
-		"codex",
-		null,
-		T0,
-	);
-	item.run(
-		"running",
-		"busy",
-		"Running",
-		"accepted",
-		"external_agent",
-		"codex",
-		null,
-		T0,
-	);
-	sqlite
-		.prepare(
-			"INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at) VALUES(?,?,?,?,?,?,?,?,?)",
-		)
-		.run("a1", "running", "busy", "tedi", "x", "running", 1, T1, T1);
 	return sqlite;
+}
+
+async function fixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(seedBase);
+	await engine.exec(`
+		INSERT INTO tedis(id,organization_id,name,slug) VALUES ('x','busy','Worker','worker');
+		INSERT INTO work_admissions
+			(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at)
+		VALUES ('admission','busy','running',1,'revision-1','tedi','x','admitted','${T1}','2099-01-01','${T1}');
+		INSERT INTO work_attempts
+			(id,admission_id,work_item_id,org_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at,expires_at)
+		VALUES ('a1','admission','running','busy','tedi','x','running',1,'${T1}','${T1}','2099-01-01');
+	`);
+	return { db, engine };
 }
 
 describe("dispatcher health queries", () => {
 	it("round-trips duty status and clears it for a later report without duty", async () => {
-		const sqlite = seed();
-		const db = createDbQueryClient(createD1Facade(sqlite));
+		const { db } = await fixture();
 		const duty = {
 			id: "fixture",
 			kind: "service" as const,
@@ -223,11 +196,10 @@ describe("dispatcher health queries", () => {
 		expect(await listDispatcherHealthReports(db, "idle")).toEqual([]);
 	});
 	it("keeps one current report per organization, reporter, executor, and lane", async () => {
-		const sqlite = seed();
-		sqlite.exec(
+		const { db, engine } = await fixture();
+		await engine.exec(
 			"INSERT INTO organizations(id,name,slug) VALUES('other','Other','other')",
 		);
-		const db = createDbQueryClient(createD1Facade(sqlite));
 		const base = {
 			orgId: "busy",
 			reporterId: "mac-studio",
@@ -298,8 +270,7 @@ describe("dispatcher health queries", () => {
 	});
 
 	it("lists only orgs with dispatchable Work and reports exact facts", async () => {
-		const sqlite = seed();
-		const db = createDbQueryClient(createD1Facade(sqlite));
+		const { db } = await fixture();
 		const rows = await listDispatcherHealthOrgs(db);
 		expect(rows).toEqual([
 			expect.objectContaining({
@@ -318,14 +289,12 @@ describe("dispatcher health queries", () => {
 	});
 
 	it("reports an open alert even after the Work is gone", async () => {
-		const sqlite = seed();
-		sqlite.exec(`UPDATE work_items SET disposition='completed'`);
-		sqlite
-			.prepare(
-				"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata) VALUES('alert','busy','ready','coordination','S','P','user','owner','user','owner',?,?)",
-			)
-			.run(T1, JSON.stringify({ schema: DISPATCHER_HEALTH_SCHEMA }));
-		const db = createDbQueryClient(createD1Facade(sqlite));
+		const { db, engine } = await fixture();
+		await engine.exec(`UPDATE work_items SET disposition='completed'`);
+		await engine.query(
+			"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata) VALUES('alert','busy','ready','coordination','S','P','user','owner','user','owner',$1,$2)",
+			[T1, { schema: DISPATCHER_HEALTH_SCHEMA }],
+		);
 		expect(await listDispatcherHealthOrgs(db)).toEqual([
 			expect.objectContaining({
 				orgId: "busy",
@@ -337,23 +306,36 @@ describe("dispatcher health queries", () => {
 	});
 
 	it("reports when the owner last answered an alert", async () => {
-		const sqlite = seed();
-		// Lifecycle guards are out of scope; only the stored status matters.
-		for (const { name } of sqlite
-			.prepare(
-				"SELECT name FROM sqlite_master WHERE type='trigger' AND tbl_name='work_interactions'",
-			)
-			.all() as { name: string }[])
-			sqlite.exec(`DROP TRIGGER "${name}"`);
-		const alert = sqlite.prepare(
-			"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata,status,version) VALUES(?,'busy','ready','coordination','S','P','user','owner','user','owner',?,?,?,?)",
-		);
-		const metadata = JSON.stringify({ schema: DISPATCHER_HEALTH_SCHEMA });
-		alert.run("answered-old", T0, metadata, "resolved", 2);
-		alert.run("answered", T1, metadata, "resolved", 2);
-		alert.run("cleared", T1, metadata, "cancelled", 2);
-		alert.run("open", T1, metadata, "open", 3);
-		const db = createDbQueryClient(createD1Facade(sqlite));
+		const { db, engine } = await fixture();
+		for (const [id, at] of [
+			["answered-old", T0],
+			["answered", T1],
+			["cleared", T1],
+			["open", T1],
+		] as const) {
+			await engine.query(
+				"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata) VALUES($1,'busy','ready','coordination','S','P','user','owner','user','owner',$2,$3)",
+				[id, at, { schema: DISPATCHER_HEALTH_SCHEMA }],
+			);
+		}
+		await engine.exec(`
+			INSERT INTO work_interaction_responses
+				(id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,resolves_request,responded_at)
+			VALUES
+				('old-response','busy','answered-old',2,'old-response','user','owner','Answered','coordination_update',true,'${T0}'),
+				('response','busy','answered',2,'response','user','owner','Answered','coordination_update',true,'${T1}'),
+				('open-update-1','busy','open',2,'open-update-1','user','owner','Working','coordination_update',false,'${T1}');
+			INSERT INTO work_interaction_responses
+				(id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,resolves_request,responded_at)
+			VALUES ('open-update-2','busy','open',3,'open-update-2','user','owner','Working','coordination_update',false,'${T1}');
+		`);
+		await cancelWorkInteraction(db, {
+			orgId: "busy",
+			interactionId: "cleared",
+			actor: { type: "user", id: "owner" },
+			expectedVersion: 1,
+			now: T1,
+		});
 		expect(await listDispatcherHealthOrgs(db)).toEqual([
 			expect.objectContaining({
 				orgId: "busy",
@@ -366,22 +348,20 @@ describe("dispatcher health queries", () => {
 	});
 
 	it("skips an org without the request tracker unless it has an open alert", async () => {
-		const sqlite = seed();
-		sqlite.exec(`
+		const { db, engine } = await fixture();
+		await engine.exec(`
 			INSERT INTO organizations(id,name,slug) VALUES('plain','Plain','plain');
 			INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES('m2','plain','owner','owner','owner@example.com','owner','active');
 			INSERT INTO work_items(id,org_id,title,disposition,executor_type,executor_id,created_at,admission_spec_revision)
 				VALUES('plain-ready','plain','Ready','accepted','external_agent','codex','${T0}','revision-1');
 		`);
-		const db = createDbQueryClient(createD1Facade(sqlite));
 		expect((await listDispatcherHealthOrgs(db)).map((r) => r.orgId)).toEqual([
 			"busy",
 		]);
-		sqlite
-			.prepare(
-				"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata) VALUES('stuck','plain','plain-ready','coordination','S','P','user','owner','user','owner',?,?)",
-			)
-			.run(T1, JSON.stringify({ schema: DISPATCHER_HEALTH_SCHEMA }));
+		await engine.query(
+			"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata) VALUES('stuck','plain','plain-ready','coordination','S','P','user','owner','user','owner',$1,$2)",
+			[T1, { schema: DISPATCHER_HEALTH_SCHEMA }],
+		);
 		expect(await listDispatcherHealthOrgs(db)).toEqual([
 			expect.objectContaining({ orgId: "busy", trackerEnabled: true }),
 			expect.objectContaining({
@@ -393,7 +373,7 @@ describe("dispatcher health queries", () => {
 	});
 
 	it("reads the newest signals by index seek, never a table scan", async () => {
-		const sqlite = seed();
+		const sqlite = d1Fixture();
 		sqlite.exec(`
 			WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<22000)
 			INSERT INTO work_items(id,org_id,title,disposition,executor_type,executor_id,dispatch_state,created_at,admission_spec_revision)
@@ -457,13 +437,12 @@ describe("dispatcher health queries", () => {
 	});
 
 	it("exposes only the two platform timestamps", async () => {
-		const sqlite = seed();
-		const db = createDbQueryClient(createD1Facade(sqlite));
+		const { db, engine } = await fixture();
 		expect(await readDispatcherActivity(db)).toEqual({
 			lastAdmissionAt: T1,
 			lastTrackerActionAt: null,
 		});
-		sqlite.exec("UPDATE policy_packs SET definition='{}'");
+		await engine.exec("UPDATE policy_packs SET definition='{}'");
 		expect(await readDispatcherActivity(db)).toEqual({
 			lastAdmissionAt: null,
 			lastTrackerActionAt: null,
@@ -472,7 +451,7 @@ describe("dispatcher health queries", () => {
 });
 
 it("resolves reported Work only within the requested tenant and chunks large reference sets", async () => {
-	const sqlite = seed();
+	const sqlite = d1Fixture();
 	try {
 		const db = createDbQueryClient(createD1Facade(sqlite));
 		expect(

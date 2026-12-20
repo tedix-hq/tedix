@@ -1,4 +1,6 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { coreTable } from "../../core-store/client";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import type { DbQueryClient } from "../../query-client";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
@@ -43,7 +45,7 @@ async function retryGate(db: DbQueryClient, now: string) {
 			available: workAttemptLimitAvailable(db).as("available"),
 			wait: laneRetryBackoff(db, now).as("wait"),
 		})
-		.from(workItems);
+		.from(coreTable(db, workItems));
 	return { available: Boolean(row?.available), wait: row?.wait };
 }
 
@@ -84,10 +86,39 @@ async function fixture() {
 	return { sqlite, db };
 }
 
+async function postgresFixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations (id,name,slug) VALUES ('org-example','Example','example'), ('foreign-org','Foreign','foreign');
+		INSERT INTO users (id,email) VALUES ('user-example','user@example.test'), ('other-user','other@example.test');
+		INSERT INTO projects (id,org_id,key,name,created_at)
+		VALUES ('project','org-example','P','Project','${start}');
+		INSERT INTO work_items
+			(id,org_id,title,disposition,executor_type,dispatch_state,project_id,admission_spec_revision,created_at)
+		VALUES ('item','org-example','Improve search','accepted','external_agent','ready','project','test','${start}');
+		INSERT INTO external_agent_principals
+			(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id)
+		VALUES ('agent','org-example','agent','Worker','owner_user','user-example','user','user-example');
+		INSERT INTO external_agent_sessions
+			(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,started_at,last_seen_at)
+		VALUES ('session','org-example','agent','codex:example','codex','1','fixture','fixture','1','verified','${start}','${start}');
+		INSERT INTO work_admissions
+			(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,executor_session_id,external_session_key,decision,decided_at,expires_at,created_at)
+		VALUES ('admission','org-example','item',1,'test','external_agent','agent','session','codex:example','admitted','${start}','${expiry}','${start}');
+	`);
+	await db.insert(coreTable(db, workAttempts)).values({
+		...initialAttempt,
+		admissionId: "admission",
+		runtimeState: "running",
+	});
+	return { db, engine };
+}
+
 describe("server lane lifecycle", () => {
 	it("detects a stopped lane with no local reporter, records once, and expires at 2N", async () => {
-		const { db, sqlite } = await fixture();
-		sqlite.exec("UPDATE work_items SET max_attempts=3");
+		const { db, engine } = await postgresFixture();
+		await engine.exec("UPDATE work_items SET max_attempts=3");
 		expect(
 			await recordStaleLanes(db, stale, {
 				orgId: "org-example",
@@ -103,7 +134,7 @@ describe("server lane lifecycle", () => {
 			1,
 		);
 		await notifyStoppedLanes(db, expiry);
-		const notices = await db.select().from(workInteractions);
+		const notices = await db.select().from(coreTable(db, workInteractions));
 		expect(notices).toMatchObject([
 			{ targetId: "agent", metadata: { laneLifecycle: { state: "stale" } } },
 			{
@@ -116,9 +147,9 @@ describe("server lane lifecycle", () => {
 				},
 			},
 		]);
-		expect((await db.select().from(workItems))[0]?.disposition).toBe(
-			"accepted",
-		);
+		expect(
+			(await db.select().from(coreTable(db, workItems)))[0]?.disposition,
+		).toBe("accepted");
 	});
 	it("backs off repeated environment failures and holds only after task failures on the same revision", async () => {
 		const { db, sqlite } = await fixture();
@@ -167,26 +198,55 @@ describe("server lane lifecycle", () => {
 		});
 	});
 	it("allows immediate failover on the first quota refusal and backs off a repeat", async () => {
-		const { db, sqlite } = await fixture();
-		const failWith = (refused: boolean) =>
-			sqlite.exec(`
-				UPDATE work_items SET version=3, dispatch_state='ready';
-				UPDATE work_attempts SET outcome='failed', runtime_state='failed',
-					finished_at='${expiry}', metadata='{"lane":true,"dispatchVersion":3,"failureSource":"agent","routing":{"capacityRefused":${refused}}}';
-			`);
-		failWith(false);
-		expect((await retryGate(db, expiry)).wait).toContain("backoff");
-		failWith(true);
+		const ordinaryFailure = await postgresFixture();
+		const failAttempt = (
+			engine: Awaited<ReturnType<typeof postgresFixture>>["engine"],
+			id: string,
+			capacityRefused: boolean,
+		) =>
+			engine.query(
+				`UPDATE work_attempts SET outcome='failed', runtime_state='failed',
+					finished_at=$2, metadata=$3::jsonb, version=version+1 WHERE id=$1`,
+				[
+					id,
+					expiry,
+					{
+						lane: true,
+						dispatchVersion: 1,
+						failureSource: "agent",
+						routing: { capacityRefused },
+					},
+				],
+			);
+		await failAttempt(ordinaryFailure.engine, "attempt", false);
+		expect((await retryGate(ordinaryFailure.db, expiry)).wait).toContain(
+			"backoff",
+		);
+		const { db, engine } = await postgresFixture();
+		await failAttempt(engine, "attempt", true);
 		expect(await retryGate(db, expiry)).toEqual({
 			available: true,
 			wait: null,
 		});
-		const [first] = await db.select().from(workAttempts);
-		await db.insert(workAttempts).values({
-			...first!,
+		const retryExpiry = "2026-10-17T12:10:00.000Z";
+		await engine.query(
+			`INSERT INTO work_admissions
+				(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,executor_session_id,external_session_key,decision,decided_at,expires_at,created_at)
+			SELECT 'retry-admission',org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,executor_session_id,external_session_key,decision,$1,$2,$1
+			FROM work_admissions WHERE id='admission'`,
+			[expiry, retryExpiry],
+		);
+		await db.insert(coreTable(db, workAttempts)).values({
+			...initialAttempt,
 			id: "second-refusal",
+			admissionId: "retry-admission",
 			attemptNumber: 2,
+			startedAt: expiry,
+			heartbeatAt: expiry,
+			expiresAt: retryExpiry,
+			runtimeState: "running",
 		});
+		await failAttempt(engine, "second-refusal", true);
 		expect(await retryGate(db, expiry)).toEqual({
 			available: true,
 			wait: expect.stringContaining("provider_quota"),
@@ -254,10 +314,10 @@ describe("server lane lifecycle", () => {
 		});
 	});
 	it("does not notify a recovered heartbeat and can detect its next lapse", async () => {
-		const { db, sqlite } = await fixture();
+		const { db, engine } = await postgresFixture();
 		await recordStaleLanes(db, stale);
-		sqlite.exec(
-			"UPDATE work_attempts SET heartbeat_at='2026-10-17T12:03:00.000Z', expires_at='2026-10-17T12:08:00.000Z'",
+		await engine.exec(
+			"UPDATE work_attempts SET heartbeat_at='2026-10-17T12:03:00.000Z', expires_at='2026-10-17T12:08:00.000Z', version=version+1",
 		);
 		expect(await notifyStoppedLanes(db, stale)).toBe(0);
 		await recordStaleLanes(db, "2026-10-17T12:05:30.000Z");
@@ -291,18 +351,18 @@ describe("server lane lifecycle", () => {
 });
 
 it("derives lane state from canonical time, asks and the owner's ledger", async () => {
-	const { db, sqlite } = await fixture();
+	const { db, engine } = await postgresFixture();
 	const stateAt = async (now: string, orgId = initialAttempt.orgId) =>
 		(await readLaneStates(db, orgId, [initialAttempt.id], now)).get(
 			initialAttempt.id,
 		);
-	sqlite.exec(
+	await engine.exec(
 		"INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,status) VALUES('member','org-example','subject','user-example','user@example.test','active')",
 	);
 	expect(await stateAt(start, "other-org")).toBeUndefined();
 	expect(await stateAt(stale)).toBe("stale");
 	expect(await stateAt(expiry)).toBe("failed");
-	await db.insert(workInteractions).values({
+	await db.insert(coreTable(db, workInteractions)).values({
 		id: "ask",
 		orgId: "org-example",
 		workItemId: "item",
@@ -316,8 +376,10 @@ it("derives lane state from canonical time, asks and the owner's ledger", async 
 		createdAt: start,
 	});
 	expect(await stateAt(start)).toBe("needs-human");
-	sqlite.exec("UPDATE work_interactions SET status='resolved'");
-	await db.insert(agentSessionRequests).values({
+	await engine.exec(`INSERT INTO work_interaction_responses
+			(id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,resolves_request,responded_at)
+		VALUES ('reply','org-example','ask',2,'reply','user','user-example','Proceed','answer',true,'2026-10-17T12:00:00.000Z')`);
+	await db.insert(coreTable(db, agentSessionRequests)).values({
 		id: "request",
 		organizationId: "org-example",
 		userId: "other-user",
@@ -332,10 +394,10 @@ it("derives lane state from canonical time, asks and the owner's ledger", async 
 		statusChangedAt: start,
 	});
 	expect(await stateAt(start)).toBe("ready");
-	sqlite.exec("UPDATE agent_session_requests SET user_id='user-example'");
+	await engine.exec("UPDATE agent_session_requests SET user_id='user-example'");
 	expect(await stateAt(start)).toBe("blocked");
-	sqlite.exec(
-		"UPDATE agent_session_requests SET status='done'; UPDATE work_attempts SET runtime_state='finished',outcome='succeeded',finished_at='2026-10-17T12:01:00.000Z'",
+	await engine.exec(
+		"UPDATE agent_session_requests SET status='done'; UPDATE work_attempts SET runtime_state='finished',outcome='succeeded',finished_at='2026-10-17T12:01:00.000Z',version=version+1",
 	);
 	expect(await stateAt(expiry)).toBe("done");
 });
@@ -343,13 +405,13 @@ it("derives lane state from canonical time, asks and the owner's ledger", async 
 it.each(["active", "retired", "foreign"])(
 	"routes lane repair to an eligible steward, preserving fallback for %s",
 	async (state) => {
-		const { db, sqlite } = await fixture();
-		sqlite.exec(
+		const { db, engine } = await postgresFixture();
+		await engine.exec(
 			`INSERT INTO tedis(id,organization_id,name,slug,status,retired_at) VALUES ('repair-owner','${state === "foreign" ? "foreign-org" : "org-example"}','Repair','repair','active',${state === "retired" ? "'2026-10-16T00:00:00Z'" : "NULL"}); UPDATE work_items SET steward_type='tedi',steward_id='repair-owner'`,
 		);
 		await recordStaleLanes(db, stale);
 		await notifyStoppedLanes(db, stale);
-		const [notice] = await db.select().from(workInteractions);
+		const [notice] = await db.select().from(coreTable(db, workInteractions));
 		expect(notice).toMatchObject({
 			targetType: state === "active" ? "tedi" : "external_agent",
 			targetId: state === "active" ? "repair-owner" : "agent",

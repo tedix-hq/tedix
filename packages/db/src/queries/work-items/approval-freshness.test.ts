@@ -1,7 +1,8 @@
-import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { createDbQueryClient } from "../../query-client";
-import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import {
+	createMigratedPostgres,
+	createPostgresSessionStore,
+} from "../../test/test-postgres";
 import { evaluateAndRecordWorkAdmission } from "./admission-record";
 import { replaceWorkAdmissionSpecification } from "./admission-specifications";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
@@ -27,81 +28,63 @@ function executorSession(harness: "codex" | "claude-code" = "codex") {
 	};
 }
 
-function fixture({ approve = true, expiresAt = LATER } = {}) {
-	const sqlite = createMigratedSqlite();
-	onTestFinished(() => sqlite.close());
-	sqlite
-		.prepare(
-			"INSERT INTO organizations(id,name,slug) VALUES(?,'Fictional','fictional')",
-		)
-		.run(ORG);
-	for (const user of ["fictional-requester", "fictional-cto"]) {
-		sqlite
-			.prepare("INSERT INTO users(id,email) VALUES(?,?)")
-			.run(user, `${user}@example.com`);
-		sqlite
-			.prepare(
-				"INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,status) VALUES(?,?,?,?,?,'active')",
-			)
-			.run(user, ORG, user, user, `${user}@example.com`);
-	}
-	sqlite
-		.prepare(
-			`INSERT INTO work_items(id,org_id,title,disposition,risk_level,work_class,purpose_exception_expires_at,admission_spec_revision,created_at,accepted_at,executor_type,executor_id)
-			VALUES(?,?,'Fictional high-risk change','accepted','high','maintenance',?,'rev-approved','2026-10-20T00:00:00.000Z','2026-10-20T00:00:00.000Z','external_agent','codex')`,
-		)
-		.run(ITEM, ORG, LATER);
-	const propose = (id: string, version: number, expiry: string, at: string) =>
-		sqlite
-			.prepare(
-				`INSERT INTO work_approval_proposals(id,org_id,work_item_id,work_item_version,authority_key,action,proposal,requester_type,requester_id,approver_type,approver_id,status,rationale,expires_at,created_at)
-				VALUES(?,?,?,?,'risk:high','admission','{}','user','fictional-requester','user','fictional-cto','pending','Reviewed scope',?,?)`,
-			)
-			.run(id, ORG, ITEM, version, expiry, at);
-	const approveProposal = (id: string, at: string) =>
-		sqlite
-			.prepare(
-				`INSERT INTO work_approval_decisions(id,proposal_id,resolved_proposal_version,decision,decider_type,decider_id,rationale,decided_at)
-				VALUES(?,?,2,'approved','user','fictional-cto','Reviewed scope',?)`,
-			)
-			.run(`${id}-decision`, id, at);
-	const reviewedAt = "2026-10-20T00:00:00.000Z";
-	propose("proposal", 1, expiresAt, reviewedAt);
-	if (approve) approveProposal("proposal", reviewedAt);
-
-	sqlite
-		.prepare(
-			"INSERT INTO external_agent_principals(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id) VALUES(?,?,'executor','Executor','api_key','fixture-key','system','fixture')",
-		)
-		.run(EXECUTOR.id, ORG);
-	const insertSession = sqlite.prepare(
-		"INSERT INTO external_agent_sessions(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,started_at,last_seen_at) VALUES(?,?,?,?,?,'1','fixture','fixture','1','verified','2026-11-16T00:00:00.000Z','2026-11-16T00:00:00.000Z')",
+async function fixture({ approve = true, expiresAt = LATER } = {}) {
+	const { db, engine, url, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.query(
+		"INSERT INTO organizations(id,name,slug) VALUES($1,'Fictional','fictional')",
+		[ORG],
 	);
+	for (const user of ["fictional-requester", "fictional-cto"]) {
+		await engine.query("INSERT INTO users(id,email) VALUES($1,$2)", [
+			user,
+			`${user}@example.com`,
+		]);
+		await engine.query(
+			"INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,status) VALUES($1,$2,$3,$4,$5,'active')",
+			[user, ORG, user, user, `${user}@example.com`],
+		);
+	}
+	await engine.query(
+		`INSERT INTO work_items(id,org_id,title,disposition,risk_level,work_class,purpose_exception_expires_at,admission_spec_revision,created_at,accepted_at,executor_type,executor_id)
+			VALUES($1,$2,'Fictional high-risk change','accepted','high','maintenance',$3,'rev-approved','2026-10-20T00:00:00.000Z','2026-10-20T00:00:00.000Z','external_agent','codex')`,
+		[ITEM, ORG, LATER],
+	);
+	const propose = (id: string, version: number, expiry: string, at: string) =>
+		engine.query(
+			`INSERT INTO work_approval_proposals(id,org_id,work_item_id,work_item_version,authority_key,action,proposal,requester_type,requester_id,approver_type,approver_id,status,rationale,expires_at,created_at)
+				VALUES($1,$2,$3,$4,'risk:high','admission',$5,'user','fictional-requester','user','fictional-cto','pending','Reviewed scope',$6,$7)`,
+			[id, ORG, ITEM, version, {}, expiry, at],
+		);
+	const approveProposal = (id: string, at: string) =>
+		engine.query(
+			`INSERT INTO work_approval_decisions(id,proposal_id,resolved_proposal_version,decision,decider_type,decider_id,rationale,decided_at)
+				VALUES($1,$2,2,'approved','user','fictional-cto','Reviewed scope',$3)`,
+			[`${id}-decision`, id, at],
+		);
+	const reviewedAt = "2026-10-20T00:00:00.000Z";
+	await propose("proposal", 1, expiresAt, reviewedAt);
+	if (approve) await approveProposal("proposal", reviewedAt);
+
+	await engine.query(
+		"INSERT INTO external_agent_principals(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id) VALUES($1,$2,'executor','Executor','api_key','fixture-key','system','fixture')",
+		[EXECUTOR.id, ORG],
+	);
+	const insertSession = (params: string[]) =>
+		engine.query(
+			"INSERT INTO external_agent_sessions(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,started_at,last_seen_at) VALUES($1,$2,$3,$4,$5,'1','fixture','fixture','1','verified','2026-11-16T00:00:00.000Z','2026-11-16T00:00:00.000Z')",
+			params,
+		);
 	for (const harness of ["codex", "claude-code"] as const) {
 		const session = executorSession(harness);
-		insertSession.run(
+		await insertSession([
 			session.executorSessionId,
 			ORG,
 			session.executorId,
 			session.externalSessionKey,
 			harness,
-		);
+		]);
 	}
-	const facade = createD1Facade(sqlite);
-	const race: { beforeBatch?: () => void } = {};
-	const db = createDbQueryClient(
-		new Proxy(facade, {
-			get(target, key) {
-				if (key !== "batch") return Reflect.get(target, key);
-				return (statements: Parameters<typeof facade.batch>[0]) => {
-					const beforeBatch = race.beforeBatch;
-					delete race.beforeBatch;
-					beforeBatch?.();
-					return target.batch(statements);
-				};
-			},
-		}),
-	);
 	const update = (
 		changes: Omit<
 			Parameters<typeof updateWorkItemSpecification>[1],
@@ -127,12 +110,12 @@ function fixture({ approve = true, expiresAt = LATER } = {}) {
 			now: NOW,
 		});
 	};
-	return { db, sqlite, update, admit, race, propose, approveProposal };
+	return { db, engine, url, update, admit, propose, approveProposal };
 }
 
 describe("approval freshness through lane planning", () => {
 	it("labels, a hold and a resume preserve the reviewed approval through attempt start", async () => {
-		const { db, update, admit } = fixture();
+		const { db, engine, update, admit } = await fixture();
 		await update({
 			planning: { complexity: "hard", size: "small", estimateHours: 3 },
 		});
@@ -181,6 +164,14 @@ describe("approval freshness through lane planning", () => {
 			startedAt: NOW,
 		});
 		expect(started.attempt.runtimeState).toBe("running");
+		expect(
+			(
+				await engine.query(
+					"SELECT admission_id, runtime_state FROM work_attempts WHERE org_id=$1 AND id=$2",
+					[ORG, started.attempt.id],
+				)
+			).rows,
+		).toEqual([{ admission_id: admission.id, runtime_state: "running" }]);
 	});
 
 	it.each([
@@ -198,22 +189,20 @@ describe("approval freshness through lane planning", () => {
 		["an authority change", { requiredAuthorities: ["finance:approve"] }],
 		["a brief change", { description: "A wider brief" }],
 	])("planning with %s still invalidates the approval", async (_, change) => {
-		const { sqlite, update, admit } = fixture();
+		const { engine, update, admit } = await fixture();
 		await update({
 			laneDispatch: { state: "ready" },
 			...change,
 		});
 		if ("requiredCapabilities" in change) {
-			sqlite
-				.prepare(
-					"INSERT INTO org_capabilities(id,organization_id,slug,name,status,pace_layer,created_at) VALUES('deploy',?,'deploy','Deploy','active','record','2026-11-16T00:00:00.000Z')",
-				)
-				.run(ORG);
-			sqlite
-				.prepare(
-					"INSERT INTO capability_links(id,organization_id,entity_kind,entity_id,capability_id,created_at) VALUES('link',?,'external_agent',?,'deploy','2026-11-16T00:00:00.000Z')",
-				)
-				.run(ORG, EXECUTOR.id);
+			await engine.query(
+				"INSERT INTO org_capabilities(id,organization_id,slug,name,status,pace_layer,created_at) VALUES('deploy',$1,'deploy','Deploy','active','record','2026-11-16T00:00:00.000Z')",
+				[ORG],
+			);
+			await engine.query(
+				"INSERT INTO capability_links(id,organization_id,entity_kind,entity_id,capability_id,created_at) VALUES('link',$1,'external_agent',$2,'deploy','2026-11-16T00:00:00.000Z')",
+				[ORG, EXECUTOR.id],
+			);
 		}
 		const session = executorSession(
 			"executorReference" in change ? "claude-code" : "codex",
@@ -221,36 +210,37 @@ describe("approval freshness through lane planning", () => {
 		expect((await admit(session)).rejectionCode).toBe("approval_blocked");
 	});
 
-	it("D1 refuses a direct admission after the reviewed brief changes", async () => {
-		const { sqlite, update } = fixture();
+	it("Postgres refuses a direct admission after the reviewed brief changes", async () => {
+		const { engine, update } = await fixture();
 		await update({
 			laneDispatch: { state: "ready" },
 			description: "A wider brief",
 		});
 		const session = executorSession();
-		expect(() =>
-			sqlite
-				.prepare(
-					"INSERT INTO work_admissions(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,executor_session_id,external_session_key,decision,decided_at,expires_at,created_at) SELECT 'raw-stale',org_id,id,version,admission_spec_revision,?,?,?,?,'admitted','2026-11-16T12:00:00.000Z','2026-11-16T12:01:00.000Z','2026-11-16T12:00:00.000Z' FROM work_items WHERE id=?",
-				)
-				.run(
+		await expect(
+			engine.query(
+				"INSERT INTO work_admissions(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,executor_session_id,external_session_key,decision,decided_at,expires_at,created_at) SELECT 'raw-stale',org_id,id,version,admission_spec_revision,$1,$2,$3,$4,'admitted','2026-11-16T12:00:00.000Z','2026-11-16T12:01:00.000Z','2026-11-16T12:00:00.000Z' FROM work_items WHERE id=$5",
+				[
 					session.executorType,
 					session.executorId,
 					session.executorSessionId,
 					session.externalSessionKey,
 					ITEM,
-				),
-		).toThrow("admission approval missing");
+				],
+			),
+		).rejects.toMatchObject({
+			code: "23514",
+			message: "admission approval missing",
+		});
 	});
 
 	it("resource replacement invalidates approval and later planning cannot revive it", async () => {
-		const { db, sqlite, update, admit } = fixture();
+		const { db, engine, update, admit } = await fixture();
 		const item = await update({ laneDispatch: { state: "ready" } });
-		sqlite
-			.prepare(
-				"INSERT INTO work_resource_pools(id,org_id,resource_key,allocation_mode,capacity,created_at) VALUES('pool',?,'browser','exclusive',1,'2026-11-16T00:00:00.000Z')",
-			)
-			.run(ORG);
+		await engine.query(
+			"INSERT INTO work_resource_pools(id,org_id,resource_key,allocation_mode,capacity,created_at) VALUES('pool',$1,'browser','exclusive',1,'2026-11-16T00:00:00.000Z')",
+			[ORG],
+		);
 		await replaceWorkAdmissionSpecification(db, {
 			orgId: ORG,
 			workItemId: ITEM,
@@ -267,17 +257,18 @@ describe("approval freshness through lane planning", () => {
 	});
 
 	it("a contract change without a revision rotation breaks the planning chain", async () => {
-		const { sqlite, update, admit } = fixture();
+		const { engine, update, admit } = await fixture();
 		await update({ laneDispatch: { state: "ready" } });
-		sqlite.exec(
-			`UPDATE work_items SET acceptance_contract='{"version":1,"doneLooksLike":"Wider contract"}',version=version+1`,
+		await engine.query(
+			"UPDATE work_items SET acceptance_contract=$1,version=version+1 WHERE id=$2",
+			[{ version: 1, doneLooksLike: "Wider contract" }, ITEM],
 		);
 		await update({ laneDispatch: { state: "ready" } });
 		expect((await admit()).rejectionCode).toBe("approval_blocked");
 	});
 
 	it("cannot resolve a pending admission proposal after planning changes its reviewed version", async () => {
-		const { db, update, approveProposal } = fixture({ approve: false });
+		const { db, update, approveProposal } = await fixture({ approve: false });
 		await update({ laneDispatch: { state: "ready" } });
 		await expect(
 			decideWorkApproval(db, {
@@ -292,13 +283,16 @@ describe("approval freshness through lane planning", () => {
 				now: "2026-11-16T11:00:00.000Z",
 			}),
 		).rejects.toThrow();
-		expect(() =>
+		await expect(
 			approveProposal("proposal", "2026-11-16T11:00:00.000Z"),
-		).toThrow("stale admission approval decision");
+		).rejects.toMatchObject({
+			code: "23514",
+			message: "stale admission approval decision",
+		});
 	});
 
 	it("does not extend an approval expiry through planning", async () => {
-		const { update, admit } = fixture({
+		const { update, admit } = await fixture({
 			expiresAt: "2026-11-16T11:59:00.000Z",
 		});
 		await update({ laneDispatch: { state: "ready" } });
@@ -306,13 +300,13 @@ describe("approval freshness through lane planning", () => {
 	});
 
 	it("preserves an approval issued between two planning updates", async () => {
-		const { update, admit, propose, approveProposal } = fixture({
+		const { update, admit, propose, approveProposal } = await fixture({
 			approve: false,
 		});
 		const held = await update({ laneDispatch: { state: "held" } });
 		const reviewedAt = "2026-11-16T10:00:00.000Z";
-		propose("second", held.version, LATER, reviewedAt);
-		approveProposal("second", reviewedAt);
+		await propose("second", held.version, LATER, reviewedAt);
+		await approveProposal("second", reviewedAt);
 		await update({ laneDispatch: { state: "ready" } });
 		expect((await admit()).decision).toBe("admitted");
 	});
@@ -320,17 +314,49 @@ describe("approval freshness through lane planning", () => {
 	it.each([undefined, 2])(
 		"a planning writer losing its CAS cannot certify a peer's version (expected %s)",
 		async (expectedWorkItemVersion) => {
-			const { sqlite, update, admit, race } = fixture();
-			// With the revision unchanged, a stray receipt would make the peer's
-			// unreviewed version eligible for the original approval.
-			race.beforeBatch = () =>
-				sqlite.exec(
-					`UPDATE work_items SET acceptance_contract='{"version":1,"doneLooksLike":"Peer widened scope"}',version=2`,
+			const { db, engine, url, update, admit } = await fixture();
+			const peer = await createPostgresSessionStore(url);
+			const batch = db.batch.bind(db);
+			// A stray receipt would make the peer's unreviewed version eligible.
+			vi.spyOn(db, "batch").mockImplementationOnce(async (statements) => {
+				await peer.engine.query(
+					"UPDATE work_items SET acceptance_contract=$1,version=2 WHERE id=$2",
+					[{ version: 1, doneLooksLike: "Peer widened scope" }, ITEM],
 				);
-			await expect(
-				update({ laneDispatch: { state: "ready" }, expectedWorkItemVersion }),
-			).rejects.toThrow();
-			expect((await admit()).rejectionCode).toBe("approval_blocked");
+				return batch(statements);
+			});
+			try {
+				await expect(
+					update({ laneDispatch: { state: "ready" }, expectedWorkItemVersion }),
+				).rejects.toMatchObject({ code: "NOT_READY" });
+				expect(
+					(
+						await engine.query(
+							"SELECT version::int, acceptance_contract FROM work_items WHERE org_id=$1 AND id=$2",
+							[ORG, ITEM],
+						)
+					).rows,
+				).toEqual([
+					{
+						version: 2,
+						acceptance_contract: {
+							version: 1,
+							doneLooksLike: "Peer widened scope",
+						},
+					},
+				]);
+				expect(
+					(
+						await engine.query(
+							"SELECT id FROM work_events WHERE org_id=$1 AND work_item_id=$2 AND event_type='work.specification_updated'",
+							[ORG, ITEM],
+						)
+					).rows,
+				).toEqual([]);
+				expect((await admit()).rejectionCode).toBe("approval_blocked");
+			} finally {
+				await peer.close();
+			}
 		},
 	);
 });
