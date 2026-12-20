@@ -1,10 +1,9 @@
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { coreTable } from "../core-store/client";
 import { jsonRead } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import { organizations as d1Organizations } from "../schema/organizations";
 import { osCollaborationProposals as d1OsCollaborationProposals } from "../schema/os-collaboration-proposals";
-import { osGadgetExecutions as d1OsGadgetExecutions } from "../schema/os-gadget-executions";
 import { osGadgets as d1OsGadgets } from "../schema/os-gadgets";
 import {
 	osWorkspaces as d1OsWorkspaces,
@@ -13,15 +12,12 @@ import {
 import {
 	osReviewBatches as d1OsReviewBatches,
 	osShareLinks as d1OsShareLinks,
-	osShareSkillReadGrants as d1OsShareSkillReadGrants,
 } from "../schema/os-shares";
 import { projects as d1Projects } from "../schema/projects";
 import { providerInstallations as d1ProviderInstallations } from "../schema/provider-installations";
 import { workspaceOutputIndex as d1WorkspaceOutputIndex } from "../schema/workspace-feed";
-import {
-	countLabel,
-	LIVE_EXECUTION_STATES,
-} from "../utils/row-dependent-helpers";
+import { countLabel } from "../utils/row-dependent-helpers";
+import { loadGadgetDependentCounts } from "./gadget-dependent-counts";
 import type { RowDependent } from "./row-dependents";
 
 export async function listOutputDependents(
@@ -320,47 +316,10 @@ export async function listGadgetDependents(
 	gadgetId: string,
 	readGrantCount?: number,
 ): Promise<RowDependent[]> {
-	const osCollaborationProposals = coreTable(db, d1OsCollaborationProposals);
-	const osShareLinks = coreTable(db, d1OsShareLinks);
-	const osShareSkillReadGrants = coreTable(db, d1OsShareSkillReadGrants);
-	const osGadgetExecutions = coreTable(db, d1OsGadgetExecutions);
-	const [openProposals, shares, liveExecutions] = await db.batch([
-		db
-			.select({ count: sql<number>`count(*)`.mapWith(Number) })
-			.from(osCollaborationProposals)
-			.where(
-				and(
-					eq(osCollaborationProposals.organizationId, orgId),
-					eq(osCollaborationProposals.documentType, "gadget"),
-					eq(osCollaborationProposals.documentId, gadgetId),
-					eq(osCollaborationProposals.status, "open"),
-				),
-			),
-		db
-			.select({ count: sql<number>`count(*)`.mapWith(Number) })
-			.from(osShareLinks)
-			.where(
-				and(
-					eq(osShareLinks.organizationId, orgId),
-					eq(osShareLinks.resourceType, "gadget"),
-					eq(osShareLinks.resourceId, gadgetId),
-					isNull(osShareLinks.revokedAt),
-				),
-			),
-		db
-			.select({ count: sql<number>`count(*)`.mapWith(Number) })
-			.from(osGadgetExecutions)
-			.where(
-				and(
-					eq(osGadgetExecutions.organizationId, orgId),
-					eq(osGadgetExecutions.gadgetId, gadgetId),
-					inArray(osGadgetExecutions.status, [...LIVE_EXECUTION_STATES]),
-				),
-			),
-	]);
+	const { proposalCount, shareCount, grants, executions } =
+		await loadGadgetDependentCounts(db, orgId, gadgetId, readGrantCount);
 
 	const dependents: RowDependent[] = [];
-	const proposalCount = openProposals[0]?.count ?? 0;
 	if (proposalCount > 0)
 		dependents.push({
 			key: "proposals:open",
@@ -369,7 +328,6 @@ export async function listGadgetDependents(
 			lastSeenAt: null,
 			blocksArchive: true,
 		});
-	const shareCount = shares[0]?.count ?? 0;
 	if (shareCount > 0)
 		dependents.push({
 			key: "shares:active",
@@ -378,21 +336,6 @@ export async function listGadgetDependents(
 			lastSeenAt: null,
 			blocksArchive: true,
 		});
-	const grants =
-		readGrantCount ??
-		(
-			await db
-				.select({ count: sql<number>`count(*)`.mapWith(Number) })
-				.from(osShareSkillReadGrants)
-				.where(
-					and(
-						eq(osShareSkillReadGrants.organizationId, orgId),
-						eq(osShareSkillReadGrants.gadgetId, gadgetId),
-						isNull(osShareSkillReadGrants.revokedAt),
-					),
-				)
-		)[0]?.count ??
-		0;
 	if (grants > 0)
 		dependents.push({
 			key: "grants:skill-read",
@@ -401,7 +344,6 @@ export async function listGadgetDependents(
 			lastSeenAt: null,
 			blocksArchive: true,
 		});
-	const executions = liveExecutions[0]?.count ?? 0;
 	if (executions > 0)
 		dependents.push({
 			key: "executions:live",

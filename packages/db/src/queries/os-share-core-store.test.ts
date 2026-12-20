@@ -35,6 +35,7 @@ import {
 	setOsShareSkillReadGrants,
 	updateOsShareLinkSettings,
 } from "./os-shares";
+import { listGadgetDependents } from "./output-workspace-dependents";
 import { loadOsWorkspacePermissionRows } from "./os-collaborators/permission-graph";
 import {
 	listTedixPeople,
@@ -436,6 +437,20 @@ for (const store of ["d1", "postgres"] as const) {
 			expect(rows.find((row) => row.slot === "slot-0")?.resourceId).toBe(
 				"replacement",
 			);
+			const grantDependent = expect.objectContaining({
+				key: "grants:skill-read",
+				label: "Has 30 skill read grants for shared links",
+				blocksArchive: true,
+			});
+			expect(await listGadgetDependents(db, "org", "gadget")).toContainEqual(
+				grantDependent,
+			);
+			expect(
+				await listGadgetDependents(db, "org", "gadget", 0),
+			).not.toContainEqual(
+				expect.objectContaining({ key: "grants:skill-read" }),
+			);
+			expect(await listGadgetDependents(db, "other", "gadget")).toEqual([]);
 			await setOsShareSkillReadGrants(db, scope, []);
 			expect(
 				(await readGrants()).filter((row) => row.revokedAt === null),
