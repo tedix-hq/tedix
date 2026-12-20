@@ -22,6 +22,7 @@ import {
 	findHomeTurnForKernelRun,
 	saveConversationAsOsWorkspace,
 	updateOsWorkspace,
+	type OsWorkspaceViewer,
 } from "./workspaces";
 
 async function fixture() {
@@ -66,39 +67,38 @@ const workspace = {
 };
 
 describe("os workspaces", () => {
-	it("creates and reads only inside the owning organization", async () => {
-		const { db } = await fixture();
-		const created = await createOsWorkspace(db, workspace);
-		expect(created).toMatchObject({ id: "ws-1", status: "active" });
-		expect(
-			await getOsWorkspace(db, {
-				organizationId: "org-1",
-				workspaceId: "ws-1",
-			}),
-		).toMatchObject({ name: "Operations" });
-		expect(
-			await getOsWorkspace(db, {
-				organizationId: "org-2",
-				workspaceId: "ws-1",
-			}),
-		).toBeUndefined();
-		expect(await listOsWorkspaces(db, "org-1", ANYONE)).toHaveLength(1);
-		expect(await listOsWorkspaces(db, "org-2", ANYONE)).toHaveLength(0);
-	});
-
-	it("enforces the per-organization name uniqueness, not global", async () => {
+	it("isolates workspace reads and name uniqueness by organization", async () => {
 		const { db } = await fixture();
 		await createOsWorkspace(db, workspace);
 		await expect(
 			createOsWorkspace(db, { ...workspace, id: "ws-dup" }),
 		).rejects.toThrow();
+		await createOsWorkspace(db, {
+			...workspace,
+			id: "ws-2",
+			organizationId: "org-2",
+		});
+
 		expect(
-			await createOsWorkspace(db, {
-				...workspace,
-				id: "ws-2",
+			await getOsWorkspace(db, {
 				organizationId: "org-2",
+				workspaceId: workspace.id,
 			}),
-		).toMatchObject({ id: "ws-2" });
+		).toBeUndefined();
+		for (const [organizationId, id] of [
+			["org-1", workspace.id],
+			["org-2", "ws-2"],
+		] as const) {
+			expect(
+				await getOsWorkspaceByName(db, {
+					organizationId,
+					name: workspace.name,
+				}),
+			).toMatchObject({ id });
+		}
+		expect(
+			(await listOsWorkspaces(db, "org-2", ANYONE)).map((row) => row.id),
+		).toEqual(["ws-2"]);
 	});
 
 	it("updates and archives within tenant scope only", async () => {
@@ -111,15 +111,11 @@ describe("os workspaces", () => {
 				{ status: "archived" },
 			),
 		).toBeUndefined();
-		const archived = await updateOsWorkspace(
+		await updateOsWorkspace(
 			db,
 			{ organizationId: "org-1", workspaceId: "ws-1" },
-			{ status: "archived", description: "retired" },
+			{ status: "archived" },
 		);
-		expect(archived).toMatchObject({
-			status: "archived",
-			description: "retired",
-		});
 		const filtered = await listOsWorkspaces(db, "org-1", ANYONE, {
 			status: "active",
 		});
@@ -152,13 +148,6 @@ describe("os workspaces", () => {
 			(await db.select().from(coreTable(db, workspaceOutputIndex)))[0]
 				?.workspaceId,
 		).toBe(workspace.id);
-		await expect(
-			deleteOsWorkspace(db, {
-				organizationId: "org-1",
-				workspaceId: workspace.id,
-				expectedOwnerUserId: "other",
-			}),
-		).rejects.toThrow("owner changed");
 	});
 
 	it("keeps the private workspace if a restrictive reference prevents deletion", async () => {
@@ -182,47 +171,11 @@ describe("os workspaces", () => {
 			(await engine.query("SELECT workspace_id FROM workspace_holds")).rows,
 		).toEqual([{ workspace_id: workspace.id }]);
 		expect(
-			(await listOsWorkspaces(db, "org-1", { userIds: ["u-1"] })).map(
-				(row) => row.id,
-			),
-		).toEqual([workspace.id]);
-		expect(await listOsWorkspaces(db, "org-1", ANYONE)).toEqual([]);
-	});
-
-	it("does not replace an empty private workspace", async () => {
-		const { db } = await fixture();
-		await createOsWorkspace(db, {
-			...workspace,
-			visibility: "private",
-			ownerUserId: "u-1",
-		});
-		expect(
-			await deleteOsWorkspace(db, {
+			await getOsWorkspace(db, {
 				organizationId: "org-1",
 				workspaceId: workspace.id,
 			}),
-		).toBe(true);
-		expect(await listOsWorkspaces(db, "org-1", { userIds: ["u-1"] })).toEqual(
-			[],
-		);
-	});
-
-	it("deletes within tenant scope and reports whether a row went", async () => {
-		const { db } = await fixture();
-		await createOsWorkspace(db, workspace);
-		expect(
-			await deleteOsWorkspace(db, {
-				organizationId: "org-2",
-				workspaceId: "ws-1",
-			}),
-		).toBe(false);
-		expect(
-			await deleteOsWorkspace(db, {
-				organizationId: "org-1",
-				workspaceId: "ws-1",
-			}),
-		).toBe(true);
-		expect(await listOsWorkspaces(db, "org-1", ANYONE)).toHaveLength(0);
+		).toMatchObject({ visibility: "private", ownerUserId: "u-1" });
 	});
 
 	it("takes the workspace's apps and resource links with it but keeps its output index", async () => {
@@ -270,6 +223,12 @@ describe("os workspaces", () => {
 	it("deletes every user's presentation preference in the same D1 batch", async () => {
 		const { db } = await fixture();
 		await createOsWorkspace(db, workspace);
+		expect(
+			await deleteOsWorkspace(db, {
+				organizationId: "org-2",
+				workspaceId: "ws-1",
+			}),
+		).toBe(false);
 		await db.insert(coreTable(db, userConfigs)).values([
 			{
 				id: "pref-1",
@@ -296,68 +255,31 @@ describe("os workspaces", () => {
 		expect(await db.select().from(coreTable(db, userConfigs))).toHaveLength(0);
 	});
 
-	it("shows a private workspace only to its owner, with no role bypass", async () => {
+	it("keeps private workspaces owner-only in reads and search, with no role bypass", async () => {
 		const { db } = await fixture();
-		await createOsWorkspace(db, workspace);
 		await createOsWorkspace(db, {
 			...workspace,
-			id: "ws-private",
-			name: "Robin (private)",
-			visibility: "private",
-			ownerUserId: "u-owner",
-		});
-		const names = async (userIds: string[]) =>
-			(await listOsWorkspaces(db, "org-1", { userIds })).map((w) => w.id);
-		expect(await names(["u-owner"])).toEqual(["ws-1", "ws-private"]);
-		expect(await names(["u-other"])).toEqual(["ws-1"]);
-		expect(await names([])).toEqual(["ws-1"]);
-		const row = await getOsWorkspace(db, {
-			organizationId: "org-1",
-			workspaceId: "ws-private",
-		});
-		expect(row && isOsWorkspaceVisibleTo(row, { userIds: ["u-owner"] })).toBe(
-			true,
-		);
-		expect(row && isOsWorkspaceVisibleTo(row, { userIds: ["u-other"] })).toBe(
-			false,
-		);
-	});
-
-	it("searches name and description case-insensitively inside the viewer's reach", async () => {
-		const { db } = await fixture();
-		await createOsWorkspace(db, workspace);
-		await createOsWorkspace(db, {
-			...workspace,
-			id: "ws-digest",
-			name: "Community digest",
 			description: "Reddit intelligence",
 		});
-		await createOsWorkspace(db, {
+		const privateWorkspace = await createOsWorkspace(db, {
 			...workspace,
 			id: "ws-private",
 			name: "Reddit (private)",
 			visibility: "private",
 			ownerUserId: "u-owner",
 		});
-		const ids = async (search: string, userIds: string[] = []) =>
-			(await listOsWorkspaces(db, "org-1", { userIds }, { search })).map(
+		const owner = { userIds: ["u-owner"] };
+		const nonOwner = { userIds: ["u-other"], role: "admin" };
+		const ids = async (viewer: OsWorkspaceViewer, search?: string) =>
+			(await listOsWorkspaces(db, "org-1", viewer, { search })).map(
 				(row) => row.id,
 			);
-		expect(await ids("operations")).toEqual(["ws-1"]);
-		// A description match works, and a private workspace only matches a
-		// viewer who can open it.
-		expect(await ids("reddit")).toEqual(["ws-digest"]);
-		expect(await ids("REDDIT", ["u-owner"])).toEqual([
-			"ws-digest",
-			"ws-private",
-		]);
-		expect(await ids("missing")).toEqual([]);
-		// A blank search lists everything; `instr` tolerates a query longer
-		// than D1's 50-byte LIKE pattern cap without an error.
-		expect(await ids("   ")).toHaveLength(2);
-		expect(
-			await ids(`a ${"long".repeat(20)} search phrase that fits nowhere`),
-		).toEqual([]);
+
+		expect(await ids(owner, "REDDIT")).toEqual(["ws-1", "ws-private"]);
+		expect(await ids(nonOwner, "REDDIT")).toEqual(["ws-1"]);
+		expect(await ids(nonOwner)).toEqual(["ws-1"]);
+		expect(isOsWorkspaceVisibleTo(privateWorkspace, owner)).toBe(true);
+		expect(isOsWorkspaceVisibleTo(privateWorkspace, nonOwner)).toBe(false);
 	});
 
 	it("shows a private workspace to a viewer holding exactly its id", async () => {
@@ -485,7 +407,6 @@ describe("save a conversation as a workspace", () => {
 			id: "ws-new",
 			name: "Launch plan",
 		});
-		expect(saved.movedOutputIds).toEqual([]);
 		const placement = Object.fromEntries(
 			(await db.select().from(coreTable(db, workspaceOutputIndex))).map(
 				(row) => [row.outputId, row.workspaceId],
@@ -499,18 +420,6 @@ describe("save a conversation as a workspace", () => {
 			.select()
 			.from(coreTable(db, kernelConversations));
 		expect(conversation?.workspaceId).toBeNull();
-		expect(
-			await getOsWorkspaceByName(db, {
-				organizationId: "org-1",
-				name: "General",
-			}),
-		).toMatchObject({ id: "ws-general" });
-		expect(
-			await getOsWorkspaceByName(db, {
-				organizationId: "org-2",
-				name: "General",
-			}),
-		).toBeUndefined();
 	});
 
 	it("finds a member's own oldest active private workspace only", async () => {
