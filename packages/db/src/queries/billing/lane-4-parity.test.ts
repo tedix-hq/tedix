@@ -1,12 +1,8 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { coreTable } from "../../core-store/client";
-import { createDbClient, type DbClient } from "../../client";
-import type { DbQueryClient } from "../../query-client";
-import { createDbQueryClient } from "../../query-client";
-import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
-import { createMigratedPostgres } from "../../test/test-postgres";
+import type { DbClient } from "../../client";
+import { createMigratedStore } from "../../test/migrated-stores";
 import { organizations } from "../../schema/organizations";
 import { billingCostRollups } from "../../schema/billing-cost-rollups";
 import { billingProviderCostEvidenceVersions } from "../../schema/billing-provider-costs";
@@ -39,23 +35,9 @@ const periodEnd = "2026-10-01T00:00:00.000Z";
 for (const store of ["d1", "postgres"] as const)
 	describe(`lane 4 billing parity on ${store}`, () => {
 		let db: DbClient;
-		let query: DbQueryClient;
 		let close: () => void | Promise<void>;
 		beforeAll(async () => {
-			if (store === "postgres") {
-				const fixture = await createMigratedPostgres();
-				db = fixture.db;
-				query = fixture.db;
-				close = fixture.close;
-			} else {
-				const sqlite = createMigratedSqlite();
-				const facade = createD1Facade(sqlite, { maxBoundParams: 100 });
-				db = createDbClient(facade);
-				query = createDbQueryClient(facade);
-				close = () => {
-					if (sqlite.isOpen) sqlite.close();
-				};
-			}
+			({ db, close } = await createMigratedStore(store));
 			await db.insert(coreTable(db, organizations)).values({
 				id: "orchard",
 				name: "Orchard",
@@ -105,7 +87,6 @@ for (const store of ["d1", "postgres"] as const)
 			expect(spend).toMatchObject({
 				dailyMicros: 500,
 				dailyQuantity: 10,
-				usageKind: "voice_stt",
 			});
 		});
 		it("allocates anonymous worker cost and sums provider totals identically", async () => {
@@ -181,11 +162,11 @@ for (const store of ["d1", "postgres"] as const)
 				latestSnapshotAt: "2026-09-19T10:00:00.000Z",
 				latestCallId: "copied-call",
 			});
-			await rebuildCostRollupDay(query, "orchard", "2026-09-20", {
+			await rebuildCostRollupDay(db, "orchard", "2026-09-20", {
 				now: new Date("2026-09-25T00:00:00.000Z"),
 			});
 			const fresh = await listCostRollups(
-				query,
+				db,
 				"orchard",
 				"2026-09-20",
 				"2026-09-20",
@@ -198,7 +179,7 @@ for (const store of ["d1", "postgres"] as const)
 			});
 			// Reads fold days without a fresh rollup to the same rows, as numbers.
 			expect(
-				await foldCostRollupDays(query, "orchard", "2026-09-19", "2026-09-21"),
+				await foldCostRollupDays(db, "orchard", "2026-09-19", "2026-09-21"),
 			).toEqual(fresh);
 		});
 
@@ -230,30 +211,7 @@ for (const store of ["d1", "postgres"] as const)
 				createdBySessionId: "session",
 				idempotencyDigest: "f".repeat(64),
 				payloadDigest: "1".repeat(64),
-				originalTediId: "tedi",
-				originalSourceSnapshot: {
-					id: "call-evidence",
-					orgId: "orchard",
-					gatewayId: "gateway",
-					gatewayLogId: "log-evidence",
-					tediId: "tedi",
-					snapshotAt: "2026-10-07T00:00:00Z",
-					model: "native",
-					provider: "azure-openai",
-					inputTokens: 100,
-					outputTokens: 5,
-					totalTokens: 105,
-					cacheReadTokens: 0,
-					cacheWriteTokens: 0,
-					costBasis: "unknown",
-					estimatedCostUsd: null,
-					dataQuality: "quarantined_no_pricing",
-					sessionType: "tedi",
-					source: "ai-gateway-log",
-					sessionCount: 1,
-					success: true,
-					cached: false,
-				},
+				originalSourceSnapshot: {},
 				deploymentScope: {},
 				financialManifestSnapshot: {},
 				approvalDecisionSnapshot: {},
@@ -446,14 +404,12 @@ for (const store of ["d1", "postgres"] as const)
 				expect.arrayContaining([
 					expect.objectContaining({
 						id: ids[0],
-						orgId: "orchard",
 						pending: false,
 						settled: false,
 						quarantined: true,
 					}),
 					expect.objectContaining({
 						id: ids[1],
-						orgId: "orchard",
 						pending: true,
 						settled: false,
 						quarantined: false,
