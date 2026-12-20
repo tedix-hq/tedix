@@ -20,6 +20,11 @@ import {
 } from "./context-app-capabilities";
 import { readContextHistory } from "./context-history";
 import {
+	asksAboutConversations,
+	asksPersonalRecall,
+	WORK_ITEMS_LIMIT,
+} from "./context-intent";
+import {
 	readMessageFacts,
 	readRecentPeopleFacts,
 	readStaticFacts,
@@ -44,6 +49,12 @@ import {
 } from "./tedi-capabilities";
 import { isKernelVisibleTedi } from "./tedi-availability";
 
+export {
+	asksAboutConversations,
+	asksPersonalRecall,
+	kernelContextWorkItems,
+} from "./context-intent";
+
 /**
  * Whether the kernel surfaces per-tedi selection priors into the roster.
  * Default on: the `SELECTION_PRIOR_MIN_SAMPLE` floor keeps it inert until ledger
@@ -59,9 +70,6 @@ function selectionPriorsEnabled(): boolean {
 	return !(v === "off" || v === "false" || v === "0" || v === "no");
 }
 
-const WORK_ITEMS_LIMIT = 40;
-// Terminal states are excluded so Home only sees live work.
-const ACTIVE_WORK_ITEM_STATUSES = new Set(["proposed", "accepted"]);
 const RATIONALE_LIMIT = 15;
 // Query-scoped retrieval pool: read a wider candidate set, rank by relevance to
 // the operator message, and fill the same bounded render slots. The prompt
@@ -71,53 +79,6 @@ const WORKFLOW_CATALOG_POOL = 120;
 
 /** Recent conversations rendered when the operator asks about them. */
 const RECENT_CONVERSATIONS_LIMIT = 40;
-const CONVERSATION_LIST_REQUEST_RE =
-	/\b(?:conversations|chats|threads|chat history|my (?:conversation|chat|thread))\b/i;
-
-export function kernelContextWorkItems(
-	rows: Awaited<ReturnType<typeof listWorkItems>>,
-): KernelContext["workItems"] {
-	return rows
-		.filter((item) => ACTIVE_WORK_ITEM_STATUSES.has(item.disposition))
-		.slice(0, WORK_ITEMS_LIMIT)
-		.map((item) => ({
-			id: item.id,
-			title: item.title,
-			status: item.disposition,
-			updatedAt: item.updatedAt,
-		}));
-}
-
-/** Whether this message asks about the operator's conversations as a set. */
-export function asksAboutConversations(message: string | undefined): boolean {
-	return Boolean(message && CONVERSATION_LIST_REQUEST_RE.test(message));
-}
-
-/**
- * Chooses which of the person's own records Home reads before answering
- * (saved day, calendar, recent people, conversations, open requests). It
- * never changes the route, the tedi list or the reply.
- */
-export function asksPersonalRecall(
-	message: string | undefined,
-	memberName?: string | null,
-): boolean {
-	if (
-		!message ||
-		!/\b(commit(?:ments?|ted|s)?|promis(?:e|ed|es)|meet(?:ings?)?|met|people|follow[ -]?ups?|priorities|schedule|calendar|week|days?)\b/i.test(
-			message,
-		)
-	)
-		return false;
-	return (
-		/\b(I|my|me|mine)\b/i.test(message) ||
-		Boolean(
-			memberName &&
-			memberName.trim().length >= 2 &&
-			message.toLowerCase().includes(memberName.trim().toLowerCase()),
-		)
-	);
-}
 
 export async function readHomeContextInputs(
 	db: DbClient,
