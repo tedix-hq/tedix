@@ -61,6 +61,24 @@ const IMAGE_TRANSFORM_FORMAT_MIME: Record<
 	png: "image/png",
 };
 
+// AVIF input requires Enterprise Images. The isolate can serve the original.
+const IMAGE_TRANSFORM_INPUT_TYPES = new Set([
+	"image/png",
+	"image/jpeg",
+	"image/gif",
+	"image/webp",
+	"image/heic",
+	"image/tiff",
+]);
+
+// Cloudflare Images error codes for non-image, oversized, unsupported, or invalid input.
+const IMAGE_SOURCE_ERROR_CODES = new Set([9412, 9413, 9520, 9523]);
+
+async function cancelUnusedBody(body: ReadableStream | null): Promise<void> {
+	// A locked stream is still owned by its consumer. An errored stream is already closed to reads.
+	if (body && !body.locked) await body.cancel().catch(() => {});
+}
+
 async function fetchTenantR2ObjectStream(
 	accountId: string,
 	r2Token: string,
@@ -76,7 +94,10 @@ async function fetchTenantR2ObjectStream(
 		`${CF_API}/accounts/${accountId}/r2/buckets/${bucketName}/objects/${encodeURIComponent(key)}`,
 		{ headers: r2RestHeaders(r2Token, jurisdiction) },
 	);
-	if (res.status === 404) return null;
+	if (!res.ok) {
+		await cancelUnusedBody(res.body);
+		if (res.status === 404) return null;
+	}
 	if (!res.ok || !res.body) {
 		throw new Error(`R2 get failed for image transform: ${res.status}`);
 	}
@@ -113,6 +134,7 @@ export async function imageTransformResponse(
 	const parsed = parseTransformParams(url.searchParams);
 	if (!parsed.ok) return null;
 
+	let sourceBody: ReadableStream<Uint8Array> | null = null;
 	try {
 		const source = await fetchTenantR2ObjectStream(
 			accountId,
@@ -122,12 +144,16 @@ export async function imageTransformResponse(
 			key,
 		);
 		if (!source) return new Response("Not Found", { status: 404 });
-		if (!(await validateImageSourceRevision(source, expectedSourceEtag)))
+		sourceBody = source.body;
+		const [contentType = ""] = source.contentType.split(";", 1);
+		if (!IMAGE_TRANSFORM_INPUT_TYPES.has(contentType.trim().toLowerCase()))
 			return null;
-		if (!source.contentType.startsWith("image/")) {
-			await source.body.cancel();
+		if (
+			!(await validateImageSourceRevision(source, expectedSourceEtag).catch(
+				() => false,
+			))
+		)
 			return null;
-		}
 
 		const { width, height, format, quality } = parsed.options;
 		const outputMime = IMAGE_TRANSFORM_FORMAT_MIME[format] ?? "image/webp";
@@ -142,9 +168,12 @@ export async function imageTransformResponse(
 			.transform(transform)
 			.output(output);
 		const response = result.response();
-		if (!response.body) return null;
+		if (!response.ok || !response.body) {
+			await cancelUnusedBody(response.body);
+			return null;
+		}
 
-		return new Response(response.body, {
+		const transformed = new Response(response.body, {
 			status: 200,
 			headers: {
 				"Content-Type": response.headers.get("Content-Type") ?? outputMime,
@@ -153,11 +182,22 @@ export async function imageTransformResponse(
 				"X-Tedix-Image-Transform": "images",
 			},
 		});
+		sourceBody = null;
+		return transformed;
 	} catch (error) {
+		if (
+			error instanceof Error &&
+			"code" in error &&
+			typeof error.code === "number" &&
+			IMAGE_SOURCE_ERROR_CODES.has(error.code)
+		)
+			return null;
 		console.error(
 			`[cms-runtime] parent-level image transform failed for ${org.slug}, falling through to isolate:`,
 			error,
 		);
 		return null;
+	} finally {
+		await cancelUnusedBody(sourceBody);
 	}
 }
