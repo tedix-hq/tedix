@@ -1,0 +1,111 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "dc6c7156-0313-4ece-8ded-d8b4dc713377",
+	"prevIds": ["61f2b0d1-ba86-493e-aee3-72223ac6a6c8"],
+	"footprints": [
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "work_interaction_reply_drafts"],
+			"writes": [
+				"s|ck|public.work_interaction_reply_drafts.chk_work_interaction_reply_draft_body",
+				"n|ck|public.work_interaction_reply_drafts.chk_work_interaction_reply_draft_body",
+				"e|ck|public.work_interaction_reply_drafts.chk_work_interaction_reply_draft_body",
+				"n|con|public.work_interaction_reply_drafts.chk_work_interaction_reply_draft_body"
+			],
+			"reads": [
+				"n|tbl|public.work_interaction_reply_drafts",
+				"n|sch|public",
+				"n|col|public.work_interaction_reply_drafts.body"
+			]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "work_interaction_reply_drafts"],
+			"writes": [
+				"s|ck|public.work_interaction_reply_drafts.chk_work_interaction_reply_draft_rationale",
+				"n|ck|public.work_interaction_reply_drafts.chk_work_interaction_reply_draft_rationale",
+				"e|ck|public.work_interaction_reply_drafts.chk_work_interaction_reply_draft_rationale",
+				"n|con|public.work_interaction_reply_drafts.chk_work_interaction_reply_draft_rationale"
+			],
+			"reads": [
+				"n|tbl|public.work_interaction_reply_drafts",
+				"n|sch|public",
+				"n|col|public.work_interaction_reply_drafts.rationale"
+			]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "work_interaction_reply_drafts"],
+			"writes": [
+				"s|ck|public.work_interaction_reply_drafts.chk_work_interaction_reply_draft_turn_type",
+				"n|ck|public.work_interaction_reply_drafts.chk_work_interaction_reply_draft_turn_type",
+				"e|ck|public.work_interaction_reply_drafts.chk_work_interaction_reply_draft_turn_type",
+				"n|con|public.work_interaction_reply_drafts.chk_work_interaction_reply_draft_turn_type"
+			],
+			"reads": [
+				"n|tbl|public.work_interaction_reply_drafts",
+				"n|sch|public",
+				"n|col|public.work_interaction_reply_drafts.turn_type"
+			]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "work_interaction_reply_drafts"],
+			"writes": [
+				"s|ck|public.work_interaction_reply_drafts.chk_work_interaction_reply_draft_delivery",
+				"n|ck|public.work_interaction_reply_drafts.chk_work_interaction_reply_draft_delivery",
+				"e|ck|public.work_interaction_reply_drafts.chk_work_interaction_reply_draft_delivery",
+				"n|con|public.work_interaction_reply_drafts.chk_work_interaction_reply_draft_delivery"
+			],
+			"reads": [
+				"n|tbl|public.work_interaction_reply_drafts",
+				"n|sch|public",
+				"n|col|public.work_interaction_reply_drafts.delivery"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_interaction_reply_drafts",
+				"name": "chk_work_interaction_reply_draft_body",
+				"value": "length(\"body\") BETWEEN 1 AND 6000",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_interaction_reply_drafts",
+				"name": "chk_work_interaction_reply_draft_rationale",
+				"value": "length(\"rationale\") BETWEEN 1 AND 2000",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_interaction_reply_drafts",
+				"name": "chk_work_interaction_reply_draft_turn_type",
+				"value": "\"turn_type\" IS NULL OR length(\"turn_type\") BETWEEN 1 AND 64",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_interaction_reply_drafts",
+				"name": "chk_work_interaction_reply_draft_delivery",
+				"value": "\"delivery\" IN ('review','auto')",
+				"entityType": "checks"
+			}
+		}
+	]
+}

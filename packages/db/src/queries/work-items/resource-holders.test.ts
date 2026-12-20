@@ -1,5 +1,11 @@
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import {
+	afterEach,
+	describe,
+	expect,
+	it,
+	onTestFinished,
+} from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { workAttempts } from "../../schema/work-attempts";
 import { workItems } from "../../schema/work-items";
@@ -8,6 +14,7 @@ import {
 	workResourceReservations,
 } from "../../schema/work-factory";
 import { createD1Facade } from "../../test/d1-facade";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { tableDdl } from "../../test/schema-ddl";
 import {
 	listActiveWorkResourceHolders,
@@ -90,6 +97,56 @@ function fixture() {
 	};
 	return { sqlite, db, pool, holder };
 }
+async function postgresFixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	const start = "2026-10-03T11:55:00.000Z";
+	await engine.exec(`
+		INSERT INTO organizations (id,name,slug) VALUES ('org-a','Org','org');
+		INSERT INTO tedis (id,organization_id,name,slug) VALUES ('worker','org-a','Worker','worker');
+	`);
+	const pool = (id: string, capacity = 1) =>
+		engine.query(
+			"INSERT INTO work_resource_pools (id,org_id,resource_key,allocation_mode,capacity,created_at) VALUES ($1,'org-a',$2,'capacity',$3,$4)",
+			[id, `file:${id}`, capacity, start],
+		);
+	const holder = async (
+		id: string,
+		{ poolId = "pool", expiresAt = FUTURE } = {},
+	) => {
+		const item = `work-${id}`;
+		const admission = `admission-${id}`;
+		const resource = `file:${poolId}`;
+		await engine.query(
+			"INSERT INTO work_items (id,org_id,title,disposition,admission_spec_revision,created_at) VALUES ($1,'org-a',$1,'accepted','test',$2)",
+			[item, start],
+		);
+		await engine.query(
+			"INSERT INTO work_resource_requirements (org_id,work_item_id,resource_key,quantity,created_at,updated_at) VALUES ('org-a',$1,$2,1,$3,$3)",
+			[item, resource, start],
+		);
+		await engine.query(
+			`INSERT INTO work_admissions
+				(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at)
+			VALUES ($1,'org-a',$2,1,'test','tedi','worker','admitted',$3,$4,$3)`,
+			[admission, item, start, expiresAt],
+		);
+		await engine.query(
+			`INSERT INTO work_resource_reservations
+				(id,org_id,admission_id,work_item_id,pool_id,pool_version,resource_key,quantity,state,reserved_at,expires_at)
+			VALUES ($1,'org-a',$2,$3,$4,1,$5,1,'active',$6,$7)`,
+			[id, admission, item, poolId, resource, start, expiresAt],
+		);
+		await engine.query(
+			`INSERT INTO work_attempts
+				(id,org_id,admission_id,work_item_id,executor_type,executor_id,attempt_number,runtime_state,started_at,heartbeat_at,expires_at)
+			VALUES ($1,'org-a',$2,$3,'tedi','worker',1,'running',$4,$4,$5)`,
+			[`attempt-${id}`, admission, item, start, expiresAt],
+		);
+	};
+	return { db, pool, holder };
+}
+
 describe("current resource holder projections", () => {
 	it("links only active unexpired same-tenant reservations to their admitted Work and session", async () => {
 		const { db, pool, holder } = fixture();
@@ -124,11 +181,12 @@ describe("current resource holder projections", () => {
 		).toEqual([]);
 	});
 	it("retains an overflow row independently for every pool", async () => {
-		const { db, pool, holder } = fixture();
-		pool("pool");
-		pool("next");
-		for (let n = 0; n < 12; n++) holder(`holder-${String(n).padStart(2, "0")}`);
-		holder("second", { poolId: "next" });
+		const { db, pool, holder } = await postgresFixture();
+		await pool("pool", 12);
+		await pool("next");
+		for (let n = 0; n < 12; n++)
+			await holder(`holder-${String(n).padStart(2, "0")}`);
+		await holder("second", { poolId: "next" });
 		const rows = await listActiveWorkResourceHolders(db, {
 			orgId: "org-a",
 			poolIds: ["pool", "next"],
@@ -138,12 +196,12 @@ describe("current resource holder projections", () => {
 		expect(rows.filter((row) => row.poolId === "next")).toHaveLength(1);
 	});
 	it("filters pressure before pagination and respects expiry and exact keys", async () => {
-		const { db, pool, holder } = fixture();
-		pool("available");
-		pool("pool");
-		pool("expired");
-		holder("valid");
-		holder("old", { poolId: "expired", expiresAt: NOW });
+		const { db, pool, holder } = await postgresFixture();
+		await pool("available");
+		await pool("pool");
+		await pool("expired");
+		await holder("valid");
+		await holder("old", { poolId: "expired", expiresAt: NOW });
 		const page = await listWorkResourcePools(db, {
 			orgId: "org-a",
 			at: NOW,

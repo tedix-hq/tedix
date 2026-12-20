@@ -241,7 +241,7 @@ describe("dispatcher health queries", () => {
 	});
 
 	it("bounds an organization's snapshots by server report time", async () => {
-		const db = createDbQueryClient(createD1Facade(seed()));
+		const { db } = await fixture();
 		const base = {
 			orgId: "busy",
 			reporterId: "fixture",

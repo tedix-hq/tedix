@@ -164,13 +164,18 @@ async function recordCiFailure(
 	if (replayed)
 		return getRepositoryObservation(db, input.orgId, replayed.workItemId);
 
+	// The range uses adjacent punctuation in byte order, as SQLite does.
+	const sourceIntentOrder =
+		coreStore(db) === "postgres"
+			? sql`${items.sourceIntentId} COLLATE "C"`
+			: items.sourceIntentId;
 	const [latest] = await db
 		.select(columns)
 		.from(items)
 		.where(
 			and(
 				org,
-				sql`${items.sourceIntentId} >= ${`${sourcePrefix}:`} AND ${items.sourceIntentId} < ${`${sourcePrefix};`}`,
+				sql`${sourceIntentOrder} >= ${`${sourcePrefix}:`} AND ${sourceIntentOrder} < ${`${sourcePrefix};`}`,
 			),
 		)
 		.orderBy(desc(items.createdAt), desc(items.id))

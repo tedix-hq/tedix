@@ -1,7 +1,18 @@
 import type { DatabaseSync } from "node:sqlite";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import {
+	beforeEach,
+	describe,
+	expect,
+	it,
+	onTestFinished,
+	vi,
+} from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
+import {
+	createMigratedPostgres,
+	createPostgresSessionStore,
+} from "../../test/test-postgres";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { sweepElapsedWorkAttempts } from "@tedix/db/queries/work-items/attempt-expiry";
 import {
@@ -105,16 +116,16 @@ function expiryEvents() {
 		.all();
 }
 
-beforeEach(() => {
-	sqlite = createMigratedSqlite({ foreignKeys: false });
-	// Seed historical leases without going through admission.
-	sqlite.exec(`DROP TRIGGER work_attempt_admission_insert_guard;
+describe("sweepElapsedWorkAttempts on D1", () => {
+	beforeEach(() => {
+		sqlite = createMigratedSqlite({ foreignKeys: false });
+		// Seed historical leases without going through admission.
+		sqlite.exec(`DROP TRIGGER work_attempt_admission_insert_guard;
 		DROP TRIGGER work_resource_reservation_insert_guard;
 		DROP TRIGGER work_budget_reservation_insert_guard;`);
-	db = createDbQueryClient(createD1Facade(sqlite));
-});
-
-describe("sweepElapsedWorkAttempts", () => {
+		db = createDbQueryClient(createD1Facade(sqlite));
+		onTestFinished(() => sqlite.close());
+	});
 	it("bounds each pass and drains only elapsed, active leases, including the exact expiry instant", async () => {
 		seedAttempt("past", PAST);
 		seedAttempt("boundary", NOW);
@@ -263,6 +274,70 @@ describe("sweepElapsedWorkAttempts", () => {
 	});
 });
 
+async function postgresFixture(metadata: Record<string, unknown> = {}) {
+	const { db, engine, url, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations (id,name,slug) VALUES ('${ORG}','Org','org');
+		INSERT INTO tedis (id,organization_id,name,slug) VALUES ('worker','${ORG}','Worker','worker');
+		INSERT INTO work_items (id,org_id,title,disposition,admission_spec_revision,created_at)
+		VALUES ('work-billable','${ORG}','Billable','accepted','test','${PAST}');
+		INSERT INTO work_admissions
+			(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at)
+		VALUES ('admission-billable','${ORG}','work-billable',1,'test','tedi','worker','admitted','2026-08-25T10:00:00.000Z','${PAST}','2026-08-25T10:00:00.000Z');
+	`);
+	await engine.query(
+		`INSERT INTO work_attempts
+			(id,admission_id,work_item_id,org_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at,expires_at,metadata)
+		VALUES ('billable','admission-billable','work-billable',$1,'tedi','worker','running',1,'2026-08-25T10:00:00.000Z','2026-08-25T10:00:00.000Z',$2,$3)`,
+		[ORG, PAST, metadata],
+	);
+	return { db, engine, url };
+}
+
+it("does not write a second Postgres expiry outcome after a peer wins the fence", async () => {
+	const { db, engine, url } = await postgresFixture();
+	const peer = await createPostgresSessionStore(url);
+	const batch = db.batch.bind(db);
+	vi.spyOn(db, "batch").mockImplementationOnce(async (statements) => {
+		await peer.engine.query(
+			"UPDATE work_attempts SET runtime_state='expired',outcome='expired',finished_at=$1,version=version+1 WHERE id='billable'",
+			[PAST],
+		);
+		return batch(statements);
+	});
+	try {
+		expect(await sweepElapsedWorkAttempts(db, { now: NOW })).toEqual({
+			observed: 1,
+			expired: 0,
+			skipped: 1,
+		});
+		expect(
+			(
+				await engine.query(
+					"SELECT finished_at,version::int FROM work_attempts WHERE id='billable'",
+				)
+			).rows,
+		).toEqual([{ finished_at: PAST, version: 2 }]);
+		expect(
+			(
+				await engine.query(
+					"SELECT attempt_id FROM work_attempt_outcomes WHERE attempt_id='billable'",
+				)
+			).rows,
+		).toEqual([]);
+		expect(
+			(
+				await engine.query(
+					"SELECT id FROM work_events WHERE event_type='attempt.expired'",
+				)
+			).rows,
+		).toEqual([]);
+	} finally {
+		await peer.close();
+	}
+});
+
 describe("expired Attempt cost", () => {
 	const sample = {
 		modelId: "bedrock-model",
@@ -275,19 +350,17 @@ describe("expired Attempt cost", () => {
 	};
 	const window = { since: "2026-08-25T10:00:00.000Z", until: NOW, limit: 10 };
 
-	beforeEach(() => {
-		seedAttempt("billable", PAST, { metadata: { runnerMetrics: sample } });
-	});
-
-	function expectPricedOutcome() {
+	async function expectPricedOutcome(
+		engine: Awaited<ReturnType<typeof postgresFixture>>["engine"],
+	) {
 		expect(
-			sqlite
-				.prepare(
-					`SELECT estimated_cost_usd, json_extract(metadata, '$.costBasis') AS cost_basis,
-			        json_extract(metadata, '$.rateVersionIds[0]') AS rate_version
-			 FROM work_attempt_outcomes WHERE attempt_id = 'billable'`,
+			(
+				await engine.query(
+					`SELECT estimated_cost_usd, metadata->>'costBasis' AS cost_basis,
+					metadata->'rateVersionIds'->>0 AS rate_version
+				FROM work_attempt_outcomes WHERE attempt_id='billable'`,
 				)
-				.get(),
+			).rows[0],
 		).toEqual({
 			estimated_cost_usd: 0.25,
 			cost_basis: "metered_rate",
@@ -296,6 +369,7 @@ describe("expired Attempt cost", () => {
 	}
 
 	it("persists the price on both the immutable Attempt and its outcome during expiry", async () => {
+		const { db, engine } = await postgresFixture({ runnerMetrics: sample });
 		await sweepElapsedWorkAttempts(db, {
 			now: NOW,
 			priceRunnerSample: async ({ metadata }) => {
@@ -304,20 +378,21 @@ describe("expired Attempt cost", () => {
 			},
 		});
 
-		const attempt = sqlite
-			.prepare(
-				"SELECT json_extract(metadata, '$.runnerMetrics') AS sample FROM work_attempts WHERE id = 'billable'",
-			)
-			.get();
-		expect(JSON.parse(String(attempt?.sample))).toEqual({
+		const {
+			rows: [attempt],
+		} = await engine.query(
+			"SELECT metadata->'runnerMetrics' AS sample FROM work_attempts WHERE id='billable'",
+		);
+		expect(attempt?.sample).toEqual({
 			...sample,
 			...price,
 		});
-		expectPricedOutcome();
+		await expectPricedOutcome(engine);
 		expect(await listUnpricedExpiredAttempts(db, window)).toEqual([]);
 	});
 
 	it("backfills an unpriced outcome and removes it from the retry list", async () => {
+		const { db, engine } = await postgresFixture({ runnerMetrics: sample });
 		await sweepElapsedWorkAttempts(db, { now: NOW });
 		expect(await listUnpricedExpiredAttempts(db, window)).toMatchObject([
 			{ id: "billable" },
@@ -328,7 +403,7 @@ describe("expired Attempt cost", () => {
 			...price,
 			costTypeSegments: null,
 		});
-		expectPricedOutcome();
+		await expectPricedOutcome(engine);
 		expect(await listUnpricedExpiredAttempts(db, window)).toEqual([]);
 	});
 });

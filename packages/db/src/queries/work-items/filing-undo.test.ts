@@ -1,8 +1,9 @@
-import type { DatabaseSync } from "node:sqlite";
-import { expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../../query-client";
-import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
+import { expect, it, onTestFinished, vi } from "vite-plus/test";
+import {
+	createMigratedPostgres,
+	createPostgresSessionStore,
+	type PostgresTestEngine,
+} from "../../test/test-postgres";
 import { detachWorkItemFromCase, linkWorkItemToCase } from "./case-items";
 import { createWorkCase } from "./case-lifecycle";
 import {
@@ -13,13 +14,23 @@ import {
 const NOW = "2026-11-16T12:00:00.000Z";
 const actor = { type: "user" as const, id: "owner" };
 
-function setup() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	const insert = sqlite.prepare(
-		"INSERT INTO work_items(id,org_id,title,disposition,created_at,project_id,work_class,objective_id,purpose_exception_expires_at,admission_spec_revision) VALUES(?,?,?,?,?,?,?,?,?,'test')",
-	);
+async function setup() {
+	const { db, engine, url, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations (id,name,slug) VALUES ('org','Org','org');
+		INSERT INTO tedis (id,organization_id,name,slug) VALUES ('t','org','Worker','worker');
+		INSERT INTO tedi_objectives (id,org_id,tedi_id,title,accountable_owner_type,accountable_owner_id,created_at)
+		VALUES ('o1','org','t','Goal','tedi','t','${NOW}');
+		INSERT INTO projects (id,org_id,key,name,objective_id,created_at) VALUES ('p1','org','P','Project','o1','${NOW}');
+	`);
+	const insert = (...params: unknown[]) =>
+		engine.query(
+			"INSERT INTO work_items(id,org_id,title,disposition,created_at,project_id,work_class,objective_id,purpose_exception_expires_at,admission_spec_revision) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'test')",
+			params,
+		);
 	// Original filings: no project and a maintenance exception; and an objective one.
-	insert.run(
+	await insert(
 		"free",
 		"org",
 		"Free",
@@ -30,7 +41,7 @@ function setup() {
 		null,
 		"2026-11-30T00:00:00.000Z",
 	);
-	insert.run(
+	await insert(
 		"obj",
 		"org",
 		"Obj",
@@ -41,7 +52,7 @@ function setup() {
 		"o1",
 		null,
 	);
-	insert.run(
+	await insert(
 		"done",
 		"org",
 		"Done",
@@ -52,19 +63,25 @@ function setup() {
 		null,
 		"2026-11-30T00:00:00.000Z",
 	);
-	return { sqlite, db: createDbQueryClient(createD1Facade(sqlite)) };
+	return { db, engine, url };
 }
 
-const row = (sqlite: DatabaseSync, id: string) =>
-	sqlite
-		.prepare(
-			"SELECT project_id,objective_id,work_class,purpose_exception_expires_at,version,admission_spec_revision FROM work_items WHERE id=?",
-		)
-		.get(id) as Record<string, unknown>;
+async function row(engine: PostgresTestEngine, id: string) {
+	const {
+		rows: [found],
+	} = await engine.query<{
+		version: number;
+		admission_spec_revision: string;
+	}>(
+		"SELECT project_id,objective_id,work_class,purpose_exception_expires_at,version::int,admission_spec_revision FROM work_items WHERE id=$1",
+		[id],
+	);
+	return found!;
+}
 
 it("restores the exact original filing, nulls included, and audits both sides", async () => {
-	const { sqlite, db } = setup();
-	const original = row(sqlite, "free");
+	const { engine, db } = await setup();
+	const original = await row(engine, "free");
 	// The cleanup: file into a project as objective Work.
 	const filed = await updateWorkItemSpecification(db, {
 		orgId: "org",
@@ -96,7 +113,7 @@ it("restores the exact original filing, nulls included, and audits both sides", 
 		purposeExceptionExpiresAt: "2026-11-30T00:00:00.000Z",
 		disposition: "accepted",
 	});
-	const after = row(sqlite, "free");
+	const after = await row(engine, "free");
 	expect({ ...after, version: 0, admission_spec_revision: 0 }).toEqual({
 		...original,
 		version: 0,
@@ -105,28 +122,28 @@ it("restores the exact original filing, nulls included, and audits both sides", 
 	expect(after.admission_spec_revision).not.toBe(
 		original.admission_spec_revision,
 	);
-	const event = sqlite
-		.prepare(
+	const event = (
+		await engine.query(
 			"SELECT payload,actor_id FROM work_events WHERE work_item_id='free' AND event_type='work.filing_restored'",
 		)
-		.get() as { payload: string; actor_id: string };
-	expect(event.actor_id).toBe("owner");
-	expect(JSON.parse(event.payload)).toMatchObject({
+	).rows[0];
+	expect(event?.actor_id).toBe("owner");
+	expect(event?.payload).toMatchObject({
 		from: { projectId: "p1", objectiveId: "o1", workClass: "objective" },
 		to: { projectId: null, objectiveId: null, workClass: "maintenance" },
 	});
 	// Earlier history is still there.
 	expect(
-		sqlite
-			.prepare(
-				"SELECT COUNT(*) AS n FROM work_events WHERE work_item_id='free'",
+		(
+			await engine.query(
+				"SELECT COUNT(*)::int AS n FROM work_events WHERE work_item_id='free'",
 			)
-			.get(),
+		).rows[0],
 	).toEqual({ n: 2 });
 });
 
 it("refuses a stale version, closed Work, and Work with a live Attempt", async () => {
-	const { sqlite, db } = setup();
+	const { engine, db } = await setup();
 	const filing = {
 		projectId: null,
 		objectiveId: null,
@@ -145,32 +162,33 @@ it("refuses a stale version, closed Work, and Work with a live Attempt", async (
 		restoreWorkItemFiling(db, {
 			...base,
 			workItemId: "done",
-			expectedWorkItemVersion: row(sqlite, "done").version as number,
+			expectedWorkItemVersion: (await row(engine, "done")).version,
 		}),
 	).rejects.toThrow(/NOT_READY/);
-	// Seed the live Attempt directly; admission is outside this suite.
-	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
-	sqlite
-		.prepare(
-			"INSERT INTO work_attempts(id,org_id,work_item_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at) VALUES('a1','org','obj','tedi','t','running',1,?,?)",
-		)
-		.run(NOW, NOW);
+	await engine.exec(`
+		INSERT INTO work_admissions
+			(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at)
+		VALUES ('admission','org','obj',1,'test','tedi','t','admitted','${NOW}','2099-01-01','${NOW}');
+		INSERT INTO work_attempts
+			(id,admission_id,org_id,work_item_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at,expires_at)
+		VALUES ('a1','admission','org','obj','tedi','t','running',1,'${NOW}','${NOW}','2099-01-01');
+	`);
 	await expect(
 		restoreWorkItemFiling(db, {
 			...base,
 			workItemId: "obj",
-			expectedWorkItemVersion: row(sqlite, "obj").version as number,
+			expectedWorkItemVersion: (await row(engine, "obj")).version,
 			updatedAt: NOW,
 		}),
 	).rejects.toThrow(/live Attempt/);
-	expect(row(sqlite, "obj")).toMatchObject({
+	expect(await row(engine, "obj")).toMatchObject({
 		project_id: "p1",
 		work_class: "objective",
 	});
 });
 
 it("detaches an epic link without touching the Work, and it can be re-attached", async () => {
-	const { sqlite, db } = setup();
+	const { engine, db } = await setup();
 	await createWorkCase(db, {
 		id: "epic",
 		orgId: "org",
@@ -198,19 +216,22 @@ it("detaches an epic link without touching the Work, and it can be re-attached",
 	});
 	expect(detached).toMatchObject({ id: "link-1", rationale: "why" });
 	expect(
-		sqlite.prepare("SELECT COUNT(*) AS n FROM work_case_items").get(),
+		(await engine.query("SELECT COUNT(*)::int AS n FROM work_case_items"))
+			.rows[0],
 	).toEqual({ n: 0 });
-	expect(sqlite.prepare("SELECT COUNT(*) AS n FROM work_items").get()).toEqual({
+	expect(
+		(await engine.query("SELECT COUNT(*)::int AS n FROM work_items")).rows[0],
+	).toEqual({
 		n: 3,
 	});
-	const events = sqlite
-		.prepare(
+	const events = (
+		await engine.query(
 			"SELECT payload FROM work_events WHERE event_type='work.case_detached'",
 		)
-		.all() as { payload: string }[];
+	).rows;
 	expect(events).toHaveLength(1);
 	const event = events[0]!;
-	expect(JSON.parse(event.payload)).toMatchObject({
+	expect(event?.payload).toMatchObject({
 		caseId: "epic",
 		rationale: "why",
 		discoveredAt: NOW,
@@ -233,12 +254,13 @@ it("detaches an epic link without touching the Work, and it can be re-attached",
 		discoveredAt: detached.discoveredAt,
 	});
 	expect(
-		sqlite.prepare("SELECT COUNT(*) AS n FROM work_case_items").get(),
+		(await engine.query("SELECT COUNT(*)::int AS n FROM work_case_items"))
+			.rows[0],
 	).toEqual({ n: 1 });
 });
 
 it("keeps the epic link and writes no event when the Work Item version moves during detach", async () => {
-	const { sqlite, db } = setup();
+	const { engine, db, url } = await setup();
 	await createWorkCase(db, {
 		id: "epic",
 		orgId: "org",
@@ -257,31 +279,36 @@ it("keeps the epic link and writes no event when the Work Item version moves dur
 		rationale: "why",
 		discoveredAt: NOW,
 	});
-	// Bump the version after the read but before the batch.
+	const peer = await createPostgresSessionStore(url);
 	const realBatch = db.batch.bind(db);
-	db.batch = ((statements: Parameters<typeof realBatch>[0]) => {
-		sqlite
-			.prepare("UPDATE work_items SET version = version + 1 WHERE id='free'")
-			.run();
+	vi.spyOn(db, "batch").mockImplementationOnce(async (statements) => {
+		await peer.engine.exec(
+			"UPDATE work_items SET version=version+1 WHERE id='free'",
+		);
 		return realBatch(statements);
-	}) as unknown as typeof db.batch;
-	await expect(
-		detachWorkItemFromCase(db, {
-			orgId: "org",
-			caseId: "epic",
-			workItemId: "free",
-			actor,
-			now: NOW,
-		}),
-	).rejects.toMatchObject({ code: "CONFLICT" });
+	});
+	try {
+		await expect(
+			detachWorkItemFromCase(db, {
+				orgId: "org",
+				caseId: "epic",
+				workItemId: "free",
+				actor,
+				now: NOW,
+			}),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+	} finally {
+		await peer.close();
+	}
 	expect(
-		sqlite.prepare("SELECT COUNT(*) AS n FROM work_case_items").get(),
+		(await engine.query("SELECT COUNT(*)::int AS n FROM work_case_items"))
+			.rows[0],
 	).toEqual({ n: 1 });
 	expect(
-		sqlite
-			.prepare(
-				"SELECT COUNT(*) AS n FROM work_events WHERE event_type='work.case_detached'",
+		(
+			await engine.query(
+				"SELECT COUNT(*)::int AS n FROM work_events WHERE event_type='work.case_detached'",
 			)
-			.get(),
+		).rows[0],
 	).toEqual({ n: 0 });
 });

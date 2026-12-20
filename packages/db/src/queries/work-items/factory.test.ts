@@ -1,4 +1,8 @@
 import { proposeWorkApproval, decideWorkApproval } from "./approvals";
+import {
+	createMigratedPostgres,
+	type PostgresTestEngine,
+} from "../../test/test-postgres";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import type { NativeStewardCloseoutFence } from "./work-item-complete";
 import type { DatabaseSync } from "node:sqlite";
@@ -32,17 +36,19 @@ const CONTRACT = JSON.stringify({
 	doneLooksLike: "Done when the named outcome is delivered",
 });
 
+const seedPrincipals = `INSERT INTO organizations(id,name,slug) VALUES ('org','Fixture','fixture');
+		INSERT INTO tedis(id,organization_id,name,slug) VALUES ('worker','org','Worker','worker'),('one','org','One','one'),('two','org','Two','two'),('nova','org','Nova','nova');
+		INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role) VALUES ('owner','org','owner','owner','owner@example.test','owner');
+		INSERT INTO external_agent_principals(id,organization_id,key,display_name,status,credential_binding_type,credential_binding_id,created_by_type,created_by_id) VALUES ('agent','org','agent','Agent','active','owner_user','owner','user','owner');
+		INSERT INTO external_agent_sessions(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,started_at,last_seen_at) VALUES ('session','org','agent','external-key','codex','1','test','test','1','explicit','${NOW}','${NOW}'),('session-id','org','agent','external-key','claude','1','test','test','1','explicit','${NOW}','${NOW}');`;
+
 function fixture(
 	workIds: readonly string[] = ["work"],
 	options?: D1FacadeOptions,
 ) {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	onTestFinished(() => sqlite.close());
-	sqlite.exec(`INSERT INTO organizations(id,name,slug) VALUES ('org','Fixture','fixture');
-		INSERT INTO tedis(id,organization_id,name,slug) VALUES ('worker','org','Worker','worker'),('one','org','One','one'),('two','org','Two','two'),('nova','org','Nova','nova');
-		INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role) VALUES ('owner','org','owner','owner','owner@example.test','owner');
-		INSERT INTO external_agent_principals(id,organization_id,key,display_name,status,credential_binding_type,credential_binding_id,created_by_type,created_by_id) VALUES ('agent','org','agent','Agent','active','owner_user','owner','user','owner');
-		INSERT INTO external_agent_sessions(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,started_at,last_seen_at) VALUES ('session','org','agent','external-key','codex','1','test','test','1','explicit','${NOW}','${NOW}'),('session-id','org','agent','external-key','claude','1','test','test','1','explicit','${NOW}','${NOW}');`);
+	sqlite.exec(seedPrincipals);
 	for (const id of workIds) seed(sqlite, id);
 	const facade = createD1Facade(sqlite, options);
 	return { sqlite, facade, db: createDbQueryClient(facade) };
@@ -124,6 +130,55 @@ function seed(sqlite: DatabaseSync, id: string, disposition = "accepted") {
 				expiry,
 				NOW,
 			);
+}
+
+async function postgresFixture(workIds: readonly string[] = ["work"]) {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(
+		"INSERT INTO users (id,email) VALUES ('owner','owner@example.test')",
+	);
+	await engine.exec(seedPrincipals);
+	await engine.exec(`
+		INSERT INTO organizations (id,name,slug) VALUES ('other','Other','other');
+		INSERT INTO tedi_objectives (id,org_id,tedi_id,title,accountable_owner_type,accountable_owner_id,created_at)
+		VALUES ('objective','org','worker','Objective','tedi','worker','${NOW}');
+	`);
+	for (const id of workIds) await seedPostgres(engine, id);
+	return { db, engine };
+}
+
+async function seedPostgres(
+	engine: PostgresTestEngine,
+	id: string,
+	disposition = "accepted",
+) {
+	await engine.exec(`INSERT INTO work_items
+		(id,org_id,title,disposition,acceptance_contract,accountable_owner_type,accountable_owner_id,created_at,accepted_at,work_class,objective_id,admission_spec_revision)
+		VALUES ('${id}','org','${id}','${disposition}','${CONTRACT}','system','test','${NOW}',${disposition === "accepted" ? `'${NOW}'` : "NULL"},'objective','objective','test-revision')`);
+	if (disposition !== "accepted") return;
+	const later = at("13:00");
+	// [key, type, id, session, expiry]; decided at 10:00 so "one" lapses by NOW.
+	for (const [key, type, executorId, session, expiry] of [
+		["worker", "tedi", "worker", null, later],
+		["one", "tedi", "one", null, at("11:00")],
+		["two", "tedi", "two", null, later],
+		["agent", "external_agent", "agent", "session", later],
+		["agent-final", "external_agent", "agent", "session-id", later],
+	] as const)
+		await engine.query(
+			`INSERT INTO work_admissions (id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,executor_session_id,external_session_key,decision,decided_at,expires_at,created_at) VALUES ($1, 'org', $2, 1, 'test-revision', $3, $4, $5, $6, 'admitted', '2026-08-20T10:00:00.000Z', $7, $8)`,
+			[
+				`admission-${id}-${key}`,
+				id,
+				type,
+				executorId,
+				session,
+				session ? "external-key" : null,
+				expiry,
+				NOW,
+			],
+		);
 }
 
 function tediAttemptInput(
@@ -290,7 +345,7 @@ describe("artifact-neutral work factory", () => {
 	});
 
 	it("fences a queued lane start after the same Work version settles", async () => {
-		const { db } = fixture();
+		const { db } = await postgresFixture();
 		const first = await startWorkItemAttempt(db, tediAttemptInput());
 		await settleTedi(db, first.attempt.id, "worker", "succeeded");
 		await expect(
@@ -364,8 +419,8 @@ describe("artifact-neutral work factory", () => {
 		},
 	);
 	it("resolves a Work Item by its org-scoped source intent", async () => {
-		const { sqlite, db } = fixture();
-		sqlite.exec("UPDATE work_items SET source_intent_id='child-run-1'");
+		const { engine, db } = await postgresFixture();
+		await engine.exec("UPDATE work_items SET source_intent_id='child-run-1'");
 		const lookup = (orgId: string) =>
 			getWorkItemBySourceIntentId(db, { orgId, sourceIntentId: "child-run-1" });
 		await expect(lookup("org")).resolves.toMatchObject({ id: "work" });
@@ -373,8 +428,10 @@ describe("artifact-neutral work factory", () => {
 	});
 
 	it("counts objective completion independently from its bounded preview", async () => {
-		const { sqlite, db } = fixture(["a", "b", "c"]);
-		sqlite.exec("UPDATE work_items SET disposition='completed' WHERE id='a'");
+		const { engine, db } = await postgresFixture(["a", "b", "c"]);
+		await engine.exec(
+			"UPDATE work_items SET disposition='completed' WHERE id='a'",
+		);
 		expect(
 			await getGoalLoopWorkItemSnapshot(db, {
 				orgId: "org",
@@ -390,8 +447,10 @@ describe("artifact-neutral work factory", () => {
 	});
 
 	it("fences evidence to the active attempt and its exact Work, and closes it at completion", async () => {
-		const { sqlite, db } = fixture();
-		sqlite.exec("UPDATE work_items SET review_policy='none' WHERE id='work'");
+		const { engine, db } = await postgresFixture();
+		await engine.exec(
+			"UPDATE work_items SET review_policy='none' WHERE id='work'",
+		);
 		const { attempt } = await startWorkItemAttempt(db, tediAttemptInput());
 		const changes = vi.fn();
 		installCoreChangeSink(changes);
@@ -535,7 +594,7 @@ describe("artifact-neutral work factory", () => {
 	});
 
 	it("bounds renewal and rejects a stale heartbeat without changing authority", async () => {
-		const { sqlite, db } = fixture();
+		const { engine, db } = await postgresFixture();
 		const { attempt } = await startWorkItemAttempt(
 			db,
 			tediAttemptInput("work", "worker", at("11:55")),
@@ -558,11 +617,12 @@ describe("artifact-neutral work factory", () => {
 			code: "STALE_ATTEMPT",
 		});
 		expect(
-			sqlite
-				.prepare(
-					"SELECT heartbeat_at AS heartbeatAt, expires_at AS expiresAt, version FROM work_attempts WHERE id=?",
+			(
+				await engine.query(
+					'SELECT heartbeat_at AS "heartbeatAt", expires_at AS "expiresAt", version::int FROM work_attempts WHERE id=$1',
+					[attempt.id],
 				)
-				.get(attempt.id),
+			).rows[0],
 		).toEqual({
 			heartbeatAt: NOW,
 			expiresAt: at("12:01"),
@@ -571,7 +631,7 @@ describe("artifact-neutral work factory", () => {
 	});
 
 	it("requires and immutably fences external session keys", async () => {
-		const { db } = fixture();
+		const { db } = await postgresFixture();
 		await expect(
 			startWorkItemAttempt(db, {
 				...agentAttemptInput("work", "admission-work-agent", "session"),
@@ -621,8 +681,8 @@ describe("artifact-neutral work factory", () => {
 	});
 
 	it("fences completion and cancellation to the version authorized by the caller", async () => {
-		const { sqlite, db } = fixture();
-		sqlite.exec("UPDATE work_items SET version=2 WHERE id='work'");
+		const { engine, db } = await postgresFixture();
+		await engine.exec("UPDATE work_items SET version=2 WHERE id='work'");
 		const caller = {
 			orgId: "org",
 			workItemId: "work",
@@ -638,14 +698,20 @@ describe("artifact-neutral work factory", () => {
 			code: "NOT_READY",
 			message: expect.stringContaining("version 2, expected 1"),
 		});
-		expect(dispositionOf(sqlite, "work")).toBe("accepted");
-		expect(countRows(sqlite, "work_events")).toBe(0);
+		expect(
+			(await engine.query("SELECT disposition FROM work_items WHERE id='work'"))
+				.rows[0]?.disposition,
+		).toBe("accepted");
+		expect(
+			(await engine.query("SELECT count(*)::int AS n FROM work_events")).rows[0]
+				?.n,
+		).toBe(0);
 	});
 
 	it("names the live Attempt when refusing cancellation and never re-admits cancelled Work", async () => {
 		// Incident 5008906a: reads said accepted and already_running while
 		// cancel said "Terminal work cannot be cancelled".
-		const { db } = fixture();
+		const { db } = await postgresFixture();
 		const started = await startWorkItemAttempt(db, tediAttemptInput());
 		const cancel = (at: string) =>
 			cancelWorkItem(db, {
@@ -671,8 +737,9 @@ describe("artifact-neutral work factory", () => {
 	});
 
 	it("fails readiness closed for unevaluated budget and resources", async () => {
-		const { sqlite, db } = fixture();
-		sqlite.exec(`INSERT INTO work_resource_requirements(org_id,work_item_id,resource_key,quantity,created_at,updated_at) VALUES('org','work','browser',1,'${NOW}','${NOW}');
+		const { engine, db } = await postgresFixture();
+		await engine.exec(`INSERT INTO work_resource_pools(id,org_id,resource_key,allocation_mode,capacity,created_at) VALUES('browser','org','browser','exclusive',1,'${NOW}');
+			INSERT INTO work_resource_requirements(org_id,work_item_id,resource_key,quantity,created_at,updated_at) VALUES('org','work','browser',1,'${NOW}','${NOW}');
 			INSERT INTO work_budget_envelopes(id,org_id,scope_type,scope_id,limit_micros,reservation_micros,currency,created_at) VALUES('budget','org','work_item','work',100,10,'USD','${NOW}')`);
 		const state = async (overrides?: Parameters<typeof readinessAt>[1]) =>
 			(await readinessAt(db, overrides)).state;
@@ -712,8 +779,8 @@ describe("artifact-neutral work factory", () => {
 	});
 
 	it("resolves the selected executor's linked capabilities for readiness", async () => {
-		const { sqlite, db } = fixture();
-		sqlite.exec(`
+		const { engine, db } = await postgresFixture();
+		await engine.exec(`
 			UPDATE work_items SET required_capabilities='["browser"]',version=2,admission_spec_revision='spec-2' WHERE id='work';
 			INSERT INTO org_capabilities(id,organization_id,name,slug,pace_layer,created_at,updated_at)
 			VALUES ('browser-id','org','Browser','browser','record','${NOW}','${NOW}');
@@ -734,9 +801,9 @@ describe("artifact-neutral work factory", () => {
 	});
 
 	it("keyset-pages the priority-ordered queue with equal timestamps and concurrent updates", async () => {
-		const { sqlite, db } = fixture([..."abcdefg"]);
-		seed(sqlite, "proposed", "proposed");
-		sqlite.exec(`INSERT INTO work_items
+		const { engine, db } = await postgresFixture([..."abcdefg"]);
+		await seedPostgres(engine, "proposed", "proposed");
+		await engine.exec(`INSERT INTO work_items
 			(id,org_id,title,disposition,acceptance_contract,created_at,accepted_at,admission_spec_revision)
 			VALUES ('other-org','other','Other','accepted','${CONTRACT}','${NOW}','${NOW}','test-revision');
 			UPDATE work_items SET priority_level='high' WHERE id IN ('a','d');
@@ -754,7 +821,7 @@ describe("artifact-neutral work factory", () => {
 				});
 				for (const { workItem } of page.data) seen.push(workItem.id);
 				// A concurrent edit between pages must not move rows across the cursor.
-				sqlite.exec(
+				await engine.exec(
 					`UPDATE work_items SET updated_at='2026-08-20T12:0${seen.length}:00.000Z', title='edited' WHERE org_id='org'`,
 				);
 				cursor = page.nextCursor ?? undefined;
@@ -768,18 +835,18 @@ describe("artifact-neutral work factory", () => {
 	});
 
 	it("counts list readiness from the readiness check, not the dispatch column", async () => {
-		const { sqlite, db } = fixture([
+		const { engine, db } = await postgresFixture([
 			"runnable",
 			"dated",
 			"held",
 			"executor-wait",
 		]);
-		sqlite.exec(`
+		await engine.exec(`
 			UPDATE work_items SET executor_type='external_agent', executor_id='codex', dispatch_state='ready';
 			UPDATE work_items SET start_at='2026-08-21T09:00:00.000Z' WHERE id='dated';
 			UPDATE work_items SET dispatch_state='held' WHERE id='held';
-			UPDATE work_items SET metadata = json_object('runBlock', json_object(
-				'kind', 'capability', 'version', version, 'reroute', json('false'),
+			UPDATE work_items SET metadata = jsonb_build_object('runBlock', jsonb_build_object(
+				'kind', 'capability', 'version', version, 'reroute', false,
 				'detail', 'Waiting for an executor with inventory access'
 			)) WHERE id='executor-wait';
 		`);

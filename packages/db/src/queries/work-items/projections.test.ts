@@ -1,39 +1,56 @@
-import type { DatabaseSync } from "node:sqlite";
-import { expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../../query-client";
+import { expect, it, onTestFinished } from "vite-plus/test";
+import { coreTable } from "../../core-store/client";
 import { gitCommitAliases } from "../../schema/git-commit-aliases";
-import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
+import {
+	createMigratedPostgres,
+	type PostgresTestEngine,
+} from "../../test/test-postgres";
 import { listOrgWorkAttempts, listOrgWorkRecovery } from "./projections";
 
 const openedAt = "2026-08-20T10:00:00Z";
 const startedAt = "2026-08-20T12:00:00Z";
 const recoveryScope = { orgId: "org-a", observedAt: "2026-08-20T14:00:00Z" };
 
-function fixture(onPrepare?: (query: string) => void) {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	// Seed historical attempts without creating an admission record for each.
-	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
-	return {
-		sqlite,
-		db: createDbQueryClient(createD1Facade(sqlite, { onPrepare })),
-	};
+async function fixture(observe?: (query: string) => void) {
+	const { db, engine, close } = await createMigratedPostgres(observe);
+	onTestFinished(close);
+	for (const org of ["org-a", "org-b"]) {
+		await engine.query(
+			"INSERT INTO organizations (id,name,slug) VALUES ($1,$1,$1)",
+			[org],
+		);
+		await engine.query(
+			`INSERT INTO external_agent_principals
+				(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id)
+			VALUES ($1,$2,'agent','Agent','api_key','fixture-key','system','fixture')`,
+			[`agent-${org}`, org],
+		);
+		await engine.query(
+			`INSERT INTO external_agent_sessions
+				(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,started_at,last_seen_at)
+			VALUES ($1,$2,$3,'codex:session','codex','1','fixture','fixture','1','verified',$4,$4)`,
+			[`session-${org}`, org, `agent-${org}`, openedAt],
+		);
+	}
+	return { db, engine };
 }
 
-function seedItem(sqlite: DatabaseSync, id: string, orgId = "org-a") {
-	sqlite
-		.prepare(
-			`INSERT INTO work_items
-			(id,org_id,title,disposition,work_kind,risk_level,required_capabilities,
-			required_authorities,priority_level,accountable_owner_type,
-			accountable_owner_id,created_at,admission_spec_revision)
-			VALUES (?,?,?,'accepted','coding','medium','[]','[]','high','team','platform',?,'test-revision')`,
-		)
-		.run(id, orgId, `Item ${id}`, openedAt);
+async function seedItem(
+	engine: PostgresTestEngine,
+	id: string,
+	orgId = "org-a",
+) {
+	await engine.query(
+		`INSERT INTO work_items
+			(id,org_id,title,disposition,work_kind,risk_level,priority_level,accountable_owner_type,
+			 accountable_owner_id,created_at,admission_spec_revision)
+		VALUES ($1,$2,$3,'accepted','coding','medium','high','team','platform',$4,'test-revision')`,
+		[id, orgId, `Item ${id}`, openedAt],
+	);
 }
 
-function seedAttempt(
-	sqlite: DatabaseSync,
+async function seedAttempt(
+	engine: PostgresTestEngine,
 	params: {
 		id: string;
 		itemId: string;
@@ -49,34 +66,46 @@ function seedAttempt(
 	const state = params.state ?? "finished";
 	const outcome =
 		state === "running" ? null : state === "finished" ? "succeeded" : state;
-	sqlite
-		.prepare(
-			`INSERT INTO work_attempts
-			(id,work_item_id,org_id,executor_type,executor_id,executor_session_id,runtime_state,outcome,
-			attempt_number,started_at,heartbeat_at,expires_at,finished_at,metadata)
-			VALUES (?,?,?,'external_agent','agent','agent-session',?,?,?,?,?,?,?,?)`,
-		)
-		.run(
+	const orgId = params.orgId ?? "org-a";
+	const agentId = `agent-${orgId}`;
+	const sessionId = `session-${orgId}`;
+	const admissionId = `admission-${params.id}`;
+	const expiresAt = params.expiresAt ?? "2026-08-20T15:00:00Z";
+	await engine.query(
+		`INSERT INTO work_admissions
+			(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,executor_session_id,external_session_key,decision,decided_at,expires_at,created_at)
+		VALUES ($1,$2,$3,1,'test-revision','external_agent',$4,$5,'codex:session','admitted',$6,$7,$6)`,
+		[admissionId, orgId, params.itemId, agentId, sessionId, at, expiresAt],
+	);
+	await engine.query(
+		`INSERT INTO work_attempts
+			(id,admission_id,work_item_id,org_id,executor_type,executor_id,executor_session_id,external_session_key,runtime_state,outcome,
+			 attempt_number,started_at,heartbeat_at,expires_at,finished_at,metadata)
+		VALUES ($1,$2,$3,$4,'external_agent',$5,$6,'codex:session',$7,$8,$9,$10,$10,$11,$12,$13)`,
+		[
 			params.id,
+			admissionId,
 			params.itemId,
-			params.orgId ?? "org-a",
+			orgId,
+			agentId,
+			sessionId,
 			state,
 			outcome,
 			params.attemptNumber ?? 1,
 			at,
-			at,
-			params.expiresAt ?? null,
+			expiresAt,
 			state === "running" ? null : at,
-			JSON.stringify({ settlement: params.settlement }),
-		);
+			{ settlement: params.settlement },
+		],
+	);
 }
 
 it("resolves 100 distinct commit SHAs in one alias query without rewriting stored proof", async () => {
 	let aliasReads = 0;
-	const { sqlite, db } = fixture((query) => {
+	const { engine, db } = await fixture((query) => {
 		if (query.includes('"git_commit_aliases"')) aliasReads++;
 	});
-	seedItem(sqlite, "item");
+	await seedItem(engine, "item");
 	const repository = "example/product";
 	const evidenceUri = "artifact://test/proof";
 	const aliasFor = (number: number) => {
@@ -87,7 +116,7 @@ it("resolves 100 distinct commit SHAs in one alias query without rewriting store
 	for (let i = 0; i < 50; i++) {
 		const first = aliasFor(2 * i);
 		const second = aliasFor(2 * i + 1);
-		await db.insert(gitCommitAliases).values([first, second]);
+		await db.insert(coreTable(db, gitCommitAliases)).values([first, second]);
 		const id = `attempt-${i}`;
 		const proof = (firstSha: string, secondSha: string) =>
 			i === 0
@@ -109,7 +138,7 @@ it("resolves 100 distinct commit SHAs in one alias query without rewriting store
 						commitSha: firstSha,
 						runCommitSha: secondSha,
 					};
-		seedAttempt(sqlite, {
+		await seedAttempt(engine, {
 			id,
 			itemId: "item",
 			attemptNumber: i + 1,
@@ -117,10 +146,10 @@ it("resolves 100 distinct commit SHAs in one alias query without rewriting store
 		});
 		expected.set(id, { settlement: proof(first.newSha, second.newSha) });
 	}
-	const storedProof = sqlite.prepare(
-		"SELECT id, metadata FROM work_attempts ORDER BY id",
-	);
-	const before = storedProof.all();
+	const storedProof = async () =>
+		(await engine.query("SELECT id, metadata FROM work_attempts ORDER BY id"))
+			.rows;
+	const before = await storedProof();
 	const readsBefore = aliasReads;
 
 	const page = await listOrgWorkAttempts(db, { orgId: "org-a", limit: 50 });
@@ -128,17 +157,17 @@ it("resolves 100 distinct commit SHAs in one alias query without rewriting store
 		new Map(page.data.map(({ attempt }) => [attempt.id, attempt.metadata])),
 	).toEqual(expected);
 	expect(aliasReads - readsBefore).toBe(1);
-	expect(storedProof.all()).toEqual(before);
+	expect(await storedProof()).toEqual(before);
 });
 
 it("pages attempts with tied timestamps without crossing organizations", async () => {
-	const { sqlite, db } = fixture();
-	seedItem(sqlite, "item-a");
-	seedItem(sqlite, "item-b");
-	seedItem(sqlite, "item-other", "org-b");
-	seedAttempt(sqlite, { id: "attempt-b", itemId: "item-b" });
-	seedAttempt(sqlite, { id: "attempt-a", itemId: "item-a" });
-	seedAttempt(sqlite, {
+	const { engine, db } = await fixture();
+	await seedItem(engine, "item-a");
+	await seedItem(engine, "item-b");
+	await seedItem(engine, "item-other", "org-b");
+	await seedAttempt(engine, { id: "attempt-b", itemId: "item-b" });
+	await seedAttempt(engine, { id: "attempt-a", itemId: "item-a" });
+	await seedAttempt(engine, {
 		id: "attempt-other",
 		itemId: "item-other",
 		orgId: "org-b",
@@ -162,7 +191,7 @@ it("pages attempts with tied timestamps without crossing organizations", async (
 });
 
 it("reports expired attempts and elapsed leases but excludes healthy work", async () => {
-	const { sqlite, db } = fixture();
+	const { engine, db } = await fixture();
 	for (const id of [
 		"expired",
 		"lease-elapsed",
@@ -170,34 +199,42 @@ it("reports expired attempts and elapsed leases but excludes healthy work", asyn
 		"recovered",
 		"failed",
 	]) {
-		seedItem(sqlite, id);
+		await seedItem(engine, id);
 	}
-	seedAttempt(sqlite, { id: "expired-1", itemId: "expired", state: "expired" });
-	seedAttempt(sqlite, {
+	await seedAttempt(engine, {
+		id: "expired-1",
+		itemId: "expired",
+		state: "expired",
+	});
+	await seedAttempt(engine, {
 		id: "lease-elapsed-1",
 		itemId: "lease-elapsed",
 		state: "running",
 		expiresAt: recoveryScope.observedAt,
 	});
-	seedAttempt(sqlite, {
+	await seedAttempt(engine, {
 		id: "running-1",
 		itemId: "running",
 		state: "running",
 		expiresAt: "2026-08-20T15:00:00Z",
 	});
-	seedAttempt(sqlite, {
+	await seedAttempt(engine, {
 		id: "recovered-1",
 		itemId: "recovered",
 		state: "failed",
 	});
 	// The newer attempt number wins even when its start timestamp sorts earlier.
-	seedAttempt(sqlite, {
+	await seedAttempt(engine, {
 		id: "recovered-2",
 		itemId: "recovered",
 		startedAt: "2026-08-20T11:00:00Z",
 		attemptNumber: 2,
 	});
-	seedAttempt(sqlite, { id: "failed-1", itemId: "failed", state: "failed" });
+	await seedAttempt(engine, {
+		id: "failed-1",
+		itemId: "failed",
+		state: "failed",
+	});
 
 	const page = await listOrgWorkRecovery(db, recoveryScope);
 	expect(page.data).toMatchObject([
@@ -217,19 +254,18 @@ it("reports expired attempts and elapsed leases but excludes healthy work", asyn
 });
 
 it("reports reasoned runner holds but excludes routine waits and stale reasons", async () => {
-	const { sqlite, db } = fixture();
-	for (const id of ["runner-held", "unplanned", "ready"]) seedItem(sqlite, id);
-	const plan = sqlite.prepare(
-		"UPDATE work_items SET dispatch_state=?, metadata=? WHERE id=?",
-	);
+	const { engine, db } = await fixture();
+	for (const id of ["runner-held", "unplanned", "ready"])
+		await seedItem(engine, id);
+	const plan = (state: string, metadata: object, id: string) =>
+		engine.query(
+			"UPDATE work_items SET dispatch_state=$1, metadata=$2 WHERE id=$3",
+			[state, metadata, id],
+		);
 	const reason = "Three runs failed.";
-	plan.run("held", JSON.stringify({ laneDispatch: { reason } }), "runner-held");
-	plan.run("held", "{}", "unplanned");
-	plan.run(
-		"ready",
-		JSON.stringify({ laneDispatch: { reason: "stale" } }),
-		"ready",
-	);
+	await plan("held", { laneDispatch: { reason } }, "runner-held");
+	await plan("held", {}, "unplanned");
+	await plan("ready", { laneDispatch: { reason: "stale" } }, "ready");
 
 	const page = await listOrgWorkRecovery(db, recoveryScope);
 	expect(page.data).toMatchObject([

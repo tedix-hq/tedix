@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { coreTable } from "../../core-store/client";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade, type D1FacadeOptions } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
@@ -8,6 +9,7 @@ import {
 	applyMigrations,
 	corePostgresMigrations,
 	createIsolatedDatabase,
+	createMigratedPostgres,
 	createPostgresSessionStore,
 	testPostgresUrl,
 } from "../../test/test-postgres";
@@ -49,6 +51,57 @@ function fixture(options?: D1FacadeOptions) {
 		"INSERT INTO organizations(id,name,slug) VALUES ('org','Fixture','fixture'),('other','Other','other'); INSERT INTO tedis(id,organization_id,name,slug) VALUES ('worker','org','Worker','worker'),('other-worker','other','Other worker','other-worker'); INSERT INTO projects(id,org_id,key,name,created_at) VALUES ('alpha','org','ALPHA','Alpha','2026-10-01T00:00:00.000Z')",
 	);
 	return { sqlite, db: createDbQueryClient(createD1Facade(sqlite, options)) };
+}
+
+async function postgresFixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations (id,name,slug) VALUES ('org','Fixture','fixture'), ('other','Other','other');
+		INSERT INTO tedis (id,organization_id,name,slug) VALUES ('worker','org','Worker','worker'), ('other-worker','other','Other worker','other-worker');
+		INSERT INTO projects (id,org_id,key,name,created_at)
+		VALUES ('alpha','org','ALPHA','Alpha','${NOW}'), ('foreign-alpha','other','ALPHA','Alpha','${NOW}');
+		INSERT INTO tedi_objectives (id,org_id,tedi_id,title,accountable_owner_type,accountable_owner_id,created_at)
+		VALUES ('objective','org','worker','Objective','tedi','worker','${NOW}'),
+			('foreign-objective','other','other-worker','Other objective','tedi','other-worker','${NOW}');
+	`);
+	const seedWork = async (
+		id: string,
+		{
+			orgId = "org",
+			executorId = "worker",
+			projectId,
+			admissions = ["a1"],
+		}: {
+			orgId?: string;
+			executorId?: string;
+			projectId?: string;
+			admissions?: string[];
+		} = {},
+	) => {
+		await engine.query(
+			`INSERT INTO work_items
+				(id,org_id,title,disposition,work_kind,risk_level,project_id,acceptance_contract,accountable_owner_type,accountable_owner_id,created_at,accepted_at,work_class,objective_id,admission_spec_revision)
+			VALUES ($1,$2,$1,'accepted','coding','medium',$3,$4,'system','test',$5,$5,'objective',$6,'test-revision')`,
+			[
+				id,
+				orgId,
+				projectId ?? null,
+				{ version: 1, doneLooksLike: "Done when it is delivered" },
+				NOW,
+				orgId === "org" ? "objective" : "foreign-objective",
+			],
+		);
+		for (const admission of admissions) {
+			await engine.query(
+				`INSERT INTO work_admissions
+					(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at)
+				VALUES ($1,$2,$3,1,'test-revision','tedi',$4,'admitted',$5,$6,$5)`,
+				[`admission-${id}-${admission}`, orgId, id, executorId, NOW, FOREVER],
+			);
+		}
+	};
+	return { db, seedWork };
 }
 
 function seed(
@@ -319,17 +372,19 @@ describe("attempt outcome records", () => {
 	});
 
 	it("groups settled Attempt metrics without turning unpriced runs into free runs or reading another tenant", async () => {
-		const { sqlite, db } = fixture();
+		const { db, seedWork } = await postgresFixture();
 		for (const [id, orgId, costBasis, estimatedCostUsd] of [
 			["priced", "org", "metered_rate", 0],
 			["unpriced", "org", "unknown", 40],
 			["foreign", "other", "metered_rate", 12],
 		] as const) {
 			const executorId = orgId === "org" ? "worker" : "other-worker";
-			seed(sqlite, id, {
+			await seedWork(id, {
 				orgId,
 				executorId,
-				...(id === "unpriced" ? {} : { projectId: "alpha" }),
+				...(id === "unpriced"
+					? {}
+					: { projectId: orgId === "org" ? "alpha" : "foreign-alpha" }),
 			});
 			await run(db, id, {
 				orgId,
@@ -347,15 +402,19 @@ describe("attempt outcome records", () => {
 			});
 		}
 		const { groups, unpriced, projects } = await usage(db);
-		expect(groups.map(({ costUsd, runs }) => [costUsd, runs])).toEqual([
-			[null, 1],
-			[0, 1],
-		]);
-		expect(groups[1]).toMatchObject({
-			bucket: "2026-10-01T12",
-			input: 8,
-			cached: 3,
-		});
+		expect(groups).toHaveLength(2);
+		expect(groups).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ costUsd: null, runs: 1 }),
+				expect.objectContaining({
+					costUsd: 0,
+					runs: 1,
+					bucket: "2026-10-01T12",
+					input: 8,
+					cached: 3,
+				}),
+			]),
+		);
 		expect(unpriced).toMatchObject([
 			{ workItemId: "unpriced", reason: "missing_model_or_provider" },
 		]);
@@ -594,7 +653,7 @@ describe("attempt outcome records", () => {
 	});
 
 	it("shares each weekly increase once across native and hosted runs by token count", async () => {
-		const { sqlite, db } = fixture();
+		const { db, seedWork } = await postgresFixture();
 		const { at, iso } = clock();
 		const observation = (afterAt: number, after: number) =>
 			weeklyReading(at, { before: 11, beforeAt: 0, after, afterAt });
@@ -612,7 +671,7 @@ describe("attempt outcome records", () => {
 			["hosted-flat-tail", "t3", "codex", 68, 900, observation(69, 26)],
 			["claude", "claude-code", "anthropic", 2, 500, observation(3, 18)],
 		] as const) {
-			seed(sqlite, id, id === "claude" ? {} : { projectId: "alpha" });
+			await seedWork(id, id === "claude" ? {} : { projectId: "alpha" });
 			await run(db, id, {
 				startedAt: iso(Math.max(-2, end - 5)),
 				settledAt: iso(end + 1),
@@ -681,7 +740,7 @@ describe("attempt outcome records", () => {
 	});
 
 	it("prices Claude's shared weekly movement from launch readings with drifting resets", async () => {
-		const { sqlite, db } = fixture();
+		const { db, seedWork } = await postgresFixture();
 		const time = (clockTime: string) => `2026-12-04T${clockTime}:00.000Z`;
 		const reset = Date.parse("2026-12-07T04:00:00.000Z");
 		const weekly = {
@@ -694,7 +753,7 @@ describe("attempt outcome records", () => {
 			["hosted", "t3", "claudeAgent", "16:00", "21:59", 300, 58, 57],
 			["observer", "t3", "claudeAgent", "22:10", "22:11", 0, 65, 495],
 		] as const) {
-			seed(sqlite, id);
+			await seedWork(id);
 			const window = { durationMinutes: 10_080, resetAt: reset + drift };
 			await run(db, id, {
 				startedAt: time(begin),
@@ -742,7 +801,7 @@ describe("attempt outcome records", () => {
 	});
 
 	it("keeps the previous quota reading and charges only the in-report movement across native and hosted runs", async () => {
-		const { sqlite, db } = fixture();
+		const { db, seedWork } = await postgresFixture();
 		const { at, iso } = clock();
 		const beforeMidnight = { before: 7, after: 12, beforeAt: -15, afterAt: -5 };
 		const afterMidnight = { before: 27, after: 27, beforeAt: 3, afterAt: 4 };
@@ -751,7 +810,7 @@ describe("attempt outcome records", () => {
 			["codex", -2, 1, afterMidnight],
 			["t3", 0, 2, afterMidnight],
 		] as const) {
-			seed(sqlite, harness);
+			await seedWork(harness);
 			await run(db, harness, {
 				startedAt: iso(begin),
 				settledAt: iso(reading.afterAt + 1),
@@ -857,7 +916,7 @@ describe("attempt outcome records", () => {
 	});
 
 	it("learns from model failures but excludes failures the model does not own", async () => {
-		const { sqlite, db } = fixture();
+		const { db, seedWork } = await postgresFixture();
 		const agent = { failureSource: "agent", usage: { input: 10, output: 5 } };
 		const cases = [
 			["success", "succeeded", null, {}],
@@ -901,7 +960,7 @@ describe("attempt outcome records", () => {
 			["cancelled", "cancelled", null, {}],
 		] as const;
 		for (const [id, outcome, , metadata, summary] of cases) {
-			seed(sqlite, id);
+			await seedWork(id);
 			await run(db, id, {
 				outcome,
 				metadata: {
@@ -1082,8 +1141,8 @@ describe("attempt outcome records", () => {
 	});
 
 	it("lists the rejection reason and marks only the earlier outcome as reworked on retry", async () => {
-		const { sqlite, db } = fixture();
-		seed(sqlite, "work", { admissions: ["a1", "a2"] });
+		const { db, seedWork } = await postgresFixture();
+		await seedWork("work", { admissions: ["a1", "a2"] });
 		const reason =
 			"Accepted outcome incomplete: production verification is pending.";
 		const { attempt: rejected } = await run(db, "work", {
@@ -1111,8 +1170,8 @@ describe("attempt outcome records", () => {
 		const outcomeRows = () =>
 			db
 				.select()
-				.from(workAttemptOutcomes)
-				.orderBy(workAttemptOutcomes.attemptNumber);
+				.from(coreTable(db, workAttemptOutcomes))
+				.orderBy(coreTable(db, workAttemptOutcomes).attemptNumber);
 		expect(await outcomeRows()).toMatchObject([
 			{ attemptId: rejected.id, reworkedAt: retriedAt },
 		]);

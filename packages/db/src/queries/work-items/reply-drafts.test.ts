@@ -1,8 +1,8 @@
-import type { DatabaseSync } from "node:sqlite";
-import { describe, expect, it, vi } from "vite-plus/test";
-import { createDbQueryClient } from "../../query-client";
-import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import {
+	createMigratedPostgres,
+	type PostgresTestEngine,
+} from "../../test/test-postgres";
 import { listUndeliveredWorkInteractionResponses } from "./interaction-deliveries";
 import { respondToWorkInteraction } from "./interaction-responses";
 import {
@@ -25,9 +25,10 @@ const QUIET = {
 	triage: { status: "ok", urgency: "later", labels: {}, urgentLabels: [] },
 };
 
-function seed() {
-	const sqlite = createMigratedSqlite();
-	sqlite.exec(`
+async function seed() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
 		INSERT INTO organizations(id,name,slug) VALUES('org','Org','org');
 		INSERT INTO organizations(id,name,slug) VALUES('foreign','Foreign','foreign');
 		INSERT INTO users(id,email) VALUES('user','user@example.com');
@@ -38,11 +39,11 @@ function seed() {
 		UPDATE tedis SET retired_at='${CREATED}' WHERE id='retired';
 		INSERT INTO tedis(id,organization_id,name,slug,status) VALUES('alien','foreign','Alien','alien','active');
 	`);
-	return { sqlite, db: createDbQueryClient(createD1Facade(sqlite)) };
+	return { engine, db };
 }
 
-function question(
-	sqlite: DatabaseSync,
+async function question(
+	engine: PostgresTestEngine,
 	id: string,
 	{
 		metadata = QUIET as Record<string, unknown>,
@@ -53,19 +54,10 @@ function question(
 		createdAt = CREATED,
 	} = {},
 ) {
-	sqlite
-		.prepare(
-			"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,expires_at,metadata) VALUES(?,'org','work',?,'Question','Answer?','system','tedix',?,?,?,?,?)",
-		)
-		.run(
-			id,
-			kind,
-			targetType,
-			targetId,
-			createdAt,
-			expiresAt,
-			JSON.stringify(metadata),
-		);
+	await engine.query(
+		"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,expires_at,metadata) VALUES($1,'org','work',$2,'Question','Answer?','system','tedix',$3,$4,$5,$6,$7)",
+		[id, kind, targetType, targetId, createdAt, expiresAt, metadata],
+	);
 }
 
 const draft = (
@@ -83,7 +75,7 @@ const draft = (
 });
 
 function answer(
-	db: ReturnType<typeof seed>["db"],
+	db: Awaited<ReturnType<typeof seed>>["db"],
 	interactionId: string,
 	overrides: Partial<Parameters<typeof respondToWorkInteraction>[1]> = {},
 ) {
@@ -105,10 +97,10 @@ const SESSION = { ...QUIET, sessionId: "session-a" };
 const at = (minute: number) =>
 	`2026-08-20T00:${String(minute).padStart(2, "0")}:00.000Z`;
 
-describe("work interaction reply drafts (migrated D1 triggers)", () => {
+describe("work interaction reply drafts (migrated Postgres guards)", () => {
 	it("reads the newest draft in tenant scope and preserves its gate audit", async () => {
-		const { sqlite, db } = seed();
-		question(sqlite, "q1");
+		const { engine, db } = await seed();
+		await question(engine, "q1");
 		const gate = {
 			status: "fail",
 			checks: [{ id: "needs_human", p: 0.9, pass: false }],
@@ -122,11 +114,11 @@ describe("work interaction reply drafts (migrated D1 triggers)", () => {
 			await getLatestReplyDraft(db, { orgId: "foreign", interactionId: "q1" }),
 		).toBeNull();
 		expect(
-			sqlite
-				.prepare(
+			(
+				await engine.query(
 					"SELECT gate, delivery FROM work_interaction_reply_drafts WHERE id='older'",
 				)
-				.get(),
+			).rows[0],
 		).toEqual({ gate: null, delivery: "review" });
 	});
 
@@ -162,8 +154,8 @@ describe("work interaction reply drafts (migrated D1 triggers)", () => {
 	])(
 		"never drafts for a %s interaction",
 		async (_label, shape, overrides?: Parameters<typeof draft>[0]) => {
-			const { sqlite, db } = seed();
-			question(sqlite, "q1", shape);
+			const { engine, db } = await seed();
+			await question(engine, "q1", shape);
 			await expect(
 				insertReplyDraft(db, draft(overrides)),
 			).rejects.toMatchObject({ code: "NOT_ELIGIBLE" });
@@ -171,8 +163,8 @@ describe("work interaction reply drafts (migrated D1 triggers)", () => {
 	);
 
 	it("never drafts for a resolved or missing question", async () => {
-		const { sqlite, db } = seed();
-		question(sqlite, "q1");
+		const { engine, db } = await seed();
+		await question(engine, "q1");
 		await answer(db, "q1");
 		await expect(insertReplyDraft(db, draft())).rejects.toMatchObject({
 			code: "NOT_ELIGIBLE",
@@ -185,8 +177,8 @@ describe("work interaction reply drafts (migrated D1 triggers)", () => {
 	it.each(["retired", "alien", "missing"])(
 		"rejects drafter %s",
 		async (drafterId) => {
-			const { sqlite, db } = seed();
-			question(sqlite, "q1");
+			const { engine, db } = await seed();
+			await question(engine, "q1");
 			await expect(
 				insertReplyDraft(db, draft({ drafterId })),
 			).rejects.toMatchObject({ code: "INVALID_PRINCIPAL" });
@@ -194,27 +186,31 @@ describe("work interaction reply drafts (migrated D1 triggers)", () => {
 	);
 
 	it("enforces storage constraints and keeps drafts immutable", async () => {
-		const { sqlite, db } = seed();
-		question(sqlite, "q1");
+		const { engine, db } = await seed();
+		await question(engine, "q1");
+		for (const invalid of [
+			{ body: "x".repeat(6001) },
+			{ rationale: "x".repeat(2001) },
+			{ turnType: "x".repeat(65) },
+		]) {
+			await expect(insertReplyDraft(db, draft(invalid))).rejects.toThrow();
+		}
 		await expect(
-			insertReplyDraft(db, draft({ body: "x".repeat(6001) })),
-		).rejects.toThrow();
-		expect(() =>
-			sqlite.exec(
+			engine.exec(
 				`INSERT INTO work_interaction_reply_drafts(id,org_id,interaction_id,drafter_type,drafter_id,body,rationale,delivery,created_at) VALUES('bad-delivery','org','q1','tedi','drafter','b','r','send','${NOW}')`,
 			),
-		).toThrow(/CHECK constraint failed/);
+		).rejects.toMatchObject({ code: "23514" });
 		await insertReplyDraft(db, draft());
-		expect(() =>
-			sqlite.exec("UPDATE work_interaction_reply_drafts SET delivery='auto'"),
-		).toThrow(/reply drafts are immutable/);
-		expect(() =>
-			sqlite.exec("DELETE FROM work_interaction_reply_drafts"),
-		).toThrow(/reply drafts are immutable/);
+		await expect(
+			engine.exec("UPDATE work_interaction_reply_drafts SET delivery='auto'"),
+		).rejects.toThrow(/reply drafts are immutable/);
+		await expect(
+			engine.exec("DELETE FROM work_interaction_reply_drafts"),
+		).rejects.toThrow(/reply drafts are immutable/);
 	});
 
 	it("measures acceptance per turn type from cited responses", async () => {
-		const { sqlite, db } = seed();
+		const { engine, db } = await seed();
 		const outcomes: Array<[string, string | null, string | null]> = [
 			["q1", "approval", "accepted"],
 			["q2", "approval", "accepted"],
@@ -224,7 +220,7 @@ describe("work interaction reply drafts (migrated D1 triggers)", () => {
 			["q6", null, "accepted"],
 		];
 		for (const [id, turnType, outcome] of outcomes) {
-			question(sqlite, id);
+			await question(engine, id);
 			await insertReplyDraft(
 				db,
 				draft({ id: `d-${id}`, interactionId: id, turnType }),
@@ -295,8 +291,8 @@ describe("work interaction reply drafts (migrated D1 triggers)", () => {
 
 describe("consecutive auto replies per session", () => {
 	async function turn(
-		sqlite: DatabaseSync,
-		db: ReturnType<typeof seed>["db"],
+		engine: PostgresTestEngine,
+		db: Awaited<ReturnType<typeof seed>>["db"],
 		index: number,
 		{
 			delivery = "auto" as "auto" | "review" | null,
@@ -305,7 +301,7 @@ describe("consecutive auto replies per session", () => {
 		} = {},
 	) {
 		const id = `q${index}`;
-		question(sqlite, id, { metadata, createdAt: at(index) });
+		await question(engine, id, { metadata, createdAt: at(index) });
 		if (delivery)
 			await insertReplyDraft(
 				db,
@@ -319,7 +315,7 @@ describe("consecutive auto replies per session", () => {
 	}
 
 	const count = (
-		db: ReturnType<typeof seed>["db"],
+		db: Awaited<ReturnType<typeof seed>>["db"],
 		index: number,
 		limit: number,
 		targetUserId = "user",
@@ -334,26 +330,26 @@ describe("consecutive auto replies per session", () => {
 		});
 
 	it("stops the auto-reply streak at a review draft or the requested limit", async () => {
-		const { sqlite, db } = seed();
-		await turn(sqlite, db, 1);
-		await turn(sqlite, db, 2, { delivery: "review" });
-		await turn(sqlite, db, 3);
-		await turn(sqlite, db, 4);
-		await turn(sqlite, db, 5);
+		const { engine, db } = await seed();
+		await turn(engine, db, 1);
+		await turn(engine, db, 2, { delivery: "review" });
+		await turn(engine, db, 3);
+		await turn(engine, db, 4);
+		await turn(engine, db, 5);
 		expect(await count(db, 5, 10)).toBe(2);
 		expect(await count(db, 5, 1)).toBe(1);
 	});
 
 	it("resets after a user reply and ignores other sessions and users", async () => {
-		const { sqlite, db } = seed();
-		await turn(sqlite, db, 1);
-		await turn(sqlite, db, 2);
-		await turn(sqlite, db, 3, { userReply: true });
-		await turn(sqlite, db, 4, {
+		const { engine, db } = await seed();
+		await turn(engine, db, 1);
+		await turn(engine, db, 2);
+		await turn(engine, db, 3, { userReply: true });
+		await turn(engine, db, 4, {
 			metadata: { ...QUIET, sessionId: "session-b" },
 		});
-		await turn(sqlite, db, 5);
-		await turn(sqlite, db, 6, { delivery: null });
+		await turn(engine, db, 5);
+		await turn(engine, db, 6, { delivery: null });
 		// q3 had an auto draft but the user answered it: the walk stops there.
 		expect(await count(db, 6, 10)).toBe(1);
 		expect(await count(db, 6, 10, "someone-else")).toBe(0);
@@ -362,9 +358,9 @@ describe("consecutive auto replies per session", () => {
 
 describe("auto-send acceptance metrics", () => {
 	it("reports auto sends, follow-ups and overrides on the same or next question", async () => {
-		const { sqlite, db } = seed();
+		const { engine, db } = await seed();
 		for (const index of [1, 2, 3, 4, 5, 6])
-			question(sqlite, `q${index}`, {
+			await question(engine, `q${index}`, {
 				metadata: SESSION,
 				createdAt: at(index),
 			});
@@ -413,9 +409,9 @@ describe("auto-send acceptance metrics", () => {
 	});
 
 	it("counts an agent decline as an override and a question as neither", async () => {
-		const { sqlite, db } = seed();
-		question(sqlite, "q1", { metadata: SESSION, createdAt: at(1) });
-		question(sqlite, "q2", {
+		const { engine, db } = await seed();
+		await question(engine, "q1", { metadata: SESSION, createdAt: at(1) });
+		await question(engine, "q2", {
 			metadata: {
 				...SESSION,
 				priorDraft: {
@@ -426,7 +422,7 @@ describe("auto-send acceptance metrics", () => {
 			},
 			createdAt: at(2),
 		});
-		question(sqlite, "q3", { metadata: SESSION, createdAt: at(3) });
+		await question(engine, "q3", { metadata: SESSION, createdAt: at(3) });
 		for (const [id, interactionId] of [
 			["d1", "q1"],
 			["d3", "q3"],
@@ -458,8 +454,8 @@ describe("auto-send acceptance metrics", () => {
 
 describe("reply draft leaderboard", () => {
 	it("ranks tedis by replies that stood, this week and today", async () => {
-		const { sqlite, db } = seed();
-		sqlite.exec(
+		const { engine, db } = await seed();
+		await engine.exec(
 			"INSERT INTO tedis(id,organization_id,name,slug,status) VALUES('cto','org','CTO','cto','active')",
 		);
 		// Drafter: one accepted, one edited, both 60 s after the question.
@@ -467,7 +463,7 @@ describe("reply draft leaderboard", () => {
 			["q1", "accepted"],
 			["q2", "edited"],
 		] as const) {
-			question(sqlite, id);
+			await question(engine, id);
 			await insertReplyDraft(
 				db,
 				draft({
@@ -485,7 +481,7 @@ describe("reply draft leaderboard", () => {
 			["q3", "2026-08-20T00:02:00.000Z"],
 			["q4", "2026-08-21T00:02:00.000Z"],
 		] as const) {
-			question(sqlite, id);
+			await question(engine, id);
 			await insertReplyDraft(
 				db,
 				draft({
@@ -516,16 +512,18 @@ describe("reply draft leaderboard", () => {
 	});
 });
 
-describe("auto reply delivery (migrated D1 triggers)", () => {
+describe("auto reply delivery (migrated Postgres guards)", () => {
 	const sessionMetadata = {
 		...QUIET,
 		sessionId: "11111111-1111-4111-8111-111111111111",
 		host: "claude-code",
 	};
-	const requestState = (sqlite: DatabaseSync) =>
-		sqlite
-			.prepare("SELECT status, version FROM work_interactions WHERE id='q1'")
-			.get();
+	const requestState = async (engine: PostgresTestEngine) =>
+		(
+			await engine.query(
+				"SELECT status, version::int FROM work_interactions WHERE id='q1'",
+			)
+		).rows[0];
 	const delivery = {
 		orgId: "org",
 		interactionId: "q1",
@@ -537,78 +535,77 @@ describe("auto reply delivery (migrated D1 triggers)", () => {
 	};
 
 	async function seedAutoDraft() {
-		const fixture = seed();
-		question(fixture.sqlite, "q1", { metadata: sessionMetadata });
+		const fixture = await seed();
+		await question(fixture.engine, "q1", { metadata: sessionMetadata });
 		await insertReplyDraft(fixture.db, draft({ delivery: "auto" }));
 		return fixture;
 	}
 
 	it("leaves the request and delivery ledger untouched when a cited source changed", async () => {
-		const { sqlite, db } = seed();
+		const { engine, db } = await seed();
 		const outputId = "00000000-0000-4000-8000-000000000001";
 		const revisionId = "00000000-0000-4000-8000-000000000002";
-		sqlite
-			.prepare(
-				"INSERT INTO workspace_output_index (id,organization_id,workspace_id,output_id,revision,revision_id,is_current,output_kind,title,status,output_created_by_kind,output_created_by_id,output_created_at,revision_created_by_kind,revision_created_by_id,revision_created_at,updated_at) VALUES ('index-row','org','workspace',?,1,?,1,'document','Current resource state','active','user','user','2026-08-20T00:00:00.000Z','user','user','2026-08-20T00:00:00.000Z','2026-08-20T00:00:00.000Z')",
-			)
-			.run(outputId, revisionId);
-		question(sqlite, "q1", {
+		await engine.query(
+			"INSERT INTO workspace_output_index (id,organization_id,workspace_id,output_id,revision,revision_id,is_current,output_kind,title,status,output_created_by_kind,output_created_by_id,output_created_at,revision_created_by_kind,revision_created_by_id,revision_created_at,updated_at) VALUES ('index-row','org','workspace',$1,1,$2,1,'document','Current resource state','active','user','user','2026-08-20T00:00:00.000Z','user','user','2026-08-20T00:00:00.000Z','2026-08-20T00:00:00.000Z')",
+			[outputId, revisionId],
+		);
+		await question(engine, "q1", {
 			metadata: {
 				...QUIET,
 				decisionSources: [{ kind: "output", id: outputId, revisionId }],
 			},
 		});
 		await insertReplyDraft(db, draft({ delivery: "auto" }));
-		sqlite
-			.prepare(
-				"UPDATE workspace_output_index SET revision_id=? WHERE output_id=?",
-			)
-			.run(outputId, outputId);
+		await engine.query(
+			"UPDATE workspace_output_index SET revision_id=$1 WHERE output_id=$2",
+			[outputId, outputId],
+		);
 		await expect(recordAutoReplyDelivery(db, delivery)).rejects.toThrow(
 			/sources changed/,
 		);
-		expect(requestState(sqlite)).toEqual({ status: "open", version: 1 });
+		expect(await requestState(engine)).toEqual({ status: "open", version: 1 });
 		expect(
-			sqlite
-				.prepare(
+			(
+				await engine.query(
 					"SELECT id FROM work_interaction_responses WHERE interaction_id='q1'",
 				)
-				.all(),
+			).rows,
 		).toEqual([]);
 		expect(
-			sqlite
-				.prepare(
+			(
+				await engine.query(
 					"SELECT response_id FROM work_interaction_deliveries WHERE interaction_id='q1'",
 				)
-				.all(),
+			).rows,
 		).toEqual([]);
-		sqlite.close();
 	});
 
 	it("commits the answer and delivery even when the graph write fails", async () => {
-		const { sqlite, db } = await seedAutoDraft();
+		const { engine, db } = await seedAutoDraft();
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		try {
-			sqlite.exec(
-				"CREATE TRIGGER broken_graph BEFORE INSERT ON decision_edges BEGIN SELECT RAISE(ABORT,'unavailable'); END;",
+			await engine.exec(
+				"ALTER TABLE decision_edges ADD CONSTRAINT broken_graph CHECK (false) NOT VALID",
 			);
 			await recordAutoReplyDelivery(db, delivery);
-			expect(requestState(sqlite)).toEqual({ status: "resolved", version: 2 });
+			expect(await requestState(engine)).toEqual({
+				status: "resolved",
+				version: 2,
+			});
 			expect(
-				sqlite
-					.prepare(
+				(
+					await engine.query(
 						"SELECT response_id FROM work_interaction_deliveries WHERE interaction_id='q1'",
 					)
-					.get(),
+				).rows[0],
 			).toEqual({ response_id: "auto-1" });
 		} finally {
 			warn.mockRestore();
-			sqlite.close();
 		}
 	});
 
 	it("answers in the tedi's name once delivered, idempotently, and keeps the delivery", async () => {
-		const { sqlite, db } = await seedAutoDraft();
+		const { engine, db } = await seedAutoDraft();
 		const first = await recordAutoReplyDelivery(db, delivery);
 		expect(first).toMatchObject({
 			created: true,
@@ -627,13 +624,16 @@ describe("auto reply delivery (migrated D1 triggers)", () => {
 				},
 			},
 		});
-		expect(requestState(sqlite)).toEqual({ status: "resolved", version: 2 });
+		expect(await requestState(engine)).toEqual({
+			status: "resolved",
+			version: 2,
+		});
 		expect(
-			sqlite
-				.prepare(
+			(
+				await engine.query(
 					"SELECT to_id FROM decision_edges WHERE kind='card_answers' AND from_id='q1'",
 				)
-				.all(),
+			).rows,
 		).toEqual([{ to_id: "auto-1" }]);
 		// A second report returns the stored answer and the first delivery.
 		const again = await recordAutoReplyDelivery(db, {
@@ -649,11 +649,11 @@ describe("auto reply delivery (migrated D1 triggers)", () => {
 			response: { id: "auto-1" },
 		});
 		expect(
-			sqlite
-				.prepare(
-					"SELECT count(*) AS n FROM work_interaction_responses WHERE interaction_id='q1'",
+			(
+				await engine.query(
+					"SELECT count(*)::int AS n FROM work_interaction_responses WHERE interaction_id='q1'",
 				)
-				.get(),
+			).rows[0],
 		).toEqual({ n: 1 });
 		// The tedi's answer is never listed as the user's undelivered answer.
 		expect(
@@ -664,7 +664,7 @@ describe("auto reply delivery (migrated D1 triggers)", () => {
 			}),
 		).toEqual([]);
 		// Only the question's own user or asker may record it.
-		sqlite.exec(
+		await engine.exec(
 			"INSERT INTO users(id,email) VALUES('other','other@example.com'); INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,status) VALUES('member-2','org','other','other','other@example.com','active')",
 		);
 		await expect(
@@ -677,24 +677,23 @@ describe("auto reply delivery (migrated D1 triggers)", () => {
 	});
 
 	it("rejects a review draft and a tedi answer the trigger cannot trace to an auto draft", async () => {
-		const { sqlite, db } = seed();
-		question(sqlite, "q1", { metadata: sessionMetadata });
+		const { engine, db } = await seed();
+		await question(engine, "q1", { metadata: sessionMetadata });
 		await insertReplyDraft(db, draft());
 		await expect(recordAutoReplyDelivery(db, delivery)).rejects.toMatchObject({
 			code: "NOT_ELIGIBLE",
 		});
-		expect(() =>
-			sqlite
-				.prepare(
-					"INSERT INTO work_interaction_responses(id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,resolves_request,metadata,responded_at) VALUES('forged','org','q1',2,'fence','tedi','drafter','Mine','answer',1,?,?)",
-				)
-				.run(JSON.stringify({ draftId: "draft-1", draftOutcome: "auto" }), NOW),
-		).toThrow(/stale or unauthorized/);
-		expect(requestState(sqlite)).toEqual({ status: "open", version: 1 });
+		await expect(
+			engine.query(
+				"INSERT INTO work_interaction_responses(id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,resolves_request,metadata,responded_at) VALUES('forged','org','q1',2,'fence','tedi','drafter','Mine','answer',true,$1,$2)",
+				[{ draftId: "draft-1", draftOutcome: "auto" }, NOW],
+			),
+		).rejects.toThrow(/stale or unauthorized/);
+		expect(await requestState(engine)).toEqual({ status: "open", version: 1 });
 	});
 
 	it("takes the user's later correction, delivers it, and counts the auto reply as corrected", async () => {
-		const { sqlite, db } = await seedAutoDraft();
+		const { engine, db } = await seedAutoDraft();
 		await recordAutoReplyDelivery(db, delivery);
 		// From Tedix OS, after the tedi answered: a non-resolving correction.
 		const correction = await answer(db, "q1", {
@@ -708,7 +707,10 @@ describe("auto reply delivery (migrated D1 triggers)", () => {
 			resolvesRequest: false,
 			metadata: { source: "tedix-os", corrects: "auto-1" },
 		});
-		expect(requestState(sqlite)).toEqual({ status: "resolved", version: 3 });
+		expect(await requestState(engine)).toEqual({
+			status: "resolved",
+			version: 3,
+		});
 		// It reaches the session through the delivery ledger.
 		const pending = await listUndeliveredWorkInteractionResponses(db, {
 			orgId: "org",
@@ -731,15 +733,14 @@ describe("auto reply delivery (migrated D1 triggers)", () => {
 				now: "2026-08-20T02:01:00.000Z",
 			}),
 		).rejects.toMatchObject({ code: "CONFLICT" });
-		expect(() =>
-			sqlite
-				.prepare(
-					"INSERT INTO work_interaction_responses(id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,resolves_request,metadata,responded_at) VALUES('forged','org','q1',4,'fence','tedi','drafter','Mine','answer',0,?,?)",
-				)
-				.run(JSON.stringify({ corrects: "auto-1" }), NOW),
-		).toThrow(/stale or unauthorized/);
+		await expect(
+			engine.query(
+				"INSERT INTO work_interaction_responses(id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,resolves_request,metadata,responded_at) VALUES('forged','org','q1',4,'fence','tedi','drafter','Mine','answer',false,$1,$2)",
+				[{ corrects: "auto-1" }, NOW],
+			),
+		).rejects.toThrow(/stale or unauthorized/);
 		// A question the user answered themselves takes no correction.
-		question(sqlite, "q2", { metadata: sessionMetadata });
+		await question(engine, "q2", { metadata: sessionMetadata });
 		await answer(db, "q2");
 		await expect(
 			answer(db, "q2", {

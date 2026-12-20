@@ -13455,6 +13455,22 @@ export const workInteractionReplyDrafts = pgTable(
 			t.interactionId,
 			t.createdAt,
 		),
+		check(
+			"chk_work_interaction_reply_draft_body",
+			sql`length(${t.body}) BETWEEN 1 AND 6000`,
+		),
+		check(
+			"chk_work_interaction_reply_draft_rationale",
+			sql`length(${t.rationale}) BETWEEN 1 AND 2000`,
+		),
+		check(
+			"chk_work_interaction_reply_draft_turn_type",
+			sql`${t.turnType} IS NULL OR length(${t.turnType}) BETWEEN 1 AND 64`,
+		),
+		check(
+			"chk_work_interaction_reply_draft_delivery",
+			sql`${t.delivery} IN ('review','auto')`,
+		),
 		foreignKey({
 			name: "work_interaction_reply_drafts_org_id_organizations_id_fk",
 			columns: [t.orgId],

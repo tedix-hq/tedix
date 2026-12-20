@@ -1,26 +1,31 @@
-import { expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../../query-client";
-import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
+import { expect, it, onTestFinished } from "vite-plus/test";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { reassignIdleWork } from "./idle-reassignment";
 import { deriveWorkItemReadiness } from "./readiness";
 
 const now = "2026-11-07T22:00:00.000Z";
 const idleSince = "2026-11-07T21:45:00.000Z";
 
-function fixture() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	// Seed Attempts directly; admission is outside this suite.
-	sqlite.exec(`DROP TRIGGER work_attempt_admission_insert_guard;
-		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status)
-			VALUES('m-owner','org-acme','owner','owner','owner@example.test','owner','active');
-		INSERT INTO external_agent_principals(id,organization_id,key,display_name,status,credential_binding_type,credential_binding_id,created_by_type,created_by_id)
-			VALUES('t3','org-acme','t3','Lane','active','api_key','key','user','owner');`);
-	sqlite
-		.prepare(`INSERT INTO work_items(id,org_id,title,description,created_at,disposition,version,project_id,acceptance_contract,metadata,executor_type,executor_id,dispatch_state,admission_spec_revision)
-		VALUES('work','org-acme','Fix widget','Codex found the sizing bug',?,'accepted',3,'project','{"version":1,"doneLooksLike":"Sizing corrected"}','{}','external_agent','codex','ready','original-spec')`)
-		.run(now);
-	const db = createDbQueryClient(createD1Facade(sqlite));
+async function fixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations (id,name,slug) VALUES ('org-acme','Acme','acme'), ('other-org','Other','other');
+		INSERT INTO users (id,email) VALUES ('owner','owner@example.test');
+		INSERT INTO projects (id,org_id,key,name,created_at) VALUES ('project','org-acme','P','Project','${now}');
+		INSERT INTO organization_members (id,organization_id,descope_user_id,user_id,email,role,status)
+		VALUES ('m-owner','org-acme','owner','owner','owner@example.test','owner','active');
+		INSERT INTO external_agent_principals
+			(id,organization_id,key,display_name,status,credential_binding_type,credential_binding_id,created_by_type,created_by_id)
+		VALUES ('t3','org-acme','t3','Lane','active','api_key','key','user','owner'),
+			('example-agent','org-acme','example-agent','Runner','active','api_key','example-key','user','owner');
+		INSERT INTO external_agent_sessions
+			(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,started_at,last_seen_at)
+		VALUES ('session','org-acme','example-agent','codex:session','codex','1','fixture','fixture','1','verified','${now}','${now}');
+		INSERT INTO work_items
+			(id,org_id,title,description,created_at,disposition,version,project_id,acceptance_contract,executor_type,executor_id,dispatch_state,admission_spec_revision)
+		VALUES ('work','org-acme','Fix widget','Codex found the sizing bug','${now}','accepted',3,'project','{"version":1,"doneLooksLike":"Sizing corrected"}','external_agent','codex','ready','original-spec');
+	`);
 	const input = {
 		orgId: "org-acme",
 		workItemId: "work",
@@ -32,19 +37,33 @@ function fixture() {
 		reason: "unreachable" as const,
 		now,
 	};
-	const attempt = (n: number, outcome: string | null = "failed") =>
-		sqlite
-			.prepare(`INSERT INTO work_attempts(id,org_id,work_item_id,attempt_number,runtime_state,outcome,executor_type,executor_id,executor_session_id,started_at,heartbeat_at,finished_at,metadata)
-			VALUES(?,'org-acme','work',?,?,?,'external_agent','example-agent','session',?,?,?,'{"dispatchVersion":3,"failureSource":"agent"}')`)
-			.run(
+	const attempt = async (n: number, outcome: string | null = "failed") => {
+		const admissionId = `admission-${n}`;
+		const expiresAt = "2026-11-07T22:05:00.000Z";
+		await engine.query(
+			`INSERT INTO work_admissions
+				(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,executor_session_id,external_session_key,decision,decided_at,expires_at,created_at)
+			SELECT $1,org_id,id,version,admission_spec_revision,'external_agent','example-agent','session','codex:session','admitted',$2,$3,$2
+				FROM work_items WHERE id='work'`,
+			[admissionId, now, expiresAt],
+		);
+		await engine.query(
+			`INSERT INTO work_attempts
+				(id,admission_id,org_id,work_item_id,attempt_number,runtime_state,outcome,executor_type,executor_id,executor_session_id,external_session_key,started_at,heartbeat_at,finished_at,expires_at,metadata)
+			VALUES ($1,$2,'org-acme','work',$3,$4,$5,'external_agent','example-agent','session','codex:session',$6,$6,$7,$8,$9)`,
+			[
 				`attempt-${n}`,
+				admissionId,
 				n,
 				outcome === "succeeded" ? "finished" : (outcome ?? "running"),
 				outcome,
 				now,
-				now,
 				outcome ? now : null,
-			);
+				expiresAt,
+				{ dispatchVersion: 3, failureSource: "agent" },
+			],
+		);
+	};
 	const request = (
 		id: string,
 		{
@@ -59,31 +78,32 @@ function fixture() {
 			metadata?: Record<string, string>;
 		} = {},
 	) =>
-		sqlite
-			.prepare(`INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,expires_at,metadata)
-			VALUES(?,'org-acme','work',?,'Route work','Choose a runner','system','tedix',?,?,?,?,?)`)
-			.run(
+		engine.query(
+			`INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,expires_at,metadata)
+			VALUES($1,'org-acme','work',$2,'Route work','Choose a runner','system','tedix',$3,$4,$5,$6,$7)`,
+			[
 				id,
 				kind,
 				target,
 				target === "user" ? "owner" : target === "external_agent" ? "t3" : null,
 				idleSince,
 				expiresAt,
-				JSON.stringify(metadata),
-			);
-	return { sqlite, db, input, attempt, request };
+				metadata,
+			],
+		);
+	return { engine, db, input, attempt, request };
 }
 
 it("moves at the idle threshold, keeps the failure tally, and records only the successful move", async () => {
-	const { sqlite, db, input, attempt } = fixture();
-	attempt(1);
-	attempt(2);
-	attempt(3, "expired");
+	const { engine, db, input, attempt } = await fixture();
+	await attempt(1);
+	await attempt(2);
+	await attempt(3, "expired");
 	const moved = await reassignIdleWork(db, input);
 	expect(moved).toMatchObject({ version: 3, executorId: "opencode" });
 	expect(moved.admissionSpecRevision).not.toBe("original-spec");
 
-	attempt(4);
+	await attempt(4);
 	await expect(
 		reassignIdleWork(db, {
 			...input,
@@ -91,18 +111,20 @@ it("moves at the idle threshold, keeps the failure tally, and records only the s
 			executor: "t3",
 		}),
 	).rejects.toThrow(/assignment preserved/);
-	expect(sqlite.prepare("SELECT executor_id FROM work_items").get()).toEqual({
+	expect(
+		(await engine.query("SELECT executor_id FROM work_items")).rows[0],
+	).toEqual({
 		executor_id: "opencode",
 	});
-	expect(sqlite.prepare("SELECT body FROM work_item_comments").all()).toEqual([
-		{ body: expect.stringContaining("no codex runner is running") },
-	]);
 	expect(
-		sqlite
-			.prepare(`SELECT event_type,
-			json_extract(payload,'$.executor.id') AS executor_id,
-			json_extract(payload,'$.previousExecutor.id') AS previous_id FROM work_events`)
-			.all(),
+		(await engine.query("SELECT body FROM work_item_comments")).rows,
+	).toEqual([{ body: expect.stringContaining("no codex runner is running") }]);
+	expect(
+		(
+			await engine.query(`SELECT event_type,
+			(payload #>> '{executor,id}') AS executor_id,
+			(payload #>> '{previousExecutor,id}') AS previous_id FROM work_events`)
+		).rows,
 	).toEqual([
 		{
 			event_type: "work.assigned",
@@ -113,24 +135,24 @@ it("moves at the idle threshold, keeps the failure tally, and records only the s
 });
 
 it("lets a runner reporting unavailability move past a cancelled Attempt, but blocks an unreachable takeover", async () => {
-	const { sqlite, db, input, attempt } = fixture();
-	attempt(1, "cancelled");
+	const { engine, db, input, attempt } = await fixture();
+	await attempt(1, "cancelled");
 	await expect(reassignIdleWork(db, input)).rejects.toThrow(
 		/assignment preserved/,
 	);
 	const detail = "Codex is out of credits until 23:18 UTC";
 	await reassignIdleWork(db, { ...input, reason: "unavailable", detail });
-	expect(sqlite.prepare("SELECT body FROM work_item_comments").all()).toEqual([
-		{ body: expect.stringContaining(detail) },
-	]);
+	expect(
+		(await engine.query("SELECT body FROM work_item_comments")).rows,
+	).toEqual([{ body: expect.stringContaining(detail) }]);
 });
 
 it("routes any-local Work immediately past settled Attempts and a status follow-up, but respects a live lease", async () => {
-	const { sqlite, db, input, attempt, request } = fixture();
-	sqlite.exec("UPDATE work_items SET executor_id='any-local'");
-	attempt(1, "succeeded");
-	attempt(2, "cancelled");
-	request("follow-up", { metadata: { source: "commitment_followup" } });
+	const { engine, db, input, attempt, request } = await fixture();
+	await engine.exec("UPDATE work_items SET executor_id='any-local'");
+	await attempt(1, "succeeded");
+	await attempt(2, "cancelled");
+	await request("follow-up", { metadata: { source: "commitment_followup" } });
 	const routingPick = {
 		executor: "t3",
 		model: "provider/model",
@@ -149,7 +171,7 @@ it("routes any-local Work immediately past settled Attempts and a status follow-
 	const moved = await reassignIdleWork(db, pick);
 	expect(moved.executorId).toBe("t3");
 	expect(moved.metadata?.idleReassignment).toMatchObject({ routingPick });
-	attempt(3, null);
+	await attempt(3, null);
 	for (const reason of ["chosen", "unreachable"] as const) {
 		await expect(
 			reassignIdleWork(db, { ...input, fromExecutor: "t3", reason }),
@@ -158,8 +180,8 @@ it("routes any-local Work immediately past settled Attempts and a status follow-
 });
 
 it("ignores a deadline card only for the detached Auto fix and leaves it open", async () => {
-	const { sqlite, db, input, request } = fixture();
-	request("deadline", {
+	const { engine, db, input, request } = await fixture();
+	await request("deadline", {
 		target: "user",
 		metadata: { source: "deadline-decisions" },
 	});
@@ -167,21 +189,23 @@ it("ignores a deadline card only for the detached Auto fix and leaves it open", 
 	await expect(reassignIdleWork(db, pick)).rejects.toThrow(
 		/assignment preserved/,
 	);
-	sqlite.exec(
+	await engine.exec(
 		`UPDATE work_items SET executor_id='any-local', metadata='{"reviewStep":"fix"}'`,
 	);
 	await reassignIdleWork(db, { ...pick, fromExecutor: "any-local" });
-	expect(sqlite.prepare("SELECT status FROM work_interactions").get()).toEqual({
+	expect(
+		(await engine.query("SELECT status FROM work_interactions")).rows[0],
+	).toEqual({
 		status: "open",
 	});
 });
 
 it("identifies the live coordination request and reassigns when it expires despite an open proposal digest", async () => {
-	const { db, input, request } = fixture();
+	const { db, input, request } = await fixture();
 	const beforeExpiry = "2026-11-07T21:59:59.999Z";
-	request("earlier", { kind: "coordination", expiresAt: idleSince });
-	request("latest", { kind: "coordination", expiresAt: now });
-	request("digest", {
+	await request("earlier", { kind: "coordination", expiresAt: idleSince });
+	await request("latest", { kind: "coordination", expiresAt: now });
+	await request("digest", {
 		kind: "coordination",
 		metadata: { schema: "tedix.work-proposal-digest.v1" },
 	});
@@ -204,11 +228,11 @@ it("identifies the live coordination request and reassigns when it expires despi
 it.each(["coordination", "question"] as const)(
 	"ignores an open %s to a runner while still waiting for a person",
 	async (kind) => {
-		const { sqlite, db, input, request } = fixture();
+		const { engine, db, input, request } = await fixture();
 		const pick = { ...input, executor: "t3", reason: "chosen" as const };
-		request("runner", { kind, target: "external_agent" });
+		await request("runner", { kind, target: "external_agent" });
 		await reassignIdleWork(db, pick);
-		request("person", { kind, target: "user" });
+		await request("person", { kind, target: "user" });
 		await expect(
 			reassignIdleWork(db, {
 				...pick,
@@ -217,14 +241,14 @@ it.each(["coordination", "question"] as const)(
 			}),
 		).rejects.toThrow(/assignment preserved/);
 		expect(
-			sqlite.prepare("SELECT status FROM work_interactions").all(),
+			(await engine.query("SELECT status FROM work_interactions")).rows,
 		).toEqual([{ status: "open" }, { status: "open" }]);
 	},
 );
 
 it.each<{
 	name: string;
-	overrides?: Partial<ReturnType<typeof fixture>["input"]>;
+	overrides?: Partial<Awaited<ReturnType<typeof fixture>>["input"]>;
 	workFields?: string;
 	code?: "NOT_FOUND";
 }>([
@@ -262,12 +286,14 @@ it.each<{
 ])(
 	"preserves assignment for $name",
 	async ({ overrides, workFields, code = "NOT_READY" }) => {
-		const { sqlite, db, input } = fixture();
-		if (workFields) sqlite.exec(`UPDATE work_items SET ${workFields}`);
+		const { engine, db, input } = await fixture();
+		if (workFields) await engine.exec(`UPDATE work_items SET ${workFields}`);
 		await expect(
 			reassignIdleWork(db, { ...input, ...overrides }),
 		).rejects.toMatchObject({ code });
-		expect(sqlite.prepare("SELECT executor_id FROM work_items").get()).toEqual({
+		expect(
+			(await engine.query("SELECT executor_id FROM work_items")).rows[0],
+		).toEqual({
 			executor_id: "codex",
 		});
 	},

@@ -2,7 +2,10 @@ import { coreTable } from "../core-store/client";
 import { createWorkItem } from "./work-items/work-item-create";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-lists";
-import { createMigratedPostgres } from "../test/test-postgres";
+import {
+	createMigratedPostgres,
+	createPostgresSessionStore,
+} from "../test/test-postgres";
 import { gitCommitAliases } from "../schema/git-commit-aliases";
 import { createCommitResolver } from "./git-commit-aliases";
 import {
@@ -11,7 +14,7 @@ import {
 	listRepositoryPushObservations,
 	stampWorkItemsLandedAt,
 } from "./repository-push-observations";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createDbQueryClient } from "../query-client";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
@@ -35,6 +38,7 @@ import {
 } from "./repository-observer-settlement";
 function fixture() {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	onTestFinished(() => sqlite.close());
 	// Seeds write Attempt history directly; admission is not under test here.
 	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
 	return { sqlite, db: createDbQueryClient(createD1Facade(sqlite)) };
@@ -70,9 +74,32 @@ const reportInput = (
 	now: event.now,
 });
 
-describe("repository observation D1 effects", () => {
+async function postgresFixture() {
+	const { db, engine, url, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.query(
+		"INSERT INTO organizations (id, name, slug) VALUES ($1,'Example','example'), ('org-other','Other','other')",
+		[event.orgId],
+	);
+	await engine.query(
+		"INSERT INTO tedis (id,organization_id,name,slug) VALUES ($1,$2,'Observer','observer')",
+		[event.ownerTediId, event.orgId],
+	);
+	await engine.query(
+		`INSERT INTO tedi_objectives (id,org_id,tedi_id,title,accountable_owner_type,accountable_owner_id,created_at)
+		VALUES ($1,$2,$3,'Objective','tedi',$3,$4)`,
+		[event.objectiveId, event.orgId, event.ownerTediId, event.now],
+	);
+	await engine.query(
+		"INSERT INTO projects (id,org_id,key,name,objective_id,created_at) VALUES ($1,$2,'EX','Example',$3,$4)",
+		[event.projectId, event.orgId, event.objectiveId, event.now],
+	);
+	return { db, engine, url };
+}
+
+describe("repository observation effects on Postgres", () => {
 	it("exposes archived job results through ordinary Work search and read", async () => {
-		const { db } = fixture();
+		const { db } = await postgresFixture();
 		const receipt = {
 			...event,
 			title: `CI result post-deploy ${"a".repeat(40)}`,
@@ -96,7 +123,7 @@ describe("repository observation D1 effects", () => {
 		).toEqual([]);
 	});
 	it("keeps one owned incident per CI signature and records each repeat once", async () => {
-		const { db, sqlite } = fixture();
+		const { db, engine, url } = await postgresFixture();
 		const red = (id: string, run: number, key = "job-signature") => ({
 			...event,
 			id,
@@ -114,10 +141,11 @@ describe("repository observation D1 effects", () => {
 		});
 		const first = red("run-one", 1);
 		const repeat = red("run-two", 2);
+		const peer = await createPostgresSessionStore(url);
 		const rows = await Promise.all([
 			createRepositoryObservation(db, first),
-			createRepositoryObservation(db, repeat),
-		]);
+			createRepositoryObservation(peer.db, repeat),
+		]).finally(() => peer.close());
 		const canonical = rows[0]!;
 		expect(rows[1]?.id).toBe(canonical.id);
 		expect(canonical.accountableOwnerId).toBe(event.ownerTediId);
@@ -125,7 +153,7 @@ describe("repository observation D1 effects", () => {
 			canonical.id,
 		);
 		expect(
-			sqlite.prepare("SELECT work_item_id FROM work_item_comments").all(),
+			(await engine.query("SELECT work_item_id FROM work_item_comments")).rows,
 		).toEqual([{ work_item_id: canonical.id }]);
 		expect(
 			(
@@ -135,9 +163,10 @@ describe("repository observation D1 effects", () => {
 				)
 			)?.id,
 		).toBe("other-job");
-		sqlite
-			.prepare("UPDATE work_items SET disposition='completed' WHERE id=?")
-			.run(canonical.id);
+		await engine.query(
+			"UPDATE work_items SET disposition='completed' WHERE id=$1",
+			[canonical.id],
+		);
 		expect((await createRepositoryObservation(db, repeat))?.id).toBe(
 			canonical.id,
 		);
@@ -147,7 +176,7 @@ describe("repository observation D1 effects", () => {
 	});
 
 	it("scopes observation reads and preserves the first receipt and diagnosis on redelivery", async () => {
-		const { db, sqlite } = fixture();
+		const { db, engine } = await postgresFixture();
 		await createRepositoryObservation(db, event);
 		await createRepositoryObservation(db, { ...event, summary: "redelivery" });
 		expect(
@@ -166,17 +195,17 @@ describe("repository observation D1 effects", () => {
 			body: "Changed diagnosis",
 			report: { diagnosis: "other", stillRed: false },
 		});
-		expect(sqlite.prepare("SELECT body FROM work_item_comments").all()).toEqual(
-			[{ body: report.body }],
-		);
+		expect(
+			(await engine.query("SELECT body FROM work_item_comments")).rows,
+		).toEqual([{ body: report.body }]);
 		expect(
 			(await getRepositoryObservation(db, event.orgId, event.id))?.metadata
 				?.report,
 		).toEqual(report.report);
 	});
 	it("stamps landedAt once on the Work Items a push carried", async () => {
-		const { db, sqlite } = fixture();
-		sqlite.exec(`INSERT INTO work_items (id, org_id, title, disposition, work_kind, created_at, admission_spec_revision)
+		const { db, engine } = await postgresFixture();
+		await engine.exec(`INSERT INTO work_items (id, org_id, title, disposition, work_kind, created_at, admission_spec_revision)
 			VALUES ('work-a','org-example','A','accepted','coding','2026-11-29T00:00:00Z','rev-a'),
 				('work-b','org-example','B','accepted','coding','2026-11-29T00:00:00Z','rev-b'),
 				('work-other','org-other','C','accepted','coding','2026-11-29T00:00:00Z','rev-c')`);
@@ -187,18 +216,19 @@ describe("repository observation D1 effects", () => {
 				landedAt,
 			});
 		expect(
-			sqlite.prepare("SELECT id, landed_at FROM work_items ORDER BY id").all(),
+			(await engine.query("SELECT id, landed_at FROM work_items ORDER BY id"))
+				.rows,
 		).toEqual([
 			{ id: "work-a", landed_at: "2026-11-30T10:00:00Z" },
 			{ id: "work-b", landed_at: "2026-11-30T10:00:00Z" },
 			{ id: "work-other", landed_at: null },
 		]);
 		expect(
-			sqlite
-				.prepare(
+			(
+				await engine.query(
 					"SELECT work_item_id, occurred_at FROM work_events WHERE event_type = 'work.landed' ORDER BY work_item_id",
 				)
-				.all(),
+			).rows,
 		).toEqual([
 			{ work_item_id: "work-a", occurred_at: "2026-11-30T10:00:00Z" },
 			{ work_item_id: "work-b", occurred_at: "2026-11-30T10:00:00Z" },

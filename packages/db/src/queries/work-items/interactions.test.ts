@@ -1,13 +1,15 @@
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { workHasUnresolvedHumanInteraction } from "./human-wait";
 import { workItems } from "../../schema/work-items";
 import { routeWorkOwnershipRequest } from "./route-ownership-request";
 import { auditEvents } from "../../schema/audit-events";
 import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { createDbClient } from "../../client";
 import { searchAuditEvents } from "../audit";
 import { createDbQueryClient } from "../../query-client";
+import { coreTable } from "../../core-store/client";
 import { coreDb } from "../../core-store/scope";
 import { drainAuditDeliveryOutbox } from "../audit-delivery/drain";
 import type { OrganizationAuditEvent } from "../durable-sqlite/organization-log-rpc";
@@ -122,9 +124,56 @@ function fixture(): Fixture {
 	return { sqlite, db: createDbQueryClient(createD1Facade(sqlite)) };
 }
 
+async function inboxFixture(metadata: Record<string, object> = {}) {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations (id,name,slug) VALUES ('org','Org','org');
+		INSERT INTO work_items (id,org_id,title,admission_spec_revision,created_at)
+		VALUES ('work','org','Work','test','${NOW}');
+		INSERT INTO tedis (id,organization_id,name,slug)
+		VALUES ('cto','org','CTO','cto'), ('cfo','org','CFO','cfo');
+	`);
+	for (const id of [
+		"author-a",
+		"author-b",
+		"cto",
+		"owner",
+		"reader",
+		"someone-else",
+	]) {
+		await engine.query("INSERT INTO users (id,email) VALUES ($1,$2)", [
+			id,
+			`${id}@example.test`,
+		]);
+		await engine.query(
+			"INSERT INTO organization_members (id,organization_id,user_id,descope_user_id,email,status) VALUES ($1,'org',$2,$2,$3,'active')",
+			[`member-${id}`, id, `${id}@example.test`],
+		);
+	}
+	for (const [id, subject, ct, cid, tt, tid, at] of FIXTURE_ASKS) {
+		await engine.query(
+			`INSERT INTO work_interactions
+				(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata)
+			VALUES ($1,'org','work','question',$2,'?',$3,$4,$5,$6,$7,$8)`,
+			[
+				id,
+				subject,
+				ct,
+				cid,
+				tt,
+				tid,
+				`2026-08-21T${at}:00.000Z`,
+				metadata[id] ?? {},
+			],
+		);
+	}
+	return { db, engine };
+}
+
 describe("Work interaction inbox", () => {
 	it("scopes an inbox to the exact target, an outbox to the exact creator, and keeps omitted actor filters audit-wide", async () => {
-		const { db } = fixture();
+		const { db } = await inboxFixture();
 		const inbox = await listWorkInteractionInbox(db, {
 			orgId: "org",
 			targetType: "tedi",
@@ -140,22 +189,28 @@ describe("Work interaction inbox", () => {
 	});
 
 	it("keeps historical Check and Fix deadline cards out of the owner's inbox page", async () => {
-		const { sqlite, db } = fixture();
-		const insertWork = sqlite.prepare(
-			"INSERT INTO work_items (admission_spec_revision,id,org_id,title,review_of_work_item_id,metadata,created_at) VALUES ('test',?,'org',?,?,?,?)",
-		);
-		insertWork.run("check", "Check: Work", "work", "{}", NOW);
-		insertWork.run("fix", "Fix: Work", null, '{"reviewStep":"fix"}', NOW);
-		const insertAsk = sqlite.prepare(`
+		const { engine, db } = await inboxFixture();
+		const insertWork = (...params: unknown[]) =>
+			engine.query(
+				"INSERT INTO work_items (admission_spec_revision,id,org_id,title,review_of_work_item_id,metadata,created_at) VALUES ('test',$1,'org',$2,$3,$4,$5)",
+				params,
+			);
+		await insertWork("check", "Check: Work", "work", {}, NOW);
+		await insertWork("fix", "Fix: Work", null, { reviewStep: "fix" }, NOW);
+		const insertAsk = (...params: unknown[]) =>
+			engine.query(
+				`
 			INSERT INTO work_interactions
 				(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata)
-			VALUES (?,'org',?,'question','Review','?','system','tedix','user','owner',?,?)`);
-		const deadline = JSON.stringify({ source: "deadline-decisions" });
+			VALUES ($1,'org',$2,'question','Review','?','system','tedix','user','owner',$3,$4)`,
+				params,
+			);
+		const deadline = { source: "deadline-decisions" };
 		const earlier = "2026-08-21T11:00:00.000Z";
-		insertAsk.run("check-deadline", "check", NOW, deadline);
-		insertAsk.run("fix-deadline", "fix", NOW, deadline);
-		insertAsk.run("check-question", "check", earlier, "{}");
-		insertAsk.run("work-deadline", "work", earlier, deadline);
+		await insertAsk("check-deadline", "check", NOW, deadline);
+		await insertAsk("fix-deadline", "fix", NOW, deadline);
+		await insertAsk("check-question", "check", earlier, {});
+		await insertAsk("work-deadline", "work", earlier, deadline);
 
 		const inbox = await listWorkInteractionInbox(db, {
 			orgId: "org",
@@ -172,25 +227,35 @@ describe("Work interaction inbox", () => {
 	});
 
 	it("includes Work-parented asks in their project without crossing recipients or organizations", async () => {
-		const { sqlite, db } = fixture();
-		sqlite.exec(
-			"INSERT INTO organizations (id,name,slug) VALUES ('foreign','Foreign','foreign')",
+		const { engine, db } = await inboxFixture();
+		await engine.exec(
+			`INSERT INTO organizations (id,name,slug) VALUES ('foreign','Foreign','foreign');
+			INSERT INTO organization_members (id,organization_id,user_id,descope_user_id,email,status)
+			VALUES ('foreign-reader','foreign','reader','reader','reader@example.test','active');`,
 		);
-		const project = sqlite.prepare(
-			"INSERT INTO projects (id,org_id,key,name,created_at) VALUES (?,?,?,?,?)",
-		);
-		project.run("project", "org", "ONE", "First", NOW);
-		project.run("other-project", "org", "TWO", "Second", NOW);
-		project.run("foreign-project", "foreign", "THREE", "Third", NOW);
-		const work = sqlite.prepare(
-			"INSERT INTO work_items (admission_spec_revision,id,org_id,project_id,title,created_at) VALUES ('test',?,?,?,?,?)",
-		);
-		work.run("project-work", "org", "project", "First Work", NOW);
-		work.run("other-work", "org", "other-project", "Second Work", NOW);
-		work.run("foreign-work", "foreign", "foreign-project", "Third Work", NOW);
-		const interaction = sqlite.prepare(`INSERT INTO work_interactions
+		const project = (...params: unknown[]) =>
+			engine.query(
+				"INSERT INTO projects (id,org_id,key,name,created_at) VALUES ($1,$2,$3,$4,$5)",
+				params,
+			);
+		await project("project", "org", "ONE", "First", NOW);
+		await project("other-project", "org", "TWO", "Second", NOW);
+		await project("foreign-project", "foreign", "THREE", "Third", NOW);
+		const work = (...params: unknown[]) =>
+			engine.query(
+				"INSERT INTO work_items (admission_spec_revision,id,org_id,project_id,title,created_at) VALUES ('test',$1,$2,$3,$4,$5)",
+				params,
+			);
+		await work("project-work", "org", "project", "First Work", NOW);
+		await work("other-work", "org", "other-project", "Second Work", NOW);
+		await work("foreign-work", "foreign", "foreign-project", "Third Work", NOW);
+		const interaction = (...params: unknown[]) =>
+			engine.query(
+				`INSERT INTO work_interactions
 			(id,org_id,work_item_id,project_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at)
-			VALUES (?,?,?,?,'question','Review','?','system','tedix','user',?,?)`);
+			VALUES ($1,$2,$3,$4,'question','Review','?','system','tedix','user',$5,$6)`,
+				params,
+			);
 		for (const [id, org, workId, projectId, target] of [
 			["work-parent", "org", "project-work", null, "reader"],
 			["project-parent", "org", null, "project", "reader"],
@@ -198,7 +263,7 @@ describe("Work interaction inbox", () => {
 			["other-recipient", "org", "project-work", null, "someone-else"],
 			["foreign-ask", "foreign", "foreign-work", null, "reader"],
 		] as const)
-			interaction.run(id, org, workId, projectId, target, NOW);
+			await interaction(id, org, workId, projectId, target, NOW);
 		const ids = async (projectId: string) =>
 			(
 				await inboxIds(db, {
@@ -210,33 +275,21 @@ describe("Work interaction inbox", () => {
 		expect(await ids("project")).toEqual(["project-parent", "work-parent"]);
 		expect(await ids("other-project")).toEqual(["other-project-ask"]);
 		expect(await ids("foreign-project")).toEqual([]);
-		sqlite.close();
 	});
 
 	it("partitions the inbox by triage urgency, treating untriaged rows as later", async () => {
-		const { sqlite, db } = fixture();
-		const setMetadata = sqlite.prepare(
-			"UPDATE work_interactions SET metadata=? WHERE id=?",
-		);
-		setMetadata.run(
-			JSON.stringify({
+		const { db } = await inboxFixture({
+			mine: {
 				schema: "tedix.decision-capture.v1",
 				triage: {
 					status: "ok",
 					urgency: "now",
 					urgentLabels: ["blocker_or_failure"],
 				},
-			}),
-			"mine",
-		);
-		setMetadata.run(
-			JSON.stringify({ triage: { status: "ok", urgency: "later" } }),
-			"other-target",
-		);
-		setMetadata.run(
-			JSON.stringify({ triage: { status: "unavailable" } }),
-			"other-type",
-		);
+			},
+			"other-target": { triage: { status: "ok", urgency: "later" } },
+			"other-type": { triage: { status: "unavailable" } },
+		});
 		expect(await inboxIds(db, { urgency: "now" })).toEqual(["mine"]);
 		const page = await listWorkInteractionInbox(db, {
 			orgId: "org",
@@ -255,7 +308,7 @@ describe("Work interaction inbox", () => {
 	});
 
 	it("rejects creating or responding to an untargeted interaction", async () => {
-		const { sqlite, db } = fixture();
+		const { engine, db } = await inboxFixture();
 		await expect(
 			createWorkInteraction(db, {
 				id: "new-untargeted",
@@ -270,7 +323,13 @@ describe("Work interaction inbox", () => {
 				now: NOW,
 			} as never),
 		).rejects.toThrow("Interaction requires an exact target type and id");
-		expect(statusOf(sqlite, "new-untargeted")).toBeUndefined();
+		expect(
+			(
+				await engine.query(
+					"SELECT id FROM work_interactions WHERE id='new-untargeted'",
+				)
+			).rows,
+		).toEqual([]);
 
 		await expect(
 			respondToWorkInteraction(db, {
@@ -296,6 +355,67 @@ describe("question delegation", () => {
 			"INSERT INTO tedis (id,organization_id,name,slug,status) VALUES ('worker','org','Worker','worker','active'); UPDATE work_interactions SET target_type='user',target_id='human' WHERE id='mine';",
 		);
 		return f;
+	}
+	async function postgresQuestion({
+		kind = "question",
+		targetType = "user",
+		targetId = "human",
+		creatorId = "author-a",
+		expiresAt = null,
+		leadId,
+	}: {
+		kind?: "question" | "coordination" | "input";
+		targetType?: "user" | "tedi" | "external_agent";
+		targetId?: string;
+		creatorId?: string;
+		expiresAt?: string | null;
+		leadId?: string;
+	} = {}) {
+		const { db, engine, close } = await createMigratedPostgres();
+		onTestFinished(close);
+		await engine.exec(`
+			INSERT INTO organizations (id,name,slug) VALUES ('org','Org','org');
+			INSERT INTO work_items (id,org_id,title,admission_spec_revision,created_at)
+			VALUES ('work','org','Work','test','${NOW}');
+			INSERT INTO tedis (id,organization_id,name,slug,status)
+			VALUES ('worker','org','Worker','worker','active');
+		`);
+		for (const person of ["human", "author-a", "other"]) {
+			await engine.query("INSERT INTO users (id,email) VALUES ($1,$2)", [
+				person,
+				`${person}@example.test`,
+			]);
+			await engine.query(
+				"INSERT INTO organization_members (id,organization_id,user_id,descope_user_id,email,status) VALUES ($1,'org',$2,$2,$3,'active')",
+				[`member-${person}`, person, `${person}@example.test`],
+			);
+		}
+		if (leadId) {
+			await engine.query(
+				`INSERT INTO external_agent_principals
+					(id,organization_id,key,display_name,status,credential_binding_type,credential_binding_id,created_by_type,created_by_id)
+				VALUES ($1,'org','lead','Lead','active','api_key','key','user','human')`,
+				[leadId],
+			);
+			await engine.query(
+				"UPDATE organizations SET metadata=$1 WHERE id='org'",
+				[
+					{
+						delegatedApprovals: {
+							enabled: false,
+							leadAgents: { human: leadId },
+						},
+					},
+				],
+			);
+		}
+		await engine.query(
+			`INSERT INTO work_interactions
+				(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,expires_at)
+			VALUES ('mine','org','work',$1,'Mine','?','user',$2,$3,$4,'2026-08-19T00:00:00Z',$5)`,
+			[kind, creatorId, targetType, targetId, expiresAt],
+		);
+		return { db, engine };
 	}
 	const input = {
 		orgId: "org",
@@ -352,19 +472,23 @@ describe("question delegation", () => {
 		});
 	});
 	it("lists a question routed to the lead agent for its owner and refuses another member at the trigger", async () => {
-		const { db, sqlite } = question();
 		const LEAD = "2592da7a-0000-4000-8000-000000000001";
-		addMembers(sqlite, "other");
-		sqlite.exec(`INSERT INTO external_agent_principals (id,organization_id,key,display_name,status,credential_binding_type,credential_binding_id,created_by_type,created_by_id) VALUES ('${LEAD}','org','lead','Lead','active','api_key','key','user','human');
-			UPDATE organizations SET metadata='{"delegatedApprovals":{"enabled":false,"leadAgents":{"human":"${LEAD}"}}}' WHERE id='org';
-			UPDATE work_interactions SET target_type='external_agent',target_id='${LEAD}' WHERE id='mine';`);
-		// The trigger is the boundary, not only the query owner's check;
-		// ported-work.core-store.test.ts covers the answer on both stores.
-		expect(() =>
-			sqlite.exec(
-				`INSERT INTO work_interaction_responses (id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,resolves_request,metadata,responded_at) VALUES ('raw','org','mine',2,'f','user','other','x','answer',1,'{}','${NOW}')`,
+		const { db, engine } = await postgresQuestion({
+			leadId: LEAD,
+			targetType: "external_agent",
+			targetId: LEAD,
+		});
+		await expect(
+			engine.query(
+				`INSERT INTO work_interaction_responses
+				(id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,resolves_request,metadata,responded_at)
+			VALUES ('raw','org','mine',2,'f','user','other','x','answer',true,$1,$2)`,
+				[{}, NOW],
 			),
-		).toThrow("interaction response is stale or unauthorized");
+		).rejects.toMatchObject({
+			code: "23514",
+			message: "interaction response is stale or unauthorized",
+		});
 		expect(
 			await inboxIds(db, {
 				targetType: "user",
@@ -374,10 +498,14 @@ describe("question delegation", () => {
 		).toEqual(["mine"]);
 	});
 	it("hands an ownerless proposal to an active human admin on the original open request", async () => {
-		const { db, sqlite } = question();
-		sqlite.exec(`UPDATE work_items SET steward_type='tedi',steward_id='worker' WHERE id='work';
-			UPDATE work_interactions SET kind='coordination',target_type='tedi',target_id='worker' WHERE id='mine';`);
-		armInteractionGuards(sqlite);
+		const { db, engine } = await postgresQuestion({
+			kind: "coordination",
+			targetType: "tedi",
+			targetId: "worker",
+		});
+		await engine.exec(
+			"UPDATE work_items SET steward_type='tedi',steward_id='worker' WHERE id='work'",
+		);
 		const request = {
 			requestId: "mine",
 			expectedRequestVersion: 1,
@@ -394,7 +522,7 @@ describe("question delegation", () => {
 		await expect(routeWorkOwnershipRequest(db, request)).rejects.toThrow(
 			"No eligible",
 		);
-		sqlite.exec(
+		await engine.exec(
 			"UPDATE organization_members SET role='admin' WHERE user_id='human'",
 		);
 		const routed = await routeWorkOwnershipRequest(db, request);
@@ -419,25 +547,28 @@ describe("question delegation", () => {
 		});
 		expect(inbox.filter((id) => id === "mine")).toHaveLength(1);
 		expect(
-			sqlite
-				.prepare(
+			(
+				await engine.query(
 					"SELECT disposition,accountable_owner_id FROM work_items WHERE id='work'",
 				)
-				.get(),
+			).rows[0],
 		).toMatchObject({ disposition: "proposed", accountable_owner_id: null });
 	});
 	it("releases the canonical human hold only after a resolving answer and ledgers no delivery", async () => {
-		const { db, sqlite } = question();
-		sqlite.exec(`UPDATE work_items SET disposition='accepted', acceptance_contract='{"version":1,"doneLooksLike":"Record the answer"}', metadata='{"executor":"codex"}' WHERE id='work';
-			UPDATE work_interactions SET creator_id='human' WHERE id='mine';
-			UPDATE work_interactions SET status='resolved' WHERE id<>'mine';`);
-		armInteractionGuards(sqlite);
+		const { db, engine } = await postgresQuestion({ creatorId: "human" });
+		await engine.query(
+			"UPDATE work_items SET disposition='accepted', acceptance_contract=$1, metadata=$2 WHERE id='work'",
+			[
+				{ version: 1, doneLooksLike: "Record the answer" },
+				{ executor: "codex" },
+			],
+		);
 		const held = async () =>
 			Boolean(
 				(
 					await db
 						.select({ held: workHasUnresolvedHumanInteraction(db, NOW) })
-						.from(workItems)
+						.from(coreTable(db, workItems))
 				)[0]?.held,
 			);
 		const answer = (id: string, version: number, resolves: boolean) =>
@@ -457,14 +588,20 @@ describe("question delegation", () => {
 		expect(await held()).toBe(true);
 		await answer("plain", 2, true);
 		expect(
-			count(sqlite, "work_interaction_deliveries WHERE response_id='plain'"),
+			(
+				await engine.query(
+					"SELECT count(*)::int AS n FROM work_interaction_deliveries WHERE response_id='plain'",
+				)
+			).rows[0]?.n,
 		).toBe(0);
 		expect(await held()).toBe(false);
-		const work = sqlite
-			.prepare("SELECT version,metadata FROM work_items WHERE id='work'")
-			.get()!;
-		expect(work.version).toBe(1);
-		expect(JSON.parse(String(work.metadata))).toMatchObject({
+		const work = (
+			await engine.query(
+				"SELECT version::int,metadata FROM work_items WHERE id='work'",
+			)
+		).rows[0];
+		expect(work?.version).toBe(1);
+		expect(work?.metadata).toMatchObject({
 			executor: "codex",
 			decisionContinuation: {
 				kind: "answer",
@@ -476,7 +613,7 @@ describe("question delegation", () => {
 		});
 	});
 	it("keeps the question identity and attributes the actual tedi reply", async () => {
-		const { db } = question();
+		const { db } = await postgresQuestion();
 		const delegated = await delegateWorkInteraction(db, input);
 		expect(delegated).toMatchObject({
 			id: "mine",
