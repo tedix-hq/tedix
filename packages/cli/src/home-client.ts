@@ -46,7 +46,7 @@ import {
 	resolveTaskResult,
 	updateTask,
 } from "./home-client-tasks";
-import { isExpiredSessionError, unwrapToolResult } from "./home-payload";
+import { isExpiredSessionError, unwrapToolResult } from "./home-client-request";
 import type { HomeRunEventsPage } from "./home-run-events";
 import type { McpTaskState } from "@tedix/mcp-shared/tasks";
 import { resendPreDispatchToolRefusals } from "./gateway-retry";

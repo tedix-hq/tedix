@@ -5,7 +5,6 @@ import {
 	type HomeRunUsage,
 } from "@tedix/api-contract/schemas/kernel-runs";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { unwrapCallToolResult } from "@tedix/mcp-shared/tool-result";
 import { normalizeCodeResult } from "./code-result";
 import { stringValue } from "./home-payload-string";
 import {
@@ -76,71 +75,6 @@ export interface HomeRunSummary {
 export const HOME_MESSAGES_PAGE = 10;
 
 export const HOME_RUN_SET_PAGE = 20;
-
-function parseMcpJson(
-	payload: string,
-	method: string,
-): { error?: unknown; result?: unknown } {
-	try {
-		return JSON.parse(payload) as { error?: unknown; result?: unknown };
-	} catch {
-		throw new Error(
-			`MCP ${method} returned invalid JSON: ${payload.slice(0, 120)}`,
-		);
-	}
-}
-
-export function parseMcpResponsePayload(
-	text: string,
-	method: string,
-): { error?: unknown; result?: unknown } {
-	const trimmed = text.trim();
-	if (!trimmed) throw new Error(`MCP ${method} returned an empty response`);
-	if (trimmed.startsWith("{")) {
-		return parseMcpJson(trimmed, method);
-	}
-	for (const event of trimmed.split(/\r?\n\r?\n/).reverse()) {
-		const data = event
-			.split(/\r?\n/)
-			.filter((line) => line.startsWith("data:"))
-			.map((line) => line.slice(5).trimStart())
-			.join("\n")
-			.trim();
-		if (data && data !== "[DONE]" && data.startsWith("{")) {
-			return parseMcpJson(data, method);
-		}
-	}
-	throw new Error(
-		`MCP ${method} returned unsupported response content: ${trimmed.slice(0, 120)}`,
-	);
-}
-
-/**
- * Normalize a completed MCP tool result through the canonical Tedix pipeline.
- * Task polling and approval input remain CLI responsibilities and finish before
- * this function runs; result semantics must match every other Tedix surface.
- */
-/**
- * The API rejects a forwarded access token that has expired
- * (apps/api/src/rpc/orpc.ts). It arrives as an application-level UNAUTHORIZED,
- * so it is matched on the server's own wording rather than a status code.
- */
-export function isExpiredSessionError(error: unknown): boolean {
-	const message =
-		error instanceof Error
-			? error.message
-			: typeof error === "string"
-				? error
-				: "";
-	return /Forwarded MCP user token is expired/i.test(message);
-}
-
-export function unwrapToolResult(
-	result: unknown,
-	toolName = "tedix-cli.tool",
-): unknown {
-	return unwrapCallToolResult(result, toolName);
-}
 
 /**
  * Validate a read_home_run_set payload against the canonical HomeRunSetSchema.

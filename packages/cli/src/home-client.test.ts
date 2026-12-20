@@ -1,9 +1,32 @@
 import { describe, expect, test } from "bun:test";
-import { TedixHomeClient } from "./home-client";
+import { LOCAL_TEDIX_MCP_URL, TedixHomeClient } from "./home-client";
+import { parseMcpResponsePayload } from "./home-client-request";
 import { resolveCliDestructiveElicitation } from "./home-elicitation";
-import { parseMcpResponsePayload, summarizeHomePayload } from "./home-payload";
+import { summarizeHomePayload } from "./home-payload";
 
 describe("@tedix/cli home client helpers", () => {
+	test.each<{ headers: Record<string, string>; expectedHost: string }>([
+		{ headers: {}, expectedHost: "tedix-unified.mcp.tedix.tech" },
+		{
+			headers: { "X-Tedix-Host": "custom.example.com" },
+			expectedHost: "custom.example.com",
+		},
+	])(
+		"routes loopback requests to $expectedHost",
+		async ({ headers, expectedHost }) => {
+			const client = new TedixHomeClient({
+				url: LOCAL_TEDIX_MCP_URL,
+				headers,
+				fetch: async (_url, init) =>
+					Response.json({
+						result: new Headers(init?.headers).get("X-Tedix-Host"),
+					}),
+			});
+
+			expect(await client.discoverProtocol()).toBe(expectedHost);
+		},
+	);
+
 	test("summarizes the Home rejection when a direct work order says approved", () => {
 		const summary = summarizeHomePayload({
 			run: {

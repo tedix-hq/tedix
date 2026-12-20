@@ -11,7 +11,7 @@ import { z } from "zod";
 import { McpNativeContextSchema } from "@tedix/api-contract/schemas/mcp-native-transport";
 import { cliRead, type ReadJson } from "./hooks/cli-json-read";
 import { ORGANIZATION_PROBE } from "./hooks/hook-organization";
-import { unwrapToolResult } from "./home-payload";
+import { unwrapToolResult } from "./home-client-request";
 import { hostedAgentAdapters } from "./t3";
 import { AgentRuntime } from "./agent-runtime";
 import { agentTraits } from "./agent-traits";

@@ -1,5 +1,5 @@
 import { McpNativeContextSchema } from "@tedix/api-contract/schemas/mcp-native-transport";
-import { unwrapToolResult } from "../home-payload";
+import { unwrapToolResult } from "../home-client-request";
 import type { ReadJson } from "./cli-json-read";
 import { UUID } from "./hook-identifiers";
 import { isObject } from "./hook-json";

@@ -1,4 +1,3 @@
-import { CLI_VERSION } from "./shared";
 import {
 	modernToolCallRounds,
 	rawModernRequest,
@@ -38,6 +37,7 @@ import type {
 	McpClientLike,
 	TedixHomeClientOptions,
 } from "./home-client-options";
+import { normalizeHomeClientHeaders } from "./home-client-request";
 
 export class HomeClientTransport {
 	readonly #options: Required<
@@ -68,30 +68,12 @@ export class HomeClientTransport {
 	#nativeProtocols = new WeakMap<object, { supportsTasks: boolean }>();
 
 	constructor(options: TedixHomeClientOptions) {
-		// The local MCP edge resolves the app from the host. Supply X-Tedix-Host
-		// for loopback URLs unless the caller already set it.
-		// A client keeps its selected gateway binding; caller mutation cannot retarget it.
-		let headers: Readonly<Record<string, string>> = Object.freeze({
-			...options.headers,
-			"x-tedix-component": cliTrafficComponent(options.trafficComponent),
-			"x-tedix-cli-version": CLI_VERSION,
-		});
-		try {
-			const host = new URL(options.url).hostname;
-			if (
-				(host === "localhost" || host === "127.0.0.1") &&
-				!headers["X-Tedix-Host"]
-			) {
-				headers = {
-					...headers,
-					"X-Tedix-Host": "tedix-unified.mcp.tedix.tech",
-				};
-			}
-		} catch {
-			// Malformed URL — let the transport surface the real error.
-		}
 		this.#options = {
-			headers,
+			headers: normalizeHomeClientHeaders(
+				options.url,
+				options.headers,
+				cliTrafficComponent(options.trafficComponent),
+			),
 			timeoutMs: options.timeoutMs ?? 180_000,
 			url: options.url,
 		};

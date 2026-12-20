@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DeckProjectionSchema } from "@tedix/api-contract/schemas/attention";
 import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
-import { unwrapToolResult } from "../home-payload";
+import { unwrapToolResult } from "../home-client-request";
 import { scrub } from "../learn-sessions";
 import { cacheDir } from "./context-cache";
 import { contextHash } from "./context-delivery";

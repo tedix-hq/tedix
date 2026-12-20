@@ -25,10 +25,10 @@ import {
 	CLI_CLIENT_CAPABILITIES,
 	CLI_CLIENT_INFO,
 	createCliRequestTrace,
+	parseMcpResponsePayload,
 	traceCliRequestError,
 } from "./home-client-request";
 import { resolveCliTaskInputResponses } from "./home-elicitation";
-import { parseMcpResponsePayload } from "./home-payload";
 
 export async function rawModernRequest(
 	context: {

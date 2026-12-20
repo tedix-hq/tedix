@@ -9,7 +9,7 @@ import {
 import { acquireCredentialLock } from "./credential-lock";
 import { TedixHomeClient } from "./home-client";
 import { listAvailableWorkspaces } from "./account";
-import { isExpiredSessionError } from "./home-payload";
+import { isExpiredSessionError } from "./home-client-request";
 
 export type LoginVerification = "usable" | "rejected" | "unknown";
 interface RecoveryState {
