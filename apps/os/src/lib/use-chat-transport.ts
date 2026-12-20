@@ -1,7 +1,4 @@
-import type {
-	EnqueueHomeMessageInput,
-	EnqueueHomeMessageOutput,
-} from "@tedix/api-contract/schemas/kernel-runtime";
+import type { EnqueueHomeMessageOutput } from "@tedix/api-contract/schemas/kernel-runtime";
 import type { ClientTurnMilestoneName } from "@tedix/chat-transport/client-turn-milestones";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CapnRespondApprovalParams } from "@/capnweb/contract";
@@ -20,6 +17,11 @@ import {
 import { setActiveRealtimeConversation } from "@/lib/realtime-connection";
 import { uploadChatAttachments } from "./chat-attachment-upload";
 import {
+	canUseBoundConversationCapability,
+	type ChatEnqueueInput,
+	enqueueThroughCapability,
+} from "./chat-transport-capability";
+import {
 	useCapnChat,
 	type UseCapnChatOptions,
 	type UseCapnChatResult,
@@ -27,18 +29,7 @@ import {
 import { buildWidgetLifecycleEvent } from "./widget-lifecycle-event";
 
 export type ChatTransportActions = {
-	enqueueMessage(
-		input: Pick<
-			EnqueueHomeMessageInput,
-			| "conversationId"
-			| "content"
-			| "attachments"
-			| "metadata"
-			| "modelRef"
-			| "delegateToTediId"
-			| "startOfferedWorkflow"
-		> & { idempotencyKey: string },
-	): Promise<EnqueueHomeMessageOutput>;
+	enqueueMessage(input: ChatEnqueueInput): Promise<EnqueueHomeMessageOutput>;
 	steerRun: CapnChatActions["steer"];
 	withdrawSteering: CapnChatActions["withdrawSteering"];
 	cancelRun(input: { runId: string }): Promise<unknown>;
@@ -59,19 +50,6 @@ type ChatTransportResult = Omit<UseCapnChatResult, "actions"> & {
 	 */
 	recordRendered: (runId: string) => void;
 };
-
-/**
- * A Cap'n conversation capability is bound to the conversation that opened it.
- * The synthetic New state has no conversation yet, so it must never reuse a
- * capability from the previously selected thread while React is retiring that
- * lease in a passive effect.
- */
-function canUseBoundConversationCapability(
-	conversationId: string | null,
-	actions: CapnChatActions | null,
-): actions is CapnChatActions {
-	return conversationId !== null && actions !== null;
-}
 
 /**
  * A synthetic new thread has no id to bind into a conversation capability.
@@ -115,23 +93,6 @@ type CapabilityWaiter = {
 	resolve: (actions: CapnChatActions) => void;
 	reject: (error: Error) => void;
 };
-
-function enqueueThroughCapability(
-	capability: CapnChatActions,
-	input: Parameters<ChatTransportActions["enqueueMessage"]>[0],
-): Promise<EnqueueHomeMessageOutput> {
-	return capability.enqueue(
-		{
-			content: input.content,
-			attachments: input.attachments,
-			metadata: input.metadata,
-			modelRef: input.modelRef,
-			delegateToTediId: input.delegateToTediId,
-			startOfferedWorkflow: input.startOfferedWorkflow,
-		},
-		input.idempotencyKey,
-	);
-}
 
 export function useChatTransport(
 	conversationId: string | null,
