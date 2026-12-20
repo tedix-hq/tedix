@@ -15,6 +15,10 @@ import {
 import { resolveCliApiUrl } from "./workspace-resolver";
 
 const SERVICES = ["api", "mcp", "os"] as const;
+const SHIP_READ_MS = 3_500;
+const SHIP_COLD_WAIT_MS = 1_000;
+const SHIP_REFRESH_INTERVAL_MS = 60_000;
+const SHIP_CACHE_MAX_AGE_MS = 10 * 60_000;
 
 export function machineDeploymentTools(
 	{
@@ -63,12 +67,13 @@ export function machineDeploymentTools(
 		return [`main: ${main.slice(0, 10)}`, ...rows].join("\n");
 	}
 
-	/** How many commits each Ship surface owes main, counted from its live deployed commit. */
-	async function shipOwed(): Promise<string> {
-		const shipRepo = shipReceiptsRepository(await repositoryName(), env);
+	async function loadShipMetadata() {
+		const shipRepo = shipReceiptsRepository(
+			await repositoryName(AbortSignal.timeout(2_000)),
+			env,
+		);
 		if (!shipRepo)
 			throw new Error("No Ship repository is known for this checkout");
-		const main = await mainCommit();
 		const signal = AbortSignal.timeout(45_000);
 		const api = async (path: string) => {
 			signal.throwIfAborted();
@@ -80,18 +85,80 @@ export function machineDeploymentTools(
 			if (result.status !== 0) throw failure("Ship plan lookup", result);
 			return JSON.parse(result.stdout);
 		};
-		const [config, latest] = await Promise.all([
-			readShipSurfaces(shipRepo, api),
-			readLatestShipPlan(shipRepo, api, (path) =>
-				ghApiBytes(path, { cwd: checkout, env: ghEnv, signal }),
-			).catch(() => undefined),
+		return { shipRepo, api, signal };
+	}
+	let surfaces:
+		| { value: Awaited<ReturnType<typeof readShipSurfaces>>; readAt: number }
+		| undefined;
+	let plan:
+		| { value: Awaited<ReturnType<typeof readLatestShipPlan>>; readAt: number }
+		| undefined;
+	let surfacesRefresh: Promise<void> | undefined;
+	let refresh: Promise<unknown> | undefined;
+	let refreshStartedAt = Number.NEGATIVE_INFINITY;
+	async function shipMetadata() {
+		if (!refresh && Date.now() - refreshStartedAt >= SHIP_REFRESH_INTERVAL_MS) {
+			refreshStartedAt = Date.now();
+			const source = loadShipMetadata();
+			surfacesRefresh = source
+				.then(async ({ shipRepo, api }) => {
+					surfaces = {
+						value: await readShipSurfaces(shipRepo, api),
+						readAt: Date.now(),
+					};
+				})
+				.catch(() => {
+					// Keep the previous snapshot until it ages out.
+				});
+			const planRefresh = source.then(async ({ shipRepo, api, signal }) => {
+				const value = await readLatestShipPlan(shipRepo, api, (path) =>
+					ghApiBytes(path, { cwd: checkout, env: ghEnv, signal }),
+				);
+				if (value) plan = { value, readAt: Date.now() };
+			});
+			refresh = Promise.allSettled([surfacesRefresh, planRefresh]).finally(
+				() => {
+					refresh = undefined;
+					surfacesRefresh = undefined;
+				},
+			);
+		}
+		const fresh = (snapshot: { readAt: number } | undefined) =>
+			snapshot !== undefined &&
+			Date.now() - snapshot.readAt < SHIP_CACHE_MAX_AGE_MS;
+		if (!fresh(surfaces) && surfacesRefresh) {
+			let timer: ReturnType<typeof setTimeout> | undefined;
+			await Promise.race([
+				surfacesRefresh,
+				new Promise<void>((resolve) => {
+					timer = setTimeout(resolve, SHIP_COLD_WAIT_MS);
+				}),
+			]).finally(() => clearTimeout(timer));
+		}
+		if (surfaces && fresh(surfaces))
+			return {
+				config: surfaces.value,
+				readAt: surfaces.readAt,
+				latest: fresh(plan) ? plan?.value : undefined,
+			};
+	}
+
+	/** Count against local main while Ship metadata refreshes separately. */
+	async function shipOwed(): Promise<string> {
+		const signal = AbortSignal.timeout(SHIP_READ_MS);
+		const [snapshot, main] = await Promise.all([
+			shipMetadata(),
+			mainCommit({ waitForFetch: false, signal }),
 		]);
+		if (!snapshot)
+			return `Ship owed is unavailable for machine main ${main}: no recent Ship metadata is cached. Check again after the cache refresh.`;
+		const { config, latest, readAt } = snapshot;
 		const health = new Map<string, Promise<unknown>>();
 		const readHealth = (url: string) => {
 			let read = health.get(url);
 			if (!read) {
 				read = (options.fetch ?? fetch)(url, {
-					signal: AbortSignal.timeout(10_000),
+					signal: AbortSignal.any([signal, AbortSignal.timeout(1_000)]),
 				})
 					.then((response) => response.json())
 					.catch(() => undefined);
@@ -109,24 +176,29 @@ export function machineDeploymentTools(
 			let read = logs.get(deployed);
 			if (!read) {
 				read = (async () => {
-					const ancestor = await git([
-						"merge-base",
-						"--is-ancestor",
-						deployed,
-						main,
-					]);
+					if (signal.aborted)
+						return { note: "could not be checked within the scan budget" };
+					if (deployed === main) return { commits: [] };
+					const ancestor = await git(
+						["merge-base", "--is-ancestor", deployed, main],
+						{ signal },
+					);
 					if (ancestor.status !== 0)
 						return {
-							note:
-								ancestor.status === 1
+							note: signal.aborted
+								? "could not be checked within the scan budget"
+								: ancestor.status === 1
 									? "is not on main"
 									: "is not in this machine's copy of main",
 						};
 					const log = await git(
 						[...COMMIT_FILES_LOG_ARGS, `${deployed}..${main}`],
-						{ timeout: 30_000, maxBuffer: 64 * 1024 * 1024 },
+						{ signal, maxBuffer: 2 * 1024 * 1024 },
 					);
-					if (log.status !== 0) throw failure("Counting owed commits", log);
+					if (log.status !== 0)
+						return {
+							note: `could not be counted: ${failure("Git scan", log).message}`,
+						};
 					return { commits: parseCommitFiles(log.stdout) };
 				})();
 				logs.set(deployed, read);
@@ -154,7 +226,7 @@ export function machineDeploymentTools(
 						)?.deployedSha;
 						if (planned && /^[0-9a-f]{40}$/i.test(planned)) {
 							raw = planned.toLowerCase();
-							source = "the newest Ship plan";
+							source = "the cached Ship plan";
 						}
 					}
 					if (!raw)
@@ -177,7 +249,7 @@ export function machineDeploymentTools(
 				},
 			),
 		);
-		return formatLiveShipOwed(main, rows, latest);
+		return `${formatLiveShipOwed(main, rows, latest)}\nShip surfaces fetched at ${new Date(readAt).toISOString()} (UTC).`;
 	}
 
 	return { read_deployed_commits: deployedCommits, read_ship_owed: shipOwed };

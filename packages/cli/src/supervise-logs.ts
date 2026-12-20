@@ -54,21 +54,28 @@ function readRange(fd: number, start: number, end: number): string {
 }
 
 /** The last `count` lines of a file, reading only its end. */
-export function tailLines(path: string, count: number, end?: number): string {
+export function tailLines(
+	path: string,
+	count: number,
+	end?: number,
+	maxBytes = Infinity,
+): string {
 	if (count === 0) return "";
 	const fd = openSync(path, "r");
 	try {
 		const size = end ?? fstatSync(fd).size;
+		const limit = Math.max(0, size - maxBytes);
 		let start = size;
 		let text = "";
 		const chunk = 64 * 1024;
-		while (start > 0) {
-			start = Math.max(0, start - chunk);
+		while (start > limit) {
+			start = Math.max(limit, start - chunk);
 			text = readRange(fd, start, size);
 			const breaks = text.split("\n").length - 1;
-			if (breaks > count || start === 0) break;
+			if (breaks > count) break;
 		}
 		const lines = text.split("\n");
+		if (start > 0) lines.shift();
 		if (lines[lines.length - 1] === "") lines.pop();
 		return lines.slice(-count).join("\n");
 	} finally {

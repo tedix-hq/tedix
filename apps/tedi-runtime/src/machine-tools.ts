@@ -14,6 +14,7 @@ import { safeFailureReason } from "./delegated-work-tools";
 
 /** How long a tool waits for the machine before it hands back a call id. */
 const WAIT_MS = 30_000;
+const STATUS_READ_MS = 4_500;
 const POLL_MS = 1_500;
 /** The button text of the card the chat shows for a machine that never ran a command. */
 const CLOUD_OFFER_LABEL = "Run on a cloud computer";
@@ -215,10 +216,41 @@ export function machineTools(input: {
 		signal?: AbortSignal,
 		deadlineMs?: number,
 	) {
+		if (deadlineMs === undefined)
+			return runCall(machineName, name, toolInput, signal);
+		const until = now() + deadlineMs;
+		let pending: ReturnType<typeof refused> | ReturnType<typeof shown> =
+			refused(
+				`The request for ${name} was not confirmed before the deadline. Its submission status is unknown.`,
+			);
+		const { promise: timeout, resolve } = Promise.withResolvers<void>();
+		const timer = setTimeout(resolve, deadlineMs);
+		return Promise.race([
+			runCall(machineName, name, toolInput, signal, {
+				until,
+				onQueued: (call) => {
+					pending = shown(call);
+				},
+			}),
+			timeout.then(() => pending),
+		]).finally(() => clearTimeout(timer));
+	}
+	async function runCall(
+		machineName: string,
+		name: MachineToolName,
+		toolInput: Record<string, string | number | boolean | undefined>,
+		signal?: AbortSignal,
+		budget?: {
+			until: number;
+			onQueued: (call: Omit<MachineToolCall, "createdAt">) => void;
+		},
+	) {
 		try {
 			const submit = async () => {
 				const platform = await platformClient();
 				signal?.throwIfAborted();
+				if (budget && now() >= budget.until)
+					throw new Error("The deadline elapsed before submitting the request");
 				const queued = await platform.requestMachineToolCall({
 					machine: machineName,
 					tool: name,
@@ -255,20 +287,18 @@ export function machineTools(input: {
 					callId: queued.callId,
 					next: "The computer owner has an approval card in Tedix OS. Nothing has run yet. End the turn without retrying this call.",
 				};
-			if (deadlineMs !== undefined) {
-				const current = await pollUntil(
-					platform,
-					queued.callId,
-					now() + deadlineMs,
-				);
-				if (current)
-					return shown(current, await offlineNote(platform, current));
-				return shown({
+			if (budget) {
+				const pending = {
 					callId: queued.callId,
 					machine: machineName,
 					tool: name,
 					status: queued.status === "claimed" ? "claimed" : "pending",
-				});
+				} as const;
+				budget.onQueued(pending);
+				const current = await pollUntil(platform, queued.callId, budget.until);
+				if (current)
+					return shown(current, await offlineNote(platform, current));
+				return shown(pending);
 			}
 			const stop = () => {
 				const stopping = platform
@@ -536,7 +566,9 @@ export function machineTools(input: {
 					"read_runner_state",
 					{ minutes, event, needle },
 					undefined,
-					deadlineSeconds === undefined ? undefined : deadlineSeconds * 1000,
+					deadlineSeconds === undefined
+						? STATUS_READ_MS
+						: deadlineSeconds * 1000,
 				),
 		}),
 		read_machine_health: tool({
@@ -550,11 +582,12 @@ export function machineTools(input: {
 			execute: ({ machine }) => call(machine, "read_deployed_commits", {}),
 		}),
 		read_machine_ship_owed: tool({
-			description: `Read how many commits each Ship surface owes main right now: commits after the commit the surface reports as deployed (its /health, else the newest Ship plan, even one still running) that touch the surface's paths in Ship's surfaces.json. Also names the newest Ship plan. Read-only; needs no approval.${about}`,
+			description: `Read how many commits each Ship surface owes the machine's last fetched main: commits after its deployed commit that touch its paths in Ship's surfaces.json. Uses short health checks and a cached Ship plan. If pending, recheck with read_machine_tool_result and its callId. Read-only; needs no approval.${about}`,
 			inputSchema: MACHINE_TOOL_INPUT_SCHEMAS.read_ship_owed.extend({
 				machine,
 			}),
-			execute: ({ machine }) => call(machine, "read_ship_owed", {}),
+			execute: ({ machine }) =>
+				call(machine, "read_ship_owed", {}, undefined, STATUS_READ_MS),
 		}),
 		read_machine_desktop_nightly_diff: tool({
 			description: `Compare the product SHA in the published Desktop Nightly pointer and manifest with sampled main. Returns both SHAs, the UTC cutoff and exact Git name-status rows under apps/desktop/, including both paths for renames. Only a verified empty diff means there are no changes. Read-only; needs no approval.${about}`,

@@ -24,6 +24,8 @@ import { adoptMachineWorkspace } from "./lane-machine-workspace-lifecycle";
 import { machineWorkspaces } from "./lane-machine-workspaces";
 import { forgetLinkedMachineDevice } from "./machine-device";
 import { readDesktopNightlyDiff } from "./machine-tool-desktop-nightly";
+import { machineToolCommands } from "./machine-tool-commands";
+import { machineDeploymentTools } from "./machine-tool-deployments";
 import { machineToolHandlers } from "./machine-tool-handlers";
 import { readRunnerState } from "./machine-runner-state";
 import {
@@ -922,6 +924,96 @@ test("runner state reports the push queue's depth, the running train and the las
 	expect(state).toContain(
 		"Last trains, oldest first: 90s (2 lanes), 20s (1 lanes), 60s (3 lanes).",
 	);
+});
+
+test("runner state marks counts as lower bounds when a busy log exceeds its tail budget", async () => {
+	const root = tempRoot("runner-large-log");
+	const directory = join(root, "dispatchers", "busy");
+	mkdirSync(directory, { recursive: true });
+	writeFileSync(join(directory, "health-source.json"), '{"executor":"busy"}');
+	const now = Date.now();
+	writeFileSync(
+		join(directory, "dispatcher.log.1"),
+		`${JSON.stringify({ at: new Date(now - 31 * 60_000).toISOString(), event: "routed" })}\n`,
+	);
+	writeFileSync(
+		join(directory, "dispatcher.log"),
+		`${JSON.stringify({ at: new Date(now - 1_000).toISOString(), event: "routed", reason: "x".repeat(1024 * 1024) })}\n${JSON.stringify({ at: new Date(now).toISOString(), event: "routed" })}\n`,
+	);
+	const state = await readRunnerState(
+		{ configDir: root, env: {}, now },
+		{ event: "routed" },
+	);
+	expect(state).toContain(
+		"All runners, events in the window: at least routed 1",
+	);
+	expect(state).toContain("All runners, routed, last 30 minutes: at least 1");
+});
+
+test("Ship owed returns while cold metadata is pending, then reuses it to count against local main", async () => {
+	const checkout = tempRoot("ship-owed");
+	const main = "a".repeat(40);
+	const deployed = "b".repeat(40);
+	const { promise: config, resolve } = Promise.withResolvers<string>();
+	const { promise: workflows, resolve: finishPlanLookup } =
+		Promise.withResolvers<string>();
+	const success = (stdout: string) => ({
+		status: 0,
+		signal: null,
+		stdout,
+		stderr: "",
+	});
+	const gh = mock(async ([, path]: string[]) =>
+		success(await (path!.includes("/contents/") ? config : workflows)),
+	);
+	const mainCommit = mock(async () => main);
+	const git = mock(async ([command]: string[]) =>
+		success(command === "log" ? `\x01${main}\0\napps/api/index.ts\0` : ""),
+	);
+	const { read_ship_owed: shipOwed } = machineDeploymentTools(
+		{
+			...machineToolCommands(checkout, {}),
+			mainCommit,
+			repositoryName: async () => "example/product",
+			gh,
+			git,
+		},
+		{
+			checkout,
+			fetch: Object.assign(
+				async () => Response.json({ deployedSha: deployed }),
+				{
+					preconnect: fetch.preconnect,
+				},
+			),
+		},
+		{ TEDIX_LANE_SHIP_REPOSITORY: "example/ops" },
+	);
+	const start = performance.now();
+	expect(await shipOwed()).toContain("no recent Ship metadata is cached");
+	expect(performance.now() - start).toBeLessThan(4_500);
+	resolve(
+		JSON.stringify({
+			encoding: "base64",
+			content: Buffer.from(
+				JSON.stringify({
+					surfaces: {
+						api: {
+							paths: ["apps/api/**"],
+							health: "https://api.example.test/health",
+						},
+					},
+				}),
+			).toString("base64"),
+		}),
+	);
+	expect(await shipOwed()).toContain("api: owed=1");
+	expect(await shipOwed()).toContain("Ship surfaces fetched at");
+	expect(gh).toHaveBeenCalledTimes(2);
+	expect(mainCommit).toHaveBeenCalledWith(
+		expect.objectContaining({ waitForFetch: false }),
+	);
+	finishPlanLookup('{"workflows":[]}');
 });
 
 test("Desktop Nightly verifies published source against sampled main before reporting exact path changes", async () => {

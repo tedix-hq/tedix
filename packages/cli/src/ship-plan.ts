@@ -432,7 +432,7 @@ export function formatLiveShipOwed(
 			].join(""),
 		),
 		latest
-			? `Newest Ship plan: ${latest.status}, head ${latest.plan.head.slice(0, 10)}${latest.plan.measuredAt ? `, measured ${latest.plan.measuredAt}` : ""}, ${latest.runUrl}`
-			: "No readable Ship plan on recent Ship runs.",
+			? `Newest cached Ship plan: ${latest.status}, head ${latest.plan.head.slice(0, 10)}${latest.plan.measuredAt ? `, measured ${latest.plan.measuredAt}` : ""}, ${latest.runUrl}`
+			: "No recent Ship plan is cached.",
 	].join("\n");
 }

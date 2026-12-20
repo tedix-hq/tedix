@@ -35,6 +35,7 @@ export function machineToolCommands(checkout: string, env: NodeJS.ProcessEnv) {
 	type CommandOptions = {
 		timeout?: number;
 		maxBuffer?: number;
+		signal?: AbortSignal;
 	};
 	const git = (
 		args: string[],
@@ -42,11 +43,13 @@ export function machineToolCommands(checkout: string, env: NodeJS.ProcessEnv) {
 			timeout = 20_000,
 			maxBuffer = 16 * 1024 * 1024,
 			directory = checkout,
+			signal,
 		}: CommandOptions & { directory?: string } = {},
 	) =>
 		laneCommand("git", ["-C", directory, ...args], {
 			timeout,
 			maxBuffer,
+			signal,
 			env: gitEnv,
 		});
 	const gh = (
@@ -55,7 +58,7 @@ export function machineToolCommands(checkout: string, env: NodeJS.ProcessEnv) {
 			timeout = 30_000,
 			maxBuffer = 64 * 1024 * 1024,
 			signal,
-		}: CommandOptions & { signal?: AbortSignal } = {},
+		}: CommandOptions = {},
 	) =>
 		laneCommand("gh", args, {
 			cwd: checkout,
@@ -68,7 +71,10 @@ export function machineToolCommands(checkout: string, env: NodeJS.ProcessEnv) {
 	let fetchedAt = Number.NEGATIVE_INFINITY;
 	let fetching: Promise<unknown> | undefined;
 	/** The commit main points at, refreshed at most once a minute. */
-	async function mainCommit(): Promise<string> {
+	async function mainCommit({
+		waitForFetch = true,
+		signal,
+	}: { waitForFetch?: boolean; signal?: AbortSignal } = {}): Promise<string> {
 		if (Date.now() - fetchedAt >= FETCH_INTERVAL_MS && !fetching) {
 			fetchedAt = Date.now();
 			fetching = git(
@@ -78,15 +84,14 @@ export function machineToolCommands(checkout: string, env: NodeJS.ProcessEnv) {
 				fetching = undefined;
 			});
 		}
-		await fetching;
+		if (waitForFetch) await fetching;
 		// A failed refresh leaves the last copy; before the first, the run fetch's.
 		for (const ref of [MAIN_REF, "refs/remotes/origin/main"]) {
-			const found = await git([
-				"rev-parse",
-				"--verify",
-				"--quiet",
-				`${ref}^{commit}`,
-			]);
+			signal?.throwIfAborted();
+			const found = await git(
+				["rev-parse", "--verify", "--quiet", `${ref}^{commit}`],
+				{ signal },
+			);
 			if (found.status === 0 && found.stdout.trim()) return found.stdout.trim();
 		}
 		throw new Error("This machine's checkout has no copy of main yet");
@@ -107,9 +112,9 @@ export function machineToolCommands(checkout: string, env: NodeJS.ProcessEnv) {
 
 	let repository: string | undefined;
 	/** `owner/name` of the checkout's `origin` remote. */
-	async function repositoryName(): Promise<string> {
+	async function repositoryName(signal?: AbortSignal): Promise<string> {
 		if (repository) return repository;
-		const remote = await git(["remote", "get-url", "origin"]);
+		const remote = await git(["remote", "get-url", "origin"], { signal });
 		const match =
 			/github\.com[:/]([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+?)(?:\.git)?\/?$/.exec(
 				remote.stdout.trim(),

@@ -85,9 +85,15 @@ function processAlive(pid: number) {
 	}
 }
 
+const QUEUE_TAIL_BYTES = 128 * 1024;
+
+function queueTail(path: string, lines: number) {
+	return tailLines(path, lines, undefined, QUEUE_TAIL_BYTES);
+}
+
 function lastJsonLine(path: string): Record<string, unknown> | null {
 	try {
-		const last = tailLines(path, 1);
+		const last = queueTail(path, 1);
 		return last ? (JSON.parse(last) as Record<string, unknown>) : null;
 	} catch {
 		return null;
@@ -106,7 +112,7 @@ const LAST_TRAINS = 3;
 function readLastTrains(path: string): PushQueueState["lastTrains"] {
 	const trains: PushQueueState["lastTrains"] = [];
 	try {
-		for (const line of tailLines(path, LAST_TRAINS).split("\n")) {
+		for (const line of queueTail(path, LAST_TRAINS).split("\n")) {
 			try {
 				const row = JSON.parse(line) as Record<string, unknown>;
 				if (
@@ -166,7 +172,7 @@ export function readPushQueues(
 			const retries = join(common, "push-queue-retries.jsonl");
 			let failedGatesLastHour = 0;
 			if (existsSync(retries) && statSync(retries).size > 0)
-				for (const line of tailLines(retries, 500).split("\n")) {
+				for (const line of queueTail(retries, 500).split("\n")) {
 					try {
 						const row = JSON.parse(line) as { result?: unknown; at?: unknown };
 						if (

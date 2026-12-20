@@ -19,8 +19,9 @@ const DEFAULT_WINDOW_MINUTES = 30;
  * started: preparation is a few gateway reads of at most five minutes each.
  */
 const START_WINDOW_MS = 15 * 60_000;
-/** A runner's log rotates at 4 MiB, so this reads a whole current log. */
-const LOG_TAIL_BYTES = 5 * 1024 * 1024;
+/** Per log generation; busy logs may cover only part of the window. */
+const LOG_TAIL_BYTES = 1024 * 1024;
+const RECEIPT_SCAN_MS = 1_500;
 /** Event types listed for a runner when the caller names none. */
 const EVENT_TYPES_SHOWN = 25;
 /** Grouped reasons shown for the named event, per runner and across runners. */
@@ -90,9 +91,16 @@ async function readTail(
 		const { size } = await file.stat();
 		const length = Math.min(size, LOG_TAIL_BYTES);
 		const buffer = Buffer.alloc(length);
-		await file.read(buffer, 0, length, size - length);
+		const { bytesRead } = await file.read(buffer, 0, length, size - length);
+		const text = buffer.toString("utf8", 0, bytesRead);
+		const firstBreak = text.indexOf("\n");
 		return {
-			text: buffer.toString("utf8"),
+			text:
+				size > length
+					? firstBreak < 0
+						? ""
+						: text.slice(firstBreak + 1)
+					: text,
 			found: true,
 			truncated: size > length,
 		};
@@ -110,12 +118,17 @@ async function readLogWindow(
 	const current = await readTail(path);
 	const lines = current.text.split("\n");
 	let rotated: Awaited<ReturnType<typeof readTail>> | undefined;
-	const first = lines.map(timeOf).find((at) => !Number.isNaN(at));
-	if (first === undefined || first > since) {
+	let first = Number.NaN;
+	lines.some((line) => {
+		first = timeOf(line);
+		return !Number.isNaN(first);
+	});
+	if (Number.isNaN(first) || first > since) {
 		rotated = await readTail(`${path}.1`);
 		if (rotated.found) lines.unshift(...rotated.text.split("\n"));
 	}
-	return { lines, current, rotated };
+	const gap = current.truncated && (Number.isNaN(first) || first > since);
+	return { lines, current, rotated, gap };
 }
 
 /** Log lines inside the window that contain the needle, newest last. */
@@ -168,6 +181,7 @@ async function runnerSection(
 	base: NodeJS.ProcessEnv,
 	directory: string,
 	window: Window,
+	receiptDeadline: number,
 	focus?: string,
 	needle?: string,
 ): Promise<
@@ -180,6 +194,7 @@ async function runnerSection(
 			partial: boolean;
 			live: number;
 			held: number;
+			stockPartial: boolean;
 			types: Map<string, number>;
 			reasons: Reasons;
 	  }
@@ -205,7 +220,12 @@ async function runnerSection(
 	}> = [];
 	const held: string[] = [];
 	const entries = [...latest];
-	for (let index = 0; index < entries.length; index += 24)
+	let index = 0;
+	for (
+		;
+		index < entries.length && performance.now() < receiptDeadline;
+		index += 24
+	)
 		await Promise.all(
 			entries.slice(index, index + 24).map(async ([id, { file }]) => {
 				const row = await readJson(join(directory, file));
@@ -242,6 +262,8 @@ async function runnerSection(
 					);
 			}),
 		);
+	const stockPartial = index < entries.length;
+	const stockQualifier = stockPartial ? "at least " : "";
 	// Minutes each agent process has run, from one `ps` call.
 	const minutes = new Map<number, number>();
 	const pids = live.flatMap((entry) => entry.pid ?? []);
@@ -249,7 +271,7 @@ async function runnerSection(
 		const listed = await laneCommand(
 			"ps",
 			["-o", "pid=,etime=", "-p", pids.join(",")],
-			{ timeout: 10_000, env: base },
+			{ timeout: 500, env: base },
 		).catch(() => undefined);
 		for (const line of (listed?.stdout ?? "").split("\n")) {
 			const match = /^\s*(\d+)\s+(?:(\d+)-)?(?:(\d+):)?(\d+):\d+\s*$/.exec(
@@ -278,7 +300,7 @@ async function runnerSection(
 	const focusTimes: string[] = [];
 	const reasons: Reasons = new Map();
 	// The window may reach back past the last rotation of the log.
-	const { lines, current, rotated } = await readLogWindow(
+	const { lines, current, rotated, gap } = await readLogWindow(
 		join(directory, "dispatcher.log"),
 		since,
 		dispatcherTime,
@@ -319,13 +341,9 @@ async function runnerSection(
 	}
 	const readable = current.found || rotated?.found === true;
 	// Lines older than the oldest one read may have been cut off or rotated away.
-	const cut =
-		oldest > since &&
-		(current.truncated ||
-			rotated?.truncated === true ||
-			rotated?.found === true);
+	const cut = gap || (oldest > since && rotated?.found === true);
 	const partial = cut
-		? ` (log read back to ${isoMinute(oldest)}Z only, so counts are lower bounds)`
+		? " (log tail does not cover the full window, so counts are lower bounds)"
 		: "";
 	const span = `${isoMinute(since)}Z to ${isoMinute(until)}Z`;
 	const typeList = [...types]
@@ -335,12 +353,17 @@ async function runnerSection(
 		.join(", ");
 	const text = [
 		`Runner ${source.executor} (CLI ${typeof source.cliVersion === "string" ? source.cliVersion : "unavailable"}, ${runnerAlive ? "running" : "not running"})`,
-		`  Live runs now: ${live.length}`,
+		`  Live runs now: ${stockQualifier}${live.length}`,
 		...live.slice(0, 20).map(({ id, phase, by, pid, minutes: waited }) => {
 			const spent = pid === undefined ? waited : minutes.get(pid);
 			return `    ${id} ${phase}, ${by}, ${spent === undefined ? "minutes unavailable" : `${spent} min`}`;
 		}),
-		`  Held now (stock, from receipts): ${held.length}`,
+		`  Held now (stock, from receipts): ${stockQualifier}${held.length}`,
+		...(stockPartial
+			? [
+					"  Receipt scan was limited; some current runs or holds may be missing.",
+				]
+			: []),
 		...held.slice(0, 5).map((line) => `    ${line}`),
 		...(held.length > 5 ? [`    and ${held.length - 5} more`] : []),
 		readable
@@ -384,6 +407,7 @@ async function runnerSection(
 		partial: cut,
 		live: live.length,
 		held: held.length,
+		stockPartial,
 		types,
 		reasons,
 	};
@@ -409,27 +433,35 @@ export async function readRunnerState(
 	const needle =
 		typeof input.needle === "string" && input.needle ? input.needle : undefined;
 	const root = join(configDir, "dispatchers");
+	const receiptDeadline = performance.now() + RECEIPT_SCAN_MS;
 	const names = await readdir(root).catch(() => [] as string[]);
 	const sections = (
 		await Promise.all(
 			names
 				.sort()
 				.map((name) =>
-					runnerSection(base, join(root, name), window, focus, needle),
+					runnerSection(
+						base,
+						join(root, name),
+						window,
+						receiptDeadline,
+						focus,
+						needle,
+					),
 				),
 		)
 	).flatMap((section) => section ?? []);
 	const supervisor = needle
 		? await (async () => {
 				const { since } = window;
-				const { lines } = await readLogWindow(
+				const { lines, current, rotated, gap } = await readLogWindow(
 					join(configDir, "supervisor.log"),
 					since,
 					supervisorTime,
 				);
 				const found = matchingLines(lines, needle, since, supervisorTime);
 				return [
-					`supervisor.log lines containing "${needle}", last ${minutes} minutes: ${found.length || "none"}`,
+					`supervisor.log lines containing "${needle}", last ${minutes} minutes${gap || rotated?.truncated ? " (partial log tail)" : ""}: ${current.found || rotated?.found ? found.length || "none in the scanned log" : "unavailable"}`,
 					...found.map((line) => `  ${line}`),
 				].join("\n");
 			})()
@@ -453,6 +485,9 @@ export async function readRunnerState(
 	// A runner whose log cannot be read leaves the total unknown, not lower.
 	const unreadable = sections.filter((section) => !section.counts);
 	const lowerBound = sections.some((section) => section.partial);
+	const stockQualifier = sections.some((section) => section.stockPartial)
+		? "at least "
+		: "";
 	const total = (event: (typeof RUN_EVENTS)[number]) =>
 		sections.reduce((sum, section) => sum + (section.counts?.[event] ?? 0), 0);
 	const totals = unreadable.length
@@ -474,8 +509,8 @@ export async function readRunnerState(
 	return [
 		header,
 		`All runners, events in the window: ${totals}`,
-		`All runners now: live runs ${sections.reduce((sum, section) => sum + section.live, 0)}, held (stock, from receipts) ${sections.reduce((sum, section) => sum + section.held, 0)}`,
-		`All runners, events by type in the window: ${
+		`All runners now: live runs ${stockQualifier}${sections.reduce((sum, section) => sum + section.live, 0)}, held (stock, from receipts) ${stockQualifier}${sections.reduce((sum, section) => sum + section.held, 0)}`,
+		`All runners, events by type in the window${lowerBound ? " (lower bounds)" : ""}: ${
 			[...all]
 				.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
 				.slice(0, EVENT_TYPES_SHOWN)
@@ -485,7 +520,7 @@ export async function readRunnerState(
 		...(focus
 			? [
 					[
-						`All runners, ${focus}, last ${minutes} minutes: ${unreadable.length ? "unavailable" : (all.get(focus) ?? 0)}`,
+						`All runners, ${focus}, last ${minutes} minutes: ${unreadable.length ? "unavailable" : `${lowerBound ? "at least " : ""}${all.get(focus) ?? 0}`}`,
 						...(reasons.size ? [`Top ${focus} reasons:`] : []),
 						...reasonLines(reasons, ALL_REASONS, "  "),
 					].join("\n"),

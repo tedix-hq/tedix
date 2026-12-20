@@ -21,6 +21,7 @@ function build(
 	options: {
 		answerAfter?: number;
 		answerAtMs?: number;
+		submitMs?: number;
 		answer?: Partial<MachineToolCall>;
 		platform?: Partial<PlatformClient> | null;
 		write?: boolean | "commands";
@@ -46,6 +47,7 @@ function build(
 		},
 		async requestMachineToolCall(params) {
 			requests.push(params);
+			clock += options.submitMs ?? 0;
 			return { callId, status: "pending" };
 		},
 		async readMachineToolCall({ callId }) {
@@ -284,6 +286,22 @@ assert.deepEqual(Object.keys(build({ write: "commands" }).tools).sort(), [
 	assert.equal(later.kind, "machine_tool_result");
 	assert.equal(recheck.reads(), 4);
 	assert.deepEqual(recheck.requests, []);
+}
+
+// Both status reads leave a single recheckable call when a machine is slow.
+for (const tool of ["read_ship_owed", "read_runner_state"] as const) {
+	const slow = build({
+		submitMs: 2_000,
+		answerAtMs: 5_000,
+		answer: { tool, status: "done", result: "Observed" },
+	});
+	const result = await slow.run(`read_machine_${tool.slice(5)}`, {
+		machine: "Studio",
+	});
+	assert.match(JSON.stringify(result), /"kind":"machine_tool_pending"/);
+	assert.match(JSON.stringify(result), new RegExp(callId));
+	assert.equal(slow.clock(), 4_500);
+	assert.equal(slow.requests.length, 1);
 }
 
 // Neither entry point rechecks at or after the deadline, even if a report
