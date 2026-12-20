@@ -1,10 +1,5 @@
-import { DatabaseSync } from "node:sqlite";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { expect, it, onTestFinished } from "vite-plus/test";
-import { createDbClient } from "../client";
-import { tediRationaleRecords } from "../schema/rationale-records";
-import { tediRuntimeEvents } from "../schema/runtime-event-ledgers";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
 import {
 	getRationaleRecordById,
 	getRecentCompletedByCategory,
@@ -21,13 +16,15 @@ import {
 	deleteRationaleRecord,
 } from "./rationale-records/writes";
 
-function fixture(
-	...tables: Array<typeof tediRationaleRecords | typeof tediRuntimeEvents>
-) {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec(schemaDdl({ foreignKeys: false }, ...tables));
-	return { db: createDbClient(createD1Facade(sqlite)), sqlite };
+async function fixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`INSERT INTO organizations (id, name, slug) VALUES ('owner-org', 'owner-org', 'owner-org'), ('org', 'org', 'org'), ('org-1', 'org-1', 'org-1'), ('org-2', 'org-2', 'org-2');
+		INSERT INTO tedis (id,organization_id,name,slug) VALUES
+			('tedi','owner-org','Tedi','tedi'), ('other','org','Other','other'),
+			('tedi-1','org-1','Tedi one','one'), ('tedi-2','org-1','Tedi two','two');
+	`);
+	return { db, engine };
 }
 
 const rationale = {
@@ -43,7 +40,7 @@ const rationale = {
 };
 
 it("only completes and deletes within the record's organization", async () => {
-	const { db } = fixture(tediRationaleRecords);
+	const { db } = await fixture();
 	const { id, orgId } = rationale;
 	const original = await createRationaleRecord(db, {
 		...rationale,
@@ -69,31 +66,91 @@ it("only completes and deletes within the record's organization", async () => {
 });
 
 it("selects the latest non-pending rationale for the requested tedi and category", async () => {
-	const { db, sqlite } = fixture(tediRationaleRecords);
-	const insert = sqlite.prepare(`INSERT INTO tedi_rationale_records
+	const { db, engine } = await fixture();
+	const insert = `INSERT INTO tedi_rationale_records
 		(id, tedi_id, org_id, action, rationale, category, outcome_status, created_at)
-		VALUES (?, ?, 'org', 'Review', 'Example', ?, ?, ?)`);
-	insert.run("old", "tedi", "review", "success", "2026-11-01");
-	insert.run("failure", "tedi", "review", "failure", "2026-11-02");
-	insert.run("unverified", "tedi", "review", "unverified", "2026-11-03");
-	insert.run("pending", "tedi", "review", "pending", "2026-11-04");
-	insert.run("other-tedi", "other", "review", "success", "2026-11-04");
-	insert.run("other-category", "tedi", "other", "success", "2026-11-04");
+		VALUES ($1, $2, 'org', 'Review', 'Example', $3, $4, $5)`;
+	await engine.query(insert, [
+		"old",
+		"tedi",
+		"review",
+		"success",
+		"2026-11-01",
+	]);
+	await engine.query(insert, [
+		"failure",
+		"tedi",
+		"review",
+		"failure",
+		"2026-11-02",
+	]);
+	await engine.query(insert, [
+		"unverified",
+		"tedi",
+		"review",
+		"unverified",
+		"2026-11-03",
+	]);
+	await engine.query(insert, [
+		"pending",
+		"tedi",
+		"review",
+		"pending",
+		"2026-11-04",
+	]);
+	await engine.query(insert, [
+		"other-tedi",
+		"other",
+		"review",
+		"success",
+		"2026-11-04",
+	]);
+	await engine.query(insert, [
+		"other-category",
+		"tedi",
+		"other",
+		"success",
+		"2026-11-04",
+	]);
 	const rows = await getRecentCompletedByCategory(db, "tedi", "review", 2);
 	expect(rows.map((row) => row.id)).toEqual(["unverified", "failure"]);
 });
 
 it("counts only terminal tool events for the requested organization, tedi, and run", async () => {
-	const { db, sqlite } = fixture(tediRuntimeEvents);
-	const insert = sqlite.prepare(`INSERT INTO tedi_runtime_events
+	const { db, engine } = await fixture();
+	const insert = `INSERT INTO tedi_runtime_events
 		(id, organization_id, tedi_id, run_id, kind, payload, runtime_backend, created_at)
-		VALUES (?, ?, ?, ?, ?, '{}', 'cloudflare', '2026-01-01')`);
-	insert.run("e1", "org-1", "tedi-1", "run-1", "tool.completed");
-	insert.run("e2", "org-1", "tedi-1", "run-1", "tool.failed");
-	insert.run("e3", "org-1", "tedi-1", "run-1", "run.started");
-	insert.run("e4", "org-1", "tedi-1", "run-2", "tool.completed");
-	insert.run("e5", "org-2", "tedi-1", "run-1", "tool.completed");
-	insert.run("e6", "org-1", "tedi-2", "run-1", "tool.completed");
+		VALUES ($1, $2, $3, $4, $5, '{}', 'cloudflare', '2026-01-01')`;
+	await engine.query(insert, [
+		"e1",
+		"org-1",
+		"tedi-1",
+		"run-1",
+		"tool.completed",
+	]);
+	await engine.query(insert, ["e2", "org-1", "tedi-1", "run-1", "tool.failed"]);
+	await engine.query(insert, ["e3", "org-1", "tedi-1", "run-1", "run.started"]);
+	await engine.query(insert, [
+		"e4",
+		"org-1",
+		"tedi-1",
+		"run-2",
+		"tool.completed",
+	]);
+	await engine.query(insert, [
+		"e5",
+		"org-2",
+		"tedi-1",
+		"run-1",
+		"tool.completed",
+	]);
+	await engine.query(insert, [
+		"e6",
+		"org-1",
+		"tedi-2",
+		"run-1",
+		"tool.completed",
+	]);
 	await expect(
 		countRationaleRunToolEvents(db, {
 			tediId: "tedi-1",
@@ -104,7 +161,7 @@ it("counts only terminal tool events for the requested organization, tedi, and r
 });
 
 it("returns the original persisted rationale on primary-key replay", async () => {
-	const { db } = fixture(tediRationaleRecords);
+	const { db } = await fixture();
 	const input = { ...rationale, runId: "run-1" };
 	const first = await createRationaleRecordIdempotent(db, input);
 	expect(first).toMatchObject({
@@ -120,7 +177,7 @@ it("returns the original persisted rationale on primary-key replay", async () =>
 });
 
 it("rejects missing execution links on both create paths", async () => {
-	const { db } = fixture(tediRationaleRecords);
+	const { db } = await fixture();
 	await expect(createRationaleRecord(db, rationale)).rejects.toThrow(
 		/UNLINKED_RATIONALE/,
 	);
@@ -147,7 +204,7 @@ it.each([
 ] as const)(
 	"stores $claim with proof $proofRef as $stored",
 	async ({ claim, proofRef, stored }) => {
-		const { db } = fixture(tediRationaleRecords);
+		const { db } = await fixture();
 		const { id, orgId } = rationale;
 		await createRationaleRecord(db, {
 			...rationale,

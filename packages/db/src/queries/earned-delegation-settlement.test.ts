@@ -1,8 +1,9 @@
-import type { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../client";
-import { createD1Facade } from "../test/d1-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import type { DbClient } from "../client";
+import {
+	createMigratedPostgres,
+	type PostgresTestEngine,
+} from "../test/test-postgres";
 import { createEntrustableActivity } from "./earned-delegation/activities";
 import { attestCompetencyObservation } from "./earned-delegation/attestations";
 import { hashSnapshot } from "./earned-delegation/authority-policy";
@@ -48,8 +49,8 @@ function reviewObservation(
 	});
 }
 
-function insertCanonicalEvalRun(
-	sqlite: DatabaseSync,
+async function insertCanonicalEvalRun(
+	engine: PostgresTestEngine,
 	input: {
 		id: string;
 		activity: Pick<
@@ -70,19 +71,19 @@ function insertCanonicalEvalRun(
 		}>;
 	},
 ) {
-	sqlite
-		.prepare(`
+	await engine.query(
+		`
 			INSERT INTO harness_eval_runs (
 				id, harness_version_id, tedi_id, org_id, lane, task_set_id,
 				total, passed, failed, mean_score, eligible, metadata, created_at
-			) VALUES (?, 'harness-v1', ?, ?, 'locked-test', ?, 1, 1, 0, 0.9, 1, ?, ?)
-		`)
-		.run(
+			) VALUES ($1, 'harness-v1', $2, $3, 'locked-test', $4, 1, 1, 0, 0.9, true, $5, $6)
+		`,
+		[
 			input.id,
 			TEDI,
 			ORG,
 			input.id + "-task-set",
-			JSON.stringify({
+			{
 				nonTrivial: true,
 				complexity: 0.8,
 				calibrationScore: 0.9,
@@ -101,9 +102,10 @@ function insertCanonicalEvalRun(
 				earnedDelegationActivityVersion: input.activity.version,
 				earnedDelegationRubricHash: input.activity.rubricHash,
 				...input.economic,
-			}),
+			},
 			input.createdAt ?? NOW,
-		);
+		],
+	);
 }
 
 function observationInput(activityId: string, evaluationRunId: string) {
@@ -141,29 +143,35 @@ function observationInput(activityId: string, evaluationRunId: string) {
 	};
 }
 
-function seedCompletedWork(
-	sqlite: DatabaseSync,
+async function seedCompletedWork(
+	engine: PostgresTestEngine,
 	id: string,
 	metadata: Record<string, unknown>,
 ) {
-	sqlite
-		.prepare(`
+	await engine.query(
+		`
 			INSERT INTO work_items (
 				id, org_id, title, disposition, metadata,
 				created_at, completed_at, admission_spec_revision
-			) VALUES (?1, ?2, ?1, 'completed', ?3, ?4, ?4, 'r1')
-		`)
-		.run(id, ORG, JSON.stringify(metadata), NOW);
+			) VALUES ($1, $2, $1, 'completed', $3, $4, $4, 'r1')
+		`,
+		[id, ORG, metadata, NOW],
+	);
 }
 
 async function fixture({ withPromotionEvidence = false } = {}) {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite
-		.prepare(
-			"INSERT INTO tedis (id, organization_id, name, slug) VALUES (?, ?, 'cto', 'cto')",
-		)
-		.run(TEDI, ORG);
-	const db = createDbClient(createD1Facade(sqlite));
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.query(
+		`INSERT INTO organizations (id, name, slug) VALUES
+			($1, 'Engineering', 'engineering'),
+			('00000000-0000-4000-8000-000000000003', 'Other', 'other')`,
+		[ORG],
+	);
+	await engine.query(
+		"INSERT INTO tedis (id, organization_id, name, slug) VALUES ($1, $2, 'CTO', 'cto')",
+		[TEDI, ORG],
+	);
 	const role = await assignInitialRoleTrack(db, {
 		...tediScope,
 		roleKey: "cto",
@@ -209,7 +217,7 @@ async function fixture({ withPromotionEvidence = false } = {}) {
 		for (let index = 1; index <= 5; index += 1) {
 			const observedActivity = index % 2 === 0 ? reviewActivity : activity;
 			const runId = `eval-${index}`;
-			insertCanonicalEvalRun(sqlite, {
+			await insertCanonicalEvalRun(engine, {
 				id: runId,
 				activity: observedActivity,
 				createdAt: `2026-07-${10 + index}T00:00:00.000Z`,
@@ -223,16 +231,16 @@ async function fixture({ withPromotionEvidence = false } = {}) {
 			}
 		}
 	}
-	return { activity, db, reviewActivity, role, sqlite };
+	return { activity, db, reviewActivity, role, engine };
 }
 
-function insertRoleBoundGrant(
-	sqlite: DatabaseSync,
+async function insertRoleBoundGrant(
+	engine: PostgresTestEngine,
 	input: { activityId: string; roleAssignmentId: string },
 ) {
 	const decisionId = "00000000-0000-4000-8000-000000000099";
-	sqlite
-		.prepare(`
+	await engine.query(
+		`
 			INSERT INTO promotion_decisions (
 				id, organization_id, client_proposal_id, input_hash, tedi_id,
 				activity_id, kind, status, to_entrustment_level, target_scope,
@@ -240,13 +248,14 @@ function insertRoleBoundGrant(
 				evidence_observation_ids, evidence_refs, evidence_snapshot,
 				proposed_by_type, proposed_by_id, decided_by_type, decided_by_id,
 				decided_at, applied_at, created_at, updated_at, proposal_expires_at
-			) VALUES (?1, ?2, 'active-grant', 'hash', ?3, ?4, 'grant', 'applied',
-				'autonomous', '{}', ?6, ?6, '["observation"]', '["artifact://grant"]',
-				'{}', 'user', 'owner-1', 'user', 'owner-2', ?5, ?5, ?5, ?5, ?6)
-		`)
-		.run(decisionId, ORG, TEDI, input.activityId, NOW, LATER);
-	sqlite
-		.prepare(`
+			) VALUES ($1, $2, 'active-grant', 'hash', $3, $4, 'grant', 'applied',
+				'autonomous', '{}', $6, $6, '["observation"]', '["artifact://grant"]',
+				'{}', 'user', 'owner-1', 'user', 'owner-2', $5, $5, $5, $5, $6)
+		`,
+		[decisionId, ORG, TEDI, input.activityId, NOW, LATER],
+	);
+	await engine.query(
+		`
 			INSERT INTO tedi_entrustment_grants (
 				id, organization_id, tedi_id, role_assignment_id, activity_id,
 				level, status, scope, revision, last_certified_at, expires_at,
@@ -254,31 +263,32 @@ function insertRoleBoundGrant(
 				activity_version, rubric_hash, evidence_policy_hash,
 				evidence_snapshot_hash, granted_by_type, granted_by_id,
 				created_at, updated_at
-			) VALUES (?, ?, ?, ?, ?, 'autonomous', 'active', ?, 1, ?, ?, ?, NULL,
-				NULL, ?, 1, 'rubric-hash', 'policy-hash', 'snapshot-hash',
-				'user', 'owner-1', ?, ?)
-		`)
-		.run(
+			) VALUES ($1, $2, $3, $4, $5, 'autonomous', 'active', $6, 1, $7, $8, $9, NULL,
+				NULL, $10, 1, 'rubric-hash', 'policy-hash', 'snapshot-hash',
+				'user', 'owner-1', $11, $12)
+		`,
+		[
 			"grant-1",
 			ORG,
 			TEDI,
 			input.roleAssignmentId,
 			input.activityId,
-			JSON.stringify({
+			{
 				actions: ["code.change"],
 				toolIds: ["repo_commit"],
 				environments: ["production"],
 				spendPermission: "none",
 				budgetPolicyId: null,
 				constraints: {},
-			}),
+			},
 			NOW,
 			"2026-08-20T00:00:00.000Z",
 			"2026-08-01T00:00:00.000Z",
 			decisionId,
 			NOW,
 			NOW,
-		);
+		],
+	);
 }
 
 function nextActivityVersion(
@@ -339,48 +349,62 @@ function approval(decisionId: string) {
 	};
 }
 
-function firstObservationId(sqlite: DatabaseSync) {
-	const row = sqlite
-		.prepare(
-			"SELECT id FROM competency_observations WHERE organization_id = ? AND tedi_id = ? AND client_observation_id = ?",
+async function firstObservationId(engine: PostgresTestEngine) {
+	const row = (
+		await engine.query(
+			"SELECT id FROM competency_observations WHERE organization_id = $1 AND tedi_id = $2 AND client_observation_id = $3",
+			[ORG, TEDI, "eval-1-observation"],
 		)
-		.get(ORG, TEDI, "eval-1-observation") as { id: string };
+	).rows[0] as { id: string };
 	return row.id;
 }
 
-function simulateCrashAfterApprovalLatch(
-	sqlite: DatabaseSync,
+async function simulateCrashAfterApprovalLatch(
+	engine: PostgresTestEngine,
 	decisionId: string,
 ) {
-	sqlite
-		.prepare(`
+	await engine.query(
+		`
 			UPDATE promotion_decisions
 			SET status = 'approved', decided_by_type = 'user',
-				decided_by_id = 'owner-1', decided_at = ?, updated_at = ?
-			WHERE id = ? AND status = 'proposed'
-		`)
-		.run("2026-07-20T00:30:00.000Z", "2026-07-20T00:30:00.000Z", decisionId);
+				decided_by_id = 'owner-1', decided_at = $1, updated_at = $2
+			WHERE id = $3 AND status = 'proposed'
+		`,
+		["2026-07-20T00:30:00.000Z", "2026-07-20T00:30:00.000Z", decisionId],
+	);
 }
 
-function expectCancelledDecision(sqlite: DatabaseSync, decisionId: string) {
+async function expectCancelledDecision(
+	engine: PostgresTestEngine,
+	decisionId: string,
+) {
 	expect(
-		sqlite
-			.prepare("SELECT status FROM promotion_decisions WHERE id = ?")
-			.get(decisionId),
+		(
+			await engine.query(
+				"SELECT status FROM promotion_decisions WHERE id = $1",
+				[decisionId],
+			)
+		).rows[0],
 	).toMatchObject({ status: "cancelled" });
 }
 
-function expectUnchangedCareer(sqlite: DatabaseSync, roleId: string) {
+async function expectUnchangedCareer(
+	engine: PostgresTestEngine,
+	roleId: string,
+) {
 	expect(
-		sqlite
-			.prepare("SELECT career_stage FROM tedi_role_assignments WHERE id = ?")
-			.get(roleId),
+		(
+			await engine.query(
+				"SELECT career_stage FROM tedi_role_assignments WHERE id = $1",
+				[roleId],
+			)
+		).rows[0],
 	).toMatchObject({ career_stage: "shadow" });
 }
 
 async function createSingleObservationActivity(
 	db: DbClient,
-	sqlite: DatabaseSync,
+	engine: PostgresTestEngine,
 	key: string,
 ) {
 	const activity = await createEntrustableActivity(db, {
@@ -410,7 +434,7 @@ async function createSingleObservationActivity(
 		},
 		now: NOW,
 	});
-	insertCanonicalEvalRun(sqlite, {
+	await insertCanonicalEvalRun(engine, {
 		id: `${key}-eval`,
 		activity,
 		createdAt: "2026-07-19T00:00:00.000Z",
@@ -423,21 +447,27 @@ async function createSingleObservationActivity(
 	return { activity, observation };
 }
 
-describe("earned delegation D1 settlement", () => {
+describe("earned delegation settlement", () => {
 	it("keeps the active role when newer assignments fill the history limit", async () => {
-		const { db, role, sqlite } = await fixture();
-		const insertEndedRole = sqlite.prepare(`
+		const { db, role, engine } = await fixture();
+		const insertEndedRole = `
 			INSERT INTO tedi_role_assignments (
 				id, organization_id, tedi_id, role_key, role_name, status,
 				assigned_at, stage_changed_at, ended_at
-			) VALUES (?1, ?2, ?3, 'former-role', 'Former Role', 'ended', ?4, ?4, ?4)
-		`);
-		const endedRoleIds = Array.from({ length: 201 }, (_, index) => {
+			) VALUES ($1, $2, $3, 'former-role', 'Former Role', 'ended', $4, $4, $4)
+		`;
+		const endedRoleIds: string[] = [];
+		for (let index = 0; index < 201; index++) {
 			const id = `ended-role-${index}`;
 			const assignedAt = new Date(Date.parse(NOW) + (index + 1) * 1_000);
-			insertEndedRole.run(id, ORG, TEDI, assignedAt.toISOString());
-			return id;
-		});
+			await engine.query(insertEndedRole, [
+				id,
+				ORG,
+				TEDI,
+				assignedAt.toISOString(),
+			]);
+			endedRoleIds.push(id);
+		}
 
 		const profile = await getDelegationProfile(db, {
 			organizationId: ORG,
@@ -452,8 +482,8 @@ describe("earned delegation D1 settlement", () => {
 	});
 
 	it("applies audited owner permissions and excludes grants on ended roles", async () => {
-		const { activity, db, reviewActivity, role, sqlite } = await fixture();
-		insertRoleBoundGrant(sqlite, {
+		const { activity, db, reviewActivity, role, engine } = await fixture();
+		await insertRoleBoundGrant(engine, {
 			activityId: activity.id,
 			roleAssignmentId: role.id,
 		});
@@ -482,13 +512,13 @@ describe("earned delegation D1 settlement", () => {
 				enabled,
 				setByUserId: "owner-1",
 			});
-		const auditActions = () =>
-			sqlite
-				.prepare(
-					"SELECT action FROM audit_events WHERE resource_id = ? ORDER BY rowid",
+		const auditActions = async () =>
+			(
+				await engine.query<{ action: string }>(
+					"SELECT action FROM audit_events WHERE resource_id = $1 ORDER BY action",
+					[TEDI],
 				)
-				.all(TEDI)
-				.map((row) => row.action);
+			).rows.map((row) => row.action);
 
 		// Asking for the state the evidence already gives writes nothing.
 		expect((await toggle(activity.id, true)).changed).toBe(false);
@@ -499,9 +529,11 @@ describe("earned delegation D1 settlement", () => {
 		expect(profile.entrustments[0]?.effectiveStatus).toBe("restricted");
 		// The earned record itself is untouched.
 		expect(
-			sqlite
-				.prepare("SELECT status, revision FROM tedi_entrustment_grants")
-				.get(),
+			(
+				await engine.query(
+					"SELECT status, revision::int FROM tedi_entrustment_grants",
+				)
+			).rows[0],
 		).toEqual({ status: "active", revision: 1 });
 
 		await toggle(reviewActivity.id, true);
@@ -528,7 +560,7 @@ describe("earned delegation D1 settlement", () => {
 		expect((await inForce()).sort()).toEqual(
 			[activity.id, reviewActivity.id].sort(),
 		);
-		expect(auditActions()).toEqual([
+		expect(await auditActions()).toEqual([
 			"tedi.permission.turned_off",
 			"tedi.permission.turned_on",
 			"tedi.permission.turned_on",
@@ -546,16 +578,15 @@ describe("earned delegation D1 settlement", () => {
 		await createEntrustableActivity(db, nextActivityVersion(reviewActivity));
 		expect(await inForce()).toEqual([activity.id]);
 
-		sqlite
-			.prepare(
-				"UPDATE tedi_role_assignments SET status = 'ended', ended_at = ? WHERE id = ?",
-			)
-			.run(LATER, role.id);
+		await engine.query(
+			"UPDATE tedi_role_assignments SET status = 'ended', ended_at = $1 WHERE id = $2",
+			[LATER, role.id],
+		);
 		expect(await inForce()).toEqual([]);
 	});
 
 	it("limits owner-granted activities to the tedi's organization or the platform", async () => {
-		const { activity, db, reviewActivity, sqlite } = await fixture();
+		const { activity, db, reviewActivity, engine } = await fixture();
 		for (const activityId of [activity.id, reviewActivity.id]) {
 			await setTediOwnerPermission(db, {
 				...tediScope,
@@ -565,11 +596,13 @@ describe("earned delegation D1 settlement", () => {
 			});
 		}
 		// A stale setting can still point to an activity outside the organization.
-		const updateActivityOrg = sqlite.prepare(
-			"UPDATE entrustable_activities SET organization_id = ? WHERE id = ?",
-		);
-		updateActivityOrg.run("00000000-0000-4000-8000-000000000003", activity.id);
-		updateActivityOrg.run(null, reviewActivity.id);
+		const updateActivityOrg =
+			"UPDATE entrustable_activities SET organization_id = $1 WHERE id = $2";
+		await engine.query(updateActivityOrg, [
+			"00000000-0000-4000-8000-000000000003",
+			activity.id,
+		]);
+		await engine.query(updateActivityOrg, [null, reviewActivity.id]);
 
 		const profile = await getDelegationProfile(db, tediScope);
 		const projections = await getActiveDelegationEntrustmentProjections(db, {
@@ -586,10 +619,11 @@ describe("earned delegation D1 settlement", () => {
 	});
 
 	it("binds economic value to the proof-certified tedi executor and one org-wide event", async () => {
-		const { activity, db, sqlite } = await fixture();
+		const { activity, db, engine } = await fixture();
 		// Seed finished attempts directly; admission has its own tests.
-		sqlite.exec(`DROP TRIGGER work_attempt_admission_insert_guard;
-			DROP TRIGGER work_attempt_admission_update_guard;`);
+		await engine.exec(
+			"ALTER TABLE work_attempts DISABLE TRIGGER work_attempt_admission_insert_guard",
+		);
 		const economic = {
 			costMinorUnits: 100,
 			costCurrency: "USD",
@@ -599,7 +633,7 @@ describe("earned delegation D1 settlement", () => {
 			verifiedValueEventId: "invoice-2026-001",
 			verifiedValueEvidenceRef: "ledger://invoice-2026-001",
 		};
-		const seedEconomicEvidence = (
+		const seedEconomicEvidence = async (
 			id: string,
 			value: NonNullable<
 				Parameters<typeof insertCanonicalEvalRun>[1]["economic"]
@@ -607,31 +641,38 @@ describe("earned delegation D1 settlement", () => {
 			executorType: "external_agent" | "tedi" = "tedi",
 			executorId = TEDI,
 		) => {
-			seedCompletedWork(sqlite, id, {
+			await seedCompletedWork(engine, id, {
 				proof: `artifact://${id}`,
 				proofCertifiedAt: NOW,
 			});
-			sqlite
-				.prepare(`
+			await engine.query(
+				`
 					INSERT INTO work_attempts (
-						id, work_item_id, org_id, executor_type, executor_id, executor_session_id, runtime_state,
+						id, work_item_id, org_id, executor_type, executor_id, executor_session_id, external_session_key, runtime_state,
 						outcome, attempt_number, started_at, heartbeat_at, finished_at, metadata
-					) VALUES (?1, ?1, ?2, ?3, ?4, ?5, 'finished', 'succeeded', 1, ?6, ?6, ?6, '{}')
-				`)
-				.run(
+					) VALUES ($1, $1, $2, $3, $4, $5, $6, 'finished', 'succeeded', 1, $7, $7, $7, '{}')
+				`,
+				[
 					id,
 					ORG,
 					executorType,
 					executorId,
 					executorType === "external_agent" ? "session-1" : null,
+					executorType === "external_agent" ? "external-session-1" : null,
 					NOW,
-				);
-			insertCanonicalEvalRun(sqlite, { id, activity, economic: value });
+				],
+			);
+			await insertCanonicalEvalRun(engine, { id, activity, economic: value });
 			return { ...observationInput(activity.id, id), workItemId: id };
 		};
 		for (const input of [
-			seedEconomicEvidence("external", economic, "external_agent"),
-			seedEconomicEvidence("wrong-tedi", economic, "tedi", "another-tedi"),
+			await seedEconomicEvidence("external", economic, "external_agent"),
+			await seedEconomicEvidence(
+				"wrong-tedi",
+				economic,
+				"tedi",
+				"another-tedi",
+			),
 		]) {
 			await expect(
 				recordCompetencyObservation(db, input),
@@ -641,8 +682,8 @@ describe("earned delegation D1 settlement", () => {
 		}
 		// Unvalued proof-certified Work still contributes review time and cost.
 		for (const input of [
-			seedEconomicEvidence("valued", economic),
-			seedEconomicEvidence("unvalued", {
+			await seedEconomicEvidence("valued", economic),
+			await seedEconomicEvidence("unvalued", {
 				costMinorUnits: 300,
 				costCurrency: "USD",
 				ownerReviewMinutes: 15,
@@ -654,11 +695,11 @@ describe("earned delegation D1 settlement", () => {
 			}
 		}
 		expect(
-			sqlite
-				.prepare(
+			(
+				await engine.query(
 					"SELECT executor_type, executor_id FROM delegation_value_claims",
 				)
-				.get(),
+			).rows[0],
 		).toMatchObject({ executor_type: "tedi", executor_id: TEDI });
 		const partialProfile = await getDelegationProfile(db, tediScope);
 		expect(partialProfile.delegationYield).toMatchObject({
@@ -674,15 +715,15 @@ describe("earned delegation D1 settlement", () => {
 		await expect(
 			recordCompetencyObservation(
 				db,
-				seedEconomicEvidence("valued-again", economic),
+				await seedEconomicEvidence("valued-again", economic),
 			),
 		).rejects.toMatchObject({ reason: "conflict" });
 	});
 
 	it("requires a scoped canonical evaluation and rejects rubric reuse and self-recorded runs", async () => {
-		const { activity, db, reviewActivity, sqlite } = await fixture();
-		insertCanonicalEvalRun(sqlite, { id: "scoped-eval", activity });
-		insertCanonicalEvalRun(sqlite, {
+		const { activity, db, reviewActivity, engine } = await fixture();
+		await insertCanonicalEvalRun(engine, { id: "scoped-eval", activity });
+		await insertCanonicalEvalRun(engine, {
 			id: "self-recorded",
 			activity,
 			recorderType: "tedi",
@@ -700,8 +741,8 @@ describe("earned delegation D1 settlement", () => {
 	});
 
 	it("treats the canonical run recorder, not its API-key registrar, as the evaluator", async () => {
-		const { activity, db, sqlite } = await fixture();
-		insertCanonicalEvalRun(sqlite, {
+		const { activity, db, engine } = await fixture();
+		await insertCanonicalEvalRun(engine, {
 			id: "user-recorded-eval",
 			activity,
 			recorderType: "user",
@@ -725,13 +766,13 @@ describe("earned delegation D1 settlement", () => {
 	])(
 		"records $verdict for terminal Work with certified proof=$proof",
 		async ({ proof, verdict }) => {
-			const { activity, db, sqlite } = await fixture();
-			insertCanonicalEvalRun(sqlite, { id: "proof-eval", activity });
+			const { activity, db, engine } = await fixture();
+			await insertCanonicalEvalRun(engine, { id: "proof-eval", activity });
 			const { id: observationId } = await recordCompetencyObservation(
 				db,
 				observationInput(activity.id, "proof-eval"),
 			);
-			seedCompletedWork(sqlite, "proof-work", {
+			await seedCompletedWork(engine, "proof-work", {
 				delegatedTediId: TEDI,
 				childRunId: "proof-child-run",
 				proof: proof ? "child-run:proof-child-run" : undefined,
@@ -746,11 +787,10 @@ describe("earned delegation D1 settlement", () => {
 					environment: "production",
 				},
 			});
-			sqlite
-				.prepare(
-					"UPDATE competency_observations SET work_item_id = 'proof-work' WHERE id = ?",
-				)
-				.run(observationId);
+			await engine.query(
+				"UPDATE competency_observations SET work_item_id = 'proof-work' WHERE id = $1",
+				[observationId],
+			);
 
 			const result = await certifyCompetencyObservation(db, {
 				organizationId: ORG,
@@ -766,8 +806,8 @@ describe("earned delegation D1 settlement", () => {
 	);
 
 	it("derives opportunity identity server-side and rejects evaluator self-attestation as independent", async () => {
-		const { activity, db, sqlite } = await fixture();
-		insertCanonicalEvalRun(sqlite, { id: "canonical-eval", activity });
+		const { activity, db, engine } = await fixture();
+		await insertCanonicalEvalRun(engine, { id: "canonical-eval", activity });
 		const input = observationInput(activity.id, "canonical-eval");
 		const recorded = await recordCompetencyObservation(db, {
 			...input,
@@ -804,16 +844,16 @@ describe("earned delegation D1 settlement", () => {
 	});
 
 	it("caps the delegation profile and refuses promotion readiness above one thousand observations", async () => {
-		const { activity, db, sqlite } = await fixture({
+		const { activity, db, engine } = await fixture({
 			withPromotionEvidence: true,
 		});
-		const seed = sqlite
-			.prepare("SELECT * FROM competency_observations WHERE id = ?")
-			.get(firstObservationId(sqlite))!;
-		const columns = Object.keys(seed);
-		const insert = sqlite.prepare(
-			`INSERT INTO competency_observations (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
-		);
+		const [seed] = (
+			await engine.query(
+				"SELECT * FROM competency_observations WHERE id = $1",
+				[await firstObservationId(engine)],
+			)
+		).rows;
+		const rows: Record<string, unknown>[] = [];
 		for (let index = 1; index <= 1_001; index += 1) {
 			const id = `bulk-${String(index).padStart(4, "0")}`;
 			const row: typeof seed = {
@@ -825,12 +865,16 @@ describe("earned delegation D1 settlement", () => {
 				source_id: id,
 				evaluation_run_id: id,
 				outcome: "failure",
-				metadata: JSON.stringify({ experienceClusterId: id }),
+				metadata: { experienceClusterId: id },
 				occurred_at: NOW,
 				created_at: NOW,
 			};
-			insert.run(...columns.map((column) => row[column] ?? null));
+			rows.push(row);
 		}
+		await engine.query(
+			"INSERT INTO competency_observations SELECT * FROM jsonb_populate_recordset(NULL::competency_observations, $1::jsonb -> 'rows')",
+			[{ rows }],
+		);
 
 		const profile = await getDelegationProfile(db, tediScope);
 		expect(profile.validatedExperience).toMatchObject({
@@ -839,7 +883,7 @@ describe("earned delegation D1 settlement", () => {
 			negativeOpportunities: 1_000,
 		});
 
-		sqlite.exec(
+		await engine.exec(
 			"DELETE FROM competency_observations WHERE id BETWEEN 'bulk-0997' AND 'bulk-1001'",
 		);
 		await expect(
@@ -851,7 +895,9 @@ describe("earned delegation D1 settlement", () => {
 		});
 
 		// Keep exactly 1,000 rows, including the five attested successes.
-		sqlite.exec("DELETE FROM competency_observations WHERE id = 'bulk-0996'");
+		await engine.exec(
+			"DELETE FROM competency_observations WHERE id = 'bulk-0996'",
+		);
 		const { readiness } = await loadPromotionReadiness(db, {
 			...tediScope,
 			policy: activity.evidencePolicy,
@@ -860,51 +906,53 @@ describe("earned delegation D1 settlement", () => {
 	});
 
 	it("resumes a latched approval with the exact current evidence snapshot used by authority", async () => {
-		const { db, role, sqlite } = await fixture({ withPromotionEvidence: true });
+		const { db, role, engine } = await fixture({ withPromotionEvidence: true });
 		const proposal = await createPromotionProposal(
 			db,
 			proposalInput("promotion-resume-current-snapshot"),
 		);
-		simulateCrashAfterApprovalLatch(sqlite, proposal.id);
+		await simulateCrashAfterApprovalLatch(engine, proposal.id);
 		await reviewObservation(
 			db,
-			firstObservationId(sqlite),
+			await firstObservationId(engine),
 			"late-supporter",
 			"supports",
 			BEFORE_APPROVAL,
 		);
 
 		const applied = await decidePromotionProposal(db, approval(proposal.id));
-		const revision = sqlite
-			.prepare(
-				"SELECT revision FROM earned_delegation_evidence_revisions WHERE organization_id = ? AND tedi_id = ?",
+		const revision = (
+			await engine.query(
+				"SELECT revision::int FROM earned_delegation_evidence_revisions WHERE organization_id = $1 AND tedi_id = $2",
+				[ORG, TEDI],
 			)
-			.get(ORG, TEDI) as { revision: number };
+		).rows[0] as { revision: number };
 		expect(applied.status).toBe("applied");
 		expect(applied.evidenceSnapshot.appliedEvidenceRevision).toBe(
 			revision.revision,
 		);
 		expect(
-			sqlite
-				.prepare(
-					"SELECT evidence_snapshot_hash FROM tedi_role_assignments WHERE id = ?",
+			(
+				await engine.query(
+					"SELECT evidence_snapshot_hash FROM tedi_role_assignments WHERE id = $1",
+					[role.id],
 				)
-				.get(role.id),
+			).rows[0],
 		).toMatchObject({
 			evidence_snapshot_hash: await hashSnapshot(applied.evidenceSnapshot),
 		});
 	});
 
 	it("cancels a latched approval when resumed evidence regresses", async () => {
-		const { db, role, sqlite } = await fixture({ withPromotionEvidence: true });
+		const { db, role, engine } = await fixture({ withPromotionEvidence: true });
 		const proposal = await createPromotionProposal(
 			db,
 			proposalInput("promotion-resume-regressed"),
 		);
-		simulateCrashAfterApprovalLatch(sqlite, proposal.id);
+		await simulateCrashAfterApprovalLatch(engine, proposal.id);
 		await reviewObservation(
 			db,
-			firstObservationId(sqlite),
+			await firstObservationId(engine),
 			"late-rejecter",
 			"rejects",
 			BEFORE_APPROVAL,
@@ -913,13 +961,13 @@ describe("earned delegation D1 settlement", () => {
 		await expect(
 			decidePromotionProposal(db, approval(proposal.id)),
 		).rejects.toMatchObject({ reason: "ineligible" });
-		expectCancelledDecision(sqlite, proposal.id);
-		expectUnchangedCareer(sqlite, role.id);
+		await expectCancelledDecision(engine, proposal.id);
+		await expectUnchangedCareer(engine, role.id);
 	});
 
 	it("fails the final CAS when a rejecting attestation lands after the approval latch", async () => {
-		const { db, role, sqlite } = await fixture({ withPromotionEvidence: true });
-		const observationId = firstObservationId(sqlite);
+		const { db, role, engine } = await fixture({ withPromotionEvidence: true });
+		const observationId = await firstObservationId(engine);
 		const appendLateRejection = async () => {
 			await reviewObservation(db, observationId, "late-reviewer", "rejects");
 		};
@@ -932,15 +980,15 @@ describe("earned delegation D1 settlement", () => {
 				beforeApplicationBatch: appendLateRejection,
 			}),
 		).rejects.toMatchObject({ reason: "conflict" });
-		expectCancelledDecision(sqlite, proposal.id);
-		expectUnchangedCareer(sqlite, role.id);
+		await expectCancelledDecision(engine, proposal.id);
+		await expectUnchangedCareer(engine, role.id);
 	});
 
 	it("fails the final CAS when the activity is superseded after the approval latch", async () => {
-		const { db, sqlite } = await fixture();
+		const { db, engine } = await fixture();
 		const { activity } = await createSingleObservationActivity(
 			db,
-			sqlite,
+			engine,
 			"engineering.raced-release",
 		);
 		const supersedeAfterLatch = async () => {
@@ -956,18 +1004,20 @@ describe("earned delegation D1 settlement", () => {
 			}),
 		).rejects.toMatchObject({ reason: "conflict" });
 		expect(
-			sqlite
-				.prepare("SELECT COUNT(*) AS count FROM tedi_entrustment_grants")
-				.get(),
+			(
+				await engine.query(
+					"SELECT COUNT(*)::int AS count FROM tedi_entrustment_grants",
+				)
+			).rows[0],
 		).toMatchObject({ count: 0 });
-		expectCancelledDecision(sqlite, proposal.id);
+		await expectCancelledDecision(engine, proposal.id);
 	});
 
 	it("requires target-environment evidence at proposal and settlement", async () => {
-		const { db, sqlite } = await fixture();
+		const { db, engine } = await fixture();
 		const { activity, observation } = await createSingleObservationActivity(
 			db,
-			sqlite,
+			engine,
 			"engineering.production-release",
 		);
 		const proposal = await createPromotionProposal(
@@ -975,11 +1025,10 @@ describe("earned delegation D1 settlement", () => {
 			productionGrantInput("production-grant", activity.id),
 		);
 
-		sqlite
-			.prepare(
-				"UPDATE competency_observations SET environment = 'staging' WHERE id = ?",
-			)
-			.run(observation.id);
+		await engine.query(
+			"UPDATE competency_observations SET environment = 'staging' WHERE id = $1",
+			[observation.id],
+		);
 		await expect(
 			createPromotionProposal(
 				db,
@@ -992,8 +1041,8 @@ describe("earned delegation D1 settlement", () => {
 	});
 
 	it("requires a predecessor and atomically stales grants when publishing a new activity head", async () => {
-		const { activity, db, role, sqlite } = await fixture();
-		insertRoleBoundGrant(sqlite, {
+		const { activity, db, role, engine } = await fixture();
+		await insertRoleBoundGrant(engine, {
 			activityId: activity.id,
 			roleAssignmentId: role.id,
 		});
@@ -1005,16 +1054,19 @@ describe("earned delegation D1 settlement", () => {
 
 		await createEntrustableActivity(db, successor);
 		expect(
-			sqlite
-				.prepare("SELECT status FROM entrustable_activities WHERE id = ?")
-				.get(activity.id),
+			(
+				await engine.query(
+					"SELECT status FROM entrustable_activities WHERE id = $1",
+					[activity.id],
+				)
+			).rows[0],
 		).toMatchObject({ status: "retired" });
 		expect(
-			sqlite
-				.prepare(
-					"SELECT status, revision, restricted_at FROM tedi_entrustment_grants WHERE id = 'grant-1'",
+			(
+				await engine.query(
+					"SELECT status, revision::int, restricted_at FROM tedi_entrustment_grants WHERE id = 'grant-1'",
 				)
-				.get(),
+			).rows[0],
 		).toMatchObject({
 			status: "restricted",
 			revision: 2,
@@ -1023,8 +1075,8 @@ describe("earned delegation D1 settlement", () => {
 	});
 
 	it("revokes role-bound grants atomically with a role change", async () => {
-		const { activity, db, role, sqlite } = await fixture();
-		insertRoleBoundGrant(sqlite, {
+		const { activity, db, role, engine } = await fixture();
+		await insertRoleBoundGrant(engine, {
 			activityId: activity.id,
 			roleAssignmentId: role.id,
 		});
@@ -1038,23 +1090,23 @@ describe("earned delegation D1 settlement", () => {
 		const applied = await decidePromotionProposal(db, approval(proposal.id));
 		expect(applied.status).toBe("applied");
 		expect(
-			sqlite
-				.prepare(
+			(
+				await engine.query(
 					"SELECT status, last_decision_id FROM tedi_entrustment_grants WHERE id = 'grant-1'",
 				)
-				.get(),
+			).rows[0],
 		).toMatchObject({ status: "revoked", last_decision_id: proposal.id });
 		expect(
-			sqlite
-				.prepare(
+			(
+				await engine.query(
 					"SELECT role_key, career_stage FROM tedi_role_assignments WHERE status = 'active'",
 				)
-				.get(),
+			).rows[0],
 		).toMatchObject({ role_key: "cmo", career_stage: "shadow" });
 	});
 
 	it("pages only this org's pending proposals and applies a listed promotion", async () => {
-		const { db, role, sqlite } = await fixture({ withPromotionEvidence: true });
+		const { db, role, engine } = await fixture({ withPromotionEvidence: true });
 		const first = await createPromotionProposal(db, proposalInput("list-1"));
 		const second = await createPromotionProposal(
 			db,
@@ -1090,11 +1142,12 @@ describe("earned delegation D1 settlement", () => {
 		);
 		expect(applied.status).toBe("applied");
 		expect(
-			sqlite
-				.prepare(
-					"SELECT career_stage, last_decision_id FROM tedi_role_assignments WHERE id = ?",
+			(
+				await engine.query(
+					"SELECT career_stage, last_decision_id FROM tedi_role_assignments WHERE id = $1",
+					[role.id],
 				)
-				.get(role.id),
+			).rows[0],
 		).toMatchObject({
 			career_stage: "apprentice",
 			last_decision_id: first.id,
@@ -1108,21 +1161,20 @@ describe("earned delegation D1 settlement", () => {
 	});
 
 	it("cancels safely when the role revision changes after proposal", async () => {
-		const { db, sqlite, role } = await fixture({ withPromotionEvidence: true });
+		const { db, engine, role } = await fixture({ withPromotionEvidence: true });
 		const proposal = await createPromotionProposal(
 			db,
 			proposalInput("promote-stale"),
 		);
-		sqlite
-			.prepare(
-				"UPDATE tedi_role_assignments SET revision = revision + 1 WHERE id = ?",
-			)
-			.run(role.id);
+		await engine.query(
+			"UPDATE tedi_role_assignments SET revision = revision + 1 WHERE id = $1",
+			[role.id],
+		);
 
 		await expect(
 			decidePromotionProposal(db, approval(proposal.id)),
 		).rejects.toMatchObject({ reason: "conflict" });
-		expectCancelledDecision(sqlite, proposal.id);
-		expectUnchangedCareer(sqlite, role.id);
+		await expectCancelledDecision(engine, proposal.id);
+		await expectUnchangedCareer(engine, role.id);
 	});
 });

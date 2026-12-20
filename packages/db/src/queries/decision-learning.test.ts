@@ -1,11 +1,7 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
+import { coreTable } from "../core-store/client";
+import { createMigratedPostgres } from "../test/test-postgres";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { organizations } from "../schema/organizations";
-import { learningInteractionEvents } from "../schema/learning-feedback";
-import { tedis } from "../schema/tedis";
-import { schemaDdl } from "../test/schema-ddl";
-import { createD1Facade } from "../test/d1-facade";
 import {
 	getDecisionLearningConfig,
 	setDecisionLearningConfig,
@@ -18,42 +14,39 @@ import {
 import { learnDecisions } from "@tedix/api-contract/utils/decision-learning";
 
 it("limits learning history after filtering by tenant, personal scope and surface", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	try {
-		sqlite.exec(schemaDdl({ foreignKeys: false }, learningInteractionEvents));
-		const db = createDbClient(createD1Facade(sqlite));
-		const insert = sqlite.prepare(`INSERT INTO learning_interaction_events
-			(id, organization_id, actor_type, client_event_id, event_kind, scope_kind, scope_id, surface, occurred_at, created_at)
-			VALUES (?, ?, 'user', ?, 'accepted', ?, ?, ?, ?, ?)`);
-		for (const [id, org, scope, scopeId, surface, day] of [
-			["old", "org", "project", "project", "decision_capture", "01"],
-			["shared", "org", "project", "project", "decision_capture", "02"],
-			["own", "org", "personal", "ada", "decision_capture", "03"],
-			["other-surface", "org", "personal", "ada", "other", "04"],
-			["private", "org", "personal", "grace", "decision_capture", "05"],
-			["foreign", "foreign", "personal", "ada", "decision_capture", "06"],
-		]) {
-			const at = `2026-11-${day}T00:00:00.000Z`;
-			insert.run(id!, org!, id!, scope!, scopeId!, surface!, at, at);
-		}
-		const input = { organizationId: "org", personalScopeId: "ada", limit: 2 };
-		const unfiltered = await listLearningInteractions(db, input);
-		expect(unfiltered.map((row) => row.id)).toEqual(["other-surface", "own"]);
-		const filtered = await listLearningInteractions(db, {
-			...input,
-			surfaces: ["decision_capture"],
-		});
-		expect(filtered.map((row) => row.id)).toEqual(["own", "shared"]);
-	} finally {
-		sqlite.close();
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(
+		`INSERT INTO organizations (id, name, slug) VALUES ('org', 'org', 'org'), ('foreign', 'foreign', 'foreign');`,
+	);
+	const insert = `INSERT INTO learning_interaction_events
+		(id, organization_id, actor_type, client_event_id, event_kind, scope_kind, scope_id, surface, occurred_at, created_at)
+		VALUES ($1, $2, 'user', $1, 'accepted', $3, $4, $5, $6, $6)`;
+	for (const [id, org, scope, scopeId, surface, day] of [
+		["old", "org", "project", "project", "decision_capture", "01"],
+		["shared", "org", "project", "project", "decision_capture", "02"],
+		["own", "org", "personal", "ada", "decision_capture", "03"],
+		["other-surface", "org", "personal", "ada", "other", "04"],
+		["private", "org", "personal", "grace", "decision_capture", "05"],
+		["foreign", "foreign", "personal", "ada", "decision_capture", "06"],
+	]) {
+		const at = `2026-11-${day}T00:00:00.000Z`;
+		await engine.query(insert, [id, org, scope, scopeId, surface, at]);
 	}
+	const input = { organizationId: "org", personalScopeId: "ada", limit: 2 };
+	const unfiltered = await listLearningInteractions(db, input);
+	expect(unfiltered.map((row) => row.id)).toEqual(["other-surface", "own"]);
+	const filtered = await listLearningInteractions(db, {
+		...input,
+		surfaces: ["decision_capture"],
+	});
+	expect(filtered.map((row) => row.id)).toEqual(["own", "shared"]);
 });
 
 it("persists one tenant's policy without overwriting unrelated metadata or changing another tenant", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(schemaDdl(organizations));
-	const db = createDbClient(createD1Facade(sqlite));
-	await db.insert(organizations).values([
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await db.insert(coreTable(db, organizations)).values([
 		{
 			id: "org-lighthouse",
 			name: "Lighthouse",
@@ -77,20 +70,21 @@ it("persists one tenant's policy without overwriting unrelated metadata or chang
 		false,
 	);
 	expect(
-		sqlite
-			.prepare(
-				"SELECT json_extract(metadata,'$.industryVertical') AS value FROM organizations WHERE id='org-lighthouse'",
+		(
+			await engine.query(
+				"SELECT metadata FROM organizations WHERE id='org-lighthouse'",
 			)
-			.get()?.value,
-	).toBe("fictional");
+		).rows[0]?.metadata,
+	).toMatchObject({ industryVertical: "fictional" });
 });
 
 describe("durable decision replay", () => {
 	it("replays 30 stored signals with personal isolation and a durable correction", async () => {
-		const sqlite = new DatabaseSync(":memory:");
-		sqlite.exec(schemaDdl(organizations, tedis, learningInteractionEvents));
-		sqlite.exec("PRAGMA foreign_keys = OFF");
-		const db = createDbClient(createD1Facade(sqlite));
+		const { db, engine, close } = await createMigratedPostgres();
+		onTestFinished(close);
+		await engine.exec(
+			`INSERT INTO organizations (id, name, slug) VALUES ('org-lighthouse', 'org-lighthouse', 'org-lighthouse');`,
+		);
 		const now = new Date("2026-06-10T10:00:00Z");
 		for (let i = 0; i < 30; i++)
 			await recordLearningInteraction(db, {

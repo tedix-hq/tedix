@@ -101,9 +101,15 @@ export async function getDecisionLabelEvidence(
 	const events = coreTable(db, learningInteractionEvents);
 	const facts = coreTable(db, memoryFacts);
 	const interactions = coreTable(db, workInteractions);
+	const evidencePath = jsonRead(
+		db,
+		facts.metadata,
+		["learningFeed", "evidenceEventIds"],
+		"json",
+	);
 	const evidenceIds =
 		coreStore(db) === "postgres"
-			? sql`jsonb_array_elements_text(${jsonRead(db, facts.metadata, ["learningFeed", "evidenceEventIds"], "json")})`
+			? sql`jsonb_array_elements_text(CASE WHEN jsonb_typeof(${evidencePath}) = 'array' THEN ${evidencePath} ELSE '[]'::jsonb END)`
 			: sql`json_each(json_extract(${facts.metadata}, '$.learningFeed.evidenceEventIds'))`;
 	const eventRows = await db
 		.select({

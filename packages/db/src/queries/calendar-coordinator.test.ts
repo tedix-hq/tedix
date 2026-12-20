@@ -1,7 +1,5 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, it, expect } from "vite-plus/test";
-import { createD1Facade } from "../test/d1-facade";
-import { createDbQueryClient } from "../query-client";
+import { createMigratedPostgres } from "../test/test-postgres";
+import { describe, it, expect, onTestFinished } from "vite-plus/test";
 import {
 	acquireCalendarCoordinatorLease,
 	createCalendarCoordinator,
@@ -11,12 +9,12 @@ import {
 	renewCalendarCoordinatorLease,
 	updateCalendarCoordinator,
 } from "./calendar-coordinator";
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(
-		`CREATE TABLE calendar_coordinator_configurations (id TEXT PRIMARY KEY,organization_id TEXT NOT NULL,workspace_id TEXT NOT NULL,owner_user_id TEXT NOT NULL,revision INTEGER NOT NULL,mode TEXT NOT NULL,configuration TEXT NOT NULL,ownership_seed TEXT NOT NULL,lease_id TEXT,lease_until INTEGER NOT NULL DEFAULT 0,fence INTEGER NOT NULL DEFAULT 0,last_receipt TEXT,last_successful_reconcile_at TEXT,updated_at TEXT NOT NULL);CREATE TABLE calendar_coordinator_mutations(id TEXT PRIMARY KEY,organization_id TEXT NOT NULL,configuration_id TEXT NOT NULL,plan_id TEXT NOT NULL,action_id TEXT NOT NULL,state TEXT NOT NULL,mutation TEXT NOT NULL,updated_at TEXT NOT NULL,UNIQUE(configuration_id,action_id));`,
-	);
-	return createDbQueryClient(createD1Facade(sqlite));
+async function fixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`INSERT INTO organizations (id, name, slug) VALUES ('org', 'org', 'org');
+		INSERT INTO os_workspaces (id,organization_id,name,visibility,owner_user_id,created_by_kind,created_by_id) VALUES ('workspace','org','Calendar','private','owner','user','owner');`);
+	return db;
 }
 const row = {
 	id: "config",
@@ -29,9 +27,9 @@ const row = {
 	ownershipSeed: "seed",
 	updatedAt: "now",
 };
-describe("D1 calendar execution lease", () => {
+describe("calendar execution lease", () => {
 	it("isolates organizations and admits only one exact configuration revision", async () => {
-		const db = fixture();
+		const db = await fixture();
 		await createCalendarCoordinator(db, row);
 		const scope = { organizationId: "org", configurationId: "config" };
 		expect(
@@ -62,7 +60,7 @@ describe("D1 calendar execution lease", () => {
 		).toBeUndefined();
 	});
 	it("revocation invalidates both renewal and ledger writes, including old fence", async () => {
-		const db = fixture();
+		const db = await fixture();
 		await createCalendarCoordinator(db, row);
 		const scope = { organizationId: "org", configurationId: "config" };
 		const lease = await acquireCalendarCoordinatorLease(
@@ -115,7 +113,7 @@ describe("D1 calendar execution lease", () => {
 		).toHaveLength(0);
 	});
 	it("expired leases cannot write even when their identifiers still match", async () => {
-		const db = fixture();
+		const db = await fixture();
 		await createCalendarCoordinator(db, row);
 		const scope = { organizationId: "org", configurationId: "config" };
 		const lease = await acquireCalendarCoordinatorLease(

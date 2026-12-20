@@ -1,8 +1,7 @@
+import { coreTable } from "../core-store/client";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { eq, sql } from "drizzle-orm";
-import { createDbClient } from "../client";
-import { createD1Facade } from "../test/d1-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { apps } from "../schema/apps";
 import { appTools } from "../schema/tools";
 import { getAppByIdWithToolsForOrganization } from "./app-records";
@@ -48,17 +47,21 @@ import {
 	supersedeToolReviewApprovals,
 } from "@tedix/db/queries/tool-review-approvals";
 
-function setup() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite.exec(
-		"INSERT INTO organizations(id, name, slug) VALUES ('org-1', 'First Org', 'first-org'), ('org-2', 'Second Org', 'second-org')",
-	);
-	return { db: createDbClient(createD1Facade(sqlite)), sqlite };
+async function setup() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations (id, name, slug) VALUES ('org-1','First Org','first-org'), ('org-2','Second Org','second-org');
+		INSERT INTO tedis (id, organization_id, name, slug) VALUES
+			('tedi-1','org-1','Tedi','tedi'), ('approval-anchor','org-1','Approval anchor','approval-anchor'),
+			('anchor','org-1','Anchor','anchor'), ('tedi-cto','org-1','CTO','cto'), ('tedi-cmo','org-1','CMO','cmo');
+	`);
+	return { db, engine };
 }
 
 it("keeps an approved tool live during review and applies the held definition on approval", async () => {
-	const { db } = setup();
-	await db.insert(apps).values({
+	const { db } = await setup();
+	await db.insert(coreTable(db, apps)).values({
 		id: "app-held",
 		organizationId: "org-1",
 		name: "Held App",
@@ -68,7 +71,7 @@ it("keeps an approved tool live during review and applies the held definition on
 		type: "object" as const,
 		properties: { query: { type: "string" } },
 	};
-	await db.insert(appTools).values({
+	await db.insert(coreTable(db, appTools)).values({
 		id: "held-row",
 		appId: "app-held",
 		toolId: "search_records",
@@ -139,11 +142,11 @@ it("keeps an approved tool live during review and applies the held definition on
 });
 
 async function setupToolReview() {
-	const { db } = setup();
+	const { db } = await setup();
 	await db
-		.insert(apps)
+		.insert(coreTable(db, apps))
 		.values({ id: "app", organizationId: "org-1", name: "App", slug: "app" });
-	await db.insert(appTools).values(
+	await db.insert(coreTable(db, appTools)).values(
 		["a", "b"].map((key) => ({
 			id: key,
 			appId: "app",
@@ -222,7 +225,10 @@ it.each([
 	async (_, rowId, change) => {
 		const { db, input } = await setupToolReview();
 		const [old] = await reconcileToolReviewApproval(db, input);
-		await db.update(appTools).set(change).where(eq(appTools.id, rowId));
+		await db
+			.update(coreTable(db, appTools))
+			.set(change)
+			.where(eq(coreTable(db, appTools).id, rowId));
 		const approve = (id: string) =>
 			resolveToolCatalogApprovalRequest(db, id, {
 				status: "approved",
@@ -243,7 +249,7 @@ it("leaves another tenant's tool review alone, even after its pending tools are 
 	const foreign = { ...input, organizationId: "org-2" };
 	expect(await reconcileToolReviewApproval(db, foreign)).toEqual([]);
 	expect(await getPendingToolReviewApprovalId(db, foreign)).toBeNull();
-	await db.update(appTools).set({ reviewState: "live" });
+	await db.update(coreTable(db, appTools)).set({ reviewState: "live" });
 	await reconcileToolReviewApproval(db, foreign);
 	await supersedeToolReviewApprovals(db, foreign);
 	expect(await getApprovalRequestById(db, card!.id)).toMatchObject({
@@ -256,7 +262,7 @@ it("leaves another tenant's tool review alone, even after its pending tools are 
 });
 
 function seedApproval(
-	db: ReturnType<typeof setup>["db"],
+	db: Awaited<ReturnType<typeof setup>>["db"],
 	id: string,
 	overrides: Partial<Omit<CreateApprovalRequestParams, "id">> = {},
 ) {
@@ -275,7 +281,7 @@ function seedApproval(
 
 describe("payment budget override request identity", () => {
 	it("creates one review for a rejected event and refuses a cross-tenant reuse", async () => {
-		const { db } = setup();
+		const { db } = await setup();
 		const request = {
 			id: "fce24d03-8791-55b3-81c4-83530b52f135",
 			orgId: "org-1",
@@ -310,7 +316,7 @@ describe("payment budget override request identity", () => {
 
 describe("listApprovalRequests org scoping", () => {
 	it("counts and reports past-due requests as expired before they are cleared", async () => {
-		const { db } = setup();
+		const { db } = await setup();
 		const orgId = "org-1";
 		await seedApproval(db, "past-due", {
 			expiresAt: "2020-01-02T00:00:00.000Z",
@@ -345,7 +351,7 @@ describe("listApprovalRequests org scoping", () => {
 	});
 
 	it("paginates and counts pending approvals within the organization and optional tedi", async () => {
-		const { db } = setup();
+		const { db } = await setup();
 		await seedApproval(db, "a-cto", { tediId: "tedi-cto" });
 		await seedApproval(db, "a-cmo", {
 			tediId: "tedi-cmo",
@@ -372,7 +378,7 @@ describe("listApprovalRequests org scoping", () => {
 
 describe("approval with approver edits", () => {
 	it("writes the edited payload only with an approval of a pending request", async () => {
-		const { db } = setup();
+		const { db } = await setup();
 		await seedApproval(db, "edit");
 		await seedApproval(db, "deny");
 		const edited = { kind: "test", args: { title: "Changed" } };
@@ -408,17 +414,13 @@ describe("approval with approver edits", () => {
 });
 
 it("requires the named approver and records all matching votes atomically", async () => {
-	const { db, sqlite } = setup();
-	for (const id of ["reviewer", "other"]) {
-		sqlite
-			.prepare("INSERT INTO users(id,email) VALUES (?,?)")
-			.run(id, `${id}@example.test`);
-		sqlite
-			.prepare(
-				"INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,status) VALUES (?,'org-1',?,?,?,'active')",
-			)
-			.run(id, id, id, `${id}@example.test`);
-	}
+	const { db, engine } = await setup();
+	await engine.exec(`
+		INSERT INTO users (id,email) VALUES ('reviewer','reviewer@example.test'), ('other','other@example.test');
+		INSERT INTO organization_members (id,organization_id,descope_user_id,user_id,email,status) VALUES
+			('reviewer','org-1','reviewer','reviewer','reviewer@example.test','active'),
+			('other','org-1','other','other','other@example.test','active');
+	`);
 	for (const authorityKey of ["review", "release"]) {
 		await createOsApprovalRule(db, {
 			id: `named-${authorityKey}`,
@@ -441,27 +443,34 @@ it("requires the named approver and records all matching votes atomically", asyn
 			policyDecider: { type: "user", id },
 		});
 	expect(await approve("other")).toBeUndefined();
-	sqlite.exec(`
-		CREATE TRIGGER fail_second_vote BEFORE INSERT ON runtime_approval_policy_decisions
-		WHEN EXISTS (SELECT 1 FROM runtime_approval_policy_decisions)
+	await engine.exec(`
+		CREATE FUNCTION fail_second_vote() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN
-			SELECT RAISE(ABORT, 'second vote failed');
+			IF EXISTS (SELECT 1 FROM runtime_approval_policy_decisions) THEN
+				RAISE EXCEPTION 'second vote failed';
+			END IF;
+			RETURN NEW;
 		END;
+		$$;
+		CREATE TRIGGER fail_second_vote BEFORE INSERT ON runtime_approval_policy_decisions
+			FOR EACH ROW EXECUTE FUNCTION fail_second_vote();
 	`);
-	await expect(approve("reviewer")).rejects.toThrow();
-	const votes = sqlite.prepare(
-		"SELECT id FROM runtime_approval_policy_decisions",
-	);
-	expect(votes.all()).toEqual([]);
+	await expect(approve("reviewer")).rejects.toThrow("second vote failed");
+	const votes = async () =>
+		(await engine.query("SELECT id FROM runtime_approval_policy_decisions"))
+			.rows;
+	expect(await votes()).toEqual([]);
 	expect(await getApprovalRequestById(db, "named")).toMatchObject({
 		status: "pending",
 	});
-	sqlite.exec("DROP TRIGGER fail_second_vote");
+	await engine.exec(
+		"DROP TRIGGER fail_second_vote ON runtime_approval_policy_decisions",
+	);
 	expect(await approve("reviewer")).toMatchObject({ status: "approved" });
-	expect(votes.all()).toHaveLength(2);
+	expect(await votes()).toHaveLength(2);
 });
 it("keeps one flow-draft promotion request per skill when the evidence grows", async () => {
-	const { db } = setup();
+	const { db } = await setup();
 	const input = {
 		id: "approval-draft-1",
 		tediId: "tedi-1",
@@ -496,7 +505,7 @@ it("keeps one flow-draft promotion request per skill when the evidence grows", a
 
 describe("provisional outcome isolation", () => {
 	it("CAS-promotes once and rolls back only a promoted record within its org", async () => {
-		const { db } = setup();
+		const { db } = await setup();
 		const proposal = { id: "proposal-1", orgId: "org-1" };
 		await createProvisionalOutcome(db, {
 			...proposal,
@@ -506,6 +515,7 @@ describe("provisional outcome isolation", () => {
 			payload: {},
 			createdAt: "2026-09-03T00:00:00.000Z",
 		});
+		await seedApproval(db, "approval-1");
 		const promoted = await promoteProvisionalOutcome(db, {
 			...proposal,
 			actorId: "human-1",
@@ -563,7 +573,7 @@ describe("createApprovalRequestWithAudit", () => {
 	};
 
 	it("lands the pending approval and its audit row together", async () => {
-		const { db } = setup();
+		const { db } = await setup();
 		const created = await createApprovalRequestWithAudit(db, approval, audit);
 		expect(created).toMatchObject({ id: "approval-1", status: "pending" });
 		const rows = await db.all<{ action: string; resource_id: string }>(
@@ -577,7 +587,7 @@ describe("createApprovalRequestWithAudit", () => {
 
 describe("automatic scratch approval", () => {
 	it("is inserted resolved and never enters the human pending list", async () => {
-		const { db } = setup();
+		const { db } = await setup();
 		await seedApproval(db, "scratch", {
 			actionType: "work_item.cleanup",
 			payload: { workItemId: "scratch-work" },
@@ -604,7 +614,7 @@ const ownerToolExpiry = "2099-01-02T00:00:00.000Z";
 const ownerToolFingerprint = "exact-input";
 
 function seedOwnerToolApproval(
-	db: ReturnType<typeof setup>["db"],
+	db: Awaited<ReturnType<typeof setup>>["db"],
 	id: string,
 	payload: CreateApprovalRequestParams["payload"] = {},
 ) {
@@ -620,7 +630,10 @@ function seedOwnerToolApproval(
 	});
 }
 
-function approveAsOwner(db: ReturnType<typeof setup>["db"], id: string) {
+function approveAsOwner(
+	db: Awaited<ReturnType<typeof setup>>["db"],
+	id: string,
+) {
 	return resolveApprovalRequest(db, id, {
 		status: "approved",
 		resolvedBy: "owner-1",
@@ -629,7 +642,7 @@ function approveAsOwner(db: ReturnType<typeof setup>["db"], id: string) {
 
 describe("exact owner tool approval consumption", () => {
 	it("re-arms a consumed run for one more gateway run of the narrowed call, owned by that run only", async () => {
-		const { db } = setup();
+		const { db } = await setup();
 		const now = ownerToolNow;
 		const claim = { id: "purge-1", organizationId: "org-1", now };
 		await seedOwnerToolApproval(db, claim.id, {
@@ -683,7 +696,7 @@ describe("exact owner tool approval consumption", () => {
 	});
 
 	it("queues an approved purge for the queue and re-queues only stale deleting purge runs", async () => {
-		const { db } = setup();
+		const { db } = await setup();
 		const now = ownerToolNow;
 		const purge = "osWorkspaces/workspaces/purgeArchived";
 		const queue = { id: "purge-1", organizationId: "org-1", now };
@@ -765,7 +778,7 @@ describe("exact owner tool approval consumption", () => {
 	});
 
 	it("finds a pending exact call, then lets only that approved call be consumed once", async () => {
-		const { db } = setup();
+		const { db } = await setup();
 		const input = {
 			id: "gateway-1",
 			organizationId: "org-1",
@@ -805,7 +818,7 @@ describe("exact owner tool approval consumption", () => {
 		expect(await consumeOwnerToolApproval(db, input)).toBe(false);
 	});
 	it("refuses to claim pending, rejected or expired calls", async () => {
-		const { db } = setup();
+		const { db } = await setup();
 		for (const status of ["pending", "rejected", "approved"] as const) {
 			await seedOwnerToolApproval(db, status);
 			if (status !== "pending") {
@@ -828,7 +841,7 @@ describe("exact owner tool approval consumption", () => {
 	});
 
 	it("allows only one credential retry after consumption", async () => {
-		const { db } = setup();
+		const { db } = await setup();
 		const now = ownerToolNow;
 		const claim = { id: "cms-auth", organizationId: "org-1", now };
 		const consume = { ...claim, fingerprint: ownerToolFingerprint };
@@ -865,7 +878,7 @@ describe("exact owner tool approval consumption", () => {
 
 describe("Home write approval call consumption", () => {
 	it("runs each approved call once, falling back only from user to tenant, until it expires", async () => {
-		const { db } = setup();
+		const { db } = await setup();
 		await seedApproval(db, "home-1", {
 			actionType: "home.tool_write",
 			payload: { kind: "home_tool_write" },
@@ -903,7 +916,7 @@ describe("Home write approval call consumption", () => {
 });
 
 it("claims queued calls only when due, recovers a cut-off run, and rejects an old completion", async () => {
-	const { db } = setup();
+	const { db } = await setup();
 	const now = "2026-10-31T12:00:00.000Z";
 	vi.useFakeTimers({ toFake: ["Date"] });
 	vi.setSystemTime(new Date(now));

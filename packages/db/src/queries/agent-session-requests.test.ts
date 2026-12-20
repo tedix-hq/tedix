@@ -5,7 +5,7 @@ import { coreTable } from "../core-store/client";
 import { organizations } from "../schema/organizations";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createMigratedPostgres } from "../test/test-postgres";
-import { createDbQueryClient } from "../query-client";
+import { createDbQueryClient, type DbQueryClient } from "../query-client";
 import {
 	agentSessionRequests,
 	agentSessionEvents,
@@ -60,13 +60,16 @@ const otherScopes = {
 	"other-session": { sessionKey: "other-session" },
 } as const;
 
-type Db = ReturnType<typeof fixture>;
+type Db = DbQueryClient;
 type EventInput = RecordAgentSessionEventsParams["events"][number];
 
-function fixture() {
-	return createDbQueryClient(
-		createD1Facade(createMigratedSqlite({ foreignKeys: false })),
-	);
+async function fixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`INSERT INTO organizations (id, name, slug) VALUES ('org-example', 'org-example', 'org-example'), ('other-org', 'other-org', 'other-org'), ('org-other', 'org-other', 'org-other'), ('org-a', 'org-a', 'org-a'), ('org-b', 'org-b', 'org-b');
+		INSERT INTO projects (id, org_id, key, name, created_at) VALUES ('project-docs', 'org-example', 'DOCS', 'Docs', '2026-10-06T10:00:00.000Z');
+	`);
+	return db;
 }
 
 function record(
@@ -173,16 +176,16 @@ function setEvents(
 	values: Partial<typeof agentSessionEvents.$inferInsert>,
 ) {
 	return db
-		.update(agentSessionEvents)
+		.update(coreTable(db, agentSessionEvents))
 		.set(values)
-		.where(eq(agentSessionEvents.sourceKey, sourceKey));
+		.where(eq(coreTable(db, agentSessionEvents).sourceKey, sourceKey));
 }
 
 describe("agent session request ledger", () => {
 	it("isolates lesson receipts by organization, owner, harness, session, event and input", async () => {
-		const db = fixture();
+		const db = await fixture();
 		await addEvents(db, [{ sourceKey: "event-1" }]);
-		const [event] = await db.select().from(agentSessionEvents);
+		const [event] = await db.select().from(coreTable(db, agentSessionEvents));
 		const scope = {
 			...owner,
 			...session,
@@ -235,7 +238,7 @@ describe("agent session request ledger", () => {
 	});
 
 	it("batches request amendments only for the signed-in owner", async () => {
-		const db = fixture();
+		const db = await fixture();
 		const [request, question] = await record(db);
 		const amendment = {
 			id: request!.id,
@@ -258,7 +261,7 @@ describe("agent session request ledger", () => {
 	});
 
 	it("records each request once per message, never visible to another person", async () => {
-		const db = fixture();
+		const db = await fixture();
 		await record(db);
 		expect(await record(db)).toEqual([]);
 		await record(db, {
@@ -275,12 +278,12 @@ describe("agent session request ledger", () => {
 	});
 
 	it("reads the projects of the listed rows only, for their owner", async () => {
-		const db = fixture();
+		const db = await fixture();
 		const [, second] = await record(db);
 		await db
-			.update(agentSessionRequests)
+			.update(coreTable(db, agentSessionRequests))
 			.set({ projectId: "project-docs" })
-			.where(eq(agentSessionRequests.id, second!.id));
+			.where(eq(coreTable(db, agentSessionRequests).id, second!.id));
 		const projects = (userId: string) =>
 			listAgentSessionRequestProjects(db, {
 				organizationId: ORG,
@@ -295,7 +298,7 @@ describe("agent session request ledger", () => {
 	});
 
 	it("reads newest first and filters by status-change time before limiting", async () => {
-		const db = fixture();
+		const db = await fixture();
 		const old = (await record(db))[0]!;
 		await record(db, {
 			sourceKey: "message-2",
@@ -318,7 +321,7 @@ describe("agent session request ledger", () => {
 	});
 
 	it("filters by status and session", async () => {
-		const db = fixture();
+		const db = await fixture();
 		const [first] = await record(db);
 		await record(db, { sessionKey: "session-2", sourceKey: "message-2" });
 		await updateRequests(db, [
@@ -335,7 +338,7 @@ describe("agent session request ledger", () => {
 });
 
 it("reads the preceding turn only from the same owner, harness and session, before the user reply", async () => {
-	const db = fixture();
+	const db = await fixture();
 	const latest = "2026-10-06T10:04:00.000Z";
 	await addEvents(db, [
 		{ sourceKey: "Older question." },
@@ -366,7 +369,7 @@ it("reads the preceding turn only from the same owner, harness and session, befo
 });
 
 it("retries only the owner's exact failed events and preserves their source", async () => {
-	const db = fixture();
+	const db = await fixture();
 	const put = (
 		organizationId: string,
 		userId: string,
@@ -396,7 +399,7 @@ it("retries only the owner's exact failed events and preserves their source", as
 			sourceKeys: ["failed", "done", "pending"],
 		}),
 	).toBe(1);
-	const all = await db.select().from(agentSessionEvents);
+	const all = await db.select().from(coreTable(db, agentSessionEvents));
 	const own = (r: (typeof all)[number]) =>
 		r.organizationId === ORG && r.userId === USER;
 	const retried = all.find((r) => own(r) && r.sourceKey === "failed")!;
@@ -423,7 +426,7 @@ it("retries only the owner's exact failed events and preserves their source", as
 });
 
 it("refuses to rewind past a later processed or leased event in that session", async () => {
-	const db = fixture();
+	const db = await fixture();
 	await addEvents(
 		db,
 		[T0, T1].map((sourceAt, i) => ({ sourceAt, sourceKey: `event-${i}` })),
@@ -445,7 +448,7 @@ it("refuses to rewind past a later processed or leased event in that session", a
 });
 
 it("recovers original prompts without later goals or another owner's events", async () => {
-	const db = fixture();
+	const db = await fixture();
 	const original = "Review the integration and report findings.";
 	await addEvents(db, [
 		{ sourceKey: "a-original", body: original, kind: "prompt" },
@@ -583,7 +586,7 @@ for (const store of ["d1", "postgres"] as const)
 	});
 
 it("rebuilds only the failed owner session and leaves both tables intact if the batch is refused", async () => {
-	const db = fixture();
+	const db = await fixture();
 	await addEvents(db, [
 		{ sourceKey: "failed" },
 		{ sourceKey: "later", sourceAt: T1 },
@@ -604,12 +607,15 @@ it("rebuilds only the failed owner session and leaves both tables intact if the 
 	for (const [sourceKey, scope] of Object.entries(otherScopes))
 		await record(db, { ...scope, sourceKey });
 	const readEvents = () =>
-		db.select().from(agentSessionEvents).orderBy(agentSessionEvents.sourceKey);
+		db
+			.select()
+			.from(coreTable(db, agentSessionEvents))
+			.orderBy(coreTable(db, agentSessionEvents).sourceKey);
 	const readRequests = () =>
 		db
 			.select()
-			.from(agentSessionRequests)
-			.orderBy(agentSessionRequests.sourceKey);
+			.from(coreTable(db, agentSessionRequests))
+			.orderBy(coreTable(db, agentSessionRequests).sourceKey);
 	const beforeRequests = await readRequests();
 	const options = {
 		...owner,
@@ -648,7 +654,7 @@ it("rebuilds only the failed owner session and leaves both tables intact if the 
 });
 
 it("replays a failed event when there are no derived requests to delete", async () => {
-	const db = fixture();
+	const db = await fixture();
 	await addEvents(db, [{ sourceKey: "failed" }]);
 	await setEvents(db, "failed", { status: "failed", attempts: 3 });
 	const options = {
@@ -662,15 +668,15 @@ it("replays a failed event when there are no derived requests to delete", async 
 });
 
 it("unblocks a session only after bounded retries, retaining the failed event", async () => {
-	const db = fixture();
+	const db = await fixture();
 	await addEvents(db, [
 		{ sourceKey: "poison", body: "Poison event retained for audit" },
 		{ sourceKey: "successor", sourceAt: T1 },
 	]);
 	const [first, second] = await db
 		.select()
-		.from(agentSessionEvents)
-		.orderBy(agentSessionEvents.sourceAt);
+		.from(coreTable(db, agentSessionEvents))
+		.orderBy(coreTable(db, agentSessionEvents).sourceAt);
 	const claim = (id: string) =>
 		claimAgentSessionEvent(db, { ...owner, id, now: T1 });
 	const owners = (now = T1) => listPendingAgentSessionEventOwners(db, now);
@@ -713,8 +719,8 @@ it("unblocks a session only after bounded retries, retaining the failed event", 
 	expect(
 		await db
 			.select()
-			.from(agentSessionEvents)
-			.orderBy(agentSessionEvents.sourceAt),
+			.from(coreTable(db, agentSessionEvents))
+			.orderBy(coreTable(db, agentSessionEvents).sourceAt),
 	).toEqual([
 		terminal,
 		{ ...second, status: "processed", attempts: 1, processedAt: T1 },
@@ -722,7 +728,7 @@ it("unblocks a session only after bounded retries, retaining the failed event", 
 });
 
 it("seeks past terminal failures but not pending retries or fresh leases in deep backlogs", async () => {
-	const db = fixture();
+	const db = await fixture();
 	for (const sessionKey of ["failed", "leased", "ready"])
 		await addEvents(
 			db,
@@ -741,8 +747,8 @@ it("seeks past terminal failures but not pending retries or fresh leases in deep
 	});
 	const [leased] = await db
 		.select()
-		.from(agentSessionEvents)
-		.where(eq(agentSessionEvents.sourceKey, "leased-0"));
+		.from(coreTable(db, agentSessionEvents))
+		.where(eq(coreTable(db, agentSessionEvents).sourceKey, "leased-0"));
 	await setEvents(db, "failed-0", { status: "failed", attempts: 3 });
 	expect(
 		await claimAgentSessionEvent(db, { ...owner, id: leased!.id, now: T1 }),
@@ -758,7 +764,7 @@ it("seeks past terminal failures but not pending retries or fresh leases in deep
 });
 
 it("recovers distinct owners across organizations while excluding fresh leases and processed history", async () => {
-	const db = fixture();
+	const db = await fixture();
 	for (const [organizationId, userId, status, claimedAt] of [
 		["org-a", "user-a", "pending", null],
 		["org-a", "user-b", "pending", T1],

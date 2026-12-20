@@ -1,23 +1,18 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
-import { learningInteractionEvents } from "../schema/learning-feedback";
-import { organizations } from "../schema/organizations";
-import { tedis } from "../schema/tedis";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
+import { createMigratedPostgres } from "../test/test-postgres";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import {
 	listLearningOwnersForReflection,
 	listOwnerLearningInteractionsPage,
 	recordLearningInteractionsBatch,
 } from "./learning-interactions";
 
-function makeDb() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(schemaDdl(organizations, tedis, learningInteractionEvents));
-	// The tenant row is not under test here.
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	return createDbClient(createD1Facade(sqlite));
+async function makeDb() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(
+		`INSERT INTO organizations (id, name, slug) VALUES ('org-1', 'org-1', 'org-1');`,
+	);
+	return db;
 }
 
 function row(n: number, over: { scopeId?: string; issueKey?: string } = {}) {
@@ -38,7 +33,7 @@ function row(n: number, over: { scopeId?: string; issueKey?: string } = {}) {
 
 describe("recordLearningInteractionsBatch", () => {
 	it("writes many rows under the bound-parameter ceiling and is idempotent", async () => {
-		const db = makeDb();
+		const db = await makeDb();
 		const rows = Array.from({ length: 25 }, (_, n) => row(n));
 		expect(await recordLearningInteractionsBatch(db, rows)).toEqual({
 			recorded: 25,
@@ -51,7 +46,7 @@ describe("recordLearningInteractionsBatch", () => {
 
 describe("whole-history reads", () => {
 	it("summarizes each person and pages their events newest first", async () => {
-		const db = makeDb();
+		const db = await makeDb();
 		await recordLearningInteractionsBatch(db, [
 			...Array.from({ length: 7 }, (_, n) => row(n)),
 			row(50, { scopeId: "user-2" }),

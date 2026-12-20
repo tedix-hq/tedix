@@ -1,11 +1,12 @@
+import {
+	createMigratedPostgres,
+	type PostgresTestEngine,
+} from "../test/test-postgres";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../query-client";
-import { createD1Facade } from "../test/d1-facade";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import {
 	AppendOnlyApprovalRecordConflictError,
 	ApprovalSimulationScopeError,
@@ -14,64 +15,40 @@ import {
 	recordApprovalExecutionReceipt,
 } from "./approval-simulations";
 
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(`
-		CREATE TABLE tedi_approval_requests (
-			id TEXT PRIMARY KEY,
-			tedi_id TEXT NOT NULL,
-			org_id TEXT NOT NULL,
-			action_type TEXT NOT NULL,
-			description TEXT NOT NULL,
-			payload TEXT NOT NULL,
-			status TEXT NOT NULL,
-			created_at TEXT NOT NULL,
-			expires_at TEXT NOT NULL,
-			resolved_at TEXT,
-			resolved_by TEXT,
-			resolution TEXT,
-			workflow_id TEXT
-		);
-		CREATE TABLE tedi_approval_execution_receipts (
-			id TEXT PRIMARY KEY,
-			organization_id TEXT NOT NULL,
-			approval_request_id TEXT NOT NULL,
-			idempotency_key TEXT NOT NULL,
-			canonical_input_hash TEXT NOT NULL,
-			record_hash TEXT NOT NULL,
-			baseline_fence_outcome TEXT NOT NULL,
-			outcome TEXT NOT NULL,
-			observed_result TEXT,
-			observed_error TEXT,
-			provider_receipt_refs TEXT NOT NULL,
-			executed_at TEXT NOT NULL,
-			created_at TEXT NOT NULL
-		);
-		CREATE UNIQUE INDEX uniq_approval_execution_receipt_idempotency
-			ON tedi_approval_execution_receipts
-			(organization_id, approval_request_id, idempotency_key);
-	`);
-	return { sqlite, db: createDbQueryClient(createD1Facade(sqlite)) };
+async function fixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`INSERT INTO organizations (id, name, slug) VALUES ('org-1', 'org-1', 'org-1'), ('org-2', 'org-2', 'org-2');
+		INSERT INTO tedis (id, organization_id, name, slug) VALUES
+			('tedi-org-1','org-1','First reviewer','first-reviewer'),
+			('tedi-org-2','org-2','Second reviewer','second-reviewer');
+`);
+	return { db, engine };
 }
 
-function seedApproval(
-	sqlite: DatabaseSync,
+async function seedApproval(
+	engine: PostgresTestEngine,
 	input: { id: string; organizationId: string },
 ) {
-	sqlite
-		.prepare(
-			`INSERT INTO tedi_approval_requests
+	await engine.query(
+		`INSERT INTO tedi_approval_requests
 			(id, tedi_id, org_id, action_type, description, payload, status, created_at, expires_at)
-			VALUES (?, ?, ?, 'custom', 'test', '{}', 'pending', '2026-09-03T00:00:00.000Z', '2026-09-04T00:00:00.000Z')`,
-		)
-		.run(input.id, `tedi-${input.organizationId}`, input.organizationId);
+			VALUES ($1, $2, $3, 'custom', 'test', '{}', 'pending', '2026-09-03T00:00:00.000Z', '2026-09-04T00:00:00.000Z')`,
+		[input.id, `tedi-${input.organizationId}`, input.organizationId],
+	);
 }
 
 describe("bounded approval provenance reads", () => {
 	it("paginates timestamp ties without losing records, scopes receipts, and makes no writes", async () => {
-		const { sqlite, db } = fixture();
-		seedApproval(sqlite, { id: "approval-parent", organizationId: "org-1" });
-		seedApproval(sqlite, { id: "approval-foreign", organizationId: "org-2" });
+		const { engine, db } = await fixture();
+		await seedApproval(engine, {
+			id: "approval-parent",
+			organizationId: "org-1",
+		});
+		await seedApproval(engine, {
+			id: "approval-foreign",
+			organizationId: "org-2",
+		});
 		for (const id of ["c", "a", "b"]) {
 			await recordApprovalExecutionReceipt(db, {
 				id,
@@ -102,7 +79,13 @@ describe("bounded approval provenance reads", () => {
 			executedAt: "2026-10-02T00:00:00Z",
 			createdAt: "2026-10-02T00:00:00Z",
 		});
-		const before = sqlite.prepare("SELECT total_changes() AS count").get();
+		const readOnly = async () =>
+			(
+				await engine.query(
+					"SELECT txid_current_if_assigned() AS transaction_id",
+				)
+			).rows;
+		await engine.exec("BEGIN READ ONLY");
 		const scope = {
 			organizationId: "org-1",
 			approvalRequestId: "approval-parent",
@@ -131,10 +114,8 @@ describe("bounded approval provenance reads", () => {
 		await expect(
 			listApprovalExecutionReceiptPage(db, scope, { limit: 26 }),
 		).rejects.toThrow("page limit");
-		expect(sqlite.prepare("SELECT total_changes() AS count").get()).toEqual(
-			before,
-		);
-		sqlite.close();
+		expect(await readOnly()).toEqual([{ transaction_id: null }]);
+		await engine.exec("COMMIT");
 	});
 
 	it("contains no update or delete persistence path", () => {
@@ -148,8 +129,11 @@ describe("bounded approval provenance reads", () => {
 
 describe("immutable execution receipts", () => {
 	it("converges exact retries and rejects idempotency-key content drift", async () => {
-		const { sqlite, db } = fixture();
-		seedApproval(sqlite, { id: "approval-parent", organizationId: "org-1" });
+		const { engine, db } = await fixture();
+		await seedApproval(engine, {
+			id: "approval-parent",
+			organizationId: "org-1",
+		});
 		const input = {
 			id: "receipt-1",
 			organizationId: "org-1",

@@ -1,7 +1,10 @@
-import { expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../query-client";
-import { createD1Facade } from "../test/d1-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
+import { coreTable } from "../core-store/client";
+import {
+	agentSessionEvents,
+	agentSessionRequests,
+} from "../schema/agent-session-requests";
+import { createMigratedPostgres } from "../test/test-postgres";
+import { expect, it, onTestFinished } from "vite-plus/test";
 import type { AgentSessionEventBodyStore } from "./agent-session-requests";
 import { getAgentSessionRequestPrompts } from "./agent-session-turn-reads";
 
@@ -12,7 +15,7 @@ const STATUSES = ["pending", "processed", "failed"] as const;
 type EventRow = {
 	organizationId: string;
 	userId: string;
-	harness: string;
+	harness: (typeof agentSessionEvents.$inferInsert)["harness"];
 	sessionKey: string;
 	kind: "prompt" | "turn";
 	status: (typeof STATUSES)[number];
@@ -24,7 +27,7 @@ type RequestRow = {
 	id: string;
 	organizationId: string;
 	userId: string;
-	harness: string;
+	harness: (typeof agentSessionEvents.$inferInsert)["harness"];
 	sessionKey: string;
 	sourceAt: string;
 };
@@ -32,8 +35,12 @@ type RequestRow = {
 const at = (minute: number) =>
 	`2026-11-09T${String(10 + Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}:00.000Z`;
 
-function fixture() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
+async function fixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(
+		`INSERT INTO organizations (id, name, slug) VALUES ('org-example', 'org-example', 'org-example'), ('org-other', 'org-other', 'org-other');`,
+	);
 	const events: EventRow[] = [];
 	const requests: RequestRow[] = [];
 	const event = (
@@ -46,7 +53,11 @@ function fixture() {
 		});
 	const request = (row: Omit<RequestRow, "id">) =>
 		requests.push({ ...row, id: `request-${requests.length}` });
-	const own = { organizationId: ORG, userId: USER, harness: "claude-code" };
+	const own = {
+		organizationId: ORG,
+		userId: USER,
+		harness: "claude-code",
+	} as const;
 
 	// Twenty busy sessions of the same owner: a prompt, then three turns, each
 	// minute; statuses vary so every status holds the newest prompt somewhere.
@@ -97,7 +108,7 @@ function fixture() {
 	request({ ...own, sessionKey: "session-turns", sourceAt: at(2) });
 	// The same session key under another harness, owner and organization.
 	for (const other of [
-		{ ...own, harness: "codex" },
+		{ ...own, harness: "codex" as const },
 		{ ...own, userId: "user-grace" },
 		{ ...own, organizationId: "org-other" },
 	]) {
@@ -111,22 +122,14 @@ function fixture() {
 		request({ ...other, sessionKey: "session-0", sourceAt: at(10) });
 	}
 
-	const insertEvent = sqlite.prepare(
-		"INSERT INTO agent_session_events (id, organization_id, user_id, harness, session_key, kind, body, body_r2_key, source_at, source_key, status) VALUES (?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?)",
+	await db.insert(coreTable(db, agentSessionEvents)).values(
+		events.map(({ body: _body, ...row }, index) => ({
+			...row,
+			id: `event-id-${index}`,
+			body: "",
+			bodyR2Key: `body-key-${index}`,
+		})),
 	);
-	for (const [index, row] of events.entries())
-		insertEvent.run(
-			`event-id-${index}`,
-			row.organizationId,
-			row.userId,
-			row.harness,
-			row.sessionKey,
-			row.kind,
-			`body-key-${index}`,
-			row.sourceAt,
-			row.sourceKey,
-			row.status,
-		);
 	const bodies = new Map(
 		events.map((row, index) => [`body-key-${index}`, row.body]),
 	);
@@ -142,21 +145,16 @@ function fixture() {
 			throw new Error("not written in this test");
 		},
 	};
-	const insertRequest = sqlite.prepare(
-		"INSERT INTO agent_session_requests (id, organization_id, user_id, harness, session_key, kind, text, status, source_at, source_key, status_changed_at) VALUES (?, ?, ?, ?, ?, 'request', 'Example', 'open', ?, ?, ?)",
+	await db.insert(coreTable(db, agentSessionRequests)).values(
+		requests.map((row) => ({
+			...row,
+			kind: "request" as const,
+			text: "Example",
+			status: "open" as const,
+			sourceKey: row.id,
+			statusChangedAt: row.sourceAt,
+		})),
 	);
-	for (const row of requests)
-		insertRequest.run(
-			row.id,
-			row.organizationId,
-			row.userId,
-			row.harness,
-			row.sessionKey,
-			row.sourceAt,
-			row.id,
-			row.sourceAt,
-		);
-	const db = createDbQueryClient(createD1Facade(sqlite));
 	return { db, events, requests, eventBodies };
 }
 
@@ -181,7 +179,7 @@ function expectedPrompt(request: RequestRow, events: readonly EventRow[]) {
 }
 
 it("returns the original prompt for every request of the owner", async () => {
-	const { db, events, requests, eventBodies } = fixture();
+	const { db, events, requests, eventBodies } = await fixture();
 	const own = requests.filter(
 		(row) => row.organizationId === ORG && row.userId === USER,
 	);
