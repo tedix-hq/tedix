@@ -601,6 +601,7 @@
 		"./queries/event-ledger-archive/policy": "./src/queries/event-ledger-archive/policy.ts",
 		"./queries/event-ledger-archive/staging": "./src/queries/event-ledger-archive/staging.ts",
 		"./queries/provider-installations": "./src/queries/provider-installations.ts",
+		"./queries/provider-portable-webmcp-profiles": "./src/queries/provider-portable-webmcp-profiles.ts",
 		"./queries/organization-secrets": "./src/queries/organization-secrets.ts",
 		"./queries/os-workspaces/workspaces": "./src/queries/os-workspaces/workspaces.ts",
 		"./queries/os-workspaces/resources": "./src/queries/os-workspaces/resources.ts",

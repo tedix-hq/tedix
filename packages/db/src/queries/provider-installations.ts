@@ -1,12 +1,10 @@
-import { providerWidgetAllowsTedi } from "@tedix/api-contract/schemas/embedded-widget-access";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import type { PortableWebMcpProfile } from "@tedix/api-contract/schemas/portable-webmcp";
 import {
+	providerWidgetAllowsTedi,
 	readEmbeddedWidgetAccess,
 	type EmbeddedWidgetAccessPolicy,
 } from "@tedix/api-contract/schemas/embedded-widget-access";
-import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { and, asc, desc, eq, gt, isNull } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
 import {
@@ -14,8 +12,55 @@ import {
 	type NewProviderInstallation,
 	type ProviderInstallation,
 } from "../schema/provider-installations";
+import {
+	getProviderInstallationById as readProviderInstallationById,
+	listRecentProviderInstallations,
+} from "./provider-installation-reads";
+import * as portableWebMcp from "./provider-portable-webmcp-profiles";
 
-const PROVIDER_INSTALLATION_LIST_LIMIT = 200;
+// Keep the original query entry points available to existing callers.
+export type PortableWebMcpProfileRevision =
+	portableWebMcp.PortableWebMcpProfileRevision;
+export type ProviderPortableWebMcpConfiguration =
+	portableWebMcp.ProviderPortableWebMcpConfiguration;
+
+export function listProviderPortableWebMcpConfigurations(
+	db: DbQueryClient,
+	providerOrganizationId: string,
+): Promise<ProviderPortableWebMcpConfiguration[]> {
+	return portableWebMcp.listProviderPortableWebMcpConfigurations(
+		db,
+		providerOrganizationId,
+	);
+}
+
+export function iterateProviderAppPortableWebMcpConfigurations(
+	db: DbQueryClient,
+	providerOrganizationId: string,
+	providerAppId: string,
+): AsyncGenerator<ProviderPortableWebMcpConfiguration> {
+	return portableWebMcp.iterateProviderAppPortableWebMcpConfigurations(
+		db,
+		providerOrganizationId,
+		providerAppId,
+	);
+}
+
+export function publishProviderPortableWebMcpProfile(
+	db: DbClient,
+	input: Parameters<
+		typeof portableWebMcp.publishProviderPortableWebMcpProfile
+	>[1],
+): Promise<ProviderPortableWebMcpConfiguration | null | "conflict"> {
+	return portableWebMcp.publishProviderPortableWebMcpProfile(db, input);
+}
+
+export function getProviderInstallationById(
+	db: DbClient,
+	input: { organizationId: string; installationId: string },
+): Promise<ProviderInstallation | undefined> {
+	return readProviderInstallationById(db, input);
+}
 
 export async function hasProviderInstallationForWorkspace(
 	db: DbQueryClient,
@@ -32,177 +77,6 @@ export async function hasProviderInstallationForWorkspace(
 		)
 		.limit(1);
 	return row !== undefined;
-}
-
-export interface PortableWebMcpProfileRevision {
-	revision: number;
-	profile: PortableWebMcpProfile;
-	changeSummary: string;
-	publishedAt: string;
-	publishedBy: string;
-}
-
-export interface ProviderPortableWebMcpConfiguration {
-	installationId: string;
-	providerAppId: string;
-	externalTenantId: string;
-	hostTenantNamespace: string;
-	hostTenantArgument: string;
-	revision: number;
-	profile: PortableWebMcpProfile | null;
-	history: PortableWebMcpProfileRevision[];
-}
-
-function readPortableWebMcpConfiguration(
-	installation: ProviderInstallation,
-): ProviderPortableWebMcpConfiguration {
-	const raw = installation.provenance?.portableWebMcp;
-	const value =
-		raw && typeof raw === "object" && !Array.isArray(raw)
-			? (raw as Record<string, JsonValue>)
-			: null;
-	const revision =
-		value && Number.isSafeInteger(value.revision) && Number(value.revision) > 0
-			? Number(value.revision)
-			: 0;
-	const profile =
-		value?.profile && typeof value.profile === "object"
-			? (value.profile as PortableWebMcpProfile)
-			: null;
-	const history = Array.isArray(value?.history)
-		? (value.history as unknown as PortableWebMcpProfileRevision[]).filter(
-				(entry) =>
-					isRecord(entry) &&
-					Number.isSafeInteger(entry.revision) &&
-					entry.revision > 0 &&
-					Boolean(entry.profile),
-			)
-		: [];
-	return {
-		installationId: installation.id,
-		providerAppId: installation.providerAppId,
-		externalTenantId: installation.externalTenantId,
-		hostTenantNamespace: installation.hostTenantNamespace,
-		hostTenantArgument: installation.hostTenantArgument,
-		revision,
-		profile,
-		history,
-	};
-}
-
-export async function listProviderPortableWebMcpConfigurations(
-	db: DbQueryClient,
-	providerOrganizationId: string,
-): Promise<ProviderPortableWebMcpConfiguration[]> {
-	const rows = await listRecentProviderInstallations(
-		db,
-		providerOrganizationId,
-	);
-	return rows.map(readPortableWebMcpConfiguration);
-}
-
-export async function* iterateProviderAppPortableWebMcpConfigurations(
-	db: DbQueryClient,
-	providerOrganizationId: string,
-	providerAppId: string,
-): AsyncGenerator<ProviderPortableWebMcpConfiguration> {
-	// Profile updates change updatedAt. Page by the stable tenant key instead.
-	const { externalTenantId } = providerInstallations;
-	let afterTenantId: string | undefined;
-	while (true) {
-		const rows = await db
-			.select()
-			.from(providerInstallations)
-			.where(
-				and(
-					eq(
-						providerInstallations.providerOrganizationId,
-						providerOrganizationId,
-					),
-					eq(providerInstallations.providerAppId, providerAppId),
-					afterTenantId === undefined
-						? undefined
-						: gt(externalTenantId, afterTenantId),
-				),
-			)
-			.orderBy(asc(externalTenantId))
-			.limit(PROVIDER_INSTALLATION_LIST_LIMIT);
-
-		for (const row of rows) {
-			yield readPortableWebMcpConfiguration(row);
-		}
-		const last = rows.at(-1);
-		if (!last || rows.length < PROVIDER_INSTALLATION_LIST_LIMIT) return;
-		afterTenantId = last.externalTenantId;
-	}
-}
-
-function listRecentProviderInstallations(
-	db: DbQueryClient,
-	providerOrganizationId: string,
-) {
-	return db
-		.select()
-		.from(providerInstallations)
-		.where(
-			eq(providerInstallations.providerOrganizationId, providerOrganizationId),
-		)
-		.orderBy(
-			desc(providerInstallations.updatedAt),
-			desc(providerInstallations.id),
-		)
-		.limit(PROVIDER_INSTALLATION_LIST_LIMIT);
-}
-
-export async function publishProviderPortableWebMcpProfile(
-	db: DbClient,
-	input: {
-		providerOrganizationId: string;
-		installationId: string;
-		expectedRevision: number;
-		profile: PortableWebMcpProfile;
-		changeSummary: string;
-		publishedBy: string;
-	},
-): Promise<ProviderPortableWebMcpConfiguration | null | "conflict"> {
-	const existing = await getProviderInstallationById(db, {
-		organizationId: input.providerOrganizationId,
-		installationId: input.installationId,
-	});
-	if (!existing) return null;
-	const current = readPortableWebMcpConfiguration(existing);
-	if (current.revision !== input.expectedRevision) return "conflict";
-	const now = new Date().toISOString();
-	const nextRevision: PortableWebMcpProfileRevision = {
-		revision: current.revision + 1,
-		profile: input.profile,
-		changeSummary: input.changeSummary,
-		publishedAt: now,
-		publishedBy: input.publishedBy,
-	};
-	const provenance = {
-		...(existing.provenance ?? {}),
-		portableWebMcp: {
-			revision: nextRevision.revision,
-			profile: input.profile,
-			history: [...current.history, nextRevision].slice(-20),
-		},
-	} as unknown as Record<string, JsonValue>;
-	const [updated] = await db
-		.update(providerInstallations)
-		.set({ provenance, updatedAt: now })
-		.where(
-			and(
-				eq(providerInstallations.id, input.installationId),
-				eq(
-					providerInstallations.providerOrganizationId,
-					input.providerOrganizationId,
-				),
-				eq(providerInstallations.updatedAt, existing.updatedAt),
-			),
-		)
-		.returning();
-	return updated ? readPortableWebMcpConfiguration(updated) : "conflict";
 }
 
 export async function provisionProviderInstallation(
@@ -258,23 +132,6 @@ export async function getProviderInstallation(
 				),
 				eq(providerInstallations.providerAppId, input.providerAppId),
 				eq(providerInstallations.externalTenantId, input.externalTenantId),
-			),
-		)
-		.limit(1);
-	return row;
-}
-
-export async function getProviderInstallationById(
-	db: DbClient,
-	input: { organizationId: string; installationId: string },
-): Promise<ProviderInstallation | undefined> {
-	const [row] = await db
-		.select()
-		.from(providerInstallations)
-		.where(
-			and(
-				eq(providerInstallations.id, input.installationId),
-				eq(providerInstallations.providerOrganizationId, input.organizationId),
 			),
 		)
 		.limit(1);
