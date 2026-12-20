@@ -131,6 +131,82 @@ it("keeps an emoji that starts at the 50th UTF-16 unit in the invoked preview", 
 	expect(result._meta?.["openai/toolInvocation/invoked"]).toBe(preview);
 });
 
+it.each([
+	{ transport: "rpc", schemaSource: "orpc", prefix: "#/" },
+	{ transport: "mcp", schemaSource: "mcp", prefix: "" },
+] as const)(
+	"deduplicates $transport schema drift while stripping every result",
+	async ({ transport, schemaSource, prefix }) => {
+		const tool: AppTool = {
+			...makeTool(`schema_drift_${transport}`),
+			config: { transport, endpoint: "reports/fetch" },
+			schemaSource,
+			outputSchema: {
+				type: "object",
+				properties: { report: { type: "string" } },
+				required: ["report"],
+				additionalProperties: false,
+			},
+		};
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			const call = async (
+				extra: Record<string, number>,
+				appId = "app-uuid",
+				toolId = tool.toolId,
+			) => {
+				const agent = makeAgent({
+					status: 200,
+					data: { report: "ready", ...extra },
+				});
+				const result = await executeTool(
+					{ ...agent, appId },
+					{ ...tool, toolId },
+					{},
+					primaryOptions,
+				);
+				expect(result.structuredContent).toEqual({ report: "ready" });
+			};
+
+			await call({ extraA: 1, extraB: 2 });
+			await call({ extraB: 3, extraA: 4 });
+			await call({ extraA: 1 });
+			await call({ extraA: 1, extraB: 2 }, "other-app");
+			await call({ extraA: 1, extraB: 2 }, "app-uuid", "other-tool");
+
+			const driftWarnings = warn.mock.calls
+				.map(([entry]) => entry)
+				.filter(
+					(entry) => entry?.event === "tool_execution.output_schema_drift",
+				);
+			expect(driftWarnings).toMatchObject([
+				{
+					appId: "app-uuid",
+					toolName: tool.toolId,
+					droppedFields: [prefix + "extraA", prefix + "extraB"],
+				},
+				{
+					appId: "app-uuid",
+					toolName: tool.toolId,
+					droppedFields: [prefix + "extraA"],
+				},
+				{
+					appId: "other-app",
+					toolName: tool.toolId,
+					droppedFields: [prefix + "extraA", prefix + "extraB"],
+				},
+				{
+					appId: "app-uuid",
+					toolName: "other-tool",
+					droppedFields: [prefix + "extraA", prefix + "extraB"],
+				},
+			]);
+		} finally {
+			warn.mockRestore();
+		}
+	},
+);
+
 it("preserves an upstream MCP error outside the tool's success schema", async () => {
 	const agent = makeAgent({ status: 502, data: { error: "File unavailable" } });
 	const tool: AppTool = {

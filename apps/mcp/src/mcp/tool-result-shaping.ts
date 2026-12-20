@@ -49,6 +49,40 @@ import {
 
 const log = createMcpLogger("mcp.tool_execution");
 
+const MAX_DRIFT_KEY_CHARS = 128 * 1024;
+const warnedDriftSignatures = new Set<string>();
+let driftKeyChars = 0;
+
+function warnOutputSchemaDrift(
+	message: string,
+	agent: ServerContext,
+	tool: AppTool,
+	droppedFields: string[],
+) {
+	const { appId, traceId } = agent;
+	const toolName = tool.toolId;
+	const signature = JSON.stringify([
+		appId,
+		toolName,
+		[...droppedFields].sort(),
+	]);
+	// Keep the total key size bounded without evicting signatures that could warn again.
+	if (
+		driftKeyChars + signature.length > MAX_DRIFT_KEY_CHARS ||
+		warnedDriftSignatures.has(signature)
+	)
+		return;
+	warnedDriftSignatures.add(signature);
+	driftKeyChars += signature.length;
+	log.warn(message, {
+		event: "tool_execution.output_schema_drift",
+		appId,
+		toolName,
+		traceId,
+		droppedFields: droppedFields.slice(0, 20),
+	});
+}
+
 type TediPolicy = {
 	enabled?: boolean;
 	tediId?: string;
@@ -125,13 +159,12 @@ export async function shapeToolResult(input: {
 		);
 		if (projected.dropped.length > 0) {
 			result.data = projected.value;
-			log.warn("RPC result has fields its stored schema lacks", {
-				event: "tool_execution.output_schema_drift",
-				appId: agent.appId,
-				toolName: tool.toolId,
-				traceId: agent.traceId,
-				droppedFields: projected.dropped.slice(0, 20),
-			});
+			warnOutputSchemaDrift(
+				"RPC result has fields its stored schema lacks",
+				agent,
+				tool,
+				projected.dropped,
+			);
 		}
 	}
 	let structuredContent: unknown = handler.buildStructuredContent(
@@ -237,13 +270,12 @@ export async function shapeToolResult(input: {
 		);
 		if (projected.dropped.length > 0) {
 			structuredContent = projected.structuredContent;
-			log.warn("Upstream MCP result has fields its stored schema lacks", {
-				event: "tool_execution.output_schema_drift",
-				appId: agent.appId,
-				toolName: tool.toolId,
-				traceId: agent.traceId,
-				droppedFields: projected.dropped.slice(0, 20),
-			});
+			warnOutputSchemaDrift(
+				"Upstream MCP result has fields its stored schema lacks",
+				agent,
+				tool,
+				projected.dropped,
+			);
 		}
 	}
 
