@@ -1,7 +1,5 @@
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
-import type * as z from "zod";
 
-import { WorkPrincipalTypeSchema } from "@tedix/api-contract/schemas/work-item-fields";
 import { getWorkAdmissionSpecifications } from "@tedix/db/queries/work-items/admission-specifications";
 import { implement } from "@orpc/server";
 import { workApprovalsContract } from "@tedix/api-contract/contracts/work-approvals";
@@ -16,7 +14,6 @@ import {
 } from "@tedix/db/queries/work-items/approvals";
 import { WorkControlError } from "@tedix/db/queries/work-items/factory-validation";
 import type { WorkApprovalInboxInput } from "@tedix/db/queries/durable-sqlite/organization-approval-rpc";
-import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { listDeckSourceObjectives } from "@tedix/db/queries/work-items/deck-sweep";
 import { recordObservedLearningInteraction } from "../../services/learning-interaction-recorder";
 import { requireFactoryAcceptance } from "../../services/factory-cycle";
@@ -25,12 +22,18 @@ import { requireOrgId } from "../org-scope";
 import { AUTHZ, withAuthorization } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
+import {
+	approvalListRowOutput,
+	carryOutHomeDelegationDecision,
+	decisionOutput,
+	proposalOutput,
+	rethrowApprovalError,
+} from "./work-approvals-helpers";
 import { verifiedActiveWorkActor } from "./work-items-principal";
 import {
 	assertWorkItemAccess,
 	requireOwnerAdminWorkReader,
 } from "./work-items/access-guards";
-import { rethrowWorkControlError } from "./work-items/work-item-errors";
 
 const approvalsOs = implement(workApprovalsContract).$context<BaseContext>();
 const authenticatedOs = approvalsOs.use(withAuth);
@@ -56,90 +59,6 @@ const writeOs = authenticatedOs.use(
 
 /** The system's own human-addressed risk approvals use this full window. */
 const MAX_WORK_APPROVAL_EXPIRY_DAYS = 30;
-
-function rethrowApprovalError(error: unknown): never {
-	return rethrowWorkControlError(error, { invalidPrincipal: "forbidden" });
-}
-
-type ApprovalProposalRow = NonNullable<
-	Awaited<ReturnType<typeof getWorkApprovalProposal>>
->;
-
-function proposalOutput(row: ApprovalProposalRow) {
-	if (row.expiresAt === null) {
-		throw createError(
-			ErrorCodes.INTERNAL_SERVER_ERROR,
-			"Stored Work approval is missing its required expiry",
-		);
-	}
-	return {
-		id: row.id,
-		orgId: row.orgId,
-		workItemId: row.workItemId,
-		workItemVersion: row.workItemVersion,
-		action: row.action,
-		proposal: row.proposal,
-		authorityKey: row.authorityKey,
-		approverType: row.approverType,
-		approverId: row.approverId,
-		requestRationale: row.rationale,
-		// Risk-admission requests Tedix opens itself persist a `system` requester;
-		// the read contract admits every principal type while writes stay gated
-		// to credential actors.
-		requestedByType: row.requesterType as z.infer<
-			typeof WorkPrincipalTypeSchema
-		>,
-		requestedById: row.requesterId,
-		requestedBySessionId: row.requesterSessionId,
-		status: row.status,
-		requestedAt: row.createdAt,
-		expiresAt: row.expiresAt,
-		resolvedAt: row.resolvedAt,
-		version: row.version,
-	};
-}
-
-type ApprovalDecisionRow = NonNullable<
-	Awaited<ReturnType<typeof decideWorkApproval>>
->;
-
-function decisionOutput(row: ApprovalDecisionRow) {
-	return {
-		id: row.id,
-		proposalId: row.proposalId,
-		resolvedProposalVersion: row.resolvedProposalVersion,
-		decision: row.decision,
-		deciderType: row.deciderType,
-		deciderId: row.deciderId,
-		rationale: row.rationale,
-		decidedAt: row.decidedAt,
-	};
-}
-
-function approvalListRowOutput(
-	row: Awaited<ReturnType<typeof listWorkApprovalInbox>>["data"][number],
-	specifications: Awaited<ReturnType<typeof getWorkAdmissionSpecifications>>,
-) {
-	const admissionSpecification = specifications.get(row.workItem.id);
-	if (!admissionSpecification || row.proposal.expiresAt === null) {
-		console.warn("[work-approval] skipped incomplete list row", {
-			orgId: row.proposal.orgId,
-			workItemId: row.workItem.id,
-			proposalId: row.proposal.id,
-			reason: admissionSpecification
-				? "missing_expiry"
-				: "missing_admission_specification",
-		});
-		return null;
-	}
-	return {
-		proposal: proposalOutput(row.proposal),
-		effectiveStatus: row.effectiveStatus,
-		decision: row.decision.id === null ? null : decisionOutput(row.decision),
-		workItem: row.workItem,
-		admissionSpecification,
-	};
-}
 
 const proposeProcedure = requestOs.propose.handler(
 	async ({ input, context }) => {
@@ -233,56 +152,6 @@ const proposeProcedure = requestOs.propose.handler(
 		}
 	},
 );
-
-/**
- * A decision on a held Home delegation (`kernelRuntime.homeDelegationReview`)
- * is carried out here: approve admits the held Work Item and dispatches;
- * reject hands the run back to the operator. Fail-soft: the Work decision is
- * already durable, and a run left parked still shows the operator card.
- */
-async function carryOutHomeDelegationDecision(
-	context: BaseContext,
-	input: {
-		orgId: string;
-		proposal: ApprovalProposalRow;
-		decision: ApprovalDecisionRow;
-		deciderTediId: string;
-	},
-): Promise<void> {
-	try {
-		const workItem = await getWorkItemById(
-			context.db,
-			input.proposal.workItemId,
-			input.orgId,
-		);
-		const metadata = workItem?.metadata as Record<string, unknown> | undefined;
-		const { HOME_DELEGATION_REVIEW_SOURCE } =
-			await import("./kernel/delegation-approver");
-		if (
-			!workItem ||
-			metadata?.source !== HOME_DELEGATION_REVIEW_SOURCE ||
-			typeof metadata.homeRunId !== "string"
-		)
-			return;
-		const { settleHomeDelegationAgentDecision } =
-			await import("./kernel-runtime/delegation-agent-decision");
-		await settleHomeDelegationAgentDecision(context, {
-			organizationId: input.orgId,
-			proposalId: input.proposal.id,
-			workItemId: workItem.id,
-			homeRunId: metadata.homeRunId,
-			decision: input.decision.decision,
-			deciderTediId: input.deciderTediId,
-			rationale: input.decision.rationale,
-			decidedAt: input.decision.decidedAt,
-		});
-	} catch (error) {
-		console.error(
-			"[work-approval] Home delegation decision could not be carried out",
-			{ exception: safeExceptionTopology(error) },
-		);
-	}
-}
 
 const decideProcedure = writeOs.decide.handler(async ({ input, context }) => {
 	const orgId = requireOrgId(context);
