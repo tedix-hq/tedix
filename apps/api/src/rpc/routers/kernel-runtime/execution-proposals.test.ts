@@ -1,8 +1,13 @@
 import type { KernelGovernancePolicy } from "@tedix/api-contract/utils/kernel-write-approval";
 import { createRouterClient } from "@orpc/server";
-import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import {
+	auditEvents,
+	kernelRuntimeRuns,
+	organizations,
+	tediApprovalRequests,
+	tedis,
+} from "@tedix/db/schema-pg/core";
+import { asc } from "drizzle-orm";
 import {
 	afterEach,
 	beforeEach,
@@ -12,6 +17,7 @@ import {
 	vi,
 } from "vite-plus/test";
 import { userContext } from "../../test-context";
+import { createApiPostgresFixture } from "../__tests__/api-postgres";
 import { enqueueMessageRoute } from "./message-enqueue";
 import {
 	getRepoCommitApprovalStatusRoute,
@@ -96,14 +102,23 @@ const durableInput = {
 	method: "update",
 };
 
-function fixture(service = true) {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
+async function fixture(service = true) {
 	const writes: string[] = [];
-	const DB = createD1Facade(sqlite, {
-		onPrepare: (sql) => {
-			if (/^\s*(insert|update|delete|replace)\b/i.test(sql)) writes.push(sql);
+	const store = await createApiPostgresFixture({
+		onQuery: (sql) => {
+			if (/^\s*(insert|update|delete)\b/i.test(sql)) writes.push(sql);
 		},
 	});
+	await store.seed(organizations, [{ id: ORG, name: "Example", slug: "example" }]);
+	await store.seed(tedis, [
+		{
+			id: repoInput.tediId,
+			organizationId: ORG,
+			name: "Builder",
+			slug: "builder",
+		},
+	]);
+	writes.length = 0;
 	const fetch = vi.fn(() => {
 		throw new Error("Unexpected external call");
 	});
@@ -112,7 +127,7 @@ function fixture(service = true) {
 		organizationId: ORG,
 		permissions: ["tedis:update"],
 		headers: service ? { "X-Service-Binding": "true" } : {},
-		env: { ENVIRONMENT: "test", DB } as CloudflareEnv,
+		db: store.db,
 	});
 	const client = createRouterClient(
 		{
@@ -123,19 +138,24 @@ function fixture(service = true) {
 		},
 		{ context },
 	);
-	return { sqlite, context, client, writes, fetch };
+	return { store, context, client, writes, fetch };
 }
-function approval(f: ReturnType<typeof fixture>) {
-	return f.sqlite
-		.prepare("SELECT * FROM tedi_approval_requests")
-		.get() as Record<string, unknown>;
+type Fixture = Awaited<ReturnType<typeof fixture>>;
+async function approval(f: Fixture) {
+	const [row] = await f.store.read(tediApprovalRequests);
+	return row!;
 }
-function noExecution(f: ReturnType<typeof fixture>) {
+async function setApprovalStatus(f: Fixture, status: string) {
+	await f.store.engine.query("UPDATE tedi_approval_requests SET status = $1", [
+		status,
+	]);
+}
+function noExecution(f: Fixture) {
 	expect(effects.dispatch).not.toHaveBeenCalled();
 	expect(effects.execute).not.toHaveBeenCalled();
 	expect(f.fetch).not.toHaveBeenCalled();
 }
-function noEffects(f: ReturnType<typeof fixture>) {
+function noEffects(f: Fixture) {
 	expect(f.writes).toEqual([]);
 	noExecution(f);
 }
@@ -145,7 +165,7 @@ afterEach(() => {
 });
 
 describe("proposal service boundary", () => {
-	type Client = ReturnType<typeof fixture>["client"];
+	type Client = Fixture["client"];
 	it.each([
 		["repo", (client: Client) => client.repo(repoInput)],
 		["code", (client: Client) => client.code(codeInput)],
@@ -160,7 +180,7 @@ describe("proposal service boundary", () => {
 	] as const)(
 		"refuses a direct user calling %s before any write or policy read",
 		async (_route, call) => {
-			const f = fixture(false);
+			const f = await fixture(false);
 			await expect(call(f.client)).rejects.toMatchObject({
 				code: "UNAUTHORIZED",
 			});
@@ -170,7 +190,7 @@ describe("proposal service boundary", () => {
 		},
 	);
 	it("refuses worker dispatch by a user lacking tedis:update before ingress writes", async () => {
-		const f = fixture(false);
+		const f = await fixture(false);
 		f.context.user!.permissions = ["os:run"];
 		await expect(
 			f.client.enqueue({
@@ -198,7 +218,7 @@ describe("repo proposal decisions", () => {
 	] as const)(
 		"rejects a %s exact-tree receipt before effects",
 		async (_failure, exactTreeValidation) => {
-			const f = fixture();
+			const f = await fixture();
 			await expect(
 				f.client.repo({
 					...repoInput,
@@ -212,45 +232,45 @@ describe("repo proposal decisions", () => {
 		},
 	);
 	it("auto-approves a trusted feature commit and persists the exact fingerprint without execution", async () => {
-		const f = fixture();
+		const f = await fixture();
 		const fingerprint = "c".repeat(64);
 		const result = await f.client.repo({
 			...repoInput,
 			changeFingerprint: fingerprint,
 		});
 		expect(result).toMatchObject({ status: "approved", autoResolved: true });
-		const row = approval(f);
-		expect(row).toMatchObject({
+		expect(await approval(f)).toMatchObject({
 			id: result.approvalRequestId,
 			status: "approved",
-			org_id: ORG,
-			tedi_id: repoInput.tediId,
+			orgId: ORG,
+			tediId: repoInput.tediId,
+			payload: {
+				changeFingerprint: fingerprint,
+				revisionExpectation: repoInput.revisionExpectation,
+			},
 		});
-		expect(JSON.parse(String(row.payload))).toMatchObject({
-			changeFingerprint: fingerprint,
-			revisionExpectation: repoInput.revisionExpectation,
+		// One batch can stamp both rows with the same time.
+		const audit = await f.store.read(auditEvents, {
+			orderBy: [asc(auditEvents.action)],
 		});
-		expect(
-			f.sqlite
-				.prepare("SELECT action FROM audit_delivery_outbox ORDER BY rowid")
-				.all(),
-		).toEqual([
-			{ action: "approval.requested" },
-			{ action: "approval.approved" },
+		expect(audit.map(({ action }) => action)).toEqual([
+			"approval.approved",
+			"approval.requested",
 		]);
 		noExecution(f);
 	});
 	it("keeps a protected branch pending despite a forged low risk and session grant", async () => {
-		const f = fixture();
+		const f = await fixture();
 		const result = await f.client.repo({ ...repoInput, branch: "main" });
 		expect(result.status).toBe("pending");
-		const row = approval(f);
-		expect(row.status).toBe("pending");
-		expect(JSON.parse(String(row.payload)).riskTier).toBe("high");
+		expect(await approval(f)).toMatchObject({
+			status: "pending",
+			payload: { riskTier: "high" },
+		});
 		noExecution(f);
 	});
 	it("leaves an untrusted feature commit pending", async () => {
-		const f = fixture();
+		const f = await fixture();
 		effects.policy.mockResolvedValueOnce(null);
 		effects.grants.mockResolvedValueOnce([]);
 		expect(await f.client.repo(repoInput)).toMatchObject({ status: "pending" });
@@ -259,10 +279,12 @@ describe("repo proposal decisions", () => {
 	it.each(["wrong-tedi", "wrong-kind", "missing"])(
 		"does not disclose a status for %s",
 		async (failure) => {
-			const f = fixture();
+			const f = await fixture();
 			const proposed = await f.client.repo(repoInput);
 			if (failure === "wrong-kind")
-				f.sqlite.exec("UPDATE tedi_approval_requests SET payload = '{}'");
+				await f.store.engine.exec(
+					"UPDATE tedi_approval_requests SET payload = '{}'::jsonb",
+				);
 			f.writes.length = 0;
 			await expect(
 				f.client.status({
@@ -277,10 +299,10 @@ describe("repo proposal decisions", () => {
 });
 
 describe("Code Mode proposal identity and replay", () => {
-	let f: ReturnType<typeof fixture>;
+	let f: Fixture;
 	let proposed: Awaited<ReturnType<typeof f.client.code>>;
 	beforeEach(async () => {
-		f = fixture();
+		f = await fixture();
 		proposed = await f.client.code(codeInput);
 		f.writes.length = 0;
 	});
@@ -290,7 +312,7 @@ describe("Code Mode proposal identity and replay", () => {
 			approvalRequestId: codeInput.approvalRequestId,
 			status: "pending",
 		});
-		expect(JSON.parse(String(approval(f).payload))).toMatchObject({
+		expect((await approval(f)).payload).toMatchObject({
 			riskTier: "high",
 			executionId: codeInput.executionId,
 			codeHash: codeInput.codeHash,
@@ -315,9 +337,7 @@ describe("Code Mode proposal identity and replay", () => {
 	it.each(["rejected", "expired", "cancelled"])(
 		"does not revive an already %s approval",
 		async (status) => {
-			f.sqlite
-				.prepare("UPDATE tedi_approval_requests SET status = ?")
-				.run(status);
+			await setApprovalStatus(f, status);
 			await expect(f.client.code(codeInput)).rejects.toMatchObject({
 				code: "CONFLICT",
 			});
@@ -325,7 +345,7 @@ describe("Code Mode proposal identity and replay", () => {
 		},
 	);
 	it("returns an already approved execution without creating or executing it again", async () => {
-		f.sqlite.exec("UPDATE tedi_approval_requests SET status = 'approved'");
+		await setApprovalStatus(f, "approved");
 		expect(await f.client.code(codeInput)).toEqual({
 			approvalRequestId: codeInput.approvalRequestId,
 			status: "approved",
@@ -335,10 +355,10 @@ describe("Code Mode proposal identity and replay", () => {
 });
 
 describe("durable Code Mode proposal admission", () => {
-	let f: ReturnType<typeof fixture>;
+	let f: Fixture;
 	beforeEach(async () => {
-		f = fixture();
-		await f.context.db.insert(kernelRuntimeRuns).values({
+		f = await fixture();
+		await f.store.seed(kernelRuntimeRuns, [{
 			id: durableInput.homeRunId,
 			organizationId: ORG,
 			conversationId: durableInput.conversationId,
@@ -347,7 +367,7 @@ describe("durable Code Mode proposal admission", () => {
 			childRunId: durableInput.childRunId,
 			createdAt: AT,
 			updatedAt: AT,
-		});
+		}]);
 		f.writes.length = 0;
 	});
 
@@ -368,15 +388,12 @@ describe("durable Code Mode proposal admission", () => {
 	it("parks a matching durable call on its existing Home run", async () => {
 		const result = await f.client.code(durableInput);
 		expect(result.status).toBe("pending");
-		expect(
-			f.sqlite
-				.prepare("SELECT status, metadata FROM kernel_runtime_runs")
-				.get(),
-		).toMatchObject({
+		const [run] = await f.store.read(kernelRuntimeRuns);
+		expect(run).toMatchObject({
 			status: "requires_approval",
-			metadata: expect.stringContaining(
-				`"approvalRequestId":"${result.approvalRequestId}"`,
-			),
+			metadata: expect.objectContaining({
+				approvalRequestId: result.approvalRequestId,
+			}),
 		});
 		noExecution(f);
 	});

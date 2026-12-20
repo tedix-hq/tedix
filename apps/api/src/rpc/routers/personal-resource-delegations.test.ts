@@ -1,8 +1,7 @@
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
+import { auditEvents } from "@tedix/db/schema-pg/core";
+import { asc } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { createDbQueryClient } from "@tedix/db/query-client";
-import { createD1Facade } from "../../../../../packages/db/src/test/d1-facade";
 import * as members from "@tedix/db/queries/member-reads";
 import * as accounts from "@tedix/db/queries/connection-instances";
 import * as resources from "@tedix/db/queries/os-workspaces/resources";
@@ -11,6 +10,7 @@ import * as tedis from "@tedix/db/queries/tedi-reads";
 import * as skills from "@tedix/db/queries/cognitive/skill-lookups";
 import * as vault from "./connections/connection-candidates";
 import type { BaseContext } from "../orpc";
+import { createApiPostgresFixture } from "./__tests__/api-postgres";
 import { personalResourceDelegationsRouter } from "./personal-resource-delegations";
 const id = "10000000-0000-4000-8000-000000000001";
 const input = {
@@ -24,36 +24,13 @@ const input = {
 	toolIds: ["list_events"],
 	expiresAt: "2099-01-01T00:00:00Z",
 };
-function fixture(sqlite = new DatabaseSync(":memory:")) {
-	sqlite.exec(
-		"CREATE TABLE personal_resource_delegations (id TEXT PRIMARY KEY NOT NULL, organization_id TEXT NOT NULL, owner_user_id TEXT NOT NULL, tedi_id TEXT NOT NULL, skill_id TEXT NOT NULL, skill_revision INTEGER NOT NULL, workspace_id TEXT NOT NULL, resource_id TEXT NOT NULL, connection_instance_id TEXT NOT NULL, provider_id TEXT NOT NULL, resource_type TEXT NOT NULL, provider_resource_id TEXT NOT NULL, account_subject TEXT NOT NULL, grant_fingerprint TEXT NOT NULL, required_scopes TEXT NOT NULL, operations TEXT NOT NULL, tool_ids TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, revoked_at TEXT)",
-	);
-	sqlite.exec(`
-		CREATE TABLE audit_events (
-			id TEXT PRIMARY KEY,
-			organization_id TEXT NOT NULL,
-			actor_id TEXT NOT NULL,
-			actor_type TEXT NOT NULL,
-			action TEXT NOT NULL,
-			resource_type TEXT NOT NULL,
-			resource_id TEXT,
-			metadata TEXT,
-			ip_address TEXT,
-			user_agent TEXT,
-			timestamp INTEGER NOT NULL
-		)
-	`);
-	return createDbQueryClient(createD1Facade(sqlite));
-}
-function context(
-	db: ReturnType<typeof fixture>,
-	owner = "alice",
-	authType = "user",
-) {
+type Fixture = Awaited<ReturnType<typeof createApiPostgresFixture>>;
+async function context(fixture?: Fixture, owner = "alice", authType = "user") {
+	fixture ??= await createApiPostgresFixture();
 	return {
 		authType,
 		organizationId: id,
-		db,
+		db: fixture.db,
 		env: { ENVIRONMENT: "production" },
 		headers: new Headers(),
 		url: new URL("https://api.example.test/rpc"),
@@ -106,11 +83,11 @@ beforeEach(() => {
 		accessToken: "secret",
 	} as never);
 });
-describe("personal delegation owner lifecycle through real oRPC router and D1", () => {
+describe("personal delegation owner lifecycle through real oRPC router and Postgres", () => {
 	it("audits creation and revocation without leaking token metadata", async () => {
-		using sqlite = new DatabaseSync(":memory:");
+		const store = await createApiPostgresFixture();
 		const client = createRouterClient(personalResourceDelegationsRouter, {
-			context: context(fixture(sqlite)),
+			context: await context(store),
 		});
 		const row = await client.create(input);
 		expect(row.providerResourceId).toBe("calendar-a");
@@ -119,33 +96,33 @@ describe("personal delegation owner lifecycle through real oRPC router and D1", 
 		expect(await client.list({})).toEqual([row]);
 		const revoked = await client.revoke({ id: row.id });
 		expect(revoked.revokedAt).toBeTruthy();
-		const auditRows = sqlite
-			.prepare("SELECT * FROM audit_events ORDER BY rowid")
-			.all();
+		const auditRows = await store.read(auditEvents, {
+			orderBy: [asc(auditEvents.timestamp), asc(auditEvents.action)],
+		});
 		expect(auditRows).toMatchObject([
 			{ action: "organization.personal_resource_delegation.created" },
 			{ action: "organization.personal_resource_delegation.revoked" },
 		]);
 		for (const auditRow of auditRows) {
 			expect(auditRow).toMatchObject({
-				organization_id: id,
-				actor_id: "alice",
-				actor_type: "user",
-				resource_type: "personal_resource_delegation",
-				resource_id: row.id,
-				metadata: "{}",
+				organizationId: id,
+				actorId: "alice",
+				actorType: "user",
+				resourceType: "personal_resource_delegation",
+				resourceId: row.id,
+				metadata: {},
 			});
 		}
 		expect(await client.revoke({ id: row.id })).toEqual(revoked);
 	});
 	it("does not let another member read, revoke or grant the owner's account", async () => {
-		const db = fixture();
+		const store = await createApiPostgresFixture();
 		const alice = createRouterClient(personalResourceDelegationsRouter, {
-			context: context(db),
+			context: await context(store),
 		});
 		const row = await alice.create(input);
 		const bob = createRouterClient(personalResourceDelegationsRouter, {
-			context: context(db, "bob"),
+			context: await context(store, "bob"),
 		});
 		expect(await bob.list({})).toEqual([]);
 		await expect(bob.revoke({ id: row.id })).rejects.toMatchObject({
@@ -159,7 +136,7 @@ describe("personal delegation owner lifecycle through real oRPC router and D1", 
 		"rejects %s even when scopes are broad",
 		async (authType) => {
 			const client = createRouterClient(personalResourceDelegationsRouter, {
-				context: context(fixture(), "alice", authType),
+				context: await context(undefined, "alice", authType),
 			});
 			await expect(client.create(input)).rejects.toThrow();
 			await expect(client.list({})).rejects.toThrow();
@@ -171,7 +148,7 @@ describe("personal delegation owner lifecycle through real oRPC router and D1", 
 			status: "inactive",
 		} as never);
 		const client = createRouterClient(personalResourceDelegationsRouter, {
-			context: context(fixture()),
+			context: await context(),
 		});
 		await expect(client.create(input)).rejects.toMatchObject({
 			code: "FORBIDDEN",
@@ -179,7 +156,7 @@ describe("personal delegation owner lifecycle through real oRPC router and D1", 
 	});
 	it("does not accept injected owner identity", async () => {
 		const client = createRouterClient(personalResourceDelegationsRouter, {
-			context: context(fixture()),
+			context: await context(),
 		});
 		await expect(
 			client.create({ ...input, ownerUserId: "bob" } as never),
