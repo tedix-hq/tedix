@@ -1,16 +1,12 @@
 import { ClockCounterClockwise } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type {
-	ControlPlaneDiffEntry,
-	PolicyPack,
-} from "@tedix/api-contract/schemas/control-plane";
+import type { PolicyPack } from "@tedix/api-contract/schemas/control-plane";
 import { type ReactNode, useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { LoadError } from "@/components/kumo/alert";
-import { Badge, type BadgeVariant } from "@/components/kumo/badge";
+import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Checkbox } from "@/components/kumo/checkbox";
-import { CodeInline } from "@/components/kumo/code";
 import {
 	Empty,
 	EmptyDescription,
@@ -28,132 +24,27 @@ import {
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
+import {
+	PolicyDiff,
+	toggleComparedRevision,
+} from "@/components/tedi-policy-diff";
 import { osApi } from "@/lib/api";
 import { formatCount, useOsFormattingPreferences } from "@/lib/format";
-import { errorMessage, isAuthorizationError } from "@/lib/orpc-error";
+import { isAuthorizationError } from "@/lib/orpc-error";
 import { osQueryKeys } from "@/lib/os-query-options";
 import {
-	policyPackDiffQueryOptions,
 	policyPackRevisionsQueryOptions,
 	tediDetailQueryOptions,
 } from "@/lib/query-options/tedis";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { absoluteTime, relativeTime } from "@/lib/time";
 
-// ---------------------------------------------------------------------------
-// Pure helpers (exported for tests)
-// ---------------------------------------------------------------------------
-
-/** `$.tools.allow` → `tools.allow`; the root path names the whole policy. */
-export function policyDiffPathLabel(path: string): string {
-	if (path === "$") return "Whole policy";
-	return path.startsWith("$.") ? path.slice(2) : path;
-}
-
-export function policyValueLabel(value: unknown): string {
-	return value === undefined ? "not set" : JSON.stringify(value);
-}
-
-const DIFF_KIND_LABELS: Record<ControlPlaneDiffEntry["kind"], string> = {
-	added: "Added",
-	removed: "Removed",
-	changed: "Changed",
-};
-
-const DIFF_KIND_VARIANTS: Record<ControlPlaneDiffEntry["kind"], BadgeVariant> =
-	{ added: "success", removed: "error", changed: "warning" };
-
-/**
- * Two checked revisions, ordered oldest first so the diff reads as what
- * changed going forward. A third check replaces the earlier of the two picks.
- */
-export function toggleComparedRevision(
-	selected: readonly string[],
-	id: string,
-	checked: boolean,
-): string[] {
-	if (!checked) return selected.filter((entry) => entry !== id);
-	if (selected.includes(id)) return [...selected];
-	return [...selected, id].slice(-2);
-}
-
-// ---------------------------------------------------------------------------
-// Presentational subcomponents (exported for tests)
-// ---------------------------------------------------------------------------
-
-export function PolicyDiffList({
-	changes,
-	label = "Policy changes",
-	emptyLabel = "These versions have the same policy rules.",
-}: {
-	changes: readonly ControlPlaneDiffEntry[];
-	label?: string;
-	emptyLabel?: string;
-}) {
-	if (changes.length === 0) {
-		return (
-			<Text as="span" role="label" tone="secondary">
-				{emptyLabel}
-			</Text>
-		);
-	}
-	return (
-		<ul className="m-0 grid list-none gap-1.5 p-0" aria-label={label}>
-			{changes.map((change) => (
-				<li key={change.path} className="grid min-w-0 gap-0.5">
-					<span className="flex min-w-0 flex-wrap items-center gap-1.5">
-						<Badge variant={DIFF_KIND_VARIANTS[change.kind]}>
-							{DIFF_KIND_LABELS[change.kind]}
-						</Badge>
-						<CodeInline className="break-all">
-							{policyDiffPathLabel(change.path)}
-						</CodeInline>
-					</span>
-					<Text as="span" role="label" tone="secondary" className="break-all">
-						{change.kind === "added"
-							? `Now ${policyValueLabel(change.after)}`
-							: change.kind === "removed"
-								? `Was ${policyValueLabel(change.before)}`
-								: `${policyValueLabel(change.before)} → ${policyValueLabel(change.after)}`}
-					</Text>
-				</li>
-			))}
-		</ul>
-	);
-}
-
-function PolicyDiff({
-	from,
-	to,
-	label,
-}: {
-	from: PolicyPack;
-	to: PolicyPack;
-	label: string;
-}) {
-	const diff = useQuery(policyPackDiffQueryOptions(from.id, to.id));
-	return (
-		<section aria-label={label} className="grid min-w-0 gap-1.5">
-			<Text as="span" role="label" tone="secondary">
-				{label}
-			</Text>
-			{diff.isPending ? (
-				<div role="status" aria-label="Loading policy changes">
-					<ListSkeleton rows={1} />
-				</div>
-			) : diff.isError ? (
-				<LoadError
-					title="The changes could not be loaded"
-					error={diff.error}
-					onRetry={() => void diff.refetch()}
-					retrying={diff.isFetching}
-				/>
-			) : (
-				<PolicyDiffList changes={diff.data.changes} />
-			)}
-		</section>
-	);
-}
+export {
+	PolicyDiffList,
+	policyDiffPathLabel,
+	policyValueLabel,
+	toggleComparedRevision,
+} from "@/components/tedi-policy-diff";
 
 function PolicyHistoryEmpty({
 	title,
