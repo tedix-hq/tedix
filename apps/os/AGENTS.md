@@ -71,7 +71,7 @@ so an aliased key (`const k = ["os-thing", id]; useQuery({ queryKey: k })`) is
 not flagged.
 
 **Exact-key writers are why some domains cannot move yet.**
-`src/lib/realtime-projections.ts` patches with `setQueryData` by exact key, and
+`src/lib/realtime-cache-patchers.ts` patches with `setQueryData` by exact key, and
 `reconcileLiveWorkspace` (`src/lib/live-workspace-projection.ts`) invalidates
 with `exact: true`. Those writers must move in the same commit as their
 readers.

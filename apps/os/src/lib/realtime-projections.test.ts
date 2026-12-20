@@ -52,6 +52,7 @@ function codeOf(source: string): string {
 const REALTIME_DOMAINS = [
 	{
 		domain: "Home run set (run.*, approval.*)",
+		writer: "lib/realtime-cache-patchers.ts",
 		legacyHeads: ["os-home-run-set"],
 		generated: [
 			"homeRunSetQueryKey",
@@ -61,6 +62,7 @@ const REALTIME_DOMAINS = [
 	},
 	{
 		domain: "Home transcript (message.*)",
+		writer: "lib/realtime-cache-patchers.ts",
 		legacyHeads: ["os-home-messages"],
 		generated: [
 			"homeMessagesQueryKey",
@@ -70,11 +72,13 @@ const REALTIME_DOMAINS = [
 	},
 	{
 		domain: "Pending approvals (approval.*)",
+		writer: "lib/realtime-cache-patchers.ts",
 		legacyHeads: ["os-approvals"],
 		generated: ["pendingApprovalsQueryOptions", "osQueryKeys.approvals"],
 	},
 	{
 		domain: "Canvas outputs (artifact.created)",
+		writer: "lib/realtime-projections.ts",
 		legacyHeads: ["os-outputs", "os-output"],
 		generated: [
 			"osQueryKeys.outputs",
@@ -107,7 +111,7 @@ describe("one key namespace per realtime domain", () => {
 		code: codeOf(readFileSync(filePath, "utf8")),
 	}));
 
-	for (const { domain, legacyHeads, generated } of REALTIME_DOMAINS) {
+	for (const { domain, writer, legacyHeads, generated } of REALTIME_DOMAINS) {
 		it(`keeps ${domain} in exactly one namespace`, () => {
 			const legacyFiles = files
 				.filter((file) => usesLegacyKey(file.code, legacyHeads))
@@ -117,12 +121,8 @@ describe("one key namespace per realtime domain", () => {
 				.map((file) => file.path);
 			const participants = [...legacyFiles, ...generatedFiles];
 
-			// Vacuity guard: if a rename made both patterns miss, the split check
-			// would pass while proving nothing.
-			expect(participants.length).toBeGreaterThan(0);
-			// And realtime must be one of the participants, or this module has
-			// stopped writing a domain it is supposed to keep live.
-			expect(participants).toContain("lib/realtime-projections.ts");
+			// Require the realtime writer so a missed key pattern cannot pass.
+			expect(participants).toContain(writer);
 
 			const verdict =
 				legacyFiles.length > 0 && generatedFiles.length > 0
