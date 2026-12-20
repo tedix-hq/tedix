@@ -164,10 +164,30 @@ export async function imageTransformResponse(
 		const effectiveQuality = resolveTransformQuality(format, quality);
 		if (effectiveQuality !== undefined) output.quality = effectiveQuality;
 
-		const result = await env.IMAGES.input(source.body)
-			.transform(transform)
-			.output(output);
-		const response = result.response();
+		let response: Response;
+		try {
+			const result = await env.IMAGES.input(source.body)
+				.transform(transform)
+				.output(output);
+			response = result.response();
+		} catch (error) {
+			// A cache miss retries without an ETag before dispatching to the isolate.
+			if (
+				expectedSourceEtag === undefined &&
+				!(
+					error instanceof Error &&
+					"code" in error &&
+					typeof error.code === "number" &&
+					IMAGE_SOURCE_ERROR_CODES.has(error.code)
+				)
+			) {
+				console.warn(
+					`[cms-runtime] image transform unavailable for ${org.slug}, falling through to isolate:`,
+					error,
+				);
+			}
+			return null;
+		}
 		if (!response.ok || !response.body) {
 			await cancelUnusedBody(response.body);
 			return null;
@@ -185,15 +205,8 @@ export async function imageTransformResponse(
 		sourceBody = null;
 		return transformed;
 	} catch (error) {
-		if (
-			error instanceof Error &&
-			"code" in error &&
-			typeof error.code === "number" &&
-			IMAGE_SOURCE_ERROR_CODES.has(error.code)
-		)
-			return null;
 		console.error(
-			`[cms-runtime] parent-level image transform failed for ${org.slug}, falling through to isolate:`,
+			`[cms-runtime] failed to prepare image transform for ${org.slug}, falling through to isolate:`,
 			error,
 		);
 		return null;
