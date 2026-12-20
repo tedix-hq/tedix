@@ -43,6 +43,7 @@ import { sweepCmsRestorePermitLeases } from "../src/cms-restore-permit-leases";
 import { cmsRecoveryAdminResponse } from "../src/recovery-admin";
 import { mediaBucketAdminResponse } from "../src/media-bucket-admin";
 import { lookupUniqueRecoveryBundle } from "../src/tenant-bundles";
+import { deleteExpiredCmsBundleRetentionPermits } from "@tedix/db/queries/cms-restore-fences/permits";
 
 const factory = vi.hoisted(() => ({ create: vi.fn() }));
 vi.mock("@tedix/db/core-store/client", async (original) => ({
@@ -468,25 +469,61 @@ describe("CMS recovery capture purge admission on migrated Postgres", () => {
 });
 
 describe("CMS media bucket administration on migrated Postgres", () => {
-	function provision(
+	function media(
 		identity: { siteId: string; slug: string },
-		intent: "create" | "repair",
+		method: "POST" | "DELETE",
+		headers: Record<string, string> = {},
 	) {
 		return withCmsCoreStore(env, () =>
 			mediaBucketAdminResponse({
 				accountId: "account",
 				r2Token: "r2-token",
 				...adminRequest("media-bucket", identity.slug, {
-					method: "POST",
-					headers: {
-						"X-Tedix-CMS-Media-Intent": intent,
-						"X-Tedix-CMS-Site-Id": identity.siteId,
-					},
+					method,
+					headers: { "X-Tedix-CMS-Site-Id": identity.siteId, ...headers },
 				}),
 				env: env as never,
 			}),
 		);
 	}
+	const provision = (
+		identity: { siteId: string; slug: string },
+		intent: "create" | "repair",
+	) => media(identity, "POST", { "X-Tedix-CMS-Media-Intent": intent });
+
+	test("deletion requires the paused site's exact running deprovision receipt", async () => {
+		const identity = await site("paused");
+		const fetch = vi.fn(async (input: string) =>
+			Response.json({
+				success: true,
+				result: input.endsWith("/objects?per_page=1000") ? [] : {},
+				errors: [],
+			}),
+		);
+		vi.stubGlobal("fetch", fetch);
+		const status = async () => (await media(identity, "DELETE"))?.status;
+		expect(await status()).toBe(409);
+		expect(
+			(await media({ ...identity, siteId: crypto.randomUUID() }, "DELETE"))
+				?.status,
+		).toBe(409);
+		await deprovisionReceipt(identity.siteId, "different-slug", "running");
+		expect(await status()).toBe(409);
+		await fixture.engine.query(
+			"UPDATE cms_deprovision_operations SET slug = $1, status = 'queued' WHERE id = $2",
+			[identity.slug, identity.siteId],
+		);
+		expect(await status()).toBe(409);
+		expect(fetch).not.toHaveBeenCalled();
+		await fixture.engine.query(
+			"UPDATE cms_deprovision_operations SET status = 'running' WHERE id = $1",
+			[identity.siteId],
+		);
+		expect(await (await media(identity, "DELETE"))?.json()).toMatchObject({
+			success: true,
+			deleted: true,
+		});
+	});
 
 	test("creation holds the provisioning permit until R2 returns", async () => {
 		const identity = await site("provisioning");
@@ -577,4 +614,27 @@ test("recovery bundle lookup rejects duplicate active rows", async () => {
 		[`${slug}-83`],
 	);
 	expect(await lookup()).toEqual({ slug, version: 84, etag: "new" });
+});
+
+test("the hourly retention sweep removes only expired bundle retention permits", async () => {
+	const identity = await site();
+	const permit = (id: string, kind: string, ageSeconds: number) =>
+		fixture.engine.query(
+			`INSERT INTO cms_restore_permits (id, site_id, slug, kind, entered_at) VALUES ($1, $2, $3, $4, to_char((CURRENT_TIMESTAMP - interval '${ageSeconds} seconds') AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'))`,
+			[id, identity.siteId, identity.slug, kind],
+		);
+	await permit(`bundle-retention:${crypto.randomUUID()}`, "scheduled", 7_200);
+	const fresh = `bundle-retention:${crypto.randomUUID()}`;
+	await permit(fresh, "scheduled", 60);
+	const tenantCron = crypto.randomUUID();
+	await permit(tenantCron, "scheduled", 7_200);
+	expect(
+		await deleteExpiredCmsBundleRetentionPermits(queryDb(), {
+			site: identity,
+			limit: 1_000,
+		}),
+	).toBe(1);
+	expect(
+		(await permitRows(identity.siteId)).map(({ id }) => id).sort(),
+	).toEqual([fresh, tenantCron].sort());
 });
