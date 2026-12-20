@@ -52,12 +52,16 @@ function wakeTurnMaxSteps(policyMaxSteps: number | null): number {
  */
 const WAKE_TURN_MAX_STEPS = 12;
 
+// Leave time for admission and settlement within the 10-minute Workflow step.
+const WORKFLOW_FACET_TIMEOUT_MS = 9 * 60_000;
+
 export const facetWorkflowTurns = {
 	async runFacetWorkflowTurnImpl(
 		this: RuntimeFacetTurnsHost,
 		input: FacetWorkflowTurnInput,
 		completionText?: string,
 	): Promise<FacetWorkflowTurnResult> {
+		const workflowDeadlineAt = Date.now() + WORKFLOW_FACET_TIMEOUT_MS;
 		await this.ensureIdentity();
 		if (!isBlindVerificationSession(input.sessionKey)) {
 			await this.ensureModelPolicy();
@@ -219,6 +223,9 @@ export const facetWorkflowTurns = {
 		try {
 			facetTurn = await this.runConversationFacetTurn({
 				freshHistory,
+				// Wakes and other workflow turns can use the chat model while still
+				// needing the workflow's time budget for multiple model/tool rounds.
+				workflowDeadlineAt,
 				// A scheduled maintenance cycle has no member behind it.
 				...(input.actingUserId && !isCronTurn
 					? { actingUserId: input.actingUserId }

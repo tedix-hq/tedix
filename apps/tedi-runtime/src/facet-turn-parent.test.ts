@@ -272,6 +272,43 @@ for (const stream of [false, true]) {
 	assert.equal("images" in probe.appends[0]!.turn, false, "text-only harness");
 }
 
+// The workflow's chat model can finish after the direct turn's 90s cutoff.
+{
+	const startedAt = Date.now();
+	const runner = facetRunnerProbe({
+		fields: {
+			async subAgent() {
+				return {
+					async runConfiguredConversationTurn(
+						_input: unknown,
+						deadlineAt: number,
+					) {
+						const turnMs = 91_000;
+						assert.ok(startedAt + turnMs < deadlineAt);
+						assert.ok(deadlineAt <= Date.now() + 9 * 60_000);
+						return {
+							priorTurnCount: 0,
+							result: {
+								assistantText: "answer",
+								requestId: "r",
+								turnCount: 1,
+								turnMs,
+							},
+						};
+					},
+				};
+			},
+		},
+	});
+	const probe = facetWorkflowTurnProbe({
+		facetTurn: (input) => runner.agent.runConversationFacetTurn(input),
+	});
+	const result = await probe.run({ sessionKey: "night-shadow" });
+	assert.equal(probe.facetInputs[0]?.modelSurface, "chat");
+	assert.equal(result.text, "answer");
+	assert.equal(probe.commits[0]?.assistantText, "answer");
+}
+
 // A new source notification omits prior wakes; command completion keeps the
 // current run's tool history so it can resume rather than repeat the command.
 for (const computerContinuation of [0, 1]) {

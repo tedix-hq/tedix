@@ -39,14 +39,13 @@ import { tediLogRef } from "./turn-trigger";
 
 const FACET_OPEN_RESET_RETRY_DELAY_MS = 250;
 const CONVERSATION_TURN_TIMEOUT_MS = 90_000;
-const CRON_CONVERSATION_TURN_TIMEOUT_MS = 9 * 60_000;
 const DELEGATED_CONVERSATION_TURN_TIMEOUT_MS = 29 * 60_000;
 const DELEGATION_SETTLEMENT_GRACE_MS = 5_000;
 
 export const facetConversationTurns = {
 	async runConversationFacetTurn(
 		this: RuntimeFacetTurnsHost,
-		input: ConversationFacetTurnInput,
+		{ workflowDeadlineAt, ...input }: ConversationFacetTurnInput,
 	): Promise<{
 		assistantText: string;
 		turnError: string | null;
@@ -102,15 +101,13 @@ export const facetConversationTurns = {
 		}
 		const facetName = input.sessionKey.replace(/[^a-zA-Z0-9_-]/g, "_");
 		const t0 = Date.now();
-		const turnLimit = input.delegated
-			? DELEGATED_CONVERSATION_TURN_TIMEOUT_MS
-			: input.modelSurface === "cron"
-				? CRON_CONVERSATION_TURN_TIMEOUT_MS
-				: CONVERSATION_TURN_TIMEOUT_MS;
+		const turnDeadlineAt = input.delegated
+			? t0 + DELEGATED_CONVERSATION_TURN_TIMEOUT_MS
+			: (workflowDeadlineAt ?? t0 + CONVERSATION_TURN_TIMEOUT_MS);
 		// The facet stops dispatch at the delegation deadline. Give it a short
 		// window to account for the last step and return the existing budget stop.
 		const deadlineAt = Math.min(
-			t0 + turnLimit,
+			turnDeadlineAt,
 			(input.delegationBudget?.deadlineAt ?? Infinity) +
 				DELEGATION_SETTLEMENT_GRACE_MS,
 		);

@@ -60,6 +60,8 @@ export interface ConversationFacetTurnInput {
 	 */
 	freshHistory?: boolean;
 	durableSubmissionId?: string;
+	/** Invocation-local deadline for a non-delegated workflow segment. */
+	workflowDeadlineAt?: number;
 	/**
 	 * Which model-policy surface pays for this turn. Derived from the existing
 	 * trusted-scheduler signal (`trustedInstructionOrigin === "cron"`), NOT from
