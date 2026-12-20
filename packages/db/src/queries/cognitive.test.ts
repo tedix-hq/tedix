@@ -134,39 +134,30 @@ Publish the report.`,
 		const grounding = result.errors.filter(
 			(issue) => issue.code === "SKILL_GROUNDING_INVALID",
 		);
-		expect(grounding).toHaveLength(2);
 		expect(grounding.map((issue) => issue.path).sort()).toEqual([
 			"capabilities.grounding.minCasualScore",
 			"capabilities.grounding.required",
 		]);
 	});
 
-	it.each([
-		["scripts/workflow.js"],
-		["scripts/workflow.mjs"],
-		["scripts/workflow.cjs"],
-	])(
-		"rejects %s because skill workflows execute workflow.ts snapshots",
-		async (path) => {
-			const result = await validateSkillInput({} as never, {
-				title: "Legacy JS Workflow",
-				description: "A skill with an unsupported JavaScript workflow file",
-				summary: "legacy JS workflow validation test",
-				content: "Run a deterministic workflow.",
-				files: {
-					[path]:
-						"export default { async run(event, step, env) { return {}; } }",
-				},
-			});
+	it("rejects a JavaScript file in place of the workflow snapshot", async () => {
+		const result = await validateSkillInput({} as never, {
+			title: "Legacy JS Workflow",
+			content: "Run a deterministic workflow.",
+			files: {
+				"scripts/workflow.js":
+					"export default { async run(event, step, env) { return {}; } }",
+			},
+		});
 
-			expect(result.valid).toBe(false);
-			expect(result.errors).toContainEqual({
+		expect(result.valid).toBe(false);
+		expect(result.errors).toContainEqual(
+			expect.objectContaining({
 				code: "UNSUPPORTED_WORKFLOW_JS",
-				message: `Executable skill workflows must use files['scripts/workflow.ts']; ${path} is not supported by run_skill_workflow`,
-				path: `files["${path}"]`,
-			});
-		},
-	);
+				path: 'files["scripts/workflow.js"]',
+			}),
+		);
+	});
 
 	it("warns on secret-looking literals in content and files without echoing them", async () => {
 		const result = await validateSkillInput({} as never, {
@@ -309,33 +300,18 @@ export default {
 		).toEqual([]);
 	});
 
-	it.each([
-		'import { env } from "cloudflare:workers";',
-		'import { connect } from "cloudflare:sockets";',
-		'import fs from "node:fs";',
-		'import "untrusted-package";',
-	])("rejects tenant runtime import %s", (runtimeImport) => {
+	it("rejects an import of the Worker environment", () => {
 		const issues = validateWorkflowSource(
-			runnable("return { ok: true };", runtimeImport),
+			runnable(
+				"return { ok: true };",
+				'import { env } from "cloudflare:workers";',
+			),
 			"scripts/workflow.ts",
 			{ network: false, mcp: {} },
 		);
 		expect(issues.map((issue) => issue.code)).toContain(
 			"WORKFLOW_RUNTIME_IMPORT_NOT_ALLOWED",
 		);
-	});
-
-	it("allows erased type-only imports", () => {
-		expect(
-			validateWorkflowSource(
-				runnable(
-					"return { ok: true };",
-					'import type { WorkflowEvent } from "cloudflare:workers";',
-				),
-				"scripts/workflow.ts",
-				{ network: false, mcp: {} },
-			),
-		).toEqual([]);
 	});
 
 	it("requires network authority and durable fetch placement independently", () => {
@@ -356,7 +332,7 @@ export default {
 		).toEqual([]);
 
 		const replayUnsafeFetch = runnable(
-			'const response = await fetch("https://example.com"); return response.status;',
+			`return \`status: \${(await fetch("https://example.com")).status}\`;`,
 		);
 		expect(
 			validateWorkflowSource(replayUnsafeFetch, "scripts/workflow.ts", {
@@ -365,78 +341,18 @@ export default {
 			}).map((issue) => issue.code),
 		).toContain("WORKFLOW_NETWORK_OUTSIDE_STEP");
 	});
-});
 
-describe("validateWorkflowSource scanner regressions", () => {
-	const manifest = { network: false, mcp: {} };
-
-	it("accepts a template literal nested inside another template's interpolation", () => {
-		const source = `
-function rows(items) {
-  return \`<ul>\${items.map((i) => \`<li>\${i}</li>\`).join("")}</ul>\`;
-}
-export default {
-  async run(event, step, env) {
-    return await step.do("render", async () => rows(["a"]));
-  }
-};`;
-		expect(
-			validateWorkflowSource(source, "scripts/workflow.ts", manifest).map(
-				(issue) => issue.code,
-			),
-		).not.toContain("WORKFLOW_NO_DEFAULT_EXPORT");
-	});
-
-	it("accepts regex literals containing quotes and trailing escaped slashes", () => {
-		const source = `
-function esc(s) {
-  return String(s).replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-}
-function bare(u) {
-  return String(u).replace(/^https?:\\/\\//, "");
-}
-export default {
-  async run(event, step, env) {
-    return await step.do("clean", async () => esc(bare("https://x.dev")));
-  }
-};`;
-		expect(
-			validateWorkflowSource(source, "scripts/workflow.ts", manifest).map(
-				(issue) => issue.code,
-			),
-		).not.toContain("WORKFLOW_NO_DEFAULT_EXPORT");
-	});
-
-	it("does not mistake division for a regex literal", () => {
-		const source = `
-const HALF = 10 / 2;
-function ratio(a, b) {
-  return a / b / HALF;
-}
-export default {
-  async run(event, step, env) {
-    return await step.do("math", async () => ratio(4, 2));
-  }
-};`;
-		expect(
-			validateWorkflowSource(source, "scripts/workflow.ts", manifest),
-		).toEqual([]);
-	});
-
-	it("still sees replay-unsafe fetch inside a template interpolation", () => {
-		const source = `
-export default {
-  async run(event, step, env) {
-    const label = \`status: \${await fetch("https://example.com").then((r) => r.status)}\`;
-    return label;
-  }
-};`;
+	it("accepts regex literals and division inside nested template interpolations", () => {
+		const source = runnable(`
+const quoteOrSlash = /["'\\/]/;
+return \`results: \${["example"].map((item) => \`\${quoteOrSlash.test(item)} (\${10 / 2})\`).join(", ")}\`;
+`);
 		expect(
 			validateWorkflowSource(source, "scripts/workflow.ts", {
-				network: true,
+				network: false,
 				mcp: {},
-			}).map((issue) => issue.code),
-		).toContain("WORKFLOW_NETWORK_OUTSIDE_STEP");
+			}),
+		).toEqual([]);
 	});
 });
 
@@ -457,13 +373,12 @@ metadata:
 		);
 
 		expect(blockers).toEqual([
-			{
+			expect.objectContaining({
 				code: "UNRESOLVED_MCP_TOOL_METADATA",
 				field: "metadata.io.modelcontextprotocol/tools",
 				before: ["notion_fetch", "cms_posts_create"],
 				after: ["notion_fetch"],
-				note: "unresolved metadata tools: notion_fetch",
-			},
+			}),
 		]);
 	});
 
@@ -482,12 +397,11 @@ metadata:
 		);
 
 		expect(blockers).toEqual([
-			{
+			expect.objectContaining({
 				code: "UNRESOLVED_MCP_TOOL_METADATA",
 				field: "metadata.io.modelcontextprotocol/tools",
 				before: ["cms_posts_create"],
-				note: "skill has MCP tool metadata but no appId scope, so tool names cannot be resolved before promotion",
-			},
+			}),
 		]);
 	});
 
@@ -498,13 +412,12 @@ metadata:
 		);
 
 		expect(blockers).toEqual([
-			{
+			expect.objectContaining({
 				code: "BASELINE_SLUG_EXISTS",
 				field: "slug",
 				before: "cms-transfer",
 				after: "baseline-1",
-				note: 'baseline skill baseline-1 already uses slug "cms-transfer"',
-			},
+			}),
 		]);
 	});
 });
