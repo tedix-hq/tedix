@@ -225,16 +225,21 @@ const worker = {
 			);
 		}
 		if (tedi.orgId) setD1LedgerOrganization(tedi.orgId);
-		const generationAuth = await markIsolateGenerationReady(env, tedi, request);
-		if (generationAuth === "rejected") {
+		const rejectionReason = await markIsolateGenerationReady(
+			env,
+			tedi,
+			request,
+		);
+		if (rejectionReason) {
 			// Generation credentials prove that a newly armed runtime body became
 			// ready; they are not caller authorization. Concurrent edge requests can
 			// briefly carry the previous proof while apps/tedi rotates the generation.
 			// Keep the readiness update fail-closed, but let the request continue to
 			// the path-specific JWT/API-key/service-binding authorization below.
-			console.error(
-				`[tedi.body-generation] rejected stale or invalid proof tedi=${tedi.id}`,
-			);
+			console.warn("[tedi.body-generation] rejected stale or invalid proof", {
+				tediId: tedi.id,
+				reason: rejectionReason,
+			});
 		}
 
 		// apps/tedi forwards every resolved tedi to the Agent runtime. Runtime kind

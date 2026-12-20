@@ -77,21 +77,24 @@ export async function markIsolateGenerationReady(
 	env: Cloudflare.Env,
 	tedi: ResolvedTedi,
 	request: Request,
-): Promise<"missing" | "accepted" | "rejected"> {
+): Promise<
+	"incomplete_proof" | "generation_mismatch" | "invalid_token" | null
+> {
 	const generationId = request.headers.get(BODY_GENERATION_ID_HEADER);
 	const token = request.headers.get(BODY_GENERATION_TOKEN_HEADER);
-	if (!generationId && !token) return "missing";
-	if (!generationId || !token) return "rejected";
+	if (!generationId && !token) return null;
+	if (!generationId || !token) return "incomplete_proof";
 
 	const row = await getTediRuntimeBodyGeneration(coreQueryDb(env), tedi.id);
 
-	if (!row || row.bodyGenerationId !== generationId) return "rejected";
+	if (!row || row.bodyGenerationId !== generationId)
+		return "generation_mismatch";
 	const accepted = await verifyTediBodyGenerationToken({
 		expectedHash: row.bodyGenerationTokenHash,
 		token,
 		tokenExpiresAt: row.bodyGenerationTokenExpiresAt,
 	});
-	if (!accepted) return "rejected";
+	if (!accepted) return "invalid_token";
 
 	const now = new Date().toISOString();
 	await markTediRuntimeBodyGenerationReady(coreQueryDb(env), {
@@ -100,7 +103,7 @@ export async function markIsolateGenerationReady(
 		externalId: tedi.isolateAgentId,
 		at: now,
 	});
-	return "accepted";
+	return null;
 }
 
 export async function resolveTedi(
