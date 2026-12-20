@@ -2,20 +2,19 @@ import {
 	convertDocumentToMarkdown,
 	DocumentConversionFailed,
 } from "./document-conversion";
-import { getManagementClient } from "@tedix/auth/client";
-import {
-	fetchConnectionTokenByScopes,
-	fetchTenantConnectionTokenByScopes,
-} from "@tedix/auth/connection-token-scopes";
 import type { OsWorkspacePdfRead } from "@tedix/api-contract/schemas/os-workspace-resources";
-import { getOrganizationDescopeTenantId } from "@tedix/db/queries/organizations/records";
 import type { OsWorkspaceResourceRow } from "@tedix/db/schema/os-workspaces";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import type { BaseContext } from "../rpc/orpc";
 import { createError, ErrorCodes } from "../rpc/orpc";
 import { splitConvertedPdf } from "../workflows/content-ingestion-pdf";
+import {
+	driveReadError,
+	mediaUrl,
+	metadataUrl,
+	resolveDriveToken,
+} from "./os-workspace-drive-pdf-http";
 
-const DRIVE_READ_SCOPE = "https://www.googleapis.com/auth/drive.readonly";
 const PDF_MAX_BYTES = 2 * 1024 * 1024;
 // Flat deadline per provider request, including its JSON body.
 const DRIVE_REQUEST_TIMEOUT_MS = 15_000;
@@ -41,40 +40,6 @@ type ReadDependencies = {
 	requestTimeoutMs?: number;
 	bodyIdleTimeoutMs?: number;
 };
-
-function metadataUrl(fileId: string): string {
-	const url = new URL(
-		`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}`,
-	);
-	url.searchParams.set("fields", "id,name,mimeType,modifiedTime,version");
-	url.searchParams.set("supportsAllDrives", "true");
-	return url.href;
-}
-
-function mediaUrl(fileId: string): string {
-	const url = new URL(
-		`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}`,
-	);
-	url.searchParams.set("alt", "media");
-	url.searchParams.set("supportsAllDrives", "true");
-	return url.href;
-}
-
-function driveReadError(status: number): Error {
-	if (status === 401 || status === 403) {
-		return createError(
-			ErrorCodes.FORBIDDEN,
-			"The Google Drive connection cannot read this PDF. Reconnect a Drive REST-capable credential with file access.",
-		);
-	}
-	if (status === 404) {
-		return createError(ErrorCodes.NOT_FOUND, "Google Drive PDF not found");
-	}
-	return createError(
-		ErrorCodes.BAD_GATEWAY,
-		`Google Drive read failed (HTTP ${status})`,
-	);
-}
 
 // Bounds a provider await even when the fetch impl ignores its abort signal;
 // abort rejections surface as the same typed timeout.
@@ -240,40 +205,6 @@ function splitPdfPages(
 				.trim(),
 		};
 	});
-}
-
-async function resolveDriveToken(
-	context: BaseContext,
-	resource: OsWorkspaceResourceRow,
-	requiredScopes: string[],
-): Promise<string | null> {
-	const userId = context.descopeUserId ?? context.user?.sub ?? "";
-	if (resource.connectionScope !== "tenant" && !userId) return null;
-
-	const tenantId = await getOrganizationDescopeTenantId(
-		context.db,
-		resource.organizationId,
-	);
-	if (!tenantId) return null;
-	const client = getManagementClient(context.env);
-	const scopes =
-		requiredScopes.length > 0 ? requiredScopes : [DRIVE_READ_SCOPE];
-	const token =
-		resource.connectionScope === "tenant"
-			? await fetchTenantConnectionTokenByScopes(
-					client,
-					resource.providerId,
-					tenantId,
-					scopes,
-				)
-			: await fetchConnectionTokenByScopes(
-					client,
-					resource.providerId,
-					userId,
-					scopes,
-					tenantId,
-				);
-	return token?.accessToken ?? null;
 }
 
 /** Live provider read. No PDF bytes, token, or extracted text are persisted. */
