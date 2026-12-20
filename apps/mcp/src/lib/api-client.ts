@@ -47,9 +47,15 @@ export function getApiClient(options: {
 		sessionId: string;
 		clientRecordId: string;
 	};
+	/** Send a new API request instead of joining an identical one in flight. */
+	bypassReadCache?: boolean;
 }): ApiClient {
 	return getInternalApiClient(
-		{ API_SERVICE: gatewayReadBinding(options.serviceFetch) },
+		{
+			API_SERVICE: options.bypassReadCache
+				? options.serviceFetch
+				: gatewayReadBinding(options.serviceFetch),
+		},
 		{
 			headers: options.headers,
 			organizationId: options.orgId,

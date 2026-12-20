@@ -308,7 +308,10 @@ admin token), first extends the deadline to `PRE_TOOL_LIVE_GRANT_DEADLINE_MS`
 call and 4 to 8 s to answer it, so allows landed 13.1 to 16.2 s after request
 start (18 and 19 Dec), and 21 to 23 s minutes after an API deploy (20 Dec).
 A grant check with no kept snapshot starts its provider reads alongside the
-ledger read. Size any new auth-stage wait the same way.
+ledger read. A live grant check still unanswered after three seconds sends one
+more API request outside the coalesced read cache and uses whichever answers
+first: one check on 20 Dec reached a new API isolate 18 s late while other grant
+checks answered in 150 ms. Size any new auth-stage wait the same way.
 
 ## Sensitive-data latch
 

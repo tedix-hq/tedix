@@ -187,6 +187,45 @@ describe("multi-organization MCP consent", () => {
 		}
 	});
 
+	it("answers a stalled cold check from a second, uncoalesced API request", async () => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+		try {
+			const fetch = vi
+				.fn(() => new Promise<Response>(() => {}))
+				.mockImplementationOnce(() => new Promise<Response>(() => {}))
+				.mockResolvedValueOnce(
+					Response.json({
+						json: {
+							allowed: true,
+							effectiveScopes: ["mcp:apps.read", "mcp:work.read"],
+							organizations: [
+								{
+									organizationId: "id-1",
+									descopeTenantId: "org_tedix",
+									gatewaySlug: "tedix",
+								},
+							],
+						},
+					}),
+				);
+			const outcome = resolveHumanMcpSelection(
+				{ ...payload, dci: "fixture-hedge" },
+				apiEnv(fetch),
+				{ ...config, waitUntil: vi.fn(), liveCheckBudgetMs: () => 20_000 },
+			);
+			// The read cache hashes the request before it reaches the binding.
+			while (fetch.mock.calls.length === 0)
+				await new Promise((resolve) => setImmediate(resolve));
+			await vi.advanceTimersByTimeAsync(2_999);
+			expect(fetch).toHaveBeenCalledTimes(1);
+			await vi.advanceTimersByTimeAsync(1);
+			await expect(outcome).resolves.toMatchObject({ ok: true });
+			expect(fetch).toHaveBeenCalledTimes(2);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it.each([
 		[
 			"provider_consent_missing",

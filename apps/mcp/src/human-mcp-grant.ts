@@ -155,6 +155,39 @@ const HUMAN_MCP_GRANT_BUDGET_MS = 30_000;
 const HUMAN_MCP_GRANT_ATTEMPTS = 2;
 /** A retry needs room for the API's D1 reads to answer, not just start. */
 const GRANT_RETRY_MIN_REMAINING_MS = 2_000;
+/** A warm API answers a grant check in well under a second. */
+const GRANT_HEDGE_AFTER_MS = 3_000;
+
+/**
+ * Ask once more on a new API request when the first is still unanswered,
+ * and use whichever answers first. On 20 Dec 2026 one check landed on a new
+ * API isolate that started it 18 s late and answered after the 26 s budget,
+ * while the same API answered other grant checks in 150 ms. A failure waits
+ * for the other request; only when both fail does the check fail.
+ */
+function hedgeSlowCheck<T>(
+	first: Promise<T>,
+	deadline: number,
+	startSecond: () => Promise<T>,
+): Promise<T> {
+	return new Promise<T>((resolve, reject) => {
+		let outstanding = 1;
+		const fail = (error: unknown) => {
+			if (--outstanding > 0) return;
+			clearTimeout(timer);
+			reject(error);
+		};
+		const timer = setTimeout(() => {
+			if (deadline - Date.now() < GRANT_RETRY_MIN_REMAINING_MS) return;
+			outstanding += 1;
+			startSecond().then(resolve, fail);
+		}, GRANT_HEDGE_AFTER_MS);
+		first.then((result) => {
+			clearTimeout(timer);
+			resolve(result);
+		}, fail);
+	});
+}
 
 /** Content-free class of a failed grant-check call: never a message or body. */
 function grantFailureKind(error: unknown): string {
@@ -299,7 +332,7 @@ export async function resolveHumanMcpSelection(
 			cacheable.delete(cacheable.keys().next().value!);
 	}
 
-	const verify = async (): Promise<HumanMcpSelectionResult> => {
+	const verify = async (fresh = false): Promise<HumanMcpSelectionResult> => {
 		const checkedAt = Date.now();
 		const check = ++checkSequence;
 		const isCurrent = () =>
@@ -308,6 +341,7 @@ export async function resolveHumanMcpSelection(
 		try {
 			decision = await getApiClient({
 				serviceFetch: env.API_SERVICE,
+				bypassReadCache: fresh,
 			}).organizations.verifyMultiOrgMcpGrant(input);
 		} catch (error) {
 			if (grantFailureKind(error).startsWith("http_4") && isCurrent())
@@ -409,10 +443,16 @@ export async function resolveHumanMcpSelection(
 	// Retry a dropped binding fetch once, within the original request budget.
 	while (true) {
 		attempts += 1;
-		const pending = verify();
+		const first = verify();
 		// A cold check can finish after the gateway answers. Keep its I/O in
 		// the originating request so the retry can use the verified result.
-		waitUntil?.(pending.catch(() => {}));
+		waitUntil?.(first.catch(() => {}));
+		const pending = hedgeSlowCheck(first, deadline, () => {
+			attempts += 1;
+			const second = verify(true);
+			waitUntil?.(second.catch(() => {}));
+			return second;
+		});
 		try {
 			const result = await withStepBudget(
 				"human_mcp_grant",
