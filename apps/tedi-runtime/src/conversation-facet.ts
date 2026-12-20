@@ -52,7 +52,7 @@ import {
 	nativeRecoveryIncidentKey,
 } from "./pi-recovery";
 import { PiAgent } from "./pi-agent";
-import { PiImageBridge } from "./pi-event-projection";
+import { PiImageBridge } from "./pi-image-bridge";
 import type { PiApplicationProjection, PiContext } from "./pi-types";
 import { type TedixSdkModel } from "./pi-model";
 
