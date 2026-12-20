@@ -12,10 +12,11 @@ import {
 	type FiniteExecutionAuthorization,
 } from "@tedix/api-contract/schemas/billing-historical-exposure";
 import { nativeExecutionEligibilityPredicate } from "./billing/historical-exposure";
-import { and, eq, sql, SQL, Param } from "drizzle-orm";
+import { and, eq, inArray, sql, SQL, Param } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import { coreTable } from "../core-store/client";
 import { anyIds, coreStore, jsonParameter } from "../core-store/dialect";
+import { batchNonEmpty, chunkForBoundParams } from "../utils/batch";
 import { mergeLogStoreRows, readLogStores } from "../utils/log-store";
 import {
 	providerExecutionAttempts as schemaProviderExecutionAttempts,
@@ -147,11 +148,24 @@ export async function getProviderExecutionsByIds(
 		db,
 		schemaProviderExecutionAttempts,
 	);
-	// Bind the bounded ingestion ID set as one value rather than one parameter per ID.
-	return db
-		.select()
-		.from(providerExecutionAttempts)
-		.where(anyIds(db, providerExecutionAttempts.id, [...new Set(ids)]));
+	const uniqueIds = [...new Set(ids)];
+	if (coreStore(db) === "postgres") {
+		return db
+			.select()
+			.from(providerExecutionAttempts)
+			.where(anyIds(db, providerExecutionAttempts.id, uniqueIds));
+	}
+	// Use primary-key IN lookups and keep each statement within D1's bind limit.
+	const lookups = batchNonEmpty(
+		chunkForBoundParams(uniqueIds, 100).map((chunk) =>
+			db
+				.select()
+				.from(providerExecutionAttempts)
+				.where(inArray(providerExecutionAttempts.id, chunk)),
+		),
+	);
+	if (lookups.length === 1) return lookups[0];
+	return (await db.batch(lookups)).flat();
 }
 
 /** Private typed preparation; never serialized or supplied as arbitrary request SQL. */

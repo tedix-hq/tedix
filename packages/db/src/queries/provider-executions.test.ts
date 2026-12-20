@@ -95,6 +95,42 @@ describe("immutable provider execution admission", () => {
 		expect(select).toHaveBeenCalledTimes(1);
 	});
 
+	it("uses primary-key seeks within the D1 bind limit for large execution lookups", async () => {
+		using sqlite = createMigratedSqlite();
+		const statements: string[] = [];
+		const db = createDbClient(
+			createD1Facade(sqlite, { onPrepare: (query) => statements.push(query) }),
+		);
+		const ids = Array.from(
+			{ length: 105 },
+			(_, index) => `execution-'${index}`,
+		);
+		const first = ids[0]!;
+		const last = ids.at(-1)!;
+		for (const id of [first, last, "unrequested"]) {
+			await buildProviderExecutionInsertStatement(
+				db,
+				receipt({ id, idempotencyKey: id }),
+			);
+		}
+		statements.length = 0;
+
+		const rows = await getProviderExecutionsByIds(db, [...ids, first]);
+		expect(rows.map((row) => row.id).sort()).toEqual([first, last].sort());
+		expect(statements).toHaveLength(2);
+		for (const statement of statements) {
+			const params = Array.from(statement.matchAll(/\?/g), () => first);
+			const plan = sqlite
+				.prepare(`EXPLAIN QUERY PLAN ${statement}`)
+				.all(...params);
+			expect(plan.map((step) => step.detail)).toEqual([
+				expect.stringMatching(
+					/SEARCH provider_execution_attempts USING INDEX .*\(id=\?\)/,
+				),
+			]);
+		}
+	});
+
 	it("preserves SQLite Param codec values in a compacted admission predicate", async () => {
 		const sqlite = createMigratedSqlite();
 		const db = createDbClient(createD1Facade(sqlite));
