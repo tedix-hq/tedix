@@ -4,8 +4,7 @@ import type { LaneExecutionSettings } from "@tedix/api-contract/schemas/runner-r
 import { localBranchProof } from "./lane-local-branch-proof";
 import { verifyExistingLaneResult } from "./lane-result-ci-recovery";
 import { verifyRepositoryLaneResult } from "./lane-result";
-import { existsSync, readdirSync, statfsSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname } from "node:path";
 import { cachedExecutorBudgets, readExecutorBudgets } from "./lane-budget";
 import type {
 	LocalExecutor,
@@ -28,18 +27,14 @@ import { cachedExecutorPreflight } from "./lane-executor-preflight";
 import type { AgentOpenSession } from "./agent-adapter";
 import { AgentRuntime } from "./agent-runtime";
 import type { ManagedLaneSession } from "./lane-session";
-import {
-	laneAgentExecutable,
-	prepareLaneAgent,
-	type LaneAgent,
-} from "./lane-agent";
+import type { LaneAgent } from "./lane-agent";
 import { devinAvailability, devinModelCatalog } from "./devin-lane-thread";
 import { opencodeModelCatalog } from "./opencode-config";
 import { waitForLaneProcessIdentity } from "./lane-process-recovery";
 import { tedixConfigDir } from "./lane-retention-config";
 import { createRestorePoint } from "./lane-retention-restore";
 import { unpushedLaneCommits } from "./lane-unpushed";
-import { diskUsageYielding, StorageBlocks } from "./storage-blocks";
+import type { StorageBlocks } from "./storage-blocks";
 import { machineAdmission } from "./scheduler-admission";
 import { readRunnerDuties } from "./supervise-runner-records";
 import { inDarkWake } from "./dark-wake";
@@ -51,8 +46,6 @@ import {
 	createLaneInspectionReporter,
 	createLaneStepSender,
 } from "./lane-heartbeat";
-import { readWorkspaceCredentials } from "./credential-store";
-import { fileGatewayCooldown } from "./gateway-cooldown";
 import { prefixLaneBrief } from "./lane";
 import { confirmStoredAccess } from "./login-recovery";
 import { collectDispatcherHealth } from "./dispatcher-health";
@@ -76,12 +69,14 @@ import {
 	pushRetainedLane,
 } from "./lane-landing";
 import { cli } from "./lane-dispatch-calls";
-
-/** When the shared cooldown for this workspace's gateway ends (0: none). */
-function gatewayCooldownUntil(workspace: string | undefined): number {
-	const url = workspace ? readWorkspaceCredentials(workspace)?.mcpUrl : null;
-	return url ? fileGatewayCooldown().read(url) : 0;
-}
+import {
+	directoryBytes,
+	freeDiskBytes,
+	gatewayCooldownUntil,
+	hasRepository,
+	prepareRunnerThread,
+	sourceFolders,
+} from "./runner-deps-helpers";
 
 export interface RunnerDeps {
 	/** Whether the runner's folder is a Git repository it can make checkouts of. */
@@ -222,22 +217,9 @@ export const defaultDeps: RunnerDeps = {
 			machineAdmission().answerPreemption(receipt, paused),
 		canResume: (receipt) => machineAdmission().canResume(receipt),
 	},
-	hasRepository: (folder) =>
-		existsSync(join(folder, ".git")) || existsSync(join(folder, "HEAD")),
+	hasRepository,
 	repository: checkoutRepository,
-	sourceFolders: (env) => {
-		const root = join(tedixConfigDir(env), "runner-repos");
-		try {
-			return readdirSync(root, { withFileTypes: true })
-				.filter((entry) => entry.isDirectory())
-				.map(({ name }) => join(root, name))
-				.filter((folder) => existsSync(join(folder, ".git")))
-				.sort();
-		} catch (error) {
-			if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
-			throw error;
-		}
-	},
+	sourceFolders,
 	runners: readRunnerDuties,
 	health: collectDispatcherHealth,
 	cli,
@@ -330,30 +312,7 @@ export const defaultDeps: RunnerDeps = {
 	budgets: cachedExecutorBudgets((policy, env) =>
 		readExecutorBudgets(policy, env, undefined, defaultDeps.t3Probe),
 	),
-	thread: (cwd, executor, model, resume, env, settings, wait, agentSetup) => {
-		const binary = laneAgentExecutable(executor);
-		if (binary)
-			return prepareLaneAgent(
-				executor,
-				cwd,
-				agentSetup?.executable ?? binary,
-				model,
-				resume,
-				env,
-				settings,
-				{ wait, setupTimeoutMs: agentSetup?.timeoutMs },
-			);
-		const launch = agentTraits(executor).launch;
-		if (!launch)
-			throw new Error(`No native session preparation for ${executor}`);
-		return launch.openThread({
-			cwd,
-			model,
-			resume,
-			executable: agentSetup?.executable,
-			timeoutMs: agentSetup?.timeoutMs,
-		});
-	},
+	thread: prepareRunnerThread,
 	launch: runSessionProcess,
 	writeLaneCredential: writeLaneExternalAgentCredential,
 	waitForIdentity: waitForLaneProcessIdentity,
@@ -373,12 +332,8 @@ export const defaultDeps: RunnerDeps = {
 				),
 			stopped,
 		),
-	directoryBytes: async (path, seen) =>
-		(await diskUsageYielding(path, seen)).bytes,
-	freeDiskBytes: (path) => {
-		const stats = statfsSync(path);
-		return Number(stats.bavail) * Number(stats.bsize);
-	},
+	directoryBytes,
+	freeDiskBytes,
 	provision: (source, destination, log) =>
 		provisionLaneWorktree(source, destination, log),
 	refreshRetainedCheckout: refreshRetainedLaneWorktree,
