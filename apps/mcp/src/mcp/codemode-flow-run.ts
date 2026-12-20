@@ -1,9 +1,4 @@
 import { type ToolJsonSchema } from "@tedix/api-contract/schemas/tools";
-import {
-	FlowWatchInputSchema,
-	WATCH_CHECK_CALLABLES,
-	normalizeFlowWatchInput,
-} from "@tedix/api-contract/schemas/flow-watch";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { recordFrom } from "./codemode-ui-normalize";
 import { jsonSchemaToInputSchema } from "./utils/schema";
@@ -13,6 +8,12 @@ import {
 	type FlowToolDefinitions,
 } from "./codemode-flow-context";
 import { type FlowAuthoring } from "./codemode-flow-authoring";
+import {
+	formatRunStatus,
+	parseWatchInput,
+	requireRunId,
+	workspaceContextFrom,
+} from "./codemode-flow-run-helpers";
 import {
 	SKILL_WORKFLOW_SURFACES,
 	WATCH_CANCEL_TOOL,
@@ -35,40 +36,6 @@ export function buildFlowRunTools(
 		resolveRunTool,
 	} = ctx;
 	const { recordDraft, resolveSavedFlow } = authoring;
-
-	const workspaceContextFrom = (value: unknown) => {
-		if (value === undefined) return [];
-		if (!Array.isArray(value) || value.length > 32) {
-			throw new Error(
-				"flow.run workspaceContext must be an array of at most 32 references",
-			);
-		}
-		return value.map((raw, index) => {
-			const ref = recordFrom(raw);
-			const kind = ref?.kind;
-			const uri = typeof ref?.uri === "string" ? ref.uri.trim() : "";
-			if (
-				!ref ||
-				!(
-					["file", "resource", "output", "link", "structured"] as unknown[]
-				).includes(kind) ||
-				!uri ||
-				uri.length > 2_000
-			) {
-				throw new Error(`flow.run workspaceContext[${index}] is invalid`);
-			}
-			return {
-				kind,
-				uri,
-				...(typeof ref.revision === "string" && ref.revision.trim()
-					? { revision: ref.revision.trim().slice(0, 300) }
-					: {}),
-				...(typeof ref.label === "string" && ref.label.trim()
-					? { label: ref.label.trim().slice(0, 200) }
-					: {}),
-			};
-		});
-	};
 
 	/**
 	 * After a flow-ephemeral draft completes PROMOTION_RUN_THRESHOLD times,
@@ -284,8 +251,7 @@ export function buildFlowRunTools(
 				"Compact lifecycle poll for a flow run: { status, output, error, durationMs, skillId, skillRevision, workItemId }. Terminal: completed | failed | canceled.",
 			execute: async (rawInput: unknown) => {
 				const input = recordFrom(rawInput) ?? {};
-				const runId = typeof input.runId === "string" ? input.runId : "";
-				if (!runId) throw new Error("flow.status requires `runId`");
+				const runId = requireRunId("flow.status", input);
 				const target = resolveRunTool(
 					input,
 					SKILL_WORKFLOW_SURFACES.status.tediTool,
@@ -294,30 +260,8 @@ export function buildFlowRunTools(
 					await call(target.namespace, target.tool, { runId }),
 				);
 				const promotion = await promotionProposal(input, row);
-				// Same bounded projection the CLI uses: the run's own `result`
-				// field must never eat the envelope, and a poll must stay small
-				// by construction.
 				return {
-					status:
-						typeof row?.status === "string"
-							? row.status
-							: typeof row?.state === "string"
-								? row.state
-								: null,
-					skillId: typeof row?.skillId === "string" ? row.skillId : null,
-					skillRevision:
-						typeof row?.skillRevision === "number" ? row.skillRevision : null,
-					workItemId:
-						typeof row?.workItemId === "string" ? row.workItemId : null,
-					output: row ? (row.result ?? row.output ?? null) : null,
-					error: row ? (row.error ?? null) : null,
-					durationMs:
-						typeof row?.durationMs === "number"
-							? row.durationMs
-							: typeof row?.elapsedMs === "number"
-								? row.elapsedMs
-								: null,
-
+					...formatRunStatus(row),
 					...(promotion ? { promotion } : {}),
 				};
 			},
@@ -327,8 +271,7 @@ export function buildFlowRunTools(
 				"Full evidence view of a flow run (steps, receipts, artifacts, warnings). Use on FAILURE, not per poll — it is deliberately heavy.",
 			execute: async (rawInput: unknown) => {
 				const input = recordFrom(rawInput) ?? {};
-				const runId = typeof input.runId === "string" ? input.runId : "";
-				if (!runId) throw new Error("flow.inspect requires `runId`");
+				const runId = requireRunId("flow.inspect", input);
 				const tool = SKILL_WORKFLOW_SURFACES.inspect.tediTool;
 				const tediNs =
 					!input.tediSlug && namespaceGroups.get("skills")?.fns[tool]
@@ -343,23 +286,12 @@ export function buildFlowRunTools(
 			execute: async (rawInput: unknown) => {
 				const input = recordFrom(rawInput) ?? {};
 				const { tediSlug: _tediSlug, reason, ...watchInput } = input;
-				const callable = recordFrom(watchInput.check)?.callable;
-				if (!(WATCH_CHECK_CALLABLES as readonly unknown[]).includes(callable))
-					throw new Error(
-						`flow.watch cannot run ${JSON.stringify(callable ?? null)}: the supported checks are ${WATCH_CHECK_CALLABLES.map((name) => `${name} (args { workItemId })`).join(", ")}`,
-					);
-				const parsed = FlowWatchInputSchema.safeParse(watchInput);
-				if (!parsed.success)
-					throw new Error(
-						`flow.watch input invalid: ${parsed.error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`).join("; ")}`,
-					);
-				// Same caps the server enforces, reported before anything starts.
-				normalizeFlowWatchInput(parsed.data, new Date());
+				const watch = parseWatchInput(watchInput);
 				const tediNs = resolveTediNamespace(input, WATCH_START_TOOL);
 				assertAuthorized(tediNs, WATCH_START_TOOL);
 				const started = recordFrom(
 					await call(tediNs, WATCH_START_TOOL, {
-						watch: parsed.data,
+						watch,
 						...(typeof reason === "string" && reason.trim()
 							? { reason: reason.trim().slice(0, 500) }
 							: {}),
@@ -380,8 +312,7 @@ export function buildFlowRunTools(
 				"Stop a flow run (a watch or a flow.run job) through cancel_skill_workflow.",
 			execute: async (rawInput: unknown) => {
 				const input = recordFrom(rawInput) ?? {};
-				const runId = typeof input.runId === "string" ? input.runId : "";
-				if (!runId) throw new Error("flow.cancel requires `runId`");
+				const runId = requireRunId("flow.cancel", input);
 				const target = resolveRunTool(input, WATCH_CANCEL_TOOL);
 				assertAuthorized(target.namespace, target.tool);
 				return call(target.namespace, target.tool, {
