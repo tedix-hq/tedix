@@ -5,6 +5,11 @@ import {
 } from "./interaction-event-auth";
 import { INTERACTION_REPLY_EVENT } from "./interaction-event-definition";
 import {
+	matchesInteractionTarget,
+	matchesReplySubscription,
+	subscriptionId,
+} from "./interaction-event-subscription-helpers";
+import {
 	INTERACTION_EVENT_UUID,
 	interactionEventTarget,
 } from "./interaction-event-target";
@@ -77,10 +82,7 @@ export class InteractionEventSubscriptions {
 				"This event does not accept a replay cursor",
 			);
 		const target = interactionEventTarget(params.arguments);
-		if (
-			target.organizationId !== credential.organizationId ||
-			target.requestId !== credential.requestId
-		)
+		if (!matchesInteractionTarget(target, credential))
 			throw InteractionEventError.invalidParams("Interaction filter mismatch");
 		const callback = webhookDeliveryTarget(params.delivery, true);
 		const url = new URL(callback.url);
@@ -209,10 +211,7 @@ export class InteractionEventSubscriptions {
 		if (input.params.name !== INTERACTION_REPLY_EVENT)
 			throw InteractionEventError.unknownEvent();
 		const target = interactionEventTarget(input.params.arguments);
-		if (
-			target.organizationId !== input.credential.organizationId ||
-			target.requestId !== input.credential.requestId
-		)
+		if (!matchesInteractionTarget(target, input.credential))
 			throw InteractionEventError.invalidParams("Interaction filter mismatch");
 		const url = new URL(
 			webhookDeliveryTarget(input.params.delivery, false).url,
@@ -240,8 +239,7 @@ export class InteractionEventSubscriptions {
 			sub &&
 			(sub.owner !== authority.owner ||
 				sub.mcpUrl !== input.credential.mcpUrl ||
-				sub.organizationId !== input.credential.organizationId ||
-				sub.requestId !== input.credential.requestId)
+				!matchesInteractionTarget(sub, input.credential))
 		)
 			throw new InteractionEventError(
 				-32024,
@@ -272,9 +270,7 @@ export class InteractionEventSubscriptions {
 			});
 			const additions = [...subscriptions.values()].filter(
 				(sub) =>
-					sub.expiresAt > Date.now() &&
-					sub.organizationId === event.organizationId &&
-					sub.requestId === event.requestId &&
+					matchesReplySubscription(sub, event, Date.now()) &&
 					!pending.has(`reply:${sub.id}:${event.responseId}`),
 			);
 			if (pending.size + additions.length > MAX_PENDING)
@@ -426,21 +422,4 @@ export class InteractionEventSubscriptions {
 		if (current === null || current > at)
 			await storage.setAlarm(Math.max(Date.now() + 1, at));
 	}
-}
-
-async function subscriptionId(
-	credential: InteractionEventCredential,
-	owner: string,
-	url: string,
-): Promise<string> {
-	return `sub_${credential.organizationId}_${credential.requestId}_${await digest(JSON.stringify([owner, credential.mcpUrl, credential.organizationId, credential.requestId, url, INTERACTION_REPLY_EVENT]))}`;
-}
-
-async function digest(value: string): Promise<string> {
-	return Array.from(
-		new Uint8Array(
-			await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)),
-		),
-		(b) => b.toString(16).padStart(2, "0"),
-	).join("");
 }

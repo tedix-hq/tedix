@@ -147,7 +147,10 @@ describe("exact Interaction reply webhook lifecycle", () => {
 	});
 	it("delivers matching saved IDs only, rechecks access, deduplicates", async () => {
 		const f = fixture();
-		await f.events.subscribe({ credential, params });
+		const { id } = await f.events.subscribe({ credential, params });
+		expect(id).toBe(
+			`sub_${ORG}_${REQUEST}_979fb0a285dd688ef58bcd7665ed1178e9dbb1c087c901f0670ba79b57708119`,
+		);
 		expect(
 			await f.events.publish({ ...publication, organizationId: RESPONSE }),
 		).toBe(0);
