@@ -3,17 +3,12 @@ import type {
 	EntrustmentScope,
 } from "@tedix/api-contract/schemas/earned-delegation";
 import type { TediCareerStage } from "@tedix/api-contract/schemas/tedi-career-stage";
-import { and, desc, eq, isNull, lt, or } from "drizzle-orm";
+import { and, desc, eq, lt, or } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import {
 	promotionDecisionObservations,
 	promotionDecisions,
-	tediEntrustmentGrants,
 } from "../../schema/earned-delegation-authority";
-import {
-	entrustableActivities,
-	tediRoleAssignments,
-} from "../../schema/earned-delegation-roles";
 import {
 	assertScopeWithinActivity,
 	CAREER_POLICY,
@@ -27,6 +22,10 @@ import {
 	hashSnapshot,
 	requireScopedTedi,
 } from "./authority-policy";
+import {
+	findMatchingPromotionProposal,
+	readPromotionProposalAuthority,
+} from "./promotion-proposal-readers";
 import { loadPromotionReadiness } from "./promotion-readiness-store";
 
 export type PromotionDecisionStatus =
@@ -125,69 +124,13 @@ export async function createPromotionProposal(
 			"expired",
 			"Proposal expiry must be in the future",
 		);
-	const retried = await db
-		.select()
-		.from(promotionDecisions)
-		.where(
-			and(
-				eq(promotionDecisions.organizationId, input.organizationId),
-				eq(promotionDecisions.clientProposalId, input.clientProposalId),
-			),
-		)
-		.limit(1);
-	if (retried[0]) {
-		if (retried[0].inputHash !== inputHash) {
-			throw new EarnedDelegationError(
-				"conflict",
-				"Proposal idempotency key was reused with different authority",
-			);
-		}
-		return retried[0];
-	}
+	const retried = await findMatchingPromotionProposal(db, input, inputHash);
+	if (retried) return retried;
 	await requireScopedTedi(db, input.organizationId, input.tediId);
-	const roles = await db
-		.select()
-		.from(tediRoleAssignments)
-		.where(
-			and(
-				eq(tediRoleAssignments.organizationId, input.organizationId),
-				eq(tediRoleAssignments.tediId, input.tediId),
-				eq(tediRoleAssignments.status, "active"),
-			),
-		)
-		.limit(1);
-	const role = roles[0] ?? null;
-	let activity: typeof entrustableActivities.$inferSelect | null = null;
-	let grant: typeof tediEntrustmentGrants.$inferSelect | null = null;
-	if (input.activityId) {
-		const activities = await db
-			.select()
-			.from(entrustableActivities)
-			.where(
-				and(
-					eq(entrustableActivities.id, input.activityId),
-					eq(entrustableActivities.status, "active"),
-					or(
-						eq(entrustableActivities.organizationId, input.organizationId),
-						isNull(entrustableActivities.organizationId),
-					),
-				),
-			)
-			.limit(1);
-		activity = activities[0] ?? null;
-		const grants = await db
-			.select()
-			.from(tediEntrustmentGrants)
-			.where(
-				and(
-					eq(tediEntrustmentGrants.organizationId, input.organizationId),
-					eq(tediEntrustmentGrants.tediId, input.tediId),
-					eq(tediEntrustmentGrants.activityId, input.activityId),
-				),
-			)
-			.limit(1);
-		grant = grants[0] ?? null;
-	}
+	const { role, activity, grant } = await readPromotionProposalAuthority(
+		db,
+		input,
+	);
 
 	let fromCareerStage: TediCareerStage | null = null;
 	let toCareerStage: TediCareerStage | null = null;
@@ -402,24 +345,13 @@ export async function createPromotionProposal(
 			await insertDecision;
 		}
 	} catch (error) {
-		const conflicting = await db
-			.select()
-			.from(promotionDecisions)
-			.where(
-				and(
-					eq(promotionDecisions.organizationId, input.organizationId),
-					eq(promotionDecisions.clientProposalId, input.clientProposalId),
-				),
-			)
-			.limit(1);
-		if (!conflicting[0]) throw error;
-		if (conflicting[0].inputHash !== inputHash) {
-			throw new EarnedDelegationError(
-				"conflict",
-				"Proposal idempotency key was reused with different authority",
-			);
-		}
-		return conflicting[0];
+		const conflicting = await findMatchingPromotionProposal(
+			db,
+			input,
+			inputHash,
+		);
+		if (!conflicting) throw error;
+		return conflicting;
 	}
 	const created = await db
 		.select()
