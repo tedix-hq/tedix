@@ -244,10 +244,20 @@ for (const store of ["d1", "postgres"] as const)
 				CASE WHEN i % 4 = 0 THEN 0.125 ELSE NULL END, i % 4 = 0
 			FROM seq
 		`);
-			const report = await readProviderKeyLedger(db, {
-				...east,
-				since: providerKeySpendMonthStart(new Date(AT)),
-			});
+			const until = "2026-12-20T00:00:00.000Z";
+			await db.insert(coreTable(db, tediCallCosts)).values(
+				cost("at-window-end", {
+					gatewayId: "provider-key-attempt",
+					source: "key/aws-bedrock:runner",
+					snapshotAt: until,
+					sessionCount: 1,
+				}),
+			);
+			const report = await readProviderKeyLedger(
+				db,
+				{ ...east, since: providerKeySpendMonthStart(new Date(AT)) },
+				{ until, deadline: Date.now() + 9_000 },
+			);
 			expect(report.usage.reduce((total, row) => total + row.calls, 0)).toBe(
 				15002,
 			);

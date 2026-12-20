@@ -109,13 +109,24 @@ export function providerKeySpendAttribution(
 	};
 }
 
-function keyCallsWhere(
+function ledgerWindowWhere(
 	cost: ReturnType<typeof coreTable<typeof schemaTediCallCosts>>,
+	params: ProviderKeySpendParams,
+	until?: string,
+) {
+	return and(
+		eq(cost.orgId, params.organizationId),
+		gte(cost.snapshotAt, params.since),
+		until === undefined ? undefined : lt(cost.snapshotAt, until),
+		eq(cost.provider, params.provider),
+	);
+}
+
+function keyExecutionWhere(
 	execution: ReturnType<
 		typeof coreTable<typeof schemaProviderExecutionAttempts>
 	>,
 	params: ProviderKeySpendParams,
-	since: string | null,
 ) {
 	const instance = params.keyInstance;
 	const historical = and(
@@ -137,9 +148,6 @@ function keyCallsWhere(
 			: undefined,
 	);
 	return and(
-		eq(cost.orgId, params.organizationId),
-		since ? gte(cost.snapshotAt, since) : undefined,
-		eq(cost.provider, params.provider),
 		eq(execution.organizationId, params.organizationId),
 		eq(execution.provider, params.provider),
 		eq(execution.settlementMode, "external"),
@@ -175,23 +183,18 @@ function directCallsWhere(
 					eq(cost.deployment, instance.region),
 				)
 			: undefined;
-	return and(
-		eq(cost.orgId, params.organizationId),
-		gte(cost.snapshotAt, params.since),
-		eq(cost.provider, params.provider),
-		or(
-			ownCall(OWN_KEY_ATTEMPT_GATEWAY_ID, "runner"),
-			ownCall(PROVIDER_TEST_GATEWAY_ID, "test"),
-			ownCall(PROVIDER_VOICE_GATEWAY_ID, "voice"),
-			ownCall(OWN_KEY_SKILL_GATEWAY_ID, "skill"),
-			and(
-				eq(cost.gatewayId, PROVIDER_DOCUMENT_GATEWAY_ID),
-				instance
-					? like(cost.source, `${instance.id}:document:%`)
-					: like(cost.model, `${params.gatewayProviderId}/%`),
-			),
-			bedrockMeter,
+	return or(
+		ownCall(OWN_KEY_ATTEMPT_GATEWAY_ID, "runner"),
+		ownCall(PROVIDER_TEST_GATEWAY_ID, "test"),
+		ownCall(PROVIDER_VOICE_GATEWAY_ID, "voice"),
+		ownCall(OWN_KEY_SKILL_GATEWAY_ID, "skill"),
+		and(
+			eq(cost.gatewayId, PROVIDER_DOCUMENT_GATEWAY_ID),
+			instance
+				? like(cost.source, `${instance.id}:document:%`)
+				: like(cost.model, `${params.gatewayProviderId}/%`),
 		),
+		bedrockMeter,
 	);
 }
 
@@ -204,11 +207,13 @@ export type ProviderKeyUsageRow = {
 	tokens: number;
 };
 
+const LEDGER_PASS_MS = 7 * 86_400_000;
+
 /** Read totals, missing prices and call status using the same two attribution predicates. */
 export async function readProviderKeyLedger(
 	db: DbClient,
 	params: ProviderKeySpendParams,
-	budgetMs?: number,
+	window?: { until: string; deadline: number },
 ) {
 	const cost = coreTable(db, schemaTediCallCosts);
 	const execution = coreTable(db, schemaProviderExecutionAttempts);
@@ -238,20 +243,57 @@ export async function readProviderKeyLedger(
 			"usage_error_at",
 		),
 	});
-	const query = db
-		.select(projection(sql`1`))
-		.from(cost)
-		.innerJoin(execution, eq(execution.id, cost.executionId))
-		.where(keyCallsWhere(cost, execution, params, params.since))
-		.groupBy(day, cost.model)
-		.unionAll(
-			db
-				.select(projection(sql`${cost.sessionCount}`))
-				.from(cost)
-				.where(directCallsWhere(cost, params))
-				.groupBy(day, cost.model),
+	// Only probe execution IDs found in the indexed ledger range. The scalar
+	// lookup keeps Postgres from building a hash over execution history.
+	const keyExecution = db
+		.select({ id: execution.id })
+		.from(execution)
+		.where(
+			and(
+				eq(execution.id, cost.executionId),
+				keyExecutionWhere(execution, params),
+			),
 		);
-	const rows = await withinStatementBudget(db, query, budgetMs);
+	const readPass = (since: string, until?: string, budgetMs?: number) => {
+		const range = ledgerWindowWhere(cost, { ...params, since }, until);
+		const query = db
+			.select(projection(sql`1`))
+			.from(cost)
+			.where(and(range, eq(cost.executionId, sql`(${keyExecution})`)))
+			.groupBy(day, cost.model)
+			.unionAll(
+				db
+					.select(projection(sql`${cost.sessionCount}`))
+					.from(cost)
+					.where(and(range, directCallsWhere(cost, params)))
+					.groupBy(day, cost.model),
+			);
+		return withinStatementBudget(db, query, budgetMs, { noJit: true });
+	};
+
+	const rows = [];
+	if (window) {
+		const end = Date.parse(window.until);
+		for (let from = Date.parse(params.since); from < end;) {
+			const to = Math.min(end, from + LEDGER_PASS_MS);
+			const remaining = window.deadline - Date.now();
+			if (remaining <= 0)
+				throw new DOMException(
+					"Provider key spend deadline expired",
+					"TimeoutError",
+				);
+			rows.push(
+				...(await readPass(
+					new Date(from).toISOString(),
+					new Date(to).toISOString(),
+					remaining,
+				)),
+			);
+			from = to;
+		}
+	} else {
+		rows.push(...(await readPass(params.since)));
+	}
 	const merged = new Map<string, ProviderKeyUsageRow>();
 	let lastSuccessAt: string | null = null;
 	let lastErrorAt: string | null = null;
@@ -328,14 +370,21 @@ export async function sumProviderKeySpend(
 		})
 		.from(cost)
 		.innerJoin(execution, eq(execution.id, cost.executionId))
-		.where(keyCallsWhere(cost, execution, params, params.since));
+		.where(
+			and(
+				ledgerWindowWhere(cost, params),
+				keyExecutionWhere(execution, params),
+			),
+		);
 	const [direct] = await db
 		.select({
 			costUsd: sql<number | string | null>`SUM(${cost.estimatedCostUsd})`,
 			calls: sql<number | string | null>`SUM(${cost.sessionCount})`,
 		})
 		.from(cost)
-		.where(directCallsWhere(cost, params));
+		.where(
+			and(ledgerWindowWhere(cost, params), directCallsWhere(cost, params)),
+		);
 	return {
 		costUsd:
 			(Number(row?.costUsd ?? 0) || 0) + (Number(direct?.costUsd ?? 0) || 0),

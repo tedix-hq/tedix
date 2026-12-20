@@ -172,7 +172,7 @@ export async function readProviderKeySpendReport(
 					readProviderKeyLedger(
 						db,
 						{ organizationId, ...attribution, since },
-						deadline - Date.now(),
+						{ until: asOf, deadline },
 					),
 				);
 				if (ledger) providers.push(summarizeKey(providerId, ledger));

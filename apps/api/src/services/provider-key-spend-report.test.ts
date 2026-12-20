@@ -89,6 +89,11 @@ it("returns finished sections before the MCP deadline and resumes the missing ru
 		});
 
 		const asOf = "2026-12-18T12:00:00.000Z";
+		expect(readProviderKeyLedger).toHaveBeenCalledWith(
+			db,
+			expect.objectContaining({ since: "2026-12-01T00:00:00.000Z" }),
+			{ until: asOf, deadline: Date.parse(asOf) + 9_000 },
+		);
 		vi.setSystemTime(new Date(asOf));
 		const runnerPending = readProviderKeySpendReport(
 			db,
