@@ -217,9 +217,9 @@ export function pickRoute(input: {
 		};
 	};
 	/**
-	 * Among routes within the success margin of the best, use subscription
-	 * allowance within its forecast pace, then credits. Replaces configured
-	 * order, allowance draws and share limits.
+	 * Among routes within the success margin of the best, honor funded pools
+	 * ordered before spare subscription allowance, then use allowance tiers.
+	 * Replaces allowance draws and share limits.
 	 */
 	allowancePacing?: boolean;
 	/** Hard Work, which a model's own allowance window is kept for. */

@@ -1236,8 +1236,10 @@ Allowance above the minimum can be released in the last `paceTaperHours`
 forecast for today plus the measured use of one Attempt on that route still
 fits today's share. A model's own window, such as `Weekly · Fable`, limits
 only that model, and the plan's shared window still applies. Among routes
-within five percentage points of the best expected success, Clef picks in
-this order:
+within five percentage points of the best expected success, Clef uses the
+first provider credit pool that covers the run if the runner lists it before
+the first subscription with spare allowance. Otherwise, Clef picks in this
+order:
 
 1. Subscription allowance that would otherwise expire unused at reset.
 2. Subscription allowance whose forecast fits today's share. A route with its

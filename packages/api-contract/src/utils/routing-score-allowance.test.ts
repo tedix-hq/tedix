@@ -126,6 +126,24 @@ function choose(
 }
 
 describe("allowance pacing", () => {
+	it("honors the runner menu order between funded pools and spare subscriptions", () => {
+		const funded = withPool(bedrock);
+		const plan = { ...opus, model: "codex/gpt-6.2-sol" };
+		const score = choose([funded, plan]);
+		expect(score.chosen).toBe(bedrock.key);
+		expect(score.summary).toContain(
+			"runner policy lists this funded credit pool",
+		);
+		expect(score.subscriptionHeadroomSkipped).toBeUndefined();
+		expect(choose([plan, funded]).chosen).toBe(plan.key);
+		expect(choose([withPool(bedrock, 99.5), plan]).chosen).toBe(plan.key);
+		expect(
+			choose([funded, plan], {
+				outcomes: [outcome(bedrock, 20), outcome(plan, 36)],
+			}).chosen,
+		).toBe(plan.key);
+	});
+
 	it("cannot revive an organization-disabled route through a local default", () => {
 		const route = { tool: "t3", model: null, effort: null };
 		expect(

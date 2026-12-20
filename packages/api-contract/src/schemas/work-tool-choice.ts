@@ -111,7 +111,7 @@ export const ChooseWorkToolInputSchema = z.strictObject({
 		.boolean()
 		.optional()
 		.describe(
-			"Among comparable routes, use subscription allowance within its forecast daily pace first, then credits, instead of configured order or share limits.",
+			"Among comparable routes, honor funded credit pools listed before spare subscription allowance, then rank by allowance pace instead of share limits.",
 		),
 	stepUp: z
 		.boolean()

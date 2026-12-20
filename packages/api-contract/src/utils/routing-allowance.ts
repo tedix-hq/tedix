@@ -186,9 +186,11 @@ function describeAllowance(candidate: AllowanceCandidate, hard: boolean) {
 const minutes = (ms: number) => `${Math.max(1, Math.round(ms / 60_000))} min`;
 
 /**
- * Among routes within the success margin of the best, take the lowest
- * allowance tier. Subscription routes then prefer a model's own window when
- * the Work fits it and the most slack in today's share; credit routes prefer
+ * Among routes within the success margin of the best, honor a spendable
+ * provider pool offered before the first subscription with spare allowance.
+ * Otherwise take the lowest allowance tier. Subscription routes then prefer
+ * a model's own window when the Work fits it and the most slack in today's
+ * share; credit routes prefer
  * the lowest cost per landed Work, and the fastest measured run among those
  * within `COST_TIE_SHARE` of it.
  */
@@ -209,10 +211,28 @@ export function allowancePick(
 	const comparable = candidates.filter(
 		({ choice }) => choice.expectedSuccess >= floor,
 	);
-	const tier = Math.min(...comparable.map(allowanceTier));
-	const pool = comparable.filter(
-		(candidate) => allowanceTier(candidate) === tier,
-	);
+	const spare = ({ allowance }: AllowanceCandidate) =>
+		subscriptionTier(allowance) <= 1;
+	const firstSpare = comparable.findIndex(spare);
+	const policyCredit =
+		firstSpare > 0
+			? comparable.slice(0, firstSpare).find((candidate) => {
+					const { creditPool, expectedCostUsd } = candidate.choice;
+					return (
+						!candidate.allowance?.subscription &&
+						creditPool?.constraint === "available" &&
+						creditPool.remainingUsd !== null &&
+						expectedCostUsd !== null &&
+						creditPool.remainingUsd >= expectedCostUsd
+					);
+				})
+			: undefined;
+	const tier = policyCredit
+		? allowanceTier(policyCredit)
+		: Math.min(...comparable.map(allowanceTier));
+	const pool = policyCredit
+		? [policyCredit]
+		: comparable.filter((candidate) => allowanceTier(candidate) === tier);
 	const cheapest = Math.min(...pool.map(costPerLanded));
 	const pick =
 		tier <= 1
@@ -249,8 +269,6 @@ export function allowancePick(
 				? ` Measured runs take about ${minutes(duration)}, faster than a cheaper comparable route within ${percent(COST_TIE_SHARE)} of its cost.`
 				: ` Measured runs take about ${minutes(duration)}.`
 			: "";
-	const spare = ({ allowance }: AllowanceCandidate) =>
-		subscriptionTier(allowance) <= 1;
 	const headroomWindows = (list: readonly AllowanceCandidate[]) => [
 		...new Set(
 			list.flatMap(({ choice, allowance }) =>
@@ -263,11 +281,11 @@ export function allowancePick(
 		),
 	];
 	const onSubscription = pick.allowance?.subscription === true;
-	// Headroom on a comparable route was avoidable credit spend; headroom only
-	// on routes below the success margin was not.
-	const skipped = onSubscription
-		? []
-		: headroomWindows(comparable.filter(spare));
+	// An explicitly higher-ranked pool is an intentional use of credits.
+	const skipped =
+		onSubscription || policyCredit
+			? []
+			: headroomWindows(comparable.filter(spare));
 	const belowMargin = onSubscription
 		? []
 		: headroomWindows(
@@ -296,10 +314,13 @@ export function allowancePick(
 			? ""
 			: ` This runner reports ${pick.runnerLoad} running or waiting.`;
 	const verified = pick.choice.verifiedSuccesses;
+	const reason = policyCredit
+		? "runner policy lists this funded credit pool before comparable subscription allowance with headroom"
+		: TIER_REASON[tier];
 	return {
 		chosen: pick.choice.key,
 		summary:
-			`Allowance pacing chose ${routeLabel(pick.choice)}: ${TIER_REASON[tier]}${fit}${detail}.` +
+			`Allowance pacing chose ${routeLabel(pick.choice)}: ${reason}${fit}${detail}.` +
 			` ${percent(pick.choice.expectedSuccess)} expected success${verified ? `, with ${verified} verified ${verified === 1 ? "success" : "successes"} on this route` : ""}.` +
 			(price === null ? "" : ` About $${price.toPrecision(3)} per run.`) +
 			speed +
