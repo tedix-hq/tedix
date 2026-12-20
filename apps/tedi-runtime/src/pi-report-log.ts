@@ -4,6 +4,9 @@ import { createTelemetryWriter } from "@tedix/worker-kit/telemetry";
 import { logTediRuntimeFailure } from "./runtime-failure-log";
 
 const writePiReport = createTelemetryWriter("tedi.pi.report");
+const writeFinalReportFailure = createTelemetryWriter(
+	"tedi.pi.final_report_failed",
+);
 
 /** Keep only the database error code, including when Drizzle wraps the error. */
 function postgresSqlState(error: unknown): string | undefined {
@@ -53,7 +56,16 @@ export function logTediFinalReportFailure(
 	submissionStatus: string,
 	error: unknown,
 ): void {
-	logTediRuntimeFailure("tedi.pi.final_report_failed", error, "error", {
-		submissionStatus,
+	writeFinalReportFailure(() => {
+		const sqlState = postgresSqlState(error);
+		return logTediRuntimeFailure(
+			"tedi.pi.final_report_failed",
+			error,
+			"error",
+			{
+				submissionStatus,
+				...(sqlState !== undefined ? { sqlState } : {}),
+			},
+		);
 	});
 }

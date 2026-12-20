@@ -101,7 +101,7 @@ export function logTediRuntimeFailure(
 		| { parserCode: (typeof POSTAL_ERROR_CODES)[number] | "unknown" }
 		| { errorName: string; stage: ConversationTurnStage }
 		| { task: ParentMaintenanceTask; operationId: string }
-		| { submissionStatus: string }
+		| { submissionStatus: string; sqlState?: string }
 		| {
 				stage: "approval_lookup" | "replay_authorization";
 				executionId: string;
@@ -110,7 +110,8 @@ export function logTediRuntimeFailure(
 ): void {
 	const retryable =
 		event === "tedi.runtime.websocket_error" ? retryableFlag(error) : undefined;
-	const classes = runtimeFailureClasses(error);
+	const finalReport = event === "tedi.pi.final_report_failed";
+	const classes = runtimeFailureClasses(error, { includeText: finalReport });
 	return console[level]({
 		component: "tedi-runtime",
 		event,
@@ -118,6 +119,9 @@ export function logTediRuntimeFailure(
 		...(retryable !== undefined ? { retryable } : {}),
 		exception: exceptionTopology(error),
 		...classes,
+		...(finalReport && classes.messageClass
+			? { errorMessage: classes.messageClass.join("; ") }
+			: {}),
 		...(event === "tedi.runtime.agent_error"
 			? {
 					errorName: runtimeFailureName(error),

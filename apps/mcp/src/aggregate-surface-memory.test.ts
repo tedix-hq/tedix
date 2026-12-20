@@ -57,7 +57,6 @@ import {
 } from "./aggregate-discovery-shard-storage";
 import { DiscoveryShardRebuildEntrypoint } from "./discovery-shard-rebuild";
 import { hashAggregateCacheKey } from "./lib/cache-key-hash";
-import { CACHE_TIER_BUDGET_MS } from "./lib/step-budget";
 
 type StoredResponse = { body: ArrayBuffer; headers: [string, string][] };
 
@@ -257,7 +256,8 @@ describe("aggregate snapshot memory", () => {
 		fakeTimeouts();
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		const error = vi.spyOn(console, "error").mockImplementation(() => {});
-		r2.bucket.head.mockImplementationOnce(() => new Promise(() => {}));
+		const lateHead = Promise.withResolvers<null>();
+		r2.bucket.head.mockReturnValueOnce(lateHead.promise);
 		const snapshot = {
 			body: () => new Response("{}").body!,
 			length: 2,
@@ -270,7 +270,7 @@ describe("aggregate snapshot memory", () => {
 			});
 
 		const pendingWrite = write();
-		await vi.advanceTimersByTimeAsync(CACHE_TIER_BUDGET_MS);
+		await vi.advanceTimersByTimeAsync(500);
 		await pendingWrite;
 
 		expect(r2.bucket.put).not.toHaveBeenCalled();
@@ -278,9 +278,14 @@ describe("aggregate snapshot memory", () => {
 			expect.objectContaining({
 				event: "step_budget.exceeded",
 				step: "aggregate_r2_head",
+				budgetMs: 500,
 			}),
 		);
 		expect(error).not.toHaveBeenCalled();
+
+		lateHead.resolve(null);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(r2.bucket.put).not.toHaveBeenCalled();
 
 		const second = write();
 		await vi.advanceTimersByTimeAsync(0);

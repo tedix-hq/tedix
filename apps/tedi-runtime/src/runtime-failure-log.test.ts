@@ -92,7 +92,34 @@ try {
 	assert.equal(finalReport.event, "tedi.pi.final_report_failed");
 	assert.equal(finalReport.submissionStatus, "failed");
 	assert.ok(finalReport.exception);
+	assert.equal(finalReport.errorMessage, undefined);
 	assert.ok(!JSON.stringify(finalReport).includes(privateText));
+
+	logTediFinalReportFailure(
+		"failed",
+		`Network connection lost: ${privateText}`,
+	);
+	const textReport = errors.pop()?.[0] as Record<string, unknown>;
+	assert.equal(textReport.errorMessage, "Network connection lost");
+	assert.ok(!JSON.stringify(textReport).includes(privateText));
+
+	logTediFinalReportFailure(
+		"failed",
+		new Error(privateText, {
+			cause: Object.assign(new TypeError(`no such column: ${privateText}`), {
+				code: "42703",
+				detail: privateText,
+			}),
+		}),
+	);
+	const wrappedReport = errors.pop()?.[0] as Record<string, unknown>;
+	assert.equal(wrappedReport.errorMessage, "no such column");
+	assert.equal(wrappedReport.sqlState, "42703");
+	assert.deepEqual(wrappedReport.exception, {
+		type: "Error",
+		cause: { type: "TypeError" },
+	});
+	assert.ok(!JSON.stringify(wrappedReport).includes(privateText));
 
 	const untrustedFlag = Object.assign(new Error(privateText), {
 		retryable: privateText,

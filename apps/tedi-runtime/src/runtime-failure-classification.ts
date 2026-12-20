@@ -88,11 +88,14 @@ export function runtimeFailureName(error: unknown): string {
 	return exceptionTopology(error).type;
 }
 
-export function runtimeFailureClasses(error: unknown): {
+export function runtimeFailureClasses(
+	error: unknown,
+	{ includeText = false } = {},
+): {
 	messageClass?: string[];
 	exceptionNames?: string[];
 } {
-	const texts: string[] = [];
+	const texts = includeText && typeof error === "string" ? [error] : [];
 	const names: string[] = [];
 	let current: unknown = error;
 	for (let depth = 0; depth < 4; depth++) {

@@ -34,6 +34,9 @@ const log = createMcpLogger("mcp.router");
 const AGGREGATE_R2_HARD_TTL_MS = 3_600_000; // serve-stale ceiling (1 hour)
 /** Skip re-uploading an unchanged R2 snapshot written within this window. */
 export const AGGREGATE_R2_REFRESH_MS = 600_000;
+// This metadata-only probe guards a best-effort write. Leave time for the
+// rest of revalidation rather than spending a full snapshot read budget here.
+const AGGREGATE_R2_HEAD_BUDGET_MS = 500;
 const AGGREGATE_R2_WRITE_RETRY_DELAY_MS = 1_000;
 function aggregateR2Key(cacheKey: string): string {
 	return `${AGGREGATE_SURFACE_R2_PREFIX}${hashAggregateCacheKey(cacheKey)}`;
@@ -173,6 +176,10 @@ export async function writeAggregateR2(
 						() => bucket.head(r2Key),
 						cacheKey,
 						"warn",
+						undefined, // This probe already occupies the request's write slot.
+						"r2_head",
+						undefined,
+						AGGREGATE_R2_HEAD_BUDGET_MS,
 					);
 				const alreadyPublished = (existing: R2Object | null) => {
 					const cachedAt = Number(existing?.customMetadata?.cachedAt);
