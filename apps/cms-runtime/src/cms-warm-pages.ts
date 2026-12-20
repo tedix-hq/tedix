@@ -1,7 +1,7 @@
 import type { Env } from "./env";
 import type { PageCacheRevisions } from "./native-page-cache";
 import type { OrgInfo } from "./cms-org-info";
-import { cmsQueryDb } from "./core-store";
+import { cmsQueryDb, freshCmsQueryDb } from "./core-store";
 import {
 	matchTenantPage,
 	pageCacheHit,
@@ -61,11 +61,14 @@ export async function serveWarmMarketingPage(
 		void hit.response.body?.cancel();
 		return;
 	}
-	const queries = publicRestorePermitQueries(
-		(task) => ctx.waitUntil(task),
-		true,
-		(error) => ctx.abort(error),
-	);
+	const withDb = freshCmsQueryDb(env);
+	const createQueries = () =>
+		publicRestorePermitQueries(
+			withDb,
+			(task) => ctx.waitUntil(task),
+			true,
+			(error) => ctx.abort(error),
+		);
 	const permitted = await withCmsRestoreResponsePermit(
 		cmsQueryDb(env),
 		page.identity,
@@ -80,7 +83,10 @@ export async function serveWarmMarketingPage(
 				{},
 				page.identity.restoreEpoch,
 			),
-		queries,
+		createQueries(),
+		withDb,
+		undefined,
+		createQueries,
 	);
 	if (permitted.admitted) return permitted.value;
 	void hit.response.body?.cancel();

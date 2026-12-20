@@ -27,10 +27,13 @@ import {
 	cmsDb,
 	withCmsCoreStoreSteps,
 	cmsQueryDb,
+	freshCmsQueryDb,
 	trackedCmsContext,
 	withCmsCoreStore,
 	type CmsCoreStoreEnv,
+	type WithCmsQueryDb,
 } from "../src/core-store";
+import { PublicRestorePermits } from "../src/public-restore-permits";
 import { readRecoveryAuthority } from "../src/cms-recovery-authority";
 import { CmsOutboundProxy } from "../src/outbound-proxy";
 import { sweepCmsRestorePermitLeases } from "../src/cms-restore-permit-leases";
@@ -180,6 +183,46 @@ for (const store of ["d1", "postgres"] as const) {
 					vi.useRealTimers();
 				}
 			});
+		if (store === "postgres")
+			it("releases an idle reservation after the originating Postgres pool closes", async () => {
+				const expire = Promise.withResolvers<void>();
+				const pending: Promise<unknown>[] = [];
+				const opened = factory.create.mock.calls.length;
+				const closed = closeScope.mock.calls.length;
+				const scopedDb = Object.create(db) as DbClient;
+				const leave = vi.fn(async (client) => {
+					if (client === scopedDb) throw new Error("original pool closed");
+					return true;
+				});
+				factory.create.mockReturnValueOnce({ db: scopedDb, close: closeScope });
+				const pool = new PublicRestorePermits(
+					{ enter: async () => true, leave },
+					{ now: Date.now, schedule: (task) => expire.promise.then(task) },
+				);
+				const permit = {
+					siteId: "site",
+					slug: "example",
+					restoreEpoch: 0,
+					permitId: "deferred-release",
+					kind: "outer" as const,
+				};
+				await withCmsCoreStore(env, async () => {
+					const request = pool.forRequest(freshCmsQueryDb(env), (task) =>
+						pending.push(task),
+					);
+					expect(await request.enter(cmsQueryDb(env), permit)).toBe(true);
+					await request.leave(cmsQueryDb(env), permit);
+				});
+				expect(closeScope).toHaveBeenCalledTimes(closed + 1);
+				expire.resolve();
+				await Promise.all(pending);
+				expect(leave).toHaveBeenCalledExactlyOnceWith(db, {
+					...permit,
+					kind: "nested",
+				});
+				expect(factory.create).toHaveBeenCalledTimes(opened + 2);
+				expect(closeScope).toHaveBeenCalledTimes(closed + 2);
+			});
 		it("reads marketing routes inside the detached egress permit", async () => {
 			const detached = new AsyncResource("restore-permit-rpc");
 			const background: Promise<unknown>[] = [];
@@ -246,7 +289,8 @@ describe("CMS scheduled admission on migrated Postgres", () => {
 		delete: vi.fn(async () => {}),
 	};
 	const storage = receipt as unknown as R2Bucket;
-	const context = { waitUntil: (_task: Promise<unknown>) => {}, abort };
+	const withDb: WithCmsQueryDb = (run) => run(fixture.db);
+	const context = { withDb, waitUntil: (_task: Promise<unknown>) => {}, abort };
 
 	beforeEach(async () => {
 		abort.mockClear();

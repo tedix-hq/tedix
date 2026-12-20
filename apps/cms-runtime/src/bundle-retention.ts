@@ -9,6 +9,7 @@ import {
 	withSharedCmsRestorePermit,
 	type CmsRestoreFenceIdentity,
 } from "./tenant-restore-fence";
+import type { WithCmsQueryDb } from "./core-store";
 import type { RestoreLeaseContext } from "./restore-permit-lease";
 
 // Pruning is authorized for this site only; additions need explicit owner approval.
@@ -75,7 +76,7 @@ export async function retainTenantBundles(
 	env: RetentionEnv,
 	db: DbQueryClient,
 	identity: CmsRestoreFenceIdentity,
-	context: RestoreLeaseContext,
+	context: RestoreLeaseContext & { withDb: WithCmsQueryDb },
 ): Promise<void> {
 	if (!RETENTION_SITES.has(identity.slug)) return;
 	const result = await withScheduledCmsRestorePermit(

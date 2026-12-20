@@ -2,7 +2,12 @@ import type { Env } from "./env";
 import { cleanupThemeCandidates } from "./theme-preview";
 import { handleCmsRequest } from "./cms-site-fetch";
 import { sweepCmsRestorePermitLeases } from "./cms-restore-permit-leases";
-import { cmsQueryDb, withCmsCoreStore, trackedCmsContext } from "./core-store";
+import {
+	cmsQueryDb,
+	freshCmsQueryDb,
+	withCmsCoreStore,
+	trackedCmsContext,
+} from "./core-store";
 import { lookupOrg } from "./cms-org-info";
 import { listActiveBundles } from "./tenant-bundles";
 import { deleteExpiredCmsBundleRetentionPermits } from "@tedix/db/queries/cms-restore-fences/permits";
@@ -149,6 +154,11 @@ const runtime = {
 			);
 		}
 
+		const permitContext = {
+			waitUntil: (task: Promise<unknown>) => ctx.waitUntil(task),
+			abort: (error: Error) => ctx.abort(error),
+			withDb: freshCmsQueryDb(env),
+		};
 		const counters = await runScheduledFanout(
 			bundles,
 			async (bundle, attempted) => {
@@ -190,7 +200,7 @@ const runtime = {
 						slug,
 						restoreEpoch,
 					},
-					ctx,
+					permitContext,
 				);
 
 				const tenantEntrypoint = getTenantEntrypoint(env, ctx, {
@@ -247,7 +257,7 @@ const runtime = {
 							);
 						},
 					},
-					ctx,
+					permitContext,
 				);
 				if (!permitted.admitted) {
 					console.warn(

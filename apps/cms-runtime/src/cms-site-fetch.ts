@@ -42,7 +42,7 @@ import { databaseRuntimeAdminResponse } from "./tenant-entrypoint";
 import { isWebMcpRequestPath } from "./webmcp-bridge";
 import { handleWebMcpRequest } from "./webmcp-request";
 import { isCmsDeployProbe, serveCmsDeployProbe } from "./deploy-probe";
-import { cmsQueryDb } from "./core-store";
+import { cmsQueryDb, freshCmsQueryDb } from "./core-store";
 import {
 	cmsRestoreFenceResponse,
 	cmsTemporarilyUnavailableResponse,
@@ -416,9 +416,11 @@ export async function handleCmsRequest(
 							)
 					: undefined,
 			);
+		const withDb = freshCmsQueryDb(env);
 		const restoreQueries = publicRestorePermitEligible(request)
 			? () =>
 					publicRestorePermitQueries(
+						withDb,
 						(task) => ctx.waitUntil(task),
 						false,
 						(error) => ctx.abort(error),
@@ -441,9 +443,11 @@ export async function handleCmsRequest(
 				return withSharedCmsRestorePermit(env, identity, run);
 			},
 			leasedCmsRestorePermitQueries({
+				withDb,
 				waitUntil: (task) => ctx.waitUntil(task),
 				abort: (error) => ctx.abort(error),
 			}),
+			withDb,
 			restoreQueries?.(),
 			restoreQueries,
 		);

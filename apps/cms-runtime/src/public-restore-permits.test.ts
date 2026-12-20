@@ -10,11 +10,13 @@ import {
 	PublicRestorePermits,
 	publicRestorePermitEligible,
 } from "./public-restore-permits";
+import type { WithCmsQueryDb } from "./core-store";
 import { withCmsRestoreResponsePermit } from "./tenant-restore-fence";
 import { startRestorePermitLease } from "./restore-permit-lease";
 import { CMS_RESTORE_LEASE_SECONDS } from "@tedix/db/queries/cms-restore-fences/leases";
 
 const db = {} as never;
+const withDb: WithCmsQueryDb = (run) => run(db);
 const identity = { siteId: "site-one", slug: "one", restoreEpoch: 7 };
 const permit = {
 	...identity,
@@ -34,7 +36,7 @@ function fixture(
 	const pool = new PublicRestorePermits(queries, clock);
 	const tasks: Promise<unknown>[] = [];
 	const forRequest = (existingOnly = false) =>
-		pool.forRequest((task) => tasks.push(task), existingOnly);
+		pool.forRequest(withDb, (task) => tasks.push(task), existingOnly);
 	const expire = async () => {
 		await vi.advanceTimersByTimeAsync(10_000);
 		await Promise.all(tasks);
@@ -45,6 +47,7 @@ function fixture(
 			identity,
 			run,
 			queries,
+			withDb,
 			forRequest(),
 			pooledPulls ? forRequest : undefined,
 		);
@@ -336,6 +339,7 @@ describe("public restore reservations", () => {
 				return render.promise;
 			},
 			queries,
+			withDb,
 			forRequest(),
 		);
 

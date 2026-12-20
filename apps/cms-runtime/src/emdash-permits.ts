@@ -1,4 +1,8 @@
-import { cmsQueryDb, cmsWaitUntil, withCmsCoreStore } from "./core-store";
+import {
+	cmsQueryDb,
+	freshCmsQueryDb,
+	withFreshCmsCoreStore,
+} from "./core-store";
 import { durableObjectIdFromName } from "@tedix/worker-kit/durable-objects";
 import type { PublicRestorePermits } from "./public-restore-permits";
 import {
@@ -53,7 +57,7 @@ async function runWithDatabasePermit<T>(
 	run: () => Promise<T>,
 	write: boolean,
 ): Promise<T> {
-	return withCmsCoreStore(
+	return withFreshCmsCoreStore(
 		object.env,
 		async () => {
 			const env = object.env;
@@ -64,7 +68,8 @@ async function runWithDatabasePermit<T>(
 				throw new CmsRestoreFenceUnavailableError();
 			const db = cmsQueryDb(env);
 			const queries = object.databasePermits.forRequest(
-				cmsWaitUntil(object.ctx),
+				freshCmsQueryDb(env),
+				(promise) => object.ctx.waitUntil(promise),
 				false,
 				(error) => object.ctx.abort(error.message),
 			);

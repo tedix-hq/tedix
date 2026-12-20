@@ -199,7 +199,7 @@ function fixture(slug = "tedix-landing") {
 				},
 				{} as never,
 				identity,
-				{ waitUntil() {}, abort: vi.fn() },
+				{ withDb: (run) => run({} as never), waitUntil() {}, abort: vi.fn() },
 			),
 		report: () =>
 			JSON.parse(objects.get(`bundle-retention/v1/${identity.siteId}.json`)!),

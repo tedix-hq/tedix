@@ -8,6 +8,7 @@ import {
 	cmsRestoreLeasePermit,
 	renewCmsRestorePermitLease,
 } from "@tedix/db/queries/cms-restore-fences/leases";
+import type { WithCmsQueryDb } from "./core-store";
 import { startRestorePermitLease } from "./restore-permit-lease";
 /** Share admission only; authentication and response creation still run per request. */
 export function publicRestorePermitEligible(request: Request): boolean {
@@ -62,6 +63,7 @@ export class PublicRestorePermits {
 	}
 
 	forRequest(
+		withDeferredDb: WithCmsQueryDb,
 		waitUntil: (task: Promise<unknown>) => void,
 		existingOnly = false,
 		abort?: (error: Error) => void,
@@ -69,7 +71,7 @@ export class PublicRestorePermits {
 		let borrowed: Reservation | undefined;
 		let lease: ReturnType<typeof startRestorePermitLease> | undefined;
 		let borrowedKey: string;
-		const guard = (db: DbQueryClient, reservation: Reservation) => {
+		const guard = (reservation: Reservation) => {
 			if (!this.queries.renew) return;
 			const renew = this.queries.renew;
 			lease = startRestorePermitLease(
@@ -83,7 +85,7 @@ export class PublicRestorePermits {
 						else throw error;
 					},
 				},
-				() => renew(db, reservation.permit),
+				() => withDeferredDb((db) => renew(db, reservation.permit)),
 				reservation.leaseStartedAt,
 				this.clock.now,
 			);
@@ -119,7 +121,7 @@ export class PublicRestorePermits {
 						return false;
 					borrowed = reservation;
 					reservation.borrowers++;
-					guard(db, reservation);
+					guard(reservation);
 					return true;
 				};
 				if (borrow()) return true;
@@ -153,7 +155,7 @@ export class PublicRestorePermits {
 					leaseStartedAt,
 				};
 				const created = borrowed;
-				guard(db, created);
+				guard(created);
 				if (
 					this.reservations.size < MAX_RESERVATIONS ||
 					this.reservations.has(key)
@@ -167,7 +169,9 @@ export class PublicRestorePermits {
 							if (this.reservations.get(key) === created)
 								this.reservations.delete(key);
 							if (created.borrowers === 0)
-								await this.deleteReservation(db, created);
+								await withDeferredDb((db) =>
+									this.deleteReservation(db, created),
+								);
 						}, REUSE_MS),
 					);
 				return true;
@@ -181,9 +185,10 @@ export class PublicRestorePermits {
 const pool = new PublicRestorePermits();
 
 export function publicRestorePermitQueries(
+	withDeferredDb: WithCmsQueryDb,
 	waitUntil: (task: Promise<unknown>) => void,
 	existingOnly = false,
 	abort?: (error: Error) => void,
 ) {
-	return pool.forRequest(waitUntil, existingOnly, abort);
+	return pool.forRequest(withDeferredDb, waitUntil, existingOnly, abort);
 }

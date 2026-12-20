@@ -16,6 +16,7 @@ import {
 import cmsRuntime from "./index";
 import { tenantRuntimeEntrypointModule } from "./tenant-bundles";
 import { sweepCmsRestorePermitLeases } from "./cms-restore-permit-leases";
+import type { WithCmsQueryDb } from "./core-store";
 import { PublicRestorePermits } from "./public-restore-permits";
 import { runScheduledFanout } from "./scheduled-fanout";
 
@@ -36,7 +37,12 @@ async function countPermits(siteId: string): Promise<number> {
 	return row?.n ?? 0;
 }
 
-const leaseContext = { waitUntil(_task: Promise<unknown>) {}, abort: vi.fn() };
+const withDb: WithCmsQueryDb = (run) => run(db);
+const leaseContext = {
+	withDb,
+	waitUntil(_task: Promise<unknown>) {},
+	abort: vi.fn(),
+};
 
 beforeAll(async () => {
 	await bindings.PLATFORM_DB.exec(`
@@ -123,7 +129,12 @@ describe("scheduled restore permit ownership", () => {
 			now: () => Date.now(),
 			schedule: () => new Promise<void>(() => {}),
 		});
-		const request = pool.forRequest(() => {}, false, leaseContext.abort);
+		const request = pool.forRequest(
+			withDb,
+			() => {},
+			false,
+			leaseContext.abort,
+		);
 		const permit = {
 			...identity,
 			permitId: crypto.randomUUID(),

@@ -9,6 +9,7 @@ import {
 	cmsRestoreLeasePermit,
 	renewCmsRestorePermitLease,
 } from "@tedix/db/queries/cms-restore-fences/leases";
+import type { WithCmsQueryDb } from "./core-store";
 import type { EmDashDBStub } from "./emdash-db";
 import { runtimePermitId } from "./runtime-permit-owner";
 import {
@@ -36,7 +37,7 @@ interface CmsRestorePermitQueries {
 
 /** Exact holders must stop executing before the durable lease can be swept. */
 export function leasedCmsRestorePermitQueries(
-	context: RestoreLeaseContext,
+	context: RestoreLeaseContext & { withDb: WithCmsQueryDb },
 ): CmsRestorePermitQueries {
 	const leases = new Map<string, ReturnType<typeof startRestorePermitLease>>();
 	return {
@@ -46,7 +47,7 @@ export function leasedCmsRestorePermitQueries(
 			if (!(await enterCmsRestorePermit(db, permit))) return false;
 			const lease = startRestorePermitLease(
 				context,
-				() => renewCmsRestorePermitLease(db, permit),
+				() => context.withDb((db) => renewCmsRestorePermitLease(db, permit)),
 				startedAt,
 			);
 			leases.set(input.permitId, lease);
@@ -163,6 +164,7 @@ export async function withCmsRestoreResponsePermit(
 	identity: CmsRestoreFenceIdentity,
 	run: () => Promise<Response>,
 	queries: CmsRestorePermitQueries,
+	withPullDb: WithCmsQueryDb,
 	initialQueries: CmsRestorePermitQueries = queries,
 	createPullQueries?: () => CmsRestorePermitQueries,
 ): Promise<{ admitted: false } | { admitted: true; value: Response }> {
@@ -206,14 +208,15 @@ export async function withCmsRestoreResponsePermit(
 							};
 							const pullQueries = createPullQueries?.() ?? queries;
 							try {
-								if (!(await enterPermit(db, permit, pullQueries)))
-									throw new CmsRestoreFenceUnavailableError();
-								let next: ReadableStreamReadResult<Uint8Array>;
-								try {
-									next = await reader.read();
-								} finally {
-									await leavePermit(db, permit, pullQueries);
-								}
+								const next = await withPullDb(async (db) => {
+									if (!(await enterPermit(db, permit, pullQueries)))
+										throw new CmsRestoreFenceUnavailableError();
+									try {
+										return await reader.read();
+									} finally {
+										await leavePermit(db, permit, pullQueries);
+									}
+								});
 								if (cancelled) return;
 								if (next.done) controller.close();
 								else controller.enqueue(next.value);

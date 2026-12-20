@@ -180,7 +180,7 @@ describe("early public restore gate", () => {
 			);
 			expect(response.status).toBe(503);
 			expect(mocks.permit).toHaveBeenCalledOnce();
-			const [, identity, , , sharedQueries] = mocks.permit.mock.calls[0]!;
+			const [, identity, , , , sharedQueries] = mocks.permit.mock.calls[0]!;
 			expect(identity).toEqual({
 				siteId: "site-1",
 				slug: "tedix-landing",

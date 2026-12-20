@@ -1,4 +1,9 @@
-import { cmsDb, cmsQueryDb, withCmsCoreStore } from "./core-store";
+import {
+	cmsDb,
+	cmsQueryDb,
+	withCmsCoreStore,
+	withFreshCmsCoreStore,
+} from "./core-store";
 import { durableObjectIdFromName } from "@tedix/worker-kit/durable-objects";
 import { publishedFallback } from "./published-fallback";
 import {
@@ -51,7 +56,7 @@ export async function closeCmsSiteRestoreFence(
 	object: PermitContext,
 	input: CmsSiteRestoreIdentity,
 ): Promise<boolean> {
-	return withCmsCoreStore(
+	return withFreshCmsCoreStore(
 		object.env,
 		async () => {
 			assertCmsSiteRestoreObject(object, input);

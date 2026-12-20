@@ -1,3 +1,4 @@
+import type { WithCmsQueryDb } from "./core-store";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import {
 	enterCmsRestorePermit,
@@ -15,6 +16,8 @@ import {
 	startRestorePermitLease,
 	type RestoreLeaseContext,
 } from "./restore-permit-lease";
+
+type ScheduledPermitContext = RestoreLeaseContext & { withDb: WithCmsQueryDb };
 
 interface ScheduledPermitCompletion extends CmsRestorePermitParams {
 	version: 1;
@@ -42,7 +45,7 @@ export async function withScheduledCmsRestorePermit<T>(
 	run: (completed: () => Promise<void>) => Promise<T>,
 	// The leased bundle-retention: ID also fences bundle activation in D1.
 	permitId: string = runtimePermitId(),
-	context: RestoreLeaseContext,
+	context: ScheduledPermitContext,
 ): Promise<{ admitted: false } | { admitted: true; value: T }> {
 	const identityPermit: CmsRestorePermitParams = {
 		...identity,
@@ -60,7 +63,7 @@ export async function withScheduledCmsRestorePermit<T>(
 	}
 	const lease = startRestorePermitLease(
 		context,
-		() => renewCmsRestorePermitLease(db, permit),
+		() => context.withDb((db) => renewCmsRestorePermitLease(db, permit)),
 		startedAt,
 	);
 	let ownerCompleted = false;
@@ -79,7 +82,11 @@ export async function withScheduledCmsRestorePermit<T>(
 			// The tenant calls back after its handler and waitUntil work drain, so
 			// losing the final RPC response does not lose the completion proof.
 			await storage.put(key(permit), JSON.stringify(receipt));
-			if (!(await leaveCompletedCmsScheduledPermit(db, permit)))
+			if (
+				!(await context.withDb((db) =>
+					leaveCompletedCmsScheduledPermit(db, permit),
+				))
+			)
 				throw new Error("CMS scheduled restore permit release failed");
 			await storage.delete(key(permit));
 		})());
@@ -112,7 +119,7 @@ export async function runScheduledTenantWithPermit<T>(
 		ready: () => Promise<unknown>;
 		scheduled: (completed: () => Promise<void>) => Promise<T>;
 	},
-	context: RestoreLeaseContext,
+	context: ScheduledPermitContext,
 ): Promise<{ admitted: false } | { admitted: true; value: T }> {
 	await tenant.ready();
 	return withScheduledCmsRestorePermit(

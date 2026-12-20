@@ -1,3 +1,4 @@
+import type { DbQueryClient } from "@tedix/db/query-client";
 import type { WorkflowStep } from "cloudflare:workers";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import {
@@ -33,6 +34,30 @@ export function withCmsCoreStore<T>(
 		graceMs,
 		label,
 	);
+}
+
+export function withFreshCmsCoreStore<T>(
+	env: CmsCoreStoreEnv,
+	run: () => T | Promise<T>,
+	schedule?: (promise: Promise<unknown>) => void,
+): Promise<T> {
+	return withCoreStore(
+		{ ...env, DB: env.PLATFORM_DB },
+		run,
+		schedule,
+		0,
+		undefined,
+		true,
+	);
+}
+
+export type WithCmsQueryDb = <T>(
+	run: (db: DbQueryClient) => Promise<T>,
+) => Promise<T>;
+
+/** Timers and stream callbacks can inherit the async context of a closed pool. */
+export function freshCmsQueryDb(env: CmsCoreStoreEnv): WithCmsQueryDb {
+	return (run) => withFreshCmsCoreStore(env, () => run(cmsQueryDb(env)));
 }
 
 export function cmsWaitUntil(ctx: {

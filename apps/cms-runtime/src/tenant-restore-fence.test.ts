@@ -1,3 +1,4 @@
+import type { WithCmsQueryDb } from "./core-store";
 import { describe, expect, test, vi } from "vite-plus/test";
 
 import {
@@ -8,6 +9,7 @@ import {
 
 const identity = { siteId: "site-1", slug: "tenant", restoreEpoch: 7 };
 const db = {} as never;
+const withDb: WithCmsQueryDb = (run) => run(db);
 type PermitQueries = Parameters<typeof withCmsRestorePermit>[3];
 
 function queries() {
@@ -23,6 +25,7 @@ async function admitResponse(response: Response, ledger: PermitQueries) {
 		identity,
 		async () => response,
 		ledger,
+		withDb,
 	);
 	if (!result.admitted) throw new Error("expected public read admission");
 	return result.value;
@@ -108,7 +111,7 @@ describe("CMS public response restore permit", () => {
 		ledger.enter.mockResolvedValue(false);
 		const run = vi.fn();
 		expect(
-			await withCmsRestoreResponsePermit(db, identity, run, ledger),
+			await withCmsRestoreResponsePermit(db, identity, run, ledger, withDb),
 		).toEqual({ admitted: false });
 		expect(run).not.toHaveBeenCalled();
 	});

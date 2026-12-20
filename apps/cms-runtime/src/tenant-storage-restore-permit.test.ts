@@ -202,9 +202,11 @@ test("renews a live outer stream, then sweeps its abandoned pull without opening
 					},
 				),
 			leasedCmsRestorePermitQueries({
+				withDb: (run) => run(db),
 				waitUntil: (task) => tasks.push(task),
 				abort,
 			}),
+			(run) => run(db),
 		);
 		if (!result.admitted) throw new Error("expected admission");
 		expect(await permitIds(identity.siteId)).toEqual([]);
