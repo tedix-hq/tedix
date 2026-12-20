@@ -2,7 +2,7 @@ import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-c
 import { ChatCircle, Check, Pulse, X } from "@phosphor-icons/react";
 import { useState } from "react";
 import type { ApprovalListItem } from "@/components/approval-inbox-items";
-import { ApprovalManifestReview } from "@/components/approval-manifest";
+import { ApprovalManifestReview } from "@/components/approval-manifest-review";
 import { BrowserTakeoverLiveView } from "@/components/browser-takeover-live-view";
 import { resolutionNote } from "@/components/chat-approval-data";
 import { Badge } from "@/components/kumo/badge";

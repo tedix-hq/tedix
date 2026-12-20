@@ -2,16 +2,9 @@ import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-c
 import { formatDateTime } from "@/lib/time";
 import { LoadingArea } from "@/components/loading-area";
 import {
-	Collapsible,
-	CollapsibleDefaultTrigger,
-	CollapsibleDefaultContent,
-} from "@/components/kumo/collapsible";
-import { ApprovalDecisionCopy } from "@/components/approval-decision-copy";
-import {
 	MachineApprovalReview,
 	machineApprovalData,
 	exactFileQuestion,
-	redactMachineApproval,
 } from "@/components/machine-approval-review";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -23,39 +16,20 @@ import {
 } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
-import { CodeBlock } from "@/components/kumo/code";
-import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
-import { ApprovalProvenanceDisclosure } from "./approval-provenance";
-import { BrowserTakeoverLiveView } from "./browser-takeover-live-view";
+import { ApprovalManifestActions } from "./approval-manifest-actions";
+import {
+	buildManifestResolution,
+	type ManifestDecision,
+} from "./approval-manifest-envelope";
 
-type Manifest = Awaited<
-	ReturnType<typeof osApi.tediApprovals.getReviewManifest>
->;
-type Decision = "approve" | "approve_for_grant" | "veto";
 type Resolution = Awaited<
 	ReturnType<typeof osApi.tediApprovals.resolveReviewManifest>
 >;
-type ManifestAction = Manifest["actions"][number];
-
-const approvalStatusLabels = {
-	pending: "Waiting for review",
-	approved: "Approved",
-	rejected: "Rejected",
-	cancelled: "Cancelled",
-	expired: "Expired",
-} satisfies Record<ManifestAction["approval"]["status"], string>;
-
-const executionStateLabels = {
-	none: "Not run yet",
-	succeeded: "Ran",
-	failed: "Failed",
-	unknown: "Result unknown",
-} satisfies Record<ManifestAction["execution"]["state"], string>;
 
 const observedOutcomeLabels = {
 	approved: "Approved",
@@ -65,144 +39,6 @@ const observedOutcomeLabels = {
 	conflict: "Conflict",
 } satisfies Record<Resolution["results"][number]["outcome"], string>;
 
-function ApprovalManifestActions({
-	manifest,
-	decisions,
-	disabled,
-	onDecision,
-}: {
-	manifest: Manifest;
-	decisions: Record<string, Decision>;
-	disabled: boolean;
-	onDecision: (id: string, decision: Decision | undefined) => void;
-}) {
-	return (
-		<ol
-			className="m-0 grid list-none gap-2 p-0"
-			aria-label="Ordered approval requests"
-		>
-			{manifest.actions.map((action) => {
-				const request = action.approval;
-				const pending =
-					request.status === "pending" &&
-					!request.review.timeout.expired &&
-					Date.parse(request.expiresAt) > Date.now();
-				const decidable =
-					!disabled &&
-					pending &&
-					request.review.decisionMode === "approve_or_reject";
-				const choice = decisions[request.id] ?? "pending";
-				const choices = [
-					{ value: "pending" as const, label: "Keep pending", disabled },
-					{
-						value: "approve" as const,
-						label:
-							request.actionType === HOME_MACHINE_WRITE_ACTION
-								? "Approve once"
-								: "Choose approval",
-						disabled: !decidable,
-					},
-					...(request.actionType === HOME_MACHINE_WRITE_ACTION &&
-					typeof request.payload.grantKey === "string"
-						? [
-								{
-									value: "approve_for_grant" as const,
-									label: "Always for this grant",
-									disabled: !decidable,
-								},
-							]
-						: []),
-					{
-						value: "veto" as const,
-						label: "Choose veto",
-						disabled: !decidable,
-					},
-				];
-				return (
-					<Surface
-						key={request.id}
-						render={<li />}
-						className="grid gap-3 px-3 py-3"
-					>
-						{machineApprovalData(request.payload) ? (
-							<>
-								<Text weight="semibold">
-									{request.review.summary || request.description}
-								</Text>
-								<MachineApprovalReview payload={request.payload} />
-							</>
-						) : (
-							<ApprovalDecisionCopy approval={request} />
-						)}
-						<div className="flex flex-wrap gap-2">
-							<Badge variant="outline">Selected</Badge>
-							<Badge variant="outline">
-								{approvalStatusLabels[request.status]}
-							</Badge>
-							<Badge variant="outline">
-								{executionStateLabels[action.execution.state]}
-							</Badge>
-							<Text as="span" role="label" tone="secondary">
-								Expires {formatDateTime(new Date(request.expiresAt))}
-							</Text>
-						</div>
-						<Collapsible>
-							<CollapsibleDefaultTrigger className="group/disclosure">
-								Exact input, supporting records and identity
-							</CollapsibleDefaultTrigger>
-							<CollapsibleDefaultContent keepMounted>
-								<CodeBlock
-									lang="json"
-									showCopyButton
-									className="mt-2 max-h-80 overflow-auto"
-									code={JSON.stringify(
-										{
-											approvalRequestId: request.id,
-											tediId: request.tediId,
-											organizationId: request.orgId,
-											workflowId: request.workflowId,
-											actionType: request.actionType,
-											description: request.description,
-											canonicalInputHash: action.canonicalInputHash,
-											expiresAt: request.expiresAt,
-											payload: machineApprovalData(request.payload)
-												? redactMachineApproval(request.payload)
-												: request.payload,
-											evidenceRefs: request.review.evidenceRefs,
-											timeout: request.review.timeout,
-											interaction: request.review.interaction,
-											execution: action.execution,
-										},
-										null,
-										2,
-									)}
-								/>
-							</CollapsibleDefaultContent>
-						</Collapsible>
-						{request.actionType === "browser.live_view_takeover" ? (
-							<BrowserTakeoverLiveView approvalId={request.id} />
-						) : null}
-						<ApprovalProvenanceDisclosure approvalRequestId={request.id} />
-						<div className="flex min-w-0 flex-wrap items-center gap-2">
-							<SegmentedControl
-								ariaLabel={`Decision for ${request.description}`}
-								value={choice}
-								onValueChange={(value) =>
-									onDecision(
-										request.id,
-										value === "pending" ? undefined : value,
-									)
-								}
-								options={choices}
-							/>
-						</div>
-					</Surface>
-				);
-			})}
-		</ol>
-	);
-}
-
 export function ApprovalManifestReview({
 	approvalRequestIds,
 	onClose,
@@ -211,7 +47,9 @@ export function ApprovalManifestReview({
 	onClose: () => void;
 }) {
 	const client = useQueryClient();
-	const [decisions, setDecisions] = useState<Record<string, Decision>>({});
+	const [decisions, setDecisions] = useState<Record<string, ManifestDecision>>(
+		{},
+	);
 	const [submitted, setSubmitted] = useState(false);
 	const [result, setResult] = useState<Resolution>();
 	const manifestHash = useRef<string | undefined>(undefined);
@@ -239,25 +77,12 @@ export function ApprovalManifestReview({
 	}, [query.data?.manifestHash]);
 	const resolve = useMutation({
 		retry: false,
-		mutationFn: async (choices: Record<string, Decision>) => {
+		mutationFn: async (choices: Record<string, ManifestDecision>) => {
 			if (!query.data)
 				throw new Error("Load the approval requests before deciding.");
-			return osApi.tediApprovals.resolveReviewManifest({
-				approvalRequestIds,
-				expectedManifestHash: query.data.manifestHash,
-				decisions: query.data.actions.flatMap((action) => {
-					const decision = choices[action.approval.id];
-					return decision
-						? [
-								{
-									approvalRequestId: action.approval.id,
-									expectedCanonicalInputHash: action.canonicalInputHash,
-									decision,
-								},
-							]
-						: [];
-				}),
-			});
+			return osApi.tediApprovals.resolveReviewManifest(
+				buildManifestResolution(approvalRequestIds, query.data, choices),
+			);
 		},
 		onSuccess: (value) => setResult(value),
 		onSettled: async () => {
@@ -295,7 +120,7 @@ export function ApprovalManifestReview({
 		!single.approval.review.timeout.expired &&
 		Date.parse(single.approval.expiresAt) > Date.now()
 	) {
-		const submit = (choice: Decision) => {
+		const submit = (choice: ManifestDecision) => {
 			setSubmitted(true);
 			resolve.mutate({ [single.approval.id]: choice });
 		};

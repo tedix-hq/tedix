@@ -8,7 +8,7 @@ const api = vi.hoisted(() => ({
 	resolveReviewManifest: vi.fn(),
 }));
 vi.mock("@/lib/api", () => ({ osApi: { tediApprovals: api } }));
-import { ApprovalManifestReview } from "./approval-manifest";
+import { ApprovalManifestReview } from "./approval-manifest-review";
 import type { ApprovalRequest } from "@tedix/api-contract/contracts/tedi-approvals";
 
 (

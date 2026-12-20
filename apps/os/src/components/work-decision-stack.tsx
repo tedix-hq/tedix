@@ -1,4 +1,4 @@
-import { ApprovalManifestReview } from "./approval-manifest";
+import { ApprovalManifestReview } from "./approval-manifest-review";
 import { Text } from "@/components/kumo/text";
 import { OptimisticDeckDecisionContext } from "@/lib/optimistic-deck-decision";
 import {
