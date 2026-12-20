@@ -1,7 +1,7 @@
 import {
 	getLatestWorkApprovalPosition,
 	listRequestedWorkApprovalEvents,
-} from "@tedix/db/queries/work-items/approval-reads";
+} from "@tedix/db/queries/work-items/approval-event-feed";
 import {
 	getWorkEventHeadSequence,
 	listWorkLifecycleEvents,
