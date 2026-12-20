@@ -8,7 +8,7 @@ import { countRationaleRunToolEvents } from "@tedix/db/queries/rationale-records
 import {
 	readObjectiveGateConfig,
 	saveObjectiveGateProgress,
-} from "@tedix/db/queries/tedi-objectives";
+} from "@tedix/db/queries/tedi-objective-gates";
 
 // =============================================================================
 // Gate Graduation — Autonomy promotion logic

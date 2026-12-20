@@ -700,6 +700,7 @@
 		"./queries/tedi-email/trusted-recipients": "./src/queries/tedi-email/trusted-recipients.ts",
 		"./schema/tedi-objectives": "./src/schema/tedi-objectives.ts",
 		"./queries/tedi-objectives": "./src/queries/tedi-objectives.ts",
+		"./queries/tedi-objective-gates": "./src/queries/tedi-objective-gates.ts",
 		"./schema/tedi-memory": "./src/schema/tedi-memory.ts",
 		"./queries/tedi-memory/documents": "./src/queries/tedi-memory/documents.ts",
 		"./queries/tedi-memory/reflection": "./src/queries/tedi-memory/reflection.ts",
