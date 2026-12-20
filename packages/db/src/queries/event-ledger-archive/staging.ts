@@ -10,63 +10,33 @@
  * overwrites a core row, and reports rows a core uniqueness guard rejected.
  */
 
-import {
-	and,
-	asc,
-	eq,
-	getColumns,
-	gt,
-	inArray,
-	lt,
-	or,
-	type SQL,
-} from "drizzle-orm";
-import type { AnySQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
 import type {
 	EventLedgerParityTotals,
 	EventLedgerTable,
 } from "@tedix/api-contract/schemas/event-ledger-archive";
+import { and, asc, eq, inArray } from "drizzle-orm";
+import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import { chunkForBoundParams } from "../../utils/batch";
-import { EVENT_LEDGER_TABLES, type EventLedgerSpec } from "./policy";
-
-const PAGE_ROWS = 100;
+import { EVENT_LEDGER_TABLES } from "./policy";
+import {
+	columns,
+	type Cursor,
+	type EventLedgerPageScope,
+	inPage,
+	key,
+	mergePage,
+	pagePredicate,
+	PAGE_ROWS,
+	type Row,
+	rowsPerInsert,
+} from "./query-helpers";
 
 export class EventLedgerArchiveError extends Error {}
 
-type Row = Record<string, unknown>;
-type Cursor = { at: string; id: string };
-
-export interface EventLedgerScope {
+export interface EventLedgerScope extends EventLedgerPageScope {
 	table: EventLedgerTable;
-	organizationId: string;
-	/** Exclusive UTC day (`YYYY-MM-DD`); compares safely with ISO and SQL timestamps. */
-	before: string;
-	after?: Cursor;
-}
-
-function columns(table: object): Record<string, AnySQLiteColumn> {
-	return getColumns(table as SQLiteTable) as Record<string, AnySQLiteColumn>;
-}
-
-function where(table: object, scope: EventLedgerScope): SQL {
-	const spec = EVENT_LEDGER_TABLES[scope.table];
-	const c = columns(table);
-	const age = c[spec.age]!;
-	const id = c.id!;
-	const cursor = scope.after;
-	return and(
-		eq(c[spec.organization]!, scope.organizationId),
-		lt(age, scope.before),
-		spec.terminal
-			? // bound-params: terminal statuses are a fixed constant in EVENT_LEDGER_TABLES.
-				inArray(c[spec.terminal.column]!, [...spec.terminal.values])
-			: undefined,
-		cursor
-			? or(gt(age, cursor.at), and(eq(age, cursor.at), gt(id, cursor.id)))
-			: undefined,
-	)!;
 }
 
 async function readPage(
@@ -80,7 +50,7 @@ async function readPage(
 	return (await db
 		.select()
 		.from(table as SQLiteTable)
-		.where(where(table, scope))
+		.where(pagePredicate(c, spec, scope))
 		.orderBy(asc(c[spec.age]!), asc(c.id!))
 		.limit(limit)) as Row[];
 }
@@ -121,37 +91,6 @@ function canonical(value: unknown): string {
 				)
 			: v,
 	);
-}
-
-function key(spec: EventLedgerSpec, row: Row): Cursor {
-	return { at: String(row[spec.age]), id: String(row.id) };
-}
-
-function compareKeys(a: Cursor, b: Cursor): number {
-	if (a.at !== b.at) return a.at < b.at ? -1 : 1;
-	return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-}
-
-function rowsPerInsert(table: SQLiteTable): number {
-	return Math.max(1, Math.floor(90 / Object.keys(columns(table)).length));
-}
-
-/**
- * Merge sorted pages from several stores and keep the first `PAGE_ROWS`
- * distinct keys. Each store returned its smallest keys after the cursor, so
- * every row at or below the page boundary is present.
- */
-function mergePage(
-	spec: EventLedgerSpec,
-	pages: Row[][],
-): { keys: Cursor[]; next: Cursor | null } {
-	const seen = new Map<string, Cursor>();
-	for (const page of pages)
-		for (const row of page) seen.set(String(row.id), key(spec, row));
-	const keys = [...seen.values()].sort(compareKeys).slice(0, PAGE_ROWS);
-	const more =
-		seen.size > PAGE_ROWS || pages.some((page) => page.length >= PAGE_ROWS);
-	return { keys, next: more ? (keys.at(-1) ?? null) : null };
 }
 
 export interface EventLedgerCopyResult {
@@ -231,13 +170,6 @@ function addDigest(hex: string, value: bigint): string {
 	return ((BigInt(`0x${hex}`) + value) % DIGEST_MODULUS)
 		.toString(16)
 		.padStart(64, "0");
-}
-
-function inPage(spec: EventLedgerSpec, rows: Row[], keys: Cursor[]): Row[] {
-	const last = keys.at(-1);
-	return last
-		? rows.filter((row) => compareKeys(key(spec, row), last) <= 0)
-		: [];
 }
 
 /** Rows by id across partitions; two partitions holding different versions count as divergent. */
