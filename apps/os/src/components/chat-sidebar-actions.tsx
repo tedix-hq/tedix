@@ -1,16 +1,15 @@
 import { ChatMoveDialog } from "@/components/chat-move-dialog";
-import {
-	beginOptimisticConversationPatch,
-	type OptimisticConversationContext,
-	pinnedConversationPatch,
-	rollbackOptimisticConversationPatch,
-} from "@/components/chat-conversation-optimistic";
+import { pinnedConversationPatch } from "@/components/chat-conversation-optimistic";
 import {
 	CONVERSATION_EXPORT_TRUNCATION_NOTE,
 	conversationMenuActions,
 	conversationTitle,
 	downloadConversationMarkdown,
 } from "@/components/chat-conversations";
+import {
+	changeConversation,
+	conversationMutationCallbacks,
+} from "@/components/chat-sidebar-mutations";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import type { ConversationAction } from "@/components/conversation-list-row";
 import { toast } from "@/components/kumo/toast";
@@ -22,11 +21,6 @@ import {
 	type TediChatListRow,
 } from "@/lib/chat-tedi-conversations";
 import { errorMessage } from "@/lib/orpc-error";
-import { osQuery } from "@/lib/os-query-options";
-import {
-	homeConversationsQueryKey,
-	workspaceChatSearchKey,
-} from "@/lib/query-options/home";
 import { removeRecentWorkspaceChat } from "@/lib/recent-workspace-chats-cache";
 import {
 	Archive,
@@ -39,44 +33,8 @@ import {
 	Trash,
 } from "@phosphor-icons/react";
 import type { HomeConversation } from "@tedix/api-contract/schemas/kernel-conversations";
-import type { WorkspaceChatAction } from "@tedix/api-contract/schemas/workspace-chat-actions";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-
-async function changeWorkspaceChat(
-	address: { workspaceId: string; conversationId: string },
-	action: WorkspaceChatAction,
-): Promise<void> {
-	const retryMessage = "This conversation changed or is busy. Try again.";
-	const response = await fetch(`/workspace/${address.workspaceId}/chat`, {
-		method: "POST",
-		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify({ ...action, conversationId: address.conversationId }),
-	}).catch(() => {
-		throw new Error(retryMessage);
-	});
-	if (response.status === 204) return;
-	if (response.status === 409) {
-		const mediaType = response.headers.get("content-type")?.split(";")[0];
-		if (mediaType?.trim().toLowerCase() === "text/plain") {
-			const message = (await response.text().catch(() => "")).trim();
-			if (message) {
-				// Some responses label JSON as plain text.
-				try {
-					JSON.parse(message);
-				} catch {
-					throw new Error(message);
-				}
-			}
-		}
-		throw new Error(retryMessage);
-	}
-	if (response.status === 403)
-		throw new Error("You don't have permission to change this conversation.");
-	throw new Error(
-		"The workspace could not change this conversation. Try again.",
-	);
-}
 
 export function useConversationActions({
 	activeConversationId,
@@ -108,74 +66,15 @@ export function useConversationActions({
 		conversationId: string;
 		open: boolean;
 	} | null>(null);
-	const invalidate = (conversationId: string) => {
-		const address = parseTediChatConversationId(conversationId);
-		return address
-			? Promise.all([
-					queryClient.invalidateQueries({
-						queryKey: workspaceChatSearchKey(
-							personalWorkspace?.organizationId,
-							address.workspaceId,
-						),
-					}),
-					queryClient.invalidateQueries({
-						queryKey: osQuery.workspaceUnread.recentChats.key(),
-					}),
-				])
-			: Promise.all([
-					queryClient.invalidateQueries({
-						queryKey: homeConversationsQueryKey(workspaceId, false),
-					}),
-					queryClient.invalidateQueries({
-						queryKey: homeConversationsQueryKey(workspaceId, true),
-					}),
-				]);
-	};
-	const changeConversation = async (
-		action: WorkspaceChatAction,
-		changeHome: () => Promise<unknown>,
-	) => {
-		const address = parseTediChatConversationId(action.conversationId);
-		if (address) await changeWorkspaceChat(address, action);
-		else await changeHome();
-	};
-	/**
-	 * The ONE optimistic write in this app, and it is scoped deliberately.
-	 *
-	 * Rename and pin are the only mutations here that are REVERSIBLE and
-	 * IDEMPOTENT: both are event-sourced display overlays (a title, a pinned
-	 * marker) whose inverse call restores the previous state exactly, and
-	 * neither dispatches a run, spends budget, resolves an approval, publishes
-	 * anything, or deletes anything. The canonical list refetch confirms them.
-	 *
-	 * Delete stays authoritative-only right below: it is destructive, and a row
-	 * that vanishes before the server agreed is a lie the operator acts on.
-	 *
-	 * Rollback is a SNAPSHOT restore, not an inverse patch: an inverse would
-	 * lose a concurrent write that landed between `onMutate` and `onError`.
-	 */
-	const beginOptimistic = (
-		conversationId: string,
-		patch: (conversation: HomeConversation) => HomeConversation,
-	) =>
-		parseTediChatConversationId(conversationId)
-			? undefined
-			: beginOptimisticConversationPatch(
-					queryClient,
-					conversationId,
-					patch,
-					workspaceId,
-					showArchived,
-					normalizedSearch,
-					!showAutomated && conversationId !== activeAutomatedId,
-				);
-	const rollbackOptimistic = (context: OptimisticConversationContext) =>
-		rollbackOptimisticConversationPatch(queryClient, context);
-	const afterChange = (
-		_output: unknown,
-		_error: unknown,
-		{ conversationId }: { conversationId: string },
-	) => invalidate(conversationId);
+	const { afterChange, beginOptimistic, rollbackOptimistic } =
+		conversationMutationCallbacks(queryClient, {
+			workspaceId,
+			organizationId: personalWorkspace?.organizationId,
+			showArchived,
+			showAutomated,
+			normalizedSearch,
+			activeAutomatedId,
+		});
 	const rename = useMutation({
 		mutationFn: (input: { conversationId: string; title: string }) =>
 			changeConversation({ type: "rename", ...input }, () =>
