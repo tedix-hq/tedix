@@ -881,12 +881,12 @@ describe("runRetention expiry", () => {
 		expect(existsSync(point)).toBe(false);
 	});
 
-	test("the restore cap evicts whole points oldest first, including stashed folders", async () => {
+	test("the restore cap evicts whole points oldest first, including mixed-case orphan folders", async () => {
 		const configDir = configFixture();
 		const points = join(configDir, "restore-points");
-		const old = join(points, `${RUN}-task`);
+		const old = join(points, `${RUN}-repo.orphan-sjA4ik`);
 		mkdirSync(old, { recursive: true });
-		writeFileSync(join(old, "notes"), "old task contents");
+		writeFileSync(join(old, "notes"), Buffer.alloc(64 * 1024, 1));
 		utimesSync(old, new Date(0), new Date(0));
 		const newer = join(points, `${RUN}-repo.bundle`);
 		writeFileSync(newer, "newer bundle");
