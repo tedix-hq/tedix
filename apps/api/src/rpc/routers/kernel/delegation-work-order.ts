@@ -8,17 +8,17 @@ import {
 	type EarnedDelegationEnforcementMode,
 	selectDelegationAuthorityEnvelope,
 } from "./delegation-authority-envelope";
-import {
-	delegationRequestContent,
-	buildDelegationCapabilityPlan,
-	isOwnMachineRequest,
-	isWorkspaceAppRequest,
-} from "./delegation-capabilities";
+import { buildDelegationCapabilityPlan } from "./delegation-capabilities";
 import { deriveDelegationContract } from "./delegation-contract";
 import {
 	deriveExecutionRequirement,
 	requiresWorkstation,
 } from "./delegation-execution-requirement";
+import {
+	delegationRequestContent,
+	isOwnMachineRequest,
+	isWorkspaceAppRequest,
+} from "./delegation-request-classifiers";
 import type { KernelRouteDecision } from "./route-schema";
 import type { TediCapabilityCard } from "./tedi-capabilities";
 

@@ -10,7 +10,7 @@ import {
 	delegationRequestContent,
 	isOwnMachineRequest,
 	isWorkspaceAppRequest,
-} from "./delegation-capabilities";
+} from "./delegation-request-classifiers";
 import type { KernelRouteDecision } from "./route-schema";
 
 const NATIVE_ONLY_SIGNAL =
