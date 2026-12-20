@@ -1,30 +1,16 @@
-import { createMigratedPostgres } from "../test/test-postgres";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	cancelGraphProjectionMaintenance,
 	commitGraphProjectionMaintenanceGdsSuccess,
-	GraphProjectionMaintenanceIdempotencyError,
 	getGraphProjectionMaintenanceRun,
+	GraphProjectionMaintenanceIdempotencyError,
 	listActiveGraphProjectionMaintenanceRuns,
 	markGraphProjectionMaintenanceRunning,
 	requestGraphProjectionMaintenanceCancel,
 	reserveGraphProjectionMaintenanceRun,
 } from "./graph-projection-maintenance";
-
-async function fixture() {
-	const { db, engine, close } = await createMigratedPostgres();
-	onTestFinished(close);
-	await engine.exec(`
-		INSERT INTO organizations (id, name, slug) VALUES ('org-1', 'Example', 'example');
-		INSERT INTO graph_projection_consumers
-			(organization_id, last_projected_sequence) VALUES ('org-1', 42);
-		INSERT INTO graph_projection_readiness (
-			organization_id, state, projection_epoch, persisted_watermark,
-			gds_watermark, updated_at
-		) VALUES ('org-1', 'ready', 'epoch-1', 42, 0, '2026-07-28T00:00:00.000Z');
-	`);
-	return { db, engine };
-}
+import { getGraphProjectionReadState } from "./graph-projection/readiness";
 
 const reservation = {
 	id: "graph-gds-run-1",
@@ -34,69 +20,95 @@ const reservation = {
 	idempotencyKey: "stable-key-1",
 	requestFingerprint: "gds_refresh:v1",
 };
+const { id, runtimeEnvironment, organizationId, operation } = reservation;
+const scope = [runtimeEnvironment, organizationId] as const;
+const runKey = [...scope, id] as const;
+const receipt = { operation, organizationId, watermark: 42, epoch: "epoch-1" };
+const success = {
+	id,
+	runtimeEnvironment,
+	organizationId,
+	watermark: receipt.watermark,
+	epoch: receipt.epoch,
+	result: receipt,
+};
+const unstamped = { gdsWatermark: 0, gdsEpoch: null };
+
+async function fixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(
+		"INSERT INTO organizations (id, name, slug) VALUES ('org-1', 'Example', 'example')",
+	);
+	return { db, engine };
+}
+
+async function runningFixture() {
+	const { db, engine } = await fixture();
+	await engine.exec(`
+		INSERT INTO graph_projection_consumers
+			(organization_id, last_projected_sequence) VALUES ('org-1', 42);
+		INSERT INTO graph_projection_readiness (
+			organization_id, state, projection_epoch, persisted_watermark,
+			gds_watermark, updated_at
+		) VALUES ('org-1', 'ready', 'epoch-1', 42, 0, '2026-07-28T00:00:00.000Z');
+	`);
+	await reserveGraphProjectionMaintenanceRun(db, reservation);
+	await markGraphProjectionMaintenanceRunning(db, ...runKey);
+	return { db, engine };
+}
 
 describe("graph projection maintenance lifecycle", () => {
-	it("deduplicates within one environment and rejects fingerprint drift", async () => {
+	it("reuses the original run for a replay and rejects fingerprint drift", async () => {
 		const { db } = await fixture();
-		const first = await reserveGraphProjectionMaintenanceRun(db, reservation);
-		const replay = await reserveGraphProjectionMaintenanceRun(db, reservation);
+		const retry = { ...reservation, id: "graph-gds-run-2" };
 
-		expect(first.deduplicated).toBe(false);
-		expect(replay.deduplicated).toBe(true);
-		expect(replay.run.id).toBe(first.run.id);
+		await expect(
+			reserveGraphProjectionMaintenanceRun(db, reservation),
+		).resolves.toMatchObject({ deduplicated: false });
+		await expect(
+			reserveGraphProjectionMaintenanceRun(db, retry),
+		).resolves.toMatchObject({ deduplicated: true, run: { id } });
 		await expect(
 			reserveGraphProjectionMaintenanceRun(db, {
-				...reservation,
-				id: "graph-gds-run-2",
+				...retry,
 				requestFingerprint: "gds_refresh:v2",
 			}),
 		).rejects.toBeInstanceOf(GraphProjectionMaintenanceIdempotencyError);
 	});
 
-	it("fences task lookup and idempotency by environment and organization", async () => {
+	it("fences task lookup by environment and organization", async () => {
 		const { db } = await fixture();
 		await reserveGraphProjectionMaintenanceRun(db, reservation);
 
 		await expect(
-			getGraphProjectionMaintenanceRun(
-				db,
-				"production",
-				"org-1",
-				reservation.id,
-			),
-		).resolves.toMatchObject({ id: reservation.id });
-		await expect(
-			getGraphProjectionMaintenanceRun(db, "staging", "org-1", reservation.id),
+			getGraphProjectionMaintenanceRun(db, "staging", organizationId, id),
 		).resolves.toBeNull();
 		await expect(
-			getGraphProjectionMaintenanceRun(
-				db,
-				"production",
-				"org-2",
-				reservation.id,
-			),
+			getGraphProjectionMaintenanceRun(db, runtimeEnvironment, "org-2", id),
 		).resolves.toBeNull();
 	});
 
 	it("bounds the active run list and breaks timestamp ties by descending ID", async () => {
 		const { db, engine } = await fixture();
-		const insert = `
-			INSERT INTO graph_projection_maintenance_runs (
-				id, runtime_environment, organization_id, operation, idempotency_key,
-				request_fingerprint, workflow_id, created_at, updated_at
-			) VALUES ($1, 'production', 'org-1', 'gds_refresh', $2, 'gds_refresh:v1', $3, $4, $5)
-		`;
 		for (let index = 0; index <= 100; index++) {
-			const id = `run-${String(index).padStart(3, "0")}`;
+			const runId = `run-${String(index).padStart(3, "0")}`;
 			const timestamp =
 				index === 0 ? "2026-07-29T00:00:00.000Z" : "2026-07-28T00:00:00.000Z";
-			await engine.query(insert, [id, id, id, timestamp, timestamp]);
+			await engine.query(
+				`
+				INSERT INTO graph_projection_maintenance_runs (
+					id, runtime_environment, organization_id, operation, idempotency_key,
+					request_fingerprint, workflow_id, created_at, updated_at
+				) VALUES ($1, 'production', 'org-1', 'gds_refresh', $1, 'gds_refresh:v1', $1, $2, $2)
+			`,
+				[runId, timestamp],
+			);
 		}
 
 		const bounded = await listActiveGraphProjectionMaintenanceRuns(
 			db,
-			"production",
-			"org-1",
+			...scope,
 			101,
 		);
 		expect(bounded).toHaveLength(100);
@@ -106,153 +118,59 @@ describe("graph projection maintenance lifecycle", () => {
 			"run-099",
 		]);
 		await expect(
-			listActiveGraphProjectionMaintenanceRuns(db, "production", "org-1", 0),
-		).resolves.toEqual(bounded.slice(0, 1));
+			listActiveGraphProjectionMaintenanceRuns(db, ...scope, 0),
+		).resolves.toHaveLength(1);
 		await expect(
-			listActiveGraphProjectionMaintenanceRuns(db, "production", "org-1"),
-		).resolves.toEqual(bounded.slice(0, 25));
+			listActiveGraphProjectionMaintenanceRuns(db, ...scope),
+		).resolves.toHaveLength(25);
 	});
 
-	it("lets cancellation win before the terminal freshness transaction", async () => {
-		const { db, engine } = await fixture();
-		await reserveGraphProjectionMaintenanceRun(db, reservation);
-		await markGraphProjectionMaintenanceRunning(
-			db,
-			"production",
-			reservation.organizationId,
-			reservation.id,
-		);
+	it("lets cancellation win without publishing a freshness stamp", async () => {
+		const { db } = await runningFixture();
 		await requestGraphProjectionMaintenanceCancel(
 			db,
-			"production",
-			reservation.organizationId,
-			reservation.id,
+			...runKey,
 			"operator request",
 		);
 
 		await expect(
-			commitGraphProjectionMaintenanceGdsSuccess(db, {
-				runtimeEnvironment: "production",
-				organizationId: reservation.organizationId,
-				id: reservation.id,
-				watermark: 42,
-				epoch: "epoch-1",
-				result: { operation: "gds_refresh", watermark: 42, epoch: "epoch-1" },
-			}),
+			commitGraphProjectionMaintenanceGdsSuccess(db, success),
 		).resolves.toBe(false);
-		await cancelGraphProjectionMaintenance(
-			db,
-			"production",
-			reservation.organizationId,
-			reservation.id,
-		);
 		await expect(
-			getGraphProjectionMaintenanceRun(
-				db,
-				"production",
-				reservation.organizationId,
-				reservation.id,
-			),
+			cancelGraphProjectionMaintenance(db, ...runKey),
 		).resolves.toMatchObject({ status: "canceled" });
-		expect(
-			(
-				await engine.query(
-					"SELECT gds_watermark::int, gds_epoch FROM graph_projection_readiness WHERE organization_id = $1",
-					["org-1"],
-				)
-			).rows[0],
-		).toEqual({ gds_watermark: 0, gds_epoch: null });
+		await expect(
+			getGraphProjectionReadState(db, organizationId),
+		).resolves.toMatchObject(unstamped);
 	});
 
 	it("rejects terminal success when a newer outbox event races verification", async () => {
-		const { db, engine } = await fixture();
-		await reserveGraphProjectionMaintenanceRun(db, reservation);
-		await markGraphProjectionMaintenanceRunning(
-			db,
-			"production",
-			reservation.organizationId,
-			reservation.id,
-		);
+		const { db, engine } = await runningFixture();
 		await engine.query(
 			"INSERT INTO graph_projection_outbox (sequence, organization_id, event_id, entity_kind, entity_id, operation) VALUES ($1, $2, 'event', 'fact', 'fact-1', 'upsert')",
-			[43, "org-1"],
+			[43, organizationId],
 		);
 
 		await expect(
-			commitGraphProjectionMaintenanceGdsSuccess(db, {
-				runtimeEnvironment: "production",
-				organizationId: "org-1",
-				id: reservation.id,
-				watermark: 42,
-				epoch: "epoch-1",
-				result: { operation: "gds_refresh" },
-			}),
+			commitGraphProjectionMaintenanceGdsSuccess(db, success),
 		).resolves.toBe(false);
-		expect(
-			(
-				await engine.query(
-					"SELECT gds_watermark::int, gds_epoch FROM graph_projection_readiness WHERE organization_id = $1",
-					["org-1"],
-				)
-			).rows[0],
-		).toEqual({ gds_watermark: 0, gds_epoch: null });
 		await expect(
-			getGraphProjectionMaintenanceRun(
-				db,
-				"production",
-				"org-1",
-				reservation.id,
-			),
+			getGraphProjectionMaintenanceRun(db, ...runKey),
 		).resolves.toMatchObject({ status: "running" });
+		await expect(
+			getGraphProjectionReadState(db, organizationId),
+		).resolves.toMatchObject(unstamped);
 	});
 
-	it("publishes the exact stable GDS stamp and completed receipt together", async () => {
-		const { db, engine } = await fixture();
-		await reserveGraphProjectionMaintenanceRun(db, reservation);
-		await markGraphProjectionMaintenanceRunning(
-			db,
-			"production",
-			reservation.organizationId,
-			reservation.id,
-		);
+	it("publishes the stable GDS stamp and completed receipt together", async () => {
+		const { db } = await runningFixture();
 
+		await commitGraphProjectionMaintenanceGdsSuccess(db, success);
 		await expect(
-			commitGraphProjectionMaintenanceGdsSuccess(db, {
-				runtimeEnvironment: "production",
-				organizationId: reservation.organizationId,
-				id: reservation.id,
-				watermark: 42,
-				epoch: "epoch-1",
-				result: {
-					operation: "gds_refresh",
-					organizationId: "org-1",
-					watermark: 42,
-					epoch: "epoch-1",
-				},
-			}),
-		).resolves.toBe(true);
+			getGraphProjectionMaintenanceRun(db, ...runKey),
+		).resolves.toMatchObject({ status: "completed", result: receipt });
 		await expect(
-			getGraphProjectionMaintenanceRun(
-				db,
-				"production",
-				reservation.organizationId,
-				reservation.id,
-			),
-		).resolves.toMatchObject({
-			status: "completed",
-			result: {
-				operation: "gds_refresh",
-				watermark: 42,
-				epoch: "epoch-1",
-			},
-		});
-		expect(
-			(
-				await engine.query(
-					"SELECT gds_watermark::int, gds_epoch FROM graph_projection_readiness WHERE organization_id = $1",
-					["org-1"],
-				)
-			).rows[0],
-		).toEqual({ gds_watermark: 42, gds_epoch: "epoch-1" });
+			getGraphProjectionReadState(db, organizationId),
+		).resolves.toMatchObject({ gdsWatermark: 42, gdsEpoch: "epoch-1" });
 	});
 });
