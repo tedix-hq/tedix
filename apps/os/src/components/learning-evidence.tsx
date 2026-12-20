@@ -1,11 +1,9 @@
 import { GraduationCap } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import type { GrowthSnapshot } from "@tedix/api-contract/contracts/growth-snapshots";
-import type { ExpertiseLevel } from "@tedix/api-contract/schemas/memory-graph";
-import type { MetricTileMeasured } from "@tedix/api-contract/schemas/metric-tile";
 import { useMemo } from "react";
 import { LoadError } from "@/components/kumo/alert";
-import { Badge, type BadgeVariant } from "@/components/kumo/badge";
+import { Badge } from "@/components/kumo/badge";
 import {
 	Empty,
 	EmptyDescription,
@@ -29,7 +27,6 @@ import { ListSkeleton } from "@/components/list-skeleton";
 import {
 	formatCount,
 	sentenceCase,
-	formatNumber,
 	formatPercent,
 	useOsFormattingPreferences,
 } from "@/lib/format";
@@ -39,145 +36,20 @@ import {
 	tediExpertiseQueryOptions,
 } from "@/lib/query-options/memory";
 import { absoluteDate, absoluteTime, relativeTime } from "@/lib/time";
+import {
+	EXPERTISE_LEVEL_VARIANTS,
+	type ExpertiseRow,
+	expertiseRows,
+	growthMetricRows,
+	snapshotDrift,
+} from "./learning-evidence-helpers";
 
-// ---------------------------------------------------------------------------
-// Pure helpers (exported for tests)
-// ---------------------------------------------------------------------------
-
-/** One expertise row, already resolved to something nameable. */
-export interface ExpertiseRow {
-	id: string;
-	domainId: string;
-	domainName: string | null;
-	factCount: number;
-	avgConfidence: number;
-	competenceScore: number;
-	expertiseLevel: ExpertiseLevel;
-	lastActivityAt: string | null;
-}
-
-/** The shape the expertise read returns, narrowed to what this surface uses. */
-interface ExpertiseInput {
-	id: string;
-	domainId: string;
-	domainName?: string | null;
-	factCount: number;
-	avgConfidence: number;
-	competenceScore: number;
-	expertiseLevel: ExpertiseLevel;
-	lastActivityAt?: string | null;
-}
-
-/**
- * Rank domains by weighted competence, strongest first.
- *
- * Keep unnamed domains visible because they still represent competence claims.
- * Ties break on domain id so the ordering is total and stable.
- */
-export function expertiseRows(
-	expertise: readonly ExpertiseInput[],
-): ExpertiseRow[] {
-	return expertise
-		.map((entry) => ({
-			id: entry.id,
-			domainId: entry.domainId,
-			domainName: entry.domainName || null,
-			factCount: entry.factCount,
-			avgConfidence: entry.avgConfidence,
-			competenceScore: entry.competenceScore,
-			expertiseLevel: entry.expertiseLevel,
-			lastActivityAt: entry.lastActivityAt ?? null,
-		}))
-		.sort(
-			(a, b) =>
-				b.competenceScore - a.competenceScore ||
-				b.factCount - a.factCount ||
-				a.domainId.localeCompare(b.domainId),
-		);
-}
-
-export const EXPERTISE_LEVEL_VARIANTS: Record<ExpertiseLevel, BadgeVariant> = {
-	novice: "outline",
-	familiar: "secondary",
-	proficient: "info",
-	expert: "success",
-};
-
-export interface GrowthMetricRow {
-	id: string;
-	tile: MetricTileMeasured;
-}
-
-/**
- * The weekly cognitive snapshot, projected into labeled stats.
- *
- * `autonomyRate` is a RATE (0..1) while everything else is a count or an
- * average — rendering them in one undifferentiated grid is how a 0.64 gets
- * read as "64 things". Each row therefore formats in its own dialect, and
- * every tile states the week it photographs and the cron that wrote it.
- */
-function growthMetricRows(snapshot: GrowthSnapshot): GrowthMetricRow[] {
-	const metrics = snapshot.metrics;
-	const provenance = {
-		state: "measured" as const,
-		window: `week of ${absoluteDate(snapshot.snapshotDate)}`,
-		source: "weekly summary",
-	};
-	const row = (id: string, label: string, value: string): GrowthMetricRow => ({
-		id,
-		tile: { ...provenance, label, value },
-	});
-	return [
-		row("facts", "Facts", formatCount(metrics.facts)),
-		row(
-			"avg-confidence",
-			"Avg confidence",
-			formatPercent(metrics.avgConfidence),
-		),
-		row("domains", "Domains", formatCount(metrics.domains)),
-		row("skills", "Skills", formatCount(metrics.skills)),
-		row(
-			"avg-revision",
-			"Avg skill revision",
-			formatNumber(metrics.avgRevision, {
-				minimumFractionDigits: 1,
-				maximumFractionDigits: 1,
-			}),
-		),
-		row("muscles", "Muscle memories", formatCount(metrics.muscles)),
-		row(
-			"avg-usage",
-			"Avg muscle usage",
-			formatNumber(metrics.avgUsage, {
-				minimumFractionDigits: 1,
-				maximumFractionDigits: 1,
-			}),
-		),
-		row("autonomy-rate", "Autonomy rate", formatPercent(metrics.autonomyRate)),
-	];
-}
-
-/**
- * Whether the weekly snapshot still describes the live expertise read.
- *
- * The snapshot is a photo taken on `snapshotDate`; expertise is read live. A
- * surface that stacks the two without saying which is which invites the
- * operator to read a stale count as current, so the drift is stated instead.
- */
-function snapshotDrift(
-	snapshot: GrowthSnapshot | null | undefined,
-	liveDomainCount: number,
-): { drifted: boolean; snapshotDomains: number } | null {
-	if (!snapshot) return null;
-	return {
-		drifted: snapshot.metrics.domains !== liveDomainCount,
-		snapshotDomains: snapshot.metrics.domains,
-	};
-}
-
-// ---------------------------------------------------------------------------
-// Presentational subcomponents (exported for tests)
-// ---------------------------------------------------------------------------
+export {
+	EXPERTISE_LEVEL_VARIANTS,
+	type ExpertiseRow,
+	expertiseRows,
+	type GrowthMetricRow,
+} from "./learning-evidence-helpers";
 
 function ExpertiseDomainRow({ row }: { row: ExpertiseRow }) {
 	useOsFormattingPreferences();
