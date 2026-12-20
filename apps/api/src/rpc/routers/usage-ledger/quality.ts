@@ -1,4 +1,4 @@
-import { type NormalizedLedgerRow, qualityFlags } from "./normalize";
+import { type NormalizedLedgerRow, qualityFlags } from "./normalize-quality";
 
 export interface BillingDataQualityIssue {
 	code:
