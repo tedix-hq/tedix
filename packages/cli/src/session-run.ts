@@ -105,6 +105,10 @@ async function runSessionProcessWithReporter(
 			sendReport,
 			scope,
 		);
+	if (configured && options.has("--permission"))
+		throw new Error(
+			"Configured executors do not support runner permission settings",
+		);
 	const settings = configured
 		? {
 				effort: options.has("--reasoning")

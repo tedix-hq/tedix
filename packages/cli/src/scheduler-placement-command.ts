@@ -348,7 +348,7 @@ export async function showSchedulerPlacement(
 	console.log("\nExecution settings:");
 	for (const route of settings)
 		console.log(
-			`- ${route.rule} / ${executorName(route.executor, policy)}${route.model ? ` (${route.model})` : ""}: effort ${route.effort ?? "model-default"}${route.permission ? `; permissions ${JSON.stringify(route.permission)}` : ""}`,
+			`- ${route.rule} / ${executorName(route.executor, policy)}${route.model ? ` (${route.model})` : ""}: effort ${route.effort ?? "model-default"}${route.permission ? `; permissions ${JSON.stringify(route.permission)}` : ""}${route.effectivePermission ? `; harness settings ${JSON.stringify(route.effectivePermission)}` : ""}${route.permissionLimits ? `; ${route.permissionLimits}` : ""}`,
 		);
 	console.log("\nRight now:");
 	for (const tool of tools) {

@@ -121,13 +121,31 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 		versionEnv: "CODEX_VERSION",
 		interruptSignal: "SIGINT",
 		flagInsertIndex: 2,
-		executionFlags: ({ effort, permission }) => [
+		executionFlags: ({ effort, permission, effectivePermission }) => [
 			"-c",
 			`model_reasoning_effort=${JSON.stringify(effort)}`,
 			"-c",
-			`sandbox_mode=${JSON.stringify(permission!.sandbox)}`,
+			`sandbox_mode=${JSON.stringify((effectivePermission ?? permission)!.sandbox)}`,
 			"-c",
-			`approval_policy=${JSON.stringify(permission!.approval)}`,
+			`approval_policy=${JSON.stringify((effectivePermission ?? permission)!.approval)}`,
+			...(permission?.boundary
+				? [
+						"-c",
+						'web_search="disabled"',
+						"-c",
+						"features.apps=false",
+						"-c",
+						"features.plugins=false",
+						"-c",
+						"sandbox_workspace_write.network_access=false",
+						"-c",
+						"sandbox_workspace_write.writable_roots=[]",
+						"-c",
+						"sandbox_workspace_write.exclude_slash_tmp=true",
+						"-c",
+						"sandbox_workspace_write.exclude_tmpdir_env_var=true",
+					]
+				: []),
 		],
 		schemaResult: true,
 		transcripts: true,
@@ -167,11 +185,24 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 		hostFlag: "claude",
 		interruptSignal: "SIGINT",
 		flagInsertIndex: 1,
-		executionFlags: ({ effort, permission }) => [
+		executionFlags: ({ effort, permission, effectivePermission }) => [
 			"--effort",
 			effort!,
 			"--permission-mode",
-			permission!.mode!,
+			(effectivePermission ?? permission)!.mode!,
+			...(permission?.boundary
+				? [
+						"--restricted",
+						"--safe-mode",
+						"--strict-mcp-config",
+						"--no-chrome",
+						"--permission-prompts",
+						"none",
+						permission.boundary === "development"
+							? "--tools=Read,Glob,Grep,Edit,Write"
+							: "--tools=Read,Glob,Grep",
+					]
+				: []),
 		],
 		transcripts: true,
 		usageLimits: true,

@@ -15,7 +15,9 @@ export const effortSchema = z.enum([
 	"max",
 	"model-default",
 ]);
+const boundarySchema = z.enum(["inspection", "development", "review"]);
 export const permissionSchema = z.strictObject({
+	boundary: boundarySchema.optional(),
 	sandbox: z
 		.enum(["read-only", "workspace-write", "danger-full-access"])
 		.optional(),
@@ -29,8 +31,65 @@ export interface LaneExecutionSettings {
 	permission?: z.infer<typeof permissionSchema>;
 }
 
-/** Resolve once from the route, never from the owner's harness settings. */
+/** Keep the boundary in the settings passed to the adapter and on resume. */
 export function executionSettings(
+	executor: string,
+	settings: LaneExecutionSettings = {},
+): LaneExecutionSettings & {
+	effectivePermission?: NonNullable<LaneExecutionSettings["permission"]>;
+	permissionLimits?: string;
+} {
+	const permission = settings.permission ?? {};
+	const boundary = permission.boundary;
+	if (boundary === undefined)
+		return nativeExecutionSettings(executor, settings);
+	boundarySchema.parse(boundary);
+	if (permission.sandbox || permission.approval || permission.mode)
+		throw new Error(
+			`${executor}: use a boundary or native permissions, not both`,
+		);
+
+	const development = boundary === "development";
+	let native: LaneExecutionSettings["permission"];
+	let permissionLimits: string;
+	switch (executor) {
+		case "codex":
+			native = {
+				sandbox: development ? "workspace-write" : "read-only",
+				approval: "never",
+			};
+			permissionLimits = development
+				? "Local shell, writes in the checkout, network and external tools disabled, no approval prompts"
+				: "Read-only local shell, network and external tools disabled, no approval prompts";
+			break;
+		case "claude-code":
+			native = { mode: development ? "acceptEdits" : "dontAsk" };
+			permissionLimits = development
+				? "File reads and edits in the checkout, shell and network tools disabled, no approval prompts"
+				: "File reads and search in the checkout, shell and network tools disabled, no approval prompts";
+			break;
+		case "opencode":
+			throw new Error(
+				`opencode: cannot enforce the ${boundary} boundary with the ACP adapter; rejecting prompts leaves preapproved tools available`,
+			);
+		default:
+			throw new Error(
+				`${executor}: cannot enforce the ${boundary} boundary without a supported native adapter`,
+			);
+	}
+	const resolved = nativeExecutionSettings(executor, {
+		effort: settings.effort,
+		permission: native,
+	});
+	return {
+		effort: resolved.effort,
+		permission: { boundary },
+		effectivePermission: native,
+		permissionLimits,
+	};
+}
+
+function nativeExecutionSettings(
 	executor: string,
 	settings: LaneExecutionSettings = {},
 ): LaneExecutionSettings {
@@ -534,8 +593,16 @@ function validateRoutingPolicy(
 			});
 	}
 	for (const [index, rule] of policy.rules.entries()) {
+		const boundary = rule.routes.find((route) => route.permission?.boundary)
+			?.permission?.boundary;
 		for (const [routeIndex, route] of rule.routes.entries()) {
 			const path = ["rules", index, "routes", routeIndex];
+			if (boundary && route.permission?.boundary !== boundary)
+				context.addIssue({
+					code: "custom",
+					path: [...path, "permission"],
+					message: `Every route in this rule must use the ${boundary} boundary`,
+				});
 			requireDefinition(route.executor, [...path, "executor"]);
 			const definition = configuredExecutor(policy, route.executor);
 			if (!definition) continue;

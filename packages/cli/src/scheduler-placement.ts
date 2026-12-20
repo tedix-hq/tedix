@@ -94,6 +94,11 @@ export function routeLocalWork(
 	const assigned = rule.routes.filter(
 		(route) => route.executor === executorKind,
 	);
+	const boundary = rule.routes[0]?.permission?.boundary;
+	if (boundary && executorKind !== "any-local" && !assigned.length)
+		throw new Error(
+			`${executorKind} has no configured route for the ${boundary} boundary in ${rule.name}`,
+		);
 	// The menu lists no local model server's models; a pin to one is its route.
 	for (const pin of pins) {
 		const model =

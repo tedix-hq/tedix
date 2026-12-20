@@ -876,6 +876,28 @@ Shell commands run with the machine runner's account permissions.
 If the folder is a Git checkout, the tedi can request a push to a branch on
 its configured origin. The chat card shows the branch, destination, and
 commit and asks for approval even in Auto mode.
+
+Set `"permission": {"boundary": "inspection"}` on each route in a runner
+routing rule to require the same boundary across all of its routes. Use
+`development` to allow checkout edits, or `review` to inspect a proposed
+change without editing it. Routes offered by another rule must use the same
+boundary. Run `tedix -w connect lane routing` to see the configured boundary,
+native mode, and limits.
+
+- Codex uses a read-only sandbox for inspection and review and a workspace-write
+  sandbox for development. Shell commands run inside the sandbox with network
+  access and approval escalation disabled.
+- Claude Code permits local file reads and search with the restricted launcher.
+  Development adds file editing. Shell, external tools, and approval prompts
+  are disabled. The installed Claude Code must support the restricted flags.
+- The OpenCode ACP adapter cannot enforce these boundaries because it answers
+  prompts only after allowed operations have passed their permission checks.
+  Pi has no native runner adapter. The runner refuses constrained routes on
+  either harness.
+
+Machine grants and owner decisions still follow their own policy. A route
+boundary grants no machine permission, provider consent, or external approval.
+
 When a runner detects a newer CLI or receives a restart request from
 `tedix host-agent runners restart <key>`, it pauses new starts and waits up
 to four minutes for active runs before exiting with code 75. The host agent

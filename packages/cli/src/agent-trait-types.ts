@@ -1,4 +1,4 @@
-import type { LaneExecutionSettings } from "@tedix/api-contract/schemas/runner-routing";
+import type { executionSettings } from "@tedix/api-contract/schemas/runner-routing";
 import type { AgentStepParser } from "./lane-step-parsers";
 import type { TranscriptParser } from "./lane-transcript-parsers";
 import type { OwnKeyHarness } from "./own-key-credential";
@@ -66,7 +66,7 @@ export interface AgentTraits {
 	/** Where per-run execution flags go in the command line. */
 	flagInsertIndex?: number;
 	/** Command-line flags for validated lane settings. */
-	executionFlags?(settings: LaneExecutionSettings): string[];
+	executionFlags?(settings: ReturnType<typeof executionSettings>): string[];
 	/** A follow-up can be sent to the running agent. */
 	followUps: boolean;
 	/** Final answer is the bare JSON of --output-schema, in a result file. */

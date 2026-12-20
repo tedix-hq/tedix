@@ -39,6 +39,7 @@ export function codexAdapter(options: CodexAdapterOptions = {}): AgentAdapter {
 			"codex",
 			agentExecutionSettings(open.settings),
 		);
+		const permission = settings.effectivePermission ?? settings.permission!;
 		const server = codexAppServer(
 			executable,
 			open.cwd,
@@ -48,21 +49,42 @@ export function codexAdapter(options: CodexAdapterOptions = {}): AgentAdapter {
 		);
 		server.child.stderr.resume();
 		try {
-			await server.initialize(Math.max(requestTimeoutMs, 120_000));
+			const timeout = Math.max(requestTimeoutMs, 120_000);
+			await server.initialize(timeout);
 			const resume = open.resume?.sessionId;
+			const bounded = settings.permission?.boundary !== undefined;
+			const config: Record<string, unknown> = {
+				model_reasoning_effort: settings.effort,
+			};
+			if (bounded) {
+				const response = await server.call(
+					"config/read",
+					{ cwd: open.cwd },
+					timeout,
+				);
+				if (!isRecord(response) || !isRecord(response.config))
+					throw new Error(
+						"Codex did not return configuration for the bounded lane",
+					);
+				const servers = response.config.mcp_servers;
+				if (isRecord(servers))
+					config.mcp_servers = Object.fromEntries(
+						Object.keys(servers).map((name) => [name, { enabled: false }]),
+					);
+			}
 			const result = await server.call(
 				resume ? "thread/resume" : "thread/start",
 				{
 					cwd: open.cwd,
-					approvalPolicy: settings.permission!.approval,
-					sandbox: settings.permission!.sandbox,
-					config: { model_reasoning_effort: settings.effort },
+					approvalPolicy: permission.approval,
+					sandbox: permission.sandbox,
+					config,
 					...(open.model && { model: open.model }),
 					...(resume
 						? { threadId: resume, excludeTurns: true }
 						: { ephemeral: false }),
 				},
-				Math.max(requestTimeoutMs, 120_000),
+				timeout,
 			);
 			const threadId =
 				isRecord(result) && isRecord(result.thread) ? result.thread.id : "";
@@ -72,6 +94,41 @@ export function codexAdapter(options: CodexAdapterOptions = {}): AgentAdapter {
 				(resume && threadId !== resume)
 			)
 				throw new Error("Codex did not return the requested persistent thread");
+			if (bounded) {
+				const sandbox = isRecord(result) ? result.sandbox : null;
+				const development = permission.sandbox === "workspace-write";
+				if (
+					!isRecord(result) ||
+					result.approvalPolicy !== "never" ||
+					!isRecord(sandbox) ||
+					sandbox.networkAccess !== false ||
+					sandbox.type !== (development ? "workspaceWrite" : "readOnly") ||
+					(development &&
+						(!Array.isArray(sandbox.writableRoots) ||
+							sandbox.writableRoots.length !== 0 ||
+							sandbox.excludeSlashTmp !== true ||
+							sandbox.excludeTmpdirEnvVar !== true))
+				)
+					throw new Error(
+						"Codex did not confirm the requested sandbox and approval limits",
+					);
+				const mcp = await server.call(
+					"mcpServerStatus/list",
+					{ threadId },
+					timeout,
+				);
+				if (
+					!isRecord(mcp) ||
+					mcp.nextCursor !== null ||
+					!Array.isArray(mcp.data) ||
+					mcp.data.some(
+						(row) => !isRecord(row) || row.runtimeStatus !== "disabled",
+					)
+				)
+					throw new Error(
+						"Codex did not confirm that external tools are disabled",
+					);
+			}
 			return { server, threadId, result };
 		} catch (error) {
 			server.close();

@@ -9402,6 +9402,14 @@
 															"permission": {
 																"type": "object",
 																"properties": {
+																	"boundary": {
+																		"type": "string",
+																		"enum": [
+																			"inspection",
+																			"development",
+																			"review"
+																		]
+																	},
 																	"sandbox": {
 																		"type": "string",
 																		"enum": [

@@ -19,6 +19,7 @@ export function agentExecutionSettings(
 	const text = (key: string) =>
 		typeof settings[key] === "string" ? (settings[key] as string) : undefined;
 	const permission = {
+		...(Object.hasOwn(settings, "boundary") && { boundary: settings.boundary }),
 		...(text("sandbox") && { sandbox: text("sandbox") }),
 		...(text("approval") && { approval: text("approval") }),
 		...(text("mode") && { mode: text("mode") }),

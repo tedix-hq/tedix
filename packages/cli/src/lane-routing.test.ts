@@ -1,5 +1,8 @@
 import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
-import { routingPolicySchema } from "@tedix/api-contract/schemas/runner-routing";
+import {
+	executionSettings,
+	routingPolicySchema,
+} from "@tedix/api-contract/schemas/runner-routing";
 import { runnerRequirements } from "@tedix/api-contract/utils/runner-requirements";
 import { placementCapabilitiesFor } from "./scheduler-placement-capabilities";
 import { linkedDesktopCapability } from "@tedix/api-contract/schemas/work-agent-runs";
@@ -10,6 +13,11 @@ import {
 } from "./lane-routing";
 import { routeLocalWork } from "./scheduler-placement";
 import { testRoutingPolicy } from "./lane-routing.fixture";
+import {
+	agentExecutionSettings,
+	executionFlags,
+} from "./lane-execution-settings";
+import { openCodeAdapter } from "./opencode-agent-adapter";
 import {
 	parseRunnerPolicyResult,
 	readOrganizationRoutingProfile,
@@ -87,6 +95,105 @@ it("can place inherited work with only one available subscription runner", () =>
 			).toBe(executor);
 		}
 	}
+});
+
+describe("runner autonomy boundaries", () => {
+	it.each(["inspection", "development", "review"] as const)(
+		"keeps %s through routing and the adapter settings for both supported harnesses",
+		(boundary) => {
+			const development = boundary === "development";
+			const rule = testRoutingPolicy.rules[0]!;
+			const bounded = {
+				...rule,
+				routes: rule.routes.slice(0, 2).map((route) => ({
+					...route,
+					permission: { boundary },
+				})),
+			};
+			const policy = routingPolicySchema.parse({
+				...testRoutingPolicy,
+				rules: [bounded, ...testRoutingPolicy.rules.slice(1)],
+			});
+			for (const executor of ["codex", "claude-code"] as const) {
+				const placement = routeLocalWork(
+					{ executor, tags: ["security"] },
+					policy,
+					available,
+					{},
+				);
+				expect(placement.permission).toEqual({ boundary });
+				const flat = JSON.parse(JSON.stringify(placement.permission));
+				const settings = agentExecutionSettings(flat);
+				const flags = executionFlags(executor, settings);
+				if (executor === "codex") {
+					const sandbox = development ? "workspace-write" : "read-only";
+					expect(placement.effectivePermission).toEqual({
+						sandbox,
+						approval: "never",
+					});
+					expect(flags).toContain(`sandbox_mode="${sandbox}"`);
+					expect(flags).toContain('approval_policy="never"');
+					expect(flags).toContain(
+						"sandbox_workspace_write.network_access=false",
+					);
+					expect(flags).toContain("sandbox_workspace_write.writable_roots=[]");
+				} else {
+					expect(placement.effectivePermission).toEqual({
+						mode: development ? "acceptEdits" : "dontAsk",
+					});
+					expect(flags).toContain("--restricted");
+					expect(flags).toContain("--strict-mcp-config");
+					expect(flags).toContain(
+						development
+							? "--tools=Read,Glob,Grep,Edit,Write"
+							: "--tools=Read,Glob,Grep",
+					);
+				}
+				expect(placement.permissionLimits).toContain("no approval prompts");
+			}
+			expect(() =>
+				routeLocalWork(
+					{ executor: "opencode", tags: ["security"] },
+					policy,
+					available,
+					{},
+					undefined,
+					{ offer: "all" },
+				),
+			).toThrow(`no configured route for the ${boundary} boundary`);
+			expect(
+				routingPolicySchema.safeParse({
+					...policy,
+					rules: [{ ...bounded, routes: [...bounded.routes, rule.routes[0]] }],
+				}).success,
+			).toBe(false);
+		},
+	);
+
+	it("refuses unsupported harnesses and explicit permission overrides", async () => {
+		const permission = { boundary: "inspection" } as const;
+		for (const executor of ["opencode", "pi", "local-pi", "t3"])
+			expect(() => executionSettings(executor, { permission })).toThrow(
+				"cannot enforce the inspection boundary",
+			);
+		expect(() =>
+			executionSettings("codex", {
+				permission: { ...permission, sandbox: "danger-full-access" },
+			}),
+		).toThrow("native permissions");
+		expect(() =>
+			executionSettings("claude-code", {
+				permission: { ...permission, mode: "bypassPermissions" },
+			}),
+		).toThrow("native permissions");
+		await expect(
+			openCodeAdapter().openSession({
+				cwd: "/unused",
+				model: "fictional/model",
+				settings: permission,
+			}),
+		).rejects.toThrow("cannot enforce the inspection boundary");
+	});
 });
 
 it("places inherited work and migrates a hosted balance only to a unique provider", () => {

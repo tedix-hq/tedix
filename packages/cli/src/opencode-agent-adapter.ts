@@ -1,9 +1,11 @@
+import { executionSettings } from "@tedix/api-contract/schemas/runner-routing";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { LaneTelemetryInputSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
 import type { AgentAdapter, AgentTurnTelemetry } from "./agent-adapter";
 import { agentProcess } from "./agent-process";
 import { acpLaneAdapter, type AcpLaneAdapterOptions } from "./acp-lane-adapter";
 import { laneChildEnv } from "./lane-child-env";
+import { agentExecutionSettings } from "./lane-execution-settings";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { openCodeLaneEnv } from "./opencode-lane-env";
@@ -236,6 +238,8 @@ export function openCodeAdapter(
 					typeof settings.mode === "string" ? settings.mode : "auto",
 			}),
 			validate(open) {
+				if (Object.hasOwn(open.settings, "boundary"))
+					executionSettings("opencode", agentExecutionSettings(open.settings));
 				if (!open.model || !MODEL.test(open.model) || open.model.includes("#"))
 					throw new Error(
 						"OpenCode requires an explicit provider/model from the runner routing configuration",

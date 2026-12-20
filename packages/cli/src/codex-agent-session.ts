@@ -275,7 +275,8 @@ export function codexSession(
 					input: textInput(text),
 					...(outputSchema && { outputSchema }),
 					effort: settings.effort,
-					approvalPolicy: settings.permission!.approval,
+					approvalPolicy: (settings.effectivePermission ?? settings.permission)!
+						.approval,
 				});
 			} catch (error) {
 				if (error instanceof CodexRequestRejected && !active?.turnId)

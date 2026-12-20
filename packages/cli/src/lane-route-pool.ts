@@ -96,10 +96,12 @@ export function routePool(
 	now = Date.now(),
 ): RoutingPolicy["rules"][number] {
 	const rule = ruleFor(work, policy, now);
+	const boundary = rule.routes[0]?.permission?.boundary;
 	const seen = new Set<string>();
 	const routes = [rule, ...policy.rules.filter((row) => row !== rule)]
 		.flatMap((row) => row.routes)
 		.filter((route) => {
+			if (route.permission?.boundary !== boundary) return false;
 			const key = routeKey(route);
 			if (seen.has(key)) return false;
 			seen.add(key);
