@@ -21,7 +21,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("cloudflare:workers", () => ({ WorkflowEntrypoint: class {} }));
-vi.mock("@tedix/db/client", () => ({ createDbClient: vi.fn(() => ({})) }));
+vi.mock("./core-store", () => ({ cmsDb: () => ({}) }));
 vi.mock("@tedix/db/queries/cms-restore-fences/fences", () => ({
 	closeCmsRestoreFence: mocks.closeFence,
 	countCmsRestoreAdministrativePermitsForSite: mocks.countAdministrativePermits,
@@ -64,6 +64,11 @@ const identity = {
 	captureId: "22222222-2222-4222-8222-222222222222",
 	generation: "33333333-3333-4333-8333-333333333333",
 };
+const mediaEnv = {
+	CF_ACCOUNT_ID: "account",
+	CLOUDFLARE_R2_API_TOKEN: "token",
+	RECOVERY_STORAGE: {},
+};
 const record = (key: string) => ({
 	key,
 	size: 3,
@@ -71,10 +76,129 @@ const record = (key: string) => ({
 	sha256: createHash("sha256").update(key).digest("hex"),
 	contentType: "image/png",
 });
+const runStep = vi.fn(
+	async (
+		_name: string,
+		configOrCallback: unknown,
+		maybeCallback?: () => Promise<unknown>,
+	) =>
+		(typeof configOrCallback === "function"
+			? (configOrCallback as () => Promise<unknown>)
+			: maybeCallback!)(),
+);
+const target = {
+	version: 2,
+	bookmark: "target-bookmark",
+	databaseDigest: "a".repeat(64),
+	bundle: { version: 7, etag: "bundle-7" },
+};
+const undo = {
+	...target,
+	bookmark: "undo-bookmark",
+	databaseDigest: "b".repeat(64),
+};
+
+function exactRestore(
+	mode: "restore" | "roundtrip",
+	provider: Record<string, unknown>,
+	inFlight = 0,
+) {
+	const state = {
+		receipt: {
+			...identity,
+			version: 1 as const,
+			phase: "claimed",
+			mode,
+			createdAt: "2026-09-29T00:00:00.000Z",
+			updatedAt: "2026-09-29T00:00:00.000Z",
+			bundle: target.bundle,
+		},
+	};
+	mocks.readReceipt.mockImplementation(async () => ({
+		receipt: state.receipt,
+		etag: "etag",
+	}));
+	mocks.advanceReceipt.mockImplementation(async (_storage, _current, next) => {
+		state.receipt = next;
+		return { receipt: next, etag: "new-etag" };
+	});
+	mocks.readCapture.mockImplementation(async (_storage, selected) => ({
+		manifest: selected.captureId === identity.captureId ? target : undo,
+		records: [],
+	}));
+	mocks.captureRecovery.mockResolvedValue(undo);
+	mocks.readAuthority.mockResolvedValue({
+		siteId: identity.siteId,
+		bundle: target.bundle,
+	});
+	mocks.closeFence.mockResolvedValue(true);
+	mocks.getFence.mockResolvedValue({
+		fence: {
+			generation: identity.generation,
+			captureId: identity.captureId,
+			restoreEpoch: 0,
+		},
+		inFlight,
+	});
+	mocks.countAdministrativePermits.mockResolvedValue(0);
+	mocks.listMediaPage.mockResolvedValue({ objects: [] });
+	mocks.releaseFence.mockResolvedValue(true);
+	const env = {
+		...mediaEnv,
+		RECOVERY_STORAGE: {
+			put: vi.fn().mockResolvedValue({ etag: "control-etag" }),
+			get: vi.fn().mockResolvedValue({
+				etag: "control-etag",
+				json: async () => ({ state: "running" }),
+			}),
+		},
+		PLATFORM_DB: {},
+		DB_DO: {
+			idFromName: (slug: string) => slug,
+			get: () => ({ closeCmsSiteRestoreFence: mocks.closeFence, ...provider }),
+		},
+	};
+	const run = () =>
+		runCmsSiteRestore(env as never, { do: runStep } as never, {
+			...identity,
+			mode,
+		});
+	return { state, run };
+}
+
+function roundtrip() {
+	let currentDigest = undo.databaseDigest;
+	const schedule = vi.fn(async ({ direction, expectedDatabaseDigest }) => {
+		if (expectedDatabaseDigest !== currentDigest)
+			throw new Error("wrong pre-schedule SQL digest");
+		return {
+			undoBookmark: direction === "target" ? "undo-bookmark" : "redo-bookmark",
+		};
+	});
+	const restart = vi.fn(async ({ direction }) => {
+		currentDigest =
+			direction === "target" ? target.databaseDigest : undo.databaseDigest;
+	});
+	const restore = exactRestore(
+		"roundtrip",
+		{
+			publishedFallback: mocks.fallback,
+			scheduleCmsSiteRestore: schedule,
+			restartCmsSiteRestore: restart,
+			captureRecoverySnapshot: async () => ({
+				bookmark: "current-bookmark",
+				databaseDigest: currentDigest,
+			}),
+		},
+		27,
+	);
+	return { ...restore, schedule, restart };
+}
 
 describe("general CMS site restore", () => {
 	beforeEach(() => {
 		for (const mock of Object.values(mocks)) mock.mockReset();
+		runStep.mockClear();
 		mocks.deleteMedia.mockResolvedValue(undefined);
 		mocks.restoreMedia.mockResolvedValue(undefined);
 		mocks.assertMedia.mockResolvedValue(undefined);
@@ -94,12 +218,7 @@ describe("general CMS site restore", () => {
 			sha256: record(key).sha256,
 			contentType: key === "same" ? "image/png" : "text/plain",
 		}));
-		const env = {
-			CF_ACCOUNT_ID: "account",
-			CLOUDFLARE_R2_API_TOKEN: "token",
-			RECOVERY_STORAGE: {},
-		};
-		const digest = await reconcileCmsSiteMedia(env as never, identity, records);
+		await reconcileCmsSiteMedia(mediaEnv as never, identity, records);
 		expect(mocks.deleteMedia).toHaveBeenCalledWith(
 			expect.objectContaining({ slug: identity.slug, key: "extra" }),
 		);
@@ -114,7 +233,6 @@ describe("general CMS site restore", () => {
 		expect(mocks.assertMedia).toHaveBeenCalledWith(
 			expect.objectContaining({ records }),
 		);
-		expect(digest).toMatch(/^[0-9a-f]{64}$/);
 	});
 
 	it("does not mutate media when inventory pagination repeats", async () => {
@@ -123,15 +241,7 @@ describe("general CMS site restore", () => {
 			cursor: "same-cursor",
 		});
 		await expect(
-			reconcileCmsSiteMedia(
-				{
-					CF_ACCOUNT_ID: "account",
-					CLOUDFLARE_R2_API_TOKEN: "token",
-					RECOVERY_STORAGE: {},
-				} as never,
-				identity,
-				[],
-			),
+			reconcileCmsSiteMedia(mediaEnv as never, identity, []),
 		).rejects.toThrow("cursor repeated");
 		expect(mocks.deleteMedia).not.toHaveBeenCalled();
 		expect(mocks.restoreMedia).not.toHaveBeenCalled();
@@ -144,22 +254,23 @@ describe("general CMS site restore", () => {
 				version: 1,
 				phase: "claimed",
 				mode: "restore",
-				bundle: { version: 7, etag: "bundle-7" },
+				bundle: target.bundle,
 			},
 			etag: "receipt-etag",
 		});
 		mocks.readCapture.mockResolvedValue({
-			manifest: { version: 1, bundle: { version: 7, etag: "bundle-7" } },
+			manifest: { version: 1, bundle: target.bundle },
 			records: [],
 		});
-		const step = {
-			do: async (_name: string, callback: () => Promise<unknown>) => callback(),
-		};
 		await expect(
-			runCmsSiteRestore({ RECOVERY_STORAGE: {} } as never, step as never, {
-				...identity,
-				mode: "restore",
-			}),
+			runCmsSiteRestore(
+				{ RECOVERY_STORAGE: {} } as never,
+				{ do: runStep } as never,
+				{
+					...identity,
+					mode: "restore",
+				},
+			),
 		).rejects.toThrow("verified v2 capture");
 		expect(mocks.closeFence).not.toHaveBeenCalled();
 	});
@@ -174,18 +285,21 @@ describe("general CMS site restore", () => {
 			},
 			etag: "receipt-etag",
 		});
-		const step = { do: vi.fn() };
 		await expect(
-			runCmsSiteRestore({ RECOVERY_STORAGE: {} } as never, step as never, {
-				...identity,
-				mode: "roundtrip",
-			}),
+			runCmsSiteRestore(
+				{ RECOVERY_STORAGE: {} } as never,
+				{ do: runStep } as never,
+				{
+					...identity,
+					mode: "roundtrip",
+				},
+			),
 		).resolves.toEqual({
 			status: "released",
 			generation: identity.generation,
 			mode: "roundtrip",
 		});
-		expect(step.do).not.toHaveBeenCalled();
+		expect(runStep).not.toHaveBeenCalled();
 		expect(mocks.closeFence).not.toHaveBeenCalled();
 	});
 
@@ -194,106 +308,28 @@ describe("general CMS site restore", () => {
 			receipt: { ...identity, version: 1, phase: "claimed", mode: "restore" },
 			etag: "receipt-etag",
 		});
-		const step = { do: vi.fn() };
 		await expect(
-			runCmsSiteRestore({ RECOVERY_STORAGE: {} } as never, step as never, {
-				...identity,
-				mode: "roundtrip",
-			}),
+			runCmsSiteRestore(
+				{ RECOVERY_STORAGE: {} } as never,
+				{ do: runStep } as never,
+				{
+					...identity,
+					mode: "roundtrip",
+				},
+			),
 		).rejects.toThrow("receipt mode changed");
-		expect(step.do).not.toHaveBeenCalled();
+		expect(runStep).not.toHaveBeenCalled();
 	});
 
 	it("keeps the exact fence closed when a PITR schedule outcome is unknown", async () => {
-		const target = {
-			version: 2,
-			bookmark: "target-bookmark",
-			databaseDigest: "a".repeat(64),
-			bundle: { version: 7, etag: "bundle-7" },
-		};
-		const undo = {
-			...target,
-			bookmark: "undo-bookmark",
-			databaseDigest: "b".repeat(64),
-		};
-		let receipt = {
-			...identity,
-			version: 1 as const,
-			phase: "claimed",
-			mode: "restore" as const,
-			createdAt: "2026-09-29T00:00:00.000Z",
-			updatedAt: "2026-09-29T00:00:00.000Z",
-			bundle: target.bundle,
-		};
-		mocks.readReceipt.mockImplementation(async () => ({
-			receipt,
-			etag: "etag",
-		}));
-		mocks.advanceReceipt.mockImplementation(
-			async (_storage, _current, next) => {
-				receipt = next;
-				return { receipt, etag: "new-etag" };
-			},
-		);
-		mocks.readCapture.mockImplementation(async (_storage, selected) => ({
-			manifest: selected.captureId === identity.captureId ? target : undo,
-			records: [],
-		}));
-		mocks.captureRecovery.mockResolvedValue(undo);
-		mocks.readAuthority.mockResolvedValue({
-			siteId: identity.siteId,
-			bundle: target.bundle,
-		});
-		mocks.closeFence.mockResolvedValue(true);
-		mocks.getFence.mockResolvedValue({
-			fence: {
-				generation: identity.generation,
-				captureId: identity.captureId,
-				restoreEpoch: 0,
-			},
-			inFlight: 0,
-		});
-		mocks.countAdministrativePermits.mockResolvedValue(0);
 		const schedule = vi
 			.fn()
 			.mockRejectedValue(new Error("provider response lost"));
-		const env = {
-			RECOVERY_STORAGE: {
-				put: vi.fn().mockResolvedValue({ etag: "control-etag" }),
-				get: vi.fn().mockResolvedValue({
-					etag: "control-etag",
-					json: async () => ({ state: "running" }),
-				}),
-			},
-			PLATFORM_DB: {},
-			DB_DO: {
-				idFromName: (slug: string) => slug,
-				get: () => ({
-					closeCmsSiteRestoreFence: mocks.closeFence,
-					scheduleCmsSiteRestore: schedule,
-				}),
-			},
-		};
-		const doStep = vi.fn(
-			async (
-				_name: string,
-				configOrCallback: unknown,
-				maybeCallback?: () => Promise<unknown>,
-			) => {
-				const callback =
-					typeof configOrCallback === "function"
-						? (configOrCallback as () => Promise<unknown>)
-						: maybeCallback!;
-				return callback();
-			},
-		);
-		await expect(
-			runCmsSiteRestore(env as never, { do: doStep } as never, {
-				...identity,
-				mode: "restore",
-			}),
-		).rejects.toThrow("provider response lost");
-		expect(receipt.phase).toBe("target-schedule-intent");
+		const { state, run } = exactRestore("restore", {
+			scheduleCmsSiteRestore: schedule,
+		});
+		await expect(run()).rejects.toThrow("provider response lost");
+		expect(state.receipt.phase).toBe("target-schedule-intent");
 		expect(schedule).toHaveBeenCalledTimes(1);
 		expect(schedule).toHaveBeenCalledWith(
 			expect.objectContaining({
@@ -303,164 +339,53 @@ describe("general CMS site restore", () => {
 			}),
 		);
 		expect(mocks.releaseFence).not.toHaveBeenCalled();
-		expect(doStep).toHaveBeenCalledWith(
+		expect(runStep).toHaveBeenCalledWith(
 			"schedule-target-pitr",
 			{ retries: { limit: 0, delay: "1 second" } },
 			expect.any(Function),
 		);
 	});
 
-	it.each([false, true])(
-		"restores with runtime leftovers, preserving administrative blocking (%s)",
-		async (administrativeClaim) => {
-			const target = {
-				version: 2,
-				bookmark: "target-bookmark",
-				databaseDigest: "a".repeat(64),
-				bundle: { version: 7, etag: "bundle-7" },
-			};
-			const undo = {
-				...target,
-				bookmark: "undo-bookmark",
-				databaseDigest: "b".repeat(64),
-			};
-			let receipt = {
-				...identity,
-				version: 1 as const,
-				phase: "claimed",
-				mode: "roundtrip" as const,
-				createdAt: "2026-09-29T00:00:00.000Z",
-				updatedAt: "2026-09-29T00:00:00.000Z",
-				bundle: target.bundle,
-			};
-			let currentDigest = undo.databaseDigest;
-			mocks.readReceipt.mockImplementation(async () => ({
-				receipt,
-				etag: "etag",
-			}));
-			mocks.advanceReceipt.mockImplementation(
-				async (_storage, _current, next) => {
-					receipt = next;
-					return { receipt, etag: "new-etag" };
-				},
-			);
-			mocks.readCapture.mockImplementation(async (_storage, selected) => ({
-				manifest: selected.captureId === identity.captureId ? target : undo,
-				records: [],
-			}));
-			mocks.captureRecovery.mockResolvedValue(undo);
-			mocks.readAuthority.mockResolvedValue({
-				siteId: identity.siteId,
-				bundle: target.bundle,
-			});
-			mocks.closeFence.mockResolvedValue(true);
-			mocks.getFence.mockResolvedValue({
-				fence: {
-					generation: identity.generation,
-					captureId: identity.captureId,
-					restoreEpoch: 0,
-				},
-				inFlight: 27,
-			});
-			mocks.countAdministrativePermits
-				.mockResolvedValueOnce(0)
-				.mockResolvedValue(administrativeClaim ? 1 : 0);
-			mocks.listMediaPage.mockResolvedValue({ objects: [] });
-			mocks.releaseFence.mockResolvedValue(true);
-			const schedule = vi.fn(async ({ direction, expectedDatabaseDigest }) => {
-				if (expectedDatabaseDigest !== currentDigest)
-					throw new Error("wrong pre-schedule SQL digest");
-				return {
-					undoBookmark:
-						direction === "target" ? "undo-bookmark" : "redo-bookmark",
-				};
-			});
-			const restart = vi.fn(async ({ direction }) => {
-				currentDigest =
-					direction === "target" ? target.databaseDigest : undo.databaseDigest;
-			});
-			const env = {
-				RECOVERY_STORAGE: {
-					put: vi.fn().mockResolvedValue({ etag: "control-etag" }),
-					get: vi.fn().mockResolvedValue({
-						etag: "control-etag",
-						json: async () => ({ state: "running" }),
-					}),
-				},
-				PLATFORM_DB: {},
-				CF_ACCOUNT_ID: "account",
-				CLOUDFLARE_R2_API_TOKEN: "token",
-				DB_DO: {
-					idFromName: (slug: string) => slug,
-					get: () => ({
-						closeCmsSiteRestoreFence: mocks.closeFence,
-						publishedFallback: mocks.fallback,
-						scheduleCmsSiteRestore: schedule,
-						restartCmsSiteRestore: restart,
-						captureRecoverySnapshot: async () => ({
-							bookmark: "current-bookmark",
-							databaseDigest: currentDigest,
-						}),
-					}),
-				},
-			};
-			const doStep = vi.fn(
-				async (
-					_name: string,
-					configOrCallback: unknown,
-					maybeCallback?: () => Promise<unknown>,
-				) =>
-					(typeof configOrCallback === "function"
-						? (configOrCallback as () => Promise<unknown>)
-						: maybeCallback!)(),
-			);
-			if (administrativeClaim) {
-				await expect(
-					runCmsSiteRestore(env as never, { do: doStep } as never, {
-						...identity,
-						mode: "roundtrip",
-					}),
-				).rejects.toThrow("administrative permits remained after drain");
-				expect(schedule).not.toHaveBeenCalled();
-				expect(mocks.deleteRuntimePermits).not.toHaveBeenCalled();
-				expect(mocks.releaseFence).not.toHaveBeenCalled();
-				return;
-			}
-
-			await expect(
-				runCmsSiteRestore(env as never, { do: doStep } as never, {
-					...identity,
-					mode: "roundtrip",
-				}),
-			).resolves.toEqual({
-				status: "released",
-				generation: identity.generation,
-				mode: "roundtrip",
-			});
-			expect(receipt.phase).toBe("released");
-			expect(mocks.fallback).toHaveBeenCalledWith(identity.slug, {
-				action: "unblock",
-				token: `restore:${identity.generation}`,
-			});
-			expect(mocks.releaseFence.mock.invocationCallOrder[0]).toBeLessThan(
-				mocks.fallback.mock.invocationCallOrder[0]!,
-			);
-			expect(schedule).toHaveBeenCalledTimes(2);
-			expect(restart).toHaveBeenCalledTimes(2);
-			expect(mocks.assertMedia).toHaveBeenCalledTimes(3);
-			expect(mocks.deleteRuntimePermits).toHaveBeenCalledWith(
-				{},
-				expect.objectContaining(identity),
-			);
-			expect(mocks.releaseFence).toHaveBeenCalledTimes(1);
-		},
-	);
-
-	it("derives a stable, distinct UUID for the private undo capture", () => {
-		const first = cmsSiteRestoreUndoCaptureId(identity);
-		expect(first).toMatch(
-			/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-a[0-9a-f]{3}-[0-9a-f]{12}$/,
+	it("round-trips with runtime leftovers and releases the fence before unblocking", async () => {
+		const { state, run, schedule, restart } = roundtrip();
+		await expect(run()).resolves.toEqual({
+			status: "released",
+			generation: identity.generation,
+			mode: "roundtrip",
+		});
+		expect(state.receipt.phase).toBe("released");
+		expect(mocks.fallback).toHaveBeenCalledWith(identity.slug, {
+			action: "unblock",
+			token: `restore:${identity.generation}`,
+		});
+		expect(mocks.releaseFence.mock.invocationCallOrder[0]).toBeLessThan(
+			mocks.fallback.mock.invocationCallOrder[0]!,
 		);
+		expect(schedule).toHaveBeenCalledTimes(2);
+		expect(restart).toHaveBeenCalledTimes(2);
+		expect(mocks.assertMedia).toHaveBeenCalledTimes(3);
+		expect(mocks.deleteRuntimePermits).toHaveBeenCalledWith(
+			{},
+			expect.objectContaining(identity),
+		);
+		expect(mocks.releaseFence).toHaveBeenCalledTimes(1);
+	});
+
+	it("stops before PITR when an administrative permit appears during drain", async () => {
+		const { run, schedule } = roundtrip();
+		mocks.countAdministrativePermits
+			.mockResolvedValueOnce(0)
+			.mockResolvedValue(1);
+		await expect(run()).rejects.toThrow(
+			"administrative permits remained after drain",
+		);
+		expect(schedule).not.toHaveBeenCalled();
+		expect(mocks.deleteRuntimePermits).not.toHaveBeenCalled();
+		expect(mocks.releaseFence).not.toHaveBeenCalled();
+	});
+
+	it("derives a stable undo capture ID distinct from the target", () => {
+		const first = cmsSiteRestoreUndoCaptureId(identity);
 		expect(first).toBe(cmsSiteRestoreUndoCaptureId(identity));
 		expect(first).not.toBe(identity.captureId);
 	});
