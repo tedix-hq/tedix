@@ -37,10 +37,10 @@ import {
 import { getCreditPoolSnapshot } from "./billing/credit-pool";
 import {
 	grantTopUpCredits,
-	listActiveTopUpPacks,
 	setAccountCredits,
 	setPayAsYouGo,
 } from "./billing/credit-top-ups";
+import { listActiveTopUpPacks } from "./billing/top-up-packs";
 import { listDailyCreditUsage } from "./billing/dashboard";
 import { recordBillingProviderReconciliation } from "./billing/health";
 import {

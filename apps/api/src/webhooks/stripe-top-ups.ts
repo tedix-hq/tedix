@@ -3,9 +3,9 @@ import { TOP_UP_VALID_MONTHS } from "@tedix/api-contract/utils/credit-pricing";
 import type { DbClient } from "@tedix/db/client";
 import {
 	forfeitRefundedTopUp,
-	getTopUpPackVersion,
 	grantTopUpCredits,
 } from "@tedix/db/queries/billing/credit-top-ups";
+import { getTopUpPackVersion } from "@tedix/db/queries/billing/top-up-packs";
 import { linkBillingAccountStripeCustomerIfUnbound } from "@tedix/db/queries/billing/billing-accounts";
 import type Stripe from "stripe";
 

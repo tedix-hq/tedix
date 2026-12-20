@@ -122,6 +122,7 @@
 		"./queries/billing/member-credit-top-ups": "./src/queries/billing/member-credit-top-ups.ts",
 		"./queries/billing/usage-reset-grants": "./src/queries/billing/usage-reset-grants.ts",
 		"./queries/billing/credit-top-ups": "./src/queries/billing/credit-top-ups.ts",
+		"./queries/billing/top-up-packs": "./src/queries/billing/top-up-packs.ts",
 		"./queries/billing/credit-notice-deliveries": "./src/queries/billing/credit-notice-deliveries.ts",
 		"./queries/billing/credit-notice-deck-card": "./src/queries/billing/credit-notice-deck-card.ts",
 		"./queries/billing/credit-notice-delivery-plan": "./src/queries/billing/credit-notice-delivery-plan.ts",

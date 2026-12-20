@@ -19,7 +19,7 @@ import {
 	getCreditPoolSnapshot,
 } from "@tedix/db/queries/billing/credit-pool";
 import { getCreditSubjectUsedCredits } from "@tedix/db/queries/billing/credit-limits";
-import { listActiveTopUpPacks } from "@tedix/db/queries/billing/credit-top-ups";
+import { listActiveTopUpPacks } from "@tedix/db/queries/billing/top-up-packs";
 import {
 	activeAgentsAmountMicros,
 	getPlanAgentPricing,

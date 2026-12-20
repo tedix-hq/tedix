@@ -1,12 +1,12 @@
 /**
  * Organization credit settings and top-ups: pay-as-you-go opt-in, operator
- * credit overrides, top-up packs, purchased top-up grants and refunds.
+ * credit overrides, purchased top-up grants and refunds. Top-up pack readers
+ * live in `./top-up-packs`.
  */
 
 import { readAuditEventById } from "../audit-delivery/read";
 import { auditWriteTable } from "../audit-delivery/tables";
-import { and, asc, eq, gt, lte, notExists, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
+import { and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
 import {
@@ -16,10 +16,7 @@ import {
 	jsonRead,
 } from "../../core-store/dialect";
 import { billingAccounts as schemaBillingAccounts } from "../../schema/billing";
-import {
-	billingCreditTopUps as schemaBillingCreditTopUps,
-	billingTopUpPackVersions as schemaBillingTopUpPackVersions,
-} from "../../schema/billing-credits";
+import { billingCreditTopUps as schemaBillingCreditTopUps } from "../../schema/billing-credits";
 
 /** A billing change refused because current state conflicts; safe to show the caller. */
 export class BillingConflictError extends Error {
@@ -193,93 +190,6 @@ export async function setAccountCredits(
 			"Billing entitlement changed concurrently; re-read and retry",
 		);
 	return { entitlementVersion: nextVersion, previous: current.previous };
-}
-
-function topUpPackColumns(pack: typeof schemaBillingTopUpPackVersions) {
-	return {
-		id: pack.id,
-		packKey: pack.packKey,
-		version: pack.version,
-		name: pack.name,
-		currency: pack.currency,
-		priceMicros: pack.priceMicros,
-		credits: pack.credits,
-		validMonths: pack.validMonths,
-		stripeLookupKey: pack.stripeLookupKey,
-	};
-}
-
-export interface TopUpPackRow {
-	id: string;
-	packKey: string;
-	version: number;
-	name: string;
-	currency: string;
-	priceMicros: number;
-	credits: number;
-	validMonths: number;
-	stripeLookupKey: string;
-}
-
-/** Active one-time top-up packs for one Stripe environment, smallest first. */
-export async function listActiveTopUpPacks(
-	db: DbClient,
-	input: { stripeEnvironment: "test" | "live"; now: string },
-): Promise<TopUpPackRow[]> {
-	const billingTopUpPackVersions = coreTable(
-		db,
-		schemaBillingTopUpPackVersions,
-	);
-	const newer = alias(billingTopUpPackVersions, "newer");
-	return db
-		.select(topUpPackColumns(billingTopUpPackVersions))
-		.from(billingTopUpPackVersions)
-		.where(
-			and(
-				eq(billingTopUpPackVersions.stripeEnvironment, input.stripeEnvironment),
-				eq(billingTopUpPackVersions.status, "active"),
-				lte(billingTopUpPackVersions.effectiveAt, input.now),
-				notExists(
-					db
-						.select({ one: sql`1` })
-						.from(newer)
-						.where(
-							and(
-								eq(newer.packKey, billingTopUpPackVersions.packKey),
-								eq(
-									newer.stripeEnvironment,
-									billingTopUpPackVersions.stripeEnvironment,
-								),
-								eq(newer.status, "active"),
-								lte(newer.effectiveAt, input.now),
-								gt(newer.version, billingTopUpPackVersions.version),
-							),
-						),
-				),
-			),
-		)
-		.orderBy(asc(billingTopUpPackVersions.credits));
-}
-
-export async function getTopUpPackVersion(
-	db: DbClient,
-	input: { id: string; stripeEnvironment: "test" | "live" },
-): Promise<TopUpPackRow | null> {
-	const billingTopUpPackVersions = coreTable(
-		db,
-		schemaBillingTopUpPackVersions,
-	);
-	const [row] = await db
-		.select(topUpPackColumns(billingTopUpPackVersions))
-		.from(billingTopUpPackVersions)
-		.where(
-			and(
-				eq(billingTopUpPackVersions.id, input.id),
-				eq(billingTopUpPackVersions.stripeEnvironment, input.stripeEnvironment),
-			),
-		)
-		.limit(1);
-	return row ?? null;
 }
 
 export interface GrantTopUpCreditsInput {
