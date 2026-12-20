@@ -3,8 +3,8 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Button } from "../../components/kumo/button";
 
-import { WaveChart } from "../../lib/work-wave-chart";
 import type { WorkWave } from "../../lib/work-wave-bars";
+import { AttentionSection, WavesSection } from "./progress-details";
 
 const metrics = [
 	"total",
@@ -16,7 +16,7 @@ const metrics = [
 ] as const;
 type Metric = (typeof metrics)[number];
 type Work = { id: string; title: string };
-type Progress = {
+export type Progress = {
 	readAt: string;
 	counts: Record<Metric, number>;
 	signalCoverage: number;
@@ -49,7 +49,7 @@ type Area = {
 	data: Progress | null;
 	summary?: AreaSummary;
 };
-type Labels = Record<
+export type Labels = Record<
 	| Metric
 	| AreaMetric
 	| "decisions"
@@ -96,10 +96,6 @@ declare const tedix: {
 	call(method: "app.openLink", args: { url: string }): Promise<unknown>;
 };
 
-function formatWaveDate(value: number) {
-	return tedix.format.date(value, { dateStyle: "medium" });
-}
-
 function Dashboard({ settings }: { settings: Settings }) {
 	const { labels, signals } = settings;
 	const [rows, setRows] = useState<Area[]>([]);
@@ -112,8 +108,6 @@ function Dashboard({ settings }: { settings: Settings }) {
 		return () => window.removeEventListener("tedix/formatting", refresh);
 	}, []);
 	const number = tedix.format.count;
-	const date = (value: string) =>
-		tedix.format.date(value, { dateStyle: "medium" });
 
 	async function load() {
 		setBusy(true);
@@ -150,18 +144,6 @@ function Dashboard({ settings }: { settings: Settings }) {
 				{title}
 			</a>
 		);
-	}
-
-	function blockers(data: Progress, id: string) {
-		return data.blockers
-			.filter((edge) => edge.blockedId === id)
-			.map((edge, index) => (
-				<li key={edge.blockerId ?? index}>
-					{edge.blockerId && edge.blockerTitle
-						? workLink(edge.blockerId, edge.blockerTitle)
-						: labels.outside}
-				</li>
-			));
 	}
 
 	function countValue(data: Progress, key: Metric) {
@@ -336,114 +318,19 @@ function Dashboard({ settings }: { settings: Settings }) {
 						))}
 					</dl>
 					{data.epic && (
-						<section>
-							<h2>{labels.waves}</h2>
-							{data.waves.length === 0 ? (
-								<p>{labels.empty}</p>
-							) : (
-								<>
-									{data.waves.some(
-										(wave) =>
-											wave.startedAt &&
-											(wave.endedAt || wave.disposition === "accepted"),
-									) && (
-										<WaveChart
-											waves={data.waves}
-											now={Date.parse(data.readAt)}
-											label={labels.waves}
-											formatDate={formatWaveDate}
-											compactLabels
-										/>
-									)}
-									<div className="table">
-										<table>
-											<thead>
-												<tr>
-													{[
-														labels.work,
-														labels.start,
-														labels.end,
-														labels.blockers,
-													].map((label) => (
-														<th scope="col" key={label}>
-															{label}
-														</th>
-													))}
-												</tr>
-											</thead>
-											<tbody>
-												{data.waves.map((wave) => (
-													<tr key={wave.id}>
-														<th scope="row">{workLink(wave.id, wave.title)}</th>
-														<td>
-															{wave.startedAt ? (
-																<time dateTime={wave.startedAt}>
-																	{date(wave.startedAt)}
-																</time>
-															) : (
-																labels.unrecorded
-															)}
-														</td>
-														<td>
-															{wave.endedAt ? (
-																<time dateTime={wave.endedAt}>
-																	{date(wave.endedAt)}
-																</time>
-															) : wave.startedAt &&
-															  wave.disposition === "accepted" ? (
-																labels.ongoing
-															) : (
-																labels.unrecorded
-															)}
-														</td>
-														<td>
-															<ul>{blockers(data, wave.id)}</ul>
-														</td>
-													</tr>
-												))}
-											</tbody>
-										</table>
-									</div>
-								</>
-							)}
-						</section>
+						<WavesSection
+							data={data}
+							labels={labels}
+							format={tedix.format}
+							workLink={workLink}
+						/>
 					)}
-					<section>
-						<h2>{labels.attention}</h2>
-						{data.exceptions.length === 0 ? (
-							<p>{labels.empty}</p>
-						) : (
-							<div className="table">
-								<table>
-									<thead>
-										<tr>
-											<th scope="col">{labels.work}</th>
-											<th scope="col">{labels.attention}</th>
-											<th scope="col">{labels.blockers}</th>
-										</tr>
-									</thead>
-									<tbody>
-										{data.exceptions.map((item) => (
-											<tr key={item.id}>
-												<th scope="row">{workLink(item.id, item.title)}</th>
-												<td>
-													{[
-														...item.signalKinds.map((kind) => signals[kind]),
-														...(item.landedUnverified
-															? [labels.landedUnverified]
-															: []),
-													].join(", ")}
-												</td>
-												<td>
-													<ul>{blockers(data, item.id)}</ul>
-												</td>
-											</tr>
-										))}
-									</tbody>
-								</table>
-							</div>
-						)}
-					</section>
+					<AttentionSection
+						data={data}
+						labels={labels}
+						signals={signals}
+						workLink={workLink}
+					/>
 				</>
 			)}
 		</main>
