@@ -1,3 +1,4 @@
+import "@tedix/db/test/register-mocked-d1-client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import {
 	dispatchDueAppTriggersTick,

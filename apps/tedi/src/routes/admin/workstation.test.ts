@@ -91,6 +91,7 @@ vi.mock("@tedix/db/queries/git-commit-aliases", () => ({
 	canonicalCommit: async (_db: unknown, sha: string) => sha,
 	createCommitResolver: () => ({ canonicalCommit: async (sha: string) => sha }),
 }));
+import "@tedix/db/test/register-mocked-d1-client";
 vi.mock("@tedix/db/client", () => ({ createDbClient: () => fakeDb }));
 vi.mock("@tedix/db/queries/organizations/records", async (importOriginal) => ({
 	...(await importOriginal<

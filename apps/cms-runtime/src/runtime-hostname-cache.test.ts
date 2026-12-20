@@ -2,6 +2,7 @@ vi.mock("@tedix/db/queries/site-routing", () => ({
 	getSiteRoutingPolicy: vi.fn(async () => null),
 }));
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import "@tedix/db/test/register-mocked-d1-client";
 
 const mocks = vi.hoisted(() => ({
 	getSiteByActiveWwwAlias: vi.fn(),

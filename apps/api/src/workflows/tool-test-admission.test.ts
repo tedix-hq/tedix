@@ -7,6 +7,7 @@ import {
 	type OrganizationRunnerPolicy,
 } from "@tedix/api-contract/schemas/runner-policy";
 import { effectiveProviders } from "@tedix/api-contract/utils/runner-provider-resolution";
+import "@tedix/db/test/register-mocked-d1-client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 const mocks = vi.hoisted(() => ({

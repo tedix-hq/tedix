@@ -1,4 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
+import "@tedix/db/test/register-mocked-d1-client";
 import { createDurableSqliteFixture } from "@tedix/db/test/durable-sqlite-fixture";
 import {
 	afterEach,

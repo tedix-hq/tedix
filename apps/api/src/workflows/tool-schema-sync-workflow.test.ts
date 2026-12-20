@@ -2,6 +2,7 @@ import type {
 	ToolSchemaSyncInput,
 	ToolSchemaSyncResult,
 } from "@tedix/api-contract/contracts/tool-schema-sync";
+import "@tedix/db/client";
 import {
 	afterEach,
 	beforeEach,

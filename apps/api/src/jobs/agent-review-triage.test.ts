@@ -1,3 +1,4 @@
+import "@tedix/db/test/register-mocked-d1-client";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 const mocks = vi.hoisted(() => ({
 	project: vi.fn(),

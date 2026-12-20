@@ -199,7 +199,8 @@ describe("commitment writer outbox", () => {
 		const logDb = createDbClient(partition);
 		vi.spyOn(coreScope, "coreDb").mockImplementation(() => {
 			const db = createDbClient(f.binding);
-			configureLogStore(db, { LOGS_DB_1: partition });
+			// This fixture appends both events to the active logs store.
+			configureLogStore(db, { LOGS_DB: partition });
 			return db;
 		});
 		const later = "2026-10-22T08:01:30.000Z";

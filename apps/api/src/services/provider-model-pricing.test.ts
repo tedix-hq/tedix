@@ -1,3 +1,4 @@
+import "@tedix/db/test/register-mocked-d1-client";
 import { describe, expect, it, vi } from "vite-plus/test";
 const findRates = vi.hoisted(() => vi.fn());
 vi.mock("@tedix/db/client", () => ({

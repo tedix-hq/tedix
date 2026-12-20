@@ -1,3 +1,4 @@
+import "@tedix/db/test/register-mocked-d1-client";
 import { encodePaymentSignatureHeader } from "@x402/core/http";
 import type { PaymentPayload, PaymentRequired } from "@x402/core/types";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";

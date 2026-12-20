@@ -1,3 +1,4 @@
+import "@tedix/db/client";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 const dependencies = vi.hoisted(() => ({

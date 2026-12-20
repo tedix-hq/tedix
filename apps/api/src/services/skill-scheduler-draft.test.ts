@@ -1,3 +1,4 @@
+import "@tedix/db/test/register-mocked-d1-client";
 import { expect, it, vi } from "vite-plus/test";
 const mocks = vi.hoisted(() => ({
 	listDueSkillSchedules: vi.fn(),

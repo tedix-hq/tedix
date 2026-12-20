@@ -1,6 +1,7 @@
 import { env as workerEnv } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { SiteRoutingDefinitionSchema } from "@tedix/api-contract/schemas/site-routing";
+import "@tedix/db/test/register-mocked-d1-client";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { EmDashDB } from "./emdash-db";
 const mocks = vi.hoisted(() => ({

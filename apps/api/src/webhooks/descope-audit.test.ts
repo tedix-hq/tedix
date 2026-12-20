@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
+import "@tedix/db/client";
 import {
 	auditDeliveryOutbox,
 	auditEvents,

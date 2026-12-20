@@ -1,4 +1,5 @@
 import type { Tedi } from "@tedix/db/schema/tedis";
+import "@tedix/db/test/register-mocked-d1-client";
 import {
 	afterEach,
 	beforeEach,
@@ -132,13 +133,11 @@ describe("resolveTedi", () => {
 			{ name: "GITHUB_PAT", encryptedValue: "a" },
 			{ name: "DESCOPE_ACCESS_KEY", encryptedValue: "b" },
 		]);
-		mocks.decryptTediSecret
-			.mockResolvedValueOnce("ok")
-			.mockRejectedValueOnce(
-				new Error("signed-token", {
-					cause: new Error("private decrypt context"),
-				}),
-			);
+		mocks.decryptTediSecret.mockResolvedValueOnce("ok").mockRejectedValueOnce(
+			new Error("signed-token", {
+				cause: new Error("private decrypt context"),
+			}),
+		);
 		const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
 		const failure = resolve("master-key");

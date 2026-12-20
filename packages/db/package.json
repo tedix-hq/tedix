@@ -1087,6 +1087,7 @@
 		"./queries/runtime-submissions/settlement": "./src/queries/runtime-submissions/settlement.ts",
 		"./queries/runtime-submission-bridge": "./src/queries/runtime-submission-bridge.ts",
 		"./test/d1-facade": "./src/test/d1-facade.ts",
+		"./test/register-mocked-d1-client": "./src/test/register-mocked-d1-client.ts",
 		"./test/durable-sqlite-fixture": "./src/test/durable-sqlite-fixture.ts",
 		"./test/schema-ddl": "./src/test/schema-ddl.ts",
 		"./queries/billing/historical-exposure": "./src/queries/billing/historical-exposure.ts",
