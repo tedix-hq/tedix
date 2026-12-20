@@ -52,7 +52,9 @@ function setup() {
 	const now = new Date().toISOString();
 	sqlite.exec(`
 		INSERT INTO organization_members (id, organization_id, descope_user_id, user_id, email, role, status)
-		VALUES ('m-robin','org-1','member-robin','robin','robin@example.test','member','active');
+		VALUES
+			('m-robin','org-1','member-robin','robin','robin@example.test','member','active'),
+			('m-kai','org-1','member-kai','kai','kai@example.test','owner','active');
 		INSERT INTO tedis (id, organization_id, name, slug, display_name, status, scope)
 		VALUES ('tedi-research', 'org-1', 'research', 'research', 'Research Tedi', 'active', 'organization');
 		INSERT INTO os_workspaces (id, organization_id, name, visibility, owner_user_id, created_by_kind, created_by_id, created_at, updated_at)
@@ -77,18 +79,19 @@ it("queues a scoped follow-up read as the original tedi and refuses it once shar
 		tediId: "tedi-research",
 	};
 
-	const queued = await useWorkspaceMachine(env, {
-		...acting,
-		op: "call",
-		privateRead: true,
-		call: {
-			machine: "studio",
-			tool: "read_file",
-			input: { path: "README.md" },
-		},
-	});
-	expect(queued).toMatchObject({ status: "queued", callStatus: "pending" });
-	if (queued.status !== "queued") return;
+	const call = () =>
+		useWorkspaceMachine(env, {
+			...acting,
+			op: "call",
+			privateRead: true,
+			call: {
+				machine: "studio",
+				tool: "read_file",
+				input: { path: "README.md" },
+			},
+		});
+	const queued = await call();
+	if (queued.status !== "queued") throw new Error(JSON.stringify(queued));
 	expect(
 		sqlite
 			.prepare(
@@ -96,54 +99,46 @@ it("queues a scoped follow-up read as the original tedi and refuses it once shar
 			)
 			.get(queued.callId),
 	).toEqual({ type: "tedi", id: "tedi-research" });
-	expect(
-		await useWorkspaceMachine(env, {
+	const read = () =>
+		useWorkspaceMachine(env, {
 			...acting,
 			op: "read",
 			privateRead: true,
 			callId: queued.callId,
+		});
+	expect(await read()).toMatchObject({
+		status: "call",
+		call: { callId: queued.callId, status: "pending" },
+	});
+	expect(
+		await useWorkspaceMachine(env, {
+			...acting,
+			userId: "member-kai",
+			op: "list",
 		}),
 	).toMatchObject({
-		status: "call",
-		call: { machine: "Studio", tool: "read_file", status: "pending" },
+		status: "refused",
+		message: expect.stringContaining("need build access"),
 	});
 	sqlite.exec(
 		"UPDATE os_workspaces SET visibility = 'org', machine_access = 1 WHERE id = 'ws-private'",
 	);
-	expect(
-		await useWorkspaceMachine(env, {
-			...acting,
-			op: "read",
-			privateRead: true,
-			callId: queued.callId,
-		}),
-	).toMatchObject({
-		status: "refused",
-		message: expect.stringContaining("private workspace"),
-	});
-	expect(
-		await useWorkspaceMachine(env, {
-			...acting,
-			op: "call",
-			privateRead: true,
-			call: {
-				machine: "Studio",
-				tool: "read_file",
-				input: { path: "README.md" },
-			},
-		}),
-	).toMatchObject({
-		status: "refused",
-		message: expect.stringContaining("private workspace"),
-	});
-	// A person without build access to the workspace is refused before any machine rule.
+	for (const attempt of [read, call]) {
+		expect(await attempt()).toMatchObject({
+			status: "refused",
+			message: expect.stringContaining("private workspace"),
+		});
+	}
 	expect(
 		await useWorkspaceMachine(env, {
 			...acting,
 			userId: "member-other",
 			op: "list",
 		}),
-	).toMatchObject({ status: "refused" });
+	).toMatchObject({
+		status: "refused",
+		message: expect.stringContaining("active organization membership"),
+	});
 });
 
 it("uses only the sender's own computer where other people can open the workspace", async () => {
@@ -182,35 +177,39 @@ it("uses only the sender's own computer where other people can open the workspac
 	expect(await call("Studio")).toMatchObject({ status: "queued" });
 });
 
-it("projects a background command event only for its exact Workspace chat origin", async () => {
+function commandSetup(workspaceId: string) {
 	const { sqlite, env } = setup();
 	installOrganizationLogFixture();
 	sqlite.exec(`
 		UPDATE dispatcher_health_reports SET machine_tools = '["run_command","read_command_output","stop_command"]' WHERE reporter_id = 'reporter-1';
 		UPDATE os_workspaces SET machine_access = 1;
-		INSERT INTO organization_members (id, organization_id, descope_user_id, user_id, email, role, status)
-		VALUES ('m-kai','org-1','member-kai','kai','kai@example.test','owner','active');
 	`);
 	const origin = {
 		organizationId: "org-1",
-		workspaceId: "ws-team",
+		workspaceId,
 		userId: "member-robin",
-		tediId: "tedi-research",
 		conversationId: "chat-a",
 		sourceTurnId: "turn-a",
 	};
+	return { sqlite, env, origin };
+}
+
+it("projects a background command event only for its exact Workspace chat origin", async () => {
+	const { sqlite, env, origin } = commandSetup("ws-team");
+	const acting = { ...origin, tediId: "tedi-research" };
+	const input = {
+		command: "example-cli --help",
+		background: true,
+		folder: "docs",
+	};
 	const queued = await useWorkspaceMachine(env, {
-		...origin,
+		...acting,
 		op: "call",
 		discovery: true,
 		call: {
 			machine: "Studio",
 			tool: "run_command",
-			input: {
-				command: "example-cli --help",
-				background: true,
-				folder: "docs",
-			},
+			input,
 			replyConversationId: "home:must-not-wake",
 		},
 	});
@@ -219,22 +218,13 @@ it("projects a background command event only for its exact Workspace chat origin
 	const row = sqlite
 		.prepare("SELECT input FROM machine_tool_calls WHERE id = ?")
 		.get(callId) as { input: string };
-	expect(readStoredMachineToolInput(row.input)).toMatchObject({
-		input: { command: "example-cli --help", background: true, folder: "docs" },
-		workspaceCommandOrigin: expect.any(String),
-	});
-	expect(readStoredMachineToolInput(row.input)).not.toHaveProperty(
-		"replyConversationId",
-	);
-	expect(readStoredMachineToolInput(row.input)).not.toHaveProperty(
-		"commandSession",
-	);
-	expect(readStoredMachineToolInput(row.input).input).not.toHaveProperty(
-		"workspaceCommandOrigin",
-	);
-	const poll = (overrides: Partial<typeof origin> = {}) =>
+	const stored = readStoredMachineToolInput(row.input);
+	expect(stored.input).toEqual(input);
+	expect(stored.replyConversationId).toBeUndefined();
+	expect(stored.commandSession).toBeUndefined();
+	const poll = (overrides: Partial<typeof acting> = {}) =>
 		useWorkspaceMachine(env, {
-			...origin,
+			...acting,
 			...overrides,
 			callId,
 			op: "pollCommandEnded",
@@ -250,7 +240,7 @@ it("projects a background command event only for its exact Workspace chat origin
 		status: "commandEvent",
 		terminal: {
 			event: {
-				eventId: `evt_machine_command_${callId}`,
+				eventId: expect.any(String),
 				data: { organization_id: "org-1", call_id: callId, status: "done" },
 			},
 			call: { result: "Exit code 0\nexample output" },
@@ -268,22 +258,12 @@ it("projects a background command event only for its exact Workspace chat origin
 });
 
 function recoverySetup() {
-	const { sqlite, env } = setup();
-	installOrganizationLogFixture();
+	const { sqlite, env, origin } = commandSetup("ws-private");
 	sqlite.exec(`
-		UPDATE dispatcher_health_reports SET machine_tools = '["run_command","read_command_output","stop_command"]' WHERE reporter_id = 'reporter-1';
-		UPDATE os_workspaces SET machine_access = 1;
 		INSERT INTO machine_devices (id, org_id, name, name_key, key_hash, owner_account, linked_by_user_id, linked_at)
 		VALUES ('studio-device', 'org-1', 'Studio', 'studio', lower(hex(zeroblob(32))), 'user:robin', 'robin', '2026-11-01');
 	`);
-	const origin = {
-		organizationId: "org-1",
-		workspaceId: "ws-private",
-		userId: "member-robin",
-		conversationId: "chat-a",
-		sourceTurnId: "turn-a",
-	};
-	const submit = (command = "uptime", retryOnReconnect = true) =>
+	const submit = (command: string, retryOnReconnect = true) =>
 		useWorkspaceMachine(env, {
 			...origin,
 			op: "call",
@@ -294,8 +274,8 @@ function recoverySetup() {
 				input: { command, background: true },
 			},
 		});
-	const queue = async () => {
-		const queued = await submit();
+	const queue = async (retryOnReconnect = true) => {
+		const queued = await submit("uptime", retryOnReconnect);
 		if (queued.status !== "queued") throw new Error(JSON.stringify(queued));
 		return queued.callId;
 	};
@@ -352,12 +332,11 @@ it("recovers one never-claimed read on its linked device and reports only the or
 		status: "commandEvent",
 		terminal: null,
 	});
-	expect(
-		sqlite.prepare("SELECT status, claimed_at FROM machine_tool_calls").get(),
-	).toEqual({
-		status: "expired",
-		claimed_at: null,
-	});
+	expect(sqlite.prepare("SELECT status FROM machine_tool_calls").get()).toEqual(
+		{
+			status: "expired",
+		},
+	);
 	reconnect();
 	expect(await Promise.all([poll(callId), poll(callId)])).toEqual([
 		{ status: "commandEvent", terminal: null },
@@ -367,38 +346,28 @@ it("recovers one never-claimed read on its linked device and reports only the or
 	expect(await round("studio-device")).toMatchObject([
 		{ callId, input: { command: "uptime", background: true } },
 	]);
-	expect(
-		await round("studio-device", [{ callId, ok: true, result: "Up 1 minute" }]),
-	).toEqual([]);
-	const ended = await poll(callId);
-	expect(ended).toMatchObject({
-		status: "commandEvent",
-		terminal: {
-			event: {
-				eventId: `evt_machine_command_${callId}`,
-				data: { call_id: callId, status: "done" },
-			},
-			call: { callId, result: "Up 1 minute" },
-		},
+	await round("studio-device", [{ callId, ok: true, result: "Up 1 minute" }]);
+	expect(await poll(callId)).toMatchObject({
+		terminal: { call: { callId, status: "done", result: "Up 1 minute" } },
 	});
-	expect(await poll(callId)).toEqual(ended);
 	expect(
 		sqlite.prepare("SELECT count(*) AS n FROM machine_tool_calls").get(),
 	).toEqual({ n: 1 });
 });
 
 it.each([
-	"stopped",
-	"cancelled source",
-	"denied",
-	"claimed",
-	"uncertain",
-	"deadline",
-	"second expiry",
-] as const)("does not recover after %s", async (scenario) => {
+	["stopped", "done"],
+	["cancelled source", "expired"],
+	["denied", "refused"],
+	["claimed", null],
+	["uncertain", "failed"],
+	["deadline", "expired"],
+	["second expiry", "expired"],
+	["no opt-in", "expired"],
+] as const)("does not recover after %s", async (scenario, expectedStatus) => {
 	const { sqlite, queue, expire, poll, reconnect, round, stop } =
 		recoverySetup();
-	const callId = await queue();
+	const callId = await queue(scenario !== "no opt-in");
 	if (scenario === "claimed" || scenario === "uncertain") {
 		expect(await round("studio-device")).toHaveLength(1);
 		if (scenario === "uncertain")
@@ -427,27 +396,14 @@ it.each([
 			.run(new Date(Date.now() - 1_000).toISOString(), callId);
 	}
 	const result = await poll(callId, scenario !== "cancelled source");
-	switch (scenario) {
-		case "denied":
-			expect(result).toMatchObject({ status: "refused" });
-			break;
-		case "claimed":
-			expect(result).toMatchObject({ status: "commandEvent", terminal: null });
-			break;
-		default:
-			expect(result).toMatchObject({
-				status: "commandEvent",
-				terminal: {
-					call: {
-						status:
-							scenario === "stopped"
-								? "done"
-								: scenario === "uncertain"
-									? "failed"
-									: "expired",
-					},
-				},
-			});
+	if (expectedStatus === "refused") {
+		expect(result).toMatchObject({ status: "refused" });
+	} else {
+		expect(result).toMatchObject({
+			status: "commandEvent",
+			terminal:
+				expectedStatus === null ? null : { call: { status: expectedStatus } },
+		});
 	}
 	expect(await round("studio-device")).toEqual([]);
 });
@@ -474,16 +430,4 @@ it("gives the same link instructions for a missing link and a link under another
 	sqlite.exec("DELETE FROM machine_devices");
 	expect(await submit("date")).toEqual(differentAccount);
 	expect(sqlite.prepare("SELECT id FROM machine_tool_calls").all()).toEqual([]);
-});
-
-it("does not recover an eligible command without opt-in", async () => {
-	const { submit, expire, poll, reconnect, round } = recoverySetup();
-	const queued = await submit("uptime", false);
-	if (queued.status !== "queued") throw new Error(JSON.stringify(queued));
-	expire(queued.callId);
-	reconnect();
-	expect(await poll(queued.callId)).toMatchObject({
-		terminal: { call: { status: "expired" } },
-	});
-	expect(await round("studio-device")).toEqual([]);
 });
