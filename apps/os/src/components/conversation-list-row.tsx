@@ -32,6 +32,7 @@ export type ConversationAction = {
 export type ConversationListRow = {
 	id: string;
 	title: string;
+	workspaceId?: string | null;
 	/** When someone last wrote in it; it files the row under a day. */
 	at: string;
 	pinned?: boolean;

@@ -50,6 +50,7 @@ import { BackgroundTask } from "./workspace-chat-task";
 export function Composer({
 	client,
 	draftConversationId,
+	draftScope,
 	newDraftScope,
 	isolateNewDraftFiles,
 	state,
@@ -73,6 +74,7 @@ export function Composer({
 	/** The tedi that answers every message; the composer then offers no choice. */
 	pinnedTediId: string | null;
 	slot?: (canChooseWorkspace: boolean) => ReactNode;
+	draftScope?: string;
 	newDraftScope?: string;
 	isolateNewDraftFiles?: boolean;
 	placeholder?: string;
@@ -118,8 +120,11 @@ export function Composer({
 		| null
 	>(null);
 	// An unsent message survives a reload and a switch to another conversation.
+	const conversationScope = draftScope ?? workspaceId;
 	const textScope =
-		draftConversationId === null ? (newDraftScope ?? workspaceId) : workspaceId;
+		draftConversationId === null
+			? (newDraftScope ?? conversationScope)
+			: conversationScope;
 	const [draft, setDraftText] = useState(() =>
 		readWorkspaceChatDraft(textScope, draftConversationId),
 	);
@@ -144,7 +149,7 @@ export function Composer({
 		workspaceId,
 		draftConversationId,
 		disabledReason,
-		isolateNewDraftFiles ? textScope : workspaceId,
+		isolateNewDraftFiles ? textScope : conversationScope,
 	);
 	const { attachmentKey, selected, setSelected, setSelectedFiles, uploads } =
 		attachments;

@@ -95,7 +95,8 @@ export type WorkspaceChatProps = {
 	modelDefault?: "personChat";
 	/** Shown in the composer row, where the choice of who replies sits. */
 	composerSlot?: (canChooseWorkspace: boolean) => ReactNode;
-	/** Keeps the /chat draft text together when its workspace changes. */
+	/** Storage namespace for both fresh and established drafts. */
+	draftScope?: string;
 	newDraftScope?: string;
 	isolateNewDraftFiles?: boolean;
 	/**
@@ -144,6 +145,7 @@ export function WorkspaceChat({
 	loadingRecipient = false,
 	modelDefault,
 	composerSlot,
+	draftScope,
 	newDraftScope,
 	isolateNewDraftFiles,
 	embedded = false,
@@ -250,6 +252,7 @@ export function WorkspaceChat({
 		onBrowseResources,
 		pinnedTediId: pinnedTediId ?? (embedded ? WORKSPACE_AGENT : null),
 		slot: composerSlot,
+		draftScope,
 		newDraftScope,
 		isolateNewDraftFiles,
 		placeholder,

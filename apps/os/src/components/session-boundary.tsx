@@ -125,7 +125,10 @@ function BrokerSessionBoundary({
 	}
 	return (
 		<OsIdentityContext.Provider
-			value={preservedStatus.user ?? { name: "Tedix member", email: "" }}
+			value={{
+				...(preservedStatus.user ?? { name: "Tedix member", email: "" }),
+				subject: preservedStatus.subject,
+			}}
 		>
 			{renewalFailed && (
 				<div

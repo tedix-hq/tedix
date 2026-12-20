@@ -18,6 +18,8 @@ import { workspacePresenceQueryOptions } from "@/lib/query-options/workspaces";
 import { useChatTediPreference } from "@/lib/use-chat-model-preference";
 import { usePickableTedis, useTediName } from "@/lib/use-tedi-names";
 import { useWorkspaceChat } from "@/lib/use-workspace-chat";
+import { useWorkspaceUnread } from "@/lib/workspace-unread";
+import type { CaughtUpChat } from "./use-workspace-chat-scroll";
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
 import type { StartSideChat } from "./start-side-chat-button";
 
@@ -38,7 +40,9 @@ const CHAT_STARTERS = [
 export function ChatTediThread({
 	workspaceId,
 	defaultWorkspace,
-	draftOrigin,
+	draftScope,
+	autoFocusComposer,
+	visible,
 	onChooseWorkspace,
 	conversationId,
 	briefRecipient,
@@ -50,7 +54,9 @@ export function ChatTediThread({
 	onConversations,
 }: {
 	workspaceId: string;
-	draftOrigin: string;
+	draftScope: string;
+	autoFocusComposer: boolean;
+	visible: boolean;
 	defaultWorkspace: {
 		id: string;
 		name: string;
@@ -69,6 +75,16 @@ export function ChatTediThread({
 }) {
 	const tedis = usePickableTedis(defaultWorkspace?.ownerUserId ?? undefined);
 	const preference = useChatTediPreference();
+	const [caughtUp, setCaughtUp] = useState<CaughtUpChat | null>(null);
+	const { firstUnread } = useWorkspaceUnread(workspaceId, {
+		enabled: conversationId !== null,
+		viewing: {
+			conversationId: visible ? conversationId : null,
+			chatCaughtUp:
+				caughtUp?.workspaceId === workspaceId &&
+				caughtUp.conversationId === conversationId,
+		},
+	});
 	const [selection, setSelection] = useState<{
 		conversationId: string | null;
 		tediId: string | null;
@@ -167,7 +183,9 @@ export function ChatTediThread({
 					onConversationCreated(id);
 				}}
 				onConversations={reportConversations}
-				autoFocusComposer
+				autoFocusComposer={autoFocusComposer}
+				firstUnread={firstUnread}
+				onCaughtUp={setCaughtUp}
 				embedded
 				tediId={explicitRecipient ?? null}
 				useWorkspaceAgent={explicitRecipient === null}
@@ -178,7 +196,7 @@ export function ChatTediThread({
 				// Outside a workspace: nothing here is "this workspace".
 				starters={CHAT_STARTERS}
 				composerLabel="Message Tedix"
-				newDraftScope={`chat:${draftOrigin}`}
+				draftScope={draftScope}
 				composerSlot={(canChooseWorkspace) => (
 					<>
 						<ChatWorkspacePicker

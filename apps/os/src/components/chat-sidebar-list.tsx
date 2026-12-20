@@ -139,6 +139,7 @@ export function useConversationList({
 				title: row?.title ?? hit.title,
 				pinnedAt: row ? row.pinnedAt : hit.pinnedAt,
 				organizationId: personalWorkspace.organizationId,
+				workspaceId: personalWorkspace.id,
 				status: "active",
 				createdAt: hit.updatedAt,
 				updatedAt: hit.updatedAt,
@@ -178,6 +179,7 @@ export function useConversationList({
 			const privateWorkspace = workspace?.visibility === "private";
 			return {
 				id: conversation.id,
+				workspaceId: conversation.workspaceId,
 				title: conversationTitle(conversation),
 				at: conversationActivityAt(conversation),
 				pinned: isPinned(conversation),
@@ -190,7 +192,7 @@ export function useConversationList({
 							role={privateWorkspace ? "private" : undefined}
 							alt={
 								privateWorkspace
-									? `${workspace.name} (private workspace, only you)`
+									? `${workspace.name} (private workspace)`
 									: undefined
 							}
 							image={workspace.iconUrl}

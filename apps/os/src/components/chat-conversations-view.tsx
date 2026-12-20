@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useContext, useLayoutEffect, useRef, useState } from "react";
 import { ChatActiveHeader } from "@/components/chat-active-header";
 import { ChatDirectoryPanel } from "@/components/chat-directory-panel";
 import { ChatExecutionDetailsProvider } from "@/components/chat-execution-sheet";
@@ -22,38 +22,45 @@ import {
 	tediChatConversationId,
 } from "@/lib/chat-tedi-conversations";
 import { osQuery } from "@/lib/os-query-options";
+import { OsIdentityContext } from "@/lib/os-identity-context";
 
 const ignoreConversations = () => {};
 
 export function ChatConversations() {
 	const navigate = useNavigate();
 	const search: ChatSearch = useSearch({ from: "/_session/_tenant/chat" });
-	const routeConversationId = search.conversation ?? null;
-	const [selection, setSelection] = useState<{
-		conversationId: string | null;
-	} | null>(null);
-	const activeConversationId = selection
-		? selection.conversationId
-		: routeConversationId;
+	const activeConversationId = search.conversation ?? null;
+	const identity = useContext(OsIdentityContext);
+	const [temporaryAccount] = useState(() => crypto.randomUUID());
 	useChatWebMcpTools();
 	const [mobileListOpen, setMobileListOpen] = useState(false);
-	useEffect(() => {
-		setSelection(null);
-		setMobileListOpen(false);
-	}, [routeConversationId]);
 	const [desktopListOpen, setDesktopListOpen] = useState(true);
+	const [keepDirectoryFocus, setKeepDirectoryFocus] = useState(false);
+	const activePanel = useRef<HTMLElement>(null);
+	const focusConversation = () => {
+		requestAnimationFrame(() => activePanel.current?.focus());
+	};
+	const closeMobileList = () => {
+		setMobileListOpen(false);
+		requestAnimationFrame(() =>
+			activePanel.current
+				?.querySelector<HTMLButtonElement>(
+					'[aria-label="Toggle conversation list"]',
+				)
+				?.focus(),
+		);
+	};
 	const toggleList = () => {
 		if (window.matchMedia("(min-width: 768px)").matches) {
 			setDesktopListOpen((open) => !open);
 		} else {
-			setMobileListOpen((open) => !open);
+			setMobileListOpen(true);
 		}
 	};
 	const [newConversationKey, setNewConversationKey] = useState(0);
-	const [draftWorkspace, setDraftWorkspace] = useState<{
-		id: string;
-		origin: string;
-		briefRecipient?: { tediId: string | null | undefined };
+	const [briefDraft, setBriefDraft] = useState<{
+		workspaceId: string;
+		recipient: { tediId: string | null | undefined };
 	} | null>(null);
 	const tediChat = parseTediChatConversationId(activeConversationId);
 	const showTediChat = activeConversationId === null || tediChat !== null;
@@ -68,11 +75,7 @@ export function ChatConversations() {
 			ensurePersonal,
 		});
 	const tediWorkspaceId =
-		tediChat?.workspaceId ??
-		draftWorkspace?.id ??
-		search.workspace ??
-		personalWorkspace?.id ??
-		null;
+		tediChat?.workspaceId ?? search.workspace ?? personalWorkspace?.id ?? null;
 	const { listRows, setTediConversations } = useChatListRows(personalWorkspace);
 	const conversationLookup = useQuery({
 		...osQuery.kernelRuntime.listConversations.queryOptions({
@@ -88,31 +91,68 @@ export function ChatConversations() {
 		(conversation) => conversation.id === activeConversationId,
 	);
 
+	const topicId = activeConversation?.workspaceId ?? tediWorkspaceId;
+	const account =
+		identity?.subject || personalWorkspace?.ownerUserId || temporaryAccount;
+	const currentDraft = useRef<string | null>(null);
+	const draftInstance = JSON.stringify([
+		account,
+		tediWorkspaceId,
+		newConversationKey,
+	]);
+	useLayoutEffect(() => {
+		currentDraft.current = activeConversationId === null ? draftInstance : null;
+		return () => {
+			currentDraft.current = null;
+		};
+	}, [activeConversationId, draftInstance]);
+
+	const selectTopic = (workspaceId: string, fromDirectory: boolean) => {
+		if (workspaceId === topicId) return;
+		currentDraft.current = null;
+		setBriefDraft(null);
+		setKeepDirectoryFocus(fromDirectory);
+		void navigate({
+			to: "/chat",
+			search: { workspace: workspaceId },
+			replace: true,
+			resetScroll: false,
+		}).then(() => {
+			if (!fromDirectory) return;
+			requestAnimationFrame(() =>
+				document
+					.querySelector<HTMLButtonElement>(
+						'#chat-conversation-directory [data-chat-topic][aria-pressed="true"]',
+					)
+					?.focus({ preventScroll: true }),
+			);
+		});
+	};
+
 	const selectConversation = (
 		conversationId: string | null,
 		briefRecipient?: { tediId: string | null | undefined },
 	) => {
+		setMobileListOpen(false);
+		setKeepDirectoryFocus(false);
 		if (conversationId && conversationId === activeConversationId) {
-			setMobileListOpen(false);
+			focusConversation();
 			return;
 		}
-		// Start fresh for New and for Home chat. Workspace chats in the same
-		// workspace switch subscriptions on the mounted thread's socket.
+		currentDraft.current = null;
 		const nextChat = parseTediChatConversationId(conversationId);
-		const workspace = nextChat?.workspaceId ?? tediWorkspaceId ?? undefined;
+		const workspace = nextChat?.workspaceId ?? topicId ?? undefined;
 		if (!nextChat) setNewConversationKey((key) => key + 1);
-		setDraftWorkspace(
+		setBriefDraft(
 			briefRecipient && workspace
-				? { id: workspace, origin: workspace, briefRecipient }
+				? { workspaceId: workspace, recipient: briefRecipient }
 				: null,
 		);
-		setSelection({ conversationId });
-		setMobileListOpen(false);
 		void navigate({
 			to: "/chat",
 			search: { conversation: conversationId ?? undefined, workspace },
 			replace: true,
-		});
+		}).then(focusConversation);
 	};
 
 	return (
@@ -153,7 +193,9 @@ export function ChatConversations() {
 				<ChatDirectoryPanel
 					mobileListOpen={mobileListOpen}
 					desktopListOpen={desktopListOpen}
-					onCloseMobileList={() => setMobileListOpen(false)}
+					onCloseMobileList={closeMobileList}
+					topicId={topicId}
+					onSelectTopic={(id) => selectTopic(id, true)}
 					activeConversationId={activeConversationId}
 					onSelect={selectConversation}
 					listRows={listRows}
@@ -165,6 +207,8 @@ export function ChatConversations() {
 				/>
 				<section
 					aria-label="Active conversation"
+					ref={activePanel}
+					tabIndex={-1}
 					data-slot="chat-active-conversation"
 					className={`${mobileListOpen ? "hidden" : "flex"} min-h-0 min-w-0 flex-1 flex-col md:flex`}
 				>
@@ -187,26 +231,19 @@ export function ChatConversations() {
 						{showTediChat ? (
 							tediWorkspaceId ? (
 								<ChatTediThread
-									key={`${newConversationKey}:${tediWorkspaceId}`}
+									key={draftInstance}
 									workspaceId={tediWorkspaceId}
 									defaultWorkspace={personalWorkspace}
-									draftOrigin={draftWorkspace?.origin ?? tediWorkspaceId}
+									draftScope={`chat:${JSON.stringify([account, tediWorkspaceId])}`}
 									briefRecipient={
-										activeConversationId === null
-											? draftWorkspace?.briefRecipient
+										activeConversationId === null &&
+										briefDraft?.workspaceId === tediWorkspaceId
+											? briefDraft.recipient
 											: undefined
 									}
-									onChooseWorkspace={(id) => {
-										setDraftWorkspace({
-											id,
-											origin: draftWorkspace?.origin ?? tediWorkspaceId,
-										});
-										void navigate({
-											to: "/chat",
-											search: { workspace: id },
-											replace: true,
-										});
-									}}
+									onChooseWorkspace={(id) => selectTopic(id, false)}
+									autoFocusComposer={!keepDirectoryFocus && !mobileListOpen}
+									visible={!mobileListOpen}
 									conversationId={tediChat?.conversationId ?? null}
 									onOpenList={toggleList}
 									onStartSideChat={startSideChat}
@@ -222,12 +259,13 @@ export function ChatConversations() {
 										);
 									}}
 									onConversationCreated={(conversationId) => {
+										if (currentDraft.current !== draftInstance) return;
 										const id = tediChatConversationId(
 											tediWorkspaceId,
 											conversationId,
 										);
-										setSelection({ conversationId: id });
-										setDraftWorkspace(null);
+										currentDraft.current = null;
+										setBriefDraft(null);
 										void navigate({
 											to: "/chat",
 											search: { conversation: id, workspace: tediWorkspaceId },

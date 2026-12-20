@@ -35,6 +35,7 @@ export interface TediChatRowTedi {
 
 export type TediChatListRow = HomeConversation & {
 	tedi: TediChatRowTedi;
+	workspaceName?: string;
 	/** A turn in it is still working. */
 	running?: boolean;
 	/** Requests in it that wait for the person. */
@@ -58,6 +59,7 @@ export function tediChatListRows(
 					{
 						id: tediChatConversationId(workspaceId, conversation.id),
 						organizationId,
+						workspaceId,
 						title: conversation.title,
 						status: conversation.archivedAt ? "archived" : "active",
 						pinnedAt: conversation.pinnedAt,
@@ -108,6 +110,7 @@ export function recentWorkspaceChatRows(
 				updatedAt: chat.lastMessageAt,
 				lastMessageAt: chat.lastMessageAt,
 				workspaceId: chat.workspaceId,
+				workspaceName: chat.workspaceName,
 				tedi: chat.tediId
 					? {
 							id: chat.tediId,

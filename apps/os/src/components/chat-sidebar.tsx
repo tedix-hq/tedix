@@ -1,5 +1,7 @@
 import { useConversationActions } from "@/components/chat-sidebar-actions";
 import { useConversationList } from "@/components/chat-sidebar-list";
+import { ChatTopics, useChatTopics } from "@/components/chat-topics";
+import type { ConversationListRow } from "@/components/conversation-list-row";
 import { ConversationListView } from "@/components/conversation-list";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
@@ -12,6 +14,7 @@ import {
 import { SectionTitle } from "@/components/kumo/page";
 import { SidebarLoading } from "@/components/kumo/sidebar";
 import { WithTooltip } from "@/components/kumo/tooltip";
+import type { OsWorkspace } from "@tedix/api-contract/schemas/os-workspaces";
 import type { TediChatListRow } from "@/lib/chat-tedi-conversations";
 import { homeConversationsQueryKey } from "@/lib/query-options/home";
 import { DotsThree, Plus } from "@phosphor-icons/react";
@@ -24,13 +27,20 @@ export function ChatSidebar({
 	activeConversationId,
 	onSelect,
 	workspaceId,
+	topicId,
+	onSelectTopic,
 	extraConversations,
 	personalWorkspace,
 	importAction,
 }: {
 	importAction?: ReactNode;
 	/** Where new chats run; a search also finds its replies by their words. */
-	personalWorkspace?: { id: string; organizationId: string };
+	personalWorkspace?: Pick<
+		OsWorkspace,
+		"id" | "organizationId" | "name" | "visibility"
+	>;
+	topicId: string | null;
+	onSelectTopic: (workspaceId: string) => void;
 	/** `null` means the synthetic "new conversation" state (no thread yet). */
 	activeConversationId: string | null;
 	onSelect: (conversationId: string | null) => void;
@@ -73,10 +83,41 @@ export function ChatSidebar({
 		activeAutomatedId: list.activeAutomated?.id,
 		extras: list.extras,
 	});
-	const rows = list.buildRows(
-		actions.menuActions,
-		actions.isConversationPending,
+	const topics = useChatTopics(topicId, personalWorkspace);
+	const rows = list
+		.buildRows(actions.menuActions, actions.isConversationPending)
+		.map((row) => {
+			const unread = topics.unreadByChat.get(row.id);
+			return unread ? { ...row, unread } : row;
+		});
+	const topicOrder = new Map(
+		topics.shortcuts.map((topic, index) => [topic.id, index + 1]),
 	);
+	if (topicId) topicOrder.set(topicId, 0);
+	const groups = new Map<
+		string,
+		{ key: string; label: string; rows: ConversationListRow[] }
+	>();
+	for (const row of rows.toSorted(
+		(a, b) =>
+			Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) ||
+			Date.parse(b.at) - Date.parse(a.at),
+	)) {
+		const key = row.workspaceId ?? "other";
+		const label =
+			topics.known.get(key)?.name ??
+			list.extras.get(row.id)?.workspaceName ??
+			(row.workspaceId ? "Workspace" : "Other conversations");
+		const group = groups.get(key) ?? { key, label, rows: [] };
+		group.rows.push(row);
+		groups.set(key, group);
+	}
+	const groupedRows = [...groups.values()].sort(
+		(a, b) =>
+			(topicOrder.get(a.key) ?? Infinity) -
+				(topicOrder.get(b.key) ?? Infinity) || a.label.localeCompare(b.label),
+	);
+	const topicName = topicId ? topics.known.get(topicId)?.name : undefined;
 
 	return (
 		<ConversationListView
@@ -94,57 +135,67 @@ export function ChatSidebar({
 			}
 			query={search}
 			rows={rows}
+			groups={groupedRows}
 			searching={
 				search !== debouncedSearch ||
 				(conversations.isFetching && !conversations.isFetchingNextPage)
 			}
 			toolbar={
-				<div className="flex items-center justify-between gap-2">
-					<SectionTitle className="m-0 min-w-0 truncate">
-						Conversations
-					</SectionTitle>
-					{/* Conversations have no create verb — a thread exists once its first
+				<>
+					<ChatTopics
+						activeId={topicId}
+						topics={topics.shortcuts}
+						unread={topics.unreadByTopic}
+						onSelect={onSelectTopic}
+					/>
+					<div className="flex items-center justify-between gap-2">
+						<SectionTitle className="m-0 min-w-0 truncate">
+							Recent chats
+						</SectionTitle>
+						{/* Conversations have no create verb — a thread exists once its first
 					    message is enqueued, so New is a synthetic unselected state. */}
-					<div className="flex shrink-0 items-center gap-2">
-						<DropdownMenu>
-							<WithTooltip label="Conversation list options">
-								<DropdownMenuTrigger
-									render={
-										<Button
-											size="icon-sm"
-											variant="ghost"
-											aria-label="Conversation list options"
-											icon={<DotsThree size={16} />}
-										/>
-									}
-								/>
-							</WithTooltip>
-							<DropdownMenuContent>
-								<DropdownMenuItem
-									onClick={() => setShowArchived((value) => !value)}
-								>
-									{showArchived ? "Hide archived" : "Show archived"}
-								</DropdownMenuItem>
-								<DropdownMenuItem
-									onClick={() => setShowAutomated((value) => !value)}
-								>
-									{showAutomated
-										? "Hide automated chats"
-										: "Show automated chats"}
-								</DropdownMenuItem>
-							</DropdownMenuContent>
-						</DropdownMenu>
-						{importAction}
-						<Button
-							size="sm"
-							variant="ghost"
-							icon={<Plus size={14} />}
-							onClick={() => onSelect(null)}
-						>
-							New
-						</Button>
+						<div className="flex shrink-0 items-center gap-2">
+							<DropdownMenu>
+								<WithTooltip label="Conversation list options">
+									<DropdownMenuTrigger
+										render={
+											<Button
+												size="icon-sm"
+												variant="ghost"
+												aria-label="Conversation list options"
+												icon={<DotsThree size={16} />}
+											/>
+										}
+									/>
+								</WithTooltip>
+								<DropdownMenuContent>
+									<DropdownMenuItem
+										onClick={() => setShowArchived((value) => !value)}
+									>
+										{showArchived ? "Hide archived" : "Show archived"}
+									</DropdownMenuItem>
+									<DropdownMenuItem
+										onClick={() => setShowAutomated((value) => !value)}
+									>
+										{showAutomated
+											? "Hide automated chats"
+											: "Show automated chats"}
+									</DropdownMenuItem>
+								</DropdownMenuContent>
+							</DropdownMenu>
+							{importAction}
+							<Button
+								size="sm"
+								variant="ghost"
+								icon={<Plus size={14} />}
+								aria-label={topicName ? `New chat in ${topicName}` : "New chat"}
+								onClick={() => onSelect(null)}
+							>
+								New
+							</Button>
+						</div>
 					</div>
-				</div>
+				</>
 			}
 			footer={
 				<>

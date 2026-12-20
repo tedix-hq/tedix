@@ -1,6 +1,6 @@
 import { ArrowLeft } from "@phosphor-icons/react";
 import { CHAT_IMPORT_ENTRY } from "@tedix/api-contract/schemas/chat-import";
-import type { ComponentProps } from "react";
+import { type ComponentProps, useLayoutEffect, useRef } from "react";
 import { ChatSidebar } from "@/components/chat-sidebar";
 import { ChatTediListFeed } from "@/components/chat-tedi-thread";
 import { Button } from "@/components/kumo/button";
@@ -11,6 +11,8 @@ export function ChatDirectoryPanel({
 	mobileListOpen,
 	desktopListOpen,
 	onCloseMobileList,
+	topicId,
+	onSelectTopic,
 	activeConversationId,
 	onSelect,
 	listRows,
@@ -21,22 +23,43 @@ export function ChatDirectoryPanel({
 	mobileListOpen: boolean;
 	desktopListOpen: boolean;
 	onCloseMobileList: () => void;
+	topicId: string | null;
+	onSelectTopic: (workspaceId: string) => void;
 	activeConversationId: string | null;
 	onSelect: ComponentProps<typeof ChatSidebar>["onSelect"];
 	listRows: ComponentProps<typeof ChatSidebar>["extraConversations"];
-	personalWorkspace: { id: string; organizationId: string } | null;
+	personalWorkspace: {
+		id: string;
+		organizationId: string;
+		name: string;
+		visibility: "private" | "org";
+	} | null;
 	showTediListFeed: boolean;
 	onTediConversations: (conversations: readonly ConversationSummary[]) => void;
 }) {
+	const back = useRef<HTMLButtonElement>(null);
+	useLayoutEffect(() => {
+		if (mobileListOpen) back.current?.focus();
+	}, [mobileListOpen]);
 	return (
 		<aside
 			id="chat-conversation-directory"
 			data-slot="chat-conversation-directory"
 			data-focus-ring="inset"
+			onKeyDown={(event) => {
+				if (
+					mobileListOpen &&
+					event.key === "Escape" &&
+					!event.defaultPrevented
+				) {
+					onCloseMobileList();
+				}
+			}}
 			className={`${mobileListOpen ? "block" : "hidden"} ${desktopListOpen ? "md:block" : "md:hidden"} min-h-0 flex-1 overflow-y-auto md:max-h-none md:w-72 md:flex-none md:border-r md:border-kumo-line md:pr-3`}
 		>
 			<Button
 				aria-label="Return to conversation"
+				ref={back}
 				className="md:hidden"
 				onClick={onCloseMobileList}
 				size="icon-sm"
@@ -47,6 +70,8 @@ export function ChatDirectoryPanel({
 			<ChatSidebar
 				activeConversationId={activeConversationId}
 				onSelect={onSelect}
+				topicId={topicId}
+				onSelectTopic={onSelectTopic}
 				extraConversations={listRows}
 				personalWorkspace={personalWorkspace ?? undefined}
 				importAction={

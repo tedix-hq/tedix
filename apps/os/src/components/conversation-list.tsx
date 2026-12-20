@@ -72,6 +72,7 @@ function groupConversationRows<
 /** Shared by workspace chat and /chat; each parent supplies its own rows and mutations. */
 export function ConversationListView({
 	rows,
+	groups: suppliedGroups,
 	activeId,
 	onSelect,
 	onRename,
@@ -88,6 +89,7 @@ export function ConversationListView({
 	className,
 }: {
 	rows: readonly ConversationListRow[];
+	groups?: { key: string; label: string; rows: ConversationListRow[] }[];
 	activeId: string | null;
 	onSelect: (conversationId: string) => void;
 	/** Null or absent: no row can be renamed. */
@@ -113,7 +115,12 @@ export function ConversationListView({
 }) {
 	const [renaming, setRenaming] = useState<string | null>(null);
 	const headingPrefix = useId();
-	const groups = groupConversationRows(rows, now);
+	const groups =
+		suppliedGroups ??
+		groupConversationRows(rows, now).map((group) => ({
+			...group,
+			key: group.label,
+		}));
 	const searched = query?.trim();
 	return (
 		<nav
@@ -157,12 +164,12 @@ export function ConversationListView({
 			) : (
 				<div className="grid min-w-0 grid-cols-1 gap-4">
 					{groups.map((group) => {
-						const headingId = `${headingPrefix}-${group.label}`;
+						const headingId = `${headingPrefix}-${group.key}`;
 						return (
 							<section
 								aria-labelledby={headingId}
 								className="min-w-0"
-								key={group.label}
+								key={group.key}
 							>
 								<Text
 									as="h3"
