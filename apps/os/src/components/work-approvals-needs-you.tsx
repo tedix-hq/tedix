@@ -3,17 +3,9 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { ActivityHistory } from "@/components/activity-history";
 import type { useApprovalInbox } from "@/components/approval-inbox";
-import {
-	type ApprovalFilter,
-	groupApprovalItems,
-	partitionApprovalDigest,
-	describeApprovalFilter,
-	filterApprovalItems,
-	isOpenDecision,
-} from "@/components/approval-inbox-filters";
+import type { ApprovalFilter } from "@/components/approval-inbox-filters";
 import type { ApprovalListItem } from "@/components/approval-inbox-items";
 import { ProvisionalOutcomes } from "@/components/provisional-outcomes";
-import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";
 import {
 	Collapsible,
 	CollapsibleDefaultContent,
@@ -22,13 +14,6 @@ import {
 import { useNow } from "@/lib/use-now";
 import { Button } from "@/components/kumo/button";
 import { Collection } from "@/components/kumo/page";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@/components/kumo/select";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
@@ -38,11 +23,11 @@ import {
 	WorkReadFailure,
 } from "@/components/work-surface-primitives";
 import { errorMessage } from "@/lib/orpc-error";
-import { MCP_TOOL_CALL } from "@/lib/mcp-approval-context";
 import { workItemsAwaitingMyApprovalQueryOptions } from "@/lib/query-options/work";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { ApprovalCard } from "./work-approval-inbox-card";
 import { ExpiredRequests } from "./work-approvals-expired";
+import { ApprovalFilters, getApprovalRows } from "./work-approvals-filters";
 import { HandedInCards } from "./work-hand-in-approval-cards";
 import { WorkStartCards, type WorkStartRow } from "./work-start-approval-cards";
 
@@ -63,24 +48,9 @@ export function NeedsYou({
 	filter: ApprovalFilter;
 	onFilterChange: (filter: ApprovalFilter) => void;
 }) {
-	const filtered = filterApprovalItems(inbox.items, filter);
-	const filterLabel = describeApprovalFilter(inbox.items, filter);
 	const now = useNow(inbox.items.length > 0, 5_000);
-	const { urgent, routine } = partitionApprovalDigest(
-		inbox.items,
-		now,
-		focusApprovalId,
-	);
-	const routineGroups = groupApprovalItems(
-		filterApprovalItems(routine, filter),
-	);
-	const recommended = filterApprovalItems(routine, filter).filter(
-		(item) =>
-			item.actionType !== MCP_TOOL_CALL &&
-			item.actionType !== HOME_MACHINE_WRITE_ACTION &&
-			item.recommendation === "approved" &&
-			isOpenDecision(item),
-	);
+	const { filtered, filterLabel, urgent, routineGroups, recommended } =
+		getApprovalRows(inbox.items, filter, now, focusApprovalId);
 	const [confirmBulk, setConfirmBulk] = useState(false);
 	const handedIn = useQuery(workItemsAwaitingMyApprovalQueryOptions());
 	const handedInRows = handedIn.data?.data ?? [];
@@ -319,68 +289,6 @@ export function NeedsYou({
 				canChange={inbox.canDecide}
 				tediNames={inbox.tediNames}
 			/>
-		</div>
-	);
-}
-
-const ANY = "any";
-
-function ApprovalFilters({
-	items,
-	filter,
-	onChange,
-}: {
-	items: readonly ApprovalListItem[];
-	filter: ApprovalFilter;
-	onChange: (filter: ApprovalFilter) => void;
-}) {
-	const tedis: Record<string, string> = {
-		[ANY]: "Any tedi",
-	};
-	const tools: Record<string, string> = { [ANY]: "Any tool" };
-	for (const item of items) {
-		if (item.tedi) tedis[item.tedi.id] = item.tedi.name;
-		if (item.actionType) tools[item.actionType] = item.actionType;
-	}
-	// A filter from the URL stays visible even when nothing matches it now.
-	if (filter.tedi && !tedis[filter.tedi]) tedis[filter.tedi] = filter.tedi;
-	if (filter.tool && !tools[filter.tool]) tools[filter.tool] = filter.tool;
-	const pick =
-		(key: keyof ApprovalFilter) => (next: string | null | undefined) =>
-			onChange({
-				...filter,
-				[key]: !next || next === ANY ? undefined : next,
-			});
-	return (
-		<div className="grid gap-2 sm:grid-cols-2">
-			{(
-				[
-					["tedi", "Tedi", tedis],
-					["tool", "Tool", tools],
-				] as const
-			).map(([key, label, options]) => (
-				<div className="grid min-w-0 gap-1" key={key}>
-					<Text as="span" role="label" tone="secondary">
-						{label}
-					</Text>
-					<Select
-						value={filter[key] ?? ANY}
-						items={options}
-						onValueChange={pick(key)}
-					>
-						<SelectTrigger aria-label={label} className="w-full">
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							{Object.entries(options).map(([value, text]) => (
-								<SelectItem key={value} value={value}>
-									{text}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
-				</div>
-			))}
 		</div>
 	);
 }
