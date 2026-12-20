@@ -43,14 +43,13 @@ import {
 	type WorkflowEvent,
 	type WorkflowStep,
 } from "cloudflare:workers";
-import { createRouterClient } from "@orpc/server";
 import { coreDb } from "@tedix/db/core-store/scope";
 import { withCoreStoreSteps } from "./core-store-step";
-import { type DbClient } from "@tedix/db/client";
-import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events/reads";
+import {
+	kernelRuntimeClient,
+	readHomeRunFinalAssistantMessage,
+} from "./kernel-goal-loop-messages";
 import { getGoalLoopWorkItemSnapshot } from "@tedix/db/queries/work-items/work-item-create";
-import { safeExceptionTopology } from "../lib/safe-log-metadata";
-import { type BaseContext, createContext } from "../rpc/orpc";
 import {
 	type GoalLoopEvaluator,
 	type GoalLoopResult,
@@ -63,7 +62,12 @@ import {
 	type KernelEnv,
 	configuredKernelModel,
 } from "../rpc/routers/kernel/llm";
-import { kernelRuntimeContractRouter } from "../rpc/routers/kernel-runtime";
+
+export {
+	FINAL_ASSISTANT_MESSAGE_CHAR_CAP,
+	internalKernelContext,
+	pickFinalAssistantMessageContent,
+} from "./kernel-goal-loop-messages";
 
 export interface KernelGoalLoopWorkflowParams {
 	organizationId: string;
@@ -89,86 +93,6 @@ const TERMINAL_RUN_STATUSES = new Set([
 const POLL_INTERVAL_SECONDS = 10;
 /** ~15 minutes per turn before the loop settles it as whatever status it last read. */
 const MAX_POLL_ATTEMPTS = 90;
-export const FINAL_ASSISTANT_MESSAGE_CHAR_CAP = 8_192;
-
-export function internalKernelContext(
-	env: CloudflareEnv,
-	organizationId: string,
-): BaseContext {
-	const headers = new Headers();
-	headers.set("X-Service-Binding", "true");
-	headers.set("X-Tedix-Org-Id", organizationId);
-	const base = createContext(
-		new Request("https://api/internal/kernel-goal-loop", { headers }),
-		env,
-	);
-	return {
-		...base,
-		organizationId,
-		headers,
-		authType: "service-binding",
-		tediScopes: ["tedis:write", "tedis:read"],
-	};
-}
-
-function kernelRuntimeClient(env: CloudflareEnv, organizationId: string) {
-	return createRouterClient(kernelRuntimeContractRouter, {
-		context: internalKernelContext(env, organizationId),
-	});
-}
-
-/**
- * Pure pick: the first (DESC-ordered) row that is an assistant message with
- * non-empty content, capped and trimmed. Split out from the DB read below so
- * the picking/truncation logic is unit-testable without a live D1 binding.
- */
-export function pickFinalAssistantMessageContent(
-	rows: Array<{ payload: unknown }>,
-): string | null {
-	for (const row of rows) {
-		const payload = row.payload as Record<string, unknown> | null;
-		if (payload?.role !== undefined && payload.role !== "assistant") continue;
-		const content =
-			typeof payload?.content === "string" ? payload.content.trim() : "";
-		if (!content) continue;
-		return content.length > FINAL_ASSISTANT_MESSAGE_CHAR_CAP
-			? content.slice(0, FINAL_ASSISTANT_MESSAGE_CHAR_CAP)
-			: content;
-	}
-	return null;
-}
-
-/**
- * Read ONLY the run's own final assistant message (the latest
- * `message.completed` content) straight from `kernel_runtime_events` — the
- * Home-run-scoped analog of `readChildRunFinalAssistantMessage` (which reads
- * a DELEGATED child tedi's own event stream instead). Fail-soft: null on error,
- * same discipline as its child-run counterpart.
- */
-async function readHomeRunFinalAssistantMessage(
-	db: DbClient,
-	input: { organizationId: string; runId: string },
-): Promise<string | null> {
-	try {
-		const rows = await listKernelRuntimeEvents(db, {
-			organizationId: input.organizationId,
-			runId: input.runId,
-			kind: "message.completed",
-			order: "desc",
-			limit: 20,
-		});
-		return pickFinalAssistantMessageContent(rows);
-	} catch (error) {
-		console.warn({
-			component: "kernel-goal-loop",
-			event: "final_assistant_message_read_failed",
-			organizationId: input.organizationId,
-			runId: input.runId,
-			exception: safeExceptionTopology(error),
-		});
-		return null;
-	}
-}
 
 export class KernelGoalLoopWorkflow extends WorkflowEntrypoint<
 	CloudflareEnv,
