@@ -1,0 +1,187 @@
+import type { GetWorkInteractionInputSchema } from "@tedix/api-contract/schemas/work-interaction-queries";
+import { listTediDisplayNamesByIds } from "@tedix/db/queries/tedi-roster";
+import { listDecisionCardPresentations } from "@tedix/db/queries/work-items/card-presentation";
+import { decisionSourcesReview } from "@tedix/db/queries/work-items/decision-sources";
+import { getWorkInteractionAttention } from "@tedix/db/queries/work-items/interaction-attention";
+import { listWorkInteractionDeliveries } from "@tedix/db/queries/work-items/interaction-deliveries";
+import { listWorkInteractionResponses } from "@tedix/db/queries/work-items/interaction-response-reads";
+import type { InteractionActor } from "@tedix/db/queries/work-items/interactions";
+import { outboundInteractionOverlays } from "@tedix/db/queries/work-items/outbound";
+import { getLatestReplyDraft } from "@tedix/db/queries/work-items/reply-draft-reads";
+import { listWorkOwnershipRecipients } from "@tedix/db/queries/work-items/route-ownership-request";
+import type * as z from "zod";
+import { organizationInteractionPilot } from "../../services/organization-interactions";
+import type { BaseContext } from "../orpc";
+import {
+	effectiveState,
+	type InteractionRow,
+	requestOutput,
+	responseOutput,
+	storedGate,
+} from "./work-interactions-shared";
+
+function stringOrNull(value: unknown): string | null {
+	return typeof value === "string" ? value : null;
+}
+
+export async function readWorkInteractionDetail(
+	{ db, env }: Pick<BaseContext, "db" | "env">,
+	{
+		orgId,
+		request,
+		actor,
+		isTarget,
+		isCreator,
+		canReadAsExecutor,
+		responseLimit,
+		responseCursor,
+	}: Pick<
+		z.output<typeof GetWorkInteractionInputSchema>,
+		"responseLimit" | "responseCursor"
+	> & {
+		orgId: string;
+		request: InteractionRow;
+		actor: InteractionActor;
+		isTarget: boolean;
+		isCreator: boolean;
+		canReadAsExecutor: boolean;
+	},
+) {
+	const pilot = organizationInteractionPilot(env, request);
+	const history = pilot
+		? await pilot.organizationInteractionRead(orgId, request.id, {
+				limit: responseLimit + 1,
+				after: responseCursor,
+			})
+		: null;
+	if (history) request = history.interaction;
+	const [rows, latestDraft, attention, deliveries, presentations] =
+		await Promise.all([
+			history
+				? Promise.resolve(history.responses)
+				: listWorkInteractionResponses(db, {
+						orgId,
+						interactionId: request.id,
+						limit: responseLimit + 1,
+						afterRespondedAt: responseCursor?.at,
+						afterId: responseCursor?.id,
+					}),
+			canReadAsExecutor
+				? null
+				: getLatestReplyDraft(db, {
+						orgId,
+						interactionId: request.id,
+					}),
+			getWorkInteractionAttention(db, {
+				orgId,
+				interactionId: request.id,
+			}),
+			history
+				? Promise.resolve(history.deliveries)
+				: request.status === "resolved"
+					? listWorkInteractionDeliveries(db, {
+							orgId,
+							interactionId: request.id,
+						})
+					: Promise.resolve([]),
+			listDecisionCardPresentations(db, {
+				orgId,
+				personId: actor.type === "user" ? actor.id : null,
+				requests: [request],
+			}),
+		]);
+	const resolving = rows.find((row) => row.resolvesRequest);
+	const delivery = resolving
+		? deliveries.find((row) => row.responseId === resolving.id)
+		: undefined;
+	// A tedi's auto reply answered for the user; they may still correct it.
+	const correctable =
+		request.status === "resolved" &&
+		request.kind === "question" &&
+		request.targetType === "user" &&
+		resolving?.responderType === "tedi" &&
+		resolving.metadata.draftOutcome === "auto";
+	const [drafter] = latestDraft
+		? await listTediDisplayNamesByIds(db, {
+				organizationId: orgId,
+				ids: [latestDraft.drafterId],
+			})
+		: [];
+	const hasMore = rows.length > responseLimit;
+	const data = rows.slice(0, responseLimit);
+	const last = data.at(-1);
+	const observedAt = new Date().toISOString();
+	const state = effectiveState(request, observedAt);
+	const ownershipRecipients =
+		isCreator &&
+		actor.type === "user" &&
+		state === "open" &&
+		request.kind === "coordination" &&
+		request.workItemId &&
+		request.targetType === "tedi" &&
+		request.targetId
+			? await listWorkOwnershipRecipients(db, {
+					orgId,
+					workItemId: request.workItemId,
+					stewardId: request.targetId,
+				})
+			: undefined;
+	const [outbound] = await outboundInteractionOverlays(db, orgId, [request.id]);
+	return {
+		request: requestOutput(
+			outbound
+				? {
+						...request,
+						subject: outbound.subject,
+						metadata: {
+							...request.metadata,
+							schema: "tedix.outbound.v1",
+							outboundWorkItemId: outbound.workItemId,
+							outboundStatus: outbound.status,
+						},
+					}
+				: request,
+			attention,
+			resolving
+				? {
+						responderType: resolving.responderType,
+						source: stringOrNull(resolving.metadata.source),
+						sessionId: stringOrNull(resolving.metadata.sessionId),
+						deliveredAt: delivery?.deliveredAt ?? null,
+						deliveredVia: delivery?.deliveredVia ?? null,
+						acknowledgedAt: delivery?.acknowledgedAt ?? null,
+						handoffTo: delivery?.handoffTo ?? null,
+					}
+				: null,
+			presentations[0]?.presentation,
+		),
+		effectiveState: state,
+		canRespond:
+			isTarget &&
+			(state === "open" || correctable) &&
+			(await decisionSourcesReview(db, orgId, request).then(
+				(review) => review.current || Boolean(review.reviewable),
+			)),
+		canCancel: isCreator && state === "open",
+		ownershipRecipients,
+		latestDraft: latestDraft
+			? {
+					id: latestDraft.id,
+					body: latestDraft.body,
+					rationale: latestDraft.rationale,
+					drafterId: latestDraft.drafterId,
+					drafterName: drafter ? drafter.displayName || drafter.name : null,
+					createdAt: latestDraft.createdAt,
+					turnType: latestDraft.turnType,
+					delivery: latestDraft.delivery,
+					gate: storedGate(latestDraft.gate),
+				}
+			: null,
+		responses: {
+			data: data.map(responseOutput),
+			nextCursor:
+				hasMore && last ? { at: last.respondedAt, id: last.id } : null,
+			hasMore,
+		},
+	};
+}

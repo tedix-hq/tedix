@@ -1,25 +1,13 @@
-import { organizationInteractionPilot } from "../../services/organization-interactions";
 import { answersAsTarget } from "@tedix/db/queries/work-items/approval-actors";
 import { DelegatedApprovalReceiptSchema } from "@tedix/api-contract/schemas/delegated-approvals";
 import { OwnershipDeliverySchema } from "@tedix/api-contract/schemas/work-interactions";
-import { decisionSourcesReview } from "@tedix/db/queries/work-items/decision-sources";
-import { listDecisionCardPresentations } from "@tedix/db/queries/work-items/card-presentation";
 import { outboundRouter } from "./work-outbound";
-import { outboundInteractionOverlays } from "@tedix/db/queries/work-items/outbound";
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { hasAuthoritativeExternalWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-authority";
 import { cancelWorkInteraction } from "@tedix/db/queries/work-items/interaction-transitions";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
-import { getWorkInteractionAttention } from "@tedix/db/queries/work-items/interaction-attention";
-import { listWorkInteractionResponses } from "@tedix/db/queries/work-items/interaction-response-reads";
-import {
-	listWorkOwnershipRecipients,
-	routeWorkOwnershipRequest,
-} from "@tedix/db/queries/work-items/route-ownership-request";
+import { routeWorkOwnershipRequest } from "@tedix/db/queries/work-items/route-ownership-request";
 import { reviewWorkInteraction } from "@tedix/db/queries/work-items/interaction-reviews";
-import { listWorkInteractionDeliveries } from "@tedix/db/queries/work-items/interaction-deliveries";
-import { listTediDisplayNamesByIds } from "@tedix/db/queries/tedi-roster";
-import { getLatestReplyDraft } from "@tedix/db/queries/work-items/reply-draft-reads";
 import { requireOrgId } from "../org-scope";
 import { createError, ErrorCodes } from "../orpc";
 import { verifiedActiveWorkActor } from "./work-items-principal";
@@ -31,10 +19,8 @@ import {
 	writeOs,
 	rethrowInteractionError,
 	requestOutput,
-	responseOutput,
-	effectiveState,
-	storedGate,
 } from "./work-interactions-shared";
+import { readWorkInteractionDetail } from "./work-interactions-detail";
 import { createProcedure } from "./work-interaction-create";
 import { respondProcedure } from "./work-interaction-respond";
 import {
@@ -110,14 +96,10 @@ const cancelProcedure = writeOs.cancel.handler(async ({ input, context }) => {
 	}
 });
 
-function stringOrNull(value: unknown): string | null {
-	return typeof value === "string" ? value : null;
-}
-
 export const getProcedure = readOs.get.handler(async ({ input, context }) => {
 	const orgId = requireOrgId(context);
 	try {
-		let request = await getWorkInteraction(context.db, {
+		const request = await getWorkInteraction(context.db, {
 			orgId,
 			interactionId: input.requestId,
 		});
@@ -162,145 +144,16 @@ export const getProcedure = readOs.get.handler(async ({ input, context }) => {
 					"This request is outside your inbox and outbox. A Work event or wake does not grant access to the request. Use list_work_interactions or list_work_interaction_outbox for requests you can open. Reading another participant's Work request",
 				);
 		}
-		const pilot = organizationInteractionPilot(context.env, request);
-		const history = pilot
-			? await pilot.organizationInteractionRead(orgId, request.id, {
-					limit: input.responseLimit + 1,
-					after: input.responseCursor,
-				})
-			: null;
-		if (history) request = history.interaction;
-		const [rows, latestDraft, attention, deliveries, presentations] =
-			await Promise.all([
-				history
-					? Promise.resolve(history.responses)
-					: listWorkInteractionResponses(context.db, {
-							orgId,
-							interactionId: request.id,
-							limit: input.responseLimit + 1,
-							afterRespondedAt: input.responseCursor?.at,
-							afterId: input.responseCursor?.id,
-						}),
-				canReadAsExecutor
-					? null
-					: getLatestReplyDraft(context.db, {
-							orgId,
-							interactionId: request.id,
-						}),
-				getWorkInteractionAttention(context.db, {
-					orgId,
-					interactionId: request.id,
-				}),
-				history
-					? Promise.resolve(history.deliveries)
-					: request.status === "resolved"
-						? listWorkInteractionDeliveries(context.db, {
-								orgId,
-								interactionId: request.id,
-							})
-						: Promise.resolve([]),
-				listDecisionCardPresentations(context.db, {
-					orgId,
-					personId: actor.type === "user" ? actor.id : null,
-					requests: [request],
-				}),
-			]);
-		const resolving = rows.find((row) => row.resolvesRequest);
-		const delivery = resolving
-			? deliveries.find((row) => row.responseId === resolving.id)
-			: undefined;
-		// A tedi's auto reply answered for the user; they may still correct it.
-		const correctable =
-			request.status === "resolved" &&
-			request.kind === "question" &&
-			request.targetType === "user" &&
-			resolving?.responderType === "tedi" &&
-			resolving.metadata.draftOutcome === "auto";
-		const [drafter] = latestDraft
-			? await listTediDisplayNamesByIds(context.db, {
-					organizationId: orgId,
-					ids: [latestDraft.drafterId],
-				})
-			: [];
-		const hasMore = rows.length > input.responseLimit;
-		const data = rows.slice(0, input.responseLimit);
-		const last = data.at(-1);
-		const observedAt = new Date().toISOString();
-		const state = effectiveState(request, observedAt);
-		const ownershipRecipients =
-			isCreator &&
-			actor.type === "user" &&
-			state === "open" &&
-			request.kind === "coordination" &&
-			request.workItemId &&
-			request.targetType === "tedi" &&
-			request.targetId
-				? await listWorkOwnershipRecipients(context.db, {
-						orgId,
-						workItemId: request.workItemId,
-						stewardId: request.targetId,
-					})
-				: undefined;
-		const [outbound] = await outboundInteractionOverlays(context.db, orgId, [
-			request.id,
-		]);
-		return {
-			request: requestOutput(
-				outbound
-					? {
-							...request,
-							subject: outbound.subject,
-							metadata: {
-								...request.metadata,
-								schema: "tedix.outbound.v1",
-								outboundWorkItemId: outbound.workItemId,
-								outboundStatus: outbound.status,
-							},
-						}
-					: request,
-				attention,
-				resolving
-					? {
-							responderType: resolving.responderType,
-							source: stringOrNull(resolving.metadata.source),
-							sessionId: stringOrNull(resolving.metadata.sessionId),
-							deliveredAt: delivery?.deliveredAt ?? null,
-							deliveredVia: delivery?.deliveredVia ?? null,
-							acknowledgedAt: delivery?.acknowledgedAt ?? null,
-							handoffTo: delivery?.handoffTo ?? null,
-						}
-					: null,
-				presentations[0]?.presentation,
-			),
-			effectiveState: state,
-			canRespond:
-				isTarget &&
-				(state === "open" || correctable) &&
-				(await decisionSourcesReview(context.db, orgId, request).then(
-					(review) => review.current || Boolean(review.reviewable),
-				)),
-			canCancel: isCreator && state === "open",
-			ownershipRecipients,
-			latestDraft: latestDraft
-				? {
-						id: latestDraft.id,
-						body: latestDraft.body,
-						rationale: latestDraft.rationale,
-						drafterId: latestDraft.drafterId,
-						drafterName: drafter ? drafter.displayName || drafter.name : null,
-						createdAt: latestDraft.createdAt,
-						turnType: latestDraft.turnType,
-						delivery: latestDraft.delivery,
-						gate: storedGate(latestDraft.gate),
-					}
-				: null,
-			responses: {
-				data: data.map(responseOutput),
-				nextCursor:
-					hasMore && last ? { at: last.respondedAt, id: last.id } : null,
-				hasMore,
-			},
-		};
+		return await readWorkInteractionDetail(context, {
+			orgId,
+			request,
+			actor,
+			isTarget,
+			isCreator,
+			canReadAsExecutor,
+			responseLimit: input.responseLimit,
+			responseCursor: input.responseCursor,
+		});
 	} catch (error) {
 		rethrowInteractionError(error);
 	}
