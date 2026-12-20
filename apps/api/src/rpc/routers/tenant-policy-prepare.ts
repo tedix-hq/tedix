@@ -9,18 +9,18 @@ import {
 } from "@tedix/db/queries/provider-probe-receipts";
 import { resolveAuthorizedExternalAgentMcpSession } from "@tedix/db/queries/external-agent-identity/mcp-credentials";
 import { getAppByIdForOrganization } from "@tedix/db/queries/app-records";
-import { getToolByIdForOrganization } from "@tedix/db/queries/tools/app-tools";
 import { requireOrgId } from "../org-scope";
 import { isActiveOwnerOrAdmin } from "../org-membership";
 import { AUTHZ } from "../orpc-authorization";
 import { authOs, hasVerifiedUserScope } from "./mcp-governance-context";
-import {
-	currentProbeProfile,
-	ownerReviewedAccountDigest,
-	profileMount,
-	probeReviewedProviderIdentity,
-} from "./profile-mount-identity";
+import { ownerReviewedAccountDigest } from "./profile-mount-identity";
 import { nativeRpcMount, resourceGenerationDigest } from "./native-rpc-mount";
+import {
+	requireEnabledPolicySourceTool,
+	requireMachinePolicyReviewer,
+	requireReviewedPolicyProfile,
+	requireUnchangedProfileMount,
+} from "./tenant-policy-prepare-checks";
 
 export const prepareTenantToolPolicy = authOs.prepareTenantToolPolicy
 	.use(AUTHZ.settingsWrite)
@@ -83,20 +83,11 @@ export const prepareTenantToolPolicy = authOs.prepareTenantToolPolicy
 				ErrorCodes.SERVICE_UNAVAILABLE,
 				"The prepared tool identity could not be verified",
 			);
-		const tool = await getToolByIdForOrganization(context.db, {
+		const tool = await requireEnabledPolicySourceTool(
+			context,
 			organizationId,
-			toolId: parsed.data.sourceToolRowId,
-		});
-		if (
-			!tool ||
-			!tool.enabled ||
-			tool.appId !== parsed.data.sourceAppId ||
-			tool.toolId !== parsed.data.sourceToolId
-		)
-			throw createError(
-				ErrorCodes.NOT_FOUND,
-				"Source tool not found in this organization",
-			);
+			parsed.data,
+		);
 		const expiresAt = new Date(Date.now() + 5 * 60_000).toISOString();
 		const accountRevisionDigest = await ownerReviewedAccountDigest(
 			context,
@@ -145,23 +136,11 @@ export const prepareHybridTenantToolPolicy =
 					ErrorCodes.FORBIDDEN,
 					"A verified owner connection grant is required",
 				);
-			const profile = await currentProbeProfile(
+			const profile = await requireReviewedPolicyProfile(
 				context,
 				organizationId,
 				input.profileId,
 			);
-			if (
-				!profile ||
-				!(await isActiveOwnerOrAdmin(
-					context,
-					organizationId,
-					profile.createdBy,
-				))
-			)
-				throw createError(
-					ErrorCodes.FORBIDDEN,
-					"The reviewed identity profile is unavailable",
-				);
 			const result = await consumeProviderProbeResult(context.db, {
 				id: input.resultReceiptId,
 				organizationId,
@@ -176,34 +155,17 @@ export const prepareHybridTenantToolPolicy =
 					ErrorCodes.BAD_REQUEST,
 					"Identity verification expired or was already used",
 				);
-			const fresh = await profileMount(
+			const fresh = await requireUnchangedProfileMount(
 				context,
 				organizationId,
-				profile.mount.rootAppId,
-				profile.mount.mountedToolId,
+				profile.mount,
+				"The tool changed since identity verification",
 			);
-			if (
-				(await canonicalDigest(fresh)) !==
-				(await canonicalDigest(profile.mount))
-			)
-				throw createError(
-					ErrorCodes.BAD_REQUEST,
-					"The tool changed since identity verification",
-				);
-			const tool = await getToolByIdForOrganization(context.db, {
+			const tool = await requireEnabledPolicySourceTool(
+				context,
 				organizationId,
-				toolId: fresh.sourceToolRowId,
-			});
-			if (
-				!tool ||
-				!tool.enabled ||
-				tool.appId !== fresh.sourceAppId ||
-				tool.toolId !== fresh.sourceToolId
-			)
-				throw createError(
-					ErrorCodes.NOT_FOUND,
-					"Source tool not found in this organization",
-				);
+				fresh,
+			);
 			const descriptor = {
 				kind: "profile" as const,
 				mount: fresh,
@@ -235,18 +197,8 @@ export const prepareHybridTenantToolPolicy =
 export const prepareNativeRpcPolicy = authOs.prepareNativeRpcPolicy
 	.use(AUTHZ.settingsWrite)
 	.handler(async ({ input, context }) => {
-		const organizationId = requireOrgId(context),
-			owner = context.userId;
-		if (
-			context.authType !== "user" ||
-			!owner ||
-			context.user?.sub !== owner ||
-			!(await isActiveOwnerOrAdmin(context, organizationId, owner))
-		)
-			throw createError(
-				ErrorCodes.FORBIDDEN,
-				"Only an active owner or admin can review a machine rule",
-			);
+		const organizationId = requireOrgId(context);
+		const owner = await requireMachinePolicyReviewer(context, organizationId);
 		const active = await resolveAuthorizedExternalAgentMcpSession(context.db, {
 			organizationId,
 			principalId: input.principalId,
@@ -265,17 +217,12 @@ export const prepareNativeRpcPolicy = authOs.prepareNativeRpcPolicy
 			input.rootAppId,
 			input.mountedToolId,
 		);
-		const tool = await getToolByIdForOrganization(context.db, {
+		const tool = await requireEnabledPolicySourceTool(
+			context,
 			organizationId,
-			toolId: mount.sourceToolRowId,
-		});
-		if (
-			!tool ||
-			!tool.enabled ||
-			tool.appId !== mount.sourceAppId ||
-			tool.toolId !== mount.sourceToolId
-		)
-			throw createError(ErrorCodes.NOT_FOUND, "Enabled source tool not found");
+			mount,
+			"Enabled source tool not found",
+		);
 		const descriptor = {
 			kind: "native_rpc" as const,
 			mount,
@@ -310,34 +257,12 @@ export const prepareMachineTenantToolPolicy =
 		.use(AUTHZ.settingsWrite)
 		.handler(async ({ input, context }) => {
 			const organizationId = requireOrgId(context);
-			const owner = context.userId;
-			if (
-				context.authType !== "user" ||
-				!owner ||
-				context.user?.sub !== owner ||
-				!(await isActiveOwnerOrAdmin(context, organizationId, owner))
-			)
-				throw createError(
-					ErrorCodes.FORBIDDEN,
-					"Only an active owner or admin can review a machine rule",
-				);
-			const profile = await currentProbeProfile(
+			const owner = await requireMachinePolicyReviewer(context, organizationId);
+			const profile = await requireReviewedPolicyProfile(
 				context,
 				organizationId,
 				input.profileId,
 			);
-			if (
-				!profile ||
-				!(await isActiveOwnerOrAdmin(
-					context,
-					organizationId,
-					profile.createdBy,
-				))
-			)
-				throw createError(
-					ErrorCodes.FORBIDDEN,
-					"The reviewed identity profile is unavailable",
-				);
 			const result = await consumeMachineProviderProbeResult(context.db, {
 				id: input.resultReceiptId,
 				organizationId,
@@ -366,34 +291,17 @@ export const prepareMachineTenantToolPolicy =
 					ErrorCodes.FORBIDDEN,
 					"Machine session is no longer active",
 				);
-			const fresh = await profileMount(
+			const fresh = await requireUnchangedProfileMount(
 				context,
 				organizationId,
-				profile.mount.rootAppId,
-				profile.mount.mountedToolId,
+				profile.mount,
+				"The tool changed since machine verification",
 			);
-			if (
-				(await canonicalDigest(fresh)) !==
-				(await canonicalDigest(profile.mount))
-			)
-				throw createError(
-					ErrorCodes.BAD_REQUEST,
-					"The tool changed since machine verification",
-				);
-			const tool = await getToolByIdForOrganization(context.db, {
+			const tool = await requireEnabledPolicySourceTool(
+				context,
 				organizationId,
-				toolId: fresh.sourceToolRowId,
-			});
-			if (
-				!tool ||
-				!tool.enabled ||
-				tool.appId !== fresh.sourceAppId ||
-				tool.toolId !== fresh.sourceToolId
-			)
-				throw createError(
-					ErrorCodes.NOT_FOUND,
-					"Source tool not found in this organization",
-				);
+				fresh,
+			);
 			const subject =
 				input.subjectScope === "principal"
 					? {
