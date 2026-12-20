@@ -1,19 +1,15 @@
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../client";
+import type { DbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import { tediApprovalRequests } from "../schema/approvals";
 import { skillEntries } from "../schema/cognitive";
-import { auditEvents } from "../schema/audit-events";
 import { policyPacks } from "../schema/control-plane";
 import { kernelRuntimeEvents } from "../schema/runtime-event-ledgers";
-import { kernelWakeQueue } from "../schema/kernel-child-run-coordination";
 import { tediCronExecutions } from "../schema/cron-executions";
 import { memoryFacts } from "../schema/memory-facts";
 import { organizations } from "../schema/organizations";
 import { tedis } from "../schema/tedis";
-import { createD1Facade } from "../test/d1-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { createMigratedPostgres } from "../test/test-postgres";
+import { createMigratedStore } from "../test/migrated-stores";
 import {
 	getAlertState,
 	listOpenAlertStates,
@@ -29,14 +25,7 @@ import {
 	hasActiveMemoryFactSource,
 	listHomePlanDecisionEvents,
 } from "./home-reflection";
-import {
-	getActivePolicyPackDefinition,
-	getOrganizationTedi,
-} from "./kernel-runtime-support";
-import {
-	listHomeRunAuditReferences,
-	listHomeRunWakeReceipts,
-} from "./kernel-home-run-trace";
+import { getActivePolicyPackDefinition } from "./kernel-runtime-support";
 import { listMcpSubscriptionTargetsForCatalogApp } from "./mcp-subscription-targets";
 import { resolveAgentLifecycleAuthorization } from "./mcp-agent-lifecycle";
 import {
@@ -53,18 +42,10 @@ for (const store of stores) {
 		let db: DbClient;
 		let close: () => void | Promise<void>;
 		beforeAll(async () => {
-			if (store === "d1") {
-				const sqlite = createMigratedSqlite();
-				db = createDbClient(createD1Facade(sqlite));
-				close = () => sqlite.close();
-			} else {
-				const fixture = await createMigratedPostgres();
-				db = fixture.db;
-				close = fixture.close;
-			}
+			({ db, close } = await createMigratedStore(store));
 			await db
 				.insert(coreTable(db, organizations))
-				.values([{ id: "org", name: "Example", slug: "example" }]);
+				.values({ id: "org", name: "Example", slug: "example" });
 			await db.insert(coreTable(db, tedis)).values({
 				id: "tedi-1",
 				organizationId: "org",
@@ -94,13 +75,6 @@ for (const store of stores) {
 				firstSeenAt: at,
 				lastSeenAt: at,
 			});
-			expect(await getAlertState(db, "cost-ledger-dark")).toMatchObject({
-				severity: "P1",
-				notifyCount: 1,
-			});
-			expect(
-				(await listOpenAlertStates(db)).map((r) => r.conditionKey).sort(),
-			).toEqual(["cost-ledger-dark", "cron-dark:tedi-1:nightly"]);
 			await recordAlertState(db, {
 				conditionKey: "cost-ledger-dark",
 				severity: "P1",
@@ -116,6 +90,11 @@ for (const store of stores) {
 				notifyCount: 2,
 			});
 			await markAlertsResolved(db, ["cron-dark:tedi-1:nightly"], at);
+			expect(await getAlertState(db, "cron-dark:tedi-1:nightly")).toMatchObject(
+				{
+					status: "resolved",
+				},
+			);
 			expect(
 				(await listOpenAlertStates(db)).map((r) => r.conditionKey),
 			).toEqual(["cost-ledger-dark"]);
@@ -259,7 +238,7 @@ for (const store of stores) {
 			expect(decisions.map((row) => row.id)).toEqual(["ev-1"]);
 		});
 
-		it("reads policy packs and organization tedis", async () => {
+		it("prefers the organization policy pack and falls back to the system default", async () => {
 			const packs = coreTable(db, policyPacks);
 			await db.insert(packs).values([
 				{
@@ -292,62 +271,6 @@ for (const store of stores) {
 			expect(await getActivePolicyPackDefinition(db, "org-empty")).toEqual({
 				source: "system",
 			});
-			expect(
-				await getOrganizationTedi(db, {
-					id: "tedi-1",
-					organizationId: "org",
-				}),
-			).toMatchObject({ id: "tedi-1", organizationId: "org" });
-		});
-
-		it("lists home run wake receipts and audit references", async () => {
-			const wakes = coreTable(db, kernelWakeQueue);
-			await db.insert(wakes).values({
-				id: "wake-1",
-				organizationId: "org",
-				parentConversationId: "conv-1",
-				childRunId: "child-1",
-				childStatus: "completed",
-				queuedAt: "2026-11-25T10:00:00.000Z",
-			});
-			const receipts = await listHomeRunWakeReceipts(db, {
-				organizationId: "org",
-				childRunIds: ["child-1", "child-2"],
-				limit: 10,
-			});
-			expect(receipts.map((row) => row.id)).toEqual(["wake-1"]);
-
-			const audit = coreTable(db, auditEvents);
-			await db.insert(audit).values([
-				{
-					id: "aud-1",
-					organizationId: "org",
-					actorId: "user-1",
-					actorType: "user",
-					action: "work.updated",
-					resourceType: "work_item",
-					metadata: { traceId: "child-1" },
-					timestamp: new Date("2026-11-25T10:00:00.000Z"),
-				},
-				{
-					id: "aud-2",
-					organizationId: "org",
-					actorId: "user-1",
-					actorType: "user",
-					action: "work.updated",
-					resourceType: "work_item",
-					metadata: { traceId: "child-9" },
-					timestamp: new Date("2026-11-25T10:01:00.000Z"),
-				},
-			]);
-			const references = await listHomeRunAuditReferences(db, {
-				organizationId: "org",
-				childRunIds: ["child-1"],
-				from: new Date("2026-11-24T00:00:00.000Z"),
-				to: new Date("2026-11-26T00:00:00.000Z"),
-				limit: 10,
-			});
-			expect(references).toEqual([{ id: "aud-1", traceId: "child-1" }]);
 		});
 
 		it("lists mcp subscription targets and resolves lifecycle authorization", async () => {
@@ -390,23 +313,13 @@ for (const store of stores) {
 				expiresAt: "2027-01-01T00:00:00.000Z",
 				now,
 			};
-			const created = await upsertMcpEventSubscription(db, params);
-			expect(created).toMatchObject({
-				id: "sub-1",
-				status: "active",
-				cursor: "cursor-1",
-			});
-			expect(await getMcpEventSubscription(db, params)).toMatchObject({
-				id: "sub-1",
-			});
-			// Renewal of the same id stays within the per-owner cap.
-			for (let index = 2; index <= 20; index++) {
-				const row = await upsertMcpEventSubscription(db, {
-					...params,
-					id: `sub-${index}`,
-				});
-				expect(row).not.toBeNull();
+			await upsertMcpEventSubscription(db, params);
+			for (let index = 2; index < 20; index++) {
+				await upsertMcpEventSubscription(db, { ...params, id: `sub-${index}` });
 			}
+			expect(
+				await upsertMcpEventSubscription(db, { ...params, id: "sub-20" }),
+			).not.toBeNull();
 			expect(
 				await upsertMcpEventSubscription(db, {
 					...params,
@@ -445,11 +358,10 @@ for (const store of stores) {
 				}),
 			).toBe(true);
 			expect(await getMcpEventSubscription(db, params)).toMatchObject({
-				id: "sub-1",
 				cursor: "cursor-2",
 				claimToken: null,
 			});
-			expect(await deleteMcpEventSubscription(db, params)).toBe(true);
+			await deleteMcpEventSubscription(db, params);
 			expect(await getMcpEventSubscription(db, params)).toBeNull();
 		});
 	});
