@@ -1,21 +1,16 @@
-import { coreTable } from "../core-store/client";
-import {
-	effectiveCallCostsRelation,
-	effectiveCostKnown,
-	effectiveCostUsd,
-	reviewedCostMicros,
-	sourceRetiredProjection,
-} from "./billing/effective-call-costs";
-import {
-	reviewedProviderCostSummary as costSummary,
-	type ReviewedProviderCostSummary as CostSummary,
-} from "@tedix/api-contract/schemas/cost-provenance";
+import type { ReviewedProviderCostSummary as CostSummary } from "@tedix/api-contract/schemas/cost-provenance";
 import { and, eq, gte, lt, lte, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
+import { coreTable } from "../core-store/client";
 import {
 	type TediCallCost,
 	tediCallCosts as schemaTediCallCosts,
 } from "../schema/tedi-usage";
+import { effectiveCallCostsRelation } from "./billing/effective-call-costs";
+import {
+	callCostAggregates,
+	summarizeCallCostAggregates,
+} from "./tedi-usage-cost-aggregates";
 
 export interface CallCostTotals extends CostSummary {
 	inputTokens: number;
@@ -50,41 +45,22 @@ export async function getCallCostTotals(
 			cacheReadTokens: sql<number>`COALESCE(SUM(${tediCallCosts.cacheReadTokens}), 0)`,
 			cacheWriteTokens: sql<number>`COALESCE(SUM(${tediCallCosts.cacheWriteTokens}), 0)`,
 			totalTokens: sql<number>`COALESCE(SUM(${tediCallCosts.totalTokens}), 0)`,
-			reviewedEstimateRowCount: sql<number>`COALESCE(SUM(CASE WHEN ${reviewedCostMicros} IS NOT NULL THEN 1 ELSE 0 END), 0)`,
-			reviewedEstimateTokens: sql<number>`COALESCE(SUM(CASE WHEN ${reviewedCostMicros} IS NOT NULL THEN ${tediCallCosts.totalTokens} ELSE 0 END), 0)`,
-			reviewedEstimateMicros: sql<number>`COALESCE(SUM(${reviewedCostMicros}), 0)`,
-			sourceRetiredRowCount: sql<number>`COALESCE(SUM(${sourceRetiredProjection}), 0)`,
-			knownSubtotalUsd: sql<number>`COALESCE(SUM(CASE WHEN ${effectiveCostKnown} THEN ${effectiveCostUsd} ELSE 0 END), 0)`,
-			pricedRowCount: sql<number>`SUM(CASE WHEN ${effectiveCostKnown} THEN 1 ELSE 0 END)`,
-			unpricedRowCount: sql<number>`SUM(CASE WHEN NOT ${effectiveCostKnown} THEN 1 ELSE 0 END)`,
-			unpricedTokens: sql<number>`SUM(CASE WHEN NOT ${effectiveCostKnown} THEN ${tediCallCosts.totalTokens} ELSE 0 END)`,
+			...callCostAggregates(tediCallCosts.totalTokens),
 			callCount: sql<number>`COUNT(*)`,
 		})
 		.from(effectiveCallCostsRelation(undefined, db))
 		.where(and(...conditions));
 
 	const row = rows[0];
+	const { summary, cost } = summarizeCallCostAggregates(row);
 	return {
 		inputTokens: Number(row?.inputTokens ?? 0),
 		outputTokens: Number(row?.outputTokens ?? 0),
 		cacheReadTokens: Number(row?.cacheReadTokens ?? 0),
 		cacheWriteTokens: Number(row?.cacheWriteTokens ?? 0),
 		totalTokens: Number(row?.totalTokens ?? 0),
-		...costSummary({
-			knownSubtotalUsd: Number(row?.knownSubtotalUsd ?? 0),
-			reviewedEstimateRowCount: Number(row?.reviewedEstimateRowCount ?? 0),
-			reviewedEstimateTokens: Number(row?.reviewedEstimateTokens ?? 0),
-			reviewedEstimateMicros: Number(row?.reviewedEstimateMicros ?? 0),
-			sourceRetiredRowCount: Number(row?.sourceRetiredRowCount ?? 0),
-			pricedRowCount: Number(row?.pricedRowCount ?? 0),
-			unpricedRowCount: Number(row?.unpricedRowCount ?? 0),
-			unpricedTokens: Number(row?.unpricedTokens ?? 0),
-		}),
-		estimatedCostUsd:
-			Number(row?.pricedRowCount ?? 0) > 0 &&
-			Number(row?.unpricedRowCount ?? 0) === 0
-				? Number(row?.knownSubtotalUsd ?? 0)
-				: null,
+		...summary,
+		estimatedCostUsd: cost,
 		callCount: Number(row?.callCount ?? 0),
 	};
 }
@@ -161,43 +137,8 @@ export async function getCallCostBreakdowns(
 		cacheReadTokens: sql<number>`COALESCE(SUM(${tediCallCosts.cacheReadTokens}), 0)`,
 		cacheWriteTokens: sql<number>`COALESCE(SUM(${tediCallCosts.cacheWriteTokens}), 0)`,
 		totalTokens: sql<number>`COALESCE(SUM(${tediCallCosts.totalTokens}), 0)`,
-		reviewedEstimateRowCount: sql<number>`COALESCE(SUM(CASE WHEN ${reviewedCostMicros} IS NOT NULL THEN 1 ELSE 0 END), 0)`,
-		reviewedEstimateTokens: sql<number>`COALESCE(SUM(CASE WHEN ${reviewedCostMicros} IS NOT NULL THEN ${tediCallCosts.totalTokens} ELSE 0 END), 0)`,
-		reviewedEstimateMicros: sql<number>`COALESCE(SUM(${reviewedCostMicros}), 0)`,
-		sourceRetiredRowCount: sql<number>`COALESCE(SUM(${sourceRetiredProjection}), 0)`,
-		knownSubtotalUsd: sql<number>`COALESCE(SUM(CASE WHEN ${effectiveCostKnown} THEN ${effectiveCostUsd} ELSE 0 END), 0)`,
-		pricedRowCount: sql<number>`COALESCE(SUM(CASE WHEN ${effectiveCostKnown} THEN 1 ELSE 0 END), 0)`,
-		unpricedRowCount: sql<number>`COALESCE(SUM(CASE WHEN NOT ${effectiveCostKnown} THEN 1 ELSE 0 END), 0)`,
-		unpricedTokens: sql<number>`COALESCE(SUM(CASE WHEN NOT ${effectiveCostKnown} THEN ${tediCallCosts.totalTokens} ELSE 0 END), 0)`,
+		...callCostAggregates(tediCallCosts.totalTokens),
 		rowCount: sql<number>`COUNT(*)`,
-	};
-	const summarize = (row: {
-		reviewedEstimateRowCount: number;
-		reviewedEstimateTokens: number;
-		reviewedEstimateMicros: number;
-		sourceRetiredRowCount: number;
-		knownSubtotalUsd: number;
-		pricedRowCount: number;
-		unpricedRowCount: number;
-		unpricedTokens: number;
-	}) => {
-		const summary = costSummary({
-			knownSubtotalUsd: Number(row.knownSubtotalUsd),
-			reviewedEstimateRowCount: Number(row.reviewedEstimateRowCount),
-			reviewedEstimateTokens: Number(row.reviewedEstimateTokens),
-			reviewedEstimateMicros: Number(row.reviewedEstimateMicros),
-			sourceRetiredRowCount: Number(row.sourceRetiredRowCount),
-			pricedRowCount: Number(row.pricedRowCount),
-			unpricedRowCount: Number(row.unpricedRowCount),
-			unpricedTokens: Number(row.unpricedTokens),
-		});
-		return {
-			summary,
-			cost:
-				Number(row.pricedRowCount) > 0 && Number(row.unpricedRowCount) === 0
-					? Number(row.knownSubtotalUsd)
-					: null,
-		};
 	};
 
 	const providerResource = sql<
@@ -243,7 +184,7 @@ export async function getCallCostBreakdowns(
 	]);
 
 	const models = modelRows.map((row) => {
-		const { summary, cost } = summarize(row);
+		const { summary, cost } = summarizeCallCostAggregates(row);
 		return {
 			model: row.model,
 			provider: row.provider ?? null,
@@ -261,7 +202,7 @@ export async function getCallCostBreakdowns(
 		};
 	});
 	const sources = sourceRows.map((row) => {
-		const { summary, cost } = summarize(row);
+		const { summary, cost } = summarizeCallCostAggregates(row);
 		return {
 			source: row.source,
 			sessionType: row.sessionType,
@@ -276,7 +217,7 @@ export async function getCallCostBreakdowns(
 		};
 	});
 	const callers = callerRows.map((row) => {
-		const { summary, cost } = summarize(row);
+		const { summary, cost } = summarizeCallCostAggregates(row);
 		return {
 			caller: row.caller,
 			background: !FOREGROUND_CALLERS.has(row.caller),
@@ -328,14 +269,7 @@ export async function getCallCostHistory(
 			inputTokens: sql<number>`COALESCE(SUM(${tediCallCosts.inputTokens}), 0)`,
 			outputTokens: sql<number>`COALESCE(SUM(${tediCallCosts.outputTokens}), 0)`,
 			totalTokens: sql<number>`COALESCE(SUM(${tediCallCosts.totalTokens}), 0)`,
-			reviewedEstimateRowCount: sql<number>`COALESCE(SUM(CASE WHEN ${reviewedCostMicros} IS NOT NULL THEN 1 ELSE 0 END), 0)`,
-			reviewedEstimateTokens: sql<number>`COALESCE(SUM(CASE WHEN ${reviewedCostMicros} IS NOT NULL THEN ${tediCallCosts.totalTokens} ELSE 0 END), 0)`,
-			reviewedEstimateMicros: sql<number>`COALESCE(SUM(${reviewedCostMicros}), 0)`,
-			sourceRetiredRowCount: sql<number>`COALESCE(SUM(${sourceRetiredProjection}), 0)`,
-			knownSubtotalUsd: sql<number>`COALESCE(SUM(CASE WHEN ${effectiveCostKnown} THEN ${effectiveCostUsd} ELSE 0 END), 0)`,
-			pricedRowCount: sql<number>`SUM(CASE WHEN ${effectiveCostKnown} THEN 1 ELSE 0 END)`,
-			unpricedRowCount: sql<number>`SUM(CASE WHEN NOT ${effectiveCostKnown} THEN 1 ELSE 0 END)`,
-			unpricedTokens: sql<number>`SUM(CASE WHEN NOT ${effectiveCostKnown} THEN ${tediCallCosts.totalTokens} ELSE 0 END)`,
+			...callCostAggregates(tediCallCosts.totalTokens),
 			callCount: sql<number>`COUNT(*)`,
 		})
 		.from(effectiveCallCostsRelation(undefined, db))
@@ -343,28 +277,18 @@ export async function getCallCostHistory(
 		.groupBy(dateBucket)
 		.orderBy(dateBucket);
 
-	return rows.map((row) => ({
-		date: row.date,
-		inputTokens: Number(row.inputTokens ?? 0),
-		outputTokens: Number(row.outputTokens ?? 0),
-		totalTokens: Number(row.totalTokens ?? 0),
-		...costSummary({
-			knownSubtotalUsd: Number(row.knownSubtotalUsd ?? 0),
-			reviewedEstimateRowCount: Number(row.reviewedEstimateRowCount ?? 0),
-			reviewedEstimateTokens: Number(row.reviewedEstimateTokens ?? 0),
-			reviewedEstimateMicros: Number(row.reviewedEstimateMicros ?? 0),
-			sourceRetiredRowCount: Number(row.sourceRetiredRowCount ?? 0),
-			pricedRowCount: Number(row.pricedRowCount ?? 0),
-			unpricedRowCount: Number(row.unpricedRowCount ?? 0),
-			unpricedTokens: Number(row.unpricedTokens ?? 0),
-		}),
-		estimatedCostUsd:
-			Number(row.pricedRowCount ?? 0) > 0 &&
-			Number(row.unpricedRowCount ?? 0) === 0
-				? Number(row.knownSubtotalUsd ?? 0)
-				: null,
-		callCount: Number(row.callCount ?? 0),
-	}));
+	return rows.map((row) => {
+		const { summary, cost } = summarizeCallCostAggregates(row);
+		return {
+			date: row.date,
+			inputTokens: Number(row.inputTokens ?? 0),
+			outputTokens: Number(row.outputTokens ?? 0),
+			totalTokens: Number(row.totalTokens ?? 0),
+			...summary,
+			estimatedCostUsd: cost,
+			callCount: Number(row.callCount ?? 0),
+		};
+	});
 }
 
 /**
