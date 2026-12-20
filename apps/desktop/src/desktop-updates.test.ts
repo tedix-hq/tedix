@@ -218,7 +218,7 @@ test("update entry and menu retain valid offers and keep failed steps actionable
 	expect(readyVersion()).toBe("2.0.0");
 	release = undefined;
 	await updates.checkForUpdates(true, true);
-	expectEntry("ready", "Update Tedix");
+	expectEntry("ready", "Restart and Install 2.0.0");
 	expect(updates.checkFailure).toContain("503");
 	await updates.applyUpdate();
 	expect(showRestarting).toHaveBeenCalledTimes(1);

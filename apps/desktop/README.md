@@ -148,7 +148,7 @@ commands. The shared shell CLI and background runners are managed by Tedix.
     SHA-256 differs from the manifest. After Check for Updates…, the sidebar
     entry and the menus show "Checking for updates…" and then
     "Downloading update… 40%".
-  - Then **Update ready** appears at the bottom of the Tedix OS sidebar,
+  - Then **Restart to update** appears at the bottom of the Tedix OS sidebar,
     above the account row (in the bottom-left corner without a sidebar). The
     app draws it over the page and moves the account row up while it is
     there.
@@ -219,7 +219,7 @@ commands. The shared shell CLI and background runners are managed by Tedix.
   the browser and continues runner setup once you approve it. No project
   folder is needed for non-code tasks. Enabling tasks turns on the visible
   **Open at Login** switch in This Mac; chat-only and demo setup leave it off.
-- **Update when you choose.** While an update is ready, **Update Tedix**
+- **Update when you choose.** While an app update is ready, **Restart and Install** with the version
   also shows in the app menu and the menu bar menu. **Check for Updates…**
   in the menu updates at once when one is found, else opens Settings ›
   This Mac with the result. **Check for updates** in Settings only checks

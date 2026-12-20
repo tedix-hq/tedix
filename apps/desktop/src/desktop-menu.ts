@@ -9,7 +9,7 @@ import {
 	shell,
 	Tray,
 } from "electron";
-import { desktopChannel, isolatedDesktop } from "./channel";
+import { desktopChannel, desktopName, isolatedDesktop } from "./channel";
 import type { DesktopRunners } from "./desktop-runners";
 import type { createDesktopUpdates } from "./desktop-updates";
 import { windowState } from "./desktop-window-state";
@@ -18,7 +18,7 @@ import { helpMenu } from "./help-menu";
 import { reloadLocalTedix } from "./local-mode";
 import { log } from "./log";
 import { isOsPage } from "./navigation";
-import { runnersPaused, runnersProblem, runnersRunning } from "./runners";
+import { runnersPaused, runnersRunning } from "./runners";
 import { settings } from "./setup-runtime";
 import { type AppSignIn, refreshSetup, setupState } from "./setup-state";
 import { configDir } from "./shell";
@@ -94,7 +94,7 @@ export function createDesktopMenu({
 	}
 
 	/**
-	 * The update line of the menus, like other Mac apps: "Update Tedix" while an
+	 * The update line names the version and restart while an
 	 * update is ready (a click updates at once), a greyed-out line saying what
 	 * is happening while it checks, downloads or updates, "Update Failed · Try
 	 * Again" after a failure, and otherwise Check for Updates… (`withCheck`: the
@@ -110,7 +110,15 @@ export function createDesktopMenu({
 			return [
 				{ label: "Update Failed · Try Again", click: () => void applyUpdate() },
 			];
-		if (readyVersion() || cliOffer())
+		const version = readyVersion();
+		if (version)
+			return [
+				{
+					label: `Restart and Install ${version}`,
+					click: () => void applyUpdate(),
+				},
+			];
+		if (cliOffer())
 			return [{ label: "Update Tedix", click: () => void applyUpdate() }];
 		const percent = downloadPercent();
 		if (percent !== undefined) return busy(`Downloading Update… ${percent}%`);
@@ -298,12 +306,11 @@ export function createDesktopMenu({
 		return image;
 	}
 
-	/** One line on this Mac's runners for the menu bar menu. */
-	function runnersLine(): string {
+	function runnerMessage(): string {
+		if (isolatedDesktop || restartState.pending) return "";
+		if (restartState.error) return restartState.error;
 		if (runnersPaused()) return "Tasks are paused";
-		if (runnersProblem() || !runnersRunning()) return "Tasks are not running";
-		const runs = getStatus()?.activeRuns ?? 0;
-		return `${runs} ${runs === 1 ? "task" : "tasks"} running`;
+		return runnersRunning() ? "" : "Tasks are not running";
 	}
 
 	/**
@@ -311,7 +318,7 @@ export function createDesktopMenu({
 	 */
 	function runnersItem(): MenuItemConstructorOptions {
 		if (isolatedDesktop)
-			return { label: "Tasks are managed by Tedix", enabled: false };
+			return { label: "Manage tasks in Tedix (Stable)", enabled: false };
 		if (restartState.pending)
 			return { label: "Starting Tasks…", enabled: false };
 		return runnersPaused() || !runnersRunning()
@@ -369,8 +376,10 @@ export function createDesktopMenu({
 
 	function updateTrayStatus(): void {
 		const { title, tooltip, menuLabel } = trayStatus(loginBadge, waitingCount);
-		tray?.setTitle(title);
-		tray?.setToolTip(tooltip);
+		const channel =
+			desktopChannel === "nightly" ? "Nightly" : isolatedDesktop ? "Local" : "";
+		tray?.setTitle([channel, title].filter(Boolean).join(" "));
+		tray?.setToolTip(tooltip.replace("Tedix", desktopName));
 		const dock = app.dock;
 		const waitingItem = dock?.getMenu()?.getMenuItemById(DOCK_WAITING_ID);
 		if (waitingItem) {
@@ -438,12 +447,9 @@ export function createDesktopMenu({
 	function trayMenu(): Menu {
 		const status = getStatus();
 		const { menuLabel } = trayStatus(loginBadge, waitingCount);
-		const runnerMessage = restartState.pending
-			? ""
-			: restartState.error ||
-				(runnersPaused() || !runnersRunning() ? runnersLine() : "");
+		const message = runnerMessage();
 		return Menu.buildFromTemplate([
-			{ label: "Open Tedix", click: reopenTedix },
+			{ label: `Open ${desktopName}`, click: reopenTedix },
 			...(menuLabel
 				? [
 						{
@@ -456,7 +462,7 @@ export function createDesktopMenu({
 			newChatItem(),
 			{ type: "separator" },
 			// Keep the outcome visible even if Settings cannot load.
-			...(runnerMessage ? [{ label: runnerMessage, enabled: false }] : []),
+			...(message ? [{ label: message, enabled: false }] : []),
 			runnersItem(),
 			...(status?.servingIndex === undefined
 				? []
@@ -490,7 +496,10 @@ export function createDesktopMenu({
 				() => clipboard.writeText(setupState().report.slice(0, 20_000)),
 			),
 			{ type: "separator" },
-			{ label: "Quit Tedix", click: () => quitFrom("the menu bar icon") },
+			{
+				label: `Quit ${desktopName}`,
+				click: () => quitFrom("the menu bar icon"),
+			},
 		]);
 	}
 

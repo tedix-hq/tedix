@@ -151,7 +151,8 @@ export function createDesktopUpdates({
 			const text = `Updated to ${updatedTo}`;
 			return { ...view, kind: "done", text, label: text };
 		}
-		if (!readyVersion() && !cliOffer())
+		const version = readyVersion();
+		if (!version && !cliOffer())
 			return checkFailure
 				? {
 						...view,
@@ -163,8 +164,8 @@ export function createDesktopUpdates({
 		return {
 			...view,
 			kind: "ready",
-			text: "Update ready",
-			label: "Update Tedix",
+			text: version ? "Restart to update" : "Update ready",
+			label: version ? `Restart and install ${version}` : "Update Tedix",
 		};
 	}
 
@@ -317,7 +318,7 @@ export function createDesktopUpdates({
 	/**
 	 * Looks for a newer app and command-line tool and downloads a newer app in
 	 * the background; it applies nothing. A newer version only brings up the
-	 * "Update ready" entry. `asked`: the person chose Check for Updates…, so it
+	 * update entry. `asked`: the person chose Check for Updates…, so it
 	 * updates like a click on the entry, or says Tedix is up to date.
 	 */
 	async function checkForUpdates(
