@@ -21,6 +21,11 @@ vi.mock("./http/mcp-session-auth-app", () => ({
 	default: { fetch: sessionAuthFetch },
 }));
 
+const appDiscoveryFetch = vi.hoisted(() => vi.fn());
+vi.mock("./http/mcp-app-discovery-app", () => ({
+	default: { fetch: appDiscoveryFetch },
+}));
+
 vi.mock("@tedix/db/queries/migration-inspection", () => ({
 	readAppliedPostgresMigrations,
 }));
@@ -29,6 +34,7 @@ beforeEach(() => {
 	vi.resetModules();
 	readAppliedPostgresMigrations.mockReset();
 	sessionAuthFetch.mockReset();
+	appDiscoveryFetch.mockReset();
 });
 
 async function sessionAuthRequest() {
@@ -56,6 +62,50 @@ it("refuses a behind schema before opening a session auth connection", async () 
 		expect(refused.status).toBe(503);
 		expect(await refused.json()).toMatchObject({ error: "schema_behind" });
 		expect(sessionAuthFetch).not.toHaveBeenCalled();
+	} finally {
+		log.mockRestore();
+	}
+});
+
+async function appDiscoveryRequest() {
+	const [{ serveFetch }, { bindMcpServicePrincipal }] = await Promise.all([
+		import("./worker-fetch"),
+		import("./service-principal"),
+	]);
+	const request = new Request(
+		"https://api.example.test/rpc/apps/getBySlugWithTools",
+		{ method: "POST" },
+	);
+	bindMcpServicePrincipal(request);
+	return serveFetch(
+		request,
+		{ CORE_STORE: "postgres" } as CloudflareEnv,
+		{ waitUntil: vi.fn() } as unknown as ExecutionContext,
+	);
+}
+
+it("serves app discovery when a cold schema check loses its connection", async () => {
+	readAppliedPostgresMigrations.mockRejectedValueOnce(
+		new Error("query details", {
+			cause: new Error("Connection terminated unexpectedly"),
+		}),
+	);
+	appDiscoveryFetch.mockResolvedValueOnce(new Response("{}"));
+	const log = vi.spyOn(console, "error").mockImplementation(() => {});
+	try {
+		expect((await appDiscoveryRequest()).status).toBe(200);
+		expect(appDiscoveryFetch).toHaveBeenCalledOnce();
+	} finally {
+		log.mockRestore();
+	}
+});
+
+it("refuses app discovery when the schema is behind", async () => {
+	readAppliedPostgresMigrations.mockResolvedValueOnce([]);
+	const log = vi.spyOn(console, "error").mockImplementation(() => {});
+	try {
+		expect((await appDiscoveryRequest()).status).toBe(503);
+		expect(appDiscoveryFetch).not.toHaveBeenCalled();
 	} finally {
 		log.mockRestore();
 	}

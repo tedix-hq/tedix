@@ -64,7 +64,10 @@ and grant handlers load after the check so cold imports do not delay a schema
 cache hit or make the credential read compete for a connection. Requests that
 reach a fresh isolate while it starts wait behind the first one's CPU, which
 shows as a 300–1000 ms wall time with almost no CPU. `core_schema_checked`
-logs `checkMs`.
+logs `checkMs`. A check that loses its connection leaves the schema unknown:
+`/health` and other requests still refuse with `schema_check_unavailable`, while the
+catalog reads in `SCHEMA_UNAVAILABLE_TOLERANT_READ_PATHS` continue on a fresh
+connection.
 
 Keep the floor honest, but do not mistake it for the latency budget: a warm
 authenticated request spends little CPU and most of its wall time in serialized

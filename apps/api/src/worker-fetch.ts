@@ -57,6 +57,18 @@ export const NO_CLOSE_GRACE_RPC_PATHS: ReadonlySet<string> = new Set([
 	RESOLVE_SESSION_AUTH_PATH,
 ]);
 
+/**
+ * Catalog reads that write nothing. When a cold schema check loses its
+ * Postgres connection, the schema is unknown rather than behind; the pool
+ * drops the dead client, so these reads run on a fresh connection instead of
+ * refusing with 503. A ledger that is behind still refuses them.
+ */
+const SCHEMA_UNAVAILABLE_TOLERANT_READ_PATHS: ReadonlySet<string> = new Set([
+	"/rpc/apps/getBySlugWithTools",
+	"/rpc/skills/listByApp",
+	"/rpc/skills/listSummariesByApps",
+]);
+
 export async function serveFetch(
 	request: Request,
 	env: CloudflareEnv,
@@ -138,7 +150,15 @@ export async function serveFetch(
 						postgresSchemaIssue(env, ctx),
 						loadAfterSchemaCheck ? undefined : loadRequestApp(),
 					]);
-					if (issue) return Response.json(issue, { status: 503 });
+					if (
+						issue &&
+						!(
+							issue.error === "schema_check_unavailable" &&
+							request.method === "POST" &&
+							SCHEMA_UNAVAILABLE_TOLERANT_READ_PATHS.has(pathname)
+						)
+					)
+						return Response.json(issue, { status: 503 });
 					const { default: handlers } = app ?? (await loadRequestApp());
 					return handlers.fetch(request, env, tracked(ctx, trackCoreStoreWork));
 				},
