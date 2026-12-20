@@ -3,11 +3,9 @@ import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { createEdge } from "@tedix/db/queries/memory-graph/edges";
 import { observationNeedsVerification } from "@tedix/context-core/memory-freshness";
 import { AUTHZ } from "../../orpc-authorization";
-import { ErrorCodes, createError } from "../../orpc";
 import {
 	findCurrentFactsByTopicKey,
 	findFactBySourceHash,
-	getFactsByIds,
 	recordFactVerification,
 } from "@tedix/db/queries/memory-graph/facts";
 import {
@@ -16,16 +14,9 @@ import {
 	shouldEnforceFactAdmission,
 } from "../../../services/brain-write-quality";
 import {
-	evaluateMemoryQuality,
 	extractMemoryQualityEvidence,
-	memoryQualityDisposition,
 	memorySourceEvidenceHash,
-	shouldEvaluateAfterTurnMemory,
 } from "../../../services/jev-memory-quality";
-import {
-	resolveMemoryJudgmentRoute,
-	type MemoryJudgmentRoute,
-} from "../../../services/jev-memory-policy";
 import {
 	countLinkableSameDomainFacts,
 	evaluateFactAdmission,
@@ -45,6 +36,12 @@ import {
 	resolveUsePolicy,
 } from "./memory-fact-review";
 import { getHeader } from "./memory-search-logging";
+import {
+	linkRelatedLearnFacts,
+	logShadowMemoryQuality,
+	resolveInlineMemoryQuality,
+	validateRelatedLearnFacts,
+} from "./memory-learn-quality";
 import { authed } from "./policy-operations";
 import {
 	agentMemoryProjectionProfileNames,
@@ -52,12 +49,7 @@ import {
 	reconcileCanonicalMemoryProjection,
 } from "../../../integrations/cloudflare/agent-memory";
 
-/**
- * The after-turn bridge sends multiple waves of writes under one deadline.
- * Bound the optional policy lookup and judgment together so each wave still
- * has time to save its facts. An overrun uses the existing unavailable verdict.
- */
-export const MEMORY_LEARN_INLINE_JUDGMENT_MS = 2_000;
+export { MEMORY_LEARN_INLINE_JUDGMENT_MS } from "./memory-learn-quality";
 
 export const learn = authed.learn
 	.use(AUTHZ.tedisWrite)
@@ -68,20 +60,7 @@ export const learn = authed.learn
 
 		// Validate link targets before admission, deduplication, or any writes.
 		if (input.relatedTo?.length) {
-			const targetIds = [...new Set(input.relatedTo.map((rel) => rel.factId))];
-			const targets = await getFactsByIds(
-				context.db,
-				{ organizationId: orgId },
-				targetIds,
-			);
-			const reachable = new Set(targets.map((fact) => fact.id));
-			const missing = targetIds.filter((id) => !reachable.has(id));
-			if (missing.length > 0) {
-				throw createError(
-					ErrorCodes.NOT_FOUND,
-					`Related fact not found: ${missing.join(", ")}`,
-				);
-			}
+			await validateRelatedLearnFacts(context, input.relatedTo);
 		}
 
 		// Provenance: when this learn comes from a skill workflow (skill-runtime
@@ -199,80 +178,18 @@ export const learn = authed.learn
 			},
 			orgId,
 		);
-		// Only the trusted runtime bridge supplies the turn the Observer saw: the
-		// user turn, the assistant reply and content-free tool receipts. The
-		// observer's generated fact never grounds itself. An absent/oversized
-		// excerpt performs no paid call and makes no claim of semantic support.
-		// This verdict can only restrict; it cannot grant any memory authority.
-		// Enforce (the default) judges inline and restricts only an unsupported
-		// fact; a failed or late judgment never blocks the write. Shadow judges
-		// after the insert and only logs the verdict.
-		const judgeMemoryQuality = (
-			route: MemoryJudgmentRoute,
-			signal?: AbortSignal,
-		) =>
-			evaluateMemoryQuality({
-				fact: input.content,
-				evidence: sourceEvidence,
-				db: context.db,
-				env: context.env,
-				context: {
-					organizationId: orgId,
-					tediId: factTediId ?? undefined,
-					runId: episodeTraceId(context.headers) ?? undefined,
-				},
-				route,
-				...(signal ? { signal } : {}),
-			});
+		const qualityInput = {
+			factId,
+			content: input.content,
+			sourceEvidence,
+			source: resolvedSource,
+			producer: inputMetadata?.producer,
+			factTediId,
+			forwardedTediId: forwardedTediId ?? null,
+		};
 		// The judgment overlaps admission reads. Its deadline also covers
 		// route resolution and lazy module loading.
-		const memoryQualityWork = (async () => {
-			if (
-				!sourceEvidence.trim() ||
-				!shouldEvaluateAfterTurnMemory({
-					source: resolvedSource ?? null,
-					producer: inputMetadata?.producer,
-					authType: context.authType,
-					forwardedTediId: forwardedTediId ?? null,
-				})
-			)
-				return { route: null, quality: null };
-			const budget = new AbortController();
-			let timer: ReturnType<typeof setTimeout> | undefined;
-			const unavailable = {
-				route: null,
-				quality: memoryQualityDisposition("unavailable"),
-			};
-			const stopped = new Promise<typeof unavailable>((resolve) => {
-				timer = setTimeout(() => {
-					budget.abort();
-					resolve(unavailable);
-				}, MEMORY_LEARN_INLINE_JUDGMENT_MS);
-			});
-			const judgment = (async () => {
-				const route = await resolveMemoryJudgmentRoute(
-					context.db,
-					orgId,
-					"memoryQuality",
-				);
-				if (budget.signal.aborted) return unavailable;
-				if (route?.mode !== "enforce") return { route, quality: null };
-				const verdict = await judgeMemoryQuality(route, budget.signal);
-				return { route, quality: memoryQualityDisposition(verdict) };
-			})();
-			try {
-				return await Promise.race([judgment, stopped]);
-			} catch (error) {
-				console.warn("[memory.learn] memory quality judgment failed", {
-					orgId,
-					factId,
-					exception: safeExceptionTopology(error),
-				});
-				return unavailable;
-			} finally {
-				clearTimeout(timer);
-			}
-		})();
+		const memoryQualityWork = resolveInlineMemoryQuality(context, qualityInput);
 		memoryQualityWork.catch(() => {});
 		// Graph-linkage admission gate: a candidate fact must dedupe/link
 		// against existing facts/entities (explicit relatedTo edges, a stable
@@ -420,23 +337,11 @@ export const learn = authed.learn
 			accessCount: 0,
 		});
 		if (memoryQualityRoute?.mode === "shadow") {
-			const shadowJudgment = judgeMemoryQuality(memoryQualityRoute)
-				.then((verdict) =>
-					console.info("[memory.learn] memory quality shadow verdict", {
-						orgId,
-						factId,
-						verdict,
-						wouldRestrict: memoryQualityDisposition(verdict).restrict,
-						model: memoryQualityRoute.model,
-					}),
-				)
-				.catch((error) =>
-					console.warn("[memory.learn] memory quality shadow judgment failed", {
-						orgId,
-						factId,
-						exception: safeExceptionTopology(error),
-					}),
-				);
+			const shadowJudgment = logShadowMemoryQuality(
+				context,
+				qualityInput,
+				memoryQualityRoute,
+			);
 			if (context.waitUntil) context.waitUntil(shadowJudgment);
 			else await shadowJudgment;
 		}
@@ -479,24 +384,9 @@ export const learn = authed.learn
 			);
 		}
 
-		const edges = [];
-		if (input.relatedTo) {
-			for (const rel of input.relatedTo) {
-				const edge = await createEdge(
-					context.db,
-					{ organizationId: orgId },
-					{
-						id: crypto.randomUUID(),
-						sourceFactId: factId,
-						targetFactId: rel.factId,
-						relationType: rel.relationType,
-						strength: 0.8,
-						context: rel.context ?? null,
-					},
-				);
-				edges.push(edge);
-			}
-		}
+		const edges = input.relatedTo?.length
+			? await linkRelatedLearnFacts(context, factId, input.relatedTo)
+			: [];
 		const invalidated: Array<{
 			factId: string;
 			summary: string | null;
