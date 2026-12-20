@@ -13745,6 +13745,18 @@ export const workItemSources = pgTable(
 		updatedAt: text("updated_at"),
 	},
 	(t) => [
+		uniqueIndex("uniq_work_item_source_owner_external_both")
+			.on(t.orgId, t.provider, t.externalId, t.projectId, t.workItemId)
+			.where(sql`${t.projectId} IS NOT NULL AND ${t.workItemId} IS NOT NULL`),
+		uniqueIndex("uniq_work_item_source_owner_external_project")
+			.on(t.orgId, t.provider, t.externalId, t.projectId)
+			.where(sql`${t.projectId} IS NOT NULL AND ${t.workItemId} IS NULL`),
+		uniqueIndex("uniq_work_item_source_owner_external_work_item")
+			.on(t.orgId, t.provider, t.externalId, t.workItemId)
+			.where(sql`${t.projectId} IS NULL AND ${t.workItemId} IS NOT NULL`),
+		uniqueIndex("uniq_work_item_source_owner_external_orphan")
+			.on(t.orgId, t.provider, t.externalId)
+			.where(sql`${t.projectId} IS NULL AND ${t.workItemId} IS NULL`),
 		index("idx_work_item_source_project").on(t.orgId, t.projectId, t.state),
 		index("idx_work_item_source_work_item").on(t.orgId, t.workItemId),
 		index("idx_work_item_source_sweep").on(

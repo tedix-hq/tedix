@@ -159,4 +159,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261220000643_sync-work-metadata-source",
 	"20261220035924_sync-work-delegation-root",
 	"20261220040349_guard-work-reply-drafts",
+	"20261220042502_work-source-owner-uniqueness",
 ];

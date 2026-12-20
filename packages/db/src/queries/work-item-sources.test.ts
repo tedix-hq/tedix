@@ -1,8 +1,14 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { type DbClient, createDbClient } from "../client";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { createMigratedPostgres } from "../test/test-postgres";
+import {
+	applyMigrations,
+	corePostgresMigrations,
+	createMigratedPostgres,
+	createPostgresSessionStore,
+} from "../test/test-postgres";
 import { attachWorkItemSource } from "./work-item-sources/attach";
 import {
 	getSourceFreshness,
@@ -22,7 +28,7 @@ const T1 = "2026-08-02T00:00:00.000Z";
 const T5 = "2026-08-06T00:00:00.000Z";
 
 async function fixture() {
-	const { db, engine, close } = await createMigratedPostgres();
+	const { db, engine, close, url } = await createMigratedPostgres();
 	onTestFinished(close);
 	await engine.exec(`
 		INSERT INTO organizations(id,name,slug) VALUES ('org-1','Org One','org-1'),('org-2','Org Two','org-2')
@@ -37,7 +43,7 @@ async function fixture() {
 		"INSERT INTO work_items (id, org_id, title, project_id, created_at, admission_spec_revision) VALUES ('w1',$1,'Engagement Status',$2,$3,'test')",
 		[ORG, PROJECT, T0],
 	);
-	return { db, engine, addProject };
+	return { db, engine, addProject, url };
 }
 
 function attach(db: DbClient, overrides: Partial<AttachSourceInput> = {}) {
@@ -105,18 +111,153 @@ describe("attachWorkItemSource", () => {
 		expect(data.map((row) => row.id)).toEqual([a.id]);
 	});
 
-	it("lets the same source attach to a project AND a work item", async () => {
-		const { db } = await fixture();
-		await attach(db);
-		await attach(db, { id: "s2", projectId: null, workItemId: "w1" });
+	it("Postgres owner uniqueness makes concurrent attaches converge across sessions", async () => {
+		const { db, url } = await fixture();
+		const writer = await createPostgresSessionStore(url);
+		try {
+			const [a, b] = await Promise.all([
+				attach(db, { id: "s-a" }),
+				attach(writer.db, { id: "s-b" }),
+			]);
+			expect(a.id).toBe(b.id);
+			const { data } = await listWorkItemSources(db, { orgId: ORG });
+			expect(data.map((row) => row.id)).toEqual([a.id]);
 
-		const { total } = await listWorkItemSources(db, { orgId: ORG });
-		expect(total).toBe(2);
-		const byItem = await listWorkItemSources(db, {
-			orgId: ORG,
-			workItemId: "w1",
+			const ids = [a.id];
+			for (const [prefix, projectId] of [
+				["both", PROJECT],
+				["work", null],
+			] as const) {
+				const owner = { projectId, workItemId: "w1" };
+				const [first, second] = await Promise.all([
+					attach(db, { ...owner, id: `${prefix}-a` }),
+					attach(writer.db, { ...owner, id: `${prefix}-b` }),
+				]);
+				expect(first.id).toBe(second.id);
+				ids.push(first.id);
+			}
+			const persisted = await listWorkItemSources(db, { orgId: ORG });
+			expect(persisted.data.map((row) => row.id).sort()).toEqual(ids.sort());
+		} finally {
+			await writer.close();
+		}
+	});
+
+	it("keeps Work references after Work deletion and cascades project-owned sources", async () => {
+		const { db, engine } = await fixture();
+		await attach(db, { id: "project" });
+		await attach(db, { id: "both", workItemId: "w1" });
+		await attach(db, { id: "work", projectId: null, workItemId: "w1" });
+		await engine.exec("DELETE FROM work_items WHERE id = 'w1'");
+		const sources = () =>
+			engine.query(
+				"SELECT id, work_item_id FROM work_item_sources ORDER BY id",
+			);
+		expect((await sources()).rows).toEqual([
+			{ id: "both", work_item_id: "w1" },
+			{ id: "project", work_item_id: null },
+			{ id: "work", work_item_id: "w1" },
+		]);
+		await engine.query("DELETE FROM projects WHERE id = $1", [PROJECT]);
+		expect((await sources()).rows).toEqual([
+			{ id: "work", work_item_id: "w1" },
+		]);
+	});
+});
+
+it("diagnoses duplicates before upgrading and leaves the legacy table unchanged on failure", async () => {
+	const upgrade = corePostgresMigrations().find((migration) =>
+		migration.sql.some((statement) =>
+			statement.includes("work_item_source_duplicates"),
+		),
+	);
+	if (!upgrade)
+		throw new Error("Missing Work source owner uniqueness migration");
+	expect(upgrade.sql).toHaveLength(1);
+	const { engine, url } = await fixture();
+	// This migration only adds indexes. Remove that delta in the isolated
+	// database to reproduce the legacy table without replaying the full history.
+	await engine.exec(`
+		DROP INDEX uniq_work_item_source_owner_external_both,
+			uniq_work_item_source_owner_external_project,
+			uniq_work_item_source_owner_external_work_item,
+			uniq_work_item_source_owner_external_orphan
+	`);
+	await engine.query(
+		`
+		INSERT INTO work_item_sources
+			(id, org_id, project_id, work_item_id, provider, external_id, created_at, updated_at)
+		SELECT id, org_id, project_id, work_item_id, 'notion', 'page-1', $2, $2
+		FROM (VALUES
+			('both', 'org-1', $1::text, 'w1'), ('project', 'org-1', $1, NULL),
+			('work', 'org-1', NULL, 'w1'), ('orphan', 'org-1', NULL, NULL),
+			('other-org', 'org-2', NULL, NULL)
+		) AS owners(id, org_id, project_id, work_item_id)
+	`,
+		[PROJECT, T0],
+	);
+	const preflight = readFileSync(
+		new URL(
+			"../../examples/pg-work-item-source-duplicates.sql",
+			import.meta.url,
+		),
+		"utf8",
+	);
+	const snapshot = () =>
+		engine.query("SELECT * FROM work_item_sources ORDER BY id");
+	const clean = await snapshot();
+	expect((await engine.query(preflight)).rows).toEqual([]);
+	await engine.exec("BEGIN");
+	try {
+		await engine.exec(`
+			INSERT INTO work_item_sources
+				(id, org_id, project_id, work_item_id, provider, external_id, created_at, updated_at)
+			SELECT id || '-duplicate', org_id, project_id, work_item_id, provider, external_id, created_at, updated_at
+			FROM work_item_sources WHERE org_id = 'org-1'
+		`);
+		const duplicates = await snapshot();
+		expect((await engine.query(preflight)).rows).toMatchObject([
+			{
+				org_id: ORG,
+				project_id: PROJECT,
+				work_item_id: "w1",
+				source_count: 2,
+			},
+			{
+				org_id: ORG,
+				project_id: PROJECT,
+				work_item_id: null,
+				source_count: 2,
+			},
+			{ org_id: ORG, project_id: null, work_item_id: "w1", source_count: 2 },
+			{ org_id: ORG, project_id: null, work_item_id: null, source_count: 2 },
+		]);
+		await engine.exec("SAVEPOINT before_upgrade");
+		await expect(engine.exec(upgrade.sql[0]!)).rejects.toMatchObject({
+			constraint: "work_item_source_duplicates",
 		});
-		expect(byItem.data.map((r) => r.id)).toEqual(["s2"]);
+		await engine.exec("ROLLBACK TO SAVEPOINT before_upgrade");
+		expect(await snapshot()).toEqual(duplicates);
+		expect(
+			(
+				await engine.query(`
+			SELECT indexname FROM pg_indexes WHERE tablename = 'work_item_sources'
+			AND indexname LIKE 'uniq_work_item_source_owner_external_%'
+		`)
+			).rows,
+		).toEqual([]);
+	} finally {
+		await engine.exec("ROLLBACK");
+	}
+	await applyMigrations(url, [upgrade]);
+	expect(await snapshot()).toEqual(clean);
+	await expect(
+		engine.exec(`
+		INSERT INTO work_item_sources (id, org_id, provider, external_id, created_at, updated_at)
+		VALUES ('orphan-repeat', 'org-2', 'notion', 'page-1', 'test', 'test')
+	`),
+	).rejects.toMatchObject({
+		constraint: "uniq_work_item_source_owner_external_orphan",
 	});
 });
 

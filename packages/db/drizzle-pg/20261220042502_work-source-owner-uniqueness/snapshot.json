@@ -1,0 +1,279 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "0f501bf6-e6c0-4664-9052-b1798b1d9b77",
+	"prevIds": ["dc6c7156-0313-4ece-8ded-d8b4dc713377"],
+	"footprints": [
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"work_item_sources",
+				"uniq_work_item_source_owner_external_both"
+			],
+			"writes": [
+				"s|idx|public.uniq_work_item_source_owner_external_both",
+				"n|idx|public.uniq_work_item_source_owner_external_both",
+				"e|idx|public.uniq_work_item_source_owner_external_both",
+				"n|rel|public.uniq_work_item_source_owner_external_both"
+			],
+			"reads": [
+				"n|tbl|public.work_item_sources",
+				"n|sch|public",
+				"n|col|public.work_item_sources.org_id",
+				"n|col|public.work_item_sources.provider",
+				"n|col|public.work_item_sources.external_id",
+				"n|col|public.work_item_sources.project_id",
+				"n|col|public.work_item_sources.work_item_id"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"work_item_sources",
+				"uniq_work_item_source_owner_external_project"
+			],
+			"writes": [
+				"s|idx|public.uniq_work_item_source_owner_external_project",
+				"n|idx|public.uniq_work_item_source_owner_external_project",
+				"e|idx|public.uniq_work_item_source_owner_external_project",
+				"n|rel|public.uniq_work_item_source_owner_external_project"
+			],
+			"reads": [
+				"n|tbl|public.work_item_sources",
+				"n|sch|public",
+				"n|col|public.work_item_sources.org_id",
+				"n|col|public.work_item_sources.provider",
+				"n|col|public.work_item_sources.external_id",
+				"n|col|public.work_item_sources.project_id"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"work_item_sources",
+				"uniq_work_item_source_owner_external_work_item"
+			],
+			"writes": [
+				"s|idx|public.uniq_work_item_source_owner_external_work_item",
+				"n|idx|public.uniq_work_item_source_owner_external_work_item",
+				"e|idx|public.uniq_work_item_source_owner_external_work_item",
+				"n|rel|public.uniq_work_item_source_owner_external_work_item"
+			],
+			"reads": [
+				"n|tbl|public.work_item_sources",
+				"n|sch|public",
+				"n|col|public.work_item_sources.org_id",
+				"n|col|public.work_item_sources.provider",
+				"n|col|public.work_item_sources.external_id",
+				"n|col|public.work_item_sources.work_item_id"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"work_item_sources",
+				"uniq_work_item_source_owner_external_orphan"
+			],
+			"writes": [
+				"s|idx|public.uniq_work_item_source_owner_external_orphan",
+				"n|idx|public.uniq_work_item_source_owner_external_orphan",
+				"e|idx|public.uniq_work_item_source_owner_external_orphan",
+				"n|rel|public.uniq_work_item_source_owner_external_orphan"
+			],
+			"reads": [
+				"n|tbl|public.work_item_sources",
+				"n|sch|public",
+				"n|col|public.work_item_sources.org_id",
+				"n|col|public.work_item_sources.provider",
+				"n|col|public.work_item_sources.external_id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_item_sources",
+				"name": "uniq_work_item_source_owner_external_both",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "org_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "provider",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "external_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "project_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "work_item_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": true,
+				"where": "\"project_id\" IS NOT NULL AND \"work_item_id\" IS NOT NULL",
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_item_sources",
+				"name": "uniq_work_item_source_owner_external_project",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "org_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "provider",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "external_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "project_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": true,
+				"where": "\"project_id\" IS NOT NULL AND \"work_item_id\" IS NULL",
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_item_sources",
+				"name": "uniq_work_item_source_owner_external_work_item",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "org_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "provider",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "external_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "work_item_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": true,
+				"where": "\"project_id\" IS NULL AND \"work_item_id\" IS NOT NULL",
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_item_sources",
+				"name": "uniq_work_item_source_owner_external_orphan",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "org_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "provider",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "external_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": true,
+				"where": "\"project_id\" IS NULL AND \"work_item_id\" IS NULL",
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		}
+	]
+}
