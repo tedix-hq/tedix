@@ -3,11 +3,6 @@ import { WorkAgentSessionEffectiveStateSchema } from "@tedix/api-contract/schema
 import { useMemo, useState } from "react";
 import type { AgentsConfig } from "@tedix/api-contract/schemas/os-session-apps";
 import { LoadError } from "@/components/kumo/alert";
-import {
-	DataTable,
-	RowActionsMenu,
-	type TableColumn,
-} from "@/components/kumo/data-table";
 import { Link } from "@/components/kumo/link";
 import {
 	Collapsible,
@@ -40,36 +35,19 @@ import {
 	laneDailyTotals,
 	sessionHarnesses,
 	sortAgentSessions,
-	type AgentSession,
-	type BoardState,
 } from "@/components/agent-session-labels";
 import {
-	AgentStateBadge,
-	hasRowActions,
-	SessionActivity,
 	SessionDetails,
-	SessionIdentity,
-	SessionOwner,
-	SessionRowActions,
 	STATE_BADGE,
 	type Inspect,
 } from "@/components/agent-session-cells";
+import { AgentSessionsTable } from "@/components/agent-sessions-table";
 import { DeckAttentionMetrics } from "@/components/deck-attention-metrics";
 import { ChatSessionRun } from "@/components/chat-session-run";
 import { RunnersNowBlock } from "@/components/runners-now-block";
 import { projectListQueryOptions } from "@/lib/query-options/projects";
 import { workAgentSessionsQueryOptions } from "@/lib/query-options/work-operations";
 import { useOsFormattingPreferences } from "@/lib/format";
-import { cn } from "@/lib/utils";
-
-/** Only the two states that ask for a glance get colour; the rest stay neutral. */
-const ROW_TINT: Partial<Record<BoardState, string>> = {
-	needs_you: "bg-kumo-warning-tint",
-	done: "bg-kumo-success-tint",
-};
-
-const NO_SESSIONS_HELP =
-	"In the Tedix app, open Settings → This Mac → Advanced. Switch on “Show my sessions in Tedix” for your project, then start a new session with the Tedix plugin enabled.";
 
 export function AgentSessionsBoard({
 	config,
@@ -182,52 +160,6 @@ export function AgentSessionsBoard({
 		setInspect(next);
 		setInspectOpen(true);
 	};
-
-	const columns: TableColumn<AgentSession>[] = [
-		{
-			header: "Session",
-			width: "30%",
-			accessor: (session) => (
-				<SessionIdentity
-					session={session}
-					view={describeSession(session, projectNames, sessionControls)}
-					sessionControls={sessionControls}
-					onInspect={openInspect}
-				/>
-			),
-		},
-		{
-			header: "Status",
-			width: "9rem",
-			accessor: (session) => (
-				<AgentStateBadge
-					state={session.effectiveState}
-					lastSeenAt={session.lastEventAt}
-					now={now}
-				/>
-			),
-		},
-		{
-			header: "Owner",
-			width: "17%",
-			accessor: (session) => (
-				<SessionOwner
-					session={session}
-					view={describeSession(session, projectNames, sessionControls)}
-				/>
-			),
-		},
-		{
-			header: "Last activity",
-			accessor: (session) => (
-				<SessionActivity
-					session={session}
-					view={describeSession(session, projectNames, sessionControls)}
-					now={now}
-				/>
-			),
-		},
-	];
 
 	return (
 		<PageShell
@@ -356,80 +288,14 @@ export function AgentSessionsBoard({
 						retrying={query.isFetching}
 					/>
 				) : (
-					<DataTable
-						data={rows}
-						columns={columns}
-						rowKey="id"
-						scrollLabel="Sessions"
-						tableClassName="table-fixed"
+					<AgentSessionsTable
+						rows={rows}
 						isLoading={!data}
-						rowClassName={(session) =>
-							cn(ROW_TINT[session.effectiveState as BoardState])
-						}
-						emptyTitle={
-							filtered ? "No matching sessions" : "No agent sessions reporting"
-						}
-						emptyMessage={
-							filtered
-								? "Clear the search or filters to see more sessions."
-								: NO_SESSIONS_HELP
-						}
-						rowActions={(session) =>
-							hasRowActions(session) ? (
-								<SessionRowActions
-									session={session}
-									sessionControls={sessionControls}
-									onInspect={openInspect}
-								/>
-							) : null
-						}
-						rowActionsLabel={(session) =>
-							`More actions for ${describeSession(session, projectNames, sessionControls).title}`
-						}
-						collectionLabel="Sessions"
-						collectionItem={(session) => {
-							const view = describeSession(
-								session,
-								projectNames,
-								sessionControls,
-							);
-							return (
-								<li
-									data-agent-state={session.effectiveState}
-									className={cn(
-										"flex items-start gap-2 p-3",
-										ROW_TINT[session.effectiveState as BoardState],
-									)}
-								>
-									<div className="grid min-w-0 flex-1 gap-2">
-										<SessionIdentity
-											session={session}
-											view={view}
-											sessionControls={sessionControls}
-											onInspect={openInspect}
-										/>
-										<div className="flex min-w-0 flex-wrap items-center gap-2">
-											<AgentStateBadge
-												state={session.effectiveState}
-												lastSeenAt={session.lastEventAt}
-												now={now}
-											/>
-											<SessionOwner session={session} view={view} />
-										</div>
-										<SessionActivity session={session} view={view} now={now} />
-									</div>
-									{hasRowActions(session) ? (
-										<RowActionsMenu label={`More actions for ${view.title}`}>
-											<SessionRowActions
-												session={session}
-												sessionControls={sessionControls}
-												onInspect={openInspect}
-											/>
-										</RowActionsMenu>
-									) : null}
-								</li>
-							);
-						}}
+						filtered={filtered}
+						projectNames={projectNames}
+						sessionControls={sessionControls}
+						now={now}
+						onInspect={openInspect}
 					/>
 				)}
 			</ListLayout>
