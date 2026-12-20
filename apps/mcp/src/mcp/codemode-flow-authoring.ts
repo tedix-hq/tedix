@@ -1,62 +1,21 @@
-import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { recordFrom } from "./codemode-ui-normalize";
 import { plainRefusal } from "./codemode-flow-errors";
 import {
 	type FlowContext,
 	type FlowToolDefinitions,
 } from "./codemode-flow-context";
+import {
+	acknowledgeUsedByFrom,
+	matchingSavedFlow,
+	SAVED_FLOW_TAG,
+	saveInputsFrom,
+	savedFlowFrom,
+	type SavedFlow,
+} from "./codemode-flow-authoring-inputs";
 
-/** Tag flow.save stamps on its drafts; saved-flow lookups only match it. */
-const SAVED_FLOW_TAG = "code-saved";
-/** Upper bound on a saved flow's inputs schema, as serialized JSON. */
-const MAX_INPUTS_SCHEMA_BYTES = 16_000;
 /** Skill listing pages scanned when looking for saved flows. */
 const SAVED_FLOW_PAGE_SIZE = 200;
 const SAVED_FLOW_MAX_PAGES = 5;
-
-type SavedFlow = {
-	skillId: string;
-	name: string;
-	slug: string | null;
-	description: string | null;
-	revision: number | null;
-	lifecycleState: string | null;
-	inputs: Record<string, unknown> | null;
-	updatedAt: string | null;
-};
-
-function savedFlowFrom(entry: Record<string, unknown>): SavedFlow | null {
-	const tags = Array.isArray(entry.tags) ? entry.tags : [];
-	if (typeof entry.id !== "string" || !tags.includes(SAVED_FLOW_TAG))
-		return null;
-	return {
-		skillId: entry.id,
-		name: typeof entry.title === "string" ? entry.title : entry.id,
-		slug: typeof entry.slug === "string" ? entry.slug : null,
-		description:
-			typeof entry.description === "string" ? entry.description : null,
-		revision: typeof entry.revision === "number" ? entry.revision : null,
-		lifecycleState:
-			typeof entry.lifecycleState === "string" ? entry.lifecycleState : null,
-		// Summary listings null inputSchema; a full skill read carries it.
-		inputs: isRecord(entry.inputSchema) ? entry.inputSchema : null,
-		updatedAt: typeof entry.updatedAt === "string" ? entry.updatedAt : null,
-	};
-}
-
-/** Check a flow.save inputs schema: a JSON Schema object for the run params. */
-function inputsSchemaFrom(value: unknown): Record<string, unknown> | null {
-	if (value === undefined) return null;
-	if (!isRecord(value) || value.type !== "object")
-		throw new Error(
-			'flow.save requires `inputs` to be a JSON Schema object for the run params, e.g. { type: "object", properties: { day: { type: "string" } }, required: ["day"] }',
-		);
-	if (JSON.stringify(value).length > MAX_INPUTS_SCHEMA_BYTES)
-		throw new Error(
-			`flow.save inputs must be at most ${MAX_INPUTS_SCHEMA_BYTES} characters of JSON`,
-		);
-	return value;
-}
 
 export type FlowAuthoring = {
 	tools: FlowToolDefinitions;
@@ -253,24 +212,12 @@ export function buildFlowAuthoring(ctx: FlowContext): FlowAuthoring {
 		if (skillId) return readSavedFlow(verb, skillId);
 		const name = typeof input.name === "string" ? input.name.trim() : "";
 		if (!name) throw new Error(`${verb} requires \`name\` or \`skillId\``);
-		const wanted = name.toLowerCase();
 		const { flows } = await findSavedFlows(
 			verb,
 			name.slice(0, 120),
 			SAVED_FLOW_PAGE_SIZE,
 		);
-		const matches = flows.filter(
-			(flow) => flow.name.toLowerCase() === wanted || flow.slug === name,
-		);
-		if (matches.length === 0)
-			throw new Error(
-				`${verb}: no saved flow named ${JSON.stringify(name)} that you can read; list saved flows with flow.saved()`,
-			);
-		if (matches.length > 1)
-			throw new Error(
-				`${verb}: ${matches.length} saved flows are named ${JSON.stringify(name)} (${matches.map((flow) => flow.skillId).join(", ")}); pass skillId instead`,
-			);
-		return readSavedFlow(verb, matches[0]!.skillId);
+		return readSavedFlow(verb, matchingSavedFlow(verb, name, flows).skillId);
 	};
 
 	const tools: FlowToolDefinitions = {
@@ -279,23 +226,14 @@ export function buildFlowAuthoring(ctx: FlowContext): FlowAuthoring {
 				"Save a workflow module you wrote as a draft skill (tag code-saved) without running it, with an optional inputs JSON Schema for its params. Returns { skillId, revision }; run it later with flow.run({ name, params }). Promotion stays an explicit request to org skill reviewers.",
 			execute: async (rawInput: unknown) => {
 				const input = recordFrom(rawInput) ?? {};
-				const name = typeof input.name === "string" ? input.name.trim() : "";
-				if (!name) throw new Error("flow.save requires `name`");
-				const source = typeof input.source === "string" ? input.source : "";
-				// Only an explicit module in the flow shape is saved; sandbox code is
-				// never wrapped or translated, so it cannot move to the tedi's access.
-				if (!/\bexport\s+default\b/.test(source) || !/\brun\s*\(/.test(source))
-					throw new Error(
-						"flow.save requires `source` as a workflow module: export default { async run(event, step, env) { ... } }",
-					);
-				const inputSchema = inputsSchemaFrom(input.inputs);
+				const { name, source, inputSchema } = saveInputsFrom(input);
 				if (!namespaceGroups.get("skills")?.fns.record_skills)
 					throw new Error(
 						"flow.save requires skills.record_skills on this gateway",
 					);
 				assertAuthorized("skills", "record_skills");
 				return recordDraft("flow.save", input, {
-					name: name.slice(0, 80),
+					name,
 					description:
 						typeof input.description === "string" && input.description.trim()
 							? input.description.trim()
@@ -344,17 +282,9 @@ export function buildFlowAuthoring(ctx: FlowContext): FlowAuthoring {
 				"Remove a saved flow by name or skillId. It is archived, not deleted: an organization owner or admin can restore it. Only owners and admins can remove; anyone else gets a plain refusal.",
 			execute: async (rawInput: unknown) => {
 				const input = recordFrom(rawInput) ?? {};
-				const acknowledgeUsedBy = input.acknowledgeUsedBy;
-				if (
-					acknowledgeUsedBy !== undefined &&
-					!(
-						Array.isArray(acknowledgeUsedBy) &&
-						acknowledgeUsedBy.every((value) => typeof value === "string")
-					)
-				)
-					throw new Error(
-						"flow.remove acknowledgeUsedBy must be an array of strings",
-					);
+				const acknowledgeUsedBy = acknowledgeUsedByFrom(
+					input.acknowledgeUsedBy,
+				);
 				if (!namespaceGroups.get("skills")?.fns.archive_skill)
 					throw new Error(
 						"flow.remove requires skills.archive_skill on this gateway",

@@ -169,6 +169,36 @@ function savedFlowGroups(
 }
 
 describe("saved flows", () => {
+	it("rejects an invalid params schema before recording a draft and forwards a valid schema", async () => {
+		const { groups, calls } = makeGroups();
+		const save = tools(groups).save!;
+		const input = { name: "Daily Digest", source: SOURCE };
+
+		await expect(
+			save.execute({ ...input, inputs: { type: "array" } }),
+		).rejects.toThrow("flow.save requires `inputs` to be a JSON Schema object");
+		expect(calls).toEqual([]);
+
+		await save.execute({ ...input, inputs: DAY_INPUTS });
+		expect(calls).toMatchObject([
+			{
+				callable: "skills.record_skills",
+				args: { inputSchema: DAY_INPUTS, tags: ["code-saved"] },
+			},
+		]);
+	});
+
+	it("lists only saved flows and includes schemas from full skill reads", async () => {
+		const { groups } = savedFlowGroups();
+		await expect(tools(groups).saved!.execute({})).resolves.toMatchObject({
+			flows: [
+				{ skillId: "flow-1", inputs: DAY_INPUTS },
+				{ skillId: "flow-3", inputs: null },
+			],
+			truncated: false,
+		});
+	});
+
 	it("refuses removal by a caller without access, and never archives an ordinary skill", async () => {
 		const forbidden = savedFlowGroups({
 			archive: async () => ({
