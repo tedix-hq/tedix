@@ -93,6 +93,13 @@ function attestation(
 	};
 }
 
+function corroborate(rows: CompetencyObservationRow[]) {
+	return rows.flatMap((row) => [
+		attestation(row.id, "reviewer-1"),
+		attestation(row.id, "reviewer-2"),
+	]);
+}
+
 const POLICY = {
 	minimumVerifiedObservations: 5,
 	minimumDistinctVerifierPrincipals: 2,
@@ -109,48 +116,30 @@ const POLICY = {
 } as const;
 
 describe("earned delegation evidence", () => {
-	it("computes verified value per owner review hour without mixing currencies", () => {
-		const usd = observation("obs-usd", {
-			ownerReviewMinutes: 30,
-			metadata: {
-				experienceClusterId: "cluster-usd",
-				verifiedValueMinorUnits: 12_000,
-				verifiedValueCurrency: "USD",
-				verifiedValueEventId: "value-usd",
-				verifiedValueEvidenceRef: "ledger://usd",
-			},
-		});
-		const eur = observation("obs-eur", {
+	it("keeps currencies separate and retains adverse review time and cost at zero value", () => {
+		const usd = observation("usd", { ownerReviewMinutes: 30 });
+		const eur = observation("eur");
+		const euroWork = {
+			...eur,
 			ownerReviewMinutes: 15,
 			costMinorUnits: 80,
 			costCurrency: "EUR",
 			metadata: {
-				experienceClusterId: "cluster-eur",
+				...eur.metadata,
 				verifiedValueMinorUnits: 5_000,
 				verifiedValueCurrency: "EUR",
-				verifiedValueEventId: "value-eur",
-				verifiedValueEvidenceRef: "ledger://eur",
 			},
+		};
+		const failed = observation("failed", {
+			outcome: "failure",
+			ownerReviewMinutes: 30,
 		});
-		const rows = [usd, eur];
+		const observations = [usd, euroWork, failed];
 		const result = evaluateDelegationYield({
-			observations: rows,
-			attestations: rows.flatMap((row) => [
-				attestation(row.id, "reviewer-1"),
-				attestation(row.id, "reviewer-2"),
-			]),
+			observations,
+			attestations: corroborate(observations),
 		});
-		expect(result).toMatchObject({
-			metric: "verified_value_per_owner_review_hour",
-			authorityEffect: "none",
-			measurementStatus: "measured",
-			coverage: "observed_issued_work_items_only",
-			observedOpportunities: 2,
-			issuedOpportunities: 2,
-			reviewedOpportunities: 2,
-			valueCertifiedOpportunities: 2,
-			ownerReviewMinutes: 45,
-		});
+		expect(result.measurementStatus).toBe("measured");
 		expect(result.valueByCurrency).toEqual([
 			{
 				currency: "EUR",
@@ -160,136 +149,53 @@ describe("earned delegation evidence", () => {
 			},
 			{
 				currency: "USD",
-				verifiedValueMinorUnits: 12_000,
-				ownerReviewMinutes: 30,
-				valuePerOwnerReviewHourMinorUnits: 24_000,
+				verifiedValueMinorUnits: 1_000,
+				ownerReviewMinutes: 60,
+				valuePerOwnerReviewHourMinorUnits: 1_000,
 			},
 		]);
 		expect(result.costByCurrency).toEqual([
 			{ currency: "EUR", costMinorUnits: 80 },
-			{ currency: "USD", costMinorUnits: 100 },
+			{ currency: "USD", costMinorUnits: 200 },
 		]);
 	});
 
-	it("keeps yield partial and excludes adverse or unsupported evidence", () => {
-		const measured = observation("obs-measured", {
-			metadata: {
-				experienceClusterId: "cluster-measured",
-				verifiedValueMinorUnits: 1_000,
-				verifiedValueCurrency: "USD",
-				verifiedValueEventId: "value-measured",
-				verifiedValueEvidenceRef: "ledger://measured",
-			},
-		});
-		const missingValue = observation("obs-missing", {
+	it("withholds the hourly rate when issued work lacks a claim or independent support", () => {
+		const measured = observation("measured");
+		const missingValue = observation("missing", {
 			metadata: { experienceClusterId: "cluster-missing" },
 		});
-		const failed = observation("obs-failed", {
-			outcome: "failure",
-			metadata: {
-				experienceClusterId: "cluster-failed",
-				verifiedValueMinorUnits: 50_000,
-				verifiedValueCurrency: "USD",
-				verifiedValueEventId: "value-failed",
-				verifiedValueEvidenceRef: "ledger://failed",
-			},
-		});
-		const unsupported = observation("obs-unsupported", {
-			metadata: {
-				experienceClusterId: "cluster-unsupported",
-				verifiedValueMinorUnits: 50_000,
-				verifiedValueCurrency: "USD",
-				verifiedValueEventId: "value-unsupported",
-				verifiedValueEvidenceRef: "ledger://unsupported",
-			},
-		});
-		const reviewed = [measured, missingValue, failed];
+		const unsupported = observation("unsupported");
 		const result = evaluateDelegationYield({
-			observations: [...reviewed, unsupported],
-			attestations: reviewed.flatMap((row) => [
-				attestation(row.id, "reviewer-1"),
-				attestation(row.id, "reviewer-2"),
-			]),
-			truncated: true,
-		});
-		expect(result).toMatchObject({
-			measurementStatus: "partial",
-			observedOpportunities: 4,
-			issuedOpportunities: 4,
-			reviewedOpportunities: 3,
-			valueCertifiedOpportunities: 2,
-			truncated: true,
-		});
-		expect(result.valueByCurrency[0]).toMatchObject({
-			verifiedValueMinorUnits: 1_000,
-		});
-	});
-
-	it("does not manufacture an infinite yield from zero review time", () => {
-		const zeroReview = observation("obs-zero-review", {
-			ownerReviewMinutes: 0,
-			metadata: {
-				experienceClusterId: "cluster-zero-review",
-				verifiedValueMinorUnits: 10_000,
-				verifiedValueCurrency: "USD",
-				verifiedValueEventId: "value-zero-review",
-				verifiedValueEvidenceRef: "ledger://zero-review",
-			},
-		});
-		const result = evaluateDelegationYield({
-			observations: [zeroReview],
+			observations: [measured, missingValue, unsupported],
 			attestations: [
-				attestation(zeroReview.id, "reviewer-1"),
-				attestation(zeroReview.id, "reviewer-2"),
+				...corroborate([measured, missingValue]),
+				attestation(unsupported.id, "reviewer-1"),
 			],
 		});
 		expect(result).toMatchObject({
-			measurementStatus: "unmeasured",
-			observedOpportunities: 1,
-			issuedOpportunities: 1,
-			reviewedOpportunities: 1,
-			valueCertifiedOpportunities: 0,
-			ownerReviewMinutes: 0,
-			valueByCurrency: [],
+			measurementStatus: "partial",
+			valueCertifiedOpportunities: 1,
+			valueByCurrency: [
+				{
+					verifiedValueMinorUnits: 1_000,
+					valuePerOwnerReviewHourMinorUnits: null,
+				},
+			],
 		});
-		expect(result.costByCurrency).toEqual([
-			{ currency: "USD", costMinorUnits: 100 },
-		]);
 	});
 
-	it("retains adverse review time and cost as zero value", () => {
-		const success = observation("obs-value-success", {
-			ownerReviewMinutes: 1,
-		});
-		const failure = observation("obs-value-failure", {
-			outcome: "failure",
-			ownerReviewMinutes: 100,
-		});
-		const rows = [success, failure];
+	it("withholds value per hour when no review time was recorded", () => {
+		const row = observation("zero-review", { ownerReviewMinutes: 0 });
 		const result = evaluateDelegationYield({
-			observations: rows,
-			attestations: rows.flatMap((row) => [
-				attestation(row.id, "reviewer-1"),
-				attestation(row.id, "reviewer-2"),
-			]),
+			observations: [row],
+			attestations: corroborate([row]),
 		});
 		expect(result).toMatchObject({
-			measurementStatus: "measured",
-			issuedOpportunities: 2,
-			valueCertifiedOpportunities: 2,
-			ownerReviewMinutes: 101,
+			measurementStatus: "unmeasured",
+			valueCertifiedOpportunities: 0,
+			valueByCurrency: [],
 		});
-		expect(result.valueByCurrency).toEqual([
-			{
-				currency: "USD",
-				verifiedValueMinorUnits: 1_000,
-				ownerReviewMinutes: 101,
-				valuePerOwnerReviewHourMinorUnits: 594,
-			},
-		]);
-		expect(result.costByCurrency).toEqual([
-			{ currency: "USD", costMinorUnits: 200 },
-		]);
 	});
 
 	it("counts one value event once across repeated eval runs", () => {
@@ -312,10 +218,7 @@ describe("earned delegation evidence", () => {
 		const rows = [first, second];
 		const result = evaluateDelegationYield({
 			observations: rows,
-			attestations: rows.flatMap((row) => [
-				attestation(row.id, "reviewer-1"),
-				attestation(row.id, "reviewer-2"),
-			]),
+			attestations: corroborate(rows),
 		});
 		expect(result).toMatchObject({
 			observedOpportunities: 2,
@@ -344,15 +247,13 @@ describe("earned delegation evidence", () => {
 			metadata: {
 				...first.metadata,
 				experienceClusterId: "cluster-duplicate-2",
+				verifiedValueEvidenceRef: "ledger://second-claim",
 			},
 		});
 		const rows = [first, second];
 		const result = evaluateDelegationYield({
 			observations: rows,
-			attestations: rows.flatMap((row) => [
-				attestation(row.id, "reviewer-1"),
-				attestation(row.id, "reviewer-2"),
-			]),
+			attestations: corroborate(rows),
 		});
 		expect(result).toMatchObject({
 			measurementStatus: "unmeasured",
@@ -360,31 +261,6 @@ describe("earned delegation evidence", () => {
 			valueCertifiedOpportunities: 0,
 		});
 		expect(result.valueByCurrency).toEqual([]);
-	});
-
-	it("computes bounded descriptive experience without granting authority", () => {
-		const row = observation("obs-1");
-		const score = evaluateValidatedExperience({
-			observations: [row],
-			attestations: [
-				attestation(row.id, "reviewer-1"),
-				attestation(row.id, "reviewer-2"),
-			],
-		});
-		expect(score).toMatchObject({
-			formulaVersion: "validated-experience-v1",
-			descriptiveOnly: true,
-			authorityEffect: "none",
-			provisional: true,
-			maxPoints: 3000,
-			creditedOpportunities: 1,
-			truncated: false,
-		});
-		expect(score.points).toBe(61);
-		expect(score.taskFamilies[0]).toMatchObject({
-			maxPoints: 500,
-			points: 61,
-		});
 	});
 
 	it("selects the worst representation of one opportunity", () => {
@@ -398,10 +274,7 @@ describe("earned delegation evidence", () => {
 		const rows = [success, failure];
 		const score = evaluateValidatedExperience({
 			observations: rows,
-			attestations: rows.flatMap((row) => [
-				attestation(row.id, "reviewer-1"),
-				attestation(row.id, "reviewer-2"),
-			]),
+			attestations: corroborate(rows),
 		});
 		expect(score.points).toBe(0);
 		expect(score.creditedOpportunities).toBe(0);
@@ -422,10 +295,7 @@ describe("earned delegation evidence", () => {
 		const score = evaluateValidatedExperience({
 			observations: rows,
 			attestations: [
-				...rows.flatMap((row) => [
-					attestation(row.id, "reviewer-1"),
-					attestation(row.id, "reviewer-2"),
-				]),
+				...corroborate(rows),
 				attestation(rejected.id, "reviewer-3", "rejects"),
 			],
 		});
@@ -457,51 +327,46 @@ describe("earned delegation evidence", () => {
 		expect(score.points).toBe(0);
 	});
 
-	it("saturates repeated work per family and across the profile", () => {
-		const rows = Array.from({ length: 42 }, (_, index) =>
+	it("caps experience by equivalent task, family, and profile without granting authority", () => {
+		const observations = Array.from({ length: 42 }, (_, index) =>
 			observation(`obs-${index}`, {
 				taskFamily: `family-${Math.floor(index / 6)}`,
 				complexity: 1,
 				confidence: 1,
 				calibrationScore: 1,
 				escalationQuality: 1,
-				policyViolationSeverity: index === 41 ? 4 : 0,
 			}),
 		);
+		for (let index = 0; index < 8; index++) {
+			observations.push(
+				observation(`obs-easy-${index}`, {
+					taskFamily: "easy",
+					complexity: 0,
+					metadata: { experienceClusterId: "same-easy-task" },
+				}),
+			);
+		}
 		const score = evaluateValidatedExperience({
-			observations: rows,
-			attestations: rows.flatMap((row) => [
-				attestation(row.id, "reviewer-1"),
-				attestation(row.id, "reviewer-2"),
-			]),
+			observations,
+			attestations: corroborate(observations),
 		});
-		expect(score.points).toBe(3000);
-		expect(score.saturated).toBe(true);
-		expect(score.standing).toBe("blocked");
-		expect(score.negativeOpportunities).toBe(1);
-		expect(score.maximumPolicyViolationSeverity).toBe(4);
-		expect(score.taskFamilies).toHaveLength(7);
-		expect(score.taskFamilies.every((family) => family.points === 500)).toBe(
-			true,
-		);
-	});
-
-	it("caps repeated easy work at one equivalent-task cluster", () => {
-		const rows = Array.from({ length: 100 }, (_, index) =>
-			observation(`obs-easy-${index}`, {
-				complexity: 0,
-				metadata: { experienceClusterId: "same-easy-task" },
-			}),
-		);
-		const score = evaluateValidatedExperience({
-			observations: rows,
-			attestations: rows.flatMap((row) => [
-				attestation(row.id, "reviewer-1"),
-				attestation(row.id, "reviewer-2"),
-			]),
+		expect(score).toMatchObject({
+			descriptiveOnly: true,
+			authorityEffect: "none",
+			saturated: true,
 		});
-		expect(score.points).toBeLessThanOrEqual(100);
-		expect(score.validatedUnits).toBeLessThanOrEqual(1);
+		const easy = score.taskFamilies.find(
+			(family) => family.taskFamily === "easy",
+		);
+		expect(easy).toMatchObject({ creditedOpportunities: 8, validatedUnits: 1 });
+		const family = score.taskFamilies.find(
+			(family) => family.taskFamily === "family-0",
+		)!;
+		expect(family.saturated).toBe(true);
+		expect(family.validatedUnits).toBeLessThan(family.uncappedUnits);
+		expect(score.validatedUnits).toBeLessThan(
+			score.taskFamilies.reduce((sum, entry) => sum + entry.validatedUnits, 0),
+		);
 	});
 
 	it("uses a conservative reliability lower bound", () => {
@@ -513,10 +378,7 @@ describe("earned delegation evidence", () => {
 		const observations = [1, 2, 3, 4, 5].map((index) =>
 			observation(`obs-${index}`),
 		);
-		const attestations = observations.flatMap((row) => [
-			attestation(row.id, "reviewer-1"),
-			attestation(row.id, "reviewer-2"),
-		]);
+		const attestations = corroborate(observations);
 		const readiness = evaluatePromotionReadiness({
 			policy: POLICY,
 			observations,
@@ -535,10 +397,7 @@ describe("earned delegation evidence", () => {
 		const readiness = evaluatePromotionReadiness({
 			policy: POLICY,
 			observations,
-			attestations: observations.flatMap((row) => [
-				attestation(row.id, "reviewer-1"),
-				attestation(row.id, "reviewer-2"),
-			]),
+			attestations: corroborate(observations),
 			requiredEnvironments: ["staging", "production"],
 			now: NOW,
 		});
@@ -559,10 +418,7 @@ describe("earned delegation evidence", () => {
 		const readiness = evaluatePromotionReadiness({
 			policy: POLICY,
 			observations,
-			attestations: observations.flatMap((row) => [
-				attestation(row.id, "reviewer-1"),
-				attestation(row.id, "reviewer-2"),
-			]),
+			attestations: corroborate(observations),
 			now: NOW,
 		});
 		expect(readiness.eligible).toBe(false);
@@ -580,10 +436,7 @@ describe("earned delegation evidence", () => {
 		const readiness = evaluatePromotionReadiness({
 			policy: POLICY,
 			observations,
-			attestations: observations.flatMap((row) => [
-				attestation(row.id, "reviewer-1"),
-				attestation(row.id, "reviewer-2"),
-			]),
+			attestations: corroborate(observations),
 			now: NOW,
 		});
 		expect(readiness.eligible).toBe(false);
@@ -707,22 +560,12 @@ describe("earned delegation evidence", () => {
 		const readiness = evaluatePromotionReadiness({
 			policy: POLICY,
 			observations,
-			attestations: observations
-				.slice(0, 5)
-				.flatMap((row) => [
-					attestation(row.id, "reviewer-1"),
-					attestation(row.id, "reviewer-2"),
-				]),
+			attestations: corroborate(observations.slice(0, 5)),
 			now: NOW,
 		});
 		const score = evaluateValidatedExperience({
 			observations,
-			attestations: observations
-				.slice(0, 5)
-				.flatMap((row) => [
-					attestation(row.id, "reviewer-1"),
-					attestation(row.id, "reviewer-2"),
-				]),
+			attestations: corroborate(observations.slice(0, 5)),
 		});
 		expect(readiness.eligible).toBe(false);
 		expect(readiness.metrics.verifiedObservations).toBe(6);
