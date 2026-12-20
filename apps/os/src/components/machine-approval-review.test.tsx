@@ -22,6 +22,32 @@ const payload = {
 	},
 };
 describe("machine approval review", () => {
+	it("suggests a profile only when every requested command matches its checks", () => {
+		const review = (command: string) =>
+			renderToStaticMarkup(
+				<MachineApprovalReview
+					payload={{
+						kind: "home_machine_write",
+						call: {
+							machine: "Laptop",
+							tool: "run_command",
+							input: { command },
+						},
+					}}
+				/>,
+			);
+		expect(review("pwd; git status --short && git rev-parse HEAD")).toContain(
+			"Routine inspection",
+		);
+		for (const command of [
+			"pwd; git push",
+			"pwd | head",
+			"pwd; MODE=test git status --short",
+			"unknown",
+		]) {
+			expect(review(command)).not.toContain("Routine inspection");
+		}
+	});
 	it("shows the machine, operation, risk and meaningful arguments while hiding credential values", () => {
 		const markup = renderToStaticMarkup(
 			<MachineApprovalReview payload={payload} />,

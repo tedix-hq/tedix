@@ -1,3 +1,4 @@
+import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";
 import { CaretRight, ChatCircle, Check, Pulse, X } from "@phosphor-icons/react";
 import { useState } from "react";
 import { MachineApprovalReview } from "@/components/machine-approval-review";
@@ -136,11 +137,13 @@ export function ApprovalRow({
 								</dd>
 							</div>
 						) : null}
-						<div className="pt-1">
-							<Badge title={item.recommendationReason} variant="outline">
-								Suggested: {recommended}
-							</Badge>
-						</div>
+						{item.actionType !== HOME_MACHINE_WRITE_ACTION ? (
+							<div className="pt-1">
+								<Badge title={item.recommendationReason} variant="outline">
+									Suggested: {recommended}
+								</Badge>
+							</div>
+						) : null}
 					</Surface>
 				</CollapsibleContent>
 			</Collapsible>

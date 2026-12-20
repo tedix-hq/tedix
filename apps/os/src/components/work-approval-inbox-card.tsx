@@ -133,13 +133,15 @@ export function ApprovalCard({
 				<span className="text-kumo-subtle">If you approve: </span>
 				{item.ifApproved}
 			</Text>
-			<Text as="p" className="m-0" role="label" tone="secondary">
-				Tedix suggests:{" "}
-				<strong className="font-medium text-kumo-default">
-					{item.recommendation === "approved" ? "approve" : "reject"}
-				</strong>
-				. {item.recommendationReason}
-			</Text>
+			{item.actionType !== HOME_MACHINE_WRITE_ACTION ? (
+				<Text as="p" className="m-0" role="label" tone="secondary">
+					Tedix suggests:{" "}
+					<strong className="font-medium text-kumo-default">
+						{item.recommendation === "approved" ? "approve" : "reject"}
+					</strong>
+					. {item.recommendationReason}
+				</Text>
+			) : null}
 			{item.actionType === "browser.live_view_takeover" &&
 			item.target.plane === "runtime" ? (
 				<BrowserTakeoverLiveView approvalId={item.target.approvalId} />
