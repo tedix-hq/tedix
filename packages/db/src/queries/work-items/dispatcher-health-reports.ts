@@ -1,4 +1,4 @@
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq, gte } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import {
@@ -48,16 +48,24 @@ export async function upsertDispatcherHealthReport(
 	return row;
 }
 
-/** Current dispatcher lane reports for exactly one organization. */
+/** Dispatcher lane snapshots for one organization, optionally bounded by server report time. */
 export function listDispatcherHealthReports(
 	db: DbQueryClient,
 	orgId: string,
+	reportedSince?: string,
 ): Promise<DispatcherHealthReportRow[]> {
 	const dispatcherHealthReports = coreTable(db, d1DispatcherHealthReports);
 	return db
 		.select()
 		.from(dispatcherHealthReports)
-		.where(eq(dispatcherHealthReports.orgId, orgId))
+		.where(
+			and(
+				eq(dispatcherHealthReports.orgId, orgId),
+				reportedSince === undefined
+					? undefined
+					: gte(dispatcherHealthReports.reportedAt, reportedSince),
+			),
+		)
 		.orderBy(
 			asc(dispatcherHealthReports.executor),
 			asc(dispatcherHealthReports.lane),

@@ -864,7 +864,11 @@ describe("dispatcher health router", () => {
 				},
 			],
 		});
-		expect(mocks.listDispatcherHealthReports).toHaveBeenCalledWith({}, "org-1");
+		expect(mocks.listDispatcherHealthReports).toHaveBeenCalledWith(
+			{},
+			"org-1",
+			"2026-10-29T10:05:00.000Z",
+		);
 		expect(mocks.getDispatcherHealthSettings).toHaveBeenCalledWith({}, "org-1");
 		expect(runnerPolicy.listRunnerPolicyRevisions).toHaveBeenCalledWith(
 			{},
@@ -878,6 +882,65 @@ describe("dispatcher health router", () => {
 			stale: false,
 			staleAfterSeconds: 600,
 		});
+	});
+
+	it("lists reporting lanes and recent outages while omitting historical snapshots", async () => {
+		const db = await testDb();
+		const queries = await vi.importActual<
+			typeof import("@tedix/db/queries/work-items/dispatcher-health-reports")
+		>("@tedix/db/queries/work-items/dispatcher-health-reports");
+		mocks.listDispatcherHealthReports.mockImplementation(
+			queries.listDispatcherHealthReports,
+		);
+		mocks.upsertDispatcherHealthReport.mockImplementation(
+			queries.upsertDispatcherHealthReport,
+		);
+		const reader = client("org-1", {
+			db,
+			env: { ENVIRONMENT: "test", ...postgres } as CloudflareEnv,
+		});
+		const historical = {
+			...row,
+			reportedAt: "2026-09-01T10:10:00.000Z",
+			observedAt: "2026-09-01T10:10:00.000Z",
+		};
+		await queries.upsertDispatcherHealthReport(db, {
+			...historical,
+			lane: "old",
+		});
+		await queries.upsertDispatcherHealthReport(db, {
+			...historical,
+			reporterId: "old-host",
+		});
+		await queries.upsertDispatcherHealthReport(db, {
+			...row,
+			lane: "recent-outage",
+		});
+		await reader.report({ ...laneReport, running: true, observedAt: NOW });
+		await reader.report({
+			...laneReport,
+			executor: "t3",
+			lane: "t3",
+			running: true,
+		});
+
+		expect((await reader.list()).data).toMatchObject([
+			{
+				executor: "codex",
+				lane: "primary",
+				running: true,
+				stale: false,
+				retired: false,
+			},
+			{ executor: "codex", lane: "recent-outage", stale: true, retired: true },
+			{
+				executor: "t3",
+				lane: "t3",
+				running: true,
+				stale: false,
+				retired: false,
+			},
+		]);
 	});
 
 	it("scopes supervisor activity and filters routing decisions before applying the limit", async () => {

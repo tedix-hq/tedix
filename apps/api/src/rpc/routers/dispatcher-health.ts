@@ -141,14 +141,22 @@ export const listDispatcherHealthProcedure = os.list
 	.handler(async ({ context }) => {
 		const now = new Date();
 		const orgId = requireOrgId(context);
-		const [rows, { reportStaleAfterSeconds: staleAfterSeconds }, [policy]] =
+		const [{ reportStaleAfterSeconds: staleAfterSeconds }, [policy]] =
 			await Promise.all([
-				listDispatcherHealthReports(context.db, orgId),
 				getDispatcherHealthSettings(context.db, orgId),
 				isD1CoreStore(context.env)
 					? []
 					: listRunnerPolicyRevisions(context.db, orgId, 1),
 			]);
+		// Keep missed heartbeats visible for a day after the configured grace period.
+		const reportedSince = new Date(
+			now.getTime() - (staleAfterSeconds + 86_400) * 1_000,
+		).toISOString();
+		const rows = await listDispatcherHealthReports(
+			context.db,
+			orgId,
+			reportedSince,
+		);
 		const reports = withRetiredLanes(
 			rows.map((row) => toReport(row, now, staleAfterSeconds)),
 		);

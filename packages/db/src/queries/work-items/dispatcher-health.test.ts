@@ -268,6 +268,35 @@ describe("dispatcher health queries", () => {
 		expect(await listDispatcherHealthReports(db, "other")).toHaveLength(1);
 	});
 
+	it("bounds an organization's snapshots by server report time", async () => {
+		const db = createDbQueryClient(createD1Facade(seed()));
+		const base = {
+			orgId: "busy",
+			reporterId: "fixture",
+			executor: "codex",
+			lane: "legacy",
+			running: true,
+			observedAt: T0,
+			reportedAt: T0,
+		};
+		await upsertDispatcherHealthReport(db, base);
+		await upsertDispatcherHealthReport(db, {
+			...base,
+			lane: "primary",
+			reportedAt: T1,
+		});
+		await upsertDispatcherHealthReport(db, {
+			...base,
+			orgId: "idle",
+			reportedAt: T1,
+		});
+
+		expect(await listDispatcherHealthReports(db, "busy", T1)).toMatchObject([
+			{ lane: "primary", reportedAt: T1, observedAt: T0 },
+		]);
+		expect(await listDispatcherHealthReports(db, "busy")).toHaveLength(2);
+	});
+
 	it("lists only orgs with dispatchable Work and reports exact facts", async () => {
 		const sqlite = seed();
 		const db = createDbQueryClient(createD1Facade(sqlite));
