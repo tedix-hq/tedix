@@ -46,6 +46,26 @@ import {
 import { createError, ErrorCodes } from "./orpc";
 import { bindForwardedOwnerHostSession } from "./owner-host-session-binding";
 
+// Fixed reasons from the strategy that rejected the request. Provider errors
+// and unexpected failures are classified separately by the caller.
+export class AuthStrategyRejection extends Error {
+	constructor(
+		readonly reason:
+			| "missing_credential"
+			| "wrong_token_type"
+			| "tenant_mismatch"
+			| "tenant_missing"
+			| "tedi_mismatch"
+			| "key_unknown"
+			| "key_withdrawn"
+			| "key_inactive"
+			| "key_expired",
+		message: string,
+	) {
+		super(message);
+	}
+}
+
 /**
  * Strategy 1: User JWT Authentication
  * Validates Descope JWT (has user identity claims) and maps tenant ID to D1 organization ID.
@@ -101,7 +121,10 @@ export async function authenticateUserJwt(
 		extractTokenFromCookie(context.headers.get("Cookie"), "DS");
 
 	if (!token) {
-		throw new Error("Missing authorization token");
+		throw new AuthStrategyRejection(
+			"missing_credential",
+			"Missing authorization token",
+		);
 	}
 
 	const jwtStartedAt = performance.now();
@@ -305,7 +328,7 @@ export async function authenticateM2MJwt(context: BaseContext): Promise<void> {
 	const token = extractBearerToken(context.headers.get("Authorization"));
 
 	if (!token) {
-		throw new Error("Missing M2M token");
+		throw new AuthStrategyRejection("missing_credential", "Missing M2M token");
 	}
 
 	const payload = await validateToken(token, {
@@ -319,7 +342,10 @@ export async function authenticateM2MJwt(context: BaseContext): Promise<void> {
 
 	// Verify this is an M2M token (not user)
 	if (!isM2MToken(payload)) {
-		throw new Error("Token is not an M2M token");
+		throw new AuthStrategyRejection(
+			"wrong_token_type",
+			"Token is not an M2M token",
+		);
 	}
 
 	// Store service account info in context
@@ -342,7 +368,8 @@ export async function authenticateM2MJwt(context: BaseContext): Promise<void> {
 		console.error(
 			`[Auth] M2M token for tenant ${getTenantId(payload) ?? "?"} attempted cross-tenant override to ${requestedTenantId}. Client: ${context.serviceAccount.clientId} - Request denied`,
 		);
-		throw new Error(
+		throw new AuthStrategyRejection(
+			"tenant_mismatch",
 			"M2M token is not authorized for the requested tenant. Use a token scoped to that org.",
 		);
 	}
@@ -352,7 +379,8 @@ export async function authenticateM2MJwt(context: BaseContext): Promise<void> {
 		console.error(
 			`[Auth] M2M token missing organization context. Client: ${context.serviceAccount.clientId} - Request denied`,
 		);
-		throw new Error(
+		throw new AuthStrategyRejection(
+			"tenant_missing",
 			"M2M token missing organization context. Use an org-scoped M2M token with tenants claim.",
 		);
 	}
@@ -401,7 +429,7 @@ export async function authenticateTediJwt(context: BaseContext): Promise<void> {
 	const token = extractBearerToken(context.headers.get("Authorization"));
 
 	if (!token) {
-		throw new Error("Missing tedi token");
+		throw new AuthStrategyRejection("missing_credential", "Missing tedi token");
 	}
 
 	const payload = await validateToken(token, {
@@ -416,7 +444,10 @@ export async function authenticateTediJwt(context: BaseContext): Promise<void> {
 
 	const { claims, error: claimError } = extractTediJwtClaims(payload);
 	if (!claims) {
-		throw new Error(claimError ?? "Not a tedi JWT");
+		throw new AuthStrategyRejection(
+			"wrong_token_type",
+			claimError ?? "Not a tedi JWT",
+		);
 	}
 
 	context.authType = "tedi";
@@ -429,7 +460,10 @@ export async function authenticateTediJwt(context: BaseContext): Promise<void> {
 		context.headers.get("X-Tedix-Tedi-Id") ??
 		context.headers.get("x-tedix-tedi-id");
 	if (tediIdHeader && tediIdHeader !== claims.tediId) {
-		throw new Error("X-Tedix-Tedi-Id header does not match JWT tediId claim");
+		throw new AuthStrategyRejection(
+			"tedi_mismatch",
+			"X-Tedix-Tedi-Id header does not match JWT tediId claim",
+		);
 	}
 
 	// Resolve organization from tenant claim
@@ -474,7 +508,7 @@ export async function authenticateApiKey(context: BaseContext): Promise<void> {
 	}
 
 	if (!apiKeyHeader) {
-		throw new Error("Missing API key");
+		throw new AuthStrategyRejection("missing_credential", "Missing API key");
 	}
 
 	// Hash the API key to look it up
@@ -496,20 +530,26 @@ export async function authenticateApiKey(context: BaseContext): Promise<void> {
 	}
 
 	if (!apiKey) {
-		throw new Error("Invalid API key");
+		throw new AuthStrategyRejection("key_unknown", "Invalid API key");
 	}
 	// Cloud bootstrap keys were withdrawn; refuse any that still exist.
 	if (apiKey.purpose === "external_agent_bootstrap")
-		throw new Error("Bootstrap credentials are no longer accepted");
+		throw new AuthStrategyRejection(
+			"key_withdrawn",
+			"Bootstrap credentials are no longer accepted",
+		);
 
 	// Check status
 	if (apiKey.status !== "active") {
-		throw new Error(`API key is ${apiKey.status}`);
+		throw new AuthStrategyRejection(
+			"key_inactive",
+			`API key is ${apiKey.status}`,
+		);
 	}
 
 	// Check expiration
 	if (apiKey.expiresAt && new Date(apiKey.expiresAt) <= new Date()) {
-		throw new Error("API key has expired");
+		throw new AuthStrategyRejection("key_expired", "API key has expired");
 	}
 
 	// Check IP allowlist

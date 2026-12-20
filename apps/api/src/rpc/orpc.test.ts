@@ -1,6 +1,7 @@
 import { COMMON_ERROR_STATUSES } from "@orpc/client";
 import { call, os, ValidationError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
+import { TokenValidationError } from "@tedix/auth/jwt-errors";
 import { extractJwtScopes, isPlatformPrincipal } from "@tedix/auth/types";
 import {
 	afterEach,
@@ -239,8 +240,8 @@ const authenticatedContext = withTestAuth.handler(({ context }) => context);
 const authenticateContext = (context: BaseContext) =>
 	call(authenticatedContext, undefined, { context });
 
-it("returns a generic 401 and logs only exception topology for rejected credentials", async () => {
-	const request = new Request("https://api/rpc/run", {
+it("returns a generic 401 and logs the procedure and safe reasons for rejected credentials", async () => {
+	const request = new Request("https://api/rpc/run?private=private-query", {
 		method: "POST",
 		headers: {
 			Authorization: "Bearer invalid-token",
@@ -259,9 +260,11 @@ it("returns a generic 401 and logs only exception topology for rejected credenti
 	try {
 		await jwtMocks.validateToken.withImplementation(
 			async () => {
-				throw new Error("private validation message", {
-					cause: new TypeError("private cause message"),
-				});
+				throw new TokenValidationError(
+					"private validation message",
+					"TOKEN_EXPIRED",
+					new TypeError("private cause message"),
+				);
 			},
 			async () => {
 				const { response } = await handler.handle(request, {
@@ -276,13 +279,50 @@ it("returns a generic 401 and logs only exception topology for rejected credenti
 				});
 			},
 		);
-		const jwtFailure = { type: "Error", cause: { type: "TypeError" } };
-		expect(warn).toHaveBeenCalledWith("[Auth] All auth strategies failed:", {
-			userJwt: jwtFailure,
-			m2mJwt: jwtFailure,
-			tediJwt: jwtFailure,
-			apiKey: { type: "Error" },
+		expect(warn).toHaveBeenCalledWith({
+			message: "[Auth] All auth strategies failed",
+			event: "tedix.api.auth_rejected",
+			procedure: "run",
+			strategies: {
+				userJwt: "token_expired",
+				m2mJwt: "token_expired",
+				tediJwt: "token_expired",
+				apiKey: "missing_credential",
+			},
 		});
+	} finally {
+		warn.mockRestore();
+	}
+});
+
+it("returns 401 for a burst of credential-free requests without auth warnings", async () => {
+	const handler = new RPCHandler({ run: withTestAuth.handler(ok) });
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	try {
+		const statuses = await Promise.all(
+			Array.from({ length: 5 }, async () => {
+				const request = new Request("https://api/rpc/run", {
+					method: "POST",
+					headers: {
+						"Content-Type": "application/json",
+						Cookie: "unrelated=value",
+					},
+					body: JSON.stringify({ json: {} }),
+				});
+				const { response } = await handler.handle(request, {
+					prefix: "/rpc",
+					context: {
+						url: new URL(request.url),
+						headers: request.headers,
+						env: { ENVIRONMENT: "production" },
+						db: {},
+					} as unknown as BaseContext,
+				});
+				return response?.status;
+			}),
+		);
+		expect(statuses).toEqual([401, 401, 401, 401, 401]);
+		expect(warn).not.toHaveBeenCalled();
 	} finally {
 		warn.mockRestore();
 	}

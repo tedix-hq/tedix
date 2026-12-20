@@ -37,6 +37,7 @@ import {
 	isAuthInfrastructureError,
 } from "./orpc";
 import {
+	AuthStrategyRejection,
 	authenticateApiKey,
 	authenticateM2MJwt,
 	authenticateTediJwt,
@@ -343,12 +344,27 @@ export const withAuth = base.middleware(async (options, input) => {
 								"Database temporarily unavailable; retry shortly",
 							);
 						}
-						console.warn("[Auth] All auth strategies failed:", {
-							userJwt: safeExceptionTopology(userJwtError),
-							m2mJwt: safeExceptionTopology(m2mJwtError),
-							tediJwt: safeExceptionTopology(tediJwtError),
-							apiKey: safeExceptionTopology(apiKeyError),
-						});
+						const strategies = {
+							userJwt: authRejectionReason(userJwtError),
+							m2mJwt: authRejectionReason(m2mJwtError),
+							tediJwt: authRejectionReason(tediJwtError),
+							apiKey: authRejectionReason(apiKeyError),
+						};
+						// Credential-free requests still get the normal 401 and are
+						// visible in request telemetry. Warn when a strategy rejected
+						// an offered credential or failed unexpectedly.
+						if (
+							Object.values(strategies).some(
+								(reason) => reason !== "missing_credential",
+							)
+						) {
+							console.warn({
+								message: "[Auth] All auth strategies failed",
+								event: "tedix.api.auth_rejected",
+								procedure: options.path.join("."),
+								strategies,
+							});
+						}
 						throw createError(
 							ErrorCodes.UNAUTHORIZED,
 							"Authentication failed: No valid credentials provided",
@@ -365,6 +381,25 @@ export const withAuth = base.middleware(async (options, input) => {
 	if (!alreadyAuthenticated) await bindBrowserAgentSeat(context);
 	return next({ context });
 });
+
+function authRejectionReason(error: unknown): string {
+	if (error instanceof AuthStrategyRejection) return error.reason;
+	if (error instanceof TokenValidationError) {
+		switch (error.code) {
+			case "TOKEN_EXPIRED":
+				return "token_expired";
+			case "SIGNATURE_INVALID":
+				return "invalid_signature";
+			case "CLAIM_VALIDATION_FAILED":
+				return "invalid_claims";
+			default:
+				return "token_validation_failed";
+		}
+	}
+	if (error instanceof ORPCError && error.code === ErrorCodes.FORBIDDEN)
+		return "forbidden";
+	return "strategy_failed";
+}
 
 function isUnattributedMcpBootstrapRead(
 	context: BaseContext,
