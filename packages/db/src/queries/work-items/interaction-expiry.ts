@@ -22,7 +22,7 @@ import {
 } from "./interaction-store";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { credentialCard } from "@tedix/api-contract/utils/card-secrets";
-import { and, asc, desc, eq, exists, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, inArray, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import {
 	workItems as d1WorkItems,
@@ -537,7 +537,12 @@ export async function sweepObsoleteWorkInteractions(
 		return store
 			.select({ id: table.id, metadata: table.metadata })
 			.from(table)
-			.where(anyIds(store, table.id, fences));
+			.where(
+				// bound-params: one fence per organization, and the query above visits at most ten.
+				coreStore(store) === "d1"
+					? inArray(table.id, fences)
+					: anyIds(store, table.id, fences),
+			);
 	};
 	const pages = await readAuditStores(db, readReceipts);
 	const receipts = pages ? mergeLogStoreRows(pages) : await readReceipts(db);
