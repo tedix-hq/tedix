@@ -15,7 +15,7 @@ import {
 	workspaceClient,
 	clients,
 	userContext,
-} from "./__tests__/os-workspaces-env";
+} from "./__tests__/os-workspaces-clients";
 import * as namedVault from "./connections/connection-candidates";
 
 describe("workspaces", () => {

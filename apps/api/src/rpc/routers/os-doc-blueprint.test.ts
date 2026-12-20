@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { eq } from "drizzle-orm";
 import { osOutputRevisions } from "@tedix/db/tenant-store/outputs-schema";
-import { clients } from "./__tests__/os-workspaces-env";
+import { clients } from "./__tests__/os-workspaces-clients";
 
 describe("Doc blueprint installation", () => {
 	it("pins a real reusable app to the existing output without copying content or history", async () => {

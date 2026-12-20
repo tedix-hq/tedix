@@ -21,11 +21,11 @@ import { createOsOutput } from "./workspace-output-storage-writes";
 import { deleteWorkspaceWithDocuments } from "./workspace-document-delete";
 import { deleteOrganizationWorkspaceDocuments } from "./deletion-inventory";
 import { purgeArchivedOsItems } from "./os-archived-purge";
+import { createEnv } from "../rpc/routers/__tests__/os-workspaces-env";
 import {
 	workspaceClient,
-	createEnv,
 	userContext,
-} from "../rpc/routers/__tests__/os-workspaces-env";
+} from "../rpc/routers/__tests__/os-workspaces-clients";
 import { outputAssetKey } from "./os-output-assets";
 
 async function fixture() {

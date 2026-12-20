@@ -44,14 +44,14 @@ import {
 import { osWorkspacesContractRouter } from "./os-workspaces";
 import { OS_OUTPUT_NOT_FOUND_MESSAGE } from "./workspace-guards";
 
+import { createEnv } from "./__tests__/os-workspaces-env";
 import {
 	workspaceClient,
-	createEnv,
 	userContext,
 	apiKeyContext,
 	clients,
 	homeWorkspaceId,
-} from "./__tests__/os-workspaces-env";
+} from "./__tests__/os-workspaces-clients";
 
 const mocks = vi.hoisted(() => ({
 	authorizeDerivedOutputSources: vi.fn().mockResolvedValue(true),

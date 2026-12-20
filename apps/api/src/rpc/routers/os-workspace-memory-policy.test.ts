@@ -1,10 +1,10 @@
 import { createRouterClient } from "@orpc/server";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
 import {
 	createWorkspaceTestCore,
-	workspaceOutputFixture,
 	workspaceTestRequest,
-} from "../../../test/workspace-output-fixture";
+} from "../../../test/workspace-test-core";
 import type { BaseContext } from "../orpc";
 
 vi.mock("../../lib/descope-management", () => ({

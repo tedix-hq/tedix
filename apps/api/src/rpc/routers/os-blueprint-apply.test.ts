@@ -1,8 +1,8 @@
+import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
 import {
 	createWorkspaceTestCore,
-	workspaceOutputFixture,
 	workspaceTestRequest,
-} from "../../../test/workspace-output-fixture";
+} from "../../../test/workspace-test-core";
 import type { OsOutputRevisionRow } from "@tedix/db/tenant-store/outputs-schema";
 import { hydrateOutputRevision } from "../../services/os-output-revision-body-store";
 import { createRouterClient } from "@orpc/server";

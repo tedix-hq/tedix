@@ -1,10 +1,10 @@
 import { workspaceFileKey } from "@tedix/api-contract/schemas/workspace-files";
 import { listWorkspaceResourceSummaries } from "@tedix/db/queries/durable-sqlite/workspace-resources";
+import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
 import {
 	createWorkspaceTestCore,
-	workspaceOutputFixture,
 	workspaceTestRequest,
-} from "../../../test/workspace-output-fixture";
+} from "../../../test/workspace-test-core";
 import type { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { withCoreStore } from "@tedix/db/core-store/scope";

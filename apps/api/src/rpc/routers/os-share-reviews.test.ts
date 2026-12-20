@@ -4,11 +4,11 @@ import { osGadgetRevisions, osGadgets } from "@tedix/db/schema/os-gadgets";
 import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
 import { osOutputRevisions } from "@tedix/db/tenant-store/outputs-schema";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
 import {
 	createWorkspaceTestCore,
-	workspaceOutputFixture,
 	workspaceTestRequest,
-} from "../../../test/workspace-output-fixture";
+} from "../../../test/workspace-test-core";
 import { handleOsShareRedemption } from "../../lib/os-share-redemption";
 import {
 	createOsOutput,

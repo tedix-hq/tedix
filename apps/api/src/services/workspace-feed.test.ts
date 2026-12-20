@@ -3,10 +3,8 @@ import { expect, it } from "vite-plus/test";
 import { coreTable } from "@tedix/db/core-store/client";
 import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
 import { workspaceOutputIndex } from "@tedix/db/schema/workspace-feed";
-import {
-	createWorkspaceTestCore,
-	workspaceOutputFixture,
-} from "../../test/workspace-output-fixture";
+import { workspaceOutputFixture } from "../../test/workspace-output-fixture";
+import { createWorkspaceTestCore } from "../../test/workspace-test-core";
 import { publishWorkspaceChange } from "./workspace-feed";
 
 it.each(["uninitialized", "no runtime", "initialized"])(

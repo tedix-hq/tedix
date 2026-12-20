@@ -5,7 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "@tedix/db/query-client";
 import { eq } from "drizzle-orm";
 import { osGadgets } from "@tedix/db/schema/os-gadgets";
-import { clients } from "./__tests__/os-workspaces-env";
+import { clients } from "./__tests__/os-workspaces-clients";
 
 async function seedOutputWithoutEditor(
 	db: ReturnType<typeof createDbQueryClient>,

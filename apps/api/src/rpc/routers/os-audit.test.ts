@@ -4,11 +4,11 @@ import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspace
 import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
 import { getAuditEventsByResource } from "@tedix/db/queries/audit";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
 import {
 	createWorkspaceTestCore,
-	workspaceOutputFixture,
 	workspaceTestRequest,
-} from "../../../test/workspace-output-fixture";
+} from "../../../test/workspace-test-core";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";

@@ -1,9 +1,9 @@
 import { validateAppSourceFixture } from "../../../test/app-source-validation-fixture";
+import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
 import {
 	createWorkspaceTestCore,
-	workspaceOutputFixture,
 	workspaceTestRequest,
-} from "../../../test/workspace-output-fixture";
+} from "../../../test/workspace-test-core";
 import blueprint from "../../../../os/dev/demo-pack/work-blueprint.json";
 /**
  * Role-matrix authorization for the Tedix OS workspace surface: every

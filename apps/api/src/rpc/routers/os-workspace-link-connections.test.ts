@@ -5,7 +5,7 @@ import {
 	workspaceClient,
 	clients,
 	userContext,
-} from "./__tests__/os-workspaces-env";
+} from "./__tests__/os-workspaces-clients";
 
 const adopt = vi.hoisted(() =>
 	vi.fn(async () => ({ tokenId: "grant", tokenSub: "subject" })),

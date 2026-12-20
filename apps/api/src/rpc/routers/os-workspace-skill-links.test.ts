@@ -1,10 +1,10 @@
 import { createRouterClient } from "@orpc/server";
 import { withCoreStore } from "@tedix/db/core-store/scope";
+import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
 import {
 	createWorkspaceTestCore,
-	workspaceOutputFixture,
 	workspaceTestRequest,
-} from "../../../test/workspace-output-fixture";
+} from "../../../test/workspace-test-core";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import * as workspaceVisibility from "../../services/os-workspace-visibility";
 import type { BaseContext } from "../orpc";

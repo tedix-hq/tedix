@@ -1,8 +1,8 @@
+import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
 import {
 	createWorkspaceTestCore,
-	workspaceOutputFixture,
 	workspaceTestRequest,
-} from "../../../test/workspace-output-fixture";
+} from "../../../test/workspace-test-core";
 /**
  * Workspace collaborators end to end over Postgres: direct adds, share links, the
  * live permission graph, lazy revocation, and the role-scoped capability.

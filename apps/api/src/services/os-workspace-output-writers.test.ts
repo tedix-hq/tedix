@@ -11,10 +11,8 @@ import { hydrateOutputRevision } from "./os-output-revision-body-store";
 import { resolveWorkEvidenceReference } from "./work-evidence-resolution";
 import type { BaseContext } from "../rpc/orpc";
 
-import {
-	createWorkspaceTestCore,
-	workspaceOutputFixture,
-} from "../../test/workspace-output-fixture";
+import { workspaceOutputFixture } from "../../test/workspace-output-fixture";
+import { createWorkspaceTestCore } from "../../test/workspace-test-core";
 import { getOsOutputRevision as readObjectRevision } from "@tedix/db/queries/durable-sqlite/os-output-revisions";
 
 async function fixture() {

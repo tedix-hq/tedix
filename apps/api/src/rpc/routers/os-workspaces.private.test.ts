@@ -1,11 +1,11 @@
 import { env as workerEnv } from "cloudflare:workers";
 import { vi } from "vite-plus/test";
 import { workspaceDocumentRuntime } from "../../services/workspace-document-owner";
+import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
 import {
 	createWorkspaceTestCore,
-	workspaceOutputFixture,
 	workspaceTestRequest,
-} from "../../../test/workspace-output-fixture";
+} from "../../../test/workspace-test-core";
 import { eq } from "drizzle-orm";
 import { coreTable } from "@tedix/db/core-store/client";
 import { withCoreStore } from "@tedix/db/core-store/scope";

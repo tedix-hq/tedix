@@ -1,23 +1,16 @@
 import * as coreStore from "@tedix/db/core-store/client";
-import { workspaceTestRequest } from "../../../test/workspace-output-fixture";
+import { withCoreStore } from "@tedix/db/core-store/scope";
+import { workspaceTestRequest } from "../../../test/workspace-test-core";
 import {
 	migratedCoreFixture,
 	seedCoreOrganizations,
 } from "../../../test/core-postgres";
-import type { DbClient } from "@tedix/db/client";
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
 import { env } from "cloudflare:workers";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
+import { eq } from "drizzle-orm";
 import { workspaceSessionAccess } from "../../services/os-workspace-session-access";
-import {
-	osWorkspaceCollaborators,
-	osWorkspaceAccessEdges,
-	osWorkspaceShareLinks,
-} from "@tedix/db/schema/os-collaborators";
+import { osWorkspaceAccessEdges } from "@tedix/db/schema/os-collaborators";
 import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
-import { userConfigs } from "@tedix/db/schema/user-configs";
 import {
 	workspaceActivity,
 	workspaceFeedCursors,
@@ -25,9 +18,10 @@ import {
 	workspaceOutputIndex,
 } from "@tedix/db/schema/workspace-feed";
 import { savePushConfig } from "@tedix/db/queries/web-push";
-import { saveWorkspaceReadMarker } from "@tedix/db/queries/workspace-unread";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import {
+	getWorkspaceReadMarker,
+	saveWorkspaceReadMarker,
+} from "@tedix/db/queries/workspace-unread";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { apiKeyContext, userContext } from "../test-context";
 import { workspaceUnreadRouter } from "./workspace-unread";
@@ -38,59 +32,19 @@ const SECOND = "00000000-0000-4000-8000-0000000000a3";
 const FILE = "00000000-0000-4000-8000-0000000000f1";
 const reader = { organizationId: "org-a", userId: "person-a" };
 
-async function d1Fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	sqlite.exec(
-		schemaDdl(
-			userConfigs,
-			osWorkspaces,
-			osWorkspaceCollaborators,
-			osWorkspaceAccessEdges,
-			osWorkspaceShareLinks,
-			organizationMembers,
-			workspaceActivity,
-			workspaceFeedCursors,
-			workspaceFeedLedger,
-			workspaceOutputIndex,
-		),
-	);
-	let statements = 0;
-	const d1 = createD1Facade({
-		prepare: (sql) => {
-			statements++;
-			return sqlite.prepare(sql);
-		},
-		exec: (sql) => sqlite.exec(sql),
-	});
-	return {
-		...(await setup({ db: createDbClient(d1), bindings: { DB: d1 } })),
-		sqlite,
-		d1,
-		statementCount: () => statements,
-	};
-}
-
-async function setup(
-	options?: { db: DbClient; bindings: Partial<CloudflareEnv> },
-	onPrepare?: (sql: string) => void,
-) {
-	const postgres = options ? undefined : await migratedCoreFixture(onPrepare);
-	const db = options?.db ?? postgres!.db;
-	const bindings = (options?.bindings ?? {
+async function setup(onQuery?: (sql: string) => void) {
+	const { db, url } = await migratedCoreFixture(onQuery);
+	const bindings = {
 		CORE_STORE: "postgres",
-		CORE_DATABASE_URL: postgres!.url,
-	}) as CloudflareEnv;
-	if (postgres) {
-		await seedCoreOrganizations(db, reader.organizationId);
-		if (onPrepare) {
-			const open = vi.spyOn(coreStore, "createCoreStore").mockResolvedValue({
-				db,
-				close: async () => {},
-			});
-			onTestFinished(() => open.mockRestore());
-		}
+		CORE_DATABASE_URL: url,
+	} as CloudflareEnv;
+	await seedCoreOrganizations(db, reader.organizationId);
+	if (onQuery) {
+		const open = vi.spyOn(coreStore, "createCoreStore").mockResolvedValue({
+			db,
+			close: async () => {},
+		});
+		onTestFinished(() => open.mockRestore());
 	}
 	const addWorkspace = (id: string, name: string, ownerUserId?: string) =>
 		db.insert(osWorkspaces).values({
@@ -117,7 +71,7 @@ async function setup(
 				sub: userId,
 				permissions: ["os:read"],
 			}),
-			interceptors: postgres ? [workspaceTestRequest] : [],
+			interceptors: [workspaceTestRequest],
 		});
 	const seedMarker = (workspaceId = WS, seq = 0) =>
 		saveWorkspaceReadMarker(db, reader, workspaceId, {
@@ -198,6 +152,7 @@ async function setup(
 		});
 	return {
 		addWorkspace,
+		bindings,
 		client,
 		db,
 		event,
@@ -208,39 +163,57 @@ async function setup(
 
 describe("workspace unread API", () => {
 	it("marks all moved workspace read markers in one batch and skips a no-op retry", async () => {
-		const { addWorkspace, client, d1, event, seedMarker } = await d1Fixture();
+		// Observe batching on the same real Postgres client used by the request.
+		const { addWorkspace, client, db, event, seedMarker } = await setup(
+			() => {},
+		);
 		await addWorkspace(SECOND, "Second workspace");
 		for (const id of [WS, SECOND, "no-activity"]) await seedMarker(id);
 		for (const id of [WS, SECOND])
 			await event(id, { kind: "output", actorId: "person-b" });
 		const caller = client();
 		expect((await caller.summary({})).total).toBe(2);
-		const batch = vi.spyOn(d1, "batch");
+		const batch = vi.spyOn(db, "batch");
 
 		await caller.markAllRead({});
 		expect(batch).toHaveBeenCalledTimes(1);
 		expect(batch.mock.calls[0]?.[0]).toHaveLength(2);
+		expect(await getWorkspaceReadMarker(db, reader, WS)).toMatchObject({
+			floor: 1,
+		});
+		expect(await getWorkspaceReadMarker(db, reader, SECOND)).toMatchObject({
+			floor: 2,
+		});
+		expect(
+			await getWorkspaceReadMarker(db, reader, "no-activity"),
+		).toMatchObject({ floor: 0 });
 		await caller.markAllRead({});
 		expect(batch).toHaveBeenCalledTimes(1);
 		expect((await caller.summary({})).total).toBe(0);
 	});
 
-	it("lists 200 workspaces within five D1 statements and denies revoked list and open access", async () => {
-		const { sqlite, d1, client, statementCount } = await d1Fixture();
+	it("lists 200 workspaces within five Postgres statements and denies revoked list and open access", async () => {
+		let statements = 0;
+		const { addWorkspace, bindings, db, client } = await setup(() => {
+			statements++;
+		});
 		const ids = Array.from(
 			{ length: 200 },
 			(_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`,
 		);
-		const insert = sqlite.prepare(
-			"INSERT INTO os_workspaces (id, organization_id, name, visibility, owner_user_id, created_by_kind, created_by_id, created_at, updated_at) VALUES (?, 'org-a', ?, 'private', 'person-b', 'user', 'person-b', '2026-11-01', '2026-11-01')",
+		for (const id of ids) await addWorkspace(id, `Workspace ${id}`, "person-b");
+		await db.insert(osWorkspaceAccessEdges).values(
+			ids.map((id) => ({
+				id: `edge-${id}`,
+				organizationId: reader.organizationId,
+				workspaceId: id,
+				targetUserId: reader.userId,
+				edgeKey: "user:person-b",
+				kind: "user",
+				sharerUserId: "person-b",
+				role: "build",
+			})),
 		);
-		const grant = sqlite.prepare(
-			"INSERT INTO os_workspace_access_edges (id, organization_id, workspace_id, target_user_id, edge_key, kind, sharer_user_id, role, created_at) VALUES (?, 'org-a', ?, 'person-a', 'user:person-b', 'user', 'person-b', 'build', '2026-11-01')",
-		);
-		for (const id of ids) {
-			insert.run(id, `Workspace ${id}`);
-			grant.run(`edge-${id}`, id);
-		}
 		const entries = ids.map((workspaceId, index) => ({
 			workspaceId,
 			conversationId: `chat-${workspaceId}`,
@@ -250,42 +223,45 @@ describe("workspace unread API", () => {
 			).toISOString(),
 		}));
 		const listPersonChats = vi.fn(async () => entries);
-		const bindings = env as unknown as { WORKSPACE_RUNTIME?: unknown };
-		const previous = bindings.WORKSPACE_RUNTIME;
+		const workerBindings = env as unknown as { WORKSPACE_RUNTIME?: unknown };
+		const previous = workerBindings.WORKSPACE_RUNTIME;
 		onTestFinished(() => {
-			bindings.WORKSPACE_RUNTIME = previous;
+			workerBindings.WORKSPACE_RUNTIME = previous;
 		});
-		bindings.WORKSPACE_RUNTIME = {
+		workerBindings.WORKSPACE_RUNTIME = {
 			listPersonChats,
 			forgetPersonChatWorkspace: async () => {},
 		};
 		const caller = client();
-		const before = statementCount();
+		const before = statements;
 		const started = performance.now();
 		const recent = () => caller.recentChats({ limit: 100 });
 		const { chats } = await recent();
 		expect(performance.now() - started).toBeLessThan(1000);
-		expect(statementCount() - before).toBeLessThanOrEqual(5);
+		expect(statements - before).toBeLessThanOrEqual(5);
 		expect(listPersonChats).toHaveBeenCalledTimes(1);
 		expect(chats).toHaveLength(100);
 		expect(chats[0]?.workspaceId).toBe(ids[0]);
-		const open = async () =>
-			(
-				await workspaceSessionAccess(
-					new Request("https://api.test/internal/workspace-session-access", {
-						method: "POST",
-						body: JSON.stringify({
-							workspaceId: ids[0],
-							userIds: ["person-a"],
+		const firstId = ids[0]!;
+		const open = () =>
+			withCoreStore(bindings, async () =>
+				(
+					await workspaceSessionAccess(
+						new Request("https://api.test/internal/workspace-session-access", {
+							method: "POST",
+							body: JSON.stringify({
+								workspaceId: firstId,
+								userIds: ["person-a"],
+							}),
 						}),
-					}),
-					{ DB: d1 },
-				)
-			).json();
+						bindings,
+					)
+				).json(),
+			);
 		expect(await open()).toEqual({ roles: { "person-a": "build" } });
-		sqlite
-			.prepare("DELETE FROM os_workspace_access_edges WHERE workspace_id = ?")
-			.run(ids[0]);
+		await db
+			.delete(osWorkspaceAccessEdges)
+			.where(eq(osWorkspaceAccessEdges.workspaceId, firstId));
 		expect((await recent()).chats.map((row) => row.workspaceId)).not.toContain(
 			ids[0],
 		);
@@ -445,7 +421,7 @@ describe("workspace unread API", () => {
 
 	it("rejects unread reads when the workspace lookup fails unexpectedly", async () => {
 		const failure = new Error("Workspace lookup timed out");
-		const { client, event, seedMarker } = await setup(undefined, (sql) => {
+		const { client, event, seedMarker } = await setup((sql) => {
 			if (sql.includes('from "os_workspaces"')) throw failure;
 		});
 		await seedMarker();

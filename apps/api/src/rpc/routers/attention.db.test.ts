@@ -8,11 +8,11 @@ import {
 	storeOutputRevisionBody,
 	type OutputBodyBucket,
 } from "../../services/os-output-revision-body-store";
+import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
 import {
 	createWorkspaceTestCore,
-	workspaceOutputFixture,
 	workspaceTestRequest,
-} from "../../../test/workspace-output-fixture";
+} from "../../../test/workspace-test-core";
 
 it("bounds the full forwarded Deck read independently of inbox row count", async () => {
 	const orgId = "00000000-0000-4000-8000-000000000001";

@@ -20,7 +20,7 @@ import {
 	apiKeyContext,
 	clients,
 	userContext,
-} from "./__tests__/os-workspaces-env";
+} from "./__tests__/os-workspaces-clients";
 
 // Lookups outside the blueprint store are mocked per test; the core database stays real.
 const mocks = vi.hoisted(() => ({

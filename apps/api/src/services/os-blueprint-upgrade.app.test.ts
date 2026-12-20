@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { OsAppDraftContentSchema } from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
-import { clients } from "../rpc/routers/__tests__/os-workspaces-env";
+import { clients } from "../rpc/routers/__tests__/os-workspaces-clients";
 import { mergeBlueprintApp } from "./os-blueprint-upgrade";
 
 function app(client: string, server = "export default {};\n") {

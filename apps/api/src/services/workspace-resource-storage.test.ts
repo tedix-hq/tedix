@@ -7,10 +7,8 @@ import {
 } from "@tedix/db/schema/os-workspaces";
 import { listWorkspaceResourceSummaries } from "@tedix/db/queries/durable-sqlite/workspace-resources";
 import { executeOutputQuery } from "@tedix/db/queries/durable-sqlite/output-rpc";
-import {
-	createWorkspaceTestCore,
-	workspaceOutputFixture,
-} from "../../test/workspace-output-fixture";
+import { workspaceOutputFixture } from "../../test/workspace-output-fixture";
+import { createWorkspaceTestCore } from "../../test/workspace-test-core";
 import { initializeWorkspaceDocumentOwner } from "./workspace-document-owner";
 import * as storage from "./workspace-resource-storage";
 

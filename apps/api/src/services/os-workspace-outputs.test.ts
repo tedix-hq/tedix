@@ -8,10 +8,8 @@ import {
 	getOsOutputRevision,
 } from "./workspace-output-revisions";
 
-import {
-	createWorkspaceTestCore,
-	workspaceOutputFixture,
-} from "../../test/workspace-output-fixture";
+import { workspaceOutputFixture } from "../../test/workspace-output-fixture";
+import { createWorkspaceTestCore } from "../../test/workspace-test-core";
 
 const notices = vi.hoisted(() => ({ notifyOutputRevision: vi.fn() }));
 vi.mock("@tedix/workspace-feed/output-revision-notice", () => notices);

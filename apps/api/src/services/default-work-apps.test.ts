@@ -1,7 +1,5 @@
-import {
-	createWorkspaceTestCore,
-	workspaceOutputFixture,
-} from "../../test/workspace-output-fixture";
+import { workspaceOutputFixture } from "../../test/workspace-output-fixture";
+import { createWorkspaceTestCore } from "../../test/workspace-test-core";
 import blueprint from "../../../os/dev/demo-pack/work-blueprint.json";
 import {
 	createOsWorkspace,

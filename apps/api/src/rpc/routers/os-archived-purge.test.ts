@@ -11,12 +11,12 @@ import { osOutputs } from "@tedix/db/tenant-store/outputs-schema";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { purgeArchivedOsItems } from "../../services/os-archived-purge";
+import { createEnv } from "./__tests__/os-workspaces-env";
 import {
 	workspaceClient,
 	apiKeyContext,
-	createEnv,
 	userContext,
-} from "./__tests__/os-workspaces-env";
+} from "./__tests__/os-workspaces-clients";
 
 const ADMIN = ["settings:manage", "tedis:update"];
 

@@ -1,8 +1,8 @@
+import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
 import {
 	createWorkspaceTestCore,
-	workspaceOutputFixture,
 	workspaceTestRequest,
-} from "../../../test/workspace-output-fixture";
+} from "../../../test/workspace-test-core";
 /**
  * Share-links router: tenant binding, shown-once token contract, revocation,
  * and creator accountability — end to end against migrated Postgres, with

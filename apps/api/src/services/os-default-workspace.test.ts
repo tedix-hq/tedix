@@ -1,7 +1,5 @@
-import {
-	createWorkspaceTestCore,
-	workspaceOutputFixture,
-} from "../../test/workspace-output-fixture";
+import { workspaceOutputFixture } from "../../test/workspace-output-fixture";
+import { createWorkspaceTestCore } from "../../test/workspace-test-core";
 import { coreTable } from "@tedix/db/core-store/client";
 import { listOsWorkspaces } from "@tedix/db/queries/os-workspaces/workspaces";
 import { organizationMembers } from "@tedix/db/schema/organization-members";

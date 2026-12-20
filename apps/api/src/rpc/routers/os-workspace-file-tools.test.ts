@@ -8,7 +8,7 @@ import {
 	vi,
 } from "vite-plus/test";
 import { enrichInputValidationError } from "../input-validation-error";
-import { clients, homeWorkspaceId } from "./__tests__/os-workspaces-env";
+import { clients, homeWorkspaceId } from "./__tests__/os-workspaces-clients";
 
 let c: Awaited<ReturnType<typeof clients>>;
 let workspaceId: string;

@@ -15,11 +15,11 @@ import {
 import { personalResourceDelegations } from "@tedix/db/schema/personal-resource-delegations";
 import { tedis } from "@tedix/db/schema/tedis";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
 import {
 	createWorkspaceTestCore,
-	workspaceOutputFixture,
 	workspaceTestRequest,
-} from "../../../test/workspace-output-fixture";
+} from "../../../test/workspace-test-core";
 import { confirmWorkspaceFileResource } from "../../services/workspace-resource-storage";
 import type { BaseContext } from "../orpc";
 

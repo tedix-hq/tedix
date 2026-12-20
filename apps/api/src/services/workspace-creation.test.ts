@@ -4,10 +4,8 @@ import type { DbQueryClient } from "@tedix/db/query-client";
 import { coreTable } from "@tedix/db/core-store/client";
 import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
 import { workspaceOutputIndex } from "@tedix/db/schema/workspace-feed";
-import {
-	createWorkspaceTestCore,
-	workspaceOutputFixture,
-} from "../../test/workspace-output-fixture";
+import { workspaceOutputFixture } from "../../test/workspace-output-fixture";
+import { createWorkspaceTestCore } from "../../test/workspace-test-core";
 import { createWorkspaceDocumentOwner } from "./workspace-document-owner";
 import { workspacePlacementId } from "./workspace-document-placement";
 import { deleteWorkspaceWithDocuments } from "./workspace-document-delete";

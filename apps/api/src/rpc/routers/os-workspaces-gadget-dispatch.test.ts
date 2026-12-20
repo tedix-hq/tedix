@@ -22,11 +22,11 @@ import {
 } from "../../services/os-gadget-approval-settlement";
 import { authorizeGadgetInference } from "../../services/os-gadget-execution-preflight";
 
+import { createEnv } from "./__tests__/os-workspaces-env";
 import {
 	workspaceClient,
-	createEnv,
 	userContext,
-} from "./__tests__/os-workspaces-env";
+} from "./__tests__/os-workspaces-clients";
 
 // Mock admission and runtime dependencies; persist receipts and approvals in Postgres.
 const mocks = vi.hoisted(() => ({
