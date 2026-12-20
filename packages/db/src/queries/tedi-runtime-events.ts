@@ -146,7 +146,14 @@ export async function listTediRuntimeEventsForRouter(
 		MAX_TEDI_RUNTIME_EVENT_READ_LIMIT,
 	);
 	const stores = getLogStores(db);
-	if (stores && coreStore(db) === "postgres" && input.runId && input.since) {
+	let primaryPage: TediRuntimeEventRow[] | undefined;
+	const newestRunEvent = limit === 1 && input.order === "desc" && !!input.kind;
+	if (
+		stores &&
+		coreStore(db) === "postgres" &&
+		input.runId &&
+		(input.since || newestRunEvent)
+	) {
 		const retention = D1_RETENTION_TABLES.tedi_runtime_events!;
 		const cutoff = d1RetentionCutoff(
 			retention,
@@ -155,14 +162,29 @@ export async function listTediRuntimeEventsForRouter(
 		);
 		// Retention only moves events strictly older than this cutoff. A recent
 		// run window is fully covered by the primary, even on a cold isolate.
-		if (input.since >= cutoff && Number.isFinite(Date.parse(input.since))) {
+		if (
+			input.since &&
+			input.since >= cutoff &&
+			Number.isFinite(Date.parse(input.since))
+		) {
 			return listTediRuntimeEventsForRouter(stores.main, input);
+		}
+		if (newestRunEvent) {
+			primaryPage = await listTediRuntimeEventsForRouter(stores.main, input);
+			// A match inside the retention window is newer than anything
+			// moved to historical storage. Misses still need the full lookup.
+			if (primaryPage[0] && primaryPage[0].createdAt >= cutoff) {
+				return primaryPage;
+			}
 		}
 	}
 	// Both stores and archives apply the same `before` cursor; the merged set is re-limited.
 	const pages = await readLogStoresAndArchives(
 		db,
-		(store) => listTediRuntimeEventsForRouter(store, input),
+		async (store) =>
+			store === stores?.main && primaryPage
+				? primaryPage
+				: listTediRuntimeEventsForRouter(store, input),
 		{
 			to: input.before?.createdAt,
 			from: input.since,

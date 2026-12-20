@@ -473,6 +473,30 @@ describe("merged runtime event reads", () => {
 			});
 			expect(recent.map((row) => row.id)).toEqual(["recent"]);
 			expect(prepare).not.toHaveBeenCalled();
+
+			// A duplicate check has no `since` bound. A recent match needs no
+			// historical I/O, but a primary miss can still find a retained row.
+			const lookup = {
+				...scope,
+				runId: "run-recent",
+				kind: "message.completed",
+				order: "desc",
+				limit: 1,
+			} as const;
+			expect(
+				(await listTediRuntimeEventsForRouter(pg.db, lookup)).map(
+					(row) => row.id,
+				),
+			).toEqual(["recent"]);
+			expect(prepare).not.toHaveBeenCalled();
+			expect(
+				(
+					await listTediRuntimeEventsForRouter(pg.db, {
+						...lookup,
+						runId: "run-1",
+					})
+				).map((row) => row.id),
+			).toEqual(["old"]);
 		} finally {
 			await pg.close();
 		}
