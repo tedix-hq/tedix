@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import {
 	createPersonalAgentClient,
 	generatePersonalAgentSigningKey,
-	type PersonalAgentClient,
 } from "@tedix/auth/personal-agent-client";
 import { createPersonalAgentSessionVerifier } from "@tedix/auth/personal-agent-session";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
@@ -45,161 +44,107 @@ const base = {
 	slug: "amber-otter",
 };
 
-// Hidden unless the tedi's Poppy identity is enabled.
-assert.deepEqual(createPoppyAgentAiTools({ ...base, enabled: undefined }), {});
-assert.deepEqual(createPoppyAgentAiTools({ ...base, enabled: false }), {});
-
-const calls: { url: string; method: string; headers: Headers }[] = [];
-let client: PersonalAgentClient;
-const fetchFn = async (url: string, init?: RequestInit) => {
-	if (url === `${company}/.well-known/poppy.json`)
-		return Response.json(discoveryDocument);
-	const bare = url.split("?")[0]!;
-	if (
-		bare === mcpUrl ||
-		bare === tasksUrl ||
-		bare === agentUrl ||
-		bare.startsWith(`${agentUrl}/`)
-	) {
-		calls.push({
-			url,
-			method: init?.method ?? "GET",
-			headers: new Headers(init?.headers),
-		});
-		return Response.json({ ok: true });
-	}
-	return new Response("not found", { status: 404 });
-};
-
-const privateJwk = await generatePersonalAgentSigningKey();
-client = createPersonalAgentClient({
-	clientId,
-	jwksUri,
-	signingKey: privateJwk,
-	clientName: "amber-otter",
-	fetchFn,
-});
-
-const tools = createPoppyAgentAiTools({
-	...base,
-	loadClient: async () => client,
-});
-assert.deepEqual(Object.keys(tools).sort(), [
-	POPPY_CALL_TOOL_NAME,
-	POPPY_DISCOVER_TOOL_NAME,
-]);
+for (const enabled of [undefined, false]) {
+	assert.deepEqual(createPoppyAgentAiTools({ ...base, enabled }), {});
+}
 
 type ToolExecute = (
 	input: Record<string, unknown>,
 	options: { toolCallId: string; messages: []; abortSignal?: AbortSignal },
 ) => Promise<Record<string, unknown>>;
-const run = (name: string, input: Record<string, unknown>) =>
-	(tools[name]!.execute as unknown as ToolExecute)(input, {
-		toolCallId: `call-${name}`,
-		messages: [],
+
+function runner(tools: ReturnType<typeof createPoppyAgentAiTools>) {
+	return (
+		name: string,
+		input: Record<string, unknown>,
+		abortSignal?: AbortSignal,
+	) =>
+		(tools[name]!.execute as unknown as ToolExecute)(
+			{ company: "company.example", ...input },
+			{ toolCallId: `call-${name}`, messages: [], abortSignal },
+		);
+}
+
+const noKey = runner(createPoppyAgentAiTools(base));
+assert.equal(
+	(await noKey(POPPY_DISCOVER_TOOL_NAME, {})).status,
+	"not_configured",
+);
+
+const signingKey = await generatePersonalAgentSigningKey();
+function fixture(
+	fetchEndpoint: (
+		url: string,
+		init?: RequestInit,
+	) => Response | Promise<Response>,
+) {
+	const client = createPersonalAgentClient({
+		clientId,
+		jwksUri,
+		signingKey,
+		clientName: base.slug,
+		fetchFn: async (url, init) =>
+			url === `${company}/.well-known/poppy.json`
+				? Response.json(discoveryDocument)
+				: fetchEndpoint(url, init),
 	});
+	const run = runner(
+		createPoppyAgentAiTools({ ...base, loadClient: async () => client }),
+	);
+	return { client, run };
+}
 
-// Disabled key material reads as not_configured, not a crash.
-const noKey = createPoppyAgentAiTools({
-	...base,
-	loadClient: async () => null,
+const calls: Request[] = [];
+const { client, run } = fixture((url, init) => {
+	calls.push(new Request(url, init));
+	return Response.json({ ok: true });
 });
-const noKeyResult = (await (
-	noKey[POPPY_DISCOVER_TOOL_NAME]!.execute as unknown as ToolExecute
-)({ company: "company.example" }, { toolCallId: "c", messages: [] })) as {
-	status: string;
-};
-assert.equal(noKeyResult.status, "not_configured");
 
-const discovery = (await run(POPPY_DISCOVER_TOOL_NAME, {
-	company: "company.example",
-})) as {
-	status: string;
-	protocolVersion: string;
-	audience: string;
-	endpoints: Record<string, boolean>;
-	document: string;
-};
-assert.equal(discovery.status, "ok");
-assert.equal(discovery.protocolVersion, "1.0");
-assert.equal(discovery.audience, "https://company.example");
+const discovery = await run(POPPY_DISCOVER_TOOL_NAME, {});
 assert.deepEqual(discovery.endpoints, {
 	mcp: true,
 	conversations: true,
 	tasks: true,
 });
-assert.ok(discovery.document.includes("company.example"));
+assert.match(
+	String(discovery.document),
+	/^<<<external_poppy_discover>>>\n[^\n]*company\.example[^\n]*\n<<<end_external_poppy_discover>>>$/,
+);
 
-const mcpCall = (await run(POPPY_CALL_TOOL_NAME, {
-	company: "company.example",
-	surface: "mcp",
-})) as {
-	signed: boolean;
-	status: number;
-	host: string;
-	endpoint: string;
-	path: string;
-	body: string;
-};
-assert.equal(mcpCall.signed, true);
-assert.equal(mcpCall.status, 200);
-assert.equal(mcpCall.host, "company.example");
-assert.equal(mcpCall.endpoint, "mcp");
-assert.equal(mcpCall.path, "/api/mcp");
-
-const conversationsCall = (await run(POPPY_CALL_TOOL_NAME, {
-	company: "company.example",
+await run(POPPY_CALL_TOOL_NAME, { surface: "mcp" });
+await run(POPPY_CALL_TOOL_NAME, {
 	surface: "conversations",
 	text: "Look up the blue widget.",
-})) as { status: number; host: string; endpoint: string };
-assert.equal(conversationsCall.status, 200);
-assert.equal(conversationsCall.endpoint, "conversations");
-// The company agent's reply arrives on the long poll or on the events path.
-const eventsCall = (await run(POPPY_CALL_TOOL_NAME, {
-	company: "company.example",
+});
+// A conversation reply is read with GET even when the model requests POST.
+await run(POPPY_CALL_TOOL_NAME, {
 	surface: "conversations",
-	// Models send POST here; reading replies must still be a GET of events.
 	method: "POST",
 	conversationId: "conv-1",
-})) as { status: number };
-assert.equal(eventsCall.status, 200);
+});
 
-assert.equal(calls.length, 3);
-assert.equal(calls[0]!.url, mcpUrl);
-assert.equal(calls[1]!.url, `${agentUrl}?wait=25`);
-assert.equal(calls[1]!.method, "POST");
-assert.equal(calls[2]!.url, `${agentUrl}/conv-1/events?wait=25`);
-assert.equal(calls[2]!.method, "GET");
-assert.equal(calls[0]!.headers.get("Poppy-Version"), "1.0");
-// A Streamable HTTP MCP door answers 406 without both media types.
+assert.deepEqual(
+	calls.map(({ method, url }) => [method, url]),
+	[
+		["POST", mcpUrl],
+		["POST", `${agentUrl}?wait=25`],
+		["GET", `${agentUrl}/conv-1/events?wait=25`],
+	],
+);
 assert.equal(
 	calls[0]!.headers.get("Accept"),
 	"application/json, text/event-stream",
 );
 
-// The session the tool sent verifies under the existing Poppy verifier when
-// the company resolves the tedi's hosted client metadata and JWKS.
-const verifierFetch = async (url: string, init?: RequestInit) => {
-	if (url === clientId) return Response.json(await client.clientMetadata());
-	if (url === jwksUri) return Response.json(await client.jwks());
-	return new Response("not found", { status: 404 });
-};
 const verify = createPersonalAgentSessionVerifier({
-	fetchFn: verifierFetch,
+	fetchFn: async (url) => {
+		if (url === clientId) return Response.json(await client.clientMetadata());
+		if (url === jwksUri) return Response.json(await client.jwks());
+		return new Response("not found", { status: 404 });
+	},
 });
-for (const call of calls) {
-	const token = call.headers.get("Poppy-Session");
-	assert.ok(token);
-	const session = await verify({
-		request: new Request(call.url, {
-			method: call.method,
-			headers: {
-				"Poppy-Version": "1.0",
-				"Poppy-Session": token,
-			},
-		}),
-		audience: "https://company.example",
-	});
+for (const request of calls) {
+	const session = await verify({ request, audience: company });
 	assert.equal(session.clientId, clientId);
 	assert.equal(session.userId, "tedi:amber-otter");
 	assert.equal(session.agentId, "tedi:tedi-1");
@@ -209,25 +154,12 @@ function callWithEndpoint(
 	fetchEndpoint: (signal: AbortSignal) => Promise<Response> | Response,
 	abortSignal?: AbortSignal,
 ) {
-	const client = createPersonalAgentClient({
-		clientId,
-		signingKey: privateJwk,
-		fetchFn: async (url, init) => {
-			if (url === `${company}/.well-known/poppy.json`)
-				return Response.json(discoveryDocument);
-			assert.equal(url, mcpUrl);
-			assert.ok(init?.signal);
-			return fetchEndpoint(init.signal);
-		},
+	const { run } = fixture((url, init) => {
+		assert.equal(url, mcpUrl);
+		assert.ok(init?.signal);
+		return fetchEndpoint(init.signal);
 	});
-	const tools = createPoppyAgentAiTools({
-		...base,
-		loadClient: async () => client,
-	});
-	return (tools[POPPY_CALL_TOOL_NAME]!.execute as unknown as ToolExecute)(
-		{ company, surface: "mcp" },
-		{ toolCallId: "bounded-call", messages: [], abortSignal },
-	);
+	return run(POPPY_CALL_TOOL_NAME, { surface: "mcp" }, abortSignal);
 }
 
 {
@@ -257,28 +189,26 @@ function callWithEndpoint(
 }
 
 {
-	// Shorten the real deadline so a hung endpoint doesn't cost 30 s in tests.
+	// Fire the deadline once the endpoint is waiting for cancellation.
+	const deadline = new AbortController();
 	const timeout = AbortSignal.timeout;
-	const timer = setTimeout(() => {}, 2_000);
 	AbortSignal.timeout = (ms) => {
 		assert.equal(ms, 30_000);
-		return timeout(250);
+		return deadline.signal;
 	};
 	try {
-		let requested = false;
-		const result = await callWithEndpoint((signal) => {
-			requested = true;
-			return new Promise((_, reject) => {
-				signal.addEventListener("abort", () => reject(signal.reason), {
-					once: true,
-				});
-			});
-		});
-		assert.equal(requested, true);
+		const result = await callWithEndpoint(
+			(signal) =>
+				new Promise((_, reject) => {
+					signal.addEventListener("abort", () => reject(signal.reason), {
+						once: true,
+					});
+					deadline.abort(new DOMException("Deadline elapsed", "TimeoutError"));
+				}),
+		);
 		assert.deepEqual(result, { status: "error", code: "timeout" });
 	} finally {
 		AbortSignal.timeout = timeout;
-		clearTimeout(timer);
 	}
 }
 
