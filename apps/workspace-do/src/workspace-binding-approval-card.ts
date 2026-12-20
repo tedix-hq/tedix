@@ -1,0 +1,91 @@
+import {
+	APPROVAL_MODE_TEXT,
+	type ActionClass,
+} from "@tedix/api-contract/utils/approval-holds";
+import type { CallRefusedError } from "@tedix/agent-governance/wrap-binding";
+import type { BindingName } from "./binding-names";
+import { commandRuleScope } from "./command-rules";
+import { boundedEventInput } from "./event-ledger";
+import { stepLabel } from "./step-labels";
+import { webApprovalTitle } from "./web";
+import { newAppCardInput } from "./workspace-app-cards";
+import type { TurnPolicy } from "./workspace-binding-call";
+import { approvalParties, type TurnRow } from "./workspace-chat-rows";
+
+export interface BindingApprovalCardContext {
+	binding: BindingName;
+	method: string;
+	args: unknown[];
+	stepId: string;
+	policy: TurnPolicy;
+	backgroundTask: boolean;
+	ownComputer: boolean;
+	appStepEffect: "read" | "write" | undefined;
+}
+
+export function bindingApprovalCard(
+	turnId: string,
+	origin: TurnRow | undefined,
+	error: CallRefusedError,
+	call: BindingApprovalCardContext,
+	card: {
+		cls: ActionClass;
+		appliesNow: boolean;
+		target: { id: string; title: string } | null;
+		mayRead: string[];
+	},
+) {
+	const {
+		binding,
+		method,
+		args,
+		stepId,
+		policy,
+		backgroundTask,
+		ownComputer,
+		appStepEffect,
+	} = call;
+	const { cls, appliesNow, target, mayRead } = card;
+	const request = args[0];
+	return {
+		type: "approval.requested" as const,
+		...approvalParties(origin),
+		turnId,
+		stepId,
+		approvalId: error.record.id,
+		// Web and tedi cards name the site or tool when the call supplies it.
+		title:
+			(binding === "web" && method === "fetch"
+				? webApprovalTitle(request)
+				: null) ??
+			(binding === "tedi" && method === "call"
+				? stepLabel(binding, method, request).label
+				: stepLabel(binding, method, undefined, appStepEffect).label),
+		reason: error.decision.reason,
+		reviewExplanation:
+			cls === "always"
+				? "This action needs a person's decision in every approval mode."
+				: `${APPROVAL_MODE_TEXT[policy.mode].label}: this ${backgroundTask ? "background task" : "action"} requires review.`,
+		policy: error.decision.gate,
+		input: boundedEventInput(
+			binding === "apps" && method === "create"
+				? newAppCardInput(request, mayRead)
+				: binding === "apps" && method === "allowRead"
+					? { ...(request as object), mayRead }
+					: request,
+		),
+		...(target ? { target: { id: target.id, title: target.title } } : {}),
+		...(appliesNow ? { automatic: true as const } : {}),
+		...(ownComputer &&
+		policy.mode !== "read_only" &&
+		cls !== "always" &&
+		boundedEventInput(request) === request &&
+		commandRuleScope(error.record.resource, method, args)
+			? { canAlwaysAllowCommand: true as const }
+			: {}),
+		// What Tedix always asks for is decided one at a time.
+		...(!appliesNow && cls !== "always"
+			? { approveAllInTurn: true as const }
+			: {}),
+	};
+}
