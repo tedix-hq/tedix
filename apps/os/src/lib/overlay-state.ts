@@ -8,10 +8,13 @@
  */
 
 import type { RuntimeStreamEvent } from "@tedix/api-contract/schemas/runtime-submissions";
+import type { ChatRuntimePhase } from "@tedix/chat-transport/runtime-frames";
 import {
-	type ChatRuntimePhase,
-	isChatRuntimePhase,
-} from "@tedix/chat-transport/runtime-frames";
+	deltaStreamAttempt,
+	isHomeNarrationEvent,
+	readPayloadString,
+	readStreamedPhase,
+} from "./overlay-event-fields";
 
 /**
  * The runtime's turn-progress label for one run: which phase it is in, an
@@ -82,102 +85,6 @@ function newRunState(runId: string, attempt = 0): OverlayRunState {
 		phase: null,
 		rationaleChunks: new Map(),
 	};
-}
-
-function payloadRecord(event: RuntimeStreamEvent): Record<string, unknown> {
-	const payload = event.payload;
-	return payload !== null &&
-		payload !== undefined &&
-		typeof payload === "object"
-		? (payload as Record<string, unknown>)
-		: {};
-}
-
-/**
- * Reads a field the server may stamp either at the envelope top level or in
- * `payload`. `RuntimeStreamEventSchema` is a strict object — the Cap'n machine
- * `safeParse`s every frame through it, so unknown top-level keys are STRIPPED
- * before the reducer sees them. `payload` is therefore the only field that
- * survives the wire for phase/channel data; the top-level read is kept for a
- * future schema that carries them natively.
- */
-function eventField(event: RuntimeStreamEvent, name: string): unknown {
-	const top = (event as unknown as Record<string, unknown>)[name];
-	return top !== undefined ? top : payloadRecord(event)[name];
-}
-
-function readStreamedPhase(event: RuntimeStreamEvent): StreamedPhase | null {
-	if (event.kind !== "message.phase") return null;
-	const phase = eventField(event, "phase");
-	if (!isChatRuntimePhase(phase)) return null;
-	const detail = eventField(event, "detail");
-	const at = eventField(event, "at");
-	const since =
-		typeof at === "string" && Number.isFinite(Date.parse(at))
-			? Date.parse(at)
-			: Date.parse(event.createdAt);
-	return {
-		phase,
-		detail: typeof detail === "string" && detail.trim() ? detail.trim() : null,
-		since: Number.isFinite(since) ? since : Date.now(),
-		sequence: typeof event.sequence === "number" ? event.sequence : 0,
-	};
-}
-
-function deltaStreamAttempt(event: RuntimeStreamEvent): number {
-	const metadata = event.payload?.metadata;
-	if (
-		metadata !== null &&
-		typeof metadata === "object" &&
-		!Array.isArray(metadata)
-	) {
-		const attempt = (metadata as Record<string, unknown>).streamAttempt;
-		if (
-			typeof attempt === "number" &&
-			Number.isInteger(attempt) &&
-			attempt >= 0
-		) {
-			return attempt;
-		}
-	}
-	return 0;
-}
-
-/**
- * Does this finalization belong to a row the rendered transcript DROPS?
- *
- * `apps/api/src/rpc/routers/kernel/home-narration.ts` stamps
- * `payload.metadata.homeNarration` on every assistant turn whose prose merely
- * restates the delegation receipt (the dispatch ack "On it — delegating to
- * {tedi} now…", the operator-cancel marker, a status-only terminal
- * restatement). `readMessages` → `collapseHomeDelegationNarration` then DROPS
- * those rows from the transcript, or keeps them with `content: ""`. Either way
- * the durable bubble never carries the prose.
- *
- * The overlay's swap rule is "render until the durable row lands"
- * ({@link visibleOverlays}), keyed on the row's id appearing in the
- * transcript. For a dropped row that id never appears, so the overlay is
- * immortal — and because overlays render BELOW every durable message, the ack
- * stayed pinned to the bottom of the thread while the delegated result landed
- * above it minutes later (DOM order [user] → [delegated result] → [ack],
- * causally inverted). Dropping the overlay here is the
- * ordering fix at its source: the client stops rendering exactly what the
- * server's read path already decided not to render, so a live thread and the
- * same thread after a reload agree.
- *
- * `realtime-projections.ts` defers to the read on the SAME marker for the
- * transcript-cache patch; this is that rule applied to the streaming lane.
- */
-function isHomeNarrationEvent(event: RuntimeStreamEvent): boolean {
-	const metadata = event.payload?.metadata;
-	if (
-		metadata === null ||
-		typeof metadata !== "object" ||
-		Array.isArray(metadata)
-	) {
-		return false;
-	}
-	return (metadata as Record<string, unknown>).homeNarration !== undefined;
 }
 
 function joinChunks(chunks: ReadonlyMap<number, string>): string {
@@ -283,12 +190,7 @@ export function applyOverlayEvent(
 		}
 		case "message.completed": {
 			const payload = event.payload;
-			const role =
-				payload !== null &&
-				payload !== undefined &&
-				typeof payload.role === "string"
-					? payload.role
-					: null;
+			const role = readPayloadString(payload, "role");
 			if (role !== null && role !== "assistant") return false;
 			// The rendered transcript drops/blanks this row, so there is nothing to
 			// swap to and an overlay kept here would pin below every later durable
@@ -298,12 +200,7 @@ export function applyOverlayEvent(
 			const existing = state.get(runId);
 			const run: OverlayRunState = existing ?? newRunState(runId);
 			if (existing === undefined) state.set(runId, run);
-			const content =
-				payload !== null &&
-				payload !== undefined &&
-				typeof payload.content === "string"
-					? payload.content
-					: null;
+			const content = readPayloadString(payload, "content");
 			const finalText = content ?? reassembledText(run);
 			const messageId = event.messageId ?? run.messageId;
 			if (
