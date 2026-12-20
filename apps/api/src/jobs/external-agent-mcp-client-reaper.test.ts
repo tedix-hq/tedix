@@ -10,7 +10,7 @@ const searchClients = vi.hoisted(() => vi.fn());
 const loadServers = vi.hoisted(() => vi.fn());
 const listHeld = vi.hoisted(() => vi.fn());
 
-vi.mock("@tedix/db/client", () => ({ createDbClient: () => ({}) }));
+vi.mock("@tedix/db/core-store/scope", () => ({ coreDb: () => ({}) }));
 vi.mock("../rpc/routers/descope-aih-env", () => ({
 	requireAihEnv: () => ({
 		DESCOPE_PROJECT_ID: "p",
