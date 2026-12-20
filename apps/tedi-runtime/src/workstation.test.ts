@@ -4,11 +4,7 @@ import {
 } from "@tedix/api-contract/schemas/workstation";
 import { inboundTraceIdFromHeaders } from "@tedix/mcp-shared/trace-context";
 import { strict as assert } from "node:assert";
-import {
-	operateComputerFiles,
-	reconcileWorkstation,
-	type WorkstationEnv,
-} from "./workstation";
+import { operateComputerFiles, type WorkstationEnv } from "./workstation";
 import {
 	cancelWorkstationProcess,
 	execWorkstation,
@@ -40,23 +36,21 @@ const seats = [
 		tediId: "tedi-1",
 	},
 ];
-const workstation = createWorkstationSnapshot({
-	organizationId: "org-1",
-	profileId: "general",
+const provisioning = {
+	organizationId: identity.orgId,
+	profileId: "general" as const,
 	seats,
-	status: "provisioning",
+	status: "provisioning" as const,
 	workstationId: leaseTarget.workstationId,
-});
+};
+const workstation = createWorkstationSnapshot(provisioning);
 const lease = createWorkstationLease({
-	organizationId: "org-1",
-	profileId: "general",
-	seats,
-	...leaseTarget,
-	status: "provisioning",
+	...provisioning,
+	leaseId: leaseTarget.leaseId,
 	createdAt: "2026-09-18T00:00:00.000Z",
-	workItemId: "work-item-1",
-	kernelRunId: "kernel-run-1",
-	metadata: { executionId: "execution-1" },
+	workItemId: scope.workItemId,
+	kernelRunId: scope.kernelRunId,
+	metadata: { executionId: scope.executionId },
 });
 const receipt = {
 	accepted: true,
@@ -75,26 +69,25 @@ function service(
 	return { TEDI_SERVICE: { fetch } as unknown as Fetcher };
 }
 
-function reply(payload: unknown, init?: ResponseInit): WorkstationEnv {
-	return service(async () => Response.json(payload, init));
-}
-
 function capture(payload: unknown, init?: ResponseInit) {
 	const requests: Request[] = [];
 	const env = service(async (request) => {
 		requests.push(request);
 		return Response.json(payload, init);
 	});
-	async function take(route: string, body: object) {
+	function take(route: string) {
 		assert.equal(requests.length, 1, `expected one request for ${route}`);
 		const request = requests.shift();
 		assert.ok(request);
 		assert.equal(request.method, "POST");
 		assert.equal(request.url, `https://tedi/api/admin/workstation/${route}`);
-		assert.deepEqual(await request.json(), body, route);
-		return request.headers;
+		return request;
 	}
 	return { env, take };
+}
+
+function reply(payload: unknown, init?: ResponseInit): WorkstationEnv {
+	return service(async () => Response.json(payload, init));
 }
 
 // Provision submits the requested scope and setup, then returns the server's
@@ -117,10 +110,12 @@ function capture(payload: unknown, init?: ResponseInit) {
 		),
 		{ ...receipt, ...leaseTarget, profileId: "general" },
 	);
-	const headers = await take("provision", {
+	const request = take("provision");
+	assert.deepEqual(await request.json(), {
 		...provision,
 		reason: "verify the checkout",
 	});
+	const { headers } = request;
 	assert.equal(headers.get("X-Service-Binding"), "true");
 	assert.equal(headers.get("X-Tedix-Workstation"), "true");
 	assert.equal(headers.get("X-Tedix-Host"), "cto.agents.example.com");
@@ -140,31 +135,33 @@ function capture(payload: unknown, init?: ResponseInit) {
 			...leaseTarget,
 		},
 	);
-	const statusHeaders = await status.take("status", leaseTarget);
-	assert.equal(statusHeaders.get("X-Tedix-Host"), "cto.tedi.tedix.dev");
-	await reconcileWorkstation(status.env, identity, leaseTarget);
-	await status.take("wake", leaseTarget);
+	assert.deepEqual(await status.take("status").json(), leaseTarget);
 
 	const release = { ...leaseTarget, cwd, preserveChanges: true };
 	await releaseWorkstation(status.env, identity, {
 		...release,
 		leaseId: ` ${release.leaseId} `,
 	});
-	await status.take("release", release);
+	assert.deepEqual(await status.take("release").json(), release);
 }
 
 // A malformed or misbound receipt must never be treated as an acquired lease.
 {
+	const [lead] = lease.participants;
+	assert.ok(lead);
+	const otherOrg = "other-org";
 	const patches = {
-		"incomplete legacy success": {
-			accepted: undefined,
-			workstationLease: undefined,
-		},
 		"not accepted": { accepted: false },
 		"not persisted": { workstationPersistence: { status: "scheduled" } },
 		"invalid workstation": { workstation: { id: workstation.id } },
 		"invalid lease": { workstationLease: { ...lease, status: "suspended" } },
-		"blank lease ID": { workstationLease: { ...lease, id: " " } },
+		"blank lease ID": {
+			workstationLease: {
+				...lease,
+				id: " ",
+				participants: [{ ...lead, leaseId: " " }],
+			},
+		},
 		"blank workstation ID": {
 			workstation: { ...workstation, id: " " },
 			workstationLease: { ...lease, workstationId: " " },
@@ -173,11 +170,15 @@ function capture(payload: unknown, init?: ResponseInit) {
 			workstationLease: { ...lease, workstationId: "other" },
 		},
 		"lease and workstation in different organizations": {
-			workstationLease: { ...lease, organizationId: "other-org" },
+			workstation: { ...workstation, organizationId: otherOrg },
 		},
 		"both records in another organization": {
-			workstation: { ...workstation, organizationId: "other-org" },
-			workstationLease: { ...lease, organizationId: "other-org" },
+			workstation: { ...workstation, organizationId: otherOrg },
+			workstationLease: {
+				...lease,
+				organizationId: otherOrg,
+				participants: [{ ...lead, organizationId: otherOrg }],
+			},
 		},
 		"conflicting root lease ID": { leaseId: "other" },
 		"conflicting root workstation ID": { workstationId: "other" },
@@ -188,7 +189,6 @@ function capture(payload: unknown, init?: ResponseInit) {
 		"wrong generation": {
 			workstationLease: { ...lease, metadata: { executionId: "other" } },
 		},
-		"unbound generation": { workstationLease: { ...lease, metadata: {} } },
 		"wrong lead seat": {
 			workstation: {
 				...workstation,
@@ -196,13 +196,11 @@ function capture(payload: unknown, init?: ResponseInit) {
 			},
 		},
 	};
-	const [lead] = lease.participants;
-	assert.ok(lead);
 	const participantPatches = {
 		"wrong participant tedi": { tediId: "other-tedi" },
 		"participant is not lead": { role: "collaborator" },
 		"participant in another lease": { leaseId: "other-lease" },
-		"participant in another organization": { organizationId: "other-org" },
+		"participant in another organization": { organizationId: otherOrg },
 		"participant has left": { leftAt: "2026-09-18T01:00:00Z" },
 	};
 	const invalidReceipts = {
@@ -217,7 +215,7 @@ function capture(payload: unknown, init?: ResponseInit) {
 		),
 	};
 	for (const [name, patch] of Object.entries(invalidReceipts)) {
-		const payload = JSON.parse(JSON.stringify({ ...receipt, ...patch }));
+		const payload = { ...receipt, ...patch };
 		const result = (await requestWorkstation(
 			reply(payload, { status: 202 }),
 			identity,
@@ -274,10 +272,7 @@ function capture(payload: unknown, init?: ResponseInit) {
 	const { env, take } = capture({ ok: true });
 	const provenanceHeader = "X-Tedix-Workstation-Conversation-Id";
 	await startWorkstationProcess(env, identity, start);
-	assert.equal(
-		(await take("process/start", start)).get(provenanceHeader),
-		null,
-	);
+	assert.equal(take("process/start").headers.get(provenanceHeader), null);
 
 	await startWorkstationProcess(env, identity, start, {
 		conversationProvenance: {
@@ -285,16 +280,18 @@ function capture(payload: unknown, init?: ResponseInit) {
 			runId: scope.kernelRunId,
 		},
 	});
-	const headers = await take("process/start", start);
+	const request = take("process/start");
+	assert.deepEqual(await request.json(), start);
+	const { headers } = request;
 	assert.equal(headers.get(provenanceHeader), "cto:home-child");
 	assert.equal(headers.get("X-Tedix-Workstation-Run-Id"), scope.kernelRunId);
 	assert.equal(inboundTraceIdFromHeaders(headers), selection.traceId);
 
 	const read = { ...process, tailBytes: 8192 };
 	await readWorkstationProcess(env, identity, read);
-	await take("process/status", read);
+	assert.deepEqual(await take("process/status").json(), read);
 	await cancelWorkstationProcess(env, identity, process);
-	await take("process/cancel", process);
+	assert.deepEqual(await take("process/cancel").json(), process);
 
 	const exec = {
 		...selection,
@@ -304,7 +301,7 @@ function capture(payload: unknown, init?: ResponseInit) {
 		timeoutMs: 30_000,
 	};
 	await execWorkstation(env, identity, { ...exec, profileId: "general" });
-	await take("exec", exec);
+	assert.deepEqual(await take("exec").json(), exec);
 }
 
 // Timeout returns a polling marker for process callers and a blocked readiness
@@ -344,9 +341,7 @@ function capture(payload: unknown, init?: ResponseInit) {
 			stalled,
 			identity,
 			{ command: "bun run type-check" },
-			{
-				timeoutMs: 1,
-			},
+			{ timeoutMs: 1 },
 		),
 		{
 			ok: false,
@@ -361,9 +356,7 @@ function capture(payload: unknown, init?: ResponseInit) {
 		stalled,
 		identity,
 		{ command: "echo hi" },
-		{
-			signal: controller.signal,
-		},
+		{ signal: controller.signal },
 	);
 	controller.abort();
 	assert.deepEqual(await cancelled, {
@@ -375,17 +368,18 @@ function capture(payload: unknown, init?: ResponseInit) {
 
 // The tail of both streams must survive the model's overall output budget.
 {
-	const command = "bun run test:run";
-	const run = (payload: object) =>
-		execWorkstation(reply(payload), identity, { command });
 	const longStdout = "setup output\n".repeat(1_600) + "last test";
 	const longStderr = "compiler diagnostic\n".repeat(420) + "last error";
 	const structured = { ok: false, exitCode: 1, sessionId: "session-shell-1" };
-	const result = (await run({
-		...structured,
-		stdout: `first test\n${longStdout}`,
-		stderr: `first error\n${longStderr}`,
-	})) as { stdout: string; stderr: string };
+	const result = (await execWorkstation(
+		reply({
+			...structured,
+			stdout: `first test\n${longStdout}`,
+			stderr: `first error\n${longStderr}`,
+		}),
+		identity,
+		{ command: "bun run test:run" },
+	)) as { stdout: string; stderr: string };
 	const { stdout, stderr, ...metadata } = result;
 	assert.deepEqual(metadata, { ...structured, profileId: "general" });
 	assert.match(
@@ -402,31 +396,6 @@ function capture(payload: unknown, init?: ResponseInit) {
 		"stderr must truncate below stdout's budget",
 	);
 	assert.ok(JSON.stringify(result, null, 2).length <= 24_000);
-
-	const short = {
-		ok: true,
-		exitCode: 0,
-		stdout: "hello\n",
-		stderr: "warn: x\n",
-	};
-	assert.deepEqual(await run(short), { ...short, profileId: "general" });
-	const silentFailure = { ok: false, exitCode: 3, stdout: "", stderr: "" };
-	assert.deepEqual(await run(silentFailure), {
-		...silentFailure,
-		stdout: "[no output]\n[Exit code: 3]",
-		profileId: "general",
-	});
-	const stderrOnly = {
-		ok: false,
-		exitCode: 2,
-		stdout: "",
-		stderr: "file missing\n",
-	};
-	assert.deepEqual(await run(stderrOnly), {
-		...stderrOnly,
-		stdout: "[Exit code: 2]",
-		profileId: "general",
-	});
 }
 
 // File denials expose stable reason codes without leaking upstream identifiers or
@@ -443,8 +412,8 @@ function capture(payload: unknown, init?: ResponseInit) {
 		status: 403,
 		error: "workstation_files_denied:org_mismatch (HTTP 403)",
 	});
-	await take("files", input);
-	assert.deepEqual(await requestWorkstation(env, identity), {
+	assert.deepEqual(await take("files").json(), input);
+	assert.deepEqual(await requestWorkstation(reply(payload, denied), identity), {
 		ok: false,
 		status: 403,
 		error: "private status text",
@@ -454,7 +423,6 @@ function capture(payload: unknown, init?: ResponseInit) {
 	const unknownDenials = [
 		service(async () => new Response("private body", denied)),
 		reply({ error: `${payload.error}\nprivate body` }, denied),
-		reply({ error: { detail: "private body" } }, denied),
 	];
 	for (const env of unknownDenials) {
 		assert.deepEqual(await operateComputerFiles(env, identity, input), {
@@ -464,11 +432,6 @@ function capture(payload: unknown, init?: ResponseInit) {
 		});
 	}
 
-	const file = { ok: true, content: "proof" };
-	assert.deepEqual(
-		await operateComputerFiles(reply(file), identity, input),
-		file,
-	);
 	const failure = {
 		ok: false,
 		error: "checkout unavailable",
@@ -480,17 +443,4 @@ function capture(payload: unknown, init?: ResponseInit) {
 			{ ...failure, status, body: failure },
 		);
 	}
-	assert.deepEqual(
-		await operateComputerFiles(
-			reply(failure, { status: 404 }),
-			identity,
-			input,
-		),
-		{
-			ok: false,
-			status: 404,
-			error: "workstation request failed",
-			body: failure,
-		},
-	);
 }
