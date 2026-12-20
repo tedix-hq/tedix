@@ -79,6 +79,9 @@ describe("telemetry middleware — slow calls", () => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
 		const ctx = makeServerCtx();
 		const timings = requestPhaseTimings(ctx.ctx);
+		timings.recordApi(
+			"output-resolve;dur=15, output-revision;dur=3050, unrelated;dur=1",
+		);
 		const callback = wrapToolCallTelemetry(
 			"tedix__choose_work_tool",
 			ctx as never,
@@ -102,6 +105,7 @@ describe("telemetry middleware — slow calls", () => {
 			traceId: "trace-uuid",
 			slowestStep: "record_policy_approval",
 			phaseMs: { policy: expect.any(Number) },
+			apiPhaseMs: { "output-resolve": 15, "output-revision": 3050 },
 			stepMs: { record_policy_approval: expect.any(Number) },
 		});
 		warn.mockRestore();

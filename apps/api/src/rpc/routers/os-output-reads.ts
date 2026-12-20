@@ -225,13 +225,21 @@ export const outputsHistory = readOs.outputs.history.handler(
 
 export const outputsGet = readOs.outputs.get.handler(
 	async ({ input, context }) => {
+		let mark = Date.now();
+		const lap = (name: string) => {
+			const now = Date.now();
+			context.serverTiming?.push(`${name};dur=${now - mark}`);
+			mark = now;
+		};
 		const output = await requireOutput(
 			context,
 			input.outputId,
 			"outputs.read",
 			input.workspaceId,
 		);
+		lap("output-resolve");
 		const currentRevision = await readVisibleOutputRevision(context, output);
+		lap("output-revision");
 		const candidate = hasTedisReadAuthorization(context)
 			? await findKernelRuntimeRunForOutputRevision(queryDb(context), {
 					organizationId: output.organizationId,
@@ -247,6 +255,7 @@ export const outputsGet = readOs.outputs.get.handler(
 					required: "read",
 				})
 			: null;
+		lap("output-authoring-run");
 		return {
 			output: mapOsOutputRow(output),
 			currentRevision,

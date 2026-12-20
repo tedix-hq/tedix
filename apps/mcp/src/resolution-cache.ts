@@ -13,6 +13,7 @@ import {
 import {
 	contentFreeMcpException,
 	createMcpLogger,
+	mcpErrorCode,
 	mcpFailureClass,
 } from "./log";
 import {
@@ -43,6 +44,7 @@ interface ResolutionEpoch {
 	epoch: string | null | undefined;
 	expiresAt: number;
 	refreshAt: number;
+	readFailed?: boolean;
 	/** The read in flight, so a request without a confirmed epoch can wait for it. */
 	pending?: Promise<void>;
 }
@@ -113,23 +115,36 @@ async function refreshResolutionEpoch(
 		// so a late R2 response cannot republish an obsolete epoch.
 		entry.epoch = epoch;
 		entry.expiresAt = startedAt + APP_RESOLUTION_EPOCH_TTL_MS;
-		if (slow || Math.random() < 0.1) {
+		const recovered = entry.readFailed;
+		entry.readFailed = false;
+		if (recovered || slow || Math.random() < 0.1) {
 			log.info("App resolution epoch read completed", {
 				event: "cache_read.completed",
 				step: "app_resolution_epoch_read",
 				durationMs: Date.now() - startedAt,
 				r2HeadersMs,
 				outcome: "ok",
-				reason: slow ? "slow" : undefined,
+				reason: recovered ? "recovered" : slow ? "slow" : undefined,
 			});
 		}
 	} catch (error) {
-		entry.refreshAt = 0;
-		log.warn("App resolution epoch read failed", {
-			event: "resolution.epoch_read_failed",
-			outcome: "unavailable",
-			error: contentFreeMcpException(error),
-		});
+		if (resolutionEpochs.get(cacheKey) !== entry) return;
+		// During an outage, resolve live and probe no faster than a normal
+		// refresh. Report the first failure for this key until a read succeeds.
+		entry.epoch = undefined;
+		entry.refreshAt = Date.now() + APP_RESOLUTION_EPOCH_TTL_MS / 2;
+		if (!entry.readFailed) {
+			entry.readFailed = true;
+			log.warn("App resolution epoch read failed", {
+				event: "resolution.epoch_read_failed",
+				outcome: "unavailable",
+				resourceKey: cacheKey,
+				r2HeadersMs,
+				durationMs: Date.now() - startedAt,
+				errorCode: mcpErrorCode(error),
+				...mcpFailureClass(error),
+			});
+		}
 	} finally {
 		clearTimeout(slowTimer);
 	}
@@ -152,6 +167,7 @@ function currentResolutionEpoch(
 			epoch,
 			expiresAt: cached?.expiresAt ?? 0,
 			refreshAt: now + APP_RESOLUTION_EPOCH_TTL_MS / 2,
+			readFailed: cached?.readFailed,
 		};
 		setBoundedCacheEntry(
 			resolutionEpochs,

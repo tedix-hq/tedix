@@ -216,17 +216,72 @@ it("serves the snapshot to a cold isolate whose epoch read takes seconds", async
 			epoch: null,
 		}),
 	);
-	const get = bucket.get.getMockImplementation()!;
-	bucket.get.mockImplementation(async (key) => {
+	const head = bucket.head.getMockImplementation()!;
+	bucket.head.mockImplementation(async (key) => {
 		if (key.startsWith("app-resolution-epoch/"))
 			await new Promise((resolve) => setTimeout(resolve, 5_000));
-		return get(key);
+		return head(key);
 	});
 	const env = { AGGREGATE_CACHE: bucket } as unknown as CloudflareEnv;
 	const cold = resolveAppFromHostname(host, env, backgroundTasks());
 	await vi.advanceTimersByTimeAsync(5_000);
 	await expect(cold).resolves.toMatchObject({ app: { id: "snapshot" } });
 	expect(getBySlugWithTools).not.toHaveBeenCalled();
+});
+
+it("resolves live during an epoch outage, reports it once, and resumes cache reads on recovery", async () => {
+	vi.useFakeTimers();
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	try {
+		const host = { type: "subdomain", appSlug: "epoch-outage" } as const;
+		const { bucket, objects } = memoryBucket();
+		objects.set(
+			"app-resolution/v1/mcp-subdomain%3Aepoch-outage",
+			JSON.stringify({
+				cachedAt: Date.now(),
+				app: { app: { id: "snapshot" } },
+				epoch: "current",
+			}),
+		);
+		await bucket.put(
+			"app-resolution-epoch/v1/mcp-subdomain%3Aepoch-outage",
+			JSON.stringify({ epoch: "current" }),
+			{ customMetadata: { epoch: "current" } },
+		);
+		bucket.head
+			.mockRejectedValueOnce(new Error("internal error (10001)"))
+			.mockRejectedValueOnce(new Error("internal error (10001)"));
+		getBySlugWithTools.mockResolvedValue({ app: { id: "live" } });
+		const env = { AGGREGATE_CACHE: bucket } as unknown as CloudflareEnv;
+		const ctx = backgroundTasks();
+		const resolve = () => resolveAppFromHostname(host, env, ctx);
+
+		for (const elapsed of [0, 0, 2_500]) {
+			await vi.advanceTimersByTimeAsync(elapsed);
+			await expect(resolve()).resolves.toMatchObject({ app: { id: "live" } });
+		}
+		expect(bucket.head).toHaveBeenCalledTimes(2);
+		expect(bucket.get).not.toHaveBeenCalled();
+		expect(
+			warn.mock.calls
+				.flat()
+				.filter((row) => row?.event === "resolution.epoch_read_failed"),
+		).toEqual([
+			expect.objectContaining({
+				errorCode: "10001",
+				messageClass: "internal error",
+			}),
+		]);
+
+		await vi.advanceTimersByTimeAsync(2_500);
+		await expect(resolve()).resolves.toMatchObject({ app: { id: "snapshot" } });
+		expect(bucket.get).toHaveBeenCalledExactlyOnceWith(
+			"app-resolution/v1/mcp-subdomain%3Aepoch-outage",
+		);
+		await ctx.drain();
+	} finally {
+		warn.mockRestore();
+	}
 });
 
 it("shares the slug snapshot with custom hosts and rejects a reassigned slug", async () => {

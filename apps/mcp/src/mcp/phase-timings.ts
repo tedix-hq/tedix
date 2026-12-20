@@ -158,6 +158,7 @@ class PhaseTimings {
 		);
 		return {
 			phaseMs,
+			...(Object.keys(this.api).length ? { apiPhaseMs: { ...this.api } } : {}),
 			stepMs: Object.fromEntries(slowest),
 			markMs: Object.fromEntries(
 				Object.entries(this.marks).map(([name, ms]) => [name, Math.round(ms)]),
@@ -205,11 +206,11 @@ class PhaseTimings {
 			),
 		};
 	}
-	/** Accept only content-free create diagnostics from the API binding. */
+	/** Accept only content-free Output diagnostics from the API binding. */
 	recordApi(header: string): void {
 		for (const entry of header.split(",")) {
 			const match =
-				/^\s*(output-(?:workspace|envelope|storage|editor));dur=(\d+(?:\.\d+)?)\s*$/.exec(
+				/^\s*(output-(?:workspace|envelope|storage|editor|resolve|revision|authoring-run));dur=(\d+(?:\.\d+)?)\s*$/.exec(
 					entry,
 				);
 			if (!match) continue;

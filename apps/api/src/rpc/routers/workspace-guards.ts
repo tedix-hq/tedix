@@ -12,6 +12,7 @@ import {
 } from "../../services/os-workspace-visibility";
 import {
 	authorizeWorkflowOutput,
+	canAttemptWorkflowOutputAccess,
 	type WorkflowOutputOperation,
 } from "../../services/os-workflow-output-access";
 import {
@@ -103,7 +104,7 @@ export async function requireOutput(
 			context.workspaceFileSourceId !== workspaceId
 		)
 			throw missing();
-		if (operation) {
+		if (operation && canAttemptWorkflowOutputAccess(context)) {
 			const granted = await getOsOutput(queryDb(context), {
 				organizationId,
 				outputId,

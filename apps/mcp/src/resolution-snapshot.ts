@@ -40,13 +40,18 @@ export async function readAppResolutionEpoch(
 	cacheKey: string,
 	onHeaders?: () => void,
 ): Promise<string | null> {
-	const object = await bucket.get(appResolutionEpochR2Key(cacheKey));
+	const key = appResolutionEpochR2Key(cacheKey);
+	const metadata = await bucket.head(key);
 	onHeaders?.();
+	if (!metadata) return null;
+	if (metadata.customMetadata?.epoch) return metadata.customMetadata.epoch;
+
+	// Markers written before metadata was added still carry the epoch in JSON.
+	const object = await bucket.get(key);
 	if (!object) return null;
-	const metadataEpoch = object.customMetadata?.epoch;
-	if (metadataEpoch) {
+	if (object.customMetadata?.epoch) {
 		void object.body.cancel().catch(() => {});
-		return metadataEpoch;
+		return object.customMetadata.epoch;
 	}
 	const value = (await object.json()) as { epoch?: unknown };
 	if (typeof value?.epoch !== "string")

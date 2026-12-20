@@ -107,6 +107,7 @@ export type McpLogFields = {
 	resourceKey: string;
 	/** A slow tools/call: its phase and named-step milliseconds, and the longest step. */
 	phaseMs: Record<string, number | null>;
+	apiPhaseMs: Record<string, number>;
 	stepMs: Record<string, number>;
 	slowestStep: string;
 	/** The longest phase of a slow tools/call (`handler`, `identity`, ...). */

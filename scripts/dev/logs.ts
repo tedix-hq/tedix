@@ -479,6 +479,7 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 		source.event === "tool_call.pre_tool_deadline"
 			? {
 					phaseMs: source.phaseMs,
+					apiPhaseMs: source.apiPhaseMs,
 					stepMs: source.stepMs,
 					markMs: source.markMs,
 					slowestStep: source.slowestStep,

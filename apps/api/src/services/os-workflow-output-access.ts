@@ -11,6 +11,14 @@ import { getOsWorkspaceResource } from "./workspace-resource-storage";
 
 export type WorkflowOutputOperation = "outputs.read" | "outputs.write";
 
+export function canAttemptWorkflowOutputAccess(context: BaseContext): boolean {
+	return (
+		context.authType === "service-binding" &&
+		isServiceBinding(context.headers) &&
+		Boolean(context.tediId)
+	);
+}
+
 /** A use role runs declared operations; it never grants general workspace visibility. */
 export async function authorizeWorkflowOutput(
 	context: BaseContext,
@@ -18,9 +26,7 @@ export async function authorizeWorkflowOutput(
 	operation: WorkflowOutputOperation,
 ): Promise<boolean> {
 	if (
-		context.authType !== "service-binding" ||
-		!isServiceBinding(context.headers) ||
-		!context.tediId ||
+		!canAttemptWorkflowOutputAccess(context) ||
 		!output.workspaceId ||
 		output.organizationId !== context.organizationId
 	)
