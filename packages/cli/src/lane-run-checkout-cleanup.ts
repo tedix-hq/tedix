@@ -11,6 +11,7 @@ import {
 	isSettlementOutcome,
 	retainsInterruptedWork,
 } from "./lane-retry-state";
+import { runDirectories } from "./lane-run-directory-inspection";
 import {
 	checkoutSettlementTimedOut,
 	runFolderSettled,
@@ -27,28 +28,10 @@ import { INTERRUPTED_REMOVAL, staleFolder } from "./lane-worktree-folder";
 import type { RunnerDeps } from "./runner-deps";
 import type { RunnerLog } from "./runner-log";
 
+export { runDirectories, runReferences } from "./lane-run-directory-inspection";
+
 /** Archived run folders kept per runner; the sweep deletes older ones. */
 const ARCHIVED_RUNS_KEPT = 100;
-
-export function runReferences(retained: Receipt[]) {
-	return {
-		referenced: retained.flatMap((row) =>
-			row.repo ? [resolve(row.repo)] : [],
-		),
-		receipted: new Set(retained.map((row) => `${row.itemId}-${row.version}`)),
-	};
-}
-/** The run directory names under `runs/`, empty when it cannot be read. */
-export function runDirectories(runs: string): string[] {
-	try {
-		return readdirSync(runs, { withFileTypes: true })
-			.filter((entry) => entry.isDirectory())
-			.map((entry) => entry.name)
-			.sort();
-	} catch {
-		return [];
-	}
-}
 
 export class RunCheckoutCleanup {
 	private cleanupAfter = new Map<string, { at: number; tries: number }>();
