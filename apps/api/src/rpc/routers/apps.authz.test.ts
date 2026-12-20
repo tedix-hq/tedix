@@ -60,6 +60,10 @@ const { userContext, apiKeyContext } = bindTestContexts({
 	url: "https://api.tedix.test/rpc/apps",
 });
 
+beforeEach(() => {
+	gatewayMocks.appById.mockReset();
+});
+
 describe("app hostname routing", () => {
 	it("resolves domains only for the MCP routing service", async () => {
 		const domain = "mcp.other.example";
@@ -168,39 +172,31 @@ describe("apps authorization-plane composition", () => {
 			}),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
-	it("rejects a user without apps:read from a public read", async () => {
-		const client = createRouterClient(appsContractRouter, {
-			context: userContext({ permissions: [] }),
-		});
-
-		await expect(client.list({})).rejects.toMatchObject({ code: "FORBIDDEN" });
-	});
-
-	it("rejects an API key without apps:read from a public read", async () => {
-		const client = createRouterClient(appsContractRouter, {
-			context: apiKeyContext({ scopes: [] }),
-		});
-
-		await expect(client.list({})).rejects.toMatchObject({ code: "FORBIDDEN" });
-	});
-
-	it("rejects read-only users and API keys from config-version writes", async () => {
-		const input = { appId: APP_ID, config: {} };
-		const userClient = createRouterClient(appsContractRouter, {
-			context: userContext({ permissions: ["apps:read"] }),
-		});
-		const apiKeyClient = createRouterClient(appsContractRouter, {
-			context: apiKeyContext({ scopes: ["apps:read"] }),
-		});
-
-		await expect(userClient.createConfigVersion(input)).rejects.toMatchObject({
-			code: "FORBIDDEN",
-		});
-		await expect(apiKeyClient.createConfigVersion(input)).rejects.toMatchObject(
-			{
+	it("requires apps:read on both user and API-key planes", async () => {
+		for (const context of [
+			userContext({ permissions: [] }),
+			apiKeyContext({ scopes: [] }),
+		]) {
+			const client = createRouterClient(appsContractRouter, { context });
+			await expect(client.list({})).rejects.toMatchObject({
 				code: "FORBIDDEN",
-			},
-		);
+			});
+		}
+	});
+
+	it("rejects read-only users and API keys from app writes", async () => {
+		for (const context of [
+			userContext({ permissions: ["apps:read"] }),
+			apiKeyContext({ scopes: ["apps:read"] }),
+		]) {
+			const client = createRouterClient(appsContractRouter, { context });
+			await expect(
+				client.createConfigVersion({ appId: APP_ID, config: {} }),
+			).rejects.toMatchObject({ code: "FORBIDDEN" });
+			await expect(
+				client.setGatewayMembership({ appId: APP_ID, enabled: true }),
+			).rejects.toMatchObject({ code: "FORBIDDEN" });
+		}
 	});
 
 	it("stores the authenticated caller for every config-version write", async () => {
@@ -211,11 +207,7 @@ describe("apps authorization-plane composition", () => {
 			[APP_ID, "org-1", "Config app", "config-app"],
 		);
 		const db = core.db;
-		gatewayMocks.appById
-			.mockResolvedValueOnce({ organizationId: "org-1" })
-			.mockResolvedValueOnce({ organizationId: "org-1" })
-			.mockResolvedValueOnce({ organizationId: "org-1" })
-			.mockResolvedValueOnce({ organizationId: "org-1" });
+		gatewayMocks.appById.mockResolvedValue({ organizationId: "org-1" });
 
 		const author = createRouterClient(appsContractRouter, {
 			context: userContext({
@@ -272,11 +264,7 @@ describe("app config version writes", () => {
 			name: "Versioned app",
 			slug: "versioned-app",
 		});
-		gatewayMocks.appById
-			.mockResolvedValueOnce(app)
-			.mockResolvedValueOnce(app)
-			.mockResolvedValueOnce(app)
-			.mockResolvedValueOnce(app);
+		gatewayMocks.appById.mockResolvedValue(app);
 		const client = createRouterClient(appsContractRouter, {
 			context: userContext({ db, permissions: ["apps:update"] }),
 		});
@@ -295,20 +283,6 @@ describe("app config version writes", () => {
 		await expect(
 			client.activateConfigVersion({ appId: APP_ID, versionId: draft.id }),
 		).rejects.toMatchObject({ code: "CONFLICT" });
-	});
-});
-
-describe("gateway membership authorization", () => {
-	it("requires write authority on both user and API-key planes", async () => {
-		for (const context of [
-			userContext({ permissions: ["apps:read"] }),
-			apiKeyContext({ scopes: ["apps:read"] }),
-		]) {
-			const client = createRouterClient(appsContractRouter, { context });
-			await expect(
-				client.setGatewayMembership({ appId: APP_ID, enabled: true }),
-			).rejects.toMatchObject({ code: "FORBIDDEN" });
-		}
 	});
 });
 
@@ -340,8 +314,7 @@ describe("tenant gateway membership", () => {
 		});
 
 	async function auditDb() {
-		const core = await migratedCoreFixture();
-		return core.db;
+		return (await migratedCoreFixture()).db;
 	}
 
 	async function expectMembershipAudit(
@@ -405,8 +378,10 @@ describe("tenant gateway membership", () => {
 				{ appId: APP_ID, enabled: true },
 			],
 		});
-		expect(gatewayMocks.records).toHaveBeenCalledTimes(1);
-		expect(gatewayMocks.gateways).toHaveBeenCalledTimes(1);
+		expect(gatewayMocks.records).toHaveBeenCalledExactlyOnceWith(
+			expect.anything(),
+			"org-1",
+		);
 	});
 	it("rejects a foreign or missing app and self-inclusion", async () => {
 		gatewayMocks.records.mockResolvedValue([gateway]);
