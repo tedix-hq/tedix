@@ -1,14 +1,4 @@
-import {
-	and,
-	asc,
-	desc,
-	eq,
-	inArray,
-	or,
-	type SQL,
-	type SQLWrapper,
-	sql,
-} from "drizzle-orm";
+import { and, asc, desc, eq, inArray, or, type SQL, sql } from "drizzle-orm";
 import { coreStore, jsonRead } from "../../core-store/dialect";
 import type {
 	ConnectorType,
@@ -24,6 +14,12 @@ import {
 	buildHideShadowedVariantsCondition,
 	catalogVisibilityConditions,
 } from "./catalog-visibility";
+import {
+	asText,
+	lowerEq,
+	lowerLike,
+	postgresToolMatches,
+} from "./list-app-sql";
 
 export interface ListCatalogAppsOptions {
 	search?: string;
@@ -62,17 +58,6 @@ export interface ListCatalogAppsOptions {
 }
 
 /**
- * SQLite LOWER() folds ASCII only. On Postgres, lower() under the "C" collation
- * folds the same letters; translate() did too, but cost about 40 times as much
- * on long descriptions (Work d73a062b).
- */
-function lowerLike(db: Database, expr: SQLWrapper, pattern: string): SQL {
-	return coreStore(db) === "postgres"
-		? sql`lower((${expr}) COLLATE "C") LIKE ${pattern}`
-		: sql`LOWER(${expr}) LIKE ${pattern}`;
-}
-
-/**
  * Postgres search text, one folded string per row, each served by a trigram
  * GIN index in drizzle-pg/20261210193917_catalog-search-ascii-lower. Matching
  * every column separately cannot use an index, so a search read every app and
@@ -101,24 +86,6 @@ const APP_SEARCH_TEXT = joinFolded([
 ]);
 const TOOL_NAME_TEXT = joinFolded(["tool_name", "title"]);
 const TOOL_DESCRIPTION_TEXT = joinFolded(["description"]);
-
-/** Catalog ids whose active tools match `pattern` in `text`. */
-function postgresToolMatches(text: SQL, pattern: string): SQL {
-	return sql`SELECT "catalog_app_id" FROM catalog.app_catalog_mcp_tools
-		WHERE "removed_at" IS NULL AND ${text} LIKE ${pattern}`;
-}
-
-function lowerEq(db: Database, expr: SQLWrapper, value: string): SQL {
-	return coreStore(db) === "postgres"
-		? sql`lower((${expr}) COLLATE "C") = ${value}`
-		: sql`LOWER(${expr}) = ${value}`;
-}
-
-function asText(db: Database, column: SQLWrapper): SQL {
-	return coreStore(db) === "postgres"
-		? sql`${column}::text`
-		: sql`CAST(${column} AS TEXT)`;
-}
 
 export function buildCatalogListCriteria(
 	db: Database,
