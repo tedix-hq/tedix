@@ -7,6 +7,7 @@ import type {
 	OsWorkbookCellFormat,
 	OsWorkbookSheet,
 } from "@tedix/api-contract/schemas/os-output-workbook";
+import { FUNCTION_GROUPS } from "./sheet-function-groups";
 
 export interface Coordinate {
 	row: number;
@@ -239,61 +240,6 @@ export function parseClipboardTable(text: string): string[][] {
 }
 
 /** Function picker groups, filtered to what the formula engine evaluates. */
-const FUNCTION_GROUPS: Record<string, string[]> = {
-	Math: [
-		"SUM",
-		"AVERAGE",
-		"COUNT",
-		"MAX",
-		"MIN",
-		"PRODUCT",
-		"ROUND",
-		"ABS",
-		"SQRT",
-		"MOD",
-		"POWER",
-	],
-	Statistical: [
-		"MEDIAN",
-		"STDEV",
-		"VAR",
-		"COUNTA",
-		"COUNTIF",
-		"SUMIF",
-		"SUMIFS",
-		"COUNTIFS",
-		"RANK",
-		"LARGE",
-	],
-	Logical: ["IF", "IFS", "IFERROR", "AND", "OR", "NOT", "SWITCH"],
-	Text: [
-		"CONCAT",
-		"TEXTJOIN",
-		"LEFT",
-		"RIGHT",
-		"MID",
-		"LEN",
-		"UPPER",
-		"LOWER",
-		"TRIM",
-		"SUBSTITUTE",
-		"TEXT",
-		"HYPERLINK",
-	],
-	Lookup: ["VLOOKUP", "HLOOKUP", "INDEX", "MATCH", "CHOOSE", "LOOKUP"],
-	Date: [
-		"TODAY",
-		"NOW",
-		"DATE",
-		"YEAR",
-		"MONTH",
-		"DAY",
-		"WEEKDAY",
-		"EDATE",
-		"DATEDIF",
-	],
-};
-
 export function functionGroups(
 	supported: readonly string[],
 ): { name: string; functions: string[] }[] {

@@ -405,6 +405,17 @@ it("preserves cross-sheet reference text and still evaluates real references", (
 });
 
 describe("Portable Sheet grid", () => {
+	it("inserts a function from the picker into the selected cell", async () => {
+		await editor();
+		select("B2");
+		click("#fx");
+		const search = q<HTMLInputElement>('[aria-label="Search functions"]');
+		search.value = "vlookup";
+		search.dispatchEvent(new Event("input", { bubbles: true }));
+		key("Enter", {}, search);
+		expect(q<HTMLInputElement>(".cell-edit").value).toBe("=VLOOKUP()");
+	});
+
 	it("keeps the sheet and explains a mismatched confirmation, then accepts Delete with trailing space", async () => {
 		const app = await editor();
 		const archive = () => q('[role="tab"][data-sheet="archive"]');
