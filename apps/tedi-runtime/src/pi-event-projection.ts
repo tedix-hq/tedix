@@ -86,7 +86,7 @@ export function createPiEventProjection(
 	let streaming = false;
 	let lastEntry = -Infinity;
 	const blocks = new Map<
-		number,
+		string,
 		{ type: "text" | "thinking"; text: string; ended: boolean }
 	>();
 	const started = new Set<string>();
@@ -124,8 +124,9 @@ export function createPiEventProjection(
 		}
 		const type = block.type;
 		const value = type === "text" ? block.text : block.thinking;
-		const prior = blocks.get(index);
-		const id = `${messageId}:${index}`;
+		const key = type === "text" ? String(index) : `thinking:${index}`;
+		const prior = blocks.get(key);
+		const id = `${messageId}:${key}`;
 		const frames: Record<string, unknown>[] = [];
 		if (!prior)
 			frames.push({
@@ -143,8 +144,22 @@ export function createPiEventProjection(
 			});
 		if (end && !prior?.ended)
 			frames.push({ type: type === "text" ? "text-end" : "reasoning-end", id });
-		blocks.set(index, { type, text: value, ended: end || !!prior?.ended });
+		blocks.set(key, { type, text: value, ended: end || !!prior?.ended });
 		return frames;
+	};
+	const projectContent = (
+		content: AssistantMessage["content"],
+		end = false,
+	) => {
+		// Text keeps its identity when a truncated answer drops reasoning and calls.
+		const indices = { text: 0, thinking: 0 };
+		return content.flatMap((block) =>
+			projectBlock(
+				block.type === "toolCall" ? -1 : indices[block.type]++,
+				block,
+				end,
+			),
+		);
 	};
 	const startStep = (): Record<string, unknown>[] => {
 		messageId++;
@@ -178,9 +193,7 @@ export function createPiEventProjection(
 			if (!answers.length) continue;
 			if (!streaming) frames.push(...startStep());
 			for (const message of answers)
-				message.content.forEach((block, index) =>
-					frames.push(...projectBlock(index, block, true)),
-				);
+				frames.push(...projectContent(message.content, true));
 			frames.push({ type: "finish-step" });
 			streaming = false;
 		}
@@ -193,10 +206,7 @@ export function createPiEventProjection(
 				else frames.push(...startStep());
 				partialKey = key;
 			}
-			if (streaming)
-				partial.content.forEach((block, index) =>
-					frames.push(...projectBlock(index, block)),
-				);
+			if (streaming) frames.push(...projectContent(partial.content));
 		}
 		for (const tool of live.tools ?? []) {
 			if (tool.status !== "done" || tool.entry === undefined) continue;

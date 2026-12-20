@@ -34,6 +34,7 @@ import {
 	sdkV2ToV4Prompt,
 } from "./pi-prompt-conversion";
 import { emptyUsage, sdkToPiUsage, type MeasuredUsage } from "./pi-usage";
+import { ModelStreamDeadlineError } from "@tedix/workers-ai/stream-deadlines";
 
 export type TedixSdkModel = LanguageModelV2 | LanguageModelV3 | LanguageModelV4;
 
@@ -44,6 +45,8 @@ export type TedixPiDispatch<R> = {
 	receipt?: R;
 };
 export type TedixPiProviderOptions<R> = {
+	/** Conversational turns can keep partial progress. Compaction requires a complete response. */
+	retainProgressOnStreamDeadline?: boolean;
 	/** Absolute, durable work-order deadline, also bounds an active provider stream. */
 	deadlineAt?: () => number | undefined;
 	/** Maximum provider idle time between headers/stream parts; defaults to120s. */
@@ -513,9 +516,41 @@ export function createTedixPiProvider<R>(
 				if (message.stopReason === "error")
 					throw new Error(`Model stopped: ${message.rawStopReason}`);
 			} catch (error) {
-				message.stopReason = options.signal?.aborted ? "aborted" : "error";
-				message.errorMessage =
-					error instanceof Error ? error.message : String(error);
+				if (
+					config.retainProgressOnStreamDeadline &&
+					dispatched &&
+					!sdkAbort.signal.aborted &&
+					error instanceof ModelStreamDeadlineError &&
+					error.phase === "total" &&
+					(message.content.some(
+						(part) => part.type === "text" && part.text.trim(),
+					) ||
+						context.messages
+							.slice(
+								context.messages.findLastIndex(
+									(entry) => entry.role === "user",
+								) + 1,
+							)
+							.some((entry) => entry.role === "toolResult"))
+				) {
+					// Only finished model rounds can authorize tools. The preceding
+					// rounds' tool results are already in the transcript.
+					message.content = message.content.flatMap((part) =>
+						part.type === "text"
+							? [{ type: "text" as const, text: part.text }]
+							: [],
+					);
+					message.content.push({
+						type: "text",
+						text: "\n\nPartial result: the model reached its time limit. Any results from finished tool calls are retained.",
+					});
+					message.rawStopReason = "stream_deadline_total";
+					message.stopReason = "length";
+				} else {
+					message.stopReason = options.signal?.aborted ? "aborted" : "error";
+					message.errorMessage =
+						error instanceof Error ? error.message : String(error);
+				}
 			} finally {
 				if (idleTimer !== undefined) clearTimeout(idleTimer);
 				if (deadlineTimer !== undefined) clearTimeout(deadlineTimer);

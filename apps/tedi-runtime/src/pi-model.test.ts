@@ -31,6 +31,7 @@ import {
 	governedPiCompactionCompletion,
 } from "./pi-compaction";
 import { createTedixPiProvider } from "./pi-model";
+import { withModelStreamDeadlines } from "@tedix/workers-ai/model-fallback";
 import {
 	sdkV2ToV3Prompt,
 	piToSdkPrompt,
@@ -662,6 +663,89 @@ test("idle provider timeout aborts SDK and settles unknown usage before terminal
 	assert.equal(sdkSignal?.aborted, true);
 	assert.equal(cancelled, true);
 	assert.deepEqual(order, ["receipt", "terminal"]);
+});
+test("total stream deadline retains progress after a multi-tool round", async () => {
+	const completedCalls = ["first", "second"].map((id) => ({
+		type: "toolCall" as const,
+		id,
+		name: "read",
+		arguments: {},
+	}));
+	const toolContext = normalizeContext({
+		messages: [
+			...context.messages,
+			{ ...assistant, content: completedCalls },
+			...completedCalls.map((call) => ({
+				role: "toolResult" as const,
+				toolCallId: call.id,
+				toolName: call.name,
+				content: [{ type: "text" as const, text: "Recorded result" }],
+				isError: false,
+				timestamp: 3,
+			})),
+		],
+	});
+	for (const sendPartial of [false, true]) {
+		let signal: AbortSignal | undefined;
+		let settled = false;
+		const sdk: LanguageModelV2 = {
+			...v2([]),
+			doStream: async (options) => {
+				signal = options.abortSignal;
+				assert.equal(options.prompt.at(-1)?.role, "tool");
+				return {
+					stream: new ReadableStream<LanguageModelV2StreamPart>({
+						start(controller) {
+							if (!sendPartial) return;
+							controller.enqueue({
+								type: "tool-call",
+								toolCallId: "unsettled",
+								toolName: "read",
+								input: "{}",
+							});
+							controller.enqueue({ type: "text-start", id: "progress" });
+							controller.enqueue({
+								type: "text-delta",
+								id: "progress",
+								delta: "Two checks finished.",
+							});
+						},
+					}),
+				};
+			},
+		};
+		const bounded = withModelStreamDeadlines(sdk, "test", {
+			totalMs: 25,
+			firstOutputMs: 25,
+			idleMs: 25,
+		});
+		const provider = createTedixPiProvider({
+			retainProgressOnStreamDeadline: true,
+			catalog: () => [model],
+			resolveModel: () => bounded,
+			settled: async (_receipt, message, measurement) => {
+				assert.deepEqual(measurement, { usage: undefined, dispatched: true });
+				assert.equal(
+					message.content.some((part) => part.type === "toolCall"),
+					false,
+				);
+				settled = true;
+			},
+		});
+		const result = await provider.streamSimple(model, toolContext).result();
+		assert.equal(signal?.aborted, true);
+		assert.equal(settled, true);
+		assert.equal(result.stopReason, "length", result.errorMessage);
+		assert.deepEqual(
+			result.content
+				.filter((part) => part.type === "text")
+				.map((part) => part.text),
+			[
+				...(sendPartial ? ["Two checks finished."] : []),
+				"\n\nPartial result: the model reached its time limit. Any results from finished tool calls are retained.",
+			],
+		);
+	}
 });
 test("idle provider header timeout settles actual dispatch without waiting for SDK", async () => {
 	let sdkSignal: AbortSignal | undefined;

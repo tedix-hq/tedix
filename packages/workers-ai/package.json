@@ -21,6 +21,7 @@
 		"./auto-router-model": "./src/auto-router-model.ts",
 		"./auto-router-receipt": "./src/auto-router-receipt.ts",
 		"./model-fallback": "./src/model-fallback.ts",
+		"./stream-deadlines": "./src/stream-deadlines.ts",
 		"./breaker": "./src/breaker.ts",
 		"./customer-gateway": "./src/customer-gateway.ts"
 	},

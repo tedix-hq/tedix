@@ -218,6 +218,32 @@ for (const type of ["text", "thinking"] as const) {
 		);
 	}
 }
+{
+	const projection = createPiEventProjection();
+	projection(view({}));
+	projection(
+		view({
+			generation: {
+				attempt: 1,
+				message: {
+					...partial,
+					content: [
+						{ type: "thinking", thinking: "discarded" },
+						...partial.content,
+					],
+				},
+			},
+		}),
+	);
+	const frames = projection(
+		view({}, [entry(1, [{ ...partial, stopReason: "length" }])]),
+	);
+	assert.equal(
+		frames.some((frame) => frame.type === "text-delta"),
+		false,
+	);
+	assert.equal(frames.at(-1)?.type, "finish-step");
+}
 // Tool calls: streamed start, finalized input, settled output, run failure.
 {
 	const projection = createPiEventProjection();
