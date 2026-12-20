@@ -473,7 +473,23 @@ describe("merged runtime event reads", () => {
 				order: "desc",
 			});
 			expect(recent.map((row) => row.id)).toEqual(["recent"]);
+			// Commitment wakes read a recent window by conversation, not run.
+			const recentSessionStart = await listTediRuntimeEventsForRouter(pg.db, {
+				...scope,
+				kind: "message.completed",
+				since: now.slice(0, 10),
+				order: "desc",
+				limit: 1,
+			});
+			expect(recentSessionStart.map((row) => row.id)).toEqual(["recent"]);
+			expect((await getTediRuntimeEventById(pg.db, scope, "recent"))?.id).toBe(
+				"recent",
+			);
 			expect(prepare).not.toHaveBeenCalled();
+			expect((await getTediRuntimeEventById(pg.db, scope, "old"))?.id).toBe(
+				"old",
+			);
+			prepare.mockClear();
 
 			// A duplicate check has no `since` bound. A recent match needs no
 			// historical I/O, but a primary miss can still find a retained row.

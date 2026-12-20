@@ -21,8 +21,8 @@ import { findLogArchiveRow } from "../utils/log-archive";
 import {
 	compareCreatedAtId,
 	mergeLogStoreRows,
+	overlappingLogPartitions,
 	readFilteredArchiveRows,
-	readLogStores,
 	readLogStoresAndArchives,
 } from "../utils/log-store";
 import { D1_RETENTION_TABLES, d1RetentionCutoff } from "./d1-retention";
@@ -86,9 +86,16 @@ export async function getTediRuntimeEventById(
 			)
 			.limit(1);
 	};
-	const pages = await readLogStores(db, read);
-	const found = pages ? pages.flat()[0] : (await read(db))[0];
-	if (found) return found;
+	const stores = getLogStores(db);
+	// Idempotency checks usually find the row in the primary; only a miss
+	// needs every historical partition.
+	const primary = (await read(stores?.main ?? db))[0];
+	if (primary) return primary;
+	if (stores) {
+		const partitions = await overlappingLogPartitions(stores.partitions, {});
+		const found = (await Promise.all(partitions.map(read))).flat()[0];
+		if (found) return found;
+	}
 	return (
 		(await findLogArchiveRow<TediRuntimeEventRow>(
 			getLogStores(db)?.archives ?? [],
@@ -149,13 +156,8 @@ export async function listTediRuntimeEventsForRouter(
 	);
 	const stores = getLogStores(db);
 	let primaryPage: TediRuntimeEventRow[] | undefined;
-	const newestRunEvent = limit === 1 && input.order === "desc" && !!input.kind;
-	if (
-		stores &&
-		coreStore(db) === "postgres" &&
-		input.runId &&
-		(input.since || newestRunEvent)
-	) {
+	const newestEvent = limit === 1 && input.order === "desc" && !!input.kind;
+	if (stores && coreStore(db) === "postgres" && (input.since || newestEvent)) {
 		const retention = D1_RETENTION_TABLES.tedi_runtime_events!;
 		const cutoff = d1RetentionCutoff(
 			retention,
@@ -163,7 +165,7 @@ export async function listTediRuntimeEventsForRouter(
 			retention.minKeepDays,
 		);
 		// Retention only moves events strictly older than this cutoff. A recent
-		// run window is fully covered by the primary, even on a cold isolate.
+		// window is fully covered by the primary, even on a cold isolate.
 		if (
 			input.since &&
 			input.since >= cutoff &&
@@ -171,7 +173,7 @@ export async function listTediRuntimeEventsForRouter(
 		) {
 			return listTediRuntimeEventsForRouter(stores.main, input);
 		}
-		if (newestRunEvent) {
+		if (newestEvent) {
 			primaryPage = await listTediRuntimeEventsForRouter(stores.main, input);
 			// A match inside the retention window is newer than anything
 			// moved to historical storage. Misses still need the full lookup.
