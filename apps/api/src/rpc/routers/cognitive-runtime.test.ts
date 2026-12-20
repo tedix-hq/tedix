@@ -1923,6 +1923,7 @@ describe("cognitive runtime router invariants", () => {
 			conversationId: "agent:main:qa",
 			content: "attempt to dispatch to dead runtime",
 			idempotencyKey: "preflight-key",
+			metadata: { source: "x", dispatch: "y" },
 		});
 
 		expect(mocks.injectAgentMessage).not.toHaveBeenCalled();
@@ -1935,7 +1936,11 @@ describe("cognitive runtime router invariants", () => {
 			expect.objectContaining({
 				kind: "run.failed",
 				payload: expect.objectContaining({ reason: "runtime_unavailable" }),
-				runtimeMetadata: expect.objectContaining({ preflightOnly: true }),
+				runtimeMetadata: expect.objectContaining({
+					preflightOnly: true,
+					source: "cognitiveRuntime.enqueueMessage",
+					dispatch: "tedi.isolate.inject",
+				}),
 			}),
 		]);
 	});

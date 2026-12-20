@@ -111,9 +111,9 @@ export const enqueueMessageRoute = authed.enqueueMessage
 			: metadata;
 		const runtimeBackend = "cloudflare-agents" as const;
 		const runtimeMetadata = {
+			...metadata,
 			source: "cognitiveRuntime.enqueueMessage",
 			dispatch: "tedi.isolate.inject",
-			...metadata,
 		};
 
 		// PREFLIGHT: check D1-cached lifecycle health before writing ledger rows.
