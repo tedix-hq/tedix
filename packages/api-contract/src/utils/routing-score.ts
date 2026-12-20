@@ -98,6 +98,7 @@ function pickLadderRoute(
 		creditHold?: string;
 	})[],
 	allowancePacing: boolean,
+	preferBudgetedCredits: boolean | undefined,
 ): RoutingScore {
 	const previous = request.previous;
 	const priorStep = previous
@@ -143,7 +144,7 @@ function pickLadderRoute(
 	let selected = hardStart ?? comparable[0];
 	const paced =
 		allowancePacing && !hardStart && pool.length
-			? allowancePick(pool, request.hard)
+			? allowancePick(pool, request.hard, undefined, preferBudgetedCredits)
 			: undefined;
 	if (paced) selected = pool.find(({ choice }) => choice.key === paced.chosen);
 	else if (!hardStart && selected) {
@@ -224,6 +225,8 @@ export function pickRoute(input: {
 	allowancePacing?: boolean;
 	/** Hard Work, which a model's own allowance window is kept for. */
 	hardWork?: boolean;
+	/** Let policy-ranked daily credit pools compete more closely with metered routes for routine coding. */
+	preferBudgetedCredits?: boolean;
 	/** Results on this kind of Work. */
 	outcomes: readonly ScoringOutcome[];
 	/** Broader results for pricing routes with no spend in the matched sample. */
@@ -363,6 +366,7 @@ export function pickRoute(input: {
 			input.escalation,
 			candidates,
 			input.allowancePacing === true,
+			input.preferBudgetedCredits,
 		);
 	type Candidate = (typeof candidates)[number];
 	const cheaper = (best: Candidate, candidate: Candidate) => {
@@ -399,6 +403,7 @@ export function pickRoute(input: {
 			runnableWithCredit,
 			input.hardWork === true,
 			profile.defaultRoute,
+			input.preferBudgetedCredits,
 		);
 		return {
 			basis: allAttempts ? "sampled" : "default_route",

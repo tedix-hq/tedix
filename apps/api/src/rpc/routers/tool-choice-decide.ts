@@ -334,6 +334,7 @@ export async function decideTool(
 		preferConfiguredOrder: input.preferConfiguredOrder,
 		allowancePacing: input.allowancePacing,
 		hardWork: workTier === "hard",
+		preferBudgetedCredits: input.workKind === "coding",
 	});
 	mark("scoring");
 	const decider = askingJev ? "Jev" : "Clef";

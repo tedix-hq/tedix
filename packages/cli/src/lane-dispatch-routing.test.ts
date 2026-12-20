@@ -4,6 +4,8 @@ import {
 	ChooseWorkToolInputSchema,
 	ChooseWorkToolResultSchema,
 } from "@tedix/api-contract/schemas/work-tool-choice";
+import { creditPoolReading } from "@tedix/api-contract/utils/credit-pool-pacing";
+import { pickRoute } from "@tedix/api-contract/utils/routing-score";
 import { recordRouteResult } from "./lane-route-health";
 import { machineAdmission } from "./scheduler-admission";
 import { afterEach, expect, it, spyOn } from "bun:test";
@@ -94,6 +96,11 @@ function fixture(configured = true) {
 		settlements: [] as Record<string, unknown>[],
 		history: [] as Record<string, unknown>[],
 		clefPick: undefined as LocalExecutor | undefined,
+		clefModel: undefined as
+			| ((
+					input: ReturnType<typeof ChooseWorkToolInputSchema.parse>,
+			  ) => string | null)
+			| undefined,
 		onChooseTool: undefined as (() => void) | undefined,
 		completeOnSettle: false,
 		attemptId: "44444444-4444-4444-8444-444444444444",
@@ -248,7 +255,11 @@ function fixture(configured = true) {
 					if (!input.shadow) control.onChooseTool?.();
 					const tool = input.tools.find((row) => row.executor === executor);
 					if (!tool) throw new Error("Configured tool was not offered to Clef");
-					const settings = tool.menu?.[0];
+					const chosenModel = control.clefModel?.(input);
+					const settings =
+						chosenModel !== undefined
+							? tool.menu?.find(({ model }) => model === chosenModel)
+							: tool.menu?.[0];
 					response = ChooseWorkToolResultSchema.parse({
 						status: "ok",
 						executor,
@@ -908,6 +919,108 @@ it("offers Clef only the executors with a runner for a project that has its own 
 		),
 	).toEqual(new Set(["claude-code"]));
 });
+
+it.each([
+	{ name: "general", usePool: true },
+	{ name: "mechanical", size: "small", usePool: true },
+	{ name: "hard", size: "large", usePool: false },
+	{ name: "exhausted", spend: 10, usePool: false },
+	{ name: "Azure first", bedrockFirst: false, usePool: false },
+	{ name: "larger success gap", successes: 69, usePool: false },
+])(
+	"scores the runner's daily credit route against Azure: $name",
+	async ({
+		size = "medium",
+		spend = 0.44,
+		successes = 74,
+		bedrockFirst = true,
+		usePool,
+	}) => {
+		const f = fixture(false);
+		f.item.workKind = "coding";
+		f.item.metadata = { ...f.item.metadata, size };
+		const executor = "t3";
+		const bedrock = "opencode/amazon-bedrock/us.anthropic.claude-sonnet-5-5";
+		const azure = "opencode/azure/gpt-6.2-sol";
+		const models = bedrockFirst ? [bedrock, azure] : [azure, bedrock];
+		f.control.clefPick = executor;
+		f.control.policy = () =>
+			policyRevision({
+				routing: {
+					...organizationRouting,
+					tools: {
+						[executor]: {
+							strengths: "Coding",
+							menu: models.map((model) => ({ model })),
+						},
+					},
+					rules: [
+						{
+							name: "coding",
+							tags: [],
+							sizes: [],
+							risks: [],
+							routes: models.map((model) => ({ executor, model })),
+						},
+					],
+				},
+			});
+		const now = Date.parse("2026-12-20T15:36:00Z");
+		const pool = creditPoolReading(
+			"bedrock",
+			"Bedrock",
+			{
+				originalUsd: 2_000,
+				expiresAt: "2026-12-31T00:00:00Z",
+				budget: { period: "day", usd: 10 },
+				balance: { remainingUsd: 1_775, asOf: "2026-12-20T14:00:00Z" },
+			},
+			now,
+			{ sinceBalanceUsd: spend, inWindowUsd: spend },
+		);
+		f.control.clefModel = (input) => {
+			const offered =
+				input.tools.find((tool) => tool.executor === executor)?.menu ?? [];
+			return pickRoute({
+				choices: offered.map(({ model }) => ({
+					key: model,
+					tool: executor,
+					model,
+					effort: null,
+					unitCost: model === bedrock ? 0.3 : 0.555,
+					...(model === bedrock && { creditPool: pool }),
+				})),
+				outcomes: [
+					{ model: bedrock, successes },
+					{ model: azure, successes: 81 },
+				].map((row) => ({
+					...row,
+					tool: executor,
+					effort: null,
+					attempts: 100,
+					weightedAttempts: 100,
+					weightedSuccesses: row.successes,
+					costMicros: 0,
+					pricedAttempts: 0,
+				})),
+				providers: {},
+				allowancePacing: input.allowancePacing,
+				preferBudgetedCredits: input.workKind === "coding",
+				hardWork: input.size === "large",
+				now,
+			}).chosen;
+		};
+		const runner = f.create();
+		await readGatewayState(tickGatewayHost(runner));
+		const choice = await runner.placement.chooseTool(f.item);
+		expect(choice).toMatchObject({
+			executorId: executor,
+			metadata: {
+				idleReassignment: { routingPick: { model: usePool ? bedrock : azure } },
+			},
+		});
+	},
+);
 
 it("offers stored Bedrock routes and resumes the retained T3 thread", async () => {
 	const f = fixture(false);

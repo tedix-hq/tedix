@@ -59,6 +59,9 @@ export type AllowanceCandidate = {
 /** Credit routes this close to the lowest cost per landed Work compete on measured run time. */
 const COST_TIE_SHARE = 0.2;
 
+/** A policy-ranked daily pool can compete with pay-as-you-go within eight points. */
+const BUDGETED_CREDIT_SUCCESS_MARGIN = 0.08;
+
 const spareWindow = (window: Pick<AllowanceWindowForecast, "state">): boolean =>
 	window.state === "within_pace" || window.state === "expiring";
 
@@ -88,6 +91,17 @@ function creditLeft({ allowance, choice }: AllowanceCandidate) {
 	return allowance?.credits
 		? allowance.credits.balanceUsd - (allowance.credits.dailySpendUsd ?? 0)
 		: null;
+}
+
+function fundedPool({ allowance, choice }: AllowanceCandidate) {
+	const { creditPool, expectedCostUsd } = choice;
+	return !allowance?.subscription &&
+		creditPool?.constraint === "available" &&
+		creditPool.remainingUsd !== null &&
+		expectedCostUsd !== null &&
+		creditPool.remainingUsd >= expectedCostUsd
+		? creditPool
+		: undefined;
 }
 
 /**
@@ -199,6 +213,7 @@ export function allowancePick(
 	candidates: readonly AllowanceCandidate[],
 	hard: boolean,
 	preferred?: RoutingRouteRef | null,
+	preferBudgetedCredits = false,
 ) {
 	const matchesDefault = ({ choice }: AllowanceCandidate) =>
 		preferred ? Number(routeRefMatches(preferred, choice)) : 0;
@@ -209,24 +224,34 @@ export function allowancePick(
 		...candidates.map(({ choice }) => choice.expectedSuccess),
 	);
 	const floor = best - ADAPTIVE_SUCCESS_MARGIN;
-	const comparable = candidates.filter(
-		({ choice }) => choice.expectedSuccess >= floor,
-	);
 	const spare = ({ allowance }: AllowanceCandidate) =>
 		subscriptionTier(allowance) <= 1;
+	const bestIndex = candidates.findIndex(
+		(candidate) => candidate.choice.expectedSuccess === best,
+	);
+	const widerCreditComparison =
+		preferBudgetedCredits &&
+		!hard &&
+		bestIndex > 0 &&
+		allowanceTier(candidates[bestIndex]!) === 5 &&
+		!candidates.some(
+			(candidate) =>
+				spare(candidate) && candidate.choice.expectedSuccess >= floor,
+		);
+	const successFloor = (candidate: AllowanceCandidate, index: number) =>
+		widerCreditComparison &&
+		index < bestIndex &&
+		fundedPool(candidate)?.budget?.period === "day"
+			? best - BUDGETED_CREDIT_SUCCESS_MARGIN
+			: floor;
+	const comparable = candidates.filter(
+		(candidate, index) =>
+			candidate.choice.expectedSuccess >= successFloor(candidate, index),
+	);
 	const firstSpare = comparable.findIndex(spare);
 	const policyCredit =
 		firstSpare > 0
-			? comparable.slice(0, firstSpare).find((candidate) => {
-					const { creditPool, expectedCostUsd } = candidate.choice;
-					return (
-						!candidate.allowance?.subscription &&
-						creditPool?.constraint === "available" &&
-						creditPool.remainingUsd !== null &&
-						expectedCostUsd !== null &&
-						creditPool.remainingUsd >= expectedCostUsd
-					);
-				})
+			? comparable.slice(0, firstSpare).find(fundedPool)
 			: undefined;
 	const tier = policyCredit
 		? allowanceTier(policyCredit)
@@ -295,13 +320,16 @@ export function allowancePick(
 				),
 			);
 	const others = candidates
-		.filter((candidate) => candidate !== pick)
-		.slice(0, 4)
-		.map((candidate) =>
-			candidate.choice.expectedSuccess < floor
-				? `${routeLabel(candidate.choice)}: ${percent(candidate.choice.expectedSuccess)} expected success, below ${percent(floor)}`
-				: `${routeLabel(candidate.choice)}: ${describeAllowance(candidate, hard)}`,
-		);
+		.flatMap((candidate, index) => {
+			if (candidate === pick) return [];
+			const minimum = successFloor(candidate, index);
+			return [
+				candidate.choice.expectedSuccess < minimum
+					? `${routeLabel(candidate.choice)}: ${percent(candidate.choice.expectedSuccess)} expected success, below ${percent(minimum)}`
+					: `${routeLabel(candidate.choice)}: ${describeAllowance(candidate, hard)}`,
+			];
+		})
+		.slice(0, 4);
 	const price = pick.choice.expectedCostUsd;
 	const creditPool = pick.choice.creditPool;
 	const detail =
@@ -317,7 +345,9 @@ export function allowancePick(
 	const verified = pick.choice.verifiedSuccesses;
 	const reason = policyCredit
 		? "runner policy lists this funded credit pool before comparable subscription allowance with headroom"
-		: TIER_REASON[tier];
+		: pick.choice.expectedSuccess < floor
+			? "runner policy lists this funded daily credit pool before a pay-as-you-go route with a similar success estimate"
+			: TIER_REASON[tier];
 	return {
 		chosen: pick.choice.key,
 		summary:
