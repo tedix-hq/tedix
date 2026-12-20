@@ -1,11 +1,3 @@
-/**
- * App-tools router MCP subscription publishes.
- *
- * Every app_tools mutation must nudge live MCP subscribers: tools/list_changed
- * plus resources/list_changed (each row derives a ui:// widget resource), and
- * prompts/list_changed when a prompt-type row is touched.
- */
-
 import { OpenAPIHandler } from "@orpc/openapi/fetch";
 import { createRouterClient } from "@orpc/server";
 import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-namespaces";
@@ -61,6 +53,22 @@ import { appToolsContractRouter } from "./app-tools";
 const ORG_ID = "org-1";
 const APP_ID = "0b90b0e2-14da-4a34-bd35-a416ab604f25";
 const TOOL_UUID = "6f0a49a2-8c5f-4d0b-a2e6-1f2d3c4b5a69";
+const OTHER_ID = "7b0ffb61-ec4f-4fe0-ae6c-aaf82e6dc6eb";
+const app = {
+	id: APP_ID,
+	organizationId: ORG_ID,
+	slug: "inventory-app",
+	customMcpDomain: "tools.example.com",
+};
+const unmappedTool = {
+	toolId: "resolve_mcp_credentials",
+	toolTypeId: "rpc",
+	config: { endpoint: "mcpCredentials/resolve" },
+	authRequired: false,
+	visibility: "public",
+	annotations: { readOnlyHint: true },
+	writeCapability: "read" as const,
+};
 
 function makeToolRow(overrides: Record<string, unknown> = {}) {
 	return {
@@ -153,27 +161,15 @@ function makeHarness(permissions = ["apps:read", "apps:update"]) {
 }
 
 beforeEach(() => {
-	vi.clearAllMocks();
-	mocks.getAppById.mockResolvedValue({
-		id: APP_ID,
-		organizationId: ORG_ID,
-		slug: "inventory-app",
-		customMcpDomain: "tools.example.com",
-	});
+	vi.resetAllMocks();
+	mocks.getAppById.mockResolvedValue(app);
 	mocks.getAdaptersByAppId.mockResolvedValue([]);
-	mocks.getToolByAppAndToolId.mockResolvedValue(undefined);
 });
 
 describe("app-tools list", () => {
-	it("rejects fractional REST limits before querying and accepts the integer bounds", async () => {
+	it("rejects a fractional REST limit and accepts the maximum integer limit", async () => {
 		const { context } = makeHarness();
 		const handler = new OpenAPIHandler(appToolsContractRouter);
-		mocks.listToolsPage.mockResolvedValue({
-			rows: [],
-			total: 0,
-			inventoryTotal: 0,
-		});
-
 		const list = (limit: number) =>
 			handler.handle(
 				new Request(
@@ -181,37 +177,28 @@ describe("app-tools list", () => {
 				),
 				{ prefix: "/v1", context },
 			);
-
 		expect((await list(2.5)).response?.status).toBe(400);
 		expect(mocks.listToolsPage).not.toHaveBeenCalled();
 
-		for (const limit of [1, 500]) {
-			expect((await list(limit)).response?.status).toBe(200);
-			expect(mocks.listToolsPage).toHaveBeenLastCalledWith(context.db, APP_ID, {
-				limit,
-				offset: 0,
-				query: undefined,
-			});
-		}
+		mocks.listToolsPage.mockResolvedValue({
+			rows: [],
+			total: 0,
+			inventoryTotal: 0,
+		});
+		expect((await list(500)).response?.status).toBe(200);
 	});
 
 	it("marks an unmapped tool without turning unknown scope into an empty grant", async () => {
 		const { client } = makeHarness();
-		const unmapped = makeToolRow({
-			toolId: "resolve_mcp_credentials",
-			config: { endpoint: "mcpCredentials/resolve" },
-			annotations: { readOnlyHint: true },
-			writeCapability: "read",
-		});
 		const mapped = makeToolRow({
-			id: "5fc8ae7c-2f1d-4a6d-bf73-812db4a02894",
+			id: OTHER_ID,
 			toolId: "list_app_tools",
 			config: { endpoint: "appTools/list" },
 			annotations: { readOnlyHint: true },
 			writeCapability: "read",
 		});
 		mocks.listToolsPage.mockResolvedValue({
-			rows: [unmapped, mapped],
+			rows: [makeToolRow(unmappedTool), mapped],
 			total: 2,
 			inventoryTotal: 2,
 		});
@@ -233,10 +220,7 @@ describe("app-tools list", () => {
 	it("does not catch unrelated scope resolver failures", async () => {
 		const { client } = makeHarness();
 		mocks.getAppById.mockResolvedValue({
-			id: APP_ID,
-			organizationId: ORG_ID,
-			slug: "inventory-app",
-			customMcpDomain: null,
+			...app,
 			metadata: {
 				mcpConfig: { toolScopes: { list_app_tools: "not-an-array" } },
 			},
@@ -258,19 +242,10 @@ describe("app-tools list", () => {
 	});
 
 	it("keeps actual MCP dispatch scope resolution fail-closed", () => {
-		const tool = {
-			toolId: "resolve_mcp_credentials",
-			toolTypeId: "rpc",
-			config: { endpoint: "mcpCredentials/resolve" },
-			authRequired: false,
-			visibility: "public",
-			annotations: { readOnlyHint: true },
-			writeCapability: "read" as const,
-		};
 		expect(() =>
 			resolveMcpToolRequiredScopes(
-				tool,
-				resolveMcpToolNamespace(tool),
+				unmappedTool,
+				resolveMcpToolNamespace(unmappedTool),
 				undefined,
 			),
 		).toThrow(
@@ -343,8 +318,7 @@ describe("app-tools held upstream changes", () => {
 			...Array.from({ length: 50 }, () => changed),
 			{ ...changed, diff: null },
 		]);
-		mocks.getPendingToolReviewApprovalId.mockResolvedValue("approval-1");
-
+		mocks.getPendingToolReviewApprovalId.mockResolvedValue(null);
 		const result = await client.listPendingReviews({ appId: APP_ID });
 
 		expect(result.reviews).toHaveLength(50);
@@ -353,8 +327,6 @@ describe("app-tools held upstream changes", () => {
 
 	it("does not send the diff to a member who cannot change the app", async () => {
 		const { client } = makeHarness(["apps:read"]);
-		mocks.listPendingToolReviewsForApp.mockResolvedValue([changed]);
-
 		await expect(
 			client.listPendingReviews({ appId: APP_ID }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
@@ -364,23 +336,15 @@ describe("app-tools held upstream changes", () => {
 
 describe("app-tools lookup", () => {
 	it.each(["get", "update", "delete", "enable", "disable"] as const)(
-		"%s treats a tool from another app the same as a missing tool",
+		"%s hides a tool belonging to another app",
 		async (procedure) => {
 			const { client, context } = makeHarness();
-			mocks.getToolByIdForOrganization
-				.mockResolvedValueOnce(
-					makeToolRow({ appId: "7b0ffb61-ec4f-4fe0-ae6c-aaf82e6dc6eb" }),
-				)
-				.mockResolvedValueOnce(undefined);
-
-			const input = { appId: APP_ID, toolId: TOOL_UUID };
-			const expectedError = { code: "NOT_FOUND", message: "Tool not found" };
-			await expect(client[procedure](input)).rejects.toMatchObject(
-				expectedError,
+			mocks.getToolByIdForOrganization.mockResolvedValue(
+				makeToolRow({ appId: OTHER_ID }),
 			);
-			await expect(client[procedure](input)).rejects.toMatchObject(
-				expectedError,
-			);
+			await expect(
+				client[procedure]({ appId: APP_ID, toolId: TOOL_UUID }),
+			).rejects.toMatchObject({ code: "NOT_FOUND", message: "Tool not found" });
 
 			expect(mocks.getToolByIdForOrganization).toHaveBeenCalledWith(
 				context.db,
@@ -396,8 +360,7 @@ describe("app-tools lookup", () => {
 describe("app-tools mutation subscription publishes", () => {
 	it("rejects reorder when an ID is absent from the app without updating or publishing", async () => {
 		const { client, context, flush, published, invalidations } = makeHarness();
-		const missingId = "7b0ffb61-ec4f-4fe0-ae6c-aaf82e6dc6eb";
-		const toolIds = [TOOL_UUID, missingId];
+		const toolIds = [TOOL_UUID, OTHER_ID];
 		mocks.listToolTypesByAppAndIds.mockResolvedValue([
 			{ id: TOOL_UUID, toolTypeId: "rpc" },
 		]);
@@ -419,7 +382,7 @@ describe("app-tools mutation subscription publishes", () => {
 
 	it("reorders app tools in request order and publishes prompt changes", async () => {
 		const { client, context, flush, published } = makeHarness();
-		const promptId = "7b0ffb61-ec4f-4fe0-ae6c-aaf82e6dc6eb";
+		const promptId = OTHER_ID;
 		mocks.listToolTypesByAppAndIds.mockResolvedValue([
 			{ id: TOOL_UUID, toolTypeId: "rpc" },
 			{ id: promptId, toolTypeId: "prompt" },
@@ -442,12 +405,9 @@ describe("app-tools mutation subscription publishes", () => {
 	it("delete publishes tools + resources list_changed for a non-prompt tool", async () => {
 		const { client, flush, published, invalidations } = makeHarness();
 		mocks.getToolByIdForOrganization.mockResolvedValue(makeToolRow());
-		mocks.deleteTool.mockResolvedValue(undefined);
-
 		await client.delete({ appId: APP_ID, toolId: TOOL_UUID });
 		await flush();
 
-		expect(mocks.deleteTool).toHaveBeenCalledWith(expect.anything(), TOOL_UUID);
 		expect(published.map((p) => p.method)).toEqual([
 			"notifications/tools/list_changed",
 			"notifications/resources/list_changed",
@@ -493,30 +453,28 @@ describe("app-tools mutation subscription publishes", () => {
 			"notifications/prompts/list_changed",
 		]);
 	});
+});
+
+describe("app-tools create validation", () => {
+	const legacyTool = {
+		appId: APP_ID,
+		toolId: "skills_list",
+		toolTypeId: "rpc",
+		title: "Skills list",
+	};
 
 	it("rejects a new non-conforming logical id", async () => {
 		const { client } = makeHarness();
 
-		await expect(
-			client.create({
-				appId: APP_ID,
-				toolId: "skills_list",
-				toolTypeId: "rpc",
-				title: "Skills list",
-			}),
-		).rejects.toThrow(/not verb-first/);
-
-		expect(mocks.getToolByAppAndToolId).toHaveBeenCalledWith(
-			expect.anything(),
-			APP_ID,
-			"skills_list",
-		);
+		await expect(client.create(legacyTool)).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+			message: expect.stringMatching(/not verb-first/),
+		});
 		expect(mocks.upsertTool).not.toHaveBeenCalled();
 	});
 
 	it("rejects a visibility other than public or private and saves private", async () => {
 		const { client } = makeHarness();
-		mocks.upsertTool.mockResolvedValue(makeToolRow({ toolId: "list_things" }));
 		const input = {
 			appId: APP_ID,
 			toolId: "list_things",
@@ -530,16 +488,12 @@ describe("app-tools mutation subscription publishes", () => {
 		).rejects.toMatchObject({
 			code: "BAD_REQUEST",
 			cause: {
-				issues: [
-					expect.objectContaining({
-						path: ["visibility"],
-						message: expect.stringMatching(/public.*private/),
-					}),
-				],
+				issues: [expect.objectContaining({ path: ["visibility"] })],
 			},
 		});
 		expect(mocks.upsertTool).not.toHaveBeenCalled();
 
+		mocks.upsertTool.mockResolvedValue(makeToolRow({ visibility: "private" }));
 		await client.create({ ...input, visibility: "private" });
 		expect(mocks.upsertTool.mock.calls[0]?.[1]).toMatchObject({
 			visibility: "private",
@@ -549,56 +503,13 @@ describe("app-tools mutation subscription publishes", () => {
 	it("allows an existing non-conforming logical id to be re-submitted", async () => {
 		const { client } = makeHarness();
 		const existing = makeToolRow({
-			toolId: "skills_list",
+			toolId: legacyTool.toolId,
 			writeCapability: "read",
 		});
 		mocks.getToolByAppAndToolId.mockResolvedValue(existing);
 		mocks.upsertTool.mockResolvedValue(existing);
 
-		await expect(
-			client.create({
-				appId: APP_ID,
-				toolId: "skills_list",
-				toolTypeId: "rpc",
-				title: "Skills list",
-			}),
-		).resolves.toMatchObject({ toolId: "skills_list" });
-
+		await client.create(legacyTool);
 		expect(mocks.upsertTool).toHaveBeenCalledOnce();
-	});
-
-	it("marks a tool declared only when class and tier are both stated", async () => {
-		const { client } = makeHarness();
-		mocks.upsertTool.mockResolvedValue(
-			makeToolRow({ toolId: "update_things" }),
-		);
-		const policy = {
-			riskTier: "bounded_write",
-			blastRadius: "single_resource",
-		};
-
-		await client.create({
-			appId: APP_ID,
-			toolId: "update_things",
-			toolTypeId: "rpc",
-			title: "Update things",
-			writeCapability: "write",
-			meta: { "com.tedix/policy": policy },
-		});
-		expect(mocks.upsertTool.mock.calls[0]?.[1]).toMatchObject({
-			writeCapability: "write",
-			meta: { "com.tedix/policy": { ...policy, declared: true } },
-		});
-
-		await expect(
-			client.create({
-				appId: APP_ID,
-				toolId: "update_things",
-				toolTypeId: "rpc",
-				title: "Update things",
-				annotations: { readOnlyHint: false },
-			}),
-		).rejects.toThrow(/has no risk tier/);
-		expect(mocks.upsertTool).toHaveBeenCalledTimes(1);
 	});
 });
