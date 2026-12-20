@@ -174,24 +174,56 @@ it("logs one warning with the error class when the generation read fails", async
 	expect(line).not.toContain("secret-key");
 });
 
-it("serves the last confirmed generation while its refresh is slow", async () => {
+it("serves a warm generation immediately and coalesces its slow refresh", async () => {
 	vi.useFakeTimers();
 	const { input, listByOrg, head, advance } = fixture();
-	const error = vi.spyOn(console, "error").mockImplementation(() => {});
+	const ctx = { waitUntil: vi.fn() };
 	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 	const first = getCachedOrgSkillDiscovery(input);
 	await vi.advanceTimersByTimeAsync(0);
 	await first;
+
 	advance(5_001);
-	head.mockImplementationOnce(() => new Promise(() => {}));
-	const stale = getCachedOrgSkillDiscovery(input);
-	await vi.advanceTimersByTimeAsync(250);
-	await expect(stale).resolves.toEqual(emptyPage);
-	expect(listByOrg).toHaveBeenCalledTimes(1);
-	expect(error).not.toHaveBeenCalled();
-	expect(JSON.stringify(warn.mock.calls)).toContain(
-		"skill_discovery.generation_stale_served",
+	head.mockImplementationOnce(
+		() =>
+			new Promise((resolve) => setTimeout(() => resolve({ etag: "new" }), 500)),
 	);
+	await expect(getCachedOrgSkillDiscovery({ ...input, ctx })).resolves.toEqual(
+		emptyPage,
+	);
+	await expect(getCachedOrgSkillDiscovery({ ...input, ctx })).resolves.toEqual(
+		emptyPage,
+	);
+	expect(ctx.waitUntil).toHaveBeenCalledTimes(1);
+	expect(listByOrg).toHaveBeenCalledTimes(1);
+
+	await vi.advanceTimersByTimeAsync(500);
+	await ctx.waitUntil.mock.calls[0]?.[0];
+	await expect(getCachedOrgSkillDiscovery(input)).resolves.toEqual(emptyPage);
+	expect(head).toHaveBeenCalledTimes(2);
+	expect(listByOrg).toHaveBeenCalledTimes(2);
+	expect(warn).not.toHaveBeenCalled();
+});
+
+it("bypasses the page cache after a warm marker refresh fails", async () => {
+	const { input, listByOrg, head, advance } = fixture();
+	const ctx = { waitUntil: vi.fn() };
+	vi.spyOn(console, "warn").mockImplementation(() => {});
+	await getCachedOrgSkillDiscovery(input);
+
+	advance(5_001);
+	head.mockRejectedValue(new Error("bucket unavailable"));
+	await expect(getCachedOrgSkillDiscovery({ ...input, ctx })).resolves.toEqual(
+		emptyPage,
+	);
+	await ctx.waitUntil.mock.calls[0]?.[0];
+
+	const live = { entries: [], total: 1 };
+	listByOrg.mockResolvedValueOnce(live);
+	await expect(getCachedOrgSkillDiscovery({ ...input, ctx })).resolves.toEqual(
+		live,
+	);
+	expect(head).toHaveBeenCalledTimes(3);
 });
 
 it("shares a cold marker queued behind other cache reads and reuses its page", async () => {
@@ -260,6 +292,7 @@ it("answers from the last page while a changed generation reloads in the backgro
 	const waitUntil = vi.fn();
 	const ctx = { waitUntil };
 	await getCachedOrgSkillDiscovery({ ...input, ctx });
+	waitUntil.mockClear();
 
 	const fresh = { entries: [], total: 1 };
 	let finish!: (page: typeof fresh) => void;
@@ -271,6 +304,7 @@ it("answers from the last page while a changed generation reloads in the backgro
 	await expect(getCachedOrgSkillDiscovery({ ...input, ctx })).resolves.toEqual(
 		emptyPage,
 	);
+	await waitUntil.mock.calls[0]?.[0];
 	await expect(getCachedOrgSkillDiscovery({ ...input, ctx })).resolves.toEqual(
 		emptyPage,
 	);

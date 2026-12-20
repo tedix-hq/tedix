@@ -29,7 +29,6 @@ const GENERATION_TTL_MS = 5_000;
 // A cold join covers both the read-lane wait and the R2 head. Otherwise a
 // queued, healthy read can send every joiner to its own live API fallback.
 const GENERATION_COLD_WAIT_MS = 2 * CACHE_TIER_BUDGET_MS;
-const GENERATION_REFRESH_WAIT_MS = 250;
 const GENERATION_STALE_MS = 60_000;
 const MAX_ORGS = 300;
 /** Longest a superseded page may stand in while its replacement loads. */
@@ -52,9 +51,9 @@ const lastPages = new Map<string, { value: SkillPage; expiresAt: number }>();
 /**
  * Each isolate reuses an org's confirmed generation for five seconds and
  * refreshes it in the background halfway through, so busy isolates do not
- * await the R2 head. When a refresh is slow or fails, callers continue with
- * the generation confirmed within the last minute; a write in this isolate
- * replaces it. Without one, a failed read still fails closed.
+ * await the R2 head. While a refresh is pending, callers with waitUntil may
+ * use the generation confirmed within the last minute. An R2 read failure
+ * drops that confirmation, and a write in this isolate replaces it.
  */
 interface GenerationState {
 	value?: string;
@@ -112,11 +111,21 @@ function refreshGeneration(
 		undefined,
 		LOAD_WEDGE_MS,
 	)
-		.then(({ value, startedAt }) => {
-			if (generations.get(orgId) === state)
-				confirmGeneration(orgId, value, startedAt, state);
-			return value;
-		})
+		.then(
+			({ value, startedAt }) => {
+				if (generations.get(orgId) === state)
+					confirmGeneration(orgId, value, startedAt, state);
+				return value;
+			},
+			(error: unknown) => {
+				if (
+					!(error instanceof StepBudgetExceededError) &&
+					generations.get(orgId) === state
+				)
+					generations.delete(orgId);
+				throw error;
+			},
+		)
 		.finally(() => {
 			if (state.pending === pending) state.pending = undefined;
 		});
@@ -136,45 +145,41 @@ async function generationFor(
 		state = emptyGeneration(now);
 		setBoundedExpiringCacheEntry(generations, orgId, state, MAX_ORGS);
 	}
-	if (state.value !== undefined && now < state.freshUntil) {
-		if (ctx && now >= state.refreshAt && !state.pending)
-			ctx.waitUntil(
-				refreshGeneration(env.AGGREGATE_CACHE, orgId, state, ctx).catch(
-					() => {},
-				),
-			);
-		return state.value;
+	if (state.value !== undefined) {
+		if (ctx) {
+			if (now >= state.refreshAt && !state.pending)
+				ctx.waitUntil(
+					refreshGeneration(env.AGGREGATE_CACHE, orgId, state, ctx).catch(
+						(error: unknown) => {
+							if (!(error instanceof StepBudgetExceededError))
+								logGenerationUnavailable(orgId, error);
+						},
+					),
+				);
+			return state.value;
+		}
+		if (now < state.freshUntil) return state.value;
 	}
 	const read = refreshGeneration(env.AGGREGATE_CACHE, orgId, state, ctx);
-	const waitMs =
-		state.value === undefined
-			? GENERATION_COLD_WAIT_MS
-			: GENERATION_REFRESH_WAIT_MS;
-	try {
-		// Like the shared cache read, start the caller's clock after a yield;
-		// synchronous catalog work before the head must not consume its budget.
-		const value = await waitWithin(read, waitMs, "after_yield");
-		if (value !== TIMED_OUT) return value;
-		ctx?.waitUntil(read.catch(() => {}));
-		throw new StepBudgetExceededError(
-			"skill_discovery_generation_read",
-			waitMs,
-		);
-	} catch (error) {
-		if (
-			state.value === undefined ||
-			Date.now() >= state.expiresAt ||
-			generations.get(orgId) !== state
-		)
-			throw error;
-		log.warn("Skill discovery served the last confirmed generation", {
-			event: "skill_discovery.generation_stale_served",
-			organizationId: orgId,
-			reason: error instanceof StepBudgetExceededError ? "slow" : "failed",
-			outcome: "ok",
-		});
-		return state.value;
-	}
+	// Start the caller's clock after a yield so synchronous catalog work
+	// before the head does not consume its budget.
+	const value = await waitWithin(read, GENERATION_COLD_WAIT_MS, "after_yield");
+	if (value !== TIMED_OUT) return value;
+	ctx?.waitUntil(read.catch(() => {}));
+	throw new StepBudgetExceededError(
+		"skill_discovery_generation_read",
+		GENERATION_COLD_WAIT_MS,
+	);
+}
+
+function logGenerationUnavailable(orgId: string, error: unknown): void {
+	// Log the class only: storage errors can echo keys or request details.
+	log.warn("Skill discovery generation unavailable", {
+		event: "skill_discovery.generation_unavailable",
+		organizationId: orgId,
+		errorClass: error instanceof Error ? error.constructor.name : typeof error,
+		outcome: "unavailable",
+	});
 }
 
 /** Shared org-visible rows only. Authorization and tool projections stay request-local. */
@@ -204,15 +209,8 @@ export async function getCachedOrgSkillDiscovery(input: {
 	try {
 		generation = await generationFor(input.env, input.orgId, input.ctx);
 	} catch (error) {
-		// An unavailable invalidation fence cannot authorize a cache hit. Log the
-		// class only: storage errors can echo keys or request details.
-		log.warn("Skill discovery generation unavailable", {
-			event: "skill_discovery.generation_unavailable",
-			organizationId: input.orgId,
-			errorClass:
-				error instanceof Error ? error.constructor.name : typeof error,
-			outcome: "unavailable",
-		});
+		// An unavailable invalidation fence cannot authorize a cache hit.
+		logGenerationUnavailable(input.orgId, error);
 		return waitForPage(load(), input.orgId);
 	}
 	const orgId = input.orgId;
@@ -330,9 +328,8 @@ function startLoad(
 	return entry;
 }
 
-/** R2 reaches every isolate; readers observe skill writes within five seconds,
- * or within a minute while the marker read is slow. Other isolates may answer
- * one more request from their last page while the new one loads. */
+/** Other isolates refresh their R2 marker and may serve their last page
+ * while the replacement loads. */
 export async function invalidateOrgSkillDiscovery(
 	env: CloudflareEnv,
 	orgId: string,
