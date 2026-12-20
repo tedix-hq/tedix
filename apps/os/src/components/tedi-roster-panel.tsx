@@ -1,31 +1,12 @@
-import { tediRoleLabel } from "@/lib/tedi-description";
 import { MagnifyingGlass, UsersThree } from "@phosphor-icons/react";
 import { copyText } from "@/hooks/use-copy-text";
 import type { TediType } from "@tedix/api-contract/schemas/tedi";
 import { useQuery } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useState } from "react";
-import {
-	LoadError,
-	Alert,
-	AlertDescription,
-	AlertTitle,
-} from "@/components/kumo/alert";
-import { Badge } from "@/components/kumo/badge";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/kumo/button";
-import { Link } from "@/components/kumo/link";
 import { Pagination } from "@/components/kumo/pagination";
 import { OsRouterLink } from "@/components/kumo/link-provider";
-import {
-	DataTable,
-	type DataTableSort,
-	RowActionsMenu,
-	type TableColumn,
-} from "@/components/kumo/data-table";
-import {
-	DropdownMenuItem,
-	DropdownMenuLinkItem,
-	DropdownMenuSeparator,
-} from "@/components/kumo/dropdown-menu";
+import { DataTable, type DataTableSort } from "@/components/kumo/data-table";
 import { toast } from "@/components/kumo/toast";
 import { ListLayout } from "@/components/kumo/page-shell";
 import { SearchInput } from "@/components/kumo/search-input";
@@ -36,16 +17,17 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/kumo/select";
-import { Text } from "@/components/kumo/text";
 import { ListEmpty, ListState } from "@/components/list-state";
-import { TediAvatar } from "@/components/tedi-avatar";
-import { TediLastActive } from "@/components/tedi-last-active";
-import { TediStatusBadge } from "@/components/tedi-status-badge";
+import {
+	ROSTER_COLUMNS,
+	RuntimeGateNotice,
+	TediRow,
+	TediRowActions,
+} from "@/components/tedi-roster-rows";
 import { useOsFormattingPreferences, formatCount } from "@/lib/format";
 import { type TediRosterSort, tediRosterSortInput } from "@/lib/team-tabs";
 import {
 	TEDI_ROSTER_LIMIT,
-	runtimeEntitlementsQueryOptions,
 	tediRosterQueryOptions,
 } from "@/lib/query-options/tedis";
 
@@ -65,144 +47,6 @@ const STATUS_FILTERS: readonly { value: TediStatusFilter; label: string }[] = [
 	{ value: "error", label: "Needs attention" },
 	{ value: "unknown", label: "Status not recorded" },
 ];
-
-/**
- * One roster row on phones: a link into the tedi's page and its '⋯' menu. Everything it shows
- * comes from the roster read, so a page of rows renders at once.
- */
-function TediRow({
-	tedi,
-	selectRow,
-}: {
-	tedi: TediType;
-	selectRow: ReactNode;
-}) {
-	useOsFormattingPreferences();
-	const name = tedi.displayName ?? tedi.name;
-	return (
-		<li className="flex min-w-0 items-center">
-			<span className="flex shrink-0 ps-3">{selectRow}</span>
-			<Link
-				variant="collection"
-				href={`/team/${encodeURIComponent(tedi.id)}`}
-				className="flex min-h-16 w-full min-w-0 flex-1 items-start gap-3! py-3 ps-4 pe-2"
-			>
-				<TediAvatar tedi={tedi} />
-				<span className="grid min-w-0 flex-1 gap-1">
-					<span className="flex min-w-0 flex-wrap items-center gap-2">
-						<Text
-							as="strong"
-							role="body"
-							weight="medium"
-							className="min-w-0 truncate"
-						>
-							{name}
-						</Text>
-						<TediStatusBadge status={tedi.status} />
-						{tedi.scope === "personal" ? (
-							<Badge variant="outline">Personal</Badge>
-						) : null}
-					</span>
-					<Text
-						as="span"
-						role="label"
-						tone="secondary"
-						className="line-clamp-2 break-words"
-					>
-						{tediRoleLabel(tedi)}
-					</Text>
-					<Text as="span" role="label" tone="secondary">
-						<TediLastActive tedi={tedi} />
-					</Text>
-				</span>
-			</Link>
-			<span className="shrink-0 pe-2">
-				<RowActionsMenu label={`Actions for ${name}`}>
-					<TediRowActions tedi={tedi} />
-				</RowActionsMenu>
-			</span>
-		</li>
-	);
-}
-
-function tediHref(tedi: TediType) {
-	return `/team/${encodeURIComponent(tedi.id)}`;
-}
-
-const ROSTER_COLUMNS: TableColumn<TediType>[] = [
-	{
-		header: "Name",
-		sortKey: "name",
-		cellClassName: "whitespace-normal",
-		accessor: (tedi) => (
-			<span className="flex min-w-0 items-center gap-3">
-				<TediAvatar tedi={tedi} className="size-8" />
-				<span className="grid min-w-0 gap-0.5">
-					<Link
-						href={tediHref(tedi)}
-						className="min-w-0 truncate font-medium text-kumo-strong"
-					>
-						{tedi.displayName ?? tedi.name}
-					</Link>
-					<Text
-						as="span"
-						role="label"
-						tone="secondary"
-						className="line-clamp-1 max-w-md break-words"
-					>
-						{tediRoleLabel(tedi)}
-						{tedi.scope === "personal" ? " · Personal" : ""}
-					</Text>
-				</span>
-			</span>
-		),
-	},
-	{
-		header: "Status",
-		sortKey: "status",
-		width: "10rem",
-		accessor: (tedi) => <TediStatusBadge status={tedi.status} />,
-	},
-	{
-		header: "Last activity",
-		sortKey: "lastActivity",
-		width: "10rem",
-		cellClassName: "text-kumo-subtle",
-		accessor: (tedi) => <TediLastActive tedi={tedi} />,
-	},
-];
-
-function TediRowActions({ tedi }: { tedi: TediType }) {
-	const params = { tediId: tedi.id };
-	return (
-		<>
-			<DropdownMenuLinkItem
-				render={<OsRouterLink to="/team/$tediId" params={params} />}
-			>
-				Open
-			</DropdownMenuLinkItem>
-			<DropdownMenuLinkItem
-				render={<OsRouterLink to="/team/$tediId/authority" params={params} />}
-			>
-				Permissions
-			</DropdownMenuLinkItem>
-			<DropdownMenuLinkItem
-				render={<OsRouterLink to="/team/$tediId/settings" params={params} />}
-			>
-				Settings
-			</DropdownMenuLinkItem>
-			<DropdownMenuSeparator />
-			<DropdownMenuItem
-				onClick={async () => {
-					if (await copyText(tedi.id)) toast.success("Tedi ID copied");
-					else toast.warning("Copy it by hand; the clipboard is blocked");
-				}}
-			>
-				Copy tedi ID
-			</DropdownMenuItem>
-		</>
-	);
-}
 
 function TeamEmpty() {
 	return (
@@ -412,47 +256,5 @@ export function TediRosterPanel({
 				</ListState>
 			</ListLayout>
 		</div>
-	);
-}
-
-/** Interrupt only when tedis cannot run. */
-function RuntimeGateNotice() {
-	const runtime = useQuery({
-		...runtimeEntitlementsQueryOptions(),
-		staleTime: 60_000,
-	});
-	if (runtime.isError) {
-		return (
-			<LoadError
-				title={<>Plan status could not be checked</>}
-				error={runtime.error}
-				onRetry={() => {
-					void runtime.refetch();
-				}}
-				retrying={runtime.isFetching}
-				help={
-					<>
-						We could not confirm that tedis can run.{" "}
-						<OsRouterLink to="/$page/{-$section}" params={{ page: "usage" }}>
-							View usage
-						</OsRouterLink>
-					</>
-				}
-			/>
-		);
-	}
-	const plan = runtime.data?.entitlement;
-	if (!runtime.data || plan?.active) return null;
-
-	return (
-		<Alert variant="destructive">
-			<AlertTitle>Tedis cannot run</AlertTitle>
-			<AlertDescription>
-				{plan
-					? `${plan.planName} is inactive, so tedis cannot use models.`
-					: "This organization has no plan, so tedis cannot use models."}{" "}
-				<OsRouterLink to="/admin/billing">Review billing</OsRouterLink>
-			</AlertDescription>
-		</Alert>
 	);
 }
