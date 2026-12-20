@@ -1,11 +1,15 @@
-import { DatabaseSync } from "node:sqlite";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
-import { createDbQueryClient, type DbQueryClient } from "../../query-client";
-import { learningImprovementProposals } from "../../schema/learning-feedback";
-import { memoryFacts } from "../../schema/memory-facts";
-import { organizationMembers } from "../../schema/organization-members";
-import { createD1Facade } from "../../test/d1-facade";
-import { schemaDdl } from "../../test/schema-ddl";
+import {
+	beforeEach,
+	describe,
+	expect,
+	it,
+	onTestFinished,
+} from "vite-plus/test";
+import type { DbQueryClient } from "../../query-client";
+import {
+	createMigratedPostgres,
+	type PostgresTestEngine,
+} from "../../test/test-postgres";
 import {
 	getPersonalCardStyleProposal,
 	getPersonalCardStyleRule,
@@ -18,10 +22,10 @@ const ORG = "org-fictional";
 const OTHER_ORG = "org-elsewhere";
 const OWNER = "subject-ada";
 
-let sqlite: DatabaseSync;
+let engine: PostgresTestEngine;
 let db: DbQueryClient;
 
-function member(
+async function member(
 	id: string,
 	fields: {
 		org?: string;
@@ -32,13 +36,17 @@ function member(
 		representedUserId?: string | null;
 	},
 ) {
-	sqlite
-		.prepare(
-			`INSERT INTO organization_members
+	if (fields.userId) {
+		await engine.query("INSERT INTO users (id,email) VALUES ($1,$2)", [
+			fields.userId,
+			`${fields.userId}@example.test`,
+		]);
+	}
+	await engine.query(
+		`INSERT INTO organization_members
 				(id, organization_id, user_id, descope_user_id, email, status, kind, represented_user_id)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		)
-		.run(
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+		[
 			id,
 			fields.org ?? ORG,
 			fields.userId ?? null,
@@ -47,10 +55,11 @@ function member(
 			fields.status ?? "active",
 			fields.kind ?? "human",
 			fields.representedUserId ?? null,
-		);
+		],
+	);
 }
 
-function rule(
+async function rule(
 	id: string,
 	fields: {
 		org?: string;
@@ -63,14 +72,12 @@ function rule(
 		updatedAt?: string;
 	} = {},
 ) {
-	sqlite
-		.prepare(
-			`INSERT INTO memory_facts
+	await engine.query(
+		`INSERT INTO memory_facts
 				(id, organization_id, content, fact_type, confidence, status,
 				 review_status, use_policy, archived_at, visibility, metadata, updated_at)
-			VALUES (?, ?, ?, 'preference', 1, 'active', ?, ?, ?, ?, ?, ?)`,
-		)
-		.run(
+			VALUES ($1, $2, $3, 'preference', 1, 'active', $4, $5, $6, $7, $8, $9)`,
+		[
 			id,
 			fields.org ?? ORG,
 			`For all email drafts: Prefer short sentences (${id}).`,
@@ -78,15 +85,16 @@ function rule(
 			fields.usePolicy ?? "can_use_as_instruction",
 			fields.archivedAt ?? null,
 			fields.visibility ?? "private",
-			JSON.stringify({
+			{
 				cardStyle: { version: fields.cardStyleVersion ?? 1 },
 				learningFeed: { ownerUserId: fields.owner ?? OWNER },
-			}),
+			},
 			fields.updatedAt ?? "2026-10-01T00:00:00.000Z",
-		);
+		],
+	);
 }
 
-function proposal(
+async function proposal(
 	id: string,
 	fields: {
 		org?: string;
@@ -96,16 +104,14 @@ function proposal(
 		subjectId: string;
 	},
 ) {
-	sqlite
-		.prepare(
-			`INSERT INTO learning_improvement_proposals
+	await engine.query(
+		`INSERT INTO learning_improvement_proposals
 				(id, organization_id, client_proposal_id, scope_kind, scope_id, issue_key,
 				 subject_kind, subject_id, promotion_route, recommendation, evidence_event_ids,
 				 proposed_by_type, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, 'card-style:email', ?, ?, 'personal_memory', 'Prefer short sentences.', '[]', 'user',
+			VALUES ($1, $2, $3, $4, $5, 'card-style:email', $6, $7, 'personal_memory', 'Prefer short sentences.', '[]', 'user',
 				'2026-10-01T00:00:00.000Z', '2026-10-01T00:00:00.000Z')`,
-		)
-		.run(
+		[
 			id,
 			fields.org ?? ORG,
 			`client-${id}`,
@@ -113,28 +119,30 @@ function proposal(
 			fields.scopeId ?? OWNER,
 			fields.subjectKind ?? "directive",
 			fields.subjectId,
-		);
+		],
+	);
 }
 
-beforeEach(() => {
-	sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(
-		schemaDdl(organizationMembers, memoryFacts, learningImprovementProposals),
+beforeEach(async () => {
+	const fixture = await createMigratedPostgres();
+	onTestFinished(fixture.close);
+	({ db, engine } = fixture);
+	await engine.query(
+		"INSERT INTO organizations (id,name,slug) VALUES ($1,'First','first'), ($2,'Second','second')",
+		[ORG, OTHER_ORG],
 	);
-	db = createDbQueryClient(createD1Facade(sqlite));
 });
 
 describe("resolveCardStyleOwner", () => {
 	it("resolves a person by user id or subject to their stable subject", async () => {
-		member("m-ada", { userId: "user-ada", subject: OWNER });
+		await member("m-ada", { userId: "user-ada", subject: OWNER });
 		expect(await resolveCardStyleOwner(db, ORG, "user-ada")).toBe(OWNER);
 		expect(await resolveCardStyleOwner(db, ORG, OWNER)).toBe(OWNER);
 	});
 
 	it("resolves the person a tedi acts for, never the tedi's own membership", async () => {
-		member("m-ada", { userId: "user-ada", subject: OWNER });
-		member("m-agent", {
+		await member("m-ada", { userId: "user-ada", subject: OWNER });
+		await member("m-agent", {
 			userId: "user-agent",
 			subject: "subject-agent",
 			kind: "external_agent",
@@ -144,12 +152,12 @@ describe("resolveCardStyleOwner", () => {
 	});
 
 	it("ignores inactive members and other organizations", async () => {
-		member("m-gone", {
+		await member("m-gone", {
 			userId: "user-gone",
 			subject: "subject-gone",
 			status: "removed",
 		});
-		member("m-else", {
+		await member("m-else", {
 			org: OTHER_ORG,
 			userId: "user-else",
 			subject: "subject-else",
@@ -159,8 +167,8 @@ describe("resolveCardStyleOwner", () => {
 	});
 
 	it("refuses an ambiguous owner", async () => {
-		member("m-one", { userId: "shared", subject: "subject-one" });
-		member("m-two", { userId: "user-two", subject: "shared" });
+		await member("m-one", { userId: "shared", subject: "subject-one" });
+		await member("m-two", { userId: "user-two", subject: "shared" });
 		await expect(resolveCardStyleOwner(db, ORG, "shared")).rejects.toThrow(
 			"ambiguous",
 		);
@@ -169,24 +177,24 @@ describe("resolveCardStyleOwner", () => {
 
 describe("personal card style rules", () => {
 	it("lists only the owner's accepted, current rules in the organization", async () => {
-		rule("kept-old", { updatedAt: "2026-10-01T00:00:00.000Z" });
-		rule("kept-new", { updatedAt: "2026-10-02T00:00:00.000Z" });
-		rule("pending", { reviewStatus: "unreviewed" });
-		rule("evidence-only", { usePolicy: "can_use_as_evidence" });
-		rule("archived", { archivedAt: "2026-10-03T00:00:00.000Z" });
-		rule("someone-else", { owner: "subject-grace" });
-		rule("other-org", { org: OTHER_ORG });
-		rule("shared", { visibility: "org" });
-		rule("not-a-style", { cardStyleVersion: 2 });
+		await rule("kept-old", { updatedAt: "2026-10-01T00:00:00.000Z" });
+		await rule("kept-new", { updatedAt: "2026-10-02T00:00:00.000Z" });
+		await rule("pending", { reviewStatus: "unreviewed" });
+		await rule("evidence-only", { usePolicy: "can_use_as_evidence" });
+		await rule("archived", { archivedAt: "2026-10-03T00:00:00.000Z" });
+		await rule("someone-else", { owner: "subject-grace" });
+		await rule("other-org", { org: OTHER_ORG });
+		await rule("shared", { visibility: "org" });
+		await rule("not-a-style", { cardStyleVersion: 2 });
 
 		const rows = await listPersonalCardStyleRules(db, ORG, OWNER);
 		expect(rows.map((row) => row.id)).toEqual(["kept-new", "kept-old"]);
 	});
 
 	it("gets a rule only within the owner and organization scope", async () => {
-		rule("mine");
-		rule("theirs", { owner: "subject-grace" });
-		rule("elsewhere", { org: OTHER_ORG });
+		await rule("mine");
+		await rule("theirs", { owner: "subject-grace" });
+		await rule("elsewhere", { org: OTHER_ORG });
 
 		expect((await getPersonalCardStyleRule(db, ORG, OWNER, "mine"))?.id).toBe(
 			"mine",
@@ -201,7 +209,7 @@ describe("personal card style rules", () => {
 	});
 
 	it("keeps and rejects a rule, and a rejected rule cannot be reviewed again", async () => {
-		rule("rule-1", {
+		await rule("rule-1", {
 			reviewStatus: "unreviewed",
 			usePolicy: "can_use_as_evidence",
 		});
@@ -249,8 +257,11 @@ describe("personal card style rules", () => {
 	});
 
 	it("never reviews another person's or organization's rule", async () => {
-		rule("theirs", { owner: "subject-grace", reviewStatus: "unreviewed" });
-		rule("elsewhere", { org: OTHER_ORG, reviewStatus: "unreviewed" });
+		await rule("theirs", {
+			owner: "subject-grace",
+			reviewStatus: "unreviewed",
+		});
+		await rule("elsewhere", { org: OTHER_ORG, reviewStatus: "unreviewed" });
 
 		expect(
 			await reviewPersonalCardStyleRule(db, ORG, OWNER, "theirs", true),
@@ -258,23 +269,28 @@ describe("personal card style rules", () => {
 		expect(
 			await reviewPersonalCardStyleRule(db, ORG, OWNER, "elsewhere", true),
 		).toBeNull();
-		const untouched = sqlite
-			.prepare("SELECT review_status FROM memory_facts ORDER BY id")
-			.all()
-			.map((row) => row.review_status);
-		expect(untouched).toEqual(["unreviewed", "unreviewed"]);
+		const { rows: untouched } = await engine.query<{ review_status: string }>(
+			"SELECT review_status FROM memory_facts ORDER BY id",
+		);
+		expect(untouched.map((row) => row.review_status)).toEqual([
+			"unreviewed",
+			"unreviewed",
+		]);
 	});
 
 	it("finds the owner's personal directive proposal for an event", async () => {
-		proposal("p-mine", { subjectId: "event-1" });
-		proposal("p-theirs", { subjectId: "event-2", scopeId: "subject-grace" });
-		proposal("p-org", {
+		await proposal("p-mine", { subjectId: "event-1" });
+		await proposal("p-theirs", {
+			subjectId: "event-2",
+			scopeId: "subject-grace",
+		});
+		await proposal("p-org", {
 			subjectId: "event-3",
 			scopeKind: "organization",
 			scopeId: ORG,
 		});
-		proposal("p-lesson", { subjectId: "event-4", subjectKind: "lesson" });
-		proposal("p-elsewhere", { subjectId: "event-5", org: OTHER_ORG });
+		await proposal("p-lesson", { subjectId: "event-4", subjectKind: "lesson" });
+		await proposal("p-elsewhere", { subjectId: "event-5", org: OTHER_ORG });
 
 		expect(
 			(await getPersonalCardStyleProposal(db, ORG, OWNER, "event-1"))?.id,

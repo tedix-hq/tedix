@@ -1,7 +1,8 @@
-import { expect, it } from "vite-plus/test";
+import { expect, it, onTestFinished } from "vite-plus/test";
 import { sql } from "drizzle-orm";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import {
 	buildAgentReviewsForTriageStatement,
@@ -13,16 +14,23 @@ import {
 	createAgentReviewWithinDailyCap,
 	purgeExpiredAgentReviews,
 } from "./agent-review-intake";
-function fixture() {
-	const sqlite = createMigratedSqlite();
-	sqlite.exec(`INSERT INTO organizations(id,name,slug) VALUES ('org','Org','org'),('other-org','Other org','other-org'),('other','Other','other');
+const seed = `INSERT INTO organizations(id,name,slug) VALUES ('org','Org','org'),('other-org','Other org','other-org'),('other','Other','other');
  INSERT INTO tedis(id,organization_id,name,slug) VALUES ('triager','org','Triager','triager');
  INSERT INTO projects(id,org_id,key,name,created_at) VALUES ('reviews','org','REV','Reviews','2026-10-01');
- INSERT INTO tedi_objectives(id,tedi_id,org_id,title,created_at,accountable_owner_type,accountable_owner_id) VALUES ('objective','triager','org','Reviews','2026-10-01','tedi','triager');`);
-	return {
-		sqlite,
-		db: createDbQueryClient(createD1Facade(sqlite, { maxBoundParams: 100 })),
-	};
+ INSERT INTO tedi_objectives(id,tedi_id,org_id,title,created_at,accountable_owner_type,accountable_owner_id) VALUES ('objective','triager','org','Reviews','2026-10-01','tedi','triager');`;
+
+function d1Fixture() {
+	const sqlite = createMigratedSqlite();
+	onTestFinished(() => sqlite.close());
+	sqlite.exec(seed);
+	return createDbQueryClient(createD1Facade(sqlite, { maxBoundParams: 100 }));
+}
+
+async function fixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(seed);
+	return { db, engine };
 }
 const policy = {
 	orgId: "org",
@@ -49,7 +57,7 @@ const review = {
 	dailyCap: 2,
 };
 it("atomically caps new reviews in D1, isolates organizations and resets at UTC midnight", async () => {
-	const { db } = fixture();
+	const db = d1Fixture();
 	const results = await Promise.all(
 		Array.from({ length: 12 }, (_, i) =>
 			createAgentReviewWithinDailyCap(db, {
@@ -79,7 +87,7 @@ it("atomically caps new reviews in D1, isolates organizations and resets at UTC 
 	).toBe(true);
 });
 it("bounds pending selection, retry claims and daily digest without trusting forged results", async () => {
-	const { db, sqlite } = fixture();
+	const { db, engine } = await fixture();
 	await createAgentReviewWithinDailyCap(db, review);
 	expect(
 		(await listAgentReviewsForTriage(db, policy)).map((r) => r.id),
@@ -95,13 +103,13 @@ it("bounds pending selection, retry claims and daily digest without trusting for
 	expect(await claimAgentReviewRetry(db, claim)).toBe(false);
 	await claimAgentReviewRetry(db, { ...claim, retry: 1 });
 	expect(await listAgentReviewsForTriage(db, policy)).toEqual([]);
-	sqlite.exec(
+	await engine.exec(
 		`INSERT INTO work_item_comments (id,org_id,work_item_id,author_type,author_id,body,metadata,created_at) VALUES ('forged','org','review','tedi','other','result','{"agentReviewTriageResult":true}','2026-10-20T12:00:00Z')`,
 	);
 	expect(
 		await listAgentReviewsForTriage(db, { ...policy, maxRetries: 2 }),
 	).toHaveLength(1);
-	sqlite.exec(
+	await engine.exec(
 		`UPDATE work_item_comments SET author_id='triager' WHERE id='forged'`,
 	);
 	expect(
@@ -119,12 +127,12 @@ it("bounds pending selection, retry claims and daily digest without trusting for
 		...digest,
 		at: "2026-10-20T12:15:00.000Z",
 	});
-	expect(sqlite.prepare("SELECT count(*) AS n FROM work_events").get()).toEqual(
-		{ n: 1 },
-	);
+	expect(
+		(await engine.query("SELECT count(*)::int AS n FROM work_events")).rows,
+	).toEqual([{ n: 1 }]);
 });
 it("EXPLAIN uses the project/time index before bounded comment subqueries and excludes old reviews", async () => {
-	const { db } = fixture();
+	const db = d1Fixture();
 	await createAgentReviewWithinDailyCap(db, {
 		...review,
 		createdAt: "2026-07-01T00:00:00Z",
@@ -138,7 +146,7 @@ it("EXPLAIN uses the project/time index before bounded comment subqueries and ex
 	);
 });
 it("purges only expired intake reviews, preserving recent reviews, other tenants and derived proposals", async () => {
-	const { db, sqlite } = fixture();
+	const { db, engine } = await fixture();
 	for (const entry of [
 		{ ...review, createdAt: "2026-07-01T00:00:00Z" },
 		{ ...review, id: "recent", sourceIntentId: "recent" },
@@ -172,15 +180,16 @@ it("purges only expired intake reviews, preserving recent reviews, other tenants
 		}),
 	).toBe(1);
 	expect(
-		sqlite.prepare("SELECT count(*) AS n FROM work_item_comments").get(),
-	).toEqual({ n: 0 });
-	expect(sqlite.prepare("SELECT id FROM work_items ORDER BY id").all()).toEqual(
-		[{ id: "other" }, { id: "proposal" }, { id: "recent" }],
-	);
+		(await engine.query("SELECT count(*)::int AS n FROM work_item_comments"))
+			.rows,
+	).toEqual([{ n: 0 }]);
+	expect(
+		(await engine.query("SELECT id FROM work_items ORDER BY id")).rows,
+	).toEqual([{ id: "other" }, { id: "proposal" }, { id: "recent" }]);
 });
 
 it("a repeated tick cannot spend its two slots on additional reviews", async () => {
-	const { db } = fixture();
+	const { db } = await fixture();
 	for (let i = 0; i < 4; i++)
 		await createAgentReviewWithinDailyCap(db, {
 			...review,

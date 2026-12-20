@@ -1,7 +1,6 @@
-import { describe, expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../query-client";
-import { createD1Facade } from "../test/d1-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { coreTable } from "../core-store/client";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { projects } from "../schema/projects";
 import { osWorkspaces, osWorkspaceProjects } from "../schema/os-workspaces";
 import { workspaceOutputIndex } from "../schema/workspace-feed";
@@ -19,8 +18,19 @@ import { recordRequestFiling } from "./request-filings/record";
 const owner = { organizationId: "org-example", userId: "user-ada" };
 const now = "2026-10-10T10:00:00.000Z";
 async function fixture() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	const db = createDbQueryClient(createD1Facade(sqlite));
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.query(
+		"INSERT INTO organizations (id,name,slug) VALUES ($1,'Example','example'), ('org-other','Other','other'), ('other-org','Output partner','output-partner')",
+		[owner.organizationId],
+	);
+	await engine.query(
+		"INSERT INTO users (id,email) VALUES ($1,'ada@example.test'), ('user-grace','grace@example.test')",
+		[owner.userId],
+	);
+	await engine.exec(
+		"INSERT INTO projects (id,org_id,key,name,created_at) VALUES ('foreign-project','org-other','OTHER','Other project','2026-10-10')",
+	);
 	const [row] = await recordAgentSessionRequests(db, {
 		...owner,
 		harness: "codex",
@@ -39,7 +49,7 @@ async function fixture() {
 		metadata: { autoCreated: true },
 		createdAt: now,
 	};
-	await db.insert(projects).values(project);
+	await db.insert(coreTable(db, projects)).values(project);
 	return { db, row: row!, project };
 }
 async function seedFilingWorkspace(
@@ -47,7 +57,7 @@ async function seedFilingWorkspace(
 	project: Awaited<ReturnType<typeof fixture>>["project"],
 ) {
 	const workspaceId = "workspace-docs";
-	await db.insert(osWorkspaces).values({
+	await db.insert(coreTable(db, osWorkspaces)).values({
 		id: workspaceId,
 		organizationId: owner.organizationId,
 		name: project.name,
@@ -58,7 +68,7 @@ async function seedFilingWorkspace(
 		createdAt: now,
 		updatedAt: now,
 	});
-	await db.insert(osWorkspaceProjects).values({
+	await db.insert(coreTable(db, osWorkspaceProjects)).values({
 		id: "workspace-project-docs",
 		organizationId: owner.organizationId,
 		workspaceId,
@@ -233,11 +243,11 @@ it.each([
 			revisionCreatedAt: now,
 			updatedAt: now,
 		};
-		await db.insert(workspaceOutputIndex).values(output);
+		await db.insert(coreTable(db, workspaceOutputIndex)).values(output);
 		expect(
 			await emptyAutoCreatedWorkspaces(db, owner, "2026-10-24T10:00:00.000Z"),
 		).toEqual([{ id: workspaceId, name: project.name }]);
-		await db.insert(workspaceOutputIndex).values({
+		await db.insert(coreTable(db, workspaceOutputIndex)).values({
 			...output,
 			id: "own:1",
 			outputId: "own",

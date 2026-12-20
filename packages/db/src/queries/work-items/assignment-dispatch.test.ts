@@ -1,8 +1,7 @@
-import { expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../../query-client";
+import { expect, it, onTestFinished } from "vite-plus/test";
+import { coreTable } from "../../core-store/client";
 import { workItems } from "../../schema/work-items";
-import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { acceptWorkItem } from "./work-item-accept";
 import { updateWorkItemSpecification } from "./work-item-specification";
 
@@ -22,11 +21,15 @@ const readyLaneWork = {
 	dispatchState: "ready",
 } as const;
 
-function fixture() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	const db = createDbQueryClient(createD1Facade(sqlite));
+async function fixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations (id,name,slug) VALUES ('org','Org','org');
+		INSERT INTO projects (id,org_id,key,name,created_at) VALUES ('project','org','P','Default','2026-10-18');
+	`);
 	const seed = (overrides: Partial<typeof workItems.$inferInsert> = {}) =>
-		db.insert(workItems).values({
+		db.insert(coreTable(db, workItems)).values({
 			id: owner.workItemId,
 			orgId: owner.orgId,
 			title: "Fictional guide",
@@ -37,14 +40,11 @@ function fixture() {
 			admissionSpecRevision: "test",
 			...overrides,
 		});
-	return { sqlite, db, seed };
+	return { engine, db, seed };
 }
 
 it("acceptance routes default coding Work to any lane without releasing holds or replacing assignees", async () => {
-	const { sqlite, db, seed } = fixture();
-	sqlite.exec(
-		"INSERT INTO projects(id,org_id,key,name,created_at) VALUES('project','org','P','Default','2026-10-18')",
-	);
+	const { engine, db, seed } = await fixture();
 	await seed({ workKind: "coding" });
 	await seed({ id: "held", workKind: "coding", dispatchState: "held" });
 	await seed({
@@ -74,16 +74,16 @@ it("acceptance routes default coding Work to any lane without releasing holds or
 		executorId: "owner",
 	});
 	expect(
-		sqlite
-			.prepare(
+		(
+			await engine.query(
 				"SELECT work_item_id FROM work_item_comments ORDER BY work_item_id",
 			)
-			.all(),
+		).rows,
 	).toEqual([{ work_item_id: "assigned" }, { work_item_id: "work" }]);
 });
 
 it("records dispatch receipts and assignment events only for successful writes", async () => {
-	const { sqlite, db, seed } = fixture();
+	const { engine, db, seed } = await fixture();
 	await seed({
 		executorType: "external_agent",
 		executorId: "claude-code",
@@ -123,13 +123,12 @@ it("records dispatch receipts and assignment events only for successful writes",
 		.map((item) => item.metadata?.laneDispatchReceiptId)
 		.sort();
 	expect(
-		sqlite.prepare("SELECT id FROM work_item_comments ORDER BY id").all(),
+		(await engine.query("SELECT id FROM work_item_comments ORDER BY id")).rows,
 	).toEqual(receiptIds.map((id) => ({ id })));
 	expect(
-		sqlite
-			.prepare("SELECT event_type FROM work_events ORDER BY sequence")
-			.all()
-			.map((row) => row.event_type),
+		(
+			await engine.query("SELECT event_type FROM work_events ORDER BY sequence")
+		).rows.map((row) => row.event_type),
 	).toEqual([
 		"work.accepted",
 		"work.specification_updated",
@@ -140,7 +139,7 @@ it("records dispatch receipts and assignment events only for successful writes",
 });
 
 it("dispatches previously unassigned accepted Work to a human or tedi", async () => {
-	const { db, seed } = fixture();
+	const { db, seed } = await fixture();
 	for (const executor of ["human", "tedi"] as const) {
 		await seed({ id: executor, disposition: "accepted" });
 		const updated = await updateWorkItemSpecification(db, {
@@ -157,7 +156,7 @@ it("dispatches previously unassigned accepted Work to a human or tedi", async ()
 });
 
 it("a brief revision releases a runner hold, but proof configuration and coordinator holds stay fenced", async () => {
-	const { sqlite, db, seed } = fixture();
+	const { engine, db, seed } = await fixture();
 	await seed(readyLaneWork);
 	const reason = "3 runs failed on this version of the task.";
 	const held = await updateWorkItemSpecification(db, {
@@ -175,15 +174,25 @@ it("a brief revision releases a runner hold, but proof configuration and coordin
 		expectedWorkItemVersion: held.version,
 		runtimeAppProof: proof,
 	};
-	// Seed a running Attempt directly; admission is outside this suite.
-	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
-	sqlite.exec(
-		"INSERT INTO work_attempts(id,org_id,work_item_id,executor_type,executor_id,executor_session_id,external_session_key,attempt_number,started_at,heartbeat_at,runtime_state) VALUES('active','org','work','external_agent','codex','session','codex:session',1,'2026-11-19','2026-11-19','running')",
-	);
+	await engine.exec(`
+		INSERT INTO external_agent_principals
+			(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id)
+		VALUES ('codex','org','codex','Codex','api_key','fixture-key','system','fixture');
+		INSERT INTO external_agent_sessions
+			(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,started_at,last_seen_at)
+		VALUES ('session','org','codex','codex:session','codex','1','fixture','fixture','1','verified','2026-11-19','2026-11-19');
+		INSERT INTO work_admissions
+			(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,executor_session_id,external_session_key,decision,decided_at,expires_at,created_at)
+		SELECT 'admission',org_id,id,version,admission_spec_revision,'external_agent','codex','session','codex:session','admitted','2026-11-19','2099-01-01','2026-11-19'
+		FROM work_items WHERE id='work';
+		INSERT INTO work_attempts
+			(id,admission_id,org_id,work_item_id,executor_type,executor_id,executor_session_id,external_session_key,attempt_number,started_at,heartbeat_at,expires_at,runtime_state)
+		VALUES ('active','admission','org','work','external_agent','codex','session','codex:session',1,'2026-11-19','2026-11-19','2099-01-01','running');
+	`);
 	await expect(updateWorkItemSpecification(db, proofUpdate)).rejects.toThrow(
 		/active Attempt/,
 	);
-	sqlite.exec("DELETE FROM work_attempts WHERE id='active'");
+	await engine.exec("DELETE FROM work_attempts WHERE id='active'");
 	const configured = await updateWorkItemSpecification(db, proofUpdate);
 	expect(configured).toMatchObject({
 		dispatchState: "held",
@@ -211,13 +220,13 @@ it("a brief revision releases a runner hold, but proof configuration and coordin
 		title: "Fictional guide, second edition",
 	});
 	expect(edited.dispatchState).toBe("held");
-	expect(sqlite.prepare("SELECT id FROM work_item_comments").all()).toEqual([
-		{ id: revised.metadata?.laneDispatchReceiptId },
-	]);
+	expect(
+		(await engine.query("SELECT id FROM work_item_comments")).rows,
+	).toEqual([{ id: revised.metadata?.laneDispatchReceiptId }]);
 });
 
 it("keeps a coordinator's repository pin on the dispatch plan", async () => {
-	const { db, seed } = fixture();
+	const { db, seed } = await fixture();
 	await seed(readyLaneWork);
 	const pinned = await updateWorkItemSpecification(db, {
 		...owner,
@@ -234,7 +243,7 @@ it("keeps a coordinator's repository pin on the dispatch plan", async () => {
 });
 
 it("keeps the owner's exact executor+model pin through runner plan edits and fences admission on a pin change", async () => {
-	const { db, seed } = fixture();
+	const { db, seed } = await fixture();
 	await seed({ ...readyLaneWork, executorId: "any-local" });
 	const runner = {
 		...owner,
@@ -284,7 +293,7 @@ it("keeps the owner's exact executor+model pin through runner plan edits and fen
 });
 
 it("acceptance renews a lapsed operational purpose window", async () => {
-	const { db, seed } = fixture();
+	const { db, seed } = await fixture();
 	await seed({
 		createdAt: "2026-10-01T00:00:00.000Z",
 		workClass: "maintenance",

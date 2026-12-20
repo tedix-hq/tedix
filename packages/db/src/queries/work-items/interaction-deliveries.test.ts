@@ -1,7 +1,5 @@
-import { describe, expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../../query-client";
-import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	listUndeliveredWorkInteractionResponses,
 	listWorkInteractionDeliveries,
@@ -15,24 +13,34 @@ const OTHER_SESSION = "22222222-2222-4222-8222-222222222222";
 const SCOPE = { orgId: "org", actor: USER };
 const PENDING = { ...SCOPE, respondedAfter: "2026-10-08T12:00:00.000Z" };
 
-function fixture() {
-	const sqlite = createMigratedSqlite();
-	sqlite.exec(`
+async function fixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
 		INSERT INTO organizations (id,name,slug) VALUES ('org','Org','org');
+		INSERT INTO users (id,email) VALUES ('user-a','a@example.test'), ('user-b','b@example.test');
 		INSERT INTO work_items (id,org_id,title,created_at,admission_spec_revision)
 		VALUES ('work','org','Work','2026-10-07T08:00:00.000Z','test');
 		INSERT INTO organization_members (id,organization_id,descope_user_id,user_id,email,role,status)
 		VALUES ('member-a','org','subject-a','user-a','a@example.test','member','active'),
 		       ('member-b','org','subject-b','user-b','b@example.test','member','active');
 	`);
-	const question = sqlite.prepare(`INSERT INTO work_interactions
+	const question = (...params: unknown[]) =>
+		engine.query(
+			`INSERT INTO work_interactions
 		(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata)
-		VALUES (?,'org','work','question',?,'?','user',?,'user',?,'2026-10-07T09:00:00.000Z',?)`);
-	const answer = sqlite.prepare(`INSERT INTO work_interaction_responses
+		VALUES ($1,'org','work','question',$2,'?','user',$3,'user',$4,'2026-10-07T09:00:00.000Z',$5)`,
+			params,
+		);
+	const answer = (...params: unknown[]) =>
+		engine.query(
+			`INSERT INTO work_interaction_responses
 		(id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,resolves_request,metadata,responded_at)
-		VALUES (?,'org',?,2,'fence','user',?,?,'answer',1,?,?)`);
+		VALUES ($1,'org',$2,2,'fence','user',$3,$4,'answer',true,$5,$6)`,
+			params,
+		);
 
-	function seedAnswer(
+	async function seedAnswer(
 		key: string,
 		{
 			userId = USER.id,
@@ -51,44 +59,38 @@ function fixture() {
 		} = {},
 	) {
 		const interactionId = `q-${key}`;
-		question.run(
-			interactionId,
-			subject,
-			userId,
-			userId,
-			JSON.stringify(session ?? {}),
-		);
-		answer.run(
+		await question(interactionId, subject, userId, userId, session ?? {});
+		await answer(
 			`r-${key}`,
 			interactionId,
 			userId,
 			body,
-			JSON.stringify(metadata),
+			metadata,
 			respondedAt,
 		);
 	}
 
-	return { db: createDbQueryClient(createD1Facade(sqlite)), seedAnswer };
+	return { db, seedAnswer };
 }
 
 describe("Work interaction delivery ledger", () => {
 	it("lists eligible answers oldest first and routes them to the asking session", async () => {
-		const { db, seedAnswer } = fixture();
-		seedAnswer("os");
-		seedAnswer("older", { respondedAt: "2026-10-09T09:30:00.000Z" });
+		const { db, seedAnswer } = await fixture();
+		await seedAnswer("os");
+		await seedAnswer("older", { respondedAt: "2026-10-09T09:30:00.000Z" });
 		const chatReply = { source: "user-reply", sessionId: SESSION };
-		seedAnswer("same-chat", { metadata: chatReply });
-		seedAnswer("codex", {
+		await seedAnswer("same-chat", { metadata: chatReply });
+		await seedAnswer("codex", {
 			session: { sessionId: OTHER_SESSION, host: "codex" },
 			metadata: chatReply,
 			subject: "Retry?",
 			body: "Retry once",
 			respondedAt: "2026-10-09T10:10:00.000Z",
 		});
-		seedAnswer("closed", { metadata: { delivery: "none" } });
-		seedAnswer("plain", { session: null });
-		seedAnswer("other", { userId: "user-b" });
-		seedAnswer("old", { respondedAt: "2026-10-07T10:00:00.000Z" });
+		await seedAnswer("closed", { metadata: { delivery: "none" } });
+		await seedAnswer("plain", { session: null });
+		await seedAnswer("other", { userId: "user-b" });
+		await seedAnswer("old", { respondedAt: "2026-10-07T10:00:00.000Z" });
 
 		const rows = await listUndeliveredWorkInteractionResponses(db, PENDING);
 		expect(rows.map((row) => row.responseId)).toEqual([
@@ -114,8 +116,9 @@ describe("Work interaction delivery ledger", () => {
 	});
 
 	it("bounds the number of undelivered answers returned", async () => {
-		const { db, seedAnswer } = fixture();
-		for (let index = 0; index < 101; index++) seedAnswer(`answer-${index}`);
+		const { db, seedAnswer } = await fixture();
+		for (let index = 0; index < 101; index++)
+			await seedAnswer(`answer-${index}`);
 
 		expect(
 			await listUndeliveredWorkInteractionResponses(db, {
@@ -132,11 +135,11 @@ describe("Work interaction delivery ledger", () => {
 	});
 
 	it("shows handoff in the inbox and keeps one delivery through acknowledgement retries", async () => {
-		const { db, seedAnswer } = fixture();
-		seedAnswer("os");
-		seedAnswer("also-delivered");
-		seedAnswer("pending");
-		seedAnswer("other", { userId: "user-b" });
+		const { db, seedAnswer } = await fixture();
+		await seedAnswer("os");
+		await seedAnswer("also-delivered");
+		await seedAnswer("pending");
+		await seedAnswer("other", { userId: "user-b" });
 
 		const deliveredAt = "2026-10-09T11:00:00.000Z";
 		const delivered = await recordWorkInteractionDeliveries(db, {

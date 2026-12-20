@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vite-plus/test";
+import { coreTable } from "../core-store/client";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createDbQueryClient } from "../query-client";
 import { projects } from "../schema/projects";
 import { organizations } from "../schema/organizations";
@@ -7,6 +8,7 @@ import { tediCallCosts } from "../schema/tedi-usage";
 import { workAttempts } from "../schema/work-attempts";
 import { workItems } from "../schema/work-items";
 import { createD1Facade } from "../test/d1-facade";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import {
 	listTediLaneSources,
@@ -25,49 +27,35 @@ const T1 = "2026-10-06T10:05:00.000Z";
 const T2 = "2026-10-06T10:10:00.000Z";
 
 it("lists tedi lane costs only for the organization's selected runs", async () => {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	try {
-		// Admission is not under test; only the admitted run's costs are read.
-		sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
-		const db = createDbQueryClient(createD1Facade(sqlite));
-		await db.insert(workItems).values({
-			id: "work",
-			orgId: ORG,
-			title: "Example",
-			admissionSpecRevision: "test",
-			createdAt: T0,
-		});
-		await db.insert(workAttempts).values({
-			id: "attempt",
-			orgId: ORG,
-			workItemId: "work",
-			attemptNumber: 1,
-			executorType: "tedi",
-			executorId: "tedi-example",
-			runId: "run",
-			startedAt: T1,
-			heartbeatAt: T1,
-			expiresAt: T2,
-		});
-		await db.insert(tediCallCosts).values(
-			[
-				{ id: "selected", orgId: ORG, runId: "run" },
-				{ id: "unrelated", orgId: ORG, runId: "another-run" },
-				{ id: "foreign", orgId: OTHER_ORG, runId: "run" },
-			].map((cost) => ({
-				...cost,
-				tediId: "tedi-example",
-				gatewayLogId: cost.id,
-				gatewayId: "gateway",
-				model: "model",
-				snapshotAt: T1,
-			})),
-		);
-		const { costs } = await listTediLaneSources(db, ORG, T0);
-		expect(costs.map((cost) => cost.id)).toEqual(["selected"]);
-	} finally {
-		sqlite.close();
-	}
+	const { db, engine } = await postgresFixture();
+	await engine.exec(`
+		INSERT INTO tedis (id,organization_id,name,slug)
+		VALUES ('tedi-example','${ORG}','Worker','worker'), ('other-tedi','${OTHER_ORG}','Other','other');
+		INSERT INTO work_items (id,org_id,title,disposition,admission_spec_revision,created_at)
+		VALUES ('work','${ORG}','Example','accepted','test','${T0}');
+		INSERT INTO work_admissions
+			(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at)
+		VALUES ('admission','${ORG}','work',1,'test','tedi','tedi-example','admitted','${T1}','${T2}','${T1}');
+		INSERT INTO work_attempts
+			(id,admission_id,org_id,work_item_id,attempt_number,executor_type,executor_id,run_id,runtime_state,started_at,heartbeat_at,expires_at)
+		VALUES ('attempt','admission','${ORG}','work',1,'tedi','tedi-example','run','running','${T1}','${T1}','${T2}');
+	`);
+	await db.insert(coreTable(db, tediCallCosts)).values(
+		[
+			{ id: "selected", orgId: ORG, runId: "run" },
+			{ id: "unrelated", orgId: ORG, runId: "another-run" },
+			{ id: "foreign", orgId: OTHER_ORG, runId: "run" },
+		].map((cost) => ({
+			...cost,
+			tediId: cost.orgId === ORG ? "tedi-example" : "other-tedi",
+			gatewayLogId: cost.id,
+			gatewayId: "gateway",
+			model: "model",
+			snapshotAt: T1,
+		})),
+	);
+	const { costs } = await listTediLaneSources(db, ORG, T0);
+	expect(costs.map((cost) => cost.id)).toEqual(["selected"]);
 });
 
 it("validates a full prefix configuration inside the organization and below D1's parameter ceiling", async () => {
@@ -102,14 +90,22 @@ it("validates a full prefix configuration inside the organization and below D1's
 	).toEqual([]);
 });
 
-function fixture() {
-	return createDbQueryClient(
-		createD1Facade(createMigratedSqlite({ foreignKeys: false })),
+async function postgresFixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.query(
+		"INSERT INTO organizations (id,name,slug) VALUES ($1,'Primary','primary'), ($2,'Other','other')",
+		[ORG, OTHER_ORG],
 	);
+	await engine.query(
+		"INSERT INTO users (id,email) VALUES ($1,'primary@example.test'), ($2,'other@example.test')",
+		[USER, OTHER_USER],
+	);
+	return { db, engine };
 }
 
 function report(
-	db: ReturnType<typeof fixture>,
+	db: ReturnType<typeof createDbQueryClient>,
 	overrides: Partial<Parameters<typeof reportWorkAgentSessionStatus>[1]> = {},
 ) {
 	return reportWorkAgentSessionStatus(db, {
@@ -127,7 +123,7 @@ function report(
 
 describe("reportWorkAgentSessionStatus", () => {
 	it("retires only the same owner's previous host key and keeps the canonical lane once", async () => {
-		const db = fixture();
+		const { db } = await postgresFixture();
 		await report(db, { sessionKey: "host" });
 		await report(db, { sessionKey: "host", userId: OTHER_USER });
 		await report(db, { sessionKey: "host", organizationId: OTHER_ORG });
@@ -161,7 +157,7 @@ describe("reportWorkAgentSessionStatus", () => {
 		}
 	});
 	it("creates a session and reports it as changed", async () => {
-		const db = fixture();
+		const { db } = await postgresFixture();
 		const { row, changed } = await report(db);
 		expect(changed).toBe(true);
 		expect(row).toMatchObject({
@@ -175,7 +171,7 @@ describe("reportWorkAgentSessionStatus", () => {
 	});
 
 	it("keeps state_since while the state is unchanged and moves it on change", async () => {
-		const db = fixture();
+		const { db } = await postgresFixture();
 		const first = await report(db);
 		const same = await report(db, { now: T1, summary: "Still editing" });
 		expect(same.changed).toBe(false);
@@ -196,14 +192,14 @@ describe("reportWorkAgentSessionStatus", () => {
 	});
 
 	it("keeps the stored label when a report omits it", async () => {
-		const db = fixture();
+		const { db } = await postgresFixture();
 		await report(db);
 		const { row } = await report(db, { now: T1, label: "" });
 		expect(row.label).toBe("tedix main");
 	});
 
 	it("keys sessions by organization, user, harness and session key", async () => {
-		const db = fixture();
+		const { db } = await postgresFixture();
 		await report(db);
 		for (const overrides of [
 			{ organizationId: OTHER_ORG },
@@ -218,7 +214,7 @@ describe("reportWorkAgentSessionStatus", () => {
 
 describe("listWorkAgentSessions", () => {
 	it("returns only the caller's sessions, newest first", async () => {
-		const db = fixture();
+		const { db } = await postgresFixture();
 		await report(db, { sessionKey: "a", now: T0 });
 		await report(db, { sessionKey: "b", now: T1 });
 		await report(db, { sessionKey: "c", now: T2, userId: OTHER_USER });
@@ -233,7 +229,7 @@ describe("listWorkAgentSessions", () => {
 	});
 
 	it("excludes ended sessions unless asked, and always after 24 hours", async () => {
-		const db = fixture();
+		const { db } = await postgresFixture();
 		await report(db, { sessionKey: "live", now: T0 });
 		await report(db, { sessionKey: "recent", state: "ended", now: T1 });
 		await report(db, {
@@ -255,7 +251,7 @@ describe("listWorkAgentSessions", () => {
 	});
 
 	it("bounds the result", async () => {
-		const db = fixture();
+		const { db } = await postgresFixture();
 		for (let i = 0; i < WORK_AGENT_SESSION_LIST_LIMIT + 5; i++) {
 			await report(db, {
 				sessionKey: `s-${i}`,
@@ -279,15 +275,8 @@ describe("project contributors", () => {
 	const OTHER_ITEM = "44444444-4444-4444-8444-444444444444";
 	const SECOND_ITEM = "55555555-5555-4555-8555-555555555555";
 
-	function projectFixture() {
-		const sqlite = createMigratedSqlite({ foreignKeys: false });
-		// Attempts are only listed here; admission is not under test.
-		sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
-		return { db: createDbQueryClient(createD1Facade(sqlite)) };
-	}
-
-	async function seed(db: ReturnType<typeof fixture>) {
-		await db.insert(projects).values([
+	async function seed(db: ReturnType<typeof createDbQueryClient>) {
+		await db.insert(coreTable(db, projects)).values([
 			{ id: PROJECT, orgId: ORG, key: "ALPHA", name: "Alpha", createdAt: T0 },
 			{
 				id: OTHER_PROJECT,
@@ -297,7 +286,7 @@ describe("project contributors", () => {
 				createdAt: T0,
 			},
 		]);
-		await db.insert(workItems).values([
+		await db.insert(coreTable(db, workItems)).values([
 			{
 				id: ITEM,
 				orgId: ORG,
@@ -325,7 +314,7 @@ describe("project contributors", () => {
 	}
 
 	it("binds a session only to its own organization's project and item", async () => {
-		const { db } = projectFixture();
+		const { db } = await postgresFixture();
 		await seed(db);
 		const bound = await report(db, { projectId: PROJECT, workItemId: ITEM });
 		expect(bound.row).toMatchObject({ projectId: PROJECT, workItemId: ITEM });
@@ -354,7 +343,7 @@ describe("project contributors", () => {
 	});
 
 	it("lists bound reports, Attempt sessions and their reports, including ended ones", async () => {
-		const { db } = projectFixture();
+		const { db, engine } = await postgresFixture();
 		await seed(db);
 		await report(db, { projectId: PROJECT, state: "ended", now: T0 });
 		await report(db, {
@@ -364,9 +353,27 @@ describe("project contributors", () => {
 			label: "Reviewer",
 		});
 		await report(db, { sessionKey: "unrelated" });
-		await db.insert(workAttempts).values([
+		await engine.exec(`
+			UPDATE work_items SET disposition='accepted' WHERE id IN ('${ITEM}','${SECOND_ITEM}');
+			INSERT INTO external_agent_principals
+				(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id)
+			VALUES ('principal-1','${ORG}','principal','Executor','api_key','fixture-key','system','fixture');
+			INSERT INTO external_agent_sessions
+				(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,started_at,last_seen_at)
+			VALUES
+				('session-row-1','${ORG}','principal-1','codex:thread-9','codex','1','fixture','fixture','1','verified','${T0}','${T0}'),
+				('session-row-2','${ORG}','principal-1','claude-code:only-attempts','claude-code','1','fixture','fixture','1','verified','${T0}','${T0}');
+			INSERT INTO work_admissions
+				(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,executor_session_id,external_session_key,decision,decided_at,expires_at,created_at)
+			VALUES
+				('admission-1','${ORG}','${ITEM}',1,'test','external_agent','principal-1','session-row-1','codex:thread-9','admitted','${T0}','${T2}','${T0}'),
+				('admission-2','${ORG}','${SECOND_ITEM}',1,'test','external_agent','principal-1','session-row-2','claude-code:only-attempts','admitted','${T0}','${T2}','${T0}');
+		`);
+		await db.insert(coreTable(db, workAttempts)).values([
 			{
 				id: "attempt-1",
+				admissionId: "admission-1",
+				expiresAt: T2,
 				workItemId: ITEM,
 				orgId: ORG,
 				executorType: "external_agent",
@@ -382,6 +389,8 @@ describe("project contributors", () => {
 			},
 			{
 				id: "attempt-2",
+				admissionId: "admission-2",
+				expiresAt: T2,
 				workItemId: SECOND_ITEM,
 				orgId: ORG,
 				executorType: "external_agent",
@@ -395,7 +404,7 @@ describe("project contributors", () => {
 				outcome: "succeeded",
 				finishedAt: T1,
 			},
-		] as never);
+		]);
 
 		const { reports, attempts } = await listWorkProjectContributorSources(db, {
 			organizationId: ORG,
@@ -428,7 +437,7 @@ describe("project contributors", () => {
 });
 
 it("a late observation cannot reopen a completed lane or discard its usage", async () => {
-	const db = fixture();
+	const { db } = await postgresFixture();
 	const telemetry = {
 		executor: "codex",
 		model: "fictional-model",
