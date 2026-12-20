@@ -24,7 +24,11 @@ import { getAnalyticsAppFreshness } from "./analytics-audit/freshness";
 import { insertAuditEvent, searchAuditEvents } from "./audit";
 import { listTediObservabilityRows } from "./tedi-observability";
 import { findKernelRunAssistantReply } from "./kernel-runtime-events/reads";
-import { getCachedLogPartition } from "./log-partitions";
+import {
+	getCachedLogPartition,
+	listCachedSealedLogPartitions,
+	seedSealedLogPartitions,
+} from "./log-partitions";
 import { listTediRuntimeEventsForRouter } from "./tedi-runtime-events";
 
 const ORG = "org-fictional-lighthouse";
@@ -142,6 +146,36 @@ describe("partition-aware query callers", () => {
 			}
 		},
 	);
+
+	it("adopts saved sealed ranges without waking their partition", async () => {
+		const { main, old } = await split();
+		const env = { LOGS_DB_1: old.binding };
+		const row = {
+			id: "2026-01-01",
+			state: "sealed" as const,
+			fromTs: "2026-01-01",
+			toTs: "2026-01-31T23:59:59.999Z",
+			createdAt: "2026-01-01",
+		};
+		seedSealedLogPartitions(
+			env,
+			[{ binding: "LOGS_DB_1", row }],
+			Date.now() + 60_000,
+		);
+		expect(listCachedSealedLogPartitions(env)).toEqual([
+			{ binding: "LOGS_DB_1", row },
+		]);
+		const prepare = vi.spyOn(old.binding, "prepare");
+		await listTediRuntimeEventsForRouter(main.db, {
+			organizationId: ORG,
+			tediId: TEDI,
+			runId: "run",
+			limit: 100,
+			since: "2026-02-01",
+			order: "desc",
+		});
+		expect(prepare).not.toHaveBeenCalled();
+	});
 
 	it("reads recent replies only from main and searches logs for older attempts", async () => {
 		const { main, active, old } = await split();

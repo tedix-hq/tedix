@@ -525,7 +525,9 @@ the writer past 6 GB:
    because retention copies old rows.
 3. In the private API overlay, bind the previous writer under the next unused
    `LOGS_DB_<n>` name and point `LOGS_DB` to the new database in the same release.
-   Preserve all earlier numbered bindings. Add the corresponding placeholder
+   Preserve all earlier numbered bindings. Never point an existing numbered
+   name at another database: Home reconciliation keeps each sealed range it
+   read for up to 7 days in the organization's kernel object. Add the corresponding placeholder
    binding in `apps/api/wrangler.jsonc` only after validating and landing the
    matching private ops overlay. The product commit needs
    `Ops-Overlay: <full ops commit SHA> apps/api/wrangler.jsonc`.

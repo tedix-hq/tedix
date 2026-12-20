@@ -421,23 +421,27 @@ export class KernelDOv4 extends AIChatAgent<CloudflareEnv, KernelState> {
 			const { reconcileDueHomeKernelRequests } =
 				await import("./request-reconcile-due");
 			const { withD1Ledger } = await import("@tedix/db/d1-ledger");
+			const { withSavedSealedLogPartitions } =
+				await import("./sealed-log-partitions");
 			// The caller's ledger does not cross the Durable Object RPC boundary.
-			return withD1Ledger(
-				"kernel-request-reconcile",
-				async () =>
-					reconcileDueHomeKernelRequests(
-						await this.turnContext(),
-						payload.organizationId,
-						payload.deadline,
-					),
-				{
-					alwaysLog: true,
-					analytics: {
-						sink: this.env.D1_REQUESTS,
-						worker: "tedix-api",
-						organizationId: payload.organizationId,
+			return withSavedSealedLogPartitions(this.env, this.ctx.storage.kv, () =>
+				withD1Ledger(
+					"kernel-request-reconcile",
+					async () =>
+						reconcileDueHomeKernelRequests(
+							await this.turnContext(),
+							payload.organizationId,
+							payload.deadline,
+						),
+					{
+						alwaysLog: true,
+						analytics: {
+							sink: this.env.D1_REQUESTS,
+							worker: "tedix-api",
+							organizationId: payload.organizationId,
+						},
 					},
-				},
+				),
 			);
 		});
 	}

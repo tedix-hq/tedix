@@ -67,11 +67,65 @@ export async function deleteOrganizationLogPartition(
 		);
 }
 
+type LogPartitionRow = typeof logPartition.$inferSelect;
+
 const partitionCache = new WeakMap<
 	object,
-	{ expiresAt: number; row: typeof logPartition.$inferSelect | null }
+	{ expiresAt: number; row: LogPartitionRow | null }
 >();
 const partitionReadKey = "log_partition";
+
+function isValidLogPartition(partition: LogPartitionRow) {
+	return (
+		["active", "sealed"].includes(partition.state) &&
+		Number.isFinite(Date.parse(partition.fromTs)) &&
+		(partition.state === "active"
+			? partition.toTs === null
+			: partition.toTs !== null &&
+				Number.isFinite(Date.parse(partition.toTs)) &&
+				Date.parse(partition.toTs) >= Date.parse(partition.fromTs))
+	);
+}
+
+const historicalBinding = /^LOGS_DB_\d+$/;
+
+function historicalBindings(env: object) {
+	return Object.entries(env).filter(
+		(entry): entry is [string, object] =>
+			historicalBinding.test(entry[0]) && typeof entry[1] === "object",
+	);
+}
+
+/** Sealed directory rows this isolate holds, by historical binding name. */
+export function listCachedSealedLogPartitions(env: object) {
+	return historicalBindings(env).flatMap(([binding, d1]) => {
+		const cached = partitionCache.get(getD1BindingKey(d1));
+		return cached?.row?.state === "sealed" && cached.expiresAt > Date.now()
+			? [{ binding, row: cached.row }]
+			: [];
+	});
+}
+
+/**
+ * Adopt sealed rows an earlier isolate read from the same bindings until
+ * `expiresAt`. Sealing fixes both bounds, so a new isolate need not wake an
+ * idle partition to learn that a lookup cannot reach it.
+ */
+export function seedSealedLogPartitions(
+	env: object,
+	saved: readonly { binding: string; row: LogPartitionRow }[],
+	expiresAt: number,
+) {
+	const bindings = new Map(historicalBindings(env));
+	for (const { binding, row } of saved) {
+		const d1 = bindings.get(binding);
+		if (!d1 || row.state !== "sealed" || !isValidLogPartition(row)) continue;
+		const key = getD1BindingKey(d1);
+		const cached = partitionCache.get(key);
+		if (!cached || cached.expiresAt <= Date.now())
+			partitionCache.set(key, { expiresAt, row });
+	}
+}
 
 /** Undefined means no fresh directory read; null means the directory was empty. */
 export function getCachedLogPartition(db: DbQueryClient) {
@@ -95,16 +149,7 @@ export async function readLogPartition(db: DbQueryClient) {
 				.limit(2);
 			if (rows.length > 1) throw new Error("Multiple log_partition rows");
 			const partition = rows[0] ?? null;
-			if (
-				partition &&
-				(!["active", "sealed"].includes(partition.state) ||
-					!Number.isFinite(Date.parse(partition.fromTs)) ||
-					(partition.state === "active"
-						? partition.toTs !== null
-						: partition.toTs === null ||
-							!Number.isFinite(Date.parse(partition.toTs)) ||
-							Date.parse(partition.toTs) < Date.parse(partition.fromTs)))
-			)
+			if (partition && !isValidLogPartition(partition))
 				throw new Error("Invalid log_partition range or state");
 			if (partitionCache.get(binding) === cached)
 				partitionCache.set(binding, {
