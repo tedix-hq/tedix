@@ -41,6 +41,9 @@ const DEFAULT_API_VERSION = "2024-01";
 /** Default request timeout in ms */
 const DEFAULT_TIMEOUT = 10000;
 
+/** Upstream error body characters kept in the returned error string */
+const MAX_ERROR_BODY_CHARS = 500;
+
 /** Maximum products per search (Shopify limit) */
 const MAX_PRODUCTS_PER_SEARCH = 25;
 const DEFAULT_PRODUCTS_PER_SEARCH = 10;
@@ -384,14 +387,15 @@ export class ShopifyAdapter extends BaseAdapter {
 				signal,
 			});
 
-			clearTimeout(timeoutId);
-
 			if (!response.ok) {
-				const errorText = await response.text().catch(() => "Unknown error");
+				const errorText = await response.text().catch((error: unknown) => {
+					if (controller.signal.aborted) throw error;
+					return "Unknown error";
+				});
 				return {
 					success: false,
 					data: {} as T,
-					error: `Shopify API error: ${response.status} - ${errorText}`,
+					error: `Shopify API error: ${response.status} - ${errorText.slice(0, MAX_ERROR_BODY_CHARS)}`,
 					errorCode: `http_${response.status}`,
 				};
 			}
@@ -402,9 +406,10 @@ export class ShopifyAdapter extends BaseAdapter {
 				data,
 			};
 		} catch (error) {
-			clearTimeout(timeoutId);
-
-			if (error instanceof Error && error.name === "AbortError") {
+			if (
+				controller.signal.aborted ||
+				(error instanceof Error && error.name === "AbortError")
+			) {
 				return {
 					success: false,
 					data: {} as T,
@@ -419,6 +424,8 @@ export class ShopifyAdapter extends BaseAdapter {
 				error: error instanceof Error ? error.message : "Unknown error",
 				errorCode: "network_error",
 			};
+		} finally {
+			clearTimeout(timeoutId);
 		}
 	}
 

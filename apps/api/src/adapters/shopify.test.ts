@@ -1,10 +1,11 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { ShopifyAdapter } from "./shopify";
 
-function createAdapter() {
+function createAdapter(timeout?: number) {
 	const config = {
 		storeDomain: "example.myshopify.com",
 		storefrontToken: "test-token",
+		timeout,
 	};
 	return new ShopifyAdapter({
 		id: "shopify-adapter",
@@ -147,4 +148,42 @@ it("reports Shopify as unhealthy when HTTP 200 contains GraphQL errors", async (
 			error: "Access denied; Unsupported API version",
 		},
 	);
+});
+
+it.each([200, 503])(
+	"times out when a %i response stalls after headers",
+	async (status) => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (_url: string, init: RequestInit) => {
+				const body = new ReadableStream<Uint8Array>({
+					start(controller) {
+						controller.enqueue(new TextEncoder().encode('{"data":'));
+						init.signal?.addEventListener("abort", () =>
+							controller.error(init.signal?.reason),
+						);
+					},
+				});
+				return new Response(body, { status });
+			}),
+		);
+
+		await expect(
+			createAdapter(50).search("shoes", {}, { env: {} }),
+		).resolves.toMatchObject({ success: false, errorCode: "timeout" });
+	},
+);
+
+it("bounds the error string for a large 5xx body", async () => {
+	vi.stubGlobal(
+		"fetch",
+		vi
+			.fn()
+			.mockResolvedValue(new Response("x".repeat(100_000), { status: 503 })),
+	);
+
+	const result = await createAdapter().search("shoes", {}, { env: {} });
+
+	expect(result.errorCode).toBe("http_503");
+	expect(result.error?.length).toBeLessThanOrEqual(600);
 });
