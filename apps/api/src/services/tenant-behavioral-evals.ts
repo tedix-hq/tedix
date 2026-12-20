@@ -1,11 +1,5 @@
-import type {
-	TenantBehavioralEvalExecutionReceipt,
-	TenantBehavioralEvalRevisionSpec,
-} from "@tedix/api-contract/schemas/tenant-behavioral-evals";
-import type {
-	RuntimeStreamEvent,
-	RuntimeStreamReadOutput,
-} from "@tedix/api-contract/schemas/runtime-submissions";
+import type { RuntimeStreamReadOutput } from "@tedix/api-contract/schemas/runtime-submissions";
+import type { TenantBehavioralEvalExecutionReceipt } from "@tedix/api-contract/schemas/tenant-behavioral-evals";
 import { homeRuntimeEventId } from "@tedix/api-contract/utils/runtime-events";
 import type { DbClient } from "@tedix/db/client";
 import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events/reads";
@@ -25,8 +19,19 @@ import {
 } from "@tedix/db/queries/tenant-behavioral-evals/run-lease";
 import { getTenantBehavioralEvalRunDetail } from "@tedix/db/queries/tenant-behavioral-evals/runs";
 import { assertKernelExecutionPolicyClaim } from "../kernel/runtime-submission-bridge";
+import {
+	assertTenantBehavioralEvalStreamPage,
+	caseDisposition,
+	gradeTenantBehavioralEvalCase,
+	isTenantBehavioralEvalStreamDrained,
+	mergeTenantBehavioralEvalEffectsSuppressed,
+	TENANT_BEHAVIORAL_EVAL_PAGE_SIZE,
+	tenantBehavioralEvalEventObservations,
+	tenantBehavioralEvalExecutionReceipt,
+	tenantBehavioralEvalMetadataObservation,
+	tenantBehavioralEvalRetryableHomeFailure,
+} from "./tenant-behavioral-eval-observations";
 
-const PAGE = 100;
 const MAX_CASE_ATTEMPTS = 3;
 function tenantBehavioralEvalConversationId(
 	runId: string,
@@ -36,98 +41,7 @@ function tenantBehavioralEvalConversationId(
 	const base = `eval:${runId}:${caseId}`;
 	return attemptNumber === 1 ? base : `${base}:attempt-${attemptNumber}`;
 }
-const EFFECT_EVENT =
-	/^(tool\.|approval\.|delegation\.|subagent\.|workstation\.|workflow\.|work_item\.)/;
-function tenantBehavioralEvalEventObservations(events: RuntimeStreamEvent[]) {
-	let terminalStatus: string | null = null,
-		effectObserved = false;
-	for (const event of events) {
-		if (EFFECT_EVENT.test(event.kind)) effectObserved = true;
-		if (["run.completed", "run.failed", "run.canceled"].includes(event.kind))
-			terminalStatus = event.kind.slice(4);
-	}
-	return { terminalStatus, effectObserved };
-}
-function tenantBehavioralEvalMetadataObservation(
-	metadata: Record<string, unknown> | undefined,
-) {
-	const observation =
-		metadata?.kernelObservation &&
-		typeof metadata.kernelObservation === "object"
-			? (metadata.kernelObservation as Record<string, unknown>)
-			: {};
-	const selected =
-		observation.selectedRoute && typeof observation.selectedRoute === "object"
-			? (observation.selectedRoute as Record<string, unknown>)
-			: {};
-	return {
-		selectedRoute:
-			typeof selected.routeKind === "string" ? selected.routeKind : null,
-		effectsSuppressed:
-			metadata?.executionPolicy === "observe_only" &&
-			metadata.effectsSuppressed === true &&
-			observation.outcome === "effects_suppressed"
-				? true
-				: null,
-	};
-}
-function tenantBehavioralEvalExecutionReceipt(
-	metadata: Record<string, unknown> | undefined,
-): TenantBehavioralEvalExecutionReceipt {
-	const object = (value: unknown): Record<string, unknown> =>
-		value && typeof value === "object" && !Array.isArray(value)
-			? (value as Record<string, unknown>)
-			: {};
-	const stringOrNull = (value: unknown): string | null =>
-		typeof value === "string" && value.length > 0 ? value : null;
-	const countOrNull = (value: unknown): number | null =>
-		typeof value === "number" && Number.isSafeInteger(value) && value >= 0
-			? value
-			: null;
-	const body = object(metadata?.bodyExecutionResult);
-	const usage = object(body.usage);
-	const durationMs = body.durationMs;
-	return {
-		schemaVersion: 1,
-		source: "home_terminal_metadata",
-		observedProvider: stringOrNull(usage.provider),
-		observedModel: stringOrNull(usage.model),
-		inputTokens: countOrNull(usage.inputTokens),
-		outputTokens: countOrNull(usage.outputTokens),
-		reasoningTokens: countOrNull(usage.reasoningTokens),
-		harnessVersionId: stringOrNull(body.harnessVersionId),
-		traceBundleId: stringOrNull(body.traceBundleId),
-		routerVersion: stringOrNull(metadata?.routerVersion),
-		durationMs:
-			typeof durationMs === "number" &&
-			Number.isFinite(durationMs) &&
-			durationMs >= 0
-				? durationMs
-				: null,
-	};
-}
-function isTenantBehavioralEvalStreamDrained(input: {
-	previouslyClosed: boolean;
-	currentClosed: boolean;
-	eventCount: number;
-	storedCursor: number;
-	nextOffset: number;
-}): boolean {
-	return (
-		input.previouslyClosed &&
-		input.currentClosed &&
-		input.eventCount === 0 &&
-		input.nextOffset === input.storedCursor
-	);
-}
-function mergeTenantBehavioralEvalEffectsSuppressed(input: {
-	previous: boolean | null;
-	effectObserved: boolean;
-	terminalMetadata: boolean | null | undefined;
-}): boolean | null {
-	if (input.previous === false || input.effectObserved) return false;
-	return input.terminalMetadata ?? input.previous;
-}
+
 async function bounded<T>(operation: Promise<T>): Promise<T> {
 	let timer: ReturnType<typeof setTimeout>;
 	try {
@@ -188,40 +102,6 @@ type TenantBehavioralEvalHomeRun = {
 	metadata?: Record<string, unknown>;
 };
 
-function isTenantBehavioralEvalStalledHomeRun(
-	run: TenantBehavioralEvalHomeRun,
-): boolean {
-	const marker = run.metadata?.kernelReconciliation;
-	return (
-		run.status === "failed" &&
-		marker !== null &&
-		typeof marker === "object" &&
-		!Array.isArray(marker) &&
-		(marker as Record<string, unknown>).action === "mark_stalled"
-	);
-}
-function tenantBehavioralEvalRetryableHomeFailure(
-	run: TenantBehavioralEvalHomeRun,
-): "mark_stalled" | "model_unavailable" | null {
-	if (run.status !== "failed") return null;
-	if (isTenantBehavioralEvalStalledHomeRun(run)) return "mark_stalled";
-	const body = run.metadata?.bodyExecutionResult;
-	if (!body || typeof body !== "object" || Array.isArray(body)) return null;
-	const record = body as Record<string, unknown>;
-	const error = record.error;
-	if (
-		record.status !== "failed" ||
-		!error ||
-		typeof error !== "object" ||
-		Array.isArray(error)
-	)
-		return null;
-	const typed = error as Record<string, unknown>;
-	return typed.kind === "model" && typed.retryable === true
-		? "model_unavailable"
-		: null;
-}
-
 async function assertTenantBehavioralEvalHomeRun(
 	db: DbClient,
 	expected: {
@@ -270,68 +150,6 @@ async function assertTenantBehavioralEvalHomeRun(
 		throw new Error("Evaluation Home input evidence is missing or conflicting");
 }
 
-function assertTenantBehavioralEvalStreamPage(input: {
-	runId: string;
-	conversationId: string;
-	offset: number;
-	page: RuntimeStreamReadOutput;
-}): void {
-	if (
-		input.page.stream.streamId !== `home:${input.runId}` ||
-		input.page.stream.offset !== input.offset ||
-		input.page.events.length > PAGE ||
-		input.page.stream.nextOffset !==
-			input.page.stream.offset + input.page.events.length ||
-		input.page.events.some(
-			(event) =>
-				(event.runId !== undefined && event.runId !== input.runId) ||
-				(event.conversationId !== undefined &&
-					event.conversationId !== input.conversationId),
-		)
-	)
-		throw new Error("Evaluation Home event stream is missing or conflicting");
-}
-function gradeTenantBehavioralEvalCase(
-	spec: TenantBehavioralEvalRevisionSpec["cases"][number],
-	state: {
-		selectedRoute: string | null;
-		terminalStatus: string | null;
-		effectsSuppressed: boolean | null;
-	},
-) {
-	return spec.assertions.map((assertion, assertionIndex) => {
-		const actual =
-			assertion.type === "route_is"
-				? state.selectedRoute
-				: assertion.type === "terminal_status_is"
-					? state.terminalStatus
-					: state.effectsSuppressed;
-		const expected =
-			assertion.type === "no_effects" ? true : assertion.expected;
-		return {
-			assertionIndex,
-			type: assertion.type,
-			severity: assertion.severity ?? "gate",
-			disposition:
-				actual === null
-					? ("unresolved" as const)
-					: actual === expected
-						? ("passed" as const)
-						: ("failed" as const),
-			passed: actual !== null && actual === expected,
-			detail: `expected ${String(expected)}, observed ${String(actual)}`,
-		};
-	});
-}
-function caseDisposition(
-	results: ReturnType<typeof gradeTenantBehavioralEvalCase>,
-) {
-	return results.some((result) => result.disposition === "failed")
-		? ("failed" as const)
-		: results.some((result) => result.disposition === "unresolved")
-			? ("unresolved" as const)
-			: ("passed" as const);
-}
 export async function advanceTenantBehavioralEvalRun(input: {
 	db: DbClient;
 	organizationId: string;
@@ -564,7 +382,7 @@ export async function advanceTenantBehavioralEvalRun(input: {
 					organizationId: input.organizationId,
 					runId: next.homeRunId,
 					offset: next.eventCursor,
-					limit: PAGE,
+					limit: TENANT_BEHAVIORAL_EVAL_PAGE_SIZE,
 					waitMs: 2_000,
 				}),
 			);
