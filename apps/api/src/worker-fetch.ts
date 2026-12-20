@@ -108,6 +108,8 @@ export async function serveFetch(
 		getServiceBindingPrincipal(request) === "mcp-edge"
 			? mcpAppLoader(pathname)
 			: undefined;
+	const readsBesideSchemaCheck =
+		loadRequestApp !== undefined && pathname === RESOLVE_SESSION_AUTH_PATH;
 	if (!loadRequestApp) {
 		const appReady = loadApp();
 		appReady.catch(() => {});
@@ -126,6 +128,19 @@ export async function serveFetch(
 			withCoreStore(
 				env,
 				async () => {
+					// Session auth only reads, so it runs beside a cold schema check
+					// and its answer is discarded if the schema is behind. Serially,
+					// a cold isolate spent 3.5 s on the check before a 3 s lookup and
+					// missed the gateway's session budget (20 Dec).
+					if (readsBesideSchemaCheck) {
+						const answer = loadRequestApp().then(({ default: handlers }) =>
+							handlers.fetch(request, env, tracked(ctx, trackCoreStoreWork)),
+						);
+						answer.catch(() => {});
+						const issue = await postgresSchemaIssue(env, ctx);
+						if (issue) return Response.json(issue, { status: 503 });
+						return answer;
+					}
 					// Inside the scope, the check shares the request's connection.
 					// Let the cold grant's cache timer and ledger I/O run before
 					// evaluating the grant graph on the same isolate.

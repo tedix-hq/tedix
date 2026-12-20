@@ -23,12 +23,12 @@ import type { ResolvedApp } from "./resolution-types";
 const EXTERNAL_AGENT_SESSION_BUDGET_MS = 3_000;
 /**
  * Budget for a check with no cached answer, which must wait for apps/api. A
- * new API isolate answered it in 4 to 5 s on 18 Dec while it loaded, so 3 s
- * refused the first calls of new sessions. A tools/call also extends its
- * pre-tool deadline to {@link PRE_TOOL_LIVE_SESSION_DEADLINE_MS} and caps this
- * budget to the time left before it.
+ * new API isolate answered it in 4 to 5 s on 18 Dec while it loaded, and in
+ * 6.6 s on 20 Dec, past the 5.8 s left of a 7.5 s budget. A tools/call also
+ * extends its pre-tool deadline to {@link PRE_TOOL_LIVE_SESSION_DEADLINE_MS}
+ * and caps this budget to the time left before it.
  */
-const EXTERNAL_AGENT_SESSION_LIVE_BUDGET_MS = 7_500;
+const EXTERNAL_AGENT_SESSION_LIVE_BUDGET_MS = 10_000;
 
 function liveSessionBudgetMs(
 	phaseTimings: ReturnType<typeof requestPhaseTimings>,

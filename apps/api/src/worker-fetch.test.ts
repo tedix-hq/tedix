@@ -8,6 +8,17 @@ const { readAppliedPostgresMigrations } = vi.hoisted(() => ({
 vi.mock("@tedix/db/core-store/scope", () => ({
 	coreQueryDb: vi.fn(),
 	withCoreStore: (_env: unknown, read: () => unknown) => read(),
+	trackCoreStoreWork: vi.fn(),
+	TRACKED_CLOSE_DELAY_MS: 0,
+}));
+
+vi.mock("@tedix/db/d1-ledger", () => ({
+	withD1Ledger: (_label: string, read: () => unknown) => read(),
+}));
+
+const sessionAuthFetch = vi.hoisted(() => vi.fn());
+vi.mock("./http/mcp-session-auth-app", () => ({
+	default: { fetch: sessionAuthFetch },
 }));
 
 vi.mock("@tedix/db/queries/migration-inspection", () => ({
@@ -17,6 +28,45 @@ vi.mock("@tedix/db/queries/migration-inspection", () => ({
 beforeEach(() => {
 	vi.resetModules();
 	readAppliedPostgresMigrations.mockReset();
+	sessionAuthFetch.mockReset();
+});
+
+async function sessionAuthRequest() {
+	const [{ serveFetch }, { bindMcpServicePrincipal }] = await Promise.all([
+		import("./worker-fetch"),
+		import("./service-principal"),
+	]);
+	const request = new Request(
+		"https://api.example.test/rpc/externalAgentIdentity/resolveSessionAuth",
+		{ method: "POST" },
+	);
+	bindMcpServicePrincipal(request);
+	return serveFetch(
+		request,
+		{ CORE_STORE: "postgres" } as CloudflareEnv,
+		{ waitUntil: vi.fn() } as unknown as ExecutionContext,
+	);
+}
+
+it("starts session auth beside a cold schema check but refuses a behind schema", async () => {
+	let finishLedger!: (names: string[]) => void;
+	readAppliedPostgresMigrations.mockReturnValueOnce(
+		new Promise((resolve) => {
+			finishLedger = resolve;
+		}),
+	);
+	sessionAuthFetch.mockResolvedValue(Response.json({ ok: true }));
+	const log = vi.spyOn(console, "error").mockImplementation(() => {});
+	try {
+		const response = sessionAuthRequest();
+		await vi.waitFor(() => expect(sessionAuthFetch).toHaveBeenCalledOnce());
+		finishLedger([]);
+		const refused = await response;
+		expect(refused.status).toBe(503);
+		expect(await refused.json()).toMatchObject({ error: "schema_behind" });
+	} finally {
+		log.mockRestore();
+	}
 });
 
 async function healthRequest() {

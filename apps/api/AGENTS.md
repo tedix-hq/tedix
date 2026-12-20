@@ -59,7 +59,9 @@ map on demand and caches the serialized document for the life of the isolate.
 A new isolate also gates its first request on the Postgres schema check. Run
 that check inside the request's `withCoreStore` scope, so it reuses the
 request's connection instead of opening and closing a second one, and start
-loading `./worker-app` before awaiting it so the two overlap. Requests that
+loading `./worker-app` before awaiting it so the two overlap. The read-only
+external-agent session lookup goes further: it runs beside the check and its
+answer is dropped if the schema is behind. Requests that
 reach a fresh isolate while it starts wait behind the first one's CPU, which
 shows as a 300–1000 ms wall time with almost no CPU. `core_schema_checked`
 logs `checkMs`.

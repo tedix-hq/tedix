@@ -33,8 +33,12 @@ export const PRE_TOOL_COLD_CATALOG_DEADLINE_MS = 12_000;
  * 23 s after request start (20 Dec), past the 20 s deadline.
  */
 export const PRE_TOOL_LIVE_GRANT_DEADLINE_MS = 30_000;
-/** Deadline for an external-agent session check with no cached answer. */
-export const PRE_TOOL_LIVE_SESSION_DEADLINE_MS = 8_000;
+/**
+ * Deadline for an external-agent session check with no cached answer. The
+ * check started about 2 s after request start and a new API isolate took
+ * 6.6 s to answer it (20 Dec), past the old 8 s deadline.
+ */
+export const PRE_TOOL_LIVE_SESSION_DEADLINE_MS = 12_000;
 /** Time left for an auth-stage refusal to reach the caller before the pre-tool deadline refuses the call. */
 export const PRE_TOOL_REFUSAL_RESERVE_MS = 250;
 const MAX_STEPS = 24;
