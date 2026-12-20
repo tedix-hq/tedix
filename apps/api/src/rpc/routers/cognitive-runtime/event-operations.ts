@@ -56,6 +56,7 @@ import {
 	repairCompletedMessageContent,
 } from "./completed-message-repair";
 import { recordWorkstationEgressTraceBundle } from "./workstation-trace-bundle";
+import { runtimeEventDedupSince } from "./event-reads";
 import {
 	isCompactionEventKind,
 	startCompactionReflection,
@@ -190,6 +191,7 @@ export async function recordRuntimeEvent({
 						tediId: input.tediId,
 					},
 					input.id,
+					{ since: runtimeEventDedupSince(createdAt) },
 				)
 			: null;
 		timings.idempotencyReadMs += Date.now() - lookupStartedAt;
@@ -255,6 +257,7 @@ export async function recordRuntimeEvent({
 	if (input.kind === "message.completed") {
 		const lookupStartedAt = Date.now();
 		const existingCompleted = await findCompletedMessageForRun(context, {
+			at: createdAt,
 			conversationId: input.conversationId,
 			runId: input.runId,
 			tediId: input.tediId,

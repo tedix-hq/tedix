@@ -179,6 +179,7 @@ export async function insertRuntimeEvent(
 	if (input.kind === "message.completed" && input.runId) {
 		const lookupStartedAt = Date.now();
 		const existing = await findRuntimeEventRow(context, {
+			at: createdAt,
 			conversationId: input.conversationId,
 			kind: "message.completed",
 			runId: input.runId,
@@ -213,6 +214,7 @@ export async function insertRuntimeEvent(
 	) {
 		const lookupStartedAt = Date.now();
 		const existing = await findRuntimeEventRow(context, {
+			at: createdAt,
 			conversationId: input.conversationId,
 			kind: input.kind,
 			runId: input.runId,

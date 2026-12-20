@@ -29,6 +29,7 @@ const MAX_PROMOTION_DELTAS = 2_000;
 export async function findCompletedMessageForRun(
 	context: BaseContext,
 	input: {
+		at?: string;
 		conversationId?: string;
 		runId?: string;
 		tediId: string;
@@ -36,6 +37,7 @@ export async function findCompletedMessageForRun(
 ): Promise<TediRuntimeEvent | null> {
 	if (!input.runId) return null;
 	const row = await findRuntimeEventRow(context, {
+		at: input.at,
 		conversationId: input.conversationId,
 		kind: "message.completed",
 		runId: input.runId,
@@ -202,6 +204,7 @@ export async function promoteLatestDeltaToCompletedMessage(
 	} = assembleCompletedContentFromDeltas(deltas.reverse());
 	if (!bestContent || !bestRow) return null;
 	const existing = await findCompletedMessageForRun(context, {
+		at: completedAt,
 		conversationId,
 		runId: input.runId,
 		tediId: input.tediId,

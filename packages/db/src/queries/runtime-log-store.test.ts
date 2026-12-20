@@ -486,6 +486,23 @@ describe("merged runtime event reads", () => {
 				"recent",
 			);
 			expect(prepare).not.toHaveBeenCalled();
+			// Write-time duplicate checks bound their lookups to a recent window,
+			// so the usual miss stays on the primary too.
+			expect(
+				await getTediRuntimeEventById(pg.db, scope, "missing", {
+					since: now.slice(0, 10),
+				}),
+			).toBeNull();
+			expect(
+				await listTediRuntimeEvents(pg.db, {
+					...scope,
+					runId: "run-missing",
+					kinds: ["run.completed", "run.failed", "run.canceled"],
+					since: now.slice(0, 10),
+					limit: 1,
+				}),
+			).toEqual([]);
+			expect(prepare).not.toHaveBeenCalled();
 			expect((await getTediRuntimeEventById(pg.db, scope, "old"))?.id).toBe(
 				"old",
 			);

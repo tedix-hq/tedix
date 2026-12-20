@@ -46,6 +46,27 @@ export function runtimeRowsBefore(
 	return sql`(${table.createdAt}, ${table.id}) < (${before.createdAt}, ${before.id})`;
 }
 
+/**
+ * The Postgres primary when it alone holds every event at or after `since`.
+ * Retention only moves events strictly older than its cutoff, so a recent
+ * window never needs the historical D1 partitions, even on a cold isolate.
+ */
+export function recentTediRuntimeEventPrimary(
+	db: DbQueryClient,
+	since: string | undefined,
+): DbQueryClient | undefined {
+	const stores = getLogStores(db);
+	if (!stores || !since || coreStore(db) !== "postgres") return undefined;
+	if (!Number.isFinite(Date.parse(since))) return undefined;
+	const retention = D1_RETENTION_TABLES.tedi_runtime_events!;
+	const cutoff = d1RetentionCutoff(
+		retention,
+		new Date(),
+		retention.minKeepDays,
+	);
+	return since >= cutoff ? stores.main : undefined;
+}
+
 export async function insertTediRuntimeEvent(
 	db: DbClient,
 	input: TediRuntimeEventInsert & TenantScope,
@@ -70,6 +91,8 @@ export async function getTediRuntimeEventById(
 	db: DbClient,
 	scope: TenantScope & { tediId?: string },
 	id: string,
+	/** Callers that only need events created at or after this time skip historical storage on a miss. */
+	options: { since?: string } = {},
 ): Promise<TediRuntimeEventRow | null> {
 	scope = { ...scope, ...normalizeTenantScope(scope) };
 	const read = (store: DbQueryClient) => {
@@ -91,6 +114,7 @@ export async function getTediRuntimeEventById(
 	// needs every historical partition.
 	const primary = (await read(stores?.main ?? db))[0];
 	if (primary) return primary;
+	if (recentTediRuntimeEventPrimary(db, options.since)) return null;
 	if (stores) {
 		const partitions = await overlappingLogPartitions(stores.partitions, {});
 		const found = (await Promise.all(partitions.map(read))).flat()[0];
@@ -158,21 +182,15 @@ export async function listTediRuntimeEventsForRouter(
 	let primaryPage: TediRuntimeEventRow[] | undefined;
 	const newestEvent = limit === 1 && input.order === "desc" && !!input.kind;
 	if (stores && coreStore(db) === "postgres" && (input.since || newestEvent)) {
+		const recentPrimary = recentTediRuntimeEventPrimary(db, input.since);
+		if (recentPrimary)
+			return listTediRuntimeEventsForRouter(recentPrimary, input);
 		const retention = D1_RETENTION_TABLES.tedi_runtime_events!;
 		const cutoff = d1RetentionCutoff(
 			retention,
 			new Date(),
 			retention.minKeepDays,
 		);
-		// Retention only moves events strictly older than this cutoff. A recent
-		// window is fully covered by the primary, even on a cold isolate.
-		if (
-			input.since &&
-			input.since >= cutoff &&
-			Number.isFinite(Date.parse(input.since))
-		) {
-			return listTediRuntimeEventsForRouter(stores.main, input);
-		}
 		if (newestEvent) {
 			primaryPage = await listTediRuntimeEventsForRouter(stores.main, input);
 			// A match inside the retention window is newer than anything

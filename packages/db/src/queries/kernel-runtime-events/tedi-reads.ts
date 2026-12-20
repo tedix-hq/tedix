@@ -14,6 +14,7 @@ import { anyIds, coreStore, likeText } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import { type TediRuntimeEventKind } from "../../schema/cognitive-runtime-enums";
 import { tediRuntimeEvents as d1TediRuntimeEvents } from "../../schema/runtime-event-ledgers";
+import { recentTediRuntimeEventPrimary } from "../tedi-runtime-events";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 import {
 	compareCreatedAtId,
@@ -48,6 +49,8 @@ export async function listTediRuntimeEvents(
 	input = { ...input, ...normalizeTenantScope(input) };
 	if (input.kinds?.length === 0) return [];
 	if (input.runIds?.length === 0) return [];
+	const recentPrimary = recentTediRuntimeEventPrimary(db, input.since);
+	if (recentPrimary) return listTediRuntimeEvents(recentPrimary, input);
 	const pages = await readLogStores(
 		db,
 		(store) =>
