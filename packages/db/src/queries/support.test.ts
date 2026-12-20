@@ -1,8 +1,7 @@
-import { eq } from "drizzle-orm";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../query-client";
-import { createD1Facade } from "../test/d1-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
+import { createMigratedPostgres } from "../test/test-postgres";
+import { coreTable } from "../core-store/client";
+import { desc, eq, sql } from "drizzle-orm";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { projects } from "../schema/projects";
 import { workItems } from "../schema/work-items";
 import * as support from "./support/tickets";
@@ -10,9 +9,16 @@ import { repairSupportWorkPurpose } from "./support/work-purpose";
 import { hasActivePurposeContext } from "./work-items/purpose";
 
 const now = "2026-10-17T10:00:00.000Z";
-function fixture() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	return { sqlite, db: createDbQueryClient(createD1Facade(sqlite)) };
+async function fixture() {
+	const result = await createMigratedPostgres();
+	onTestFinished(result.close);
+	await result.engine.exec(`
+ INSERT INTO organizations (id, name, slug) VALUES ('tenant-a', 'Tenant', 'tenant'), ('platform', 'Platform', 'platform');
+ INSERT INTO projects (id, org_id, key, name, created_at, updated_at) VALUES
+ ('project-a', 'tenant-a', 'SUPPORT', 'Support', '${now}', '${now}'), ('platform-project', 'platform', 'SUPPORT', 'Support', '${now}', '${now}');
+ INSERT INTO tedis (id, organization_id, name, slug) VALUES ('support-tedi', 'platform', 'Support', 'support');
+ `);
+	return result;
 }
 function ticket() {
 	return {
@@ -45,9 +51,9 @@ function ticket() {
 	};
 }
 const alice = { type: "user" as const, id: "alice" };
-describe("Support bridge D1 persistence", () => {
+describe("Support bridge persistence", () => {
 	it("accepts the reporter's Work Item only when it has an accountable owner", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		const source = async (id: string) =>
 			(
 				await db
@@ -58,7 +64,7 @@ describe("Support bridge D1 persistence", () => {
 						projectId: workItems.projectId,
 						acceptedAt: workItems.acceptedAt,
 					})
-					.from(workItems)
+					.from(coreTable(db, workItems))
 					.where(eq(workItems.id, id))
 			)[0];
 		await support.createSupportTicket(db, ticket(), alice);
@@ -122,7 +128,7 @@ describe("Support bridge D1 persistence", () => {
 		expect((await source("source-a"))?.disposition).toBe("accepted");
 	});
 	it("preserves one durable source before mirror delivery, scopes reporters, and retries the mirror once", async () => {
-		const { db, sqlite } = fixture(),
+		const { db, engine } = await fixture(),
 			input = ticket();
 		await support.createSupportTicket(db, input, alice);
 		await support.createSupportTicket(db, input, alice);
@@ -132,7 +138,9 @@ describe("Support bridge D1 persistence", () => {
 		).toBeNull();
 		const source = (await support.getSupportTicket(db, input.orgId, input.id))!;
 		expect(source.mirrorDelivery).toBe("pending");
-		expect(sqlite.prepare("select count(*) n from work_items").get()).toEqual({
+		expect(
+			(await engine.query("SELECT count(*)::int AS n FROM work_items")).rows[0],
+		).toEqual({
 			n: 1,
 		});
 		for (let i = 0; i < 2; i++)
@@ -142,10 +150,15 @@ describe("Support bridge D1 persistence", () => {
 				eventId: "wake-1",
 				now,
 			});
-		expect(sqlite.prepare("select count(*) n from work_items").get()).toEqual({
+		expect(
+			(await engine.query("SELECT count(*)::int AS n FROM work_items")).rows[0],
+		).toEqual({
 			n: 2,
 		});
-		expect(sqlite.prepare("select count(*) n from work_events").get()).toEqual({
+		expect(
+			(await engine.query("SELECT count(*)::int AS n FROM work_events"))
+				.rows[0],
+		).toEqual({
 			n: 1,
 		});
 		expect(
@@ -155,30 +168,42 @@ describe("Support bridge D1 persistence", () => {
 		expect(
 			await support.getStaffSupportTicket(db, "tenant-b", input.id),
 		).toBeNull();
-		for (const work of await db.select().from(workItems))
+		for (const work of await db.select().from(coreTable(db, workItems)))
 			expect(hasActivePurposeContext(work, now)).toBe(true);
 	});
 	it("inherits project objectives and atomically repairs the original missing purpose once", async () => {
-		const { db, sqlite } = fixture(),
+		const { db, engine } = await fixture(),
 			input = ticket();
-		await db.insert(projects).values([
-			{
-				id: input.projectId,
-				orgId: input.orgId,
-				key: "SUPPORT",
-				name: "Support",
-				objectiveId: "tenant-objective",
-				createdAt: now,
-			},
-			{
-				id: "platform-project",
-				orgId: input.platformOrgId,
-				key: "SUPPORT",
-				name: "Support",
-				objectiveId: "platform-objective",
-				createdAt: now,
-			},
-		]);
+		await engine.exec(`
+ INSERT INTO tedi_objectives (id, org_id, accountable_owner_type, accountable_owner_id, title, created_at, updated_at) VALUES
+ ('tenant-objective','tenant-a','user','alice','Support','${now}','${now}'), ('platform-objective','platform','user','alice','Support','${now}','${now}');
+ `);
+		await db
+			.insert(coreTable(db, projects))
+			.values([
+				{
+					id: input.projectId,
+					orgId: input.orgId,
+					key: "SUPPORT",
+					name: "Support",
+					objectiveId: "tenant-objective",
+					createdAt: now,
+					updatedAt: now,
+				},
+				{
+					id: "platform-project",
+					orgId: input.platformOrgId,
+					key: "SUPPORT",
+					name: "Support",
+					objectiveId: "platform-objective",
+					createdAt: now,
+					updatedAt: now,
+				},
+			])
+			.onConflictDoUpdate({
+				target: projects.id,
+				set: { objectiveId: sql`excluded.objective_id` },
+			});
 		await support.createSupportTicket(db, input, alice);
 		const row = (await support.getSupportTicket(db, input.orgId, input.id))!;
 		await support.deliverSupportMirror(db, row, {
@@ -209,9 +234,10 @@ describe("Support bridge D1 persistence", () => {
 					objectiveId: workItems.objectiveId,
 					purposeExceptionExpiresAt: workItems.purposeExceptionExpiresAt,
 				})
-				.from(workItems);
+				.from(coreTable(db, workItems))
+				.orderBy(desc(workItems.id));
 		expect(await works()).toEqual(expected);
-		sqlite.exec(
+		await engine.exec(
 			"UPDATE work_items SET work_class='maintenance', objective_id=NULL, purpose_exception_expires_at=NULL",
 		);
 		const repair = {
@@ -219,39 +245,50 @@ describe("Support bridge D1 persistence", () => {
 			mirrorEventId: "repair-mirror",
 			now,
 		};
-		sqlite.exec(
-			"CREATE TRIGGER reject_purpose_event BEFORE INSERT ON work_events BEGIN SELECT RAISE(ABORT,'test failure'); END",
+		await engine.exec(
+			`CREATE FUNCTION fail_write() RETURNS trigger LANGUAGE plpgsql AS $body$
+ BEGIN RAISE EXCEPTION 'test failure'; END; $body$;
+ CREATE TRIGGER reject_purpose_event BEFORE INSERT ON work_events FOR EACH ROW EXECUTE FUNCTION fail_write();`,
 		);
-		await expect(repairSupportWorkPurpose(db, row, repair)).rejects.toThrow();
+		await expect(repairSupportWorkPurpose(db, row, repair)).rejects.toThrow(
+			"test failure",
+		);
 		expect(
 			(await works()).every((work) => !hasActivePurposeContext(work, now)),
 		).toBe(true);
-		sqlite.exec("DROP TRIGGER reject_purpose_event");
+		await engine.exec("DROP TRIGGER reject_purpose_event ON work_events");
 		await repairSupportWorkPurpose(db, row, repair);
 		await repairSupportWorkPurpose(db, row, repair);
 		expect(await works()).toEqual(expected);
-		expect(sqlite.prepare("SELECT count(*) n FROM work_events").get()).toEqual({
+		expect(
+			(await engine.query("SELECT count(*)::int AS n FROM work_events"))
+				.rows[0],
+		).toEqual({
 			n: 3,
 		});
-		expect(sqlite.prepare("SELECT version FROM work_items").all()).toEqual([
-			{ version: 2 },
-			{ version: 2 },
-		]);
+		expect(
+			(await engine.query("SELECT version::int FROM work_items ORDER BY id"))
+				.rows,
+		).toEqual([{ version: 2 }, { version: 2 }]);
 	});
 	it("rolls back source creation if ticket persistence fails", async () => {
-		const { db, sqlite } = fixture();
-		sqlite.exec(
-			"CREATE TRIGGER reject_ticket BEFORE INSERT ON support_tickets BEGIN SELECT RAISE(ABORT,'test failure'); END;",
+		const { db, engine } = await fixture();
+		await engine.exec(
+			`CREATE FUNCTION fail_write() RETURNS trigger LANGUAGE plpgsql AS $body$
+ BEGIN RAISE EXCEPTION 'test failure'; END; $body$;
+ CREATE TRIGGER reject_ticket BEFORE INSERT ON support_tickets FOR EACH ROW EXECUTE FUNCTION fail_write();`,
 		);
 		await expect(
 			support.createSupportTicket(db, ticket(), alice),
-		).rejects.toThrow();
-		expect(sqlite.prepare("select count(*) n from work_items").get()).toEqual({
+		).rejects.toThrow("test failure");
+		expect(
+			(await engine.query("SELECT count(*)::int AS n FROM work_items")).rows[0],
+		).toEqual({
 			n: 0,
 		});
 	});
 	it("CAS rejects a stale answer without stray comments/events, and keeps private drafts out of public history", async () => {
-		const { db, sqlite } = fixture();
+		const { db, engine } = await fixture();
 		await support.createSupportTicket(db, ticket(), alice);
 		await support.deliverSupportMirror(
 			db,
@@ -292,9 +329,13 @@ describe("Support bridge D1 persistence", () => {
 			}),
 		).toBeNull();
 		expect(
-			sqlite.prepare("select work_item_id,body from work_item_comments").all(),
+			(await engine.query("SELECT work_item_id, body FROM work_item_comments"))
+				.rows,
 		).toEqual([{ work_item_id: "mirror-a", body: "Private draft" }]);
-		expect(sqlite.prepare("select count(*) n from work_events").get()).toEqual({
+		expect(
+			(await engine.query("SELECT count(*)::int AS n FROM work_events"))
+				.rows[0],
+		).toEqual({
 			n: 2,
 		});
 		expect(await support.updateSupportTicket(db, updated!, p)).toEqual(updated);

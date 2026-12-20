@@ -1,3 +1,5 @@
+import { coreTable } from "../core-store/client";
+import { createMigratedPostgres } from "../test/test-postgres";
 /**
  * App quota — `canCreateApp`, executed
  * against the D1 facade with real billing rows rather than a mocked
@@ -6,10 +8,8 @@
  * touches.
  */
 
-import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../client";
-import { apps } from "../schema/apps";
+import { onTestFinished, describe, expect, it } from "vite-plus/test";
+import type { DbClient } from "../client";
 import {
 	billingAccounts,
 	billingPlanVersions,
@@ -20,34 +20,21 @@ import {
 	organizations,
 	type OrganizationFeatures,
 } from "../schema/organizations";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
 import { canCreateApp } from "./organizations/features";
 
 const NOW = "2026-10-20T12:00:00.000Z";
 const PAST = "2026-01-01T00:00:00.000Z";
 const FUTURE = "2999-01-01T00:00:00.000Z";
 
-let sqlite: DatabaseSync | undefined;
-
-function setup(): DbClient {
-	sqlite = new DatabaseSync(":memory:");
-	// `apps` references catalog tables these queries never read.
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	sqlite.exec(
-		schemaDdl(billingPlanVersions, organizations, billingAccounts, apps),
-	);
-	return createDbClient(createD1Facade(sqlite));
+async function setup() {
+	const { db, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	return db;
 }
-
-afterEach(() => {
-	sqlite?.close();
-	sqlite = undefined;
-});
 
 async function seedPlan(db: DbClient, planKey: BillingPlanKey) {
 	const id = `plan-${planKey}-1`;
-	await db.insert(billingPlanVersions).values({
+	await db.insert(coreTable(db, billingPlanVersions)).values({
 		id,
 		planKey,
 		version: 1,
@@ -70,7 +57,7 @@ async function seedOrganization(
 		features?: OrganizationFeatures | null;
 	},
 ) {
-	await db.insert(organizations).values({
+	await db.insert(coreTable(db, organizations)).values({
 		id: input.id,
 		name: input.id,
 		slug: input.id,
@@ -90,7 +77,7 @@ async function seedBillingAccount(
 		periodEnd?: string;
 	},
 ) {
-	await db.insert(billingAccounts).values({
+	await db.insert(coreTable(db, billingAccounts)).values({
 		organizationId: input.organizationId,
 		planVersionId: input.planVersionId,
 		status: input.status,
@@ -104,7 +91,7 @@ async function seedBillingAccount(
 
 describe("canCreateApp", () => {
 	it("rejects an unknown organization", async () => {
-		const db = setup();
+		const db = await setup();
 		expect(await canCreateApp(db, "org-missing")).toEqual({
 			allowed: false,
 			reason: "Organization not found",
@@ -112,7 +99,7 @@ describe("canCreateApp", () => {
 	});
 
 	it("rejects an organization without a billing account", async () => {
-		const db = setup();
+		const db = await setup();
 		await seedOrganization(db, { id: "org-no-billing" });
 		expect(await canCreateApp(db, "org-no-billing")).toEqual({
 			allowed: false,
@@ -123,7 +110,7 @@ describe("canCreateApp", () => {
 	it.each(["cancelled", "past_due", "suspended"] as const)(
 		"rejects a %s subscription",
 		async (status) => {
-			const db = setup();
+			const db = await setup();
 			const plan = await seedPlan(db, "growth");
 			await seedOrganization(db, { id: "org-status" });
 			await seedBillingAccount(db, {
@@ -139,7 +126,7 @@ describe("canCreateApp", () => {
 	);
 
 	it("rejects a trial whose period has ended", async () => {
-		const db = setup();
+		const db = await setup();
 		const plan = await seedPlan(db, "starter");
 		await seedOrganization(db, { id: "org-expired-trial" });
 		await seedBillingAccount(db, {
@@ -155,7 +142,7 @@ describe("canCreateApp", () => {
 	});
 
 	it("allows a live trial under its app limit", async () => {
-		const db = setup();
+		const db = await setup();
 		const plan = await seedPlan(db, "starter");
 		await seedOrganization(db, { id: "org-trial" });
 		await seedBillingAccount(db, {
@@ -168,7 +155,7 @@ describe("canCreateApp", () => {
 	});
 
 	it("does not apply the trial expiry check to an active subscription", async () => {
-		const db = setup();
+		const db = await setup();
 		const plan = await seedPlan(db, "starter");
 		await seedOrganization(db, { id: "org-active-old-period" });
 		await seedBillingAccount(db, {
@@ -183,7 +170,7 @@ describe("canCreateApp", () => {
 	});
 
 	it("blocks at the limit and reports the counts", async () => {
-		const db = setup();
+		const db = await setup();
 		const plan = await seedPlan(db, "growth");
 		await seedOrganization(db, {
 			id: "org-at-limit",
@@ -202,7 +189,7 @@ describe("canCreateApp", () => {
 	});
 
 	it("allows one below the limit", async () => {
-		const db = setup();
+		const db = await setup();
 		const plan = await seedPlan(db, "growth");
 		await seedOrganization(db, {
 			id: "org-below-limit",
@@ -220,7 +207,7 @@ describe("canCreateApp", () => {
 	});
 
 	it("enforces the finite Enterprise app limit", async () => {
-		const db = setup();
+		const db = await setup();
 		const plan = await seedPlan(db, "starter");
 		await seedOrganization(db, {
 			id: "org-enterprise",
@@ -238,7 +225,7 @@ describe("canCreateApp", () => {
 	});
 
 	it("falls back to the plan's default limit when features are null", async () => {
-		const db = setup();
+		const db = await setup();
 		const starter = await seedPlan(db, "starter");
 		const growth = await seedPlan(db, "growth");
 		await seedOrganization(db, {
@@ -272,7 +259,7 @@ describe("canCreateApp", () => {
 	});
 
 	it("lets an explicit feature override win over the plan default", async () => {
-		const db = setup();
+		const db = await setup();
 		const plan = await seedPlan(db, "starter");
 		await seedOrganization(db, {
 			id: "org-override",

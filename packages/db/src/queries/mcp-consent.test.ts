@@ -1,3 +1,5 @@
+import { createMigratedPostgres } from "../test/test-postgres";
+import { coreTable } from "../core-store/client";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
@@ -45,7 +47,7 @@ const GRANTS_MIGRATION = readFileSync(
 	"utf8",
 ).replaceAll("--> statement-breakpoint", "");
 
-function fixture(options: { grants?: boolean } = {}) {
+function d1Fixture(options: { grants?: boolean } = {}) {
 	const sqlite = new DatabaseSync(":memory:");
 	onTestFinished(() => sqlite.close());
 	sqlite.exec(schemaDdl(mcpConsentSelections));
@@ -58,6 +60,12 @@ function fixture(options: { grants?: boolean } = {}) {
 	return { sqlite, db: createDbQueryClient(createD1Facade(sqlite)) };
 }
 
+async function fixture() {
+	const result = await createMigratedPostgres();
+	onTestFinished(result.close);
+	return result;
+}
+
 function freezeDate(value: string) {
 	vi.useFakeTimers({ toFake: ["Date"] });
 	vi.setSystemTime(new Date(value));
@@ -68,7 +76,7 @@ function freezeDate(value: string) {
 
 describe("current MCP consent selection", () => {
 	it("atomically replaces the old revision and authority set without crossing clients", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		const key = {
 			descopeUserId: "user-1",
 			mcpServerId: "connect-resource",
@@ -109,7 +117,7 @@ describe("current MCP consent selection", () => {
 });
 
 it("isolates subject/resource pagination and current revision disable", async () => {
-	const { db } = fixture();
+	const { db } = await fixture();
 	const key = {
 		descopeUserId: "owner",
 		mcpServerId: "connect",
@@ -166,8 +174,8 @@ it("isolates subject/resource pagination and current revision disable", async ()
 });
 
 it("resolves exact configured audience and owning tenant, rejecting unknown and duplicate resources", async () => {
-	const { db } = fixture();
-	await db.insert(organizations).values({
+	const { db } = await fixture();
+	await db.insert(coreTable(db, organizations)).values({
 		id: "org",
 		name: "One",
 		slug: "one",
@@ -185,7 +193,7 @@ it("resolves exact configured audience and owning tenant, rejecting unknown and 
 			},
 		},
 	};
-	await db.insert(apps).values(app);
+	await db.insert(coreTable(db, apps)).values(app);
 	expect(
 		await getMcpConsentResource(db, {
 			resourceUrl: "https://configured.example/mcp",
@@ -203,7 +211,7 @@ it("resolves exact configured audience and owning tenant, rejecting unknown and 
 	expect(
 		await getMcpConsentResource(db, { mcpServerId: "unknown" }),
 	).toBeNull();
-	await db.insert(apps).values({
+	await db.insert(coreTable(db, apps)).values({
 		...app,
 		id: "duplicate",
 		name: "Duplicate",
@@ -219,7 +227,7 @@ it("resolves exact configured audience and owning tenant, rejecting unknown and 
 	).toBeNull();
 });
 
-describe("pending MCP consent activation on real D1 SQL", () => {
+describe("pending MCP consent activation on migrated Postgres", () => {
 	const key = {
 		descopeUserId: "owner",
 		mcpServerId: "resource",
@@ -243,8 +251,8 @@ describe("pending MCP consent activation on real D1 SQL", () => {
 		status: "active" as const,
 	};
 	it("does not authorize or resurrect selection-only or idle grants", async () => {
-		const { db } = fixture();
-		await db.insert(mcpConsentSelections).values(active);
+		const { db } = await fixture();
+		await db.insert(coreTable(db, mcpConsentSelections)).values(active);
 		expect(await getMcpConsentGrant(db, active)).toBeNull();
 		const staged = await stageMcpConsentPending(db, {
 			...pending,
@@ -256,7 +264,7 @@ describe("pending MCP consent activation on real D1 SQL", () => {
 		});
 
 		await db
-			.update(mcpConsentGrants)
+			.update(coreTable(db, mcpConsentGrants))
 			.set({ createdAt: "2000-01-01T00:00:00.000Z" });
 		expect(await getMcpConsentGrant(db, staged)).toBeNull();
 		expect(await finalizeMcpConsentGrant(db, staged, true)).toBeNull();
@@ -273,14 +281,14 @@ describe("pending MCP consent activation on real D1 SQL", () => {
 	});
 
 	it("counts a person's staged and live installs as using an app until revoked", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		const app = { descopeUserId: key.descopeUserId, appId: authority.appId };
-		await db.insert(mcpConsentGrants).values([
+		await db.insert(coreTable(db, mcpConsentGrants)).values([
 			{ ...active, revision: "idle", createdAt: "2000-01-01T00:00:00.000Z" },
 			{ ...active, descopeUserId: "someone-else", revision: "other" },
 		]);
 		await db
-			.insert(mcpConsentPending)
+			.insert(coreTable(db, mcpConsentPending))
 			.values({ ...pending, expiresAt: "2000-01-01T00:00:00.000Z" });
 		expect(await isMcpConsentAppInUse(db, app)).toBe(false);
 		const staged = await stageMcpConsentPending(db, {
@@ -297,7 +305,7 @@ describe("pending MCP consent activation on real D1 SQL", () => {
 	});
 
 	it("adds step-up permissions only within the same tenant and leaves earlier grants intact", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		await replaceMcpConsentSelection(db, active);
 		const secondInstall = await stageMcpConsentPending(db, {
 			...pending,
@@ -324,7 +332,7 @@ describe("pending MCP consent activation on real D1 SQL", () => {
 	});
 
 	it("keeps the active grant while pending and lets concurrent installs each activate", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		await replaceMcpConsentSelection(db, active);
 		const first = await stageMcpConsentPending(db, pending);
 		const second = await stageMcpConsentPending(db, {
@@ -355,7 +363,7 @@ describe("pending MCP consent activation on real D1 SQL", () => {
 	it.each(["disable", "replace"])(
 		"%s removes all client grants and fences stale candidates",
 		async (revoke) => {
-			const { db } = fixture();
+			const { db } = await fixture();
 			await replaceMcpConsentSelection(db, active);
 			const staged = await stageMcpConsentPending(db, pending);
 			expect(await promoteMcpConsentPending(db, staged)).toBe(true);
@@ -404,7 +412,7 @@ describe("pending MCP consent activation on real D1 SQL", () => {
 
 	it("keeps live grants beyond the warning threshold and expires only idle grants", async () => {
 		freezeDate("2026-10-01T00:00:00.000Z");
-		const { db } = fixture();
+		const { db } = await fixture();
 		await replaceMcpConsentSelection(db, active);
 		let expected = "old";
 		for (
@@ -432,10 +440,10 @@ describe("pending MCP consent activation on real D1 SQL", () => {
 			await getMcpConsentGrant(db, { ...key, revision: "old" }),
 		).not.toBeNull();
 		await db
-			.update(mcpConsentGrants)
+			.update(coreTable(db, mcpConsentGrants))
 			.set({ lastUsedAt: "2026-12-31T00:00:00.000Z" });
 		vi.setSystemTime(new Date("2027-01-01T00:00:00.000Z"));
-		await db.insert(mcpConsentGrants).values({
+		await db.insert(coreTable(db, mcpConsentGrants)).values({
 			...active,
 			revision: "idle",
 			createdAt: "2026-10-01T00:00:00.000Z",
@@ -457,10 +465,10 @@ describe("pending MCP consent activation on real D1 SQL", () => {
 		).toBeNull();
 	});
 
-	it("migration keeps an existing active selection valid and the next install additive", async () => {
+	it("D1 migration keeps an existing active selection valid and the next install additive", async () => {
 		freezeDate("2026-10-02T00:00:00.000Z");
-		const { sqlite, db } = fixture({ grants: false });
-		await db.insert(mcpConsentSelections).values([
+		const { sqlite, db } = d1Fixture({ grants: false });
+		await db.insert(coreTable(db, mcpConsentSelections)).values([
 			{ ...active, updatedAt: "2026-10-01T00:00:00.000Z" },
 			{
 				...active,
@@ -505,7 +513,7 @@ describe("pending MCP consent activation on real D1 SQL", () => {
 	});
 
 	it("serializes activation against a concurrent revoke and blocks later replay", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		await replaceMcpConsentSelection(db, active);
 		await stageMcpConsentPending(db, pending);
 		const [promoted, revoked] = await Promise.all([
@@ -532,7 +540,7 @@ describe("pending MCP consent activation on real D1 SQL", () => {
 	});
 
 	it("allows first-use activation only while the exact active key is absent", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		const first = { ...pending, expectedActiveRevision: null };
 		await stageMcpConsentPending(db, first);
 		expect(await promoteMcpConsentPending(db, first)).toBe(true);
@@ -541,7 +549,7 @@ describe("pending MCP consent activation on real D1 SQL", () => {
 		expect(await promoteMcpConsentPending(db, other)).toBe(false);
 	});
 	it("a first-use candidate cannot overwrite a later revocation tombstone", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		const first = { ...pending, expectedActiveRevision: null };
 		await stageMcpConsentPending(db, first);
 		await replaceMcpConsentSelection(db, {
@@ -563,7 +571,7 @@ describe("pending MCP consent activation on real D1 SQL", () => {
 		{ approvedScopes: ["mcp:apps.write"] },
 		{ selectedTenantIds: ["other"] },
 	])("atomically rejects changed identity or authority %#", async (change) => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		await replaceMcpConsentSelection(db, active);
 		await stageMcpConsentPending(db, pending);
 		expect(await promoteMcpConsentPending(db, { ...pending, ...change })).toBe(
@@ -574,7 +582,7 @@ describe("pending MCP consent activation on real D1 SQL", () => {
 		});
 	});
 	it("checks expiration inside the promotion statement", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		await replaceMcpConsentSelection(db, active);
 		await stageMcpConsentPending(db, {
 			...pending,
@@ -600,21 +608,21 @@ async function seedGateway(
 ) {
 	const organizationId = `org-${index}`;
 	const slug = `example-${index}`;
-	await db.insert(organizations).values({
+	await db.insert(coreTable(db, organizations)).values({
 		id: organizationId,
 		name: "Example",
 		slug,
 		descopeTenantId: `tenant-${index}`,
 		metadata: { mcpInboundClientPolicy: { mode: "audit", entries: [] } },
 	});
-	await db.insert(organizationMembers).values({
+	await db.insert(coreTable(db, organizationMembers)).values({
 		id: `member-${index}`,
 		organizationId,
 		descopeUserId: verificationKey.descopeUserId,
 		email: "person@example.test",
 		status: "active",
 	});
-	await db.insert(apps).values({
+	await db.insert(coreTable(db, apps)).values({
 		id: `app-${index}`,
 		organizationId,
 		name: "Example",
@@ -650,7 +658,7 @@ function queryPlan(sqlite: DatabaseSync, statement: string) {
 }
 
 it("verifies a live sign-in in two D1 statements and rejects it after revocation", async () => {
-	const { sqlite, db } = fixture();
+	const { sqlite, db } = d1Fixture();
 	await seedGateway(db, 0);
 	const input = { ...verificationKey, selectedTenantIds: ["tenant-0"] };
 	await replaceMcpConsentSelection(db, {
@@ -703,9 +711,9 @@ it("verifies a live sign-in in two D1 statements and rejects it after revocation
 });
 
 it("loads only the selected organization matched by an explicit target", async () => {
-	const { sqlite, db } = fixture();
+	const { sqlite, db } = d1Fixture();
 	for (const index of [0, 1, 2]) await seedGateway(db, index);
-	await db.insert(apps).values([
+	await db.insert(coreTable(db, apps)).values([
 		{
 			id: "unrelated-app",
 			organizationId: "org-1",

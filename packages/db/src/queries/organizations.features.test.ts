@@ -1,18 +1,17 @@
+import { coreTable } from "../core-store/client";
+import { createMigratedPostgres } from "../test/test-postgres";
 /**
  * Organization features — plan defaults, explicit overrides and the widget
- * quota projection, executed against the D1 facade with real billing rows.
+ * quota projection, executed against migrated Postgres with real billing rows.
  */
 
-import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../client";
+import { onTestFinished, describe, expect, it } from "vite-plus/test";
+import type { DbClient } from "../client";
 import { billingAccounts, billingPlanVersions } from "../schema/billing";
 import {
 	DEFAULT_ORGANIZATION_FEATURES_BY_PLAN,
 	organizations,
 } from "../schema/organizations";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
 import { getOrganizationById } from "./organizations/records";
 import {
 	buildApplyOrganizationPlanFeaturesStatement,
@@ -32,18 +31,11 @@ const WIDGET = {
 	conversationStarters: [],
 };
 
-let sqlite: DatabaseSync | undefined;
-
-function setup(): DbClient {
-	sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(schemaDdl(billingPlanVersions, organizations, billingAccounts));
-	return createDbClient(createD1Facade(sqlite));
+async function setup() {
+	const { db, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	return db;
 }
-
-afterEach(() => {
-	sqlite?.close();
-	sqlite = undefined;
-});
 
 const METADATA = {
 	contactEmail: "ops@example.test",
@@ -59,7 +51,7 @@ async function seedOrganization(
 	id: string,
 	provisioning: { os: boolean } = { os: true },
 ) {
-	await db.insert(organizations).values({
+	await db.insert(coreTable(db, organizations)).values({
 		id,
 		name: "Fictional Co",
 		slug: id,
@@ -72,7 +64,7 @@ async function seedOrganization(
 }
 
 async function seedStarterAccount(db: DbClient, organizationId: string) {
-	await db.insert(billingPlanVersions).values({
+	await db.insert(coreTable(db, billingPlanVersions)).values({
 		id: "plan-starter-1",
 		planKey: "starter",
 		version: 1,
@@ -84,7 +76,7 @@ async function seedStarterAccount(db: DbClient, organizationId: string) {
 		effectiveAt: PAST,
 		createdAt: PAST,
 	});
-	await db.insert(billingAccounts).values({
+	await db.insert(coreTable(db, billingAccounts)).values({
 		organizationId,
 		planVersionId: "plan-starter-1",
 		status: "active",
@@ -98,7 +90,7 @@ async function seedStarterAccount(db: DbClient, organizationId: string) {
 
 describe("buildApplyOrganizationPlanFeaturesStatement", () => {
 	it("replaces features with the plan defaults and leaves every other column alone", async () => {
-		const db = setup();
+		const db = await setup();
 		await seedOrganization(db, "org-plan");
 
 		await buildApplyOrganizationPlanFeaturesStatement(
@@ -124,7 +116,7 @@ describe("buildApplyOrganizationPlanFeaturesStatement", () => {
 	});
 
 	it("preserves disabled OS provisioning through plan changes", async () => {
-		const db = setup();
+		const db = await setup();
 		await seedOrganization(db, "org-disabled", { os: false });
 		for (const tier of ["business", "starter"] as const) {
 			await buildApplyOrganizationPlanFeaturesStatement(
@@ -144,7 +136,7 @@ describe("buildApplyOrganizationPlanFeaturesStatement", () => {
 
 describe("getOrganizationFeatures", () => {
 	it("merges stored overrides over the plan defaults", async () => {
-		const db = setup();
+		const db = await setup();
 		await seedOrganization(db, "org-features");
 		await seedStarterAccount(db, "org-features");
 
@@ -157,7 +149,7 @@ describe("getOrganizationFeatures", () => {
 	});
 
 	it("returns null without a billing entitlement or organization", async () => {
-		const db = setup();
+		const db = await setup();
 		await seedOrganization(db, "org-unbilled");
 
 		expect(await getOrganizationFeatures(db, "org-unbilled")).toBeNull();
@@ -167,8 +159,8 @@ describe("getOrganizationFeatures", () => {
 
 describe("listOrganizationWidgetQuotaStatus", () => {
 	it("orders by slug and projects only the quota regardless of other metadata", async () => {
-		const db = setup();
-		await db.insert(organizations).values([
+		const db = await setup();
+		await db.insert(coreTable(db, organizations)).values([
 			{
 				id: "org-z",
 				name: "Zed",

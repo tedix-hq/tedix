@@ -1,23 +1,20 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
-import { organizationMembers } from "../schema/organization-members";
+import { coreTable } from "../core-store/client";
+import { createMigratedPostgres } from "../test/test-postgres";
+import { onTestFinished, describe, expect, it } from "vite-plus/test";
+
 import { organizations } from "../schema/organizations";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
 import { acceptInvite, inviteMember } from "./organization-members";
 
 const ORG = "org-invites";
 
-function setup() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(schemaDdl(organizations, organizationMembers));
-	const db = createDbClient(createD1Facade(sqlite));
-	return { db, sqlite };
+async function setup() {
+	const { db, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	return { db };
 }
 
-async function seedOrganization(db: ReturnType<typeof setup>["db"]) {
-	await db.insert(organizations).values({
+async function seedOrganization(db: Awaited<ReturnType<typeof setup>>["db"]) {
+	await db.insert(coreTable(db, organizations)).values({
 		id: ORG,
 		name: "Invitation test organization",
 		slug: "invitation-test-organization",
@@ -28,7 +25,7 @@ async function seedOrganization(db: ReturnType<typeof setup>["db"]) {
 
 describe("inviteMember", () => {
 	it("creates independent pending identities for different invitees", async () => {
-		const { db } = setup();
+		const { db } = await setup();
 		await seedOrganization(db);
 
 		const first = await inviteMember(db, ORG, "first@example.com");
@@ -42,7 +39,7 @@ describe("inviteMember", () => {
 	});
 
 	it("replaces the pending identity with the verified provider subject on acceptance", async () => {
-		const { db } = setup();
+		const { db } = await setup();
 		await seedOrganization(db);
 
 		const invitation = await inviteMember(db, ORG, "accept@example.com");

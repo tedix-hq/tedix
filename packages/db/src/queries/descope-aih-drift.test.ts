@@ -1,39 +1,17 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
-import { createD1Facade } from "../test/d1-facade";
+import { createMigratedPostgres } from "../test/test-postgres";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { loadDescopeAihD1SnapshotRows } from "./descope-aih-drift";
 
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(`
-		CREATE TABLE apps (
-			id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, slug TEXT NOT NULL,
-			name TEXT NOT NULL, metadata TEXT NOT NULL DEFAULT '{}'
-		);
-		CREATE TABLE tedis (
-			id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, slug TEXT NOT NULL,
-			name TEXT NOT NULL, descope_mcp_resource_id TEXT, descope_user_id TEXT,
-			mcp_capability_profile TEXT, retired_at TEXT
-		);
-	`);
-	return { sqlite, db: createDbClient(createD1Facade(sqlite)) };
-}
-
 describe("Descope AIH drift snapshot", () => {
-	it("applies the organization boundary in D1 and excludes retired tedis", async () => {
-		const { sqlite, db } = fixture();
-		const insertApp = sqlite.prepare(
-			"INSERT INTO apps(id,organization_id,slug,name,metadata) VALUES(?,?,?,?,?)",
-		);
-		insertApp.run("app-a", "org-a", "a", "A", "{}");
-		insertApp.run("app-b", "org-b", "b", "B", "{}");
-		const insertTedi = sqlite.prepare(
-			"INSERT INTO tedis(id,organization_id,slug,name,retired_at) VALUES(?,?,?,?,?)",
-		);
-		insertTedi.run("tedi-a", "org-a", "a", "A", null);
-		insertTedi.run("tedi-retired", "org-a", "retired", "Retired", "2026-01-01");
-		insertTedi.run("tedi-b", "org-b", "b", "B", null);
+	it("applies the organization boundary and excludes retired tedis", async () => {
+		const { db, engine, close } = await createMigratedPostgres();
+		onTestFinished(close);
+		await engine.exec(`
+ INSERT INTO organizations (id, name, slug) VALUES ('org-a', 'A', 'a'), ('org-b', 'B', 'b');
+ INSERT INTO apps (id, organization_id, slug, name, metadata) VALUES ('app-a','org-a','a','A','{}'), ('app-b','org-b','b','B','{}');
+ INSERT INTO tedis (id, organization_id, slug, name, retired_at) VALUES
+ ('tedi-a','org-a','a','A',NULL), ('tedi-retired','org-a','retired','Retired','2026-01-01'), ('tedi-b','org-b','b','B',NULL);
+ `);
 
 		const snapshot = await loadDescopeAihD1SnapshotRows(db, "org-a");
 

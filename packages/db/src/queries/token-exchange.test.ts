@@ -1,20 +1,15 @@
-import { DatabaseSync } from "node:sqlite";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { createDbQueryClient } from "../query-client";
-import { tokenExchangeGrants } from "../schema/token-exchange";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
 import {
 	consumeTokenExchangeGrant,
 	buildInsertTokenExchangeGrantStatement,
 	revokeTokenExchangeLineage,
 } from "./token-exchange";
 
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec(schemaDdl(tokenExchangeGrants));
-	return createDbQueryClient(createD1Facade(sqlite));
+async function fixture() {
+	const { db, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	return db;
 }
 
 const row = (
@@ -36,7 +31,7 @@ const row = (
 
 describe("token exchange lineage", () => {
 	it("consumes a token once, only in its organization and before expiry", async () => {
-		const db = fixture();
+		const db = await fixture();
 		await buildInsertTokenExchangeGrantStatement(db, row("a", null));
 		const at = "2026-10-26T10:00:00.000Z";
 		expect(
@@ -78,7 +73,7 @@ describe("token exchange lineage", () => {
 	});
 
 	it("leaves a token unused when another procedure presents it", async () => {
-		const db = fixture();
+		const db = await fixture();
 		await buildInsertTokenExchangeGrantStatement(db, row("a", null));
 		const params = {
 			jti: "a",
@@ -98,7 +93,7 @@ describe("token exchange lineage", () => {
 	});
 
 	it("revokes a token and its descendants, never another organization's", async () => {
-		const db = fixture();
+		const db = await fixture();
 		await buildInsertTokenExchangeGrantStatement(db, row("root", null));
 		await buildInsertTokenExchangeGrantStatement(db, row("child", "root"));
 		await buildInsertTokenExchangeGrantStatement(

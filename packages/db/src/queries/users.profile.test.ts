@@ -1,10 +1,9 @@
-import { DatabaseSync } from "node:sqlite";
-import { createDbClient } from "../client";
+import { coreTable } from "../core-store/client";
+import { createMigratedPostgres } from "../test/test-postgres";
+
 import { principalIdentities } from "../schema/principal-identities";
 import { users } from "../schema/users";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
-import { describe, expect, it } from "vite-plus/test";
+import { onTestFinished, describe, expect, it } from "vite-plus/test";
 import {
 	getUserById,
 	upsertUser,
@@ -19,24 +18,22 @@ const identity = {
 	subject: "descope-user-1",
 };
 
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	sqlite.exec(schemaDdl(users, principalIdentities));
-	const db = createDbClient(createD1Facade(sqlite));
-	return { sqlite, db };
+async function fixture() {
+	const { db, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	return { db };
 }
 
 describe("canonical user profiles", () => {
 	it("keeps provider synchronization fill-only for managed profile fields", async () => {
-		const { db } = fixture();
-		await db.insert(users).values({
+		const { db } = await fixture();
+		await db.insert(coreTable(db, users)).values({
 			id: USER_ID,
 			email: "owner@example.com",
 			name: "Managed Name",
 			avatarUrl: "https://images.example.test/managed",
 		});
-		await db.insert(principalIdentities).values({
+		await db.insert(coreTable(db, principalIdentities)).values({
 			id: crypto.randomUUID(),
 			principalType: "user",
 			principalId: USER_ID,
@@ -59,8 +56,8 @@ describe("canonical user profiles", () => {
 	});
 
 	it("increments a profile revision exactly once and rejects a stale CAS", async () => {
-		const { db } = fixture();
-		await db.insert(users).values({
+		const { db } = await fixture();
+		await db.insert(coreTable(db, users)).values({
 			id: USER_ID,
 			email: "owner@example.com",
 		});
@@ -82,7 +79,7 @@ describe("canonical user profiles", () => {
 });
 
 it("preserves connection policies during provider sync and rejects provider-supplied policies", async () => {
-	const { db } = fixture();
+	const { db } = await fixture();
 	await upsertUser(db, {
 		id: USER_ID,
 		email: "owner@example.test",
@@ -94,7 +91,7 @@ it("preserves connection policies during provider sync and rejects provider-supp
 	expect((await getUserById(db, USER_ID))?.metadata).toEqual({
 		language: "en",
 	});
-	await db.update(users).set({
+	await db.update(coreTable(db, users)).set({
 		metadata: {
 			connectionConsumerGrants: {
 				pinned: { mode: "selected", tediIds: [], skills: [] },

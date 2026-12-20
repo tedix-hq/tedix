@@ -1,5 +1,14 @@
+import { createMigratedPostgres } from "../test/test-postgres";
+import { coreTable } from "../core-store/client";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+	afterEach,
+	describe,
+	expect,
+	it,
+	onTestFinished,
+	vi,
+} from "vite-plus/test";
 import { createDbClient, createDbSession } from "../client";
 import { policyPacks } from "../schema/control-plane";
 import { createD1Facade } from "../test/d1-facade";
@@ -22,35 +31,55 @@ const policy = {
 	},
 };
 
-function fixture() {
+function d1Fixture() {
 	const sqlite = new DatabaseSync(":memory:");
 	databases.push(sqlite);
 	sqlite.exec("PRAGMA foreign_keys = OFF");
 	sqlite.exec(schemaDdl(policyPacks));
 	const db = createDbClient(createD1Facade(sqlite));
 	const insert = (overrides: Record<string, unknown> = {}) =>
-		db.insert(policyPacks).values({
-			id: "trust-1",
-			name: "Installation trust",
-			slug: "installation-trust",
-			scope: "system",
-			organizationId: null,
-			target: "shared",
-			status: "active",
-			version: 1,
-			publishedAt: "2026-01-01T00:00:00.000Z",
-			publishedBy: "platform-operator",
-			definition: { installationTrust: policy },
-			...overrides,
-		} as typeof policyPacks.$inferInsert);
+		insertPolicy(db, overrides);
 	return { db, insert, sqlite };
+}
+
+function insertPolicy(
+	db: ReturnType<typeof createDbClient>,
+	overrides: Record<string, unknown>,
+) {
+	return db.insert(coreTable(db, policyPacks)).values({
+		id: "trust-1",
+		name: "Installation trust",
+		slug: "installation-trust",
+		scope: "system",
+		organizationId: null,
+		target: "shared",
+		status: "active",
+		version: 1,
+		publishedAt: "2026-01-01T00:00:00.000Z",
+		publishedBy: "platform-operator",
+		definition: { installationTrust: policy },
+		...overrides,
+	} as typeof policyPacks.$inferInsert);
+}
+
+async function fixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(
+		"INSERT INTO organizations (id, name, slug) VALUES ('org-publisher', 'Publisher', 'publisher'), ('org-host', 'Host', 'host')",
+	);
+	return {
+		db,
+		insert: (overrides: Record<string, unknown> = {}) =>
+			insertPolicy(db, overrides),
+	};
 }
 
 describe("installation trust authority", () => {
 	it.each([0, 0.99])(
 		"shares system heads across clients and slugs only within an invocation (sampling draw %s)",
 		async (samplingDraw) => {
-			const { db, insert, sqlite } = fixture();
+			const { db, insert, sqlite } = d1Fixture();
 			await insert();
 			await insert({ id: "other", slug: "other" });
 			vi.spyOn(Math, "random").mockReturnValue(samplingDraw);
@@ -87,24 +116,25 @@ describe("installation trust authority", () => {
 			{ publishedAt: "invalid" },
 			{ publishedBy: "" },
 		]) {
-			const { db, insert } = fixture();
+			const { db, insert } = await fixture();
 			await insert(overrides);
 			expect(await getInstallationTrustPolicy(db)).toBeNull();
 		}
 	});
 
 	it("cannot grant installation trust without a publication timestamp", async () => {
-		const { db, insert } = fixture();
+		const { db, insert } = await fixture();
 		await expect(insert({ publishedAt: null })).rejects.toMatchObject({
 			cause: {
-				message: "NOT NULL constraint failed: policy_packs.published_at",
+				code: "23502",
+				column: "published_at",
 			},
 		});
 		expect(await getInstallationTrustPolicy(db)).toBeNull();
 	});
 
 	it("follows the published revision without trusting organization lookalikes", async () => {
-		const { db, insert } = fixture();
+		const { db, insert } = await fixture();
 		await insert();
 		await insert({ id: "trust-2", version: 2 });
 		await insert({
@@ -122,7 +152,7 @@ describe("installation trust authority", () => {
 			{ definition: { installationTrust: { ...policy, version: 2 } } },
 			{ definition: { installationTrust: policy, unexpectedAuthority: true } },
 		]) {
-			const { db, insert } = fixture();
+			const { db, insert } = await fixture();
 			await insert();
 			await insert({ id: "trust-2", version: 2, ...override });
 			expect(await getInstallationTrustPolicy(db)).toBeNull();
@@ -130,7 +160,7 @@ describe("installation trust authority", () => {
 	});
 
 	it("keeps reading aggregate authority from published revisions with retired scan data", async () => {
-		const { db, insert } = fixture();
+		const { db, insert } = await fixture();
 		await insert({
 			definition: {
 				installationTrust: {
@@ -145,7 +175,7 @@ describe("installation trust authority", () => {
 	});
 
 	it("reads published revisions that carry the policy pack approval posture", async () => {
-		const { db, insert } = fixture();
+		const { db, insert } = await fixture();
 		await insert({
 			definition: {
 				installationTrust: policy,
@@ -156,7 +186,7 @@ describe("installation trust authority", () => {
 	});
 
 	it("still rejects unexpected aggregate authority fields", async () => {
-		const { db, insert } = fixture();
+		const { db, insert } = await fixture();
 		await insert({
 			definition: {
 				installationTrust: {

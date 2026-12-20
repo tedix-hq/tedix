@@ -1,19 +1,11 @@
-import { DatabaseSync } from "node:sqlite";
+import { coreTable } from "../core-store/client";
+import { createMigratedPostgres } from "../test/test-postgres";
 import type { OrganizationMetadata } from "@tedix/api-contract/schemas/organization-metadata";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
+import { onTestFinished, describe, expect, it } from "vite-plus/test";
+
 import { apps } from "../schema/apps";
-import { appCatalog } from "../schema/catalog";
 import { organizationMembers } from "../schema/organization-members";
-import {
-	policyPacks,
-	runtimeProfiles,
-	workspaceTemplateSets,
-} from "../schema/control-plane";
 import { organizations } from "../schema/organizations";
-import { tedis } from "../schema/tedis";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
 import {
 	getOrganizationAggregatorGateways,
 	getUserOrganizationMemberships,
@@ -22,25 +14,14 @@ import {
 
 const NOW = "2026-08-16T00:00:00.000Z";
 
-function setup() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(
-		schemaDdl(
-			organizations,
-			organizationMembers,
-			appCatalog,
-			apps,
-			runtimeProfiles,
-			policyPacks,
-			workspaceTemplateSets,
-			tedis,
-		),
-	);
-	return createDbClient(createD1Facade(sqlite));
+async function setup() {
+	const { db, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	return db;
 }
 
 async function seed(
-	db: ReturnType<typeof setup>,
+	db: Awaited<ReturnType<typeof setup>>,
 	input: {
 		id: string;
 		slug: string;
@@ -51,7 +32,7 @@ async function seed(
 		cancelledAt?: string;
 	},
 ) {
-	await db.insert(organizations).values({
+	await db.insert(coreTable(db, organizations)).values({
 		id: input.id,
 		name: `Organization ${input.slug}`,
 		slug: input.slug,
@@ -66,7 +47,7 @@ async function seed(
 					} as OrganizationMetadata)
 				: undefined,
 	});
-	await db.insert(organizationMembers).values({
+	await db.insert(coreTable(db, organizationMembers)).values({
 		id: `member-${input.id}`,
 		organizationId: input.id,
 		descopeUserId: "U-launcher",
@@ -81,11 +62,11 @@ async function seed(
 
 describe("getUserOsMemberships", () => {
 	it("returns zero organizations for a user without memberships", async () => {
-		expect(await getUserOsMemberships(setup(), "U-none")).toEqual([]);
+		expect(await getUserOsMemberships(await setup(), "U-none")).toEqual([]);
 	});
 
 	it("returns only active, explicitly provisioned organizations", async () => {
-		const db = setup();
+		const db = await setup();
 		await seed(db, {
 			id: "org-live",
 			slug: "live",
@@ -124,7 +105,7 @@ describe("getUserOsMemberships", () => {
 	});
 
 	it("orders multiple launchable memberships by recent activity", async () => {
-		const db = setup();
+		const db = await setup();
 		await seed(db, {
 			id: "org-old",
 			slug: "old",
@@ -146,7 +127,7 @@ describe("getUserOsMemberships", () => {
 
 describe("getUserOrganizationMemberships", () => {
 	it("omits organizations that are cancelled or retired", async () => {
-		const db = setup();
+		const db = await setup();
 		await seed(db, { id: "org-live", slug: "live", os: true });
 		await seed(db, {
 			id: "org-cancelled",
@@ -176,15 +157,15 @@ describe("getUserOrganizationMemberships", () => {
 
 describe("getOrganizationAggregatorGateways", () => {
 	it("recognizes a fresh unified gateway that initially aggregates only its tedi", async () => {
-		const db = setup();
-		await db.insert(organizations).values({
+		const db = await setup();
+		await db.insert(coreTable(db, organizations)).values({
 			id: "org-gateway",
 			name: "Gateway Organization",
 			slug: "gateway",
 			createdAt: NOW,
 			updatedAt: NOW,
 		});
-		await db.insert(apps).values({
+		await db.insert(coreTable(db, apps)).values({
 			id: "app-gateway",
 			organizationId: "org-gateway",
 			name: "Gateway Unified MCP",

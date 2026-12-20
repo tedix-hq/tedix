@@ -1,5 +1,6 @@
 import { coreTable } from "../../core-store/client";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import {
@@ -91,7 +92,9 @@ export async function recordExternalAgentKnowledgeCheckpoint(
 	if (existing) {
 		const { recordedAt: _existingAt, ...existingContent } = existing;
 		const { recordedAt: _requestedAt, ...requestedContent } = params.checkpoint;
-		if (JSON.stringify(existingContent) !== JSON.stringify(requestedContent)) {
+		if (
+			stableStringify(existingContent) !== stableStringify(requestedContent)
+		) {
 			throw new ExternalAgentIdentityError(
 				"knowledge_disposition_conflict",
 				"Knowledge checkpoint idempotency key was reused with different content",
@@ -145,7 +148,9 @@ export async function recordExternalAgentKnowledgeDisposition(
 			lifecycle.disposition;
 		const { recordedAt: _requestedAt, ...requestedContent } =
 			params.disposition;
-		if (JSON.stringify(existingContent) !== JSON.stringify(requestedContent)) {
+		if (
+			stableStringify(existingContent) !== stableStringify(requestedContent)
+		) {
 			throw new ExternalAgentIdentityError(
 				"knowledge_disposition_conflict",
 				"External Agent-Session already has a different knowledge disposition",

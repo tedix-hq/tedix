@@ -1,28 +1,26 @@
-import { DatabaseSync } from "node:sqlite";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
-import { organizations } from "../schema/organizations";
-import { auditEvents } from "../schema/audit-events";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
 import { updateOrganization } from "./organizations/records";
 
 describe("organization setting and audit atomicity", () => {
 	it.each([false, true])(
 		"commits both rows or rolls both back when audit fails=%s",
 		async (fail) => {
-			const sqlite = new DatabaseSync(":memory:");
+			const { db, engine, close } = await createMigratedPostgres();
 			try {
-				sqlite.exec("PRAGMA foreign_keys = OFF");
-				sqlite.exec(schemaDdl(organizations, auditEvents));
-				sqlite.exec(
+				await engine.exec(
 					"INSERT INTO organizations (id, name, slug, metadata) VALUES ('org-1', 'Example', 'example', '{}')",
 				);
 				if (fail)
-					sqlite.exec(
-						"CREATE TRIGGER reject_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END",
+					await engine.exec(
+						`
+ CREATE FUNCTION reject_audit() RETURNS trigger LANGUAGE plpgsql AS $body$
+ BEGIN RAISE EXCEPTION 'audit unavailable'; END; $body$;
+ CREATE TRIGGER reject_audit BEFORE INSERT ON audit_events
+ FOR EACH ROW EXECUTE FUNCTION reject_audit();
+ `,
 					);
-				const db = createDbClient(createD1Facade(sqlite));
+
 				const change = updateOrganization(
 					db,
 					"org-1",
@@ -37,19 +35,22 @@ describe("organization setting and audit atomicity", () => {
 						metadata: { previousValue: false, enabled: true },
 					},
 				);
-				if (fail) await expect(change).rejects.toThrow();
+				if (fail) await expect(change).rejects.toThrow("audit unavailable");
 				else await change;
-				const row = sqlite
-					.prepare("SELECT metadata FROM organizations WHERE id = 'org-1'")
-					.get() as { metadata: string };
-				expect(
-					JSON.parse(row.metadata).sensitiveDataEgressApproval === true,
-				).toBe(!fail);
-				expect(
-					sqlite.prepare("SELECT count(*) AS n FROM audit_events").get()?.n,
-				).toBe(fail ? 0 : 1);
+				const {
+					rows: [row],
+				} = await engine.query<{
+					metadata: { sensitiveDataEgressApproval?: boolean };
+				}>("SELECT metadata FROM organizations WHERE id = 'org-1'");
+				expect(row?.metadata.sensitiveDataEgressApproval === true).toBe(!fail);
+				const {
+					rows: [count],
+				} = await engine.query<{ n: number }>(
+					"SELECT count(*)::int AS n FROM audit_events",
+				);
+				expect(count?.n).toBe(fail ? 0 : 1);
 			} finally {
-				sqlite.close();
+				await close();
 			}
 		},
 	);

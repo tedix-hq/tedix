@@ -1,11 +1,13 @@
+import { createMigratedPostgres } from "../test/test-postgres";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../query-client";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
-import { cmsDomainClaims } from "../schema/cms-domain-claims";
-import { organizations } from "../schema/organizations";
+import {
+	afterEach,
+	describe,
+	expect,
+	it,
+	onTestFinished,
+} from "vite-plus/test";
 import {
 	deleteOrganizationDomain,
 	finishOrganizationDomainVerification,
@@ -19,15 +21,16 @@ const databases: DatabaseSync[] = [];
 afterEach(() => {
 	for (const db of databases.splice(0)) db.close();
 });
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	databases.push(sqlite);
-	sqlite.exec(schemaDdl(organizations, cmsDomainClaims));
-	sqlite.exec(`CREATE TABLE cms_sites (id TEXT PRIMARY KEY, custom_domain TEXT);
-	INSERT INTO organizations (id,name,slug,features,descope_tenant_id) VALUES
-	('org-a','Alpha','alpha','{"os":true}','tenant-a'), ('org-b','Beta','beta','{"os":true}','tenant-b'), ('disabled','Disabled','disabled','{}',NULL);
-	INSERT INTO cms_sites VALUES ('platform','www.tedix.dev');`);
-	return { sqlite, db: createDbQueryClient(createD1Facade(sqlite)) };
+async function fixture() {
+	const result = await createMigratedPostgres();
+	onTestFinished(result.close);
+	await result.engine.exec(`
+  INSERT INTO organizations (id,name,slug,features,descope_tenant_id) VALUES
+   ('org-a','Alpha','alpha','{"os":true}','tenant-a'), ('org-b','Beta','beta','{"os":true}','tenant-b'), ('disabled','Disabled','disabled','{}',NULL);
+  INSERT INTO cms_sites (id, organization_id, name, slug, canonical_url, custom_domain)
+   VALUES ('platform', 'org-a', 'Platform', 'platform', 'https://www.tedix.dev', 'www.tedix.dev');
+ `);
+	return result;
 }
 const input = {
 	id: "claim-a",
@@ -37,9 +40,9 @@ const input = {
 	expiresAt: new Date(Date.now() + 86400_000).toISOString(),
 };
 
-describe("organization domain claims on D1", () => {
+describe("organization domain claims on Postgres", () => {
 	it("reserves globally across CMS claims, organizations and platform site hostnames", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		expect(await reserveOrganizationDomain(db, input)).toMatchObject({
 			kind: "organization",
 			siteId: null,
@@ -76,7 +79,7 @@ describe("organization domain claims on D1", () => {
 		).toBeNull();
 	});
 	it("activates only the current organization lease, then cuts routing before provider cleanup", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		await reserveOrganizationDomain(db, input);
 		expect(await resolveOrganizationHostname(db, input.hostname)).toBeNull();
 		expect(
@@ -133,7 +136,7 @@ describe("organization domain claims on D1", () => {
 		expect(await getOrganizationDomain(db, "org-a")).toBeNull();
 	});
 	it("refuses expired verification and disabled organizations on a fresh lookup", async () => {
-		const { db, sqlite } = fixture();
+		const { db, engine } = await fixture();
 		await reserveOrganizationDomain(db, {
 			...input,
 			expiresAt: "2000-01-01T00:00:00.000Z",
@@ -141,7 +144,7 @@ describe("organization domain claims on D1", () => {
 		expect(
 			await lockOrganizationDomain(db, "org-a", input.id, "provisioning"),
 		).toBeNull();
-		sqlite.exec(
+		await engine.exec(
 			"UPDATE cms_domain_claims SET status='active', provider_hostname_id='provider'; UPDATE organizations SET features='{}' WHERE id='org-a'",
 		);
 		expect(await resolveOrganizationHostname(db, input.hostname)).toBeNull();

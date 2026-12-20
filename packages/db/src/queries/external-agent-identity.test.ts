@@ -1,9 +1,11 @@
+import { createMigratedPostgres } from "../test/test-postgres";
+import { coreTable, postgresClientView } from "../core-store/client";
 import { buildExternalAgentSessionHarnessesByIdsStatement } from "./external-agent-identity/session-state";
 import { DatabaseSync } from "node:sqlite";
 import { eq } from "drizzle-orm";
 import { renderLogsDbSchema } from "../../scripts/logs-db-schema";
-import { describe, expect, it } from "vite-plus/test";
-import { configureLogStore, createDbClient, type DbClient } from "../client";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { configureLogStore, type DbClient } from "../client";
 import {
 	externalAgentAttributions,
 	externalAgentMcpCredentials,
@@ -11,7 +13,6 @@ import {
 import { auditEvents } from "../schema/audit-events";
 import { workAttempts } from "../schema/work-attempts";
 import { createD1Facade } from "../test/d1-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { readExternalAgentAttributionById } from "./external-agent-identity/attribution";
 import { getExternalAgentContextualReputation } from "./external-agent-identity/contextual-reputation";
 import {
@@ -67,18 +68,21 @@ const WORK_ITEM = "00000000-0000-4000-8000-000000000099";
 const IDS = { organizationId: ORG, principalId: PRINCIPAL, sessionId: SESSION };
 const CONFLICT = { reason: "review_conflict" };
 
-function fixture(onPrepare?: (query: string) => void): DbClient {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	// Cases seed Attempts that only carry an executor identity; admission is
-	// not what this suite checks.
-	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
+async function fixture(observe?: (query: string) => void): Promise<DbClient> {
+	const { db, engine, close } = await createMigratedPostgres(observe);
+	onTestFinished(close);
+	// These cases seed Attempts to test identity matching, independently of admission.
+	await engine.exec(`
+  DROP TRIGGER work_attempt_admission_insert_guard ON work_attempts;
+  INSERT INTO organizations (id, name, slug) VALUES ('${ORG}', 'Example', 'example'), ('${OTHER_ORG}', 'Other', 'other');
+  INSERT INTO work_items (id, org_id, title, disposition, created_at, updated_at) VALUES ('${WORK_ITEM}', '${ORG}', 'Example', 'proposed', '${NOW}', '${NOW}');
+ `);
 	for (const id of ["key-1", "key-derived-reviewer", "key-reviewer"])
-		sqlite
-			.prepare(
-				"INSERT INTO api_keys (id, organization_id, name, key_hash, key_preview, status) VALUES (?, ?, ?1, ?1, ?1, 'active')",
-			)
-			.run(id, ORG);
-	return createDbClient(createD1Facade(sqlite, { onPrepare }));
+		await engine.query(
+			"INSERT INTO api_keys (id, organization_id, name, key_hash, key_preview, status) VALUES ($1, $2, $1, $1, $1, 'active')",
+			[id, ORG],
+		);
+	return db;
 }
 
 function principal(
@@ -159,13 +163,15 @@ function attempt(
 	state: "running" | "finished",
 	sessionId = SESSION,
 ) {
-	return db.insert(workAttempts).values({
+	return db.insert(coreTable(db, workAttempts)).values({
 		id: "00000000-0000-4000-8000-000000000096",
 		workItemId: WORK_ITEM,
 		orgId: ORG,
 		executorType: "external_agent",
 		executorId: PRINCIPAL,
 		executorSessionId: sessionId,
+		externalSessionKey:
+			sessionId === SESSION ? "codex:thread-1" : "codex:thread-2",
 		runtimeState: state,
 		...(state === "finished"
 			? { outcome: "succeeded" as const, finishedAt: NOW }
@@ -203,6 +209,7 @@ function logPartition(
 	onPrepare?: (query: string) => void,
 ) {
 	const sqlite = new DatabaseSync(":memory:");
+	onTestFinished(() => sqlite.close());
 	sqlite.exec(renderLogsDbSchema());
 	sqlite
 		.prepare("INSERT INTO log_partition VALUES (?, ?, ?, ?, ?)")
@@ -229,7 +236,7 @@ async function execution(
 	} = {},
 ) {
 	const [proof] = await db
-		.insert(externalAgentAttributions)
+		.insert(coreTable(db, externalAgentAttributions))
 		.values({
 			id: options.id ?? "00000000-0000-4000-8000-000000000030",
 			organizationId: ORG,
@@ -294,7 +301,9 @@ function reputationQuery(
 
 describe("external-agent identity", () => {
 	it("matches knowledge Work Item checkouts by the full external-agent identity", async () => {
-		const db = fixture();
+		const db = await fixture();
+		await principal(db);
+		await session(db);
 		await attempt(db, "finished");
 		const identity = { ...IDS, workItemId: WORK_ITEM };
 		await expect(hasExternalAgentWorkAttempt(db, identity)).resolves.toBe(true);
@@ -316,7 +325,7 @@ describe("external-agent identity", () => {
 	});
 
 	it("lets an agent suspend and reactivate only another verification fixture", async () => {
-		const db = fixture();
+		const db = await fixture();
 		const agent = await principal(db);
 		const target = await otherPrincipal(db, PRINCIPAL_2, "key-reviewer", {
 			verificationFixture: true,
@@ -377,7 +386,7 @@ describe("external-agent identity", () => {
 		await expect(
 			resolveSession(db, real.id, realRun.id),
 		).resolves.not.toBeNull();
-		const audit = await db.select().from(auditEvents);
+		const audit = await db.select().from(coreTable(db, auditEvents));
 		expect(
 			audit.map((row) => [
 				row.actorId,
@@ -402,7 +411,7 @@ describe("external-agent identity", () => {
 	});
 
 	it("keeps one stable principal per binding and renames only its display name", async () => {
-		const db = fixture();
+		const db = await fixture();
 		const first = await principal(db);
 		expect((await principal(db, { id: PRINCIPAL_2 })).id).toBe(first.id);
 		await expect(
@@ -427,7 +436,7 @@ describe("external-agent identity", () => {
 
 	it("arbitrates concurrent opens and reopens without writes until suspension ends the session", async () => {
 		const queries: string[] = [];
-		const db = fixture((query) => queries.push(query));
+		const db = await fixture((query) => queries.push(query));
 		await principal(db);
 		const input = sessionInput(PRINCIPAL);
 		const [first, second] = await Promise.all([
@@ -476,7 +485,7 @@ describe("external-agent identity", () => {
 	});
 
 	it("records bounded idempotent knowledge checkpoints and immutable disposition", async () => {
-		const db = fixture();
+		const db = await fixture();
 		await principal(db);
 		await session(db);
 		const checkpoint = {
@@ -510,6 +519,12 @@ describe("external-agent identity", () => {
 				disposition,
 			}),
 		).toEqual(disposition);
+		expect(
+			await recordExternalAgentKnowledgeDisposition(db, {
+				...IDS,
+				disposition: { ...disposition, recordedAt: NOW },
+			}),
+		).toEqual(disposition);
 		await expect(
 			recordExternalAgentKnowledgeDisposition(db, {
 				...IDS,
@@ -519,7 +534,7 @@ describe("external-agent identity", () => {
 	});
 
 	it("ends sessions permanently", async () => {
-		const db = fixture();
+		const db = await fixture();
 		await principal(db);
 		const input = sessionInput(PRINCIPAL);
 		await openExternalAgentSession(db, input);
@@ -542,7 +557,7 @@ describe("external-agent identity", () => {
 			reason: "active_work_item_attempt",
 		});
 		await db
-			.update(workAttempts)
+			.update(coreTable(db, workAttempts))
 			.set({
 				runtimeState: "finished",
 				outcome: "succeeded",
@@ -561,7 +576,7 @@ describe("external-agent identity", () => {
 	});
 
 	it("atomically ends and idempotently replays only a zero-work session", async () => {
-		const db = fixture();
+		const db = await fixture();
 		await principal(db);
 		await session(db);
 		const zeroWorkDisposition = {
@@ -607,7 +622,7 @@ describe("external-agent identity", () => {
 	});
 
 	it("commits one credential-authenticated MCP receipt across retries and rotation", async () => {
-		const db = fixture();
+		const db = await fixture();
 		await principal(db);
 		await session(db);
 		const now = new Date().toISOString();
@@ -631,7 +646,12 @@ describe("external-agent identity", () => {
 			readExternalAgentAttributionById(db, organizationId, id);
 		const legacy = await write({ id: "legacy", targetId: "legacy" }, false);
 		const first = logPartition("first", "active", now, null);
-		configureLogStore(db, { LOGS_DB: first.binding });
+		configureLogStore(
+			db,
+			{ LOGS_DB: first.binding },
+			[],
+			postgresClientView(db),
+		);
 		expect(await write({ id: "retry", targetId: legacy.targetId })).toEqual(
 			legacy,
 		);
@@ -653,7 +673,9 @@ describe("external-agent identity", () => {
 			write({ id: "concurrent" }),
 		]);
 		expect(duplicate).toEqual(receipt);
-		expect(await db.select().from(externalAgentAttributions)).toEqual([legacy]);
+		expect(
+			await db.select().from(coreTable(db, externalAgentAttributions)),
+		).toEqual([legacy]);
 		expect(await read(receipt.id)).toEqual(receipt);
 		expect(await read(receipt.id, OTHER_ORG)).toBeUndefined();
 
@@ -667,7 +689,7 @@ describe("external-agent identity", () => {
 		expect(
 			await db
 				.select()
-				.from(externalAgentAttributions)
+				.from(coreTable(db, externalAgentAttributions))
 				.where(eq(externalAgentAttributions.id, reviewable.id)),
 		).toEqual([reviewable]);
 		await expect(
@@ -713,7 +735,7 @@ describe("external-agent identity", () => {
 	});
 
 	it("reads only the log partitions that can hold a new MCP receipt", async () => {
-		const db = fixture();
+		const db = await fixture();
 		await principal(db);
 		await session(db);
 		const daysAgo = (days: number) =>
@@ -728,11 +750,16 @@ describe("external-agent identity", () => {
 				)
 					reads[id] = (reads[id] ?? 0) + 1;
 			}).binding;
-		configureLogStore(db, {
-			LOGS_DB: partition("active", "active", null),
-			LOGS_DB_1: partition("recent", "sealed", daysAgo(0)),
-			LOGS_DB_2: partition("old", "sealed", daysAgo(3)),
-		});
+		configureLogStore(
+			db,
+			{
+				LOGS_DB: partition("active", "active", null),
+				LOGS_DB_1: partition("recent", "sealed", daysAgo(0)),
+				LOGS_DB_2: partition("old", "sealed", daysAgo(3)),
+			},
+			[],
+			postgresClientView(db),
+		);
 		const input = {
 			...IDS,
 			id: "receipt",
@@ -778,7 +805,7 @@ describe("external-agent identity", () => {
 			Object.assign(new Error("relation missing"), { code: "42P01" }),
 		];
 		let fail: Error | undefined;
-		const db = fixture((query) => {
+		const db = await fixture((query) => {
 			if (
 				!fail ||
 				!/^insert into "external_agent_mcp_credentials"/i.test(query)
@@ -792,7 +819,7 @@ describe("external-agent identity", () => {
 			(
 				await db
 					.select()
-					.from(externalAgentMcpCredentials)
+					.from(coreTable(db, externalAgentMcpCredentials))
 					.where(eq(externalAgentMcpCredentials.clientRecordId, clientRecordId))
 			).length;
 		await principal(db);
@@ -809,7 +836,7 @@ describe("external-agent identity", () => {
 	});
 
 	it("revokes MCP authorization immediately but preserves historical execution proof", async () => {
-		const db = fixture();
+		const db = await fixture();
 		await principal(db);
 		await session(db);
 		const issued = await credential(db);
@@ -826,7 +853,7 @@ describe("external-agent identity", () => {
 			(
 				await db
 					.select()
-					.from(externalAgentMcpCredentials)
+					.from(coreTable(db, externalAgentMcpCredentials))
 					.where(eq(externalAgentMcpCredentials.id, issued.id))
 			)[0]?.providerCleanupAttemptedAt;
 		await markAttempt(NOW);
@@ -894,7 +921,7 @@ describe("external-agent identity", () => {
 	});
 
 	it("fences concurrent MCP issuance and reuses the newest active client", async () => {
-		const db = fixture();
+		const db = await fixture();
 		await principal(db);
 		await session(db);
 		const target = { ...IDS, mcpServerId: "aih-server-1" };
@@ -963,7 +990,7 @@ describe("external-agent identity", () => {
 	});
 
 	it("rejects self, derived and repeat reviews of one execution", async () => {
-		const db = fixture();
+		const db = await fixture();
 		await principal(db);
 		await session(db);
 		const proof = await execution(db);
@@ -1018,7 +1045,7 @@ describe("external-agent identity", () => {
 
 		// Subject-authored attributions stay readable but are not reviewable.
 		const id = "00000000-0000-4000-8000-000000000031";
-		await db.insert(externalAgentAttributions).values({
+		await db.insert(coreTable(db, externalAgentAttributions)).values({
 			...IDS,
 			id,
 			targetType: "commit",
@@ -1036,7 +1063,7 @@ describe("external-agent identity", () => {
 	});
 
 	it("requires exact immutable execution context and exact version queries", async () => {
-		const db = fixture();
+		const db = await fixture();
 		await principal(db);
 		const run = await session(db);
 		const proof = await execution(db);
@@ -1071,7 +1098,7 @@ describe("external-agent identity", () => {
 	});
 
 	it("decays stale positive evidence in absolute effective sample size", async () => {
-		const db = fixture();
+		const db = await fixture();
 		await principal(db);
 		const old = "2026-01-01T00:00:00.000Z";
 		const run = await session(db, PRINCIPAL, { startedAt: old });
@@ -1099,7 +1126,7 @@ describe("external-agent identity", () => {
 	});
 
 	it("keeps old critical negatives blocking until explicit remediation", async () => {
-		const db = fixture();
+		const db = await fixture();
 		await principal(db);
 		const old = "2026-01-01T00:00:00.000Z";
 		const run = await session(db, PRINCIPAL, { startedAt: old });
@@ -1131,7 +1158,7 @@ describe("external-agent identity", () => {
 
 	it("reads legacy proposer harnesses in one tenant-scoped set query", async () => {
 		const statements: string[] = [];
-		const db = fixture((sql) => statements.push(sql));
+		const db = await fixture((sql) => statements.push(sql));
 		await principal(db);
 		const ids: string[] = [];
 		for (let i = 0; i < 51; i++) {

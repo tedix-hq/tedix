@@ -1,11 +1,8 @@
+import { coreTable } from "./core-store/client";
+import { createMigratedPostgres } from "./test/test-postgres";
 import { organizations } from "./schema/organizations";
-import { tedis } from "./schema/tedis";
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "./client";
-import { memoryDomains, memoryFacts } from "./schema/memory-facts";
-import { createD1Facade } from "./test/d1-facade";
-import { schemaDdl } from "./test/schema-ddl";
+import { memoryFacts } from "./schema/memory-facts";
 import { normalizeTenantScope, type TenantScope } from "./tenant-scope";
 import {
 	createFacts,
@@ -59,15 +56,13 @@ describe("tenant query scope", () => {
 	);
 
 	it("fences fact IDs and bulk writes to the supplied organization", async () => {
-		const sqlite = new DatabaseSync(":memory:");
+		const { db, engine, close } = await createMigratedPostgres();
 		try {
-			sqlite.exec(schemaDdl(organizations, tedis, memoryDomains, memoryFacts));
-			const db = createDbClient(createD1Facade(sqlite));
-			await db.insert(organizations).values([
+			await db.insert(coreTable(db, organizations)).values([
 				{ id: scope.organizationId, name: "Orchard", slug: "orchard" },
 				{ id: "fictional-other", name: "Other", slug: "other" },
 			]);
-			await db.insert(memoryFacts).values([
+			await db.insert(coreTable(db, memoryFacts)).values([
 				{
 					id: "own-fact",
 					organizationId: scope.organizationId,
@@ -94,11 +89,11 @@ describe("tenant query scope", () => {
 			await recordFactAccess(db, scope, "other-fact");
 			await updateFact(db, scope, "other-fact", { confidence: 0.9 });
 			expect(
-				sqlite
-					.prepare(
-						"SELECT confidence, access_count FROM memory_facts WHERE id = 'other-fact'",
+				(
+					await engine.query(
+						"SELECT confidence, access_count::int FROM memory_facts WHERE id = 'other-fact'",
 					)
-					.get(),
+				).rows[0],
 			).toMatchObject({ confidence: 0.5, access_count: 0 });
 			await expect(
 				createFacts(db, scope, [
@@ -111,10 +106,11 @@ describe("tenant query scope", () => {
 				]),
 			).rejects.toThrow("must belong to the tenant scope");
 			expect(
-				sqlite.prepare("SELECT count(*) AS n FROM memory_facts").get(),
+				(await engine.query("SELECT count(*)::int AS n FROM memory_facts"))
+					.rows[0],
 			).toMatchObject({ n: 2 });
 		} finally {
-			sqlite.close();
+			await close();
 		}
 	});
 });

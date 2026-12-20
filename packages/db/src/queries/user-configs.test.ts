@@ -1,9 +1,8 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../query-client";
-import { userConfigs } from "../schema/user-configs";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
+import {
+	createMigratedPostgres,
+	type PostgresTestEngine,
+} from "../test/test-postgres";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import {
 	getUserConfig,
 	listUserConfigs,
@@ -11,15 +10,9 @@ import {
 	upsertUserConfig,
 } from "./user-configs";
 
-function createDb() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(schemaDdl(userConfigs));
-	return createDbQueryClient(createD1Facade(sqlite));
-}
-
 describe("user configs", () => {
 	it("lists only the requested user and namespace in stable key order", async () => {
-		const db = createDb();
+		const { db } = await fixture();
 		await upsertUserConfig(db, {
 			userId: "user-1",
 			namespace: "os:org-1",
@@ -54,7 +47,7 @@ describe("user configs", () => {
 	});
 
 	it("updates one value without creating a duplicate", async () => {
-		const db = createDb();
+		const { db } = await fixture();
 		const input = {
 			userId: "user-1",
 			namespace: "os:org-1",
@@ -87,28 +80,23 @@ const USER = "user-1";
 const ORG_A = "org-a";
 const ORG_B = "org-b";
 
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	// DDL derived from the production table object, so a column added by a
-	// migration cannot go unexercised here.
-	sqlite.exec(schemaDdl(userConfigs));
-	return { db: createDbQueryClient(createD1Facade(sqlite)), sqlite };
+async function fixture() {
+	const result = await createMigratedPostgres();
+	onTestFinished(result.close);
+	return result;
 }
 
-function readRows(
-	sqlite: DatabaseSync,
-	key = ORG_A,
-): { value: string; revision: number }[] {
-	return sqlite
-		.prepare(
-			`SELECT value, revision FROM user_configs
-			 WHERE user_id = ? AND namespace = ? AND key = ?`,
+async function readRows(engine: PostgresTestEngine, key = ORG_A) {
+	return (
+		await engine.query<{ value: unknown; revision: number }>(
+			"SELECT value, revision::int FROM user_configs WHERE user_id = $1 AND namespace = $2 AND key = $3",
+			[USER, NS, key],
 		)
-		.all(USER, NS, key) as unknown as { value: string; revision: number }[];
+	).rows;
 }
 
 function put(
-	db: ReturnType<typeof fixture>["db"],
+	db: Awaited<ReturnType<typeof fixture>>["db"],
 	theme: string,
 	expectedRevision: number,
 	key = ORG_A,
@@ -124,29 +112,29 @@ function put(
 
 describe("putUserConfig compare-and-swap", () => {
 	it("creates at revision 1 and persists the exact value", async () => {
-		const { db, sqlite } = fixture();
+		const { db, engine } = await fixture();
 		const result = await put(db, "dark", 0);
 		expect(result.ok).toBe(true);
 
-		const rows = readRows(sqlite);
+		const rows = await readRows(engine);
 		expect(rows).toHaveLength(1);
 		expect(rows[0]?.revision).toBe(1);
-		expect(JSON.parse(rows[0]?.value ?? "null")).toEqual({ theme: "dark" });
+		expect(rows[0]?.value).toEqual({ theme: "dark" });
 	});
 
 	it("advances the revision and replaces the value on a matching swap", async () => {
-		const { db, sqlite } = fixture();
+		const { db, engine } = await fixture();
 		await put(db, "dark", 0);
 		const result = await put(db, "light", 1);
 
 		expect(result).toMatchObject({ ok: true });
-		const rows = readRows(sqlite);
+		const rows = await readRows(engine);
 		expect(rows[0]?.revision).toBe(2);
-		expect(JSON.parse(rows[0]?.value ?? "null")).toEqual({ theme: "light" });
+		expect(rows[0]?.value).toEqual({ theme: "light" });
 	});
 
 	it("refuses a stale expectation and leaves the stored row untouched", async () => {
-		const { db, sqlite } = fixture();
+		const { db, engine } = await fixture();
 		await put(db, "dark", 0);
 		await put(db, "light", 1);
 
@@ -157,15 +145,15 @@ describe("putUserConfig compare-and-swap", () => {
 			currentRevision: 2,
 		});
 
-		const rows = readRows(sqlite);
+		const rows = await readRows(engine);
 		expect(rows[0]?.revision).toBe(2);
-		expect(JSON.parse(rows[0]?.value ?? "null")).toEqual({ theme: "light" });
+		expect(rows[0]?.value).toEqual({ theme: "light" });
 	});
 
 	it("refuses a second create against an existing row", async () => {
 		// The second-tab case: both tabs read nothing, both save. The loser must
 		// be told, not silently overwrite the winner.
-		const { db, sqlite } = fixture();
+		const { db, engine } = await fixture();
 		await put(db, "dark", 0);
 
 		const second = await put(db, "light", 0);
@@ -174,7 +162,7 @@ describe("putUserConfig compare-and-swap", () => {
 			reason: "revision_conflict",
 			currentRevision: 1,
 		});
-		expect(JSON.parse(readRows(sqlite)[0]?.value ?? "null")).toEqual({
+		expect((await readRows(engine))[0]?.value).toEqual({
 			theme: "dark",
 		});
 	});
@@ -182,7 +170,7 @@ describe("putUserConfig compare-and-swap", () => {
 	it("never CREATES a row for a caller that expected an existing revision", async () => {
 		// An unconditional upsert would insert here, resurrecting state the
 		// caller believed it was updating. Nothing may be written.
-		const { db, sqlite } = fixture();
+		const { db, engine } = await fixture();
 		const result = await put(db, "dark", 5);
 
 		expect(result).toEqual({
@@ -190,23 +178,23 @@ describe("putUserConfig compare-and-swap", () => {
 			reason: "revision_conflict",
 			currentRevision: null,
 		});
-		expect(readRows(sqlite)).toHaveLength(0);
+		expect(await readRows(engine)).toHaveLength(0);
 	});
 
 	it("keeps one user's two organization keys independent", async () => {
 		// The key carries the organization id, so it is the ONLY thing separating
 		// a member's preferences in one tenant from the same member's in another.
-		const { db, sqlite } = fixture();
+		const { db, engine } = await fixture();
 		await put(db, "dark", 0, ORG_A);
 		await put(db, "light", 0, ORG_B);
 		await put(db, "system", 1, ORG_A);
 
-		expect(readRows(sqlite, ORG_A)[0]).toMatchObject({ revision: 2 });
-		expect(JSON.parse(readRows(sqlite, ORG_A)[0]?.value ?? "null")).toEqual({
+		expect((await readRows(engine, ORG_A))[0]).toMatchObject({ revision: 2 });
+		expect((await readRows(engine, ORG_A))[0]?.value).toEqual({
 			theme: "system",
 		});
-		expect(readRows(sqlite, ORG_B)[0]).toMatchObject({ revision: 1 });
-		expect(JSON.parse(readRows(sqlite, ORG_B)[0]?.value ?? "null")).toEqual({
+		expect((await readRows(engine, ORG_B))[0]).toMatchObject({ revision: 1 });
+		expect((await readRows(engine, ORG_B))[0]?.value).toEqual({
 			theme: "light",
 		});
 	});
@@ -214,7 +202,7 @@ describe("putUserConfig compare-and-swap", () => {
 
 describe("getUserConfig", () => {
 	it("reads only the exact (user, namespace, key) triple", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		await put(db, "dark", 0, ORG_A);
 
 		await expect(

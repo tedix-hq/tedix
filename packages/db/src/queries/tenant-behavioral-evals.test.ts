@@ -1,17 +1,7 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
+import { createMigratedPostgres } from "../test/test-postgres";
+import { onTestFinished, describe, expect, it } from "vite-plus/test";
 import type { TenantBehavioralEvalRunManifest } from "@tedix/api-contract/schemas/tenant-behavioral-evals";
-import { createDbClient } from "../client";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
-import {
-	tenantBehavioralEvalAssertionResults,
-	tenantBehavioralEvalCaseAttempts,
-	tenantBehavioralEvalCaseRuns,
-	tenantBehavioralEvalDefinitions,
-	tenantBehavioralEvalRevisions,
-	tenantBehavioralEvalRuns,
-} from "../schema/tenant-behavioral-evals";
+
 import {
 	appendTenantBehavioralEvalCaseAttempt,
 	markTenantBehavioralEvalCaseAdvanceError,
@@ -30,25 +20,14 @@ import {
 	startTenantBehavioralEvalRun,
 	TenantBehavioralEvalRunConflictError,
 } from "./tenant-behavioral-evals/runs";
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(`
-		PRAGMA foreign_keys=ON;
-		CREATE TABLE organizations (id TEXT PRIMARY KEY);
-		CREATE TABLE tedis (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL REFERENCES organizations(id));
-		INSERT INTO organizations VALUES ('org'), ('other-org');
-		INSERT INTO tedis VALUES ('tedi', 'org'), ('other-tedi', 'other-org');
-	`);
-	for (const table of [
-		tenantBehavioralEvalDefinitions,
-		tenantBehavioralEvalRevisions,
-		tenantBehavioralEvalRuns,
-		tenantBehavioralEvalCaseRuns,
-		tenantBehavioralEvalCaseAttempts,
-		tenantBehavioralEvalAssertionResults,
-	])
-		sqlite.exec(schemaDdl(table));
-	return createDbClient(createD1Facade(sqlite));
+async function fixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+ INSERT INTO organizations (id, name, slug) VALUES ('org', 'Example', 'example'), ('other-org', 'Other', 'other');
+ INSERT INTO tedis (id, organization_id, name, slug) VALUES ('tedi', 'org', 'Example', 'example'), ('other-tedi', 'other-org', 'Other', 'other');
+ `);
+	return db;
 }
 const spec = {
 	lane: "kernel_route_observe_v1" as const,
@@ -90,7 +69,7 @@ const runInput = {
 };
 
 async function evalFixture() {
-	const db = fixture();
+	const db = await fixture();
 	await createTenantBehavioralEval(db, {
 		id: "def",
 		revisionId: "rev",

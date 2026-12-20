@@ -1,18 +1,20 @@
-import { expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
-import { createD1Facade } from "../test/d1-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
+import { createMigratedPostgres } from "../test/test-postgres";
+import { expect, it, onTestFinished } from "vite-plus/test";
 import { resolveAgentLifecycleAuthorization } from "./mcp-agent-lifecycle";
 
-function fixture() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
+async function fixture() {
+	const { engine, db, close } = await createMigratedPostgres();
+	onTestFinished(close);
 	// The cases patch Attempt state directly; admission fences are not under test.
-	sqlite.exec(`
-	DROP TRIGGER work_attempt_admission_insert_guard;
-	DROP TRIGGER work_attempt_admission_update_guard;
+	await engine.exec(`
+	DROP TRIGGER work_attempt_admission_insert_guard ON work_attempts;
+	DROP TRIGGER work_attempt_admission_update_guard ON work_attempts;
+ INSERT INTO organizations (id, name, slug) VALUES ('org', 'Example', 'example'), ('other', 'Other', 'other');
+ INSERT INTO projects (id, org_id, name, key, created_at, updated_at) VALUES ('project', 'org', 'Example', 'EX', '2026-10-01', '2026-10-01'), ('other', 'org', 'Other', 'OTHER', '2026-10-01', '2026-10-01');
+ INSERT INTO os_workspaces (id, organization_id, name, created_by_kind, created_by_id) VALUES ('workspace', 'org', 'Example', 'user', 'u');
 	INSERT INTO external_agent_principals(id,organization_id,key,display_name,status,credential_binding_type,credential_binding_id,created_by_type,created_by_id) VALUES ('agent','org','agent','Agent','active','api_key','key','user','u');
 	INSERT INTO external_agent_sessions(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,status,started_at,last_seen_at) VALUES ('session','org','agent','codex:own','codex','1','openai','m','1','attested','active','2026-10-01','2026-10-01');
-	INSERT INTO work_items(id,org_id,project_id,disposition,title,created_at,admission_spec_revision) VALUES ('work','org','project','accepted','Work','2026-10-01','r1');
+	INSERT INTO work_items(id,org_id,project_id,disposition,title,created_at,updated_at,admission_spec_revision) VALUES ('work','org','project','accepted','Work','2026-10-01','2026-10-01','r1');
 	INSERT INTO work_attempts(id,org_id,work_item_id,executor_type,executor_id,executor_session_id,external_session_key,runtime_state,expires_at,attempt_number,started_at,heartbeat_at) VALUES ('attempt','org','work','external_agent','agent','session','codex:own','running','2099-01-01T00:00:00.000Z',1,'2026-10-01','2026-10-01');
 	INSERT INTO os_workspace_projects(id,organization_id,workspace_id,project_id,status,created_by_kind,created_by_id) VALUES ('link','org','workspace','project','active','user','u');
 	INSERT INTO workspace_output_index(id,organization_id,workspace_id,output_id,revision,revision_id,is_current,status,output_kind,title,output_created_by_kind,output_created_by_id,output_created_at,revision_created_by_kind,revision_created_by_id,revision_created_at,updated_at) VALUES
@@ -21,7 +23,7 @@ function fixture() {
 	('i3','org','workspace','archived',1,'r3',1,'archived','doc','T','user','u','2026-10-01','user','u','2026-10-01','2026-10-01'),
 	('i4','other','workspace','foreign',1,'r4',1,'active','doc','T','user','u','2026-10-01','user','u','2026-10-01','2026-10-01');
 	`);
-	return { sqlite, db: createDbClient(createD1Facade(sqlite)) };
+	return { engine, db };
 }
 const identity = {
 	organizationId: "org",
@@ -29,7 +31,7 @@ const identity = {
 	sessionId: "session",
 };
 it("binds lifecycle writes to the exact live Attempt and external session", async () => {
-	const { db } = fixture();
+	const { db } = await fixture();
 	for (const endpoint of [
 		"workItems/addComment",
 		"workItems/heartbeatAttempt",
@@ -70,8 +72,8 @@ it("binds lifecycle writes to the exact live Attempt and external session", asyn
 		"UPDATE external_agent_sessions SET status='ended', ended_at='2026-10-02'",
 		"UPDATE external_agent_principals SET status='suspended'",
 	]) {
-		const isolated = fixture();
-		isolated.sqlite.exec(patch);
+		const isolated = await fixture();
+		await isolated.engine.exec(patch);
 		expect(
 			await resolveAgentLifecycleAuthorization(isolated.db, {
 				...identity,
@@ -103,7 +105,7 @@ it("binds lifecycle writes to the exact live Attempt and external session", asyn
 	).toBe(false);
 });
 it("limits Outputs to a workspace linked to a project held by this session", async () => {
-	const { db, sqlite } = fixture();
+	const { db, engine } = await fixture();
 	for (const [endpoint, args] of [
 		["osWorkspaces/outputs/create", { workspaceId: "workspace" }],
 		["osWorkspaces/outputs/revise", { outputId: "output" }],
@@ -132,7 +134,7 @@ it("limits Outputs to a workspace linked to a project held by this session", asy
 			}),
 		).toBe(false);
 	}
-	sqlite.exec("UPDATE os_workspace_projects SET project_id='other'");
+	await engine.exec("UPDATE os_workspace_projects SET project_id='other'");
 	expect(
 		await resolveAgentLifecycleAuthorization(db, {
 			...identity,
@@ -152,7 +154,7 @@ it("limits Outputs to a workspace linked to a project held by this session", asy
 it.each(["historical", "archived", "foreign", "missing"])(
 	"refuses revision authority for %s output",
 	async (outputId) => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		expect(
 			await resolveAgentLifecycleAuthorization(db, {
 				...identity,

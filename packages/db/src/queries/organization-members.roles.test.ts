@@ -1,27 +1,24 @@
-import { DatabaseSync } from "node:sqlite";
+import { coreTable } from "../core-store/client";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { eq } from "drizzle-orm";
-import { afterEach, describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
+import { onTestFinished, describe, expect, it } from "vite-plus/test";
+
 import { organizationMembers } from "../schema/organization-members";
 import { organizations } from "../schema/organizations";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
 import { countActiveBuilderSeats } from "./member-seats";
 import { getMemberById } from "./member-reads";
 import { updateMemberRole } from "./organization-members";
 
 const ORG = "org-roles";
-let sqlite: DatabaseSync;
 
 async function setup() {
-	sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(schemaDdl(organizations, organizationMembers));
-	const db = createDbClient(createD1Facade(sqlite));
-	await db.insert(organizations).values([
+	const { db, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await db.insert(coreTable(db, organizations)).values([
 		{ id: ORG, name: "Role test", slug: "role-test" },
 		{ id: "other-org", name: "Other organization", slug: "other-organization" },
 	]);
-	await db.insert(organizationMembers).values(
+	await db.insert(coreTable(db, organizationMembers)).values(
 		["first", "second"].map((id) => ({
 			id,
 			organizationId: ORG,
@@ -34,8 +31,6 @@ async function setup() {
 	return db;
 }
 
-afterEach(() => sqlite?.close());
-
 it("counts active human builders in the selected organization", async () => {
 	const db = await setup();
 	const memberships = [
@@ -47,7 +42,7 @@ it("counts active human builders in the selected organization", async () => {
 		{ id: "agent", role: "member", kind: "external_agent" },
 		{ id: "other-owner", role: "owner", organizationId: "other-org" },
 	] as const;
-	await db.insert(organizationMembers).values(
+	await db.insert(coreTable(db, organizationMembers)).values(
 		memberships.map((membership) => ({
 			organizationId: ORG,
 			email: `${membership.id}@example.com`,
@@ -76,10 +71,10 @@ describe("updateMemberRole", () => {
 	it("does not count inactive or foreign owners and preserves ordinary role changes", async () => {
 		const db = await setup();
 		await db
-			.update(organizationMembers)
+			.update(coreTable(db, organizationMembers))
 			.set({ status: "deactivated" })
 			.where(eq(organizationMembers.id, "second"));
-		await db.insert(organizationMembers).values({
+		await db.insert(coreTable(db, organizationMembers)).values({
 			id: "foreign-owner",
 			organizationId: "other-org",
 			descopeUserId: "foreign-owner",
@@ -97,7 +92,7 @@ describe("updateMemberRole", () => {
 		expect((await updateMemberRole(db, ORG, "first", "owner"))?.role).toBe(
 			"owner",
 		);
-		await db.insert(organizationMembers).values({
+		await db.insert(coreTable(db, organizationMembers)).values({
 			id: "member",
 			organizationId: ORG,
 			descopeUserId: "member",

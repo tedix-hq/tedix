@@ -1,13 +1,5 @@
-import { DatabaseSync } from "node:sqlite";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { createDbQueryClient } from "../query-client";
-import {
-	mcpConsentGrants,
-	mcpConsentSelections,
-	mcpInboundClientAttempts,
-} from "../schema/mcp-consent";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
 import { listMcpConsentGrantClientsForTenant } from "./mcp-consent/grants";
 import { replaceMcpConsentSelection } from "./mcp-consent/selections";
 import {
@@ -15,13 +7,13 @@ import {
 	recordMcpInboundClientAttempt,
 } from "./mcp-inbound-client-attempts";
 
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec(schemaDdl(mcpConsentSelections));
-	sqlite.exec(schemaDdl(mcpConsentGrants));
-	sqlite.exec(schemaDdl(mcpInboundClientAttempts));
-	return { sqlite, db: createDbQueryClient(createD1Facade(sqlite)) };
+async function fixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(
+		"INSERT INTO organizations (id, name, slug) VALUES ('org-a', 'A', 'a'), ('org-b', 'B', 'b')",
+	);
+	return { db };
 }
 
 const base = {
@@ -39,7 +31,7 @@ const base = {
 
 describe("inbound client attempts", () => {
 	it("lists only the asked organization", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		await recordMcpInboundClientAttempt(db, base);
 		await recordMcpInboundClientAttempt(db, {
 			...base,
@@ -52,7 +44,7 @@ describe("inbound client attempts", () => {
 
 describe("Connect grants per tenant", () => {
 	it("groups active grants selecting the tenant and ignores other tenants", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		const grant = {
 			mcpServerId: "server-1",
 			clientId: "client-1",

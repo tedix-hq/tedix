@@ -1,23 +1,17 @@
-/**
- * Regression cover for the multi-write provisioning paths.
- *
- * These ran through `db.transaction()`, which Drizzle's D1 driver implements by
- * emitting a literal `begin`. Real D1 rejects that with Cloudflare error 7500,
- * so `createOrganization` threw on every call — including Descope just-in-time
- * tenant sync — while passing under permissive in-memory test doubles. The
- * facade here fails on explicit transaction control exactly like production,
- * so a reintroduced `db.transaction()` fails this file instead of the next
- * tenant signup.
- */
-
+import { createMigratedPostgres } from "../test/test-postgres";
+import { coreTable } from "../core-store/client";
 import { DatabaseSync } from "node:sqlite";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import {
+	beforeEach,
+	describe,
+	expect,
+	it,
+	onTestFinished,
+} from "vite-plus/test";
 import { createDbClient } from "../client";
 import { billingAccounts, billingPlanVersions } from "../schema/billing";
 import { organizations } from "../schema/organizations";
-import { organizationMembers } from "../schema/organization-members";
 import { principalIdentities } from "../schema/principal-identities";
-import { users } from "../schema/users";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
 import { createOrganization } from "./organizations/records";
@@ -25,24 +19,20 @@ import { ensureOrgAndMember } from "./organization-sync";
 
 const NOW = "2026-07-29T00:00:00.000Z";
 
-function setup() {
+function d1Fixture() {
 	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(
-		schemaDdl(
-			billingPlanVersions,
-			organizations,
-			billingAccounts,
-			users,
-			organizationMembers,
-			principalIdentities,
-		),
-	);
-	const db = createDbClient(createD1Facade(sqlite));
-	return { db, sqlite };
+	onTestFinished(() => sqlite.close());
+	return createDbClient(createD1Facade(sqlite));
 }
 
-async function seedStarterPlan(db: ReturnType<typeof setup>["db"]) {
-	await db.insert(billingPlanVersions).values({
+async function setup() {
+	const result = await createMigratedPostgres();
+	onTestFinished(result.close);
+	return result;
+}
+
+async function seedStarterPlan(db: Awaited<ReturnType<typeof setup>>["db"]) {
+	await db.insert(coreTable(db, billingPlanVersions)).values({
 		id: "plan-starter-1",
 		planKey: "starter",
 		version: 1,
@@ -61,36 +51,47 @@ async function seedStarterPlan(db: ReturnType<typeof setup>["db"]) {
 }
 
 describe("createOrganization", () => {
-	let context: ReturnType<typeof setup>;
+	let context: Awaited<ReturnType<typeof setup>>;
 
 	beforeEach(async () => {
-		context = setup();
+		context = await setup();
 		await seedStarterPlan(context.db);
 	});
 
-	it("provisions the organization and its billing account without a transaction", async () => {
-		const org = await createOrganization(
-			context.db,
-			{
-				name: "Acme",
-				slug: "Acme",
-				descopeTenantId: "T-acme",
-			},
-			{ settlementMode: "managed" },
-		);
-
-		expect(org.slug).toBe("acme");
-
-		const accounts = await context.db.select().from(billingAccounts);
-		expect(accounts).toHaveLength(1);
-		expect(accounts[0]?.organizationId).toBe(org.id);
-		expect(accounts[0]?.planVersionId).toBe("plan-starter-1");
-		expect(accounts[0]?.status).toBe("trial");
-		expect(accounts[0]?.billingMode).toBe("trial");
+	it("provisions the same organization and billing defaults on both engines", async () => {
+		const sqlite = new DatabaseSync(":memory:");
+		onTestFinished(() => sqlite.close());
+		sqlite.exec(schemaDdl(billingPlanVersions, organizations, billingAccounts));
+		const d1 = createDbClient(createD1Facade(sqlite));
+		await seedStarterPlan(d1);
+		const provision = async (db: typeof context.db) => {
+			const org = await createOrganization(
+				db,
+				{ name: "Acme", slug: "Acme", descopeTenantId: "T-acme" },
+				{ settlementMode: "managed" },
+			);
+			const accounts = await db.select().from(coreTable(db, billingAccounts));
+			expect(accounts).toHaveLength(1);
+			expect(accounts[0]?.organizationId).toBe(org.id);
+			return {
+				slug: org.slug,
+				plan: accounts[0]?.planVersionId,
+				status: accounts[0]?.status,
+				mode: accounts[0]?.billingMode,
+			};
+		};
+		const postgres = await provision(context.db);
+		expect(postgres).toEqual({
+			slug: "acme",
+			plan: "plan-starter-1",
+			status: "trial",
+			mode: "trial",
+		});
+		expect(await provision(d1)).toEqual(postgres);
 	});
 
 	it("leaves no organization behind when the plan is missing", async () => {
-		context.sqlite.exec("DELETE FROM billing_plan_versions");
+		await context.engine.exec("DELETE FROM billing_plan_versions");
 
 		await expect(
 			createOrganization(
@@ -104,7 +105,9 @@ describe("createOrganization", () => {
 			),
 		).rejects.toThrow(/Active billing plan not found/);
 
-		const rows = await context.db.select().from(organizations);
+		const rows = await context.db
+			.select()
+			.from(coreTable(context.db, organizations));
 		expect(rows).toHaveLength(0);
 	});
 
@@ -113,38 +116,32 @@ describe("createOrganization", () => {
 		// facade has drifted permissive and the regression it protects against
 		// can reach production again.
 		await expect(
-			context.db.transaction(async (tx) => {
-				await tx.select().from(organizations);
+			d1Fixture().transaction(async () => {
+				throw new Error("D1 did not reject BEGIN");
 			}),
 		).rejects.toThrow(/Failed query: begin/);
 	});
 
 	it("rolls the organization back when the billing write fails", async () => {
-		// A duplicate billing account for the same org id is the failure the batch
-		// has to be atomic about: D1 wraps a batch in an implicit transaction, so
-		// the organization insert in the same batch must not survive.
-		await context.db.insert(organizations).values({
-			id: "org-existing",
-			name: "Existing",
-			slug: "existing",
-			createdAt: NOW,
-			updatedAt: NOW,
-		});
-
+		await context.engine.exec(`
+   CREATE FUNCTION reject_billing_account() RETURNS trigger LANGUAGE plpgsql AS $body$
+   BEGIN RAISE EXCEPTION 'billing unavailable'; END; $body$;
+   CREATE TRIGGER reject_billing_account BEFORE INSERT ON billing_accounts
+   FOR EACH ROW EXECUTE FUNCTION reject_billing_account();
+  `);
 		await expect(
 			createOrganization(
 				context.db,
-				{
-					name: "Duplicate",
-					slug: "existing",
-					descopeTenantId: "T-dupe",
-				},
+				{ name: "Acme", slug: "acme", descopeTenantId: "T-acme" },
 				{ settlementMode: "managed" },
 			),
-		).rejects.toThrow();
-
-		const rows = await context.db.select().from(organizations);
-		expect(rows.map((row) => row.slug)).toEqual(["existing"]);
+		).rejects.toThrow("billing unavailable");
+		expect(
+			await context.db.select().from(coreTable(context.db, organizations)),
+		).toEqual([]);
+		expect(
+			await context.db.select().from(coreTable(context.db, billingAccounts)),
+		).toEqual([]);
 	});
 
 	it("provisions disabled installations with an active internal backing row", async () => {
@@ -162,7 +159,9 @@ describe("createOrganization", () => {
 				],
 			},
 		);
-		const [account] = await context.db.select().from(billingAccounts);
+		const [account] = await context.db
+			.select()
+			.from(coreTable(context.db, billingAccounts));
 		expect(account).toMatchObject({
 			organizationId: org.id,
 			status: "active",

@@ -1,9 +1,10 @@
+import { coreTable } from "../core-store/client";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { eq } from "drizzle-orm";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../client";
+import { onTestFinished, describe, expect, it } from "vite-plus/test";
+import type { DbClient } from "../client";
+import { tediObjectives } from "../schema/tedi-objectives";
 import { workItems } from "../schema/work-items";
-import { createD1Facade } from "../test/d1-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
 import {
 	createPurposeCharterRevision,
 	listPurposeCharterRevisions,
@@ -12,10 +13,14 @@ import { getOrganizationOwnerBrief } from "./organization-purpose/owner-brief";
 import { createObjective } from "./tedi-objectives";
 import { createWorkItem } from "./work-items/work-item-create";
 
-function fixture(): DbClient {
-	return createDbClient(
-		createD1Facade(createMigratedSqlite({ foreignKeys: false })),
+async function fixture() {
+	const { db, close, engine } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(
+		`INSERT INTO organizations (id, name, slug) VALUES ('org-1', 'Example', 'example');
+ INSERT INTO tedis (id, organization_id, name, slug) VALUES ('tedi-1', 'org-1', 'Example', 'example');`,
 	);
+	return db;
 }
 
 const ORG = "org-1";
@@ -40,8 +45,17 @@ async function charter(db: DbClient, id: string, purpose: string) {
 
 describe("organization purpose", () => {
 	it("surfaces marketing results without turning weak outcomes into owner blockers", async () => {
-		const db = fixture();
-		await db.insert(workItems).values([
+		const db = await fixture();
+		await db.insert(coreTable(db, tediObjectives)).values({
+			id: "objective-marketing",
+			orgId: ORG,
+			title: "Marketing",
+			accountableOwnerType: "user",
+			accountableOwnerId: "owner",
+			createdAt: NOW,
+			updatedAt: NOW,
+		});
+		await db.insert(coreTable(db, workItems)).values([
 			{
 				id: "evaluation-zero",
 				orgId: ORG,
@@ -137,8 +151,8 @@ describe("organization purpose", () => {
 	});
 
 	it("counts an exception at the exact expiry boundary only as expired", async () => {
-		const db = fixture();
-		await db.insert(workItems).values({
+		const db = await fixture();
+		await db.insert(coreTable(db, workItems)).values({
 			id: "expiry-boundary",
 			orgId: ORG,
 			admissionSpecRevision: "r1",
@@ -147,13 +161,14 @@ describe("organization purpose", () => {
 			workClass: "incident",
 			purposeExceptionExpiresAt: NOW,
 			createdAt: "2026-07-19T07:00:00.000Z",
+			updatedAt: NOW,
 		});
 		const brief = await getOrganizationOwnerBrief(db, { orgId: ORG, now: NOW });
 		expect(brief.drift.activeOperationalExceptionCount).toBe(0);
 		expect(brief.drift.expiredOperationalExceptionCount).toBe(1);
 	});
 	it("preserves revision history and leaves one active charter", async () => {
-		const db = fixture();
+		const db = await fixture();
 		await charter(
 			db,
 			"charter-1",
@@ -177,7 +192,7 @@ describe("organization purpose", () => {
 	});
 
 	it("backfills legacy objectives, links new objectives, and returns a bounded owner brief", async () => {
-		const db = fixture();
+		const db = await fixture();
 		const legacyObjective = await createObjective(db, {
 			id: "objective-legacy",
 			tediId: "tedi-1",
@@ -250,19 +265,19 @@ describe("organization purpose", () => {
 			createdAt: NOW,
 		});
 		await db
-			.update(workItems)
+			.update(coreTable(db, workItems))
 			.set({ disposition: "accepted", acceptedAt: NOW, updatedAt: NOW })
 			.where(eq(workItems.id, "review-1"));
 		await db
-			.update(workItems)
+			.update(coreTable(db, workItems))
 			.set({ disposition: "accepted", acceptedAt: NOW, updatedAt: NOW })
 			.where(eq(workItems.id, "review-noise"));
 		await db
-			.update(workItems)
+			.update(coreTable(db, workItems))
 			.set({ disposition: "accepted", acceptedAt: NOW, updatedAt: NOW })
 			.where(eq(workItems.id, "blocked-1"));
 		await db
-			.update(workItems)
+			.update(coreTable(db, workItems))
 			.set({ disposition: "completed", updatedAt: NOW, completedAt: NOW })
 			.where(eq(workItems.id, "done-1"));
 

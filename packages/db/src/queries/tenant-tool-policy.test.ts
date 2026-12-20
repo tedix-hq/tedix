@@ -1,15 +1,11 @@
-import { DatabaseSync } from "node:sqlite";
+import { coreTable } from "../core-store/client";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { eq } from "drizzle-orm";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { createDbQueryClient } from "../query-client";
 import {
 	type NewTenantToolPolicyRow,
 	tenantToolPolicies,
-	tenantToolPolicyMountRevisions,
-	tenantToolPolicyPreparations,
 } from "../schema/tenant-tool-policy";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
 import {
 	findTenantToolPolicyCandidatesBySource,
 	findTenantToolPolicyRevisions,
@@ -67,37 +63,38 @@ function policy(id: string, overrides: Partial<NewTenantToolPolicyRow> = {}) {
 	} satisfies NewTenantToolPolicyRow;
 }
 
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:", {
-		enableForeignKeyConstraints: false,
-	});
-	onTestFinished(() => sqlite.close());
-	sqlite.exec(
-		schemaDdl(
-			tenantToolPolicies,
-			tenantToolPolicyMountRevisions,
-			tenantToolPolicyPreparations,
-		),
-	);
-	return { db: createDbQueryClient(createD1Facade(sqlite)), sqlite };
+async function fixture() {
+	const { db, close, engine } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+ INSERT INTO organizations (id,name,slug) VALUES ('org','Example','example');
+ INSERT INTO apps (id,organization_id,name,slug) VALUES ('source','org','Source','source'), ('new-source','org','New source','new-source');
+ INSERT INTO app_tools (id,app_id,tool_type_id,tool_id,title) VALUES ('tool','source','mcp','write','Write'), ('new-tool','new-source','mcp','write','Write');
+ `);
+	return { db, engine };
 }
 
 describe("tenant tool policy persistence", () => {
 	it("rolls back the policy if its durable fence cannot be written", async () => {
-		const { db, sqlite } = fixture();
-		sqlite.exec(
-			"CREATE TRIGGER reject_fence BEFORE INSERT ON tenant_tool_policy_mount_revisions BEGIN SELECT RAISE(ABORT, 'fence failed'); END",
-		);
+		const { db, engine } = await fixture();
+		await engine.exec(`
+			CREATE FUNCTION reject_fence() RETURNS trigger LANGUAGE plpgsql AS $$
+			BEGIN RAISE EXCEPTION 'fence failed'; END; $$;
+			CREATE TRIGGER reject_fence BEFORE INSERT ON tenant_tool_policy_mount_revisions
+			FOR EACH ROW EXECUTE FUNCTION reject_fence();
+		`);
 		await expect(
 			replaceTenantToolPolicy(db, policy("new"), null),
-		).rejects.toThrow();
+		).rejects.toThrow("fence failed");
 		expect(
-			await db.select({ id: tenantToolPolicies.id }).from(tenantToolPolicies),
+			await db
+				.select({ id: tenantToolPolicies.id })
+				.from(coreTable(db, tenantToolPolicies)),
 		).toEqual([]);
 	});
 
 	it("keeps separate subject fences and never revives a superseded policy", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		const profileKey = tenantPolicySubjectKey(profile)!;
 		const machineKey = tenantPolicySubjectKey(machine)!;
 		await replaceTenantToolPolicy(db, policy("old"), null);
@@ -136,7 +133,7 @@ describe("tenant tool policy persistence", () => {
 		).toEqual([]);
 
 		await db
-			.delete(tenantToolPolicies)
+			.delete(coreTable(db, tenantToolPolicies))
 			.where(eq(tenantToolPolicies.id, "latest"));
 		expect(await findTenantToolPolicyRevisions(db, profileScope)).toEqual([]);
 		const fences = await findTenantToolPolicySubjectFences(db, mount);
@@ -158,7 +155,7 @@ describe("tenant tool policy persistence", () => {
 	});
 
 	it("consumes a reviewed preparation only once with its original binding before expiry", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		const receipt = {
 			id: "receipt",
 			organizationId: mount.organizationId,
@@ -191,7 +188,7 @@ describe("tenant tool policy persistence", () => {
 	});
 
 	it("returns current source candidates across mounts, filtered by tenant, root and subject", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		await replaceTenantToolPolicy(db, policy("old"), null);
 		await replaceTenantToolPolicy(
 			db,
@@ -247,10 +244,10 @@ describe("tenant tool policy persistence", () => {
 	});
 
 	it("keeps tenant, source and mount fences after a policy is deleted", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		await replaceTenantToolPolicy(db, policy("deleted"), null);
 		await db
-			.delete(tenantToolPolicies)
+			.delete(coreTable(db, tenantToolPolicies))
 			.where(eq(tenantToolPolicies.id, "deleted"));
 
 		const scope = { ...mount, ...source };
@@ -291,7 +288,7 @@ describe("tenant tool policy persistence", () => {
 	});
 
 	it("rejects stale edits and only regrants the explicitly identified revoked revision", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		await replaceTenantToolPolicy(db, policy("first"), null);
 		await replaceTenantToolPolicy(
 			db,
@@ -328,16 +325,16 @@ describe("tenant tool policy persistence", () => {
 		expect(
 			await db
 				.select({ revokedAt: tenantToolPolicies.revokedAt })
-				.from(tenantToolPolicies)
+				.from(coreTable(db, tenantToolPolicies))
 				.where(eq(tenantToolPolicies.id, "second")),
 		).toEqual([{ revokedAt }]);
 	});
 
 	it("recovers a deleted latest revision only with an explicit matching fence", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		await replaceTenantToolPolicy(db, policy("deleted"), null);
 		await db
-			.delete(tenantToolPolicies)
+			.delete(coreTable(db, tenantToolPolicies))
 			.where(eq(tenantToolPolicies.id, "deleted"));
 		expect(
 			await listDeletedTenantPolicyFences(db, mount.organizationId),

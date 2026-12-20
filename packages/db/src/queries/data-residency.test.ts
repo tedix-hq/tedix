@@ -1,11 +1,4 @@
-import { createPGliteFacade } from "../test/pglite-facade";
-import { pgTableDdl } from "../test/pg-schema-ddl";
-import {
-	organizationResidencyPolicies as pgPolicies,
-	residencyProviderVersions as pgProviders,
-	residencyExecutionReceipts as pgReceipts,
-	auditEvents as pgAudit,
-} from "../schema-pg/core";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { it, expect, vi } from "vite-plus/test";
@@ -181,14 +174,12 @@ it("preserves the original D1 execution evidence across receipt replays", async 
 });
 
 it("preserves policy isolation, atomic audit, catalog JSON and receipt replay on Postgres", async () => {
-	const pg = await createPGliteFacade();
+	const pg = await createMigratedPostgres();
 	try {
 		const { db, engine } = pg;
 		await engine.exec(
-			"CREATE TABLE organizations(id TEXT PRIMARY KEY); INSERT INTO organizations VALUES ('org_lark'),('org_elm')",
+			"INSERT INTO organizations (id, name, slug) VALUES ('org_lark','Lark','lark'),('org_elm','Elm','elm')",
 		);
-		for (const table of [pgPolicies, pgProviders, pgReceipts, pgAudit])
-			for (const ddl of pgTableDdl(table)) await engine.exec(ddl);
 		await setOrganizationResidencyPolicy(db, policyUpdate);
 		expect(await getOrganizationResidencyPolicy(db, "org_elm")).toBeNull();
 		await expect(

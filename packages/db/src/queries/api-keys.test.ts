@@ -1,9 +1,6 @@
-import { DatabaseSync } from "node:sqlite";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
 import { apiKeys } from "../schema/api-keys";
-import { createD1Facade } from "../test/d1-facade";
-import { tableDdl } from "../test/schema-ddl";
 import { createApiKey, revokeApiKey, rotateApiKey } from "./api-keys/lifecycle";
 import {
 	getApiKeyByHash,
@@ -12,15 +9,17 @@ import {
 } from "./api-keys/reads";
 
 const ORG = "00000000-0000-4000-8000-000000000001";
-let sqlite: DatabaseSync;
-let db: ReturnType<typeof createDbClient>;
-beforeEach(() => {
-	sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(tableDdl(apiKeys).join(";"));
-	db = createDbClient(createD1Facade(sqlite));
+let fixture: Awaited<ReturnType<typeof createMigratedPostgres>>;
+let db: typeof fixture.db;
+beforeEach(async () => {
+	fixture = await createMigratedPostgres();
+	db = fixture.db;
+	await fixture.engine.query(
+		"INSERT INTO organizations (id, name, slug) VALUES ($1, $2, $3)",
+		[ORG, "Example", "example"],
+	);
 });
-afterEach(() => sqlite.close());
+afterEach(() => fixture?.close());
 
 describe("API key purpose", () => {
 	it("retains general defaults and the existing rotation grace", async () => {
