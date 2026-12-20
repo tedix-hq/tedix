@@ -34,7 +34,7 @@ import {
 	m2mBinding,
 	principalCreatePayload,
 } from "./external-agent-principal-payloads";
-import { OWNER_HOST_PRINCIPAL_KEY_PREFIX } from "./owner-host-sessions";
+import { OWNER_HOST_PRINCIPAL_KEY_PREFIX } from "./owner-host-principal";
 import { verifiedActiveUserMembership } from "./work-items-user-membership";
 
 export const createPrincipal = authed.createPrincipal.handler(
