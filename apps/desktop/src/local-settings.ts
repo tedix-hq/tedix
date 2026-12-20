@@ -5,15 +5,16 @@
  * under Advanced. Escape or Close returns to the window that was open.
  */
 import type { PanelApi, PanelState } from "./api";
+import { icon } from "./icons";
 import { button, type Child, el, onButtonsChange } from "./ui-dom";
 
 declare const tedixShell: PanelApi;
 
 const SECTIONS = [
-	["general", "General"],
-	["this-mac", "Tedix on this Mac"],
-	["account", "Account"],
-	["advanced", "Advanced"],
+	["general", "General", "window"],
+	["this-mac", "This Mac", "laptop"],
+	["account", "Account", "person"],
+	["advanced", "Advanced", "terminal"],
 ] as const;
 type SectionId = (typeof SECTIONS)[number][0];
 
@@ -85,7 +86,7 @@ function settingsFor(now: PanelState): Setting[] {
 	const account = (title: string, path: string, note: string): Setting => ({
 		section: "account",
 		title,
-		note: signedIn ? note : "Sign in to Tedix Cloud to change this.",
+		note,
 		control: [
 			button("Open", "plain", () => tedixShell.openOs(path), !signedIn, {
 				key: `open ${path}`,
@@ -190,7 +191,7 @@ function settingsFor(now: PanelState): Setting[] {
 					"Signed in"
 				: setup.app.waiting
 					? "Finish signing in in your browser."
-					: "Not signed in. Your team, providers and routing live here.",
+					: "Sign in to manage your profile, agents and team settings.",
 			control: signedIn
 				? []
 				: [
@@ -291,9 +292,10 @@ function row({ title, note, control }: Setting): HTMLElement {
 	);
 }
 
-nav.append(search);
-const sections = SECTIONS.map(([id, label]) => {
-	const item = el("button", "", label);
+search.setAttribute("aria-keyshortcuts", "/");
+nav.append(el("div", "find", icon("search", 16), search, el("kbd", "", "/")));
+const sections = SECTIONS.map(([id, label, glyph]) => {
+	const item = el("button", "", icon(glyph, 17), label);
 	item.type = "button";
 	item.onclick = () => {
 		search.value = "";
@@ -359,6 +361,18 @@ function draw(): void {
 
 search.oninput = draw;
 document.addEventListener("keydown", (event) => {
+	if (
+		event.key === "/" &&
+		event.target !== search &&
+		!event.metaKey &&
+		!event.ctrlKey &&
+		!event.altKey
+	) {
+		event.preventDefault();
+		search.focus();
+		search.select();
+		return;
+	}
 	if (event.key !== "Escape") return;
 	event.preventDefault();
 	close();

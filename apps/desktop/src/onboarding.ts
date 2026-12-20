@@ -54,11 +54,12 @@ function screenFor(id: StepId, now: PanelState): Screen {
 				),
 			);
 		const signIn = {
+			icon: app.state === "in" ? ("plug" as const) : ("person" as const),
 			title: app.state === "in" ? "Connect apps" : "Sign in to your team",
 			sub:
 				app.state === "in"
-					? "Choose which apps to use with Tedix Cloud."
-					: "Use Tedix Cloud with your organization. You’ll need an invitation.",
+					? "Choose the apps you want to use with your team."
+					: "Open your team’s workspace with an invitation.",
 			click: () => {
 				go(app.state === "in" ? "tools" : "mac");
 				if (app.state !== "in") void act("app-sign-in");
@@ -66,11 +67,7 @@ function screenFor(id: StepId, now: PanelState): Screen {
 		};
 		if (now.app.localWorkspace)
 			lines.unshift(
-				el(
-					"p",
-					"",
-					"Keep tasks, files and results in one place, for you and the AI agents you choose.",
-				),
+				el("p", "", "Manage tasks and files on your own or with your team."),
 			);
 		return {
 			headline: "Welcome to Tedix",
@@ -80,8 +77,9 @@ function screenFor(id: StepId, now: PanelState): Screen {
 				choices: now.app.localWorkspace
 					? [
 							{
+								icon: "folder",
 								title: "Try on this Mac",
-								sub: "Choose a folder and add a first task for yourself. No account or AI needed.",
+								sub: "Choose a folder. No account or AI needed.",
 								click: () => void tedixShell.action("start-local-workspace"),
 							},
 							signIn,
@@ -181,8 +179,10 @@ function draw(): void {
 							const node = el(
 								"button",
 								"choice",
+								icon(choice.icon, 22),
 								el("span", "title", choice.title),
 								el("span", "sub", choice.sub),
+								icon("arrow", 18),
 							);
 							node.type = "button";
 							node.dataset.key = `choice:${index}`;

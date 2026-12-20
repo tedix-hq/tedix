@@ -97,6 +97,7 @@ export function row(view: {
 
 /** One of the big choices on the first screen. */
 interface Choice {
+	icon: IconName;
 	title: string;
 	sub: string;
 	click: () => void;
