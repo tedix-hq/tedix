@@ -17,7 +17,8 @@ import { getTediById } from "@tedix/db/queries/tedi-reads";
 import { auditActor, emitAuditEvent } from "../audit-helpers";
 import { withAuthorization } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
-import { withAuth, withServiceAuth } from "../orpc-forwarded-identity";
+import { withAuth } from "../orpc-forwarded-identity";
+import { withServiceAuth } from "../service-auth";
 import { actorLabel, requireTediEmailAccess } from "./tedi-email-access";
 
 const os = implement(tediEmailContract).$context<BaseContext>();

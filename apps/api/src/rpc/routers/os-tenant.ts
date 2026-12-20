@@ -11,7 +11,7 @@ import {
 import { isOrganizationOffboarding } from "@tedix/db/queries/organizations/policy";
 import { PersonalAgentDiscoveryConfigSchema } from "@tedix/api-contract/schemas/organization-discovery";
 import { type BaseContext } from "../orpc";
-import { withServiceAuth } from "../orpc-forwarded-identity";
+import { withServiceAuth } from "../service-auth";
 import { verifySignedOutPersonalAgentSession } from "../../services/personal-agent-session";
 import { personalAgentInterfaces } from "../../services/personal-agent-interfaces";
 import { personalAgentConversation } from "../../services/personal-agent-conversation";

@@ -12,7 +12,7 @@ import {
 	hasTedisReadAuthorization,
 	withAuthorization,
 } from "../orpc-authorization";
-import { withServiceAuth } from "../orpc-forwarded-identity";
+import { withServiceAuth } from "../service-auth";
 import { authenticatedOs, eventsOs } from "./mcp-event-authorization";
 
 /**

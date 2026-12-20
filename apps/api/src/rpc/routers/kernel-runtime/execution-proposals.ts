@@ -1,6 +1,6 @@
 import { AUTHZ } from "../../orpc-authorization";
 import { ErrorCodes, createError } from "../../orpc";
-import { withServiceAuth } from "../../orpc-forwarded-identity";
+import { withServiceAuth } from "../../service-auth";
 import { REPO_COMMIT_WRITE_KIND } from "@tedix/api-contract/schemas/repo-commit-write";
 import { resolveOrganizationId } from "../kernel/runtime-shared";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";

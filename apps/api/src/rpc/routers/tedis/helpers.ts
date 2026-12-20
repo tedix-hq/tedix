@@ -17,7 +17,8 @@ import {
 import { slugify } from "../../../utils/app";
 import { AUTHZ, withAuthorization } from "../../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../../orpc";
-import { withAuth, withServiceAuth } from "../../orpc-forwarded-identity";
+import { withAuth } from "../../orpc-forwarded-identity";
+import { withServiceAuth } from "../../service-auth";
 import {
 	requireTediAccess as requireTediAccessUnderPolicy,
 	type TediAccessPolicy,

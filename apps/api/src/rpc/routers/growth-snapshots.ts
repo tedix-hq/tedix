@@ -17,7 +17,8 @@ import {
 } from "@tedix/db/queries/growth-snapshots";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext } from "../orpc";
-import { withAuth, withServiceAuth } from "../orpc-forwarded-identity";
+import { withAuth } from "../orpc-forwarded-identity";
+import { withServiceAuth } from "../service-auth";
 import { requireTediAccess, type TediAccessPolicy } from "../tedi-access";
 
 // =============================================================================

@@ -12,7 +12,7 @@ import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { isSameBrowserTakeover } from "../../services/browser-takeover";
 import { disposableCleanupApprover } from "../../services/disposable-cleanup-approval";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
-import { withServiceAuth } from "../orpc-forwarded-identity";
+import { withServiceAuth } from "../service-auth";
 import { signalApprovalWorkflow } from "./kernel/write-approval-settlement";
 import { normalizeApprovalRequest } from "./tedi-approval-payload";
 import { isWorkPlatformApproval } from "./work-items/platform-approval";

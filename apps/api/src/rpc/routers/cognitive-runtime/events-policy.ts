@@ -1,6 +1,7 @@
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
-import { withAuth, withServiceAuth } from "../../orpc-forwarded-identity";
+import { withAuth } from "../../orpc-forwarded-identity";
+import { withServiceAuth } from "../../service-auth";
 import {
 	DEFAULT_COGNITIVE_RUNTIME_BACKEND,
 	buildTediRuntimeEvent,

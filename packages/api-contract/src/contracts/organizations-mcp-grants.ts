@@ -2,6 +2,7 @@ import "@orpc/openapi/extensions/route";
 import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
+import { baseErrors } from "../errors";
 import {
 	ListInboundClientInventoryInputSchema,
 	ListInboundClientInventoryResultSchema,
@@ -118,6 +119,7 @@ export const organizationMcpGrantProcedures = {
 		.output(HumanMcpConsentRevisionSchema),
 	/** Internal, service-bound recheck before every human MCP call. */
 	verifyMultiOrgMcpGrant: oc
+		.errors(baseErrors)
 		.route({ method: "POST" })
 		.route({
 			summary: "Verify a current human MCP OAuth grant",

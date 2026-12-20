@@ -34,7 +34,7 @@ import {
 } from "../../lib/human-mcp-consent";
 import { AUTHZ, withAuthorization } from "../orpc-authorization";
 import { CLIENT_ERROR_CODES, createError, ErrorCodes } from "../orpc";
-import { withServiceAuth } from "../orpc-forwarded-identity";
+import { withServiceAuth } from "../service-auth";
 import {
 	gatewayUrl,
 	requireAdminOrOwner,

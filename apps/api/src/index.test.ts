@@ -37,10 +37,6 @@ vi.mock("@tedix/db/queries/migration-inspection", () => ({
 	readAppliedPostgresMigrations: h.readAppliedPostgresMigrations,
 }));
 
-vi.mock("./http/mcp-grant-app", () => ({
-	default: { fetch: () => new Response("grant handler") },
-}));
-
 vi.mock("./http/mcp-session-auth-app", () => ({
 	default: {
 		fetch: (_request: Request, _env: CloudflareEnv, ctx: ExecutionContext) => {
@@ -471,13 +467,20 @@ describe("Postgres schema readiness", () => {
 	it.each([true, false])(
 		"bounds verifyMultiOrgMcpGrant's stalled schema cache and requires a current ledger (current=%s)",
 		async (current) => {
+			const ledgerFinished = vi.fn();
+			const loadGrantApp = vi.fn(() => ({
+				default: { fetch: () => new Response("grant handler") },
+			}));
+			vi.doMock("./http/mcp-grant-app", loadGrantApp);
 			const match = vi.fn(() => new Promise<Response>(() => {}));
 			vi.stubGlobal("caches", { default: { match, put: async () => {} } });
 			try {
 				const { gateway, background } = await freshPostgresWorker();
-				h.readAppliedPostgresMigrations.mockResolvedValueOnce(
-					current ? [...REQUIRED_CORE_MIGRATIONS] : [],
-				);
+				h.readAppliedPostgresMigrations.mockImplementationOnce(async () => {
+					await Promise.resolve();
+					ledgerFinished();
+					return current ? [...REQUIRED_CORE_MIGRATIONS] : [];
+				});
 				const response = await gateway.fetch(
 					new Request("https://api/rpc/organizations/verifyMultiOrgMcpGrant", {
 						method: "POST",
@@ -485,8 +488,11 @@ describe("Postgres schema readiness", () => {
 				);
 				expect(match).toHaveBeenCalledOnce();
 				expect(h.readAppliedPostgresMigrations).toHaveBeenCalledOnce();
-				if (current) expect(await response.text()).toBe("grant handler");
-				else {
+				if (current) {
+					expect(await response.text()).toBe("grant handler");
+					expect(loadGrantApp).toHaveBeenCalledAfter(ledgerFinished);
+				} else {
+					expect(loadGrantApp).not.toHaveBeenCalled();
 					expect(response.status).toBe(503);
 					expect(await response.json()).toMatchObject({
 						error: "schema_behind",
@@ -494,6 +500,7 @@ describe("Postgres schema readiness", () => {
 				}
 				await Promise.all(background);
 			} finally {
+				vi.doUnmock("./http/mcp-grant-app");
 				vi.unstubAllGlobals();
 			}
 		},

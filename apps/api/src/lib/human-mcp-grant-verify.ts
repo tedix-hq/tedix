@@ -20,7 +20,6 @@ import {
 	startGrantVerificationTiming,
 	verifyHumanMcpGrantStages,
 } from "./grant-verify-stages";
-import { releaseUnusedProviderConsent } from "./human-mcp-consent";
 import {
 	readGrantState,
 	sameCanonicalSet,
@@ -200,6 +199,8 @@ export async function releaseTokenConsent(
 				)
 			: undefined;
 		if (!consent) return false;
+		const { releaseUnusedProviderConsent } =
+			await import("./human-mcp-consent");
 		return await releaseUnusedProviderConsent(db, env, {
 			descopeUserId: input.descopeUserId,
 			appId: consent.appId,

@@ -65,7 +65,7 @@ const SETTINGS_ORGANIZATION_FILES = [
 	"organizations-sso",
 ];
 const ORGANIZATION_PROCEDURE_REFERENCE =
-	/\b(auditedApiKeysOs|authedOrganizationsOs|organizationsOs|organizationsContract|authed|os)\.(\w+)/g;
+	/\b(auditedApiKeysOs|authedOrganizationsOs|organizationsOs|organizationsContract|organizationMcpGrantProcedures|authed|os)\.(\w+)/g;
 
 function readRouterSource(file: string): string {
 	return readFileSync(new URL(`./routers/${file}.ts`, import.meta.url), "utf8");

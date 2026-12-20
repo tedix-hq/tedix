@@ -24,7 +24,8 @@ import {
 } from "../../services/provisional-outcome-promotion";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
-import { withAuth, withServiceAuth } from "../orpc-forwarded-identity";
+import { withAuth } from "../orpc-forwarded-identity";
+import { withServiceAuth } from "../service-auth";
 import { requireOrgId } from "../org-scope";
 import {
 	normalizeApprovalRequest,

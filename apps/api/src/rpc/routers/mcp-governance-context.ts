@@ -4,7 +4,8 @@ import { implement } from "@orpc/server";
 import { mcpGovernanceContract } from "@tedix/api-contract/contracts/mcp-governance";
 import type { BaseContext } from "../orpc";
 import { resolveServiceBindingOrganizationId } from "../forwarded-mcp-user";
-import { withAuth, withServiceAuth } from "../orpc-forwarded-identity";
+import { withAuth } from "../orpc-forwarded-identity";
+import { withServiceAuth } from "../service-auth";
 
 export const mcpGovernanceOs = implement(
 	mcpGovernanceContract,

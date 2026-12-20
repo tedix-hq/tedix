@@ -17,7 +17,8 @@ import { checkTurnCredits } from "../../services/turn-credit-check";
 import { withOrg } from "../org-scope";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext } from "../orpc";
-import { withAuth, withServiceAuth } from "../orpc-forwarded-identity";
+import { withAuth } from "../orpc-forwarded-identity";
+import { withServiceAuth } from "../service-auth";
 
 const os = implement(runtimeEntitlementsContract).$context<BaseContext>();
 

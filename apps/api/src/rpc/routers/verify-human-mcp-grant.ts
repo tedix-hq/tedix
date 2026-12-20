@@ -1,14 +1,14 @@
 import { implement } from "@orpc/server";
-import { organizationsContract } from "@tedix/api-contract/contracts/organizations";
+import { organizationMcpGrantProcedures } from "@tedix/api-contract/contracts/organizations-mcp-grants";
 import { createDbSession } from "@tedix/db/client";
 import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
 import { verifyHumanMcpGrant } from "../../lib/human-mcp-grant-verify";
 import type { BaseContext } from "../context";
-import { withServiceAuth } from "../orpc-forwarded-identity";
+import { withServiceAuth } from "../service-auth";
 
 /** Internal authorization read used only after the MCP edge validates OAuth. */
 export const verifyHumanMcpGrantContract = implement(
-	organizationsContract.verifyMultiOrgMcpGrant,
+	organizationMcpGrantProcedures.verifyMultiOrgMcpGrant,
 )
 	.$context<BaseContext>()
 	.use(withServiceAuth)

@@ -8,7 +8,7 @@ import { resolveActiveProviderInstallationForOutcome } from "@tedix/db/queries/p
 import { requireOrgId } from "../org-scope";
 import { createError, ErrorCodes } from "../orpc";
 import { AUTHZ } from "../orpc-authorization";
-import { withServiceAuth } from "../orpc-forwarded-identity";
+import { withServiceAuth } from "../service-auth";
 import { analyticsOs, authedAnalyticsOs } from "./analytics/implementer";
 
 export const getEmbeddedProviderActivityProcedure =

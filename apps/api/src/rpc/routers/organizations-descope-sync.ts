@@ -21,7 +21,7 @@ import {
 } from "../../lib/billing-settlement-mode";
 import { getDescopeManagement } from "../../lib/descope-management";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
-import { withServiceAuth } from "../orpc-forwarded-identity";
+import { withServiceAuth } from "../service-auth";
 import {
 	filterGrantableOverrides,
 	organizationsOs,

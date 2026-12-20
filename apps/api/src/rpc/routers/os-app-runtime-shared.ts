@@ -10,7 +10,8 @@ import {
 	loadAppRuntimeRevision,
 	loadAppRuntimeDraft,
 } from "../../services/os-app-runtime-code";
-import { withServiceAuth, withAuth } from "../orpc-forwarded-identity";
+import { withAuth } from "../orpc-forwarded-identity";
+import { withServiceAuth } from "../service-auth";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuthorization, hasRequiredScope } from "../orpc-authorization";
 import { queryDb, resolveCreator } from "./workspace-request-context";

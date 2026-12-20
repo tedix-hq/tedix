@@ -11,7 +11,8 @@ import { resolveFleetAuthorityDb } from "../../../lib/fleet-authority";
 import { recordVoiceProviderUsage } from "../../../lib/voice-provider-usage";
 import { AUTHZ, withAuthorization } from "../../orpc-authorization";
 import { withFleetAuthority } from "../../orpc";
-import { withAuth, withServiceAuth } from "../../orpc-forwarded-identity";
+import { withAuth } from "../../orpc-forwarded-identity";
+import { withServiceAuth } from "../../service-auth";
 import { os, requirePlatformBillingAuthority } from "./shared";
 
 export const recordVoiceProviderUsageContract = os.recordVoiceProviderUsage

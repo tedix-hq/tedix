@@ -12,7 +12,7 @@ import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { requireOrgId } from "../org-scope";
 import { createError, ErrorCodes } from "../orpc";
 import { AUTHZ } from "../orpc-authorization";
-import { withServiceAuth } from "../orpc-forwarded-identity";
+import { withServiceAuth } from "../service-auth";
 import { analyticsOs, authedAnalyticsOs } from "./analytics/implementer";
 
 export const trackEmbeddedWidgetLifecycleProcedure =

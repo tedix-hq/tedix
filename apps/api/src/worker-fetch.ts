@@ -23,11 +23,12 @@ export function isWorkAttemptHeartbeat(method: string, pathname: string) {
 const VERIFY_HUMAN_MCP_GRANT_PATH = "/rpc/organizations/verifyMultiOrgMcpGrant";
 const RESOLVE_SESSION_AUTH_PATH =
 	"/rpc/externalAgentIdentity/resolveSessionAuth";
+const loadMcpGrantApp = () => import("./http/mcp-grant-app");
 
 function mcpAppLoader(pathname: string) {
 	switch (pathname) {
 		case VERIFY_HUMAN_MCP_GRANT_PATH:
-			return () => import("./http/mcp-grant-app");
+			return loadMcpGrantApp;
 		case RESOLVE_SESSION_AUTH_PATH:
 			return () => import("./http/mcp-session-auth-app");
 		default:
@@ -99,7 +100,6 @@ export async function serveFetch(
 			{ status: issue ? 503 : 200, headers: { "Cache-Control": "no-store" } },
 		);
 	}
-	// Dispatch the schema cache read before evaluating the cold MCP app graph.
 	// The general app still starts loading alongside the store modules.
 	let loadRequestApp =
 		request.method === "POST" &&
@@ -125,11 +125,14 @@ export async function serveFetch(
 				env,
 				async () => {
 					// Inside the scope, the check shares the request's connection.
-					const [issue, { default: handlers }] = await Promise.all([
+					// Let the cold grant's cache timer and ledger I/O run before
+					// evaluating the grant graph on the same isolate.
+					const [issue, app] = await Promise.all([
 						postgresSchemaIssue(env, ctx),
-						loadRequestApp(),
+						loadRequestApp === loadMcpGrantApp ? undefined : loadRequestApp(),
 					]);
 					if (issue) return Response.json(issue, { status: 503 });
+					const { default: handlers } = app ?? (await loadRequestApp());
 					return handlers.fetch(request, env, tracked(ctx, trackCoreStoreWork));
 				},
 				(promise) => ctx.waitUntil(promise),

@@ -37,7 +37,8 @@ import {
 } from "../../lib/inbound-email-policy";
 import { AUTHZ, withAuthorization } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
-import { withAuth, withServiceAuth } from "../orpc-forwarded-identity";
+import { withAuth } from "../orpc-forwarded-identity";
+import { withServiceAuth } from "../service-auth";
 import { requireTediEmailAccess } from "./tedi-email-access";
 import {
 	createAddress,
