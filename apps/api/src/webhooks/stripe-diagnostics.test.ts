@@ -1,3 +1,4 @@
+import "@tedix/db/test/register-mocked-d1-client";
 import { Hono } from "hono";
 import type Stripe from "stripe";
 import {
