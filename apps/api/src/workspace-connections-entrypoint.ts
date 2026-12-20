@@ -1,5 +1,13 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import type { CoreChange } from "@tedix/db/core-store/work-change";
+import {
+	admitCmsAiSearch,
+	authorizeWorkspaceInference,
+	recordCmsAiSearchUsage,
+	recordGatewayUsage,
+	recordProviderKeyUsage,
+	releaseInferenceReservation,
+} from "./workspace-connections-rpc";
 
 /** Dedicated RPC capability for the workspace store; no public HTTP route. */
 export class WorkspaceConnectionsEntrypoint extends WorkerEntrypoint<CloudflareEnv> {
@@ -90,20 +98,7 @@ export class WorkspaceConnectionsEntrypoint extends WorkerEntrypoint<CloudflareE
 	): Promise<
 		import("@tedix/api-contract/schemas/runtime-entitlements").AuthorizeRuntimeInferenceResponse
 	> {
-		return this.withStore(async () => {
-			const [{ AuthorizeWorkspaceInferenceInputSchema }, { coreDb }] =
-				await Promise.all([
-					import("@tedix/api-contract/schemas/runtime-entitlements"),
-					import("@tedix/db/core-store/scope"),
-				]);
-			const { authorizeWorkspaceInference } =
-				await import("./services/workspace-inference-admission");
-			return authorizeWorkspaceInference({
-				db: coreDb(this.env),
-				env: this.env,
-				request: AuthorizeWorkspaceInferenceInputSchema.parse(input),
-			});
-		});
+		return this.withStore(() => authorizeWorkspaceInference(this.env, input));
 	}
 
 	/** Generate for an active CMS site through its organization's Providers. */
@@ -122,35 +117,14 @@ export class WorkspaceConnectionsEntrypoint extends WorkerEntrypoint<CloudflareE
 	async recordGatewayUsage(
 		input: import("@tedix/api-contract/schemas/runtime-entitlements").RecordGatewayUsageInput,
 	): Promise<{ recorded: boolean }> {
-		return this.withStore(async () => {
-			const { RecordGatewayUsageInputSchema } =
-				await import("@tedix/api-contract/schemas/runtime-entitlements");
-			const { recordGatewayUsage } = await import("./services/gateway-usage");
-			return recordGatewayUsage(
-				this.env,
-				RecordGatewayUsageInputSchema.parse(input),
-			);
-		});
+		return this.withStore(() => recordGatewayUsage(this.env, input));
 	}
 
 	/** Record the usage of a workspace chat call an own Workers AI key paid. */
 	async recordProviderKeyUsage(
 		input: import("@tedix/api-contract/schemas/runtime-entitlements").RecordProviderKeyUsageInput,
 	): Promise<{ recorded: boolean }> {
-		return this.withStore(async () => {
-			const [{ RecordProviderKeyUsageInputSchema }, { coreDb }] =
-				await Promise.all([
-					import("@tedix/api-contract/schemas/runtime-entitlements"),
-					import("@tedix/db/core-store/scope"),
-				]);
-			const { recordProviderKeyUsage } =
-				await import("./services/provider-key-usage");
-			return recordProviderKeyUsage({
-				db: coreDb(this.env),
-				env: this.env,
-				request: RecordProviderKeyUsageInputSchema.parse(input),
-			});
-		});
+		return this.withStore(() => recordProviderKeyUsage(this.env, input));
 	}
 
 	/**
@@ -163,88 +137,21 @@ export class WorkspaceConnectionsEntrypoint extends WorkerEntrypoint<CloudflareE
 	): Promise<
 		import("@tedix/api-contract/schemas/retrieval-admission").CmsAiSearchAdmission
 	> {
-		return this.withStore(async () => {
-			const [
-				{ CmsAiSearchAdmissionInputSchema },
-				{ coreDb },
-				{ getCmsSiteById },
-			] = await Promise.all([
-				import("@tedix/api-contract/schemas/retrieval-admission"),
-				import("@tedix/db/core-store/scope"),
-				import("@tedix/db/queries/cms-sites/records"),
-			]);
-			const request = CmsAiSearchAdmissionInputSchema.parse(input);
-			const site = await getCmsSiteById(coreDb(this.env), request.siteId);
-			if (!site?.organizationId)
-				throw new Error(
-					"AI Search needs the CMS site's organization. No model request was sent.",
-				);
-			const { admitRetrievalCall, retrievalTokenEstimate } =
-				await import("./services/retrieval-model-admission");
-			const { AI_SEARCH_EMBEDDING_MODEL } =
-				await import("@tedix/api-contract/schemas/retrieval-models");
-			const surface =
-				request.operation === "index"
-					? ("cms_ai_search_index" as const)
-					: ("cms_ai_search_query" as const);
-			const admission = await admitRetrievalCall(this.env, {
-				organizationId: site.organizationId,
-				surface,
-				model: AI_SEARCH_EMBEDDING_MODEL,
-				inputTokens: retrievalTokenEstimate(request.inputCharacters),
-				tedixAccountOnly: true,
-			});
-			return {
-				organizationId: admission.organizationId,
-				surface,
-				model: admission.model,
-				payer: "tedix",
-				executionId: admission.executionId,
-				billingReservationId: admission.billingReservationId,
-			};
-		});
+		return this.withStore(() => admitCmsAiSearch(this.env, input));
 	}
 
 	/** Record what an admitted CMS AI Search call used, or return its hold. */
 	async recordCmsAiSearchUsage(
 		input: import("@tedix/api-contract/schemas/retrieval-admission").RecordCmsAiSearchUsageInput,
 	): Promise<void> {
-		return this.withStore(async () => {
-			const [{ RecordCmsAiSearchUsageInputSchema }, { coreDb }] =
-				await Promise.all([
-					import("@tedix/api-contract/schemas/retrieval-admission"),
-					import("@tedix/db/core-store/scope"),
-				]);
-			const request = RecordCmsAiSearchUsageInputSchema.parse(input);
-			const { recordRetrievalUsage, retrievalTokenEstimate } =
-				await import("./services/retrieval-model-admission");
-			await recordRetrievalUsage(
-				coreDb(this.env),
-				this.env,
-				{ ...request.admission, ownKey: null },
-				{
-					sent: request.sent,
-					inputTokens: retrievalTokenEstimate(request.inputCharacters),
-					callDurationMs: request.callDurationMs,
-				},
-			);
-		});
+		return this.withStore(() => recordCmsAiSearchUsage(this.env, input));
 	}
 
 	/** Return the hold of a workspace chat call that never used it. */
 	async releaseInferenceReservation(
 		input: import("@tedix/api-contract/schemas/runtime-entitlements").ReleaseInferenceReservationInput,
 	): Promise<{ released: boolean }> {
-		return this.withStore(async () => {
-			const { ReleaseInferenceReservationInputSchema } =
-				await import("@tedix/api-contract/schemas/runtime-entitlements");
-			const { releaseInferenceReservation } =
-				await import("./services/workspace-inference-admission");
-			return releaseInferenceReservation({
-				wallet: (await import("./lib/wallet-rpc")).walletRpc(this.env),
-				request: ReleaseInferenceReservationInputSchema.parse(input),
-			});
-		});
+		return this.withStore(() => releaseInferenceReservation(this.env, input));
 	}
 
 	/** Record a person's tray decision on a held linked-account read. */
