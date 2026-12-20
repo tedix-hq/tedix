@@ -11,43 +11,45 @@ import type {
 	CanvasMobilePane,
 } from "@/lib/canvas-search";
 
-export const CANVAS_PANEL_WIDTH_KEY = "tedix-os:canvas-panel-width";
-export const CANVAS_PANEL_WIDTH_MIN = 360;
-export const CANVAS_PANEL_WIDTH_MAX = 1200;
-export const CANVAS_PANEL_WIDTH_DEFAULT = 560;
-/**
- * The chat can never be squeezed out: whatever the persisted or dragged panel
- * width, at least this much of the viewport stays with the chat and the Files
- * rail.
- */
-export const CANVAS_CHAT_MIN_WIDTH = 400;
-export const CANVAS_FILES_WIDTH_KEY = "tedix-os:canvas-files-width";
-export const CANVAS_FILES_WIDTH_MIN = 180;
-export const CANVAS_FILES_WIDTH_MAX = 480;
-export const CANVAS_FILES_WIDTH_DEFAULT = 240;
-// Match the chat's CSS floor and leave one pixel for its divider.
-export const CANVAS_CHAT_AND_DIVIDER_WIDTH = 321;
+import {
+	CANVAS_CHAT_AND_DIVIDER_WIDTH,
+	CANVAS_CHAT_MIN_WIDTH,
+	CANVAS_FILES_WIDTH_DEFAULT,
+	CANVAS_FILES_WIDTH_KEY,
+	CANVAS_FILES_WIDTH_MAX,
+	CANVAS_FILES_WIDTH_MIN,
+	CANVAS_PANEL_WIDTH_DEFAULT,
+	CANVAS_PANEL_WIDTH_KEY,
+	CANVAS_PANEL_WIDTH_MAX,
+	CANVAS_PANEL_WIDTH_MIN,
+	clampCanvasPanelWidth,
+	clampCanvasWidth,
+	persistCanvasPanelWidth,
+	restoreCanvasPanelWidth,
+} from "./canvas-layout-storage";
+
+export {
+	CANVAS_CHAT_AND_DIVIDER_WIDTH,
+	CANVAS_CHAT_MIN_WIDTH,
+	CANVAS_FILES_WIDTH_DEFAULT,
+	CANVAS_FILES_WIDTH_KEY,
+	CANVAS_FILES_WIDTH_MAX,
+	CANVAS_FILES_WIDTH_MIN,
+	CANVAS_PANEL_WIDTH_DEFAULT,
+	CANVAS_PANEL_WIDTH_KEY,
+	CANVAS_PANEL_WIDTH_MAX,
+	CANVAS_PANEL_WIDTH_MIN,
+	CANVAS_STAGE_CLOSED_KEY_PREFIX,
+	clampCanvasPanelWidth,
+	persistCanvasChatCollapsed,
+	persistCanvasStageClosed,
+	restoreCanvasChatCollapsed,
+	restoreCanvasStageClosed,
+} from "./canvas-layout-storage";
 
 export function subscribeCanvasWidth(onChange: () => void) {
 	window.addEventListener("resize", onChange);
 	return () => window.removeEventListener("resize", onChange);
-}
-
-export function clampCanvasPanelWidth(
-	width: number,
-	viewportWidth: number = typeof window === "undefined"
-		? Number.POSITIVE_INFINITY
-		: window.innerWidth,
-	reservedWidth = CANVAS_CHAT_MIN_WIDTH,
-): number {
-	const viewportMax = Math.max(
-		CANVAS_PANEL_WIDTH_MIN,
-		viewportWidth - reservedWidth,
-	);
-	return Math.max(
-		CANVAS_PANEL_WIDTH_MIN,
-		Math.min(CANVAS_PANEL_WIDTH_MAX, viewportMax, Math.round(width)),
-	);
 }
 
 export function useCanvasPanelLayout({
@@ -146,67 +148,6 @@ export function isCanvasSimpleMode(input: {
 
 export const WORKSPACE_CHAT_PANE_ID = "workspace-chat-pane";
 
-/** Whether the person last hid the chat beside an open item; remembered per browser. */
-const CANVAS_CHAT_COLLAPSED_KEY = "tedix-os:canvas-chat-collapsed";
-
-export function restoreCanvasChatCollapsed(
-	storage: Pick<Storage, "getItem"> | null,
-): boolean {
-	try {
-		return storage?.getItem(CANVAS_CHAT_COLLAPSED_KEY) === "true";
-	} catch {
-		return false;
-	}
-}
-
-export function persistCanvasChatCollapsed(
-	storage: Pick<Storage, "setItem"> | null,
-	collapsed: boolean,
-) {
-	try {
-		storage?.setItem(CANVAS_CHAT_COLLAPSED_KEY, String(collapsed));
-	} catch {
-		// Remembering the chat's fold is a convenience; the toggle still works.
-	}
-}
-
-/**
- * Whether the person closed the item pane in this workspace; remembered per
- * workspace and browser. The stored value is the item that was selected at
- * the time ("" for none), so a reload stays closed while a link to a
- * different item opens the pane.
- */
-export const CANVAS_STAGE_CLOSED_KEY_PREFIX = "tedix-os:canvas-stage-closed:";
-
-/** The item the pane was closed on, or null while the pane is open. */
-export function restoreCanvasStageClosed(
-	storage: Pick<Storage, "getItem"> | null,
-	workspaceId: string,
-): string | null {
-	try {
-		return (
-			storage?.getItem(`${CANVAS_STAGE_CLOSED_KEY_PREFIX}${workspaceId}`) ??
-			null
-		);
-	} catch {
-		return null;
-	}
-}
-
-export function persistCanvasStageClosed(
-	storage: Pick<Storage, "setItem" | "removeItem"> | null,
-	workspaceId: string,
-	closedOn: string | null,
-) {
-	try {
-		const key = `${CANVAS_STAGE_CLOSED_KEY_PREFIX}${workspaceId}`;
-		if (closedOn === null) storage?.removeItem(key);
-		else storage?.setItem(key, closedOn);
-	} catch {
-		// Remembering the pane is a convenience; Close and open still work.
-	}
-}
-
 /** How long the item pane takes to open or close; matches canvas-page.css. */
 const CANVAS_STAGE_MOTION_MS = 200;
 
@@ -247,19 +188,6 @@ export function canvasMotionReduced(): boolean {
 	);
 }
 
-function restoreCanvasPanelWidth(
-	storage: Pick<Storage, "getItem">,
-	key = CANVAS_PANEL_WIDTH_KEY,
-	defaultWidth = CANVAS_PANEL_WIDTH_DEFAULT,
-): number {
-	try {
-		const stored = Number(storage.getItem(key));
-		return Number.isFinite(stored) && stored > 0 ? stored : defaultWidth;
-	} catch {
-		return defaultWidth;
-	}
-}
-
 export function useCanvasPanelResize({
 	storageKey,
 	defaultWidth,
@@ -283,18 +211,13 @@ export function useCanvasPanelResize({
 		start: number;
 		width: number;
 	} | null>(null);
-	const clamp = (value: number) =>
-		Math.max(minWidth, Math.min(maxWidth, Math.round(value)));
+	const clamp = (value: number) => clampCanvasWidth(value, minWidth, maxWidth);
 	const width = clamp(preferredWidth);
 
 	const persistWidth = (value: number) => {
 		const next = clamp(value);
 		setPreferredWidth(next);
-		try {
-			window.localStorage.setItem(storageKey, String(next));
-		} catch {
-			// Resizing still works with browser storage disabled.
-		}
+		persistCanvasPanelWidth(storageKey, next);
 	};
 
 	const stopDragging = (event: PointerEvent<HTMLDivElement>) => {
