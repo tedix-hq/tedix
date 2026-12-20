@@ -9,7 +9,6 @@ import { auditActor } from "../../audit-helpers";
 import {
 	childRunStatusFromSummary,
 	childRunStatusKey,
-	delegatedChildSteerRunId,
 	errorMessage,
 	homeRunProgress,
 	isTerminalHomeRunStatus,
@@ -29,12 +28,12 @@ import { readChildRunStatusesForRunRows } from "../kernel/home-plan";
 import { requestRunAbort } from "../../../kernel/runtime-submission-bridge";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import {
-	KernelChildControlResult,
+	type KernelChildControlResult,
 	childControlSkipped,
 	kernelChildSteerForwarder,
-	kernelChildStopper,
 	kernelDoTurnCanceler,
 } from "./delegation-runners";
+import { cancelDelegatedChildRuns } from "./kernel-run-cancel-cascade";
 
 export // Cancel an active Home run: mark canceled + emit run.canceled, and CASCADE the
 // stop to a live delegated child via the canonical child-stop RPC so the running
@@ -127,71 +126,11 @@ async function cancelKernelRunCore(
 		: "Stopped. You can ask me to try again when you're ready.";
 	const existingMetadata = nonNullRecord(existingRun.metadata) ?? {};
 
-	// Cascade the cancel to a live delegated child: the parent going canceled
-	// must actually stop the running worker, not just mark the parent terminal.
-	// Fail-safe — a missing child (no childRunId) is skipped; a child-side
-	// failure is recorded but never blocks the parent cancel. The child's own
-	// submission gets the durable abort stamp FIRST, so a failed child-stop RPC
-	// still leaves recoverable intent on the child's ledger row.
-	const delegatedChildRunIds = existingRun.delegatedTediId
-		? [existingRun.childRunId, delegatedChildSteerRunId(existingRun)].filter(
-				(runId, index, runIds): runId is string =>
-					Boolean(runId) && runIds.indexOf(runId) === index,
-			)
-		: [];
-	for (const childRunId of delegatedChildRunIds) {
-		await requestRunAbort(context.db, {
-			runId: childRunId,
+	const { delegatedChildRunIds, delegatedChildStops, childStop } =
+		await cancelDelegatedChildRuns(context, existingRun, {
 			organizationId,
-			reason: input.reason ?? "parent home run canceled",
+			reason: input.reason,
 		});
-	}
-	const delegatedChildStops = await Promise.all(
-		delegatedChildRunIds.map(async (childRunId) => {
-			const stop = kernelChildStopper({
-				context,
-				organizationId,
-				delegatedTediId: existingRun.delegatedTediId as string,
-				childRunId,
-				childConversationId: existingRun.childConversationId,
-				reason: input.reason ?? undefined,
-			});
-			// Let a slow runtime receive the stop after this RPC returns. Abort
-			// intent is already durable on both submissions for recovery.
-			context.waitUntil?.(stop.catch(() => undefined));
-			const result = await withTimeout(
-				stop,
-				3_000,
-				"Delegated child stop",
-			).catch((error): KernelChildControlResult => ({
-				attempted: true,
-				outcome: "failed",
-				error: errorMessage(error),
-			}));
-			return { childRunId, result };
-		}),
-	);
-	const childStopErrors = delegatedChildStops
-		.map(({ childRunId, result }) =>
-			result.error ? `${childRunId}: ${result.error}` : null,
-		)
-		.filter((error): error is string => Boolean(error));
-	const childStop: KernelChildControlResult =
-		delegatedChildStops.length === 0
-			? childControlSkipped
-			: {
-					attempted: delegatedChildStops.some(({ result }) => result.attempted),
-					outcome: delegatedChildStops.some(
-						({ result }) => result.outcome === "failed",
-					)
-						? "failed"
-						: "succeeded",
-					...(childStopErrors.length > 0
-						? {
-								error: childStopErrors.join("; "),
-							}
-						: {}),
-				};
 	const nextMetadata = {
 		...existingMetadata,
 		cancelReason: input.reason ?? null,
