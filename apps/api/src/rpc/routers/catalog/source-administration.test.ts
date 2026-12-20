@@ -23,7 +23,10 @@ import type { BaseContext } from "../../orpc";
 import { ensurePendingToolReviewApprovals } from "../../../services/tool-review-approvals";
 import { listRoute } from "./catalog-browse";
 import { getBySlugRoute } from "./catalog-detail";
-import { updateCatalogAppProcedure } from "./source-administration";
+import {
+	deleteCatalogAppProcedure,
+	updateCatalogAppProcedure,
+} from "./source-administration";
 import { createFromEndpointCatalog } from "./source-import";
 import { createBaseAppFromCatalogProcedure } from "./source-reconciliation";
 
@@ -485,4 +488,37 @@ it("clears the stored MCP endpoint identity when updateApp clears the base URL",
 		mcpEndpointNormalized: null,
 		mcpEndpointHash: null,
 	});
+});
+
+it("removes a deleted catalog app from the search index", async () => {
+	const { db, context } = await setup();
+	await db.insert(coreTable(db, appCatalog)).values({
+		...publicListing,
+		id: definitionId,
+	});
+	const itemKey = `catalog:${definitionId}.txt`;
+	const list = vi.fn(async () => ({
+		result: [{ id: "search-item", key: itemKey, status: "completed" }],
+	}));
+	const deleteItem = vi.fn(async () => {});
+	const get = vi.fn(() => ({ items: { list, delete: deleteItem } }));
+	const deleteApp = createRouterClient(deleteCatalogAppProcedure, {
+		context: {
+			...context,
+			env: { ...context.env, AI_SEARCH: { get } } as BaseContext["env"],
+			headers: serviceHeaders("catalog:manage"),
+		},
+	});
+
+	await expect(deleteApp({ id: definitionId })).resolves.toMatchObject({
+		success: true,
+		id: definitionId,
+	});
+	expect(await getCatalogAppById(db, definitionId)).toBeNull();
+	expect(get).toHaveBeenCalledExactlyOnceWith("catalog");
+	expect(list).toHaveBeenCalledExactlyOnceWith({
+		search: itemKey,
+		per_page: 1,
+	});
+	expect(deleteItem).toHaveBeenCalledExactlyOnceWith("search-item");
 });

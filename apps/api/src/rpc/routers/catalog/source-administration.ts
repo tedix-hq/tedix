@@ -299,6 +299,10 @@ export const deleteCatalogAppProcedure = fleetCatalogOs.deleteApp
 				`Catalog app ${input.id} not found`,
 			);
 		}
+		const vectorClient = createCatalogVectorClient(context.env);
+		using _released = releaseOnExit(vectorClient);
+		if (vectorClient) await deleteCatalogSearchItem(vectorClient, input.id);
+
 		return {
 			success: true,
 			id: input.id,
