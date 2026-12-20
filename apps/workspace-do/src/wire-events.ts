@@ -7,6 +7,7 @@ import type {
 	TrackWorkDraft,
 } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { AgentRunRef } from "./env";
+import type { InvestigationBlockCode } from "./machine";
 
 /** Sequenced chat events shared by ledger replay and the live view. */
 export type AuthorKind = "person" | "tedi";
@@ -148,6 +149,22 @@ export type WireEventBody =
 			turnId: string;
 			offerId: string;
 			draft: TrackWorkDraft;
+	  }
+	/** A background investigation did not start; nothing was queued. */
+	| {
+			type: "investigation.blocked";
+			turnId: string;
+			reasonCode: InvestigationBlockCode;
+			reason: string;
+			/** A read-only file search the person may choose, already authorized. */
+			offer?: { offerId: string; machine: string; workspace?: string };
+	  }
+	| {
+			type: "investigation.offer_selected";
+			turnId: string;
+			offerId: string;
+			status: "started" | "refused";
+			message?: string;
 	  }
 	| { type: "turn.model"; turnId: string; model: string }
 	| { type: "turn.usage"; turnId: string; usage: TurnUsage }

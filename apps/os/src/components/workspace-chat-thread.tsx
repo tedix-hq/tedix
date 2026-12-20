@@ -63,6 +63,7 @@ export function Thread({
 	models,
 	queued,
 	onTrackWork,
+	onSelectInvestigationOffer,
 	onChangeQueuedMessage,
 	pendingSend,
 	sendConnectionOpen,
@@ -100,6 +101,7 @@ export function Thread({
 	queued: WorkspaceChatState["queued"];
 	onChangeQueuedMessage?: WorkspaceChatClient["changeQueuedMessage"];
 	onTrackWork?: (offerId: string, doneWhen: string, projectId?: string) => void;
+	onSelectInvestigationOffer?: (offerId: string) => boolean;
 	pendingSend: WorkspaceChatState["pendingSend"];
 	sendConnectionOpen: boolean;
 	catchingUp: boolean;
@@ -277,6 +279,7 @@ export function Thread({
 							onStartSideChat,
 							onUseReply,
 							onTrackWork,
+							onSelectInvestigationOffer,
 							workspaceId,
 							canSaveFiles,
 							viewerId,

@@ -555,7 +555,9 @@ export function createWorkspaceRunReports(host: Host) {
 				api: host.machineService(),
 				signal,
 				waitForFile: true,
-				...(input.commandInvestigation ? { privateRead: true } : {}),
+				...(input.commandInvestigation || input.readOnlyInvestigation
+					? { privateRead: true }
+					: {}),
 			}).call({
 				machine,
 				tool: "read_file",
@@ -567,7 +569,10 @@ export function createWorkspaceRunReports(host: Host) {
 			});
 			if (!(await host.onlyOpenableBy(scope, input.actorId)))
 				return "The file result is unavailable because the workspace's access changed.";
-			if (input.commandInvestigation && result.status !== "done")
+			if (
+				(input.commandInvestigation || input.readOnlyInvestigation) &&
+				result.status !== "done"
+			)
 				return [
 					`File read did not return contents (status: ${result.status}).`,
 					"error" in result ? result.error : undefined,
@@ -599,7 +604,7 @@ export function createWorkspaceRunReports(host: Host) {
 	async function canInvestigate(
 		scope: WorkspaceScope,
 		conversationId: string,
-		input: TurnRequest,
+		input: Pick<TurnRequest, "actorId" | "tediId">,
 	) {
 		try {
 			return (

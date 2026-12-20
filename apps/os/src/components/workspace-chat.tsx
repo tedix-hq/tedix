@@ -431,6 +431,11 @@ export function WorkspaceChat({
 							}
 						: undefined
 				}
+				onSelectInvestigationOffer={
+					!viewOnly && !chatOff && client && connection.phase === "open"
+						? (offerId) => client.selectInvestigationOffer(offerId)
+						: undefined
+				}
 				pendingSend={state.pendingSend}
 				sendConnectionOpen={connection.phase === "open"}
 				catchingUp={catchingUp && conversationId !== null}

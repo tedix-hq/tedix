@@ -200,6 +200,20 @@ export function trackWork(
 	);
 }
 
+export function selectInvestigationOffer(
+	core: WorkspaceChatCore,
+	offerId: string,
+): boolean {
+	return (
+		core.conversationId !== null &&
+		send(core, {
+			type: "select_investigation_offer",
+			conversationId: core.conversationId,
+			offerId,
+		})
+	);
+}
+
 export async function readStaged(
 	core: WorkspaceChatCore,
 	approvalId: string,

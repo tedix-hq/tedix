@@ -34,6 +34,81 @@ export interface MachineService {
 	useMachine(input: WorkspaceMachineInput): Promise<WorkspaceMachineResult>;
 }
 
+export type InvestigationBlockCode =
+	| "command_unavailable"
+	| "location_required"
+	| "machine_not_found"
+	| "lookup_failed"
+	| "access_refused";
+
+/** Why a background investigation was not queued, checked before queueing. */
+export interface InvestigationBlock {
+	code: InvestigationBlockCode;
+	reason: string;
+	/** The same machine and source, where a read-only file search could run. */
+	readOnly?: { machine: string; workspace?: string };
+}
+
+const LOOKUP_FAILED =
+	"Tedix couldn't check the computer just now, so nothing started. Ask again in a moment.";
+
+/**
+ * Checks before queueing whether an investigation can start, and names the
+ * reason when it cannot. Undefined means the normal call path decides.
+ */
+export async function investigationBlock(
+	listMachines: () => Promise<WorkspaceMachineResult>,
+	input: MachineCallInput,
+): Promise<InvestigationBlock | undefined> {
+	if (typeof input?.machine !== "string") return;
+	const command = parseMachineToolInput("run_command", input.input);
+	const folder = command.ok ? command.input.folder : undefined;
+	const workspace = command.ok ? command.input.workspace : undefined;
+	let listed: WorkspaceMachineResult;
+	try {
+		listed = await listMachines();
+	} catch {
+		return { code: "lookup_failed", reason: LOOKUP_FAILED };
+	}
+	if (listed.status !== "machines")
+		return listed.status === "refused" &&
+			listed.message !== MACHINE_REQUEST_BUSY
+			? { code: "access_refused", reason: listed.message }
+			: { code: "lookup_failed", reason: LOOKUP_FAILED };
+	const wanted = input.machine.toLowerCase();
+	const machine = listed.machines.find(
+		(candidate) => candidate.machineName.toLowerCase() === wanted,
+	);
+	if (!machine)
+		return {
+			code: "machine_not_found",
+			reason: `No computer named "${input.machine}" is available in this chat, so nothing started.`,
+		};
+	if (!machine.machineTools.includes("run_command"))
+		return {
+			code: "command_unavailable",
+			reason: `${machine.machineName} doesn't accept commands, so the background search couldn't start.`,
+			// find_files searches the repository or a checkout, never another folder.
+			...(folder === undefined &&
+			(["find_files", "read_file"] as const).every((tool) =>
+				machine.machineTools.includes(tool),
+			)
+				? {
+						readOnly: {
+							machine: machine.machineName,
+							...(typeof workspace === "string" ? { workspace } : {}),
+						},
+					}
+				: {}),
+		};
+	if (!folder && !workspace)
+		return {
+			code: "location_required",
+			reason:
+				"The background search needs an approved folder or checkout on the computer, so nothing started.",
+		};
+}
+
 /**
  * A machine of the organization, used for the person who sent the turn. This
  * only names who is acting and carries the call: the API decides, when the
@@ -66,6 +141,10 @@ export function workspaceMachine(deps: {
 		machine: string,
 		read: (active: () => boolean) => Promise<string>,
 	) => void;
+	/** Shows why an investigation did not start, with any authorized offer. */
+	blockInvestigation?: (
+		block: InvestigationBlock,
+	) => Promise<{ offerId?: string }>;
 }) {
 	const wait =
 		deps.wait ??
@@ -78,6 +157,27 @@ export function workspaceMachine(deps: {
 	const { list, listMachines, readCall, queueCall } = machineRpc(deps, acting);
 	let fileSubmission = Promise.resolve();
 	return {
+		/**
+		 * The result for an investigation that cannot start: nothing is queued
+		 * and no later result follows. Undefined when the call may proceed.
+		 */
+		async blockedInvestigation(input: MachineCallInput) {
+			if (input?.investigate === undefined) return;
+			const block = await investigationBlock(listMachines, input);
+			if (!block) return;
+			const offerId = (await deps.blockInvestigation?.(block))?.offerId;
+			return {
+				status: "not_started" as const,
+				machine: String(input.machine),
+				tool: "run_command",
+				reasonCode: block.code,
+				reason: block.reason,
+				...(offerId ? { readOnlyOffer: { offerId } } : {}),
+				next: offerId
+					? "Nothing is running and no result will follow. Tell the person the reason in one sentence, and that they can choose Search files read-only on the card to search the same source without commands. Do not start it yourself or promise a later result."
+					: "Nothing is running and no result will follow. Tell the person the reason in one sentence and what they can do next. Do not promise a later result.",
+			};
+		},
 		async combineBackgroundResults(input: { jobs?: unknown }) {
 			if (!deps.combineBackgroundResults) throw new Error(MACHINE_UNAVAILABLE);
 			return deps.combineBackgroundResults(input);

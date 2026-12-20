@@ -73,6 +73,9 @@ function fakeClient(conversationId: string) {
 		trackWork() {
 			return true;
 		},
+		selectInvestigationOffer() {
+			return true;
+		},
 		changeConversation(change) {
 			calls.push(["changeConversation", change]);
 		},

@@ -103,6 +103,11 @@ export type WorkspaceChatClientMessage =
 			projectId?: string;
 	  }
 	| { type: "cancel_turn"; turnId: string; replyThroughSeq?: number }
+	| {
+			type: "select_investigation_offer";
+			conversationId: string;
+			offerId: string;
+	  }
 	| (QueuedMessageChange & {
 			type: "change_queued_message";
 			conversationId: string;
@@ -311,6 +316,21 @@ export type WorkspaceChatLedgerEvent =
 			turnId: string;
 			offerId: string;
 			draft: TrackWorkDraft;
+	  })
+	/** A background investigation did not start; nothing was queued. */
+	| (Stamped & {
+			type: "investigation.blocked";
+			turnId: string;
+			reasonCode: string;
+			reason: string;
+			offer?: { offerId: string; machine: string; workspace?: string };
+	  })
+	| (Stamped & {
+			type: "investigation.offer_selected";
+			turnId: string;
+			offerId: string;
+			status: "started" | "refused";
+			message?: string;
 	  })
 	/** A run started here asks the person a question; its card takes the answer. */
 	| (Stamped & {

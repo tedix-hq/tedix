@@ -9369,8 +9369,9 @@ describe("approval modes and computer access", () => {
 			const candidates = [scenario.alternative ?? manifest, config];
 			await ws.scriptMachine(own, [
 				studioMachine("run_command", at),
+				studioMachine("run_command", at),
 				...(scenario.decision === "approve"
-					? [studioMachine("run_command", at)]
+					? [studioMachine("run_command", at), studioMachine("run_command", at)]
 					: []),
 				{ status: "queued", callId, callStatus: "pending" },
 			]);
@@ -9400,6 +9401,7 @@ describe("approval modes and computer access", () => {
 					throw new Error("The discovery was not held for approval");
 				expect((await ws.readMachineCalls(own)).map(({ op }) => op)).toEqual([
 					"list",
+					"list",
 				]);
 				const { decision } = scenario;
 				const result = await ws.decideApproval(own, {
@@ -9413,6 +9415,7 @@ describe("approval modes and computer access", () => {
 				expect(result.turnId).toBeUndefined();
 				if (decision === "deny") {
 					expect((await ws.readMachineCalls(own)).map(({ op }) => op)).toEqual([
+						"list",
 						"list",
 					]);
 					expect(
@@ -9440,8 +9443,8 @@ describe("approval modes and computer access", () => {
 			await alarm(sibling.conversationId);
 			expect((await ws.readMachineCalls(own)).map(({ op }) => op)).toEqual(
 				scenario.decision === "approve"
-					? ["list", "list", "call"]
-					: ["list", "call"],
+					? ["list", "list", "list", "list", "call"]
+					: ["list", "list", "call"],
 			);
 			if (scenario.shared)
 				await fixtureSql(
@@ -9584,6 +9587,180 @@ describe("approval modes and computer access", () => {
 						]
 					: []),
 			]);
+		},
+	);
+
+	test.each([{ changed: false }, { changed: true }])(
+		"a blocked investigation offers one read-only search (changed access: $changed)",
+		async ({ changed }) => {
+			const { own, ws } = await setup("private");
+			await seedWorkspaceApprovalPreference(ws, "auto");
+			await testEnv.DB.batch([
+				fixtureSql("UPDATE tedis SET status = 'active' WHERE id = 'tedi1'"),
+				testEnv.DB.prepare(
+					"CREATE TABLE IF NOT EXISTS auth_context_cache_state (id INTEGER PRIMARY KEY, version TEXT NOT NULL)",
+				),
+			]);
+			const at = new Date().toISOString();
+			const readOnly: WorkspaceMachineResult = {
+				status: "machines",
+				machines: [
+					{
+						machineName: "Studio",
+						executors: [],
+						lastSeenAt: at,
+						cliVersion: null,
+						machineTools: ["find_files", "read_file"],
+						online: true,
+						ownedBySender: true,
+					},
+				],
+			};
+			await ws.scriptMachine(own, [readOnly]);
+			await scriptTool(
+				ws,
+				own,
+				`export default async env => env.machine.call({
+			machine: "Studio", tool: "run_command", investigate: true,
+			input: { command: "git ls-files apps/desktop", background: true }
+		})`,
+				"It did not start.",
+			);
+			const origin = await sendUserTurn(
+				ws,
+				own,
+				"Investigate in the background how apps/desktop runs tests and cite the exact command.",
+				{ tediId: "tedi1" },
+			);
+			await ws.awaitTurn(own, origin.turnId, 20_000);
+			const { conversationId } = origin;
+			await ws.scriptModel(own, [{ text: "Noted." }]);
+			const later = await ws.sendTurn(own, {
+				actorId: "u1",
+				actorKind: "user",
+				conversationId,
+				tediId: "tedi1",
+				text: "Include whether isolation is enabled.",
+			});
+			await ws.awaitTurn(own, later.turnId, 20_000);
+			const [blocked] = ofType(
+				await ws.readEvents(own, { conversationId }),
+				"investigation.blocked",
+			);
+			expect(blocked).toMatchObject({
+				turnId: origin.turnId,
+				reasonCode: "command_unavailable",
+				offer: { machine: "Studio" },
+			});
+			const offerId = blocked!.offer!.offerId;
+			const fileId = crypto.randomUUID();
+			const searchId = crypto.randomUUID();
+			if (changed)
+				await fixtureSql(
+					"UPDATE os_workspaces SET visibility = 'org' WHERE id = ?",
+					own.workspaceId,
+				).run();
+			const answer =
+				"`bun test --isolate src` (apps/desktop/package.json:17); isolation is enabled.";
+			await ws.scriptMachine(own, [
+				readOnly,
+				{ status: "queued", callId: searchId, callStatus: "pending" },
+				{
+					status: "call",
+					call: {
+						callId: searchId,
+						machine: "Studio",
+						tool: "find_files",
+						status: "done",
+						createdAt: at,
+						result: "apps/desktop/package.json",
+					},
+				},
+				{ status: "queued", callId: fileId, callStatus: "claimed" },
+				{
+					status: "call",
+					call: {
+						callId: fileId,
+						machine: "Studio",
+						tool: "read_file",
+						status: "done",
+						createdAt: at,
+						result:
+							'apps/desktop/package.json at 3b73a8d0c, lines 17-17\n17\t"test:run": "bun test --isolate src",',
+					},
+				},
+			]);
+			await ws.scriptModel(own, [
+				{ text: '{"pattern": "package.json", "pathPrefix": "apps/desktop"}' },
+				{ text: "1" },
+				{ text: answer },
+			]);
+			const socket = await openWorkspaceSocket(ws, own);
+			const { got, send } = collectFrames(socket);
+			onTestFinished(() => socket.close());
+			send({ type: "subscribe", conversationId, cursor: null });
+			await got({ type: "caught_up" });
+			const select = {
+				type: "select_investigation_offer",
+				conversationId,
+				offerId,
+			};
+			send(select);
+			send(select);
+			await got({
+				type: "investigation.offer_selected",
+				offerId,
+				status: changed ? "refused" : "started",
+			});
+			const turnId = `investigation-offer-reply:${offerId}`;
+			if (!changed) {
+				const finished = await ws.awaitTurn(own, turnId, 20_000);
+				expect(finished.status, finished.error).toBe("finished");
+				const modelCalls = await ws.readModelCalls(own);
+				expect(modelCalls.at(-1)?.join("\n")).toContain(
+					"Include whether isolation is enabled.",
+				);
+				expect(modelCalls.at(-1)?.join("\n")).toContain(
+					'17\t"test:run": "bun test --isolate src"',
+				);
+			}
+			send(select);
+			const events = await ws.readEvents(own, { conversationId });
+			expect(ofType(events, "investigation.offer_selected")).toHaveLength(1);
+			expect(
+				ofType(events, "assistant.done").filter(
+					(event) => event.turnId === turnId,
+				),
+			).toEqual(changed ? [] : [expect.objectContaining({ text: answer })]);
+			const calls = (await ws.readMachineCalls(own)).filter(
+				({ op }) => op === "call",
+			);
+			expect(calls).toEqual(
+				changed
+					? []
+					: [
+							expect.objectContaining({
+								privateRead: true,
+								call: {
+									machine: "Studio",
+									tool: "find_files",
+									input: {
+										pattern: "package.json",
+										pathPrefix: "apps/desktop",
+										maxResults: 12,
+									},
+								},
+							}),
+							expect.objectContaining({
+								privateRead: true,
+								call: {
+									machine: "Studio",
+									tool: "read_file",
+									input: { path: "apps/desktop/package.json" },
+								},
+							}),
+						],
+			);
 		},
 	);
 

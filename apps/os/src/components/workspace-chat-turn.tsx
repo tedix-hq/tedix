@@ -1,5 +1,6 @@
 import { WorkspaceConnectionLinkCard } from "@/components/workspace-chat-link-card";
 import { WorkspaceMoveProposalCard } from "@/components/workspace-chat-move-card";
+import { InvestigationBlockCard } from "@/components/workspace-chat-investigation-card";
 import type { WorkspaceUnreadAnchor } from "@tedix/api-contract/schemas/workspace-unread";
 import { chatImportSpeaker } from "@tedix/api-contract/schemas/chat-import";
 import { RegisteredAppSchedule } from "./workspace-app-triggers";
@@ -96,6 +97,7 @@ export function TurnView({
 	onUseReply,
 	showPrompt,
 	onTrackWork,
+	onSelectInvestigationOffer,
 	reports,
 	unreadDivider,
 	unreadPart,
@@ -122,6 +124,7 @@ export function TurnView({
 	onUseReply?: (text: string) => void;
 	showPrompt: boolean;
 	onTrackWork?: (offerId: string, doneWhen: string, projectId?: string) => void;
+	onSelectInvestigationOffer?: (offerId: string) => boolean;
 	reports: ReadonlyMap<string, ChatTurn[]>;
 	unreadDivider: ReactNode;
 	unreadPart?: WorkspaceUnreadAnchor["part"] | "report";
@@ -406,6 +409,16 @@ export function TurnView({
 						/>
 					),
 				)}
+				{turn.investigationBlock ? (
+					<InvestigationBlockCard
+						block={turn.investigationBlock}
+						onSelect={
+							viewerId === turn.authorId
+								? onSelectInvestigationOffer
+								: undefined
+						}
+					/>
+				) : null}
 				{turn.agentRunAsk ? (
 					<ul
 						className="m-0 grid list-none gap-2 p-0"

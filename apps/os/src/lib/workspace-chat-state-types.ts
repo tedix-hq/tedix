@@ -176,6 +176,8 @@ export type ChatTurn = {
 	agentRunAsk?: { workItemId: string; title: string; executor: string };
 	workCards?: Record<string, { card: ConversationWorkCard; seq: number }>;
 	workOffers?: Record<string, TrackWorkDraft>;
+	/** A background investigation that did not start, and any read-only offer. */
+	investigationBlock?: ChatInvestigationBlock;
 	replyDone: boolean;
 	steps: ChatStep[];
 	approvals: ChatApproval[];
@@ -331,4 +333,11 @@ export interface PendingChatFile {
 	chatOnly?: true;
 	localFile?: File;
 	mimeType?: string;
+}
+
+export interface ChatInvestigationBlock {
+	reason: string;
+	offer?: { offerId: string; machine: string; workspace?: string };
+	/** What choosing the offer did; absent until it was chosen. */
+	selection?: { status: "started" | "refused"; message?: string };
 }

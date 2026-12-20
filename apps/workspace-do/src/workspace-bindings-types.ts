@@ -27,7 +27,7 @@ import type {
 import type { StagedCapture } from "./staged-changes";
 import type { AvailableWorkspaceConnection } from "@tedix/api-contract/schemas/workspace-available-connections";
 import type { AccountService } from "./accounts";
-import type { MachineService } from "./machine";
+import type { InvestigationBlock, MachineService } from "./machine";
 import type { PersonService } from "./person";
 import type { ChatDestinationService } from "./chat";
 import type { TediGuestService } from "./tedi";
@@ -89,6 +89,13 @@ export interface WorkspaceBindingHost {
 		turn: { turnId: string; conversationId: string },
 		input: { jobs?: unknown },
 	): Promise<unknown>;
+	blockInvestigation(
+		scope: WorkspaceScope,
+		turn: { turnId: string; conversationId: string },
+		actor: { userId: string; tediId: string | null },
+		block: InvestigationBlock,
+		offerable: boolean,
+	): Promise<{ offerId?: string }>;
 	followFile(
 		turnId: string,
 		conversationId: string,

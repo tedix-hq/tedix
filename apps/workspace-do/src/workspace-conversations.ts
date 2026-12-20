@@ -258,6 +258,7 @@ export function createWorkspaceConversations(host: Host) {
 			host.store.delete(`compaction:${conversationId}`);
 			for (const prefix of [
 				"approval-mode",
+				"investigation-offer",
 				"work-link",
 				"work-offer",
 				"work-report",

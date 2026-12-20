@@ -53,6 +53,10 @@ export function fakeWorkspaceChatClient(conversationId: string | null) {
 		trackWork() {
 			return true;
 		},
+		selectInvestigationOffer(offerId) {
+			calls.push(["selectInvestigationOffer", offerId]);
+			return true;
+		},
 		changeConversation(change) {
 			calls.push(["changeConversation", change]);
 		},

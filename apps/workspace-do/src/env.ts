@@ -76,6 +76,8 @@ export interface TurnRequest {
 	};
 	/** Internal candidates from a successful, scoped background discovery. */
 	commandInvestigation?: CommandLocation & { machine: string; paths: string[] };
+	/** Internal: the read-only file search a person chose after a blocked start. */
+	readOnlyInvestigation?: CommandLocation & { machine: string };
 }
 
 /** A run started from a conversation, as its card names it. */

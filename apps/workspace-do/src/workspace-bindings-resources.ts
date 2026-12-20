@@ -28,6 +28,15 @@ export function workspaceMachineBinding(
 				combineBackgroundResults: (input) =>
 					host.combineBackgroundResults(turn, input),
 				waitUntil: (promise) => host.ctx.waitUntil(promise),
+				blockInvestigation: (block) =>
+					host.blockInvestigation(
+						scope,
+						turn,
+						{ userId: accountActor.id, tediId: started?.tedi_id ?? null },
+						block,
+						// Offered only where its computer reads run without asking.
+						!policy.shared && policy.mode !== "ask_every_time",
+					),
 				followFile: codeRun
 					? (machine, read) => {
 							codeRun.files.push(() =>

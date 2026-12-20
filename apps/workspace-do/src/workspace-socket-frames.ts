@@ -9,6 +9,7 @@ export const FRAME_TYPES = new Set([
 	"cancel_turn",
 	"change_queued_message",
 	"track_work",
+	"select_investigation_offer",
 	"rename_conversation",
 	"archive_conversation",
 	"delete_conversation",
@@ -23,6 +24,8 @@ export const FRAME_TYPES = new Set([
 function frameWhat(type: string | undefined) {
 	if (type === "remove_command_rule") return "The command rule was not removed";
 	if (type === "track_work") return "The Work Item could not be tracked";
+	if (type === "select_investigation_offer")
+		return "The read-only file search did not start";
 	if (type === "change_queued_message")
 		return "The queued message was not changed";
 	return type === "send_turn"

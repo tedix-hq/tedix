@@ -297,6 +297,9 @@ export function buildMachineBinding(deps: BindingDeps, common: BindingCommon) {
 				throw new Error(MACHINE_RETRY_PRIVATE_WORKSPACE);
 			// The API checks that the original command belongs to this requester.
 			if (isMachineCommandControl(input?.tool)) return port.call(input);
+			// An investigation that cannot start says why before anyone is asked.
+			const blocked = await port.blockedInvestigation(input);
+			if (blocked) return blocked;
 			const write =
 				typeof input?.tool === "string" && isMachineWriteTool(input.tool);
 			// A call that cannot run is refused here, before anyone is asked.

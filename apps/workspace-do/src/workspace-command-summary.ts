@@ -33,6 +33,26 @@ export function investigationEvidence(
 	if (lines[0]?.startsWith("Isolated checkout: /")) lines.shift();
 	if (lines.length === 0 || (lines.length === 1 && lines[0] === "(no output)"))
 		return { stop: "The discovery returned no candidate files." };
+	return candidatePaths(lines, "The discovery");
+}
+
+/** Candidate paths from a read-only find_files result, or why it stopped. */
+export function fileSearchEvidence(
+	call: MachineToolCall,
+): { stop: string } | { paths: string[] } {
+	if (call.status !== "done" || call.error)
+		return { stop: "The file search failed or expired." };
+	const lines = (call.result ?? "").split(/\r?\n/).filter(Boolean);
+	if (lines.at(-1)?.startsWith("[showing the first ")) lines.pop();
+	if (lines.length === 0 || (lines.length === 1 && lines[0] === "No matches"))
+		return { stop: "The file search found no matching files." };
+	return candidatePaths(lines, "The file search");
+}
+
+function candidatePaths(
+	lines: string[],
+	source: string,
+): { stop: string } | { paths: string[] } {
 	if (
 		lines.length > 12 ||
 		lines.some(
@@ -44,7 +64,7 @@ export function investigationEvidence(
 		)
 	)
 		return {
-			stop: "The discovery returned unsafe or unexpected file evidence.",
+			stop: `${source} returned unsafe or unexpected file evidence.`,
 		};
 	return { paths: [...new Set(lines)] };
 }

@@ -14,6 +14,7 @@ import { createWorkspaceConversationMove } from "./workspace-conversation-move";
 import { createWorkspaceConversations } from "./workspace-conversations";
 import { createWorkspaceConversationWork } from "./workspace-conversation-work";
 import { createWorkspaceRunReports } from "./workspace-run-reports";
+import { createInvestigationOffers } from "./workspace-investigation-offers";
 import {
 	assertWorkspaceGuestTedi,
 	workspaceSessionAccess,
@@ -304,6 +305,18 @@ export function wireWorkspaceDo(
 		configuredModels: () => host.configuredModels(),
 		personChatModelRef: () => host.personChatModelRef(),
 	});
+	const investigationOffers = createInvestigationOffers({
+		store,
+		events,
+		turn: host.turn,
+		runningTurnIn,
+		hasConversation: conversations.hasConversation,
+		onlyOpenableBy,
+		canInvestigate: runReports.canInvestigate,
+		turnPolicy,
+		machineService: () => host.machineService(),
+		sendTurn: host.sendTurn,
+	});
 	const conversationWork = createWorkspaceConversationWork({
 		...workspace,
 		events,
@@ -402,6 +415,7 @@ export function wireWorkspaceDo(
 		followFile,
 		subscribeCommand: runReports.subscribeCommand,
 		combineBackgroundResults: runReports.combineBackgroundResults,
+		blockInvestigation: investigationOffers.blockInvestigation,
 		memory,
 		workspaceFileAction: (input) => host.workspaceFileAction(input),
 		saveWorkspaceImage: (input) => host.saveWorkspaceImage(input),
@@ -461,6 +475,7 @@ export function wireWorkspaceDo(
 		decideApprovals: host.decideApprovals.bind(host),
 		sendCommandRules,
 		trackWork: conversationWork.trackWork,
+		selectInvestigationOffer: investigationOffers.selectInvestigationOffer,
 		reconcileConversationWork: conversationWork.reconcileConversationWork,
 		cancelTurn: host.cancelTurn.bind(host),
 		queue,
@@ -525,6 +540,7 @@ export function wireWorkspaceDo(
 			reconcileConversationWork: conversationWork.reconcileConversationWork,
 			readCommandFile: runReports.readCommandFile,
 			canInvestigate: runReports.canInvestigate,
+			findInvestigationFiles: investigationOffers.findInvestigationFiles,
 			forgetBrowserView,
 			stagedReceipts,
 			codeRuns,

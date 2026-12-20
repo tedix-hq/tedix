@@ -255,6 +255,13 @@ export function createWorkspaceSocket(host: WorkspaceSocketHost) {
 					case "track_work":
 						await host.trackWork(scope, frame, attachment.actorId);
 						return;
+					case "select_investigation_offer":
+						await host.selectInvestigationOffer(
+							scope,
+							frame,
+							attachment.actorId,
+						);
+						return;
 					case "cancel_turn":
 						await chat.cancelTurn(scope, frame);
 						return;

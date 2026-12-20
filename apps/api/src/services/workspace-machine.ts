@@ -146,7 +146,10 @@ export async function useWorkspaceMachine(
 		if (
 			(request.op === "call" || request.op === "read") &&
 			request.privateRead &&
-			(shared || (request.op === "call" && request.call.tool !== "read_file"))
+			(shared ||
+				(request.op === "call" &&
+					request.call.tool !== "read_file" &&
+					request.call.tool !== "find_files"))
 		)
 			return refused("The automatic file read requires a private workspace.");
 		// A listing also says which machines are the sender's own, so the

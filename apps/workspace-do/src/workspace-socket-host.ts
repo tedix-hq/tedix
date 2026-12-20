@@ -71,6 +71,11 @@ export interface WorkspaceSocketHost {
 		frame: Extract<ClientFrame, { type: "track_work" }>,
 		userId: string,
 	) => Promise<void>;
+	readonly selectInvestigationOffer: (
+		scope: WorkspaceScope,
+		frame: Extract<ClientFrame, { type: "select_investigation_offer" }>,
+		userId: string,
+	) => Promise<void>;
 	readonly reconcileConversationWork: (
 		scope: WorkspaceScope,
 		conversationId: string,

@@ -272,7 +272,7 @@ export function createWorkspaceTurnIntake(host: Host) {
 			if (input.conversationId)
 				host.conversations.assertConversationWritable(input.conversationId);
 			if (
-				input.commandInvestigation &&
+				(input.commandInvestigation || input.readOnlyInvestigation) &&
 				(!input.conversationId ||
 					!host.conversations.hasConversation(scope, input.conversationId))
 			)
@@ -321,12 +321,13 @@ export function createWorkspaceTurnIntake(host: Host) {
 			);
 			// Decisions made while an earlier turn worked reach the model with
 			// this message; the chat shows only what the person wrote.
-			const decisions = input.commandInvestigation
-				? ""
-				: host.queue
-						.takeDecisionNotes(conversationId)
-						.map((note) => `${note.text}\n\n`)
-						.join("");
+			const decisions =
+				input.commandInvestigation || input.readOnlyInvestigation
+					? ""
+					: host.queue
+							.takeDecisionNotes(conversationId)
+							.map((note) => `${note.text}\n\n`)
+							.join("");
 			const controller = new AbortController();
 			host.running.set(turnId, controller);
 			await host.scheduleAlarm(Date.now() + host.keepaliveMs);

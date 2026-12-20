@@ -92,6 +92,7 @@ type TurnListProps = Pick<
 	| "onStartSideChat"
 	| "onUseReply"
 	| "onTrackWork"
+	| "onSelectInvestigationOffer"
 	| "workspaceId"
 	| "canSaveFiles"
 	| "viewerId"

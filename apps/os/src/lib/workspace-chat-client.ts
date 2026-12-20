@@ -40,6 +40,7 @@ import {
 	readStaged,
 	sendTurn,
 	trackWork,
+	selectInvestigationOffer,
 } from "./workspace-chat-sends";
 import { loadEarlier } from "./workspace-chat-sequence";
 import {
@@ -148,6 +149,8 @@ export type WorkspaceChatClient = {
 	cancelTurn(turnId: string): void;
 	changeQueuedMessage(change: QueuedMessageChange): boolean;
 	trackWork(offerId: string, doneWhen: string, projectId?: string): boolean;
+	/** Choose a blocked investigation's read-only file search; runs once. */
+	selectInvestigationOffer(offerId: string): boolean;
 	/** Rename, archive, restore or delete a conversation of this workspace. */
 	changeConversation(change: ConversationChange): void;
 	loadEarlier(): void;
@@ -261,6 +264,8 @@ export function createWorkspaceChatClient(
 		changeQueuedMessage: (change) => changeQueuedMessage(core, change),
 		trackWork: (offerId, doneWhen, projectId) =>
 			trackWork(core, offerId, doneWhen, projectId),
+		selectInvestigationOffer: (offerId) =>
+			selectInvestigationOffer(core, offerId),
 		changeConversation(change) {
 			send(core, change);
 		},

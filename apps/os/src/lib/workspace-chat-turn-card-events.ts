@@ -8,6 +8,7 @@ type TurnCardEvent = Extract<
 		type:
 			| `work.${string}`
 			| `agent_run.${string}`
+			| `investigation.${string}`
 			| "reminder.posted"
 			| "schedule.registered"
 			| "view.shown"
@@ -43,6 +44,33 @@ export function reduceTurnCardEvent(
 				...turn,
 				workOffers: { ...turn.workOffers, [event.offerId]: event.draft },
 			}));
+		case "investigation.blocked":
+			return place(event.turnId)((turn) =>
+				turn.investigationBlock
+					? turn
+					: {
+							...turn,
+							investigationBlock: {
+								reason: event.reason,
+								...(event.offer ? { offer: event.offer } : {}),
+							},
+						},
+			);
+		case "investigation.offer_selected":
+			return place(event.turnId)((turn) =>
+				turn.investigationBlock?.offer?.offerId === event.offerId
+					? {
+							...turn,
+							investigationBlock: {
+								...turn.investigationBlock,
+								selection: {
+									status: event.status,
+									...(event.message ? { message: event.message } : {}),
+								},
+							},
+						}
+					: turn,
+			);
 		case "reminder.posted":
 		case "agent_run.ended":
 			return place(event.turnId)((turn) => ({

@@ -91,6 +91,10 @@ function fakeClient(conversationId: string | null) {
 			calls.push(["trackWork", offerId, doneWhen, projectId]);
 			return true;
 		},
+		selectInvestigationOffer(offerId) {
+			calls.push(["selectInvestigationOffer", offerId]);
+			return true;
+		},
 		changeConversation(change) {
 			calls.push(["changeConversation", change]);
 		},

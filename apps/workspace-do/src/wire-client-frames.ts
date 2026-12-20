@@ -58,6 +58,12 @@ export type ClientFrame =
 			projectId?: string;
 	  }
 	| { type: "cancel_turn"; turnId: string; replyThroughSeq?: number }
+	| {
+			/** Run the read-only file search a blocked investigation offered, once. */
+			type: "select_investigation_offer";
+			conversationId: string;
+			offerId: string;
+	  }
 	| (QueuedMessageChange & {
 			type: "change_queued_message";
 			conversationId: string;

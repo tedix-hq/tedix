@@ -90,6 +90,8 @@ function reduceSelectedConversationEvent(
 			return { turns: reduceTurnProgressEvent(state.turns, event) };
 		case "work.card":
 		case "work.offer":
+		case "investigation.blocked":
+		case "investigation.offer_selected":
 		case "reminder.posted":
 		case "agent_run.ended":
 		case "agent_run.question":

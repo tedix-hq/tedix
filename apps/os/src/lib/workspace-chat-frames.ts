@@ -21,6 +21,8 @@ const LEDGER_TYPES = new Set<WorkspaceChatLedgerEvent["type"]>([
 	"reminder.posted",
 	"work.card",
 	"work.offer",
+	"investigation.blocked",
+	"investigation.offer_selected",
 	"agent_run.question",
 	"step.started",
 	"step.finished",
