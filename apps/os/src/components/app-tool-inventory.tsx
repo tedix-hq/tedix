@@ -57,9 +57,12 @@ export function AppToolInventory({
 	const toolTotal = tools.data?.pagination.total ?? 0;
 	const inventoryTotal = tools.data?.inventoryTotal ?? 0;
 	const toolPageCount = Math.max(1, Math.ceil(toolTotal / APP_TOOLS_PAGE_SIZE));
-	// Clamped rather than reset, so a shrinking result set (a search, a delete)
-	// cannot strand the collection on a page that no longer exists.
-	const currentToolPage = Math.min(toolPage, toolPageCount);
+	// Use a known total to move the query to the last existing page.
+	if (tools.data && toolPage > toolPageCount) {
+		setToolPage(toolPageCount);
+	}
+	const showEmptyState =
+		tools.data && (deferredToolQuery ? toolTotal === 0 : inventoryTotal === 0);
 
 	// The server stores each tool's position as its index in the list it is
 	// sent, so an order is only well defined when this list is the whole
@@ -145,13 +148,7 @@ export function AppToolInventory({
 				{tools.isError && (
 					<AppTabError title="Tools are unavailable" query={tools} />
 				)}
-				{/*
-				 * One empty state, two claims. Only the unfiltered branch may say the
-				 * app has no tools, and it can only be reached when the server's
-				 * exact `total` is zero; a search that found nothing reports its own
-				 * reach instead of the app's inventory.
-				 */}
-				{tools.data && toolRows.length === 0 && (
+				{showEmptyState && (
 					<AppTabEmpty
 						icon={<Wrench size={20} />}
 						title={
@@ -208,7 +205,7 @@ export function AppToolInventory({
 				{toolPageCount > 1 && (
 					<Pagination
 						className="flex-col items-stretch gap-3 sm:flex-row sm:items-center"
-						page={currentToolPage}
+						page={toolPage}
 						perPage={APP_TOOLS_PAGE_SIZE}
 						totalCount={toolTotal}
 						setPage={setToolPage}

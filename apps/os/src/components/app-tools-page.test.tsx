@@ -3,6 +3,7 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { Toaster, toast } from "@/components/kumo/toast";
+import { APP_TOOLS_PAGE_SIZE } from "@/lib/query-options/apps";
 import { AdapterPriorityControl } from "./app-adapter-actions";
 import { AdapterSecretsDialog } from "./app-adapter-secret-bindings";
 import { ToolCreateDialog } from "./app-tool-create-dialog";
@@ -20,6 +21,7 @@ type SecretList = { data: { id: string; name: string }[] };
 
 const api = vi.hoisted(() => ({
 	tools: vi.fn(),
+	deleteTool: vi.fn(),
 	adapters: vi.fn(),
 	updateAdapter: vi.fn(),
 	gateway: vi.fn(),
@@ -36,6 +38,7 @@ vi.mock("@/lib/api", () => ({
 	osApi: {
 		appTools: {
 			list: api.tools,
+			delete: api.deleteTool,
 			listPendingReviews: api.reviews,
 			preflight: api.preflight,
 			create: api.create,
@@ -206,6 +209,46 @@ it("shows an actionable load error and recovers the tool inventory on retry", as
 	await vi.waitFor(() =>
 		expect(host.textContent).toContain("No direct tools configured"),
 	);
+});
+
+it("returns to the new last page after deleting the only tool on the last page", async () => {
+	const inventory = Array.from(
+		{ length: APP_TOOLS_PAGE_SIZE + 1 },
+		(_, index) => ({
+			id: `tool-${index}`,
+			title: `Tool ${index}`,
+		}),
+	);
+	const lastTool = inventory.at(-1)!;
+	api.tools.mockImplementation(async ({ offset, limit }) => ({
+		data: inventory.slice(offset, offset + limit),
+		pagination: { total: inventory.length },
+		inventoryTotal: inventory.length,
+	}));
+	api.deleteTool.mockImplementation(async () => {
+		inventory.pop();
+	});
+	api.reviews.mockResolvedValue({ reviews: [] });
+	api.adapters.mockResolvedValue({ data: [] });
+	api.gateway.mockResolvedValue({
+		complete: true,
+		toolCount: 0,
+		toolScopes: {},
+	});
+	await render(<AppToolsPage />);
+	const nextPage = () => buttonWith(host, "Next page");
+	const deleteTool = () => buttonWith(host, `Delete ${lastTool.title}`);
+
+	await vi.waitFor(() => expect(nextPage()).toBeDefined());
+	await act(async () => nextPage()!.click());
+	await vi.waitFor(() => expect(deleteTool()).toBeDefined());
+	await act(async () => deleteTool()!.click());
+	await act(async () => buttonWith(document.body, "Delete tool")!.click());
+
+	await vi.waitFor(() =>
+		expect(buttonWith(host, "Show details for Tool 0")).toBeDefined(),
+	);
+	expect(host.textContent).not.toContain("No direct tools configured");
 });
 
 it("keeps required-secret validation visible until a binding read succeeds", async () => {
