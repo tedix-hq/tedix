@@ -18,11 +18,6 @@ import {
 	type RefObject,
 } from "react";
 import { useAppDrafts } from "@/components/app-runtime-drafts";
-import { isAppRuntimeManifest } from "@tedix/api-contract/utils/app-runtime";
-import {
-	GADGET_STATE_READ,
-	GADGET_STATE_WRITE,
-} from "@tedix/api-contract/schemas/os-gadget-state";
 import { useAppEditTools } from "@/components/app-edit-webmcp-tools";
 import { useWorkspaceWebMcpTools } from "@/components/workspace-webmcp-tools";
 import { osApi } from "@/lib/api";
@@ -52,6 +47,15 @@ import type {
 	CanvasWorkpieceSelection,
 	CanvasWorkpieceMode,
 } from "@/lib/canvas-search";
+import {
+	deriveOpeningEditor,
+	deriveRepositoryTitles,
+	deriveSelectedAppCapabilities,
+	deriveSelectedOutput,
+	deriveWorkspaceDefaultApp,
+	excludeMediaFileEditors,
+	selectedWorkspaceAppId,
+} from "./canvas-workspace-data-derivations";
 
 export function useCanvasWorkspaceData({
 	requestedWorkspaceId,
@@ -130,15 +134,7 @@ export function useCanvasWorkspaceData({
 			? [...repositoryWorkIds].map(workItemDetailQueryOptions)
 			: [],
 	});
-	const repositoryTitles = new Map<string, string>();
-	for (const query of repositoryWork) {
-		if (query.isSuccess) {
-			const work = query.data.workItem;
-			if (work.provenance?.workspaceId === workspaceId) {
-				repositoryTitles.set(work.id, work.title);
-			}
-		}
-	}
+	const repositoryTitles = deriveRepositoryTitles(workspaceId, repositoryWork);
 	const canAttachEditor = canEditOutputs(
 		operationalContext.data?.authority.permissions,
 	);
@@ -224,12 +220,8 @@ export function useCanvasWorkspaceData({
 					}))
 				: [],
 	});
-	const preferredAppId = appNavigation.find(
-		(app) => app.data?.currentRevision?.manifest.navigation?.workspaceDefault,
-	)?.data?.gadget.id;
-	const appNavigationPending = appNavigation.some(
-		(app) => app.isPending && app.fetchStatus !== "idle",
-	);
+	const { preferredAppId, appNavigationPending } =
+		deriveWorkspaceDefaultApp(appNavigation);
 	const outputPage = useQuery({
 		...canvasOutputsQueryOptions(workspaceId ?? ""),
 		enabled: workspaceId !== null,
@@ -285,21 +277,15 @@ export function useCanvasWorkspaceData({
 			),
 		[gadgets.data?.items, resources.data?.items],
 	);
-	const outputEditors = useMemo(() => {
-		const editors = new Map(linkedOutputEditors);
-		for (const id of mediaFiles.keys()) editors.delete(id);
-		return editors;
-	}, [linkedOutputEditors, mediaFiles]);
+	const outputEditors = useMemo(
+		() => excludeMediaFileEditors(linkedOutputEditors, mediaFiles),
+		[linkedOutputEditors, mediaFiles],
+	);
 	const outputEditorsReady =
 		gadgets.data !== undefined &&
 		(resources.data !== undefined || resources.isError) &&
 		(outputLibrary.data !== undefined || outputLibrary.isError);
-	const selectedAppId =
-		selectedDoc?.type === "gadget"
-			? selectedDoc.id
-			: selectedDoc?.type === "output"
-				? selectedDoc.linkedGadgetId
-				: undefined;
+	const selectedAppId = selectedWorkspaceAppId(selectedDoc);
 	const appTitlesPending = resources.isPending || outputs.isPending;
 	const namedApps = useMemo(
 		() =>
@@ -318,16 +304,13 @@ export function useCanvasWorkspaceData({
 		],
 	);
 	const selectedApp = namedApps.find((gadget) => gadget.id === selectedAppId);
-	const openingEditorId =
-		selectedDoc?.type === "output"
-			? outputEditors.get(selectedDoc.id)
-			: selectedAppId;
-	const openingOutputId = [...outputEditors].find(
-		([, editor]) => editor === openingEditorId,
-	)?.[0];
-	const openingRevisionId = gadgets.data?.items.find(
-		(item) => item.id === openingEditorId,
-	)?.currentRevisionId;
+	const { openingEditorId, openingOutputId, openingRevisionId } =
+		deriveOpeningEditor(
+			selectedDoc,
+			selectedAppId,
+			outputEditors,
+			gadgets.data?.items,
+		);
 	useEffect(() => {
 		if (
 			!workspaceId ||
@@ -366,16 +349,16 @@ export function useCanvasWorkspaceData({
 	useEffect(() => {
 		if (documentsLoaded) setTransitionEnabled(true);
 	}, [documentsLoaded]);
-	// A runtime app's open drafts add a Drafts view to the switcher.
 	const selectedGadgetDetail = useQuery({
 		...canvasGadgetDetailQueryOptions(workspaceId ?? "", selectedAppId ?? ""),
 		enabled: workspaceId !== null && selectedDoc?.type === "gadget",
 	});
-	const selectedIsRuntimeApp =
-		selectedDoc?.type === "gadget" &&
-		isAppRuntimeManifest(
-			selectedGadgetDetail.data?.currentRevision?.manifest ?? null,
+	const { selectedIsRuntimeApp, selectedSavesAppState } =
+		deriveSelectedAppCapabilities(
+			selectedDoc,
+			selectedGadgetDetail.data?.currentRevision?.manifest,
 		);
+	// A runtime app's open drafts add a Drafts view to the switcher.
 	const selectedAppDrafts = useAppDrafts(
 		workspaceId ?? "",
 		selectedAppId ?? "",
@@ -387,13 +370,6 @@ export function useCanvasWorkspaceData({
 	// The Data tab, shown to an app's owner and builders: records it keeps
 	// through its declared state and, for a runtime app, what its server.js
 	// keeps with ctx.storage.kv. This is the same open read the app view makes.
-	const selectedSavesAppState =
-		selectedDoc?.type === "gadget" &&
-		(selectedGadgetDetail.data?.currentRevision?.manifest.capabilities.some(
-			(capability) =>
-				capability === GADGET_STATE_READ || capability === GADGET_STATE_WRITE,
-		) ??
-			false);
 	const selectedAppOpen = useQuery({
 		...workspaceOpenQueryOptions(workspaceId ?? "", selectedAppId ?? ""),
 		enabled:
@@ -405,21 +381,11 @@ export function useCanvasWorkspaceData({
 			selectedAppOpen.data?.role === "build");
 	const selectedMediaKind =
 		selectedDoc?.type === "output" ? mediaFiles.get(selectedDoc.id) : undefined;
-	const selectedOutputKind =
-		selectedDoc?.type === "output"
-			? (outputs.data?.items.find((output) => output.id === selectedDoc.id)
-					?.kind ??
-				outputLibrary.data?.items.find(
-					(item) => item.output.id === selectedDoc.id,
-				)?.output.kind)
-			: null;
-	const selectedOutput =
-		selectedDoc?.type === "output"
-			? (outputs.data?.items.find((output) => output.id === selectedDoc.id) ??
-				outputLibrary.data?.items.find(
-					(item) => item.output.id === selectedDoc.id,
-				)?.output)
-			: null;
+	const { selectedOutput, selectedOutputKind } = deriveSelectedOutput(
+		selectedDoc,
+		outputs.data?.items,
+		outputLibrary.data?.items,
+	);
 
 	return {
 		workspaces,
