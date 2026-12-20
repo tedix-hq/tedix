@@ -8,7 +8,6 @@ import {
 	callJev,
 	JEV_MODEL,
 	JevOffMenuError,
-	JevRequestError,
 	JevResponseError,
 } from "@tedix/workers-ai/jev";
 import { buildModelRef } from "@tedix/api-contract/schemas/model-catalog";
@@ -39,6 +38,11 @@ import {
 	JevMissingRateError,
 	JevUsagePersistenceError,
 } from "./jev-judgment-errors";
+import {
+	buildJudgmentRequest,
+	classifyJudgmentFailure,
+	estimateJudgmentTokens,
+} from "./jev-judgment-payload";
 
 /** Refusals that belong to one source, so the next source may still serve. */
 const SOURCE_DENIALS = new Set([
@@ -87,16 +91,13 @@ export async function judgeOnSource<Q extends Record<string, JevQuestion>>(
 		db,
 		env,
 		context,
-		state,
-		questions,
 		source,
 		billingSource,
 		sessionType,
-		model,
-		timeoutMs = 2000,
-		signal,
 		onExecutionAttempts,
 	} = input;
+	const request = buildJudgmentRequest(input);
+	const { model, questions, timeoutMs } = request;
 	const { transport } = options;
 	let admitted: KernelGatewayContext | undefined;
 	let ownKeyPaid = false;
@@ -146,21 +147,7 @@ export async function judgeOnSource<Q extends Record<string, JevQuestion>>(
 				source: billingSource,
 				execution,
 				body,
-				tokenEstimates: {
-					// A byte is a conservative token bound; /3 undercounts multilingual state.
-					input:
-						typeof body === "string"
-							? Math.max(1, new TextEncoder().encode(body).byteLength)
-							: 30000,
-					// Bound copied legends plus answer probabilities and envelope for any primitive.
-					output: Object.values(questions).reduce(
-						(sum, question) =>
-							sum +
-							new TextEncoder().encode(JSON.stringify(question)).byteLength +
-							1024,
-						128,
-					),
-				},
+				tokenEstimates: estimateJudgmentTokens(body, questions),
 			});
 			context.executionAttempts?.push(...attempts);
 			onExecutionAttempts?.(attempts);
@@ -319,13 +306,7 @@ export async function judgeOnSource<Q extends Record<string, JevQuestion>>(
 	const callStartedAt = performance.now();
 	let callDurationMs: number | undefined;
 	try {
-		const result = await callJev(client, {
-			model,
-			state,
-			questions,
-			signal,
-			timeoutMs,
-		});
+		const result = await callJev(client, request);
 		callDurationMs = Math.max(0, performance.now() - callStartedAt);
 		const persistence = recordUsage(result.usage, result.model, callDurationMs);
 		if (input.holdUsagePersistence)
@@ -345,22 +326,13 @@ export async function judgeOnSource<Q extends Record<string, JevQuestion>>(
 		// Nothing was sent on this source; the next one may still serve.
 		if (denial && options.moveOnDenial && SOURCE_DENIALS.has(denial))
 			return { kind: "next", code: denial };
-		let reason = failureReason;
-		if (error instanceof JevResponseError)
-			reason = error.status
-				? `provider_http_${error.status}`
-				: "invalid_provider_response";
-		else if (error instanceof JevRequestError) reason = `request_${error.code}`;
-		else if (denial) reason = `billing_${denial}`;
-		else if (
-			error instanceof Error &&
-			(error.message === "Jev request timed out" ||
-				["AbortError", "TimeoutError"].includes(error.name))
-		)
-			reason = "aborted_or_timeout";
+		const { reason, failure, status, timedOut } = classifyJudgmentFailure(
+			error,
+			denial,
+			failureReason,
+		);
 		const elapsedMs = Math.round(performance.now() - callStartedAt);
-		if (error instanceof Error && error.message === "Jev request timed out")
-			startCooldown(options.cooldown, Date.now());
+		if (timedOut) startCooldown(options.cooldown, Date.now());
 		// The class name is safe to log; a message may carry provider or request text.
 		const errorClass = error instanceof Error ? error.name : typeof error;
 		console.warn(
@@ -368,14 +340,8 @@ export async function judgeOnSource<Q extends Record<string, JevQuestion>>(
 			{
 				executionId: admitted?.executionId ?? null,
 				payer: planned.kind === "api_key" ? "tenant" : "tedix",
-				failure:
-					error instanceof JevResponseError
-						? "provider_response"
-						: error instanceof JevRequestError
-							? "pre_dispatch"
-							: "dispatch_or_admission",
-				status:
-					error instanceof JevResponseError ? (error.status ?? null) : null,
+				failure,
+				status,
 			},
 		);
 		if (reason === "rate_missing_rate" && input.reportMissingRate)
