@@ -1,29 +1,16 @@
-import {
-	Collapsible,
-	CollapsibleDefaultTrigger,
-	CollapsibleDefaultContent,
-} from "@/components/kumo/collapsible";
 import { OrganizationMark } from "@/shared/organization-mark";
 import { ArrowRight } from "@phosphor-icons/react";
 import type {
 	OsShareAccess,
 	OsShareRole,
 } from "@tedix/api-contract/schemas/os-share-links";
-import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-gadgets";
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
-import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
-import {
-	Card,
-	CardContent,
-	CardHeader,
-	CardTitle,
-} from "@/components/kumo/card";
-import { CodeBlock } from "@/components/kumo/code";
 import { Text } from "@/components/kumo/text";
 import { LoadingArea } from "@/components/loading-area";
+import { SharedGadgetCard, type SharedGadget } from "./shared-gadget-card";
 import { SharedReviewBatch } from "./shared-review-batch";
 import {
 	SharedWorkspaceContents,
@@ -31,25 +18,12 @@ import {
 } from "@/components/shared-workspace-contents";
 import { ShareControls } from "@/components/share-controls";
 import { GuestThemeButton } from "@/components/app-theme-button";
-import { WidgetFrame } from "@/components/widget-frame";
 import { OutputContentView } from "@/components/output-content";
 import { SharedFileView } from "@/components/shared-file-view";
-import { gadgetWidgetTargetFromManifest } from "@/lib/gadget-widget-target";
 import { followDeviceTheme } from "@/lib/theme";
 import { absoluteTime } from "@/lib/time";
 import { adoptShareLinkAddress } from "@/lib/share-link-session";
 import { pollShareSession, shareRequest } from "@/lib/share-session-refresh";
-
-type SharedGadget = {
-	id: string;
-	name: string;
-	description: string | null;
-	revision: null | {
-		id: string;
-		revision: number;
-		manifest: Partial<OsGadgetManifest>;
-	};
-};
 
 export type SharePayload = {
 	organization?: { name: string; logoUrl: string | null } | null;
@@ -102,70 +76,6 @@ type PageState =
 	| { status: "loading" }
 	| { status: "ready"; payload: SharePayload; sessionToken: string }
 	| { status: "unavailable" };
-
-function SharedGadgetCard({
-	gadget,
-	role,
-}: {
-	gadget: SharedGadget;
-	role: OsShareRole;
-}) {
-	const manifest = gadget.revision?.manifest;
-	const widgetTarget = gadgetWidgetTargetFromManifest(
-		manifest?.entry
-			? ({
-					entry: manifest.entry,
-					capabilities: manifest.capabilities ?? [],
-					...(manifest.skillSlug ? { skillSlug: manifest.skillSlug } : {}),
-					...(manifest.notes ? { notes: manifest.notes } : {}),
-				} satisfies OsGadgetManifest)
-			: null,
-	);
-	return (
-		<Card>
-			<CardHeader>
-				<CardTitle>{gadget.name}</CardTitle>
-				<Text as="p" role="body" tone="secondary" className="m-0">
-					{gadget.description ?? "Shared App"}
-				</Text>
-			</CardHeader>
-			<CardContent className="grid gap-3">
-				{gadget.revision && (
-					<Badge variant="secondary">Revision {gadget.revision.revision}</Badge>
-				)}
-				{widgetTarget ? (
-					<WidgetFrame
-						appSlug={widgetTarget.appSlug}
-						resourceUri={widgetTarget.resourceUri}
-						title={gadget.name}
-					/>
-				) : (
-					<Alert variant="warning">
-						<AlertTitle>No runnable MCP Apps view</AlertTitle>
-						<AlertDescription>
-							This revision has no standard widget resource.
-						</AlertDescription>
-					</Alert>
-				)}
-				{role === "build" && manifest && (
-					<Collapsible>
-						<CollapsibleDefaultTrigger className="group/disclosure">
-							Shared source manifest
-						</CollapsibleDefaultTrigger>
-						<CollapsibleDefaultContent keepMounted>
-							<CodeBlock
-								className="max-h-72 overflow-auto"
-								code={JSON.stringify(manifest, null, 2)}
-								lang="json"
-								showCopyButton
-							/>
-						</CollapsibleDefaultContent>
-					</Collapsible>
-				)}
-			</CardContent>
-		</Card>
-	);
-}
 
 export function SharedResourcePage() {
 	const [state, setState] = useState<PageState>({ status: "loading" });
