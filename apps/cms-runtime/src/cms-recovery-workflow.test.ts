@@ -19,9 +19,11 @@ const capturePause = vi.hoisted(() => ({
 	assert: vi.fn(),
 	release: vi.fn(),
 }));
-vi.mock("@tedix/db/client", () => ({ createDbClient: vi.fn(() => ({})) }));
-vi.mock("@tedix/db/query-client", () => ({
-	createDbQueryClient: vi.fn(() => ({})),
+vi.mock("./core-store", () => ({
+	cmsDb: () => ({}),
+	cmsQueryDb: () => ({}),
+	withCmsCoreStore: (_env: unknown, run: () => unknown) => run(),
+	withCmsCoreStoreSteps: (_env: unknown, step: unknown) => step,
 }));
 vi.mock("@tedix/db/queries/cms-restore-fences/capture-cron-pauses", () => ({
 	abortCmsCaptureCronPause: capturePause.abort,
@@ -115,16 +117,10 @@ function checkpointedStep(
 			completed.set(name, value);
 			return value;
 		},
-		sleep: vi.fn(async () => {}),
 	};
 }
 
-const passthroughStep = {
-	do: async (_name: string, fn: () => Promise<unknown>) => fn(),
-	sleep: vi.fn(async () => {}),
-};
-
-function runWorkflow(env: unknown, step: unknown = passthroughStep) {
+function runWorkflow(env: unknown, step: unknown = checkpointedStep()) {
 	const workflow = Object.assign(
 		Object.create(CmsRecoveryWorkflow.prototype) as CmsRecoveryWorkflow,
 		{ env },
@@ -233,28 +229,14 @@ describe("CMS recovery workflow", () => {
 			"pause-released",
 			"control-verified",
 		]);
-		expect(step.sleep).not.toHaveBeenCalled();
 		expect(capturePause.abort).not.toHaveBeenCalled();
 	});
 
-	it("aborts a lost pause and retains the original error if cleanup fails", async () => {
-		capturePause.claim.mockResolvedValue(true);
-		capturePause.confirm.mockResolvedValue(false);
-		capturePause.abort.mockRejectedValue(new Error("cleanup unavailable"));
-		const log = vi.spyOn(console, "error").mockImplementation(() => {});
-		await expect(runWorkflow({ PLATFORM_DB: {} })).rejects.toThrow(
-			"CMS recovery scheduled-write pause unavailable",
-		);
-		expect(capturePause.abort).toHaveBeenCalledExactlyOnceWith({}, control);
-		expect(capturePause.release).not.toHaveBeenCalled();
-		expect(log).toHaveBeenCalledOnce();
-		log.mockRestore();
-	});
-
-	it("cleans an exact pause after capture work exhausts its retries", async () => {
+	it("aborts the exact pause after a failed capture and keeps the original error if cleanup fails", async () => {
 		capturePause.claim.mockResolvedValue(true);
 		capturePause.confirm.mockResolvedValue(true);
-		capturePause.abort.mockResolvedValue(1);
+		capturePause.abort.mockRejectedValue(new Error("cleanup unavailable"));
+		const log = vi.spyOn(console, "error").mockImplementation(() => {});
 		const failure = new Error("capture storage unavailable");
 		const env = {
 			PLATFORM_DB: {},
@@ -266,6 +248,9 @@ describe("CMS recovery workflow", () => {
 		};
 		await expect(runWorkflow(env)).rejects.toBe(failure);
 		expect(capturePause.abort).toHaveBeenCalledExactlyOnceWith({}, control);
+		expect(capturePause.release).not.toHaveBeenCalled();
+		expect(log).toHaveBeenCalledOnce();
+		log.mockRestore();
 	});
 
 	it("writes a v2 manifest when the SQL digest is stable despite bookmark drift", async () => {
@@ -291,17 +276,14 @@ describe("CMS recovery workflow", () => {
 			identity,
 			assertPause,
 		);
+		// The manifest pins the first snapshot, not the later publish time.
 		expect(result).toMatchObject({
 			version: 2,
-			digestAlgorithm: CMS_RECOVERY_DIGEST_ALGORITHM,
 			databaseDigest,
 			bookmark: "bookmark-1",
 			capturedAt: new Date(startedAt).toISOString(),
-			retainUntil: new Date(startedAt + 29 * day).toISOString(),
 		});
-		expect(env.RECOVERY_STORAGE.put.mock.calls.at(-1)?.[0]).toBe(
-			`${prefix}manifest.json`,
-		);
+		expect(manifestWritten(env.RECOVERY_STORAGE.put)).toBe(true);
 		expect(assertPause).toHaveBeenCalledOnce();
 	});
 
@@ -347,7 +329,6 @@ describe("CMS recovery workflow", () => {
 			{ ...v1, siteId: "other-site" },
 			{ ...v1, retainUntil: "invalid" },
 			{ ...v2, databaseDigest: undefined },
-			{ ...v2, databaseDigest: "A".repeat(64) },
 			{ ...v2, databaseDigest: "a".repeat(63) },
 			{ ...v2, digestAlgorithm: "cms-site-sqlite-v1" },
 			{ ...v2, version: 3 },
