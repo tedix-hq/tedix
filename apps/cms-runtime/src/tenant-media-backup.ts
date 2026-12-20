@@ -1,5 +1,12 @@
 import { createHash } from "node:crypto";
 import { r2RestHeaders } from "./r2-rest";
+import {
+	assertHttpMetadataMatches,
+	type MediaHttpMetadata,
+	mediaHttpHeaders,
+	readHttpMetadata,
+	sourceUrl,
+} from "./tenant-media-http";
 
 const R2_REQUEST_TIMEOUT_MS = 25_000;
 const R2_TRANSFER_TIMEOUT_MS = 120_000;
@@ -13,48 +20,9 @@ export interface MediaPage {
 	objects: MediaObject[];
 	cursor?: string;
 }
-interface MediaHttpMetadata {
-	contentType?: string;
-	cacheControl?: string;
-	contentDisposition?: string;
-	contentEncoding?: string;
-	contentLanguage?: string;
-}
 
 export interface VerifiedMediaObject extends MediaObject, MediaHttpMetadata {
 	sha256: string;
-}
-
-const HTTP_METADATA_FIELDS = [
-	"contentType",
-	"cacheControl",
-	"contentDisposition",
-	"contentEncoding",
-	"contentLanguage",
-] as const;
-
-function readHttpMetadata(headers: Headers): MediaHttpMetadata {
-	return {
-		contentType: headers.get("content-type") ?? undefined,
-		cacheControl: headers.get("cache-control") ?? undefined,
-		contentDisposition: headers.get("content-disposition") ?? undefined,
-		contentEncoding: headers.get("content-encoding") ?? undefined,
-		contentLanguage: headers.get("content-language") ?? undefined,
-	};
-}
-
-function assertHttpMetadataMatches(
-	actual: MediaHttpMetadata | undefined,
-	expected: MediaHttpMetadata,
-	message: string,
-): void {
-	if (
-		HTTP_METADATA_FIELDS.some(
-			(field) =>
-				(actual?.[field] ?? undefined) !== (expected[field] ?? undefined),
-		)
-	)
-		throw new Error(message);
 }
 
 /** A byte-level comparison is required after REST PUT, which can change ETags. */
@@ -163,15 +131,11 @@ export async function restoreSourceMediaObject(args: {
 		args.record,
 		"CMS restore drill backup metadata changed before restore",
 	);
-	const headers = r2RestHeaders(args.token, args.jurisdiction);
-	for (const [name, value] of [
-		["Content-Type", args.record.contentType],
-		["Cache-Control", args.record.cacheControl],
-		["Content-Disposition", args.record.contentDisposition],
-		["Content-Encoding", args.record.contentEncoding],
-		["Content-Language", args.record.contentLanguage],
-	] as const)
-		if (value) headers[name] = value;
+	const headers = r2RestHeaders(
+		args.token,
+		args.jurisdiction,
+		mediaHttpHeaders(args.record),
+	);
 	const sentHash = createHash("sha256");
 	let sentBytes = 0;
 	const checked = upload.body.pipeThrough(
@@ -228,11 +192,6 @@ export async function restoreSourceMediaObject(args: {
 }
 
 const PAGE_SIZE = 100;
-
-function sourceUrl(accountId: string, slug: string, key?: string): string {
-	const root = `https://api.cloudflare.com/client/v4/accounts/${accountId}/r2/buckets/tedix-cms-media-${slug}/objects`;
-	return key === undefined ? root : `${root}/${encodeURIComponent(key)}`;
-}
 
 export async function listMediaPage(args: {
 	accountId: string;
