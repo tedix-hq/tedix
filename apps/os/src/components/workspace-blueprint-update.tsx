@@ -1,10 +1,7 @@
 import { ArrowCircleUp } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import type {
-	OsAppDraftContent,
-	OsBlueprintUpgradeReport,
-} from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
+import type { OsAppDraftContent } from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
 import type { OsCollaborationProposal } from "@tedix/api-contract/schemas/os-collaboration";
 import type { OsGadget } from "@tedix/api-contract/schemas/os-gadgets";
 import type { OsWorkspace } from "@tedix/api-contract/schemas/os-workspaces";
@@ -29,87 +26,13 @@ import { Text } from "@/components/kumo/text";
 import { Toolbar } from "@/components/kumo/toolbar";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
-import { blueprintDetailQueryOptions } from "@/lib/query-options/workspaces";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
+import {
+	type BlueprintUpdateCandidate,
+	blueprintUpdateChanges,
+} from "./workspace-blueprint-update-candidate";
 
-type Candidate = { id: string; revision: number };
-
-/**
- * The newer published version of the blueprint this workspace was made from,
- * or null when it is up to date, hand-made, or the owner already chose to
- * stay on this version after looking at that same update.
- */
-function blueprintUpdateCandidate(
-	workspace: Pick<
-		OsWorkspace,
-		"sourceBlueprintRevisionNumber" | "blueprintDecision"
-	>,
-	current:
-		| { id: string; revision: number; publishedAt: string | null }
-		| null
-		| undefined,
-): Candidate | null {
-	const pinned = workspace.sourceBlueprintRevisionNumber;
-	if (!current || pinned === null || current.publishedAt === null) return null;
-	if (current.revision <= pinned) return null;
-	const decision = workspace.blueprintDecision;
-	if (
-		decision?.decision === "stay_pinned" &&
-		decision.reviewedRevisionId === current.id
-	) {
-		return null;
-	}
-	return { id: current.id, revision: current.revision };
-}
-
-const APP_CHANGE: Record<string, string> = {
-	added: "New app",
-	changed: "Updated app",
-	removed: "Removed app (archived, not deleted)",
-};
-
-const REQUIREMENT_CHANGE: Record<string, string> = {
-	added: "Now needs",
-	removed: "No longer needs",
-	repinned: "Needs a different version of",
-};
-
-/** Plain-language lines for what an update changes. */
-function blueprintUpdateChanges(
-	report: Pick<
-		OsBlueprintUpgradeReport,
-		"gadgetChanges" | "requirementChanges"
-	>,
-): string[] {
-	return [
-		...report.gadgetChanges.flatMap((row) =>
-			APP_CHANGE[row.change] ? [`${APP_CHANGE[row.change]}: ${row.name}`] : [],
-		),
-		...report.requirementChanges.flatMap((row) =>
-			REQUIREMENT_CHANGE[row.change]
-				? [`${REQUIREMENT_CHANGE[row.change]} ${row.subject}`]
-				: [],
-		),
-	];
-}
-
-/** The update this workspace's blueprint offers, if any, with the blueprint's name. */
-export function useBlueprintUpdate(workspace: OsWorkspace | undefined) {
-	const blueprintId = workspace?.sourceBlueprintId ?? null;
-	const blueprint = useQuery({
-		...blueprintDetailQueryOptions(blueprintId ?? ""),
-		// Hand-made workspaces never ask for a blueprint.
-		enabled: blueprintId !== null,
-		retry: false,
-	});
-	const candidate =
-		workspace && blueprint.data
-			? blueprintUpdateCandidate(workspace, blueprint.data.currentRevision)
-			: null;
-	return candidate && blueprint.data
-		? { candidate, blueprintName: blueprint.data.blueprint.name }
-		: null;
-}
+export { useBlueprintUpdate } from "./workspace-blueprint-update-candidate";
 
 /** Header marker; at phone width it hides and the workspace menu carries it. */
 export function BlueprintUpdateButton({
@@ -159,7 +82,7 @@ export function BlueprintUpdateDialog({
 }: {
 	workspace: OsWorkspace;
 	blueprintName: string;
-	candidate: Candidate;
+	candidate: BlueprintUpdateCandidate;
 	onOpenChange: (open: boolean) => void;
 }) {
 	const queryClient = useQueryClient();
