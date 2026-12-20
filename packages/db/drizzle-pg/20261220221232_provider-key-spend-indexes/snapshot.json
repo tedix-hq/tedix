@@ -1,0 +1,121 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "c03dbfc4-3049-4b65-8ff6-4a1f9ead27a8",
+	"prevIds": ["0f501bf6-e6c0-4664-9052-b1798b1d9b77"],
+	"footprints": [
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"provider_execution_attempts",
+				"idx_provider_execution_org_external"
+			],
+			"writes": [
+				"s|idx|public.idx_provider_execution_org_external",
+				"n|idx|public.idx_provider_execution_org_external",
+				"e|idx|public.idx_provider_execution_org_external",
+				"n|rel|public.idx_provider_execution_org_external"
+			],
+			"reads": [
+				"n|tbl|public.provider_execution_attempts",
+				"n|sch|public",
+				"n|col|public.provider_execution_attempts.organization_id",
+				"n|col|public.provider_execution_attempts.provider"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"tedi_call_costs",
+				"idx_call_costs_org_own_key_calls"
+			],
+			"writes": [
+				"s|idx|public.idx_call_costs_org_own_key_calls",
+				"n|idx|public.idx_call_costs_org_own_key_calls",
+				"e|idx|public.idx_call_costs_org_own_key_calls",
+				"n|rel|public.idx_call_costs_org_own_key_calls"
+			],
+			"reads": [
+				"n|tbl|public.tedi_call_costs",
+				"n|sch|public",
+				"n|col|public.tedi_call_costs.org_id",
+				"n|col|public.tedi_call_costs.gateway_id",
+				"n|col|public.tedi_call_costs.snapshot_at"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "provider_execution_attempts",
+				"name": "idx_provider_execution_org_external",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "organization_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "provider",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": "\"settlement_mode\" = 'external'",
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_call_costs",
+				"name": "idx_call_costs_org_own_key_calls",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "org_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "gateway_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "snapshot_at",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": "\"gateway_id\" IN ('provider-key-attempt', 'provider-test', 'provider-voice', 'provider-key-skill', 'provider-document', 'aws-cloudwatch')",
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		}
+	]
+}

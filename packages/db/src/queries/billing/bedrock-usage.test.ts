@@ -333,3 +333,54 @@ for (const store of ["d1", "postgres"] as const)
 			});
 		});
 	});
+
+describe("provider key ledger plan on postgres", () => {
+	it("seeks the key's executions and own-key rows instead of the organization's month", async () => {
+		const statements: [string, unknown[]][] = [];
+		const { db, engine, close } = await createMigratedPostgres((text, params) =>
+			statements.push([text, params]),
+		);
+		try {
+			await engine.exec(`
+				INSERT INTO organizations(id, name, slug) VALUES ('org-customer', 'Customer', 'customer');
+				INSERT INTO provider_execution_attempts
+					(id, organization_id, source, idempotency_key, settlement_mode, provider, request_model,
+					transport_kind, api_kind, provider_resource, provider_origin, deployment_scope, authorized_at, send_before)
+				SELECT 'exec-' || i, 'org-customer', 'runtime', 'exec-' || i,
+					CASE WHEN i % 1000 = 0 THEN 'external' ELSE 'managed' END, 'aws-bedrock', 'm',
+					'gateway-https', 'bedrock-converse', '${ACCOUNT}', 'https://bedrock-runtime.us-east-1.amazonaws.com',
+					'[]', '2026-12-01T00:00:00.000Z', '2026-12-31T00:00:00.000Z'
+				FROM generate_series(1, 20000) AS i;
+				INSERT INTO tedi_call_costs
+					(id, org_id, gateway_log_id, gateway_id, snapshot_at, model, provider, source,
+					session_count, provider_execution_id, estimated_cost_usd)
+				SELECT 'call-' || i, 'org-customer', 'call-' || i,
+					CASE WHEN i % 1000 = 1 THEN 'provider-key-attempt' ELSE 'llm' END,
+					to_char(TIMESTAMP '2026-12-01' + i * 30 * INTERVAL '1 second', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+					'm', 'aws-bedrock', 'key/aws-bedrock:runner', 1, 'exec-' || (i % 20000 + 1), 0.1
+				FROM generate_series(1, 60000) AS i;
+				ANALYZE provider_execution_attempts;
+				ANALYZE tedi_call_costs;`);
+			const report = await readProviderKeyLedger(
+				db,
+				{ ...east, since: "2026-12-01T00:00:00.000Z" },
+				{ until: "2026-12-21T00:00:00.000Z", deadline: Date.now() + 9_000 },
+			);
+			expect(report.usage.reduce((total, row) => total + row.calls, 0)).toBe(
+				115,
+			);
+			const [text, params] = statements.find(([q]) => q.includes("usage_day"))!;
+			const plan = (
+				await engine.query<{ "QUERY PLAN": string }>(`EXPLAIN ${text}`, params)
+			).rows
+				.map((row) => row["QUERY PLAN"])
+				.join("\n");
+			expect(plan).toContain("idx_provider_execution_org_external");
+			expect(plan).toContain("idx_call_costs_org_own_key_calls");
+			expect(plan).not.toMatch(/idx_call_costs_org |idx_call_costs_org_tedi/);
+			expect(plan).not.toContain("Seq Scan on tedi_call_costs");
+		} finally {
+			await close();
+		}
+	}, 120_000);
+});

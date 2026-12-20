@@ -8727,6 +8727,9 @@ export const providerExecutionAttempts = pgTable(
 			t.authorizedAt,
 			t.billingReservationId,
 		),
+		index("idx_provider_execution_org_external")
+			.on(t.organizationId, t.provider)
+			.where(sql`${t.settlementMode} = 'external'`),
 	],
 );
 export const providerInstallations = pgTable(
@@ -10135,6 +10138,13 @@ export const tediCallCosts = pgTable(
 		index("idx_call_costs_provider_units_queue")
 			.on(t.snapshotAt, t.gatewayLogId)
 			.where(sql`(usage_kind IS NOT NULL)`),
+		// Keep the gateway ids identical to directCallsWhere in
+		// queries/billing/provider-key-attribution.ts.
+		index("idx_call_costs_org_own_key_calls")
+			.on(t.orgId, t.gatewayId, t.snapshotAt)
+			.where(
+				sql`${t.gatewayId} IN ('provider-key-attempt', 'provider-test', 'provider-voice', 'provider-key-skill', 'provider-document', 'aws-cloudwatch')`,
+			),
 	],
 );
 export const tediControlPlaneBindingHistory = pgTable(

@@ -37,8 +37,6 @@ export type ProviderKeyUsageRow = {
 	tokens: number;
 };
 
-const LEDGER_PASS_MS = 7 * 86_400_000;
-
 /** Read totals, missing prices and call status using the same two attribution predicates. */
 export async function readProviderKeyLedger(
 	db: DbClient,
@@ -73,61 +71,35 @@ export async function readProviderKeyLedger(
 			"usage_error_at",
 		),
 	});
-	// Only probe execution IDs found in the indexed ledger range. The scalar
-	// lookup keeps Postgres from building a hash over execution history.
-	const keyExecution = db
-		.select({ id: execution.id })
+	const range = attribution.ledgerWindowWhere(cost, params, window?.until);
+	// Start from the key's executions (idx_provider_execution_org_external)
+	// and the own-key gateway rows (idx_call_costs_org_own_key_calls), so the
+	// read does not scan every call the organization made in the month.
+	const query = db
+		.select(projection(sql`1`))
 		.from(execution)
-		.where(
-			and(
-				eq(execution.id, cost.executionId),
-				attribution.keyExecutionWhere(execution, params),
-			),
+		.innerJoin(cost, eq(cost.executionId, execution.id))
+		.where(and(range, attribution.keyExecutionWhere(execution, params)))
+		.groupBy(day, cost.model)
+		.unionAll(
+			db
+				.select(projection(sql`${cost.sessionCount}`))
+				.from(cost)
+				.where(and(range, attribution.directCallsWhere(cost, params)))
+				.groupBy(day, cost.model),
 		);
-	const readPass = (since: string, until?: string, budgetMs?: number) => {
-		const range = attribution.ledgerWindowWhere(
-			cost,
-			{ ...params, since },
-			until,
-		);
-		const query = db
-			.select(projection(sql`1`))
-			.from(cost)
-			.where(and(range, eq(cost.executionId, sql`(${keyExecution})`)))
-			.groupBy(day, cost.model)
-			.unionAll(
-				db
-					.select(projection(sql`${cost.sessionCount}`))
-					.from(cost)
-					.where(and(range, attribution.directCallsWhere(cost, params)))
-					.groupBy(day, cost.model),
-			);
-		return withinStatementBudget(db, query, budgetMs, { noJit: true });
-	};
-
-	const rows = [];
+	let budgetMs: number | undefined;
 	if (window) {
-		const end = Date.parse(window.until);
-		for (let from = Date.parse(params.since); from < end;) {
-			const to = Math.min(end, from + LEDGER_PASS_MS);
-			const remaining = window.deadline - Date.now();
-			if (remaining <= 0)
-				throw new DOMException(
-					"Provider key spend deadline expired",
-					"TimeoutError",
-				);
-			rows.push(
-				...(await readPass(
-					new Date(from).toISOString(),
-					new Date(to).toISOString(),
-					remaining,
-				)),
+		budgetMs = window.deadline - Date.now();
+		if (budgetMs <= 0)
+			throw new DOMException(
+				"Provider key spend deadline expired",
+				"TimeoutError",
 			);
-			from = to;
-		}
-	} else {
-		rows.push(...(await readPass(params.since)));
 	}
+	const rows = await withinStatementBudget(db, query, budgetMs, {
+		noJit: true,
+	});
 	const merged = new Map<string, ProviderKeyUsageRow>();
 	let lastSuccessAt: string | null = null;
 	let lastErrorAt: string | null = null;
