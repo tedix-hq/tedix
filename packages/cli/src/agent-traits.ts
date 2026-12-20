@@ -114,6 +114,7 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 			probe: "app-server",
 			transcript: "sessions",
 			backupCredits: true,
+			requiresWeeklyForecast: true,
 		},
 		provider: "openai",
 		localPreflight: "codex-doctor",

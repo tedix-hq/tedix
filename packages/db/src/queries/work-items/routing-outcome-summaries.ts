@@ -6,7 +6,7 @@ import {
 	gt,
 	gte,
 	lte,
-	notInArray,
+	ne,
 	sql,
 	type SQL,
 } from "drizzle-orm";
@@ -240,7 +240,9 @@ export async function summarizeRoutingOutcomes(
 	const weight = sql`pow(2, -(${ageDays}) / 7.0)`;
 	// Failures outside the model's control are counted beside the route's
 	// results, never in them. Grouped like the evidence, so it is read once.
-	const attribution = outcomeFailureAttribution(db, outcomes);
+	const attribution = sql<AttemptFailureAttribution | null>`case
+		when ${outcomes.outcome} = 'expired' then 'infrastructure'
+		else ${outcomeFailureAttribution(db, outcomes)} end`;
 	const { viewerUserId, checks } = params;
 	// The Work row is read by key as a scalar subquery. As an EXISTS or a join,
 	// Postgres took the feature filter for about one row and scanned every Work
@@ -269,7 +271,7 @@ export async function summarizeRoutingOutcomes(
 		eq(outcomes.orgId, params.orgId),
 		gte(outcomes.finishedAt, params.since),
 		lte(outcomes.finishedAt, params.until),
-		notInArray(outcomes.outcome, ["cancelled", "expired"]),
+		ne(outcomes.outcome, "cancelled"),
 		params.workKind ? eq(outcomes.workKind, params.workKind) : undefined,
 		params.features ? taskFeatureMatch(db, params.features) : undefined,
 		viewerUserId || checks === "only"
@@ -378,6 +380,10 @@ export async function summarizeRoutingOutcomes(
 			excludedFailures: { dispatch: 0, infrastructure: 0, unknown: 0 },
 		};
 		routes.set(key, route);
+		// Even a lost lease can incur a bill. Keep spend separate from the
+		// evidence used to judge the model's answer.
+		route.costMicros += row.costMicros;
+		route.pricedAttempts += row.pricedAttempts;
 		if (row.attribution && row.attribution !== "model") {
 			route.excludedFailures[row.attribution] += row.attempts;
 			continue;
@@ -389,8 +395,6 @@ export async function summarizeRoutingOutcomes(
 		route.weightedAttempts += row.weightedAttempts;
 		route.weightedSuccesses +=
 			(SUCCESS_CREDIT[row.evidence] ?? 0) * row.weightedAttempts;
-		route.costMicros += row.costMicros;
-		route.pricedAttempts += row.pricedAttempts;
 		route.tokensIn += row.tokensIn;
 		route.tokensOut += row.tokensOut;
 		route.wallTimeMs += row.wallTimeMs;

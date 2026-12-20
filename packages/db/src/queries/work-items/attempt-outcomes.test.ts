@@ -688,7 +688,15 @@ describe("attempt outcome records", () => {
 			costMicros: 1200,
 			wallTimeMs: 300_000,
 		});
-		expect(await routing(db, { since: iso(-1), until: iso(6) })).toEqual([]);
+		const expiredRoutes = await routing(db, { since: iso(-1), until: iso(6) });
+		expect(expiredRoutes).toHaveLength(2);
+		for (const route of expiredRoutes)
+			expect(route).toMatchObject({
+				attempts: 0,
+				rawAttempts: 1,
+				excludedFailures: { infrastructure: 1 },
+			});
+		expect(expiredRoutes.every((row) => row.pricedAttempts === 0)).toBe(true);
 		await recordExpiredAttemptCost(db, {
 			attemptId: "attempt-expired-bedrock",
 			orgId: "org",
@@ -697,6 +705,10 @@ describe("attempt outcome records", () => {
 			rateVersionIds: [],
 			costTypeSegments: null,
 		});
+		const priced = await routing(db, { since: iso(-1), until: iso(6) });
+		expect(priced.find((row) => row.pricedAttempts === 1)?.costMicros).toBe(
+			1200,
+		);
 		await seedWork("settled-codex", { projectId: "alpha" });
 		const reading = { before: 11, beforeAt: 0, after: 12, afterAt: 10 };
 		await run(db, "settled-codex", {

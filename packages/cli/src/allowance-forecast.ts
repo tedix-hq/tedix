@@ -5,6 +5,7 @@ import type {
 	SubscriptionAllowanceState,
 } from "@tedix/api-contract/schemas/allowance-forecast";
 import type { RoutingPolicy } from "@tedix/api-contract/schemas/runner-routing";
+import { agentTraits } from "./agent-traits";
 import type { AttemptQuotaSample, BudgetSnapshot } from "./scheduler-budget";
 import {
 	nearLimitFor,
@@ -68,7 +69,11 @@ export function forecastWindows(
 	attemptSamples: readonly AttemptQuotaSample[] = [],
 ): AllowanceWindowForecast[] {
 	const { reserve, minimumReserve } = paceReserve(policy, id, budget, now);
-	if (policy.paceReservePercent?.[id] === 0) return [];
+	if (
+		policy.paceReservePercent?.[id] === 0 &&
+		!agentTraits(id).planLimits?.requiresWeeklyForecast
+	)
+		return [];
 	const floor = Math.max(nearLimitFor(policy, id, executor), minimumReserve);
 	const taperHours = policy.paceTaperHours ?? 30;
 	const previous = budget.previousUsage;

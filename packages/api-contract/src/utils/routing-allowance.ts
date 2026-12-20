@@ -149,9 +149,10 @@ function dedicatedFit(allowance: ChoiceAllowance | undefined, hard: boolean) {
 const costPerLanded = ({ choice }: AllowanceCandidate) =>
 	choice.expectedCostPerLandedUsd ?? Number.POSITIVE_INFINITY;
 
-const durationPerLanded = ({ choice }: AllowanceCandidate) =>
+const durationPerLanded = ({ choice, runnerLoad }: AllowanceCandidate) =>
 	typeof choice.expectedDurationMs === "number"
-		? choice.expectedDurationMs / choice.expectedSuccess
+		? (choice.expectedDurationMs / choice.expectedSuccess) *
+			(1 + Math.min(1, (runnerLoad ?? 0) / 20))
 		: Number.POSITIVE_INFINITY;
 
 export function allowanceReceipt(allowance: ChoiceAllowance | undefined) {
@@ -266,7 +267,7 @@ export function allowancePick(
 	const speed =
 		tier >= 2 && typeof duration === "number"
 			? costPerLanded(pick) > cheapest
-				? ` Measured runs take about ${minutes(duration)}, faster than a cheaper comparable route within ${percent(COST_TIE_SHARE)} of its cost.`
+				? ` Measured runs take about ${minutes(duration)}, with a shorter estimated time per landing than a cheaper comparable route.`
 				: ` Measured runs take about ${minutes(duration)}.`
 			: "";
 	const headroomWindows = (list: readonly AllowanceCandidate[]) => [
@@ -323,6 +324,9 @@ export function allowancePick(
 			`Allowance pacing chose ${routeLabel(pick.choice)}: ${reason}${fit}${detail}.` +
 			` ${percent(pick.choice.expectedSuccess)} expected success${verified ? `, with ${verified} verified ${verified === 1 ? "success" : "successes"} on this route` : ""}.` +
 			(price === null ? "" : ` About $${price.toPrecision(3)} per run.`) +
+			(pick.choice.expectedCostPerLandedUsd == null
+				? ""
+				: ` Estimated $${pick.choice.expectedCostPerLandedUsd.toPrecision(3)} per landing including retries.`) +
 			speed +
 			(matchesDefault(pick)
 				? " Matches this Work's configured default route."

@@ -266,23 +266,40 @@ export function pickRoute(input: {
 		const { scored, draw, familyAttempts } = score(choice);
 		const pool = choice.creditPool;
 		const cost = scored.expectedCostUsd;
+		const plan = choice.allowance;
+		const chatGpt =
+			input.allowancePacing &&
+			plan?.subscription &&
+			(plan.plan === "codex" ||
+				choice.tool === "codex" ||
+				choice.model?.startsWith("codex/"));
+		const subscriptionHold =
+			chatGpt &&
+			(!plan.windows.length ||
+				subscriptionTier(plan) > 1 ||
+				plan.windows.some(
+					(w) => w.state !== "within_pace" && w.state !== "expiring",
+				))
+				? `ChatGPT subscription held: ${plan.windows.length ? (plan.summary ?? plan.state ?? "missing allowance") : (plan.summary ?? "no weekly forecast")}`
+				: undefined;
 		const creditHold =
-			pool &&
-			(pool.constraint !== "available"
-				? describeCreditPool(pool)
-				: cost !== null &&
-					  pool.remainingUsd !== null &&
-					  cost > pool.remainingUsd
-					? describeCreditPool(pool, "balance below estimated run cost")
-					: pool.budget &&
-						  cost !== null &&
-						  pool.windowSpentUsd !== null &&
-						  cost > pool.budget.usd - pool.windowSpentUsd
-						? describeCreditPool(
-								pool,
-								"budget headroom below estimated run cost",
-							)
-						: undefined);
+			subscriptionHold ??
+			(pool &&
+				(pool.constraint !== "available"
+					? describeCreditPool(pool)
+					: cost !== null &&
+						  pool.remainingUsd !== null &&
+						  cost > pool.remainingUsd
+						? describeCreditPool(pool, "balance below estimated run cost")
+						: pool.budget &&
+							  cost !== null &&
+							  pool.windowSpentUsd !== null &&
+							  cost > pool.budget.usd - pool.windowSpentUsd
+							? describeCreditPool(
+									pool,
+									"budget headroom below estimated run cost",
+								)
+							: undefined));
 		// Allowance pacing replaces the pace draw with the runner's forecast.
 		const allowancePace = input.allowancePacing
 			? null

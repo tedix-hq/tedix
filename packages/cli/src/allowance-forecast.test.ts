@@ -78,6 +78,28 @@ it("uses separate startup-credit keys for Azure and Bedrock on the same host", (
 });
 
 describe("subscription allowance forecast", () => {
+	it("forecasts Codex weekly allowance even when the interactive reserve is zero", () => {
+		const noReserve = { ...policy, paceReservePercent: { codex: 0 } };
+		for (const executor of ["codex", "t3"]) {
+			for (const [used, state] of [
+				[5, "within_pace"],
+				[75, "ahead_of_pace"],
+			] as const) {
+				expect(
+					routeAllowance(
+						noReserve,
+						"codex",
+						reading(used, 4),
+						now,
+						executor,
+						"gpt-6.2-sol",
+						undefined,
+						undefined,
+					),
+				).toMatchObject({ state, windows: [{ window: "Weekly", state }] });
+			}
+		}
+	});
 	it("leaves explicitly unpaced plans out of the forecast", () => {
 		const off = { ...policy, paceReservePercent: { claudeAgent: 0 } };
 		expect(

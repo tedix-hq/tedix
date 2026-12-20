@@ -47,6 +47,7 @@ export interface AgentTraits {
 		probe?: "app-server" | "agy" | "opencode-server";
 		transcript?: "sessions" | "projects";
 		backupCredits?: boolean;
+		requiresWeeklyForecast?: boolean;
 	};
 	/**
 	 * How the runner reads the harness's own model list, so it can offer a

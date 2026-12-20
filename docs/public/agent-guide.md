@@ -1234,8 +1234,9 @@ Claude and ChatGPT window to its reset from the plan's own readings, which
 include interactive use as well as runner Attempts. It spreads the allowance
 left above the reserve over the days left, so a quiet day leaves a larger
 share for the next one. Set `paceReservePercent` to keep a minimum share
-available for interactive use. Zero switches off weekly pacing for that
-provider; the near-limit check still applies. Use `paceReservePercentByOwner` to raise that
+available for interactive use. With a zero reserve, automatic ChatGPT picks
+still require room in the weekly forecast. For other providers, zero switches
+off weekly pacing and keeps the near-limit check. Use `paceReservePercentByOwner` to raise that
 minimum for Work assigned to a particular person as accountable owner.
 Allowance above the minimum can be released in the last `paceTaperHours`
 (30 by default). A window admits another run only while the
@@ -1262,12 +1263,15 @@ order:
    and remove the shared entry. Never copy one balance to both providers.
    Clef prefers pools projected to last until expiry over pools projected
    to run out early. Among these, the lowest
-   expected cost per landed Work wins; routes within 20% of that cost compete
-   on measured run time.
-4. A subscription route that is ahead of pace.
+   expected cost per landed Work includes retries. Routes within 20% of the
+   lowest cost compete on estimated time per landing using measured run time
+   and runner load.
+4. A subscription route that is ahead of pace, except ChatGPT. Automatic
+   allowance pacing holds Codex subscription routes until a fresh reading
+   shows room. If no eligible route remains, the task waits.
 5. A metered route without a reported credit balance that covers the run.
-6. A subscription route that is exhausted, or whose reading is older than
-   30 minutes or missing. None of these count as spare allowance.
+6. A non-ChatGPT subscription route that is exhausted or lacks a fresh
+   reading. None of these count as spare allowance.
 
 When two routes sign in to the same account on a machine, name the account
 in `sharedAccountSlots` and list both routes. For example, a `bedrock` entry

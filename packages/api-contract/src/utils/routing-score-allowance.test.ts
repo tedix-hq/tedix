@@ -126,6 +126,66 @@ function choose(
 }
 
 describe("allowance pacing", () => {
+	it.each(["ahead_of_pace", "missing", "stale", "exhausted"] as const)(
+		"holds direct and hosted ChatGPT subscriptions even as a last resort: %s",
+		(state) => {
+			for (const tool of ["codex", "t3"]) {
+				const plan = {
+					...opus,
+					tool,
+					model: tool === "t3" ? "codex/gpt-6" : "gpt-6",
+					allowance: { ...opus.allowance, plan: "codex", state },
+				};
+				expect(choose([plan]).chosen).toBeNull();
+				expect(
+					choose([
+						{
+							...plan,
+							allowance: {
+								...plan.allowance,
+								state: "within_pace",
+								windows: [],
+							},
+						},
+					]).chosen,
+				).toBeNull();
+				expect(
+					choose([plan, bedrock], {
+						outcomes: [outcome(plan, 38), outcome(bedrock, 28)],
+					}).chosen,
+				).toBe(bedrock.key);
+				expect(
+					choose([
+						{ ...plan, allowance: { ...plan.allowance, state: "within_pace" } },
+					]).chosen,
+				).toBe(plan.key);
+			}
+		},
+	);
+	it("charges for lost starts without marking them as model failures", () => {
+		const peer = { ...azure, unitCost: bedrock.unitCost };
+		const result = choose([bedrock, peer], {
+			outcomes: [
+				{
+					...outcome(bedrock, 30),
+					excludedFailures: { dispatch: 0, infrastructure: 30, unknown: 0 },
+				},
+				outcome(peer, 30),
+			],
+		});
+		expect(result.choices[0]?.expectedSuccess).toBe(
+			result.choices[1]?.expectedSuccess,
+		);
+		expect(result.chosen).toBe(peer.key);
+	});
+	it("shifts comparable work away from a congested runner", () => {
+		const peer = { ...azure, unitCost: bedrock.unitCost, runnerLoad: 0 };
+		expect(
+			choose([{ ...bedrock, runnerLoad: 20 }, peer], {
+				outcomes: [outcome(bedrock, 30, 8), outcome(peer, 30, 10)],
+			}).chosen,
+		).toBe(peer.key);
+	});
 	it("honors the runner menu order between funded pools and spare subscriptions", () => {
 		const funded = withPool(bedrock);
 		const plan = { ...opus, model: "codex/gpt-6.2-sol" };

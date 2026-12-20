@@ -166,6 +166,9 @@ export function createRouteScorer(input: {
 		const expectedCostUsd = pricedAttempts
 			? costMicros / pricedAttempts / 1_000_000
 			: unitCost;
+		// Estimate the extra starts needed per delivery without attributing
+		// lost leases or dispatch failures to model quality. Smooth small samples.
+		const deliveryFactor = (attempts + 5) / (attempts + excludedCount + 5);
 		const scored = {
 			key: choice.key,
 			tool: choice.tool,
@@ -197,7 +200,9 @@ export function createRouteScorer(input: {
 			// Failed runs are in the per-run mean; dividing by the success
 			// estimate counts the retries a landing takes.
 			expectedCostPerLandedUsd:
-				expectedCostUsd === null ? null : expectedCostUsd / expectedSuccess,
+				expectedCostUsd === null
+					? null
+					: expectedCostUsd / (expectedSuccess * deliveryFactor),
 			pricedAttempts: ownPricedAttempts,
 			...(expectedCostUsd === null && {
 				costUnknownReason: attempts ? "unpriced_results" : "no_results",
