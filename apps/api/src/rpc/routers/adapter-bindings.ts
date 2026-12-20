@@ -15,12 +15,7 @@
 
 import { implement } from "@orpc/server";
 import { adapterBindingsContract } from "@tedix/api-contract/contracts/adapter-bindings";
-import {
-	getBindingByConfigKey,
-	validateBindings,
-} from "@tedix/api-contract/schemas/adapter-bindings";
 import type { AdapterType } from "@tedix/api-contract/schemas/adapters";
-import { getAdapterById } from "@tedix/db/queries/adapters";
 import {
 	deleteBinding,
 	getBindingScope,
@@ -28,18 +23,20 @@ import {
 	listBindingsForApp,
 	setBinding,
 } from "@tedix/db/queries/app-adapter-secret-bindings";
-import { getAppById } from "@tedix/db/queries/app-records";
 import { getAppSecretById } from "@tedix/db/queries/app-secrets";
 import { getOrgSecretById } from "@tedix/db/queries/organization-secrets";
-import type {
-	AppAdapterSecretBinding,
-	SecretScope,
-} from "@tedix/db/schema/app-adapter-secret-bindings";
-import { auditActor, emitAuditEvent } from "../audit-helpers";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
-import { type OrgContext, withOrg } from "../org-scope";
+import { withOrg } from "../org-scope";
 import { withAuth } from "../orpc-forwarded-identity";
+import {
+	auditBindingChange,
+	requireAdapterAccess,
+	requireAdminOrOwner,
+	requireAppAccess,
+	validateBindingSlots,
+	validateBindingTarget,
+} from "./adapter-bindings-helpers";
 
 /**
  * Create the contract implementer with base context
@@ -125,48 +122,11 @@ export const setBindingProcedure = manageAdapterBindingsOs.set.handler(
 			);
 		}
 
-		// Validate configPath against ADAPTER_TYPE_SPECS
-		const bindingSlot = getBindingByConfigKey(
+		await validateBindingTarget(
+			context,
 			adapter.adapterType as AdapterType,
-			configPath,
+			input,
 		);
-		if (!bindingSlot) {
-			throw createError(
-				ErrorCodes.BAD_REQUEST,
-				`Invalid config path '${configPath}' for adapter type '${adapter.adapterType}'. ` +
-					`Check ADAPTER_TYPE_SPECS for valid binding slots.`,
-			);
-		}
-
-		// Validate secret scope enum value at runtime
-		if (!["app", "organization"].includes(secretScope)) {
-			throw createError(
-				ErrorCodes.BAD_REQUEST,
-				`Invalid secret scope: ${secretScope}. Must be 'app' or 'organization'`,
-			);
-		}
-
-		// Verify secret exists and belongs to the correct scope/entity
-		if (secretScope === "app") {
-			const secret = await getAppSecretById(db, secretId);
-			if (!secret) {
-				throw createError(ErrorCodes.NOT_FOUND, "App secret not found");
-			}
-			if (secret.appId !== appId) {
-				throw createError(
-					ErrorCodes.FORBIDDEN,
-					"Secret does not belong to this app",
-				);
-			}
-		} else {
-			const secret = await getOrgSecretById(db, scope.organizationId, secretId);
-			if (!secret) {
-				throw createError(
-					ErrorCodes.NOT_FOUND,
-					"Organization secret not found",
-				);
-			}
-		}
 
 		// Create/update the binding
 		const binding = await setBinding(
@@ -175,7 +135,7 @@ export const setBindingProcedure = manageAdapterBindingsOs.set.handler(
 			appId,
 			configPath,
 			secretId,
-			secretScope as SecretScope,
+			secretScope,
 		);
 
 		await auditBindingChange(context, "adapter_binding.set", binding);
@@ -235,32 +195,6 @@ export const deleteByPathProcedure =
 		return { success: !!deleted };
 	});
 
-function auditBindingChange(
-	context: OrgContext,
-	action: "adapter_binding.set" | "adapter_binding.deleted",
-	{
-		id,
-		adapterId,
-		configPath,
-		secretScope,
-		secretId,
-	}: Pick<
-		AppAdapterSecretBinding,
-		"id" | "adapterId" | "configPath" | "secretScope" | "secretId"
-	>,
-) {
-	const { actorId, actorType } = auditActor(context);
-	return emitAuditEvent(context.db, {
-		organizationId: context.organizationId,
-		actorId,
-		actorType,
-		action,
-		resourceType: "adapter_binding",
-		resourceId: id,
-		metadata: { adapterId, configPath, secretScope, secretId },
-	});
-}
-
 /**
  * Validate bindings for an adapter against ADAPTER_TYPE_SPECS
  */
@@ -271,21 +205,10 @@ export const validateBindingsProcedure = readAdapterBindingsOs.validate.handler(
 
 		const { adapter, scope } = await requireAdapterAccess(context, adapterId);
 
-		// Get current bindings
 		const bindings = await listBindingsForApp(db, scope);
-
-		// Build bindings map for validation (configPath → value placeholder)
-		// We only check if bindings exist, not if values are set
-		const bindingsMap: Record<string, string | undefined> = {};
-		for (const binding of bindings) {
-			bindingsMap[binding.configPath] = "bound"; // Placeholder - binding exists
-		}
-
-		// Validate against ADAPTER_TYPE_SPECS
-		const result = validateBindings(
+		const result = validateBindingSlots(
 			adapter.adapterType as AdapterType,
-			bindingsMap,
-			{ includeWarnings: true },
+			bindings,
 		);
 
 		return {
@@ -350,44 +273,3 @@ export const adapterBindingsContractRouter = authedAdapterBindingsOs.router({
 	validate: validateBindingsProcedure,
 	listAdaptersUsingSecret: listAdaptersUsingSecretProcedure,
 });
-
-// =============================================================================
-// HELPERS
-// =============================================================================
-
-async function requireAppAccess(context: OrgContext, appId: string) {
-	const { db, organizationId } = context;
-
-	const app = await getAppById(db, appId);
-	if (!app) {
-		throw createError(ErrorCodes.NOT_FOUND, "App not found");
-	}
-
-	if (app.organizationId !== organizationId) {
-		throw createError(
-			ErrorCodes.FORBIDDEN,
-			"App does not belong to your organization",
-		);
-	}
-	return { organizationId, appId };
-}
-
-async function requireAdapterAccess(context: OrgContext, adapterId: string) {
-	const adapter = await getAdapterById(context.db, adapterId);
-	if (!adapter) {
-		throw createError(ErrorCodes.NOT_FOUND, "Adapter not found");
-	}
-	const app = await requireAppAccess(context, adapter.appId);
-	return { adapter, scope: { ...app, adapterId } };
-}
-
-function requireAdminOrOwner(context: BaseContext): void {
-	if (context.authType !== "user") return;
-
-	if (context.userRole !== "admin" && context.userRole !== "owner") {
-		throw createError(
-			ErrorCodes.FORBIDDEN,
-			"Only admins and owners can manage bindings",
-		);
-	}
-}
