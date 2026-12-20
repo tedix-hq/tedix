@@ -21,10 +21,11 @@
  *    module, so a value import back would create a cycle.
  */
 
+import { billingPolicyDenialDetail } from "@tedix/api-contract/schemas/runtime-entitlements";
 import {
-	billingPolicyDenialDetail,
-	runtimeInferenceDenialMessage,
-} from "@tedix/api-contract/schemas/runtime-entitlements";
+	readDelegationDepth,
+	renderKernelBillingBlockedMessage,
+} from "./turn-work-helpers";
 import { runWorkflowConfirmIntercept } from "./turn-work-intercepts";
 import type { KernelRouteAttempt } from "./route-planner-types";
 import { isHomeAnswerIncompleteError } from "./route-streams";
@@ -70,38 +71,11 @@ export const HOME_ANSWER_STOPPED_MESSAGE =
 const KERNEL_MODEL_UNAVAILABLE_MESSAGE =
 	"I couldn't finish routing this turn because the configured model did not produce a valid route decision. Your message is saved. I retried it automatically once, but the models are still unavailable.";
 
-/**
- * Operator-facing notice when the kernel turn was denied by the workspace's
- * runtime-entitlement/billing admission — a deterministic policy denial, not a
- * provider failure. Kept distinct from {@link KERNEL_MODEL_UNAVAILABLE_MESSAGE}
- * so a suspended billing account never impersonates an infra outage. The turn
- * still settles `failed`.
- */
-function renderKernelBillingBlockedMessage(
-	code: BillingPolicyDenialCode,
-	detail: string,
-): string {
-	return `I couldn't run this turn. ${[runtimeInferenceDenialMessage(code), detail].filter(Boolean).join(" ")} An organization owner can review Billing at /admin/billing. For runtime entitlement settings, review the Team page's Runtime entitlement card.`;
-}
+export { readDelegationDepth };
 
 export type KernelTurnWorkResult = Awaited<
 	ReturnType<typeof runKernelTurnWork>
 >;
-
-/**
- * Read side: extract this run's delegation-chain depth from its metadata
- * (stamped by `kernelDelegateRunner` as parent+1). Reads `runRowMetadata` first,
- * then `runtimeMetadata`; a non-numeric/absent value ⇒ 0 (a top-level Home turn).
- */
-export function readDelegationDepth(...sources: Array<unknown>): number {
-	for (const source of sources) {
-		if (source && typeof source === "object") {
-			const value = (source as { delegationDepth?: unknown }).delegationDepth;
-			if (typeof value === "number" && Number.isFinite(value)) return value;
-		}
-	}
-	return 0;
-}
 
 /**
  * Run one kernel-eligible Home turn end to end. Behavior-preserving extraction
