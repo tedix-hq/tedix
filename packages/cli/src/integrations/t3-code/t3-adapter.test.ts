@@ -20,7 +20,7 @@ import {
 import { t3Quota } from "./t3-quota";
 import { t3TurnResult } from "./t3-run-result";
 import { stopRetainedT3Turn, T3_INTERRUPT_STALE_MS } from "./t3-retained-turn";
-import type { T3ThreadState } from "./t3-schemas";
+import { configSchema, type T3ThreadState } from "./t3-schemas";
 import { normalizeT3ThreadId } from "./t3-threads";
 
 const dirs: string[] = [];
@@ -320,6 +320,24 @@ it("reads an agent's version, account and version flag from T3's provider row", 
 		versionIssue: "update-available",
 		recommendedVersion: "0.40.0",
 	});
+});
+
+it("reads provider status when T3 supplies a null account email", () => {
+	const { providers } = configSchema.parse({
+		environment: { environmentId: "test", capabilities: {} },
+		providers: [
+			{
+				instanceId: "codex",
+				installed: true,
+				enabled: true,
+				status: "ready",
+				auth: { status: "unauthenticated", email: null },
+			},
+		],
+	});
+
+	expect(providers[0]?.auth?.status).toBe("unauthenticated");
+	expect(t3AgentIdentity(providers[0]!)).toEqual({});
 });
 
 it("normalizes T3 session keys for thread lookups", () => {

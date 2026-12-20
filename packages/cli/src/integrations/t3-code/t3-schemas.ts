@@ -39,7 +39,7 @@ export const configSchema = z.object({
 				.object({
 					status: z.string(),
 					label: z.string().optional(),
-					email: z.string().optional(),
+					email: z.string().nullish(),
 				})
 				.optional(),
 			versionAdvisory: z
