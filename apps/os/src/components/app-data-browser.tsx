@@ -3,47 +3,35 @@ import {
 	useMutation,
 	useQueryClient,
 } from "@tanstack/react-query";
-import type { AppServerStorageRecord } from "@tedix/api-contract/schemas/os-app-runtime";
 import { OsGadgetStateKeySchema } from "@tedix/api-contract/schemas/os-gadget-state";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { toast } from "@/components/kumo/toast";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { SearchInput } from "@/components/kumo/search-input";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
-import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { osApi } from "@/lib/api";
 import { fileActionRefusal } from "@/lib/file-action-refusal";
-import { formatNumber } from "@/lib/format";
 import {
 	appServerStorageQueryOptions,
 	appStateRecordsQueryOptions,
 } from "@/lib/query-options/workspace-apps";
 import { osQuery } from "@/lib/os-query-options";
-import { absoluteTime, relativeTime } from "@/lib/time";
+import {
+	AppDataRecordList,
+	exportFileName,
+	type Row,
+	saveFile,
+	serverDetail,
+	type Source,
+	StateRecordDetail,
+} from "./app-data-browser-records";
 
 /** A whole-app download stops here, so one export cannot run unbounded. */
 const EXPORT_PAGE_LIMIT = 100;
-
-/**
- * Where a record lives: `state` is the durable state an app declares in its
- * manifest (os.gadget.state); `server` is what its server.js keeps with
- * `ctx.storage.kv`, read by the app host without running the app.
- */
-type Source = "state" | "server";
-
-/** One saved record as the list shows it, whichever store holds it. */
-type Row = {
-	key: string;
-	/** Absent when the store cannot show the value here. */
-	value?: unknown;
-	detail: ReactNode;
-	/** The revision a state delete must name; server keys have none. */
-	revision?: number;
-};
 
 type AskedDelete = {
 	source: Source;
@@ -53,32 +41,6 @@ type AskedDelete = {
 	idempotencyKey: string;
 	conflict: boolean;
 };
-
-function saveFile(file: File) {
-	const url = URL.createObjectURL(file);
-	const anchor = document.createElement("a");
-	anchor.href = url;
-	anchor.download = file.name;
-	anchor.click();
-	setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-function exportFileName(title: string, source: Source) {
-	const base = title
-		.toLowerCase()
-		.replace(/[^a-z0-9]+/g, "-")
-		.replace(/^-|-$/g, "");
-	return `${base || "app"}-${source === "server" ? "server-" : ""}data.json`;
-}
-
-function serverDetail(record: AppServerStorageRecord) {
-	if (record.omitted === "not_json")
-		return "Not saved as JSON, so it cannot be shown here";
-	const size = `${formatNumber(record.size)} characters`;
-	return record.omitted === "too_large"
-		? `${size}, too large to show here`
-		: size;
-}
 
 /**
  * What an app saved, for the people who build it: browse records by key
@@ -134,15 +96,10 @@ export function AppDataBrowser({
 						value: record.value,
 						revision: record.revision,
 						detail: (
-							<>
-								Revision {record.revision} · changed{" "}
-								<time
-									dateTime={record.updatedAt}
-									title={absoluteTime(record.updatedAt)}
-								>
-									{relativeTime(record.updatedAt)}
-								</time>
-							</>
+							<StateRecordDetail
+								revision={record.revision}
+								updatedAt={record.updatedAt}
+							/>
 						),
 					}))
 			: (serverRecords.data?.pages ?? [])
@@ -330,67 +287,21 @@ export function AppDataBrowser({
 							: `“${title}” has not saved any data on its server yet.`}
 				</Text>
 			) : (
-				<ol className="grid gap-1" aria-label="Saved records">
-					{rows.map((record) => (
-						<Surface
-							render={<li />}
-							key={record.key}
-							data-app-data-key={record.key}
-							className="grid gap-2 p-3"
-						>
-							<div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-								<div className="grid min-w-0 gap-0.5">
-									<code
-										className="truncate font-mono type-tedix-body"
-										title={record.key}
-									>
-										{record.key}
-									</code>
-									<Text as="span" role="label" tone="secondary">
-										{record.detail}
-									</Text>
-								</div>
-								<div className="flex gap-1">
-									{"value" in record && (
-										<Button
-											variant="ghost"
-											size="sm"
-											aria-expanded={openKey === record.key}
-											aria-label={`${openKey === record.key ? "Close" : "Open"} ${record.key}`}
-											onClick={() =>
-												setOpenKey(openKey === record.key ? null : record.key)
-											}
-										>
-											{openKey === record.key ? "Close" : "Open"}
-										</Button>
-									)}
-									<Button
-										variant="ghost"
-										size="sm"
-										aria-label={`Delete ${record.key}`}
-										onClick={() => {
-											remove.reset();
-											setAsked({
-												source,
-												key: record.key,
-												revision: record.revision,
-												idempotencyKey: crypto.randomUUID(),
-												conflict: false,
-											});
-										}}
-									>
-										Delete
-									</Button>
-								</div>
-							</div>
-							{openKey === record.key && "value" in record && (
-								<pre className="max-h-64 overflow-auto rounded-md bg-kumo-recessed p-2 font-mono type-tedix-caption whitespace-pre-wrap break-all">
-									{JSON.stringify(record.value, null, 2)}
-								</pre>
-							)}
-						</Surface>
-					))}
-				</ol>
+				<AppDataRecordList
+					rows={rows}
+					openKey={openKey}
+					onToggle={(key) => setOpenKey(openKey === key ? null : key)}
+					onDelete={(record) => {
+						remove.reset();
+						setAsked({
+							source,
+							key: record.key,
+							revision: record.revision,
+							idempotencyKey: crypto.randomUUID(),
+							conflict: false,
+						});
+					}}
+				/>
 			)}
 			{prefixValid && records.hasNextPage && (
 				<div className="flex flex-wrap items-center gap-2">
