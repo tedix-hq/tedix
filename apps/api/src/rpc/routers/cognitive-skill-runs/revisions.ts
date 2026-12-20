@@ -20,6 +20,10 @@ import {
 	type SkillWorkflowRuntimeProvenance,
 } from "../cognitive-skill-run-provenance";
 import {
+	diffObservedRevisions,
+	groupObservedRevisions,
+} from "./revision-comparison";
+import {
 	resolveWorkflowSkillId,
 	requireOwnedTedi,
 	getSkillRunForEnvironment,
@@ -75,89 +79,11 @@ export const skillsListWorkflowRevisions = authedSkills.listWorkflowRevisions
 				),
 			),
 		);
-		const unique = new Map<string, (typeof observed)[number]>();
-		for (const revision of observed) {
-			const key = [
-				revision.revision ?? "null",
-				revision.workflowSourceSha256 ?? "missing",
-				revision.skillDocSha256 ?? "missing",
-				revision.workerVersionId ?? "legacy-worker",
-				revision.executionCompatibilityHash ?? "legacy-execution-compatibility",
-				revision.dispatchShimVersion ?? "legacy-shim",
-				revision.compatibilityDate ?? "legacy-compatibility-date",
-				revision.dynamicWorkflowsVersion ?? "legacy-dynamic-workflows",
-				revision.loaderConfigHash ?? "legacy-loader-config",
-				revision.tenantCpuMs ?? "legacy-cpu-limit",
-				revision.tenantSubRequests ?? "legacy-subrequest-limit",
-			].join(":");
-			const current = unique.get(key);
-			if (!current) {
-				unique.set(key, revision);
-				continue;
-			}
-			current.observedRunCount += 1;
-			current.completedCount += revision.completedCount;
-			current.failedCount += revision.failedCount;
-			current.canceledCount += revision.canceledCount;
-			if (
-				revision.firstObservedAt &&
-				(!current.firstObservedAt ||
-					revision.firstObservedAt < current.firstObservedAt)
-			) {
-				current.firstObservedAt = revision.firstObservedAt;
-			}
-			if (
-				revision.lastObservedAt &&
-				(!current.lastObservedAt ||
-					revision.lastObservedAt > current.lastObservedAt)
-			) {
-				current.lastObservedAt = revision.lastObservedAt;
-			}
-			current.workerVersionId ??= revision.workerVersionId;
-			current.workerVersionTag ??= revision.workerVersionTag;
-			current.workerVersionTimestamp ??= revision.workerVersionTimestamp;
-			current.executionCompatibilityHash ??=
-				revision.executionCompatibilityHash;
-			current.dispatchShimVersion ??= revision.dispatchShimVersion;
-			current.compatibilityDate ??= revision.compatibilityDate;
-			current.dynamicWorkflowsVersion ??= revision.dynamicWorkflowsVersion;
-			current.loaderConfigHash ??= revision.loaderConfigHash;
-			current.tenantCpuMs ??= revision.tenantCpuMs;
-			current.tenantSubRequests ??= revision.tenantSubRequests;
-			const existingVariantPaths = new Set(
-				current.runtimeVariants.map(
-					(variant) => `${variant.runId}:${variant.manifestPath}`,
-				),
-			);
-			for (const variant of revision.runtimeVariants) {
-				const path = `${variant.runId}:${variant.manifestPath}`;
-				if (!existingVariantPaths.has(path)) {
-					current.runtimeVariants.push(variant);
-					existingVariantPaths.add(path);
-				}
-			}
-			current.runtimeDriftObserved =
-				new Set(
-					current.runtimeVariants.map((variant) =>
-						JSON.stringify([
-							variant.workerVersionId,
-							variant.executionCompatibilityHash,
-							variant.dispatchShimVersion,
-							variant.compatibilityDate,
-							variant.dynamicWorkflowsVersion,
-							variant.loaderConfigHash,
-							variant.tenantCpuMs,
-							variant.tenantSubRequests,
-						]),
-					),
-				).size > 1;
-			current.runtimeDriftBlocked ||= revision.runtimeDriftBlocked;
-		}
 		return {
 			provenance: "observed_executed_runs" as const,
 			sampledRunCount: runs.length,
 			mayBeTruncated: runs.length >= input.limit,
-			revisions: [...unique.values()],
+			revisions: groupObservedRevisions(observed),
 		};
 	});
 
@@ -222,50 +148,16 @@ export const skillsCompareWorkflowRevisions =
 					variants.get(candidateRun.id),
 				),
 			]);
-			const lineCount = (value: string | null) =>
-				value == null ? null : value.split(/\r?\n/).length;
-			const baselineSourceLines = lineCount(baselineRun.workflowSource);
-			const candidateSourceLines = lineCount(candidateRun.workflowSource);
-			const baselineDocLines = lineCount(baselineRun.skillDoc);
-			const candidateDocLines = lineCount(candidateRun.skillDoc);
 			return {
 				provenance: "observed_executed_runs" as const,
 				baseline,
 				candidate,
-				changes: {
-					revisionDelta:
-						baseline.revision == null || candidate.revision == null
-							? null
-							: candidate.revision - baseline.revision,
-					workflowSourceChanged:
-						baseline.workflowSourceSha256 !== candidate.workflowSourceSha256,
-					skillDocChanged: baseline.skillDocSha256 !== candidate.skillDocSha256,
-					workerVersionChanged:
-						baseline.workerVersionId !== candidate.workerVersionId,
-					executionCompatibilityChanged:
-						baseline.executionCompatibilityHash !==
-						candidate.executionCompatibilityHash,
-					compatibilityDateChanged:
-						baseline.compatibilityDate !== candidate.compatibilityDate,
-					dispatchShimVersionChanged:
-						baseline.dispatchShimVersion !== candidate.dispatchShimVersion,
-					dynamicWorkflowsVersionChanged:
-						baseline.dynamicWorkflowsVersion !==
-						candidate.dynamicWorkflowsVersion,
-					loaderConfigChanged:
-						baseline.loaderConfigHash !== candidate.loaderConfigHash,
-					tenantLimitsChanged:
-						baseline.tenantCpuMs !== candidate.tenantCpuMs ||
-						baseline.tenantSubRequests !== candidate.tenantSubRequests,
-					workflowSourceLineDelta:
-						baselineSourceLines == null || candidateSourceLines == null
-							? null
-							: candidateSourceLines - baselineSourceLines,
-					skillDocLineDelta:
-						baselineDocLines == null || candidateDocLines == null
-							? null
-							: candidateDocLines - baselineDocLines,
-				},
+				changes: diffObservedRevisions(
+					baseline,
+					candidate,
+					baselineRun,
+					candidateRun,
+				),
 				baselineSource: input.includeSource
 					? baselineRun.workflowSource
 					: undefined,
