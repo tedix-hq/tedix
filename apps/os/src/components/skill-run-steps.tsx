@@ -24,7 +24,7 @@ import {
 	TableRow,
 } from "@/components/kumo/table";
 import { Text } from "@/components/kumo/text";
-import { toolCallTarget } from "@/components/run-trace";
+import { toolCallTarget } from "@/components/run-tool-call-target";
 import type { osApi } from "@/lib/api";
 import type { CostReading } from "@/lib/cost-reading";
 import { workItemListQueryOptions } from "@/lib/query-options/work";

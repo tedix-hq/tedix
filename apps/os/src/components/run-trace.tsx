@@ -4,7 +4,6 @@ import type {
 	SkillWorkflowStep,
 	SkillWorkflowToolCall,
 } from "@tedix/api-contract/schemas/skill-move-schemas";
-import { dynamicSkillDefinitionId } from "@tedix/api-contract/constants/workflow-definition-keys";
 import type { WorkflowDefinitionHealth } from "@tedix/api-contract/contracts/workflows";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
 import { IconFrame } from "@/components/kumo/icon-frame";
@@ -16,156 +15,13 @@ import {
 	sentenceCase,
 } from "@/lib/format";
 import { absoluteTime, formatDurationMs, relativeTime } from "@/lib/time";
-import { cn } from "@/lib/utils";
-
-// ---------------------------------------------------------------------------
-// Pure helpers (exported for tests)
-// ---------------------------------------------------------------------------
-
-/**
- * The MCP call target as the receipt records it. Namespace + method is the
- * governed identity of a tool call; the step name is only the workflow step it
- * ran inside, so it is a fallback, never a substitute.
- */
-export function toolCallTarget(call: SkillWorkflowToolCall): string {
-	if (call.namespace && call.method) return `${call.namespace}.${call.method}`;
-	return call.method ?? call.namespace ?? call.name;
-}
-
-/**
- * Every `waitForEvent` gate this run opened, newest evidence last, split by
- * whether the gate is still holding the run. `waiting` is the actionable set —
- * the governed approve/reject verbs only apply there — and `resolved` is the
- * durable record of event responses the run already received.
- */
-export function partitionEventGates(steps: readonly SkillWorkflowStep[]): {
-	waiting: SkillWorkflowStep[];
-	resolved: SkillWorkflowStep[];
-} {
-	const waiting: SkillWorkflowStep[] = [];
-	const resolved: SkillWorkflowStep[] = [];
-	for (const step of steps) {
-		if (step.kind !== "wait_for_event") continue;
-		if (step.status === "waiting") waiting.push(step);
-		else resolved.push(step);
-	}
-	return { waiting, resolved };
-}
-
-const EVENT_ENVELOPE_KEYS = new Set(["approvalId", "eventType", "type"]);
-
-/**
- * One-line projection of the durable event evidence: the response payload the
- * gate resolved with, or the envelope fields when no payload was recorded.
- * Truncated hard — this renders inside a row, and evidence is not a viewer.
- */
-function summarizeEventEvidence(
-	step: SkillWorkflowStep,
-	maxLength = 160,
-): string | null {
-	const data = step.data;
-	if (data == null) return null;
-	if (typeof data === "string") return truncate(data, maxLength);
-	if (typeof data !== "object") return truncate(String(data), maxLength);
-	const record = data as Record<string, unknown>;
-	const payload = record.payload ?? record.response ?? null;
-	const subject =
-		payload ??
-		Object.fromEntries(
-			Object.entries(record).filter(([key]) => !EVENT_ENVELOPE_KEYS.has(key)),
-		);
-	if (subject == null) return null;
-	if (typeof subject === "object" && Object.keys(subject).length === 0) {
-		return null;
-	}
-	try {
-		return truncate(JSON.stringify(subject), maxLength);
-	} catch {
-		return null;
-	}
-}
-
-function truncate(value: string, maxLength: number): string {
-	return value.length > maxLength ? `${value.slice(0, maxLength)}…` : value;
-}
-
-/**
- * Definition health for the skill that owns a run. The join key comes from the
- * contract helper rather than a hand-built string, so this cannot silently stop
- * matching if the projection prefix changes. A run whose skill has no
- * definition row simply has no drift evidence to show.
- */
-export function findSkillDefinitionHealth(
-	health: readonly WorkflowDefinitionHealth[],
-	skillId: string,
-): WorkflowDefinitionHealth | undefined {
-	const definitionId = dynamicSkillDefinitionId(skillId);
-	return health.find((entry) => entry.definitionId === definitionId);
-}
-
-const DEFINITION_HEALTH_LABELS: Record<
-	WorkflowDefinitionHealth["healthStatus"],
-	string
-> = {
-	healthy: "Healthy",
-	active: "Running now",
-	attention: "Needs a look",
-	unknown: "Not run yet",
-	degraded: "Not working",
-	dormant: "Not expected to run",
-};
-
-const DEFINITION_DRIFT_LABELS: Record<
-	WorkflowDefinitionHealth["driftStatus"],
-	string
-> = {
-	in_sync: "Latest run used the current version",
-	unobserved: "No run yet",
-	unexecuted_revision: "The current version has not run yet",
-	unknown_revision: "Version not recorded for the latest run",
-	revision_mismatch: "Latest run used a newer version than the saved one",
-	missing_execution_surface: "The runner is unavailable",
-	not_applicable: "Does not apply",
-};
-
-const DEFINITION_NOTE_LABELS: Record<string, string> = {
-	lifecycle_not_expected_to_run:
-		"This skill is paused or archived, so it is not expected to run.",
-	execution_surface_unavailable: "The runner for this skill is unavailable.",
-	lifecycle_requires_operator_review:
-		"This skill is a draft or out of date and needs your review.",
-	no_durable_run_evidence: "No finished run has been recorded yet.",
-	observed_revision_ahead_of_definition:
-		"The latest run used a newer version than the saved skill.",
-	current_revision_not_yet_observed:
-		"The current version of this skill has not run yet.",
-	legacy_run_missing_revision_evidence:
-		"An older run did not record which version it used.",
-	run_snapshot_is_non_terminal: "A run is still in progress.",
-	latest_current_evidence_completed:
-		"The latest run of the current version finished successfully.",
-	latest_terminal_outcome_needs_inspection:
-		"The latest run did not finish successfully; check its steps.",
-};
-
-/** Plain-English label for a definition-health status. */
-export function definitionHealthLabel(
-	status: WorkflowDefinitionHealth["healthStatus"],
-): string {
-	return DEFINITION_HEALTH_LABELS[status] ?? humanize(status);
-}
-
-/** Plain-English label for a definition version check. */
-export function definitionDriftLabel(
-	status: WorkflowDefinitionHealth["driftStatus"],
-): string {
-	return DEFINITION_DRIFT_LABELS[status] ?? humanize(status);
-}
-
-/** Notes are server codes; unknown ones still read as words, not snake_case. */
-export function definitionNoteLabel(note: string): string {
-	return DEFINITION_NOTE_LABELS[note] ?? note.replaceAll("_", " ");
-}
+import {
+	definitionDriftLabel,
+	definitionHealthLabel,
+	definitionNoteLabel,
+} from "@/components/run-definition-health";
+import { summarizeEventEvidence } from "@/components/run-event-gates";
+import { toolCallTarget } from "@/components/run-tool-call-target";
 
 export type ReconciliationTone = "done" | "active" | "warn" | "blocked";
 
@@ -215,10 +71,6 @@ function engineStatusLabel(
 		? humanize(status)
 		: null;
 }
-
-// ---------------------------------------------------------------------------
-// Presentational subcomponents (exported for tests)
-// ---------------------------------------------------------------------------
 
 export function RunToolCallRow({ call }: { call: SkillWorkflowToolCall }) {
 	const detail: string[] = [`step ${call.name}`];

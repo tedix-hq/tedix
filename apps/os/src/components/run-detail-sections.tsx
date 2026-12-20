@@ -36,9 +36,9 @@ import {
 } from "@/components/kumo/page";
 import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
+import { findSkillDefinitionHealth } from "@/components/run-definition-health";
+import { partitionEventGates } from "@/components/run-event-gates";
 import {
-	findSkillDefinitionHealth,
-	partitionEventGates,
 	RunEventGateRow,
 	RunReconciliationPanel,
 	RunToolCallRow,

@@ -28,7 +28,7 @@ import {
 } from "@/components/kumo/collapsible";
 import { Input } from "@/components/kumo/input";
 import { Text } from "@/components/kumo/text";
-import { partitionEventGates } from "@/components/run-trace";
+import { partitionEventGates } from "@/components/run-event-gates";
 
 type GateActions = {
 	approveRun: { isPending: boolean; mutate: (id: string) => void };
