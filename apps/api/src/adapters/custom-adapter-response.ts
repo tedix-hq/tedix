@@ -85,6 +85,54 @@ export function extractRawItems(
 		: found;
 }
 
+export function extractSearchTotal(
+	data: unknown,
+	totalPath: string | undefined,
+): number | undefined {
+	const total = totalPath ? getByPath(data, totalPath) : undefined;
+	return typeof total === "number" && Number.isFinite(total)
+		? total
+		: undefined;
+}
+
+export function extractRawDetailItem(
+	data: unknown,
+	itemsPath: string | undefined,
+): unknown {
+	return itemsPath && typeof data === "object" && data !== null
+		? getByPath(data, itemsPath)
+		: data;
+}
+
+export function extractCategories(
+	data: unknown,
+): Array<{ id: string; name: string; count?: number }> {
+	const rawCategories = Array.isArray(data)
+		? data
+		: (getByPath(data, "data") ?? getByPath(data, "categories"));
+
+	if (!Array.isArray(rawCategories)) {
+		return [];
+	}
+
+	const categories: Array<{ id: string; name: string; count?: number }> = [];
+	for (const rawCategory of rawCategories) {
+		if (typeof rawCategory !== "object" || rawCategory === null) continue;
+
+		const category = rawCategory as Record<string, unknown>;
+		const id = String(category.id ?? category._id ?? "");
+		const name = String(category.name ?? category.title ?? "");
+		if (id && name) {
+			categories.push({
+				id,
+				name,
+				count: typeof category.count === "number" ? category.count : undefined,
+			});
+		}
+	}
+	return categories;
+}
+
 /**
  * Transform a raw API response item to LayoutItem format
  * Uses field mappings from D1 configuration

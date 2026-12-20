@@ -29,7 +29,6 @@ import {
 	type SearchOptions,
 } from "./base";
 import { hasMoreResults } from "./custom-adapter-pagination";
-import { getByPath } from "./custom-adapter-paths";
 import {
 	DEFAULT_TIMEOUT,
 	buildHeaders,
@@ -37,7 +36,10 @@ import {
 	makeRequest,
 } from "./custom-adapter-request";
 import {
+	extractCategories,
+	extractRawDetailItem,
 	extractRawItems,
+	extractSearchTotal,
 	parseResponse,
 	readCustomAdapterResponseText,
 	transformToLayoutItem,
@@ -194,13 +196,8 @@ export class CustomAdapter extends BaseAdapter {
 				.map((rawItem) => this.toLayoutItem(rawItem))
 				.filter((item): item is LayoutItem => item !== null);
 
-			// Extract total count if configured
-			const totalPath = this.customConfig.totalPath;
-			const totalFromPath = totalPath ? getByPath(data, totalPath) : undefined;
 			const totalResults =
-				typeof totalFromPath === "number" && Number.isFinite(totalFromPath)
-					? totalFromPath
-					: items.length;
+				extractSearchTotal(data, this.customConfig.totalPath) ?? items.length;
 
 			return this.createSuccessResult(items, {
 				totalResults,
@@ -258,14 +255,9 @@ export class CustomAdapter extends BaseAdapter {
 
 			const data = await parseResponse(response, this.customConfig);
 
-			// For detail endpoint, the response might be the item directly
-			// or wrapped in a data object
-			const rawItem =
-				this.customConfig.itemsPath && typeof data === "object" && data !== null
-					? getByPath(data, this.customConfig.itemsPath)
-					: data;
-
-			return this.toLayoutItem(rawItem);
+			return this.toLayoutItem(
+				extractRawDetailItem(data, this.customConfig.itemsPath),
+			);
 		} catch {
 			return null;
 		}
@@ -298,38 +290,7 @@ export class CustomAdapter extends BaseAdapter {
 			}
 
 			const data = await parseResponse(response, this.customConfig);
-
-			// Try to extract categories from response
-			const rawCategories = Array.isArray(data)
-				? data
-				: ((getByPath(data, "data") as unknown[]) ??
-					(getByPath(data, "categories") as unknown[]) ??
-					[]);
-
-			if (!Array.isArray(rawCategories)) {
-				return [];
-			}
-
-			const categories: Array<{ id: string; name: string; count?: number }> =
-				[];
-
-			for (const cat of rawCategories) {
-				if (typeof cat === "object" && cat !== null) {
-					const catObj = cat as Record<string, unknown>;
-					const id = String(catObj.id ?? catObj._id ?? "");
-					const name = String(catObj.name ?? catObj.title ?? "");
-					if (id && name) {
-						categories.push({
-							id,
-							name,
-							count:
-								typeof catObj.count === "number" ? catObj.count : undefined,
-						});
-					}
-				}
-			}
-
-			return categories;
+			return extractCategories(data);
 		} catch {
 			return [];
 		}

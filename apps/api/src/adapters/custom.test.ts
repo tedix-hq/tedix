@@ -10,7 +10,11 @@ const MAX_RESPONSE_BYTES = 5 * 1024 * 1024;
 
 function customAdapter(
 	baseUrl: string,
-	{ detail, totalPath }: { detail?: string; totalPath?: string } = {},
+	{
+		categories,
+		detail,
+		totalPath,
+	}: { categories?: string; detail?: string; totalPath?: string } = {},
 ) {
 	return new CustomAdapter({
 		id: "adapter-1",
@@ -20,7 +24,7 @@ function customAdapter(
 		adapterType: "custom",
 		config: {
 			baseUrl,
-			endpoints: { search: "/search", detail },
+			endpoints: { search: "/search", detail, categories },
 			itemsPath: "items",
 			totalPath,
 		},
@@ -68,6 +72,24 @@ describe("CustomAdapter", () => {
 			});
 		},
 	);
+
+	it("normalizes wrapped categories and skips incomplete entries", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockResolvedValue(
+				Response.json({
+					categories: [{ _id: 7, title: "Books", count: 0 }, { id: "draft" }],
+				}),
+			),
+		);
+		const adapter = customAdapter("https://example.com", {
+			categories: "/categories",
+		});
+
+		await expect(adapter.getCategories({ env: {} })).resolves.toEqual([
+			{ id: "7", name: "Books", count: 0 },
+		]);
+	});
 
 	it.each([
 		"http://localhost:8787",
