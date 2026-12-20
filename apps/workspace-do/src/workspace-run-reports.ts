@@ -1,8 +1,4 @@
 import type { WorkspaceImageAttachment } from "./attachments";
-import {
-	MACHINE_COMMAND_ANSWER_WINDOW_MS,
-	MACHINE_TOOL_CALL_CLAIM_WINDOW_MS,
-} from "@tedix/api-contract/schemas/machine-constants";
 import { MACHINE_REQUEST_BUSY } from "@tedix/api-contract/schemas/workspace-machine";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import { workLinkKey } from "./conversation-work";
@@ -30,34 +26,29 @@ import { listKvKeys } from "./workspace-do-storage";
 import {
 	approvalSummaryLabel,
 	COMMAND_SUMMARY_PREFIX,
-	commandOutcome,
 	commandResultPath,
 	commandSummaryKey,
 	commandSummaryPrompt,
-	type CommandOutcome,
 	type CommandFileRead,
 	type CommandSummary,
 } from "./workspace-command-summary";
 
-// D1 can refuse requests for the remainder of its ten-second resource window.
-const RUN_REPORT_RETRY_MS = 11_000;
-const RUN_REPORT_RETRIES_KEY = "run-report-retries";
-const COMMAND_SUBSCRIPTION_PREFIX = "command-subscription:";
-const COMMAND_POLL_MS = 10_000;
-const COMMAND_RETRY_MS = 30_000;
-const COMMAND_SUBSCRIPTION_MS =
-	MACHINE_TOOL_CALL_CLAIM_WINDOW_MS +
-	MACHINE_COMMAND_ANSWER_WINDOW_MS +
-	10 * 60_000;
-
-type CommandSubscription = {
-	conversationId: string;
-	sourceTurnId: string;
-	callId: string;
-	due: number;
-	expires: number;
-	readAfter?: CommandFileRead;
-};
+import {
+	COMMAND_POLL_MS,
+	COMMAND_RETRY_MS,
+	COMMAND_SUBSCRIPTION_PREFIX,
+	RUN_REPORT_RETRIES_KEY,
+	RUN_REPORT_RETRY_MS,
+	type CommandSubscription,
+	addCommandToSummary,
+	commandSubscriptionKey,
+	createCommandSubscription,
+	createCommandSummary,
+	matchesCommandCompletion,
+	runReportRetriedKey,
+	summarizeCommandJobs,
+	validateCommandJobCount,
+} from "./workspace-run-report-helpers";
 
 interface Host {
 	readonly ctx: DurableObjectState;
@@ -103,16 +94,7 @@ export function createWorkspaceRunReports(host: Host) {
 		turn: { turnId: string; conversationId: string },
 		input: { jobs?: unknown },
 	) {
-		const jobs = input?.jobs;
-		if (
-			typeof jobs !== "number" ||
-			!Number.isInteger(jobs) ||
-			jobs < 2 ||
-			jobs > 8
-		)
-			throw new Error(
-				"Name the number of background jobs to combine (2 to 8).",
-			);
+		const jobs = validateCommandJobCount(input?.jobs);
 		const key = commandSummaryKey(turn.turnId);
 		const now = Date.now();
 		const existing = host.store.get<CommandSummary>(key);
@@ -120,15 +102,7 @@ export function createWorkspaceRunReports(host: Host) {
 			throw new Error(
 				"This turn already has a different number of jobs to combine.",
 			);
-		if (!existing)
-			host.store.put<CommandSummary>(key, {
-				conversationId: turn.conversationId,
-				sourceTurnId: turn.turnId,
-				jobs,
-				due: now + COMMAND_POLL_MS,
-				expires: now + COMMAND_SUBSCRIPTION_MS,
-				calls: {},
-			});
+		if (!existing) host.store.put(key, createCommandSummary(turn, jobs, now));
 		await host.scheduleAlarm(now + COMMAND_POLL_MS);
 		return {
 			jobs,
@@ -142,28 +116,29 @@ export function createWorkspaceRunReports(host: Host) {
 		summaryLabel?: string,
 		readAfter?: CommandFileRead,
 	) {
-		const key = `${COMMAND_SUBSCRIPTION_PREFIX}${callId}`;
+		const key = commandSubscriptionKey(callId);
 		const due = Date.now() + COMMAND_POLL_MS;
 		const summaryKey = commandSummaryKey(turn.turnId);
 		const summary = host.store.get<CommandSummary>(summaryKey);
 		if (summaryLabel && summary?.conversationId === turn.conversationId) {
-			host.store.put(summaryKey, {
-				...summary,
-				due: Math.min(summary.due, due),
-				calls: { ...summary.calls, [callId]: summaryLabel },
-			});
+			host.store.put(
+				summaryKey,
+				addCommandToSummary(summary, callId, summaryLabel, due),
+			);
 			await host.scheduleAlarm(due);
 			return;
 		}
 		if (!host.store.get(key))
-			host.store.put<CommandSubscription>(key, {
-				conversationId: turn.conversationId,
-				sourceTurnId: turn.turnId,
-				callId,
-				due,
-				expires: Date.now() + COMMAND_SUBSCRIPTION_MS,
-				...(readAfter && !summary ? { readAfter } : {}),
-			});
+			host.store.put(
+				key,
+				createCommandSubscription(
+					turn,
+					callId,
+					due,
+					Date.now(),
+					summary ? undefined : readAfter,
+				),
+			);
 		await host.scheduleAlarm(due);
 	}
 
@@ -281,47 +256,13 @@ export function createWorkspaceRunReports(host: Host) {
 					reschedule(now + COMMAND_POLL_MS);
 					continue;
 				}
-				const jobs: { label: string; outcome: CommandOutcome }[] = calls.map(
-					([callId, label], index) => {
-						const result = results[index];
-						const terminal =
-							result?.status === "commandEvent" ? result.terminal : null;
-						if (!terminal)
-							return {
-								label,
-								outcome: { status: "No final result was available" },
-							};
-						if (
-							terminal.event.data.organization_id !== scope.organizationId ||
-							terminal.event.data.call_id !== callId ||
-							terminal.call.callId !== callId ||
-							terminal.call.tool !== "run_command" ||
-							terminal.call.status !== terminal.event.data.status
-						)
-							throw new Error("Machine completion did not match the summary");
-						return { label, outcome: commandOutcome(terminal.call) };
-					},
+				const jobs = summarizeCommandJobs(
+					scope.organizationId,
+					summary.jobs,
+					calls,
+					results,
+					approvals,
 				);
-				for (const { label, status } of approvals) {
-					jobs.push({
-						label,
-						outcome: {
-							status:
-								status === "denied"
-									? "Did not run: approval was denied"
-									: status === "failed"
-										? "Did not produce a result: the approved request failed"
-										: status === "approved"
-											? "Approved, but no command result was available"
-											: "Did not run: still awaiting approval",
-						},
-					});
-				}
-				while (jobs.length < summary.jobs)
-					jobs.push({
-						label: "Unsubmitted job",
-						outcome: { status: "No machine call was queued" },
-					});
 				const [request] = host.events.ofTurn(sourceTurnId, "turn.started");
 				if (request?.type !== "turn.started") {
 					host.store.delete(key);
@@ -421,11 +362,11 @@ export function createWorkspaceRunReports(host: Host) {
 				}
 				const { event, call } = result.terminal;
 				if (
-					event.data.organization_id !== scope.organizationId ||
-					event.data.call_id !== callId ||
-					call.callId !== callId ||
-					call.tool !== "run_command" ||
-					call.status !== event.data.status
+					!matchesCommandCompletion(
+						result.terminal,
+						scope.organizationId,
+						callId,
+					)
 				)
 					throw new Error("Machine completion did not match the subscription");
 				// A move may have started while the authority check was in flight.
@@ -689,7 +630,7 @@ export function createWorkspaceRunReports(host: Host) {
 		const pending = runReportRetries();
 		if (
 			pending[turnId] !== undefined ||
-			host.store.get(`run-report-retried:${turnId}`)
+			host.store.get(runReportRetriedKey(turnId))
 		)
 			return false;
 		const due = Date.now() + RUN_REPORT_RETRY_MS;
@@ -725,7 +666,7 @@ export function createWorkspaceRunReports(host: Host) {
 				continue;
 			}
 			delete pending[turnId];
-			host.store.put(`run-report-retried:${turnId}`, true);
+			host.store.put(runReportRetriedKey(turnId), true);
 			host.store.run(
 				"UPDATE turns SET status = 'running', error = NULL, finished_at = NULL WHERE turn_id = ?",
 				turnId,
