@@ -1,7 +1,7 @@
 /** Attempt creation and operator-controlled restart epochs. */
 
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import type { TediRuntimeBackend } from "../../schema/cognitive-runtime-enums";
 import {
@@ -13,6 +13,7 @@ import {
 import { coreTable } from "../../core-store/client";
 import { submissionNow } from "./clock";
 import { toJsonRecord } from "../../utils/json";
+import { buildFirstAttemptStatements } from "./first-attempt-statements";
 import { getSubmissionById } from "./read-models";
 import { isTerminalSubmissionStatus } from "./settlement";
 
@@ -120,51 +121,12 @@ export interface BuildStartFirstAttemptParams {
 	attemptId: string;
 }
 
-/**
- * Unexecuted {@link startAttempt} for a submission the caller has just seen
- * freshly admitted (`attemptCount` 0), for composition into a `db.batch()`
- * without the read. The update moves the submission to `running` only while
- * it is still unattempted and this batch's attempt row exists, so a
- * concurrent first start that won attempt 1 leaves both statements inert.
- */
+/** Prepare the first attempt for a freshly admitted submission in a batch. */
 export function buildStartFirstAttemptStatements(
 	db: DbClient,
 	params: BuildStartFirstAttemptParams,
 ) {
-	const runtimeSubmissionAttempts = coreTable(
-		db,
-		schemaRuntimeSubmissionAttempts,
-	);
-	const runtimeSubmissions = coreTable(db, schemaRuntimeSubmissions);
-	return [
-		db
-			.insert(runtimeSubmissionAttempts)
-			.values({
-				id: params.attemptId,
-				submissionId: params.submissionId,
-				organizationId: params.organizationId,
-				attemptNo: 1,
-				status: "started",
-			})
-			.onConflictDoNothing(),
-		db
-			.update(runtimeSubmissions)
-			.set({
-				status: "running",
-				currentAttemptId: params.attemptId,
-				attemptCount: 1,
-				updatedAt: submissionNow(db),
-			})
-			.where(
-				and(
-					eq(runtimeSubmissions.id, params.submissionId),
-					eq(runtimeSubmissions.organizationId, params.organizationId),
-					eq(runtimeSubmissions.status, "admitted"),
-					eq(runtimeSubmissions.attemptCount, 0),
-					sql`exists (select 1 from runtime_submission_attempts as opened where opened.id = ${params.attemptId})`,
-				),
-			),
-	] as const;
+	return buildFirstAttemptStatements(db, params);
 }
 
 /**
