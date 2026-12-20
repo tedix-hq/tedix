@@ -211,7 +211,17 @@ describe("lane credential handoff", () => {
 		process.env.TEDIX_CONFIG_DIR = temp();
 		const signal = new AbortController().signal;
 		const sentAt: number[] = [];
-		const send = async () => ({ result: sentAt.push(Date.now()) });
+		// Record the slot the pacer claimed, not the later wall clock: on a busy
+		// runner the gap between claiming a slot and calling send varies.
+		const send = async () => {
+			const locks = join(credentialDirectory(), "locks");
+			const [exchangeDirectory] = readdirSync(locks);
+			const slot = readFileSync(
+				join(locks, exchangeDirectory!, "sent-at"),
+				"utf8",
+			);
+			return { result: sentAt.push(Number(slot)) };
+		};
 		const callers = [1, 2, 3].map((caller) =>
 			pacedExternalAgentExchange(profile, signal, async () => {
 				expect(sentAt).toHaveLength(caller - 1);
