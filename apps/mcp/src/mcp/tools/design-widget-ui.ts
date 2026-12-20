@@ -7,20 +7,21 @@
  * @module @tedix/mcp/mcp/tools/design-widget-ui
  */
 
-import * as z from "zod";
 import type { ToolAuthShape } from "@tedix/mcp-shared/auth/tool-auth-shape";
-import { LAYOUT_CATALOG_YAML_PROMPT } from "@tedix/api-contract/generated/layout-catalog-prompt";
 import type { ServerContext, AppTool } from "../server-context";
 import { enforceMcpToolScopeAuthorization } from "../codemode-auth";
 import {
-	buildEditUserPrompt,
 	formatSpecIssues,
 	isNonEmptySpec,
 	validateSpec,
 } from "@json-render/core";
-import type { EditMode, Spec, SpecIssue } from "@json-render/core";
+import type { Spec, SpecIssue } from "@json-render/core";
 import { parseSpec } from "../utils/spec-assembler";
 import { contentFreeMcpException, createMcpLogger } from "../../log";
+import {
+	buildDesignPrompt,
+	createDesignWidgetUiInputSchema,
+} from "./design-widget-ui-prompt";
 
 const log = createMcpLogger("mcp.widget.design");
 
@@ -35,10 +36,6 @@ const DESIGN_WIDGET_UI_AUTH = {
 		openWorldHint: true,
 	},
 } satisfies ToolAuthShape;
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
 
 /**
  * Structural issue codes that make a spec render blank or drop a branch, as
@@ -59,79 +56,6 @@ const BLANK_RENDER_ISSUE_CODES: ReadonlySet<SpecIssue["code"]> = new Set([
 ]);
 
 /**
- * Safely truncate a JSON-serializable value to a character limit.
- */
-function truncateJson(value: unknown, maxChars: number): string {
-	const str =
-		typeof value === "string" ? value : JSON.stringify(value, null, 2);
-	if (!str) return "";
-	return str.length > maxChars
-		? `${str.slice(0, maxChars)}... [truncated]`
-		: str;
-}
-
-/**
- * Build the design prompt combining the layout catalog, tool info, sample data,
- * and the caller's design goal.
- */
-function buildDesignPrompt(params: {
-	tool: AppTool;
-	sampleData?: Record<string, unknown>;
-	designGoal?: string;
-	currentSpec?: Record<string, unknown>;
-	editMode?: "patch" | "merge" | "diff";
-}): string {
-	const { tool, sampleData, designGoal, currentSpec, editMode } = params;
-
-	// Edit mode: use buildEditUserPrompt for multi-turn refinement
-	if (currentSpec && isNonEmptySpec(currentSpec as unknown as Spec)) {
-		const editInstruction = designGoal ?? "Refine this widget UI.";
-		const mode: EditMode = (editMode ?? "merge") as EditMode;
-
-		return buildEditUserPrompt({
-			prompt: editInstruction,
-			currentSpec: currentSpec as unknown as Spec,
-			config: { modes: [mode] },
-			format: "yaml",
-		});
-	}
-
-	// New spec: use YAML catalog prompt
-	const lines: (string | undefined)[] = [
-		LAYOUT_CATALOG_YAML_PROMPT,
-		"",
-		"---",
-		"",
-		"DESIGN TASK:",
-		"",
-		`Tool: ${tool.toolId}`,
-		`Title: ${tool.title}`,
-		tool.description ? `Description: ${tool.description}` : undefined,
-		"",
-		tool.outputSchema
-			? `Output Schema:\n\`\`\`json\n${truncateJson(tool.outputSchema, 2000)}\n\`\`\``
-			: undefined,
-		"",
-		sampleData
-			? `Sample Data:\n\`\`\`json\n${truncateJson(sampleData, 4000)}\n\`\`\``
-			: undefined,
-		"",
-		designGoal
-			? `Design Goal: ${designGoal}`
-			: "Design Goal: Create a clean, functional widget UI that displays the tool's output data effectively.",
-		"",
-		"Generate a json-render spec using YAML format.",
-		"Include realistic sample data in the state based on the output schema and sample data provided.",
-	];
-
-	return lines.filter((line) => line !== undefined).join("\n");
-}
-
-// ---------------------------------------------------------------------------
-// Registration
-// ---------------------------------------------------------------------------
-
-/**
  * Register the `design_widget_ui` tool on the MCP server.
  *
  * Always generates specs through tedi enrichment, then validates them and
@@ -144,32 +68,7 @@ export function registerDesignWidgetUiTool(agent: ServerContext): void {
 			title: "Design Widget UI",
 			description:
 				"Design a json-render widget UI for a tool's output. Uses AI to generate a layout spec with components, state bindings, and sample data. Returns the spec and a preview URL.",
-			inputSchema: {
-				toolId: z
-					.string()
-					.describe("The target tool's toolId to design a widget for"),
-				appId: z.string().uuid().describe("The app UUID that owns the tool"),
-				sampleData: z
-					.record(z.string(), z.unknown())
-					.optional()
-					.describe("Sample output data from the tool to inform the UI design"),
-				designGoal: z
-					.string()
-					.optional()
-					.describe("Natural language description of the desired UI design"),
-				currentSpec: z
-					.record(z.string(), z.unknown())
-					.optional()
-					.describe(
-						"Existing layout spec to refine (enables edit mode instead of generating from scratch)",
-					),
-				editMode: z
-					.enum(["patch", "merge", "diff"])
-					.optional()
-					.describe(
-						"Edit strategy when refining currentSpec. Default: merge (RFC 7396 deep merge)",
-					),
-			},
+			inputSchema: createDesignWidgetUiInputSchema(),
 			annotations: {
 				readOnlyHint: false,
 				destructiveHint: false,
