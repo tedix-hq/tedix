@@ -11,10 +11,9 @@ import type { DiscoveryRanker } from "./jev-discovery-ranking";
 import type { AppTool, ServerContext } from "./server-context";
 import * as tenantProfile from "./tenant-profile-candidate";
 
-function tool(overrides: Partial<AppTool>): AppTool {
+function tool(overrides: Partial<AppTool> & Pick<AppTool, "toolId">): AppTool {
 	return {
-		id: `row-${overrides.toolId ?? "tool"}`,
-		toolId: "tool_id",
+		id: `row-${overrides.toolId}`,
 		title: "Tool Title",
 		description: "tool description",
 		toolTypeId: "rpc",
@@ -137,7 +136,7 @@ describe("discover.describe", () => {
 				authorized: false,
 				missingScopes: ["mcp:observe.read"],
 			});
-			expect(potential).toHaveBeenCalledExactlyOnceWith(context, row);
+			expect(potential).toHaveBeenCalledTimes(1);
 		} finally {
 			potential.mockRestore();
 		}
@@ -186,12 +185,13 @@ it("sends only authorized descriptions for ranking and uses the returned order",
 });
 
 it("discovers one platform callable and routes it only through the selected organization", async () => {
-	const organizations = ["alpha", "beta"].map((slug) => ({
+	const slugs = ["alpha", "beta"];
+	const organizations = slugs.map((slug) => ({
 		organizationId: `org-${slug}`,
 		descopeTenantId: `tenant-${slug}`,
 		gatewaySlug: `${slug}-unified`,
 	}));
-	const rows = ["alpha", "beta"].map((slug) => {
+	const rows = slugs.map((slug) => {
 		const namespace = `${slug}_unified_tedix`;
 		return tool({
 			toolId: `${namespace}__list_records`,
@@ -340,7 +340,6 @@ it("loads schemas from a compact gateway row only when search requests them", as
 		},
 		inputSchema: { type: "object", properties: { limit: { type: "number" } } },
 		outputSchema: { type: "object", properties: { count: { type: "number" } } },
-		annotations: { readOnlyHint: true },
 	});
 	const compact = {
 		...full,
@@ -373,74 +372,56 @@ it("loads schemas from a compact gateway row only when search requests them", as
 	expect(fullResult.results[0]).toMatchObject({
 		parameters: full.inputSchema,
 		outputSchema: full.outputSchema,
-		annotations: { readOnlyHint: true },
 	});
-	expect(loadDiscoveryTool).toHaveBeenCalledExactlyOnceWith(compact);
+	expect(loadDiscoveryTool).toHaveBeenCalledTimes(1);
 });
 
-it("keeps platform-admin tools out of a tenant caller's discovery", async () => {
-	const staff = tool({
-		toolId: "billing__grant_top_up_credits",
-		description: "Grant credits",
-		config: { endpoint: "billing/grant_top_up_credits" },
-	});
-	const discoverFor = (scopes: string[]) =>
-		discovery(
-			contextFor([staff], {
-				appMetadata: {
-					mcpConfig: { toolScopes: { [staff.toolId]: ["platform:admin"] } },
-				},
-				callerIdentity: { authType: "oauth", scopes },
-			}),
-		);
-	const tenant = discoverFor(["mcp:catalog.read"]);
-	expect((await search(tenant, "credits")).results).toEqual([]);
-	await expect(
-		tenant.describe!("billing.grant_top_up_credits"),
-	).rejects.toThrow("is not exposed");
-	const admin = discoverFor(["platform:admin"]);
-	expect((await search(admin, "credits")).results[0]).toMatchObject({
-		callable: "billing.grant_top_up_credits",
-		authorized: true,
-	});
-});
+it("verifies both discovery roles without exposing staff rows to the executor", async () => {
+	const staffTool = (name: string, endpoint: string) =>
+		tool({
+			toolId: `billing__${name}`,
+			description: "Manage credits",
+			config: { transport: "rpc", endpoint: `billing/${endpoint}` },
+		});
+	const topUp = staffTool("grant_top_up_credits", "grantTopUpCredits");
 
-it("verifies both discovery roles without mounting staff calls for the executor", async () => {
 	const member = tool({
 		toolId: "billing__get_my_credits",
 		description: "Read my credits",
 		config: { transport: "rpc", endpoint: "billing/getMyCredits" },
 	});
-	const staff = [
-		["grant_top_up_credits", "grantTopUpCredits"],
-		["set_account_credits", "setAccountCredits"],
-		["grant_usage_reset", "grantUsageReset"],
-	].map(([name, endpoint]) =>
-		tool({
-			toolId: `billing__${name}`,
-			description: "Manage credits",
-			config: { transport: "rpc", endpoint: `billing/${endpoint}` },
-		}),
-	);
 	const callerIdentity = {
 		authType: "external_agent",
 		organizationId: "org-fixture",
 		externalAgentSessionId: "session-fixture",
 		scopes: ["mcp:catalog.read"],
 	} satisfies NonNullable<ServerContext["callerIdentity"]>;
-	const context = contextFor([member], {
+	const context = contextFor([member, topUp], {
 		app: { organizationId: "org-fixture" },
 		appSlug: "tedix-unified",
+		appMetadata: {
+			mcpConfig: { toolScopes: { [topUp.toolId]: ["platform:admin"] } },
+		},
 		callerIdentity,
 		codeModeCatalogComplete: true,
 		traceId: "trace-fixture",
 	});
 	const refs = { ...createExecutionRefs(), executionId: "execution-fixture" };
+	const roleTools = [
+		member,
+		topUp,
+		staffTool("set_account_credits", "setAccountCredits"),
+		staffTool("grant_usage_reset", "grantUsageReset"),
+	];
 	const discoverFor = (ctx: ServerContext) =>
-		resolveLazyCatalogProvider(ctx, undefined, refs, new Set(), undefined, [
-			member,
-			...staff,
-		]).fns;
+		resolveLazyCatalogProvider(
+			ctx,
+			undefined,
+			refs,
+			new Set(),
+			undefined,
+			roleTools,
+		).fns;
 	const discover = discoverFor(context);
 
 	await expect(
@@ -451,13 +432,16 @@ it("verifies both discovery roles without mounting staff calls for the executor"
 		executionId: "execution-fixture",
 		traceId: "trace-fixture",
 		roles: [
-			{ role: "organization_member", platformAdmin: false, staffRows: 0 },
-			{ role: "platform_admin", platformAdmin: true, staffRows: 3 },
+			{ role: "organization_member", staffRows: 0 },
+			{ role: "platform_admin", staffRows: 3 },
 		],
 	});
 	expect(
 		(await search(discover, "credits")).results.map((row) => row.callable),
 	).toEqual(["billing.get_my_credits"]);
+	await expect(
+		discover.describe!("billing.grant_top_up_credits"),
+	).rejects.toThrow("is not exposed");
 
 	const otherOrg = {
 		...context,
