@@ -85,6 +85,33 @@ it("fetches the next Shopify products using the returned end cursor", async () =
 	});
 });
 
+it("sends a bounded Shopify page size and quoted filter values", async () => {
+	const fetcher = vi.fn(async (_url: string, _init: RequestInit) =>
+		productPage("1", "cursor", false),
+	);
+	vi.stubGlobal("fetch", fetcher);
+	const adapter = createAdapter();
+	const ctx = { env: {} };
+
+	await adapter.search("x", { limit: 0, brand: "Acme Co" }, ctx);
+	await adapter.search(
+		"x",
+		{ limit: 1000, category: 'Parts: "New" OR A\\B' },
+		ctx,
+	);
+	await adapter.search("x", { limit: Number.NaN }, ctx);
+
+	expect(
+		fetcher.mock.calls.map(
+			([, init]) => JSON.parse(String(init.body)).variables,
+		),
+	).toMatchObject([
+		{ first: 1, query: 'x vendor:"Acme Co"' },
+		{ first: 25, query: 'x product_type:"Parts: \\"New\\" OR A\\\\B"' },
+		{ first: 10, query: "x" },
+	]);
+});
+
 it("rejects numeric offsets before sending a Shopify request", async () => {
 	const fetcher = vi.fn();
 	vi.stubGlobal("fetch", fetcher);

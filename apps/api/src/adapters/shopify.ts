@@ -43,6 +43,11 @@ const DEFAULT_TIMEOUT = 10000;
 
 /** Maximum products per search (Shopify limit) */
 const MAX_PRODUCTS_PER_SEARCH = 25;
+const DEFAULT_PRODUCTS_PER_SEARCH = 10;
+
+function quoteSearchFilter(value: string): string {
+	return '"' + value.replaceAll("\\", "\\\\").replaceAll('"', '\\"') + '"';
+}
 
 // =============================================================================
 // SHOPIFY ADAPTER
@@ -131,12 +136,14 @@ export class ShopifyAdapter extends BaseAdapter {
 			);
 		}
 
-		// Determine limit (clamp to Shopify max)
-		// Priority: options.limit → config.limit → fallback to 10
-		const limit = Math.min(
-			options.limit ?? this.shopifyConfig.limit ?? 10,
-			MAX_PRODUCTS_PER_SEARCH,
-		);
+		const requestedLimit =
+			options.limit ?? this.shopifyConfig.limit ?? DEFAULT_PRODUCTS_PER_SEARCH;
+		const limit = Number.isNaN(requestedLimit)
+			? DEFAULT_PRODUCTS_PER_SEARCH
+			: Math.max(
+					1,
+					Math.min(Math.trunc(requestedLimit), MAX_PRODUCTS_PER_SEARCH),
+				);
 
 		try {
 			// Build search query with filters
@@ -155,12 +162,12 @@ export class ShopifyAdapter extends BaseAdapter {
 
 			// Add brand/vendor filter if specified
 			if (options.brand) {
-				searchQuery += ` vendor:${options.brand}`;
+				searchQuery += ` vendor:${quoteSearchFilter(options.brand)}`;
 			}
 
 			// Add category/product type filter if specified
 			if (options.category) {
-				searchQuery += ` product_type:${options.category}`;
+				searchQuery += ` product_type:${quoteSearchFilter(options.category)}`;
 			}
 
 			// Add in-stock filter if specified
