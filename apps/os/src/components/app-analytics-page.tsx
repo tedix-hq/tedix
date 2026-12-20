@@ -18,11 +18,10 @@ import {
  * per-trace drilldowns, and recent code executions with payload drilldowns.
  */
 
-import { type UseQueryResult, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
 import { ChartBar, Clock, Wrench } from "@phosphor-icons/react";
-import { lazy, type ReactNode, Suspense, useMemo } from "react";
-import { LoadingArea } from "@/components/loading-area";
+import { useMemo } from "react";
 import { Badge } from "@/components/kumo/badge";
 import {
 	Card,
@@ -50,6 +49,7 @@ import {
 	appTimeSeriesQueryOptions,
 	appToolBreakdownQueryOptions,
 } from "@/lib/query-options/apps";
+import { AnalyticsSection, EventVolumeSection } from "./app-analytics-sections";
 import { HumanActivityReviewSection } from "./app-analytics/activity-review";
 import { CodeModeAnalyticsSection } from "./app-analytics/code-mode-section";
 import { RecentActivitySection } from "./app-analytics/recent-activity";
@@ -58,55 +58,9 @@ import {
 	ActivityFreshnessStrip,
 	AnalyticsQueryState,
 	CallerTypesCard,
-	EventVolumeTable,
 	PeriodChange,
 } from "./app-analytics/shared";
 import { ToolBreakdownTable } from "./app-analytics/tool-breakdown";
-
-const EventVolumeChart = lazy(() =>
-	import("./app-event-volume-chart").then((module) => ({
-		default: module.EventVolumeChart,
-	})),
-);
-
-// =============================================================================
-
-/**
- * One independently read analytics section. A section that is still loading,
- * failed, or empty says so instead of disappearing, so a failed read never
- * looks like zero activity. A failed refresh keeps the earlier data on screen
- * and says it is earlier data; retry refetches this section's read alone.
- */
-function AnalyticsSection<T>({
-	label,
-	query,
-	isEmpty,
-	children,
-}: {
-	label: string;
-	query: UseQueryResult<T>;
-	isEmpty?: (data: T) => boolean;
-	children: (data: T) => ReactNode;
-}) {
-	if (query.data === undefined) {
-		return query.isError ? (
-			<AnalyticsQueryState label={label} state="error" query={query} />
-		) : (
-			<AnalyticsQueryState label={label} state="loading" />
-		);
-	}
-	const stale = query.isError ? (
-		<AnalyticsQueryState label={label} state="stale" query={query} />
-	) : null;
-	if (isEmpty?.(query.data))
-		return stale ?? <AnalyticsQueryState label={label} state="empty" />;
-	return (
-		<>
-			{stale}
-			{children(query.data)}
-		</>
-	);
-}
 
 export function AppAnalyticsPage() {
 	useOsFormattingPreferences();
@@ -334,23 +288,7 @@ export function AppAnalyticsPage() {
 				/>
 			</MetricGrid>
 
-			{/* The chart is route-lazy; the table remains the exact-value view. */}
-			<AnalyticsSection
-				label="Event volume"
-				query={timeSeriesQuery}
-				isEmpty={(series) => series.buckets.length === 0}
-			>
-				{(series) => (
-					<>
-						<Suspense
-							fallback={<LoadingArea className="h-60" label="Loading chart" />}
-						>
-							<EventVolumeChart buckets={series.buckets} />
-						</Suspense>
-						<EventVolumeTable buckets={series.buckets} />
-					</>
-				)}
-			</AnalyticsSection>
+			<EventVolumeSection query={timeSeriesQuery} />
 
 			{/* Avg Latency + Caller Types */}
 			<div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

@@ -32,6 +32,14 @@ export function formatAuditAction(action: string): string {
 	return action.replaceAll(".", " ");
 }
 
+export function formatEventVolumeDate(date: Date | number): string {
+	return formatDateTime(date, {
+		month: "short",
+		day: "numeric",
+		timeZone: "UTC",
+	});
+}
+
 /** AE returns "YYYY-MM-DD HH:MM:SS" (space separator, no Z) — normalize to UTC. */
 export function formatBucketLabel(bucket: string): string {
 	const normalized = bucket
@@ -39,7 +47,7 @@ export function formatBucketLabel(bucket: string): string {
 		.replace(/(\d{2}:\d{2}:\d{2})$/, "$1Z");
 	const d = new Date(normalized);
 	if (Number.isNaN(d.getTime())) return bucket;
-	return formatDateTime(d, { month: "short", day: "numeric", timeZone: "UTC" });
+	return formatEventVolumeDate(d);
 }
 
 const CALLER_TYPE_LABELS: Record<string, string> = {

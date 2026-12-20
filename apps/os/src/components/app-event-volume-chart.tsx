@@ -3,7 +3,7 @@ import { useMemo } from "react";
 import { ChartPalette, TimeseriesChart } from "@/components/kumo/event-chart";
 import { useTheme } from "@/hooks/use-theme";
 import { formatNumber, useOsFormattingPreferences } from "@/lib/format";
-import { formatDateTime } from "@/lib/time";
+import { formatEventVolumeDate } from "./app-analytics/format";
 
 type EventVolumeBucket = {
 	bucket: string;
@@ -52,13 +52,6 @@ export function EventVolumeChart({
 			),
 		];
 	}, [buckets, isDarkMode]);
-	const date = (timestamp: number) =>
-		formatDateTime(timestamp, {
-			month: "short",
-			day: "numeric",
-			timeZone: "UTC",
-		});
-
 	return (
 		<TimeseriesChart
 			echarts={echarts}
@@ -71,8 +64,8 @@ export function EventVolumeChart({
 			yAxisMinInterval={1}
 			yAxisTickFormat={(value) => formatNumber(value)}
 			tooltipValueFormat={(value) => formatNumber(value)}
-			xAxisTickFormat={date}
-			tooltipTimestampFormat={date}
+			xAxisTickFormat={formatEventVolumeDate}
+			tooltipTimestampFormat={formatEventVolumeDate}
 			ariaDescription="Daily successful and failed event volume"
 		/>
 	);
