@@ -16,17 +16,18 @@ const stored = (extra: Partial<MachineToolCall> = {}): MachineToolCall => ({
 	...extra,
 });
 
-/** A platform whose machine answers after `answerAfter` reads. */
+/** A platform whose machine answers after a set number of reads or at a set time. */
 function build(
 	options: {
 		answerAfter?: number;
+		answerAtMs?: number;
 		answer?: Partial<MachineToolCall>;
 		platform?: Partial<PlatformClient> | null;
 		write?: boolean | "commands";
 	} = {},
 ) {
 	const requests: unknown[] = [];
-	let reads = 0;
+	const readIds: string[] = [];
 	let clock = 0;
 	const platform: Partial<PlatformClient> = {
 		async listMachines() {
@@ -47,13 +48,17 @@ function build(
 			requests.push(params);
 			return { callId, status: "pending" };
 		},
-		async readMachineToolCall() {
-			reads += 1;
-			return reads >= (options.answerAfter ?? 1)
+		async readMachineToolCall({ callId }) {
+			readIds.push(callId);
+			const ready =
+				options.answerAtMs === undefined
+					? readIds.length >= (options.answerAfter ?? 1)
+					: clock >= options.answerAtMs;
+			return ready
 				? stored({ tool: "read_file", ...options.answer })
 				: stored({
 						tool: options.answer?.tool ?? "read_file",
-						status: reads > 1 ? "claimed" : "pending",
+						status: readIds.length > 1 ? "claimed" : "pending",
 					});
 		},
 	};
@@ -70,7 +75,14 @@ function build(
 	});
 	const run = (name: string, input: unknown) =>
 		(tools[name]!.execute as Execute)(input, {});
-	return { tools, run, requests, reads: () => reads, clock: () => clock };
+	return {
+		tools,
+		run,
+		requests,
+		readIds,
+		reads: () => readIds.length,
+		clock: () => clock,
+	};
 }
 
 const NAMES = [
@@ -247,9 +259,7 @@ assert.deepEqual(Object.keys(build({ write: "commands" }).tools).sort(), [
 	assert.equal(still.kind, "machine_tool_pending");
 }
 
-// Runner state rechecks its one call by id until the caller's deadline: a late
-// answer arrives, and a timeout marks every field unavailable. Neither asks
-// the machine a second time.
+// Both entry points can retrieve an answer within the polling budget.
 {
 	const late = build({
 		answerAfter: 50,
@@ -263,21 +273,6 @@ assert.deepEqual(Object.keys(build({ write: "commands" }).tools).sort(), [
 	assert.match(result.result, /\nObserved\n/);
 	assert.equal(late.requests.length, 1);
 
-	const timeout = build({
-		answerAfter: 1_000,
-		answer: { tool: "read_runner_state" },
-	});
-	const pending = (await timeout.run("read_machine_runner_state", {
-		machine: "Studio",
-		deadlineSeconds: 10,
-	})) as { kind: string; callId: string; unavailable: string[] };
-	assert.equal(pending.kind, "machine_tool_pending");
-	assert.equal(pending.callId, callId);
-	assert.ok(pending.unavailable.includes("eventCounts"));
-	assert.ok(pending.unavailable.includes("heldStock"));
-	assert.equal(timeout.clock(), 10_500);
-	assert.equal(timeout.requests.length, 1);
-
 	const recheck = build({
 		answerAfter: 4,
 		answer: { tool: "read_runner_state", status: "done", result: "Observed" },
@@ -289,6 +284,33 @@ assert.deepEqual(Object.keys(build({ write: "commands" }).tools).sort(), [
 	assert.equal(later.kind, "machine_tool_result");
 	assert.equal(recheck.reads(), 4);
 	assert.deepEqual(recheck.requests, []);
+}
+
+// Neither entry point rechecks at or after the deadline, even if a report
+// arrives before the next regular poll.
+for (const [name, args, requestCount] of [
+	["read_machine_runner_state", { machine: "Studio" }, 1],
+	["read_machine_tool_result", { callId }, 0],
+] as const) {
+	const timeout = build({
+		answerAtMs: 1_200,
+		answer: { tool: "read_runner_state", status: "done", result: "Observed" },
+	});
+	const pending = (await timeout.run(name, {
+		...args,
+		deadlineSeconds: 1,
+	})) as {
+		kind: string;
+		callId: string;
+		unavailable: string[];
+	};
+	assert.equal(pending.kind, "machine_tool_pending");
+	assert.equal(pending.callId, callId);
+	assert.ok(pending.unavailable.includes("eventCounts"));
+	assert.ok(pending.unavailable.includes("heldStock"));
+	assert.equal(timeout.clock(), 1_000);
+	assert.deepEqual(timeout.readIds, [callId]);
+	assert.equal(timeout.requests.length, requestCount);
 }
 
 // A background command waits until the machine takes it, so a machine that

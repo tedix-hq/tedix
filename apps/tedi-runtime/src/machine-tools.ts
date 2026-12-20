@@ -104,7 +104,11 @@ export function machineTools(input: {
 	const fenced = (text: string | undefined) =>
 		text === undefined ? undefined : wrapUntrustedInput(text, "machine_tool");
 	/** What the model sees for a call: its result once it ended, else its id. */
-	function shown(call: MachineToolCall, offline?: string, task?: string) {
+	function shown(
+		call: Omit<MachineToolCall, "createdAt">,
+		offline?: string,
+		task?: string,
+	) {
 		if (call.status === "pending" || call.status === "claimed")
 			return {
 				kind: "machine_tool_pending" as const,
@@ -177,6 +181,33 @@ export function machineTools(input: {
 		const seen = known ? ` It was last seen at ${known.lastSeenAt}.` : "";
 		return `${call.machine} is offline or asleep, so nothing ran.${seen} ${fallback}`;
 	}
+	/** Read immediately, then recheck the same id until its polling budget ends. */
+	async function pollUntil(
+		platform: PlatformClient,
+		callId: string,
+		until: number,
+	) {
+		let current: MachineToolCall | undefined;
+		for (
+			let remaining = until - now();
+			remaining > 0;
+			remaining = until - now()
+		) {
+			const { promise: timeout, resolve } = Promise.withResolvers<undefined>();
+			const timer = setTimeout(() => resolve(undefined), remaining);
+			const next = await Promise.race([
+				platform.readMachineToolCall({ callId }),
+				timeout,
+			]).finally(() => clearTimeout(timer));
+			if (!next || now() >= until) break;
+			current = next;
+			if (current.status !== "pending" && current.status !== "claimed") break;
+			const waitMs = until - now();
+			if (waitMs <= 0) break;
+			await wait(Math.min(POLL_MS, waitMs));
+		}
+		return current;
+	}
 	async function call(
 		machineName: string,
 		name: MachineToolName,
@@ -224,6 +255,21 @@ export function machineTools(input: {
 					callId: queued.callId,
 					next: "The computer owner has an approval card in Tedix OS. Nothing has run yet. End the turn without retrying this call.",
 				};
+			if (deadlineMs !== undefined) {
+				const current = await pollUntil(
+					platform,
+					queued.callId,
+					now() + deadlineMs,
+				);
+				if (current)
+					return shown(current, await offlineNote(platform, current));
+				return shown({
+					callId: queued.callId,
+					machine: machineName,
+					tool: name,
+					status: queued.status === "claimed" ? "claimed" : "pending",
+				});
+			}
 			const stop = () => {
 				const stopping = platform
 					.requestMachineToolCall({
@@ -279,10 +325,9 @@ export function machineTools(input: {
 					);
 				}
 				const waitMs =
-					deadlineMs ??
-					(current.status === "pending"
+					current.status === "pending"
 						? MACHINE_TOOL_CALL_CLAIM_WINDOW_MS
-						: WAIT_MS);
+						: WAIT_MS;
 				if (now() >= started + waitMs) return shown(current);
 			}
 		} catch (error) {
@@ -529,15 +574,21 @@ export function machineTools(input: {
 			execute: async ({ callId, deadlineSeconds }) => {
 				try {
 					const platform = await platformClient();
-					const until = now() + (deadlineSeconds ?? 0) * 1000;
-					let current = await platform.readMachineToolCall({ callId });
-					while (
-						(current.status === "pending" || current.status === "claimed") &&
-						now() < until
-					) {
-						await wait(POLL_MS);
-						current = await platform.readMachineToolCall({ callId });
-					}
+					const current =
+						deadlineSeconds === undefined
+							? await platform.readMachineToolCall({ callId })
+							: await pollUntil(
+									platform,
+									callId,
+									now() + deadlineSeconds * 1000,
+								);
+					if (!current)
+						return {
+							kind: "machine_tool_pending" as const,
+							callId,
+							unavailable: ["machine", "tool", "status", "result"],
+							next: "Read the result later with read_machine_tool_result.",
+						};
 					return shown(current, await offlineNote(platform, current));
 				} catch (error) {
 					return refused(
