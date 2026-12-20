@@ -1,9 +1,6 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import type { AgentTurnDefaults } from "@tedix/api-contract/schemas/agent-turn-defaults";
-import type {
-	AgentTurnAttentionKind,
-	TriageResult,
-} from "@tedix/api-contract/schemas/agent-turn-triage";
+import type { AgentTurnAttentionKind } from "@tedix/api-contract/schemas/agent-turn-triage";
 import {
 	AGENT_REPLY_STEER_TURN_TYPE,
 	type AgentTurnSteeringPolicy,
@@ -17,6 +14,7 @@ import { getUserConfig } from "@tedix/db/queries/user-configs";
 import type { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
 import { getPreviousSessionDraftTurnType } from "@tedix/db/queries/work-items/reply-draft-reads";
 import type { BaseContext } from "../orpc";
+import { attentionKindOf, steeringOf } from "./agent-turn-triage-scoring";
 import { verifiedActiveWorkActor } from "./work-items-principal";
 
 export type InteractionRow = NonNullable<
@@ -24,15 +22,6 @@ export type InteractionRow = NonNullable<
 >;
 
 export const AGENT_TURN_TRIAGE_NAMESPACE = "work.turn-triage";
-
-/** The policy's wrong-turn check, or null when it is off. */
-export function steeringOf(
-	policy: AgentTurnTriagePolicy,
-	defaults: AgentTurnDefaults,
-): AgentTurnSteeringPolicy | null {
-	const steering = policy.steering ?? defaults.policy.steering;
-	return steering?.enabled ? steering : null;
-}
 
 /**
  * The user who owns the policy row: the session's Tedix user id, else the
@@ -98,38 +87,6 @@ export async function readPolicyStateFor(
 		revision: row.revision,
 		updatedAt: row.updatedAt ?? null,
 	};
-}
-
-/** Pure scoring step, exported for tests: urgency from labels + thresholds. */
-export function scoreTriage(
-	policy: AgentTurnTriagePolicy,
-	labels: Record<string, number>,
-	defaults: AgentTurnDefaults,
-): Pick<TriageResult, "urgency" | "urgentLabels"> {
-	const urgentLabels = policy.questions
-		.filter((question) => (labels[question.id] ?? 0) >= question.urgentWhen.gte)
-		.map((question) => question.id);
-	// An off-track turn is steered by its drafting tedi, not escalated.
-	const steering = steeringOf(policy, defaults);
-	if (steering && (labels[steering.id] ?? 0) >= steering.steerWhen.gte)
-		return { urgency: "later", urgentLabels: [] };
-	const asks = labels[defaults.attention.ask.id];
-	// A turn that asks the user for nothing is an update: never urgent.
-	if (asks !== undefined && attentionKindOf(asks, defaults) === "fyi")
-		return { urgency: "later", urgentLabels: [] };
-	return { urgency: urgentLabels.length > 0 ? "now" : "later", urgentLabels };
-}
-
-/**
- * Whether a captured agent turn needs its user. Asked in every triage call
- * (reported as the `asks_user` label, never a policy question) and judged
- * again by `retriageQuestions` for turns captured before it existed.
- */
-export function attentionKindOf(
-	asks: number,
-	defaults: AgentTurnDefaults,
-): AgentTurnAttentionKind {
-	return asks >= defaults.attention.ask.needsYouWhen.gte ? "needs_you" : "fyi";
 }
 
 /** One label's probability as triage recorded it on a captured question. */

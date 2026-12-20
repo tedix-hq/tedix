@@ -10,7 +10,6 @@ import type { BaseContext } from "../orpc";
 import {
 	askedAttention,
 	type InteractionRow,
-	steeringOf,
 	type steeringVerdict,
 } from "./agent-turn-attention";
 import {
@@ -19,6 +18,7 @@ import {
 	replyDraftSkill,
 	renderReplyDraftPrompt,
 } from "./agent-turn-reply-draft-prompt";
+import { steeringOf } from "./agent-turn-triage-scoring";
 import {
 	type activeDraftingTedi,
 	drafterTurnModel,

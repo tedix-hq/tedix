@@ -9,12 +9,12 @@ import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { publishMcpInteractionResponse } from "../../lib/mcp-subscriptions";
 import type { BaseContext } from "../orpc";
 import {
-	attentionKindOf,
 	DECISION_CAPTURE_SCHEMA,
 	type InteractionRow,
 	recordedAskProbability,
 	recordedLabel,
 } from "./agent-turn-attention";
+import { attentionKindOf } from "./agent-turn-triage-scoring";
 
 /**
  * The owner classifier's pick drafts the reply at or above this probability.

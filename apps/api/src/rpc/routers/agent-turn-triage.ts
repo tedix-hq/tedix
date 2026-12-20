@@ -19,7 +19,6 @@ import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { organizationModelEnv } from "../../services/unrouted-model-egress";
 import { implement } from "@orpc/server";
 import { agentTurnTriageContract } from "@tedix/api-contract/contracts/agent-turn-triage";
-import type { AgentReplyLabel } from "@tedix/api-contract/schemas/agent-reply-draft";
 import type { AgentTurnTriagePolicy } from "@tedix/api-contract/schemas/agent-turn-triage-policy";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { LearningFeedbackIdempotencyConflictError } from "@tedix/db/queries/learning-feedback-errors";
@@ -58,6 +57,7 @@ import {
 	proposeReplyDraft,
 	requestReplyDraft,
 } from "./agent-turn-reply-draft-dispatch";
+import { scoreReplyLabel } from "./agent-turn-triage-scoring";
 import { chooseTool } from "./tool-choice-choose";
 
 const os = implement(agentTurnTriageContract).$context<BaseContext>();
@@ -89,21 +89,7 @@ const labelReply = readOs.labelReply.handler(async ({ input, context }) => {
 			surface: "agent-reply-label",
 		},
 	);
-	const answer = result.ok ? result.answers.reply_class : undefined;
-	if (!answer || answer.type !== "choice") {
-		return {
-			status: "unavailable" as const,
-			label: null,
-			p: null,
-			model: policy.model,
-		};
-	}
-	return {
-		status: "ok" as const,
-		label: answer.choice as AgentReplyLabel,
-		p: answer.probabilities[answer.choice] ?? answer.confidence,
-		model: policy.model,
-	};
+	return scoreReplyLabel(result, policy.model);
 });
 
 const getPolicy = readOs.getPolicy.handler(async ({ context }) => {

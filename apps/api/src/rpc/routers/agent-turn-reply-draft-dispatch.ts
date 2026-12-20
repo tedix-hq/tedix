@@ -38,9 +38,9 @@ import { rethrowWorkControlError } from "./work-items/work-item-errors";
 import {
 	isOffTrack,
 	readPolicyStateFor,
-	steeringOf,
 	steeringVerdict,
 } from "./agent-turn-attention";
+import { steeringOf } from "./agent-turn-triage-scoring";
 import {
 	acknowledgeFyiQuestion,
 	activeDraftingTedi,

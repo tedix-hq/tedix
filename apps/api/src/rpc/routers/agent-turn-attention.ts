@@ -28,22 +28,23 @@ import { getAgentTurnDefaults } from "@tedix/db/queries/agent-turn-defaults";
 import { verifiedActiveWorkActor } from "./work-items-principal";
 
 import {
-	attentionKindOf,
 	cleanNeed,
 	type InteractionRow,
 	readPolicyState,
 	readPolicyStateFor,
 	recordedAskProbability,
 	saysNothingNeeded,
-	scoreTriage,
-	steeringOf,
 	steeringVerdict,
 } from "./agent-turn-attention-triage";
+import {
+	attentionKindOf,
+	scoreTriage,
+	steeringOf,
+} from "./agent-turn-triage-scoring";
 
 export {
 	AGENT_TURN_TRIAGE_NAMESPACE,
 	askedAttention,
-	attentionKindOf,
 	cleanNeed,
 	type InteractionRow,
 	isOffTrack,
@@ -53,8 +54,6 @@ export {
 	recordedAskProbability,
 	recordedLabel,
 	saysNothingNeeded,
-	scoreTriage,
-	steeringOf,
 	steeringVerdict,
 } from "./agent-turn-attention-triage";
 
