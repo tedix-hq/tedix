@@ -216,7 +216,10 @@ export async function lexicalRecall(
 				),
 			);
 			const sparseArm = db
-				.select({ factId: sql<string>`sparse_matches.fact_id`.as("fact_id") })
+				.select({
+					factId: sql<string>`sparse_matches.fact_id`.as("fact_id"),
+					rank: sql<number | null>`sparse_matches.rank`.as("arm_rank"),
+				})
 				.from(
 					sql`(WITH sparse_hits AS MATERIALIZED (${sparseMatches})
 					SELECT sparse_fact_id, sparse_rank FROM (
@@ -233,17 +236,23 @@ export async function lexicalRecall(
 				sql`(${contentVector}) || ''::tsvector`,
 				densePool,
 			);
+			const denseRank = sql<
+				number | null
+			>`ts_rank(${parsedFacts.contentVector}, ${match})`;
 			const denseArm = db
-				.select({ factId: sql<string>`${parsedFacts.factId}`.as("fact_id") })
+				.select({
+					factId: sql<string>`${parsedFacts.factId}`.as("fact_id"),
+					rank: denseRank.as("arm_rank"),
+				})
 				.from(parsedFacts)
 				.where(and(dense, sql`${parsedFacts.contentVector} @@ ${match}`))
-				.orderBy(
-					desc(sql`ts_rank(${parsedFacts.contentVector}, ${match})`),
-					parsedFacts.factId,
-				)
+				.orderBy(desc(denseRank), parsedFacts.factId)
 				.limit(LEXICAL_RECALL_ARM_CANDIDATES);
 			const entityIds = db
-				.select({ factId: entityHits.factId })
+				.select({
+					factId: entityHits.factId,
+					rank: sql<number | null>`NULL::real`.as("arm_rank"),
+				})
 				.from(entityHits);
 			candidates =
 				sampledDense === undefined
@@ -258,25 +267,30 @@ export async function lexicalRecall(
 			// when long facts had about 40 mentions each, and the statement kept
 			// stopping at its budget in production (57014, 19 Dec 2026). A fact
 			// linked to a matching name past the arm's caps ranks by content.
-			// Qualify outer references: Drizzle can leave selected columns
-			// unqualified when the query includes a CTE.
-			const score = sql<number>`ts_rank(CASE WHEN memory_facts.id IN (SELECT entity_hits.fact_id FROM ${entityHits})
-				THEN ${contentVector} || setweight(to_tsvector('simple', (
+			// Any other fact keeps the content rank its arm already computed:
+			// scoring it again read each long fact's out-of-line vector a second
+			// time, and the statement still stopped at its budget in production
+			// (20 Dec 2026). Qualify outer references: Drizzle can leave
+			// selected columns unqualified when the query includes a CTE.
+			const score = sql<number>`CASE WHEN memory_facts.id IN (SELECT entity_hits.fact_id FROM ${entityHits})
+				THEN ts_rank(${contentVector} || setweight(to_tsvector('simple', (
 					SELECT string_agg(ranked_entities.ranked_entity_name, ' ')
 					FROM ${entityHits} JOIN ${rankedEntities} ON ranked_entities.ranked_entity_id = entity_hits.hit_entity_id
 					WHERE entity_hits.fact_id = memory_facts.id
-				)), 'A') ELSE ${contentVector} END, ${match})`;
+				)), 'A'), ${match}) ELSE lexical_candidates.arm_rank END`;
 			// Keep the bounded arms on the driver side of the join. With
 			// id = ANY(ARRAY(...)), Postgres chose the organization's live-rank
 			// index and checked candidates while walking tenant facts; distinct
 			// arm IDs are few enough to drive primary-key lookups instead.
 			const candidateIds = db
-				.selectDistinct({
+				.select({
 					factId: sql<string>`lexical_candidate_ids.fact_id`.as("fact_id"),
+					rank: sql<number | null>`max(lexical_candidate_ids.arm_rank)`.as(
+						"arm_rank",
+					),
 				})
-				.from(
-					sql`unnest(ARRAY(${candidates})) AS lexical_candidate_ids(fact_id)`,
-				)
+				.from(sql`(${candidates}) AS lexical_candidate_ids`)
+				.groupBy(sql`lexical_candidate_ids.fact_id`)
 				.as("lexical_candidates");
 			const ranked = db
 				.with(...(density ? [density] : []), rankedEntities, entityHits)
