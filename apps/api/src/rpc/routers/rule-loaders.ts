@@ -1,0 +1,138 @@
+import type { MemoryRevision } from "@tedix/agent-governance/types";
+import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import type { Rule } from "@tedix/api-contract/schemas/rules";
+import { getMemberByCanonicalUserId } from "@tedix/db/queries/member-reads";
+import { getRule } from "@tedix/db/queries/memory-graph/rules";
+import type { MemoryFact } from "@tedix/db/schema/memory-facts";
+import { auditActor } from "../audit-helpers";
+import { getRequestOrganizationMembership } from "../org-membership";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+
+export function ruleMetadataRecord(
+	value: JsonValue | undefined | null,
+): Record<string, JsonValue> {
+	return value && typeof value === "object" && !Array.isArray(value)
+		? value
+		: {};
+}
+
+export async function resolveRuleCaller(context: BaseContext) {
+	const actor = auditActor(context);
+	const human =
+		context.authType === "user" &&
+		!context.externalAgentPrincipalId &&
+		!context.browserAgentSeat &&
+		!context.tediId;
+	const member =
+		human && context.user?.sub
+			? await getRequestOrganizationMembership(
+					context,
+					context.organizationId!,
+					context.user.sub,
+					{ canonicalUserId: context.userId },
+				)
+			: context.gatewayEndUserId
+				? await getMemberByCanonicalUserId(
+						context.db,
+						context.organizationId!,
+						context.gatewayEndUserId,
+					)
+				: null;
+	if (
+		human &&
+		(member?.status !== "active" || member.kind !== "human" || !member.userId)
+	)
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"An active organization membership is required",
+		);
+	return {
+		actor,
+		userId:
+			member?.status === "active" && member.kind === "human"
+				? member.userId
+				: null,
+		admin:
+			human &&
+			member?.status === "active" &&
+			["owner", "admin"].includes(member.role),
+	};
+}
+
+export function toRule(fact: MemoryFact): Rule {
+	const feed = ruleMetadataRecord(fact.metadata?.learningFeed);
+	const managed = ruleMetadataRecord(fact.metadata?.managedRule);
+	const personal = fact.visibility === "private";
+	const revisions = (fact.metadata?.memoryAdapterRevisions ??
+		[]) as unknown as MemoryRevision[];
+	const history: Rule["history"] = revisions.map((r) => ({
+		revision: r.revision,
+		text: String(r.value),
+		writtenAt: r.writtenAt ?? null,
+	}));
+	// Older mined lessons have no adapter revision until their first edit.
+	if (!history.length)
+		history.push({
+			revision: 1,
+			text: fact.content,
+			writtenAt: fact.updatedAt,
+		});
+	return {
+		id: fact.id,
+		text: fact.content,
+		scope: personal ? "personal" : "organization",
+		ownerUserId:
+			personal && typeof feed.ownerUserId === "string"
+				? feed.ownerUserId
+				: null,
+		origin: managed.origin === "written" ? "written" : "mined",
+		state: fact.archivedAt
+			? "retired"
+			: fact.reviewStatus === "confirmed" &&
+				  fact.status === "active" &&
+				  ["can_use_as_instruction", "requires_user_confirmation"].includes(
+						fact.usePolicy ?? "",
+				  )
+				? "active"
+				: fact.reviewStatus === "pending"
+					? "pending"
+					: "rejected",
+		reviewStatus: fact.reviewStatus,
+		revision: history.at(-1)!.revision,
+		reason: typeof managed.reason === "string" ? managed.reason : null,
+		source: typeof managed.source === "string" ? managed.source : fact.source,
+		createdAt: fact.createdAt,
+		updatedAt: fact.updatedAt,
+		history,
+	};
+}
+
+export async function loadRule(
+	context: BaseContext,
+	organizationId: string,
+	userId: string | null,
+	id: string,
+) {
+	const fact = await getRule(context.db, { organizationId }, userId, id);
+	if (!fact) throw createError(ErrorCodes.NOT_FOUND, "Rule not found");
+	return fact;
+}
+
+export function ruleProvenance(
+	context: BaseContext,
+	actor: ReturnType<typeof auditActor>,
+) {
+	return {
+		actor: {
+			id: actor.actorId,
+			kind: actor.actorType,
+			organizationId: context.organizationId!,
+		},
+		source: {
+			surface: "rules",
+			...(context.externalAgentSessionId
+				? { traceId: context.externalAgentSessionId }
+				: {}),
+		},
+	};
+}
