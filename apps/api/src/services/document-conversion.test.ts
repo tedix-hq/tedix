@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { loadD1ClientFactory } from "@tedix/db/d1-client-factory";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import {
@@ -45,6 +46,9 @@ const ownWorkersAi = (extra: Record<string, unknown> = {}) => ({
 	},
 });
 
+beforeAll(async () => {
+	await loadD1ClientFactory();
+});
 afterEach(() => vi.resetAllMocks());
 
 function setup(policy: Record<string, unknown>) {
