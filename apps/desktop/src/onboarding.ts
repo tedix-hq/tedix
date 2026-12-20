@@ -198,19 +198,7 @@ function draw(): void {
 				el("div", "side", headline, el("p", "", view.sentence)),
 				el("div", "rows", ...(view.rows ?? [])),
 			);
-	// A new screen fades and slides in: the left column first, then each row.
-	if (!same) {
-		const parts = view.centre
-			? [...body.children]
-			: [body.firstElementChild!, ...body.lastElementChild!.children];
-		parts.forEach((part, index) => {
-			part.classList.add("in");
-			(part as HTMLElement).style.setProperty(
-				"--i",
-				String(Math.min(index, 6)),
-			);
-		});
-	}
+	if (!same && view.centre) body.classList.add("entering");
 	screen.replaceChildren(body);
 	const rows = screen.querySelector(".rows");
 	if (rows) rows.scrollTop = scroll;

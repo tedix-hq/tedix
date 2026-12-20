@@ -422,15 +422,13 @@
 				transform: scale(0.96);
 			}
 
-			/* A new screen: fade and slide, the left column first, then each row. */
-			.in {
-				animation: rise 220ms ease-out both;
-				animation-delay: calc(var(--i, 0) * 40ms);
+			/* Keep instructions and actions visible even if the animation pauses. */
+			.entering .mark {
+				animation: rise 220ms ease-out;
 			}
 			@keyframes rise {
 				from {
-					opacity: 0;
-					transform: translateY(12px);
+					transform: translateY(8px);
 				}
 			}
 		</style>
