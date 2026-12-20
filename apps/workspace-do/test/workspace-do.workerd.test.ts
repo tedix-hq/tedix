@@ -1,3 +1,6 @@
+import { ConversationWorkStatusSchema } from "@tedix/api-contract/schemas/workspace-work-chat";
+import type { DispatcherHealthReportRow } from "@tedix/db/schema/dispatcher-health";
+import { projectConversationWorkStatus } from "../src/conversation-work-status";
 import { grantOsWorkspaceAccess } from "@tedix/db/queries/os-collaborators/access-grants";
 import { tenantStoreName } from "@tedix/db/tenant-store/router";
 import type { TurnFacet } from "../src/workspace-turn-facet";
@@ -3428,6 +3431,176 @@ test("a run notice can be posted again after its event write throws", async () =
 	]);
 });
 
+test("linked Work status distinguishes holds, lease progress, and delivery", () => {
+	const startedAt = "2026-12-20T10:00:00.000Z";
+	const sampleAt = "2026-12-20T10:01:00.000Z";
+	const observedAt = "2026-12-20T10:02:00.000Z";
+	const workItemId = crypto.randomUUID();
+	const item = {
+		id: workItemId,
+		disposition: "accepted" as const,
+		dispatchState: "ready" as const,
+		acceptedAt: startedAt,
+		completedAt: null,
+		cancelledAt: null,
+		updatedAt: startedAt,
+	};
+	const base = {
+		item,
+		observedAt,
+		freshAfter: startedAt,
+		wait: false,
+		delivery: null,
+		reports: [],
+		attempt: undefined,
+	};
+	const lane: DispatcherHealthReportRow = {
+		orgId: "test-org",
+		reporterId: "test-machine",
+		running: true,
+		lane: "test-lane",
+		executor: "codex",
+		observedAt: sampleAt,
+		reportedAt: sampleAt,
+		lastAdmissionAt: null,
+		topReason: null,
+		topReasonCount: null,
+		machineName: null,
+		cliVersion: null,
+		machineTools: null,
+		reportedBy: null,
+		rulesSkillId: null,
+		duty: {
+			id: "test-lane",
+			kind: "service",
+			state: "running",
+			observedAt: sampleAt,
+			lastRunAt: null,
+			lastExitAt: null,
+			lastExitCode: null,
+			lastExecutor: null,
+			restartsLastHour: 0,
+			retryAt: null,
+			lastProblem: null,
+		},
+	};
+	expect(projectConversationWorkStatus(base)).toMatchObject({
+		state: "queued",
+		availableSlots: null,
+	});
+	for (const [detail, reason, slots] of [
+		["Dispatcher admission held", "runner_paused", null],
+		["Free disk space cannot cover checkout preparations", "disk_hold", null],
+		["Machine run cap reached (4/4)", "capacity_hold", 0],
+		["Free RAM is below the floor", "memory_hold", null],
+		["Codex has reached its usage pace floor", "budget_hold", null],
+		[
+			"Waiting for the cleanup of this Work's retained run folder",
+			"runner_hold",
+			null,
+		],
+	] as const) {
+		const report = {
+			...lane,
+			duty: {
+				...lane.duty!,
+				skips: {
+					observedAt: sampleAt,
+					entries: [{ workItemId, reason: detail, since: startedAt }],
+				},
+			},
+		};
+		const held = projectConversationWorkStatus({ ...base, reports: [report] });
+		expect(ConversationWorkStatusSchema.parse(held)).toMatchObject({
+			state: "blocked",
+			reason,
+			availableSlots: slots,
+			progressAt: startedAt,
+		});
+		expect(
+			projectConversationWorkStatus({
+				...base,
+				item: { ...item, id: "another-work" },
+				reports: [report],
+			}).state,
+		).toBe("queued");
+		expect(
+			projectConversationWorkStatus({
+				...base,
+				freshAfter: observedAt,
+				reports: [report],
+			}).state,
+		).toBe("queued");
+	}
+	const report = {
+		...lane,
+		duty: {
+			...lane.duty!,
+			activity: {
+				current: [{ id: workItemId, phase: "starting" as const }],
+				currentCount: 1,
+				waiting: [],
+				nextCheckAt: null,
+				lastCompleted: null,
+			},
+		},
+	};
+	expect(
+		projectConversationWorkStatus({ ...base, reports: [report] }).state,
+	).toBe("preparing");
+	const attempt = {
+		id: "demo-attempt",
+		runtimeState: "running" as const,
+		outcome: null,
+		startedAt,
+		finishedAt: null,
+		expiresAt: "2026-12-20T10:10:00.000Z",
+		metadata: {},
+	};
+	expect(projectConversationWorkStatus({ ...base, attempt })).toMatchObject({
+		state: "running",
+		progressAt: startedAt,
+	});
+	expect(
+		projectConversationWorkStatus({
+			...base,
+			attempt: { ...attempt, expiresAt: null },
+		}),
+	).toMatchObject({ state: "blocked", reason: "lease_unknown" });
+	expect(
+		projectConversationWorkStatus({
+			...base,
+			attempt: { ...attempt, expiresAt: observedAt },
+		}),
+	).toMatchObject({
+		state: "blocked",
+		reason: "lease_expired",
+		progressAt: startedAt,
+	});
+	expect(projectConversationWorkStatus({ ...base, wait: true })).toMatchObject({
+		state: "blocked",
+		reason: "work_hold",
+	});
+	const result = projectConversationWorkStatus({
+		...base,
+		attempt: {
+			...attempt,
+			runtimeState: "finished",
+			outcome: "succeeded",
+			finishedAt: sampleAt,
+		},
+		delivery: "failed",
+	});
+	expect(result).toMatchObject({
+		state: "terminal",
+		delivery: "failed",
+		outcome: "succeeded",
+		reason: "delivery_failed",
+		progressAt: sampleAt,
+		nextAction: "Open Work to see the result. Do not rerun it.",
+	});
+});
+
 test("a structured background task starts once and recovers a missed settlement and lesson on reconnect", async () => {
 	const own = await newWorkspaceScope();
 	const projectId = crypto.randomUUID();
@@ -3529,6 +3702,27 @@ test("a structured background task starts once and recovers a missed settlement 
 	});
 	const attemptId = crypto.randomUUID();
 	const now = new Date().toISOString();
+	const leaseEnd = new Date(Date.now() + 120_000).toISOString();
+	await fixtureSql(
+		"INSERT INTO work_attempts (id, work_item_id, org_id, executor_type, executor_id, runtime_state, attempt_number, started_at, heartbeat_at, expires_at) VALUES (?, ?, ?, 'external_agent', 'codex', 'running', 1, ?4, ?4, ?5)",
+		attemptId,
+		workItemId,
+		own.organizationId,
+		now,
+		leaseEnd,
+	).run();
+	const link = { ...own, conversationId: turnId, workItemId };
+	expect(await ws.deliverConversationWorkChanges(link)).toBe("linked");
+	expect(
+		ofType(
+			await ws.readEvents(own, { conversationId: turnId }),
+			"work.card",
+		).at(-1)?.card.status,
+	).toMatchObject({
+		state: "running",
+		attemptId,
+		progressAt: now,
+	});
 	const lesson = "Stop after processing the final cursor.";
 	await testEnv.DB.batch([
 		fixtureSql(
@@ -3536,12 +3730,12 @@ test("a structured background task starts once and recovers a missed settlement 
 			workItemId,
 		),
 		fixtureSql(
-			"INSERT INTO work_attempts (id, work_item_id, org_id, executor_type, executor_id, runtime_state, outcome, summary, attempt_number, started_at, heartbeat_at, expires_at, finished_at) VALUES (?, ?, ?, 'external_agent', 'codex', 'finished', 'succeeded', ?, 1, ?5, ?5, ?5, ?5)",
-			attemptId,
-			workItemId,
-			own.organizationId,
+			"UPDATE work_attempts SET runtime_state = 'finished', outcome = 'succeeded', summary = ?, finished_at = ? WHERE org_id = ? AND work_item_id = ? AND id = ?",
 			lesson,
 			now,
+			own.organizationId,
+			workItemId,
+			attemptId,
 		),
 	]);
 	await ws.setMemoryMode(own, "u1", "automatic");
@@ -3560,6 +3754,9 @@ test("a structured background task starts once and recovers a missed settlement 
 	).run();
 	send({ type: "subscribe", conversationId: turnId, cursor: null });
 	await got({ type: "caught_up", conversationId: turnId });
+	const history = frames.findLast((frame) => frame.type === "ledger.page");
+	expect(history?.events).toEqual(expect.any(Array));
+	expect(JSON.stringify(history?.events)).not.toContain('"type":"work.card"');
 	await runDurableObjectAlarm(ws);
 	expect(await reportTurns()).toHaveLength(0);
 	expect(
@@ -3567,7 +3764,7 @@ test("a structured background task starts once and recovers a missed settlement 
 			await ws.readEvents(own, { conversationId: turnId }),
 			"work.card",
 		).map(({ card }) => card.disposition),
-	).toEqual(["accepted"]);
+	).toEqual(["accepted", "accepted"]);
 
 	await privateTo(own, "u1");
 	const resumed = await openWorkspaceSocket(ws, own);
@@ -3594,11 +3791,34 @@ test("a structured background task starts once and recovers a missed settlement 
 		now,
 		JSON.stringify({ outcome: "succeeded" }),
 	).run();
-	const link = { ...own, conversationId: turnId, workItemId };
+	// A stale start notice may arrive after the saved result and its delivery.
+	await fixtureSql(
+		"INSERT INTO work_events (id, org_id, work_item_id, attempt_id, event_type, actor_type, actor_id, occurred_at) VALUES (?, ?, ?, ?, 'attempt.started', 'user', 'u1', ?)",
+		crypto.randomUUID(),
+		own.organizationId,
+		workItemId,
+		attemptId,
+		now,
+	).run();
 	expect(await ws.deliverConversationWorkChanges(link)).toBe("linked");
 	expect(await ws.deliverConversationWorkChanges(link)).toBe("linked");
 	await runDurableObjectAlarm(ws);
 	expect(await reportTurns()).toHaveLength(1);
+	const statuses = ofType(
+		await ws.readEvents(own, { conversationId: turnId }),
+		"work.card",
+	).map(({ card }) => card.status);
+	expect(statuses.map((status) => status?.state)).toEqual([
+		"queued",
+		"running",
+		"terminal",
+		"terminal",
+	]);
+	expect(statuses.at(-1)).toMatchObject({
+		attemptId,
+		outcome: "succeeded",
+		delivery: "delivered",
+	});
 	expect((await ws.readBrief(own, "u1")).memoryDigest).toHaveLength(1);
 });
 

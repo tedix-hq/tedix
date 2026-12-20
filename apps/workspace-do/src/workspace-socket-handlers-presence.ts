@@ -132,6 +132,7 @@ export function createPresenceHandlers(host: WorkspaceSocketHost) {
 				: conversationId
 					? host.events.historyPage(conversationId, null, 1_000)
 					: { events: [], more: false };
+		const visibleEvents = await host.visibleWorkEvents(session, page.events);
 		let replayEvents = 0;
 		let replayBytes = 0;
 		// A cursor replay streams the events it owes one by one. The opening
@@ -141,14 +142,14 @@ export function createPresenceHandlers(host: WorkspaceSocketHost) {
 			const frame = JSON.stringify({
 				type: "ledger.page",
 				conversationId,
-				events: page.events.map((event) => host.withTurnAuthors(event)),
+				events: visibleEvents.map((event) => host.withTurnAuthors(event)),
 				hasMore: page.more,
 			} satisfies WireControlFrame);
-			replayEvents = page.events.length;
+			replayEvents = visibleEvents.length;
 			replayBytes = frame.length;
 			ws.send(frame);
 		} else {
-			for (const event of page.events) {
+			for (const event of visibleEvents) {
 				const frame = JSON.stringify(host.withTurnAuthors(event));
 				replayEvents += 1;
 				replayBytes += frame.length;
@@ -275,7 +276,6 @@ export function createPresenceHandlers(host: WorkspaceSocketHost) {
 	}
 
 	async function push(event: WireEvent) {
-		const frame = JSON.stringify(event);
 		for (const ws of host.ctx.getWebSockets()) {
 			const attachment = ws.deserializeAttachment() as
 				| (WorkspaceSession & { conversationId?: string | null })
@@ -299,8 +299,17 @@ export function createPresenceHandlers(host: WorkspaceSocketHost) {
 				)
 			)
 				continue;
+			if (!attachment) continue;
+			const [visible] = await host.visibleWorkEvents(attachment, [event]);
+			if (!visible) continue;
+			const current = ws.deserializeAttachment() as typeof attachment | null;
+			if (
+				current?.conversationId !== attachment.conversationId ||
+				current?.actorId !== attachment.actorId
+			)
+				continue;
 			try {
-				ws.send(frame);
+				ws.send(JSON.stringify(visible));
 			} catch {
 				/* a closed socket is dropped by the runtime */
 			}

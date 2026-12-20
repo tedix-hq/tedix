@@ -154,7 +154,10 @@ export function createWorkspaceSocket(host: WorkspaceSocketHost) {
 						},
 						readEvents: async (input) => {
 							await authorize();
-							return host.readEvents(scope, input);
+							return host.visibleWorkEvents(
+								session,
+								await host.readEvents(scope, input),
+							);
 						},
 					},
 					{ actorId, actorKind },
@@ -277,7 +280,7 @@ export function createWorkspaceSocket(host: WorkspaceSocketHost) {
 						await outputs.readStaged(ws, attachment, frame);
 						return;
 					case "read_ledger":
-						outputs.readLedger(ws, attachment, frame);
+						await outputs.readLedger(ws, attachment, frame);
 						return;
 					case "remove_command_rule":
 						chat.removeCommandRule(ws, attachment, frame);

@@ -1,4 +1,5 @@
-import { and, asc, eq, gte } from "drizzle-orm";
+import { and, asc, eq, gte, lte } from "drizzle-orm";
+import { noteWorkItemChange } from "../../core-store/work-change";
 import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import {
@@ -12,12 +13,40 @@ export type UpsertDispatcherHealthReportParams = Omit<
 	"orgId"
 > & { orgId: string };
 
+function linkedWorkObservations(
+	report: Pick<DispatcherHealthReportRow, "duty" | "running"> | undefined,
+) {
+	const facts = new Map<string, unknown[]>();
+	if (!report) return facts;
+	for (const { id, phase, nativeActivity } of report.duty?.activity?.current ??
+		[])
+		facts.set(id, [report.running, phase, nativeActivity]);
+	for (const { workItemId, reason, since, retryAt } of report.duty?.skips
+		?.entries ?? [])
+		facts.set(workItemId, [
+			...(facts.get(workItemId) ?? []),
+			reason,
+			since,
+			retryAt,
+		]);
+	return facts;
+}
+
 /** Replace one reporter's current snapshot for one executor lane. */
 export async function upsertDispatcherHealthReport(
 	db: DbQueryClient,
 	params: UpsertDispatcherHealthReportParams,
 ): Promise<DispatcherHealthReportRow> {
 	const dispatcherHealthReports = coreTable(db, d1DispatcherHealthReports);
+	const sameLane = and(
+		eq(dispatcherHealthReports.orgId, params.orgId),
+		eq(dispatcherHealthReports.reporterId, params.reporterId),
+		eq(dispatcherHealthReports.executor, params.executor),
+		eq(dispatcherHealthReports.lane, params.lane),
+	);
+	const readLane = () =>
+		db.select().from(dispatcherHealthReports).where(sameLane).limit(1);
+	const [previous] = await readLane();
 	const [row] = await db
 		.insert(dispatcherHealthReports)
 		.values(params)
@@ -28,6 +57,7 @@ export async function upsertDispatcherHealthReport(
 				dispatcherHealthReports.executor,
 				dispatcherHealthReports.lane,
 			],
+			setWhere: lte(dispatcherHealthReports.observedAt, params.observedAt),
 			set: {
 				running: params.running,
 				observedAt: params.observedAt,
@@ -44,7 +74,18 @@ export async function upsertDispatcherHealthReport(
 			},
 		})
 		.returning();
-	if (!row) throw new Error("Dispatcher health report upsert returned no row");
+	if (!row) {
+		const [current] = await readLane();
+		if (!current)
+			throw new Error("Dispatcher health report upsert returned no row");
+		return current;
+	}
+	const before = linkedWorkObservations(previous);
+	const after = linkedWorkObservations(row);
+	for (const id of new Set([...before.keys(), ...after.keys()])) {
+		if (JSON.stringify(before.get(id)) !== JSON.stringify(after.get(id)))
+			noteWorkItemChange(params.orgId, id);
+	}
 	return row;
 }
 

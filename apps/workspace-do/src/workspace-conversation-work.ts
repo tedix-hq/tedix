@@ -26,6 +26,7 @@ export function createWorkspaceConversationWork(
 		reconcileConversationWork,
 		reconcileDueWorkLinks,
 		flushWorkSubscriptions,
+		visibleWorkEvents,
 	} = createConversationWorkLinks(host);
 
 	async function flushConversationWork(scope: WorkspaceScope) {
@@ -33,7 +34,7 @@ export function createWorkspaceConversationWork(
 		// Preserve the next reconciliation even if starting a queued turn fails.
 		if (Number.isFinite(nextReconciliation))
 			await host.scheduleAlarm(nextReconciliation);
-		await flushWorkReports(host, scope);
+		await flushWorkReports(host, scope, reconcileConversationWork);
 		const nextSubscription = await flushWorkSubscriptions();
 		const next = Math.min(nextReconciliation, nextSubscription);
 		if (Number.isFinite(next)) await host.scheduleAlarm(next);
@@ -77,6 +78,7 @@ export function createWorkspaceConversationWork(
 		linkConversationWork,
 		deliverConversationWorkChanges,
 		reconcileConversationWork,
+		visibleWorkEvents,
 		hasPendingWorkReports: (conversationId?: string) =>
 			hasPendingWorkReports(host, conversationId),
 		flushConversationWork,

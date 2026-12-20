@@ -1,7 +1,11 @@
 import type {
 	ConversationWorkCard,
 	ConversationWorkLink,
+	ConversationWorkStatus,
 } from "@tedix/api-contract/schemas/workspace-work-chat";
+import { getMemberAccessByUserId } from "@tedix/db/queries/member-reads";
+import { getOsWorkspaceProject } from "@tedix/db/queries/os-workspaces/projects";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { readWorkStateChanges } from "@tedix/db/queries/work-items/events";
 import {
@@ -10,10 +14,16 @@ import {
 	type WorkReportDetails,
 	workLinkKey,
 } from "./conversation-work";
+import { comparableWorkStatus } from "./conversation-work-status";
+import { runEndedReportId } from "./run-report";
 import { withWorkspaceCoreStore } from "./core-store";
 import type { WorkspaceScope } from "./env";
 import { workspaceLog } from "./log";
-import { workspaceSessionAccess } from "./session-access";
+import type { WireEvent } from "./wire-events";
+import {
+	type WorkspaceSession,
+	workspaceSessionAccess,
+} from "./session-access";
 import {
 	type ConversationWorkReportHost,
 	hasPendingWorkReports,
@@ -31,8 +41,8 @@ type StoredWorkLink = ConversationWorkLink & {
 
 const WORK_RECONCILE_MS = 60_000;
 
-function unsettled(card: ConversationWorkCard) {
-	return card.disposition === "accepted" && !card.attempt?.outcome;
+function cardFacts(card: ConversationWorkCard) {
+	return { ...card, status: comparableWorkStatus(card.status) };
 }
 
 export interface ConversationWorkLinkHost extends Pick<
@@ -61,6 +71,23 @@ function startedInConversation(
 }
 
 export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
+	function deliveryFor(link: ConversationWorkLink, fromHere: boolean) {
+		return (attemptId: string): ConversationWorkStatus["delivery"] => {
+			if (!fromHere) return null;
+			const id = runEndedReportId(attemptId);
+			const turn = host.turn(id);
+			if (turn && turn.conversation_id !== link.conversationId) return null;
+			if (turn?.status === "finished") return "delivered";
+			if (
+				turn?.status === "failed" ||
+				turn?.status === "cancelled" ||
+				host.store.get(`work-report-failed:${id}`)
+			)
+				return "failed";
+			return "pending";
+		};
+	}
+
 	async function linkConversationWork(
 		scope: WorkspaceScope,
 		turn: { conversationId: string; turnId: string },
@@ -87,24 +114,22 @@ export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
 		const item = await port.workForChat(workItemId);
 		if (!item)
 			throw new Error("No Work Item with this id is reachable from this chat");
-		const { card, details } = await readConversationWorkCard(
+		const fromHere = startedInConversation(link, item.sourceSessionKey);
+		const { card, details, reconcileAt } = await readConversationWorkCard(
 			core,
 			item,
 			privateChat ? source.actor_id : null,
+			deliveryFor(link, fromHere),
 		);
 		host.conversationRow(link.conversationId);
 		if (!host.store.get(key)) {
-			const fromHere = startedInConversation(link, item.sourceSessionKey);
 			const stored: StoredWorkLink = {
 				...link,
 				turnId: turn.turnId,
 				cursor,
 				card,
 				details,
-				reconcileAt:
-					unsettled(card) && (fromHere || card.attempt)
-						? Date.now() + WORK_RECONCILE_MS
-						: undefined,
+				reconcileAt,
 			};
 			host.ctx.storage.transactionSync(() => {
 				host.store.put("activity-scope", scope);
@@ -169,9 +194,6 @@ export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
 				},
 				{ shared: !privateChat },
 			);
-			const item = await port.workForChat(link.workItemId);
-			if (!item) return "gone";
-
 			const core = coreQueryDb(host.env);
 			const page = await readWorkStateChanges(core, {
 				orgId: link.organizationId,
@@ -179,32 +201,65 @@ export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
 				afterSequence: stored.cursor,
 				limit: 30,
 			});
-			const { card, details } = await readConversationWorkCard(
+			const item = await port.workForChat(link.workItemId);
+			if (!item) return "gone";
+			const fromHere = startedInConversation(link, item.sourceSessionKey);
+			const { card, details, reconcileAt } = await readConversationWorkCard(
 				core,
 				item,
 				privateChat ? source.actor_id : null,
+				deliveryFor(link, fromHere),
 			);
-			const changed = JSON.stringify(card) !== JSON.stringify(stored.card);
+			const previous = stored.card.status;
+			if (
+				previous?.state === "running" &&
+				card.status?.state === "running" &&
+				previous.attemptId === card.status.attemptId &&
+				previous.progressAt &&
+				(!card.status.progressAt ||
+					previous.progressAt >= card.status.progressAt)
+			) {
+				card.status.progress = previous.progress;
+				card.status.progressAt = previous.progressAt;
+			}
+			const changed =
+				JSON.stringify(cardFacts(card)) !==
+				JSON.stringify(cardFacts(stored.card));
+			if (!changed) card.status = stored.card.status;
 			// A repeated wake after a retry only advances or displays a new state once.
 			const current = host.store.get<StoredWorkLink>(key);
 			if (!current) return "gone";
 			if (
 				current.cursor !== stored.cursor ||
-				JSON.stringify(current.card) !== JSON.stringify(stored.card)
+				JSON.stringify(current.card) !== JSON.stringify(stored.card) ||
+				current.reconcileAt !== stored.reconcileAt
 			)
 				return "more";
-			const fromHere = startedInConversation(link, item.sourceSessionKey);
-			const reconcileAt =
-				unsettled(card) && (fromHere || card.attempt)
-					? Date.now() + WORK_RECONCILE_MS
-					: undefined;
 			// The ledger can catch up after we already reported the saved outcome.
 			const previousAttemptId = settledAttemptId(stored.card);
-			const events = page.events.filter(
-				({ data }) =>
-					data.change !== "attempt_settled" ||
-					data.attempt_id !== previousAttemptId,
-			);
+			const seen = new Set<string>();
+			const events = page.events.filter(({ data }) => {
+				const incident = `${data.change}:${data.attempt_id ?? ""}:${data.disposition ?? ""}`;
+				if (seen.has(incident)) return false;
+				seen.add(incident);
+				if (data.change === "attempt_settled")
+					return (
+						data.attempt_id === settledAttemptId(card) &&
+						data.attempt_id !== previousAttemptId
+					);
+				if (data.change === "attempt_started")
+					return (
+						data.attempt_id === card.attempt?.id &&
+						!card.attempt.outcome &&
+						stored.card.attempt?.id !== card.attempt.id
+					);
+				if (data.change === "attempt_expired")
+					return (
+						data.attempt_id === card.attempt?.id &&
+						stored.card.status?.reason !== "lease_expired"
+					);
+				return !data.disposition || data.disposition === card.disposition;
+			});
 			if (
 				page.events.length ||
 				changed ||
@@ -213,13 +268,14 @@ export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
 				host.ctx.storage.transactionSync(() => {
 					host.store.put(key, {
 						...current,
-						cursor: page.afterSequence,
+						cursor: Math.max(current.cursor, page.afterSequence),
 						card,
 						details,
 						reconcileAt,
 					});
-					if (events.length || changed) {
+					if (events.length || settledAttemptId(card) !== previousAttemptId)
 						queueWorkReport(host, current, card, details, events, fromHere);
+					if (changed) {
 						host.events.append(link.conversationId, {
 							type: "work.card",
 							turnId: stored.turnId,
@@ -237,16 +293,16 @@ export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
 	async function reconcileConversationWork(
 		scope: WorkspaceScope,
 		conversationId: string,
+		workItemId?: string,
 	) {
 		let pending = false;
+		const prefix = workItemId
+			? workLinkKey(conversationId, workItemId)
+			: `work-link:${conversationId}:`;
 		for (const [key, link] of host.ctx.storage.kv.list<StoredWorkLink>({
-			prefix: `work-link:${conversationId}:`,
+			prefix,
 		})) {
-			if (
-				link.card.disposition === "completed" ||
-				link.card.disposition === "cancelled"
-			)
-				continue;
+			if (workItemId && link.workItemId !== workItemId) continue;
 			host.store.put(key, { ...link, reconcileAt: Date.now() });
 			pending = true;
 		}
@@ -316,11 +372,105 @@ export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
 		return next;
 	}
 
+	/** Recheck current viewer and project reachability for ledger replay and push. */
+	async function visibleWorkEvents(
+		session: WorkspaceSession,
+		events: WireEvent[],
+	) {
+		const workReads = new Map<string, Promise<boolean>>();
+		const reportTurns = new Map<string, string | undefined>();
+		const privateViewer = async () => {
+			if (session.actorKind !== "user" || session.scopes !== null) return false;
+			const db = coreQueryDb(host.env);
+			const [privateChat, member] = await Promise.all([
+				host.onlyOpenableBy(session.scope, session.actorId),
+				getMemberAccessByUserId(
+					db,
+					session.scope.organizationId,
+					session.actorId,
+				),
+			]);
+			return privateChat && member?.status === "active";
+		};
+		let privateAccess: Promise<boolean> | undefined;
+		const isPrivate = () => (privateAccess ??= privateViewer());
+		async function canRead(workItemId: string) {
+			const db = coreQueryDb(host.env);
+			const item = await getWorkItemById(
+				db,
+				workItemId,
+				session.scope.organizationId,
+			);
+			if (!item) return false;
+			if (await isPrivate()) return true;
+			if (!item.projectId) return false;
+			const project = await getOsWorkspaceProject(db, {
+				...session.scope,
+				projectId: item.projectId,
+			});
+			return project?.status === "active";
+		}
+		const readWork = (id: string) => {
+			const existing = workReads.get(id);
+			if (existing) return existing;
+			const access = canRead(id).catch(() => false);
+			workReads.set(id, access);
+			return access;
+		};
+		const visible = await Promise.all(
+			events.map(async (event) => {
+				let workItemId: string | undefined;
+				if (event.type === "work.card") workItemId = event.card.workItemId;
+				else if (
+					event.type === "agent_run.ended" ||
+					event.type === "agent_run.question"
+				)
+					workItemId = event.workItemId;
+				else if (
+					"turnId" in event &&
+					event.turnId &&
+					(event.turnId.startsWith("work-report:") ||
+						event.turnId.startsWith("agent-run-ended:"))
+				) {
+					if (!reportTurns.has(event.turnId)) {
+						const [start] = host.events.ofTurn(event.turnId, "turn.started");
+						reportTurns.set(
+							event.turnId,
+							start?.type === "turn.started"
+								? start.runReport?.workItemId
+								: undefined,
+						);
+					}
+					workItemId = reportTurns.get(event.turnId);
+				}
+				if (workItemId && !(await readWork(workItemId))) return null;
+				if (
+					event.type === "work.card" &&
+					event.card.waiting?.prompt &&
+					(host.turn(event.turnId)?.actor_id !== session.actorId ||
+						!(await isPrivate().catch(() => false)))
+				)
+					return {
+						...event,
+						card: { ...event.card, waiting: { prompt: null } },
+					};
+				return event;
+			}),
+		);
+		if (
+			workReads.size &&
+			(await workspaceSessionAccess(host.env, session)) !== "allowed"
+		)
+			return [];
+		return visible.filter((event) => event !== null);
+	}
+
 	return {
 		linkConversationWork,
 		deliverConversationWorkChanges,
 		reconcileConversationWork,
 		reconcileDueWorkLinks,
 		flushWorkSubscriptions,
+		visibleWorkEvents,
 	};
 }

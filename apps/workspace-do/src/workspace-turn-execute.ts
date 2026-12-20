@@ -107,6 +107,11 @@ interface WorkspaceTurnExecutionHost {
 		reply: { text: string; model?: string },
 	) => Promise<void>;
 	readonly queueRunReportRetry: (turn: TurnRow) => Promise<boolean>;
+	readonly reconcileConversationWork: (
+		scope: WorkspaceScope,
+		conversationId: string,
+		workItemId: string,
+	) => Promise<void>;
 	readonly readCommandFile: (
 		scope: WorkspaceScope,
 		conversationId: string,
@@ -686,6 +691,12 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 								},
 							),
 						);
+				if (input.runReport)
+					await host.reconcileConversationWork(
+						scope,
+						conversationId,
+						input.runReport.workItemId,
+					);
 				if (
 					!host.runningTurnIn(conversationId) &&
 					host.hasPendingWorkReports(conversationId)

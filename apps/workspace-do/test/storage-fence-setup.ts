@@ -34,13 +34,33 @@ import {
 import { projects } from "@tedix/db/schema/projects";
 import { osShareLinks, osReviewBatches } from "@tedix/db/schema/os-shares";
 import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
-import { workInteractions } from "@tedix/db/schema/work-interactions";
+import {
+	workInteractions,
+	workInteractionResponses,
+} from "@tedix/db/schema/work-interactions";
+import { dispatcherHealthReports } from "@tedix/db/schema/dispatcher-health";
+import {
+	workApprovalDecisions,
+	workApprovalProposals,
+} from "@tedix/db/schema/work-approvals";
+import {
+	workAdmissions,
+	workBudgetEnvelopes,
+	workResourceRequirements,
+} from "@tedix/db/schema/work-factory";
+import { workCaseItems } from "@tedix/db/schema/work-cases";
+import { tediApprovalRequests } from "@tedix/db/schema/approvals";
+import {
+	osApprovalPolicyRevisions,
+	osApprovalRules,
+} from "@tedix/db/schema/os-approval-rules";
 import { workAttempts } from "@tedix/db/schema/work-attempts";
 import { workEvents } from "@tedix/db/schema/work-events";
 import { workEvidence } from "@tedix/db/schema/work-evidence";
 import {
 	workItemComments,
 	workItems,
+	workItemRelations,
 	WORK_ITEM_TITLE_SEARCH_DDL,
 } from "@tedix/db/schema/work-items";
 import { tenantStoreStub } from "@tedix/db/tenant-store/router";
@@ -605,7 +625,19 @@ export async function seedCore() {
 		workItems,
 		workAttempts,
 		workInteractions,
+		workInteractionResponses,
+		workItemRelations,
 		workEvents,
+		dispatcherHealthReports,
+		workApprovalDecisions,
+		workApprovalProposals,
+		workAdmissions,
+		workBudgetEnvelopes,
+		workResourceRequirements,
+		workCaseItems,
+		tediApprovalRequests,
+		osApprovalPolicyRevisions,
+		osApprovalRules,
 		osShareLinks,
 		osReviewBatches,
 		osCollaborationProposals,

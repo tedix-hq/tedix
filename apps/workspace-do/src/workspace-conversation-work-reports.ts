@@ -1,5 +1,6 @@
 import type { ConversationWorkCard } from "@tedix/api-contract/schemas/workspace-work-chat";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
+import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import { isWorkspaceGuestTediAllowed } from "@tedix/db/queries/os-workspace-access/tedi";
 import {
 	conversationWorkReport,
@@ -10,6 +11,7 @@ import {
 import type { TenantDataPort } from "./data-port-tenant";
 import type { ActorKind, WorkspaceEnv, WorkspaceScope } from "./env";
 import type { SqlEventLedger } from "./event-ledger";
+import { workspaceLog } from "./log";
 import { runEndedReportId } from "./run-report";
 import type { WorkspaceStorage } from "./runtime";
 import { workspaceSessionAccess } from "./session-access";
@@ -91,6 +93,11 @@ export function hasPendingWorkReports(
 export async function flushWorkReports(
 	host: ConversationWorkReportHost,
 	scope: WorkspaceScope,
+	reconcile: (
+		scope: WorkspaceScope,
+		conversationId: string,
+		workItemId: string,
+	) => Promise<void>,
 ) {
 	const storage = host.ctx.storage.kv;
 	for (const key of listKvKeys(storage, "work-report:")) {
@@ -100,7 +107,10 @@ export async function flushWorkReports(
 		if (
 			source?.actor_kind !== "user" ||
 			source.conversation_id !== report.conversationId ||
-			(report.deliveryId && host.store.get(report.deliveryId))
+			(report.deliveryId &&
+				(host.store.get(report.deliveryId) ||
+					host.turn(report.deliveryId) ||
+					host.store.get(`work-report-failed:${report.deliveryId}`)))
 		) {
 			storage.delete(key);
 			continue;
@@ -134,7 +144,22 @@ export async function flushWorkReports(
 			const port = host.tenantDataPort(scope, "user", turn, {
 				shared: !privateChat,
 			});
-			if (!(await port.workForChat(report.card.workItemId))) {
+			const item = await port.workForChat(report.card.workItemId);
+			const attempt =
+				report.card.attempt && item
+					? (
+							await listWorkItemAttempts(coreQueryDb(host.env), {
+								orgId: item.orgId,
+								workItemId: item.id,
+								limit: 1,
+							})
+						).data[0]
+					: null;
+			if (
+				!item ||
+				(report.card.waiting?.prompt && !privateChat) ||
+				(report.card.attempt && attempt?.id !== report.card.attempt.id)
+			) {
 				storage.delete(key);
 				continue;
 			}
@@ -158,7 +183,13 @@ export async function flushWorkReports(
 				);
 			} catch (error) {
 				if (host.runningTurnIn(report.conversationId)) continue;
-				throw error;
+				if (!report.deliveryId) throw error;
+				workspaceLog.warn("The linked Work result could not be delivered", {
+					event: "workspace.work_report_failed",
+					error,
+				});
+				host.store.put(`work-report-failed:${report.deliveryId}`, true);
+				await reconcile(scope, report.conversationId, report.card.workItemId);
 			}
 		}
 		storage.delete(key);

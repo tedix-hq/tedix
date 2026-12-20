@@ -90,6 +90,10 @@ export interface WorkspaceSocketHost {
 		SqlEventLedger,
 		"historyPage" | "latestSeq" | "usageByConversation" | "replayPage"
 	>;
+	readonly visibleWorkEvents: (
+		session: WorkspaceSession,
+		events: WireEvent[],
+	) => Promise<WireEvent[]>;
 	readonly withTurnAuthors: (event: WireEvent) => WireEvent;
 	readonly setApprovalMode: WorkspaceDoHost["setApprovalMode"];
 	readonly approvalDefaults: (

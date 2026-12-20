@@ -4,7 +4,10 @@ import {
 } from "@tedix/api-contract/schemas/mcp-events";
 import { WorkAttemptSettlementSchema } from "@tedix/api-contract/schemas/work-attempts";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
-import type { ConversationWorkCard } from "@tedix/api-contract/schemas/workspace-work-chat";
+import type {
+	ConversationWorkCard,
+	ConversationWorkStatus,
+} from "@tedix/api-contract/schemas/workspace-work-chat";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import type { DbQueryClient } from "@tedix/db/query-client";
@@ -12,6 +15,12 @@ import type { WorkItem } from "@tedix/db/schema/work-items";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import { readWorkChatQuestion } from "@tedix/db/queries/work-items/interactions";
 import type { z } from "zod";
+import { getDispatcherHealthSettings } from "@tedix/db/queries/work-items/dispatcher-health-settings";
+import { listDispatcherHealthReports } from "@tedix/db/queries/work-items/dispatcher-health-reports";
+import { listWorkItemReadinessProjection } from "@tedix/db/queries/work-items/readiness-projection";
+import { getWorkRunBlockWait } from "@tedix/db/queries/work-items/run-block-waits";
+import { workspaceLog } from "./log";
+import { projectConversationWorkStatus } from "./conversation-work-status";
 import { RUN_LESSON_INSTRUCTION } from "./run-report";
 
 export type WorkChange = z.infer<
@@ -27,31 +36,94 @@ export function workLinkKey(conversationId: string, workItemId: string) {
 	return `work-link:${conversationId}:${workItemId}`;
 }
 
+function diagnosticUnavailable(error: unknown) {
+	workspaceLog.warn("Linked Work diagnostics are unavailable", {
+		event: "workspace.work_diagnostics_unavailable",
+		error,
+	});
+	return null;
+}
+
 export async function readConversationWorkCard(
 	db: DbQueryClient,
 	item: WorkItem,
 	privateUserId: string | null,
-): Promise<{ card: ConversationWorkCard; details: WorkReportDetails }> {
+	deliveryFor: (attemptId: string) => ConversationWorkStatus["delivery"],
+): Promise<{
+	card: ConversationWorkCard;
+	details: WorkReportDetails;
+	reconcileAt?: number;
+}> {
 	const orgId = item.orgId;
 	const now = new Date().toISOString();
-	const [attempts, ask, checkAsk, review] = await Promise.all([
-		listWorkItemAttempts(db, { orgId, workItemId: item.id, limit: 1 }),
-		readWorkChatQuestion(db, {
-			orgId,
-			workItemId: item.id,
-			privateUserId,
-			now,
-		}),
-		item.reviewWorkItemId &&
+	const [attempts, ask, checkAsk, review, settings, runBlock] =
+		await Promise.all([
+			listWorkItemAttempts(db, { orgId, workItemId: item.id, limit: 1 }),
 			readWorkChatQuestion(db, {
 				orgId,
-				workItemId: item.reviewWorkItemId,
+				workItemId: item.id,
 				privateUserId,
 				now,
 			}),
-		item.reviewWorkItemId && getWorkItemById(db, item.reviewWorkItemId, orgId),
-	]);
+			item.reviewWorkItemId &&
+				readWorkChatQuestion(db, {
+					orgId,
+					workItemId: item.reviewWorkItemId,
+					privateUserId,
+					now,
+				}),
+			item.reviewWorkItemId &&
+				getWorkItemById(db, item.reviewWorkItemId, orgId),
+			item.disposition === "accepted" && item.executorType === "external_agent"
+				? getDispatcherHealthSettings(db, orgId).catch(diagnosticUnavailable)
+				: null,
+			item.disposition === "accepted" && item.metadata?.runBlock
+				? getWorkRunBlockWait(db, orgId, item.id, now).catch(
+						diagnosticUnavailable,
+					)
+				: null,
+		]);
 	const attempt = attempts.data[0];
+	const freshAfter = settings
+		? new Date(
+				Date.parse(now) - settings.reportStaleAfterSeconds * 1000,
+			).toISOString()
+		: now;
+	const [reports, projection] = await Promise.all([
+		settings
+			? listDispatcherHealthReports(db, orgId, freshAfter).catch(
+					diagnosticUnavailable,
+				)
+			: null,
+		item.disposition === "accepted" &&
+		(!attempt ||
+			attempt.runtimeState === "queued" ||
+			attempt.runtimeState === "retrying")
+			? listWorkItemReadinessProjection(db, {
+					orgId,
+					workItemIds: [item.id],
+					limit: 1,
+					observedAt: now,
+				}).catch(diagnosticUnavailable)
+			: null,
+	]);
+	const status = projectConversationWorkStatus({
+		item,
+		attempt,
+		reports: reports ?? [],
+		wait: Boolean(ask || checkAsk || runBlock),
+		readiness: projection?.data[0]?.readiness.state,
+		delivery:
+			attempt?.outcome && attempt.outcome !== "expired"
+				? deliveryFor(attempt.id)
+				: null,
+		observedAt: now,
+		freshAfter,
+	});
+	const leaseEnd = Date.parse(attempt?.expiresAt ?? "");
+	// Recheck at the known lease deadline. A renewed lease moves the deadline.
+	const reconcileAt =
+		!attempt?.outcome && leaseEnd > Date.parse(now) ? leaseEnd : undefined;
 	const question = ask || checkAsk;
 	const reviewMetadata = review ? review.metadata : null;
 	const verdict =
@@ -76,7 +148,9 @@ export async function readConversationWorkCard(
 	).data;
 	const findings = item.metadata?.reviewFindings;
 	return {
+		reconcileAt,
 		card: {
+			status,
 			workItemId: item.id,
 			title: item.title,
 			disposition: item.disposition,
@@ -120,7 +194,7 @@ export function conversationWorkReport(
 	previous: { card: ConversationWorkCard; details?: WorkReportDetails },
 	current: { card: ConversationWorkCard; details: WorkReportDetails },
 ) {
-	const { workItemId, ...fields } = current.card;
+	const { workItemId, status: _status, ...fields } = current.card;
 	const changes = Object.fromEntries(
 		Object.entries(fields).filter(
 			([key, value]) =>

@@ -191,6 +191,10 @@ describe("dispatcher health queries", () => {
 		expect((await listDispatcherHealthReports(db, "busy"))[0]?.duty).toEqual(
 			duty,
 		);
+		await upsertDispatcherHealthReport(db, { ...report, observedAt: T0 });
+		expect((await listDispatcherHealthReports(db, "busy"))[0]?.duty).toEqual(
+			duty,
+		);
 		await upsertDispatcherHealthReport(db, report);
 		expect((await listDispatcherHealthReports(db, "busy"))[0]?.duty).toBeNull();
 		expect(await listDispatcherHealthReports(db, "idle")).toEqual([]);

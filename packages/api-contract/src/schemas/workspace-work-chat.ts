@@ -1,4 +1,38 @@
 import { z } from "zod";
+import { WorkAttemptOutcomeSchema } from "@tedix/api-contract/schemas/work-attempts";
+
+export const ConversationWorkStatusSchema = z.object({
+	workItemId: z.string(),
+	attemptId: z.string().nullable(),
+	state: z.enum(["queued", "preparing", "running", "blocked", "terminal"]),
+	outcome: WorkAttemptOutcomeSchema.nullable(),
+	progress: z.string().nullable(),
+	progressAt: z.iso.datetime().nullable(),
+	observedAt: z.iso.datetime(),
+	reason: z
+		.enum([
+			"runner_paused",
+			"disk_hold",
+			"capacity_hold",
+			"memory_hold",
+			"budget_hold",
+			"runner_hold",
+			"work_hold",
+			"waiting_on_user",
+			"lease_expired",
+			"lease_unknown",
+			"delivery_failed",
+		])
+		.nullable(),
+	explanation: z.string(),
+	nextAction: z.string(),
+	delivery: z.enum(["pending", "delivered", "failed"]).nullable(),
+	availableSlots: z.number().int().nonnegative().nullable(),
+});
+
+export type ConversationWorkStatus = z.infer<
+	typeof ConversationWorkStatusSchema
+>;
 
 export interface ConversationWorkLink {
 	organizationId: string;
@@ -15,6 +49,8 @@ export interface ConversationWorkCard {
 	landed: boolean;
 	check: string | null;
 	waiting: { prompt: string | null } | null;
+	/** Optional on events stored before the status projection was introduced. */
+	status?: ConversationWorkStatus;
 }
 
 export const TrackWorkDraftSchema = z.object({

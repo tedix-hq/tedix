@@ -14,7 +14,7 @@ export function createOutputHandlers(host: WorkspaceSocketHost) {
 		await host.projection.readStagedOutput(ws, attachment, frame);
 	}
 
-	function readLedger(
+	async function readLedger(
 		ws: WebSocket,
 		attachment: WorkspaceSocketAttachment,
 		frame: Extract<ClientFrame, { type: "read_ledger" }>,
@@ -25,10 +25,11 @@ export function createOutputHandlers(host: WorkspaceSocketHost) {
 			frame.before,
 			frame.limit ?? 500,
 		);
+		const visible = await host.visibleWorkEvents(attachment, page.events);
 		control(ws, {
 			type: "ledger.page",
 			conversationId: frame.conversationId,
-			events: page.events.map((event) => host.withTurnAuthors(event)),
+			events: visible.map((event) => host.withTurnAuthors(event)),
 			hasMore: page.more,
 		});
 	}
