@@ -8,10 +8,6 @@ import { AUTHZ, withAuthorization } from "../../orpc-authorization";
 import { ErrorCodes, createError } from "../../orpc";
 import type { ReconcileCatalogAppStage } from "@tedix/api-contract/schemas/catalog-app-lifecycle";
 import {
-	CreateBaseAppFromCatalogError,
-	createBaseAppFromCatalog,
-} from "@tedix/db/queries/catalog/create-base-app";
-import {
 	getCatalogAppById,
 	getCatalogAppBySlug,
 } from "@tedix/db/queries/catalog/get-app";
@@ -27,6 +23,10 @@ import {
 	pushReconcileStage,
 } from "./policy-quality";
 import { hasAggregateAppOverlay } from "./catalog-aggregate-apps";
+import {
+	createBaseAppOrRefuse,
+	createCatalogBaseAppWithReview,
+} from "./catalog-base-app-creation";
 import { queueOpenApiSyncWorkflow } from "./catalog-openapi-sync";
 import { stageData, summarizeBaseApp } from "./catalog-installability";
 import { CATALOG_APP_INVENTORY_METHODS } from "./install-scan";
@@ -439,37 +439,5 @@ export const createBaseAppFromCatalogProcedure =
 		.use(withAuthorization("apps:create", "catalog:manage"))
 		.handler(async ({ input, context }) => {
 			requireCatalogOperatorAccess(context);
-			const { db } = context;
-			const result = await createBaseAppOrRefuse(db, input);
-			if (!input.dryRun) {
-				await ensurePendingToolReviewApprovals(db, {
-					organizationId: result.app.organizationId,
-					appId: result.app.id,
-					appName: result.app.name,
-				});
-			}
-			return {
-				app: {
-					id: result.app.id,
-					slug: result.app.slug,
-					name: result.app.name,
-					organizationId: result.app.organizationId,
-				},
-				created: result.created,
-				adopted: result.adoptedOrphan,
-				previousCatalogAppId: result.previousCatalogAppId,
-				sync: result.sync,
-			};
+			return createCatalogBaseAppWithReview(context.db, input);
 		});
-
-async function createBaseAppOrRefuse(
-	...args: Parameters<typeof createBaseAppFromCatalog>
-) {
-	try {
-		return await createBaseAppFromCatalog(...args);
-	} catch (error) {
-		if (error instanceof CreateBaseAppFromCatalogError)
-			throw createError(ErrorCodes[error.code], error.message);
-		throw error;
-	}
-}
