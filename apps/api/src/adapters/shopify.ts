@@ -23,7 +23,11 @@ import {
 	BaseAdapter,
 	type SearchOptions,
 } from "./base";
-import { mapSortToShopify, toLayoutItem } from "./shopify-mapping";
+import { toLayoutItem } from "./shopify-mapping";
+import {
+	buildShopifySearchVariables,
+	resolveShopifySearchLimit,
+} from "./shopify-query";
 import {
 	PRODUCT_BY_HANDLE_QUERY,
 	PRODUCT_SEARCH_QUERY,
@@ -43,14 +47,6 @@ const DEFAULT_TIMEOUT = 10000;
 
 /** Upstream error body characters kept in the returned error string */
 const MAX_ERROR_BODY_CHARS = 500;
-
-/** Maximum products per search (Shopify limit) */
-const MAX_PRODUCTS_PER_SEARCH = 25;
-const DEFAULT_PRODUCTS_PER_SEARCH = 10;
-
-function quoteSearchFilter(value: string): string {
-	return '"' + value.replaceAll("\\", "\\\\").replaceAll('"', '\\"') + '"';
-}
 
 // =============================================================================
 // SHOPIFY ADAPTER
@@ -139,67 +135,15 @@ export class ShopifyAdapter extends BaseAdapter {
 			);
 		}
 
-		const requestedLimit =
-			options.limit ?? this.shopifyConfig.limit ?? DEFAULT_PRODUCTS_PER_SEARCH;
-		const limit = Number.isNaN(requestedLimit)
-			? DEFAULT_PRODUCTS_PER_SEARCH
-			: Math.max(
-					1,
-					Math.min(Math.trunc(requestedLimit), MAX_PRODUCTS_PER_SEARCH),
-				);
+		const limit = resolveShopifySearchLimit(
+			options.limit ?? this.shopifyConfig.limit,
+		);
 
 		try {
-			// Build search query with filters
-			let searchQuery = query;
-
-			// Add price filters if specified
-			if (options.minPrice !== undefined || options.maxPrice !== undefined) {
-				// Shopify uses "price:>X" and "price:<X" syntax
-				if (options.minPrice !== undefined) {
-					searchQuery += ` price:>${options.minPrice}`;
-				}
-				if (options.maxPrice !== undefined) {
-					searchQuery += ` price:<${options.maxPrice}`;
-				}
-			}
-
-			// Add brand/vendor filter if specified
-			if (options.brand) {
-				searchQuery += ` vendor:${quoteSearchFilter(options.brand)}`;
-			}
-
-			// Add category/product type filter if specified
-			if (options.category) {
-				searchQuery += ` product_type:${quoteSearchFilter(options.category)}`;
-			}
-
-			// Add in-stock filter if specified
-			if (options.inStock) {
-				searchQuery += ` available_for_sale:true`;
-			}
-
-			// Filter by collection if configured
-			if (
-				this.shopifyConfig.collectionIds &&
-				this.shopifyConfig.collectionIds.length > 0
-			) {
-				// Note: Collection filtering in search query is limited
-				// For strict collection filtering, use collection-based queries instead
-			}
-
-			// Map sort option
-			const { sortKey, reverse } = mapSortToShopify(options.sort);
-
-			// Execute GraphQL query
+			const variables = buildShopifySearchVariables(query, options, limit);
 			const result = await this.executeGraphQL<ShopifySearchResponse>(
 				PRODUCT_SEARCH_QUERY,
-				{
-					query: searchQuery,
-					first: limit,
-					after: options.cursor ?? null,
-					sortKey,
-					reverse,
-				},
+				variables,
 				ctx,
 			);
 
@@ -240,7 +184,7 @@ export class ShopifyAdapter extends BaseAdapter {
 				responseTimeMs: Date.now() - startTime,
 				meta: {
 					endCursor: products.pageInfo.endCursor ?? null,
-					query: searchQuery,
+					query: variables.query,
 					cached: false,
 				},
 			});
