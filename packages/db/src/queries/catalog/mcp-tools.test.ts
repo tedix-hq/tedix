@@ -4,6 +4,7 @@ import { coreTable } from "../../core-store/client";
 import { appCatalog as schemaAppCatalog } from "../../schema/catalog";
 import {
 	appCatalogMcpPrompts as schemaPrompts,
+	appCatalogMcpResources as schemaResources,
 	appCatalogMcpResourceTemplates as schemaResourceTemplates,
 	appCatalogMcpTools as schemaTools,
 } from "../../schema/catalog-mcp";
@@ -12,6 +13,7 @@ import { createMigratedPostgres } from "../../test/test-postgres";
 import { checkCatalogIntegrity } from "@tedix/db/queries/catalog/catalog-integrity";
 import {
 	syncCatalogMcpPrompts,
+	syncCatalogMcpResources,
 	syncCatalogMcpResourceTemplates,
 } from "@tedix/db/queries/catalog/catalog-surface-sync";
 import {
@@ -34,6 +36,7 @@ async function setup() {
 		batchCalls: () => batch.mock.calls.length,
 		appCatalog: coreTable(db, schemaAppCatalog),
 		appCatalogMcpTools: coreTable(db, schemaTools),
+		appCatalogMcpResources: coreTable(db, schemaResources),
 		appCatalogMcpResourceTemplates: coreTable(db, schemaResourceTemplates),
 		appCatalogMcpPrompts: coreTable(db, schemaPrompts),
 		apps: coreTable(db, schemaApps),
@@ -388,10 +391,11 @@ describe("syncCatalogMcpTools", () => {
 });
 
 describe("catalog MCP metadata sync", () => {
-	it("preserves resource template metadata and prompt definition metadata", async () => {
+	it("preserves resource, resource template, and prompt metadata", async () => {
 		const {
 			db,
 			appCatalog,
+			appCatalogMcpResources,
 			appCatalogMcpResourceTemplates,
 			appCatalogMcpPrompts,
 		} = await setup();
@@ -410,6 +414,15 @@ describe("catalog MCP metadata sync", () => {
 		};
 		const meta = { "vendor.example/extension": { enabled: true } };
 
+		await syncCatalogMcpResources(db, CATALOG_APP_ID, [
+			{
+				uri: "docs://pages/home",
+				title: "Home page",
+				icons: [icon],
+				annotations,
+				_meta: meta,
+			},
+		]);
 		await syncCatalogMcpResourceTemplates(db, CATALOG_APP_ID, [
 			{
 				name: "page-template",
@@ -434,6 +447,15 @@ describe("catalog MCP metadata sync", () => {
 			},
 		]);
 
+		expect(await db.select().from(appCatalogMcpResources)).toMatchObject([
+			{
+				uri: "docs://pages/home",
+				title: "Home page",
+				icons: [icon],
+				annotations,
+				meta,
+			},
+		]);
 		expect(
 			await db.select().from(appCatalogMcpResourceTemplates),
 		).toMatchObject([
