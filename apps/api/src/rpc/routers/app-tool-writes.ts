@@ -1,95 +1,27 @@
-import { deriveToolWriteCapability } from "@tedix/api-contract/schemas/tool-policy-metadata";
-import { declaredToolClass } from "@tedix/api-contract/utils/tool-declared-class";
-import type { DbClient } from "@tedix/db/client";
 import {
 	bulkUpdateToolSortOrders,
 	deleteTool,
-	getToolByAppAndToolId,
 	getToolById,
 	listToolTypesByAppAndIds,
 	toggleToolEnabled,
 	upsertTool,
 } from "@tedix/db/queries/tools/app-tools";
-import { toJsonRecord } from "@tedix/db/utils/json";
-import { publishMcpListChangedEventsSoon } from "../../lib/mcp-subscriptions";
-import {
-	mergeValidationResults,
-	validateAdapterScopeString,
-	validateToolIdStyle,
-	validateToolIdWriteState,
-	validateToolSchema,
-} from "../../services/mcp-config-validation";
-import {
-	metaStatesRiskTier,
-	resolveToolClassForSave,
-} from "../../services/tool-class-declaration";
-import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { createError, ErrorCodes } from "../orpc";
 import { AUTHZ } from "../orpc-authorization";
 import {
 	mapToolToSchema,
 	requireAppContext,
 	requireToolForApp,
-	validateAndFixLayoutSpec,
 } from "./app-tool-mapping";
 import { authedAppToolsOs } from "./app-tool-procedures";
+import { simulateAdapterScope } from "./app-tool-scopes";
 import {
-	simulateAdapterScope,
-	validateToolAdapterScopeForApp,
-} from "./app-tool-scopes";
-
-/**
- * Every app_tools mutation changes tools/list AND the derived ui:// widget
- * resource list (each row projects a widget-template resource); prompt-type
- * rows (toolTypeId "prompt") additionally surface in prompts/list.
- */
-function publishToolInventoryEventsSoon(
-	context: BaseContext,
-	app: {
-		id: string;
-		slug: string;
-		primaryDomain: string | null;
-		customMcpDomain: string | null;
-	},
-	orgId: string,
-	promptListChanged: boolean,
-): void {
-	publishMcpListChangedEventsSoon(
-		context.waitUntil,
-		context.env,
-		{
-			apps: [app],
-			organizationId: orgId,
-		},
-		[
-			"notifications/tools/list_changed",
-			"notifications/resources/list_changed",
-			...(promptListChanged
-				? (["notifications/prompts/list_changed"] as const)
-				: []),
-		],
-	);
-}
-
-/**
- * Enforce naming only for a new logical app/tool key. Create is an upsert and
- * production contains upstream-generated names that predate Tedix's naming
- * rule, so a static allowlist would become stale whenever an import adds a new
- * upstream tool. Existing rows remain writable and surface an advisory warning;
- * a genuinely new non-conforming id is rejected.
- */
-async function validateToolIdForWrite(
-	db: DbClient,
-	appId: string,
-	toolId: string,
-	operation: "create" | "update",
-) {
-	const strict = validateToolIdStyle(toolId);
-	if (strict.valid) return strict;
-	const exists =
-		operation === "update" ||
-		(await getToolByAppAndToolId(db, appId, toolId)) !== undefined;
-	return validateToolIdWriteState(toolId, { operation, exists });
-}
+	normalizeAppToolCreate,
+	normalizeAppToolUpdate,
+	publishToolInventoryEventsSoon,
+	requireValidAppToolConfig,
+	validateAppToolConfig,
+} from "./app-tool-write-helpers";
 
 /**
  * Create a new tool
@@ -102,78 +34,25 @@ export const createAppTool = authedAppToolsOs.create
 		const { appId, ...toolData } = input;
 
 		const { orgId, app } = await requireAppContext(db, context, appId);
-		const toolIdValidation = await validateToolIdForWrite(
-			db,
-			appId,
-			toolData.toolId,
-			"create",
-		);
-
-		const validation = mergeValidationResults(
-			validateToolSchema(toolData.inputSchema, "inputSchema"),
-			validateToolSchema(toolData.outputSchema, "outputSchema"),
-			validateAdapterScopeString(toolData.adapterScope),
-			toolIdValidation,
-		);
-		const adapterScopeValidation = await validateToolAdapterScopeForApp(
-			db,
-			appId,
-			toolData.adapterScope,
-		);
-		const mergedValidation = mergeValidationResults(
-			validation,
-			adapterScopeValidation,
-		);
-		if (!mergedValidation.valid) {
-			throw createError(
-				ErrorCodes.BAD_REQUEST,
-				`Invalid tool config: ${mergedValidation.errors.map((e) => `${e.path}: ${e.message}`).join("; ")}`,
-			);
-		}
-		if (mergedValidation.warnings.length > 0) {
+		const validation = await validateAppToolConfig(db, appId, toolData, {
+			toolId: toolData.toolId,
+			operation: "create",
+		});
+		requireValidAppToolConfig(validation);
+		if (validation.warnings.length > 0) {
 			console.warn(
-				`[app-tools.create] ${appId}/${toolData.toolId}: ${mergedValidation.warnings
+				`[app-tools.create] ${appId}/${toolData.toolId}: ${validation.warnings
 					.map((warning) => `${warning.path}: ${warning.message}`)
 					.join("; ")}`,
 			);
 		}
 
-		// Validate json-render layout spec if present
-		const validatedConfig = validateAndFixLayoutSpec(
-			toolData.widgetKey,
-			toolData.config as Record<string, unknown> | null | undefined,
+		const { writeCapability, meta, config } = await normalizeAppToolCreate(
+			db,
+			appId,
+			toolData,
 		);
 
-		// Declaration wins when supplied; otherwise derive it from the
-		// annotations. A tool that states neither is refused, not saved
-		// unclassified.
-		const createMeta =
-			toolData.meta == null ? toolData.meta : toJsonRecord(toolData.meta);
-		const createConfig =
-			validatedConfig == null ? validatedConfig : toJsonRecord(validatedConfig);
-		// Create also re-submits a tool that already exists. A request that
-		// says nothing about the class then keeps the stored one.
-		const resubmitted = await getToolByAppAndToolId(db, appId, toolData.toolId);
-		const createWriteCapability =
-			toolData.writeCapability !== undefined
-				? toolData.writeCapability
-				: (deriveToolWriteCapability(toolData.annotations) ??
-					resubmitted?.writeCapability ??
-					null);
-		const createClass = resolveToolClassForSave({
-			toolId: toolData.toolId,
-			toolTypeId: toolData.toolTypeId,
-			writeCapability: createWriteCapability,
-			meta: createMeta,
-			config: createConfig,
-			classStated: toolData.writeCapability != null,
-			tierStated: metaStatesRiskTier(createMeta),
-		});
-		if (!createClass.ok)
-			throw createError(ErrorCodes.BAD_REQUEST, createClass.reason);
-
-		// Create the tool using upsertTool (it will create if not exists)
-		// Cast JSON values to DB schema types
 		const tool = await upsertTool(db, {
 			appId,
 			toolId: toolData.toolId,
@@ -193,17 +72,17 @@ export const createAppTool = authedAppToolsOs.create
 			icons: toolData.icons,
 			executionTaskSupport: toolData.executionTaskSupport,
 			annotations: toolData.annotations,
-			writeCapability: createWriteCapability,
+			writeCapability,
 			actionType: toolData.actionType,
 			sensitiveData: toolData.sensitiveData,
 			publicEgress: toolData.publicEgress,
-			meta: createClass.meta,
+			meta,
 			invocationStatus: toolData.invocationStatus,
 			fileParams: toolData.fileParams,
 			widgetDescription: toolData.widgetDescription,
 			widgetPrefersBorder: toolData.widgetPrefersBorder,
 			widgetDomain: toolData.widgetDomain,
-			config: createConfig,
+			config,
 			schemaDialect: toolData.schemaDialect,
 			schemaSource: toolData.schemaSource,
 			schemaSourceRef: toolData.schemaSourceRef,
@@ -257,79 +136,18 @@ export const updateAppTool = authedAppToolsOs.update
 				? input.adapterScope
 				: existingTool.adapterScope;
 
-		const validation = mergeValidationResults(
-			validateToolSchema(nextInputSchema, "inputSchema"),
-			validateToolSchema(nextOutputSchema, "outputSchema"),
-			validateAdapterScopeString(nextAdapterScope),
-		);
-		const adapterScopeValidation = await validateToolAdapterScopeForApp(
-			db,
-			appId,
-			nextAdapterScope,
-		);
-		const mergedValidation = mergeValidationResults(
-			validation,
-			adapterScopeValidation,
-		);
-		if (!mergedValidation.valid) {
-			throw createError(
-				ErrorCodes.BAD_REQUEST,
-				`Invalid tool config: ${mergedValidation.errors.map((e) => `${e.path}: ${e.message}`).join("; ")}`,
-			);
-		}
-
-		// Validate json-render layout spec if present
-		const nextWidgetKey =
-			input.widgetKey !== undefined ? input.widgetKey : existingTool.widgetKey;
-		const nextConfig =
-			input.config !== undefined
-				? (input.config as Record<string, unknown> | null)
-				: (existingTool.config as Record<string, unknown> | null);
-		const validatedUpdateConfig = validateAndFixLayoutSpec(
-			nextWidgetKey,
-			nextConfig,
-		);
-
-		// An explicit declaration wins. Otherwise, changing the annotations
-		// re-derives the column (they are the same statement in two shapes),
-		// and leaving both alone keeps whatever is stored.
-		const updateWriteCapability =
-			input.writeCapability !== undefined
-				? input.writeCapability
-				: input.annotations !== undefined
-					? deriveToolWriteCapability(input.annotations)
-					: existingTool.writeCapability;
-		const updateMeta =
-			input.meta !== undefined
-				? input.meta === null
-					? null
-					: toJsonRecord(input.meta)
-				: existingTool.meta;
-		const updateConfig =
-			validatedUpdateConfig == null
-				? validatedUpdateConfig
-				: toJsonRecord(validatedUpdateConfig);
-		// A row stays declared only while each half is stated: by this request,
-		// or by the earlier one when this request leaves that half alone.
-		const wasDeclared = declaredToolClass(existingTool) !== null;
-		const classUntouched =
-			input.writeCapability === undefined && input.annotations === undefined;
-		const updateClass = resolveToolClassForSave({
-			toolId: existingTool.toolId,
-			toolTypeId: input.toolTypeId ?? existingTool.toolTypeId,
-			writeCapability: updateWriteCapability,
-			meta: updateMeta,
-			config: updateConfig,
-			classStated:
-				input.writeCapability != null || (classUntouched && wasDeclared),
-			tierStated:
-				input.meta !== undefined ? metaStatesRiskTier(updateMeta) : wasDeclared,
+		const validation = await validateAppToolConfig(db, appId, {
+			inputSchema: nextInputSchema,
+			outputSchema: nextOutputSchema,
+			adapterScope: nextAdapterScope,
 		});
-		if (!updateClass.ok)
-			throw createError(ErrorCodes.BAD_REQUEST, updateClass.reason);
+		requireValidAppToolConfig(validation);
 
-		// Update the tool using upsertTool with existing ID
-		// Cast JSON values to the DB schema types
+		const { widgetKey, writeCapability, meta, config } = normalizeAppToolUpdate(
+			input,
+			existingTool,
+		);
+
 		const tool = await upsertTool(db, {
 			id: toolUuid,
 			appId,
@@ -359,10 +177,7 @@ export const updateAppTool = authedAppToolsOs.update
 				input.widgetRoute !== undefined
 					? input.widgetRoute
 					: existingTool.widgetRoute,
-			widgetKey:
-				input.widgetKey !== undefined
-					? input.widgetKey
-					: existingTool.widgetKey,
+			widgetKey,
 			widgetAccessible:
 				input.widgetAccessible !== undefined
 					? input.widgetAccessible
@@ -384,14 +199,14 @@ export const updateAppTool = authedAppToolsOs.update
 				input.annotations !== undefined
 					? input.annotations
 					: existingTool.annotations,
-			writeCapability: updateWriteCapability,
+			writeCapability,
 			actionType:
 				input.actionType !== undefined
 					? input.actionType
 					: existingTool.actionType,
 			sensitiveData: input.sensitiveData ?? existingTool.sensitiveData,
 			publicEgress: input.publicEgress ?? existingTool.publicEgress,
-			meta: updateClass.meta,
+			meta,
 			invocationStatus:
 				input.invocationStatus !== undefined
 					? input.invocationStatus
@@ -412,7 +227,7 @@ export const updateAppTool = authedAppToolsOs.update
 				input.widgetDomain !== undefined
 					? input.widgetDomain
 					: existingTool.widgetDomain,
-			config: updateConfig,
+			config,
 			schemaDialect:
 				input.schemaDialect !== undefined
 					? input.schemaDialect
@@ -585,36 +400,13 @@ export const preflightAppToolConfig = authedAppToolsOs.preflight
 	.use(AUTHZ.toolsWrite)
 	.handler(async ({ input, context }) => {
 		const { db } = context;
-		const {
-			appId,
-			toolId,
-			inputSchema,
-			outputSchema,
-			adapterScope,
-			operation,
-		} = input;
+		const { appId, toolId, adapterScope, operation } = input;
 
 		await requireAppContext(db, context, appId);
-		const toolIdValidation =
-			toolId === undefined
-				? undefined
-				: await validateToolIdForWrite(db, appId, toolId, operation);
-
-		const validation = mergeValidationResults(
-			validateToolSchema(inputSchema, "inputSchema"),
-			validateToolSchema(outputSchema, "outputSchema"),
-			validateAdapterScopeString(adapterScope),
-			...(toolIdValidation ? [toolIdValidation] : []),
-		);
-		const adapterScopeValidation = await validateToolAdapterScopeForApp(
-			db,
-			appId,
-			adapterScope,
-		);
-		const mergedValidation = mergeValidationResults(
-			validation,
-			adapterScopeValidation,
-		);
+		const validation = await validateAppToolConfig(db, appId, input, {
+			toolId,
+			operation,
+		});
 		const adapterScopeSimulation = await simulateAdapterScope(
 			db,
 			appId,
@@ -622,15 +414,12 @@ export const preflightAppToolConfig = authedAppToolsOs.preflight
 		);
 
 		return {
-			valid: mergedValidation.valid,
-			errors: mergedValidation.errors,
-			warnings: [
-				...mergedValidation.warnings,
-				...adapterScopeSimulation.warnings,
-			],
+			valid: validation.valid,
+			errors: validation.errors,
+			warnings: [...validation.warnings, ...adapterScopeSimulation.warnings],
 			simulation: {
 				operation,
-				wouldPersist: mergedValidation.valid,
+				wouldPersist: validation.valid,
 				requiresMcpRefresh: true as const,
 				adapterScope: adapterScopeSimulation.adapterScope,
 				authRequired: input.authRequired,
