@@ -62,6 +62,7 @@ const SETTINGS_ORGANIZATION_FILES = [
 	"organization-domains",
 	"organization-residency",
 	"organizations-mcp-authorizations",
+	"organizations-mcp-sign-ins",
 	"organizations-sso",
 ];
 const ORGANIZATION_PROCEDURE_REFERENCE =
