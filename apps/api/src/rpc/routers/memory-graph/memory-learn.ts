@@ -53,11 +53,11 @@ import {
 } from "../../../integrations/cloudflare/agent-memory";
 
 /**
- * Longest an enforced quality judgment may hold a learn write. The runtime
- * bridge sends several writes per turn under a shared stage budget; a later
- * verdict leaves the fact unjudged ("unavailable"), never unwritten.
+ * The after-turn bridge sends multiple waves of writes under one deadline.
+ * Bound the optional policy lookup and judgment together so each wave still
+ * has time to save its facts. An overrun uses the existing unavailable verdict.
  */
-export const MEMORY_LEARN_INLINE_JUDGMENT_MS = 6_000;
+export const MEMORY_LEARN_INLINE_JUDGMENT_MS = 2_000;
 
 export const learn = authed.learn
 	.use(AUTHZ.tedisWrite)
@@ -224,37 +224,51 @@ export const learn = authed.learn
 				route,
 				...(signal ? { signal } : {}),
 			});
-		// The judgment overlaps the D1 admission reads below instead of
-		// running before them, and is capped so the write keeps its latency.
+		// The judgment overlaps admission reads. Its deadline also covers
+		// route resolution and lazy module loading.
 		const memoryQualityWork = (async () => {
-			const route =
-				sourceEvidence.trim() &&
-				shouldEvaluateAfterTurnMemory({
+			if (
+				!sourceEvidence.trim() ||
+				!shouldEvaluateAfterTurnMemory({
 					source: resolvedSource ?? null,
 					producer: inputMetadata?.producer,
 					authType: context.authType,
 					forwardedTediId: forwardedTediId ?? null,
 				})
-					? await resolveMemoryJudgmentRoute(context.db, orgId, "memoryQuality")
-					: null;
-			if (route?.mode !== "enforce") return { route, quality: null };
+			)
+				return { route: null, quality: null };
 			const budget = new AbortController();
-			const timer = setTimeout(
-				() => budget.abort(),
-				MEMORY_LEARN_INLINE_JUDGMENT_MS,
-			);
-			try {
-				const verdict = await judgeMemoryQuality(route, budget.signal).catch(
-					(error) => {
-						console.warn("[memory.learn] memory quality judgment failed", {
-							orgId,
-							factId,
-							exception: safeExceptionTopology(error),
-						});
-						return "unavailable" as const;
-					},
+			let timer: ReturnType<typeof setTimeout> | undefined;
+			const unavailable = {
+				route: null,
+				quality: memoryQualityDisposition("unavailable"),
+			};
+			const stopped = new Promise<typeof unavailable>((resolve) => {
+				timer = setTimeout(() => {
+					budget.abort();
+					resolve(unavailable);
+				}, MEMORY_LEARN_INLINE_JUDGMENT_MS);
+			});
+			const judgment = (async () => {
+				const route = await resolveMemoryJudgmentRoute(
+					context.db,
+					orgId,
+					"memoryQuality",
 				);
+				if (budget.signal.aborted) return unavailable;
+				if (route?.mode !== "enforce") return { route, quality: null };
+				const verdict = await judgeMemoryQuality(route, budget.signal);
 				return { route, quality: memoryQualityDisposition(verdict) };
+			})();
+			try {
+				return await Promise.race([judgment, stopped]);
+			} catch (error) {
+				console.warn("[memory.learn] memory quality judgment failed", {
+					orgId,
+					factId,
+					exception: safeExceptionTopology(error),
+				});
+				return unavailable;
 			} finally {
 				clearTimeout(timer);
 			}

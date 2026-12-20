@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "bun:test";
 import type { PlatformClient } from "./platform-client";
 import {
 	type RationaleBridgeOptions,
+	prefetchRationaleEvidence,
 	runRationaleBridge,
 } from "./rationale-bridge";
 import type { RationaleBridgeState } from "./rationale-stores";
@@ -55,10 +56,12 @@ function setupBridge(state: RationaleBridgeState = { records: [] }) {
 		run: (
 			newObservations: Observation[],
 			correlation?: RationaleBridgeOptions["correlation"],
+			prefetchedEvidence?: RationaleBridgeOptions["prefetchedEvidence"],
 		) =>
 			runRationaleBridge({
 				newObservations,
 				correlation,
+				prefetchedEvidence,
 				platform: platform as unknown as PlatformClient,
 				stateStore,
 				logger: { log: () => {} },
@@ -120,15 +123,22 @@ describe("runRationaleBridge", () => {
 		expect((await bridge.stateStore.load()).records).toEqual([]);
 	});
 
-	it("shares one memory search across decisions in a turn", async () => {
+	it("starts recall before rationale writes and shares it across decisions", async () => {
 		const bridge = setupBridge();
 		bridge.memorySearch.mockResolvedValue({
 			results: [{ factId: "fact-1", score: 0.9 }],
 		});
-		await bridge.run([
+		const observations = [
 			observation(),
 			observation({ content: "Archive the stale onboarding checklist" }),
-		]);
+		];
+		const prefetched = prefetchRationaleEvidence(
+			bridge as unknown as PlatformClient,
+			observations,
+		);
+		expect(bridge.memorySearch).toHaveBeenCalledOnce();
+		expect(bridge.createRationaleRecord).not.toHaveBeenCalled();
+		await bridge.run(observations, undefined, prefetched);
 
 		expect(bridge.memorySearch).toHaveBeenCalledOnce();
 		const query = bridge.memorySearch.mock.calls[0]?.[0];

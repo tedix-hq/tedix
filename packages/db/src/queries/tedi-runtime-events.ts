@@ -24,6 +24,7 @@ import {
 	readLogStores,
 	readLogStoresAndArchives,
 } from "../utils/log-store";
+import { D1_RETENTION_TABLES, d1RetentionCutoff } from "./d1-retention";
 
 export type TediRuntimeEventRow = typeof schemaTediRuntimeEvents.$inferSelect;
 export type TediRuntimeEventInsert =
@@ -144,6 +145,20 @@ export async function listTediRuntimeEventsForRouter(
 		Math.max(1, Number.isNaN(requestedLimit) ? 500 : requestedLimit),
 		MAX_TEDI_RUNTIME_EVENT_READ_LIMIT,
 	);
+	const stores = getLogStores(db);
+	if (stores && coreStore(db) === "postgres" && input.runId && input.since) {
+		const retention = D1_RETENTION_TABLES.tedi_runtime_events!;
+		const cutoff = d1RetentionCutoff(
+			retention,
+			new Date(),
+			retention.minKeepDays,
+		);
+		// Retention only moves events strictly older than this cutoff. A recent
+		// run window is fully covered by the primary, even on a cold isolate.
+		if (input.since >= cutoff && Number.isFinite(Date.parse(input.since))) {
+			return listTediRuntimeEventsForRouter(stores.main, input);
+		}
+	}
 	// Both stores and archives apply the same `before` cursor; the merged set is re-limited.
 	const pages = await readLogStoresAndArchives(
 		db,

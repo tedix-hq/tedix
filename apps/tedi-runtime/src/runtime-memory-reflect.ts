@@ -14,7 +14,10 @@ import { BRAIN_DIGEST_BILLING_DEFERRAL_KEY } from "./brain/brain-digest";
 import { bridgeObservations } from "./brain/bridge";
 import { runCrystallization } from "./brain/crystallizer";
 import type { HttpPlatformClient } from "./brain/platform-client";
-import { runRationaleBridge } from "./brain/rationale-bridge";
+import {
+	prefetchRationaleEvidence,
+	runRationaleBridge,
+} from "./brain/rationale-bridge";
 import { reflect } from "./brain/reflector";
 import { promoteWorkItems } from "./brain/task-bridge";
 import type { BridgeTurnInput } from "./bridge-turn-input";
@@ -254,7 +257,7 @@ export async function runBridgeTurnInner(
 		telemetry.reflector.outputObservations = bridgeObservationsSet.length;
 
 		// Essential path: the canonical fact write runs first, before any
-		// optional projection starts. It stops before the stage deadline less
+		// optional projection writes. It stops before the stage deadline less
 		// the projections' reserve, so slow writes end as a `timed_out` bridge
 		// stage instead of failing the pass or starving the projections.
 		const stageContext = {
@@ -263,6 +266,9 @@ export async function runBridgeTurnInner(
 			strict: Boolean(this.runtimeAdmission()),
 			telemetry,
 		};
+		const rationaleEvidence = stageContext.strict
+			? undefined
+			: prefetchRationaleEvidence(platform, rationaleObservations);
 		const bridged =
 			(await runLearningStage(
 				{ ...stageContext, deadlineAt: bridgeStageDeadline(deadlineAt) },
@@ -307,6 +313,7 @@ export async function runBridgeTurnInner(
 					newObservations: rationaleObservations,
 					platform: platformFor(stageSignal),
 					stateStore: this.getRationaleStore(),
+					prefetchedEvidence: rationaleEvidence,
 					// Enables directive invalidation: a failure observation drops
 					// ALWAYS directives in the same category (their counter-evidence).
 					directives: this.getDirectiveStore(),

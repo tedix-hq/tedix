@@ -95,12 +95,52 @@ export interface RationaleBridgeOptions {
 	/** Optional directive store for negative-feedback invalidation. */
 	directives?: DirectiveStore;
 	retrievalEvidence?: RetrievedEvidence;
+	prefetchedEvidence?: Promise<RetrievedEvidence | undefined>;
 	correlation?: RationaleCorrelation;
 	onMetrics?: RationaleMetricsCallback;
 	logger?: Logger;
 }
 
 const defaultLogger: Logger = { log: (msg) => console.log(msg) };
+
+function terminalEpisode(observations: Observation[]): Observation | undefined {
+	const rank = { high: 3, medium: 2, low: 1 };
+	return observations
+		.filter((obs) => obs.type === "episode")
+		.sort((a, b) => rank[b.priority] - rank[a.priority])[0];
+}
+
+function isRecordCandidate(obs: Observation): boolean {
+	return (
+		(obs.type === "decision" ||
+			(obs.type === "procedural" && obs.priority === "high")) &&
+		obs.priority !== "low" &&
+		!isRationaleLifecycleObservation(obs) &&
+		!isReadOnlyGuardrailObservation(obs)
+	);
+}
+
+function evidenceCandidates(
+	observations: Observation[],
+	episode?: Observation,
+) {
+	const candidates = observations.filter(isRecordCandidate);
+	if (episode) candidates.push(episode);
+	return candidates;
+}
+
+/** Recall prior evidence while the fact bridge writes this turn's observations. */
+export function prefetchRationaleEvidence(
+	platform: PlatformClient,
+	observations: Observation[],
+): Promise<RetrievedEvidence | undefined> {
+	return createTurnEvidenceLoader(
+		platform,
+		undefined,
+		evidenceCandidates(observations, terminalEpisode(observations)),
+		defaultLogger,
+	)();
+}
 
 /**
  * Ids of the rationale records this bridge invocation touched, so the caller can
@@ -123,6 +163,7 @@ export async function runRationaleBridge(
 		stateStore,
 		directives,
 		retrievalEvidence,
+		prefetchedEvidence,
 		correlation,
 		onMetrics,
 		logger = defaultLogger,
@@ -140,13 +181,7 @@ export async function runRationaleBridge(
 
 	const state = await stateStore.load();
 	const now = Date.now();
-	const episode = newObservations
-		.filter((obs) => obs.type === "episode")
-		.sort(
-			(a, b) =>
-				({ high: 3, medium: 2, low: 1 })[b.priority] -
-				{ high: 3, medium: 2, low: 1 }[a.priority],
-		)[0];
+	const episode = terminalEpisode(newObservations);
 
 	let metricsCreated = 0;
 	let metricsCompleted = 0;
@@ -166,21 +201,18 @@ export async function runRationaleBridge(
 		currentRunRationaleCreated = true;
 	}
 
-	const isRecordCandidate = (obs: Observation): boolean =>
-		(obs.type === "decision" ||
-			(obs.type === "procedural" && obs.priority === "high")) &&
-		obs.priority !== "low" &&
-		!isRationaleLifecycleObservation(obs) &&
-		!isReadOnlyGuardrailObservation(obs);
-	const loadTurnEvidence = createTurnEvidenceLoader(
-		platform,
-		retrievalEvidence,
-		[
-			...newObservations.filter(isRecordCandidate),
-			...(episode && correlation?.runId ? [episode] : []),
-		],
-		logger,
-	);
+	const loadTurnEvidence =
+		!retrievalEvidence?.factIds.length && prefetchedEvidence
+			? () => prefetchedEvidence
+			: createTurnEvidenceLoader(
+					platform,
+					retrievalEvidence,
+					evidenceCandidates(
+						newObservations,
+						correlation?.runId ? episode : undefined,
+					),
+					logger,
+				);
 
 	// 1. Create rationale records from decision observations
 	for (const obs of newObservations) {

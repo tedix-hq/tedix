@@ -459,6 +459,20 @@ describe("merged runtime event reads", () => {
 				limit: 80,
 			});
 			expect(rows.map((row) => row.id)).toEqual(["new", "old"]);
+			const now = new Date().toISOString();
+			await pg.db.run(
+				sql`INSERT INTO tedi_runtime_events(id, organization_id, tedi_id, run_id, kind, runtime_backend, created_at) VALUES ('recent', ${ORG}, ${TEDI}, 'run-recent', 'message.completed', 'custom', ${now})`,
+			);
+			const prepare = vi.spyOn(logs.binding, "prepare");
+			const recent = await listTediRuntimeEventsForRouter(pg.db, {
+				...scope,
+				runId: "run-recent",
+				kind: "message.completed",
+				since: now.slice(0, 10),
+				order: "desc",
+			});
+			expect(recent.map((row) => row.id)).toEqual(["recent"]);
+			expect(prepare).not.toHaveBeenCalled();
 		} finally {
 			await pg.close();
 		}
