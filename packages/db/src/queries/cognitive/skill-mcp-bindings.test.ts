@@ -103,7 +103,7 @@ function skillBody(mcp: Record<string, string[]>): string {
 	].join("\n");
 }
 
-async function recordSkill(
+function recordSkill(
 	db: Awaited<ReturnType<typeof realDb>>["db"],
 	mcp: Record<string, string[]>,
 	organizationId = ACME_ORG,
@@ -200,10 +200,14 @@ describe("skill MCP app bindings", () => {
 		expect(namespaceToSlug).toEqual({});
 	});
 
-	it("skips a foreign private exact match when binding and dispatching a namespace", async () => {
+	it("chooses the local install for new and unbound namespaces without overwriting existing bindings", async () => {
 		const { db, engine } = await realDb();
 		const capabilities = { linear: ["list_issues"] };
-		const unbound = await recordSkill(db, capabilities);
+		await insertApp(engine, "app-crm", "crm");
+		const existing = await recordSkill(db, {
+			...capabilities,
+			crm: ["list_contacts"],
+		});
 		await insertApp(engine, "foreign-linear", "linear", {
 			organizationId: OTHER_ORG,
 		});
@@ -213,19 +217,25 @@ describe("skill MCP app bindings", () => {
 		});
 
 		const fresh = await recordSkill(db, capabilities);
-		const resolved = await resolveSkillMcpNamespaceSlugs(db, {
-			organizationId: ACME_ORG,
-			skillId: unbound.id,
-			namespaces: ["linear"],
+		expect(await bindingsOf(engine, fresh.id)).toEqual({
+			linear: "org-linear",
 		});
-		expect({
-			bindings: await bindingsOf(engine, fresh.id),
-			...resolved,
-		}).toEqual({
-			bindings: { linear: "org-linear" },
-			namespaceToSlug: { linear: "linear-tedix" },
-			backfill: { linear: "org-linear" },
-			repair: {},
+
+		const target = { organizationId: ACME_ORG, skillId: existing.id };
+		const { namespaceToSlug, backfill } = await resolveSkillMcpNamespaceSlugs(
+			db,
+			{ ...target, namespaces: ["linear", "crm"] },
+		);
+		expect(namespaceToSlug).toEqual({ linear: "linear-tedix", crm: "crm" });
+		expect(backfill).toEqual({ linear: "org-linear" });
+
+		await recordMissingSkillMcpAppBindings(db, {
+			...target,
+			bindings: { ...backfill, crm: "app-other" },
+		});
+		expect(await bindingsOf(engine, existing.id)).toEqual({
+			linear: "org-linear",
+			crm: "app-crm",
 		});
 	});
 
@@ -248,32 +258,6 @@ describe("skill MCP app bindings", () => {
 			namespaces: ["other_mail_2"],
 		});
 		expect(namespaceToSlug).toEqual({});
-	});
-
-	it("backfills missing bindings without overwriting existing keys", async () => {
-		const { db, engine } = await realDb();
-		await insertApp(engine, "app-mail", "acme-mail-2");
-		await insertApp(engine, "app-crm", "crm");
-		const skill = await recordSkill(db, {
-			acme_mail_2: ["send_email"],
-			crm: ["list_contacts"],
-		});
-		await seedBindings(engine, skill.id, { crm: "app-crm" });
-
-		const target = { organizationId: ACME_ORG, skillId: skill.id };
-		const { backfill } = await resolveSkillMcpNamespaceSlugs(db, {
-			...target,
-			namespaces: ["acme_mail_2", "crm"],
-		});
-		expect(backfill).not.toHaveProperty("crm");
-		await recordMissingSkillMcpAppBindings(db, {
-			...target,
-			bindings: { ...backfill, crm: "app-other" },
-		});
-		expect(await bindingsOf(engine, skill.id)).toEqual({
-			acme_mail_2: "app-mail",
-			crm: "app-crm",
-		});
 	});
 
 	it("falls back to slug matching when a bound app was deleted", async () => {
@@ -366,29 +350,29 @@ describe("validateSkillInput with app bindings", () => {
 		);
 	});
 
-	it.each([
-		{ owner: ACME_ORG, warns: false },
-		{ owner: OTHER_ORG, warns: true },
-	])(
-		"warns about an old namespace only if the bound private app is out of scope ($warns)",
-		async ({ owner, warns }) => {
-			const { db, engine } = await realDb();
-			await insertApp(engine, "app-mailer", "mailer-renamed", {
-				organizationId: owner,
-			});
-			const result = await validateSkillInput(db, {
-				title: "Mail digest",
-				content: skillBody({ mailer: ["list_emails"] }),
-				mcpAppBindings: { mailer: "app-mailer" },
-				organizationId: ACME_ORG,
-			});
-			expect(
-				result.warnings.some(
-					(warning) => warning.code === "SKILL_CAPABILITY_UNKNOWN_NAMESPACE",
-				),
-			).toBe(warns);
-		},
-	);
+	it("warns about an old namespace only if the bound private app is out of scope", async () => {
+		const { db, engine } = await realDb();
+		await insertApp(engine, "app-mailer", "mailer-renamed");
+		const skill = {
+			title: "Mail digest",
+			content: skillBody({ mailer: ["list_emails"] }),
+			mcpAppBindings: { mailer: "app-mailer" },
+		};
+		const warning = expect.objectContaining({
+			code: "SKILL_CAPABILITY_UNKNOWN_NAMESPACE",
+		});
+
+		const local = await validateSkillInput(db, {
+			...skill,
+			organizationId: ACME_ORG,
+		});
+		const foreign = await validateSkillInput(db, {
+			...skill,
+			organizationId: OTHER_ORG,
+		});
+		expect(local.warnings).not.toContainEqual(warning);
+		expect(foreign.warnings).toContainEqual(warning);
+	});
 });
 
 describe("skill MCP aggregate source authorization", () => {
