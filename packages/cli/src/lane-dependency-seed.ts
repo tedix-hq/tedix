@@ -1,10 +1,7 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import {
-	type Dirent,
 	existsSync,
 	mkdirSync,
-	readdirSync,
-	readFileSync,
 	renameSync,
 	rmSync,
 	statSync,
@@ -17,13 +14,19 @@ import {
 	dependencySeedsDir,
 	recordSpareSize,
 	spareAllocatedBytes,
-	SPARE_NAME,
 	SPARES_PER_SEED,
 	tryDependencyCacheLock,
 } from "./lane-dependency-retention";
+import {
+	installRoots,
+	seedFolders,
+	sparesOf,
+} from "./lane-dependency-seed-discovery";
 import { readRetentionConfig } from "./lane-retention-config";
 import { statfsFreeBytes } from "./lane-retention-disk";
 import { diskUsage, StorageBlocks } from "./storage-blocks";
+
+export { dependencySeedKey } from "./lane-dependency-seed-discovery";
 
 /**
  * Fresh run worktrees start from a copy-on-write clone of the dependency
@@ -57,23 +60,12 @@ const darwin =
 
 const CLONE_NOFOLLOW = 0x0001;
 const LOCK_STALE_MS = 15 * 60_000;
-const LOCKFILES = ["bun.lock", "bun.lockb"];
-const SKIP = new Set([".git", "node_modules", ".compact-trash", ".worktrees"]);
 /**
  * Projects installed on demand by the check that needs them, never when a run
  * checkout is provisioned. A change outside `apps/cms` has no use for the
  * CMS templates' dependencies, about 1 GB each.
  */
 const ON_DEMAND_ROOT = /^apps\/cms\/templates(?:\/|$)/;
-function sparesOf(seeds: string, key: string): string[] {
-	try {
-		return readdirSync(seeds).filter(
-			(name) => SPARE_NAME.test(name) && name.startsWith(`${key}.spare-`),
-		);
-	} catch {
-		return [];
-	}
-}
 
 /**
  * Moves the folders of one claimed spare into `dir`, skipping any the
@@ -113,72 +105,6 @@ function clone(source: string, target: string): boolean {
 			CLONE_NOFOLLOW,
 		) === 0
 	);
-}
-
-interface InstallRoot {
-	/** Folder holding the lockfile, relative to the checkout ("" for root). */
-	rel: string;
-	key: string;
-	/** `node_modules` folders this lockfile installs, relative to `rel`. */
-	folders: string[];
-}
-
-export function dependencySeedKey(
-	relativeRoot: string,
-	lockfile: string,
-): string {
-	return createHash("sha256")
-		.update(`${process.platform}-${process.arch}\0${relativeRoot}\0`)
-		.update(readFileSync(lockfile))
-		.digest("hex")
-		.slice(0, 32);
-}
-
-/**
- * Every folder with a Bun lockfile and the `node_modules` folders it owns:
- * those below it that are neither inside another `node_modules` nor below a
- * nested lockfile.
- */
-function installRoots(repo: string): InstallRoot[] {
-	const roots: InstallRoot[] = [];
-	const visit = (rel: string) => {
-		const dir = rel ? join(repo, rel) : repo;
-		const lock = LOCKFILES.find((name) => existsSync(join(dir, name)));
-		if (!lock) return;
-		let key: string;
-		try {
-			key = dependencySeedKey(rel, join(dir, lock));
-		} catch {
-			return;
-		}
-		const root: InstallRoot = { rel, key, folders: [] };
-		roots.push(root);
-		const stack = [""];
-		while (stack.length) {
-			const sub = stack.pop()!;
-			let entries: Dirent[];
-			try {
-				entries = readdirSync(sub ? join(dir, sub) : dir, {
-					withFileTypes: true,
-				});
-			} catch {
-				continue;
-			}
-			for (const entry of entries) {
-				if (!entry.isDirectory()) continue;
-				const child = sub ? `${sub}/${entry.name}` : entry.name;
-				if (existsSync(join(dir, child, ".git"))) continue;
-				if (entry.name === "node_modules") root.folders.push(child);
-				else if (SKIP.has(entry.name)) continue;
-				else if (LOCKFILES.some((name) => existsSync(join(dir, child, name))))
-					visit(rel ? `${rel}/${child}` : child);
-				else stack.push(child);
-			}
-		}
-		root.folders.sort();
-	};
-	visit("");
-	return roots;
 }
 
 /**
@@ -223,30 +149,6 @@ function restoreSeeds(repo: string, configDir: string): number {
 		restored++;
 	}
 	return restored;
-}
-
-/** `node_modules` folders saved in one seed, relative to it. */
-function seedFolders(seed: string): string[] {
-	const found: string[] = [];
-	const stack = [""];
-	while (stack.length) {
-		const rel = stack.pop()!;
-		let entries: Dirent[];
-		try {
-			entries = readdirSync(rel ? join(seed, rel) : seed, {
-				withFileTypes: true,
-			});
-		} catch {
-			continue;
-		}
-		for (const entry of entries) {
-			if (!entry.isDirectory()) continue;
-			const child = rel ? `${rel}/${entry.name}` : entry.name;
-			if (entry.name === "node_modules") found.push(child);
-			else stack.push(child);
-		}
-	}
-	return found.sort();
 }
 
 /**
