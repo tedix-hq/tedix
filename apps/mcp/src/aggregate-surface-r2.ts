@@ -34,12 +34,34 @@ const log = createMcpLogger("mcp.router");
 const AGGREGATE_R2_HARD_TTL_MS = 3_600_000; // serve-stale ceiling (1 hour)
 /** Skip re-uploading an unchanged R2 snapshot written within this window. */
 export const AGGREGATE_R2_REFRESH_MS = 600_000;
-// This metadata-only probe guards a best-effort write. Leave time for the
-// rest of revalidation rather than spending a full snapshot read budget here.
-const AGGREGATE_R2_HEAD_BUDGET_MS = 500;
 const AGGREGATE_R2_WRITE_RETRY_DELAY_MS = 1_000;
 function aggregateR2Key(cacheKey: string): string {
 	return `${AGGREGATE_SURFACE_R2_PREFIX}${hashAggregateCacheKey(cacheKey)}`;
+}
+
+type KnownR2Snapshot = { etag: string; cachedAt: number; generation?: string };
+// The R2 version this isolate last read or wrote per key, so a revalidation
+// can skip the head probe and still put conditionally on that etag. Cold
+// heads took 0.8 to 2.2 s on 20 Dec 2026 (p50 about 0.1 s). A stale entry
+// only makes the conditional put fail, which drops it.
+const KNOWN_R2_SNAPSHOTS_MAX = 100;
+const knownR2Snapshots = new Map<string, KnownR2Snapshot>();
+function rememberR2Snapshot(r2Key: string, object: R2Object | null): void {
+	knownR2Snapshots.delete(r2Key);
+	if (!object) return;
+	knownR2Snapshots.set(r2Key, {
+		etag: object.etag,
+		cachedAt: Number(object.customMetadata?.cachedAt),
+		generation: object.customMetadata?.generation,
+	});
+	if (knownR2Snapshots.size > KNOWN_R2_SNAPSHOTS_MAX) {
+		const oldest = knownR2Snapshots.keys().next().value;
+		if (oldest !== undefined) knownR2Snapshots.delete(oldest);
+	}
+}
+/** Test hook: forget every remembered R2 version. */
+export function clearKnownAggregateR2Snapshots(): void {
+	knownR2Snapshots.clear();
 }
 export async function readAggregateR2(
 	env: CloudflareEnv,
@@ -56,13 +78,15 @@ export async function readAggregateR2(
 			Boolean(caches.default);
 		if (!("AGGREGATE_CACHE" in env) || !env.AGGREGATE_CACHE) return null;
 		const bucket = env.AGGREGATE_CACHE;
+		const r2Key = aggregateR2Key(cacheKey);
 		// Budgeted (get + body read together): this read also backs the
 		// join-deadline and degraded-rebuild stale fallbacks, where an unbudgeted
 		// R2 hang turned "serve stale instead of waiting" into a silent hang.
 		const read = await withCacheReadBudget(
 			"aggregate_r2_read",
 			async () => {
-				const obj = await bucket.get(aggregateR2Key(cacheKey));
+				const obj = await bucket.get(r2Key);
+				rememberR2Snapshot(r2Key, obj);
 				if (!obj) return null;
 				const isGzip =
 					obj.customMetadata?.encoding === "gzip" ||
@@ -170,27 +194,30 @@ export async function writeAggregateR2(
 		await runCacheWrite(
 			"aggregate_r2_write",
 			async () => {
-				const readCurrent = () =>
-					withCacheReadBudget(
+				// Cold heads outlast a short budget; the write is best-effort and
+				// retried on the next revalidation, so a slow probe skips quietly.
+				const readCurrent = async () => {
+					const current = await withCacheReadBudget(
 						"aggregate_r2_head",
 						() => bucket.head(r2Key),
 						cacheKey,
-						"warn",
+						"info",
 						undefined, // This probe already occupies the request's write slot.
 						"r2_head",
-						undefined,
-						AGGREGATE_R2_HEAD_BUDGET_MS,
 					);
-				const alreadyPublished = (existing: R2Object | null) => {
-					const cachedAt = Number(existing?.customMetadata?.cachedAt);
+					rememberR2Snapshot(r2Key, current);
+					return knownR2Snapshots.get(r2Key) ?? null;
+				};
+				const alreadyPublished = (existing: KnownR2Snapshot | null) => {
+					const cachedAt = existing?.cachedAt ?? Number.NaN;
 					return (
 						Number.isFinite(cachedAt) &&
 						(cachedAt > snapshot.cachedAt ||
-							(existing?.customMetadata?.generation === snapshot.generation &&
+							(existing?.generation === snapshot.generation &&
 								Date.now() - cachedAt < AGGREGATE_R2_REFRESH_MS))
 					);
 				};
-				const existing = await readCurrent();
+				const existing = knownR2Snapshots.get(r2Key) ?? (await readCurrent());
 				if (alreadyPublished(existing)) return;
 
 				// Compress inside the lane so a queued write holds no gzip copy.
@@ -213,7 +240,10 @@ export async function writeAggregateR2(
 						...(compressed ? { encoding: "gzip" } : {}),
 					},
 				};
-				const put = () => bucket.put(r2Key, body, putOptions);
+				// A failed condition means another isolate replaced the version we
+				// knew; forget it so the next write reads the winner first.
+				const put = async () =>
+					rememberR2Snapshot(r2Key, await bucket.put(r2Key, body, putOptions));
 				// R2 may throttle a same-key PUT before it checks the condition.
 				// Inspect the winning write after the per-key rate limit window.
 				try {

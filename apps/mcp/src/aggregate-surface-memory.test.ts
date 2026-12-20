@@ -43,7 +43,10 @@ import {
 	rememberAggregateSurface,
 } from "./aggregate-surface-cache";
 import { serializeAggregateSnapshot } from "./aggregate-surface-snapshot";
-import { writeAggregateR2 } from "./aggregate-surface-r2";
+import {
+	clearKnownAggregateR2Snapshots,
+	writeAggregateR2,
+} from "./aggregate-surface-r2";
 import {
 	loadDiscoveryShards,
 	loadDiscoveryToolDefinition,
@@ -85,6 +88,7 @@ function createR2() {
 		string,
 		{
 			body: string | ArrayBuffer;
+			etag?: string;
 			customMetadata?: Record<string, string>;
 			httpMetadata?: { contentEncoding?: string };
 		}
@@ -97,6 +101,7 @@ function createR2() {
 				if (!object) return null;
 				const response = new Response(object.body);
 				return {
+					etag: object.etag,
 					customMetadata: object.customMetadata,
 					httpMetadata: object.httpMetadata,
 					body: response.body,
@@ -105,7 +110,9 @@ function createR2() {
 			}),
 			head: vi.fn(async (key: string) => {
 				const object = objects.get(key);
-				return object ? { customMetadata: object.customMetadata } : null;
+				return object
+					? { etag: object.etag, customMetadata: object.customMetadata }
+					: null;
 			}),
 			put: vi.fn(
 				async (
@@ -117,7 +124,9 @@ function createR2() {
 						httpMetadata?: { contentEncoding?: string };
 					},
 				) => {
-					objects.set(key, { body, ...options });
+					const etag = crypto.randomUUID();
+					objects.set(key, { body, etag, ...options });
+					return { etag, customMetadata: options?.customMetadata };
 				},
 			),
 		},
@@ -170,6 +179,7 @@ describe("aggregate snapshot memory", () => {
 		aggregateRevalidateInFlight.clear();
 		discoveryShardCache.clear();
 		internalToolCache.clear();
+		clearKnownAggregateR2Snapshots();
 		resolveUpstreamToolsInternally
 			.mockReset()
 			.mockImplementation(async () => sourceApp());
@@ -252,7 +262,7 @@ describe("aggregate snapshot memory", () => {
 		expect(warn).not.toHaveBeenCalled();
 	});
 
-	it("warns and skips the R2 upload when the freshness probe times out", async () => {
+	it("skips the R2 upload without a warning when the freshness probe times out", async () => {
 		fakeTimeouts();
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		const error = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -270,17 +280,11 @@ describe("aggregate snapshot memory", () => {
 			});
 
 		const pendingWrite = write();
-		await vi.advanceTimersByTimeAsync(500);
+		await vi.advanceTimersByTimeAsync(2_500);
 		await pendingWrite;
 
 		expect(r2.bucket.put).not.toHaveBeenCalled();
-		expect(warn).toHaveBeenCalledWith(
-			expect.objectContaining({
-				event: "step_budget.exceeded",
-				step: "aggregate_r2_head",
-				budgetMs: 500,
-			}),
-		);
+		expect(warn).not.toHaveBeenCalled();
 		expect(error).not.toHaveBeenCalled();
 
 		lateHead.resolve(null);
@@ -293,6 +297,36 @@ describe("aggregate snapshot memory", () => {
 		expect(r2.bucket.put).toHaveBeenCalledTimes(1);
 	});
 
+	it("skips the R2 head probe for a version this isolate wrote", async () => {
+		fakeTimeouts();
+		const snapshot = {
+			body: () => new Response("{}").body!,
+			length: 2,
+			generation: "current",
+			cachedAt: Date.now(),
+		};
+		const write = async (next: typeof snapshot) => {
+			const pendingWrite = writeAggregateR2(env, "test-key", next, "root", 0, {
+				ctx,
+			});
+			await vi.runAllTimersAsync();
+			await pendingWrite;
+		};
+		await write(snapshot);
+		expect(r2.bucket.head).toHaveBeenCalledTimes(1);
+		const firstEtag = r2.objects.values().next().value?.etag;
+
+		await write(snapshot);
+		vi.setSystemTime(Date.now() + 1_000);
+		await write({ ...snapshot, generation: "next", cachedAt: Date.now() });
+
+		expect(r2.bucket.head).toHaveBeenCalledTimes(1);
+		expect(r2.bucket.put).toHaveBeenCalledTimes(2);
+		expect(r2.bucket.put.mock.calls[1]?.[2]?.onlyIf).toEqual({
+			etagMatches: firstEtag,
+		});
+	});
+
 	it("keeps the winning cold R2 snapshot when a concurrent upload is throttled", async () => {
 		fakeTimeouts();
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -303,6 +337,7 @@ describe("aggregate snapshot memory", () => {
 			cachedAt: Date.now(),
 		};
 		r2.bucket.head.mockResolvedValueOnce(null).mockResolvedValueOnce({
+			etag: "winner",
 			customMetadata: {
 				cachedAt: String(snapshot.cachedAt),
 				generation: snapshot.generation,
@@ -354,6 +389,7 @@ describe("aggregate snapshot memory", () => {
 		});
 		const head = r2.bucket.head.getMockImplementation()!;
 		let publishedAtProbe: boolean | undefined;
+		clearKnownAggregateR2Snapshots();
 		r2.bucket.head.mockImplementationOnce(async (key) => {
 			publishedAtProbe = published;
 			return head(key);

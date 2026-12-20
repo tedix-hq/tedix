@@ -89,7 +89,7 @@ function reportStepBudgetExceeded(
 	step: string,
 	budgetMs: number,
 	resource?: string,
-	timeoutLevel: "warn" | "error" = "error",
+	timeoutLevel: "info" | "warn" | "error" = "error",
 	detail?: StepBudgetPhase,
 ): void {
 	log[timeoutLevel]("Step budget exceeded", {
@@ -119,7 +119,7 @@ export function withStepBudget<T>(
 	budgetMs: number,
 	promise: Promise<T>,
 	resource?: string,
-	timeoutLevel?: "warn" | "error",
+	timeoutLevel?: "info" | "warn" | "error",
 	detail?: StepBudgetPhase,
 	policy?: StepBudgetProgress | "strict",
 ): Promise<T> {
@@ -204,7 +204,7 @@ export async function withCacheReadBudget<T>(
 	step: string,
 	read: () => Promise<T>,
 	resource?: string,
-	timeoutLevel?: "warn" | "error",
+	timeoutLevel?: "info" | "warn" | "error",
 	ctx?: object,
 	phase = "read",
 	progress?: StepBudgetProgress,
