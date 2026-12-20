@@ -108,23 +108,6 @@ async function requestBudgetOverride(
 			workflowId,
 		},
 	);
-	if (created) {
-		try {
-			await context.env.APPROVAL_WORKFLOW.create({
-				id: workflowId,
-				params: {
-					approvalRequestId: requestId,
-					tediId,
-					orgId: organizationId,
-					ttlHours: 7 * 24,
-				},
-			});
-		} catch (error) {
-			console.error("Failed to start budget override approval workflow", {
-				exception: safeExceptionTopology(error),
-			});
-		}
-	}
 	await insertAuditEvent(context.db, {
 		id: `payment-budget-override:${requestId}`,
 		ignoreDuplicates: true,
@@ -139,5 +122,32 @@ async function requestBudgetOverride(
 			rejectedEventId: event.id,
 		},
 	});
+	if (request.status === "pending") {
+		try {
+			await context.env.APPROVAL_WORKFLOW.create({
+				id: workflowId,
+				params: {
+					approvalRequestId: requestId,
+					tediId,
+					orgId: organizationId,
+					ttlHours:
+						Math.max(0, Date.parse(request.expiresAt) - Date.now()) / 3_600_000,
+				},
+			});
+		} catch (error) {
+			if (!(
+				error instanceof Error &&
+				error.message.includes("(instance.already_exists)")
+			)) {
+				console.error("Failed to start budget override approval workflow", {
+					exception: safeExceptionTopology(error),
+				});
+				throw createError(
+					ErrorCodes.SERVICE_UNAVAILABLE,
+					"Could not start the approval workflow. Retry this request.",
+				);
+			}
+		}
+	}
 	return { approvalRequestId: request.id, status: request.status, created };
 }

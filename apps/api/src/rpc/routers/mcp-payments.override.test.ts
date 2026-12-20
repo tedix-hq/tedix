@@ -9,7 +9,7 @@ import {
 } from "@tedix/db/schema/mcp-payments";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { mcpPaymentsContractRouter } from "./mcp-payments";
 import { requestBudgetOverrideForTedi } from "./mcp-payments-budget-override";
@@ -31,15 +31,16 @@ function fixture() {
 	);
 	const facade = createD1Facade(sqlite);
 	const db = createDbClient(facade);
-	let workflowStarts = 0;
+	const workflowIds = new Set<string>();
 	const context = {
 		db,
 		env: {
 			DB: facade,
 			TEDIX_FLEET_AUTHORITY_MODE: "co-located",
 			APPROVAL_WORKFLOW: {
-				create: async () => {
-					workflowStarts += 1;
+				create: async ({ id }: { id: string }) => {
+					if (workflowIds.has(id)) throw new Error("(instance.already_exists)");
+					workflowIds.add(id);
 				},
 			},
 		},
@@ -50,12 +51,12 @@ function fixture() {
 			"X-Tedix-Tedi-Id": TEDI,
 		}),
 	} as unknown as BaseContext;
-	return { db, context, getWorkflowStarts: () => workflowStarts };
+	return { db, context, workflowIds };
 }
 
 describe("payment budget override request", () => {
 	it("binds one pending human review to the tedi's actual budget rejection", async () => {
-		const { db, context, getWorkflowStarts } = fixture();
+		const { db, context, workflowIds } = fixture();
 		await db.insert(mcpPaymentEvents).values({
 			id: EVENT,
 			requirementId: "tedix-x402-test",
@@ -82,7 +83,7 @@ describe("payment budget override request", () => {
 		expect(first.created).toBe(true);
 		expect(retry.created).toBe(false);
 		expect(retry.approvalRequestId).toBe(first.approvalRequestId);
-		expect(getWorkflowStarts()).toBe(1);
+		expect([...workflowIds]).toEqual([`approval-${first.approvalRequestId}`]);
 		const [request] = await db.select().from(tediApprovalRequests);
 		expect(request?.status).toBe("pending");
 		expect(request?.payload).toMatchObject({
@@ -125,8 +126,8 @@ describe("payment budget override request", () => {
 		).rejects.toThrow("Budget rejection not found");
 	});
 
-	it("accepts the trusted MCP service-binding identity and rejects a bare binding", async () => {
-		const { db, context } = fixture();
+	it("recovers a failed workflow start on a trusted binding retry and rejects a bare binding", async () => {
+		const { db, context, workflowIds } = fixture();
 		await db.insert(mcpPaymentEvents).values({
 			id: EVENT,
 			requirementId: "tedix-x402-test",
@@ -143,10 +144,21 @@ describe("payment budget override request", () => {
 		});
 		const input = { rejectedEventId: EVENT, reason: "Needed for this task" };
 		const client = createRouterClient(mcpPaymentsContractRouter, { context });
-		expect(await client.requestBudgetOverride(input)).toMatchObject({
-			status: "pending",
-			created: true,
+		vi.spyOn(context.env.APPROVAL_WORKFLOW, "create").mockRejectedValueOnce(
+			new Error("unavailable"),
+		);
+		await expect(client.requestBudgetOverride(input)).rejects.toMatchObject({
+			code: "SERVICE_UNAVAILABLE",
 		});
+		const [pending] = await db.select().from(tediApprovalRequests);
+		expect(workflowIds.size).toBe(0);
+		const retry = await client.requestBudgetOverride(input);
+		expect(retry).toMatchObject({
+			approvalRequestId: pending?.id,
+			status: "pending",
+			created: false,
+		});
+		expect([...workflowIds]).toEqual([`approval-${retry.approvalRequestId}`]);
 		const bareContext = {
 			...context,
 			tediId: undefined,
