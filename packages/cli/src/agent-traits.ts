@@ -436,6 +436,9 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 		supportsModelOptions: true,
 		requiresRepository: true,
 		reusesUnstartedSession: true,
+		// A held thread registered under an earlier route's model refuses the
+		// new route's model on every pass; a fresh thread costs nothing.
+		retriesImmutableSessionConflict: true,
 		freshSessionPerAttempt: true,
 		perProviderBackoff: true,
 		recordsHostThreadId: true,

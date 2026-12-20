@@ -332,6 +332,15 @@ describe("external-agent M2M binding", () => {
 		const grant = await verifyGrant(authorized);
 		expect(grant.scopes).toEqual(READ_SCOPES);
 		expect((await verifyGrant(reused)).exchangeId).toBe(grant.exchangeId);
+		// Concurrent retries of the same session reopen it instead of conflicting.
+		const retries = await Promise.all([
+			authorize(created.id, token),
+			authorize(created.id, token),
+		]);
+		expect(retries.map((retry) => retry.session.id)).toEqual([
+			authorized.session.id,
+			authorized.session.id,
+		]);
 
 		// Wider than the ceiling granted at bootstrap is refused.
 		await expect(

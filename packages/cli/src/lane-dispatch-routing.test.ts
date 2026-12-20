@@ -29,6 +29,7 @@ import { testRoutingPolicy } from "./lane-routing.fixture";
 import type { AgentFailure } from "./agent-adapter";
 import { tickGatewayHost } from "./runner-tick";
 import { readGatewayState } from "./tick-gateway-reads";
+import { CliReadError } from "./hooks/cli-json-read";
 const dirs: string[] = [];
 afterEach(() => {
 	for (const path of dirs.splice(0))
@@ -105,6 +106,7 @@ function fixture(configured = true) {
 		completeOnSettle: false,
 		attemptId: "44444444-4444-4444-8444-444444444444",
 		admittedSession: undefined as string | undefined,
+		conflictingSession: undefined as string | undefined,
 		threads: [] as Array<{ executor: LocalExecutor; resume?: string }>,
 		launches: [] as LocalExecutor[],
 		events: [] as string[],
@@ -371,6 +373,14 @@ function fixture(configured = true) {
 					};
 				}
 				if (verb === "start") {
+					if (
+						args[4] === "agent" &&
+						env.TEDIX_AGENT_SESSION === control.conflictingSession
+					)
+						throw new CliReadError(
+							"A session key is immutable: model changed",
+							"immutable_session_conflict",
+						);
 					if (args[4] === "work")
 						control.admittedSession = env.TEDIX_AGENT_SESSION;
 					const target = itemById(args[6]);
@@ -1104,6 +1114,50 @@ it("offers stored Bedrock routes and resumes the retained T3 thread", async () =
 			models: [sonnet, azure, opus],
 		},
 	]);
+});
+
+it("replaces a held T3 thread registered under another route's model", async () => {
+	const f = fixture(false);
+	f.item.orgId = "55555555-5555-4555-8555-555555555555";
+	const executor = "t3";
+	const azure = "opencode/azure/gpt-6-luna";
+	f.control.clefPick = executor;
+	f.control.policy = () =>
+		policyRevision({
+			routing: {
+				...organizationRouting,
+				tools: {
+					[executor]: {
+						strengths: "Runs provider models",
+						menu: [{ model: azure, difficulty: "general" }],
+					},
+				},
+				rules: [
+					{
+						name: "general",
+						tags: [],
+						sizes: [],
+						risks: [],
+						routes: [{ executor, model: azure, tier: "general" }],
+					},
+				],
+			},
+		});
+	const held = "t3:33333333-3333-4333-8333-000000000099";
+	f.control.conflictingSession = held;
+	writeFileSync(
+		f.receiptPath,
+		JSON.stringify({
+			itemId: f.item.id,
+			version: f.item.version,
+			phase: "preparing",
+			session: held,
+		}),
+	);
+	await pass(f.create());
+	expect(f.control.admittedSession).toBe(
+		"t3:33333333-3333-4333-8333-000000000001",
+	);
 });
 
 it("counts runs that fail together in one agent outage as one lane pause", () => {

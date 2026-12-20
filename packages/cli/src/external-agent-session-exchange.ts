@@ -278,7 +278,9 @@ async function exchangeSessionRequest(
 			// retrying the identical idempotent session tuple until the existing
 			// overall exchange deadline aborts the controller; a fixed retry count
 			// failed healthy concurrent clients whenever issuance took >1.75s.
-			await sleep(Math.min(250 * 2 ** busyRetries, 2_000), undefined, {
+			// Jitter keeps concurrent lanes of one session from retrying in step.
+			const busyMs = Math.min(250 * 2 ** busyRetries, 2_000);
+			await sleep(busyMs / 2 + Math.random() * (busyMs / 2), undefined, {
 				signal,
 			});
 			busyRetries += 1;
@@ -310,7 +312,7 @@ async function exchangeSessionRequest(
 		// Preserve the existing single retry for compensated server failures.
 		if (response.status >= 500 && serverRetries < 1) {
 			serverRetries += 1;
-			await sleep(250, undefined, { signal });
+			await sleep(250 + Math.random() * 500, undefined, { signal });
 			continue;
 		}
 		break;
