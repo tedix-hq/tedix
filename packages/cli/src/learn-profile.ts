@@ -21,7 +21,6 @@
  *    machine; every uploaded string is scrubbed of secrets, email addresses
  *    and phone numbers.
  */
-import { unknownOptionError } from "./unknown-option";
 import type { ContextDeps } from "./learn-context";
 import {
 	stateDirectory,
@@ -67,7 +66,6 @@ import {
 	countMap,
 	sha,
 	sessionDigest,
-	SUMMARY_BATCH,
 	summarise,
 	day,
 	publicText,
@@ -75,7 +73,7 @@ import {
 import { buildProfile } from "./learn-profile-insights";
 import { planNow } from "./learn-profile-plan";
 import { CUSTOMER, priorities } from "./learn-profile-priorities";
-import { usageStats, weekSummary } from "./learn-profile-stats";
+import { weekSummary } from "./learn-profile-stats";
 import { newMeter, profileModel, type Json } from "./learn-profile-model";
 import { describeWorkstreams } from "./learn-profile-workstream-description";
 import { stabilizeWorkstreams } from "./learn-profile-workstream-order";
@@ -91,11 +89,13 @@ import {
 	markdown,
 	publishDocSource,
 } from "./learn-profile-document";
-import { parseLearningDate } from "./learn-options";
-
-// ---------------------------------------------------------------------------
-// Command
-// ---------------------------------------------------------------------------
+import {
+	formatDryRunReport,
+	formatProfileReport,
+	profileOptions,
+	profileReport,
+	type ProfileReport,
+} from "./learn-profile-cli";
 
 export interface ProfileDeps extends ContextDeps {
 	transcripts?: TranscriptFile[];
@@ -104,44 +104,6 @@ export interface ProfileDeps extends ContextDeps {
 	/** Goals set in Codex threads, by thread id. */
 	goals?: Map<string, string>;
 	now?: () => Date;
-}
-
-function profileOptions(args: string[]) {
-	const options = {
-		dryRun: false,
-		noUpload: false,
-		json: false,
-		since: "",
-		space: "",
-	};
-	for (let i = 0; i < args.length; i++) {
-		const arg = args[i]!;
-		const value = () => {
-			const v = args[++i];
-			if (!v || v.startsWith("--")) throw new Error(`${arg} needs a value`);
-			return v;
-		};
-		if (arg === "--dry-run") options.dryRun = true;
-		else if (arg === "--no-upload") options.noUpload = true;
-		else if (arg === "--json") options.json = true;
-		else if (arg === "--since")
-			options.since = parseLearningDate(value(), "--since").toISOString();
-		else if (arg === "--space") options.space = value();
-		else if (arg === "--no-model")
-			throw new Error(
-				"learn profile needs your local model; use --dry-run to count without it",
-			);
-		else
-			throw unknownOptionError("learn profile", arg, [
-				"--dry-run",
-				"--no-upload",
-				"--json",
-				"--since",
-				"--space",
-				"--no-model",
-			]);
-	}
-	return options;
 }
 
 export async function runProfile(
@@ -178,25 +140,14 @@ export async function runProfile(
 		return 0;
 	}
 	if (options.dryRun) {
-		const stats = usageStats(sessions);
 		const pending = sessions.filter(
 			(f) => state.summaries[f.key]?.hash !== sha(sessionDigest(f, 0)),
 		).length;
-		const report = {
-			files: files.length,
-			sessions: sessions.length,
-			kinds: Object.fromEntries(kinds),
-			pendingSummaries: pending,
-			modelCalls: Math.ceil(pending / SUMMARY_BATCH) + 3,
-			commits: stats.commits,
-			workItems: stats.workItems,
-			from: stats.from,
-			to: stats.to,
-		};
 		write(
-			options.json
-				? JSON.stringify(report)
-				: `  ${pending} need a summary (about ${report.modelCalls} model calls); ${stats.commits} commits and ${stats.workItems} Work Items seen. Dry run: nothing sent.`,
+			formatDryRunReport(
+				{ files: files.length, sessions, kinds, pending },
+				options.json,
+			),
 		);
 		return 0;
 	}
@@ -569,32 +520,18 @@ export async function runProfile(
 	const preview = join(stateDir, "what-tedix-knows.md");
 	mkdirSync(stateDir, { recursive: true, mode: 0o700 });
 	writeFileSync(preview, `${markdown(blocks)}\n`, { mode: 0o600 });
-	const report: Json = {
+	const report: ProfileReport = profileReport({
 		files: files.length,
 		sessions: sessions.length,
-		workstreams: workstreams.length,
-		active: workstreams.filter((w) => w.status !== "done").length,
-		openLoops: workstreams.reduce(
-			(n, w) => n + (w.status === "done" ? 0 : w.openLoops.length),
-			0,
-		),
-		workflows: profile.workflows.length,
-		people: profile.people.length,
-		proposals: actions.filter((a) => a.state === "proposed").length,
+		workstreams,
+		profile,
+		actions,
 		withdrawn,
-		actions: actions.map((a) => ({
-			title: a.title,
-			state: a.state,
-			link: a.link,
-		})),
 		model: model.name,
-		modelCalls: meter.calls,
-		failedCalls: meter.failed,
-		reused: meter.cached,
-		costUsd: Math.round(meter.costUsd * 100) / 100,
+		meter,
 		seconds: Math.round((Date.now() - started) / 1000),
 		preview,
-	};
+	});
 	if (call && upload) {
 		try {
 			const result = await call(
@@ -622,16 +559,6 @@ export async function runProfile(
 		}
 	}
 	report.seconds = Math.round((Date.now() - started) / 1000);
-	if (options.json) write(JSON.stringify(report));
-	else {
-		write(
-			`  ${report.workstreams} workstreams (${report.active} active), ${report.openLoops} open loops, ${report.workflows} workflows, ${report.proposals} new proposals; ${report.modelCalls} model calls, $${report.costUsd}, ${report.seconds}s.`,
-		);
-		write(
-			report.document
-				? `What Tedix knows about you: ${report.document}`
-				: `Not uploaded${report.documentError ? ` (${report.documentError})` : ""}; local preview: ${preview}`,
-		);
-	}
+	for (const line of formatProfileReport(report, options.json)) write(line);
 	return report.documentError ? 1 : 0;
 }
