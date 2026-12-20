@@ -1,4 +1,26 @@
 import type { FactoryScoreboardEntry } from "@tedix/api-contract/contracts/projects";
+import { OS_COPY } from "@/shared/os-copy";
+
+export type PrincipalNames = ReadonlyMap<string, string>;
+
+/**
+ * The accountable owner's display name, resolved from the `type:id` name map
+ * (people by Descope user id, tedis by id). Opaque identifiers stay hidden
+ * while names load or when the reader cannot list members.
+ */
+export function workOwnerName(
+	type: string | null | undefined,
+	id: string | null,
+	names: PrincipalNames = new Map(),
+): string {
+	if (!id) return OS_COPY.work.unassigned;
+	const named = type
+		? names.get(`${type}:${id}`)
+		: (names.get(`user:${id}`) ??
+			names.get(`tedi:${id}`) ??
+			names.get(`external_agent:${id}`));
+	return named ?? OS_COPY.work.ownerUnavailable;
+}
 
 const workStatusWords: Record<string, string> = {
 	attempt: "run",
