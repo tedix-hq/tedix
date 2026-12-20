@@ -1,4 +1,4 @@
-import { autoFixSpec, isNonEmptySpec, validateSpec } from "@json-render/core";
+import { normalizeGeneratedReplySpec } from "@tedix/api-contract/utils/generated-reply-spec";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { buildChartLayout, findChartCandidate } from "./codemode-ui-charts";
 import {
@@ -61,19 +61,29 @@ export function createCodeModeUiView(
 			title: input.title,
 			visualKind: input.visualKind ?? "auto",
 		});
-	const explicitLayoutSpec =
-		input.layoutSpec === undefined ? null : recordFrom(input.layoutSpec);
-	const explicitValidation = explicitLayoutSpec
-		? normalizeJsonRenderLayoutSpec(explicitLayoutSpec)
-		: null;
+	const explicitValidation =
+		input.layoutSpec === undefined
+			? undefined
+			: normalizeGeneratedReplySpec(input.layoutSpec, data);
 	const inferred: InferredLayout =
 		explicitValidation?.valid && explicitValidation.layoutSpec
 			? { layoutSpec: explicitValidation.layoutSpec }
 			: inferFallback();
-	let validation = normalizeJsonRenderLayoutSpec(inferred.layoutSpec);
+	const outputData: Record<string, unknown> = inferred.viewData
+		? {
+				...data,
+				_view: {
+					...recordFrom(data._view),
+					...inferred.viewData,
+				},
+			}
+		: data;
+	let validation = explicitValidation?.valid
+		? explicitValidation
+		: normalizeGeneratedReplySpec(inferred.layoutSpec, outputData);
 	let layoutSpec = validation.layoutSpec;
 	if (!validation.valid || !layoutSpec) {
-		const summaryValidation = normalizeJsonRenderLayoutSpec(
+		const summaryValidation = normalizeGeneratedReplySpec(
 			buildSummaryLayoutSpec(
 				input.title ?? "Generated view",
 				input.summary,
@@ -89,15 +99,6 @@ export function createCodeModeUiView(
 		);
 	}
 
-	const outputData: Record<string, unknown> = inferred.viewData
-		? {
-				...data,
-				_view: {
-					...recordFrom(data._view),
-					...inferred.viewData,
-				},
-			}
-		: data;
 	const app = normalizeUiViewApp(serverCtx, input);
 	const layoutId = normalizeUiLayoutId(
 		input.layoutId ?? input.title ?? "generated view",
@@ -195,50 +196,6 @@ function inferJsonRenderLayout(
 	}
 
 	return { layoutSpec: buildSummaryLayoutSpec(title, options.summary, data) };
-}
-
-export function normalizeJsonRenderLayoutSpec(input: unknown): {
-	valid: boolean;
-	issues: string[];
-	layoutSpec?: Record<string, unknown>;
-} {
-	const spec = recordFrom(input);
-	if (!spec || !isNonEmptySpec(spec as never)) {
-		return {
-			valid: false,
-			issues: ["layoutSpec must be a non-empty json-render object."],
-		};
-	}
-
-	const initial = validateSpec(spec as never);
-	if (initial.valid) {
-		return { valid: true, issues: [], layoutSpec: spec };
-	}
-
-	const { spec: fixed } = autoFixSpec(spec as never);
-	const fixedRecord = recordFrom(fixed);
-	const recheck = validateSpec(fixed as never);
-	if (fixedRecord && recheck.valid) {
-		return { valid: true, issues: [], layoutSpec: fixedRecord };
-	}
-
-	return {
-		valid: false,
-		issues: readJsonRenderIssues(recheck.issues ?? initial.issues),
-	};
-}
-
-function readJsonRenderIssues(issues: unknown): string[] {
-	if (!Array.isArray(issues)) return ["Unknown json-render validation error."];
-	const messages = issues
-		.map((issue) => {
-			const record = recordFrom(issue);
-			return typeof record?.message === "string" ? record.message : null;
-		})
-		.filter((message): message is string => Boolean(message));
-	return messages.length > 0
-		? messages.slice(0, 8)
-		: ["Unknown json-render validation error."];
 }
 
 export function codeModeViewResultMeta(

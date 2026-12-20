@@ -413,6 +413,7 @@
 		"./contracts/workflows": "./src/contracts/workflows.ts",
 		"./errors": "./src/errors.ts",
 		"./utils/generated-reply-guidance": "./src/utils/generated-reply-guidance.ts",
+		"./utils/generated-reply-spec": "./src/utils/generated-reply-spec.ts",
 		"./generated/layout-catalog-prompt": "./src/generated/layout-catalog-prompt.ts",
 		"./generated/contract-mcp-routes": "./src/generated/contract-mcp-routes.ts",
 		"./schemas/adapter-binding-slots": "./src/schemas/adapter-binding-slots.ts",
@@ -814,6 +815,7 @@
 		"type-check": "tsc --noEmit"
 	},
 	"dependencies": {
+		"@json-render/core": "catalog:",
 		"@orpc/contract": "catalog:",
 		"@orpc/openapi": "catalog:",
 		"@tedix/context-core": "workspace:*",

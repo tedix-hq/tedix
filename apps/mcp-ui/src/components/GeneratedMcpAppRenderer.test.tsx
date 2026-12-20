@@ -28,4 +28,16 @@ describe("GeneratedMcpAppRenderer", () => {
 			document.indexOf("<title>"),
 		);
 	});
+
+	it("keeps historical and interactive payloads on their own renderer paths", () => {
+		const historical = { generatedMcpApp: { html: "<main>History</main>" } };
+		const interactive = {
+			generatedInteractivePreview: { html: "<form></form>" },
+		};
+		expect(generatedMcpAppPayloadFrom(interactive)).toBeNull();
+		expect(generatedMcpAppPayloadFrom(historical, 0, true)).toBeNull();
+		expect(generatedMcpAppPayloadFrom(interactive, 0, true)?.html).toBe(
+			"<form></form>",
+		);
+	});
 });

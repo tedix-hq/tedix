@@ -1,11 +1,17 @@
 import type { ToolProvider } from "@cloudflare/codemode";
 import {
-	LAYOUT_CATALOG_ACTIONS,
 	LAYOUT_CATALOG_COMPONENTS,
 	LAYOUT_CATALOG_JSON_SCHEMA,
 	LAYOUT_CATALOG_YAML_PROMPT,
 } from "@tedix/api-contract/generated/layout-catalog-prompt";
-import { GENERATED_REPLY_GUIDANCE } from "@tedix/api-contract/utils/generated-reply-guidance";
+import {
+	GENERATED_REPLY_GUIDANCE,
+	INTERACTIVE_PREVIEW_LAYOUT_ID,
+} from "@tedix/api-contract/utils/generated-reply-guidance";
+import {
+	GENERATED_REPLY_ACTIONS,
+	normalizeGeneratedReplySpec,
+} from "@tedix/api-contract/utils/generated-reply-spec";
 import {
 	createCodeModeHealthSweep,
 	normalizeUiHealthSweepInput,
@@ -13,7 +19,6 @@ import {
 import {
 	codeModeViewResultMeta,
 	createCodeModeUiView,
-	normalizeJsonRenderLayoutSpec,
 	normalizeUiViewApp,
 } from "./codemode-ui-layout-inference";
 import {
@@ -33,12 +38,12 @@ const UI_PROVIDER_TYPES = [
 	"  function get_catalog(input?: { components?: string[] }): Promise<{ components: string[]; componentDefinitions: string[]; actions: string[]; schema: Record<string, unknown>; rules: string[] }>;",
 	"  /** Create an inline MCP UI/json-render view from data already fetched in this Code Mode run. For a genuinely generated interface, inspect ui.get_catalog(), author layoutSpec, validate it, then return create_view directly. Omit layoutSpec only when an inferred native comparison, chart, dashboard, ranking, timeline, stats, table, or summary is sufficient. */",
 	'  function create_view(input: { title?: string; appSlug?: string; appName?: string; appId?: string; logoUrl?: string; layoutId?: string; layoutSpec?: Record<string, unknown>; data: Record<string, unknown> | Array<Record<string, unknown>>; summary?: string; visualKind?: "auto" | "table" | "summary" | "comparison" | "timeline" | "stats" | "details" | "chart" | "timeSeries" | "categoricalCounts" | "rankedMetrics" }): Promise<Record<string, unknown>>;',
-	"  /** Create a transient free-form HTML/CSS MCP App when the catalog cannot express the requested visual. The document is rendered in a nested sandbox with scripts, forms, navigation, popups, downloads, and network access disabled. Use the host semantic CSS variables --background, --foreground, --surface, --surface-secondary, --surface-tertiary, --card, --card-foreground, --muted, --muted-foreground, --accent, --accent-foreground, and --border so it follows light/dark theme changes. Keep a meaningful summary/data fallback and return this object directly. */",
-	"  function create_mcp_app(input: { title: string; html: string; summary: string; data?: Record<string, unknown>; appSlug?: string; appName?: string; appId?: string; logoUrl?: string }): Promise<Record<string, unknown>>;",
+	"  /** Create a transient HTML/CSS MCP App when the catalog cannot express the visual. Set interactive: true for a local preview using labeled checkboxes or radios, CSS :checked, and an optional form reset button. Both modes disallow scripts, form submissions, and remote assets. Use host theme variables and provide a meaningful summary. */",
+	"  function create_mcp_app(input: { title: string; html: string; interactive?: boolean; summary: string; data?: Record<string, unknown>; appSlug?: string; appName?: string; appId?: string; logoUrl?: string }): Promise<Record<string, unknown>>;",
 	"  /** Create a compact visual health sweep after probing multiple MCP app/provider tools. Use this instead of returning raw probe JSON when the user asks whether several tools or namespaces work. */",
 	'  function create_health_sweep(input: { title?: string; appSlug?: string; appName?: string; checks: Array<{ namespace?: string; provider?: string; tool?: string; label?: string; status: "ok" | "warning" | "error" | "blocked" | "missing" | "unknown" | string; summary?: string; error?: string; latencyMs?: number }>; summary?: string }): Promise<Record<string, unknown>>;',
 	"  /** Validate and auto-fix a json-render layoutSpec before returning it from ui.create_view. */",
-	"  function validate_layout(input: { layoutSpec: Record<string, unknown> }): Promise<{ valid: boolean; issues: string[]; layoutSpec?: Record<string, unknown> }>;",
+	"  function validate_layout(input: { layoutSpec: Record<string, unknown>; data?: Record<string, unknown> }): Promise<{ valid: boolean; issues: string[]; layoutSpec?: Record<string, unknown> }>;",
 	"}",
 ].join("\n");
 
@@ -135,7 +140,12 @@ export const UI_CATALOG_TOOLS = {
 				html: {
 					type: "string",
 					description:
-						"Self-contained semantic HTML fragment with inline CSS. Maximum 4,000 characters. Use var(--background), var(--foreground), var(--surface), var(--card), var(--muted), var(--accent), var(--border), and their foreground variants instead of fixed page colors so the result follows the MCP host theme. Do not depend on scripts, remote assets, forms, or navigation.",
+						"Self-contained semantic HTML fragment with inline CSS. Maximum 4,000 characters. Use host theme variables such as var(--background) and var(--foreground). Do not depend on scripts, remote assets, form submissions, or navigation.",
+				},
+				interactive: {
+					type: "boolean",
+					description:
+						"Opt into a local HTML/CSS preview using native controls and CSS state.",
 				},
 				summary: {
 					type: "string",
@@ -200,6 +210,11 @@ export const UI_CATALOG_TOOLS = {
 					type: "object",
 					description: "json-render layout spec with root and elements.",
 				},
+				data: {
+					type: "object",
+					description:
+						"Optional runtime state for repeat validation; use { rows } for a bare record array.",
+				},
 			},
 			required: ["layoutSpec"],
 		},
@@ -219,12 +234,13 @@ interface UiMcpAppInput {
 	appSlug?: string;
 	data?: Record<string, unknown>;
 	html: string;
+	interactive: boolean;
 	logoUrl?: string;
 	summary: string;
 	title: string;
 }
 
-export function buildUiProvider(serverCtx: ServerContext): ToolProvider {
+export function buildUiProvider(serverCtx: ServerContext) {
 	return {
 		name: UI_NAMESPACE,
 		tools: {
@@ -254,12 +270,15 @@ export function buildUiProvider(serverCtx: ServerContext): ToolProvider {
 				description: UI_CATALOG_TOOLS.validate_layout.description,
 				execute: async (input: unknown) => {
 					const args = recordFrom(input) ?? {};
-					return normalizeJsonRenderLayoutSpec(args.layoutSpec);
+					return normalizeGeneratedReplySpec(
+						args.layoutSpec,
+						recordFrom(args.data) ?? undefined,
+					);
 				},
 			},
 		},
 		types: UI_PROVIDER_TYPES,
-	};
+	} satisfies ToolProvider;
 }
 
 const DEFAULT_UI_CATALOG_COMPONENTS = [
@@ -303,7 +322,7 @@ function codeModeUiCatalog(input: unknown): Record<string, unknown> {
 	return {
 		components: [...LAYOUT_CATALOG_COMPONENTS],
 		componentDefinitions,
-		actions: [...LAYOUT_CATALOG_ACTIONS],
+		actions: [...GENERATED_REPLY_ACTIONS],
 		schema: LAYOUT_CATALOG_JSON_SCHEMA,
 		rules: [
 			"Every spec has root and elements; every element has type, props, and children.",
@@ -312,7 +331,7 @@ function codeModeUiCatalog(input: unknown): Record<string, unknown> {
 			...GENERATED_REPLY_GUIDANCE,
 			"Every child key and named-slot key must resolve to an element.",
 			"Use repeat for state-backed arrays and keep on, visible, repeat, and slots beside props rather than inside it.",
-			"Call ui.validate_layout({ layoutSpec }) before ui.create_view({ layoutSpec, data, ... }).",
+			"Call ui.validate_layout({ layoutSpec, data }) before ui.create_view({ layoutSpec, data, ... }).",
 		],
 	};
 }
@@ -323,6 +342,11 @@ function normalizeUiMcpAppInput(input: unknown): UiMcpAppInput {
 	const title = optionalString(record.title);
 	const summary = optionalString(record.summary);
 	const html = typeof record.html === "string" ? record.html.trim() : "";
+	if (
+		record.interactive !== undefined &&
+		typeof record.interactive !== "boolean"
+	)
+		throw new Error("ui.create_mcp_app interactive must be a boolean.");
 	if (!title) throw new Error("ui.create_mcp_app requires a title.");
 	if (!summary) {
 		throw new Error(
@@ -347,6 +371,7 @@ function normalizeUiMcpAppInput(input: unknown): UiMcpAppInput {
 		appSlug: optionalString(record.appSlug),
 		...(data ? { data } : {}),
 		html,
+		interactive: record.interactive === true,
 		logoUrl: optionalString(record.logoUrl),
 		summary,
 		title,
@@ -358,15 +383,22 @@ function createCodeModeMcpApp(
 	input: UiMcpAppInput,
 ): Record<string, unknown> {
 	const app = normalizeUiViewApp(serverCtx, input);
-	const resourceUri = `ui://widgets/mcp-app/${app.slug}/r/generated-app.html`;
+	const route = input.interactive
+		? INTERACTIVE_PREVIEW_LAYOUT_ID
+		: "generated-app";
+	const resourceUri = `ui://widgets/mcp-app/${app.slug}/r/${route}.html`;
 	return {
 		...input.data,
 		title: input.title,
 		summary: input.summary,
-		generatedMcpApp: {
-			html: input.html,
-			renderMode: "sandboxed-html-css",
-		},
+		...(input.interactive
+			? { generatedInteractivePreview: { html: input.html } }
+			: {
+					generatedMcpApp: {
+						html: input.html,
+						renderMode: "sandboxed-html-css",
+					},
+				}),
 		app,
 		_meta: codeModeViewResultMeta(app, resourceUri),
 	};

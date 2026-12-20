@@ -18,6 +18,7 @@
  */
 
 import { env } from 'cloudflare:workers';
+import { INTERACTIVE_PREVIEW_LAYOUT_ID } from "@tedix/api-contract/utils/generated-reply-guidance";
 import AppThemeLayout from "../../../layouts/AppThemeLayout.astro";
 import { getAppDataFromRequest, isValidAppSlug } from "../../../lib/app-theme";
 import {
@@ -71,7 +72,8 @@ const placeholderSpec = {
 // Serialize spec for embedding in page (read by TedixRenderer on client).
 // Escape `<` so generated strings cannot terminate the JSON script tag.
 const embeddedSpec = spec ? escapeJsonForHtml(spec) : null;
-const generatedMcpApp = layoutId === "generated-app";
+const interactivePreview = layoutId === INTERACTIVE_PREVIEW_LAYOUT_ID;
+const generatedMcpApp = layoutId === "generated-app" || interactivePreview;
 ---
 
 <AppThemeLayout appData={appData} title={`${layoutId ?? "Widget"} | ${appData?.name ?? appSlug}`}>
@@ -87,7 +89,7 @@ const generatedMcpApp = layoutId === "generated-app";
 	{layoutId === "sidebar-app" ? (
 		<SidebarApp client:only="react" />
 	) : generatedMcpApp ? (
-		<GeneratedMcpAppRenderer client:only="react" />
+		<GeneratedMcpAppRenderer interactive={interactivePreview} client:only="react" />
 	) : (
 		<main class="p-4">
 			<TedixRenderer

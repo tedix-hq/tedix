@@ -334,6 +334,7 @@
         "@tedix/deploy-values": "workspace:*",
         "@tedix/widget-ui": "workspace:*",
         "astro": "^7.5.0",
+        "dompurify": "catalog:",
         "react": "catalog:",
         "react-dom": "catalog:",
         "recharts": "^3.11.3",
@@ -630,7 +631,6 @@
       "dependencies": {
         "@earendil-works/pi-ai": "catalog:",
         "@earendil-works/pi-schema": "catalog:",
-        "@json-render/core": "catalog:",
         "@tedix/agent-governance": "workspace:*",
         "@tedix/api-contract": "workspace:*",
         "@tedix/chat-transport": "workspace:*",
@@ -703,6 +703,7 @@
       "name": "@tedix/api-contract",
       "version": "0.0.2",
       "dependencies": {
+        "@json-render/core": "catalog:",
         "@orpc/contract": "catalog:",
         "@orpc/openapi": "catalog:",
         "@tedix/context-core": "workspace:*",

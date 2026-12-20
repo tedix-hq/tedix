@@ -40,6 +40,7 @@
 		"@tedix/deploy-values": "workspace:*",
 		"@tedix/widget-ui": "workspace:*",
 		"astro": "^7.5.0",
+		"dompurify": "catalog:",
 		"react": "catalog:",
 		"react-dom": "catalog:",
 		"recharts": "^3.11.3",

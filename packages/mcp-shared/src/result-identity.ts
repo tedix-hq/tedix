@@ -7,6 +7,7 @@ const RESULT_IDENTITY_MAX_OBJECTS = 64;
 const RESULT_IDENTITY_MAX_STRING_CHARS = 256;
 const UI_RESULT_PROJECTION_BYTE_CAP = 24_000;
 const UI_RESULT_PROJECTION_DEPTH_CAP = 8;
+const UI_LAYOUT_SPEC_DEPTH_CAP = 24;
 const UI_RESULT_PROJECTION_COLLECTION_CAP = 100;
 const UI_RESULT_PROJECTION_STRING_CAP = 4_096;
 const MCP_APP_RESOURCE_URI =
@@ -183,8 +184,12 @@ export function structuredResultIdentity(
 	return project(structured as Record<string, unknown>, 0);
 }
 
-function sanitizeUiProjection(value: unknown, depth = 0): unknown {
-	if (depth > UI_RESULT_PROJECTION_DEPTH_CAP) return undefined;
+function sanitizeUiProjection(
+	value: unknown,
+	depth = 0,
+	depthCap = UI_RESULT_PROJECTION_DEPTH_CAP,
+): unknown {
+	if (depth > depthCap) return undefined;
 	if (
 		value === null ||
 		typeof value === "boolean" ||
@@ -198,7 +203,7 @@ function sanitizeUiProjection(value: unknown, depth = 0): unknown {
 	if (Array.isArray(value)) {
 		return value
 			.slice(0, UI_RESULT_PROJECTION_COLLECTION_CAP)
-			.map((entry) => sanitizeUiProjection(entry, depth + 1))
+			.map((entry) => sanitizeUiProjection(entry, depth + 1, depthCap))
 			.filter((entry) => entry !== undefined);
 	}
 	if (!value || typeof value !== "object") return undefined;
@@ -214,7 +219,11 @@ function sanitizeUiProjection(value: unknown, depth = 0): unknown {
 		) {
 			continue;
 		}
-		const sanitized = sanitizeUiProjection(child, depth + 1);
+		// Nested layout expressions are executable renderer data. The shallow
+		// payload limit can silently erase their operands without rejecting the spec.
+		const childDepthCap =
+			depth === 0 && key === "layoutSpec" ? UI_LAYOUT_SPEC_DEPTH_CAP : depthCap;
+		const sanitized = sanitizeUiProjection(child, depth + 1, childDepthCap);
 		if (sanitized !== undefined) projected[key] = sanitized;
 	}
 	return projected;

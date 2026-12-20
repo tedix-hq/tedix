@@ -160,13 +160,13 @@ describe("workspace views", () => {
 
 	test.each([
 		[{}, 'Root element "a" not found'],
-		[{ a: { type: "UnknownWidget", props: {} } }, "json-render catalog"],
+		[{ a: { type: "UnknownWidget", props: {} } }, "elements\\.a\\.type"],
 		[{ a: { type: "Text", props: { visible: "yes" } } }, 'invalid "visible"'],
-		[{ a: { type: "Text", props: {}, children: {} } }, 'children of "a"'],
 		[
-			{ a: { type: "Stack", props: {}, children: ["a"] } },
-			"circular reference",
+			{ a: { type: "Text", props: {}, children: {} } },
+			"elements\\.a\\.children",
 		],
+		[{ a: { type: "Stack", props: {}, children: ["a"] } }, "cycle"],
 	])("refuses broken caller layouts: %s", (elements, reason) => {
 		expect(() =>
 			buildView(
@@ -209,6 +209,50 @@ describe("workspace views", () => {
 				"acme-unified",
 			).resourceUri,
 		).toBe("ui://widgets/mcp-app/acme-unified/r/view-generated-app.html");
+	});
+
+	test("opts into an interactive payload without changing the historical route", () => {
+		const html = '<label>Include spare <input type="checkbox"></label>';
+		const { resourceUri, toolResult } = buildView(
+			{
+				title: "Synthetic packing",
+				summary: "12 items",
+				html,
+				interactive: true,
+			},
+			"v",
+			"acme-unified",
+		);
+		expect(resourceUri).toEndWith("/r/interactive--preview.html");
+		expect(toolResult.generatedInteractivePreview).toEqual({ html });
+		expect(toolResult.generatedMcpApp).toBeUndefined();
+		expect(
+			buildView({ title: "Interactive preview", data: {} }, "v", "acme-unified")
+				.resourceUri,
+		).toEndWith("/r/interactive-preview.html");
+	});
+
+	test("repairs dangling named slots and rejects a cycle through a slot", () => {
+		const show = (elements: Record<string, unknown>) =>
+			buildView(
+				{
+					title: "Synthetic report",
+					data: {},
+					layoutSpec: { root: "panel", elements },
+				},
+				"v",
+				"acme-unified",
+			);
+		expect(() =>
+			show({
+				panel: { type: "Section", props: {}, slots: { header: ["panel"] } },
+			}),
+		).toThrow("cycle");
+		expect(
+			show({
+				panel: { type: "Section", props: {}, slots: { header: ["missing"] } },
+			}).toolResult.layoutSpec,
+		).toMatchObject({ elements: { panel: { slots: { header: [] } } } });
 	});
 
 	test("pictures an app step returns are shown, JPEG as well as PNG", async () => {

@@ -15,6 +15,13 @@
 
 @import "@tedix/widget-ui/globals.css";
 
+/* Catalog controls are rendered by the dependency, outside Tailwind's app scan. */
+@source "../../node_modules/@json-render/shadcn/dist/index.mjs";
+
+[data-slot="switch"][data-state="unchecked"] {
+	border-color: var(--muted-foreground);
+}
+
 /* Tedix brand fonts — loaded via Astro Fonts API in AppThemeLayout.
    Overrides the OpenAI system stack from widget-ui for the widget app only. */
 :root {

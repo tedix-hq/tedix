@@ -285,7 +285,12 @@ export function ChatMarkdown({
 							/>
 						) : null,
 					table: ({ children }) => (
-						<Table containerClassName="chat-markdown-table">{children}</Table>
+						<Table
+							containerClassName="chat-markdown-table"
+							scrollLabel="Reply table"
+						>
+							{children}
+						</Table>
 					),
 					thead: ({ children }) => <TableHeader>{children}</TableHeader>,
 					tbody: ({ children }) => <TableBody>{children}</TableBody>,
@@ -293,7 +298,12 @@ export function ChatMarkdown({
 					// Body cells wrap, so a column of prose does not stretch the table;
 					// the container still scrolls sideways when the columns cannot fit.
 					th: ({ children, style }) => (
-						<TableHead style={style}>{children}</TableHead>
+						<TableHead
+							style={style}
+							className="h-auto py-2 whitespace-normal align-top"
+						>
+							{children}
+						</TableHead>
 					),
 					td: ({ children, style }) => (
 						<TableCell style={style} className="whitespace-normal align-top">

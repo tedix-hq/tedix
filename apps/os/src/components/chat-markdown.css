@@ -131,6 +131,10 @@
 		overflow-wrap: normal;
 	}
 
+	.chat-markdown-table td {
+		font-variant-numeric: tabular-nums;
+	}
+
 	/*
 	 * Code: one hairline frame, a small header with the language and copy,
 	 * and a body that scrolls sideways rather than wrapping.

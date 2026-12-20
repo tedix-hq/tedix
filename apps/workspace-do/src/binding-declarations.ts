@@ -143,10 +143,12 @@ interface Memory {
  * For a custom diagram that these components cannot express, pass html instead of
  * layoutSpec and include a meaningful summary. Use self-contained HTML/CSS or inline
  * SVG, with accessible labels and host colors like var(--foreground) and var(--card).
- * The sandbox cannot run scripts, submit forms or load remote assets.
+ * Set interactive: true for a local HTML/CSS preview with labeled checkboxes or
+ * radios, CSS :checked, and an optional form reset button. The sandbox cannot
+ * run scripts, submit forms or load remote assets.
  */
 interface Views {
-  show(input: { title: string; summary?: string; data: Record<string, unknown> | Array<Record<string, unknown>>; layoutSpec?: Record<string, unknown> } | { title: string; summary: string; html: string; data?: Record<string, unknown> | Array<Record<string, unknown>> }): Promise<{ viewId: string; shown: true }>;
+  show(input: { title: string; summary?: string; data: Record<string, unknown> | Array<Record<string, unknown>>; layoutSpec?: Record<string, unknown> } | { title: string; summary: string; html: string; interactive?: boolean; data?: Record<string, unknown> | Array<Record<string, unknown>> }): Promise<{ viewId: string; shown: true }>;
 }`.trim(),
 	sheets: SHEETS_DECLARATION,
 	presentations: PRESENTATION_BINDING_DECLARATION,

@@ -6,8 +6,8 @@
  * already uses; nothing here runs code or writes workspace data.
  */
 
-import { autoFixSpec, validateSpec, type Spec } from "@json-render/core";
-import { LAYOUT_CATALOG_COMPONENTS } from "@tedix/api-contract/generated/layout-catalog-prompt";
+import { INTERACTIVE_PREVIEW_LAYOUT_ID } from "@tedix/api-contract/utils/generated-reply-guidance";
+import { normalizeGeneratedReplySpec } from "@tedix/api-contract/utils/generated-reply-spec";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 
 export const MAX_VIEWS_PER_TURN = 3;
@@ -173,104 +173,6 @@ export function defaultLayoutSpec(
 	};
 }
 
-const layoutComponents = new Set<string>(LAYOUT_CATALOG_COMPONENTS);
-
-function isElementKeys(value: unknown): value is string[] {
-	return Array.isArray(value) && value.every((key) => typeof key === "string");
-}
-
-function checkLayoutCycles(layout: Spec): void {
-	const visiting = new Set<string>();
-	const visited = new Set<string>();
-	function visit(key: string) {
-		const element = layout.elements[key];
-		if (!element || visited.has(key)) return;
-		if (visiting.has(key))
-			throw new Error(
-				`Invalid layoutSpec: element "${key}" has a circular reference`,
-			);
-
-		visiting.add(key);
-		element.children?.forEach(visit);
-		for (const children of Object.values(element.slots ?? {}))
-			children.forEach(visit);
-		visiting.delete(key);
-		visited.add(key);
-	}
-	visit(layout.root);
-}
-
-function usableLayoutSpec(spec: unknown): Record<string, unknown> {
-	if (
-		!isRecord(spec) ||
-		typeof spec.root !== "string" ||
-		!isRecord(spec.elements)
-	)
-		throw new Error(
-			"layoutSpec must be { root, elements }; omit it for a default table or facts view",
-		);
-
-	// The shared validator assumes typed elements. Check the input shape before
-	// it walks references or moves misplaced element fields out of props.
-	for (const [key, element] of Object.entries(spec.elements)) {
-		if (!isRecord(element) || !isRecord(element.props))
-			throw new Error(
-				`Invalid layoutSpec: element "${key}" needs a props object`,
-			);
-		if (typeof element.type !== "string" || !layoutComponents.has(element.type))
-			throw new Error(
-				`Invalid layoutSpec: element "${key}" has an unknown component type; use a type from the json-render catalog`,
-			);
-		if (element.children !== undefined && !isElementKeys(element.children))
-			throw new Error(
-				`Invalid layoutSpec: children of "${key}" must be an array of element keys`,
-			);
-		if (
-			element.slots !== undefined &&
-			(!isRecord(element.slots) ||
-				!Object.values(element.slots).every(isElementKeys))
-		)
-			throw new Error(
-				`Invalid layoutSpec: slots of "${key}" must map to arrays of element keys`,
-			);
-		for (const repeat of [element.repeat, element.props.repeat]) {
-			if (repeat === undefined) continue;
-			if (
-				!isRecord(repeat) ||
-				(typeof repeat.statePath !== "string" &&
-					(!isRecord(repeat.statePath) ||
-						typeof repeat.statePath.$item !== "string"))
-			)
-				throw new Error(
-					`Invalid layoutSpec: repeat on "${key}" needs a statePath`,
-				);
-		}
-	}
-
-	// Lookups in json-render should only see declared element keys.
-	const layout = {
-		...spec,
-		elements: Object.assign(Object.create(null), spec.elements),
-	} as Spec;
-	checkLayoutCycles(layout);
-	const initial = validateSpec(layout);
-	if (initial.valid) return spec;
-
-	const { spec: repaired } = autoFixSpec(layout);
-	const fixed = {
-		...spec,
-		elements: { ...layout.elements, ...repaired.elements },
-	};
-	const recheck = validateSpec({
-		...repaired,
-		elements: Object.assign(Object.create(null), fixed.elements),
-	});
-	if (recheck.valid) return fixed;
-
-	const issues = recheck.issues.slice(0, 8).map((issue) => issue.message);
-	throw new Error(`Invalid layoutSpec: ${issues.join("; ")}`);
-}
-
 /**
  * Validate the model's input and shape the result the chat frame renders.
  * `appSlug` is the workspace organization's own gateway app: the MCP host
@@ -307,10 +209,18 @@ export function buildView(
 		);
 	const {
 		generatedMcpApp: _generatedMcpApp,
+		generatedInteractivePreview: _generatedInteractivePreview,
 		layoutSpec: _layoutSpec,
 		...viewData
 	} = data;
 	const html = typeof input.html === "string" ? input.html.trim() : "";
+	if (
+		input.interactive !== undefined &&
+		(typeof input.interactive !== "boolean" || !html)
+	)
+		throw new Error(
+			"views.show interactive must be a boolean and requires HTML",
+		);
 	if (
 		input.html !== undefined &&
 		(!html || !summary || input.layoutSpec !== undefined)
@@ -318,10 +228,23 @@ export function buildView(
 		throw new Error(
 			"Custom views need non-empty html and a plain-text summary; omit layoutSpec",
 		);
+	const validation = html
+		? undefined
+		: normalizeGeneratedReplySpec(
+				input.layoutSpec === undefined
+					? defaultLayoutSpec(title, summary, viewData)
+					: input.layoutSpec,
+				viewData,
+			);
+	if (validation && !validation.valid)
+		throw new Error(`Invalid layoutSpec: ${validation.issues.join("; ")}`);
+	const interactive = input.interactive === true;
 	const layoutId = slug(title);
 	const route = html
-		? "generated-app"
-		: layoutId === "generated-app" || layoutId === "sidebar-app"
+		? interactive
+			? INTERACTIVE_PREVIEW_LAYOUT_ID
+			: "generated-app"
+		: ["generated-app", "sidebar-app"].includes(layoutId)
 			? `view-${layoutId}`
 			: layoutId;
 	const toolResult = {
@@ -329,13 +252,10 @@ export function buildView(
 		title,
 		...(summary ? { summary } : {}),
 		...(html
-			? { generatedMcpApp: { html, renderMode: "sandboxed-html-css" } }
-			: {
-					layoutSpec:
-						input.layoutSpec === undefined
-							? defaultLayoutSpec(title, summary, viewData)
-							: usableLayoutSpec(input.layoutSpec),
-				}),
+			? interactive
+				? { generatedInteractivePreview: { html } }
+				: { generatedMcpApp: { html, renderMode: "sandboxed-html-css" } }
+			: { layoutSpec: validation?.layoutSpec }),
 	};
 	const bytes = new TextEncoder().encode(JSON.stringify(toolResult)).length;
 	if (bytes > MAX_VIEW_BYTES)

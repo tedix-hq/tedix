@@ -20,4 +20,37 @@ describe("structuredResultIdentity", () => {
 			}),
 		).toBeNull();
 	});
+
+	it("preserves conditional operands in a persisted catalog calculation", () => {
+		const layoutSpec = {
+			root: "total",
+			elements: {
+				total: {
+					type: "Text",
+					props: {
+						text: {
+							$format: "number",
+							value: {
+								$math: "add",
+								a: { $state: "/actual" },
+								b: {
+									$cond: { $state: "/includeSpare" },
+									$then: { $state: "/spare" },
+									$else: 0,
+								},
+							},
+						},
+					},
+				},
+			},
+		};
+		expect(
+			structuredUiResultProjection({
+				layoutSpec,
+				_meta: {
+					ui: { resourceUri: "ui://widgets/mcp-app/acme/r/packing.html" },
+				},
+			})?.layoutSpec,
+		).toEqual(layoutSpec);
+	});
 });
