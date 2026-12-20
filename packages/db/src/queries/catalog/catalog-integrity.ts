@@ -8,7 +8,7 @@ import {
 } from "./catalog-integrity-snapshot";
 import { backfillCatalogToolProvenance } from "./catalog-provenance-backfill";
 import { catalogTables } from "./catalog-tables";
-import { catalogToolSourcePolicy } from "./catalog-tool-sync";
+import { catalogToolSourcePolicy } from "./catalog-tool-schema-policy";
 import { catalogNow } from "./clock";
 import {
 	extractVendorDomain,

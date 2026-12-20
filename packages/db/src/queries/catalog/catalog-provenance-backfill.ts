@@ -4,7 +4,7 @@ import type { BatchItem } from "drizzle-orm/batch";
 import { batchNonEmpty, chunkForBoundParams } from "../../utils/batch";
 import { prefixedColumns } from "../../utils/select";
 import { catalogTables } from "./catalog-tables";
-import { fallbackCatalogSchemaSource } from "./catalog-tool-sync";
+import { fallbackCatalogSchemaSource } from "./catalog-tool-schema-policy";
 import {
 	catalogMcpToolSourceHash,
 	catalogMcpToolSourceRef,

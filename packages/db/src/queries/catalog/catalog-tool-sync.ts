@@ -9,21 +9,20 @@ import type {
 import { and, count, eq, isNull, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { anyIds, booleanValue, jsonRead } from "../../core-store/dialect";
-import type {
-	CatalogToolSource,
-	ConnectorType,
-	HealthStatus,
-} from "../../schema/catalog";
+import type { CatalogToolSource } from "../../schema/catalog";
 import type { CatalogMcpTool } from "../../schema/catalog-mcp";
 import { batchNonEmpty } from "../../utils/batch";
 import { catalogTables } from "./catalog-tables";
+import {
+	catalogToolSourcePolicy as getSchemaPolicy,
+	fallbackCatalogSchemaSource as getFallbackSchemaSource,
+} from "./catalog-tool-schema-policy";
 import {
 	catalogMcpToolSourceHash,
 	catalogMcpToolSourceRef,
 	jsonEqual,
 } from "./mcp-tool-source";
 import type { DbClient as Database } from "../../client";
-import { isTedixCatalogToolSource } from "./tool-source-policy";
 import {
 	normalizeMcpInputSchema,
 	normalizeMcpOutputSchema,
@@ -33,6 +32,19 @@ import {
 	withUpstreamAnnotationsMeta,
 } from "./tool-metadata";
 import type { ToolDriftReportItem } from "./drift-reports";
+
+// Keep the existing catalog-tool-sync entry points for callers of this subpath.
+export function catalogToolSourcePolicy(
+	app: Parameters<typeof getSchemaPolicy>[0],
+) {
+	return getSchemaPolicy(app);
+}
+
+export function fallbackCatalogSchemaSource(
+	toolSource: CatalogToolSource,
+): ToolSchemaSource {
+	return getFallbackSchemaSource(toolSource);
+}
 
 interface CatalogMcpToolSyncInput {
 	name: string;
@@ -384,54 +396,4 @@ export async function syncCatalogMcpTools(
 		.where(eq(appCatalog.id, catalogAppId));
 
 	return { added, updated, removed, drifts };
-}
-
-export function fallbackCatalogSchemaSource(
-	toolSource: CatalogToolSource,
-): ToolSchemaSource {
-	if (toolSource === "openapi" || toolSource === "google-discovery") {
-		return toolSource;
-	}
-	return "mcp";
-}
-
-function isKnownUnavailableUpstreamSnapshot(
-	toolSource: CatalogToolSource,
-	healthStatus: HealthStatus | null,
-): boolean {
-	return (
-		toolSource === "upstream_mcp" &&
-		(healthStatus === "requires_auth" ||
-			healthStatus === "blocked" ||
-			healthStatus === "unsupported" ||
-			healthStatus === "unhealthy")
-	);
-}
-
-type CatalogToolSourcePolicy = {
-	requiresBaseApp: boolean;
-	requiresMcpEndpoint: boolean;
-	emptySnapshotIsIntegrityIssue: boolean;
-	generatedSnapshotRequiresMetadata: boolean;
-};
-
-export function catalogToolSourcePolicy(app: {
-	toolSource: CatalogToolSource;
-	healthStatus: HealthStatus | null;
-	connectorType: ConnectorType;
-	mcpToolCount: number | null;
-}): CatalogToolSourcePolicy {
-	const generated = isTedixCatalogToolSource(app.toolSource);
-	const listingOnly =
-		app.connectorType === "FIRST_PARTY_ECOSYSTEM" ||
-		(app.connectorType !== "MCP" && (app.mcpToolCount ?? 0) === 0);
-	return {
-		requiresBaseApp: generated && !listingOnly,
-		requiresMcpEndpoint: app.toolSource === "upstream_mcp" && !listingOnly,
-		emptySnapshotIsIntegrityIssue:
-			!listingOnly &&
-			(generated ||
-				!isKnownUnavailableUpstreamSnapshot(app.toolSource, app.healthStatus)),
-		generatedSnapshotRequiresMetadata: generated && !listingOnly,
-	};
 }
