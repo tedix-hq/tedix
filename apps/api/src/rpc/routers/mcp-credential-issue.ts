@@ -11,30 +11,13 @@ import {
 	resolveFederatedWorkloadScopes,
 	verifyExternalAgentWorkloadGrant,
 } from "@tedix/auth/workload-identity";
-import {
-	recordExternalAgentMcpCredential,
-	resolveAuthorizedExternalAgentMcpSession,
-} from "@tedix/db/queries/external-agent-identity/mcp-credentials";
-import {
-	consumeExternalAgentExchangeBudget,
-	resolveActiveExternalAgentSession,
-} from "@tedix/db/queries/external-agent-identity/sessions";
-import {
-	type BaseContext,
-	createError,
-	createUnavailableError,
-	ErrorCodes,
-} from "../orpc";
+import { recordExternalAgentMcpCredential } from "@tedix/db/queries/external-agent-identity/mcp-credentials";
+import { resolveActiveExternalAgentSession } from "@tedix/db/queries/external-agent-identity/sessions";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { requireAihEnv } from "./descope-aih-env";
 import { resolveExternalAgentIssuancePath } from "../../services/external-agent-token-exchange-canary";
-import {
-	exchangeToken,
-	verifyExchangedToken,
-} from "@tedix/auth/token-exchange";
-import { parseTedixMcpAudience } from "@tedix/auth/aih-audiences";
+import { exchangeToken } from "@tedix/auth/token-exchange";
 import { EXTERNAL_AGENT_SESSION_BEARER_HEADER } from "@tedix/api-contract/contracts/external-agent-credential-schemas";
-import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
-import type { MachineConnectionDO } from "../../services/machine-connection-do";
 import {
 	authOs as authed,
 	workloadAllowedScopes,
@@ -47,6 +30,10 @@ import {
 	measureMcpIssuancePhase,
 	resolveIssuedMcpLifetime,
 } from "./leased-provider-mcp-credential";
+import {
+	consumeExchangeBudget,
+	resolveSessionBearerRetarget,
+} from "./mcp-credential-issue-gates";
 
 export const issueMcpCredential = authed.issueMcpCredential.handler(
 	async ({ input, context }) => {
@@ -81,70 +68,28 @@ export const issueMcpCredential = authed.issueMcpCredential.handler(
 		const sessionBearer = context.headers.get(
 			EXTERNAL_AGENT_SESSION_BEARER_HEADER,
 		);
-		if (context.authType === "service-binding" && sessionBearer)
-			return issueMcpCredentialFromSessionBearer(input, context, sessionBearer);
+		if (context.authType === "service-binding" && sessionBearer) {
+			// An audience change keeps the bearer's subject and actor and never
+			// outlives the presented bearer.
+			const { organizationId, notAfter } = await resolveSessionBearerRetarget(
+				input,
+				context,
+				sessionBearer,
+			);
+			return issueMcpCredentialForOrganization(
+				input,
+				context,
+				organizationId,
+				undefined,
+				{ notAfter },
+			);
+		}
 		throw createError(
 			ErrorCodes.UNAUTHORIZED,
 			"A workload grant from the session exchange is required",
 		);
 	},
 );
-
-/**
- * Exchange a valid session bearer for one bound to another Tedix MCP
- * resource. The presented bearer must still verify for its own audience and
- * its credential row must be live; the new bearer keeps the same subject and
- * actor, narrows scopes and never outlives the presented one.
- */
-async function issueMcpCredentialFromSessionBearer(
-	input: Parameters<typeof issueMcpCredentialForOrganization>[0],
-	context: BaseContext,
-	bearer: string,
-) {
-	const audience = decodeTokenUnsafe(bearer)?.aud;
-	let claims: Awaited<ReturnType<typeof verifyExchangedToken>>;
-	try {
-		if (typeof audience !== "string" || !parseTedixMcpAudience(audience))
-			throw new Error("Invalid audience");
-		claims = await verifyExchangedToken(bearer, {
-			secret: context.env.PLATFORM_SERVICE_TOKEN,
-			audience,
-		});
-	} catch {
-		throw createError(ErrorCodes.UNAUTHORIZED, "Invalid session bearer");
-	}
-	if (
-		claims.sub !== `external-agent-session:${input.sessionId}` ||
-		claims.act.sub !== `external-agent:${input.principalId}` ||
-		claims.act.act ||
-		(input.organizationId && input.organizationId !== claims.organizationId)
-	)
-		throw createError(
-			ErrorCodes.UNAUTHORIZED,
-			"Session bearer is for another session",
-		);
-	if (!input.scopes.every((scope) => claims.scopes.includes(scope)))
-		throw createError(
-			ErrorCodes.FORBIDDEN,
-			"Requested scopes exceed the session bearer",
-		);
-	const live = await resolveAuthorizedExternalAgentMcpSession(context.db, {
-		organizationId: claims.organizationId,
-		principalId: input.principalId,
-		sessionId: input.sessionId,
-		clientRecordId: `session:${claims.jti}`,
-		now: new Date().toISOString(),
-	});
-	if (!live)
-		throw createError(ErrorCodes.UNAUTHORIZED, "Session bearer is revoked");
-	return issueMcpCredentialForOrganization(
-		input,
-		context,
-		claims.organizationId,
-		undefined,
-		{ notAfter: claims.expiresAt },
-	);
-}
 
 export async function issueMcpCredentialForOrganization(
 	input: {
@@ -354,58 +299,4 @@ export async function issueMcpCredentialForOrganization(
 		expiresIn: exchanged.response.expires_in,
 		mcpServerUrl,
 	};
-}
-
-/**
- * Spend one exchange from this minute's budget. A failed counter call is
- * retried once on a fresh stub, then charged to the shared table directly:
- * that table already holds any minute the counter reserved, so the fallback
- * still fails closed. A store outage becomes a retryable 503, not a 500.
- */
-async function consumeExchangeBudget(
-	context: BaseContext,
-	organizationId: string,
-	principalId: string,
-): Promise<boolean> {
-	const nowMs = Date.now();
-	const namespace = (
-		context.env as {
-			MACHINE_CONNECTIONS?: DurableObjectNamespace<MachineConnectionDO>;
-		}
-	).MACHINE_CONNECTIONS;
-	if (namespace) {
-		const name = `external-agent-exchange:${JSON.stringify([organizationId, principalId])}`;
-		for (let attempt = 1; attempt <= 2; attempt++) {
-			try {
-				return await durableObjectStubByName(
-					namespace,
-					context.env,
-					name,
-				).consumeExternalAgentExchange(
-					organizationId,
-					principalId,
-					Math.floor(nowMs / 60_000),
-				);
-			} catch {
-				console.warn({
-					event: "external_agent_exchange_counter_failed",
-					organizationId,
-					principalId,
-					attempt,
-				});
-			}
-		}
-	}
-	try {
-		return await consumeExternalAgentExchangeBudget(context.db, {
-			organizationId,
-			principalId,
-			nowMs,
-		});
-	} catch {
-		throw createUnavailableError(
-			"external_agent_exchange_budget_unavailable",
-			"The exchange rate limit is temporarily unavailable; retry shortly",
-		);
-	}
 }
