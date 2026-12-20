@@ -14,7 +14,10 @@ import {
 } from "./composer-attachment-bar";
 import {
 	mergeComposerFiles,
+	mergeReturnedAttachments,
+	moveDraftAttachments,
 	readDraftAttachments,
+	toChatAttachmentInputs,
 	useComposerAttachments,
 	writeDraftAttachments,
 } from "./composer-attachments";
@@ -25,10 +28,9 @@ import {
 } from "./composer-input";
 import {
 	ComposerToolbar,
-	WORKSPACE_AGENT,
+	resolveComposerAnswerer,
 	useComposerRecipients,
 } from "./composer-toolbar";
-import { mentionedPeople } from "@/lib/workspace-chat-notify";
 import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
 import type { StartWorkspaceRun } from "@tedix/api-contract/schemas/workspace-work-chat";
 import { useWorkspaceChatFocus } from "@/lib/workspace-chat-focus";
@@ -137,8 +139,7 @@ export function Composer({
 		pinnedTediId,
 		disabledReason,
 	});
-	const { recipients, pickedTediId, pickedTedi, setPickedTediId } =
-		recipientPicker;
+	const { setPickedTediId } = recipientPicker;
 	const setDraft = (next: string | ((text: string) => string)) =>
 		setDraftText((text) => {
 			const value = typeof next === "function" ? next(text) : next;
@@ -184,10 +185,7 @@ export function Composer({
 			submitted?.conversationId === null &&
 			client?.getConversationId() === draftConversationId
 		) {
-			const previousKey = previous.attachmentKey;
-			const files = readDraftAttachments(previousKey);
-			writeDraftAttachments(previousKey, []);
-			writeDraftAttachments(attachmentKey, files);
+			moveDraftAttachments(previous.attachmentKey, attachmentKey);
 			writeWorkspaceChatDraft(previous.textScope, null, "");
 			setDraftText((text) => {
 				writeWorkspaceChatDraft(textScope, draftConversationId, text);
@@ -237,21 +235,7 @@ export function Composer({
 	const returnedMessages = useReturnedMessages(state.returned, (messages) => {
 		const text = messages.map((message) => message.text).join("\n\n");
 		setDraft((current) => (current.trim() ? `${text}\n\n${current}` : text));
-		setSelected((files) =>
-			mergeComposerFiles([
-				...files,
-				...messages
-					.flatMap((message) => message.attachments ?? [])
-					.filter(
-						(file) => !files.some((item) => item.outputId === file.outputId),
-					)
-					.map(({ outputId, title, chatOnly }) => ({
-						outputId,
-						title,
-						...(chatOnly ? { chatOnly } : {}),
-					})),
-			]),
-		);
+		setSelected((files) => mergeReturnedAttachments(files, messages));
 	});
 	const workingTurnId = activeTurn(state)?.turnId ?? null;
 	const { textarea, canDictate, dictation } = useComposerInputControls({
@@ -265,10 +249,7 @@ export function Composer({
 	const sendSubmission = (submission: Submission) => {
 		const id = onSend(
 			submission.text,
-			submission.files.map(({ outputId, chatOnly }) => ({
-				outputId,
-				...(chatOnly ? { chatOnly } : {}),
-			})),
+			toChatAttachmentInputs(submission.files),
 			submission.answerer,
 			submission.files,
 			submission.focus,
@@ -310,24 +291,13 @@ export function Composer({
 		}
 		if (disabledReason || uploads.busy || (!draft.trim() && !selected.length))
 			return;
-		const mentioned = mentionedPeople(
-			draft,
-			recipients.map(({ id, name }) => [id, name]),
-		);
+		const answerer = resolveComposerAnswerer(draft, recipientPicker);
 		const focus = appSelection.read();
 		const submission: Submission = {
 			text: draft,
 			files: selected,
 			...(focus ? { focus } : {}),
-			answerer:
-				mentioned.length === 1
-					? mentioned[0]
-					: pickedTediId === WORKSPACE_AGENT
-						? WORKSPACE_AGENT
-						: // Nobody picked: the store applies the workspace default.
-							pickedTediId
-							? pickedTedi?.id
-							: undefined,
+			answerer,
 		};
 		// In a new chat the first send also assigns the conversation id.
 		if (submitted) waitingToSend.current.push(submission);

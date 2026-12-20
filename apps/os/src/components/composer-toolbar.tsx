@@ -7,6 +7,7 @@ import { ApprovalModePicker } from "./workspace-chat-approval-mode";
 import type { useComposerDictation } from "@/lib/use-composer-dictation";
 import type { WorkspaceChatClient } from "@/lib/workspace-chat-client";
 import type { WorkspaceChatState } from "@/lib/workspace-chat-state";
+import { mentionedPeople } from "@/lib/workspace-chat-notify";
 import { localWorkersAiRouteLabel } from "@/lib/local-inference";
 import {
 	Collapsible,
@@ -117,6 +118,24 @@ export function useComposerRecipients({
 			? `${tedi.name} (workspace default)`
 			: tedi.name;
 	return { recipients, pickedTediId, pickedTedi, setPickedTediId, tediLabel };
+}
+
+export function resolveComposerAnswerer(
+	draft: string,
+	{
+		recipients,
+		pickedTediId,
+		pickedTedi,
+	}: ReturnType<typeof useComposerRecipients>,
+) {
+	const mentioned = mentionedPeople(
+		draft,
+		recipients.map(({ id, name }) => [id, name]),
+	);
+	if (mentioned.length === 1) return mentioned[0];
+	if (pickedTediId === WORKSPACE_AGENT) return WORKSPACE_AGENT;
+	// Nobody picked: the store applies the workspace default.
+	return pickedTediId ? pickedTedi?.id : undefined;
 }
 
 export function ComposerToolbar({

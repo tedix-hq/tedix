@@ -1,4 +1,6 @@
 import { useState } from "react";
+import type { WorkspaceChatAttachmentInput } from "@tedix/api-contract/schemas/workspace-files";
+import type { ChatQueuedMessage } from "@/lib/workspace-chat-state";
 import {
 	CHAT_FILE_LIMIT,
 	useWorkspaceChatFileDrop,
@@ -50,6 +52,12 @@ export function writeDraftAttachments(
 	}
 }
 
+export function moveDraftAttachments(previousKey: string, nextKey: string) {
+	const files = readDraftAttachments(previousKey);
+	writeDraftAttachments(previousKey, []);
+	writeDraftAttachments(nextKey, files);
+}
+
 export function draftAttachmentKey(
 	workspaceId: string,
 	conversationId: string | null,
@@ -61,6 +69,32 @@ export function mergeComposerFiles(files: WorkspaceChatComposerFile[]) {
 	const byId = new Map<string, WorkspaceChatComposerFile>();
 	for (const file of files) byId.set(file.outputId, file);
 	return [...byId.values()].slice(0, CHAT_FILE_LIMIT);
+}
+
+export function mergeReturnedAttachments(
+	files: WorkspaceChatComposerFile[],
+	messages: readonly ChatQueuedMessage[],
+) {
+	return mergeComposerFiles([
+		...files,
+		...messages
+			.flatMap((message) => message.attachments ?? [])
+			.filter((file) => !files.some((item) => item.outputId === file.outputId))
+			.map(({ outputId, title, chatOnly }) => ({
+				outputId,
+				title,
+				...(chatOnly ? { chatOnly } : {}),
+			})),
+	]);
+}
+
+export function toChatAttachmentInputs(
+	files: WorkspaceChatComposerFile[],
+): WorkspaceChatAttachmentInput[] {
+	return files.map(({ outputId, chatOnly }) => ({
+		outputId,
+		...(chatOnly ? { chatOnly } : {}),
+	}));
 }
 
 export function useComposerAttachments(
