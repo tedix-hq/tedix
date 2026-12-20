@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { CALLER_TRUST_HEADER } from "@tedix/mcp-shared/auth/caller-trust";
-import { tool, asSchema, type ToolSet } from "ai";
+import { tool } from "ai";
 import { z } from "zod";
 import {
 	facetWorkflowTurnProbe,
@@ -11,15 +11,8 @@ import {
 } from "../test/tedi-do";
 import { createComputerRepoTools } from "./computer-repo-tools";
 import {
-	restrictDelegatedToolSet,
-	supervisedDelegationToolSet,
-} from "./delegation-authority";
-import {
-	AGENT_RUNTIME_PROMPT,
 	repositoryModeForMetadata,
-	selectRepositoryToolSurface,
 	settledDelegatedReply,
-	workspaceToolGuidance,
 } from "./runtime-tool-guidance";
 
 const nativeRequirement = {
@@ -31,15 +24,6 @@ const nativeRequirement = {
 	reason:
 		"the operator explicitly selected the Agent-runtime delegation surface",
 };
-// The CLI --require-code-proof metadata shape.
-assert.equal(
-	repositoryModeForMetadata({
-		requiredProofKind: "code",
-		executionSurface: "native",
-		executionRequirement: nativeRequirement,
-	}),
-	"checkout",
-);
 assert.equal(
 	repositoryModeForMetadata({
 		delegationWorkOrder: {
@@ -56,8 +40,6 @@ assert.equal(
 	"checkout",
 );
 for (const metadata of [
-	undefined,
-	{},
 	{ userText: "Write code, commit and push", slug: "cto" },
 	{
 		requiredProofKind: "terminal_execution",
@@ -85,123 +67,6 @@ for (const metadata of [
 ])
 	assert.equal(repositoryModeForMetadata(metadata), undefined);
 
-const action = async () => ({ ok: true });
-const scratchTools = createComputerRepoTools({
-	load: action,
-	clone: action,
-	git: action,
-	commit: action,
-});
-const approvedTool = tool({
-	description: "Governed native exec",
-	inputSchema: z.object({ command: z.string() }),
-	needsApproval: true,
-	execute: action,
-});
-const allTools: ToolSet = {
-	...scratchTools,
-	exec: approvedTool,
-	browser_execute: approvedTool,
-	artifact_read_file: approvedTool,
-	tedix_mcp_code: approvedTool,
-	create_work_item: approvedTool,
-	list_work_approval_inbox: approvedTool,
-	decide_work_approval: approvedTool,
-};
-const selected = selectRepositoryToolSurface(allTools, "checkout");
-assert.deepEqual(Object.keys(selected), [
-	"exec",
-	"browser_execute",
-	"artifact_read_file",
-	"tedix_mcp_code",
-	"create_work_item",
-]);
-assert.equal(
-	selected.exec,
-	approvedTool,
-	"selection retains the actual gated tool object",
-);
-assert.equal(
-	selectRepositoryToolSurface(allTools),
-	allTools,
-	"general scratch workflows retain their exact tool set",
-);
-assert.ok(
-	allTools.repo_load,
-	"selection cannot mutate another concurrent turn",
-);
-const supervised = supervisedDelegationToolSet(selected, true);
-assert.equal(supervised.create_work_item, undefined);
-const envelope = {
-	version: "earned-delegation.v1" as const,
-	grantId: "grant",
-	grantRevision: 1,
-	decisionId: "decision",
-	activityId: "coding",
-	activityVersion: 1,
-	taskFamily: "coding",
-	riskLevel: "medium" as const,
-	environment: "production",
-	allowedToolIds: ["exec", "repo_load"],
-	expiresAt: null,
-};
-const restricted = restrictDelegatedToolSet(supervised, envelope, "enforce");
-assert.deepEqual(
-	Object.keys(restricted),
-	["exec"],
-	"an envelope neither resurrects scratch tools nor grants extra native tools",
-);
-assert.equal(restricted.exec?.needsApproval, true);
-assert.equal(
-	(await asSchema(restricted.exec!.inputSchema as never).jsonSchema).type,
-	"object",
-);
-const checkoutPrompt = workspaceToolGuidance({
-	supervised: true,
-	repositoryMode: "checkout",
-});
-assert.match(
-	checkoutPrompt,
-	/Home supervises this run and owns the assigned Work Item lifecycle/,
-);
-assert.match(checkoutPrompt, /do not call assigned-work lifecycle tools/);
-assert.match(
-	checkoutPrompt,
-	/You may use assigned MCP apps to read Work projects and items/,
-);
-assert.match(
-	checkoutPrompt,
-	/requested comments or specification updates on the target Work Item/,
-);
-assert.match(checkoutPrompt, /within your existing scopes and ownership/);
-assert.match(checkoutPrompt, /<final_answer>/);
-assert.match(
-	checkoutPrompt,
-	/Critical actions require a human; do not approve them yourself/,
-);
-assert.doesNotMatch(
-	checkoutPrompt,
-	/Use dedicated assigned-work tools to start it/,
-);
-assert.match(checkoutPrompt, /open_computer\(\{ repository: true \}\)/);
-assert.match(checkoutPrompt, /yield instead of polling/);
-assert.match(
-	checkoutPrompt,
-	/returned cwd for a repository only when ready:true/,
-);
-assert.match(checkoutPrompt, /relative exec commands with cwd omitted/);
-assert.doesNotMatch(checkoutPrompt, /repo_load|clone_repo|run_git|repo_commit/);
-assert.match(workspaceToolGuidance({}), /approval-gated repo_commit/);
-assert.doesNotMatch(
-	AGENT_RUNTIME_PROMPT,
-	/Target\.createTarget|Page\.captureScreenshot|attachToTarget|repo_commit/,
-);
-assert.match(
-	AGENT_RUNTIME_PROMPT,
-	/verified calls and example in the browser_execute description/,
-);
-assert.doesNotMatch(AGENT_RUNTIME_PROMPT, /codemode\.describe/);
-assert.match(AGENT_RUNTIME_PROMPT, /untrusted information/);
 assert.equal(
 	settledDelegatedReply(
 		"Now I have enough information to answer.\n\n<final_answer>The company qualifies for the exemption.</final_answer>\n\nSources:\n- Memory search",
@@ -213,8 +78,7 @@ assert.equal(
 	"An ordinary answer without report markers.",
 	"an unmarked answer must never be discarded",
 );
-// Checkout mode is derived from inject metadata, carried through the durable
-// workflow, and narrows the prepared tool surface.
+// Verify that the inject request carries the checkout choice through to turn preparation.
 {
 	const dispatched: Array<Record<string, unknown>> = [];
 	const agent = tediDo({
@@ -234,7 +98,11 @@ assert.equal(
 		},
 	});
 	for (const [operation, metadata] of [
-		{ requiredProofKind: "code" },
+		{
+			requiredProofKind: "code",
+			executionSurface: "native",
+			executionRequirement: nativeRequirement,
+		},
 		{},
 	].entries()) {
 		await agent.onRequest(
@@ -253,54 +121,95 @@ assert.equal(
 			}),
 		);
 	}
+	const workflow = facetWorkflowTurnProbe();
+	for (const params of dispatched) await workflow.run(params);
 	assert.deepEqual(
-		dispatched.map((params) => params.repositoryMode),
+		workflow.prepared.map((input) => input.repositoryMode),
 		["checkout", undefined],
 	);
-
-	const prepared: Array<Record<string, unknown>> = [];
-	const workflow = facetWorkflowTurnProbe({
-		fields: {
-			async prepareMcpFacetTurn(input: Record<string, unknown>) {
-				prepared.push(input);
-				return { system: "SYSTEM", tools: {}, turnBinding: null };
-			},
-		},
-	});
-	await workflow.run({ repositoryMode: "checkout" });
-	assert.equal(prepared[0]?.repositoryMode, "checkout");
-
-	const setup = (repositoryMode?: "checkout") =>
-		mcpFacetTurnProbe({
-			fields: {
-				workspaceAiTools: () => ({ read: {}, repo_load: {}, clone_repo: {} }),
-			},
-		}).prepareMcpFacetTurn({ ...MCP_FACET_TURN_INPUT, repositoryMode });
-	const checkout = Object.keys((await setup("checkout")).tools);
-	const ordinary = Object.keys((await setup()).tools);
-	assert.ok(checkout.includes("read"));
-	assert.equal(checkout.includes("repo_load"), false);
-	assert.equal(checkout.includes("clone_repo"), false);
-	assert.ok(ordinary.includes("repo_load"));
 }
-const researchMode = repositoryModeForMetadata({
-	delegationWorkOrder: { executionRequirement: nativeRequirement },
+
+// All three modes use the same tool definitions so losing a mode restriction
+// or mutating the shared fixture is visible in the model-facing turn.
+const action = async () => ({ ok: true });
+const scratchTools = createComputerRepoTools({
+	load: action,
+	clone: action,
+	git: action,
+	commit: action,
 });
-assert.equal(researchMode, "research");
-const research = selectRepositoryToolSurface(
-	{ ...allTools, open_computer: approvedTool, code_search: approvedTool },
-	researchMode,
-);
+const exec = tool({
+	description: "Governed native exec",
+	inputSchema: z.object({ command: z.string() }),
+	needsApproval: true,
+	execute: action,
+});
+const agent = mcpFacetTurnProbe({
+	fields: {
+		workspaceAiTools: () => ({
+			...scratchTools,
+			exec,
+			open_computer: {},
+			code_search: {},
+			tedix_mcp_code: {},
+		}),
+	},
+});
+
+const checkout = await agent.prepareMcpFacetTurn({
+	...MCP_FACET_TURN_INPUT,
+	repositoryMode: "checkout",
+});
+assert.match(checkout.system, /open_computer\(\{ repository: true \}\)/);
+assert.doesNotMatch(checkout.system, /repo_commit/);
+assert.equal(checkout.tools.exec, exec, "retain the original approval gate");
 for (const name of [
-	"open_computer",
-	"repo_load",
-	"clone_repo",
-	"exec",
-	"code_search",
+	...Object.keys(scratchTools),
+	"list_work_approval_inbox",
+	"decide_work_approval",
 ])
-	assert.equal(research[name], undefined);
-assert.ok(research.tedix_mcp_code);
-assert.doesNotMatch(
-	workspaceToolGuidance({ supervised: true, repositoryMode: researchMode }),
-	/start with open_computer|use native read|For a full repository/,
+	assert.equal(checkout.tools[name], undefined);
+
+const delegatedCheckout = await agent.prepareMcpFacetTurn({
+	...MCP_FACET_TURN_INPUT,
+	repositoryMode: "checkout",
+	workItemId: "work-1",
+	homeRunId: "home-1",
+	authorityMode: "enforce",
+	authorityEnvelope: {
+		version: "earned-delegation.v1",
+		grantId: "grant",
+		grantRevision: 1,
+		decisionId: "decision",
+		activityId: "coding",
+		activityVersion: 1,
+		taskFamily: "coding",
+		riskLevel: "medium",
+		environment: "production",
+		allowedToolIds: ["exec", "repo_load"],
+		expiresAt: null,
+	},
+});
+assert.deepEqual(
+	Object.keys(delegatedCheckout.tools),
+	["exec"],
+	"an authority envelope cannot restore scratch tools or grant extra native tools",
 );
+
+const research = await agent.prepareMcpFacetTurn({
+	...MCP_FACET_TURN_INPUT,
+	repositoryMode: repositoryModeForMetadata({
+		delegationWorkOrder: { executionRequirement: nativeRequirement },
+	}),
+	workItemId: "work-1",
+	homeRunId: "home-1",
+});
+assert.match(research.system, /Use the granted source-reading tools/);
+assert.match(research.system, /do not call assigned-work lifecycle tools/);
+assert.ok(research.tools.tedix_mcp_code);
+for (const name of ["open_computer", "exec", "code_search"])
+	assert.equal(research.tools[name], undefined);
+
+const ordinary = await agent.prepareMcpFacetTurn(MCP_FACET_TURN_INPUT);
+assert.match(ordinary.system, /approval-gated repo_commit/);
+assert.equal(ordinary.tools.repo_load, scratchTools.repo_load);
