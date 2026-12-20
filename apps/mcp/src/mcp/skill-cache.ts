@@ -4,9 +4,19 @@ import { setBoundedCacheEntry } from "../lib/bounded-cache";
 import { withStepBudget } from "../lib/step-budget";
 import { createMcpLogger } from "../log";
 import { UPSTREAM_ATTEMPT_TIMEOUT_MS } from "../upstream";
+import {
+	breakerIsOpen,
+	type CachedSkillSummary,
+	projectSkillSummary,
+	recordSkillSummaryBatchFailure,
+	recordSkillSummaryFailure,
+	recordSkillSummarySuccess,
+	SKILL_SUMMARY_CACHE_TTL_MS,
+} from "./skill-summary-helpers";
+
+export { SKILL_INDEX_CACHE_HINT } from "./skill-summary-helpers";
 
 const log = createMcpLogger("mcp.skill_cache");
-const SKILL_SUMMARY_CACHE_TTL_MS = 5 * 60_000;
 const SKILL_SUMMARY_NEGATIVE_CACHE_TTL_MS = 30_000;
 const SKILL_SUMMARY_FETCH_TIMEOUT_MS = 2_500;
 const MAX_SKILL_SUMMARY_CACHE_ENTRIES = 500;
@@ -37,98 +47,6 @@ const MAX_SKILL_SUMMARY_CACHE_ENTRIES = 500;
  * re-asked after one batch — see {@link recordSkillSummaryBatchFailure}.
  */
 export const SKILL_SUMMARY_BATCH_FETCH_TIMEOUT_MS = UPSTREAM_ATTEMPT_TIMEOUT_MS;
-
-/**
- * Skill summaries are optional enrichment — every failure path here already
- * degrades to `[]` and the server builds fine without them. They must therefore
- * never be able to dominate request latency.
- *
- * The per-app negative cache does not bound this on its own, because each
- * distinct app pays the timeout once; fanned out, those waits stack on top of
- * the aggregate rebuild and can exceed the MCP client's negotiation probe.
- *
- * When the upstream is unhealthy the Nth timeout tells us nothing the 1st did
- * not. After BREAKER_THRESHOLD consecutive timeouts the breaker opens and every
- * remaining lookup returns `[]` immediately for BREAKER_COOLDOWN_MS, bounding the
- * whole fan-out to roughly one timeout's worth of latency. Any single success
- * closes it again, so a healthy API is never penalised.
- */
-const BREAKER_THRESHOLD = 3;
-const BREAKER_COOLDOWN_MS = 30_000;
-
-const skillSummaryBreaker = {
-	consecutiveTimeouts: 0,
-	openUntil: 0,
-};
-
-function breakerIsOpen(): boolean {
-	return Date.now() < skillSummaryBreaker.openUntil;
-}
-
-function recordSkillSummaryFailure(): void {
-	skillSummaryBreaker.consecutiveTimeouts += 1;
-	if (skillSummaryBreaker.consecutiveTimeouts >= BREAKER_THRESHOLD) {
-		skillSummaryBreaker.openUntil = Date.now() + BREAKER_COOLDOWN_MS;
-	}
-}
-
-/**
- * A BATCH failure opens the breaker immediately.
- *
- * The breaker's premise is unchanged ("the Nth timeout tells us nothing the 1st
- * did not") — what changed is how many calls a request makes. Pre-batching, one
- * rebuild issued ~40 lookups, so BREAKER_THRESHOLD consecutive failures were
- * reached within a single request and the remaining apps cost nothing. Batched,
- * a request makes exactly one call, so a threshold of 3 would need three whole
- * requests to trip — three requests each paying the full timeout. Since one
- * batch carries what ~40 calls used to, treating its failure as decisive
- * restores the original blast radius instead of widening it.
- */
-function recordSkillSummaryBatchFailure(): void {
-	skillSummaryBreaker.consecutiveTimeouts = BREAKER_THRESHOLD;
-	skillSummaryBreaker.openUntil = Date.now() + BREAKER_COOLDOWN_MS;
-}
-
-function recordSkillSummarySuccess(): void {
-	skillSummaryBreaker.consecutiveTimeouts = 0;
-	skillSummaryBreaker.openUntil = 0;
-}
-
-/**
- * SEP-2549 result-level freshness hint for `resources/read` of skill content:
- * Per-skill `skill://…/SKILL.md` and skill directory template files change on
- * skill mutations and are served through
- * the skill-summary cache below, so the hint mirrors
- * `SKILL_SUMMARY_CACHE_TTL_MS` (5 min). Skills are org/app-scoped D1 rows —
- * a shared cache must not serve skill content across users → `"private"`.
- * Attached to the read result under `MCP_RESULT_CACHE_HINT_META_KEY`
- * (`@tedix/mcp-shared/transport`); the transport strips the marker and emits
- * the fields.
- */
-export const SKILL_INDEX_CACHE_HINT = {
-	ttlMs: SKILL_SUMMARY_CACHE_TTL_MS,
-	cacheScope: "private",
-} as const;
-
-interface CachedSkillSummary {
-	id: string;
-	title: string;
-	slug?: string | null;
-	summary?: string | null;
-	toolIds?: string[] | null;
-}
-
-function projectSkillSummary(
-	skill: CachedSkillSummary & { description?: string | null },
-): CachedSkillSummary {
-	return {
-		id: skill.id,
-		title: skill.title,
-		slug: skill.slug,
-		summary: skill.summary ?? skill.description,
-		toolIds: skill.toolIds,
-	};
-}
 
 // Isolate-local only: a Cache API lookup can stall before the API fallback
 // even starts, so cold misses go straight to the bounded API call.
