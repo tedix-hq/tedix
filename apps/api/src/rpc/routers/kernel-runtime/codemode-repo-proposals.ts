@@ -3,18 +3,14 @@ import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import {
 	CODEMODE_EXECUTE_WRITE_KIND,
 	type CodemodeExecuteWritePayload,
-	parseCodemodeExecuteWritePayload,
 } from "@tedix/api-contract/schemas/codemode-execute-write";
 import { getDurableKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { updateKernelRuntimeRunForOrg } from "@tedix/db/queries/kernel-run-updates";
 import { type KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import {
-	REPO_COMMIT_FINGERPRINT_RE,
 	REPO_COMMIT_WRITE_KIND,
 	type RepoCommitWritePayload,
 	type RepoCommitRevisionExpectation,
-	parseRepoCommitRevisionExpectation,
-	classifyRepoCommitRisk,
 } from "@tedix/api-contract/schemas/repo-commit-write";
 import { nonNullRecord, nowIso, offsetIso } from "../kernel/runtime-shared";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
@@ -30,6 +26,10 @@ import {
 	readOrgGovernancePolicy,
 	readSessionWriteAllowlist,
 } from "./governance-policy";
+import {
+	validateCodemodeApprovalReplay,
+	validateRepoCommitProposal,
+} from "./proposal-validation";
 
 export async function proposeCodemodeExecuteImpl(
 	context: BaseContext,
@@ -114,29 +114,7 @@ export async function proposeCodemodeExecuteImpl(
 		approvalRequestId,
 	);
 	if (existingApproval) {
-		const existingPayload = parseCodemodeExecuteWritePayload(
-			existingApproval.payload,
-		);
-		if (
-			existingApproval.tediId !== input.tediId ||
-			existingApproval.orgId !== input.orgId ||
-			existingPayload?.executionId !== input.executionId ||
-			existingPayload?.codeHash !== input.codeHash
-		) {
-			throw createError(
-				ErrorCodes.CONFLICT,
-				"Approval request id is already bound to another durable execution",
-			);
-		}
-		if (
-			existingApproval.status !== "pending" &&
-			existingApproval.status !== "approved"
-		) {
-			throw createError(
-				ErrorCodes.CONFLICT,
-				`Durable execution approval is already "${existingApproval.status}"`,
-			);
-		}
+		validateCodemodeApprovalReplay(existingApproval, input);
 	}
 	const createdAt = existingApproval?.createdAt ?? nowIso();
 	const ttlHours = resolveApprovalTtlHours(policy);
@@ -225,15 +203,6 @@ export async function proposeCodemodeExecuteImpl(
  * IGNORED; it is recomputed server-side from baseRef+branch as defense-in-depth.
  * MCP executor is NEVER called here.
  */
-
-/**
- * Core logic for the proposeRepoCommit proc — exported for unit-testing without
- * the oRPC middleware stack (mirrors the settleHomeToolWriteApproval pattern).
- *
- * Security: NEVER accepts file contents or PATs. riskTier from the caller is
- * IGNORED; it is recomputed server-side from baseRef+branch as defense-in-depth.
- * MCP executor is NEVER called here.
- */
 export async function proposeRepoCommitImpl(
 	context: BaseContext,
 	input: {
@@ -271,45 +240,8 @@ export async function proposeRepoCommitImpl(
 	autoResolved: boolean;
 	decisionReason: string;
 }> {
-	const recomputedRisk = classifyRepoCommitRisk({
-		baseRef: input.baseRef,
-		branch: input.branch,
-	});
-	if (recomputedRisk !== input.riskTier) {
-		console.warn("[kernelRuntime] proposeRepoCommit: riskTier mismatch", {
-			callerRisk: input.riskTier,
-			serverRisk: recomputedRisk,
-			owner: input.owner,
-			repo: input.repo,
-			branch: input.branch,
-			baseRef: input.baseRef,
-		});
-	}
-	const riskTier = recomputedRisk;
-	const revisionExpectation = parseRepoCommitRevisionExpectation(
-		input.revisionExpectation,
-	);
-	if (!revisionExpectation?.exactTreeValidation)
-		throw createError(
-			ErrorCodes.BAD_REQUEST,
-			"A successful exact resulting-tree check is required before proposing publication",
-		);
-	// Shape-check at the trust boundary, then store verbatim. A malformed value
-	// is dropped rather than persisted, because a payload carrying a non-hex
-	// fingerprint fails parseRepoCommitWritePayload outright and would make the
-	// approval unreadable — i.e. would strand the commit instead of binding it.
-	const changeFingerprint =
-		typeof input.changeFingerprint === "string" &&
-		REPO_COMMIT_FINGERPRINT_RE.test(input.changeFingerprint)
-			? input.changeFingerprint
-			: null;
-	if (input.changeFingerprint != null && changeFingerprint === null) {
-		console.warn("[kernelRuntime] proposeRepoCommit: malformed fingerprint", {
-			owner: input.owner,
-			repo: input.repo,
-			executionLedgerId: input.executionLedgerId,
-		});
-	}
+	const { riskTier, revisionExpectation, changeFingerprint } =
+		validateRepoCommitProposal(input);
 	const policy = await readOrgGovernancePolicy(context, input.orgId);
 	const sessionAllowlist = await readSessionWriteAllowlist(context, {
 		organizationId: input.orgId,
