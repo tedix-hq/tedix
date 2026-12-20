@@ -152,6 +152,24 @@ try {
 			tediRef: "0a1b2c3d",
 		},
 	]);
+	logTediFacetBudgetStop(
+		"conversation",
+		"step_ceiling",
+		"step_ceiling",
+		origin,
+	);
+	assert.equal(errors.length, 0);
+	assert.deepEqual(warnings.pop(), [
+		{
+			component: "tedi-runtime",
+			event: "tedi.facet.budget_stopped",
+			surface: "conversation",
+			reason: "step_ceiling",
+			budgetName: "step_ceiling",
+			trigger: "schedule",
+			tediRef: "0a1b2c3d",
+		},
+	]);
 	logTediFacetBillingBudgetStop("sse", "monthly_credit_limit_reached", origin);
 	assert.equal(errors.length, 0);
 	assert.deepEqual(warnings.pop(), [
