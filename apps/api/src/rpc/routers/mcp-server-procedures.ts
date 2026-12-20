@@ -1,13 +1,12 @@
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { implement } from "@orpc/server";
 import { mcpServerContract } from "@tedix/api-contract/contracts/mcp-server";
+import { toDescopeConnectionScopes } from "@tedix/api-contract/utils/mcp-scope-catalog";
 import {
-	buildTedixMcpAuthorizationAudiences,
 	buildTedixMcpResourceUri,
 	reconcileTedixMcpOwnershipTags,
 } from "@tedix/auth/aih-audiences";
 import {
-	hardenDescopeMcpServerRegistration,
 	loadDescopeMcpServer,
 	registerDescopeMcpResource,
 } from "@tedix/auth/aih-mcp-server";
@@ -17,14 +16,7 @@ import {
 	getDescopeBaseUrl,
 	resolveDescopeMcpScopeSyncConfig,
 } from "@tedix/auth/descope-mcp";
-import {
-	collectDescopeResourceScopes,
-	toDescopeConnectionScopes,
-} from "@tedix/api-contract/utils/mcp-scope-catalog";
-import type { DbClient } from "@tedix/db/client";
 import { getAppMetadataJson } from "@tedix/db/queries/app-records";
-import { getToolsByAppId } from "@tedix/db/queries/tools/app-tools";
-import type { McpConfig } from "@tedix/db/schema/apps";
 import { requireAppForOrgOrNotFound } from "../app-scope";
 import { withOrg } from "../org-scope";
 import { AUTHZ } from "../orpc-authorization";
@@ -36,24 +28,14 @@ import {
 	descopeGatewayError,
 	persistMcpConfig,
 } from "./mcp-server-descope";
+import {
+	extractScopes,
+	refreshDescopeRegistration,
+	withAppRegistrationScopes,
+} from "./mcp-server-registration";
 
 export const mcpServerOs = implement(mcpServerContract).$context<BaseContext>();
 export const authedMcpServerOs = mcpServerOs.use(withAuth);
-
-async function extractScopes(
-	db: DbClient,
-	appId: string,
-	mcpConfig: McpConfig | null | undefined,
-): Promise<Array<{ name: string; description: string }>> {
-	const tools = await getToolsByAppId(db, appId);
-	return collectDescopeResourceScopes({
-		mcpConfig,
-		tools: tools.map((tool) => ({
-			name: tool.toolId,
-			description: tool.description ?? undefined,
-		})),
-	});
-}
 
 export const registerProcedure = authedMcpServerOs.register
 	.use(AUTHZ.appsWrite)
@@ -78,32 +60,21 @@ export const registerProcedure = authedMcpServerOs.register
 		const scopes = await extractScopes(db, appId, mcpConfig);
 		if (mcpConfig?.descopeResourceId) {
 			const registeredResourceId = mcpConfig.descopeResourceId as string;
-			await callDescope("registration refresh", async () => {
-				const existing = await loadDescopeMcpServer(env, registeredResourceId);
-				await updateMcpServerRegistration(
+			await callDescope("registration refresh", () =>
+				refreshDescopeRegistration(
 					env,
-					hardenDescopeMcpServerRegistration(
-						{
-							...existing,
-							audienceWhitelist: buildTedixMcpAuthorizationAudiences(app.slug),
-							tags: reconcileTedixMcpOwnershipTags(existing.tags, {
-								app: app.slug,
-							}),
-							approvedScopes: {
-								...existing.approvedScopes,
-								connectionsScopes: toDescopeConnectionScopes(scopes, mcpConfig),
-							},
-						},
-						env,
-					),
-				);
-			});
+					registeredResourceId,
+					app.slug,
+					scopes,
+					mcpConfig,
+				),
+			);
 			return {
-				descopeResourceId: mcpConfig.descopeResourceId as string,
+				descopeResourceId: registeredResourceId,
 				discoveryUrl: buildDescopeMcpDiscoveryUrl({
 					baseUrl,
 					projectId,
-					resourceId: mcpConfig.descopeResourceId as string,
+					resourceId: registeredResourceId,
 				}),
 				status: "already_exists" as const,
 			};
@@ -199,14 +170,10 @@ export const adoptResourceProcedure = authedMcpServerOs.adoptResource
 
 		const scopes = await extractScopes(db, app.id, mcpConfig);
 		await callDescope("resource adoption", () =>
-			updateMcpServerRegistration(env, {
-				...resource,
-				tags: reconcileTedixMcpOwnershipTags(resource.tags, { app: app.slug }),
-				approvedScopes: {
-					...resource.approvedScopes,
-					connectionsScopes: toDescopeConnectionScopes(scopes, mcpConfig),
-				},
-			}),
+			updateMcpServerRegistration(
+				env,
+				withAppRegistrationScopes(resource, app.slug, scopes, mcpConfig),
+			),
 		);
 
 		const previousDescopeResourceId =
@@ -282,23 +249,12 @@ export const syncScopesProcedure = authedMcpServerOs.syncScopes
 			}
 
 			try {
-				const server = await loadDescopeMcpServer(env, descopeResourceId);
-				await updateMcpServerRegistration(
+				await refreshDescopeRegistration(
 					env,
-					hardenDescopeMcpServerRegistration(
-						{
-							...server,
-							audienceWhitelist: buildTedixMcpAuthorizationAudiences(app.slug),
-							tags: reconcileTedixMcpOwnershipTags(server.tags, {
-								app: app.slug,
-							}),
-							approvedScopes: {
-								...server.approvedScopes,
-								connectionsScopes: toDescopeConnectionScopes(scopes, mcpConfig),
-							},
-						},
-						env,
-					),
+					descopeResourceId,
+					app.slug,
+					scopes,
+					mcpConfig,
 				);
 			} catch (error) {
 				const message =
