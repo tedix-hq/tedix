@@ -22,18 +22,16 @@
  * @see https://developers.cloudflare.com/analytics/analytics-engine/sql-api/
  */
 
-import {
-	MCP_ANALYTICS_BLOB,
-	MCP_ANALYTICS_DOUBLE,
-} from "@tedix/api-contract/schemas/mcp-analytics-fields";
+import { MCP_ANALYTICS_BLOB } from "@tedix/api-contract/schemas/mcp-analytics-fields";
 import { getCorrelatedToolWheres } from "./analytics-engine-app-scope";
 import { buildDirectAppWhere, MCP_EVENT } from "./analytics-engine-app-sql";
 import {
-	escapeSql,
-	normalizeAEDatetime,
-	queryAE,
-	toAEDatetime,
-} from "./analytics-engine-query";
+	buildScopedToolCallWhere,
+	buildToolBreakdownSql,
+	buildToolCallMetricsSql,
+	buildUserToolCallMetricsSql,
+} from "./analytics-engine-metrics-sql";
+import { escapeSql, queryAE } from "./analytics-engine-query";
 
 interface OrgToolCallMetrics {
 	totalToolCalls: number;
@@ -62,17 +60,10 @@ async function getOrgToolCallMetrics(
 		uniqueSessions: number;
 	}>(
 		env,
-		`SELECT
-			SUM(_sample_interval) AS totalCalls,
-			SUM(IF(${MCP_ANALYTICS_DOUBLE.success} = 1, _sample_interval, 0)) AS successCalls,
-			SUM(IF(${MCP_ANALYTICS_DOUBLE.success} = 0, _sample_interval, 0)) AS failedCalls,
-			COUNT(DISTINCT ${MCP_ANALYTICS_BLOB.sessionId}) AS uniqueSessions
-		FROM ${dataset}
-		WHERE
-			${MCP_ANALYTICS_BLOB.eventType} = '${MCP_EVENT.toolCall}'
-			AND ${MCP_ANALYTICS_BLOB.organizationId} = '${escapeSql(organizationId)}'
-			AND timestamp >= toDateTime('${escapeSql(toAEDatetime(from))}')
-			AND timestamp <= toDateTime('${escapeSql(toAEDatetime(to))}')`,
+		buildToolCallMetricsSql(
+			dataset,
+			buildScopedToolCallWhere("organizationId", organizationId, from, to),
+		),
 		"org_tool_call_metrics",
 	);
 
@@ -131,17 +122,7 @@ async function getAppToolCallMetrics(
 				successCalls: number;
 				failedCalls: number;
 				uniqueSessions: number;
-			}>(
-				env,
-				`SELECT
-					SUM(_sample_interval) AS totalCalls,
-					SUM(IF(${MCP_ANALYTICS_DOUBLE.success} = 1, _sample_interval, 0)) AS successCalls,
-					SUM(IF(${MCP_ANALYTICS_DOUBLE.success} = 0, _sample_interval, 0)) AS failedCalls,
-					COUNT(DISTINCT ${MCP_ANALYTICS_BLOB.sessionId}) AS uniqueSessions
-				FROM ${dataset}
-				WHERE ${where}`,
-				"app_tool_call_metrics",
-			),
+			}>(env, buildToolCallMetricsSql(dataset, where), "app_tool_call_metrics"),
 		),
 	);
 
@@ -232,15 +213,7 @@ export async function getUserToolCallMetrics(
 		failedCalls: number;
 	}>(
 		env,
-		`SELECT
-			SUM(_sample_interval) AS totalCalls,
-			SUM(IF(${MCP_ANALYTICS_DOUBLE.success} = 0, _sample_interval, 0)) AS failedCalls
-		FROM ${dataset}
-		WHERE
-			${MCP_ANALYTICS_BLOB.eventType} = '${MCP_EVENT.toolCall}'
-			AND ${MCP_ANALYTICS_BLOB.userId} = '${escapeSql(userId)}'
-			AND timestamp >= toDateTime('${escapeSql(toAEDatetime(from))}')
-			AND timestamp <= toDateTime('${escapeSql(toAEDatetime(to))}')`,
+		buildUserToolCallMetricsSql(dataset, userId, from, to),
 		"user_tool_call_metrics",
 	);
 
@@ -295,37 +268,19 @@ export async function getAppToolBreakdownFromAE(
 	const queries = [
 		queryAE<ToolBreakdownRow>(
 			env,
-			`SELECT
-				${MCP_ANALYTICS_BLOB.toolName} AS toolName,
-				${MCP_ANALYTICS_DOUBLE.success} AS successValue,
-				SUM(_sample_interval) AS calls,
-				SUM(_sample_interval * ${MCP_ANALYTICS_DOUBLE.durationMs}) AS durationSum,
-				MAX(${MCP_ANALYTICS_DOUBLE.durationMs}) AS maxDuration,
-				SUM(_sample_interval * ${MCP_ANALYTICS_DOUBLE.toolInputSize}) AS inputSizeSum,
-				SUM(_sample_interval * ${MCP_ANALYTICS_DOUBLE.toolOutputSize}) AS outputSizeSum
-			FROM ${dataset}
-			WHERE ${buildDirectAppWhere(appId, from, to)}
-				AND ${MCP_ANALYTICS_BLOB.eventType} = '${MCP_EVENT.toolCall}'
-				AND ${MCP_ANALYTICS_BLOB.toolName} != ''
-			GROUP BY ${MCP_ANALYTICS_BLOB.toolName}, ${MCP_ANALYTICS_DOUBLE.success}`,
+			buildToolBreakdownSql(
+				dataset,
+				`${buildDirectAppWhere(appId, from, to)} AND ${MCP_ANALYTICS_BLOB.eventType} = '${MCP_EVENT.toolCall}'`,
+			),
 			"tool_breakdown",
 		),
 		...correlatedToolWheres.map((where) =>
 			queryAE<ToolBreakdownRow>(
 				env,
-				`SELECT
-					${MCP_ANALYTICS_BLOB.toolName} AS toolName,
-					${MCP_ANALYTICS_DOUBLE.success} AS successValue,
-					SUM(_sample_interval) AS calls,
-					SUM(_sample_interval * ${MCP_ANALYTICS_DOUBLE.durationMs}) AS durationSum,
-					MAX(${MCP_ANALYTICS_DOUBLE.durationMs}) AS maxDuration,
-					SUM(_sample_interval * ${MCP_ANALYTICS_DOUBLE.toolInputSize}) AS inputSizeSum,
-					SUM(_sample_interval * ${MCP_ANALYTICS_DOUBLE.toolOutputSize}) AS outputSizeSum
-				FROM ${dataset}
-				WHERE ${where}
-					AND ${MCP_ANALYTICS_BLOB.toolName} != ''
-					AND ${MCP_ANALYTICS_BLOB.appId} != '${escapeSql(appId)}'
-				GROUP BY ${MCP_ANALYTICS_BLOB.toolName}, ${MCP_ANALYTICS_DOUBLE.success}`,
+				buildToolBreakdownSql(
+					dataset,
+					`${where} AND ${MCP_ANALYTICS_BLOB.appId} != '${escapeSql(appId)}'`,
+				),
 				"tool_breakdown_correlated",
 			),
 		),

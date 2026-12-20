@@ -1,6 +1,9 @@
 import { MCP_ANALYTICS_BLOB } from "@tedix/api-contract/schemas/mcp-analytics-fields";
 import { afterEach, describe, expect, test } from "vite-plus/test";
-import { getAppMetricsFromAE } from "./analytics-engine";
+import {
+	getAppMetricsFromAE,
+	getAppToolBreakdownFromAE,
+} from "./analytics-engine";
 import { getExecutionDrilldownFromAE } from "./analytics-engine-executions";
 import { getExternalAgentValidationSloFromAE } from "./analytics-engine-protocol";
 
@@ -13,12 +16,18 @@ const env = {
 	WIDGET_ANALYTICS_DATASET: "widget-dataset",
 } as unknown as CloudflareEnv;
 
-function captureAEQueries() {
+function captureAEQueries(rowsForQuery: (sql: string) => object[] = () => []) {
 	const queries: string[] = [];
 	globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
-		queries.push(String(init?.body ?? ""));
+		const sql = String(init?.body ?? "");
+		queries.push(sql);
+		const data = rowsForQuery(sql);
 		return new Response(
-			JSON.stringify({ rows: 0, rows_before_limit_at_least: 0, data: [] }),
+			JSON.stringify({
+				rows: data.length,
+				rows_before_limit_at_least: data.length,
+				data,
+			}),
 			{ status: 200, headers: { "content-type": "application/json" } },
 		);
 	}) as typeof fetch;
@@ -51,6 +60,31 @@ describe("Analytics Engine org scoping", () => {
 			`${MCP_ANALYTICS_BLOB.organizationId} = 'org-1'`,
 		);
 	});
+});
+
+test("app tool breakdown excludes direct app calls from the correlated query", async () => {
+	const queries = captureAEQueries((sql) =>
+		sql.includes("AS executionId") ? [{ executionId: "exec-1" }] : [],
+	);
+
+	await getAppToolBreakdownFromAE(
+		env,
+		"app-1",
+		"2026-08-21T00:00:00.000Z",
+		"2026-08-21T01:00:00.000Z",
+	);
+
+	const breakdownQueries = queries.filter((sql) => sql.includes("AS toolName"));
+	expect(breakdownQueries).toHaveLength(2);
+	expect(breakdownQueries[0]).toContain(
+		`${MCP_ANALYTICS_BLOB.appId} = 'app-1'`,
+	);
+	expect(breakdownQueries[1]).toContain(
+		`${MCP_ANALYTICS_BLOB.executionId} IN ('exec-1')`,
+	);
+	expect(breakdownQueries[1]).toContain(
+		`${MCP_ANALYTICS_BLOB.appId} != 'app-1'`,
+	);
 });
 
 describe("Analytics Engine SQL typing", () => {
