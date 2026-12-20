@@ -1,33 +1,29 @@
 import { withAuthorization } from "../../orpc-authorization";
 import { ErrorCodes, createError } from "../../orpc";
-import type { ConnectionCredentialProfile } from "@tedix/api-contract/schemas/connections";
 import { auditActor, emitAuditEvent } from "../../audit-helpers";
 import { projectCatalogToolsFromBaseApp } from "@tedix/db/queries/catalog/catalog-surface-sync";
 import { createAppWithId, updateApp } from "@tedix/db/queries/app-records";
-import { getAppBySlugForOrg } from "@tedix/db/queries/apps";
-import {
-	getCatalogAppBySlug,
-	updateCatalogApp,
-} from "@tedix/db/queries/catalog/get-app";
+import { updateCatalogApp } from "@tedix/db/queries/catalog/get-app";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
-import { isPlatformPrincipal } from "@tedix/auth/types";
 import {
 	previewOpenApiToolImport,
 	executeOpenApiToolImport,
 } from "../../../services/openapi-tool-import";
 import { syncCatalogAppFromStore } from "@tedix/db/queries/catalog/upsert-sync";
-import { getCatalogStoreListings } from "@tedix/db/queries/catalog/store-listings";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { upsertConnectionProviderWithId } from "@tedix/auth/connection-providers";
 import { TenantMcpInstallResult, fleetCatalogOs } from "./policy-quality";
 import { queueOpenApiSyncWorkflow } from "./catalog-openapi-sync";
-import { sanitizeNamespace } from "./catalog-aggregate-apps";
 import { installTenantMcpAppFromCatalog } from "./catalog-install";
 import {
-	TenantOpenApiImportOverrides,
+	findReusableTenantOpenApiBaseApp,
+	findReusableTenantOpenApiCatalogApp,
+	normalizeTenantOpenApiManifest,
+	resolveTenantOpenApiAuth,
+} from "./tenant-openapi-governance";
+import {
 	openApiSyncMetadataFromInput,
 	resolveTenantMcpTargetAggregator,
-	tenantOpenApiConnectionProviderPlan,
 	tenantOpenApiImportInput,
 } from "./tenant-openapi-install";
 
@@ -36,11 +32,8 @@ export const createTenantOpenApiMcpAppProcedure =
 		.use(withAuthorization(["apps:create", "apps:update"], "apps:write"))
 		.handler(async ({ input, context }) => {
 			const { db } = context;
-			const dryRun = input.dryRun ?? true;
-			const appSlug = input.appSlug.toLowerCase();
-			const catalogSlug = (input.catalogSlug ?? appSlug).toLowerCase();
-			const namespace =
-				input.prefix ?? input.namespace ?? sanitizeNamespace(appSlug);
+			const { dryRun, appSlug, catalogSlug, namespace } =
+				normalizeTenantOpenApiManifest(input);
 			const { orgId, targetAggregator } =
 				await resolveTenantMcpTargetAggregator(
 					context,
@@ -56,56 +49,19 @@ export const createTenantOpenApiMcpAppProcedure =
 			).toLowerCase();
 			const plannedCatalogId = crypto.randomUUID();
 			const plannedBaseAppId = crypto.randomUUID();
-			const connectionProviderPlan = tenantOpenApiConnectionProviderPlan(
-				input,
-				appSlug,
-				tenantSuffix,
-			);
-			if (
-				input.connectionProvider?.id &&
-				connectionProviderPlan?.id === input.connectionProvider?.id &&
-				!isPlatformPrincipal(context)
-			) {
-				throw createError(
-					ErrorCodes.FORBIDDEN,
-					"Specifying an explicit connection-provider id is restricted to platform administrators.",
-				);
-			}
-			const providerCredentialProfile = connectionProviderPlan?.config
-				.credentialProfile as ConnectionCredentialProfile | undefined;
+			const {
+				connectionProviderPlan,
+				providerCredentialProfile,
+				effectiveConnectionProviderId,
+				openApiInputOverrides,
+			} = resolveTenantOpenApiAuth(context, input, appSlug, tenantSuffix);
 			let connectionProviderStatus: "planned" | "created" | "updated" | null =
 				connectionProviderPlan && dryRun ? "planned" : null;
-			const effectiveConnectionProviderId =
-				input.connectionProviderId ?? connectionProviderPlan?.id;
-			const openApiInputOverrides: TenantOpenApiImportOverrides = {
-				connectionProviderId: effectiveConnectionProviderId,
-				authScopes:
-					input.authScopes ?? providerCredentialProfile?.defaultScopes,
-				authHeader: input.authHeader ?? providerCredentialProfile?.authHeader,
-				authTemplate:
-					input.authTemplate ?? providerCredentialProfile?.authTemplate,
-				authEncoding:
-					input.authEncoding ?? providerCredentialProfile?.authEncoding,
-			};
-			const existingCatalog = await getCatalogAppBySlug(db, catalogSlug);
-			if (existingCatalog && !isPlatformPrincipal(context)) {
-				// The catalog is shared. A tenant reuses only an entry this flow made
-				// for its own organization, never a public or another tenant's one.
-				const tenantSource = `tenant-openapi:${orgId}:`;
-				const listings = await getCatalogStoreListings(db, existingCatalog.id);
-				if (
-					listings.length === 0 ||
-					listings.some(
-						(listing) =>
-							listing.source !== "tedi" ||
-							!listing.sourceAppId.startsWith(tenantSource),
-					)
-				)
-					throw createError(
-						ErrorCodes.CONFLICT,
-						`Catalog slug "${catalogSlug}" belongs to another catalog entry; choose a different catalogSlug`,
-					);
-			}
+			const existingCatalog = await findReusableTenantOpenApiCatalogApp(
+				context,
+				orgId,
+				catalogSlug,
+			);
 			let catalogApp = existingCatalog;
 			let catalogCreated = false;
 			if (!catalogApp && !dryRun) {
@@ -173,27 +129,12 @@ export const createTenantOpenApiMcpAppProcedure =
 				}
 				catalogApp = updated;
 			}
-			const existingSlugOwner = await getAppBySlugForOrg(db, appSlug, orgId);
-			if (
-				existingSlugOwner &&
-				(existingSlugOwner.organizationId !== orgId ||
-					existingSlugOwner.sourceAppId)
-			) {
-				throw createError(
-					ErrorCodes.CONFLICT,
-					`App slug "${appSlug}" already exists`,
-				);
-			}
-			if (
-				existingSlugOwner?.catalogAppId &&
-				catalogApp &&
-				existingSlugOwner.catalogAppId !== catalogApp.id
-			) {
-				throw createError(
-					ErrorCodes.CONFLICT,
-					`App slug "${appSlug}" is already linked to another catalog app`,
-				);
-			}
+			const existingSlugOwner = await findReusableTenantOpenApiBaseApp(
+				db,
+				orgId,
+				appSlug,
+				catalogApp?.id,
+			);
 			if (connectionProviderPlan && !dryRun) {
 				connectionProviderStatus = (
 					await upsertConnectionProviderWithId(
