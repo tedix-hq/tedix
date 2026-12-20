@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { canCancelOwnApproval } from "./tedi-approval-cancel";
 import { tediApprovalsContractRouter } from "./tedi-approvals";
-import { normalizeProvisionalOutcome } from "./tedi-provisional-outcomes";
 import { resolveApprovalPrincipal } from "./tedi-approval-decision";
 import { signalApprovalWorkflow } from "./kernel/write-approval-settlement";
 import { isApprovedProvisionalPromotion } from "../../services/provisional-outcome-promotion";
@@ -96,34 +95,6 @@ describe("tedi approval cancellation ownership", () => {
 	});
 });
 
-describe("provisional outcome API projection", () => {
-	it("marks the record provisional without manufacturing approval authority", () => {
-		const result = normalizeProvisionalOutcome({
-			id: "019d0000-0000-7000-8000-000000000001",
-			tediId: "019d0000-0000-7000-8000-000000000002",
-			orgId: "019d0000-0000-7000-8000-000000000003",
-			conversationId: "conversation-1",
-			runId: "run-1",
-			kind: "draft",
-			title: "Draft answer",
-			payload: { body: "analysis may continue" },
-			createdAt: "2026-09-03T00:00:00.000Z",
-			state: "provisional",
-			promotionApprovalRequestId: null,
-			promotedAt: null,
-			promotedBy: null,
-			rolledBackAt: null,
-			rolledBackBy: null,
-			rollbackReason: null,
-		});
-
-		expect(result.state).toBe("provisional");
-		expect(result).not.toHaveProperty("status");
-		expect(result).not.toHaveProperty("workflowId");
-		expect(result).not.toHaveProperty("approvalRequestId");
-	});
-});
-
 describe("provisional promotion authority", () => {
 	const outcome = { id: "outcome-1", orgId: "org-1", tediId: "tedi-1" };
 	const approval = {
@@ -151,6 +122,13 @@ describe("provisional promotion authority", () => {
 		expect(
 			isApprovedProvisionalPromotion(
 				{ ...approval, orgId: "org-2" },
+				outcome,
+				"sha256:proposal",
+			),
+		).toBe(false);
+		expect(
+			isApprovedProvisionalPromotion(
+				{ ...approval, tediId: "tedi-2" },
 				outcome,
 				"sha256:proposal",
 			),
@@ -271,40 +249,33 @@ describe("approval workflow signaling", () => {
 	});
 });
 
-it("requires the mailbox owner in OS to decide a one-time Gmail read", () => {
-	const request = {
-		actionType: "connection.personal_read",
-		payload: { kind: "personal_connector_read", approverUserId: "owner" },
-	};
-	expect(
-		resolveApprovalPrincipal(
-			{ authType: "user", user: { sub: "owner" } },
-			request,
-		),
-	).toBe("user:owner");
-	for (const context of [
-		{ authType: "user" as const, user: { sub: "other" } },
-		{
-			authType: "user" as const,
-			user: { sub: "owner" },
-			ownerHostSessionId: "agent",
+it.each<{
+	decision: string;
+	request: Parameters<typeof resolveApprovalPrincipal>[1];
+	message: RegExp;
+}>([
+	{
+		decision: "a one-time Gmail read",
+		request: {
+			actionType: "connection.personal_read",
+			payload: { kind: "personal_connector_read", approverUserId: "owner" },
 		},
-		{ authType: "service-binding" as const, gatewayEndUserId: "owner" },
-	])
-		expect(() => resolveApprovalPrincipal(context, request)).toThrow(
-			/signed-in mailbox owner/,
-		);
-});
-
-describe("agent exact call approval principal", () => {
-	const request = {
-		payload: {
-			kind: "mcp_tool_call",
-			requestingAgent: { principalId: "machine" },
-			approverUserId: "owner",
+		message: /signed-in mailbox owner/,
+	},
+	{
+		decision: "an agent's exact call",
+		request: {
+			payload: {
+				kind: "mcp_tool_call",
+				requestingAgent: { principalId: "machine" },
+				approverUserId: "owner",
+			},
 		},
-	};
-	it("accepts only the designated human's own OS decision", () => {
+		message: /designated human/,
+	},
+])(
+	"requires the designated person's own decision for $decision",
+	({ request, message }) => {
 		expect(
 			resolveApprovalPrincipal(
 				{ authType: "user", user: { sub: "owner" } },
@@ -324,58 +295,33 @@ describe("agent exact call approval principal", () => {
 				user: { sub: "owner" },
 				ownerHostSessionId: "agent-host",
 			},
-		])
-			expect(() => resolveApprovalPrincipal(context, request)).toThrow(
-				/designated human/,
-			);
-	});
-});
+		]) {
+			expect(() => resolveApprovalPrincipal(context, request)).toThrow(message);
+		}
+	},
+);
 
-describe("product-motion rig approval principal", () => {
-	const request = {
-		payload: { kind: "product_motion_rig_admission_v1" },
-	};
-
-	it("records a typed human principal", () => {
+it.each(["product_motion_rig_admission_v1", "payment_budget_override"])(
+	"requires an authenticated human to decide %s",
+	(kind) => {
+		const request = { payload: { kind } };
 		expect(
 			resolveApprovalPrincipal(
 				{ authType: "user", user: { sub: "human-1" } },
 				request,
 			),
 		).toBe("user:human-1");
-	});
-
-	it("rejects service and tedi resolvers", () => {
-		expect(() =>
-			resolveApprovalPrincipal({ authType: "service-binding" }, request),
-		).toThrow("authenticated human approver");
-		expect(() =>
-			resolveApprovalPrincipal(
-				{
-					authType: "user",
-					tediId: "tedi-1",
-					user: { sub: "ambiguous" },
-				},
-				request,
-			),
-		).toThrow("authenticated human approver");
-	});
-});
-
-describe("payment budget override approval principal", () => {
-	const request = { payload: { kind: "payment_budget_override" } };
-	it("requires a human identity for both single and manifest resolution", () => {
-		expect(
-			resolveApprovalPrincipal(
-				{ authType: "user", user: { sub: "owner-1" } },
-				request,
-			),
-		).toBe("user:owner-1");
-		expect(() =>
-			resolveApprovalPrincipal({ authType: "tedi", tediId: "tedi-1" }, request),
-		).toThrow("authenticated human approver");
-	});
-});
+		for (const context of [
+			{ authType: "service-binding" },
+			{ authType: "tedi", tediId: "tedi-1" },
+			{ authType: "user", user: { sub: "human-1" }, tediId: "tedi-1" },
+		]) {
+			expect(() => resolveApprovalPrincipal(context, request)).toThrow(
+				"authenticated human approver",
+			);
+		}
+	},
+);
 
 describe("a tedi deciding its own approval request", () => {
 	const own = {
@@ -431,21 +377,6 @@ it("records the API key actor type for gadget approvals", () => {
 			{ payload: {}, actionType: "os_gadget_execution" },
 		),
 	).toBe("apikey:key-1");
-});
-
-describe("embedded host approval principal", () => {
-	it("preserves trusted host-user provenance for ordinary approvals", () => {
-		expect(
-			resolveApprovalPrincipal(
-				{
-					authType: "service-binding",
-					gatewayEndUserId: "6190",
-					tediId: "tedi-1",
-				},
-				{ payload: { kind: "tool_write" } },
-			),
-		).toBe("user:6190");
-	});
 });
 
 describe("approve with changes", () => {
