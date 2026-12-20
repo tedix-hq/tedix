@@ -66,10 +66,10 @@ export function approvedExecutionWorkOrder(input: {
 	const note = input.note?.trim();
 	const existingBoundaries = workOrderStringArray(input.workOrder.boundaries);
 	const boundaries = [
-		...existingBoundaries,
 		"Approval has already been granted for this delegation; execute the approved task now instead of creating another approval gate.",
 		"Respect the original request's mutation limits exactly.",
 		"Do not create a candidate Work Item unless the approved task explicitly asks for another tracking item.",
+		...existingBoundaries,
 	];
 	return {
 		...input.workOrder,

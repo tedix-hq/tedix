@@ -763,7 +763,16 @@ describe("home approved-write layer (v1)", () => {
 							outputContract:
 								"Return: A parked pending-approval work item for the CTO.",
 							toolGuidance: ["Use the coding scope"],
-							boundaries: ["Stay in-org"],
+							boundaries: [
+								"Stay in-org",
+								"Inspect documentation only",
+								"Use read-only tools",
+								"Keep source files intact",
+								"Preserve the independent oracle",
+								"Preserve each merge parent",
+								"Keep internal data private",
+								"Return one improvement",
+							],
 							sourceContent: source,
 							targetTediId: "tedi-cto-agent",
 							targetTediLabel: "CTO",
@@ -800,6 +809,9 @@ describe("home approved-write layer (v1)", () => {
 				"Output contract: Return: A parked pending-approval work item",
 			);
 			expect(dispatch?.content).toContain(source);
+			expect(dispatch?.content).toContain(
+				"Approval has already been granted for this delegation",
+			);
 		});
 	});
 });
