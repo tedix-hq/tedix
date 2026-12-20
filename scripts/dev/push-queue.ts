@@ -132,6 +132,8 @@ export type TrainRecord = {
 	lanes: number;
 	dryRun?: boolean;
 	candidates?: CandidateTiming[];
+	/** Ordered splits of rejected candidates. The last group for a ticket wins. */
+	retryGroups?: string[][];
 };
 
 export type RetryRecord = {
@@ -210,6 +212,21 @@ export function recordTrain(file: string, record: TrainRecord) {
 		[...kept, record].map((entry) => JSON.stringify(entry)).join("\n") + "\n",
 	);
 	renameSync(`${file}.tmp`, file);
+}
+
+/** Keep unfinished splits separate across lock holds, including across holders. */
+export function resumeTrain(
+	waiting: string[],
+	history: TrainRecord[],
+): string[] {
+	const groups = new Map<string, string[]>();
+	for (const { retryGroups } of history) {
+		for (const group of retryGroups ?? []) {
+			for (const ticket of group) groups.set(ticket, group);
+		}
+	}
+	const first = groups.get(waiting[0] ?? "");
+	return waiting.filter((ticket) => groups.get(ticket) === first);
 }
 
 export function readRetryHistory(file: string): RetryRecord[] {
@@ -596,6 +613,7 @@ async function main() {
 	let heldAt = 0;
 	let heldLanes = 0;
 	const candidates: CandidateTiming[] = [];
+	const retryGroups: string[][] = [];
 	let landedSha: string | undefined;
 	let trainRefusal: string | undefined;
 	const finishTrain = (result: TrainResult): never => {
@@ -616,15 +634,17 @@ async function main() {
 						lanes: heldLanes,
 						dryRun,
 						candidates,
+						...(retryGroups.length > 0 && { retryGroups }),
 					});
 				} catch {
-					// The estimate is advisory; never fail a push over it.
+					// A history write failure cannot change the push result.
 				}
 			rmSync(lockFile, { force: true });
 		}
 		held = false;
 		heldLanes = 0;
 		candidates.length = 0;
+		retryGroups.length = 0;
 	};
 	const release = () => {
 		rmSync(ticket, { force: true });
@@ -758,10 +778,12 @@ async function main() {
 		}
 		// Snapshot compatible tickets already waiting when the lock frees.
 		const train = selectTrain(
-			liveTickets(queueDir).map((name) => {
-				const file = join(queueDir, name);
-				return { file, lane: readLane(file) };
-			}),
+			resumeTrain(liveTickets(queueDir), readHistory(historyFile)).map(
+				(name) => {
+					const file = join(queueDir, name);
+					return { file, lane: readLane(file) };
+				},
+			),
 			dryRun,
 			(entry) => Date.now() < deadline && laneUnchanged(entry),
 		);
@@ -781,6 +803,7 @@ async function main() {
 			console.log(`push: lock held; forming train of ${train.length} lanes.`);
 			const hooks = {
 				onCandidate: (timing: CandidateTiming) => candidates.push(timing),
+				onSplit: (groups: string[][]) => retryGroups.push(...groups),
 				onFailure: (cwd: string, verdict: GateVerdict) =>
 					chargeRejection(retryFile, ticketKey(cwd), verdict),
 				onPass: (cwd: string) => {

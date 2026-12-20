@@ -59,6 +59,7 @@ export type RetryHooks = {
 	onFailure: (cwd: string, verdict: GateVerdict) => string;
 	onPass: (cwd: string) => void;
 	onCandidate?: (timing: CandidateTiming) => void;
+	onSplit?: (groups: string[][]) => void;
 };
 
 export function gateTimings(stderr: string): CandidateTiming["gates"] {
@@ -935,19 +936,23 @@ export async function runTrain(
 						outcome.failure,
 					)
 				: [];
+			let parts: TrainTicket[][];
 			if (suspects.length && suspects.length < rejected.length) {
 				const rest = rejected.filter((ticket) => !suspects.includes(ticket));
+				parts = [rest, suspects];
 				console.log(
 					`push: the failed gate names files of ${suspects.length} of ${rejected.length} lanes; pushing the other ${rest.length} first, then re-gating the ${suspects.length}.`,
 				);
-				await run(rest, true);
-				await run(suspects, true);
-				return;
+			} else {
+				parts = splitRejected(rejected);
+				console.log(
+					`push: candidate of ${rejected.length} lanes rejected; re-gating as ${parts.map((part) => part.length).join(" + ")}.`,
+				);
 			}
-			const parts = splitRejected(rejected);
-			console.log(
-				`push: candidate of ${rejected.length} lanes rejected; re-gating as ${parts.map((part) => part.length).join(" + ")}.`,
-			);
+			if (verdict.kind === "change")
+				retryHooks?.onSplit?.(
+					parts.map((part) => part.map((ticket) => basename(ticket.file))),
+				);
 			for (const part of parts) await run(part, true);
 		};
 		await run(tickets);

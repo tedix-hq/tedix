@@ -17,6 +17,8 @@ import {
 	chargeRejection,
 	readHistory,
 	readRetryHistory,
+	recordTrain,
+	resumeTrain,
 	selectTrain,
 	sharesHistoryWithMain,
 	tryAcquire,
@@ -254,6 +256,48 @@ test("only lanes with the same known agent session share a train", () => {
 		"/lane-1",
 		"/lane-3",
 	]);
+});
+
+test("an expired hold resumes the three-lane split before forming another full train", () => {
+	const root = tmp();
+	try {
+		const history = join(root, "history.jsonl");
+		const tickets = Array.from(
+			{ length: 13 },
+			(_, index) => `1-${index + 100}`,
+		);
+		const waiting = [...tickets];
+		const nextTrain = () =>
+			resumeTrain(waiting, readHistory(history)).slice(0, 12);
+		expect(nextTrain()).toEqual(tickets.slice(0, 12));
+
+		// The hold expires after the gate rejects candidates of 12, 6, and 3 lanes.
+		// The next holder reads the splits from disk, including the unfinished siblings.
+		recordTrain(history, {
+			startedAt: 0,
+			finishedAt: 540_000,
+			lanes: 12,
+			retryGroups: [
+				tickets.slice(0, 6),
+				tickets.slice(6, 12),
+				tickets.slice(0, 3),
+				tickets.slice(3, 6),
+				...tickets.slice(0, 3).map((ticket) => [ticket]),
+			],
+		});
+		for (const ticket of tickets.slice(0, 3)) {
+			expect(nextTrain()).toEqual([ticket]);
+			// The first two pass alone, and the third fails alone and is removed.
+			waiting.shift();
+		}
+		expect(nextTrain()).toEqual(tickets.slice(3, 6));
+		waiting.splice(0, 3);
+		expect(nextTrain()).toEqual(tickets.slice(6, 12));
+		waiting.splice(0, 6);
+		expect(nextTrain()).toEqual(tickets.slice(12));
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
 });
 
 describe("a checkout from before main's history was replaced", () => {

@@ -238,10 +238,12 @@ describe("push train with real repositories and hooks", () => {
 		const f = fixture(3);
 		const failures: string[] = [];
 		const timings: CandidateTiming[] = [];
+		const retryGroups: string[][] = [];
 		amend(f.tickets[1]!, "red", "bad\n");
 		expect(
 			await runTrain(f.repo, f.common, f.tickets, {
 				onCandidate: (timing) => timings.push(timing),
+				onSplit: (groups) => retryGroups.push(...groups),
 				onFailure: (cwd, verdict) => {
 					failures.push(`${cwd}:${verdict.kind}:${verdict.gate}`);
 					return "charged";
@@ -250,6 +252,7 @@ describe("push train with real repositories and hooks", () => {
 			}),
 		).toBe(true);
 		expect(f.tickets.map((t) => readResult(t.result)!.code)).toEqual([0, 1, 0]);
+		expect(retryGroups).toEqual([["ticket-0"], ["ticket-1"], ["ticket-2"]]);
 		// A hook that names no kind is the change's failure, as before.
 		expect(failures).toEqual([
 			`${f.tickets[1]!.lane.cwd}:change:pre-push gates`,
