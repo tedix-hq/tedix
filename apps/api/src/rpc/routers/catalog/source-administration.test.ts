@@ -1,4 +1,5 @@
 import { createRouterClient } from "@orpc/server";
+import { RPCHandler } from "@orpc/server/fetch";
 import { MCP_EVENTS_EXTENSION } from "@tedix/api-contract/schemas/mcp-events";
 import { coreTable } from "@tedix/db/core-store/client";
 import { getCatalogAppById } from "@tedix/db/queries/catalog/get-app";
@@ -25,6 +26,7 @@ import { listRoute } from "./catalog-browse";
 import { getBySlugRoute } from "./catalog-detail";
 import {
 	deleteCatalogAppProcedure,
+	mergeCatalogAppsProcedure,
 	updateCatalogAppProcedure,
 } from "./source-administration";
 import { createFromEndpointCatalog } from "./source-import";
@@ -487,6 +489,59 @@ it("clears the stored MCP endpoint identity when updateApp clears the base URL",
 		baseUrl: null,
 		mcpEndpointNormalized: null,
 		mcpEndpointHash: null,
+	});
+});
+
+it("returns NOT_FOUND when the target catalog app is missing", async () => {
+	const { db, context } = await setup();
+	await db.insert(coreTable(db, appCatalog)).values({
+		...publicListing,
+		id: definitionId,
+	});
+	const merge = createRouterClient(mergeCatalogAppsProcedure, {
+		context: { ...context, headers: serviceHeaders("catalog:manage") },
+	});
+
+	await expect(
+		merge({ fromCatalogAppId: definitionId, intoCatalogAppId: organizationId }),
+	).rejects.toMatchObject({
+		code: "NOT_FOUND",
+		message: `Target catalog app not found: ${organizationId}`,
+	});
+});
+
+it("returns a generic 500 when a catalog merge lookup fails", async () => {
+	const { db, context } = await setup();
+	const query = vi
+		.spyOn(db.query.appCatalog, "findFirst")
+		.mockImplementationOnce(() => {
+			throw new Error("internal database failure");
+		});
+	onTestFinished(() => {
+		query.mockRestore();
+	});
+	const handler = new RPCHandler({ merge: mergeCatalogAppsProcedure });
+	const { response } = await handler.handle(
+		new Request("https://api.example.test/rpc/merge", {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({
+				json: {
+					fromCatalogAppId: definitionId,
+					intoCatalogAppId: organizationId,
+				},
+			}),
+		}),
+		{
+			prefix: "/rpc",
+			context: { ...context, headers: serviceHeaders("catalog:manage") },
+		},
+	);
+
+	expect(query).toHaveBeenCalledOnce();
+	expect(response?.status).toBe(500);
+	await expect(response?.json()).resolves.toMatchObject({
+		json: { code: "INTERNAL_SERVER_ERROR", message: "Internal Server Error" },
 	});
 });
 

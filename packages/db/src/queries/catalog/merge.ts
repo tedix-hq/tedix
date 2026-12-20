@@ -44,6 +44,16 @@ import { getCatalogAppById } from "./get-app";
 import type { DbClient as Database } from "../../client";
 import { buildRefreshCatalogVendorGroupsStatements } from "./vendor-shadow-refresh";
 
+export class MergeCatalogAppsError extends Error {
+	constructor(
+		readonly code: "NOT_FOUND" | "BAD_REQUEST",
+		message: string,
+	) {
+		super(message);
+		this.name = "MergeCatalogAppsError";
+	}
+}
+
 export interface MergeCatalogAppsResult {
 	dryRun: boolean;
 	intoCatalogAppId: string;
@@ -83,16 +93,25 @@ export async function mergeCatalogApps(
 	const dryRun = params.dryRun ?? false;
 
 	if (fromCatalogAppId === intoCatalogAppId) {
-		throw new Error("Cannot merge a catalog app into itself");
+		throw new MergeCatalogAppsError(
+			"BAD_REQUEST",
+			"Cannot merge a catalog app into itself",
+		);
 	}
 
 	const fromApp = await getCatalogAppById(db, fromCatalogAppId);
 	if (!fromApp) {
-		throw new Error(`Source catalog app not found: ${fromCatalogAppId}`);
+		throw new MergeCatalogAppsError(
+			"NOT_FOUND",
+			`Source catalog app not found: ${fromCatalogAppId}`,
+		);
 	}
 	const intoApp = await getCatalogAppById(db, intoCatalogAppId);
 	if (!intoApp) {
-		throw new Error(`Target catalog app not found: ${intoCatalogAppId}`);
+		throw new MergeCatalogAppsError(
+			"NOT_FOUND",
+			`Target catalog app not found: ${intoCatalogAppId}`,
+		);
 	}
 
 	const appCatalog = coreTable(db, schemaAppCatalog);

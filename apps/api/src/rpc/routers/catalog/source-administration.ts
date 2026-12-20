@@ -12,7 +12,10 @@ import {
 	hashMcpEndpoint,
 	normalizeMcpEndpoint,
 } from "@tedix/db/queries/catalog/endpoint-normalization";
-import { mergeCatalogApps } from "@tedix/db/queries/catalog/merge";
+import {
+	MergeCatalogAppsError,
+	mergeCatalogApps,
+} from "@tedix/db/queries/catalog/merge";
 import {
 	applyCatalogPlainSlugReassignment,
 	planCatalogPlainSlugReassignment,
@@ -322,10 +325,10 @@ export const mergeCatalogAppsProcedure = fleetCatalogOs.mergeApps
 				dryRun: input.dryRun,
 			});
 		} catch (error) {
-			throw createError(
-				ErrorCodes.BAD_REQUEST,
-				error instanceof Error ? error.message : "Failed to merge catalog apps",
-			);
+			if (error instanceof MergeCatalogAppsError) {
+				throw createError(ErrorCodes[error.code], error.message);
+			}
+			throw error;
 		}
 	});
 
