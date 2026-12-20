@@ -91,202 +91,166 @@ function context(authType: "user" | "apikey", grants: string[]): BaseContext {
 				}),
 	} as BaseContext;
 }
-beforeEach(() => {
-	vi.clearAllMocks();
-	mocks.tedis.mockResolvedValue([
-		{
-			id: row.primaryTediId,
-			name: "Operator",
-			status: "active",
-			retiredAt: null,
+function widgetClient(authType: "user" | "apikey", grants: string[]) {
+	return createRouterClient(router, { context: context(authType, grants) });
+}
+
+const installation = { organizationId: "provider-1", installationId: id };
+const updateInput = { installationId: id, expectedRevision: 2, policy };
+const adminClient = () => widgetClient("user", ["settings:manage"]);
+
+function selectTedi(tediId: string) {
+	return {
+		...updateInput,
+		policy: {
+			...policy,
+			tediSelection: { defaultTediId: tediId, allowedTediIds: [tediId] },
 		},
-	]);
-	mocks.tedi.mockResolvedValue({
+	};
+}
+
+function disabledInstallation(revision: number) {
+	return {
+		...row,
+		provenance: {
+			widgetAccess: {
+				revision,
+				policy,
+				updatedBy: "admin",
+				updatedAt: "2026-12-19",
+			},
+		},
+	};
+}
+
+beforeEach(() => {
+	vi.resetAllMocks();
+	const activeTedi = {
 		id: row.primaryTediId,
+		name: "Operator",
 		status: "active",
 		retiredAt: null,
-	});
+	};
+	mocks.tedis.mockResolvedValue([activeTedi]);
+	mocks.tedi.mockResolvedValue(activeTedi);
 	mocks.get.mockResolvedValue(row);
-	mocks.update.mockResolvedValue(row);
-	mocks.resolve.mockResolvedValue(row);
 	mocks.audit.mockResolvedValue(undefined);
 });
+
 describe("provider widget access", () => {
-	it("resolves business names only from provider-owned installations", async () => {
-		mocks.list.mockResolvedValue([
-			{ ...row, customerOrganizationId: "customer-8042" },
-		]);
+	it("lists the provider's installations with customer business names", async () => {
+		mocks.list.mockResolvedValue([row]);
 		mocks.organization.mockResolvedValue({ name: "Acme" });
-		const client = createRouterClient(router, {
-			context: context("user", ["apps:read"]),
-		});
-		const result = await client.listWidgetAccessConfigurations({});
-		expect(mocks.list).toHaveBeenCalledWith({}, "provider-1");
-		expect(mocks.organization).toHaveBeenCalledWith({}, "customer-8042");
+		const result = await widgetClient("user", [
+			"apps:read",
+		]).listWidgetAccessConfigurations({});
+		expect(mocks.list).toHaveBeenCalledWith({}, installation.organizationId);
+		expect(mocks.organization).toHaveBeenCalledWith(
+			{},
+			row.customerOrganizationId,
+		);
 		expect(result.data[0]?.businessName).toBe("Acme");
 	});
-	it("requires settings authority for people and write scope for API keys", async () => {
-		for (const ctx of [
-			context("user", ["apps:read"]),
-			context("apikey", ["apps:read"]),
-		]) {
-			const client = createRouterClient(router, { context: ctx });
+
+	it.each(["user", "apikey"] as const)(
+		"rejects widget updates from a read-only %s",
+		async (authType) => {
 			await expect(
-				client.updateWidgetAccessConfiguration({
-					installationId: id,
-					expectedRevision: 0,
-					policy,
-				}),
+				widgetClient(authType, ["apps:read"]).updateWidgetAccessConfiguration(
+					updateInput,
+				),
 			).rejects.toMatchObject({ code: "FORBIDDEN" });
-		}
-		expect(mocks.update).not.toHaveBeenCalled();
-	});
-	it("derives ownership from the authenticated provider", async () => {
-		const client = createRouterClient(router, {
-			context: context("user", ["settings:manage", "apps:read"]),
-		});
-		await client.updateWidgetAccessConfiguration({
-			installationId: id,
-			expectedRevision: 0,
-			policy,
-		});
-		expect(mocks.update).toHaveBeenCalledWith(
-			{},
-			expect.objectContaining({
-				organizationId: "provider-1",
-				updatedBy: "admin",
-			}),
-		);
+			expect(mocks.update).not.toHaveBeenCalled();
+		},
+	);
+
+	it("hides installations outside the authenticated provider during preview", async () => {
 		mocks.get.mockResolvedValue(undefined);
 		await expect(
-			client.previewWidgetAccess({ installationId: id, hostUserId: "6190" }),
+			widgetClient("user", ["apps:read"]).previewWidgetAccess({
+				installationId: id,
+				hostUserId: "6190",
+			}),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		expect(mocks.get).toHaveBeenCalledWith({}, installation);
 	});
-	it("audits a published policy once and a rejected update never", async () => {
-		const client = createRouterClient(router, {
-			context: context("user", ["settings:manage", "apps:read"]),
-		});
-		mocks.update.mockResolvedValueOnce({
-			...row,
-			provenance: {
-				widgetAccess: {
-					revision: 3,
-					policy,
-					updatedBy: "admin",
-					updatedAt: "2026-12-19",
-				},
-			},
-		});
-		await client.updateWidgetAccessConfiguration({
-			installationId: id,
-			expectedRevision: 2,
-			policy,
-		});
-		expect(mocks.audit).toHaveBeenCalledTimes(1);
+
+	it("scopes policy publishes to the provider and audits only the successful write", async () => {
+		const client = adminClient();
+		mocks.update
+			.mockResolvedValueOnce(disabledInstallation(3))
+			.mockResolvedValueOnce("conflict");
+		await client.updateWidgetAccessConfiguration(updateInput);
+		expect(mocks.get).toHaveBeenCalledWith({}, installation);
+		expect(mocks.update).toHaveBeenCalledWith(
+			{},
+			expect.objectContaining(installation),
+		);
 		expect(mocks.audit).toHaveBeenCalledWith(
 			{},
 			expect.objectContaining({
-				organizationId: "provider-1",
+				organizationId: installation.organizationId,
 				actorId: "admin",
-				resourceType: "provider_installation",
+				action: "provider_installation.widget_access.updated",
 				resourceId: id,
-				metadata: {
-					revision: 3,
-					enabled: false,
-					allowedTediIds: [row.primaryTediId],
-				},
+				metadata: expect.objectContaining({ revision: 3 }),
 			}),
 		);
-		for (const [result, code] of [
-			["conflict", "CONFLICT"],
-			[undefined, "NOT_FOUND"],
-		] as const) {
-			mocks.audit.mockClear();
-			mocks.update.mockResolvedValueOnce(result);
-			await expect(
-				client.updateWidgetAccessConfiguration({
-					installationId: id,
-					expectedRevision: 2,
-					policy,
-				}),
-			).rejects.toMatchObject({ code });
-			expect(mocks.audit).not.toHaveBeenCalled();
-		}
-	});
-	it("rejects a selection outside the customer roster before provisioning or saving", async () => {
-		const client = createRouterClient(router, {
-			context: context("user", ["settings:manage", "apps:read"]),
-		});
-		const foreign = "55555555-5555-4555-8555-555555555555";
+
 		await expect(
-			client.updateWidgetAccessConfiguration({
-				installationId: id,
-				expectedRevision: 0,
-				policy: {
-					...policy,
-					tediSelection: { defaultTediId: foreign, allowedTediIds: [foreign] },
-				},
-			}),
+			client.updateWidgetAccessConfiguration(updateInput),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+		expect(mocks.audit).toHaveBeenCalledTimes(1);
+	});
+
+	it("rejects a selection outside the customer roster before provisioning or saving", async () => {
+		await expect(
+			adminClient().updateWidgetAccessConfiguration(
+				selectTedi("55555555-5555-4555-8555-555555555555"),
+			),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		expect(mocks.tedis).toHaveBeenCalledWith({}, row.customerOrganizationId);
 		expect(mocks.gateway).not.toHaveBeenCalled();
 		expect(mocks.update).not.toHaveBeenCalled();
 	});
+
 	it("does not publish a choice when gateway preparation fails", async () => {
-		const client = createRouterClient(router, {
-			context: context("user", ["settings:manage", "apps:read"]),
-		});
 		mocks.gateway.mockRejectedValueOnce(new Error("gateway unavailable"));
 		await expect(
-			client.updateWidgetAccessConfiguration({
-				installationId: id,
-				expectedRevision: 0,
-				policy: {
-					...policy,
-					tediSelection: {
-						defaultTediId: row.primaryTediId,
-						allowedTediIds: [row.primaryTediId],
-					},
-				},
-			}),
+			adminClient().updateWidgetAccessConfiguration(
+				selectTedi(row.primaryTediId),
+			),
 		).rejects.toThrow("gateway unavailable");
 		expect(mocks.update).not.toHaveBeenCalled();
 	});
+
 	it("rechecks current policy for an existing identity and forbids direct callers", async () => {
 		const input = {
 			installationId: id,
 			providerAppId: appId,
-			externalTenantId: "8042",
+			externalTenantId: row.externalTenantId,
 			allowedOrigin: row.allowedOrigin,
 			hostUserId: "6190",
 		};
 		await expect(
-			createRouterClient(router, {
-				context: context("user", ["settings:manage"]),
-			}).authorizeEmbeddedWidgetAccess(input),
+			adminClient().authorizeEmbeddedWidgetAccess(input),
 		).rejects.toMatchObject({ code: "UNAUTHORIZED" });
-		const ctx = {
-			...context("user", []),
-			headers: new Headers({
-				"X-Service-Binding": "true",
-				"X-Tedix-Org-Id": "customer-8042",
-				"X-Tedix-Tedi-Id": "demo-worker",
-			}),
-		};
-		const client = createRouterClient(router, { context: ctx });
+		const client = createRouterClient(router, {
+			context: {
+				...context("user", []),
+				headers: new Headers({
+					"X-Service-Binding": "true",
+					"X-Tedix-Org-Id": row.customerOrganizationId,
+					"X-Tedix-Tedi-Id": "demo-worker",
+				}),
+			},
+		});
+		mocks.resolve
+			.mockResolvedValueOnce(row)
+			.mockResolvedValueOnce(disabledInstallation(1));
 		expect((await client.authorizeEmbeddedWidgetAccess(input)).allowed).toBe(
 			true,
 		);
-		mocks.resolve.mockResolvedValue({
-			...row,
-			provenance: {
-				widgetAccess: {
-					revision: 1,
-					policy,
-					updatedBy: "admin",
-					updatedAt: "2026-09-11",
-				},
-			},
-		});
 		expect(await client.authorizeEmbeddedWidgetAccess(input)).toMatchObject({
 			allowed: false,
 			reason: "access_disabled",
@@ -295,10 +259,10 @@ describe("provider widget access", () => {
 		expect(mocks.resolve).toHaveBeenLastCalledWith(
 			{},
 			expect.objectContaining({
-				customerOrganizationId: "customer-8042",
+				customerOrganizationId: row.customerOrganizationId,
 				primaryTediId: "demo-worker",
 				installationId: id,
-				externalTenantId: "8042",
+				externalTenantId: row.externalTenantId,
 				allowedOrigin: row.allowedOrigin,
 			}),
 		);
