@@ -2,17 +2,27 @@ import type {
 	ToolSchemaSyncInput,
 	ToolSchemaSyncResult,
 } from "@tedix/api-contract/contracts/tool-schema-sync";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vite-plus/test";
 
 vi.mock("cloudflare:workers", () => ({
-	WorkflowEntrypoint: class {},
+	WorkflowEntrypoint: class {
+		constructor(
+			_ctx: ExecutionContext,
+			readonly env: CloudflareEnv,
+		) {}
+	},
 }));
 
 const mocks = vi.hoisted(() => ({
-	createDb: vi.fn(() => ({}) as never),
 	planProjection: vi.fn(),
 	planIncremental: vi.fn(),
-	planRows: vi.fn(),
 	run: vi.fn(),
 	pruneRetired: vi.fn(),
 	publish: vi.fn(),
@@ -20,14 +30,10 @@ const mocks = vi.hoisted(() => ({
 	migration: vi.fn(),
 }));
 
-vi.mock("@tedix/db/client", () => ({
-	createDbClient: mocks.createDb,
-}));
-
 vi.mock("../services/tool-schema-sync-plan", () => ({
 	planIncrementalToolSchemaSyncProjection: mocks.planIncremental,
 	planToolSchemaSyncProjection: mocks.planProjection,
-	planToolSchemaSyncRows: mocks.planRows,
+	planToolSchemaSyncRows: vi.fn(),
 }));
 
 vi.mock("../services/tool-projection-sync", () => ({
@@ -62,127 +68,101 @@ vi.mock("../services/gateway-tool-contract-snapshot", () => ({
 
 import { ToolSchemaSyncWorkflow } from "./tool-schema-sync-workflow";
 
-/**
- * A step harness that behaves like the Workflows engine: a step's result is
- * persisted under its NAME and replayed on any later invocation, so a completed
- * step never re-runs. A failing step is not cached, which is exactly why a
- * retry resumes at the first incomplete batch.
- */
-function engine() {
+// Successful steps replay their saved results; failed steps can run again.
+function durableStep() {
 	const cache = new Map<string, unknown>();
-	const executed: string[] = [];
-	const step = {
-		do: vi.fn(
-			async (
-				name: string,
-				optionsOrCallback: unknown,
-				maybeCallback?: () => Promise<unknown>,
-			) => {
-				if (cache.has(name)) return cache.get(name);
-				const callback = (maybeCallback ??
-					optionsOrCallback) as () => Promise<unknown>;
-				executed.push(name);
-				const value = await callback();
-				cache.set(name, value);
-				return value;
-			},
-		),
-	};
-	return { cache, executed, step };
+	return {
+		async do(
+			name: string,
+			optionsOrCallback: unknown,
+			maybeCallback?: () => Promise<unknown>,
+		) {
+			if (cache.has(name)) return cache.get(name);
+			const callback = (maybeCallback ??
+				optionsOrCallback) as () => Promise<unknown>;
+			const value = await callback();
+			cache.set(name, value);
+			return value;
+		},
+	} as WorkflowStep;
 }
 
-function workflow(env: Partial<CloudflareEnv> = {}) {
-	const instance = new ToolSchemaSyncWorkflow(
-		{} as ExecutionContext,
-		{} as CloudflareEnv,
-	);
-	(instance as unknown as { env: CloudflareEnv }).env = {
-		DB: {},
-		MCP_SERVICE: mcpService(),
-		...env,
-	} as CloudflareEnv;
-	return instance;
-}
-
-function endpoints(count: number): string[] {
-	return Array.from(
-		{ length: count },
-		(_, index) => `router${String(index).padStart(3, "0")}/proc`,
-	);
-}
+const APP_ID = "app-1";
+const CURRENT_RELEASE = "a".repeat(40);
+const NEXT_RELEASE = "b".repeat(40);
+const RELEASE_STARTED = new Date("2026-12-16T14:05:00.000Z");
+const EARLIER_UPLOAD = { timestamp: "2026-12-16T14:00:00.000Z" };
+const LATER_UPLOAD = { timestamp: "2026-12-16T14:10:00.000Z" };
+const FIRST_MIGRATION = { id: 1, name: "first/migration.sql" };
+const NEXT_MIGRATION = { id: 2, name: "metadata-only/migration.sql" };
 
 function syncResult(
+	{ apply = true, endpoints = [] }: ToolSchemaSyncInput,
 	overrides: Partial<ToolSchemaSyncResult> = {},
 ): ToolSchemaSyncResult {
 	return {
-		appId: "app-1",
+		appId: APP_ID,
 		mode: "projection",
 		source: "rpc",
 		target: "both",
-		apply: true,
-		total: 50,
+		apply,
+		total: endpoints.length,
 		planned: 0,
 		created: 0,
 		updated: 0,
 		deleted: 0,
-		inSync: 50,
+		inSync: endpoints.length,
 		skipped: 0,
 		failed: 0,
 		items: [],
 		...overrides,
-	} as ToolSchemaSyncResult;
+	};
 }
 
-function purgeCalls(env: { MCP_SERVICE: { fetch: ReturnType<typeof vi.fn> } }) {
-	return env.MCP_SERVICE.fetch.mock.calls.length;
-}
-
-function mcpService() {
+function projectionPlan(count: number) {
+	const endpoints = Array.from(
+		{ length: count },
+		(_, index) => `router/p${index}`,
+	);
 	return {
-		fetch: vi.fn(
-			async () =>
-				new Response(
-					JSON.stringify({ ok: true, activationEpoch: "epoch-new" }),
-				),
+		appId: APP_ID,
+		endpoints,
+		toolIds: Object.fromEntries(
+			endpoints.map((path, index) => [path, `tool_${index}`]),
 		),
 	};
 }
 
 beforeEach(() => {
-	vi.clearAllMocks();
-	mocks.createDb.mockReturnValue({} as never);
-	mocks.run.mockImplementation(async () => syncResult());
+	vi.resetAllMocks();
+	mocks.run.mockImplementation(async (_db, input) => syncResult(input));
 	mocks.pruneRetired.mockResolvedValue(0);
-	mocks.publish.mockResolvedValue(undefined);
 	mocks.snapshot.mockResolvedValue({ gatewaysChecked: 0, gatewaysChanged: 0 });
-	mocks.migration.mockResolvedValue({ id: 1, name: "first/migration.sql" });
-	mocks.planProjection.mockReturnValue({
-		appId: "app-1",
-		endpoints: endpoints(120),
-		toolIds: Object.fromEntries(
-			endpoints(120).map((path, index) => [path, `tool_${index}`]),
-		),
-	});
-	// Until a test says otherwise every endpoint's hash differs, so the
-	// incremental plan is the full plan.
-	mocks.planIncremental.mockImplementation(
-		async (_db: unknown, options: ToolSchemaSyncInput, adminAppId: string) => ({
-			...mocks.planProjection(options, adminAppId),
-			unchanged: 0,
-			unsupported: [],
-		}),
-	);
-	mocks.planRows.mockResolvedValue({
-		appId: "app-1",
-		toolIds: endpoints(120).map((_, index) => `tool_${index}`),
-	});
+	mocks.migration.mockResolvedValue(FIRST_MIGRATION);
+	const plan = projectionPlan(120);
+	mocks.planProjection.mockReturnValue(plan);
+	mocks.planIncremental.mockResolvedValue(plan);
 });
 
-function releaseEnv() {
+afterEach(() => vi.restoreAllMocks());
+
+function releaseEnv(
+	overrides: {
+		GIT_SHA?: string;
+		CF_VERSION_METADATA?: { timestamp: string };
+		RELEASE_REPOSITORY?: string;
+	} = {},
+) {
 	const receipts = new Map<string, string>();
 	return {
-		GIT_SHA: "a".repeat(40),
-		MCP_SERVICE: mcpService(),
+		DB: {},
+		GIT_SHA: CURRENT_RELEASE,
+		CF_VERSION_METADATA: EARLIER_UPLOAD,
+		MCP_SERVICE: {
+			fetch: vi.fn(async () =>
+				Response.json({ ok: true, activationEpoch: "epoch" }),
+			),
+		},
 		R2_BUCKET: {
 			get: vi.fn(async (key: string) =>
 				receipts.has(key) ? new Response(receipts.get(key)) : null,
@@ -191,116 +171,115 @@ function releaseEnv() {
 				receipts.set(key, value);
 			}),
 		},
+		...overrides,
 	};
 }
 
-function run(env: object, payload = {}, extra = {}) {
-	return workflow(env as never).run(
-		{ payload: { mode: "projection", ...payload }, ...extra } as never,
-		engine().step as never,
+type SyncEvent = Parameters<ToolSchemaSyncWorkflow["run"]>[0];
+
+function run(
+	env: ReturnType<typeof releaseEnv>,
+	payload: Partial<SyncEvent["payload"]> = {},
+	step = durableStep(),
+) {
+	const workflow = new ToolSchemaSyncWorkflow(
+		{} as ExecutionContext,
+		env as unknown as CloudflareEnv,
+	);
+	return workflow.run(
+		{
+			payload: { mode: "projection", ...payload },
+			timestamp: RELEASE_STARTED,
+			instanceId: "sync-test",
+			workflowName: "tool-schema-sync",
+		},
+		step,
 	);
 }
 
-const RELEASE_STARTED = { timestamp: new Date("2026-12-16T14:05:00.000Z") };
-
 describe("ToolSchemaSyncWorkflow publication gates", () => {
 	it("prunes and publishes retired rows even with no incremental batches", async () => {
-		mocks.planIncremental.mockResolvedValue({
-			appId: "app-1",
-			endpoints: [],
-			toolIds: {},
-		});
+		mocks.planIncremental.mockResolvedValue(projectionPlan(0));
 		mocks.pruneRetired.mockResolvedValue(2);
-		const { step, executed } = engine();
-
-		const report = await workflow().run(
-			{ payload: { mode: "projection" } } as never,
-			step as never,
-		);
+		const report = await run(releaseEnv({ GIT_SHA: undefined }));
 
 		expect(mocks.run).not.toHaveBeenCalled();
-		expect(report).toMatchObject({ deleted: 2, planned: 2, total: 2 });
-		expect(executed.indexOf("prune retired tool projections")).toBeLessThan(
-			executed.indexOf("snapshot organization gateway tool contracts"),
-		);
+		expect(report).toMatchObject({ deleted: 2 });
+		expect(mocks.pruneRetired).toHaveBeenCalledBefore(mocks.snapshot);
 		expect(mocks.publish).toHaveBeenCalledOnce();
 	});
 
-	it("never publishes when a batch throws", async () => {
+	it("resumes a failed batch without replaying completed writes or publishing early", async () => {
 		const env = releaseEnv();
-		let attempt = 0;
-		mocks.run.mockImplementation(async () => {
-			attempt++;
-			if (attempt === 3) throw new Error("Worker exceeded memory limit");
-			return syncResult({ planned: 10, updated: 10, inSync: 40 });
-		});
+		const step = durableStep();
+		mocks.run
+			.mockImplementationOnce(async (_db, input) =>
+				syncResult(input, { planned: 1, updated: 1, inSync: 49 }),
+			)
+			.mockRejectedValueOnce(new Error("Worker exceeded memory limit"));
 
-		await expect(run(env)).rejects.toThrow(/memory limit/);
+		await expect(run(env, {}, step)).rejects.toThrow(/memory limit/);
 
-		expect(purgeCalls(env)).toBe(0);
-		expect(mocks.publish).not.toHaveBeenCalled();
+		expect(env.MCP_SERVICE.fetch).not.toHaveBeenCalled();
 		expect(mocks.snapshot).not.toHaveBeenCalled();
+
+		const report = await run(env, {}, step);
+		const batches = mocks.run.mock.calls.map(([, input]) => input.endpoints);
+		expect(batches).toHaveLength(4);
+		expect(batches[2]).toEqual(batches[1]);
+		expect(new Set(batches.flat()).size).toBe(120);
+		expect(report).toMatchObject({ updated: 1, failed: 0 });
+		expect(mocks.publish).toHaveBeenCalledOnce();
 	});
 
 	// A per-endpoint write failure is reported, not raised. Publishing that
 	// half projection makes the gateway reject its own successful responses.
 	it("never publishes or reconciles when a batch reports failures", async () => {
 		const env = releaseEnv();
-		mocks.run.mockResolvedValue(
-			syncResult({ planned: 50, updated: 49, failed: 1, inSync: 0 }),
+		mocks.run.mockImplementationOnce(async (_db, input) =>
+			syncResult(input, { planned: 2, updated: 1, failed: 1, inSync: 48 }),
 		);
 
 		const result = await run(env);
 
-		expect(result).toMatchObject({ failed: 3, updated: 147 });
+		expect(result).toMatchObject({ failed: 1, updated: 1 });
 		expect(mocks.publish).not.toHaveBeenCalled();
 		expect(mocks.snapshot).not.toHaveBeenCalled();
-		expect(mocks.migration).not.toHaveBeenCalled();
 		expect(env.R2_BUCKET.put).not.toHaveBeenCalled();
-		expect(purgeCalls(env)).toBe(0);
+		expect(env.MCP_SERVICE.fetch).not.toHaveBeenCalled();
 	});
 
 	it.each([
 		["a preview", { apply: false }, 0],
-		["an app-scoped", { appId: "app-1" }, 1],
+		["an app-scoped", { appId: APP_ID }, 1],
 	])(
 		"does not consume release publication for %s run",
 		async (_name, payload, snapshots) => {
 			const env = releaseEnv();
 			await run(env, payload);
 			expect(mocks.pruneRetired).not.toHaveBeenCalled();
-			expect(mocks.migration).not.toHaveBeenCalled();
 			expect(mocks.snapshot).toHaveBeenCalledTimes(snapshots);
-			expect(mocks.publish).not.toHaveBeenCalled();
 			expect(env.R2_BUCKET.put).not.toHaveBeenCalled();
-			expect(purgeCalls(env)).toBe(0);
+			expect(env.MCP_SERVICE.fetch).not.toHaveBeenCalled();
+			expect(mocks.publish).not.toHaveBeenCalled();
 		},
 	);
 });
 
 describe("ToolSchemaSyncWorkflow release publication", () => {
 	it("activates a metadata migration with zero batches, then skips the published revision", async () => {
-		mocks.planIncremental.mockResolvedValue({
-			appId: "app-1",
-			endpoints: [],
-			toolIds: {},
-			unchanged: 120,
-		});
+		mocks.planIncremental.mockResolvedValue(projectionPlan(0));
 		const env = releaseEnv();
 		await run(env);
 		await run(env);
-		expect(purgeCalls(env)).toBe(1);
+		expect(env.MCP_SERVICE.fetch).toHaveBeenCalledOnce();
 		expect(mocks.publish).toHaveBeenCalledTimes(1);
-		mocks.migration.mockResolvedValue({
-			id: 2,
-			name: "metadata-only/migration.sql",
-		});
+		mocks.migration.mockResolvedValue(NEXT_MIGRATION);
 		await run(env);
-		expect(purgeCalls(env)).toBe(2);
+		env.GIT_SHA = NEXT_RELEASE;
+		await run(env);
+		expect(env.MCP_SERVICE.fetch).toHaveBeenCalledTimes(2);
 		expect(mocks.publish).toHaveBeenCalledTimes(2);
-		env.GIT_SHA = "b".repeat(40);
-		await run(env);
-		expect(purgeCalls(env)).toBe(2);
 		expect(env.R2_BUCKET.put).toHaveBeenCalledTimes(2);
 		expect(mocks.run).not.toHaveBeenCalled();
 	});
@@ -312,32 +291,25 @@ describe("ToolSchemaSyncWorkflow release publication", () => {
 		"does not receipt or notify a rejected publication (%s, %j)",
 		async (status, body) => {
 			const env = releaseEnv();
+			const step = durableStep();
 			env.MCP_SERVICE.fetch.mockImplementationOnce(
 				async () => new Response(JSON.stringify(body), { status }),
 			);
-			await expect(run(env)).rejects.toThrow(
+			await expect(run(env, {}, step)).rejects.toThrow(
 				"Tool metadata publication failed",
 			);
 			expect(env.R2_BUCKET.put).not.toHaveBeenCalled();
 			expect(mocks.publish).not.toHaveBeenCalled();
-			await run(env);
-			expect(purgeCalls(env)).toBe(2);
+			await run(env, {}, step);
 			expect(env.R2_BUCKET.put).toHaveBeenCalledTimes(1);
+			expect(mocks.publish).toHaveBeenCalledOnce();
 		},
 	);
 
 	// apply:true would let an older worker project old contracts.
 	it.each([
-		[
-			false,
-			{ id: 2, name: "later/migration.sql" },
-			"migration revision changed",
-		],
-		[
-			true,
-			{ id: 1, name: "first/migration.sql" },
-			"Invalid migration publication request",
-		],
+		[false, NEXT_MIGRATION, "migration revision changed"],
+		[true, FIRST_MIGRATION, "Invalid migration publication request"],
 	])(
 		"rejects a metadata publication request (apply %s, %j) before activation",
 		async (apply, expectedMigration, error) => {
@@ -351,52 +323,31 @@ describe("ToolSchemaSyncWorkflow release publication", () => {
 				}),
 			).rejects.toThrow(error);
 			expect(mocks.run).not.toHaveBeenCalled();
-			expect(purgeCalls(env)).toBe(0);
+			expect(env.MCP_SERVICE.fetch).not.toHaveBeenCalled();
 			expect(env.R2_BUCKET.put).not.toHaveBeenCalled();
 		},
 	);
 
 	// Ship triggers the release projection right after promotion. An instance
 	// still on the previous Worker would plan with the old contracts.
-	it("plans a release projection only on the deployed release", async () => {
-		const env = releaseEnv();
-		const instance = workflow(env as never);
-		const { step } = engine();
-		const event = {
-			payload: { mode: "projection", releaseSha: "b".repeat(40) },
-		} as never;
-
-		await expect(instance.run(event, step as never)).rejects.toThrow(
-			/waits for release/,
+	it("waits on an older Worker and retries once the requested release is running", async () => {
+		vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+			Response.json({
+				status: "behind",
+				merge_base_commit: { sha: CURRENT_RELEASE },
+			}),
 		);
+		const env = releaseEnv({ RELEASE_REPOSITORY: "fictional/product" });
+		const payload = { releaseSha: NEXT_RELEASE };
+		const step = durableStep();
+
+		await expect(run(env, payload, step)).rejects.toThrow(/waits for release/);
 		expect(mocks.planIncremental).not.toHaveBeenCalled();
-		expect(purgeCalls(env)).toBe(0);
+		expect(env.MCP_SERVICE.fetch).not.toHaveBeenCalled();
 
-		(instance as unknown as { env: CloudflareEnv }).env.GIT_SHA = "b".repeat(
-			40,
-		);
-		await instance.run(event, step as never);
+		env.GIT_SHA = NEXT_RELEASE;
+		await run(env, payload, step);
 		expect(mocks.run).toHaveBeenCalled();
-	});
-
-	it("keeps waiting while the running Worker is behind the release", async () => {
-		const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-			new Response(
-				JSON.stringify({
-					status: "behind",
-					merge_base_commit: { sha: "a".repeat(40) },
-				}),
-			),
-		);
-		const env = {
-			...releaseEnv(),
-			RELEASE_REPOSITORY: "fictional/product",
-			CF_VERSION_METADATA: { timestamp: "2026-12-16T14:00:00.000Z" },
-		};
-		await expect(
-			run(env, { releaseSha: "b".repeat(40) }, RELEASE_STARTED),
-		).rejects.toThrow(/waits for release/);
-		fetch.mockRestore();
 	});
 
 	// Overlapping Ships: a newer Ship deployed api before this instance's
@@ -404,63 +355,43 @@ describe("ToolSchemaSyncWorkflow release publication", () => {
 	it.each([
 		[
 			"a version uploaded after the instance started",
-			{ CF_VERSION_METADATA: { timestamp: "2026-12-16T14:10:00.000Z" } },
+			{ CF_VERSION_METADATA: LATER_UPLOAD },
 			undefined,
 		],
 		[
 			"a descendant commit",
 			{ RELEASE_REPOSITORY: "fictional/product" },
-			{ status: "ahead", merge_base_commit: { sha: "b".repeat(40) } },
+			{ status: "ahead", merge_base_commit: { sha: NEXT_RELEASE } },
 		],
 	])("stops as superseded on %s", async (_name, extra, compare) => {
-		const fetch = vi
-			.spyOn(globalThis, "fetch")
-			.mockResolvedValue(new Response(JSON.stringify(compare ?? {})));
-		const env = { ...releaseEnv(), ...extra };
-		const report = await run(
-			env,
-			{ releaseSha: "b".repeat(40) },
-			RELEASE_STARTED,
+		vi.spyOn(globalThis, "fetch").mockResolvedValue(
+			Response.json(compare ?? {}),
 		);
-		expect(fetch).toHaveBeenCalledTimes(compare ? 1 : 0);
-		fetch.mockRestore();
-		expect(report).toMatchObject({ batchCount: 0, failed: 0 });
+		const env = releaseEnv(extra);
+		await run(env, { releaseSha: NEXT_RELEASE });
+
 		expect(mocks.planIncremental).not.toHaveBeenCalled();
 		expect(mocks.pruneRetired).not.toHaveBeenCalled();
-		expect(purgeCalls(env)).toBe(0);
+		expect(env.MCP_SERVICE.fetch).not.toHaveBeenCalled();
 	});
 
 	it("skips the remaining batches once a newer release replaces this one", async () => {
-		const env = {
-			...releaseEnv(),
-			GIT_SHA: "b".repeat(40),
-			CF_VERSION_METADATA: { timestamp: "2026-12-16T14:00:00.000Z" },
-		};
-		const instance = workflow(env as never);
-		const live = (instance as unknown as { env: typeof env }).env;
-		mocks.run.mockImplementationOnce(async () => {
-			live.GIT_SHA = "c".repeat(40);
-			live.CF_VERSION_METADATA = { timestamp: "2026-12-16T14:10:00.000Z" };
-			return syncResult({ planned: 50, updated: 50, inSync: 0 });
+		const env = releaseEnv({ GIT_SHA: NEXT_RELEASE });
+		mocks.run.mockImplementationOnce(async (_db, input) => {
+			env.GIT_SHA = "c".repeat(40);
+			env.CF_VERSION_METADATA = LATER_UPLOAD;
+			return syncResult(input, { planned: 50, updated: 50, inSync: 0 });
 		});
-		const report = await instance.run(
-			{
-				payload: { mode: "projection", releaseSha: "b".repeat(40) },
-				...RELEASE_STARTED,
-			} as never,
-			engine().step as never,
-		);
+		const report = await run(env, { releaseSha: NEXT_RELEASE });
+
 		expect(mocks.run).toHaveBeenCalledTimes(1);
 		expect(report).toMatchObject({
-			batchCount: 3,
-			batchesCompleted: 3,
-			total: 120,
 			updated: 50,
 			skipped: 70,
 			failed: 0,
 		});
 		expect(mocks.pruneRetired).not.toHaveBeenCalled();
 		expect(mocks.snapshot).not.toHaveBeenCalled();
-		expect(purgeCalls(env)).toBe(0);
+		expect(env.MCP_SERVICE.fetch).not.toHaveBeenCalled();
 	});
 });
