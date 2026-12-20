@@ -608,9 +608,16 @@ function scriptedModel(script: ScriptStep[], modelId?: string): ModelPort {
 }
 
 export class TediAgentFixture extends DurableObject<WorkspaceEnv> {
+	#profileFailed = false;
+
 	async guestProfile(input: { tediId: string; userText: string }) {
-		if (input.userText === "Simulate a tedi profile failure")
+		if (
+			input.userText === "Simulate a tedi profile failure" &&
+			!this.#profileFailed
+		) {
+			this.#profileFailed = true;
 			throw new Error("Durable Object was reset.");
+		}
 		if (input.userText === "Simulate a slow tedi profile")
 			await new Promise((resolve) => setTimeout(resolve, 5_000));
 		return {

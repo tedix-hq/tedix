@@ -42,7 +42,6 @@ import { workspaceLog, type WorkspaceLogFields } from "./log";
 import { COMPATIBILITY_DATE, createLoaderSandbox } from "./sandbox";
 import type { WaitingApproval, WireControlFrame } from "./wire-control-frames";
 import { createWorkspaceSocket } from "./workspace-socket";
-import type { GuestProfile } from "./workspace-guest-profile";
 import { createWorkspaceTurnPolicy } from "./workspace-turn-policy";
 import { createWorkspaceTurnServices } from "./workspace-do-turns";
 import { createFollowFile } from "./workspace-follow-file";
@@ -72,7 +71,6 @@ export function wireWorkspaceDo(
 	const running = new Map<string, AbortController>();
 	const deciding = new Map<string, Promise<void>>();
 	const turnPolicies = new Map<string, TurnPolicy>();
-	const guestProfiles = new Map<string, GuestProfile>();
 	const stagedReceipts = new Map<string, Map<string, string>>();
 	const codeRuns = new Map<string, WorkspaceCodeRun>();
 	const viewsShown = new Map<string, number>();
@@ -495,7 +493,6 @@ export function wireWorkspaceDo(
 		turn: host.turn,
 		events,
 		diagnostics,
-		guestProfiles,
 		sendTurn: host.sendTurn,
 	});
 	const { turnModels, turnRecords, turnPlanning, turnExecution } =
@@ -559,13 +556,11 @@ export function wireWorkspaceDo(
 			link: conversationWork.linkConversationWork,
 			machineService: () => host.machineService(),
 		}),
-		guestProfiles,
 		running,
 		keepaliveMs: KEEPALIVE_MS,
 		turn: host.turn,
 		runningTurnIn,
 		defaultAnswerer: policy.defaultAnswerer,
-		defaultTediProfile: policy.defaultTediProfile,
 		privateTo: policy.privateTo,
 		refreshModelCatalog: (organizationId) =>
 			host.refreshModelCatalog(organizationId),
@@ -644,7 +639,6 @@ export function wireWorkspaceDo(
 		viewsShown,
 		toolImagesShown,
 		stagedReceipts,
-		guestProfiles,
 		turnPolicies,
 		waiters,
 		diagnostics,

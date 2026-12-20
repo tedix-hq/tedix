@@ -35,6 +35,10 @@ export type WorkspaceLogFields = {
 	interrupted: number;
 	retryCount: number;
 	durationMs: number;
+	stage: string;
+	tediLookupMs: number;
+	memoryAccessMs: number;
+	profileRpcMs: number;
 	accessMs: number;
 	helloMs: number;
 	queuedAt: number;

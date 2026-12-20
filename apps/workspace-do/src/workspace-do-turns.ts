@@ -12,7 +12,6 @@ type TurnDependencies = Omit<
 		Parameters<typeof createWorkspacePlan>[0],
 		| "modelCatalogEntries"
 		| "guestTurn"
-		| "takeGuestProfile"
 		| "guestProfile"
 		| "guestCatalog"
 		| "onlyOpenableBy"
@@ -31,7 +30,6 @@ export function createWorkspaceTurnServices(deps: TurnDependencies) {
 		...deps,
 		modelCatalogEntries: turnModels.modelCatalogEntries,
 		guestTurn: policy.guestTurn,
-		takeGuestProfile: policy.takeGuestProfile,
 		guestProfile: policy.guestProfile,
 		guestCatalog: policy.guestCatalog,
 		onlyOpenableBy: policy.onlyOpenableBy,

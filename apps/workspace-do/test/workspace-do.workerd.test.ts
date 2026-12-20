@@ -4099,7 +4099,7 @@ function tediRow(organizationId: string, id: string, name: string, owner = "") {
 	);
 }
 
-test("a message with no pick goes to the default tedi only when the sender may pick it", async () => {
+test("fresh chats keep an eligible default tedi on slow profiles and retry", async () => {
 	const organizationId = "org_default_tedi";
 	const ownChat = { organizationId, workspaceId: crypto.randomUUID() };
 	const other = { organizationId, workspaceId: crypto.randomUUID() };
@@ -4118,36 +4118,99 @@ test("a message with no pick goes to the default tedi only when the sender may p
 		setDefault(other.workspaceId, "u2-personal"),
 	]);
 
-	for (const [own, text, respondingTediId, reason] of [
-		[
-			ownChat,
-			"Simulate a tedi profile failure",
-			null,
-			/profile couldn’t be loaded/,
-		],
-		[ownChat, "Simulate a slow tedi profile", null, /profile took too long/],
-		[ownChat, "Who answers?", "org-helper", undefined],
-		[other, "Who answers?", null, /can’t select the default tedi/],
-	] as const) {
-		const ws = workspace(own);
-		const turn = await runScriptedTurn(
-			ws,
-			own,
-			text,
-			[{ text: "An answer." }],
-			{ defaultTedi: true },
-		);
+	const ws = workspace(ownChat);
+	const answer = "An answer.";
+	await ws.scriptModel(ownChat, [{ text: answer }, { text: answer }]);
+	const turns = await Promise.all(
+		[1, 2].map(() =>
+			sendUserTurn(ws, ownChat, "Simulate a slow tedi profile", {
+				defaultTedi: true,
+			}),
+		),
+	);
+	expect(turns[0]?.conversationId).not.toBe(turns[1]?.conversationId);
+	for (const turn of turns) {
+		await expectFinished(ws, ownChat, turn.turnId, answer);
 		const started = firstOfType(
-			await conversationEvents(ws, own, turn.conversationId),
+			await conversationEvents(ws, ownChat, turn.conversationId),
 			"turn.started",
 		);
-		expect(started?.respondingTediId).toBe(respondingTediId);
-		if (reason) expect(started?.answererNote).toMatch(reason);
-		else expect(started?.answererNote).toBeUndefined();
-		const prompt = (await ws.readSystemPrompts(own)).at(-1);
-		if (respondingTediId) expect(prompt).toMatch(/^You are tedi org-helper\./);
-		else expect(prompt).not.toMatch(/^You are tedi/);
+		expect(started?.respondingTediId).toBe("org-helper");
+		expect(started?.answererNote).toBeUndefined();
 	}
+	expect(await ws.readSystemPrompts(ownChat)).toEqual([
+		expect.stringMatching(/^You are tedi org-helper\./),
+		expect.stringMatching(/^You are tedi org-helper\./),
+	]);
+
+	const text = "Simulate a tedi profile failure";
+	const failed = await sendUserTurn(ws, ownChat, text, { defaultTedi: true });
+	await ws.awaitTurn(ownChat, failed.turnId, 20_000);
+	const failedEvents = await conversationEvents(
+		ws,
+		ownChat,
+		failed.conversationId,
+	);
+	expect(firstOfType(failedEvents, "turn.started")?.respondingTediId).toBe(
+		"org-helper",
+	);
+	expect(firstOfType(failedEvents, "turn.finished")).toMatchObject({
+		status: "error",
+		errorKind: "service",
+		error:
+			"Chat couldn’t load this tedi’s profile. Wait a moment and try again.",
+	});
+	expect(ofType(failedEvents, "assistant.done")).toHaveLength(0);
+
+	const socket = await openWorkspaceSocket(ws, ownChat);
+	onTestFinished(() => socket.close(1000, "test complete"));
+	await ws.scriptModel(ownChat, [{ text: answer }]);
+	const turnId = crypto.randomUUID();
+	const accepted = socketFramesUntil(
+		socket,
+		(frame) => frame.type === "turn.accepted",
+	);
+	socket.send(
+		JSON.stringify({
+			type: "send_turn",
+			clientTurnId: turnId,
+			conversationId: failed.conversationId,
+			retryOfTurnId: failed.turnId,
+			text,
+		}),
+	);
+	await accepted;
+	await expectFinished(ws, ownChat, turnId, answer);
+	expect(
+		ofType(
+			await conversationEvents(ws, ownChat, failed.conversationId),
+			"turn.started",
+		).at(-1),
+	).toMatchObject({
+		respondingTediId: "org-helper",
+		retryOfTurnId: failed.turnId,
+	});
+
+	const otherWorkspace = workspace(other);
+	const denied = await runFinishedTurn(
+		otherWorkspace,
+		other,
+		"Who answers?",
+		[{ text: answer }],
+		{ defaultTedi: true },
+	);
+	expect(
+		firstOfType(
+			await conversationEvents(otherWorkspace, other, denied.conversationId),
+			"turn.started",
+		),
+	).toMatchObject({
+		respondingTediId: null,
+		answererNote: expect.stringMatching(/can’t select the default tedi/),
+	});
+	expect((await otherWorkspace.readSystemPrompts(other)).at(-1)).not.toMatch(
+		/^You are tedi/,
+	);
 });
 
 describe("handing the conversation to a tedi", () => {

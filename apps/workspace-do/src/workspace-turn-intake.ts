@@ -28,7 +28,6 @@ import {
 import type { createWorkspacePlan } from "./workspace-plan";
 import { appFocusPrompt, isAgentBrowserTurn } from "./workspace-turn-input";
 import type { createWorkspaceTurnModels } from "./workspace-turn-models";
-import type { GuestProfile } from "./workspace-guest-profile";
 import type { createWorkspaceTurnPolicy } from "./workspace-turn-policy";
 
 interface Host {
@@ -51,7 +50,6 @@ interface Host {
 		ReturnType<typeof createWorkspaceConversations>,
 		"assertConversationWritable" | "ensureConversation"
 	>;
-	readonly guestProfiles: Map<string, GuestProfile>;
 	readonly running: Map<string, AbortController>;
 	readonly keepaliveMs: number;
 	bindScope(scope: WorkspaceScope): void;
@@ -66,9 +64,6 @@ interface Host {
 	defaultAnswerer: ReturnType<
 		typeof createWorkspaceTurnPolicy
 	>["defaultAnswerer"];
-	defaultTediProfile: ReturnType<
-		typeof createWorkspaceTurnPolicy
-	>["defaultTediProfile"];
 	privateTo: ReturnType<typeof createWorkspaceTurnPolicy>["privateTo"];
 	refreshModelCatalog(organizationId: string): Promise<void>;
 	configuredModels: ReturnType<
@@ -124,14 +119,15 @@ export function createWorkspaceTurnIntake(host: Host) {
 			if (waiting) return queuedReceipt(waiting);
 			// Resolved again when a queued message starts: the setting or the
 			// sender's right to the tedi may have changed meanwhile.
-			let defaultTedi: { tediId: string; name: string } | null = null;
 			let answererNote: string | undefined;
 			if (input.defaultTedi) {
 				const resolved = await host.defaultAnswerer(scope, input.actorId);
 				if (resolved && "note" in resolved) answererNote = resolved.note;
-				else defaultTedi = resolved;
-				const { tediId: _picked, ...rest } = input;
-				input = defaultTedi ? { ...rest, tediId: defaultTedi.tediId } : rest;
+				input = {
+					...input,
+					tediId:
+						resolved && "tediId" in resolved ? resolved.tediId : undefined,
+				};
 			}
 			await host.refreshModelCatalog(scope.organizationId);
 			const models = host.configuredModels();
@@ -262,29 +258,6 @@ export function createWorkspaceTurnIntake(host: Host) {
 						request,
 					}),
 				);
-			}
-			if (defaultTedi) {
-				const profile = await host.defaultTediProfile(
-					scope,
-					defaultTedi,
-					text,
-					isLocalChatModelId(modelId),
-				);
-				if ("note" in profile) {
-					const { tediId: _default, ...rest } = input;
-					input = rest;
-					answererNote = profile.note;
-				} else host.guestProfiles.set(turnId, profile);
-				// The profile call yields; a retried frame may have started this id.
-				const raced = host.turn(turnId);
-				if (raced) {
-					host.guestProfiles.delete(turnId);
-					return {
-						turnId,
-						conversationId: raced.conversation_id,
-						seq: raced.first_seq ?? host.events.latestSeq(),
-					};
-				}
 			}
 			if (
 				isAgentBrowserTurn(input.actorKind, input.actorId) &&

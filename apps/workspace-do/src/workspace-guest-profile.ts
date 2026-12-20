@@ -13,8 +13,8 @@ import { workspaceLog, type WorkspaceLogFields } from "./log";
 import { renderTediCatalog, type TediGuestService } from "./tedi";
 import type { TurnRow } from "./workspace-chat-rows";
 
-/** How long the default tedi's profile or guest catalog may take. */
-const DEFAULT_TEDI_PROFILE_TIMEOUT_MS = 4_000;
+const GUEST_CATALOG_TIMEOUT_MS = 4_000;
+const SLOW_GUEST_PROFILE_MS = 4_000;
 
 export interface GuestProfile {
 	systemPrompt: string;
@@ -45,7 +45,6 @@ interface GuestProfileHost {
 	readonly turn: (turnId: string) => TurnRow | undefined;
 	readonly events: Pick<SqlEventLedger, "ofTurn">;
 	readonly diagnostics: () => Partial<WorkspaceLogFields>;
-	readonly guestProfiles: Pick<Map<string, GuestProfile>, "get" | "delete">;
 }
 
 export function createWorkspaceGuestProfile(
@@ -60,7 +59,7 @@ export function createWorkspaceGuestProfile(
 	async function defaultAnswerer(
 		scope: WorkspaceScope,
 		actorId: string,
-	): Promise<{ tediId: string; name: string } | { note: string } | null> {
+	): Promise<{ tediId: string } | { note: string } | null> {
 		// Unreadable, the setting counts as unset: no line, the agent answers.
 		const tediId = await defaultTediId(scope).catch((error) => {
 			workspaceLog.warn("The workspace's default tedi could not be read", {
@@ -95,7 +94,7 @@ export function createWorkspaceGuestProfile(
 				return fallback(
 					`${name} isn’t set up to answer chats. Ask an administrator to check its setup.`,
 				);
-			return { tediId, name };
+			return { tediId };
 		} catch (error) {
 			workspaceLog.warn("The workspace's default tedi could not be checked", {
 				event: "workspace.default_tedi_unavailable",
@@ -108,102 +107,89 @@ export function createWorkspaceGuestProfile(
 		}
 	}
 
-	/** The default tedi's profile, or the reason it could not answer this turn. */
-	async function defaultTediProfile(
-		scope: WorkspaceScope,
-		recipient: { tediId: string; name: string },
-		text: string,
-		personaOnly: boolean,
-	): Promise<GuestProfile | { note: string }> {
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		try {
-			const profile = await Promise.race([
-				guestProfile(scope, recipient.tediId, text, "user", personaOnly),
-				new Promise<null>((resolve) => {
-					timer = setTimeout(
-						() => resolve(null),
-						DEFAULT_TEDI_PROFILE_TIMEOUT_MS,
-					);
-				}),
-			]);
-			if (profile) return profile;
-			workspaceLog.warn("The default tedi's profile took too long to load", {
-				event: "workspace.default_tedi_unavailable",
-				reason: "profile_timeout",
-				...host.diagnostics(),
-			});
-			return fallback(
-				`${recipient.name}’s profile took too long to load. Try again.`,
-			);
-		} catch (error) {
-			workspaceLog.warn("The default tedi's profile did not load", {
-				event: "workspace.default_tedi_unavailable",
-				error,
-				...host.diagnostics(),
-			});
-			return fallback(
-				`${recipient.name}’s profile couldn’t be loaded. Try again.`,
-			);
-		} finally {
-			clearTimeout(timer);
-		}
-	}
-
-	function takeGuestProfile(turnId: string): GuestProfile | undefined {
-		const profile = host.guestProfiles.get(turnId);
-		host.guestProfiles.delete(turnId);
-		return profile;
-	}
-
 	async function guestProfile(
 		scope: WorkspaceScope,
+		turnId: string,
 		tediId: string,
 		userText: string,
 		actorKind: ActorKind,
 		personaOnly: boolean,
 	): Promise<GuestProfile> {
-		const tedi = await getTediById(coreDb(host.env), tediId);
-		if (
-			!tedi ||
-			tedi.organizationId !== scope.organizationId ||
-			!tedi.isolateAgentId
-		)
-			throw new Error("Guest tedi is not in this organization");
-		// A personal tedi's memory stays out of a workspace others can read.
-		const core = coreDb(host.env);
-		let withMemory = false;
-		if (!personaOnly) {
-			const [workspace, permissions] = await Promise.all([
-				getOsWorkspace(core, scope),
-				loadOsWorkspacePermissionRows(core, { ...scope, collaborators: false }),
-			]);
-			withMemory =
-				!!workspace &&
-				guestMayUseMemory({
-					tedi,
-					workspace,
-					edges: permissions.edges,
-					links: permissions.links,
-				});
-		}
-		const profile = await tediService(tedi.isolateAgentId)
-			.guestProfile({
+		const startedAt = Date.now();
+		let stage = "tedi_lookup";
+		let tediLookupMs: number | undefined;
+		let memoryAccessMs: number | undefined;
+		try {
+			const core = coreDb(host.env);
+			const tedi = await getTediById(core, tediId);
+			if (
+				!tedi ||
+				tedi.organizationId !== scope.organizationId ||
+				tedi.retiredAt ||
+				!tedi.isolateAgentId
+			)
+				throw new Error("Guest tedi is unavailable in this organization");
+			const lookedUpAt = Date.now();
+			tediLookupMs = lookedUpAt - startedAt;
+			stage = "memory_access";
+			// A personal tedi's memory stays out of a workspace others can read.
+			let withMemory = false;
+			if (!personaOnly) {
+				const [workspace, permissions] = await Promise.all([
+					getOsWorkspace(core, scope),
+					loadOsWorkspacePermissionRows(core, {
+						...scope,
+						collaborators: false,
+					}),
+				]);
+				withMemory =
+					!!workspace &&
+					guestMayUseMemory({
+						tedi,
+						workspace,
+						edges: permissions.edges,
+						links: permissions.links,
+					});
+			}
+			const rpcStartedAt = Date.now();
+			memoryAccessMs = rpcStartedAt - lookedUpAt;
+			stage = "profile_rpc";
+			const profile = await tediService(tedi.isolateAgentId).guestProfile({
 				tediId,
 				organizationId: scope.organizationId,
 				sessionKey: `workspace:${scope.workspaceId}`,
 				userText: personaOnly ? "" : userText,
 				trust: actorKind === "user" && withMemory ? "trusted" : "untrusted",
 				...(personaOnly ? { personaOnly: true } : {}),
-			})
-			.catch((error: unknown) => {
-				throw new GuestProfileError(
-					error instanceof Error ? error.message : String(error),
-					{ cause: error },
-				);
 			});
-		// Without memory the tedi answers with its persona alone: its per-turn
-		// addenda carry memory recall, so they are left out too.
-		return withMemory ? profile : { ...profile, addenda: "" };
+			const finishedAt = Date.now();
+			if (finishedAt - startedAt >= SLOW_GUEST_PROFILE_MS)
+				workspaceLog.info("A guest tedi profile was slow to load", {
+					event: "workspace.guest_profile_slow",
+					...host.diagnostics(),
+					traceId: turnId,
+					durationMs: finishedAt - startedAt,
+					tediLookupMs,
+					memoryAccessMs,
+					profileRpcMs: finishedAt - rpcStartedAt,
+				});
+			// Without memory leave out per-turn addenda, which carry recall.
+			return withMemory ? profile : { ...profile, addenda: "" };
+		} catch (error) {
+			workspaceLog.warn("A guest tedi profile failed to load", {
+				event: "workspace.guest_profile_failed",
+				...host.diagnostics(),
+				traceId: turnId,
+				stage,
+				durationMs: Date.now() - startedAt,
+				tediLookupMs,
+				memoryAccessMs,
+			});
+			throw new GuestProfileError(
+				error instanceof Error ? error.message : String(error),
+				{ cause: error },
+			);
+		}
 	}
 
 	/** The guest calls on a tedi's own object. */
@@ -283,10 +269,7 @@ export function createWorkspaceGuestProfile(
 			const catalog = await Promise.race([
 				guest.service.guestToolCatalog(guest.scope),
 				new Promise<null>((resolve) => {
-					timer = setTimeout(
-						() => resolve(null),
-						DEFAULT_TEDI_PROFILE_TIMEOUT_MS,
-					);
+					timer = setTimeout(() => resolve(null), GUEST_CATALOG_TIMEOUT_MS);
 				}),
 			]);
 			return catalog ? renderTediCatalog(catalog) : null;
@@ -304,8 +287,6 @@ export function createWorkspaceGuestProfile(
 
 	return {
 		defaultAnswerer,
-		defaultTediProfile,
-		takeGuestProfile,
 		guestProfile,
 		guestTurn,
 		guestCatalog,

@@ -27,10 +27,7 @@ import type { TurnRequest, WorkspaceEnv, WorkspaceScope } from "./env";
 import type { WorkspaceLogFields } from "./log";
 import type { WorkspaceStorage } from "./runtime";
 import type { WireControlFrame } from "./wire-control-frames";
-import {
-	createWorkspaceGuestProfile,
-	type GuestProfile,
-} from "./workspace-guest-profile";
+import { createWorkspaceGuestProfile } from "./workspace-guest-profile";
 
 /** How long an object reuses the workspace's chat settings before rereading them. */
 const SETTINGS_TTL_MS = 60_000;
@@ -82,7 +79,6 @@ interface WorkspaceTurnPolicyHost {
 	readonly diagnostics: (
 		more?: () => Partial<WorkspaceLogFields>,
 	) => Partial<WorkspaceLogFields>;
-	readonly guestProfiles: Pick<Map<string, GuestProfile>, "get" | "delete">;
 	sendTurn(
 		scope: WorkspaceScope,
 		input: TurnRequest,

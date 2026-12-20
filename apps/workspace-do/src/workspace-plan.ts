@@ -82,9 +82,9 @@ interface WorkspacePlanHost {
 	) => Pick<TenantDataPort, "workspace" | "getOutput" | "listResources">;
 	readonly staged: Pick<StagedChanges, "get">;
 	readonly modelCatalogEntries: () => readonly ModelCatalogEntry[] | undefined;
-	readonly takeGuestProfile: (turnId: string) => GuestProfile | undefined;
 	readonly guestProfile: (
 		scope: WorkspaceScope,
+		turnId: string,
 		tediId: string,
 		userText: string,
 		actorKind: ActorKind,
@@ -291,6 +291,9 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 			},
 		);
 		const local = isLocalChatModelId(input.modelId);
+		const started = input.defaultTedi
+			? host.events.ofTurn(turnId, "turn.started")[0]
+			: undefined;
 		const [
 			workspace,
 			guest,
@@ -303,14 +306,14 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 		] = await Promise.all([
 			workspaceRead,
 			input.tediId
-				? (host.takeGuestProfile(turnId) ??
-					host.guestProfile(
+				? host.guestProfile(
 						scope,
+						turnId,
 						input.tediId,
-						input.text,
+						started?.type === "turn.started" ? started.text : input.text,
 						input.actorKind,
 						local,
-					))
+					)
 				: null,
 			!local && input.actorKind === "user"
 				? loadReferencedSkills(scope, input.text)
