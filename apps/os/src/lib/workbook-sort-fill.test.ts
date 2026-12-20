@@ -1,0 +1,84 @@
+import { workbookFromProjection } from "@tedix/api-contract/utils/os-output-content";
+import { describe, expect, it } from "vite-plus/test";
+import {
+	autoSum,
+	dragFill,
+	fillRange,
+	fillSeries,
+	sortFilter,
+	sortRange,
+} from "./workbook-sort-fill";
+
+describe("workbook sort and fill", () => {
+	it("fills relative formulas and formatting from the first row", () => {
+		const workbook = workbookFromProjection({
+			kind: "sheet",
+			columns: ["Amount", "Total"],
+			rows: [
+				[2, "=A1*$A$1"],
+				[3, null],
+			],
+		});
+		const sheet = workbook.sheets[0]!;
+		sheet.rows[0]![1]!.format = { bold: true };
+		const filled = fillRange(
+			workbook,
+			sheet.id,
+			{ rowStart: 0, rowEnd: 1, columnStart: 1, columnEnd: 1 },
+			"down",
+		);
+
+		expect(filled.sheets[0]!.rows[1]![1]).toMatchObject({
+			input: "=A2*$A$1",
+			format: { bold: true },
+		});
+	});
+
+	it("extends each drag-fill column's series into new rows", () => {
+		const workbook = workbookFromProjection({
+			kind: "sheet",
+			columns: ["Amount", "Item"],
+			rows: [
+				[2, "Item 01"],
+				[4, "Item 03"],
+			],
+		});
+		const source = { rowStart: 0, rowEnd: 1, columnStart: 0, columnEnd: 1 };
+		const filled = dragFill(workbook, workbook.sheets[0]!.id, source, {
+			...source,
+			rowEnd: 2,
+		});
+
+		expect(filled.sheets[0]!.rows[2]?.map((cell) => cell?.value)).toEqual([
+			6,
+			"Item 05",
+		]);
+		expect(fillSeries(["Item 01", "Item 03"])?.(-1)).toBeNull();
+	});
+
+	it("sorts table rows together and sums the sorted values", () => {
+		const workbook = workbookFromProjection({
+			kind: "sheet",
+			columns: ["Amount", "Item"],
+			rows: [
+				[4, "Four"],
+				[2, "Two"],
+			],
+		});
+		const sheetId = workbook.sheets[0]!.id;
+		const range = { rowStart: 0, rowEnd: 1, columnStart: 0, columnEnd: 0 };
+		const sorted = sortRange(workbook, sheetId, range, 0, "ascending");
+		const summed = autoSum(sorted, sheetId, range);
+
+		expect(
+			summed.sheets[0]!.rows.map((row) => row.map((cell) => cell?.input)),
+		).toEqual([
+			["2", "Two"],
+			["4", "Four"],
+			["=SUM(A1:A2)", ""],
+		]);
+		expect(sortFilter(workbook, sheetId, 0, "asc").sheets[0]).toBe(
+			workbook.sheets[0],
+		);
+	});
+});
