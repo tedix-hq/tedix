@@ -32,6 +32,7 @@ mock.module("electron", () => ({
 
 const { readBrowserSignIn, writeBrowserSignIn } =
 	await import("./desktop-sign-in");
+const { appSignInFromStatus } = await import("./desktop-sign-in-state");
 
 test("the sign-in file is owner-only even when it existed wider, and no temp file stays", () => {
 	const file = join(folder, "browser-sign-in.json");
@@ -52,3 +53,21 @@ test.each(["null", "3", '"text"', '{"privateKey":'])(
 		expect(readBrowserSignIn(file)).toBeUndefined();
 	},
 );
+
+test("a session answer that is neither yes nor no keeps the last sign-in", () => {
+	const signedIn = {
+		state: "in" as const,
+		name: "Ada",
+		email: "ada@example.com",
+		waiting: false,
+	};
+	for (const answer of [
+		{ status: 503, authenticated: false },
+		{ status: 200, authenticated: false, renewalRequired: true },
+		{ status: 200 },
+	])
+		expect(appSignInFromStatus(signedIn, answer)).toEqual(signedIn);
+	expect(
+		appSignInFromStatus(signedIn, { status: 401, authenticated: false }),
+	).toEqual({ ...signedIn, state: "out", name: "", email: "" });
+});

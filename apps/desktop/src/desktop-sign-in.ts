@@ -17,14 +17,17 @@ import { focusLoginRecovery } from "./setup-login-recovery";
 import { saveSettings, settings } from "./setup-runtime";
 import { appSignInCode } from "./setup-sign-ins";
 import { type AppSignIn, setAppSignIn, setupState } from "./setup-state";
-
-interface BrowserSignIn {
-	privateKey: JsonWebKey;
-	publicKey: string;
-	expires: number;
-	/** The Tedix OS address the browser signs in at; the finish page loads there too. */
-	origin?: string;
-}
+import {
+	appSignInFromStatus,
+	type BrowserSignIn,
+	browserSignInPage,
+	isTedixPage,
+	newBrowserSignIn,
+	openSignInCode,
+	SIGN_IN_WAIT_MS,
+	type SessionStatus,
+	signInFinishPage,
+} from "./desktop-sign-in-state";
 
 /** A missing, unreadable or malformed file is no sign-in waiting. */
 export function readBrowserSignIn(path: string): BrowserSignIn | undefined {
@@ -71,22 +74,11 @@ export function createDesktopSignIn({
 	/** A `tedix://` link that arrived before the window existed. */
 	let startLink: string | undefined;
 
-	function isTedixPage(url: string): boolean {
-		const target = URL.parse(url);
-		return (
-			target?.protocol === "https:" &&
-			(target.hostname === "tedix.dev" ||
-				target.hostname.endsWith(".tedix.dev"))
-		);
-	}
-
 	/**
 	 * The browser sign-in in progress: the key pair made for it. It is kept in a
 	 * file in the app's own data folder, next to the session it leads to, so
 	 * quitting the app between the two steps does not lose it.
 	 */
-	const SIGN_IN_WAIT_MS = 30 * 60_000;
-	const ECDH = { name: "ECDH", namedCurve: "P-256" } as const;
 	const browserSignInFile = () =>
 		join(app.getPath("userData"), "browser-sign-in.json");
 
@@ -115,7 +107,7 @@ export function createDesktopSignIn({
 		const view = windowState.os;
 		if (!view || view.webContents.isDestroyed()) return;
 		const read = ++signInRead;
-		const next = { ...appSignIn };
+		let next = { ...appSignIn };
 		try {
 			// Only a Tedix OS page can ask; on any other page the last answer stays.
 			if (!isOsHost(URL.parse(view.webContents.getURL())?.host ?? ""))
@@ -124,24 +116,8 @@ export function createDesktopSignIn({
 				`fetch("/auth/session-broker/status", { cache: "no-store" }).then(
 				async (response) => ({ status: response.status, ...(await response.json()) }),
 			)`,
-			)) as {
-				status: number;
-				authenticated?: boolean;
-				renewalRequired?: boolean;
-				user?: { name?: string; email?: string };
-			};
-			if (answer.authenticated === true) {
-				next.state = "in";
-				next.email = String(answer.user?.email ?? "");
-				next.name = String(answer.user?.name ?? "");
-			} else if (
-				answer.authenticated === false &&
-				!answer.renewalRequired &&
-				answer.status < 500
-			) {
-				next.state = "out";
-				next.email = next.name = "";
-			}
+			)) as SessionStatus;
+			next = appSignInFromStatus(next, answer);
 		} catch {
 			/* Offline or Tedix OS did not answer: keep what was known. */
 		}
@@ -186,11 +162,13 @@ export function createDesktopSignIn({
 	 */
 	async function signInWithBrowser(): Promise<void> {
 		const pending = await prepareSignIn();
-		const page = new URL("/auth/desktop/sign-in", pending.origin);
-		page.searchParams.set("key", pending.publicKey);
-		if (isolatedDesktop) page.searchParams.set("channel", desktopChannel);
+		const page = browserSignInPage(
+			pending.origin ?? osOrigin(),
+			pending.publicKey,
+			isolatedDesktop ? desktopChannel : undefined,
+		);
 		try {
-			await shell.openExternal(page.href);
+			await shell.openExternal(page);
 		} catch {
 			// Never log the sign-in link or pass it to the renderer.
 			const message =
@@ -222,18 +200,9 @@ export function createDesktopSignIn({
 
 	/** The key this app's sign-in is sealed to, reused while one is waiting. */
 	async function prepareSignIn(): Promise<BrowserSignIn> {
-		let pending = pendingBrowserSignIn();
-		log(`sign-in: started (${pending ? "same" : "new"} request)`);
-		if (!pending) {
-			const pair = await crypto.subtle.generateKey(ECDH, true, ["deriveBits"]);
-			pending = {
-				privateKey: await crypto.subtle.exportKey("jwk", pair.privateKey),
-				publicKey: Buffer.from(
-					await crypto.subtle.exportKey("raw", pair.publicKey),
-				).toString("base64url"),
-				expires: 0,
-			};
-		}
+		const waiting = pendingBrowserSignIn();
+		log(`sign-in: started (${waiting ? "same" : "new"} request)`);
+		const pending = waiting ?? (await newBrowserSignIn());
 		// The address the view is on now, so the session is made where it is used.
 		const viewing = URL.parse(windowState.os?.webContents.getURL() ?? "");
 		pending.origin =
@@ -252,58 +221,6 @@ export function createDesktopSignIn({
 			["Sign In with Browser", "Cancel"],
 		);
 		if (again === 0) await signInWithBrowser();
-	}
-
-	/**
-	 * Opens the code with the steps of `openDesktopSignInCode` in
-	 * `packages/auth/src/desktop-sign-in-code.ts`. Throws when the code was made
-	 * for another request.
-	 */
-	async function openSignInCode(
-		privateKey: JsonWebKey,
-		code: string,
-	): Promise<string> {
-		const bytes = Buffer.from(code, "base64url");
-		if (bytes.length < 78) throw new Error("Too short");
-		const sender = await crypto.subtle.importKey(
-			"raw",
-			bytes.subarray(0, 65),
-			ECDH,
-			false,
-			[],
-		);
-		const shared = await crypto.subtle.importKey(
-			"raw",
-			await crypto.subtle.deriveBits(
-				{ name: "ECDH", public: sender },
-				await crypto.subtle.importKey("jwk", privateKey, ECDH, false, [
-					"deriveBits",
-				]),
-				256,
-			),
-			"HKDF",
-			false,
-			["deriveKey"],
-		);
-		const key = await crypto.subtle.deriveKey(
-			{
-				name: "HKDF",
-				hash: "SHA-256",
-				salt: new Uint8Array(32),
-				info: new TextEncoder().encode("tedix-desktop-sign-in"),
-			},
-			shared,
-			{ name: "AES-GCM", length: 256 },
-			false,
-			["decrypt"],
-		);
-		return new TextDecoder().decode(
-			await crypto.subtle.decrypt(
-				{ name: "AES-GCM", iv: bytes.subarray(65, 77) },
-				key,
-				bytes.subarray(77),
-			),
-		);
 	}
 
 	/**
@@ -338,13 +255,13 @@ export function createDesktopSignIn({
 		log("sign-in: code opened, loading the finish page");
 		// The page signs in a moment after it loads.
 		setTimeout(() => void readAppSignIn(), 4000);
-		const finish = new URL("/login", pending.origin ?? osOrigin());
-		// The changing value makes this a full page load even when the view is
-		// already on `/login`; a change of only the part after `#` loads nothing.
-		finish.searchParams.set("attempt", String(Date.now()));
-		finish.hash = new URLSearchParams({ "desktop-sign-in": token }).toString();
+		const finish = signInFinishPage(
+			pending.origin ?? osOrigin(),
+			token,
+			Date.now(),
+		);
 		try {
-			await view.webContents.loadURL(finish.href);
+			await view.webContents.loadURL(finish);
 		} catch (error) {
 			// The page moving on before it finished loading is the sign-in working.
 			if ((error as { code?: string }).code === "ERR_ABORTED") return;
