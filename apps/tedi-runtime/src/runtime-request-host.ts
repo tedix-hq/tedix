@@ -15,7 +15,7 @@ import type { NativeAcpTurnInput } from "./acp-connection";
 import type { AdaptiveLearningMode } from "./adaptive-learning";
 import type { ArtifactsPushReceipt } from "./artifacts-git";
 import type { DoSqlRunner } from "./brain-bridge-do";
-import type { BrainDigest } from "./brain/brain-digest";
+import type { BrainDigest } from "./brain/brain-digest-types";
 import type { HttpPlatformClient } from "./brain/platform-client";
 import type { ChatTurnParams, FacetWorkflowTurnInput } from "./chat-turn-input";
 import type {

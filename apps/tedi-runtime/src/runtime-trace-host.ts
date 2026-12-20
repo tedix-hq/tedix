@@ -1,6 +1,6 @@
 import type { CompiledDirective } from "@tedix/context-core/compiler";
 import type { HarnessLoopPolicy } from "@tedix/context-core/harness-version";
-import type { BrainDigest } from "./brain/brain-digest";
+import type { BrainDigest } from "./brain/brain-digest-types";
 import type { HttpPlatformClient } from "./brain/platform-client";
 import type { AgentMcpRuntime } from "./mcp-client-runtime";
 import type { State } from "./runtime-state";

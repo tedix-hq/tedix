@@ -3,9 +3,9 @@ import { BillingAdmissionError } from "../billing-policy-denial.js";
 import { logTediSourceFailure } from "../context-failure-log.js";
 import {
 	brainDigestBillingDeferral,
-	compileBrainDigest,
 	isBrainDigestDeferred,
-} from "./brain-digest.js";
+} from "./brain-digest-deferral.js";
+import { compileBrainDigest } from "./brain-digest.js";
 import type { LlmClient } from "./llm-client.js";
 import type { PlatformClient } from "./platform-client.js";
 

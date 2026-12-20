@@ -9,14 +9,14 @@
  *
  * Single-row store: the digest is full-replaced on each compile, so we keep one
  * canonical row keyed by a constant id and overwrite it. The `BrainDigest`
- * shape is owned by `brain/brain-digest.ts` and stored as an opaque
+ * shape is owned by `brain/brain-digest-types.ts` and stored as an opaque
  * JSON blob — the store never queries by field.
  *
  * Schema (created lazily on first call):
  *   brain_digest(id PRIMARY KEY, digest_json, updated_at)
  */
 
-import type { BrainDigest } from "./brain/brain-digest";
+import type { BrainDigest } from "./brain/brain-digest-types";
 import type { DoSqlRunner } from "./brain-bridge-do";
 
 interface DigestRow {

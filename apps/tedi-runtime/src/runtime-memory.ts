@@ -10,7 +10,7 @@ import type {
 } from "@tedix/tedi-session/session-repo";
 import type { DoDedupStore } from "./brain-bridge-do";
 import type { DoBrainDigestStore } from "./brain-digest-store-do";
-import type { BrainDigest } from "./brain/brain-digest";
+import type { BrainDigest } from "./brain/brain-digest-types";
 import type { LlmClient } from "./brain/llm-client";
 import type { HttpPlatformClient } from "./brain/platform-client";
 import type { SkillSearchEntry } from "./brain/platform-client-skills";

@@ -10,12 +10,12 @@ import { getPublishedModelCatalog } from "@tedix/db/queries/model-catalog";
 import { getOrganizationRunnerPolicy } from "@tedix/db/queries/runner-policy";
 import {
 	BRAIN_DIGEST_BILLING_DEFERRAL_KEY,
-	type BrainDigest,
 	type BrainDigestBillingDeferral,
 	brainDigestBillingDeferral,
-	compileBrainDigest,
 	isBrainDigestDeferred,
-} from "./brain/brain-digest";
+} from "./brain/brain-digest-deferral";
+import type { BrainDigest } from "./brain/brain-digest-types";
+import { compileBrainDigest } from "./brain/brain-digest";
 import { auditRationaleCorpus } from "./brain/corpus-audit";
 import { logTediSourceFailure } from "./context-failure-log";
 import { observerCompletion } from "./observer-llm";

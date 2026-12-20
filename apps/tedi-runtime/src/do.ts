@@ -70,7 +70,7 @@ import type {
 import { type ToolSet } from "ai";
 import { DoDedupStore } from "./brain-bridge-do";
 import type { DoBrainDigestStore } from "./brain-digest-store-do";
-import { type BrainDigest } from "./brain/brain-digest";
+import type { BrainDigest } from "./brain/brain-digest-types";
 import type { HttpPlatformClient } from "./brain/platform-client";
 import { DoBrowserBudgetStore } from "./browser-budget-store-do";
 import { createTediBrowser, type TediBrowserSession } from "./browser-session";
