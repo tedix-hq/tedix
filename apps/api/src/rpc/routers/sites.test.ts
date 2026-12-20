@@ -38,6 +38,7 @@ const { mocks, partial } = vi.hoisted(() => {
 		purgeMcpAggregateCache: vi.fn(),
 		updateCmsSiteDomain: vi.fn(),
 		listCmsSitesByOrganization: vi.fn(),
+		recordSiteReconciliation: vi.fn(),
 		pauseCmsSiteUnlessRestoring: vi.fn(),
 		restoreCmsSiteUnlessDeprovisioning: vi.fn(),
 		getAppsByOrganization: vi.fn(),
@@ -98,6 +99,7 @@ vi.mock("@tedix/db/queries/member-memberships", () => mocks);
 vi.mock("@tedix/db/queries/organizations/records", () => mocks);
 vi.mock("@tedix/db/queries/organizations/features", () => mocks);
 vi.mock("@tedix/db/queries/site-versions", () => mocks);
+vi.mock("@tedix/db/queries/site-reconciliation", () => mocks);
 vi.mock("@tedix/db/queries/tenant-bundles", () => mocks);
 // The platform CMS app every authoring proxy links to by id.
 const CMS_APP = {
@@ -801,6 +803,32 @@ describe("CMS site creation", () => {
 			expect(mocks.emitAuditEvent).not.toHaveBeenCalled();
 			expect(env.CMS.fetch).not.toHaveBeenCalled();
 		},
+	);
+});
+
+it("records a duplicate hostname when two CMS sites share a host", async () => {
+	const second = {
+		...cmsSite,
+		id: "33333333-3333-4333-8333-333333333333",
+		slug: "blog",
+		canonicalUrl: `${cmsSite.canonicalUrl}/blog`,
+	};
+	mocks.listCmsSitesByOrganization.mockResolvedValue([cmsSite, second]);
+	await client().runReconciliation({});
+	expect(mocks.recordSiteReconciliation).toHaveBeenCalledWith(
+		expect.anything(),
+		expect.objectContaining({
+			findings: [
+				{
+					siteId: second.id,
+					slug: second.slug,
+					type: "cms",
+					code: "duplicate_hostname",
+					severity: "error",
+					detail: `Hostname is also assigned to site ${cmsSite.id}`,
+				},
+			],
+		}),
 	);
 });
 

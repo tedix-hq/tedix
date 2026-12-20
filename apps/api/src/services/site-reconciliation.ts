@@ -30,6 +30,25 @@ export async function reconcileOrganizationSites(input: {
 	]);
 	const issues: SiteFindingInput[] = [];
 	const hostOwners = new Map<string, string>();
+	function checkHostname(
+		site: { id: string; slug: string; canonicalUrl: string },
+		type: SiteFindingInput["type"],
+	) {
+		const hostname = new URL(site.canonicalUrl).hostname;
+		const owner = hostOwners.get(hostname);
+		if (owner === undefined) {
+			hostOwners.set(hostname, site.id);
+			return;
+		}
+		issues.push({
+			siteId: site.id,
+			slug: site.slug,
+			type,
+			code: "duplicate_hostname",
+			severity: "error",
+			detail: `Hostname is also assigned to site ${owner}`,
+		});
+	}
 	for (const site of cms) {
 		if (
 			!site.authoringAppId ||
@@ -71,7 +90,7 @@ export async function reconcileOrganizationSites(input: {
 							: "CMS site media bucket state could not be verified",
 				});
 		}
-		hostOwners.set(new URL(site.canonicalUrl).hostname, site.id);
+		checkHostname(site, "cms");
 	}
 	for (const site of docs) {
 		const builds = await listDocsBuilds(input.db, site.id);
@@ -98,18 +117,7 @@ export async function reconcileOrganizationSites(input: {
 				severity: "error",
 				detail: "Docs active build is absent or incomplete",
 			});
-		const hostname = new URL(site.canonicalUrl).hostname;
-		const owner = hostOwners.get(hostname);
-		if (owner)
-			issues.push({
-				siteId: site.id,
-				slug: site.slug,
-				type: "docs",
-				code: "duplicate_hostname",
-				severity: "error",
-				detail: `Hostname is also assigned to site ${owner}`,
-			});
-		else hostOwners.set(hostname, site.id);
+		checkHostname(site, "docs");
 	}
 	const completedAt = new Date().toISOString();
 	const runId = crypto.randomUUID();
