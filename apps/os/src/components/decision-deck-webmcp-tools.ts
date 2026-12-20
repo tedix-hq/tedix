@@ -2,15 +2,19 @@ import {
 	webMcpError,
 	webMcpResult,
 	type WebMcpToolDef,
-	type WebMcpToolResult,
 } from "@tedix/webmcp-core/model-context";
 import type { DecisionEnvelope } from "@tedix/api-contract/schemas/os-decision-deck";
 // Type-only: erased at runtime, so the module stays import-inert.
 import type {
 	DeckCardAgentHandle,
-	DeckCardAgentOutcome,
 	DeckNotUsefulHandle,
 } from "@/lib/deck-card-agent";
+import {
+	guarded,
+	outcome,
+	SHOW_DECISION_DECK_CARD,
+	snapshot,
+} from "./decision-deck-webmcp-state";
 
 /**
  * WebMCP tools for the Decision Deck. Reads return the card on screen. Every
@@ -64,81 +68,12 @@ export interface DecisionDeckController {
 
 const READ = "get_decision_deck_card";
 const LIST = "list_decision_deck_cards";
-const SHOW = "set_decision_deck_card";
 const OPTION = "set_decision_card_option";
 
 const cardIdProperty = {
 	type: "string",
 	description: `The id of the card on screen, exactly as ${READ} returns it.`,
 };
-
-function outcome(result: DeckCardAgentOutcome, cardId: string) {
-	return result.ok
-		? webMcpResult({ cardId, status: result.status })
-		: webMcpError(result.error);
-}
-
-function guarded(
-	current: () => DecisionDeckController,
-	args: Record<string, unknown>,
-	act: (
-		state: DecisionDeckController,
-		cardId: string,
-	) => Promise<WebMcpToolResult>,
-): Promise<WebMcpToolResult> {
-	let state: DecisionDeckController;
-	try {
-		state = current();
-	} catch {
-		return Promise.resolve(
-			webMcpError("Decisions is unavailable. Try again in a moment."),
-		);
-	}
-	const cardId = typeof args.cardId === "string" ? args.cardId : "";
-	if (!state.card) return Promise.resolve(webMcpError("No card is on screen."));
-	if (cardId !== state.card.id)
-		return Promise.resolve(
-			webMcpError(
-				`Card "${cardId}" is not the card on screen ("${state.card.id}"). Act only on the card in view; if the person named another card, show it with ${SHOW} first.`,
-			),
-		);
-	if (state.mode === "history")
-		return Promise.resolve(webMcpError("Past decisions are read-only."));
-	return act(state, cardId).catch(() =>
-		webMcpError("The card could not be changed. Try again in a moment."),
-	);
-}
-
-function snapshot(state: DecisionDeckController) {
-	const agent = state.agent?.() ?? null;
-	return {
-		mode: state.mode,
-		card: state.card
-			? {
-					...state.card,
-					...(agent
-						? {
-								answer: {
-									field: agent.field,
-									value: agent.value,
-									suggestedAnswers: agent.suggestedAnswers,
-								},
-								options: agent.actions,
-								preparedOptionId: agent.stagedOptionId,
-							}
-						: {}),
-					canMarkNotUseful: Boolean(state.notUseful?.()),
-					canSnooze: Boolean(
-						state.later ||
-						agent?.actions.some((action) => action.intent === "later"),
-					),
-				}
-			: null,
-		readiness: state.readiness,
-		remaining: state.remaining,
-		queue: state.queue ?? [],
-	};
-}
 
 export function buildDecisionDeckWebMcpTools(
 	current: () => DecisionDeckController,
@@ -185,7 +120,7 @@ export function buildDecisionDeckWebMcpTools(
 			},
 		},
 		{
-			name: SHOW,
+			name: SHOW_DECISION_DECK_CARD,
 			description:
 				"Bring a card the person named in this chat onto the screen. Use it only for a card the person asked about; it changes nothing on the card.",
 			annotations: {
