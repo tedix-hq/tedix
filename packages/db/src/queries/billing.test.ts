@@ -1303,9 +1303,8 @@ describe("active billing agents", () => {
 		`);
 		const logs = openDatabase();
 		logs.exec(renderLogsDbSchema("external_agent_attributions"));
-		logs.exec(renderLogsDbSchema("log_partition"));
+		// No directory table: billing searches the writer instead of reading its range.
 		logs.exec(`
-			INSERT INTO log_partition VALUES ('current', 'active', '${PERIOD_START}', NULL, '${PERIOD_START}');
 			WITH activity(id, org, principal, at) AS (VALUES
 				('attr-1','org-1','ext-1','2026-07-15T12:00:00.000Z'),
 				('logs-only','org-1','ext-2','${PERIOD_START}'),
@@ -1326,7 +1325,7 @@ describe("active billing agents", () => {
 			{
 				// No receipts table: a read of this out-of-period partition would fail.
 				LOGS_DB_2: createD1Facade(sealed),
-				LOGS_DB_1: createD1Facade(logs, {
+				LOGS_DB: createD1Facade(logs, {
 					onPrepare(query) {
 						plans.push(sqliteQueryPlan(logs, query));
 					},

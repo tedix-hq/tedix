@@ -197,7 +197,7 @@ async function activeExternalPrincipalIds(
 					.groupBy(attributions.principalId);
 	const partitions = await overlappingLogPartitions(
 		getLogStores(db)?.partitions ?? [],
-		{ from: params.periodStart, to: params.periodEnd },
+		{ from: params.periodStart, to: params.periodEnd, searchWriter: true },
 	);
 	const logs = await Promise.all(
 		partitions.map((store) =>

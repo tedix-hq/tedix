@@ -8,6 +8,7 @@ import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
 import {
 	mergeLogStoreRows,
+	overlappingLogPartitions,
 	readLogStores,
 	readLogStoresAndArchives,
 } from "./log-store";
@@ -126,7 +127,7 @@ describe("log partition directory", () => {
 	it("shares completed directory reads across invocations and refreshes after 30 seconds", async () => {
 		vi.useFakeTimers();
 		const main = store();
-		const logs = store({ from: "2026-01-01", to: "2026-02-01" });
+		const logs = store({ from: "2026-01-01" });
 		const prepare = vi.spyOn(logs.binding, "prepare");
 		const directoryReads = () =>
 			prepare.mock.calls.filter(([sql]) =>
@@ -155,6 +156,32 @@ describe("log partition directory", () => {
 		]);
 		expect(directoryReads()).toHaveLength(2);
 		expect(session.metrics.queries).toBe(1);
+	});
+
+	it("keeps sealed ranges and lets index-guarded reads search the writer", async () => {
+		vi.useFakeTimers();
+		const main = store();
+		const writer = store({ from: "2026-03-01" });
+		const sealed = store({ from: "2026-01-01", to: "2026-02-01" });
+		const reads = [writer, sealed].map((s) => vi.spyOn(s.binding, "prepare"));
+		configureLogStore(main.db, {
+			LOGS_DB: writer.binding,
+			LOGS_DB_1: sealed.binding,
+		});
+		const bindings = getLogStores(main.db)!.partitions;
+		const options = {
+			from: "2026-01-15",
+			to: "2026-01-20",
+			searchWriter: true,
+		};
+		expect(
+			(await overlappingLogPartitions(bindings, options)).map(
+				(db) => db.$client,
+			),
+		).toEqual([writer.db.$client, sealed.db.$client]);
+		await vi.advanceTimersByTimeAsync(3_600_000);
+		await overlappingLogPartitions(bindings, options);
+		expect(reads.map((read) => read.mock.calls.length)).toEqual([0, 1]);
 	});
 
 	it("surfaces partition query failures instead of returning a partial timeline", async () => {

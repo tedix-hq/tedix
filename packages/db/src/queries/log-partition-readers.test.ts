@@ -90,7 +90,7 @@ describe("partition-aware query callers", () => {
 		{ runId: "run", limit: 100 },
 		{ runIds: ["run"], limit: 100 },
 	])(
-		"reuses analytics ranges for $limit-row event reads with %o and searches expired ranges directly",
+		"reuses analytics ranges for $limit-row event reads with %o and keeps sealed ranges after the active cache expires",
 		async (filter) => {
 			const { main, active, old } = await split();
 			await active.db.insert(tediRuntimeEvents).values({
@@ -129,13 +129,13 @@ describe("partition-aware query callers", () => {
 			const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 30_001);
 			try {
 				expect((await latest()).map((row) => row.id)).toEqual(["start"]);
-				expect(oldPrepare).toHaveBeenCalledWith(
+				expect(oldPrepare).not.toHaveBeenCalled();
+				expect(activePrepare).toHaveBeenCalledWith(
 					expect.stringContaining('from "tedi_runtime_events"'),
 				);
-				for (const prepare of [activePrepare, oldPrepare])
-					expect(prepare).not.toHaveBeenCalledWith(
-						expect.stringContaining('from "log_partition"'),
-					);
+				expect(activePrepare).not.toHaveBeenCalledWith(
+					expect.stringContaining('from "log_partition"'),
+				);
 			} finally {
 				clock.mockRestore();
 			}

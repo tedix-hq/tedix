@@ -25,6 +25,11 @@ export interface ReadLogStoresOptions {
 	to?: string;
 	/** For indexed point lookups, search unknown ranges instead of fetching their directory. */
 	cachedRangesOnly?: boolean;
+	/**
+	 * For index-guarded reads, search the `LOGS_DB` writer unless its range is
+	 * cached. Its open active range rarely prunes, so its directory read only adds latency.
+	 */
+	searchWriter?: boolean;
 	signal?: AbortSignal;
 	/** Defaults to main-first so moved-row deduplication keeps the main copy. */
 	order?: "main-first" | "logs-first";
@@ -55,15 +60,20 @@ export async function readLogStores<T>(
 
 export async function overlappingLogPartitions(
 	bindings: LogStores["partitions"],
-	options: Pick<ReadLogStoresOptions, "from" | "to" | "cachedRangesOnly">,
+	options: Pick<
+		ReadLogStoresOptions,
+		"from" | "to" | "cachedRangesOnly" | "searchWriter"
+	>,
 ) {
 	const partitions = await Promise.all(
-		bindings.map(async ({ db }) => {
+		bindings.map(async ({ binding, db }) => {
 			// Without time bounds every partition overlaps; no directory read can prune it.
 			if (!options.from && !options.to) return db;
-			const row = options.cachedRangesOnly
-				? getCachedLogPartition(db)
-				: await readLogPartition(db);
+			const row =
+				options.cachedRangesOnly ||
+				(options.searchWriter && binding === "LOGS_DB")
+					? getCachedLogPartition(db)
+					: await readLogPartition(db);
 			if (row === undefined) return db;
 			if (!row) throw new Error("Logs partition has no log_partition row");
 			// Inclusive bounds are conservative for strict cursors and second-granular audit rows.

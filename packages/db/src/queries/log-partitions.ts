@@ -108,7 +108,9 @@ export async function readLogPartition(db: DbQueryClient) {
 				throw new Error("Invalid log_partition range or state");
 			if (partitionCache.get(binding) === cached)
 				partitionCache.set(binding, {
-					expiresAt: Date.now() + 30_000,
+					// Sealing is final and fixes both bounds; an active row can still be sealed.
+					expiresAt:
+						partition?.state === "sealed" ? Infinity : Date.now() + 30_000,
 					row: partition,
 				});
 			return partition;
