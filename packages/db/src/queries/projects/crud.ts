@@ -11,7 +11,7 @@ import {
 	sql,
 } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
-import { coreStore, jsonParameter } from "../../core-store/dialect";
+import { coreStore } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import {
 	type NewProject,
@@ -20,6 +20,7 @@ import {
 	projects as schemaProjects,
 } from "../../schema/projects";
 import { workItems as schemaWorkItems } from "../../schema/work-items";
+import { buildProjectMetadataUpdate } from "./metadata";
 import { ProjectPurposeError, validateProjectPurposeChange } from "./purpose";
 
 export interface CreateProjectParams {
@@ -193,32 +194,8 @@ export async function updateProject(
 	if (params.ownerUserId !== undefined) set.ownerUserId = params.ownerUserId;
 	if (params.objectiveId !== undefined) set.objectiveId = params.objectiveId;
 	if (params.targetDate !== undefined) set.targetDate = params.targetDate;
-	if (params.metadata !== undefined) {
-		const metadata = jsonParameter(db, params.metadata);
-		set.metadata =
-			coreStore(db) === "postgres"
-				? sql`CASE WHEN (${projects.metadata} -> 'repositoryObserver') IS NOT NULL
-			THEN (${metadata} - 'repositoryObserver') || jsonb_build_object('repositoryObserver', ${projects.metadata} -> 'repositoryObserver')
-			ELSE ${metadata} - 'repositoryObserver' END`
-				: sql`CASE WHEN json_type(${projects.metadata}, '$.repositoryObserver') IS NOT NULL
-			THEN json_set(json_remove(json(${metadata}), '$.repositoryObserver'), '$.repositoryObserver', json_extract(${projects.metadata}, '$.repositoryObserver'))
-			ELSE json_remove(json(${metadata}), '$.repositoryObserver') END`;
-	}
-	if (params.metadata !== undefined || params.workTriage !== undefined) {
-		const base = set.metadata ?? projects.metadata;
-		const triage =
-			params.workTriage === undefined
-				? undefined
-				: jsonParameter(db, { workTriage: params.workTriage });
-		set.metadata =
-			coreStore(db) === "postgres"
-				? triage
-					? sql`coalesce(${base}, '{}'::jsonb) || ${triage}`
-					: sql`(coalesce(${base}, '{}'::jsonb) - 'workTriage') || case when ${projects.metadata} ? 'workTriage' then jsonb_build_object('workTriage', ${projects.metadata} -> 'workTriage') else '{}'::jsonb end`
-				: triage
-					? sql`json_patch(coalesce(${base}, '{}'), ${triage})`
-					: sql`case when json_type(${projects.metadata}, '$.workTriage') is not null then json_set(${base}, '$.workTriage', json_extract(${projects.metadata}, '$.workTriage')) else json_remove(${base}, '$.workTriage') end`;
-	}
+	const metadata = buildProjectMetadataUpdate(db, projects.metadata, params);
+	if (metadata !== undefined) set.metadata = metadata;
 
 	const updateRow = db
 		.update(projects)
