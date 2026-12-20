@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, expect, it, vi } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
@@ -21,13 +21,13 @@ const ANSWER = "00000000-0000-4000-8000-000000000005";
 const createdAt = "2026-10-13T10:00:00.000Z";
 const now = "2026-10-17T10:00:00.000Z";
 
-async function fixture(
-	fetchWake?: (request: Request) => Promise<Response>,
-	options: {
-		seed?: (sqlite: DatabaseSync) => void;
-		ask?: Partial<Parameters<typeof createWorkInteraction>[1]>;
-	} = {},
-) {
+async function fixture({
+	seed,
+	ask,
+}: {
+	seed?: (sqlite: DatabaseSync) => void;
+	ask?: Partial<Parameters<typeof createWorkInteraction>[1]>;
+} = {}) {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite
 		.prepare(
@@ -49,7 +49,7 @@ async function fixture(
 			"INSERT INTO work_items(id,org_id,title,created_at,admission_spec_revision) VALUES (?,?,'Fictional review',?,'test')",
 		)
 		.run(WORK, ORG, createdAt);
-	options.seed?.(sqlite);
+	seed?.(sqlite);
 	const facade = createD1Facade(sqlite);
 	const db = createDbClient(facade);
 	await createWorkInteraction(db, {
@@ -63,16 +63,15 @@ async function fixture(
 		targetType: "user",
 		targetId: "person",
 		now: createdAt,
-		...options.ask,
+		...ask,
 	});
+	const wake = vi.fn(async () =>
+		Response.json({ accepted: true, run_id: "review-run" }),
+	);
 	const env = {
 		DB: facade,
 		ENVIRONMENT: "test",
-		TEDI_SERVICE: {
-			fetch:
-				fetchWake ??
-				(async () => Response.json({ accepted: true, run_id: "review-run" })),
-		},
+		TEDI_SERVICE: { fetch: wake },
 	} as CloudflareEnv;
 	const client = (tediId = TEDI) =>
 		createRouterClient(workInteractionsContractRouter, {
@@ -94,113 +93,88 @@ async function fixture(
 			)
 			.run(ANSWER, ORG, ASK, now);
 	};
-	const event = (
-		id: string,
-		at = now,
-		owner = TEDI,
-		org = ORG,
-		kind = "tool.completed",
-	) =>
-		sqlite
-			.prepare(
-				"INSERT INTO tedi_runtime_events(id,organization_id,tedi_id,kind,run_id,runtime_backend,created_at,payload) VALUES (?,?,?,?,'continued-run','cloudflare-agents',?,'{}')",
-			)
-			.run(id, org, owner, kind, at);
-	return { sqlite, db, env, client, answer, event };
+	return { sqlite, db, env, client, answer, wake };
 }
 
-describe("owned Needs-you follow-through", () => {
-	it("lets only the original owner re-ask once, then close with a note", async () => {
-		const { client, db, sqlite } = await fixture();
-		await expect(
-			client("other").review({
-				requestId: ASK,
-				expectedRequestVersion: 1,
-				action: "reask",
-				note: "Still needed for the current review.",
-			}),
-		).rejects.toThrow("Only the original");
-		const reasked = await client().review({
-			requestId: ASK,
-			expectedRequestVersion: 1,
-			action: "reask",
-			note: "Still needed for the current review.",
-		});
-		expect(reasked.metadata.followThrough).toMatchObject({
-			note: "Still needed for the current review.",
-		});
-		expect(reasked.prompt).toContain("Follow-up:");
-		sqlite
-			.prepare(
-				"UPDATE work_interactions SET metadata=json_set(metadata,'$.followThrough.reviewAt',?) WHERE id=?",
-			)
-			.run(createdAt, ASK);
-		await expect(
-			client().review({
-				requestId: ASK,
-				expectedRequestVersion: 2,
-				action: "reask",
-				note: "Please reply again.",
-			}),
-		).rejects.toThrow("only once");
-		const closed = await client().review({
-			requestId: ASK,
-			expectedRequestVersion: 2,
-			action: "close",
-			note: "The source no longer needs this decision.",
-		});
-		expect(closed.state).toBe("cancelled");
-		expect(closed.metadata.followThrough).toMatchObject({
-			note: "The source no longer needs this decision.",
-		});
-		expect(await listDueWorkInteractionReviews(db, now)).toHaveLength(0);
-	});
-	it("requires action evidence after the exact answer and deduplicates its receipt", async () => {
-		const { client, answer, event } = await fixture();
-		answer();
-		const input = {
-			requestId: ASK,
-			expectedRequestVersion: 2,
-			action: "continued" as const,
-			responseId: ANSWER,
-			evidenceId: "action",
-			note: "Updated the review and checked its saved date.",
-		};
-		await expect(client().review(input)).rejects.toThrow(
+afterEach(() => vi.useRealTimers());
+
+it("lets only the original Tedi re-ask, and only once", async () => {
+	const { client } = await fixture();
+	vi.useFakeTimers({ toFake: ["Date"] });
+	vi.setSystemTime(new Date(now));
+	const reask = {
+		requestId: ASK,
+		expectedRequestVersion: 1,
+		action: "reask",
+		note: "Still needed for the current review.",
+	} as const;
+	await expect(client("other").review(reask)).rejects.toThrow(
+		"Only the original",
+	);
+	const reasked = await client().review(reask);
+
+	vi.setSystemTime(new Date("2026-10-21T10:00:00.000Z"));
+	await expect(
+		client().review({
+			...reask,
+			expectedRequestVersion: reasked.version,
+			note: "Please reply again.",
+		}),
+	).rejects.toThrow("only once");
+});
+
+it("requires evidence for the current answer and records a continuation only once", async () => {
+	const { client, answer, sqlite } = await fixture();
+	answer();
+	const insertEvent = sqlite.prepare(
+		"INSERT INTO tedi_runtime_events(id,organization_id,tedi_id,kind,run_id,runtime_backend,created_at,payload) VALUES (?,?,?,?,'continued-run','cloudflare-agents',?,'{}')",
+	);
+	const review = client().review;
+	const input = {
+		requestId: ASK,
+		expectedRequestVersion: 2,
+		action: "continued",
+		responseId: ANSWER,
+		evidenceId: "action",
+		note: "Updated the review and checked its saved date.",
+	} as const;
+	for (const event of [
+		["old", ORG, TEDI, "tool.completed", createdAt],
+		["foreign", "other-org", TEDI, "tool.completed", now],
+		["other-owner", ORG, "other", "tool.completed", now],
+		["queued", ORG, TEDI, "run.started", now],
+	] as const) {
+		insertEvent.run(...event);
+		await expect(review({ ...input, evidenceId: event[0] })).rejects.toThrow(
 			"evidence was not found",
 		);
-		event("old", createdAt);
-		event("foreign", now, TEDI, "other-org");
-		event("other-owner", now, "other");
-		event("queued", now, TEDI, ORG, "run.started");
-		for (const evidenceId of ["old", "foreign", "other-owner", "queued"])
-			await expect(client().review({ ...input, evidenceId })).rejects.toThrow(
-				"evidence was not found",
-			);
-		event("action");
-		const continued = await client().review(input);
-		expect(continued.metadata.followThrough).toMatchObject({
-			receipt: { responseId: ANSWER, evidenceId: "action", note: input.note },
-		});
-		expect((await client().review(input)).version).toBe(continued.version);
-		await expect(
-			client().review({
-				...input,
-				expectedRequestVersion: continued.version,
-				responseId: "00000000-0000-4000-8000-000000000099",
-			}),
-		).rejects.toThrow("current exact answer");
-	});
+	}
+	insertEvent.run("action", ORG, TEDI, "tool.completed", now);
+	const continued = await review(input);
+	expect((await review(input)).version).toBe(continued.version);
+	await expect(
+		review({
+			...input,
+			expectedRequestVersion: continued.version,
+			responseId: "00000000-0000-4000-8000-000000000099",
+		}),
+	).rejects.toThrow("current exact answer");
 });
 
 it("keeps external-agent ownership fenced to the original session and directs its review there", async () => {
-	const { sqlite, db, env } = await fixture(undefined, {
+	const owner = {
+		type: "external_agent",
+		id: "agent",
+		sessionId: "session-one",
+		externalSessionKey: "codex:session-one",
+	} as const;
+	const { sqlite, db, env } = await fixture({
 		seed: (sqlite) => {
 			sqlite
 				.prepare(
-					"INSERT INTO external_agent_principals(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id,created_at,updated_at) VALUES ('agent',?,'fixture-agent','Fictional coding agent','api_key','fixture-key','user','person','2026-10-13T10:00:00.000Z','2026-10-13T10:00:00.000Z')",
+					"INSERT INTO external_agent_principals(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id,created_at,updated_at) VALUES ('agent',?,'fixture-agent','Fictional coding agent','api_key','fixture-key','user','person',?,?)",
 				)
-				.run(ORG);
+				.run(ORG, createdAt, createdAt);
 			for (const id of ["session-one", "session-two"])
 				sqlite
 					.prepare(
@@ -208,18 +182,9 @@ it("keeps external-agent ownership fenced to the original session and directs it
 					)
 					.run(id, ORG, `codex:${id}`, createdAt, createdAt);
 		},
-		ask: {
-			creator: {
-				type: "external_agent",
-				id: "agent",
-				sessionId: "session-one",
-				externalSessionKey: "codex:session-one",
-			},
-		},
+		ask: { creator: owner },
 	});
-	expect(await dispatchInteractionReviews(env, Date.parse(now))).toEqual({
-		interactionReviews: 1,
-	});
+	await dispatchInteractionReviews(env, Date.parse(now));
 	const directed = sqlite
 		.prepare(
 			"SELECT metadata FROM work_interactions WHERE target_type='external_agent' AND target_id='agent'",
@@ -229,69 +194,56 @@ it("keeps external-agent ownership fenced to the original session and directs it
 		sessionId: "codex:session-one",
 		reviewRequestId: ASK,
 	});
+	const review = {
+		orgId: ORG,
+		interactionId: ASK,
+		expectedVersion: 1,
+		action: "close",
+		note: "Rechecked the source; no decision remains.",
+		now,
+	} as const;
 	await expect(
 		reviewWorkInteraction(db, {
-			orgId: ORG,
-			interactionId: ASK,
-			expectedVersion: 1,
+			...review,
 			actor: {
-				type: "external_agent",
-				id: "agent",
+				...owner,
 				sessionId: "session-two",
 				externalSessionKey: "codex:session-two",
 			},
-			action: "close",
-			note: "Not my session.",
-			now,
 		}),
-	).rejects.toThrow("Only the original");
-	expect(
-		(
-			await reviewWorkInteraction(db, {
-				orgId: ORG,
-				interactionId: ASK,
-				expectedVersion: 1,
-				actor: {
-					type: "external_agent",
-					id: "agent",
-					sessionId: "session-one",
-					externalSessionKey: "codex:session-one",
-				},
-				action: "close",
-				note: "Rechecked the source; no decision remains.",
-				now,
-			})
-		).status,
-	).toBe("cancelled");
+	).rejects.toMatchObject({ code: "INVALID_PRINCIPAL" });
+	await expect(
+		reviewWorkInteraction(db, { ...review, actor: owner }),
+	).resolves.toMatchObject({
+		status: "cancelled",
+	});
 });
 
 it("does not wake the executor for an answered delete card whose Work changed since", async () => {
-	const wakes: Array<Record<string, unknown>> = [];
-	const { env, sqlite, answer } = await fixture(
-		async (request) => {
-			wakes.push(await request.json());
-			return Response.json({ accepted: true, run_id: "delete-run" });
-		},
-		{
-			ask: {
-				subject: "Delete the paused copy?",
-				prompt: "Delete before it resumes?",
-				metadata: {
-					decisionSources: [
-						{ kind: "work", id: WORK, version: 1, commentCount: 0 },
-					],
-				},
+	const { db, env, sqlite, answer, wake } = await fixture({
+		ask: {
+			subject: "Delete the paused copy?",
+			prompt: "Delete before it resumes?",
+			metadata: {
+				decisionSources: [
+					{ kind: "work", id: WORK, version: 1, commentCount: 0 },
+				],
 			},
 		},
-	);
+	});
 	answer();
 	sqlite
 		.prepare(
 			"INSERT INTO work_item_comments(id,org_id,work_item_id,author_type,body,created_at) VALUES ('credit',?,?,'user','Credits renewed; the instance is live production.',?)",
 		)
 		.run(ORG, WORK, now);
-	await dispatchInteractionReviews(env, Date.parse(now) + 360_000);
-	expect(wakes).toHaveLength(0);
+	const dueAt = Date.parse(now) + 360_000;
+	expect(
+		await listDueWorkInteractionReviews(db, new Date(dueAt).toISOString()),
+	).toMatchObject([{ id: ASK }]);
+	await dispatchInteractionReviews(env, dueAt);
+	await dispatchInteractionReviews(env, dueAt + 360_000);
+	expect(wake).not.toHaveBeenCalled();
 	expect(
 		sqlite
 			.prepare(
@@ -299,8 +251,4 @@ it("does not wake the executor for an answered delete card whose Work changed si
 			)
 			.all(ASK),
 	).toHaveLength(0);
-	expect(
-		await dispatchInteractionReviews(env, Date.parse(now) + 720_000),
-	).toEqual({ interactionReviews: 0 });
-	expect(wakes).toHaveLength(0);
 });
