@@ -55,12 +55,8 @@ import {
 	workComments,
 } from "./work-ledger-queries";
 import { workCheckpoint } from "./work-checkpoint";
-import {
-	workStart,
-	workHeartbeat,
-	workPause,
-	workResume,
-} from "./work-run-control";
+import { workStart } from "./work-run-control";
+import { workHeartbeat, workPause, workResume } from "./work-attempt-control";
 import {
 	workAccept,
 	workSettle,

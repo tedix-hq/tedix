@@ -12,7 +12,7 @@ import { isAttemptRefusal } from "./lease-renewer";
 import { recordSessionScopeAsync } from "./session-scope";
 import { withTimeout } from "./shared";
 import { boardCall } from "./work-native";
-import { isHeartbeatCredentialRejected } from "./work-run-control";
+import { isHeartbeatCredentialRejected } from "./work-attempt-control";
 
 export {
 	createLaneInspectionReporter,
