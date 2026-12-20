@@ -7,7 +7,9 @@ import {
 	createRouter,
 	RouterProvider,
 } from "@tanstack/react-router";
+import type { ListOfficeActivityResultSchema } from "@tedix/api-contract/schemas/office-activity";
 import type { WorkMap } from "@tedix/api-contract/schemas/work-map";
+import type { output } from "zod";
 import { act, type ReactNode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -72,6 +74,7 @@ const { WorkItemPage } = await import("./work-item-page");
 const { WorkProjectGoalsPage } = await import("./work-project-goals-page");
 const { AgentsApp } = await import("./work-agents-page");
 const { OfficeApp } = await import("./work-office-page");
+const { OfficeActivityTimeline } = await import("./office-activity-timeline");
 const { OfficeSummary, TodayTiles } = await import("./office-summary");
 const { CreditAllowanceApp } = await import("./credit-allowance-app");
 const { ConversationUsageRing } = await import("./chat-usage-line");
@@ -559,6 +562,77 @@ it("names the 101st project in the filed request receipt", async () => {
 		expect(
 			host.querySelector(`[data-filed-request="${request.id}"]`)?.textContent,
 		).toContain("Filed to Project 101");
+	} finally {
+		await unmount();
+	}
+});
+
+it("renders Office activity timeline rows from hooks, replies, and Work newest first", async () => {
+	const workItemId = "44444444-4444-4444-8444-444444444444";
+	const attemptId = "55555555-5555-4555-8555-555555555555";
+	const session = {
+		host: "codex",
+		sessionKey: "test-session",
+		workItemId,
+	} as const;
+	api.reads["workAgentSessions.listOperations"] = {
+		observedAt: "2026-12-20T12:00:00Z",
+		retainedSince: "2026-12-19T12:00:00Z",
+		nextBefore: null,
+		rows: [
+			{
+				...session,
+				id: "11111111-1111-4111-8111-111111111111",
+				at: "2026-12-20T11:58:00Z",
+				source: "hook",
+				occurrences: 3,
+				trigger: "Stop",
+				outcome: "observed",
+				reason: "reported",
+				reporterVersion: "1.2.3",
+			},
+		],
+		canonical: [
+			{
+				...session,
+				id: "reply:1",
+				at: "2026-12-20T11:57:00Z",
+				source: "reply",
+				stage: "saved",
+				attemptId: null,
+				requestId: null,
+				resultRecorded: false,
+			},
+			{
+				...session,
+				id: "work:1",
+				at: "2026-12-20 11:59:00",
+				source: "work",
+				stage: "attempt_succeeded",
+				attemptId,
+				requestId: null,
+				resultRecorded: false,
+			},
+		],
+	} satisfies output<typeof ListOfficeActivityResultSchema>;
+
+	const { host, unmount } = await mount(<OfficeActivityTimeline />);
+	try {
+		const rows = [...host.querySelectorAll("li")];
+		expect(rows.map((row) => row.querySelector("time")?.dateTime)).toEqual([
+			"2026-12-20 11:59:00",
+			"2026-12-20T11:58:00Z",
+			"2026-12-20T11:57:00Z",
+		]);
+		expect(
+			rows[0]?.querySelector(
+				`a[href="/work/items/${workItemId}#attempt-${attemptId}"]`,
+			),
+		).not.toBeNull();
+		expect(rows[1]?.textContent).toContain("3 matching reports combined");
+		expect(rows[2]?.textContent).toContain(
+			"Reply saved; delivery is unconfirmed",
+		);
 	} finally {
 		await unmount();
 	}
