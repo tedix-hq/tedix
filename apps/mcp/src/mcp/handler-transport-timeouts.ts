@@ -23,6 +23,9 @@ const INTERNAL_TIMEOUT_FLOORS_MS: Record<string, number> = {
 	// load they pass 14s, and a 15s cutoff cancels them mid-write.
 	"workItems/startAttempt": 45_000,
 	"workItems/settleAttempt": 45_000,
+	// Both routes have hit the default deadline in production.
+	"workItems/heartbeatAttempt": 45_000,
+	"workItems/listComments": 45_000,
 	// Starting CMS cleanup is durable, but a cold API and workflow enqueue may
 	// exceed the generic 15s transport deadline before returning the receipt.
 	"sites/deprovision": 30_000,
