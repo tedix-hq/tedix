@@ -94,6 +94,7 @@ export async function reconcileNativeHomeRequest(
 			runId: initial.sourceId,
 			messageId: run.outputMessageId,
 			notBefore: execution.startedAt,
+			selection: "prefer-main",
 		});
 		if (!response) throw new Error("Durable Home reply unavailable");
 		return { attemptId: execution.attemptId, receiptRef: response.id };

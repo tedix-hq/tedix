@@ -189,9 +189,25 @@ describe("partition-aware query callers", () => {
 		};
 		await old.db.insert(kernelRuntimeEvents).values(reply);
 		using activePrepare = vi.spyOn(active.binding, "prepare");
-		const findReply = (notBefore: string) =>
-			findKernelRunAssistantReply(main.db, { ...input, notBefore });
-		expect(await findReply(SEALED.fromTs)).toEqual({
+		using oldPrepare = vi.spyOn(old.binding, "prepare");
+		const findReply = (
+			notBefore: string,
+			selection?: "latest" | "prefer-main",
+		) =>
+			findKernelRunAssistantReply(main.db, { ...input, notBefore, selection });
+		await main.db.insert(kernelRuntimeEvents).values({
+			...reply,
+			id: "main-receipt",
+			createdAt: SEALED.fromTs,
+		});
+		expect(await findReply(SEALED.fromTs, "prefer-main")).toEqual({
+			id: "main-receipt",
+			createdAt: SEALED.fromTs,
+		});
+		expect(oldPrepare).not.toHaveBeenCalled();
+		expect(activePrepare).not.toHaveBeenCalled();
+		expect((await findReply(SEALED.fromTs))?.id).toBe("answer");
+		expect(await findReply(reply.createdAt, "prefer-main")).toEqual({
 			id: "answer",
 			createdAt: "2026-01-02",
 		});
@@ -201,7 +217,7 @@ describe("partition-aware query callers", () => {
 			expect.stringContaining('from "log_partition"'),
 		);
 		activePrepare.mockClear();
-		using oldPrepare = vi.spyOn(old.binding, "prepare");
+		oldPrepare.mockClear();
 		await main.db.insert(kernelRuntimeEvents).values({
 			...reply,
 			id: "recent",

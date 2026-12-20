@@ -96,6 +96,7 @@ export function kernelAcceptanceReader(
 				runId: source.sourceId,
 				messageId: run.outputMessageId,
 				notBefore: attempt.startedAt,
+				selection: "prefer-main",
 			});
 			if (!response) throw new Error("Durable Home reply unavailable");
 			return { attemptId: attempt.id, receiptRef: response.id };

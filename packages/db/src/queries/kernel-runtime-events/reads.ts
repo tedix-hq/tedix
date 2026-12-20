@@ -27,6 +27,7 @@ import {
 	compareCreatedAtId,
 	compareLogText,
 	mergeLogStoreRows,
+	overlappingLogPartitions,
 	readFilteredArchiveRows,
 	readLogStores,
 	readLogStoresAndArchives,
@@ -220,44 +221,58 @@ export async function getKernelRuntimeEventById(
 	return row;
 }
 
-/**
- * Find the latest eligible assistant reply for the run's output message.
- * Only the matching reply's ID and timestamp leave the database.
- */
+type AssistantReplyLookup = {
+	organizationId: string;
+	conversationId: string;
+	runId: string;
+	messageId: string;
+	/** Ignore replies created before this time, such as a prior attempt's. */
+	notBefore: string;
+	/** Home delivery needs any qualifying receipt, even if logs hold a later one. */
+	selection?: "latest" | "prefer-main";
+};
+
 export async function findKernelRunAssistantReply(
 	db: DbQueryClient,
-	input: {
-		organizationId: string;
-		conversationId: string;
-		runId: string;
-		messageId: string;
-		/** Ignore replies created before this time, such as a prior attempt's. */
-		notBefore: string;
-	},
+	input: AssistantReplyLookup,
 ): Promise<{ id: string; createdAt: string } | undefined> {
 	const notBefore = Date.parse(input.notBefore);
 	if (!Number.isFinite(notBefore)) return undefined;
+	const cutoff = new Date(notBefore).toISOString();
+	const stores = getLogStores(db);
+	if (!stores) return readAssistantReply(db, input, cutoff);
 	// Kernel events are written to main. Only retention copies them to logs,
 	// and its exclusive UTC-day cutoff cannot reach a reply inside this window.
 	if (notBefore >= Date.now() - KERNEL_RUNTIME_EVENT_MIN_KEEP_DAYS * 86_400_000)
-		db = getLogStores(db)?.main ?? db;
-	const cutoff = new Date(notBefore).toISOString();
-	const kernelRuntimeEvents = coreTable(db, d1KernelRuntimeEvents);
-	// This exact run lookup is indexed on each store. A cold directory read
-	// would add a serial D1 round trip before reconciliation can see any reply.
-	const pages = await readLogStores(
-		db,
-		async (store) => {
-			const row = await findKernelRunAssistantReply(store, input);
+		return readAssistantReply(stores.main, input, cutoff);
+	const preferMain = input.selection === "prefer-main";
+	if (preferMain) {
+		const receipt = await readAssistantReply(stores.main, input, cutoff);
+		if (receipt) return receipt;
+	}
+	const logs = await overlappingLogPartitions(stores.partitions, {
+		from: cutoff,
+		cachedRangesOnly: true,
+	});
+	const candidates = preferMain ? logs : [stores.main, ...logs];
+	const pages = await Promise.all(
+		candidates.map(async (store) => {
+			const row = await readAssistantReply(store, input, cutoff);
 			return row ? [row] : [];
-		},
-		{ from: cutoff, cachedRangesOnly: true },
+		}),
 	);
-	if (pages)
-		return mergeLogStoreRows(pages, {
-			compare: compareCreatedAtId("desc", compareLogText),
-			limit: 1,
-		})[0];
+	return mergeLogStoreRows(pages, {
+		compare: compareCreatedAtId("desc", compareLogText),
+		limit: 1,
+	})[0];
+}
+
+async function readAssistantReply(
+	db: DbQueryClient,
+	input: AssistantReplyLookup,
+	cutoff: string,
+) {
+	const kernelRuntimeEvents = coreTable(db, d1KernelRuntimeEvents);
 	const content = jsonRead(db, kernelRuntimeEvents.payload, ["content"]);
 	const postgres = coreStore(db) === "postgres";
 	const createdAt = kernelRuntimeEvents.createdAt;
