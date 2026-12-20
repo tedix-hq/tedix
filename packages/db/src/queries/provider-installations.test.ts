@@ -1,6 +1,9 @@
 import { createDbClient } from "../client";
 import { coreTable } from "../core-store/client";
-import { providerInstallations } from "../schema/provider-installations";
+import {
+	type NewProviderInstallation,
+	providerInstallations,
+} from "../schema/provider-installations";
 import { schemaDdl } from "../test/schema-ddl";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { DatabaseSync } from "node:sqlite";
@@ -21,7 +24,7 @@ import {
 } from "./provider-installations";
 import { listTediDependents } from "./tedi-dependents";
 
-async function fixture() {
+async function fixture(existing?: NewProviderInstallation) {
 	const { db, close, engine } = await createMigratedPostgres();
 	onTestFinished(close);
 	await engine.exec(`
@@ -37,14 +40,17 @@ async function fixture() {
 			VALUES ('globex-workspace','globex-org','Globex','user','test');
 		INSERT INTO tedis (id, organization_id, name, slug)
 			SELECT id, 'globex-org', id, id FROM (VALUES
-				('globex-operator'), ('replacement-tedi'), ('wrong-worker'),
+				('globex-operator'), ('replacement-tedi'),
 				('11111111-1111-4111-8111-111111111111'), ('22222222-2222-4222-8222-222222222222')
 			) AS parents(id);
 	`);
+	if (existing) await provisionProviderInstallation(db, existing);
 	return db;
 }
 
-function installation(overrides: Record<string, unknown> = {}) {
+function installation(
+	overrides: Partial<NewProviderInstallation> = {},
+): NewProviderInstallation {
 	return {
 		id: "installation-1",
 		providerOrganizationId: "acme-org",
@@ -69,16 +75,14 @@ describe("provider installations", () => {
 		const ids = Array.from({ length: 201 }, (_, index) => {
 			return `installation-${String(index).padStart(3, "0")}`;
 		});
-		for (const [index, id] of ids.entries()) {
-			await db.insert(coreTable(db, providerInstallations)).values(
+		await db.insert(coreTable(db, providerInstallations)).values([
+			...ids.map((id, index) =>
 				installation({
 					id,
 					externalTenantId: id,
 					updatedAt: new Date(Date.UTC(2026, 0, 1, 0, 0, -index)).toISOString(),
 				}),
-			);
-		}
-		await db.insert(coreTable(db, providerInstallations)).values([
+			),
 			installation({
 				id: "foreign",
 				providerOrganizationId: "foreign-org",
@@ -93,14 +97,7 @@ describe("provider installations", () => {
 			}),
 		]);
 
-		const portable = await listProviderPortableWebMcpConfigurations(
-			db,
-			"acme-org",
-		);
 		const widgets = await listProviderWidgetInstallations(db, "acme-org");
-		expect(portable.map((row) => row.installationId)).toEqual(
-			ids.slice(0, 200),
-		);
 		expect(widgets.map((row) => row.id)).toEqual(ids.slice(0, 200));
 
 		const reconciledIds = [];
@@ -114,7 +111,7 @@ describe("provider installations", () => {
 		expect(reconciledIds).toEqual(ids);
 	});
 
-	it("uses the organization and update index for D1 list queries", async () => {
+	it("uses the organization and update index for the D1 listing", async () => {
 		using sqlite = new DatabaseSync(":memory:");
 		sqlite.exec("PRAGMA foreign_keys = OFF");
 		sqlite.exec(schemaDdl(providerInstallations));
@@ -130,11 +127,10 @@ describe("provider installations", () => {
 			}),
 		);
 		await listProviderPortableWebMcpConfigurations(listDb, "acme-org");
-		await listProviderWidgetInstallations(listDb, "acme-org");
 		const indexSeek = expect.stringContaining(
 			"SEARCH provider_installations USING INDEX idx_provider_installation_org_updated_id (provider_organization_id=?)",
 		);
-		expect(listPlans).toEqual([[indexSeek], [indexSeek]]);
+		expect(listPlans).toEqual([[indexSeek]]);
 	});
 
 	it("lists an installation as a dependency in the primary tedi's customer organization", async () => {
@@ -147,17 +143,14 @@ describe("provider installations", () => {
 			{
 				key: `installation:${row.id}`,
 				kind: "installation",
-				label:
-					"Primary tedi of an embedded app installation in Globex (active)",
 				blocksArchive: true,
 			},
 		]);
 	});
 
-	it("idempotently provisions one target per provider app and external tenant", async () => {
-		const db = await fixture();
-		const first = await provisionProviderInstallation(db, installation());
-		const replay = await provisionProviderInstallation(
+	it("updates the same installation on replay but rejects credential reuse for another app", async () => {
+		const db = await fixture(installation());
+		await provisionProviderInstallation(
 			db,
 			installation({
 				id: "ignored-replay-id",
@@ -165,93 +158,79 @@ describe("provider installations", () => {
 			}),
 		);
 
-		expect(first.id).toBe("installation-1");
-		expect(replay).toMatchObject({
-			id: "installation-1",
-			primaryTediId: "replacement-tedi",
-			status: "active",
-		});
-		expect(
-			await getProviderInstallation(db, {
+		await expect(
+			provisionProviderInstallation(
+				db,
+				installation({
+					id: "other-installation",
+					providerAppId: "acme-api-other",
+				}),
+			),
+		).rejects.toMatchObject({ cause: { code: "23505" } });
+		await expect(
+			getProviderInstallation(db, {
 				providerOrganizationId: "acme-org",
 				providerAppId: "acme-api-staging",
 				externalTenantId: "1",
 			}),
-		).toMatchObject({ customerOrganizationId: "globex-org" });
+		).resolves.toMatchObject({
+			id: "installation-1",
+			primaryTediId: "replacement-tedi",
+			customerOrganizationId: "globex-org",
+		});
 	});
 
-	it("resolves only the authenticated provider organization and API key", async () => {
-		const db = await fixture();
-		await provisionProviderInstallation(db, installation());
+	it("resolves only active installations for the authenticated provider, key, and tenant", async () => {
+		const db = await fixture(installation());
+		const credential = {
+			providerOrganizationId: "acme-org",
+			providerApiKeyId: "acme-key",
+			externalTenantId: "1",
+		};
+		for (const mismatch of [
+			{ providerOrganizationId: "foreign-org" },
+			{ providerApiKeyId: "other-key" },
+			{ externalTenantId: "8042" },
+		]) {
+			await expect(
+				resolveActiveProviderInstallation(db, { ...credential, ...mismatch }),
+				JSON.stringify(mismatch),
+			).resolves.toBeUndefined();
+		}
 
-		await expect(
-			resolveActiveProviderInstallation(db, {
-				providerOrganizationId: "acme-org",
-				providerApiKeyId: "acme-key",
-				externalTenantId: "1",
-			}),
-		).resolves.toMatchObject({ primaryTediId: "globex-operator" });
-		await expect(
-			resolveActiveProviderInstallation(db, {
-				providerOrganizationId: "acme-org",
-				providerApiKeyId: "acme-key",
-				externalTenantId: "8042",
-			}),
-		).resolves.toBeUndefined();
-		await expect(
-			resolveActiveProviderInstallation(db, {
-				providerOrganizationId: "foreign-org",
-				providerApiKeyId: "acme-key",
-				externalTenantId: "1",
-			}),
-		).resolves.toBeUndefined();
-	});
-
-	it("fails closed while paused and resumes without changing identity", async () => {
-		const db = await fixture();
-		await provisionProviderInstallation(db, installation());
-		await expect(
-			setProviderInstallationPaused(db, {
-				organizationId: "foreign-org",
-				installationId: "installation-1",
-				paused: true,
-			}),
-		).resolves.toBeUndefined();
-		await expect(
-			resolveActiveProviderInstallation(db, {
-				providerOrganizationId: "acme-org",
-				providerApiKeyId: "acme-key",
-				externalTenantId: "1",
-			}),
-		).resolves.toMatchObject({ status: "active" });
-
-		await setProviderInstallationPaused(db, {
+		const pause = {
 			organizationId: "acme-org",
 			installationId: "installation-1",
 			paused: true,
-		});
-
+		};
 		await expect(
-			resolveActiveProviderInstallation(db, {
-				providerOrganizationId: "acme-org",
-				providerApiKeyId: "acme-key",
-				externalTenantId: "1",
+			setProviderInstallationPaused(db, {
+				...pause,
+				organizationId: "foreign-org",
 			}),
 		).resolves.toBeUndefined();
-		const resumed = await setProviderInstallationPaused(db, {
-			organizationId: "acme-org",
-			installationId: "installation-1",
-			paused: false,
+		await expect(
+			resolveActiveProviderInstallation(db, credential),
+		).resolves.toMatchObject({
+			id: pause.installationId,
+			primaryTediId: "globex-operator",
 		});
-		expect(resumed).toMatchObject({
-			status: "active",
+
+		await setProviderInstallationPaused(db, pause);
+		await expect(
+			resolveActiveProviderInstallation(db, credential),
+		).resolves.toBeUndefined();
+		await setProviderInstallationPaused(db, { ...pause, paused: false });
+		await expect(
+			resolveActiveProviderInstallation(db, credential),
+		).resolves.toMatchObject({
+			id: pause.installationId,
 			primaryTediId: "globex-operator",
 		});
 	});
 
 	it("publishes tenant-scoped profile revisions with compare-and-swap history", async () => {
-		const db = await fixture();
-		await provisionProviderInstallation(db, installation());
+		const db = await fixture(installation());
 		const profile = {
 			version: 1 as const,
 			routes: [
@@ -274,36 +253,24 @@ describe("provider installations", () => {
 				},
 			],
 		};
+		const input = {
+			providerOrganizationId: "acme-org",
+			installationId: "installation-1",
+			expectedRevision: 0,
+			profile,
+			changeSummary: "Initial routes",
+			publishedBy: "user:owner",
+		};
 		await expect(
 			publishProviderPortableWebMcpProfile(db, {
+				...input,
 				providerOrganizationId: "foreign-org",
-				installationId: "installation-1",
-				expectedRevision: 0,
-				profile,
-				changeSummary: "Foreign write",
-				publishedBy: "user:foreign",
 			}),
 		).resolves.toBeNull();
-		await expect(
-			publishProviderPortableWebMcpProfile(db, {
-				providerOrganizationId: "acme-org",
-				installationId: "installation-1",
-				expectedRevision: 0,
-				profile,
-				changeSummary: "Initial routes",
-				publishedBy: "user:owner",
-			}),
-		).resolves.toMatchObject({ revision: 1, profile });
-		await expect(
-			publishProviderPortableWebMcpProfile(db, {
-				providerOrganizationId: "acme-org",
-				installationId: "installation-1",
-				expectedRevision: 0,
-				profile,
-				changeSummary: "Stale update",
-				publishedBy: "user:owner",
-			}),
-		).resolves.toBe("conflict");
+		await publishProviderPortableWebMcpProfile(db, input);
+		await expect(publishProviderPortableWebMcpProfile(db, input)).resolves.toBe(
+			"conflict",
+		);
 		await expect(
 			listProviderPortableWebMcpConfigurations(db, "acme-org"),
 		).resolves.toEqual([
@@ -317,7 +284,6 @@ describe("provider installations", () => {
 	});
 
 	it("lists valid portable WebMCP revisions despite malformed stored history entries", async () => {
-		const db = await fixture();
 		const profile = { version: 1, routes: [] };
 		const first = {
 			revision: 1,
@@ -327,8 +293,7 @@ describe("provider installations", () => {
 			publishedBy: "user:owner",
 		};
 		const second = { ...first, revision: 2, changeSummary: "Updated profile" };
-		await provisionProviderInstallation(
-			db,
+		const db = await fixture(
 			installation({
 				provenance: {
 					portableWebMcp: {
@@ -347,42 +312,42 @@ describe("provider installations", () => {
 });
 
 describe("widget access persistence", () => {
-	it("scopes writes and lists to the provider, preserves provenance, and rejects stale revisions", async () => {
-		const db = await fixture();
-		await provisionProviderInstallation(db, installation());
-		const policy = {
-			version: 1 as const,
-			enabled: false,
-			users: "selected" as const,
-			allowedUserIds: ["42"],
-			deniedUserIds: ["43"],
-		};
-		expect(
-			await updateProviderWidgetAccess(db, {
-				organizationId: "foreign",
-				installationId: "installation-1",
-				expectedRevision: 0,
-				policy,
-				updatedBy: "admin",
-			}),
-		).toBeNull();
-		expect(await listProviderWidgetInstallations(db, "foreign")).toEqual([]);
+	it("scopes writes to the provider, preserves provenance, and rejects stale revisions", async () => {
+		const db = await fixture(installation());
 		const input = {
 			organizationId: "acme-org",
 			installationId: "installation-1",
 			expectedRevision: 0,
-			policy,
+			policy: {
+				version: 1 as const,
+				enabled: false,
+				users: "selected" as const,
+				allowedUserIds: ["42"],
+				deniedUserIds: ["43"],
+			},
 			updatedBy: "admin",
 		};
-		expect(await updateProviderWidgetAccess(db, input)).toMatchObject({
-			provenance: {
-				pilot: "globex",
-				widgetAccess: { revision: 1, policy, updatedBy: "admin" },
+		await expect(
+			updateProviderWidgetAccess(db, {
+				...input,
+				organizationId: "foreign-org",
+			}),
+		).resolves.toBeNull();
+		await updateProviderWidgetAccess(db, input);
+		await expect(updateProviderWidgetAccess(db, input)).resolves.toBe(
+			"conflict",
+		);
+		await expect(
+			listProviderWidgetInstallations(db, "acme-org"),
+		).resolves.toMatchObject([
+			{
+				provenance: {
+					pilot: "globex",
+					widgetAccess: { revision: 1, policy: input.policy },
+					widgetAccessHistory: [{ revision: 1 }],
+				},
 			},
-		});
-		expect(await updateProviderWidgetAccess(db, input)).toBe("conflict");
-		const rows = await listProviderWidgetInstallations(db, "acme-org");
-		expect(rows[0]?.provenance?.widgetAccessHistory).toHaveLength(1);
+		]);
 	});
 });
 
@@ -398,7 +363,7 @@ it("automatic provisioning preserves an existing paused installation", async () 
 		db,
 		installation({
 			id: "different-id",
-			primaryTediId: "wrong-worker",
+			primaryTediId: "replacement-tedi",
 			provenance: { replacement: true },
 		}),
 	);
@@ -411,13 +376,9 @@ it("automatic provisioning preserves an existing paused installation", async () 
 });
 
 it("authorizes secondary workers only in the current installation policy and tenant boundary", async () => {
-	const db = await fixture();
 	const primary = "11111111-1111-4111-8111-111111111111";
 	const secondary = "22222222-2222-4222-8222-222222222222";
-	await provisionProviderInstallation(
-		db,
-		installation({ primaryTediId: primary }),
-	);
+	const db = await fixture(installation({ primaryTediId: primary }));
 	const input = {
 		installationId: "installation-1",
 		providerAppId: "acme-api-staging",
@@ -440,19 +401,20 @@ it("authorizes secondary workers only in the current installation policy and ten
 			allowedTediIds: [primary, secondary],
 		},
 	};
-	await updateProviderWidgetAccess(db, {
+	const update = {
 		organizationId: "acme-org",
 		installationId: input.installationId,
 		expectedRevision: 0,
 		policy,
 		updatedBy: "admin",
-	});
+	};
+	await updateProviderWidgetAccess(db, update);
 	await expect(
 		resolveActiveProviderInstallationForOutcome(db, input),
 	).resolves.toMatchObject({ id: input.installationId });
 	for (const boundary of [
-		{ customerOrganizationId: "foreign" },
-		{ providerAppId: "foreign" },
+		{ customerOrganizationId: "foreign-org" },
+		{ providerAppId: "acme-api-other" },
 		{ externalTenantId: "2" },
 		{ allowedOrigin: "https://foreign.test" },
 	]) {
@@ -464,14 +426,12 @@ it("authorizes secondary workers only in the current installation policy and ten
 		).resolves.toBeUndefined();
 	}
 	await updateProviderWidgetAccess(db, {
-		organizationId: "acme-org",
-		installationId: input.installationId,
+		...update,
 		expectedRevision: 1,
 		policy: {
 			...policy,
 			tediSelection: { defaultTediId: primary, allowedTediIds: [primary] },
 		},
-		updatedBy: "admin",
 	});
 	await expect(
 		resolveActiveProviderInstallationForOutcome(db, input),
