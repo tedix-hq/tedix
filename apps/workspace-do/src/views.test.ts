@@ -128,6 +128,55 @@ describe("workspace views", () => {
 		).toThrow("bytes");
 	});
 
+	test("caller layouts are repaired before rendering", () => {
+		const layoutSpec = {
+			root: "a",
+			elements: {
+				a: {
+					type: "Text",
+					props: { text: { $state: "/message" }, visible: true },
+					children: ["missing"],
+				},
+			},
+			state: { message: "Hello" },
+		};
+		const { toolResult } = buildView(
+			{ title: "Greeting", data: {}, layoutSpec },
+			"v",
+			"acme-unified",
+		);
+		expect(toolResult.layoutSpec).toEqual({
+			...layoutSpec,
+			elements: {
+				a: {
+					type: "Text",
+					props: { text: { $state: "/message" } },
+					visible: true,
+					children: [],
+				},
+			},
+		});
+	});
+
+	test.each([
+		[{}, 'Root element "a" not found'],
+		[{ a: { type: "UnknownWidget", props: {} } }, "json-render catalog"],
+		[{ a: { type: "Text", props: { visible: "yes" } } }, 'invalid "visible"'],
+		[{ a: { type: "Text", props: {}, children: {} } }, 'children of "a"'],
+		[
+			{ a: { type: "Stack", props: {}, children: ["a"] } },
+			"circular reference",
+		],
+	])("refuses broken caller layouts: %s", (elements, reason) => {
+		expect(() =>
+			buildView(
+				{ title: "Broken", data: {}, layoutSpec: { root: "a", elements } },
+				"v",
+				"acme-unified",
+			),
+		).toThrow(new RegExp(`Invalid layoutSpec: .*${reason}`));
+	});
+
 	test("custom views use the sandboxed HTML renderer and require a text fallback", () => {
 		const input = {
 			title: "Meal comparison",
