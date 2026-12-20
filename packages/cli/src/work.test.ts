@@ -20,7 +20,13 @@ import { TEDIX_CONNECT_MCP_URL } from "./oauth-scope-selection";
 import { createRunStepLog } from "./lane-steps";
 import { parseOptions } from "./options";
 import type { WorkAttemptKey, WorkAttemptStore } from "./work-attempt-store";
+import {
+	assertHandoffPolicy,
+	buildHandoffBundle,
+	renderHandoffPrompt,
+} from "./work-handoff-context";
 import { WORK_EXIT_FAIL } from "./work-identity";
+import { nativeCommands } from "./work-native-catalog";
 import { WORK_NATIVE_ENDPOINTS } from "./work-native-endpoints";
 import { runWork, type WorkContext, type WorkOptions } from "./work";
 import * as workError from "./work-error";
@@ -243,6 +249,54 @@ function makeContext(
 	};
 	return { ctx, sources, attemptStore, nativeCalls };
 }
+
+test("work handoff refuses a blocked readiness state with the board reason", async () => {
+	const { ctx } = makeContext({}, undefined, (source) =>
+		source.startsWith("work.get_work_item_readiness(")
+			? {
+					state: "approval_blocked",
+					ready: false,
+					reasons: [{ detail: "Release approval is pending" }],
+				}
+			: { data: [], nextCursor: null },
+	);
+	nativeCommands.set(ctx, { protocolSequence: {}, deadlineAt: Infinity });
+	ctx.handoffLocalDiff = () => ({
+		available: false,
+		text: "",
+		truncated: false,
+	});
+	const bundle = await buildHandoffBundle(ctx, ITEM, boardRow(), {});
+
+	expect(() => assertHandoffPolicy(ITEM, bundle)).toThrow(
+		"readiness=approval_blocked (Release approval is pending)",
+	);
+});
+
+test("work handoff renders the local diff without transferring a live Attempt's authority", async () => {
+	const { ctx } = makeContext({}, undefined, (source) =>
+		source.startsWith("work.get_work_item_readiness(")
+			? { state: "already_running", ready: false, reasons: [] }
+			: {
+					data: [attemptRow({ externalSessionKey: SESSION })],
+					nextCursor: null,
+				},
+	);
+	nativeCommands.set(ctx, { protocolSequence: {}, deadlineAt: Infinity });
+	ctx.handoffLocalDiff = () => ({
+		available: true,
+		text: " M packages/cli/src/work.ts",
+		truncated: true,
+	});
+	const bundle = await buildHandoffBundle(ctx, ITEM, boardRow(), {});
+
+	expect(() => assertHandoffPolicy(ITEM, bundle)).not.toThrow();
+	const prompt = renderHandoffPrompt(ctx.workspace, ITEM, bundle);
+	expect(prompt).toContain("Local diff:\n M packages/cli/src/work.ts");
+	expect(prompt).toContain("diff detail beyond 3000 characters");
+	expect(prompt).toContain(`Authority: Attempt ${ATTEMPT} is running`);
+	expect(prompt).toContain("Its authority does not transfer to you.");
+});
 
 test("batches lease reads over one scoped native connection and rejects a missing page", async () => {
 	const missing = "55555555-5555-4555-8555-555555555555";
