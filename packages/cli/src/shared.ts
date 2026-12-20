@@ -1,70 +1,22 @@
-/**
- * Shared CLI primitives used by options.ts and index.ts (parsing / dispatch) and the
- * per-verb modules (auth-resolve, turn, tedi, interactive, interactive-ink).
- * Extracted verbatim from index.ts; import direction is
- * index → verb modules → shared.
- */
-
-import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { homedir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import type { OAuthClientProvider } from "@modelcontextprotocol/client";
 import type { InspectViewOptions } from "./format-payloads";
 import type { InteractiveOAuthScopeProfile } from "./oauth-scope-selection";
 
+export {
+	APP_MANAGED_MARKER,
+	CLI_VERSION,
+	defaultConversationId,
+	firstWord,
+	IS_STANDALONE_BUILD,
+	looksLikeUuid,
+	managedByDesktopApp,
+	selfCommand,
+	withTimeout,
+} from "./command-helpers";
+
 export const LEASE_WORKER_ENV = "TEDIX_INTERNAL_LEASE_WORKER";
 /** Time for the runner's settlement POST, independent of CLI startup and discovery. */
 export const SETTLE_SEND_BUDGET_MS = 60_000;
-
-declare const __TEDIX_CLI_VERSION__: string | undefined;
-
-/** True only for the self-contained binary produced by build:standalone. */
-export const IS_STANDALONE_BUILD = typeof __TEDIX_CLI_VERSION__ !== "undefined";
-
-/** CLI version, injected into standalone builds or read from package.json in source. */
-export const CLI_VERSION = ((): string => {
-	if (typeof __TEDIX_CLI_VERSION__ !== "undefined") {
-		return __TEDIX_CLI_VERSION__;
-	}
-	try {
-		return JSON.parse(
-			readFileSync(new URL("../package.json", import.meta.url), "utf8"),
-		).version as string;
-	} catch {
-		return "0.0.0";
-	}
-})();
-
-/** This CLI as an executable plus leading arguments (source checkouts run through Bun). */
-/** The marker the Tedix desktop app writes beside each copy of the CLI it ships. */
-export const APP_MANAGED_MARKER = "managed-by-tedix-app";
-
-/**
- * True when this binary is the copy the Tedix desktop app ships and links
- * from `~/.local/bin/tedix`. The app replaces it with its own updates.
- */
-export function managedByDesktopApp(execPath = process.execPath): boolean {
-	try {
-		return existsSync(
-			join(dirname(realpathSync(execPath)), APP_MANAGED_MARKER),
-		);
-	} catch {
-		return false;
-	}
-}
-
-export function selfCommand(): [string, string[]] {
-	// The app's copy lives in a folder named for its version; the link stays
-	// the same across app updates, so services must start the link.
-	if (IS_STANDALONE_BUILD && managedByDesktopApp())
-		return [join(homedir(), ".local", "bin", "tedix"), []];
-	if (IS_STANDALONE_BUILD) return [process.execPath, []];
-	return [
-		process.execPath,
-		[fileURLToPath(new URL("./index.ts", import.meta.url))],
-	];
-}
 
 export interface AuthResolution {
 	cleanup?: () => Promise<void>;
@@ -324,14 +276,6 @@ export interface CliOptions {
 	};
 }
 
-export function defaultConversationId(): string {
-	const cwd = process
-		.cwd()
-		.replace(/[^a-zA-Z0-9_.:-]+/g, "-")
-		.slice(-96);
-	return `home:cli:${cwd || "main"}`;
-}
-
 /** Credentials an exported agent identity would use instead of the signed-in user. */
 export const AGENT_IDENTITY_ENV = [
 	"TEDIX_EXTERNAL_AGENT",
@@ -339,12 +283,6 @@ export const AGENT_IDENTITY_ENV = [
 	"TEDIX_MCP_BEARER_TOKEN",
 	"TEDIX_MCP_API_KEY",
 ] as const;
-
-export function firstWord(text: string): [string, string] {
-	const trimmed = text.trim();
-	const [first = "", ...rest] = trimmed.split(/\s+/);
-	return [first, rest.join(" ").trim()];
-}
 
 export interface InteractiveCommandSpec {
 	argHint?: string;
@@ -392,33 +330,3 @@ export const INTERACTIVE_COMMANDS: readonly InteractiveCommandSpec[] = [
 		summary: "Carry a focused brief into a fresh session",
 	},
 ];
-
-export function looksLikeUuid(value: string): boolean {
-	return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-		value,
-	);
-}
-
-/**
- * Race a promise against a timeout that rejects with `label`. Swallows a late
- * rejection from the loser so it never surfaces as an unhandled rejection.
- */
-export function withTimeout<T>(
-	promise: Promise<T>,
-	ms: number,
-	label: string,
-	onTimeout?: () => void,
-): Promise<T> {
-	let timer: ReturnType<typeof setTimeout>;
-	const timeout = new Promise<never>((_, reject) => {
-		timer = setTimeout(() => {
-			try {
-				onTimeout?.();
-			} finally {
-				reject(new Error(label));
-			}
-		}, ms);
-	});
-	promise.catch(() => {});
-	return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
-}
