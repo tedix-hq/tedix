@@ -3,23 +3,37 @@ import {
 	WORK_STATE_CHANGED_EVENT,
 	WorkStateChangeSchema,
 } from "@tedix/api-contract/schemas/mcp-events";
+import { interactionReplyEventDefinition } from "./interaction-event-definition";
 import {
-	INTERACTION_REPLY_EVENT,
-	interactionReplyEventDefinition,
-} from "./interaction-event-definition";
+	HOME_RUN_FINISHED_EVENT,
+	LANE_REQUESTED_EVENT,
+	type PollableEventName,
+	SKILL_RUN_FAILED_EVENT,
+	WORK_APPROVAL_REQUESTED_EVENT,
+	WORK_INTERACTION_REQUESTED_EVENT,
+	WORK_ITEM_ASSIGNED_EVENT,
+	WORK_ITEM_CLOSED_EVENT,
+	WORK_ITEM_COMMENTED_EVENT,
+	WORK_ITEM_CREATED_EVENT,
+} from "./work-event-types";
 
 /** Definitions of the Tedix-native poll events, as listed by events/list. */
 
 export { WORK_STATE_CHANGED_EVENT };
-export const WORK_ITEM_CREATED_EVENT = "work.item.created";
-export const WORK_ITEM_ASSIGNED_EVENT = "work.item.assigned";
-export const WORK_ITEM_CLOSED_EVENT = "work.item.closed";
-export const WORK_APPROVAL_REQUESTED_EVENT = "work.approval.requested";
-export const WORK_ITEM_COMMENTED_EVENT = "work.item.commented";
-export const WORK_INTERACTION_REQUESTED_EVENT = "work.interaction.requested";
-export const LANE_REQUESTED_EVENT = "lane.requested";
-export const SKILL_RUN_FAILED_EVENT = "skill.run.failed";
-export const HOME_RUN_FINISHED_EVENT = "home.run.finished";
+export {
+	HOME_RUN_FINISHED_EVENT,
+	isWorkLifecycleEvent,
+	LANE_REQUESTED_EVENT,
+	type PollableEventName,
+	SKILL_RUN_FAILED_EVENT,
+	WORK_APPROVAL_REQUESTED_EVENT,
+	WORK_INTERACTION_REQUESTED_EVENT,
+	WORK_ITEM_ASSIGNED_EVENT,
+	WORK_ITEM_CLOSED_EVENT,
+	WORK_ITEM_COMMENTED_EVENT,
+	WORK_ITEM_CREATED_EVENT,
+	WORK_LIFECYCLE_EVENTS,
+} from "./work-event-types";
 
 export const NOTICE =
 	"This event grants no execution authority; read current state before acting.";
@@ -67,19 +81,6 @@ export const workStateChangedEventDefinition = {
 		],
 	),
 };
-
-export const WORK_LIFECYCLE_EVENTS = {
-	[WORK_ITEM_CREATED_EVENT]: { kind: "created", prefix: "wic1" },
-	[WORK_ITEM_ASSIGNED_EVENT]: { kind: "assigned", prefix: "wia1" },
-	[WORK_ITEM_CLOSED_EVENT]: { kind: "closed", prefix: "wcl1" },
-} as const;
-type WorkLifecycleEventName = keyof typeof WORK_LIFECYCLE_EVENTS;
-
-export function isWorkLifecycleEvent(
-	name: string,
-): name is WorkLifecycleEventName {
-	return Object.hasOwn(WORK_LIFECYCLE_EVENTS, name);
-}
 
 const nullableString = { type: ["string", "null"] } as const;
 const workLifecyclePayloadSchema = objectSchema(
@@ -381,18 +382,6 @@ export const pollableEventDefinitions = [
 	workInteractionRequestedEventDefinition,
 	skillRunFailedEventDefinition,
 ];
-
-export type PollableEventName =
-	| typeof HOME_RUN_FINISHED_EVENT
-	| typeof MACHINE_COMMAND_ENDED_EVENT
-	| typeof INTERACTION_REPLY_EVENT
-	| typeof WORK_STATE_CHANGED_EVENT
-	| WorkLifecycleEventName
-	| typeof WORK_APPROVAL_REQUESTED_EVENT
-	| typeof WORK_ITEM_COMMENTED_EVENT
-	| typeof WORK_INTERACTION_REQUESTED_EVENT
-	| typeof LANE_REQUESTED_EVENT
-	| typeof SKILL_RUN_FAILED_EVENT;
 
 export function isPollableEvent(name: unknown): name is PollableEventName {
 	return pollableEventDefinitions.some((event) => event.name === name);
