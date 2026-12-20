@@ -3,8 +3,8 @@ import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { configureLogStore } from "../../client";
 import { coreTable, postgresClientView } from "../../core-store/client";
+import type { DbQueryClient } from "../../query-client";
 import { createDbQueryClient } from "../../query-client";
-import type { workItems as pgWorkItems } from "../../schema-pg/core";
 import { workAdmissions } from "../../schema/work-factory";
 import {
 	workAttemptMessages,
@@ -13,8 +13,14 @@ import {
 import { workAttempts } from "../../schema/work-attempts";
 import { workItems } from "../../schema/work-items";
 import { createD1Facade } from "../../test/d1-facade";
+import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { schemaDdl } from "../../test/schema-ddl";
-import { createMigratedPostgres } from "../../test/test-postgres";
+import {
+	applyMigrations,
+	corePostgresMigrations,
+	createMigratedPostgres,
+	createTestPostgres,
+} from "../../test/test-postgres";
 import { AGENT_RUN_SOURCE } from "./agent-run-sources";
 import {
 	agentRunSupervisionState,
@@ -22,6 +28,8 @@ import {
 	recordAgentRunSupervisionRound,
 } from "./agent-run-supervision";
 import { listAgentRuns } from "./agent-runs";
+import { acceptWorkItem } from "./work-item-accept";
+import { createWorkItem } from "./work-item-create";
 
 const now = "2026-10-10T12:00:00.000Z";
 const later = "2026-10-10T12:30:00.000Z";
@@ -43,8 +51,7 @@ async function fixture() {
 	const run = (
 		id: string,
 		createdAt: string,
-		extra: Partial<typeof workItems.$inferInsert> &
-			Pick<typeof pgWorkItems.$inferInsert, "metadataSource"> = {},
+		extra: Partial<typeof workItems.$inferInsert> = {},
 	) =>
 		({
 			id,
@@ -57,12 +64,10 @@ async function fixture() {
 			stewardId: "tedi-a",
 			sourceSessionKey: "agent:main:chat",
 			metadata: { source: AGENT_RUN_SOURCE },
-			// D1 generates this index key; the copied Postgres column is ordinary.
-			metadataSource: AGENT_RUN_SOURCE,
 			admissionSpecRevision: "r1",
 			createdAt,
 			...extra,
-		}) satisfies typeof pgWorkItems.$inferInsert;
+		}) satisfies typeof workItems.$inferInsert;
 	await db.insert(coreTable(db, workItems)).values([
 		run("waiting", "2026-10-10T10:00:00.000Z"),
 		run("running", "2026-10-10T10:01:00.000Z"),
@@ -72,7 +77,6 @@ async function fixture() {
 		run("other-org", "2026-10-10T10:05:00.000Z", { orgId: "elsewhere" }),
 		run("other-source", "2026-10-10T10:08:00.000Z", {
 			metadata: { source: "elsewhere" },
-			metadataSource: "elsewhere",
 		}),
 		run("no-chat", "2026-10-10T10:06:00.000Z", { sourceSessionKey: null }),
 		run("tedi-task", "2026-10-10T10:07:00.000Z", {
@@ -83,6 +87,119 @@ async function fixture() {
 	]);
 	return { db, engine };
 }
+
+const seedAgentRunSteward = `
+	INSERT INTO organizations(id,name,slug) VALUES('org','Example','example');
+	INSERT INTO tedis(id,organization_id,name,slug,status)
+		VALUES('tedi-a','org','A','a','active');
+`;
+
+async function agentRunIds(db: DbQueryClient) {
+	const runs = await listAgentRuns(db, { orgId: "org", state: "all", at: now });
+	const supervisors = await listAgentRunSupervisors(db, {
+		since: "2026-10-10T10:00:00.000Z",
+		limit: 10,
+	});
+	return {
+		runs: runs.map((run) => run.workItem.id).sort(),
+		supervised: supervisors.flatMap((row) => row.workItemIds).sort(),
+	};
+}
+
+describe("indexed agent run source", () => {
+	it.each(["postgres", "d1"] as const)(
+		"lists accepted native Work after creation and tracks source changes on %s",
+		async (store) => {
+			let db: DbQueryClient;
+			if (store === "postgres") {
+				const fixture = await createMigratedPostgres();
+				onTestFinished(fixture.close);
+				await fixture.engine.exec(seedAgentRunSteward);
+				db = fixture.db;
+			} else {
+				const sqlite = createMigratedSqlite();
+				sqlite.exec(seedAgentRunSteward);
+				db = createDbQueryClient(createD1Facade(sqlite));
+			}
+			const actor = { type: "system", id: "tedix" } as const;
+			const run = await createWorkItem(db, {
+				id: "native-run",
+				orgId: "org",
+				title: "Run work",
+				createdBy: actor,
+				accountableOwnerType: actor.type,
+				accountableOwnerId: actor.id,
+				stewardType: "tedi",
+				stewardId: "tedi-a",
+				executorType: "external_agent",
+				executorId: "codex",
+				sourceSessionKey: "agent:main:chat",
+				metadata: { source: AGENT_RUN_SOURCE },
+				createdAt: earlier,
+			});
+			await acceptWorkItem(db, {
+				orgId: run.orgId,
+				workItemId: run.id,
+				actor,
+				allowMissingProject: true,
+				acceptanceContract: { version: 1, doneLooksLike: "Run finished" },
+				acceptedAt: earlier,
+			});
+			const listed = { runs: [run.id], supervised: [run.id] };
+			expect(await agentRunIds(db)).toEqual(listed);
+			// The production supervision write changes metadata but keeps its source.
+			expect(
+				await recordAgentRunSupervisionRound(db, {
+					orgId: run.orgId,
+					workItemId: run.id,
+					expectedRounds: 0,
+					state: { rounds: 1, lastRoundAt: now, seen: "first" },
+				}),
+			).toBe(true);
+			expect(await agentRunIds(db)).toEqual(listed);
+
+			const table = coreTable(db, workItems);
+			await db.update(table).set({ metadata: {} }).where(eq(table.id, run.id));
+			expect(await agentRunIds(db)).toEqual({ runs: [], supervised: [] });
+			await db
+				.update(table)
+				.set({ metadata: { source: AGENT_RUN_SOURCE } })
+				.where(eq(table.id, run.id));
+			expect(await agentRunIds(db)).toEqual(listed);
+		},
+	);
+
+	it("repairs older native rows and keeps the source on copied rows", async () => {
+		const migrations = corePostgresMigrations();
+		const migration = migrations.findIndex((entry) =>
+			entry.name.endsWith("_sync-work-metadata-source"),
+		);
+		expect(migration).toBeGreaterThan(0);
+		const { db, engine, url, close } = await createTestPostgres();
+		onTestFinished(close);
+		await applyMigrations(url, migrations.slice(0, migration));
+		await engine.exec(`
+			${seedAgentRunSteward}
+			INSERT INTO work_items (
+				id, org_id, title, disposition, executor_type, executor_id, steward_type,
+				steward_id, source_session_key, metadata, metadata_source,
+				admission_spec_revision, created_at
+			)
+			SELECT id, 'org', id, 'accepted', 'external_agent', 'codex', 'tedi',
+				'tedi-a', 'agent:main:chat', metadata::jsonb, metadata_source, 'r1', '${earlier}'
+			FROM (VALUES
+				('native', '{"source":"${AGENT_RUN_SOURCE}"}', NULL),
+				('copied', '{"source":"${AGENT_RUN_SOURCE}"}', '${AGENT_RUN_SOURCE}'),
+				('stale', '{}', '${AGENT_RUN_SOURCE}')
+			) AS rows(id, metadata, metadata_source);
+		`);
+		await applyMigrations(url, migrations.slice(migration, migration + 1));
+		expect(await agentRunIds(db)).toEqual({
+			runs: ["copied", "native"],
+			supervised: ["copied", "native"],
+		});
+	});
+});
 
 async function seedAttempts({
 	db,

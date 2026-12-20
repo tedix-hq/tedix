@@ -156,4 +156,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261219172038_machine_permission_profiles",
 	"20261219223028_active-email-recipient",
 	"20261219231834_kernel-runtime-reply-index",
+	"20261220000643_sync-work-metadata-source",
 ];
