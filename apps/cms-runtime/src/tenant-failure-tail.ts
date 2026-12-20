@@ -21,14 +21,19 @@ export class TenantRuntimeFailureTail extends WorkerEntrypoint<
 					: undefined;
 			const status = response?.status;
 			const authRejectionCodes = cmsAuthRejectionCodes(event.logs);
+			const hasAuthRejection = authRejectionCodes.length > 0;
 			const failed =
 				(status !== undefined && status >= 500) ||
 				event.exceptions.length > 0 ||
-				event.logs.some((log) => log.level === "error") ||
 				event.outcome !== "ok";
-			if (!failed && authRejectionCodes.length === 0) continue;
+			if (
+				!failed &&
+				!hasAuthRejection &&
+				!event.logs.some((log) => log.level === "error")
+			)
+				continue;
 			const level =
-				!failed && status !== undefined && status >= 400 && status < 500
+				!failed && hasAuthRejection && status !== undefined && status >= 400
 					? "warn"
 					: "error";
 			// Keep tenant content, request URLs, SQL and error messages out of the

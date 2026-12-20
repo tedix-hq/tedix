@@ -344,7 +344,7 @@ describe("CMS recovery capture purge admission", () => {
 });
 
 describe("dynamic tenant failure tail", () => {
-	test("warns for clean auth rejections and keeps failure signals at error level", async () => {
+	test("warns for auth rejections even with error logs and keeps failures at error level", async () => {
 		const warnLog = vi
 			.spyOn(console, "warn")
 			.mockImplementation(() => undefined);
@@ -370,20 +370,32 @@ describe("dynamic tenant failure tail", () => {
 			outcome: "ok",
 			wallTime: 123,
 		};
+		const errorEntry = { level: "error" };
+		const rejectionWithErrorLog = {
+			...rejection,
+			logs: [...rejection.logs, errorEntry],
+		};
 		const failures = [
 			{ ...rejection, event: { response: { status: 503 } } },
 			{ ...rejection, exceptions: [{ name: "Error" }] },
-			{ ...rejection, logs: [...rejection.logs, { level: "error" }] },
+			{ ...rejection, logs: [errorEntry] },
 			{ ...rejection, outcome: "exception" },
 		];
 
-		await tail.tail([rejection, ...failures] as unknown as TraceItem[]);
+		await tail.tail([
+			rejection,
+			rejectionWithErrorLog,
+			...failures,
+		] as unknown as TraceItem[]);
 
-		expect(warnLog).toHaveBeenCalledExactlyOnceWith(
+		expect(warnLog).toHaveBeenCalledTimes(2);
+		expect(warnLog).toHaveBeenNthCalledWith(
+			2,
 			expect.any(String),
 			expect.objectContaining({
 				status: 401,
 				authRejectionCodes: ["missing_session"],
+				logLevels: ["warn", "error"],
 			}),
 		);
 		expect(errorLog).toHaveBeenCalledTimes(failures.length);
