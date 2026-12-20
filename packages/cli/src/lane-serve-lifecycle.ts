@@ -1,5 +1,5 @@
 import { parseServeOptions, type ServeOptions } from "./lane-serve-options";
-import { appendFileSync, mkdirSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -9,11 +9,8 @@ import {
 } from "./lane-dispatch-wake";
 import { policyExecutors, readRoutingPolicy } from "./lane-routing";
 import { beginFileLock } from "./local-file-lock";
-import {
-	enrolledRunnerKey,
-	readRunnerDuties,
-	runnerKey,
-} from "./supervise-runner-records";
+import { enrolledRunnerKey } from "./supervise-runner-records";
+import { isRunnerSupervised, recordLockWait } from "./lane-serve-supervision";
 import {
 	readRunnerLockWait,
 	writeRunnerLockWait,
@@ -169,17 +166,6 @@ export function createLaneServeLifecycle(host: LifecycleHost) {
 	};
 }
 
-/** True when the supervisor's runner list has this runner enabled, so it is started again after it exits. */
-function supervised(key: string): boolean {
-	try {
-		return readRunnerDuties(process.env).some(
-			(duty) => duty.enabled && runnerKey(duty) === key,
-		);
-	} catch {
-		return false;
-	}
-}
-
 type ServeRunner = {
 	stop(): void;
 	canRestart(version: string | undefined, requested: boolean): boolean;
@@ -264,14 +250,7 @@ export async function runServeLifecycle(
 	process.on("SIGTERM", stopBySignal);
 	process.on("SIGINT", stopBySignal);
 	try {
-		// The supervisor reads this record: a runner that waits has not missed
-		// its pass, and an earlier runner that outlives its drain time is hung.
 		const waiting = new Map<number, number>();
-		const recordWait = () =>
-			writeRunnerLockWait(directory, {
-				pid: process.pid,
-				waiting: [...waiting].map(([pid, since]) => ({ pid, since })),
-			});
 		// Acquire in the same order so overlapping any-local runners cannot deadlock.
 		for (const lockKey of options.executor === "any-local" && !scoped
 			? [...policyExecutors(routingPolicy), "any-local" as const].map(
@@ -286,33 +265,7 @@ export async function runServeLifecycle(
 			const lock = beginFileLock(join(directory, "..", lockKey, "lock"));
 			locks.push(lock);
 			while (!stopping && !lock.ready()) {
-				const blocking = lock.blockingPids();
-				let changed = false;
-				for (const pid of blocking) {
-					if (waiting.has(pid)) continue;
-					waiting.set(pid, Date.now());
-					changed = true;
-					process.stderr.write(
-						`Dispatcher waiting for ${pid} to finish draining\n`,
-					);
-					try {
-						appendFileSync(
-							join(directory, "dispatcher.log"),
-							`${JSON.stringify({
-								at: new Date().toISOString(),
-								event: "lock-wait",
-								reason: `Runner pid ${process.pid} waits for the earlier runner pid ${pid} to exit before it serves`,
-							})}\n`,
-							{ mode: 0o600 },
-						);
-					} catch {}
-				}
-				for (const pid of [...waiting.keys()])
-					if (!blocking.includes(pid)) {
-						waiting.delete(pid);
-						changed = true;
-					}
-				if (changed) recordWait();
+				recordLockWait(directory, waiting, lock.blockingPids());
 				await new Promise<void>((done) => setTimeout(done, 250));
 			}
 			if (stopping) return 0;
@@ -331,7 +284,7 @@ export async function runServeLifecycle(
 			checking = true;
 			try {
 				const newer = await installedVersion();
-				checkRestart(newer && supervised(key) ? newer : undefined);
+				checkRestart(newer && isRunnerSupervised(key) ? newer : undefined);
 			} finally {
 				checking = false;
 			}
