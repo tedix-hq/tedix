@@ -302,7 +302,11 @@ export class ParentMaintenanceServices {
 			const op = fire.operation;
 			if (
 				op?.input.taskId !== payload.taskId ||
-				(fire.stage !== "uncertain" &&
+				// A detached digest can be interrupted after admission but before running.
+				(!(
+					payload.taskId === "isolate-brain-digest" && fire.stage === "accepted"
+				) &&
+					fire.stage !== "uncertain" &&
 					fire.stage !== "running" &&
 					fire.stage !== "acknowledged")
 			)

@@ -3,6 +3,7 @@ import {
 	coreQueryDb,
 	UNTRACKED_CLOSE_DELAY_MS,
 } from "@tedix/db/core-store/scope";
+import type { MaintenancePayload } from "./pi-parent-maintenance";
 import { tediDo } from "../test/tedi-do";
 
 import runtimeWorker from "./index";
@@ -50,6 +51,9 @@ try {
 		};
 		const scheduled: Promise<unknown>[] = [];
 		const reads: object[] = [];
+		const digest = Promise.withResolvers<void>();
+		let digestCompleted = false;
+		let keepAliveReleased = false;
 		const read = async () => {
 			await Promise.resolve();
 			const db = coreQueryDb(env);
@@ -62,7 +66,22 @@ try {
 				waitUntil: (promise: Promise<unknown>) => scheduled.push(promise),
 			},
 			ensureIdentity: read,
-			maintenance: { ensure: async () => true, run: read },
+			keepAlive: async () => () => {
+				keepAliveReleased = true;
+			},
+			retry: (run: () => Promise<void>) => run(),
+			maintenance: {
+				ensure: async () => true,
+				run: async (payload: MaintenancePayload) => {
+					if (payload.taskId === "isolate-brain-digest") {
+						await digest.promise;
+						await read();
+						digestCompleted = true;
+					} else {
+						await read();
+					}
+				},
+			},
 			eventOutbox: { ensureRedrive: read },
 			nativeTelegram: async () => null,
 			poppy: { recover: read },
@@ -105,8 +124,36 @@ try {
 			assert.throws(() => coreQueryDb(env), /requires a withCoreStore scope/);
 		}
 		await Promise.all(scheduled.splice(0));
-		await agent.onParentMaintenance({}, {});
-		await Promise.all(scheduled.splice(0));
+		const payload: MaintenancePayload = { taskId: "isolate-brain-digest" };
+		const dispatch = agent.onParentMaintenance(payload, {
+			callback: "onParentMaintenance",
+			id: "fixture-digest",
+			payload,
+		});
+		const deadline = originalSetTimeout(() => digest.resolve(), 1_000);
+		try {
+			await dispatch;
+			assert.equal(digestCompleted, false, "dispatch returns before inference");
+			assert.equal(
+				keepAliveReleased,
+				false,
+				"pending digest keeps the DO alive",
+			);
+		} finally {
+			clearTimeout(deadline);
+			digest.resolve();
+			while (scheduled.length) await Promise.all(scheduled.splice(0));
+		}
+		assert.equal(
+			digestCompleted,
+			true,
+			"background digest can read its core store",
+		);
+		assert.equal(
+			keepAliveReleased,
+			true,
+			"the digest releases the DO on completion",
+		);
 	}
 } finally {
 	globalThis.setTimeout = originalSetTimeout;

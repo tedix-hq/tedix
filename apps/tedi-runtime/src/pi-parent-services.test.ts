@@ -319,11 +319,17 @@ function maintenance() {
 		revokeAfterRun?: boolean;
 		outcome?: "void" | "uncertain" | "foreign";
 		failComplete?: boolean;
+		interruptBeforeRun?: boolean;
 	} = {};
 	const journal = new Map<string, MaintenanceEffectReceipt>();
 	const host = {
 		...gate,
 		storage,
+		assertActive: async (...args: Parameters<typeof gate.assertActive>) => {
+			if (faults.interruptBeforeRun)
+				throw new Error("interrupted after admission");
+			await gate.assertActive(...args);
+		},
 		dailyLogHasWork: () => true,
 		isCanonical: async () => true,
 		schedule: async () => {
@@ -485,6 +491,34 @@ for (const [outcome, error] of [
 	);
 	assert.equal(f.gate.completes, 2);
 	assert.equal(f.gate.admits, 3);
+}
+{
+	const f = maintenance();
+	const digestPayload = { taskId: "isolate-brain-digest" as const };
+	const first = {
+		...schedule,
+		payload: digestPayload,
+		intervalSeconds: 14_400,
+	};
+	f.faults.interruptBeforeRun = true;
+	await assert.rejects(
+		f.service.run(digestPayload, first),
+		/interrupted after admission/,
+	);
+	assert.equal(f.runs, 0);
+	delete f.faults.interruptBeforeRun;
+
+	await f.service.run(digestPayload, { ...first, time: first.time + 14_400 });
+	assert.equal(
+		f.gate.admits,
+		2,
+		"recovery reuses the originally admitted fire",
+	);
+	assert.equal(
+		f.gate.completes,
+		2,
+		"both the recovered and current fires complete",
+	);
 }
 {
 	const { recordMaintenanceScheduleError } =

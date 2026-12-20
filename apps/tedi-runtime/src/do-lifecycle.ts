@@ -46,6 +46,34 @@ export abstract class AgentTediDOLifecycle extends AgentTediDOToolGroups {
 		payload: MaintenancePayload,
 		schedule: Schedule<MaintenancePayload>,
 	): Promise<void> {
+		if (payload.taskId === "isolate-brain-digest") {
+			// A digest fire (including journal recovery) can spend 45s in inference.
+			// Keep the object alive while the scheduler advances to other jobs.
+			const release = await this.keepAlive();
+			this.ctx.waitUntil(
+				this.retry(
+					() =>
+						withCoreStore(
+							this.env,
+							() => this.maintenance.run(payload, schedule),
+							(promise) => this.ctx.waitUntil(promise),
+							undefined,
+							"brain-digest-maintenance",
+							true,
+						),
+					{ maxAttempts: 3 },
+				)
+					.catch((error) =>
+						this._emit("schedule:error", {
+							callback: schedule.callback,
+							id: schedule.id,
+							error,
+						}),
+					)
+					.finally(release),
+			);
+			return;
+		}
 		return withCoreStore(
 			this.env,
 			async () => {
