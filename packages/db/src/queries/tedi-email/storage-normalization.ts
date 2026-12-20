@@ -88,6 +88,12 @@ export function mergeParticipants(
 	]);
 }
 
+function normalizeStoredReplyTo(value: unknown): TediEmailRecipient | null {
+	if (!value) return null;
+	const recipient = normalizeStoredRecipient(value);
+	return hasEmail(recipient) ? recipient : null;
+}
+
 export function normalizeStoredMessage(
 	message: TediEmailMessage,
 ): NormalizedTediEmailMessage {
@@ -97,7 +103,7 @@ export function normalizeStoredMessage(
 		to: normalizeStoredRecipientList(message.to),
 		cc: normalizeStoredRecipientList(message.cc),
 		bcc: normalizeStoredRecipientList(message.bcc),
-		replyTo: message.replyTo ? normalizeStoredRecipient(message.replyTo) : null,
+		replyTo: normalizeStoredReplyTo(message.replyTo),
 	};
 }
 
