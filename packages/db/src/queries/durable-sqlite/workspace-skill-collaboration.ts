@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, sql, type SQLWrapper } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
@@ -8,55 +8,16 @@ import {
 	osWorkspaceSkillDraftGrants,
 	osWorkspaceSkillDraftProposals,
 } from "../../schema/os-workspace-skill-drafts";
-import {
-	buildSetOsShareSkillReadGrantStatements,
-	getOsShareSkillReadGrant,
-	setOsShareSkillReadGrants,
-} from "../os-shares";
-import {
-	createOsWorkspaceSkillDraftProposal,
-	getOsWorkspaceSkillDraftGrant,
-	getOsWorkspaceSkillDraftProposal,
-	listOsWorkspaceSkillDraftProposals,
-	setOsWorkspaceSkillDraftGrant,
-	withdrawOsWorkspaceSkillDraftProposal,
-} from "../os-workspaces/resources";
 import type { OsWorkspaceScopeParams } from "../os-workspaces/workspaces";
 import type { TenantStoreDb } from "./tenant-store";
+import {
+	operations,
+	workspacePredicate,
+} from "./workspace-skill-collaboration-operations";
 
 type Db = DbQueryClient | TenantStoreDb;
 type Scope = OsWorkspaceScopeParams;
 
-async function countWorkspaceShareSkillReadGrants(
-	db: Db,
-	params: Scope & { gadgetId: string },
-) {
-	const table = coreTable(db, osShareSkillReadGrants);
-	const fields = { count: sql<number>`count(*)`.mapWith(Number) };
-	const select = "batch" in db ? db.select(fields) : db.select(fields);
-	const [row] = await select
-		.from(table)
-		.where(
-			and(
-				workspacePredicate(table, params),
-				eq(table.gadgetId, params.gadgetId),
-				isNull(table.revokedAt),
-			),
-		);
-	return row?.count ?? 0;
-}
-
-const operations = {
-	getGrant: getOsWorkspaceSkillDraftGrant,
-	setGrant: setOsWorkspaceSkillDraftGrant,
-	getProposal: getOsWorkspaceSkillDraftProposal,
-	listProposals: listOsWorkspaceSkillDraftProposals,
-	withdrawProposal: withdrawOsWorkspaceSkillDraftProposal,
-	submitProposal: submitDraftProposal,
-	getShareGrant: getOsShareSkillReadGrant,
-	countShareGrants: countWorkspaceShareSkillReadGrants,
-	setShareGrants: setOsShareSkillReadGrants,
-};
 export type SkillCollaborationOperation = keyof typeof operations;
 export type SkillCollaborationQuery<
 	K extends SkillCollaborationOperation = SkillCollaborationOperation,
@@ -65,10 +26,7 @@ export type SkillCollaborationQuery<
 		operation: Op;
 		params: Parameters<(typeof operations)[Op]>[1] & Scope;
 	} & (Op extends "setShareGrants"
-		? {
-				params: { gadgetId: string };
-				grants: Parameters<typeof setOsShareSkillReadGrants>[2];
-			}
+		? { grants: Parameters<typeof operations.setShareGrants>[2] }
 		: unknown);
 }[K];
 type SkillCollaborationResults = {
@@ -84,28 +42,6 @@ export interface WorkspaceSkillCollaborationRuntime {
 		scope: Scope,
 		query: SkillCollaborationQuery<K>,
 	): Promise<SkillCollaborationResult<K>>;
-}
-
-async function submitDraftProposal(
-	db: Db,
-	params: Parameters<typeof getOsWorkspaceSkillDraftProposal>[1] & {
-		memberId: string;
-		skillId: string;
-		newProposal?: Parameters<typeof createOsWorkspaceSkillDraftProposal>[1];
-	},
-) {
-	// This read and the proposal commit are serialized with grant changes.
-	const grant = await getOsWorkspaceSkillDraftGrant(db, params);
-	if (!(
-		grant?.enabled &&
-		grant.skillId === params.skillId &&
-		Date.parse(grant.expiresAt) > Date.now()
-	))
-		return { allowed: false as const };
-	const proposal = params.newProposal
-		? await createOsWorkspaceSkillDraftProposal(db, params.newProposal)
-		: await getOsWorkspaceSkillDraftProposal(db, params);
-	return { allowed: true as const, proposal };
 }
 
 export async function executeWorkspaceSkillCollaboration<
@@ -127,60 +63,24 @@ export async function executeWorkspaceSkillCollaboration<
 async function execute(db: Db, query: SkillCollaborationQuery) {
 	switch (query.operation) {
 		case "getGrant":
-			return getOsWorkspaceSkillDraftGrant(db, query.params);
+			return operations.getGrant(db, query.params);
 		case "setGrant":
-			return setOsWorkspaceSkillDraftGrant(db, query.params);
+			return operations.setGrant(db, query.params);
 		case "getProposal":
-			return getOsWorkspaceSkillDraftProposal(db, query.params);
+			return operations.getProposal(db, query.params);
 		case "listProposals":
-			return listOsWorkspaceSkillDraftProposals(db, query.params);
+			return operations.listProposals(db, query.params);
 		case "withdrawProposal":
-			return withdrawOsWorkspaceSkillDraftProposal(db, query.params);
-		case "submitProposal": {
-			const { newProposal, ...params } = query.params;
-			if (
-				newProposal &&
-				(newProposal.organizationId !== params.organizationId ||
-					newProposal.workspaceId !== params.workspaceId ||
-					newProposal.resourceId !== params.resourceId ||
-					newProposal.memberId !== params.memberId ||
-					newProposal.skillId !== params.skillId ||
-					newProposal.id !== params.proposalId)
-			)
-				throw new Error("Draft proposal identity mismatch");
-			return submitDraftProposal(db, query.params);
-		}
+			return operations.withdrawProposal(db, query.params);
+		case "submitProposal":
+			return operations.submitProposal(db, query.params);
 		case "getShareGrant":
-			return getOsShareSkillReadGrant(db, query.params);
+			return operations.getShareGrant(db, query.params);
 		case "countShareGrants":
-			return countWorkspaceShareSkillReadGrants(db, query.params);
+			return operations.countShareGrants(db, query.params);
 		case "setShareGrants":
-			if (
-				query.grants.some((grant) => grant.gadgetId !== query.params.gadgetId)
-			)
-				throw new Error("Share approval gadget mismatch");
-			if ("batch" in db)
-				return setOsShareSkillReadGrants(db, query.params, query.grants);
-			const statements = buildSetOsShareSkillReadGrantStatements(
-				db,
-				query.params,
-				query.grants,
-			);
-			db.transaction(() => {
-				for (const statement of statements) statement.run();
-			});
-			return;
+			return operations.setShareGrants(db, query.params, query.grants);
 	}
-}
-
-function workspacePredicate(
-	table: { organizationId: SQLWrapper; workspaceId: SQLWrapper },
-	scope: Scope,
-) {
-	return and(
-		eq(table.organizationId, scope.organizationId),
-		eq(table.workspaceId, scope.workspaceId),
-	);
 }
 
 const GRANT_PILOT_LIMIT = 250;
