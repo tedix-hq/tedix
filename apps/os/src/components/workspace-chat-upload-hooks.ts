@@ -1,0 +1,145 @@
+import type { WorkspaceChatAttachmentInput } from "@tedix/api-contract/schemas/workspace-files";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { errorMessage } from "@/lib/orpc-error";
+import { uploadWorkspaceChatFile } from "@/lib/workspace-file-upload";
+
+export interface WorkspaceChatComposerFile extends WorkspaceChatAttachmentInput {
+	title: string;
+	localFile?: File;
+	mimeType?: string;
+}
+
+/** A message carries at most this many files. */
+export const CHAT_FILE_LIMIT = 5;
+
+export type DropTarget = {
+	onFiles: (files: File[]) => void;
+	/** The message already has all the files it can carry. */
+	full: () => boolean;
+};
+
+export const DropContext = createContext<
+	((target: DropTarget) => () => void) | null
+>(null);
+
+/** Sends files dropped on the chat panel to this composer; `null` declines them. */
+export function useWorkspaceChatFileDrop(target: DropTarget | null) {
+	const register = useContext(DropContext);
+	const latest = useRef(target);
+	latest.current = target;
+	const accepting = target !== null;
+	useEffect(() => {
+		if (!register || !accepting) return;
+		return register({
+			onFiles: (files) => latest.current?.onFiles(files),
+			full: () => latest.current?.full() ?? true,
+		});
+	}, [register, accepting]);
+}
+
+export type WorkspaceChatUpload = {
+	id: number;
+	name: string;
+	progress: number;
+	error: string | null;
+};
+
+/**
+ * Stages dropped or pasted files for the current chat and hands each upload
+ * to `onAttached`. One file failing leaves the others alone.
+ */
+export function useWorkspaceChatUploads({
+	workspaceId,
+	attachedCount,
+	onAttached,
+}: {
+	workspaceId: string;
+	/** Files already on the message. */
+	attachedCount: number;
+	onAttached: (file: WorkspaceChatComposerFile) => void;
+}) {
+	const [uploads, setUploads] = useState<WorkspaceChatUpload[]>([]);
+	const [notice, setNotice] = useState<string | null>(null);
+	const latest = useRef({ attachedCount, onAttached });
+	latest.current = { attachedCount, onAttached };
+	const nextId = useRef(0);
+	const generation = useRef(0);
+	const inFlight = useRef(0);
+	const removed = useRef(new Set<number>());
+	const full = () =>
+		latest.current.attachedCount + inFlight.current >= CHAT_FILE_LIMIT;
+	const addFiles = (files: File[]) => {
+		if (files.length === 0) return;
+		const capacity = Math.max(
+			0,
+			CHAT_FILE_LIMIT - latest.current.attachedCount - inFlight.current,
+		);
+		if (capacity === 0) {
+			setNotice("Messages are limited to 5 attachments.");
+			return;
+		}
+		setNotice(
+			files.length > capacity
+				? "Messages are limited to 5 attachments; extra files were not added."
+				: null,
+		);
+		const run = generation.current;
+		for (const file of files.slice(0, capacity)) {
+			const id = ++nextId.current;
+			inFlight.current += 1;
+			setUploads((items) => [
+				...items,
+				{ id, name: file.name, progress: 0, error: null },
+			]);
+			const patch = (change: Partial<WorkspaceChatUpload>) => {
+				if (generation.current !== run) return;
+				setUploads((items) =>
+					items.map((item) => (item.id === id ? { ...item, ...change } : item)),
+				);
+			};
+			void uploadWorkspaceChatFile(workspaceId, file, (progress) =>
+				patch({ progress }),
+			)
+				.then((result) => {
+					if (generation.current !== run || removed.current.has(id)) return;
+					setUploads((items) => items.filter((item) => item.id !== id));
+					latest.current.onAttached({
+						outputId: result.resourceId,
+						title: result.filename,
+						chatOnly: true,
+						localFile: file,
+						mimeType: result.mimeType,
+					});
+				})
+				.catch((error: unknown) =>
+					patch({
+						error: errorMessage(error, "File upload failed."),
+					}),
+				)
+				.finally(() => {
+					if (generation.current === run) inFlight.current -= 1;
+				});
+		}
+	};
+	return {
+		uploads,
+		notice,
+		setNotice,
+		/** A file is still on its way; sending now would leave it behind. */
+		busy: uploads.some((item) => item.error === null),
+		full,
+		addFiles,
+		/** Takes a file off the message; one still uploading is not attached when it lands. */
+		remove: (id: number) => {
+			removed.current.add(id);
+			setUploads((items) => items.filter((item) => item.id !== id));
+		},
+		/** Forgets every upload, for a switch to another conversation. */
+		clear: () => {
+			generation.current += 1;
+			inFlight.current = 0;
+			setUploads([]);
+			setNotice(null);
+		},
+	};
+}
