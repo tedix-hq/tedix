@@ -4,7 +4,13 @@ import { describe, expect, it } from "vite-plus/test";
 import { approvalsFromRunSet } from "./chat-approvals-from-run-set";
 import { contextUsedItems } from "./chat-context-used";
 import { SendFailureBanner } from "./chat-message-parts";
-import { nextIdempotencyKey } from "./chat-transcript";
+import {
+	type ChatContext,
+	decodeChatContext,
+	encodeChatContext,
+	nextIdempotencyKey,
+	restoreChatDraft,
+} from "./chat-transcript";
 import {
 	isBlockingApprovalCard,
 	nextSessionAutoApproval,
@@ -12,6 +18,33 @@ import {
 
 const ORG_ID = "33333333-3333-4333-8333-333333333333";
 const RUN_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+
+describe("chat transcript draft and context", () => {
+	it("reads and writes the persisted context envelope", () => {
+		const context: ChatContext = {
+			kind: "workspace",
+			id: "design",
+			label: "Design: café",
+		};
+		const content = "Review this draft.";
+		const stored =
+			"[[tedix-context:workspace:design:Design%3A%20caf%C3%A9]]\n\nReview this draft.";
+
+		expect(decodeChatContext(stored)).toEqual({ context, content });
+		expect(encodeChatContext(context, content)).toBe(stored);
+	});
+
+	it("restores saved drafts for both new and existing conversations", () => {
+		const drafts = new Map([
+			["tedix-os:chat-draft:new", "New draft"],
+			["tedix-os:chat-draft:home:os:example", "Existing draft"],
+		]);
+		const storage = { getItem: (key: string) => drafts.get(key) ?? null };
+
+		expect(restoreChatDraft(storage, null)).toBe("New draft");
+		expect(restoreChatDraft(storage, "home:os:example")).toBe("Existing draft");
+	});
+});
 
 describe("SendFailureBanner", () => {
 	it.each([
