@@ -8,8 +8,14 @@
  * https://docs.aws.amazon.com/aws-cost-management/latest/APIReference/API_GetCostAndUsage.html
  * https://docs.aws.amazon.com/aws-cost-management/latest/APIReference/API_billing_GetCredits.html
  */
-import { readBytesCapped } from "@tedix/worker-kit/capped-body";
 import { AwsClient } from "aws4fetch";
+import {
+	type AwsCredentials,
+	awsJson,
+	cloudWatch,
+	nonNegativeCount,
+	toIso,
+} from "./aws-bedrock-requests";
 
 export interface BedrockBucketUsage {
 	/** Fresh input tokens, excluding cache reads and writes (CloudWatch semantics). */
@@ -74,10 +80,6 @@ const METRIC_NAMES = Object.keys(METRICS) as (keyof typeof METRICS)[];
 /** GetMetricData accepts at most 500 queries per request. */
 const MODELS_PER_REQUEST = Math.floor(500 / METRIC_NAMES.length);
 const MAX_PAGES = 20;
-/** Covers aws4fetch's retries and the body read of one AWS call. */
-const AWS_TIMEOUT_MS = 30_000;
-/** A full GetMetricData page (100,800 data points) is a few MB of JSON. */
-const AWS_MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
 
 /** A partial read would undercount, so a page left after the limit fails it. */
 function assertNoPageLeft(target: string, token: string | undefined): void {
@@ -97,81 +99,9 @@ export function emptyBucketUsage(): BedrockBucketUsage {
 	};
 }
 
-function toIso(timestamp: unknown): string | null {
-	const ms =
-		typeof timestamp === "number"
-			? timestamp * 1000
-			: typeof timestamp === "string"
-				? Date.parse(timestamp)
-				: Number.NaN;
-	return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
-}
-
-function nonNegativeCount(value: unknown): number {
-	return typeof value === "number" && Number.isFinite(value) && value > 0
-		? Math.round(value)
-		: 0;
-}
-
-async function awsJson(
-	client: AwsClient,
-	url: string,
-	target: string,
-	contentType: string,
-	body: unknown,
-): Promise<Record<string, unknown>> {
-	const signal = AbortSignal.timeout(AWS_TIMEOUT_MS);
-	const response = await client.fetch(url, {
-		method: "POST",
-		headers: { "content-type": contentType, "x-amz-target": target },
-		body: JSON.stringify(body),
-		signal,
-	});
-	const bytes = await readBytesCapped(response, AWS_MAX_RESPONSE_BYTES, signal);
-	if (!bytes) throw new Error(`AWS ${target} failed: response too large`);
-	const text = new TextDecoder().decode(bytes);
-	if (!response.ok) {
-		let code = "";
-		try {
-			const parsed = JSON.parse(text) as { __type?: unknown; code?: unknown };
-			code = String(parsed.__type ?? parsed.code ?? "");
-		} catch {
-			// A non-JSON error body has no code to report.
-		}
-		throw new Error(
-			`AWS ${target} failed: HTTP ${response.status}${code ? ` ${code.split("#").at(-1)}` : ""}`,
-		);
-	}
-	return JSON.parse(text) as Record<string, unknown>;
-}
-
-export function createAwsBedrockUsageReader(credentials: {
-	accessKeyId: string;
-	secretAccessKey: string;
-}): BedrockUsageReader {
-	const monitoring = (region: string) => ({
-		client: new AwsClient({
-			...credentials,
-			service: "monitoring",
-			region,
-			retries: 2,
-		}),
-		url: `https://monitoring.${region}.amazonaws.com/`,
-	});
-	const cloudWatch = (
-		region: string,
-		operation: "ListMetrics" | "GetMetricData",
-		body: unknown,
-	) => {
-		const { client, url } = monitoring(region);
-		return awsJson(
-			client,
-			url,
-			`GraniteServiceVersion20100801.${operation}`,
-			"application/x-amz-json-1.0",
-			body,
-		);
-	};
+export function createAwsBedrockUsageReader(
+	credentials: AwsCredentials,
+): BedrockUsageReader {
 	// Cost Explorer has one global endpoint in us-east-1.
 	const costExplorer = new AwsClient({
 		...credentials,
@@ -192,7 +122,7 @@ export function createAwsBedrockUsageReader(credentials: {
 			const models = new Set<string>();
 			let nextToken: string | undefined;
 			for (let page = 0; page < MAX_PAGES; page++) {
-				const body = await cloudWatch(region, "ListMetrics", {
+				const body = await cloudWatch(credentials, region, "ListMetrics", {
 					Namespace: "AWS/Bedrock",
 					MetricName: "InputTokenCount",
 					Dimensions: [{ Name: "ModelId" }],
@@ -242,7 +172,7 @@ export function createAwsBedrockUsageReader(credentials: {
 				);
 				let nextToken: string | undefined;
 				for (let page = 0; page < MAX_PAGES; page++) {
-					const body = await cloudWatch(region, "GetMetricData", {
+					const body = await cloudWatch(credentials, region, "GetMetricData", {
 						StartTime: Math.floor(start.getTime() / 1000),
 						EndTime: Math.floor(end.getTime() / 1000),
 						ScanBy: "TimestampAscending",
