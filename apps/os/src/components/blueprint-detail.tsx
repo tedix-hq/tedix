@@ -1,10 +1,5 @@
 import { DownloadSimple, Trash } from "@phosphor-icons/react";
-import type {
-	OsBlueprintVisibility,
-	OsBlueprintWithVisibility,
-} from "@tedix/api-contract/schemas/os-blueprint-gallery";
-import type { OsBlueprintStatus } from "@tedix/api-contract/schemas/os-blueprint-lineage";
-import type { OsBlueprintDefinition } from "@tedix/api-contract/schemas/os-blueprint-definition";
+import type { OsBlueprintVisibility } from "@tedix/api-contract/schemas/os-blueprint-gallery";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import {
@@ -13,11 +8,10 @@ import {
 	AlertDescription,
 	AlertTitle,
 } from "@/components/kumo/alert";
-import { Badge, type BadgeVariant } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { DetailLayout } from "@/components/kumo/page-shell";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { errorMessage, isAuthorizationError } from "@/lib/orpc-error";
+import { errorMessage } from "@/lib/orpc-error";
 import { BlueprintProvisioningApply } from "@/components/blueprint-provisioning-apply";
 import { IconFrame } from "@/components/kumo/icon-frame";
 import { PageBack } from "@/components/kumo/page";
@@ -31,84 +25,25 @@ import {
 	blueprintGalleryQueryOptions,
 } from "@/lib/query-options/workspaces";
 import { osQueryKeys } from "@/lib/os-query-options";
-import {
-	useOsFormattingPreferences,
-	formatCount,
-	sentenceCase,
-} from "@/lib/format";
+import { useOsFormattingPreferences } from "@/lib/format";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { SURFACE_ICONS } from "@/lib/surface-icons";
 import { absoluteTime, relativeTime } from "@/lib/time";
+import { EditorLabel, DefinitionEditor } from "./blueprint-definition-editor";
 import {
-	requirementsSummaryText,
-	EditorLabel,
-	DefinitionEditor,
-} from "./blueprint-definition-editor";
+	BlueprintStatus,
+	DefinitionSummary,
+	templateActionRefusal,
+} from "./blueprint-detail-status";
 import {
 	blueprintAdditionsFromDefinition,
 	InstantiateForm,
 } from "./blueprint-instantiate-form";
 import { downloadBlueprintPackage } from "./blueprint-package";
 
+export { BlueprintStatus, templateActionRefusal };
+
 const BlueprintIcon = SURFACE_ICONS.blueprints;
-
-const STATUS_VARIANTS: Record<OsBlueprintStatus, BadgeVariant> = {
-	draft: "info",
-	published: "success",
-	archived: "secondary",
-};
-
-function blueprintStatusVariant(status: OsBlueprintStatus): BadgeVariant {
-	return STATUS_VARIANTS[status];
-}
-
-/** Why a template action was refused, in plain words. */
-export function templateActionRefusal(
-	error: unknown,
-	action:
-		| "archive"
-		| "restore"
-		| "delete"
-		| "publish"
-		| "change gallery visibility for",
-): string {
-	if (isAuthorizationError(error))
-		return `You are not allowed to ${action} this template. Ask an organization admin (permission os:admin) to do it.`;
-	return errorMessage(
-		error,
-		`Something went wrong and we could not ${action} this template.`,
-	);
-}
-
-export function BlueprintStatus({
-	blueprint,
-}: {
-	blueprint: OsBlueprintWithVisibility;
-}) {
-	return (
-		<Badge
-			variant={blueprintStatusVariant(blueprint.status)}
-			data-status={blueprint.status}
-		>
-			{sentenceCase(blueprint.status)}
-		</Badge>
-	);
-}
-
-function DefinitionSummary({
-	definition,
-}: {
-	definition: OsBlueprintDefinition;
-}) {
-	useOsFormattingPreferences();
-	return (
-		<Text role="label" tone="secondary" className="m-0">
-			{formatCount(definition.gadgets.length)}{" "}
-			{definition.gadgets.length === 1 ? "app" : "apps"} ·{" "}
-			{requirementsSummaryText(definition.requirements)}
-		</Text>
-	);
-}
 
 export function BlueprintDetail({
 	blueprintId,
