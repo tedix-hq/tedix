@@ -8,17 +8,12 @@ import {
 	isUserToken,
 	validateToken,
 } from "@tedix/auth/jwt";
-import { callRpc } from "@tedix/api-client/internal";
 import {
 	extractJwtScopes,
 	extractTediJwtClaims,
 	getTenantId,
 } from "@tedix/auth/types";
-import {
-	extractBearerToken,
-	extractWebSocketBearerToken,
-	isServiceBinding,
-} from "@tedix/worker-kit/request-auth";
+import { isServiceBinding } from "@tedix/worker-kit/request-auth";
 import {
 	buildWwwAuthenticate,
 	createMcpAuthMiddleware,
@@ -30,23 +25,9 @@ import type { McpAuthContext } from "@tedix/mcp-shared/auth/types";
 import { canManageDurableCode } from "./durable-codemode-auth";
 import { createIsolateApiKeyValidator } from "./mcp-apikey";
 import { type ResolvedTedi } from "./isolate-health";
-import { embeddedApi } from "./embedded-api";
+import { extractAcpToken, unauthorized } from "./worker-auth-request";
 
-const GATEWAY_COOKIE_NAME = "tedix_gateway_token";
-
-function unauthorized(hostname: string, message: string): Response {
-	return new Response(JSON.stringify({ error: "Unauthorized", message }), {
-		status: 401,
-		headers: {
-			"Content-Type": "application/json",
-			"WWW-Authenticate": buildWwwAuthenticate(
-				hostname,
-				"invalid_token",
-				message,
-			),
-		},
-	});
-}
+export { authenticateEmbeddedCapability } from "./worker-auth-embedded";
 
 /**
  * MCP auth — accepts Tedi V2 JWT, Descope user JWT, API key.
@@ -325,118 +306,4 @@ export async function authenticateAcpUpgrade(
 		});
 		return { ok: false, response: unauthorized(hostname, "Invalid token") };
 	}
-}
-
-export async function authenticateEmbeddedCapability(
-	token: string,
-	origin: string,
-	env: Cloudflare.Env,
-	tedi: ResolvedTedi,
-): Promise<{
-	// An embedded session always names its conversation: a token without a
-	// session key is refused here, before any operation reads or writes.
-	claims: Awaited<ReturnType<typeof verifyGatewayBrowserToken>> & {
-		sessionKey: string;
-	};
-	origin: string;
-}> {
-	if (!origin || !token || !env.SECRETS_MASTER_KEY) {
-		throw new Error("Unauthorized embedded capability");
-	}
-	try {
-		const claims = await verifyGatewayBrowserToken(token, {
-			expectedTediId: tedi.id,
-			expectedTenantId: tedi.organizationDescopeTenantId,
-			secret: env.SECRETS_MASTER_KEY,
-		});
-		const { sessionKey } = claims;
-		if (
-			!claims.allowedOrigin ||
-			claims.allowedOrigin !== origin ||
-			!sessionKey
-		) {
-			throw new Error("Forbidden embedded capability");
-		}
-		if (claims.providerInstallationId) {
-			if (
-				!claims.providerAppId ||
-				!claims.hostOrganizationId ||
-				!claims.hostUserId
-			)
-				throw new Error("Embedded host identity is incomplete");
-			const access = await callRpc<{ allowed: boolean; reason: string }>(
-				"tedis/authorizeEmbeddedWidgetAccess",
-				{
-					installationId: claims.providerInstallationId,
-					providerAppId: claims.providerAppId,
-					externalTenantId: claims.hostOrganizationId,
-					allowedOrigin: origin,
-					hostUserId: claims.hostUserId,
-				},
-				embeddedApi(env, tedi, claims, "apps:read"),
-			);
-			if (!access.allowed)
-				throw new Error(`Embedded assistant access denied: ${access.reason}`);
-		}
-		return { claims: { ...claims, sessionKey }, origin };
-	} catch (error) {
-		if (!(error instanceof GatewayBrowserTokenError)) throw error;
-		throw new Error("Unauthorized embedded capability");
-	}
-}
-
-function gatewayCookieNameForTediSlug(slug: string | null | undefined): string {
-	const normalized = (slug ?? "")
-		.trim()
-		.toLowerCase()
-		.replace(/[^a-z0-9_-]+/g, "-")
-		.replace(/^-+|-+$/g, "");
-	return normalized
-		? `${GATEWAY_COOKIE_NAME}_${normalized}`
-		: GATEWAY_COOKIE_NAME;
-}
-
-function extractAcpToken(request: Request, slug: string): string | null {
-	const bearer = extractBearerToken(request.headers.get("Authorization"));
-	if (bearer) return bearer;
-
-	const url = new URL(request.url);
-	const queryToken =
-		url.searchParams.get("jwt") ?? url.searchParams.get("token");
-	if (queryToken) return queryToken;
-
-	const wsToken = extractWebSocketBearerToken(
-		request.headers.get("Sec-WebSocket-Protocol"),
-	);
-	if (wsToken) return wsToken;
-
-	return readFirstCookie(request.headers.get("Cookie"), [
-		gatewayCookieNameForTediSlug(slug),
-		GATEWAY_COOKIE_NAME,
-		"id_token",
-		"gateway_token",
-	]);
-}
-
-function readFirstCookie(
-	cookieHeader: string | null,
-	names: readonly string[],
-): string | null {
-	if (!cookieHeader) return null;
-	const cookieMap = new Map<string, string>();
-	for (const part of cookieHeader.split(";")) {
-		const [rawName, ...rawValue] = part.trim().split("=");
-		if (!rawName || rawValue.length === 0) continue;
-		cookieMap.set(rawName, rawValue.join("="));
-	}
-	for (const name of names) {
-		const value = cookieMap.get(name);
-		if (!value) continue;
-		try {
-			return decodeURIComponent(value);
-		} catch {
-			return value;
-		}
-	}
-	return null;
 }
