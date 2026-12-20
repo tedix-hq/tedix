@@ -3,13 +3,9 @@ import { CONNECT_PLATFORM_NAMESPACE } from "./codemode-connect-platform";
 import type { CodeModeExecutionRefs } from "./codemode-execution";
 import {
 	type CatalogToolEntry,
-	type CatalogPageEntry,
 	catalogFreshnessMeta,
 	workflowTediOwners,
 	tediNativeInterfaceGroups,
-	isTediNativeInterfaceTool,
-	mirroredSkillWorkflowSurface,
-	splitCallable,
 } from "./codemode-catalog-entries";
 import {
 	nearestCatalogNamespaces,
@@ -39,6 +35,10 @@ import {
 	skillToolFields,
 } from "./codemode-skill-discovery";
 import type { DiscoveryAnnotations } from "./codemode-discovery-describe";
+import {
+	filterDiscoveryCatalog,
+	scoreDiscoveryCatalog,
+} from "./codemode-discovery-search-helpers";
 import type { MountedCatalog } from "./codemode-mounted-catalog";
 
 export function buildDiscoverySearch(
@@ -46,12 +46,15 @@ export function buildDiscoverySearch(
 		Partial<
 			Pick<ServerContext, "apiClient" | "apiOrganizationId" | "env" | "ctx">
 		>,
-	{
+	mountedCatalog: MountedCatalog,
+	namespaces: string[],
+	{ annotateDiscovery }: Pick<DiscoveryAnnotations, "annotateDiscovery">,
+	executionRefs?: CodeModeExecutionRefs,
+) {
+	const {
 		catalog,
 		catalogBuiltAt,
 		platformMounts,
-		platformAliases,
-		retiredAliases,
 		legacyCatalogFor,
 		preferredTediNamespace,
 		namespaceOrganizations,
@@ -59,12 +62,7 @@ export function buildDiscoverySearch(
 		skillOrganizationId,
 		currentOrganizationId,
 		aliasesFor,
-		platformCatalogFor,
-	}: MountedCatalog,
-	namespaces: string[],
-	{ annotateDiscovery }: Pick<DiscoveryAnnotations, "annotateDiscovery">,
-	executionRefs?: CodeModeExecutionRefs,
-) {
+	} = mountedCatalog;
 	// localeCompare per comparison dominated the ranked sort at catalog scale;
 	// a precomputed rank map preserves the same ordering with integer compares.
 	// The skills namespace is folded into ranked results without being a
@@ -161,45 +159,12 @@ export function buildDiscoverySearch(
 			const organizationId =
 				selectedOrganization?.organizationId ?? organizationFilter;
 			const unfiltered = !namespaceFilter && !organizationFilter;
-			const filteredCatalog = unfiltered
-				? catalog
-				: Object.fromEntries(
-						Object.entries(
-							legacyCatalog ? { [namespaceFilter!]: legacyCatalog } : catalog,
-						)
-							.filter(([ns]) => !namespaceFilter || ns === namespaceFilter)
-							.map(([ns, tools]) => [
-								ns,
-								organizationFilter
-									? ns === CONNECT_PLATFORM_NAMESPACE && platformAliases.size
-										? platformCatalogFor(organizationId)
-										: Object.fromEntries(
-												Object.entries(tools).filter(
-													([, meta]) => meta.organization === organizationId,
-												),
-											)
-									: tools,
-							]),
-					);
-			// A retired name appears only for a query that names it exactly.
-			let searchCatalog = filteredCatalog;
-			for (const [ns, aliases] of q ? retiredAliases : []) {
-				if (namespaceFilter && ns !== namespaceFilter) continue;
-				const query = q!.trim();
-				const name = query.startsWith(`${ns}.`)
-					? query.slice(ns.length + 1)
-					: query;
-				const entry = Object.hasOwn(aliases, name) ? aliases[name] : undefined;
-				if (
-					!entry ||
-					(organizationFilter && entry.organization !== organizationId)
-				)
-					continue;
-				searchCatalog = {
-					...searchCatalog,
-					[ns]: { ...searchCatalog[ns], [name]: entry },
-				};
-			}
+			const searchCatalog = filterDiscoveryCatalog(mountedCatalog, {
+				query: q,
+				namespaceFilter,
+				organizationId: organizationFilter ? organizationId : undefined,
+				legacyCatalog,
+			});
 			if (!q)
 				return shapeDiscovery(
 					annotateDiscovery(
@@ -230,7 +195,6 @@ export function buildDiscoverySearch(
 					detail,
 				);
 
-			const rankedByCallable = new Map<string, CatalogPageEntry>();
 			const tediOwners = unfiltered
 				? (unfilteredTediOwners ??= workflowTediOwners(catalog))
 				: workflowTediOwners(searchCatalog);
@@ -245,61 +209,13 @@ export function buildDiscoverySearch(
 						))
 					: tediNativeInterfaceGroups(searchCatalog, preferredTediNamespace);
 			const terms = searchQueryTerms(q);
-			const scoreSchema = catalogSearchesSchemas(
-				catalog,
-				Boolean(namespaceFilter),
-			);
-			// for...in: Object.entries allocated a pair per row per search.
-			for (const ns in searchCatalog) {
-				const tools = searchCatalog[ns]!;
-				for (const name in tools) {
-					const meta = tools[name]!;
-					const roleGroup = roleGroups?.get(name);
-					const isGroupedRoleVerb =
-						roleGroup !== undefined && isTediNativeInterfaceTool(meta);
-					if (isGroupedRoleVerb && ns !== roleGroup[0]!.namespace) {
-						continue;
-					}
-					const match = scoreCatalogSearch(terms, ns, name, meta, scoreSchema);
-					if (!match) continue;
-					const mirror = mirroredSkillWorkflowSurface(ns, name, meta);
-					const canonical = mirror
-						? splitCallable(mirror.canonicalCallable)
-						: { namespace: ns, tool: name };
-					const canonicalMeta = (organizationFilter ? searchCatalog : catalog)[
-						canonical.namespace
-					]?.[canonical.tool];
-					// A mirror is collapsed only when its canonical callable is mounted.
-					// Otherwise keep the directly executable owner result.
-					const targetMeta = canonicalMeta ?? meta;
-					const targetNamespace = canonicalMeta ? canonical.namespace : ns;
-					const targetTool = canonicalMeta ? canonical.tool : name;
-					const callable = targetMeta.callable;
-					const prior = rankedByCallable.get(callable);
-					if (prior?.score !== undefined && prior.score >= match.score)
-						continue;
-					const groupOwners = isGroupedRoleVerb
-						? roleGroup!.filter((owner) => owner.namespace !== ns)
-						: undefined;
-					rankedByCallable.set(callable, {
-						namespace: targetNamespace,
-						tool: targetTool,
-						score: match.score,
-						get meta() {
-							return {
-								...targetMeta,
-								...(tediOwners.get(callable)
-									? { equivalentTediOwners: tediOwners.get(callable) }
-									: groupOwners && groupOwners.length > 0
-										? { equivalentTediOwners: groupOwners }
-										: {}),
-								_match: match,
-							};
-						},
-					});
-				}
-			}
-			const rankedEntries = [...rankedByCallable.values()];
+			const rankedEntries = scoreDiscoveryCatalog(searchCatalog, {
+				canonicalCatalog: organizationFilter ? searchCatalog : catalog,
+				terms,
+				scoreSchema: catalogSearchesSchemas(catalog, Boolean(namespaceFilter)),
+				tediOwners,
+				roleGroups,
+			});
 			// Recorded org skills rank alongside tools in unfiltered search:
 			// a task query surfaces the procedure, not just the verbs.
 			// The listing is scoped to the caller's organization, so the load
