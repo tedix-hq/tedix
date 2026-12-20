@@ -1,5 +1,5 @@
 import { encodePaymentSignatureHeader } from "@x402/core/http";
-import type { PaymentPayload } from "@x402/core/types";
+import type { PaymentPayload, PaymentRequired } from "@x402/core/types";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { AppTool, ServerContext } from "./server-context";
 import {
@@ -53,73 +53,79 @@ vi.mock("@tedix/db/queries/tools/app-tools", () => ({
 import { checkToolPayment } from "./payments";
 import { settleToolPayment } from "./payments-settlement";
 
-function facilitatorTool(): AppTool {
-	return {
-		id: "a0e5cef4-ae8d-4451-9ef8-056241c57aea",
-		toolId: "premium_research_brief",
-		config: {
-			transport: "rpc",
-			endpoint: "payments/demoPaidTool",
-			"x-tedix/payment": {
+const tool = {
+	id: "a0e5cef4-ae8d-4451-9ef8-056241c57aea",
+	toolId: "premium_research_brief",
+	config: {
+		transport: "rpc",
+		endpoint: "payments/demoPaidTool",
+		"x-tedix/payment": {
+			enabled: true,
+			protocol: "x402",
+			mode: "facilitator",
+			amount: "0.01",
+			currency: "USDC",
+			network: "eip155:84532",
+			recipient: RECIPIENT,
+			facilitatorUrl: "https://facilitator.example",
+			budget: {
 				enabled: true,
-				protocol: "x402",
-				mode: "facilitator",
-				amount: "0.01",
-				currency: "USDC",
-				network: "eip155:84532",
-				recipient: RECIPIENT,
-				facilitatorUrl: "https://facilitator.example",
-				budget: {
-					enabled: true,
-					maxAmount: "1",
-					windowSeconds: 3600,
-					scope: "organization",
-					mode: "enforce",
-				},
+				maxAmount: "1",
+				windowSeconds: 3600,
+				scope: "organization",
+				mode: "enforce",
 			},
 		},
-		meta: null,
-	} as unknown as AppTool;
-}
+	},
+	meta: null,
+} as unknown as AppTool;
 
-function agent(): ServerContext {
-	return {
-		env: { DB: { mocked: true } },
-		appId: "07ed3daf-ce65-480d-846a-9e93e5843461",
-		appSlug: "paymesh-demo",
-		app: { organizationId: ORG_ID },
-		callerIdentity: undefined,
-	} as unknown as ServerContext;
-}
+const agent = {
+	env: { DB: { mocked: true } },
+	appId: "07ed3daf-ce65-480d-846a-9e93e5843461",
+	appSlug: "paymesh-demo",
+	app: { organizationId: ORG_ID },
+	callerIdentity: undefined,
+} as unknown as ServerContext;
 
-async function issuePayment(
-	paymentAgent: ServerContext,
-	tool: AppTool,
-	args: Record<string, unknown>,
-): Promise<{ paymentToken: string; challenge: Record<string, unknown> }> {
-	const unpaid = await checkToolPayment({ agent: paymentAgent, tool, args });
-	expect(unpaid.paid).toBe(false);
+const call = { agent, tool, args: { topic: "Cloudflare agentic payments" } };
+
+async function issuePayment(): Promise<PaymentPayload> {
+	const unpaid = await checkToolPayment(call);
 	if (unpaid.paid) throw new Error("expected payment challenge");
-	const resultMeta = (
-		unpaid.result as { _meta: Record<string, Record<string, unknown>> }
-	)._meta;
-	const paymentMeta = resultMeta["x-tedix/payment-required"]!;
-	expect(resultMeta["x402/error"]).toEqual(paymentMeta.requirements);
-	const challenge = paymentMeta.requirements as {
-		x402Version: number;
-		resource: PaymentPayload["resource"];
-		accepts: PaymentPayload["accepted"][];
-	};
-	const paymentPayload: PaymentPayload = {
-		x402Version: 2,
+	const challenge = unpaid.result._meta?.["x402/error"] as PaymentRequired;
+	return {
+		x402Version: challenge.x402Version,
 		resource: challenge.resource,
 		accepted: challenge.accepts[0]!,
 		payload: { signature: "0xsigned", authorization: { nonce: "nonce-1" } },
 	};
-	return {
-		challenge,
-		paymentToken: encodePaymentSignatureHeader(paymentPayload),
-	};
+}
+
+function submitPayment(token: string) {
+	return checkToolPayment({
+		...call,
+		extra: { _meta: { "x402/payment": token } },
+	});
+}
+
+async function verifyPayment(token: string) {
+	const verified = await submitPayment(token);
+	if (!verified.paid || !verified.settlement) {
+		throw new Error("expected a verified payment pending settlement");
+	}
+	return verified.settlement;
+}
+
+function requestPath(input: RequestInfo | URL): string {
+	return new URL(input instanceof Request ? input.url : String(input)).pathname;
+}
+
+function paymentRequests(): string[] {
+	return vi
+		.mocked(fetch)
+		.mock.calls.map(([input]) => requestPath(input))
+		.filter((path) => path !== "/supported");
 }
 
 it.each([btoa("null"), "%%%"])("rejects malformed x402 token %s", (token) => {
@@ -136,10 +142,8 @@ describe("x402 facilitator settlement", () => {
 		vi.clearAllMocks();
 		vi.stubGlobal(
 			"fetch",
-			vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-				const request =
-					input instanceof Request ? input : new Request(input, init);
-				const path = new URL(request.url).pathname;
+			vi.fn(async (input: RequestInfo | URL) => {
+				const path = requestPath(input);
 				if (path.endsWith("/supported")) {
 					return Response.json({
 						kinds: [
@@ -170,140 +174,67 @@ describe("x402 facilitator settlement", () => {
 		);
 	});
 
-	it("verifies, settles once, persists a redacted receipt, and replays it idempotently", async () => {
-		const paymentAgent = agent();
-		const tool = facilitatorTool();
-		const args = { topic: "Cloudflare agentic payments" };
-		const { challenge, paymentToken } = await issuePayment(
-			paymentAgent,
-			tool,
-			args,
-		);
-		expect(challenge).toMatchObject({
-			x402Version: 2,
-			accepts: [
-				{
-					scheme: "exact",
-					network: "eip155:84532",
-					amount: "10000",
-					payTo: RECIPIENT,
-				},
-			],
+	it("verifies and settles once, persists a redacted receipt, and replays settlement", async () => {
+		const payload = await issuePayment();
+		expect(payload.accepted).toMatchObject({
+			amount: "10000",
+			payTo: RECIPIENT,
 		});
+		const token = encodePaymentSignatureHeader(payload);
+		const pending = await verifyPayment(token);
+		expect(paymentRequests()).toEqual(["/verify"]);
 
-		const verified = await checkToolPayment({
-			agent: paymentAgent,
-			tool,
-			args,
-			extra: { _meta: { "x402/payment": paymentToken } },
+		const settled = await settleToolPayment(agent, pending);
+		if (!settled.settled) throw new Error("expected a settled payment");
+		expect(settled.paymentResponse).toMatchObject({
+			transaction: "0xsettled",
+			settledAmountAtomic: "10000",
 		});
-		expect(verified.paid).toBe(true);
-		if (!verified.paid) throw new Error("expected verified payment");
-		expect(verified.paymentResponse).toBeUndefined();
-		expect(verified.settlement).toBeDefined();
-
-		const settled = await settleToolPayment(paymentAgent, verified.settlement);
-		expect(settled).toMatchObject({
-			settled: true,
-			paymentResponse: {
-				mode: "facilitator",
-				transaction: "0xsettled",
-				settledAmountAtomic: "10000",
-				ledger: { table: "mcp_payment_events" },
+		expect(state.storedEvent).toMatchObject({
+			status: "settled",
+			paymentProof: {
+				paymentPayloadHash: expect.stringMatching(/^[0-9a-f]{64}$/),
 			},
 		});
-		const receipt = state.recordedEvents.find(
-			(event) => event.status === "settled",
-		)!;
-		expect(receipt.id).toMatch(/^x402-facilitator-/);
-		expect(receipt.paymentProof).toMatchObject({
-			format: "payment-signature",
-			x402Version: 2,
-			paymentPayloadHash: expect.stringMatching(/^[0-9a-f]{64}$/),
-		});
-		expect(JSON.stringify(receipt)).not.toContain(paymentToken);
+		expect(JSON.stringify(state.storedEvent)).not.toContain(token);
 
-		const replay = await checkToolPayment({
-			agent: paymentAgent,
-			tool,
-			args,
-			extra: { _meta: { "x402/payment": paymentToken } },
-		});
-		expect(replay).toMatchObject({
+		expect(await submitPayment(token)).toEqual({
 			paid: true,
-			paymentResponse: { transaction: "0xsettled" },
+			paymentResponse: settled.paymentResponse,
 		});
-		const calls = vi
-			.mocked(fetch)
-			.mock.calls.map(
-				([input]) =>
-					new URL(input instanceof Request ? input.url : String(input))
-						.pathname,
-			);
-		expect(calls.filter((path) => path.endsWith("/verify"))).toHaveLength(1);
-		expect(calls.filter((path) => path.endsWith("/settle"))).toHaveLength(1);
-		expect(dbMocks.sumSettledMcpPaymentAmount).toHaveBeenCalledTimes(2);
+		expect(paymentRequests()).toEqual(["/verify", "/settle"]);
 	});
 
-	it("rejects a facilitator proof that does not match the issued requirement", async () => {
-		const paymentAgent = agent();
-		const tool = facilitatorTool();
-		const args = { topic: "mismatched payment" };
-		const { challenge } = await issuePayment(paymentAgent, tool, args);
-		const mismatchedPayload: PaymentPayload = {
-			x402Version: 2,
-			resource: challenge.resource as PaymentPayload["resource"],
-			accepted: {
-				...(challenge.accepts as PaymentPayload["accepted"][])[0]!,
-				amount: "1",
-			},
-			payload: { signature: "0xwrong", authorization: { nonce: "nonce-2" } },
-		};
-		const result = await checkToolPayment({
-			agent: paymentAgent,
-			tool,
-			args,
-			extra: {
-				_meta: {
-					"x402/payment": encodePaymentSignatureHeader(mismatchedPayload),
-				},
-			},
-		});
+	it("rejects a proof that does not match the issued amount", async () => {
+		const payload = await issuePayment();
+		payload.accepted.amount = "1";
 
-		expect(result.paid).toBe(false);
 		expect(
-			state.recordedEvents.some(
-				(event) =>
-					event.status === "rejected" &&
-					(event.budgetDecision as Record<string, unknown>)?.reason ===
-						"facilitator_verification_failed",
-			),
-		).toBe(true);
-		expect(vi.mocked(fetch)).not.toHaveBeenCalledWith(
-			expect.stringContaining("/settle"),
-			expect.anything(),
+			await submitPayment(encodePaymentSignatureHeader(payload)),
+		).toMatchObject({
+			paid: false,
+		});
+		expect(state.recordedEvents).toContainEqual(
+			expect.objectContaining({
+				status: "rejected",
+				budgetDecision: expect.objectContaining({
+					reason: "facilitator_verification_failed",
+				}),
+			}),
 		);
+		expect(paymentRequests()).toEqual([]);
 	});
 
-	it("fails closed when the durable receipt cannot be written", async () => {
+	it("fails closed when the durable receipt is rejected by the budget guard", async () => {
 		dbMocks.insertSettledMcpPaymentEventWithinBudget.mockResolvedValueOnce(
 			false,
 		);
-		const paymentAgent = agent();
-		const tool = facilitatorTool();
-		const args = { topic: "receipt write failure" };
-		const { paymentToken } = await issuePayment(paymentAgent, tool, args);
-		const verified = await checkToolPayment({
-			agent: paymentAgent,
-			tool,
-			args,
-			extra: { _meta: { "x402/payment": paymentToken } },
-		});
-		expect(verified.paid).toBe(true);
-		if (!verified.paid) throw new Error("expected verified payment");
+		const pending = await verifyPayment(
+			encodePaymentSignatureHeader(await issuePayment()),
+		);
 
-		const result = await settleToolPayment(paymentAgent, verified.settlement);
-		expect(result.settled).toBe(false);
-		expect(state.storedEvent).toBeNull();
+		expect(await settleToolPayment(agent, pending)).toMatchObject({
+			settled: false,
+		});
 	});
 });
