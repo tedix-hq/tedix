@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
+import { createMigratedStore } from "../test/migrated-stores";
 import {
 	type GraphProjectionManagedCountAttempt,
 	clearGraphProjectionManagedCountAttempt,
@@ -114,55 +115,61 @@ describe("exact projection inventory", () => {
 });
 
 describe("current fact sample", () => {
-	it("orders tied timestamps and falls back to the creation time of older facts", async () => {
-		const { sqlite, db } = fixture();
-		const insert = sqlite.prepare(`INSERT INTO memory_facts
-			(id, organization_id, content, fact_type, updated_at, created_at, archived_at, valid_to)
-			VALUES (?, ?, 'fact', 'technical', ?, ?, ?, ?)`);
-		for (let i = 0; i < 1000; i++)
-			insert.run(
-				`old-${i}`,
-				"org-example",
-				"2026-01-01",
-				"2026-01-01",
-				null,
-				null,
-			);
-		insert.run("a", "org-example", "2026-11-18", "2026-11-17", null, null);
-		insert.run("b", "org-example", "2026-11-18", "2026-11-17", null, null);
-		insert.run("c", "org-example", "2026-11-18", "2026-11-18", null, null);
-		insert.run("legacy", "org-example", null, "2026-11-19", null, null);
-		insert.run(
-			"archived",
-			"org-example",
-			"2026-11-20",
-			"2026-11-20",
-			"2026-11-21",
-			null,
-		);
-		insert.run(
-			"ended",
-			"org-example",
-			"2026-11-20",
-			"2026-11-20",
-			null,
-			"2026-11-21",
-		);
-		insert.run("foreign", "org-other", "2026-11-20", "2026-11-20", null, null);
-		expect(
-			(await getGraphProjectionCanonicalSample(db, "org-example", 3)).map(
-				(row) => row.id,
-			),
-		).toEqual(["c", "b", "a"]);
-		const rows = await getGraphProjectionCanonicalSample(
-			db,
-			"org-example",
-			2000,
-		);
-		expect(rows).toHaveLength(100);
-		sqlite.exec("DELETE FROM memory_facts WHERE id LIKE 'old-%'");
-		expect(
-			(await getGraphProjectionCanonicalSample(db, "org-example", 10)).at(-1),
-		).toEqual({ id: "legacy", canonicalUpdatedAt: "2026-11-19" });
-	});
+	it.each(["d1", "postgres"] as const)(
+		"preserves tenant scope, ordering and creation-time fallback on %s",
+		async (store) => {
+			const { close, db, engine, sqlite } = await createMigratedStore(store);
+			onTestFinished(close);
+			const seed = `
+				INSERT INTO organizations (id, name, slug) VALUES
+					('org-example', 'Example', 'example'), ('org-other', 'Other', 'other');
+				INSERT INTO memory_facts
+					(id, organization_id, content, fact_type, updated_at, created_at, archived_at, valid_to)
+				VALUES
+					('a', 'org-example', 'fact', 'technical', '2026-11-18', '2026-11-17', NULL, NULL),
+					('b', 'org-example', 'fact', 'technical', '2026-11-18', '2026-11-17', NULL, NULL),
+					('c', 'org-example', 'fact', 'technical', '2026-11-18', '2026-11-18', NULL, NULL),
+					('updated-without-created', 'org-example', 'fact', 'technical', '2026-11-18', NULL, NULL, NULL),
+					('legacy', 'org-example', 'fact', 'technical', NULL, '2026-11-19', NULL, NULL),
+					('z-legacy', 'org-example', 'fact', 'technical', NULL, '2026-11-16', NULL, NULL),
+					('undated', 'org-example', 'fact', 'technical', NULL, NULL, NULL, NULL),
+					('archived', 'org-example', 'fact', 'technical', '2026-11-20', '2026-11-20', '2026-11-21', NULL),
+					('ended', 'org-example', 'fact', 'technical', '2026-11-20', '2026-11-20', NULL, '2026-11-21'),
+					('foreign', 'org-other', 'fact', 'technical', '2026-11-20', '2026-11-20', NULL, NULL);
+			`;
+			if (engine) await engine.exec(seed);
+			else sqlite.exec(seed);
+
+			const expected = [
+				{ id: "c", canonicalUpdatedAt: "2026-11-18" },
+				{ id: "b", canonicalUpdatedAt: "2026-11-18" },
+				{ id: "a", canonicalUpdatedAt: "2026-11-18" },
+				{ id: "updated-without-created", canonicalUpdatedAt: "2026-11-18" },
+				{ id: "legacy", canonicalUpdatedAt: "2026-11-19" },
+				{ id: "z-legacy", canonicalUpdatedAt: "2026-11-16" },
+				{ id: "undated", canonicalUpdatedAt: null },
+			];
+			await expect(
+				getGraphProjectionCanonicalSample(db, "org-example", 3),
+			).resolves.toEqual(expected.slice(0, 3));
+			await expect(
+				getGraphProjectionCanonicalSample(db, "org-example", 10),
+			).resolves.toEqual(expected);
+
+			const bulk = `
+				WITH RECURSIVE numbers(n) AS (
+					SELECT 1 UNION ALL SELECT n + 1 FROM numbers WHERE n < 1000
+				)
+				INSERT INTO memory_facts
+					(id, organization_id, content, fact_type, updated_at, created_at)
+				SELECT 'old-' || n, 'org-example', 'fact', 'technical', '2026-01-01', '2026-01-01'
+				FROM numbers;
+			`;
+			if (engine) await engine.exec(bulk);
+			else sqlite.exec(bulk);
+			await expect(
+				getGraphProjectionCanonicalSample(db, "org-example", 2000),
+			).resolves.toHaveLength(100);
+		},
+	);
 });

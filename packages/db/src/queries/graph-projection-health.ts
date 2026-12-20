@@ -354,8 +354,8 @@ export async function getGraphProjectionCanonicalSample(
 			),
 		)
 		.orderBy(
-			desc(memoryFacts.updatedAt),
-			desc(memoryFacts.createdAt),
+			sql`${memoryFacts.updatedAt} DESC NULLS LAST`,
+			sql`${memoryFacts.createdAt} DESC NULLS LAST`,
 			desc(memoryFacts.id),
 		)
 		.limit(boundedLimit);
