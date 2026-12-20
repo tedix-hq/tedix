@@ -10,6 +10,15 @@ import {
 
 export const SkillRunStatusSchema = z.enum(SKILL_RUN_STATUSES);
 
+// Explicit qualifiers survive Drizzle's single-table projection normalization.
+export const pinnedWorkflowSource = sql<
+	string | null
+>`coalesce("skill_runs"."workflow_source", (
+	select "source"."workflow_source" from "skill_workflow_sources" as "source"
+	where "source"."skill_id" = "skill_runs"."skill_id"
+	and "source"."sha256" = "skill_runs"."workflow_source_hash"
+))`;
+
 export type SkillRunRuntimeEnvironment =
 	| "development"
 	| "staging"
