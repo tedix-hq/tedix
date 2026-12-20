@@ -1,4 +1,7 @@
-import { withAggregateConnectionProvider } from "./aggregate-host-defaults";
+import {
+	prefixAggregateCatalog,
+	prefixAggregateTools,
+} from "./aggregate-prefix-transforms";
 import type {
 	AggregateAppEntry,
 	InternalAppTool,
@@ -58,7 +61,6 @@ export async function prefixAggregateEntry({
 		forwardedQueryParams: appForwardedQueryParams,
 		resolutionFailed,
 		toolScopes: appToolScopes,
-		embeddedHostDelegation: sourceEmbeddedHostDelegation,
 	} = resolved;
 	if (resolutionFailed) {
 		return {
@@ -70,12 +72,9 @@ export async function prefixAggregateEntry({
 		};
 	}
 	const prefix = entry.prefix ?? entry.slug;
-	const gatewayIndex = entry.projection === "contract" && !entry.organizationId;
 	const routingLabel = !appConnectionProviderId
 		? (entry.inheritedRoutingLabel ?? appConnectionLabel ?? undefined)
 		: undefined;
-	const forwardedQueryParams =
-		entry.forwardedQueryParams ?? appForwardedQueryParams ?? undefined;
 
 	// A tool with no recorded write capability is withheld, not exposed:
 	// the rule only ever admits what is positively known to be a read.
@@ -271,109 +270,14 @@ export async function prefixAggregateEntry({
 				appCatalogResourceTemplates.length > 0 ||
 				appCatalogPrompts.length > 0))
 	) {
-		const effectiveLabel =
-			entry.connectionLabel ?? routingLabel ?? appConnectionLabel ?? undefined;
-		const effectiveConnectionProviderId =
-			entry.connectionProviderId ?? appConnectionProviderId ?? undefined;
-		const inheritedAccount =
-			effectiveConnectionProviderId === appConnectionProviderId
-				? appConnectionInstanceId
-				: undefined;
-		const effectiveConnectionInstanceId =
-			entry.connectionInstanceId ?? inheritedAccount;
-		const effectiveConnectionScope = entry.connectionInstanceId
-			? (entry.connectionScope ?? appConnectionScope ?? undefined)
-			: inheritedAccount
-				? (appConnectionScope ?? undefined)
-				: (entry.connectionScope ??
-					(appConnectionInstanceId ? undefined : appConnectionScope) ??
-					undefined);
-		const effectiveConnectionScopes =
-			entry.connectionScopes ?? appConnectionScopes ?? undefined;
-		const d1Tools = mountable.map((tool): InternalAppTool => {
-			const existingConfig =
-				typeof tool.config === "object" && tool.config !== null
-					? (tool.config as Record<string, unknown>)
-					: {};
-			let aggregateConfig = withAggregateConnectionProvider(existingConfig, {
-				connectionProviderId: effectiveConnectionProviderId,
-				connectionScope: effectiveConnectionScope,
-				connectionScopes: effectiveConnectionScopes,
-			});
-			const binding = entry.tenantMcpBinding;
-			if (
-				existingConfig.tenantMcpEndpointRequired === true &&
-				binding &&
-				binding.sourceAppId === sourceAppId &&
-				binding.organizationId === entry.hostOrganizationId
-			) {
-				aggregateConfig = {
-					...aggregateConfig,
-					mcpServerUrl: binding.endpoint,
-					_tenantMcpBinding: binding,
-					auth: {
-						type: "connection",
-						connectionId: binding.providerId,
-						credentialScope: effectiveConnectionScope,
-						scopes: effectiveConnectionScopes,
-					},
-				};
-			}
-			return {
-				...tool,
-				...(gatewayIndex
-					? {
-							gatewayIndexSource: {
-								slug: entry.slug,
-								appId: entry.appId,
-								hostOrganizationId: entry.hostOrganizationId,
-								toolId: tool.toolId,
-							},
-						}
-					: {}),
-				...(capturePolicyMountPath
-					? { policyMountAppIds: sourceAppId ? [sourceAppId] : undefined }
-					: {}),
-				toolId: `${prefix}__${tool.toolId}`,
-				title: `${prefix}__${tool.title}`,
-				config: {
-					...aggregateConfig,
-					...(gatewayIndex ? { _discoveryShard: true } : {}),
-					...(sourceAppId ? { _sourceAppId: sourceAppId } : {}),
-					...(sourceEmbeddedHostDelegation
-						? {
-								_sourceEmbeddedHostDelegation: sourceOrganizationId ?? true,
-							}
-						: {}),
-					_sourceAppSlug: sourceSlug,
-					...(entry.organizationId
-						? { _multiOrgOrganizationId: entry.organizationId }
-						: {}),
-					_sourceAuthRequired: tool.authRequired ?? false,
-					_sourceVisibility: tool.visibility ?? "public",
-					// _aggregateNamespace: when the aggregating entry sets `prefix`,
-					// force resolveNamespace() to use it instead of deriving from
-					// `endpoint`. Resolves namespace collisions when multiple
-					// per-tenant proxies share the same endpoint domain (e.g.
-					// several tenant content proxies all use `content/*`
-					// endpoints).
-					...(entry.prefix ? { _aggregateNamespace: entry.prefix } : {}),
-					...(effectiveLabel !== undefined
-						? { _aggregateConnectionLabel: effectiveLabel }
-						: {}),
-					...(effectiveConnectionInstanceId
-						? {
-								_aggregateConnectionInstanceId: effectiveConnectionInstanceId,
-								_aggregateAccountSelectable:
-									!entry.connectionInstanceId ||
-									entry.inheritedAccountDefault === true,
-							}
-						: {}),
-					...(forwardedQueryParams
-						? { _forwardedQueryParams: forwardedQueryParams }
-						: {}),
-				},
-			};
+		const { tools: d1Tools, connection } = prefixAggregateTools({
+			entry,
+			resolved,
+			mountable,
+			prefix,
+			sourceSlug,
+			routingLabel,
+			capturePolicyMountPath,
 		});
 		// A selected organization's unified gateway can own tools and also
 		// aggregate source apps. Include both under its verified namespace.
@@ -382,52 +286,16 @@ export async function prefixAggregateEntry({
 				? await loadNestedSurface()
 				: null;
 
+		const tools = [...d1Tools, ...prefixPolicyPath(nestedSurface?.tools ?? [])];
+		const catalog = prefixAggregateCatalog(resolved, prefix, connection);
 		return {
-			tools: [...d1Tools, ...prefixPolicyPath(nestedSurface?.tools ?? [])],
-			resources: [
-				...appCatalogResources.map((resource) => ({
-					...resource,
-					connectionProviderId:
-						effectiveConnectionProviderId ??
-						resource.connectionProviderId ??
-						null,
-					connectionScope:
-						effectiveConnectionScope ?? resource.connectionScope ?? null,
-					connectionScopes:
-						effectiveConnectionScopes ?? resource.connectionScopes ?? null,
-				})),
-				...(nestedSurface?.resources ?? []),
-			],
+			tools,
+			resources: [...catalog.resources, ...(nestedSurface?.resources ?? [])],
 			resourceTemplates: [
-				...appCatalogResourceTemplates.map((template) => ({
-					...template,
-					connectionProviderId:
-						effectiveConnectionProviderId ??
-						template.connectionProviderId ??
-						null,
-					connectionScope:
-						effectiveConnectionScope ?? template.connectionScope ?? null,
-					connectionScopes:
-						effectiveConnectionScopes ?? template.connectionScopes ?? null,
-				})),
+				...catalog.resourceTemplates,
 				...(nestedSurface?.resourceTemplates ?? []),
 			],
-			prompts: [
-				...appCatalogPrompts.map((prompt) => ({
-					...prompt,
-					promptName: `${prefix}__${prompt.promptName}`,
-					upstreamPromptName: prompt.promptName,
-					connectionProviderId:
-						effectiveConnectionProviderId ??
-						prompt.connectionProviderId ??
-						null,
-					connectionScope:
-						effectiveConnectionScope ?? prompt.connectionScope ?? null,
-					connectionScopes:
-						effectiveConnectionScopes ?? prompt.connectionScopes ?? null,
-				})),
-				...(nestedSurface?.prompts ?? []),
-			],
+			prompts: [...catalog.prompts, ...(nestedSurface?.prompts ?? [])],
 			degraded: nestedSurface?.degraded,
 			toolScopes: {
 				...entryToolScopes,
