@@ -12,6 +12,11 @@ import {
 	type WorkflowImageRef,
 } from "./workflow-image-handoff";
 import type { RuntimeWorkflowHost } from "./runtime-workflow-host";
+import {
+	matchesWorkflowImageUpload,
+	sameWorkflowImageManifest,
+	workflowImageCleanupRunId,
+} from "./runtime-workflow-image-bindings";
 
 /** Image preparation and cleanup for admitted chat workflows. */
 export const runtimeWorkflowImages = {
@@ -30,8 +35,7 @@ export const runtimeWorkflowImages = {
 			if (
 				input.tediId !== this.state.tediId ||
 				input.orgId !== this.state.orgId ||
-				authority.runId !==
-					`workflow-image-cleanup:${encodeURIComponent(input.runId)}`
+				authority.runId !== workflowImageCleanupRunId(input.runId)
 			)
 				throw new Error("Workflow image cleanup owner changed");
 			const accepted = await admission().assertOriginalClaim({
@@ -59,7 +63,7 @@ export const runtimeWorkflowImages = {
 					original.owner.orgId !== input.orgId
 				)
 					throw new Error("Workflow image cleanup original owner changed");
-				const runId = `workflow-image-cleanup:${encodeURIComponent(input.runId)}`;
+				const runId = workflowImageCleanupRunId(input.runId);
 				const { accepted } = await gate.beginAcceptedTurn({
 					runId,
 					sessionKey: input.sessionKey,
@@ -290,7 +294,7 @@ export const runtimeWorkflowImages = {
 				};
 			},
 		);
-		if (JSON.stringify(persisted) !== JSON.stringify(refs))
+		if (!sameWorkflowImageManifest(persisted, refs))
 			throw new Error(
 				"Native image manifest differs from admitted descriptors",
 			);
@@ -361,17 +365,14 @@ export const runtimeWorkflowImages = {
 						`workflow-image-cleanup:${runId}`,
 					);
 					if (
-						!row ||
-						row.page ||
-						row.completed ||
-						row.tediId !== this.state.tediId ||
-						row.orgId !== this.state.orgId ||
-						row.runId !== runId ||
-						row.workflowInstanceId !== workflowInstanceId ||
-						row.sessionKey !== sessionKey ||
-						JSON.stringify(row.refs) !== JSON.stringify(refs) ||
-						row.authority.runId !==
-							`workflow-image-cleanup:${encodeURIComponent(runId)}`
+						!matchesWorkflowImageUpload(row, {
+							tediId: this.state.tediId,
+							orgId: this.state.orgId,
+							runId,
+							workflowInstanceId,
+							sessionKey,
+							refs,
+						})
 					)
 						throw new Error("Workflow image upload ownership changed");
 					// Cancellation stops new writes, while cleanup retains its independent delete authority.
