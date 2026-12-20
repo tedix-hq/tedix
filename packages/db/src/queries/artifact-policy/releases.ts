@@ -3,10 +3,7 @@ import { alias } from "drizzle-orm/sqlite-core";
 import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import { organizationMembers } from "../../schema/organization-members";
-import {
-	tediArtifactContributionReceipts,
-	tediArtifacts,
-} from "../../schema/tedi-artifacts";
+import { tediArtifacts } from "../../schema/tedi-artifacts";
 import {
 	artifactRedactionCandidates,
 	artifactReleaseReviews,
@@ -15,6 +12,13 @@ import {
 	type NewArtifactRedactionCandidateRow,
 	type NewArtifactReleaseReviewRow,
 } from "../../schema/artifact-releases";
+import {
+	getArtifactContributionReceiptForRelease as readContributionReceipt,
+	getArtifactRedactionCandidate as readRedactionCandidate,
+} from "./release-readers";
+
+export const getArtifactContributionReceiptForRelease = readContributionReceipt;
+export const getArtifactRedactionCandidate = readRedactionCandidate;
 
 export class ArtifactReleaseConflictError extends Error {
 	constructor(message = "Artifact release state changed") {
@@ -133,53 +137,6 @@ export async function createArtifactRedactionCandidate(
 	if (!existing || !sameCandidate(existing, input))
 		throw new ArtifactReleaseConflictError("Candidate claim conflicts");
 	return { candidate: existing, created: false };
-}
-
-export async function getArtifactRedactionCandidate(
-	db: DbQueryClient,
-	input: {
-		organizationId: string;
-		candidateId?: string;
-		childArtifactId?: string;
-	},
-): Promise<ArtifactRedactionCandidateRow | null> {
-	const identity = input.candidateId
-		? eq(artifactRedactionCandidates.id, input.candidateId)
-		: input.childArtifactId
-			? eq(artifactRedactionCandidates.childArtifactId, input.childArtifactId)
-			: undefined;
-	if (!identity) return null;
-	const [row] = await db
-		.select()
-		.from(artifactRedactionCandidates)
-		.where(
-			and(
-				eq(artifactRedactionCandidates.organizationId, input.organizationId),
-				identity,
-			),
-		)
-		.limit(1);
-	return row ?? null;
-}
-
-export async function getArtifactContributionReceiptForRelease(
-	db: DbQueryClient,
-	input: { organizationId: string; artifactId: string },
-) {
-	const [row] = await db
-		.select()
-		.from(tediArtifactContributionReceipts)
-		.where(
-			and(
-				eq(
-					tediArtifactContributionReceipts.organizationId,
-					input.organizationId,
-				),
-				eq(tediArtifactContributionReceipts.artifactId, input.artifactId),
-			),
-		)
-		.limit(1);
-	return row ?? null;
 }
 
 export async function getArtifactReleaseReviewHead(
