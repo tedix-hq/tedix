@@ -4,12 +4,16 @@ import { toolClassDeclarationGap } from "@tedix/api-contract/utils/tool-declared
 import { and, asc, count, eq, isNotNull, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
-import { anyIds, containsText, jsonRead } from "../../core-store/dialect";
+import { anyIds, jsonRead } from "../../core-store/dialect";
 import { apps as schemaApps } from "../../schema/apps";
 import type { AppTool, NewAppTool } from "../../schema/tools";
 import { appTools as schemaAppTools } from "../../schema/tools";
 import { batchNonEmpty } from "../../utils/batch";
 import { prefixedColumns } from "../../utils/select";
+import {
+	scopePreviewColumns,
+	toolSearchCondition,
+} from "./app-tool-read-helpers";
 
 /**
  * Get all tools for an app
@@ -87,27 +91,9 @@ export interface ListToolsPageResult {
 	inventoryTotal: number;
 }
 
-function toolSearchTerms(query: string | undefined): string[] {
-	return [
-		...new Set(
-			(query ?? "")
-				.slice(0, 200)
-				.replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-				.toLowerCase()
-				.replace(/[_\-\s]+/g, " ")
-				.trim()
-				.split(" ")
-				.filter(Boolean),
-		),
-	];
-}
-
 /**
  * Read one bounded app-tool page plus exact filtered and unfiltered counts.
  *
- * Normalized all-term `instr(...)` matching keeps `%` literal instead of
- * silently making it a SQL wildcard, while spaces, snake_case, and kebab-case
- * remain mutually discoverable.
  * Count aliases are deliberately unique because this query may be composed in
  * a real D1 batch, whose object rows collapse duplicate output names.
  */
@@ -117,12 +103,7 @@ export async function listToolsPage(
 	options: ListToolsPageOptions,
 ): Promise<ListToolsPageResult> {
 	const appTools = coreTable(db, schemaAppTools);
-	const terms = toolSearchTerms(options.query);
-	const searchable = sql`lower(replace(replace(${appTools.toolId} || ' ' || ${appTools.title} || ' ' || coalesce(${appTools.description}, ''), '_', ' '), '-', ' '))`;
-	const search =
-		terms.length > 0
-			? and(...terms.map((term) => containsText(db, searchable, term)))
-			: undefined;
+	const search = toolSearchCondition(db, appTools, options.query);
 	const filteredWhere = search
 		? and(eq(appTools.appId, appId), search)
 		: eq(appTools.appId, appId);
@@ -163,22 +144,6 @@ export type ToolScopePreviewResult = Pick<
 	| "enabled"
 >;
 
-function scopePreviewColumns(db: DbClient) {
-	const appTools = coreTable(db, schemaAppTools);
-	return {
-		id: appTools.id,
-		appId: appTools.appId,
-		toolId: appTools.toolId,
-		toolTypeId: appTools.toolTypeId,
-		annotations: appTools.annotations,
-		writeCapability: appTools.writeCapability,
-		authRequired: appTools.authRequired,
-		visibility: appTools.visibility,
-		config: appTools.config,
-		enabled: appTools.enabled,
-	};
-}
-
 /**
  * Read only the authorization fields used by MCP scope preview.
  *
@@ -194,7 +159,7 @@ export async function listToolsForScopePreviewByAppIds(
 	const ids = [...new Set(appIds.filter(Boolean))];
 	if (!ids.length) return [];
 	return db
-		.select(scopePreviewColumns(db))
+		.select(scopePreviewColumns(appTools))
 		.from(appTools)
 		.where(anyIds(db, appTools.appId, ids))
 		.orderBy(asc(appTools.sortOrder), asc(appTools.createdAt));
