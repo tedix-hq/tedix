@@ -6,7 +6,6 @@ import {
 } from "@tedix/db/queries/aggregate-app-links";
 import { getAppBySlug, getAppsByOrganization } from "@tedix/db/queries/apps";
 import {
-	activateCmsSiteAfterMedia,
 	getCmsSiteByHostname,
 	getCmsSiteBySlug,
 	listCmsSitesByOrganization,
@@ -21,15 +20,16 @@ import { getOrganizationFeatures } from "@tedix/db/queries/organizations/feature
 import { getTenantBundleSummary } from "@tedix/db/queries/tenant-bundles";
 import { DEFAULT_ORGANIZATION_FEATURES_BY_PLAN } from "@tedix/db/schema/organizations";
 import { isPlatformHostname } from "../../services/cms-custom-hostnames";
-import {
-	type CmsMediaRepairIntent,
-	repairCmsMediaResource,
-} from "../../services/cms-media-resources";
 import { controlCmsPublishedFallback } from "../../services/cms-published-fallback";
 import { auditActor, emitAuditEvent } from "../audit-helpers";
 import { requireOrgId } from "../org-scope";
-import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { createError, ErrorCodes } from "../orpc";
 import { withAuthorization } from "../orpc-authorization";
+import {
+	auditCmsSiteInsertion,
+	ensureCmsMedia,
+	provisionAndActivateCmsSite,
+} from "./sites-lifecycle-media";
 import {
 	aggregateEntries,
 	authedSitesOs,
@@ -42,62 +42,6 @@ import {
 
 export const STARTER_CMS_SITE_QUOTA =
 	DEFAULT_ORGANIZATION_FEATURES_BY_PLAN.starter.maxCmsSites ?? 1;
-
-async function ensureCmsMedia(
-	env: BaseContext["env"],
-	site: { id: string; slug: string },
-	intent: CmsMediaRepairIntent,
-) {
-	try {
-		return await repairCmsMediaResource(env, site.slug, intent, site.id);
-	} catch (error) {
-		console.error(
-			"cms_media_provisioning_failed",
-			{ siteId: site.id, intent },
-			error,
-		);
-		throw createError(
-			ErrorCodes.BAD_GATEWAY,
-			"CMS media provisioning failed; try again",
-			error,
-		);
-	}
-}
-
-async function auditCmsSiteInsertion(
-	context: BaseContext,
-	site: { id: string; organizationId: string; slug: string },
-	action: "cms.site.created" | "cms.site.registered",
-) {
-	const actor = auditActor(context);
-	await emitAuditEvent(context.db, {
-		organizationId: site.organizationId,
-		actorId: actor.actorId,
-		actorType: actor.actorType,
-		action,
-		resourceType: "cms_site",
-		resourceId: site.id,
-		metadata: { slug: site.slug },
-	});
-}
-
-/** Media creation starts only after the exact non-serving site is registered. */
-async function provisionAndActivateCmsSite(
-	context: BaseContext,
-	site: NonNullable<Awaited<ReturnType<typeof getCmsSiteBySlug>>>,
-) {
-	await ensureCmsMedia(context.env, site, "create");
-	const active = await activateCmsSiteAfterMedia(context.db, {
-		siteId: site.id,
-		slug: site.slug,
-	});
-	if (!active)
-		throw createError(
-			ErrorCodes.CONFLICT,
-			"CMS site activation was denied by deprovision or restore state",
-		);
-	return active;
-}
 
 const CMS_FIRST_THEME_DEPLOY_STEP =
 	"Call theme_deploy on this site's CMS connection without arguments to build its starter template, poll theme_deploy_status until it succeeds, then run get_human_auth_activation and set_human_auth_activation. Content tools such as get_site_overview work after that.";
