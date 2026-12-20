@@ -1,62 +1,20 @@
 import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import { type WorkExecutorReference } from "@tedix/api-contract/schemas/work-attempts";
-import { workExecutorReference } from "@tedix/api-contract/schemas/work-execution";
-import { INTERNAL_WORK_PURPOSE_CONTEXTS } from "@tedix/api-contract/schemas/work-purpose-context";
-import {
-	and,
-	eq,
-	exists,
-	gt,
-	gte,
-	inArray,
-	isNotNull,
-	isNull,
-	lte,
-	ne,
-	notExists,
-	notInArray,
-	or,
-	sql,
-} from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
-import {
-	anyIds,
-	coreStore,
-	jsonRead,
-	sqliteIndexHint,
-} from "../../core-store/dialect";
+import { and, eq, exists, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { anyIds, coreStore, sqliteIndexHint } from "../../core-store/dialect";
 import { projects } from "../../schema/projects";
-import { workAttempts } from "../../schema/work-attempts";
 import type {
 	WorkItemClass,
 	WorkItemKind,
 	WorkItemPriority,
 } from "../../schema/work-item-enums";
-import {
-	type WorkItem,
-	workItemRelations,
-	workItems,
-} from "../../schema/work-items";
-import {
-	laneDispatchHasNoSettledResult,
-	laneRetryBackoff,
-	workAttemptLimitAvailable,
-} from "./attempt-limit";
-import { workUndatedDeferralWait } from "./deferral";
-import {
-	dependencyBlocks,
-	landedResultHolds,
-	workWaitsForChildren,
-} from "./dependency-readiness";
-import { workHasUnresolvedHumanInteraction } from "./human-wait";
-import { workRunBlockWait } from "./run-block-waits";
+import { type WorkItem, workItems } from "../../schema/work-items";
 import { workGroupFilter } from "./work-group-filter";
 import {
-	titleSubstringFilter,
-	workItemIdFilter,
-	workTextFilter,
-} from "./work-item-search";
+	buildWorkItemBoardClauses,
+	buildWorkItemDispatchClauses,
+} from "./work-item-list-clauses";
 
 export interface ListWorkItemsPageOptions {
 	orgId: string;
@@ -119,30 +77,8 @@ export function buildWorkItemListFilters(
 ) {
 	const storeWorkItems = coreTable(db, workItems);
 	const storeProjects = coreTable(db, projects);
-	const relation = alias(coreTable(db, workItemRelations), "relation");
-	const blocker = alias(storeWorkItems, "blocker");
-	const liveAttempt = alias(coreTable(db, workAttempts), "live_attempt");
-	const dispatchNow = options.now ?? new Date().toISOString();
-	const titleContains = options.titleContains?.toLowerCase();
-	const executors = Array.isArray(options.executor)
-		? options.executor
-		: options.executor
-			? [options.executor]
-			: undefined;
-	if (executors && (executors.length < 1 || executors.length > 10))
-		throw new Error("Executor filter requires between 1 and 10 values");
-	// Accepted Work no one assigned is the default lane's: an any-local filter
-	// lists it, so older backlog and every kind reaches a lane without a rewrite.
-	const defaultLane =
-		options.dispatchReadyOnly === true &&
-		!options.executorType &&
-		executors?.includes("any-local") === true;
-	const executorLess = and(
-		eq(storeWorkItems.disposition, "accepted"),
-		isNull(storeWorkItems.executorType),
-		isNull(storeWorkItems.executorId),
-		isNull(storeWorkItems.dispatchState),
-	);
+	const { clauses: dispatchClauses, defaultLane } =
+		buildWorkItemDispatchClauses(db, options);
 	const filters = [
 		options.workItemIds
 			? anyIds(db, storeWorkItems.id, options.workItemIds)
@@ -192,202 +128,8 @@ export function buildWorkItemListFilters(
 					),
 				)
 			: undefined,
-		// One clause per executor, each on type and id, so a type filter keeps
-		// the shape the dispatch index already serves.
-		executors
-			? or(
-					defaultLane ? executorLess : undefined,
-					...executors.map((executor) => {
-						if (options.executorType)
-							return and(
-								eq(storeWorkItems.executorType, options.executorType),
-								eq(storeWorkItems.executorId, executor),
-							);
-						const reference = workExecutorReference(executor);
-						if (executor === "human" || executor === "tedi")
-							return eq(storeWorkItems.executorType, reference.type);
-						return and(
-							eq(storeWorkItems.executorType, reference.type),
-							eq(storeWorkItems.executorId, reference.id),
-						);
-					}),
-				)
-			: options.executorType
-				? eq(storeWorkItems.executorType, options.executorType)
-				: undefined,
-		options.dispatchReadyOnly
-			? defaultLane
-				? or(sql`${storeWorkItems.dispatchState} = 'ready'`, executorLess)
-				: sql`${storeWorkItems.dispatchState} = 'ready'`
-			: undefined,
-		options.dispatchReadyOnly
-			? and(
-					isNull(storeWorkItems.handedInAt),
-					workAttemptLimitAvailable(db),
-					sql`${laneRetryBackoff(db, dispatchNow)} IS NULL`,
-					laneDispatchHasNoSettledResult(db),
-					sql`NOT ${landedResultHolds(db, storeWorkItems.orgId, storeWorkItems.id)}`,
-					sql`NOT ${workWaitsForChildren(db, storeWorkItems)}`,
-				)
-			: undefined,
-		options.dispatchReadyOnly
-			? and(
-					sql`${workRunBlockWait(db, dispatchNow)} IS NULL`,
-					sql`${workUndatedDeferralWait(db)} IS NULL`,
-				)
-			: undefined,
-		options.dispatchReadyOnly
-			? notExists(
-					db
-						.select({ one: sql`1` })
-						.from(relation)
-						.innerJoin(
-							blocker,
-							and(
-								eq(blocker.orgId, relation.orgId),
-								eq(blocker.id, relation.fromWorkItemId),
-							),
-						)
-						.where(
-							and(
-								eq(relation.orgId, storeWorkItems.orgId),
-								eq(relation.toWorkItemId, storeWorkItems.id),
-								eq(relation.relationType, "blocks").inlineParams(),
-								dependencyBlocks(
-									db,
-									{
-										orgId: relation.orgId,
-										fromId: relation.fromWorkItemId,
-										toId: relation.toWorkItemId,
-										metadata: relation.metadata,
-									},
-									blocker,
-								),
-							),
-						),
-				)
-			: undefined,
-		// An unexpired Attempt owns the Work; admission answers already_running.
-		options.dispatchReadyOnly
-			? notExists(
-					db
-						.select({ one: sql`1` })
-						.from(liveAttempt)
-						.where(
-							and(
-								eq(liveAttempt.orgId, storeWorkItems.orgId),
-								eq(liveAttempt.workItemId, storeWorkItems.id),
-								inArray(liveAttempt.runtimeState, [
-									"queued",
-									"running",
-									"waiting",
-									"retrying",
-								]).inlineParams(),
-								gt(liveAttempt.expiresAt, dispatchNow),
-							),
-						),
-				)
-			: undefined,
-		options.dispatchReadyOnly
-			? sql`NOT ${workHasUnresolvedHumanInteraction(db, dispatchNow)}`
-			: undefined,
-		// Work whose start date is still ahead is not offered to a runner.
-		options.dispatchReadyOnly
-			? or(
-					isNull(storeWorkItems.startAt),
-					lte(storeWorkItems.startAt, dispatchNow),
-				)
-			: undefined,
-		options.workKind
-			? eq(storeWorkItems.workKind, options.workKind)
-			: undefined,
-		options.objectiveId
-			? eq(storeWorkItems.objectiveId, options.objectiveId)
-			: undefined,
-		options.workClass
-			? eq(storeWorkItems.workClass, options.workClass)
-			: undefined,
-		// The org's dominant owner otherwise fills every page, so an owner's
-		// items must be selected before paging, not filtered from a page.
-		options.accountableOwnerId
-			? eq(storeWorkItems.accountableOwnerId, options.accountableOwnerId)
-			: undefined,
-		options.objectiveLinked === undefined
-			? undefined
-			: options.objectiveLinked
-				? isNotNull(storeWorkItems.objectiveId)
-				: isNull(storeWorkItems.objectiveId),
-		workItemIdFilter(db, options.idPrefix),
-		titleSubstringFilter(db, titleContains),
-		workTextFilter(db, options.searchText),
-		options.priority
-			? eq(storeWorkItems.priority, options.priority)
-			: undefined,
-		options.customerVisiblePreFilter
-			? and(
-					sql`${jsonRead(db, storeWorkItems.metadata, ["agentSession"])} IS NULL`,
-					or(
-						sql`${jsonRead(db, storeWorkItems.metadata, ["purposeContext"])} IS NULL`,
-						notInArray(
-							sql`${jsonRead(db, storeWorkItems.metadata, ["purposeContext"])}`,
-							[...INTERNAL_WORK_PURPOSE_CONTEXTS],
-						),
-					),
-				)
-			: undefined,
-		options.mattersThrough
-			? or(
-					inArray(storeWorkItems.priority, ["urgent", "high"]),
-					and(
-						isNotNull(storeWorkItems.deadline),
-						lte(storeWorkItems.deadline, options.mattersThrough),
-					),
-					and(
-						isNotNull(storeWorkItems.dueDate),
-						lte(storeWorkItems.dueDate, options.mattersThrough),
-					),
-				)
-			: undefined,
-		options.needsProject
-			? and(
-					isNull(storeWorkItems.projectId),
-					sql`${jsonRead(db, storeWorkItems.metadata, ["needsProject"], "boolean")} = ${coreStore(db) === "d1" ? sql`1` : sql`true`}`,
-				)
-			: undefined,
-		options.awaitingApprovalBy
-			? and(
-					eq(storeWorkItems.disposition, "accepted"),
-					isNotNull(storeWorkItems.handedInAt),
-					eq(storeWorkItems.reviewPolicy, "approval"),
-					eq(storeWorkItems.reviewerType, "user"),
-					eq(storeWorkItems.reviewerId, options.awaitingApprovalBy),
-				)
-			: undefined,
-		// A never-updated row's last change is its creation.
-		options.changedSince
-			? gte(
-					sql`COALESCE(${storeWorkItems.updatedAt}, ${storeWorkItems.createdAt})`,
-					options.changedSince,
-				)
-			: undefined,
-		options.changedUntil
-			? lte(
-					sql`COALESCE(${storeWorkItems.updatedAt}, ${storeWorkItems.createdAt})`,
-					options.changedUntil,
-				)
-			: undefined,
-		options.openOrFinishedSince
-			? or(
-					inArray(storeWorkItems.disposition, ["proposed", "accepted"]),
-					and(
-						eq(storeWorkItems.disposition, "completed"),
-						gte(
-							sql`COALESCE(${storeWorkItems.completedAt}, ${storeWorkItems.landedAt})`,
-							options.openOrFinishedSince,
-						),
-					),
-				)
-			: undefined,
+		...dispatchClauses,
+		...buildWorkItemBoardClauses(db, options),
 	];
 	// Drive D1 search and targeted refresh from the requested row IDs.
 	const orgFilter =

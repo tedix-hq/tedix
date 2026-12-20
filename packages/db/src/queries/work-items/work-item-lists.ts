@@ -2,8 +2,8 @@ import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import { selectedStoredColumns } from "./factory-state";
 import { normalizeWorkItemRow } from "./normalization";
-import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
-import { anyIds, jsonRead } from "../../core-store/dialect";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { anyIds } from "../../core-store/dialect";
 import type { WorkItemKind } from "../../schema/work-item-enums";
 import {
 	type WorkItem,
@@ -12,11 +12,12 @@ import {
 	workItemStoredColumns,
 } from "../../schema/work-items";
 import { laneRetryGrants } from "./attempt-limit";
+import { buildWorkItemListOrder } from "./work-item-list-clauses";
 import {
 	buildWorkItemListFilters,
 	type ListWorkItemsPageOptions,
 } from "./work-item-list-filters";
-import { titleSubstringFilter, workTitleRank } from "./work-item-search";
+import { titleSubstringFilter } from "./work-item-search";
 
 export interface ListWorkItemsOptions {
 	orgId: string;
@@ -90,27 +91,7 @@ export async function listWorkItemsPage(
 		db,
 		options,
 	);
-	// Priority precedes the existing source, due-date and age ordering.
-	const listOrder = options.dispatchReadyOnly
-		? [
-				sql`CASE ${storeWorkItems.priority} WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END`,
-				sql`coalesce(${jsonRead(db, storeWorkItems.metadata, ["source"])}, '') NOT IN ('tedi.start_agent_run', 'os.workspace.start_run')`,
-				sql`${storeWorkItems.dueDate} IS NULL`,
-				asc(storeWorkItems.dueDate),
-				asc(storeWorkItems.createdAt),
-				asc(storeWorkItems.id),
-			]
-		: options.sortBy === "completion"
-			? [
-					sql`COALESCE(${storeWorkItems.completedAt}, ${storeWorkItems.landedAt}, ${storeWorkItems.updatedAt}, ${storeWorkItems.createdAt}) DESC`,
-					desc(storeWorkItems.id),
-				]
-			: [
-					...workTitleRank(db, options.searchText),
-					sql`CASE ${storeWorkItems.priority} WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END`,
-					desc(storeWorkItems.createdAt),
-					desc(storeWorkItems.id),
-				];
+	const listOrder = buildWorkItemListOrder(db, options);
 	// Triggers keep the unfiltered total in one row. Read it in the page
 	// statement so the total and the IDs share a snapshot and a round trip.
 	const orgCount = db
