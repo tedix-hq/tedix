@@ -1,60 +1,49 @@
+import { migratedCoreFixture } from "../../../test/core-postgres";
 /**
  * OS tenant resolution: service-binding-only access and the explicit
  * `features.os` provisioning gate.
  */
-
 import { DatabaseSync } from "node:sqlite";
-import { fileURLToPath } from "node:url";
-import { readMigrationFiles } from "drizzle-orm/migrator";
-import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
-import * as coreStoreClient from "@tedix/db/core-store/client";
-import { withCoreStore } from "@tedix/db/core-store/scope";
+import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
-import { organizations, cmsDomainClaims } from "@tedix/db/schema";
+import { organizations } from "@tedix/db/schema";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { createContext } from "../context";
 import { osTenantContractRouter } from "./os-tenant";
 
-let sqlite: DatabaseSync;
-
-function context(serviceBinding: boolean): BaseContext {
+function context(
+	db: BaseContext["db"],
+	serviceBinding: boolean,
+	env = { ENVIRONMENT: "test" } as unknown as CloudflareEnv,
+): BaseContext {
 	const headers = new Headers();
 	if (serviceBinding) {
-		headers.set("X-Service-Binding", "true");
 		headers.set("X-Service-Binding", "true");
 	}
 	return {
 		authType: "none",
-		db: createDbClient(createD1Facade(sqlite)) as BaseContext["db"],
-		env: { ENVIRONMENT: "test" } as CloudflareEnv,
+		db,
+		env,
 		headers,
 		url: new URL("https://api/rpc/osTenant/resolve"),
 	} as BaseContext;
 }
 
-function seedOrganization(slug: string, features: string | null) {
-	sqlite
-		.prepare(
-			`INSERT INTO organizations (id, name, slug, features)
-				VALUES (?, ?, ?, ?)`,
-		)
-		.run(`org-${slug}`, slug, slug, features);
+function d1Fixture() {
+	const sqlite = new DatabaseSync(":memory:");
+	onTestFinished(() => sqlite.close());
+	sqlite.exec(schemaDdl(organizations));
+	return sqlite;
 }
 
 describe("osTenant.resolve", () => {
-	beforeEach(() => {
-		sqlite = new DatabaseSync(":memory:");
-		sqlite.exec("PRAGMA foreign_keys = OFF;");
-		sqlite.exec(schemaDdl(organizations));
-	});
-
 	it("refuses anything that is not a service-binding call", async () => {
 		const client = createRouterClient(osTenantContractRouter, {
-			context: context(false),
+			context: context({} as BaseContext["db"], false),
 		});
 		await expect(client.resolve({ slug: "tedix" })).rejects.toMatchObject({
 			code: "UNAUTHORIZED",
@@ -62,7 +51,9 @@ describe("osTenant.resolve", () => {
 	});
 
 	it("rechecks an unprovisioned replica tenant on the primary", async () => {
-		seedOrganization("provisioned", JSON.stringify({ os: true }));
+		const sqlite = d1Fixture();
+		sqlite.exec(`INSERT INTO organizations (id, name, slug, features)
+			VALUES ('org-provisioned', 'provisioned', 'provisioned', '{"os":true}')`);
 		const replicaSqlite = new DatabaseSync(":memory:");
 		replicaSqlite.exec(schemaDdl(organizations));
 		replicaSqlite.exec(`INSERT INTO organizations (id, name, slug, features)
@@ -103,11 +94,13 @@ describe("osTenant.resolve", () => {
 	});
 
 	it("resolves only organizations with the explicit os feature", async () => {
-		seedOrganization("provisioned", JSON.stringify({ os: true }));
-		seedOrganization("unflagged", JSON.stringify({ sso: true }));
-		seedOrganization("nofeatures", null);
+		const { db, engine } = await migratedCoreFixture();
+		await engine.exec(`INSERT INTO organizations (id, name, slug, features) VALUES
+			('org-provisioned', 'provisioned', 'provisioned', '{"os":true}'),
+			('org-unflagged', 'unflagged', 'unflagged', '{"sso":true}'),
+			('org-nofeatures', 'nofeatures', 'nofeatures', NULL)`);
 		const client = createRouterClient(osTenantContractRouter, {
-			context: context(true),
+			context: context(db, true),
 		});
 
 		await expect(client.resolve({ slug: "provisioned" })).resolves.toEqual({
@@ -133,7 +126,9 @@ describe("osTenant.resolve", () => {
 	});
 
 	it("rides out a brief D1 overload instead of refusing the tenant", async () => {
-		seedOrganization("provisioned", JSON.stringify({ os: true }));
+		const sqlite = d1Fixture();
+		sqlite.exec(`INSERT INTO organizations (id, name, slug, features)
+			VALUES ('org-provisioned', 'provisioned', 'provisioned', '{"os":true}')`);
 		const facade = createD1Facade(sqlite);
 		let refusals = 1;
 		const flaky = new Proxy(facade, {
@@ -151,10 +146,7 @@ describe("osTenant.resolve", () => {
 			},
 		});
 		const client = createRouterClient(osTenantContractRouter, {
-			context: {
-				...context(true),
-				db: createDbClient(flaky) as BaseContext["db"],
-			} as BaseContext,
+			context: context(createDbClient(flaky), true),
 		});
 
 		await expect(client.resolve({ slug: "provisioned" })).resolves.toEqual({
@@ -166,81 +158,65 @@ describe("osTenant.resolve", () => {
 	});
 });
 
-describe("osTenant.resolveHostname", () => {
-	beforeEach(() => {
-		sqlite = new DatabaseSync(":memory:");
-		sqlite.exec(schemaDdl(organizations, cmsDomainClaims));
-		sqlite.exec("CREATE TABLE cms_sites (id TEXT PRIMARY KEY)");
-		seedOrganization("alpha", JSON.stringify({ os: true }));
-		sqlite.exec(
-			`INSERT INTO cms_domain_claims (id,organization_id,hostname,kind,verification_token,provider_hostname_id,status,expires_at,created_at,updated_at) VALUES ('domain','org-alpha','share.example.com','organization','proof','provider','active','2027-01-01','2026-01-01','2026-01-01');`,
-		);
-	});
-	it("requires service authentication and re-reads claim removal on every lookup", async () => {
-		const api = createRouterClient(osTenantContractRouter, {
-			context: context(true),
-		});
-		await expect(
+it("requires service authentication and re-reads hostname claim removal", async () => {
+	const { db, url, engine } = await migratedCoreFixture();
+	const env = {
+		CORE_STORE: "postgres",
+		CORE_DATABASE_URL: url,
+	} as unknown as CloudflareEnv;
+	await engine.exec(`
+		INSERT INTO organizations (id,name,slug,features)
+		VALUES ('org-alpha','Alpha','alpha','{"os":true}');
+		INSERT INTO cms_domain_claims
+			(id,organization_id,hostname,kind,verification_token,provider_hostname_id,status,expires_at,created_at,updated_at)
+		VALUES ('domain','org-alpha','share.example.com','organization','proof','provider','active','2099-01-01','2026-01-01','2026-01-01');
+	`);
+	await expect(
+		createRouterClient(osTenantContractRouter, {
+			context: context(db, false, env),
+		}).resolveHostname({ hostname: "share.example.com" }),
+	).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+	const resolveHostname = () =>
+		withCoreStore(env, () =>
 			createRouterClient(osTenantContractRouter, {
-				context: context(false),
+				context: context(coreDb(env), true, env),
 			}).resolveHostname({ hostname: "share.example.com" }),
-		).rejects.toMatchObject({ code: "UNAUTHORIZED" });
-		expect(
-			await api.resolveHostname({ hostname: "share.example.com" }),
-		).toMatchObject({
-			provisioned: true,
-			organizationId: "org-alpha",
-			slug: "alpha",
-		});
-		sqlite.exec("UPDATE cms_domain_claims SET status='removing'");
-		expect(
-			await api.resolveHostname({ hostname: "share.example.com" }),
-		).toMatchObject({ provisioned: false, organizationId: null, slug: null });
+		);
+	expect(await resolveHostname()).toMatchObject({
+		provisioned: true,
+		organizationId: "org-alpha",
+		slug: "alpha",
+	});
+	await engine.exec("UPDATE cms_domain_claims SET status='removing'");
+	expect(await resolveHostname()).toMatchObject({
+		provisioned: false,
+		organizationId: null,
+		slug: null,
 	});
 });
 
 it("resolves tenants on Postgres without using an available legacy D1 binding", async () => {
-	const fixture = await createPGliteFacade();
+	const { url, engine } = await migratedCoreFixture();
 	const legacyRead = vi.fn(() => {
 		throw new Error("legacy D1 read");
 	});
-	const store = vi.spyOn(coreStoreClient, "createCoreStore").mockResolvedValue({
-		db: fixture.db,
-		close: async () => {},
-	});
-	try {
-		for (const migration of readMigrationFiles({
-			migrationsFolder: fileURLToPath(
-				new URL("../../../../../packages/db/drizzle-pg", import.meta.url),
-			),
-		}))
-			for (const ddl of migration.sql) await fixture.engine.exec(ddl);
-		await fixture.engine.exec(`INSERT INTO organizations(id,name,slug,features)
-			VALUES ('fictional-tenant','Fictional','fictional','{"os":false}')`);
-		const env = {
-			CORE_STORE: "postgres",
-			DB: { withSession: legacyRead, prepare: legacyRead },
-		} as unknown as CloudflareEnv;
-		await withCoreStore(env, async () => {
-			const client = createRouterClient(osTenantContractRouter, {
-				context: {
-					authType: "none",
-					db: fixture.db,
-					env,
-					headers: new Headers({ "X-Service-Binding": "true" }),
-					url: new URL("https://api.internal/rpc/osTenant/resolve"),
-				} as BaseContext,
-			});
-			expect(await client.resolve({ slug: "fictional" })).toMatchObject({
-				provisioned: false,
-			});
-			expect(
-				await client.resolveHostname({ hostname: "missing.example.com" }),
-			).toMatchObject({ provisioned: false });
-			expect(legacyRead).not.toHaveBeenCalled();
+	await engine.exec(`INSERT INTO organizations(id,name,slug,features)
+		VALUES ('fictional-tenant','Fictional','fictional','{"os":false}')`);
+	const env = {
+		CORE_STORE: "postgres",
+		CORE_DATABASE_URL: url,
+		DB: { withSession: legacyRead, prepare: legacyRead },
+	} as unknown as CloudflareEnv;
+	await withCoreStore(env, async () => {
+		const client = createRouterClient(osTenantContractRouter, {
+			context: context(coreDb(env), true, env),
 		});
-	} finally {
-		store.mockRestore();
-		await fixture.close();
-	}
+		expect(await client.resolve({ slug: "fictional" })).toMatchObject({
+			provisioned: false,
+		});
+		expect(
+			await client.resolveHostname({ hostname: "missing.example.com" }),
+		).toMatchObject({ provisioned: false });
+		expect(legacyRead).not.toHaveBeenCalled();
+	});
 });

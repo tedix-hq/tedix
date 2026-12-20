@@ -1,16 +1,8 @@
-import { DatabaseSync } from "node:sqlite";
+import { migratedCoreFixture } from "../../../test/core-postgres";
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
 import { auditEvents } from "@tedix/db/schema/audit-events";
-import {
-	graphProjectionConsumers,
-	type GraphProjectionMaintenanceRun,
-	graphProjectionOutbox,
-	graphProjectionReadiness,
-} from "@tedix/db/schema/graph-projection";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { type GraphProjectionMaintenanceRun } from "@tedix/db/schema/graph-projection";
+import { describe, expect, it, vi } from "vite-plus/test";
 import {
 	getGraphClient,
 	runCypherWithParams,
@@ -49,10 +41,9 @@ vi.mock(
 );
 
 it("persists the actor, organization and removal count only when orphan cleanup deletes facts", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec(schemaDdl(auditEvents));
-	const db = createDbClient(createD1Facade(sqlite));
+	const core = await migratedCoreFixture();
+
+	const db = core.db;
 	const organizationId = "00000000-0000-4000-8000-000000000501";
 	const client = createRouterClient(
 		{ graph: { maintenance: graphMaintenance } },
@@ -115,15 +106,8 @@ it("reports unavailable maintenance when the graph database is not configured", 
 });
 
 it("returns CONFLICT when a second repair runs for the same organization", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec(
-		schemaDdl(
-			graphProjectionConsumers,
-			graphProjectionOutbox,
-			graphProjectionReadiness,
-		),
-	);
+	const core = await migratedCoreFixture();
+
 	const repairStarted = Promise.withResolvers<void>();
 	const finishRepair = Promise.withResolvers<void>();
 	vi.mocked(repairGraphProjectionCore).mockImplementationOnce(async () => {
@@ -145,7 +129,7 @@ it("returns CONFLICT when a second repair runs for the same organization", async
 		{ graphSync },
 		{
 			context: {
-				db: createDbClient(createD1Facade(sqlite)),
+				db: core.db,
 				organizationId: "00000000-0000-4000-8000-000000000501",
 				authType: "user",
 				userRole: "owner",

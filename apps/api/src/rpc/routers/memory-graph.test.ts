@@ -1,15 +1,14 @@
-import { DatabaseSync } from "node:sqlite";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+	seedCoreTedi,
+} from "../../../test/core-postgres";
 import { createRouterClient } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { onTestFinished } from "vite-plus/test";
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { memoryFacts, memoryDomains } from "@tedix/db/schema/memory-facts";
 import { memoryEdges } from "@tedix/db/schema/memory-edges";
-import { tediCuriosityQueue } from "@tedix/db/schema/tedi-curiosity-queue";
 import { tediOptimizationSignals } from "@tedix/db/schema/tedi-optimization-signals";
-import { memoryFactCitations } from "@tedix/db/schema/memory-fact-citations";
 import { tedis } from "@tedix/db/schema/tedis";
 import { OrganizationMemoryAdapter } from "@tedix/db/queries/memory-graph/memory-adapter";
 import {
@@ -56,12 +55,13 @@ vi.mock("../../services/jev-judgment", () => ({
 }));
 
 it("only links facts visible to the calling tedi", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(schemaDdl(memoryFacts, memoryEdges));
-	const db = createDbClient(createD1Facade(sqlite));
+	const sqlite = await migratedCoreFixture();
+
+	const db = sqlite.db;
 	const organizationId = "00000000-0000-4000-8000-000000000501";
+	await seedCoreOrganizations(db, organizationId);
+	await seedCoreTedi(db, organizationId, "calling-tedi");
+	await seedCoreTedi(db, organizationId, "other-tedi");
 	await db.insert(memoryFacts).values([
 		{
 			id: "own-fact",
@@ -139,10 +139,9 @@ it("only links facts visible to the calling tedi", async () => {
 });
 
 it("returns no memory search results or new domain rows for an unknown domain", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec(schemaDdl(memoryDomains, memoryFacts));
-	const db = createDbClient(createD1Facade(sqlite));
+	const sqlite = await migratedCoreFixture();
+
+	const db = sqlite.db;
 	const client = createRouterClient(search, {
 		context: {
 			db,
@@ -162,17 +161,9 @@ it("returns no memory search results or new domain rows for an unknown domain", 
 });
 
 it("validates list limits for memory gaps and the optimization backlog; readers cannot detect gaps", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec(
-		schemaDdl(
-			memoryDomains,
-			memoryFacts,
-			tediCuriosityQueue,
-			tediOptimizationSignals,
-		),
-	);
-	const db = createDbClient(createD1Facade(sqlite));
+	const sqlite = await migratedCoreFixture();
+
+	const db = sqlite.db;
 	const client = createRouterClient(
 		{ gapsDetect, gapsList, optimizeBacklog },
 		{
@@ -215,12 +206,12 @@ it("validates list limits for memory gaps and the optimization backlog; readers 
 });
 
 it("executes active optimization signals without changing finished or foreign signals", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(schemaDdl(tediOptimizationSignals));
-	const db = createDbClient(createD1Facade(sqlite));
+	const sqlite = await migratedCoreFixture();
+
+	const db = sqlite.db;
 	const organizationId = "00000000-0000-4000-8000-000000000501";
+	await seedCoreOrganizations(db, organizationId, "other-org");
+	await seedCoreTedi(db, organizationId, "calling-tedi");
 	const resolvedAt = "2026-01-01T00:00:00.000Z";
 	const signal = {
 		organizationId,
@@ -386,13 +377,12 @@ describe("resolveMemoryFactReviewUpdates", () => {
 });
 
 it("records a fact review as a new organization memory revision with a readable change record", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(schemaDdl(memoryFacts, memoryFactCitations, tedis));
+	const sqlite = await migratedCoreFixture();
+
 	installOrganizationLogFixture();
 	const organizationId = "00000000-0000-4000-8000-000000000501";
-	const db = createDbClient(createD1Facade(sqlite));
+	const db = sqlite.db;
+	await seedCoreOrganizations(db, organizationId, "other-org");
 	await db.insert(tedis).values({
 		id: "foreign-tedi",
 		organizationId: "other-org",
@@ -539,12 +529,12 @@ it("records a fact review as a new organization memory revision with a readable 
 });
 
 it("lists the newest recorded organization revisions across facts with tenant and visibility filters", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(schemaDdl(memoryFacts));
-	const db = createDbClient(createD1Facade(sqlite));
+	const sqlite = await migratedCoreFixture();
+
+	const db = sqlite.db;
 	const organizationId = "00000000-0000-4000-8000-000000000503";
+	await seedCoreOrganizations(db, organizationId, "another-org");
+	await seedCoreTedi(db, organizationId, "example-tedi");
 	const fact = {
 		organizationId,
 		content: "Current guide",
@@ -622,16 +612,16 @@ it("lists the newest recorded organization revisions across facts with tenant an
 });
 
 it("demotes the least recently accessed core fact when a busy domain is at its core cap", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(
-		schemaDdl(memoryFacts, memoryEdges, memoryDomains, memoryFactCitations),
-	);
+	const sqlite = await migratedCoreFixture();
+
 	installOrganizationLogFixture();
 	const organizationId = "00000000-0000-4000-8000-000000000503";
 	const domainId = "busy-domain";
-	const db = createDbClient(createD1Facade(sqlite));
+	const db = sqlite.db;
+	await seedCoreOrganizations(db, organizationId);
+	await db
+		.insert(memoryDomains)
+		.values({ id: domainId, organizationId, name: "Busy" });
 	const fact = (
 		id: string,
 		priority: "core" | "active",
@@ -693,13 +683,16 @@ it("demotes the least recently accessed core fact when a busy domain is at its c
 });
 
 it("rejects foreign and missing learn targets without saving a fact", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(schemaDdl(memoryFacts, memoryEdges, memoryDomains));
+	const sqlite = await migratedCoreFixture();
+
 	installOrganizationLogFixture();
-	const db = createDbClient(createD1Facade(sqlite));
+	const db = sqlite.db;
 	const organizationId = "00000000-0000-4000-8000-000000000502";
+	await seedCoreOrganizations(
+		db,
+		organizationId,
+		"00000000-0000-4000-8000-000000000503",
+	);
 	const foreignFact = {
 		id: "foreign-fact",
 		organizationId: "00000000-0000-4000-8000-000000000503",
@@ -740,21 +733,13 @@ it("rejects foreign and missing learn targets without saving a fact", async () =
 });
 
 it("records procedure fact lifecycles with matching revisions and preserves fact defaults", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(
-		schemaDdl(
-			memoryFacts,
-			memoryEdges,
-			memoryDomains,
-			memoryFactCitations,
-			learningInteractionEvents,
-		),
-	);
+	const sqlite = await migratedCoreFixture();
+
 	installOrganizationLogFixture();
 	const organizationId = "00000000-0000-4000-8000-000000000502";
-	const db = createDbClient(createD1Facade(sqlite));
+	const db = sqlite.db;
+	await seedCoreOrganizations(db, organizationId);
+	await seedCoreTedi(db, organizationId, "example-tedi");
 	await db.insert(memoryFacts).values([
 		{
 			id: "private-evidence",
@@ -936,15 +921,13 @@ it("records procedure fact lifecycles with matching revisions and preserves fact
 });
 
 it("writes an after-turn fact unjudged once the inline quality judgment overruns its cap", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(
-		schemaDdl(memoryFacts, memoryEdges, memoryDomains, memoryFactCitations),
-	);
+	const sqlite = await migratedCoreFixture();
+
 	installOrganizationLogFixture();
 	const organizationId = "00000000-0000-4000-8000-000000000504";
-	const db = createDbClient(createD1Facade(sqlite));
+	const db = sqlite.db;
+	await seedCoreOrganizations(db, organizationId);
+	await seedCoreTedi(db, organizationId, "example-tedi");
 	memoryJudgment.route.mockResolvedValueOnce({
 		mode: "enforce",
 		model: "fictional/judge",

@@ -1,21 +1,24 @@
-import { DatabaseSync } from "node:sqlite";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+	seedCoreTedi,
+} from "../../../test/core-postgres";
 import { createRouterClient } from "@orpc/server";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
 import { tediApprovalRequests } from "@tedix/db/schema/approvals";
 import { tediApprovalExecutionReceipts } from "@tedix/db/schema/approval-simulations";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { userContext, apiKeyContext } from "../test-context";
 import { tediApprovalsContractRouter } from "./tedi-approvals";
 const ID = "00000000-0000-4000-8000-000000000001";
 const MARKER = "private-result-marker";
 let db: ReturnType<typeof createDbClient>;
 beforeEach(async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(schemaDdl(tediApprovalRequests, tediApprovalExecutionReceipts));
-	db = createDbClient(createD1Facade(sqlite));
+	const core = await migratedCoreFixture();
+	await seedCoreOrganizations(core.db, "org-1");
+	await seedCoreTedi(core.db, "org-1", "routing-tedi");
+
+	db = core.db;
 	await db.insert(tediApprovalRequests).values({
 		id: ID,
 		tediId: "routing-tedi",

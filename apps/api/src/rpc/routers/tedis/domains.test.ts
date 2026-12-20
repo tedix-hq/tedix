@@ -1,42 +1,23 @@
+import { migratedCoreFixture } from "../../../../test/core-postgres";
 import { createRouterClient } from "@orpc/server";
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { createDbClient } from "@tedix/db/client";
-import {
-	policyPacks,
-	runtimeProfiles,
-	workspaceTemplateSets,
-} from "@tedix/db/schema/control-plane";
 import { organizations } from "@tedix/db/schema/organizations";
-import { tediCustomDomains } from "@tedix/db/schema/tedi-custom-domains";
 import { tedis } from "@tedix/db/schema/tedis";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import type { BaseContext } from "../../orpc";
 
 vi.mock("./helpers", async (original) => ({
 	...(await original<Record<string, unknown>>()),
 	requireTediAccess: async () => ({}),
 }));
-
 import { addCustomDomainProcedure } from "./domains";
 
 const tediA = "11111111-1111-4111-8111-111111111111";
 const tediB = "22222222-2222-4222-8222-222222222222";
 
 async function setup() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(
-		schemaDdl(
-			organizations,
-			runtimeProfiles,
-			policyPacks,
-			workspaceTemplateSets,
-			tedis,
-			tediCustomDomains,
-		),
-	);
-	const db = createDbClient(createD1Facade(sqlite));
+	const core = await migratedCoreFixture();
+
+	const db = core.db;
 	await db.insert(organizations).values([
 		{ id: "org-1", name: "One", slug: "one" },
 		{ id: "org-2", name: "Two", slug: "two" },

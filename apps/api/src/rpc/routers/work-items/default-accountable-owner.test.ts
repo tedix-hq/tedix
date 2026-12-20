@@ -1,12 +1,12 @@
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../../../test/core-postgres";
 /**
  * Work created without a named owner must still be acceptable: acceptance
  * refuses Work that nobody answers for, and `tedix work create` names nobody
  * unless `--owner` is passed.
  */
-import type { DatabaseSync } from "node:sqlite";
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { CreateWorkItemInputSchema } from "@tedix/api-contract/schemas/work-item-input";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../../orpc";
@@ -59,13 +59,15 @@ afterEach(() => {
 	insertFailure.error = undefined;
 });
 
-function fixture() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite.exec(`INSERT INTO organizations(id,name,slug) VALUES('${org}','Example','example');
+async function fixture() {
+	const sqlite = await migratedCoreFixture();
+	await seedCoreOrganizations(sqlite.db, "other");
+	await sqlite.engine
+		.exec(`INSERT INTO organizations(id,name,slug) VALUES('${org}','Example','example');
 		INSERT INTO projects(id,org_id,key,name,status,metadata,created_at) VALUES('${project}','${org}','P','Project','active','{}','2026-11-17');
 		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES('m','${org}','subject','person','person@example.test','member','active');
 		INSERT INTO tedis(id,organization_id,name,slug,status) VALUES('cto','${org}','CTO','cto','active');`);
-	const db = createDbClient(createD1Facade(sqlite));
+	const db = sqlite.db;
 	const person = {
 		db,
 		organizationId: org,
@@ -76,18 +78,17 @@ function fixture() {
 	return { sqlite, db, person };
 }
 
-function principal(
-	sqlite: DatabaseSync,
+async function principal(
+	sqlite: Awaited<ReturnType<typeof migratedCoreFixture>>,
 	binding: string,
 	bindingId: string,
 	metadata: Record<string, unknown> = {},
 ) {
-	sqlite
-		.prepare(
-			`INSERT INTO external_agent_principals(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id,metadata,created_at,updated_at)
-			VALUES('agent',?,'local-agent','Local agent',?,?,'user','person',?,'2026-11-17T00:00:00Z','2026-11-17T00:00:00Z')`,
-		)
-		.run(org, binding, bindingId, JSON.stringify(metadata));
+	await sqlite.engine.query(
+		`INSERT INTO external_agent_principals(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id,metadata,created_at,updated_at)
+			VALUES('agent',$1,'local-agent','Local agent',$2,$3,'user','person',$4,'2026-11-17T00:00:00Z','2026-11-17T00:00:00Z')`,
+		[org, binding, bindingId, JSON.stringify(metadata)],
+	);
 }
 
 /** An external agent as the MCP gateway forwards it. */
@@ -134,12 +135,12 @@ async function create(
 }
 
 it("makes the person who creates Work its accountable owner", async () => {
-	const { person } = fixture();
+	const { person } = await fixture();
 	expect(await create(person)).toEqual({ type: "user", id: "person" });
 });
 
 it("keeps an owner the caller named", async () => {
-	const { person } = fixture();
+	const { person } = await fixture();
 	expect(
 		await create(person, {
 			accountableOwnerType: "tedi",
@@ -149,7 +150,7 @@ it("keeps an owner the caller named", async () => {
 });
 
 it("names nobody for Work a tedi proposes through Home", async () => {
-	const { person } = fixture();
+	const { person } = await fixture();
 	const home = {
 		...person,
 		authType: "service-binding",
@@ -165,14 +166,14 @@ it("names nobody for Work a tedi proposes through Home", async () => {
 });
 
 it("names the person who registered a local external agent", async () => {
-	const { person, sqlite } = fixture();
-	principal(sqlite, "aih_m2m", "client-id");
+	const { person, sqlite } = await fixture();
+	await principal(sqlite, "aih_m2m", "client-id");
 	expect(await create(agent(person))).toEqual({ type: "user", id: "person" });
 });
 
 it("names the person an API-key agent represents", async () => {
-	const { person, sqlite } = fixture();
-	principal(sqlite, "api_key", "key-id", { representedUserId: "person" });
+	const { person, sqlite } = await fixture();
+	await principal(sqlite, "api_key", "key-id", { representedUserId: "person" });
 	expect(await create(agent(person))).toMatchObject({
 		type: "user",
 		id: "person",
@@ -180,11 +181,12 @@ it("names the person an API-key agent represents", async () => {
 });
 
 it("names the owner of an owner-host agent session", async () => {
-	const { person, sqlite } = fixture();
-	sqlite.exec("UPDATE organization_members SET role='owner'");
-	principal(sqlite, "owner_user", "person");
-	sqlite.exec(`INSERT INTO external_agent_sessions(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,credit_eligible,started_at,last_seen_at)
-		VALUES('host-session','${org}','agent','codex:example:owner-host','codex','1','openai','example','1','explicit',0,'2026-11-17T00:00:00Z','2026-11-17T00:00:00Z')`);
+	const { person, sqlite } = await fixture();
+	await sqlite.engine.exec("UPDATE organization_members SET role='owner'");
+	await principal(sqlite, "owner_user", "person");
+	await sqlite.engine
+		.exec(`INSERT INTO external_agent_sessions(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,credit_eligible,started_at,last_seen_at)
+		VALUES('host-session','${org}','agent','codex:example:owner-host','codex','1','openai','example','1','explicit',false,'2026-11-17T00:00:00Z','2026-11-17T00:00:00Z')`);
 	expect(
 		await create({
 			...person,
@@ -211,9 +213,9 @@ it.each([
 ])(
 	"refuses routine Work from %s with one actionable owner requirement",
 	async (_name, binding, bindingId, sql) => {
-		const { person, sqlite } = fixture();
-		principal(sqlite, binding, bindingId);
-		if (sql) sqlite.exec(sql);
+		const { person, sqlite } = await fixture();
+		await principal(sqlite, binding, bindingId);
+		if (sql) await sqlite.engine.exec(sql);
 		await expect(create(agent(person))).rejects.toThrow(
 			"requires an accountable owner",
 		);
@@ -221,8 +223,8 @@ it.each([
 );
 
 it("lets the same agent session create Work when it names an owner", async () => {
-	const { person, sqlite } = fixture();
-	principal(sqlite, "github_actions_oidc", "repo:example/repo");
+	const { person, sqlite } = await fixture();
+	await principal(sqlite, "github_actions_oidc", "repo:example/repo");
 	expect(
 		await create(agent(person), {
 			accountableOwnerType: "user",
@@ -232,7 +234,7 @@ it("lets the same agent session create Work when it names an owner", async () =>
 });
 
 it("refuses half an owner pair", async () => {
-	const { person } = fixture();
+	const { person } = await fixture();
 	await expect(
 		create(person, { accountableOwnerType: "user" }),
 	).rejects.toThrow("must be provided together");
@@ -248,15 +250,15 @@ it.each([
 	],
 	["an unknown tedi", "tedi", "missing-tedi", ""],
 ])("refuses %s as accountable owner", async (_name, type, id, sql) => {
-	const { person, sqlite } = fixture();
-	if (sql) sqlite.exec(sql);
+	const { person, sqlite } = await fixture();
+	if (sql) await sqlite.engine.exec(sql);
 	await expect(
 		create(person, { accountableOwnerType: type, accountableOwnerId: id }),
 	).rejects.toThrow("is not active in organization");
 });
 
 it("hands back the Work a tedi chat already opened when its message is retried", async () => {
-	const { person } = fixture();
+	const { person } = await fixture();
 	const open = (source: string, key = "agent:main:c1:open_work_item:abc") =>
 		createProcedure["~orpc"].handler!({
 			context: person,
@@ -288,7 +290,7 @@ it("hands back the Work a tedi chat already opened when its message is retried",
 });
 
 it("refuses a reused sourceIntentId with CONFLICT when Postgres reports it", async () => {
-	const { person } = fixture();
+	const { person } = await fixture();
 	const pg = Object.assign(
 		new Error(
 			'duplicate key value violates unique constraint "uniq_work_items_org_source_intent"',

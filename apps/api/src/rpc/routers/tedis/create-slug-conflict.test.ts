@@ -1,5 +1,6 @@
+import { migratedCoreFixture } from "../../../../test/core-postgres";
 import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
 import {
 	policyPacks,
@@ -24,7 +25,8 @@ function setup() {
 		),
 	);
 	const db = createDbClient(createD1Facade(sqlite));
-	return { db, sqlite };
+	onTestFinished(() => sqlite.close());
+	return db;
 }
 
 const newTedi = (id: string, organizationId: string) => ({
@@ -35,18 +37,24 @@ const newTedi = (id: string, organizationId: string) => ({
 });
 
 describe("createTediOrSlugConflict", () => {
-	it("returns CONFLICT when another organization holds the slug (D1)", async () => {
-		const { db } = setup();
-		await db.insert(organizations).values([
-			{ id: "org-1", name: "One", slug: "one" },
-			{ id: "org-2", name: "Two", slug: "two" },
-		]);
-		await createTediOrSlugConflict(db, newTedi("t1", "org-1"));
+	it.each([
+		{ store: "D1", open: setup },
+		{ store: "Postgres", open: async () => (await migratedCoreFixture()).db },
+	])(
+		"returns CONFLICT when another organization holds the slug ($store)",
+		async ({ open }) => {
+			const db = await open();
+			await db.insert(organizations).values([
+				{ id: "org-1", name: "One", slug: "one" },
+				{ id: "org-2", name: "Two", slug: "two" },
+			]);
+			await createTediOrSlugConflict(db, newTedi("t1", "org-1"));
 
-		await expect(
-			createTediOrSlugConflict(db, newTedi("t2", "org-2")),
-		).rejects.toMatchObject({ code: "CONFLICT" });
-	});
+			await expect(
+				createTediOrSlugConflict(db, newTedi("t2", "org-2")),
+			).rejects.toMatchObject({ code: "CONFLICT" });
+		},
+	);
 
 	it("returns CONFLICT for a Postgres 23505 wrapped in a query error", async () => {
 		const pgDb = {

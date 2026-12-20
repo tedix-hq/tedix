@@ -1,9 +1,11 @@
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../../test/core-postgres";
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
 import { createAppWithId } from "@tedix/db/queries/app-records";
 import { getAuditEventsByResource } from "@tedix/db/queries/audit";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { bindTestContexts } from "../test-context";
 import { appsContractRouter } from "./apps";
@@ -111,8 +113,8 @@ describe("app hostname routing", () => {
 
 describe("apps authorization-plane composition", () => {
 	it("returns the same provisioning error for missing and unauthorized aggregate apps", async () => {
-		using sqlite = createMigratedSqlite({ foreignKeys: false });
-		const db = createDbClient(createD1Facade(sqlite));
+		const core = await migratedCoreFixture();
+		const db = core.db;
 		const client = createRouterClient(appsContractRouter, {
 			context: userContext({ db, permissions: ["apps:create"] }),
 		});
@@ -202,13 +204,13 @@ describe("apps authorization-plane composition", () => {
 	});
 
 	it("stores the authenticated caller for every config-version write", async () => {
-		using sqlite = createMigratedSqlite({ foreignKeys: false });
-		sqlite
-			.prepare(
-				"INSERT INTO apps (id, organization_id, name, slug) VALUES (?, ?, ?, ?)",
-			)
-			.run(APP_ID, "org-1", "Config app", "config-app");
-		const db = createDbClient(createD1Facade(sqlite));
+		const core = await migratedCoreFixture();
+		await seedCoreOrganizations(core.db, "org-1");
+		await core.engine.query(
+			"INSERT INTO apps (id, organization_id, name, slug) VALUES ($1, $2, $3, $4)",
+			[APP_ID, "org-1", "Config app", "config-app"],
+		);
+		const db = core.db;
 		gatewayMocks.appById
 			.mockResolvedValueOnce({ organizationId: "org-1" })
 			.mockResolvedValueOnce({ organizationId: "org-1" })
@@ -261,8 +263,9 @@ describe("apps authorization-plane composition", () => {
 
 describe("app config version writes", () => {
 	it("reports unknown versions and refuses to activate a draft", async () => {
-		const sqlite = createMigratedSqlite({ foreignKeys: false });
-		const db = createDbClient(createD1Facade(sqlite));
+		const core = await migratedCoreFixture();
+		const db = core.db;
+		await seedCoreOrganizations(db, "org-1");
 		const app = await createAppWithId(db, {
 			id: APP_ID,
 			organizationId: "org-1",
@@ -336,13 +339,13 @@ describe("tenant gateway membership", () => {
 			context: userContext({ db, permissions: ["apps:read", "apps:update"] }),
 		});
 
-	function auditDb() {
-		const sqlite = createMigratedSqlite({ foreignKeys: false });
-		return createDbClient(createD1Facade(sqlite));
+	async function auditDb() {
+		const core = await migratedCoreFixture();
+		return core.db;
 	}
 
 	async function expectMembershipAudit(
-		db: ReturnType<typeof auditDb>,
+		db: Awaited<ReturnType<typeof auditDb>>,
 		enabled: boolean,
 	) {
 		const rows = await getAuditEventsByResource(db, "org-1", "app", APP_ID);
@@ -368,7 +371,7 @@ describe("tenant gateway membership", () => {
 			enabled: false,
 			unavailableReason: null,
 		});
-		const db = auditDb();
+		const db = await auditDb();
 		await expect(
 			client(db).setGatewayMembership({ appId: APP_ID, enabled: true }),
 		).resolves.toEqual({ success: true });
@@ -450,7 +453,7 @@ describe("tenant gateway membership", () => {
 			...gateway,
 			organizationId: "org-1",
 		});
-		const db = auditDb();
+		const db = await auditDb();
 		await expect(
 			client(db).setGatewayMembership({ appId: APP_ID, enabled: true }),
 		).resolves.toEqual({ success: true });
@@ -477,7 +480,7 @@ describe("tenant gateway membership", () => {
 		await expect(
 			client().setGatewayMembership({ appId: APP_ID, enabled: true }),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		const db = auditDb();
+		const db = await auditDb();
 		await expect(
 			client(db).setGatewayMembership({ appId: APP_ID, enabled: false }),
 		).resolves.toEqual({ success: true });

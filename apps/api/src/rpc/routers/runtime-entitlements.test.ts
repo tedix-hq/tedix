@@ -1,26 +1,15 @@
+import { migratedCoreFixture } from "../../../test/core-postgres";
 /**
  * Runtime-entitlement operator read: the projection must mirror what the
  * admission path enforces — same query, same activity computation, same
  * resolved model policy — against a real D1 facade.
  */
-
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
-import {
-	billingAccounts,
-	billingInferencePolicies,
-	billingPlanVersions,
-	organizations,
-	tedis,
-} from "@tedix/db/schema";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { runtimeEntitlementsContractRouter } from "./runtime-entitlements";
 
-let sqlite: DatabaseSync;
+let core: Awaited<ReturnType<typeof migratedCoreFixture>>;
 
 function context(
 	organizationId: string | null,
@@ -28,7 +17,7 @@ function context(
 ): BaseContext {
 	return {
 		authType: "user",
-		db: createDbClient(createD1Facade(sqlite)) as BaseContext["db"],
+		db: core.db as BaseContext["db"],
 		env: {
 			ENVIRONMENT: "test",
 			TEDIX_BILLING_SETTLEMENT_MODE: "managed",
@@ -55,68 +44,64 @@ function client(organizationId: string | null, permissions?: string[]) {
 	});
 }
 
-function seedOrganization(id: string, metadata: unknown = null) {
-	sqlite
-		.prepare(
-			`INSERT INTO organizations (id, name, slug, metadata) VALUES (?, ?, ?, ?)`,
-		)
-		.run(id, id, id, metadata === null ? null : JSON.stringify(metadata));
+async function seedOrganization(id: string, metadata: unknown = null) {
+	await core.engine.query(
+		`INSERT INTO organizations (id, name, slug, metadata) VALUES ($1, $2, $3, $4)`,
+		[id, id, id, metadata === null ? null : JSON.stringify(metadata)],
+	);
 }
 
-function seedPlan(id: string, name: string) {
-	sqlite
-		.prepare(
-			`INSERT INTO billing_plan_versions (
+async function seedPlan(id: string, name: string) {
+	await core.engine.query(
+		`INSERT INTO billing_plan_versions (
 				id, plan_key, version, status, name, included_monthly_credits,
 				max_tedis, max_cron_jobs_per_tedi, max_iterations_per_task,
 				effective_at, created_at
-			) VALUES (?, 'growth', 1, 'active', ?, 15000, 5, 3, 25,
+			) VALUES ($1, 'growth', 1, 'active', $2, 15000, 5, 3, 25,
 				'2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`,
-		)
-		.run(id, name);
+		[id, name],
+	);
 }
 
-function seedAccount(input: {
+async function seedAccount(input: {
 	organizationId: string;
 	planVersionId: string;
 	status: string;
 	periodStart: string;
 	periodEnd: string;
 }) {
-	sqlite
-		.prepare(
-			`INSERT INTO billing_accounts (
+	await core.engine.query(
+		`INSERT INTO billing_accounts (
 				organization_id, plan_version_id, status, billing_mode, period_start,
 				period_end, created_at, updated_at
-			) VALUES (?, ?, ?, 'stripe', ?, ?,
+			) VALUES ($1, $2, $3, 'stripe', $4, $5,
 				'2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`,
-		)
-		.run(
+		[
 			input.organizationId,
 			input.planVersionId,
 			input.status,
 			input.periodStart,
 			input.periodEnd,
-		);
+		],
+	);
 }
 
-function seedOrganizationPolicy(input: {
+async function seedOrganizationPolicy(input: {
 	organizationId: string;
 	allowedModelTiers: string[];
 }) {
-	sqlite
-		.prepare(
-			`INSERT INTO billing_inference_policies (
+	await core.engine.query(
+		`INSERT INTO billing_inference_policies (
 				id, organization_id, scope, subject_key, allowed_model_tiers,
 				created_at, updated_at
-			) VALUES (?, ?, 'organization', 'organization', ?,
+			) VALUES ($1, $2, 'organization', 'organization', $3,
 				'2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`,
-		)
-		.run(
+		[
 			`policy:${input.organizationId}`,
 			input.organizationId,
 			JSON.stringify(input.allowedModelTiers),
-		);
+		],
+	);
 }
 
 const FUTURE = "2100-01-01T00:00:00.000Z";
@@ -124,31 +109,21 @@ const PAST_START = "2026-01-01T00:00:00.000Z";
 const PAST_END = "2026-02-01T00:00:00.000Z";
 
 describe("runtimeEntitlements.get", () => {
-	beforeEach(() => {
-		sqlite = new DatabaseSync(":memory:");
-		sqlite.exec("PRAGMA foreign_keys = OFF;");
-		sqlite.exec(
-			schemaDdl(
-				organizations,
-				tedis,
-				billingAccounts,
-				billingPlanVersions,
-				billingInferencePolicies,
-			),
-		);
+	beforeEach(async () => {
+		core = await migratedCoreFixture();
 	});
 
 	it("projects the active entitlement with the admission path's resolved policy", async () => {
-		seedOrganization("org-1");
-		seedPlan("plan-1", "Growth");
-		seedAccount({
+		await seedOrganization("org-1");
+		await seedPlan("plan-1", "Growth");
+		await seedAccount({
 			organizationId: "org-1",
 			planVersionId: "plan-1",
 			status: "active",
 			periodStart: PAST_START,
 			periodEnd: FUTURE,
 		});
-		seedOrganizationPolicy({
+		await seedOrganizationPolicy({
 			organizationId: "org-1",
 			allowedModelTiers: ["balanced", "frontier"],
 		});
@@ -171,9 +146,9 @@ describe("runtimeEntitlements.get", () => {
 	});
 
 	it("computes active=false for a suspended entitlement — the state that blocks kernel chat", async () => {
-		seedOrganization("org-1");
-		seedPlan("plan-1", "Growth");
-		seedAccount({
+		await seedOrganization("org-1");
+		await seedPlan("plan-1", "Growth");
+		await seedAccount({
 			organizationId: "org-1",
 			planVersionId: "plan-1",
 			status: "suspended",
@@ -188,9 +163,9 @@ describe("runtimeEntitlements.get", () => {
 	});
 
 	it("computes active=false when the effective period has lapsed, even on an active status", async () => {
-		seedOrganization("org-1");
-		seedPlan("plan-1", "Growth");
-		seedAccount({
+		await seedOrganization("org-1");
+		await seedPlan("plan-1", "Growth");
+		await seedAccount({
 			organizationId: "org-1",
 			planVersionId: "plan-1",
 			status: "active",
@@ -205,17 +180,17 @@ describe("runtimeEntitlements.get", () => {
 	});
 
 	it("scopes the read to the caller's organization", async () => {
-		seedOrganization("org-1");
-		seedOrganization("org-2");
-		seedPlan("plan-1", "Growth");
-		seedAccount({
+		await seedOrganization("org-1");
+		await seedOrganization("org-2");
+		await seedPlan("plan-1", "Growth");
+		await seedAccount({
 			organizationId: "org-1",
 			planVersionId: "plan-1",
 			status: "active",
 			periodStart: PAST_START,
 			periodEnd: FUTURE,
 		});
-		seedOrganizationPolicy({
+		await seedOrganizationPolicy({
 			organizationId: "org-1",
 			allowedModelTiers: ["frontier"],
 		});
@@ -226,7 +201,7 @@ describe("runtimeEntitlements.get", () => {
 	});
 
 	it("admits a user with only the os:read verb", async () => {
-		seedOrganization("org-1");
+		await seedOrganization("org-1");
 		await expect(client("org-1", ["os:read"]).get({})).resolves.toEqual({
 			entitlement: null,
 			modelPolicy: null,
@@ -234,7 +209,7 @@ describe("runtimeEntitlements.get", () => {
 	});
 
 	it("rejects a user with neither os:read nor settings:manage", async () => {
-		seedOrganization("org-1");
+		await seedOrganization("org-1");
 		await expect(client("org-1", []).get({})).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});

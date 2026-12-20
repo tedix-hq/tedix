@@ -1,3 +1,10 @@
+import * as coreStore from "@tedix/db/core-store/client";
+import { workspaceTestRequest } from "../../../test/workspace-output-fixture";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../../test/core-postgres";
+import type { DbClient } from "@tedix/db/client";
 import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
@@ -31,7 +38,7 @@ const SECOND = "00000000-0000-4000-8000-0000000000a3";
 const FILE = "00000000-0000-4000-8000-0000000000f1";
 const reader = { organizationId: "org-a", userId: "person-a" };
 
-async function setup(onPrepare?: (sql: string) => void) {
+async function d1Fixture() {
 	const sqlite = new DatabaseSync(":memory:");
 	onTestFinished(() => sqlite.close());
 	sqlite.exec("PRAGMA foreign_keys = OFF;");
@@ -50,17 +57,41 @@ async function setup(onPrepare?: (sql: string) => void) {
 		),
 	);
 	let statements = 0;
-	const d1 = createD1Facade(
-		{
-			prepare: (sql) => {
-				statements++;
-				return sqlite.prepare(sql);
-			},
-			exec: (sql) => sqlite.exec(sql),
+	const d1 = createD1Facade({
+		prepare: (sql) => {
+			statements++;
+			return sqlite.prepare(sql);
 		},
-		{ onPrepare },
-	);
-	const db = createDbClient(d1);
+		exec: (sql) => sqlite.exec(sql),
+	});
+	return {
+		...(await setup({ db: createDbClient(d1), bindings: { DB: d1 } })),
+		sqlite,
+		d1,
+		statementCount: () => statements,
+	};
+}
+
+async function setup(
+	options?: { db: DbClient; bindings: Partial<CloudflareEnv> },
+	onPrepare?: (sql: string) => void,
+) {
+	const postgres = options ? undefined : await migratedCoreFixture(onPrepare);
+	const db = options?.db ?? postgres!.db;
+	const bindings = (options?.bindings ?? {
+		CORE_STORE: "postgres",
+		CORE_DATABASE_URL: postgres!.url,
+	}) as CloudflareEnv;
+	if (postgres) {
+		await seedCoreOrganizations(db, reader.organizationId);
+		if (onPrepare) {
+			const open = vi.spyOn(coreStore, "createCoreStore").mockResolvedValue({
+				db,
+				close: async () => {},
+			});
+			onTestFinished(() => open.mockRestore());
+		}
+	}
 	const addWorkspace = (id: string, name: string, ownerUserId?: string) =>
 		db.insert(osWorkspaces).values({
 			id,
@@ -80,12 +111,13 @@ async function setup(onPrepare?: (sql: string) => void) {
 		createRouterClient(workspaceUnreadRouter, {
 			context: userContext({
 				db,
-				env: { DB: d1 },
+				env: bindings,
 				organizationId,
 				userId,
 				sub: userId,
 				permissions: ["os:read"],
 			}),
+			interceptors: postgres ? [workspaceTestRequest] : [],
 		});
 	const seedMarker = (workspaceId = WS, seq = 0) =>
 		saveWorkspaceReadMarker(db, reader, workspaceId, {
@@ -171,15 +203,12 @@ async function setup(onPrepare?: (sql: string) => void) {
 		event,
 		follow,
 		seedMarker,
-		sqlite,
-		d1,
-		statementCount: () => statements,
 	};
 }
 
 describe("workspace unread API", () => {
 	it("marks all moved workspace read markers in one batch and skips a no-op retry", async () => {
-		const { addWorkspace, client, d1, event, seedMarker } = await setup();
+		const { addWorkspace, client, d1, event, seedMarker } = await d1Fixture();
 		await addWorkspace(SECOND, "Second workspace");
 		for (const id of [WS, SECOND, "no-activity"]) await seedMarker(id);
 		for (const id of [WS, SECOND])
@@ -197,7 +226,7 @@ describe("workspace unread API", () => {
 	});
 
 	it("lists 200 workspaces within five D1 statements and denies revoked list and open access", async () => {
-		const { sqlite, d1, client, statementCount } = await setup();
+		const { sqlite, d1, client, statementCount } = await d1Fixture();
 		const ids = Array.from(
 			{ length: 200 },
 			(_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`,
@@ -416,15 +445,13 @@ describe("workspace unread API", () => {
 
 	it("rejects unread reads when the workspace lookup fails unexpectedly", async () => {
 		const failure = new Error("Workspace lookup timed out");
-		const { client, event, seedMarker } = await setup((sql) => {
+		const { client, event, seedMarker } = await setup(undefined, (sql) => {
 			if (sql.includes('from "os_workspaces"')) throw failure;
 		});
 		await seedMarker();
 		await event(WS, { kind: "output", actorId: "person-b" });
 
-		await expect(client().summary({})).rejects.toMatchObject({
-			cause: failure,
-		});
+		await expect(client().summary({})).rejects.toBe(failure);
 	});
 
 	it("hides inaccessible unread state and refuses machine callers", async () => {

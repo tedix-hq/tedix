@@ -1,12 +1,10 @@
-import { DatabaseSync } from "node:sqlite";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../../test/core-postgres";
 import { createRouterClient } from "@orpc/server";
-import { afterEach, describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { describe, expect, it } from "vite-plus/test";
 import { memoryFacts } from "@tedix/db/schema/memory-facts";
-import { memoryFactCitations } from "@tedix/db/schema/memory-fact-citations";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { listApprovedAgentLessons } from "@tedix/db/queries/memory-graph/agent-lessons";
 import { listRuleMiningGuards } from "@tedix/db/queries/memory-graph/rules";
 import {
@@ -18,20 +16,16 @@ import { selectSessionLessons } from "./agent-session-lesson-selectors";
 import type { BaseContext } from "../orpc";
 import { rulesContractRouter } from "./rules";
 
-const databases: DatabaseSync[] = [];
-afterEach(() => {
-	for (const db of databases.splice(0)) db.close();
-});
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	databases.push(sqlite);
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(schemaDdl(memoryFacts, organizationMembers, memoryFactCitations));
-	sqlite.exec(`INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status,kind) VALUES
+async function fixture() {
+	const sqlite = await migratedCoreFixture();
+	await seedCoreOrganizations(sqlite.db, "org-1", "org-2");
+
+	await sqlite.engine
+		.exec(`INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status,kind) VALUES
  ('m1','org-1','owner-sub','owner','owner@example.test','owner','active','human'),
  ('m2','org-1','member-sub','member','member@example.test','member','active','human'),
  ('m3','org-2','foreign-sub','foreign','foreign@example.test','owner','active','human');`);
-	const db = createDbClient(createD1Facade(sqlite));
+	const db = sqlite.db;
 	const context = (
 		sub = "owner-sub",
 		extra: Partial<BaseContext> = {},
@@ -64,7 +58,7 @@ function fixture() {
 for (const scope of ["organization", "personal"] as const)
 	describe(`${scope} rule tools`, () => {
 		it("create_rule saves written provenance and delivers through the existing session selector", async () => {
-			const f = fixture();
+			const f = await fixture();
 			const rule = await f.client().create({
 				scope,
 				text: "Use plain language in reports.",
@@ -84,7 +78,7 @@ for (const scope of ["organization", "personal"] as const)
 			);
 		});
 		it("get_rule reads the stored rule and its history", async () => {
-			const f = fixture();
+			const f = await fixture();
 			const client = f.client();
 			const rule = await client.create({
 				scope,
@@ -94,7 +88,7 @@ for (const scope of ["organization", "personal"] as const)
 			expect(rule.history).toMatchObject([{ revision: 1, text: rule.text }]);
 		});
 		it("update_rule retains the old text and rejects an outdated revision", async () => {
-			const f = fixture();
+			const f = await fixture();
 			const client = f.client();
 			const rule = await client.create({ scope, text: "Keep reports short." });
 			const updated = await client.update({
@@ -118,7 +112,7 @@ for (const scope of ["organization", "personal"] as const)
 			);
 		});
 		it("retire_rule removes delivery but keeps a mining guard", async () => {
-			const f = fixture();
+			const f = await fixture();
 			const client = f.client();
 			const rule = await client.create({
 				scope,
@@ -142,7 +136,7 @@ for (const scope of ["organization", "personal"] as const)
 			expect(isReplaceableLesson(guard!)).toBe(false);
 		});
 		it("restore_rule delivers the retained text again", async () => {
-			const f = fixture();
+			const f = await fixture();
 			const client = f.client();
 			const rule = await client.create({
 				scope,
@@ -165,7 +159,7 @@ for (const scope of ["organization", "personal"] as const)
 	});
 
 it("approve_rule allows only a human owner/admin and gates every agent-written team revision", async () => {
-	const f = fixture();
+	const f = await fixture();
 	const owner = f.client();
 	const agent = f.client("owner-sub", {
 		externalAgentPrincipalId: "agent-1",
@@ -212,7 +206,7 @@ it("approve_rule allows only a human owner/admin and gates every agent-written t
 	});
 	expect(restored.state).toBe("pending");
 	expect(await f.delivered()).toEqual([]);
-	f.sqlite.exec(
+	await f.sqlite.engine.exec(
 		"UPDATE organization_members SET role = 'admin' WHERE id = 'm2'",
 	);
 	expect(
@@ -225,7 +219,7 @@ it("approve_rule allows only a human owner/admin and gates every agent-written t
 });
 
 it("isolates private rules and other organizations, including writes", async () => {
-	const f = fixture();
+	const f = await fixture();
 	const rule = await f
 		.client()
 		.create({ scope: "personal", text: "Prefer concise answers." });
@@ -244,7 +238,7 @@ it("isolates private rules and other organizations, including writes", async () 
 });
 
 it("keeps the evidence of an edited mined rule for retirement and blocks alternate memory writers", async () => {
-	const f = fixture();
+	const f = await fixture();
 	const id = crypto.randomUUID();
 	await f.db.insert(memoryFacts).values({
 		id,
@@ -302,7 +296,7 @@ it("keeps the evidence of an edited mined rule for retirement and blocks alterna
 });
 
 it("lets a gateway agent manage only its authenticated person's personal rules", async () => {
-	const f = fixture();
+	const f = await fixture();
 	const agent = f.client("owner-sub", {
 		externalAgentPrincipalId: "agent",
 		gatewayEndUserId: "owner",

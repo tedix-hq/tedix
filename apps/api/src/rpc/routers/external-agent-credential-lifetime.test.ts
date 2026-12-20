@@ -1,4 +1,7 @@
-import { DatabaseSync } from "node:sqlite";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../../test/core-postgres";
 import { createRouterClient } from "@orpc/server";
 import {
 	afterEach,
@@ -10,11 +13,7 @@ import {
 } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
 import { createApiKey } from "@tedix/db/queries/api-keys/lifecycle";
-import { apiKeys } from "@tedix/db/schema/api-keys";
 import * as agentTables from "@tedix/db/schema/external-agent-identity";
-import { principalIdentities } from "@tedix/db/schema/principal-identities";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { tableDdl } from "@tedix/db/test/schema-ddl";
 import { issueExternalAgentWorkloadGrant } from "@tedix/auth/workload-identity";
 import type { BaseContext } from "../orpc";
 
@@ -53,7 +52,7 @@ const INPUT = {
 	scopes: ["mcp:work.read"],
 	mcpServerUrl: "https://example.mcp.tedix.dev/mcp",
 };
-let sqlite: DatabaseSync;
+let core: Awaited<ReturnType<typeof migratedCoreFixture>>;
 let db: ReturnType<typeof createDbClient>;
 let rawKey: string;
 let keyId: string;
@@ -64,14 +63,10 @@ beforeEach(async () => {
 	vi.clearAllMocks();
 	forgetMcpServerRegistrations();
 	forgetMcpServerClients();
-	sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(
-		[apiKeys, principalIdentities, ...Object.values(agentTables)]
-			.flatMap(tableDdl)
-			.join(";"),
-	);
-	db = createDbClient(createD1Facade(sqlite));
+	core = await migratedCoreFixture();
+	await seedCoreOrganizations(core.db, ORG);
+
+	db = core.db;
 	pending = [];
 	const key = await createApiKey(db, {
 		organizationId: ORG,
@@ -115,7 +110,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
 	await Promise.all(pending);
-	sqlite.close();
+
 	vi.useRealTimers();
 	vi.unstubAllGlobals();
 	vi.restoreAllMocks();
@@ -163,9 +158,11 @@ describe("session token exchange", () => {
 		await expect(client().issueMcpCredential(INPUT)).rejects.toThrow();
 		expect(mocks.create).not.toHaveBeenCalled();
 		expect(
-			sqlite
-				.prepare("SELECT count(*) AS n FROM external_agent_mcp_credentials")
-				.get(),
+			(
+				await core.engine.query(
+					"SELECT count(*) AS n FROM external_agent_mcp_credentials",
+				)
+			).rows[0],
 		).toEqual({ n: 0 });
 	});
 	it("refuses a session the organization store has ended", async () => {
@@ -255,24 +252,26 @@ describe("session token exchange", () => {
 				() => "OK",
 				(error: { code?: string }) => error.code,
 			);
-		const limits = () =>
-			sqlite
-				.prepare(
+		const limits = async () =>
+			(
+				await core.engine.query(
 					"SELECT request_count AS n FROM external_agent_exchange_limits",
 				)
-				.get();
+			).rows[0];
 
 		// Retried once, then charged to the shared table; issuance continues.
 		await issue().catch(() => undefined);
 		expect(mocks.load).toHaveBeenCalled();
 		expect(consume).toHaveBeenCalledTimes(2);
-		expect(limits()).toEqual({ n: 1 });
+		expect(await limits()).toEqual({ n: 1 });
 
 		// A minute the counter already reserved stays closed.
-		sqlite.exec("UPDATE external_agent_exchange_limits SET request_count = 30");
+		await core.engine.exec(
+			"UPDATE external_agent_exchange_limits SET request_count = 30",
+		);
 		expect(await codeOf(issue())).toBe("TOO_MANY_REQUESTS");
 
-		sqlite.exec("DROP TABLE external_agent_exchange_limits");
+		await core.engine.exec("DROP TABLE external_agent_exchange_limits");
 		expect(await codeOf(issue())).toBe("SERVICE_UNAVAILABLE");
 	});
 });

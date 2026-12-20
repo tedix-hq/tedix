@@ -1,15 +1,13 @@
-import { DatabaseSync } from "node:sqlite";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../../../test/core-postgres";
 import { call } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
 import { inferencePolicyQuery } from "@tedix/db/queries/billing/inference-policies";
 import { getTediById } from "@tedix/db/queries/tedi-reads";
-import { billingInferencePolicies } from "@tedix/db/schema/billing";
-import { tediRoleAssignments } from "@tedix/db/schema/earned-delegation-roles";
 import { tedis } from "@tedix/db/schema/tedis";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { apiKeyContext, userContext } from "../../test-context";
 import { listTedis } from "./crud";
 import {
@@ -62,12 +60,11 @@ const secondId = "22222222-2222-4222-8222-222222222222";
 const organizationId = "33333333-3333-4333-8333-333333333333";
 const foreignOrgId = "44444444-4444-4444-8444-444444444444";
 
-function tediDb(...tables: Parameters<typeof schemaDdl>) {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(schemaDdl(tedis, ...tables));
-	return createDbClient(createD1Facade(sqlite));
+async function tediDb() {
+	const core = await migratedCoreFixture();
+	await seedCoreOrganizations(core.db, organizationId, foreignOrgId);
+
+	return core.db;
 }
 
 const tedi = {
@@ -78,7 +75,7 @@ const tedi = {
 };
 
 it("lists tedis using only the first six words of a long search", async () => {
-	const db = tediDb(tediRoleAssignments);
+	const db = await tediDb();
 	await db.insert(tedis).values([
 		{ ...tedi, name: "Alpha Bravo Charlie Delta Echo Foxtrot" },
 		{
@@ -132,7 +129,7 @@ it.each([
 
 describe("tedi delete access", () => {
 	it("returns the same not-found error for foreign and missing IDs", async () => {
-		const db = tediDb();
+		const db = await tediDb();
 		await db.insert(tedis).values({ ...tedi, retiredAt: "2026-01-01" });
 		const remove = (id: string, organizationId: string, scopes: string[]) =>
 			call(
@@ -175,7 +172,7 @@ it.each([
 });
 
 it("rejects a capability downgrade when reduced scopes cannot be propagated", async () => {
-	const db = tediDb();
+	const db = await tediDb();
 	await db.insert(tedis).values({ ...tedi, mcpCapabilityProfile: "org_admin" });
 	vi.mocked(materializeManagedAppAssignments).mockRejectedValueOnce(
 		new Error("Descope unavailable"),
@@ -194,7 +191,7 @@ it("rejects a capability downgrade when reduced scopes cannot be propagated", as
 });
 
 it("stores an explicit AI Gateway budget policy under the tedi's organization", async () => {
-	const db = tediDb(billingInferencePolicies);
+	const db = await tediDb();
 	await db.insert(tedis).values(tedi);
 	const context = apiKeyContext({
 		db,
@@ -219,7 +216,7 @@ it("stores an explicit AI Gateway budget policy under the tedi's organization", 
 });
 
 it("retires the row and reports failed Descope cleanup in the audit and response", async () => {
-	const db = tediDb();
+	const db = await tediDb();
 	await db.insert(tedis).values({ ...tedi, descopeUserId: "test-user" });
 	const context = userContext({
 		db,

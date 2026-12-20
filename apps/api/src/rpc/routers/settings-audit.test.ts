@@ -1,21 +1,10 @@
-import { DatabaseSync } from "node:sqlite";
+import { migratedCoreFixture } from "../../../test/core-postgres";
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
+import type { DbClient } from "@tedix/db/client";
 import { apiKeys } from "@tedix/db/schema/api-keys";
-import {
-	appSecrets,
-	mcpToolApprovalGrants,
-	roleTemplates,
-} from "@tedix/db/schema";
 import { apps } from "@tedix/db/schema/apps";
 import { auditEvents } from "@tedix/db/schema/audit-events";
-import { organizationPurposeCharters } from "@tedix/db/schema/organization-purpose";
-import { organizationSecrets } from "@tedix/db/schema/organization-secrets";
 import { organizations } from "@tedix/db/schema/organizations";
-import { tediObjectives } from "@tedix/db/schema/tedi-objectives";
-import { userConfigs } from "@tedix/db/schema/user-configs";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { expect, it, vi } from "vite-plus/test";
 import { bindTestContexts } from "../test-context";
 import { appSecretsContractRouter } from "./app-secrets";
@@ -96,15 +85,7 @@ vi.mock("@tedix/db/queries/mcp-consent/verification", async (original) => ({
 	getMcpConsentResource: async () => ({ organizationId: org }),
 }));
 
-function auditDb(
-	sqlite: DatabaseSync,
-	...tables: Parameters<typeof schemaDdl>
-) {
-	sqlite.exec(schemaDdl(auditEvents, ...tables));
-	return createDbClient(createD1Facade(sqlite));
-}
-
-function seedOrganization(db: ReturnType<typeof auditDb>) {
+function seedOrganization(db: DbClient) {
 	return db.insert(organizations).values({
 		id: org,
 		name: "Example",
@@ -114,10 +95,8 @@ function seedOrganization(db: ReturnType<typeof auditDb>) {
 }
 
 it("audits the actor and new Purpose Charter revision", async () => {
-	using sqlite = new DatabaseSync(":memory:", {
-		enableForeignKeyConstraints: false,
-	});
-	const db = auditDb(sqlite, organizationPurposeCharters, tediObjectives);
+	const { db } = await migratedCoreFixture();
+	await seedOrganization(db);
 	const client = createRouterClient(organizationPurposeContractRouter, {
 		context: userContext({ db, permissions: ["settings:manage"] }),
 	});
@@ -137,10 +116,8 @@ it("audits the actor and new Purpose Charter revision", async () => {
 });
 
 it("audits app secret writes and authorized reveals without storing plaintext", async () => {
-	using sqlite = new DatabaseSync(":memory:", {
-		enableForeignKeyConstraints: false,
-	});
-	const db = auditDb(sqlite, apps, appSecrets);
+	const { db } = await migratedCoreFixture();
+	await seedOrganization(db);
 	const appId = "00000000-0000-4000-8000-000000000002";
 	await db.insert(apps).values({
 		id: appId,
@@ -192,17 +169,7 @@ it("audits app secret writes and authorized reveals without storing plaintext", 
 });
 
 it("audits organization settings writes without storing credentials or persona text", async () => {
-	using sqlite = new DatabaseSync(":memory:", {
-		enableForeignKeyConstraints: false,
-	});
-	const db = auditDb(
-		sqlite,
-		apiKeys,
-		organizationSecrets,
-		organizations,
-		roleTemplates,
-		userConfigs,
-	);
+	const { db } = await migratedCoreFixture();
 	await seedOrganization(db);
 	const context = userContext({
 		db,
@@ -302,8 +269,7 @@ it("audits organization settings writes without storing credentials or persona t
 it.each(["revoked", "expired"] as const)(
 	"rejects rotation of a %s API key",
 	async (status) => {
-		using sqlite = new DatabaseSync(":memory:");
-		const db = auditDb(sqlite, organizations, apiKeys);
+		const { db } = await migratedCoreFixture();
 		await seedOrganization(db);
 		const keyId = "00000000-0000-4000-8000-000000000002";
 		await db.insert(apiKeys).values({
@@ -331,8 +297,7 @@ it.each(["revoked", "expired"] as const)(
 );
 
 it("audits SSO configuration and setup link creation without storing the setup token", async () => {
-	using sqlite = new DatabaseSync(":memory:");
-	const db = auditDb(sqlite, organizations);
+	const { db } = await migratedCoreFixture();
 	await seedOrganization(db);
 	const client = createRouterClient(
 		{
@@ -386,8 +351,7 @@ it.each([
 ] as const)(
 	"audits approval settings change $change",
 	async ({ change, action, metadata }) => {
-		using sqlite = new DatabaseSync(":memory:");
-		const db = auditDb(sqlite, organizations, mcpToolApprovalGrants);
+		const { db } = await migratedCoreFixture();
 		await seedOrganization(db);
 		const context = userContext({ db, permissions: ["settings:manage"] });
 		context.organizationMembership = {

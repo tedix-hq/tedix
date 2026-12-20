@@ -1,8 +1,9 @@
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../../../test/core-postgres";
 import { call } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
-import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import type { BaseContext } from "../../context";
 import {
 	ATTEMPT_PROJECTION_SUMMARY_CHARS,
@@ -11,15 +12,31 @@ import {
 } from "./factory-projections";
 
 it("excludes another member's personal Work from the outcome and cost reports", async () => {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	onTestFinished(() => sqlite.close());
-	sqlite.exec(`
+	const core = await migratedCoreFixture();
+	await seedCoreOrganizations(core.db, "org");
+	await core.engine.exec(
+		"INSERT INTO tedis(id,organization_id,name,slug) VALUES ('worker','org','Worker','worker')",
+	);
+
+	await core.engine.exec(`
 		INSERT INTO work_items
-			(id, org_id, title, accountable_owner_type, accountable_owner_id, created_at, admission_spec_revision)
+			(id, org_id, title, disposition, accountable_owner_type, accountable_owner_id, created_at, admission_spec_revision)
 		VALUES
-			('shared', 'org', 'Shared', 'team', 'team', '2026-10-01', 'test'),
-			('mine', 'org', 'Mine', 'user', 'viewer', '2026-10-01', 'test'),
-			('private', 'org', 'Private', 'user', 'other', '2026-10-01', 'test');
+			('shared', 'org', 'Shared', 'accepted', 'team', 'team', '2026-10-01', 'test'),
+			('mine', 'org', 'Mine', 'accepted', 'user', 'viewer', '2026-10-01', 'test'),
+			('private', 'org', 'Private', 'accepted', 'user', 'other', '2026-10-01', 'test');
+		WITH attempts(id, item_id, number) AS (VALUES ('shared','shared',1), ('mine','mine',1),
+			('private-priced','private',1), ('private-unpriced','private',2))
+		INSERT INTO work_admissions
+			(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at)
+		SELECT id, 'org', item_id, 1, 'test', 'tedi', 'worker', 'admitted', '2026-10-01', '2026-10-03', '2026-10-01'
+		FROM attempts;
+		WITH attempts(id, item_id, number) AS (VALUES ('shared','shared',1), ('mine','mine',1),
+			('private-priced','private',1), ('private-unpriced','private',2))
+		INSERT INTO work_attempts
+			(id,admission_id,work_item_id,org_id,executor_type,executor_id,runtime_state,outcome,attempt_number,started_at,heartbeat_at,finished_at,expires_at)
+		SELECT id, id, item_id, 'org', 'tedi', 'worker', 'finished', 'succeeded', number, '2026-10-01','2026-10-01','2026-10-02','2026-10-03'
+		FROM attempts;
 		INSERT INTO work_attempt_outcomes
 			(id, org_id, work_item_id, attempt_id, attempt_number, work_kind, risk_level, executor_type,
 			 executor_id, tool, model, started_at, finished_at, outcome, cost_micros, metadata)
@@ -45,7 +62,7 @@ it("excludes another member's personal Work from the outcome and cost reports", 
 		},
 		{
 			context: {
-				db: createDbClient(createD1Facade(sqlite)),
+				db: core.db,
 				env: {},
 				headers: new Headers(),
 				organizationId: "org",

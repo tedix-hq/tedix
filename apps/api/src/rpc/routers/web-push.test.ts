@@ -1,11 +1,10 @@
-import { auditEvents } from "@tedix/db/schema/audit-events";
-import { DatabaseSync } from "node:sqlite";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../../test/core-postgres";
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
 import { userConfigs } from "@tedix/db/schema/user-configs";
 import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { userContext, apiKeyContext } from "../test-context";
 import { webPushRouter } from "./web-push";
@@ -20,18 +19,13 @@ const device = (name: string) => ({
 	endpoint: `https://web.push.apple.com/device-${name}`,
 	keys: { p256dh: "B".repeat(87), auth: "A".repeat(22) },
 });
-const databases: DatabaseSync[] = [];
 afterEach(() => {
 	vi.useRealTimers();
-	for (const sqlite of databases.splice(0)) sqlite.close();
 });
 
-function setup(env?: CloudflareEnv) {
-	const sqlite = new DatabaseSync(":memory:");
-	databases.push(sqlite);
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	sqlite.exec(schemaDdl(userConfigs, osWorkspaces, auditEvents));
-	const db = createDbClient(createD1Facade(sqlite));
+async function setup(env?: CloudflareEnv) {
+	const { db } = await migratedCoreFixture();
+	await seedCoreOrganizations(db, "org-a", "org-b");
 	const client = (organizationId = "org-a", userId = "person-a") =>
 		createRouterClient(webPushRouter, {
 			context: userContext({
@@ -46,7 +40,7 @@ function setup(env?: CloudflareEnv) {
 }
 describe("personal Web Push API", () => {
 	it("reports disabled, skips subscription storage, and refuses test sends without secrets", async () => {
-		const { caller, db } = setup();
+		const { caller, db } = await setup();
 		expect(await caller.getStatus({})).toMatchObject({
 			enabled: false,
 			publicKey: null,
@@ -61,7 +55,7 @@ describe("personal Web Push API", () => {
 	});
 
 	it("caps and clears visibility without touching other users, tenants, or preferences", async () => {
-		const { caller, client, db } = setup();
+		const { caller, client, db } = await setup();
 		const start = Date.UTC(2026, 11, 17);
 		vi.useFakeTimers({ toFake: ["Date"], now: start });
 		const requests = Array.from({ length: 30 }, (_, index) => ({
@@ -97,7 +91,7 @@ describe("personal Web Push API", () => {
 	});
 
 	it("refuses machine principals even when their read scope passes", async () => {
-		const { db } = setup(configuredPush);
+		const { db } = await setup(configuredPush);
 		const machine = createRouterClient(webPushRouter, {
 			context: apiKeyContext({
 				db,
@@ -121,7 +115,7 @@ describe("personal Web Push API", () => {
 	});
 
 	it("preserves workspace mutes on partial writes and expires only the timed mute", async () => {
-		const { caller, client, db } = setup();
+		const { caller, client, db } = await setup();
 		const timed = "00000000-0000-4000-8000-000000000011";
 		const open = "00000000-0000-4000-8000-000000000012";
 		await db.insert(osWorkspaces).values(
@@ -131,6 +125,8 @@ describe("personal Web Push API", () => {
 				name: `Ops ${id}`,
 				createdByKind: "user",
 				createdById: "person-a",
+				createdAt: "2026-11-18T10:00:00Z",
+				updatedAt: "2026-11-18T10:00:00Z",
 			})),
 		);
 		vi.useFakeTimers({
@@ -163,7 +159,7 @@ describe("personal Web Push API", () => {
 	});
 
 	it("keeps the newest ten devices and rate-limits new devices per user and tenant", async () => {
-		const { caller, client, db } = setup(configuredPush);
+		const { caller, client, db } = await setup(configuredPush);
 		const start = Date.UTC(2026, 11, 17);
 		vi.useFakeTimers({ toFake: ["Date"], now: start });
 		const older = ["old-1", "old-2", "old-3", "old-4", "old-5"];

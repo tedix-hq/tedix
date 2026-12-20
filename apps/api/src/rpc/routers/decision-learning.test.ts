@@ -1,16 +1,9 @@
+import { migratedCoreFixture } from "../../../test/core-postgres";
 import { DecisionLearningConfigSchema } from "@tedix/api-contract/schemas/decision-learning";
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "@tedix/db/client";
 import { auditEvents } from "@tedix/db/schema/audit-events";
-import { organizations } from "@tedix/db/schema/organizations";
 import { memoryFacts } from "@tedix/db/schema/memory-facts";
-import { memoryFactCitations } from "@tedix/db/schema/memory-fact-citations";
-import { learningInteractionEvents } from "@tedix/db/schema/learning-feedback";
-import { tedis } from "@tedix/db/schema/tedis";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import {
 	recordLearningInteraction,
 	listOwnerLearningInteractionsPage,
@@ -20,24 +13,15 @@ import type { BaseContext } from "../orpc";
 import { learningFeedbackContractRouter } from "./learning-feedback";
 
 const ORG = "10000000-0000-4000-8000-000000000001";
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
+async function fixture() {
+	const core = await migratedCoreFixture();
 	installOrganizationLogFixture();
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		schemaDdl(
-			organizations,
-			auditEvents,
-			tedis,
-			memoryFacts,
-			memoryFactCitations,
-			learningInteractionEvents,
-		),
+
+	const db = core.db;
+	await core.engine.query(
+		"INSERT INTO organizations(id,name,slug) VALUES($1,$2,$3)",
+		[ORG, "Fictional Harbor", "fictional-harbor"],
 	);
-	const db = createDbClient(createD1Facade(sqlite));
-	sqlite
-		.prepare("INSERT INTO organizations(id,name,slug) VALUES(?,?,?)")
-		.run(ORG, "Fictional Harbor", "fictional-harbor");
 	const client = (person = "river", org = ORG, role = "owner") =>
 		createRouterClient(learningFeedbackContractRouter, {
 			context: {
@@ -51,37 +35,33 @@ function fixture() {
 				env: {},
 			} as BaseContext,
 		});
-	return { sqlite, db, client };
+	return { core, db, client };
 }
 describe("decision learning authority and correction", () => {
 	it("audits the authenticated actor and the previous and saved settings", async () => {
-		const f = fixture();
-		try {
-			const before = DecisionLearningConfigSchema.parse({});
-			const after = DecisionLearningConfigSchema.parse({
-				enabled: true,
-				autoApproveClasses: ["question"],
-			});
+		const f = await fixture();
+		const before = DecisionLearningConfigSchema.parse({});
+		const after = DecisionLearningConfigSchema.parse({
+			enabled: true,
+			autoApproveClasses: ["question"],
+		});
 
-			expect(await f.client().configure(after)).toEqual(after);
-			expect(await f.db.select().from(auditEvents)).toMatchObject([
-				{
-					organizationId: ORG,
-					actorId: "river",
-					actorType: "user",
-					action: "organization.decision_learning.configured",
-					resourceType: "organization",
-					resourceId: ORG,
-					metadata: { before, after },
-				},
-			]);
-		} finally {
-			f.sqlite.close();
-		}
+		expect(await f.client().configure(after)).toEqual(after);
+		expect(await f.db.select().from(auditEvents)).toMatchObject([
+			{
+				organizationId: ORG,
+				actorId: "river",
+				actorType: "user",
+				action: "organization.decision_learning.configured",
+				resourceType: "organization",
+				resourceId: ORG,
+				metadata: { before, after },
+			},
+		]);
 	});
 
 	it("keeps a non-admin member's factory reactions separate from another person's preferences", async () => {
-		const f = fixture();
+		const f = await fixture();
 		await f
 			.client()
 			.configure(DecisionLearningConfigSchema.parse({ enabled: true }));
@@ -146,10 +126,9 @@ describe("decision learning authority and correction", () => {
 			clientEventId: "own-correction",
 		});
 		expect((await member.model({})).eventCount).toBe(0);
-		f.sqlite.close();
 	});
 	it("keeps personal evidence private and prevents a client from forging an automatic promotion", async () => {
-		const f = fixture();
+		const f = await fixture();
 		await f.client().configure(
 			DecisionLearningConfigSchema.parse({
 				enabled: true,
@@ -174,7 +153,7 @@ describe("decision learning authority and correction", () => {
 		expect((await f.client("someone-else").model({})).eventCount).toBe(0);
 	});
 	it("records Undo, excludes the signal from future mining, and retires only the owner's automatic lessons", async () => {
-		const f = fixture();
+		const f = await fixture();
 		await f
 			.client()
 			.configure(DecisionLearningConfigSchema.parse({ enabled: true }));
@@ -238,9 +217,11 @@ describe("decision learning authority and correction", () => {
 			}),
 		).toEqual([]);
 		expect(
-			f.sqlite
-				.prepare("SELECT id FROM memory_facts WHERE archived_at IS NOT NULL")
-				.all(),
+			(
+				await f.core.engine.query(
+					"SELECT id FROM memory_facts WHERE archived_at IS NOT NULL",
+				)
+			).rows,
 		).toEqual([{ id: "automatic" }]);
 	});
 });

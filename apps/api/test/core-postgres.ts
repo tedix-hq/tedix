@@ -1,3 +1,6 @@
+import type { DbClient } from "@tedix/db/client";
+import { organizations } from "@tedix/db/schema/organizations";
+import { tedis } from "@tedix/db/schema/tedis";
 import {
 	createIsolatedDatabase,
 	createMigratedPostgres,
@@ -24,4 +27,18 @@ export async function migratedCoreFixture(
 	const fixture = await createMigratedPostgres(...args);
 	onTestFinished(fixture.close);
 	return fixture;
+}
+
+export async function seedCoreOrganizations(db: DbClient, ...ids: string[]) {
+	await db
+		.insert(organizations)
+		.values(ids.map((id) => ({ id, name: id, slug: id })));
+}
+
+export async function seedCoreTedi(
+	db: DbClient,
+	organizationId: string,
+	id: string,
+) {
+	await db.insert(tedis).values({ id, organizationId, name: id, slug: id });
 }

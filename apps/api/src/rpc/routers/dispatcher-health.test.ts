@@ -1,12 +1,13 @@
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../../test/core-postgres";
 import { createRouterClient } from "@orpc/server";
 import { EMPTY_RUNNER_AWAKE_MASK } from "@tedix/api-contract/schemas/runner-throughput";
 import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { insertRoutingDecision } from "@tedix/db/queries/routing-mode";
 import * as workEvents from "@tedix/db/queries/work-items/events";
 import { saveRunnerThroughput } from "@tedix/db/queries/runner-throughput";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import {
 	afterEach,
 	beforeEach,
@@ -79,7 +80,6 @@ vi.mock("@tedix/db/queries/work-items/dispatcher-health-settings", () => ({
 vi.mock("@tedix/db/queries/work-items/dispatcher-work-references", () => ({
 	listDispatcherWorkReferences: mocks.listDispatcherWorkReferences,
 }));
-
 import { dispatcherHealthContractRouter } from "./dispatcher-health";
 
 const NOW = "2026-10-30T10:10:00.000Z";
@@ -161,10 +161,10 @@ async function rejects(call: Promise<unknown>, code: string) {
 }
 const postgres = { CORE_STORE: "postgres" };
 
-function testDb() {
-	return createDbClient(
-		createD1Facade(createMigratedSqlite({ foreignKeys: false })),
-	);
+async function testDb() {
+	const { db } = await migratedCoreFixture();
+	await seedCoreOrganizations(db, "org-1", "org-2");
+	return db;
 }
 
 beforeEach(() => {
@@ -458,7 +458,7 @@ describe("dispatcher health router", () => {
 	});
 
 	it("summarizes retry-safe throughput by machine, tenant, hour and minute window", async () => {
-		const db = testDb();
+		const db = await testDb();
 		const runner = client("org-1", { db });
 		const tedi = client("org-1", {
 			db,
@@ -881,7 +881,7 @@ describe("dispatcher health router", () => {
 	});
 
 	it("scopes supervisor activity and filters routing decisions before applying the limit", async () => {
-		const db = testDb();
+		const db = await testDb();
 		const decision = {
 			organizationId: "org-1",
 			mode: "adaptive",

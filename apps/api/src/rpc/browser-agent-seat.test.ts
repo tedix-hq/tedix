@@ -1,11 +1,9 @@
+import { migratedCoreFixture } from "../../test/core-postgres";
 import { call, os } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { suspendBrowserAgentSeat } from "@tedix/db/queries/member-seats";
 import { organizations } from "@tedix/db/schema/organizations";
 import { workItems } from "@tedix/db/schema/work-items";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { addWorkItemComment } from "@tedix/db/queries/work-items/comments";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -29,8 +27,8 @@ type MemberOverrides = Partial<typeof organizationMembers.$inferInsert>;
 async function fixture(
 	overrides: { seat?: MemberOverrides; owner?: MemberOverrides } = {},
 ) {
-	const sqlite = createMigratedSqlite();
-	const db = createDbClient(createD1Facade(sqlite));
+	const core = await migratedCoreFixture();
+	const db = core.db;
 	await db.insert(organizations).values([
 		{ id: "team", name: "Fictional team", slug: "fictional" },
 		{ id: "other-team", name: "Other team", slug: "other" },
@@ -78,7 +76,7 @@ async function fixture(
 		env: {},
 		url: new URL("https://api.example.test/rpc/test"),
 	} as BaseContext;
-	return { db, sqlite, context };
+	return { db, core, context };
 }
 
 describe("browser agent seats", () => {
@@ -162,7 +160,7 @@ describe("browser agent seats", () => {
 	});
 
 	it("persists agent comments, activity, audit and Home authors without accepting caller attribution", async () => {
-		const { db, sqlite, context } = await fixture();
+		const { db, core, context } = await fixture();
 		await bindBrowserAgentSeat(context);
 		await db.insert(workItems).values({
 			id: "work",
@@ -190,17 +188,18 @@ describe("browser agent seats", () => {
 			authorId: "juniper",
 			metadata: { browserAgentSeat: { representedUserId: "river" } },
 		});
-		const activity = sqlite
-			.prepare("SELECT actor_type, actor_id, payload FROM work_events")
-			.get();
+		const activity = (
+			await core.engine.query(
+				"SELECT actor_type, actor_id, payload FROM work_events",
+			)
+		).rows[0];
 		expect(activity).toMatchObject({
 			actor_type: "external_agent",
 			actor_id: "juniper",
 		});
-		expect(
-			JSON.parse(activity!.payload as string).browserAgentSeat
-				.representedUserId,
-		).toBe("river");
+		expect(activity!.payload).toMatchObject({
+			browserAgentSeat: { representedUserId: "river" },
+		});
 		const actor = auditActor(context);
 		await emitAuditEvent(db, {
 			organizationId: "team",
@@ -210,16 +209,18 @@ describe("browser agent seats", () => {
 			resourceType: "output",
 			metadata: actor.actorMetadata,
 		});
-		const audit = sqlite
-			.prepare("SELECT actor_type, actor_id, metadata FROM audit_events")
-			.get();
+		const audit = (
+			await core.engine.query(
+				"SELECT actor_type, actor_id, metadata FROM audit_events",
+			)
+		).rows[0];
 		expect(audit).toMatchObject({
 			actor_type: "external_agent",
 			actor_id: "juniper",
 		});
-		expect(
-			JSON.parse(audit!.metadata as string).browserAgentSeat.representedUserId,
-		).toBe("river");
+		expect(audit!.metadata).toMatchObject({
+			browserAgentSeat: { representedUserId: "river" },
+		});
 		const event = await insertKernelRuntimeEvent(context, {
 			organizationId: "team",
 			conversationId: "home:seat",
@@ -244,7 +245,8 @@ describe("browser agent seats", () => {
 		const message = normalizeHomeMessage(event, new Map());
 		expect(message.metadata?.author).toEqual(event.payload?.author);
 		expect(
-			sqlite.prepare("SELECT origin FROM kernel_conversations").get(),
+			(await core.engine.query("SELECT origin FROM kernel_conversations"))
+				.rows[0],
 		).toMatchObject({ origin: "agent" });
 	});
 

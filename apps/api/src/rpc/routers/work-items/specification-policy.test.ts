@@ -1,6 +1,4 @@
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { migratedCoreFixture } from "../../../../test/core-postgres";
 import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import type { BaseContext } from "../../orpc";
@@ -15,11 +13,12 @@ import { addCommentProcedure } from "./lifecycle-marketing";
 
 const id = "11111111-1111-4111-8111-111111111111";
 async function fixture() {
-	const sqlite = createMigratedSqlite();
-	sqlite.exec(`INSERT INTO organizations(id,name,slug) VALUES('org','Org','org');
+	const core = await migratedCoreFixture();
+	await core.engine
+		.exec(`INSERT INTO organizations(id,name,slug) VALUES('org','Org','org');
 		INSERT INTO projects(id,org_id,key,name,metadata,created_at) VALUES('project','org','P','Project','{}','2026-10-19');
 		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES('m','org','subject','member','member@example.test','member','active');`);
-	const db = createDbClient(createD1Facade(sqlite));
+	const db = core.db;
 	const item = await createWorkItem(db, {
 		id,
 		orgId: "org",
@@ -35,13 +34,14 @@ async function fixture() {
 		user: { sub: "subject" },
 		headers: new Headers(),
 	} as BaseContext;
-	return { sqlite, db, item, context };
+	return { core, db, item, context };
 }
 
 describe("member specification policy", () => {
 	it("lets an owner clear an executor pin and return accepted Work to Clef", async () => {
-		const { context, sqlite } = await fixture();
-		sqlite.exec(`UPDATE work_items SET disposition='accepted', work_kind='coding',
+		const { context, core } = await fixture();
+		await core.engine
+			.exec(`UPDATE work_items SET disposition='accepted', work_kind='coding',
 			dispatch_state='ready', executor_type='external_agent', executor_id='t3',
 			metadata='{"onlyExecutor":true,"laneDispatch":{"executor":"t3","model":"example"}}';`);
 		const clear = () =>
@@ -54,7 +54,7 @@ describe("member specification policy", () => {
 				lastEventId: undefined,
 			});
 		await expect(clear()).rejects.toMatchObject({ code: "FORBIDDEN" });
-		sqlite.exec("UPDATE organization_members SET role='owner'");
+		await core.engine.exec("UPDATE organization_members SET role='owner'");
 		await expect(clear()).resolves.toMatchObject({
 			executorType: "external_agent",
 			executorId: "any-local",
@@ -66,8 +66,10 @@ describe("member specification policy", () => {
 	it.each(["owner", "admin"])(
 		"lets an %s assign and accept the same ownerless item",
 		async (role) => {
-			const { context, sqlite, db, item } = await fixture();
-			sqlite.prepare("UPDATE organization_members SET role=?").run(role);
+			const { context, core, db, item } = await fixture();
+			await core.engine.query("UPDATE organization_members SET role=$1", [
+				role,
+			]);
 			expect(item.accountableOwnerId).toBeNull();
 			await updateSpecificationProcedure["~orpc"].handler!({
 				context,
@@ -103,7 +105,8 @@ describe("member specification policy", () => {
 				disposition: "accepted",
 			});
 			expect(
-				sqlite.prepare("SELECT COUNT(*) AS count FROM work_items").get(),
+				(await core.engine.query("SELECT COUNT(*) AS count FROM work_items"))
+					.rows[0],
 			).toMatchObject({ count: 1 });
 		},
 	);
@@ -114,8 +117,8 @@ describe("member specification policy", () => {
 	] as [string, "user" | "tedi", string][])(
 		"refuses %s as accountable owner",
 		async (_name, type, ownerId) => {
-			const { context, sqlite, db, item } = await fixture();
-			sqlite.prepare("UPDATE organization_members SET role='owner'").run();
+			const { context, core, db, item } = await fixture();
+			await core.engine.query("UPDATE organization_members SET role='owner'");
 			await expect(
 				updateSpecificationProcedure["~orpc"].handler!({
 					context,
@@ -138,7 +141,7 @@ describe("member specification policy", () => {
 	);
 
 	it("records ordinary comments without entering specification authorization, and denies explicit delegation", async () => {
-		const { context, sqlite } = await fixture();
+		const { context, core } = await fixture();
 		const post = (input: {
 			id: string;
 			body: string;
@@ -162,12 +165,18 @@ describe("member specification policy", () => {
 			post({ id, body, requestDelegation: true }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(
-			sqlite.prepare("SELECT metadata FROM work_items WHERE id=?").get(id),
-		).toMatchObject({ metadata: "{}" });
+			(
+				await core.engine.query("SELECT metadata FROM work_items WHERE id=$1", [
+					id,
+				])
+			).rows[0],
+		).toMatchObject({ metadata: {} });
 		await expect(post({ id: "missing", body })).rejects.toMatchObject({
 			code: "NOT_FOUND",
 		});
-		sqlite.exec("UPDATE organization_members SET status='deactivated'");
+		await core.engine.exec(
+			"UPDATE organization_members SET status='deactivated'",
+		);
 		await expect(post({ id, body })).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
@@ -232,8 +241,8 @@ describe("member specification policy", () => {
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 	it("allows the assignee and explicit project contributor, but denies metadata spoofing and revoked grants", async () => {
-		const { context, sqlite, item } = await fixture();
-		sqlite.exec("DELETE FROM work_events");
+		const { context, core, item } = await fixture();
+		await core.engine.exec("DELETE FROM work_events");
 		await expect(
 			workItemSpecificationActor(
 				context,
@@ -248,21 +257,21 @@ describe("member specification policy", () => {
 				{ id, title: "x" },
 			),
 		).toMatchObject({ id: "member" });
-		sqlite.prepare("UPDATE projects SET metadata=?").run(
+		await core.engine.query("UPDATE projects SET metadata=$1", [
 			JSON.stringify({
 				workSpecificationContributors: { version: 1, userIds: ["member"] },
 			}),
-		);
+		]);
 		expect(
 			await workItemSpecificationActor(context, item, { id, title: "x" }),
 		).toMatchObject({ id: "member" });
-		sqlite.exec("UPDATE projects SET metadata='{}'");
+		await core.engine.exec("UPDATE projects SET metadata='{}'");
 		await expect(
 			workItemSpecificationActor(context, item, { id, title: "x" }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 	it("denies inactive, viewer and foreign-organization identities", async () => {
-		const { context, sqlite, item } = await fixture();
+		const { context, core, item } = await fixture();
 		await expect(
 			workItemSpecificationActor(
 				{ ...context, organizationId: "foreign" },
@@ -270,22 +279,24 @@ describe("member specification policy", () => {
 				{ id, title: "x" },
 			),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		sqlite.exec("UPDATE organization_members SET role='viewer'");
+		await core.engine.exec("UPDATE organization_members SET role='viewer'");
 		await expect(
 			workItemSpecificationActor(context, item, { id, title: "x" }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		sqlite.exec("UPDATE organization_members SET status='deactivated'");
+		await core.engine.exec(
+			"UPDATE organization_members SET status='deactivated'",
+		);
 		await expect(
 			workItemSpecificationActor(context, item, { id, title: "x" }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 	it("only lets active owners/admins install contributor grants", async () => {
-		const { context, sqlite } = await fixture();
+		const { context, core } = await fixture();
 		const grant = { version: 1, userIds: ["member"] };
 		await expect(
 			assertSpecificationContributorGrant(context, "org", undefined, grant),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		sqlite.exec("UPDATE organization_members SET role='owner'");
+		await core.engine.exec("UPDATE organization_members SET role='owner'");
 		await expect(
 			assertSpecificationContributorGrant(context, "org", undefined, grant),
 		).resolves.toBeUndefined();

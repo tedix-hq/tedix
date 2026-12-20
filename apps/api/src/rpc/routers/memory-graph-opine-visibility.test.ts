@@ -1,3 +1,7 @@
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../../test/core-postgres";
 /**
  * `memoryGraph.opine` hydration eligibility.
  *
@@ -10,20 +14,14 @@
  * the stored opinion metadata. The search layer is deliberately mocked to
  * return MORE than the caller may see, proving the gate holds on its own.
  */
-
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
 import { tedis } from "@tedix/db/schema/tedis";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import {
 	beforeAll,
 	beforeEach,
 	describe,
 	expect,
 	it,
-	onTestFinished,
 	vi,
 } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
@@ -148,11 +146,10 @@ beforeEach(() => {
 
 describe("memoryGraph.opine visibility", () => {
 	it("rejects a foreign or missing explicit tedi before searching or writing", async () => {
-		const sqlite = new DatabaseSync(":memory:");
-		onTestFinished(() => sqlite.close());
-		sqlite.exec("PRAGMA foreign_keys = OFF");
-		sqlite.exec(schemaDdl(tedis));
-		const db = createDbClient(createD1Facade(sqlite));
+		const core = await migratedCoreFixture();
+		await seedCoreOrganizations(core.db, "other-org");
+
+		const db = core.db;
 		await db.insert(tedis).values({
 			id: "foreign-tedi",
 			organizationId: "other-org",

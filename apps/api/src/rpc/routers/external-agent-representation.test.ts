@@ -1,12 +1,13 @@
-import { DatabaseSync } from "node:sqlite";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../../test/core-postgres";
 import { createRouterClient } from "@orpc/server";
-import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
 import { apiKeys } from "@tedix/db/schema/api-keys";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import * as agentTables from "@tedix/db/schema/external-agent-identity";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { tableDdl } from "@tedix/db/test/schema-ddl";
 import { createExternalAgentPrincipal } from "@tedix/db/queries/external-agent-identity/principals";
 import { resolveCanonicalWorkParties } from "@tedix/db/queries/external-agent-identity/canonical-party";
 import { recordExternalAgentReviewEvidence } from "@tedix/db/queries/external-agent-identity/review-evidence";
@@ -23,20 +24,15 @@ const author = {
 	createdById: "fixture-admin",
 	createdAt: NOW,
 };
-let sqlite: DatabaseSync;
+let core: Awaited<ReturnType<typeof migratedCoreFixture>>;
 let db: ReturnType<typeof createDbClient>;
 
-beforeEach(() => {
-	sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		[apiKeys, organizationMembers, ...Object.values(agentTables)]
-			.flatMap(tableDdl)
-			.join(";"),
-	);
-	db = createDbClient(createD1Facade(sqlite));
+beforeEach(async () => {
+	core = await migratedCoreFixture();
+	await seedCoreOrganizations(core.db, ORG, OTHER);
+
+	db = core.db;
 });
-afterEach(() => sqlite.close());
 
 async function seedHuman(
 	overrides: Partial<typeof organizationMembers.$inferInsert> = {},
@@ -149,9 +145,11 @@ describe("represented external-agent principal", () => {
 		expect(actor.metadata.representedUserId).toBe(HUMAN);
 		expect((await client().createPrincipal(input())).id).toBe(actor.id);
 		expect(
-			sqlite
-				.prepare("SELECT count(*) AS total FROM organization_members")
-				.get(),
+			(
+				await core.engine.query(
+					"SELECT count(*) AS total FROM organization_members",
+				)
+			).rows[0],
 		).toMatchObject({ total: 1 });
 	});
 	it.each([
@@ -168,9 +166,11 @@ describe("represented external-agent principal", () => {
 				client().createPrincipal(input(1, target)),
 			).rejects.toMatchObject({ code: "CONFLICT" });
 			expect(
-				sqlite
-					.prepare("SELECT count(*) AS total FROM external_agent_principals")
-					.get(),
+				(
+					await core.engine.query(
+						"SELECT count(*) AS total FROM external_agent_principals",
+					)
+				).rows[0],
 			).toMatchObject({ total: 0 });
 		},
 	);
@@ -193,7 +193,9 @@ describe("represented external-agent principal", () => {
 			...author,
 			createdById: HUMAN,
 		});
-		sqlite.exec("UPDATE external_agent_principals SET status='retired'");
+		await core.engine.exec(
+			"UPDATE external_agent_principals SET status='retired'",
+		);
 		const parties = [represented, owner].map(({ id }) => ({
 			type: "external_agent" as const,
 			id,
@@ -338,7 +340,21 @@ describe("represented external-agent principal", () => {
 		await seedHuman();
 		const actor = await legacyApiKeyPrincipal();
 		await seedLegacyKey(OTHER);
-		await seedSession(actor.id, { organizationId: OTHER });
+		await expect(
+			seedSession(actor.id, { organizationId: OTHER }),
+		).rejects.toMatchObject({
+			cause: { constraint: "fk_external_agent_session_principal_org" },
+		});
+		const foreignAgent = await createExternalAgentPrincipal(db, {
+			id: crypto.randomUUID(),
+			...input(2),
+			organizationId: OTHER,
+			credentialBindingType: "api_key",
+			credentialBindingId: "fixture-foreign-key",
+			metadata: {},
+			...author,
+		});
+		await seedSession(foreignAgent.id, { organizationId: OTHER });
 		const [row] = await client().listPrincipals({ organizationId: ORG });
 		expect(row).toMatchObject({
 			id: actor.id,

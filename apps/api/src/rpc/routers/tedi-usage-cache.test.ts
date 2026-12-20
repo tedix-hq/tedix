@@ -1,5 +1,5 @@
+import { migratedCoreFixture } from "../../../test/core-postgres";
 import { readFileSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import {
 	afterEach,
@@ -12,10 +12,7 @@ import {
 import { createDbClient } from "@tedix/db/client";
 import { tediCallCosts } from "@tedix/db/schema/tedi-usage";
 import { tedis } from "@tedix/db/schema/tedis";
-import { providerExecutionAttempts } from "@tedix/db/schema/provider-executions";
 import { organizations } from "@tedix/db/schema/organizations";
-import { createD1Facade } from "../../../../../packages/db/src/test/d1-facade";
-import { schemaDdl } from "../../../../../packages/db/src/test/schema-ddl";
 import type { BaseContext } from "../orpc";
 import { tediUsageContractRouter } from "./tedi-usage";
 
@@ -34,13 +31,9 @@ function migration(name: string) {
 }
 
 async function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(migration("20261007112224_provider_cost_evidence"));
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		schemaDdl(organizations, tedis, tediCallCosts, providerExecutionAttempts),
-	);
-	const db = createDbClient(createD1Facade(sqlite));
+	const core = await migratedCoreFixture();
+
+	const db = core.db;
 	await db
 		.insert(organizations)
 		.values({ id: ORG, name: "Cache Org", slug: "cache-org" });

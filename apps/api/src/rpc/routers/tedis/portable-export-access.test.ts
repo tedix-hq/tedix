@@ -1,14 +1,8 @@
-import { DatabaseSync } from "node:sqlite";
-import { createDbClient } from "@tedix/db/client";
-import { apps } from "@tedix/db/schema/apps";
 import {
-	policyPacks,
-	runtimeProfiles,
-	workspaceTemplateSets,
-} from "@tedix/db/schema/control-plane";
-import { tedis } from "@tedix/db/schema/tedis";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../../../test/core-postgres";
+import { apps } from "@tedix/db/schema/apps";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../../orpc";
 import { issuePortableGitReadAccess } from "./portable-export-access";
@@ -23,15 +17,14 @@ const organizationId = "11111111-1111-4111-8111-111111111111";
 const accountId = "a".repeat(32);
 const remote = `https://${accountId}.artifacts.cloudflare.net/git/example-installation/${tediId}.git`;
 
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		schemaDdl(tedis, apps, runtimeProfiles, policyPacks, workspaceTemplateSets),
+async function fixture() {
+	const core = await migratedCoreFixture();
+	await seedCoreOrganizations(core.db, organizationId);
+
+	await core.engine.query(
+		"INSERT INTO tedis(id,organization_id,name,slug) VALUES ($1,$2,$3,$4)",
+		[tediId, organizationId, "Tedi A", "tedi-a"],
 	);
-	sqlite
-		.prepare("INSERT INTO tedis(id,organization_id,name,slug) VALUES (?,?,?,?)")
-		.run(tediId, organizationId, "Tedi A", "tedi-a");
 	const createToken = vi.fn(async () => ({
 		plaintext: "private-token?expires=ignored",
 	}));
@@ -40,7 +33,7 @@ function fixture() {
 	const context = {
 		authType: "user",
 		organizationId,
-		db: createDbClient(createD1Facade(sqlite)),
+		db: core.db,
 		env: {
 			ARTIFACTS: { get },
 			CF_ACCOUNT_ID: accountId,
@@ -48,135 +41,111 @@ function fixture() {
 			SECRETS_MASTER_KEY: "test-master-key",
 		},
 	} as unknown as BaseContext;
-	return { sqlite, context, get, createToken, info };
+	return { core, context, get, createToken, info };
 }
 
 describe("portable Git read access", () => {
 	it("mints only a read token after organization ownership is checked", async () => {
-		const { sqlite, context, get, createToken } = fixture();
-		try {
-			const access = await issuePortableGitReadAccess(context, tediId);
-			expect(access).toMatchObject({
-				repoFound: true,
-				remote,
-				token: "private-token",
-				snapshot: {
-					url: `https://api.tedix.dev/portable/tedis/${tediId}/snapshot`,
-				},
-			});
-			expect(get).toHaveBeenCalledWith(tediId);
-			expect(createToken).toHaveBeenCalledWith("read", 3_600);
-		} finally {
-			sqlite.close();
-		}
+		const { context, get, createToken } = await fixture();
+		const access = await issuePortableGitReadAccess(context, tediId);
+		expect(access).toMatchObject({
+			repoFound: true,
+			remote,
+			token: "private-token",
+			snapshot: {
+				url: `https://api.tedix.dev/portable/tedis/${tediId}/snapshot`,
+			},
+		});
+		expect(get).toHaveBeenCalledWith(tediId);
+		expect(createToken).toHaveBeenCalledWith("read", 3_600);
 	});
 
 	it("exports binding shapes without source control-plane IDs", async () => {
-		const { sqlite, context } = fixture();
-		try {
-			sqlite
-				.prepare(
-					"INSERT INTO runtime_profiles(id,organization_id,name,slug,config,scope,version,published_at) VALUES (?,?,?,?,?,?,?,'2026-01-01T00:00:00.000Z')",
-				)
-				.run(
-					"profile-a",
-					organizationId,
-					"Default",
-					"default",
-					"{}",
-					"organization",
-					3,
-				);
-			sqlite
-				.prepare("UPDATE tedis SET runtime_profile_id=? WHERE id=?")
-				.run("profile-a", tediId);
-			const access = await issuePortableGitReadAccess(context, tediId);
-			expect(access.bindings.runtimeProfile).toEqual({
-				scope: "organization",
-				slug: "default",
-				version: 3,
-			});
-			expect(JSON.stringify(access)).not.toContain("profile-a");
-			expect(JSON.stringify(access.bindings)).not.toContain(organizationId);
-		} finally {
-			sqlite.close();
-		}
+		const { core, context } = await fixture();
+		await core.engine.query(
+			"INSERT INTO runtime_profiles(id,organization_id,name,slug,config,scope,version,published_at) VALUES ($1,$2,$3,$4,$5,$6,$7,'2026-01-01T00:00:00.000Z')",
+			[
+				"profile-a",
+				organizationId,
+				"Default",
+				"default",
+				"{}",
+				"organization",
+				3,
+			],
+		);
+		await core.engine.query(
+			"UPDATE tedis SET runtime_profile_id=$1 WHERE id=$2",
+			["profile-a", tediId],
+		);
+		const access = await issuePortableGitReadAccess(context, tediId);
+		expect(access.bindings.runtimeProfile).toEqual({
+			scope: "organization",
+			slug: "default",
+			version: 3,
+		});
+		expect(JSON.stringify(access)).not.toContain("profile-a");
+		expect(JSON.stringify(access.bindings)).not.toContain(organizationId);
 	});
 
 	it("reports an unavailable app permission check instead of a 500", async () => {
-		const { sqlite, context, get } = fixture();
-		sqlite
-			.prepare("UPDATE tedis SET descope_user_id=? WHERE id=?")
-			.run("descope-tedi-a", tediId);
-		sqlite
-			.prepare(
-				"INSERT INTO apps(id,organization_id,name,slug) VALUES (?,?,?,?)",
-			)
-			.run("app-a", organizationId, "App A", "app-a");
+		const { core, context, get } = await fixture();
+		await core.engine.query("UPDATE tedis SET descope_user_id=$1 WHERE id=$2", [
+			"descope-tedi-a",
+			tediId,
+		]);
+		await core.engine.query(
+			"INSERT INTO apps(id,organization_id,name,slug) VALUES ($1,$2,$3,$4)",
+			["app-a", organizationId, "App A", "app-a"],
+		);
 		fgaCheck.mockRejectedValueOnce(new Error("fga down"));
-		try {
-			await expect(
-				issuePortableGitReadAccess(context, tediId),
-			).rejects.toMatchObject({
-				code: "SERVICE_UNAVAILABLE",
-				message: "App bindings could not be verified for export",
-			});
-			expect(get).not.toHaveBeenCalled();
-		} finally {
-			sqlite.close();
-		}
+		await expect(
+			issuePortableGitReadAccess(context, tediId),
+		).rejects.toMatchObject({
+			code: "SERVICE_UNAVAILABLE",
+			message: "App bindings could not be verified for export",
+		});
+		expect(get).not.toHaveBeenCalled();
 	});
 
 	it("does not touch Artifacts for another organization", async () => {
-		const { sqlite, context, get } = fixture();
-		try {
-			await expect(
-				issuePortableGitReadAccess(
-					{
-						...context,
-						organizationId: "bff1a566-832b-4486-9f5d-87ced3fcabe0",
-					},
-					tediId,
-				),
-			).rejects.toMatchObject({ code: "NOT_FOUND" });
-			expect(get).not.toHaveBeenCalled();
-		} finally {
-			sqlite.close();
-		}
+		const { core, context, get } = await fixture();
+		await expect(
+			issuePortableGitReadAccess(
+				{
+					...context,
+					organizationId: "bff1a566-832b-4486-9f5d-87ced3fcabe0",
+				},
+				tediId,
+			),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		expect(get).not.toHaveBeenCalled();
 	});
 
 	it("does not mint a token for a tedi principal", async () => {
-		const { sqlite, context, get } = fixture();
-		try {
-			await expect(
-				issuePortableGitReadAccess({ ...context, authType: "tedi" }, tediId),
-			).rejects.toMatchObject({ code: "FORBIDDEN" });
-			expect(get).not.toHaveBeenCalled();
-		} finally {
-			sqlite.close();
-		}
+		const { core, context, get } = await fixture();
+		await expect(
+			issuePortableGitReadAccess({ ...context, authType: "tedi" }, tediId),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(get).not.toHaveBeenCalled();
 	});
 
 	it("reports an uninitialized repo without inventing history", async () => {
-		const { sqlite, context, get } = fixture();
+		const { core, context, get } = await fixture();
 		get.mockRejectedValueOnce(
 			Object.assign(new Error("missing"), { code: "NOT_FOUND" }),
 		);
-		try {
-			await expect(
-				issuePortableGitReadAccess(context, tediId),
-			).resolves.toMatchObject({
-				repoFound: false,
-				identity: { name: "Tedi A", slug: "tedi-a" },
-				bindings: {
-					runtimeProfile: null,
-					policyPack: null,
-					workspaceTemplateSet: null,
-					apps: [],
-				},
-			});
-		} finally {
-			sqlite.close();
-		}
+		await expect(
+			issuePortableGitReadAccess(context, tediId),
+		).resolves.toMatchObject({
+			repoFound: false,
+			identity: { name: "Tedi A", slug: "tedi-a" },
+			bindings: {
+				runtimeProfile: null,
+				policyPack: null,
+				workspaceTemplateSet: null,
+				apps: [],
+			},
+		});
 	});
 });

@@ -1,21 +1,14 @@
-import { DatabaseSync } from "node:sqlite";
-import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
-import { createDbClient } from "@tedix/db/client";
-import { apps } from "@tedix/db/schema/apps";
 import {
-	skillEntries,
-	skillRuns,
-	skillWorkflowSources,
-} from "@tedix/db/schema/cognitive";
-import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
-import { connectionInstances } from "@tedix/db/schema/connection-instances";
-import { connectionProviders } from "@tedix/db/schema/connection-providers";
-import { organizations } from "@tedix/db/schema/organizations";
+	migratedCoreFixture,
+	seedCoreOrganizations,
+	seedCoreTedi,
+} from "../../../test/core-postgres";
+import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
+import { apps } from "@tedix/db/schema/apps";
+import { skillEntries } from "@tedix/db/schema/cognitive";
 import { createPinnedSkillRun } from "@tedix/db/queries/skill-runs/create";
 import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import { resolveSkillMcpNamespaceSlugs } from "@tedix/db/queries/cognitive/skill-mcp-runtime-bindings";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { createRouterClient } from "@orpc/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
@@ -238,10 +231,11 @@ describe("MCP governance router — agent transport policy", () => {
 
 describe("scheduled manifest authorization through gateway identities", () => {
 	async function fixture() {
-		const sqlite = new DatabaseSync(":memory:");
-		sqlite.exec("PRAGMA foreign_keys = OFF");
-		sqlite.exec(schemaDdl(apps, skillEntries, skillRuns, skillWorkflowSources));
-		const db = createDbClient(createD1Facade(sqlite, { maxBoundParams: 100 }));
+		const core = await migratedCoreFixture();
+
+		const db = core.db;
+		await seedCoreOrganizations(db, ORG_ID, "platform-org");
+		await seedCoreTedi(db, ORG_ID, TEDI_ID);
 		await db.insert(apps).values([
 			{
 				id: "platform",
@@ -300,7 +294,7 @@ capabilities:
 			createdBy: "schedule",
 			runtimeEnvironment: "production",
 		});
-		sqlite.exec(
+		await core.engine.exec(
 			"UPDATE skill_runs SET status = 'running', error = NULL WHERE id = 'scheduled-run'",
 		);
 		const context = { ...createContext(), db } as BaseContext;
@@ -312,13 +306,13 @@ capabilities:
 			tediId: TEDI_ID,
 			executionEpoch: 0,
 		};
-		return { sqlite, db, client, call, manifest };
+		return { core, db, client, call, manifest };
 	}
 
 	it("fails closed when the OS platform app cannot be resolved", async () => {
-		const { sqlite, client, call } = await fixture();
+		const { core, client, call } = await fixture();
 		try {
-			sqlite.exec("DELETE FROM apps WHERE id = 'platform'");
+			await core.engine.exec("DELETE FROM apps WHERE id = 'platform'");
 			await expect(
 				client.resolveSkillManifestAuthorization({
 					...call,
@@ -328,12 +322,11 @@ capabilities:
 				}),
 			).resolves.toEqual({ approved: false });
 		} finally {
-			sqlite.close();
 		}
 	});
 
 	it("persists the scheduled snapshot and resolves OS to the platform source app", async () => {
-		const { sqlite, db, manifest } = await fixture();
+		const { core, db, manifest } = await fixture();
 		try {
 			expect(manifest.schedule).toMatchObject({
 				cron: "30 6 * * *",
@@ -360,7 +353,6 @@ capabilities:
 				},
 			});
 		} finally {
-			sqlite.close();
 		}
 	});
 
@@ -383,7 +375,7 @@ capabilities:
 	])(
 		"approves declared scheduled call $method through $namespace",
 		async (target) => {
-			const { sqlite, client, call } = await fixture();
+			const { core, client, call } = await fixture();
 			try {
 				await expect(
 					client.resolveSkillManifestAuthorization({ ...call, ...target }),
@@ -393,7 +385,6 @@ capabilities:
 					revision: 14,
 				});
 			} finally {
-				sqlite.close();
 			}
 		},
 	);
@@ -430,204 +421,174 @@ capabilities:
 			sourceAppSlug: "impostor",
 		},
 	])("refuses undeclared or mismatched scheduled call %j", async (target) => {
-		const { sqlite, client, call } = await fixture();
+		const { core, client, call } = await fixture();
 		try {
 			await expect(
 				client.resolveSkillManifestAuthorization({ ...call, ...target }),
 			).resolves.toEqual({ approved: false });
 		} finally {
-			sqlite.close();
 		}
 	});
 });
 
 describe("sensitive-data latch through the gateway", () => {
-	function fixture() {
-		const sqlite = new DatabaseSync(":memory:");
-		sqlite.exec("PRAGMA foreign_keys = OFF");
-		sqlite.exec(
-			schemaDdl(
-				organizations,
-				skillRuns,
-				kernelRuntimeRuns,
-				connectionProviders,
-				connectionInstances,
-			),
+	async function fixture() {
+		const core = await migratedCoreFixture();
+
+		await core.engine.query(
+			"INSERT INTO organizations (id, name, slug, metadata) VALUES ($1, 'Fixture', 'fixture', '{}')",
+			[ORG_ID],
 		);
-		sqlite
-			.prepare(
-				"INSERT INTO organizations (id, name, slug, metadata) VALUES (?, 'Fixture', 'fixture', '{}')",
-			)
-			.run(ORG_ID);
-		sqlite
-			.prepare(
-				"INSERT INTO skill_runs (id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment, status) VALUES ('run-1', ?, 'skill-1', ?, 'wf-1', 'production', 'running')",
-			)
-			.run(ORG_ID, TEDI_ID);
-		sqlite
-			.prepare(
-				"INSERT INTO connection_providers (id, default_data_sensitivity, name, description, icon, category, type, recommended_scope, supported_scopes, required_scopes) VALUES ('crm', 'confidential', 'CRM', 'CRM', 'crm', 'business', 'api_key', 'tenant', '[]', '[]')",
-			)
-			.run();
-		const db = createDbClient(createD1Facade(sqlite, { maxBoundParams: 100 }));
+		await seedCoreTedi(core.db, ORG_ID, TEDI_ID);
+		await core.db.insert(skillEntries).values({
+			id: "skill-1",
+			organizationId: ORG_ID,
+			title: "Sensitive data fixture",
+			content: "# Fixture",
+		});
+		await core.engine.query(
+			"INSERT INTO skill_runs (id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment, status) VALUES ('run-1', $1, 'skill-1', $2, 'wf-1', 'production', 'running')",
+			[ORG_ID, TEDI_ID],
+		);
+		await core.engine.query(
+			"INSERT INTO connection_providers (id, default_data_sensitivity, name, description, icon, category, type, recommended_scope, supported_scopes, required_scopes) VALUES ('crm', 'confidential', 'CRM', 'CRM', 'crm', 'business', 'api_key', 'tenant', '[]', '[]')",
+		);
+		const db = core.db;
 		const context = { ...createContext(), db } as BaseContext;
 		const client = createRouterClient(mcpGovernanceContractRouter, { context });
 		// A continuation or approval replay reaches the API as a new request.
 		const later = createRouterClient(mcpGovernanceContractRouter, {
 			context: { ...createContext(), db } as BaseContext,
 		});
-		return { sqlite, client, later };
+		return { core, client, later };
 	}
 	const runRef = { kind: "skill_run" as const, id: "run-1" };
 
 	it("reads warn mode from organization metadata and defaults to block", async () => {
-		const { sqlite, client } = fixture();
-		try {
-			await expect(
-				client.resolveSecretEgressPolicy({ organizationId: ORG_ID }),
-			).resolves.toEqual({ mode: "block" });
-			sqlite
-				.prepare("UPDATE organizations SET metadata = ? WHERE id = ?")
-				.run(JSON.stringify({ secretEgressMode: "warn" }), ORG_ID);
-			await expect(
-				client.resolveSecretEgressPolicy({ organizationId: ORG_ID }),
-			).resolves.toEqual({ mode: "warn" });
-		} finally {
-			sqlite.close();
-		}
+		const { core, client } = await fixture();
+		await expect(
+			client.resolveSecretEgressPolicy({ organizationId: ORG_ID }),
+		).resolves.toEqual({ mode: "block" });
+		await core.engine.query(
+			"UPDATE organizations SET metadata = $1 WHERE id = $2",
+			[JSON.stringify({ secretEgressMode: "warn" }), ORG_ID],
+		);
+		await expect(
+			client.resolveSecretEgressPolicy({ organizationId: ORG_ID }),
+		).resolves.toEqual({ mode: "warn" });
 	});
 
 	it("reads personal-data redaction from organization metadata, defaulting off", async () => {
-		const { sqlite, client } = fixture();
-		try {
-			await expect(
-				client.resolvePersonalDataRedaction({ organizationId: ORG_ID }),
-			).resolves.toEqual({ enabled: false });
-			sqlite
-				.prepare("UPDATE organizations SET metadata = ? WHERE id = ?")
-				.run(
-					JSON.stringify({ personalDataRedaction: { enabled: true } }),
-					ORG_ID,
-				);
-			await expect(
-				client.resolvePersonalDataRedaction({ organizationId: ORG_ID }),
-			).resolves.toEqual({ enabled: true });
-			await expect(
-				client.resolvePersonalDataRedaction({
-					organizationId: "00000000-0000-4000-8000-00000000dead",
-				}),
-			).rejects.toMatchObject({ code: "FORBIDDEN" });
-		} finally {
-			sqlite.close();
-		}
+		const { core, client } = await fixture();
+		await expect(
+			client.resolvePersonalDataRedaction({ organizationId: ORG_ID }),
+		).resolves.toEqual({ enabled: false });
+		await core.engine.query(
+			"UPDATE organizations SET metadata = $1 WHERE id = $2",
+			[JSON.stringify({ personalDataRedaction: { enabled: true } }), ORG_ID],
+		);
+		await expect(
+			client.resolvePersonalDataRedaction({ organizationId: ORG_ID }),
+		).resolves.toEqual({ enabled: true });
+		await expect(
+			client.resolvePersonalDataRedaction({
+				organizationId: "00000000-0000-4000-8000-00000000dead",
+			}),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 
 	it("latches on a declared sensitive read and keeps the latch for later requests", async () => {
-		const { sqlite, client, later } = fixture();
-		try {
-			await expect(
-				client.resolveRunSensitiveDataLatch({ organizationId: ORG_ID, runRef }),
-			).resolves.toEqual({
-				known: true,
-				active: true,
-				exactFetchApprovalEnabled: false,
-				latch: null,
-			});
-			const latched = await client.latchRunSensitiveData({
-				organizationId: ORG_ID,
+		const { core, client, later } = await fixture();
+		await expect(
+			client.resolveRunSensitiveDataLatch({ organizationId: ORG_ID, runRef }),
+		).resolves.toEqual({
+			known: true,
+			active: true,
+			exactFetchApprovalEnabled: false,
+			latch: null,
+		});
+		const latched = await client.latchRunSensitiveData({
+			organizationId: ORG_ID,
+			runRef,
+			source: {
+				appSlug: "hr",
+				toolId: "list_salaries",
+				connectionProviderId: null,
+				toolDeclaredSensitive: true,
+			},
+		});
+		expect(latched.latch).toMatchObject({
+			source: { toolId: "list_salaries", reason: "tool_declared_sensitive" },
+		});
+		await expect(
+			later.resolveRunSensitiveDataLatch({ organizationId: ORG_ID, runRef }),
+		).resolves.toMatchObject({
+			known: true,
+			latch: { source: { toolId: "list_salaries" } },
+		});
+		await expect(
+			later.resolveRunSensitiveDataLatch({
+				organizationId: "00000000-0000-4000-8000-00000000dead",
 				runRef,
-				source: {
-					appSlug: "hr",
-					toolId: "list_salaries",
-					connectionProviderId: null,
-					toolDeclaredSensitive: true,
-				},
-			});
-			expect(latched.latch).toMatchObject({
-				source: { toolId: "list_salaries", reason: "tool_declared_sensitive" },
-			});
-			await expect(
-				later.resolveRunSensitiveDataLatch({ organizationId: ORG_ID, runRef }),
-			).resolves.toMatchObject({
-				known: true,
-				latch: { source: { toolId: "list_salaries" } },
-			});
-			await expect(
-				later.resolveRunSensitiveDataLatch({
-					organizationId: "00000000-0000-4000-8000-00000000dead",
-					runRef,
-				}),
-			).rejects.toMatchObject({ code: "FORBIDDEN" });
-		} finally {
-			sqlite.close();
-		}
+			}),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 
 	it("tells the gateway whether a connection is restricted, inside its own organization only", async () => {
-		const { sqlite, client } = fixture();
-		try {
-			await expect(
-				client.resolveConnectionSensitivity({
-					organizationId: ORG_ID,
-					connectionProviderId: "crm",
-				}),
-			).resolves.toEqual({ restricted: false });
-			sqlite
-				.prepare(
-					"INSERT INTO connection_instances (id, owner_user_id, organization_id, provider_id, label, data_sensitivity, token_ids, created_at, updated_at) VALUES ('inst-1', 'user-1', ?, 'crm', 'main', 'restricted', '[]', 'now', 'now')",
-				)
-				.run(ORG_ID);
-			await expect(
-				client.resolveConnectionSensitivity({
-					organizationId: ORG_ID,
-					connectionProviderId: "crm",
-				}),
-			).resolves.toEqual({ restricted: true });
-			await expect(
-				client.resolveConnectionSensitivity({
-					organizationId: "00000000-0000-4000-8000-00000000dead",
-					connectionProviderId: "crm",
-				}),
-			).rejects.toMatchObject({ code: "FORBIDDEN" });
-		} finally {
-			sqlite.close();
-		}
+		const { core, client } = await fixture();
+		await expect(
+			client.resolveConnectionSensitivity({
+				organizationId: ORG_ID,
+				connectionProviderId: "crm",
+			}),
+		).resolves.toEqual({ restricted: false });
+		await core.engine.query(
+			"INSERT INTO connection_instances (id, owner_user_id, organization_id, provider_id, label, data_sensitivity, token_ids, created_at, updated_at) VALUES ('inst-1', 'user-1', $1, 'crm', 'main', 'restricted', '[]', 'now', 'now')",
+			[ORG_ID],
+		);
+		await expect(
+			client.resolveConnectionSensitivity({
+				organizationId: ORG_ID,
+				connectionProviderId: "crm",
+			}),
+		).resolves.toEqual({ restricted: true });
+		await expect(
+			client.resolveConnectionSensitivity({
+				organizationId: "00000000-0000-4000-8000-00000000dead",
+				connectionProviderId: "crm",
+			}),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 
 	it("leaves an ordinary connected read alone until the connection is restricted", async () => {
-		const { sqlite, client } = fixture();
-		try {
-			const source = {
-				appSlug: "crm",
-				toolId: "list_contacts",
-				connectionProviderId: "crm",
-				toolDeclaredSensitive: false,
-			};
-			await expect(
-				client.latchRunSensitiveData({
-					organizationId: ORG_ID,
-					runRef,
-					source,
-				}),
-			).resolves.toEqual({ known: true, active: true, latch: null });
-			sqlite
-				.prepare(
-					"INSERT INTO connection_instances (id, owner_user_id, organization_id, provider_id, label, data_sensitivity, token_ids, created_at, updated_at) VALUES ('inst-1', 'user-1', ?, 'crm', 'main', 'restricted', '[]', 'now', 'now')",
-				)
-				.run(ORG_ID);
-			await expect(
-				client.latchRunSensitiveData({
-					organizationId: ORG_ID,
-					runRef,
-					source,
-				}),
-			).resolves.toMatchObject({
-				latch: {
-					source: { toolId: "list_contacts", reason: "connection_restricted" },
-				},
-			});
-		} finally {
-			sqlite.close();
-		}
+		const { core, client } = await fixture();
+		const source = {
+			appSlug: "crm",
+			toolId: "list_contacts",
+			connectionProviderId: "crm",
+			toolDeclaredSensitive: false,
+		};
+		await expect(
+			client.latchRunSensitiveData({
+				organizationId: ORG_ID,
+				runRef,
+				source,
+			}),
+		).resolves.toEqual({ known: true, active: true, latch: null });
+		await core.engine.query(
+			"INSERT INTO connection_instances (id, owner_user_id, organization_id, provider_id, label, data_sensitivity, token_ids, created_at, updated_at) VALUES ('inst-1', 'user-1', $1, 'crm', 'main', 'restricted', '[]', 'now', 'now')",
+			[ORG_ID],
+		);
+		await expect(
+			client.latchRunSensitiveData({
+				organizationId: ORG_ID,
+				runRef,
+				source,
+			}),
+		).resolves.toMatchObject({
+			latch: {
+				source: { toolId: "list_contacts", reason: "connection_restricted" },
+			},
+		});
 	});
 });

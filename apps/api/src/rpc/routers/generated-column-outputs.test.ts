@@ -1,4 +1,10 @@
-import type { DatabaseSync } from "node:sqlite";
+import { createD1Facade } from "@tedix/db/test/d1-facade";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+	seedCoreTedi,
+} from "../../../test/core-postgres";
 import { CfWorkerJsonSchemaValidator } from "@modelcontextprotocol/client/validators/cf-worker";
 import { createRouterClient } from "@orpc/server";
 import { resolveContractEndpoint } from "@tedix/api-contract/utils/contract-routers";
@@ -14,9 +20,7 @@ import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
 import { tediApprovalRequests } from "@tedix/db/schema/approvals";
 import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
 import { workInteractions } from "@tedix/db/schema/work-interactions";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
-import { beforeEach, expect, it } from "vite-plus/test";
+import { beforeEach, expect, it, onTestFinished } from "vite-plus/test";
 import { userContext } from "../test-context";
 import { normalizeHomeRunRecord } from "./kernel/run-store-normalization";
 import { tediApprovalsContractRouter } from "./tedi-approvals";
@@ -32,15 +36,36 @@ const generatedApproval = {
 };
 const generatedRun = { workItemId: ID, targetTediId: "example-tedi" };
 const generatedInteraction = { source: "example" };
-let sqlite: DatabaseSync;
+let sqlite: Awaited<ReturnType<typeof migratedCoreFixture>>;
 let db: ReturnType<typeof createDbClient>;
 
+async function seedRuntimeRun(db: ReturnType<typeof createDbClient>) {
+	await db.insert(kernelRuntimeRuns).values({
+		id: ID,
+		organizationId: ORG,
+		conversationId: "example-conversation",
+		status: "requires_approval",
+		metadata: {
+			workItemId: ID,
+			homeDelegation: { workOrder: { targetTediId: "example-tedi" } },
+		},
+		createdAt: NOW,
+		updatedAt: NOW,
+	});
+}
+
 beforeEach(async () => {
-	sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite.exec(
+	sqlite = await migratedCoreFixture();
+	await seedCoreOrganizations(sqlite.db, ORG);
+	await seedCoreTedi(sqlite.db, ORG, "example-tedi");
+	await sqlite.engine.query(
+		"INSERT INTO projects(id, org_id, key, name, created_at) VALUES ('00000000-0000-4000-8000-000000000003', $1, 'FIXTURE', 'Fixture', '2026-01-01')",
+		[ORG],
+	);
+	await sqlite.engine.exec(
 		`INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES('example-member','${ORG}','example-user','example-user','user@example.test','member','active')`,
 	);
-	db = createDbClient(createD1Facade(sqlite));
+	db = sqlite.db;
 	await db.insert(tediApprovalRequests).values({
 		id: ID,
 		orgId: ORG,
@@ -55,18 +80,7 @@ beforeEach(async () => {
 		createdAt: NOW,
 		expiresAt: "2099-01-01T00:00:00.000Z",
 	});
-	await db.insert(kernelRuntimeRuns).values({
-		id: ID,
-		organizationId: ORG,
-		conversationId: "example-conversation",
-		status: "requires_approval",
-		metadata: {
-			workItemId: ID,
-			homeDelegation: { workOrder: { targetTediId: "example-tedi" } },
-		},
-		createdAt: NOW,
-		updatedAt: NOW,
-	});
+	await seedRuntimeRun(db);
 	await db.insert(workInteractions).values({
 		id: ID,
 		orgId: ORG,
@@ -106,11 +120,11 @@ it.each(["getById", "list"])(
 	"tediApprovals/%s excludes generated columns",
 	async (proc) => {
 		expect(
-			sqlite
-				.prepare(
+			(
+				await sqlite.engine.query(
 					"SELECT execution_status, execution_dismissed_at, consumed_at FROM tedi_approval_requests",
 				)
-				.get(),
+			).rows[0],
 		).toEqual({
 			execution_status: "executed",
 			execution_dismissed_at: NOW,
@@ -143,23 +157,48 @@ it.each(["getById", "list"])(
 	},
 );
 
-it.each(["readRun", "readRunSet", "listPendingHomeDelegations"])(
-	"kernelRuntime/%s excludes generated columns",
-	async (proc) => {
-		expect(
-			sqlite
-				.prepare("SELECT work_item_id, target_tedi_id FROM kernel_runtime_runs")
-				.get(),
-		).toEqual({ work_item_id: ID, target_tedi_id: "example-tedi" });
+it.each(
+	["readRun", "readRunSet", "listPendingHomeDelegations"].flatMap((proc) =>
+		["D1", "Postgres"].map((store) => ({ proc, store })),
+	),
+)(
+	"kernelRuntime/$proc excludes generated columns ($store)",
+	async ({ proc, store }) => {
+		let coreDb = db;
+		if (store === "D1") {
+			const d1 = createMigratedSqlite({ foreignKeys: false });
+			onTestFinished(() => d1.close());
+			coreDb = createDbClient(createD1Facade(d1));
+			await seedRuntimeRun(coreDb);
+			expect(
+				d1
+					.prepare(
+						"SELECT work_item_id, target_tedi_id FROM kernel_runtime_runs",
+					)
+					.get(),
+			).toMatchObject({ work_item_id: ID, target_tedi_id: "example-tedi" });
+		} else {
+			// Postgres reads the indexed JSON paths instead of these legacy columns.
+			expect(
+				(
+					await sqlite.engine.query(
+						"SELECT work_item_id, target_tedi_id FROM kernel_runtime_runs",
+					)
+				).rows[0],
+			).toMatchObject({ work_item_id: null, target_tedi_id: null });
+		}
 		const rows =
 			proc === "readRun"
-				? [await getKernelRuntimeRun(db, { id: ID, organizationId: ORG })]
+				? [await getKernelRuntimeRun(coreDb, { id: ID, organizationId: ORG })]
 				: proc === "listPendingHomeDelegations"
-					? await listPendingDelegationRuns(db, {
+					? await listPendingDelegationRuns(coreDb, {
 							organizationId: ORG,
 							limit: 10,
 						})
-					: await listKernelRuntimeRuns(db, { organizationId: ORG, limit: 10 });
+					: await listKernelRuntimeRuns(coreDb, {
+							organizationId: ORG,
+							limit: 10,
+						});
 		expect(rows).toHaveLength(1);
 		const runs = rows.map((row) => {
 			expect(row).toBeDefined();
@@ -195,7 +234,8 @@ it.each(["get", "listInbox", "listOutbox", "listAudit"])(
 	"workInteractions/%s excludes generated columns",
 	async (proc) => {
 		expect(
-			sqlite.prepare("SELECT source FROM work_interactions").get(),
+			(await sqlite.engine.query("SELECT source FROM work_interactions"))
+				.rows[0],
 		).toEqual(generatedInteraction);
 		const row = await getWorkInteraction(db, { orgId: ORG, interactionId: ID });
 		expect(row).not.toBeNull();

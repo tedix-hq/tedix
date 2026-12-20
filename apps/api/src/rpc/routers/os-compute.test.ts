@@ -1,35 +1,14 @@
-import { DatabaseSync } from "node:sqlite";
+import { migratedCoreFixture } from "../../../test/core-postgres";
 import { createRouterClient } from "@orpc/server";
 import {
 	modelCatalogConfig,
 	modelCatalogEntry,
 } from "@tedix/api-contract/test/model-catalog";
-import { createDbClient } from "@tedix/db/client";
-import {
-	billingAccounts,
-	billingCreditCaps,
-	billingCreditTopUps,
-	billingCreditUsageTotals,
-	billingServiceCreditReservations,
-	billingProviderCostEvidenceVersions,
-	billingInferencePolicies,
-	billingPlanVersions,
-	billingUsageCharges,
-	billingUsagePeriods,
-	billingUsageReservations,
-	opsAlertState,
-	organizations,
-	policyPacks,
-	tediCallCosts,
-	tedis,
-} from "@tedix/db/schema";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeEach, describe, expect, it } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { osComputeContractRouter } from "./os-compute";
 
-let sqlite: DatabaseSync;
+let core: Awaited<ReturnType<typeof migratedCoreFixture>>;
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const OTHER_ORG = "22222222-2222-4222-8222-222222222222";
@@ -51,7 +30,7 @@ const FULL_ENV = {
 function client(organizationId?: string, permissions = ["os:read"]) {
 	const context = {
 		authType: "user",
-		db: createDbClient(createD1Facade(sqlite)) as BaseContext["db"],
+		db: core.db as BaseContext["db"],
 		env: FULL_ENV,
 		headers: new Headers(),
 		organizationId,
@@ -70,52 +49,46 @@ function client(organizationId?: string, permissions = ["os:read"]) {
 	return createRouterClient(osComputeContractRouter, { context });
 }
 
-function seedOrganization(id: string) {
-	sqlite
-		.prepare(`INSERT INTO organizations (id, name, slug) VALUES (?, ?, ?)`)
-		.run(id, id, id);
+async function seedOrganization(id: string) {
+	await core.engine.query(
+		`INSERT INTO organizations (id, name, slug) VALUES ($1, $2, $3)`,
+		[id, id, id],
+	);
 }
 
-function seedTedi(id: string, organizationId: string) {
-	sqlite
-		.prepare(
-			`INSERT INTO tedis (id, organization_id, name, slug) VALUES (?, ?, ?, ?)`,
-		)
-		.run(id, organizationId, id, id);
+async function seedTedi(id: string, organizationId: string) {
+	await core.engine.query(
+		`INSERT INTO tedis (id, organization_id, name, slug) VALUES ($1, $2, $3, $4)`,
+		[id, organizationId, id, id],
+	);
 }
 
-function seedBudget(organizationId: string) {
-	sqlite
-		.prepare(
-			`INSERT INTO billing_plan_versions (
+async function seedBudget(organizationId: string) {
+	await core.engine.query(`INSERT INTO billing_plan_versions (
 				id, plan_key, version, status, name, included_monthly_credits,
 				max_tedis, max_cron_jobs_per_tedi, max_iterations_per_task,
 				effective_at, created_at
 			) VALUES ('plan-1', 'growth', 1, 'active', 'Growth', 15000, 5, 3, 25,
-				'2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`,
-		)
-		.run();
-	sqlite
-		.prepare(
-			`INSERT INTO billing_accounts (
+				'2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`);
+	await core.engine.query(
+		`INSERT INTO billing_accounts (
 				organization_id, plan_version_id, status, billing_mode, period_start,
 				period_end, created_at, updated_at
-			) VALUES (?, 'plan-1', 'active', 'stripe', ?, ?,
+			) VALUES ($1, 'plan-1', 'active', 'stripe', $2, $3,
 				'2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`,
-		)
-		.run(organizationId, PAST_START, FUTURE);
-	sqlite
-		.prepare(
-			`INSERT INTO billing_credit_usage_totals (
+		[organizationId, PAST_START, FUTURE],
+	);
+	await core.engine.query(
+		`INSERT INTO billing_credit_usage_totals (
 				organization_id, period_start, period_end, subject_kind, subject_key,
 				ai_credits, included_credits, updated_at
-			) VALUES (?, ?, ?, 'organization', 'organization', 4000, 4000,
+			) VALUES ($1, $2, $3, 'organization', 'organization', 4000, 4000,
 				'2026-01-01T00:00:00.000Z')`,
-		)
-		.run(organizationId, PAST_START, FUTURE);
+		[organizationId, PAST_START, FUTURE],
+	);
 }
 
-function seedCallCost(input: {
+async function seedCallCost(input: {
 	id: string;
 	organizationId?: string;
 	tediId?: string;
@@ -127,17 +100,15 @@ function seedCallCost(input: {
 	estimatedCostUsd: number | null;
 	snapshotAt?: string;
 }) {
-	sqlite
-		.prepare(
-			`INSERT INTO tedi_call_costs (
+	await core.engine.query(
+		`INSERT INTO tedi_call_costs (
 				id, tedi_id, org_id, gateway_log_id, gateway_id, snapshot_at, model,
 				provider, session_type, source, input_tokens, output_tokens,
 				cache_read_tokens, cache_write_tokens, total_tokens,
 				estimated_cost_usd, cost_basis, session_count, success, cached, data_quality
-			) VALUES (?, ?, ?, ?, 'test-llm-gateway', ?, 'gpt-5.6-luna',
-				?, ?, 'ai-gateway-log', ?, 0, 0, 0, ?, ?, ?, 1, 1, 0, ?)`,
-		)
-		.run(
+			) VALUES ($1, $2, $3, $4, 'test-llm-gateway', $5, 'gpt-5.6-luna',
+				$6, $7, 'ai-gateway-log', $8, 0, 0, 0, $9, $10, $11, 1, true, false, $12)`,
+		[
 			input.id,
 			input.tediId ?? TEDI,
 			input.organizationId ?? ORG,
@@ -150,48 +121,26 @@ function seedCallCost(input: {
 			input.estimatedCostUsd,
 			input.costBasis ?? "governed_estimate",
 			input.dataQuality ?? "ok",
-		);
+		],
+	);
 }
 
-beforeEach(() => {
-	sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	sqlite.exec(
-		schemaDdl(
-			organizations,
-			tedis,
-			tediCallCosts,
-			billingProviderCostEvidenceVersions,
-			billingAccounts,
-			billingInferencePolicies,
-			billingPlanVersions,
-			billingUsageCharges,
-			billingUsagePeriods,
-			billingUsageReservations,
-			billingServiceCreditReservations,
-			billingCreditTopUps,
-			billingCreditUsageTotals,
-			billingCreditCaps,
-			opsAlertState,
-			policyPacks,
-		),
-	);
-	sqlite
-		.prepare(
-			"INSERT INTO policy_packs(id,name,slug,scope,target,status,version,published_at,published_by,definition) VALUES ('registry','Registry','model-catalog','system','shared','active',1,'2026-01-01T00:00:00Z','operator',?)",
-		)
-		.run(
+beforeEach(async () => {
+	core = await migratedCoreFixture();
+
+	await core.engine.query(
+		"INSERT INTO policy_packs(id,name,slug,scope,target,status,version,published_at,published_by,definition) VALUES ('registry','Registry','model-catalog','system','shared','active',1,'2026-01-01T00:00:00Z','operator',$1)",
+		[
 			JSON.stringify({
 				modelCatalog: modelCatalogConfig([
 					modelCatalogEntry("cloudflare/auto"),
 					modelCatalogEntry("azure-openai/gpt-5.6-luna"),
 				]),
 			}),
-		);
-	seedOrganization(ORG);
+		],
+	);
+	await seedOrganization(ORG);
 });
-
-afterEach(() => sqlite.close());
 
 describe("osCompute.posture", () => {
 	it("requires organization scope and read permission", async () => {
@@ -207,30 +156,30 @@ describe("osCompute.posture", () => {
 	});
 
 	it("reports only the caller's usage and credit balance with os:read", async () => {
-		seedOrganization(OTHER_ORG);
-		seedTedi(TEDI, ORG);
-		seedTedi(OTHER_TEDI, OTHER_ORG);
-		seedBudget(ORG);
-		seedCallCost({
+		await seedOrganization(OTHER_ORG);
+		await seedTedi(TEDI, ORG);
+		await seedTedi(OTHER_TEDI, OTHER_ORG);
+		await seedBudget(ORG);
+		await seedCallCost({
 			id: "estimate",
 			sessionType: "unattributed",
 			totalTokens: 100,
 			estimatedCostUsd: 1,
 		});
-		seedCallCost({
+		await seedCallCost({
 			id: "zero-cost",
 			provider: "workers-ai",
 			costBasis: "gateway_reported",
 			totalTokens: 40,
 			estimatedCostUsd: 0,
 		});
-		seedCallCost({
+		await seedCallCost({
 			id: "unpriced",
 			costBasis: "unknown",
 			totalTokens: 5,
 			estimatedCostUsd: null,
 		});
-		seedCallCost({
+		await seedCallCost({
 			id: "quarantined",
 			costBasis: "unknown",
 			dataQuality: "quarantined_no_pricing",
@@ -238,7 +187,7 @@ describe("osCompute.posture", () => {
 			totalTokens: 20,
 			estimatedCostUsd: null,
 		});
-		seedCallCost({
+		await seedCallCost({
 			id: "theirs",
 			organizationId: OTHER_ORG,
 			tediId: OTHER_TEDI,
@@ -291,8 +240,8 @@ describe("osCompute.posture", () => {
 	});
 
 	it("marks a stale ledger dark and claims no spend provenance for quarantine-only usage", async () => {
-		seedTedi(TEDI, ORG);
-		seedCallCost({
+		await seedTedi(TEDI, ORG);
+		await seedCallCost({
 			id: "stale",
 			costBasis: "unknown",
 			dataQuality: "quarantined_no_pricing",
@@ -310,21 +259,20 @@ describe("osCompute.posture", () => {
 	});
 
 	it("reports an open credential-drift condition as firing", async () => {
-		sqlite
-			.prepare(
-				`INSERT INTO ops_alert_state (
+		await core.engine.query(
+			`INSERT INTO ops_alert_state (
 					condition_key, severity, metric_bucket, detail, status,
 					first_seen_at, last_seen_at, notify_count, created_at, updated_at
-				) VALUES (?, 'P1', '1', 'Cloudflare credential drift', 'open', ?, ?, 1,
-					?, ?)`,
-			)
-			.run(
+				) VALUES ($1, 'P1', '1', 'Cloudflare credential drift', 'open', $2, $3, 1,
+					$4, $5)`,
+			[
 				"cloudflare-credential-drift:tedix-api:ai-gateway",
 				PAST_START,
 				PAST_START,
 				PAST_START,
 				PAST_START,
-			);
+			],
+		);
 		const result = await client(ORG).posture({ window: "7d" });
 		expect(result.credentialHealth.status).toBe("firing");
 	});

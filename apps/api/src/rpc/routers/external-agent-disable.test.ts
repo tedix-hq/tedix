@@ -1,4 +1,7 @@
-import { DatabaseSync } from "node:sqlite";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../../test/core-postgres";
 import { createRouterClient } from "@orpc/server";
 import {
 	beforeEach,
@@ -11,8 +14,6 @@ import {
 import { createDbClient } from "@tedix/db/client";
 import { apiKeys } from "@tedix/db/schema/api-keys";
 import * as agentTables from "@tedix/db/schema/external-agent-identity";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { tableDdl } from "@tedix/db/test/schema-ddl";
 import {
 	disableExternalAgentPrincipal,
 	setExternalAgentPrincipalStatus,
@@ -35,7 +36,7 @@ const PRINCIPAL = "00000000-0000-4000-8000-000000000002";
 const SESSION = "00000000-0000-4000-8000-000000000003";
 const OTHER_ORG = "00000000-0000-4000-8000-000000000099";
 const NOW = "2030-01-01T00:00:00.000Z";
-let sqlite: DatabaseSync;
+let core: Awaited<ReturnType<typeof migratedCoreFixture>>;
 let db: ReturnType<typeof createDbClient>;
 const params = { organizationId: ORG, principalId: PRINCIPAL };
 const disableInput = { ...params, reason: "Fixture switch off" };
@@ -66,12 +67,10 @@ beforeEach(async () => {
 	vi.useFakeTimers({ toFake: ["Date"] });
 	vi.setSystemTime(new Date(NOW));
 	mocks.remove.mockReset().mockResolvedValue(undefined);
-	sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		[apiKeys, ...Object.values(agentTables)].flatMap(tableDdl).join(";"),
-	);
-	db = createDbClient(createD1Facade(sqlite));
+	core = await migratedCoreFixture();
+	await seedCoreOrganizations(core.db, ORG, OTHER_ORG);
+
+	db = core.db;
 	await db.insert(apiKeys).values({
 		id: "fixture-key",
 		organizationId: ORG,
@@ -109,7 +108,6 @@ beforeEach(async () => {
 	await db.insert(agentTables.externalAgentMcpCredentials).values(credential);
 });
 afterEach(() => {
-	sqlite.close();
 	vi.useRealTimers();
 });
 function client(role = "admin", organizationId = ORG) {
@@ -139,11 +137,11 @@ describe("external-agent switch off", () => {
 		["missing", "DELETE FROM api_keys"],
 	])("denies the next MCP call when the bound key is %s", async (_, sql) => {
 		expect(await resolveSession()).not.toBeNull();
-		sqlite.exec(sql);
+		await core.engine.exec(sql);
 		expect(await resolveSession()).toBeNull();
 	});
 	it("leaves owner-host credentials independent of API keys", async () => {
-		sqlite.exec(
+		await core.engine.exec(
 			"UPDATE external_agent_principals SET credential_binding_type='owner_user'; DELETE FROM api_keys",
 		);
 		expect(await resolveSession()).not.toBeNull();
@@ -161,7 +159,11 @@ describe("external-agent switch off", () => {
 		expect(await acquireExternalAgentMcpIssuanceLease(db, lease)).toBe(true);
 		await disableExternalAgentPrincipal(db, { ...disableInput, now: NOW });
 		expect(
-			sqlite.prepare("SELECT status, previous_key_hash FROM api_keys").get(),
+			(
+				await core.engine.query(
+					"SELECT status, previous_key_hash FROM api_keys",
+				)
+			).rows[0],
 		).toMatchObject({ status: "revoked", previous_key_hash: null });
 		await setExternalAgentPrincipalStatus(db, {
 			...params,
@@ -180,9 +182,12 @@ describe("external-agent switch off", () => {
 		).rejects.toThrow("no longer owns");
 	});
 	it("keeps MCP access if local disable rolls back", async () => {
-		sqlite.exec(
-			"CREATE TRIGGER fail_key_revoke BEFORE UPDATE ON api_keys BEGIN SELECT RAISE(ABORT, 'fixture failure'); END",
-		);
+		await core.engine.exec(`
+		CREATE FUNCTION fail_key_revoke() RETURNS trigger LANGUAGE plpgsql
+		AS $$ BEGIN RAISE EXCEPTION 'fixture failure'; END; $$;
+		CREATE TRIGGER fail_key_revoke BEFORE UPDATE ON api_keys
+		FOR EACH ROW EXECUTE FUNCTION fail_key_revoke();
+	`);
 		await expect(
 			disableExternalAgentPrincipal(db, { ...disableInput, now: NOW }),
 		).rejects.toThrow("fixture failure");

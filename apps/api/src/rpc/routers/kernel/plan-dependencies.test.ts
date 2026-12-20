@@ -1,6 +1,8 @@
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
-import { createDbClient, type DbClient } from "@tedix/db/client";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../../../test/core-postgres";
+import { type DbClient } from "@tedix/db/client";
 import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import { workItems } from "@tedix/db/schema/work-items";
 import { eq } from "drizzle-orm";
@@ -19,10 +21,10 @@ import {
 	type KernelRouteDecision,
 } from "./route-schema";
 
-function realDb(): DbClient {
-	return createDbClient(
-		createD1Facade(createMigratedSqlite({ foreignKeys: false })),
-	);
+async function realDb(): Promise<DbClient> {
+	const { db } = await migratedCoreFixture();
+	await seedCoreOrganizations(db, ORG);
+	return db;
 }
 
 const ORG = "org-1";
@@ -100,7 +102,7 @@ async function persistPlan(db: DbClient, plan: ReturnType<typeof buildPlan>) {
 
 describe("Home plan dependencies", () => {
 	it("stores the blocker in the planned direction and releases its dependent on completion", async () => {
-		const db = realDb();
+		const db = await realDb();
 		const plan = buildPlan([
 			{ fromOwner: "tedi-cto", toOwner: "tedi-cto", reason: "self-edge" },
 			{
@@ -137,7 +139,7 @@ describe("Home plan dependencies", () => {
 	});
 
 	it("breaks a cycle without reversing the first blocker", async () => {
-		const db = realDb();
+		const db = await realDb();
 		const plan = buildPlan([
 			{ fromOwner: "tedi-cto", toOwner: "tedi-cpo", reason: "forward" },
 			{ fromOwner: "tedi-cpo", toOwner: "tedi-cto", reason: "back edge" },

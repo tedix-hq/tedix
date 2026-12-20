@@ -1,6 +1,8 @@
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../../test/core-postgres";
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { setConnectionConsumerGrants } from "@tedix/db/queries/organizations/provider-settings";
 import { mcpEventSubscriptions } from "@tedix/db/schema/mcp-event-subscriptions";
 import { upsertMcpEventSubscription } from "@tedix/db/queries/mcp-event-subscriptions";
@@ -9,15 +11,29 @@ import { workInteractions } from "@tedix/db/schema/work-interactions";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { projects } from "@tedix/db/schema/projects";
 import { workItemComments, workItems } from "@tedix/db/schema/work-items";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import * as consumerGrants from "./connections/consumer-grant-resolution";
 import { mcpEventsContractRouter } from "./mcp-events";
 
-function fixture(reviewProjectId?: string) {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	const db = createDbClient(createD1Facade(sqlite));
+async function fixture(reviewProjectId?: string) {
+	const core = await migratedCoreFixture();
+	const db = core.db;
+	await seedCoreOrganizations(db, "org-maple", "org-birch");
+	await db.insert(workItems).values([
+		{
+			id: "work-cedar",
+			orgId: "org-maple",
+			title: "Fictional work",
+			createdAt: "2026-10-17T00:00:00.000Z",
+		},
+		{
+			id: "work-birch",
+			orgId: "org-birch",
+			title: "Fictional work",
+			createdAt: "2026-10-17T00:00:00.000Z",
+		},
+	]);
 	const client = () =>
 		createRouterClient(mcpEventsContractRouter, {
 			context: {
@@ -32,17 +48,15 @@ function fixture(reviewProjectId?: string) {
 				user: { sub: "member-robin", permissions: [], roles: [] },
 			} as unknown as BaseContext,
 		});
-	const append = (
+	const append = async (
 		id: string,
 		org = "org-maple",
 		eventType = "work.accepted",
-		workItemId = "work-cedar",
+		workItemId = org === "org-birch" ? "work-birch" : "work-cedar",
 	) =>
-		sqlite
-			.prepare(
-				"INSERT INTO work_events (id, org_id, work_item_id, event_type, actor_type, actor_id, payload, occurred_at) VALUES (?, ?, ?, ?, 'user', 'member-robin', ?, ?)",
-			)
-			.run(
+		await core.engine.query(
+			"INSERT INTO work_events (id, org_id, work_item_id, event_type, actor_type, actor_id, payload, occurred_at) VALUES ($1, $2, $3, $4, 'user', 'member-robin', $5, $6)",
+			[
 				id,
 				org,
 				workItemId,
@@ -52,7 +66,8 @@ function fixture(reviewProjectId?: string) {
 					outcome: eventType === "attempt.expired" ? "expired" : "failed",
 				}),
 				"2026-10-17T00:00:00.000Z",
-			);
+			],
+		);
 	return { client, append, db };
 }
 
@@ -60,7 +75,7 @@ describe("MCP ledger replay", () => {
 	it("skips private review comments and lifecycle events before paging a member's feed", async () => {
 		const orgId = "org-maple";
 		const reviewProjectId = "private-review";
-		const { client, append, db } = fixture(reviewProjectId);
+		const { client, append, db } = await fixture(reviewProjectId);
 		const at = "2026-10-17T00:00:00.000Z";
 		await db.insert(organizationMembers).values({
 			id: "membership",
@@ -79,10 +94,7 @@ describe("MCP ledger replay", () => {
 			createdAt: at,
 		});
 		await db.insert(workItems).values(
-			[
-				{ id: "work-review", projectId: reviewProjectId },
-				{ id: "work-cedar", projectId: null },
-			].map((item) => ({
+			[{ id: "work-review", projectId: reviewProjectId }].map((item) => ({
 				...item,
 				orgId,
 				title: "Fictional work",
@@ -91,9 +103,9 @@ describe("MCP ledger replay", () => {
 				updatedAt: at,
 			})),
 		);
-		append("before", orgId, "work.created");
-		append("review", orgId, "work.created", "work-review");
-		append("visible", orgId, "work.created");
+		await append("before", orgId, "work.created");
+		await append("review", orgId, "work.created", "work-review");
+		await append("visible", orgId, "work.created");
 		await db.insert(workItemComments).values(
 			[
 				{ id: "a-before", workItemId: "work-cedar" },
@@ -130,11 +142,11 @@ describe("MCP ledger replay", () => {
 	});
 
 	it("replays committed events across fresh clients with stable ids and paginated cursors", async () => {
-		const { client, append } = fixture();
-		append("accepted");
-		append("foreign", "org-birch");
-		append("comment", "org-maple", "comment.created");
-		append("settled", "org-maple", "attempt.settled");
+		const { client, append } = await fixture();
+		await append("accepted");
+		await append("foreign", "org-birch");
+		await append("comment", "org-maple", "comment.created");
+		await append("settled", "org-maple", "attempt.settled");
 		const input = { afterSequence: 0, limit: 1 };
 		const first = await client().pollWorkStateChanges(input);
 		expect(first).toMatchObject({ afterSequence: 1, hasMore: true });
@@ -168,12 +180,12 @@ describe("MCP ledger replay", () => {
 	});
 
 	it("starts without historical events, then observes only new commits in its organization", async () => {
-		const { client, append } = fixture();
-		append("old");
-		append("foreign", "org-birch");
+		const { client, append } = await fixture();
+		await append("old");
+		await append("foreign", "org-birch");
 		const head = await client().pollWorkStateChanges({});
 		expect(head).toEqual({ events: [], afterSequence: 1, hasMore: false });
-		append("new", "org-maple", "work.completed");
+		await append("new", "org-maple", "work.completed");
 		const next = await client().pollWorkStateChanges({
 			afterSequence: head.afterSequence,
 		});
@@ -183,7 +195,7 @@ describe("MCP ledger replay", () => {
 });
 
 it("delivers lane requests only to a fresh active canonical recipient", async () => {
-	const { client, db } = fixture();
+	const { client, db } = await fixture();
 	const input = {
 		laneRequestsOnly: true,
 		after: { at: "", id: "" },
@@ -248,10 +260,10 @@ it("delivers lane requests only to a fresh active canonical recipient", async ()
 });
 
 it("publishes server stale and expiry notices without requiring a human identity on the Attempt", async () => {
-	const { client, append } = fixture();
-	append("stale", "org-maple", "lane.stale");
-	append("expired", "org-maple", "attempt.expired");
-	append("foreign-stale", "org-birch", "lane.stale");
+	const { client, append } = await fixture();
+	await append("stale", "org-maple", "lane.stale");
+	await append("expired", "org-maple", "attempt.expired");
+	await append("foreign-stale", "org-birch", "lane.stale");
 	const r = await client().pollWorkStateChanges({ afterSequence: 0 });
 	expect(r.events.map((e) => [e.data.change, e.data.attempt_outcome])).toEqual([
 		["lane_stale", null],
@@ -262,8 +274,8 @@ it("publishes server stale and expiry notices without requiring a human identity
 
 describe("MCP webhook result fencing over RPC", () => {
 	it("returns the claim token and rejects results superseded by renewal", async () => {
-		const sqlite = createMigratedSqlite();
-		const db = createDbClient(createD1Facade(sqlite));
+		const core = await migratedCoreFixture();
+		const db = core.db;
 		const client = createRouterClient(mcpEventsContractRouter, {
 			context: {
 				db,
@@ -347,12 +359,12 @@ describe("MCP webhook result fencing over RPC", () => {
 describe("MCP upstream provider events", () => {
 	afterEach(() => vi.restoreAllMocks());
 
-	function upstreamFixture(userSub = "member-robin") {
-		const sqlite = createMigratedSqlite();
-		sqlite.exec(
+	async function upstreamFixture(userSub = "member-robin") {
+		const core = await migratedCoreFixture();
+		await core.engine.exec(
 			"INSERT INTO organizations(id,name,slug) VALUES('org-maple','Maple','maple')",
 		);
-		const db = createDbClient(createD1Facade(sqlite));
+		const db = core.db;
 		const client = () =>
 			createRouterClient(mcpEventsContractRouter, {
 				context: {
@@ -365,7 +377,7 @@ describe("MCP upstream provider events", () => {
 					user: { sub: userSub, permissions: [], roles: [] },
 				} as unknown as BaseContext,
 			});
-		const insertSub = (
+		const insertSub = async (
 			id: string,
 			options: {
 				name?: string;
@@ -376,19 +388,17 @@ describe("MCP upstream provider events", () => {
 				appId?: string;
 			} = {},
 		) =>
-			sqlite
-				.prepare(
-					`INSERT INTO provider_event_subscriptions
+			await core.engine.query(
+				`INSERT INTO provider_event_subscriptions
 					 (id, organization_id, adapter, provider_id, resource_key, mcp_app_id,
 					  connection_scope, personal_owner_user_id, tedi_id, skill_id,
 					  skill_revision, delivery_mode, status, next_reconcile_at,
 					  created_at, updated_at)
-					 VALUES (?, 'org-maple', 'mcp_events', ?, ?, ?, ?, ?,
-					         'tedi-1', 'skill-1', 1, 'poll', ?,
+					 VALUES ($1, 'org-maple', 'mcp_events', $2, $3, $4, $5, $6,
+					         'tedi-1', 'skill-1', 1, 'poll', $7,
 					         '2099-01-01T00:00:00.000Z',
 					         '2026-10-17T00:00:00.000Z', '2026-10-17T00:00:00.000Z')`,
-				)
-				.run(
+				[
 					id,
 					options.provider ?? "provider-open",
 					options.name ?? "vendor.alert",
@@ -396,7 +406,8 @@ describe("MCP upstream provider events", () => {
 					options.scope ?? "tenant",
 					options.owner ?? null,
 					options.status ?? "active",
-				);
+				],
+			);
 		const wrapped = (eventId: string, eventName = "vendor.alert") => ({
 			trust: "untrusted",
 			source: "mcp_events",
@@ -408,42 +419,41 @@ describe("MCP upstream provider events", () => {
 			content: `<untrusted_event_data>\n{"eventId":"${eventId}"}\n</untrusted_event_data>`,
 			truncated: false,
 		});
-		const insertDelivery = (
+		const insertDelivery = async (
 			id: string,
 			subscriptionId: string,
 			payload: unknown,
 			createdAt: string,
 			status = "sent",
 		) =>
-			sqlite
-				.prepare(
-					`INSERT INTO provider_event_deliveries
+			await core.engine.query(
+				`INSERT INTO provider_event_deliveries
 					 (id, organization_id, subscription_id, status, payload, created_at)
-					 VALUES (?, 'org-maple', ?, ?, ?, ?)`,
-				)
-				.run(id, subscriptionId, status, JSON.stringify(payload), createdAt);
+					 VALUES ($1, 'org-maple', $2, $3, $4, $5)`,
+				[id, subscriptionId, status, JSON.stringify(payload), createdAt],
+			);
 		return { client, insertSub, insertDelivery, wrapped, db };
 	}
 
 	it("lists upstream event types only for connections the caller's grants allow", async () => {
-		const { client, insertSub, db } = upstreamFixture();
-		insertSub("sub-open", { name: "vendor.alert" });
-		insertSub("sub-duplicate", { name: "vendor.alert", appId: "app-2" });
-		insertSub("sub-own-personal", {
+		const { client, insertSub, db } = await upstreamFixture();
+		await insertSub("sub-open", { name: "vendor.alert" });
+		await insertSub("sub-duplicate", { name: "vendor.alert", appId: "app-2" });
+		await insertSub("sub-own-personal", {
 			name: "calendar.changed",
 			scope: "user",
 			owner: "member-robin",
 		});
-		insertSub("sub-other-personal", {
+		await insertSub("sub-other-personal", {
 			name: "private.sync",
 			scope: "user",
 			owner: "member-other",
 		});
-		insertSub("sub-restricted", {
+		await insertSub("sub-restricted", {
 			name: "locked.event",
 			provider: "provider-locked",
 		});
-		insertSub("sub-disabled", { name: "gone.event", status: "disabled" });
+		await insertSub("sub-disabled", { name: "gone.event", status: "disabled" });
 		await setConnectionConsumerGrants(db, "org-maple", "provider-locked", {
 			mode: "selected",
 			tediIds: [],
@@ -466,13 +476,16 @@ describe("MCP upstream provider events", () => {
 	});
 
 	it("checks only matching subscriptions when polling by id or event name", async () => {
-		const { client, insertSub } = upstreamFixture();
-		insertSub("sub-open", { name: "vendor.alert" });
-		insertSub("sub-same-name", {
+		const { client, insertSub } = await upstreamFixture();
+		await insertSub("sub-open", { name: "vendor.alert" });
+		await insertSub("sub-same-name", {
 			name: "vendor.alert",
 			provider: "provider-2",
 		});
-		insertSub("sub-other", { name: "other.event", provider: "provider-3" });
+		await insertSub("sub-other", {
+			name: "other.event",
+			provider: "provider-3",
+		});
 		const checkGrant = vi.spyOn(
 			consumerGrants,
 			"enforceConnectionConsumerGrants",
@@ -491,8 +504,8 @@ describe("MCP upstream provider events", () => {
 	});
 
 	it("returns NOT_FOUND for an unknown or inaccessible subscription id", async () => {
-		const { client, insertSub, db } = upstreamFixture();
-		insertSub("sub-locked", { provider: "provider-locked" });
+		const { client, insertSub, db } = await upstreamFixture();
+		await insertSub("sub-locked", { provider: "provider-locked" });
 		await setConnectionConsumerGrants(db, "org-maple", "provider-locked", {
 			mode: "selected",
 			tediIds: [],
@@ -511,20 +524,25 @@ describe("MCP upstream provider events", () => {
 
 	it("re-checks access at delivery and replays only untrusted payloads", async () => {
 		const { client, insertSub, insertDelivery, wrapped, db } =
-			upstreamFixture();
-		insertSub("sub-open", { name: "vendor.alert" });
-		insertSub("sub-other", {
+			await upstreamFixture();
+		await insertSub("sub-open", { name: "vendor.alert" });
+		await insertSub("sub-other", {
 			name: "other.event",
 			provider: "provider-other",
 		});
-		insertDelivery("d1", "sub-open", wrapped("u1"), "2026-10-17T00:00:01.000Z");
-		insertDelivery(
+		await insertDelivery(
+			"d1",
+			"sub-open",
+			wrapped("u1"),
+			"2026-10-17T00:00:01.000Z",
+		);
+		await insertDelivery(
 			"d2",
 			"sub-other",
 			wrapped("u2", "other.event"),
 			"2026-10-17T00:00:02.000Z",
 		);
-		insertDelivery(
+		await insertDelivery(
 			"d3",
 			"sub-open",
 			wrapped("u3"),

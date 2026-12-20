@@ -1,4 +1,7 @@
-import { DatabaseSync } from "node:sqlite";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../../test/core-postgres";
 import { createRouterClient } from "@orpc/server";
 import {
 	createDescopeMcpServerClient,
@@ -17,9 +20,6 @@ import { listPendingExternalAgentProviderCleanup } from "@tedix/db/queries/exter
 import { listReapableExternalAgentMcpCredentials } from "@tedix/db/queries/external-agent-identity/mcp-credential-reaping";
 import { apiKeys } from "@tedix/db/schema/api-keys";
 import * as agentTables from "@tedix/db/schema/external-agent-identity";
-import { principalIdentities } from "@tedix/db/schema/principal-identities";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { tableDdl } from "@tedix/db/test/schema-ddl";
 import {
 	afterEach,
 	beforeEach,
@@ -81,21 +81,17 @@ const ENV = {
 } as unknown as CloudflareEnv;
 const OUTSIDE_COHORT = { ...ENV, EXTERNAL_AGENT_TOKEN_EXCHANGE: OTHER_ORG };
 
-let sqlite: DatabaseSync;
+let core: Awaited<ReturnType<typeof migratedCoreFixture>>;
 let db: ReturnType<typeof createDbClient>;
 
 beforeEach(async () => {
 	forgetMcpServerRegistrations();
 	forgetMcpServerClients();
 	vi.resetAllMocks();
-	sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		[apiKeys, principalIdentities, ...Object.values(agentTables)]
-			.flatMap(tableDdl)
-			.join(";"),
-	);
-	db = createDbClient(createD1Facade(sqlite));
+	core = await migratedCoreFixture();
+	await seedCoreOrganizations(core.db, ORG);
+
+	db = core.db;
 	await db.insert(apiKeys).values({
 		id: "legacy-key",
 		organizationId: ORG,
@@ -124,7 +120,6 @@ beforeEach(async () => {
 });
 afterEach(() => {
 	vi.restoreAllMocks();
-	sqlite.close();
 });
 
 function approveScopes(scopes: string[]) {
@@ -283,19 +278,25 @@ describe("external-agent M2M binding", () => {
 		// The secret is handed back, never stored.
 		expect(
 			JSON.stringify(
-				sqlite
-					.prepare("SELECT * FROM external_agent_principals WHERE id = ?")
-					.get(created.id),
+				(
+					await core.engine.query(
+						"SELECT * FROM external_agent_principals WHERE id = $1",
+						[created.id],
+					)
+				).rows[0],
 			),
 		).not.toContain(BINDING.clientSecret);
 		expect(
-			sqlite
-				.prepare(
-					"SELECT subject FROM principal_identities WHERE principal_id = ?",
+			(
+				await core.engine.query(
+					"SELECT subject FROM principal_identities WHERE principal_id = $1",
+					[created.id],
 				)
-				.get(created.id),
+			).rows[0],
 		).toEqual({ subject: BINDING.clientId });
-		expect(sqlite.prepare("SELECT count(*) AS n FROM api_keys").get()).toEqual({
+		expect(
+			(await core.engine.query("SELECT count(*) AS n FROM api_keys")).rows[0],
+		).toEqual({
 			n: 1,
 		});
 	});
@@ -340,7 +341,11 @@ describe("external-agent M2M binding", () => {
 			}),
 		).rejects.toThrow();
 		expect(
-			sqlite.prepare("SELECT count(*) AS n FROM external_agent_sessions").get(),
+			(
+				await core.engine.query(
+					"SELECT count(*) AS n FROM external_agent_sessions",
+				)
+			).rows[0],
 		).toEqual({ n: 2 });
 	});
 
@@ -367,7 +372,11 @@ describe("external-agent M2M binding", () => {
 			/not an active workload identity/,
 		);
 		expect(
-			sqlite.prepare("SELECT count(*) AS n FROM external_agent_sessions").get(),
+			(
+				await core.engine.query(
+					"SELECT count(*) AS n FROM external_agent_sessions",
+				)
+			).rows[0],
 		).toEqual({ n: 0 });
 	});
 
@@ -401,18 +410,17 @@ describe("external-agent M2M binding", () => {
 		};
 		async function githubPrincipal(withFederation: boolean) {
 			const created = await bootstrapM2m();
-			sqlite
-				.prepare(
-					"UPDATE external_agent_principals SET credential_binding_type = 'github_actions_oidc', credential_binding_id = ?, metadata = ? WHERE id = ?",
-				)
-				.run(
+			await core.engine.query(
+				"UPDATE external_agent_principals SET credential_binding_type = 'github_actions_oidc', credential_binding_id = $1, metadata = $2 WHERE id = $3",
+				[
 					SUBJECT,
 					JSON.stringify({
 						allowedScopes: READ_SCOPES,
 						...(withFederation ? { workloadFederation: federation } : {}),
 					}),
 					created.id,
-				);
+				],
+			);
 			return created.id;
 		}
 		afterEach(() => vi.unstubAllGlobals());
@@ -519,21 +527,23 @@ describe("external-agent M2M binding", () => {
 			},
 		);
 		expect(
-			sqlite
-				.prepare(
-					"SELECT subject, status FROM principal_identities WHERE principal_id = ? ORDER BY subject",
+			(
+				await core.engine.query(
+					"SELECT subject, status FROM principal_identities WHERE principal_id = $1 ORDER BY subject",
+					[created.id],
 				)
-				.all(created.id),
+			).rows,
 		).toEqual([
 			{ subject: BINDING.clientId, status: "revoked" },
 			{ subject: ROTATED_BINDING.clientId, status: "active" },
 		]);
 		expect(
-			sqlite
-				.prepare(
-					"SELECT credential_binding_id FROM external_agent_principals WHERE id = ?",
+			(
+				await core.engine.query(
+					"SELECT credential_binding_id FROM external_agent_principals WHERE id = $1",
+					[created.id],
 				)
-				.get(created.id),
+			).rows[0],
 		).toEqual({ credential_binding_id: ROTATED_BINDING.id });
 	});
 
@@ -599,9 +609,12 @@ describe("external-agent M2M binding", () => {
 			{ id: BINDING.id, mcpServerId: "resource" },
 		);
 		expect(
-			sqlite
-				.prepare("SELECT status FROM principal_identities WHERE subject = ?")
-				.get(BINDING.clientId),
+			(
+				await core.engine.query(
+					"SELECT status FROM principal_identities WHERE subject = $1",
+					[BINDING.clientId],
+				)
+			).rows[0],
 		).toEqual({ status: "revoked" });
 		await expect(authorize(created.id, m2mToken())).rejects.toMatchObject({
 			code: "FORBIDDEN",
@@ -712,27 +725,28 @@ describe("session token exchange canary", () => {
 		const second = await session.issue();
 		expect(second.clientRecordId).toBe("session-record");
 		expect(
-			sqlite
-				.prepare(
-					"SELECT client_record_id, client_id FROM external_agent_mcp_credentials WHERE session_id = ?",
+			(
+				await core.engine.query(
+					"SELECT client_record_id, client_id FROM external_agent_mcp_credentials WHERE session_id = $1",
+					[session.sessionId],
 				)
-				.all(session.sessionId),
+			).rows,
 		).toEqual([
 			{ client_record_id: "session-record", client_id: "session-client" },
 		]);
 		expect(
-			sqlite
-				.prepare("SELECT count(*) AS n FROM external_agent_mcp_issuance_leases")
-				.get(),
+			(
+				await core.engine.query(
+					"SELECT count(*) AS n FROM external_agent_mcp_issuance_leases",
+				)
+			).rows[0],
 		).toEqual({ n: 0 });
 
 		// A live lease held by another issuer refuses without minting a client.
 		const now = new Date().toISOString();
-		sqlite
-			.prepare(
-				"INSERT INTO external_agent_mcp_issuance_leases (id, organization_id, principal_id, session_id, mcp_server_id, owner_token, expires_at, created_at, updated_at) VALUES (?, ?, ?, ?, 'resource', 'other-issuer', ?, ?, ?)",
-			)
-			.run(
+		await core.engine.query(
+			"INSERT INTO external_agent_mcp_issuance_leases (id, organization_id, principal_id, session_id, mcp_server_id, owner_token, expires_at, created_at, updated_at) VALUES ($1, $2, $3, $4, 'resource', 'other-issuer', $5, $6, $7)",
+			[
 				"held-lease",
 				ORG,
 				created.id,
@@ -740,7 +754,8 @@ describe("session token exchange canary", () => {
 				new Date(Date.now() + 60_000).toISOString(),
 				now,
 				now,
-			);
+			],
+		);
 		await expect(session.issue()).rejects.toMatchObject({ code: "CONFLICT" });
 		expect(createDescopeMcpServerClient).toHaveBeenCalledTimes(2); // Binding plus one session client.
 	});

@@ -1,8 +1,6 @@
+import { migratedCoreFixture } from "../../../test/core-postgres";
 import { createRouterClient } from "@orpc/server";
 import { CARD_SECRET_MESSAGE } from "@tedix/api-contract/utils/card-secrets";
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { expect, it, onTestFinished, vi } from "vite-plus/test";
 import { enrichInputValidationError } from "../input-validation-error";
 import type { BaseContext } from "../orpc";
@@ -20,7 +18,6 @@ vi.mock("../../services/lesson-distiller", async (importOriginal) => ({
 
 // Build the shared migration template during collection, before timing router
 // behavior. Each fixture below still receives an independent writable copy.
-createMigratedSqlite().close();
 
 const org = "11111111-1111-4111-8111-111111111111";
 const work = "22222222-2222-4222-8222-222222222222";
@@ -32,7 +29,7 @@ const changeRequest = {
 	instruction: "Shorter please",
 };
 
-function fixture({
+async function fixture({
 	kind = "question",
 	originalBody = "Original text",
 	metadata = {},
@@ -43,17 +40,16 @@ function fixture({
 	metadata?: object;
 	failSend?: Error;
 } = {}) {
-	const sqlite = createMigratedSqlite();
-	onTestFinished(() => sqlite.close());
-	sqlite.exec(
+	const sqlite = await migratedCoreFixture();
+
+	await sqlite.engine.exec(
 		`INSERT INTO organizations(id,name,slug) VALUES('${org}','Fictional','fictional'); INSERT INTO users(id,email) VALUES('person','person@example.test'),('other','other@example.test'); INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,status,role) VALUES('member','${org}','person-sub','person','person@example.test','active','owner'),('other-member','${org}','other-sub','other','other@example.test','active','member'); INSERT INTO tedis(id,organization_id,name,slug,status) VALUES('${agent}','${org}','Draft author','draft-author','active'); INSERT INTO work_items(id,org_id,title,work_class,purpose_exception_expires_at,admission_spec_revision,created_at) VALUES('${work}','${org}','Draft','hygiene','2027-01-01T00:00:00.000Z','fixture','2026-10-19T00:00:00.000Z');`,
 	);
-	sqlite
-		.prepare(
-			"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata) VALUES(?,?,?,?,'Review this draft?',?,'tedi',?,'user','person','2026-10-19T00:00:00.000Z',?)",
-		)
-		.run(card, org, work, kind, originalBody, agent, JSON.stringify(metadata));
-	const db = createDbClient(createD1Facade(sqlite));
+	await sqlite.engine.query(
+		"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata) VALUES($1,$2,$3,$4,'Review this draft?',$5,'tedi',$6,'user','person','2026-10-19T00:00:00.000Z',$7)",
+		[card, org, work, kind, originalBody, agent, JSON.stringify(metadata)],
+	);
+	const db = sqlite.db;
 	const sent: unknown[] = [];
 	const base = {
 		db,
@@ -100,7 +96,7 @@ function fixture({
 	};
 }
 it("delivers feedback, pairs the owning rewrite, and keeps an append-only diff and restore history", async () => {
-	const { sqlite, target, other, owner, sent } = fixture();
+	const { sqlite, target, other, owner, sent } = await fixture();
 	await expect(other.requestCardChanges(changeRequest)).rejects.toMatchObject({
 		code: "FORBIDDEN",
 	});
@@ -180,25 +176,29 @@ it("delivers feedback, pairs the owning rewrite, and keeps an append-only diff a
 		{ revision: 4, body: "Original text", cause: "restore", parentRevision: 1 },
 	]);
 	expect(
-		sqlite
-			.prepare(
-				"SELECT event_kind FROM learning_interaction_events WHERE target_id=? AND scope_kind='personal' AND scope_id='person-sub' ORDER BY event_kind",
+		(
+			await sqlite.engine.query(
+				"SELECT event_kind FROM learning_interaction_events WHERE target_id=$1 AND scope_kind='personal' AND scope_id='person-sub' ORDER BY event_kind",
+				[card],
 			)
-			.all(card)
-			.map((row) => row.event_kind),
+		).rows.map((row) => row.event_kind),
 	).toEqual(["edited", "edited", "retried", "undone"]);
-	expect(() =>
-		sqlite.exec(
+	await expect(
+		sqlite.engine.exec(
 			"UPDATE work_interaction_card_revisions SET body='changed' WHERE revision=1",
 		),
-	).toThrow("append-only");
-	expect(() =>
-		sqlite.exec("DELETE FROM work_interaction_card_revisions WHERE revision=1"),
-	).toThrow("append-only");
+	).rejects.toThrow("append-only");
+	await expect(
+		sqlite.engine.exec(
+			"DELETE FROM work_interaction_card_revisions WHERE revision=1",
+		),
+	).rejects.toThrow("append-only");
 });
 
 it("keeps feedback pending and logs the cause if owner delivery fails", async () => {
-	const { target } = fixture({ failSend: new TypeError("queue unavailable") });
+	const { target } = await fixture({
+		failSend: new TypeError("queue unavailable"),
+	});
 	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 	onTestFinished(() => {
 		warn.mockRestore();
@@ -218,7 +218,7 @@ it("keeps feedback pending and logs the cause if owner delivery fails", async ()
 });
 
 it("releases a card whose owner never applies the change request", async () => {
-	const { target } = fixture();
+	const { target } = await fixture();
 	await target.requestCardChanges(changeRequest);
 	const retry = {
 		...changeRequest,
@@ -247,7 +247,7 @@ it.each([
 ] as const)(
 	"rejects a stale request for a %s card with %s",
 	async (kind, code) => {
-		const { target } = fixture({ kind });
+		const { target } = await fixture({ kind });
 		await expect(
 			target.requestCardChanges({
 				...changeRequest,
@@ -258,9 +258,9 @@ it.each([
 );
 
 it("isolates revisions from the same recipient in another organization", async () => {
-	const { sqlite, target, human } = fixture();
+	const { sqlite, target, human } = await fixture();
 	const otherOrg = "55555555-5555-4555-8555-555555555555";
-	sqlite.exec(`
+	await sqlite.engine.exec(`
 		INSERT INTO organizations(id,name,slug) VALUES('${otherOrg}','Elsewhere','elsewhere');
 		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,status,role)
 		VALUES('elsewhere-member','${otherOrg}','person-sub','person','person@example.test','active','owner');
@@ -275,7 +275,7 @@ it.each(["instruction", "initial revision"] as const)(
 	"returns the secret warning without saving a change when the %s contains a secret",
 	async (source) => {
 		const secret = "fc-" + "fictional".repeat(5);
-		const { target, sent } = fixture({
+		const { target, sent } = await fixture({
 			originalBody:
 				source === "initial revision"
 					? `Original text with ${secret}`
@@ -315,7 +315,7 @@ it("versions a structured plan together with its visible text and restores both"
 		...original,
 		item: { ...original.item, title: "Revised task" },
 	};
-	const { sqlite, target, owner } = fixture({
+	const { sqlite, target, owner } = await fixture({
 		kind: "handoff",
 		originalBody: "Create the first task.",
 		metadata: { schema: "tedix.work-proposal.v1", proposal: original },
@@ -334,7 +334,8 @@ it("versions a structured plan together with its visible text and restores both"
 		}),
 	).rejects.toMatchObject({ code: "CONFLICT" });
 	expect(
-		sqlite.prepare("SELECT COUNT(*) AS count FROM work_items").get()?.count,
+		(await sqlite.engine.query("SELECT COUNT(*) AS count FROM work_items"))
+			.rows[0]?.count,
 	).toBe(1);
 	const { pending } = await target.cardHistory({ requestId: card });
 	const input = {
@@ -369,7 +370,7 @@ it("versions a structured plan together with its visible text and restores both"
 });
 
 it("feeds only explicitly saved personal style into future drafts and removes it on Not true", async () => {
-	const { db, target, other, owner } = fixture();
+	const { db, target, other, owner } = await fixture();
 	await target.requestCardChanges({
 		...changeRequest,
 		instruction: "Use short sentences without a sign-off",

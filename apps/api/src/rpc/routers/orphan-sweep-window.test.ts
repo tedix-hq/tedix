@@ -1,3 +1,8 @@
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+	seedCoreTedi,
+} from "../../../test/core-postgres";
 /**
  * The orphan sweep's scan window.
  *
@@ -11,16 +16,7 @@
  * These pin both halves — the floor exists, and it does not drop a run that is
  * still legitimately orphaned inside the window.
  */
-
-import { DatabaseSync } from "node:sqlite";
-import { createDbClient } from "@tedix/db/client";
-import {
-	chatDispatchIdempotency,
-	tediApprovalRequests,
-	tediRuntimeEvents,
-} from "@tedix/db/schema";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { tediRuntimeEvents } from "@tedix/db/schema";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { findOrphanRuns } from "./cognitive-runtime/orphan-runs";
 
@@ -29,17 +25,16 @@ const ago = (ms: number) => new Date(NOW.getTime() - ms).toISOString();
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
-function setup() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	sqlite.exec(
-		schemaDdl(tediRuntimeEvents, chatDispatchIdempotency, tediApprovalRequests),
-	);
-	return createDbClient(createD1Facade(sqlite));
+async function setup() {
+	const core = await migratedCoreFixture();
+	await seedCoreOrganizations(core.db, "org-1");
+	await seedCoreTedi(core.db, "org-1", "tedi-1");
+
+	return core.db;
 }
 
 async function seedOrphan(
-	db: ReturnType<typeof setup>,
+	db: Awaited<ReturnType<typeof setup>>,
 	runId: string,
 	startedAt: string,
 ) {
@@ -56,10 +51,10 @@ async function seedOrphan(
 }
 
 describe("findOrphanRuns scan window", () => {
-	let db: ReturnType<typeof setup>;
+	let db: Awaited<ReturnType<typeof setup>>;
 
-	beforeEach(() => {
-		db = setup();
+	beforeEach(async () => {
+		db = await setup();
 	});
 
 	it("returns an orphan inside the lookback window", async () => {
@@ -97,10 +92,10 @@ describe("findOrphanRuns scan window", () => {
 });
 
 describe("findOrphanRuns retry ownership", () => {
-	let db: ReturnType<typeof setup>;
+	let db: Awaited<ReturnType<typeof setup>>;
 
-	beforeEach(() => {
-		db = setup();
+	beforeEach(async () => {
+		db = await setup();
 	});
 
 	async function seedRetryLease(runId: string, at: string, until: string) {

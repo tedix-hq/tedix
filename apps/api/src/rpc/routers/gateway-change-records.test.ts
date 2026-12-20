@@ -1,3 +1,7 @@
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../../test/core-postgres";
 import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import {
@@ -10,7 +14,6 @@ import { createDbClient } from "@tedix/db/client";
 import type { OrganizationLogAppendInput } from "@tedix/db/queries/durable-sqlite/organization-log-rpc";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { installOrganizationLogFixture } from "../../../test/organization-log-fixture";
 import { handleAutomationEventMessage } from "../../jobs/automation-event-dispatch";
@@ -53,14 +56,11 @@ const entry = (
 	}) as unknown as OrganizationLogAppendInput;
 
 async function membersDb(members: readonly MemberRow[]) {
-	// The member table's organization reference is not under test here.
-	const sqlite = new DatabaseSync(":memory:", {
-		enableForeignKeyConstraints: false,
-	});
-	onTestFinished(() => sqlite.close());
-	sqlite.exec(schemaDdl(organizationMembers));
-	const facade = createD1Facade(sqlite);
-	const db = createDbClient(facade);
+	const { db } = await migratedCoreFixture();
+	await seedCoreOrganizations(
+		db,
+		...new Set(members.map(([organizationId]) => organizationId)),
+	);
 	await db.insert(organizationMembers).values(
 		members.map(([organizationId, descopeUserId, role, status]) => ({
 			id: `${organizationId}:${descopeUserId}`,
@@ -71,7 +71,7 @@ async function membersDb(members: readonly MemberRow[]) {
 			status: status ?? "active",
 		})),
 	);
-	return { facade, db };
+	return db;
 }
 
 const auditClient = (db: Db, env: unknown, context: Partial<BaseContext>) =>
@@ -235,7 +235,7 @@ describe("owner and admin read of gateway change records", () => {
 		page.records.map((record) => record.sequence);
 
 	async function ledger() {
-		const { db } = await membersDb([
+		const db = await membersDb([
 			[ORG_A, "owner-a", "owner"],
 			[ORG_A, "admin-a", "admin"],
 			[ORG_A, "member-a", "member"],
@@ -433,7 +433,7 @@ describe("verifying an export offline", () => {
 	};
 
 	async function sealedLedger() {
-		const { facade, db } = await membersDb([
+		const db = await membersDb([
 			[ORG_A, "owner-a", "owner"],
 			[ORG_A, "member-a", "member"],
 			[ORG_B, "owner-b", "owner"],
@@ -458,7 +458,6 @@ describe("verifying an export offline", () => {
 		])) as CryptoKeyPair;
 		const env = {
 			ENVIRONMENT: "test",
-			DB: facade,
 			CHANGE_RECORD_SIGNING_KEY: encodeBase64(
 				new Uint8Array(await crypto.subtle.exportKey("pkcs8", pair.privateKey)),
 			),

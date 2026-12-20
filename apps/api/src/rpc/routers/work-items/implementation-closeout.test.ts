@@ -1,6 +1,7 @@
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../../../test/core-postgres";
 import { gitCommitAliases } from "@tedix/db/schema/git-commit-aliases";
 import type { WorkItem } from "@tedix/db/schema/work-items";
 import { expect, it, vi } from "vite-plus/test";
@@ -49,8 +50,9 @@ it("corrects only the delivering agent's observed implementation and protects se
 			doneLooksLike: "Publish a checked build from the registered source.",
 		},
 	} as WorkItem;
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	const context = { db: createDbClient(createD1Facade(sqlite)) } as BaseContext;
+	const core = await migratedCoreFixture();
+	await seedCoreOrganizations(core.db, work.orgId);
+	const context = { db: core.db } as BaseContext;
 	const externalSessionKey = "codex:verified-session";
 	const actor = {
 		id: "agent",
@@ -61,6 +63,10 @@ it("corrects only the delivering agent's observed implementation and protects se
 	const sha = "a".repeat(40);
 	const projectId = "10000000-0000-4000-8000-000000000002";
 	const repository = "example/project";
+	await core.engine.query(
+		"INSERT INTO projects(id, org_id, key, name, created_at) VALUES ($1, $2, 'EXAMPLE', 'Example', '2026-01-01')",
+		[projectId, work.orgId],
+	);
 	const event = {
 		projectId,
 		repository,

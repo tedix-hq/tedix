@@ -1,7 +1,9 @@
-import { createDbClient, type DbClient } from "@tedix/db/client";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../../../test/core-postgres";
+import { type DbClient } from "@tedix/db/client";
 import { tedis } from "@tedix/db/schema/tedis";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { CreateWorkItemInputSchema } from "@tedix/api-contract/schemas/work-item-input";
 import type { BaseContext } from "../../orpc";
 import { expect, it } from "vite-plus/test";
@@ -15,7 +17,7 @@ const project = "22222222-2222-4222-8222-222222222222";
 it.each(["foreign", "retired"])(
 	"rejects a %s bound worker before granting member creation authority",
 	async (state) => {
-		const { context, db, sqlite } = fixture();
+		const { context, db, core } = await fixture();
 		await db.insert(tedis).values({
 			id: "bound-worker",
 			organizationId: state === "foreign" ? "foreign" : org,
@@ -26,17 +28,20 @@ it.each(["foreign", "retired"])(
 		context.tediId = "bound-worker";
 		await expect(create(context)).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(
-			sqlite.prepare("SELECT count(*) AS count FROM work_items").get(),
+			(await core.engine.query("SELECT count(*) AS count FROM work_items"))
+				.rows[0],
 		).toEqual({ count: 0 });
 	},
 );
 
-function fixture() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite.exec(`INSERT INTO organizations(id,name,slug) VALUES('${org}','Example','example');
+async function fixture() {
+	const core = await migratedCoreFixture();
+	await seedCoreOrganizations(core.db, "foreign");
+	await core.engine
+		.exec(`INSERT INTO organizations(id,name,slug) VALUES('${org}','Example','example');
 		INSERT INTO projects(id,org_id,key,name,status,metadata,created_at) VALUES('${project}','${org}','P','Project','active','{}','2026-10-19');
 		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES('m','${org}','subject','member','member@example.test','member','active');`);
-	const db = createDbClient(createD1Facade(sqlite));
+	const db = core.db;
 	const context = {
 		db,
 		organizationId: org,
@@ -49,7 +54,7 @@ function fixture() {
 			"X-Tedix-Acting-User": "subject",
 		}),
 	} as BaseContext;
-	return { sqlite, db, context };
+	return { core, db, context };
 }
 
 async function create(context: BaseContext, title = "Fictional Home task") {
@@ -85,7 +90,7 @@ async function bindPrimaryWorker(context: BaseContext, db: DbClient) {
 it.each(["subject", "member"])(
 	"attributes Home creation to the bound tedi for a %s member claim, not to the member",
 	async (subject) => {
-		const { context, sqlite, db } = fixture();
+		const { context, core, db } = await fixture();
 		context.headers.set("X-Tedix-Acting-User", subject);
 		context.descopeUserId = subject;
 		await bindPrimaryWorker(context, db);
@@ -95,11 +100,12 @@ it.each(["subject", "member"])(
 			accountableOwnerId: "primary",
 		});
 		expect(
-			sqlite
-				.prepare(
-					"SELECT actor_type,actor_id FROM work_events WHERE work_item_id=? AND event_type='work.created'",
+			(
+				await core.engine.query(
+					"SELECT actor_type,actor_id FROM work_events WHERE work_item_id=$1 AND event_type='work.created'",
+					[item.id],
 				)
-				.get(item.id),
+			).rows[0],
 		).toEqual({ actor_type: "tedi", actor_id: "primary" });
 		const member = {
 			...context,
@@ -120,47 +126,54 @@ it.each(["subject", "member"])(
 it.each(["deactivated", "foreign", "viewer"])(
 	"does not create a Work under a %s member claim",
 	async (state) => {
-		const { context, sqlite, db } = fixture();
+		const { context, core, db } = await fixture();
 		await bindPrimaryWorker(context, db);
 		if (state === "deactivated")
-			sqlite.exec("UPDATE organization_members SET status='deactivated'");
+			await core.engine.exec(
+				"UPDATE organization_members SET status='deactivated'",
+			);
 		if (state === "foreign")
-			sqlite.exec("UPDATE organization_members SET organization_id='foreign'");
+			await core.engine.exec(
+				"UPDATE organization_members SET organization_id='foreign'",
+			);
 		if (state === "viewer")
-			sqlite.exec("UPDATE organization_members SET role='viewer'");
+			await core.engine.exec("UPDATE organization_members SET role='viewer'");
 		await expect(create(context)).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(
-			sqlite.prepare("SELECT count(*) AS count FROM work_items").get(),
+			(await core.engine.query("SELECT count(*) AS count FROM work_items"))
+				.rows[0],
 		).toEqual({ count: 0 });
 	},
 );
 
 it("keeps a directly authenticated member as creator despite forged acting-user headers", async () => {
-	const { context, sqlite } = fixture();
+	const { context, core } = await fixture();
 	context.authType = "user";
 	context.user = { sub: "subject" } as NonNullable<BaseContext["user"]>;
 	context.headers.set("X-Tedix-Acting-User", "someone-else");
 	const item = await create(context);
 	expect(
-		sqlite
-			.prepare(
-				"SELECT actor_id FROM work_events WHERE work_item_id=? AND event_type='work.created'",
+		(
+			await core.engine.query(
+				"SELECT actor_id FROM work_events WHERE work_item_id=$1 AND event_type='work.created'",
+				[item.id],
 			)
-			.get(item.id),
+		).rows[0],
 	).toEqual({ actor_id: "member" });
 });
 
 it("rejects conflicting trusted creator claims before writing", async () => {
-	const { context, sqlite } = fixture();
+	const { context, core } = await fixture();
 	context.descopeUserId = "another-subject";
 	await expect(create(context)).rejects.toMatchObject({ code: "FORBIDDEN" });
 	expect(
-		sqlite.prepare("SELECT count(*) AS count FROM work_items").get(),
+		(await core.engine.query("SELECT count(*) AS count FROM work_items"))
+			.rows[0],
 	).toEqual({ count: 0 });
 });
 
 it("rejects receipt reminders without an existing Work target", async () => {
-	const { context, db } = fixture();
+	const { context, db } = await fixture();
 	await bindPrimaryWorker(context, db);
 	await expect(
 		create(
@@ -177,7 +190,7 @@ it("rejects receipt reminders without an existing Work target", async () => {
 it.each(["apikey", "tedi", "unmarked", "public", "internal"])(
 	"does not manufacture member ownership from a %s acting-user claim",
 	async (principal) => {
-		const { context, sqlite } = fixture();
+		const { context, core } = await fixture();
 		if (principal === "apikey") context.authType = "apikey";
 		if (principal === "tedi") {
 			context.authType = "tedi";
@@ -189,11 +202,12 @@ it.each(["apikey", "tedi", "unmarked", "public", "internal"])(
 			applyInboundTrustHeaderHygiene(context.headers, false);
 		const item = await create(context);
 		expect(
-			sqlite
-				.prepare(
-					"SELECT count(*) AS count FROM work_events WHERE work_item_id=? AND actor_type='user'",
+			(
+				await core.engine.query(
+					"SELECT count(*) AS count FROM work_events WHERE work_item_id=$1 AND actor_type='user'",
+					[item.id],
 				)
-				.get(item.id),
+			).rows[0],
 		).toEqual({ count: 0 });
 		const member = {
 			...context,

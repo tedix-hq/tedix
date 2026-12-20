@@ -1,13 +1,11 @@
-import { DatabaseSync } from "node:sqlite";
-import { createDbClient } from "@tedix/db/client";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../../../test/core-postgres";
 import * as appQueries from "@tedix/db/queries/apps";
 import * as workflowQueries from "@tedix/db/queries/cognitive/skill-catalog";
 import { createFact, updateFact } from "@tedix/db/queries/memory-graph/facts";
 import * as tediQueries from "@tedix/db/queries/tedi-roster";
-import { memoryFactCitations } from "@tedix/db/schema";
-import { memoryDomains, memoryFacts } from "@tedix/db/schema/memory-facts";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { KernelContextCache } from "../../../kernel/context-cache";
 import { assembleHomeContext } from "./context-assembly";
@@ -15,11 +13,11 @@ import { renderHomeContextPrompt } from "./context-render";
 
 describe("Home fact freshness with a warm context cache", () => {
 	it("renders an updated fact on the next turn and withholds it after archival", async () => {
-		const sqlite = new DatabaseSync(":memory:");
+		const sqlite = await migratedCoreFixture();
+		await seedCoreOrganizations(sqlite.db, "org-fixture");
 		// Only memory persistence is under test; inventory reads warm the cache.
-		sqlite.exec("PRAGMA foreign_keys = OFF");
-		sqlite.exec(schemaDdl(memoryDomains, memoryFacts, memoryFactCitations));
-		const db = createDbClient(createD1Facade(sqlite));
+
+		const db = sqlite.db;
 		vi.spyOn(tediQueries, "getTedisByOrganization").mockResolvedValue([]);
 		vi.spyOn(appQueries, "getAppsByOrganization").mockResolvedValue([]);
 		vi.spyOn(workflowQueries, "listKernelWorkflowCatalog").mockResolvedValue(
@@ -66,7 +64,6 @@ describe("Home fact freshness with a warm context cache", () => {
 			expect(renderHomeContextPrompt(archived)).not.toContain("cobalt-42");
 		} finally {
 			vi.restoreAllMocks();
-			sqlite.close();
 		}
 	});
 });

@@ -1,12 +1,11 @@
-import { DatabaseSync } from "node:sqlite";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../../../test/core-postgres";
 import { call } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
 import { getTediById } from "@tedix/db/queries/tedi-reads";
-import { auditEvents } from "@tedix/db/schema/audit-events";
 import { tedis } from "@tedix/db/schema/tedis";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { describe, expect, onTestFinished, test, vi } from "vite-plus/test";
+import { describe, expect, test, vi } from "vite-plus/test";
 import { apiKeyContext, userContext } from "../../test-context";
 import {
 	decommissionTediProcedure,
@@ -62,11 +61,10 @@ describe("tedis.decommission authorization", () => {
 	});
 
 	test("a delegated service binding stays tenant-scoped; a platform key can decommission across tenants", async () => {
-		const sqlite = new DatabaseSync(":memory:");
-		onTestFinished(() => sqlite.close());
-		sqlite.exec("PRAGMA foreign_keys=OFF");
-		sqlite.exec(schemaDdl(tedis, auditEvents));
-		const db = createDbClient(createD1Facade(sqlite));
+		const core = await migratedCoreFixture();
+		await seedCoreOrganizations(core.db, orgId);
+
+		const db = core.db;
 		await db.insert(tedis).values({
 			id: tediId,
 			organizationId: orgId,

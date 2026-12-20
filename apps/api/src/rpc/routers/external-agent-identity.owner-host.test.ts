@@ -1,7 +1,8 @@
-import { DatabaseSync } from "node:sqlite";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../../test/core-postgres";
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { externalAgentIdentityContractRouter } from "./external-agent-identity";
@@ -43,33 +44,7 @@ const OTHER_ORG = "00000000-0000-4000-8000-000000000002";
 const OWNER = "usr-owner-example";
 const OTHER = "usr-other-example";
 
-const DDL = `
-CREATE TABLE external_agent_principals (
- id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, key TEXT NOT NULL,
- display_name TEXT NOT NULL, status TEXT NOT NULL,
- credential_binding_type TEXT NOT NULL, credential_binding_id TEXT NOT NULL,
- created_by_type TEXT NOT NULL, created_by_id TEXT NOT NULL, metadata TEXT NOT NULL,
- created_at TEXT NOT NULL, updated_at TEXT NOT NULL
-);
-CREATE UNIQUE INDEX uniq_external_agent_principal_key
- ON external_agent_principals (organization_id, key);
-CREATE UNIQUE INDEX uniq_external_agent_credential_binding
- ON external_agent_principals
- (organization_id, credential_binding_type, credential_binding_id);
-CREATE TABLE external_agent_sessions (
- id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, principal_id TEXT NOT NULL,
- external_session_key TEXT NOT NULL, harness TEXT NOT NULL,
- harness_version TEXT NOT NULL, model_provider TEXT NOT NULL,
- model_id TEXT NOT NULL, model_version TEXT NOT NULL,
- identity_source TEXT NOT NULL, status TEXT NOT NULL,
- credit_eligible INTEGER NOT NULL, started_at TEXT NOT NULL,
- last_seen_at TEXT NOT NULL, ended_at TEXT, metadata TEXT NOT NULL
-);
-CREATE UNIQUE INDEX uniq_external_agent_session_key
- ON external_agent_sessions (organization_id, harness, external_session_key);
-`;
-
-let sqlite: DatabaseSync;
+let core: Awaited<ReturnType<typeof migratedCoreFixture>>;
 
 function userContext(
 	userId = OWNER,
@@ -85,7 +60,7 @@ function userContext(
 		userId,
 		userRole: "member",
 		organizationId: ORG,
-		db: createDbClient(createD1Facade(sqlite)) as BaseContext["db"],
+		db: core.db as BaseContext["db"],
 		env: { ENVIRONMENT: "test" } as CloudflareEnv,
 		headers: new Headers(),
 		rateLimiter: { limit: async () => ({ success: true }) } as RateLimit,
@@ -107,9 +82,9 @@ const TUPLE = {
 	modelVersion: "2026-10-01",
 };
 
-beforeEach(() => {
-	sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(DDL);
+beforeEach(async () => {
+	core = await migratedCoreFixture();
+	await seedCoreOrganizations(core.db, ORG, OTHER_ORG);
 	members.clear();
 	for (const [organizationId, userId] of [
 		[ORG, OWNER],

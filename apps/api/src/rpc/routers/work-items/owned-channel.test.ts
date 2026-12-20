@@ -1,8 +1,5 @@
-import type { DatabaseSync } from "node:sqlite";
+import { migratedCoreFixture } from "../../../../test/core-postgres";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { signOwnedChannelAuthorizationProof } from "@tedix/db/queries/owned-channel-authorization";
 import type { BaseContext } from "../../orpc";
 
@@ -25,7 +22,7 @@ import {
 
 const id = "11111111-1111-4111-8111-111111111111";
 const orgId = "22222222-2222-4222-8222-222222222222";
-let sqlite: DatabaseSync;
+let core: Awaited<ReturnType<typeof migratedCoreFixture>>;
 let context: BaseContext;
 let input: {
 	id: string;
@@ -53,22 +50,24 @@ function revoke() {
 		lastEventId: undefined,
 	});
 }
-beforeEach(() => {
+beforeEach(async () => {
 	vi.resetAllMocks();
-	// The Work item is mocked, so its events reference no stored row.
-	sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite
-		.prepare(
-			"INSERT INTO organizations (id, name, slug, metadata) VALUES (?, 'Example', 'example', ?)",
-		)
-		.run(
+	core = await migratedCoreFixture();
+	await core.engine.query(
+		"INSERT INTO organizations (id, name, slug, metadata) VALUES ($1, 'Example', 'example', $2)",
+		[
 			orgId,
 			JSON.stringify({
 				ownedChannel: { channel: "example.com/blog", collection: "articles" },
 			}),
-		);
+		],
+	);
+	await core.engine.query(
+		"INSERT INTO work_items(id, org_id, title, created_at) VALUES ($1, $2, 'Example Work', '2026-01-01')",
+		[id, orgId],
+	);
 	context = {
-		db: createDbClient(createD1Facade(sqlite)),
+		db: core.db,
 		authType: "user",
 		user: { sub: "verified-user" },
 		organizationId: orgId,
@@ -132,7 +131,8 @@ describe("owned-channel authorization", () => {
 				signature,
 			});
 			expect(
-				sqlite.prepare("SELECT count(*) AS count FROM work_events").get(),
+				(await core.engine.query("SELECT count(*) AS count FROM work_events"))
+					.rows[0],
 			).toEqual({ count: 1 });
 		},
 	);
@@ -180,7 +180,8 @@ describe("owned-channel authorization", () => {
 			input.validUntil = new Date(Date.now() + offset).toISOString();
 			await expect(authorize()).rejects.toMatchObject({ code: "BAD_REQUEST" });
 			expect(
-				sqlite.prepare("SELECT count(*) AS count FROM work_events").get(),
+				(await core.engine.query("SELECT count(*) AS count FROM work_events"))
+					.rows[0],
 			).toEqual({ count: 0 });
 		},
 	);
@@ -190,17 +191,20 @@ describe("owned-channel authorization", () => {
 	])(
 		"refuses to authorize until the organization sets its owned %s",
 		async (_setting, metadata) => {
-			sqlite.prepare("UPDATE organizations SET metadata = ?").run(metadata);
+			await core.engine.query("UPDATE organizations SET metadata = $1", [
+				metadata,
+			]);
 			await expect(authorize()).rejects.toMatchObject({
 				code: "BAD_REQUEST",
 			});
 			expect(
-				sqlite.prepare("SELECT count(*) AS count FROM work_events").get(),
+				(await core.engine.query("SELECT count(*) AS count FROM work_events"))
+					.rows[0],
 			).toEqual({ count: 0 });
 		},
 	);
 	it("writes signed revocation to the same event ledger, even without a configured channel", async () => {
-		sqlite.exec("DELETE FROM organizations");
+		await core.engine.exec("UPDATE organizations SET metadata = '{}'");
 		const event = await revoke();
 		expect(event.eventType).toBe("owned_channel_authorization_revoked");
 		const body = event.payload.body as string;
