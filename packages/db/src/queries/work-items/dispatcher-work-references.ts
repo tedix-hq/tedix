@@ -1,38 +1,31 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
+import { anyIds } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import { workItems } from "../../schema/work-items";
 
-/** Resolve reported references without exposing another organization's Work. */
+/** Resolve active and completed references without exposing another organization's Work. */
 export async function listDispatcherWorkReferences(
 	db: DbQueryClient,
 	orgId: string,
-	ids: string[],
+	ids: ReadonlySet<string>,
 ) {
+	if (!ids.size) return [];
 	const w = coreTable(db, workItems);
-	const unique = [...new Set(ids)];
-	const rows: Pick<
-		typeof workItems.$inferSelect,
-		"id" | "title" | "priority" | "disposition" | "completedAt"
-	>[] = [];
-	for (let offset = 0; offset < unique.length; offset += 50) {
-		rows.push(
-			...(await db
-				.select({
-					id: w.id,
-					title: w.title,
-					priority: w.priority,
-					disposition: w.disposition,
-					completedAt: w.completedAt,
-				})
-				.from(w)
-				.where(
-					and(
-						eq(w.orgId, orgId),
-						inArray(w.id, unique.slice(offset, offset + 50)),
-					),
-				)),
+	return db
+		.select({
+			id: w.id,
+			title: w.title,
+			priority: w.priority,
+			disposition: w.disposition,
+			completedAt: w.completedAt,
+		})
+		.from(w)
+		.where(
+			and(
+				eq(w.orgId, orgId),
+				anyIds(db, w.id, [...ids]),
+				inArray(w.disposition, ["accepted", "completed"]),
+			),
 		);
-	}
-	return rows;
 }

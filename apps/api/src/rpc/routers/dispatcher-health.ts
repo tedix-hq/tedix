@@ -1,5 +1,3 @@
-import { isD1CoreStore } from "@tedix/db/core-store/scope";
-import { listRunnerPolicyRevisions } from "@tedix/db/queries/runner-policy";
 import { getRunnerRules } from "@tedix/db/queries/runner-rules";
 import { SupervisorActivitySchema } from "@tedix/api-contract/schemas/dispatcher-health";
 import { isMachineWriteTool } from "@tedix/api-contract/schemas/machine-tool-names";
@@ -141,13 +139,12 @@ export const listDispatcherHealthProcedure = os.list
 	.handler(async ({ context }) => {
 		const now = new Date();
 		const orgId = requireOrgId(context);
-		const [{ reportStaleAfterSeconds: staleAfterSeconds }, [policy]] =
-			await Promise.all([
-				getDispatcherHealthSettings(context.db, orgId),
-				isD1CoreStore(context.env)
-					? []
-					: listRunnerPolicyRevisions(context.db, orgId, 1),
-			]);
+		const {
+			reportStaleAfterSeconds: staleAfterSeconds,
+			currentRoutingRevision,
+		} = await getDispatcherHealthSettings(context.db, orgId, {
+			includeRoutingRevision: true,
+		});
 		// Keep missed heartbeats visible for a day after the configured grace period.
 		const reportedSince = new Date(
 			now.getTime() - (staleAfterSeconds + 86_400) * 1_000,
@@ -160,20 +157,32 @@ export const listDispatcherHealthProcedure = os.list
 		const reports = withRetiredLanes(
 			rows.map((row) => toReport(row, now, staleAfterSeconds)),
 		);
-		const fresh = reports.filter(
-			(row) =>
-				!row.stale &&
-				now.getTime() - Date.parse(row.observedAt) <= staleAfterSeconds * 1000,
-		);
-		const ids = fresh.flatMap(({ duty }) => [
-			...(duty?.activity?.current.map(({ id }) => id) ?? []),
-			...(duty?.activity?.hostedSessions?.map(({ id }) => id) ?? []),
-			...(duty?.activity?.waiting.map(({ id }) => id) ?? []),
-			...(duty?.activity?.lastCompleted
-				? [duty.activity.lastCompleted.id]
-				: []),
-			...(duty?.skips?.entries.map(({ workItemId }) => workItemId) ?? []),
-		]);
+		const observedSince = now.getTime() - staleAfterSeconds * 1_000;
+		const ids = new Set<string>();
+		const lanesWithFreshSkips = new Set<(typeof reports)[number]>();
+		for (const report of reports) {
+			const { duty } = report;
+			if (
+				!duty ||
+				report.stale ||
+				!(Date.parse(report.observedAt) >= observedSince)
+			)
+				continue;
+			const { activity, skips } = duty;
+			if (activity) {
+				for (const { id } of activity.current) ids.add(id);
+				for (const { id } of activity.hostedSessions ?? []) ids.add(id);
+				for (const { id } of activity.waiting) ids.add(id);
+				if (activity.lastCompleted) ids.add(activity.lastCompleted.id);
+			}
+			if (report.running && skips) {
+				const observedAt = Date.parse(skips.observedAt);
+				if (observedAt >= observedSince && observedAt <= now.getTime()) {
+					lanesWithFreshSkips.add(report);
+					for (const { workItemId } of skips.entries) ids.add(workItemId);
+				}
+			}
+		}
 		const work = new Map(
 			(await listDispatcherWorkReferences(context.db, orgId, ids)).map(
 				(row) => [row.id, row],
@@ -183,13 +192,7 @@ export const listDispatcherHealthProcedure = os.list
 			const duty = report.duty;
 			if (!duty) continue;
 			if (duty.skips) {
-				const observedAt = Date.parse(duty.skips.observedAt);
-				if (
-					report.running &&
-					fresh.includes(report) &&
-					observedAt <= now.getTime() &&
-					now.getTime() - observedAt <= staleAfterSeconds * 1000
-				) {
+				if (lanesWithFreshSkips.has(report)) {
 					const entries = duty.skips.entries.filter(
 						({ workItemId }) =>
 							work.get(workItemId)?.disposition === "accepted",
@@ -244,7 +247,7 @@ export const listDispatcherHealthProcedure = os.list
 		}
 		return {
 			reportedAt: now.toISOString(),
-			currentRoutingRevision: policy?.revision ?? 0,
+			currentRoutingRevision,
 			data: reports,
 		};
 	});

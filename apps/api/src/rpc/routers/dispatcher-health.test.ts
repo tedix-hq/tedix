@@ -178,6 +178,7 @@ beforeEach(() => {
 	);
 	mocks.getDispatcherHealthSettings.mockResolvedValue({
 		reportStaleAfterSeconds: 300,
+		currentRoutingRevision: 0,
 	});
 	vi.useFakeTimers();
 	vi.setSystemTime(new Date(NOW));
@@ -849,7 +850,10 @@ describe("dispatcher health router", () => {
 	});
 
 	it("lists the caller organization's routing revision and judges staleness by its heartbeat grace", async () => {
-		runnerPolicy.listRunnerPolicyRevisions.mockResolvedValue([{ revision: 3 }]);
+		mocks.getDispatcherHealthSettings.mockResolvedValue({
+			reportStaleAfterSeconds: 300,
+			currentRoutingRevision: 3,
+		});
 		const reader = client("org-1", {
 			env: { ENVIRONMENT: "test", ...postgres } as CloudflareEnv,
 		});
@@ -869,14 +873,14 @@ describe("dispatcher health router", () => {
 			"org-1",
 			"2026-10-29T10:05:00.000Z",
 		);
-		expect(mocks.getDispatcherHealthSettings).toHaveBeenCalledWith({}, "org-1");
-		expect(runnerPolicy.listRunnerPolicyRevisions).toHaveBeenCalledWith(
+		expect(mocks.getDispatcherHealthSettings).toHaveBeenCalledWith(
 			{},
 			"org-1",
-			1,
+			{ includeRoutingRevision: true },
 		);
 		mocks.getDispatcherHealthSettings.mockResolvedValue({
 			reportStaleAfterSeconds: 600,
+			currentRoutingRevision: 3,
 		});
 		expect((await reader.list({})).data[0]).toMatchObject({
 			stale: false,
@@ -1112,7 +1116,21 @@ describe("reported task references", () => {
 		expect(mocks.listDispatcherWorkReferences).toHaveBeenCalledWith(
 			{},
 			"org-1",
-			expect.arrayContaining([own, foreign, done, hosted]),
+			new Set([own, foreign, done, hosted]),
+		);
+	});
+
+	it("does not hydrate Work referenced only by expired skips", async () => {
+		const expired = report();
+		const skipOnly = "55555555-5555-4555-8555-555555555555";
+		expired.duty.skips.observedAt = row.observedAt;
+		expired.duty.skips.entries[0]!.workItemId = skipOnly;
+		mocks.listDispatcherHealthReports.mockResolvedValue([expired]);
+		expect((await client().list()).data[0]!.duty!.skips).toBeUndefined();
+		expect(mocks.listDispatcherWorkReferences).toHaveBeenCalledExactlyOnceWith(
+			{},
+			"org-1",
+			new Set([own, foreign, done, hosted]),
 		);
 	});
 

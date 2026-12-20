@@ -82,10 +82,21 @@ it("persists per-organization alarm cadence without delaying default organizatio
 	await engine.exec(
 		`UPDATE organizations SET metadata = '{"dispatcherHealth":{"staleAfterMinutes":90,"alarmIntervalMinutes":10,"reportStaleAfterSeconds":600}}' WHERE id = 'busy'`,
 	);
-	expect(await getDispatcherHealthSettings(db, "busy")).toMatchObject({
+	await engine.exec(`
+		INSERT INTO runner_policy_revisions(organization_id,revision,policy,updated_at,updated_by)
+		VALUES ('busy',1,'{}','${T1}','owner'),
+			('busy',3,'{}','${T1}','owner'),
+			('idle',5,'{}','${T1}','owner');
+	`);
+	expect(
+		await getDispatcherHealthSettings(db, "busy", {
+			includeRoutingRevision: true,
+		}),
+	).toMatchObject({
 		staleAfterMinutes: 90,
 		reportStaleAfterSeconds: 600,
 		alarmIntervalMinutes: 10,
+		currentRoutingRevision: 3,
 	});
 	expect(await getDispatcherHealthSettings(db, "idle")).toMatchObject({
 		staleAfterMinutes: 45,
@@ -454,28 +465,38 @@ describe("dispatcher health queries", () => {
 	});
 });
 
-it("resolves reported Work only within the requested tenant and chunks large reference sets", async () => {
+it("resolves large reference sets with one tenant-scoped statement on both stores", async () => {
 	const sqlite = d1Fixture();
-	try {
-		const db = createDbQueryClient(createD1Facade(sqlite));
-		expect(
-			await listDispatcherWorkReferences(db, "idle", ["ready", "ready2"]),
-		).toEqual([]);
-		const refs = await listDispatcherWorkReferences(db, "busy", [
-			"ready",
-			"ready",
-			...Array.from({ length: 110 }, (_, i) => `missing-${i}`),
-		]);
-		expect(refs).toEqual([
-			{
-				id: "ready",
-				title: "Ready",
-				disposition: "accepted",
-				priority: "normal",
-				completedAt: null,
-			},
-		]);
-	} finally {
-		sqlite.close();
+	const statements: string[] = [];
+	const d1 = createDbQueryClient(
+		createD1Facade(sqlite, { onPrepare: (query) => statements.push(query) }),
+	);
+	const { db: postgres } = await fixture();
+	const ids = new Set([
+		"ready",
+		"proposed",
+		...Array.from({ length: 110 }, (_, i) => `missing-${i}`),
+		"ready2",
+	]);
+	for (const db of [d1, postgres]) {
+		expect(await listDispatcherWorkReferences(db, "idle", ids)).toEqual([]);
+		const refs = await listDispatcherWorkReferences(db, "busy", ids);
+		expect(refs).toHaveLength(2);
+		expect(refs).toEqual(
+			expect.arrayContaining([
+				{
+					id: "ready",
+					title: "Ready",
+					disposition: "accepted",
+					priority: "normal",
+					completedAt: null,
+				},
+				expect.objectContaining({ id: "ready2" }),
+			]),
+		);
+		expect(await listDispatcherWorkReferences(db, "busy", new Set())).toEqual(
+			[],
+		);
 	}
+	expect(statements).toHaveLength(2);
 });
