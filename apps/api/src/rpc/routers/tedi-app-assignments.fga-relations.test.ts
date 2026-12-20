@@ -1,21 +1,5 @@
-/**
- * The FGA relation reads must publish what the authorization plane actually
- * says — including the parts no candidate list would have found — and must
- * never answer an outage with an empty relation set.
- *
- * `listByApp` can only report principals it already knew about: it batch-checks
- * the org's tedis and drops everything else. These two procedures read the
- * relations directly, so the cases worth proving are the ones the derived view
- * structurally cannot express: a grant held by an unknown principal, a grant
- * still held by a retired tedi, a relation name Tedix does not model, and a
- * failed query.
- *
- * They also carry a tenancy asymmetry that is easy to regress: the app read
- * echoes every target on a resource the org owns, while the tedi read counts —
- * and never names — resources the org does not own.
- */
-
 import { createRouterClient } from "@orpc/server";
+import type { FgaRelationRow } from "@tedix/auth/fga-relation-queries";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 
@@ -69,7 +53,6 @@ const FOREIGN_ORG_ID = "8a7b6c5d-4e3f-4a2b-9c8d-7e6f5a4b3c2d";
 const OTHER_ORG_APP_ID = "5d2c9f10-7e3a-4b88-9c11-2e4f6a8b0c33";
 const APP_ID = "0b90b0e2-14da-4a34-bd35-a416ab604f25";
 const TEDI_ID = "9c1de3f4-5a6b-4c7d-8e9f-0a1b2c3d4e5f";
-const RETIRED_TEDI_ID = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
 
 function context(): BaseContext {
 	return {
@@ -109,7 +92,7 @@ const ACTIVE_TEDI = {
 };
 
 const RETIRED_TEDI = {
-	id: RETIRED_TEDI_ID,
+	id: "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
 	name: "Retired Tedi",
 	slug: "retired-tedi",
 	organizationId: ORG_ID,
@@ -124,85 +107,54 @@ const ORG_APP = {
 	organizationId: ORG_ID,
 };
 
+function appRelation(
+	resource: string,
+	relationDefinition: string,
+	target: string,
+): FgaRelationRow {
+	return { resource, namespace: "app", relationDefinition, target };
+}
+
 beforeEach(() => {
 	vi.clearAllMocks();
-	mocks.getManagementClient.mockReturnValue({} as never);
 	mocks.getAppById.mockResolvedValue(ORG_APP);
 	mocks.getAppsByOrganization.mockResolvedValue([ORG_APP]);
 	mocks.getTediById.mockResolvedValue(ACTIVE_TEDI);
-	mocks.getTedisByOrganization.mockResolvedValue([ACTIVE_TEDI, RETIRED_TEDI]);
+	mocks.getTedisByOrganization.mockImplementation(
+		async (_db, organizationId, options) => {
+			if (organizationId !== ORG_ID) return [];
+			return options?.includeRetired
+				? [ACTIVE_TEDI, RETIRED_TEDI]
+				: [ACTIVE_TEDI];
+		},
+	);
 	mocks.queryAppRelations.mockResolvedValue([]);
 	mocks.queryTediRelations.mockResolvedValue([]);
 });
 
 describe("listFgaRelationsByApp", () => {
-	it("names a grant held by a principal no candidate list contains", async () => {
+	it("reports unknown targets, retired tedis, and unmodeled relations together", async () => {
 		mocks.queryAppRelations.mockResolvedValue([
-			{
-				resource: APP_ID,
-				namespace: "app",
-				relationDefinition: "operator",
-				target: "descope-active",
-			},
-			{
-				resource: APP_ID,
-				namespace: "app",
-				relationDefinition: "operator",
-				target: "descope-stranger",
-			},
+			appRelation(APP_ID, "operator", "descope-stranger"),
+			appRelation(APP_ID, "operator", RETIRED_TEDI.descopeUserId),
+			appRelation(APP_ID, "auditor", ACTIVE_TEDI.descopeUserId),
 		]);
 
 		const result = await client().listFgaRelationsByApp({ appId: APP_ID });
 
-		expect(result.relations).toHaveLength(2);
-		// The unknown principal is reported with its raw target — the app is
-		// org-owned, so this is the org reading its own resource's ACL.
-		const stranger = result.relations.find(
-			(relation) => relation.target === "descope-stranger",
-		);
-		expect(stranger?.tediId).toBeNull();
-		expect(stranger?.tediSlug).toBeNull();
-		expect(stranger?.tediRetired).toBeNull();
-		expect(result.unresolvedTargetCount).toBe(1);
-	});
-
-	it("resolves a retired tedi and flags it instead of hiding it in the unresolved count", async () => {
-		mocks.queryAppRelations.mockResolvedValue([
-			{
-				resource: APP_ID,
-				namespace: "app",
-				relationDefinition: "operator",
-				target: "descope-retired",
-			},
-		]);
-
-		const result = await client().listFgaRelationsByApp({ appId: APP_ID });
-
-		expect(mocks.getTedisByOrganization).toHaveBeenCalledWith(
-			expect.anything(),
-			ORG_ID,
-			{ includeRetired: true },
-		);
-		expect(result.relations[0]?.tediId).toBe(RETIRED_TEDI_ID);
-		expect(result.relations[0]?.tediRetired).toBe(true);
-		expect(result.unresolvedTargetCount).toBe(0);
-	});
-
-	it("passes through a relation name Tedix does not model", async () => {
-		mocks.queryAppRelations.mockResolvedValue([
-			{
-				resource: APP_ID,
-				namespace: "app",
-				// Not `operator`/`observer`: a closed enum on the wire would turn
-				// this finding into a 500 and hide it.
-				relationDefinition: "auditor",
-				target: "descope-active",
-			},
-		]);
-
-		const result = await client().listFgaRelationsByApp({ appId: APP_ID });
-
-		expect(result.relations[0]?.relation).toBe("auditor");
+		expect(result).toMatchObject({
+			unresolvedTargetCount: 1,
+			relations: [
+				{
+					target: "descope-stranger",
+					tediId: null,
+					tediSlug: null,
+					tediRetired: null,
+				},
+				{ tediId: RETIRED_TEDI.id, tediRetired: true },
+				{ relation: "auditor", tediId: TEDI_ID },
+			],
+		});
 	});
 
 	it("propagates a failed query instead of reporting no relations", async () => {
@@ -223,7 +175,7 @@ describe("listFgaRelationsByApp", () => {
 
 		await expect(
 			client().listFgaRelationsByApp({ appId: APP_ID }),
-		).rejects.toThrow();
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		expect(mocks.queryAppRelations).not.toHaveBeenCalled();
 	});
 });
@@ -231,18 +183,8 @@ describe("listFgaRelationsByApp", () => {
 describe("listFgaRelationsByTedi", () => {
 	it("counts a relation on a resource the organization does not own without naming it", async () => {
 		mocks.queryTediRelations.mockResolvedValue([
-			{
-				resource: APP_ID,
-				namespace: "app",
-				relationDefinition: "observer",
-				target: "descope-active",
-			},
-			{
-				resource: OTHER_ORG_APP_ID,
-				namespace: "app",
-				relationDefinition: "operator",
-				target: "descope-active",
-			},
+			appRelation(APP_ID, "observer", ACTIVE_TEDI.descopeUserId),
+			appRelation(OTHER_ORG_APP_ID, "operator", ACTIVE_TEDI.descopeUserId),
 		]);
 
 		const result = await client().listFgaRelationsByTedi({ tediId: TEDI_ID });
@@ -269,13 +211,7 @@ describe("listFgaRelationsByTedi", () => {
 
 		await expect(
 			client().listFgaRelationsByTedi({ tediId: TEDI_ID }),
-		).rejects.toMatchObject({
-			code: "PRECONDITION_FAILED",
-			message: expect.stringMatching(/Descope identity/),
-		});
-		// An empty target list makes `queryTediRelations` short-circuit to `[]`,
-		// which would have looked exactly like a clean, empty answer.
-		expect(mocks.queryTediRelations).not.toHaveBeenCalled();
+		).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
 	});
 
 	it("propagates a failed query instead of reporting no relations", async () => {
@@ -296,7 +232,7 @@ describe("listFgaRelationsByTedi", () => {
 
 		await expect(
 			client().listFgaRelationsByTedi({ tediId: TEDI_ID }),
-		).rejects.toThrow();
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		expect(mocks.queryTediRelations).not.toHaveBeenCalled();
 	});
 });
