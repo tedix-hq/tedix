@@ -1,4 +1,30 @@
 import { fields, nestedId, revisionNumber, text } from "./os-audit-extract";
+import {
+	appliedBlueprintWorkspaceId,
+	blueprintApplicationMetadata,
+	blueprintNameMetadata,
+	createdProposalTarget,
+	executionArchiveMetadata,
+	executionCopyMetadata,
+	executionExportMetadata,
+	executionGadgetId,
+	gadgetExecutionMetadata,
+	galleryBlueprintMetadata,
+	galleryWorkspaceMetadata,
+	inputBlueprintId,
+	inputGadgetId,
+	instantiatedBlueprintMetadata,
+	instantiatedWorkspaceMetadata,
+	outputBlueprintId,
+	outputGadgetId,
+	outputPatchMetadata,
+	outputPatchOpsMetadata,
+	outputPatchTarget,
+	outputRecordId,
+	proposalDecisionMetadata,
+	proposalId,
+} from "./os-audit-workspace-content-extract";
+import { outputWorkspaceId } from "./os-audit-workspace-extract";
 import type { OsAuditRegistry } from "./os-audit";
 
 /**
@@ -20,7 +46,7 @@ export const OS_WORKSPACE_CONTENT_AUDIT: OsAuditRegistry = {
 	"gadgets.installOutputEditor": {
 		action: "os.output_editor.installed",
 		resourceType: "os_gadget",
-		resourceId: ({ output }) => nestedId(output, "gadget"),
+		resourceId: outputGadgetId,
 		metadata: ({ input }) => ({
 			workspaceId: input.workspaceId,
 			outputId: input.outputId,
@@ -31,7 +57,7 @@ export const OS_WORKSPACE_CONTENT_AUDIT: OsAuditRegistry = {
 	"gadgets.installDocument": {
 		action: "os.doc_app.installed",
 		resourceType: "os_gadget",
-		resourceId: ({ output }) => nestedId(output, "gadget"),
+		resourceId: outputGadgetId,
 		metadata: ({ input }) => ({
 			workspaceId: input.workspaceId,
 			outputId: input.outputId,
@@ -40,7 +66,7 @@ export const OS_WORKSPACE_CONTENT_AUDIT: OsAuditRegistry = {
 	"gadgets.create": {
 		action: "os.gadget.created",
 		resourceType: "os_gadget",
-		resourceId: ({ output }) => nestedId(output, "gadget"),
+		resourceId: outputGadgetId,
 		metadata: ({ input, output }) => ({
 			workspaceId: input.workspaceId,
 			name: fields(output.gadget).name,
@@ -49,7 +75,7 @@ export const OS_WORKSPACE_CONTENT_AUDIT: OsAuditRegistry = {
 	"gadgets.revise": {
 		action: "os.gadget.revised",
 		resourceType: "os_gadget",
-		resourceId: ({ output }) => nestedId(output, "gadget"),
+		resourceId: outputGadgetId,
 		metadata: ({ output }) => ({
 			revision: revisionNumber(output),
 			revisionId: nestedId(output, "revision"),
@@ -58,76 +84,54 @@ export const OS_WORKSPACE_CONTENT_AUDIT: OsAuditRegistry = {
 	"gadgets.archive": {
 		action: "os.gadget.archived",
 		resourceType: "os_gadget",
-		resourceId: ({ output }) => nestedId(output, "gadget"),
+		resourceId: outputGadgetId,
 	},
 	"gadgets.restore": {
 		action: "os.gadget.restored",
 		resourceType: "os_gadget",
-		resourceId: ({ output }) => nestedId(output, "gadget"),
+		resourceId: outputGadgetId,
 	},
 	"gadgets.rename": {
 		action: "os.gadget.renamed",
 		resourceType: "os_gadget",
-		resourceId: ({ output }) => nestedId(output, "gadget"),
+		resourceId: outputGadgetId,
 		metadata: ({ output }) => ({ name: fields(output.gadget).name }),
 	},
 	"gadgets.delete": {
 		action: "os.gadget.deleted",
 		resourceType: "os_gadget",
 		// `{ deleted: true }` carries no id: the deleted resource is the input's.
-		resourceId: ({ input }) => text(input.gadgetId),
+		resourceId: inputGadgetId,
 		metadata: ({ input }) => ({ workspaceId: input.workspaceId }),
 	},
 	"gadgets.run": {
 		action: "os.gadget_execution.requested",
 		resourceType: EXECUTION_RESOURCE,
-		resourceId: ({ input, output }) =>
-			text(input.gadgetId) ?? text(fields(output.execution).gadgetId),
-		metadata: ({ input, output }) => ({
-			workspaceId: input.workspaceId,
-			executionId: nestedId(output, "execution"),
-			status: fields(output.execution).status,
-			policyDecision: fields(output.execution).policyDecision ?? null,
-		}),
+		resourceId: executionGadgetId,
+		metadata: gadgetExecutionMetadata,
 	},
 	"executions.copyOutput": {
 		action: "os.gadget_execution.output_copied",
 		resourceType: EXECUTION_RESOURCE,
-		resourceId: ({ input }) => text(input.gadgetId),
-		metadata: ({ input, output }) => ({
-			workspaceId: input.workspaceId,
-			executionId: input.executionId,
-			sha256: output.sha256,
-			bytes: output.bytes,
-			phase: fields(input.cutover).phase ?? "copy",
-		}),
+		resourceId: inputGadgetId,
+		metadata: executionCopyMetadata,
 	},
 	"executions.archiveDetachedOutputs": {
 		action: "os.gadget_execution.detached_outputs_archived",
 		resourceType: EXECUTION_RESOURCE,
 		resourceId: ({ input }) => text(input.workItemId),
-		metadata: ({ input, output }) => ({
-			workItemId: input.workItemId,
-			attemptId: input.attemptId,
-			verifiedExecutionIds: output.verifiedExecutionIds,
-		}),
+		metadata: executionArchiveMetadata,
 	},
 	"executions.export": {
 		action: "os.gadget_execution.exported",
 		resourceType: EXECUTION_RESOURCE,
-		resourceId: ({ input }) => text(input.gadgetId),
-		metadata: ({ input, output }) => ({
-			workspaceId: input.workspaceId,
-			executionId: input.executionId,
-			exportId: input.exportId,
-			fileName: output.fileName,
-			sizeBytes: output.sizeBytes,
-		}),
+		resourceId: inputGadgetId,
+		metadata: executionExportMetadata,
 	},
 	"outputs.create": {
 		action: "os.output.created",
 		resourceType: "os_output",
-		resourceId: ({ output }) => nestedId(output, "output"),
+		resourceId: outputRecordId,
 		metadata: ({ output }) => ({
 			workspaceId: fields(output.output).workspaceId,
 			kind: fields(output.output).kind,
@@ -137,13 +141,13 @@ export const OS_WORKSPACE_CONTENT_AUDIT: OsAuditRegistry = {
 	"outputs.rename": {
 		action: "os.output.renamed",
 		resourceType: "os_output",
-		resourceId: ({ output }) => nestedId(output, "output"),
+		resourceId: outputRecordId,
 		metadata: ({ output }) => ({ title: fields(output.output).title }),
 	},
 	"outputs.move": {
 		action: "os.output.moved",
 		resourceType: "os_output",
-		resourceId: ({ output }) => nestedId(output, "output"),
+		resourceId: outputRecordId,
 		metadata: ({ output }) => ({
 			workspaceId: fields(output.output).workspaceId,
 			previousWorkspaceId: output.previousWorkspaceId ?? null,
@@ -152,7 +156,7 @@ export const OS_WORKSPACE_CONTENT_AUDIT: OsAuditRegistry = {
 	"outputs.duplicate": {
 		action: "os.output.duplicated",
 		resourceType: "os_output",
-		resourceId: ({ output }) => nestedId(output, "output"),
+		resourceId: outputRecordId,
 		metadata: ({ input, output }) => ({
 			sourceOutputId: input.outputId,
 			workspaceId: fields(output.output).workspaceId,
@@ -163,63 +167,43 @@ export const OS_WORKSPACE_CONTENT_AUDIT: OsAuditRegistry = {
 	"outputs.revise": {
 		action: "os.output.revised",
 		resourceType: "os_output",
-		resourceId: ({ output }) => nestedId(output, "output"),
+		resourceId: outputRecordId,
 		metadata: ({ output }) => ({ revision: revisionNumber(output) }),
 	},
 	"outputs.patch": {
 		action: "os.output.patched",
 		resourceType: "os_output",
-		// An editor saves several times a minute while someone types. The first
-		// save of a burst is recorded; the ones that continue it are not.
-		resourceId: ({ output }) =>
-			(output as { continuesBurst?: unknown } | null)?.continuesBurst === true
-				? []
-				: nestedId(output, "output"),
-		metadata: ({ input, output }) => ({
-			revision: revisionNumber(output),
-			operations:
-				input.patch &&
-				typeof input.patch === "object" &&
-				"ops" in input.patch &&
-				Array.isArray(input.patch.ops)
-					? input.patch.ops.length
-					: 0,
-		}),
+		resourceId: outputPatchTarget,
+		metadata: outputPatchMetadata,
 	},
 	"outputs.patchDocument": {
 		action: "os.output.document_patched",
 		resourceType: "os_output",
-		resourceId: ({ output }) => nestedId(output, "output"),
-		metadata: ({ input, output }) => ({
-			revision: revisionNumber(output),
-			operations: Array.isArray(input.ops) ? input.ops.length : 0,
-		}),
+		resourceId: outputRecordId,
+		metadata: outputPatchOpsMetadata,
 	},
 	"outputs.patchSlides": {
 		action: "os.output.slides_patched",
 		resourceType: "os_output",
-		resourceId: ({ output }) => nestedId(output, "output"),
-		metadata: ({ input, output }) => ({
-			revision: revisionNumber(output),
-			operations: Array.isArray(input.ops) ? input.ops.length : 0,
-		}),
+		resourceId: outputRecordId,
+		metadata: outputPatchOpsMetadata,
 	},
 
 	"outputs.setSheetRange": {
 		action: "os.output.sheet_range_written",
 		resourceType: "os_output",
-		resourceId: ({ output }) => nestedId(output, "output"),
+		resourceId: outputRecordId,
 		metadata: ({ output }) => ({ revision: revisionNumber(output) }),
 	},
 	"outputs.archive": {
 		action: "os.output.archived",
 		resourceType: "os_output",
-		resourceId: ({ output }) => nestedId(output, "output"),
+		resourceId: outputRecordId,
 	},
 	"outputs.restore": {
 		action: "os.output.restored",
 		resourceType: "os_output",
-		resourceId: ({ output }) => nestedId(output, "output"),
+		resourceId: outputRecordId,
 	},
 	"outputs.delete": {
 		action: "os.output.deleted",
@@ -229,13 +213,13 @@ export const OS_WORKSPACE_CONTENT_AUDIT: OsAuditRegistry = {
 	"outputs.pin": {
 		action: "os.output.pinned",
 		resourceType: "os_output",
-		resourceId: ({ output }) => nestedId(output, "output"),
+		resourceId: outputRecordId,
 		metadata: ({ input }) => ({ pinned: input.pinned === true }),
 	},
 	"outputs.setFolder": {
 		action: "os.output.folder_set",
 		resourceType: "os_output",
-		resourceId: ({ output }) => nestedId(output, "output"),
+		resourceId: outputRecordId,
 		metadata: ({ input }) => ({ folderPath: input.folderPath ?? null }),
 	},
 	"outputs.renameFolder": {
@@ -266,7 +250,7 @@ export const OS_WORKSPACE_CONTENT_AUDIT: OsAuditRegistry = {
 	"collaboration.create": {
 		action: "os.collaboration_proposal.created",
 		resourceType: "os_collaboration_proposal",
-		resourceId: ({ output }) => nestedId(output, "proposal"),
+		resourceId: proposalId,
 		metadata: ({ output }) => ({
 			workspaceId: fields(output.proposal).workspaceId,
 			documentType: fields(output.proposal).documentType,
@@ -276,8 +260,7 @@ export const OS_WORKSPACE_CONTENT_AUDIT: OsAuditRegistry = {
 	"collaboration.createBlueprintAppUpdate": {
 		action: "os.collaboration_proposal.created",
 		resourceType: "os_collaboration_proposal",
-		resourceId: ({ output }) =>
-			output.status === "created" ? nestedId(output, "proposal") : [],
+		resourceId: createdProposalTarget,
 		metadata: ({ input }) => ({
 			workspaceId: input.workspaceId,
 			documentId: input.gadgetId,
@@ -287,19 +270,19 @@ export const OS_WORKSPACE_CONTENT_AUDIT: OsAuditRegistry = {
 	"collaboration.accept": {
 		action: "os.collaboration_proposal.accepted",
 		resourceType: "os_collaboration_proposal",
-		resourceId: ({ output }) => nestedId(output, "proposal"),
-		metadata: ({ input }) => ({ rationale: input.rationale ?? null }),
+		resourceId: proposalId,
+		metadata: proposalDecisionMetadata,
 	},
 	"collaboration.reject": {
 		action: "os.collaboration_proposal.rejected",
 		resourceType: "os_collaboration_proposal",
-		resourceId: ({ output }) => nestedId(output, "proposal"),
-		metadata: ({ input }) => ({ rationale: input.rationale ?? null }),
+		resourceId: proposalId,
+		metadata: proposalDecisionMetadata,
 	},
 	"collaboration.merge": {
 		action: "os.collaboration_proposal.merged",
 		resourceType: "os_collaboration_proposal",
-		resourceId: ({ output }) => nestedId(output, "proposal"),
+		resourceId: proposalId,
 		metadata: ({ output }) => ({
 			revisionId: nestedId(output, "revision"),
 			revision: revisionNumber(output),
@@ -309,7 +292,7 @@ export const OS_WORKSPACE_CONTENT_AUDIT: OsAuditRegistry = {
 	"blueprints.saveWorkspace": {
 		action: "os.blueprint.saved_from_workspace",
 		resourceType: "os_blueprint",
-		resourceId: ({ output }) => nestedId(output, "blueprint"),
+		resourceId: outputBlueprintId,
 		metadata: ({ input, output }) => ({
 			workspaceId: input.workspaceId,
 			revisionId: nestedId(output, "revision"),
@@ -318,13 +301,13 @@ export const OS_WORKSPACE_CONTENT_AUDIT: OsAuditRegistry = {
 	"blueprints.create": {
 		action: "os.blueprint.created",
 		resourceType: "os_blueprint",
-		resourceId: ({ output }) => nestedId(output, "blueprint"),
-		metadata: ({ output }) => ({ name: fields(output.blueprint).name }),
+		resourceId: outputBlueprintId,
+		metadata: blueprintNameMetadata,
 	},
 	"blueprints.revise": {
 		action: "os.blueprint.revised",
 		resourceType: "os_blueprint",
-		resourceId: ({ output }) => nestedId(output, "blueprint"),
+		resourceId: outputBlueprintId,
 		metadata: ({ output }) => ({
 			revision: revisionNumber(output),
 			revisionId: nestedId(output, "revision"),
@@ -333,41 +316,41 @@ export const OS_WORKSPACE_CONTENT_AUDIT: OsAuditRegistry = {
 	"blueprints.publish": {
 		action: "os.blueprint.published",
 		resourceType: "os_blueprint",
-		resourceId: ({ output }) => nestedId(output, "blueprint"),
+		resourceId: outputBlueprintId,
 		metadata: ({ output }) => ({ revision: revisionNumber(output) }),
 	},
 	"blueprints.archive": {
 		action: "os.blueprint.archived",
 		resourceType: "os_blueprint",
-		resourceId: ({ output }) => nestedId(output, "blueprint"),
+		resourceId: outputBlueprintId,
 	},
 	"blueprints.restore": {
 		action: "os.blueprint.restored",
 		resourceType: "os_blueprint",
-		resourceId: ({ output }) => nestedId(output, "blueprint"),
+		resourceId: outputBlueprintId,
 	},
 	"blueprints.delete": {
 		action: "os.blueprint.deleted",
 		resourceType: "os_blueprint",
-		resourceId: ({ input }) => text(input.blueprintId),
+		resourceId: inputBlueprintId,
 	},
 	"blueprints.setVisibility": {
 		action: "os.blueprint.visibility_set",
 		resourceType: "os_blueprint",
-		resourceId: ({ output }) => nestedId(output, "blueprint"),
+		resourceId: outputBlueprintId,
 		metadata: ({ input }) => ({ visibility: input.visibility }),
 	},
 	"blueprints.setFeatured": {
 		action: "os.blueprint.featured_set",
 		resourceType: "os_blueprint",
-		resourceId: ({ input }) => text(input.blueprintId),
+		resourceId: inputBlueprintId,
 		metadata: ({ input }) => ({ featured: input.featured }),
 	},
 	"blueprints.import": {
 		action: "os.blueprint.imported",
 		resourceType: "os_blueprint",
-		resourceId: ({ output }) => nestedId(output, "blueprint"),
-		metadata: ({ output }) => ({ name: fields(output.blueprint).name }),
+		resourceId: outputBlueprintId,
+		metadata: blueprintNameMetadata,
 	},
 	// Two rows: the materialized workspace answers "where did this come from",
 	// the source blueprint answers "who instantiated it". Both lookups matter
@@ -375,56 +358,35 @@ export const OS_WORKSPACE_CONTENT_AUDIT: OsAuditRegistry = {
 	"blueprints.apply": {
 		action: "os.blueprint.applied",
 		resourceType: "os_workspace",
-		resourceId: ({ output }) =>
-			typeof fields(output.receipt).workspaceId === "string"
-				? (fields(output.receipt).workspaceId as string)
-				: undefined,
-		metadata: ({ input, output }) => ({
-			blueprintId: input.blueprintId,
-			planSha256: fields(output.receipt).planSha256,
-			replayed: fields(output.receipt).replayed,
-		}),
+		resourceId: appliedBlueprintWorkspaceId,
+		metadata: blueprintApplicationMetadata,
 	},
 	"blueprints.instantiate": [
 		{
 			action: "os.blueprint.instantiated",
 			resourceType: "os_workspace",
-			resourceId: ({ output }) => nestedId(output, "workspace"),
-			metadata: ({ output }) => ({
-				blueprintId: nestedId(output, "blueprint"),
-				revision: revisionNumber(output),
-				gadgets: Array.isArray(output.gadgets) ? output.gadgets.length : 0,
-			}),
+			resourceId: outputWorkspaceId,
+			metadata: instantiatedWorkspaceMetadata,
 		},
 		{
 			action: "os.blueprint.instantiated",
 			resourceType: "os_blueprint",
-			resourceId: ({ output }) => nestedId(output, "blueprint"),
-			metadata: ({ output }) => ({
-				workspaceId: nestedId(output, "workspace"),
-				revision: revisionNumber(output),
-			}),
+			resourceId: outputBlueprintId,
+			metadata: instantiatedBlueprintMetadata,
 		},
 	],
 	"blueprints.instantiateFromGallery": [
 		{
 			action: "os.blueprint.instantiated_from_gallery",
 			resourceType: "os_workspace",
-			resourceId: ({ output }) => nestedId(output, "workspace"),
-			metadata: ({ input, output }) => ({
-				sourceBlueprintId: input.blueprintId,
-				copiedBlueprintId: nestedId(output, "blueprint"),
-				gadgets: Array.isArray(output.gadgets) ? output.gadgets.length : 0,
-			}),
+			resourceId: outputWorkspaceId,
+			metadata: galleryWorkspaceMetadata,
 		},
 		{
 			action: "os.blueprint.instantiated_from_gallery",
 			resourceType: "os_blueprint",
-			resourceId: ({ output }) => nestedId(output, "blueprint"),
-			metadata: ({ input, output }) => ({
-				sourceBlueprintId: input.blueprintId,
-				workspaceId: nestedId(output, "workspace"),
-			}),
+			resourceId: outputBlueprintId,
+			metadata: galleryBlueprintMetadata,
 		},
 	],
 };
