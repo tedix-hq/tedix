@@ -28,11 +28,13 @@ mock.module("./artifacts-git-read", () => ({
 		return { repoFound: true, cloneOk: true, files };
 	},
 }));
-let commits = 0;
+const commits: Parameters<
+	typeof import("./artifacts-git").commitDailyLogs
+>[0][] = [];
 mock.module("./artifacts-git", () => ({
-	commitDailyLogs: async () => {
-		commits++;
-		return { ok: true };
+	commitDailyLogs: async (input: (typeof commits)[number]) => {
+		commits.push(input);
+		return { commitOid: "artifact-commit" };
 	},
 }));
 const { runtimeRepositoryArtifacts } =
@@ -133,4 +135,21 @@ for (const content of ["a".repeat(2 * 1024 * 1024), "é".repeat(600_000)]) {
 		{ ok: false, error: "content too large" },
 	);
 }
-assert.equal(commits, 0, "oversized content must not be committed");
+assert.equal(commits.length, 0, "oversized content must not be committed");
+
+const written = await runtimeRepositoryArtifacts.writeArtifactFileTool.call(
+	writeHost,
+	{ path: " ///state/note.txt ", content: "é", message: "   " },
+	null,
+);
+assert.deepEqual(written, {
+	ok: true,
+	namespace: "tedix-prod",
+	repoName: "tedi-example",
+	path: "state/note.txt",
+	commitOid: "artifact-commit",
+	bytes: 2,
+});
+assert.equal(commits.length, 1);
+assert.deepEqual(commits[0]?.files, [{ path: "state/note.txt", content: "é" }]);
+assert.equal(commits[0]?.message, "artifact_write_file: state/note.txt");

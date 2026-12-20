@@ -19,8 +19,15 @@ import {
 	clampPositiveInt,
 	type RuntimeRepositoryHost,
 } from "./runtime-repository";
+import {
+	ARTIFACT_COMMIT_MESSAGE_MAX_CHARS,
+	ARTIFACT_READ_MAX_CHARS,
+	formatArtifactFileList,
+	formatArtifactText,
+	prepareArtifactWrite,
+} from "./runtime-repository-artifact-format";
 
-export const ARTIFACT_READ_MAX_CHARS = 80_000;
+export { ARTIFACT_READ_MAX_CHARS };
 
 export const runtimeRepositoryArtifacts = {
 	async listArtifactFilesTool(
@@ -49,9 +56,6 @@ export const runtimeRepositoryArtifacts = {
 			TEDIX_ARTIFACTS_NAMESPACE_PRODUCTION,
 			tediId,
 		);
-		const files = result.files
-			.filter((path) => !prefix || path.startsWith(prefix))
-			.slice(0, limit);
 		return {
 			ok: result.repoFound && result.cloneOk && !result.error,
 			repoFound: result.repoFound,
@@ -60,8 +64,7 @@ export const runtimeRepositoryArtifacts = {
 			namespace: TEDIX_ARTIFACTS_NAMESPACE_PRODUCTION,
 			repoName: tediId,
 			prefix,
-			files,
-			truncated: result.files.length > files.length,
+			...formatArtifactFileList(result.files, prefix, limit),
 		};
 	},
 	async readArtifactFileTool(
@@ -92,9 +95,7 @@ export const runtimeRepositoryArtifacts = {
 				tediId,
 				path: "AGENTS.md",
 				...instructions,
-				content: instructions.content.slice(0, maxChars),
-				chars: instructions.content.length,
-				truncated: instructions.content.length > maxChars,
+				...formatArtifactText(instructions.content, maxChars),
 			};
 		}
 		// A run artifact the ledger recorded (`workstation_process/<id>/stdout.log`,
@@ -143,9 +144,7 @@ export const runtimeRepositoryArtifacts = {
 			namespace: TEDIX_ARTIFACTS_NAMESPACE_PRODUCTION,
 			repoName: tediId,
 			path,
-			content: content.slice(0, maxChars),
-			chars: content.length,
-			truncated: content.length > maxChars,
+			...formatArtifactText(content, maxChars),
 		};
 	},
 	/**
@@ -177,21 +176,9 @@ export const runtimeRepositoryArtifacts = {
 		if (!this.env.ARTIFACTS || !this.env.CF_ACCOUNT_ID) {
 			return { ok: false, error: "ARTIFACTS binding is not configured" };
 		}
-		const path = normalizePortablePath(input.path);
-		if (!path) return { ok: false, error: "path must be a safe repo path" };
-		if (typeof input.content !== "string") {
-			return { ok: false, error: "content must be a string" };
-		}
-		if (
-			new TextEncoder().encode(input.content).byteLength >
-			ARTIFACT_WRITE_MAX_BYTES
-		) {
-			return { ok: false, error: "content too large" };
-		}
-		const message =
-			typeof input.message === "string" && input.message.trim()
-				? input.message.trim().slice(0, 200)
-				: `artifact_write_file: ${path}`;
+		const write = prepareArtifactWrite(input);
+		if (!write.ok) return write;
+		const { path, content, bytes, message } = write;
 
 		const run = async () => {
 			const { commitDailyLogs } = await import("./artifacts-git");
@@ -202,7 +189,7 @@ export const runtimeRepositoryArtifacts = {
 				namespace: TEDIX_ARTIFACTS_NAMESPACE_PRODUCTION,
 				tediId,
 				slug: slug || tediId,
-				files: [{ path, content: input.content as string }],
+				files: [{ path, content }],
 				message,
 			});
 		};
@@ -219,7 +206,7 @@ export const runtimeRepositoryArtifacts = {
 				repoName: tediId,
 				path,
 				commitOid,
-				bytes: new TextEncoder().encode(input.content).byteLength,
+				bytes,
 			};
 		} catch (err) {
 			return {
@@ -325,7 +312,7 @@ export const runtimeRepositoryArtifacts = {
 					content: z.string().max(ARTIFACT_WRITE_MAX_BYTES),
 					message: z
 						.string()
-						.max(200)
+						.max(ARTIFACT_COMMIT_MESSAGE_MAX_CHARS)
 						.optional()
 						.describe("Optional commit message subject."),
 				}),
