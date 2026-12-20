@@ -149,11 +149,11 @@ async function persistEditedOutputRevision(
 	baseRevision: OsOutputRevisionRow,
 	content: OsOutputContent,
 	note: string | undefined,
-	lap?: (stage: string) => void,
+	timing?: Parameters<typeof createOsOutputRevision>[4],
 ): Promise<{ output: OsOutput; revision: OsOutputRevision }> {
 	const creator = resolveCreator(context);
 	const accessEnvelope = await resolveAccessEnvelope(context);
-	lap?.("writeAccessMs");
+	timing?.lap("writeAccessMs");
 	const db = queryDb(context);
 	const result = await createOsOutputRevision(
 		db,
@@ -171,7 +171,7 @@ async function persistEditedOutputRevision(
 		},
 		context.env.R2_BUCKET,
 		baseRevision,
-		lap && { lap, waitUntil: context.waitUntil },
+		timing,
 	);
 	if (!result.ok) {
 		if (result.reason === "output_not_found") {
@@ -350,7 +350,9 @@ export const outputsPatchDocument = authorOs.outputs.patchDocument.handler(
 			base,
 			next,
 			input.note,
-			lap,
+			// Keep the room acknowledgement in the request. The room can accept
+			// the notice while its response to a deferred fetch still times out.
+			{ lap },
 		);
 		log("os_output_document_patched");
 		return saved;
@@ -452,7 +454,7 @@ export const outputsSetSheetRange = authorOs.outputs.setSheetRange.handler(
 			base,
 			next.data,
 			input.note,
-			lap,
+			{ lap, waitUntil: context.waitUntil },
 		);
 		log("os_output_sheet_range_saved");
 		return saved;

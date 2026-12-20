@@ -1,3 +1,4 @@
+import { workspaceRoomName } from "@tedix/api-contract/utils/workspace-room";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { coreTable } from "@tedix/db/core-store/client";
 import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
@@ -1428,18 +1429,54 @@ describe("output patch verbs", () => {
 				},
 			},
 		});
-		const patched = await c.org1.outputs.patchDocument({
+		const fetch = vi.fn(
+			async (_request: Request) => new Response(null, { status: 204 }),
+		);
+		const getByName = vi.fn(() => ({ fetch }));
+		const binding = workerEnv.APP_DRAFT_ROOM;
+		workerEnv.APP_DRAFT_ROOM = { getByName } as unknown as typeof binding;
+		const warn = vi.spyOn(console, "warn");
+		const waitUntil = vi.fn();
+		const client = workspaceClient({
+			context: {
+				...userContext({ env: c.env, organizationId: "org-1" }),
+				waitUntil,
+			},
+		});
+		const patched = await client.outputs
+			.patchDocument({
+				outputId: output.id,
+				expectedRevision: 1,
+				ops: [
+					{
+						op: "replace",
+						index: 0,
+						block: { type: "paragraph", text: "Updated **body**." },
+					},
+					{ op: "delete", index: 2 },
+					{
+						op: "insert",
+						index: 2,
+						block: { type: "quote", text: "Ship it." },
+					},
+				],
+			})
+			.finally(() => {
+				workerEnv.APP_DRAFT_ROOM = binding;
+				expect(
+					warn.mock.calls.some(([entry]) => entry?.event === "notice.failed"),
+				).toBe(false);
+				warn.mockRestore();
+			});
+		expect(waitUntil).not.toHaveBeenCalled();
+		expect(getByName).toHaveBeenCalledWith(
+			workspaceRoomName({ tenantSlug: "example", workspaceId }),
+		);
+		expect(fetch).toHaveBeenCalledTimes(1);
+		expect(await fetch.mock.calls[0]![0].json()).toEqual({
 			outputId: output.id,
-			expectedRevision: 1,
-			ops: [
-				{
-					op: "replace",
-					index: 0,
-					block: { type: "paragraph", text: "Updated **body**." },
-				},
-				{ op: "delete", index: 2 },
-				{ op: "insert", index: 2, block: { type: "quote", text: "Ship it." } },
-			],
+			revisionId: patched.revision.id,
+			revision: 2,
 		});
 		await expect(
 			c.org1.outputs.patchDocument({

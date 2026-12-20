@@ -22,6 +22,62 @@ import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 /** An organization's slug rarely changes; one read per isolate is enough. */
 const slugs = new Map<string, string>();
 const NOTICE_TIMEOUT_MS = 1_500;
+const SAFE_ERROR_NAMES = new Set([
+	"Error",
+	"TypeError",
+	"AbortError",
+	"TimeoutError",
+]);
+
+function safeErrorName(error: unknown): string {
+	if (error instanceof Error && SAFE_ERROR_NAMES.has(error.name))
+		return error.name;
+	return "UnknownError";
+}
+
+function warnNoticeFailure(reason: string, errorName: string, status?: number) {
+	console.warn({
+		component: "os-output-revision-notice",
+		event: "notice.failed",
+		outcome: "skipped",
+		reason,
+		errorName,
+		...(status === undefined ? {} : { status }),
+	});
+}
+
+async function postRoomNotice(
+	rooms: DurableObjectNamespace,
+	env: unknown,
+	roomName: string,
+	body: string,
+) {
+	const controller = new AbortController();
+	const timeout = setTimeout(() => controller.abort(), NOTICE_TIMEOUT_MS);
+	try {
+		const response = await durableObjectStubByName(rooms, env, roomName).fetch(
+			new Request(
+				`https://room.internal${WORKSPACE_ROOM_OUTPUT_REVISION_PATH}`,
+				{
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body,
+					redirect: "manual",
+					signal: controller.signal,
+				},
+			),
+		);
+		void response.body?.cancel().catch(() => undefined);
+		if (!response.ok)
+			warnNoticeFailure("room_http_error", "HttpError", response.status);
+	} catch (error) {
+		if (controller.signal.aborted)
+			warnNoticeFailure("room_timeout", "TimeoutError");
+		else warnNoticeFailure("room_request_failed", safeErrorName(error));
+	} finally {
+		clearTimeout(timeout);
+	}
+}
 
 export async function notifyOutputRevision(
 	deps: {
@@ -35,48 +91,41 @@ export async function notifyOutputRevision(
 	notice: WorkspaceOutputRevisionNotice,
 ): Promise<void> {
 	// A file outside a workspace has no room: nobody edits it live.
-	if (!deps.rooms || !output.workspaceId) return;
+	const { rooms } = deps;
+	const { workspaceId, organizationId } = output;
+	if (!rooms || !workspaceId) return;
+	let slug = slugs.get(organizationId);
 	try {
-		let slug = slugs.get(output.organizationId);
 		if (!slug) {
 			slug =
-				(await getOrganizationProfile(deps.db, output.organizationId))?.slug ??
+				(await getOrganizationProfile(deps.db, organizationId))?.slug ??
 				undefined;
-			if (!slug) return;
-			slugs.set(output.organizationId, slug);
+			if (!slug) {
+				warnNoticeFailure(
+					"organization_slug_missing",
+					"MissingOrganizationSlug",
+				);
+				return;
+			}
+			slugs.set(organizationId, slug);
 		}
-		const body = JSON.stringify(notice);
-		await Promise.all(
-			[slug, ...(deps.development && slug !== "local" ? ["local"] : [])].map(
-				(tenantSlug) =>
-					durableObjectStubByName(
-						deps.rooms!,
-						deps.env,
-						workspaceRoomName({
-							tenantSlug,
-							workspaceId: output.workspaceId!,
-						}),
-					).fetch(
-						new Request(
-							`https://room.internal${WORKSPACE_ROOM_OUTPUT_REVISION_PATH}`,
-							{
-								method: "POST",
-								headers: { "Content-Type": "application/json" },
-								body,
-								signal: AbortSignal.timeout(NOTICE_TIMEOUT_MS),
-							},
-						),
-					),
-			),
-		);
 	} catch (error) {
-		console.warn({
-			component: "os-output-revision-notice",
-			event: "notice.failed",
-			outcome: "skipped",
-			error: error instanceof Error ? error.name : "unknown",
-		});
+		warnNoticeFailure("organization_lookup_failed", safeErrorName(error));
+		return;
 	}
+	const body = JSON.stringify(notice);
+	const tenantSlugs =
+		deps.development && slug !== "local" ? [slug, "local"] : [slug];
+	await Promise.all(
+		tenantSlugs.map((tenantSlug) =>
+			postRoomNotice(
+				rooms,
+				deps.env,
+				workspaceRoomName({ tenantSlug, workspaceId }),
+				body,
+			),
+		),
+	);
 }
 
 /** Tests start from an empty slug cache. */

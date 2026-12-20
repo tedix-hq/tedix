@@ -17,14 +17,11 @@ const notice = {
 };
 const workspaceId = "11111111-1111-4111-8111-111111111111";
 
-const unreachableRooms = {
-	getByName: () => ({
-		fetch: async () => {
-			throw new Error("room unavailable");
-		},
-	}),
-} as unknown as DurableObjectNamespace;
+function roomsWithFetch(fetch: (request: Request) => Promise<Response>) {
+	return { getByName: () => ({ fetch }) } as unknown as DurableObjectNamespace;
+}
 const db = {} as never;
+const output = { organizationId: "org-1", workspaceId };
 
 describe("telling a workspace that a file has a new revision", () => {
 	beforeEach(() => {
@@ -33,18 +30,69 @@ describe("telling a workspace that a file has a new revision", () => {
 		mocks.getOrganizationProfile.mockResolvedValue({ slug: "blueharbor" });
 	});
 
-	it("never fails the save when the room cannot be reached", async () => {
+	it("posts the revision and clears the deadline after the room acknowledges it", async () => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-		await expect(
-			notifyOutputRevision(
-				{ db, rooms: unreachableRooms, env: {} },
-				{ organizationId: "org-1", workspaceId },
+		vi.useFakeTimers();
+		try {
+			const fetch = vi.fn(
+				async (_request: Request) => new Response(null, { status: 204 }),
+			);
+			await notifyOutputRevision(
+				{ db, rooms: roomsWithFetch(fetch), env: {} },
+				output,
 				notice,
-			),
-		).resolves.toBeUndefined();
-		expect(warn).toHaveBeenCalledWith(
-			expect.objectContaining({ event: "notice.failed" }),
-		);
-		warn.mockRestore();
+			);
+			const request = fetch.mock.calls[0]![0];
+			expect(request.method).toBe("POST");
+			expect(new URL(request.url).pathname).toBe("/__internal/output-revision");
+			expect(await request.json()).toEqual(notice);
+			await vi.advanceTimersByTimeAsync(1_500);
+			expect(request.signal.aborted).toBe(false);
+			expect(warn).not.toHaveBeenCalled();
+		} finally {
+			vi.useRealTimers();
+			warn.mockRestore();
+		}
 	});
+
+	it.each([
+		{
+			fetch: async () => {
+				throw new Error("room unavailable");
+			},
+			details: { reason: "room_request_failed", errorName: "Error" },
+		},
+		{
+			fetch: async () => new Response("private response", { status: 503 }),
+			details: {
+				reason: "room_http_error",
+				errorName: "HttpError",
+				status: 503,
+			},
+		},
+	])(
+		"logs safe metadata for a failed delivery and resolves",
+		async ({ fetch, details }) => {
+			const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+			try {
+				await notifyOutputRevision(
+					{ db, rooms: roomsWithFetch(fetch), env: {} },
+					output,
+					notice,
+				);
+				expect(warn.mock.calls).toEqual([
+					[
+						{
+							component: "os-output-revision-notice",
+							event: "notice.failed",
+							outcome: "skipped",
+							...details,
+						},
+					],
+				]);
+			} finally {
+				warn.mockRestore();
+			}
+		},
+	);
 });
