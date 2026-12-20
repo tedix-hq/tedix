@@ -3,7 +3,6 @@ import { formatPercentPoints } from "@/lib/format";
 import type { WorkspaceChatAttachmentInput } from "@tedix/api-contract/schemas/workspace-files";
 import { WithTooltip } from "@/components/kumo/tooltip";
 import {
-	type ClipboardEvent,
 	type ComponentProps,
 	createContext,
 	useCallback,
@@ -115,17 +114,6 @@ export function useWorkspaceChatFileDrop(target: DropTarget | null) {
 			full: () => latest.current?.full() ?? true,
 		});
 	}, [register, accepting]);
-}
-
-/**
- * The files a paste should attach. A clipboard that also holds plain text is
- * a text paste (a copied table cell carries a picture of itself too).
- */
-export function pastedFiles(event: ClipboardEvent): File[] {
-	const files = Array.from(event.clipboardData.files);
-	if (files.length === 0 || event.clipboardData.getData("text/plain"))
-		return [];
-	return files;
 }
 
 export type WorkspaceChatUpload = {

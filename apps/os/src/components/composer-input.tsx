@@ -8,22 +8,19 @@ import {
 	useId,
 	useLayoutEffect,
 	useMemo,
-	useRef,
 	useState,
 } from "react";
 import { parseSkillReferences } from "@tedix/api-contract/utils/skill-reference";
 import { ChatSkillPills } from "@/components/chat-skill-picker";
 import { Alert, AlertDescription } from "@/components/kumo/alert";
 import { Textarea } from "@/components/kumo/textarea";
-import {
-	appendVoiceTranscript,
-	dictationSupported,
-	useComposerDictation,
-} from "@/lib/use-composer-dictation";
+import type { useComposerDictation } from "@/lib/use-composer-dictation";
 import { useChatMentionPeople } from "@/lib/use-chat-mention-people";
-import { writeWorkspaceChatDraft } from "@/lib/workspace-chat-draft";
-import { receiveWorkspaceChatDrafts } from "@/lib/workspace-chat-draft-handoff";
-import { pastedFiles } from "./workspace-chat-attach";
+import {
+	type FillComposer,
+	type SetDraft,
+	pastedFiles,
+} from "./composer-input-controls";
 import { composerPromptHistory } from "./composer-history";
 import { DictationCapture } from "./composer-dictation";
 import type { useComposerRecipients } from "./composer-toolbar";
@@ -47,60 +44,10 @@ import {
 import type { WorkspaceChatState } from "@/lib/workspace-chat-state";
 
 type Recipients = ReturnType<typeof useComposerRecipients>;
-type SetDraft = (next: string | ((text: string) => string)) => void;
-export type FillComposer = (next: Parameters<SetDraft>[0]) => boolean;
-
-export function useComposerInputControls({
-	canFocus,
-	workspaceId,
-	draftConversationId,
-	textScope,
-	setDraft,
-	setDraftText,
-}: {
-	canFocus: boolean;
-	workspaceId: string;
-	draftConversationId: string | null;
-	textScope: string;
-	setDraft: SetDraft;
-	setDraftText: SetDraft;
-}) {
-	const textarea = useRef<HTMLTextAreaElement | null>(null);
-	useEffect(() => {
-		if (!canFocus) return;
-		const previousFocus = document.activeElement;
-		const frame = requestAnimationFrame(() => {
-			// A control the person reached after opening the chat keeps focus.
-			if (
-				document.activeElement !== previousFocus &&
-				document.activeElement !== document.body
-			)
-				return;
-			textarea.current?.focus({ preventScroll: true });
-		});
-		return () => cancelAnimationFrame(frame);
-	}, [canFocus, draftConversationId, workspaceId]);
-	const [canDictate] = useState(dictationSupported);
-	const dictation = useComposerDictation((transcript) => {
-		setDraft((text) => appendVoiceTranscript(text, transcript));
-		textarea.current?.focus();
-	});
-	// Text another pane hands over (an app's errors) goes after what is
-	// typed. It is not sent: the person reads it, changes it and sends it.
-	useEffect(
-		() =>
-			receiveWorkspaceChatDrafts(workspaceId, (text) => {
-				setDraftText((current) => {
-					const value = current.trim() ? `${current}\n\n${text}` : text;
-					writeWorkspaceChatDraft(textScope, draftConversationId, value);
-					return value;
-				});
-				textarea.current?.focus();
-			}),
-		[workspaceId, draftConversationId, textScope],
-	);
-	return { textarea, canDictate, dictation };
-}
+export {
+	type FillComposer,
+	useComposerInputControls,
+} from "./composer-input-controls";
 
 export function ComposerInput({
 	children,
@@ -440,7 +387,7 @@ export function ComposerInput({
 					setComposerScrollTop(event.currentTarget.scrollTop)
 				}
 				onPaste={(event) => {
-					const files = pastedFiles(event);
+					const files = pastedFiles(event.clipboardData);
 					if (files.length === 0) return;
 					event.preventDefault();
 					addFiles(files);
