@@ -10,6 +10,15 @@ export interface LaneStep {
 	choices?: string[];
 }
 
+export type StepAdder = (kind: LaneStep["kind"], text: string) => void;
+
+/** Reads one native event through the agent's `stepParser` trait. */
+export type AgentStepParser = (
+	event: Record<string, unknown>,
+	steps: LaneStep[],
+	add: StepAdder,
+) => LaneStep[];
+
 export const STEP_TEXT_LIMIT = 500;
 export const COMMAND_LIMIT = 300;
 
