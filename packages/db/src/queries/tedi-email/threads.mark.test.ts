@@ -106,6 +106,7 @@ describe("mailbox-scoped email marking", () => {
 			organization_id: "org-1",
 			thread_id: "own",
 			event_type: "marked",
+			payload_json: { read: true, archived: true },
 		});
 	});
 

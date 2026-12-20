@@ -1,9 +1,5 @@
-/**
- * Tedi Email Query Helpers
- */
-
 import type { SQL } from "drizzle-orm";
-import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { anyIds, coreStore } from "../../core-store/dialect";
 import {
@@ -12,63 +8,30 @@ import {
 	tediEmailMessages,
 	tediEmailThreads,
 } from "../../schema/tedi-email";
-import { toJsonRecord } from "../../utils/json";
-import { prefixedColumns } from "../../utils/select";
-import { recordTediEmailEvent } from "./events";
-import { getTediEmailMessage } from "./messages";
 import {
-	type NormalizedTediEmailMessage,
 	type NormalizedTediEmailThread,
 	normalizeEmailSubject,
 	type TediEmailMessageWithAttachments,
 } from "./recipients";
+import {
+	emailThreadMatch,
+	markTediEmail,
+	searchTediEmail,
+	TediEmailTargetNotFoundError,
+} from "./search-and-mark";
 import {
 	clampLimit,
 	normalizeStoredMessage,
 	normalizeStoredThread,
 } from "./storage-normalization";
 
-export function emailThreadMatch() {
-	return and(
-		eq(tediEmailMessages.threadId, tediEmailThreads.id),
-		eq(tediEmailMessages.organizationId, tediEmailThreads.organizationId),
-		eq(tediEmailMessages.tediId, tediEmailThreads.tediId),
-	);
-}
-
-async function recalcUnreadCount(
-	db: DbClient,
-	threadId: string,
-	scope: { tediId: string; organizationId: string },
-): Promise<number> {
-	const rows = await db
-		.select({ count: sql<number>`count(*)` })
-		.from(tediEmailMessages)
-		.where(
-			and(
-				eq(tediEmailMessages.threadId, threadId),
-				eq(tediEmailMessages.tediId, scope.tediId),
-				eq(tediEmailMessages.organizationId, scope.organizationId),
-				eq(tediEmailMessages.direction, "inbound"),
-				isNull(tediEmailMessages.readAt),
-			),
-		);
-	const unreadCount = Number(rows[0]?.count ?? 0);
-	await db
-		.update(tediEmailThreads)
-		.set({
-			unreadCount,
-			updatedAt: sql`(CURRENT_TIMESTAMP)`,
-		})
-		.where(
-			and(
-				eq(tediEmailThreads.id, threadId),
-				eq(tediEmailThreads.tediId, scope.tediId),
-				eq(tediEmailThreads.organizationId, scope.organizationId),
-			),
-		);
-	return unreadCount;
-}
+// Keep existing mailbox callers on this module's import path.
+export {
+	emailThreadMatch,
+	markTediEmail,
+	searchTediEmail,
+	TediEmailTargetNotFoundError,
+};
 
 export async function listTediEmailThreads(
 	db: DbClient,
@@ -222,193 +185,4 @@ export async function getTediEmailThread(
 		thread: normalizeStoredThread(thread),
 		messages: await attachMessages(db, messages),
 	};
-}
-
-export async function searchTediEmail(
-	db: DbClient,
-	input: {
-		tediId: string;
-		organizationId: string;
-		query: string;
-		limit?: number;
-	},
-): Promise<
-	Array<{
-		message: NormalizedTediEmailMessage;
-		thread: NormalizedTediEmailThread;
-	}>
-> {
-	const limit = clampLimit(input.limit);
-	// `instr`, not LIKE: D1 caps a LIKE/GLOB pattern at 50 bytes, so a 48+
-	// character search (a pasted subject line) failed as a D1_ERROR.
-	const q = input.query.trim().toLowerCase();
-	// An empty needle matches every row (`instr(x, '')` is 1), so a
-	// whitespace-only search returns no results instead.
-	if (q.length === 0) return [];
-	// Address lists are jsonb on Postgres; search their serialized text.
-	const contains = (column: SQL) =>
-		coreStore(db) === "postgres"
-			? sql`strpos(lower((${column})::text), ${q}) > 0`
-			: sql`instr(lower(${column}), ${q}) > 0`;
-	// `prefixedColumns`, not the bare tables: selecting both under distinct TS
-	// keys still emits their raw column names, so `id`, `organization_id`,
-	// `tedi_id`, `status`, `created_at` and `updated_at` appeared twice and D1
-	// collapsed them — search hits came back with the thread's id and status on
-	// the message, and the thread's `participants_json` shifted off the end and
-	// threw `"undefined" is not valid JSON`.
-	const rows = await db
-		.select({
-			message: prefixedColumns(tediEmailMessages, "message"),
-			thread: prefixedColumns(tediEmailThreads, "thread"),
-		})
-		.from(tediEmailMessages)
-		.innerJoin(tediEmailThreads, emailThreadMatch())
-		.where(
-			and(
-				eq(tediEmailMessages.tediId, input.tediId),
-				eq(tediEmailMessages.organizationId, input.organizationId),
-				or(
-					contains(sql`${tediEmailMessages.fromAddr}`),
-					contains(sql`${tediEmailMessages.from}`),
-					contains(sql`${tediEmailMessages.to}`),
-					contains(sql`${tediEmailMessages.cc}`),
-					contains(sql`${tediEmailMessages.bcc}`),
-					contains(sql`${tediEmailMessages.subject}`),
-					contains(sql`${tediEmailMessages.bodyPreview}`),
-					contains(sql`${tediEmailMessages.textBody}`),
-				)!,
-			),
-		)
-		.orderBy(desc(tediEmailMessages.createdAt))
-		.limit(limit);
-	return rows.map(({ message, thread }) => ({
-		message: normalizeStoredMessage(message),
-		thread: normalizeStoredThread(thread),
-	}));
-}
-
-export class TediEmailTargetNotFoundError extends Error {
-	constructor() {
-		super("Email message or thread not found");
-		this.name = "TediEmailTargetNotFoundError";
-	}
-}
-
-export async function markTediEmail(
-	db: DbClient,
-	input: {
-		tediId: string;
-		organizationId: string;
-		threadId?: string;
-		messageId?: string;
-		read?: boolean;
-		archived?: boolean;
-		spam?: boolean;
-	},
-): Promise<{ ok: true; threadId: string; unreadCount: number }> {
-	const message = input.messageId
-		? await getTediEmailMessage(db, {
-				messageId: input.messageId,
-				tediId: input.tediId,
-				organizationId: input.organizationId,
-			})
-		: null;
-	const targetThreadId = input.threadId ?? message?.threadId;
-	if (
-		!targetThreadId ||
-		(input.messageId && (!message || message.threadId !== targetThreadId))
-	) {
-		throw new TediEmailTargetNotFoundError();
-	}
-	const [thread] = await db
-		.select({ id: tediEmailThreads.id })
-		.from(tediEmailThreads)
-		.where(
-			and(
-				eq(tediEmailThreads.id, targetThreadId),
-				eq(tediEmailThreads.tediId, input.tediId),
-				eq(tediEmailThreads.organizationId, input.organizationId),
-			),
-		)
-		.limit(1);
-	if (!thread) {
-		throw new TediEmailTargetNotFoundError();
-	}
-
-	const messagePatch = {
-		...(input.read === true ? { readAt: new Date().toISOString() } : {}),
-		...(input.read === false ? { readAt: null } : {}),
-		...(input.archived === true
-			? { archivedAt: new Date().toISOString() }
-			: {}),
-		...(input.archived === false ? { archivedAt: null } : {}),
-		updatedAt: sql`(CURRENT_TIMESTAMP)`,
-	};
-
-	if (input.messageId) {
-		await db
-			.update(tediEmailMessages)
-			.set(messagePatch)
-			.where(
-				and(
-					eq(tediEmailMessages.id, input.messageId),
-					eq(tediEmailMessages.threadId, targetThreadId),
-					eq(tediEmailMessages.tediId, input.tediId),
-					eq(tediEmailMessages.organizationId, input.organizationId),
-				),
-			);
-	} else if (input.threadId) {
-		await db
-			.update(tediEmailMessages)
-			.set(messagePatch)
-			.where(
-				and(
-					eq(tediEmailMessages.threadId, input.threadId),
-					eq(tediEmailMessages.tediId, input.tediId),
-					eq(tediEmailMessages.organizationId, input.organizationId),
-				),
-			);
-	}
-
-	const threadStatus =
-		input.spam === true
-			? ("spam" as const)
-			: input.archived === true
-				? ("archived" as const)
-				: input.archived === false || input.spam === false
-					? ("open" as const)
-					: undefined;
-	const threadPatch = {
-		...(threadStatus ? { status: threadStatus } : {}),
-		updatedAt: sql`(CURRENT_TIMESTAMP)`,
-	};
-	if (Object.keys(threadPatch).length > 1) {
-		await db
-			.update(tediEmailThreads)
-			.set(threadPatch)
-			.where(
-				and(
-					eq(tediEmailThreads.id, targetThreadId),
-					eq(tediEmailThreads.tediId, input.tediId),
-					eq(tediEmailThreads.organizationId, input.organizationId),
-				),
-			);
-	}
-
-	const unreadCount = await recalcUnreadCount(db, targetThreadId, input);
-	await recordTediEmailEvent(db, {
-		tediId: input.tediId,
-		organizationId: input.organizationId,
-		threadId: targetThreadId,
-		messageId: input.messageId,
-		eventType: "marked",
-		provider: "tedix",
-		payload: toJsonRecord({
-			read: input.read,
-			archived: input.archived,
-			spam: input.spam,
-		}),
-	});
-
-	return { ok: true, threadId: targetThreadId, unreadCount };
 }
