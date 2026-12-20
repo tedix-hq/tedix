@@ -42,6 +42,7 @@ import {
 import { sweepCmsRestorePermitLeases } from "../src/cms-restore-permit-leases";
 import { cmsRecoveryAdminResponse } from "../src/recovery-admin";
 import { mediaBucketAdminResponse } from "../src/media-bucket-admin";
+import { databaseRecoverAdminResponse } from "../src/database-recovery-admin";
 import { lookupUniqueRecoveryBundle } from "../src/tenant-bundles";
 import { deleteExpiredCmsBundleRetentionPermits } from "@tedix/db/queries/cms-restore-fences/permits";
 
@@ -637,4 +638,47 @@ test("the hourly retention sweep removes only expired bundle retention permits",
 	expect(
 		(await permitRows(identity.siteId)).map(({ id }) => id).sort(),
 	).toEqual([fresh, tenantCron].sort());
+});
+
+test("rewinds an emptied tenant object to before its latest finished deprovision", async () => {
+	const slug = `recover-${crypto.randomUUID()}`;
+	let rows: unknown[] = [];
+	const restoreTenantDataAt = vi.fn(async () => {
+		rows = [{ name: "ec_posts" }];
+		throw new Error("Durable Object reset");
+	});
+	const stub = { restoreTenantDataAt, query: async () => ({ rows }) };
+	const recoverEnv = {
+		...env,
+		DB_DO: { idFromName: (name: string) => name, get: () => stub },
+	};
+	const recover = () =>
+		withCmsCoreStore(recoverEnv, () =>
+			databaseRecoverAdminResponse({
+				...adminRequest("database-runtime/recover-deleted", slug, {
+					method: "POST",
+				}),
+				env: recoverEnv as never,
+			}),
+		);
+	expect((await recover())?.status).toBe(409);
+	for (const [createdAt, status] of [
+		["2026-01-01 00:00:00", "succeeded"],
+		["2026-01-02 03:04:05", "succeeded"],
+		["2026-01-03 00:00:00", "failed"],
+	])
+		await fixture.engine.query(
+			"INSERT INTO cms_deprovision_operations (id, organization_id, slug, status, created_at) VALUES ($1, 'org', $2, $3, $4)",
+			[crypto.randomUUID(), slug, status, createdAt],
+		);
+	const recovered = await recover();
+	expect(await recovered?.json()).toMatchObject({
+		restoredTo: "2026-01-02T03:03:05.000Z",
+		storageState: "present",
+	});
+	expect(restoreTenantDataAt).toHaveBeenCalledExactlyOnceWith(
+		Date.UTC(2026, 0, 2, 3, 3, 5),
+	);
+	expect((await recover())?.status).toBe(409);
+	expect(restoreTenantDataAt).toHaveBeenCalledOnce();
 });
