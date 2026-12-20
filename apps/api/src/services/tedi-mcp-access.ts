@@ -1,7 +1,6 @@
 import { withMcpServiceDeadline } from "../lib/mcp-service-deadline";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import type {
-	TediAppAssignment,
 	TediAppAssignmentRole,
 	TediMcpAccessBatchItem,
 	TediMcpAccessValidation,
@@ -19,15 +18,16 @@ import {
 	ensureTediAihClientForApp,
 	validateTediAihClientForApp,
 } from "../lib/tedi-aih-client-sync";
+import {
+	type AihSyncEnv,
+	appHasAihMcpResource,
+	assignmentFromRows,
+	requireAihManagementEnv,
+	requireAihSyncEnv,
+	shouldScanNonAihAssignment,
+} from "./tedi-mcp-access-aih";
 
-type AihManagementEnv = {
-	DESCOPE_PROJECT_ID: string;
-	DESCOPE_MANAGEMENT_KEY: string;
-};
-
-type AihSyncEnv = AihManagementEnv & {
-	SECRETS_MASTER_KEY: string;
-};
+export { appHasAihMcpResource };
 
 export type TediMcpAccessBatchRunInput = {
 	tediId?: string;
@@ -60,64 +60,6 @@ export type TediMcpAccessHealthResult = TediMcpAccessBatchRunResult & {
 	healthy: boolean;
 	checkedAt: string;
 };
-
-function requireAihManagementEnv(env: CloudflareEnv): AihManagementEnv {
-	if (!env.DESCOPE_PROJECT_ID || !env.DESCOPE_MANAGEMENT_KEY) {
-		throw new Error("Descope AIH management credentials are not configured");
-	}
-	return {
-		DESCOPE_PROJECT_ID: env.DESCOPE_PROJECT_ID,
-		DESCOPE_MANAGEMENT_KEY: env.DESCOPE_MANAGEMENT_KEY,
-	};
-}
-
-function requireAihSyncEnv(env: CloudflareEnv): AihSyncEnv {
-	const aihEnv = requireAihManagementEnv(env);
-	if (!env.SECRETS_MASTER_KEY) {
-		throw new Error("SECRETS_MASTER_KEY not configured");
-	}
-	return {
-		...aihEnv,
-		SECRETS_MASTER_KEY: env.SECRETS_MASTER_KEY,
-	};
-}
-
-function assignmentFromRows(params: {
-	orgId: string;
-	tedi: Tedi;
-	app: App;
-	role: TediAppAssignmentRole;
-	now: string;
-}): TediAppAssignment {
-	return {
-		id: `fga:${params.tedi.id}:${params.app.id}`,
-		organizationId: params.orgId,
-		appId: params.app.id,
-		tediId: params.tedi.id,
-		role: params.role,
-		assignedBy: null,
-		createdAt: String(params.tedi.createdAt ?? params.now),
-		updatedAt: String(params.tedi.updatedAt ?? params.now),
-	};
-}
-
-export function appHasAihMcpResource(app: Pick<App, "metadata">): boolean {
-	const metadata = app.metadata;
-	if (!metadata || typeof metadata !== "object") return false;
-	const mcpConfig = (metadata as { mcpConfig?: unknown }).mcpConfig;
-	if (!mcpConfig || typeof mcpConfig !== "object") return false;
-	const descopeResourceId = (mcpConfig as { descopeResourceId?: unknown })
-		.descopeResourceId;
-	return (
-		typeof descopeResourceId === "string" && descopeResourceId.trim().length > 0
-	);
-}
-
-function shouldScanNonAihAssignment(
-	input: TediMcpAccessBatchRunInput,
-): boolean {
-	return Boolean(input.includeNonAih || input.appId || input.appSlug);
-}
 
 type SyncAssignmentParams = {
 	db: DbClient;
