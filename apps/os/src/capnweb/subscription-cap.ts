@@ -1,5 +1,4 @@
 import { stableProjectionRevision } from "@tedix/chat-transport/canonical-projection";
-import { RpcCallError } from "@tedix/api-client/internal";
 import type { HomeRunSet } from "@tedix/api-contract/schemas/kernel-runs";
 import type { RuntimeStreamReadOutput } from "@tedix/api-contract/schemas/runtime-submissions";
 import { RpcTarget } from "capnweb";
@@ -10,13 +9,18 @@ import {
 	type CapnSubscriptionApi,
 } from "./contract";
 import type { SessionCore } from "./session-core";
+import {
+	isAccessDenied,
+	isTransientReadFailure,
+	pollRetryDelay,
+} from "./subscription-retry";
+
+export { SUBSCRIBE_ERROR_DELAY_MS } from "./subscription-retry";
 
 /** Long-poll `waitMs` passed to `readRunEvents` inside a subscription pump. */
 export const SUBSCRIBE_POLL_WAIT_MS = 10_000;
 /** Pause between pump turns when there is no active run or no new events. */
 const SUBSCRIBE_IDLE_DELAY_MS = 1_000;
-/** Pause after a failed pump turn before the same turn is retried. */
-export const SUBSCRIBE_ERROR_DELAY_MS = 2_000;
 /**
  * Consecutive non-transient poll failures tolerated before disposal. Transient
  * HTTP failures keep their cursors and retry with capped exponential backoff.
@@ -28,27 +32,6 @@ const SUBSCRIBE_MAX_POLL_FAILURES = 5;
  * only a stub that keeps refusing delivery is.
  */
 const SUBSCRIBE_MAX_CALLBACK_FAILURES = 3;
-
-function isAccessDenied(error: unknown): boolean {
-	return (
-		error instanceof RpcCallError &&
-		(error.status === 401 || error.status === 403)
-	);
-}
-
-function isTransientReadFailure(error: unknown): boolean {
-	return (
-		error instanceof RpcCallError &&
-		(error.status === 429 || error.status >= 500)
-	);
-}
-
-function pollRetryDelay(failures: number): number {
-	return Math.min(
-		30_000,
-		SUBSCRIBE_ERROR_DELAY_MS * 2 ** Math.min(failures - 1, 4),
-	);
-}
 
 /**
  * The subscriber stub has refused {@link SUBSCRIBE_MAX_CALLBACK_FAILURES}
