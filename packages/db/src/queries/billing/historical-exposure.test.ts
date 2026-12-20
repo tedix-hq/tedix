@@ -56,6 +56,8 @@ const isWrite = (query: string) => /^\s*(insert|update|delete)\b/i.test(query);
 let writes = 0;
 // One migrated Postgres database per file; each setup truncates it, so fixtures never overlap.
 let pgFixture: Awaited<ReturnType<typeof createMigratedPostgres>> | undefined;
+/** historical_decision_kind as Postgres prints it, while a test has dropped it. */
+let droppedDecisionKind: string | undefined;
 async function openStore(store: Store) {
 	writes = 0;
 	if (store === "postgres") {
@@ -68,6 +70,12 @@ async function openStore(store: Store) {
 		await engine.exec(
 			"TRUNCATE organizations, billing_plan_versions, organization_members, tedis, billing_accounts, billing_historical_exposures, billing_historical_decisions, provider_execution_attempts, billing_usage_reservations CASCADE",
 		);
+		if (droppedDecisionKind) {
+			await engine.exec(
+				`ALTER TABLE billing_historical_decisions ADD CONSTRAINT historical_decision_kind ${droppedDecisionKind}`,
+			);
+			droppedDecisionKind = undefined;
+		}
 		await db
 			.insert(coreTable(db, organizations))
 			.values({ id: org, name: "Test", slug: "test" });
@@ -87,8 +95,17 @@ async function openStore(store: Store) {
 					`UPDATE billing_historical_decisions SET payload=jsonb_set(payload,'{authority}','"records_only"') WHERE id=$1`,
 					[id],
 				),
-			// The Postgres migrations do not carry historical_decision_kind yet.
-			bypassChecks: async () => {},
+			// Postgres cannot skip CHECKs, so drop the one the drift cases break
+			// until the next setup restores it.
+			bypassChecks: async () => {
+				const { rows } = await engine.query<{ def: string }>(
+					"SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = 'historical_decision_kind'",
+				);
+				droppedDecisionKind = rows[0]!.def;
+				await engine.exec(
+					"ALTER TABLE billing_historical_decisions DROP CONSTRAINT historical_decision_kind",
+				);
+			},
 		};
 	}
 	const sqlite = new DatabaseSync(":memory:");

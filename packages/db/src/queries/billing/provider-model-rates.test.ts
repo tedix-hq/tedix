@@ -525,26 +525,24 @@ for (const store of ["d1", "postgres"] as const satisfies StoreName[])
 			expect(await listProviderModelRates(db)).toEqual([]);
 		});
 
-		// The Postgres table has no scope or start-timestamp CHECK yet.
-		if (store === "d1")
-			it("rejects malformed starts and empty scopes in stored rows", async () => {
-				const original = rate();
-				await publishProviderModelRate(db, original);
-				for (const [column, value] of [
-					["effective_from", "invalid"],
-					["deployment_scope", ""],
-					["deployment_scope", "   "],
-					["deployment_scope", "\t\n"],
-				])
-					await expect(
-						current.write(
-							`UPDATE provider_model_rate_versions SET ${column} = $1 WHERE id = $2`,
-							value!,
-							original.id,
-						),
-					).rejects.toThrow();
-				expect(await listProviderModelRates(db)).toEqual([original]);
-			});
+		it("rejects malformed starts and empty scopes in stored rows", async () => {
+			const original = rate();
+			await publishProviderModelRate(db, original);
+			for (const [column, value] of [
+				["effective_from", "invalid"],
+				["deployment_scope", ""],
+				["deployment_scope", "   "],
+				["deployment_scope", "\t\n"],
+			])
+				await expect(
+					current.write(
+						`UPDATE provider_model_rate_versions SET ${column} = $1 WHERE id = $2`,
+						value!,
+						original.id,
+					),
+				).rejects.toThrow();
+			expect(await listProviderModelRates(db)).toEqual([original]);
+		});
 
 		it("resolves an open-ended rate only for its exact key and rejects empty scopes", async () => {
 			expect(await findProviderModelRates(db, lookup)).toEqual([]);

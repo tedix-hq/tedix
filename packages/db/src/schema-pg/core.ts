@@ -1331,6 +1331,12 @@ export const billingAccounts = pgTable(
 	(t) => [
 		index("idx_billing_account_status").on(t.status, t.periodEnd),
 		index("idx_billing_account_stripe_environment").on(t.stripeEnvironment),
+		uniqueIndex("uniq_billing_account_stripe_customer")
+			.on(t.stripeEnvironment, t.stripeCustomerId)
+			.where(sql`(stripe_customer_id IS NOT NULL)`),
+		uniqueIndex("uniq_billing_account_stripe_subscription")
+			.on(t.stripeEnvironment, t.stripeSubscriptionId)
+			.where(sql`(stripe_subscription_id IS NOT NULL)`),
 		index("idx_billing_account_plan").on(t.planVersionId),
 		foreignKey({
 			name: "billing_accounts_organization_id_organizations_id_fk",
@@ -1499,6 +1505,10 @@ export const billingCreditCaps = pgTable(
 		})
 			.onDelete("cascade")
 			.onUpdate("no action"),
+		check(
+			"chk_billing_credit_cap_nonnegative",
+			sql`(monthly_cap_credits >= 0)`,
+		),
 	],
 );
 export const billingCreditConsumptions = pgTable(
@@ -1545,6 +1555,10 @@ export const billingCreditConsumptions = pgTable(
 		})
 			.onDelete("set null")
 			.onUpdate("no action"),
+		check(
+			"chk_billing_credit_consumption_split",
+			sql`((credits >= 0) AND (included_credits >= 0) AND (top_up_credits >= 0) AND (payg_credits >= 0) AND (((included_credits + top_up_credits) + payg_credits) = credits) AND (payg_charge_micros >= 0))`,
+		),
 	],
 );
 export const billingCreditMeterOutbox = pgTable(
@@ -1666,6 +1680,10 @@ export const billingCreditNoticeDeliveries = pgTable(
 		})
 			.onDelete("cascade")
 			.onUpdate("no action"),
+		check(
+			"chk_billing_credit_notice_delivery_threshold",
+			sql`(threshold = ANY (ARRAY[(80)::bigint, (100)::bigint]))`,
+		),
 	],
 );
 export const billingCreditNotices = pgTable(
@@ -1688,6 +1706,13 @@ export const billingCreditNotices = pgTable(
 		})
 			.onDelete("cascade")
 			.onUpdate("no action"),
+		check(
+			"chk_billing_credit_notice_threshold",
+			sql`(threshold = ANY (ARRAY[(80)::bigint, (100)::bigint]))`,
+		),
+		index("idx_billing_credit_notices_unplanned")
+			.on(t.reachedAt)
+			.where(sql`(deliveries_planned_at IS NULL)`),
 	],
 );
 export const billingCreditTopUps = pgTable(
@@ -1740,6 +1765,10 @@ export const billingCreditTopUps = pgTable(
 		})
 			.onDelete("no action")
 			.onUpdate("no action"),
+		check(
+			"chk_billing_credit_top_up_amounts",
+			sql`((credits > 0) AND (consumed_credits >= 0) AND (consumed_credits <= credits))`,
+		),
 	],
 );
 export const billingCreditUsageTotals = pgTable(
@@ -1852,6 +1881,10 @@ export const billingHistoricalDecisions = pgTable(
 			t.tediId,
 			t.operationId,
 		),
+		check(
+			"historical_decision_kind",
+			sql`((revision > 0) AND (((kind = 'decision'::text) AND (decision_id IS NULL)) OR ((kind = 'revocation'::text) AND (decision_id IS NOT NULL))))`,
+		),
 	],
 );
 export const billingHistoricalExposures = pgTable(
@@ -1885,6 +1918,10 @@ export const billingHistoricalExposures = pgTable(
 			t.objectId,
 			t.generation,
 			t.snapshotId,
+		),
+		check(
+			"historical_exposure_unknown",
+			sql`((exposure = 'UNKNOWN'::text) AND (generation > 0))`,
 		),
 	],
 );
@@ -1933,6 +1970,10 @@ export const billingInferencePolicies = pgTable(
 		})
 			.onDelete("cascade")
 			.onUpdate("no action"),
+		check(
+			"chk_billing_inference_policy_subject",
+			sql`(((scope = 'organization'::text) AND (subject_key = 'organization'::text) AND (tedi_id IS NULL)) OR ((scope = 'tedi'::text) AND (subject_key = tedi_id) AND (tedi_id IS NOT NULL)))`,
+		),
 	],
 );
 export const billingMemberCreditNotices = pgTable(
@@ -1956,6 +1997,13 @@ export const billingMemberCreditNotices = pgTable(
 		})
 			.onDelete("cascade")
 			.onUpdate("no action"),
+		check(
+			"chk_billing_member_credit_notice_threshold",
+			sql`(threshold = ANY (ARRAY[(80)::bigint, (100)::bigint]))`,
+		),
+		index("idx_billing_member_credit_notices_unplanned")
+			.on(t.reachedAt)
+			.where(sql`(deliveries_planned_at IS NULL)`),
 	],
 );
 export const billingMemberCreditTopUps = pgTable(
@@ -1993,6 +2041,7 @@ export const billingMemberCreditTopUps = pgTable(
 		})
 			.onDelete("cascade")
 			.onUpdate("no action"),
+		check("chk_billing_member_credit_top_up_credits", sql`(credits > 0)`),
 	],
 );
 export const billingPlanVersions = pgTable(
@@ -2131,6 +2180,10 @@ export const billingProviderCostEvidenceVersions = pgTable(
 		uniqueIndex("uniq_provider_cost_evidence_original_root")
 			.on(t.originalOrgId, t.sourceGatewayId, t.gatewayLogId, t.sourceCallId)
 			.where(sql`(supersedes_evidence_version_id IS NULL)`),
+		check(
+			"chk_provider_cost_evidence_known_safe",
+			sql`(native_usage_known AND (kind = 'provider_estimate'::text) AND (currency = 'USD'::text) AND (length(original_org_id) > 0) AND (length(source_gateway_id) > 0) AND (length(gateway_log_id) > 0) AND (length(source_call_id) > 0) AND (length(scope_digest) = 64) AND (length(basis_facts_digest) = 64) AND ((original_source_version >= 1) AND (original_source_version <= '9007199254740991'::bigint)) AND ((input_tokens >= 0) AND (input_tokens <= '9007199254740991'::bigint)) AND ((output_tokens >= 0) AND (output_tokens <= '9007199254740991'::bigint)) AND ((cache_read_tokens >= 0) AND (cache_read_tokens <= '9007199254740991'::bigint)) AND ((cache_write_tokens >= 0) AND (cache_write_tokens <= '9007199254740991'::bigint)) AND ((provider_estimated_cost_micros >= 0) AND (provider_estimated_cost_micros <= '9007199254740991'::bigint)) AND ((financial_work_version >= 1) AND (financial_work_version <= '9007199254740991'::bigint)) AND (cache_read_tokens <= (input_tokens - cache_write_tokens)) AND (((pricing_basis = 'rate_estimated'::text) AND (rate_certificate_digest IS NOT NULL) AND (rate_certificate_snapshot IS NOT NULL) AND (input_price_micros_per_million IS NOT NULL) AND (output_price_micros_per_million IS NOT NULL) AND (cache_read_price_micros_per_million IS NOT NULL) AND (cache_write_price_micros_per_million IS NOT NULL) AND ((input_price_micros_per_million >= 0) AND (input_price_micros_per_million <= '9007199254740991'::bigint)) AND ((output_price_micros_per_million >= 0) AND (output_price_micros_per_million <= '9007199254740991'::bigint)) AND ((cache_read_price_micros_per_million >= 0) AND (cache_read_price_micros_per_million <= '9007199254740991'::bigint)) AND ((cache_write_price_micros_per_million >= 0) AND (cache_write_price_micros_per_million <= '9007199254740991'::bigint)) AND (reported_estimate_snapshot IS NULL) AND (reported_cost_decimal IS NULL) AND (reported_reporter IS NULL)) OR ((pricing_basis = 'reported_estimate'::text) AND (rate_certificate_digest IS NULL) AND (rate_certificate_snapshot IS NULL) AND (input_price_micros_per_million IS NULL) AND (output_price_micros_per_million IS NULL) AND (cache_read_price_micros_per_million IS NULL) AND (cache_write_price_micros_per_million IS NULL) AND (reported_estimate_snapshot IS NOT NULL) AND (reported_cost_decimal IS NOT NULL) AND (reported_reporter IS NOT NULL) AND (reported_reporter = 'cloudflare_ai_gateway'::text) AND ((length(reported_cost_decimal) >= 1) AND (length(reported_cost_decimal) <= 36)))))`,
+		),
 	],
 );
 export const billingProviderReconciliations = pgTable(
@@ -2460,6 +2513,10 @@ export const billingTopUpPackVersions = pgTable(
 			t.status,
 			t.effectiveAt,
 		),
+		check(
+			"chk_billing_top_up_pack_positive",
+			sql`((price_micros > 0) AND (credits > 0) AND (valid_months > 0))`,
+		),
 	],
 );
 export const billingUsageCharges = pgTable(
@@ -2704,6 +2761,7 @@ export const billingUsageReservations = pgTable(
 			t.organizationId,
 			t.createdAt,
 		),
+		index("idx_billing_reservation_newest").on(t.createdAt, t.id),
 		index("idx_billing_reservation_org_run").on(t.organizationId, t.runId),
 		foreignKey({
 			name: "billing_usage_reservations_organization_id_organizations_id_fk",
@@ -8869,6 +8927,19 @@ export const providerModelRateVersions = pgTable(
 		),
 		uniqueIndex("uniq_provider_model_rate_correction").on(
 			t.supersedesRateVersionId,
+		),
+		check(
+			"chk_provider_model_rate_scope",
+			sql`(length(btrim(deployment_scope, chr(9) || chr(10) || chr(13) || ' ')) > 0)`,
+		),
+		check(
+			"chk_provider_model_rate_interval",
+			sql`pg_input_is_valid(effective_from, 'timestamp with time zone'::text)`,
+		),
+		check("chk_provider_model_rate_currency", sql`(currency = 'USD'::text)`),
+		check(
+			"chk_provider_model_rate_amounts",
+			sql`(((input_microusd_per_million >= 0) AND (input_microusd_per_million <= '9007199254740991'::bigint)) AND ((output_microusd_per_million >= 0) AND (output_microusd_per_million <= '9007199254740991'::bigint)) AND ((cache_read_microusd_per_million >= 0) AND (cache_read_microusd_per_million <= '9007199254740991'::bigint)) AND ((cache_write_microusd_per_million >= 0) AND (cache_write_microusd_per_million <= '9007199254740991'::bigint)))`,
 		),
 		foreignKey({
 			name: "provider_model_rate_versions_supersedes_rate_version_id_provide",

@@ -1,0 +1,698 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "1c5bd795-c1b8-457b-b903-8d9c9b2037e1",
+	"prevIds": ["c03dbfc4-3049-4b65-8ff6-4a1f9ead27a8"],
+	"footprints": [
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"billing_accounts",
+				"uniq_billing_account_stripe_customer"
+			],
+			"writes": [
+				"s|idx|public.uniq_billing_account_stripe_customer",
+				"n|idx|public.uniq_billing_account_stripe_customer",
+				"e|idx|public.uniq_billing_account_stripe_customer",
+				"n|rel|public.uniq_billing_account_stripe_customer"
+			],
+			"reads": [
+				"n|tbl|public.billing_accounts",
+				"n|sch|public",
+				"n|col|public.billing_accounts.stripe_environment",
+				"n|col|public.billing_accounts.stripe_customer_id"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"billing_accounts",
+				"uniq_billing_account_stripe_subscription"
+			],
+			"writes": [
+				"s|idx|public.uniq_billing_account_stripe_subscription",
+				"n|idx|public.uniq_billing_account_stripe_subscription",
+				"e|idx|public.uniq_billing_account_stripe_subscription",
+				"n|rel|public.uniq_billing_account_stripe_subscription"
+			],
+			"reads": [
+				"n|tbl|public.billing_accounts",
+				"n|sch|public",
+				"n|col|public.billing_accounts.stripe_environment",
+				"n|col|public.billing_accounts.stripe_subscription_id"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"billing_credit_notices",
+				"idx_billing_credit_notices_unplanned"
+			],
+			"writes": [
+				"s|idx|public.idx_billing_credit_notices_unplanned",
+				"n|idx|public.idx_billing_credit_notices_unplanned",
+				"e|idx|public.idx_billing_credit_notices_unplanned",
+				"n|rel|public.idx_billing_credit_notices_unplanned"
+			],
+			"reads": [
+				"n|tbl|public.billing_credit_notices",
+				"n|sch|public",
+				"n|col|public.billing_credit_notices.reached_at"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"billing_member_credit_notices",
+				"idx_billing_member_credit_notices_unplanned"
+			],
+			"writes": [
+				"s|idx|public.idx_billing_member_credit_notices_unplanned",
+				"n|idx|public.idx_billing_member_credit_notices_unplanned",
+				"e|idx|public.idx_billing_member_credit_notices_unplanned",
+				"n|rel|public.idx_billing_member_credit_notices_unplanned"
+			],
+			"reads": [
+				"n|tbl|public.billing_member_credit_notices",
+				"n|sch|public",
+				"n|col|public.billing_member_credit_notices.reached_at"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"billing_usage_reservations",
+				"idx_billing_reservation_newest"
+			],
+			"writes": [
+				"s|idx|public.idx_billing_reservation_newest",
+				"n|idx|public.idx_billing_reservation_newest",
+				"e|idx|public.idx_billing_reservation_newest",
+				"n|rel|public.idx_billing_reservation_newest"
+			],
+			"reads": [
+				"n|tbl|public.billing_usage_reservations",
+				"n|sch|public",
+				"n|col|public.billing_usage_reservations.created_at",
+				"n|col|public.billing_usage_reservations.id"
+			]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "billing_credit_caps"],
+			"writes": [
+				"s|ck|public.billing_credit_caps.chk_billing_credit_cap_nonnegative",
+				"n|ck|public.billing_credit_caps.chk_billing_credit_cap_nonnegative",
+				"e|ck|public.billing_credit_caps.chk_billing_credit_cap_nonnegative",
+				"n|con|public.billing_credit_caps.chk_billing_credit_cap_nonnegative"
+			],
+			"reads": [
+				"n|tbl|public.billing_credit_caps",
+				"n|sch|public",
+				"n|col|public.billing_credit_caps.monthly_cap_credits"
+			]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "billing_credit_consumptions"],
+			"writes": [
+				"s|ck|public.billing_credit_consumptions.chk_billing_credit_consumption_split",
+				"n|ck|public.billing_credit_consumptions.chk_billing_credit_consumption_split",
+				"e|ck|public.billing_credit_consumptions.chk_billing_credit_consumption_split",
+				"n|con|public.billing_credit_consumptions.chk_billing_credit_consumption_split"
+			],
+			"reads": [
+				"n|tbl|public.billing_credit_consumptions",
+				"n|sch|public",
+				"n|col|public.billing_credit_consumptions.credits",
+				"n|col|public.billing_credit_consumptions.included_credits",
+				"n|col|public.billing_credit_consumptions.top_up_credits",
+				"n|col|public.billing_credit_consumptions.payg_credits",
+				"n|col|public.billing_credit_consumptions.payg_charge_micros"
+			]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": [
+				"table",
+				"public",
+				"billing_credit_notice_deliveries"
+			],
+			"writes": [
+				"s|ck|public.billing_credit_notice_deliveries.chk_billing_credit_notice_delivery_threshold",
+				"n|ck|public.billing_credit_notice_deliveries.chk_billing_credit_notice_delivery_threshold",
+				"e|ck|public.billing_credit_notice_deliveries.chk_billing_credit_notice_delivery_threshold",
+				"n|con|public.billing_credit_notice_deliveries.chk_billing_credit_notice_delivery_threshold"
+			],
+			"reads": [
+				"n|tbl|public.billing_credit_notice_deliveries",
+				"n|sch|public",
+				"n|col|public.billing_credit_notice_deliveries.threshold"
+			]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "billing_credit_notices"],
+			"writes": [
+				"s|ck|public.billing_credit_notices.chk_billing_credit_notice_threshold",
+				"n|ck|public.billing_credit_notices.chk_billing_credit_notice_threshold",
+				"e|ck|public.billing_credit_notices.chk_billing_credit_notice_threshold",
+				"n|con|public.billing_credit_notices.chk_billing_credit_notice_threshold"
+			],
+			"reads": [
+				"n|tbl|public.billing_credit_notices",
+				"n|sch|public",
+				"n|col|public.billing_credit_notices.threshold"
+			]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "billing_credit_top_ups"],
+			"writes": [
+				"s|ck|public.billing_credit_top_ups.chk_billing_credit_top_up_amounts",
+				"n|ck|public.billing_credit_top_ups.chk_billing_credit_top_up_amounts",
+				"e|ck|public.billing_credit_top_ups.chk_billing_credit_top_up_amounts",
+				"n|con|public.billing_credit_top_ups.chk_billing_credit_top_up_amounts"
+			],
+			"reads": [
+				"n|tbl|public.billing_credit_top_ups",
+				"n|sch|public",
+				"n|col|public.billing_credit_top_ups.credits",
+				"n|col|public.billing_credit_top_ups.consumed_credits"
+			]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "billing_historical_decisions"],
+			"writes": [
+				"s|ck|public.billing_historical_decisions.historical_decision_kind",
+				"n|ck|public.billing_historical_decisions.historical_decision_kind",
+				"e|ck|public.billing_historical_decisions.historical_decision_kind",
+				"n|con|public.billing_historical_decisions.historical_decision_kind"
+			],
+			"reads": [
+				"n|tbl|public.billing_historical_decisions",
+				"n|sch|public",
+				"n|col|public.billing_historical_decisions.revision",
+				"n|col|public.billing_historical_decisions.kind",
+				"n|col|public.billing_historical_decisions.decision_id"
+			]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "billing_historical_exposures"],
+			"writes": [
+				"s|ck|public.billing_historical_exposures.historical_exposure_unknown",
+				"n|ck|public.billing_historical_exposures.historical_exposure_unknown",
+				"e|ck|public.billing_historical_exposures.historical_exposure_unknown",
+				"n|con|public.billing_historical_exposures.historical_exposure_unknown"
+			],
+			"reads": [
+				"n|tbl|public.billing_historical_exposures",
+				"n|sch|public",
+				"n|col|public.billing_historical_exposures.exposure",
+				"n|col|public.billing_historical_exposures.generation"
+			]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "billing_inference_policies"],
+			"writes": [
+				"s|ck|public.billing_inference_policies.chk_billing_inference_policy_subject",
+				"n|ck|public.billing_inference_policies.chk_billing_inference_policy_subject",
+				"e|ck|public.billing_inference_policies.chk_billing_inference_policy_subject",
+				"n|con|public.billing_inference_policies.chk_billing_inference_policy_subject"
+			],
+			"reads": [
+				"n|tbl|public.billing_inference_policies",
+				"n|sch|public",
+				"n|col|public.billing_inference_policies.scope",
+				"n|col|public.billing_inference_policies.subject_key",
+				"n|col|public.billing_inference_policies.tedi_id"
+			]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "billing_member_credit_notices"],
+			"writes": [
+				"s|ck|public.billing_member_credit_notices.chk_billing_member_credit_notice_threshold",
+				"n|ck|public.billing_member_credit_notices.chk_billing_member_credit_notice_threshold",
+				"e|ck|public.billing_member_credit_notices.chk_billing_member_credit_notice_threshold",
+				"n|con|public.billing_member_credit_notices.chk_billing_member_credit_notice_threshold"
+			],
+			"reads": [
+				"n|tbl|public.billing_member_credit_notices",
+				"n|sch|public",
+				"n|col|public.billing_member_credit_notices.threshold"
+			]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "billing_member_credit_top_ups"],
+			"writes": [
+				"s|ck|public.billing_member_credit_top_ups.chk_billing_member_credit_top_up_credits",
+				"n|ck|public.billing_member_credit_top_ups.chk_billing_member_credit_top_up_credits",
+				"e|ck|public.billing_member_credit_top_ups.chk_billing_member_credit_top_up_credits",
+				"n|con|public.billing_member_credit_top_ups.chk_billing_member_credit_top_up_credits"
+			],
+			"reads": [
+				"n|tbl|public.billing_member_credit_top_ups",
+				"n|sch|public",
+				"n|col|public.billing_member_credit_top_ups.credits"
+			]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": [
+				"table",
+				"public",
+				"billing_provider_cost_evidence_versions"
+			],
+			"writes": [
+				"s|ck|public.billing_provider_cost_evidence_versions.chk_provider_cost_evidence_known_safe",
+				"n|ck|public.billing_provider_cost_evidence_versions.chk_provider_cost_evidence_known_safe",
+				"e|ck|public.billing_provider_cost_evidence_versions.chk_provider_cost_evidence_known_safe",
+				"n|con|public.billing_provider_cost_evidence_versions.chk_provider_cost_evidence_known_safe"
+			],
+			"reads": [
+				"n|tbl|public.billing_provider_cost_evidence_versions",
+				"n|sch|public",
+				"n|col|public.billing_provider_cost_evidence_versions.native_usage_known",
+				"n|col|public.billing_provider_cost_evidence_versions.kind",
+				"n|col|public.billing_provider_cost_evidence_versions.currency",
+				"n|col|public.billing_provider_cost_evidence_versions.original_org_id",
+				"n|col|public.billing_provider_cost_evidence_versions.source_gateway_id",
+				"n|col|public.billing_provider_cost_evidence_versions.gateway_log_id",
+				"n|col|public.billing_provider_cost_evidence_versions.source_call_id",
+				"n|col|public.billing_provider_cost_evidence_versions.scope_digest",
+				"n|col|public.billing_provider_cost_evidence_versions.basis_facts_digest",
+				"n|col|public.billing_provider_cost_evidence_versions.original_source_version",
+				"n|col|public.billing_provider_cost_evidence_versions.input_tokens",
+				"n|col|public.billing_provider_cost_evidence_versions.output_tokens",
+				"n|col|public.billing_provider_cost_evidence_versions.cache_read_tokens",
+				"n|col|public.billing_provider_cost_evidence_versions.cache_write_tokens",
+				"n|col|public.billing_provider_cost_evidence_versions.provider_estimated_cost_micros",
+				"n|col|public.billing_provider_cost_evidence_versions.financial_work_version",
+				"n|col|public.billing_provider_cost_evidence_versions.pricing_basis",
+				"n|col|public.billing_provider_cost_evidence_versions.rate_certificate_digest",
+				"n|col|public.billing_provider_cost_evidence_versions.rate_certificate_snapshot",
+				"n|col|public.billing_provider_cost_evidence_versions.input_price_micros_per_million",
+				"n|col|public.billing_provider_cost_evidence_versions.output_price_micros_per_million",
+				"n|col|public.billing_provider_cost_evidence_versions.cache_read_price_micros_per_million",
+				"n|col|public.billing_provider_cost_evidence_versions.cache_write_price_micros_per_million",
+				"n|col|public.billing_provider_cost_evidence_versions.reported_estimate_snapshot",
+				"n|col|public.billing_provider_cost_evidence_versions.reported_cost_decimal",
+				"n|col|public.billing_provider_cost_evidence_versions.reported_reporter"
+			]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "billing_top_up_pack_versions"],
+			"writes": [
+				"s|ck|public.billing_top_up_pack_versions.chk_billing_top_up_pack_positive",
+				"n|ck|public.billing_top_up_pack_versions.chk_billing_top_up_pack_positive",
+				"e|ck|public.billing_top_up_pack_versions.chk_billing_top_up_pack_positive",
+				"n|con|public.billing_top_up_pack_versions.chk_billing_top_up_pack_positive"
+			],
+			"reads": [
+				"n|tbl|public.billing_top_up_pack_versions",
+				"n|sch|public",
+				"n|col|public.billing_top_up_pack_versions.price_micros",
+				"n|col|public.billing_top_up_pack_versions.credits",
+				"n|col|public.billing_top_up_pack_versions.valid_months"
+			]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "provider_model_rate_versions"],
+			"writes": [
+				"s|ck|public.provider_model_rate_versions.chk_provider_model_rate_scope",
+				"n|ck|public.provider_model_rate_versions.chk_provider_model_rate_scope",
+				"e|ck|public.provider_model_rate_versions.chk_provider_model_rate_scope",
+				"n|con|public.provider_model_rate_versions.chk_provider_model_rate_scope"
+			],
+			"reads": [
+				"n|tbl|public.provider_model_rate_versions",
+				"n|sch|public",
+				"n|col|public.provider_model_rate_versions.deployment_scope"
+			]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "provider_model_rate_versions"],
+			"writes": [
+				"s|ck|public.provider_model_rate_versions.chk_provider_model_rate_interval",
+				"n|ck|public.provider_model_rate_versions.chk_provider_model_rate_interval",
+				"e|ck|public.provider_model_rate_versions.chk_provider_model_rate_interval",
+				"n|con|public.provider_model_rate_versions.chk_provider_model_rate_interval"
+			],
+			"reads": [
+				"n|tbl|public.provider_model_rate_versions",
+				"n|sch|public",
+				"n|col|public.provider_model_rate_versions.effective_from"
+			]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "provider_model_rate_versions"],
+			"writes": [
+				"s|ck|public.provider_model_rate_versions.chk_provider_model_rate_currency",
+				"n|ck|public.provider_model_rate_versions.chk_provider_model_rate_currency",
+				"e|ck|public.provider_model_rate_versions.chk_provider_model_rate_currency",
+				"n|con|public.provider_model_rate_versions.chk_provider_model_rate_currency"
+			],
+			"reads": [
+				"n|tbl|public.provider_model_rate_versions",
+				"n|sch|public",
+				"n|col|public.provider_model_rate_versions.currency"
+			]
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "provider_model_rate_versions"],
+			"writes": [
+				"s|ck|public.provider_model_rate_versions.chk_provider_model_rate_amounts",
+				"n|ck|public.provider_model_rate_versions.chk_provider_model_rate_amounts",
+				"e|ck|public.provider_model_rate_versions.chk_provider_model_rate_amounts",
+				"n|con|public.provider_model_rate_versions.chk_provider_model_rate_amounts"
+			],
+			"reads": [
+				"n|tbl|public.provider_model_rate_versions",
+				"n|sch|public",
+				"n|col|public.provider_model_rate_versions.input_microusd_per_million",
+				"n|col|public.provider_model_rate_versions.output_microusd_per_million",
+				"n|col|public.provider_model_rate_versions.cache_read_microusd_per_million",
+				"n|col|public.provider_model_rate_versions.cache_write_microusd_per_million"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_accounts",
+				"name": "uniq_billing_account_stripe_customer",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "stripe_environment",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "stripe_customer_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": true,
+				"where": "(stripe_customer_id IS NOT NULL)",
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_accounts",
+				"name": "uniq_billing_account_stripe_subscription",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "stripe_environment",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "stripe_subscription_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": true,
+				"where": "(stripe_subscription_id IS NOT NULL)",
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_credit_notices",
+				"name": "idx_billing_credit_notices_unplanned",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "reached_at",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": "(deliveries_planned_at IS NULL)",
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_member_credit_notices",
+				"name": "idx_billing_member_credit_notices_unplanned",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "reached_at",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": "(deliveries_planned_at IS NULL)",
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_usage_reservations",
+				"name": "idx_billing_reservation_newest",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "created_at",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_credit_caps",
+				"name": "chk_billing_credit_cap_nonnegative",
+				"value": "(monthly_cap_credits >= 0)",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_credit_consumptions",
+				"name": "chk_billing_credit_consumption_split",
+				"value": "((credits >= 0) AND (included_credits >= 0) AND (top_up_credits >= 0) AND (payg_credits >= 0) AND (((included_credits + top_up_credits) + payg_credits) = credits) AND (payg_charge_micros >= 0))",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_credit_notice_deliveries",
+				"name": "chk_billing_credit_notice_delivery_threshold",
+				"value": "(threshold = ANY (ARRAY[(80)::bigint, (100)::bigint]))",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_credit_notices",
+				"name": "chk_billing_credit_notice_threshold",
+				"value": "(threshold = ANY (ARRAY[(80)::bigint, (100)::bigint]))",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_credit_top_ups",
+				"name": "chk_billing_credit_top_up_amounts",
+				"value": "((credits > 0) AND (consumed_credits >= 0) AND (consumed_credits <= credits))",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_historical_decisions",
+				"name": "historical_decision_kind",
+				"value": "((revision > 0) AND (((kind = 'decision'::text) AND (decision_id IS NULL)) OR ((kind = 'revocation'::text) AND (decision_id IS NOT NULL))))",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_historical_exposures",
+				"name": "historical_exposure_unknown",
+				"value": "((exposure = 'UNKNOWN'::text) AND (generation > 0))",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_inference_policies",
+				"name": "chk_billing_inference_policy_subject",
+				"value": "(((scope = 'organization'::text) AND (subject_key = 'organization'::text) AND (tedi_id IS NULL)) OR ((scope = 'tedi'::text) AND (subject_key = tedi_id) AND (tedi_id IS NOT NULL)))",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_member_credit_notices",
+				"name": "chk_billing_member_credit_notice_threshold",
+				"value": "(threshold = ANY (ARRAY[(80)::bigint, (100)::bigint]))",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_member_credit_top_ups",
+				"name": "chk_billing_member_credit_top_up_credits",
+				"value": "(credits > 0)",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_provider_cost_evidence_versions",
+				"name": "chk_provider_cost_evidence_known_safe",
+				"value": "(native_usage_known AND (kind = 'provider_estimate'::text) AND (currency = 'USD'::text) AND (length(original_org_id) > 0) AND (length(source_gateway_id) > 0) AND (length(gateway_log_id) > 0) AND (length(source_call_id) > 0) AND (length(scope_digest) = 64) AND (length(basis_facts_digest) = 64) AND ((original_source_version >= 1) AND (original_source_version <= '9007199254740991'::bigint)) AND ((input_tokens >= 0) AND (input_tokens <= '9007199254740991'::bigint)) AND ((output_tokens >= 0) AND (output_tokens <= '9007199254740991'::bigint)) AND ((cache_read_tokens >= 0) AND (cache_read_tokens <= '9007199254740991'::bigint)) AND ((cache_write_tokens >= 0) AND (cache_write_tokens <= '9007199254740991'::bigint)) AND ((provider_estimated_cost_micros >= 0) AND (provider_estimated_cost_micros <= '9007199254740991'::bigint)) AND ((financial_work_version >= 1) AND (financial_work_version <= '9007199254740991'::bigint)) AND (cache_read_tokens <= (input_tokens - cache_write_tokens)) AND (((pricing_basis = 'rate_estimated'::text) AND (rate_certificate_digest IS NOT NULL) AND (rate_certificate_snapshot IS NOT NULL) AND (input_price_micros_per_million IS NOT NULL) AND (output_price_micros_per_million IS NOT NULL) AND (cache_read_price_micros_per_million IS NOT NULL) AND (cache_write_price_micros_per_million IS NOT NULL) AND ((input_price_micros_per_million >= 0) AND (input_price_micros_per_million <= '9007199254740991'::bigint)) AND ((output_price_micros_per_million >= 0) AND (output_price_micros_per_million <= '9007199254740991'::bigint)) AND ((cache_read_price_micros_per_million >= 0) AND (cache_read_price_micros_per_million <= '9007199254740991'::bigint)) AND ((cache_write_price_micros_per_million >= 0) AND (cache_write_price_micros_per_million <= '9007199254740991'::bigint)) AND (reported_estimate_snapshot IS NULL) AND (reported_cost_decimal IS NULL) AND (reported_reporter IS NULL)) OR ((pricing_basis = 'reported_estimate'::text) AND (rate_certificate_digest IS NULL) AND (rate_certificate_snapshot IS NULL) AND (input_price_micros_per_million IS NULL) AND (output_price_micros_per_million IS NULL) AND (cache_read_price_micros_per_million IS NULL) AND (cache_write_price_micros_per_million IS NULL) AND (reported_estimate_snapshot IS NOT NULL) AND (reported_cost_decimal IS NOT NULL) AND (reported_reporter IS NOT NULL) AND (reported_reporter = 'cloudflare_ai_gateway'::text) AND ((length(reported_cost_decimal) >= 1) AND (length(reported_cost_decimal) <= 36)))))",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_top_up_pack_versions",
+				"name": "chk_billing_top_up_pack_positive",
+				"value": "((price_micros > 0) AND (credits > 0) AND (valid_months > 0))",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "provider_model_rate_versions",
+				"name": "chk_provider_model_rate_scope",
+				"value": "(length(btrim(deployment_scope, chr(9) || chr(10) || chr(13) || ' ')) > 0)",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "provider_model_rate_versions",
+				"name": "chk_provider_model_rate_interval",
+				"value": "pg_input_is_valid(effective_from, 'timestamp with time zone'::text)",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "provider_model_rate_versions",
+				"name": "chk_provider_model_rate_currency",
+				"value": "(currency = 'USD'::text)",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "provider_model_rate_versions",
+				"name": "chk_provider_model_rate_amounts",
+				"value": "(((input_microusd_per_million >= 0) AND (input_microusd_per_million <= '9007199254740991'::bigint)) AND ((output_microusd_per_million >= 0) AND (output_microusd_per_million <= '9007199254740991'::bigint)) AND ((cache_read_microusd_per_million >= 0) AND (cache_read_microusd_per_million <= '9007199254740991'::bigint)) AND ((cache_write_microusd_per_million >= 0) AND (cache_write_microusd_per_million <= '9007199254740991'::bigint)))",
+				"entityType": "checks"
+			}
+		}
+	]
+}
