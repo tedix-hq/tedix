@@ -172,43 +172,17 @@ test("suspect lanes are those whose files the failure names exactly", () => {
 });
 
 describe("push train with real repositories and hooks", () => {
-	test("a timed-out integration checkout retries with one worker and lands the lanes", async () => {
-		const f = fixture(2);
+	test("an initial reset deadline keeps the lanes queued and discards the partial worktree", async () => {
+		const f = fixture(2, (repo) => {
+			writeFileSync(join(repo, ".gitattributes"), "shared filter=stall\n");
+		});
 		const worktrees = git(f.repo, "worktree", "list", "--porcelain");
-		const checkouts = join(f.root, "checkout-attempts");
-		writeFileSync(
-			join(f.common, "hooks/post-checkout"),
-			`#!/bin/sh
-workers=$(git config --get checkout.workers)
-printf '%s\\n' "$workers" >> '${checkouts}'
-if test "$workers" = 4; then sleep 90; fi
-`,
-			{ mode: 0o755 },
-		);
-		const readmissions: TrainTicket[][] = [];
-		expect(
-			await runTrain(f.repo, f.common, f.tickets, undefined, async (batch) => {
-				readmissions.push(batch);
-				return batch;
-			}),
-		).toBe(true);
-		expect(readFileSync(checkouts, "utf8")).toBe("4\n1\n");
-		expect(readmissions).toEqual([f.tickets]);
-		expect(f.gates()).toBe(1);
-		expect(git(f.repo, "worktree", "list", "--porcelain")).toBe(worktrees);
-		for (const [index, ticket] of f.tickets.entries()) {
-			expect(readResult(ticket.result)?.code).toBe(0);
-			expect(git(f.remote, "show", `main:file-${index}`)).toBe(String(index));
-		}
-	}, 45_000);
-
-	test("a checkout deadline keeps every lane queued and removes the partial worktree", async () => {
-		const f = fixture(2);
-		const worktrees = git(f.repo, "worktree", "list", "--porcelain");
-		writeFileSync(
-			join(f.common, "hooks/post-checkout"),
-			"#!/bin/sh\nsleep 30\n",
-			{ mode: 0o755 },
+		const filterStarted = join(f.root, "filter-started");
+		git(
+			f.repo,
+			"config",
+			"filter.stall.smudge",
+			`touch '${filterStarted}'; sleep 30; cat`,
 		);
 		expect(
 			await runTrain(
@@ -220,6 +194,7 @@ if test "$workers" = 4; then sleep 90; fi
 				Date.now() + 3000,
 			),
 		).toBe(false);
+		expect(existsSync(filterStarted)).toBe(true);
 		expect(existsSync(join(f.root, "pushes"))).toBe(false);
 		expect(git(f.repo, "worktree", "list", "--porcelain")).toBe(worktrees);
 		for (const ticket of f.tickets) {
@@ -227,49 +202,9 @@ if test "$workers" = 4; then sleep 90; fi
 			expect(git(ticket.lane.cwd, "rev-parse", "HEAD")).toBe(ticket.lane.head);
 			expect(existsSync(ticket.file)).toBe(true);
 		}
-	}, 30_000);
 
-	test("a worktree checkout lock gives a safe refusal and the next train can retry and land", async () => {
-		const f = fixture(2);
-		const worktrees = git(f.repo, "worktree", "list", "--porcelain");
-		const lock = join(f.common, "refs/heads/fixture-private.lock");
-		const unlock = join(f.root, "unlock-on-failure");
-		const hook = join(f.common, "hooks/post-checkout");
-		writeFileSync(lock, "");
-		writeFileSync(
-			hook,
-			`#!/bin/sh
-git update-ref refs/heads/fixture-private HEAD
-status=$?
-if test "$status" -ne 0 && test -f '${unlock}'; then rm '${lock}'; fi
-exit "$status"
-`,
-			{ mode: 0o755 },
-		);
-		expect(await runTrain(f.repo, f.common, f.tickets)).toBe(false);
-		expect(existsSync(join(f.root, "pushes"))).toBe(false);
-		expect(git(f.repo, "worktree", "list", "--porcelain")).toBe(worktrees);
-		for (const ticket of f.tickets) {
-			expect(readResult(ticket.result)).toEqual({
-				code: 1,
-				message: expect.stringMatching(
-					/^Push refused: integration worktree setup failed \(checkout: Git exit status \d+: a Git lock already exists\)\.$/,
-				),
-			});
-			expect(git(ticket.lane.cwd, "rev-parse", "HEAD")).toBe(ticket.lane.head);
-			expect(existsSync(ticket.file)).toBe(false);
-			writeFileSync(ticket.file, JSON.stringify(ticket.lane));
-		}
-
-		writeFileSync(unlock, "");
-		const readmissions: TrainTicket[][] = [];
-		expect(
-			await runTrain(f.repo, f.common, f.tickets, undefined, async (batch) => {
-				readmissions.push(batch);
-				return batch;
-			}),
-		).toBe(true);
-		expect(readmissions).toEqual([f.tickets]);
+		git(f.repo, "config", "--unset", "filter.stall.smudge");
+		expect(await runTrain(f.repo, f.common, f.tickets)).toBe(true);
 		expect(f.gates()).toBe(1);
 		expect(git(f.repo, "worktree", "list", "--porcelain")).toBe(worktrees);
 		for (const [index, ticket] of f.tickets.entries()) {
@@ -278,7 +213,7 @@ exit "$status"
 				String(index),
 			);
 		}
-	});
+	}, 30_000);
 
 	test("a failure that names one lane's file pushes the other lanes first", async () => {
 		const f = fixture(4);
@@ -343,15 +278,30 @@ exit "$status"
 		).not.toContain("red");
 	}, 120_000);
 
-	test("a timeout without gate telemetry keeps the train queued to land", async () => {
+	test("the queue reaches candidate gates without an extra checkout and retries a gate timeout", async () => {
 		const f = fixture(2);
+		const [holder, peer] = f.tickets as [TrainTicket, TrainTicket];
+		writeFileSync(join(f.repo, "shared"), "fresh main\n");
+		git(f.repo, "commit", "-am", "advance remote main");
+		git(f.repo, "push", "origin", "main");
+		const freshMain = git(f.remote, "rev-parse", "main");
+		git(f.repo, "update-ref", "refs/remotes/origin/main", holder.lane.base);
+		// An explicit checkout before candidate integration would stop the train.
+		writeFileSync(
+			join(f.common, "hooks/post-checkout"),
+			"#!/bin/sh\nexit 1\n",
+			{ mode: 0o755 },
+		);
 		const stall = join(f.root, "stall");
 		writeFileSync(stall, "");
 		const marker = join(f.root, "orphan");
 		const wrapper = join(import.meta.dir, "push-timeout.py");
+		const gateRuns = join(f.root, "gate-runs");
 		writeFileSync(
 			join(f.common, "hooks", "pre-push"),
 			`#!/bin/sh
+printf '%s\\n' "$PWD" >> '${gateRuns}'
+test "$(cat shared)" = 'fresh main' || exit 1
 if test -f '${stall}'; then
   python3 '${wrapper}' 150 'Work authorization' sh -c "sleep 0.5; touch '${marker}'" 2>&1 |
     sed '/^pre-push-timing:/d' >&2
@@ -359,7 +309,6 @@ if test -f '${stall}'; then
 fi
 `,
 		);
-		const [holder, peer] = f.tickets as [TrainTicket, TrainTicket];
 		const queue = join(f.common, "push-queue");
 		const results = join(f.common, "push-results");
 		const peerName = `2-${process.pid}`;
@@ -400,13 +349,17 @@ fi
 			expect(readFileSync(log, "utf8")).toContain(
 				"keeping 2 candidate lane(s) queued",
 			);
-			expect(git(f.remote, "rev-parse", "main")).toBe(holder.lane.base);
+			expect(git(f.remote, "rev-parse", "main")).toBe(freshMain);
 			expect(existsSync(join(queue, `1-${worker.pid}`))).toBe(true);
 			expect(existsSync(peerTicket)).toBe(true);
 			expect(readResult(peerResult)).toBeNull();
 
 			rmSync(stall);
 			expect(await worker.exited, readFileSync(log, "utf8")).toBe(0);
+			expect(readFileSync(gateRuns, "utf8").trim().split("\n")).toHaveLength(2);
+			expect(git(f.remote, "rev-list", "--count", `${freshMain}..main`)).toBe(
+				"2",
+			);
 			expect(readResult(peerResult)?.code).toBe(0);
 			for (const index of [0, 1])
 				expect(git(f.remote, "show", `main:file-${index}`)).toBe(String(index));

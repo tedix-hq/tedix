@@ -115,13 +115,9 @@ function git(
 	if (timeoutMs !== undefined && timeoutMs <= 0)
 		return { ok: false, status: TIMED_OUT, out: "", err: "" };
 	const command = args[0] === "-c" ? args[2] : args[0];
-	const handlesChildren = [
-		"worktree",
-		"checkout",
-		"cherry-pick",
-		"reset",
-		"push",
-	].includes(command!);
+	const handlesChildren = ["worktree", "cherry-pick", "reset", "push"].includes(
+		command!,
+	);
 	const result =
 		timeoutMs === undefined || !handlesChildren
 			? spawnSync("git", args, {
@@ -138,7 +134,7 @@ function git(
 	};
 }
 
-// Git and checkout hooks can print paths, credentials, or arbitrary text.
+// Git can print paths, credentials, or arbitrary text.
 // Report known causes without copying that output into the receipt.
 function worktreeFailure({ status, err }: ReturnType<typeof git>) {
 	const locked = /unable to create [^\r\n]+\.lock['"]?: file exists/i.test(err);
@@ -394,7 +390,7 @@ type Attempt = {
 
 const UNJUDGED: GateVerdict = { kind: "change", gate: "pre-push gates" };
 const UNREACHABLE = refusalSentence({ reason: "fetch" });
-const CHECKOUT_RECOVERY_MS = 60_000;
+const INITIAL_RESET_TIMEOUT_MS = 60_000;
 const SKIP_MESSAGES: Record<Skip["reason"], string> = {
 	conflict: refusalSentence({ reason: "conflict" }),
 	scan: refusalSentence({ reason: "secret-scan" }),
@@ -487,7 +483,7 @@ export async function runTrain(
 	const trainGit = (cwd: string, args: string[], budget = GIT_TIMEOUT_MS) =>
 		git(cwd, args, undefined, undefined, Math.min(budget, remaining()));
 	const removeIntegration = (path: string) => {
-		// A checkout hook or timeout can leave a registered, locked worktree.
+		// A timeout can leave a registered, partially populated worktree.
 		// Only remove the fresh directory allocated for this setup attempt.
 		git(
 			cwd,
@@ -498,22 +494,13 @@ export async function runTrain(
 		);
 		rmSync(path, { recursive: true, force: true });
 	};
-	const createIntegration = (recoverCheckout = false) => {
+	const createIntegration = () => {
 		const path = mkdtempSync(join(worktreeRoot, "push-train-"));
-		const setupDeadline =
-			Date.now() + (recoverCheckout ? CHECKOUT_RECOVERY_MS : GIT_TIMEOUT_MS);
 		const load1 = loadavg()[0] ?? 0;
-		const phase = (name: string, dir: string, args: string[]) => {
-			const start = performance.now();
-			const result = trainGit(dir, args, setupDeadline - Date.now());
-			console.log(
-				`push: integration worktree ${name} took ${Math.round(performance.now() - start)} ms (Git exit status ${result.status ?? "unavailable"}, load ${load1.toFixed(1)}).`,
-			);
-			return result;
-		};
-		// Start at the known push base to avoid writing the first lane's
-		// changes only to undo them before the candidate's fresh-main reset.
-		const registration = phase("registration", cwd, [
+		const start = performance.now();
+		// The first candidate's reset populates this empty worktree after fetching
+		// main, so setup never writes a tree from a stale tracking ref.
+		const result = trainGit(cwd, [
 			"worktree",
 			"add",
 			"--detach",
@@ -521,24 +508,16 @@ export async function runTrain(
 			path,
 			"refs/remotes/origin/main",
 		]);
-		const result = registration.ok
-			? phase("checkout", path, [
-					"-c",
-					`checkout.workers=${recoverCheckout ? 1 : 4}`,
-					"checkout",
-					"--force",
-					"--detach",
-					"HEAD",
-				])
-			: registration;
+		console.log(
+			`push: integration worktree registration took ${Math.round(performance.now() - start)} ms (Git exit status ${result.status ?? "unavailable"}, load ${load1.toFixed(1)}).`,
+		);
 		if (result.ok) return { path };
 		removeIntegration(path);
 		const failure = worktreeFailure(result);
 		return {
 			failure: {
 				...failure,
-				checkoutTimedOut: registration.ok && result.status === TIMED_OUT,
-				detail: `${registration.ok ? "checkout" : "registration"}: ${failure.detail}`,
+				detail: `registration: ${failure.detail}`,
 			},
 		};
 	};
@@ -558,10 +537,7 @@ export async function runTrain(
 		});
 		if (readmit && tickets.length) tickets = await readmit(tickets);
 		if (!tickets.length) return false;
-		// Under load, repeating the same parallel checkout with the same budget
-		// can time out again. Give the recovery checkout more time and fewer workers.
-		if (remaining() > 0)
-			setup = createIntegration(setup.failure.checkoutTimedOut);
+		if (remaining() > 0) setup = createIntegration();
 	}
 	if (setup.failure) {
 		if (setup.failure.timedOut) {
@@ -663,6 +639,7 @@ export async function runTrain(
 			}
 			return { reason: null, head: parent };
 		};
+		let materialized = false;
 		const attempt = (batch: TrainTicket[]): Attempt => {
 			let accepted: Attempt["accepted"] = [];
 			let skipped: Skip[] = [];
@@ -688,7 +665,19 @@ export async function runTrain(
 					return { pushed: false, accepted, skipped, requeue: "queue hold" };
 				const base = git(integration, ["rev-parse", "origin/main"]).out;
 				if (!base) break;
-				const reset = trainGit(integration, ["reset", "--hard", base]);
+				const load1 = loadavg()[0] ?? 0;
+				const resetStarted = performance.now();
+				const reset = materialized
+					? trainGit(integration, ["reset", "--hard", base])
+					: trainGit(
+							integration,
+							["-c", "checkout.workers=1", "reset", "--hard", base],
+							pushLoadBudget(INITIAL_RESET_TIMEOUT_MS, load1),
+						);
+				if (!materialized)
+					console.log(
+						`push: integration worktree initial reset took ${Math.round(performance.now() - resetStarted)} ms (Git exit status ${reset.status ?? "unavailable"}, load ${load1.toFixed(1)}).`,
+					);
 				if (reset.status === TIMED_OUT)
 					return {
 						pushed: false,
@@ -697,12 +686,12 @@ export async function runTrain(
 						requeue: "git reset",
 					};
 				if (!reset.ok) break;
+				materialized = true;
 				accepted = [];
 				skipped = [...dropped.values()];
 				const ranges: string[] = [];
 				const peers: Record<string, string> = {};
 				const laneTimings: CandidateTiming["lanes"] = [];
-				const load1 = loadavg()[0] ?? 0;
 				for (const ticket of batch) {
 					if (dropped.has(ticket)) continue;
 					const started = performance.now();
