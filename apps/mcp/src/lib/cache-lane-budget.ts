@@ -1,0 +1,214 @@
+import { createMcpLogger } from "../log";
+import {
+	StepBudgetExceededError,
+	type StepBudgetProgress,
+	withStepBudget,
+} from "./step-budget-deadline";
+
+const log = createMcpLogger("mcp.step_budget");
+
+/**
+ * Budget for one durable-cache-tier operation (R2 get/put, Workers Cache API
+ * match/put, including reading the returned body). Matches the skill-cache
+ * per-app fetch budget (`SKILL_SUMMARY_FETCH_TIMEOUT_MS`): a cache tier is
+ * strictly cheaper than the upstream fetch it fronts, so it never deserves a
+ * larger budget than that fetch — every caller is fail-open and falls through
+ * to the next tier or the live path.
+ */
+export const CACHE_TIER_BUDGET_MS = 2_500;
+
+/**
+ * Budgeted cache reads one request runs at a time. With the two write slots
+ * this fills the invocation's six connections. A source-app prefetch started
+ * one Cache API read per source (30 in one request on 13 Dec 2026); the runtime
+ * queued all but six, and the queued reads tripped their budget together.
+ * Sampled completed reads took about 30 ms at p50 and 0.1 s at p90.
+ */
+export const MAX_CONCURRENT_CACHE_READS = 4;
+const cacheReadLanes = new WeakMap<object, CacheLane>();
+
+/**
+ * Bound one durable-cache read by `readBudgetMs` and sample
+ * completed reads. With `ctx`, the read first waits for a slot in its
+ * request's read lane and the budget starts when it runs. A read that gets no
+ * slot within {@link CACHE_TIER_BUDGET_MS} is skipped as `cache_read.lane_busy`; callers see the
+ * same {@link StepBudgetExceededError} and fall through. A timed-out read is a
+ * censored observation, so it does not enter the completion sample.
+ * `phase` names the read in the budget line, for example `r2_head`.
+ *
+ * Workers stop the clock while code runs. A read requested after a long
+ * synchronous stretch, such as ranking a large catalog, would arm its budget
+ * from that stale time and lose the stretch, so the read first yields once to
+ * refresh the clock and reports the stretch as `blockedMs`. With `progress`,
+ * a read still receiving its body keeps running (see {@link StepBudgetProgress}).
+ */
+export async function withCacheReadBudget<T>(
+	step: string,
+	read: () => Promise<T>,
+	resource?: string,
+	timeoutLevel?: "info" | "warn" | "error",
+	ctx?: object,
+	phase = "read",
+	progress?: StepBudgetProgress,
+	readBudgetMs = CACHE_TIER_BUDGET_MS,
+): Promise<T> {
+	const lane = ctx ? laneFor(cacheReadLanes, ctx) : undefined;
+	const calledAt = Date.now();
+	await new Promise<void>((resolve) => setTimeout(resolve, 0));
+	const queuedAt = Date.now();
+	const blockedMs = queuedAt - calledAt;
+	if (
+		lane &&
+		!(await enterLane(lane, MAX_CONCURRENT_CACHE_READS, CACHE_TIER_BUDGET_MS))
+	) {
+		log.warn("Cache read lane busy", {
+			event: "cache_read.lane_busy",
+			step,
+			phase: "lane_wait",
+			queuedMs: Date.now() - queuedAt,
+			resourceKey: resource,
+			outcome: "unavailable",
+		});
+		throw new StepBudgetExceededError(step, CACHE_TIER_BUDGET_MS);
+	}
+	const startedAt = Date.now();
+	let pending: Promise<T>;
+	try {
+		pending = read();
+	} catch (error) {
+		if (lane) leaveLane(lane, MAX_CONCURRENT_CACHE_READS);
+		throw error;
+	}
+	// The slot stays held until the read settles: an abandoned read still holds
+	// its connection.
+	if (lane)
+		void pending
+			.catch(() => {})
+			.finally(() => leaveLane(lane, MAX_CONCURRENT_CACHE_READS));
+	const value = await withStepBudget(
+		step,
+		readBudgetMs,
+		pending,
+		resource,
+		timeoutLevel,
+		{ phase, queuedMs: startedAt - queuedAt, blockedMs },
+		progress,
+	);
+	if (Math.random() < 0.1) {
+		log.info("Cache read completed", {
+			event: "cache_read.completed",
+			step,
+			phase,
+			durationMs: Date.now() - startedAt,
+			queuedMs: startedAt - queuedAt,
+			blockedMs,
+			outcome: "ok",
+			reason: value == null ? "miss" : undefined,
+		});
+	}
+	return value;
+}
+
+/**
+ * Background snapshot writes one request may upload at a time.
+ *
+ * A Worker invocation has six subrequests waiting for response headers, and a
+ * cache or R2 put waits until its whole body is uploaded. A root rebuild queued
+ * dozens of multi-MB nested snapshot puts, so the budgeted reads behind them
+ * (R2 head, revalidation lease, skill summaries) waited for a free slot and
+ * tripped their 2.5 s budget (11 Dec 2026). Two writes leave four slots for reads.
+ */
+export const MAX_CONCURRENT_CACHE_WRITES = 2;
+/**
+ * A background write is not on the request path, so it has no step budget.
+ * Report one that is still uploading after 10 s: `waitUntil` ends 30 s after
+ * the response, and a write cut off there leaves the tier empty.
+ */
+export const CACHE_WRITE_SLOW_MS = 10_000;
+
+type CacheLane = { active: number; waiting: Array<() => void> };
+const cacheWriteLanes = new WeakMap<object, CacheLane>();
+
+function laneFor(lanes: WeakMap<object, CacheLane>, ctx: object): CacheLane {
+	let lane = lanes.get(ctx);
+	if (!lane) {
+		lane = { active: 0, waiting: [] };
+		lanes.set(ctx, lane);
+	}
+	return lane;
+}
+
+/** Take a slot, waiting at most `waitMs` when given. A finishing holder hands
+ * its slot to the first waiter (see {@link leaveLane}). */
+function enterLane(
+	lane: CacheLane,
+	max: number,
+	waitMs?: number,
+): Promise<boolean> {
+	if (lane.active < max) {
+		lane.active++;
+		return Promise.resolve(true);
+	}
+	return new Promise<boolean>((resolve) => {
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const take = () => {
+			if (timer) clearTimeout(timer);
+			resolve(true);
+		};
+		lane.waiting.push(take);
+		if (waitMs !== undefined) {
+			timer = setTimeout(() => {
+				const index = lane.waiting.indexOf(take);
+				if (index >= 0) lane.waiting.splice(index, 1);
+				resolve(false);
+			}, waitMs);
+		}
+	});
+}
+
+function leaveLane(lane: CacheLane, max: number): void {
+	const next = lane.active <= max ? lane.waiting.shift() : undefined;
+	if (next) next();
+	else lane.active--;
+}
+
+/**
+ * Run one background cache write in its request's write lane and report it if
+ * it is still running after {@link CACHE_WRITE_SLOW_MS}. `start` runs only when
+ * the lane has room, so build the body inside it. `immediate` starts at once
+ * (still holding a slot) for a body that is already streaming, such as a teed
+ * branch that would otherwise buffer in memory. Without a request context the
+ * write starts at once.
+ */
+export async function runCacheWrite<T>(
+	step: string,
+	start: () => Promise<T>,
+	options: {
+		ctx?: object;
+		resource?: string;
+		immediate?: boolean;
+	} = {},
+): Promise<T> {
+	const lane = options.ctx ? laneFor(cacheWriteLanes, options.ctx) : undefined;
+	const queuedAt = Date.now();
+	if (lane) {
+		if (options.immediate) lane.active++;
+		else await enterLane(lane, MAX_CONCURRENT_CACHE_WRITES);
+	}
+	const startedAt = Date.now();
+	const timer = setTimeout(() => {
+		log.warn("Background cache write is slow", {
+			event: "cache_write.slow",
+			step,
+			thresholdMs: CACHE_WRITE_SLOW_MS,
+			queuedMs: startedAt - queuedAt,
+			resourceKey: options.resource,
+		});
+	}, CACHE_WRITE_SLOW_MS);
+	try {
+		return await start();
+	} finally {
+		clearTimeout(timer);
+		if (lane) leaveLane(lane, MAX_CONCURRENT_CACHE_WRITES);
+	}
+}
