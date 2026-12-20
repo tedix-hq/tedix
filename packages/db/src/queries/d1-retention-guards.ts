@@ -1,7 +1,13 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { sql, type SQL } from "drizzle-orm";
+import { inArray, sql, type SQL } from "drizzle-orm";
 import { coreTable } from "../core-store/client";
-import { anyIds, coreStore, jsonRead, jsonType } from "../core-store/dialect";
+import {
+	anyIds,
+	coreStore,
+	indexedIdPredicates,
+	jsonRead,
+	jsonType,
+} from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import { billingUsageQuarantines } from "../schema/billing-usage";
 import {
@@ -364,8 +370,8 @@ function retentionDeleteGuard(
 }
 
 /**
- * Delete statements for rows the run already read and judged expired: one
- * statement per page of primary keys and fingerprints. The cutoff is tested
+ * Delete statements for rows the run already read and judged expired, grouped
+ * by primary keys and fingerprints. The cutoff is tested
  * again so a row can never be removed while
  * it is still inside the keep window. Artifact rows also require a finished,
  * non-restarting run; `deleteD1RetentionRows` re-applies the reference pins
@@ -383,8 +389,11 @@ export function buildD1RetentionDeleteStatements(
 ) {
 	const statements = [];
 	const id = sql`${tableSpec.table}.id`;
-	for (let start = 0; start < rows.length; start += D1_RETENTION_PAGE_ROWS) {
-		const chunk = rows.slice(start, start + D1_RETENTION_PAGE_ROWS);
+	const indexed =
+		tableSpec.tableName === "audit_events" && coreStore(db) === "d1";
+	const chunkSize = indexed ? 96 : D1_RETENTION_PAGE_ROWS;
+	for (let start = 0; start < rows.length; start += chunkSize) {
+		const chunk = rows.slice(start, start + chunkSize);
 		for (const row of chunk) {
 			if (typeof row.__fingerprint !== "string")
 				throw new Error(
@@ -398,14 +407,13 @@ export function buildD1RetentionDeleteStatements(
 			coreStore(db) === "postgres"
 				? sql`EXISTS (SELECT 1 FROM jsonb_array_elements(${snapshots}::text::jsonb) AS snapshot(entry) WHERE snapshot.entry->>'id' = ${id} AND snapshot.entry->>'fingerprint' = ${rowFingerprint(db, tableSpec)})`
 				: sql`EXISTS (SELECT 1 FROM json_each(${snapshots}) AS snapshot WHERE json_extract(snapshot.value, '$.id') = ${id} AND json_extract(snapshot.value, '$.fingerprint') = ${rowFingerprint(db, tableSpec)})`;
+		const ids = chunk.map(d1RetentionRowId);
+		// bound-params: D1 audit deletes slice to 96 IDs, plus up to 3 retention cutoff/action binds and 1 snapshot bind.
+		const cohort = indexed ? inArray(id, ids) : anyIds(db, id, ids);
 		statements.push(
 			db
 				.delete(coreTable(db, tableSpec.table))
-				.where(sql`${anyIds(
-					db,
-					id,
-					chunk.map((row) => String(row.id)),
-				)}
+				.where(sql`${cohort}
 			AND ${retentionExpiredPredicate(db, tableSpec, cutoff)} AND ${snapshotMatch} AND ${retentionDeleteGuard(db, tableSpec)}`)
 				.returning({ id: sql<string>`id` }),
 		);
@@ -450,15 +458,27 @@ export async function deleteD1RetentionRows(
 	);
 	if (observation) {
 		const id = sql<string>`${tableSpec.table}.id`;
-		const remaining = db
-			.select({ id })
-			.from(coreTable(db, tableSpec.table))
-			.where(anyIds(db, id, rows.map(d1RetentionRowId)));
+		const ids = rows.map(d1RetentionRowId);
+		const cohorts =
+			tableSpec.tableName === "audit_events"
+				? indexedIdPredicates(db, id, ids)
+				: [anyIds(db, id, ids)];
+		const remaining = cohorts.map((cohort) =>
+			db.select({ id }).from(coreTable(db, tableSpec.table)).where(cohort),
+		);
+		const [readFirst, ...readRest] = remaining;
 		const results = first
-			? await db.batch([first, ...rest, remaining])
-			: [await remaining];
-		observation.remaining = results.pop()!.map(({ id }) => id);
-		observation.deleted = results.flatMap((rows) => rows.map(({ id }) => id));
+			? await db.batch([first, ...rest, ...remaining])
+			: readFirst
+				? await db.batch([readFirst, ...readRest])
+				: [];
+		const deleteCount = first ? 1 + rest.length : 0;
+		observation.remaining = results
+			.slice(deleteCount)
+			.flatMap((rows) => rows.map(({ id }) => id));
+		observation.deleted = results
+			.slice(0, deleteCount)
+			.flatMap((rows) => rows.map(({ id }) => id));
 		return observation.deleted.length;
 	}
 	if (!first) return 0;

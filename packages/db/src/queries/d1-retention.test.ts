@@ -66,7 +66,8 @@ function fixture() {
 		enableForeignKeyConstraints: false,
 	});
 	sqlite.exec(schemaDdl(auditEvents, tediRuntimeEvents, d1RetentionPolicies));
-	const db = createDbQueryClient(createD1Facade(sqlite));
+	const d1 = createD1Facade(sqlite);
+	const db = createDbQueryClient(d1);
 	const insertAudit = sqlite.prepare(
 		"INSERT INTO audit_events(id, organization_id, actor_id, actor_type, action, resource_type, metadata, timestamp) VALUES(?,?,?,?,?,?,?,?)",
 	);
@@ -89,7 +90,7 @@ function fixture() {
 			);
 		});
 	};
-	return { sqlite, db, seedAudit, insertRuntime };
+	return { sqlite, db, d1, seedAudit, insertRuntime };
 }
 
 const audit = () => {
@@ -213,13 +214,13 @@ describe("d1 retention statements", () => {
 	});
 
 	it("walks and deletes oldest pages in bounded statements, keeping recent rows", async () => {
-		const { db, seedAudit } = fixture();
+		const { db, sqlite, seedAudit } = fixture();
 		seedAudit([
 			...Array.from({ length: 10 }, (_, i) => i + 1),
 			...Array.from({ length: 610 }, (_, i) => i + 100),
 		]);
 		const table = audit();
-		const cutoff = d1RetentionCutoff(table, NOW, 30);
+		const cutoff = d1RetentionPolicyCutoff(table, NOW, { keepDays: 90 });
 		const first = await readD1RetentionPage(db, table, null, 5000);
 		const next = await readD1RetentionPage(
 			db,
@@ -237,19 +238,20 @@ describe("d1 retention statements", () => {
 			rows,
 			cutoff,
 		);
-		expect(statements).toHaveLength(2);
+		expect(statements.length).toBeGreaterThan(2);
 		for (const statement of statements) {
-			expect(statement.toSQL().params.length).toBeLessThanOrEqual(3);
+			const { sql, params } = statement.toSQL();
+			expect(params.length).toBeLessThanOrEqual(100);
+			const plan = sqlite
+				.prepare(`EXPLAIN QUERY PLAN ${sql}`)
+				.all(...params.map(String));
+			expect(plan.map(({ detail }) => detail)).toContainEqual(
+				expect.stringMatching(/SEARCH audit_events USING INDEX .* \(id=\?\)/),
+			);
 		}
 		const observation = { deleted: [], remaining: [] };
 		await deleteD1RetentionRows(db, table, rows, cutoff, observation);
-		// D1 runs the oldest statement first; RETURNING need not order rows within it.
-		expect(observation.deleted.slice(0, 500).sort()).toEqual(
-			ids.slice(0, 500).sort(),
-		);
-		expect(observation.deleted.slice(500).sort()).toEqual(
-			ids.slice(500, 610).sort(),
-		);
+		expect(observation.deleted.sort()).toEqual(ids.slice(0, 610).sort());
 		expect(observation.remaining.sort()).toEqual(ids.slice(610).sort());
 	});
 
@@ -411,8 +413,32 @@ describe("d1 logs copy statements", () => {
 		}
 
 		const batches = vi.spyOn(logs.db, "batch");
-		const copied = await copyD1RetentionRowsToLogs(logs.db, audit(), rows);
+		const prepared = vi.spyOn(logs.d1, "prepare");
+		const observation = { before: null };
+		const copied = await copyD1RetentionRowsToLogs(
+			logs.db,
+			audit(),
+			rows,
+			observation,
+		);
 		expect(batches.mock.calls.length).toBeGreaterThan(1);
+		expect(observation.before).toEqual(new Set());
+		const reads = prepared.mock.calls
+			.map(([query]) => query)
+			.filter((query) => /^select\b/i.test(query));
+		expect(reads.length).toBeGreaterThan(2);
+		for (const query of reads) {
+			const params = Array.from(query.matchAll(/\?/g), () => "audit-0");
+			expect(params.length).toBeLessThanOrEqual(100);
+			const plan = logs.sqlite
+				.prepare(`EXPLAIN QUERY PLAN ${query}`)
+				.all(...params);
+			expect(plan.map(({ detail }) => detail)).toEqual([
+				expect.stringMatching(
+					/SEARCH audit_events USING (?:COVERING )?INDEX .* \(id=\?\)/,
+				),
+			]);
+		}
 		expect(verifyD1LogsCopy(audit(), rows, copied)).toEqual({
 			missing: [],
 			mismatched: [],

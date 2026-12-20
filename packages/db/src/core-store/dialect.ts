@@ -1,4 +1,11 @@
-import { sql, type SQL, type SQLWrapper, type Table } from "drizzle-orm";
+import {
+	inArray,
+	sql,
+	type SQL,
+	type SQLWrapper,
+	type Table,
+} from "drizzle-orm";
+import { chunkForBoundParams } from "../utils/batch";
 
 export type CoreStore = "d1" | "postgres";
 const stores = new WeakMap<object, CoreStore>();
@@ -115,6 +122,20 @@ export function anyIds(
 		? sql`${column} = ANY(${pgTextArray(ids)}::text[])`
 		: sql`${column} IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`;
 }
+
+/** One predicate per statement. D1 can seek the ID index with a bound IN list. */
+export function indexedIdPredicates(
+	db: object,
+	column: SQLWrapper,
+	ids: readonly string[],
+): SQL[] {
+	if (!ids.length) return [];
+	if (coreStore(db) === "postgres") return [anyIds(db, column, ids)];
+	return chunkForBoundParams([...new Set(ids)], 100).map((chunk) =>
+		inArray(sql`${column}`, chunk),
+	);
+}
+
 export function pgTextArray(values: readonly string[]): string {
 	return `{${values.map((value) => `"${value.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`).join(",")}}`;
 }

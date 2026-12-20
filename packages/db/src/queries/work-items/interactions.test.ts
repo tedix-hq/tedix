@@ -1193,8 +1193,21 @@ describe("obsolete Work interactions", () => {
 		const logs = new DatabaseSync(":memory:");
 		onTestFinished(() => logs.close());
 		logs.exec(schemaDdl(auditEvents));
+		const receiptReadPlans: unknown[][] = [];
 		const bindings = {
-			LOGS_DB: createD1Facade(logs),
+			LOGS_DB: createD1Facade(logs, {
+				onPrepare(query) {
+					if (!query.startsWith('select "id", "metadata" from "audit_events"'))
+						return;
+					const params = Array.from(query.matchAll(/\?/g), () => "receipt-id");
+					receiptReadPlans.push(
+						logs
+							.prepare(`EXPLAIN QUERY PLAN ${query}`)
+							.all(...params)
+							.map(({ detail }) => detail),
+					);
+				},
+			}),
 			WORKSPACE_RUNTIME: {
 				async organizationAuditAppend(
 					_org: string,
@@ -1209,6 +1222,12 @@ describe("obsolete Work interactions", () => {
 		configureAuditDelivery(f.db, bindings);
 		await tick(f);
 		await tick(f, 1);
+		expect(receiptReadPlans.length).toBeGreaterThan(0);
+		for (const plan of receiptReadPlans) {
+			expect(plan).toEqual([
+				expect.stringMatching(/SEARCH audit_events USING INDEX .* \(id=\?\)/),
+			]);
+		}
 		expect(await drainAuditDeliveryOutbox(f.db, bindings)).toBe(2);
 		expect(
 			await count(

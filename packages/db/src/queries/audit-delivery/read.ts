@@ -6,9 +6,9 @@ import {
 	type DbClient,
 } from "../../client";
 import { postgresClientView } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
+import { coreStore, indexedIdPredicates } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import type { auditEvents } from "../../schema/audit-events";
+import { auditEvents } from "../../schema/audit-events";
 import { findLogArchiveRow } from "../../utils/log-archive";
 import {
 	readLogStores,
@@ -62,6 +62,20 @@ export async function readAuditStores<T>(
 			: createDbClient((db as DbClient).$client);
 	reading.add(main);
 	return [await read(main), ...queued];
+}
+
+/** Read copies in LOGS_DB, where audit_events has a text primary key. */
+export async function readProjectedAuditEventsByIds(
+	logs: DbQueryClient,
+	ids: readonly string[],
+) {
+	const [first, ...rest] = indexedIdPredicates(logs, auditEvents.id, ids).map(
+		(predicate) => logs.select().from(auditEvents).where(predicate),
+	);
+	if (!first) return [];
+	return rest.length
+		? (await logs.batch([first, ...rest])).flat()
+		: await first;
 }
 
 export async function readAuditEventById(

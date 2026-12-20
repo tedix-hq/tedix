@@ -7,7 +7,11 @@ import { Buffer } from "node:buffer";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 import { and, desc, eq, gte, inArray, lte, lt, or, sql } from "drizzle-orm";
-import { anyIds, coreStore, jsonRead } from "../core-store/dialect";
+import {
+	coreStore,
+	indexedIdPredicates,
+	jsonRead,
+} from "../core-store/dialect";
 import { coreTable } from "../core-store/client";
 import { getLogStores, type DbClient } from "../client";
 import { auditEvents } from "../schema/audit-events";
@@ -16,7 +20,10 @@ import {
 	auditReadTable,
 	auditWriteTable,
 } from "./audit-delivery/tables";
-import { readAuditStores } from "./audit-delivery/read";
+import {
+	readAuditStores,
+	readProjectedAuditEventsByIds,
+} from "./audit-delivery/read";
 import { auditDeliveryBindings } from "./audit-delivery-context";
 import { auditMetadataRefs } from "../schema/audit-metadata-refs";
 import { chunkForBoundParams } from "../utils/batch";
@@ -185,10 +192,7 @@ export async function moveRoutineAuditEventsToLogs(
 	);
 	if (first) await logs.batch([first, ...rest]);
 	const ids = rows.map((row) => row.id);
-	const copied = await logs
-		.select()
-		.from(auditEvents)
-		.where(anyIds(logs, auditEvents.id, ids));
+	const copied = await readProjectedAuditEventsByIds(logs, ids);
 	const byId = new Map(copied.map((row) => [row.id, row]));
 	for (const row of rows) {
 		const copied = byId.get(row.id);
@@ -199,7 +203,15 @@ export async function moveRoutineAuditEventsToLogs(
 		)
 			throw new Error(`Routine audit log copy mismatch: ${row.id}`);
 	}
-	await db.delete(table).where(anyIds(db, table.id, ids));
+	const [deleteFirst, ...deleteRest] = indexedIdPredicates(
+		db,
+		table.id,
+		ids,
+	).map((predicate) => db.delete(table).where(predicate));
+	if (deleteFirst) {
+		if (deleteRest.length) await db.batch([deleteFirst, ...deleteRest]);
+		else await deleteFirst;
+	}
 	return rows.length;
 }
 

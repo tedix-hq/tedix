@@ -2,7 +2,7 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { sql, type SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { coreTable } from "../core-store/client";
-import { anyIds } from "../core-store/dialect";
+import { anyIds, indexedIdPredicates } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import { auditMetadataRefs as schemaAuditMetadataRefs } from "../schema/audit-metadata-refs";
 import { D1RetentionTableSpec } from "./d1-retention";
@@ -177,9 +177,16 @@ export async function copyD1RetentionRowsToLogs(
 	rows: readonly D1RetentionRow[],
 	observation?: { before: Set<string> | null },
 ): Promise<Map<string, Record<string, JsonValue>>> {
-	const ids = JSON.stringify(rows.map(d1RetentionRowId));
 	const id = sql.identifier(LOGS_ID_COLUMN);
-	const cohort = sql`${id} IN (SELECT value FROM json_each(${ids}))`;
+	const cohorts = indexedIdPredicates(
+		logsDb,
+		sql`${id}`,
+		rows.map(d1RetentionRowId),
+	);
+	if (!cohorts.length) {
+		if (observation?.before === null) observation.before = new Set();
+		return new Map();
+	}
 	const batches: D1LogsCopyStatement[][] = [[]];
 	let batchBytes = 0;
 	for (const statement of buildD1LogsCopyStatements(tableSpec, rows)) {
@@ -206,15 +213,19 @@ export async function copyD1RetentionRowsToLogs(
 		);
 		if (measureBefore)
 			queries.unshift(
-				logsDb
-					.select({ id: sql<string>`${id}`.as("id") })
-					.from(tableSpec.table)
-					.where(cohort),
+				...cohorts.map((cohort) =>
+					logsDb
+						.select({ id: sql<string>`${id}`.as("id") })
+						.from(tableSpec.table)
+						.where(cohort),
+				),
 			);
 		if (readBack)
 			queries.push(
-				logsDb.all<Record<string, JsonValue>>(
-					sql`SELECT * FROM ${tableSpec.table} WHERE ${cohort}`,
+				...cohorts.map((cohort) =>
+					logsDb.all<Record<string, JsonValue>>(
+						sql`SELECT * FROM ${tableSpec.table} WHERE ${cohort}`,
+					),
 				),
 			);
 		const [first, ...rest] = queries;
@@ -222,11 +233,17 @@ export async function copyD1RetentionRowsToLogs(
 		const results = await logsDb.batch([first, ...rest]);
 		if (measureBefore && observation) {
 			observation.before = new Set(
-				(results[0] as Array<{ id: string }>).map(({ id }) => id),
+				(results.slice(0, cohorts.length) as Array<Array<{ id: string }>>)
+					.flat()
+					.map(({ id }) => id),
 			);
 		}
 		if (readBack)
-			copied = results[results.length - 1] as Array<Record<string, JsonValue>>;
+			copied = (
+				results.slice(-cohorts.length) as Array<
+					Array<Record<string, JsonValue>>
+				>
+			).flat();
 	}
 	return new Map(copied.map((row) => [String(row[LOGS_ID_COLUMN]), row]));
 }

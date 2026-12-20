@@ -19,6 +19,7 @@ import type {
 	OrganizationAuditEvent,
 	OrganizationAuditRuntime,
 } from "../durable-sqlite/organization-log-rpc";
+import { readProjectedAuditEventsByIds } from "./read";
 
 const DRAIN_PAGE_LIMIT = 500;
 /**
@@ -281,10 +282,7 @@ export async function drainAuditDeliveryOutbox(
 	if (!logs || !runtime)
 		throw new Error("Audit delivery stores are unavailable");
 	const ids = rows.map((row) => row.id);
-	const existing = await logs
-		.select()
-		.from(auditEvents)
-		.where(anyIds(logs, auditEvents.id, ids));
+	const existing = await readProjectedAuditEventsByIds(logs, ids);
 	const byId = new Map(existing.map((row) => [row.id, row]));
 	const groups = new Map<string, typeof rows>();
 	for (const row of rows) {
@@ -344,10 +342,7 @@ export async function drainAuditDeliveryOutbox(
 			);
 			if (first) await logs.batch([first, ...rest]);
 			const eventIds = events.map((row) => row.id);
-			const copied = await logs
-				.select()
-				.from(auditEvents)
-				.where(anyIds(logs, auditEvents.id, eventIds));
+			const copied = await readProjectedAuditEventsByIds(logs, eventIds);
 			const projected = new Map(copied.map((row) => [row.id, transport(row)]));
 			for (const saved of receipt.value) {
 				if (stableStringify(projected.get(saved.id)) !== stableStringify(saved))
