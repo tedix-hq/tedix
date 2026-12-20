@@ -1,9 +1,10 @@
 import { ExperienceEditor } from "@/components/widget-experience-editor";
 import { WidgetContacts } from "@/components/widget-contacts";
 import { WidgetAccessSettings } from "@/components/widget-access-settings";
+import { WidgetLoading, WidgetSection } from "./widget-management-layout";
 import { getOsSurface } from "@/lib/os-surfaces";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import {
 	LoadError,
 	Alert,
@@ -18,15 +19,7 @@ import {
 	CollapsibleDefaultContent,
 } from "@/components/kumo/collapsible";
 import { Empty } from "@/components/kumo/empty";
-import {
-	Collection,
-	PageSection,
-	PageToolbar,
-	SectionDescription,
-	SectionHeader,
-	SectionHeading,
-	SectionTitle,
-} from "@/components/kumo/page";
+import { Collection, PageToolbar } from "@/components/kumo/page";
 import { PageShell } from "@/components/kumo/page-shell";
 import {
 	Select,
@@ -59,45 +52,6 @@ import { resolveTediWidgetConfig } from "@/lib/tedi-widget-config";
 type Tab = "experience" | "customers" | "settings" | "performance";
 
 const widgetTitle = getOsSurface("widget").label;
-
-function WidgetLoading() {
-	return (
-		<PageShell isPending width="full">
-			<div
-				role="status"
-				aria-label="Loading website chat settings"
-				aria-busy="true"
-				className="grid gap-4"
-			>
-				<Skeleton className="h-10 w-96 max-w-full" />
-				<Skeleton className="h-24 w-full" />
-				<Skeleton className="h-40 w-full" />
-			</div>
-		</PageShell>
-	);
-}
-
-function WidgetSection({
-	title,
-	description,
-	children,
-}: {
-	title: string;
-	description: string;
-	children: ReactNode;
-}) {
-	return (
-		<PageSection>
-			<SectionHeader>
-				<SectionHeading>
-					<SectionTitle>{title}</SectionTitle>
-					<SectionDescription>{description}</SectionDescription>
-				</SectionHeading>
-			</SectionHeader>
-			{children}
-		</PageSection>
-	);
-}
 
 export function WidgetManagementPage() {
 	const context = useQuery(operationalContextQueryOptions());
