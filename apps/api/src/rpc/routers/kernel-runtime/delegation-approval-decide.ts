@@ -1,4 +1,4 @@
-import { delegationApprovalScopeDigest } from "./delegation-approval-resume";
+import { delegationApprovalScopeDigest } from "./delegation-approval-scope";
 import { staleDelegationResolutionTakeover } from "./delegation-resolution-recovery";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import { findForeignActiveAttempt } from "../kernel/delegation-work-item";
