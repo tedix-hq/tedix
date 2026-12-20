@@ -83,7 +83,10 @@ async function samplePostgresLexicalMatches(
 	const sample = postgresLexicalPool(
 		db,
 		scope,
-		contentVector,
+		// Concatenating an empty vector preserves lexemes and positions while
+		// detoasting the stored vector once. Otherwise each @@ below can read
+		// and decompress the same out-of-line vector again.
+		sql`(${contentVector}) || ''::tsvector`,
 		LEXICAL_RECALL_DENSITY_SAMPLE,
 	);
 	const bits = terms.map(
