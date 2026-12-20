@@ -24,6 +24,7 @@ import { getAnalyticsAppFreshness } from "./analytics-audit/freshness";
 import { insertAuditEvent, searchAuditEvents } from "./audit";
 import { listTediObservabilityRows } from "./tedi-observability";
 import { findKernelRunAssistantReply } from "./kernel-runtime-events/reads";
+import { getCachedLogPartition } from "./log-partitions";
 import { listTediRuntimeEventsForRouter } from "./tedi-runtime-events";
 
 const ORG = "org-fictional-lighthouse";
@@ -175,12 +176,13 @@ describe("partition-aware query callers", () => {
 				notBefore: "2026-01-01",
 			}),
 		).toEqual({ id: "answer", createdAt: "2026-01-02" });
-		for (const prepare of prepares) {
+		// The unknown sealed range is searched without waiting, then learned.
+		await vi.waitFor(() => expect(getCachedLogPartition(old.db)).toBeTruthy());
+		for (const prepare of prepares.slice(0, 2))
 			expect(prepare).not.toHaveBeenCalledWith(
 				expect.stringContaining('from "log_partition"'),
 			);
-			prepare.mockClear();
-		}
+		for (const prepare of prepares) prepare.mockClear();
 		expect(
 			await findKernelRunAssistantReply(main.db, {
 				...input,
@@ -200,6 +202,17 @@ describe("partition-aware query callers", () => {
 		).toEqual({ id: "recent", createdAt: "2026-01-03" });
 		for (const prepare of prepares.slice(1))
 			expect(prepare).not.toHaveBeenCalled();
+		clock.mockReturnValue(Date.parse("2026-03-01T00:00:00Z"));
+		expect(
+			await findKernelRunAssistantReply(main.db, {
+				...input,
+				notBefore: "2026-02-01",
+			}),
+		).toBeUndefined();
+		expect(prepares[1]).toHaveBeenCalledWith(
+			expect.stringContaining('from "kernel_runtime_events"'),
+		);
+		expect(prepares[2]).not.toHaveBeenCalled();
 	});
 
 	it("fans unbounded analytics out to historical bindings with tenant filters", async () => {

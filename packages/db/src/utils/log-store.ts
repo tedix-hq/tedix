@@ -23,7 +23,7 @@ import type { LogArchiveReadRequest, LogArchiveSource } from "./log-archive";
 export interface ReadLogStoresOptions {
 	from?: string;
 	to?: string;
-	/** For indexed point lookups, search unknown ranges instead of fetching their directory. */
+	/** For indexed point lookups, search unknown ranges instead of waiting for their directory. */
 	cachedRangesOnly?: boolean;
 	/**
 	 * For index-guarded reads, search the `LOGS_DB` writer unless its range is
@@ -74,7 +74,13 @@ export async function overlappingLogPartitions(
 				(options.searchWriter && binding === "LOGS_DB")
 					? getCachedLogPartition(db)
 					: await readLogPartition(db);
-			if (row === undefined) return db;
+			if (row === undefined) {
+				// Learn the range beside this search, so later point lookups stop
+				// waking a sealed partition that cannot hold their rows.
+				if (options.cachedRangesOnly && binding !== "LOGS_DB")
+					void readLogPartition(db).catch(() => {});
+				return db;
+			}
 			if (!row) throw new Error("Logs partition has no log_partition row");
 			// Inclusive bounds are conservative for strict cursors and second-granular audit rows.
 			const overlaps =
