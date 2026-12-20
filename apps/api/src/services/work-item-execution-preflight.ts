@@ -1,4 +1,3 @@
-import { parseToolPolicyMetadata } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import type { WorkItemExecutionPreflight } from "@tedix/api-contract/schemas/work-execution";
 import { WorkItemCapabilityBundleSchema } from "@tedix/api-contract/schemas/work-execution";
 import { resolveExecutionRequirement } from "@tedix/api-contract/utils/execution-requirement";
@@ -16,8 +15,11 @@ import type { WorkItem } from "@tedix/db/schema/work-items";
 import { getTediCapabilityCards } from "../rpc/routers/kernel/tedi-capabilities";
 import { deriveRequiresApproval } from "../rpc/routers/kernel/tedi-delegation-policy";
 import { resolveConnectionAvailability } from "./connection-availability";
-
-type Decision = WorkItemExecutionPreflight["decisions"][number];
+import {
+	blockedResult,
+	checkTediExecution,
+	checkTool,
+} from "./work-item-execution-preflight-checks";
 
 /**
  * The exact Work Item fields the preflight reads. Governed gadget dispatch
@@ -30,45 +32,6 @@ export type ExecutionPreflightSubject = Pick<
 	"id" | "orgId" | "metadata" | "accountableOwnerId" | "accountableOwnerType"
 >;
 
-function blockedResult(input: {
-	workItemId: string;
-	manifest: WorkItemExecutionPreflight["manifest"];
-	decisions: Decision[];
-	resolvedAt: string;
-	blockingReasons: string[];
-	status?: "not_configured" | "blocked";
-}): WorkItemExecutionPreflight {
-	return {
-		workItemId: input.workItemId,
-		status: input.status ?? (input.manifest ? "blocked" : "not_configured"),
-		dispatchAllowed: false,
-		manifest: input.manifest,
-		targetTedi: null,
-		runtimeProfile: null,
-		policyPack: null,
-		executionRequirement: input.manifest
-			? resolveExecutionRequirement(input.manifest)
-			: null,
-		decisions: input.decisions,
-		blockingReasons: input.blockingReasons,
-		resolvedAt: input.resolvedAt,
-	};
-}
-
-/**
- * Why a connection did not resolve. The verdict a caller derives from this
- * differs by path, so the cause is reported rather than pre-collapsed:
- *
- * - `no_token` is the only cause a human can fix by consenting (Descope
- *   Adaptive Connect, which requires a user JWT — a tedi or M2M principal
- *   structurally cannot mint the connect URL). Blueprint preflight maps it to
- *   `consent_required`.
- * - Every other cause is a platform/config gap no consent flow repairs, so it
- *   stays `missing`.
- *
- * Work Item dispatch preflight deliberately collapses all of them to `missing`:
- * unlike blueprint instantiation, dispatch cannot proceed either way.
- */
 /** Read-only, org-scoped pre-dispatch resolution. It never mints authority. */
 export async function resolveWorkItemExecutionPreflight(input: {
 	db: DbClient;
@@ -145,20 +108,7 @@ export async function resolveWorkItemExecutionPreflight(input: {
 		});
 	}
 
-	// Fall back to the system defaults exactly as `apps/tedi/src/resolve.ts`
-	// does. These FKs are nullable and documented as "falls back to system
-	// defaults when null" (packages/db/src/schema/tedis.ts), and the RUNTIME
-	// already honours that — a tedi with null FKs executes under the
-	// system-default profile and policy pack when dispatched through the tedi
-	// edge. Preflight was the only resolver that did not, so it blocked work the
-	// runtime would happily have run, reporting "no resolvable runtime profile"
-	// for a tedi that resolves one everywhere else.
-	//
-	// This grants nothing new: the same defaults, from the same rows, that the
-	// execution path already applies. It is a consistency fix, not a loosening —
-	// and the gap was platform-wide, not cosmetic: ALL 27 tedis across ALL 19
-	// organizations carry null FKs today, so every governed dispatch through
-	// this preflight was denied.
+	// Match the runtime: absent pins select system defaults; dangling pins fail.
 	const [runtimeProfile, policyPack, capabilityCards] = await Promise.all([
 		tedi.runtimeProfileId
 			? getRuntimeProfileById(input.db, tedi.runtimeProfileId)
@@ -175,111 +125,15 @@ export async function resolveWorkItemExecutionPreflight(input: {
 		policyPack?.definition,
 		tedi.governanceOverride,
 	);
-	const tediDispatchable = card !== undefined;
-	const assignmentReason = tediDispatchable
-		? manifest.targetTediId
-			? "the capability bundle explicitly selects this tedi"
-			: "the Work Item assignment selects this tedi"
-		: `the selected tedi is not dispatchable in its current ${tedi.status}/${tedi.runtimeState} state`;
-	const decisions: Decision[] = [
-		{
-			kind: "assignment",
-			subject: tedi.slug,
-			verdict: tediDispatchable ? "allowed" : "denied",
-			reason: assignmentReason,
-		},
-	];
-	const blockingReasons: string[] = tediDispatchable ? [] : [assignmentReason];
-
-	if (runtimeProfile?.status !== "active") {
-		// A null FK no longer reaches here — it resolves to the system default
-		// above. So "missing" now means the seeded system-default row itself is
-		// absent, which is a platform fault affecting every org, not a
-		// misconfiguration of this one tedi. Say which.
-		const reason = runtimeProfile
-			? `runtime profile ${runtimeProfile.slug} is ${runtimeProfile.status}`
-			: tedi.runtimeProfileId
-				? `runtime profile ${tedi.runtimeProfileId} is pinned on this tedi but no longer exists`
-				: "no active published system-default runtime profile exists in this deployment";
-		decisions.push({
-			kind: "runtime_profile",
-			subject: runtimeProfile?.slug ?? "runtime_profile",
-			verdict: runtimeProfile ? "denied" : "missing",
-			reason,
-		});
-		blockingReasons.push(reason);
-	} else {
-		decisions.push({
-			kind: "runtime_profile",
-			subject: runtimeProfile.slug,
-			verdict: "allowed",
-			reason: `active ${runtimeProfile.scope} runtime profile`,
-		});
-	}
-
-	if (policyPack?.status !== "active") {
-		const reason = policyPack
-			? `policy pack ${policyPack.slug} is ${policyPack.status}`
-			: tedi.policyPackId
-				? `policy pack ${tedi.policyPackId} is pinned on this tedi but no longer exists`
-				: "no active published system-default policy pack exists in this deployment";
-		decisions.push({
-			kind: "policy",
-			subject: policyPack?.slug ?? "policy_pack",
-			verdict: policyPack ? "denied" : "missing",
-			reason,
-		});
-		blockingReasons.push(reason);
-	} else {
-		decisions.push({
-			kind: "policy",
-			subject: policyPack.slug,
-			verdict: requiresApproval ? "approval_required" : "allowed",
-			reason: requiresApproval
-				? "the active policy requires human approval before autonomous dispatch"
-				: "the active policy permits autonomous dispatch; call-time gates still apply",
-		});
-	}
-
-	if (!executionRequirement.satisfiable) {
-		blockingReasons.push(executionRequirement.reason);
-	}
-	const needsWorkstation = executionRequirement.surface !== "native";
-	if (needsWorkstation) {
-		const workstationAllowed = card?.embodied === true;
-		const reason = workstationAllowed
-			? card?.hasWarmWorkstationLease
-				? "a configured workstation is eligible and currently warm"
-				: "a configured workstation is eligible and may be provisioned on demand"
-			: "the selected tedi has neither a configured repository nor a warm workstation lease";
-		decisions.push({
-			kind: "workstation",
-			subject: executionRequirement.surface,
-			verdict: workstationAllowed ? "allowed" : "denied",
-			reason,
-		});
-		if (!workstationAllowed) blockingReasons.push(reason);
-	} else {
-		decisions.push({
-			kind: "workstation",
-			subject: "workstation",
-			verdict: "not_required",
-			reason: "the capability bundle resolves to the native execution surface",
-		});
-	}
-	if (manifest.requiredCapabilities.includes("browser_session")) {
-		const browserAllowed = card?.embodied === true;
-		const reason = browserAllowed
-			? "the general workstation profile can provide a governed browser session"
-			: "browser sessions require workstation eligibility";
-		decisions.push({
-			kind: "browser",
-			subject: "browser_session",
-			verdict: browserAllowed ? "allowed" : "denied",
-			reason,
-		});
-		if (!browserAllowed) blockingReasons.push(reason);
-	}
+	const { decisions, blockingReasons } = checkTediExecution({
+		tedi,
+		card,
+		runtimeProfile,
+		policyPack,
+		requiresApproval,
+		manifest,
+		executionRequirement,
+	});
 
 	for (const requirement of manifest.tools) {
 		const subject = `${requirement.appSlug}:${requirement.toolId}`;
@@ -313,37 +167,14 @@ export async function resolveWorkItemExecutionPreflight(input: {
 			appId: app.id,
 			toolId: requirement.toolId,
 		});
-		if (tool?.enabled !== true) {
-			const reason = tool
-				? `tool ${subject} is disabled`
-				: `tool ${subject} is missing`;
-			decisions.push({
-				kind: "tool",
-				subject,
-				verdict: tool ? "denied" : "missing",
-				reason,
-			});
-			blockingReasons.push(reason);
-			continue;
+		const decision = checkTool(subject, tool, requiresApproval);
+		decisions.push(decision);
+		if (decision.verdict === "denied" || decision.verdict === "missing") {
+			blockingReasons.push(decision.reason);
 		}
-		const policy = parseToolPolicyMetadata(tool.meta);
-		const destructive = tool.annotations?.destructiveHint === true;
-		const readOnly = tool.annotations?.readOnlyHint === true;
-		const approvalRequired = destructive || (!readOnly && requiresApproval);
-		decisions.push({
-			kind: "tool",
-			subject,
-			verdict: approvalRequired ? "approval_required" : "allowed",
-			reason: destructive
-				? "destructive tool calls require call-time approval"
-				: approvalRequired
-					? "the tedi policy requires approval for this non-read-only tool"
-					: policy?.risk
-						? `enabled tool; declared policy risk is ${policy.risk}`
-						: "enabled tool is available; call-time MCP policy remains authoritative",
-		});
 	}
 
+	// Any unresolved connection blocks dispatch, including one awaiting consent.
 	for (const requirement of manifest.connections) {
 		const connection = await resolveConnectionAvailability({
 			db: input.db,
