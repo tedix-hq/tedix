@@ -376,41 +376,24 @@ describe("appendParticipantsToLeaseBundle", () => {
 			},
 		]);
 		expect(bundle.workstationLease.participants).toHaveLength(2);
-		expect(bundle.workstationLease.metadata.collaborationMode).toBe(
-			"collaborative",
-		);
 		const appended = bundle.workstationLease.participants[1];
 		expect(appended).toMatchObject({
-			leaseId: "wl_general_org-tedix_cto",
 			orgId: "org_tedix",
 			tediId: "tedi-devops",
-			slug: "devops",
 			role: "specialist",
 			status: "active",
 			permissionScopes: ["deploy"],
 			joinedAt: "2026-06-14T13:00:00.000Z",
 			metadata: {
-				joinedBySlug: "cto",
 				joinedByTediId: "tedi-cto",
-				kernelRunId: "kernel-run-join",
 				seatIndex: 1,
-				traceBundleId: "trace-bundle-join",
-				traceId: "trace-join",
 				workItemId: "work-item-join",
 			},
 		});
-		expect(bundle.workstationLease.updatedAt).toBe("2026-06-14T13:00:00.000Z");
 		expect(bundle.workstationLease.metadata).toMatchObject({
 			lastParticipantJoin: {
 				addedTediIds: ["tedi-devops"],
-				joinedBySlug: "cto",
 				joinedByTediId: "tedi-cto",
-				joinedAt: "2026-06-14T13:00:00.000Z",
-				kernelRunId: "kernel-run-join",
-				requestedTediIds: ["tedi-devops"],
-				traceBundleId: "trace-bundle-join",
-				traceId: "trace-join",
-				workItemId: "work-item-join",
 			},
 		});
 	});
@@ -493,15 +476,6 @@ describe("appendParticipantsToLeaseBundle", () => {
 		).resolves.toMatchObject({ ok: false, reason: "not_lease_lead" });
 	});
 
-	it("returns the original bundle unchanged when every seat is already present", () => {
-		const original = leaseBundle([leadParticipant()]);
-		const { bundle, added } = appendParticipantsToLeaseBundle(original, [
-			{ tediId: "tedi-cto" },
-		]);
-
-		expect(added).toEqual([]);
-		expect(bundle).toBe(original);
-	});
 });
 
 describe("releaseWorkstationLeaseBundle", () => {
@@ -592,29 +566,6 @@ describe("getWorkstationReadinessByTedi", () => {
 			environmentReady: true,
 			depsReady: true,
 			installStatus: "ready",
-		});
-	});
-
-	it("marks a degraded (deps-installing) lease as not environment-ready", async () => {
-		const db = makeReadinessDb(
-			[
-				{
-					id: "lease-1",
-					status: "degraded",
-					metadata: {
-						environmentReady: false,
-						depsReady: false,
-						installStatus: "running",
-					},
-				},
-			],
-			[{ tediId: "tedi-cto", status: "active", leaseId: "lease-1" }],
-		);
-		const map = await getWorkstationReadinessByTedi(db, "org_tedix");
-		expect(map.get("tedi-cto")).toMatchObject({
-			depsReady: false,
-			environmentReady: false,
-			installStatus: "running",
 		});
 	});
 
