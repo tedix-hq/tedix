@@ -116,8 +116,12 @@ export function createRetentionPruner({
 			)
 				continue;
 			if (await dirtyCheckout(checkout)) continue;
+			let charged = false;
 			for await (const path of regenerableDirs(checkout, deadline)) {
-				if (!takeItem()) return plannedCompaction;
+				if (!charged) {
+					if (!takeItem()) return plannedCompaction;
+					charged = true;
+				}
 				report.compactedBytes += await disk.reclaim(path, () =>
 					rm(path, { recursive: true, force: true }),
 				);

@@ -492,6 +492,43 @@ describe("runRetention expiry", () => {
 		expect(readFileSync(f.receipt, "utf8")).toBe(receipt);
 	});
 
+	test("charges the compaction budget once per deferred checkout", async () => {
+		const f = fixture();
+		f.writeReceipt({ phase: "deferred" });
+		writeFileSync(
+			join(f.configDir, "retention.json"),
+			JSON.stringify({ maxItemsPerPass: 3 }),
+		);
+		const checkouts = [
+			f.repo,
+			...[2, 3, 4].map((n) => join(f.runDir, `repo-${n}`)),
+		];
+		for (const repo of checkouts.slice(1))
+			git(f.source, ["worktree", "add", "--detach", repo, "main"]);
+		const generated = [
+			"node_modules",
+			"apps/web/node_modules",
+			"packages/ui/dist",
+		];
+		for (const repo of checkouts)
+			for (const dir of generated)
+				mkdirSync(join(repo, dir), { recursive: true });
+
+		const report = await runRetention({
+			env: envOf(f),
+			freeDiskBytes: lowDisk,
+		});
+		expect(report).toMatchObject({
+			compactedDirs: 9,
+			expiredRuns: 0,
+			errors: [],
+		});
+		const remaining = checkouts.map(
+			(repo) => generated.filter((dir) => existsSync(join(repo, dir))).length,
+		);
+		expect(remaining.sort()).toEqual([0, 0, 0, 3]);
+	});
+
 	test("keeps generated files in a deferred checkout while a retry holds its lock", async () => {
 		const f = fixture();
 		f.writeReceipt({ phase: "deferred" });
