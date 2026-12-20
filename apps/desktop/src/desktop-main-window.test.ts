@@ -104,7 +104,8 @@ mock.module("./update", () => ({ readyVersion: () => "2.0" }));
 mock.module("./log", () => ({ log }));
 mock.module("./runners", () => ({ startRunners, stopRunners, restartRunners }));
 mock.module("./cli", () => ({ restartSupervisor }));
-mock.module("./shell", () => ({ run }));
+const shell = await import("./shell");
+mock.module("./shell", () => ({ ...shell, run }));
 
 const { createMainWindow } = await import("./desktop-main-window");
 const { runFolderTasks } = await import("./local-tasks");
