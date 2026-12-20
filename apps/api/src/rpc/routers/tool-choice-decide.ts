@@ -161,16 +161,22 @@ export async function decideTool(
 		context.authType === "user" ? context.user?.sub : undefined;
 	// Clef reads the task's features while the outcomes load; a failure is null.
 	// A person who asked Jev directly gets no Clef call, so none is made here.
+	// The call ends with the evidence budget: features read later go unused.
 	const extraction =
 		input.shadow || askingJev
 			? null
-			: extractWorkTaskFeatures(context.env, context.db, {
-					orgId: organizationId,
-					title: input.title,
-					description: input.description,
-					workKind: input.workKind,
-					tags: input.tags,
-				});
+			: extractWorkTaskFeatures(
+					context.env,
+					context.db,
+					{
+						orgId: organizationId,
+						title: input.title,
+						description: input.description,
+						workKind: input.workKind,
+						tags: input.tags,
+					},
+					{ timeoutMs: evidenceBudgetMs() },
+				);
 	// The policy reads need nothing from the outcomes, so they load alongside
 	// them: one after the other they once took 1.8 s + 1.4 s.
 	const providerPolicy = readOrganizationProviders(context, organizationId);

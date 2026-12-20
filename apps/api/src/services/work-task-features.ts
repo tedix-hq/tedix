@@ -8,9 +8,9 @@ import { TASK_FEATURE_CLEF_MODEL } from "../lib/clef-model";
 import { organizationModelEnv } from "./unrouted-model-egress";
 
 /**
- * Routine classifications took about 2.6 s and aborted at 2.5 s. The route
- * stops waiting at its evidence deadline either way; this only lets the call
- * finish in the background instead of aborting.
+ * The longest a classification may run. A caller that stops waiting sooner
+ * passes its own `timeoutMs`: a call left running past chooseTool's evidence
+ * deadline once timed out 6 s later in the background with nobody reading it.
  */
 const TASK_FEATURE_TIMEOUT_MS = 5_000;
 /** A feature Clef is less sure of than this is left unknown. */
@@ -76,6 +76,7 @@ function confidentChoice(answer: ClefAnswer | undefined): string | null {
  * the three closed sets above can come back, and a value Clef is unsure of is
  * null. Returns null when Clef fails, times out or answers malformed; routing
  * then continues without task features. Never throws and never picks a route.
+ * `timeoutMs` is capped at TASK_FEATURE_TIMEOUT_MS.
  */
 export async function extractWorkTaskFeatures(
 	env: CloudflareEnv,
@@ -87,6 +88,7 @@ export async function extractWorkTaskFeatures(
 		workKind?: string;
 		tags: readonly string[];
 	},
+	options: { timeoutMs?: number } = {},
 ): Promise<TaskFeatures | null> {
 	try {
 		const result = await runClef(organizationModelEnv(env, db, input.orgId), {
@@ -100,7 +102,10 @@ export async function extractWorkTaskFeatures(
 			questions,
 			surface: "work-task-features",
 			organizationId: input.orgId,
-			timeoutMs: TASK_FEATURE_TIMEOUT_MS,
+			timeoutMs: Math.min(
+				TASK_FEATURE_TIMEOUT_MS,
+				options.timeoutMs ?? TASK_FEATURE_TIMEOUT_MS,
+			),
 		});
 		if (!result.ok) return null;
 		const choice = (id: string) => confidentChoice(result.answers[id]);

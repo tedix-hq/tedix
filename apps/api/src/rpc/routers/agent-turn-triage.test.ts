@@ -68,6 +68,10 @@ import { executeJevJudgment } from "../../services/jev-judgment";
 import { extractWorkTaskFeatures } from "../../services/work-task-features";
 import { summarizeRoutingOutcomes } from "@tedix/db/queries/work-items/routing-outcome-summaries";
 import { refreshRoutingOutcomeSnapshots } from "./tool-choice-outcomes";
+import {
+	EVIDENCE_DEADLINE_MS,
+	EVIDENCE_STATEMENT_GRACE_MS,
+} from "./tool-choice-deadlines";
 import { readOrganizationProviders } from "../../services/lane-telemetry";
 import { JevOffMenuError } from "@tedix/workers-ai/jev";
 import { agentTurnTriageContractRouter } from "./agent-turn-triage";
@@ -1193,6 +1197,11 @@ it("records the task features on the routing decision", async () => {
 		({ id }) => id === result.decisionId,
 	);
 	expect(decision?.detail?.features).toEqual(features);
+	// Production: a 5 s Clef timeout outlived the 1.8 s evidence cut by 6 s.
+	const [, , , options] = vi.mocked(extractWorkTaskFeatures).mock.calls.at(-1)!;
+	expect(options?.timeoutMs).toBeLessThanOrEqual(
+		EVIDENCE_DEADLINE_MS + EVIDENCE_STATEMENT_GRACE_MS,
+	);
 });
 
 it("refreshes outcome summaries off the choice and keeps the stored one when a refresh fails", async () => {
