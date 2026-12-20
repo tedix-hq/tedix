@@ -10,7 +10,6 @@ import {
 	or,
 	sql,
 	type SQL,
-	type SQLWrapper,
 } from "drizzle-orm";
 import { type SQLiteTable } from "drizzle-orm/sqlite-core";
 import type { DbClient } from "../../client";
@@ -20,7 +19,6 @@ import { memoryFacts } from "../../schema/memory-facts";
 import { organizationMembers } from "../../schema/organization-members";
 import { tedis } from "../../schema/tedis";
 import { workInteractions } from "../../schema/work-interactions";
-import type { CommitmentWakeSource } from "../../schema/commitment-wake-outbox";
 import { workAttempts } from "../../schema/work-attempts";
 import { workItems } from "../../schema/work-items";
 import {
@@ -30,10 +28,12 @@ import {
 	twoDaysAfter,
 } from "./commitment-changes";
 import {
-	type CommitmentWakeCursor,
-	type CommitmentWakeDueRow,
-	isCommitmentSessionWake,
-} from "./commitment-wakes";
+	commitmentChangeFilters,
+	commitmentChangeProjection,
+	compareCommitmentChanges,
+	type CommitmentChangeSource,
+} from "./commitment-change-list-helpers";
+import type { CommitmentWakeCursor } from "./commitment-wakes";
 
 /** Queue reads seek one canonical source; catch-up reads indexed time windows. */
 export async function listCommitmentChanges(
@@ -44,38 +44,21 @@ export async function listCommitmentChanges(
 	page?: {
 		limit: number;
 		cursor: CommitmentWakeCursor | null;
-		source?: Pick<
-			CommitmentWakeDueRow,
-			"orgId" | "sourceKind" | "sourceId" | "changeKey"
-		> & { id?: string };
+		source?: CommitmentChangeSource;
 		/** Stops before the next query once the caller has given up on the read. */
 		signal?: AbortSignal;
 	},
 ): Promise<CommitmentChange[]> {
 	const limit = page ? Math.max(1, Math.min(100, Math.floor(page.limit))) : 100;
-	const cursor = page?.cursor;
 	const source = page?.source;
-	// A session wake covers every change for one tedi in its window.
-	const sessionTedi =
-		source?.id && isCommitmentSessionWake({ id: source.id })
-			? source.sourceId
-			: null;
-	const sourceFilter = (kind: CommitmentWakeSource, orgColumn: string) =>
-		!source
-			? sql`TRUE`
-			: sessionTedi
-				? sql`${sql.identifier(orgColumn)} = ${source.orgId}`
-				: source.sourceKind !== kind
-					? sql`FALSE`
-					: sql`${sql.identifier(orgColumn)} = ${source.orgId} AND id = ${source.sourceId}`;
-	const columns = {
-		key: sql.identifier("key"),
-		changedAt: sql.identifier("changedAt"),
-		tediId: sql.identifier("tediId"),
-	};
-	const pageFilter = sql`WHERE ${source?.changeKey ? sql`${columns.key} = ${source.changeKey}` : sql`TRUE`}
-		AND ${sessionTedi ? sql`${columns.tediId} = ${sessionTedi}` : sql`TRUE`}
-		AND ${cursor ? sql`(${binary(db, columns.changedAt)}, ${binary(db, columns.key)}, ${binary(db, columns.tediId)}) > (${cursor.changedAt}, ${cursor.key}, ${cursor.tediId})` : sql`TRUE`}`;
+	const {
+		rawSourceFilter: sourceFilter,
+		builderSourceFilter: builderSource,
+		rawPageFilter,
+		rawOrder,
+		builderPageFilter,
+		matchesSource,
+	} = commitmentChangeFilters(db, source, page?.cursor);
 	const outcome = jsonRead(db, sql`e.payload`, ["outcome"]);
 	// SQLite needs CROSS JOIN to fix the loop order; Postgres rejects CROSS JOIN ... ON.
 	const orderedJoin =
@@ -223,35 +206,7 @@ export async function listCommitmentChanges(
 	const workTouched = sql`coalesce(${w.updatedAt}, ${w.acceptedAt}, ${w.createdAt})`;
 	const idleAfter = new Date(Date.parse(after) - 172_800_000).toISOString();
 	const idleThrough = new Date(Date.parse(through) - 172_800_000).toISOString();
-	const change = (
-		key: SQL,
-		orgId: SQLWrapper,
-		kind: CommitmentChange["kind"],
-		objectId: SQLWrapper,
-		state: SQL,
-		changedAt: SQL,
-	) => ({
-		key: sql<string>`${key}`.as("key"),
-		orgId: sql<string>`${orgId}`.as("orgId"),
-		tediId: sql<string>`${t.id}`.as("tediId"),
-		slug: sql<string>`${t.slug}`.as("slug"),
-		kind: sql<CommitmentChange["kind"]>`${kind}`.as("kind"),
-		objectId: sql<string>`${objectId}`.as("objectId"),
-		state: sql<string>`${state}`.as("state"),
-		changedAt: sql<string>`${changedAt}`.as("changedAt"),
-	});
-	const builderSource = (
-		kind: CommitmentWakeSource,
-		orgColumn: SQLWrapper,
-		idColumn: SQLWrapper,
-	): SQL | undefined =>
-		!source
-			? undefined
-			: sessionTedi
-				? sql`${orgColumn} = ${source.orgId}`
-				: source.sourceKind === kind
-					? sql`${orgColumn} = ${source.orgId} AND ${idColumn} = ${source.sourceId}`
-					: sql`FALSE`;
+	const change = commitmentChangeProjection(t);
 	const builders = [
 		db
 			.select(
@@ -396,47 +351,35 @@ export async function listCommitmentChanges(
 			),
 	];
 	const groups: CommitmentChange[][] = [];
+	const statementSources = [
+		["work_event", "work_approval", "tedi_approval"],
+		["interaction_response", "interaction", "gadget", "skill"],
+		["work_item"],
+	] as const;
 	for (const [index, statement] of statements.entries()) {
-		if (
-			source &&
-			!sessionTedi &&
-			![
-				["work_event", "work_approval", "tedi_approval"],
-				["interaction_response", "interaction", "gadget", "skill"],
-				["work_item"],
-			][index]!.includes(source.sourceKind)
-		)
-			continue;
+		if (!matchesSource(...statementSources[index]!)) continue;
 		page?.signal?.throwIfAborted();
 		groups.push(
 			await db.all<CommitmentChange>(
-				sql`SELECT * FROM (${statement}) AS page ${pageFilter} ORDER BY ${binary(db, columns.changedAt)}, ${binary(db, columns.key)}, ${binary(db, columns.tediId)} LIMIT ${limit}`,
+				sql`SELECT * FROM (${statement}) AS page ${rawPageFilter} ORDER BY ${rawOrder} LIMIT ${limit}`,
 			),
 		);
 	}
+	const builderSources = [
+		"work_item",
+		"work_item",
+		"interaction",
+		"memory",
+	] as const;
 	for (const [index, builder] of builders.entries()) {
-		if (
-			source &&
-			!sessionTedi &&
-			["work_item", "work_item", "interaction", "memory"][index] !==
-				source.sourceKind
-		)
-			continue;
+		if (!matchesSource(builderSources[index]!)) continue;
 		page?.signal?.throwIfAborted();
 		const changes = builder.as("changes");
 		groups.push(
 			await db
 				.select()
 				.from(changes)
-				.where(
-					and(
-						source?.changeKey ? eq(changes.key, source.changeKey) : undefined,
-						sessionTedi ? eq(changes.tediId, sessionTedi) : undefined,
-						cursor
-							? sql`(${changes.changedAt}, ${changes.key}, ${changes.tediId}) > (${cursor.changedAt}, ${cursor.key}, ${cursor.tediId})`
-							: undefined,
-					),
-				)
+				.where(builderPageFilter(changes))
 				.orderBy(
 					binary(db, changes.changedAt),
 					binary(db, changes.key),
@@ -445,13 +388,5 @@ export async function listCommitmentChanges(
 				.limit(limit),
 		);
 	}
-	return groups
-		.flat()
-		.sort((a, b) => {
-			for (const field of ["changedAt", "key", "tediId"] as const) {
-				if (a[field] !== b[field]) return a[field] < b[field] ? -1 : 1;
-			}
-			return 0;
-		})
-		.slice(0, limit);
+	return groups.flat().sort(compareCommitmentChanges).slice(0, limit);
 }
