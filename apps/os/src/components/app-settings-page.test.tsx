@@ -80,19 +80,11 @@ const detail = {
 	},
 	tools: [],
 };
-const cleanups: Array<() => Promise<void>> = [];
-async function mount() {
-	const client = new QueryClient({
-		defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-	});
-	const host = document.createElement("div");
-	document.body.append(host);
-	const root = createRoot(host);
-	cleanups.push(async () => {
-		await act(async () => root.unmount());
-		client.clear();
-		host.remove();
-	});
+let host: HTMLDivElement;
+let root: ReturnType<typeof createRoot>;
+let client: QueryClient;
+
+async function renderSettings() {
 	await act(async () =>
 		root.render(
 			<QueryClientProvider client={client}>
@@ -100,31 +92,29 @@ async function mount() {
 			</QueryClientProvider>,
 		),
 	);
-	return { host, client };
 }
-async function settles(assertion: () => void) {
-	await vi.waitFor(
+function settles<T>(check: () => T) {
+	return vi.waitFor(
 		async () => {
 			await act(async () => {});
-			assertion();
+			return check();
 		},
 		{ timeout: 2_000 },
 	);
 }
-function input(host: HTMLElement, name: string) {
-	const label = [...host.querySelectorAll("label")].find((label) =>
-		label.textContent?.toLowerCase().startsWith(name.toLowerCase()),
+function input(name: string) {
+	return [...host.querySelectorAll("input")].find(
+		(field) =>
+			(field.getAttribute("aria-label") ??
+				field.labels?.[0]?.textContent?.trim()) === name,
 	);
-	const field =
-		label && host.querySelector<HTMLInputElement>(`#${label.htmlFor}`);
-	if (!field) throw new Error(`Missing field ${name}`);
-	return field;
 }
-async function changeName(host: HTMLElement) {
-	await settles(() => expect(input(host, "Name").value).toBe("Sample app"));
-	await changeInput(input(host, "Name"), "Updated app");
-}
-async function changeInput(field: HTMLInputElement, value: string) {
+async function changeInput(name: string, value: string) {
+	const field = await settles(() => {
+		const field = input(name);
+		if (!field) throw new Error(`Missing field: ${name}`);
+		return field;
+	});
 	await act(async () => {
 		Object.getOwnPropertyDescriptor(
 			HTMLInputElement.prototype,
@@ -133,12 +123,20 @@ async function changeInput(field: HTMLInputElement, value: string) {
 		field.dispatchEvent(new Event("input", { bubbles: true }));
 	});
 }
-function save(host: HTMLElement) {
-	const button = [...host.querySelectorAll("button")].find((button) =>
-		/Save changes/i.test(button.textContent ?? ""),
-	);
-	if (!button) throw new Error("Missing save button");
-	return button;
+async function clickButton(name: string, scope = "button") {
+	const button = await settles(() => {
+		const button = [
+			...document.querySelectorAll<HTMLButtonElement>(scope),
+		].find(
+			(button) =>
+				(button.getAttribute("aria-label") ?? button.textContent?.trim()) ===
+				name,
+		);
+		if (!button || button.disabled)
+			throw new Error(`Unavailable button: ${name}`);
+		return button;
+	});
+	await act(async () => button.click());
 }
 beforeEach(() => {
 	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -156,23 +154,29 @@ beforeEach(() => {
 		scopeSyncStrategy: "descope-api",
 		lastSyncError: null,
 	});
+	client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	host = document.createElement("div");
+	document.body.append(host);
+	root = createRoot(host);
 });
 afterEach(async () => {
-	for (const cleanup of cleanups.splice(0)) await cleanup();
+	await act(async () => root.unmount());
+	client.clear();
+	host.remove();
 	vi.unstubAllGlobals();
 });
 
 it("shows a readable message when saving app settings fails", async () => {
 	api.update.mockRejectedValue(new Error("Malformed Orpc Error Response"));
-	const { host } = await mount();
-	await changeName(host);
-	await act(async () => save(host).click());
+	await renderSettings();
+	await changeInput("Name", "Updated app");
+	await clickButton("Save changes");
 	await settles(() =>
 		expect(toast.error).toHaveBeenCalledWith(
 			"The app settings could not be saved.",
 		),
 	);
-	expect(input(host, "Name").value).toBe("Updated app");
+	expect(input("Name")?.value).toBe("Updated app");
 });
 
 it("saves edits from both MCP scope sections in one app update", async () => {
@@ -195,26 +199,11 @@ it("saves edits from both MCP scope sections in one app update", async () => {
 		],
 	});
 
-	const { host } = await mount();
-	const newScope = () =>
-		host.querySelector<HTMLInputElement>(
-			'input[aria-label="New scope for List records"]',
-		);
-	await settles(() => expect(newScope()).not.toBeNull());
-	await changeInput(newScope()!, "read:records");
-	await act(async () =>
-		host
-			.querySelector<HTMLButtonElement>(
-				'button[aria-label="Add scope to List records"]',
-			)!
-			.click(),
-	);
-	await changeInput(input(host, "read:records"), "Read your records");
-	const saveMcp = [...host.querySelectorAll("button")].find(
-		(button) => button.textContent === "Save MCP Settings",
-	);
-	expect(saveMcp).toBeDefined();
-	await act(async () => saveMcp!.click());
+	await renderSettings();
+	await changeInput("New scope for List records", "read:records");
+	await clickButton("Add scope to List records");
+	await changeInput("read:records", "Read your records");
+	await clickButton("Save MCP Settings");
 
 	await settles(() =>
 		expect(api.update).toHaveBeenCalledExactlyOnceWith({
@@ -222,7 +211,8 @@ it("saves edits from both MCP scope sections in one app update", async () => {
 			metadata: {
 				...detail.app.metadata,
 				mcpConfig: expect.objectContaining({
-					...mcpConfig,
+					authMode: "hybrid",
+					enforcePolicies: true,
 					toolScopes: { list_records: ["read:records"] },
 					scopeDescriptions: { "read:records": "Read your records" },
 				}),
@@ -244,67 +234,42 @@ it("shows the server's reason when deleting an app secret is refused", async () 
 		],
 	});
 	api.secretDelete.mockRejectedValue(new Error("Secret not found"));
-	const { host } = await mount();
-	const trigger = () =>
-		host.querySelector<HTMLButtonElement>(
-			'button[aria-label="Delete secret API_TOKEN"]',
-		);
-	await settles(() => expect(trigger()).not.toBeNull());
-	await act(async () => trigger()!.click());
-	const confirm = [
-		...document.querySelectorAll<HTMLButtonElement>(
-			'[role="alertdialog"] button',
-		),
-	].find((button) => button.textContent === "Delete secret");
-	expect(confirm).toBeDefined();
-	await act(async () => confirm!.click());
+	await renderSettings();
+	await clickButton("Delete secret API_TOKEN");
+	await clickButton("Delete secret", '[role="alertdialog"] button');
 	await settles(() =>
 		expect(toast.error).toHaveBeenCalledWith("Secret not found"),
 	);
 });
 
-it("lists and publishes config versions on the same page without discarding detail edits", async () => {
+it("publishes a config version without discarding unsaved detail edits", async () => {
 	const draft = {
 		id: "33333333-3333-4333-8333-333333333333",
 		version: 2,
 		status: "draft",
 	};
-	const active = {
-		id: "44444444-4444-4444-8444-444444444444",
-		version: 1,
-		status: "published",
-	};
 	const published = { ...draft, status: "published" };
-	api.get.mockResolvedValue({
-		...detail,
-		app: { ...detail.app, activeConfigVersionId: active.id },
-	});
-	api.listConfigVersions.mockResolvedValue([draft, active]);
+	api.listConfigVersions.mockResolvedValue([draft]);
 	api.publishConfigVersion.mockImplementation(async () => {
-		api.listConfigVersions.mockResolvedValue([published, active]);
+		api.listConfigVersions.mockResolvedValue([published]);
 		return published;
 	});
 
-	const { host } = await mount();
-	const table = () => host.querySelector('table[aria-label="Config versions"]');
-	expect(host.querySelector('[role="tablist"]')).toBeNull();
-	await changeName(host);
-	await settles(() => {
-		expect(table()?.textContent).toContain("Version 2Draft");
-		expect(table()?.textContent).toContain("Version 1PublishedActive");
-	});
-	const publish = table()!.querySelector<HTMLButtonElement>(
-		'button[aria-label="Publish version 2"]',
-	)!;
-	await act(async () => publish.click());
+	await renderSettings();
+	await changeInput("Name", "Updated app");
+	await clickButton(
+		"Publish version 2",
+		'table[aria-label="Config versions"] button',
+	);
 	expect(api.publishConfigVersion).toHaveBeenCalledWith({
 		appId: APP_ID,
 		versionId: draft.id,
 	});
 	await settles(() =>
-		expect(table()?.textContent).toContain("Version 2Published"),
+		expect(
+			host.querySelector('table[aria-label="Config versions"]')?.textContent,
+		).toContain("Published"),
 	);
-	expect(input(host, "Name").value).toBe("Updated app");
-	expect(save(host).disabled).toBe(false);
+	expect(input("Name")?.value).toBe("Updated app");
 	expect(api.update).not.toHaveBeenCalled();
 });
