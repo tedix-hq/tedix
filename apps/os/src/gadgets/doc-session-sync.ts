@@ -1,8 +1,5 @@
 import type { OsRichTextDocument } from "@tedix/api-contract/schemas/os-output-document";
-import {
-	mergeOutputContent,
-	type OutputMergePreference,
-} from "@tedix/api-contract/utils/output-merge";
+import type { OutputMergePreference } from "@tedix/api-contract/utils/output-merge";
 import { savedByAgent } from "../lib/landed-changes";
 import { createOutputSync } from "../lib/output-sync";
 import { lastingSaveFailure } from "../lib/save-failure";
@@ -20,6 +17,11 @@ import {
 	revisionId,
 	type createDocSessionPresence,
 } from "./doc-session-presence";
+import {
+	hasNewerDocRevision,
+	parseSavedDocument,
+	reconcileDocContent,
+} from "./doc-session-reconcile";
 import type { DocSessionState, Draft, Saved } from "./doc-session";
 import { showEditorSaveStatus } from "./editor-save-status";
 
@@ -118,20 +120,6 @@ export function createDocSessionSync({
 		tail = next.catch(() => undefined);
 		return next;
 	};
-	function parse(value: Saved): Saved {
-		if (
-			value?.output?.workspaceId !== workspaceId ||
-			value.output.kind !== "document" ||
-			!value.output.id ||
-			!Number.isInteger(value.revision?.revision) ||
-			value.revision.content?.kind !== "document" ||
-			!Array.isArray(value.revision.content.blocks) ||
-			(session.loaded && session.loaded.output.id !== value.output.id)
-		)
-			throw new Error("The app returned an invalid document");
-		return value;
-	}
-
 	function retain() {
 		clearTimeout(draftTimer);
 		if (
@@ -185,15 +173,12 @@ export function createDocSessionSync({
 	 * already shows stays.
 	 */
 	function absorbLive(latest: Saved, base: DocumentContent | undefined) {
-		const saved = latest.revision.content;
-		const mine = snapshot();
-		const merged = base
-			? mergeOutputContent(normalized(base), mine, normalized(saved), {
-					prefer: "mine",
-					documentBlocks: blocksFromRichText,
-				})
-			: null;
-		const content = merged?.ok ? (merged.content as DocumentContent) : mine;
+		const content = reconcileDocContent(
+			base,
+			snapshot(),
+			latest.revision.content,
+			normalized,
+		);
 		const id = revisionId(latest);
 		if (id) presence.live!.seedNewIds(id);
 		session.loaded = latest;
@@ -234,20 +219,7 @@ export function createDocSessionSync({
 				basis === session.loaded!.revision.revision
 					? session.loaded!.revision.content
 					: older;
-			const merge = (side: OutputMergePreference | undefined) =>
-				mergeOutputContent(normalized(base!), mine, normalized(saved), {
-					prefer: side,
-					documentBlocks: blocksFromRichText,
-				});
-			// Where both changed the same words, the person's words stay, without
-			// a question; with nothing older to compare against, their whole
-			// unsaved version stays.
-			const result = !base
-				? { ok: true as const, content: prefer === "theirs" ? saved : mine }
-				: merge(prefer ?? "mine");
-			if (!result.ok) {
-				content = mine;
-			} else content = result.content as DocumentContent;
+			content = reconcileDocContent(base, mine, saved, normalized, prefer);
 		}
 		const next = check(content);
 		session.dirty &&= !next.eq(check(saved)) || !sameAppearance(content, saved);
@@ -309,7 +281,11 @@ export function createDocSessionSync({
 		)
 			return false;
 		try {
-			const latest = parse(await outputSync.latest(read));
+			const latest = parseSavedDocument(
+				await outputSync.latest(read),
+				workspaceId,
+				session.loaded,
+			);
 			if (session.destroyed) return false;
 			const live = presence.connected;
 			if (live) {
@@ -359,7 +335,9 @@ export function createDocSessionSync({
 		try {
 			// Opening reads the whole document once; after that, changes only.
 			outputSync.forget();
-			const value = outputSync.remember(parse(await read()));
+			const value = outputSync.remember(
+				parseSavedDocument(await read(), workspaceId, session.loaded),
+			);
 			if (session.destroyed) return;
 			session.loaded = value;
 			const savedContent = value.revision.content;
@@ -454,7 +432,11 @@ export function createDocSessionSync({
 		busy = true;
 		mark();
 		try {
-			const value = parse(await outputSync.save(content, basis, read, asked));
+			const value = parseSavedDocument(
+				await outputSync.save(content, basis, read, asked),
+				workspaceId,
+				session.loaded,
+			);
 			if (session.destroyed) return;
 			// Typing carried on while this was saving: the screen is not touched,
 			// only the copy that later saves and merges compare against.
@@ -549,21 +531,10 @@ export function createDocSessionSync({
 
 	const onSavedMessage = (event: MessageEvent) => {
 		if (
-			event.source !== window.parent ||
-			event.data?.jsonrpc !== "2.0" ||
-			event.data.method !== "tedix/outputs-changed" ||
-			!Array.isArray(event.data.params?.outputs) ||
-			!session.loaded
+			event.source === window.parent &&
+			hasNewerDocRevision(event.data, slot, session.loaded)
 		)
-			return;
-		for (const output of event.data.params.outputs)
-			if (
-				output.slot === slot &&
-				output.outputId === session.loaded.output.id &&
-				Number.isInteger(output.revision) &&
-				output.revision > session.loaded.revision.revision
-			)
-				return void sync();
+			void sync();
 	};
 	const onOnline = () => {
 		mark();
