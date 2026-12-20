@@ -344,6 +344,51 @@ describe("CMS recovery capture purge admission", () => {
 });
 
 describe("dynamic tenant failure tail", () => {
+	test("warns for clean auth rejections and keeps failure signals at error level", async () => {
+		const warnLog = vi
+			.spyOn(console, "warn")
+			.mockImplementation(() => undefined);
+		const errorLog = vi
+			.spyOn(console, "error")
+			.mockImplementation(() => undefined);
+		const tail = Object.assign(
+			Object.create(TenantRuntimeFailureTail.prototype),
+			{ ctx: { props: { slug: "tenant" } } },
+		) as TenantRuntimeFailureTail;
+		const rejection = {
+			event: { response: { status: 401 } },
+			exceptions: [],
+			logs: [
+				{
+					level: "warn",
+					message: JSON.stringify({
+						event: "cms.descope_auth_rejected",
+						code: "missing_session",
+					}),
+				},
+			],
+			outcome: "ok",
+			wallTime: 123,
+		};
+		const failures = [
+			{ ...rejection, event: { response: { status: 503 } } },
+			{ ...rejection, exceptions: [{ name: "Error" }] },
+			{ ...rejection, logs: [...rejection.logs, { level: "error" }] },
+			{ ...rejection, outcome: "exception" },
+		];
+
+		await tail.tail([rejection, ...failures] as unknown as TraceItem[]);
+
+		expect(warnLog).toHaveBeenCalledExactlyOnceWith(
+			expect.any(String),
+			expect.objectContaining({
+				status: 401,
+				authRejectionCodes: ["missing_session"],
+			}),
+		);
+		expect(errorLog).toHaveBeenCalledTimes(failures.length);
+	});
+
 	test("reports child errors with and without response metadata without leaking tenant content", async () => {
 		const errorLog = vi
 			.spyOn(console, "error")

@@ -21,18 +21,19 @@ export class TenantRuntimeFailureTail extends WorkerEntrypoint<
 					: undefined;
 			const status = response?.status;
 			const authRejectionCodes = cmsAuthRejectionCodes(event.logs);
-			if (
-				(status === undefined || status < 500) &&
-				event.exceptions.length === 0 &&
-				!event.logs.some((log) => log.level === "error") &&
-				event.outcome === "ok" &&
-				authRejectionCodes.length === 0
-			) {
-				continue;
-			}
+			const failed =
+				(status !== undefined && status >= 500) ||
+				event.exceptions.length > 0 ||
+				event.logs.some((log) => log.level === "error") ||
+				event.outcome !== "ok";
+			if (!failed && authRejectionCodes.length === 0) continue;
+			const level =
+				!failed && status !== undefined && status >= 400 && status < 500
+					? "warn"
+					: "error";
 			// Keep tenant content, request URLs, SQL and error messages out of the
 			// parent Logpush stream. Names and source frames locate failing code.
-			console.error("[cms-runtime] tenant worker failure", {
+			console[level]("[cms-runtime] tenant worker failure", {
 				tenant: this.ctx.props.slug,
 				status,
 				outcome: event.outcome,
