@@ -1,5 +1,6 @@
 import type { PanelApi, PanelState } from "./api";
 import { icon } from "./icons";
+import { startPanel } from "./panel-startup";
 import { connectAppsScreen } from "./onboarding-connect";
 import { localScreen } from "./onboarding-local";
 import { button, type Screen } from "./onboarding-view";
@@ -142,12 +143,14 @@ const dashes = STEPS.map(([step, name]) => {
 	return dash;
 });
 const actions = el("div", "actions");
-foot.append(
-	backButton,
-	el("div", "dashes", ...dashes),
-	el("span", "space"),
-	actions,
-);
+function showSteps() {
+	foot.append(
+		backButton,
+		el("div", "dashes", ...dashes),
+		el("span", "space"),
+		actions,
+	);
+}
 
 function draw(): void {
 	const now = state;
@@ -257,11 +260,19 @@ const receive = (incoming: PanelState) => {
 		incoming.setup.app.state === "in"
 	)
 		current = "tools";
+	if (!state) showSteps();
 	state = incoming;
 	draw();
 };
 onButtonsChange(() => keepFocus(draw));
-tedixShell.onState(receive);
-void tedixShell.state().then((initial) => {
-	if (!state) receive(initial);
-});
+const progress = el("div", "panel-progress");
+screen.append(
+	el(
+		"div",
+		"centre",
+		el("div", "mark", appIcon()),
+		el("h1", "", "Set up this Mac"),
+		progress,
+	),
+);
+startPanel(tedixShell, progress, receive);

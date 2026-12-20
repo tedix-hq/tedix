@@ -6,6 +6,7 @@
  */
 import type { PanelApi, PanelState } from "./api";
 import { icon } from "./icons";
+import { startPanel } from "./panel-startup";
 import { button, type Child, el, onButtonsChange } from "./ui-dom";
 
 declare const tedixShell: PanelApi;
@@ -33,6 +34,7 @@ const search = Object.assign(el("input", "search"), {
 	placeholder: "Search settings",
 	ariaLabel: "Search settings",
 });
+const progress = el("div", "panel-progress");
 let state: PanelState | undefined;
 let advancedOpen = false;
 let current: SectionId =
@@ -323,7 +325,7 @@ function draw(): void {
 		button("Close", "plain", close),
 	);
 	if (!state) {
-		main.replaceChildren(header, el("p", "empty", "Reading this Mac…"));
+		main.replaceChildren(header, progress);
 		return;
 	}
 	const all = settingsFor(state);
@@ -336,7 +338,19 @@ function draw(): void {
 			)
 		: all.filter(({ section }) => section === current);
 	const body: Node[] = [];
-	if (!shown.length) body.push(el("p", "empty", "No settings match."));
+	if (!shown.length)
+		body.push(
+			el(
+				"div",
+				"panel-progress",
+				"No matching settings.",
+				button("Clear search", "plain", () => {
+					search.value = "";
+					draw();
+					search.focus();
+				}),
+			),
+		);
 	for (const [id, name] of SECTIONS) {
 		const rows = shown.filter(({ section }) => section === id).map(row);
 		if (!rows.length) continue;
@@ -378,12 +392,8 @@ document.addEventListener("keydown", (event) => {
 	close();
 });
 onButtonsChange(draw);
-tedixShell.onState((next) => {
-	state = next;
-	draw();
-});
 draw();
-void tedixShell.state().then((next) => {
+startPanel(tedixShell, progress, (next) => {
 	state = next;
 	draw();
 });

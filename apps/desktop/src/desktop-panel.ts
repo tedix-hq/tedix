@@ -93,9 +93,16 @@ export function createDesktopPanel({
 		localClaudeError: undefined,
 	};
 
+	// Setup and Settings can ask for the first CLI scan at the same time.
+	let initialScan: Promise<Status> | undefined;
 	async function loadedStatus(): Promise<Status> {
-		status ??= await loadStatus(cloudWaits());
-		return status;
+		if (status) return status;
+		initialScan ??= loadStatus(cloudWaits()).finally(() => {
+			initialScan = undefined;
+		});
+		const loaded = await initialScan;
+		// An explicit refresh may already have supplied newer data.
+		return (status ??= loaded);
 	}
 
 	async function state(): Promise<PanelState> {

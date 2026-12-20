@@ -288,6 +288,14 @@ button.link:focus-visible {
 	white-space: nowrap;
 	text-overflow: ellipsis;
 }
+.panel-progress {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 10px;
+	color: var(--muted-foreground);
+	min-height: 36px;
+}
 .spinner {
 	flex: none;
 	width: 12px;
