@@ -108,6 +108,29 @@ it("keeps the site list and detail tabs usable when a site address has no scheme
 				.getQueryCache()
 				.findAll({ queryKey: osQuery.seo.listSitemaps.key() }),
 		).toHaveLength(0);
+
+		const domainOptions = osQuery.sites.getCmsDomain.queryOptions({
+			input: { siteId },
+		});
+		await act(async () => {
+			client.setQueryData(domainOptions.queryKey, {
+				claimId: "5baee71e-992c-4d3b-a1f4-231add5d257e",
+				hostname: "www.example.com",
+				status: "pending",
+				isZoneApex: false,
+				txtName: "_verify.www.example.com",
+				txtValue: "example-token",
+				cnameTarget: "sites.example.net",
+				providerStatus: null,
+				sslStatus: null,
+				validationRecords: [],
+			});
+		});
+		await selectTab("Domain");
+		expect(host.textContent).toContain("_verify.www.example.com");
+		expect(host.textContent).toContain("example-token");
+		expect(host.textContent).toContain("sites.example.net");
+		expect(host.textContent).toContain("Verify domain");
 	} finally {
 		await act(async () => root.unmount());
 		client.clear();
