@@ -148,10 +148,10 @@ type HumanMcpGrantDecision = Awaited<
 
 /**
  * Whole grant check, including ledger reads and binding retries. A check on
- * a new API isolate needed up to 13.6 s (19 Dec), so the pre-tool deadline,
- * not this cap, bounds a live check.
+ * a new API isolate needed up to 13.6 s (19 Dec) and about 18 s minutes after
+ * a deploy (20 Dec), so the pre-tool deadline, not this cap, bounds a live check.
  */
-const HUMAN_MCP_GRANT_BUDGET_MS = 20_000;
+const HUMAN_MCP_GRANT_BUDGET_MS = 30_000;
 const HUMAN_MCP_GRANT_ATTEMPTS = 2;
 /** A retry needs room for the API's D1 reads to answer, not just start. */
 const GRANT_RETRY_MIN_REMAINING_MS = 2_000;

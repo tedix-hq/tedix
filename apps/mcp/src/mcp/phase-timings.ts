@@ -28,9 +28,11 @@ export const PRE_TOOL_COLD_CATALOG_DEADLINE_MS = 12_000;
  * no verified selection is cached (a new isolate, or a platform admin token).
  * A new API isolate took 4 to 7 s to start the call, then 4 to 8 s to answer
  * it: on 18 and 19 Dec allows landed 13.1 to 16.2 s after request start, past
- * the old 12 s deadline.
+ * the old 12 s deadline. Minutes after an API deploy a new isolate took about
+ * 10 s to start the call and 8 to 9 s to answer it, so allows landed 21 to
+ * 23 s after request start (20 Dec), past the 20 s deadline.
  */
-export const PRE_TOOL_LIVE_GRANT_DEADLINE_MS = 20_000;
+export const PRE_TOOL_LIVE_GRANT_DEADLINE_MS = 30_000;
 /** Deadline for an external-agent session check with no cached answer. */
 export const PRE_TOOL_LIVE_SESSION_DEADLINE_MS = 8_000;
 /** Time left for an auth-stage refusal to reach the caller before the pre-tool deadline refuses the call. */

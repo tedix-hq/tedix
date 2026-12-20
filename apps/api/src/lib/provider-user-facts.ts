@@ -1,6 +1,7 @@
 import { tracing } from "@tedix/worker-kit/tracing";
 import type { VerifySignedHumanMcpGrantInput } from "@tedix/api-contract/schemas/mcp-grant";
 import { searchDescopeMcpServerClients } from "@tedix/auth/aih-client";
+import { loadDescopeMcpServer } from "@tedix/auth/aih-mcp-server";
 import { getManagementClient } from "@tedix/auth/client";
 import type { DbClient } from "@tedix/db/client";
 import type { getMcpConsentResource } from "@tedix/db/queries/mcp-consent/verification";
@@ -64,21 +65,98 @@ export async function loadProviderUser(
 	env: CloudflareEnv,
 	descopeUserId: string,
 	deadline: number,
+	read?: ProviderReads["user"],
 ): Promise<{ facts: ProviderUserFacts } | { denied: "provider_unavailable" }> {
 	try {
-		const user = await getManagementClient(
-			{
-				DESCOPE_PROJECT_ID: env.DESCOPE_PROJECT_ID,
-				DESCOPE_MANAGEMENT_KEY: env.DESCOPE_MANAGEMENT_KEY,
-				DESCOPE_BASE_URL: env.DESCOPE_BASE_URL,
-			},
-			{ deadline, idempotent: true, ...PROVIDER_ATTEMPT },
-		).management.user.loadByUserId(descopeUserId);
+		const user = await (read ??
+			providerManagement(env, deadline).management.user.loadByUserId(
+				descopeUserId,
+			));
 		if (!user.ok || !user.data) return { denied: "provider_unavailable" };
 		return { facts: providerUserFacts(user.data) };
 	} catch {
 		return { denied: "provider_unavailable" };
 	}
+}
+
+function providerManagement(env: CloudflareEnv, deadline: number) {
+	return getManagementClient(
+		{
+			DESCOPE_PROJECT_ID: env.DESCOPE_PROJECT_ID,
+			DESCOPE_MANAGEMENT_KEY: env.DESCOPE_MANAGEMENT_KEY,
+			DESCOPE_BASE_URL: env.DESCOPE_BASE_URL,
+		},
+		{ deadline, idempotent: true, ...PROVIDER_ATTEMPT },
+	);
+}
+
+export type ProviderReads = ReturnType<typeof startProviderReads>;
+
+/**
+ * Start every provider read that needs only the token, so a check with no
+ * kept snapshot runs them alongside its ledger read instead of after it: a
+ * cold check spent 1.3 to 3.2 s on the ledger and then 0.8 to 1.6 s on the
+ * provider (20 Dec). The reads have no side effects; an unused set is dropped.
+ */
+export function startProviderReads(
+	env: CloudflareEnv,
+	input: Pick<
+		VerifySignedHumanMcpGrantInput,
+		"mcpServerId" | "clientId" | "descopeUserId" | "consentId"
+	>,
+	deadline = Date.now() + PROVIDER_BUDGET_MS,
+) {
+	const phaseMs: ProviderReadFailure["phaseMs"] = {};
+	const start = <T>(
+		phase: ProviderPhase | undefined,
+		read: () => Promise<T>,
+	) => {
+		const started = Date.now();
+		const result = (async () => {
+			try {
+				return await read();
+			} finally {
+				// Fixed phase names and durations only: no identity or grant data.
+				if (phase) phaseMs[phase] = Date.now() - started;
+			}
+		})();
+		result.catch(() => undefined);
+		return result;
+	};
+	let management: ReturnType<typeof providerManagement> | undefined;
+	const manage = () => (management ??= providerManagement(env, deadline));
+	return {
+		deadline,
+		phaseMs,
+		measure: start,
+		server: start(undefined, () =>
+			loadDescopeMcpServer(
+				{
+					DESCOPE_PROJECT_ID: env.DESCOPE_PROJECT_ID,
+					DESCOPE_MANAGEMENT_KEY: env.DESCOPE_MANAGEMENT_KEY!,
+					DESCOPE_BASE_URL: env.DESCOPE_BASE_URL,
+				},
+				input.mcpServerId,
+				{ deadline, ...PROVIDER_ATTEMPT },
+			),
+		),
+		client: start("client", () =>
+			searchDescopeMcpServerClients(
+				env,
+				{ mcpServerId: input.mcpServerId, clientId: input.clientId },
+				{ deadline, ...PROVIDER_ATTEMPT },
+			),
+		),
+		user: start("user", () =>
+			manage().management.user.loadByUserId(input.descopeUserId),
+		),
+		consent: start("consent", () =>
+			manage().management.inboundApplication.searchConsents({
+				userId: input.descopeUserId,
+				consentId: input.consentId,
+			}),
+		),
+	};
 }
 
 /** Ask the provider every question for one consent, in the existing denial order. */
@@ -88,7 +166,7 @@ export async function loadProviderFacts(
 	input: VerifySignedHumanMcpGrantInput,
 	resource: NonNullable<Awaited<ReturnType<typeof getMcpConsentResource>>>,
 	mark: (stage: string) => void,
-	deadline: number,
+	reads: ProviderReads,
 	resourceOwner?: { resourceUrl: string; resourceUrlOwners: number },
 ): Promise<ProviderFactsResult> {
 	let failure: ProviderReadFailure | undefined;
@@ -103,16 +181,8 @@ export async function loadProviderFacts(
 		unreachable: true,
 		...(failure ? { failure } : {}),
 	});
-	const phaseMs: ProviderReadFailure["phaseMs"] = {};
+	const { deadline, phaseMs } = reads;
 	try {
-		const management = getManagementClient(
-			{
-				DESCOPE_PROJECT_ID: env.DESCOPE_PROJECT_ID,
-				DESCOPE_MANAGEMENT_KEY: env.DESCOPE_MANAGEMENT_KEY,
-				DESCOPE_BASE_URL: env.DESCOPE_BASE_URL,
-			},
-			{ deadline, idempotent: true, ...PROVIDER_ATTEMPT },
-		);
 		// Registration and live grant reads are independent. Await all outcomes
 		// together, then retain the existing scope-first denial precedence.
 		const [scopeResult, clientResult, userResult, consentResult] =
@@ -120,22 +190,9 @@ export async function loadProviderFacts(
 				"tedix.api.mcp_grant.provider_reads",
 				async (span) => {
 					const started = Date.now();
-					const measure = async <T>(
-						phase: ProviderPhase,
-						read: () => Promise<T>,
-					): Promise<T> => {
-						const start = Date.now();
-						try {
-							return await read();
-						} finally {
-							// Fixed phase names and durations only: no identity or grant data.
-							phaseMs[phase] = Date.now() - start;
-							span.setAttribute(`tedix.mcp_grant.${phase}_ms`, phaseMs[phase]);
-						}
-					};
 					try {
 						return await Promise.allSettled([
-							measure("registered_scopes", () =>
+							reads.measure("registered_scopes", () =>
 								registeredResourceScopes(
 									db,
 									env,
@@ -145,29 +202,16 @@ export async function loadProviderFacts(
 									deadline,
 									resourceOwner,
 									PROVIDER_ATTEMPT,
+									reads.server,
 								),
 							),
-							measure("client", () =>
-								searchDescopeMcpServerClients(
-									env,
-									{
-										mcpServerId: input.mcpServerId,
-										clientId: input.clientId,
-									},
-									{ deadline, ...PROVIDER_ATTEMPT },
-								),
-							),
-							measure("user", () =>
-								management.management.user.loadByUserId(input.descopeUserId),
-							),
-							measure("consent", () =>
-								management.management.inboundApplication.searchConsents({
-									userId: input.descopeUserId,
-									consentId: input.consentId,
-								}),
-							),
+							reads.client,
+							reads.user,
+							reads.consent,
 						]);
 					} finally {
+						for (const [phase, ms] of Object.entries(phaseMs))
+							span.setAttribute(`tedix.mcp_grant.${phase}_ms`, ms);
 						span.setAttribute(
 							"tedix.mcp_grant.provider_reads_ms",
 							Date.now() - started,

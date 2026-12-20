@@ -17,6 +17,7 @@ import {
 	PROVIDER_BUDGET_MS,
 	loadProviderFacts,
 	loadProviderUser,
+	startProviderReads,
 } from "./provider-user-facts";
 import {
 	providerFactsCache,
@@ -209,6 +210,11 @@ export async function verifyHumanMcpGrantStages(
 		)
 			? startProviderUserRead()
 			: undefined;
+	// With no recent snapshot this isolate has no kept provider facts either,
+	// so the provider will be asked: ask now, while the ledger is read.
+	const providerReads = warmSnapshot
+		? undefined
+		: startProviderReads(env, input);
 	let ledger = await readLedger(db, "snapshot");
 	const fresh = ledger !== undefined;
 	if (fresh) lastGrantSnapshots.delete(snapshotKey);
@@ -261,7 +267,19 @@ export async function verifyHumanMcpGrantStages(
 	let facts = providerFactsCache.get(factsKey);
 	if (facts && platformScope) {
 		const { started, deadline, result } =
-			providerUserRead ?? startProviderUserRead();
+			providerUserRead ??
+			(providerReads
+				? {
+						started: providerReads.deadline - PROVIDER_BUDGET_MS,
+						deadline: providerReads.deadline,
+						result: loadProviderUser(
+							env,
+							input.descopeUserId,
+							providerReads.deadline,
+							providerReads.user,
+						),
+					}
+				: startProviderUserRead());
 		const user = await result;
 		mark("provider_user");
 		if ("denied" in user) {
@@ -280,14 +298,15 @@ export async function verifyHumanMcpGrantStages(
 	} else if (facts) {
 		mark("provider_cache");
 	} else {
-		const deadline = Date.now() + PROVIDER_BUDGET_MS;
+		const reads = providerReads ?? startProviderReads(env, input);
+		const deadline = reads.deadline;
 		const loaded = await loadProviderFacts(
 			db,
 			env,
 			effectiveInput,
 			resource,
 			mark,
-			deadline,
+			reads,
 			ledger.resourceOwner,
 		);
 		if ("denied" in loaded) {

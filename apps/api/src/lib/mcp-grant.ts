@@ -59,16 +59,19 @@ export async function registeredResourceScopes(
 	deadline?: number,
 	resourceOwner?: { resourceUrl: string; resourceUrlOwners: number },
 	attempt?: { timeoutMs: number; minAttemptMs: number },
+	/** The same read of `mcpServerId`, already started. */
+	loadedServer?: ReturnType<typeof loadDescopeMcpServer>,
 ): Promise<Set<string> | null> {
-	const server = await loadDescopeMcpServer(
-		{
-			DESCOPE_PROJECT_ID: env.DESCOPE_PROJECT_ID,
-			DESCOPE_MANAGEMENT_KEY: env.DESCOPE_MANAGEMENT_KEY!,
-			DESCOPE_BASE_URL: env.DESCOPE_BASE_URL,
-		},
-		mcpServerId,
-		{ deadline, ...attempt },
-	);
+	const server = await (loadedServer ??
+		loadDescopeMcpServer(
+			{
+				DESCOPE_PROJECT_ID: env.DESCOPE_PROJECT_ID,
+				DESCOPE_MANAGEMENT_KEY: env.DESCOPE_MANAGEMENT_KEY!,
+				DESCOPE_BASE_URL: env.DESCOPE_BASE_URL,
+			},
+			mcpServerId,
+			{ deadline, ...attempt },
+		));
 	if (
 		server.id !== mcpServerId ||
 		server.type !== "mcp" ||

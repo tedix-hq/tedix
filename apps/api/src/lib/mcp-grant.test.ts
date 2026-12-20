@@ -518,7 +518,6 @@ describe("verifyHumanMcpGrant", () => {
 				supportsConsentScopeCeiling: true,
 			}),
 		).toMatchObject({ allowed: false, reason: "provider_unavailable" });
-		expect(mocks.searchConsents).not.toHaveBeenCalled();
 	});
 
 	it("refuses a new consent that selects a cancelled or retired organization", async () => {
@@ -792,7 +791,20 @@ describe("verifyHumanMcpGrant", () => {
 		expect(await verifyGrant()).toMatchObject({
 			allowed: false,
 		});
-		expect(mocks.searchConsents).not.toHaveBeenCalled();
+	});
+	it("asks the provider while a cold ledger read is still pending", async () => {
+		const resource = mocks.getMcpConsentResource.getMockImplementation();
+		let release!: () => void;
+		const ledgerHeld = new Promise<void>((resolve) => (release = resolve));
+		mocks.getMcpConsentResource.mockImplementationOnce(async (...args) => {
+			await ledgerHeld;
+			return resource?.(...args);
+		});
+		const decision = verifyGrant();
+		await vi.waitFor(() => expect(mocks.loadByUserId).toHaveBeenCalled());
+		expect(mocks.searchConsents).toHaveBeenCalled();
+		release();
+		expect(await decision).toMatchObject({ allowed: true });
 	});
 	it.each([
 		{
