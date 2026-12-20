@@ -805,6 +805,41 @@ it("opens an older output from a shared link after its first detail read fails",
 	).toBe(true);
 });
 
+it("stops polling a missing output linked to an open gadget", async () => {
+	vi.useFakeTimers();
+	try {
+		const { outputs, resources } = osWorkspacesApi;
+		outputs.list.mockResolvedValue({ items: [], truncated: true });
+		outputs.get.mockRejectedValue({ code: "NOT_FOUND" });
+		resources.list.mockResolvedValue({
+			...emptyList,
+			items: [
+				{
+					providerId: "tedix",
+					resourceType: "output",
+					providerResourceId: OUTPUT_ID,
+					status: "active",
+					metadata: { gadgetId: GADGET_ID },
+				},
+			],
+		});
+		routing.search = { workpiece: `gadget:${GADGET_ID}` };
+		renderPage();
+		await act(async () => vi.advanceTimersByTimeAsync(100));
+		expect(outputs.get).toHaveBeenCalledWith(
+			{ outputId: OUTPUT_ID },
+			expect.anything(),
+		);
+		const initialReads = outputs.get.mock.calls.length;
+
+		await act(async () => vi.advanceTimersByTimeAsync(65_000));
+		expect(outputs.list.mock.calls.length).toBeGreaterThan(1);
+		expect(outputs.get).toHaveBeenCalledTimes(initialReads);
+	} finally {
+		vi.useRealTimers();
+	}
+});
+
 it.each([
 	{ status: "archived" },
 	{ workspaceId: "ffffffff-ffff-4fff-8fff-ffffffffffff" },

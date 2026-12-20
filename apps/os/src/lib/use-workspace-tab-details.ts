@@ -103,7 +103,11 @@ export function useWorkspaceTabDetails({
 			? missingIds(outputPage, outputIds).map((id) => ({
 					...outputDetailQueryOptions(id),
 					select: (data: { output: OsOutput }) => data.output,
-					refetchInterval,
+					// A stale tab or editor link can outlive its Output.
+					refetchInterval: (query: { state: { error: unknown } }) =>
+						isWorkspaceAccessDenied(query.state.error)
+							? false
+							: refetchInterval,
 				}))
 			: [],
 		combine: (details) => withTabDetails(outputPage, details, workspaceId),
