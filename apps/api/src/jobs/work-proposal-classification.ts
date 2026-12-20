@@ -34,6 +34,7 @@ import {
 	holdReason,
 	judgeWorkProposal,
 } from "../services/work-proposal-judgment";
+import { buildProposalPromptState } from "./work-proposal-classification-prompt";
 import { findProposalDuplicates } from "./work-proposal-duplicates";
 import { humanOwner } from "./work-proposal-owner";
 
@@ -307,38 +308,15 @@ export async function judgeProposal(
 	const verdict = await judgeWorkProposal(
 		context,
 		item.orgId,
-		{
-			proposal: {
-				title: item.title.slice(0, 300),
-				description: item.description?.slice(0, 6000),
-				doneWhen: contract.doneLooksLike,
-				kind: item.workKind,
-				risk: item.riskLevel,
-				budget,
-			},
-			project: {
-				name: project.name,
-				description: project.description?.slice(0, 2500),
-			},
-			objective: objective
-				? {
-						title: objective.title,
-						description: objective.description?.slice(0, 2500),
-					}
-				: null,
-			inFlight: comparisons
-				.filter(({ disposition }) => disposition === "accepted")
-				.slice(0, 15)
-				.map(({ title, description }) => ({
-					title: title.slice(0, 200),
-					description: description?.slice(0, 400),
-				})),
-			ownerExamples: examples.map(({ title, reason, ...example }) => ({
-				...example,
-				title: title.slice(0, 200),
-				reason: typeof reason === "string" ? reason.slice(0, 300) : null,
-			})),
-		},
+		buildProposalPromptState({
+			item,
+			contract,
+			budget,
+			project,
+			objective,
+			comparisons,
+			examples,
+		}),
 		policy.confidence,
 	);
 	if (!verdict)
