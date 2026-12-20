@@ -3,7 +3,6 @@ import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-ident
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import { deriveIdempotencyKey } from "@tedix/tedi-session/session-turns";
 import type { AgentEmail } from "agents/email";
-import { jsonSchema, tool } from "ai";
 import { tedixMcpAITools } from "./mcp-ai-tools";
 import type { RecentTurn } from "./bridge-turn-input";
 import { computerWorkspaceScope } from "./computer-workspace-scope";
@@ -24,66 +23,16 @@ import { CODE_MODE_BATCHING_NOTE } from "./facet-turn-context";
 import { buildRunId } from "./ledger-turn-identity";
 import { createPoppyAgentAiTools } from "./poppy-agent-tools";
 import type { RuntimeChannelsHost } from "./runtime-channels-host";
+import type { InboundEmailPayload } from "./runtime-email-payload";
+import {
+	createEmailReplyTool,
+	emailReplyRecipient,
+} from "./runtime-email-reply";
 import { logTediRuntimeFailure } from "./runtime-failure-log";
 import type { ActiveTurnBinding } from "./runtime-state";
 import { WORKSPACE_TOOLS_NOTE } from "./runtime-tool-guidance";
 import type { FacetTurnUsage } from "./step-telemetry";
 import { createWebSearchAiTools } from "./web-search-tool";
-
-export interface InboundEmailPayload {
-	tediId: string;
-	orgId: string;
-	from: string;
-	to: string;
-	subject: string;
-	textBody: string;
-	htmlBody?: string;
-	threadId: string;
-	messageId: string;
-	inReplyTo?: string;
-	references?: string[];
-	receivedAt?: string;
-}
-
-/** Bare address from `Name <a@b>` or `a@b`. */
-function emailAddressOf(value: string): string {
-	const angle = /<([^<>]+)>\s*$/.exec(value);
-	return (angle?.[1] ?? value).trim();
-}
-
-/**
- * Synthetic tool spec for the email-turn `reply_to_email` tool. Injected by
- * {@link AgentTediDO.completeEmailTurn} alongside the aggregator's MCP tools
- * and scoped to email turns. The handler replies from the tedi's address
- * so the next message routes through that mailbox.
- */
-function buildReplyToEmailToolSpec() {
-	return {
-		type: "function" as const,
-		function: {
-			name: "reply_to_email",
-			description:
-				"Reply in-thread to the inbound email that triggered this turn. " +
-				"Prefer this over `email_send` for in-thread replies.",
-			parameters: {
-				type: "object",
-				properties: {
-					text: {
-						type: "string",
-						description: "Reply body (plain text).",
-					},
-					subject: {
-						type: "string",
-						description:
-							"Optional reply subject. Defaults to `Re: <original subject>`.",
-					},
-				},
-				required: ["text"],
-				additionalProperties: false,
-			},
-		},
-	};
-}
 
 export const runtimeEmailChannel = {
 	/**
@@ -332,44 +281,14 @@ export const runtimeEmailChannel = {
 		// Parent-side reply closure over the live AgentEmail bridge. The facet
 		// proxies `reply_to_email` back into this registry entry in-band, so the
 		// bridge is alive for exactly as long as this method is on the stack.
-		let replied = false;
-		const runReplyToEmail = async (args: {
-			text?: unknown;
-			subject?: unknown;
-		}): Promise<unknown> => {
-			const text = typeof args.text === "string" ? args.text : "";
-			if (!text.trim()) {
-				throw new Error("reply_to_email: `text` is required");
-			}
-			const subject =
-				typeof args.subject === "string" && args.subject.trim().length > 0
-					? args.subject
-					: undefined;
-			const fromName =
-				this.state.slug || this.name || this.state.tediId || "tedi";
-			await this.replyToEmail(input.inboundEmail, {
-				fromName,
+		const reply = createEmailReplyTool(input.payload, (text, subject) =>
+			this.replyToEmail(input.inboundEmail, {
+				fromName: this.state.slug || this.name || this.state.tediId || "tedi",
 				body: text,
 				...(subject ? { subject } : {}),
 				headers: { [AUTO_SUBMITTED_HEADER]: AUTO_SUBMITTED_VALUE },
-			});
-			replied = true;
-			return {
-				ok: true,
-				to: input.payload.from,
-				threadId: input.payload.threadId,
-				subject: subject ?? `Re: ${input.payload.subject}`,
-			};
-		};
-		const replyToolSpec = buildReplyToEmailToolSpec();
-		const replyTool = tool({
-			description: replyToolSpec.function.description,
-			inputSchema: jsonSchema(
-				replyToolSpec.function.parameters as Parameters<typeof jsonSchema>[0],
-			),
-			execute: async (args) =>
-				runReplyToEmail(args as { text?: unknown; subject?: unknown }),
-		});
+			}),
+		);
 
 		const mcpRuntime = await this.getMcpRuntime();
 		const platform = await this.getPlatformClient();
@@ -425,7 +344,7 @@ export const runtimeEmailChannel = {
 					slug: this.state.slug,
 				}),
 			},
-			replyTool,
+			replyTool: reply.replyTool,
 		});
 		const system = mcpRuntime
 			? `${input.system}\n\n${mcpRuntime.getSystemInstructions()}\n\n${WORKSPACE_TOOLS_NOTE}\n\n${CODE_MODE_BATCHING_NOTE}`
@@ -434,7 +353,7 @@ export const runtimeEmailChannel = {
 		// never from the model's arguments, to apply the trusted-recipient rule.
 		this.activeEmailReplyRecipients.set(
 			input.runId,
-			emailAddressOf(input.payload.from),
+			emailReplyRecipient(input.payload.from),
 		);
 		try {
 			const facetTurn = await this.runConversationFacetTurn({
@@ -455,7 +374,7 @@ export const runtimeEmailChannel = {
 			}
 			return {
 				text: facetTurn.assistantText,
-				replied,
+				replied: reply.replied,
 				...(facetTurn.usage ? { usage: facetTurn.usage } : {}),
 			};
 		} finally {
