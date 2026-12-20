@@ -1,9 +1,14 @@
-import { readdirSync, statSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { rm } from "node:fs/promises";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join } from "node:path";
 import type { RetentionConfig } from "./lane-retention-config";
 import type { RetentionDisk } from "./lane-retention-disk";
 import { measureHeldFolders } from "./lane-retention-held";
+import {
+	inspectArchiveAge,
+	inspectPressureRuns,
+	inspectRunAge,
+} from "./lane-retention-inspection";
 import type { readRetentionLiveness } from "./lane-retention-liveness";
 import type { RetentionPruner } from "./lane-retention-prune";
 import type {
@@ -12,16 +17,11 @@ import type {
 	RetentionReport,
 } from "./lane-retention-report";
 import {
-	alive,
 	EXPIRED_SUFFIX,
-	newestActivity,
 	pathInUse,
 	planRunner,
-	pressureSettledTime,
 	runDirectories,
 	RUN_CHECKOUT,
-	settledTime,
-	type RunReceipt,
 } from "./lane-retention-runs";
 import {
 	deferredPreparation,
@@ -30,8 +30,6 @@ import {
 	runRecordOpen,
 	tryRunFolderLock,
 } from "./lane-run-guard";
-import { UUID_RE } from "./work-identity";
-import { INTERRUPTED_REMOVAL } from "./lane-worktree-folder";
 import { git } from "./lane-retention-git";
 import { withLaneWorktreeLock } from "./lane-git-locks";
 import { laneCheckoutInterrupted } from "./lane-git";
@@ -83,73 +81,8 @@ export async function sweepRunFolders({
 	rotateTurnLogs,
 	reportEntryError,
 }: SweepOptions) {
-	const pressureCandidates: {
-		runsDir: string;
-		name: string;
-		runDir: string;
-		settledAt: number;
-	}[] = [];
-	const deferredRuns: {
-		runDir: string;
-		dispatcherDir: string;
-		name: string;
-	}[] = [];
-	/** Run folders the pressure pass keeps, by path, and why. */
-	const pressureKept = new Map<
-		string,
-		{ runsDir: string; name: string; reason: HeldReason; detail?: string }
-	>();
-	for (const dispatcherDir of runners) {
-		const plan = planRunner(dispatcherDir, endedTime);
-		for (const name of runDirectories(plan.runsDir)) {
-			const runDir = join(plan.runsDir, name);
-			if (EXPIRED_SUFFIX.test(name)) continue;
-			const receipt = plan.receipts.get(name);
-			const keep = (reason: HeldReason, detail?: string) =>
-				pressureKept.set(runDir, {
-					runsDir: plan.runsDir,
-					name,
-					reason,
-					detail,
-				});
-			if (
-				busy(runDir, receipt) ||
-				plan.liveNames.has(name) ||
-				plan.liveRunDirs.has(resolve(runDir))
-			) {
-				keep(
-					"live",
-					[
-						busy(runDir, receipt) && "host thread busy",
-						receipt?.phase && `phase ${receipt.phase}`,
-						receipt?.pid !== undefined &&
-							(alive(receipt.pid) ? "process running" : "process gone"),
-					]
-						.filter(Boolean)
-						.join(", ") || undefined,
-				);
-				continue;
-			}
-			const settledAt = pressureSettledTime(receipt);
-			if (settledAt !== undefined)
-				pressureCandidates.push({
-					runsDir: plan.runsDir,
-					name,
-					runDir,
-					settledAt,
-				});
-			else {
-				if (receipt?.phase === "deferred")
-					deferredRuns.push({ runDir, dispatcherDir, name });
-				keep(
-					"unsettled",
-					receipt
-						? `phase ${receipt.phase ?? "unknown"}${receipt.outcome ? `, outcome ${receipt.outcome}` : ""}`
-						: "no receipt",
-				);
-			}
-		}
-	}
+	const { pressureCandidates, deferredRuns, pressureKept } =
+		inspectPressureRuns(runners, busy, endedTime);
 	/** Run folders the pressure pass already expired (planned, in a dry run). */
 	const relieved = new Set<string>();
 	const visited = new Set<string>();
@@ -355,24 +288,9 @@ export async function sweepRunFolders({
 					await pruneExpiredFolder(name, runDir, originalRun);
 					continue;
 				}
-				if (plan.liveNames.has(name) || plan.liveRunDirs.has(resolve(runDir)))
-					continue;
-				const receipt = plan.receipts.get(name);
-				if (!receipt || busy(runDir, receipt)) continue;
-				const settledAt = settledTime(receipt);
-				const endedAt = pressureSettledTime(receipt);
-				const activity =
-					settledAt ??
-					Math.max(newestActivity(runDir), endedAt ?? receipt.mtimeMs);
-				const compact = now - activity >= config.compactAfterMs;
-				const expire =
-					settledAt !== undefined
-						? now - settledAt >= config.expireAfterMs
-						: now - activity >= config.idleMs;
-				const dirs = runDirectories(runDir);
-				const interrupted = dirs.some((child) =>
-					INTERRUPTED_REMOVAL.test(child),
-				);
+				const inspection = inspectRunAge(plan, name, runDir, busy, now, config);
+				if (!inspection) continue;
+				const { compact, expire, dirs, interrupted } = inspection;
 				if (compact || expire || interrupted) {
 					if (
 						apply &&
@@ -425,14 +343,12 @@ export async function sweepRunFolders({
 			let lock;
 			try {
 				const path = join(archiveDir, name);
-				const separator = UUID_RE.test(name) ? -1 : name.lastIndexOf("-");
-				const stamp = separator < 0 ? 0 : Number(name.slice(separator + 1));
-				const runName = separator < 0 ? name : name.slice(0, separator);
-				const receipt = plan.receipts.get(runName);
-				const settledAt = settledTime(receipt);
-				const expiresAt =
-					(settledAt ?? (stamp > 0 ? stamp : statSync(path).mtimeMs)) +
-					config.archiveMaxAgeMs;
+				const { runName, receipt, expiresAt } = inspectArchiveAge(
+					plan,
+					name,
+					path,
+					config.archiveMaxAgeMs,
+				);
 				if (now < expiresAt) {
 					rotateTurnLogs(path, runDirectories(path));
 					continue;
