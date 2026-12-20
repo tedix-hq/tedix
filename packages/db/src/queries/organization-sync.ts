@@ -25,10 +25,10 @@ import {
 	generateUniqueSlug,
 	getOrganizationByDescopeId,
 	getOrganizationByExternalIdentity,
-	getPersonalOrganization,
 } from "./organizations/records";
 import { upsertUserForExternalIdentity } from "./users";
 import { isUniqueConstraintError } from "../utils/unique-constraint";
+import { syncPersonalOrg } from "./organization-personal-sync";
 
 // ============================================================================
 // Types
@@ -250,10 +250,6 @@ export async function ensureOrgAndMember(
 	};
 }
 
-// ============================================================================
-// Personal Organization
-// ============================================================================
-
 export interface EnsurePersonalOrgResult {
 	/** The personal organization (found or created) */
 	organization: Organization;
@@ -263,35 +259,7 @@ export interface EnsurePersonalOrgResult {
 	created: boolean;
 }
 
-/**
- * Ensure a personal organization exists for a Descope user
- *
- * This function is idempotent and safe for concurrent calls:
- * - If a personal org already exists for this user, returns it
- * - If not, creates one with type = "personal" and the user as owner
- *
- * Personal orgs have a synthetic Descope tenant ID: "personal_{descopeUserId}"
- * This allows the `dct` claim to route to the personal org in getTenantId().
- *
- * @param db - Database client
- * @param descopeUserId - Descope user ID (from JWT claim `sub`)
- * @param userName - User display name (optional, for organization naming)
- * @param userEmail - User email (optional, for member record)
- * @returns Personal organization, member, and creation flag
- *
- * @example
- * const result = await ensurePersonalOrg(
- *   db,
- *   payload.sub,
- *   payload.name,
- *   payload.email,
- *   payload.iss,
- *   options,
- * );
- * if (result.created) {
- *   // Also create Descope tenant for this personal org
- * }
- */
+/** Find or create a personal organization and its owner membership for a Descope user. */
 export async function ensurePersonalOrg(
 	db: DbClient,
 	descopeUserId: string,
@@ -317,119 +285,9 @@ export async function ensurePersonalOrg(
 		name: userName ?? null,
 		lastLoginAt: new Date().toISOString(),
 	});
-	// 1. Check if a personal org already exists for this user
-	const existing = await getPersonalOrganization(db, descopeUserId);
-
-	if (existing) {
-		await bindOrganizationExternalIdentity(db, existing.id, {
-			provider: "descope",
-			issuer: identityIssuer,
-			subject: existing.descopeTenantId ?? `personal_${descopeUserId}`,
-		});
-		// Personal org exists — find the member record
-		let member =
-			(await getMemberByCanonicalUserId(db, existing.id, user.id)) ??
-			(await getMemberByUserId(db, existing.id, descopeUserId));
-		if (!member) {
-			// Edge case: org exists but member was removed — re-add as owner
-			const newMember = await addMember(db, {
-				organizationId: existing.id,
-				userId: user.id,
-				descopeUserId,
-				email: userEmail ?? "",
-				name: userName ?? null,
-				role: "owner",
-				status: "active",
-			});
-			return { organization: existing, member: newMember, created: false };
-		}
-		if (member.userId !== user.id) {
-			member = await updateMember(db, member.id, { userId: user.id });
-		}
-		return { organization: existing, member, created: false };
-	}
-	// 2. Create new personal organization
-	const organizationName = userName
-		? `${userName}'s organization`
-		: "Personal organization";
-
-	// Generate a unique slug with "personal-" prefix and a short random ID
-	const shortId = crypto.randomUUID().substring(0, 8);
-	const baseSlug = `personal-${shortId}`;
-	const slug = await generateUniqueSlug(db, baseSlug);
-
-	// Synthetic Descope tenant ID for personal orgs
-	const descopeTenantId = `personal_${descopeUserId}`;
-
-	let organization: Organization;
-	let createdOrganization = true;
-	try {
-		organization = await createOrganization(
-			db,
-			{
-				name: organizationName,
-				slug,
-				type: "personal",
-				descopeTenantId,
-			},
-			options,
-		);
-	} catch (error) {
-		if (!isUniqueConstraintError(error)) throw error;
-		createdOrganization = false;
-		const racedOrganization = await getPersonalOrganization(db, descopeUserId);
-		if (!racedOrganization) throw error;
-		const racedMember = await getMemberByUserId(
-			db,
-			racedOrganization.id,
-			descopeUserId,
-		);
-		if (racedMember) {
-			const canonicalMember =
-				racedMember.userId === user.id
-					? racedMember
-					: await updateMember(db, racedMember.id, { userId: user.id });
-			await bindOrganizationExternalIdentity(db, racedOrganization.id, {
-				provider: "descope",
-				issuer: identityIssuer,
-				subject: descopeTenantId,
-			});
-			return {
-				organization: racedOrganization,
-				member: canonicalMember,
-				created: false,
-			};
-		}
-		organization = racedOrganization;
-	}
-	await bindOrganizationExternalIdentity(db, organization.id, {
-		provider: "descope",
-		issuer: identityIssuer,
-		subject: descopeTenantId,
-	});
-
-	// 3. Create member record as owner
-	let member: OrganizationMember;
-	try {
-		member = await addMember(db, {
-			organizationId: organization.id,
-			userId: user.id,
-			descopeUserId,
-			email: userEmail ?? "",
-			name: userName ?? null,
-			role: "owner",
-			status: "active",
-		});
-	} catch (error) {
-		if (!isUniqueConstraintError(error)) throw error;
-		const racedMember = await getMemberByUserId(
-			db,
-			organization.id,
-			descopeUserId,
-		);
-		if (!racedMember) throw error;
-		member = racedMember;
-	}
-
-	return { organization, member, created: createdOrganization };
+	return syncPersonalOrg(
+		db,
+		{ userId: user.id, descopeUserId, userName, userEmail, identityIssuer },
+		options,
+	);
 }
