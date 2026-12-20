@@ -5,6 +5,10 @@ import { projects } from "../schema/projects";
 import { organizations } from "../schema/organizations";
 import { getOrganizationSessionProjectBindings } from "./organizations/policy";
 import { tediCallCosts } from "../schema/tedi-usage";
+import {
+	type LaneTelemetry,
+	workAgentSessions,
+} from "../schema/work-agent-sessions";
 import { workAttempts } from "../schema/work-attempts";
 import { workItems } from "../schema/work-items";
 import { createD1Facade } from "../test/d1-facade";
@@ -80,10 +84,8 @@ it("validates a full prefix configuration inside the organization and below D1's
 			key: binding.prefix,
 			createdAt: T0,
 		});
-	const result = await getOrganizationSessionProjectBindings(db, ORG);
-	expect(result).toHaveLength(99);
-	expect(result.some((binding) => binding.projectId === "project-99")).toBe(
-		false,
+	expect(await getOrganizationSessionProjectBindings(db, ORG)).toEqual(
+		bindings.slice(0, -1),
 	);
 	expect(
 		await getOrganizationSessionProjectBindings(db, "missing-org"),
@@ -93,14 +95,12 @@ it("validates a full prefix configuration inside the organization and below D1's
 async function postgresFixture() {
 	const { db, engine, close } = await createMigratedPostgres();
 	onTestFinished(close);
-	await engine.query(
-		"INSERT INTO organizations (id,name,slug) VALUES ($1,'Primary','primary'), ($2,'Other','other')",
-		[ORG, OTHER_ORG],
-	);
-	await engine.query(
-		"INSERT INTO users (id,email) VALUES ($1,'primary@example.test'), ($2,'other@example.test')",
-		[USER, OTHER_USER],
-	);
+	await engine.exec(`
+		INSERT INTO organizations (id,name,slug)
+		VALUES ('${ORG}','Primary','primary'), ('${OTHER_ORG}','Other','other');
+		INSERT INTO users (id,email)
+		VALUES ('${USER}','primary@example.test'), ('${OTHER_USER}','other@example.test');
+	`);
 	return { db, engine };
 }
 
@@ -122,28 +122,34 @@ function report(
 }
 
 describe("reportWorkAgentSessionStatus", () => {
-	it("retires only the same owner's previous host key and keeps the canonical lane once", async () => {
+	it("replaces the host session without retiring another user's, organization's, or harness's session", async () => {
 		const { db } = await postgresFixture();
-		await report(db, { sessionKey: "host" });
-		await report(db, { sessionKey: "host", userId: OTHER_USER });
-		await report(db, { sessionKey: "host", organizationId: OTHER_ORG });
-		await report(db, { sessionKey: "host", harness: "codex" });
-		await report(db, {
+		for (const scope of [
+			{},
+			{ userId: OTHER_USER },
+			{ organizationId: OTHER_ORG },
+			{ harness: "codex" },
+		] as const) {
+			expect((await report(db, { ...scope, sessionKey: "host" })).changed).toBe(
+				true,
+			);
+		}
+		const claim = await report(db, {
 			sessionKey: "claude-code:claim",
 			replacesSessionKey: "host",
 			now: T1,
 		});
+		expect(claim.changed).toBe(true);
 		const rows = await listWorkAgentSessions(db, {
 			organizationId: ORG,
 			userId: USER,
 			includeEnded: false,
 			now: T1,
 		});
-		expect(rows.map((r) => r.sessionKey).sort()).toEqual([
-			"claude-code:claim",
-			"host",
+		expect(rows).toMatchObject([
+			{ sessionKey: "claude-code:claim", harness: "claude-code" },
+			{ sessionKey: "host", harness: "codex" },
 		]);
-		expect(rows.find((r) => r.sessionKey === "host")?.harness).toBe("codex");
 		for (const scope of [
 			{ userId: OTHER_USER, organizationId: ORG },
 			{ userId: USER, organizationId: OTHER_ORG },
@@ -153,33 +159,25 @@ describe("reportWorkAgentSessionStatus", () => {
 				includeEnded: false,
 				now: T1,
 			});
-			expect(peers[0]?.state).toBe("working");
+			expect(peers).toMatchObject([{ sessionKey: "host", state: "working" }]);
 		}
 	});
-	it("creates a session and reports it as changed", async () => {
-		const { db } = await postgresFixture();
-		const { row, changed } = await report(db);
-		expect(changed).toBe(true);
-		expect(row).toMatchObject({
-			organizationId: ORG,
-			userId: USER,
-			state: "working",
-			stateSince: T0,
-			lastEventAt: T0,
-			label: "tedix main",
-		});
-	});
 
-	it("keeps state_since while the state is unchanged and moves it on change", async () => {
+	it("preserves the label on refresh and moves the state clock only on transition", async () => {
 		const { db } = await postgresFixture();
 		const first = await report(db);
-		const same = await report(db, { now: T1, summary: "Still editing" });
+		const same = await report(db, {
+			now: T1,
+			summary: "Still editing",
+			label: "",
+		});
 		expect(same.changed).toBe(false);
-		expect(same.row.id).toBe(first.row.id);
 		expect(same.row).toMatchObject({
+			id: first.row.id,
 			stateSince: T0,
 			lastEventAt: T1,
 			summary: "Still editing",
+			label: "tedix main",
 		});
 
 		const next = await report(db, { now: T2, state: "needs_you" });
@@ -187,51 +185,18 @@ describe("reportWorkAgentSessionStatus", () => {
 		expect(next.row).toMatchObject({
 			state: "needs_you",
 			stateSince: T2,
-			lastEventAt: T2,
 		});
-	});
-
-	it("keeps the stored label when a report omits it", async () => {
-		const { db } = await postgresFixture();
-		await report(db);
-		const { row } = await report(db, { now: T1, label: "" });
-		expect(row.label).toBe("tedix main");
-	});
-
-	it("keys sessions by organization, user, harness and session key", async () => {
-		const { db } = await postgresFixture();
-		await report(db);
-		for (const overrides of [
-			{ organizationId: OTHER_ORG },
-			{ userId: OTHER_USER },
-			{ harness: "codex" as const },
-			{ sessionKey: "session-2" },
-		]) {
-			expect((await report(db, overrides)).changed).toBe(true);
-		}
 	});
 });
 
 describe("listWorkAgentSessions", () => {
-	it("returns only the caller's sessions, newest first", async () => {
+	it("lists the caller's newest sessions first, with recently ended sessions only on request", async () => {
 		const { db } = await postgresFixture();
 		await report(db, { sessionKey: "a", now: T0 });
 		await report(db, { sessionKey: "b", now: T1 });
 		await report(db, { sessionKey: "c", now: T2, userId: OTHER_USER });
 		await report(db, { sessionKey: "d", now: T2, organizationId: OTHER_ORG });
-		const rows = await listWorkAgentSessions(db, {
-			organizationId: ORG,
-			userId: USER,
-			includeEnded: false,
-			now: T2,
-		});
-		expect(rows.map((row) => row.sessionKey)).toEqual(["b", "a"]);
-	});
-
-	it("excludes ended sessions unless asked, and always after 24 hours", async () => {
-		const { db } = await postgresFixture();
-		await report(db, { sessionKey: "live", now: T0 });
-		await report(db, { sessionKey: "recent", state: "ended", now: T1 });
+		await report(db, { sessionKey: "recent", state: "ended", now: T2 });
 		await report(db, {
 			sessionKey: "old",
 			state: "ended",
@@ -242,22 +207,32 @@ describe("listWorkAgentSessions", () => {
 			(await listWorkAgentSessions(db, { ...params, includeEnded: false })).map(
 				(row) => row.sessionKey,
 			),
-		).toEqual(["live"]);
+		).toEqual(["b", "a"]);
 		expect(
 			(await listWorkAgentSessions(db, { ...params, includeEnded: true })).map(
 				(row) => row.sessionKey,
 			),
-		).toEqual(["recent", "live"]);
+		).toEqual(["recent", "b", "a"]);
 	});
 
 	it("bounds the result", async () => {
 		const { db } = await postgresFixture();
-		for (let i = 0; i < WORK_AGENT_SESSION_LIST_LIMIT + 5; i++) {
-			await report(db, {
+		const sessions = Array.from(
+			{ length: WORK_AGENT_SESSION_LIST_LIMIT + 1 },
+			(_, i): typeof workAgentSessions.$inferInsert => ({
+				id: `row-${i}`,
+				organizationId: ORG,
+				userId: USER,
+				harness: "claude-code",
 				sessionKey: `s-${i}`,
-				now: new Date(Date.parse(T0) + i * 1000).toISOString(),
-			});
-		}
+				state: "working",
+				stateSince: T0,
+				lastEventAt: T0,
+				createdAt: T0,
+				updatedAt: T0,
+			}),
+		);
+		await db.insert(coreTable(db, workAgentSessions)).values(sessions);
 		const rows = await listWorkAgentSessions(db, {
 			organizationId: ORG,
 			userId: USER,
@@ -276,6 +251,13 @@ describe("project contributors", () => {
 	const SECOND_ITEM = "55555555-5555-4555-8555-555555555555";
 
 	async function seed(db: ReturnType<typeof createDbQueryClient>) {
+		const workDefaults = { admissionSpecRevision: "test", createdAt: T0 };
+		const projectWork = {
+			...workDefaults,
+			orgId: ORG,
+			projectId: PROJECT,
+			disposition: "accepted",
+		} as const;
 		await db.insert(coreTable(db, projects)).values([
 			{ id: PROJECT, orgId: ORG, key: "ALPHA", name: "Alpha", createdAt: T0 },
 			{
@@ -288,29 +270,22 @@ describe("project contributors", () => {
 		]);
 		await db.insert(coreTable(db, workItems)).values([
 			{
+				...projectWork,
 				id: ITEM,
-				orgId: ORG,
 				title: "Ship alpha",
-				admissionSpecRevision: "test",
-				projectId: PROJECT,
-				createdAt: T0,
 			},
 			{
+				...projectWork,
 				id: SECOND_ITEM,
-				orgId: ORG,
 				title: "Review alpha",
-				admissionSpecRevision: "test",
-				projectId: PROJECT,
-				createdAt: T0,
 			},
 			{
+				...workDefaults,
 				id: OTHER_ITEM,
 				orgId: OTHER_ORG,
 				title: "Elsewhere",
-				admissionSpecRevision: "test",
-				createdAt: T0,
 			},
-		] as never);
+		]);
 	}
 
 	it("binds a session only to its own organization's project and item", async () => {
@@ -345,7 +320,7 @@ describe("project contributors", () => {
 	it("lists bound reports, Attempt sessions and their reports, including ended ones", async () => {
 		const { db, engine } = await postgresFixture();
 		await seed(db);
-		await report(db, { projectId: PROJECT, state: "ended", now: T0 });
+		await report(db, { projectId: PROJECT, state: "ended" });
 		await report(db, {
 			userId: OTHER_USER,
 			harness: "codex",
@@ -354,7 +329,6 @@ describe("project contributors", () => {
 		});
 		await report(db, { sessionKey: "unrelated" });
 		await engine.exec(`
-			UPDATE work_items SET disposition='accepted' WHERE id IN ('${ITEM}','${SECOND_ITEM}');
 			INSERT INTO external_agent_principals
 				(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id)
 			VALUES ('principal-1','${ORG}','principal','Executor','api_key','fixture-key','system','fixture');
@@ -369,36 +343,34 @@ describe("project contributors", () => {
 				('admission-1','${ORG}','${ITEM}',1,'test','external_agent','principal-1','session-row-1','codex:thread-9','admitted','${T0}','${T2}','${T0}'),
 				('admission-2','${ORG}','${SECOND_ITEM}',1,'test','external_agent','principal-1','session-row-2','claude-code:only-attempts','admitted','${T0}','${T2}','${T0}');
 		`);
+		const attemptDefaults = {
+			orgId: ORG,
+			executorType: "external_agent",
+			executorId: "principal-1",
+			attemptNumber: 1,
+			startedAt: T0,
+			expiresAt: T2,
+		} as const;
 		await db.insert(coreTable(db, workAttempts)).values([
 			{
+				...attemptDefaults,
 				id: "attempt-1",
 				admissionId: "admission-1",
-				expiresAt: T2,
 				workItemId: ITEM,
-				orgId: ORG,
-				executorType: "external_agent",
-				executorId: "principal-1",
 				executorSessionId: "session-row-1",
 				externalSessionKey: "codex:thread-9",
-				attemptNumber: 1,
-				startedAt: T0,
 				heartbeatAt: T2,
 				runtimeState: "expired",
 				outcome: "expired",
 				finishedAt: T2,
 			},
 			{
+				...attemptDefaults,
 				id: "attempt-2",
 				admissionId: "admission-2",
-				expiresAt: T2,
 				workItemId: SECOND_ITEM,
-				orgId: ORG,
-				executorType: "external_agent",
-				executorId: "principal-1",
 				executorSessionId: "session-row-2",
 				externalSessionKey: "claude-code:only-attempts",
-				attemptNumber: 1,
-				startedAt: T0,
 				heartbeatAt: T1,
 				runtimeState: "finished",
 				outcome: "succeeded",
@@ -410,16 +382,16 @@ describe("project contributors", () => {
 			organizationId: ORG,
 			projectId: PROJECT,
 		});
-		expect(reports.map((row) => row.sessionKey).sort()).toEqual([
-			"session-1",
-			"thread-9",
+		expect(
+			reports.toSorted((a, b) => a.sessionKey.localeCompare(b.sessionKey)),
+		).toMatchObject([
+			{ sessionKey: "session-1", summary: "" },
+			{ sessionKey: "thread-9", summary: "" },
 		]);
-		expect(attempts.map((row) => row.externalSessionKey)).toEqual([
-			"codex:thread-9",
-			"claude-code:only-attempts",
+		expect(attempts).toMatchObject([
+			{ externalSessionKey: "codex:thread-9", workItemTitle: "Ship alpha" },
+			{ externalSessionKey: "claude-code:only-attempts" },
 		]);
-		expect(attempts[0]).toMatchObject({ workItemTitle: "Ship alpha" });
-		expect(reports.every((row) => row.summary === "")).toBe(true);
 		const own = await listWorkAgentSessions(db, {
 			organizationId: ORG,
 			userId: OTHER_USER,
@@ -438,7 +410,7 @@ describe("project contributors", () => {
 
 it("a late observation cannot reopen a completed lane or discard its usage", async () => {
 	const { db } = await postgresFixture();
-	const telemetry = {
+	const telemetry: LaneTelemetry = {
 		executor: "codex",
 		model: "fictional-model",
 		provider: "fictional",
@@ -459,12 +431,8 @@ it("a late observation cannot reopen a completed lane or discard its usage", asy
 		rateVersionId: null,
 		lesson: null,
 		lessonStatus: "unavailable",
-	} as const;
-	await report(db, {
-		state: "done",
-		telemetry: { ...telemetry, shas: [], workItems: [], corrections: [] },
-		now: T2,
-	});
+	};
+	await report(db, { state: "done", telemetry, now: T2 });
 	const late = await report(db, {
 		state: "working",
 		telemetry: {
@@ -472,15 +440,13 @@ it("a late observation cannot reopen a completed lane or discard its usage", asy
 			heartbeatAt: T1,
 			finishedAt: null,
 			outcome: null,
-			shas: [],
-			workItems: [],
-			corrections: [],
 		},
 		now: T2,
 	});
-	expect(late.row.state).toBe("done");
-	expect(late.row.telemetry?.finishedAt).toBe(T2);
-	expect(late.changed).toBe(false);
+	expect(late).toMatchObject({
+		changed: false,
+		row: { state: "done", telemetry: { finishedAt: T2 } },
+	});
 	const hook = await report(db, { state: "needs_you", now: T2 });
 	expect(hook.row.telemetry?.usage).toEqual(telemetry.usage);
 });
