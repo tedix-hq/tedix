@@ -1,3 +1,4 @@
+import type { OsBlueprintPreflight } from "@tedix/api-contract/schemas/os-blueprint-definition";
 import type { OsBlueprintWithVisibility } from "@tedix/api-contract/schemas/os-blueprint-gallery";
 import type { OsBlueprintRevision } from "@tedix/api-contract/schemas/os-blueprints";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -9,6 +10,7 @@ import { BlueprintsPage } from "./blueprints-page";
 const blueprintsApi = vi.hoisted(() => ({
 	list: vi.fn(),
 	get: vi.fn(),
+	preflight: vi.fn(),
 	revisions: vi.fn(),
 	revise: vi.fn(),
 }));
@@ -213,4 +215,35 @@ it("saves edits against the loaded revision without dropping runtime data", asyn
 		},
 		expectedRevision: 2,
 	});
+});
+
+it("previews template additions and prevents creation when setup is blocked", async () => {
+	blueprintsApi.get.mockResolvedValue({
+		blueprint: { ...blueprint, status: "published" },
+		currentRevision: { ...currentRevision, publishedAt: blueprint.updatedAt },
+	});
+	blueprintsApi.preflight.mockResolvedValue({
+		preflight: {
+			blueprintId: BLUEPRINT_ID,
+			revisionId: REVISION_ID,
+			revision: currentRevision.revision,
+			status: "blocked",
+			instantiateAllowed: false,
+			targetTediId: null,
+			requirements: currentRevision.definition.requirements ?? null,
+			decisions: [],
+			blockingReasons: ["Required policy is missing"],
+			consentReasons: [],
+			configurationReasons: [],
+			resolvedAt: currentRevision.createdAt,
+		} satisfies OsBlueprintPreflight,
+	});
+	const container = await openTemplate();
+	setFieldValue(container, "Workspace name", "Weekly report");
+
+	expect(
+		container.querySelector('[data-testid="blueprint-will-add"]')?.textContent,
+	).toContain("Apps: Report");
+	expect(container.textContent).toContain("Pinned requirements need attention");
+	expect(findButton(container, "Create workspace").disabled).toBe(true);
 });
