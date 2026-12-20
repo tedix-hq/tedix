@@ -1,14 +1,6 @@
 import { getDescopeManagement } from "../../../lib/descope-management";
 import { decodeTokenUnsafe, isTokenExpired } from "@tedix/auth/jwt";
-import {
-	buildCimdAuthorizationUrl,
-	generatePkceVerifier,
-	sealOutboundMcpOAuthState,
-} from "@tedix/auth/oauth-cimd-state";
-import {
-	TEDIX_OUTBOUND_MCP_OAUTH_CLIENT_ID,
-	TEDIX_OUTBOUND_MCP_OAUTH_REDIRECT_URI,
-} from "@tedix/auth/oauth-client-registration";
+import { TEDIX_OUTBOUND_MCP_OAUTH_CLIENT_ID } from "@tedix/auth/oauth-client-registration";
 import { AUTHZ, userHoldsPermission } from "../../orpc-authorization";
 import {
 	type BaseContext,
@@ -19,7 +11,6 @@ import {
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import {
 	buildConnectionProviderMaps,
-	getConnectionProviderById,
 	listConnectionProviders,
 } from "@tedix/db/queries/connection-providers";
 import {
@@ -31,6 +22,7 @@ import { listUserConnectedAppIds } from "@tedix/auth/connection-token-uploads";
 import { getAdaptiveConnectUrl } from "@tedix/auth/connection-adaptive-connect";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { requireOrgId } from "../../org-scope";
+import { buildCimdConnectionSetup } from "./connection-cimd-setup";
 import { assertConnectReturnUrl } from "./outbound-oauth-settle";
 import { authedOs } from "./policy-resolution";
 import {
@@ -41,7 +33,7 @@ import {
 import { collectReferencedProviders } from "./provider-references";
 import { loadExistingStaticOAuthProvider } from "./provider-registration";
 import { runTokenChecks } from "./token-checks";
-import { getUrlParam, mapConnectionRecord } from "./url-and-scopes";
+import { mapConnectionRecord } from "./url-and-scopes";
 
 /**
  * List the authenticated user's active connections.
@@ -290,66 +282,16 @@ export const initiateConnection = authedOs.initiateConnection
 						"CIMD consent creates an organization grant. Required: integrations:manage",
 					);
 				}
-				const organization = await getOrganizationById(context.db, orgId);
-				if (!organization?.descopeTenantId) {
-					throw createError(
-						ErrorCodes.BAD_REQUEST,
-						"Organization has no Descope tenant binding",
-					);
-				}
-				if (!provider.authorizationUrl || !provider.tokenUrl) {
-					throw createError(
-						ErrorCodes.BAD_REQUEST,
-						"CIMD provider is missing authorization or token endpoint",
-					);
-				}
-				const pinned = await getConnectionProviderById(context.db, input.appId);
-				if (!pinned?.pinnedIssuer) {
-					throw createError(
-						ErrorCodes.BAD_REQUEST,
-						"CIMD provider has no validated issuer pin",
-					);
-				}
-				const resource = getUrlParam(
-					provider.authorizationUrlParams ?? [],
-					"resource",
-				);
-				if (!resource) {
-					throw createError(
-						ErrorCodes.BAD_REQUEST,
-						"CIMD provider has no RFC 8707 resource binding",
-					);
-				}
-				const verifier = generatePkceVerifier();
-				const state = await sealOutboundMcpOAuthState(
-					{
-						appId: input.appId,
-						organizationId: orgId,
-						tenantId: organization.descopeTenantId,
-						...(personal ? { userId } : {}),
-						grantedBy: userId,
-						expectedIssuer: pinned.pinnedIssuer,
-						issSupported: pinned.authorizationResponseIssSupported === true,
-						tokenUrl: provider.tokenUrl,
-						resource,
-						redirectUrl,
-						codeVerifier: verifier,
-						scopes: requestedScopes ?? [],
-					},
-					context.env.SECRETS_MASTER_KEY,
-				);
-				return {
-					redirectUrl: await buildCimdAuthorizationUrl({
-						authorizationUrl: provider.authorizationUrl,
-						clientId: TEDIX_OUTBOUND_MCP_OAUTH_CLIENT_ID,
-						redirectUri: TEDIX_OUTBOUND_MCP_OAUTH_REDIRECT_URI,
-						state,
-						codeVerifier: verifier,
-						scopes: requestedScopes ?? [],
-						additionalParams: provider.authorizationUrlParams,
-					}),
-					state,
-				};
+				return buildCimdConnectionSetup({
+					context,
+					provider,
+					appId: input.appId,
+					orgId,
+					userId,
+					personal,
+					redirectUrl,
+					requestedScopes,
+				});
 			}
 			// Adaptive Connect calls Descope on the user's behalf and therefore needs
 			// the original Descope session token. CIMD performs its own authorization
