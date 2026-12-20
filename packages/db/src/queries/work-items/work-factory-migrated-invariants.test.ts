@@ -1234,7 +1234,7 @@ describe("migrated Work factory raw-D1 invariants", () => {
 		const sqlite = migrated();
 		seedCore(sqlite);
 		sqlite.exec(
-			`UPDATE work_items SET required_authorities='["deploy"]', risk_level='high', admission_spec_revision='revision-2', updated_at='2026-08-20T00:00:00.000Z', version=2 WHERE id='work'`,
+			`UPDATE work_items SET disposition='accepted', required_authorities='["deploy"]', risk_level='high', admission_spec_revision='revision-2', updated_at='2026-08-20T00:00:00.000Z', version=2 WHERE id='work'`,
 		);
 		const db = createDbQueryClient(createD1Facade(sqlite));
 		const base = {
@@ -1276,7 +1276,10 @@ describe("migrated Work factory raw-D1 invariants", () => {
 				id: "malformed",
 				authorityKey: "risk.high",
 			}),
-		).rejects.toMatchObject({ code: "NOT_ELIGIBLE" });
+		).rejects.toMatchObject({
+			code: "NOT_ELIGIBLE",
+			message: expect.stringContaining("is not required"),
+		});
 	});
 
 	it("atomically couples work-item budget envelope CAS to admission-spec revision", async () => {
