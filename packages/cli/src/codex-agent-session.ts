@@ -16,8 +16,17 @@ import {
 	usageEvent,
 } from "./codex-agent-events";
 import {
+	completedTurn,
+	findListedTurn,
+	stallSubagents,
+	startTurnArgs,
+	threadStatusFromRead,
+	toolEventFromNotification,
+	turnInputArgs,
+	type CodexTurn,
+} from "./codex-agent-session-protocol";
+import {
 	CodexRequestRejected,
-	textInput,
 	type codexAppServer,
 	type CodexProviderRequest,
 } from "./codex-lane-thread";
@@ -33,12 +42,6 @@ export interface CodexSessionOptions {
 }
 
 type Server = ReturnType<typeof codexAppServer>;
-type CodexTurn = {
-	id: string;
-	status: string;
-	error?: unknown;
-	items: Array<Record<string, unknown>>;
-};
 
 export function codexSession(
 	server: Server,
@@ -80,13 +83,7 @@ export function codexSession(
 	};
 	const threadStatus = async (id: string) => {
 		const result = await server.call("thread/read", { threadId: id });
-		if (
-			isRecord(result) &&
-			isRecord(result.thread) &&
-			result.thread.id === id &&
-			isRecord(result.thread.status)
-		)
-			return result.thread.status;
+		return threadStatusFromRead(result, id);
 	};
 	const subagentIdle = async (id: string) =>
 		(await threadStatus(id))?.type === "idle";
@@ -116,13 +113,7 @@ export function codexSession(
 			limit: 20,
 			itemsView: "full",
 		});
-		const turns =
-			isRecord(page) && Array.isArray(page.data)
-				? (page.data as CodexTurn[])
-				: [];
-		return turns.find(
-			(turn) => isRecord(turn) && Array.isArray(turn.items) && match(turn),
-		);
+		return findListedTurn(page, match);
 	};
 	const begin = (turnId: string, marker: string) => {
 		if (active?.turnId === turnId) return;
@@ -199,12 +190,8 @@ export function codexSession(
 			options.onNotification?.(method, params);
 			events.push({ type: "activity", turnId });
 			const item = isRecord(params.item) ? params.item : undefined;
-			if (item && (method === "item/started" || method === "item/completed")) {
-				const event = toolEvent(
-					turnId,
-					item,
-					method === "item/completed" ? "closed" : "open",
-				);
+			if (item) {
+				const event = toolEventFromNotification(method, turnId, item);
 				if (event) {
 					events.push(event);
 					if (item.type === "collabAgentToolCall")
@@ -218,12 +205,7 @@ export function codexSession(
 				if (event) events.push(event);
 			}
 			if (method === "turn/completed" && turn)
-				finish({
-					id: turnId,
-					status: String(turn.status),
-					error: turn.error,
-					items: Array.isArray(turn.items) ? turn.items : [],
-				});
+				finish(completedTurn(turnId, turn));
 		},
 		(error) => {
 			const turnId = active?.turnId;
@@ -269,15 +251,10 @@ export function codexSession(
 			snapshot.pending = { marker };
 			let result: unknown;
 			try {
-				result = await server.call("turn/start", {
-					threadId,
-					clientUserMessageId: marker,
-					input: textInput(text),
-					...(outputSchema && { outputSchema }),
-					effort: settings.effort,
-					approvalPolicy: (settings.effectivePermission ?? settings.permission)!
-						.approval,
-				});
+				result = await server.call(
+					"turn/start",
+					startTurnArgs(threadId, { text, marker, outputSchema }, settings),
+				);
 			} catch (error) {
 				if (error instanceof CodexRequestRejected && !active?.turnId)
 					active = undefined;
@@ -289,18 +266,20 @@ export function codexSession(
 				throw new Error("Codex did not return the active turn ID");
 			if (!finished.has(turnId)) begin(turnId, marker);
 		},
-		async steer({ text, marker }) {
+		async steer(turn) {
 			const expectedTurnId = active?.turnId;
 			if (!expectedTurnId) return false;
+			const input = turnInputArgs(threadId, turn);
 			const result = await server.call("turn/steer", {
-				threadId,
+				...input,
 				expectedTurnId,
-				clientUserMessageId: marker,
-				input: textInput(text),
 			});
 			if (!isRecord(result) || result.turnId !== expectedTurnId)
 				throw new Error("Codex did not confirm steering the active turn");
-			snapshot.pending = { marker, turnId: expectedTurnId };
+			snapshot.pending = {
+				marker: input.clientUserMessageId,
+				turnId: expectedTurnId,
+			};
 			return true;
 		},
 		turnProcessId: () => server.child.pid,
@@ -308,25 +287,8 @@ export function codexSession(
 			const turnId = active?.turnId;
 			if (!turnId) return false;
 			const turn = await readTurn((candidate) => candidate.id === turnId);
-			if (
-				!turn ||
-				turn.status !== "inProgress" ||
-				!turn.items.every(
-					(item) =>
-						isRecord(item) &&
-						(["userMessage", "agentMessage", "reasoning", "plan"].includes(
-							String(item.type),
-						) ||
-							["completed", "failed", "declined", "interrupted"].includes(
-								String(item.status),
-							)),
-				)
-			)
-				return false;
-			const candidates = new Map<string, boolean>();
-			for (const item of turn.items)
-				if (item.type === "collabAgentToolCall")
-					for (const [id, open] of subagentsIn(item)) candidates.set(id, open);
+			const candidates = stallSubagents(turn);
+			if (!candidates) return false;
 			const parentStatus = await threadStatus(threadId);
 			if (
 				parentStatus?.type !== "active" ||
