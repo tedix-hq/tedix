@@ -1,74 +1,29 @@
+import {
+	calendarOwnerReadout,
+	claimDelivery,
+	completeDelivery,
+	deliveryRefusal,
+	type CalendarClaimResult,
+	type CalendarOwnerConfiguration,
+	type CalendarOwnerDelegation,
+	type CalendarOwnerDeliveryInput,
+	type CalendarOwnerReadout,
+	type CalendarRefusal,
+	type ConfigurationSummary,
+	type DelegationRow,
+	type DelegationSummary,
+	type DeliveryRow,
+} from "./calendar-owner-delivery";
 import type { WorkspaceStorage } from "./runtime";
 
-export interface CalendarOwnerConfiguration {
-	id: string;
-	ownerUserId: string;
-	revision: number;
-	mode: "preview" | "active";
-	configuration: string;
-	updatedAt: string;
-}
-
-/** Owner consent details only; never credentials or provider tokens. */
-export interface CalendarOwnerDelegation {
-	id: string;
-	ownerUserId: string;
-	tediId: string;
-	skillId: string;
-	resourceId: string;
-	operations: string[];
-	expiresAt: string;
-	revokedAt: string | null;
-}
-
-export interface CalendarOwnerDeliveryInput {
-	deliveryId: string;
-	configurationId: string;
-	delegationId: string;
-	ownerUserId: string;
-	operation: string;
-	dueAt: string;
-}
-
-export type CalendarClaimResult =
-	| { status: "claimed"; fence: number; replay: boolean }
-	| { status: "held" }
-	| { status: "delivered"; result: string | null }
-	| { status: "unknown" }
-	| { status: "refused"; reason: CalendarRefusal };
-
-export type CalendarRefusal =
-	| "delegation_missing"
-	| "delegation_revoked"
-	| "delegation_expired"
-	| "wrong_user"
-	| "operation_not_granted"
-	| "wrong_resource";
-
-interface DelegationRow extends Record<string, unknown> {
-	id: string;
-	owner_user_id: string;
-	tedi_id: string;
-	skill_id: string;
-	resource_id: string;
-	operations: string;
-	expires_at: string;
-	revoked_at: string | null;
-}
-
-interface DeliveryRow extends Record<string, unknown> {
-	delivery_id: string;
-	configuration_id: string;
-	delegation_id: string;
-	owner_user_id: string;
-	operation: string;
-	due_at: string;
-	state: "scheduled" | "claimed" | "delivered";
-	claim_id: string | null;
-	claim_until: number;
-	fence: number;
-	result: string | null;
-}
+export type {
+	CalendarClaimResult,
+	CalendarOwnerConfiguration,
+	CalendarOwnerDelegation,
+	CalendarOwnerDeliveryInput,
+	CalendarOwnerReadout,
+	CalendarRefusal,
+} from "./calendar-owner-delivery";
 
 /**
  * The workspace's own calendar coordinator configurations, the owner's
@@ -217,18 +172,7 @@ export class CalendarOwnerStore {
 			"SELECT * FROM calendar_owner_delegation WHERE id = ?",
 			delivery.delegation_id,
 		);
-		if (!row) return "delegation_missing";
-		if (
-			row.owner_user_id !== actorUserId ||
-			delivery.owner_user_id !== actorUserId
-		)
-			return "wrong_user";
-		if (row.revoked_at) return "delegation_revoked";
-		if (row.expires_at <= nowIso) return "delegation_expired";
-		const operations = JSON.parse(row.operations) as string[];
-		if (!operations.includes(delivery.operation))
-			return "operation_not_granted";
-		return null;
+		return deliveryRefusal(row, delivery, actorUserId, nowIso);
 	}
 
 	claim(
@@ -247,20 +191,17 @@ export class CalendarOwnerStore {
 			new Date(now).toISOString(),
 		);
 		if (reason) return { status: "refused", reason };
-		if (delivery.state === "claimed" && delivery.claim_until > now) {
-			if (delivery.claim_id === claimant.claimId)
-				return { status: "claimed", fence: delivery.fence, replay: true };
-			return { status: "held" };
+		const claim = claimDelivery(delivery, claimant.claimId, now);
+		if (claim.status === "claimed" && !claim.replay) {
+			this.storage.run(
+				"UPDATE calendar_owner_delivery SET state = 'claimed', claim_id = ?, claim_until = ?, fence = ? WHERE delivery_id = ?",
+				claimant.claimId,
+				now + leaseMs,
+				claim.fence,
+				deliveryId,
+			);
 		}
-		const fence = delivery.fence + 1;
-		this.storage.run(
-			"UPDATE calendar_owner_delivery SET state = 'claimed', claim_id = ?, claim_until = ?, fence = ? WHERE delivery_id = ?",
-			claimant.claimId,
-			now + leaseMs,
-			fence,
-			deliveryId,
-		);
-		return { status: "claimed", fence, replay: false };
+		return claim;
 	}
 
 	/**
@@ -272,19 +213,8 @@ export class CalendarOwnerStore {
 		claim: { claimId: string; fence: number },
 		result: string,
 	): "delivered" | "replayed" | "stale" | "unknown" {
-		const delivery = this.#delivery(deliveryId);
-		if (!delivery) return "unknown";
-		if (delivery.state === "delivered")
-			return delivery.claim_id === claim.claimId &&
-				delivery.fence === claim.fence
-				? "replayed"
-				: "stale";
-		if (
-			delivery.state !== "claimed" ||
-			delivery.claim_id !== claim.claimId ||
-			delivery.fence !== claim.fence
-		)
-			return "stale";
+		const status = completeDelivery(this.#delivery(deliveryId), claim);
+		if (status !== "delivered") return status;
 		this.storage.run(
 			"UPDATE calendar_owner_delivery SET state = 'delivered', result = ? WHERE delivery_id = ? AND state = 'claimed' AND fence = ?",
 			result,
@@ -333,55 +263,14 @@ export class CalendarOwnerStore {
 
 	/** Same configurations at the same revision and the same delegations with the same revocation as core. */
 	readout(
-		coreConfigurations: readonly Pick<
-			CalendarOwnerConfiguration,
-			"id" | "ownerUserId" | "revision" | "mode"
-		>[],
-		coreDelegations: readonly Pick<
-			CalendarOwnerDelegation,
-			"id" | "ownerUserId" | "revokedAt" | "expiresAt"
-		>[],
+		coreConfigurations: readonly ConfigurationSummary[],
+		coreDelegations: readonly DelegationSummary[],
 	): CalendarOwnerReadout {
-		const differences: string[] = [];
-		const own = new Map(this.configurations().map((c) => [c.id, c]));
-		for (const core of coreConfigurations) {
-			const mine = own.get(core.id);
-			if (
-				!mine ||
-				mine.revision !== core.revision ||
-				mine.mode !== core.mode ||
-				mine.ownerUserId !== core.ownerUserId
-			)
-				differences.push(`configuration:${core.id}`);
-			own.delete(core.id);
-		}
-		for (const id of own.keys()) differences.push(`configuration:${id}`);
-		const mineDelegations = new Map(this.delegations().map((d) => [d.id, d]));
-		for (const core of coreDelegations) {
-			const mine = mineDelegations.get(core.id);
-			if (
-				!mine ||
-				mine.ownerUserId !== core.ownerUserId ||
-				mine.revokedAt !== core.revokedAt ||
-				mine.expiresAt !== core.expiresAt
-			)
-				differences.push(`delegation:${core.id}`);
-			mineDelegations.delete(core.id);
-		}
-		for (const id of mineDelegations.keys())
-			differences.push(`delegation:${id}`);
-		return {
-			configurations: this.configurations().length,
-			delegations: this.delegations().length,
-			parity: differences.length === 0,
-			differences: differences.slice(0, 20),
-		};
+		return calendarOwnerReadout(
+			this.configurations(),
+			this.delegations(),
+			coreConfigurations,
+			coreDelegations,
+		);
 	}
-}
-
-export interface CalendarOwnerReadout {
-	configurations: number;
-	delegations: number;
-	parity: boolean;
-	differences: string[];
 }
