@@ -118,13 +118,30 @@ describe("Code Mode load billing", () => {
 		expect(execute).not.toHaveBeenCalled();
 	});
 
-	it("times out a wallet charge that never responds", async () => {
-		walletFetch.mockImplementationOnce(() => new Promise(() => {}));
+	it("retries a timed-out wallet charge with the same event before running", async () => {
+		walletFetch
+			.mockImplementationOnce(() => new Promise(() => {}))
+			.mockResolvedValueOnce(Response.json({ allowed: true, replayed: true }))
+			.mockResolvedValueOnce(Response.json({ ok: true }));
+		const execute = vi.fn().mockResolvedValue("run result");
+		await expect(executeMeteredCodeMode({ ...input, execute })).resolves.toBe(
+			"run result",
+		);
+		const [first, retry] = walletFetch.mock.calls;
+		expect(first?.[1].signal?.aborted).toBe(true);
+		expect(retry?.[0]).toBe("https://wallet.internal/wallet/charge");
+		expect(retry?.[1].body).toBe(first?.[1].body);
+	});
+
+	it("refuses when the retried wallet charge also fails", async () => {
+		walletFetch
+			.mockResolvedValueOnce(new Response(null, { status: 503 }))
+			.mockResolvedValueOnce(new Response(null, { status: 503 }));
 		const execute = vi.fn();
 		await expect(executeMeteredCodeMode({ ...input, execute })).rejects.toThrow(
 			"(billing_wallet_unavailable)",
 		);
-		expect(walletFetch.mock.calls[0]?.[1].signal?.aborted).toBe(true);
+		expect(walletFetch).toHaveBeenCalledTimes(2);
 		expect(execute).not.toHaveBeenCalled();
 	});
 

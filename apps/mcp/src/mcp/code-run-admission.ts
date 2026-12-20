@@ -22,6 +22,14 @@ export type CodeRunAdmission =
 
 const WALLET_TIMEOUT_MS = 3_000;
 /**
+ * From 18 to 20 Dec 2026 every billing_wallet_unavailable refusal was a charge
+ * that reached the wallet 1 to 3 s after the 3 s timeout and was then allowed
+ * in under 70 ms. A charge is idempotent by event, so a retry with the same
+ * event replays a charge the first request already recorded.
+ */
+const WALLET_CHARGE_RETRY_TIMEOUT_MS = 6_000;
+const WALLET_CHARGE_RETRY_DELAY_MS = 200;
+/**
  * Settling after a run took 1 to 3 s on 18 Dec 2026 with 1 to 5 ms of wallet
  * CPU, so the wait is outside the wallet's synchronous settle; in the
  * background it no longer holds the result and gets more time.
@@ -157,9 +165,21 @@ export async function executeMeteredCodeMode<T>(input: {
 			input.agentSessionId ?? input.caller?.externalAgentSessionId ?? null,
 	};
 	const unavailable = codeRunRefusalMessage("billing_wallet_unavailable");
-	const decision = await call("charge", charge).catch((cause: unknown) => {
-		throw new Error(unavailable, { cause });
-	});
+	const decision = await call("charge", charge).catch(
+		async (first: unknown) => {
+			console.warn("[code-run-admission] wallet charge retried", {
+				exception: first instanceof Error ? first.name : typeof first,
+			});
+			await new Promise((resolve) =>
+				setTimeout(resolve, WALLET_CHARGE_RETRY_DELAY_MS),
+			);
+			return call("charge", charge, WALLET_CHARGE_RETRY_TIMEOUT_MS).catch(
+				(cause: unknown) => {
+					throw new Error(unavailable, { cause });
+				},
+			);
+		},
+	);
 	if (!isRecord(decision) || typeof decision.allowed !== "boolean")
 		throw new Error(unavailable);
 	if (!decision.allowed)
