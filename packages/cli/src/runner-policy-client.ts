@@ -9,6 +9,7 @@ import { readWorkspaceCredentials } from "./credential-store";
 import { cliRead, type ReadJson } from "./hooks/cli-json-read";
 import { isMultiOrganizationMcpUrl } from "./oauth-scope-selection";
 import { parseServerResponse } from "./server-response";
+import { migrateHostedCredits } from "./scheduler-startup-credits";
 import type { RunnerDuty } from "./supervise-runner-records";
 
 export interface RunnerPolicyScope {
@@ -30,9 +31,11 @@ export function parseRunnerPolicyResult(
 	value: unknown,
 ): EffectiveRunnerPolicy | null {
 	const { current, inherited } = getRunnerPolicyResultSchema.parse(value);
-	return (
-		current ?? (inherited ? { revision: 0 as const, policy: inherited } : null)
-	);
+	const revision =
+		current ?? (inherited ? { revision: 0 as const, policy: inherited } : null);
+	if (revision)
+		revision.policy.routing = migrateHostedCredits(revision.policy.routing);
+	return revision;
 }
 
 const scopeKey = ({ workspace, organization }: RunnerPolicyScope) =>

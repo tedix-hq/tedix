@@ -65,7 +65,31 @@ const available = {
 	tedi: { available: false },
 };
 
-it("places inherited work and holds ambiguous startup credits in a saved policy", () => {
+it("can place inherited work with only one available subscription runner", () => {
+	const policy = parseRunnerPolicyResult({
+		current: null,
+		inherited: platformRunnerPolicy,
+	})!.policy.routing;
+	for (const executor of ["devin", "antigravity", "cursor"] as const) {
+		for (const labels of [
+			{},
+			{ size: "small" },
+			{ risk: "high" },
+			{ priority: "urgent" },
+		]) {
+			expect(
+				routeLocalWork(
+					{ executor: "any-local", ...labels },
+					{ ...policy, budgetFiles: {} },
+					{ [executor]: { available: true } },
+					{},
+				).executor,
+			).toBe(executor);
+		}
+	}
+});
+
+it("places inherited work and migrates a hosted balance only to a unique provider", () => {
 	const now = Date.parse("2026-12-19T00:00:00Z");
 	const expiresAt = "2027-01-01T00:00:00Z";
 	const model = "opencode/azure/gpt-6.2-sol";
@@ -128,9 +152,26 @@ it("places inherited work and holds ambiguous startup credits in a saved policy"
 			{},
 			now,
 		);
-	expect(() => selectHosted(legacy.policy.routing)).toThrow(
-		"replace the shared startup-credit entry",
+	expect(selectHosted(legacy.policy.routing).model).toBe(model);
+	expect(legacy.policy.routing.startupCredits).toEqual({
+		"t3/opencode/azure": { balanceUsd: 50, expiresAt },
+		"t3/opencode/*": { balanceUsd: 0, expiresAt },
+	});
+	const mixed = structuredClone(saved);
+	mixed.routing.rules[0]!.routes.push({
+		executor: "t3",
+		model: "opencode/amazon-bedrock/other",
+	});
+	const parsed = parseRunnerPolicyResult({
+		current: { ...legacy, policy: mixed },
+	})!;
+	expect(parsed.policy.routing.startupCredits).toEqual({
+		"t3/opencode/*": { balanceUsd: 50, expiresAt },
+	});
+	expect(() => selectHosted(parsed.policy.routing)).toThrow(
+		"no credit assigned",
 	);
+	expect(parseRunnerPolicyResult({ current: parsed })).toEqual(parsed);
 	expect(() =>
 		selectHosted({
 			...legacy.policy.routing,

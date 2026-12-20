@@ -403,12 +403,16 @@ export function evaluatePlacementCandidate(
 	}
 	const creditKey = startupCreditKey(route.executor, model);
 	const credit = creditKey ? policy.startupCredits?.[creditKey] : undefined;
-	const legacyCreditKey = providerId?.includes("/")
-		? `${route.executor}/${providerId.split("/", 1)[0]}`
+	const guard = providerId?.includes("/")
+		? `${route.executor}/${providerId.split("/", 1)[0]}/*`
 		: undefined;
-	if (!credit && legacyCreditKey && policy.startupCredits?.[legacyCreditKey]) {
+	if (
+		guard &&
+		policy.startupCredits?.[guard] &&
+		(!credit || creditKey === guard)
+	) {
 		return {
-			reason: `${legacyCreditKey}: replace the shared startup-credit entry with provider-specific entries such as ${creditKey}`,
+			reason: `${guard}: no credit assigned to ${creditKey}; confirm its balance before using this provider`,
 			capacityPaused: true,
 		};
 	}

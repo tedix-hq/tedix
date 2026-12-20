@@ -8,6 +8,7 @@ import {
 	defaultRoutingPolicy,
 } from "./lane-routing-defaults";
 import { agentTraits } from "./agent-traits";
+import { migrateHostedCredits } from "./scheduler-startup-credits";
 import { credentialExpired } from "./agent-failure";
 import type {
 	BuiltInLocalExecutorSchema,
@@ -56,7 +57,7 @@ export function executorName(id: string, policy?: RoutingPolicy): string {
 }
 
 export function parseRoutingPolicy(raw: string): RoutingPolicy {
-	return routingPolicySchema.parse(JSON.parse(raw));
+	return migrateHostedCredits(routingPolicySchema.parse(JSON.parse(raw)));
 }
 export function loadRoutingPolicy(path: string): {
 	raw: string;

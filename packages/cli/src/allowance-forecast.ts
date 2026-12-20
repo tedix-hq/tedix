@@ -68,6 +68,7 @@ export function forecastWindows(
 	attemptSamples: readonly AttemptQuotaSample[] = [],
 ): AllowanceWindowForecast[] {
 	const { reserve, minimumReserve } = paceReserve(policy, id, budget, now);
+	if (policy.paceReservePercent?.[id] === 0) return [];
 	const floor = Math.max(nearLimitFor(policy, id, executor), minimumReserve);
 	const taperHours = policy.paceTaperHours ?? 30;
 	const previous = budget.previousUsage;
@@ -147,7 +148,7 @@ export function forecastWindows(
 						0,
 						1 - hoursLeft / ((reading.durationMinutes ?? WEEK_HOURS * 60) / 60),
 					) +
-				10;
+				(policy.paceLeadPercent ?? 10);
 			const state: SubscriptionAllowanceState =
 				usable <= 0
 					? "exhausted"

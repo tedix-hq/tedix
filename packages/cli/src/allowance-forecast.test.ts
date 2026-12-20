@@ -22,7 +22,7 @@ const now = Date.parse("2026-12-17T00:00:00Z");
 const policy = {
 	signalMaxAgeMs: 300_000,
 	nearLimitPercentByExecutor: { claudeAgent: 3 },
-	paceReservePercent: { claudeAgent: 0 },
+	paceReservePercent: { claudeAgent: 3 },
 };
 
 /** A plan reading now, `days` before reset, with a reading `hoursAgo` earlier for the recent burn. */
@@ -78,6 +78,43 @@ it("uses separate startup-credit keys for Azure and Bedrock on the same host", (
 });
 
 describe("subscription allowance forecast", () => {
+	it("leaves explicitly unpaced plans out of the forecast", () => {
+		const off = { ...policy, paceReservePercent: { claudeAgent: 0 } };
+		expect(
+			routeAllowance(
+				off,
+				"claudeAgent",
+				reading(75, 4),
+				now,
+				"t3",
+				undefined,
+				undefined,
+				undefined,
+			),
+		).toBeUndefined();
+	});
+	it("keeps the inherited reserve when an owner asks for less, and respects a tenant opt-out", () => {
+		const base = {
+			...defaultRoutingPolicy,
+			paceReservePercentByOwner: { user: { codex: 5 } },
+		};
+		expect(routingPolicyForOwner(base, "user").paceReservePercent?.codex).toBe(
+			15,
+		);
+		expect(
+			routingPolicyForOwner(
+				{ ...base, paceReservePercent: { codex: 0 } },
+				"user",
+			).paceReservePercent?.codex,
+		).toBe(5);
+		expect(
+			routingPolicyForOwner(
+				{ ...base, paceReservePercent: { codex: 0 } },
+				"other",
+			).paceReservePercent?.codex,
+		).toBe(0);
+	});
+
 	it("keeps a configured reserve at reset even when recent interactive use is low", () => {
 		const tenantPolicy = {
 			...defaultRoutingPolicy,

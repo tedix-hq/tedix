@@ -1224,12 +1224,18 @@ routing profile's default available as a fallback. Checks use results from
 other checks. In Tedix OS, **Settings → Routing** lets owners set the default
 and switch routes off. Routing history shows the reason alongside the chosen route.
 
+Organizations without a saved policy inherit the platform's list of
+subscription and hosted routes. Runners still need local enrollment,
+provider access and the capabilities the task requires. A saved policy
+keeps its own route list. Upgrade the API before updating runners.
+
 Local runners ask Clef with allowance pacing. The runner forecasts each
 Claude and ChatGPT window to its reset from the plan's own readings, which
 include interactive use as well as runner Attempts. It spreads the allowance
 left above the reserve over the days left, so a quiet day leaves a larger
 share for the next one. Set `paceReservePercent` to keep a minimum share
-available for interactive use. Use `paceReservePercentByOwner` to raise that
+available for interactive use. Zero switches off weekly pacing for that
+provider; the near-limit check still applies. Use `paceReservePercentByOwner` to raise that
 minimum for Work assigned to a particular person as accountable owner.
 Allowance above the minimum can be released in the last `paceTaperHours`
 (30 by default). A window admits another run only while the
@@ -1248,10 +1254,12 @@ order:
    more room left today wins.
 3. Azure or Bedrock credits whose reported balance covers the run's expected
    cost: an available provider credit pool, or `startupCredits` after
-   today's spend. Replace a shared `t3/opencode` entry with separate entries
-   for the providers that have credits, such as `t3/opencode/azure` or
-   `t3/opencode/amazon-bedrock`. Until you remove the shared entry, routes
-   without their own entry wait.
+   today's spend. When loading a shared `t3/opencode` balance, runners move
+   it to the sole configured provider if unambiguous. Otherwise they keep
+   it unassigned under `t3/opencode/*`. This entry holds providers without
+   an explicit balance, including newly discovered ones. To resolve it, save
+   the actual balances under `t3/opencode/azure` or `t3/opencode/amazon-bedrock`
+   and remove the shared entry. Never copy one balance to both providers.
    Clef prefers pools projected to last until expiry over pools projected
    to run out early. Among these, the lowest
    expected cost per landed Work wins; routes within 20% of that cost compete

@@ -172,6 +172,12 @@ export type OrganizationRunnerPolicy = z.infer<
 	typeof organizationRunnerPolicySchema
 >;
 
+const subscriptionRoutes = [
+	{ executor: "devin" },
+	{ executor: "antigravity" },
+	{ executor: "cursor", permission: { mode: "default" } },
+] satisfies OrganizationRunnerPolicy["routing"]["rules"][number]["routes"];
+
 const frontierRoutes: OrganizationRunnerPolicy["routing"]["rules"][number]["routes"] =
 	[
 		{
@@ -186,6 +192,7 @@ const frontierRoutes: OrganizationRunnerPolicy["routing"]["rules"][number]["rout
 		},
 		{ executor: "codex", model: "gpt-6.1-sol", effort: "high" },
 		{ executor: "claude-code", effort: "high" },
+		...subscriptionRoutes,
 	];
 
 const claudeFamilies = {
@@ -398,6 +405,7 @@ export const platformRunnerPolicy: OrganizationRunnerPolicy = {
 					},
 					{ executor: "codex", model: "gpt-6.1-sol", effort: "low" },
 					{ executor: "claude-code", model: "haiku", effort: "low" },
+					...subscriptionRoutes,
 				],
 			},
 			{
@@ -418,6 +426,7 @@ export const platformRunnerPolicy: OrganizationRunnerPolicy = {
 					},
 					{ executor: "codex", model: "gpt-6.1-sol" },
 					{ executor: "claude-code" },
+					...subscriptionRoutes,
 				],
 			},
 		],

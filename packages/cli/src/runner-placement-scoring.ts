@@ -3,7 +3,6 @@ import {
 	type RunnerModelChoice,
 } from "@tedix/api-contract/schemas/runner-routing";
 import type { ChooseWorkToolResult } from "@tedix/api-contract/schemas/work-tool-choice";
-import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { taskDifficulty } from "@tedix/api-contract/utils/runner-task-difficulty";
 import { agentTraits } from "./agent-traits";
 import type { DispatchItem } from "./lane-dispatch-projection";
@@ -266,25 +265,4 @@ export async function comparePlacementOffers(
 	};
 	const summary = `All routes offer ${shadow.choices} choices (rules: ${shadow.liveChoices}); Clef would pick ${selected ? `${selected.executor}${selected.model ? ` on ${selected.model}` : ""}` : "nothing"} (${agrees ? "same as" : "differs from"} the live pick)`;
 	return { hostedChoices, shadow, summary };
-}
-
-/** Drop allowance forecasts for an API that does not accept them. */
-export function withoutAllowance<
-	T extends { load?: { providerCapacity?: unknown } },
->(tools: readonly T[]) {
-	return tools.map((tool) =>
-		Array.isArray(tool.load?.providerCapacity)
-			? {
-					...tool,
-					load: {
-						...tool.load,
-						providerCapacity: tool.load.providerCapacity.map((entry) => {
-							if (!isRecord(entry)) return entry;
-							const { allowance: _allowance, ...rest } = entry;
-							return rest;
-						}),
-					},
-				}
-			: tool,
-	);
 }

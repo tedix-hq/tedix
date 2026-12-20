@@ -101,6 +101,16 @@ with `"model": "typesafe/jev"`. The task note and Attempt identify the decider.
 
 ### Startup credits
 
+To migrate an existing organization from a shared `t3/opencode` balance,
+upgrade the API and runners first. From the repository root, pipe the JSON
+from `tedix -w connect --organization org_example work runner-policy-get --json`
+into `bun packages/cli/scripts/migrate-routing-credits.ts`. The script prints
+a proposed revision only when migration is needed. Review it privately and
+save it to the same organization with `work runner-policy-set --input @file`.
+The revision check prevents overwriting concurrent edits. Keep the previous
+revision for rollback. A `t3/opencode/*` entry holds unassigned providers;
+confirm their individual balances before removing it.
+
 Set `startupCredits` in the runner routing policy for routes funded by
 expiring credits. Use the executor and provider instance as the key, for
 example:

@@ -55,7 +55,6 @@ import {
 	buildPlacementOffer,
 	comparePlacementOffers,
 	selectPlacementCandidate,
-	withoutAllowance,
 } from "./runner-placement-scoring";
 const REFUSED_MOVE = /\bNOT_READY\b|not startable|\bCONFLICT\b/i;
 
@@ -104,9 +103,6 @@ export class RunnerToolChoice {
 
 	/** Work revisions already told that every tool for them is unavailable. */
 	private limitNotes?: Set<string>;
-
-	/** Until then the API predates allowance pacing, so ask with configured order. */
-	private legacyChooseToolUntil = 0;
 
 	canChooseSettings(item: DispatchItem, policy: RoutingPolicy) {
 		return (
@@ -332,8 +328,8 @@ export class RunnerToolChoice {
 			return null;
 		}
 		const ask = async ({ tools = live.tools, shadow = false } = {}) => {
-			const request = (legacy: boolean) =>
-				this.host.call<ChooseWorkToolResult>([
+			try {
+				return await this.host.call<ChooseWorkToolResult>([
 					"work",
 					"choose-tool",
 					"--input",
@@ -347,24 +343,12 @@ export class RunnerToolChoice {
 						riskLevel: labels.risk,
 						priority: item.priority,
 						size: labels.size,
-						...(legacy
-							? { preferConfiguredOrder: true }
-							: { allowancePacing: true }),
+						allowancePacing: true,
 						tags: labels.tags.slice(0, 20),
-						tools: legacy ? withoutAllowance(tools) : tools,
+						tools,
 						...(shadow ? { shadow: true } : {}),
 					}),
 				]);
-			try {
-				if (Date.now() >= this.legacyChooseToolUntil)
-					try {
-						return await request(false);
-					} catch (error) {
-						// An API from before allowance pacing rejects its fields.
-						if (!/unrecognized|allowance/i.test(String(error))) throw error;
-						this.legacyChooseToolUntil = Date.now() + 60 * 60_000;
-					}
-				return await request(true);
 			} catch (error) {
 				this.host.log(
 					"tool-choice",

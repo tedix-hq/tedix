@@ -25,7 +25,9 @@ export function routingPolicyForOwner(
 	if (!ownerId || !owners || !Object.hasOwn(owners, ownerId)) return policy;
 	const reserves = { ...policy.paceReservePercent };
 	for (const [provider, reserve] of Object.entries(owners[ownerId]!)) {
-		if (reserve > (reserves[provider] ?? 0)) reserves[provider] = reserve;
+		const baseline =
+			reserves[provider] ?? defaultPaceReservePercent[provider] ?? 0;
+		if (reserve > 0) reserves[provider] = Math.max(reserve, baseline);
 	}
 	return { ...policy, paceReservePercent: reserves };
 }
