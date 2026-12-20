@@ -136,45 +136,42 @@ export async function lexicalRecall(
 			densePool = POSTGRES_RECALL_CANDIDATES,
 		): Promise<RecallCandidate[]> => {
 			const match = tsTerms(terms);
-			// The full vector @@ match decomposes into a content match or an
-			// entity-name match, so candidates come from two bounded arms instead of
-			// ranking every organization fact: the GIN content index, and entity
-			// names resolved entity-first through idx_memory_entities_recall_name_gin.
-			// The outer query checks full eligibility and ranks the combined hits.
+			// Limit the tenant's (organization_id, id) index walk before
+			// parsing names. A limit on matches alone still lets a global GIN
+			// bitmap or a tenant scan grow with the corpus. Inactive rows count
+			// toward the read limit but contribute no vector. Partial names
+			// outside the pool can be missed; the graph arm seeks exact names
+			// independently of this pool.
 			const entity = coreTable(db, d1MemoryEntities);
 			const organizationId = scope.organizationId;
-			const nameVector = sql`to_tsvector('simple', ${entity.displayName})`;
-			// Keep the indexed predicate on the base table. Materializing the
-			// match separately lets Postgres plan it without a LIMIT, and the
-			// consumer stops fetching names before ts_rank runs on the pool.
-			const matchingEntities = db
+			const entityPool = db
 				.select({
-					entityId: sql<string>`${entity.id}`.as("matching_entity_id"),
-					vector: nameVector.as("matching_entity_vector"),
-					name: sql<string>`${entity.displayName}`.as("matching_entity_name"),
+					entityId: sql<string>`${entity.id}`.as("pool_entity_id"),
+					name: sql<string>`${entity.displayName}`.as("pool_entity_name"),
+					vector: sql`CASE WHEN ${entity.status} = 'active'
+						THEN to_tsvector('simple', ${entity.displayName}) END`.as(
+						"name_vector",
+					),
 				})
 				.from(entity)
-				.where(
-					and(
-						eq(entity.organizationId, organizationId),
-						sql`${entity.status} = 'active'`,
-						sql`${nameVector} @@ ${match}`,
-					),
-				);
-			const entityRank = sql<number>`ts_rank(entity_pool.name_vector, ${match})`;
+				.where(eq(entity.organizationId, organizationId))
+				.orderBy(entity.id)
+				.limit(POSTGRES_RECALL_POOL)
+				.as("entity_pool");
+			const entityRank = sql<number>`ts_rank(${entityPool.vector}, ${match})`;
 			const rankedEntities = db.$with("ranked_entities").as(
 				db
 					.select({
-						entityId: sql<string>`entity_pool.id`.as("ranked_entity_id"),
+						entityId: sql<string>`${entityPool.entityId}`.as(
+							"ranked_entity_id",
+						),
 						rank: entityRank.as("ranked_entity_rank"),
-						name: sql<string>`entity_pool.name`.as("ranked_entity_name"),
+						name: sql<string>`${entityPool.name}`.as("ranked_entity_name"),
 					})
-					.from(
-						sql`(WITH matching_entities AS MATERIALIZED (${matchingEntities})
-							SELECT matching_entity_id, matching_entity_vector, matching_entity_name FROM matching_entities
-							LIMIT ${POSTGRES_RECALL_CANDIDATES}
-						) AS entity_pool(id, name_vector, name)`,
-					),
+					.from(entityPool)
+					.where(sql`${entityPool.vector} @@ ${match}`)
+					.orderBy(entityPool.entityId)
+					.limit(POSTGRES_RECALL_CANDIDATES),
 			);
 			// Walk names best first so the LIMIT stops after the first few. Over
 			// the unordered CTE, Postgres read the resolutions of all 128 names
