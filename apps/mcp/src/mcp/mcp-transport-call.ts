@@ -1,10 +1,7 @@
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { type ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import {
-	MCP_RESULT_TYPE_INPUT_REQUIRED,
-	readInputRequiredResult,
-} from "@tedix/mcp-shared/protocol";
+import { readInputRequiredResult } from "@tedix/mcp-shared/protocol";
 import { stripMemberOnlyInjectFields } from "@tedix/mcp-shared/auth/caller-trust";
 import { matchesTenantPolicyCredential } from "./tenant-policy-credential";
 import { recordUpstreamOutcome } from "./upstream-health-recorder";
@@ -14,14 +11,14 @@ import type { fetchConnectionToken } from "./handler-connection-credentials";
 import { readUpstreamCreateTaskResult } from "./upstream-task-ids";
 import { linkUpstreamTask } from "./upstream-task-links";
 import type { ToolExecutionContext, RpcToolResult } from "./handler-types";
-import {
-	TEDIX_KERNEL_RUN_META_KEY,
-	TEDIX_WORK_ITEM_META_KEY,
-	TEDIX_TRACE_BUNDLE_META_KEY,
-	metaString,
-} from "./handler-request-context";
 import type { McpTransportConnection } from "./mcp-transport-connect";
 import { namespaceAggregateTediTaskLinkage } from "./mcp-transport-tedi-tasks";
+import {
+	buildUpstreamCallMeta,
+	isLegacySseEndpoint,
+	mapUpstreamCallError,
+	mapUpstreamInputRequired,
+} from "./mcp-transport-upstream";
 
 /** The upstream CallToolResult fields the MCP transport reads. */
 export type UpstreamCallToolResult = {
@@ -186,15 +183,7 @@ export async function callMcpTransport(
 		};
 	}
 
-	// Detect legacy SSE transport (URL path ends with /sse)
-	const isLegacySse = (() => {
-		try {
-			return new URL(mcpServerUrl).pathname.endsWith("/sse");
-		} catch {
-			return false;
-		}
-	})();
-	if (isLegacySse) {
+	if (isLegacySseEndpoint(mcpServerUrl)) {
 		return {
 			data: {
 				error:
@@ -305,22 +294,10 @@ export async function callMcpTransport(
 		args: params,
 		toolInputSchema: ctx.toolInputSchema,
 		readOnly: ctx.readOnlyHint === true,
-		modernMeta: {
-			...(outboundTraceparent ? outboundTrace : {}),
-			...(managedTediHost
-				? Object.fromEntries(
-						[
-							TEDIX_KERNEL_RUN_META_KEY,
-							TEDIX_WORK_ITEM_META_KEY,
-							TEDIX_TRACE_BUNDLE_META_KEY,
-						].flatMap((key) => {
-							const value = metaString(ctx.requestMeta, key);
-							return value ? [[key, value.slice(0, 512)]] : [];
-						}),
-					)
-				: {}),
-		},
-		legacyMeta: outboundTraceparent ? outboundTrace : undefined,
+		...buildUpstreamCallMeta(
+			outboundTraceparent ? outboundTrace : undefined,
+			managedTediHost ? ctx.requestMeta : undefined,
+		),
 		// TEDI_SERVICE is a first-party binding to the one certified tedi
 		// runtime, whose MCP edge is always deployed with the current modern
 		// protocol. Docs is likewise a first-party modern-only MCP service:
@@ -342,27 +319,7 @@ export async function callMcpTransport(
 		});
 	if (!upstream.ok) {
 		ctx.signal?.throwIfAborted();
-		return {
-			data: {
-				error: upstream.error,
-				...(upstream.providerStatus !== undefined
-					? { providerStatus: upstream.providerStatus }
-					: {}),
-				...(upstream.providerCode
-					? { providerCode: upstream.providerCode }
-					: {}),
-				...(upstream.providerReason
-					? { providerReason: upstream.providerReason }
-					: {}),
-				...(upstream.providerStage
-					? { providerStage: upstream.providerStage }
-					: {}),
-				...(upstream.retrySafe !== undefined
-					? { retrySafe: upstream.retrySafe }
-					: {}),
-			},
-			status: upstream.status,
-		};
+		return mapUpstreamCallError(upstream);
 	}
 	const upstreamProtocol = upstream.era;
 	const rpcResult = { result: upstream.result as UpstreamCallToolResult };
@@ -379,24 +336,8 @@ export async function callMcpTransport(
 					: "mcp_result",
 		);
 
-	// An input_required result the edge could not fulfil agent-in-the-loop
-	// (e.g. a sampling request that needs a model, or a booleans-only
-	// confirm the filler fails closed on) surfaces as 428 so a capable
-	// caller can still resolve it. Nothing executed upstream.
 	if (inputRequired) {
-		return {
-			data: {
-				error: `Upstream tool "${mcpToolName}" requires caller-provided input before it will execute (resultType "input_required"); the call was NOT executed. Retry echoing inputResponses + requestState to resolve it.`,
-				resultType: MCP_RESULT_TYPE_INPUT_REQUIRED,
-				...(inputRequired.inputRequests
-					? { inputRequests: inputRequired.inputRequests }
-					: {}),
-				...(inputRequired.requestState
-					? { requestState: inputRequired.requestState }
-					: {}),
-			},
-			status: 428,
-		};
+		return mapUpstreamInputRequired(mcpToolName, inputRequired);
 	}
 	// Upstream MCP Tasks (2026-07-28): a task-capable upstream may answer
 	// tools/call with CreateTaskResult. The caller gets a gateway-owned
