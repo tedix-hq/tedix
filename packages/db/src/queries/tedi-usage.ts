@@ -1,23 +1,22 @@
 import { coreTable } from "../core-store/client";
-import { getColumns } from "drizzle-orm";
+import {
+	and,
+	desc,
+	eq,
+	getColumns,
+	gte,
+	inArray,
+	isNull,
+	lt,
+	lte,
+	sql,
+} from "drizzle-orm";
 import {
 	normalizeEffectiveCallCost,
 	effectiveCallCostsRelation,
 	providerCostEvidenceProjection,
 	sourceRetiredProjection,
 } from "./billing/effective-call-costs";
-import {
-	and,
-	desc,
-	eq,
-	gte,
-	inArray,
-	isNull,
-	lt,
-	lte,
-	or,
-	sql,
-} from "drizzle-orm";
 import type { DbClient } from "../client";
 import { createDbQueryClient, type DbQueryClient } from "../query-client";
 import {
@@ -26,6 +25,18 @@ import {
 	tediCallCosts as schemaTediCallCosts,
 } from "../schema/tedi-usage";
 import { chunkForBoundParams } from "../utils/batch";
+
+import {
+	buildDeleteProviderKeyCallCostEstimateStatement,
+	buildSettleGatewayReportedReceiptCostStatement,
+	buildSettleVoiceCallCostEstimateStatement,
+	buildUpdateProviderKeyCallCostEstimateStatement,
+	type GatewayReportedReceiptCost as ReceiptCost,
+	PROVIDER_KEY_USAGE_ESTIMATE as providerKeyUsageEstimate,
+	type ProviderKeyCallCostActual,
+	type ProviderKeyCallCostIdentity,
+	type VoiceCallCostEstimateParams,
+} from "./tedi-usage-cost-settlement";
 
 // Keep each insert below D1's 100-parameter limit, including provenance columns.
 const D1_USAGE_WRITE_CHUNK_SIZE = 2;
@@ -61,17 +72,12 @@ export async function insertCallCosts(
 	return rows;
 }
 
-export interface GatewayReportedReceiptCost {
-	gatewayLogId: string;
-	costUsd: number;
-	success: boolean;
-}
+export type GatewayReportedReceiptCost = ReceiptCost;
 
 /**
  * Price call-time receipts from the Gateway log they were keyed by. A receipt
  * row owns attribution the Gateway log cannot carry; ingestion then finds its
- * log id taken and fills in the reported charge here, once. Only unpriced rows
- * of the given source on the given gateway change.
+ * log id taken and fills in the reported charge here, once.
  */
 export async function settleGatewayReportedReceiptCosts(
 	db: DbClient,
@@ -81,103 +87,41 @@ export async function settleGatewayReportedReceiptCosts(
 		receipts: GatewayReportedReceiptCost[];
 	},
 ): Promise<void> {
-	const tediCallCosts = coreTable(db, schemaTediCallCosts);
-	const statements = params.receipts.map((receipt) =>
-		db
-			.update(tediCallCosts)
-			.set({
-				estimatedCostUsd: receipt.costUsd,
-				rawReportedCostUsd: receipt.costUsd,
-				costBasis: "gateway_reported",
-				costReason: null,
-				success: receipt.success,
-				dataQuality: receipt.success ? "ok" : "quarantined_failed",
-			})
-			.where(
-				and(
-					eq(tediCallCosts.gatewayId, params.gatewayId),
-					eq(tediCallCosts.gatewayLogId, receipt.gatewayLogId),
-					or(
-						eq(tediCallCosts.source, params.source),
-						eq(tediCallCosts.costReason, "awaiting_gateway_cost"),
-					),
-					eq(tediCallCosts.costBasis, "unknown"),
-				),
-			),
+	const [first, ...rest] = params.receipts.map((receipt) =>
+		buildSettleGatewayReportedReceiptCostStatement(
+			db,
+			params.gatewayId,
+			params.source,
+			receipt,
+		),
 	);
-	const [first, ...rest] = statements;
 	if (!first) return;
 	await db.batch([first, ...rest]);
 }
 
 export async function settleVoiceCallCostEstimate(
 	db: DbClient,
-	params: {
-		gatewayLogId: string;
-		organizationId: string | null;
-		estimatedCostUsd: number;
-		rateVersionId: string;
-	},
+	params: VoiceCallCostEstimateParams,
 ): Promise<void> {
-	const tediCallCosts = coreTable(db, schemaTediCallCosts);
-	await db
-		.update(tediCallCosts)
-		.set({
-			estimatedCostUsd: params.estimatedCostUsd,
-			rateVersionId: params.rateVersionId,
-			costBasis: "governed_estimate",
-			costReason: null,
-			dataQuality: "ok",
-		})
-		.where(
-			and(
-				eq(tediCallCosts.gatewayLogId, params.gatewayLogId),
-				params.organizationId
-					? eq(tediCallCosts.orgId, params.organizationId)
-					: undefined,
-				eq(tediCallCosts.costBasis, "unknown"),
-			),
-		);
+	await buildSettleVoiceCallCostEstimateStatement(db, params);
 }
 
-export const PROVIDER_KEY_USAGE_ESTIMATE =
-	"provider_usage_estimated_before_dispatch";
+export const PROVIDER_KEY_USAGE_ESTIMATE = providerKeyUsageEstimate;
 
 /** Reconcile a provisional own-key receipt, or remove it when dispatch was cancelled. */
 export async function reconcileProviderKeyCallCostEstimate(
 	db: DbQueryClient,
-	params: {
-		organizationId: string;
-		executionId: string;
-		actual?: Pick<
-			NewTediCallCost,
-			| "inputTokens"
-			| "outputTokens"
-			| "totalTokens"
-			| "cacheReadTokens"
-			| "cacheWriteTokens"
-			| "estimatedCostUsd"
-			| "rateVersionId"
-			| "callDurationMs"
-		>;
-	},
+	params: ProviderKeyCallCostIdentity & { actual?: ProviderKeyCallCostActual },
 ): Promise<TediCallCost[]> {
-	const cost = coreTable(db, schemaTediCallCosts);
-	const where = and(
-		eq(cost.orgId, params.organizationId),
-		eq(cost.executionId, params.executionId),
-		eq(cost.gatewayLogId, `provider-key:${params.executionId}`),
-		eq(cost.costReason, PROVIDER_KEY_USAGE_ESTIMATE),
-	);
 	if (!params.actual) {
-		await db.delete(cost).where(where);
+		await buildDeleteProviderKeyCallCostEstimateStatement(db, params);
 		return [];
 	}
-	return db
-		.update(cost)
-		.set({ ...params.actual, costReason: null })
-		.where(where)
-		.returning();
+	return buildUpdateProviderKeyCallCostEstimateStatement(
+		db,
+		params,
+		params.actual,
+	);
 }
 
 /**
