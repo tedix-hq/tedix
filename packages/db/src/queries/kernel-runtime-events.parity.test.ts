@@ -43,6 +43,11 @@ it("seeks D1 assistant replies by timestamp without parsing row payloads", async
 				expressionIndexes: true,
 			}).join("\n"),
 		);
+		const tableRootPage = sqlite
+			.prepare(
+				"SELECT rootpage FROM sqlite_schema WHERE name = 'kernel_runtime_events'",
+			)
+			.get()?.rootpage;
 		const plan: string[] = [];
 		const functions: string[] = [];
 		const db = createDbClient(
@@ -53,7 +58,20 @@ it("seeks D1 assistant replies by timestamp without parsing row payloads", async
 						.prepare(`EXPLAIN QUERY PLAN ${query}`)
 						.all(...bindings);
 					plan.push(...rows.map((row) => String(row.detail)));
-					for (const op of sqlite.prepare(`EXPLAIN ${query}`).all(...bindings))
+					const ops = sqlite.prepare(`EXPLAIN ${query}`).all(...bindings);
+					const tableCursors = new Set(
+						ops
+							.filter(
+								(op) => op.opcode === "OpenRead" && op.p2 === tableRootPage,
+							)
+							.map((op) => op.p1),
+					);
+					expect(
+						ops.filter(
+							(op) => op.opcode === "Column" && tableCursors.has(op.p1),
+						),
+					).toEqual([]);
+					for (const op of ops)
 						if (op.opcode === "Function" || op.opcode === "PureFunc")
 							functions.push(String(op.p4));
 				},
@@ -66,9 +84,11 @@ it("seeks D1 assistant replies by timestamp without parsing row payloads", async
 			messageId: "answer",
 			notBefore: "2026-01-01",
 		});
+		// SQLite 3.53 omits COVERING even though the bytecode reads only index
+		// columns. The top-one sort preserves text ordering for legacy timestamps.
 		expect(plan).toContainEqual(
 			expect.stringMatching(
-				/^SEARCH kernel_runtime_events USING COVERING INDEX idx_kernel_runtime_events_assistant_reply_time \(organization_id=\? AND run_id=\? AND conversation_id=\? AND message_id=\? AND <expr>>\?\)$/,
+				/^SEARCH kernel_runtime_events USING (?:COVERING )?INDEX idx_kernel_runtime_events_assistant_reply_time \(organization_id=\? AND run_id=\? AND conversation_id=\? AND message_id=\? AND <expr>>\?\)$/,
 			),
 		);
 		expect(functions).toEqual(["julianday(-1)"]);
