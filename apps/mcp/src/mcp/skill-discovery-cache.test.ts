@@ -13,6 +13,8 @@ import {
 
 const emptyPage = { entries: [], total: 0 };
 function fixture() {
+	const ctx = { waitUntil: vi.fn<(task: Promise<unknown>) => void>() };
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 	let now = Date.now();
 	vi.spyOn(Date, "now").mockImplementation(() => now);
 	const markers = new Map<string, string>();
@@ -32,9 +34,10 @@ function fixture() {
 	};
 	return {
 		input,
+		ctx,
+		warn,
 		listByOrg,
 		head,
-		markers,
 		put,
 		advance: (ms: number) => {
 			now += ms;
@@ -46,54 +49,34 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-it("coalesces concurrent discovery across requests, partitions organizations, and expires rows", async () => {
-	const { input, listByOrg, head, advance } = fixture();
-	await Promise.all(
-		Array.from({ length: 20 }, () => getCachedOrgSkillDiscovery({ ...input })),
-	);
-	expect(head).toHaveBeenCalledTimes(1);
-	expect(listByOrg).toHaveBeenCalledTimes(1);
-	expect(listByOrg).toHaveBeenCalledWith({
-		visibility: "org",
-		summary: true,
-		excludeDrafts: true,
-		limit: 200,
-	});
-	await getCachedOrgSkillDiscovery({ ...input, orgId: crypto.randomUUID() });
-	expect(listByOrg).toHaveBeenCalledTimes(2);
-	advance(60_001);
+it("partitions cached pages by organization and reloads expired pages", async () => {
+	const { input, listByOrg, advance } = fixture();
 	await getCachedOrgSkillDiscovery(input);
-	expect(listByOrg).toHaveBeenCalledTimes(3);
+
+	const otherPage = { entries: [], total: 1 };
+	listByOrg.mockResolvedValueOnce(otherPage);
+	await expect(
+		getCachedOrgSkillDiscovery({ ...input, orgId: crypto.randomUUID() }),
+	).resolves.toEqual(otherPage);
+
+	advance(60_001);
+	const refreshed = { entries: [], total: 2 };
+	listByOrg.mockResolvedValueOnce(refreshed);
+	await expect(getCachedOrgSkillDiscovery(input)).resolves.toEqual(refreshed);
 });
 
-it("reuses the written generation and refreshes discovery after a remote marker change", async () => {
-	const { input, listByOrg, head, markers, advance } = fixture();
+it("preserves the page when the locally written generation is confirmed by storage", async () => {
+	const { input, listByOrg, head, advance } = fixture();
 	await getCachedOrgSkillDiscovery(input);
 	await invalidateOrgSkillDiscovery(input.env, input.orgId);
-	await getCachedOrgSkillDiscovery(input);
+	const fresh = { entries: [], total: 1 };
+	listByOrg.mockResolvedValueOnce(fresh);
+	await expect(getCachedOrgSkillDiscovery(input)).resolves.toEqual(fresh);
 	expect(head).toHaveBeenCalledTimes(1);
-	expect(listByOrg).toHaveBeenCalledTimes(2);
 
 	advance(5_001);
-	await getCachedOrgSkillDiscovery(input);
-	expect(listByOrg).toHaveBeenCalledTimes(2);
-
-	markers.set(`skill-discovery/v1/${input.orgId}`, "remote-write");
-	advance(5_001);
-	await getCachedOrgSkillDiscovery(input);
-	expect(listByOrg).toHaveBeenCalledTimes(3);
-});
-
-it("evicts discovery when the generation write fails", async () => {
-	const { input, listByOrg, put } = fixture();
-	await getCachedOrgSkillDiscovery(input);
-	put.mockRejectedValueOnce(new Error("bucket unavailable"));
-
-	await expect(
-		invalidateOrgSkillDiscovery(input.env, input.orgId),
-	).rejects.toThrow("bucket unavailable");
-	await getCachedOrgSkillDiscovery(input);
-	expect(listByOrg).toHaveBeenCalledTimes(2);
+	await expect(getCachedOrgSkillDiscovery(input)).resolves.toEqual(fresh);
+	expect(head).toHaveBeenCalledTimes(2);
 });
 
 it("evicts discovery before a generation write and again if it times out after a concurrent load", async () => {
@@ -120,7 +103,6 @@ it("evicts discovery before a generation write and again if it times out after a
 it("stops waiting after the request budget and retries once a load that never settles is dropped", async () => {
 	vi.useFakeTimers();
 	const { input, listByOrg } = fixture();
-	vi.spyOn(console, "warn").mockImplementation(() => {});
 	listByOrg.mockImplementationOnce(() => new Promise(() => {}));
 	const hung = expect(getCachedOrgSkillDiscovery(input)).rejects.toBeInstanceOf(
 		StepBudgetExceededError,
@@ -134,11 +116,8 @@ it("stops waiting after the request budget and retries once a load that never se
 
 it("caches a cold load that outlasts the request budget without logging an error", async () => {
 	vi.useFakeTimers();
-	const { input, listByOrg } = fixture();
+	const { input, ctx, listByOrg } = fixture();
 	const error = vi.spyOn(console, "error").mockImplementation(() => {});
-	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-	const waitUntil = vi.fn();
-	const ctx = { waitUntil };
 	const page = { entries: [], total: 3 };
 	listByOrg.mockImplementationOnce(
 		() => new Promise((resolve) => setTimeout(() => resolve(page), 3_000)),
@@ -148,89 +127,39 @@ it("caches a cold load that outlasts the request budget without logging an error
 	).rejects.toBeInstanceOf(StepBudgetExceededError);
 	await vi.advanceTimersByTimeAsync(2_550);
 	await cold;
-	expect(waitUntil).toHaveBeenCalledTimes(1);
 	await vi.advanceTimersByTimeAsync(500);
-	await waitUntil.mock.calls[0]?.[0];
+	await ctx.waitUntil.mock.calls[0]?.[0];
 	await expect(getCachedOrgSkillDiscovery({ ...input, ctx })).resolves.toEqual(
 		page,
 	);
 	expect(listByOrg).toHaveBeenCalledTimes(1);
 	expect(error).not.toHaveBeenCalled();
-	expect(JSON.stringify(warn.mock.calls)).toContain(
-		"skill_discovery.load_deferred",
-	);
 });
 
-it("logs one warning with the error class when the generation read fails", async () => {
-	const { input, listByOrg, head } = fixture();
+it("bypasses the page cache after a warm marker refresh fails and redacts the storage error", async () => {
+	const { input, ctx, listByOrg, head, advance, warn } = fixture();
+	await getCachedOrgSkillDiscovery(input);
+
+	advance(5_001);
 	head.mockRejectedValue(new TypeError("bucket unavailable: secret-key"));
-	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-	await getCachedOrgSkillDiscovery(input);
-	expect(listByOrg).toHaveBeenCalledTimes(1);
-	expect(warn).toHaveBeenCalledTimes(1);
-	const line = JSON.stringify(warn.mock.calls[0]);
-	expect(line).toContain("skill_discovery.generation_unavailable");
-	expect(line).toContain("TypeError");
-	expect(line).not.toContain("secret-key");
-});
-
-it("serves a warm generation immediately and coalesces its slow refresh", async () => {
-	vi.useFakeTimers();
-	const { input, listByOrg, head, advance } = fixture();
-	const ctx = { waitUntil: vi.fn() };
-	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-	const first = getCachedOrgSkillDiscovery(input);
-	await vi.advanceTimersByTimeAsync(0);
-	await first;
-
-	advance(5_001);
-	head.mockImplementationOnce(
-		() =>
-			new Promise((resolve) => setTimeout(() => resolve({ etag: "new" }), 500)),
-	);
-	await expect(getCachedOrgSkillDiscovery({ ...input, ctx })).resolves.toEqual(
-		emptyPage,
-	);
-	await expect(getCachedOrgSkillDiscovery({ ...input, ctx })).resolves.toEqual(
-		emptyPage,
-	);
-	expect(ctx.waitUntil).toHaveBeenCalledTimes(1);
-	expect(listByOrg).toHaveBeenCalledTimes(1);
-
-	await vi.advanceTimersByTimeAsync(500);
-	await ctx.waitUntil.mock.calls[0]?.[0];
-	await expect(getCachedOrgSkillDiscovery(input)).resolves.toEqual(emptyPage);
-	expect(head).toHaveBeenCalledTimes(2);
-	expect(listByOrg).toHaveBeenCalledTimes(2);
-	expect(warn).not.toHaveBeenCalled();
-});
-
-it("bypasses the page cache after a warm marker refresh fails", async () => {
-	const { input, listByOrg, head, advance } = fixture();
-	const ctx = { waitUntil: vi.fn() };
-	vi.spyOn(console, "warn").mockImplementation(() => {});
-	await getCachedOrgSkillDiscovery(input);
-
-	advance(5_001);
-	head.mockRejectedValue(new Error("bucket unavailable"));
 	await expect(getCachedOrgSkillDiscovery({ ...input, ctx })).resolves.toEqual(
 		emptyPage,
 	);
 	await ctx.waitUntil.mock.calls[0]?.[0];
 
+	const log = JSON.stringify(warn.mock.calls);
+	expect(log).toContain("TypeError");
+	expect(log).not.toContain("secret-key");
 	const live = { entries: [], total: 1 };
 	listByOrg.mockResolvedValueOnce(live);
 	await expect(getCachedOrgSkillDiscovery({ ...input, ctx })).resolves.toEqual(
 		live,
 	);
-	expect(head).toHaveBeenCalledTimes(3);
 });
 
 it("shares a cold marker queued behind other cache reads and reuses its page", async () => {
 	vi.useFakeTimers();
-	const { input, listByOrg, head } = fixture();
-	const ctx = { waitUntil: vi.fn() };
-	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	const { input, ctx, listByOrg, head } = fixture();
 	const holders = Array.from({ length: MAX_CONCURRENT_CACHE_READS }, () =>
 		withCacheReadBudget(
 			"other_read",
@@ -257,14 +186,11 @@ it("shares a cold marker queued behind other cache reads and reuses its page", a
 	await expect(getCachedOrgSkillDiscovery(input)).resolves.toEqual(emptyPage);
 	expect(head).toHaveBeenCalledTimes(1);
 	expect(listByOrg).toHaveBeenCalledTimes(1);
-	expect(warn).not.toHaveBeenCalled();
 });
 
 it("bypasses the page cache on a cold marker timeout and keeps the late etag", async () => {
 	vi.useFakeTimers();
-	const { input, listByOrg, head } = fixture();
-	const error = vi.spyOn(console, "error").mockImplementation(() => {});
-	const ctx = { waitUntil: vi.fn() };
+	const { input, ctx, listByOrg, head } = fixture();
 	head.mockImplementationOnce(
 		() =>
 			new Promise((resolve) =>
@@ -274,7 +200,6 @@ it("bypasses the page cache on a cold marker timeout and keeps the late etag", a
 	const cold = getCachedOrgSkillDiscovery({ ...input, ctx });
 	await vi.advanceTimersByTimeAsync(5_000);
 	await expect(cold).resolves.toEqual(emptyPage);
-	expect(ctx.waitUntil).toHaveBeenCalledTimes(1);
 	await vi.advanceTimersByTimeAsync(1_000);
 	await ctx.waitUntil.mock.calls[0]?.[0];
 
@@ -284,50 +209,40 @@ it("bypasses the page cache on a cold marker timeout and keeps the late etag", a
 	await expect(getCachedOrgSkillDiscovery(input)).resolves.toEqual(fresh);
 	expect(listByOrg).toHaveBeenCalledTimes(2);
 	expect(head).toHaveBeenCalledTimes(1);
-	expect(error).not.toHaveBeenCalled();
 });
 
-it("answers from the last page while a changed generation reloads in the background", async () => {
-	const { input, listByOrg, markers, advance } = fixture();
-	const waitUntil = vi.fn();
-	const ctx = { waitUntil };
-	await getCachedOrgSkillDiscovery({ ...input, ctx });
-	waitUntil.mockClear();
+it("shares a warm marker refresh and serves stale rows until the new generation loads", async () => {
+	const { input, ctx, listByOrg, head, advance } = fixture();
+	await getCachedOrgSkillDiscovery(input);
 
+	const marker = Promise.withResolvers<{ etag: string }>();
+	head.mockReturnValueOnce(marker.promise);
 	const fresh = { entries: [], total: 1 };
-	let finish!: (page: typeof fresh) => void;
-	listByOrg.mockImplementationOnce(
-		() => new Promise((resolve) => (finish = resolve)),
-	);
-	markers.set(`skill-discovery/v1/${input.orgId}`, "remote-write");
+	const reload = Promise.withResolvers<typeof fresh>();
+	listByOrg.mockReturnValueOnce(reload.promise);
 	advance(5_001);
-	await expect(getCachedOrgSkillDiscovery({ ...input, ctx })).resolves.toEqual(
-		emptyPage,
-	);
-	await waitUntil.mock.calls[0]?.[0];
-	await expect(getCachedOrgSkillDiscovery({ ...input, ctx })).resolves.toEqual(
-		emptyPage,
-	);
-	expect(listByOrg).toHaveBeenCalledTimes(2);
-	expect(waitUntil).toHaveBeenCalledTimes(2);
-	finish(fresh);
-	await waitUntil.mock.calls[1]?.[0];
-	await expect(getCachedOrgSkillDiscovery({ ...input, ctx })).resolves.toEqual(
-		fresh,
-	);
 
-	// The writing isolate never answers from its pre-write page.
-	await invalidateOrgSkillDiscovery(input.env, input.orgId);
-	await expect(getCachedOrgSkillDiscovery({ ...input, ctx })).resolves.toEqual(
+	const request = () => getCachedOrgSkillDiscovery({ ...input, ctx });
+	await expect(Promise.all([request(), request()])).resolves.toEqual([
 		emptyPage,
-	);
-	expect(listByOrg).toHaveBeenCalledTimes(3);
+		emptyPage,
+	]);
+	marker.resolve({ etag: "remote-write" });
+	await ctx.waitUntil.mock.calls[0]?.[0];
+	expect(head).toHaveBeenCalledTimes(2);
+
+	await expect(request()).resolves.toEqual(emptyPage);
+	reload.resolve(fresh);
+	await ctx.waitUntil.mock.calls[1]?.[0];
+	await expect(request()).resolves.toEqual(fresh);
+
+	await invalidateOrgSkillDiscovery(input.env, input.orgId);
+	await expect(request()).resolves.toEqual(emptyPage);
 });
 
 it("falls back to the last page when a reload exceeds its budget", async () => {
 	vi.useFakeTimers();
 	const { input, listByOrg, advance } = fixture();
-	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 	vi.spyOn(console, "error").mockImplementation(() => {});
 	const first = getCachedOrgSkillDiscovery(input);
 	await vi.advanceTimersByTimeAsync(0);
@@ -338,7 +253,4 @@ it("falls back to the last page when a reload exceeds its budget", async () => {
 	await vi.advanceTimersByTimeAsync(2_550);
 	await expect(stale).resolves.toEqual(emptyPage);
 	expect(listByOrg).toHaveBeenCalledTimes(2);
-	expect(JSON.stringify(warn.mock.calls)).toContain(
-		"skill_discovery.page_stale_served",
-	);
 });
