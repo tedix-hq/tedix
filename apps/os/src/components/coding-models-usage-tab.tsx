@@ -31,24 +31,7 @@ import {
 	type ProviderSpend,
 	type QueryState,
 } from "./coding-models-shared";
-
-export function SpendBar({
-	costUsd,
-	limitUsd,
-}: {
-	costUsd: number;
-	limitUsd: number;
-}) {
-	return (
-		<Meter
-			className="w-full max-w-72"
-			label={`${formatUsd(costUsd)} of ${formatUsd(limitUsd)} this month`}
-			value={Math.min(costUsd, limitUsd)}
-			max={limitUsd}
-			indicatorClassName={costUsd >= limitUsd ? "bg-kumo-danger" : undefined}
-		/>
-	);
-}
+import { SpendBar } from "./coding-models-spend-bar";
 
 function DailySpendChart({ daily }: { daily: ProviderSpend["daily"] }) {
 	const max = Math.max(...daily.map((d) => d.costUsd), 0.000001);
