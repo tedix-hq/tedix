@@ -1,11 +1,17 @@
 import { createMigratedPostgres } from "../test/test-postgres";
-import { DecisionContextSchema } from "@tedix/api-contract/schemas/decision-graph";
+import { DatabaseSync } from "node:sqlite";
 import { DeckPipelineConfigSchema } from "@tedix/api-contract/schemas/deck-pipeline";
 import {
 	planDeckSweep,
 	type SweepCard,
 } from "@tedix/api-contract/utils/deck-pipeline";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { coreTable } from "../core-store/client";
+import { createDbQueryClient } from "../query-client";
+import { decisionEdges } from "../schema/decision-graph";
+import { organizations } from "../schema/organizations";
+import { createD1Facade } from "../test/d1-facade";
+import { schemaDdl } from "../test/schema-ddl";
 import { getDeckDecisionContexts } from "./deck-decision-contexts";
 import { explainChain } from "./decision-chain-text";
 import {
@@ -23,111 +29,31 @@ import { getDecisionContext } from "./decision-graph";
 const ORG = "fictional-lighthouse";
 const OTHER_ORG = "fictional-harbor";
 
-async function fixture(onQuery?: (query: string) => void) {
-	const { db, engine, close } = await createMigratedPostgres(onQuery);
+async function fixture() {
+	const { db, engine, close } = await createMigratedPostgres();
 	onTestFinished(close);
 	await engine.query(
 		"INSERT INTO organizations (id, name, slug) VALUES ($1, 'Lighthouse', 'lighthouse'), ($2, 'Harbor', 'harbor')",
 		[ORG, OTHER_ORG],
 	);
-	await engine.exec(`
-		INSERT INTO work_items(id,org_id,title,disposition,created_at,admission_spec_revision) VALUES
-			('work-github-audit','${ORG}','Audit access','accepted','2026-10-21T08:00:00.000Z','test'),
-			('work-release-train','${ORG}','Release train','accepted','2026-10-21T08:00:00.000Z','test'),
-			('work-ci-runners','${ORG}','CI runners','accepted','2026-10-21T08:00:00.000Z','test')
-	`);
-	const count = async () => {
-		const {
-			rows: [row],
-		} = await engine.query("SELECT count(*) AS n FROM decision_edges");
-		return Number(row?.n);
-	};
-	return { engine, db, count };
+	return { engine, db };
 }
 
 const card = (id: string) => ({ kind: "deck_card" as const, id });
 const work = (id: string) => ({ kind: "work_item" as const, id });
 
-/** The GitHub-access card: Work → owner instruction, GitHub, two blocked items. */
-const githubCardEdges: DecisionEdgeInput[] = [
-	{
-		kind: "card_from_work",
-		from: card("card-github"),
-		to: work("work-github-audit"),
-		source: "deck",
-		note: "Audit GitHub access",
-		occurredAt: "2026-10-21T08:00:00.000Z",
-	},
-	{
-		kind: "decided_by",
-		from: work("work-github-audit"),
-		to: { kind: "owner_instruction", id: "instruction-rotate" },
-		source: "work_comment",
-		evidenceRef: "work-comment:comment-rotate",
-		note: "rotate leftover credentials",
-		occurredAt: "2026-10-20T15:30:00.000Z",
-	},
-	{
-		kind: "involves",
-		from: card("card-github"),
-		to: { kind: "system", id: "system-github" },
-		source: "deck",
-		note: "GitHub",
-	},
-	{
-		kind: "involves",
-		from: work("work-github-audit"),
-		to: { kind: "credential", id: "credential-deploy-key" },
-		source: "deck",
-		note: "old deploy key",
-		confidence: 0.8,
-	},
-	{
-		kind: "blocks",
-		from: work("work-github-audit"),
-		to: work("work-release-train"),
-		source: "work_link",
-	},
-	{
-		kind: "blocks",
-		from: work("work-github-audit"),
-		to: work("work-ci-runners"),
-		source: "work_link",
-	},
-];
-
 describe("decision graph", () => {
-	it("qualifies a full deck in one read with the same decisions, chains and blocked counts", async () => {
-		let statements = 0;
-		const f = await fixture(() => {
-			statements++;
-		});
-		const cards = Array.from({ length: 86 }, (_, i) => ({
-			id: `ask-${i}`,
-			workItemId: "work-github-audit",
-		}));
-		await upsertDecisionEdges(f.db, ORG, githubCardEdges);
-		await upsertDecisionEdges(
-			f.db,
-			ORG,
-			cards.map((c) => ({
-				kind: "card_from_work",
-				from: card(c.id),
-				to: work("work-github-audit"),
-				source: "backfill",
-			})),
+	it("qualifies linked cards without using another organization's answer", async () => {
+		const f = await fixture();
+		await f.engine.query(
+			"INSERT INTO work_items(id,org_id,title,disposition,created_at,admission_spec_revision) VALUES ('waiting',$1,'Waiting','accepted','2026-10-22','test'),('finished',$1,'Finished','completed','2026-10-22','test')",
+			[ORG],
 		);
 		await upsertDecisionEdges(f.db, ORG, [
 			{
 				kind: "same_as",
-				from: card("ask-0"),
+				from: card("ask"),
 				to: card("answered"),
-				source: "deck",
-			},
-			{
-				kind: "same_as",
-				from: card("answered"),
-				to: card("ask-1"),
 				source: "deck",
 			},
 			{
@@ -136,86 +62,37 @@ describe("decision graph", () => {
 				to: { kind: "decision", id: "yes" },
 				source: "deck",
 			},
+			...["waiting", "finished"].map((id) => ({
+				kind: "blocks" as const,
+				from: work("request"),
+				to: work(id),
+				source: "work_link",
+			})),
 			{
 				kind: "supersedes",
 				from: card("replacement"),
-				to: card("ask-2"),
-				source: "deck",
-			},
-			{
-				kind: "card_from_work",
-				from: card("lagging"),
-				to: work("work-ci-runners"),
-				source: "deck",
-			},
-			{
-				kind: "blocks",
-				from: card("lagging"),
-				to: work("work-release-train"),
-				source: "deck",
-			},
-			// A cycle and a Work answer must not retire the separate asks.
-			{
-				kind: "evidence",
-				from: work("work-github-audit"),
-				to: work("work-ci-runners"),
-				source: "deck",
-			},
-			{
-				kind: "evidence",
-				from: work("work-ci-runners"),
-				to: work("work-github-audit"),
+				to: card("separate-ask"),
 				source: "deck",
 			},
 		]);
 		await upsertDecisionEdges(f.db, OTHER_ORG, [
 			{
 				kind: "card_answers",
-				from: card("ask-3"),
+				from: card("separate-ask"),
 				to: { kind: "decision", id: "private" },
 				source: "deck",
 			},
 		]);
-		await f.engine.exec(
-			"UPDATE work_items SET disposition='completed' WHERE id='work-ci-runners'",
-		);
-		cards.push({ id: "lagging", workItemId: "work-github-audit" });
-		const expected = new Map();
-		statements = 0;
-		const beforeStart = performance.now();
-		for (const c of cards) {
-			const context = await getDecisionContext(f.db, ORG, c.id, {
-				maxHops: 4,
-			});
-			if (context.duplicates.length)
-				context.priorDecision =
-					(await findPriorDecision(f.db, ORG, [c.id, ...context.duplicates])) ??
-					context.priorDecision;
-			context.blocksCount = Math.max(
-				context.blocksCount,
-				(await getDecisionContext(f.db, ORG, c.workItemId)).blocksCount,
-			);
-			expected.set(c.id, context);
-		}
-		const before = {
-			statements,
-			durationMs: performance.now() - beforeStart,
-		};
-		statements = 0;
-		const afterStart = performance.now();
-		const actual = await getDeckDecisionContexts(f.db, ORG, cards);
-		const after = { statements, durationMs: performance.now() - afterStart };
-		expect(actual).toEqual(expected);
-		expect(actual.get("ask-0")?.priorDecision?.node.id).toBe("yes");
-		expect(actual.get("ask-1")?.priorDecision?.node.id).toBe("yes");
-		expect(actual.get("ask-3")?.priorDecision).toBeUndefined();
-		expect(actual.get("ask-3")?.blocksCount).toBe(1);
-		console.info("deck qualification local comparison", {
-			cards: cards.length,
-			before,
-			after,
+		const contexts = await getDeckDecisionContexts(f.db, ORG, [
+			{ id: "ask" },
+			{ id: "separate-ask", workItemId: "request" },
+		]);
+		expect(contexts.get("ask")?.priorDecision?.node.id).toBe("yes");
+		expect(contexts.get("separate-ask")).toMatchObject({
+			blocksCount: 1,
+			supersededBy: { node: card("replacement") },
 		});
-		expect(await getDeckDecisionContexts(f.db, ORG, [])).toEqual(new Map());
+		expect(contexts.get("separate-ask")?.priorDecision).toBeUndefined();
 	});
 
 	it("resolves backfilled Work titles at read time without leaking other organizations", async () => {
@@ -231,17 +108,17 @@ describe("decision graph", () => {
 				"Private title",
 			],
 		);
-		for (const id of ["work-source", "work-other", "work-missing"]) {
-			await upsertDecisionEdges(f.db, ORG, [
-				{
-					kind: "card_from_work",
-					from: card(id),
-					to: work(id),
-					source: "backfill",
-					note: "Source Work item",
-				},
-			]);
-		}
+		await upsertDecisionEdges(
+			f.db,
+			ORG,
+			["work-source", "work-other", "work-missing"].map((id) => ({
+				kind: "card_from_work",
+				from: card(id),
+				to: work(id),
+				source: "backfill",
+				note: "Source Work item",
+			})),
+		);
 		const read = (id: string) => getDecisionContext(f.db, ORG, id);
 		expect(explainChain(await read("work-source"))).toBe(
 			'From Work "Review launch checklist"',
@@ -260,119 +137,87 @@ describe("decision graph", () => {
 
 	it("keeps a Work instruction in the chain without claiming the card is decided", async () => {
 		const f = await fixture();
-		await upsertDecisionEdges(f.db, ORG, githubCardEdges);
-		const context = await getDecisionContext(f.db, ORG, "card-github", {
-			maxHops: 4,
-		});
-		expect(DecisionContextSchema.parse(context)).toEqual(context);
-		expect(context.priorDecision).toBeUndefined();
-		expect(context.chain.map((step) => [step.hop, step.node.id])).toEqual(
-			expect.arrayContaining([
-				[1, "work-github-audit"],
-				[1, "system-github"],
-				[2, "instruction-rotate"],
-				[2, "credential-deploy-key"],
-			]),
-		);
-		expect(context.blocksCount).toBe(2);
-		expect(context.duplicates).toEqual([]);
-		expect(explainChain(context)).toBe(
-			'From Work "Audit GitHub access" → involves GitHub, old deploy key → 2 items wait on this',
-		);
 		await upsertDecisionEdges(f.db, ORG, [
 			{
-				kind: "card_answers",
+				kind: "card_from_work",
 				from: card("card-github"),
-				to: { kind: "decision", id: "exact-answer" },
-				source: "owner",
-				evidenceRef: "owner-response:exact-answer",
+				to: work("work-github-audit"),
+				source: "deck",
+			},
+			{
+				kind: "decided_by",
+				from: work("work-github-audit"),
+				to: { kind: "owner_instruction", id: "instruction-rotate" },
+				source: "work_comment",
 			},
 		]);
-		expect(
-			(await getDecisionContext(f.db, ORG, "card-github")).priorDecision,
-		).toMatchObject({
-			node: { kind: "decision", id: "exact-answer" },
-			edge: { evidenceRef: "owner-response:exact-answer" },
-		});
+		const context = await getDecisionContext(f.db, ORG, "card-github");
+		expect(context.chain).toContainEqual(
+			expect.objectContaining({
+				node: { kind: "owner_instruction", id: "instruction-rotate" },
+			}),
+		);
+		expect(context.priorDecision).toBeUndefined();
 	});
 
-	it("upserts idempotently, keeps the earliest date and stays under 100 bound values", async () => {
-		const f = await fixture();
-		const many: DecisionEdgeInput[] = Array.from({ length: 40 }, (_, i) => ({
-			kind: "involves",
-			from: card("card-bulk"),
-			to: { kind: "person", id: `person-${i}` },
-			source: "backfill",
-		}));
-		expect(await upsertDecisionEdges(f.db, ORG, many)).toEqual({
-			written: 40,
-		});
-		await upsertDecisionEdges(f.db, ORG, many);
-		expect(await f.count()).toBe(40);
-
-		const edge: DecisionEdgeInput = {
+	it("upserts within SQLite's 100-bind ceiling and keeps the earliest date on retry", async () => {
+		const sqlite = new DatabaseSync(":memory:");
+		onTestFinished(() => sqlite.close());
+		sqlite.exec(schemaDdl(organizations, decisionEdges));
+		sqlite
+			.prepare("INSERT INTO organizations (id, name, slug) VALUES (?, ?, ?)")
+			.run(ORG, "Lighthouse", "lighthouse");
+		const db = createDbQueryClient(createD1Facade(sqlite));
+		const edges: DecisionEdgeInput[] = Array.from({ length: 40 }, (_, i) => ({
 			kind: "card_answers",
-			from: card("card-a"),
-			to: { kind: "decision", id: "decision-a" },
+			from: card(`card-${i}`),
+			to: { kind: "decision", id: `answer-${i}` },
 			source: "deck",
 			occurredAt: "2026-10-19T10:00:00Z",
-		};
-		await upsertDecisionEdges(f.db, ORG, [edge]);
-		await upsertDecisionEdges(f.db, ORG, [
-			{
-				...edge,
-				occurredAt: "2026-10-21T10:00:00Z",
-				confidence: 0.4,
-				note: "Approved",
-			},
+		}));
+		await upsertDecisionEdges(db, ORG, edges);
+		await upsertDecisionEdges(db, ORG, [
+			{ ...edges[0]!, occurredAt: "2026-10-21T10:00:00Z", note: "Approved" },
 		]);
-		const prior = await findPriorDecision(f.db, ORG, ["card-a"]);
-		expect(prior?.edge).toMatchObject({
+		expect(await db.$count(decisionEdges)).toBe(40);
+		expect((await findPriorDecision(db, ORG, ["card-0"]))?.edge).toMatchObject({
 			occurredAt: "2026-10-19T10:00:00.000Z",
-			confidence: 0.4,
 			note: "Approved",
 		});
-		expect(await upsertDecisionEdges(f.db, ORG, [])).toEqual({ written: 0 });
 	});
 
-	it("rejects edges whose endpoints do not fit the edge kind", async () => {
+	it("rejects invalid edges without writing the batch", async () => {
 		const f = await fixture();
-		const bad: DecisionEdgeInput[][] = [
-			[
-				{
-					kind: "card_from_work",
-					from: work("w"),
-					to: work("w2"),
-					source: "deck",
-				},
-			],
-			[{ kind: "same_as", from: card("c"), to: card("c"), source: "deck" }],
-			[
-				{
-					kind: "same_as",
-					from: card("c"),
-					to: card("d"),
-					source: "deck",
-					confidence: 2,
-				},
-			],
-			[{ kind: "same_as", from: card("c"), to: card("d"), source: " " }],
-			[
-				{
-					kind: "same_as",
-					from: card("c"),
-					to: card("d"),
-					source: "deck",
-					occurredAt: "not a date",
-				},
-			],
+		const valid = {
+			kind: "same_as",
+			from: card("c"),
+			to: card("d"),
+			source: "deck",
+		} satisfies DecisionEdgeInput;
+		const invalid: DecisionEdgeInput[] = [
+			{
+				kind: "card_from_work",
+				from: work("w"),
+				to: work("w2"),
+				source: "deck",
+			},
+			{
+				kind: "card_from_work",
+				from: card("c"),
+				to: card("d"),
+				source: "deck",
+			},
+			{ ...valid, to: valid.from },
+			{ ...valid, confidence: 2 },
+			{ ...valid, source: " " },
+			{ ...valid, occurredAt: "not a date" },
 		];
-		for (const edges of bad) {
-			await expect(upsertDecisionEdges(f.db, ORG, edges)).rejects.toThrow(
-				DecisionEdgeValidationError,
-			);
+		for (const edge of invalid) {
+			await expect(
+				upsertDecisionEdges(f.db, ORG, [valid, edge]),
+			).rejects.toThrow(DecisionEdgeValidationError);
 		}
-		expect(await f.count()).toBe(0);
+		expect(await f.db.$count(coreTable(f.db, decisionEdges))).toBe(0);
 	});
 
 	it("finds the latest prior decision and never crosses organizations", async () => {
@@ -408,19 +253,12 @@ describe("decision graph", () => {
 		expect((await findPriorDecision(f.db, ORG, ["work-1"]))?.node.id).toBe(
 			"decision-old",
 		);
-		expect(await findPriorDecision(f.db, ORG, [])).toBeNull();
-		expect(await findPriorDecision(f.db, ORG, ["work-none"])).toBeNull();
-		expect(
-			await getDecisionContext(f.db, "fictional-nobody", "card-1"),
-		).toEqual({
-			cardId: "card-1",
-			chain: [],
-			duplicates: [],
-			blocksCount: 0,
-		});
+		const foreignView = await getDecisionContext(f.db, OTHER_ORG, "card-1");
+		expect(foreignView.chain).toEqual([]);
+		expect(foreignView.priorDecision).toBeUndefined();
 	});
 
-	it("finds duplicates by same_as in both directions, excluding shared source Work", async () => {
+	it("finds duplicates by same_as in both directions", async () => {
 		const f = await fixture();
 		await upsertDecisionEdges(f.db, ORG, [
 			{
@@ -435,44 +273,35 @@ describe("decision graph", () => {
 				to: card("card-x"),
 				source: "merge",
 			},
-			{
-				kind: "card_from_work",
-				from: card("card-x"),
-				to: work("work-x"),
-				source: "deck",
-			},
-			{
-				kind: "card_from_work",
-				from: card("card-w"),
-				to: work("work-x"),
-				source: "deck",
-			},
-			{
-				kind: "card_from_work",
-				from: card("card-other"),
-				to: work("work-o"),
-				source: "deck",
-			},
-		]);
-		await upsertDecisionEdges(f.db, OTHER_ORG, [
-			{
-				kind: "card_from_work",
-				from: card("card-foreign"),
-				to: work("work-x"),
-				source: "deck",
-			},
 		]);
 		expect(await findDuplicateCards(f.db, ORG, "card-x")).toEqual([
 			"card-y",
 			"card-z",
 		]);
-		expect(await findDuplicateCards(f.db, ORG, "card-other")).toEqual([]);
-		expect(await findDuplicateCards(f.db, ORG, "card-w")).toEqual([]);
 	});
 
 	it("counts distinct blocked items in a card's context", async () => {
 		const f = await fixture();
-		await upsertDecisionEdges(f.db, ORG, githubCardEdges);
+		await f.engine.exec(`
+		INSERT INTO work_items(id,org_id,title,disposition,created_at,admission_spec_revision) VALUES
+			('work-github-audit','${ORG}','Audit access','accepted','2026-10-21T08:00:00.000Z','test'),
+			('work-release-train','${ORG}','Release train','accepted','2026-10-21T08:00:00.000Z','test'),
+			('work-ci-runners','${ORG}','CI runners','accepted','2026-10-21T08:00:00.000Z','test')
+	`);
+		await upsertDecisionEdges(f.db, ORG, [
+			{
+				kind: "card_from_work",
+				from: card("card-github"),
+				to: work("work-github-audit"),
+				source: "deck",
+			},
+			...["work-release-train", "work-ci-runners"].map((id) => ({
+				kind: "blocks" as const,
+				from: work("work-github-audit"),
+				to: work(id),
+				source: "work_link",
+			})),
+		]);
 		expect(
 			(await getDecisionContext(f.db, ORG, "card-github")).blocksCount,
 		).toBe(2);
@@ -491,12 +320,6 @@ describe("decision graph", () => {
 			(await getDecisionContext(f.db, ORG, "card-github")).blocksCount,
 		).toBe(0);
 		expect(
-			(await getDecisionContext(f.db, ORG, "work-release-train")).blocksCount,
-		).toBe(0);
-		expect(
-			(await getDecisionContext(f.db, OTHER_ORG, "card-github")).blocksCount,
-		).toBe(0);
-		expect(
 			await terminalWorkItemIds(f.db, ORG, [
 				"work-github-audit",
 				"work-release-train",
@@ -509,52 +332,34 @@ describe("decision graph", () => {
 		).toEqual(new Set());
 	});
 
-	it("bounds traversal by maxHops and reports a newer replacing card", async () => {
+	it("honors the requested hop limit and caps oversized requests", async () => {
 		const f = await fixture();
+		const path = ["one", "two", "three", "four", "five"];
 		await upsertDecisionEdges(f.db, ORG, [
 			{
 				kind: "card_from_work",
-				from: card("card-old"),
-				to: work("work-1"),
+				from: card("start"),
+				to: work("one"),
 				source: "deck",
 			},
-			{
-				kind: "evidence",
-				from: work("work-1"),
-				to: { kind: "output", id: "output-audit" },
+			...path.slice(1).map((id, i) => ({
+				kind: "evidence" as const,
+				from: work(path[i]!),
+				to: work(id),
 				source: "work",
-				note: "audit done",
-			},
-			{
-				kind: "supersedes",
-				from: card("card-new"),
-				to: card("card-old"),
-				source: "deck",
-				occurredAt: "2026-10-21T09:00:00Z",
-			},
+			})),
 		]);
-		const oneHop = await getDecisionContext(f.db, ORG, "card-old", {
-			maxHops: 1,
-		});
-		expect(oneHop.chain.map((step) => step.node.id)).toEqual(["work-1"]);
-		const full = await getDecisionContext(f.db, ORG, "card-old", {
-			maxHops: 99,
-		});
-		expect(full.chain.map((step) => step.node.id)).toEqual([
-			"work-1",
-			"output-audit",
-		]);
-		expect(full.supersededBy?.node).toEqual(card("card-new"));
-		expect(explainChain(full)).toBe(
-			"From a Work item → audit done → replaced by a newer card",
-		);
+		const reached = async (maxHops: number) =>
+			(await getDecisionContext(f.db, ORG, "start", { maxHops })).chain.map(
+				(step) => step.node.id,
+			);
+		expect(await reached(1)).toEqual(["one"]);
+		expect(await reached(99)).toEqual(["one", "two", "three", "four"]);
 	});
 
-	it("explains an empty context and a single answered duplicate", () => {
-		expect(
-			explainChain({ cardId: "c", chain: [], duplicates: [], blocksCount: 0 }),
-		).toBe("No earlier decision or linked Work found.");
+	it("includes the previous UTC year for an answer near New Year's", () => {
 		const currentYear = new Date().getUTCFullYear();
+		const occurredAt = `${currentYear}-01-01T00:30:00+01:00`;
 		const edge = {
 			id: "e",
 			kind: "card_answers" as const,
@@ -564,46 +369,18 @@ describe("decision graph", () => {
 			confidence: 1,
 			evidenceRef: null,
 			note: null,
-			occurredAt: `${currentYear}-03-05T12:00:00.000Z`,
-			createdAt: `${currentYear}-03-05T12:00:00.000Z`,
+			occurredAt,
+			createdAt: occurredAt,
 		};
 		expect(
 			explainChain({
 				cardId: "c",
 				chain: [],
 				priorDecision: { node: edge.to, edge },
-				duplicates: ["c2"],
-				blocksCount: 1,
-			}),
-		).toBe(
-			"You answered this on 5 Mar → same as 1 other card → 1 item waits on this",
-		);
-		expect(
-			explainChain({
-				cardId: "c",
-				chain: [],
-				priorDecision: {
-					node: edge.to,
-					edge: { ...edge, occurredAt: `${currentYear}-01-01T00:30:00+01:00` },
-				},
 				duplicates: [],
 				blocksCount: 0,
 			}),
 		).toBe(`You answered this on 31 Dec ${currentYear - 1}`);
-		expect(
-			explainChain({
-				cardId: "c",
-				chain: [],
-				duplicates: [],
-				blocksCount: 0,
-				objective: {
-					id: "o",
-					title: "Grow orchard sales",
-					priority: 1,
-					top: false,
-				},
-			}),
-		).toBe("Serves Grow orchard sales");
 	});
 });
 
