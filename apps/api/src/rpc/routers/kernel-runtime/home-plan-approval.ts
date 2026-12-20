@@ -1,29 +1,13 @@
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
-import { acceptWorkItem } from "@tedix/db/queries/work-items/work-item-accept";
-import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
-import { getWorkItemBySourceIntentId } from "@tedix/db/queries/work-items/work-item-reads";
 import type {
 	HomePlan,
 	HomePlanAssignmentApprovalResult,
 } from "@tedix/api-contract/schemas/kernel-runtime";
-import {
-	homeRequestProjectId,
-	NEEDS_PROJECT_METADATA,
-	NEEDS_PROJECT_NOTE,
-} from "../kernel/delegation-request-context";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { updateKernelRuntimeRunForOrg } from "@tedix/db/queries/kernel-run-updates";
 import { addWorkItemComment } from "@tedix/db/queries/work-items/comments";
-import {
-	addWorkItemRelation,
-	queryWorkItemBlockers,
-} from "@tedix/db/queries/work-items/relations";
+import { queryWorkItemBlockers } from "@tedix/db/queries/work-items/relations";
 import { approvedHomePlanStatus } from "../kernel/home-plan";
-import {
-	assignmentIsWriteBearing,
-	serializedFanOutChainEdges,
-	shouldSerializeFanOut,
-} from "../kernel/delegation-fan-out";
 import {
 	errorMessage,
 	homeRunProgress,
@@ -35,16 +19,12 @@ import {
 import { homePlanAssignmentDispatchContent } from "../kernel/plan-dispatch";
 import { insertKernelRuntimeEvent } from "../kernel/kernel-event-writes";
 import { normalizeHomeRunRecord } from "../kernel/run-store-normalization";
-import { resolveKernelFanOutCap } from "@tedix/api-contract/utils/kernel-write-approval";
-import { workItemPurposeFor } from "@tedix/db/queries/work-items/purpose";
 import { kernelDelegateRunner } from "./delegation-runners";
 import {
-	kernelPlanWorkItemDescription,
-	kernelPlanWorkItemTitle,
-	readKernelPlanFromRun,
-} from "./policy-normalization";
-import { readOrgGovernancePolicy } from "./governance-policy";
-import { createHomePlanDependencyRelations } from "./home-plan-relations";
+	assertHomePlanFanOutWithinCap,
+	promoteHomePlanAssignments,
+} from "./home-plan-assignment-promotion";
+import { readKernelPlanFromRun } from "./policy-normalization";
 import type { HomePlanAssignmentsCoreResult } from "./home-plan-reject";
 import {
 	admitWorkAttempt,
@@ -56,12 +36,7 @@ import {
 // optionally dispatch isolate child runs. Shared by approvePlanAssignments
 // (approve_home_plan) and respondApproval (decision: "approve" on a plan
 // target).
-
-export // Approve proposed Home plan assignments: promote them into Work Items and
-// optionally dispatch isolate child runs. Shared by approvePlanAssignments
-// (approve_home_plan) and respondApproval (decision: "approve" on a plan
-// target).
-async function approveHomePlanAssignmentsCore(
+export async function approveHomePlanAssignmentsCore(
 	context: BaseContext,
 	input: {
 		organizationId: string;
@@ -99,26 +74,12 @@ async function approveHomePlanAssignmentsCore(
 		);
 	}
 
-	// Fan-out cap (a spawn_bounds-style pattern): the approval-dispatch action
-	// itself counts as 1 toward the cap, matching the "dispatch tool counts"
-	// rule. The cap limits child tedi spawns per approval turn. Fail-CLOSED:
-	// if the plan would exceed the cap, reject before any dispatch occurs so
-	// the operator sees a clear error rather than a partial/silent truncation.
 	if (input.dispatch) {
-		const governancePolicy = await readOrgGovernancePolicy(
+		await assertHomePlanFanOutWithinCap(
 			context,
 			organizationId,
+			selectedAssignments.length,
 		);
-		const fanOutCap = resolveKernelFanOutCap(governancePolicy);
-		// Count the approval action itself as 1 dispatch (the "spawn tool").
-		// Remaining budget is fanOutCap - 1 child dispatches.
-		const allowedChildDispatches = Math.max(0, fanOutCap - 1);
-		if (selectedAssignments.length > allowedChildDispatches) {
-			throw createError(
-				ErrorCodes.BAD_REQUEST,
-				`fan-out cap reached: this approval would dispatch ${selectedAssignments.length} child tedi(s) but maxDelegationsPerTurn=${fanOutCap} (counting the approval action itself) allows at most ${allowedChildDispatches}. Reduce the number of selected assignments or raise the cap in your governance policy.`,
-			);
-		}
 	}
 	const approvedAt = nowIso();
 	const existingRunMetadata = nonNullRecord(existingRun.metadata);
@@ -138,205 +99,17 @@ async function approveHomePlanAssignmentsCore(
 		}
 	>();
 
-	// PRE-PASS — materialize the whole approved set BEFORE any blocker gate runs.
-	// Create every selected assignment's Work Item (+ its home_plan_approved audit
-	// comment) and record owner→workItemId, THEN write the inferred cross-owner
-	// dependency relations, and ONLY THEN run the dispatch/gate loop below. This
-	// ordering is REQUIRED: the gate (queryWorkItemBlockers) must observe the
-	// just-written relations, so a blocker that appears later in the plan still
-	// defers its earlier dependent (interleaving creation with the gate would miss
-	// a blocker created after its dependent). Order is preserved from
-	// selectedAssignments so the `:plan:<index>` childClientRequestId ids stay stable.
-	const created: Array<{
-		assignment: (typeof selectedAssignments)[number];
-		workItem: Awaited<ReturnType<typeof createWorkItem>>;
-	}> = [];
-	const ownerToWorkItemId = new Map<string, string>();
-	for (const assignment of selectedAssignments) {
-		const existingWorkItem = await getWorkItemBySourceIntentId(context.db, {
-			orgId: organizationId,
-			sourceIntentId: assignment.id,
-		});
-		const projectId = existingWorkItem
-			? existingWorkItem.projectId
-			: await homeRequestProjectId(context, {
-					organizationId,
-					objectiveId: existingPlan.objectiveId,
-					tediId: assignment.ownerTediId,
-				});
-		let workItem =
-			existingWorkItem ??
-			(await createWorkItem(context.db, {
-				id: crypto.randomUUID(),
-				orgId: organizationId,
-				title: kernelPlanWorkItemTitle(assignment),
-				description: kernelPlanWorkItemDescription({
-					assignment,
-					homeRunId: input.homeRunId,
-					plan: existingPlan,
-					sourceRequest,
-				}),
-				workKind: "operations",
-				priority: assignment.risk === "high" ? "high" : "normal",
-				projectId: projectId ?? undefined,
-				accountableOwnerType: "tedi",
-				accountableOwnerId: assignment.ownerTediId,
-				executorType: "tedi",
-				executorId: assignment.ownerTediId,
-				...workItemPurposeFor({
-					objectiveId: existingPlan.objectiveId,
-					workClass: "maintenance",
-					now: new Date(approvedAt),
-				}),
-				sourceSessionKey: existingRun.conversationId,
-				sourceIntentId: assignment.id,
-				provenance: {
-					source: "kernelRuntime.approvePlanAssignments",
-					homePlanId: existingPlan.id,
-					homeRunId: input.homeRunId,
-					assignmentId: assignment.id,
-				},
-				metadata: {
-					approvalNote: input.approvalNote ?? null,
-					expectedEvidence: assignment.expectedEvidence,
-					homePlanAssignment: assignment,
-					...(projectId ? {} : NEEDS_PROJECT_METADATA),
-				},
-				createdAt: approvedAt,
-			}));
-		if (workItem.disposition === "proposed")
-			workItem = await acceptWorkItem(context.db, {
-				orgId: organizationId,
-				workItemId: workItem.id,
-				acceptanceContract: {
-					version: 1,
-					doneLooksLike:
-						"The assigned owner settled its Attempt with a durable result reference (artifact, receipt, or commit).",
-				},
-				actor: { type: "system", id: "home" },
-				acceptedAt: approvedAt,
-				allowMissingProject: !projectId,
-			});
-		await addWorkItemComment(context.db, {
-			id: crypto.randomUUID(),
-			workItemId: workItem.id,
-			orgId: organizationId,
-			authorType: "system",
-			authorId: "home",
-			body: `Home approved ${assignment.ownerLabel} for this assignment and linked it to plan ${existingPlan.id}.${projectId ? "" : ` ${NEEDS_PROJECT_NOTE}`}`,
-			metadata: {
-				approvalNote: input.approvalNote ?? null,
-				assignmentId: assignment.id,
-				homePlanId: existingPlan.id,
-				homeRunId: input.homeRunId,
-			},
-			createdAt: approvedAt,
-		});
-		created.push({
-			assignment,
-			workItem,
-		});
-		ownerToWorkItemId.set(assignment.ownerTediId, workItem.id);
-	}
-
-	// Materialize the plan's inferred blocker→dependent edges into work_item_relations
-	// now that every approved owner has a Work Item — so the dispatch gate below sees
-	// them. Fail-soft; never throws.
-	await createHomePlanDependencyRelations(context, {
-		plan: existingPlan,
-		ownerToWorkItemId,
+	const created = await promoteHomePlanAssignments(context, {
 		organizationId,
-		homePlanId: existingPlan.id,
-		createdAt: approvedAt,
-	});
-
-	// Fleet fan-out = independent-reads-only (Anthropic's orchestrator-worker
-	// envelope; decisions/agentic-kernel-architecture.md). Parallel fan-out is
-	// proven for breadth-first INDEPENDENT work; a WRITE-BEARING fan-out (2+ members
-	// MUTATE shared work-item/ledger/facet state) is a cross-facet write race, so it
-	// serializes its dispatch (await each child before the next) instead of firing
-	// in parallel. A read-only independent fan-out keeps the parallel path.
-	// Cross-tedi DEPENDENCY ordering is NOT decided here — the cross-tedi blocker
-	// gate below already DEFERS any dependent whose blocker is non-terminal
-	// (completion-gated, strictly stronger than enqueue serialization), so a
-	// deferred dependent never dispatches this turn and dependency edges add no
-	// serialization the gate did not already enforce. Mechanical/policy only — no
-	// LLM verdict (assignmentIsWriteBearing keys off routeKind + a mutation-verb
-	// signal on the objective).
-	const writeBearingCount = created.reduce(
-		(count, { assignment }) =>
-			assignmentIsWriteBearing({
-				routeKind: assignment.routeKind,
-				objective: assignment.objective,
-			})
-				? count + 1
-				: count,
-		0,
-	);
-	const serializeFanOut = shouldSerializeFanOut({
+		homeRunId: input.homeRunId,
+		conversationId: existingRun.conversationId,
+		plan: existingPlan,
+		selectedAssignments,
 		dispatch: input.dispatch,
-		assignmentCount: created.length,
-		writeBearingCount,
+		approvalNote: input.approvalNote,
+		approvedAt,
+		sourceRequest,
 	});
-	if (serializeFanOut) {
-		console.warn(
-			"[kernelRuntime.approvePlanAssignments] serializing write-bearing multi-tedi fan-out",
-			{
-				homePlanId: existingPlan.id,
-				assignments: created.length,
-				writeBearingCount,
-			},
-		);
-		// Real serialization: awaiting the async delegate enqueue below single-threads
-		// NOTHING (the await resolves once the child turn is merely queued in its DO,
-		// not when its work runs — the children still execute concurrently in their
-		// own runtimes and their writes still race). Instead, CHAIN the fan-out into
-		// one line of blocker edges so the cross-tedi blocker gate defers every member
-		// but the chain head and the unblock watcher advances the rest one at a time —
-		// the completion-gated supervision the plan's explicit edges already ride, and
-		// the exact mechanism that retired the redundant dependency-edge branch. The
-		// chain is a linear extension of the plan's dependency DAG, so no synthetic
-		// edge can introduce a cycle (which would deadlock the plan).
-		const chainEdges = serializedFanOutChainEdges({
-			orderedWorkItemIds: created.map(({ workItem }) => workItem.id),
-			existingEdges: existingPlan.dependencies.flatMap((edge) => {
-				const fromWorkItemId = ownerToWorkItemId.get(edge.fromOwnerTediId);
-				const toWorkItemId = ownerToWorkItemId.get(edge.toOwnerTediId);
-				return fromWorkItemId && toWorkItemId
-					? [
-							{
-								fromWorkItemId,
-								toWorkItemId,
-							},
-						]
-					: [];
-			}),
-		});
-		for (const edge of chainEdges) {
-			try {
-				await addWorkItemRelation(context.db, {
-					id: crypto.randomUUID(),
-					orgId: organizationId,
-					fromWorkItemId: edge.fromWorkItemId,
-					toWorkItemId: edge.toWorkItemId,
-					relationType: "blocks",
-					metadata: {
-						source: "kernelRuntime.plan.serializedFanOut",
-						homePlanId: existingPlan.id,
-					},
-					createdAt: approvedAt,
-				});
-			} catch (error) {
-				console.warn(
-					"[kernelRuntime.approvePlanAssignments] serialized fan-out chain edge insert failed (fail-soft)",
-					{
-						...edge,
-						error: errorMessage(error),
-					},
-				);
-			}
-		}
-	}
 	for (const [index, { assignment, workItem }] of created.entries()) {
 		// CROSS-TEDI BLOCKER GATE: before dispatching this assignment, check whether
 		// its Work Item is blocked_by any other Work Item that is not yet terminal.
