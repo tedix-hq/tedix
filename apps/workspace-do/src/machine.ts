@@ -3,15 +3,19 @@ import {
 	MACHINE_TOOL_CALL_CLAIM_WINDOW_MS,
 } from "@tedix/api-contract/schemas/machine-constants";
 import { MACHINE_TOOL_NAMES } from "@tedix/api-contract/schemas/machine-tool-names";
-import { type MachineToolCall } from "@tedix/api-contract/schemas/machine-tool-calls";
 import { parseMachineToolInput } from "@tedix/api-contract/schemas/machine-tool-inputs";
 import {
 	MACHINE_REQUEST_BUSY,
 	type WorkspaceMachineInput,
 	type WorkspaceMachineResult,
 } from "@tedix/api-contract/schemas/workspace-machine";
-import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import type { WorkspaceScope } from "./env";
+import {
+	buildCommandFollowup,
+	machineRpc,
+	showMachineCall,
+	type MachineCallInput,
+} from "./machine-rpc";
 import {
 	commandSummaryLabel,
 	type CommandFollowup,
@@ -71,62 +75,8 @@ export function workspaceMachine(deps: {
 		userId: deps.userId,
 		...(deps.tediId ? { tediId: deps.tediId } : {}),
 	};
-	const fenced = (text: string | undefined) =>
-		text === undefined ? undefined : wrapUntrustedInput(text, "machine_tool");
+	const { list, listMachines, readCall, queueCall } = machineRpc(deps, acting);
 	let fileSubmission = Promise.resolve();
-	/** What the agent sees for a call: its result once it ended, else its id. */
-	const shown = (call: MachineToolCall) =>
-		call.status === "pending" || call.status === "claimed"
-			? {
-					callId: call.callId,
-					machine: call.machine,
-					tool: call.tool,
-					status: call.status,
-					next:
-						call.status === "pending"
-							? "The call is waiting for the computer. Read its result with env.machine.read({ callId })."
-							: call.tool === "run_command"
-								? "Use read_command_output while it runs, stop_command to stop it, or env.machine.read({ callId }) for its final result."
-								: "The machine has not answered yet. Read the result later with env.machine.read({ callId }).",
-				}
-			: {
-					callId: call.callId,
-					machine: call.machine,
-					tool: call.tool,
-					status: call.status,
-					queueWaitMs: call.queueWaitMs,
-					...(call.result === undefined ? {} : { result: fenced(call.result) }),
-					...(call.status === "expired"
-						? { error: "No runner on the machine picked the call up in time" }
-						: call.error === undefined
-							? {}
-							: { error: fenced(call.error) }),
-				};
-	async function readCall(callId: unknown) {
-		if (typeof callId !== "string" || !callId)
-			throw new Error("Name the call by its callId.");
-		const result = await deps.api.useMachine({
-			...acting,
-			op: "read",
-			callId,
-			...(deps.privateRead ? { privateRead: deps.privateRead } : {}),
-		});
-		if (result.status === "call") return result.call;
-		throw new Error(
-			result.status === "refused"
-				? result.message
-				: "The machine call could not be read.",
-		);
-	}
-	async function list() {
-		const result = await deps.api.useMachine({ ...acting, op: "list" });
-		if (result.status === "machines") return result.machines;
-		throw new Error(
-			result.status === "refused"
-				? result.message
-				: "The machines could not be listed.",
-		);
-	}
 	return {
 		async combineBackgroundResults(input: { jobs?: unknown }) {
 			if (!deps.combineBackgroundResults) throw new Error(MACHINE_UNAVAILABLE);
@@ -142,7 +92,7 @@ export function workspaceMachine(deps: {
 		/** True when the sender's own runner reports from this machine. */
 		async isOwn(machine: unknown) {
 			if (typeof machine !== "string") return false;
-			const result = await deps.api.useMachine({ ...acting, op: "list" });
+			const result = await listMachines();
 			const wanted = machine.toLowerCase();
 			return (
 				result.status === "machines" &&
@@ -193,18 +143,7 @@ export function workspaceMachine(deps: {
 			if (tool === "run_command")
 				deps.onCommandPreflight?.(machine.ownedBySender === true);
 		},
-		async call(
-			input: {
-				machine?: unknown;
-				tool?: unknown;
-				input?: unknown;
-				summaryLabel?: unknown;
-				readAfter?: unknown;
-				investigate?: unknown;
-				retryOnReconnect?: unknown;
-			},
-			verifiedRead = false,
-		) {
+		async call(input: MachineCallInput, verifiedRead = false) {
 			if (typeof input?.machine !== "string" || typeof input.tool !== "string")
 				throw new Error("Supply a machine name, a tool name and its input.");
 			const { machine, tool } = input;
@@ -216,85 +155,17 @@ export function workspaceMachine(deps: {
 				throw new Error(
 					"Reconnect retry works only for an eligible read-only command running in the background. Ask to run plain date, uptime, or tedix --version in the background.",
 				);
-			let followup: CommandFollowup | undefined;
-			if (input.investigate !== undefined) {
-				const command = parseMachineToolInput("run_command", input.input);
-				if (
-					input.investigate !== true ||
-					!background ||
-					!deps.subscribeCommand ||
-					input.readAfter !== undefined ||
-					input.summaryLabel !== undefined ||
-					input.retryOnReconnect !== undefined ||
-					!command.ok ||
-					(!command.input.folder && !command.input.workspace)
-				)
-					throw new Error(
-						"Investigation needs one background discovery command in a named approved folder or checkout, without another follow-up or reconnect retry.",
-					);
-				const { folder, workspace } = command.input;
-				followup = {
-					investigate: true,
-					...(typeof folder === "string" ? { folder } : {}),
-					...(typeof workspace === "string" ? { workspace } : {}),
-				};
-			}
-			if (input.readAfter !== undefined) {
-				const pattern = input.readAfter;
-				const command = parseMachineToolInput("run_command", input.input);
-				if (
-					!background ||
-					!deps.subscribeCommand ||
-					input.summaryLabel !== undefined ||
-					!command.ok ||
-					typeof pattern !== "string" ||
-					pattern.length > 1000 ||
-					!pattern
-						.split("/")
-						.every(
-							(part) =>
-								part === "*" ||
-								(/^[A-Za-z0-9_.-]+$/.test(part) &&
-									part !== "." &&
-									part !== ".."),
-						)
-				)
-					throw new Error(
-						"readAfter takes a relative path pattern (use * for a whole path segment) on one background command outside a combined report.",
-					);
-				const { folder, workspace } = command.input;
-				followup = {
-					pathPattern: pattern,
-					...(typeof folder === "string" ? { folder } : {}),
-					...(typeof workspace === "string" ? { workspace } : {}),
-				};
-			}
+			const followup = buildCommandFollowup(
+				input,
+				background,
+				Boolean(deps.subscribeCommand),
+			);
 			const signal = tool === "run_command" ? deps.signal : undefined;
 			const fileSignal =
 				tool === "read_file" && deps.waitForFile ? deps.signal : undefined;
 			signal?.throwIfAborted();
 			fileSignal?.throwIfAborted();
-			const submit = () =>
-				deps.api.useMachine({
-					...acting,
-					op: "call",
-					...(deps.privateRead ? { privateRead: deps.privateRead } : {}),
-					...(input.investigate === true ? { discovery: true as const } : {}),
-					...(tool === "run_command" && deps.conversationId
-						? { conversationId: deps.conversationId }
-						: {}),
-					...(background && deps.sourceTurnId
-						? { sourceTurnId: deps.sourceTurnId }
-						: {}),
-					...(input.retryOnReconnect === true
-						? { retryOnReconnect: true as const }
-						: {}),
-					call: {
-						machine,
-						tool,
-						input: input.input ?? {},
-					} as Extract<WorkspaceMachineInput, { op: "call" }>["call"],
-				});
+			const submit = () => queueCall(input, machine, tool, background);
 			// File changes sent together are queued in the order they were made.
 			const fileMutation = tool === "edit_file" || tool === "write_file";
 			const submission = fileMutation ? fileSubmission.then(submit) : submit();
@@ -370,7 +241,7 @@ export function workspaceMachine(deps: {
 				await wait(POLL_MS);
 				const first = await pending();
 				if (first && first.status !== "pending" && first.status !== "claimed")
-					return shown(first);
+					return showMachineCall(first);
 				readFile(input.machine, async (active) => {
 					while (active() && Date.now() < deadline) {
 						const answer = await pending();
@@ -379,7 +250,7 @@ export function workspaceMachine(deps: {
 							answer.status !== "pending" &&
 							answer.status !== "claimed"
 						) {
-							const result = shown(answer);
+							const result = showMachineCall(answer);
 							if ("error" in result && result.error)
 								throw new Error(result.error);
 							return JSON.stringify(result);
@@ -424,18 +295,18 @@ export function workspaceMachine(deps: {
 				if (!current) continue;
 				if (current.status !== "pending" && current.status !== "claimed") {
 					signal?.removeEventListener("abort", stop);
-					return shown(current);
+					return showMachineCall(current);
 				}
 				const waitMs =
 					current.status === "pending"
 						? MACHINE_TOOL_CALL_CLAIM_WINDOW_MS
 						: WAIT_MS;
 				if (Date.now() >= (fileDeadline ?? started + waitMs))
-					return shown(current);
+					return showMachineCall(current);
 			}
 		},
 		read: async (input: { callId?: unknown }) =>
-			shown(await readCall(input?.callId)),
+			showMachineCall(await readCall(input?.callId)),
 		/**
 		 * Tells a connected runner about one accepted task so it starts at
 		 * once. Never throws: a machine that is refused, missing or slow
@@ -448,7 +319,7 @@ export function workspaceMachine(deps: {
 		}) {
 			const deadline = Date.now() + WAKE_WAIT_MS;
 			try {
-				const listed = await deps.api.useMachine({ ...acting, op: "list" });
+				const listed = await listMachines();
 				if (listed.status !== "machines") return;
 				const eligible = listed.machines.filter(
 					(machine) =>
