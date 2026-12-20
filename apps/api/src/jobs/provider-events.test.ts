@@ -1,4 +1,5 @@
 import { beforeEach, describe, it, expect, vi } from "vite-plus/test";
+import { SdkErrorCode, SdkHttpError } from "@modelcontextprotocol/client";
 const mocks = vi.hoisted(() => ({
 	due: vi.fn(),
 	prune: vi.fn(),
@@ -48,12 +49,18 @@ vi.mock("../services/provider-events/deliveries", () => ({
 }));
 vi.mock(
 	"../services/provider-events/subscription-failures",
-	async (importOriginal) => ({
-		...(await importOriginal<
-			typeof import("../services/provider-events/subscription-failures")
-		>()),
-		recordSubscriptionFailure: mocks.failure,
-	}),
+	async (importOriginal) => {
+		const actual =
+			await importOriginal<
+				typeof import("../services/provider-events/subscription-failures")
+			>();
+		return {
+			...actual,
+			recordSubscriptionFailure: mocks.failure.mockImplementation(
+				actual.recordSubscriptionFailure,
+			),
+		};
+	},
 );
 import { maintainProviderEvents } from "./provider-events";
 const row = {
@@ -73,6 +80,60 @@ beforeEach(() => {
 	mocks.dispatch.mockResolvedValue(1);
 });
 describe("provider notification maintenance", () => {
+	it.each([
+		{ status: 501, delayMs: 60 * 60_000, errorLogs: 0 },
+		{ status: 503, delayMs: 5 * 60_000, errorLogs: 1 },
+	])(
+		"handles MCP poll HTTP $status with the correct retry and logging",
+		async ({ status, delayMs, errorLogs }) => {
+			const now = Date.now();
+			const leaseUntil = new Date(now + 60_000).toISOString();
+			const log = vi.spyOn(console, "error").mockImplementation(() => {});
+			const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+			const poll = {
+				...row,
+				adapter: "mcp_events",
+				deliveryMode: "poll",
+				expiresAt: null,
+			};
+			mocks.due.mockResolvedValue([poll]);
+			mocks.pollMcp.mockRejectedValueOnce(
+				new SdkHttpError(
+					SdkErrorCode.ClientHttpNotImplemented,
+					"private response",
+					{
+						status,
+					},
+				),
+			);
+
+			try {
+				await maintainProviderEvents({} as CloudflareEnv);
+
+				expect(mocks.update).toHaveBeenCalledExactlyOnceWith(
+					expect.anything(),
+					poll.organizationId,
+					poll.id,
+					{
+						status: "error",
+						lastError: expect.stringMatching(
+							status === 501
+								? /does not implement event polling/
+								: /operation failed/,
+						),
+						nextReconcileAt: new Date(now + delayMs).toISOString(),
+						leaseUntil: null,
+					},
+					leaseUntil,
+				);
+				expect(log).toHaveBeenCalledTimes(errorLogs);
+			} finally {
+				log.mockRestore();
+				clock.mockRestore();
+			}
+		},
+	);
+
 	it("queues a compact wake-once check-in when tool arguments are 50 KB", async () => {
 		mocks.due.mockResolvedValue([
 			{

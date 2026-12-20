@@ -25,6 +25,31 @@ export async function recordSubscriptionFailure(
 		error instanceof Error && "code" in error && typeof error.code === "string"
 			? error.code
 			: "none";
+	// The MCP SDK also uses this code for other HTTP statuses.
+	if (
+		expectedLeaseUntil !== undefined &&
+		row.adapter === "mcp_events" &&
+		row.deliveryMode === "poll" &&
+		code === "CLIENT_HTTP_NOT_IMPLEMENTED" &&
+		error instanceof Error &&
+		"status" in error &&
+		error.status === 501
+	) {
+		await updateProviderEventSubscription(
+			context.db,
+			row.organizationId,
+			row.id,
+			{
+				status: "error",
+				lastError:
+					"Upstream MCP server does not implement event polling; retrying in one hour",
+				nextReconcileAt: new Date(Date.now() + 60 * 60_000).toISOString(),
+				leaseUntil: null,
+			},
+			expectedLeaseUntil,
+		);
+		return;
+	}
 	const messageChars = error instanceof Error ? error.message.length : 0;
 	// Fields live in the message string: log viewers drop console object arguments.
 	console.error(
