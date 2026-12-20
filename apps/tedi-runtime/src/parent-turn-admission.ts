@@ -13,6 +13,7 @@ import {
 	readNativeWorkflowStatus,
 } from "./workflow-status";
 import { buildRunId } from "./ledger-turn-identity";
+import { assertOriginalDispatch } from "./parent-turn-dispatch-validation";
 import {
 	maintenanceCompletionReceiptHash,
 	type MaintenanceEffectReceipt,
@@ -30,28 +31,6 @@ import { runtimeFailureClasses } from "./runtime-failure-classification";
 import { logTediRuntimeFailure } from "./runtime-failure-log";
 import { type NativeRootProof } from "./runtime-inference-origin";
 import type { RuntimeParentTurnsHost } from "./runtime-parent-turns";
-
-const DISPATCH_FIELD = /^[A-Za-z][A-Za-z0-9]{0,47}$/;
-
-/** Top-level journal field names that differ; values are never reported. */
-function changedDispatchFields(
-	prior: { params: object; id: string },
-	next: { params: object; id: string },
-): string[] {
-	const before = (prior.params ?? {}) as Record<string, unknown>;
-	const after = next.params as Record<string, unknown>;
-	const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])];
-	const changed = keys.filter(
-		(field) => JSON.stringify(before[field]) !== JSON.stringify(after[field]),
-	);
-	if (prior.id !== next.id) changed.push("id");
-	// Key order alone can change the serialized journal.
-	if (!changed.length && JSON.stringify(before) !== JSON.stringify(after))
-		changed.push("fieldOrder");
-	return changed
-		.map((field) => (DISPATCH_FIELD.test(field) ? field : "unnamed"))
-		.slice(0, 12);
-}
 
 export const parentTurnAdmission = {
 	parentServiceRunId(
@@ -322,16 +301,7 @@ export const parentTurnAdmission = {
 					stage: string;
 				}>(key, { noCache: true });
 				if (prior) {
-					const changedFields = changedDispatchFields(prior, {
-						params,
-						id: options.id,
-					});
-					if (changedFields.length)
-						throw new WorkflowDispatchError(
-							"Original admitted workflow dispatch changed",
-							"original_dispatch_changed",
-							{ changedFields },
-						);
+					assertOriginalDispatch(prior, { params, id: options.id });
 					if (
 						!options.reconfirmStarted &&
 						(prior.stage === "dispatched" ||
