@@ -48,6 +48,19 @@ test("a read whose own process stalled past the deadline gives the child the los
 	expect(await read).toEqual({ ok: true });
 });
 
+test("shutdown cancels a pending CLI read without waiting for its deadline", async () => {
+	const shutdown = new AbortController();
+	const read = readJsonChild(
+		process.execPath,
+		["-e", "setInterval(() => {}, 60_000)"],
+		60_000,
+		undefined,
+		{ signal: shutdown.signal },
+	);
+	shutdown.abort();
+	await expect(read).rejects.toThrow("Tedix CLI read cancelled");
+});
+
 test("a read cut short after the budget is spent gets one more slice", async () => {
 	let clock = 0;
 	const deadline = () => {

@@ -6,6 +6,7 @@ import {
 	adoptMachineWorkspace,
 	releaseMachineWorkspace,
 } from "./lane-machine-workspace-lifecycle";
+import { LocalExecutorPreflightError } from "./lane-routing";
 import { selfCommand } from "./shared";
 import { type Receipt } from "./lane-receipts";
 import type { DispatchItem } from "./lane-dispatch-projection";
@@ -124,7 +125,7 @@ export async function runSessionTurn(turnBrief: string, input: SessionTurn) {
 			executorTraits.launch?.turnCommand(thread.thread.id) ?? [],
 		);
 	const status = input.tediStatus();
-	if (!status.available) throw new Error(status.reason);
+	if (!status.available) throw new LocalExecutorPreflightError(status.reason);
 	const configDir =
 		input.ownerEnv.TEDIX_CONFIG_DIR || join(homedir(), ".tedix");
 	const [executable, prefix] = selfCommand();

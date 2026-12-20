@@ -3,7 +3,9 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { MACHINE_DEVICE_REVOKED_MESSAGE } from "@tedix/api-contract/schemas/machines";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { ZodError } from "zod";
 import { dispatcherReporterId } from "./dispatcher-health";
+import { CliReadError } from "./hooks/cli-json-read";
 import { beginFileLock } from "./local-file-lock";
 import {
 	forgetLinkedMachineDevice,
@@ -34,14 +36,40 @@ import { RUNNER_UPDATE_EXIT_CODE } from "./supervise-runner-restart";
 
 const POLICY_RETRY_MS = 5_000;
 const POLICY_MAX_AGE_MS = 5 * 60_000;
+// The child spends this budget on CLI startup, auth and the gateway read.
+const POLICY_READ_TIMEOUT_MS = 60_000;
+
+function policyReadFailure(error: unknown): string {
+	if (error instanceof ZodError) return "invalid-policy-response";
+	if (error instanceof CliReadError) {
+		if (error.status === 429 || error.code === "RATE_LIMITED")
+			return "rate-limited";
+		if (
+			error.status === 401 ||
+			error.status === 403 ||
+			error.code === "UNAUTHORIZED" ||
+			error.code === "FORBIDDEN"
+		)
+			return "authorization";
+		return "cli-read-failed";
+	}
+	if (error instanceof Error) {
+		if (error.message === "Tedix CLI read deadline elapsed") return "deadline";
+		if (error.message === "Tedix CLI returned invalid JSON")
+			return "invalid-json";
+	}
+	return "read-failed";
+}
 
 export function createMachineWritePolicy(
-	read: () => Promise<"allow" | "off" | undefined>,
+	read: (signal: AbortSignal) => Promise<"allow" | "off" | undefined>,
 	onChange: () => void,
+	log?: (event: string, reason: string) => void,
 ) {
 	let cached: { writePolicy: "allow" | "off"; writePolicyExpiresAt: number };
+	let lastFailure: string | undefined;
 	let timer: ReturnType<typeof setTimeout> | undefined;
-	let stopped = false;
+	const shutdown = new AbortController();
 	const current = (): {
 		writePolicy: MachineWritePolicy;
 		writePolicyExpiresAt?: number;
@@ -52,8 +80,14 @@ export function createMachineWritePolicy(
 
 	// Refresh independently of claims, which can take longer than the retry delay.
 	async function refresh() {
-		const mode = await read().catch(() => undefined);
-		if (stopped) return;
+		let mode: "allow" | "off" | undefined;
+		let failure = "no-policy";
+		try {
+			mode = await read(shutdown.signal);
+		} catch (error) {
+			failure = policyReadFailure(error);
+		}
+		if (shutdown.signal.aborted) return;
 		if (mode) {
 			const previous = current().writePolicy;
 			cached = {
@@ -61,6 +95,11 @@ export function createMachineWritePolicy(
 				writePolicyExpiresAt: Date.now() + POLICY_MAX_AGE_MS,
 			};
 			if (mode !== previous) onChange();
+			if (lastFailure) log?.("machine-write-policy-recovered", mode);
+			lastFailure = undefined;
+		} else if (failure !== lastFailure) {
+			log?.("machine-write-policy-read-failed", failure);
+			lastFailure = failure;
 		}
 		timer = setTimeout(
 			refresh,
@@ -72,7 +111,7 @@ export function createMachineWritePolicy(
 		start: refresh,
 		current,
 		stop: () => {
-			stopped = true;
+			shutdown.abort();
 			clearTimeout(timer);
 		},
 	};
@@ -134,11 +173,16 @@ export async function serveMachineTools(
 	let claimed = false;
 	let wake = () => {};
 	const policy = createMachineWritePolicy(
-		async () => {
-			const current = await readRunnerPolicy(scope, env);
+		async (signal) => {
+			const current = await readRunnerPolicy(scope, env, {
+				timeoutMs: POLICY_READ_TIMEOUT_MS,
+				cwd: homedir(),
+				signal,
+			});
 			return current ? (current.policy.machineWriteMode ?? "allow") : undefined;
 		},
 		() => wake(),
+		log,
 	);
 	let policyStarted = false;
 	const loop = createMachineToolsLoop({
@@ -219,7 +263,7 @@ export async function serveMachineTools(
 			if (lock.ready()) {
 				if (identity.write && !policyStarted) {
 					policyStarted = true;
-					await policy.start();
+					void policy.start();
 				}
 				const modeBeforeClaim = policy.current().writePolicy;
 				delay = await loop.cycle().catch(() => MACHINE_TOOL_IDLE_MS);

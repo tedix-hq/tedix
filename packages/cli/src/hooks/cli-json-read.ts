@@ -24,6 +24,7 @@ export interface ReadOptions {
 	 */
 	cwd?: string;
 	env?: NodeJS.ProcessEnv;
+	signal?: AbortSignal;
 	includeErrorMessage?: boolean;
 	/**
 	 * Asked when the deadline elapses: milliseconds the child may still need
@@ -64,6 +65,7 @@ export function readJsonChild(
 ): Promise<JsonObject> {
 	if (!Number.isFinite(timeoutMs) || timeoutMs <= 0)
 		return Promise.reject(new Error("Invalid CLI read timeout"));
+	if (options.signal?.aborted) return Promise.reject(options.signal.reason);
 	return new Promise((resolve, reject) => {
 		const child = spawn(command, args, {
 			env: {
@@ -128,6 +130,7 @@ export function readJsonChild(
 			terminal = true;
 			options.trace?.settled();
 			clearTimeout(timer);
+			options.signal?.removeEventListener("abort", abort);
 			child.stdout?.destroy();
 			child.stdin?.destroy();
 			kill("SIGTERM");
@@ -136,6 +139,7 @@ export function readJsonChild(
 			setTimeout(() => kill("SIGKILL"), 100);
 			reject(error);
 		};
+		const abort = () => fail(new Error("Tedix CLI read cancelled"));
 		// Monotonic, so a wall-clock jump cannot stretch the ceiling.
 		const hardDeadlineAt =
 			performance.now() +
@@ -171,6 +175,7 @@ export function readJsonChild(
 			fail(new Error("Tedix CLI read deadline elapsed"));
 		};
 		let timer = setTimeout(expire, timeoutMs);
+		options.signal?.addEventListener("abort", abort, { once: true });
 		if (input !== undefined) {
 			child.stdin?.on("error", () => {});
 			child.stdin?.end(input);
@@ -212,6 +217,7 @@ export function readJsonChild(
 				terminal = true;
 				options.trace?.settled();
 				clearTimeout(timer);
+				options.signal?.removeEventListener("abort", abort);
 				resolve(value);
 			} catch {
 				fail(new Error("Tedix CLI returned invalid JSON"));

@@ -19,6 +19,8 @@ import {
 	MACHINE_CHECKOUT_ISOLATION_KEY,
 } from "@tedix/api-contract/schemas/machine-grants";
 import { parseMachineToolInput } from "@tedix/api-contract/schemas/machine-tool-inputs";
+import { CliReadError } from "./hooks/cli-json-read";
+import { probeTediLane } from "./lane-executor-probe";
 import { createMachineWritePolicy } from "./lane-machine-tools";
 import { adoptMachineWorkspace } from "./lane-machine-workspace-lifecycle";
 import { machineWorkspaces } from "./lane-machine-workspaces";
@@ -192,10 +194,17 @@ test("failed policy reads keep writes allowed, retry quickly, and do not extend 
 	vi.useFakeTimers();
 	let now = Date.now();
 	const clock = spyOn(Date, "now").mockImplementation(() => now);
+	const refusal = new CliReadError(
+		"private server diagnostic",
+		"FORBIDDEN",
+		403,
+	);
 	const read = mock(async (): Promise<"allow" | "off" | undefined> => undefined)
 		.mockResolvedValueOnce("allow")
-		.mockRejectedValueOnce(new Error("policy read failed"));
-	const policy = createMachineWritePolicy(read, () => {});
+		.mockRejectedValueOnce(refusal)
+		.mockRejectedValueOnce(refusal);
+	const log = mock();
+	const policy = createMachineWritePolicy(read, () => {}, log);
 	const writeUnavailable = () =>
 		machineWritePolicyReason(policy.current().writePolicy);
 	const advance = async (ms: number) => {
@@ -213,6 +222,9 @@ test("failed policy reads keep writes allowed, retry quickly, and do not extend 
 
 		await advance(5_000);
 		expect(read).toHaveBeenCalledTimes(3);
+		expect(log.mock.calls).toEqual([
+			["machine-write-policy-read-failed", "authorization"],
+		]);
 
 		now += 5 * 60_000 - 65_000 - 1;
 		expect(writeUnavailable()).toBeUndefined();
@@ -223,6 +235,10 @@ test("failed policy reads keep writes allowed, retry quickly, and do not extend 
 		await advance(5_000);
 		expect(writeUnavailable()).toBe(
 			"Machine write tools are disabled by the organization runner policy",
+		);
+		expect(log).toHaveBeenLastCalledWith(
+			"machine-write-policy-recovered",
+			"off",
 		);
 	} finally {
 		policy.stop();
@@ -281,10 +297,14 @@ test("the organization policy withholds machine writes even when the local runne
 	expect(reportedMachineToolsIdentity(env, now).machineTools).toContain(
 		"run_command",
 	);
-	expect(machineWriteUnavailable(env, scope, now)).toBeUndefined();
-	expect(machineWriteUnavailable(env, scope, now + 1)).toBe(
-		"The organization runner policy could not be read",
+	expect(probeTediLane("cto", env, scope, now)).toEqual({ available: true });
+	expect(reportedMachineToolsIdentity(env, now + 1).machineTools).not.toContain(
+		"run_command",
 	);
+	expect(probeTediLane("cto", env, scope, now + 1)).toEqual({
+		available: false,
+		reason: "The organization runner policy could not be read",
+	});
 
 	report("off");
 	expect(reportedMachineToolsIdentity(env, now).machineTools).not.toContain(

@@ -6,7 +6,11 @@ import {
 import { ResolvedRoutingModeSchema } from "@tedix/api-contract/schemas/routing-mode";
 import { RoutingProfileStateSchema } from "@tedix/api-contract/schemas/routing-profile";
 import { readWorkspaceCredentials } from "./credential-store";
-import { cliRead, type ReadJson } from "./hooks/cli-json-read";
+import {
+	cliRead,
+	type ReadJson,
+	type ReadOptions,
+} from "./hooks/cli-json-read";
 import { isMultiOrganizationMcpUrl } from "./oauth-scope-selection";
 import { parseServerResponse } from "./server-response";
 import { migrateHostedCredits } from "./scheduler-startup-credits";
@@ -111,12 +115,14 @@ export async function readOrganizationRoutingProfile(
 export async function readRunnerPolicy(
 	scope: RunnerPolicyScope,
 	env: NodeJS.ProcessEnv,
+	options: Pick<ReadOptions, "cwd" | "signal"> & { timeoutMs?: number } = {},
 ): Promise<EffectiveRunnerPolicy | null> {
+	const { timeoutMs = 10_000, ...readOptions } = options;
 	const value = await cliRead(
 		runnerPolicyReadArgs(scope, env),
-		10_000,
+		timeoutMs,
 		undefined,
-		{ env, includeErrorMessage: true },
+		{ ...readOptions, env, includeErrorMessage: true },
 	);
 	return parseRunnerPolicyResult(value);
 }
