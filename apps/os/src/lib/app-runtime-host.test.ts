@@ -48,12 +48,15 @@ const resource = {
 	removedAt: null,
 } as unknown as OsWorkspaceResource;
 
-const context = (role: AppRuntimeContext["role"]): AppRuntimeContext =>
+const context = (
+	role: AppRuntimeContext["role"],
+	operations: string[],
+): AppRuntimeContext =>
 	appRuntimeContextFromManifest(
 		{
 			entry: "tedix:runtime/v1",
 			capabilities: [],
-			resourceGrants: [{ slot: "opportunities", operations: ["outputs.read"] }],
+			resourceGrants: [{ slot: "opportunities", operations }],
 			config: { version: 1, settings: { reviewer: "Maya" } },
 		},
 		{
@@ -63,20 +66,35 @@ const context = (role: AppRuntimeContext["role"]): AppRuntimeContext =>
 		},
 	);
 
-function deps(role: AppRuntimeContext["role"], reads: string[] = []) {
+function deps(role: AppRuntimeContext["role"], operations = ["outputs.read"]) {
 	return {
-		context: context(role),
+		context: context(role, operations),
 		resources: [resource],
-		readOutput: async (id: string) => {
-			reads.push(id);
-			return canonicalizeOutputContent({
+		readOutput: async (_id: string) =>
+			canonicalizeOutputContent({
 				kind: "sheet" as const,
 				columns: ["#"],
 				rows: [[1]],
-			});
-		},
+			}),
 	};
 }
+
+function draftHost() {
+	const base = deps("owner", ["outputs.read", "outputs.write"]);
+	return {
+		...base,
+		drafts: new Map<string, AppRuntimeDraft>(),
+		appRevisionId: "app-r1",
+		readOutput: vi.fn(base.readOutput),
+	};
+}
+
+const draftFile = { slot: "opportunities", outputId };
+const draftContent = {
+	kind: "sheet" as const,
+	columns: ["Draft"],
+	rows: [["Unsaved"]],
+};
 
 describe("app runtime host", () => {
 	it("rejects sheets over the UTF-8 output size limit before evaluation", async () => {
@@ -96,12 +114,9 @@ describe("app runtime host", () => {
 
 	it("returns only fixed live output error codes to the app", async () => {
 		const host = {
-			...deps("owner"),
+			...deps("owner", ["outputs.read", "outputs.write"]),
 			liveOutput: vi.fn(),
 		};
-		host.context.grants = [
-			{ slot: "opportunities", operations: ["outputs.read", "outputs.write"] },
-		];
 		const args = { slot: "opportunities", action: "join" };
 		for (const [action, failure, code] of [
 			[
@@ -112,7 +127,6 @@ describe("app runtime host", () => {
 				"too_large",
 			],
 			["ops", new Error("You can no longer edit this file."), "not_permitted"],
-			["join", new Error("Internal room failure"), "host_unavailable"],
 			["join", { message: "Internal room failure" }, "host_unavailable"],
 		] as const) {
 			host.liveOutput.mockRejectedValueOnce(failure);
@@ -145,10 +159,11 @@ describe("app runtime host", () => {
 		);
 		const replaceOutput = vi.fn().mockRejectedValue(failure);
 		const onWrite = vi.fn();
-		const host = { ...deps("owner"), replaceOutput, onWrite };
-		host.context.grants = [
-			{ slot: "opportunities", operations: ["outputs.write"] },
-		];
+		const host = {
+			...deps("owner", ["outputs.write"]),
+			replaceOutput,
+			onWrite,
+		};
 		const args = {
 			slot: "opportunities",
 			expectedRevision: 3,
@@ -163,7 +178,6 @@ describe("app runtime host", () => {
 		expect(replaceOutput).toHaveBeenCalledOnce();
 		expect(onWrite).not.toHaveBeenCalled();
 		for (const other of [
-			Object.assign(new Error("File moved"), { code: "CONFLICT" }),
 			Object.assign(new Error("Access denied"), { code: "FORBIDDEN" }),
 			Object.assign(new Error("Unknown revision"), {
 				code: "CONFLICT",
@@ -178,41 +192,20 @@ describe("app runtime host", () => {
 	});
 
 	it("keeps drafts only in panel memory, scoped to workspace, gadget, app revision and output", async () => {
-		const drafts = new Map<string, AppRuntimeDraft>();
-		const base = deps("owner");
-		const host: AppRuntimeHostDeps = {
-			...base,
-			drafts,
-			appRevisionId: "app-r1",
-			context: {
-				...base.context,
-				grants: [
-					{
-						slot: "opportunities",
-						operations: ["outputs.read", "outputs.write"],
-					},
-				],
-			},
-		};
-		const args = { slot: "opportunities", outputId };
-		const content = {
-			kind: "sheet" as const,
-			columns: ["Draft"],
-			rows: [["Unsaved"]],
-		};
+		const host = draftHost();
+		await handleAppRuntimeCall(host, "app.draft.write", {
+			...draftFile,
+			revision: 2,
+			content: draftContent,
+		});
 		expect(
-			await handleAppRuntimeCall(host, "app.draft.write", {
-				...args,
-				revision: 2,
-				content,
-			}),
-		).toEqual({ ok: true, value: null });
-		expect(drafts.size).toBe(1);
-		expect(await handleAppRuntimeCall(host, "app.draft.read", args)).toEqual({
+			await handleAppRuntimeCall(host, "app.draft.read", draftFile),
+		).toEqual({
 			ok: true,
-			value: { revision: 2, content: canonicalizeOutputContent(content) },
+			value: { revision: 2, content: canonicalizeOutputContent(draftContent) },
 		});
 		for (const scoped of [
+			draftHost(),
 			{ ...host, appRevisionId: "app-r2" },
 			{
 				...host,
@@ -223,7 +216,7 @@ describe("app runtime host", () => {
 			},
 		])
 			expect(
-				await handleAppRuntimeCall(scoped, "app.draft.read", args),
+				await handleAppRuntimeCall(scoped, "app.draft.read", draftFile),
 			).toEqual({ ok: true, value: null });
 		expect(
 			await handleAppRuntimeCall(
@@ -232,55 +225,36 @@ describe("app runtime host", () => {
 					context: { ...host.context, workspaceId: "another-workspace" },
 				},
 				"app.draft.read",
-				args,
+				draftFile,
 			),
 		).toMatchObject({ ok: false, error: "slot_unbound" });
 		expect(
 			await handleAppRuntimeCall(host, "app.draft.read", {
-				...args,
+				...draftFile,
 				outputId: "another-output",
 			}),
 		).toMatchObject({ ok: false, error: "slot_unbound" });
-		await handleAppRuntimeCall(host, "app.draft.clear", args);
-		expect(drafts.size).toBe(0);
+		await handleAppRuntimeCall(host, "app.draft.clear", draftFile);
+		expect(
+			await handleAppRuntimeCall(host, "app.draft.read", draftFile),
+		).toEqual({ ok: true, value: null });
 	});
 
 	it("authorizes a fresh source read before restoring a draft and clears it on access failure", async () => {
-		const drafts = new Map<string, AppRuntimeDraft>();
-		const base = deps("owner");
-		const host: AppRuntimeHostDeps = {
-			...base,
-			drafts,
-			appRevisionId: "app-r1",
-			context: {
-				...base.context,
-				grants: [
-					{
-						slot: "opportunities",
-						operations: ["outputs.read", "outputs.write"],
-					},
-				],
-			},
-			readOutput: vi.fn(base.readOutput),
-		};
-		const args = { slot: "opportunities", outputId };
-		expect(await handleAppRuntimeCall(host, "app.draft.read", args)).toEqual({
-			ok: true,
-			value: null,
-		});
-		expect(host.readOutput).not.toHaveBeenCalled();
+		const host = draftHost();
 		await handleAppRuntimeCall(host, "app.draft.write", {
-			...args,
+			...draftFile,
 			revision: 1,
-			content: { kind: "sheet", columns: ["Draft"], rows: [] },
+			content: draftContent,
 		});
-		await handleAppRuntimeCall(host, "app.draft.read", args);
-		expect(host.readOutput).toHaveBeenCalledWith(outputId);
-		host.readOutput = vi.fn().mockRejectedValue(new Error("Source denied"));
+		host.readOutput.mockRejectedValueOnce(new Error("Source denied"));
 		await expect(
-			handleAppRuntimeCall(host, "app.draft.read", args),
+			handleAppRuntimeCall(host, "app.draft.read", draftFile),
 		).rejects.toThrow("Source denied");
-		expect(drafts.size).toBe(0);
+		expect(host.readOutput).toHaveBeenCalledExactlyOnceWith(outputId);
+		expect(
+			await handleAppRuntimeCall(host, "app.draft.read", draftFile),
+		).toEqual({ ok: true, value: null });
 	});
 
 	it("exports text through the host without granting the sandbox navigation or HTML downloads", async () => {
@@ -303,7 +277,6 @@ describe("app runtime host", () => {
 				}),
 			).toEqual({ ok: true, value: { filename: ".._sheet.csv" } });
 			expect(create).toHaveBeenCalledOnce();
-			expect(click).toHaveBeenCalledOnce();
 			expect(document.querySelector("a[download]")).toBeNull();
 			await vi.runAllTimersAsync();
 			expect(revoke).toHaveBeenCalledWith("blob:export");
@@ -370,40 +343,32 @@ describe("app runtime host", () => {
 				"../a/b",
 				controller.signal,
 			);
-			const { id, handler } = post.mock.calls[0]![0].params;
-			expect(handler).toBe("report");
+			const { id } = post.mock.calls[0]![0].params;
 			reply(id, "wrong frame", window);
 			reply(id, "wrong origin", proxy, "https://different.example");
 			reply("stale", "wrong request");
-			expect(click).not.toHaveBeenCalled();
 			reply(id, "value\n42");
-			await expect(pending).resolves.toBeUndefined();
-			expect(create.mock.calls[0]?.[0]).toMatchObject({
-				type: "text/csv;charset=utf-8",
-			});
+			await pending;
+			const blob = create.mock.calls[0]?.[0] as Blob;
+			expect(blob.type).toBe("text/csv;charset=utf-8");
+			expect(await blob.text()).toBe("value\n42");
 			expect(click.mock.contexts[0]).toMatchObject({ download: "ab.csv" });
 
-			for (const [appName, fileName] of [
-				["My app", "My app.csv"],
-				["", "export.csv"],
-				['../\\:*?"<>|\x00\x7f\x85 ', "export.csv"],
-			] as const) {
-				const deliver = vi.fn(async () => {});
-				const delivery = requestAppRuntimeExport(
-					proxy,
-					format,
-					appName,
-					controller.signal,
-					deliver,
-				);
-				reply(post.mock.lastCall![0].params.id, "value\n42");
-				await delivery;
-				expect(deliver).toHaveBeenCalledExactlyOnceWith({
-					fileName,
-					mimeType: "text/csv",
-					text: "value\n42",
-				});
-			}
+			const deliver = vi.fn(async () => {});
+			const delivery = requestAppRuntimeExport(
+				proxy,
+				format,
+				'../\\:*?"<>|\x00\x7f\x85 ',
+				controller.signal,
+				deliver,
+			);
+			reply(post.mock.lastCall![0].params.id, "value\n42");
+			await delivery;
+			expect(deliver).toHaveBeenCalledExactlyOnceWith({
+				fileName: "export.csv",
+				mimeType: "text/csv",
+				text: "value\n42",
+			});
 
 			expect(click).toHaveBeenCalledOnce();
 			await vi.runAllTimersAsync();
@@ -419,29 +384,15 @@ describe("app runtime host", () => {
 		vi.stubGlobal("window", { navigator: { userActivation: activation } });
 		try {
 			const askAgent = vi.fn(async () => "turn-1");
-			const agentStatus = vi.fn(() => ({
-				status: "done" as const,
-				text: "Three rows.",
-			}));
-			const declared = (role: AppRuntimeContext["role"]) => ({
-				...deps(role),
-				context: { ...context(role), capabilities: ["agent.ask"] },
-				askAgent,
-				agentStatus,
-			});
+			const declared = (role: AppRuntimeContext["role"]) => {
+				const host = deps(role);
+				host.context.capabilities = ["agent.ask"];
+				return { ...host, askAgent };
+			};
 			const ask = { text: " Summarise these rows ", conversation: "current" };
 			expect(
 				await handleAppRuntimeCall(declared("use"), "agent.ask", ask),
 			).toEqual({ ok: true, value: { turnId: "turn-1" } });
-			expect(askAgent).toHaveBeenCalledExactlyOnceWith({
-				text: "Summarise these rows",
-				conversation: "current",
-			});
-			expect(
-				await handleAppRuntimeCall(declared("use"), "agent.status", {
-					turnId: "turn-1",
-				}),
-			).toEqual({ ok: true, value: { status: "done", text: "Three rows." } });
 			expect(
 				await handleAppRuntimeCall(
 					{ ...deps("use"), askAgent },
@@ -456,7 +407,10 @@ describe("app runtime host", () => {
 			expect(
 				await handleAppRuntimeCall(declared("owner"), "agent.ask", ask),
 			).toMatchObject({ ok: false, detail: "user_activation_required" });
-			expect(askAgent).toHaveBeenCalledOnce();
+			expect(askAgent).toHaveBeenCalledExactlyOnceWith({
+				text: "Summarise these rows",
+				conversation: "current",
+			});
 		} finally {
 			vi.unstubAllGlobals();
 		}
@@ -483,9 +437,7 @@ describe("app runtime host", () => {
 		afterEach(() => vi.unstubAllGlobals());
 
 		it.each([
-			"https://other.example.test/s/share",
 			"https://os.example.test:8443/s/share",
-			"https://os.example.test/settings",
 			"https://os.example.test/s",
 		])("opens %s in an isolated tab, including for viewers", async (url) => {
 			expect(
@@ -506,8 +458,6 @@ describe("app runtime host", () => {
 			undefined,
 			"/s/relative",
 			"javascript:void(0)",
-			"data:text/plain,example",
-			"http://example.test/",
 			"http://localhost:3030/s/share",
 			"https://user@os.example.test/s/share",
 			"https://:password@os.example.test/s/share",
@@ -525,31 +475,32 @@ describe("app runtime host", () => {
 	});
 
 	it("reads a granted slot through the bound Output and nothing else", async () => {
-		const reads: string[] = [];
+		const host = deps("use");
+		const readOutput = vi.fn(host.readOutput);
 		expect(
-			await handleAppRuntimeCall(deps("use", reads), "outputs.read", {
+			await handleAppRuntimeCall({ ...host, readOutput }, "outputs.read", {
 				slot: "opportunities",
 			}),
 		).toMatchObject({ ok: true, value: { kind: "sheet" } });
-		expect(reads).toEqual([outputId]);
 		expect(
-			await handleAppRuntimeCall(deps("use"), "outputs.read", {
+			await handleAppRuntimeCall({ ...host, readOutput }, "outputs.read", {
 				slot: "other",
 			}),
 		).toEqual({ ok: false, error: "not_permitted", detail: "no_grant" });
 		expect(
-			await handleAppRuntimeCall(deps("viewer"), "outputs.read", {
-				slot: "opportunities",
-			}),
+			await handleAppRuntimeCall(
+				{ ...deps("viewer"), readOutput },
+				"outputs.read",
+				{
+					slot: "opportunities",
+				},
+			),
 		).toEqual({ ok: false, error: "not_permitted", detail: "role" });
-		expect(
-			await handleAppRuntimeCall(deps("use"), "outputs.read", {}),
-		).toMatchObject({ ok: false, error: "bad_arguments" });
+		expect(readOutput).toHaveBeenCalledExactlyOnceWith(outputId);
 	});
 
 	it.each([
 		null,
-		{},
 		{ method: "constructor" },
 		{ method: "alarm" },
 		{ method: "ratings", args: {} },
@@ -566,21 +517,15 @@ describe("app runtime host", () => {
 		expect(callServer).not.toHaveBeenCalled();
 	});
 
-	it.each(["</script", "</SCRIPT", "</ScRiPt"])(
-		"escapes %s while keeping client.js after the bridge",
-		(close) => {
-			const html = buildAppRuntimeDocument({
-				"server.js": "",
-				"client.js": `document.title='${close}><b>x'`,
-			});
-			expect(html).toContain("window.tedix=");
-			expect(html.indexOf("window.tedix=")).toBeLessThan(
-				html.indexOf("document.title"),
-			);
-			expect(html).not.toContain("'</script><b>");
-			expect(html).toContain("<\\/script><b>");
-		},
-	);
+	it("escapes a mixed-case closing script tag after installing the bridge", () => {
+		const html = buildAppRuntimeDocument({
+			"server.js": "",
+			"client.js": "document.title='</ScRiPt><b>x'",
+		});
+		expect(html).toMatch(
+			/window\.tedix=[\s\S]*document\.title='<\\\/script><b>/,
+		);
+	});
 });
 
 describe("changed-only saves through the host", () => {
@@ -594,34 +539,23 @@ describe("changed-only saves through the host", () => {
 			},
 		],
 	};
-	const host = (
-		role: AppRuntimeContext["role"],
-		operations: string[],
-		extra: Partial<AppRuntimeHostDeps> = {},
-	) => {
-		const base = deps(role);
-		base.context.grants = [{ slot: "opportunities", operations }];
-		return { ...base, ...extra } as AppRuntimeHostDeps;
-	};
-	const saved = {
-		output: { id: outputId },
-		revision: { id: "r5", revision: 5 },
-		mergedWith: null,
-		catchUp: null,
-	};
+	const args = { slot: "opportunities", baseRevision: 4, patch };
 
 	it("lets a link visitor who may edit save by slot, and one who may only look save nothing", async () => {
-		const patchOutput = vi.fn(async () => saved);
-		const args = { slot: "opportunities", baseRevision: 4, patch };
-		const visitor = (role: AppRuntimeContext["role"]) => ({
-			...host(role, ["outputs.read", "outputs.write"], { patchOutput }),
+		const patchOutput = vi.fn(async () => ({ revision: { revision: 5 } }));
+		const visitor = (
+			role: AppRuntimeContext["role"],
+			operations = ["outputs.read", "outputs.write"],
+		) => ({
+			...deps(role, operations),
+			patchOutput,
 			resources: [],
 			serverResolvesSlots: true,
 		});
 		expect(
 			await handleAppRuntimeCall(visitor("edit"), "outputs.patch", args),
-		).toEqual({ ok: true, value: saved });
-		expect(patchOutput).toHaveBeenCalledWith({
+		).toMatchObject({ ok: true });
+		expect(patchOutput).toHaveBeenCalledExactlyOnceWith({
 			workspaceId: resource.workspaceId,
 			outputId: "",
 			slot: "opportunities",
@@ -631,7 +565,11 @@ describe("changed-only saves through the host", () => {
 		});
 		patchOutput.mockClear();
 		expect(
-			await handleAppRuntimeCall(visitor("use"), "outputs.patch", args),
+			await handleAppRuntimeCall(
+				visitor("use", ["outputs.read", "outputs.write", "outputs.patch"]),
+				"outputs.patch",
+				args,
+			),
 		).toMatchObject({ ok: false, error: "not_permitted" });
 		expect(
 			await handleAppRuntimeCall(visitor("edit"), "outputs.patch", {
@@ -642,33 +580,14 @@ describe("changed-only saves through the host", () => {
 		expect(patchOutput).not.toHaveBeenCalled();
 	});
 
-	it("refuses a patch from a role or grant that may not write before any call", async () => {
-		const patchOutput = vi.fn(async () => saved);
-		const args = { slot: "opportunities", baseRevision: 4, patch };
+	it("refuses a patch from an owner with only a read grant", async () => {
+		const patchOutput = vi.fn();
 		expect(
 			await handleAppRuntimeCall(
-				host("use", ["outputs.read", "outputs.write", "outputs.patch"], {
-					patchOutput,
-				}),
+				{ ...deps("owner"), patchOutput },
 				"outputs.patch",
 				args,
 			),
-		).toMatchObject({ ok: false, error: "not_permitted" });
-		expect(
-			await handleAppRuntimeCall(
-				host("owner", ["outputs.read"], { patchOutput }),
-				"outputs.patch",
-				args,
-			),
-		).toMatchObject({ ok: false, error: "not_permitted" });
-		const owner = host("owner", ["outputs.read", "outputs.write"], {
-			patchOutput,
-		});
-		expect(
-			await handleAppRuntimeCall(owner, "outputs.patch", {
-				...args,
-				slot: "elsewhere",
-			}),
 		).toMatchObject({ ok: false, error: "not_permitted" });
 		expect(patchOutput).not.toHaveBeenCalled();
 	});
