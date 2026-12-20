@@ -184,6 +184,11 @@ export async function lexicalRecall(
 			// fetches and decompresses it again. Only eligible rows are ranked,
 			// and each branch's match is its index condition alone: a single OR
 			// with the backfill branch was rechecked on every row (18 Dec 2026).
+			// The CTE ranks each row as the scan pulls it, so stop pulling at
+			// POSTGRES_RECALL_CANDIDATES eligible rows. Ranking every eligible row
+			// of the pool read out-of-line vectors for about a third of the
+			// statement's buffers locally, and the statement still stopped at its
+			// budget in production (20 Dec 2026).
 			const sparseMatch = (vectorMatch: SQL) =>
 				db
 					.select({
@@ -214,16 +219,18 @@ export async function lexicalRecall(
 				.select({ factId: sql<string>`sparse_matches.fact_id`.as("fact_id") })
 				.from(
 					sql`(WITH sparse_hits AS MATERIALIZED (${sparseMatches})
-					SELECT sparse_fact_id, sparse_eligible, sparse_rank FROM sparse_hits LIMIT ${POSTGRES_RECALL_POOL}
-					) AS sparse_matches(fact_id, eligible, rank)`,
+					SELECT sparse_fact_id, sparse_rank FROM (
+						SELECT sparse_fact_id, sparse_eligible, sparse_rank FROM sparse_hits LIMIT ${POSTGRES_RECALL_POOL}
+					) AS sparse_pool WHERE sparse_eligible LIMIT ${POSTGRES_RECALL_CANDIDATES}
+					) AS sparse_matches(fact_id, rank)`,
 				)
-				.where(sql`sparse_matches.eligible`)
 				.orderBy(desc(sql`sparse_matches.rank`), sql`sparse_matches.fact_id`)
 				.limit(LEXICAL_RECALL_ARM_CANDIDATES);
+			// Matches are tested and then ranked: decompress each vector once.
 			const parsedFacts = postgresLexicalPool(
 				db,
 				scope,
-				contentVector,
+				sql`(${contentVector}) || ''::tsvector`,
 				densePool,
 			);
 			const denseArm = db
