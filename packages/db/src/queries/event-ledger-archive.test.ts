@@ -1,14 +1,12 @@
 import { DatabaseSync } from "node:sqlite";
-import { fileURLToPath } from "node:url";
 import { eq, sql } from "drizzle-orm";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import { skillUsageEvents } from "../schema/cognitive";
 import { tediCronExecutions } from "../schema/cron-executions";
 import { createD1Facade } from "../test/d1-facade";
-import { createPGliteFacade } from "../test/pglite-facade";
+import { createMigratedPGlite } from "../test/pglite-facade";
 import { tableDdl } from "../test/schema-ddl";
 import { eventLedgerCutoffProblem } from "./event-ledger-archive/policy";
 import {
@@ -47,37 +45,17 @@ const scope: EventLedgerScope = {
 	before: "2026-03-01",
 };
 
-async function copyAll(
-	core: ReturnType<typeof store>,
-	logs: ReturnType<typeof store>,
-	historical: ReturnType<typeof store>[] = [],
-	input: Parameters<typeof copyEventLedgerPage>[3] = scope,
-) {
-	let after: { at: string; id: string } | undefined;
-	let rows = 0;
-	do {
-		const page = await copyEventLedgerPage(core, logs, historical, {
-			...input,
-			after,
-		});
-		rows += page.verifiedRows;
-		after = page.next ?? undefined;
-	} while (after);
-	return rows;
-}
-
 async function parity(
 	core: ReturnType<typeof store>,
-	partitions: ReturnType<typeof store>[],
-	input: EventLedgerScope = scope,
+	logs: ReturnType<typeof store>,
 ) {
 	let carry;
 	let after: { at: string; id: string } | undefined;
 	do {
 		const page = await readEventLedgerParity(
 			core,
-			partitions,
-			{ ...input, after },
+			[logs],
+			{ ...scope, after },
 			carry,
 		);
 		carry = page.totals;
@@ -86,8 +64,19 @@ async function parity(
 	return carry!;
 }
 
+const cronScope = { ...scope, table: "tedi_cron_executions" as const };
+const cronRun = (id: string, status: "running" | "success" | "failure") => ({
+	id,
+	tediId: "tedi_1",
+	orgId: "org_a",
+	cronName: "brain-reflection",
+	fireKey: `cron:s:${id}`,
+	status,
+	startedAt: "2026-01-01T00:00:00.000Z",
+});
+
 describe("event ledger staging", () => {
-	it("copies one organization's rows past the cutoff, across pages, and keeps core", async () => {
+	it("copies one organization's rows before the cutoff, across pages, and keeps core", async () => {
 		const core = store();
 		const logs = store();
 		const rows = Array.from({ length: 130 }, (_, i) =>
@@ -103,132 +92,116 @@ describe("event ledger staging", () => {
 		];
 		for (let i = 0; i < all.length; i += 5)
 			await core.insert(skillUsageEvents).values(all.slice(i, i + 5));
-		const before = await parity(core, [logs]);
-		expect(before).toMatchObject({
-			coreRows: 130,
-			logsRows: 0,
-			missingInLogs: 130,
+		const before = await parity(core, logs);
+		expect(before.missingInLogs).toBe(rows.length);
+
+		const first = await copyEventLedgerPage(core, logs, [], scope);
+		await copyEventLedgerPage(core, logs, [], {
+			...scope,
+			after: first.next ?? undefined,
 		});
-
-		expect(await copyAll(core, logs)).toBe(130);
-		// A replay verifies the same rows and writes nothing new.
-		expect(await copyAll(core, logs)).toBe(130);
-		expect(await logs.select().from(skillUsageEvents)).toHaveLength(130);
-		expect(await core.select().from(skillUsageEvents)).toHaveLength(132);
-
-		const after = await parity(core, [logs]);
-		expect(after).toMatchObject({
-			coreRows: 130,
-			logsRows: 130,
+		// The first page can be retried after both pages have been copied.
+		expect(await copyEventLedgerPage(core, logs, [], scope)).toEqual(first);
+		const archived = await logs
+			.select({ id: skillUsageEvents.id })
+			.from(skillUsageEvents);
+		expect(archived.map(({ id }) => id).sort()).toEqual(
+			rows.map(({ id }) => id),
+		);
+		expect(await core.select().from(skillUsageEvents)).toHaveLength(all.length);
+		expect(await parity(core, logs)).toMatchObject({
+			coreRows: rows.length,
+			logsRows: rows.length,
 			missingInLogs: 0,
 			missingInCore: 0,
 			divergentRows: 0,
+			coreDigest: before.coreDigest,
+			logsDigest: before.coreDigest,
 		});
-		expect(after.coreDigest).toBe(after.logsDigest);
-		expect(after.coreDigest).toBe(before.coreDigest);
 	});
 
 	it("verifies ids held by a historical partition and stops on a divergent copy", async () => {
 		const core = store();
 		const writer = store();
 		const old = store();
+		const archived = usage("a", "2026-01-01T00:00:00.000Z");
 		await core
 			.insert(skillUsageEvents)
-			.values([
-				usage("a", "2026-01-01T00:00:00.000Z"),
-				usage("b", "2026-01-02T00:00:00.000Z"),
-			]);
-		await old
-			.insert(skillUsageEvents)
-			.values(usage("a", "2026-01-01T00:00:00.000Z"));
-		expect(await copyAll(core, writer, [old])).toBe(2);
+			.values([archived, usage("b", "2026-01-02T00:00:00.000Z")]);
+		await old.insert(skillUsageEvents).values(archived);
+		await copyEventLedgerPage(core, writer, [old], scope);
 		expect(
-			(await writer.select().from(skillUsageEvents)).map((r) => r.id),
-		).toEqual(["b"]);
-		const both = await parity(core, [writer, old]);
-		expect(both).toMatchObject({ logsRows: 2, divergentRows: 0 });
+			await writer.select({ id: skillUsageEvents.id }).from(skillUsageEvents),
+		).toEqual([{ id: "b" }]);
 
 		await writer
 			.update(skillUsageEvents)
 			.set({ outcome: "failure" })
 			.where(eq(skillUsageEvents.id, "b"));
-		await expect(copyAll(core, writer, [old])).rejects.toThrow(
-			EventLedgerArchiveError,
-		);
-		expect(await parity(core, [writer, old])).toMatchObject({
-			divergentRows: 1,
-		});
+		await expect(
+			copyEventLedgerPage(core, writer, [old], scope),
+		).rejects.toThrow(EventLedgerArchiveError);
+		const { totals } = await readEventLedgerParity(core, [writer, old], scope);
+		expect(totals).toMatchObject({ logsRows: 2, divergentRows: 1 });
 	});
 
 	it("copies only finished cron runs keyed by org_id", async () => {
 		const core = store();
 		const logs = store();
-		const run = (id: string, status: "running" | "success" | "failure") => ({
-			id,
-			tediId: "tedi_1",
-			orgId: "org_a",
-			cronName: "brain-reflection",
-			fireKey: `cron:s:${id}`,
-			status,
-			startedAt: "2026-01-01T00:00:00.000Z",
-			transitions: { z: 1, a: [2] },
-		});
 		await core
 			.insert(tediCronExecutions)
 			.values([
-				run("done", "success"),
-				run("failed", "failure"),
-				run("open", "running"),
+				cronRun("done", "success"),
+				cronRun("failed", "failure"),
+				cronRun("open", "running"),
 			]);
-		const cron = { ...scope, table: "tedi_cron_executions" as const };
-		expect(await copyAll(core, logs, [], cron)).toBe(2);
-		expect(await parity(core, [logs], cron)).toMatchObject({
-			coreRows: 2,
-			logsRows: 2,
-			divergentRows: 0,
-		});
+		await copyEventLedgerPage(core, logs, [], cronScope);
+		const archived = await logs
+			.select({ id: tediCronExecutions.id })
+			.from(tediCronExecutions);
+		expect(archived.map(({ id }) => id).sort()).toEqual(["done", "failed"]);
 	});
 
 	it("restores missing rows into core without overwriting or bypassing replay guards", async () => {
 		const core = store();
 		const logs = store();
-		await core
+		const kept = usage("kept", "2026-01-01T00:00:00.000Z");
+		const lost = usage("lost", "2026-01-02T00:00:00.000Z");
+		await logs
 			.insert(skillUsageEvents)
 			.values([
-				usage("kept", "2026-01-01T00:00:00.000Z"),
-				usage("lost", "2026-01-02T00:00:00.000Z"),
+				{ ...kept, outcome: "failure" },
+				lost,
 				usage("guarded", "2026-01-03T00:00:00.000Z"),
 			]);
-		await copyAll(core, logs);
-		const copied = await parity(core, [logs]);
-		await core.delete(skillUsageEvents).where(eq(skillUsageEvents.id, "lost"));
-		await core
-			.delete(skillUsageEvents)
-			.where(eq(skillUsageEvents.id, "guarded"));
-		// A later row now holds the guarded row's replay key (run, epoch).
-		await core.insert(skillUsageEvents).values(
-			usage("replay", "2026-04-01T00:00:00.000Z", {
-				runId: "run_guarded",
-			}),
-		);
-		expect(await parity(core, [logs])).toMatchObject({ missingInCore: 2 });
+		// A later row holds the guarded row's replay key (run, epoch).
+		const replay = usage("replay", "2026-04-01T00:00:00.000Z", {
+			runId: "run_guarded",
+		});
+		await core.insert(skillUsageEvents).values([kept, replay]);
+		const readCore = () =>
+			core.select().from(skillUsageEvents).orderBy(skillUsageEvents.id);
+		const before = await readCore();
+		const [keptInCore, replayInCore] = before;
 
 		const dry = await restoreEventLedgerPage(core, [logs], scope, true);
-		expect(dry).toMatchObject({ restoredRows: 2, alreadyInCore: 1 });
-		expect(await core.select().from(skillUsageEvents)).toHaveLength(2);
+		expect(dry.restoredRows).toBe(2);
+		expect(await readCore()).toEqual(before);
 
-		const applied = await restoreEventLedgerPage(core, [logs], scope, false);
-		expect(applied).toMatchObject({
-			dryRun: false,
+		expect(
+			await restoreEventLedgerPage(core, [logs], scope, false),
+		).toMatchObject({
 			restoredRows: 1,
-			alreadyInCore: 1,
 			conflictedRows: 1,
-			divergentRows: 0,
-			next: null,
+			divergentRows: 1,
 		});
-		const restored = await parity(core, [logs]);
-		expect(restored).toMatchObject({ missingInCore: 1, missingInLogs: 0 });
-		expect(copied.missingInCore).toBe(0);
+		expect(await readCore()).toEqual([
+			keptInCore,
+			expect.objectContaining(lost),
+			replayInCore,
+		]);
+		const { totals } = await readEventLedgerParity(core, [logs], scope);
+		expect(totals.missingInCore).toBe(1);
 	});
 
 	it("refuses a cutoff inside the table's keep floor", () => {
@@ -242,14 +215,8 @@ describe("event ledger staging", () => {
 	});
 
 	it("copies from core Postgres to LOGS_DB with equal digests and restores with core foreign keys", async () => {
-		const fixture = await createPGliteFacade();
+		const fixture = await createMigratedPGlite();
 		try {
-			for (const migration of readMigrationFiles({
-				migrationsFolder: fileURLToPath(
-					new URL("../../drizzle-pg", import.meta.url),
-				),
-			}))
-				for (const ddl of migration.sql) await fixture.engine.exec(ddl);
 			const core = fixture.db;
 			await core.run(
 				sql`INSERT INTO organizations(id,name,slug) VALUES ('org_a','A','a')`,
@@ -258,43 +225,30 @@ describe("event ledger staging", () => {
 				sql`INSERT INTO tedis(id,organization_id,name,slug,status) VALUES ('tedi_1','org_a','T','t','active')`,
 			);
 			const crons = coreTable(core, tediCronExecutions);
-			await core.insert(crons).values(
-				["a", "b"].map((id) => ({
-					id,
-					tediId: "tedi_1",
-					orgId: "org_a",
-					cronName: "brain-reflection",
-					fireKey: `cron:s:${id}`,
-					status: "success" as const,
-					startedAt: "2026-01-01T00:00:00.000Z",
-					finishedAt: "2026-01-01T00:01:00.000Z",
-					transitions: { z: 1, a: [2, { y: null, b: "x" }] },
-				})),
-			);
+			await core.insert(crons).values({
+				...cronRun("finished", "success"),
+				finishedAt: "2026-01-01T00:01:00.000Z",
+				transitions: { z: 1, a: [2, { y: null, b: "x" }] },
+			});
+			const original = await core.select().from(crons);
 			const logs = store();
-			const cron = { ...scope, table: "tedi_cron_executions" as const };
-			expect(await copyAll(core, logs, [], cron)).toBe(2);
-			const copied = await parity(core, [logs], cron);
-			expect(copied).toMatchObject({
-				coreRows: 2,
-				logsRows: 2,
-				divergentRows: 0,
-			});
-			expect(copied.coreDigest).toBe(copied.logsDigest);
+			await copyEventLedgerPage(core, logs, [], cronScope);
+			const { totals } = await readEventLedgerParity(core, [logs], cronScope);
+			expect(totals.logsDigest).toBe(totals.coreDigest);
 
-			await core.delete(crons).where(eq(crons.id, "b"));
+			await core.delete(crons).where(eq(crons.id, "finished"));
 			expect(
-				await restoreEventLedgerPage(core, [logs], cron, false),
-			).toMatchObject({ restoredRows: 1, alreadyInCore: 1, conflictedRows: 0 });
-			const [restored] = await core
-				.select()
-				.from(crons)
-				.where(eq(crons.id, "b"));
-			expect(restored?.transitions).toEqual({
-				z: 1,
-				a: [2, { y: null, b: "x" }],
+				await restoreEventLedgerPage(core, [logs], cronScope, false),
+			).toMatchObject({
+				restoredRows: 1,
 			});
-			expect(await parity(core, [logs], cron)).toEqual(copied);
+			expect(await core.select().from(crons)).toEqual(original);
+			expect(
+				await restoreEventLedgerPage(core, [logs], cronScope, false),
+			).toMatchObject({
+				alreadyInCore: 1,
+				restoredRows: 0,
+			});
 		} finally {
 			await fixture.close();
 		}
