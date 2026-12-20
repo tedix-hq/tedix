@@ -3,13 +3,8 @@ import { workAcceptanceLabels } from "./acceptance-labels";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 import { coreStore, jsonRead } from "../../core-store/dialect";
 import { and, eq, sql } from "drizzle-orm";
-import { TaskContractTermsSchema } from "@tedix/api-contract/schemas/task-contract-terms";
-import { assertChildTaskContract } from "@tedix/api-contract/utils/task-contract-terms";
 import { getAdmittedTaskContract } from "./task-contract";
-import {
-	LaneExecutionPolicySchema,
-	WORK_DELEGATION_DEFAULTS,
-} from "@tedix/api-contract/schemas/lane-execution";
+import { WORK_DELEGATION_DEFAULTS } from "@tedix/api-contract/schemas/lane-execution";
 import {
 	capApprovalMode,
 	type ApprovalMode,
@@ -42,37 +37,12 @@ import {
 	workTreeContains,
 } from "./child-delegation-tree";
 
-/** SQLite names the column in the message; Postgres (23502) reports it on the error or a wrapped cause. */
-function isTitleNotNullViolation(error: unknown) {
-	for (let depth = 0, current = error; current && depth < 5; depth++) {
-		const { message, code, column, column_name, cause } = current as {
-			message?: unknown;
-			code?: unknown;
-			column?: unknown;
-			column_name?: unknown;
-			cause?: unknown;
-		};
-		const text =
-			typeof message === "string"
-				? message
-				: current instanceof Error
-					? ""
-					: String(current);
-		if (
-			/NOT NULL constraint failed:[^\n]*\btitle\b/i.test(text) ||
-			/null value in column "title"\b[^\n]*violates not-null constraint/i.test(
-				text,
-			) ||
-			(code === "23502" && (column === "title" || column_name === "title"))
-		)
-			return true;
-		current = cause;
-	}
-	return false;
-}
-
-/** A lane may configure more, but a delegation tree never exceeds this many descendants. */
-const MAX_DELEGATED_DESCENDANTS = 12;
+import {
+	requireParentAdmissionId,
+	rethrowChildWorkItemInsertError,
+	validateChildDelegation,
+	validateChildTaskContract,
+} from "./child-work-item-validation";
 
 export async function createChildWorkItem(
 	db: DbQueryClient,
@@ -118,22 +88,14 @@ export async function createChildWorkItem(
 			.limit(1)
 	)[0];
 	if (!attempt) return null;
-	if (
-		parent.disposition !== "accepted" ||
-		!parent.acceptanceContract ||
-		!attempt.admissionId
-	)
-		throw new WorkControlError(
-			"NOT_ELIGIBLE",
-			"Child Work requires an admitted parent Attempt",
-		);
+	const admissionId = requireParentAdmissionId(parent, attempt);
 	const admission = (
 		await db
 			.select()
 			.from(storeWorkAdmissions)
 			.where(
 				and(
-					eq(storeWorkAdmissions.id, attempt.admissionId),
+					eq(storeWorkAdmissions.id, admissionId),
 					eq(storeWorkAdmissions.orgId, parent.orgId),
 					eq(storeWorkAdmissions.workItemId, parent.id),
 					eq(
@@ -161,79 +123,17 @@ export async function createChildWorkItem(
 			"Child predecessor is outside this organization",
 		);
 	const ancestors = await workDelegationAncestors(db, parent);
-	const parentContract = await getAdmittedTaskContract(db, attempt);
-	if (!parentContract)
-		throw new WorkControlError(
-			"NOT_ELIGIBLE",
-			"Parent has no admitted task contract",
-		);
-	const parsedContract = TaskContractTermsSchema.safeParse(
-		p.input.taskContract,
-	);
-	if (!parsedContract.success)
-		throw new WorkControlError(
-			"NOT_ELIGIBLE",
-			"task_contract_required: Child Work requires complete taskContract terms",
-		);
-	const childContract = parsedContract.data;
-	try {
-		assertChildTaskContract(parentContract, childContract);
-	} catch (error) {
-		throw new WorkControlError(
-			"NOT_ELIGIBLE",
-			error instanceof Error ? error.message : "Invalid child task contract",
-		);
-	}
-	if (Date.parse(childContract.deadline) <= Date.parse(p.now))
-		throw new WorkControlError("NOT_ELIGIBLE", "Task deadline elapsed");
-	const root = ancestors.at(-1)!;
-	const lane =
-		parent.metadata?.laneExecution === undefined
-			? undefined
-			: LaneExecutionPolicySchema.parse({
-					...(parent.metadata?.laneExecution as object),
-					delegationDepth: parent.delegationDepth,
-					maxAttempts: parent.maxAttempts,
-				});
-	const rootLane = root.metadata?.laneExecution as
-		| {
-				maxDelegationDepth?: number;
-				maxDescendants?: number;
-				approvalMode?: ApprovalMode;
-		  }
-		| undefined;
-	const maxDepth =
-		rootLane?.maxDelegationDepth ?? WORK_DELEGATION_DEFAULTS.maxDelegationDepth;
-	const maxDescendants = Math.min(
-		rootLane?.maxDescendants ?? WORK_DELEGATION_DEFAULTS.maxDescendants,
-		lane?.maxDescendants ?? WORK_DELEGATION_DEFAULTS.maxDescendants,
-		MAX_DELEGATED_DESCENDANTS,
-	);
-	if (
-		ancestors.length > Math.min(maxDepth, lane?.maxDelegationDepth ?? maxDepth)
-	)
-		throw new WorkControlError(
-			"NOT_ELIGIBLE",
-			"Work delegation depth exhausted",
-		);
 	const input = p.input;
-	if (
-		input.requiredCapabilities.some(
-			(c) => !parent.requiredCapabilities.includes(c),
-		) ||
-		input.requiredAuthorities.some(
-			(c) => !parent.requiredAuthorities.includes(c),
-		) ||
-		(input.projectId && input.projectId !== parent.projectId) ||
-		(input.accountableOwnerId &&
-			input.accountableOwnerId !== parent.accountableOwnerId) ||
-		(input.accountableOwnerType &&
-			input.accountableOwnerType !== parent.accountableOwnerType)
-	)
-		throw new WorkControlError(
-			"NOT_ELIGIBLE",
-			"Child Work cannot exceed its parent's risk, capabilities, authorities or ownership",
-		);
+	const { parentContract, childContract } = validateChildTaskContract(
+		await getAdmittedTaskContract(db, attempt),
+		input.taskContract,
+		p.now,
+	);
+	const { root, lane, rootLane, maxDescendants } = validateChildDelegation(
+		parent,
+		ancestors,
+		input,
+	);
 	const org = (
 		await db
 			.select({ metadata: storeOrganizations.metadata })
@@ -445,16 +345,7 @@ export async function createChildWorkItem(
 				occurredAt: p.now,
 			}),
 		])
-		.catch((error: unknown) => {
-			// The guarded title is NULL when the parent's grant or the descendant
-			// budget changed between validation and this atomic batch.
-			if (isTitleNotNullViolation(error))
-				throw new WorkControlError(
-					"NOT_ELIGIBLE",
-					"Parent delegation or descendant limits changed during creation",
-				);
-			throw error;
-		});
+		.catch(rethrowChildWorkItemInsertError);
 	announceCommittedWorkItemChange(parent.orgId, id);
 	return normalizeWorkItemRow(rows[0]!);
 }
