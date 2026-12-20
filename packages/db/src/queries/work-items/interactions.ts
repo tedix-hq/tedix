@@ -247,60 +247,71 @@ export async function createWorkInteraction(
 			: sql`${workInteractions.dueAt} ${coreStore(db) === "postgres" ? sql`IS NOT DISTINCT FROM` : sql`IS`} ${p.dueAt ?? null} AND ${workInteractions.expiresAt} ${coreStore(db) === "postgres" ? sql`IS NOT DISTINCT FROM` : sql`IS`} ${p.expiresAt ?? null}`,
 	);
 	const dedupe = ["question", "input"].includes(p.kind);
-	const created = (
-		await db
-			.insert(workInteractions)
-			.select(
-				db
-					.select({
-						id: sql<string>`${p.id}`.as("id"),
-						orgId: sql<string>`${p.orgId}`.as("org_id"),
-						workItemId: sql<string | null>`${p.workItemId ?? null}`.as(
-							"work_item_id",
-						),
-						caseId: sql<string | null>`${p.caseId ?? null}`.as("case_id"),
-						projectId: sql<string | null>`${p.projectId ?? null}`.as(
-							"project_id",
-						),
-						kind: sql<string>`${p.kind}`.as("kind"),
-						status: sql<string>`'open'`.as("status"),
-						subject: sql<string>`${p.subject}`.as("subject"),
-						prompt: sql<string>`${p.prompt}`.as("prompt"),
-						creatorType: sql<string>`${p.creator.type}`.as("creator_type"),
-						creatorId: sql<string>`${p.creator.id}`.as("creator_id"),
-						creatorSessionId: sql<string | null>`${creatorSessionId}`.as(
-							"creator_session_id",
-						),
-						creatorExternalSessionKey: sql<
-							string | null
-						>`${p.creator.externalSessionKey ?? null}`.as(
-							"creator_external_session_key",
-						),
-						targetType: sql<string>`${p.targetType}`.as("target_type"),
-						targetId: sql<string>`${p.targetId}`.as("target_id"),
-						dueAt: sql<string | null>`${p.dueAt ?? null}`.as("due_at"),
-						expiresAt: sql<string | null>`${p.expiresAt ?? null}`.as(
-							"expires_at",
-						),
-						resolutionFence: sql<null>`NULL`.as("resolution_fence"),
-						createdAt: sql<string>`${p.now}`.as("created_at"),
-						version: sql<number>`1`.as("version"),
-						metadata: sql<string>`${jsonParameter(db, metadata)}`.as(
-							"metadata",
-						),
-					})
-					.from(sql`(SELECT 1)`)
-					.where(
-						dedupe
-							? sql`NOT EXISTS (SELECT 1 FROM ${workInteractions} WHERE ${equivalent})`
-							: sql`1=1`,
+	const insert = db
+		.insert(workInteractions)
+		.select(
+			db
+				.select({
+					id: sql<string>`${p.id}`.as("id"),
+					orgId: sql<string>`${p.orgId}`.as("org_id"),
+					workItemId: sql<string | null>`${p.workItemId ?? null}`.as(
+						"work_item_id",
 					),
-			)
-			.onConflictDoNothing({
-				target: [workInteractions.orgId, workInteractions.id],
-			})
-			.returning(interactionColumns(db))
-	)[0];
+					caseId: sql<string | null>`${p.caseId ?? null}`.as("case_id"),
+					projectId: sql<string | null>`${p.projectId ?? null}`.as(
+						"project_id",
+					),
+					kind: sql<string>`${p.kind}`.as("kind"),
+					status: sql<string>`'open'`.as("status"),
+					subject: sql<string>`${p.subject}`.as("subject"),
+					prompt: sql<string>`${p.prompt}`.as("prompt"),
+					creatorType: sql<string>`${p.creator.type}`.as("creator_type"),
+					creatorId: sql<string>`${p.creator.id}`.as("creator_id"),
+					creatorSessionId: sql<string | null>`${creatorSessionId}`.as(
+						"creator_session_id",
+					),
+					creatorExternalSessionKey: sql<
+						string | null
+					>`${p.creator.externalSessionKey ?? null}`.as(
+						"creator_external_session_key",
+					),
+					targetType: sql<string>`${p.targetType}`.as("target_type"),
+					targetId: sql<string>`${p.targetId}`.as("target_id"),
+					dueAt: sql<string | null>`${p.dueAt ?? null}`.as("due_at"),
+					expiresAt: sql<string | null>`${p.expiresAt ?? null}`.as(
+						"expires_at",
+					),
+					resolutionFence: sql<null>`NULL`.as("resolution_fence"),
+					createdAt: sql<string>`${p.now}`.as("created_at"),
+					version: sql<number>`1`.as("version"),
+					metadata: sql<string>`${jsonParameter(db, metadata)}`.as("metadata"),
+				})
+				.from(sql`(SELECT 1)`)
+				.where(
+					dedupe
+						? sql`NOT EXISTS (SELECT 1 FROM ${workInteractions} WHERE ${equivalent})`
+						: sql`1=1`,
+				),
+		)
+		.onConflictDoNothing({
+			target: [workInteractions.orgId, workInteractions.id],
+		})
+		.returning(interactionColumns(db));
+	// D1 serializes batches. On Postgres, lock before the insert's READ
+	// COMMITTED snapshot so two equivalent asks cannot both miss each other.
+	const [created] =
+		dedupe && coreStore(db) === "postgres"
+			? (
+					await db.batch([
+						db
+							.select({
+								lock: sql`pg_advisory_xact_lock(hashtextextended(${JSON.stringify(["work-interaction-ask", p.orgId, p.creator.type, p.creator.id, p.targetType, p.targetId, p.kind])}, 0))`,
+							})
+							.from(sql`(SELECT 1) AS ask_lock`),
+						insert,
+					])
+				)[1]
+			: await insert;
 	if (!created && dedupe) {
 		const [existing] = await db
 			.select(interactionColumns(db))

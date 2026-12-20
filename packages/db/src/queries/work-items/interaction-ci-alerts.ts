@@ -10,6 +10,7 @@ import { nextInteractionDigestAt } from "./interaction-digests";
 import { workItems as d1WorkItems } from "../../schema/work-items";
 import { workInteractions as d1WorkInteractions } from "../../schema/work-interactions";
 import { requireActivePrincipal, requireWorkItem } from "./factory-validation";
+import { observerFlag } from "../repository-observer";
 import {
 	getWorkInteraction,
 	validateActor,
@@ -45,7 +46,7 @@ function repositoryCiScope(
 	return and(
 		eq(w.orgId, p.orgId),
 		eq(w.projectId, p.projectId),
-		sql`${w.repositoryObserver}=1`,
+		sql`${observerFlag(db, w)}=1`,
 		sql`${jsonRead(db, w.metadata, ["event", "kind"])}='ci_red'`,
 		sql`${jsonRead(db, w.metadata, ["event", "repository"])}=${p.repository}`,
 		sql`${jsonRead(db, w.metadata, ["event", "branch"])}=${p.branch}`,
@@ -90,7 +91,7 @@ export async function createRepositoryCiAlert(
 	const a = alias(workInteractions, "a");
 	const open = alias(workItems, "open_w");
 	// work_items.id is the primary key, so the observation yields at most one row.
-	await db
+	const insert = db
 		.insert(workInteractions)
 		.select(
 			db
@@ -140,6 +141,18 @@ export async function createRepositoryCiAlert(
 				),
 		)
 		.onConflictDoNothing();
+	// D1 serializes batches. On Postgres, lock the alert scope before the
+	// insert's READ COMMITTED snapshot so two first alerts cannot both insert.
+	if (coreStore(db) === "postgres")
+		await db.batch([
+			db
+				.select({
+					lock: sql`pg_advisory_xact_lock(hashtextextended(${JSON.stringify(["repository-ci-alert", p.orgId, p.projectId, p.repository, p.branch, p.surface])}, 0))`,
+				})
+				.from(sql`(SELECT 1) AS ci_alert_lock`),
+			insert,
+		]);
+	else await insert;
 	const created = await getWorkInteraction(db, {
 		orgId: p.orgId,
 		interactionId: p.id,
@@ -184,7 +197,7 @@ export async function refreshRepositoryCiAlerts(
 					and(
 						eq(workItems.orgId, p.orgId),
 						eq(workItems.projectId, p.projectId),
-						sql`${workItems.repositoryObserver}=1`,
+						sql`${observerFlag(db, workItems)}=1`,
 						sql`${jsonRead(db, workItems.metadata, ["event", "kind"])}='ci_red'`,
 						sql`${jsonRead(db, workItems.metadata, ["event", "repository"])}=${p.repository}`,
 						sql`${jsonRead(db, workItems.metadata, ["event", "branch"])}=${p.branch}`,

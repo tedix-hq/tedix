@@ -8,6 +8,7 @@ import {
 	type SQL,
 	type SQLWrapper,
 } from "drizzle-orm";
+import { observerFlag } from "../repository-observer";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import {
@@ -176,7 +177,7 @@ export function buildScorecardObservationsQuery(
 		.where(
 			and(
 				eq(work.orgId, input.orgId),
-				eq(work.repositoryObserver, 1),
+				sql`${observerFlag(db, work)} = 1`,
 				historyWindow(db, input, work.createdAt),
 				inArray(eventKind, ["push", "ci_red", "ci_green"]),
 			),

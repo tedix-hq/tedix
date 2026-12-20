@@ -7,11 +7,17 @@ import {
 	workItems as d1WorkItems,
 } from "../schema/work-items";
 
-export function observerFlag(db: DbQueryClient) {
-	const workItems = coreTable(db, d1WorkItems);
+/** D1 generates `repository_observer` from metadata; Postgres reads metadata. */
+export function observerFlag(
+	db: object,
+	table: { repositoryObserver: SQLWrapper; metadata: SQLWrapper } = coreTable(
+		db,
+		d1WorkItems,
+	),
+) {
 	return coreStore(db) === "d1"
-		? sql`${workItems.repositoryObserver}`
-		: jsonRead(db, workItems.metadata, ["repositoryObserver"], "number");
+		? sql`${table.repositoryObserver}`
+		: jsonRead(db, table.metadata, ["repositoryObserver"], "number");
 }
 export function openObservation(db: DbQueryClient) {
 	const workItems = coreTable(db, d1WorkItems);

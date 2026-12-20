@@ -7,6 +7,7 @@ import {
 	type SQL,
 	type SQLWrapper,
 } from "drizzle-orm";
+import { observerFlag } from "./repository-observer";
 import { coreStore, pgTextArray } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import { gitCommitAliases } from "../schema/git-commit-aliases";
@@ -45,7 +46,7 @@ function sources(db: DbQueryClient) {
 			table: workItems,
 			value: text(workItems.metadata),
 			state: sql<string | null>`${workItems.disposition}`,
-			eligible: sql<number>`${workItems.repositoryObserver} = 1`,
+			eligible: sql<number>`${observerFlag(db, workItems)} = 1`,
 		},
 		"kernel_requests.snapshot": {
 			table: kernelRequests,

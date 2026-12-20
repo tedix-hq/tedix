@@ -1,4 +1,5 @@
 import { and, eq, inArray, sql, type SQLWrapper } from "drizzle-orm";
+import { observerFlag } from "./repository-observer";
 import { anyIds, coreStore, jsonParameter } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import { gitCommitAliases } from "../schema/git-commit-aliases";
@@ -109,7 +110,7 @@ export async function rewriteCommitAliasBatch(
 						"retrying",
 					])
 				: table === workItems
-					? eq(workItems.repositoryObserver, 1)
+					? sql`${observerFlag(db, workItems)} = 1`
 					: undefined,
 		);
 		const audit = db.insert(auditWriteTable(db)).select(

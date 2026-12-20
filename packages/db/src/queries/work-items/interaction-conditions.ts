@@ -10,6 +10,7 @@ import { advancePlatformCronCheckpoint } from "../platform-cron-executions/check
 import { WorkInteractionConditionSchema } from "@tedix/api-contract/schemas/work-interactions";
 import { retireDecisionReviews } from "./decision-review-retirement";
 import { and, asc, eq, inArray, type SQLWrapper, sql } from "drizzle-orm";
+import { observerFlag } from "../repository-observer";
 import type { DbQueryClient } from "../../query-client";
 import {
 	workItems as d1WorkItems,
@@ -53,7 +54,7 @@ function clearingCondition(db: DbQueryClient) {
 		AND (
 			(${kind}='blocker_resolved' AND cleared_work.disposition='completed')
 			OR (${kind}='ci_green'
-				AND cleared_work.repository_observer=1
+				AND ${observerFlag(db, { repositoryObserver: sql`cleared_work.repository_observer`, metadata: sql`cleared_work.metadata` })}=1
 				AND ${jsonRead(db, sql`cleared_work.metadata`, ["event", "kind"])}='ci_red'
 				AND ${interactionJsonType(db, sql`cleared_work.metadata`, ["ciRecoveredAt"])}='text')
 		))`;
