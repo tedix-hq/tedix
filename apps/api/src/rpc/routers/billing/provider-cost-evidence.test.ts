@@ -13,7 +13,10 @@ const m = vi.hoisted(() => ({
 	append: vi.fn(),
 	execute: vi.fn(),
 }));
-vi.mock("@tedix/db/client", () => ({ createDbClient: () => m.db }));
+vi.mock("@tedix/db/core-store/scope", async (original) => ({
+	...(await original<typeof import("@tedix/db/core-store/scope")>()),
+	coreDb: () => m.db,
+}));
 vi.mock("../work-items-external-agent-session", () => ({
 	verifiedExternalAgent: m.external,
 }));
@@ -212,6 +215,18 @@ beforeEach(async () => {
 	});
 	m.append.mockImplementation((_db, p) => ({ row: p.row }));
 });
+const appendMode = () => {
+	input.mode = "append";
+	input.attemptId = id(5);
+};
+const persistBatch = () => {
+	const saved: { row?: any } = {};
+	m.execute.mockImplementation(async (_db, statements) => {
+		saved.row = statements[0].row;
+		m.prior.mockResolvedValue(saved.row);
+	});
+	return saved;
+};
 describe("governed provider evidence handler", () => {
 	it("validates expired write leases without writes on same DB", async () => {
 		b.attempt.expiresAt = "2000-01-01T00:00:00Z";
@@ -232,6 +247,11 @@ describe("governed provider evidence handler", () => {
 			expect(m.approval).not.toHaveBeenCalled();
 		},
 	);
+	it("refuses an unavailable same-D1 authority binding", async () => {
+		c.env.TEDIX_FLEET_AUTHORITY_MODE = "disabled";
+		await expect(recordProviderCostEvidence(c, input)).rejects.toThrow();
+		expect(m.external).not.toHaveBeenCalled();
+	});
 	it("requires verified external identity too", async () => {
 		m.external.mockResolvedValue(null);
 		await expect(recordProviderCostEvidence(c, input)).rejects.toThrow();
@@ -249,13 +269,26 @@ describe("governed provider evidence handler", () => {
 			expect(m.append).not.toHaveBeenCalled();
 		},
 	);
-	it("requires a fresh owned Attempt to append", async () => {
-		input.mode = "append";
-		input.attemptId = id(5);
-		b.attempt.expiresAt = "2000-01-01T00:00:00Z";
-		await expect(recordProviderCostEvidence(c, input)).rejects.toThrow();
-		expect(m.append).not.toHaveBeenCalled();
-	});
+	it.each(["attempt", "reservation"])(
+		"rejects an expired %s before append",
+		async (kind) => {
+			appendMode();
+			if (kind === "attempt") b.attempt.expiresAt = "2000-01-01T00:00:00Z";
+			else {
+				b.requirements = [{ resourceKey: "financial-evidence", quantity: 1 }];
+				b.resources = [
+					{
+						resourceKey: "financial-evidence",
+						quantity: 1,
+						state: "active",
+						expiresAt: "2000-01-01T00:00:00Z",
+					},
+				];
+			}
+			await expect(recordProviderCostEvidence(c, input)).rejects.toThrow();
+			expect(m.append).not.toHaveBeenCalled();
+		},
+	);
 	it("refuses changed source without a write", async () => {
 		m.source.mockResolvedValue({ ...source, gatewayLogId: "changed" });
 		expect(await recordProviderCostEvidence(c, input)).toMatchObject({
@@ -264,39 +297,27 @@ describe("governed provider evidence handler", () => {
 		});
 		expect(m.append).not.toHaveBeenCalled();
 	});
-	it("reads back atomic race refusal", async () => {
-		input.mode = "append";
-		input.attemptId = id(5);
-		expect(await recordProviderCostEvidence(c, input)).toMatchObject({
-			writes: 0,
-			records: [{ status: "refused" }],
-		});
-		expect(m.append).toHaveBeenCalledOnce();
-		expect(m.execute).toHaveBeenCalledOnce();
-		expect(m.append.mock.calls[0]![1].rawProposal).toBe(a.rawProposal);
-	});
-	it("counts only confirmed append readback", async () => {
-		input.mode = "append";
-		input.attemptId = id(5);
-		m.execute.mockImplementation(async (_db, statements) =>
-			m.prior.mockResolvedValue(statements[0].row),
-		);
-		expect(await recordProviderCostEvidence(c, input)).toMatchObject({
-			writes: 1,
-			records: [{ status: "appended", persistedMicros: 2197 }],
-		});
-	});
+	it.each([false, true])(
+		"refuses unconfirmed append when readback is empty (batch rejected=%s)",
+		async (reject) => {
+			appendMode();
+			if (reject) m.execute.mockRejectedValue(new Error("Batch refused"));
+			expect(await recordProviderCostEvidence(c, input)).toMatchObject({
+				writes: 0,
+				records: [{ status: "refused", persistedMicros: null }],
+			});
+			expect(m.execute).toHaveBeenCalledOnce();
+			expect(m.append.mock.calls[0]![1].rawProposal).toBe(a.rawProposal);
+		},
+	);
 	it("preserves confirmed writes when a later scoped record is refused", async () => {
-		input.mode = "append";
-		input.attemptId = id(5);
+		appendMode();
 		input.records.push({
 			...input.records[0]!,
 			sourceCallId: "unapproved-call",
 			idempotencyDigest: "1".repeat(64),
 		});
-		m.execute.mockImplementation(async (_db, statements) =>
-			m.prior.mockResolvedValue(statements[0].row),
-		);
+		persistBatch();
 		const response = await recordProviderCostEvidence(c, input);
 		expect(response.writes).toBe(1);
 		expect(response.records.map((r) => r.status)).toEqual([
@@ -306,42 +327,30 @@ describe("governed provider evidence handler", () => {
 		expect(m.append).toHaveBeenCalledOnce();
 	});
 	it("retries exact evidence without another append and rejects conflicting retry payload", async () => {
-		input.mode = "append";
-		input.attemptId = id(5);
-		let saved: any;
-		m.execute.mockImplementation(async (_db, statements) => {
-			saved = statements[0].row;
-			m.prior.mockResolvedValue(saved);
+		appendMode();
+		const saved = persistBatch();
+		expect(await recordProviderCostEvidence(c, input)).toMatchObject({
+			writes: 1,
+			records: [{ status: "appended", persistedMicros: 2197 }],
 		});
-		expect((await recordProviderCostEvidence(c, input)).writes).toBe(1);
-		m.current.mockResolvedValue(saved);
+		m.current.mockResolvedValue(saved.row);
 		expect(await recordProviderCostEvidence(c, input)).toMatchObject({
 			writes: 0,
 			records: [{ status: "existing", persistedMicros: 2197 }],
 		});
-		m.prior.mockResolvedValue({ ...saved, payloadDigest: "0".repeat(64) });
+		m.prior.mockResolvedValue({ ...saved.row, payloadDigest: "0".repeat(64) });
 		expect(await recordProviderCostEvidence(c, input)).toMatchObject({
 			writes: 0,
 			records: [{ status: "refused" }],
 		});
 		expect(m.append).toHaveBeenCalledOnce();
 	});
-	it("refuses an unavailable same-D1 authority binding", async () => {
-		c.env.TEDIX_FLEET_AUTHORITY_MODE = "disabled";
-		await expect(recordProviderCostEvidence(c, input)).rejects.toThrow();
-		expect(m.external).not.toHaveBeenCalled();
-	});
 	it("retains retired evidence as read-only and refuses append", async () => {
-		input.mode = "append";
-		input.attemptId = id(5);
-		let saved: any;
-		m.execute.mockImplementation(async (_db, statements) => {
-			saved = statements[0].row;
-			m.prior.mockResolvedValue(saved);
-		});
+		appendMode();
+		const saved = persistBatch();
 		await recordProviderCostEvidence(c, input);
 		m.source.mockResolvedValue(null);
-		m.current.mockResolvedValue(saved);
+		m.current.mockResolvedValue(saved.row);
 		input.mode = "validate_only";
 		input.attemptId = null;
 		expect(await recordProviderCostEvidence(c, input)).toMatchObject({
@@ -350,34 +359,17 @@ describe("governed provider evidence handler", () => {
 				{ status: "existing", sourceRetired: true, persistedMicros: 2197 },
 			],
 		});
-		input.mode = "append";
-		input.attemptId = id(5);
+		appendMode();
 		expect(await recordProviderCostEvidence(c, input)).toMatchObject({
 			writes: 0,
 			records: [{ status: "refused" }],
 		});
 		expect(m.append).toHaveBeenCalledOnce();
 	});
-	it("rejects an expired resource reservation before append", async () => {
-		input.mode = "append";
-		input.attemptId = id(5);
-		b.requirements = [{ resourceKey: "financial-evidence", quantity: 1 }];
-		b.resources = [
-			{
-				resourceKey: "financial-evidence",
-				quantity: 1,
-				state: "active",
-				expiresAt: "2000-01-01T00:00:00Z",
-			},
-		];
-		await expect(recordProviderCostEvidence(c, input)).rejects.toThrow();
-		expect(m.append).not.toHaveBeenCalled();
-	});
 	it.each([false, true])(
 		"constructs all records before one batch; transport rejection=%s preserves readback truth",
 		async (reject) => {
-			input.mode = "append";
-			input.attemptId = id(5);
+			appendMode();
 			const secondSource = { ...source, id: "call-2", gatewayLogId: "log-2" };
 			const sourceDigest = await providerCostEvidenceDigest(
 				"source",
@@ -413,20 +405,16 @@ describe("governed provider evidence handler", () => {
 				call === "call" ? source : secondSource,
 			);
 			m.prior.mockImplementation(async (_db, _org, key) => {
-				phases.push(executed ? "readback" : "preflight");
+				if (executed) phases.push("readback");
 				return persisted.get(key) ?? null;
 			});
 			m.append.mockImplementation((_db, p) => {
-				expect(persisted.size).toBe(0);
-				expect(executed).toBe(false);
 				phases.push("construct:" + p.row.sourceCallId);
 				return { row: p.row };
 			});
 			m.execute.mockImplementation(async (_db, statements) => {
-				expect(statements).toHaveLength(2);
-				expect(persisted.size).toBe(0);
 				executed = true;
-				phases.push("batch");
+				phases.push(`batch:${statements.length}`);
 				for (const statement of statements)
 					persisted.set(statement.row.idempotencyDigest, statement.row);
 				if (reject) throw new Error("Response lost after commit");
@@ -437,28 +425,13 @@ describe("governed provider evidence handler", () => {
 				["call", "appended"],
 				["call-2", "appended"],
 			]);
-			expect(
-				phases.filter(
-					(p) => p.startsWith("construct") || p === "batch" || p === "readback",
-				),
-			).toEqual([
+			expect(phases).toEqual([
 				"construct:call",
 				"construct:call-2",
-				"batch",
+				"batch:2",
 				"readback",
 				"readback",
 			]);
-			expect(m.execute).toHaveBeenCalledOnce();
 		},
 	);
-	it("does not invent writes when batch rejects and readback is empty", async () => {
-		input.mode = "append";
-		input.attemptId = id(5);
-		m.execute.mockRejectedValue(new Error("Batch transport refused"));
-		expect(await recordProviderCostEvidence(c, input)).toMatchObject({
-			writes: 0,
-			records: [{ status: "refused", persistedMicros: null }],
-		});
-		expect(m.execute).toHaveBeenCalledOnce();
-	});
 });
