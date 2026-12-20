@@ -2,6 +2,12 @@ import { sql, type SQL } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import type { D1StorageObject, D1StorageReport } from "./report-types";
 import { readD1SizeBytes } from "./size-probe";
+import {
+	columnSizeProjection,
+	identifier,
+	indexSizeProjections,
+	type IndexColumn,
+} from "./storage-sql";
 
 interface SchemaObject {
 	name: string;
@@ -15,59 +21,6 @@ interface Column {
 	name: string;
 	type: string;
 	pk: number;
-}
-
-const identifier = (name: string) => sql.raw(`"${name.replaceAll('"', '""')}"`);
-
-/** Extract only SQLite-validated index expressions/predicate from sqlite_master. */
-function indexDefinition(definition: string): {
-	terms: string[];
-	predicate: string;
-} {
-	let depth = 0;
-	let start = 0;
-	const terms: string[] = [];
-	for (let i = 0; i < definition.length; i++) {
-		const char = definition[i]!;
-		if (char === "'" || char === '"' || char === "`" || char === "[") {
-			const end = char === "[" ? "]" : char;
-			while (++i < definition.length) {
-				if (definition[i] !== end) continue;
-				if (char !== "[" && definition[i + 1] === end) {
-					i++;
-					continue;
-				}
-				break;
-			}
-		} else if (definition.slice(i, i + 2) === "--") {
-			const newline = definition.indexOf("\n", i + 2);
-			i = newline < 0 ? definition.length : newline;
-		} else if (definition.slice(i, i + 2) === "/*") {
-			const end = definition.indexOf("*/", i + 2);
-			if (end < 0) throw new Error("Unterminated index comment");
-			i = end + 1;
-		} else if (char === "(") {
-			if (depth++ === 0) start = i + 1;
-		} else if (char === "," && depth === 1) {
-			terms.push(definition.slice(start, i));
-			start = i + 1;
-		} else if (char === ")" && --depth === 0) {
-			terms.push(definition.slice(start, i));
-			const suffix = definition
-				.slice(i + 1)
-				.trim()
-				.replace(/;\s*$/, "");
-			if (suffix && !/^WHERE\s/i.test(suffix))
-				throw new Error("Unrecognized index suffix");
-			return {
-				terms: terms.map((term) =>
-					term.trim().replace(/\s+(ASC|DESC)\s*$/i, ""),
-				),
-				predicate: suffix ? suffix.replace(/^WHERE\s+/i, "") : "1",
-			};
-		}
-	}
-	throw new Error("Unrecognized index definition");
 }
 
 function message(error: unknown): string {
@@ -260,39 +213,14 @@ export async function readD1StorageReport(
 					),
 					sql`, `,
 				);
-				// length(CAST AS BLOB) measures UTF-8 bytes, including embedded NULs.
-				// Integer/real sizes remain textual approximations, explicitly labelled.
-				const projections = columns.map(
-					(c, i) =>
-						sql`coalesce(length(CAST(${identifier(c.name)} AS BLOB)), 0) AS ${identifier(`c${i}`)}`,
-				);
+				const projections = columns.map(columnSizeProjection);
 				for (let i = 0; i < indexes.length; i++) {
 					spendPage();
 					const index = indexes[i]!;
-					const info = await db.all<{
-						seqno: number;
-						cid: number;
-						name: string | null;
-					}>(sql`PRAGMA index_xinfo(${identifier(index.name)})`);
-					const definition = index.sql ? indexDefinition(index.sql) : null;
-					const sizes = info.map((column) => {
-						if (column.cid === -1) return sql`8`;
-						const term =
-							column.name !== null
-								? identifier(column.name)
-								: definition?.terms[column.seqno]
-									? sql.raw(definition.terms[column.seqno]!)
-									: null;
-						if (!term) throw new Error("Unrecognized indexed expression");
-						return sql`coalesce(length(CAST((${term}) AS BLOB)), 0)`;
-					});
-					if (!sizes.length)
-						throw new Error("Index has no visible storage columns");
-					const predicate = sql.raw(definition?.predicate ?? "1");
-					projections.push(
-						sql`CASE WHEN (${predicate}) THEN (${sql.join(sizes, sql` + `)}) ELSE 0 END AS ${identifier(`ib${i}`)}`,
-						sql`CASE WHEN (${predicate}) THEN 1 ELSE 0 END AS ${identifier(`ir${i}`)}`,
+					const info = await db.all<IndexColumn>(
+						sql`PRAGMA index_xinfo(${identifier(index.name)})`,
 					);
+					projections.push(...indexSizeProjections(info, index.sql, i));
 				}
 				const totals = columns.map(() => 0);
 				const indexBytes = indexes.map(() => 0);
