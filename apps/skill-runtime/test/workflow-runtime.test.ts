@@ -1230,7 +1230,8 @@ test("the static factory refuses a rotated service token at the runtime pin befo
 });
 
 test("an epoch pinned to one execution surface refuses drift, records it, and only a restart may move surfaces", async () => {
-	const { sqlite, db } = createArtifactDb("run-1");
+	await using fixture = await workflowCoreFixture("run-1");
+	const { db, engine } = fixture;
 	const runtime = {
 		workerVersionId: "worker-v1",
 		workerVersionTag: "production",
@@ -1288,12 +1289,13 @@ test("an epoch pinned to one execution surface refuses drift, records it, and on
 		/WORKFLOW_RUNTIME_PIN_UNREADABLE: run run-1 has an invalid runtime pin at epochs\/2\/runtime-pin.json/,
 	);
 	assert.deepEqual(
-		sqlite
-			.prepare(
+		(
+			await engine.query(
 				`SELECT path, outcome FROM skill_run_artifacts
-				 WHERE run_id = 'run-1' AND path LIKE 'epochs/0/%' ORDER BY path`,
+				 WHERE run_id = $1 AND path LIKE 'epochs/0/%' ORDER BY path`,
+				["run-1"],
 			)
-			.all(),
+		).rows,
 		[
 			{
 				path: `epochs/0/runtime-compatible/${"b".repeat(64)}.json`,
@@ -1310,7 +1312,8 @@ test("an epoch pinned to one execution surface refuses drift, records it, and on
 });
 
 test("a late static-factory replay repairs a missing epoch start after the terminal fence was written", async () => {
-	const { db } = createArtifactDb("run-1");
+	await using fixture = await workflowCoreFixture("run-1");
+	const { db } = fixture;
 	await recordWorkflowExecutionEpochOutcome({
 		db,
 		runId: "run-1",

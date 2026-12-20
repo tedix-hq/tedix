@@ -1,7 +1,16 @@
 import { AsyncResource } from "node:async_hooks";
 import type { WorkflowStep } from "cloudflare:workers";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vite-plus/test";
 import { coreTable, type CoreStoreEnv } from "@tedix/db/core-store/client";
 import { createDbClient, type DbClient } from "@tedix/db/client";
 import { createD1Facade } from "../../../packages/db/src/test/d1-facade";
@@ -24,6 +33,12 @@ import {
 } from "../src/core-store";
 import { readRecoveryAuthority } from "../src/cms-recovery-authority";
 import { CmsOutboundProxy } from "../src/outbound-proxy";
+import { sweepCmsRestorePermitLeases } from "../src/cms-restore-permit-leases";
+import { runScheduledTenantWithPermit } from "../src/scheduled-restore-permits";
+import {
+	claimCmsCaptureCronPause,
+	confirmCmsCaptureCronPause,
+} from "@tedix/db/queries/cms-restore-fences/capture-cron-pauses";
 import docsRuntime from "../../docs-runtime/src/index";
 
 const factory = vi.hoisted(() => ({ create: vi.fn() }));
@@ -221,3 +236,119 @@ for (const store of ["d1", "postgres"] as const) {
 		});
 	});
 }
+
+describe("CMS scheduled admission on migrated Postgres", () => {
+	let fixture: Awaited<ReturnType<typeof createMigratedPostgres>>;
+	const identity = { siteId: "scheduled", slug: "scheduled", restoreEpoch: 0 };
+	const abort = vi.fn();
+	const receipt = {
+		put: vi.fn(async (_key: string, _body: string) => null),
+		delete: vi.fn(async () => {}),
+	};
+	const storage = receipt as unknown as R2Bucket;
+	const context = { waitUntil: (_task: Promise<unknown>) => {}, abort };
+
+	beforeEach(async () => {
+		abort.mockClear();
+		receipt.put.mockClear();
+		receipt.delete.mockClear();
+		fixture = await createMigratedPostgres();
+		const { db } = fixture;
+		await db.insert(coreTable(db, organizations)).values({
+			id: "scheduled-org",
+			name: "Scheduled test organization",
+			slug: "scheduled-org",
+		});
+		await db.insert(coreTable(db, cmsSites)).values({
+			id: identity.siteId,
+			slug: identity.slug,
+			organizationId: "scheduled-org",
+			name: "Scheduled test site",
+			canonicalUrl: "https://scheduled.example.test",
+		});
+	}, 30_000);
+
+	afterEach(async () => {
+		await fixture?.close();
+	});
+
+	async function permits() {
+		const { rows } = await fixture.engine.query(
+			"SELECT kind, restore_epoch FROM cms_restore_permits WHERE site_id = $1",
+			[identity.siteId],
+		);
+		return rows;
+	}
+
+	it("releases an acknowledged permit after the final response is lost", async () => {
+		const error = new Error("final RPC response lost");
+		await expect(
+			runScheduledTenantWithPermit(
+				fixture.db,
+				storage,
+				identity,
+				{
+					ready: async () => {},
+					scheduled: async (complete) => {
+						expect(await permits()).toEqual([
+							{ kind: "scheduled", restore_epoch: 0 },
+						]);
+						await complete();
+						throw error;
+					},
+				},
+				context,
+			),
+		).rejects.toBe(error);
+		expect(abort).not.toHaveBeenCalled();
+		expect(receipt.put).toHaveBeenCalledOnce();
+		expect(receipt.delete).toHaveBeenCalledWith(receipt.put.mock.calls[0]?.[0]);
+		expect(await permits()).toEqual([]);
+	});
+
+	it("keeps an uncertain claim until expiry and refuses new schedules under a capture pause", async () => {
+		const error = new Error("RPC disconnected");
+		await expect(
+			runScheduledTenantWithPermit(
+				fixture.db,
+				storage,
+				identity,
+				{
+					ready: async () => {},
+					scheduled: async () => {
+						throw error;
+					},
+				},
+				context,
+			),
+		).rejects.toBe(error);
+		expect(abort).toHaveBeenCalledWith(error);
+		expect(await permits()).toEqual([{ kind: "scheduled", restore_epoch: 0 }]);
+
+		const capture = { ...identity, captureId: "capture" };
+		await claimCmsCaptureCronPause(fixture.db, capture);
+		expect(await confirmCmsCaptureCronPause(fixture.db, capture)).toBe(true);
+		const scheduled = vi.fn();
+		await expect(
+			runScheduledTenantWithPermit(
+				fixture.db,
+				storage,
+				identity,
+				{
+					ready: async () => {},
+					scheduled,
+				},
+				context,
+			),
+		).resolves.toEqual({ admitted: false });
+		expect(scheduled).not.toHaveBeenCalled();
+		expect(await permits()).toEqual([{ kind: "scheduled", restore_epoch: 0 }]);
+
+		await fixture.engine.query(
+			"UPDATE cms_restore_permits SET entered_at = '2000-01-01' WHERE site_id = $1",
+			[identity.siteId],
+		);
+		expect(await sweepCmsRestorePermitLeases(fixture.db, true)).toBe(1);
+		expect(await permits()).toEqual([]);
+	});
+});
