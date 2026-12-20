@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull, or } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import type { DbQueryClient } from "../query-client";
@@ -27,6 +27,39 @@ export async function updateChatDispatchRunId(
 		.update(chatDispatchIdempotency)
 		.set({ runId: input.runId, mappedAt: input.mappedAt })
 		.where(eq(chatDispatchIdempotency.idempotencyKey, input.idempotencyKey));
+}
+
+/** Preserve a predicted mapping even if the initial idempotency insert failed. */
+export async function preserveChatDispatchRunId(
+	db: DbClient,
+	input: {
+		idempotencyKey: string;
+		tediId: string;
+		organizationId: string;
+		conversationId: string;
+		runId: string;
+		createdAt: string;
+		mappedAt: string;
+	},
+): Promise<boolean> {
+	const table = coreTable(db, schemaChatDispatchIdempotency);
+	const rows = await db
+		.insert(table)
+		.values(input)
+		.onConflictDoUpdate({
+			target: table.idempotencyKey,
+			set: { runId: input.runId, mappedAt: input.mappedAt },
+			setWhere: and(
+				or(
+					isNull(table.organizationId),
+					eq(table.organizationId, input.organizationId),
+				),
+				eq(table.tediId, input.tediId),
+				or(isNull(table.runId), eq(table.runId, input.runId)),
+			),
+		})
+		.returning({ idempotencyKey: table.idempotencyKey });
+	return rows.length > 0;
 }
 
 export async function findDirectKernelParentRun(

@@ -65,6 +65,25 @@ const DRIVER_CODES = new Set([
 const ERROR_NAME = /^[A-Za-z_$][\w$]{0,63}$/;
 const PG_POOL_WAIT_TIMEOUT = "timeout exceeded when trying to connect";
 const PG_CONNECT_TIMEOUT = "Connection terminated due to connection timeout";
+
+/** Fixed driver errors for a disconnected or unavailable Postgres connection. */
+export function isPostgresDisconnect(error: unknown): boolean {
+	for (const { code, message } of causes(error)) {
+		if (
+			message === PG_POOL_WAIT_TIMEOUT ||
+			message === PG_CONNECT_TIMEOUT ||
+			message === "Connection terminated unexpectedly" ||
+			message ===
+				"Client has encountered a connection error and is not queryable" ||
+			/^Network connection lost\.?$/.test(message) ||
+			(typeof code === "string" &&
+				/^(?:08[0-9A-Z]{3}|57P0[123]|58000|ECONNRESET|EPIPE)$/.test(code))
+		)
+			return true;
+	}
+	return false;
+}
+
 // Fixed node-postgres and pg-pool texts that carry no data. A query sent after
 // its scope closed the pool fails with the first one.
 const PG_CLIENT_ERRORS = new Set([

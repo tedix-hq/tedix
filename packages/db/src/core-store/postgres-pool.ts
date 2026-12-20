@@ -1,5 +1,9 @@
 import pg from "pg";
-import { logConnectRetry, logQueryFailure } from "../utils/query-failure";
+import {
+	isPostgresDisconnect,
+	logConnectRetry,
+	logQueryFailure,
+} from "../utils/query-failure";
 
 /**
  * Connections one scope may open. A query or batch waits for a free
@@ -23,35 +27,7 @@ const NEVER_SENT = new Set([
 	"timeout exceeded when trying to connect",
 	"Connection terminated due to connection timeout",
 ]);
-/**
- * Connection-level failures after the query may have been sent: Hyperdrive's
- * own errors (SQLSTATE 58000, e.g. it could not get an origin connection),
- * connection exceptions (class 08) and server shutdown (57P01-57P03), or a
- * socket dropped mid-query, including the Workers runtime's "Network
- * connection lost." (19 Dec 2026: a projects read failed apps.getBySlugWithTools
- * with a 500). Only a plain SELECT is resent after one.
- */
-const CONNECTION_LOST = new Set([
-	"Connection terminated unexpectedly",
-	"Client has encountered a connection error and is not queryable",
-]);
-const NETWORK_LOST = /^Network connection lost\.?$/;
 const READ_ONLY = /^\s*select\b/i;
-
-function isConnectionLevel(error: unknown): boolean {
-	for (let depth = 0; error instanceof Error && depth < 4; depth++) {
-		const code = (error as { code?: unknown }).code;
-		if (
-			CONNECTION_LOST.has(error.message) ||
-			NETWORK_LOST.test(error.message) ||
-			(typeof code === "string" &&
-				(code === "58000" || code.startsWith("08") || /^57P0[123]$/.test(code)))
-		)
-			return true;
-		error = error.cause;
-	}
-	return false;
-}
 
 /**
  * Run a query, retrying it once when it never reached Postgres (on a fresh
@@ -72,7 +48,7 @@ export async function queryWithConnectRetry<T>(
 			canRetry() &&
 			error instanceof Error &&
 			(NEVER_SENT.has(error.message) ||
-				(READ_ONLY.test(text ?? "") && isConnectionLevel(error)));
+				(READ_ONLY.test(text ?? "") && isPostgresDisconnect(error)));
 		if (!retry) {
 			if (logFailure) logQueryFailure(error, "postgres.query", { text });
 			throw error;

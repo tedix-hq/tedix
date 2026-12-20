@@ -21,9 +21,12 @@ import {
 } from "@tedix/voice/stt";
 import { getProvisioningConfig } from "../tedis/helpers";
 import {
+	preserveChatDispatchRunId,
 	updateChatDispatchRunId,
 	upsertChatDispatchIdempotency,
 } from "@tedix/db/queries/chat-dispatch";
+import { coreStore } from "@tedix/db/core-store/dialect";
+import { isPostgresDisconnect } from "@tedix/db/utils/query-failure";
 import { predictAgentRunId } from "../kernel/runtime-shared";
 import {
 	recordTediSubmissionStarted,
@@ -425,16 +428,40 @@ export async function dispatchEnqueueMessage(
 				"[cognitiveRuntime.enqueueMessage] runtime admission timed out; preserving pre-admitted run for reconciliation",
 				{ tediId: input.tediId, runId: predictedRunId },
 			);
+			const mapping = {
+				idempotencyKey: input.idempotencyKey,
+				tediId: input.tediId,
+				organizationId: tedi.organizationId,
+				conversationId,
+				runId: predictedRunId,
+				createdAt,
+				mappedAt: nowIso(),
+			};
 			try {
-				await updateChatDispatchRunId(context.db, {
-					idempotencyKey: input.idempotencyKey,
-					runId: predictedRunId,
-					mappedAt: nowIso(),
+				const mapped = await preserveChatDispatchRunId(
+					context.db,
+					mapping,
+				).catch((mappingError: unknown) => {
+					if (
+						coreStore(context.db) !== "postgres" ||
+						!isPostgresDisconnect(mappingError)
+					)
+						throw mappingError;
+					// Replay only the idempotent write; the pool replaces the failed connection.
+					return preserveChatDispatchRunId(context.db, mapping);
 				});
+				if (!mapped)
+					throw new Error(
+						"Chat dispatch mapping conflicts with an existing row",
+					);
 			} catch (mappingError) {
-				console.warn(
+				console.error(
 					"[cognitiveRuntime.enqueueMessage] failed to map outcome-unknown run id",
-					{ exception: safeExceptionTopology(mappingError) },
+					{
+						tediId: mapping.tediId,
+						runId: mapping.runId,
+						exception: safeExceptionTopology(mappingError),
+					},
 				);
 			}
 			return {

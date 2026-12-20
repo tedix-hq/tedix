@@ -35,7 +35,11 @@ it("resends a SELECT after the Workers socket reports Network connection lost, n
 		new Error("Failed query: select ...", {
 			cause: new Error("Network connection lost."),
 		});
-	for (const error of [new Error("Network connection lost"), lost()]) {
+	for (const error of [
+		new Error("Network connection lost"),
+		lost(),
+		new Error("Connection terminated unexpectedly"),
+	]) {
 		const read = vi
 			.fn()
 			.mockRejectedValueOnce(error)

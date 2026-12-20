@@ -1800,11 +1800,26 @@ describe("cognitive runtime router invariants", () => {
 		);
 
 		it("observes late child events by canonical tedi id after a cold accept timeout", async () => {
-			const { client } = createRuntimeFixture();
+			const { client, context } = createRuntimeFixture();
 			const settleSpy = vi.spyOn(
 				runtimeSubmissionBridge,
 				"settleTediSubmission",
 			);
+			const disconnect = () =>
+				new Error("Failed query", {
+					cause: new Error("Connection terminated unexpectedly"),
+				});
+			vi.spyOn(
+				chatDispatch,
+				"upsertChatDispatchIdempotency",
+			).mockRejectedValueOnce(disconnect());
+			const preserveMapping = chatDispatch.preserveChatDispatchRunId;
+			const mappingSpy = vi
+				.spyOn(chatDispatch, "preserveChatDispatchRunId")
+				.mockImplementationOnce(async (...args) => {
+					await preserveMapping(...args);
+					throw disconnect(); // The write committed before we lost the response.
+				});
 			mocks.injectAgentMessage.mockRejectedValue(
 				new ProvisioningHttpError(
 					"Tedi runtime request timed out after 12000ms",
@@ -1828,6 +1843,15 @@ describe("cognitive runtime router invariants", () => {
 				status: "queued",
 			});
 			expect(settleSpy).not.toHaveBeenCalled();
+			expect(mocks.injectAgentMessage).toHaveBeenCalledOnce();
+			expect(mappingSpy).toHaveBeenCalledTimes(2);
+			expect(mappingSpy.mock.calls[1]).toEqual(mappingSpy.mock.calls[0]);
+			expect(
+				await chatDispatch.getChatDispatchMappingByIdempotencyKey(
+					context.db,
+					"cold-timeout-key",
+				),
+			).toMatchObject({ runId: result.runId, organizationId: ORG_ID });
 			const events = await client.listEvents({
 				tediId: TEDI_ID,
 				conversationId: "alpha:agent:main:qa",

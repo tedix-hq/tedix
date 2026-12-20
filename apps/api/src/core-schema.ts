@@ -1,11 +1,12 @@
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
+import { isPostgresDisconnect } from "@tedix/db/utils/query-failure";
 import { REQUIRED_CORE_MIGRATIONS } from "./core-schema-migrations.generated";
 import { safeExceptionTopology } from "./lib/safe-log-metadata";
 
 export const latestRequiredCoreMigration = REQUIRED_CORE_MIGRATIONS.at(-1)!;
 
 type SchemaIssue = {
-	error: "schema_behind" | "schema_check_failed";
+	error: "schema_behind" | "schema_check_failed" | "schema_check_unavailable";
 	migration: string;
 	message: string;
 };
@@ -21,7 +22,8 @@ export async function postgresSchemaIssue(
 	if (env.CORE_STORE !== "postgres") return null;
 	if (schemaCheck === undefined) {
 		schemaCheck = checkSchema(env, ctx).then((issue) => {
-			schemaCheck = issue?.error === "schema_check_failed" ? undefined : issue;
+			schemaCheck =
+				issue === null || issue.error === "schema_behind" ? issue : undefined;
 			return issue;
 		});
 		// Keep the first request's I/O context alive if its caller disconnects
@@ -91,6 +93,7 @@ async function checkSchema(
 				import("@tedix/db/core-store/scope"),
 				import("@tedix/db/queries/migration-inspection"),
 			]);
+		// The pool already resends this SELECT once on a new connection.
 		const applied = new Set(
 			await withCoreStore(env, () =>
 				readAppliedPostgresMigrations(coreQueryDb(env)),
@@ -121,6 +124,7 @@ async function checkSchema(
 		});
 		return null;
 	} catch (error) {
+		const exception = safeExceptionTopology(error);
 		// PostgreSQL's undefined_table error means the ledger itself is absent.
 		const cause = error instanceof Error ? (error.cause ?? error) : error;
 		const missingLedger =
@@ -128,10 +132,18 @@ async function checkSchema(
 			typeof cause === "object" &&
 			"code" in cause &&
 			cause.code === "42P01";
+		if (missingLedger)
+			return logSchemaIssue(
+				"schema_behind",
+				latestRequiredCoreMigration,
+				exception,
+			);
 		return logSchemaIssue(
-			missingLedger ? "schema_behind" : "schema_check_failed",
+			isPostgresDisconnect(error)
+				? "schema_check_unavailable"
+				: "schema_check_failed",
 			latestRequiredCoreMigration,
-			safeExceptionTopology(error),
+			exception,
 		);
 	}
 }
