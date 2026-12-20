@@ -1,8 +1,8 @@
 import { expect, it, onTestFinished } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../client";
+import type { DbClient } from "../client";
+import { coreTable } from "../core-store/client";
 import { organizations } from "../schema/organizations";
-import { createD1Facade } from "../test/d1-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	admitSubmission,
 	type AdmitSubmissionArgs,
@@ -34,10 +34,9 @@ const admission = {
 } satisfies AdmitSubmissionArgs;
 
 async function setup(options: Pick<AdmitSubmissionArgs, "maxRetry"> = {}) {
-	const sqlite = createMigratedSqlite();
-	onTestFinished(() => sqlite.close());
-	const db = createDbClient(createD1Facade(sqlite));
-	await db.insert(organizations).values({
+	const { db, close, engine } = await createMigratedPostgres();
+	onTestFinished(close);
+	await db.insert(coreTable(db, organizations)).values({
 		id: key.organizationId,
 		name: "Org",
 		slug: "org",
@@ -45,7 +44,7 @@ async function setup(options: Pick<AdmitSubmissionArgs, "maxRetry"> = {}) {
 	await admitSubmission(db, { ...admission, ...options });
 	return {
 		db,
-		sqlite,
+		engine,
 		read: () => getSubmissionById(db, key.submissionId, key.organizationId),
 		attempts: () => listAttemptsBySubmission(db, key.submissionId),
 	};
@@ -58,15 +57,14 @@ async function openAttempt(db: DbClient, recovered = false) {
 }
 
 it("a competing first-attempt batch cannot claim an attempt number it did not insert", async () => {
-	const { db, sqlite, read, attempts } = await setup();
+	const { db, engine, read, attempts } = await setup();
 	// A competing writer inserted attempt 1 but has not updated the parent yet.
-	sqlite
-		.prepare(
-			`INSERT INTO runtime_submission_attempts
+	await engine.query(
+		`INSERT INTO runtime_submission_attempts
 			 (id, submission_id, organization_id, attempt_no)
-			 VALUES ('winner', ?, ?, 1)`,
-		)
-		.run(key.submissionId, key.organizationId);
+			 VALUES ('winner', $1, $2, 1)`,
+		[key.submissionId, key.organizationId],
+	);
 
 	await db.batch([
 		...buildStartFirstAttemptStatements(db, { ...key, attemptId: "loser" }),
@@ -81,15 +79,14 @@ it("a competing first-attempt batch cannot claim an attempt number it did not in
 });
 
 it("a recovery that loses the attempt insert leaves the original pointer in place", async () => {
-	const { db, sqlite, read } = await setup();
+	const { db, engine, read } = await setup();
 	const original = await openAttempt(db);
-	sqlite
-		.prepare(
-			`INSERT INTO runtime_submission_attempts
+	await engine.query(
+		`INSERT INTO runtime_submission_attempts
 			 (id, submission_id, organization_id, attempt_no, status)
-			 VALUES ('winner', ?, ?, 2, 'recovered')`,
-		)
-		.run(key.submissionId, key.organizationId);
+			 VALUES ('winner', $1, $2, 2, 'recovered')`,
+		[key.submissionId, key.organizationId],
+	);
 
 	const loser = await startAttempt(db, { ...key, recovered: true });
 	expect(loser.attempt).toBeUndefined();
@@ -162,16 +159,15 @@ it("a repeated phase event and input receipt leave the recovery journal intact",
 });
 
 it("the reserved sweep finishes the recorded outcome after refusing a stale attempt and an abort", async () => {
-	const { db, sqlite, read, attempts } = await setup();
+	const { db, engine, read, attempts } = await setup();
 	const original = await openAttempt(db);
 	const recovered = await openAttempt(db, true);
-	sqlite
-		.prepare(
-			`UPDATE runtime_submissions
-			 SET status = 'reserved', metadata = ?, updated_at = '2000-01-01T00:00:00.000Z'
-			 WHERE id = ?`,
-		)
-		.run(JSON.stringify({ reservedOutcome: "settled" }), key.submissionId);
+	await engine.query(
+		`UPDATE runtime_submissions
+			 SET status = 'reserved', metadata = $1, updated_at = '2000-01-01T00:00:00.000Z'
+			 WHERE id = $2`,
+		[{ reservedOutcome: "settled" }, key.submissionId],
+	);
 	const pending = () =>
 		listPendingReservedSubmissions(db, key.organizationId, "2026-01-01");
 	expect(await pending()).toEqual([
@@ -212,28 +208,22 @@ it("the reserved sweep finishes the recorded outcome after refusing a stale atte
 });
 
 it("an unfenced settle uses the attempt that became current after its first read", async () => {
-	const { db, sqlite, read, attempts } = await setup();
+	const { db, engine, read, attempts } = await setup();
 	const original = await openAttempt(db);
-	let inserted = false;
+	let replacement: Promise<void> | undefined;
 	const interposed = new Proxy(db, {
 		get(target, prop) {
-			// Repoint after settle's initial read, just before its first write.
-			if (prop === "update" && !inserted) {
-				inserted = true;
-				sqlite
-					.prepare(
-						`INSERT INTO runtime_submission_attempts
-						 (id, submission_id, organization_id, attempt_no, status)
-						 VALUES ('replacement', ?, ?, 2, 'recovered')`,
-					)
-					.run(key.submissionId, key.organizationId);
-				sqlite
-					.prepare(
-						`UPDATE runtime_submissions
-						 SET current_attempt_id = 'replacement', attempt_count = 2
-						 WHERE id = ?`,
-					)
-					.run(key.submissionId);
+			// Queue the writes on the same session ahead of settle's first UPDATE.
+			if (prop === "update" && !replacement) {
+				replacement = engine.exec(`
+					INSERT INTO runtime_submission_attempts
+					 (id, submission_id, organization_id, attempt_no, status)
+					 SELECT 'replacement', id, organization_id, 2, 'recovered'
+					 FROM runtime_submissions WHERE id = 'sub:turn';
+					UPDATE runtime_submissions
+					 SET current_attempt_id = 'replacement', attempt_count = 2
+					 WHERE id = 'sub:turn';
+				`);
 			}
 			const value = Reflect.get(target, prop);
 			return typeof value === "function" ? value.bind(target) : value;
@@ -241,6 +231,7 @@ it("an unfenced settle uses the attempt that became current after its first read
 	});
 
 	await settleSubmission(interposed, { ...key, outcome: "settled" });
+	await replacement;
 	expect((await read())?.currentAttemptId).toBe("replacement");
 	expect(await attempts()).toEqual([
 		expect.objectContaining({ id: original.id, status: "started" }),
@@ -279,17 +270,16 @@ it("a restart supersedes an active attempt, fences its epoch, and deduplicates a
 });
 
 it("repairs a legacy restart stranded before its attempt was appended", async () => {
-	const { db, sqlite, read } = await setup();
+	const { db, engine, read } = await setup();
 	await openAttempt(db);
 	await settleSubmission(db, { ...key, outcome: "settled" });
 	// The restart reset the parent but never appended its replacement attempt.
-	sqlite
-		.prepare(
-			`UPDATE runtime_submissions
+	await engine.query(
+		`UPDATE runtime_submissions
 			 SET status = 'admitted', current_attempt_id = NULL, settled_at = NULL, phase = 'admitted'
-			 WHERE id = ?`,
-		)
-		.run(key.submissionId);
+			 WHERE id = $1`,
+		[key.submissionId],
+	);
 
 	const recovered = await reopenSubmissionForOperatorRestart(db, key);
 	expect(recovered.attempt).toMatchObject({ attemptNo: 2 });

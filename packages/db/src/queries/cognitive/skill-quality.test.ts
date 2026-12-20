@@ -1,19 +1,12 @@
-import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vite-plus/test";
-import { createDbClient } from "../../client";
-import { skillEntries } from "../../schema/cognitive";
-import { readMarks } from "../../schema/read-marks";
-import { createD1Facade } from "../../test/d1-facade";
-import { schemaDdl } from "../../test/schema-ddl";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { auditLowQualitySkills } from "./skill-quality";
 
 it("bounds the skill audit scan and returns an empty page past the scan window", async () => {
-	const sqlite = new DatabaseSync(":memory:", {
-		enableForeignKeyConstraints: false,
-	});
+	const { db, engine, close } = await createMigratedPostgres();
 	try {
-		sqlite.exec(schemaDdl(skillEntries, readMarks));
-		sqlite.exec(`
+		await engine.exec(`
+			INSERT INTO organizations (id, name, slug) VALUES ('org', 'Example', 'example');
 			WITH RECURSIVE skills(id) AS (
 				SELECT 1 UNION ALL SELECT id + 1 FROM skills WHERE id < 10001
 			)
@@ -24,10 +17,9 @@ it("bounds the skill audit scan and returns an empty page past the scan window",
 			SELECT id, 'org', 'Daily report', '# Report',
 				CASE WHEN id = 1 THEN NULL
 					ELSE 'Summarizes the available data for the daily report.' END,
-				'active', 2, CASE WHEN id = 1 THEN '2026-01-01' END
+				'active', 2, CASE WHEN id = 1 THEN '2026-01-01' ELSE '2025-12-31' END
 			FROM skills
 		`);
-		const db = createDbClient(createD1Facade(sqlite));
 
 		await expect(
 			auditLowQualitySkills(db, "org", { offset: 1e9 }),
@@ -44,6 +36,6 @@ it("bounds the skill audit scan and returns an empty page past the scan window",
 			candidates: [{ entry: { id: "1" } }],
 		});
 	} finally {
-		sqlite.close();
+		await close();
 	}
 });

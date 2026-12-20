@@ -1,7 +1,16 @@
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+	afterEach,
+	describe,
+	expect,
+	it,
+	onTestFinished,
+	vi,
+} from "vite-plus/test";
 import { configureLogStore, createDbClient } from "../client";
+import { postgresClientView } from "../core-store/client";
 import { createD1Facade } from "../test/d1-facade";
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	getRunArtifact,
 	listRunArtifacts,
@@ -23,8 +32,9 @@ const d1Error = (message: string) =>
 const overload = () => d1Error("D1_ERROR: Database is overloaded");
 const blip = () => d1Error("D1_ERROR: Network connection lost.");
 
-function fixture(onPrepare?: (query: string) => void) {
+function d1Fixture(onPrepare?: (query: string) => void) {
 	const sqlite = new DatabaseSync(":memory:");
+	onTestFinished(() => sqlite.close());
 	sqlite.exec(`
 		CREATE TABLE skill_runs (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL);
 		INSERT INTO skill_runs VALUES ('run-1', 'org-1'), ('other-run', 'org-1');
@@ -61,14 +71,44 @@ function fixture(onPrepare?: (query: string) => void) {
 	return { db: createDbClient(binding), insert, binding, sqlite, rowSummary };
 }
 
+async function postgresFixture(observe?: (query: string) => void) {
+	const { db, close, engine } = await createMigratedPostgres(observe);
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations (id, name, slug)
+		VALUES ('org-1', 'Example', 'example');
+		INSERT INTO tedis (id, organization_id, name, slug)
+		VALUES ('tedi-1', 'org-1', 'Worker', 'worker');
+		INSERT INTO skill_entries (id, organization_id, title, content)
+		VALUES ('skill-1', 'org-1', 'Skill', '');
+		INSERT INTO skill_runs (id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment)
+		VALUES ('run-1', 'org-1', 'skill-1', 'tedi-1', 'workflow-1', 'production'),
+		       ('other-run', 'org-1', 'skill-1', 'tedi-1', 'workflow-2', 'production');
+	`);
+	const insert = (
+		id: string,
+		path: string,
+		attempt: number,
+		createdAt: string,
+	) =>
+		engine.query(
+			`
+			INSERT INTO skill_run_artifacts (id, run_id, path, content_inline, attempt, created_at)
+			VALUES ($1, 'run-1', $2, '{}', $3, $4)
+		`,
+			[id, path, attempt, createdAt],
+		);
+	return { db, engine, insert };
+}
+
 describe("skill run artifact overload recovery", () => {
 	afterEach(() => vi.useRealTimers());
 
 	it("continues the artifact read after one overload in a logs store", async () => {
 		vi.useFakeTimers();
-		const main = fixture();
+		const main = d1Fixture();
 		let reads = 0;
-		const logs = fixture(() => {
+		const logs = d1Fixture(() => {
 			if (++reads === 1) throw overload();
 		});
 		logs.insert.run("saved", "steps/search.json", 1, "2026-01-01");
@@ -84,7 +124,7 @@ describe("skill run artifact overload recovery", () => {
 		const sha256 = await sha256Hex(JSON.stringify(value));
 		vi.useFakeTimers();
 		let reads = 0;
-		const { db } = fixture((query) => {
+		const { db } = d1Fixture((query) => {
 			if (query.includes('from "skill_run_artifacts"') && ++reads === 1)
 				throw overload();
 		});
@@ -106,7 +146,7 @@ describe("skill run artifact overload recovery", () => {
 		const read = vi.fn(() => {
 			throw overload();
 		});
-		const { db } = fixture(read);
+		const { db } = d1Fixture(read);
 		// Cloudflare retains only name and message, not Error.cause.
 		const result = getRunArtifact(db, org, "run-1", "steps/search.json").catch(
 			(error) => ({ name: error.name, message: error.message }),
@@ -134,7 +174,7 @@ describe("skill run artifact overload recovery", () => {
 			const read = vi.fn(() => {
 				throw error;
 			});
-			const { db } = fixture(read);
+			const { db } = d1Fixture(read);
 			await expect(
 				getRunArtifact(db, org, "run-1", "missing.json"),
 			).rejects.toMatchObject({ cause: error });
@@ -147,7 +187,7 @@ describe("skill run artifact overload recovery", () => {
 describe("skill run artifact writes", () => {
 	it("hashes the persisted inline bytes and re-hashes a rewritten path", async () => {
 		const selects: string[] = [];
-		const { db } = fixture((query) => {
+		const { db } = await postgresFixture((query) => {
 			if (/^select\b/i.test(query.trim())) selects.push(query);
 		});
 		const write = (value: unknown) =>
@@ -161,7 +201,7 @@ describe("skill run artifact writes", () => {
 		expect(created.sha256).toBe(await sha256Hex('{"events":[]}'));
 		selects.length = 0;
 		await write({ events: ["step-1"] });
-		// The pre-upsert lookup must not pull existing inline bodies from D1.
+		// The pre-upsert lookup must not pull existing inline bodies from the database.
 		expect(selects[0]).toMatch(/^select "id" from "skill_run_artifacts"/i);
 		expect(selects[0]).not.toContain("content_inline");
 		// A stale digest would falsely "prove" the old evidence.
@@ -171,11 +211,20 @@ describe("skill run artifact writes", () => {
 	});
 
 	it("updates the row a concurrent writer saved between the read and the insert", async () => {
-		let raced = false;
-		const { db, insert } = fixture((query) => {
-			if (!raced && /^insert into "skill_run_artifacts"/i.test(query.trim())) {
-				raced = true;
-				insert.run("art-other", "steps/judge.json", 1, "2026-11-05 21:44:00");
+		let competingWrite:
+			| ReturnType<Awaited<ReturnType<typeof postgresFixture>>["insert"]>
+			| undefined;
+		const { db, insert } = await postgresFixture((query) => {
+			if (
+				!competingWrite &&
+				/^insert into "skill_run_artifacts"/i.test(query.trim())
+			) {
+				competingWrite = insert(
+					"art-other",
+					"steps/judge.json",
+					1,
+					"2026-11-05 21:44:00",
+				);
 			}
 		});
 		const saved = await recordRunArtifact(db, org, {
@@ -184,13 +233,14 @@ describe("skill run artifact writes", () => {
 			value: { ok: true },
 			attempt: 2,
 		});
+		await competingWrite;
 		expect(saved.id).toBe("art-other");
 		expect(saved.contentInline).toBe('{"ok":true}');
 		expect(saved.attempt).toBe(2);
 	});
 
 	it("keeps small bodies inline and uploads bodies over 4 KiB before committing a pointer", async () => {
-		const { db } = fixture();
+		const { db } = await postgresFixture();
 		const objects = new Map<string, string>();
 		const bucket = {
 			put: async (key: string, value: string) => {
@@ -223,7 +273,7 @@ describe("skill run artifact writes", () => {
 
 describe("skill workflow artifact pages", () => {
 	it("selects executed, compatible, and blocked runtime observations", async () => {
-		const { db, insert } = fixture();
+		const { db, insert } = await postgresFixture();
 		const hash = "a".repeat(64);
 		const runtimePaths = [
 			`epochs/0/manifests/${hash}.json`,
@@ -232,7 +282,7 @@ describe("skill workflow artifact pages", () => {
 			"epochs/0/runtime-pin.json",
 		];
 		for (const [index, path] of runtimePaths.entries()) {
-			insert.run(
+			await insert(
 				`runtime-${index}`,
 				path,
 				1,
@@ -247,9 +297,9 @@ describe("skill workflow artifact pages", () => {
 	});
 
 	it("applies exact step-name filtering before SQL pagination", async () => {
-		const { db, insert } = fixture();
+		const { db, insert } = await postgresFixture();
 		for (let index = 0; index < 600; index++) {
-			insert.run(
+			await insert(
 				`other-${index}`,
 				`epochs/0/steps/x:other/1/attempts/${index + 1}.json`,
 				index + 1,
@@ -258,8 +308,8 @@ describe("skill workflow artifact pages", () => {
 		}
 		const target = (attempt: number) =>
 			`epochs/0/steps/x:target/1/attempts/${attempt}.json`;
-		insert.run("target-1", target(1), 1, "2026-07-12T00:00:00.000Z");
-		insert.run("target-2", target(2), 2, "2026-07-12T00:00:01.000Z");
+		await insert("target-1", target(1), 1, "2026-07-12T00:00:00.000Z");
+		await insert("target-2", target(2), 2, "2026-07-12T00:00:01.000Z");
 		const page = async (offset: number) =>
 			paths(
 				await listRunWorkflowStepArtifacts(db, org, "run-1", {
@@ -274,11 +324,11 @@ describe("skill workflow artifact pages", () => {
 	});
 
 	it("uses the runtime's dot-safe step segment for SQL-first filtering", async () => {
-		const { db, insert } = fixture();
+		const { db, insert } = await postgresFixture();
 		const dot = "epochs/0/steps/x:report%2Epublish/1/attempts/1.json";
 		const doubleDot = "epochs/0/steps/x:hidden%2E%2Estep/1/attempts/1.json";
-		insert.run("dot-step", dot, 1, "2026-07-12T00:00:00.000Z");
-		insert.run("double-dot-step", doubleDot, 1, "2026-07-12T00:00:01.000Z");
+		await insert("dot-step", dot, 1, "2026-07-12T00:00:00.000Z");
+		await insert("double-dot-step", doubleDot, 1, "2026-07-12T00:00:01.000Z");
 		const step = async (stepName: string) =>
 			paths(await listRunWorkflowStepArtifacts(db, org, "run-1", { stepName }));
 		expect(await step("report.publish")).toEqual([dot]);
@@ -286,9 +336,9 @@ describe("skill workflow artifact pages", () => {
 	});
 
 	it("applies step and attempt filters before tool-call pagination", async () => {
-		const { db, insert } = fixture();
+		const { db, insert } = await postgresFixture();
 		for (let index = 0; index < 550; index++) {
-			insert.run(
+			await insert(
 				`call-${index}`,
 				`epochs/0/steps/x:other/1/attempts/1/calls/run/${index + 1}.json`,
 				1,
@@ -296,7 +346,7 @@ describe("skill workflow artifact pages", () => {
 			);
 		}
 		const late = "epochs/0/steps/x:target/1/attempts/3/calls/run/1.json";
-		insert.run("late-call", late, 3, "2026-07-12T00:00:00.000Z");
+		await insert("late-call", late, 3, "2026-07-12T00:00:00.000Z");
 		const rows = await listRunWorkflowCallArtifacts(db, org, "run-1", {
 			stepName: "target",
 			attempt: 3,
@@ -306,8 +356,8 @@ describe("skill workflow artifact pages", () => {
 	});
 
 	it("does not project timeline summaries as step or call evidence", async () => {
-		const { db, insert } = fixture();
-		insert.run("timeline", "timeline.json", 1, "2026-07-11T00:00:00.000Z");
+		const { db, insert } = await postgresFixture();
+		await insert("timeline", "timeline.json", 1, "2026-07-11T00:00:00.000Z");
 		expect(await listRunWorkflowStepArtifacts(db, org, "run-1")).toEqual([]);
 		expect(await listRunWorkflowCallArtifacts(db, org, "run-1")).toEqual([]);
 	});
@@ -315,25 +365,25 @@ describe("skill workflow artifact pages", () => {
 
 describe("compact timeline artifact reads", () => {
 	it("reads over 128 inline rows in one query and filters the run and exact epoch", async () => {
-		const { db, insert } = fixture();
+		const { db, insert } = await postgresFixture();
 		const createdAt = "2026-01-01T00:00:00Z";
 		for (let index = 0; index < 300; index++) {
-			insert.run(
+			await insert(
 				`event-${index}`,
 				`timeline/epochs/3/steps/${index}.json`,
 				1,
 				createdAt,
 			);
 		}
-		insert.run("marker", "timeline/epochs/3/coverage.json", 1, createdAt);
-		insert.run("previous", "timeline/epochs/2/steps/old.json", 1, createdAt);
-		insert.run(
+		await insert("marker", "timeline/epochs/3/coverage.json", 1, createdAt);
+		await insert("previous", "timeline/epochs/2/steps/old.json", 1, createdAt);
+		await insert(
 			"next-prefix",
 			"timeline/epochs/30/steps/other.json",
 			1,
 			createdAt,
 		);
-		insert.run("original", "epochs/3/steps/original.json", 1, createdAt);
+		await insert("original", "epochs/3/steps/original.json", 1, createdAt);
 		await recordRunArtifact(db, org, {
 			runId: "other-run",
 			path: "timeline/epochs/3/steps/other.json",
@@ -357,20 +407,30 @@ describe("compact timeline artifact reads", () => {
 
 describe("artifact reads across retention stores", () => {
 	it("uses the core gadget workspace to scope archived artifact reads", async () => {
-		const main = fixture();
-		const logs = fixture();
-		main.sqlite.exec(
-			"INSERT INTO os_gadget_executions VALUES ('run-1', 'org-1', 'workspace-1')",
-		);
+		const main = await postgresFixture();
+		const logs = d1Fixture();
+		await main.engine.exec(`
+			INSERT INTO os_gadget_executions
+			 (id, organization_id, workspace_id, gadget_id, status, granted_capabilities,
+			  policy_decision, created_by_kind, created_by_id)
+			VALUES ('gadget-run', 'org-1', 'workspace-1', 'gadget', 'completed', '[]',
+			        '{}', 'user', 'user-1');
+		`);
 		logs.sqlite.exec("DROP TABLE skill_runs; DROP TABLE os_gadget_executions");
 		logs.insert.run("saved", "timeline.json", 1, "2026-01-01");
-		configureLogStore(main.db, { LOGS_DB: logs.binding });
+		logs.sqlite.exec("UPDATE skill_run_artifacts SET run_id = 'gadget-run'");
+		configureLogStore(
+			main.db,
+			{ LOGS_DB: logs.binding },
+			[],
+			postgresClientView(main.db),
+		);
 
 		const read = (organizationId: string, workspaceId: string) =>
 			getRunArtifact(
 				main.db,
 				{ organizationId, workspaceId },
-				"run-1",
+				"gadget-run",
 				"timeline.json",
 			);
 		expect(await read("org-1", "workspace-2")).toBeNull();
@@ -384,8 +444,8 @@ describe("artifact reads across retention stores", () => {
 	])(
 		"merges five moved artifacts, preserves R2 pointers and paginates after deduplication ($timing)",
 		async ({ timing, order }) => {
-			const main = fixture();
-			const logs = fixture();
+			const main = await postgresFixture();
+			const logs = d1Fixture();
 			let createdAt = "2026-01-01 00:00:00";
 			// SQLite owns CURRENT_TIMESTAMP; JavaScript fake timers do not control it.
 			logs.sqlite.function("current_timestamp", () => createdAt);
@@ -405,10 +465,22 @@ describe("artifact reads across retention stores", () => {
 					}),
 				);
 			}
-			main.insert.run(moved[0]!.id, "evidence/0.json", 1, moved[0]!.createdAt);
+			const first = moved[0]!;
+			expect(first.createdAt).toBe("2026-01-01 00:00:00");
+			await main.insert(first.id, "evidence/0.json", 1, "2026-01-01 00:00:00");
 			// This row shares the first write's timestamp, even if later writes cross a second.
-			main.insert.run("main-only", "evidence/5.json", 1, moved[0]!.createdAt);
-			configureLogStore(main.db, { LOGS_DB: logs.binding });
+			await main.insert(
+				"main-only",
+				"evidence/5.json",
+				1,
+				"2026-01-01 00:00:00",
+			);
+			configureLogStore(
+				main.db,
+				{ LOGS_DB: logs.binding },
+				[],
+				postgresClientView(main.db),
+			);
 			const evidence = (indexes: number[]) =>
 				indexes.map((index) => `evidence/${index}.json`);
 			const all = await listRunArtifacts(main.db, org, "run-1");
@@ -446,7 +518,7 @@ describe("skill run artifact write recovery", () => {
 		vi.useFakeTimers();
 		let reads = 0;
 		let inserts = 0;
-		const { db, sqlite, rowSummary } = fixture((query) => {
+		const { db, sqlite, rowSummary } = d1Fixture((query) => {
 			const trimmed = query.trim();
 			if (/^select\b/i.test(trimmed) && ++reads === 1) throw blip();
 			if (/^insert\b/i.test(trimmed) && ++inserts === 1) {
@@ -474,7 +546,7 @@ describe("skill run artifact write recovery", () => {
 
 	it("replays the idempotent update after one transient D1 failure", async () => {
 		let updates = 0;
-		const { db, insert, rowSummary } = fixture((query) => {
+		const { db, insert, rowSummary } = d1Fixture((query) => {
 			if (/^update/i.test(query.trim()) && ++updates === 1) throw blip();
 		});
 		insert.run("saved", "timeline.json", 1, "2026-01-01");
@@ -490,7 +562,7 @@ describe("skill run artifact write recovery", () => {
 
 	it("does not retry a non-transient write failure", async () => {
 		let updates = 0;
-		const { db, insert } = fixture((query) => {
+		const { db, insert } = d1Fixture((query) => {
 			if (/^update/i.test(query.trim())) {
 				updates++;
 				throw new Error("D1_ERROR: no such column");

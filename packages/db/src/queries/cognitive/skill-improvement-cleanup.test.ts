@@ -1,6 +1,13 @@
-import { DatabaseSync } from "node:sqlite";
-import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../../client";
+import {
+	beforeEach,
+	describe,
+	expect,
+	it,
+	onTestFinished,
+} from "vite-plus/test";
+import type { DbClient } from "../../client";
+import { coreTable } from "../../core-store/client";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	skillEntries,
 	skillRuns,
@@ -8,8 +15,6 @@ import {
 	skillUsageEvents,
 	skillWorkflowSources,
 } from "../../schema/cognitive";
-import { createD1Facade } from "../../test/d1-facade";
-import { schemaDdl } from "../../test/schema-ddl";
 import {
 	adoptSkillImprovementCopy,
 	removeSkillImprovementCopy,
@@ -17,31 +22,22 @@ import {
 } from "./skill-improvement-cleanup";
 
 describe("workflow improvement cleanup", () => {
-	let sqlite: DatabaseSync;
-	let db: ReturnType<typeof createDbClient>;
+	let db: DbClient;
+	let engine: Awaited<ReturnType<typeof createMigratedPostgres>>["engine"];
+	let onQuery: ((query: string) => void) | undefined;
 	const now = new Date("2026-11-05T03:00:00Z");
 	beforeEach(async () => {
-		sqlite = new DatabaseSync(":memory:");
-		sqlite.exec(`
-			CREATE TABLE organizations (id TEXT PRIMARY KEY);
-			CREATE TABLE tedis (id TEXT PRIMARY KEY);
-			CREATE TABLE memory_domains (id TEXT PRIMARY KEY);
-			CREATE TABLE apps (id TEXT PRIMARY KEY);
-			INSERT INTO organizations VALUES ('org-1'), ('org-2');
-			INSERT INTO tedis VALUES ('tedi-1');
+		onQuery = undefined;
+		const fixture = await createMigratedPostgres((query) => onQuery?.(query));
+		onTestFinished(fixture.close);
+		({ db, engine } = fixture);
+		await engine.exec(`
+			INSERT INTO organizations (id, name, slug)
+			VALUES ('org-1', 'Example', 'example'), ('org-2', 'Other', 'other');
+			INSERT INTO tedis (id, organization_id, name, slug)
+			VALUES ('tedi-1', 'org-1', 'Worker', 'worker');
 		`);
-		sqlite.exec(
-			schemaDdl(
-				skillEntries,
-				skillRuns,
-				skillSchedules,
-				skillUsageEvents,
-				skillWorkflowSources,
-			),
-		);
-		sqlite.exec("PRAGMA foreign_keys = ON");
-		db = createDbClient(createD1Facade(sqlite, { maxBoundParams: 100 }));
-		await db.insert(skillEntries).values({
+		await db.insert(coreTable(db, skillEntries)).values({
 			id: "main",
 			organizationId: "org-1",
 			title: "Main",
@@ -50,12 +46,11 @@ describe("workflow improvement cleanup", () => {
 			revisionReasoning: "Original history",
 		});
 	});
-	afterEach(() => sqlite.close());
 	async function copy(
 		id = "copy",
 		overrides: Partial<typeof skillEntries.$inferInsert> = {},
 	) {
-		await db.insert(skillEntries).values({
+		await db.insert(coreTable(db, skillEntries)).values({
 			id,
 			organizationId: "org-1",
 			tediId: "tedi-1",
@@ -70,7 +65,7 @@ describe("workflow improvement cleanup", () => {
 		});
 	}
 	async function run(status: typeof skillRuns.$inferInsert.status) {
-		await db.insert(skillRuns).values({
+		await db.insert(coreTable(db, skillRuns)).values({
 			id: "run",
 			organizationId: "org-1",
 			skillId: "copy",
@@ -87,14 +82,16 @@ describe("workflow improvement cleanup", () => {
 			reason: "Rejected: simpler workflow preferred",
 			now,
 		});
-	const history = () =>
-		sqlite
-			.prepare("SELECT revision_reasoning FROM skill_entries WHERE id = 'main'")
-			.get();
+	const history = async () =>
+		(
+			await engine.query(
+				"SELECT revision_reasoning FROM skill_entries WHERE id = 'main'",
+			)
+		).rows[0];
 	it("rejects once, cascades runs, usage, sources and timers, and retains history", async () => {
 		await copy();
 		await run("completed");
-		await db.insert(skillUsageEvents).values({
+		await db.insert(coreTable(db, skillUsageEvents)).values({
 			id: "usage",
 			organizationId: "org-1",
 			skillId: "copy",
@@ -103,9 +100,9 @@ describe("workflow improvement cleanup", () => {
 			outcome: "success",
 		});
 		await db
-			.insert(skillWorkflowSources)
+			.insert(coreTable(db, skillWorkflowSources))
 			.values({ skillId: "copy", sha256: "digest", workflowSource: "source" });
-		await db.insert(skillSchedules).values({
+		await db.insert(coreTable(db, skillSchedules)).values({
 			id: "timer",
 			organizationId: "org-1",
 			skillId: "copy",
@@ -122,14 +119,14 @@ describe("workflow improvement cleanup", () => {
 			"skill_schedules",
 		])
 			expect(
-				sqlite.prepare(`SELECT count(*) AS n FROM ${table}`).get(),
+				(await engine.query(`SELECT count(*)::int AS n FROM ${table}`)).rows[0],
 			).toEqual({ n: 0 });
-		expect(history()).toEqual({
+		expect(await history()).toEqual({
 			revision_reasoning:
 				"Original history\nRemoved 1 workflow improvement copy (copy): Rejected: simpler workflow preferred",
 		});
 		expect(await reject()).toBe(false);
-		expect(await db.select().from(skillEntries)).toHaveLength(1);
+		expect(await db.select().from(coreTable(db, skillEntries))).toHaveLength(1);
 	});
 	it("sweeps superseded copies and seven-day drafts, keeping current and recently changed proposals", async () => {
 		await copy("superseded", { sourceRevision: 1, lifecycleState: "stale" });
@@ -147,10 +144,10 @@ describe("workflow improvement cleanup", () => {
 		expect(await sweepAbandonedSkillImprovements(db, { now })).toEqual({
 			removedIds: ["expired", "superseded"],
 		});
-		expect(history()).toEqual({
+		expect(await history()).toEqual({
 			revision_reasoning: expect.stringContaining("(expired)"),
 		});
-		expect(history()).toEqual({
+		expect(await history()).toEqual({
 			revision_reasoning: expect.stringContaining("(superseded)"),
 		});
 		expect(await sweepAbandonedSkillImprovements(db, { now })).toEqual({
@@ -166,7 +163,9 @@ describe("workflow improvement cleanup", () => {
 			expect(await sweepAbandonedSkillImprovements(db, { now })).toEqual({
 				removedIds: [],
 			});
-			expect(history()).toEqual({ revision_reasoning: "Original history" });
+			expect(await history()).toEqual({
+				revision_reasoning: "Original history",
+			});
 		},
 	);
 	it("keeps adopted copies and their certified runs", async () => {
@@ -184,11 +183,11 @@ describe("workflow improvement cleanup", () => {
 		expect(await sweepAbandonedSkillImprovements(db, { now })).toEqual({
 			removedIds: [],
 		});
-		expect(await db.select().from(skillRuns)).toHaveLength(1);
+		expect(await db.select().from(coreTable(db, skillRuns))).toHaveLength(1);
 	});
 	it("keeps legacy adoption evidence recorded only on the main skill", async () => {
 		await copy("copy", { sourceRevision: 1 });
-		sqlite.exec(
+		await engine.exec(
 			"UPDATE skill_entries SET revision_reasoning = 'Workflow improvement copy activated by user owner after certified run run' WHERE id = 'main'",
 		);
 		expect(await reject()).toBe(false);
@@ -199,43 +198,44 @@ describe("workflow improvement cleanup", () => {
 	it("rechecks active runs after selecting abandoned copies", async () => {
 		await copy("copy", { sourceRevision: 1 });
 		await run("completed");
-		let changed = false;
-		const racingDb = createDbClient(
-			createD1Facade(sqlite, {
-				onPrepare(query) {
-					if (!changed && query.startsWith('update "skill_entries"')) {
-						changed = true;
-						sqlite.exec(
-							"UPDATE skill_runs SET status = 'running' WHERE id = 'run'",
-						);
-					}
-				},
-			}),
-		);
-		expect(await sweepAbandonedSkillImprovements(racingDb, { now })).toEqual({
+		let competingWrite: Promise<void> | undefined;
+		onQuery = (query) => {
+			if (
+				!competingWrite &&
+				/^with "removed"\s+as\s*\(delete from "skill_entries"/i.test(query)
+			) {
+				competingWrite = engine.exec(
+					"UPDATE skill_runs SET status = 'running' WHERE id = 'run'",
+				);
+			}
+		};
+		expect(await sweepAbandonedSkillImprovements(db, { now })).toEqual({
 			removedIds: [],
 		});
-		expect(changed).toBe(true);
-		expect(history()).toEqual({ revision_reasoning: "Original history" });
+		expect(competingWrite).toBeDefined();
+		await competingWrite;
+		expect(await history()).toEqual({ revision_reasoning: "Original history" });
 	});
 
 	it("rolls back history if cascade deletion fails", async () => {
 		await copy();
-		sqlite.exec(
-			"CREATE TRIGGER fail_delete BEFORE DELETE ON skill_entries BEGIN SELECT RAISE(ABORT, 'blocked'); END",
+		await engine.exec(
+			`CREATE FUNCTION block_write() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'blocked'; END $$;
+			 CREATE TRIGGER fail_delete BEFORE DELETE ON skill_entries FOR EACH ROW EXECUTE FUNCTION block_write();`,
 		);
 		await expect(reject()).rejects.toThrow();
-		expect(history()).toEqual({ revision_reasoning: "Original history" });
+		expect(await history()).toEqual({ revision_reasoning: "Original history" });
 	});
 	it("rolls back deletion and cascades when writing history fails", async () => {
 		await copy();
 		await run("completed");
-		sqlite.exec(
-			"CREATE TRIGGER fail_history BEFORE UPDATE ON skill_entries WHEN OLD.id = 'main' BEGIN SELECT RAISE(ABORT, 'blocked'); END",
+		await engine.exec(
+			`CREATE FUNCTION block_write() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'blocked'; END $$;
+			 CREATE TRIGGER fail_history BEFORE UPDATE ON skill_entries FOR EACH ROW WHEN (OLD.id = 'main') EXECUTE FUNCTION block_write();`,
 		);
 		await expect(reject()).rejects.toThrow();
-		expect(await db.select().from(skillEntries)).toHaveLength(2);
-		expect(await db.select().from(skillRuns)).toHaveLength(1);
+		expect(await db.select().from(coreTable(db, skillEntries))).toHaveLength(2);
+		expect(await db.select().from(coreTable(db, skillRuns))).toHaveLength(1);
 	});
 
 	it("does not mistake the rejection reason for a previous adoption", async () => {
@@ -252,7 +252,7 @@ describe("workflow improvement cleanup", () => {
 
 	it("adopts atomically and cannot adopt a copy removed after the initial read", async () => {
 		await copy();
-		const entries = await db.select().from(skillEntries);
+		const entries = await db.select().from(coreTable(db, skillEntries));
 		const baseline = entries.find((e) => e.id === "main")!;
 		const proposal = entries.find((e) => e.id === "copy")!;
 		const params = {
@@ -280,7 +280,7 @@ describe("workflow improvement cleanup", () => {
 			removedIds: [],
 		});
 		await copy("other");
-		const other = (await db.select().from(skillEntries)).find(
+		const other = (await db.select().from(coreTable(db, skillEntries))).find(
 			(e) => e.id === "other",
 		)!;
 		expect(
@@ -299,8 +299,9 @@ describe("workflow improvement cleanup", () => {
 			}),
 		).toBe(false);
 		expect(
-			(await db.select().from(skillEntries)).find((e) => e.id === "main")
-				?.revision,
+			(await db.select().from(coreTable(db, skillEntries))).find(
+				(e) => e.id === "main",
+			)?.revision,
 		).toBe(3);
 	});
 });

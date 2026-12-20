@@ -13,12 +13,8 @@
  * enumerable however many a turn produces.
  */
 
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { tediRuntimeEvents } from "../schema/runtime-event-ledgers";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
-import { createDbClient } from "../client";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	getTediRuntimeEventById,
 	insertTediRuntimeEvent,
@@ -29,12 +25,16 @@ import {
 const TEDI_ID = "tedi-1";
 const RUN_ID = "tedi-1:mcp:delegate-1";
 
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	// The org/tedi parents are out of scope; D1 does not enforce foreign keys.
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	sqlite.exec(schemaDdl(tediRuntimeEvents));
-	return createDbClient(createD1Facade(sqlite));
+async function fixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations (id, name, slug)
+		VALUES ('org-1', 'Example', 'example'), ('org-other', 'Other', 'other');
+		INSERT INTO tedis (id, organization_id, name, slug)
+		VALUES ('tedi-1', 'org-1', 'First', 'first'), ('tedi-2', 'org-1', 'Second', 'second');
+	`);
+	return db;
 }
 
 function toolEvent(
@@ -56,7 +56,7 @@ function toolEvent(
 
 describe("tedi runtime event identity", () => {
 	it("scopes exact retry lookup to both organization and tedi", async () => {
-		const db = fixture();
+		const db = await fixture();
 		await insertTediRuntimeEvent(db, toolEvent("owned-event"));
 		expect(
 			await getTediRuntimeEventById(
@@ -90,7 +90,7 @@ describe("tedi runtime event identity", () => {
 		).toBeNull();
 	});
 	it("drops a re-issued event id and keeps the row already written", async () => {
-		const db = fixture();
+		const db = await fixture();
 		const first = await insertTediRuntimeEvent(
 			db,
 			toolEvent(`${RUN_ID}:native-tool.0.started`, {
@@ -120,7 +120,7 @@ describe("tedi runtime event identity", () => {
 	});
 
 	it("enumerates and pages distinct event IDs from a long turn", async () => {
-		const db = fixture();
+		const db = await fixture();
 		const calls = 60;
 		for (let call = 0; call < calls; call += 1) {
 			const key = `toolu_${call.toString().padStart(4, "0")}`;

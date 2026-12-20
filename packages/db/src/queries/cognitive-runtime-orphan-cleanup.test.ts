@@ -1,11 +1,8 @@
-import { withCoreStore } from "../core-store/scope";
-import { DatabaseSync } from "node:sqlite";
-import { expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
-import { auditDeliveryOutbox, auditEvents } from "../schema/audit-events";
+import { coreTable } from "../core-store/client";
+import { withAuditDelivery } from "./audit-delivery-context";
+import { expect, it, onTestFinished } from "vite-plus/test";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { tediRuntimeEvents } from "../schema/runtime-event-ledgers";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
 import {
 	claimOrphanWorkflowCleanup,
 	confirmOrphanWorkflowCleanup,
@@ -14,11 +11,14 @@ import {
 
 const now = new Date("2026-10-31T12:00:00Z");
 async function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(schemaDdl(tediRuntimeEvents));
-	sqlite.exec(schemaDdl(auditEvents, auditDeliveryOutbox));
-	const db = createDbClient(createD1Facade(sqlite));
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations (id, name, slug)
+		VALUES ('org-1', 'Example', 'example'), ('org-2', 'Other', 'other');
+		INSERT INTO tedis (id, organization_id, name, slug)
+		VALUES ('tedi-1', 'org-1', 'First', 'first');
+	`);
 	const event = {
 		id: "orphan-1",
 		organizationId: "org-1",
@@ -32,12 +32,12 @@ async function fixture() {
 			reason: "runtime_dropped",
 		},
 	};
-	await db.insert(tediRuntimeEvents).values(event);
-	return { db, sqlite, event };
+	await db.insert(coreTable(db, tediRuntimeEvents)).values(event);
+	return { db, engine, event };
 }
 it("retries unconfirmed cleanup durably, atomically claims once and never changes the failure", async () => {
-	const { db, sqlite } = await fixture();
-	await withCoreStore({ DB: db.$client }, async () => {
+	const { db, engine } = await fixture();
+	await withAuditDelivery({}, async () => {
 		const [item] = await listPendingOrphanWorkflowCleanups(db, now);
 		if (!item) throw new Error("Expected an orphan cleanup candidate");
 		expect(item).toMatchObject({
@@ -54,7 +54,7 @@ it("retries unconfirmed cleanup durably, atomically claims once and never change
 		).toBe(false);
 		expect(await claimOrphanWorkflowCleanup(db, item, now)).toBe(true);
 		// Delivery removes the receipt; retry state must stay on the runtime row.
-		sqlite.exec("DELETE FROM audit_delivery_outbox");
+		await engine.exec("DELETE FROM audit_delivery_outbox");
 		expect(await claimOrphanWorkflowCleanup(db, item, now)).toBe(false);
 		expect(await listPendingOrphanWorkflowCleanups(db, now)).toHaveLength(0);
 		const later = new Date(now.getTime() + 11 * 60_000);
@@ -62,7 +62,7 @@ it("retries unconfirmed cleanup durably, atomically claims once and never change
 		expect(await claimOrphanWorkflowCleanup(db, item, later)).toBe(true);
 		await confirmOrphanWorkflowCleanup(db, item, "terminated");
 		await confirmOrphanWorkflowCleanup(db, item, "terminated");
-		sqlite.exec("DELETE FROM audit_delivery_outbox");
+		await engine.exec("DELETE FROM audit_delivery_outbox");
 		expect(
 			await listPendingOrphanWorkflowCleanups(
 				db,
@@ -70,7 +70,7 @@ it("retries unconfirmed cleanup durably, atomically claims once and never change
 			),
 		).toHaveLength(0);
 		expect(
-			sqlite.prepare("SELECT kind FROM tedi_runtime_events").all(),
+			(await engine.query("SELECT kind FROM tedi_runtime_events")).rows,
 		).toEqual([{ kind: "run.failed" }]);
 	});
 });
@@ -81,7 +81,7 @@ it("excludes unrelated failures and protects later starts and successful/cancele
 		"run.canceled",
 	] as const) {
 		const { db, event } = await fixture();
-		await db.insert(tediRuntimeEvents).values({
+		await db.insert(coreTable(db, tediRuntimeEvents)).values({
 			...event,
 			id: "newer",
 			kind,
@@ -90,7 +90,7 @@ it("excludes unrelated failures and protects later starts and successful/cancele
 		expect(await listPendingOrphanWorkflowCleanups(db, now)).toHaveLength(0);
 	}
 	const { db, event } = await fixture();
-	await db.insert(tediRuntimeEvents).values([
+	await db.insert(coreTable(db, tediRuntimeEvents)).values([
 		{
 			...event,
 			id: "other-org-start",
@@ -111,7 +111,7 @@ it("rechecks eligibility at claim time if an operator restarted after discovery"
 	const { db, event } = await fixture();
 	const [item] = await listPendingOrphanWorkflowCleanups(db, now);
 	if (!item) throw new Error("Expected an orphan cleanup candidate");
-	await db.insert(tediRuntimeEvents).values({
+	await db.insert(coreTable(db, tediRuntimeEvents)).values({
 		...event,
 		id: "new-start",
 		kind: "run.started",
@@ -123,7 +123,7 @@ it("rechecks eligibility at claim time if an operator restarted after discovery"
 it("does not let old unconfirmed batches starve never-attempted orphans", async () => {
 	const { db, event } = await fixture();
 	for (let i = 0; i < 24; i++) {
-		await db.insert(tediRuntimeEvents).values({
+		await db.insert(coreTable(db, tediRuntimeEvents)).values({
 			...event,
 			id: `later-${String(i).padStart(2, "0")}`,
 			runId: `tedi-1:mcp:later-${i}`,

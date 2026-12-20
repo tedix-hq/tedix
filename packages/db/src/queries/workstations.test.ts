@@ -1,7 +1,5 @@
-import { describe, expect, it } from "vite-plus/test";
-import { DatabaseSync } from "node:sqlite";
-import { createDbClient } from "../client";
-import { createD1Facade } from "../test/d1-facade";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { createMigratedPostgres } from "../test/test-postgres";
 import type { DbClient } from "../client";
 import { configureAuditDelivery } from "./audit-delivery-context";
 import type { WorkstationLeaseRefs } from "./durable-sqlite/organization-machine-rpc";
@@ -23,17 +21,20 @@ import {
 import { getWorkstationReadinessByTedi } from "@tedix/db/queries/workstation-readiness";
 import { releaseWorkstationLeaseBundle } from "@tedix/db/queries/workstation-release";
 
-function fkFixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(`PRAGMA foreign_keys=ON;
-	CREATE TABLE workstations (id TEXT PRIMARY KEY, profile_id TEXT NOT NULL, org_id TEXT, status TEXT NOT NULL, seats TEXT NOT NULL, capabilities TEXT NOT NULL, adapters TEXT NOT NULL, artifact_refs TEXT NOT NULL, metadata TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
-	CREATE TABLE workstation_leases (id TEXT PRIMARY KEY, workstation_id TEXT NOT NULL REFERENCES workstations(id), profile_id TEXT NOT NULL, org_id TEXT, work_item_id TEXT, attempt_id TEXT, repository_path TEXT, repo_start_sha TEXT, prepared_start_sha TEXT, kernel_run_id TEXT, trace_bundle_id TEXT, status TEXT NOT NULL, capabilities TEXT NOT NULL, adapters TEXT NOT NULL, approval_ids TEXT NOT NULL, artifact_refs TEXT NOT NULL, metadata TEXT NOT NULL, body_generation_id TEXT, body_generation_kind TEXT, body_generation_status TEXT, body_generation_token_hash TEXT, body_generation_token_expires_at TEXT, body_generation_external_id TEXT, body_generation_heartbeat_at TEXT, body_instance_id TEXT, body_instance_name TEXT, body_instance_observed_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, expires_at TEXT, released_at TEXT);
-	CREATE TABLE workstation_participants (id TEXT PRIMARY KEY, lease_id TEXT NOT NULL REFERENCES workstation_leases(id), org_id TEXT, tedi_id TEXT NOT NULL, slug TEXT, role TEXT NOT NULL, status TEXT NOT NULL, permission_scopes TEXT NOT NULL, joined_at TEXT NOT NULL, left_at TEXT, metadata TEXT NOT NULL);
-	CREATE TABLE workstation_sessions (id TEXT PRIMARY KEY, lease_id TEXT NOT NULL REFERENCES workstation_leases(id), org_id TEXT, participant_id TEXT, kind TEXT NOT NULL, adapter TEXT NOT NULL, status TEXT NOT NULL, session_key TEXT, external_id TEXT, artifact_refs TEXT NOT NULL, started_at TEXT NOT NULL, ended_at TEXT, metadata TEXT NOT NULL);`);
-	sqlite.exec(
-		"ALTER TABLE workstation_leases ADD COLUMN payload_revision TEXT",
-	);
-	return { db: createDbClient(createD1Facade(sqlite)), sqlite };
+async function fkFixture() {
+	const fixture = await createMigratedPostgres();
+	onTestFinished(fixture.close);
+	await fixture.engine.exec(`
+		INSERT INTO organizations (id, name, slug)
+		VALUES ('org_tedix', 'Example', 'example'), ('org-2', 'Other', 'other');
+		INSERT INTO tedis (id, organization_id, name, slug)
+		VALUES ('tedi-cto', 'org_tedix', 'CTO', 'cto'),
+		       ('tedi-devops', 'org_tedix', 'DevOps', 'devops'),
+		       ('new-participant', 'org_tedix', 'Participant', 'participant');
+		INSERT INTO work_items (id, org_id, title, created_at, updated_at)
+		VALUES ('work-1', 'org_tedix', 'Work', '2026-06-14', '2026-06-14');
+	`);
+	return fixture;
 }
 
 function leadParticipant(): WorkstationParticipantRow {
@@ -116,7 +117,7 @@ function leaseBundle(
 
 describe("workstation lease owner fence", () => {
 	it("publishes a pilot payload before its pointer and reads its fields back on the normal path", async () => {
-		const { db, sqlite } = fkFixture();
+		const { db, engine } = await fkFixture();
 		const bundle = leaseBundle([]);
 		const lease = bundle.workstationLease;
 		lease.artifactRefs = ["artifact"];
@@ -135,16 +136,16 @@ describe("workstation lease owner fence", () => {
 		configureAuditDelivery(db, { API_SERVICE: runtime });
 		await upsertWorkstationLeaseBundle(db, bundle);
 		expect(
-			sqlite
-				.prepare(
+			(
+				await engine.query(
 					"SELECT payload_revision, capabilities, artifact_refs, metadata FROM workstation_leases",
 				)
-				.get(),
+			).rows[0],
 		).toEqual({
 			payload_revision: "version",
-			capabilities: "[]",
-			artifact_refs: "[]",
-			metadata: '{"depsReady":true}',
+			capabilities: [],
+			artifact_refs: [],
+			metadata: { depsReady: true },
 		});
 		expect(
 			(await getWorkstationLeaseBundle(db, lease.id))?.workstationLease,
@@ -157,10 +158,9 @@ describe("workstation lease owner fence", () => {
 		await expect(upsertWorkstationLeaseBundle(db, bundle)).rejects.toThrow(
 			"Missing workstation lease payload store",
 		);
-		sqlite.close();
 	});
 	it("creates the FK parent atomically and rejects owner tuple overwrite", async () => {
-		const { db, sqlite } = fkFixture();
+		const { db, engine } = await fkFixture();
 		const original = leaseBundle([]);
 		original.workstationLease.workItemId = "work-1";
 		original.workstationLease.attemptId = "attempt-1";
@@ -168,7 +168,8 @@ describe("workstation lease owner fence", () => {
 			original,
 		);
 		expect(
-			sqlite.prepare("SELECT workstation_id FROM workstation_leases").get(),
+			(await engine.query("SELECT workstation_id FROM workstation_leases"))
+				.rows[0],
 		).toEqual({ workstation_id: original.workstation.id });
 
 		const hostile = structuredClone(original);
@@ -178,15 +179,16 @@ describe("workstation lease owner fence", () => {
 			"owner authority changed",
 		);
 		expect(
-			JSON.parse(
-				sqlite.prepare("SELECT metadata FROM workstations").get()!
-					.metadata as string,
-			),
+			(
+				await engine.query<{ metadata: unknown }>(
+					"SELECT metadata FROM workstations",
+				)
+			).rows[0]?.metadata,
 		).toEqual({});
 	});
 
 	it("rejects cross-org parent reuse and immutable lease-parent changes", async () => {
-		const { db } = fkFixture();
+		const { db } = await fkFixture();
 		const original = leaseBundle([]);
 		original.workstationLease.workItemId = "work-1";
 		original.workstationLease.attemptId = "attempt-1";
@@ -204,7 +206,7 @@ describe("workstation lease owner fence", () => {
 	});
 
 	it("checks the join organization before returning lead details", async () => {
-		const { db } = fkFixture();
+		const { db } = await fkFixture();
 		const original = leaseBundle([leadParticipant()]);
 		await upsertWorkstationLeaseBundle(db, original);
 
@@ -225,7 +227,7 @@ describe("workstation lease owner fence", () => {
 	});
 
 	it("binds a provisioning baseline once and exposes it only after activation", async () => {
-		const { db, sqlite } = fkFixture();
+		const { db, engine } = await fkFixture();
 		const original = leaseBundle([]);
 		original.workstationLease.participants = [leadParticipant()];
 		original.workstationLease.workItemId = "work-1";
@@ -233,11 +235,10 @@ describe("workstation lease owner fence", () => {
 		original.workstationLease.bodyGenerationId = "generation-1";
 		original.workstationLease.status = "provisioning";
 		await upsertWorkstationLeaseBundle(db, original);
-		sqlite
-			.prepare(
-				"UPDATE workstation_leases SET body_generation_id = ? WHERE id = ?",
-			)
-			.run("generation-1", original.workstationLease.id);
+		await engine.query(
+			"UPDATE workstation_leases SET body_generation_id = $1 WHERE id = $2",
+			["generation-1", original.workstationLease.id],
+		);
 		const input = {
 			leaseId: original.workstationLease.id,
 			orgId: "org_tedix",
@@ -259,11 +260,10 @@ describe("workstation lease owner fence", () => {
 				tediId: "tedi-cto",
 			}),
 		).resolves.toBeNull();
-		sqlite
-			.prepare(
-				"UPDATE workstation_leases SET status = ?, body_instance_name = ? WHERE id = ?",
-			)
-			.run("active", "body-1", input.leaseId);
+		await engine.query(
+			"UPDATE workstation_leases SET status = $1, body_instance_name = $2 WHERE id = $3",
+			["active", "body-1", input.leaseId],
+		);
 		await expect(
 			getWorkstationInspectionAuthority(db, {
 				orgId: "org_tedix",
@@ -301,9 +301,10 @@ describe("workstation lease owner fence", () => {
 				generationId: "stale",
 			}),
 		).rejects.toThrow();
-		sqlite
-			.prepare("UPDATE workstation_leases SET expires_at = ? WHERE id = ?")
-			.run("2020-01-01T00:00:00.000Z", input.leaseId);
+		await engine.query(
+			"UPDATE workstation_leases SET expires_at = $1 WHERE id = $2",
+			["2020-01-01T00:00:00.000Z", input.leaseId],
+		);
 		await expect(
 			bindWorkstationLeaseRepositoryAuthority(db, input),
 		).rejects.toThrow();
@@ -312,34 +313,30 @@ describe("workstation lease owner fence", () => {
 
 describe("joinWorkstationLease", () => {
 	it("keeps both participant rows when two tedis share a slug", async () => {
-		const { db, sqlite } = fkFixture();
-		try {
-			const lead = leadParticipant();
-			await upsertWorkstationLeaseBundle(db, leaseBundle([lead]));
+		const { db } = await fkFixture();
+		const lead = leadParticipant();
+		await upsertWorkstationLeaseBundle(db, leaseBundle([lead]));
 
-			const seats = [{ tediId: "tedi-devops", slug: lead.slug! }];
-			const options = { joinContext: { joinedByTediId: lead.tediId } };
-			await expect(
-				joinWorkstationLease(db, lead.leaseId, seats, options),
-			).resolves.toMatchObject({ ok: true, added: ["tedi-devops"] });
-			await expect(
-				joinWorkstationLease(db, lead.leaseId, seats, options),
-			).resolves.toMatchObject({ ok: true, added: [] });
+		const seats = [{ tediId: "tedi-devops", slug: lead.slug! }];
+		const options = { joinContext: { joinedByTediId: lead.tediId } };
+		await expect(
+			joinWorkstationLease(db, lead.leaseId, seats, options),
+		).resolves.toMatchObject({ ok: true, added: ["tedi-devops"] });
+		await expect(
+			joinWorkstationLease(db, lead.leaseId, seats, options),
+		).resolves.toMatchObject({ ok: true, added: [] });
 
-			const saved = await getWorkstationLeaseBundle(db, lead.leaseId);
-			const participants = saved?.workstationLease.participants ?? [];
-			expect(participants).toHaveLength(2);
-			expect(participants.find((row) => row.id === lead.id)).toEqual(lead);
-			expect(
-				participants.find((row) => row.tediId === "tedi-devops"),
-			).toMatchObject({
-				slug: lead.slug,
-				role: "collaborator",
-				status: "active",
-			});
-		} finally {
-			sqlite.close();
-		}
+		const saved = await getWorkstationLeaseBundle(db, lead.leaseId);
+		const participants = saved?.workstationLease.participants ?? [];
+		expect(participants).toHaveLength(2);
+		expect(participants.find((row) => row.id === lead.id)).toEqual(lead);
+		expect(
+			participants.find((row) => row.tediId === "tedi-devops"),
+		).toMatchObject({
+			slug: lead.slug,
+			role: "collaborator",
+			status: "active",
+		});
 	});
 });
 
@@ -476,7 +473,7 @@ describe("appendParticipantsToLeaseBundle", () => {
 	});
 
 	it("rejects a join from a lead that left or was removed", async () => {
-		const { db } = fkFixture();
+		const { db } = await fkFixture();
 		const original = leaseBundle([
 			{
 				...leadParticipant(),

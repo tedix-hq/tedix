@@ -1,36 +1,30 @@
 import { readSkillToolRefs } from "@tedix/api-contract/utils/skill-frontmatter";
-import { DatabaseSync } from "node:sqlite";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../../client";
-import { createD1Facade } from "../../test/d1-facade";
+import {
+	beforeEach,
+	describe,
+	expect,
+	it,
+	onTestFinished,
+} from "vite-plus/test";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	listAllSkillsForOrg,
 	listExecutableSkillWorkflowsForOrg,
 } from "./skill-inventory";
 
 describe("skill inventory search", () => {
-	let sqlite: DatabaseSync;
-	let db: ReturnType<typeof createDbClient>;
+	let fixture: Awaited<ReturnType<typeof createMigratedPostgres>>;
 
-	beforeEach(() => {
-		sqlite = new DatabaseSync(":memory:");
-		sqlite.exec(`
-			CREATE TABLE skill_entries (
-				id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, tedi_id TEXT,
-				domain_id TEXT, title TEXT NOT NULL, slug TEXT, folder_path TEXT,
-				description TEXT,
-				content TEXT NOT NULL, files TEXT, input_schema TEXT,
-				success_count INTEGER NOT NULL DEFAULT 0,
-				failure_count INTEGER NOT NULL DEFAULT 0, last_used_at TEXT,
-				avg_duration_ms INTEGER, revision INTEGER NOT NULL DEFAULT 1,
-				revision_reasoning TEXT, supersedes_id TEXT, source_skill_id TEXT,
-				source_revision INTEGER, improvement_adoption TEXT, visibility TEXT NOT NULL DEFAULT 'private',
-				agent_skills_format TEXT, r2_path TEXT, app_id TEXT, tool_ids TEXT, mcp_app_bindings TEXT,
-				summary TEXT, tags TEXT, audience TEXT, preconditions TEXT,
-				lifecycle_state TEXT DEFAULT 'draft', archived_from TEXT, review_flagged_at TEXT,
-				review_flag_reason TEXT, pace_layer TEXT NOT NULL DEFAULT 'innovation',
-				proposed_by_tedi_id TEXT, created_at TEXT, updated_at TEXT
-			);
+	beforeEach(async () => {
+		fixture = await createMigratedPostgres();
+		onTestFinished(fixture.close);
+		await fixture.engine.exec(`
+			INSERT INTO organizations (id, name, slug)
+			VALUES ('org-1', 'Example', 'example'), ('org-2', 'Other', 'other');
+			INSERT INTO tedis (id, organization_id, name, slug)
+			VALUES ('tedi-1', 'org-1', 'First', 'first');
+			INSERT INTO memory_domains (id, organization_id, name)
+			VALUES ('domain-ops', 'org-1', 'Operations');
 			INSERT INTO skill_entries (
 				id, organization_id, title, slug, folder_path, description, content, files,
 				visibility, lifecycle_state, updated_at
@@ -60,24 +54,24 @@ describe("skill inventory search", () => {
 				 'operations/overrides', 'Tedi override', '# Override', 'private', 'active',
 				 'skill-4', '2026-08-30T12:00:00.000Z');
 		`);
-		db = createDbClient(createD1Facade(sqlite));
 	});
 
 	it("projects summary rows without loading bodies, file JSON, or archived content", async () => {
 		const frontmatter =
 			"---\r\nname: weekly-digest\r\ntools: [mail.search_messages, work]\r\n---";
 		const body = "private-procedure-body".repeat(10_000);
-		sqlite
-			.prepare(
-				"UPDATE skill_entries SET content = ?, files = ?, agent_skills_format = ?, archived_from = ? WHERE id = 'skill-1'",
-			)
-			.run(
-				`${frontmatter}\r\n${body}`,
-				"invalid JSON must not be decoded",
-				body,
-				JSON.stringify({ content: body }),
-			);
-		const page = await listAllSkillsForOrg(db, "org-1", {
+		await expect(
+			fixture.engine.query(
+				"UPDATE skill_entries SET files = $1 WHERE id = 'skill-1'",
+				["invalid JSON"],
+			),
+		).rejects.toMatchObject({ code: "22P02" });
+		const files = { "scripts/workflow.ts": body };
+		await fixture.engine.query(
+			"UPDATE skill_entries SET content = $1, files = $2, agent_skills_format = $3, archived_from = $4 WHERE id = 'skill-1'",
+			[`${frontmatter}\r\n${body}`, files, body, { content: body }],
+		);
+		const page = await listAllSkillsForOrg(fixture.db, "org-1", {
 			summary: true,
 			visibility: "org",
 			query: "weekly",
@@ -95,22 +89,31 @@ describe("skill inventory search", () => {
 		expect(row.files).toBeNull();
 		expect(row.agentSkillsFormat).toBeNull();
 		expect(row.archivedFrom).toBeNull();
-		await expect(
-			listAllSkillsForOrg(db, "org-1", { query: "weekly" }),
-		).rejects.toThrow();
+		expect(
+			(await listAllSkillsForOrg(fixture.db, "org-1", { query: "weekly" }))
+				.entries[0],
+		).toMatchObject({
+			files,
+			agentSkillsFormat: body,
+			archivedFrom: { content: body },
+		});
 	});
 
 	it("searches only executable workflow skills within the tenant", async () => {
-		const result = await listExecutableSkillWorkflowsForOrg(db, "org-1", {
-			query: "digest",
-		});
+		const result = await listExecutableSkillWorkflowsForOrg(
+			fixture.db,
+			"org-1",
+			{
+				query: "digest",
+			},
+		);
 
 		expect(result.total).toBe(1);
 		expect(result.entries.map((entry) => entry.id)).toEqual(["skill-1"]);
 	});
 
 	it("excludes improvement copies from executable workflows before counts", async () => {
-		sqlite.exec(`UPDATE skill_entries
+		await fixture.engine.exec(`UPDATE skill_entries
 			SET files = '{"scripts/workflow.ts":"export default {}"}',
 				source_skill_id = 'skill-1', tags = '["workflow-improvement"]'
 			WHERE id = 'skill-5';
@@ -119,16 +122,20 @@ describe("skill inventory search", () => {
 				tags = '["workflow-improvement"]'
 			WHERE id = 'skill-2';`);
 
-		const all = await listExecutableSkillWorkflowsForOrg(db, "org-1");
+		const all = await listExecutableSkillWorkflowsForOrg(fixture.db, "org-1");
 		expect(all.entries.map((entry) => entry.id).sort()).toEqual([
 			"skill-1",
 			"skill-2",
 			"skill-5",
 		]);
 
-		const filtered = await listExecutableSkillWorkflowsForOrg(db, "org-1", {
-			excludeImprovements: true,
-		});
+		const filtered = await listExecutableSkillWorkflowsForOrg(
+			fixture.db,
+			"org-1",
+			{
+				excludeImprovements: true,
+			},
+		);
 		// skill-5 is an improvement copy (source + tag); skill-2 carries the
 		// tag alone without a source skill, so it is not a copy.
 		expect(filtered.total).toBe(2);

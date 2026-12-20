@@ -1,23 +1,9 @@
 import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../client";
-import { tediApprovalRequests } from "../schema/approvals";
-import { auditEvents } from "../schema/audit-events";
-import { chatDispatchIdempotency } from "../schema/chat-dispatch-idempotency";
-import { kernelRuntimeRuns } from "../schema/kernel-runtime-runs";
-import { kernelWakeQueue } from "../schema/kernel-child-run-coordination";
-import { tediArtifacts } from "../schema/tedi-artifacts";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import type { DbClient } from "../client";
 import { tediRuntimeEvents } from "../schema/runtime-event-ledgers";
-import {
-	policyPacks,
-	runtimeProfiles,
-	workspaceTemplateSets,
-} from "../schema/control-plane";
-import { organizations } from "../schema/organizations";
-import { tediSessionStates } from "../schema/tedi-sessions";
-import { tedis } from "../schema/tedis";
-import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	claimTediArtifact,
 	enqueueKernelChildWake,
@@ -42,26 +28,10 @@ import {
 import { listTediObservabilityRows } from "./tedi-observability";
 import { upsertChatDispatchIdempotency } from "./chat-dispatch";
 
-function fixture(): { db: DbClient; sqlite: DatabaseSync } {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(
-		schemaDdl(
-			organizations,
-			runtimeProfiles,
-			policyPacks,
-			workspaceTemplateSets,
-			tedis,
-			tediRuntimeEvents,
-			tediArtifacts,
-			chatDispatchIdempotency,
-			kernelWakeQueue,
-			kernelRuntimeRuns,
-			tediApprovalRequests,
-			tediSessionStates,
-			auditEvents,
-		),
-	);
-	sqlite.exec(`
+async function fixture() {
+	const fixture = await createMigratedPostgres();
+	onTestFinished(fixture.close);
+	await fixture.engine.exec(`
 		INSERT INTO organizations (id, name, slug) VALUES
 			('org-1', 'One', 'one'),
 			('org-2', 'Two', 'two');
@@ -69,7 +39,7 @@ function fixture(): { db: DbClient; sqlite: DatabaseSync } {
 			('tedi-1', 'org-1', 'One', 'one'),
 			('tedi-2', 'org-2', 'Two', 'two');
 	`);
-	return { db: createDbClient(createD1Facade(sqlite)), sqlite };
+	return fixture;
 }
 
 type EventInput = Omit<
@@ -121,30 +91,26 @@ const artifactEvidence: EvidencePayload[] = [
 
 describe("cognitive runtime query boundary", () => {
 	it("honours a long workflow round heartbeat and sweeps it after liveness stops", async () => {
-		const { db, sqlite } = fixture();
-		try {
-			const runId = "silent-round";
-			await event(db, "round-start", {
-				runId,
-				kind: "run.started",
-				createdAt: "2026-08-01T00:00:00.000Z",
-			});
-			await event(db, "round-heartbeat", {
-				runId,
-				kind: "message.progress",
-				payload: { operation: "workflow_turn_heartbeat" },
-				createdAt: "2026-08-01T00:19:00.000Z",
-			});
-			for (const organizationId of [undefined, "org-1"]) {
-				const sweep = (now: string) =>
-					findOrphanRuns(db, { organizationId, now: new Date(now) });
-				await expect(sweep("2026-08-01T00:20:00.000Z")).resolves.toEqual([]);
-				await expect(sweep("2026-08-01T00:32:00.000Z")).resolves.toMatchObject([
-					{ runId, succeededLost: false },
-				]);
-			}
-		} finally {
-			sqlite.close();
+		const { db } = await fixture();
+		const runId = "silent-round";
+		await event(db, "round-start", {
+			runId,
+			kind: "run.started",
+			createdAt: "2026-08-01T00:00:00.000Z",
+		});
+		await event(db, "round-heartbeat", {
+			runId,
+			kind: "message.progress",
+			payload: { operation: "workflow_turn_heartbeat" },
+			createdAt: "2026-08-01T00:19:00.000Z",
+		});
+		for (const organizationId of [undefined, "org-1"]) {
+			const sweep = (now: string) =>
+				findOrphanRuns(db, { organizationId, now: new Date(now) });
+			await expect(sweep("2026-08-01T00:20:00.000Z")).resolves.toEqual([]);
+			await expect(sweep("2026-08-01T00:32:00.000Z")).resolves.toMatchObject([
+				{ runId, succeededLost: false },
+			]);
 		}
 	});
 
@@ -162,7 +128,7 @@ describe("cognitive runtime query boundary", () => {
 	])(
 		"uses only successful message evidence for direct and mapped orphan runs: %s %j",
 		async (kind, payload, success) => {
-			const { db } = fixture();
+			const { db } = await fixture();
 			const conversationId = "agent:main:orphan";
 			for (const runId of ["direct", "dispatch"]) {
 				await event(db, `${runId}:started`, {
@@ -207,7 +173,7 @@ describe("cognitive runtime query boundary", () => {
 	);
 
 	it("excludes terminated runs and scopes orphan results to the tenant", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		await event(db, "started-orphan", {
 			runId: "run-orphan",
 			kind: "run.started",
@@ -241,7 +207,7 @@ describe("cognitive runtime query boundary", () => {
 	});
 
 	it("requires both tenant and tedi predicates for observability rows", async () => {
-		const { db, sqlite } = fixture();
+		const { db, engine } = await fixture();
 		await event(db, "observability-target", {
 			kind: "tool.failed",
 			payload: { toolName: "target_tool", input: "private" },
@@ -253,17 +219,17 @@ describe("cognitive runtime query boundary", () => {
 			payload: { toolName: "other_tool", input: "other private" },
 			createdAt: "2026-09-03T00:31:00.000Z",
 		});
-		sqlite.exec(`
+		await engine.exec(`
 			INSERT INTO audit_events (
 				id, organization_id, actor_id, actor_type, action,
 				resource_type, resource_id, metadata, timestamp
 			) VALUES
 				('audit-target', 'org-1', 'tedi-1', 'tedi', 'mcp.tool.execute',
-				 'tool', 'target_tool', '{"private":"target"}', 1788395400),
+				 'tool', 'target_tool', '{"private":"target"}', to_timestamp(1788395400)),
 				('audit-wrong-org', 'org-2', 'tedi-1', 'tedi', 'mcp.tool.execute',
-				 'tool', 'other_tool', '{"private":"other"}', 1788395460),
+				 'tool', 'other_tool', '{"private":"other"}', to_timestamp(1788395460)),
 				('audit-wrong-actor', 'org-1', 'user-1', 'user', 'mcp.tool.execute',
-				 'tool', 'user_tool', NULL, 1788395520);
+				 'tool', 'user_tool', NULL, to_timestamp(1788395520));
 		`);
 		const rows = (organizationId: string) =>
 			listTediObservabilityRows(db, {
@@ -286,7 +252,7 @@ describe("cognitive runtime query boundary", () => {
 	});
 
 	it("keeps classified artifact claims immutable across retries and legacy upserts", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		const claim = {
 			id: "artifact-derived",
 			organizationId: "org-1",
@@ -333,7 +299,7 @@ describe("cognitive runtime query boundary", () => {
 	});
 
 	it("publishes only the exact pending artifact claim", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		const claim = {
 			id: "artifact-unpublished",
 			organizationId: "org-1",
@@ -366,8 +332,12 @@ describe("cognitive runtime query boundary", () => {
 		).resolves.toMatchObject({ publicationState: "ready" });
 	});
 
-	it("keeps correlated run-state lookups on the run-and-kind covering index", () => {
-		const { sqlite } = fixture();
+	it("keeps D1 correlated run-state lookups on the run-and-kind covering index", ({
+		onTestFinished: cleanup,
+	}) => {
+		const sqlite = new DatabaseSync(":memory:");
+		cleanup(() => sqlite.close());
+		sqlite.exec(schemaDdl({ foreignKeys: false }, tediRuntimeEvents));
 		const plan = sqlite
 			.prepare(`
 				EXPLAIN QUERY PLAN
@@ -392,7 +362,7 @@ describe("cognitive runtime query boundary", () => {
 	});
 
 	it("keeps transcript and conversation reads scoped and honors soft deletion", async () => {
-		const { db, sqlite } = fixture();
+		const { db, engine } = await fixture();
 		const conversationId = "agent:main:one";
 		const scope = { organizationId: "org-1", tediId: "tedi-1" };
 		await event(db, "event-user", {
@@ -427,7 +397,7 @@ describe("cognitive runtime query boundary", () => {
 			listTediConversationIndexRows(db, { ...scope, limit: 10 }),
 		).resolves.toMatchObject([{ id: "event-assistant" }]);
 
-		sqlite.exec(`
+		await engine.exec(`
 			INSERT INTO tedi_session_states (
 				id, organization_id, tedi_id, user_id, session_key, deleted_at,
 				created_at, updated_at
@@ -446,7 +416,7 @@ describe("cognitive runtime query boundary", () => {
 	});
 
 	it("returns only the latest compaction event for the requested tedi conversation", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		const compaction = (
 			id: string,
 			conversationId: string,
@@ -502,8 +472,8 @@ describe("cognitive runtime query boundary", () => {
 		});
 	});
 
-	it("preserves idempotency, wake, approval, and artifact semantics on D1", async () => {
-		const { db, sqlite } = fixture();
+	it("preserves idempotency, wake, approval, and artifact semantics on Postgres", async () => {
+		const { db, engine } = await fixture();
 		await upsertChatDispatchIdempotency(db, {
 			idempotencyKey: "dispatch-1",
 			tediId: "tedi-1",
@@ -538,10 +508,14 @@ describe("cognitive runtime query boundary", () => {
 		await enqueueKernelChildWake(db, wake);
 		await enqueueKernelChildWake(db, wake);
 		expect(
-			sqlite.prepare("SELECT count(*) AS count FROM kernel_wake_queue").get(),
+			(
+				await engine.query(
+					"SELECT count(*)::int AS count FROM kernel_wake_queue",
+				)
+			).rows[0],
 		).toMatchObject({ count: 1 });
 
-		sqlite.exec(`
+		await engine.exec(`
 			INSERT INTO tedi_approval_requests (
 				id, tedi_id, org_id, action_type, description, payload,
 				status, created_at, expires_at

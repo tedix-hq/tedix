@@ -1,10 +1,6 @@
-import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../query-client";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
-import { dispatcherHealthReports } from "../schema/dispatcher-health";
-import { machineToolCalls, machineToolPolls } from "../schema/machines";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import type { DbQueryClient } from "../query-client";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { upsertDispatcherHealthReport } from "./work-items/dispatcher-health-reports";
 import { claimMachineToolCalls } from "./machines/claim-round";
 import { acquireSharedMachineLease } from "./machines/polls";
@@ -18,24 +14,19 @@ import {
 const T0 = "2026-11-19T10:00:00.000Z";
 const after = (seconds: number) =>
 	new Date(Date.parse(T0) + seconds * 1_000).toISOString();
-const databases: DatabaseSync[] = [];
-afterEach(() => {
-	for (const db of databases.splice(0)) db.close();
-});
-
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	databases.push(sqlite);
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		schemaDdl(dispatcherHealthReports, machineToolCalls, machineToolPolls),
-	);
-	return createDbQueryClient(createD1Facade(sqlite));
+async function fixture() {
+	const { db, close, engine } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations (id, name, slug)
+		VALUES ('org', 'Example', 'example'), ('other', 'Other', 'other');
+	`);
+	return db;
 }
 
 let next = 0;
 function queue(
-	db: ReturnType<typeof fixture>,
+	db: DbQueryClient,
 	overrides: Partial<Parameters<typeof createMachineToolCall>[1]> = {},
 ) {
 	next += 1;
@@ -52,7 +43,7 @@ function queue(
 }
 
 function report(
-	db: ReturnType<typeof fixture>,
+	db: DbQueryClient,
 	overrides: Partial<Parameters<typeof upsertDispatcherHealthReport>[1]> = {},
 ) {
 	return upsertDispatcherHealthReport(db, {
@@ -72,7 +63,7 @@ function report(
 
 describe("machines", () => {
 	it("groups health reports by machine name within one organization", async () => {
-		const db = fixture();
+		const db = await fixture();
 		await report(db);
 		await report(db, { executor: "claude", lane: "claude" });
 		await report(db, { executor: "supervisor", lane: "supervisor" });
@@ -112,7 +103,7 @@ describe("machines", () => {
 	});
 
 	it("recognises a reporter only by the account that sent its health report", async () => {
-		const db = fixture();
+		const db = await fixture();
 		await report(db);
 		const who = {
 			orgId: "org",
@@ -133,7 +124,7 @@ describe("machines", () => {
 
 describe("machine tool calls", () => {
 	it("keeps local chat claims and partial replies private to the sender's runner", async () => {
-		const db = fixture();
+		const db = await fixture();
 		const queued = await queue(db, {
 			tool: "run_local_chat_turn",
 			requestedBy: { type: "user", id: "owner" },
@@ -198,7 +189,7 @@ describe("machine tool calls", () => {
 	});
 
 	it("refuses the replaced socket's result and next claim in the shared store", async () => {
-		const db = fixture();
+		const db = await fixture();
 		const machine = {
 			orgId: "org",
 			machineName: "studio",
@@ -239,7 +230,7 @@ describe("machine tool calls", () => {
 		).toMatchObject({ stored: 0, answeredCallIds: [] });
 	});
 	it("keeps a machine online after an empty poll and throttles refreshes across runners", async () => {
-		const db = fixture();
+		const db = await fixture();
 		await report(db);
 		await report(db, { reporterId: "reporter-2", machineName: "Studio" });
 		const claim = {
@@ -268,7 +259,7 @@ describe("machine tool calls", () => {
 	});
 
 	it("hands a machine its own waiting calls, oldest first, once", async () => {
-		const db = fixture();
+		const db = await fixture();
 		const first = await queue(db);
 		const second = await queue(db, { at: after(1) });
 		const third = await queue(db, { at: after(2) });
@@ -305,7 +296,7 @@ describe("machine tool calls", () => {
 	});
 
 	it("claims the next edit to a workspace only after the first edit answers", async () => {
-		const db = fixture();
+		const db = await fixture();
 		const input = JSON.stringify({
 			workspace: "workspace-1",
 			path: "README.md",
@@ -338,7 +329,7 @@ describe("machine tool calls", () => {
 	});
 
 	it("stores a result only for a call this reporter claimed", async () => {
-		const db = fixture();
+		const db = await fixture();
 		const mine = await queue(db);
 		const theirs = await queue(db, { at: after(1) });
 		const waiting = await queue(db, { at: after(2) });
@@ -407,7 +398,7 @@ describe("machine tool calls", () => {
 	});
 
 	it("records a failure with a bounded reason", async () => {
-		const db = fixture();
+		const db = await fixture();
 		const call = await queue(db);
 		const claim = {
 			orgId: "org",
@@ -431,7 +422,7 @@ describe("machine tool calls", () => {
 	});
 
 	it("expires a call nobody claimed and fails one nobody answered", async () => {
-		const db = fixture();
+		const db = await fixture();
 		const unclaimed = await queue(db);
 		const read = (id: string, seconds: number) =>
 			readMachineToolCall(db, { orgId: "org", id, at: after(seconds) });
@@ -470,7 +461,7 @@ describe("machine tool calls", () => {
 	});
 
 	it("accepts a claimed file read when the folder permission prompt outlasts the normal answer window", async () => {
-		const db = fixture();
+		const db = await fixture();
 		const call = await queue(db, { tool: "read_file" });
 		const runner = {
 			orgId: "org",
@@ -500,7 +491,7 @@ describe("machine tool calls", () => {
 	});
 
 	it("does not read another organization's call", async () => {
-		const db = fixture();
+		const db = await fixture();
 		const call = await queue(db);
 		expect(
 			await readMachineToolCall(db, { orgId: "other", id: call!.id, at: T0 }),
@@ -508,7 +499,7 @@ describe("machine tool calls", () => {
 	});
 
 	it("refuses a new call while too many wait for the machine", async () => {
-		const db = fixture();
+		const db = await fixture();
 		for (let i = 0; i < MACHINE_TOOL_CALL_MAX_WAITING; i++)
 			expect(await queue(db)).not.toBeNull();
 		expect(await queue(db)).toBeNull();

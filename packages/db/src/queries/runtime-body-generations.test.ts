@@ -1,4 +1,3 @@
-import { DatabaseSync } from "node:sqlite";
 import {
 	afterAll,
 	beforeAll,
@@ -8,14 +7,12 @@ import {
 	it,
 } from "vite-plus/test";
 import { eq } from "drizzle-orm";
-import { createDbQueryClient, type DbQueryClient } from "../query-client";
+import type { DbQueryClient } from "../query-client";
 import { coreTable } from "../core-store/client";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { organizations } from "../schema/organizations";
 import { tedis } from "../schema/tedis";
 import { workstationLeases, workstations } from "../schema/workstations";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
 import {
 	armRuntimeBodyGeneration,
 	readRuntimeBodyGeneration,
@@ -37,23 +34,13 @@ const generation: RuntimeBodyGenerationWrite = {
 	tokenExpiresAt: "2026-10-22T09:00:00.000Z",
 	externalId: "body-1",
 };
-describe.each(["d1", "postgres"] as const)("%s core store", (store) => {
+describe("Postgres runtime body generations", () => {
 	let db: DbQueryClient;
 	let close: () => void | Promise<void>;
 	beforeAll(async () => {
-		if (store === "d1") {
-			const sqlite = new DatabaseSync(":memory:");
-			sqlite.exec("PRAGMA foreign_keys = OFF");
-			sqlite.exec(
-				schemaDdl(organizations, tedis, workstations, workstationLeases),
-			);
-			db = createDbQueryClient(createD1Facade(sqlite));
-			close = () => sqlite.close();
-		} else {
-			const fixture = await createMigratedPostgres();
-			db = fixture.db;
-			close = fixture.close;
-		}
+		const fixture = await createMigratedPostgres();
+		db = fixture.db;
+		close = fixture.close;
 		await db
 			.insert(coreTable(db, organizations))
 			.values({ id: "org-a", name: "Fixture", slug: "fixture" });

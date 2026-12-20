@@ -1,11 +1,9 @@
 import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
-import { tediRuntimeLeases as pgTediRuntimeLeases } from "../schema-pg/core";
 import { tediRuntimeLeases } from "../schema/tedi-runtime";
 import { createD1Facade } from "../test/d1-facade";
-import { pgTableDdl } from "../test/pg-schema-ddl";
-import { createPGliteFacade } from "../test/pglite-facade";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { schemaDdl } from "../test/schema-ddl";
 import {
 	releaseTediRuntimeLease,
@@ -17,10 +15,16 @@ const parent =
 
 async function leaseFixture(store: "d1" | "postgres") {
 	if (store === "postgres") {
-		const fixture = await createPGliteFacade();
-		await fixture.engine.exec(parent);
-		for (const ddl of pgTableDdl(pgTediRuntimeLeases)) {
-			await fixture.engine.exec(ddl);
+		const fixture = await createMigratedPostgres();
+		try {
+			await fixture.engine.exec(`
+				INSERT INTO organizations (id, name, slug) VALUES ('org', 'Example', 'example');
+				INSERT INTO tedis (id, organization_id, name, slug)
+				VALUES ('test-tedi', 'org', 'Test', 'test');
+			`);
+		} catch (error) {
+			await fixture.close();
+			throw error;
 		}
 		return fixture;
 	}

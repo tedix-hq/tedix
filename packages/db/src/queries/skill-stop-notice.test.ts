@@ -1,8 +1,6 @@
 import { decisionFeedItems } from "@tedix/api-contract/utils/activity-feed-items";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
-import { createD1Facade } from "../test/d1-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { updateSkillEntry } from "./cognitive/skill-crud";
 import {
 	SKILL_STOPPED_SCHEMA,
@@ -15,9 +13,10 @@ import { listWorkInteractionInbox } from "@tedix/db/queries/work-items/interacti
 const T0 = "2026-11-07T08:00:00.000Z";
 const SKILL = "3f2e8e1a-a21d-44b7-ba8a-13d089160185";
 
-function seed(options: { tediOwner?: string | null } = {}) {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite.exec(`
+async function seed(options: { tediOwner?: string | null } = {}) {
+	const { db, close, engine } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
 		INSERT INTO organizations(id,name,slug) VALUES('org','Willowbrook','willowbrook');
 		INSERT INTO organizations(id,name,slug) VALUES('other','Other','other');
 		INSERT INTO users(id,email) VALUES('u-owner','owner@example.com');
@@ -25,52 +24,57 @@ function seed(options: { tediOwner?: string | null } = {}) {
 		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES('m1','org','d-owner','u-owner','owner@example.com','owner','active');
 		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES('m2','org','d-pat','u-pat','pat@example.com','member','active');
 		INSERT INTO projects(id,org_id,key,name,created_at) VALUES('p-old','org','OLD','Oldest','2026-01-01T00:00:00.000Z');
-		INSERT INTO projects(id,org_id,key,name,lead_tedi_id,created_at) VALUES('p-research','org','RES','Research','tedi','2026-06-01T00:00:00.000Z');
 		INSERT INTO projects(id,org_id,key,name,created_at) VALUES('p-other','other','OTH','Other','2026-01-01T00:00:00.000Z');
 	`);
-	sqlite
-		.prepare(
-			"INSERT INTO tedis(id,organization_id,name,slug,status,owner_user_id) VALUES('tedi','org','Researcher','researcher','active',?)",
-		)
-		.run(options.tediOwner === undefined ? "d-pat" : options.tediOwner);
-	sqlite
-		.prepare(
-			"INSERT INTO skill_entries(id,organization_id,tedi_id,title,slug,content,lifecycle_state) VALUES(?,'org','tedi','Daily research','daily-research','# Daily research','active')",
-		)
-		.run(SKILL);
-	sqlite
-		.prepare(
-			"INSERT INTO skill_schedules(id,organization_id,skill_id,tedi_id,cron,params,enabled,next_fire_at,last_fire_at) VALUES('timer','org',?,'tedi','0 8 * * *','{}',1,'2026-11-08T08:00:00.000Z',?)",
-		)
-		.run(SKILL, T0);
-	const failRun = (id: string, error: string, workItemId?: string) =>
-		sqlite
-			.prepare(
-				"INSERT INTO skill_runs(id,organization_id,skill_id,tedi_id,workflow_instance_id,runtime_environment,status,error,created_by,work_item_id,started_at,completed_at) VALUES(?,'org',?,'tedi',?,'production','failed',?,'schedule',?,?,?)",
-			)
-			.run(id, SKILL, `wf-${id}`, error, workItemId ?? null, T0, T0);
+	await engine.query(
+		"INSERT INTO tedis (id, organization_id, name, slug, status, owner_user_id) VALUES ('tedi', 'org', 'Researcher', 'researcher', 'active', $1)",
+		[options.tediOwner === undefined ? "d-pat" : options.tediOwner],
+	);
+	await engine.exec(
+		"INSERT INTO projects(id,org_id,key,name,lead_tedi_id,created_at) VALUES('p-research','org','RES','Research','tedi','2026-06-01T00:00:00.000Z')",
+	);
+	await engine.query(
+		"INSERT INTO skill_entries (id, organization_id, tedi_id, title, slug, content, lifecycle_state) VALUES ($1, 'org', 'tedi', 'Daily research', 'daily-research', '# Daily research', 'active')",
+		[SKILL],
+	);
+	await engine.query(
+		"INSERT INTO skill_schedules (id, organization_id, skill_id, tedi_id, cron, params, enabled, next_fire_at, last_fire_at) VALUES ('timer', 'org', $1, 'tedi', '0 8 * * *', '{}', true, '2026-11-08T08:00:00.000Z', $2)",
+		[SKILL, T0],
+	);
 	return {
-		sqlite,
-		db: createDbClient(createD1Facade(sqlite)),
-		failRun,
-		notices: () =>
-			sqlite
-				.prepare(
-					"SELECT id,target_id,project_id,work_item_id,subject,prompt,status,metadata FROM work_interactions WHERE json_extract(metadata,'$.schema')=?",
-				)
-				.all(SKILL_STOPPED_SCHEMA) as Array<Record<string, string | null>>,
-		lifecycle: () =>
+		engine,
+		db,
+		failRun: (id: string, error: string, workItemId?: string) =>
+			engine.query(
+				`INSERT INTO skill_runs (id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment, status, error, created_by, work_item_id, started_at, completed_at)
+				 VALUES ($1, 'org', $2, 'tedi', $3, 'production', 'failed', $4, 'schedule', $5, $6, $6)`,
+				[id, SKILL, `wf-${id}`, error, workItemId ?? null, T0],
+			),
+		notices: async () =>
 			(
-				sqlite
-					.prepare("SELECT lifecycle_state FROM skill_entries WHERE id=?")
-					.get(SKILL) as { lifecycle_state: string }
-			).lifecycle_state,
+				await engine.query<{
+					id: string;
+					prompt: string;
+					subject: string;
+					metadata: unknown;
+				}>(
+					"SELECT id, target_id, project_id, work_item_id, subject, prompt, status, metadata FROM work_interactions WHERE metadata->>'schema' = $1",
+					[SKILL_STOPPED_SCHEMA],
+				)
+			).rows,
+		lifecycle: async () =>
+			(
+				await engine.query<{ lifecycle_state: string }>(
+					"SELECT lifecycle_state FROM skill_entries WHERE id = $1",
+					[SKILL],
+				)
+			).rows[0]?.lifecycle_state,
 	};
 }
 
 describe("skill stopped notice", () => {
 	it("keeps the schedule active and tells the owner in Activity after failed scheduled runs", async () => {
-		const { sqlite, db, failRun, notices, lifecycle } = seed();
+		const { engine, db, failRun, notices, lifecycle } = await seed();
 		await updateSkillEntry(
 			db,
 			SKILL,
@@ -80,27 +84,30 @@ describe("skill stopped notice", () => {
 			},
 			{ organizationId: "org" },
 		);
-		expect(lifecycle()).toBe("active");
+		expect(await lifecycle()).toBe("active");
 		for (const id of ["run-1", "run-2"]) {
-			failRun(id, "Error: The news source returned 401. Sign in again.");
+			await failRun(id, "Error: The news source returned 401. Sign in again.");
 			await recordSkillRunOutcome(db, id);
 		}
-		expect(lifecycle()).toBe("active");
-		expect(notices()).toHaveLength(0);
+		expect(await lifecycle()).toBe("active");
+		expect(await notices()).toHaveLength(0);
 
-		failRun(
+		await failRun(
 			"run-3",
 			"Error: The news source returned 401. Sign in again.\n    at fetchNews (workflow.ts:12)",
 		);
 		await recordSkillRunOutcome(db, "run-3");
-		expect(lifecycle()).toBe("active");
+		expect(await lifecycle()).toBe("active");
 		expect(
-			sqlite
-				.prepare("SELECT enabled FROM skill_schedules WHERE skill_id=?")
-				.get(SKILL),
-		).toMatchObject({ enabled: 1 });
-		const [notice] = notices();
-		expect(notices()).toHaveLength(1);
+			(
+				await engine.query(
+					"SELECT enabled FROM skill_schedules WHERE skill_id = $1",
+					[SKILL],
+				)
+			).rows[0],
+		).toMatchObject({ enabled: true });
+		const [notice] = await notices();
+		expect(await notices()).toHaveLength(1);
 		expect(notice).toMatchObject({
 			target_id: "u-pat",
 			// No Work Item on the run: the project this tedi leads carries it.
@@ -114,7 +121,7 @@ describe("skill stopped notice", () => {
 		);
 		expect(notice!.prompt).not.toContain("workflow.ts");
 		expect(notice!.prompt).toContain(`[open the skill](/skills/${SKILL})`);
-		expect(JSON.parse(notice!.metadata!)).toMatchObject({
+		expect(notice!.metadata).toMatchObject({
 			skillId: SKILL,
 			stopCause: "failed_runs",
 			failedRuns: 3,
@@ -153,7 +160,7 @@ describe("skill stopped notice", () => {
 
 		// More failures, and the scheduler pausing the timer at its next fire,
 		// are the same stop: the owner is not told again.
-		failRun("run-4", "Error: still 401");
+		await failRun("run-4", "Error: still 401");
 		await recordSkillRunOutcome(db, "run-4");
 		expect(
 			await raiseSkillStoppedNotice(db, {
@@ -163,22 +170,21 @@ describe("skill stopped notice", () => {
 				now: "2026-11-08T08:00:00.000Z",
 			}),
 		).toEqual({ raised: false, reason: "already_told" });
-		expect(notices()).toHaveLength(1);
+		expect(await notices()).toHaveLength(1);
 	});
 
 	it("tells the organization owner for a shared tedi and files it on the run's Work Item", async () => {
-		const { sqlite, db, failRun, notices } = seed({ tediOwner: null });
-		sqlite
-			.prepare(
-				"INSERT INTO work_items(id,org_id,title,disposition,project_id,created_at,admission_spec_revision) VALUES('work','org','Morning brief','accepted','p-old',?,'revision-1')",
-			)
-			.run(T0);
+		const { engine, db, failRun, notices } = await seed({ tediOwner: null });
+		await engine.query(
+			"INSERT INTO work_items (id, org_id, title, disposition, project_id, created_at, updated_at, admission_spec_revision) VALUES ('work', 'org', 'Morning brief', 'accepted', 'p-old', $1, $1, 'revision-1')",
+			[T0],
+		);
 		for (const id of ["run-1", "run-2", "run-3"]) {
-			failRun(id, "The sheet could not be opened", "work");
+			await failRun(id, "The sheet could not be opened", "work");
 			await recordSkillRunOutcome(db, id);
 		}
-		expect(notices()).toHaveLength(1);
-		expect(notices()[0]).toMatchObject({
+		expect(await notices()).toHaveLength(1);
+		expect((await notices())[0]).toMatchObject({
 			target_id: "u-owner",
 			work_item_id: "work",
 			project_id: null,
@@ -186,19 +192,19 @@ describe("skill stopped notice", () => {
 	});
 
 	it("does not tell anyone when the schedule was already turned off by hand", async () => {
-		const { sqlite, db, failRun, notices, lifecycle } = seed();
-		sqlite.exec("UPDATE skill_schedules SET enabled=0");
+		const { engine, db, failRun, notices, lifecycle } = await seed();
+		await engine.exec("UPDATE skill_schedules SET enabled=false");
 		for (const id of ["run-1", "run-2", "run-3"]) {
-			failRun(id, "The sheet could not be opened");
+			await failRun(id, "The sheet could not be opened");
 			await recordSkillRunOutcome(db, id);
 		}
-		expect(lifecycle()).toBe("active");
-		expect(notices()).toHaveLength(0);
+		expect(await lifecycle()).toBe("active");
+		expect(await notices()).toHaveLength(0);
 	});
 
 	it("tells the owner once when the scheduler pauses the timer of a skill that is not turned on", async () => {
-		const { sqlite, db, notices } = seed();
-		sqlite.exec("UPDATE skill_entries SET lifecycle_state='draft'");
+		const { engine, db, notices } = await seed();
+		await engine.exec("UPDATE skill_entries SET lifecycle_state='draft'");
 		const input = {
 			organizationId: "org",
 			skillId: SKILL,
@@ -213,8 +219,8 @@ describe("skill stopped notice", () => {
 			raised: false,
 			reason: "already_told",
 		});
-		expect(notices()).toHaveLength(1);
-		expect(notices()[0]!.subject).toContain("Daily research");
+		expect(await notices()).toHaveLength(1);
+		expect((await notices())[0]!.subject).toContain("Daily research");
 		// Another organization's skill id finds nothing here.
 		expect(
 			await raiseSkillStoppedNotice(db, { ...input, organizationId: "other" }),

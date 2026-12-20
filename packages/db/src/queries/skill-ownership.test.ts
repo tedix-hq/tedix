@@ -1,80 +1,41 @@
-import { DatabaseSync } from "node:sqlite";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
-import { createD1Facade } from "../test/d1-facade";
+import {
+	beforeEach,
+	describe,
+	expect,
+	it,
+	onTestFinished,
+} from "vite-plus/test";
+import type { DbClient } from "../client";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { listInFlightSkillRuns, moveSkillToTedi } from "./skill-ownership";
 
 const ORG = "org-1";
 const SKILL = "skill-1";
 
 describe("skill ownership transfer", () => {
-	let sqlite: DatabaseSync;
-	let db: ReturnType<typeof createDbClient>;
+	let engine: Awaited<ReturnType<typeof createMigratedPostgres>>["engine"];
+	let db: DbClient;
 
-	beforeEach(() => {
-		sqlite = new DatabaseSync(":memory:");
-		sqlite.exec(`
-			CREATE TABLE skill_entries (
-				id TEXT PRIMARY KEY,
-				organization_id TEXT NOT NULL,
-				tedi_id TEXT,
-				slug TEXT,
-				title TEXT,
-				lifecycle_state TEXT,
-				updated_at TEXT
-			);
-			CREATE TABLE skill_schedules (
-				id TEXT PRIMARY KEY,
-				organization_id TEXT NOT NULL,
-				skill_id TEXT NOT NULL UNIQUE,
-				tedi_id TEXT NOT NULL,
-				cron TEXT NOT NULL,
-				params TEXT NOT NULL,
-				enabled INTEGER NOT NULL,
-				next_fire_at TEXT NOT NULL,
-				last_fire_at TEXT,
-				last_run_id TEXT,
-				last_error TEXT,
-				last_budget_blocked_at TEXT,
-				last_budget_blocked_reason TEXT,
-				last_budget_reset_at TEXT,
-				last_budget_admission_class TEXT,
-				created_at TEXT,
-				updated_at TEXT
-			);
-			CREATE TABLE skill_runs (
-				id TEXT PRIMARY KEY,
-				organization_id TEXT NOT NULL,
-				skill_id TEXT NOT NULL,
-				tedi_id TEXT NOT NULL,
-				status TEXT NOT NULL,
-				started_at TEXT
-			);
-			CREATE TABLE audit_events (
-				id TEXT PRIMARY KEY,
-				organization_id TEXT NOT NULL,
-				actor_id TEXT NOT NULL,
-				actor_type TEXT NOT NULL,
-				action TEXT NOT NULL,
-				resource_type TEXT NOT NULL,
-				resource_id TEXT,
-				metadata TEXT,
-				ip_address TEXT,
-				user_agent TEXT,
-				timestamp INTEGER NOT NULL
-			);
-			INSERT INTO skill_entries (id, organization_id, tedi_id, title, updated_at)
-			VALUES ('${SKILL}', '${ORG}', 'tedi-a', 'Account watcher', '2026-10-01T00:00:00.000Z');
+	beforeEach(async () => {
+		const fixture = await createMigratedPostgres();
+		onTestFinished(fixture.close);
+		({ engine, db } = fixture);
+		await engine.exec(`
+			INSERT INTO organizations (id, name, slug)
+			VALUES ('${ORG}', 'Example', 'example'), ('org-2', 'Other', 'other');
+			INSERT INTO tedis (id, organization_id, name, slug)
+			VALUES ('tedi-a', '${ORG}', 'A', 'a'), ('tedi-b', '${ORG}', 'B', 'b');
+			INSERT INTO skill_entries (id, organization_id, tedi_id, title, content, updated_at)
+			VALUES ('${SKILL}', '${ORG}', 'tedi-a', 'Account watcher', '', '2026-10-01T00:00:00.000Z');
 			INSERT INTO skill_schedules (
 				id, organization_id, skill_id, tedi_id, cron, params, enabled,
 				next_fire_at, last_fire_at, last_run_id
 			) VALUES (
 				'schedule-1', '${ORG}', '${SKILL}', 'tedi-a', '0 7 * * *',
-				'{"mode":"daily"}', 1, '2026-10-26T07:00:00.000Z',
+				'{"mode":"daily"}', true, '2026-10-26T07:00:00.000Z',
 				'2026-10-25T07:00:00.000Z', 'run-old'
 			);
 		`);
-		db = createDbClient(createD1Facade(sqlite));
 	});
 
 	const move = (fromTediId: string | null, toTediId: string) =>
@@ -92,18 +53,25 @@ describe("skill ownership transfer", () => {
 			now: new Date("2026-10-25T21:00:00.000Z"),
 		});
 
-	const owner = () =>
-		(
-			sqlite
-				.prepare("SELECT tedi_id FROM skill_entries WHERE id = ?")
-				.get(SKILL) as { tedi_id: string | null }
-		).tedi_id;
+	const owner = async () => {
+		const {
+			rows: [skill],
+		} = await engine.query<{ tedi_id: string | null }>(
+			"SELECT tedi_id FROM skill_entries WHERE id = $1",
+			[SKILL],
+		);
+		return skill?.tedi_id;
+	};
+
+	const auditEvents = async () =>
+		(await engine.query<{ metadata: unknown }>("SELECT * FROM audit_events"))
+			.rows;
 
 	it("moves the owner and the schedule together and keeps the schedule's timing", async () => {
 		const result = await move("tedi-a", "tedi-b");
 
 		expect(result.moved).toBe(true);
-		expect(owner()).toBe("tedi-b");
+		expect(await owner()).toBe("tedi-b");
 		expect(result.schedule).toMatchObject({
 			id: "schedule-1",
 			tediId: "tedi-b",
@@ -114,9 +82,7 @@ describe("skill ownership transfer", () => {
 			lastFireAt: "2026-10-25T07:00:00.000Z",
 			lastRunId: "run-old",
 		});
-		const audit = sqlite.prepare("SELECT * FROM audit_events").all() as Array<
-			Record<string, unknown>
-		>;
+		const audit = await auditEvents();
 		expect(audit).toHaveLength(1);
 		expect(audit[0]).toMatchObject({
 			id: result.auditEventId,
@@ -125,9 +91,9 @@ describe("skill ownership transfer", () => {
 			action: "skill.owner_moved",
 			resource_type: "skill",
 			resource_id: SKILL,
-			timestamp: Math.floor(Date.parse("2026-10-25T21:00:00.000Z") / 1000),
+			timestamp: new Date("2026-10-25T21:00:00.000Z"),
 		});
-		expect(JSON.parse(String(audit[0]!.metadata))).toEqual({
+		expect(audit[0]!.metadata).toEqual({
 			fromTediId: "tedi-a",
 			toTediId: "tedi-b",
 		});
@@ -137,9 +103,9 @@ describe("skill ownership transfer", () => {
 		const result = await move("tedi-other", "tedi-b");
 
 		expect(result).toMatchObject({ moved: false, auditEventId: null });
-		expect(owner()).toBe("tedi-a");
+		expect(await owner()).toBe("tedi-a");
 		expect(result.schedule?.tediId).toBe("tedi-a");
-		expect(sqlite.prepare("SELECT * FROM audit_events").all()).toHaveLength(0);
+		expect(await auditEvents()).toHaveLength(0);
 	});
 
 	it("moves back with the same call (rollback)", async () => {
@@ -159,16 +125,16 @@ describe("skill ownership transfer", () => {
 		});
 
 		expect(back.moved).toBe(true);
-		expect(owner()).toBe("tedi-a");
+		expect(await owner()).toBe("tedi-a");
 		expect(back.schedule?.tediId).toBe("tedi-a");
-		expect(sqlite.prepare("SELECT * FROM audit_events").all()).toHaveLength(2);
+		expect(await auditEvents()).toHaveLength(2);
 	});
 
 	it("attaches an owner to an ownerless skill", async () => {
-		sqlite.exec(`UPDATE skill_entries SET tedi_id = NULL`);
+		await engine.exec(`UPDATE skill_entries SET tedi_id = NULL`);
 		const result = await move(null, "tedi-b");
 		expect(result.moved).toBe(true);
-		expect(owner()).toBe("tedi-b");
+		expect(await owner()).toBe("tedi-b");
 	});
 
 	it("never touches another organization's rows", async () => {
@@ -185,17 +151,19 @@ describe("skill ownership transfer", () => {
 			},
 		});
 		expect(result).toMatchObject({ moved: false, schedule: null });
-		expect(owner()).toBe("tedi-a");
+		expect(await owner()).toBe("tedi-a");
 	});
 
 	it("lists only the skill's queued, running and paused runs", async () => {
-		sqlite.exec(`
-			INSERT INTO skill_runs (id, organization_id, skill_id, tedi_id, status, started_at) VALUES
-				('r1', '${ORG}', '${SKILL}', 'tedi-a', 'running', '2026-10-25T07:00:00Z'),
-				('r2', '${ORG}', '${SKILL}', 'tedi-a', 'completed', '2026-10-24T07:00:00Z'),
-				('r3', '${ORG}', '${SKILL}', 'tedi-a', 'paused', '2026-10-23T07:00:00Z'),
-				('r4', '${ORG}', 'skill-2', 'tedi-a', 'running', '2026-10-25T07:00:00Z'),
-				('r5', 'org-2', '${SKILL}', 'tedi-a', 'queued', '2026-10-25T07:00:00Z');
+		await engine.exec(`
+			INSERT INTO skill_entries (id, organization_id, title, content)
+			VALUES ('skill-2', '${ORG}', 'Other skill', '');
+			INSERT INTO skill_runs (id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment, status, started_at) VALUES
+				('r1', '${ORG}', '${SKILL}', 'tedi-a', 'wf-1', 'production', 'running', '2026-10-25T07:00:00Z'),
+				('r2', '${ORG}', '${SKILL}', 'tedi-a', 'wf-2', 'production', 'completed', '2026-10-24T07:00:00Z'),
+				('r3', '${ORG}', '${SKILL}', 'tedi-a', 'wf-3', 'production', 'paused', '2026-10-23T07:00:00Z'),
+				('r4', '${ORG}', 'skill-2', 'tedi-a', 'wf-4', 'production', 'running', '2026-10-25T07:00:00Z'),
+				('r5', 'org-2', '${SKILL}', 'tedi-a', 'wf-5', 'production', 'queued', '2026-10-25T07:00:00Z');
 		`);
 		const runs = await listInFlightSkillRuns(db, {
 			organizationId: ORG,

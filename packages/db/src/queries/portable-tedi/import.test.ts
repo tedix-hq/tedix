@@ -9,12 +9,10 @@ import {
 import { portableTediDestinationId } from "@tedix/api-contract/utils/portable-tedi";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
-import { skillEntries } from "../../schema/cognitive";
-import { memoryDomains, memoryFacts } from "../../schema/memory-facts";
-import { memoryEdges } from "../../schema/memory-edges";
-import { tediRationaleRecords } from "../../schema/rationale-records";
+import { memoryFacts } from "../../schema/memory-facts";
 import { createD1Facade } from "../../test/d1-facade";
 import { schemaDdl } from "../../test/schema-ddl";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	insertPortableTediDomainsPage,
 	insertPortableTediEdgesPage,
@@ -62,19 +60,16 @@ describe("portable tedi destination writes", () => {
 	});
 
 	it("remaps graph links and leaves source app authority unbound", async () => {
-		const sqlite = new DatabaseSync(":memory:");
+		const { db, engine, close } = await createMigratedPostgres();
 		try {
-			sqlite.exec("PRAGMA foreign_keys=OFF");
-			sqlite.exec(
-				schemaDdl(
-					memoryDomains,
-					memoryFacts,
-					memoryEdges,
-					skillEntries,
-					tediRationaleRecords,
-				),
+			await engine.query(
+				"INSERT INTO organizations (id, name, slug) VALUES ($1, 'Destination', 'destination')",
+				[target.organizationId],
 			);
-			const db = createDbQueryClient(createD1Facade(sqlite));
+			await engine.query(
+				"INSERT INTO tedis (id, organization_id, name, slug) VALUES ($1, $2, 'Worker', $3)",
+				[target.tediId, target.organizationId, target.tediSlug],
+			);
 			const domains = [
 				PortableTediDomainSchema.parse({
 					id: "parent",
@@ -195,14 +190,16 @@ describe("portable tedi destination writes", () => {
 				"skill-a",
 			);
 			expect(
-				sqlite.prepare("SELECT COUNT(*) AS n FROM memory_facts").get(),
+				(await engine.query("SELECT COUNT(*)::int AS n FROM memory_facts"))
+					.rows[0],
 			).toEqual({ n: 2 });
 			expect(
-				sqlite
-					.prepare(
-						"SELECT organization_id,tedi_id,memory_scope,visibility,embedding_id FROM memory_facts WHERE id=?",
+				(
+					await engine.query(
+						"SELECT organization_id,tedi_id,memory_scope,visibility,embedding_id FROM memory_facts WHERE id=$1",
+						[mappedFactA],
 					)
-					.get(mappedFactA),
+				).rows[0],
 			).toEqual({
 				organization_id: target.organizationId,
 				tedi_id: target.tediId,
@@ -211,11 +208,12 @@ describe("portable tedi destination writes", () => {
 				embedding_id: null,
 			});
 			expect(
-				sqlite
-					.prepare(
-						"SELECT slug,app_id,tool_ids,visibility,proposed_by_tedi_id FROM skill_entries WHERE id=?",
+				(
+					await engine.query(
+						"SELECT slug,app_id,tool_ids,visibility,proposed_by_tedi_id FROM skill_entries WHERE id=$1",
+						[mappedSkillA],
 					)
-					.get(mappedSkillA),
+				).rows[0],
 			).toEqual({
 				slug: "new-worker-runbook",
 				app_id: null,
@@ -224,9 +222,11 @@ describe("portable tedi destination writes", () => {
 				proposed_by_tedi_id: target.tediId,
 			});
 			expect(
-				sqlite
-					.prepare("SELECT source_fact_id,target_fact_id FROM memory_edges")
-					.get(),
+				(
+					await engine.query(
+						"SELECT source_fact_id,target_fact_id FROM memory_edges",
+					)
+				).rows[0],
 			).toEqual({
 				source_fact_id: mappedFactA,
 				target_fact_id: await portableTediDestinationId(
@@ -236,18 +236,18 @@ describe("portable tedi destination writes", () => {
 				),
 			});
 			expect(
-				sqlite
-					.prepare(
+				(
+					await engine.query(
 						"SELECT source_skill_id FROM skill_entries WHERE title='Derived runbook'",
 					)
-					.get(),
+				).rows[0],
 			).toEqual({ source_skill_id: mappedSkillA });
-			const restoredBlame = sqlite
-				.prepare("SELECT blame_chain FROM tedi_rationale_records")
-				.get() as { blame_chain: string };
-			expect(JSON.parse(restoredBlame.blame_chain)[0].id).toBe(mappedFactA);
+			const restoredBlame = (
+				await engine.query("SELECT blame_chain FROM tedi_rationale_records")
+			).rows[0] as { blame_chain: Array<{ id: string }> };
+			expect(restoredBlame.blame_chain[0]?.id).toBe(mappedFactA);
 		} finally {
-			sqlite.close();
+			await close();
 		}
 	});
 });

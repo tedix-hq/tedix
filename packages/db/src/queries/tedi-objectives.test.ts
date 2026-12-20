@@ -83,20 +83,14 @@ it("backfills legacy goal ownership without losing project, Work or task links i
 	expect(sqlite.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
 });
 
-describe.each(["d1", "postgres"] as const)("tedi-objectives (%s)", (store) => {
+describe("tedi objectives on Postgres", () => {
 	let db: DbClient;
 	let close: () => void | Promise<void>;
 
 	beforeAll(async () => {
-		if (store === "d1") {
-			const sqlite = createMigratedSqlite();
-			db = createDbClient(createD1Facade(sqlite));
-			close = () => sqlite.close();
-		} else {
-			const fixture = await createMigratedPostgres();
-			db = fixture.db;
-			close = fixture.close;
-		}
+		const fixture = await createMigratedPostgres();
+		db = fixture.db;
+		close = fixture.close;
 		await db.insert(coreTable(db, organizations)).values([
 			{ id: "org-1", name: "Org 1", slug: "org-1" },
 			{ id: "org-2", name: "Org 2", slug: "org-2" },

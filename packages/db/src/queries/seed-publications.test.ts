@@ -1,11 +1,9 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { agentTurnDefaults } from "@tedix/api-contract/test/agent-turn-defaults";
-import { createDbClient } from "../client";
+import { coreTable } from "../core-store/client";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { policyPacks } from "../schema/control-plane";
 import { organizations } from "../schema/organizations";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
 import { getAgentTurnDefaults } from "./agent-turn-defaults";
 import { getWorkOnboarding } from "./work-onboarding";
 
@@ -25,16 +23,15 @@ const cases = [
 ];
 for (const c of cases)
 	describe(c.slug, () => {
-		function fixture() {
-			const sqlite = new DatabaseSync(":memory:");
-			sqlite.exec(schemaDdl(organizations, policyPacks));
-			const db = createDbClient(createD1Facade(sqlite));
+		async function fixture() {
+			const { db, engine, close } = await createMigratedPostgres();
+			onTestFinished(close);
 			const publish = async (
 				version: number,
 				status = "active",
 				value: unknown = c.value,
 			) => {
-				await db.insert(policyPacks).values({
+				await db.insert(coreTable(db, policyPacks)).values({
 					id: `example-${version}`,
 					name: "Example",
 					slug: c.slug,
@@ -47,10 +44,10 @@ for (const c of cases)
 					definition: { [c.section]: value } as never,
 				});
 			};
-			return { sqlite, db, publish };
+			return { engine, db, publish };
 		}
 		it("requires configuration and reads the exact published snapshot", async () => {
-			const f = fixture();
+			const f = await fixture();
 			await expect(c.read(f.db)).rejects.toThrow();
 			await f.publish(1);
 			expect(await c.read(f.db)).toEqual(c.value);
@@ -58,27 +55,29 @@ for (const c of cases)
 		it.each(["draft", "archived"])(
 			"does not resurrect an older publication behind a %s head",
 			async (status) => {
-				const f = fixture();
+				const f = await fixture();
 				await f.publish(1);
 				await f.publish(2, status);
 				await expect(c.read(f.db)).rejects.toThrow();
 			},
 		);
 		it("rejects a malformed newest head", async () => {
-			const f = fixture();
+			const f = await fixture();
 			await f.publish(1);
 			await f.publish(2, "active", {});
 			await expect(c.read(f.db)).rejects.toThrow();
 		});
 		it("rejects organization-owned and unpublished system rows", async () => {
-			const f = fixture();
+			const f = await fixture();
 			await f.publish(1);
 			await f.db
-				.insert(organizations)
+				.insert(coreTable(f.db, organizations))
 				.values({ id: "fictional-org", name: "Fictional", slug: "fictional" });
-			f.sqlite.exec("UPDATE policy_packs SET organization_id='fictional-org'");
+			await f.engine.exec(
+				"UPDATE policy_packs SET organization_id='fictional-org'",
+			);
 			await expect(c.read(f.db)).rejects.toThrow();
-			f.sqlite.exec(
+			await f.engine.exec(
 				"UPDATE policy_packs SET organization_id=NULL,published_by=NULL",
 			);
 			await expect(c.read(f.db)).rejects.toThrow();

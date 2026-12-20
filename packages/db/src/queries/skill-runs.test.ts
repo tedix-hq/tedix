@@ -1,17 +1,14 @@
-import { DatabaseSync } from "node:sqlite";
 import type { SkillRunCostSummary } from "@tedix/api-contract/schemas/skill-run-schemas";
 import { eq } from "drizzle-orm";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
-import { billingProviderCostEvidenceVersions } from "../schema/billing-provider-costs";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { coreTable } from "../core-store/client";
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	skillEntries,
 	skillRuns,
 	skillWorkflowSources,
 } from "../schema/cognitive";
 import { type NewTediCallCost, tediCallCosts } from "../schema/tedi-usage";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
 import {
 	createPinnedSkillRun,
 	createPinnedSkillRunWithinCap,
@@ -50,23 +47,21 @@ const summary: SkillRunCostSummary = {
 	wallMs: 456,
 };
 
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(
-		schemaDdl(
-			{ foreignKeys: false },
-			skillEntries,
-			skillRuns,
-			skillWorkflowSources,
-		),
-	);
-	const db = createDbClient(createD1Facade(sqlite));
+async function fixture() {
+	const { db, close, engine } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations (id, name, slug)
+		VALUES ('org-1', 'Example', 'example'), ('org-2', 'Other', 'other');
+		INSERT INTO tedis (id, organization_id, name, slug)
+		VALUES ('tedi-1', 'org-1', 'First', 'first'), ('tedi-2', 'org-1', 'Second', 'second');
+	`);
 	const insertSkill = (
 		id: string,
 		lifecycleState: (typeof skillEntries.$inferInsert)["lifecycleState"] = "active",
 		tags: string[] = [],
 	) =>
-		db.insert(skillEntries).values({
+		db.insert(coreTable(db, skillEntries)).values({
 			id,
 			organizationId: "org-1",
 			title: id,
@@ -76,7 +71,12 @@ function fixture() {
 		});
 	const insert = async (...rows: RunFixture[]) => {
 		for (const row of rows) {
-			await db.insert(skillRuns).values({
+			await engine.query(
+				`INSERT INTO skill_entries (id, organization_id, title, content)
+				 VALUES ($1, $2, $1, '') ON CONFLICT (id) DO NOTHING`,
+				[row.skillId ?? "skill-1", row.organizationId ?? "org-1"],
+			);
+			await db.insert(coreTable(db, skillRuns)).values({
 				organizationId: "org-1",
 				skillId: "skill-1",
 				tediId: "tedi-1",
@@ -110,20 +110,13 @@ function fixture() {
 			expectedExecutionEpoch,
 			reason,
 		});
-	return { db, insert, insertSkill, read, retire, setCost, sqlite };
+	return { db, insert, insertSkill, read, retire, setCost, engine };
 }
 
 const ids = (rows: { id: string }[]) => rows.map((row) => row.id);
 
 it("groups scheduled receipt coverage and spend by skill without cross-tenant or non-scheduled usage", async () => {
-	const { db, insert, sqlite } = fixture();
-	sqlite.exec(
-		schemaDdl(
-			{ foreignKeys: false },
-			tediCallCosts,
-			billingProviderCostEvidenceVersions,
-		),
-	);
+	const { db, insert } = await fixture();
 	const scheduled = { createdBy: "schedule", status: "completed" } as const;
 	await insert(
 		{ ...scheduled, id: "paid" },
@@ -137,7 +130,7 @@ it("groups scheduled receipt coverage and spend by skill without cross-tenant or
 		{ ...scheduled, id: "test", certification: true },
 		{ ...scheduled, id: "old", startedAt: "2026-07-10 12:00:00" },
 	);
-	await db.insert(tediCallCosts).values(
+	await db.insert(coreTable(db, tediCallCosts)).values(
 		[
 			{ runId: "paid", estimatedCostUsd: 0 },
 			{ runId: "partial", estimatedCostUsd: 0.25 },
@@ -189,7 +182,7 @@ it("groups scheduled receipt coverage and spend by skill without cross-tenant or
 
 describe("skill run history", () => {
 	it("pages read-only capture inventory without selecting private run inputs", async () => {
-		const { db, insert } = fixture();
+		const { db, insert } = await fixture();
 		await insert(
 			{
 				id: "candidate-a",
@@ -212,7 +205,7 @@ describe("skill run history", () => {
 	});
 
 	it("does not treat legacy result statuses as durable business outcomes", async () => {
-		const { db, insert } = fixture();
+		const { db, insert } = await fixture();
 		await insert(
 			{
 				id: "legacy-ok",
@@ -234,7 +227,7 @@ describe("skill run history", () => {
 	});
 
 	it("says what started each run and filters the log by starter, revision and age", async () => {
-		const { db, insert } = fixture();
+		const { db, insert } = await fixture();
 		await insert(
 			{
 				id: "scheduled",
@@ -296,7 +289,7 @@ describe("skill run history", () => {
 	});
 
 	it("scopes each history read and bounds the org-wide fleet view", async () => {
-		const { db, insert, read } = fixture();
+		const { db, insert, read } = await fixture();
 		await insert(
 			{ id: "dev-a", status: "completed" },
 			{
@@ -335,7 +328,7 @@ describe("skill run history", () => {
 	});
 
 	it("filters run history by an exact skill tag", async () => {
-		const { db, insert, insertSkill } = fixture();
+		const { db, insert, insertSkill } = await fixture();
 		await insertSkill("flow-skill", "active", ["flow-ephemeral", "audit"]);
 		await insertSkill("scheduled-skill", "active", [
 			"flow-ephemeral-scheduled",
@@ -352,7 +345,7 @@ describe("skill run history", () => {
 	});
 
 	it("returns one exact latest run per requested tenant skill", async () => {
-		const { db, insert } = fixture();
+		const { db, insert } = await fixture();
 		const run = (
 			id: string,
 			skillId: string,
@@ -392,7 +385,7 @@ describe("latest reported skill run", () => {
 	};
 
 	it("reports the latest eligible completion without returning the full result", async () => {
-		const { db, insert } = fixture();
+		const { db, insert } = await fixture();
 		await insert(
 			{
 				id: "carded",
@@ -463,7 +456,7 @@ describe("latest reported skill run", () => {
 
 describe("skill workflow retry candidates", () => {
 	it("excludes archived skills and failures superseded by a newer successful revision", async () => {
-		const { db, insert, insertSkill } = fixture();
+		const { db, insert, insertSkill } = await fixture();
 		await insertSkill("current-skill");
 		await insertSkill("archived-skill", "archived");
 		const daily = { skillSlug: "daily-loop", skillRevision: 2 };
@@ -502,7 +495,7 @@ describe("skill workflow retry candidates", () => {
 
 describe("skill run terminal writes", () => {
 	it("fences cost writes and revocation by state, environment, and epoch", async () => {
-		const { insert, read, retire, setCost } = fixture();
+		const { insert, read, retire, setCost } = await fixture();
 		const ended = { executionEpoch: 2, status: "completed" } as const;
 		await insert(
 			{ id: "terminal", ...ended },
@@ -546,7 +539,7 @@ describe("skill run terminal writes", () => {
 	});
 
 	it("treats a REVOKED_TOKEN failure as ordinary terminal failure", async () => {
-		const { insert, retire, setCost } = fixture();
+		const { insert, retire, setCost } = await fixture();
 		await insert({
 			id: "marker-collision",
 			executionEpoch: 2,
@@ -558,7 +551,7 @@ describe("skill run terminal writes", () => {
 	});
 
 	it("clears a terminal run's output and keeps an earlier operator-abort retirement time", async () => {
-		const { insert, read, retire } = fixture();
+		const { insert, read, retire } = await fixture();
 		const retiredAt = "2026-07-12T00:00:03.000Z";
 		await insert(
 			{
@@ -595,9 +588,14 @@ describe("skill run terminal writes", () => {
 	});
 });
 
-it("preserves an admitted personal source envelope through canonical D1 query reads", async () => {
-	const { db, read } = fixture();
+it("preserves an admitted personal source envelope through canonical Postgres query reads", async () => {
+	const { db, engine, insertSkill, read } = await fixture();
 	const id = "10000000-0000-4000-8000-000000000001";
+	await engine.query(
+		"INSERT INTO tedis (id, organization_id, name, slug) VALUES ($1, 'org-1', 'Worker', 'worker')",
+		[id],
+	);
+	await insertSkill(id);
 	const envelope = {
 		version: 1 as const,
 		sources: [
@@ -634,7 +632,7 @@ it("preserves an admitted personal source envelope through canonical D1 query re
 });
 
 it("stores workflow source once per skill/hash and resolves legacy and referenced snapshots", async () => {
-	const { db, insert, insertSkill } = fixture();
+	const { db, insert, insertSkill } = await fixture();
 	await insertSkill("skill-1");
 	const input = {
 		skillId: "skill-1",
@@ -661,11 +659,11 @@ it("stores workflow source once per skill/hash and resolves legacy and reference
 		runtimeEnvironment: "production",
 		workflowSource: legacy,
 	});
-	expect(await db.$count(skillWorkflowSources)).toBe(2);
+	expect(await db.$count(coreTable(db, skillWorkflowSources))).toBe(2);
 	expect(
 		await db
 			.select({ source: skillRuns.workflowSource })
-			.from(skillRuns)
+			.from(coreTable(db, skillRuns))
 			.where(eq(skillRuns.id, "pinned-1")),
 	).toEqual([{ source: null }]);
 	const snapshots = await listSkillRunSnapshotsForSkill(
@@ -687,14 +685,15 @@ it("stores workflow source once per skill/hash and resolves legacy and reference
 });
 
 it("never resolves a missing source from a different skill", async () => {
-	const { db, insert, read } = fixture();
+	const { db, insert, insertSkill, read } = await fixture();
+	await insertSkill("skill-other");
 	await insert({
 		id: "missing-source",
 		skillId: "skill-target",
 		runtimeEnvironment: "production",
 		workflowSourceHash: "example-hash",
 	});
-	await db.insert(skillWorkflowSources).values({
+	await db.insert(coreTable(db, skillWorkflowSources)).values({
 		skillId: "skill-other",
 		sha256: "example-hash",
 		workflowSource: "private source",
@@ -705,7 +704,7 @@ it("never resolves a missing source from a different skill", async () => {
 });
 
 it("refuses the run that would exceed the open-run cap of a skill", async () => {
-	const { db, insert, insertSkill, read } = fixture();
+	const { db, insert, insertSkill, read } = await fixture();
 	await insertSkill("watch-skill");
 	const since = "2026-07-11T00:00:00.000Z";
 	const open = (id: string, extra: Partial<RunFixture> = {}): RunFixture => ({
@@ -741,7 +740,7 @@ it("refuses the run that would exceed the open-run cap of a skill", async () => 
 	await expect(watch("refused")).resolves.toBe(false);
 	expect(await read("refused", "production")).toBeUndefined();
 	await db
-		.update(skillRuns)
+		.update(coreTable(db, skillRuns))
 		.set({ status: "canceled" })
 		.where(eq(skillRuns.id, "running"));
 	await expect(watch("refused")).resolves.toBe(true);

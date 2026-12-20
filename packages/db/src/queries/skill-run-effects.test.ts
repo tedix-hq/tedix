@@ -1,7 +1,5 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
-import { createD1Facade } from "../test/d1-facade";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	listSkillRunEffectObservations,
 	recordSkillRunEffectObservation,
@@ -13,24 +11,39 @@ const RUN = "33333333-3333-4333-8333-333333333333";
 const WORK = "44444444-4444-4444-8444-444444444444";
 const USER = "55555555-5555-4555-8555-555555555555";
 
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(`
-		CREATE TABLE skill_run_effect_observations (
-			id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, skill_run_id TEXT NOT NULL,
-			work_item_id TEXT, source TEXT NOT NULL, observer_user_id TEXT NOT NULL,
-			observed_state TEXT NOT NULL, evidence_ref TEXT NOT NULL,
-			effect_note TEXT NOT NULL, observed_at TEXT NOT NULL, created_at TEXT NOT NULL
-		);
-		CREATE UNIQUE INDEX uniq_skill_run_effect_observation_user_ref ON
-			skill_run_effect_observations (organization_id, skill_run_id, observer_user_id, evidence_ref);
-	`);
-	return { sqlite, db: createDbClient(createD1Facade(sqlite)) };
+async function fixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.query(
+		"INSERT INTO organizations (id, name, slug) VALUES ($1, 'Example', 'example')",
+		[ORG],
+	);
+	await engine.query(
+		`INSERT INTO tedis (id, organization_id, name, slug)
+		 VALUES ('tedi', $1, 'Tedi', 'tedi')`,
+		[ORG],
+	);
+	await engine.query(
+		`INSERT INTO skill_entries (id, organization_id, title, content)
+		 VALUES ('skill', $1, 'Skill', '')`,
+		[ORG],
+	);
+	await engine.query(
+		`INSERT INTO skill_runs (id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment)
+		 VALUES ($1, $2, 'skill', 'tedi', 'workflow', 'production')`,
+		[RUN, ORG],
+	);
+	await engine.query(
+		`INSERT INTO work_items (id, org_id, title, created_at, updated_at)
+		 VALUES ($1, $2, 'Work', '2026-09-24', '2026-09-24')`,
+		[WORK, ORG],
+	);
+	return db;
 }
 
 describe("skill run effect observations", () => {
 	it("records an append-only human attestation and deduplicates an exact retry", async () => {
-		const { db } = fixture();
+		const db = await fixture();
 		const input = {
 			id: "66666666-6666-4666-8666-666666666666",
 			organizationId: ORG,
@@ -68,7 +81,7 @@ describe("skill run effect observations", () => {
 	});
 
 	it("never crosses the organization or exact run and exposes truncation", async () => {
-		const { db } = fixture();
+		const db = await fixture();
 		for (let index = 0; index < 3; index++) {
 			await recordSkillRunEffectObservation(db, {
 				id: crypto.randomUUID(),

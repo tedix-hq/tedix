@@ -1,12 +1,16 @@
-import type { DatabaseSync } from "node:sqlite";
-import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import {
+	afterAll,
+	beforeAll,
+	describe,
+	expect,
+	it,
+	onTestFinished,
+} from "vite-plus/test";
 import { coreTable } from "../core-store/client";
 import { organizations } from "../schema/organizations";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { createMigratedStore } from "../test/migrated-stores";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { tedis } from "../schema/tedis";
-import { createDbClient, type DbClient } from "../client";
-import { createD1Facade } from "../test/d1-facade";
+import type { DbClient } from "../client";
 import { applyRoleTemplate } from "./role-templates/apply";
 import {
 	archiveRoleTemplate,
@@ -62,10 +66,10 @@ function seedOrganizations(db: DbClient) {
 }
 
 async function fixture() {
-	const sqlite = createMigratedSqlite();
-	const db = createDbClient(createD1Facade(sqlite));
-	await seedOrganizations(db);
-	return { db, sqlite };
+	const fixture = await createMigratedPostgres();
+	onTestFinished(fixture.close);
+	await seedOrganizations(fixture.db);
+	return fixture;
 }
 
 function seedTedi(
@@ -75,7 +79,7 @@ function seedTedi(
 	tags: string[] = [],
 ) {
 	return db
-		.insert(tedis)
+		.insert(coreTable(db, tedis))
 		.values({ id, organizationId: orgId, name: id, slug: id, tags });
 }
 
@@ -107,18 +111,22 @@ async function standingObjectives(db: DbClient) {
 	return data;
 }
 
-function readTedi(sqlite: DatabaseSync, id: string) {
-	return sqlite
-		.prepare(
-			"SELECT personality, tags, mcp_capability_profile FROM tedis WHERE id = ?",
-		)
-		.get(id) as
-		| {
-				personality: string | null;
-				tags: string | null;
-				mcp_capability_profile: string;
-		  }
-		| undefined;
+type FixtureEngine = Awaited<
+	ReturnType<typeof createMigratedPostgres>
+>["engine"];
+
+async function readTedi(engine: FixtureEngine, id: string) {
+	const {
+		rows: [tedi],
+	} = await engine.query<{
+		personality: string | null;
+		tags: string[] | null;
+		mcp_capability_profile: string;
+	}>(
+		"SELECT personality, tags, mcp_capability_profile FROM tedis WHERE id = $1",
+		[id],
+	);
+	return tedi;
 }
 
 describe("role templates CRUD", () => {
@@ -336,7 +344,7 @@ describe("copy platform role template", () => {
 
 describe("applyRoleTemplate", () => {
 	it("sets persona and tags and seeds standing objectives without granting authority", async () => {
-		const { db, sqlite } = await fixture();
+		const { db, engine } = await fixture();
 		await seedTedi(db, "tedi-1", ORG, ["existing"]);
 		await template(db, {
 			orgId: null,
@@ -362,16 +370,11 @@ describe("applyRoleTemplate", () => {
 		expect(summary.objectivesUpdated).toHaveLength(0);
 		expect(summary.objectivesSkipped).toHaveLength(0);
 
-		const tedi = readTedi(sqlite, "tedi-1");
+		const tedi = await readTedi(engine, "tedi-1");
 		expect(tedi?.personality).toBe("MARKETING SOUL");
 		expect(tedi?.mcp_capability_profile).toBe("standard");
 		// Existing tag preserved, template tags unioned on.
-		expect(JSON.parse(tedi?.tags ?? "[]")).toEqual([
-			"existing",
-			"marketing",
-			"cms",
-			"analytics",
-		]);
+		expect(tedi?.tags).toEqual(["existing", "marketing", "cms", "analytics"]);
 
 		const objectives = await standingObjectives(db);
 		expect(objectives).toHaveLength(3);
@@ -401,7 +404,7 @@ describe("applyRoleTemplate", () => {
 	});
 
 	it("rejects a different active role before changing persona, tags, or objectives", async () => {
-		const { db, sqlite } = await fixture();
+		const { db, engine } = await fixture();
 		await seedTedi(db, "tedi-1", ORG, ["existing"]);
 		await template(db, {
 			orgId: null,
@@ -419,40 +422,35 @@ describe("applyRoleTemplate", () => {
 		});
 
 		await apply(db);
-		const before = readTedi(sqlite, "tedi-1");
-		const objectivesBefore = sqlite
-			.prepare(
-				"SELECT title FROM tedi_objectives WHERE tedi_id = ? ORDER BY title",
-			)
-			.all("tedi-1");
+		const before = await readTedi(engine, "tedi-1");
+		const readObjectives = async () =>
+			(
+				await engine.query(
+					"SELECT title FROM tedi_objectives WHERE tedi_id = $1 ORDER BY title",
+					["tedi-1"],
+				)
+			).rows;
+		const objectivesBefore = await readObjectives();
 
 		await expect(apply(db, "cto")).rejects.toMatchObject({
 			name: "EarnedDelegationError",
 			reason: "invalid_transition",
 		});
 
-		expect(readTedi(sqlite, "tedi-1")).toEqual(before);
-		expect(
-			sqlite
-				.prepare(
-					"SELECT title FROM tedi_objectives WHERE tedi_id = ? ORDER BY title",
-				)
-				.all("tedi-1"),
-		).toEqual(objectivesBefore);
+		expect(await readTedi(engine, "tedi-1")).toEqual(before);
+		expect(await readObjectives()).toEqual(objectivesBefore);
 	});
 
 	it("reconciles stale objective content and autonomy policy on re-apply", async () => {
-		const { db, sqlite } = await fixture();
+		const { db, engine } = await fixture();
 		await seedTedi(db, "tedi-1", ORG);
 		await createRoleTemplate(db, EXAMPLE_ROLE_TEMPLATE);
 		await apply(db);
-		sqlite
-			.prepare(
-				`UPDATE tedi_objectives
+		await engine.exec(
+			`UPDATE tedi_objectives
 				 SET approach = 'stale', gate_config = '{"autonomyLevel":"supervised"}'
 				 WHERE title = 'Keep example strategy current'`,
-			)
-			.run();
+		);
 
 		const summary = await apply(db);
 		expect(summary.objectivesUpdated).toEqual([
@@ -494,63 +492,61 @@ describe("applyRoleTemplate", () => {
 	});
 });
 
-for (const store of ["d1", "postgres"] as const) {
-	describe(`role template persistence (${store})`, () => {
-		let db: DbClient;
-		let close: () => void | Promise<void>;
-		beforeAll(async () => {
-			({ db, close } = await createMigratedStore(store));
-			await seedOrganizations(db);
-		}, 30_000);
-		afterAll(async () => {
-			await close?.();
-		});
-
-		it("copies one platform snapshot and preserves tenant overrides", async () => {
-			const source = await template(db, {
-				...EXAMPLE_ROLE_TEMPLATE,
-			});
-			const copy = await copyPlatformRoleTemplate(db, {
-				sourceId: source.id,
-				orgId: ORG,
-				now: NOW,
-			});
-			expect(copy).toMatchObject({
-				orgId: ORG,
-				standingObjectives: source.standingObjectives,
-				tags: source.tags,
-				metadata: source.metadata,
-			});
-			expect(
-				await getRoleTemplateByKey(db, { key: source.key, orgId: OTHER_ORG }),
-			).toBeUndefined();
-			expect(
-				await copyPlatformRoleTemplate(db, {
-					sourceId: copy!.id,
-					orgId: OTHER_ORG,
-				}),
-			).toBeUndefined();
-			await archiveRoleTemplate(db, copy!.id, NOW);
-			expect(
-				await copyPlatformRoleTemplate(db, { sourceId: source.id, orgId: ORG }),
-			).toBeUndefined();
-			const listed = await listRoleTemplates(db, { orgId: ORG, limit: 1 });
-			expect(listed).toMatchObject({ total: 1, data: [{ id: source.id }] });
-			expect(
-				(
-					await listRoleTemplates(db, {
-						orgId: ORG,
-						includeArchived: true,
-						limit: 1,
-						offset: 1,
-					})
-				).total,
-			).toBe(2);
-			expect(
-				(await listRoleTemplates(db, { orgId: OTHER_ORG })).data.map(
-					(row) => row.id,
-				),
-			).toEqual([source.id]);
-		});
+describe("role template persistence", () => {
+	let db: DbClient;
+	let close: () => void | Promise<void>;
+	beforeAll(async () => {
+		({ db, close } = await createMigratedPostgres());
+		await seedOrganizations(db);
+	}, 30_000);
+	afterAll(async () => {
+		await close?.();
 	});
-}
+
+	it("copies one platform snapshot and preserves tenant overrides", async () => {
+		const source = await template(db, {
+			...EXAMPLE_ROLE_TEMPLATE,
+		});
+		const copy = await copyPlatformRoleTemplate(db, {
+			sourceId: source.id,
+			orgId: ORG,
+			now: NOW,
+		});
+		expect(copy).toMatchObject({
+			orgId: ORG,
+			standingObjectives: source.standingObjectives,
+			tags: source.tags,
+			metadata: source.metadata,
+		});
+		expect(
+			await getRoleTemplateByKey(db, { key: source.key, orgId: OTHER_ORG }),
+		).toBeUndefined();
+		expect(
+			await copyPlatformRoleTemplate(db, {
+				sourceId: copy!.id,
+				orgId: OTHER_ORG,
+			}),
+		).toBeUndefined();
+		await archiveRoleTemplate(db, copy!.id, NOW);
+		expect(
+			await copyPlatformRoleTemplate(db, { sourceId: source.id, orgId: ORG }),
+		).toBeUndefined();
+		const listed = await listRoleTemplates(db, { orgId: ORG, limit: 1 });
+		expect(listed).toMatchObject({ total: 1, data: [{ id: source.id }] });
+		expect(
+			(
+				await listRoleTemplates(db, {
+					orgId: ORG,
+					includeArchived: true,
+					limit: 1,
+					offset: 1,
+				})
+			).total,
+		).toBe(2);
+		expect(
+			(await listRoleTemplates(db, { orgId: OTHER_ORG })).data.map(
+				(row) => row.id,
+			),
+		).toEqual([source.id]);
+	});
+});

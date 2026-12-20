@@ -9,35 +9,12 @@
  * every lease naming it is terminal.
  */
 
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
-import { createD1Facade } from "../test/d1-facade";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	listReapableWorkstationBodies,
 	recordWorkstationLeaseBodyInstance,
 } from "@tedix/db/queries/workstation-readiness";
-
-const DDL = `
-CREATE TABLE workstation_leases (
-	id TEXT PRIMARY KEY NOT NULL,
-	workstation_id TEXT NOT NULL,
-	org_id TEXT,
-	profile_id TEXT NOT NULL DEFAULT 'general',
-	status TEXT NOT NULL,
-	work_item_id TEXT,
-	kernel_run_id TEXT,
-	trace_bundle_id TEXT,
-	metadata TEXT NOT NULL DEFAULT '{}',
-	body_instance_id TEXT,
-	body_instance_name TEXT,
-	body_instance_observed_at TEXT,
-	created_at TEXT NOT NULL,
-	updated_at TEXT NOT NULL,
-	expires_at TEXT,
-	released_at TEXT
-);
-`;
 
 interface LeaseSeed {
 	id: string;
@@ -47,27 +24,37 @@ interface LeaseSeed {
 	observedAt?: string;
 }
 
-function seed(leases: LeaseSeed[]) {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(DDL);
+async function seed(leases: LeaseSeed[]) {
+	const fixture = await createMigratedPostgres();
+	onTestFinished(fixture.close);
+	await fixture.engine.exec(
+		"INSERT INTO organizations (id, name, slug) VALUES ('org-1', 'Example', 'example')",
+	);
+	const now = "2026-09-01T00:00:00.000Z";
 	for (const lease of leases) {
-		sqlite
-			.prepare(
-				`INSERT INTO workstation_leases
-				   (id, workstation_id, org_id, status, body_instance_id,
-				    body_instance_name, body_instance_observed_at, created_at, updated_at)
-				 VALUES (?, ?, 'org-1', ?, ?, ?, ?, '2026-09-01T00:00:00.000Z', '2026-09-01T00:00:00.000Z')`,
-			)
-			.run(
+		const workstationId = `ws-${lease.id}`;
+		await fixture.engine.query(
+			`INSERT INTO workstations (id, org_id, profile_id, status, created_at, updated_at)
+			 VALUES ($1, 'org-1', 'general', 'ready', $2, $2)`,
+			[workstationId, now],
+		);
+		await fixture.engine.query(
+			`INSERT INTO workstation_leases
+			   (id, workstation_id, org_id, profile_id, status, body_instance_id,
+			    body_instance_name, body_instance_observed_at, created_at, updated_at)
+			 VALUES ($1, $2, 'org-1', 'general', $3, $4, $5, $6, $7, $7)`,
+			[
 				lease.id,
-				`ws-${lease.id}`,
+				workstationId,
 				lease.status,
 				lease.instanceId ?? null,
 				lease.instanceName ?? null,
 				lease.observedAt ?? null,
-			);
+				now,
+			],
+		);
 	}
-	return { db: createDbClient(createD1Facade(sqlite)), sqlite };
+	return fixture;
 }
 
 const INSTANCE_ID =
@@ -75,7 +62,7 @@ const INSTANCE_ID =
 
 describe("recordWorkstationLeaseBodyInstance", () => {
 	it("stamps the container identity onto the lease", async () => {
-		const { db, sqlite } = seed([{ id: "lease-1", status: "active" }]);
+		const { db, engine } = await seed([{ id: "lease-1", status: "active" }]);
 
 		await recordWorkstationLeaseBodyInstance(db, {
 			instanceId: INSTANCE_ID,
@@ -84,9 +71,11 @@ describe("recordWorkstationLeaseBodyInstance", () => {
 			observedAt: "2026-09-17T10:00:00.000Z",
 		});
 
-		const [row] = sqlite
-			.prepare("SELECT * FROM workstation_leases WHERE id = 'lease-1'")
-			.all() as Record<string, unknown>[];
+		const {
+			rows: [row],
+		} = await engine.query<Record<string, unknown>>(
+			"SELECT * FROM workstation_leases WHERE id = 'lease-1'",
+		);
 		expect(row?.body_instance_id).toBe(INSTANCE_ID);
 		expect(row?.body_instance_name).toBe("ws_general_org_cto_-y4hb4n-we2");
 		expect(row?.body_instance_observed_at).toBe("2026-09-17T10:00:00.000Z");
@@ -95,7 +84,7 @@ describe("recordWorkstationLeaseBodyInstance", () => {
 
 describe("listReapableWorkstationBodies", () => {
 	it("returns a body whose every lease is terminal", async () => {
-		const { db } = seed([
+		const { db } = await seed([
 			{
 				id: "lease-1",
 				instanceId: INSTANCE_ID,
@@ -128,7 +117,7 @@ describe("listReapableWorkstationBodies", () => {
 	it("never reaps a body one live lease still claims", async () => {
 		// The failure the per-lease predicate would cause: one terminal lease on a
 		// container another lease is still executing in.
-		const { db } = seed([
+		const { db } = await seed([
 			{
 				id: "lease-1",
 				instanceId: INSTANCE_ID,
@@ -147,7 +136,7 @@ describe("listReapableWorkstationBodies", () => {
 	});
 
 	it("treats a blocked lease as live, because it is not terminal", async () => {
-		const { db } = seed([
+		const { db } = await seed([
 			{
 				id: "lease-1",
 				instanceId: INSTANCE_ID,
@@ -162,7 +151,7 @@ describe("listReapableWorkstationBodies", () => {
 	it("excludes a lease that never recorded a body rather than guessing one", async () => {
 		// Every pre-existing production lease is this row. It cannot prove which
 		// container it held, so it is not a reap candidate.
-		const { db } = seed([{ id: "lease-1", status: "expired" }]);
+		const { db } = await seed([{ id: "lease-1", status: "expired" }]);
 
 		expect(await listReapableWorkstationBodies(db, { limit: 10 })).toEqual([]);
 	});

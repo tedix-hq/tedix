@@ -1,7 +1,5 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
-import { createD1Facade } from "../test/d1-facade";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { createSkillEntry, updateSkillEntry } from "./cognitive/skill-crud";
 import { sweepExpiredDraftSkills } from "./skill-draft-sweep";
 import {
@@ -19,86 +17,32 @@ const reviewerForce = {
 	forceAuthority: { kind: "tedi", tediId: "tedi-reviewer" },
 } as const;
 
-function fixture(options?: { onPrepare?: (query: string) => void }) {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(`
-        CREATE TABLE tedis (id TEXT PRIMARY KEY, organization_id TEXT, policy_pack_id TEXT);
-        CREATE TABLE policy_packs (id TEXT PRIMARY KEY, organization_id TEXT, definition TEXT);
-        INSERT INTO tedis VALUES ('tedi-1', 'org-1', 'policy-1');
-        INSERT INTO policy_packs VALUES ('policy-1', 'org-1', '{"paceLayerPolicy":{"differentiation":{"evalRequired":false},"record":{"evalRequired":false}}}');
-        CREATE TABLE skill_schedules (id TEXT PRIMARY KEY, skill_id TEXT, organization_id TEXT, enabled INTEGER, updated_at TEXT);
-        CREATE TABLE dispatcher_health_reports (org_id TEXT, rules_skill_id TEXT, reported_at TEXT);
-        CREATE TABLE projects (org_id TEXT, status TEXT, metadata TEXT);
-        CREATE TABLE skill_runs (id TEXT PRIMARY KEY, organization_id TEXT, skill_id TEXT, skill_revision INTEGER, status TEXT, result TEXT);
-        CREATE TABLE skill_run_artifacts (id TEXT PRIMARY KEY, run_id TEXT, path TEXT, outcome TEXT, attempt INTEGER NOT NULL DEFAULT 1);
-		CREATE TABLE skill_entries (
-			id TEXT PRIMARY KEY NOT NULL,
-			organization_id TEXT NOT NULL,
-			tedi_id TEXT,
-			domain_id TEXT,
-			title TEXT NOT NULL,
-			slug TEXT,
-			folder_path TEXT,
-			description TEXT,
-			content TEXT NOT NULL,
-			files TEXT,
-			input_schema TEXT,
-			success_count INTEGER NOT NULL DEFAULT 0,
-			failure_count INTEGER NOT NULL DEFAULT 0,
-			last_used_at TEXT,
-			avg_duration_ms INTEGER,
-			revision INTEGER NOT NULL DEFAULT 1,
-			revision_reasoning TEXT,
-			supersedes_id TEXT,
-			source_skill_id TEXT,
-			source_revision INTEGER, improvement_adoption TEXT,
-			visibility TEXT NOT NULL DEFAULT 'private',
-			agent_skills_format TEXT,
-			r2_path TEXT,
-			app_id TEXT,
-			tool_ids TEXT,
-			mcp_app_bindings TEXT,
-			summary TEXT,
-			tags TEXT,
-			audience TEXT,
-			preconditions TEXT,
-			lifecycle_state TEXT DEFAULT 'draft',
-			archived_from TEXT,
-			review_flagged_at TEXT,
-			review_flag_reason TEXT,
-			pace_layer TEXT NOT NULL DEFAULT 'innovation',
-			proposed_by_tedi_id TEXT,
-			created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-			updated_at TEXT DEFAULT CURRENT_TIMESTAMP
-		);
-		CREATE TABLE skill_usage_events (
-			id TEXT PRIMARY KEY NOT NULL,
-			organization_id TEXT NOT NULL,
-			tedi_id TEXT,
-			skill_id TEXT NOT NULL,
-			run_id TEXT NOT NULL,
-			execution_epoch INTEGER NOT NULL DEFAULT 0,
-			source TEXT NOT NULL,
-			outcome TEXT NOT NULL,
-			error TEXT,
-			started_at TEXT,
-			finished_at TEXT,
-			duration_ms INTEGER,
-			created_at TEXT DEFAULT CURRENT_TIMESTAMP
-		);
-		CREATE UNIQUE INDEX uniq_skill_usage_events_run
-			ON skill_usage_events (run_id, execution_epoch);
-		CREATE TABLE read_marks (
-			organization_id TEXT NOT NULL,
-			kind TEXT NOT NULL,
-			row_id TEXT NOT NULL,
-			last_read_on TEXT NOT NULL,
-			updated_at TEXT NOT NULL,
-			PRIMARY KEY (organization_id, kind, row_id)
-		);
+async function fixture(competingSql?: (query: string) => string | undefined) {
+	const pendingWrites: Promise<void>[] = [];
+	const { db, close, engine } = await createMigratedPostgres((query) => {
+		const statement = competingSql?.(query);
+		if (statement) pendingWrites.push(engine.exec(statement));
+	});
+	onTestFinished(async () => {
+		try {
+			await Promise.all(pendingWrites);
+		} finally {
+			await close();
+		}
+	});
+	await engine.exec(`
+		INSERT INTO organizations (id, name, slug)
+		VALUES ('org-1', 'Example', 'example'), ('org-2', 'Other', 'other'), ('org-other', 'Foreign', 'foreign');
+		INSERT INTO policy_packs (id, organization_id, name, slug, published_at, definition)
+		VALUES ('policy-1', 'org-1', 'Policy', 'policy', '2026-07-01',
+		        '{"paceLayerPolicy":{"differentiation":{"evalRequired":false},"record":{"evalRequired":false}}}');
+		INSERT INTO tedis (id, organization_id, name, slug, policy_pack_id)
+		VALUES ('tedi-1', 'org-1', 'First', 'first', 'policy-1'),
+		       ('tedi-2', 'org-1', 'Second', 'second', NULL),
+		       ('tedi-author', 'org-1', 'Author', 'author', 'policy-1'),
+		       ('tedi-reviewer', 'org-1', 'Reviewer', 'reviewer', NULL);
 	`);
-
-	const insertSkill = (row: {
+	const insertSkill = async (row: {
 		id: string;
 		lifecycleState?: string;
 		successCount?: number;
@@ -112,15 +56,13 @@ function fixture(options?: { onPrepare?: (query: string) => void }) {
 		tediId?: string | null;
 		files?: Record<string, string> | null;
 	}) => {
-		sqlite
-			.prepare(
-				`INSERT INTO skill_entries (
+		await engine.query(
+			`INSERT INTO skill_entries (
 					id, organization_id, tedi_id, title, slug, content,
 					success_count, lifecycle_state, created_at, updated_at,
 					last_used_at, tags, proposed_by_tedi_id, files
-				) VALUES (?, ?, ?, 'Deploy reconciler', ?, '# Skill', ?, ?, ?, ?, ?, ?, ?, ?)`,
-			)
-			.run(
+				) VALUES ($1, $2, $3, 'Deploy reconciler', $4, '# Skill', $5, $6, $7, $8, $9, to_jsonb($10::text[]), $11, $12)`,
+			[
 				row.id,
 				row.organizationId ?? "org-1",
 				row.tediId === undefined ? "tedi-1" : row.tediId,
@@ -132,18 +74,17 @@ function fixture(options?: { onPrepare?: (query: string) => void }) {
 					? "2026-07-01T00:00:00.000Z"
 					: row.updatedAt,
 				row.lastUsedAt ?? null,
-				row.tags ? JSON.stringify(row.tags) : null,
+				row.tags ?? null,
 				row.proposedByTediId ?? null,
-				JSON.stringify(
-					row.files === undefined
-						? { "scripts/workflow.ts": "export default {}" }
-						: row.files,
-				),
-			);
+				row.files === undefined
+					? { "scripts/workflow.ts": "export default {}" }
+					: row.files,
+			],
+		);
 	};
 
 	let eventSeq = 0;
-	const insertEvent = (row: {
+	const insertEvent = async (row: {
 		skillId: string;
 		outcome: "success" | "failure";
 		source?: "workflow_run" | "muscle_memory" | "direct";
@@ -151,14 +92,12 @@ function fixture(options?: { onPrepare?: (query: string) => void }) {
 		createdAt?: string;
 	}) => {
 		eventSeq += 1;
-		sqlite
-			.prepare(
-				`INSERT INTO skill_usage_events (
+		await engine.query(
+			`INSERT INTO skill_usage_events (
 					id, organization_id, tedi_id, skill_id, run_id, execution_epoch,
 					source, outcome, created_at
-				) VALUES (?, ?, 'tedi-1', ?, ?, 0, ?, ?, ?)`,
-			)
-			.run(
+				) VALUES ($1, $2, 'tedi-1', $3, $4, 0, $5, $6, $7)`,
+			[
 				`event-${eventSeq}`,
 				row.organizationId ?? "org-1",
 				row.skillId,
@@ -167,33 +106,38 @@ function fixture(options?: { onPrepare?: (query: string) => void }) {
 				row.outcome,
 				row.createdAt ??
 					`2026-07-10T00:00:${String(eventSeq).padStart(2, "0")}.000Z`,
-			);
+			],
+		);
 	};
 
-	const skillRow = (id: string) =>
-		sqlite
-			.prepare(
-				`SELECT content, lifecycle_state as lifecycleState, revision,
-					pace_layer as paceLayer
-				 FROM skill_entries WHERE id = ?`,
-			)
-			.get(id) as {
+	const skillRow = async (id: string) => {
+		const {
+			rows: [skill],
+		} = await engine.query<{
 			content: string;
 			lifecycleState: string;
 			revision: number;
 			paceLayer: string | null;
-		};
+		}>(
+			`SELECT content, lifecycle_state AS "lifecycleState", revision::int,
+		          pace_layer AS "paceLayer" FROM skill_entries WHERE id = $1`,
+			[id],
+		);
+		return skill!;
+	};
 
 	const insertCertification = (skillId: string, revision = 1) =>
-		sqlite
-			.prepare(
-				`INSERT INTO skill_runs VALUES ('eval', 'org-1', ?, ?, 'completed', '{"certification":{"passed":true}}')`,
-			)
-			.run(skillId, revision);
+		engine.query(
+			`INSERT INTO skill_runs (id, organization_id, skill_id, skill_revision, status, result,
+			                         tedi_id, workflow_instance_id, runtime_environment)
+			 VALUES ('eval', 'org-1', $1, $2, 'completed', '{"certification":{"passed":true}}',
+			         'tedi-1', 'eval-workflow', 'production')`,
+			[skillId, revision],
+		);
 
 	return {
-		sqlite,
-		db: createDbClient(createD1Facade(sqlite, options)),
+		engine,
+		db,
 		insertSkill,
 		insertEvent,
 		insertCertification,
@@ -286,7 +230,7 @@ describe("nextSkillLifecycleState", () => {
 
 describe("skill creation and lifecycle updates", () => {
 	it("requires new skills to start as drafts in the innovation layer", async () => {
-		const { db, skillRow } = fixture();
+		const { db, skillRow } = await fixture();
 		const input = {
 			id: "new-skill",
 			organizationId: "org-1",
@@ -298,70 +242,78 @@ describe("skill creation and lifecycle updates", () => {
 			createSkillEntry(db, { ...input, lifecycleState: "active" }),
 		).rejects.toMatchObject({ details: { rule: "new_skills_start_draft" } });
 		await createSkillEntry(db, input);
-		expect(skillRow(input.id)).toMatchObject({
+		expect(await skillRow(input.id)).toMatchObject({
 			lifecycleState: "draft",
 			paceLayer: "innovation",
 		});
 	});
 
 	it("activates an executable draft only after a verified success", async () => {
-		const { db, insertSkill, insertEvent, skillRow } = fixture();
-		insertSkill({ id: "skill-1", lifecycleState: "draft" });
+		const { db, insertSkill, insertEvent, skillRow } = await fixture();
+		await insertSkill({ id: "skill-1", lifecycleState: "draft" });
 		const activate = () =>
 			updateSkillEntry(db, "skill-1", { lifecycleState: "active" });
 		const requiresEvidence = { details: { rule: "active_requires_success" } };
 		await expect(activate()).rejects.toMatchObject(requiresEvidence);
-		insertEvent({ skillId: "skill-1", outcome: "failure" });
+		await insertEvent({ skillId: "skill-1", outcome: "failure" });
 		await expect(activate()).rejects.toMatchObject(requiresEvidence);
-		insertEvent({ skillId: "skill-1", outcome: "success", source: "direct" });
+		await insertEvent({
+			skillId: "skill-1",
+			outcome: "success",
+			source: "direct",
+		});
 		await expect(activate()).rejects.toMatchObject(requiresEvidence);
-		expect(skillRow("skill-1").lifecycleState).toBe("draft");
+		expect((await skillRow("skill-1")).lifecycleState).toBe("draft");
 
-		insertEvent({ skillId: "skill-1", outcome: "success" });
+		await insertEvent({ skillId: "skill-1", outcome: "success" });
 		await activate();
-		expect(skillRow("skill-1")).toMatchObject({
+		expect(await skillRow("skill-1")).toMatchObject({
 			lifecycleState: "active",
 			paceLayer: "differentiation",
 		});
 	});
 
 	it("requires five verified successes and two consecutive successes after failures", async () => {
-		const { db, insertSkill, insertEvent, skillRow } = fixture();
-		insertSkill({ id: "skill-1", lifecycleState: "active" });
+		const { db, insertSkill, insertEvent, skillRow } = await fixture();
+		await insertSkill({ id: "skill-1", lifecycleState: "active" });
 		const promote = () =>
 			updateSkillEntry(db, "skill-1", { lifecycleState: "proven" });
 		const success = () =>
 			insertEvent({ skillId: "skill-1", outcome: "success" });
-		for (let i = 0; i < 4; i++) success();
+		for (let i = 0; i < 4; i++) await success();
 		await expect(promote()).rejects.toMatchObject({
 			details: { rule: "proven_requires_successes" },
 		});
 
-		success();
-		insertEvent({ skillId: "skill-1", outcome: "failure" });
+		await success();
+		await insertEvent({ skillId: "skill-1", outcome: "failure" });
 		for (let i = 0; i < 10; i++) {
-			insertEvent({ skillId: "skill-1", outcome: "success", source: "direct" });
+			await insertEvent({
+				skillId: "skill-1",
+				outcome: "success",
+				source: "direct",
+			});
 		}
 		const requiresRecovery = { details: { rule: "proven_requires_recovery" } };
 		await expect(promote()).rejects.toMatchObject(requiresRecovery);
-		success();
+		await success();
 		await expect(promote()).rejects.toMatchObject(requiresRecovery);
-		expect(skillRow("skill-1").lifecycleState).toBe("active");
+		expect((await skillRow("skill-1")).lifecycleState).toBe("active");
 
-		success();
+		await success();
 		await promote();
-		expect(skillRow("skill-1").lifecycleState).toBe("proven");
+		expect((await skillRow("skill-1")).lifecycleState).toBe("proven");
 	});
 
 	it("activates instruction-only skills without evidence but still gates proven", async () => {
-		const { db, insertSkill, skillRow } = fixture();
-		insertSkill({
+		const { db, insertSkill, skillRow } = await fixture();
+		await insertSkill({
 			id: "skill-1",
 			lifecycleState: "draft",
 			files: { "references/guide.md": "# Guide" },
 		});
 		await updateSkillEntry(db, "skill-1", { lifecycleState: "active" });
-		expect(skillRow("skill-1").lifecycleState).toBe("active");
+		expect((await skillRow("skill-1")).lifecycleState).toBe("active");
 		await expect(
 			updateSkillEntry(db, "skill-1", { lifecycleState: "proven" }),
 		).rejects.toMatchObject({ details: { rule: "proven_requires_successes" } });
@@ -370,9 +322,9 @@ describe("skill creation and lifecycle updates", () => {
 	it.each(["add", "remove"])(
 		"cannot %s a workflow to bypass activation evidence",
 		async (edit) => {
-			const { db, insertSkill, skillRow } = fixture();
+			const { db, insertSkill, skillRow } = await fixture();
 			const workflow = { "scripts/workflow.ts": "export default {}" };
-			insertSkill({
+			await insertSkill({
 				id: "skill-1",
 				lifecycleState: "draft",
 				files: edit === "add" ? null : workflow,
@@ -383,13 +335,13 @@ describe("skill creation and lifecycle updates", () => {
 					files: edit === "add" ? workflow : null,
 				}),
 			).rejects.toMatchObject({ details: { rule: "active_requires_success" } });
-			expect(skillRow("skill-1").lifecycleState).toBe("draft");
+			expect((await skillRow("skill-1")).lifecycleState).toBe("draft");
 		},
 	);
 
 	it("force promotion without a named authority fails closed", async () => {
-		const { db, insertSkill } = fixture();
-		insertSkill({ id: "skill-1", lifecycleState: "draft" });
+		const { db, insertSkill } = await fixture();
+		await insertSkill({ id: "skill-1", lifecycleState: "draft" });
 		await expect(
 			updateSkillEntry(
 				db,
@@ -401,8 +353,8 @@ describe("skill creation and lifecycle updates", () => {
 	});
 
 	it("allows a different tedi to force promotion but rejects the recorded proposer", async () => {
-		const { db, insertSkill, skillRow } = fixture();
-		insertSkill({
+		const { db, insertSkill, skillRow } = await fixture();
+		await insertSkill({
 			id: "skill-1",
 			lifecycleState: "draft",
 			proposedByTediId: "tedi-author",
@@ -426,13 +378,13 @@ describe("skill creation and lifecycle updates", () => {
 			{ lifecycleState: "active" },
 			reviewerForce,
 		);
-		expect(skillRow("skill-1").lifecycleState).toBe("active");
+		expect((await skillRow("skill-1")).lifecycleState).toBe("active");
 	});
 
 	it("force promotion by the scoped tedi is rejected when authorship is unrecorded (pre-authorship fallback)", async () => {
-		const { db, insertSkill } = fixture();
+		const { db, insertSkill } = await fixture();
 		// insertSkill scopes every row to 'tedi-1'; proposed_by_tedi_id stays null.
-		insertSkill({ id: "skill-1", lifecycleState: "draft" });
+		await insertSkill({ id: "skill-1", lifecycleState: "draft" });
 		await expect(
 			updateSkillEntry(
 				db,
@@ -446,42 +398,46 @@ describe("skill creation and lifecycle updates", () => {
 	});
 
 	it("archives the manifest and timer together and keeps restore paused", async () => {
-		const { db, sqlite, insertSkill, skillRow } = fixture();
-		insertSkill({ id: "skill-1", lifecycleState: "active" });
+		const { db, engine, insertSkill, skillRow } = await fixture();
+		await insertSkill({ id: "skill-1", lifecycleState: "active" });
 		const content =
 			'---\nname: nightly\ncapabilities:\n  schedule:\n    cron: "0 8 * * *"\n---\n# Keep this body\n';
-		sqlite
-			.prepare("UPDATE skill_entries SET content = ? WHERE id = 'skill-1'")
-			.run(content);
-		sqlite.exec(
-			"INSERT INTO skill_schedules VALUES ('timer', 'skill-1', 'org-1', 1, null)",
+		await engine.query(
+			"UPDATE skill_entries SET content = $1 WHERE id = 'skill-1'",
+			[content],
+		);
+		await engine.exec(
+			"INSERT INTO skill_schedules (id, skill_id, organization_id, tedi_id, cron, params, next_fire_at) VALUES ('timer', 'skill-1', 'org-1', 'tedi-1', '0 8 * * *', '{}', '2026-07-16')",
 		);
 		await updateSkillEntry(db, "skill-1", {
 			lifecycleState: "archived",
 			revision: 2,
 		});
-		expect(skillRow("skill-1")).toMatchObject({
+		expect(await skillRow("skill-1")).toMatchObject({
 			lifecycleState: "archived",
 			revision: 2,
 		});
-		expect(skillRow("skill-1").content).toContain("enabled: false");
-		expect(skillRow("skill-1").content).toContain("---\n# Keep this body\n");
-		expect(sqlite.prepare("SELECT enabled FROM skill_schedules").get()).toEqual(
-			{ enabled: 0 },
+		expect((await skillRow("skill-1")).content).toContain("enabled: false");
+		expect((await skillRow("skill-1")).content).toContain(
+			"---\n# Keep this body\n",
 		);
+		expect(
+			(await engine.query("SELECT enabled FROM skill_schedules")).rows[0],
+		).toEqual({ enabled: false });
 		await updateSkillEntry(db, "skill-1", { lifecycleState: "draft" });
-		expect(skillRow("skill-1").content).toContain("enabled: false");
-		expect(sqlite.prepare("SELECT enabled FROM skill_schedules").get()).toEqual(
-			{ enabled: 0 },
-		);
+		expect((await skillRow("skill-1")).content).toContain("enabled: false");
+		expect(
+			(await engine.query("SELECT enabled FROM skill_schedules")).rows[0],
+		).toEqual({ enabled: false });
 	});
 
 	it("rolls back the archive revision when pausing its timer fails", async () => {
-		const { db, sqlite, insertSkill, skillRow } = fixture();
-		insertSkill({ id: "skill-1", lifecycleState: "active" });
-		sqlite.exec(`
-			INSERT INTO skill_schedules VALUES ('timer', 'skill-1', 'org-1', 1, null);
-			CREATE TRIGGER refuse_pause BEFORE UPDATE ON skill_schedules BEGIN SELECT RAISE(ABORT, 'pause failed'); END;
+		const { db, engine, insertSkill, skillRow } = await fixture();
+		await insertSkill({ id: "skill-1", lifecycleState: "active" });
+		await engine.exec(`
+			INSERT INTO skill_schedules (id, skill_id, organization_id, tedi_id, cron, params, next_fire_at) VALUES ('timer', 'skill-1', 'org-1', 'tedi-1', '0 8 * * *', '{}', '2026-07-16');
+			CREATE FUNCTION refuse_pause() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'pause failed'; END $$;
+			CREATE TRIGGER refuse_pause BEFORE UPDATE ON skill_schedules FOR EACH ROW EXECUTE FUNCTION refuse_pause();
 		`);
 		await expect(
 			updateSkillEntry(db, "skill-1", {
@@ -489,39 +445,36 @@ describe("skill creation and lifecycle updates", () => {
 				revision: 2,
 			}),
 		).rejects.toThrow();
-		expect(skillRow("skill-1")).toMatchObject({
+		expect(await skillRow("skill-1")).toMatchObject({
 			lifecycleState: "active",
 			revision: 1,
 		});
 	});
 
 	it("reports a concurrent revision change when archiving an active skill", async () => {
-		const setup = fixture({
-			onPrepare: (query) => {
-				if (query.startsWith('update "skill_entries"'))
-					setup.sqlite.exec(
-						"UPDATE skill_entries SET revision = 2 WHERE id = 'skill-1'",
-					);
-			},
-		});
-		setup.insertSkill({ id: "skill-1", lifecycleState: "active" });
+		const setup = await fixture((query) =>
+			/^update "skill_entries"/i.test(query)
+				? "UPDATE skill_entries SET revision = 2 WHERE id = 'skill-1'"
+				: undefined,
+		);
+		await setup.insertSkill({ id: "skill-1", lifecycleState: "active" });
 		await expect(
 			updateSkillEntry(setup.db, "skill-1", { lifecycleState: "archived" }),
 		).rejects.toMatchObject({
 			message: expect.stringMatching(/concurrent/i),
 			details: { from: "active", to: "archived", rule: "concurrent_change" },
 		});
-		expect(setup.skillRow("skill-1")).toMatchObject({
+		expect(await setup.skillRow("skill-1")).toMatchObject({
 			lifecycleState: "active",
 			revision: 2,
 		});
 	});
 
 	it("does not archive or pause a skill outside the requested organization", async () => {
-		const { db, sqlite, insertSkill, skillRow } = fixture();
-		insertSkill({ id: "skill-1", lifecycleState: "active" });
-		sqlite.exec(
-			"INSERT INTO skill_schedules VALUES ('timer', 'skill-1', 'org-1', 1, null)",
+		const { db, engine, insertSkill, skillRow } = await fixture();
+		await insertSkill({ id: "skill-1", lifecycleState: "active" });
+		await engine.exec(
+			"INSERT INTO skill_schedules (id, skill_id, organization_id, tedi_id, cron, params, next_fire_at) VALUES ('timer', 'skill-1', 'org-1', 'tedi-1', '0 8 * * *', '{}', '2026-07-16')",
 		);
 		await updateSkillEntry(
 			db,
@@ -529,18 +482,18 @@ describe("skill creation and lifecycle updates", () => {
 			{ lifecycleState: "archived" },
 			{ organizationId: "other-org" },
 		);
-		expect(skillRow("skill-1").lifecycleState).toBe("active");
-		expect(sqlite.prepare("SELECT enabled FROM skill_schedules").get()).toEqual(
-			{ enabled: 1 },
-		);
+		expect((await skillRow("skill-1")).lifecycleState).toBe("active");
+		expect(
+			(await engine.query("SELECT enabled FROM skill_schedules")).rows[0],
+		).toEqual({ enabled: true });
 	});
 
 	it.each([
 		["active", "proven"],
 		["proven", "crystallized"],
 	] as const)("rejects tedi force from %s to %s", async (from, to) => {
-		const { db, insertSkill } = fixture();
-		insertSkill({
+		const { db, insertSkill } = await fixture();
+		await insertSkill({
 			id: "skill-1",
 			lifecycleState: from,
 			proposedByTediId: "tedi-author",
@@ -551,36 +504,36 @@ describe("skill creation and lifecycle updates", () => {
 	});
 
 	it("allows demotion and permits forced archival without promotion authority", async () => {
-		const { db, insertSkill, skillRow } = fixture();
-		insertSkill({ id: "skill-1", lifecycleState: "proven" });
+		const { db, insertSkill, skillRow } = await fixture();
+		await insertSkill({ id: "skill-1", lifecycleState: "proven" });
 		await updateSkillEntry(db, "skill-1", { lifecycleState: "active" });
-		expect(skillRow("skill-1").lifecycleState).toBe("active");
+		expect((await skillRow("skill-1")).lifecycleState).toBe("active");
 		await updateSkillEntry(
 			db,
 			"skill-1",
 			{ lifecycleState: "archived" },
 			{ force: true },
 		);
-		expect(skillRow("skill-1").lifecycleState).toBe("archived");
+		expect((await skillRow("skill-1")).lifecycleState).toBe("archived");
 	});
 
 	it("operator force to crystallized is unaffected by the tedi ceiling", async () => {
-		const { db, insertSkill, skillRow } = fixture();
-		insertSkill({ id: "skill-1", lifecycleState: "proven" });
+		const { db, insertSkill, skillRow } = await fixture();
+		await insertSkill({ id: "skill-1", lifecycleState: "proven" });
 		await updateSkillEntry(
 			db,
 			"skill-1",
 			{ lifecycleState: "crystallized" },
 			operatorForce,
 		);
-		expect(skillRow("skill-1").lifecycleState).toBe("crystallized");
-		expect(skillRow("skill-1").paceLayer).toBe("record");
+		expect((await skillRow("skill-1")).lifecycleState).toBe("crystallized");
+		expect((await skillRow("skill-1")).paceLayer).toBe("record");
 	});
 
 	it("tedi force on an AUTHORLESS entry fails closed (no proposer≠approver proof)", async () => {
-		const { db, insertSkill } = fixture();
+		const { db, insertSkill } = await fixture();
 		// Both authoring identities null: org-scoped row, no recorded proposer.
-		insertSkill({
+		await insertSkill({
 			id: "skill-1",
 			lifecycleState: "draft",
 			tediId: null,
@@ -599,8 +552,8 @@ describe("skill creation and lifecycle updates", () => {
 	});
 
 	it("blocks direct transitions to crystallized — muscle crystallization owns that write", async () => {
-		const { db, insertSkill } = fixture();
-		insertSkill({ id: "skill-1", lifecycleState: "proven" });
+		const { db, insertSkill } = await fixture();
+		await insertSkill({ id: "skill-1", lifecycleState: "proven" });
 		await expect(
 			updateSkillEntry(db, "skill-1", { lifecycleState: "crystallized" }),
 		).rejects.toMatchObject({ details: { rule: "crystallize_via_muscle" } });
@@ -609,8 +562,8 @@ describe("skill creation and lifecycle updates", () => {
 	it.each(["stale", "archived"] as const)(
 		"gates executable revival from %s on verified success",
 		async (lifecycleState) => {
-			const { db, insertSkill } = fixture();
-			insertSkill({ id: "skill-1", lifecycleState });
+			const { db, insertSkill } = await fixture();
+			await insertSkill({ id: "skill-1", lifecycleState });
 			await expect(
 				updateSkillEntry(db, "skill-1", { lifecycleState: "active" }),
 			).rejects.toMatchObject({ details: { rule: "active_requires_success" } });
@@ -630,31 +583,31 @@ it("clamps tedi workshop promotions without demoting or blocking archival", () =
 
 describe("pace-layer auto-classification (WS6)", () => {
 	it("blocks a manual paceLayer override without the force-authority path", async () => {
-		const { db, insertSkill, skillRow } = fixture();
-		insertSkill({ id: "skill-1", lifecycleState: "active" });
+		const { db, insertSkill, skillRow } = await fixture();
+		await insertSkill({ id: "skill-1", lifecycleState: "active" });
 		await expect(
 			updateSkillEntry(db, "skill-1", { paceLayer: "record" }),
 		).rejects.toBeInstanceOf(SkillPaceLayerOverrideError);
-		expect(skillRow("skill-1").paceLayer).toBe("innovation");
+		expect((await skillRow("skill-1")).paceLayer).toBe("innovation");
 		await updateSkillEntry(
 			db,
 			"skill-1",
 			{ paceLayer: "record" },
 			{ force: true },
 		);
-		expect(skillRow("skill-1").paceLayer).toBe("record");
+		expect((await skillRow("skill-1")).paceLayer).toBe("record");
 	});
 
 	it("an explicit forced override wins over auto-derivation in the same write", async () => {
-		const { db, insertSkill, skillRow } = fixture();
-		insertSkill({ id: "skill-1", lifecycleState: "draft" });
+		const { db, insertSkill, skillRow } = await fixture();
+		await insertSkill({ id: "skill-1", lifecycleState: "draft" });
 		await updateSkillEntry(
 			db,
 			"skill-1",
 			{ lifecycleState: "active", paceLayer: "record" },
 			operatorForce,
 		);
-		expect(skillRow("skill-1")).toMatchObject({
+		expect(await skillRow("skill-1")).toMatchObject({
 			lifecycleState: "active",
 			paceLayer: "record",
 		});
@@ -663,27 +616,31 @@ describe("pace-layer auto-classification (WS6)", () => {
 
 describe("sweepExpiredDraftSkills", () => {
 	it("previews and archives only unused expired drafts in the selected organization", async () => {
-		const { db, insertSkill, insertEvent, skillRow } = fixture();
-		insertSkill({ id: "expired", lifecycleState: "draft" });
-		insertSkill({
+		const { db, insertSkill, insertEvent, skillRow } = await fixture();
+		await insertSkill({ id: "expired", lifecycleState: "draft" });
+		await insertSkill({
 			id: "fresh",
 			lifecycleState: "draft",
 			updatedAt: "2026-07-10T00:00:00.000Z",
 		});
-		insertSkill({ id: "used", lifecycleState: "draft" });
-		insertEvent({ skillId: "used", outcome: "failure" });
-		insertSkill({ id: "counted", lifecycleState: "draft", successCount: 2 });
-		insertSkill({
+		await insertSkill({ id: "used", lifecycleState: "draft" });
+		await insertEvent({ skillId: "used", outcome: "failure" });
+		await insertSkill({
+			id: "counted",
+			lifecycleState: "draft",
+			successCount: 2,
+		});
+		await insertSkill({
 			id: "improvement",
 			lifecycleState: "draft",
 			tags: ["workflow-improvement"],
 		});
-		insertSkill({
+		await insertSkill({
 			id: "active",
 			lifecycleState: "active",
 			tags: ["flow-ephemeral"],
 		});
-		insertSkill({
+		await insertSkill({
 			id: "foreign",
 			lifecycleState: "draft",
 			organizationId: "org-2",
@@ -699,23 +656,23 @@ describe("sweepExpiredDraftSkills", () => {
 			dryRun: true,
 		});
 		expect(preview.entries.map((entry) => entry.id)).toEqual(["expired"]);
-		expect(skillRow("expired").lifecycleState).toBe("draft");
+		expect((await skillRow("expired")).lifecycleState).toBe("draft");
 
 		const result = await sweepExpiredDraftSkills(db, options);
 		expect(result.entries.map((entry) => entry.id)).toEqual(["expired"]);
-		expect(skillRow("expired")).toMatchObject({
+		expect(await skillRow("expired")).toMatchObject({
 			lifecycleState: "archived",
 			paceLayer: "innovation",
 			revision: 2,
 		});
 		for (const id of ["fresh", "used", "counted", "foreign", "improvement"]) {
-			expect(skillRow(id).lifecycleState).toBe("draft");
+			expect((await skillRow(id)).lifecycleState).toBe("draft");
 		}
-		expect(skillRow("active").lifecycleState).toBe("active");
+		expect((await skillRow("active")).lifecycleState).toBe("active");
 	});
 
 	it("reviews only unused drafts and rechecks that the reviewed IDs are still safe to archive", async () => {
-		const { db, sqlite, insertSkill, insertEvent, skillRow } = fixture();
+		const { db, engine, insertSkill, insertEvent, skillRow } = await fixture();
 		for (const id of [
 			"archive-me",
 			"started-after-preview",
@@ -723,16 +680,16 @@ describe("sweepExpiredDraftSkills", () => {
 			"already-used",
 			"scheduled",
 		]) {
-			insertSkill({
+			await insertSkill({
 				id,
 				lifecycleState: "draft",
 				tags: ["flow-ephemeral"],
 				updatedAt: "2026-06-01T00:00:00.000Z",
 			});
 		}
-		insertEvent({ skillId: "already-used", outcome: "success" });
-		sqlite.exec(`INSERT INTO skill_schedules (id, skill_id, organization_id, enabled)
-			VALUES ('timer', 'scheduled', 'org-1', 1)`);
+		await insertEvent({ skillId: "already-used", outcome: "success" });
+		await engine.exec(`INSERT INTO skill_schedules (id, skill_id, organization_id, tedi_id, cron, params, next_fire_at)
+			VALUES ('timer', 'scheduled', 'org-1', 'tedi-1', '0 8 * * *', '{}', '2026-07-16')`);
 		const options = {
 			organizationId: "org-1",
 			now: new Date("2026-07-16T00:00:00.000Z"),
@@ -746,9 +703,9 @@ describe("sweepExpiredDraftSkills", () => {
 			"not-reviewed",
 			"started-after-preview",
 		]);
-		expect(skillRow("archive-me").lifecycleState).toBe("draft");
-		sqlite.exec(`INSERT INTO skill_runs (id, organization_id, skill_id, status)
-			VALUES ('new-run', 'org-1', 'started-after-preview', 'queued')`);
+		expect((await skillRow("archive-me")).lifecycleState).toBe("draft");
+		await engine.exec(`INSERT INTO skill_runs (id, organization_id, skill_id, status, tedi_id, workflow_instance_id, runtime_environment)
+			VALUES ('new-run', 'org-1', 'started-after-preview', 'queued', 'tedi-1', 'new-workflow', 'production')`);
 		const archived = await sweepExpiredDraftSkills(db, {
 			...options,
 			review: {
@@ -757,13 +714,14 @@ describe("sweepExpiredDraftSkills", () => {
 			},
 		});
 		expect(archived.entries.map((row) => row.id)).toEqual(["archive-me"]);
-		const entries = sqlite
-			.prepare(
-				"SELECT id, archived_from FROM skill_entries WHERE lifecycle_state = 'archived'",
-			)
-			.all();
+		const { rows: entries } = await engine.query<{
+			id: string;
+			archived_from: unknown;
+		}>(
+			"SELECT id, archived_from FROM skill_entries WHERE lifecycle_state = 'archived'",
+		);
 		expect(entries.map((entry) => entry.id)).toEqual(["archive-me"]);
-		expect(JSON.parse(entries[0]!.archived_from as string)).toEqual({
+		expect(entries[0]!.archived_from).toEqual({
 			lifecycleState: "draft",
 			revision: 2,
 			content: "# Skill",
@@ -771,10 +729,10 @@ describe("sweepExpiredDraftSkills", () => {
 		});
 	});
 
-	it("keeps a full reviewed archive batch within D1's bind limit", async () => {
-		const { db, insertSkill } = fixture();
+	it("archives a full reviewed batch and rejects oversized input", async () => {
+		const { db, insertSkill } = await fixture();
 		const ids = Array.from({ length: 50 }, (_, index) => `draft-${index}`);
-		for (const id of ids) insertSkill({ id, lifecycleState: "draft" });
+		for (const id of ids) await insertSkill({ id, lifecycleState: "draft" });
 		const options = {
 			organizationId: "org-1",
 			now: new Date("2026-07-16T00:00:00.000Z"),
@@ -795,29 +753,35 @@ describe("sweepExpiredDraftSkills", () => {
 
 describe("pace-layer eval and TTL policy", () => {
 	it("honors the layer's certification policy for operator force", async () => {
-		const { db, sqlite, insertSkill, insertCertification, skillRow } =
-			fixture();
+		const { db, engine, insertSkill, insertCertification, skillRow } =
+			await fixture();
 		const promote = (id: string) =>
 			updateSkillEntry(db, id, { lifecycleState: "active" }, operatorForce);
-		insertSkill({ id: "eval-optional", lifecycleState: "draft" });
+		await insertSkill({ id: "eval-optional", lifecycleState: "draft" });
 		await promote("eval-optional");
-		expect(skillRow("eval-optional").lifecycleState).toBe("active");
+		expect((await skillRow("eval-optional")).lifecycleState).toBe("active");
 
-		insertSkill({ id: "candidate", lifecycleState: "draft", tediId: null });
-		insertCertification("candidate", 2);
+		await insertSkill({
+			id: "candidate",
+			lifecycleState: "draft",
+			tediId: null,
+		});
+		await insertCertification("candidate", 2);
 		await expect(promote("candidate")).rejects.toMatchObject({
 			details: { rule: "pace_layer_requires_eval" },
 		});
-		sqlite.exec("UPDATE skill_runs SET skill_revision = 1");
+		await engine.exec("UPDATE skill_runs SET skill_revision = 1");
 		await promote("candidate");
-		expect(skillRow("candidate").lifecycleState).toBe("active");
+		expect((await skillRow("candidate")).lifecycleState).toBe("active");
 	});
 
 	it("requires certification for manual layer moves and baseline promotion within a layer", async () => {
-		const { db, sqlite, insertSkill } = fixture();
-		insertSkill({ id: "candidate", lifecycleState: "active" });
-		sqlite.exec("UPDATE skill_entries SET pace_layer = 'differentiation'");
-		sqlite.exec(
+		const { db, engine, insertSkill } = await fixture();
+		await insertSkill({ id: "candidate", lifecycleState: "active" });
+		await engine.exec(
+			"UPDATE skill_entries SET pace_layer = 'differentiation'",
+		);
+		await engine.exec(
 			`UPDATE policy_packs SET definition = '{"paceLayerPolicy":{"differentiation":{"evalRequired":true},"record":{"evalRequired":true}}}'`,
 		);
 		await expect(
@@ -826,8 +790,8 @@ describe("pace-layer eval and TTL policy", () => {
 		await expect(
 			updateSkillEntry(db, "candidate", { tediId: null, revision: 2 }),
 		).rejects.toMatchObject({ details: { rule: "pace_layer_requires_eval" } });
-		sqlite.exec(
-			`INSERT INTO skill_runs VALUES ('eval', 'org-1', 'candidate', 1, 'completed', '{"certification":{"status":"passed"}}')`,
+		await engine.exec(
+			`INSERT INTO skill_runs (id, organization_id, skill_id, skill_revision, status, result, tedi_id, workflow_instance_id, runtime_environment) VALUES ('eval', 'org-1', 'candidate', 1, 'completed', '{"certification":{"status":"passed"}}', 'tedi-1', 'eval-workflow', 'production')`,
 		);
 		await updateSkillEntry(
 			db,
@@ -839,10 +803,14 @@ describe("pace-layer eval and TTL policy", () => {
 	});
 
 	it("returns an unchanged archived skill to its earlier state without a new certification", async () => {
-		const { db, sqlite, insertSkill, skillRow } = fixture();
-		insertSkill({ id: "rules", lifecycleState: "active", files: null });
-		insertSkill({ id: "old-draft", lifecycleState: "draft", files: null });
-		sqlite.exec(
+		const { db, engine, insertSkill, skillRow } = await fixture();
+		await insertSkill({ id: "rules", lifecycleState: "active", files: null });
+		await insertSkill({
+			id: "old-draft",
+			lifecycleState: "draft",
+			files: null,
+		});
+		await engine.exec(
 			`UPDATE policy_packs SET definition = '{"paceLayerPolicy":{"differentiation":{"evalRequired":true}}}'`,
 		);
 		for (const id of ["rules", "old-draft"])
@@ -859,25 +827,28 @@ describe("pace-layer eval and TTL policy", () => {
 			}),
 		).rejects.toMatchObject({ details: { rule: "pace_layer_requires_eval" } });
 		await updateSkillEntry(db, "rules", { lifecycleState: "active" });
-		expect(skillRow("rules").lifecycleState).toBe("active");
+		expect((await skillRow("rules")).lifecycleState).toBe("active");
 	});
 
 	it.each(["failed", "foreign", "failed-artifact"])(
 		"rejects %s certification evidence",
 		async (kind) => {
-			const { db, sqlite, insertSkill } = fixture();
-			insertSkill({ id: "candidate", lifecycleState: "draft", tediId: null });
-			sqlite
-				.prepare(
-					"INSERT INTO skill_runs VALUES ('eval', ?, 'candidate', 1, ?, ?)",
-				)
-				.run(
+			const { db, engine, insertSkill } = await fixture();
+			await insertSkill({
+				id: "candidate",
+				lifecycleState: "draft",
+				tediId: null,
+			});
+			await engine.query(
+				"INSERT INTO skill_runs (id, organization_id, skill_id, skill_revision, status, result, tedi_id, workflow_instance_id, runtime_environment) VALUES ('eval', $1, 'candidate', 1, $2, $3, 'tedi-1', 'eval-workflow', 'production')",
+				[
 					kind === "foreign" ? "org-other" : "org-1",
 					kind === "failed" ? "failed" : "completed",
 					'{"certification":{"status":"passed"}}',
-				);
+				],
+			);
 			if (kind === "failed-artifact")
-				sqlite.exec(
+				await engine.exec(
 					"INSERT INTO skill_run_artifacts (id, run_id, path, outcome) VALUES ('artifact', 'eval', 'calls/run/0.json', 'failure')",
 				);
 			await expect(
@@ -895,51 +866,63 @@ describe("pace-layer eval and TTL policy", () => {
 
 	// Paths and outcomes as the skill runtime writes them: one row per step
 	// attempt and per tool call, each mirrored under `timeline/`.
-	function certificationRun(
-		sqlite: DatabaseSync,
+	async function certificationRun(
+		engine: Awaited<ReturnType<typeof createMigratedPostgres>>["engine"],
 		artifacts: [path: string, outcome: string, attempt: number][],
 	) {
-		sqlite.exec(
-			`INSERT INTO skill_runs VALUES ('eval', 'org-1', 'candidate', 1, 'completed', '{"mode":"check","certification":{"passed":true,"checks":7,"passedChecks":7},"writes":0}')`,
+		await engine.exec(
+			`INSERT INTO skill_runs (id, organization_id, skill_id, skill_revision, status, result, tedi_id, workflow_instance_id, runtime_environment) VALUES ('eval', 'org-1', 'candidate', 1, 'completed', '{"mode":"check","certification":{"passed":true,"checks":7,"passedChecks":7},"writes":0}', 'tedi-1', 'eval-workflow', 'production')`,
 		);
-		const insert = sqlite.prepare(
-			"INSERT INTO skill_run_artifacts (id, run_id, path, outcome, attempt) VALUES (?, 'eval', ?, ?, ?)",
-		);
+		const insert =
+			"INSERT INTO skill_run_artifacts (id, run_id, path, outcome, attempt) VALUES ($1, 'eval', $2, $3, $4)";
 		for (const [path, outcome, attempt] of artifacts) {
-			insert.run(`a:${path}`, path, outcome, attempt);
-			insert.run(`t:${path}`, `timeline/${path}`, outcome, attempt);
+			await engine.query(insert, [`a:${path}`, path, outcome, attempt]);
+			await engine.query(insert, [
+				`t:${path}`,
+				`timeline/${path}`,
+				outcome,
+				attempt,
+			]);
 		}
 	}
-	const activate = (db: ReturnType<typeof fixture>["db"]) =>
+	const activate = (db: Awaited<ReturnType<typeof fixture>>["db"]) =>
 		updateSkillEntry(db, "candidate", {
 			lifecycleState: "active",
 			revision: 2,
 		});
 
 	it("activates a draft whose certification run retried a failed tool call and then passed", async () => {
-		const { db, sqlite, insertSkill, insertEvent, skillRow } = fixture();
-		insertSkill({ id: "candidate", lifecycleState: "draft", tediId: null });
-		insertEvent({ skillId: "candidate", outcome: "success" });
+		const { db, engine, insertSkill, insertEvent, skillRow } = await fixture();
+		await insertSkill({
+			id: "candidate",
+			lifecycleState: "draft",
+			tediId: null,
+		});
+		await insertEvent({ skillId: "candidate", outcome: "success" });
 		const step = "epochs/1/steps/read-inbox/1/attempts";
-		certificationRun(sqlite, [
+		await certificationRun(engine, [
 			[`${step}/1.json`, "failure", 1],
 			[`${step}/1/calls/run/1.json`, "failure", 1],
 			[`${step}/2.json`, "success", 2],
 			[`${step}/2/calls/run/1.json`, "success", 2],
 		]);
 		await activate(db);
-		expect(skillRow("candidate").lifecycleState).toBe("active");
+		expect((await skillRow("candidate")).lifecycleState).toBe("active");
 	});
 
 	it.each([
 		["the step never recovered", "failure"],
 		["the workflow carried on past it", "success"],
 	])("still refuses a failed tool call when %s", async (_case, stepOutcome) => {
-		const { db, sqlite, insertSkill, insertEvent } = fixture();
-		insertSkill({ id: "candidate", lifecycleState: "draft", tediId: null });
-		insertEvent({ skillId: "candidate", outcome: "success" });
+		const { db, engine, insertSkill, insertEvent } = await fixture();
+		await insertSkill({
+			id: "candidate",
+			lifecycleState: "draft",
+			tediId: null,
+		});
+		await insertEvent({ skillId: "candidate", outcome: "success" });
 		const step = "epochs/1/steps/read-inbox/1/attempts";
-		certificationRun(sqlite, [
+		await certificationRun(engine, [
 			[`${step}/1.json`, stepOutcome, 1],
 			[`${step}/1/calls/run/1.json`, "failure", 1],
 			// A different step succeeding on a later attempt recovers nothing here.
@@ -956,22 +939,22 @@ describe("pace-layer eval and TTL policy", () => {
 	});
 
 	it("uses per-layer TTL before the global fallback for ordinary and ephemeral drafts", async () => {
-		const { db, sqlite, insertSkill, skillRow } = fixture();
-		sqlite.exec(
+		const { db, engine, insertSkill, skillRow } = await fixture();
+		await engine.exec(
 			`UPDATE policy_packs SET definition = '{"paceLayerPolicy":{"innovation":{"draftTtlDays":3},"record":{"draftTtlDays":30}}}'`,
 		);
 		for (const id of ["short", "long", "fallback"])
-			insertSkill({
+			await insertSkill({
 				id,
 				lifecycleState: "draft",
 				updatedAt: "2026-07-15T00:00:00.000Z",
 			});
-		insertSkill({ id: "fallback-old", lifecycleState: "draft" });
+		await insertSkill({ id: "fallback-old", lifecycleState: "draft" });
 		for (const [id, lastUsedAt] of [
 			["ephemeral", "2026-07-15T00:00:00.000Z"],
 			["recently-used", "2026-07-19T00:00:00.000Z"],
 		] as const) {
-			insertSkill({
+			await insertSkill({
 				id,
 				lifecycleState: "draft",
 				tags: ["flow-ephemeral"],
@@ -979,7 +962,7 @@ describe("pace-layer eval and TTL policy", () => {
 				lastUsedAt,
 			});
 		}
-		sqlite.exec(
+		await engine.exec(
 			"UPDATE skill_entries SET pace_layer = 'record' WHERE id = 'long'; UPDATE skill_entries SET pace_layer = 'differentiation' WHERE id IN ('fallback', 'fallback-old')",
 		);
 		const result = await sweepExpiredDraftSkills(db, {
@@ -992,25 +975,24 @@ describe("pace-layer eval and TTL policy", () => {
 			"short",
 		]);
 		for (const id of ["long", "fallback", "recently-used"]) {
-			expect(skillRow(id).lifecycleState).toBe("draft");
+			expect((await skillRow(id)).lifecycleState).toBe("draft");
 		}
 	});
 });
 
 describe("eval promotion write predicate", () => {
 	it("rechecks certification at the final update", async () => {
-		const setup = fixture({
-			onPrepare: (query) => {
-				if (query.startsWith('update "skill_entries"'))
-					setup.sqlite.exec("UPDATE skill_runs SET status = 'failed'");
-			},
-		});
-		setup.insertSkill({
+		const setup = await fixture((query) =>
+			/^update "skill_entries"/i.test(query)
+				? "UPDATE skill_runs SET status = 'failed'"
+				: undefined,
+		);
+		await setup.insertSkill({
 			id: "candidate",
 			lifecycleState: "draft",
 			tediId: null,
 		});
-		setup.insertCertification("candidate");
+		await setup.insertCertification("candidate");
 		await expect(
 			updateSkillEntry(
 				setup.db,
@@ -1019,19 +1001,16 @@ describe("eval promotion write predicate", () => {
 				operatorForce,
 			),
 		).rejects.toMatchObject({ details: { rule: "pace_layer_requires_eval" } });
-		expect(setup.skillRow("candidate").lifecycleState).toBe("draft");
+		expect((await setup.skillRow("candidate")).lifecycleState).toBe("draft");
 	});
 
 	it("reports a concurrent timestamp change even when promotion has an eval gate", async () => {
-		const setup = fixture({
-			onPrepare: (query) => {
-				if (query.startsWith('update "skill_entries"'))
-					setup.sqlite.exec(
-						"UPDATE skill_entries SET updated_at = '2026-07-02T00:00:00.000Z'",
-					);
-			},
-		});
-		setup.insertSkill({
+		const setup = await fixture((query) =>
+			/^update "skill_entries"/i.test(query)
+				? "UPDATE skill_entries SET updated_at = '2026-07-02T00:00:00.000Z'"
+				: undefined,
+		);
+		await setup.insertSkill({
 			id: "candidate",
 			lifecycleState: "draft",
 			files: null,
@@ -1041,13 +1020,17 @@ describe("eval promotion write predicate", () => {
 		).rejects.toMatchObject({
 			details: { from: "draft", to: "active", rule: "concurrent_change" },
 		});
-		expect(setup.skillRow("candidate").lifecycleState).toBe("draft");
+		expect((await setup.skillRow("candidate")).lifecycleState).toBe("draft");
 	});
 
 	it("does not reuse certification when changing content in the promotion write", async () => {
-		const { db, insertSkill, insertCertification } = fixture();
-		insertSkill({ id: "candidate", lifecycleState: "draft", tediId: null });
-		insertCertification("candidate");
+		const { db, insertSkill, insertCertification } = await fixture();
+		await insertSkill({
+			id: "candidate",
+			lifecycleState: "draft",
+			tediId: null,
+		});
+		await insertCertification("candidate");
 		await expect(
 			updateSkillEntry(
 				db,
@@ -1060,10 +1043,10 @@ describe("eval promotion write predicate", () => {
 });
 
 describe("layer TTL sweep batching", () => {
-	it("archives more than one chunk within D1's parameter cap", async () => {
-		const { db, insertSkill } = fixture();
+	it("archives more than one chunk of drafts", async () => {
+		const { db, insertSkill } = await fixture();
 		for (let index = 0; index < 120; index += 1)
-			insertSkill({ id: `draft-${index}`, lifecycleState: "draft" });
+			await insertSkill({ id: `draft-${index}`, lifecycleState: "draft" });
 		const result = await sweepExpiredDraftSkills(db, {
 			now: new Date("2026-07-20T00:00:00.000Z"),
 		});
@@ -1071,25 +1054,24 @@ describe("layer TTL sweep batching", () => {
 	});
 
 	it("preserves a draft used after selection", async () => {
-		const setup = fixture({
-			onPrepare: (query) => {
-				if (query.startsWith('update "skill_entries"'))
-					setup.sqlite.exec("UPDATE skill_entries SET success_count = 1");
-			},
-		});
-		setup.insertSkill({ id: "candidate", lifecycleState: "draft" });
+		const setup = await fixture((query) =>
+			/^update "skill_entries"/i.test(query)
+				? "UPDATE skill_entries SET success_count = 1"
+				: undefined,
+		);
+		await setup.insertSkill({ id: "candidate", lifecycleState: "draft" });
 		const result = await sweepExpiredDraftSkills(setup.db, {
 			now: new Date("2026-07-20T00:00:00.000Z"),
 		});
 		expect(result.entries).toEqual([]);
-		expect(setup.skillRow("candidate").lifecycleState).toBe("draft");
+		expect((await setup.skillRow("candidate")).lifecycleState).toBe("draft");
 	});
 });
 
 it("requires eval when promoting an existing baseline without a lifecycle change", async () => {
-	const { db, sqlite, insertSkill, insertCertification } = fixture();
-	insertSkill({ id: "baseline", lifecycleState: "active", tediId: null });
-	sqlite.exec(
+	const { db, engine, insertSkill, insertCertification } = await fixture();
+	await insertSkill({ id: "baseline", lifecycleState: "active", tediId: null });
+	await engine.exec(
 		"UPDATE skill_entries SET pace_layer = 'differentiation', visibility = 'org'",
 	);
 	const promote = () =>
@@ -1102,13 +1084,13 @@ it("requires eval when promoting an existing baseline without a lifecycle change
 	await expect(promote()).rejects.toMatchObject({
 		details: { rule: "pace_layer_requires_eval" },
 	});
-	insertCertification("baseline");
+	await insertCertification("baseline");
 	await promote();
 	expect(
-		sqlite
-			.prepare(
+		(
+			await engine.query<{ revision_reasoning: string }>(
 				"SELECT revision_reasoning FROM skill_entries WHERE id = 'baseline'",
 			)
-			.get()?.revision_reasoning,
+		).rows[0]?.revision_reasoning,
 	).toBe("Promote current baseline");
 });

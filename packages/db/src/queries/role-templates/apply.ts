@@ -21,6 +21,7 @@
  */
 
 import { DEFAULT_STANDING_OBJECTIVE_GATE_CONFIG } from "@tedix/api-contract/contracts/tedi-objectives";
+import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 import {
 	buildMissionObjectiveTitle,
 	scoreMissionTextOverlap,
@@ -179,10 +180,10 @@ export async function applyRoleTemplate(
 				(existing.approach ?? undefined) !== objective.approach ||
 				(existing.successCriteria ?? undefined) !== objective.successCriteria ||
 				existing.riskLevel !== (objective.riskLevel ?? "medium") ||
-				JSON.stringify(existing.gateConfig ?? {}) !==
-					JSON.stringify(gateConfig) ||
-				JSON.stringify(existing.budgetConfig ?? {}) !==
-					JSON.stringify(budgetConfig);
+				stableStringify(existing.gateConfig ?? {}) !==
+					stableStringify(gateConfig) ||
+				stableStringify(existing.budgetConfig ?? {}) !==
+					stableStringify(budgetConfig);
 			if (!changed) {
 				objectivesSkipped.push(title);
 				continue;

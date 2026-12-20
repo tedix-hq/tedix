@@ -1,18 +1,11 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../client";
-import { apps } from "../schema/apps";
-import { appCatalog } from "../schema/catalog";
-import { organizations } from "../schema/organizations";
-import { appTools } from "../schema/tools";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { listSkillCoverageToolsForApp } from "./cognitive/skill-tool-metadata";
 
-function fixture(): { db: DbClient; sqlite: DatabaseSync } {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(schemaDdl(organizations, appCatalog, apps, appTools));
-	sqlite.exec(`
+async function fixture() {
+	const fixture = await createMigratedPostgres();
+	onTestFinished(fixture.close);
+	await fixture.engine.exec(`
 		INSERT INTO organizations (id, name, slug) VALUES
 			('org-1', 'One', 'one'),
 			('org-2', 'Two', 'two');
@@ -24,18 +17,18 @@ function fixture(): { db: DbClient; sqlite: DatabaseSync } {
 			annotations, meta, enabled, tool_type_id
 		) VALUES
 			('tool-1', 'app-1', 'read_one', 'Read One', '{"type":"object"}',
-			 '{"type":"object"}', '{"readOnlyHint":true}', '{"coverage":"include"}', 1, 'rpc'),
+			 '{"type":"object"}', '{"readOnlyHint":true}', '{"coverage":"include"}', true, 'rpc'),
 			('tool-2', 'app-1', 'write_one', 'Write One', '{"type":"object"}',
-			 NULL, NULL, NULL, 0, 'rpc'),
+			 NULL, NULL, NULL, false, 'rpc'),
 			('tool-private', 'app-2', 'private_two', 'Private Two', '{"type":"object"}',
-			 NULL, NULL, NULL, 1, 'rpc');
+			 NULL, NULL, NULL, true, 'rpc');
 	`);
-	return { db: createDbClient(createD1Facade(sqlite)), sqlite };
+	return fixture;
 }
 
 describe("cognitive query boundary", () => {
-	it("loads only the requested app's skill-coverage tool projection through D1", async () => {
-		const { db } = fixture();
+	it("loads only the requested app's skill-coverage tool projection on Postgres", async () => {
+		const { db } = await fixture();
 
 		const tools = await listSkillCoverageToolsForApp(db, "app-1");
 

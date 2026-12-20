@@ -1,12 +1,5 @@
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../../query-client";
-import { skillEntries } from "../../schema/cognitive";
-import { memoryDomains, memoryFacts } from "../../schema/memory-facts";
-import { memoryEdges } from "../../schema/memory-edges";
-import { tediRationaleRecords } from "../../schema/rationale-records";
-import { createD1Facade } from "../../test/d1-facade";
-import { schemaDdl } from "../../test/schema-ddl";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	listPortableTediEdgesPage,
 	listPortableTediDomainsPage,
@@ -17,78 +10,44 @@ import {
 
 describe("portable tedi snapshot reads", () => {
 	it("paginates exact tedi ownership and keeps graph edges closed", async () => {
-		const sqlite = new DatabaseSync(":memory:");
+		const { db, engine, close } = await createMigratedPostgres();
 		try {
-			sqlite.exec("PRAGMA foreign_keys=OFF");
-			sqlite.exec(
-				schemaDdl(
-					memoryDomains,
-					memoryFacts,
-					memoryEdges,
-					skillEntries,
-					tediRationaleRecords,
+			await engine.exec(`
+				INSERT INTO organizations (id, name, slug)
+				VALUES ('org-a', 'Example', 'example'), ('org-b', 'Other', 'other');
+				INSERT INTO tedis (id, organization_id, name, slug)
+				VALUES ('tedi-a', 'org-a', 'A', 'a'), ('tedi-b', 'org-a', 'B', 'b');
+				INSERT INTO memory_domains (id, organization_id, name, parent_id)
+				VALUES ('parent-domain', 'org-a', 'Engineering', NULL),
+				       ('fact-domain', 'org-a', 'Facts', 'parent-domain'),
+				       ('skill-domain', 'org-a', 'Skills', NULL),
+				       ('other-domain', 'org-a', 'Unrelated', NULL),
+				       ('foreign-domain', 'org-b', 'Foreign', NULL);
+				INSERT INTO memory_facts (id, organization_id, tedi_id, domain_id, content, fact_type)
+				VALUES ('a', 'org-a', 'tedi-a', 'fact-domain', 'Fact a', 'fact'),
+				       ('b', 'org-a', 'tedi-a', NULL, 'Fact b', 'fact'),
+				       ('c', 'org-a', 'tedi-b', NULL, 'Fact c', 'fact'),
+				       ('d', 'org-a', NULL, NULL, 'Fact d', 'fact'),
+				       ('e', 'org-b', 'tedi-a', NULL, 'Fact e', 'fact');
+				INSERT INTO memory_edges (id, source_fact_id, target_fact_id, relation_type)
+				VALUES ('owned', 'a', 'b', 'related_to'),
+				       ('other-tedi', 'a', 'c', 'related_to'),
+				       ('org-wide', 'a', 'd', 'related_to');
+				INSERT INTO skill_entries (id, organization_id, tedi_id, domain_id, title, content)
+				VALUES ('skill-a', 'org-a', 'tedi-a', 'skill-domain', 'A', 'Procedure A'),
+				       ('skill-shared', 'org-a', NULL, 'other-domain', 'Shared', 'Procedure shared');
+				INSERT INTO tedi_rationale_records (id, tedi_id, org_id, action, rationale, created_at)
+				VALUES ('reason-a', 'tedi-a', 'org-a', 'decide', 'Because', '2026-09-28');
+			`);
+
+			await expect(
+				engine.exec(
+					`INSERT INTO memory_edges (id, source_fact_id, target_fact_id, relation_type)
+				 VALUES ('other-org', 'a', 'e', 'related_to')`,
 				),
+			).rejects.toThrow(
+				"memory edge endpoints must belong to the same organization",
 			);
-			const insertDomain = sqlite.prepare(
-				"INSERT INTO memory_domains(id,organization_id,name) VALUES (?,?,?)",
-			);
-			insertDomain.run("fact-domain", "org-a", "Facts");
-			insertDomain.run("parent-domain", "org-a", "Engineering");
-			sqlite
-				.prepare("UPDATE memory_domains SET parent_id=? WHERE id=?")
-				.run("parent-domain", "fact-domain");
-			insertDomain.run("skill-domain", "org-a", "Skills");
-			insertDomain.run("other-domain", "org-a", "Unrelated");
-			insertDomain.run("foreign-domain", "org-b", "Foreign");
-			const insertFact = sqlite.prepare(
-				"INSERT INTO memory_facts(id,organization_id,tedi_id,domain_id,content,fact_type) VALUES (?,?,?,?,?,?)",
-			);
-			for (const [id, org, tedi] of [
-				["a", "org-a", "tedi-a"],
-				["b", "org-a", "tedi-a"],
-				["c", "org-a", "tedi-b"],
-				["d", "org-a", null],
-				["e", "org-b", "tedi-a"],
-			] as const) {
-				insertFact.run(
-					id,
-					org,
-					tedi,
-					id === "a" ? "fact-domain" : null,
-					`Fact ${id}`,
-					"fact",
-				);
-			}
-			const insertEdge = sqlite.prepare(
-				"INSERT INTO memory_edges(id,source_fact_id,target_fact_id,relation_type) VALUES (?,?,?,?)",
-			);
-			insertEdge.run("owned", "a", "b", "related_to");
-			insertEdge.run("other-tedi", "a", "c", "related_to");
-			insertEdge.run("org-wide", "a", "d", "related_to");
-			insertEdge.run("other-org", "a", "e", "related_to");
-			sqlite
-				.prepare(
-					"INSERT INTO skill_entries(id,organization_id,tedi_id,domain_id,title,content) VALUES (?,?,?,?,?,?)",
-				)
-				.run("skill-a", "org-a", "tedi-a", "skill-domain", "A", "Procedure A");
-			sqlite
-				.prepare(
-					"INSERT INTO skill_entries(id,organization_id,tedi_id,domain_id,title,content) VALUES (?,?,?,?,?,?)",
-				)
-				.run(
-					"skill-shared",
-					"org-a",
-					null,
-					"other-domain",
-					"Shared",
-					"Procedure shared",
-				);
-			sqlite
-				.prepare(
-					"INSERT INTO tedi_rationale_records(id,tedi_id,org_id,action,rationale,created_at) VALUES (?,?,?,?,?,?)",
-				)
-				.run("reason-a", "tedi-a", "org-a", "decide", "Because", "2026-09-28");
-			const db = createDbQueryClient(createD1Facade(sqlite));
 
 			const first = await listPortableTediFactsPage(db, "org-a", "tedi-a", {
 				limit: 1,
@@ -122,7 +81,7 @@ describe("portable tedi snapshot reads", () => {
 				),
 			).toEqual(["reason-a"]);
 		} finally {
-			sqlite.close();
+			await close();
 		}
 	});
 });

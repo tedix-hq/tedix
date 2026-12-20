@@ -1,7 +1,5 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
-import { createD1Facade } from "../test/d1-facade";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { listSkillRetrievalUtility } from "./skill-retrieval-utility";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
@@ -13,24 +11,19 @@ const INJECTION = "66666666-6666-4666-8666-666666666666";
 const FROM = "2026-09-24T00:00:00.000Z";
 const TO = "2026-09-24T01:00:00.000Z";
 
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(`
-		CREATE TABLE tedi_runtime_events (
-			id TEXT PRIMARY KEY, organization_id TEXT, tedi_id TEXT,
-			conversation_id TEXT, run_id TEXT, kind TEXT, payload TEXT,
-			created_at TEXT
-		);
-		CREATE TABLE skill_runs (
-			id TEXT PRIMARY KEY, organization_id TEXT, tedi_id TEXT,
-			skill_id TEXT, origin_tedi_run_id TEXT
-		);
-		CREATE TABLE skill_usage_events (
-			id TEXT PRIMARY KEY, organization_id TEXT, tedi_id TEXT,
-			skill_id TEXT, run_id TEXT, source TEXT, outcome TEXT
-		);
+async function fixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations (id, name, slug)
+		VALUES ('${ORG}', 'Example', 'example'), ('another-org', 'Other', 'other');
+		INSERT INTO tedis (id, organization_id, name, slug)
+		VALUES ('${TEDI}', '${ORG}', 'Agent', 'agent'),
+		       ('another-tedi', '${ORG}', 'Second', 'second'),
+		       ('third-tedi', 'another-org', 'Third', 'third');
+		INSERT INTO skill_entries (id, organization_id, title, content)
+		VALUES ('${SKILL}', '${ORG}', 'Skill', '');
 	`);
-	const db = createDbClient(createD1Facade(sqlite));
 	const insertEvent = (
 		id: string,
 		runId: string,
@@ -39,30 +32,39 @@ function fixture() {
 		tediId = TEDI,
 		orgId = ORG,
 	) =>
-		sqlite
-			.prepare(`INSERT INTO tedi_runtime_events
-			(id, organization_id, tedi_id, conversation_id, run_id, kind, payload, created_at)
-			VALUES (?, ?, ?, 'conversation-1', ?, ?, ?, '2026-09-24T00:30:00.000Z')`)
-			.run(id, orgId, tediId, runId, kind, JSON.stringify(payload));
-	insertEvent(INJECTION, TURN, "context.injected", {
+		engine.query(
+			`
+			INSERT INTO tedi_runtime_events
+			 (id, organization_id, tedi_id, conversation_id, run_id, kind, payload, created_at, runtime_backend)
+			VALUES ($1, $2, $3, 'conversation-1', $4, $5, $6, '2026-09-24T00:30:00.000Z', 'cloudflare-agents')
+		`,
+			[id, orgId, tediId, runId, kind, payload],
+		);
+	await insertEvent(INJECTION, TURN, "context.injected", {
 		source: "skill-retrieval",
 		phase: "pre-turn-injection",
 		skills: [{ skillId: SKILL }],
 	});
-	return { sqlite, db, insertEvent };
+	return { engine, db, insertEvent };
 }
 
 describe("skill retrieval utility", () => {
 	it("selects one skill across agents before applying the limit and keeps evidence agent- and tenant-scoped", async () => {
-		const { sqlite, db, insertEvent } = fixture();
+		const { engine, db, insertEvent } = await fixture();
 		const otherTedi = "another-tedi";
 		const retrieval = {
 			source: "skill-retrieval",
 			phase: "pre-turn-injection",
 			skills: [{ skillId: SKILL }],
 		};
-		insertEvent("other-agent", TURN, "context.injected", retrieval, otherTedi);
-		insertEvent(
+		await insertEvent(
+			"other-agent",
+			TURN,
+			"context.injected",
+			retrieval,
+			otherTedi,
+		);
+		await insertEvent(
 			"foreign-tenant",
 			TURN,
 			"context.injected",
@@ -70,14 +72,14 @@ describe("skill retrieval utility", () => {
 			"third-tedi",
 			"another-org",
 		);
-		insertEvent("unrelated-skill", TURN, "context.injected", {
+		await insertEvent("unrelated-skill", TURN, "context.injected", {
 			...retrieval,
 			skills: [
 				"malformed choice",
 				{ skillId: "77777777-7777-4777-8777-777777777777" },
 			],
 		});
-		insertEvent(
+		await insertEvent(
 			"completion",
 			TURN,
 			"tool.completed",
@@ -87,12 +89,14 @@ describe("skill retrieval utility", () => {
 			},
 			otherTedi,
 		);
-		sqlite
-			.prepare("INSERT INTO skill_runs VALUES (?, ?, ?, ?, ?)")
-			.run(RUN, ORG, otherTedi, SKILL, TURN);
-		sqlite
-			.prepare("INSERT INTO skill_usage_events VALUES (?, ?, ?, ?, ?, ?, ?)")
-			.run("usage", ORG, otherTedi, SKILL, RUN, "workflow_run", "failure");
+		await engine.query(
+			`INSERT INTO skill_runs (id, organization_id, tedi_id, skill_id, origin_tedi_run_id, workflow_instance_id, runtime_environment) VALUES ($1, $2, $3, $4, $5, $1, 'production')`,
+			[RUN, ORG, otherTedi, SKILL, TURN],
+		);
+		await engine.query(
+			`INSERT INTO skill_usage_events (id, organization_id, tedi_id, skill_id, run_id, source, outcome) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+			["usage", ORG, otherTedi, SKILL, RUN, "workflow_run", "failure"],
+		);
 
 		const result = await listSkillRetrievalUtility(db, {
 			organizationId: ORG,
@@ -119,8 +123,8 @@ describe("skill retrieval utility", () => {
 	});
 
 	it("requires same-turn completion, canonical origin, skill, and terminal usage", async () => {
-		const { sqlite, db, insertEvent } = fixture();
-		insertEvent(
+		const { engine, db, insertEvent } = await fixture();
+		await insertEvent(
 			"77777777-7777-4777-8777-777777777777",
 			TURN,
 			"tool.completed",
@@ -129,12 +133,13 @@ describe("skill retrieval utility", () => {
 				resultIdentity: { skillWorkflowRuns: [RUN] },
 			},
 		);
-		sqlite
-			.prepare(`INSERT INTO skill_runs VALUES (?, ?, ?, ?, ?)`)
-			.run(RUN, ORG, TEDI, SKILL, TURN);
-		sqlite
-			.prepare(`INSERT INTO skill_usage_events VALUES (?, ?, ?, ?, ?, ?, ?)`)
-			.run(
+		await engine.query(
+			`INSERT INTO skill_runs (id, organization_id, tedi_id, skill_id, origin_tedi_run_id, workflow_instance_id, runtime_environment) VALUES ($1, $2, $3, $4, $5, $1, 'production')`,
+			[RUN, ORG, TEDI, SKILL, TURN],
+		);
+		await engine.query(
+			`INSERT INTO skill_usage_events (id, organization_id, tedi_id, skill_id, run_id, source, outcome) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+			[
 				"88888888-8888-4888-8888-888888888888",
 				ORG,
 				TEDI,
@@ -142,7 +147,8 @@ describe("skill retrieval utility", () => {
 				RUN,
 				"workflow_run",
 				"success",
-			);
+			],
+		);
 		const result = await listSkillRetrievalUtility(db, {
 			organizationId: ORG,
 			tediId: TEDI,
@@ -154,8 +160,8 @@ describe("skill retrieval utility", () => {
 	});
 
 	it("keeps injection unknown when a completed workflow belongs to another turn", async () => {
-		const { sqlite, db, insertEvent } = fixture();
-		insertEvent(
+		const { engine, db, insertEvent } = await fixture();
+		await insertEvent(
 			"77777777-7777-4777-8777-777777777777",
 			TURN,
 			"tool.completed",
@@ -164,12 +170,13 @@ describe("skill retrieval utility", () => {
 				resultIdentity: { skillWorkflowRuns: [RUN] },
 			},
 		);
-		sqlite
-			.prepare(`INSERT INTO skill_runs VALUES (?, ?, ?, ?, ?)`)
-			.run(RUN, ORG, TEDI, SKILL, "99999999-9999-4999-8999-999999999999");
-		sqlite
-			.prepare(`INSERT INTO skill_usage_events VALUES (?, ?, ?, ?, ?, ?, ?)`)
-			.run(
+		await engine.query(
+			`INSERT INTO skill_runs (id, organization_id, tedi_id, skill_id, origin_tedi_run_id, workflow_instance_id, runtime_environment) VALUES ($1, $2, $3, $4, $5, $1, 'production')`,
+			[RUN, ORG, TEDI, SKILL, "99999999-9999-4999-8999-999999999999"],
+		);
+		await engine.query(
+			`INSERT INTO skill_usage_events (id, organization_id, tedi_id, skill_id, run_id, source, outcome) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+			[
 				"88888888-8888-4888-8888-888888888888",
 				ORG,
 				TEDI,
@@ -177,7 +184,8 @@ describe("skill retrieval utility", () => {
 				RUN,
 				"workflow_run",
 				"success",
-			);
+			],
+		);
 		const result = await listSkillRetrievalUtility(db, {
 			organizationId: ORG,
 			tediId: TEDI,

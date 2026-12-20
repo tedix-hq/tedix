@@ -1,16 +1,10 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it, vi } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../client";
-import {
-	policyPacks,
-	runtimeProfiles,
-	workspaceTemplateSets,
-} from "../schema/control-plane";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import type { DbClient } from "../client";
+import { coreTable } from "../core-store/client";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { organizationMembers } from "../schema/organization-members";
 import { organizations } from "../schema/organizations";
 import { tedis } from "../schema/tedis";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
 import {
 	listCallableTedisBySlugs,
 	listTediRuntimeMetaBySlugs,
@@ -44,23 +38,13 @@ describe("listTediRuntimeMetaBySlugs", () => {
 
 describe("listCallableTedisBySlugs", () => {
 	it("returns organization tedis to the organization and a personal tedi only to its owner", async () => {
-		const sqlite = new DatabaseSync(":memory:");
-		sqlite.exec(
-			schemaDdl(
-				organizations,
-				organizationMembers,
-				runtimeProfiles,
-				policyPacks,
-				workspaceTemplateSets,
-				tedis,
-			),
-		);
-		const db = createDbClient(createD1Facade(sqlite));
-		await db.insert(organizations).values([
+		const { db, close } = await createMigratedPostgres();
+		onTestFinished(close);
+		await db.insert(coreTable(db, organizations)).values([
 			{ id: "org-1", name: "One", slug: "one" },
 			{ id: "org-2", name: "Two", slug: "two" },
 		]);
-		await db.insert(organizationMembers).values([
+		await db.insert(coreTable(db, organizationMembers)).values([
 			{
 				id: "m-owner",
 				organizationId: "org-1",
@@ -105,7 +89,6 @@ describe("listCallableTedisBySlugs", () => {
 			runtimeState: "active" as const,
 			...values,
 		});
-		// One row per insert: D1 binds at most 100 values per statement.
 		for (const row of [
 			tedi("shared"),
 			tedi("mine", { scope: "personal", ownerUserId: "user-owner" }),
@@ -129,7 +112,7 @@ describe("listCallableTedisBySlugs", () => {
 				ownerUserId: "user-owner",
 			}),
 		])
-			await db.insert(tedis).values(row);
+			await db.insert(coreTable(db, tedis)).values(row);
 		const slugs = [
 			"shared",
 			"mine",

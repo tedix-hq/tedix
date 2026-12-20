@@ -1,43 +1,24 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
-import {
-	policyPacks,
-	runtimeProfiles,
-	workspaceTemplateSets,
-} from "../schema/control-plane";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { coreTable } from "../core-store/client";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { tediRoleAssignments } from "../schema/earned-delegation-roles";
 import { organizationMembers } from "../schema/organization-members";
 import { organizations } from "../schema/organizations";
-import { roleTemplates } from "../schema/role-templates";
 import { tedis } from "../schema/tedis";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
 import { createTedi, updateTedi } from "./tedis";
 import { getTediById } from "./tedi-reads";
 import { listTediRoster } from "./tedi-roster";
 
 describe("listTediRoster", () => {
 	it("searches and pages beyond 50 live tedis with tenant and retirement boundaries", async () => {
-		const sqlite = new DatabaseSync(":memory:");
-		sqlite.exec(
-			schemaDdl(
-				organizations,
-				runtimeProfiles,
-				policyPacks,
-				workspaceTemplateSets,
-				roleTemplates,
-				tedis,
-				tediRoleAssignments,
-			),
-		);
-		const db = createDbClient(createD1Facade(sqlite));
-		await db.insert(organizations).values([
+		const { db, close } = await createMigratedPostgres();
+		onTestFinished(close);
+		await db.insert(coreTable(db, organizations)).values([
 			{ id: "org-1", name: "One", slug: "one" },
 			{ id: "org-2", name: "Two", slug: "two" },
 		]);
 		for (let index = 0; index < 55; index += 1) {
-			await db.insert(tedis).values({
+			await db.insert(coreTable(db, tedis)).values({
 				id: `tedi-${index}`,
 				organizationId: "org-1",
 				name: `Worker ${index}`,
@@ -48,7 +29,7 @@ describe("listTediRoster", () => {
 				lastSeenAt: index === 7 ? "2026-09-03T00:00:00.000Z" : null,
 			});
 		}
-		await db.insert(tedis).values([
+		await db.insert(coreTable(db, tedis)).values([
 			{
 				id: "retired-finance",
 				organizationId: "org-1",
@@ -63,7 +44,7 @@ describe("listTediRoster", () => {
 				slug: "other-finance",
 			},
 		]);
-		await db.insert(tediRoleAssignments).values({
+		await db.insert(coreTable(db, tediRoleAssignments)).values({
 			id: "finance-role",
 			organizationId: "org-1",
 			tediId: "tedi-54",
@@ -132,30 +113,17 @@ describe("listTediRoster", () => {
 			order: "desc",
 		});
 		expect(lastByName.data.at(-1)?.id).toBe("tedi-54");
-		sqlite.close();
 	});
 });
 
 it("stores the member's canonical owner on create and update", async () => {
-	const sqlite = new DatabaseSync(":memory:");
+	const { db, close } = await createMigratedPostgres();
 	try {
-		sqlite.exec(
-			schemaDdl(
-				organizations,
-				organizationMembers,
-				runtimeProfiles,
-				policyPacks,
-				workspaceTemplateSets,
-				roleTemplates,
-				tedis,
-			),
-		);
-		const db = createDbClient(createD1Facade(sqlite));
-		await db.insert(organizations).values([
+		await db.insert(coreTable(db, organizations)).values([
 			{ id: "org-1", name: "One", slug: "one" },
 			{ id: "org-2", name: "Two", slug: "two" },
 		]);
-		await db.insert(organizationMembers).values([
+		await db.insert(coreTable(db, organizationMembers)).values([
 			{
 				id: "m-one",
 				organizationId: "org-1",
@@ -213,6 +181,6 @@ it("stores the member's canonical owner on create and update", async () => {
 		).rejects.toThrow("canonical organization member");
 		expect((await getTediById(db, "owned"))?.ownerUserId).toBe("user-one");
 	} finally {
-		sqlite.close();
+		await close();
 	}
 });

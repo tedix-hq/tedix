@@ -1,22 +1,23 @@
-import { expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
-import { createD1Facade } from "../test/d1-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
+import { expect, it, onTestFinished } from "vite-plus/test";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { listRowDependents, rowDependentsBlocking } from "./row-dependents";
 
 it("returns an ordered preview of each tedi dependent list and keeps omitted rows blocking", async () => {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	const db = createDbClient(createD1Facade(sqlite));
-	sqlite.exec(`
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
 		INSERT INTO organizations (id, name, slug) VALUES ('org', 'Orchard', 'orchard');
 		INSERT INTO tedis (id, organization_id, name, slug, display_name)
 		VALUES ('tedi', 'org', 'guide', 'guide', 'Guide');
+		INSERT INTO apps (id, organization_id, name, slug) VALUES ('app', 'org', 'App', 'app');
+		INSERT INTO api_keys (id, organization_id, name, key_hash, key_preview)
+		VALUES ('key', 'org', 'Test key', 'test-hash', 'preview');
 	`);
 	const ids = Array.from({ length: 12 }, (_, index) =>
 		String(index + 1).padStart(2, "0"),
 	);
 	for (const id of ids.toReversed()) {
-		sqlite.exec(`
+		await engine.exec(`
 			INSERT INTO os_workspaces (id, organization_id, name, default_tedi_id, created_by_kind, created_by_id)
 			VALUES ('${id}', 'org', 'Workspace ${id}', 'tedi', 'user', 'owner');
 			INSERT INTO projects (id, org_id, key, name, lead_tedi_id, created_at)
