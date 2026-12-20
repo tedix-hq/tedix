@@ -3,7 +3,7 @@ import { unpinnedModelVersion } from "./external-agent-model-version";
 import {
 	type ExternalAgentSessionTuple,
 	resolveExplicitAgentSession,
-} from "./external-agent-session-exchange";
+} from "./external-agent-session-state";
 import { nearestHostHarness } from "./host-ancestry";
 
 export function resolveSessionTuple(input: {
