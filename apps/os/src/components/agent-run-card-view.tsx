@@ -5,6 +5,7 @@ import {
 	type ReactNode,
 	useId,
 	useMemo,
+	useRef,
 	useState,
 } from "react";
 import { Button, buttonVariants } from "@/components/kumo/button";
@@ -19,54 +20,37 @@ import { attemptCommits } from "@/components/work-attempt-commits";
 import {
 	type WorkRunAttempt,
 	WorkRunEntryRow,
+	WorkRunResult,
 	workRunEntries,
 	workRunStatus,
 	WorkRunStopConfirm,
 } from "@/components/work-item-run";
 import type { AgentRunRef } from "@/lib/agent-run-result";
 import { useOsFormattingPreferences } from "@/lib/format";
-import { errorMessage } from "@/lib/orpc-error";
-import { formatDurationBetween } from "@/lib/time";
+import { errorMessage, isAuthorizationError } from "@/lib/orpc-error";
+import { absoluteTime, formatDurationBetween } from "@/lib/time";
 import { useNow } from "@/lib/use-now";
 import { cn } from "@/lib/utils";
+import { STEP_LABEL } from "@/lib/work-step-label";
 import { OS_COPY } from "@/shared/os-copy";
 
 /** Steps shown before "Show all": the newest ones. */
 const COMPACT_STEPS = 8;
-/** A runner usually picks a run up within a minute or two. */
-const PICK_UP_MS = 5 * 60_000;
-/** A runner reports every two minutes; two missed reports mean it stopped. */
-const SILENT_MS = 4 * 60_000;
+const PROGRESS_STEPS = new Set([
+	"message",
+	"command",
+	"tool",
+	"file_change",
+	"question",
+	"error",
+]);
 
-function forHowLong(ms: number): string {
-	const minutes = Math.max(1, Math.floor(ms / 60_000));
-	if (minutes < 120) return `${minutes} minute${minutes === 1 ? "" : "s"}`;
-	const hours = Math.floor(minutes / 60);
-	return hours < 48 ? `${hours} hours` : `${Math.floor(hours / 24)} days`;
-}
-
-/** No runner has taken the run: how long it has waited, once that is long. */
-function notPickedUp(requestedAt: string | undefined, now: number): string {
-	const waited = requestedAt ? now - Date.parse(requestedAt) : Number.NaN;
-	return waited > PICK_UP_MS
-		? `No runner has picked this up for ${forHowLong(waited)}`
-		: "Waiting for an agent to pick it up";
-}
-
-/** A run with no outcome whose runner has not reported for too long. */
-function stoppedResponding(
-	attempt: WorkRunAttempt | undefined,
-	lastStepAt: number | undefined,
-	now: number,
-): string | null {
-	const heard = Math.max(
-		Date.parse(attempt?.heartbeatAt ?? attempt?.startedAt ?? "") || 0,
-		lastStepAt ?? 0,
-	);
-	if (!attempt || attempt.outcome || !heard || now - heard <= SILENT_MS)
-		return null;
-	return `The runner stopped responding ${forHowLong(now - heard)} ago`;
-}
+type RunMessage = {
+	body: string;
+	attemptId: string;
+	interrupt: boolean;
+	clientRequestId: string;
+};
 
 /** Model, time taken, tokens and estimated cost of a finished run. */
 function finishedRunFacts(attempt: WorkRunAttempt | undefined): string | null {
@@ -94,14 +78,15 @@ function executorLabel(executor: string): string | null {
 }
 
 /**
- * A run a tedi started for an agent, in the chat: what it is for, who runs
- * it, where it stands and its newest steps. Ordinary follow-ups go through
- * the tedi. The person can interrupt, stop or answer directly on the card.
+ * Shows a linked task's run in the chat and scopes each control to its Attempt.
  */
 export function AgentRunCardView({
 	agentRun,
 	run,
 	failed = false,
+	readDenied = false,
+	stale = false,
+	targetChanged = false,
 	attempt,
 	viewerId,
 	ownMessageIds,
@@ -119,16 +104,15 @@ export function AgentRunCardView({
 	run?: ListWorkAttemptStepsResult;
 	/** The run could not be read. */
 	failed?: boolean;
+	readDenied?: boolean;
+	stale?: boolean;
+	targetChanged?: boolean;
 	attempt?: WorkRunAttempt;
 	viewerId?: string;
 	ownMessageIds?: ReadonlySet<string>;
 	answering?: boolean;
-	onInterrupt?: (input: {
-		body: string;
-		attemptId: string;
-		interrupt: true;
-	}) => Promise<unknown>;
-	onStop?: () => Promise<unknown>;
+	onInterrupt?: (input: RunMessage) => Promise<unknown>;
+	onStop?: (attemptId: string) => Promise<unknown>;
 	stopping?: boolean;
 	stopError?: unknown;
 	permissionHold?: string;
@@ -137,19 +121,33 @@ export function AgentRunCardView({
 }) {
 	useOsFormattingPreferences();
 	const [showAll, setShowAll] = useState(false);
-	const [confirmStop, setConfirmStop] = useState(false);
-	const [interruptAttemptId, setInterruptAttemptId] = useState<string>();
-	const [interruptDraft, setInterruptDraft] = useState("");
-	const [interruptError, setInterruptError] = useState<string>();
-	const interruptFieldId = useId();
-	const live = run?.live ?? false;
-	const waiting = Boolean(run && !run.live && run.steps.length === 0);
-	// A run nobody picked up is not live, yet its wait keeps growing: check
-	// it once a minute so an open tab says so without a reload.
-	const now = useNow(live || (waiting && !attempt), live ? 1_000 : 60_000);
+	const [stopTarget, setStopTarget] = useState<string>();
+	const [sentStop, setSentStop] = useState<string>();
+	const [stopPending, setStopPending] = useState(false);
+	const [compose, setCompose] = useState<{
+		attemptId: string;
+		interrupt: boolean;
+	}>();
+	const [draft, setDraft] = useState("");
+	const [sendError, setSendError] = useState<string>();
+	const [sending, setSending] = useState(false);
+	const [sent, setSent] = useState<RunMessage>();
+	const lastRequest = useRef<RunMessage | undefined>(undefined);
+	const writeInFlight = useRef(false);
+	const followUpTrigger = useRef<HTMLButtonElement>(null);
+	const interruptTrigger = useRef<HTMLButtonElement>(null);
+	const fieldId = useId();
+	const attemptId = run?.attemptId;
+	const live = Boolean(run?.live && !attempt?.outcome);
+	const waiting = run?.attemptId === null;
 	const steps = run?.steps;
 	const messages = run?.messages;
 	const launch = steps?.findLast((step) => step.kind === "started");
+	const progress = steps?.findLast(
+		(step) => PROGRESS_STEPS.has(step.kind) && step.text.trim(),
+	);
+	const hasExecution = Boolean(launch || progress);
+	const now = useNow(live && hasExecution, 1_000);
 	const entries = useMemo(
 		() =>
 			workRunEntries({
@@ -177,18 +175,41 @@ export function AgentRunCardView({
 		: waiting || (run && !run.live && !run.attemptId)
 			? "Waiting for a computer"
 			: agentName;
-	const status = failed
-		? "The run could not be loaded. Open the task to see it."
-		: !run
-			? "Loading the run…"
-			: waiting && !attempt
-				? permissionHold
-					? "Waiting for your permission. Open the task to review and answer the request."
-					: notPickedUp(agentRun.requestedAt, now)
-				: (stoppedResponding(attempt, run.steps.at(-1)?.at, now) ??
-					workRunStatus(run, attempt, undefined, new Date(now)));
+	const needsPerson =
+		attempt?.outcome === "waiting_on_user" ||
+		attempt?.runtimeState === "waiting";
+	const question =
+		steps?.at(-1)?.kind === "question" ? steps.at(-1)?.text : undefined;
+	const waitReason =
+		(needsPerson ? question : permissionHold)?.trim() || "Reason unknown.";
+	let status = "Loading the run…";
+	if (readDenied) status = "You don’t have permission to view this run.";
+	else if (failed)
+		status = "The run could not be loaded. Open the task to see it.";
+	else if (run) {
+		if (waiting)
+			status = permissionHold
+				? "Waiting for permission"
+				: "Queued for a runner";
+		else if (needsPerson) status = "Waiting on a person";
+		else if (attempt?.runtimeState === "paused") status = "Paused";
+		else if (live && !hasExecution) status = "Preparing to run";
+		else if (!live && !attempt?.outcome && steps?.at(-1)?.kind !== "finished")
+			status = "Run is inactive";
+		else
+			status = workRunStatus(
+				{ ...run, live },
+				attempt,
+				undefined,
+				new Date(now),
+			);
+		if (targetChanged) status += " · The selected run has changed";
+		else if (stale) status += " · Latest status unavailable";
+	}
 	const stopRequested = Boolean(
-		messages?.some((message) => message.kind === "stop"),
+		attemptId &&
+		(sentStop === attemptId ||
+			messages?.some((message) => message.kind === "stop")),
 	);
 	const hidden = showAll ? 0 : Math.max(0, entries.length - COMPACT_STEPS);
 	const visible = hidden ? entries.slice(hidden) : entries;
@@ -198,9 +219,35 @@ export function AgentRunCardView({
 		? { shas: [], repository: null }
 		: attemptCommits(attempt);
 	const facts = live ? null : finishedRunFacts(attempt);
-	const canInterrupt = live && !stopRequested && run?.attemptId;
-	const composingInterrupt =
-		canInterrupt && canInterrupt === interruptAttemptId;
+	const activeAttempt =
+		!stale && live && !stopRequested && attemptId ? attemptId : undefined;
+	const capabilities = run?.capabilities;
+	const canFollowUp = onInterrupt && capabilities?.followUp !== false;
+	const canInterrupt = onInterrupt && capabilities?.interrupt !== false;
+	const canStop = Boolean(onStop && capabilities?.stop !== false);
+	if (stopTarget && (stopTarget !== activeAttempt || !canStop)) {
+		setStopTarget(undefined);
+	}
+	const composing =
+		compose &&
+		activeAttempt === compose.attemptId &&
+		(compose.interrupt ? canInterrupt : canFollowUp)
+			? compose
+			: undefined;
+	const sendBusy = sending || answering;
+	const busy = sendBusy || stopPending || stopping;
+	const currentReceipt =
+		sent?.attemptId === attemptId
+			? messages?.find((message) => message.id === sent?.clientRequestId)
+			: undefined;
+	const focusTrigger = (interrupt: boolean) => {
+		(interrupt ? interruptTrigger : followUpTrigger).current?.focus();
+	};
+	const startMessage = (target: string, interrupt: boolean) => {
+		setCompose({ attemptId: target, interrupt });
+		setDraft("");
+		setSendError(undefined);
+	};
 
 	return (
 		<li
@@ -212,7 +259,7 @@ export function AgentRunCardView({
 				aria-label={`Agent run: ${title}`}
 				className="max-w-[860px] flex-1"
 				icon={
-					live ? (
+					live && hasExecution && !needsPerson ? (
 						<Loader aria-label="Run in progress" size={15} />
 					) : failed || outcome === "failed" ? (
 						<Warning size={15} className="text-kumo-warning" />
@@ -245,10 +292,32 @@ export function AgentRunCardView({
 				}
 			>
 				{children}
-				{waiting && !attempt && permissionHold ? (
-					<Text as="p" className="whitespace-pre-wrap [overflow-wrap:anywhere]">
-						{permissionHold}
+				{run &&
+				(waiting ||
+					needsPerson ||
+					attempt?.runtimeState === "paused" ||
+					(live && !hasExecution) ||
+					(!live &&
+						!attempt?.outcome &&
+						steps?.at(-1)?.kind !== "finished")) ? (
+					<Text
+						as="p"
+						role="caption"
+						className="m-0 whitespace-pre-wrap [overflow-wrap:anywhere]"
+					>
+						{waitReason}
 					</Text>
+				) : null}
+				{progress ? (
+					<div className="min-w-0 type-tedix-caption">
+						<Text as="p" role="caption" tone="secondary" className="m-0">
+							Latest progress · {STEP_LABEL[progress.kind]} ·{" "}
+							<time dateTime={new Date(progress.at).toISOString()}>
+								{absoluteTime(new Date(progress.at).toISOString())}
+							</time>
+						</Text>
+						<WorkRunResult text={progress.text} />
+					</div>
 				) : null}
 				{hidden ? (
 					<div>
@@ -322,88 +391,155 @@ export function AgentRunCardView({
 						Open task
 						<CaretRight size={11} aria-hidden />
 					</LinkComponent>
-					{canInterrupt && onInterrupt && !composingInterrupt ? (
+					{activeAttempt && canFollowUp ? (
 						<Button
+							ref={followUpTrigger}
 							type="button"
 							variant="outline"
 							size="sm"
-							aria-controls={interruptFieldId}
-							className="ml-auto"
+							aria-expanded={Boolean(composing && !composing.interrupt)}
+							aria-controls={composing ? fieldId : undefined}
 							onClick={() => {
-								setInterruptAttemptId(canInterrupt);
-								setInterruptDraft("");
-								setInterruptError(undefined);
+								if (!busy && !(composing && !composing.interrupt))
+									startMessage(activeAttempt, false);
+							}}
+						>
+							Follow up
+						</Button>
+					) : null}
+					{activeAttempt && canInterrupt ? (
+						<Button
+							ref={interruptTrigger}
+							type="button"
+							variant="outline"
+							size="sm"
+							aria-expanded={Boolean(composing && composing.interrupt)}
+							aria-controls={composing ? fieldId : undefined}
+							onClick={() => {
+								if (!busy && !(composing && composing.interrupt))
+									startMessage(activeAttempt, true);
 							}}
 						>
 							Interrupt
 						</Button>
 					) : null}
-					{live ? (
+					{(activeAttempt && canStop) || (live && stopRequested) ? (
 						<Button
 							type="button"
 							variant="outline"
 							size="sm"
-							className={
-								canInterrupt && onInterrupt && !composingInterrupt
-									? undefined
-									: "ml-auto"
-							}
-							disabled={stopRequested}
-							onClick={() => setConfirmStop(true)}
+							aria-disabled={busy || stopRequested}
+							onClick={() => {
+								if (!busy && activeAttempt) setStopTarget(activeAttempt);
+							}}
 						>
 							{stopRequested ? "Stop requested" : "Stop run"}
 						</Button>
 					) : null}
 				</div>
-				{composingInterrupt && onInterrupt ? (
+				<div
+					role="status"
+					className="type-tedix-caption text-kumo-subtle empty:hidden"
+				>
+					{sendBusy
+						? "Sending…"
+						: sent && sent.attemptId === attemptId && !readDenied
+							? currentReceipt?.appliedAt
+								? "Message applied"
+								: currentReceipt?.deliveredAt
+									? "Delivered to the runner"
+									: live
+										? "Message sent · waiting for the runner"
+										: "Message sent · application unconfirmed"
+							: null}
+				</div>
+				{composing && onInterrupt ? (
 					<form
 						className="grid gap-2"
 						onSubmit={(event) => {
 							event.preventDefault();
-							const body = interruptDraft.trim();
-							if (!body || answering) return;
-							setInterruptError(undefined);
-							void onInterrupt({
-								body,
-								attemptId: canInterrupt,
-								interrupt: true,
-							}).then(
-								() => setInterruptAttemptId(undefined),
-								(error: unknown) =>
-									setInterruptError(
-										errorMessage(error, "The interrupt could not be sent."),
-									),
-							);
+							const body = draft.trim();
+							if (!body || busy || writeInFlight.current) return;
+							const { interrupt, attemptId } = composing;
+							const prior = lastRequest.current;
+							const request =
+								prior?.attemptId === attemptId &&
+								prior.interrupt === interrupt &&
+								prior.body === body
+									? prior
+									: {
+											body,
+											attemptId,
+											interrupt,
+											clientRequestId: crypto.randomUUID(),
+										};
+							lastRequest.current = request;
+							writeInFlight.current = true;
+							setSending(true);
+							setSendError(undefined);
+							void (async () => {
+								try {
+									await onInterrupt(request);
+									lastRequest.current = undefined;
+									setSent(request);
+									setCompose(undefined);
+									focusTrigger(interrupt);
+								} catch (error) {
+									setSendError(
+										isAuthorizationError(error)
+											? "You don’t have permission to send a message to this run."
+											: errorMessage(
+													error,
+													"Delivery unconfirmed. Retry to check or send this message.",
+												),
+									);
+								} finally {
+									writeInFlight.current = false;
+									setSending(false);
+								}
+							})();
 						}}
 					>
-						<Label htmlFor={interruptFieldId}>Send an urgent follow-up</Label>
+						<Label htmlFor={fieldId}>
+							{composing.interrupt
+								? "Interrupt with a message"
+								: "Send a follow-up"}
+						</Label>
 						<Textarea
-							id={interruptFieldId}
+							id={fieldId}
 							autoFocus
-							value={interruptDraft}
-							onChange={(event) => setInterruptDraft(event.target.value)}
+							value={draft}
 							maxLength={4000}
-							disabled={answering}
+							readOnly={busy}
+							onChange={(event) => setDraft(event.target.value)}
 						/>
-						{interruptError ? (
-							<p role="alert" className="m-0">
-								{interruptError}
-							</p>
+						<Text role="caption" tone="secondary">
+							{composing.interrupt
+								? "Ask the runner to interrupt its current turn and apply this message."
+								: "The agent can apply the message after its current turn."}
+						</Text>
+						{sendError ? (
+							<Text as="p" role="caption" tone="error" className="m-0">
+								<span role="alert">{sendError}</span>
+							</Text>
 						) : null}
 						<div className="flex flex-wrap gap-2">
-							<Button
-								type="submit"
-								size="sm"
-								disabled={!interruptDraft.trim() || answering}
-							>
-								{answering ? "Sending…" : "Interrupt and send"}
+							<Button type="submit" size="sm" disabled={!draft.trim() || busy}>
+								{sendBusy
+									? "Sending…"
+									: composing.interrupt
+										? "Interrupt and send"
+										: "Send follow-up"}
 							</Button>
 							<Button
 								type="button"
 								variant="ghost"
 								size="sm"
-								disabled={answering}
-								onClick={() => setInterruptAttemptId(undefined)}
+								disabled={busy}
+								onClick={() => {
+									setCompose(undefined);
+									focusTrigger(composing.interrupt);
+								}}
 							>
 								Cancel
 							</Button>
@@ -411,11 +547,30 @@ export function AgentRunCardView({
 					</form>
 				) : null}
 				<WorkRunStopConfirm
-					open={confirmStop}
-					onOpenChange={setConfirmStop}
-					onStop={onStop}
-					stopping={stopping}
+					open={Boolean(stopTarget && stopTarget === activeAttempt && canStop)}
+					onOpenChange={(open) => {
+						if (!open) setStopTarget(undefined);
+					}}
+					onStop={
+						stopTarget && stopTarget === activeAttempt && canStop && onStop
+							? async () => {
+									if (writeInFlight.current)
+										throw new Error("A request is already being sent.");
+									writeInFlight.current = true;
+									setStopPending(true);
+									try {
+										await onStop(stopTarget);
+										setSentStop(stopTarget);
+									} finally {
+										writeInFlight.current = false;
+										setStopPending(false);
+									}
+								}
+							: undefined
+					}
+					stopping={stopPending || stopping}
 					stopError={stopError}
+					target={stopTarget ? { title, attemptId: stopTarget } : undefined}
 				/>
 			</ChatCard>
 		</li>

@@ -296,7 +296,13 @@ export const SendWorkAttemptMessageInputSchema = z.strictObject({
 		),
 });
 
-export const StopWorkAttemptInputSchema = z.strictObject({ id: z.uuid() });
+export const StopWorkAttemptInputSchema = z.strictObject({
+	id: z.uuid(),
+	attemptId: z
+		.uuid()
+		.optional()
+		.describe("Refuse if this is no longer the newest run."),
+});
 
 const InspectionGitRevisionSchema = z.string().regex(/^[a-f0-9]{40}$/);
 

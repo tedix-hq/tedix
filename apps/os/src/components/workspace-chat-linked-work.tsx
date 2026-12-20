@@ -10,13 +10,9 @@ import { ChatCard } from "@/components/workspace-chat-card";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { agentRunFromToolResult } from "@/lib/agent-run-result";
-import { sharedRunnerProblem } from "@tedix/api-contract/utils/runner-problem";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
-import { dispatcherHealthQueryOptions } from "@/lib/query-options/work-operations";
-import {
-	workItemDetailQueryOptions,
-	workItemReadinessQueryOptions,
-} from "@/lib/query-options/work";
+import { absoluteTime } from "@/lib/time";
+import { AgentRunCard } from "@/components/agent-run-card";
 import { workspaceWorkOfferProjectsQueryOptions } from "@/lib/query-options/workspaces";
 import { OperationPicker } from "@/components/work-operations-shared";
 import { type ChatTurn } from "@/lib/workspace-chat-state";
@@ -43,63 +39,13 @@ export function latestLinkedWork(turns: readonly ChatTurn[]) {
 		.map(({ card }) => card);
 }
 
-function LinkedWorkPickup({ workItemId }: { workItemId: string }) {
-	const { data: detail } = useQuery({
-		...workItemDetailQueryOptions(workItemId),
-		refetchInterval: 30_000,
-	});
-	const { data: readiness, isError } = useQuery({
-		...workItemReadinessQueryOptions(workItemId),
-		refetchInterval: 30_000,
-	});
-	const item = detail?.workItem;
-	const queued =
-		readiness?.ready &&
-		item?.executorType === "external_agent" &&
-		item.dispatchState === "ready";
-	const { data: health } = useQuery({
-		...dispatcherHealthQueryOptions(),
-		enabled: !!queued,
-		refetchInterval: 30_000,
-	});
-	const problem = queued
-		? health?.data
-				.filter(
-					(lane) =>
-						lane.running &&
-						!lane.stale &&
-						lane.executor === item.executorId &&
-						lane.duty?.kind !== "task",
-				)
-				.map(
-					(lane) =>
-						sharedRunnerProblem(lane.duty?.lastProblem ?? "") ??
-						sharedRunnerProblem(lane.topReason?.reason ?? ""),
-				)
-				.find(Boolean)
-		: undefined;
-	const blocker = readiness?.reasons[0]?.detail;
-	let status: string | undefined;
-	if (readiness?.state === "already_running" || readiness?.state === "terminal")
-		return null;
-	if (blocker) status = sanitizeUntrustedText(blocker);
-	else if (item?.dispatchState === "held") status = "On hold";
-	else if (queued) {
-		status =
-			problem === "server"
-				? "Queued · a computer reported a service problem"
-				: problem === "sign_in"
-					? "Queued · a computer reported a sign-in problem"
-					: "Queued for a computer";
-	} else if (item && !item.executorId) status = "Needs someone to run it";
-	else if (isError) status = "Could not check why this task is waiting";
-
-	return status ? (
-		<Text role="caption" tone="secondary">
-			{status}
-		</Text>
-	) : null;
-}
+const RUN_STATUS_LABELS = {
+	queued: "Queued",
+	preparing: "Preparing to run",
+	running: "Running",
+	blocked: "Waiting",
+	terminal: "Run ended",
+};
 
 export function LinkedWorkCard({
 	card,
@@ -122,7 +68,26 @@ export function LinkedWorkCard({
 		fail: "Failed",
 		cannot_judge: "Could not judge",
 	};
-	const attemptState = card.attempt?.outcome ?? card.attempt?.state;
+	const status =
+		card.status?.workItemId === card.workItemId ? card.status : undefined;
+	const attemptId = status ? status.attemptId : card.attempt?.id;
+	const [selectedRun, setSelectedRun] = useState<string>();
+	const runOpen = Boolean(attemptId && selectedRun === attemptId);
+	const outcome = status ? status.outcome : card.attempt?.outcome;
+	const runLabel =
+		outcome?.replaceAll("_", " ") ??
+		(status ? RUN_STATUS_LABELS[status.state] : "Run status unknown");
+	const reason = status ? status.explanation : card.waiting?.prompt;
+	const showWaitReason =
+		(!status && card.waiting) ||
+		status?.state === "blocked" ||
+		status?.state === "queued" ||
+		status?.state === "preparing" ||
+		(!status && card.disposition === "accepted" && !outcome);
+	const terminal =
+		card.disposition === "completed" || card.disposition === "cancelled";
+	const canOpenRun =
+		attemptId && !terminal && !outcome && status?.state !== "terminal";
 	return (
 		<ChatCard
 			title={
@@ -131,17 +96,22 @@ export function LinkedWorkCard({
 				</a>
 			}
 			status={state}
-			attention={!!card.waiting}
+			attention={Boolean(card.waiting || status?.state === "blocked")}
 			aria-label="Linked Work Item"
 		>
 			<div className="grid gap-1">
-				{card.disposition === "accepted" && !card.attempt && !card.waiting ? (
-					<LinkedWorkPickup workItemId={card.workItemId} />
-				) : null}
-				{card.attempt ? (
+				{status || attemptId ? (
 					<Text role="caption" tone="secondary">
-						Run {card.attempt.id.slice(0, 8)} ·{" "}
-						{attemptState?.replaceAll("_", " ")}
+						<span role="status">{runLabel}</span>
+						{attemptId ? ` · Run ${attemptId.slice(0, 8)}` : null}
+					</Text>
+				) : null}
+				{status?.progress && status.progressAt ? (
+					<Text role="caption" className="[overflow-wrap:anywhere]">
+						{sanitizeUntrustedText(status.progress)} ·{" "}
+						<time dateTime={status.progressAt}>
+							{absoluteTime(status.progressAt)}
+						</time>
 					</Text>
 				) : null}
 				{card.landed ? <Text role="caption">Landed</Text> : null}
@@ -150,11 +120,42 @@ export function LinkedWorkCard({
 						Check · {checkLabels[card.check] ?? card.check}
 					</Text>
 				) : null}
-				{card.waiting ? (
-					<>
-						<Text role="label">Waiting on a person</Text>
-						{card.waiting.prompt ? <Text>{card.waiting.prompt}</Text> : null}
-					</>
+				{showWaitReason || reason ? (
+					<Text role="caption" className="[overflow-wrap:anywhere]">
+						{reason ? sanitizeUntrustedText(reason) : "Wait reason unknown."}
+					</Text>
+				) : null}
+				{status?.delivery === "failed" ? (
+					<Text role="caption">Chat delivery failed.</Text>
+				) : null}
+				{status?.nextAction ? (
+					<Text role="caption">{sanitizeUntrustedText(status.nextAction)}</Text>
+				) : null}
+				{canOpenRun ? (
+					<div>
+						<Button
+							type="button"
+							size="sm"
+							variant="outline"
+							aria-expanded={runOpen}
+							onClick={() => setSelectedRun(runOpen ? undefined : attemptId)}
+						>
+							Run controls
+						</Button>
+					</div>
+				) : null}
+				{canOpenRun && runOpen ? (
+					<ul className="m-0 list-none p-0">
+						<AgentRunCard
+							key={attemptId}
+							agentRun={{
+								workItemId: card.workItemId,
+								title: card.title,
+								executor: "",
+							}}
+							selectedAttemptId={attemptId}
+						/>
+					</ul>
 				) : null}
 				{children}
 			</div>

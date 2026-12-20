@@ -337,7 +337,7 @@ describe("WorkspaceChat", () => {
 		expect(
 			work.querySelectorAll('[aria-label="Linked Work Item"]'),
 		).toHaveLength(2);
-		expect(work.textContent).toContain("running");
+		expect(work.textContent).toContain("Run status unknown");
 		expect(recent.querySelector("button")?.textContent).toContain(
 			"Review the brief",
 		);

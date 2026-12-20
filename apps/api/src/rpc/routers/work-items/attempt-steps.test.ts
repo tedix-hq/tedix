@@ -380,6 +380,25 @@ describe("run log and steering", () => {
 		}
 	});
 
+	it("fences chat stop to its selected Attempt and records only one stop", async () => {
+		const { person } = fixture();
+		const caller = person("owner-subject");
+		await expect(
+			call(stopAttemptProcedure, caller, {
+				id: work,
+				attemptId: "55555555-5555-4555-8555-555555555555",
+			}),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+		await expect(
+			call(stopAttemptProcedure, caller, { id: work, attemptId: attempt }),
+		).resolves.toMatchObject({ kind: "stop", appliedAt: null });
+		await expect(
+			call(stopAttemptProcedure, caller, { id: work, attemptId: attempt }),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+		const run = await call(listAttemptStepsProcedure, caller, { id: work });
+		expect(run.messages.map((message) => message.kind)).toEqual(["stop"]);
+	});
+
 	it("records a tedi's steering in the change ledger, without the message", async () => {
 		const { person, tedi } = fixture();
 		const store = installOrganizationLogFixture();

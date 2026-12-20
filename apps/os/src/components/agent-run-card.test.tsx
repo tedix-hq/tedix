@@ -38,6 +38,7 @@ async function mount(element: React.ReactElement) {
 	await act(async () => root.render(element));
 	return {
 		host,
+		rerender: (next: React.ReactElement) => act(async () => root.render(next)),
 		unmount: () => {
 			act(() => root.unmount());
 			host.remove();
@@ -110,9 +111,11 @@ describe("AgentRunCardView", () => {
 		unmount();
 	});
 
-	it("sends an interrupt to the active attempt without stopping the run", async () => {
+	it("submits once per press and retries an interrupt against the same Attempt and key", async () => {
 		const active = run(1);
-		const onInterrupt = vi.fn(async () => ({}));
+		const onInterrupt = vi
+			.fn(async () => ({}))
+			.mockRejectedValueOnce(new Error("Delivery unconfirmed"));
 		const onStop = vi.fn(async () => ({}));
 		const { host, unmount } = await mount(
 			<AgentRunCardView
@@ -135,21 +138,69 @@ describe("AgentRunCardView", () => {
 			)!.set!.call(field, " Switch to cursor pagination ");
 			field.dispatchEvent(new Event("input", { bubbles: true }));
 		});
-		await act(async () => {
+		const submit = () =>
 			host
 				.querySelector("form")!
 				.dispatchEvent(
 					new Event("submit", { bubbles: true, cancelable: true }),
 				);
+		await act(async () => {
+			submit();
+			submit();
 		});
 		expect(onInterrupt).toHaveBeenCalledExactlyOnceWith({
 			attemptId: active.attemptId,
 			body: "Switch to cursor pagination",
 			interrupt: true,
+			clientRequestId: expect.any(String),
 		});
+		expect(host.querySelector('[role="alert"]')?.textContent).toBe(
+			"Delivery unconfirmed",
+		);
+		window.dispatchEvent(new Event("online"));
+		expect(onInterrupt).toHaveBeenCalledTimes(1);
+		await act(async () => {
+			submit();
+		});
+		expect(onInterrupt).toHaveBeenCalledTimes(2);
+		expect(onInterrupt.mock.calls[1]).toEqual(onInterrupt.mock.calls[0]);
 		expect(onStop).not.toHaveBeenCalled();
 		expect(host.querySelector("textarea")).toBeNull();
 		unmount();
+	});
+
+	it("requires a fresh stop confirmation after the selected run becomes stale", async () => {
+		const onStop = vi.fn(async () => ({}));
+		const card = (stale: boolean) => (
+			<AgentRunCardView
+				agentRun={agentRun}
+				run={run(1)}
+				stale={stale}
+				onStop={onStop}
+				LinkComponent={TaskLink}
+			/>
+		);
+		const { host, rerender, unmount } = await mount(card(false));
+		const openStop = () =>
+			act(async () => {
+				[...host.querySelectorAll("button")]
+					.find((button) => button.textContent === "Stop run")!
+					.click();
+			});
+		const openDialog = () =>
+			document.querySelector('[role="alertdialog"][data-open]');
+		try {
+			await openStop();
+			expect(openDialog()).not.toBeNull();
+			await rerender(card(true));
+			await rerender(card(false));
+			expect(openDialog()).toBeNull();
+			expect(onStop).not.toHaveBeenCalled();
+			await openStop();
+			expect(openDialog()).not.toBeNull();
+		} finally {
+			unmount();
+		}
 	});
 
 	it("lists the commits a finished run landed, linked to the repository", async () => {

@@ -144,7 +144,7 @@ export async function sendWorkAttemptMessage(
 					AND successor.org_id = ${workAttempts.orgId}
 					AND successor.attempt_number > ${workAttempts.attemptNumber}
 				)`,
-					interrupt
+					interrupt || params.kind === "stop"
 						? sql`(${live} AND NOT EXISTS (
 							SELECT 1 FROM ${workAttemptMessages}
 							WHERE ${workAttemptMessages.attemptId} = ${workAttempts.id}

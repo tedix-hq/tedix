@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { AgentRunCardView } from "@/components/agent-run-card-view";
 import { useWorkItemRun } from "@/components/work-item-run";
 import type { AgentRunRef } from "@/lib/agent-run-result";
+import { isAuthorizationError, isNotFoundError } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
 import { pollingBackoff } from "@/lib/polling-backoff";
 
@@ -10,13 +11,28 @@ import { pollingBackoff } from "@/lib/polling-backoff";
 export function AgentRunCard({
 	agentRun,
 	children,
+	selectedAttemptId,
 }: {
 	agentRun: AgentRunRef;
+	selectedAttemptId?: string;
 	children?: ReactNode;
 }) {
-	const { run, failed, attempt, viewerId, ownMessageIds, send, stop } =
-		useWorkItemRun(agentRun.workItemId, true);
-	const waiting = run?.attemptId === null && !attempt;
+	const {
+		run,
+		failed,
+		runError,
+		attempt,
+		viewerId,
+		ownMessageIds,
+		send,
+		stop,
+	} = useWorkItemRun(agentRun.workItemId, true);
+	const denied = isAuthorizationError(runError);
+	const showRun = !denied && !isNotFoundError(runError);
+	const targetChanged = Boolean(
+		selectedAttemptId && run && run.attemptId !== selectedAttemptId,
+	);
+	const waiting = showRun && run?.attemptId === null && !attempt;
 	const requests = useQuery({
 		...osQuery.workInteractions.listInbox.queryOptions({
 			input: { workItemId: agentRun.workItemId, states: ["open"], limit: 50 },
@@ -38,15 +54,18 @@ export function AgentRunCard({
 		<AgentRunCardView
 			agentRun={agentRun}
 			children={children}
-			run={run}
-			failed={failed}
-			attempt={attempt}
-			permissionHold={hold?.request.prompt}
+			run={showRun ? run : undefined}
+			failed={failed || !showRun}
+			readDenied={denied}
+			stale={Boolean(runError) || targetChanged}
+			targetChanged={targetChanged}
+			attempt={showRun ? attempt : undefined}
+			permissionHold={requests.isError ? undefined : hold?.request.prompt}
 			viewerId={viewerId}
 			ownMessageIds={ownMessageIds}
 			answering={send.isPending}
 			onInterrupt={send.mutateAsync}
-			onStop={() => stop.mutateAsync()}
+			onStop={stop.mutateAsync}
 			stopping={stop.isPending}
 			stopError={stop.error}
 		/>

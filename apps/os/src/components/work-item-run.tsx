@@ -366,21 +366,27 @@ export function WorkRunStopConfirm({
 	onStop,
 	stopping = false,
 	stopError,
+	target,
 }: {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 	onStop?: () => Promise<unknown>;
 	stopping?: boolean;
 	stopError?: unknown;
+	target?: { title: string; attemptId: string };
 }) {
 	return (
 		<ConfirmDialog
 			open={open}
 			onOpenChange={onOpenChange}
-			title="Stop this run?"
-			description="The agent stops working on this task and the run is recorded as cancelled. Work it has already saved stays."
+			title={target ? `Stop ${target.title}?` : "Stop this run?"}
+			description={
+				target
+					? `Ask the runner to stop run ${target.attemptId.slice(0, 8)}. Saved work stays. The task status will update when the run ends.`
+					: "The agent stops working on this task and the run is recorded as cancelled. Work it has already saved stays."
+			}
 			confirmLabel="Stop run"
-			pendingLabel="Stopping…"
+			pendingLabel="Sending stop request…"
 			retryLabel="Try again"
 			cancelLabel="Keep running"
 			destructive
@@ -435,6 +441,7 @@ export function useWorkItemRun(
 	const refreshRun = () =>
 		client.invalidateQueries({ queryKey: options.queryKey });
 	const send = useMutation({
+		networkMode: "always",
 		mutationFn: (followUp: {
 			body: string;
 			interrupt?: boolean;
@@ -458,16 +465,18 @@ export function useWorkItemRun(
 			}),
 		onSuccess: (message) => {
 			setOwnMessageIds((ids) => new Set(ids).add(message.id));
-			return refreshRun();
+			void refreshRun();
 		},
 		// Refresh if another answer won or a newer run took over.
 		onError: refreshRun,
 	});
 	const stop = useMutation({
-		mutationFn: () => osApi.workItems.stopAttempt({ id: itemId }),
+		networkMode: "always",
+		mutationFn: (target?: string) =>
+			osApi.workItems.stopAttempt({ id: itemId, attemptId: target }),
 		onSuccess: (message) => {
 			setOwnMessageIds((ids) => new Set(ids).add(message.id));
-			return refreshRun();
+			void refreshRun();
 		},
 		onError: refreshRun,
 	});

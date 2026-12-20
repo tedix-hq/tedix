@@ -538,5 +538,10 @@ export const sendAttemptMessageProcedure =
 
 export const stopAttemptProcedure = steeringOs.stopAttempt.handler(
 	({ input, context }) =>
-		steerRun(context, { id: input.id, kind: "stop", body: "" }),
+		steerRun(context, {
+			id: input.id,
+			attemptId: input.attemptId,
+			kind: "stop",
+			body: "",
+		}),
 );
