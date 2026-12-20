@@ -13,10 +13,14 @@ import {
 } from "../../schema/cognitive";
 import { tediCronExecutions as d1TediCronExecutions } from "../../schema/cron-executions";
 
-interface FlywheelAccess {
-	tediId: string;
-	orgId: string;
-}
+import {
+	buildCronHealthEntry,
+	cronDarknessGraceFactor,
+	type FlywheelAccess,
+	legacyCronScope,
+	scheduledCronName,
+	scheduledSkillRunScope,
+} from "./cron-execution-helpers";
 
 export interface CronExecutionSummaryRow {
 	cronName: string;
@@ -40,7 +44,7 @@ export const EXPECTED_COGNITIVE_CRONS = GOVERNED_LEARNING_SCHEDULES;
 export const COGNITIVE_SKILL_SLUGS = GOVERNED_LEARNING_SKILL_SLUGS;
 
 /** Grace multiplier over a cron's expected interval before it counts as dark. */
-export const CRON_DARKNESS_GRACE_FACTOR = 1.5;
+export const CRON_DARKNESS_GRACE_FACTOR = cronDarknessGraceFactor;
 
 export interface CronExecutionStartStamp {
 	fireKey: string;
@@ -135,37 +139,6 @@ export async function recordCronExecutionFinish(
 				...(stamp.runId ? { runId: stamp.runId } : {}),
 			},
 		});
-}
-
-/** Scheduled skill-workflow slug `platform-<name>-dogfood` → cron name. */
-function scheduledCronName(skillRuns: typeof d1SkillRuns) {
-	return sql<string>`replace(replace(${skillRuns.skillSlug}, 'platform-', ''), '-dogfood', '')`;
-}
-
-function legacyCronScope(
-	tediCronExecutions: typeof d1TediCronExecutions,
-	access: FlywheelAccess,
-) {
-	return and(
-		eq(tediCronExecutions.tediId, access.tediId),
-		eq(tediCronExecutions.orgId, access.orgId),
-		inArray(
-			tediCronExecutions.cronName,
-			EXPECTED_COGNITIVE_CRONS.map((cron) => cron.name),
-		),
-	);
-}
-
-function scheduledSkillRunScope(
-	skillRuns: typeof d1SkillRuns,
-	access: FlywheelAccess,
-) {
-	return and(
-		eq(skillRuns.tediId, access.tediId),
-		eq(skillRuns.organizationId, access.orgId),
-		eq(skillRuns.createdBy, "schedule"),
-		inArray(skillRuns.skillSlug, [...COGNITIVE_SKILL_SLUGS]),
-	);
 }
 
 /**
@@ -377,62 +350,14 @@ export function buildCronFlywheelHealth(
 		scheduleStates.map((row) => [row.cronName, row]),
 	);
 
-	return EXPECTED_COGNITIVE_CRONS.map((cron) => {
-		const disabled =
-			enabledCronNames !== undefined && !enabledCronNames.has(cron.name);
-		const last = latestByName.get(cron.name);
-		const lastExecutedAt = last?.startedAt ?? null;
-		const lastSuccess =
-			last === undefined || last.status === "running"
-				? null
-				: last.status === "success";
-
-		let overdue = true;
-		if (lastExecutedAt) {
-			const elapsed = nowMs - new Date(lastExecutedAt).getTime();
-			const expectedMs = cron.intervalHours * 60 * 60 * 1000;
-			overdue = elapsed > expectedMs * CRON_DARKNESS_GRACE_FACTOR;
-		}
-		const schedule = scheduleByName.get(cron.name);
-		const budgetBlockedAt = schedule?.lastBudgetBlockedAt ?? null;
-		const budgetResetAt = schedule?.lastBudgetResetAt ?? null;
-		const budgetAdmissionClass =
-			schedule?.lastBudgetAdmissionClass === "background" ||
-			schedule?.lastBudgetAdmissionClass === "governed_learning"
-				? schedule.lastBudgetAdmissionClass
-				: null;
-		const budgetBlocked = budgetBlockedAt !== null;
-		const state: CronFlywheelHealthEntry["state"] = disabled
-			? "disabled"
-			: budgetBlocked
-				? "budget_blocked"
-				: last?.status === "running"
-					? "running"
-					: last?.status === "failure"
-						? "failed"
-						: !last
-							? "never_ran"
-							: overdue
-								? "overdue"
-								: "healthy";
-
-		return {
-			name: cron.name,
-			mechanism: last?.mechanism ?? null,
-			lastRunId: last?.runId ?? null,
-			lastExecutedAt,
-			lastSuccess,
+	return EXPECTED_COGNITIVE_CRONS.map((cron) =>
+		buildCronHealthEntry(cron, {
+			last: latestByName.get(cron.name),
 			executionsLast24h: countByName.get(cron.name) ?? 0,
-			expectedIntervalHours: cron.intervalHours,
-			overdue: disabled ? false : overdue,
-			state,
-			budgetBlockedAt,
-			budgetBlockedReason: schedule?.lastBudgetBlockedReason ?? null,
-			budgetResetAt,
-			budgetBlockActive: Boolean(
-				budgetResetAt && new Date(budgetResetAt).getTime() > nowMs,
-			),
-			budgetAdmissionClass,
-		};
-	});
+			schedule: scheduleByName.get(cron.name),
+			disabled:
+				enabledCronNames !== undefined && !enabledCronNames.has(cron.name),
+			nowMs,
+		}),
+	);
 }
