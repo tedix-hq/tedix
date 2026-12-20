@@ -4,18 +4,17 @@
  * Codex uses queue-or-resume; closed Claude sessions resume in their directory.
  * Unavailable sessions leave answers undelivered; no other chat is selected.
  */
-import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { localSessionTraits } from "./local-session-traits";
-import { readAuthStatus } from "./auth-resolve";
+import { join } from "node:path";
 import { pruneStatusFiles } from "./hooks/agent-status-files";
-import { codexQueuePath } from "./hooks/answer-delivery";
-import { AWAIT_DRAFT_MAX_MS, AWAIT_MAX_MS } from "./hooks/await-input";
-import { peek } from "./hooks/decision-capture-state";
-import { cliRead, type ReadJson } from "./hooks/cli-json-read";
+import type { ReadJson } from "./hooks/cli-json-read";
+import {
+	deliverToCodex,
+	draftIsDue,
+	type DraftRecheck,
+	nextDraftRecheck,
+} from "./host-agent-session";
 import { beginFileLock } from "./local-file-lock";
-import { parseOptions } from "./options";
 import {
 	headlessLeadDriver,
 	type LeadDelivery,
@@ -28,7 +27,7 @@ import {
 	type CodexDriver,
 	resumeDriver,
 } from "./supervise-drivers";
-import { configDir, pause, supervisorLog } from "./supervise-runtime";
+import { configDir, supervisorLog } from "./supervise-runtime";
 import { LeadDuty } from "./supervise-lead";
 import type { LeadRun } from "./supervise-lead-config";
 import { alertStrandedLogins } from "./supervise-login";
@@ -50,39 +49,14 @@ import {
 	type SupervisorPickupState,
 } from "./supervisor-pickup";
 
-export const HOST_AGENT_INTERVAL_MS = 30_000;
-/** After `await-input` gave up, with a minute of grace for its last read. */
-export const CODEX_IDLE_MS = AWAIT_DRAFT_MAX_MS + 60_000;
-/** How long an open Codex window gets to take the queued message. */
-export const QUEUE_PICKUP_MS = 45_000;
-const QUEUE_POLL_MS = 3000;
-/** Recheck a question without a deliverable draft at most this often. */
-const RECHECK_MAX_MS = 10 * 60 * 1000;
-const PRUNE_EVERY_MS = 60 * 60 * 1000;
+export {
+	CODEX_IDLE_MS,
+	HOST_AGENT_INTERVAL_MS,
+	hostAgentRead,
+	QUEUE_PICKUP_MS,
+} from "./host-agent-session";
 
-/** Binding reads are local: avoid a full CLI child startup inside their 5 s budget. */
-export const hostAgentRead: ReadJson = async (
-	args,
-	timeoutMs,
-	input,
-	options,
-) => {
-	if (
-		args.length === 5 &&
-		args[0] === "-w" &&
-		args.slice(2).join(" ") === "auth status --json"
-	)
-		return JSON.parse(
-			JSON.stringify(readAuthStatus(parseOptions(args).options)),
-		);
-	return cliRead(args, timeoutMs, input, {
-		...options,
-		env: {
-			...(options?.env ?? process.env),
-			TEDIX_CLI_COMPONENT: "supervisor",
-		},
-	});
-};
+const PRUNE_EVERY_MS = 60 * 60 * 1000;
 
 export interface HostAgentDeps {
 	env: NodeJS.ProcessEnv;
@@ -99,7 +73,7 @@ export interface HostAgentDeps {
 
 /** One pass with per-question backoff; `supervise --once` runs a fresh one. */
 export class HostAgent {
-	private readonly recheck = new Map<string, { at: number; delay: number }>();
+	private readonly recheck = new Map<string, DraftRecheck>();
 	private readonly logged = new Set<string>();
 	private prunedAt = Number.NEGATIVE_INFINITY;
 	private readonly health: SupervisorHealthState;
@@ -175,11 +149,8 @@ export class HostAgent {
 		}
 		const drafts = Promise.all(
 			waitingQuestions(this.deps.env, now).map(async (candidate) => {
-				const due =
-					localSessionTraits(candidate.host).draftDelivery === "queue"
-						? candidate.ageMs >= CODEX_IDLE_MS
-						: candidate.ageMs >= AWAIT_MAX_MS;
-				if (!due || this.logged.has(candidate.requestId)) return 0;
+				if (!draftIsDue(candidate) || this.logged.has(candidate.requestId))
+					return 0;
 				const backoff = this.recheck.get(candidate.requestId);
 				if (backoff && backoff.at > now) return 0;
 				let sent = false;
@@ -193,13 +164,8 @@ export class HostAgent {
 							`${candidate.host} ${candidate.session}: check failed: ${(error as Error).message?.slice(0, 200)}`,
 						);
 				}
-				if (!sent) {
-					const delay = Math.min(
-						(backoff?.delay ?? HOST_AGENT_INTERVAL_MS / 2) * 2,
-						RECHECK_MAX_MS,
-					);
-					this.recheck.set(candidate.requestId, { at: now + delay, delay });
-				}
+				if (!sent)
+					this.recheck.set(candidate.requestId, nextDraftRecheck(now, backoff));
 				return sent ? 1 : 0;
 			}),
 		);
@@ -250,111 +216,21 @@ export class HostAgent {
 	 * transcript confirms), else the queued copy is withdrawn and the thread
 	 * resumes headless. `onQueued` runs once the queue accepted it.
 	 */
-	async toCodex(
+	toCodex(
 		session: string,
 		message: string,
 		cwd: string,
 		onQueued?: () => void,
 		deliveryKey?: string,
 	) {
-		const key = createHash("sha256").update(session).digest("hex");
-		const directory = join(
-			configDir(this.deps.env),
-			"supervisor",
-			"codex-queue",
+		return deliverToCodex(
+			this.deps,
+			session,
+			message,
+			cwd,
+			onQueued,
+			deliveryKey,
 		);
-		const lock = beginFileLock(
-			join(configDir(this.deps.env), "supervisor", "codex-locks", key),
-		);
-		try {
-			if (!lock.ready()) return "queue-pending" as const;
-			const receipt = deliveryKey
-				? join(
-						directory,
-						`${createHash("sha256").update(`${session}:${deliveryKey}`).digest("hex")}.delivered.json`,
-					)
-				: undefined;
-			const messageHash = createHash("sha256").update(message).digest("hex");
-			if (receipt && existsSync(receipt)) {
-				const saved = peek(receipt);
-				if (saved?.messageHash !== messageHash) return "queue-pending" as const;
-				if (saved.via === "codex_queue" || saved.via === "codex_resume")
-					return saved.via;
-				return "queue-pending" as const;
-			}
-			const outcome = await this.dispatchCodex(session, message, cwd, onQueued);
-			if (receipt && (outcome === "codex_queue" || outcome === "codex_resume"))
-				writeFileSync(receipt, JSON.stringify({ messageHash, via: outcome }), {
-					mode: 0o600,
-				});
-			return outcome;
-		} finally {
-			lock.release();
-		}
-	}
-
-	private async dispatchCodex(
-		session: string,
-		message: string,
-		cwd: string,
-		onQueued?: () => void,
-	): Promise<
-		| "codex_queue"
-		| "codex_resume"
-		| "queue-failed"
-		| "queue-pending"
-		| "resume-failed"
-	> {
-		const messageHash = createHash("sha256").update(message).digest("hex");
-		const receipt = codexQueuePath(this.deps.env, session);
-		const saved = peek(receipt);
-		if (
-			this.deps.codex.resolveTranscript &&
-			!(await this.deps.codex.resolveTranscript(session))
-		)
-			return "queue-failed";
-		if (
-			existsSync(receipt) &&
-			(!saved ||
-				saved.messageHash !== messageHash ||
-				typeof saved.id !== "string" ||
-				typeof saved.offset !== "number")
-		)
-			return "queue-pending";
-		const item = saved
-			? { id: saved.id as string, offset: saved.offset as number }
-			: await this.deps.codex.queue(session, message);
-		if (!item) return "queue-failed";
-		if (!saved) {
-			mkdirSync(dirname(receipt), { recursive: true, mode: 0o700 });
-			writeFileSync(receipt, JSON.stringify({ ...item, messageHash }), {
-				mode: 0o600,
-			});
-		}
-		onQueued?.();
-		const sleep = this.deps.sleep ?? pause;
-		const until = this.now() + QUEUE_PICKUP_MS;
-		for (;;) {
-			// Only the session transcript proves a window took it: Codex can drop a
-			// queued item for a thread nobody has open without running it.
-			if (this.deps.codex.received(session, message, item.offset)) {
-				rmSync(receipt, { force: true });
-				return "codex_queue";
-			}
-			if (this.now() + QUEUE_POLL_MS > until) break;
-			await sleep(QUEUE_POLL_MS);
-		}
-		const withdrawn = this.deps.codex.withdraw(item.id);
-		if (this.deps.codex.received(session, message, item.offset)) {
-			rmSync(receipt, { force: true });
-			return "codex_queue";
-		}
-		// A missing row or failed deletion does not prove another host isn't taking it.
-		if (!withdrawn) return "queue-pending";
-		rmSync(receipt, { force: true });
-		return (await this.deps.codex.resume(session, message, cwd))
-			? "codex_resume"
-			: "resume-failed";
 	}
 
 	private drivers: Record<LeadHost, LeadDriver> | undefined;
