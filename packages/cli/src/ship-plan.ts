@@ -252,6 +252,6 @@ export function formatLiveShipOwed(
 		),
 		latest
 			? `Newest cached Ship plan: ${latest.status}, head ${latest.plan.head.slice(0, 10)}${latest.plan.measuredAt ? `, measured ${latest.plan.measuredAt}` : ""}, ${latest.runUrl}`
-			: "No recent Ship plan is cached.",
+			: "Counts use deployed commits reported by health checks where available.",
 	].join("\n");
 }

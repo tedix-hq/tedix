@@ -950,33 +950,143 @@ test("runner state marks counts as lower bounds when a busy log exceeds its tail
 	expect(state).toContain("All runners, routed, last 30 minutes: at least 1");
 });
 
-test("Ship owed returns while cold metadata is pending, then reuses it to count against local main", async () => {
+test("Ship owed waits for a cold plan and refreshed main before scanning, then reuses metadata", async () => {
+	const remote = tempRoot("ship-origin");
+	initRepo(remote);
+	git(remote, ["checkout", "-b", "main"]);
+	git(remote, ["commit", "--allow-empty", "-m", "deployed"]);
+	const deployed = git(remote, ["rev-parse", "HEAD"]);
 	const checkout = tempRoot("ship-owed");
-	const main = "a".repeat(40);
-	const deployed = "b".repeat(40);
-	const { promise: config, resolve } = Promise.withResolvers<string>();
-	const { promise: workflows, resolve: finishPlanLookup } =
-		Promise.withResolvers<string>();
-	const success = (stdout: string) => ({
-		status: 0,
-		signal: null,
-		stdout,
-		stderr: "",
-	});
-	const gh = mock(async ([, path]: string[]) =>
-		success(await (path!.includes("/contents/") ? config : workflows)),
+	git(remote, ["clone", "--quiet", remote, checkout]);
+	git(checkout, ["update-ref", "refs/tedix/machine-tools/main", deployed]);
+	mkdirSync(join(remote, "apps/api"), { recursive: true });
+	writeFileSync(join(remote, "apps/api/index.ts"), "export {};\n");
+	git(remote, ["add", "apps"]);
+	git(remote, ["commit", "-m", "api change"]);
+	const main = git(remote, ["rev-parse", "HEAD"]);
+	expect(git(checkout, ["rev-parse", "origin/main"])).toBe(deployed);
+
+	const metadata = tempRoot("ship-metadata");
+	writeFileSync(
+		join(metadata, "lag.json"),
+		JSON.stringify({
+			head: deployed,
+			lags: [{ surface: "api", deployedSha: deployed }],
+		}),
 	);
-	const mainCommit = mock(async () => main);
-	const git = mock(async ([command]: string[]) =>
-		success(command === "log" ? `\x01${main}\0\napps/api/index.ts\0` : ""),
+	const archive = Bun.spawnSync(["zip", "-q", "plan.zip", "lag.json"], {
+		cwd: metadata,
+	});
+	expect(archive.success).toBe(true);
+	writeFileSync(
+		join(metadata, "gh"),
+		'#!/bin/sh\nexec cat "${0%/*}/plan.zip"\n',
+		{ mode: 0o755 },
+	);
+	const { promise: planReady, resolve: releasePlan } =
+		Promise.withResolvers<void>();
+	const contents = {
+		encoding: "base64",
+		content: Buffer.from(
+			JSON.stringify({ surfaces: { api: { paths: ["apps/api/**"] } } }),
+		).toString("base64"),
+	};
+	const gh = mock(async ([, path]: string[]) => {
+		let body: unknown;
+		if (path?.includes("/contents/")) body = contents;
+		else if (path?.includes("/workflows?")) {
+			await planReady;
+			body = { workflows: [{ id: 1, name: "Ship" }] };
+		} else if (path?.includes("/workflows/1/runs?")) {
+			body = {
+				workflow_runs: [
+					{
+						id: 2,
+						name: "Ship",
+						status: "completed",
+						conclusion: "success",
+						head_branch: "main",
+						head_sha: deployed,
+					},
+				],
+			};
+		} else if (path?.includes("/runs/2/artifacts?")) {
+			body = { artifacts: [{ id: 3, name: "ship-plan", size_in_bytes: 512 }] };
+		} else throw new Error(`Unexpected Ship request: ${path}`);
+		return {
+			status: 0,
+			signal: null,
+			stdout: JSON.stringify(body),
+			stderr: "",
+		};
+	});
+	const env = { TEDIX_LANE_SHIP_REPOSITORY: "example/ops" };
+	const commands = machineToolCommands(checkout, {});
+	const ghEnv = { ...commands.ghEnv, PATH: `${metadata}:/usr/bin:/bin` };
+	const { read_ship_owed: shipOwed } = machineDeploymentTools(
+		{
+			...commands,
+			repositoryName: async () => "example/product",
+			gh,
+			ghEnv,
+		},
+		{ checkout },
+		env,
+	);
+	const pending = shipOwed();
+	await Bun.sleep(3_600);
+	releasePlan();
+	const report = await pending;
+	expect(report).toContain(`machine main ${main}`);
+	expect(report).toContain(
+		`api: owed=1 (deployed ${deployed.slice(0, 10)}, from the cached Ship plan)`,
+	);
+	expect(report).toContain("Newest cached Ship plan: success");
+	expect(await shipOwed()).toBe(report);
+	expect(gh).toHaveBeenCalledTimes(4);
+}, 10_000);
+
+test("Ship owed can use an updated origin/main and health when refreshes fail", async () => {
+	const checkout = tempRoot("ship-owed-fallback");
+	initRepo(checkout);
+	git(checkout, ["commit", "--allow-empty", "-m", "deployed"]);
+	const deployed = git(checkout, ["rev-parse", "HEAD"]);
+	git(checkout, ["update-ref", "refs/tedix/machine-tools/main", deployed]);
+	writeFileSync(join(checkout, "api.ts"), "export {};\n");
+	git(checkout, ["add", "api.ts"]);
+	git(checkout, ["commit", "-m", "api change"]);
+	const main = git(checkout, ["rev-parse", "HEAD"]);
+	git(checkout, ["update-ref", "refs/remotes/origin/main", main]);
+	const contents = {
+		encoding: "base64",
+		content: Buffer.from(
+			JSON.stringify({
+				surfaces: {
+					api: { paths: ["api.ts"], health: "https://api.example.test/health" },
+				},
+			}),
+		).toString("base64"),
+	};
+	const gh = mock(async ([, path]: string[]) =>
+		path?.includes("/contents/")
+			? {
+					status: 0,
+					signal: null,
+					stdout: JSON.stringify(contents),
+					stderr: "",
+				}
+			: {
+					status: 1,
+					signal: null,
+					stdout: "",
+					stderr: "Ship API unavailable",
+				},
 	);
 	const { read_ship_owed: shipOwed } = machineDeploymentTools(
 		{
 			...machineToolCommands(checkout, {}),
-			mainCommit,
 			repositoryName: async () => "example/product",
 			gh,
-			git,
 		},
 		{
 			checkout,
@@ -989,31 +1099,11 @@ test("Ship owed returns while cold metadata is pending, then reuses it to count 
 		},
 		{ TEDIX_LANE_SHIP_REPOSITORY: "example/ops" },
 	);
-	const start = performance.now();
-	expect(await shipOwed()).toContain("no recent Ship metadata is cached");
-	expect(performance.now() - start).toBeLessThan(4_500);
-	resolve(
-		JSON.stringify({
-			encoding: "base64",
-			content: Buffer.from(
-				JSON.stringify({
-					surfaces: {
-						api: {
-							paths: ["apps/api/**"],
-							health: "https://api.example.test/health",
-						},
-					},
-				}),
-			).toString("base64"),
-		}),
+	const report = await shipOwed();
+	expect(report).toContain(`machine main ${main}`);
+	expect(report).toContain(
+		`api: owed=1 (deployed ${deployed.slice(0, 10)}, from /health)`,
 	);
-	expect(await shipOwed()).toContain("api: owed=1");
-	expect(await shipOwed()).toContain("Ship surfaces fetched at");
-	expect(gh).toHaveBeenCalledTimes(2);
-	expect(mainCommit).toHaveBeenCalledWith(
-		expect.objectContaining({ waitForFetch: false }),
-	);
-	finishPlanLookup('{"workflows":[]}');
 });
 
 test("Desktop Nightly verifies published source against sampled main before reporting exact path changes", async () => {

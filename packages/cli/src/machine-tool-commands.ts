@@ -69,31 +69,46 @@ export function machineToolCommands(checkout: string, env: NodeJS.ProcessEnv) {
 		});
 
 	let fetchedAt = Number.NEGATIVE_INFINITY;
-	let fetching: Promise<unknown> | undefined;
+	let fetching: Promise<void> | undefined;
+	let fetched = false;
 	/** The commit main points at, refreshed at most once a minute. */
-	async function mainCommit({
-		waitForFetch = true,
-		signal,
-	}: { waitForFetch?: boolean; signal?: AbortSignal } = {}): Promise<string> {
+	async function mainCommit(): Promise<string> {
 		if (Date.now() - fetchedAt >= FETCH_INTERVAL_MS && !fetching) {
 			fetchedAt = Date.now();
 			fetching = git(
 				["fetch", "--no-tags", "origin", `+refs/heads/main:${MAIN_REF}`],
 				{ timeout: 60_000 },
-			).finally(() => {
-				fetching = undefined;
-			});
+			)
+				.then((result) => {
+					fetched = result.status === 0;
+				})
+				.finally(() => {
+					fetching = undefined;
+				});
 		}
-		if (waitForFetch) await fetching;
-		// A failed refresh leaves the last copy; before the first, the run fetch's.
-		for (const ref of [MAIN_REF, "refs/remotes/origin/main"]) {
-			signal?.throwIfAborted();
+		await fetching;
+		const readRef = async (ref: string) => {
 			const found = await git(
 				["rev-parse", "--verify", "--quiet", `${ref}^{commit}`],
-				{ signal },
+				{ timeout: 3_000 },
 			);
-			if (found.status === 0 && found.stdout.trim()) return found.stdout.trim();
+			if (found.status === 0) return found.stdout.trim();
+		};
+		const machine = await readRef(MAIN_REF);
+		if (machine && fetched) return machine;
+		const origin = await readRef("refs/remotes/origin/main");
+		// A run's fetch can advance origin/main even if our own refresh fails.
+		if (machine && origin && machine !== origin) {
+			const ancestor = await git(
+				["merge-base", "--is-ancestor", machine, origin],
+				{
+					timeout: 3_000,
+				},
+			);
+			if (ancestor.status === 0) return origin;
 		}
+		const local = machine || origin;
+		if (local) return local;
 		throw new Error("This machine's checkout has no copy of main yet");
 	}
 

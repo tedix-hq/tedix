@@ -15,8 +15,6 @@ import {
 import { resolveCliApiUrl } from "./workspace-resolver";
 
 const SERVICES = ["api", "mcp", "os"] as const;
-const SHIP_READ_MS = 3_500;
-const SHIP_COLD_WAIT_MS = 1_000;
 const SHIP_REFRESH_INTERVAL_MS = 60_000;
 const SHIP_CACHE_MAX_AGE_MS = 10 * 60_000;
 
@@ -91,50 +89,38 @@ export function machineDeploymentTools(
 		| { value: Awaited<ReturnType<typeof readShipSurfaces>>; readAt: number }
 		| undefined;
 	let plan:
-		| { value: Awaited<ReturnType<typeof readLatestShipPlan>>; readAt: number }
+		| {
+				value: NonNullable<Awaited<ReturnType<typeof readLatestShipPlan>>>;
+				readAt: number;
+		  }
 		| undefined;
-	let surfacesRefresh: Promise<void> | undefined;
-	let refresh: Promise<unknown> | undefined;
+	let refresh: Promise<void> | undefined;
 	let refreshStartedAt = Number.NEGATIVE_INFINITY;
 	async function shipMetadata() {
 		if (!refresh && Date.now() - refreshStartedAt >= SHIP_REFRESH_INTERVAL_MS) {
 			refreshStartedAt = Date.now();
 			const source = loadShipMetadata();
-			surfacesRefresh = source
-				.then(async ({ shipRepo, api }) => {
-					surfaces = {
-						value: await readShipSurfaces(shipRepo, api),
-						readAt: Date.now(),
-					};
-				})
-				.catch(() => {
-					// Keep the previous snapshot until it ages out.
-				});
+			const surfacesRefresh = source.then(async ({ shipRepo, api }) => {
+				surfaces = {
+					value: await readShipSurfaces(shipRepo, api),
+					readAt: Date.now(),
+				};
+			});
 			const planRefresh = source.then(async ({ shipRepo, api, signal }) => {
 				const value = await readLatestShipPlan(shipRepo, api, (path) =>
 					ghApiBytes(path, { cwd: checkout, env: ghEnv, signal }),
 				);
 				if (value) plan = { value, readAt: Date.now() };
 			});
-			refresh = Promise.allSettled([surfacesRefresh, planRefresh]).finally(
-				() => {
-					refresh = undefined;
-					surfacesRefresh = undefined;
-				},
-			);
+			// Keep the last successful snapshots if a refresh fails.
+			refresh = Promise.allSettled([surfacesRefresh, planRefresh]).then(() => {
+				refresh = undefined;
+			});
 		}
 		const fresh = (snapshot: { readAt: number } | undefined) =>
 			snapshot !== undefined &&
 			Date.now() - snapshot.readAt < SHIP_CACHE_MAX_AGE_MS;
-		if (!fresh(surfaces) && surfacesRefresh) {
-			let timer: ReturnType<typeof setTimeout> | undefined;
-			await Promise.race([
-				surfacesRefresh,
-				new Promise<void>((resolve) => {
-					timer = setTimeout(resolve, SHIP_COLD_WAIT_MS);
-				}),
-			]).finally(() => clearTimeout(timer));
-		}
+		if (!fresh(surfaces) || !fresh(plan)) await refresh;
 		if (surfaces && fresh(surfaces))
 			return {
 				config: surfaces.value,
@@ -143,22 +129,18 @@ export function machineDeploymentTools(
 			};
 	}
 
-	/** Count against local main while Ship metadata refreshes separately. */
+	/** Refresh inputs in parallel, then give health checks and Git their own deadlines. */
 	async function shipOwed(): Promise<string> {
-		const signal = AbortSignal.timeout(SHIP_READ_MS);
-		const [snapshot, main] = await Promise.all([
-			shipMetadata(),
-			mainCommit({ waitForFetch: false, signal }),
-		]);
+		const [snapshot, main] = await Promise.all([shipMetadata(), mainCommit()]);
 		if (!snapshot)
-			return `Ship owed is unavailable for machine main ${main}: no recent Ship metadata is cached. Check again after the cache refresh.`;
+			return `Ship owed could not be counted for machine main ${main}: Ship's surface paths could not be read.`;
 		const { config, latest, readAt } = snapshot;
 		const health = new Map<string, Promise<unknown>>();
 		const readHealth = (url: string) => {
 			let read = health.get(url);
 			if (!read) {
 				read = (options.fetch ?? fetch)(url, {
-					signal: AbortSignal.any([signal, AbortSignal.timeout(1_000)]),
+					signal: AbortSignal.timeout(1_000),
 				})
 					.then((response) => response.json())
 					.catch(() => undefined);
@@ -176,25 +158,22 @@ export function machineDeploymentTools(
 			let read = logs.get(deployed);
 			if (!read) {
 				read = (async () => {
-					if (signal.aborted)
-						return { note: "could not be checked within the scan budget" };
 					if (deployed === main) return { commits: [] };
-					const ancestor = await git(
-						["merge-base", "--is-ancestor", deployed, main],
-						{ signal },
-					);
+					const ancestor = await git([
+						"merge-base",
+						"--is-ancestor",
+						deployed,
+						main,
+					]);
+					if (ancestor.status === 1) return { note: "is not on main" };
 					if (ancestor.status !== 0)
 						return {
-							note: signal.aborted
-								? "could not be checked within the scan budget"
-								: ancestor.status === 1
-									? "is not on main"
-									: "is not in this machine's copy of main",
+							note: `could not be checked: ${failure("Git ancestry check", ancestor).message}`,
 						};
-					const log = await git(
-						[...COMMIT_FILES_LOG_ARGS, `${deployed}..${main}`],
-						{ signal, maxBuffer: 2 * 1024 * 1024 },
-					);
+					const log = await git([
+						...COMMIT_FILES_LOG_ARGS,
+						`${deployed}..${main}`,
+					]);
 					if (log.status !== 0)
 						return {
 							note: `could not be counted: ${failure("Git scan", log).message}`,
