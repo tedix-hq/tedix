@@ -1,5 +1,4 @@
 import { osGadgetHasWorkNavigation } from "./gadget-navigation";
-import { OsAppDraftContentSchema } from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
 import { and, eq, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import type { DbQueryClient } from "../../query-client";
@@ -31,6 +30,12 @@ import {
 	getOsCollaborationProposal,
 	type OsCollaborationProposalScope,
 } from "./collaboration";
+import {
+	getAppDraftSourceBlueprintRevisionId,
+	splitGadgetProposalContent,
+} from "./collaboration-proposal-content";
+
+export { splitGadgetProposalContent };
 
 export type MergeOsCollaborationProposalResult =
 	| {
@@ -39,53 +44,6 @@ export type MergeOsCollaborationProposalResult =
 			revision: OsGadgetRevisionRow | OsOutputRevisionRow;
 	  }
 	| { ok: false; reason: "proposal_conflict" | "revision_conflict" };
-
-/**
- * A gadget proposal is either a bare manifest or, for a runtime app, an object
- * with the manifest and its source files. The merge records the manifest on
- * the revision and the files in `os_gadget_code`; the files never land in the
- * manifest column.
- */
-export function splitGadgetProposalContent(content: string): {
-	manifest: string;
-	code: { files: string; codeLength: number } | null;
-} {
-	let parsed: unknown;
-	try {
-		parsed = JSON.parse(content);
-	} catch {
-		return { manifest: content, code: null };
-	}
-	if (
-		typeof parsed !== "object" ||
-		parsed === null ||
-		Array.isArray(parsed) ||
-		!("manifest" in parsed) ||
-		!("files" in parsed)
-	) {
-		return { manifest: content, code: null };
-	}
-	const { manifest, files } = parsed as { manifest: unknown; files: unknown };
-	if (
-		typeof manifest !== "object" ||
-		manifest === null ||
-		typeof files !== "object" ||
-		files === null ||
-		Array.isArray(files)
-	) {
-		return { manifest: content, code: null };
-	}
-	const codeLength = Object.values(
-		files as Record<string, unknown>,
-	).reduce<number>(
-		(sum, text) => sum + (typeof text === "string" ? text.length : 0),
-		0,
-	);
-	return {
-		manifest: JSON.stringify(manifest),
-		code: { files: JSON.stringify(files), codeLength },
-	};
-}
 
 export interface CommitCollaborationOutputParams {
 	proposal: OsCollaborationProposalRow;
@@ -163,11 +121,8 @@ export async function mergeOsCollaborationProposalUnannounced(
 		);
 		const { manifest, code } = splitGadgetProposalContent(publishing.content);
 		assertOsGadgetManifestRenders(manifest);
-		const draft = code
-			? OsAppDraftContentSchema.safeParse(JSON.parse(publishing.content))
-			: null;
-		const sourceBlueprintRevisionId = draft?.success
-			? draft.data.sourceBlueprintRevisionId
+		const sourceBlueprintRevisionId = code
+			? getAppDraftSourceBlueprintRevisionId(publishing.content)
 			: undefined;
 		const revisionWritten =
 			coreStore(db) === "postgres"
