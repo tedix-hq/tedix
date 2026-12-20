@@ -8,35 +8,26 @@ import {
 	type BillingCatalogPlan,
 	BillingPlanPricingMetadataSchema,
 } from "@tedix/api-contract/schemas/billing";
-import {
-	type CreditAllowance,
-	type CreditRefusalCode,
-} from "@tedix/api-contract/schemas/billing-credits";
 import { TOP_UP_VALID_MONTHS } from "@tedix/api-contract/utils/credit-pricing";
-import {
-	type CreditPoolSnapshot,
-	creditRefusalReason,
-	getCreditPoolSnapshot,
-} from "@tedix/db/queries/billing/credit-pool";
-import { getCreditSubjectUsedCredits } from "@tedix/db/queries/billing/credit-limits";
+import { creditRefusalReason } from "@tedix/db/queries/billing/credit-pool";
 import { listActiveTopUpPacks } from "@tedix/db/queries/billing/top-up-packs";
 import {
 	activeAgentsAmountMicros,
 	getPlanAgentPricing,
 	listActiveBillingAgents,
 } from "@tedix/db/queries/billing/active-agents";
-import { getBillingEntitlement } from "@tedix/db/queries/billing/entitlements";
 import { getActiveBillingPlanByKey } from "@tedix/db/queries/billing/plans";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
-import { getStripe } from "../../../lib/stripe";
-import {
-	getStripeEnvironmentConfig,
-	resolveStripeEnvironment,
-} from "../../../lib/stripe-environment";
+import { resolveStripeEnvironment } from "../../../lib/stripe-environment";
 import { withAuthorization } from "../../orpc-authorization";
-import { type BaseContext, withFleetAuthority } from "../../orpc";
+import { withFleetAuthority } from "../../orpc";
 import { withAuth } from "../../orpc-forwarded-identity";
 import { memberCreditUserId, MY_CREDITS_SCOPE } from "../../human-panel-access";
+import {
+	getStripeBillingCustomer,
+	readCreditAllowance,
+	unblockAction,
+} from "./account-helpers";
 import {
 	os,
 	requireManagedSettlement,
@@ -52,16 +43,6 @@ import {
  */
 const NOMINAL_TURN_CREDITS = 50;
 
-function unblockAction(
-	reason: CreditRefusalCode | null,
-	snapshot: CreditPoolSnapshot,
-): "none" | "top_up" | "upgrade" | "manage_payment" {
-	if (reason === "monthly_credit_limit_reached")
-		return snapshot.planKey === "starter" ? "upgrade" : "top_up";
-	if (reason === "subscription_inactive") return "manage_payment";
-	return "none";
-}
-
 export const listTopUpPurchasesContract = os.listTopUpPurchases
 	.use(withAuth)
 	.use(withFleetAuthority)
@@ -69,23 +50,6 @@ export const listTopUpPurchasesContract = os.listTopUpPurchases
 	.handler(async ({ context }) => {
 		return listPurchasedCreditPacks(context.db, billingOrganization(context));
 	});
-
-async function getStripeBillingCustomer(context: BaseContext) {
-	const organizationId = billingOrganization(context);
-	const environment = resolveStripeEnvironment(context.env);
-	const entitlement = await getBillingEntitlement(context.db, organizationId);
-	const account = entitlement?.account;
-	if (!account?.stripeCustomerId || account.stripeEnvironment !== environment)
-		return null;
-	const stripe = await getStripe(
-		getStripeEnvironmentConfig(context.env, environment).secretKey,
-	);
-	return {
-		stripe,
-		customerId: account.stripeCustomerId,
-		subscriptionId: account.stripeSubscriptionId,
-	};
-}
 
 export const getPaymentDetailsContract = os.getPaymentDetails
 	.use(withAuth)
@@ -229,47 +193,6 @@ export const getOverviewContract = os.getOverview
 			workstationCostCoverage,
 		};
 	});
-
-/** One tedi's or member's own cap, as the admission gate counts it now. */
-async function readCreditAllowance(
-	context: BaseContext,
-	organizationId: string,
-	subject: { kind: "tedi" | "member"; key: string },
-): Promise<CreditAllowance> {
-	const snapshot = await getCreditPoolSnapshot(context.db, {
-		organizationId,
-		now: new Date().toISOString(),
-		subject:
-			subject.kind === "tedi"
-				? { tediId: subject.key }
-				: { userId: subject.key },
-	});
-	if (!snapshot) {
-		throw baseErrorConstructors.NOT_FOUND({
-			message: "Billing account is not configured",
-		});
-	}
-	const cap = subject.kind === "tedi" ? snapshot.tediCap : snapshot.memberCap;
-	// The snapshot counts use (with held credits) only for a capped subject.
-	const usedCredits =
-		cap === null
-			? await getCreditSubjectUsedCredits(context.db, {
-					organizationId,
-					periodStart: snapshot.periodStart,
-					subjectKind: subject.kind,
-					subjectKey: subject.key,
-				})
-			: subject.kind === "tedi"
-				? snapshot.tediUsedCredits
-				: snapshot.memberUsedCredits;
-	return {
-		periodStart: snapshot.periodStart,
-		periodEnd: snapshot.periodEnd,
-		usedCredits,
-		capCredits: cap,
-		remainingCredits: cap === null ? null : Math.max(cap - usedCredits, 0),
-	};
-}
 
 export const getMyCreditsContract = os.getMyCredits
 	.use(withAuth)
