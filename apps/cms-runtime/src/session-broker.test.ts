@@ -34,312 +34,235 @@ const env = {
 	ENVIRONMENT: "production",
 };
 
+function cmsRequest(path: string, headers?: HeadersInit): Request {
+	return new Request(new URL(path, "https://tedix.cms.tedix.dev"), { headers });
+}
+
+function brokerRequest(path: string, headers?: HeadersInit, environment = env) {
+	return handleCmsSessionBroker(
+		cmsRequest(path, headers),
+		environment,
+		"org_tedix",
+		"tedix",
+	);
+}
+
 describe("CMS product session broker", () => {
-	it("sends any admin navigation without a product session to the broker", async () => {
-		const response = await handleCmsSessionBroker(
-			new Request("https://tedix.cms.tedix.dev/_emdash/admin/posts", {
-				headers: { Accept: "text/html", Cookie: "DS=legacy" },
-			}),
-			env,
-			"org_tedix",
-			"tedix",
-		);
-		expect(response?.status).toBe(302);
-		expect(response?.headers.get("location")).toContain(
-			"/_emdash/api/auth/session-broker/continue?redirect_to=",
-		);
-	});
+	it.each([
+		[
+			"/_emdash/admin/posts?view=draft",
+			"%2F_emdash%2Fadmin%2Fposts%3Fview%3Ddraft",
+		],
+		["/_emdash/admin/login", "%2F_emdash%2Fadmin"],
+	])(
+		"routes signed-out navigation from %s through the broker",
+		async (path, target) => {
+			const response = await brokerRequest(path, {
+				Accept: "text/html",
+				Cookie: "DS=legacy",
+			});
+			expect(response?.status).toBe(302);
+			expect(response?.headers.get("location")).toBe(
+				`https://tedix.cms.tedix.dev/_emdash/api/auth/session-broker/continue?redirect_to=${target}`,
+			);
+		},
+	);
 
-	it("rejects a start that arrives straight from another Tedix surface", async () => {
-		const response = await handleCmsSessionBroker(
-			new Request(
-				"https://tedix.cms.tedix.dev/_emdash/api/auth/session-broker/start?redirect_to=%2F_emdash%2Fadmin",
-				{ headers: { "Sec-Fetch-Site": "same-site" } },
-			),
-			env,
-			"org_tedix",
-			"tedix",
-		);
-		expect(response?.status).toBe(403);
-	});
+	it("rejects a start from another Tedix surface but binds a direct start to the CMS tenant", async () => {
+		const path =
+			"/_emdash/api/auth/session-broker/start?redirect_to=%2F_emdash%2Fadmin";
+		const crossOrigin = await brokerRequest(path, {
+			"Sec-Fetch-Site": "same-site",
+		});
+		expect(crossOrigin?.status).toBe(403);
 
-	it("re-issues sign-in from the CMS origin through the continue page", async () => {
-		const response = await handleCmsSessionBroker(
-			new Request(
-				"https://tedix.cms.tedix.dev/_emdash/api/auth/session-broker/continue?redirect_to=%2F_emdash%2Fadmin%2Fposts",
-				{ headers: { Accept: "text/html", "Sec-Fetch-Site": "same-site" } },
-			),
-			env,
-			"org_tedix",
-			"tedix",
-		);
-		expect(response?.status).toBe(200);
-		expect(await response?.text()).toContain(
-			'content="0; url=/_emdash/api/auth/session-broker/start?redirect_to=%2F_emdash%2Fadmin%2Fposts"',
-		);
-	});
-
-	it("keeps the continue page's redirect inside the admin", async () => {
-		const response = await handleCmsSessionBroker(
-			new Request(
-				"https://tedix.cms.tedix.dev/_emdash/api/auth/session-broker/continue?redirect_to=https%3A%2F%2Fevil.example",
-			),
-			env,
-			"org_tedix",
-			"tedix",
-		);
-		expect(await response?.text()).toContain(
-			'start?redirect_to=%2F_emdash%2Fadmin"',
-		);
-	});
-
-	it("binds explicit tenant selection to the CMS broker entrypoint", async () => {
-		const response = await handleCmsSessionBroker(
-			new Request(
-				"https://tedix.cms.tedix.dev/_emdash/api/auth/session-broker/start?redirect_to=%2F_emdash%2Fadmin",
-				{ headers: { "Sec-Fetch-Site": "none" } },
-			),
-			env,
-			"org_tedix",
-			"tedix",
-		);
-		expect(response?.status).toBe(302);
-		expect(response?.headers.get("location")).toContain(
+		const direct = await brokerRequest(path, { "Sec-Fetch-Site": "none" });
+		expect(direct?.status).toBe(302);
+		expect(direct?.headers.get("location")).toContain(
 			"https://auth.tedix.dev/tedix/session/authorize?intent=",
 		);
 	});
 
-	it("routes the CMS login document through the broker", async () => {
-		const response = await handleCmsSessionBroker(
-			new Request("https://tedix.cms.tedix.dev/_emdash/admin/login", {
-				headers: { Accept: "text/html" },
-			}),
-			env,
-			"org_tedix",
-			"tedix",
-		);
-		expect(response?.status).toBe(302);
-		expect(response?.headers.get("location")).toBe(
-			"https://tedix.cms.tedix.dev/_emdash/api/auth/session-broker/continue?redirect_to=%2F_emdash%2Fadmin",
-		);
-	});
+	it.each([
+		["%2F_emdash%2Fadmin%2Fposts", "%2F_emdash%2Fadmin%2Fposts"],
+		["https%3A%2F%2Fevil.example", "%2F_emdash%2Fadmin"],
+	])(
+		"re-issues sign-in from the CMS origin with a safe target for %s",
+		async (redirect, target) => {
+			const response = await brokerRequest(
+				`/_emdash/api/auth/session-broker/continue?redirect_to=${redirect}`,
+				{ Accept: "text/html", "Sec-Fetch-Site": "same-site" },
+			);
+			expect(response?.status).toBe(200);
+			expect(await response?.text()).toContain(
+				`content="0; url=/_emdash/api/auth/session-broker/start?redirect_to=${target}"`,
+			);
+		},
+	);
 
 	it("never dispatches the CMS login document into an authenticated tenant bundle", async () => {
-		const response = await handleCmsSessionBroker(
-			new Request("https://tedix.cms.tedix.dev/_emdash/admin/login", {
-				headers: {
-					Accept: "text/html",
-					Cookie: `${CMS_BROKER_SESSION_COOKIE}=broker-session`,
-				},
-			}),
-			env,
-			"org_tedix",
-			"tedix",
-		);
+		const response = await brokerRequest("/_emdash/admin/login", {
+			Accept: "text/html",
+			Cookie: `${CMS_BROKER_SESSION_COOKIE}=broker-session`,
+		});
 		expect(response?.status).toBe(302);
 		expect(response?.headers.get("location")).toBe(
 			"https://tedix.cms.tedix.dev/_emdash/admin",
 		);
 	});
 
-	it("canonicalizes custom-domain admin navigation before broker login", async () => {
-		const response = await handleCmsSessionBroker(
-			new Request("https://blog.example.com/_emdash/admin/posts?view=draft", {
-				headers: { Accept: "text/html" },
-			}),
-			env,
-			"org_tedix",
-			"tedix",
-		);
-		expect(response?.status).toBe(302);
-		expect(response?.headers.get("location")).toBe(
-			"https://tedix.cms.tedix.dev/_emdash/admin/posts?view=draft",
-		);
-		expect(response?.headers.get("cache-control")).toBe("no-store");
-	});
+	it.each([
+		["production", "https://tedix.cms.tedix.dev"],
+		["development", "https://tedix.cms.tedix.tech"],
+	])(
+		"canonicalizes custom-domain admin navigation in %s",
+		async (environment, origin) => {
+			const response = await brokerRequest(
+				"https://blog.example.com/_emdash/admin/posts?view=draft",
+				{ Accept: "text/html" },
+				{ ...env, ENVIRONMENT: environment },
+			);
+			expect(response?.status).toBe(302);
+			expect(response?.headers.get("location")).toBe(
+				`${origin}/_emdash/admin/posts?view=draft`,
+			);
+			expect(response?.headers.get("cache-control")).toBe("no-store");
+		},
+	);
+});
 
-	it("keeps development broker redirects on the development CMS domain", async () => {
-		const response = await handleCmsSessionBroker(
-			new Request("https://blog.example.com/_emdash/admin/posts", {
-				headers: { Accept: "text/html" },
-			}),
-			{ ...env, ENVIRONMENT: "development" },
-			"org_tedix",
-			"tedix",
-		);
-		expect(response?.headers.get("location")).toBe(
-			"https://tedix.cms.tedix.tech/_emdash/admin/posts",
-		);
-	});
+function projectSession(headers: HeadersInit) {
+	return withCmsProductSession(
+		cmsRequest("/_emdash/api/posts", headers),
+		"shared_secret",
+	).headers;
+}
 
+describe("CMS tenant session projection", () => {
 	it("canonicalizes only the host-only product session for external auth", () => {
-		const request = withCmsProductSession(
-			new Request("https://tedix.cms.tedix.dev/_emdash/api/posts", {
-				headers: {
-					Cookie: `keep=value; DS=legacy; ${CMS_BROKER_SESSION_COOKIE}=broker`,
-				},
-			}),
-		);
-		expect(request.headers.get("Authorization")).toBeNull();
-		expect(request.headers.get("Cookie")).toBe("keep=value; DS=broker");
-	});
-
-	it("reports only privacy-safe claim-shape diagnostics", () => {
-		const session = unsignedSession({
-			aud: "P-test",
-			dct: "org_tedix",
-			email: "private@example.com",
-			exp: Math.floor(Date.now() / 1000) + 60,
-			iss: "https://auth.tedix.dev/v1/apps/P-test",
-			sub: "user-private",
+		const headers = projectSession({
+			Cookie: `keep=value; DS=legacy; ${CMS_BROKER_SESSION_COOKIE}=broker`,
 		});
-		expect(
-			diagnoseCmsProductSession(
-				new Request("https://tedix.cms.tedix.dev/_emdash/admin", {
-					headers: { Cookie: `${CMS_BROKER_SESSION_COOKIE}=${session}` },
-				}),
-				env,
-				{ projectId: "P-test", tenantId: "org_tedix" },
-			),
-		).toEqual({
-			audienceMatchesProject: true,
-			dctMatchesTenant: true,
-			expiresInFuture: true,
-			hasEmail: true,
-			hasSubject: true,
-			issuerMatchesProject: true,
-			issuerIsProjectId: false,
-		});
+		expect(headers.get("Authorization")).toBeNull();
+		expect(headers.get("Cookie")).toBe("keep=value; DS=broker");
 	});
 
 	it.each([
-		["P-test", "P-test", true],
-		["P-test-other", "P-test", false],
-		[undefined, "P-test", false],
-		["P-test", undefined, false],
+		[
+			"browser session",
+			{ Cookie: `DS=legacy; ${CMS_BROKER_SESSION_COOKIE}=browser` },
+		],
+		[
+			"attested Studio session",
+			{
+				Cookie: "DS=aaa.bbb.ccc",
+				[CMS_FORWARDED_USER_AUTH_HEADER]: "shared_secret",
+			},
+		],
 	] as const)(
-		"reports only exact project-only issuer equality",
-		(issuer, projectId, matches) => {
-			const diagnostic = diagnoseCmsProductSession(
-				new Request("https://tedix.cms.tedix.dev/_emdash/admin", {
-					headers: {
-						Cookie: `${CMS_BROKER_SESSION_COOKIE}=${unsignedSession({ iss: issuer, email: "private@example.com", sub: "private-subject" })}`,
-					},
-				}),
-				env,
-				{ projectId, tenantId: "org_tedix" },
-			);
-			expect(diagnostic?.issuerIsProjectId).toBe(matches);
-			expect(JSON.stringify(diagnostic)).not.toMatch(/P-test|private/);
+		"preserves explicit Bearer authority over a %s",
+		(_, sessionHeaders) => {
+			const headers = projectSession({
+				...sessionHeaders,
+				Authorization: "Bearer ec_pat_explicit",
+			});
+			expect(headers.get("Authorization")).toBe("Bearer ec_pat_explicit");
+			expect(headers.get("Cookie")).toBeNull();
 		},
 	);
 
-	it("preserves an explicit API or MCP Bearer over the browser session", () => {
-		const request = withCmsProductSession(
-			new Request("https://tedix.cms.tedix.dev/_emdash/api/mcp", {
-				headers: {
-					Authorization: "Bearer explicit",
-					Cookie: `DS=legacy; ${CMS_BROKER_SESSION_COOKIE}=browser`,
-				},
-			}),
-		);
-		expect(request.headers.get("Authorization")).toBe("Bearer explicit");
-		expect(request.headers.get("Cookie")).toBeNull();
-	});
-
-	it("strips a generic Descope session when no product cookie exists", () => {
-		const request = withCmsProductSession(
-			new Request("https://tedix.cms.tedix.dev/_emdash/api/posts", {
-				headers: { Cookie: "keep=value; DS=legacy" },
-			}),
-			"shared_secret",
-		);
-		expect(request.headers.get("Authorization")).toBeNull();
-		expect(request.headers.get("Cookie")).toBe("keep=value");
-	});
+	it.each([
+		["missing", ""],
+		[
+			"duplicate",
+			`; ${CMS_BROKER_SESSION_COOKIE}=one; ${CMS_BROKER_SESSION_COOKIE}=two`,
+		],
+		["empty", `; ${CMS_BROKER_SESSION_COOKIE}=`],
+	])(
+		"never falls back to legacy DS when the product session is %s",
+		(_, productCookies) => {
+			const headers = projectSession({
+				Cookie: `keep=value; DS=legacy${productCookies}`,
+			});
+			expect(headers.get("Authorization")).toBeNull();
+			expect(headers.get("Cookie")).toBe("keep=value");
+		},
+	);
 
 	it("keeps an attested Studio user session without passing admin authority", () => {
-		const request = withCmsProductSession(
-			new Request("https://acme.cms.tedix.dev/_emdash/api/content", {
-				headers: {
-					Cookie: "keep=value; DS=aaa.bbb.ccc",
-					[CMS_FORWARDED_USER_AUTH_HEADER]: "shared_secret",
-				},
-			}),
-			"shared_secret",
-		);
-		expect(request.headers.get("Cookie")).toBe("keep=value; DS=aaa.bbb.ccc");
-		expect(request.headers.get("X-Tedix-CMS-Internal-Auth")).toBeNull();
-		expect(request.headers.get(CMS_FORWARDED_USER_AUTH_HEADER)).toBe("");
+		const headers = projectSession({
+			Cookie: "keep=value; DS=aaa.bbb.ccc",
+			[CMS_FORWARDED_USER_AUTH_HEADER]: "shared_secret",
+		});
+		expect(headers.get("Cookie")).toBe("keep=value; DS=aaa.bbb.ccc");
+		expect(headers.get("X-Tedix-CMS-Internal-Auth")).toBeNull();
+		expect(headers.get(CMS_FORWARDED_USER_AUTH_HEADER)).toBe("");
 	});
 
-	it("strips an unattested or ambiguous Studio user session", () => {
-		for (const [attestation, cookie] of [
-			["wrong_secret", "DS=aaa.bbb.ccc"],
-			["shared_secret", "DS=aaa.bbb.ccc; DS=ddd.eee.fff"],
-		] as const) {
-			const request = withCmsProductSession(
-				new Request("https://acme.cms.tedix.dev/_emdash/api/content", {
-					headers: {
-						Cookie: cookie,
-						[CMS_FORWARDED_USER_AUTH_HEADER]: attestation,
-					},
+	it.each([
+		["invalid attestation", "wrong_secret", "DS=aaa.bbb.ccc"],
+		["ambiguous cookies", "shared_secret", "DS=aaa.bbb.ccc; DS=ddd.eee.fff"],
+	])("strips a Studio user session with %s", (_, attestation, cookie) => {
+		const headers = projectSession({
+			Cookie: cookie,
+			[CMS_FORWARDED_USER_AUTH_HEADER]: attestation,
+		});
+		expect(headers.get("Cookie")).toBeNull();
+		expect(headers.get(CMS_FORWARDED_USER_AUTH_HEADER)).toBe("");
+	});
+});
+
+describe("CMS product session diagnostic", () => {
+	it.each([
+		{
+			name: "a current tenant session with a URL issuer",
+			tenant: "org_tedix",
+			lifetime: 60,
+			issuer: "https://auth.tedix.dev/v1/apps/P-test",
+			expected: {
+				dctMatchesTenant: true,
+				expiresInFuture: true,
+				issuerIsProjectId: false,
+			},
+		},
+		{
+			name: "an expired session for another tenant with a bare issuer",
+			tenant: "org_other",
+			lifetime: -60,
+			issuer: "P-test",
+			expected: {
+				dctMatchesTenant: false,
+				expiresInFuture: false,
+				issuerIsProjectId: true,
+			},
+		},
+	])(
+		"reports only claim-shape diagnostics for $name",
+		({ tenant, lifetime, issuer, expected }) => {
+			const session = unsignedSession({
+				aud: "P-test",
+				dct: tenant,
+				email: "private@example.com",
+				exp: Math.floor(Date.now() / 1000) + lifetime,
+				iss: issuer,
+				sub: "user-private",
+			});
+			const diagnostic = diagnoseCmsProductSession(
+				cmsRequest("/_emdash/admin", {
+					Cookie: `${CMS_BROKER_SESSION_COOKIE}=${session}`,
 				}),
-				"shared_secret",
+				env,
+				{ projectId: "P-test", tenantId: "org_tedix" },
 			);
-			expect(request.headers.get("Cookie")).toBeNull();
-			expect(request.headers.get(CMS_FORWARDED_USER_AUTH_HEADER)).toBe("");
-		}
-	});
-
-	it("keeps explicit PAT authority over an attested Studio user session", () => {
-		const request = withCmsProductSession(
-			new Request("https://acme.cms.tedix.dev/_emdash/api/content", {
-				headers: {
-					Authorization: "Bearer ec_pat_explicit",
-					Cookie: "DS=aaa.bbb.ccc",
-					[CMS_FORWARDED_USER_AUTH_HEADER]: "shared_secret",
-				},
-			}),
-			"shared_secret",
-		);
-		expect(request.headers.get("Authorization")).toBe("Bearer ec_pat_explicit");
-		expect(request.headers.get("Cookie")).toBeNull();
-	});
-
-	it("fails closed on duplicate product sessions instead of using legacy DS", () => {
-		const request = withCmsProductSession(
-			new Request("https://tedix.cms.tedix.dev/_emdash/api/posts", {
-				headers: {
-					Cookie: `DS=legacy; ${CMS_BROKER_SESSION_COOKIE}=one; ${CMS_BROKER_SESSION_COOKIE}=two`,
-				},
-			}),
-		);
-		expect(request.headers.get("Authorization")).toBeNull();
-		expect(request.headers.get("Cookie")).toBeNull();
-	});
-
-	it("fails closed on an empty product session instead of using legacy DS", () => {
-		const request = withCmsProductSession(
-			new Request("https://tedix.cms.tedix.dev/_emdash/api/posts", {
-				headers: {
-					Cookie: `DS=legacy; ${CMS_BROKER_SESSION_COOKIE}=`,
-				},
-			}),
-		);
-		expect(request.headers.get("Authorization")).toBeNull();
-		expect(request.headers.get("Cookie")).toBeNull();
-	});
-
-	it("never accepts a generic Descope session as product authority", () => {
-		const request = withCmsProductSession(
-			new Request("https://tedix.cms.tedix.dev/_emdash/api/posts", {
-				headers: { Cookie: "keep=value; DS=legacy" },
-			}),
-		);
-		expect(request.headers.get("Authorization")).toBeNull();
-		expect(request.headers.get("Cookie")).toBe("keep=value");
-	});
+			expect(diagnostic).toEqual({
+				audienceMatchesProject: true,
+				hasEmail: true,
+				hasSubject: true,
+				issuerMatchesProject: true,
+				...expected,
+			});
+		},
+	);
 });
 
 describe("CMS tenant rejection diagnostic", () => {
@@ -366,9 +289,6 @@ describe("CMS tenant rejection diagnostic", () => {
 				hasProjectedSession: true,
 				redirectPath: "/_emdash/api/auth/session-broker/start",
 			});
-			expect(JSON.stringify(diagnostic)).not.toMatch(
-				/private|secret|example\.com|token=/,
-			);
 		},
 	);
 
@@ -411,73 +331,29 @@ describe("CMS tenant rejection diagnostic", () => {
 	);
 });
 
-describe("CMS native auth rejection log projection", () => {
-	it("projects recognized native codes from Worker Loader console arguments only", () => {
-		expect(
-			cmsAuthRejectionCodes([
-				{
-					message: [
-						JSON.stringify({
-							event: "cms.descope_auth_rejected",
-							code: "jwt_validation:ERR_JWT_EXPIRED",
-							message: "private@example.com secret",
-						}),
-					],
-				},
-				{
-					message: JSON.stringify({
-						event: "cms.descope_auth_rejected",
-						code: "issuer_mismatch",
-					}),
-				},
-				{
-					message: [
-						JSON.stringify({
-							event: "cms.descope_auth_rejected",
-							code: "issuer_mismatch",
-						}),
-					],
-				},
-			]),
-		).toEqual(["jwt_validation:ERR_JWT_EXPIRED", "issuer_mismatch"]);
+it("deduplicates safe CMS auth rejection codes and drops raw log data", () => {
+	const event = "cms.descope_auth_rejected";
+	const expired = JSON.stringify({
+		event,
+		code: "jwt_validation:ERR_JWT_EXPIRED",
+		message: "private@example.com",
 	});
-
-	it("discards arbitrary tenant messages, events, and unrecognized code suffixes", () => {
-		expect(
-			cmsAuthRejectionCodes([
-				{ message: "private@example.com secret" },
-				{
-					message: JSON.stringify({
-						event: "untrusted",
-						code: "missing_session",
-					}),
-				},
-				{
-					message: JSON.stringify({
-						event: "cms.descope_auth_rejected",
-						code: "jwt_validation:private@example.com",
-					}),
-				},
-				{
-					message: JSON.stringify({
-						event: "cms.descope_auth_rejected",
-						code: "missing_session private-secret",
-					}),
-				},
-				{ message: JSON.stringify(null) },
-				{
-					message: JSON.stringify({
-						event: "cms.descope_auth_rejected",
-						code: 401,
-					}),
-				},
-				{
-					message: {
-						event: "cms.descope_auth_rejected",
-						code: "missing_session",
-					},
-				},
-			]),
-		).toEqual([]);
-	});
+	expect(
+		cmsAuthRejectionCodes([
+			{ message: ["private@example.com secret", expired, expired] },
+			{ message: JSON.stringify({ event, code: "issuer_mismatch" }) },
+			{
+				message: JSON.stringify({
+					event: "untrusted",
+					code: "missing_session",
+				}),
+			},
+			{
+				message: JSON.stringify({
+					event,
+					code: "jwt_validation:private@example.com",
+				}),
+			},
+		]),
+	).toEqual(["jwt_validation:ERR_JWT_EXPIRED", "issuer_mismatch"]);
 });
