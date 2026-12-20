@@ -181,10 +181,8 @@ describe("the agent's file reads", () => {
 		).rejects.toThrow("Approval required");
 
 		const first = await files.readFileText({ outputId: "long" });
-		expect(first).toMatchObject({
-			readable: true,
-			nextStartLine: expect.any(Number),
-		});
+		expect(first.readable).toBe(true);
+		expect(first.nextStartLine).toBeTypeOf("number");
 		const last = await files.readFileText({
 			outputId: "long",
 			startLine: first.nextStartLine,

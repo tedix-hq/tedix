@@ -51,37 +51,41 @@ it("only removes the logo after confirmation and lets the user retry a failed re
 		expect(deleteImage).not.toHaveBeenCalled();
 
 		await act(async () => button("Remove").click());
-		await act(async () => {
-			button("Remove logo").click();
-			await new Promise((resolve) => setTimeout(resolve, 0));
+		await act(async () => button("Remove logo").click());
+		await vi.waitFor(async () => {
+			await act(async () => {});
+			const pendingButton = document.querySelector<HTMLButtonElement>(
+				'[role="alertdialog"] button[aria-busy="true"]',
+			);
+			expect(pendingButton?.textContent).toContain("Removing…");
+			expect(pendingButton?.disabled).toBe(true);
+			expect(button("Cancel").disabled).toBe(true);
 		});
 		expect(deleteImage).toHaveBeenCalledExactlyOnceWith({
 			entityType: "organization",
 			entityId: "org-example",
 		});
-		const pendingButton = document.querySelector<HTMLButtonElement>(
-			'[role="alertdialog"] button[aria-busy="true"]',
-		);
-		expect(pendingButton?.textContent).toContain("Removing…");
-		expect(pendingButton?.disabled).toBe(true);
-		expect(button("Cancel").disabled).toBe(true);
 
-		await act(async () => {
-			firstRequest.reject(new Error("Could not remove the logo"));
-			await firstRequest.promise.catch(() => {});
-			await new Promise((resolve) => setTimeout(resolve, 0));
+		await act(async () =>
+			firstRequest.reject(new Error("Could not remove the logo")),
+		);
+		await vi.waitFor(async () => {
+			await act(async () => {});
+			expect(
+				document.querySelector('[role="alertdialog"]')?.textContent,
+			).toContain("Could not remove the logo");
 		});
-		expect(
-			document.querySelector('[role="alertdialog"]')?.textContent,
-		).toContain("Could not remove the logo");
 		expect(onChanged).not.toHaveBeenCalled();
 
 		await act(async () => button("Try again").click());
+		await vi.waitFor(async () => {
+			await act(async () => {});
+			expect(
+				document.querySelector('[role="alertdialog"][data-open]'),
+			).toBeNull();
+		});
 		expect(deleteImage).toHaveBeenCalledTimes(2);
 		expect(onChanged).toHaveBeenCalledTimes(1);
-		expect(
-			document.querySelector('[role="alertdialog"][data-open]'),
-		).toBeNull();
 	} finally {
 		act(() => root.unmount());
 		client.clear();

@@ -48,21 +48,22 @@ it("loads the routing mode again when Retry is clicked after a failed read", asy
 			),
 		).not.toBeNull();
 
-		await act(async () => {
-			firstRead.reject(new Error("Service unavailable"));
-			await new Promise((resolve) => setTimeout(resolve, 0));
+		await act(async () => firstRead.reject(new Error("Service unavailable")));
+		const retry = await vi.waitFor(async () => {
+			await act(async () => {});
+			const button = [...container.querySelectorAll("button")].find(
+				(button) => button.textContent === "Retry",
+			);
+			expect(button).toBeDefined();
+			return button;
 		});
-		const retry = [...container.querySelectorAll("button")].find(
-			(button) => button.textContent === "Retry",
-		);
-		expect(retry).toBeDefined();
-		await act(async () => {
-			retry?.click();
-			await new Promise((resolve) => setTimeout(resolve, 0));
-		});
+		await act(async () => retry?.click());
 
+		await vi.waitFor(async () => {
+			await act(async () => {});
+			expect(container.textContent).toContain("Routing mode: Economy");
+		});
 		expect(readRoutingMode.mock.calls).toEqual([[itemId], [itemId]]);
-		expect(container.textContent).toContain("Routing mode: Economy");
 		expect(container.textContent).not.toContain("could not be loaded");
 	} finally {
 		await act(async () => root.unmount());
