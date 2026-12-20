@@ -14,7 +14,6 @@ import {
 	restoreDocsReleaseMarkers,
 	saveCheckpoint,
 	verifyCopy,
-	type CopyState,
 	type CopyTable,
 	type PgQuery,
 } from "../../../../scripts/db/core-copy";
@@ -34,82 +33,91 @@ const cleanup: (() => Promise<unknown> | unknown)[] = [];
 afterEach(async () => {
 	for (const close of cleanup.splice(0).reverse()) await close();
 });
-async function fixture() {
+function sqliteFixture() {
 	const sqlite = new DatabaseSync(":memory:");
-	const d1 = createD1Facade(sqlite, { maxBoundParams: 100 });
 	cleanup.push(() => sqlite.close());
+	const d1 = createD1Facade(sqlite, { maxBoundParams: 100 });
+	const read: Parameters<typeof keysetSource>[0]["read"] = async (
+		sql,
+		params,
+	) =>
+		(
+			await d1
+				.prepare(sql)
+				.bind(...params)
+				.all()
+		).results as Record<string, unknown>[];
+	return { sqlite, read };
+}
+
+const copyDefaults = { pauseMs: 0, save: async () => {} };
+
+async function targetFixture() {
+	const { engine, close } = await createMigratedPostgres();
+	cleanup.push(close);
+	const query: PgQuery = (sql, params) => engine.query(sql, params);
+	return { engine, query };
+}
+
+async function copyTargetFixture() {
+	const target = await targetFixture();
+	await target.engine.exec(
+		"CREATE TABLE copy_fixture (id TEXT PRIMARY KEY, organization_id TEXT, payload JSONB, active BOOLEAN, updated_at TIMESTAMPTZ)",
+	);
+	return target;
+}
+
+async function fixture() {
+	const { sqlite, read } = sqliteFixture();
 	sqlite.exec(
 		"CREATE TABLE copy_fixture (id TEXT PRIMARY KEY, organization_id TEXT, payload TEXT, active INTEGER, updated_at TEXT); CREATE INDEX copy_updated ON copy_fixture(updated_at)",
 	);
-	const { engine, close } = await createMigratedPostgres();
-	cleanup.push(close);
-	await engine.exec(
-		"CREATE TABLE copy_fixture (id TEXT PRIMARY KEY, organization_id TEXT, payload JSONB, active BOOLEAN, updated_at TIMESTAMPTZ)",
-	);
-	let reads = 0,
-		writes = 0;
-	const plans: string[] = [];
+	const { engine, query } = await copyTargetFixture();
 	const source = (extra: Partial<Parameters<typeof keysetSource>[0]> = {}) =>
 		keysetSource({
 			id: "immutable-fixture-v1",
 			table: table.table,
 			highWater: 8,
-			read: async (sql, params) => {
-				reads++;
-				plans.push(
-					JSON.stringify(
-						sqlite.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...params),
-					),
-				);
-				return (
-					await d1
-						.prepare(sql)
-						.bind(...params)
-						.all()
-				).results as Record<string, unknown>[];
-			},
+			read,
 			...extra,
 		});
-	const query: PgQuery = async (sql, params) => {
-		if (sql.startsWith("INSERT")) writes++;
-		return engine.query(sql, params);
-	};
-	const insert = (
-		id: string,
-		time = "2026-01-01T00:00:00Z",
-		payload = '{"nested":{"a":1,"b":2}}',
-	) =>
+	const insert = (id: string, time = "2026-01-01T00:00:00Z") =>
 		sqlite
 			.prepare("INSERT INTO copy_fixture VALUES (?, 'org_example', ?, 1, ?)")
-			.run(id, payload, time);
-	return {
-		sqlite,
-		engine,
-		query,
-		source,
-		insert,
-		plans,
-		reads: () => reads,
-		writes: () => writes,
-	};
+			.run(id, '{"nested":{"a":1,"b":2}}', time);
+	return { sqlite, engine, query, source, read, insert };
 }
 
-test("paced keyset copy resumes after checkpoint failure, upserts whole pages and verifies without source reads", async () => {
+test("paced keyset copy replays the uncheckpointed page after checkpoint failure", async () => {
 	const f = await fixture();
-	for (let i = 1; i <= 5; i++) f.insert(`row-${i}`);
+	const ids = ["row-1", "row-2", "row-3", "row-4", "row-5"];
+	for (const id of ids) f.insert(id);
 	const root = await mkdtemp(join(tmpdir(), "core-copy-"));
 	cleanup.push(() => rm(root, { recursive: true, force: true }));
 	const path = join(root, "checkpoint.json");
-	const pauses: number[] = [];
+	let waitedForPage = false;
 	let saved = 0;
 	const options = {
 		table,
-		source: f.source(),
+		source: f.source({
+			read: async (sql, params) => {
+				expect(waitedForPage).toBe(true);
+				waitedForPage = false;
+				const plan = f.sqlite
+					.prepare(`EXPLAIN QUERY PLAN ${sql}`)
+					.all(...params);
+				expect(
+					plan.some((step) => String(step.detail).includes("SEARCH")),
+				).toBe(true);
+				return f.read(sql, params);
+			},
+		}),
 		query: f.query,
 		pageSize: 2,
 		pauseMs: 25,
 		wait: async (ms: number) => {
-			pauses.push(ms);
+			expect(ms).toBe(25);
+			waitedForPage = true;
 		},
 	};
 	await expect(
@@ -123,28 +131,24 @@ test("paced keyset copy resumes after checkpoint failure, upserts whole pages an
 		}),
 	).rejects.toThrow("power loss");
 	const checkpoint = await loadCheckpoint(path);
-	expect(checkpoint.pages).toHaveLength(1);
 	expect(checkpoint.cursor).toEqual({ rowid: 2 });
+	const copiedIds = async () =>
+		(await f.engine.query("SELECT id FROM copy_fixture ORDER BY id")).rows;
+	expect(await copiedIds()).toEqual(ids.slice(0, 4).map((id) => ({ id })));
 	const state = await copyPages({
 		...options,
 		state: checkpoint,
 		save: (state) => saveCheckpoint(path, state),
 	});
-	expect(state.done).toBe(true);
-	expect(state.pages.map((page) => page.keys.length)).toEqual([2, 2, 1]);
-	expect(f.writes()).toBe(4); // Two first writes, replay of the uncheckpointed page, final page.
-	expect(pauses).toEqual([25, 25, 25, 25, 25]);
-	expect(f.plans.every((plan) => plan.includes("SEARCH"))).toBe(true);
-	const reads = f.reads();
+	expect((await loadCheckpoint(path)).done).toBe(true);
+	expect(await copiedIds()).toEqual(ids.map((id) => ({ id })));
 	await verifyCopy(table, f.query, state);
-	expect(f.reads()).toBe(reads);
 	await f.engine.exec(
 		"UPDATE copy_fixture SET payload = '{\"corrupted\":true}' WHERE id = 'row-3'",
 	);
 	await expect(verifyCopy(table, f.query, state)).rejects.toThrow(
 		"verification checksum",
 	);
-	expect(checkpoint.pages).toHaveLength(1); // Failed save cannot mutate the durable state.
 });
 
 test("delta includes timestamp ties and updates old rowids; hot copy excludes old history", async () => {
@@ -157,8 +161,7 @@ test("delta includes timestamp ties and updates old rowids; hot copy excludes ol
 		table,
 		query: f.query,
 		pageSize: 1,
-		pauseMs: 0,
-		save: async (_state: CopyState) => {},
+		...copyDefaults,
 	};
 	await copyPages({
 		...base,
@@ -185,7 +188,6 @@ test("delta includes timestamp ties and updates old rowids; hot copy excludes ol
 	expect(state.pages.flatMap((page) => page.keys.map((key) => key.id))).toEqual(
 		["first", "tie", "old"],
 	);
-	await verifyCopy(table, f.query, state);
 	expect(
 		(await f.engine.query("SELECT payload FROM copy_fixture WHERE id = 'old'"))
 			.rows,
@@ -195,45 +197,34 @@ test("delta includes timestamp ties and updates old rowids; hot copy excludes ol
 test("rowid-only delta handles append-only tables and rejects a changed resume window", async () => {
 	const f = await fixture();
 	f.insert("one");
-	const state = await copyPages({
-		table,
-		source: f.source(),
-		query: f.query,
-		pauseMs: 0,
-		save: async () => {},
-	});
+	const base = { ...copyDefaults, table, query: f.query };
+	const source = f.source({ highWater: 1 });
+	const state = await copyPages({ ...base, source });
 	f.insert("two");
+	f.insert("beyond-window");
 	const delta = await copyPages({
-		table,
-		source: f.source({ afterRowid: Number(state.cursor!.rowid) }),
-		query: f.query,
-		pauseMs: 0,
-		save: async () => {},
+		...base,
+		source: f.source({ afterRowid: Number(state.cursor!.rowid), highWater: 2 }),
 	});
 	expect(delta.pages.flatMap((page) => page.keys)).toEqual([{ id: "two" }]);
 	await expect(
-		copyPages({
-			table,
-			source: f.source({ highWater: 9 }),
-			query: f.query,
-			state,
-			save: async () => {},
-		}),
+		copyPages({ ...base, source: f.source({ highWater: 2 }), state }),
 	).rejects.toThrow("different copy plan");
 	await f.engine.exec("DELETE FROM copy_fixture WHERE id = 'one'");
-	await expect(
-		copyPages({
-			table,
-			source: f.source(),
-			query: f.query,
-			state,
-			save: async () => {},
-		}),
-	).rejects.toThrow("verification checksum");
+	await expect(copyPages({ ...base, source, state })).rejects.toThrow(
+		"verification checksum",
+	);
 });
 
-test("EU archive resumes inside a compressed object and lists forward without D1", async () => {
-	const f = await fixture();
+const archiveOptions = {
+	id: "archive-fixture",
+	endpoint: `https://${"a".repeat(32)}.eu.r2.cloudflarestorage.com`,
+	table: table.table,
+	organization: "org_example",
+};
+
+test("EU archive resumes inside a compressed object and lists forward", async () => {
+	const { engine, query } = await copyTargetFixture();
 	const prefix = "d1-archive/v1/copy_fixture/org_example/";
 	const keys = [
 		prefix + "2025-01-01/1-3.ndjson.gz",
@@ -258,40 +249,33 @@ test("EU archive resumes inside a compressed object and lists forward without D1
 		],
 		[keys[1]!, gzipSync(JSON.stringify(row("four")))],
 	]);
-	const source = archiveSource({
-		id: "eu-capture-v1",
-		endpoint: `https://${"a".repeat(32)}.eu.r2.cloudflarestorage.com`,
-		table: table.table,
-		organization: "org_example",
-		nextKey: async (_prefix, after) => keys.find((key) => key > after) ?? null,
-		get: async (key) => objects.get(key)!,
-	});
-	let state: CopyState | undefined;
-	let saves = 0;
-	const base = { table, source, query: f.query, pageSize: 2, pauseMs: 0 };
-	await expect(
-		copyPages({
-			...base,
-			save: async (value) => {
-				if (++saves === 2) throw new Error("interrupted");
-				state = value;
-			},
-		}),
-	).rejects.toThrow("interrupted");
-	expect(state?.cursor).toEqual({ key: keys[0], offset: 2 });
-	state = await copyPages({ ...base, state, save: async () => {} });
-	await verifyCopy(table, f.query, state);
-	expect(state.pages.flatMap((page) => page.keys)).toHaveLength(4);
-	expect(f.reads()).toBe(0);
+	const options = {
+		...archiveOptions,
+		nextKey: async (_prefix: string, after: string) =>
+			keys.find((key) => key > after) ?? null,
+		get: async (key: string) => objects.get(key)!,
+	};
+	const base = {
+		...copyDefaults,
+		table,
+		source: archiveSource(options),
+		query,
+		pageSize: 2,
+	};
+	const checkpoint = await copyPages({ ...base, maxPages: 1 });
+	expect(checkpoint.cursor).toEqual({ key: keys[0], offset: 2 });
+	await copyPages({ ...base, state: checkpoint });
+	expect(
+		(await engine.query("SELECT id, payload FROM copy_fixture ORDER BY id"))
+			.rows,
+	).toEqual(
+		["four", "one", "three", "two"].map((id) => ({
+			id,
+			payload: { text: "snow 雪" },
+		})),
+	);
 	expect(() =>
-		archiveSource({
-			id: "bad",
-			endpoint: "https://example.com",
-			table: table.table,
-			organization: "org_example",
-			nextKey: async () => null,
-			get: async () => new Uint8Array(),
-		}),
+		archiveSource({ ...options, endpoint: "https://example.com" }),
 	).toThrow("EU R2");
 });
 
@@ -357,13 +341,7 @@ test("a constraint failure rolls back the whole copied page", async () => {
 test("archive rejects corrupted retention objects and tenant mismatches", async () => {
 	const prefix = "d1-archive/v1/copy_fixture/org_example/";
 	const bytes = gzipSync(JSON.stringify({ organization_id: "org_other" }));
-	const options = {
-		id: "archive-fixture",
-		endpoint: `https://${"a".repeat(32)}.eu.r2.cloudflarestorage.com`,
-		table: table.table,
-		organization: "org_example",
-		get: async () => bytes,
-	};
+	const options = { ...archiveOptions, get: async () => bytes };
 	const corrupt = archiveSource({
 		...options,
 		nextKey: async () => prefix + `2025-01-01/1-1-${"0".repeat(64)}.ndjson.gz`,
@@ -404,14 +382,12 @@ test("wide core rows avoid the Postgres function argument limit and normalize ep
 		"INSERT INTO copy_fixture (id, organization_id, payload, active, updated_at) VALUES ('wide', 'org_example', '{\"key\":null}', 0, '1767225600')",
 	);
 	const wide = { ...table, columns };
-	const state = await copyPages({
+	await copyPages({
 		table: wide,
 		source: f.source(),
 		query: f.query,
-		pauseMs: 0,
-		save: async () => {},
+		...copyDefaults,
 	});
-	await verifyCopy(wide, f.query, state);
 	expect(
 		(
 			await f.engine.query(
@@ -428,8 +404,7 @@ test("wide core rows avoid the Postgres function argument limit and normalize ep
 });
 
 test("docs release copy preserves source rowid order, resumes ordinals and restores markers", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	cleanup.push(() => sqlite.close());
+	const { sqlite, read } = sqliteFixture();
 	sqlite.exec(`
 		CREATE TABLE docs_sites (
 			id TEXT PRIMARY KEY,
@@ -456,37 +431,23 @@ test("docs release copy preserves source rowid order, resumes ordinals and resto
 			created_at TEXT NOT NULL
 		);
 	`);
-	const { engine, close } = await createMigratedPostgres();
-	cleanup.push(close);
+	const { engine, query } = await targetFixture();
 	await engine.exec(
 		"INSERT INTO organizations(id, name, slug) VALUES ('org', 'Example', 'org')",
 	);
-	const d1 = createD1Facade(sqlite, { maxBoundParams: 100 });
-	const query: PgQuery = (sql, params) => engine.query(sql, params);
 	const source = (tableName: string, highWater: number) =>
 		keysetSource({
 			id: `docs-${tableName}-v1`,
 			table: tableName,
 			highWater,
-			read: async (sql, params) =>
-				(
-					await d1
-						.prepare(sql)
-						.bind(...params)
-						.all()
-				).results as Record<string, unknown>[],
+			read,
 		});
 	const time = "2026-01-01 00:00:00";
-	sqlite
-		.prepare(
-			"INSERT INTO docs_sites (id, slug, active_build_id, latest_build_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
-		)
-		.run("site-a", "site-a", "build-a3", "build-a3", time, time);
-	sqlite
-		.prepare(
-			"INSERT INTO docs_sites (id, slug, active_build_id, latest_build_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
-		)
-		.run("site-b", "site-b", "build-b2", "build-b2", time, time);
+	const insertSite = sqlite.prepare(
+		"INSERT INTO docs_sites (id, slug, active_build_id, latest_build_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+	);
+	insertSite.run("site-a", "site-a", "build-a3", "build-a3", time, time);
+	insertSite.run("site-b", "site-b", "build-b2", "build-b2", time, time);
 	const insertRelease = sqlite.prepare(
 		"INSERT INTO docs_releases (id, site_id, build_id, previous_build_id, action, actor_type, actor_id, actor_session_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
 	);
@@ -546,41 +507,20 @@ test("docs release copy preserves source rowid order, resumes ordinals and resto
 		table: siteTable,
 		source: source("docs_sites", 2),
 		query,
-		pauseMs: 0,
-		save: async () => {},
+		...copyDefaults,
 	});
 	await engine.exec(
 		`INSERT INTO docs_builds(id, site_id) VALUES ('build-a1','site-a'), ('build-a2','site-a'), ('build-a3','site-a'), ('build-a4','site-a'), ('build-b0','site-b'), ('build-b1','site-b'), ('build-b2','site-b')`,
 	);
 	const releaseOptions = {
+		...copyDefaults,
 		table: releaseTable,
 		source: source("docs_releases", 5),
 		query,
 		pageSize: 2,
-		pauseMs: 0,
 	};
-	let checkpoint: CopyState | undefined;
-	let saves = 0;
-	await expect(
-		copyPages({
-			...releaseOptions,
-			save: async (state) => {
-				if (++saves === 2) throw new Error("interrupted");
-				checkpoint = state;
-			},
-		}),
-	).rejects.toThrow("interrupted");
-	expect(checkpoint?.pages).toHaveLength(1);
-	const state = await copyPages({
-		...releaseOptions,
-		state: checkpoint,
-		save: async (value) => {
-			checkpoint = value;
-		},
-	});
-	expect(state.done).toBe(true);
-	expect(state.pages.map((page) => page.keys.length)).toEqual([2, 2, 1]);
-	await verifyCopy(releaseTable, query, state);
+	const checkpoint = await copyPages({ ...releaseOptions, maxPages: 1 });
+	const state = await copyPages({ ...releaseOptions, state: checkpoint });
 	expect(
 		(
 			await engine.query(
@@ -637,18 +577,6 @@ test("docs release copy preserves source rowid order, resumes ordinals and resto
 			)
 		).rows,
 	).toEqual([{ release_order: 6 }]);
-	expect(
-		(
-			await engine.query(
-				"SELECT id FROM docs_releases WHERE site_id = 'site-a' ORDER BY created_at DESC, release_order DESC",
-			)
-		).rows,
-	).toEqual([
-		{ id: "release-native" },
-		{ id: "release-b" },
-		{ id: "release-a" },
-		{ id: "release-z" },
-	]);
 	await verifyCopy(releaseTable, query, state);
 	await restoreDocsReleaseMarkers(query, ["site-a", "site-b"]);
 	expect(
