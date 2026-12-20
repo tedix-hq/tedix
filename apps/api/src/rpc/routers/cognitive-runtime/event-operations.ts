@@ -28,10 +28,10 @@ import { insertAuditEvent } from "@tedix/db/queries/audit";
 import { auditActor } from "../../audit-helpers";
 import { readOptionalHomePlanFromRun } from "../kernel/home-plan";
 import { sameJsonValue, toJsonRecord } from "@tedix/db/utils/json";
+import { isWorkstationEgressEventKind } from "./event-kinds";
 import {
 	DEFAULT_RUNTIME_BACKEND,
 	insertRuntimeEvent,
-	isWorkstationEgressEventKind,
 	isTrustedRuntimeArtifactCaller,
 	nowIso,
 	requireTediAccess,

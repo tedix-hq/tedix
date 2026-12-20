@@ -7,7 +7,6 @@ import {
 	buildTediRuntimeEvent,
 } from "@tedix/api-contract/utils/runtime-events";
 import {
-	type TediRuntimeEventInsert,
 	type TediRuntimeEventKind,
 	getTediRuntimeEventById,
 	insertTediRuntimeEvent,
@@ -36,22 +35,17 @@ import {
 } from "../../../kernel/runtime-submission-bridge";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { findRuntimeEventRow } from "./event-reads";
-import {
-	nonNullRecord,
-	normalizeRuntimeEvent,
-	stringFromPayload,
-} from "./runtime-event-normalize";
+import { normalizeRuntimeEvent } from "./runtime-event-normalize";
+
+export {
+	type RuntimeEventKindDbCoversContract,
+	runtimeEventKindDbCoversContract,
+	WORKSTATION_EGRESS_EVENT_KINDS,
+	isWorkstationEgressEventKind,
+	workstationFromEgressEvent,
+} from "./event-kinds";
 
 export const PLATFORM_OPERATOR_MCP_APP_SLUG = "tedix-unified";
-
-export type RuntimeEventKindDbCoversContract =
-	TediRuntimeEvent["kind"] extends TediRuntimeEventInsert["kind"]
-		? true
-		: never;
-
-export const runtimeEventKindDbCoversContract: RuntimeEventKindDbCoversContract = true;
-
-void runtimeEventKindDbCoversContract;
 
 export const cognitiveRuntimeOs = implement(
 	cognitiveRuntimeContract,
@@ -65,15 +59,6 @@ export const DEFAULT_RUNTIME_BACKEND = DEFAULT_COGNITIVE_RUNTIME_BACKEND;
 
 export function nowIso() {
 	return new Date().toISOString();
-}
-
-export const WORKSTATION_EGRESS_EVENT_KINDS = new Set([
-	"workstation.egress.allow",
-	"workstation.egress.deny",
-]);
-
-export function isWorkstationEgressEventKind(kind: string): boolean {
-	return WORKSTATION_EGRESS_EVENT_KINDS.has(kind);
 }
 
 /**
@@ -364,30 +349,4 @@ export async function insertRuntimeEvent(
 		ErrorCodes.CONFLICT,
 		"Runtime event insert was ignored and no existing event was found",
 	);
-}
-
-export function workstationFromEgressEvent(event: TediRuntimeEvent) {
-	const payload = nonNullRecord(event.payload) ?? {};
-	const runtimeMetadata = nonNullRecord(event.runtime?.metadata) ?? {};
-	const profileId =
-		stringFromPayload(payload.profileId) ??
-		stringFromPayload(runtimeMetadata.profileId);
-	const workstationId =
-		stringFromPayload(payload.workstationId) ??
-		stringFromPayload(runtimeMetadata.workstationId) ??
-		stringFromPayload(event.runtime?.externalId);
-	if (profileId !== "general" || !workstationId) return null;
-	return {
-		profileId: "general" as const,
-		workstationId,
-		leaseId:
-			stringFromPayload(payload.leaseId) ??
-			stringFromPayload(runtimeMetadata.leaseId) ??
-			null,
-		sessionId:
-			stringFromPayload(payload.sessionId) ??
-			stringFromPayload(runtimeMetadata.sessionId) ??
-			null,
-		participantIds: [event.tediId],
-	};
 }

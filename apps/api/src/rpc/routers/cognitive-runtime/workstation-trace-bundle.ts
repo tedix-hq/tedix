@@ -11,7 +11,7 @@ import { recordHarnessSubjectTraceBundle } from "@tedix/db/queries/harness-versi
 import {
 	isWorkstationEgressEventKind,
 	workstationFromEgressEvent,
-} from "./events-policy";
+} from "./event-kinds";
 import { nonNullRecord, stringFromPayload } from "./runtime-event-normalize";
 
 export async function recordWorkstationEgressTraceBundle(
