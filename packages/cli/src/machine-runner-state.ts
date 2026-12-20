@@ -6,6 +6,7 @@ import { laneChildEnv } from "./lane-child-env";
 import { laneCommand } from "./lane-command";
 import { alive } from "./machine-tools-identity";
 import { readRunnersPause } from "./runners-pause";
+import { CLI_VERSION } from "./shared";
 import {
 	type PushQueueState,
 	readPushQueues,
@@ -60,8 +61,14 @@ function pushQueueLines(queues: PushQueueState[], now: number): string[] {
 	});
 }
 
-/** The run steps read_runner_state counts, in the order a run takes them. */
-const RUN_EVENTS = ["routed", "admitted", "settled", "run-failed"] as const;
+/** The run steps read_runner_state counts, in the order a run takes them, and a held request. */
+const RUN_EVENTS = [
+	"routed",
+	"admitted",
+	"settled",
+	"run-failed",
+	"request-held",
+] as const;
 
 function parseJson(text: string): unknown {
 	try {
@@ -155,21 +162,30 @@ const reasonLines = (reasons: Reasons, limit: number, indent: string) =>
 		);
 
 type RunCounts = Record<(typeof RUN_EVENTS)[number], number>;
+type Window = { since: number; until: number };
+const isoMinute = (at: number) => new Date(at).toISOString().slice(11, 16);
 async function runnerSection(
 	base: NodeJS.ProcessEnv,
 	directory: string,
-	windowMs: number,
+	window: Window,
 	focus?: string,
 	needle?: string,
 ): Promise<
 	| {
+			name: string;
 			text: string;
-			counts: RunCounts;
+			/** Undefined when no dispatcher log could be read: unknown, not zero. */
+			counts?: RunCounts;
+			/** The log reaches back only part of the window, so counts are lower bounds. */
+			partial: boolean;
+			live: number;
+			held: number;
 			types: Map<string, number>;
 			reasons: Reasons;
 	  }
 	| undefined
 > {
+	const { since, until } = window;
 	const source = await readJson(join(directory, "health-source.json"));
 	if (!isRecord(source) || typeof source.executor !== "string") return;
 	// The newest receipt of each Work Item says where its run stands.
@@ -208,7 +224,7 @@ async function runnerSection(
 					(phase === "settling" ||
 						(["preparing", "admitted"].includes(phase) &&
 							row.outcome === undefined))
-						? Date.now() -
+						? until -
 							((await stat(join(directory, file)).catch(() => undefined))
 								?.mtimeMs ?? 0)
 						: undefined;
@@ -254,10 +270,10 @@ async function runnerSection(
 		admitted: 0,
 		settled: 0,
 		"run-failed": 0,
+		"request-held": 0,
 	};
 	const outcomes = new Map<string, number>();
 	const failed: string[] = [];
-	const since = Date.now() - windowMs;
 	const types = new Map<string, number>();
 	const focusTimes: string[] = [];
 	const reasons: Reasons = new Map();
@@ -273,7 +289,7 @@ async function runnerSection(
 		if (!isRecord(row) || typeof row.event !== "string") continue;
 		const at = typeof row.at === "string" ? Date.parse(row.at) : Number.NaN;
 		if (!Number.isNaN(at)) oldest = Math.min(oldest, at);
-		if (!(at >= since)) continue;
+		if (!(at >= since && at <= until)) continue;
 		const reason = String(row.reason ?? "").replace(/\s+/g, " ");
 		const event = row.event as (typeof RUN_EVENTS)[number];
 		types.set(row.event, (types.get(row.event) ?? 0) + 1);
@@ -301,38 +317,44 @@ async function runnerSection(
 				reason: reason.slice(0, 200),
 			});
 	}
-	const minutesShown = Math.round(windowMs / 60_000);
+	const readable = current.found || rotated?.found === true;
 	// Lines older than the oldest one read may have been cut off or rotated away.
-	const partial =
+	const cut =
 		oldest > since &&
-		(current.truncated || rotated?.truncated || rotated?.found)
-			? ` (log read back to ${new Date(oldest).toISOString().slice(11, 16)}Z only)`
-			: "";
+		(current.truncated ||
+			rotated?.truncated === true ||
+			rotated?.found === true);
+	const partial = cut
+		? ` (log read back to ${isoMinute(oldest)}Z only, so counts are lower bounds)`
+		: "";
+	const span = `${isoMinute(since)}Z to ${isoMinute(until)}Z`;
 	const typeList = [...types]
 		.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
 		.slice(0, EVENT_TYPES_SHOWN)
 		.map(([event, count]) => `${event} ${count}`)
 		.join(", ");
 	const text = [
-		`Runner ${source.executor} (CLI ${source.cliVersion ?? "unknown"}, ${runnerAlive ? "running" : "not running"})`,
-		`  Live runs: ${live.length}`,
+		`Runner ${source.executor} (CLI ${typeof source.cliVersion === "string" ? source.cliVersion : "unavailable"}, ${runnerAlive ? "running" : "not running"})`,
+		`  Live runs now: ${live.length}`,
 		...live.slice(0, 20).map(({ id, phase, by, pid, minutes: waited }) => {
 			const spent = pid === undefined ? waited : minutes.get(pid);
-			return `    ${id} ${phase}, ${by}${spent !== undefined ? `, ${spent} min` : ""}`;
+			return `    ${id} ${phase}, ${by}, ${spent === undefined ? "minutes unavailable" : `${spent} min`}`;
 		}),
-		`  Held: ${held.length}`,
+		`  Held now (stock, from receipts): ${held.length}`,
 		...held.slice(0, 5).map((line) => `    ${line}`),
 		...(held.length > 5 ? [`    and ${held.length - 5} more`] : []),
-		`  Last ${minutesShown} minutes${partial}: routed ${counts.routed}, admitted ${counts.admitted}, settled ${counts.settled}${
-			outcomes.size
-				? ` (${[...outcomes].map(([outcome, count]) => `${outcome} x${count}`).join(", ")})`
-				: ""
-		}, run-failed ${counts["run-failed"]}`,
+		readable
+			? `  Events ${span}${partial}: routed ${counts.routed}, admitted ${counts.admitted}, settled ${counts.settled}${
+					outcomes.size
+						? ` (${[...outcomes].map(([outcome, count]) => `${outcome} x${count}`).join(", ")})`
+						: ""
+				}, run-failed ${counts["run-failed"]}, request-held ${counts["request-held"]}`
+			: `  Events ${span}: unavailable (no dispatcher.log to read)`,
 		...failed.slice(-10).map((line) => `    failed ${line}`),
-		`  Events by type, last ${minutesShown} minutes${partial}${types.size > EVENT_TYPES_SHOWN ? ` (top ${EVENT_TYPES_SHOWN} of ${types.size})` : ""}: ${typeList || "none"}`,
+		`  Events by type, ${span}${partial}${types.size > EVENT_TYPES_SHOWN ? ` (top ${EVENT_TYPES_SHOWN} of ${types.size})` : ""}: ${readable ? typeList || "none" : "unavailable"}`,
 		...(focus
 			? [
-					`  ${focus}${partial}: ${types.get(focus) ?? 0}${focusTimes.length ? ` (first ${focusTimes[0]}Z, last ${focusTimes.at(-1)}Z)` : ""}`,
+					`  ${focus}${partial}: ${readable ? (types.get(focus) ?? 0) : "unavailable"}${focusTimes.length ? ` (first ${focusTimes[0]}Z, last ${focusTimes.at(-1)}Z)` : ""}`,
 					...(reasons.size ? [`  ${focus} top reasons:`] : []),
 					...reasonLines(reasons, RUNNER_REASONS, "    "),
 				]
@@ -355,16 +377,34 @@ async function runnerSection(
 				.join("; ") || "none"
 		}`,
 	].join("\n");
-	return { text, counts, types, reasons };
+	return {
+		name: String(source.executor),
+		text,
+		...(readable ? { counts } : {}),
+		partial: cut,
+		live: live.length,
+		held: held.length,
+		types,
+		reasons,
+	};
 }
 
 /** The state of every runner on this machine, as the read_runner_state tool reports it. */
 export async function readRunnerState(
-	{ configDir, env }: { configDir: string; env: NodeJS.ProcessEnv },
+	{
+		configDir,
+		env,
+		now = Date.now(),
+	}: { configDir: string; env: NodeJS.ProcessEnv; now?: number },
 	input: MachineToolInput,
 ): Promise<string> {
 	const base = laneChildEnv(env);
 	const minutes = Number(input.minutes ?? DEFAULT_WINDOW_MINUTES);
+	// One observation time for every part of the report, so its parts agree.
+	const window: Window = {
+		since: now - minutes * 60_000,
+		until: now,
+	};
 	const focus = typeof input.event === "string" ? input.event : undefined;
 	const needle =
 		typeof input.needle === "string" && input.needle ? input.needle : undefined;
@@ -375,19 +415,13 @@ export async function readRunnerState(
 			names
 				.sort()
 				.map((name) =>
-					runnerSection(
-						base,
-						join(root, name),
-						minutes * 60_000,
-						focus,
-						needle,
-					),
+					runnerSection(base, join(root, name), window, focus, needle),
 				),
 		)
 	).flatMap((section) => section ?? []);
 	const supervisor = needle
 		? await (async () => {
-				const since = Date.now() - minutes * 60_000;
+				const { since } = window;
 				const { lines } = await readLogWindow(
 					join(configDir, "supervisor.log"),
 					since,
@@ -401,21 +435,29 @@ export async function readRunnerState(
 			})()
 		: undefined;
 	const pause = readRunnersPause(configDir);
-	const paused = pause
-		? `Runners are paused by the person since ${pause.pausedAt}. The Mac is awake and answering; no run starts here until they resume.`
-		: undefined;
-	const queues = pushQueueLines(
-		readPushQueues(configDir, Date.now()),
-		Date.now(),
-	);
+	const header = [
+		`Observed ${new Date(now).toISOString()} (UTC). Window: last ${minutes} minutes, ${new Date(window.since).toISOString()} to ${new Date(now).toISOString()}.`,
+		pause
+			? `Pause: runners are paused by the person since ${pause.pausedAt}. The Mac is awake and answering; no run starts here until they resume.`
+			: "Pause: not paused.",
+		`Active CLI version (answering this call): ${CLI_VERSION}`,
+	].join("\n");
+	const queues = pushQueueLines(readPushQueues(configDir, now), now);
 	if (!sections.length)
 		return [
-			paused ?? "No runners here",
+			header,
+			"No runners here",
 			...queues,
 			...(supervisor ? [supervisor] : []),
 		].join("\n\n");
+	// A runner whose log cannot be read leaves the total unknown, not lower.
+	const unreadable = sections.filter((section) => !section.counts);
+	const lowerBound = sections.some((section) => section.partial);
 	const total = (event: (typeof RUN_EVENTS)[number]) =>
-		sections.reduce((sum, section) => sum + section.counts[event], 0);
+		sections.reduce((sum, section) => sum + (section.counts?.[event] ?? 0), 0);
+	const totals = unreadable.length
+		? `unavailable (no dispatcher.log for ${unreadable.map((section) => section.name).join(", ")})`
+		: `${lowerBound ? "at least " : ""}${RUN_EVENTS.map((event) => `${event} ${total(event)}`).join(", ")}`;
 	const all = new Map<string, number>();
 	const reasons: Reasons = new Map();
 	for (const { types, reasons: own } of sections) {
@@ -430,19 +472,20 @@ export async function readRunnerState(
 		}
 	}
 	return [
-		...(paused ? [paused] : []),
-		`All runners, last ${minutes} minutes: ${RUN_EVENTS.map((event) => `${event} ${total(event)}`).join(", ")}`,
-		`All runners, events by type: ${
+		header,
+		`All runners, events in the window: ${totals}`,
+		`All runners now: live runs ${sections.reduce((sum, section) => sum + section.live, 0)}, held (stock, from receipts) ${sections.reduce((sum, section) => sum + section.held, 0)}`,
+		`All runners, events by type in the window: ${
 			[...all]
 				.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
 				.slice(0, EVENT_TYPES_SHOWN)
 				.map(([event, count]) => `${event} ${count}`)
-				.join(", ") || "none"
+				.join(", ") || (unreadable.length ? "unavailable" : "none")
 		}`,
 		...(focus
 			? [
 					[
-						`All runners, ${focus}, last ${minutes} minutes: ${all.get(focus) ?? 0}`,
+						`All runners, ${focus}, last ${minutes} minutes: ${unreadable.length ? "unavailable" : (all.get(focus) ?? 0)}`,
 						...(reasons.size ? [`Top ${focus} reasons:`] : []),
 						...reasonLines(reasons, ALL_REASONS, "  "),
 					].join("\n"),

@@ -17,6 +17,7 @@ import { machineWorkspaces } from "./lane-machine-workspaces";
 import { forgetLinkedMachineDevice } from "./machine-device";
 import { readDesktopNightlyDiff } from "./machine-tool-desktop-nightly";
 import { machineToolHandlers } from "./machine-tool-handlers";
+import { readRunnerState } from "./machine-runner-state";
 import {
 	appendMachineToolAudit,
 	MACHINE_TOOLS_PAUSED_MESSAGE,
@@ -644,7 +645,7 @@ test("runner state counts the window's runs and names each failure's reason", as
 		configDir: root,
 	}).read_runner_state({});
 	expect(state).toContain(
-		"All runners, last 30 minutes: routed 2, admitted 1, settled 1, run-failed 1",
+		"All runners, events in the window: routed 2, admitted 1, settled 1, run-failed 1, request-held 0",
 	);
 	expect(state).toContain("failed cd59992f at ");
 	expect(state).toContain("database is locked (SQLITE_BUSY)");
@@ -706,7 +707,9 @@ test("runner state counts any event by type across a rotated log, and run folder
 	const handlers = machineToolHandlers({ checkout: root, configDir: root });
 	const state = await handlers.read_runner_state({ event: "disk-low" });
 	expect(state).toContain("All runners, disk-low, last 30 minutes: 4");
-	expect(state).toContain("events by type: disk-low 4, heartbeat-failed 1");
+	expect(state).toContain(
+		"events by type in the window: disk-low 4, heartbeat-failed 1",
+	);
 	expect(state).toMatch(/x2, latest \d\d:\d\dZ: free N GB below N GB/);
 	expect(state).toContain("checkout held for <id>");
 	const found = await handlers.read_runner_state({ needle: "1a2b3c4d" });
@@ -732,13 +735,80 @@ test("runner state says the person paused the runners, and when", async () => {
 	const root = mkdtempSync(join(tmpdir(), "tedix-runner-paused-"));
 	roots.push(root);
 	const handlers = machineToolHandlers({ checkout: root, configDir: root });
-	expect(await handlers.read_runner_state({})).toBe("No runners here");
+	const idle = await handlers.read_runner_state({});
+	expect(idle).toContain("Pause: not paused.");
+	expect(idle).toContain("No runners here");
 	writeFileSync(join(root, "runners-paused"), "2026-12-15T10:23:27.000Z");
 	const state = await handlers.read_runner_state({});
 	expect(state).toContain(
-		"Runners are paused by the person since 2026-12-15T10:23:27.000Z",
+		"runners are paused by the person since 2026-12-15T10:23:27.000Z",
 	);
 	expect(state).not.toContain("offline");
+});
+
+test("runner state counts a fixed window's events apart from held stock, and an unreadable log as unavailable", async () => {
+	const root = mkdtempSync(join(tmpdir(), "tedix-runner-window-"));
+	roots.push(root);
+	const now = Date.parse("2026-12-19T22:30:00.000Z");
+	const at = (minutes: number) =>
+		new Date(now - minutes * 60_000).toISOString();
+	const runner = (name: string, log?: string[]) => {
+		const directory = join(root, "dispatchers", name);
+		mkdirSync(directory, { recursive: true });
+		writeFileSync(
+			join(directory, "health-source.json"),
+			JSON.stringify({ executor: name, cliVersion: "2.0.0" }),
+		);
+		if (log) writeFileSync(join(directory, "dispatcher.log"), log.join("\n"));
+		return directory;
+	};
+	const event = (minutes: number, name: string) =>
+		JSON.stringify({ at: at(minutes), event: name, itemId: "a", reason: "" });
+	// Two runs held before the window: stock now, no held event in it.
+	const a1 = runner("a1", [
+		event(50, "request-held"),
+		event(31, "routed"),
+		event(29, "routed"),
+		event(28, "admitted"),
+		event(3, "settled"),
+		event(-1, "routed"),
+	]);
+	for (const id of ["1", "2"])
+		writeFileSync(
+			join(a1, `0000000${id}-0000-4000-8000-000000000000-1.json`),
+			JSON.stringify({ phase: "deferred", held: true, note: "waits" }),
+		);
+	const env = {};
+	const state = await readRunnerState(
+		{ configDir: root, env, now },
+		{ minutes: 30 },
+	);
+	expect(state).toContain(
+		"Observed 2026-12-19T22:30:00.000Z (UTC). Window: last 30 minutes, 2026-12-19T22:00:00.000Z to 2026-12-19T22:30:00.000Z.",
+	);
+	expect(state).toContain("Pause: not paused.");
+	expect(state).toMatch(/Active CLI version \(answering this call\): \S+/);
+	expect(state).toContain(
+		"All runners, events in the window: routed 1, admitted 1, settled 1, run-failed 0, request-held 0",
+	);
+	expect(state).toContain(
+		"All runners now: live runs 0, held (stock, from receipts) 2",
+	);
+	expect(state).toContain("Runner a1 (CLI 2.0.0, not running)");
+
+	// A runner with no log leaves the totals unknown, never zero.
+	runner("b2");
+	const partial = await readRunnerState(
+		{ configDir: root, env, now },
+		{ minutes: 30 },
+	);
+	expect(partial).toContain(
+		"All runners, events in the window: unavailable (no dispatcher.log for b2)",
+	);
+	expect(partial).toContain(
+		"Events 22:00Z to 22:30Z: unavailable (no dispatcher.log to read)",
+	);
+	expect(partial).toContain("routed 1, admitted 1, settled 1");
 });
 
 test("runner state reports the push queue's depth, the running train and the last trains", async () => {

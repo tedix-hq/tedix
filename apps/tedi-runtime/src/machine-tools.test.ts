@@ -51,7 +51,10 @@ function build(
 			reads += 1;
 			return reads >= (options.answerAfter ?? 1)
 				? stored({ tool: "read_file", ...options.answer })
-				: stored({ status: reads > 1 ? "claimed" : "pending" });
+				: stored({
+						tool: options.answer?.tool ?? "read_file",
+						status: reads > 1 ? "claimed" : "pending",
+					});
 		},
 	};
 	const tools: ToolSet = machineTools({
@@ -242,6 +245,50 @@ assert.deepEqual(Object.keys(build({ write: "commands" }).tools).sort(), [
 		{ callId },
 	)) as { kind: string };
 	assert.equal(still.kind, "machine_tool_pending");
+}
+
+// Runner state rechecks its one call by id until the caller's deadline: a late
+// answer arrives, and a timeout marks every field unavailable. Neither asks
+// the machine a second time.
+{
+	const late = build({
+		answerAfter: 50,
+		answer: { tool: "read_runner_state", status: "done", result: "Observed" },
+	});
+	const result = (await late.run("read_machine_runner_state", {
+		machine: "Studio",
+		deadlineSeconds: 120,
+	})) as { kind: string; result: string };
+	assert.equal(result.kind, "machine_tool_result");
+	assert.match(result.result, /\nObserved\n/);
+	assert.equal(late.requests.length, 1);
+
+	const timeout = build({
+		answerAfter: 1_000,
+		answer: { tool: "read_runner_state" },
+	});
+	const pending = (await timeout.run("read_machine_runner_state", {
+		machine: "Studio",
+		deadlineSeconds: 10,
+	})) as { kind: string; callId: string; unavailable: string[] };
+	assert.equal(pending.kind, "machine_tool_pending");
+	assert.equal(pending.callId, callId);
+	assert.ok(pending.unavailable.includes("eventCounts"));
+	assert.ok(pending.unavailable.includes("heldStock"));
+	assert.equal(timeout.clock(), 10_500);
+	assert.equal(timeout.requests.length, 1);
+
+	const recheck = build({
+		answerAfter: 4,
+		answer: { tool: "read_runner_state", status: "done", result: "Observed" },
+	});
+	const later = (await recheck.run("read_machine_tool_result", {
+		callId,
+		deadlineSeconds: 30,
+	})) as { kind: string };
+	assert.equal(later.kind, "machine_tool_result");
+	assert.equal(recheck.reads(), 4);
+	assert.deepEqual(recheck.requests, []);
 }
 
 // A background command waits until the machine takes it, so a machine that

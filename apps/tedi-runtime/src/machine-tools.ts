@@ -17,6 +17,27 @@ const WAIT_MS = 30_000;
 const POLL_MS = 1_500;
 /** The button text of the card the chat shows for a machine that never ran a command. */
 const CLOUD_OFFER_LABEL = "Run on a cloud computer";
+/** The upper bound a caller may give for rechecking one pending call. */
+const MAX_DEADLINE_SECONDS = 600;
+/** What a runner state report holds; none of it is known while its call is pending. */
+const RUNNER_STATE_FIELDS = [
+	"observedAt",
+	"window",
+	"pause",
+	"cliVersion",
+	"liveRuns",
+	"eventCounts",
+	"heldStock",
+] as const;
+const deadlineSeconds = z
+	.number()
+	.int()
+	.min(1)
+	.max(MAX_DEADLINE_SECONDS)
+	.optional()
+	.describe(
+		"How many seconds to keep rechecking the call by its id before returning it as pending.",
+	);
 
 const machine = z
 	.string()
@@ -98,6 +119,11 @@ export function machineTools(input: {
 						: call.tool === "run_command"
 							? "Use read_machine_command_output while it runs, stop_machine_command to stop it, or read_machine_tool_result for its final result."
 							: "The machine has not answered yet. Read the result later with read_machine_tool_result.",
+				// A pending report is not an empty one: say what is not known yet
+				// instead of letting a reader take it as zero.
+				...(call.tool === "read_runner_state"
+					? { unavailable: [...RUNNER_STATE_FIELDS] }
+					: {}),
 			};
 		if (call.tool === "read_image" && call.status === "done") {
 			const data = machineImageData(call.result ?? "");
@@ -156,6 +182,7 @@ export function machineTools(input: {
 		name: MachineToolName,
 		toolInput: Record<string, string | number | boolean | undefined>,
 		signal?: AbortSignal,
+		deadlineMs?: number,
 	) {
 		try {
 			const submit = async () => {
@@ -252,9 +279,10 @@ export function machineTools(input: {
 					);
 				}
 				const waitMs =
-					current.status === "pending"
+					deadlineMs ??
+					(current.status === "pending"
 						? MACHINE_TOOL_CALL_CLAIM_WINDOW_MS
-						: WAIT_MS;
+						: WAIT_MS);
 				if (now() >= started + waitMs) return shown(current);
 			}
 		} catch (error) {
@@ -452,12 +480,19 @@ export function machineTools(input: {
 				}),
 		}),
 		read_machine_runner_state: tool({
-			description: `Read the state of the runners on a machine: which agents run there, their live runs and how long each has run, runs that are held and why, the push queue (how many pushes wait, how long the train running now has run and how many lanes it carries, and how long the last three trains took), and for the last 30 minutes (or the minutes you give) how many runs were routed, admitted, settled and failed, with each failure's reason. It also counts every dispatcher event by type over that window, such as disk-low holds. Pass event to count one named event (such as skipped, checkout-held or disk-low) exactly, with its top reasons grouped per runner and across runners, so you can see why runners defer or skip work. Pass needle to get up to 50 of the newest dispatcher.log and supervisor.log lines in the window that contain that text, such as a Work Item id. Read-only; needs no approval.${about}`,
+			description: `Read the state of the runners on a machine: which agents run there, their live runs and how long each has run, runs that are held and why, the push queue (how many pushes wait, how long the train running now has run and how many lanes it carries, and how long the last three trains took), and for the last 30 minutes (or the minutes you give) how many runs were routed, admitted, settled and failed, with each failure's reason. It also counts every dispatcher event by type over that window, such as disk-low holds. Pass event to count one named event (such as skipped, checkout-held or disk-low) exactly, with its top reasons grouped per runner and across runners, so you can see why runners defer or skip work. Pass needle to get up to 50 of the newest dispatcher.log and supervisor.log lines in the window that contain that text, such as a Work Item id. The report starts with its UTC observation time, the window's start and end, the pause state and the CLI version answering; event counts in the window are kept apart from runs held now, and a count the machine cannot read says unavailable, never zero. Pass deadlineSeconds to keep rechecking the same call that long; a call still pending lists its fields as unavailable, so recheck it with read_machine_tool_result and its callId instead of asking again. Read-only; needs no approval.${about}`,
 			inputSchema: MACHINE_TOOL_INPUT_SCHEMAS.read_runner_state.extend({
 				machine,
+				deadlineSeconds,
 			}),
-			execute: ({ machine, minutes, event, needle }) =>
-				call(machine, "read_runner_state", { minutes, event, needle }),
+			execute: ({ machine, minutes, event, needle, deadlineSeconds }) =>
+				call(
+					machine,
+					"read_runner_state",
+					{ minutes, event, needle },
+					undefined,
+					deadlineSeconds === undefined ? undefined : deadlineSeconds * 1000,
+				),
 		}),
 		read_machine_health: tool({
 			description: `Read a machine's load averages, memory available to the scheduler for admitting runs (bytes and GiB), swap use and free disk space. On macOS, admission-available memory is free + inactive + speculative; the tool also reports those amounts separately and the system-wide free percentage from memory_pressure. Read-only; needs no approval.${about}`,
@@ -489,12 +524,20 @@ export function machineTools(input: {
 			execute: ({ machine }) => call(machine, "read_storage", {}),
 		}),
 		read_machine_tool_result: tool({
-			description: `Wait for a pending machine tool call by reading its result with the callId that tool gave you. Do not request the original operation again while it is pending.${about}`,
-			inputSchema: z.strictObject({ callId: z.uuid() }),
-			execute: async ({ callId }) => {
+			description: `Wait for a pending machine tool call by reading its result with the callId that tool gave you. Pass deadlineSeconds to keep rechecking it that long. Do not request the original operation again while it is pending.${about}`,
+			inputSchema: z.strictObject({ callId: z.uuid(), deadlineSeconds }),
+			execute: async ({ callId, deadlineSeconds }) => {
 				try {
 					const platform = await platformClient();
-					const current = await platform.readMachineToolCall({ callId });
+					const until = now() + (deadlineSeconds ?? 0) * 1000;
+					let current = await platform.readMachineToolCall({ callId });
+					while (
+						(current.status === "pending" || current.status === "claimed") &&
+						now() < until
+					) {
+						await wait(POLL_MS);
+						current = await platform.readMachineToolCall({ callId });
+					}
 					return shown(current, await offlineNote(platform, current));
 				} catch (error) {
 					return refused(
