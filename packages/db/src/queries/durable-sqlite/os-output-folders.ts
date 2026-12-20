@@ -1,6 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { OS_OUTPUT_FOLDER_PATH_MAX_LENGTH } from "@tedix/api-contract/utils/os-output-limits";
 import { osOutputs } from "../../tenant-store/outputs-schema";
+import { outputFileNotRemoved } from "./os-outputs";
 import type { TenantStoreDb } from "./tenant-store";
 
 /** Distinct folder paths in use inside one workspace, sorted for display. */
@@ -15,6 +16,7 @@ export function listOsOutputFolders(
 			and(
 				eq(osOutputs.organizationId, scope.organizationId),
 				eq(osOutputs.workspaceId, scope.workspaceId),
+				outputFileNotRemoved(),
 				sql`${osOutputs.folderPath} is not null`,
 			),
 		)

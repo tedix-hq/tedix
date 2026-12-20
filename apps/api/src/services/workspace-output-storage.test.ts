@@ -70,7 +70,14 @@ async function fixture() {
 		sql.exec(
 			"PRAGMA foreign_keys=OFF; CREATE TABLE organizations(id TEXT PRIMARY KEY); INSERT INTO organizations VALUES ('org-1');",
 		);
-		sql.exec(schemaDdl(osWorkspaces, osOutputs, osOutputRevisions));
+		sql.exec(
+			schemaDdl(
+				osWorkspaces,
+				osOutputs,
+				osOutputRevisions,
+				osWorkspaceResources,
+			),
+		);
 	}
 	coreSql.exec(
 		schemaDdl(
@@ -79,7 +86,6 @@ async function fixture() {
 			workspaceActivity,
 			workspaceOutputIndex,
 			osCollaborationProposals,
-			osWorkspaceResources,
 			organizationStorageDeletions,
 			organizationStorageWrites,
 			readMarks,

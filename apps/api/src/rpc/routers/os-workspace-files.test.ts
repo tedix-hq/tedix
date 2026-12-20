@@ -422,6 +422,28 @@ describe("workspace file uploads", () => {
 			"bytes 4-5/6",
 		);
 		expect((await range("bytes=9-")).status).toBe(416);
+		// External clients can remove the resource independently of the document.
+		const client = createRouterClient(
+			{ resources: osWorkspaceResourceProcedures, outputs: osOutputProcedures },
+			{ context: f.context(), interceptors: [workspaceTestRequest] },
+		);
+		await client.resources.remove({
+			workspaceId: W,
+			resourceId: ticket.resourceId,
+			expectedUpdatedAt: first.resource.updatedAt,
+		});
+		expect((await client.outputs.list({ workspaceId: W })).items).toEqual([]);
+		await expect(
+			client.outputs.get({ outputId: ticket.resourceId }),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		expect(
+			(
+				await f.engine.query(
+					"SELECT kind FROM os_workspace_events WHERE workspace_id = $1 AND kind = 'files'",
+					[W],
+				)
+			).rows,
+		).toHaveLength(1);
 	});
 
 	it("attaches, lists, reopens and removes a local file on the resource alone, with audit evidence", async () => {

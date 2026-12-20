@@ -208,6 +208,7 @@ export type OsCollaboratorTarget = z.infer<typeof OsCollaboratorTargetSchema>;
 /** What changed in a workspace; a reader refetches the matching canonical read. */
 export const OsWorkspaceEventKindSchema = z.enum([
 	"access",
+	"files",
 	"proposals",
 	"runs",
 	"drafts",

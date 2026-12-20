@@ -1,6 +1,7 @@
 import * as apps from "@tedix/db/queries/os-workspaces/install-app";
 import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
 import type { DbQueryClient } from "@tedix/db/query-client";
+import { announceOsWorkspaceChange } from "@tedix/db/queries/os-workspace-events";
 import * as resources from "@tedix/db/queries/os-workspaces/resources";
 import type { OutputQueryInputs } from "@tedix/db/queries/durable-sqlite/output-rpc";
 import { workspaceDocumentRuntime } from "./workspace-document-owner";
@@ -21,6 +22,13 @@ async function objectQuery(
 		query,
 	});
 	if (write && row) await resources.projectOsWorkspaceResource(db, row);
+	if (
+		(query.operation === "remove" || query.operation === "restore") &&
+		row?.providerId === "tedix" &&
+		row.resourceType === "file"
+	) {
+		await announceOsWorkspaceChange(db, row.workspaceId, "files");
+	}
 	return row;
 }
 

@@ -172,6 +172,9 @@ export async function listWorkspaceOutputLibrary(
 	const conditions = [
 		eq(workspaceOutputIndex.organizationId, params.organizationId),
 		eq(workspaceOutputIndex.isCurrent, 1),
+		// Match the workspace list before search pagination. A null join is a
+		// regular output, not evidence that a file was removed.
+		sql`(${uploadedFile.status} is null or ${uploadedFile.status} <> 'removed')`,
 		osWorkspaceChildVisibleToPredicate(
 			db,
 			params.organizationId,

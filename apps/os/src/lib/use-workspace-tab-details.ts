@@ -6,9 +6,10 @@ import type { CanvasWorkpieceSelection } from "@/lib/canvas-search";
 import { canvasGadgetDetailQueryOptions } from "@/lib/query-options/workspace-apps";
 import { outputDetailQueryOptions } from "@/lib/query-options/workspaces";
 import { workspaceOutputEditors } from "@/lib/workspace-output-editors";
+import { isWorkspaceAccessDenied } from "@/lib/workspace-verification";
 
 type Page<T> = { items: T[]; truncated: boolean };
-type Detail<T> = { data: T | undefined; isPending: boolean };
+type Detail<T> = { data: T | undefined; isPending: boolean; error: unknown };
 type WorkspaceItem = { id: string; workspaceId: string | null };
 
 function missingIds(
@@ -25,8 +26,11 @@ function withTabDetails<T extends WorkspaceItem>(
 	details: Detail<T>[],
 	workspaceId: string | null,
 ) {
-	const items = details.flatMap(({ data }) =>
-		data && data.workspaceId === workspaceId ? [data] : [],
+	// A failed refetch retains the last successful data, even after removal.
+	const items = details.flatMap(({ data, error }) =>
+		data && data.workspaceId === workspaceId && !isWorkspaceAccessDenied(error)
+			? [data]
+			: [],
 	);
 	return {
 		data:

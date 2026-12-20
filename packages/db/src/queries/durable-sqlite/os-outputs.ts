@@ -10,6 +10,7 @@ import {
 	type OsOutputRow,
 	osOutputRevisions,
 	osOutputs,
+	tenantOsWorkspaceResources,
 } from "../../tenant-store/outputs-schema";
 import { prefixedColumns } from "../../utils/select";
 import {
@@ -114,7 +115,7 @@ export async function createOsOutput(
 
 export async function getOsOutput(
 	db: TenantStoreDb,
-	params: OsOutputScopeParams,
+	params: OsOutputScopeParams & { hideRemovedFile?: boolean },
 ): Promise<OsOutputRow | undefined> {
 	const [row] = await db
 		.select()
@@ -123,6 +124,7 @@ export async function getOsOutput(
 			and(
 				eq(osOutputs.organizationId, params.organizationId),
 				eq(osOutputs.id, params.outputId),
+				params.hideRemovedFile ? outputFileNotRemoved() : undefined,
 			),
 		)
 		.limit(1);
@@ -167,6 +169,21 @@ export async function getActiveSheetByTitle(
 	return rows[0];
 }
 
+/** A published upload and its document share an id. Removing the file leaves
+ * its revision history intact. Ordinary documents have no matching file. */
+export function outputFileNotRemoved() {
+	const file = tenantOsWorkspaceResources;
+	return sql`not exists (
+		select 1 from ${file}
+		where ${file.id} = ${osOutputs.id}
+		and ${file.organizationId} = ${osOutputs.organizationId}
+		and ${file.workspaceId} = ${osOutputs.workspaceId}
+		and ${file.providerId} = 'tedix'
+		and ${file.resourceType} = 'file'
+		and ${file.status} = 'removed'
+	)`;
+}
+
 export async function listOsOutputs(
 	db: TenantStoreDb,
 	organizationId: string,
@@ -175,6 +192,7 @@ export async function listOsOutputs(
 ): Promise<OsOutputRow[]> {
 	const conditions = [
 		eq(osOutputs.organizationId, organizationId),
+		outputFileNotRemoved(),
 		// The db argument only constructs the hidden-workspace subquery; the SQL
 		// it emits is client-agnostic, so the platform predicate signature is
 		// satisfied with this module's client.

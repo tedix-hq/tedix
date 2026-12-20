@@ -144,7 +144,7 @@ export const osWorkspaceEvents = sqliteTable(
 		organizationId: text("organization_id"),
 		workspaceId: text("workspace_id").notNull(),
 		kind: text("kind", {
-			enum: ["access", "proposals", "runs", "drafts"],
+			enum: ["access", "files", "proposals", "runs", "drafts"],
 		}).notNull(),
 		createdAt: text("created_at")
 			.notNull()

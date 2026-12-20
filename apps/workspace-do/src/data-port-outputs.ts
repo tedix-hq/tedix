@@ -186,7 +186,10 @@ export async function locateOutput(
 ) {
 	const params = { ...host.scope, outputId };
 	await host.deps.assertWorkspaceAuthority();
-	const row = await getOsOutput(host.deps.tenant, params);
+	const row = await getOsOutput(host.deps.tenant, {
+		...params,
+		hideRemovedFile: true,
+	});
 	if (!row || row.workspaceId !== host.deps.workspaceId) return null;
 	const revision = row.currentRevisionId
 		? await getOsOutputRevision(host.deps.tenant, {

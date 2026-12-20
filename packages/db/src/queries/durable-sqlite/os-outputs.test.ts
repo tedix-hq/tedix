@@ -7,6 +7,7 @@ import {
 	type NewOsOutputRow,
 	osOutputRevisions,
 	osOutputs,
+	tenantOsWorkspaceResources,
 } from "../../tenant-store/outputs-schema";
 import { createDurableSqliteFixture } from "../../test/durable-sqlite-fixture";
 import { schemaDdl } from "../../test/schema-ddl";
@@ -30,7 +31,14 @@ const accountability = {
 function tenantDb(): { sqlite: DatabaseSync; db: TenantStoreDb } {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(schemaDdl(osWorkspaces, osOutputs, osOutputRevisions));
+	sqlite.exec(
+		schemaDdl(
+			osWorkspaces,
+			osOutputs,
+			osOutputRevisions,
+			tenantOsWorkspaceResources,
+		),
+	);
 	return {
 		sqlite,
 		db: createTenantStoreDb(createDurableSqliteFixture(sqlite)),
@@ -182,6 +190,44 @@ describe("workspace object outputs", () => {
 				.prepare("SELECT count(*) AS count FROM os_output_revisions")
 				.get(),
 		).toEqual({ count: 1 });
+	});
+
+	it("excludes removed uploads before paging while keeping ordinary documents and revisions", async () => {
+		const t = tenantDb();
+		await seedTenant(t.db, 1);
+		await seedTenant(t.db, 2, { folderPath: "Photos" });
+		await t.db.insert(tenantOsWorkspaceResources).values({
+			...accountability,
+			id: "out-2",
+			workspaceId: "ws-1",
+			providerId: "tedix",
+			connectionScope: "tenant",
+			resourceType: "file",
+			providerResourceId: "out-2",
+			name: "Photo.png",
+			status: "removed",
+		});
+		const rows = await tenant.listOsOutputs(
+			t.db,
+			"org-1",
+			{ userIds: ["u-1"] },
+			{ limit: 1 },
+		);
+		expect(rows.map((row) => row.id)).toEqual(["out-1"]);
+		const scope = { organizationId: "org-1", workspaceId: "ws-1" };
+		expect(
+			await executeOutputQuery(t.db, scope, {
+				op: "current",
+				outputId: "out-2",
+			}),
+		).toBeUndefined();
+		expect(
+			await executeOutputQuery(t.db, scope, { op: "get", outputId: "out-2" }),
+		).toMatchObject({ id: "out-2" });
+		expect(
+			t.sqlite.prepare("select count(*) as n from os_output_revisions").get(),
+		).toEqual({ n: 2 });
+		t.sqlite.close();
 	});
 
 	it("shows private outputs only to their owner within the organization", async () => {

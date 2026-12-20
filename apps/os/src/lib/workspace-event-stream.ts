@@ -2,7 +2,7 @@ import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useState } from "react";
 import { osApi } from "@/lib/api";
 import { reconcileLiveWorkspace } from "@/lib/live-workspace-projection";
-import { osQuery } from "@/lib/os-query-options";
+import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { isWorkspaceAccessDenied } from "@/lib/workspace-verification";
 
 /** Leave transport overhead below the OS client's 15s request timeout. */
@@ -100,6 +100,15 @@ async function followWorkspaceEvents(params: {
 	let retryMs = RETRY_MIN_MS;
 	let consecutiveTimeouts = 0;
 	let gap = false;
+	function refreshFiles() {
+		void queryClient.invalidateQueries({ queryKey: osQueryKeys.outputs() });
+		void queryClient.invalidateQueries({
+			queryKey: osQuery.osWorkspaces.resources.list.key({
+				type: "query",
+				input: { workspaceId },
+			}),
+		});
+	}
 	while (!signal.aborted) {
 		try {
 			if (cursor === undefined) {
@@ -108,7 +117,10 @@ async function followWorkspaceEvents(params: {
 				).cursor;
 				params.setOpen(true);
 				retryMs = RETRY_MIN_MS;
-				if (gap) reconcileLiveWorkspace(queryClient, { workspaceId });
+				if (gap) {
+					reconcileLiveWorkspace(queryClient, { workspaceId });
+					refreshFiles();
+				}
 				gap = false;
 				continue;
 			}
@@ -120,7 +132,9 @@ async function followWorkspaceEvents(params: {
 			cursor = next.cursor;
 			consecutiveTimeouts = 0;
 			if (next.kinds.length > 0) {
-				reconcileLiveWorkspace(queryClient, { workspaceId });
+				if (next.kinds.includes("files")) refreshFiles();
+				if (next.kinds.some((kind) => kind !== "files"))
+					reconcileLiveWorkspace(queryClient, { workspaceId });
 			}
 		} catch (error) {
 			if (signal.aborted) return;

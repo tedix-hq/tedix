@@ -109,6 +109,33 @@ for (const store of ["d1", "postgres"] as const) {
 		return fixture.db;
 	}
 	describe(`applyWorkspaceChangeEvents: ${store}`, () => {
+		it("hides removed uploads from the library and search even with an active output index", async () => {
+			const db = await fixture();
+			await applyWorkspaceChangeEvents(db, [
+				event(1, { summary: { title: "Photo.png", outputKind: "document" } }),
+			]);
+			await db.insert(coreTable(db, osWorkspaceResources)).values({
+				...scope,
+				id: OUTPUT,
+				providerId: "tedix",
+				resourceType: "file",
+				providerResourceId: OUTPUT,
+				connectionScope: "tenant",
+				name: "Photo.png",
+				status: "removed",
+				createdByKind: "user",
+				createdById: "user-1",
+			});
+			const access = { organizationId: ORG, viewer };
+			expect(await listWorkspaceOutputLibrary(db, access)).toEqual([]);
+			expect(
+				await listWorkspaceOutputLibrary(db, access, {
+					search: "Photo",
+					status: "active",
+				}),
+			).toEqual([]);
+		});
+
 		it("projects an output through create, revise and rename", async () => {
 			const db = await fixture();
 			const first = await applyWorkspaceChangeEvents(db, [

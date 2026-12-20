@@ -55,6 +55,7 @@ export async function getOsOutputInWorkspace(
 	const row = await getWorkspaceOutputRuntime().outputQuery(scope, {
 		op: "get",
 		outputId,
+		hideRemovedFile: true,
 	});
 	if (row) await markRowsRead(db, scope.organizationId, "output", [outputId]);
 	return row;

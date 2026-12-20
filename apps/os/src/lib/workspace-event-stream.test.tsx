@@ -13,7 +13,21 @@ vi.mock("@/lib/api", () => ({ osApi: { osCollaborators: { events } } }));
 vi.mock("@/lib/live-workspace-projection", () => ({
 	reconcileLiveWorkspace: reconcile,
 }));
-vi.mock("@/lib/os-query-options", () => ({ osQuery: {} }));
+vi.mock("@/lib/os-query-options", () => ({
+	osQueryKeys: { outputs: () => ["outputs"] },
+	osQuery: {
+		osWorkspaces: {
+			resources: {
+				list: {
+					key: ({ input }: { input: { workspaceId: string } }) => [
+						"resources",
+						input.workspaceId,
+					],
+				},
+			},
+		},
+	},
+}));
 
 it("closes on the third consecutive held-poll timeout and reconciles on reconnect", async () => {
 	vi.useFakeTimers();
@@ -21,7 +35,7 @@ it("closes on the third consecutive held-poll timeout and reconciles on reconnec
 	events
 		.mockResolvedValueOnce({ cursor: 7, kinds: [] })
 		.mockRejectedValueOnce(timeout)
-		.mockResolvedValueOnce({ cursor: 8, kinds: [] })
+		.mockResolvedValueOnce({ cursor: 8, kinds: ["files"] })
 		.mockRejectedValueOnce(timeout)
 		.mockRejectedValueOnce(timeout)
 		.mockRejectedValueOnce(timeout)
@@ -30,6 +44,8 @@ it("closes on the third consecutive held-poll timeout and reconciles on reconnec
 
 	const workspaceId = "workspace-1";
 	const queryClient = new QueryClient();
+	queryClient.setQueryData(["outputs", "library"], ["photo"]);
+	queryClient.setQueryData(["resources", workspaceId], ["photo"]);
 	const container = document.createElement("div");
 	const root = createRoot(container);
 	function StreamStatus() {
@@ -53,6 +69,12 @@ it("closes on the third consecutive held-poll timeout and reconciles on reconnec
 		await advance(2_000);
 		expect(container.textContent).toBe("true");
 		expect(events.mock.calls[4]?.[0]).toMatchObject({ workspaceId, after: 8 });
+		expect(
+			queryClient.getQueryState(["outputs", "library"])?.isInvalidated,
+		).toBe(true);
+		expect(
+			queryClient.getQueryState(["resources", workspaceId])?.isInvalidated,
+		).toBe(true);
 
 		await advance(1_000);
 		expect(container.textContent).toBe("false");

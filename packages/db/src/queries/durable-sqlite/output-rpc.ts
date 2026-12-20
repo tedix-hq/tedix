@@ -64,7 +64,7 @@ export interface OutputQueryInputs {
 	import: { snapshot: OutputTransferSnapshot };
 	list: { options?: outputs.ListOsOutputsOptions };
 	activeSheet: { title: string };
-	get: { outputId: string };
+	get: { outputId: string; hideRemovedFile?: boolean };
 	current: { outputId: string };
 	revision: { revisionId: string };
 	revisionByNumber: { outputId: string; revision: number };
@@ -175,10 +175,11 @@ async function execute(
 	scope: OsWorkspaceScopeParams,
 	query: OutputQuery,
 ): Promise<OutputQueryResult> {
-	const owned = async (outputId: string) => {
+	const owned = async (outputId: string, hideRemovedFile = false) => {
 		const row = await outputs.getOsOutput(db, {
 			organizationId: scope.organizationId,
 			outputId,
+			hideRemovedFile,
 		});
 		if (row && row.workspaceId !== scope.workspaceId)
 			throw new Error("Output is outside this workspace");
@@ -219,9 +220,12 @@ async function execute(
 				{ ...query.options, workspaceId: scope.workspaceId },
 			);
 		case "get":
-			return owned(query.outputId);
+			return owned(query.outputId, query.hideRemovedFile);
 		case "current": {
-			const output = await outputs.getOsOutput(db, params(query.outputId));
+			const output = await outputs.getOsOutput(db, {
+				...params(query.outputId),
+				hideRemovedFile: true,
+			});
 			if (
 				!output?.currentRevisionId ||
 				output.workspaceId !== scope.workspaceId ||
