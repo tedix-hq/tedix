@@ -110,7 +110,7 @@ export function ProviderGatewayDialog({
 					{
 						key: "model",
 						label: "Model to test",
-						placeholder: "openai/gpt-5-mini",
+						placeholder: "openai/gpt-6-mini",
 					},
 				]
 			: [
@@ -299,7 +299,7 @@ export function ProviderGatewayDialog({
 						{activeType === "cloudflare-ai-gateway" && (
 							<Text role="caption" tone="secondary">
 								Use a Cloudflare API token that may run AI Gateway. Models are
-								named provider/model, such as openai/gpt-5-mini or
+								named provider/model, such as openai/gpt-6-mini or
 								workers-ai/@cf/meta/llama-3.1-8b-instruct; the gateway's stored
 								keys or unified billing pay for them.
 							</Text>

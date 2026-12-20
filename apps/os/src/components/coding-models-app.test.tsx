@@ -246,7 +246,7 @@ it("checks Cloudflare account and gateway ids before the dialogs save", async ()
 		/>,
 	);
 	await enter("API token", "token-value");
-	await enter("Model to test", "openai/gpt-5-mini");
+	await enter("Model to test", "openai/gpt-6-mini");
 	await enter("Account ID", accountId);
 	for (const bad of ["My Gateway", "-gw", "a".repeat(65)]) {
 		await enter("Gateway ID", bad);

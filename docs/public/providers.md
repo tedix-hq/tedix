@@ -226,7 +226,7 @@ Only owners can use **Your gateway**. Signed-in owners and admins can use
    - **Cloudflare AI Gateway**: enter a **Name**, such as `Team Cloudflare`,
      your **Account ID** and **Gateway ID**, and a Cloudflare **API token**
      that can run AI Gateway. In **Model to test**, enter a provider and model
-     your gateway can call, such as `openai/gpt-5-mini`.
+     your gateway can call, such as `openai/gpt-6-mini`.
 3. If your gateway needs extra HTTP headers, add them under
    **Extra headers (optional)**, one `Name: value` per line.
 4. Choose **Save and test**. Tedix lists the gateway's models and makes one
