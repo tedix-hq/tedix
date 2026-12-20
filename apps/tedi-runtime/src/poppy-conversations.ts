@@ -24,13 +24,14 @@ import {
 	settlePoppyRequests,
 } from "@tedix/db/queries/durable-sqlite/poppy-conversations";
 import { type PoppyStoreDb, openPoppyStore } from "@tedix/db/poppy-store/store";
+import {
+	canonical,
+	mapPostedMessage,
+	type Owner,
+	ownerKey,
+	type PostedMessage,
+} from "./poppy-conversation-payloads";
 
-type Owner = {
-	organizationId: string;
-	clientId: string;
-	userId: string;
-	version: string;
-};
 type Conversation = {
 	id: string;
 	owner: string;
@@ -73,17 +74,6 @@ class ProtocolError extends Error {
 	}
 }
 const id = () => crypto.randomUUID().replaceAll("-", "");
-const ownerKey = (owner: Owner) =>
-	JSON.stringify([owner.organizationId, owner.clientId, owner.userId]);
-function canonical(value: JsonValue): string {
-	if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
-	if (value !== null && typeof value === "object")
-		return `{${Object.keys(value)
-			.sort()
-			.map((k) => `${JSON.stringify(k)}:${canonical(value[k]!)}`)
-			.join(",")}}`;
-	return JSON.stringify(value);
-}
 
 /** Owns only protocol state in the tedi's local SQLite; no shared D1 statements. */
 export class PoppyConversations {
@@ -154,27 +144,14 @@ export class PoppyConversations {
 			this.event(p, { type: "direct_closed", conversation_id: c.id });
 		}
 	}
-	private message(
-		c: Conversation,
-		requestId: string,
-		raw: NonNullable<ReturnType<typeof PoppyPostSchema.parse>["message"]>,
-	) {
-		const human = raw.author.type === "human";
-		const m: Record<string, JsonValue> = {
-			id: requestId,
-			role: "user",
-			author: { type: human ? "human" : "agent" },
-		};
-		for (const key of ["text", "data", "context"] as const)
-			if (raw[key] !== undefined) m[key] = raw[key]!;
-		// No extensions are advertised or negotiated by this signed-out implementation.
-		if (!human && raw.as_of_cursor) m.as_of_cursor = raw.as_of_cursor;
+	private message(c: Conversation, requestId: string, raw: PostedMessage) {
+		const message = mapPostedMessage(requestId, raw);
 		if (raw.context)
 			for (const [key, value] of Object.entries(raw.context)) {
 				if (value === null) delete c.context[key];
 				else c.context[key] = value;
 			}
-		this.event(c, { type: "message", message: m });
+		this.event(c, { type: "message", message });
 		this.save(c);
 	}
 	request(
