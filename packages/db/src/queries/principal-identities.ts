@@ -21,37 +21,17 @@ import type {
 } from "../schema/principal-identities";
 import { principalIdentities as schemaPrincipalIdentities } from "../schema/principal-identities";
 import { projects as schemaProjects, type Project } from "../schema/projects";
+import {
+	type ExternalIdentity,
+	normalizeExternalIdentity,
+} from "./principal-identity-normalization";
 
-export interface ExternalIdentity {
-	provider: string;
-	issuer: string;
-	subject: string;
-}
+export type { ExternalIdentity };
 
 export interface CanonicalPrincipal {
 	organizationId?: string | null;
 	principalType: PrincipalType;
 	principalId: string;
-}
-
-function trimTrailingSlashes(value: string): string {
-	let end = value.length;
-	while (end > 0 && value[end - 1] === "/") end -= 1;
-	return value.slice(0, end);
-}
-
-function normalizeExternalIdentity(
-	identity: ExternalIdentity,
-): ExternalIdentity {
-	const provider = identity.provider.trim().toLowerCase();
-	const issuer = trimTrailingSlashes(identity.issuer.trim());
-	const subject = identity.subject.trim();
-	if (!provider || !issuer || !subject) {
-		throw new Error(
-			"External identity provider, issuer, and subject are required",
-		);
-	}
-	return { provider, issuer, subject };
 }
 
 export interface UserTenantIdentityContext {
