@@ -576,7 +576,7 @@ const OS_RAW_CONTROLS = new Map([
 // These render document/markdown content, a sheet grid, or embedded widget HTML.
 const OS_CONTROL_RENDERERS = new Set([
 	"components/chat-markdown.tsx",
-	"components/document-read-view.tsx",
+	"components/document-read-node.tsx",
 	"components/sheet-read-view.tsx",
 	"components/widget-frame.tsx",
 	"components/widget-app-frame.tsx",
