@@ -83,6 +83,7 @@ const NAMES = [
 	"read_machine_health",
 	"read_machine_deployed_commits",
 	"read_machine_ship_owed",
+	"read_machine_desktop_nightly_diff",
 	"read_machine_storage",
 	"read_machine_tool_result",
 ];
@@ -95,6 +96,7 @@ assert.deepEqual(Object.keys(build({ write: "commands" }).tools).sort(), [
 	"list_machines",
 	"read_machine_command_output",
 	"read_machine_deployed_commits",
+	"read_machine_desktop_nightly_diff",
 	"read_machine_health",
 	"read_machine_runner_state",
 	"read_machine_ship_owed",
@@ -133,9 +135,13 @@ assert.deepEqual(Object.keys(build({ write: "commands" }).tools).sort(), [
 	assert.equal("clean_machine_storage" in readOnly.tools, false);
 	await readOnly.run("read_machine_storage", { machine: "Studio" });
 	await readOnly.run("read_machine_ship_owed", { machine: "Studio" });
+	await readOnly.run("read_machine_desktop_nightly_diff", {
+		machine: "Studio",
+	});
 	assert.deepEqual(readOnly.requests, [
 		{ machine: "Studio", tool: "read_storage", input: {} },
 		{ machine: "Studio", tool: "read_ship_owed", input: {} },
+		{ machine: "Studio", tool: "read_desktop_nightly_diff", input: {} },
 	]);
 	const delegated = build({ write: "commands" });
 	await delegated.run("clean_machine_storage", { machine: "Studio" });
@@ -389,6 +395,7 @@ assert.deepEqual(Object.keys(build({ write: "commands" }).tools).sort(), [
 				"read_machine_runner_state",
 				"read_machine_deployed_commits",
 				"read_machine_ship_owed",
+				"read_machine_desktop_nightly_diff",
 				"read_machine_storage",
 				"read_machine_tool_result",
 			].includes(name),

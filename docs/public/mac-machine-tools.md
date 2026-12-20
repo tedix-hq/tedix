@@ -49,6 +49,10 @@ organization. They let a tedi:
 - count how many commits each Ship surface owes main, from the commit it
   reports as deployed over that surface's paths, even while a Ship runs
   (`read_ship_owed`);
+- compare published Desktop Nightly with sampled main. The report gives both
+  full commit SHAs, the UTC cutoff and Git's exact path statuses under
+  `apps/desktop/` (`read_desktop_nightly_diff`). A missing commit or unverified
+  ancestry makes the diff unavailable;
 - see Tedix disk use by area, and run folders by state (running, deferred,
   settling, settled) with bytes (`read_storage`);
 - wake the Mac's runner to check one Work Item (`dispatch_work_item`).

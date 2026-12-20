@@ -16,6 +16,7 @@ export const MACHINE_READ_TOOL_NAMES = [
 	"read_health",
 	"read_deployed_commits",
 	"read_ship_owed",
+	"read_desktop_nightly_diff",
 	"read_storage",
 	"dispatch_work_item",
 ] as const;

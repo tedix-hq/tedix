@@ -13,7 +13,7 @@ import { isBrowserInteractionTool } from "./browser-interaction-tools";
 import {
 	readReleaseManifest,
 	releasePointerUrls,
-} from "./release-manifest-read";
+} from "@tedix/worker-kit/release-manifest-read";
 
 export interface BrowserToolGates {
 	approvalRequired: boolean;

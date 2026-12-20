@@ -1,7 +1,7 @@
-import { readBytesCapped } from "@tedix/worker-kit/capped-body";
-import { z } from "zod";
+import { readBytesCapped } from "./capped-body";
 
 const downloads = "https://downloads.tedix.dev";
+export const desktopNightlyPointerUrl = `${downloads}/desktop/nightly/latest.json`;
 const releaseChannels = new Map([
 	["/desktop/latest.json", "Desktop Stable"],
 	["/desktop/nightly/latest.json", "Desktop Nightly"],
@@ -10,12 +10,28 @@ const releaseChannels = new Map([
 export const releasePointerUrls = [...releaseChannels.keys()].map(
 	(path) => `${downloads}${path}`,
 );
-const manifestSchema = z.object({
-	schemaVersion: z.literal(1),
-	version: z.string().max(80),
-	sourceSha: z.string().regex(/^[0-9a-f]{40}$/),
-});
-const latestSchema = manifestSchema.extend({ manifestUrl: z.string() });
+function releaseMetadata(value: unknown) {
+	const metadata = value as {
+		schemaVersion?: unknown;
+		version?: unknown;
+		sourceSha?: unknown;
+		manifestUrl?: unknown;
+	} | null;
+	if (
+		metadata?.schemaVersion !== 1 ||
+		typeof metadata.version !== "string" ||
+		metadata.version.length > 80 ||
+		typeof metadata.sourceSha !== "string" ||
+		!/^[0-9a-f]{40}$/.test(metadata.sourceSha)
+	)
+		throw new Error("Invalid release metadata");
+	return {
+		version: metadata.version,
+		sourceSha: metadata.sourceSha,
+		manifestUrl: metadata.manifestUrl,
+	};
+}
+
 const nightlyVersion = /^\d+\.\d+\.\d+-nightly\.\d{8}\.(?:0|[1-9]\d*)$/;
 const stableVersion = /^\d+\.\d+\.\d+$/;
 
@@ -26,7 +42,13 @@ async function readReleaseJson(response: Response, signal: AbortSignal) {
 }
 
 /** Direct, anonymous reads for allowlisted first-party release pointers only. */
-export async function readReleaseManifest(input: unknown) {
+export async function readReleaseManifest(
+	input: unknown,
+	read: (url: URL | string, request: RequestInit) => Promise<Response> = (
+		url,
+		request,
+	) => fetch(url, request),
+) {
 	const rawUrl = (input as { url?: unknown } | null)?.url;
 	if (typeof rawUrl !== "string") return;
 	const url = URL.parse(rawUrl);
@@ -54,7 +76,7 @@ export async function readReleaseManifest(input: unknown) {
 		// otherwise reuse the mutable pointer independently of one another.
 		const freshUrl = new URL(latestUrl);
 		freshUrl.searchParams.set("_fresh", crypto.randomUUID());
-		const pointer = await fetch(freshUrl, request);
+		const pointer = await read(freshUrl, request);
 		if (!pointer.ok) {
 			await pointer.body?.cancel();
 			return unverified("Could not read latest.json.");
@@ -70,7 +92,9 @@ export async function readReleaseManifest(input: unknown) {
 			await pointer.body?.cancel();
 			return unverified("latest.json did not confirm a cache-bypassing read.");
 		}
-		const latest = latestSchema.parse(await readReleaseJson(pointer, signal));
+		const latest = releaseMetadata(await readReleaseJson(pointer, signal));
+		if (typeof latest.manifestUrl !== "string")
+			throw new Error("Invalid release pointer");
 		const versionPattern =
 			channel === "Desktop Nightly" ? nightlyVersion : stableVersion;
 		if (!versionPattern.test(latest.version))
@@ -83,14 +107,12 @@ export async function readReleaseManifest(input: unknown) {
 				"latest.json did not name the expected release manifest.",
 			);
 
-		const response = await fetch(manifestUrl, request);
+		const response = await read(manifestUrl, request);
 		if (!response.ok) {
 			await response.body?.cancel();
 			return unverified("Could not read the versioned release manifest.");
 		}
-		const manifest = manifestSchema.parse(
-			await readReleaseJson(response, signal),
-		);
+		const manifest = releaseMetadata(await readReleaseJson(response, signal));
 		if (
 			latest.version !== manifest.version ||
 			latest.sourceSha !== manifest.sourceSha

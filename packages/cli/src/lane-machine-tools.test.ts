@@ -15,6 +15,7 @@ import { createMachineWritePolicy } from "./lane-machine-tools";
 import { adoptMachineWorkspace } from "./lane-machine-workspace-lifecycle";
 import { machineWorkspaces } from "./lane-machine-workspaces";
 import { forgetLinkedMachineDevice } from "./machine-device";
+import { readDesktopNightlyDiff } from "./machine-tool-desktop-nightly";
 import { machineToolHandlers } from "./machine-tool-handlers";
 import {
 	appendMachineToolAudit,
@@ -781,4 +782,127 @@ test("runner state reports the push queue's depth, the running train and the las
 	expect(state).toContain(
 		"Last trains, oldest first: 90s (2 lanes), 20s (1 lanes), 60s (3 lanes).",
 	);
+});
+
+test("Desktop Nightly verifies published source against sampled main before reporting exact path changes", async () => {
+	const publishedSha = "a".repeat(40);
+	const mainSha = "b".repeat(40);
+	const missingSha = "c".repeat(40);
+	const divergentSha = "d".repeat(40);
+	const changes =
+		"A\tapps/desktop/added.ts\nR100\tapps/desktop/before.ts\tapps/desktop/after.ts\nD\tapps/desktop/removed.ts\n";
+	let nameStatus = changes;
+	let shallow = false;
+	const version = "1.2.3-nightly.20261219.5";
+	const latestUrl = "https://downloads.tedix.dev/desktop/nightly/latest.json";
+	const manifestUrl = `https://downloads.tedix.dev/desktop/nightly/releases/${version}/manifest.json`;
+	let pointerSha = publishedSha;
+	let manifestSha = publishedSha;
+	const fetchRelease = Object.assign(async (input: string | URL | Request) => {
+		const url = new URL(String(input));
+		const metadata = { schemaVersion: 1, version };
+		if (`${url.origin}${url.pathname}` === latestUrl)
+			return Response.json(
+				{ ...metadata, sourceSha: pointerSha, manifestUrl },
+				{ headers: { "cache-control": "no-store" } },
+			);
+		expect(url.href).toBe(manifestUrl);
+		return Response.json({ ...metadata, sourceSha: manifestSha });
+	}, fetch);
+	const git = mock(async ([command, ...args]: string[]) => {
+		const result = (stdout: string, status = 0) => ({
+			stdout,
+			status,
+			signal: null,
+			stderr: "",
+		});
+		switch (command) {
+			case "ls-remote":
+				return result(`${mainSha}\trefs/heads/main\n`);
+			case "cat-file":
+				return args[1] === missingSha ? result("", 128) : result("commit\n");
+			case "merge-base":
+				return result("", args[1] === divergentSha ? 1 : 0);
+			case "rev-parse":
+				return result(`${shallow}\n`);
+			case "diff":
+				return result(nameStatus);
+			default:
+				throw new Error(`Unexpected Git command ${command}`);
+		}
+	});
+	const report = async () =>
+		JSON.parse(await readDesktopNightlyDiff(git, fetchRelease));
+
+	const sample = await report();
+	expect(sample).toMatchObject({
+		status: "verified",
+		version,
+		latestUrl,
+		manifestUrl,
+		publishedSha,
+		mainSha,
+		cutoffUtc: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T.*Z$/),
+	});
+	expect(git).toHaveBeenCalledWith([
+		"ls-remote",
+		"--exit-code",
+		"origin",
+		"refs/heads/main",
+	]);
+	expect(git).toHaveBeenCalledWith([
+		"merge-base",
+		"--is-ancestor",
+		publishedSha,
+		mainSha,
+	]);
+	expect(git).toHaveBeenLastCalledWith([
+		"diff",
+		"--name-status",
+		"-M",
+		publishedSha,
+		mainSha,
+		"--",
+		"apps/desktop/",
+	]);
+	expect(sample.nameStatus).toBe(changes);
+
+	nameStatus = "";
+	expect(await report()).toMatchObject({
+		status: "verified",
+		publishedSha,
+		mainSha,
+		nameStatus: "",
+	});
+
+	for (const [sourceSha, reason] of [
+		[missingSha, "missing"],
+		[divergentSha, "not an ancestor"],
+	] as const) {
+		pointerSha = manifestSha = sourceSha;
+		const unavailable = await report();
+		expect(unavailable).toMatchObject({
+			status: "unavailable",
+			publishedSha: sourceSha,
+			mainSha,
+			reason: expect.stringContaining(reason),
+		});
+		expect(unavailable).not.toHaveProperty("nameStatus");
+	}
+
+	shallow = true;
+	const incompleteHistory = await report();
+	expect(incompleteHistory).toMatchObject({
+		status: "unavailable",
+		reason: expect.stringContaining("Git history"),
+	});
+	expect(incompleteHistory).not.toHaveProperty("nameStatus");
+
+	pointerSha = publishedSha;
+	const mismatch = await report();
+	expect(mismatch).toMatchObject({
+		status: "unavailable",
+		reason: expect.stringContaining("disagree"),
+	});
+	expect(mismatch).not.toHaveProperty("nameStatus");
 });

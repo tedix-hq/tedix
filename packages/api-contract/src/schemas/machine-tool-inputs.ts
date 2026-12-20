@@ -186,6 +186,7 @@ export const MACHINE_TOOL_INPUT_SCHEMAS = {
 	read_health: z.strictObject({}),
 	read_deployed_commits: z.strictObject({}),
 	read_ship_owed: z.strictObject({}),
+	read_desktop_nightly_diff: z.strictObject({}),
 	read_storage: z.strictObject({}),
 	clean_storage: z.strictObject({}),
 	list_folder: z.strictObject({ path: HomePathSchema }),

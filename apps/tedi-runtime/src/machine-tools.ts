@@ -476,6 +476,13 @@ export function machineTools(input: {
 			}),
 			execute: ({ machine }) => call(machine, "read_ship_owed", {}),
 		}),
+		read_machine_desktop_nightly_diff: tool({
+			description: `Compare the product SHA in the published Desktop Nightly pointer and manifest with sampled main. Returns both SHAs, the UTC cutoff and exact Git name-status rows under apps/desktop/, including both paths for renames. Only a verified empty diff means there are no changes. Read-only; needs no approval.${about}`,
+			inputSchema: MACHINE_TOOL_INPUT_SCHEMAS.read_desktop_nightly_diff.extend({
+				machine,
+			}),
+			execute: ({ machine }) => call(machine, "read_desktop_nightly_diff", {}),
+		}),
 		read_machine_storage: tool({
 			description: `Read Tedix disk use by area on this machine, the same report as tedix storage --json, plus runFolders: every runner's run folders grouped by state (running, deferred, settling, settled and so on) with folder counts and bytes, and the ten largest folders. A partial report gives a lower bound. Read-only; needs no approval.${about}`,
 			inputSchema: MACHINE_TOOL_INPUT_SCHEMAS.read_storage.extend({ machine }),
@@ -509,6 +516,7 @@ export function machineTools(input: {
 		read_machine_runner_state: tools.read_machine_runner_state,
 		read_machine_deployed_commits: tools.read_machine_deployed_commits,
 		read_machine_ship_owed: tools.read_machine_ship_owed,
+		read_machine_desktop_nightly_diff: tools.read_machine_desktop_nightly_diff,
 		read_machine_storage: tools.read_machine_storage,
 		read_machine_tool_result: tools.read_machine_tool_result,
 	} satisfies ToolSet;

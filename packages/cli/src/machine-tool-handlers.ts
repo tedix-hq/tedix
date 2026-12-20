@@ -16,6 +16,7 @@ import {
 import { readRunnerState } from "./machine-runner-state";
 import { machineToolCommands } from "./machine-tool-commands";
 import { machineDeploymentTools } from "./machine-tool-deployments";
+import { readDesktopNightlyDiff } from "./machine-tool-desktop-nightly";
 import { machineFileTools } from "./machine-tool-files";
 import { machineRepositoryTools } from "./machine-tool-repository";
 import { machineSystemTools } from "./machine-tool-system";
@@ -86,6 +87,8 @@ export function machineToolHandlers(options: {
 		...machineFileTools(commands, home, workspaces, options.write),
 		...machineRepositoryTools(commands),
 		...machineDeploymentTools(commands, options, env),
+		read_desktop_nightly_diff: () =>
+			readDesktopNightlyDiff(commands.git, options.fetch),
 		...system,
 
 		async dispatch_work_item({ workItemId, projectId, executor }) {

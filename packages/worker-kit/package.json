@@ -18,6 +18,7 @@
 		"./git-memory-fs": "./src/git-memory-fs.ts",
 		"./logger": "./src/logger.ts",
 		"./platform-hosts": "./src/platform-hosts.ts",
+		"./release-manifest-read": "./src/release-manifest-read.ts",
 		"./request-auth": "./src/request-auth.ts",
 		"./request-correlation": "./src/request-correlation.ts",
 		"./rpc-lifetime": "./src/rpc-lifetime.ts",
