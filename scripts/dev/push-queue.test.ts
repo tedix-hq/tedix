@@ -21,8 +21,18 @@ import {
 	sharesHistoryWithMain,
 	tryAcquire,
 } from "./push-queue";
+import { GATE_TIMEOUT_MS, pushLoadBudget } from "./push-timeout";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "push-queue-"));
+
+test.each([
+	[59.9, 90_000],
+	[60, 180_000],
+	[80, 180_000],
+	[121, 270_000],
+])("sets the push gate budget at load %d to %d ms", (load, timeoutMs) => {
+	expect(pushLoadBudget(GATE_TIMEOUT_MS, load)).toBe(timeoutMs);
+});
 
 test.each([
 	{ scenario: "a killed foreground caller", detach: false, refused: false },

@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 
 /**
- * `bun run lint:repo`: runs every repository lint gate below in parallel and
+ * `bun run lint:repo`: runs up to four repository lint gates at a time and
  * reports EVERY failure with that gate's own output, then exits 1 if any
  * failed. A `&&` chain stops at the first failure and hides the rest, so a
  * push that breaks two invariants learns about them one round trip at a time.
@@ -36,6 +36,7 @@ const GATES: string[][] = [
 ];
 
 const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
+const GATE_CONCURRENCY = 4;
 
 type Result = { name: string; code: number; output: string; ms: number };
 
@@ -66,7 +67,15 @@ function run([script, ...args]: string[]): Promise<Result> {
 }
 
 const startedAll = Date.now();
-const results = await Promise.all(GATES.map(run));
+const results: Result[] = [];
+let nextGate = 0;
+async function runGates() {
+	while (nextGate < GATES.length) {
+		const index = nextGate++;
+		results[index] = await run(GATES[index]!);
+	}
+}
+await Promise.all(Array.from({ length: GATE_CONCURRENCY }, runGates));
 const failed = results.filter((result) => result.code !== 0);
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
 
