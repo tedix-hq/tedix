@@ -1,60 +1,20 @@
 import type { OsPresentationElement } from "@tedix/api-contract/schemas/os-output-presentation";
-import {
-	slideArrowEndpoints,
-	slideElementBox,
-} from "@tedix/api-contract/utils/presentation-style";
 import { computeSnapTargets, applySnap } from "../lib/slide-snap";
-import {
-	OS_SLIDE_MAX_X,
-	OS_SLIDE_MAX_Y,
-	OS_SLIDE_MIN_X,
-	OS_SLIDE_MIN_Y,
-} from "@tedix/api-contract/utils/os-output-limits";
 import { updateElementGeometry } from "./slides-engine";
+import { NO_TEXT, type Grip, type SlidesContext } from "./slides-context";
 import {
-	NO_TEXT,
-	type Grip,
-	type Handle,
-	type SlidesContext,
-} from "./slides-context";
+	groupBox,
+	groupShift,
+	marqueeBounds,
+	moveArrowEnd,
+	overlapsMarquee,
+	resizeElement,
+} from "./slides-pointer-geometry";
+
+export { groupBox, groupShift };
 
 /** Screen pixels the pointer travels before a press becomes a drag. */
 const DRAG_SLOP = 3;
-const MIN_WIDTH = 40;
-const MIN_HEIGHT = 24;
-
-/** How far a group may move so that every member stays on the slide. */
-export function groupShift(
-	elements: readonly OsPresentationElement[],
-	dx: number,
-	dy: number,
-) {
-	const xs = elements.map((element) => element.x),
-		ys = elements.map((element) => element.y);
-	return [
-		Math.max(
-			OS_SLIDE_MIN_X - Math.min(...xs),
-			Math.min(OS_SLIDE_MAX_X - Math.max(...xs), dx),
-		),
-		Math.max(
-			OS_SLIDE_MIN_Y - Math.min(...ys),
-			Math.min(OS_SLIDE_MAX_Y - Math.max(...ys), dy),
-		),
-	] as const;
-}
-/** The box around every element, for snapping a group as one. */
-export function groupBox(elements: readonly OsPresentationElement[]) {
-	const x = Math.min(...elements.map((element) => element.x)),
-		y = Math.min(...elements.map((element) => element.y));
-	return {
-		x,
-		y,
-		width:
-			Math.max(...elements.map((element) => element.x + element.width)) - x,
-		height:
-			Math.max(...elements.map((element) => element.y + element.height)) - y,
-	};
-}
 
 export function createSlidesPointer(ctx: SlidesContext) {
 	const {
@@ -169,60 +129,6 @@ export function createSlidesPointer(ctx: SlidesContext) {
 		};
 		if (handle) capture(event.pointerId);
 	}
-	function resized(
-		original: OsPresentationElement,
-		handle: Handle,
-		dx: number,
-		dy: number,
-		keepShape: boolean,
-	) {
-		// An element that is already thinner than the minimum may stay that thin.
-		const minWidth = Math.min(MIN_WIDTH, original.width),
-			minHeight = Math.min(MIN_HEIGHT, original.height);
-		const right = original.x + original.width,
-			bottom = original.y + original.height;
-		let { x, y, width, height } = original;
-		if (handle.includes("e")) width = Math.max(minWidth, width + dx);
-		if (handle.includes("w")) {
-			width = Math.max(minWidth, Math.min(right, width - dx));
-			x = right - width;
-		}
-		if (handle.includes("s")) height = Math.max(minHeight, height + dy);
-		if (handle.includes("n")) {
-			height = Math.max(minHeight, Math.min(bottom, height - dy));
-			y = bottom - height;
-		}
-		if (keepShape && handle.length === 2) {
-			height = Math.max(minHeight, (width * original.height) / original.width);
-			if (handle.includes("n")) y = bottom - height;
-		}
-		const sized = updateElementGeometry(original, { x, y, width, height });
-		// Dragging the top or bottom edge gives text a fixed height.
-		return original.props?.autoHeight && /[ns]/.test(handle)
-			? { ...sized, props: { ...sized.props, autoHeight: undefined } }
-			: sized;
-	}
-	/** Drag one end of an arrow; its box follows both ends. */
-	function movedEnd(
-		original: OsPresentationElement,
-		end: "from" | "to",
-		dx: number,
-		dy: number,
-	) {
-		const ends = slideArrowEndpoints(original);
-		const point = {
-			x: Math.round(
-				Math.max(OS_SLIDE_MIN_X, Math.min(OS_SLIDE_MAX_X, ends[end].x + dx)),
-			),
-			y: Math.round(
-				Math.max(OS_SLIDE_MIN_Y, Math.min(OS_SLIDE_MAX_Y, ends[end].y + dy)),
-			),
-		};
-		return slideElementBox({
-			...original,
-			props: { ...original.props, ...ends, [end]: point },
-		});
-	}
 	/** Select every element the selection box touches, plus what was selected before. */
 	function drawMarquee(
 		gesture: NonNullable<typeof state.pointer>,
@@ -232,10 +138,8 @@ export function createSlidesPointer(ctx: SlidesContext) {
 	) {
 		const x = ((gesture.x - gesture.box.left) * 1200) / gesture.box.width,
 			y = ((gesture.y - gesture.box.top) * 675) / gesture.box.height;
-		const left = Math.min(x, x + dx),
-			top = Math.min(y, y + dy),
-			right = Math.max(x, x + dx),
-			bottom = Math.max(y, y + dy);
+		const bounds = marqueeBounds(x, y, dx, dy);
+		const { left, top, right, bottom } = bounds;
 		Object.assign(marquee.node.style, {
 			left: `${(left / 1200) * 100}%`,
 			top: `${(top / 675) * 100}%`,
@@ -244,13 +148,7 @@ export function createSlidesPointer(ctx: SlidesContext) {
 		});
 		const next = new Set(marquee.base);
 		for (const element of active()?.elements ?? [])
-			if (
-				element.x < right &&
-				element.x + element.width > left &&
-				element.y < bottom &&
-				element.y + element.height > top
-			)
-				next.add(element.id);
+			if (overlapsMarquee(element, bounds)) next.add(element.id);
 		if (
 			next.size !== state.selection.size ||
 			[...next].some((id) => !state.selection.has(id))
@@ -276,9 +174,9 @@ export function createSlidesPointer(ctx: SlidesContext) {
 		const originals = moving.map((member) => member.original);
 		let nexts: OsPresentationElement[];
 		if (handle === "from" || handle === "to")
-			nexts = [movedEnd(originals[0]!, handle, dx, dy)];
+			nexts = [moveArrowEnd(originals[0]!, handle, dx, dy)];
 		else if (handle)
-			nexts = [resized(originals[0]!, handle, dx, dy, event.shiftKey)];
+			nexts = [resizeElement(originals[0]!, handle, dx, dy, event.shiftKey)];
 		else {
 			let [shiftX, shiftY] = groupShift(originals, dx, dy);
 			if (event.altKey) showGuides();

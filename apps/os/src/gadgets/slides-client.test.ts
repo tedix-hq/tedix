@@ -224,6 +224,44 @@ async function edit() {
 }
 
 describe("portable Slides canvas", () => {
+	it("saves a proportional corner resize with the opposite corner anchored", async () => {
+		const api = await edit();
+		const stage = document.querySelector<HTMLElement>(".slides-stage")!;
+		vi.spyOn(stage, "getBoundingClientRect").mockReturnValue(
+			new DOMRect(0, 0, 600, 337.5),
+		);
+		stageElement().dispatchEvent(
+			new PointerEvent("pointerdown", { bubbles: true, pointerId: 1 }),
+		);
+		stage.dispatchEvent(new PointerEvent("pointerup", { pointerId: 1 }));
+		stageElement()
+			.querySelector('[data-handle="nw"]')!
+			.dispatchEvent(
+				new PointerEvent("pointerdown", {
+					bubbles: true,
+					pointerId: 2,
+					clientX: 36,
+					clientY: 30,
+				}),
+			);
+		stage.dispatchEvent(
+			new PointerEvent("pointermove", {
+				pointerId: 2,
+				clientX: 76,
+				clientY: 30,
+				shiftKey: true,
+			}),
+		);
+		stage.dispatchEvent(new PointerEvent("pointerup", { pointerId: 2 }));
+		await api.app.save();
+		expect(api.content().deck!.slides[0]!.elements[0]).toMatchObject({
+			x: 152,
+			y: 70,
+			width: 720,
+			height: 90,
+		});
+	});
+
 	it("posts edits before immediate iframe removal, restores them on reopen and saves them", async () => {
 		vi.useFakeTimers();
 		const api = await edit();

@@ -1,0 +1,127 @@
+import type { OsPresentationElement } from "@tedix/api-contract/schemas/os-output-presentation";
+import {
+	OS_SLIDE_MAX_X,
+	OS_SLIDE_MAX_Y,
+	OS_SLIDE_MIN_X,
+	OS_SLIDE_MIN_Y,
+} from "@tedix/api-contract/utils/os-output-limits";
+import {
+	slideArrowEndpoints,
+	slideElementBox,
+} from "@tedix/api-contract/utils/presentation-style";
+import type { Handle } from "./slides-context";
+import { updateElementGeometry } from "./slides-engine";
+
+const MIN_WIDTH = 40;
+const MIN_HEIGHT = 24;
+
+/** How far a group may move so that every member stays on the slide. */
+export function groupShift(
+	elements: readonly OsPresentationElement[],
+	dx: number,
+	dy: number,
+) {
+	const xs = elements.map((element) => element.x),
+		ys = elements.map((element) => element.y);
+	return [
+		Math.max(
+			OS_SLIDE_MIN_X - Math.min(...xs),
+			Math.min(OS_SLIDE_MAX_X - Math.max(...xs), dx),
+		),
+		Math.max(
+			OS_SLIDE_MIN_Y - Math.min(...ys),
+			Math.min(OS_SLIDE_MAX_Y - Math.max(...ys), dy),
+		),
+	] as const;
+}
+
+/** The box around every element, for snapping a group as one. */
+export function groupBox(elements: readonly OsPresentationElement[]) {
+	const x = Math.min(...elements.map((element) => element.x)),
+		y = Math.min(...elements.map((element) => element.y));
+	return {
+		x,
+		y,
+		width:
+			Math.max(...elements.map((element) => element.x + element.width)) - x,
+		height:
+			Math.max(...elements.map((element) => element.y + element.height)) - y,
+	};
+}
+
+export function resizeElement(
+	original: OsPresentationElement,
+	handle: Handle,
+	dx: number,
+	dy: number,
+	keepShape: boolean,
+) {
+	// An element that is already thinner than the minimum may stay that thin.
+	const minWidth = Math.min(MIN_WIDTH, original.width),
+		minHeight = Math.min(MIN_HEIGHT, original.height);
+	const right = original.x + original.width,
+		bottom = original.y + original.height;
+	let { x, y, width, height } = original;
+	if (handle.includes("e")) width = Math.max(minWidth, width + dx);
+	if (handle.includes("w")) {
+		width = Math.max(minWidth, Math.min(right, width - dx));
+		x = right - width;
+	}
+	if (handle.includes("s")) height = Math.max(minHeight, height + dy);
+	if (handle.includes("n")) {
+		height = Math.max(minHeight, Math.min(bottom, height - dy));
+		y = bottom - height;
+	}
+	if (keepShape && handle.length === 2) {
+		height = Math.max(minHeight, (width * original.height) / original.width);
+		if (handle.includes("n")) y = bottom - height;
+	}
+	const sized = updateElementGeometry(original, { x, y, width, height });
+	// Dragging the top or bottom edge gives text a fixed height.
+	return original.props?.autoHeight && /[ns]/.test(handle)
+		? { ...sized, props: { ...sized.props, autoHeight: undefined } }
+		: sized;
+}
+
+/** Drag one end of an arrow; its box follows both ends. */
+export function moveArrowEnd(
+	original: OsPresentationElement,
+	end: "from" | "to",
+	dx: number,
+	dy: number,
+) {
+	const ends = slideArrowEndpoints(original);
+	const point = {
+		x: Math.round(
+			Math.max(OS_SLIDE_MIN_X, Math.min(OS_SLIDE_MAX_X, ends[end].x + dx)),
+		),
+		y: Math.round(
+			Math.max(OS_SLIDE_MIN_Y, Math.min(OS_SLIDE_MAX_Y, ends[end].y + dy)),
+		),
+	};
+	return slideElementBox({
+		...original,
+		props: { ...original.props, ...ends, [end]: point },
+	});
+}
+
+export function marqueeBounds(x: number, y: number, dx: number, dy: number) {
+	return {
+		left: Math.min(x, x + dx),
+		top: Math.min(y, y + dy),
+		right: Math.max(x, x + dx),
+		bottom: Math.max(y, y + dy),
+	};
+}
+
+export function overlapsMarquee(
+	element: OsPresentationElement,
+	{ left, top, right, bottom }: ReturnType<typeof marqueeBounds>,
+) {
+	return (
+		element.x < right &&
+		element.x + element.width > left &&
+		element.y < bottom &&
+		element.y + element.height > top
+	);
+}
