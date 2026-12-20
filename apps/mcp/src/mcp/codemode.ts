@@ -29,6 +29,11 @@ import { describeCodeModeTools } from "./codemode-register-discovery";
 import { registerCodeModeExecute } from "./codemode-register-execute";
 import { UI_TOOL_COUNT } from "./codemode-register-runtime-ui";
 
+// Only diagnostic history is shared across requests. Keep the most recent
+// collision signatures so catalog churn cannot grow isolate memory indefinitely.
+const MAX_COLLISION_WARNINGS = 256;
+const recentCollisionWarnings = new Set<string>();
+
 /**
  * Register the unified Code Mode `code` tool on an McpServer.
  *
@@ -82,16 +87,21 @@ export async function registerCodeModeTools(
 		namespaceOverrides,
 	);
 	for (const [ownerKey, owners] of collisionOwners) {
-		writeCodeModeLog(() =>
-			console.warn(
-				JSON.stringify({
-					component: "mcp.codemode",
-					event: "tool_collision_quarantined",
-					ownerKey,
-					owners,
-				}),
-			),
-		);
+		// codeModeCollisionOwners returns sorted owner IDs.
+		const warning = JSON.stringify({
+			component: "mcp.codemode",
+			event: "tool_collision_quarantined",
+			ownerKey,
+			owners,
+		});
+		const seen = recentCollisionWarnings.delete(warning);
+		recentCollisionWarnings.add(warning);
+		if (seen) continue;
+		if (recentCollisionWarnings.size > MAX_COLLISION_WARNINGS) {
+			const oldest = recentCollisionWarnings.values().next().value;
+			if (oldest !== undefined) recentCollisionWarnings.delete(oldest);
+		}
+		writeCodeModeLog(() => console.warn(warning));
 	}
 	const collisionKeys = new Set(collisionOwners.keys());
 	const catalogSize = env.CODEMODE_ANALYTICS

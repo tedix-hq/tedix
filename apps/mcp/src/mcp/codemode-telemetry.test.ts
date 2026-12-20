@@ -177,6 +177,53 @@ describe("Code Mode execution guards", () => {
 		vi.restoreAllMocks();
 	});
 
+	it("warns once per collision owner set while quarantining each request", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const collisionWarnings = () =>
+			warn.mock.calls
+				.map(([message]) => message)
+				.filter(
+					(message): message is string =>
+						typeof message === "string" &&
+						message.includes('"event":"tool_collision_quarantined"'),
+				)
+				.map((message) => JSON.parse(message));
+		const owner = (prefix: string) =>
+			tool({
+				toolId: `${prefix}__soft_fail`,
+				config: { _aggregateNamespace: "test" },
+			});
+		const first = owner("first");
+		const second = owner("second");
+		const third = owner("third");
+
+		await registerCode(makeServerCtx([first, second]));
+		const repeated = await registerCode(makeServerCtx([second, first]));
+		expect(collisionWarnings()).toHaveLength(1);
+
+		const response = await repeated({
+			invocation: { callable: "test.soft_fail", args: {} },
+		});
+		expect(response.isError).toBe(true);
+		expect(executeToolMock).not.toHaveBeenCalled();
+
+		await registerCode(makeServerCtx([first, third]));
+		expect(collisionWarnings()).toEqual([
+			{
+				component: "mcp.codemode",
+				event: "tool_collision_quarantined",
+				ownerKey: "test.soft_fail",
+				owners: ["first__soft_fail", "second__soft_fail"],
+			},
+			{
+				component: "mcp.codemode",
+				event: "tool_collision_quarantined",
+				ownerKey: "test.soft_fail",
+				owners: ["first__soft_fail", "third__soft_fail"],
+			},
+		]);
+	});
+
 	it("stops queued identical writes after the first non-retryable conflict", async () => {
 		executeToolMock.mockResolvedValue({
 			content: [{ type: "text", text: "CONFLICT: STALE_ATTEMPT" }],
