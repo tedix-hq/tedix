@@ -19,6 +19,7 @@ type ToolImageMimeType =
 /** Base64 length of the largest picture shown inline (about 512 KB of bytes). */
 export const MAX_TOOL_IMAGE_BASE64 = 700_000;
 export const MAX_TOOL_IMAGES_PER_TURN = 4;
+export const MAX_IMAGE_GENERATIONS_PER_TURN = 3;
 
 const MAX_DEPTH = 6;
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;

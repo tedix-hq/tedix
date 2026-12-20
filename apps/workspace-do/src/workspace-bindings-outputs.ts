@@ -10,7 +10,10 @@ import {
 } from "./attachments";
 import { WORKSPACE_IMAGE_MIME_TYPES } from "@tedix/api-contract/schemas/workspace-image";
 import { imageRoom } from "./workspace-bindings-apps";
-import { MAX_TOOL_IMAGES_PER_TURN } from "./tool-images";
+import {
+	MAX_IMAGE_GENERATIONS_PER_TURN,
+	MAX_TOOL_IMAGES_PER_TURN,
+} from "./tool-images";
 import type { BindingDeps } from "./bindings";
 import type {
 	WorkspaceBindingContext,
@@ -20,6 +23,7 @@ import type {
 export function workspaceOutputBindingDeps(
 	host: WorkspaceBindingHost,
 	context: WorkspaceBindingContext,
+	generatingImages: Set<string>,
 	fileActionExpected?: WorkspaceFileState,
 ): Pick<
 	BindingDeps,
@@ -84,7 +88,31 @@ export function workspaceOutputBindingDeps(
 			? (input) => host.saveWorkspaceImage({ ...sender, ...input })
 			: undefined,
 		generateImage: sender
-			? (input) => host.generateWorkspaceImage({ ...sender, ...input })
+			? async (input) => {
+					const { conversationId, turnId, runId } = turn;
+					if (runId && host.codeRuns.get(turnId)?.id !== runId)
+						throw new Error(ENDED_CODE_RUN_ERROR);
+					const key = `image-generations:${conversationId}:${turnId}`;
+					const attempts = host.store.get<number>(key) ?? 0;
+					if (attempts >= MAX_IMAGE_GENERATIONS_PER_TURN)
+						throw new Error(
+							`This turn has reached its limit of ${MAX_IMAGE_GENERATIONS_PER_TURN} picture generation attempts. Save any remaining links and ask the person to continue in a new message.`,
+						);
+					if (generatingImages.has(turnId))
+						throw new Error(
+							"A picture is already being generated for this turn. Wait for it to finish before generating another.",
+						);
+
+					// A failed call may already have reached the paid provider.
+					// Count it across code runs and approval replays for this turn.
+					host.store.put(key, attempts + 1);
+					generatingImages.add(turnId);
+					try {
+						return await host.generateWorkspaceImage({ ...sender, ...input });
+					} finally {
+						generatingImages.delete(turnId);
+					}
+				}
 			: undefined,
 		fileAction:
 			accountActor && policy.personSent

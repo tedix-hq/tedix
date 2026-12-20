@@ -351,6 +351,10 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 			(await this.ctx.storage.get<unknown[]>("test:imageGenerations")) ?? [];
 		calls.push(input);
 		await this.ctx.storage.put("test:imageGenerations", calls);
+		if (input.title === "Burst")
+			await new Promise((resolve) => setTimeout(resolve, 200));
+		if (input.title === "Provider failure")
+			throw new Error("Fixture image provider failed");
 		return {
 			outputId: crypto.randomUUID(),
 			title: `${input.title}.png`,

@@ -26,6 +26,8 @@ import {
 import { createWorkspaceBindingInvoker } from "./workspace-bindings-invoke";
 
 export function createWorkspaceBindings(host: WorkspaceBindingHost) {
+	const generatingImages = new Set<string>();
+
 	function bindings(
 		scope: WorkspaceScope,
 		turn: BindingTurn,
@@ -72,7 +74,12 @@ export function createWorkspaceBindings(host: WorkspaceBindingHost) {
 		return buildWorkspaceBindings({
 			memory: host.memory,
 			data,
-			...workspaceOutputBindingDeps(host, context, fileActionExpected),
+			...workspaceOutputBindingDeps(
+				host,
+				context,
+				generatingImages,
+				fileActionExpected,
+			),
 			runs: data,
 			...workspaceResourceBindingDeps(host, context, machine),
 			...workspaceChatBindingDeps(host, context),

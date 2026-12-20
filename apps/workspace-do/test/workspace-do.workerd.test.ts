@@ -1157,6 +1157,67 @@ test.each([
 	},
 );
 
+test("picture generation refuses parallel calls and caps paid attempts across code runs", async () => {
+	const own = { ...scope, workspaceId: crypto.randomUUID() };
+	const ws = workspace(own);
+	await seedOutputs(ws, own);
+	await privateTo(own, "u1");
+	await seedWorkspaceApprovalPreference(ws, "auto");
+	const generate = (title: string) =>
+		`env.outputs.generateImage({ prompt: "A picture for this record", title: ${JSON.stringify(title)} })`;
+	await ws.scriptModel(own, [
+		{
+			code: `export default env => Promise.allSettled(Array.from({ length: 8 }, () => ${generate("Burst")}))`,
+		},
+		{ code: `export default env => ${generate("Provider failure")}` },
+		{ code: `export default env => ${generate("Third attempt")}` },
+		{ code: `export default env => ${generate("Over the limit")}` },
+		{ text: "Two pictures are ready." },
+	]);
+	const sender = { actorId: "u1", actorKind: "user" } as const;
+	const first = await ws.sendTurn(own, {
+		...sender,
+		text: "Make the pictures",
+	});
+	await expectFinished(ws, own, first.turnId);
+
+	const events = await conversationEvents(ws, own, first.conversationId);
+	const errors = ofType(events, "step.finished").map(
+		(event) => event.detail ?? event.error,
+	);
+	expect(
+		errors.filter((error) => error?.includes("already being generated")),
+	).toHaveLength(7);
+	expect(errors).toEqual(
+		expect.arrayContaining([
+			expect.stringContaining("Fixture image provider failed"),
+			expect.stringContaining("limit of 3 picture generation attempts"),
+		]),
+	);
+
+	await ws.scriptModel(own, [
+		{ code: `export default env => ${generate("Next turn")}` },
+		{ text: "The next picture is ready." },
+	]);
+	const next = await ws.sendTurn(own, {
+		...sender,
+		conversationId: first.conversationId,
+		text: "Continue with the remaining pictures",
+	});
+	await expectFinished(ws, own, next.turnId);
+	const calls = await runInDurableObject(ws, async (_instance, state) =>
+		state.storage.get<Array<{ title: string; turnId: string }>>(
+			"test:imageGenerations",
+		),
+	);
+	expect(calls?.map(({ title, turnId }) => ({ title, turnId }))).toEqual([
+		{ title: "Burst", turnId: first.turnId },
+		{ title: "Provider failure", turnId: first.turnId },
+		{ title: "Third attempt", turnId: first.turnId },
+		{ title: "Next turn", turnId: next.turnId },
+	]);
+});
+
 test("chat file edits share one pinned draft, reject without publishing, merge once and preserve revision history", async () => {
 	const { db, files } = await seedEditableApp();
 	const data = appReadPort(db);
