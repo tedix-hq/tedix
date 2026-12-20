@@ -78,10 +78,10 @@ vi.mock(
 	}),
 );
 vi.mock(
-	"@tedix/db/queries/billing/credit-usage-resets",
+	"@tedix/db/queries/billing/organization-credit-usage-resets",
 	async (importOriginal) => ({
 		...(await importOriginal<
-			typeof import("@tedix/db/queries/billing/credit-usage-resets")
+			typeof import("@tedix/db/queries/billing/organization-credit-usage-resets")
 		>()),
 		resetOrganizationCreditUsage: creditStorage.resetOrganizationCreditUsage,
 	}),

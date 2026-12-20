@@ -22,14 +22,12 @@ import {
 	listCreditSubjectUsage,
 	setCreditCaps,
 } from "./billing/credit-limits";
-import {
-	resetCreditSubjectUsage,
-	resetOrganizationCreditUsage,
-} from "./billing/credit-usage-resets";
+import { resetCreditSubjectUsage } from "./billing/credit-usage-resets";
 import {
 	grantMemberCreditTopUp,
 	listMemberCreditTopUps,
 } from "./billing/member-credit-top-ups";
+import { resetOrganizationCreditUsage } from "./billing/organization-credit-usage-resets";
 import {
 	insertUsageResetGrant,
 	listUsageResetGrants,

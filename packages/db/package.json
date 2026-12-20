@@ -119,6 +119,7 @@
 		"./queries/billing/code-run-admission": "./src/queries/billing/code-run-admission.ts",
 		"./queries/billing/credit-limits": "./src/queries/billing/credit-limits.ts",
 		"./queries/billing/credit-usage-resets": "./src/queries/billing/credit-usage-resets.ts",
+		"./queries/billing/organization-credit-usage-resets": "./src/queries/billing/organization-credit-usage-resets.ts",
 		"./queries/billing/member-credit-top-ups": "./src/queries/billing/member-credit-top-ups.ts",
 		"./queries/billing/usage-reset-grants": "./src/queries/billing/usage-reset-grants.ts",
 		"./queries/billing/credit-top-ups": "./src/queries/billing/credit-top-ups.ts",
