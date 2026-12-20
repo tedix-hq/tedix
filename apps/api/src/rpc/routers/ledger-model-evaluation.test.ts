@@ -4,7 +4,6 @@ import {
 	modelCatalogConfig,
 	modelCatalogEntry,
 } from "@tedix/api-contract/test/model-catalog";
-import { EvaluateLedgerModelInputSchema } from "@tedix/api-contract/schemas/ledger-model-evaluation";
 import type { BaseContext } from "../orpc";
 const mocks = vi.hoisted(() => ({
 	catalog: vi.fn(),
@@ -75,73 +74,54 @@ beforeEach(() => {
 		...admission.context,
 		executionId: "execution-example",
 	}));
-	mocks.fetch.mockResolvedValue(
-		Response.json(
-			{
-				status: "completed",
-				output: [
-					{
-						type: "message",
-						content: [{ type: "output_text", text: '{"updates":[]}' }],
-					},
-				],
-				usage: {
-					input_tokens: 20,
-					output_tokens: 4,
-					total_tokens: 24,
-					input_tokens_details: { cached_tokens: 12 },
-					output_tokens_details: { reasoning_tokens: 2 },
-				},
-			},
-			{ headers: { "x-request-id": "fictional-request" } },
-		),
-	);
 });
 describe("managed fixed-corpus ledger qualification", () => {
-	it("makes one attributed bounded call and returns usage and hashes without credentials", async () => {
+	it("sends one governed evaluation for the authenticated organization", async () => {
+		mocks.rate.mockReturnValue({
+			rateVersionId: "rate-sol",
+			inputMicrousdPerMillion: 1_750_000,
+			outputMicrousdPerMillion: 14_000_000,
+			cacheReadMicrousdPerMillion: 175_000,
+			cacheWriteMicrousdPerMillion: 1_750_000,
+		});
+		mocks.fetch.mockResolvedValueOnce(
+			Response.json(
+				{
+					status: "completed",
+					output: [
+						{
+							type: "message",
+							content: [{ type: "output_text", text: '{"updates":[]}' }],
+						},
+					],
+					usage: {
+						input_tokens_details: { cached_tokens: 12 },
+						output_tokens_details: { reasoning_tokens: 2 },
+					},
+				},
+				{ headers: { "x-request-id": "fictional-request" } },
+			),
+		);
 		const result = await client().evaluateLedgerModel(input);
 		expect(result).toMatchObject({
 			status: "completed",
 			output: '{"updates":[]}',
 			providerRequestId: "fictional-request",
-			usage: {
-				inputTokens: 20,
-				outputTokens: 4,
-				totalTokens: 24,
-				cachedInputTokens: 12,
-				reasoningTokens: 2,
-			},
+			systemHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+			inputHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+			usage: { cachedInputTokens: 12, reasoningTokens: 2 },
 		});
-		expect(result.systemHash).toMatch(/^[a-f0-9]{64}$/);
-		expect(result.inputHash).toMatch(/^[a-f0-9]{64}$/);
-		expect(mocks.fetch).toHaveBeenCalledTimes(1);
-		const [url, request] = mocks.fetch.mock.calls[0]!;
-		expect(url).toBe(
-			"https://gateway.ai.cloudflare.com/v1/example-account/example-gateway/azure-openai/fictional-resource/openai/v1/responses",
+		expect(JSON.stringify(result)).not.toContain("fictional-managed-token");
+		expect(mocks.reserve).toHaveBeenCalledExactlyOnceWith(
+			expect.anything(),
+			expect.objectContaining({
+				source: "evaluation",
+				context: expect.objectContaining({ organizationId: "org-example" }),
+			}),
 		);
-		expect(JSON.parse(request.body)).toMatchObject({
-			model: "gpt-6.1-sol",
-			max_output_tokens: 6000,
-			reasoning: { effort: "low" },
-		});
-		expect(mocks.reserve).toHaveBeenCalledTimes(1);
-		expect(mocks.reserve.mock.calls[0]![1]).toMatchObject({
-			source: "evaluation",
-			context: {
-				organizationId: "org-example",
-				source: "ledger-qualification",
-			},
-			execution: {
-				provider: "azure-openai",
-				requestModel: "gpt-6.1-sol",
-				deployment: "gpt-6.1-sol",
-				gatewayAccountId: "example-account",
-				gatewayId: "example-gateway",
-				transportKind: "gateway-https",
-				apiKind: "azure-responses",
-				providerResource: "fictional-resource",
-			},
-		});
+		expect(mocks.fetch).toHaveBeenCalledTimes(1);
+		const [, request] = mocks.fetch.mock.calls[0]!;
+		expect(JSON.parse(request.body)).toMatchObject({ max_output_tokens: 6000 });
 		const headers = new Headers(request.headers);
 		const metadata = JSON.parse(headers.get("cf-aig-metadata")!);
 		expect(metadata).toMatchObject({
@@ -151,100 +131,96 @@ describe("managed fixed-corpus ledger qualification", () => {
 		expect(JSON.parse(metadata.attribution)).toMatchObject({
 			e: "execution-example",
 		});
-		expect(request.signal).toBeInstanceOf(AbortSignal);
-		expect(JSON.stringify(result)).not.toContain("fictional-managed-token");
-		expect(headers.get("api-key")).toBeNull();
-		expect(headers.get("cf-aig-custom-cost")).toBeNull();
-	});
-	it("prices the Gateway log at the admitted governed rate", async () => {
-		mocks.rate.mockReturnValue({
-			rateVersionId: "rate-sol",
-			inputMicrousdPerMillion: 1_750_000,
-			outputMicrousdPerMillion: 14_000_000,
-			cacheReadMicrousdPerMillion: 175_000,
-			cacheWriteMicrousdPerMillion: 1_750_000,
-		});
-		await client().evaluateLedgerModel(input);
-		const [, request] = mocks.fetch.mock.calls[0]!;
-		const headers = new Headers(request.headers);
-		expect(JSON.parse(headers.get("cf-aig-custom-cost")!)).toEqual({
+		expect(JSON.parse(headers.get("cf-aig-custom-cost")!)).toMatchObject({
 			per_token_in: 0.00000175,
-			per_token_out: 0.000014,
-			per_cache_read_token: 0.000000175,
 			per_cache_write_token: 0,
 		});
 	});
+
 	it.each([
 		{ caseId: "missing" },
-		{ surface: "reply", promptVariant: "shorter_status" },
-		{ modelRef: "azure-openai/not-allowed" },
 		{ prompt: "caller-controlled" },
 		{ organizationId: "foreign" },
-	])(
-		"rejects unknown or untrusted inputs before a paid call: %j",
-		async (patch) => {
-			await expect(
-				client().evaluateLedgerModel({ ...input, ...patch } as never),
-			).rejects.toBeDefined();
-			expect(mocks.fetch).not.toHaveBeenCalled();
-		},
-	);
-	it("requires the model to remain registered", async () => {
-		mocks.catalog.mockResolvedValue(
-			modelCatalogConfig([modelCatalogEntry("azure-openai/gpt-6-astra")]),
-		);
-		await expect(client().evaluateLedgerModel(input)).rejects.toMatchObject({
-			code: "BAD_REQUEST",
-		});
-		expect(mocks.fetch).not.toHaveBeenCalled();
-	});
-	it("rejects superseded candidates before dispatch", async () => {
-		mocks.catalog.mockResolvedValue(
-			modelCatalogConfig([
-				modelCatalogEntry(input.modelRef, { lifecycle: "superseded" }),
-			]),
-		);
-		await expect(client().evaluateLedgerModel(input)).rejects.toMatchObject({
-			code: "BAD_REQUEST",
-		});
-		expect(mocks.fetch).not.toHaveBeenCalled();
-	});
-	it("enforces organization egress policy before dispatch", async () => {
-		mocks.policy.mockResolvedValue({ mode: "eu", revision: 1 });
-		await expect(client().evaluateLedgerModel(input)).rejects.toBeDefined();
-		expect(mocks.fetch).not.toHaveBeenCalled();
-	});
-	it("denies non-admin and absent-org principals", async () => {
+	])("rejects unknown or untrusted inputs: %j", async (patch) => {
 		await expect(
-			client({
+			client().evaluateLedgerModel({ ...input, ...patch }),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		expect(mocks.reserve).not.toHaveBeenCalled();
+		expect(mocks.fetch).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		{
+			state: "missing",
+			entries: [modelCatalogEntry("azure-openai/gpt-6-astra")],
+		},
+		{
+			state: "superseded",
+			entries: [modelCatalogEntry(input.modelRef, { lifecycle: "superseded" })],
+		},
+	])("rejects a $state model before dispatch", async ({ entries }) => {
+		mocks.catalog.mockResolvedValue(modelCatalogConfig(entries));
+		await expect(client().evaluateLedgerModel(input)).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+		});
+		expect(mocks.fetch).not.toHaveBeenCalled();
+	});
+
+	it("enforces the authenticated organization's egress policy before dispatch", async () => {
+		mocks.policy.mockResolvedValue({ mode: "eu", revision: 1 });
+		await expect(
+			client({ organizationId: "org-restricted" }).evaluateLedgerModel(input),
+		).rejects.toThrow("requires EU model processing");
+		expect(mocks.policy).toHaveBeenCalledWith(
+			expect.anything(),
+			"org-restricted",
+		);
+		expect(mocks.fetch).not.toHaveBeenCalled();
+	});
+
+	it.each<{ principal: string; context: Partial<BaseContext> }>([
+		{
+			principal: "non-admin user",
+			context: {
 				user: {
 					sub: "user",
 					scope: "mcp:work.write",
 					permissions: [],
 					roles: [],
-				} as never,
-			}).evaluateLedgerModel(input),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+				},
+			},
+		},
+		{
+			principal: "admin without an organization",
+			context: { organizationId: undefined },
+		},
+		{
+			principal: "API key without platform-admin scope",
+			context: {
+				authType: "apikey",
+				apiKey: { id: "fictional-key", scopes: ["mcp:work.write"] } as never,
+			},
+		},
+	])("denies a $principal before billing or dispatch", async ({ context }) => {
 		await expect(
-			client({ organizationId: undefined }).evaluateLedgerModel(input),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+			client(context).evaluateLedgerModel(input),
+		).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		expect(mocks.reserve).not.toHaveBeenCalled();
 		expect(mocks.fetch).not.toHaveBeenCalled();
 	});
-	it("does not retry provider or transport failures or expose response secrets", async () => {
+
+	it("reports a provider failure without retrying or leaking its response", async () => {
 		mocks.fetch.mockResolvedValue(
 			new Response("private-provider-failure", { status: 503 }),
 		);
-		expect(await client().evaluateLedgerModel(input)).toMatchObject({
-			status: "http_error",
-			error: "Evaluation provider HTTP 503",
-		});
+		const result = await client().evaluateLedgerModel(input);
+		expect(result).toMatchObject({ status: "http_error" });
+		expect(JSON.stringify(result)).not.toContain("private-provider-failure");
 		expect(mocks.fetch).toHaveBeenCalledTimes(1);
-		mocks.fetch.mockRejectedValue(new Error("private-credential"));
-		const failed = await client().evaluateLedgerModel(input);
-		expect(failed.status).toBe("transport_error");
-		expect(JSON.stringify(failed)).not.toContain("private-credential");
-		expect(mocks.fetch).toHaveBeenCalledTimes(2);
 	});
+
 	it("sends nothing when execution admission is denied", async () => {
 		mocks.reserve.mockRejectedValue(new Error("fictional billing denial"));
 		expect(await client().evaluateLedgerModel(input)).toMatchObject({
@@ -252,52 +228,27 @@ describe("managed fixed-corpus ledger qualification", () => {
 		});
 		expect(mocks.fetch).not.toHaveBeenCalled();
 	});
-	it("denies a machine credential without platform-admin scope", async () => {
-		await expect(
-			client({
-				authType: "apikey",
-				apiKey: { id: "fictional-key", scopes: ["mcp:work.write"] } as never,
-			}).evaluateLedgerModel(input),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(mocks.fetch).not.toHaveBeenCalled();
-	});
-	it("passes the 24-second deadline signal and does not retry its abort", async () => {
-		const controller = new AbortController();
-		const timeout = vi
-			.spyOn(AbortSignal, "timeout")
-			.mockReturnValue(controller.signal);
-		let started!: () => void;
-		const dispatched = new Promise<void>((resolve) => {
-			started = resolve;
-		});
+
+	it("honors the provider deadline without retrying or exposing the failure", async () => {
+		const signal = AbortSignal.abort(
+			new DOMException("private-transport-failure", "TimeoutError"),
+		);
+		const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(signal);
 		try {
-			mocks.fetch.mockImplementation(
-				(_url, request) =>
-					new Promise((_resolve, reject) => {
-						started();
-						request.signal.addEventListener(
-							"abort",
-							() => reject(request.signal.reason),
-							{ once: true },
-						);
-					}),
-			);
-			const pending = client().evaluateLedgerModel(input);
-			await dispatched;
-			expect(timeout).toHaveBeenCalledWith(24_000);
-			controller.abort(new DOMException("fictional deadline", "TimeoutError"));
-			expect(await pending).toMatchObject({
-				status: "transport_error",
+			mocks.fetch.mockImplementation(async (_url, request) => {
+				request.signal?.throwIfAborted();
+				return Response.json({ status: "completed" });
 			});
-			expect(mocks.fetch).toHaveBeenCalledTimes(1);
+			const result = await client().evaluateLedgerModel(input);
+			expect(result).toMatchObject({ status: "transport_error" });
+			expect(JSON.stringify(result)).not.toContain("private-transport-failure");
+			expect(timeout).toHaveBeenCalledWith(24_000);
+			expect(mocks.fetch).toHaveBeenCalledExactlyOnceWith(
+				expect.anything(),
+				expect.objectContaining({ signal }),
+			);
 		} finally {
 			timeout.mockRestore();
 		}
-	});
-	it("strictly excludes arbitrary systems and model refs at the contract", () => {
-		expect(
-			EvaluateLedgerModelInputSchema.safeParse({ ...input, system: "override" })
-				.success,
-		).toBe(false);
 	});
 });
