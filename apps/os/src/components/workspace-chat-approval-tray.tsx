@@ -1,19 +1,9 @@
 import { useState } from "react";
 import { Button } from "@/components/kumo/button";
-import { CodeInline } from "@/components/kumo/code";
-import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import {
-	Tooltip,
-	TooltipContent,
-	TooltipTrigger,
-} from "@/components/kumo/tooltip";
-import { appEditRequestFrom } from "@/lib/app-edit-approval";
-import {
 	type ApprovalGroup,
-	approvalAction,
 	approvalGroups,
-	approvalLine,
 	approvalNoticeText,
 	approvalRunOrder,
 	approvalRunProgress,
@@ -27,12 +17,9 @@ import type {
 	ChatApproval,
 	WaitingApproval,
 } from "@/lib/workspace-chat-state";
-import {
-	approvalTitle,
-	webPageRequest,
-} from "@/lib/workspace-chat-web-approval";
+import { webPageRequest } from "@/lib/workspace-chat-web-approval";
+import { ApprovalTrayRow } from "./workspace-chat-approval-tray-row";
 import { ChatCard } from "./workspace-chat-card";
-import { useWorkspaceChatAuthor } from "./workspace-chat-author";
 
 /**
  * What the proposal does to which item, for button names: "creating Budget",
@@ -60,28 +47,6 @@ type DecideAll = (approvalIds: string[], decision: ApprovalDecision) => void;
  * the answer whichever chat asked. One request can be decided on its own, a
  * group or the whole tray together.
  */
-function Requester({
-	id,
-	kind,
-	actingTediId,
-	tediNames,
-}: {
-	id: string;
-	kind: "person" | "tedi";
-	/** The tedi the person addressed; it applies the change once approved. */
-	actingTediId?: string;
-	tediNames: Record<string, string>;
-}) {
-	const { name } = useWorkspaceChatAuthor(id, kind, tediNames);
-	const acting = useWorkspaceChatAuthor(actingTediId ?? "", "tedi", tediNames);
-	return (
-		<Text as="span" role="caption" tone="secondary">
-			Asked by {name}
-			{actingTediId ? `. ${acting.name} will apply it.` : null}
-		</Text>
-	);
-}
-
 export function ApprovalTray({
 	approvals,
 	conversationId,
@@ -175,118 +140,23 @@ export function ApprovalTray({
 		(approval) => decisionOf(approval.approvalId) === undefined,
 	);
 
-	const row = (request: WaitingApproval, alone: boolean) => {
-		const subject = approvalSubject(request);
-		const action = approvalAction(request);
-		const page = webPageRequest(request);
-		const decision = decisionOf(request.approvalId);
-		// An app draft is accepted or rejected as a whole, as on its card.
-		const draft = appEditRequestFrom(request.input) !== null;
-		const no = draft ? "Reject" : "Deny";
-		const yes = draft ? "Accept" : "Approve";
-		const here = request.conversationId === conversationId;
-		const text = (
-			<>
-				<Text as="span" role="body" className="workspace-chat-tray-title">
-					{action ? (
-						<>
-							{action.text}
-							{action.code ? (
-								<>
-									{" "}
-									<CodeInline>{action.code}</CodeInline>
-								</>
-							) : null}
-						</>
-					) : // Inside a group its name already says which item.
-					alone ? (
-						approvalLine(request)
-					) : (
-						approvalTitle(request)
-					)}
-				</Text>
-				{page ? (
-					<Text
-						as="span"
-						role="caption"
-						tone="secondary"
-						className="workspace-chat-tray-url"
-					>
-						{page.url}
-					</Text>
-				) : null}
-				{request.requester ? (
-					<Requester
-						{...request.requester}
-						actingTediId={request.actingTediId}
-						tediNames={tediNames}
-					/>
-				) : null}
-				{alone && !here ? (
-					<Text as="span" role="caption" tone="secondary">
-						Asked in another chat
-					</Text>
-				) : null}
-			</>
-		);
-		return (
-			<li className="workspace-chat-tray-row" key={request.approvalId}>
-				{here ? (
-					<Tooltip>
-						<TooltipTrigger
-							render={
-								<Link
-									className="workspace-chat-tray-item"
-									href={`#approval-${request.approvalId}`}
-									variant="plain"
-								/>
-							}
-						>
-							{text}
-						</TooltipTrigger>
-						<TooltipContent>
-							Show the proposal in the conversation
-						</TooltipContent>
-					</Tooltip>
-				) : onOpenConversation ? (
-					<Button
-						className="workspace-chat-tray-item"
-						multiline
-						onClick={() => onOpenConversation(request.conversationId)}
-						title="Open the chat that asked"
-						variant="ghost"
-					>
-						{text}
-					</Button>
-				) : (
-					<span className="workspace-chat-tray-item">{text}</span>
-				)}
-				<Button
-					aria-label={`${no} ${subject}`}
-					disabled={busy || decision !== undefined}
-					onClick={() => {
-						mark([request.approvalId], "deny");
-						onDecide(request.approvalId, "deny");
-					}}
-					size="sm"
-					variant="outline"
-				>
-					{no}
-				</Button>
-				<Button
-					aria-label={`${yes} ${subject}`}
-					disabled={busy || decision !== undefined}
-					onClick={() => {
-						mark([request.approvalId], "approve");
-						onDecide(request.approvalId, "approve");
-					}}
-					size="sm"
-				>
-					{decision === "approve" ? (draft ? "Accepting…" : "Approving…") : yes}
-				</Button>
-			</li>
-		);
-	};
+	const row = (request: WaitingApproval, alone: boolean) => (
+		<ApprovalTrayRow
+			key={request.approvalId}
+			request={request}
+			subject={approvalSubject(request)}
+			alone={alone}
+			here={request.conversationId === conversationId}
+			decision={decisionOf(request.approvalId)}
+			busy={busy}
+			tediNames={tediNames}
+			onDecide={(decision) => {
+				mark([request.approvalId], decision);
+				onDecide(request.approvalId, decision);
+			}}
+			onOpenConversation={onOpenConversation}
+		/>
+	);
 
 	const group = (item: ApprovalGroup) => {
 		const [only] = item.requests;
