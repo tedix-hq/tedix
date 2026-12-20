@@ -1,11 +1,11 @@
 import type { HomeMessage } from "@tedix/api-contract/schemas/kernel-conversations";
 import type { HomeRunSet } from "@tedix/api-contract/schemas/kernel-runs";
 import { Fragment } from "react";
+import { WorkTraceCard } from "@/components/chat-tool-call-card";
 import {
 	mergeToolEvents,
 	sortToolStates,
-	WorkTraceCard,
-} from "@/components/chat-tool-call-card";
+} from "@/components/chat-tool-call-state";
 import {
 	StreamedAssistantBubble,
 	StreamedPhaseRow,

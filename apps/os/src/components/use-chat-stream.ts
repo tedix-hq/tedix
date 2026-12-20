@@ -3,7 +3,7 @@ import { osChatReadApi } from "@/lib/api";
 import {
 	pruneDepartedRunFrames,
 	TOOL_EVENT_KINDS,
-} from "@/components/chat-tool-call-card";
+} from "@/components/chat-tool-call-state";
 import type { RuntimeStreamEvent } from "@tedix/api-contract/schemas/runtime-submissions";
 import { useChatTransport } from "@/lib/use-chat-transport";
 import { useRealtimeStatus, useRealtimeSurface } from "@/lib/use-realtime";
