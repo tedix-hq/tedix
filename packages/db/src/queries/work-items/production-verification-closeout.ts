@@ -1,42 +1,24 @@
-import {
-	and,
-	asc,
-	desc,
-	eq,
-	inArray,
-	isNotNull,
-	lte,
-	ne,
-	or,
-	sql,
-} from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
-import { jsonRead, jsonWrite } from "../../core-store/dialect";
+import { jsonWrite } from "../../core-store/dialect";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 import type { DbQueryClient } from "../../query-client";
-import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
-import { workEvents as d1WorkEvents } from "../../schema/work-events";
 import {
 	workItemComments as d1WorkItemComments,
 	workItems as d1WorkItems,
 } from "../../schema/work-items";
 import { getRunnerChecks } from "../runner-policy";
+import { getScopedWorkItem } from "./factory-state";
 import {
-	heldLandingAttemptId,
-	heldLandingFinishedAt,
-	latestLandingRefuted,
-} from "./dependency-readiness";
-import { ACTIVE_ATTEMPT_STATES, getScopedWorkItem } from "./factory-state";
+	type CloseoutParams,
+	listLandedCloseoutCandidates,
+	listPendingCheckCloseoutCandidates,
+	wasCheckExplicitlyRequested,
+} from "./production-verification-closeout-queries";
 import { getProjectReviewRules } from "./project-review-rules";
 import { workCheckRequirement } from "./review-level";
 import { reviewEvent } from "./review-event";
 import { ownerOnlyCompletionProblem } from "./work-review-policy";
-
-/** Hand-in reasons for a check someone asked for, not one policy added. */
-const EXPLICIT_CHECK_REASONS = new Set([
-	"This Work asks for an independent check.",
-	"The maker asked for an independent check.",
-]);
 
 /**
  * Complete low and medium risk Work that is handed in and only waiting on an
@@ -47,49 +29,11 @@ const EXPLICIT_CHECK_REASONS = new Set([
  */
 export async function completeWorkWaitingOnUnrequiredChecks(
 	db: DbQueryClient,
-	params: {
-		orgId: string;
-		now: string;
-		limit?: number;
-		/** Only this original, for example right after its Fix landed. */
-		workItemId?: string;
-	},
+	params: CloseoutParams,
 ) {
 	const items = coreTable(db, d1WorkItems);
-	const attempts = coreTable(db, d1WorkAttempts);
 	const comments = coreTable(db, d1WorkItemComments);
-	const events = coreTable(db, d1WorkEvents);
-	// Org and disposition lead idx_work_items_lane_executor.
-	const candidates = await db
-		.select({ id: items.id, orgId: items.orgId })
-		.from(items)
-		.where(
-			and(
-				eq(items.orgId, params.orgId),
-				params.workItemId ? eq(items.id, params.workItemId) : undefined,
-				eq(items.disposition, "accepted"),
-				isNotNull(items.handedInAt),
-				eq(items.reviewPolicy, "check"),
-				isNotNull(items.reviewWorkItemId),
-				inArray(items.riskLevel, ["low", "medium"]),
-				sql`${items.reviewOfWorkItemId} IS NULL`,
-				sql`EXISTS (SELECT 1 FROM work_items open_check
-					WHERE open_check.org_id = ${items.orgId}
-					AND open_check.id = ${items.reviewWorkItemId}
-					AND open_check.disposition = 'accepted'
-					AND ${jsonRead(db, sql`open_check.metadata`, ["reviewStep"])} = 'check')`,
-				sql`NOT EXISTS (SELECT 1 FROM ${attempts} active_attempt
-					WHERE active_attempt.org_id = ${items.orgId}
-					AND active_attempt.work_item_id = ${items.reviewWorkItemId}
-					AND active_attempt.runtime_state IN (${sql.join(
-						ACTIVE_ATTEMPT_STATES.map((state) => sql`${state}`),
-						sql`, `,
-					)})
-					AND (active_attempt.expires_at IS NULL OR active_attempt.expires_at > ${params.now}))`,
-			),
-		)
-		.orderBy(asc(items.handedInAt), asc(items.id))
-		.limit(params.limit ?? 50);
+	const candidates = await listPendingCheckCloseoutCandidates(db, params);
 	if (!candidates.length) return 0;
 	const checks = await getRunnerChecks(db, params.orgId);
 	let completed = 0;
@@ -111,20 +55,7 @@ export async function completeWorkWaitingOnUnrequiredChecks(
 		)
 			continue;
 		// A check the Work or its maker asked for stays, as at hand-in.
-		const [handIn] = await db
-			.select({ payload: events.payload })
-			.from(events)
-			.where(
-				and(
-					eq(events.orgId, item.orgId),
-					eq(events.workItemId, item.id),
-					eq(events.eventType, "work.handed_in"),
-				),
-			)
-			.orderBy(desc(events.sequence))
-			.limit(1);
-		if (EXPLICIT_CHECK_REASONS.has(String(handIn?.payload?.reviewReason)))
-			continue;
+		if (await wasCheckExplicitlyRequested(db, item)) continue;
 		const at = params.now;
 		const changed = sql`version = ${item.version + 1} AND updated_at = ${at} AND disposition = 'completed'`;
 		const [updated] = await db.batch([
@@ -209,9 +140,6 @@ export async function completeWorkWaitingOnUnrequiredChecks(
 	return completed;
 }
 
-/** How long a landing waits before the backlog sweep closes its Work. */
-const LANDED_GRACE_MS = 12 * 3_600_000;
-
 /**
  * Complete low and medium risk Work whose result landed on main but that
  * never reached completion: Work landed before it completed on landing, a
@@ -225,61 +153,11 @@ const LANDED_GRACE_MS = 12 * 3_600_000;
  */
 export async function completeLandedWork(
 	db: DbQueryClient,
-	params: {
-		orgId: string;
-		now: string;
-		limit?: number;
-		/** Only this item, for example the original of a Fix just closed. */
-		workItemId?: string;
-	},
+	params: CloseoutParams,
 ) {
 	const items = coreTable(db, d1WorkItems);
-	const attempts = coreTable(db, d1WorkAttempts);
 	const comments = coreTable(db, d1WorkItemComments);
-	const before = params.workItemId
-		? params.now
-		: new Date(Date.parse(params.now) - LANDED_GRACE_MS).toISOString();
-	const landingFinishedAt = heldLandingFinishedAt(db, items.orgId, items.id);
-	// Org and disposition lead idx_work_items_lane_executor; the landing
-	// subqueries run only for accepted low and medium risk rows.
-	const candidates = await db
-		.select({
-			id: items.id,
-			landingAttemptId: heldLandingAttemptId(db, items.orgId, items.id).as(
-				"landing_attempt_id",
-			),
-		})
-		.from(items)
-		.where(
-			and(
-				eq(items.orgId, params.orgId),
-				params.workItemId ? eq(items.id, params.workItemId) : undefined,
-				eq(items.disposition, "accepted"),
-				inArray(items.riskLevel, ["low", "medium"]),
-				ne(items.reviewPolicy, "approval"),
-				or(
-					and(isNotNull(items.landedAt), lte(items.landedAt, before)),
-					sql`${landingFinishedAt} <= ${before}`,
-				),
-				sql`NOT ${latestLandingRefuted(db, items.orgId, items.id)}`,
-				sql`(${items.reviewWorkItemId} IS NULL OR NOT EXISTS (
-					SELECT 1 FROM work_items open_check
-					WHERE open_check.org_id = ${items.orgId}
-					AND open_check.id = ${items.reviewWorkItemId}
-					AND open_check.disposition = 'accepted'
-					AND ${jsonRead(db, sql`open_check.metadata`, ["reviewStep"])} = 'check'))`,
-				sql`NOT EXISTS (SELECT 1 FROM ${attempts} active_attempt
-					WHERE active_attempt.org_id = ${items.orgId}
-					AND active_attempt.work_item_id = ${items.id}
-					AND active_attempt.runtime_state IN (${sql.join(
-						ACTIVE_ATTEMPT_STATES.map((state) => sql`${state}`),
-						sql`, `,
-					)})
-					AND (active_attempt.expires_at IS NULL OR active_attempt.expires_at > ${params.now}))`,
-			),
-		)
-		.orderBy(asc(items.updatedAt), asc(items.id))
-		.limit(params.limit ?? 50);
+	const candidates = await listLandedCloseoutCandidates(db, params);
 	if (!candidates.length) return 0;
 	const checks = await getRunnerChecks(db, params.orgId);
 	let closed = 0;
