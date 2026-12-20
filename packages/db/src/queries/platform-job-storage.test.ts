@@ -1,20 +1,17 @@
+import {
+	createMigratedPostgres,
+	type PostgresTestEngine,
+} from "../test/test-postgres";
 import { DatabaseSync } from "node:sqlite";
-import type { SQLiteTable } from "drizzle-orm/sqlite-core";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createDbClient } from "../client";
+import { type TediCallCost, tediCallCosts } from "../schema/tedi-usage";
 import {
-	gatewayLogIngestionCursors,
-	type TediCallCost,
-	tediCallCosts,
-} from "../schema/tedi-usage";
-import {
-	billingProviderUsage,
 	billingSettlementCursors,
 	billingUsageCharges,
 	billingUsageQuarantines,
-	billingUsageReservations,
 } from "../schema/billing-usage";
-import { createD1Facade, type D1FacadeOptions } from "../test/d1-facade";
+import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
 import { recordBillingUsageQuarantines } from "./billing/usage-quarantines";
 import {
@@ -27,17 +24,13 @@ import {
 	scanUnsettledBillableGatewayCalls,
 } from "./unsettled-gateway-calls";
 
-const opened: DatabaseSync[] = [];
-afterEach(() => {
-	for (const sqlite of opened.splice(0)) sqlite.close();
-});
-
-function store(tables: SQLiteTable[], options?: D1FacadeOptions) {
-	const sqlite = new DatabaseSync(":memory:");
-	opened.push(sqlite);
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	sqlite.exec(schemaDdl(...tables));
-	return { sqlite, db: createDbClient(createD1Facade(sqlite, options)) };
+async function store() {
+	const fixture = await createMigratedPostgres();
+	onTestFinished(fixture.close);
+	await fixture.engine.exec(
+		"INSERT INTO organizations (id, name, slug) VALUES ('org', 'Example', 'example')",
+	);
+	return fixture;
 }
 
 const settlementTables = [
@@ -61,46 +54,40 @@ interface CallRow {
 }
 
 /** A reserved, successful, attributed token call unless the row says otherwise. */
-function insertCall(sqlite: DatabaseSync, row: CallRow) {
-	sqlite
-		.prepare(
-			`INSERT INTO tedi_call_costs (id, gateway_log_id, gateway_id, org_id, billing_reservation_id, snapshot_at, model, provider, success, data_quality, input_tokens, total_tokens, estimated_cost_usd, usage_kind, usage_unit, usage_quantity) VALUES (?, ?, 'gateway', ?, ?, ?, 'model', 'workers-ai', ?, ?, 100, 100, ?, ?, ?, ?)`,
-		)
-		.run(
+function insertCall(engine: PostgresTestEngine, row: CallRow) {
+	return engine.query(
+		`INSERT INTO tedi_call_costs (id, gateway_log_id, gateway_id, org_id, billing_reservation_id, snapshot_at, model, provider, success, data_quality, input_tokens, total_tokens, estimated_cost_usd, usage_kind, usage_unit, usage_quantity) VALUES ($1, $2, 'gateway', $3, $4, $5, 'model', 'workers-ai', $6, $7, 100, 100, $8, $9, $10, $11)`,
+		[
 			row.id,
 			row.id,
 			row.orgId === undefined ? "org" : row.orgId,
 			row.reservation === undefined ? "reservation" : row.reservation,
 			row.snapshotAt ?? "2020-01-01",
-			row.success ?? 1,
+			row.success !== 0,
 			row.dataQuality ?? "ok",
 			row.cost ?? 0,
 			row.usageKind ?? null,
 			row.usageUnit ?? null,
 			row.usageQuantity ?? null,
-		);
+		],
+	);
 }
 
 const ids = (calls: Array<{ call: TediCallCost }>) =>
 	calls.map(({ call }) => call.gatewayLogId);
 
 it("watermarks settlement in bounded windows, includes late rows and rejects stale commits", async () => {
-	let query = "";
-	const { sqlite, db } = store(settlementTables, {
-		onPrepare: (sql) => {
-			if (/as "call_rowid"/i.test(sql)) query = sql;
-		},
-	});
+	const { db, engine } = await store();
 	const insert = (id: string, reservation?: string | null) =>
-		insertCall(sqlite, { id, reservation });
+		insertCall(engine, { id, reservation });
 	const at = "2026-10-22T00:00:00.000Z";
 	const read = (now = at) =>
 		scanUnsettledBillableGatewayCalls(db, { limit: 2, now, scanWindow: 3 });
 	const commit = (scan: Awaited<ReturnType<typeof read>>, now = at) =>
 		commitUnsettledBillableGatewayScan(db, scan, { failedRowids: [], now });
-	insert("held-1");
+	await insert("held-1");
 	// A call without a reservation or wallet hold is never settled.
-	insert("unreserved", null);
+	await insert("unreserved", null);
 	const first = await read();
 	expect(first.mode).toBe("full");
 	expect(ids(first.calls)).toEqual(["held-1"]);
@@ -115,39 +102,24 @@ it("watermarks settlement in bounded windows, includes late rows and rejects sta
 		})),
 	);
 	expect(await commit(first)).toBe(true);
-	insert("late");
+	await insert("late");
 	const late = await read();
-	// The incremental read seeks the rowid range instead of scanning history.
-	const plan = sqlite
-		.prepare(`EXPLAIN QUERY PLAN ${query}`)
-		.all(2, 3, 2)
-		.map((row) => String(row.detail));
-	expect(plan).toEqual(
-		expect.arrayContaining([
-			expect.stringMatching(
-				/SEARCH tedi_call_costs USING INTEGER PRIMARY KEY \(rowid>\? AND rowid<\?\)/,
-			),
-		]),
-	);
-	expect(
-		plan.some((detail) => /TEMP B-TREE|SCAN tedi_call_costs/.test(detail)),
-	).toBe(false);
 	expect(late.mode).toBe("incremental");
 	expect(ids(late.calls)).toEqual(["late"]);
 	expect(await commit(late)).toBe(true);
 	expect(await commit(late)).toBe(false);
-	for (let i = 0; i < 8; i++) insert(`unreserved-${i}`, null);
+	for (let i = 0; i < 8; i++) await insert(`unreserved-${i}`, null);
 	const window = await read();
 	expect(window.throughRowid - window.expected!.afterRowid).toBe(3);
 	expect(window.moreAbove).toBe(true);
 	expect(window.calls).toEqual([]);
 	expect((await read("2026-10-23T00:00:00.000Z")).mode).toBe("incremental");
 	// Historical recovery uses bounded pages without delaying new calls.
-	insert("another-held");
+	await insert("another-held");
 	const recoveredAt = "2026-10-30T00:00:00.000Z";
 	const recovered = new Set<string>();
 	for (let page = 0; page < 8; page++) {
-		if (page === 3) insert("new-during-backstop");
+		if (page === 3) await insert("new-during-backstop");
 		const scan = await read(recoveredAt);
 		if (scan.backstop)
 			expect(
@@ -167,22 +139,53 @@ it("watermarks settlement in bounded windows, includes late rows and rejects sta
 	]);
 });
 
+it("seeks the bounded rowid range for D1 settlement reads", async () => {
+	using sqlite = new DatabaseSync(":memory:");
+	sqlite.exec(schemaDdl(...settlementTables));
+	let query = "";
+	const db = createDbClient(
+		createD1Facade(sqlite, {
+			onPrepare: (sql) => {
+				if (/as "call_rowid"/i.test(sql) && /\browid\s*>/i.test(sql))
+					query = sql;
+			},
+		}),
+	);
+	await scanUnsettledBillableGatewayCalls(db, {
+		limit: 2,
+		now: "2026-10-22T00:00:00.000Z",
+		scanWindow: 3,
+	});
+	// The incremental read seeks the rowid range instead of scanning history.
+	const plan = sqlite
+		.prepare(`EXPLAIN QUERY PLAN ${query}`)
+		.all(2, 3, 2)
+		.map((row) => String(row.detail));
+	expect(plan).toEqual(
+		expect.arrayContaining([
+			expect.stringMatching(
+				/SEARCH tedi_call_costs USING INTEGER PRIMARY KEY \(rowid>\? AND rowid<\?\)/,
+			),
+		]),
+	);
+	expect(
+		plan.some((detail) => /TEMP B-TREE|SCAN tedi_call_costs/.test(detail)),
+	).toBe(false);
+});
+
 it.each([false, true])(
 	"advances a bounded queue of unpriced holds without changing source evidence or reservations (units=%s)",
 	async (units) => {
-		const { sqlite, db } = store([
-			...settlementTables,
-			billingProviderUsage,
-			billingUsageReservations,
-		]);
-		sqlite.exec(
-			`INSERT INTO billing_usage_reservations (id, organization_id, plan_version_id, source, provider, model, period_start, period_end, idempotency_key, expires_at, estimated_charge_micros, created_at, updated_at) VALUES ('reservation', 'org', 'plan', 'kernel', 'workers-ai', 'model', '2026-09-01', '2026-10-01', 'reservation', '2026-09-30', 123, '2026-09-01', '2026-09-01')`,
+		const { engine, db } = await store();
+		await engine.exec(
+			`INSERT INTO billing_plan_versions (id, plan_key, version, name, max_tedis, max_cron_jobs_per_tedi, max_iterations_per_task, effective_at) VALUES ('plan','fixture',1,'Fixture',1,1,1,'2026-09-01');
+			INSERT INTO billing_usage_reservations (id, organization_id, plan_version_id, source, provider, model, period_start, period_end, idempotency_key, expires_at, estimated_charge_micros, created_at, updated_at) VALUES ('reservation', 'org', 'plan', 'kernel', 'workers-ai', 'model', '2026-09-01', '2026-10-01', 'reservation', '2026-09-30', 123, '2026-09-01', '2026-09-01')`,
 		);
 		for (const [id, dataQuality, snapshotAt] of [
 			["held", "quarantined_no_pricing", "2026-09-01"],
 			["valid", "ok", "2026-09-02"],
 		] as const) {
-			insertCall(sqlite, {
+			await insertCall(engine, {
 				id,
 				dataQuality,
 				snapshotAt,
@@ -194,10 +197,10 @@ it.each([false, true])(
 				}),
 			});
 		}
-		const rows = (table: string) =>
-			sqlite.prepare(`SELECT * FROM ${table} ORDER BY id`).all();
-		const sourceBefore = rows("tedi_call_costs");
-		const reservationsBefore = rows("billing_usage_reservations");
+		const rows = async (table: string) =>
+			(await engine.query(`SELECT * FROM ${table} ORDER BY id`)).rows;
+		const sourceBefore = await rows("tedi_call_costs");
+		const reservationsBefore = await rows("billing_usage_reservations");
 		const read = async () =>
 			units
 				? (await listUnrecordedProviderUsageCalls(db, 1)).map(
@@ -223,10 +226,12 @@ it.each([false, true])(
 		expect(await recordBillingUsageQuarantines(db, [hold])).toBe(1);
 		expect(await recordBillingUsageQuarantines(db, [hold])).toBe(0);
 		expect(await read()).toEqual(["valid"]);
-		expect(rows("tedi_call_costs")).toEqual(sourceBefore);
-		expect(rows("billing_usage_reservations")).toEqual(reservationsBefore);
-		expect(rows("billing_usage_charges")).toEqual([]);
-		expect(rows("billing_provider_usage")).toEqual([]);
+		expect(await rows("tedi_call_costs")).toEqual(sourceBefore);
+		expect(await rows("billing_usage_reservations")).toEqual(
+			reservationsBefore,
+		);
+		expect(await rows("billing_usage_charges")).toEqual([]);
+		expect(await rows("billing_provider_usage")).toEqual([]);
 	},
 );
 
@@ -269,28 +274,27 @@ describe("unsettled gateway call watermark", () => {
 	}
 
 	/** A ledger plus a settlement tick that records each scan's window. */
-	function ledger() {
-		const { sqlite, db } = store(settlementTables);
+	async function ledger() {
+		const { engine, db } = await store();
 		const failuresLeft = new Map<string, number>();
 		const windows: Array<{ mode: string; after: number; through: number }> = [];
-		const insert = (tick: number) => {
+		const insert = async (tick: number) => {
 			for (const row of history(tick)) {
 				failuresLeft.set(row.id, row.failures ?? 0);
-				insertCall(sqlite, row);
+				await insertCall(engine, row);
 			}
 		};
 		/** Settle one call: a transient failure leaves no row, success is durable. */
-		const settle = (call: TediCallCost, now: string) => {
+		const settle = async (call: TediCallCost, now: string) => {
 			const left = failuresLeft.get(call.gatewayLogId) ?? 0;
 			if (left > 0) {
 				failuresLeft.set(call.gatewayLogId, left - 1);
 				return false;
 			}
-			sqlite
-				.prepare(
-					"INSERT INTO billing_usage_quarantines (id, gateway_log_id, organization_id, reason, source_snapshot_at, metadata, created_at) VALUES (?, ?, 'org', 'unpriced_usage', ?, '{}', ?)",
-				)
-				.run(`q-${call.gatewayLogId}`, call.gatewayLogId, call.snapshotAt, now);
+			await engine.query(
+				"INSERT INTO billing_usage_quarantines (id, gateway_log_id, organization_id, reason, source_snapshot_at, metadata, created_at) VALUES ($1, $2, 'org', 'unpriced_usage', $3, '{}', $4)",
+				[`q-${call.gatewayLogId}`, call.gatewayLogId, call.snapshotAt, now],
+			);
 			return true;
 		};
 		const tick = async (hour: number) => {
@@ -306,35 +310,35 @@ describe("unsettled gateway call watermark", () => {
 				after: scan.expected?.afterRowid ?? 0,
 				through: scan.throughRowid,
 			});
-			const failedRowids = scan.calls
-				.filter(({ call }) => !settle(call, now))
-				.map(({ rowid }) => rowid);
+			const failedRowids: number[] = [];
+			for (const { call, rowid } of scan.calls)
+				if (!(await settle(call, now))) failedRowids.push(rowid);
 			await commitUnsettledBillableGatewayScan(db, scan, {
 				failedRowids,
 				now,
 				scanWindow: SCAN_WINDOW,
 			});
 		};
-		const settled = () =>
-			sqlite
-				.prepare(
-					"SELECT count(*) AS calls, round(sum(c.estimated_cost_usd), 6) AS cost, group_concat(c.gateway_log_id) AS ids FROM (SELECT c.* FROM billing_usage_quarantines q JOIN tedi_call_costs c ON c.gateway_log_id = q.gateway_log_id ORDER BY c.gateway_log_id) c",
+		const settled = async () =>
+			(
+				await engine.query<{ calls: number; cost: number; ids: string }>(
+					"SELECT count(*)::int AS calls, round(sum(c.estimated_cost_usd)::numeric, 6)::double precision AS cost, string_agg(c.gateway_log_id, ',' ORDER BY c.gateway_log_id COLLATE \"C\") AS ids FROM billing_usage_quarantines q JOIN tedi_call_costs c ON c.gateway_log_id = q.gateway_log_id",
 				)
-				.get() as { calls: number; cost: number; ids: string };
+			).rows[0]!;
 		return { insert, tick, settled, windows };
 	}
 
 	it("settles every billable call within the watermark window", async () => {
-		const l = ledger();
+		const l = await ledger();
 		for (let t = 0; t < 60; t++) {
-			l.insert(t);
+			await l.insert(t);
 			await l.tick(t);
 		}
 		const expectedIds = Array.from({ length: 12 }, (_, tick) => [
 			...Array.from({ length: 4 }, (_, call) => `t${tick}-${call}`),
 			...(tick % 4 === 2 ? [`t${tick}-late`] : []),
 		]).flat();
-		expect(l.settled()).toMatchObject({
+		expect(await l.settled()).toMatchObject({
 			calls: 51,
 			cost: 2725.5,
 			ids: expectedIds.sort().join(","),
@@ -350,11 +354,11 @@ describe("unsettled gateway call watermark", () => {
 	});
 
 	it("retries a one-off transient failure before the next full sweep", async () => {
-		const l = ledger();
-		l.insert(0);
+		const l = await ledger();
+		await l.insert(0);
 		for (let drain = 0; drain < 3; drain++) await l.tick(0);
 		expect(l.windows.filter((w) => w.mode === "full")).toHaveLength(1);
-		expect(l.settled().ids.split(",")).toContain("t0-1");
+		expect((await l.settled()).ids.split(",")).toContain("t0-1");
 	});
 });
 
@@ -368,7 +372,7 @@ describe("gateway log cursor CAS", () => {
 	};
 
 	it("admits one first writer per gateway and isolates another gateway", async () => {
-		const { db } = store([gatewayLogIngestionCursors]);
+		const { db } = await store();
 		const [first, second] = await Promise.all([
 			advanceGatewayLogIngestionCursor(db, start),
 			advanceGatewayLogIngestionCursor(db, { ...start, lastLogId: "rival" }),
@@ -386,7 +390,7 @@ describe("gateway log cursor CAS", () => {
 	});
 
 	it("rejects stale, regressing, and same-timestamp advances", async () => {
-		const { db } = store([gatewayLogIngestionCursors]);
+		const { db } = await store();
 		expect(await advanceGatewayLogIngestionCursor(db, start)).toBe(true);
 		const stale = {
 			lastLogCreatedAt: start.lastLogCreatedAt,

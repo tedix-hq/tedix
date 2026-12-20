@@ -1,23 +1,6 @@
-import { DatabaseSync } from "node:sqlite";
-import { getColumns, getTableName } from "drizzle-orm";
-import type { SQLiteTable } from "drizzle-orm/sqlite-core";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { createDbClient } from "../client";
 import { configureIdentityRoutingCache } from "../identity-routing-cache";
-import { apps } from "../schema/apps";
-import { appCatalog } from "../schema/catalog";
-import {
-	appCatalogMcpPrompts,
-	appCatalogMcpResources,
-	appCatalogMcpResourceTemplates,
-} from "../schema/catalog-mcp";
-import { appToolCspDomains } from "../schema/configuration";
-import { connectionInstances } from "../schema/connection-instances";
-import { policyPacks } from "../schema/control-plane";
-import { organizations } from "../schema/organizations";
-import { providerInstallations } from "../schema/provider-installations";
-import { appTools } from "../schema/tools";
-import { createD1Facade } from "../test/d1-facade";
 import { getAggregateAllowedSourceOrganizationIds } from "./app-aggregate-sources";
 import {
 	type AppSurfaceRequest,
@@ -25,75 +8,52 @@ import {
 	getAppsBySlugsWithTools,
 } from "./app-records";
 
-function ddlFor(table: SQLiteTable): string {
-	const columns = Object.values(getColumns(table)).map(
-		(column) =>
-			`"${column.name}" ${column.getSQLType()}${column.primary ? " PRIMARY KEY" : ""}`,
-	);
-	return `CREATE TABLE ${getTableName(table)} (${columns.join(", ")});`;
+async function fixture(observe?: (sql: string) => void) {
+	const { db: client, engine, close } = await createMigratedPostgres(observe);
+	onTestFinished(close);
+	return { client, engine };
 }
 
-const DDL = [
-	appCatalog,
-	appCatalogMcpResources,
-	appCatalogMcpResourceTemplates,
-	appCatalogMcpPrompts,
-	appToolCspDomains,
-	appTools,
-	apps,
-	connectionInstances,
-	organizations,
-	providerInstallations,
-	policyPacks,
-]
-	.map((table) => ddlFor(table as SQLiteTable))
-	.join("\n");
-
-function fixture(onPrepare?: (sql: string) => void) {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec(DDL);
-	// The facade enforces the D1 bind ceiling, unique output names and transaction rules.
-	const client = createDbClient(createD1Facade(sqlite, { onPrepare }));
-	return { client, sqlite };
-}
-
-function surfaceFixture(extraToolCount = 0, onPrepare?: (sql: string) => void) {
-	const { client, sqlite } = fixture(onPrepare);
-	sqlite.exec(`
-		INSERT INTO apps (id, slug, name) VALUES
-			('app-alpha', 'alpha', 'Alpha'),
-			('app-beta', 'beta', 'Beta'),
-			('app-gamma', 'gamma', 'Gamma');
-		INSERT INTO app_tools (id, app_id, tool_id, enabled, sort_order, config) VALUES
-			('t-beta-2', 'app-beta', 'second', 1, 2, '{"endpoint":"catalog/list"}'),
-			('t-beta-1', 'app-beta', 'first', 1, 1, '{"endpoint":"skills/list"}'),
-			('t-beta-off', 'app-beta', 'disabled', 0, 0, '{"endpoint":"skills/list"}'),
-			('t-alpha-1', 'app-alpha', 'only', 1, 1, '{}');
+async function surfaceFixture(
+	extraToolCount = 0,
+	onPrepare?: (sql: string) => void,
+) {
+	const { client, engine } = await fixture(onPrepare);
+	await engine.exec(`
+		INSERT INTO organizations (id, name, slug) VALUES ('org-surface', 'Surface', 'surface');
+		INSERT INTO apps (id, organization_id, slug, name) VALUES
+			('app-alpha', 'org-surface', 'alpha', 'Alpha'),
+			('app-beta', 'org-surface', 'beta', 'Beta'),
+			('app-gamma', 'org-surface', 'gamma', 'Gamma');
+		INSERT INTO app_tools (id, app_id, tool_id, tool_type_id, title, enabled, sort_order, config) VALUES
+			('t-beta-2', 'app-beta', 'second', 'rpc', 'Second', true, 2, '{"endpoint":"catalog/list"}'),
+			('t-beta-1', 'app-beta', 'first', 'rpc', 'First', true, 1, '{"endpoint":"skills/list"}'),
+			('t-beta-off', 'app-beta', 'disabled', 'rpc', 'Disabled', false, 0, '{"endpoint":"skills/list"}'),
+			('t-alpha-1', 'app-alpha', 'only', 'rpc', 'Only', true, 1, '{}');
 	`);
-	const insertTool = sqlite.prepare(
-		"INSERT INTO app_tools (id, app_id, tool_id, enabled, sort_order, config) VALUES (?, 'app-beta', ?, 1, ?, '{}')",
+	const toolIds = Array.from(
+		{ length: extraToolCount },
+		(_, index) => "extra_" + index,
 	);
-	const toolIds = Array.from({ length: extraToolCount }, (_, index) => {
-		const toolId = `extra_${index}`;
-		insertTool.run(`t-beta-${toolId}`, toolId, index + 10);
-		return toolId;
-	});
-	return { client, sqlite, toolIds };
+	await engine.query(
+		"INSERT INTO app_tools (id, app_id, tool_id, tool_type_id, title, sort_order) SELECT 't-beta-extra_' || i, 'app-beta', 'extra_' || i, 'rpc', 'extra_' || i, i + 10 FROM generate_series(0, $1::int - 1) AS i",
+		[extraToolCount],
+	);
+	return { client, engine, toolIds };
 }
 
 describe("getAppsBySlugsWithTools", () => {
 	it("keeps request order and independent tool selections without the routing cache ledger", async () => {
-		const { client, sqlite } = surfaceFixture();
+		const { client, engine } = await surfaceFixture();
 		configureIdentityRoutingCache(client, {
 			get: async () => null,
 			put: async () => {},
 		});
-		sqlite.exec(`
+		await engine.exec(`
 			INSERT INTO app_tool_csp_domains (id, app_tool_id, domain_type, domain_url, active) VALUES
-				('csp-first', 't-beta-1', 'connect', 'https://first.example', 1),
-				('csp-second', 't-beta-2', 'resource', 'https://second.example', 0),
-				('csp-foreign', 't-alpha-1', 'connect', 'https://foreign.example', 1);
+				('csp-first', 't-beta-1', 'connect', 'https://first.example', true),
+				('csp-second', 't-beta-2', 'resource', 'https://second.example', false),
+				('csp-foreign', 't-alpha-1', 'connect', 'https://foreign.example', true);
 		`);
 		const results = await getAppsBySlugsWithTools(client, [
 			{ slug: "beta", toolIds: ["second"] },
@@ -126,18 +86,17 @@ describe("getAppsBySlugsWithTools", () => {
 	});
 
 	it("keeps compact contracts and full definitions separate in the same batch", async () => {
-		const { client, sqlite } = surfaceFixture();
+		const { client, engine } = await surfaceFixture();
 		const schema = {
 			type: "object",
 			properties: { recordId: { type: "string" } },
 			description: "x".repeat(100_000),
 		};
 		const large = JSON.stringify(schema);
-		sqlite
-			.prepare(
-				"UPDATE app_tools SET input_schema = ?, output_schema = ?, output_template = ?, review_diff = ? WHERE id = 't-beta-1'",
-			)
-			.run(large, large, large, large);
+		await engine.query(
+			"UPDATE app_tools SET input_schema = $1::jsonb, output_schema = $1::jsonb, output_template = $2, review_diff = $1::jsonb WHERE id = 't-beta-1'",
+			[large, large],
+		);
 		const [contract, withoutSize, definition] = await getAppsBySlugsWithTools(
 			client,
 			[
@@ -169,7 +128,7 @@ describe("getAppsBySlugsWithTools", () => {
 
 	it("skips CSP reads for compact contracts and all tool reads for metadata only", async () => {
 		const statements: string[] = [];
-		const { client } = surfaceFixture(0, (sql) => statements.push(sql));
+		const { client } = await surfaceFixture(0, (sql) => statements.push(sql));
 		await getAppsBySlugsWithTools(client, [
 			{ slug: "beta", projection: "contract" },
 		]);
@@ -183,8 +142,8 @@ describe("getAppsBySlugsWithTools", () => {
 		expect(statements.join("\n")).not.toMatch(/app_tools|app_tool_csp_domains/);
 	});
 
-	it("hydrates a large app and resolves oversized selections within D1's bind ceiling", async () => {
-		const { client, toolIds } = surfaceFixture(1898);
+	it("hydrates a large app and resolves oversized selections", async () => {
+		const { client, toolIds } = await surfaceFixture(1898);
 		const selectedIds = toolIds.slice(0, 105);
 		const [all, selected] = await getAppsBySlugsWithTools(client, [
 			{ slug: "beta" },
@@ -199,24 +158,26 @@ describe("getAppsBySlugsWithTools", () => {
 	});
 
 	it("hydrates catalog data and applies connection limits per organization", async () => {
-		const { client, sqlite } = fixture();
-		sqlite.exec(`
+		const { client, engine } = await fixture();
+		await engine.exec(`
 			INSERT INTO organizations (id, name, slug, metadata) VALUES
 				('org-one', 'One', 'one', '{"connectionResourceLimits":{"crm":[]}}'),
 				('org-two', 'Two', 'two', null);
-			INSERT INTO connection_instances (id, provider_id, owner_user_id, organization_id, label, token_ids) VALUES
-				('inst-one', 'crm', 'user', 'org-one', 'One', '[]'),
-				('inst-two', 'crm', 'user', 'org-two', 'Two', '[]');
-			INSERT INTO app_catalog (id) VALUES ('catalog-two');
-			INSERT INTO app_catalog_mcp_prompts (id, catalog_app_id, prompt_name)
-				VALUES ('prompt-two', 'catalog-two', 'summarize');
+			INSERT INTO connection_instances (id, provider_id, owner_user_id, organization_id, label, token_ids, created_at, updated_at) VALUES
+				('inst-one', 'crm', 'user', 'org-one', 'One', '[]', 'now', 'now'),
+				('inst-two', 'crm', 'user', 'org-two', 'Two', '[]', 'now', 'now');
+			INSERT INTO catalog.app_catalog (id, name, connector_type, last_synced_at) VALUES ('catalog-two', 'Catalog', 'mcp', 'now');
+			INSERT INTO catalog.app_catalog_mcp_prompts (id, catalog_app_id, prompt_name, detected_at, last_seen_at)
+				VALUES ('prompt-two', 'catalog-two', 'summarize', 'now', 'now');
 			INSERT INTO apps (id, organization_id, slug, name, catalog_app_id) VALUES
 				('app-one', 'org-one', 'one', 'One', null),
 				('app-two', 'org-two', 'two', 'Two', 'catalog-two');
 		`);
-		const insertTool = sqlite.prepare(
-			"INSERT INTO app_tools (id, app_id, tool_id, enabled, sort_order, config) VALUES (?, ?, ?, 1, ?, ?)",
-		);
+		const insertTool = (...params: unknown[]) =>
+			engine.query(
+				"INSERT INTO app_tools (id, app_id, tool_id, tool_type_id, title, sort_order, config) VALUES ($1, $2, $3, 'rpc', $3, $4, $5::jsonb)",
+				params,
+			);
 		for (const [own, foreign] of [
 			["one", "two"],
 			["two", "one"],
@@ -227,7 +188,7 @@ describe("getAppsBySlugsWithTools", () => {
 				{ toolId: "foreign_instance", instance: foreign },
 				{ toolId: "missing_instance", instance: "absent" },
 			];
-			insertTool.run(`${own}-plain`, `app-${own}`, "plain", 0, "{}");
+			await insertTool(`${own}-plain`, `app-${own}`, "plain", 0, "{}");
 			for (const [index, connection] of connections.entries()) {
 				const config = JSON.stringify({
 					auth: {
@@ -237,7 +198,7 @@ describe("getAppsBySlugsWithTools", () => {
 						credentialScope: connection.credentialScope,
 					},
 				});
-				insertTool.run(
+				await insertTool(
 					`${own}-${connection.toolId}`,
 					`app-${own}`,
 					connection.toolId,
@@ -263,7 +224,7 @@ describe("getAppsBySlugsWithTools", () => {
 	});
 
 	it("returns an empty batch without touching the database", async () => {
-		const { client } = fixture(() => {
+		const { client } = await fixture(() => {
 			throw new Error("An empty batch must not query the database");
 		});
 		expect(await getAppsBySlugsWithTools(client, [])).toEqual([]);
@@ -274,13 +235,16 @@ const PROXY_ID = "3f1c2a4e-5b6d-4e7f-8a9b-0c1d2e3f4a5b";
 const BASE_ID = "7a8b9c0d-1e2f-4a3b-9c4d-5e6f7a8b9c0d";
 const FOREIGN_ID = "9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a";
 
-function ownershipFixture() {
-	const { client, sqlite } = fixture();
-	sqlite.exec(`
+async function ownershipFixture() {
+	const { client, engine } = await fixture();
+	await engine.exec(`
 		INSERT INTO organizations (id, name, slug) VALUES
 			('org-acme', 'Acme', 'acme'),
 			('org-sample', 'Sample', 'sample'),
 			('org-platform', 'Platform', 'tedix');
+		INSERT INTO api_keys (id, organization_id, name, key_hash, key_preview) VALUES ('grant-key', 'org-sample', 'Grant key', 'fixture-grant', 'grant');
+		INSERT INTO os_workspaces (id, organization_id, name, created_by_kind, created_by_id) VALUES ('grant-workspace', 'org-acme', 'Grant workspace', 'user', 'test');
+		INSERT INTO tedis (id, organization_id, name, slug) VALUES ('grant-tedi', 'org-acme', 'Grant tedi', 'grant');
 		INSERT INTO apps (id, organization_id, slug, name) VALUES
 			('${PROXY_ID}', 'org-acme', 'crm-acme-renamed', 'CRM'),
 			('${BASE_ID}', 'org-platform', 'crm', 'CRM'),
@@ -289,12 +253,12 @@ function ownershipFixture() {
 			VALUES ('trust', 'Trust', 'installation-trust', 'system', 'shared', 'active', 1, '2026-01-01T00:00:00.000Z', 'operator',
 				'{"installationTrust":{"version":1,"aggregate":{"sharedSourceOrganizationIds":["org-platform"],"aggregateHostOrganizationIds":["org-platform"]}}}');
 	`);
-	return { client, sqlite };
+	return { client, engine };
 }
 
 describe("aggregate app ownership", () => {
 	it("resolves stale links by ID without permitting a denied ID to fall back to its slug", async () => {
-		const { client } = ownershipFixture();
+		const { client } = await ownershipFixture();
 		const results = await getAppsBySlugsWithTools(client, [
 			{ slug: "crm-acme", appId: PROXY_ID, hostOrganizationId: "org-acme" },
 			{ slug: "crm" },
@@ -309,7 +273,7 @@ describe("aggregate app ownership", () => {
 	});
 
 	it("applies tenant scope to slug and ID requests as trust and provider grants change", async () => {
-		const { client, sqlite } = ownershipFixture();
+		const { client, engine } = await ownershipFixture();
 		const requests = [
 			{ slug: "sample-private", hostOrganizationId: "org-sample" },
 			{ slug: "sample-private", hostOrganizationId: "org-acme" },
@@ -331,10 +295,10 @@ describe("aggregate app ownership", () => {
 			FOREIGN_ID,
 		]);
 
-		sqlite.exec(`
+		await engine.exec(`
 			DELETE FROM policy_packs;
-			INSERT INTO provider_installations (id, provider_organization_id, provider_app_id, customer_organization_id, status)
-				VALUES ('provider-grant', 'org-sample', '${FOREIGN_ID}', 'org-acme', 'paused');
+			INSERT INTO provider_installations (id, provider_organization_id, provider_app_id, provider_api_key_id, customer_organization_id, primary_workspace_id, primary_tedi_id, external_tenant_id, allowed_origin, host_tenant_argument, host_tenant_namespace, provisioned_by, status)
+				VALUES ('provider-grant', 'org-sample', '${FOREIGN_ID}', 'grant-key', 'org-acme', 'grant-workspace', 'grant-tedi', 'external', 'https://example.test', 'tenant', 'sample', 'test', 'paused');
 		`);
 		expect(await resolvedIds()).toEqual([
 			FOREIGN_ID,
@@ -345,7 +309,7 @@ describe("aggregate app ownership", () => {
 			null,
 		]);
 
-		sqlite.exec("UPDATE provider_installations SET status = 'active'");
+		await engine.exec("UPDATE provider_installations SET status = 'active'");
 		expect(await resolvedIds()).toEqual([
 			FOREIGN_ID,
 			FOREIGN_ID,
@@ -357,9 +321,9 @@ describe("aggregate app ownership", () => {
 	});
 
 	it.each(["slug", "appId"] as const)(
-		"resolves a maximum-size %s batch within D1's bind ceiling",
+		"resolves a maximum-size %s batch",
 		async (lookup) => {
-			const { client } = ownershipFixture();
+			const { client } = await ownershipFixture();
 			const target: AppSurfaceRequest =
 				lookup === "slug"
 					? { slug: "crm" }
@@ -388,11 +352,11 @@ describe("aggregate app ownership", () => {
 		},
 	);
 
-	it("resolves more candidate organizations than D1 can bind as individual parameters", async () => {
-		const { client, sqlite } = ownershipFixture();
-		sqlite.exec(`
-			INSERT INTO provider_installations (id, provider_organization_id, customer_organization_id, status)
-				VALUES ('provider-grant', 'org-sample', 'org-acme', 'active');
+	it("resolves more than 100 candidate organizations", async () => {
+		const { client, engine } = await ownershipFixture();
+		await engine.exec(`
+			INSERT INTO provider_installations (id, provider_organization_id, provider_app_id, provider_api_key_id, customer_organization_id, primary_workspace_id, primary_tedi_id, external_tenant_id, allowed_origin, host_tenant_argument, host_tenant_namespace, provisioned_by, status)
+				VALUES ('provider-grant', 'org-sample', '${FOREIGN_ID}', 'grant-key', 'org-acme', 'grant-workspace', 'grant-tedi', 'external', 'https://example.test', 'tenant', 'sample', 'test', 'active');
 		`);
 		const sources = [
 			"org-acme",

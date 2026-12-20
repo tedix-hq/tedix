@@ -1,12 +1,10 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../query-client";
+import { coreTable } from "../core-store/client";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	mcpEventSubscriptions,
 	type McpEventSubscriptionRow,
 } from "../schema/mcp-event-subscriptions";
-import { createD1Facade, type D1FacadeOptions } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
 import {
 	claimDueMcpEventSubscriptions,
 	deleteMcpEventSubscription,
@@ -20,10 +18,10 @@ const T1 = "2026-10-15T12:01:00.000Z";
 const LATER = "2026-10-15T13:00:00.000Z";
 const OWNER_LIMIT = 20;
 
-function fixture(options: D1FacadeOptions = {}) {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(schemaDdl(mcpEventSubscriptions));
-	return createDbQueryClient(createD1Facade(sqlite, options));
+async function fixture(observe?: Parameters<typeof createMigratedPostgres>[0]) {
+	const fixture = await createMigratedPostgres(observe);
+	onTestFinished(fixture.close);
+	return fixture;
 }
 
 function params(
@@ -66,7 +64,7 @@ function delivery(claim: McpEventSubscriptionRow, now: string) {
 
 describe("MCP event webhook subscriptions", () => {
 	it("stops claiming an unhealthy subscription until renewal resets its health", async () => {
-		const db = fixture();
+		const { db } = await fixture();
 		const subscription = params("sub-1");
 		const nextPass = { now: T1, leaseUntil: LATER, limit: 1 };
 		await upsertMcpEventSubscription(db, subscription);
@@ -90,7 +88,7 @@ describe("MCP event webhook subscriptions", () => {
 	});
 
 	it("rejects a late result after renewal at the same timestamp", async () => {
-		const db = fixture();
+		const { db } = await fixture();
 		const subscription = params("sub-1");
 		await upsertMcpEventSubscription(db, subscription);
 		const [old] = await claimDueMcpEventSubscriptions(db, {
@@ -109,7 +107,7 @@ describe("MCP event webhook subscriptions", () => {
 	});
 
 	it("rejects expired claims and consumes the current claim exactly once", async () => {
-		const db = fixture();
+		const { db } = await fixture();
 		const subscription = params("sub-1");
 		await upsertMcpEventSubscription(db, subscription);
 		const [old] = await claimDueMcpEventSubscriptions(db, {
@@ -135,21 +133,17 @@ describe("MCP event webhook subscriptions", () => {
 
 	it("rechecks admission atomically when a competitor takes the last slot", async () => {
 		let competing = false;
-		const db = fixture({
-			onPrepare(query, sqlite) {
-				if (
-					!competing ||
-					!/^insert into "mcp_event_subscriptions"/i.test(query)
-				)
-					return;
-				competing = false;
-				sqlite.exec(`INSERT INTO mcp_event_subscriptions
+		let competitorWrite: Promise<void> | undefined;
+		const { db, engine } = await fixture((query) => {
+			if (!competing || !/^insert into "mcp_event_subscriptions"/i.test(query))
+				return;
+			competing = false;
+			competitorWrite = engine.exec(`INSERT INTO mcp_event_subscriptions
 					(id, organization_id, owner_subject, mcp_url, event_name, arguments,
 					callback_url, sealed_credential, cursor, next_attempt_at, expires_at, created_at, updated_at)
 					SELECT 'competitor', organization_id, owner_subject, mcp_url, event_name,
 					arguments, callback_url, sealed_credential, cursor, next_attempt_at, expires_at, created_at, updated_at
 					FROM mcp_event_subscriptions WHERE id = 'sub-0'`);
-			},
 		});
 		const expired = params("expired", "org-a", { expiresAt: T1 });
 		await upsertMcpEventSubscription(db, expired);
@@ -163,12 +157,13 @@ describe("MCP event webhook subscriptions", () => {
 				params("loser", "org-a", { now: T1 }),
 			),
 		).toBeNull();
+		await competitorWrite;
 		expect(
 			await getMcpEventSubscription(db, params("competitor")),
 		).not.toBeNull();
-		expect(await db.select().from(mcpEventSubscriptions)).toHaveLength(
-			OWNER_LIMIT + 1,
-		);
+		expect(
+			await db.select().from(coreTable(db, mcpEventSubscriptions)),
+		).toHaveLength(OWNER_LIMIT + 1);
 		expect(
 			await upsertMcpEventSubscription(
 				db,
@@ -197,7 +192,7 @@ describe("MCP event webhook subscriptions", () => {
 	});
 
 	it("drains expired backlogs in bounded passes while claiming live rows", async () => {
-		const db = fixture();
+		const { db } = await fixture();
 		for (let i = 0; i < 205; i++)
 			await upsertMcpEventSubscription(
 				db,
@@ -224,7 +219,9 @@ describe("MCP event webhook subscriptions", () => {
 			});
 			expect(claimed).toHaveLength(remainingExpired ? 1 : 0);
 			claimedIds.push(...claimed.map((row) => row.id));
-			const remaining = await db.select().from(mcpEventSubscriptions);
+			const remaining = await db
+				.select()
+				.from(coreTable(db, mcpEventSubscriptions));
 			expect(remaining).toHaveLength(remainingExpired + 3);
 			if (remainingExpired === 0)
 				expect(remaining.map((row) => row.id).sort()).toEqual([
@@ -237,7 +234,7 @@ describe("MCP event webhook subscriptions", () => {
 	});
 
 	it("scopes subscription reads and writes to their organization and owner", async () => {
-		const db = fixture();
+		const { db } = await fixture();
 		const subscription = params("sub-a");
 		await upsertMcpEventSubscription(db, subscription);
 		const [claim] = await claimDueMcpEventSubscriptions(db, {

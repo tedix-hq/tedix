@@ -1,170 +1,67 @@
-import { getTableConfig, type SQLiteTable } from "drizzle-orm/sqlite-core";
-import { expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../query-client";
-import { createD1Facade } from "../test/d1-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { organizations } from "../schema/organizations";
-import { projects } from "../schema/projects";
-import { osGadgets, osGadgetRevisions } from "../schema/os-gadgets";
-import { skillEntries, skillSchedules, skillRuns } from "../schema/cognitive";
-import { mcpEventSubscriptions } from "../schema/mcp-event-subscriptions";
-import { commitmentWakeOutbox } from "../schema/commitment-wake-outbox";
-import { workDue } from "../schema/work-due";
-import { cmsSites } from "../schema/cms-sites";
-import { tenantBundles } from "../schema/tenant-bundles";
-import { workspaceOutputIndex } from "../schema/workspace-feed";
+import { expect, it, onTestFinished } from "vite-plus/test";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { appTriggerDefinition } from "@tedix/api-contract/schemas/os-app-runtime";
 import { listAutomationInventory } from "./automation-inventory";
 
 it("counts each automation source without leaking rows, separates delivery health, and pages empty organizations", async () => {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	const insert = (
-		table: SQLiteTable,
-		values: Record<string, string | number>,
-	) => {
-		const config = getTableConfig(table);
-		for (const column of config.columns) {
-			if (
-				column.notNull &&
-				column.name.endsWith("_at") &&
-				!(column.name in values)
-			)
-				values[column.name] = "2026-01-01T11:00:00Z";
-			if (
-				column.notNull &&
-				column.default === undefined &&
-				!column.generated &&
-				!(column.name in values)
-			)
-				values[column.name] = column.dataType === "number" ? 0 : "fixture";
-		}
-		const keys = Object.keys(values);
-		sqlite
-			.prepare(
-				`INSERT INTO ${config.name} (${keys.join(",")}) VALUES (${keys.map(() => "?").join(",")})`,
-			)
-			.run(...Object.values(values));
-	};
+	const { db, close, engine } = await createMigratedPostgres();
+	onTestFinished(close);
 	const now = new Date("2026-01-01T12:00:00Z");
 	const before = "2026-01-01T11:00:00Z";
 	const future = "2026-01-01T13:00:00Z";
-	insert(organizations, { id: "a", name: "Private organization", slug: "a" });
-	insert(organizations, { id: "b", slug: "b" });
-	insert(projects, {
-		id: "p",
-		org_id: "a",
-		metadata: JSON.stringify({
-			recurringWork: [{ enabled: true }, { enabled: false }, {}],
-		}),
-	});
-	insert(projects, {
-		id: "retired",
-		org_id: "a",
-		key: "retired",
-		archived_at: before,
-		metadata: JSON.stringify({ recurringWork: [{}] }),
-	});
-	for (const kind of ["approval-expiry", "orphan-run-sweep"])
-		insert(workDue, { org_id: "a", kind, object_id: "due" });
-	insert(workDue, {
-		org_id: "b",
-		kind: "approval-expiry",
-		object_id: "other",
-	});
-	insert(commitmentWakeOutbox, { id: "pending", org_id: "a" });
-	insert(commitmentWakeOutbox, {
-		id: "complete",
-		org_id: "a",
-		completed_at: before,
-	});
-	insert(mcpEventSubscriptions, {
-		id: "live",
-		created_at: before,
-		updated_at: before,
-		organization_id: "a",
-		expires_at: future,
-		sealed_credential: "do-not-return",
-	});
-	insert(mcpEventSubscriptions, {
-		id: "expired",
-		created_at: before,
-		updated_at: before,
-		organization_id: "a",
-		expires_at: before,
-	});
-	insert(cmsSites, { id: "site", organization_id: "a", slug: "site" });
-	insert(cmsSites, {
-		id: "no-bundle",
-		organization_id: "a",
-		slug: "no-bundle",
-	});
-	insert(tenantBundles, {
-		id: "bundle",
-		slug: "site",
-		is_active: 1,
-		modules_json: "[]",
-	});
+	await engine.exec(`
+		INSERT INTO organizations (id, name, slug) VALUES ('a','Private organization','a'), ('b','Other organization','b');
+		INSERT INTO tedis (id, organization_id, name, slug) VALUES ('factory','a','Factory','factory');
+		INSERT INTO projects (id, org_id, key, name, created_at, archived_at, metadata) VALUES
+			('p','a','active','Active','${before}',NULL,'{"recurringWork":[{"enabled":true},{"enabled":false},{}]}'),
+			('retired','a','retired','Retired','${before}','${before}','{"recurringWork":[{}]}');
+		INSERT INTO work_due (org_id, kind, object_id, due_at) VALUES
+			('a','approval-expiry','due','${before}'), ('a','orphan-run-sweep','due','${before}'), ('b','approval-expiry','other','${before}');
+		INSERT INTO commitment_wake_outbox (id, org_id, kind, source_kind, source_id, due_at, next_send_at, completed_at) VALUES
+			('pending','a','fixture','fixture','source','${before}','${before}',NULL),
+			('complete','a','fixture','fixture','source','${before}','${before}','${before}');
+		INSERT INTO mcp_event_subscriptions (id, organization_id, owner_subject, mcp_url, event_name, arguments, callback_url, sealed_credential, cursor, next_attempt_at, expires_at, created_at, updated_at) VALUES
+			('live','a','user','https://mcp.example','work.created','{}','https://hooks.example','do-not-return','cursor','${before}','${future}','${before}','${before}'),
+			('expired','a','user','https://mcp.example','work.created','{}','https://hooks.example','expired','cursor','${before}','${before}','${before}','${before}');
+		INSERT INTO cms_sites (id, organization_id, slug, name, canonical_url) VALUES ('site','a','site','Site','https://site.example'), ('no-bundle','a','no-bundle','No bundle','https://no-bundle.example');
+		INSERT INTO tenant_bundles (id, slug, version, r2_prefix, main_module, etag, is_active, modules_json, deployed_at) VALUES ('bundle','site',1,'fixture/','index.js','fixture',true,'[]','${before}');
+		INSERT INTO os_workspaces (id, organization_id, name, created_by_kind, created_by_id) VALUES ('workspace','a','Workspace','user','test');
+		INSERT INTO os_gadgets (id, organization_id, workspace_id, name, current_revision_id, has_runtime_triggers, trigger_enabled, created_by_kind, created_by_id)
+			VALUES ('g','a','workspace','Gadget','rev',true,'{"scheduled":{"enabled":true,"definition":"stale-definition"}}','user','test');
+	`);
 	const trigger = {
 		id: "scheduled",
 		kind: "schedule" as const,
 		cron: "0 * * * *",
 		method: "run",
 	};
-	insert(osGadgets, {
-		id: "g",
-		organization_id: "a",
-		current_revision_id: "rev",
-		has_runtime_triggers: 1,
-		trigger_enabled: JSON.stringify({
-			scheduled: { enabled: true, definition: "stale-definition" },
-		}),
-	});
-	insert(osGadgetRevisions, {
-		id: "rev",
-		organization_id: "a",
-		gadget_id: "g",
-		manifest: JSON.stringify({ config: { triggers: [trigger] } }),
-	});
+	await engine.query(
+		"INSERT INTO os_gadget_revisions (id, organization_id, gadget_id, revision, manifest, created_by_kind, created_by_id) VALUES ('rev','a','g',1,$1,'user','test')",
+		[JSON.stringify({ config: { triggers: [trigger] } })],
+	);
 	for (const [id, enabled, lifecycle] of [
-		["healthy", 1, "active"],
-		["idle", 1, "active"],
-		["paused", 0, "active"],
-		["archived", 0, "archived"],
+		["healthy", true, "active"],
+		["idle", true, "active"],
+		["paused", false, "active"],
+		["archived", false, "archived"],
 	] as const) {
-		insert(skillEntries, {
-			id,
-			organization_id: "a",
-			lifecycle_state: lifecycle,
-		});
-		insert(skillSchedules, {
-			id,
-			skill_id: id,
-			organization_id: "a",
-			enabled,
-			cron: "0 * * * *",
-			next_fire_at: future,
-			created_at: before,
-			params: "{}",
-		});
-		insert(skillRuns, {
-			id,
-			workflow_instance_id: id,
-			skill_id: id,
-			organization_id: "a",
-			status: "completed",
-			started_at: before,
-			completed_at: "2026-01-01T11:01:00Z",
-			params: "{}",
-		});
+		await engine.query(
+			"INSERT INTO skill_entries (id, organization_id, title, content, lifecycle_state) VALUES ($1,'a',$1,'fixture',$2)",
+			[id, lifecycle],
+		);
+		await engine.query(
+			"INSERT INTO skill_schedules (id, skill_id, organization_id, tedi_id, enabled, cron, next_fire_at, created_at, params) VALUES ($1,$1,'a','factory',$2,'0 * * * *',$3,$4,'{}')",
+			[id, enabled, future, before],
+		);
+		await engine.query(
+			"INSERT INTO skill_runs (id, workflow_instance_id, skill_id, organization_id, tedi_id, runtime_environment, status, started_at, completed_at, params) VALUES ($1,$1,$1,'a','factory','production','completed',$2,'2026-01-01T11:01:00Z','{}')",
+			[id, before],
+		);
 	}
-	insert(workspaceOutputIndex, {
-		organization_id: "a",
-		output_id: "output",
-		revision: 1,
-		skill_run_id: "healthy",
-		revision_created_at: before,
-	});
-	const db = createDbQueryClient(createD1Facade(sqlite));
+	await engine.query(
+		"INSERT INTO workspace_output_index (id, organization_id, workspace_id, output_id, revision, revision_id, output_kind, title, status, output_created_by_kind, output_created_by_id, output_created_at, revision_created_by_kind, revision_created_by_id, revision_created_at, skill_run_id, updated_at) VALUES ('output','a','workspace','output',1,'revision','doc','Output','ready','user','test',$1,'user','test',$1,'healthy',$1)",
+		[before],
+	);
 	const result = await listAutomationInventory(db, { limit: 1 }, now);
 	expect(result).toEqual({
 		organizations: [
@@ -205,16 +102,17 @@ it("counts each automation source without leaking rows, separates delivery healt
 		workDueByKind: { "approval-expiry": 1 },
 	});
 	// A matching definition must enable the schedule; stale choices above must not.
-	sqlite
-		.prepare("UPDATE os_gadgets SET trigger_enabled = ? WHERE id = 'g'")
-		.run(
+	await engine.query(
+		"UPDATE os_gadgets SET trigger_enabled = $1::jsonb WHERE id = 'g'",
+		[
 			JSON.stringify({
 				scheduled: {
 					enabled: true,
 					definition: appTriggerDefinition(trigger),
 				},
 			}),
-		);
+		],
+	);
 	expect(
 		(await listAutomationInventory(db, { limit: 1 }, now)).organizations[0]!
 			.osAppTriggers,

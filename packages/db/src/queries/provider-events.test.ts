@@ -1,7 +1,5 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, it, expect } from "vite-plus/test";
-import { createDbQueryClient } from "../query-client";
-import { createD1Facade } from "../test/d1-facade";
+import { describe, it, expect, onTestFinished } from "vite-plus/test";
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	createProviderEventSubscription,
 	disableProviderEventSubscriptionsByConnection,
@@ -24,14 +22,16 @@ import {
 	listProviderEventChannels,
 	listConversationWakeSubscriptions,
 } from "./provider-events";
-function fixture(extraSql = "") {
-	const sql = new DatabaseSync(":memory:");
-	sql.exec(
-		`CREATE TABLE provider_event_subscriptions(id TEXT PRIMARY KEY,organization_id TEXT NOT NULL,adapter TEXT NOT NULL,provider_id TEXT NOT NULL,connection_instance_id TEXT,resource_key TEXT NOT NULL,mcp_app_id TEXT,mcp_protocol_version TEXT,event_arguments TEXT,event_cursor TEXT,max_wakes_per_hour INTEGER,wake_window_started_at TEXT,wake_window_count INTEGER NOT NULL DEFAULT 0,connection_scope TEXT NOT NULL DEFAULT 'tenant',personal_owner_user_id TEXT,workspace_id TEXT,workspace_resource_id TEXT,delegation_id TEXT,execution_tool_id TEXT,resource_delegation_ids TEXT NOT NULL DEFAULT '[]',tedi_id TEXT NOT NULL,skill_id TEXT NOT NULL,skill_revision INTEGER NOT NULL,wake_conversation_id TEXT,wake_once INTEGER NOT NULL DEFAULT false,delivery_mode TEXT NOT NULL,status TEXT NOT NULL,expires_at TEXT,next_reconcile_at TEXT NOT NULL,last_notification_at TEXT,last_dispatch_at TEXT,last_error TEXT,lease_until TEXT,created_at TEXT NOT NULL,updated_at TEXT NOT NULL);CREATE TABLE provider_event_channels(id TEXT PRIMARY KEY,subscription_id TEXT NOT NULL,organization_id TEXT NOT NULL,token_hash TEXT NOT NULL,signing_secret_ciphertext TEXT,provider_channel_id TEXT,resource_id TEXT,status TEXT NOT NULL,expires_at TEXT NOT NULL,created_at TEXT NOT NULL);CREATE TABLE provider_event_deliveries(id TEXT PRIMARY KEY,organization_id TEXT NOT NULL,subscription_id TEXT NOT NULL,status TEXT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,payload TEXT,lease_until TEXT,created_at TEXT NOT NULL,sent_at TEXT);${extraSql}`,
+async function fixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(
+		"INSERT INTO organizations (id, name, slug) VALUES ('org-a', 'Org A', 'org-a'), ('org-b', 'Org B', 'org-b');" +
+			"INSERT INTO apps (id, organization_id, name, slug) VALUES ('app-a', 'org-a', 'Fictional Coder', 'app-a'), ('app-b', 'org-b', 'Other', 'app-b');",
 	);
-	return createDbQueryClient(createD1Facade(sql));
+	return db;
 }
-type Db = ReturnType<typeof fixture>;
+type Db = Awaited<ReturnType<typeof fixture>>;
 type SubscriptionPatch = Parameters<typeof updateProviderEventSubscription>[3];
 const row = {
 	id: "sub",
@@ -100,9 +100,9 @@ const settleEvent = (
 const pending = (db: Db, now: string) =>
 	listPendingProviderEventDeliveries(db, now);
 
-describe("provider event D1 authority and outbox", () => {
+describe("provider event authority and outbox", () => {
 	it("backs off expired error subscriptions and permits recovery after the retry time", async () => {
-		const db = fixture();
+		const db = await fixture();
 		await createProviderEventSubscription(db, {
 			...row,
 			expiresAt: "2026-01-02T00:00:00.000Z",
@@ -151,7 +151,7 @@ describe("provider event D1 authority and outbox", () => {
 	] as const)(
 		"selects due subscriptions with %s, expiry %s, reconcile %s and lease %s",
 		async (status, expiresAt, nextReconcileAt, leaseUntil, due) => {
-			const db = fixture();
+			const db = await fixture();
 			await createProviderEventSubscription(db, {
 				...row,
 				status,
@@ -166,7 +166,7 @@ describe("provider event D1 authority and outbox", () => {
 	);
 
 	it("fences maintenance writes after another worker replaces the claimed lease", async () => {
-		const db = fixture();
+		const db = await fixture();
 		await createProviderEventSubscription(db, row);
 		expect(await claimSub(db, "2026-01-02", "2026-01-03")).toBe(true);
 		expect(await claimSub(db, "2026-01-04", "2026-01-05")).toBe(true);
@@ -196,7 +196,7 @@ describe("provider event D1 authority and outbox", () => {
 		});
 	});
 	it("isolates records and cannot revive a concurrently disabled subscription", async () => {
-		const db = fixture();
+		const db = await fixture();
 		await createProviderEventSubscription(db, row);
 		expect(
 			await getProviderEventSubscription(db, "org-b", "sub"),
@@ -209,7 +209,7 @@ describe("provider event D1 authority and outbox", () => {
 		expect(await claimSub(db, "2026-01-02", "2026-01-03")).toBe(false);
 	});
 	it("deduplicates redelivery and recovers expired claims without losing pending events", async () => {
-		const db = fixture();
+		const db = await fixture();
 		const payload = { trust: "untrusted", eventId: "e1" };
 		expect(
 			await addProviderEventDelivery(db, delivery({ payload })),
@@ -248,7 +248,7 @@ describe("provider event D1 authority and outbox", () => {
 		expect(await pending(db, "2026-01-08")).toEqual([]);
 	});
 	it("holds the terminal wake while earlier updates are leased and pending", async () => {
-		const db = fixture();
+		const db = await fixture();
 		const terminal = {
 			id: "end",
 			organizationId: "org-a",
@@ -268,7 +268,7 @@ describe("provider event D1 authority and outbox", () => {
 		).toBe(false);
 	});
 	it("keeps admitting deliveries undispatchable until admission settles them", async () => {
-		const db = fixture();
+		const db = await fixture();
 		await addProviderEventDelivery(
 			db,
 			delivery({ status: "admitting", leaseUntil: "2026-01-02" }),
@@ -296,7 +296,7 @@ describe("provider event D1 authority and outbox", () => {
 });
 
 it("spends one hourly wake budget per subscription and organization, then resets with the window", async () => {
-	const db = fixture();
+	const db = await fixture();
 	const mcp = { adapter: "mcp_events", resourceKey: "vendor.alert" } as const;
 	await createProviderEventSubscription(db, { ...row, ...mcp });
 	await createProviderEventSubscription(db, {
@@ -331,7 +331,7 @@ it("spends one hourly wake budget per subscription and organization, then resets
 });
 
 it("applies personal subscription visibility before the inventory limit", async () => {
-	const db = fixture();
+	const db = await fixture();
 	const personal = { connectionScope: "user" } as const;
 	for (let index = 0; index < 100; index += 1)
 		await createProviderEventSubscription(db, {
@@ -353,7 +353,7 @@ it("applies personal subscription visibility before the inventory limit", async 
 });
 
 it("lists active channels even when newer stopped channel history fills the page", async () => {
-	const db = fixture();
+	const db = await fixture();
 	for (let index = 0; index < 100; index++) {
 		const minute = `${Math.floor(index / 60)}`.padStart(2, "0");
 		const createdAt = `2026-01-02T${minute}:${`${index % 60}`.padStart(2, "0")}:00`;
@@ -372,7 +372,7 @@ it("lists active channels even when newer stopped channel history fills the page
 });
 
 it("prunes expired callback capabilities and completed deliveries while retaining pending retries", async () => {
-	const db = fixture();
+	const db = await fixture();
 	await addProviderEventChannel(db, channel({ expiresAt: "2026-01-01" }));
 	await addProviderEventDelivery(db, delivery({ id: "sent", status: "sent" }));
 	await addProviderEventDelivery(db, delivery({ id: "pending" }));
@@ -392,7 +392,7 @@ describe("connection disconnect revocation", () => {
 			),
 		);
 	it("disables all exact organization-account subscriptions and fences in-flight renewals", async () => {
-		const db = fixture();
+		const db = await fixture();
 		for (const [id, organizationId, connectionInstanceId, connectionScope] of [
 			["one", "org-a", "slot", "tenant"],
 			["two", "org-a", "slot", "tenant"],
@@ -439,7 +439,7 @@ describe("connection disconnect revocation", () => {
 		expect(await disable()).toEqual([]);
 	});
 	it("revokes a personal account across organizations without revoking another owner or tenant", async () => {
-		const db = fixture();
+		const db = await fixture();
 		for (const [id, organizationId, personalOwnerUserId, connectionScope] of [
 			["one", "org-a", "alice", "user"],
 			["two", "org-b", "alice", "user"],
@@ -471,7 +471,7 @@ describe("connection disconnect revocation", () => {
 		).toEqual(["disabled", "disabled", "active", "active"]);
 	});
 	it("reads only sent receipts for the requested organization and delivery IDs", async () => {
-		const db = fixture();
+		const db = await fixture();
 		const sentAt = "2026-01-01T01:00:00.000Z";
 		for (const [id, organizationId, status] of [
 			["check-in", "org-a", "sent"],
@@ -501,9 +501,7 @@ describe("connection disconnect revocation", () => {
 		).toEqual([{ subscriptionId: "trigger", sentAt }]);
 	});
 	it("lists only the conversation's active wake triggers, naming the org's own app", async () => {
-		const db = fixture(
-			"CREATE TABLE apps(id TEXT PRIMARY KEY,organization_id TEXT NOT NULL,name TEXT NOT NULL);INSERT INTO apps VALUES('app-a','org-a','Fictional Coder'),('app-b','org-b','Other');",
-		);
+		const db = await fixture();
 		const wake = {
 			...row,
 			adapter: "mcp_events" as const,

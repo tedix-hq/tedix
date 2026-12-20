@@ -1,3 +1,7 @@
+import {
+	createMigratedPostgres,
+	type PostgresTestEngine,
+} from "../test/test-postgres";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -7,8 +11,8 @@ import {
 } from "@tedix/api-contract/schemas/billing-historical-exposure";
 import { historicalRequestHash } from "./billing/historical-request-hash";
 import { Param, sql } from "drizzle-orm";
-import { describe, expect, it, vi } from "vite-plus/test";
-import { createDbClient } from "../client";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { createDbClient, type DbClient } from "../client";
 import type { NewProviderExecutionAttemptRow } from "../schema/provider-executions";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
@@ -58,18 +62,22 @@ function receipt(
 function executionRows(sqlite: DatabaseSync) {
 	return sqlite.prepare("SELECT * FROM provider_execution_attempts").all();
 }
-function setup() {
-	const sqlite = createMigratedSqlite();
-	sqlite.exec(`
+async function setup() {
+	const fixture = await createMigratedPostgres();
+	onTestFinished(fixture.close);
+	await fixture.engine.exec(`
 		INSERT INTO organizations(id,name,slug) VALUES ('org','Test org','test-org');
 		INSERT INTO tedis(id,organization_id,name,slug,isolate_agent_id)
 		VALUES ('tedi','org','Test tedi','test-tedi','root');
 	`);
-	return { sqlite, db: createDbClient(createD1Facade(sqlite)) };
+	return fixture;
+}
+async function postgresExecutionRows(engine: PostgresTestEngine) {
+	return (await engine.query("SELECT * FROM provider_execution_attempts")).rows;
 }
 describe("immutable provider execution admission", () => {
 	it("correlates more than 100 execution IDs in one bound query without matching other IDs", async () => {
-		const { db, sqlite } = setup();
+		const { db } = await setup();
 		const ids = Array.from(
 			{ length: 105 },
 			(_, index) => `execution-'${index}`,
@@ -85,7 +93,6 @@ describe("immutable provider execution admission", () => {
 		expect(select).toHaveBeenCalledTimes(1);
 		expect(await getProviderExecutionsByIds(db, [])).toEqual([]);
 		expect(select).toHaveBeenCalledTimes(1);
-		sqlite.close();
 	});
 
 	it("preserves SQLite Param codec values in a compacted admission predicate", async () => {
@@ -121,13 +128,13 @@ describe("immutable provider execution admission", () => {
 	});
 
 	it("defers the insert until awaited, and retains exact identity", async () => {
-		const { db, sqlite } = setup();
+		const { db, engine } = await setup();
 		const input = receipt({
 			providerKeyId: "key/azure-openai-test",
 			modelRouteRevisionId: "route-rev-1",
 		});
 		const statement = buildProviderExecutionInsertStatement(db, input);
-		expect(executionRows(sqlite)).toEqual([]);
+		expect(await postgresExecutionRows(engine)).toEqual([]);
 		await statement;
 		const stored = await findProviderExecutionAdmission(
 			db,
@@ -155,11 +162,12 @@ describe("immutable provider execution admission", () => {
 			}),
 		).toThrow(/identity/);
 		expect(
-			sqlite.prepare("SELECT * FROM billing_usage_reservations").all(),
+			(await engine.query("SELECT * FROM billing_usage_reservations")).rows,
 		).toEqual([]);
 	});
-	it("actual migration CHECK rejects null Azure deployment and unknown transports", async () => {
-		const { db, sqlite } = setup();
+	it("D1 migration CHECK rejects null Azure deployment and unknown transports", async () => {
+		using sqlite = createMigratedSqlite();
+		const db = createDbClient(createD1Facade(sqlite));
 		await buildProviderExecutionInsertStatement(db, receipt());
 		expect(() =>
 			sqlite.exec("UPDATE provider_execution_attempts SET deployment=NULL"),
@@ -260,7 +268,7 @@ describe("populated canonical cost migration", () => {
 });
 
 it("persists direct TypeSafe admission without invented Cloudflare fields", async () => {
-	const { db, sqlite } = setup();
+	const { db } = await setup();
 	const identity = {
 		provider: "typesafe" as const,
 		requestModel: "jev-1.13.0",
@@ -281,6 +289,29 @@ it("persists direct TypeSafe admission without invented Cloudflare fields", asyn
 	);
 	const row = await findProviderExecutionAdmission(db, "org", "attempt-key");
 	expect(row).toMatchObject(identity);
+});
+
+it("enforces the D1 TypeSafe transport constraints", async () => {
+	using sqlite = createMigratedSqlite();
+	const db = createDbClient(createD1Facade(sqlite));
+	const identity = {
+		provider: "typesafe" as const,
+		requestModel: "jev-1.13.0",
+		transportKind: "direct-https" as const,
+		apiKind: "typesafe-systemone" as const,
+		gatewayAccountId: null,
+		gatewayId: null,
+		providerOrigin: "https://api.typesafe.ai",
+		providerResource: null,
+		deployment: null,
+	};
+	await buildProviderExecutionInsertStatement(
+		db,
+		receipt({
+			...identity,
+			deploymentScope: providerDeploymentScope(identity),
+		}),
+	);
 	expect(() =>
 		sqlite.exec("UPDATE provider_execution_attempts SET gateway_id='fake'"),
 	).toThrow();
@@ -318,8 +349,8 @@ it("preserves populated execution ledger and indexes through Jev migration", () 
 	sqlite.close();
 });
 
-it("persists a Workers AI call on an organization's own account only when it pays externally", async () => {
-	const { db } = setup();
+it("persists a Workers AI call on an organization's own account when it pays externally", async () => {
+	const { db } = await setup();
 	const identity = workersAiKeyExecutionIdentity({
 		account: "orgacct123",
 		model: "@cf/openai/gpt-oss-120b",
@@ -334,6 +365,15 @@ it("persists a Workers AI call on an organization's own account only when it pay
 	expect(
 		await findProviderExecutionAdmission(db, "org", "attempt-key"),
 	).toMatchObject(identity);
+});
+
+it("D1 rejects managed settlement for a Workers AI call on an organization account", async () => {
+	using sqlite = createMigratedSqlite();
+	const db = createDbClient(createD1Facade(sqlite));
+	const identity = workersAiKeyExecutionIdentity({
+		account: "orgacct123",
+		model: "@cf/openai/gpt-oss-120b",
+	});
 	await expect(
 		buildProviderExecutionInsertStatement(
 			db,
@@ -371,7 +411,7 @@ const zeroOrigin = () => ({
 async function prepareNative(
 	settlementMode: "external" | "disabled" = "external",
 ) {
-	const { db, sqlite } = setup();
+	const { db, engine } = await setup();
 	const prepared = await prepareProviderExecutionAdmission(
 		db,
 		receipt({
@@ -382,7 +422,7 @@ async function prepareNative(
 		}),
 		zeroOrigin(),
 	);
-	return { db, sqlite, ...prepared };
+	return { db, engine, ...prepared };
 }
 
 async function persistGuarded({
@@ -390,7 +430,7 @@ async function persistGuarded({
 	execution,
 	guard,
 }: {
-	db: ReturnType<typeof createDbClient>;
+	db: DbClient;
 	execution: NewProviderExecutionAttemptRow;
 	guard: ProviderExecutionAdmissionGuard;
 }) {
@@ -419,9 +459,9 @@ it.each(["external", "disabled"] as const)(
 				sendBefore: new Date(Date.now() + 90000).toISOString(),
 			}),
 		).toThrow(/window/);
-		fixture.sqlite.exec("UPDATE tedis SET isolate_agent_id='changed'");
+		await fixture.engine.exec("UPDATE tedis SET isolate_agent_id='changed'");
 		expect(await lookup()).toBeNull();
-		expect(executionRows(fixture.sqlite)).toHaveLength(1);
+		expect(await postgresExecutionRows(fixture.engine)).toHaveLength(1);
 	},
 );
 
@@ -452,29 +492,31 @@ it.each([
 	async (column) => {
 		const fixture = await prepareNative();
 		const lookup = await persistGuarded(fixture);
-		const update = fixture.sqlite.prepare(
-			`UPDATE provider_execution_attempts SET ${column}=?`,
-		);
+		const update = (value: string | null) =>
+			fixture.engine.query(
+				`UPDATE provider_execution_attempts SET ${column}=$1`,
+				[column === "policy" && value !== null ? JSON.stringify(value) : value],
+			);
 		expect(await lookup()).not.toBeNull();
-		update.run("");
+		await update("");
 		expect(await lookup()).toBeNull();
-		update.run(null);
+		await update(null);
 		expect(await lookup()).not.toBeNull();
-		expect(executionRows(fixture.sqlite)).toHaveLength(1);
+		expect(await postgresExecutionRows(fixture.engine)).toHaveLength(1);
 	},
 );
 
 it("does not renew the original retry window or admit a corrupt finite ledger", async () => {
 	const fixture = await prepareNative();
 	const lookup = await persistGuarded(fixture);
-	const before = executionRows(fixture.sqlite);
+	const before = await postgresExecutionRows(fixture.engine);
 	expect(await lookup()).not.toBeNull();
-	expect(executionRows(fixture.sqlite)).toEqual(before);
-	fixture.sqlite.exec(
-		"INSERT INTO billing_historical_decisions(id,organization_id,tedi_id,revision,kind,operation_id,request_hash,payload,recorded_by,recorded_user_id,recorded_at) VALUES ('corrupt','org','tedi',1,'decision','corrupt','hash','{','human','user','2026-01-01')",
+	expect(await postgresExecutionRows(fixture.engine)).toEqual(before);
+	await fixture.engine.exec(
+		"INSERT INTO billing_historical_decisions(id,organization_id,tedi_id,revision,kind,operation_id,request_hash,payload,recorded_by,recorded_user_id,recorded_at) VALUES ('corrupt','org','tedi',1,'decision','corrupt','hash','{\"authority\":\"finite_execution_permit\"}','human','user','2026-01-01')",
 	);
 	expect(await lookup()).toBeNull();
-	expect(executionRows(fixture.sqlite)).toEqual(before);
+	expect(await postgresExecutionRows(fixture.engine)).toEqual(before);
 });
 
 async function depthAdmission(branch: "gen0" | "root" | "leaf") {
@@ -728,7 +770,7 @@ it.each(["gen0", "root", "leaf"] as const)(
 
 describe("private kernel Auto original admission", () => {
 	async function prepareAuto() {
-		const fixture = setup();
+		const fixture = await setup();
 		const identity = {
 			provider: "workers-ai" as const,
 			requestModel: "cloudflare/auto",
@@ -783,7 +825,7 @@ describe("private kernel Auto original admission", () => {
 	});
 	it("actual SQL retry matches only original NULL provenance and window", async () => {
 		const fixture = await prepareAuto();
-		const { sqlite } = fixture;
+		const { engine } = fixture;
 		const lookup = await persistGuarded(fixture);
 		expect(await lookup()).not.toBeNull();
 		for (const [column, value] of [
@@ -793,17 +835,20 @@ describe("private kernel Auto original admission", () => {
 			["origin", "{}"],
 			["policy_hash", "a".repeat(64)],
 		] as const) {
-			const old = sqlite
-				.prepare(`SELECT ${column} AS value FROM provider_execution_attempts`)
-				.get()!.value;
-			if (old === undefined) throw new Error(`Missing ${column}`);
-			const update = sqlite.prepare(
-				`UPDATE provider_execution_attempts SET ${column}=?`,
+			const {
+				rows: [row],
+			} = await engine.query<{ value: string | null }>(
+				`SELECT ${column}::text AS value FROM provider_execution_attempts`,
 			);
-			update.run(value);
+			if (!row) throw new Error("Missing " + column);
+			const old = row.value;
+			const update = (value: string | null) =>
+				engine.query(`UPDATE provider_execution_attempts SET ${column}=$1`, [
+					value,
+				]);
+			await update(value);
 			expect(await lookup()).toBeNull();
-			update.run(old);
+			await update(old);
 		}
-		sqlite.close();
 	});
 });

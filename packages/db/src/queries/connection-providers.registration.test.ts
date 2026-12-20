@@ -1,13 +1,8 @@
-import { DatabaseSync } from "node:sqlite";
+import { coreTable } from "../core-store/client";
 import { eq } from "drizzle-orm";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { connectionProviders } from "../schema/connection-providers";
-import { connectionProviders as pgConnectionProviders } from "../schema-pg/core";
-import { createD1Facade } from "../test/d1-facade";
-import { createPGliteFacade } from "../test/pglite-facade";
-import { pgTableDdl } from "../test/pg-schema-ddl";
-import { schemaDdl } from "../test/schema-ddl";
 import {
 	pinConnectionProviderIssuer,
 	recordConnectionProviderRegistration,
@@ -20,27 +15,28 @@ const exception = {
 	recordedBy: "U_example",
 };
 
-function setup() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(schemaDdl(connectionProviders));
-	return createDbClient(createD1Facade(sqlite));
+async function setup() {
+	const { db, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	return db;
 }
 
-async function read(db: ReturnType<typeof setup>, id: string) {
+async function read(db: Awaited<ReturnType<typeof setup>>, id: string) {
+	const table = coreTable(db, connectionProviders);
 	const [row] = await db
 		.select({
-			name: connectionProviders.name,
-			registrationProvenance: connectionProviders.registrationProvenance,
-			dcrException: connectionProviders.dcrException,
+			name: table.name,
+			registrationProvenance: table.registrationProvenance,
+			dcrException: table.dcrException,
 		})
-		.from(connectionProviders)
-		.where(eq(connectionProviders.id, id));
+		.from(table)
+		.where(eq(table.id, id));
 	return row;
 }
 
 describe("recordConnectionProviderRegistration", () => {
 	it("records a DCR exception, then clears it when the provider moves to CIMD", async () => {
-		const db = setup();
+		const db = await setup();
 		await recordConnectionProviderRegistration(db, {
 			id: "example-mcp",
 			name: "Example MCP",
@@ -66,7 +62,7 @@ describe("recordConnectionProviderRegistration", () => {
 	});
 
 	it("refuses a DCR record without an exception and an exception without DCR", async () => {
-		const db = setup();
+		const db = await setup();
 		await expect(
 			recordConnectionProviderRegistration(db, {
 				id: "example-mcp",
@@ -87,10 +83,8 @@ describe("recordConnectionProviderRegistration", () => {
 	});
 
 	it("pins an issuer without RFC 9207 support, then records DCR, on Postgres", async () => {
-		const fixture = await createPGliteFacade();
+		const fixture = await createMigratedPostgres();
 		try {
-			for (const ddl of pgTableDdl(pgConnectionProviders))
-				await fixture.engine.exec(ddl);
 			const pin = {
 				id: "example-mcp",
 				issuer: "https://auth.example.com",

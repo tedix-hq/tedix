@@ -1,9 +1,5 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../query-client";
-import { createD1Facade } from "../test/d1-facade";
-import { connectionInstances } from "../schema/connection-instances";
-import { schemaDdl } from "../test/schema-ddl";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	setConnectionAllowedResources,
 	clearConnectionGrants,
@@ -15,15 +11,18 @@ import {
 	renameConnectionInstance,
 } from "./connection-instances";
 
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(schemaDdl(connectionInstances));
-	return createDbQueryClient(createD1Facade(sqlite));
+async function fixture() {
+	const { db, close, engine } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(
+		"INSERT INTO organizations (id, name, slug) VALUES ('org-a', 'Org A', 'org-a'), ('org-b', 'Org B', 'org-b')",
+	);
+	return db;
 }
 
-describe("personal connection instances on D1", () => {
+describe("personal connection instances on Postgres", () => {
 	it("enforces owner and provider boundaries without storing secrets", async () => {
-		const db = fixture();
+		const db = await fixture();
 		await createConnectionInstance(db, {
 			id: "a",
 			ownerUserId: "alice",
@@ -53,7 +52,7 @@ describe("personal connection instances on D1", () => {
 		).toEqual(["Business"]);
 	});
 	it("isolates organization slots from their creator's personal slots and other organizations", async () => {
-		const db = fixture();
+		const db = await fixture();
 		for (const [id, organizationId] of [
 			["a", "org-a"],
 			["b", "org-b"],
@@ -105,7 +104,7 @@ describe("personal connection instances on D1", () => {
 	});
 
 	it("atomically pins subject, deduplicates grants and keeps identity after disconnect", async () => {
-		const db = fixture();
+		const db = await fixture();
 		await createConnectionInstance(db, {
 			id: "a",
 			ownerUserId: "alice",
@@ -169,7 +168,7 @@ describe("personal connection instances on D1", () => {
 });
 
 it("persists opt-in page limits, including deny-all, while defaults remain whole-account", async () => {
-	const db = fixture();
+	const db = await fixture();
 	const resources = [
 		{
 			resourceType: "notion_page" as const,
@@ -198,7 +197,7 @@ it("persists opt-in page limits, including deny-all, while defaults remain whole
 });
 
 it("stores repository limits and revocation only for the exact organization and provider", async () => {
-	const db = fixture();
+	const db = await fixture();
 	await createConnectionInstance(db, {
 		id: "github-a",
 		ownerUserId: "alice",
@@ -261,7 +260,7 @@ it("stores repository limits and revocation only for the exact organization and 
 });
 
 it("lists only accounts that hold a grant, for the organization and the named person", async () => {
-	const db = fixture();
+	const db = await fixture();
 	const rows = [
 		["org-drive", "org-a", "alice", "drive", true],
 		["org-mail", "org-a", "alice", "mail", false],

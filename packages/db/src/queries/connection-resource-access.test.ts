@@ -1,16 +1,11 @@
-import { DatabaseSync } from "node:sqlite";
+import { coreTable } from "../core-store/client";
 import { eq } from "drizzle-orm";
-import { afterEach, expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
+import { expect, it, onTestFinished } from "vite-plus/test";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { apps } from "../schema/apps";
 import { appTools } from "../schema/tools";
 import { policyPacks } from "../schema/control-plane";
 import { organizations } from "../schema/organizations";
-import { connectionInstances } from "../schema/connection-instances";
-import { providerInstallations } from "../schema/provider-installations";
-import { skillEntries } from "../schema/cognitive";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
 import {
 	filterAppConnectionResourceTools,
 	filterAppConnectionResourceToolsForApps,
@@ -22,36 +17,19 @@ import {
 	setOrganizationConnectionAllowedResources,
 } from "./connection-instances";
 
-const databases: DatabaseSync[] = [];
-afterEach(() => {
-	for (const db of databases.splice(0)) db.close();
-});
 const policy = [
 	{ resourceType: "github_repository" as const, resourceId: "example/repo-x" },
 ];
 
-async function fixture(options?: Parameters<typeof createD1Facade>[1]) {
-	const sqlite = new DatabaseSync(":memory:");
-	databases.push(sqlite);
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(
-		schemaDdl(
-			apps,
-			appTools,
-			organizations,
-			connectionInstances,
-			providerInstallations,
-			policyPacks,
-			skillEntries,
-		),
-	);
-	const db = createDbClient(createD1Facade(sqlite, options));
-	await db.insert(organizations).values([
+async function fixture(observe?: Parameters<typeof createMigratedPostgres>[0]) {
+	const { db, close } = await createMigratedPostgres(observe);
+	onTestFinished(close);
+	await db.insert(coreTable(db, organizations)).values([
 		{ id: "org-a", name: "Example", slug: "example" },
 		{ id: "org-b", name: "Other", slug: "other" },
 	]);
 	const [app] = await db
-		.insert(apps)
+		.insert(coreTable(db, apps))
 		.values({
 			id: "github-app",
 			slug: "github",
@@ -66,7 +44,7 @@ async function fixture(options?: Parameters<typeof createD1Facade>[1]) {
 		})
 		.returning();
 	for (const mcpToolName of ["issue_write", "transfer_issue"])
-		await db.insert(appTools).values({
+		await db.insert(coreTable(db, appTools)).values({
 			id: mcpToolName,
 			appId: app!.id,
 			toolId: mcpToolName,
@@ -82,7 +60,11 @@ async function fixture(options?: Parameters<typeof createD1Facade>[1]) {
 			createdAt: "now",
 			updatedAt: "now",
 		});
-	return { db, app: app!, tools: await db.select().from(appTools) };
+	return {
+		db,
+		app: app!,
+		tools: await db.select().from(coreTable(db, appTools)),
+	};
 }
 
 it("persists exact provider limits without affecting other providers or tenants", async () => {
@@ -160,13 +142,11 @@ it("uses one decision for discovery and skill binding and observes revocation", 
 
 it("batches connection-resource reads across apps in one organization", async () => {
 	let prepares = 0;
-	const { db, app, tools } = await fixture({
-		onPrepare: () => {
-			prepares += 1;
-		},
+	const { db, app, tools } = await fixture(() => {
+		prepares += 1;
 	});
 	const [secondApp] = await db
-		.insert(apps)
+		.insert(coreTable(db, apps))
 		.values({
 			id: "github-app-2",
 			slug: "github-2",
@@ -176,7 +156,7 @@ it("batches connection-resource reads across apps in one organization", async ()
 		})
 		.returning();
 	for (const mcpToolName of ["issue_write", "transfer_issue"])
-		await db.insert(appTools).values({
+		await db.insert(coreTable(db, appTools)).values({
 			id: `second-${mcpToolName}`,
 			appId: secondApp!.id,
 			toolId: mcpToolName,
@@ -194,8 +174,8 @@ it("batches connection-resource reads across apps in one organization", async ()
 		});
 	const secondTools = await db
 		.select()
-		.from(appTools)
-		.where(eq(appTools.appId, secondApp!.id));
+		.from(coreTable(db, appTools))
+		.where(eq(coreTable(db, appTools).appId, secondApp!.id));
 	await setOrganizationConnectionAllowedResources(
 		db,
 		"org-a",
@@ -222,10 +202,10 @@ it("batches connection-resource reads across apps in one organization", async ()
 it("resolves shared source tools through the aggregate ownership rule and refuses another tenant", async () => {
 	const { db, app } = await fixture();
 	await db
-		.insert(organizations)
+		.insert(coreTable(db, organizations))
 		.values({ id: "platform", name: "Platform", slug: "tedix" });
-	await db.update(apps).set({ organizationId: "platform" });
-	await db.insert(policyPacks).values({
+	await db.update(coreTable(db, apps)).set({ organizationId: "platform" });
+	await db.insert(coreTable(db, policyPacks)).values({
 		id: "trust",
 		name: "Trust",
 		slug: "installation-trust",
@@ -256,7 +236,7 @@ it("resolves shared source tools through the aggregate ownership rule and refuse
 			})
 		)?.toolId,
 	).toBe("issue_write");
-	await db.update(apps).set({ organizationId: "org-b" });
+	await db.update(coreTable(db, apps)).set({ organizationId: "org-b" });
 	expect(
 		await getAggregateConnectionSourceTool(db, {
 			organizationId: "org-a",

@@ -1,16 +1,11 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
-import { skillEntries, skillSchedules } from "../schema/cognitive";
-import { organizations } from "../schema/organizations";
-import { osGadgetExecutions } from "../schema/os-gadget-executions";
-import { osWorkspaces } from "../schema/os-workspaces";
-import { projects } from "../schema/projects";
+import { coreTable } from "../core-store/client";
 import { providerInstallations } from "../schema/provider-installations";
-import { workAttempts } from "../schema/work-attempts";
-import { workItems } from "../schema/work-items";
-import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
+import { createMigratedPostgres } from "../test/test-postgres";
+import { DatabaseSync } from "node:sqlite";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { createD1Facade } from "../test/d1-facade";
 import {
 	getProviderInstallation,
 	createProviderInstallationIfAbsent,
@@ -26,10 +21,27 @@ import {
 } from "./provider-installations";
 import { listTediDependents } from "./tedi-dependents";
 
-function fixture(sqlite = new DatabaseSync(":memory:")) {
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	sqlite.exec(schemaDdl(providerInstallations));
-	return createDbClient(createD1Facade(sqlite));
+async function fixture() {
+	const { db, close, engine } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations (id, name, slug) VALUES
+			('acme-org','Acme','acme'), ('globex-org','Globex','globex'), ('foreign-org','Foreign','foreign');
+		INSERT INTO apps (id, organization_id, name, slug) VALUES
+			('acme-api-staging','acme-org','Staging','staging'), ('acme-api-other','acme-org','Other','other');
+		INSERT INTO api_keys (id, organization_id, name, key_hash, key_preview) VALUES
+			('acme-key','acme-org','Acme','fixture-acme','acme'),
+			('other-key','acme-org','Other','fixture-other','other'),
+			('foreign-key','foreign-org','Foreign','fixture-foreign','foreign');
+		INSERT INTO os_workspaces (id, organization_id, name, created_by_kind, created_by_id)
+			VALUES ('globex-workspace','globex-org','Globex','user','test');
+		INSERT INTO tedis (id, organization_id, name, slug)
+			SELECT id, 'globex-org', id, id FROM (VALUES
+				('globex-operator'), ('replacement-tedi'), ('wrong-worker'),
+				('11111111-1111-4111-8111-111111111111'), ('22222222-2222-4222-8222-222222222222')
+			) AS parents(id);
+	`);
+	return db;
 }
 
 function installation(overrides: Record<string, unknown> = {}) {
@@ -53,13 +65,12 @@ function installation(overrides: Record<string, unknown> = {}) {
 
 describe("provider installations", () => {
 	it("lists only the 200 most recently updated installations and still iterates all installations for an app", async () => {
-		using sqlite = new DatabaseSync(":memory:");
-		const db = fixture(sqlite);
+		const db = await fixture();
 		const ids = Array.from({ length: 201 }, (_, index) => {
 			return `installation-${String(index).padStart(3, "0")}`;
 		});
 		for (const [index, id] of ids.entries()) {
-			await db.insert(providerInstallations).values(
+			await db.insert(coreTable(db, providerInstallations)).values(
 				installation({
 					id,
 					externalTenantId: id,
@@ -67,7 +78,7 @@ describe("provider installations", () => {
 				}),
 			);
 		}
-		await db.insert(providerInstallations).values([
+		await db.insert(coreTable(db, providerInstallations)).values([
 			installation({
 				id: "foreign",
 				providerOrganizationId: "foreign-org",
@@ -82,26 +93,11 @@ describe("provider installations", () => {
 			}),
 		]);
 
-		const listPlans: string[][] = [];
-		const listDb = createDbClient(
-			createD1Facade(sqlite, {
-				onPrepare(query) {
-					const plan = sqlite
-						.prepare(`EXPLAIN QUERY PLAN ${query}`)
-						.all("acme-org", 200);
-					listPlans.push(plan.map((row) => String(row.detail)));
-				},
-			}),
-		);
 		const portable = await listProviderPortableWebMcpConfigurations(
-			listDb,
+			db,
 			"acme-org",
 		);
-		const widgets = await listProviderWidgetInstallations(listDb, "acme-org");
-		const indexSeek = expect.stringContaining(
-			"SEARCH provider_installations USING INDEX idx_provider_installation_org_updated_id (provider_organization_id=?)",
-		);
-		expect(listPlans).toEqual([[indexSeek], [indexSeek]]);
+		const widgets = await listProviderWidgetInstallations(db, "acme-org");
 		expect(portable.map((row) => row.installationId)).toEqual(
 			ids.slice(0, 200),
 		);
@@ -118,44 +114,48 @@ describe("provider installations", () => {
 		expect(reconciledIds).toEqual(ids);
 	});
 
-	it("lists an installation as a dependency in the primary tedi's customer organization", async () => {
-		const sqlite = new DatabaseSync(":memory:");
-		try {
-			const db = fixture(sqlite);
-			sqlite.exec(
-				schemaDdl(
-					organizations,
-					osWorkspaces,
-					projects,
-					workItems,
-					workAttempts,
-					osGadgetExecutions,
-					skillEntries,
-					skillSchedules,
-				),
-			);
-			const customer = { id: "globex-org", name: "Globex", slug: "globex" };
-			await db.insert(organizations).values(customer);
-			const row = await provisionProviderInstallation(db, installation());
-
-			await expect(
-				listTediDependents(db, customer.id, row.primaryTediId),
-			).resolves.toMatchObject([
-				{
-					key: `installation:${row.id}`,
-					kind: "installation",
-					label:
-						"Primary tedi of an embedded app installation in Globex (active)",
-					blocksArchive: true,
+	it("uses the organization and update index for D1 list queries", async () => {
+		using sqlite = new DatabaseSync(":memory:");
+		sqlite.exec("PRAGMA foreign_keys = OFF");
+		sqlite.exec(schemaDdl(providerInstallations));
+		const listPlans: string[][] = [];
+		const listDb = createDbClient(
+			createD1Facade(sqlite, {
+				onPrepare(query) {
+					const plan = sqlite
+						.prepare(`EXPLAIN QUERY PLAN ${query}`)
+						.all("acme-org", 200);
+					listPlans.push(plan.map((row) => String(row.detail)));
 				},
-			]);
-		} finally {
-			sqlite.close();
-		}
+			}),
+		);
+		await listProviderPortableWebMcpConfigurations(listDb, "acme-org");
+		await listProviderWidgetInstallations(listDb, "acme-org");
+		const indexSeek = expect.stringContaining(
+			"SEARCH provider_installations USING INDEX idx_provider_installation_org_updated_id (provider_organization_id=?)",
+		);
+		expect(listPlans).toEqual([[indexSeek], [indexSeek]]);
+	});
+
+	it("lists an installation as a dependency in the primary tedi's customer organization", async () => {
+		const db = await fixture();
+		const row = await provisionProviderInstallation(db, installation());
+
+		await expect(
+			listTediDependents(db, "globex-org", row.primaryTediId),
+		).resolves.toMatchObject([
+			{
+				key: `installation:${row.id}`,
+				kind: "installation",
+				label:
+					"Primary tedi of an embedded app installation in Globex (active)",
+				blocksArchive: true,
+			},
+		]);
 	});
 
 	it("idempotently provisions one target per provider app and external tenant", async () => {
-		const db = fixture();
+		const db = await fixture();
 		const first = await provisionProviderInstallation(db, installation());
 		const replay = await provisionProviderInstallation(
 			db,
@@ -181,7 +181,7 @@ describe("provider installations", () => {
 	});
 
 	it("resolves only the authenticated provider organization and API key", async () => {
-		const db = fixture();
+		const db = await fixture();
 		await provisionProviderInstallation(db, installation());
 
 		await expect(
@@ -208,7 +208,7 @@ describe("provider installations", () => {
 	});
 
 	it("fails closed while paused and resumes without changing identity", async () => {
-		const db = fixture();
+		const db = await fixture();
 		await provisionProviderInstallation(db, installation());
 		await expect(
 			setProviderInstallationPaused(db, {
@@ -250,7 +250,7 @@ describe("provider installations", () => {
 	});
 
 	it("publishes tenant-scoped profile revisions with compare-and-swap history", async () => {
-		const db = fixture();
+		const db = await fixture();
 		await provisionProviderInstallation(db, installation());
 		const profile = {
 			version: 1 as const,
@@ -317,7 +317,7 @@ describe("provider installations", () => {
 	});
 
 	it("lists valid portable WebMCP revisions despite malformed stored history entries", async () => {
-		const db = fixture();
+		const db = await fixture();
 		const profile = { version: 1, routes: [] };
 		const first = {
 			revision: 1,
@@ -348,7 +348,7 @@ describe("provider installations", () => {
 
 describe("widget access persistence", () => {
 	it("scopes writes and lists to the provider, preserves provenance, and rejects stale revisions", async () => {
-		const db = fixture();
+		const db = await fixture();
 		await provisionProviderInstallation(db, installation());
 		const policy = {
 			version: 1 as const,
@@ -387,7 +387,7 @@ describe("widget access persistence", () => {
 });
 
 it("automatic provisioning preserves an existing paused installation", async () => {
-	const db = fixture();
+	const db = await fixture();
 	const first = await createProviderInstallationIfAbsent(db, installation());
 	await setProviderInstallationPaused(db, {
 		organizationId: "acme-org",
@@ -411,7 +411,7 @@ it("automatic provisioning preserves an existing paused installation", async () 
 });
 
 it("authorizes secondary workers only in the current installation policy and tenant boundary", async () => {
-	const db = fixture();
+	const db = await fixture();
 	const primary = "11111111-1111-4111-8111-111111111111";
 	const secondary = "22222222-2222-4222-8222-222222222222";
 	await provisionProviderInstallation(

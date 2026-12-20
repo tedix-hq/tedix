@@ -1,12 +1,10 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
+import { coreTable } from "../core-store/client";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	organizations,
 	type OrganizationMetadata,
 } from "../schema/organizations";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
 import { setProviderOnboardingConfiguration } from "./organizations/provider-settings";
 const config: NonNullable<OrganizationMetadata["providerOnboarding"]> = {
 	enabled: true,
@@ -21,10 +19,9 @@ const config: NonNullable<OrganizationMetadata["providerOnboarding"]> = {
 };
 describe("provider onboarding metadata", () => {
 	it("updates only the target's protected metadata path and preserves unrelated data", async () => {
-		const sqlite = new DatabaseSync(":memory:");
-		sqlite.exec(schemaDdl(organizations));
-		const db = createDbClient(createD1Facade(sqlite));
-		await db.insert(organizations).values([
+		const { db, close } = await createMigratedPostgres();
+		onTestFinished(close);
+		await db.insert(coreTable(db, organizations)).values([
 			{
 				id: "provider",
 				name: "Provider",
@@ -43,7 +40,7 @@ describe("provider onboarding metadata", () => {
 		});
 		const rows = await db
 			.select({ id: organizations.id, metadata: organizations.metadata })
-			.from(organizations);
+			.from(coreTable(db, organizations));
 		expect(rows.find((row) => row.id === "provider")?.metadata).toEqual({
 			industryVertical: "automotive",
 			providerOnboarding: { ...config, enabled: false },
@@ -54,6 +51,5 @@ describe("provider onboarding metadata", () => {
 		await expect(
 			setProviderOnboardingConfiguration(db, "missing", config),
 		).resolves.toBeNull();
-		sqlite.close();
 	});
 });

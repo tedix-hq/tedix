@@ -1,7 +1,5 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../query-client";
-import { createD1Facade } from "../test/d1-facade";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	consumeProviderProbeReceipt,
 	createProviderProbeReceipt,
@@ -14,13 +12,17 @@ import {
 	consumeMachineProviderProbeAuthorization,
 } from "./provider-probe-receipts";
 
+async function fixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(
+		"INSERT INTO organizations (id, name, slug) VALUES ('org', 'Org', 'org'), ('org-a', 'Org A', 'org-a')",
+	);
+	return db;
+}
 describe("provider probe receipts", () => {
 	it("redeems machine probe authority only once for the exact org and arguments before expiry", async () => {
-		const sqlite = new DatabaseSync(":memory:");
-		sqlite.exec(
-			"CREATE TABLE machine_provider_probe_authorizations (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, principal_id TEXT NOT NULL, session_id TEXT NOT NULL, client_record_id TEXT NOT NULL, client_id TEXT NOT NULL, mcp_server_id TEXT NOT NULL, profile_id TEXT NOT NULL, profile_digest TEXT NOT NULL, args_digest TEXT NOT NULL, expires_at TEXT NOT NULL)",
-		);
-		const db = createDbQueryClient(createD1Facade(sqlite));
+		const db = await fixture();
 		await createMachineProviderProbeAuthorization(db, {
 			id: "id",
 			organizationId: "org",
@@ -58,11 +60,7 @@ describe("provider probe receipts", () => {
 		expect(results.filter(Boolean)).toHaveLength(1);
 	});
 	it("lists and consumes only an unexpired exact machine proof once", async () => {
-		const sqlite = new DatabaseSync(":memory:");
-		sqlite.exec(
-			"CREATE TABLE machine_provider_probe_results (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, principal_id TEXT NOT NULL, session_id TEXT NOT NULL, client_record_id TEXT NOT NULL, client_id TEXT NOT NULL, mcp_server_id TEXT NOT NULL, profile_id TEXT NOT NULL, profile_digest TEXT NOT NULL, args_digest TEXT NOT NULL, account_revision_digest TEXT NOT NULL, expires_at TEXT NOT NULL)",
-		);
-		const db = createDbQueryClient(createD1Facade(sqlite));
+		const db = await fixture();
 		await createMachineProviderProbeResult(db, {
 			id: "proof",
 			organizationId: "org",
@@ -119,11 +117,7 @@ describe("provider probe receipts", () => {
 		});
 	});
 	it("is scoped to organization and exact arguments, expires, and is single use", async () => {
-		const sqlite = new DatabaseSync(":memory:");
-		sqlite.exec(
-			"CREATE TABLE provider_probe_receipts (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, actor_user_id TEXT NOT NULL, profile_id TEXT NOT NULL, profile_digest TEXT NOT NULL, args_digest TEXT NOT NULL, expires_at TEXT NOT NULL)",
-		);
-		const db = createDbQueryClient(createD1Facade(sqlite));
+		const db = await fixture();
 		await createProviderProbeReceipt(db, {
 			id: "receipt",
 			organizationId: "org-a",
@@ -166,11 +160,7 @@ describe("provider probe receipts", () => {
 	});
 
 	it("binds a successful result to owner, organization, profile, revision and exact arguments", async () => {
-		const sqlite = new DatabaseSync(":memory:");
-		sqlite.exec(
-			"CREATE TABLE provider_probe_results (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, actor_user_id TEXT NOT NULL, profile_id TEXT NOT NULL, profile_digest TEXT NOT NULL, args_digest TEXT NOT NULL, account_revision_digest TEXT NOT NULL, expires_at TEXT NOT NULL)",
-		);
-		const db = createDbQueryClient(createD1Facade(sqlite));
+		const db = await fixture();
 		await createProviderProbeResult(db, {
 			id: "result",
 			organizationId: "org-a",

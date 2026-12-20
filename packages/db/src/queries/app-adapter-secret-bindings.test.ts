@@ -1,18 +1,20 @@
-import { DatabaseSync } from "node:sqlite";
+import { coreTable } from "../core-store/client";
 import {
 	afterEach,
 	beforeEach,
 	describe,
 	expect,
 	it,
+	onTestFinished,
 	vi,
 } from "vite-plus/test";
-import { createDbClient } from "../client";
-import { appAdapterSecretBindings } from "../schema/app-adapter-secret-bindings";
+import {
+	createMigratedPostgres,
+	createPostgresSessionStore,
+} from "../test/test-postgres";
+import type { DbClient } from "../client";
 import { appSecrets } from "../schema/app-secrets";
 import { organizationSecrets } from "../schema/organization-secrets";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
 import {
 	getBindingsBatch,
 	listBindingsForApp,
@@ -21,29 +23,33 @@ import {
 
 const CREATED_AT = "2026-01-01T00:00:00.000Z";
 const UPDATED_AT = "2026-01-02T00:00:00.000Z";
-let sqlite: DatabaseSync;
-let db: ReturnType<typeof createDbClient>;
+let close: (() => Promise<void>) | undefined;
+let db: DbClient;
+let url: string;
 let statements: string[];
 
-beforeEach(() => {
-	sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(
-		schemaDdl(appAdapterSecretBindings, appSecrets, organizationSecrets),
-	);
+beforeEach(async () => {
 	statements = [];
-	db = createDbClient(
-		createD1Facade(sqlite, {
-			onPrepare: (query) => statements.push(query),
-		}),
+	const fixture = await createMigratedPostgres((query) =>
+		statements.push(query),
 	);
+	const { engine } = fixture;
+	({ db, close } = fixture);
+	await engine.exec(
+		"INSERT INTO organizations (id, name, slug) VALUES ('org-a', 'Org A', 'org-a'), ('org-b', 'Org B', 'org-b');" +
+			"INSERT INTO apps (id, organization_id, name, slug) VALUES ('app-a', 'org-a', 'App A', 'app-a'), ('app-b', 'org-b', 'App B', 'app-b'), ('app-other', 'org-b', 'Other app', 'app-other');",
+	);
+	await engine.exec(
+		"INSERT INTO app_adapters (id, app_id, name, adapter_type) VALUES ('adapter-a', 'app-a', 'Adapter A', 'rpc'), ('adapter-b', 'app-b', 'Adapter B', 'rpc')",
+	);
+	url = fixture.url;
 	vi.useFakeTimers();
 	vi.setSystemTime(new Date(CREATED_AT));
-});
+}, 30_000);
 
-afterEach(() => {
+afterEach(async () => {
 	vi.useRealTimers();
-	sqlite.close();
+	await close?.();
 });
 
 describe("adapter secret binding upserts", () => {
@@ -119,7 +125,9 @@ describe("adapter secret binding upserts", () => {
 	});
 
 	it("saves concurrent same-path writes after both callers observe no binding", async () => {
-		const otherWriter = createDbClient(createD1Facade(sqlite));
+		const other = await createPostgresSessionStore(url);
+		onTestFinished(other.close);
+		const otherWriter = other.db;
 		const observations = await Promise.all([
 			getBindingsBatch(db, "app-a", ["adapter-a"]),
 			getBindingsBatch(otherWriter, "app-a", ["adapter-a"]),
@@ -142,9 +150,11 @@ describe("adapter secret binding upserts", () => {
 		expect(first.secretId).toBe("secret-a");
 		expect(second.secretId).toBe("secret-org");
 		expect(second.secretScope).toBe("organization");
-		expect(
-			(await getBindingsBatch(db, "app-a", ["adapter-a"])).get("adapter-a"),
-		).toEqual([second]);
+		const stored = (await getBindingsBatch(db, "app-a", ["adapter-a"])).get(
+			"adapter-a",
+		);
+		expect(stored).toHaveLength(1);
+		expect([first, second]).toContainEqual(stored?.[0]);
 	});
 
 	it("keeps distinct paths and adapters independent during concurrent saves", async () => {
@@ -183,7 +193,7 @@ describe("adapter secret binding upserts", () => {
 	});
 
 	it("reads scoped metadata without selecting encrypted or decrypted values", async () => {
-		await db.insert(appSecrets).values({
+		await db.insert(coreTable(db, appSecrets)).values({
 			id: "shared-secret-id",
 			appId: "app-a",
 			name: "App token",
@@ -192,7 +202,7 @@ describe("adapter secret binding upserts", () => {
 			createdAt: CREATED_AT,
 			updatedAt: CREATED_AT,
 		});
-		await db.insert(organizationSecrets).values({
+		await db.insert(coreTable(db, organizationSecrets)).values({
 			id: "shared-secret-id",
 			organizationId: "org-a",
 			name: "Organization token",

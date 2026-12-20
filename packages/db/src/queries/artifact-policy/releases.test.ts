@@ -1,21 +1,12 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../../query-client";
+import { coreTable } from "../../core-store/client";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	artifactRedactionCandidates,
 	artifactReleaseReviews,
 } from "../../schema/artifact-releases";
 import { tediArtifacts } from "../../schema/tedi-artifacts";
-import {
-	policyPacks,
-	runtimeProfiles,
-	workspaceTemplateSets,
-} from "../../schema/control-plane";
-import { organizationMembers } from "../../schema/organization-members";
-import { organizations } from "../../schema/organizations";
 import { tedis } from "../../schema/tedis";
-import { createD1Facade } from "../../test/d1-facade";
-import { schemaDdl } from "../../test/schema-ddl";
 import {
 	appendArtifactReleaseReview,
 	ArtifactReleaseConflictError,
@@ -27,40 +18,28 @@ import {
 const PARENT_DIGEST = "a".repeat(64);
 const CHILD_DIGEST = "b".repeat(64);
 
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = ON");
-	sqlite.exec(
-		schemaDdl(
-			organizations,
-			runtimeProfiles,
-			policyPacks,
-			workspaceTemplateSets,
-			tedis,
-			organizationMembers,
-			tediArtifacts,
-			artifactRedactionCandidates,
-			artifactReleaseReviews,
-		),
-	);
-	sqlite.exec(`
+async function fixture() {
+	const fixture = await createMigratedPostgres();
+	onTestFinished(fixture.close);
+	await fixture.engine.exec(`
 		INSERT INTO organizations (id, name, slug) VALUES ('org-1','One','one'), ('org-2','Two','two');
 		INSERT INTO tedis (id, organization_id, name, slug) VALUES ('tedi-1','org-1','One','one'), ('tedi-2','org-2','Two','two');
+		INSERT INTO users (id, email) VALUES ('user-1', 'owner@example.com');
 		INSERT INTO organization_members (id, organization_id, user_id, descope_user_id, email, role, status)
 		VALUES ('member-1','org-1','user-1','descope-1','owner@example.com','owner','active');
 	`);
-	return { sqlite, db: createDbQueryClient(createD1Facade(sqlite)) };
+	return fixture;
 }
 
 async function seedArtifacts(
-	db: ReturnType<typeof fixture>["db"],
+	db: Awaited<ReturnType<typeof fixture>>["db"],
 	input: {
 		parentClassification?: "runtime_private" | "explicit_shareable";
 		childOrganizationId?: string;
 		childTediId?: string;
 	} = {},
 ) {
-	await db.insert(tediArtifacts).values([
+	await db.insert(coreTable(db, tediArtifacts)).values([
 		{
 			id: "parent-1",
 			organizationId: "org-1",
@@ -123,7 +102,7 @@ function review(input: {
 
 describe("artifact release persistence", () => {
 	it("atomically claims the exact private parent/child tuple and replays only exactly", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		await seedArtifacts(db);
 		expect(
 			(await createArtifactRedactionCandidate(db, candidate)).created,
@@ -140,7 +119,7 @@ describe("artifact release persistence", () => {
 	});
 
 	it("rejects public parents and cross-tenant child tuples", async () => {
-		const publicFixture = fixture();
+		const publicFixture = await fixture();
 		await seedArtifacts(publicFixture.db, {
 			parentClassification: "explicit_shareable",
 		});
@@ -148,7 +127,7 @@ describe("artifact release persistence", () => {
 			createArtifactRedactionCandidate(publicFixture.db, candidate),
 		).rejects.toBeInstanceOf(ArtifactReleaseConflictError);
 
-		const crossTenant = fixture();
+		const crossTenant = await fixture();
 		await seedArtifacts(crossTenant.db, {
 			childOrganizationId: "org-2",
 			childTediId: "tedi-2",
@@ -159,7 +138,7 @@ describe("artifact release persistence", () => {
 	});
 
 	it("preserves candidate and review audit rows by refusing artifact deletion", async () => {
-		const { sqlite, db } = fixture();
+		const { engine, db } = await fixture();
 		await seedArtifacts(db);
 		await createArtifactRedactionCandidate(db, candidate);
 		await appendArtifactReleaseReview(
@@ -170,24 +149,30 @@ describe("artifact release persistence", () => {
 				eventType: "approved",
 			}),
 		);
-		expect(() =>
-			sqlite.exec("DELETE FROM tedi_artifacts WHERE id = 'child-1'"),
-		).toThrow();
-		expect(() =>
-			sqlite.exec("DELETE FROM tedi_artifacts WHERE id = 'parent-1'"),
-		).toThrow();
-		expect(() =>
-			sqlite.exec(
+		await expect(
+			engine.exec("DELETE FROM tedi_artifacts WHERE id = 'child-1'"),
+		).rejects.toThrow();
+		await expect(
+			engine.exec("DELETE FROM tedi_artifacts WHERE id = 'parent-1'"),
+		).rejects.toThrow();
+		await expect(
+			engine.exec(
 				"DELETE FROM artifact_redaction_candidates WHERE id = 'candidate-1'",
 			),
-		).toThrow();
-		expect(() =>
-			sqlite.exec("DELETE FROM tedis WHERE id = 'tedi-1'"),
-		).toThrow();
-		expect(await db.select().from(artifactRedactionCandidates)).toHaveLength(1);
-		expect(await db.select().from(artifactReleaseReviews)).toHaveLength(1);
-		sqlite.exec("DELETE FROM organization_members WHERE id = 'member-1'");
-		expect(await db.select().from(artifactReleaseReviews)).toHaveLength(1);
+		).rejects.toThrow();
+		await expect(
+			engine.exec("DELETE FROM tedis WHERE id = 'tedi-1'"),
+		).rejects.toThrow();
+		expect(
+			await db.select().from(coreTable(db, artifactRedactionCandidates)),
+		).toHaveLength(1);
+		expect(
+			await db.select().from(coreTable(db, artifactReleaseReviews)),
+		).toHaveLength(1);
+		await engine.exec("DELETE FROM organization_members WHERE id = 'member-1'");
+		expect(
+			await db.select().from(coreTable(db, artifactReleaseReviews)),
+		).toHaveLength(1);
 		expect(
 			await getActiveArtifactReleaseApproval(db, {
 				organizationId: "org-1",
@@ -199,7 +184,7 @@ describe("artifact release persistence", () => {
 	});
 
 	it("enforces a linear alternating CAS chain and exact retry", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		await seedArtifacts(db);
 		await createArtifactRedactionCandidate(db, candidate);
 		const approval = review({
@@ -250,7 +235,7 @@ describe("artifact release persistence", () => {
 	});
 
 	it("resolves a chain longer than 200 by graph head, not timestamp order", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		await seedArtifacts(db);
 		await createArtifactRedactionCandidate(db, candidate);
 		let previous = candidate.id;
@@ -274,10 +259,10 @@ describe("artifact release persistence", () => {
 	});
 
 	it("requires current active canonical owner identity at append and public read", async () => {
-		const { sqlite, db } = fixture();
+		const { engine, db } = await fixture();
 		await seedArtifacts(db);
 		await createArtifactRedactionCandidate(db, candidate);
-		sqlite.exec(
+		await engine.exec(
 			"UPDATE organization_members SET status = 'deactivated' WHERE id = 'member-1'",
 		);
 		await expect(
@@ -291,7 +276,7 @@ describe("artifact release persistence", () => {
 			),
 		).rejects.toBeInstanceOf(ArtifactReleaseConflictError);
 
-		sqlite.exec(
+		await engine.exec(
 			"UPDATE organization_members SET status = 'active' WHERE id = 'member-1'",
 		);
 		const approval = review({
@@ -308,7 +293,7 @@ describe("artifact release persistence", () => {
 				childContentDigest: CHILD_DIGEST,
 			}),
 		).not.toBeNull();
-		sqlite.exec(
+		await engine.exec(
 			"UPDATE organization_members SET role = 'member' WHERE id = 'member-1'",
 		);
 		expect(

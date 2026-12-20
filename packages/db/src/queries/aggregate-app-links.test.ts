@@ -1,32 +1,28 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
-import { apps } from "../schema/apps";
+import { coreTable } from "../core-store/client";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { createMigratedPostgres } from "../test/test-postgres";
+import type { PostgresTestEngine } from "../test/test-postgres";
 import { appCatalog } from "../schema/catalog";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
 import { deleteApp } from "./app-records";
 import { installFromCatalog } from "./catalog/install";
-
-/**
- * Apps link to each other by id; slug is a display name. These tests run the
- * production query path against a real in-memory SQLite engine through the D1
- * facade, which rejects `BEGIN` and duplicate output column names.
- */
 
 const ACME_ORG = "10000000-0000-4000-8000-000000000001";
 const SAMPLE_ORG = "10000000-0000-4000-8000-000000000002";
 const PLATFORM_ORG = "10000000-0000-4000-8000-000000000003";
 
-function realDb() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(schemaDdl(appCatalog, apps));
-	return { db: createDbClient(createD1Facade(sqlite)), sqlite };
+async function realDb() {
+	const fixture = await createMigratedPostgres();
+	onTestFinished(fixture.close);
+	for (const id of [ACME_ORG, SAMPLE_ORG, PLATFORM_ORG])
+		await fixture.engine.query(
+			"INSERT INTO organizations (id, name, slug) VALUES ($1, $1, $1)",
+			[id],
+		);
+	return fixture;
 }
 
-function insertApp(
-	sqlite: DatabaseSync,
+async function insertApp(
+	engine: PostgresTestEngine,
 	row: {
 		id: string;
 		organizationId: string;
@@ -36,31 +32,31 @@ function insertApp(
 		metadata?: unknown;
 	},
 ) {
-	sqlite
-		.prepare(
-			`INSERT INTO apps (id, organization_id, name, slug, catalog_app_id, source_app_id, metadata) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		)
-		.run(
+	await engine.query(
+		"INSERT INTO apps (id, organization_id, name, slug, catalog_app_id, source_app_id, metadata) VALUES ($1, $2, $3, $3, $4, $5, $6::jsonb)",
+		[
 			row.id,
 			row.organizationId,
-			row.slug,
 			row.slug,
 			row.catalogAppId ?? null,
 			row.sourceAppId ?? null,
 			row.metadata === undefined ? null : JSON.stringify(row.metadata),
-		);
+		],
+	);
 }
 
-function metadataOf(sqlite: DatabaseSync, id: string) {
-	const row = sqlite
-		.prepare("SELECT metadata FROM apps WHERE id = ?")
-		.get(id) as { metadata: string | null } | undefined;
-	return row?.metadata ? JSON.parse(row.metadata) : null;
+async function metadataOf(engine: PostgresTestEngine, id: string) {
+	const {
+		rows: [row],
+	} = await engine.query<{
+		metadata: { mcpConfig: { aggregateApps: unknown[] } } | null;
+	}>("SELECT metadata FROM apps WHERE id = $1", [id]);
+	return row?.metadata ?? null;
 }
 
 describe("installFromCatalog", () => {
 	it("links the proxy to its base app by id and slug", async () => {
-		const { db, sqlite } = realDb();
+		const { db, engine } = await realDb();
 		const catalogApp: typeof appCatalog.$inferInsert = {
 			id: "catalog-mail",
 			name: "Sample Mail",
@@ -68,8 +64,8 @@ describe("installFromCatalog", () => {
 			connectorType: "MCP",
 			lastSyncedAt: "2026-01-01T00:00:00.000Z",
 		};
-		await db.insert(appCatalog).values(catalogApp);
-		insertApp(sqlite, {
+		await db.insert(coreTable(db, appCatalog)).values(catalogApp);
+		await insertApp(engine, {
 			id: "20000000-0000-4000-8000-000000000001",
 			organizationId: PLATFORM_ORG,
 			slug: "sample-mail",
@@ -83,7 +79,9 @@ describe("installFromCatalog", () => {
 		});
 
 		expect(result.app?.id).toBeTruthy();
-		expect(metadataOf(sqlite, result.app!.id).mcpConfig.aggregateApps).toEqual([
+		expect(
+			(await metadataOf(engine, result.app!.id))?.mcpConfig.aggregateApps,
+		).toEqual([
 			{ appId: "20000000-0000-4000-8000-000000000001", slug: "sample-mail" },
 		]);
 	});
@@ -91,20 +89,20 @@ describe("installFromCatalog", () => {
 
 describe("deleteApp", () => {
 	it("scrubs links to the deleted app from its organization only", async () => {
-		const { db, sqlite } = realDb();
+		const { db, engine } = await realDb();
 		const deleted = "30000000-0000-4000-8000-000000000001";
 		const keep = "30000000-0000-4000-8000-000000000002";
-		insertApp(sqlite, {
+		await insertApp(engine, {
 			id: deleted,
 			organizationId: ACME_ORG,
 			slug: "acme-crm",
 		});
-		insertApp(sqlite, {
+		await insertApp(engine, {
 			id: keep,
 			organizationId: ACME_ORG,
 			slug: "acme-docs",
 		});
-		insertApp(sqlite, {
+		await insertApp(engine, {
 			id: "acme-gateway",
 			organizationId: ACME_ORG,
 			slug: "acme-gateway",
@@ -125,7 +123,7 @@ describe("deleteApp", () => {
 				},
 			},
 		});
-		insertApp(sqlite, {
+		await insertApp(engine, {
 			id: "acme-proxy",
 			organizationId: ACME_ORG,
 			slug: "acme-proxy",
@@ -136,7 +134,7 @@ describe("deleteApp", () => {
 		const foreignMetadata = {
 			mcpConfig: { aggregateApps: [{ appId: deleted, slug: "acme-crm" }] },
 		};
-		insertApp(sqlite, {
+		await insertApp(engine, {
 			id: "sample-gateway",
 			organizationId: SAMPLE_ORG,
 			slug: "sample-gateway",
@@ -145,11 +143,11 @@ describe("deleteApp", () => {
 
 		expect(await deleteApp(db, deleted)).toBe(true);
 
-		expect(metadataOf(sqlite, deleted)).toBeNull();
+		expect(await metadataOf(engine, deleted)).toBeNull();
 		expect(
-			sqlite.prepare("SELECT id FROM apps WHERE id = ?").get(deleted),
-		).toBeUndefined();
-		expect(metadataOf(sqlite, "acme-gateway")).toEqual({
+			(await engine.query("SELECT id FROM apps WHERE id = $1", [deleted])).rows,
+		).toEqual([]);
+		expect(await metadataOf(engine, "acme-gateway")).toEqual({
 			widgetConfig: { untouched: true },
 			mcpConfig: {
 				codeMode: true,
@@ -160,9 +158,9 @@ describe("deleteApp", () => {
 				inactiveAggregateApps: [],
 			},
 		});
-		expect(metadataOf(sqlite, "acme-proxy")).toEqual({
+		expect(await metadataOf(engine, "acme-proxy")).toEqual({
 			mcpConfig: { aggregateApps: [{ appId: keep, slug: "acme-docs" }] },
 		});
-		expect(metadataOf(sqlite, "sample-gateway")).toEqual(foreignMetadata);
+		expect(await metadataOf(engine, "sample-gateway")).toEqual(foreignMetadata);
 	});
 });

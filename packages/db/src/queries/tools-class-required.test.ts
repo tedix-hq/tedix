@@ -1,20 +1,28 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
+import { coreTable } from "../core-store/client";
+import { organizations } from "../schema/organizations";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { apps } from "../schema/apps";
 import { appTools } from "../schema/tools";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
 import { propagateTools } from "./catalog/fork-propagation";
 import { getToolsByAppId, upsertTool } from "./tools/app-tools";
 
 const APP_ID = "5eed0020-0000-4000-8000-000000000020";
 
-function setup() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(schemaDdl(apps, appTools));
-	return createDbClient(createD1Facade(sqlite));
+async function setup() {
+	const { db, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await db
+		.insert(coreTable(db, organizations))
+		.values(["example-org"].map((id) => ({ id, name: id, slug: id })));
+	await db.insert(coreTable(db, apps)).values({
+		id: APP_ID,
+		organizationId: "example-org",
+		name: "Source",
+		slug: "source",
+		primaryDomain: "source.example",
+	});
+	return db;
 }
 
 const base = {
@@ -25,25 +33,16 @@ const base = {
 };
 
 it("creates each new tool once when propagation repeats a target app ID", async () => {
-	const db = setup();
+	const db = await setup();
 	const targetAppId = "5eed0021-0000-4000-8000-000000000021";
-	await db.insert(apps).values([
-		{
-			id: APP_ID,
-			organizationId: "example-org",
-			name: "Source",
-			slug: "source",
-			primaryDomain: "source.example",
-		},
-		{
-			id: targetAppId,
-			organizationId: "example-org",
-			name: "Fork",
-			slug: "fork",
-			primaryDomain: "fork.example",
-		},
-	]);
-	await db.insert(appTools).values({
+	await db.insert(coreTable(db, apps)).values({
+		id: targetAppId,
+		organizationId: "example-org",
+		name: "Fork",
+		slug: "fork",
+		primaryDomain: "fork.example",
+	});
+	await db.insert(coreTable(db, appTools)).values({
 		...base,
 		id: "source-tool",
 		toolId: "list_notes",
@@ -64,15 +63,8 @@ it("creates each new tool once when propagation repeats a target app ID", async 
 
 describe("a new tool row states its class", () => {
 	it("refuses copying a write without a tier into a fork", async () => {
-		const db = setup();
-		await db.insert(apps).values({
-			id: APP_ID,
-			organizationId: "example-org",
-			name: "Source",
-			slug: "source",
-			primaryDomain: "source.example",
-		});
-		await db.insert(appTools).values({
+		const db = await setup();
+		await db.insert(coreTable(db, appTools)).values({
 			...base,
 			id: "source-tool",
 			toolId: "tidy_notes",
@@ -85,18 +77,18 @@ describe("a new tool row states its class", () => {
 				dryRun: false,
 			}),
 		).rejects.toThrow("has no risk tier");
-		expect(await db.select().from(appTools)).toHaveLength(1);
+		expect(await db.select().from(coreTable(db, appTools))).toHaveLength(1);
 	});
 
 	it("refuses a new tool with no write class", async () => {
 		await expect(
-			upsertTool(setup(), { ...base, toolId: "tidy_notes" }),
+			upsertTool(await setup(), { ...base, toolId: "tidy_notes" }),
 		).rejects.toThrow("Tool tidy_notes has no write class");
 	});
 
 	it("refuses a destructive tool stated as a bounded write", async () => {
 		await expect(
-			upsertTool(setup(), {
+			upsertTool(await setup(), {
 				...base,
 				toolId: "tidy_notes",
 				writeCapability: "destructive",
@@ -111,7 +103,7 @@ describe("a new tool row states its class", () => {
 	});
 
 	it("saves a write with an explicit tier and a read with none", async () => {
-		const db = setup();
+		const db = await setup();
 		const write = await upsertTool(db, {
 			...base,
 			toolId: "tidy_notes",
@@ -138,7 +130,7 @@ describe("a new tool row states its class", () => {
 	});
 
 	it("keeps an existing declaration on an unrelated update and refuses clearing it", async () => {
-		const db = setup();
+		const db = await setup();
 		const original = await upsertTool(db, {
 			...base,
 			toolId: "tidy_notes",
@@ -172,7 +164,7 @@ describe("a new tool row states its class", () => {
 	});
 
 	it("refuses a new or resubmitted write without a tier", async () => {
-		const db = setup();
+		const db = await setup();
 		await expect(
 			upsertTool(db, {
 				...base,
@@ -181,7 +173,7 @@ describe("a new tool row states its class", () => {
 			}),
 		).rejects.toThrow("has no risk tier");
 		await db
-			.insert(appTools)
+			.insert(coreTable(db, appTools))
 			.values({ ...base, id: "legacy", toolId: "legacy_tool" } as never);
 		await expect(
 			upsertTool(db, { ...base, toolId: "legacy_tool", title: "Renamed" }),

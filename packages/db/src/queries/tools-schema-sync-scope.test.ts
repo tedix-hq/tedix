@@ -1,9 +1,9 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
+import { apps } from "../schema/apps";
+import { coreTable } from "../core-store/client";
+import { organizations } from "../schema/organizations";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { appTools } from "../schema/tools";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
 import {
 	getToolById,
 	listToolTypesByAppAndIds,
@@ -33,12 +33,21 @@ async function setup(
 		authRequired?: boolean;
 	}>,
 ) {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(schemaDdl(appTools));
-	const db = createDbClient(createD1Facade(sqlite));
+	const { db, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await db
+		.insert(coreTable(db, organizations))
+		.values(["org"].map((id) => ({ id, name: id, slug: id })));
+	await db.insert(coreTable(db, apps)).values(
+		[APP_ID, OTHER_APP_ID].map((id) => ({
+			id,
+			organizationId: "org",
+			slug: id,
+			name: id,
+		})),
+	);
 	for (const row of rows) {
-		await db.insert(appTools).values({
+		await db.insert(coreTable(db, appTools)).values({
 			id: row.id,
 			appId: row.appId ?? APP_ID,
 			toolId: row.toolId,

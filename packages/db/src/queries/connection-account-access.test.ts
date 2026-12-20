@@ -1,5 +1,7 @@
+import { coreTable, postgresClientView } from "../core-store/client";
 import { DatabaseSync } from "node:sqlite";
-import { expect, it } from "vite-plus/test";
+import { expect, it, onTestFinished } from "vite-plus/test";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { createDbQueryClient } from "../query-client";
 import { auditDeliveryOutbox, auditEvents } from "../schema/audit-events";
 import { connectionInstances } from "../schema/connection-instances";
@@ -8,35 +10,26 @@ import { organizations } from "../schema/organizations";
 import { users } from "../schema/users";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
-import { configureAuditDelivery } from "./audit-delivery-context";
+import { configureLogStore } from "../client";
 import {
 	listMemberAccountSlots,
 	listOrganizationAccountAccessFacts,
 } from "./connection-account-access";
 
 it("scopes use, account slots, and active account owners to the requested organization", async () => {
-	const sqlite = new DatabaseSync(":memory:");
+	const { db, close } = await createMigratedPostgres();
+	onTestFinished(close);
 	const logs = new DatabaseSync(":memory:");
 	try {
-		for (const table of [
-			users,
-			organizations,
-			organizationMembers,
-			connectionInstances,
-			auditEvents,
-			auditDeliveryOutbox,
-		])
-			sqlite.exec(schemaDdl(table));
-		const db = createDbQueryClient(createD1Facade(sqlite));
-		await db.insert(organizations).values([
+		await db.insert(coreTable(db, organizations)).values([
 			{ id: "org-a", name: "First org", slug: "first" },
 			{ id: "org-b", name: "Second org", slug: "second" },
 		]);
-		await db.insert(users).values([
+		await db.insert(coreTable(db, users)).values([
 			{ id: "owner", email: "owner@example.test" },
 			{ id: "former-member", email: "former@example.test" },
 		]);
-		await db.insert(organizationMembers).values([
+		await db.insert(coreTable(db, organizationMembers)).values([
 			{
 				id: "member",
 				organizationId: "org-a",
@@ -53,7 +46,7 @@ it("scopes use, account slots, and active account owners to the requested organi
 				status: "deactivated",
 			},
 		]);
-		await db.insert(connectionInstances).values([
+		await db.insert(coreTable(db, connectionInstances)).values([
 			{
 				id: "org-account",
 				organizationId: "org-a",
@@ -77,7 +70,7 @@ it("scopes use, account slots, and active account owners to the requested organi
 				updatedAt: "now",
 			},
 		]);
-		await db.insert(connectionInstances).values(
+		await db.insert(coreTable(db, connectionInstances)).values(
 			["descope-owner", "descope-former"].map((subject) => ({
 				id: subject,
 				ownerUserId: subject,
@@ -99,7 +92,7 @@ it("scopes use, account slots, and active account owners to the requested organi
 		};
 		const earlier = new Date("2026-01-01T10:00:00Z");
 		const latest = new Date("2026-01-01T11:00:00Z");
-		await db.insert(auditEvents).values([
+		await db.insert(coreTable(db, auditEvents)).values([
 			{
 				...baseEvent,
 				id: "early",
@@ -132,7 +125,7 @@ it("scopes use, account slots, and active account owners to the requested organi
 		logs.exec(schemaDdl(auditEvents));
 		const logsBinding = createD1Facade(logs);
 		const projection = createDbQueryClient(logsBinding);
-		configureAuditDelivery(db, { LOGS_DB: logsBinding });
+		configureLogStore(db, { LOGS_DB: logsBinding }, [], postgresClientView(db));
 		const projectedAt = new Date("2026-01-01T12:00:00Z");
 		await projection.insert(auditEvents).values({
 			...baseEvent,
@@ -141,7 +134,7 @@ it("scopes use, account slots, and active account owners to the requested organi
 			timestamp: projectedAt,
 		});
 		const pendingAt = new Date("2026-01-01T13:00:00Z");
-		await db.insert(auditDeliveryOutbox).values({
+		await db.insert(coreTable(db, auditDeliveryOutbox)).values({
 			...baseEvent,
 			id: "pending",
 			organizationId: "org-a",
@@ -150,12 +143,11 @@ it("scopes use, account slots, and active account owners to the requested organi
 		expect(
 			(await listOrganizationAccountAccessFacts(db, "org-a")).usage,
 		).toEqual([{ resourceId, lastUsedAt: pendingAt }]);
-		await db.delete(auditDeliveryOutbox);
+		await db.delete(coreTable(db, auditDeliveryOutbox));
 		expect(
 			(await listOrganizationAccountAccessFacts(db, "org-a")).usage,
 		).toEqual([{ resourceId, lastUsedAt: projectedAt }]);
 	} finally {
 		logs.close();
-		sqlite.close();
 	}
 });

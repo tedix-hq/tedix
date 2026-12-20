@@ -1,4 +1,4 @@
-import { DatabaseSync } from "node:sqlite";
+import { coreTable } from "../core-store/client";
 import {
 	afterEach,
 	beforeEach,
@@ -7,10 +7,12 @@ import {
 	it,
 	vi,
 } from "vite-plus/test";
-import { createDbClient } from "../client";
+import {
+	createMigratedPostgres,
+	type PostgresTestEngine,
+} from "../test/test-postgres";
+import type { DbClient } from "../client";
 import { type AppSecret, appSecrets } from "../schema/app-secrets";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
 import {
 	createAppSecret,
 	deleteAppSecret,
@@ -59,8 +61,9 @@ const SECRET_B_SHARED: AppSecret = {
 	updatedAt: CREATED_AT,
 };
 
-let sqlite: DatabaseSync;
-let db: ReturnType<typeof createDbClient>;
+let close: (() => Promise<void>) | undefined;
+let db: DbClient;
+let engine: PostgresTestEngine;
 let statements: string[];
 
 /** The metadata shape listAppSecrets is allowed to expose. */
@@ -77,25 +80,25 @@ function metadata(row: AppSecret) {
 }
 
 beforeEach(async () => {
-	sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(schemaDdl(appSecrets));
 	statements = [];
-	db = createDbClient(
-		createD1Facade(sqlite, {
-			onPrepare: (query) => statements.push(query),
-		}),
+	const fixture = await createMigratedPostgres((query) =>
+		statements.push(query),
+	);
+	({ db, engine, close } = fixture);
+	await engine.exec(
+		"INSERT INTO organizations (id, name, slug) VALUES ('org-a', 'Org A', 'org-a'), ('org-b', 'Org B', 'org-b');" +
+			"INSERT INTO apps (id, organization_id, name, slug) VALUES ('app-a', 'org-a', 'App A', 'app-a'), ('app-b', 'org-b', 'App B', 'app-b'), ('app-other', 'org-b', 'Other app', 'app-other');",
 	);
 	vi.useFakeTimers();
 	vi.setSystemTime(new Date(CREATED_AT));
 	await db
-		.insert(appSecrets)
+		.insert(coreTable(db, appSecrets))
 		.values([SECRET_A_SHARED, SECRET_A_ONLY, SECRET_B_SHARED]);
-});
+}, 30_000);
 
-afterEach(() => {
+afterEach(async () => {
 	vi.useRealTimers();
-	sqlite.close();
+	await close?.();
 });
 
 describe("listAppSecrets", () => {
@@ -245,7 +248,9 @@ describe("createAppSecret / updateAppSecret / deleteAppSecret", () => {
 
 describe("database error handling", () => {
 	it("surfaces errors instead of returning empty results", async () => {
-		sqlite.exec("DROP TABLE app_secrets");
+		await engine.exec(
+			"ALTER TABLE app_secrets RENAME TO unavailable_app_secrets",
+		);
 
 		await expect(listAppSecrets(db, "app-a")).rejects.toThrow();
 		await expect(getAppSecretById(db, SECRET_A_SHARED.id)).rejects.toThrow();

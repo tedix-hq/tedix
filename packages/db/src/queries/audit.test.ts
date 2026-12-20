@@ -1,10 +1,12 @@
-import { DatabaseSync } from "node:sqlite";
+import { coreTable } from "../core-store/client";
+import {
+	type PostgresTestEngine,
+	createMigratedPostgres,
+} from "../test/test-postgres";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../client";
+import type { DbClient } from "../client";
 import { auditEvents } from "../schema/audit-events";
 import { auditMetadataRefs } from "../schema/audit-metadata-refs";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
 import { listRecentAnalyticsAuditActivity } from "./analytics-audit/activity";
 import { getAnalyticsAppFreshness } from "./analytics-audit/freshness";
 import {
@@ -28,14 +30,15 @@ const event: InsertAuditEventParams = {
 	occurredAt: tiedAt,
 };
 
-let sqlite: DatabaseSync;
+let engine: PostgresTestEngine;
 let db: DbClient;
-beforeEach(() => {
-	sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(schemaDdl(auditEvents, auditMetadataRefs));
-	db = createDbClient(createD1Facade(sqlite));
+let close: (() => Promise<void>) | undefined;
+beforeEach(async () => {
+	({ db, engine, close } = await createMigratedPostgres());
+}, 30_000);
+afterEach(async () => {
+	await close?.();
 });
-afterEach(() => sqlite.close());
 
 async function seedHistory() {
 	for (const id of ["tie-b", "tie-d", "tie-a", "tie-c"]) {
@@ -163,11 +166,13 @@ describe("audit evidence insertion", () => {
 			id: "duplicate",
 			metadata: { original: true },
 		});
-		const original = await db.select().from(auditEvents);
+		const original = await db.select().from(coreTable(db, auditEvents));
 		await expect(
 			insertAuditEvent(db, { ...event, id: "duplicate", action: "rewritten" }),
 		).rejects.toThrow();
-		expect(await db.select().from(auditEvents)).toEqual(original);
+		expect(await db.select().from(coreTable(db, auditEvents))).toEqual(
+			original,
+		);
 	});
 
 	it("constructs unexecuted D1 batch statements and ignores redelivery without overwriting", async () => {
@@ -229,17 +234,18 @@ describe("compact MCP telemetry metadata", () => {
 			delegationMode: "human_to_tedi",
 		},
 	};
-	const storedMetadata = (id: string) =>
-		JSON.parse(
-			(
-				sqlite
-					.prepare("SELECT metadata FROM audit_events WHERE id = ?")
-					.get(id) as { metadata: string }
-			).metadata,
+	const storedMetadata = async (id: string) => {
+		const {
+			rows: [row],
+		} = await engine.query<{ metadata: unknown }>(
+			"SELECT metadata FROM audit_events WHERE id = $1",
+			[id],
 		);
+		return row?.metadata;
+	};
 
 	it("restores historical dictionary refs and repeated-id flags in every reader", async () => {
-		await db.insert(auditMetadataRefs).values([
+		await db.insert(coreTable(db, auditMetadataRefs)).values([
 			{
 				organizationId: "org-first",
 				ref: "app-ref",
@@ -308,13 +314,13 @@ describe("compact MCP telemetry metadata", () => {
 			id: "approval",
 			action: "approval.approved",
 		});
-		expect(storedMetadata("distinct")).toMatchObject({
+		expect(await storedMetadata("distinct")).toMatchObject({
 			subjectUserId: "someone-else",
 			tediId: "tedi-1",
 			agentTediId: "tedi-2",
 			appId: "app-1",
 		});
-		expect(storedMetadata("approval")).toEqual(mcp.metadata);
+		expect(await storedMetadata("approval")).toEqual(mcp.metadata);
 		const [restored] = (
 			await searchAuditEvents(db, {
 				organizationId: "org-first",

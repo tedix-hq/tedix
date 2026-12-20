@@ -1,7 +1,5 @@
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
-import { createD1Facade } from "../test/d1-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
+import { createMigratedPostgres } from "../test/test-postgres";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import {
 	getLatestFailedSkillRunPosition,
 	listFailedSkillRunEvents,
@@ -37,15 +35,18 @@ const LATER = "2026-10-16T00:00:00.000Z";
 const actor = { type: "user" as const, id: "user-1" };
 const firstPage = { orgId: ORG_A, after: null, limit: 50 };
 
-function fixture() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
+async function fixture() {
+	const { db, close, engine } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations (id, name, slug) VALUES ('org-a', 'Org A', 'org-a'), ('org-b', 'Org B', 'org-b');
+		INSERT INTO projects (id, org_id, key, name, created_at) VALUES ('project-1', 'org-a', 'ONE', 'One', '${NOW}'), ('project-2', 'org-b', 'TWO', 'Two', '${NOW}');
+	`);
 	const seedItem = (id: string, org: string) =>
-		sqlite
-			.prepare(
-				"INSERT INTO work_items(id,org_id,title,disposition,work_kind,created_at,work_class,project_id,accountable_owner_type,accountable_owner_id,admission_spec_revision) VALUES(?,?,?,'proposed','coding',?,'maintenance','project-1','user','user-1','test')",
-			)
-			.run(id, org, id, NOW);
-	const db = createDbClient(createD1Facade(sqlite));
+		engine.query(
+			"INSERT INTO work_items(id,org_id,title,disposition,work_kind,created_at,work_class,project_id,accountable_owner_type,accountable_owner_id,admission_spec_revision) VALUES($1,$2,$1,'proposed','coding',$3,'maintenance',$4,'user','user-1','test')",
+			[id, org, NOW, org === ORG_A ? "project-1" : "project-2"],
+		);
 	const accept = (workItemId: string, orgId = ORG_A) =>
 		acceptWorkItem(db, {
 			orgId,
@@ -53,29 +54,38 @@ function fixture() {
 			acceptanceContract: { version: 1, doneLooksLike: "Done" },
 			actor,
 		});
-	return { sqlite, db, seedItem, accept };
+	return { engine, db, seedItem, accept };
 }
 
 describe("work.item.state_changed ledger feed", () => {
 	it("resumes after the tenant's ledger head and emits each transition once", async () => {
-		const { sqlite, db, seedItem, accept } = fixture();
-		seedItem("done", ORG_A);
-		seedItem("dropped", ORG_A);
-		seedItem("foreign", ORG_B);
+		const { engine, db, seedItem, accept } = await fixture();
+		await seedItem("done", ORG_A);
+		await seedItem("dropped", ORG_A);
+		await seedItem("foreign", ORG_B);
 		await accept("done");
 		const cursor = await getWorkEventHeadSequence(db, ORG_A);
 		await accept("foreign", ORG_B);
 		expect(await getWorkEventHeadSequence(db, ORG_A)).toBe(cursor);
 
-		sqlite
-			.prepare(
-				"INSERT INTO work_events(id,org_id,work_item_id,attempt_id,event_type,actor_type,actor_id,payload,occurred_at) VALUES('settle-1',?,'done','attempt-1','attempt.settled','tedi','tedi-1',?,?)",
-			)
-			.run(
+		await engine.exec(
+			"ALTER TABLE work_attempts DISABLE TRIGGER work_attempt_admission_insert_guard",
+		);
+		await engine.query(
+			"INSERT INTO work_attempts (id, org_id, work_item_id, executor_type, executor_id, attempt_number, started_at, heartbeat_at, runtime_state, outcome, finished_at) VALUES ('attempt-1', $1, 'done', 'tedi', 'tedi-1', 1, $2, $2, 'finished', 'succeeded', $2)",
+			[ORG_A, NOW],
+		);
+		await engine.exec(
+			"ALTER TABLE work_attempts ENABLE TRIGGER work_attempt_admission_insert_guard",
+		);
+		await engine.query(
+			"INSERT INTO work_events(id,org_id,work_item_id,attempt_id,event_type,actor_type,actor_id,payload,occurred_at) VALUES('settle-1',$1,'done','attempt-1','attempt.settled','tedi','tedi-1',$2,$3)",
+			[
 				ORG_A,
 				JSON.stringify({ outcome: "succeeded", summary: "private" }),
 				NOW,
-			);
+			],
+		);
 		await completeWorkItem(db, { orgId: ORG_A, workItemId: "done", actor });
 		await cancelWorkItem(db, {
 			orgId: ORG_A,
@@ -116,14 +126,21 @@ describe("work.item.state_changed ledger feed", () => {
 
 describe("work.approval.requested ledger feed", () => {
 	it("pages ascending by keyset, omits bodies and isolates orgs", async () => {
-		const { sqlite, db } = fixture();
-		sqlite.exec("DROP TRIGGER work_approval_proposal_insert_guard");
-		const insert = sqlite.prepare(
-			`INSERT INTO work_approval_proposals(id,org_id,work_item_id,work_item_version,authority_key,action,proposal,requester_type,requester_id,approver_type,approver_id,status,rationale,expires_at,created_at) VALUES(?,?,?,1,'admission','admission','{"body":"secret"}','tedi','tedi-1','user','user-1','pending','secret rationale','2026-10-17T00:00:00.000Z',?)`,
+		const { engine, db, seedItem } = await fixture();
+		await engine.exec(
+			"DROP TRIGGER work_approval_proposal_insert_guard ON work_approval_proposals",
 		);
-		insert.run("p3", ORG_A, "w3", NOW);
-		insert.run("p1", ORG_A, "w1", NOW);
-		insert.run("p2", ORG_B, "w2", LATER);
+		await seedItem("w1", ORG_A);
+		await seedItem("w2", ORG_B);
+		await seedItem("w3", ORG_A);
+		const insert = (...params: unknown[]) =>
+			engine.query(
+				`INSERT INTO work_approval_proposals(id,org_id,work_item_id,work_item_version,authority_key,action,proposal,requester_type,requester_id,approver_type,approver_id,status,rationale,expires_at,created_at) VALUES($1,$2,$3,1,'admission','admission','{"body":"secret"}','tedi','tedi-1','user','user-1','pending','secret rationale','2026-10-17T00:00:00.000Z',$4)`,
+				params,
+			);
+		await insert("p3", ORG_A, "w3", NOW);
+		await insert("p1", ORG_A, "w1", NOW);
+		await insert("p2", ORG_B, "w2", LATER);
 
 		const page = await listRequestedWorkApprovalEvents(db, {
 			...firstPage,
@@ -145,14 +162,20 @@ describe("work.approval.requested ledger feed", () => {
 
 describe("skill.run.failed ledger feed", () => {
 	it("returns only failed runs of the org with a coarse error class", async () => {
-		const { sqlite, db } = fixture();
-		const insert = sqlite.prepare(
-			"INSERT INTO skill_runs(id,organization_id,skill_id,tedi_id,workflow_instance_id,runtime_environment,status,error,completed_at) VALUES(?,?,'skill-1','tedi-1',?,'production',?,?,?)",
-		);
-		insert.run("r1", ORG_A, "wf1", "failed", "TypeError: secret stack", NOW);
-		insert.run("r2", ORG_A, "wf2", "completed", null, NOW);
-		insert.run("r3", ORG_B, "wf3", "failed", "boom", NOW);
-		insert.run(
+		const { engine, db } = await fixture();
+		await engine.exec(`
+			INSERT INTO tedis (id, organization_id, name, slug) VALUES ('tedi-1','org-a','One','one'), ('tedi-2','org-b','Two','two');
+			INSERT INTO skill_entries (id, organization_id, tedi_id, title, content) VALUES ('skill-1','org-a','tedi-1','One','fixture'), ('skill-2','org-b','tedi-2','Two','fixture');
+		`);
+		const insert = (...params: unknown[]) =>
+			engine.query(
+				"INSERT INTO skill_runs(id,organization_id,skill_id,tedi_id,workflow_instance_id,runtime_environment,status,error,completed_at) VALUES($1,$2,CASE WHEN $2 = 'org-a' THEN 'skill-1' ELSE 'skill-2' END,CASE WHEN $2 = 'org-a' THEN 'tedi-1' ELSE 'tedi-2' END,$3,'production',$4,$5,$6)",
+				params,
+			);
+		await insert("r1", ORG_A, "wf1", "failed", "TypeError: secret stack", NOW);
+		await insert("r2", ORG_A, "wf2", "completed", null, NOW);
+		await insert("r3", ORG_B, "wf3", "failed", "boom", NOW);
+		await insert(
 			"r4",
 			ORG_A,
 			"wf4",
@@ -182,13 +205,18 @@ describe("skill.run.failed ledger feed", () => {
 
 describe("work.item.commented ledger feed", () => {
 	it("pages timestamp ties, filters, isolates orgs and omits private content", async () => {
-		const { sqlite, db } = fixture();
-		const insert = sqlite.prepare(
-			"INSERT INTO work_item_comments(id,org_id,work_item_id,author_type,author_id,body,metadata,created_at) VALUES(?,?,?,?,?,'secret body','{\"private\":\"secret\"}',?)",
-		);
-		insert.run("c2", ORG_A, "w2", "tedi", "tedi-1", NOW);
-		insert.run("c1", ORG_A, "w1", "system", null, NOW);
-		insert.run("c3", ORG_B, "w1", "system", null, LATER);
+		const { engine, db, seedItem } = await fixture();
+		await seedItem("w1", ORG_A);
+		await seedItem("w2", ORG_A);
+		await seedItem("w3", ORG_B);
+		const insert = (...params: unknown[]) =>
+			engine.query(
+				"INSERT INTO work_item_comments(id,org_id,work_item_id,author_type,author_id,body,metadata,created_at) VALUES($1,$2,$3,$4,$5,'secret body','{\"private\":\"secret\"}',$6)",
+				params,
+			);
+		await insert("c2", ORG_A, "w2", "tedi", "tedi-1", NOW);
+		await insert("c1", ORG_A, "w1", "system", null, NOW);
+		await insert("c3", ORG_B, "w3", "system", null, LATER);
 
 		const page = await listWorkCommentEvents(db, { ...firstPage, limit: 1 });
 		expect(page.map((row) => row.id)).toEqual(["c1"]);
@@ -213,25 +241,32 @@ describe("work.item.commented ledger feed", () => {
 
 describe("work.interaction.requested ledger feed", () => {
 	it("pages timestamp ties, filters, isolates orgs and omits private content", async () => {
-		const { sqlite, db } = fixture();
-		sqlite.exec("DROP TRIGGER work_interaction_insert_guard");
-		const insert = sqlite.prepare(
-			`INSERT INTO work_interactions(id,org_id,work_item_id,project_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,metadata,created_at) VALUES(?,?,?,?,?,'secret subject','secret prompt','system','system',?,?,'{"private":"secret"}',?)`,
+		const { engine, db, seedItem } = await fixture();
+		await seedItem("w1", ORG_A);
+		await seedItem("w2", ORG_A);
+		await seedItem("w3", ORG_B);
+		await engine.exec(
+			"DROP TRIGGER work_interaction_insert_guard ON work_interactions",
 		);
+		const insert = (...params: unknown[]) =>
+			engine.query(
+				`INSERT INTO work_interactions(id,org_id,work_item_id,project_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,metadata,created_at) VALUES($1,$2,$3,$4,$5,'secret subject','secret prompt','system','system',$6,$7,'{"private":"secret"}',$8)`,
+				params,
+			);
 		const handoff = (id: string, orgId: string, at: string) =>
-			insert.run(
+			insert(
 				id,
 				orgId,
-				"w2",
+				orgId === ORG_A ? "w2" : "w3",
 				null,
 				"handoff",
 				"external_agent",
 				"Agent:CaseSensitive",
 				at,
 			);
-		handoff("i2", ORG_A, NOW);
-		insert.run("i1", ORG_A, null, "project-1", "question", null, null, NOW);
-		handoff("i3", ORG_B, LATER);
+		await handoff("i2", ORG_A, NOW);
+		await insert("i1", ORG_A, null, "project-1", "question", null, null, NOW);
+		await handoff("i3", ORG_B, LATER);
 
 		const page = await listRequestedWorkInteractionEvents(db, {
 			...firstPage,
@@ -266,27 +301,39 @@ describe("work.interaction.requested ledger feed", () => {
 
 describe("work.interaction.responded ledger feed", () => {
 	it("pages timestamp ties, filters by parent and responder, and selects only public columns", async () => {
-		const { sqlite, db } = fixture();
+		const { engine, db, seedItem } = await fixture();
+		await seedItem("w1", ORG_A);
+		await seedItem("w2", ORG_A);
+		await seedItem("w3", ORG_B);
 		expect(
 			await getLatestWorkInteractionResponsePosition(db, ORG_A),
 		).toBeNull();
-		sqlite.exec(`DROP TRIGGER work_interaction_insert_guard;
-			DROP TRIGGER work_interaction_response_insert_guard;`);
-		const parent = sqlite.prepare(
-			"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,created_at) VALUES(?,?,?,'question','secret','secret','user','u',?)",
-		);
-		parent.run("i1", ORG_A, "w1", NOW);
-		parent.run("i2", ORG_A, "w2", NOW);
-		parent.run("i3", ORG_B, "w1", NOW);
-		const insert = sqlite.prepare(
-			"INSERT INTO work_interaction_responses(id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,metadata,artifact_ref,responded_at) VALUES(?,?,?,1,? ,?,'actor','secret','answer','{\"private\":\"secret\"}','secret',?)",
-		);
-		insert.run("r2", ORG_A, "i2", "f2", "tedi", NOW);
-		insert.run("r1", ORG_A, "i1", "f1", "user", NOW);
-		insert.run("r3", ORG_A, "i1", "f3", "external_agent", LATER);
-		insert.run("r4", ORG_B, "i3", "f4", "user", "2026-10-17T00:00:00.000Z");
-		// A broken cross-org parent reference must not join by id alone.
-		insert.run("r5", ORG_A, "i3", "f5", "user", NOW);
+		await engine.exec(`DROP TRIGGER work_interaction_insert_guard ON work_interactions;
+			DROP TRIGGER work_interaction_response_insert_guard ON work_interaction_responses;`);
+		const parent = (...params: unknown[]) =>
+			engine.query(
+				"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,created_at) VALUES($1,$2,$3,'question','secret','secret','user','u',$4)",
+				params,
+			);
+		await parent("i1", ORG_A, "w1", NOW);
+		await parent("i2", ORG_A, "w2", NOW);
+		await parent("i3", ORG_B, "w3", NOW);
+		const insert = (...params: unknown[]) =>
+			engine.query(
+				"INSERT INTO work_interaction_responses(id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,metadata,artifact_ref,responded_at) VALUES($1,$2,$3,1,$4 ,$5,'actor','secret','answer','{\"private\":\"secret\"}','secret',$6)",
+				params,
+			);
+		await insert("r2", ORG_A, "i2", "f2", "tedi", NOW);
+		await insert("r1", ORG_A, "i1", "f1", "user", NOW);
+		await insert("r3", ORG_A, "i1", "f3", "external_agent", LATER);
+		await insert("r4", ORG_B, "i3", "f4", "user", "2026-10-17T00:00:00.000Z");
+		// Postgres rejects a response that points at another tenant's request.
+		await expect(
+			insert("r5", ORG_A, "i3", "f5", "user", NOW),
+		).rejects.toMatchObject({
+			code: "23503",
+			constraint: "fk_work_interaction_response_request",
+		});
 		const page = await listWorkInteractionResponseEvents(db, {
 			...firstPage,
 			limit: 1,
@@ -320,21 +367,23 @@ describe("work.interaction.responded ledger feed", () => {
 
 describe("Work Item created, assigned and closed ledger feeds", () => {
 	it("projects creation, executor changes and closure per organization", async () => {
-		const { sqlite, db, seedItem, accept } = fixture();
-		seedItem("item", ORG_A);
-		seedItem("other", ORG_B);
+		const { engine, db, seedItem, accept } = await fixture();
+		await seedItem("item", ORG_A);
+		await seedItem("other", ORG_B);
 		const start = await getWorkEventHeadSequence(db, ORG_A);
-		const created = sqlite.prepare(
-			"INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,payload,occurred_at) VALUES(?,?,?,'work.created','user','user-1',?,?)",
-		);
-		created.run(
+		const created = (...params: unknown[]) =>
+			engine.query(
+				"INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,payload,occurred_at) VALUES($1,$2,$3,'work.created','user','user-1',$4,$5)",
+				params,
+			);
+		await created(
 			"created-a",
 			ORG_A,
 			"item",
 			JSON.stringify({ executor: { type: "external_agent", id: "codex" } }),
 			NOW,
 		);
-		created.run("created-b", ORG_B, "other", "{}", NOW);
+		await created("created-b", ORG_B, "other", "{}", NOW);
 		const accepted = await accept("item");
 		const assign = (expectedWorkItemVersion: number) =>
 			updateWorkItemSpecification(db, {

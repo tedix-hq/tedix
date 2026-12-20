@@ -1,7 +1,5 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
-import { createD1Facade } from "../test/d1-facade";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { setAppGatewayMembership } from "./app-gateway-membership";
 
 const EXISTING = {
@@ -11,15 +9,13 @@ const EXISTING = {
 const ACME = { appId: "00000000-0000-4000-8000-000000000002", slug: "acme" };
 const DRIVE = { appId: "00000000-0000-4000-8000-000000000003", slug: "drive" };
 
-function fixture(
+async function fixture(
 	aggregateApps: unknown[] = [
 		{ ...EXISTING, prefix: "keep", toolIds: ["read"] },
 	],
 ) {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(
-		"CREATE TABLE apps (id TEXT PRIMARY KEY, organization_id TEXT, metadata TEXT, updated_at TEXT)",
-	);
+	const { db, close, engine } = await createMigratedPostgres();
+	onTestFinished(close);
 	const metadata = {
 		custom: { untouched: true },
 		mcpConfig: {
@@ -29,24 +25,31 @@ function fixture(
 			aggregateApps,
 		},
 	};
-	sqlite
-		.prepare("INSERT INTO apps VALUES (?, ?, ?, ?)")
-		.run("gateway", "org", JSON.stringify(metadata), "before");
-	const read = () =>
-		JSON.parse(
-			sqlite.prepare("SELECT metadata FROM apps WHERE id = ?").get("gateway")!
-				.metadata as string,
+	await engine.exec(
+		"INSERT INTO organizations (id, name, slug) VALUES ('org', 'Example', 'example')",
+	);
+	await engine.query(
+		"INSERT INTO apps (id, organization_id, name, slug, metadata, updated_at) VALUES ('gateway', 'org', 'Gateway', 'gateway', $1::jsonb, 'before')",
+		[JSON.stringify(metadata)],
+	);
+	const read = async () => {
+		const {
+			rows: [row],
+		} = await engine.query<{ metadata: typeof metadata }>(
+			"SELECT metadata FROM apps WHERE id = 'gateway'",
 		);
-	return { db: createDbClient(createD1Facade(sqlite)), read, metadata };
+		return row!.metadata;
+	};
+	return { db, read, metadata };
 }
 describe("atomic gateway membership", () => {
 	it("adds concurrently without losing other members or settings", async () => {
-		const { db, read, metadata } = fixture();
+		const { db, read, metadata } = await fixture();
 		await Promise.all([
 			setAppGatewayMembership(db, "org", "gateway", ACME, true),
 			setAppGatewayMembership(db, "org", "gateway", DRIVE, true),
 		]);
-		expect(read()).toEqual({
+		expect(await read()).toEqual({
 			...metadata,
 			mcpConfig: {
 				...metadata.mcpConfig,
@@ -55,51 +58,53 @@ describe("atomic gateway membership", () => {
 		});
 	});
 	it("is idempotent and preserves existing per-app restrictions", async () => {
-		const { db, read, metadata } = fixture();
+		const { db, read, metadata } = await fixture();
 		await setAppGatewayMembership(db, "org", "gateway", EXISTING, true);
-		expect(read()).toEqual(metadata);
+		expect(await read()).toEqual(metadata);
 		await setAppGatewayMembership(db, "org", "gateway", ACME, false);
-		expect(read()).toEqual(metadata);
+		expect(await read()).toEqual(metadata);
 		await setAppGatewayMembership(db, "org", "gateway", EXISTING, false);
-		expect(read().mcpConfig.aggregateApps).toEqual([]);
-		expect(read().mcpConfig.toolScopes).toEqual(metadata.mcpConfig.toolScopes);
+		expect((await read()).mcpConfig.aggregateApps).toEqual([]);
+		expect((await read()).mcpConfig.toolScopes).toEqual(
+			metadata.mcpConfig.toolScopes,
+		);
 		await setAppGatewayMembership(db, "org", "gateway", EXISTING, true);
-		expect(read()).toEqual(metadata);
+		expect(await read()).toEqual(metadata);
 	});
 	it("matches an old slug-only entry and stamps the app id onto it", async () => {
-		const { db, read } = fixture([{ slug: "existing", prefix: "keep" }]);
+		const { db, read } = await fixture([{ slug: "existing", prefix: "keep" }]);
 		await setAppGatewayMembership(db, "org", "gateway", EXISTING, true);
-		expect(read().mcpConfig.aggregateApps).toEqual([
+		expect((await read()).mcpConfig.aggregateApps).toEqual([
 			{ ...EXISTING, prefix: "keep" },
 		]);
 	});
 	it("still finds an entry by id after the app was renamed", async () => {
-		const { db, read } = fixture([{ ...EXISTING, prefix: "keep" }]);
+		const { db, read } = await fixture([{ ...EXISTING, prefix: "keep" }]);
 		const renamed = { appId: EXISTING.appId, slug: "existing-renamed" };
 		await setAppGatewayMembership(db, "org", "gateway", renamed, true);
-		expect(read().mcpConfig.aggregateApps).toEqual([
+		expect((await read()).mcpConfig.aggregateApps).toEqual([
 			{ ...renamed, prefix: "keep" },
 		]);
 		await setAppGatewayMembership(db, "org", "gateway", renamed, false);
-		expect(read().mcpConfig.aggregateApps).toEqual([]);
-		expect(read().mcpConfig.inactiveAggregateApps).toEqual([
+		expect((await read()).mcpConfig.aggregateApps).toEqual([]);
+		expect((await read()).mcpConfig.inactiveAggregateApps).toEqual([
 			{ ...renamed, prefix: "keep" },
 		]);
 	});
 	it("does not treat another app that took the old slug as the member", async () => {
-		const { db, read, metadata } = fixture();
+		const { db, read, metadata } = await fixture();
 		const impostor = {
 			appId: "00000000-0000-4000-8000-000000000009",
 			slug: "existing",
 		};
 		await setAppGatewayMembership(db, "org", "gateway", impostor, false);
-		expect(read()).toEqual(metadata);
+		expect(await read()).toEqual(metadata);
 	});
 	it("cannot mutate a different tenant's gateway", async () => {
-		const { db, read, metadata } = fixture();
+		const { db, read, metadata } = await fixture();
 		expect(
 			await setAppGatewayMembership(db, "foreign", "gateway", ACME, true),
 		).toEqual([]);
-		expect(read()).toEqual(metadata);
+		expect(await read()).toEqual(metadata);
 	});
 });

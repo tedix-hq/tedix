@@ -15,9 +15,6 @@ import {
 	stampWorkItemsLandedAt,
 } from "./repository-push-observations";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { createDbQueryClient } from "../query-client";
-import { createD1Facade } from "../test/d1-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { workAttempts } from "../schema/work-attempts";
 import { workItems, workItemComments } from "../schema/work-items";
 import {
@@ -36,12 +33,18 @@ import {
 	settleAgedRepositoryPushObservations,
 	settleRecoveredRepositoryShipObservations,
 } from "./repository-observer-settlement";
-function fixture() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	onTestFinished(() => sqlite.close());
-	// Seeds write Attempt history directly; admission is not under test here.
-	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
-	return { sqlite, db: createDbQueryClient(createD1Facade(sqlite)) };
+async function fixture() {
+	const fixture = await createMigratedPostgres();
+	onTestFinished(fixture.close);
+	await fixture.engine.exec(`
+		INSERT INTO organizations (id, name, slug) VALUES ('org-example','Example','example'), ('org-other','Other org','other-org'), ('other-org','Other tenant','other-tenant'), ('other','Other','other');
+		INSERT INTO tedis (id, organization_id, name, slug) VALUES ('tedi-example','org-example','Observer','observer');
+		INSERT INTO tedi_objectives (id, org_id, accountable_owner_type, accountable_owner_id, tedi_id, title, created_at, updated_at)
+			VALUES ('objective-example','org-example','tedi','tedi-example','tedi-example','Observe releases','2026-10-17','2026-10-17');
+		INSERT INTO projects (id, org_id, key, name, objective_id, created_at) VALUES ('project-example','org-example','EX','Example','objective-example','2026-10-17');
+		ALTER TABLE work_attempts DISABLE TRIGGER work_attempt_admission_insert_guard;
+	`);
+	return fixture;
 }
 const event = {
 	id: "observation-a",
@@ -74,32 +77,9 @@ const reportInput = (
 	now: event.now,
 });
 
-async function postgresFixture() {
-	const { db, engine, url, close } = await createMigratedPostgres();
-	onTestFinished(close);
-	await engine.query(
-		"INSERT INTO organizations (id, name, slug) VALUES ($1,'Example','example'), ('org-other','Other','other')",
-		[event.orgId],
-	);
-	await engine.query(
-		"INSERT INTO tedis (id,organization_id,name,slug) VALUES ($1,$2,'Observer','observer')",
-		[event.ownerTediId, event.orgId],
-	);
-	await engine.query(
-		`INSERT INTO tedi_objectives (id,org_id,tedi_id,title,accountable_owner_type,accountable_owner_id,created_at)
-		VALUES ($1,$2,$3,'Objective','tedi',$3,$4)`,
-		[event.objectiveId, event.orgId, event.ownerTediId, event.now],
-	);
-	await engine.query(
-		"INSERT INTO projects (id,org_id,key,name,objective_id,created_at) VALUES ($1,$2,'EX','Example',$3,$4)",
-		[event.projectId, event.orgId, event.objectiveId, event.now],
-	);
-	return { db, engine, url };
-}
-
 describe("repository observation effects on Postgres", () => {
 	it("exposes archived job results through ordinary Work search and read", async () => {
-		const { db } = await postgresFixture();
+		const { db } = await fixture();
 		const receipt = {
 			...event,
 			title: `CI result post-deploy ${"a".repeat(40)}`,
@@ -123,7 +103,7 @@ describe("repository observation effects on Postgres", () => {
 		).toEqual([]);
 	});
 	it("keeps one owned incident per CI signature and records each repeat once", async () => {
-		const { db, engine, url } = await postgresFixture();
+		const { db, engine, url } = await fixture();
 		const red = (id: string, run: number, key = "job-signature") => ({
 			...event,
 			id,
@@ -176,7 +156,7 @@ describe("repository observation effects on Postgres", () => {
 	});
 
 	it("scopes observation reads and preserves the first receipt and diagnosis on redelivery", async () => {
-		const { db, engine } = await postgresFixture();
+		const { db, engine } = await fixture();
 		await createRepositoryObservation(db, event);
 		await createRepositoryObservation(db, { ...event, summary: "redelivery" });
 		expect(
@@ -204,7 +184,7 @@ describe("repository observation effects on Postgres", () => {
 		).toEqual(report.report);
 	});
 	it("stamps landedAt once on the Work Items a push carried", async () => {
-		const { db, engine } = await postgresFixture();
+		const { db, engine } = await fixture();
 		await engine.exec(`INSERT INTO work_items (id, org_id, title, disposition, work_kind, created_at, admission_spec_revision)
 			VALUES ('work-a','org-example','A','accepted','coding','2026-11-29T00:00:00Z','rev-a'),
 				('work-b','org-example','B','accepted','coding','2026-11-29T00:00:00Z','rev-b'),
@@ -237,7 +217,7 @@ describe("repository observation effects on Postgres", () => {
 });
 
 it("delivers a diagnosed retry once, and a changed recipe cannot acquire another attempt", async () => {
-	const { db } = fixture();
+	const { db } = await fixture();
 	await createRepositoryObservation(db, event);
 	const claim = (orgId: string, lesson: string, recipe: string) =>
 		claimRepositoryRepair(db, orgId, event.id, lesson, recipe, "retry");
@@ -279,7 +259,7 @@ const pushMetadata = {
 it.each(["ship_red", "ci_red"])(
 	"keeps %s open until a report explicitly clears it",
 	async (kind) => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		await createRepositoryObservation(db, {
 			...event,
 			metadata: { ...event.metadata, event: { ...event.metadata.event, kind } },
@@ -307,7 +287,7 @@ it.each(["ship_red", "ci_red"])(
 	},
 );
 it("reuses Ship surface and step alerts across commits and closes them on recovery", async () => {
-	const { db, sqlite } = fixture();
+	const { db, engine } = await fixture();
 	const runUrl = (run: number) =>
 		`https://github.com/example/ops/actions/runs/${run}`;
 	const red = (run: number) => ({
@@ -354,18 +334,18 @@ it("reuses Ship surface and step alerts across commits and closes them on recove
 	await createRepositoryObservation(db, red(2));
 	await step(2, "deploy:api");
 	expect(
-		sqlite
-			.prepare(
-				"SELECT count(*) AS n FROM work_items WHERE disposition = 'proposed'",
+		(
+			await engine.query(
+				"SELECT count(*)::int AS n FROM work_items WHERE disposition = 'proposed'",
 			)
-			.get(),
+		).rows[0],
 	).toEqual({ n: 3 });
 	expect(
-		sqlite
-			.prepare(
+		(
+			await engine.query(
 				"SELECT body FROM work_item_comments WHERE work_item_id = 'deploy:api-1'",
 			)
-			.all(),
+		).rows,
 	).toEqual([
 		{ body: `Ship failed again at ${"2".repeat(40)}.\nRun: ${runUrl(2)}` },
 	]);
@@ -384,11 +364,11 @@ it("reuses Ship surface and step alerts across commits and closes them on recove
 		occurredAt: red(1).now,
 	});
 	expect(
-		sqlite
-			.prepare(
-				"SELECT count(*) AS n FROM work_items WHERE disposition = 'proposed'",
+		(
+			await engine.query(
+				"SELECT count(*)::int AS n FROM work_items WHERE disposition = 'proposed'",
 			)
-			.get(),
+		).rows[0],
 	).toEqual({ n: 3 });
 	await settleRecoveredRepositoryShipObservations(db, {
 		...green,
@@ -396,23 +376,25 @@ it("reuses Ship surface and step alerts across commits and closes them on recove
 		recoveredSteps: ["contracts"],
 	});
 	expect(
-		sqlite
-			.prepare("SELECT id FROM work_items WHERE disposition = 'cancelled'")
-			.all(),
+		(
+			await engine.query(
+				"SELECT id FROM work_items WHERE disposition = 'cancelled'",
+			)
+		).rows,
 	).toEqual([{ id: "contracts-1" }]);
 	await settleRecoveredRepositoryShipObservations(db, green);
 	expect(
-		sqlite
-			.prepare(
-				"SELECT count(*) AS n FROM work_items WHERE disposition = 'proposed'",
+		(
+			await engine.query(
+				"SELECT count(*)::int AS n FROM work_items WHERE disposition = 'proposed'",
 			)
-			.get(),
+		).rows[0],
 	).toEqual({ n: 0 });
 	await createRepositoryObservation(db, red(4));
 	expect((await step(4, "deploy:api")).id).toBe("deploy:api-4");
 });
 it("consolidates older Ship alerts within their tenant and failure scope", async () => {
-	const { db, sqlite } = fixture();
+	const { db, engine } = await fixture();
 	const shipEvent = {
 		kind: "ship_red",
 		repository: "example/repo",
@@ -483,7 +465,7 @@ it("consolidates older Ship alerts within their tenant and failure scope", async
 			"2026-10-17T12:00:00Z",
 		],
 	] as const)
-		await db.insert(workItems).values({
+		await db.insert(coreTable(db, workItems)).values({
 			id,
 			orgId,
 			projectId: event.projectId,
@@ -492,7 +474,7 @@ it("consolidates older Ship alerts within their tenant and failure scope", async
 			metadata,
 			createdAt,
 		});
-	await db.insert(workAttempts).values({
+	await db.insert(coreTable(db, workAttempts)).values({
 		id: "busy-attempt",
 		orgId: event.orgId,
 		workItemId: "older-busy",
@@ -535,29 +517,29 @@ it("consolidates older Ship alerts within their tenant and failure scope", async
 		).id,
 	).toBe("newest-step");
 	expect(
-		sqlite
-			.prepare(
+		(
+			await engine.query(
 				"SELECT work_item_id AS id FROM work_item_comments ORDER BY work_item_id",
 			)
-			.all(),
+		).rows,
 	).toEqual([{ id: "newest" }, { id: "newest-step" }]);
 	expect(
-		sqlite
-			.prepare(
+		(
+			await engine.query(
 				"SELECT id FROM work_items WHERE disposition = 'cancelled' ORDER BY id",
 			)
-			.all(),
+		).rows,
 	).toEqual([{ id: "older" }, { id: "older-step" }]);
 	expect(
-		sqlite
-			.prepare(
-				"SELECT json_extract(metadata, '$.shipSupersededBy') AS id FROM work_items WHERE id = 'older-step'",
+		(
+			await engine.query(
+				"SELECT metadata ->> 'shipSupersededBy' AS id FROM work_items WHERE id = 'older-step'",
 			)
-			.get(),
+		).rows[0],
 	).toEqual({ id: "newest-step" });
 });
 it("closes older red Ship records and shift fixes on the recovered surface", async () => {
-	const { db } = fixture();
+	const { db } = await fixture();
 	const eventFields = {
 		kind: "ship_red",
 		repository: "example/repo",
@@ -619,7 +601,7 @@ it("closes older red Ship records and shift fixes on the recovered surface", asy
 	);
 });
 it("ages reported and unreported pushes, excludes red follow-ups and other work, and caps each tick at 100", async () => {
-	const { db, sqlite } = fixture();
+	const { db, engine } = await fixture();
 	for (let i = 0; i < 102; i++)
 		await createRepositoryObservation(db, {
 			...event,
@@ -666,11 +648,11 @@ it("ages reported and unreported pushes, excludes red follow-ups and other work,
 		metadata: pushMetadata,
 	});
 	// Reproduce rows created before advisory pushes were settled at insertion.
-	sqlite.exec(
+	await engine.exec(
 		"UPDATE work_items SET disposition = 'proposed', cancelled_at = NULL",
 	);
 	const expiresAt = "2026-10-18T12:05:00.000Z";
-	await db.insert(workAttempts).values({
+	await db.insert(coreTable(db, workAttempts)).values({
 		id: "attempt",
 		orgId: event.orgId,
 		workItemId: "active",
@@ -698,7 +680,7 @@ it("ages reported and unreported pushes, excludes red follow-ups and other work,
 });
 
 it("claims five incidents without overlap and retries failures behind untouched work", async () => {
-	const { db } = fixture();
+	const { db } = await fixture();
 	for (let n = 0; n < 12; n++)
 		await createRepositoryObservation(db, { ...event, id: `incident-${n}` });
 	expect(
@@ -736,7 +718,7 @@ it("claims five incidents without overlap and retries failures behind untouched 
 it.each(["completed", "cancelled"])(
 	"ages a push after its red follow-up is %s",
 	async (disposition) => {
-		const { db, sqlite } = fixture();
+		const { db, engine } = await fixture();
 		await createRepositoryObservation(db, { ...event, metadata: pushMetadata });
 		await createRepositoryObservation(db, {
 			...event,
@@ -746,14 +728,15 @@ it.each(["completed", "cancelled"])(
 				event: { ...pushMetadata.event, kind: "ci_red" },
 			},
 		});
-		sqlite.exec(
+		await engine.exec(
 			"UPDATE work_items SET disposition = 'proposed', cancelled_at = NULL",
 		);
 		const now = "2026-10-19T12:00:00Z";
 		expect(await settleAgedRepositoryPushObservations(db, now)).toHaveLength(0);
-		sqlite
-			.prepare("UPDATE work_items SET disposition = ? WHERE id = ?")
-			.run(disposition, "red-follow-up");
+		await engine.query("UPDATE work_items SET disposition = $1 WHERE id = $2", [
+			disposition,
+			"red-follow-up",
+		]);
 		expect(await settleAgedRepositoryPushObservations(db, now)).toEqual([
 			{ id: event.id },
 		]);
@@ -766,7 +749,7 @@ it.each(["completed", "cancelled"])(
 );
 
 it("closes the observation beside a report on another Work item, preserving the target", async () => {
-	const { db, sqlite } = fixture();
+	const { db, engine } = await fixture();
 	await createRepositoryObservation(db, {
 		...event,
 		id: "source-work",
@@ -776,11 +759,10 @@ it("closes the observation beside a report on another Work item, preserving the 
 		...event,
 		metadata: { ...pushMetadata, targetWorkItemId: "source-work" },
 	});
-	sqlite
-		.prepare(
-			"UPDATE work_items SET disposition = 'proposed', cancelled_at = NULL WHERE id = ?",
-		)
-		.run(event.id);
+	await engine.query(
+		"UPDATE work_items SET disposition = 'proposed', cancelled_at = NULL WHERE id = $1",
+		[event.id],
+	);
 	await reportRepositoryObservation(db, {
 		...reportInput(event.id, {}),
 		workItemId: "source-work",
@@ -789,28 +771,30 @@ it("closes the observation beside a report on another Work item, preserving the 
 		(await getRepositoryObservation(db, event.orgId, event.id))?.disposition,
 	).toBe("cancelled");
 	expect(
-		sqlite
-			.prepare("SELECT disposition FROM work_items WHERE id = ?")
-			.get("source-work"),
+		(
+			await engine.query("SELECT disposition FROM work_items WHERE id = $1", [
+				"source-work",
+			])
+		).rows[0],
 	).toEqual({ disposition: "proposed" });
 	expect(
-		sqlite.prepare("SELECT work_item_id FROM work_item_comments").all(),
+		(await engine.query("SELECT work_item_id FROM work_item_comments")).rows,
 	).toEqual([{ work_item_id: "source-work" }]);
 });
 
 it("records and deduplicates pushes off the open board while preserving pending reviews", async () => {
-	const { db, sqlite } = fixture();
+	const { db, engine } = await fixture();
 	const now = new Date().toISOString();
 	const push = { ...event, now, deadline: null, metadata: pushMetadata };
 	await createRepositoryObservation(db, push);
 	await createRepositoryObservation(db, { ...push, now: event.now });
 	await createRepositoryObservation(db, { ...event, id: "red" });
 	expect(
-		sqlite
-			.prepare(
+		(
+			await engine.query(
 				"SELECT id FROM work_items WHERE disposition IN ('proposed','accepted')",
 			)
-			.all(),
+		).rows,
 	).toEqual([{ id: "red" }]);
 	const row = await getRepositoryObservation(db, event.orgId, event.id);
 	expect(row?.cancelledAt).toBe(now);
@@ -833,7 +817,7 @@ it("records and deduplicates pushes off the open board while preserving pending 
 it.each(["applied", "not_applied"])(
 	"opens push Work only for an unapplied lesson: %s",
 	async (verdict) => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		await createRepositoryObservation(db, { ...event, metadata: pushMetadata });
 		const report = reportInput(event.id, {
 			stillRed: false,
@@ -856,16 +840,15 @@ it.each(["applied", "not_applied"])(
 );
 
 it("does not revive manually cancelled pushes or review expired advisory records", async () => {
-	const { db, sqlite } = fixture();
+	const { db, engine } = await fixture();
 	await createRepositoryObservation(db, { ...event, metadata: pushMetadata });
 	expect(
 		await pendingRepositoryObservations(db, event.orgId, event.projectId),
 	).toEqual([]);
-	sqlite
-		.prepare(
-			"UPDATE work_items SET metadata = json_set(metadata, '$.settleReason', 'owner cancelled') WHERE id = ?",
-		)
-		.run(event.id);
+	await engine.query(
+		"UPDATE work_items SET metadata = jsonb_set(metadata, '{settleReason}', to_jsonb('owner cancelled'::text)) WHERE id = $1",
+		[event.id],
+	);
 	await reportRepositoryObservation(
 		db,
 		reportInput(event.id, {
@@ -878,11 +861,11 @@ it("does not revive manually cancelled pushes or review expired advisory records
 });
 
 it("matches two-hop settlement aliases in both push readers without rewriting stored proof", async () => {
-	const { db, sqlite } = fixture();
+	const { db, engine } = await fixture();
 	const oldSha = "a".repeat(40),
 		midSha = "e".repeat(40),
 		newSha = "b".repeat(40);
-	await db.insert(gitCommitAliases).values([
+	await db.insert(coreTable(db, gitCommitAliases)).values([
 		{ oldSha, newSha: midSha, repository: "example/product" },
 		{ oldSha: midSha, newSha, repository: "example/product" },
 	]);
@@ -917,11 +900,10 @@ it("matches two-hop settlement aliases in both push readers without rewriting st
 		}),
 	).toMatchObject([{ sha: newSha, commitShas: [newSha] }]);
 	// Reverse direction: old observations remain usable after the rewrite.
-	sqlite
-		.prepare(
-			"UPDATE work_items SET metadata = json_set(metadata, '$.event.sha', ?, '$.event.commitShas', json(?)) WHERE id = 'push'",
-		)
-		.run(oldSha, JSON.stringify([oldSha]));
+	await engine.query(
+		"UPDATE work_items SET metadata = jsonb_set(jsonb_set(metadata, '{event,sha}', to_jsonb($1::text)), '{event,commitShas}', $2::jsonb) WHERE id = 'push'",
+		[oldSha, JSON.stringify([oldSha])],
+	);
 	expect(
 		await findRepositoryPushObservations(db, {
 			orgId: event.orgId,
@@ -950,18 +932,18 @@ it("matches two-hop settlement aliases in both push readers without rewriting st
 });
 
 it("resolves a dropped commit through an alias chain", async () => {
-	const { db } = fixture();
+	const { db } = await fixture();
 	const old = "a".repeat(40);
 	const mid = "b".repeat(40);
 	const dropped = "0".repeat(40);
-	await db.insert(gitCommitAliases).values([
+	await db.insert(coreTable(db, gitCommitAliases)).values([
 		{ oldSha: old, newSha: mid, repository: "example/product" },
 		{ oldSha: mid, newSha: dropped, repository: "example/product" },
 	]);
 	expect(await createCommitResolver(db).canonicalCommit(old)).toBe(dropped);
 });
 
-it("preserves observer diagnosis, tenant fences and retry claims on faithful Postgres DDL", async () => {
+it("preserves observer diagnosis, tenant fences and retry claims on migrated Postgres", async () => {
 	const fixture = await createMigratedPostgres();
 	const { db, engine } = fixture;
 	try {

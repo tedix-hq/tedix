@@ -1,14 +1,5 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
-import { widgetEvents } from "../schema/analytics";
-import { apps } from "../schema/apps";
-import { auditEvents } from "../schema/audit-events";
-import { appCatalog } from "../schema/catalog";
-import { organizations } from "../schema/organizations";
-import { providerInstallations } from "../schema/provider-installations";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	listEmbeddedAttentionReviews,
 	listEmbeddedProviderActivity,
@@ -16,19 +7,10 @@ import {
 import { listRecentAnalyticsAuditActivity } from "./analytics-audit/activity";
 import { getAnalyticsAppFreshness } from "./analytics-audit/freshness";
 
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(
-		schemaDdl(
-			organizations,
-			appCatalog,
-			apps,
-			widgetEvents,
-			auditEvents,
-			providerInstallations,
-		),
-	);
-	sqlite.exec(`
+async function fixture() {
+	const fixture = await createMigratedPostgres();
+	onTestFinished(fixture.close);
+	await fixture.engine.exec(`
 		INSERT INTO organizations (id, name, slug) VALUES
 			('org-1', 'One', 'one'),
 			('org-2', 'Two', 'two');
@@ -36,14 +18,19 @@ function fixture() {
 			('app-1', 'org-1', 'App One', 'app-one'),
 			('app-2', 'org-2', 'App Two', 'app-two');
 	`);
-	return { db: createDbClient(createD1Facade(sqlite)), sqlite };
+	return fixture;
 }
 
 describe("analytics query boundary", () => {
 	it("limits unfiltered activity to the provider's installations and filters by actor before limiting", async () => {
-		const { db, sqlite } = fixture();
-		sqlite.exec("PRAGMA foreign_keys = OFF");
-		sqlite.exec(`
+		const { db, engine } = await fixture();
+		await engine.exec(`
+			INSERT INTO api_keys (id, organization_id, name, key_hash, key_preview) VALUES
+				('key-1', 'org-1', 'One', 'fixture-1', 'one'), ('key-2', 'org-2', 'Two', 'fixture-2', 'two');
+			INSERT INTO os_workspaces (id, organization_id, name, created_by_kind, created_by_id) VALUES
+				('workspace-1','org-1','One','user','test'), ('workspace-2','org-2','Two','user','test');
+			INSERT INTO tedis (id, organization_id, name, slug) VALUES
+				('tedi-1','org-1','One','one'), ('tedi-2','org-2','Two','two');
 			INSERT INTO provider_installations (
 				id, provider_organization_id, provider_app_id, provider_api_key_id,
 				external_tenant_id, customer_organization_id, primary_workspace_id,
@@ -87,7 +74,7 @@ describe("analytics query boundary", () => {
 	});
 
 	it("returns the latest review for each reference within the signed tenant and actor scope", async () => {
-		const { db, sqlite } = fixture();
+		const { db, engine } = await fixture();
 		const busy = "attn_0123456789abcdef0123456789abcdef";
 		const quiet = "attn_fedcba9876543210fedcba9876543210";
 		const actor = {
@@ -97,13 +84,17 @@ describe("analytics query boundary", () => {
 			hostUserId: "person",
 			origin: "https://one.example",
 		};
-		const insert = sqlite.prepare(`
+		const insert = (...params: string[]) =>
+			engine.query(
+				`
 			INSERT INTO widget_events (
 				id, organization_id, app_id, session_id, event_type, widget_key, metadata, created_at
-			) VALUES (?, ?, 'app-1', 'session', 'attention_review', ?, ?, ?)
-		`);
+			) VALUES ($1, $2, 'app-1', 'session', 'attention_review', $3, $4::jsonb, $5)
+		`,
+				params,
+			);
 		const metadata = JSON.stringify(actor);
-		insert.run(
+		await insert(
 			"quiet-review",
 			"org-1",
 			quiet,
@@ -112,7 +103,7 @@ describe("analytics query boundary", () => {
 		);
 		// A busy reference used to fill the global row limit before the quiet one was seen.
 		for (let n = 0; n < 21; n++) {
-			insert.run(
+			await insert(
 				`busy-${n}`,
 				"org-1",
 				busy,
@@ -120,14 +111,14 @@ describe("analytics query boundary", () => {
 				`2026-08-31T04:${String(n).padStart(2, "0")}:00.000Z`,
 			);
 		}
-		insert.run(
+		await insert(
 			"other-org",
 			"org-2",
 			quiet,
 			metadata,
 			"2026-08-31T05:00:00.000Z",
 		);
-		insert.run(
+		await insert(
 			"other-actor",
 			"org-1",
 			quiet,
@@ -149,16 +140,16 @@ describe("analytics query boundary", () => {
 	});
 
 	it("keeps audit counts and recent activity tenant-scoped even with matching app and actor", async () => {
-		const { db, sqlite } = fixture();
-		sqlite.exec(`
+		const { db, engine } = await fixture();
+		await engine.exec(`
 			INSERT INTO audit_events (
 				id, organization_id, actor_id, actor_type, action,
 				resource_type, resource_id, metadata, timestamp
 			) VALUES
 				('event-1', 'org-1', 'user-1', 'user', 'mcp.code.execute',
-				 'mcp', 'code', '{"appId":"app-1"}', 100),
+				 'mcp', 'code', '{"appId":"app-1"}', to_timestamp(100)),
 				('event-2', 'org-2', 'user-1', 'user', 'mcp.tool.error',
-				 'mcp', 'private_tool', '{"appId":"app-1"}', 110);
+				 'mcp', 'private_tool', '{"appId":"app-1"}', to_timestamp(110));
 		`);
 
 		const scope = { organizationId: "org-1", appId: "app-1" };
