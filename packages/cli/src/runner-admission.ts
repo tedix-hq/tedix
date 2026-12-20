@@ -11,50 +11,25 @@ import { dispatcherReporterId } from "./dispatcher-health";
 import { type ToolLoad } from "./lane-tool-load";
 import { isSharedDeferral } from "./lane-deferrals";
 import type { WorkAttempt, Receipt } from "./lane-receipts";
-import {
-	requiredRepository,
-	assignedExecutor,
-} from "./lane-dispatch-assignment";
 import type {
 	QueueReadiness,
 	PollWorkReads,
 	DispatchItem,
 } from "./lane-dispatch-projection";
 import { type RunnerDeps } from "./runner-deps";
-import { MIN_FREE_DISK_BYTES } from "./lane-retention-disk";
 import { tryRunFolderLock } from "./lane-run-guard";
 import type { WorkRunner } from "./work-runner";
+import {
+	admissionReassignmentError,
+	assertPreparationStillCurrent,
+	diskHoldReason,
+	RunnerStoppingError,
+} from "./runner-admission-guards";
 
-/**
- * The owner revised the Work, or another runner moved it to another tool,
- * while this runner prepared it. Not an execution failure: the next poll
- * admits the new revision on whichever tool it is assigned to.
- */
-export class WorkRevisedDuringPreparationError extends Error {
-	constructor(prepared: number, current: unknown) {
-		super(
-			`Work revised from ${prepared} to ${String(current)} while this runner prepared it; the new revision is admitted next. No model turn launched`,
-		);
-	}
-}
-
-/**
- * Reassignment keeps the Work version, so a version check alone misses it;
- * on 2 Dec 2026 a Work moved to codex still started on claude-code.
- */
-class WorkReassignedDuringPreparationError extends WorkRevisedDuringPreparationError {
-	constructor(prepared: unknown, current: unknown) {
-		super(0, 0);
-		this.message = `Work moved from ${String(prepared)} to ${String(current)} while this runner prepared it; its assigned tool admits it next. No model turn launched`;
-	}
-}
-
-/** A stopping runner hands prepared Work back instead of launching it. */
-export class RunnerStoppingError extends Error {
-	constructor() {
-		super("The runner stopped during Work preparation. No model turn launched");
-	}
-}
+export {
+	RunnerStoppingError,
+	WorkRevisedDuringPreparationError,
+} from "./runner-admission-guards";
 
 export class RunnerAdmission {
 	constructor(private readonly host: ReturnType<WorkRunner["admissionHost"]>) {}
@@ -153,9 +128,7 @@ export class RunnerAdmission {
 	}
 
 	diskHoldReason(path = this.host.directory) {
-		const freeBytes = this.host.deps.freeDiskBytes(path);
-		if (freeBytes < MIN_FREE_DISK_BYTES)
-			return `At least ${MIN_FREE_DISK_BYTES / 1e9} GB of free disk space is required (${(freeBytes / 1e9).toFixed(1)} GB available); new runs are held`;
+		return diskHoldReason(this.host.deps.freeDiskBytes(path));
 	}
 
 	async execute(
@@ -291,24 +264,7 @@ export class RunnerAdmission {
 			"--input",
 			'{"detail":"full","view":"item"}',
 		]);
-		if (current.workItem?.version !== item.version)
-			throw new WorkRevisedDuringPreparationError(
-				item.version,
-				current.workItem?.version,
-			);
-		if (
-			assignedExecutor(current.workItem) !== assignedExecutor(item) ||
-			current.workItem.executorType !== item.executorType
-		)
-			throw new WorkReassignedDuringPreparationError(
-				assignedExecutor(item),
-				assignedExecutor(current.workItem),
-			);
-		if (
-			requiredRepository(current.workItem)?.toLowerCase() !==
-			required?.toLowerCase()
-		)
-			throw new Error("Work repository changed before admission");
+		assertPreparationStillCurrent(item, current.workItem, required);
 		if (this.host.admissionClosed) throw new RunnerStoppingError();
 		const health = this.host.availability[executor];
 		if (health?.preflightFailed)
@@ -375,15 +331,10 @@ export class RunnerAdmission {
 			.catch((error: unknown) => {
 				// Moved after the re-read: admission refused this tool's session
 				// before creating an Attempt.
-				const moved = /Work is assigned to ([\w-]+); the verified session/.exec(
-					String(error),
-				);
-				if (!moved) throw error;
+				const reassignment = admissionReassignmentError(item, error);
+				if (!reassignment) throw error;
 				receipt.admissionState = "rejected";
-				throw new WorkReassignedDuringPreparationError(
-					assignedExecutor(item),
-					moved[1],
-				);
+				throw reassignment;
 			});
 	}
 }

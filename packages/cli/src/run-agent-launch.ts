@@ -34,6 +34,7 @@ import {
 	WorkRevisedDuringPreparationError,
 	RunnerStoppingError,
 } from "./runner-admission";
+import { hasLiveAdmissionLease } from "./runner-admission-guards";
 import type { runAgentLaunchHost } from "./runner-run-hosts";
 import type { PreparedRunState } from "./runner-run";
 import { ModelPinMismatchError } from "./run-model-pin";
@@ -429,7 +430,7 @@ export async function launchRunAgent(
 			);
 		leaseExpiry = Date.parse(started.attempt.expiresAt);
 	}
-	if (!Number.isFinite(leaseExpiry) || leaseExpiry <= Date.now()) {
+	if (!hasLiveAdmissionLease(leaseExpiry, Date.now())) {
 		if (adopted)
 			throw new RestartResumeFallback("its Attempt lease is no longer live");
 		throw new Error("Admission returned no live lease");
