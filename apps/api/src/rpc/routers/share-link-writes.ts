@@ -1,4 +1,3 @@
-import { osShareEditRefusal } from "@tedix/api-contract/schemas/os-share-links";
 import {
 	createOsShareLink,
 	deleteOsShareLink,
@@ -8,18 +7,15 @@ import {
 	updateOsShareLinkSettings,
 } from "@tedix/db/queries/os-shares";
 import { countActiveOsShareSessions } from "@tedix/db/queries/os-share-guests";
-import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
-import type { OsShareLinkRow } from "@tedix/db/schema/os-shares";
 import { linkWorkspaceId } from "../../lib/os-share-guest-access";
 import {
 	generateOsSharePublicId,
 	generateOsShareToken,
 	hashOsShareToken,
 } from "../../lib/os-share-redemption";
-import { cutWorkspaceAppSessions } from "../../services/os-app-session-revocation";
 import { workspaceSkillCollaboration } from "../../services/workspace-skill-collaboration";
 import { requireOrgId } from "../org-scope";
-import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { createError, ErrorCodes } from "../orpc";
 import { resolveCreator } from "./workspace-request-context";
 import {
 	pinnedWorkspaceSnapshot,
@@ -37,6 +33,11 @@ import {
 	shareLinkTitle,
 	shareUrlFor,
 } from "./share-link-shared";
+import {
+	cutShareLinkAppSessions,
+	validateShareLinkExpiry,
+	validateShareLinkRole,
+} from "./share-link-write-helpers";
 
 export const sharesCreate = authorOs.shares.create.handler(
 	async ({ input, context }) => {
@@ -45,15 +46,7 @@ export const sharesCreate = authorOs.shares.create.handler(
 			input.resourceType,
 			input.resourceId,
 		);
-		if (input.expiresAt !== undefined) {
-			const expiry = Date.parse(input.expiresAt);
-			if (!Number.isFinite(expiry) || expiry <= Date.now()) {
-				throw createError(
-					ErrorCodes.BAD_REQUEST,
-					"expiresAt must be a future timestamp",
-				);
-			}
-		}
+		if (input.expiresAt !== undefined) validateShareLinkExpiry(input.expiresAt);
 		const creator = resolveCreator(context);
 		const pinnedRevisionId =
 			input.revisionMode === "pinned"
@@ -210,34 +203,13 @@ export const sharesUpdate = audienceOs.shares.update.handler(
 						{ ...current, role, access: input.access ?? current.access },
 						input.guestSkillReadSlots,
 					);
-		if ((current.resourceType === "output") !== (role === "viewer"))
-			throw createError(
-				ErrorCodes.BAD_REQUEST,
-				current.resourceType === "output"
-					? "Output shares are read-only viewer links"
-					: "App and workspace shares use the use, edit or build role",
-			);
-		// Checked against what the link becomes: widening the audience of a
-		// link people can edit through is refused, never silently allowed.
-		const editRefusal = osShareEditRefusal({
-			resourceType: current.resourceType,
-			access: input.access ?? current.access,
-			role,
-		});
-		if (editRefusal) throw createError(ErrorCodes.BAD_REQUEST, editRefusal);
+		const access = input.access ?? current.access;
+		validateShareLinkRole(current.resourceType, access, role);
 		const expiresAt =
 			input.expiresAt === undefined ? current.expiresAt : input.expiresAt;
-		if (input.expiresAt) {
-			const expiry = Date.parse(input.expiresAt);
-			if (!Number.isFinite(expiry) || expiry <= Date.now())
-				throw createError(
-					ErrorCodes.BAD_REQUEST,
-					"expiresAt must be a future timestamp",
-				);
-		}
+		if (input.expiresAt) validateShareLinkExpiry(input.expiresAt);
 		const note =
 			input.note === undefined ? current.note : input.note?.trim() || null;
-		const access = input.access ?? current.access;
 		const narrowed = ROLE_RANK[role] < ROLE_RANK[current.role];
 		// Anyone who opened the link under a wider audience must come back
 		// through the new one; widening to anyone_with_link cuts nobody off.
@@ -323,29 +295,6 @@ export const sharesRestrict = authorOs.shares.restrict.handler(
 		};
 	},
 );
-
-/**
- * A guest who opened a runtime app through this link may still hold a signed
- * app session or be inside a call; the workspace's app host refuses sessions
- * minted for the link up to now and restarts its apps.
- */
-async function cutShareLinkAppSessions(
-	context: BaseContext,
-	db: ReturnType<typeof queryDb>,
-	link: OsShareLinkRow,
-) {
-	if (link.resourceType !== "gadget") return;
-	const gadget = await getOsGadget(db, {
-		organizationId: link.organizationId,
-		gadgetId: link.resourceId,
-	});
-	if (!gadget) return;
-	await cutWorkspaceAppSessions(context.env, {
-		organizationId: link.organizationId,
-		workspaceId: gadget.workspaceId,
-		principalIds: [link.id],
-	});
-}
 
 export const sharesDelete = audienceOs.shares.delete.handler(
 	async ({ input, context }) => {
