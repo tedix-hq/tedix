@@ -7,7 +7,8 @@ import { ActivityHistory } from "@/components/activity-history";
 import { useApprovalInbox } from "@/components/approval-inbox";
 import {
 	type ApprovalFilter,
-	collapseIdenticalItems,
+	groupApprovalItems,
+	partitionApprovalDigest,
 	describeApprovalFilter,
 	filterApprovalItems,
 	isOpenDecision,
@@ -16,6 +17,13 @@ import type { ApprovalListItem } from "@/components/approval-inbox-items";
 import { ApprovalProvenanceHistory } from "@/components/approval-provenance";
 import { ProvisionalOutcomes } from "@/components/provisional-outcomes";
 import { Badge } from "@/components/kumo/badge";
+import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";
+import {
+	Collapsible,
+	CollapsibleDefaultContent,
+	CollapsibleDefaultTrigger,
+} from "@/components/kumo/collapsible";
+import { useNow } from "@/lib/use-now";
 import { Button } from "@/components/kumo/button";
 import {
 	Collection,
@@ -135,10 +143,19 @@ function NeedsYou({
 }) {
 	const filtered = filterApprovalItems(inbox.items, filter);
 	const filterLabel = describeApprovalFilter(inbox.items, filter);
-	const rows = collapseIdenticalItems(filtered);
-	const recommended = filtered.filter(
+	const now = useNow(inbox.items.length > 0, 5_000);
+	const { urgent, routine } = partitionApprovalDigest(
+		inbox.items,
+		now,
+		focusApprovalId,
+	);
+	const routineGroups = groupApprovalItems(
+		filterApprovalItems(routine, filter),
+	);
+	const recommended = filterApprovalItems(routine, filter).filter(
 		(item) =>
 			item.actionType !== MCP_TOOL_CALL &&
+			item.actionType !== HOME_MACHINE_WRITE_ACTION &&
 			item.recommendation === "approved" &&
 			isOpenDecision(item),
 	);
@@ -194,6 +211,19 @@ function NeedsYou({
 		if (result.status === "approved") toast.success(result.message);
 		else toast.message(result.message);
 	}
+	const renderCard = (item: ApprovalListItem) => (
+		<ApprovalCard
+			busy={inbox.isPending(item.key)}
+			focused={
+				item.target.plane === "runtime" &&
+				item.target.approvalId === focusApprovalId
+			}
+			key={item.key}
+			onDecide={(choice) => void decide([item], choice)}
+			onRefresh={() => void inbox.refresh()}
+			row={[item]}
+		/>
+	);
 	return (
 		<div className="grid gap-4 pb-28 md:pb-16">
 			<ActivityHistory
@@ -258,7 +288,7 @@ function NeedsYou({
 							role="label"
 							tone="secondary"
 						>
-							{total} waiting · soonest to expire first
+							{total} waiting
 						</Text>
 						{recommended.length > 1 ? (
 							confirmBulk ? (
@@ -319,26 +349,34 @@ function NeedsYou({
 							.
 						</Text>
 					) : null}
-					{rows.length > 0 ? (
-						<Collection aria-label="Needs you">
-							{rows.map((row) => (
-								<ApprovalCard
-									busy={row.some((item) => inbox.isPending(item.key))}
-									focused={Boolean(
-										focusApprovalId &&
-										row.some(
-											(item) =>
-												item.target.plane === "runtime" &&
-												item.target.approvalId === focusApprovalId,
-										),
-									)}
-									key={row[0]!.key}
-									onDecide={(choice) => void decide(row, choice)}
-									onRefresh={() => void inbox.refresh()}
-									row={row}
-								/>
-							))}
+					{urgent.length > 0 ? (
+						<Collection aria-label="Immediate approvals">
+							{urgent.map(renderCard)}
 						</Collection>
+					) : null}
+					{routineGroups.length > 0 ? (
+						<Collapsible>
+							<CollapsibleDefaultTrigger>
+								Approval digest (
+								{routineGroups.reduce(
+									(count, group) => count + group.items.length,
+									0,
+								)}
+								)
+							</CollapsibleDefaultTrigger>
+							<CollapsibleDefaultContent>
+								{routineGroups.map((group) => (
+									<section key={group.key}>
+										<Text as="h3" role="label">
+											{sanitizeUntrustedText(group.label)}
+										</Text>
+										<Collection aria-label={sanitizeUntrustedText(group.label)}>
+											{group.items.map(renderCard)}
+										</Collection>
+									</section>
+								))}
+							</CollapsibleDefaultContent>
+						</Collapsible>
 					) : null}
 					{inbox.hidden > 0 ? (
 						<Text as="p" className="m-0" role="label" tone="secondary">

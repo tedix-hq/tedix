@@ -284,6 +284,8 @@ export function classifyDeckCard(
 export const DecisionDeckConfigSchema = z.strictObject({
 	presentationGadgetId: z.uuid().optional(),
 	cardLayout: z.enum(["compact", "full"]).optional(),
+	/** Controls the Waiting view only. Direct and urgent review remain available. */
+	routineApprovalPresentation: z.enum(["digest", "individual"]).optional(),
 	version: z.literal(1),
 	factorySources: z.array(CardReviewSourceSchema).max(10).default([]),
 	projectId: z.uuid().optional(),

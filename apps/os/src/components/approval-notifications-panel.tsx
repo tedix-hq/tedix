@@ -10,8 +10,8 @@ import { useUnreadTotal } from "@/lib/workspace-unread";
 import { needsYouLabel, useNeedsYou } from "@/lib/use-needs-you";
 import { useApprovalInbox } from "@/components/approval-inbox";
 import {
-	collapseIdenticalItems,
 	groupApprovalItems,
+	partitionApprovalDigest,
 } from "@/components/approval-inbox-filters";
 import { ApprovalRow } from "@/components/approval-notifications-row";
 import {
@@ -22,6 +22,12 @@ import {
 import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Empty } from "@/components/kumo/empty";
+import {
+	Collapsible,
+	CollapsibleDefaultContent,
+	CollapsibleDefaultTrigger,
+} from "@/components/kumo/collapsible";
+import { useNow } from "@/lib/use-now";
 import { Link } from "@/components/kumo/link";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
@@ -74,6 +80,18 @@ export function ActivityPanel({
 		loading: inbox.loading,
 	};
 	const elsewhere = Math.max(0, count - shown.count);
+	const now = useNow(tab === "review" && shown.items.length > 0, 5_000);
+	const { urgent, routine } = partitionApprovalDigest(shown.items, now);
+	const renderRow = (row: typeof shown.items) => (
+		<ApprovalRow
+			busy={row.some((entry) => inbox.isPending(entry.key))}
+			items={row}
+			key={row[0]?.key}
+			onDecide={(choice) => void inbox.decide(row, choice)}
+			onNavigate={onClose}
+			onRefresh={() => void inbox.refresh()}
+		/>
+	);
 	return (
 		<>
 			<Tabs
@@ -258,32 +276,40 @@ export function ActivityPanel({
 									)
 								</Link>
 							)}
-							{groupApprovalItems(shown.items).map((group) => (
-								<section
-									aria-label={`${group.label}: ${group.items.length} waiting`}
-									className="border-b border-kumo-hairline last:border-b-0"
-									key={group.label}
+							{urgent.length > 0 ? (
+								<ul
+									aria-label="Immediate approvals"
+									className="m-0 list-none p-0"
 								>
-									<h3 className={approvalGroupHeadingClassName}>
-										{sanitizeUntrustedText(group.label)}
-										<span className="shrink-0 tabular-nums font-normal">
-											{group.items.length}
-										</span>
-									</h3>
-									<ul className="m-0 grid grid-cols-[minmax(0,1fr)] list-none p-0 pb-1">
-										{collapseIdenticalItems(group.items).map((row) => (
-											<ApprovalRow
-												busy={row.some((entry) => inbox.isPending(entry.key))}
-												items={row}
-												key={row[0]?.key}
-												onDecide={(choice) => void inbox.decide(row, choice)}
-												onNavigate={onClose}
-												onRefresh={() => void inbox.refresh()}
-											/>
+									{urgent.map((item) => renderRow([item]))}
+								</ul>
+							) : null}
+							{routine.length > 0 ? (
+								<Collapsible className="px-4">
+									<CollapsibleDefaultTrigger>
+										Approval digest ({routine.length})
+									</CollapsibleDefaultTrigger>
+									<CollapsibleDefaultContent>
+										{groupApprovalItems(routine).map((group) => (
+											<section
+												aria-label={`${group.label}: ${group.items.length} waiting`}
+												className="border-b border-kumo-hairline last:border-b-0"
+												key={group.key}
+											>
+												<h3 className={approvalGroupHeadingClassName}>
+													{sanitizeUntrustedText(group.label)}
+													<span className="shrink-0 tabular-nums font-normal">
+														{group.items.length}
+													</span>
+												</h3>
+												<ul className="m-0 grid grid-cols-[minmax(0,1fr)] list-none p-0 pb-1">
+													{group.items.map((item) => renderRow([item]))}
+												</ul>
+											</section>
 										))}
-									</ul>
-								</section>
-							))}
+									</CollapsibleDefaultContent>
+								</Collapsible>
+							) : null}
 						</div>
 					)}
 				</TabsContent>

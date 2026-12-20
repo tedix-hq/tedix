@@ -90,7 +90,7 @@ function approvalItem(
 		},
 		status: "pending",
 		createdAt: "2026-12-15T10:00:00Z",
-		expiresAt: "2026-12-16T10:00:00Z",
+		expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
 		resolvedAt: null,
 		resolvedBy: null,
 		resolution: null,
@@ -230,6 +230,10 @@ it.each([
 	async (_, openSurface) => {
 		decide.mockClear();
 		const panel = await openSurface();
+		const digest = enabledButton(panel, "Approval digest (3)");
+		expect(digest.getAttribute("aria-expanded")).toBe("false");
+		expect(panel.textContent).not.toContain(`External agent ${agent}`);
+		await act(async () => digest.click());
 		expect(panel.textContent).not.toMatch(
 			/Approve all|Reject all|backing-user|Approver's tedi|A reason recorded before the delegation rule/,
 		);

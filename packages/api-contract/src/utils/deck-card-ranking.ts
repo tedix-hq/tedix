@@ -1,5 +1,6 @@
 import type { DeckCard } from "../schemas/attention";
 import type { DecisionLearningModel } from "../schemas/decision-learning";
+import { isUrgentRuntimeApproval } from "./deck-ask";
 import type { DeckPriority } from "../schemas/deck-priority";
 import type { DecisionEnvelope } from "../schemas/os-decision-deck";
 import { currentDeckCuration, isCriticalDeckCard } from "./deck-curator";
@@ -149,6 +150,11 @@ export function deckCardPriorityInput(
 			work?.blocksCount ?? 0,
 		),
 		blocksRunning: work?.blocksRunning,
+		urgent:
+			approvalWork?.priority === "urgent" ||
+			Boolean(
+				card.runtimeApproval && isUrgentRuntimeApproval(card.runtimeApproval),
+			),
 		costs: moneyEffect(card),
 		riskLevel:
 			work?.riskLevel ??

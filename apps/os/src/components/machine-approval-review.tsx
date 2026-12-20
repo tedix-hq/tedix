@@ -1,7 +1,3 @@
-import {
-	machineGrantCommandParts,
-	machinePermissionProfiles,
-} from "@tedix/api-contract/schemas/machine-grants";
 import { containsCardSecret } from "@tedix/api-contract/utils/card-secrets";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
@@ -140,30 +136,11 @@ export function ApprovalFileTargets({ args }: { args: unknown }) {
 		</div>
 	);
 }
-function inspectionProfile(args: unknown) {
-	if (!isRecord(args) || typeof args.command !== "string") return;
-	const commands = machineGrantCommandParts(args.command) ?? [
-		args.command.trim(),
-	];
-	return machinePermissionProfiles.find(
-		(profile) =>
-			!profile.requiresFolder &&
-			profile.rules.every((rule) => rule.tool === "run_command") &&
-			commands.every((command) =>
-				profile.rules.some((rule) => rule.command === command),
-			),
-	);
-}
-
 export function MachineApprovalReview({ payload }: { payload: unknown }) {
 	const data = machineApprovalData(payload);
 	if (!data) return null;
 	const ownerReview =
 		isRecord(payload) && payload.kind === "home_machine_write";
-	const profile =
-		ownerReview && data.tool === "run_command" && data.principal !== "Unknown"
-			? inspectionProfile(data.args)
-			: undefined;
 	return (
 		<section aria-label="Machine action details">
 			{ownerReview ? (
@@ -171,13 +148,6 @@ export function MachineApprovalReview({ payload }: { payload: unknown }) {
 					Only the computer’s owner can approve this request. No active grant
 					covered the whole action when the agent asked. The timer shows how
 					long you have to respond. It does not indicate urgency.
-				</p>
-			) : null}
-			{profile ? (
-				<p>
-					For recurring checks, review the <strong>{profile.name}</strong>{" "}
-					profile under Machine grants on this agent’s page. It covers every
-					command here. Approving once leaves your profile settings unchanged.
 				</p>
 			) : null}
 			<ApprovalFileTargets args={data.args} />

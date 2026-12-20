@@ -86,18 +86,24 @@ export function sourceInteractionDeadline(
 	return dueAt && Number.isFinite(Date.parse(dueAt)) ? dueAt : null;
 }
 
-/** Source due dates and explicit decision/approval expiries; request lifetime defaults are separate. */
+/** A live handoff or an approval explicitly marked urgent by its producer. */
+export function isUrgentRuntimeApproval(approval: {
+	review: { intent: string };
+	payload: Record<string, unknown>;
+}): boolean {
+	return (
+		approval.review.intent === "browser_takeover" ||
+		approval.payload.urgency === "now" ||
+		approval.payload.urgency === "urgent"
+	);
+}
+
+/** Source due dates and explicit decision deadlines. Approval expiry is a decision window. */
 export function deckCardDeadline(card: {
 	dueAt?: string | null;
 	decision?: { expiresAt?: string } | null;
-	runtimeApproval?: { expiresAt?: string | null } | null;
-	request?: { expiresAt?: string | null } | null;
 }): string | null {
-	const values = [
-		card.dueAt,
-		card.decision?.expiresAt,
-		card.runtimeApproval?.expiresAt,
-	].filter(
+	const values = [card.dueAt, card.decision?.expiresAt].filter(
 		(value): value is string =>
 			typeof value === "string" && Number.isFinite(Date.parse(value)),
 	);

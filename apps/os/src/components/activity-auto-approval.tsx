@@ -22,6 +22,49 @@ import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { personOnlyClasses } from "./activity-approval-authority";
 import { ActivitySavedApprovals } from "./activity-saved-approvals";
 
+const APPROVAL_PRESENTATION = [
+	{
+		mode: "Allow",
+		title: "Runs when permitted",
+		tone: "success",
+		Icon: Lightning,
+		description:
+			"When a matching rule and the connection permit the action, it can run without a decision. Check History for the result.",
+	},
+	{
+		mode: "Notify",
+		title: "Shows an update",
+		tone: "secondary",
+		Icon: BookOpen,
+		description:
+			"Updates arrive in Unread. Reading an update never approves an action.",
+	},
+	{
+		mode: "Stage",
+		title: "Saves a draft",
+		tone: "secondary",
+		Icon: BookOpen,
+		description:
+			"Staged drafts and proposals stay unapplied. Applying a change follows its own approval rules.",
+	},
+	{
+		mode: "Ask",
+		title: "Waits for a decision",
+		tone: "warning",
+		Icon: UserCircleCheck,
+		description:
+			"Routine approval requests appear in the digest. Urgent requests stay visible on their own. Some actions always need a person.",
+	},
+	{
+		mode: "Deny",
+		title: "Stops the action",
+		tone: "warning",
+		Icon: ShieldCheck,
+		description:
+			"A denied action does not run. An approval request that expires unanswered is denied by default.",
+	},
+] as const;
+
 function PolicyRow({
 	icon,
 	title,
@@ -89,50 +132,24 @@ export function ActivityAutoApproval({ canChange }: { canChange: boolean }) {
 						aria-label="How approvals work"
 						className="m-0 grid list-none p-0"
 					>
-						<PolicyRow
-							icon={<BookOpen size={14} />}
-							mode="Usually automatic"
-							title="Reading information"
-							tone="success"
-						>
-							<Text as="p" className="m-0" role="label" tone="secondary">
-								Reads usually run without asking, when the agent has access.
-								Connection permissions and other safeguards still apply.
-							</Text>
-						</PolicyRow>
-						<PolicyRow
-							icon={<Lightning size={14} />}
-							mode="May run automatically"
-							title="Small changes"
-							tone="secondary"
-						>
-							<Text as="p" className="m-0" role="label" tone="secondary">
-								Some changes can run without asking when a rule and the required
-								permissions allow them. See History for what happened.
-							</Text>
-						</PolicyRow>
-						<PolicyRow
-							icon={<UserCircleCheck size={14} />}
-							mode="Needs a person"
-							title="Sensitive actions"
-							tone="warning"
-						>
-							<Text as="p" className="m-0" role="label" tone="secondary">
-								These actions require a person to approve them:
-							</Text>
-							<Chips items={personOnlyClasses()} />
-						</PolicyRow>
-						<PolicyRow
-							icon={<ShieldCheck size={14} />}
-							mode="Needs you"
-							title="Other changes"
-							tone="warning"
-						>
-							<Text as="p" className="m-0" role="label" tone="secondary">
-								Some other changes need a decision. Access and other checks can
-								also prevent an action from running.
-							</Text>
-						</PolicyRow>
+						{APPROVAL_PRESENTATION.map(
+							({ mode, title, description, tone, Icon }) => (
+								<PolicyRow
+									key={mode}
+									icon={<Icon size={14} />}
+									title={title}
+									mode={mode}
+									tone={tone}
+								>
+									<Text as="p" className="m-0" role="label" tone="secondary">
+										{description}
+									</Text>
+									{mode === "Ask" ? (
+										<Chips items={personOnlyClasses()} />
+									) : null}
+								</PolicyRow>
+							),
+						)}
 					</ul>
 				</CollapsibleDefaultContent>
 			</Collapsible>

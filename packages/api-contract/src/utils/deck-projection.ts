@@ -11,7 +11,11 @@ import type { WorkApprovalInboxRowSchema } from "../schemas/work-approvals";
 import type { WorkInteractionInboxRowSchema } from "../schemas/work-interaction-queries";
 import { cardIsDue } from "./card-schedule";
 import { isCommitmentReminder } from "./commitment-reminder";
-import { deckAsk, informationalCapture } from "./deck-ask";
+import {
+	deckAsk,
+	informationalCapture,
+	isUrgentRuntimeApproval,
+} from "./deck-ask";
 import {
 	applyDeckPriority,
 	rankDeckCard,
@@ -141,7 +145,7 @@ export function projectDeckCards(input: {
 			kind: "approval",
 			label: row.workItem.title,
 			project: row.workItem.projectId ?? "Unfiled",
-			urgency: "now",
+			urgency: row.workItem.priority === "urgent" ? "now" : "later",
 			decision: null,
 			source: `/work?tab=needs-you&type=decisions#card=work-approval:${row.proposal.id}`,
 			requestedAt: row.proposal.requestedAt,
@@ -171,7 +175,8 @@ export function projectDeckCards(input: {
 		);
 		const route =
 			classified.destination === "feed" &&
-			(row.payload.kind === "mcp_machine_tool_call" ||
+			(isUrgentRuntimeApproval(row) ||
+				row.payload.kind === "mcp_machine_tool_call" ||
 				row.actionType === HOME_MACHINE_WRITE_ACTION) &&
 			row.review.decisionMode === "approve_or_reject"
 				? { ...classified, destination: "deck" as const, reason: "person_ask" }
@@ -183,7 +188,7 @@ export function projectDeckCards(input: {
 			kind: "approval",
 			label: row.description,
 			project: "Organization",
-			urgency: "now",
+			urgency: isUrgentRuntimeApproval(row) ? "now" : "later",
 			decision: null,
 			source: `/work?tab=needs-you&type=decisions#card=approval:${row.id}`,
 			requestedAt: row.createdAt,

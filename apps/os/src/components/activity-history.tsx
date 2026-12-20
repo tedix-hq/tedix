@@ -10,6 +10,7 @@ import {
 	filterHistory,
 } from "@/components/activity-history-filters";
 import { PartialFailure } from "@/components/activity-history-partial-failure";
+import { MachineProfileSuggestions } from "@/components/machine-profile-suggestions";
 import { HistoryRow } from "@/components/activity-history-row";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
@@ -97,6 +98,11 @@ export function ActivityHistory({
 		return null;
 	return (
 		<div className="grid min-w-0">
+			{!attentionOnly &&
+			(filter === "all" || filter === "approvals") &&
+			approvals.isSuccess ? (
+				<MachineProfileSuggestions approvals={approvals.data.data} />
+			) : null}
 			{!attentionOnly ? (
 				<Text as="p" className="m-0 px-4 pt-3" role="caption" tone="secondary">
 					{workspaceId === null

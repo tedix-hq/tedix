@@ -18,7 +18,6 @@ import {
 	isDecidableWorkApproval,
 } from "@/lib/work-counts";
 import { workRefreshOptions } from "@/lib/work-refresh";
-import { bySoonestExpiry } from "./approval-inbox-filters";
 import { homeApprovalItem, runtimeApprovalItem } from "./approval-inbox-items";
 import {
 	approvalsForAuthority,
@@ -117,6 +116,7 @@ export function useApprovalInboxQueries({
 	const collect = (
 		pendingRunSet: NonNullable<typeof pendingHome.data>["runSet"] | undefined,
 		runtimeData: readonly ApprovalRequest[],
+		conversationApprovals: readonly (typeof homeApprovals)[number][],
 	) => {
 		const otherHomeApprovals = pendingRunSet
 			? approvalsForAuthority(
@@ -125,7 +125,7 @@ export function useApprovalInboxQueries({
 				).filter(
 					(approval) =>
 						isActionableHomeApproval(approval) &&
-						!homeApprovals.some(
+						!conversationApprovals.some(
 							(current) => current.approvalId === approval.approvalId,
 						),
 				)
@@ -133,7 +133,9 @@ export function useApprovalInboxQueries({
 		// A parked Home write is listed by both sources; show it once, as the
 		// Home card that names the tool and arguments.
 		const homeApprovalIds = new Set(
-			[...homeApprovals, ...otherHomeApprovals].map((a) => a.approvalId),
+			[...conversationApprovals, ...otherHomeApprovals].map(
+				(a) => a.approvalId,
+			),
 		);
 		const runtimeRows = runtimeData.filter(
 			(approval) => canDecide && !homeApprovalIds.has(approval.id),
@@ -141,12 +143,14 @@ export function useApprovalInboxQueries({
 		const runtimeApprovals = runtimeRows.filter(isActionableRuntimeApproval);
 		return {
 			items: [
-				...[...homeApprovals, ...otherHomeApprovals].map(homeApprovalItem),
+				...[...conversationApprovals, ...otherHomeApprovals].map(
+					homeApprovalItem,
+				),
 				...runtimeApprovals.map((approval) =>
 					runtimeApprovalItem(approval, tediNames),
 				),
-			].sort(bySoonestExpiry),
-			home: homeApprovals.length + otherHomeApprovals.length,
+			],
+			home: conversationApprovals.length + otherHomeApprovals.length,
 			runtime: runtimeApprovals.length,
 		};
 	};
@@ -157,12 +161,13 @@ export function useApprovalInboxQueries({
 		focusedRow && !pending.some((approval) => approval.id === focusedRow.id)
 			? [...pending, focusedRow]
 			: pending,
+		homeApprovals,
 	);
 	const { items } = everywhere;
 	const inWorkspace =
 		workspaceId === null
 			? null
-			: collect(scopedHome.data?.runSet, scopedRuntime.data?.data ?? []);
+			: collect(scopedHome.data?.runSet, scopedRuntime.data?.data ?? [], []);
 	const expired =
 		showExpired && canDecide
 			? (clearableExpired.data?.data ?? []).map((approval) =>

@@ -11,7 +11,10 @@ import { isCriticalDeckCard } from "@tedix/api-contract/utils/deck-curator";
 import { deckPriority } from "@tedix/api-contract/utils/deck-priority";
 import { factoryCardDeadline } from "@tedix/api-contract/utils/card-schedule";
 import { routeFactoryCard } from "@tedix/api-contract/utils/card-review";
-import { deckAsk } from "@tedix/api-contract/utils/deck-ask";
+import {
+	deckAsk,
+	isUrgentRuntimeApproval,
+} from "@tedix/api-contract/utils/deck-ask";
 import { DecisionCardPresentationSchema } from "@tedix/api-contract/schemas/decision-card-presentation";
 import { decisionCardFallbackTitle } from "@tedix/api-contract/utils/decision-card-copy";
 import { decisionEnvelope } from "@/lib/decision-deck";
@@ -173,7 +176,7 @@ export function projectDecisionDeck({
 							kind: "approval",
 							label: row.workItem.title,
 							project: row.workItem.projectId ?? "Unfiled",
-							urgency: "now",
+							urgency: row.workItem.priority === "urgent" ? "now" : "later",
 							decision: null,
 							row: undefined,
 							objective: row.objective,
@@ -190,7 +193,7 @@ export function projectDecisionDeck({
 							kind: "approval",
 							label: approval.description,
 							project: "Organization",
-							urgency: "now",
+							urgency: isUrgentRuntimeApproval(approval) ? "now" : "later",
 							decision: null,
 							row: undefined,
 							sourceLabel: "Approval",

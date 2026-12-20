@@ -150,6 +150,7 @@ export function DecisionDeckList({
 			) : waitingMode ? (
 				<DeckWaitingList
 					rows={filtered}
+					groupApprovals={config.routineApprovalPresentation !== "individual"}
 					onOpen={(cardId) => {
 						setMode("decide");
 						setIndex(0);

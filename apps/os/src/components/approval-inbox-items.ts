@@ -1,6 +1,7 @@
 import type { ApprovalRequest } from "@tedix/api-contract/contracts/tedi-approvals";
 import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";
 import { approvalDecision } from "@tedix/api-contract/utils/approval-decision";
+import { isUrgentRuntimeApproval } from "@tedix/api-contract/utils/deck-ask";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { isExternalAgentEnrollment } from "@tedix/api-contract/utils/owner-tool-execution";
 import {
@@ -34,6 +35,7 @@ export type ApprovalListItem = {
 	where: string | null;
 	requestedAt: string | null;
 	expiresAt: string | null;
+	urgent?: boolean;
 	chip: { label: string; tone: ChipTone };
 	/** The exact inputs that matter, as short "Label: value" parts. */
 	details: string[];
@@ -179,6 +181,7 @@ export function runtimeApprovalItem(
 		where: appLabel(payloadText(payload, "appSlug")),
 		requestedAt: approval.createdAt,
 		expiresAt: approval.expiresAt,
+		urgent: isUrgentRuntimeApproval(approval),
 		chip:
 			payload.riskTier === "high"
 				? { label: "High risk", tone: "error" }

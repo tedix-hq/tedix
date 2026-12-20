@@ -19,6 +19,7 @@ import { Link } from "@/components/kumo/link";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { absoluteTime, relativeTime } from "@/lib/time";
+import { expiryLabel } from "./approval-expiry";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 
 /** One waiting request, or several identical ones, with its decision buttons. */
@@ -85,6 +86,7 @@ export function ApprovalRow({
 							/>
 						</CollapsibleTrigger>
 						<div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-kumo-subtle type-tedix-label">
+							{item.urgent ? <Badge variant="warning">Urgent</Badge> : null}
 							{item.chip.label !== "Needs you" ? (
 								<Badge variant={item.chip.tone}>{item.chip.label}</Badge>
 							) : null}
@@ -108,7 +110,7 @@ export function ApprovalRow({
 									dateTime={expiresAt}
 									title={`Expires ${absoluteTime(expiresAt)}`}
 								>
-									expires {relativeTime(expiresAt)}
+									{expiryLabel(expiresAt)}
 								</time>
 							) : null}
 						</div>

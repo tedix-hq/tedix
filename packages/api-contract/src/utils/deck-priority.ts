@@ -17,6 +17,7 @@ export type DeckPriorityInput = {
 	blocks?: number;
 	/** A waiting Work Item has a live Attempt. */
 	blocksRunning?: boolean;
+	urgent?: boolean;
 	/** Answering commits money. */
 	costs?: boolean;
 	riskLevel?: string | null;
@@ -180,7 +181,10 @@ export function deckPriority(
 	const score =
 		factors.reduce((sum, [, value]) => sum + value, 0) + factory + learned;
 	const band: DeckPriorityBand =
-		overdue || (hours !== null && hours <= 48) || input.blocksRunning
+		input.urgent ||
+		overdue ||
+		(hours !== null && hours <= 48) ||
+		input.blocksRunning
 			? "today"
 			: (hours !== null && hours <= 7 * 24) ||
 				  blocks > 0 ||

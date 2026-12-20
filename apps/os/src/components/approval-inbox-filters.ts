@@ -1,6 +1,4 @@
-import { MCP_TOOL_CALL } from "@/lib/mcp-approval-context";
 import type { ApprovalListItem } from "./approval-inbox-items";
-import { machineApprovalData } from "./machine-approval-review";
 
 /** Requests a person can approve or reject outright (no pending decision). */
 export function isOpenDecision(item: ApprovalListItem): boolean {
@@ -36,65 +34,43 @@ export function describeApprovalFilter(
 	return parts.length > 0 ? parts.join(" · ") : null;
 }
 
-/** Rows grouped by the tedi they act for, largest group first. */
+/** Digest membership follows the existing inbox scope and decision authority. */
+export function partitionApprovalDigest(
+	items: readonly ApprovalListItem[],
+	now: number,
+	focusApprovalId?: string,
+) {
+	const urgent: ApprovalListItem[] = [];
+	const routine: ApprovalListItem[] = [];
+	for (const item of items) {
+		if (item.expiresAt && Date.parse(item.expiresAt) <= now) continue;
+		const immediate =
+			item.urgent ||
+			item.resolution ||
+			(item.target.plane === "runtime" &&
+				item.target.approvalId === focusApprovalId);
+		(immediate ? urgent : routine).push(item);
+	}
+	return { urgent, routine };
+}
+
+/** Rows grouped by tedi identity, largest group first. */
 export function groupApprovalItems(
 	items: readonly ApprovalListItem[],
-): { label: string; items: ApprovalListItem[] }[] {
+): { key: string; label: string; items: ApprovalListItem[] }[] {
 	const groups = new Map<string, ApprovalListItem[]>();
 	for (const item of items) {
-		const label = item.tedi?.name ?? "Tedix";
-		groups.set(label, [...(groups.get(label) ?? []), item]);
+		const key = item.tedi ? `tedi:${item.tedi.id}` : "tedix";
+		groups.set(key, [...(groups.get(key) ?? []), item]);
 	}
 	return [...groups.entries()]
-		.map(([label, grouped]) => ({ label, items: grouped }))
+		.map(([key, grouped]) => ({
+			key,
+			label: grouped[0]?.tedi?.name ?? "Tedix",
+			items: grouped,
+		}))
 		.sort(
 			(a, b) =>
 				b.items.length - a.items.length || a.label.localeCompare(b.label),
 		);
-}
-
-/**
- * Collapse recurring display rows. An exact MCP call has its own approval
- * even if its displayed title and details match another call.
- */
-export function collapseIdenticalItems(
-	items: readonly ApprovalListItem[],
-): ApprovalListItem[][] {
-	const rows = new Map<string, ApprovalListItem[]>();
-	for (const item of items) {
-		const raw =
-			item.raw && typeof item.raw === "object" && !Array.isArray(item.raw)
-				? (item.raw as Record<string, unknown>)
-				: null;
-		if (
-			item.actionType === MCP_TOOL_CALL ||
-			machineApprovalData(raw?.payload) ||
-			item.resolution
-		) {
-			rows.set(`single:${item.key}`, [item]);
-			continue;
-		}
-		const key = [
-			item.tedi?.id ?? "",
-			item.kind,
-			item.chip.label,
-			item.where ?? "",
-			item.title,
-			item.details.join("\u0001"),
-		].join("\u0000");
-		rows.set(key, [...(rows.get(key) ?? []), item]);
-	}
-	return [...rows.values()];
-}
-
-/** Soonest expiry first; a request without a window goes last. */
-export function bySoonestExpiry(
-	a: { expiresAt: string | null },
-	b: { expiresAt: string | null },
-): number {
-	const left = a.expiresAt ? Date.parse(a.expiresAt) : Number.POSITIVE_INFINITY;
-	const right = b.expiresAt
-		? Date.parse(b.expiresAt)
-		: Number.POSITIVE_INFINITY;
-	return left - right;
 }

@@ -24,8 +24,6 @@ import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { EntityAvatar } from "@/shared/entity-avatar";
 import { expiryLabel } from "./approval-expiry";
 
-const SOON_MS = 3 * 3_600_000;
-
 export function ApprovalCard({
 	row,
 	busy,
@@ -49,8 +47,6 @@ export function ApprovalCard({
 			: null;
 	const title = sanitizeUntrustedText(item.title);
 	const expiresAt = item.expiresAt;
-	const soon =
-		expiresAt !== null && Date.parse(expiresAt) - Date.now() < SOON_MS;
 	const who = item.tedi ? sanitizeUntrustedText(item.tedi.name) : "an agent";
 	return (
 		<li
@@ -67,14 +63,12 @@ export function ApprovalCard({
 							? "Decision incomplete"
 							: "Waiting for approval"}
 				</Badge>
+				{item.urgent ? <Badge variant="warning">Urgent</Badge> : null}
 				{item.chip.tone === "error" ? (
 					<Badge variant="error">{item.chip.label}</Badge>
 				) : null}
 				{expiresAt ? (
-					<Badge
-						title={`Expires ${absoluteTime(expiresAt)}`}
-						variant={soon ? "warning" : "outline"}
-					>
+					<Badge title={`Expires ${absoluteTime(expiresAt)}`} variant="outline">
 						<time dateTime={expiresAt}>{expiryLabel(expiresAt)}</time>
 					</Badge>
 				) : null}

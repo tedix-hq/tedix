@@ -70,7 +70,14 @@ export function useDecisionDeckCard({
 			: undefined,
 	);
 	const expiresAt =
-		selected?.row?.request.expiresAt ?? selected?.decision?.expiresAt;
+		selected?.row?.request.expiresAt ??
+		selected?.decision?.expiresAt ??
+		(selected && "runtimeApproval" in selected
+			? selected.runtimeApproval?.expiresAt
+			: undefined) ??
+		(selected && "workApproval" in selected
+			? selected.workApproval?.proposal.expiresAt
+			: undefined);
 	const pastDeadline =
 		!!selected?.row && decisionDeadlinePassed(selected.row.request, now);
 	const expired = !!expiresAt && Date.parse(expiresAt) <= now.getTime();
