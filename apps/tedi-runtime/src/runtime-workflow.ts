@@ -1,5 +1,6 @@
 import { deriveIdempotencyKey } from "@tedix/tedi-session/session-turns";
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
+import { workflowDispatchAfterErrorCallback } from "./chat-workflow-callback-helpers";
 import { cronSuppressionReason } from "./cron-budget-control";
 import { summarizeCronTurnTransitions } from "./cron-execution-stamps";
 import { delegatedWorkLeaseTerminalKey } from "./delegated-work-lease-keys";
@@ -85,11 +86,10 @@ export const runtimeWorkflow = {
 				await this.clearFanoutSlot(workflowId);
 				return;
 			}
-			await this.ctx.storage.put<WorkflowDispatchContext>(key, {
-				...dispatchCtx,
-				latestAttemptError: error,
-				errorCallbackCount: (dispatchCtx.errorCallbackCount ?? 0) + 1,
-			});
+			await this.ctx.storage.put<WorkflowDispatchContext>(
+				key,
+				workflowDispatchAfterErrorCallback(dispatchCtx, error),
+			);
 			// The callback is attempt-scoped: after a transient loss the native
 			// instance (or the re-drive below) still reruns this turn, so claim the
 			// run before the platform orphan sweep fails it in the silent gap.

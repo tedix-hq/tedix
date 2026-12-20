@@ -33,28 +33,7 @@ import { facetWorkflowComputer } from "./facet-workflow-computer";
 import { facetWorkflowDispatch } from "./facet-workflow-dispatch";
 import { facetWorkflowLease } from "./facet-workflow-lease";
 import { facetWorkflowTurns } from "./facet-workflow-turns";
-
-/**
- * Minimal event frame helper. Used only
- * by the `ChatTurnWorkflow` callback path (`runFacetWorkflowTurn`,
- * `commitAssistantTurn`,
- * `onWorkflowError`) which still broadcasts streaming deltas + errors to any
- * connected WS clients. Native ACP turns emit the Agents UI stream separately.
- */
-export function workflowEvent(
-	name: string,
-	payload: unknown,
-	seq?: number,
-): { type: "event"; event: string; payload: unknown; seq?: number } {
-	const frame: {
-		type: "event";
-		event: string;
-		payload: unknown;
-		seq?: number;
-	} = { type: "event", event: name, payload };
-	if (seq !== undefined) frame.seq = seq;
-	return frame;
-}
+import { workflowEvent } from "./chat-workflow-callback-helpers";
 
 export interface RuntimeFacetTurnsHost {
 	env: AgentTediDO["env"];
