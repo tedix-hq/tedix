@@ -12,29 +12,16 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import type { TediAppAssignmentRole } from "@tedix/api-contract/schemas/tedi-app-assignments";
-import { Plus, Trash } from "@phosphor-icons/react";
+import { Plus } from "@phosphor-icons/react";
 import { useState } from "react";
 import * as z from "zod";
 import { FormSelect } from "@/components/forms/form-select";
 import { toast } from "@/components/kumo/toast";
-import {
-	AlertDialog,
-	AlertDialogAction,
-	AlertDialogCancel,
-	AlertDialogContent,
-	AlertDialogDescription,
-	AlertDialogFooter,
-	AlertDialogHeader,
-	AlertDialogTitle,
-	AlertDialogTrigger,
-} from "@/components/kumo/alert-dialog";
 import { LoadError } from "@/components/kumo/alert";
-import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Empty, EmptyDescription } from "@/components/kumo/empty";
 import { AppTabHeader } from "@/components/app-detail-tab-shared";
 import { PageSection } from "@/components/kumo/page";
-import { CopyableId } from "@/components/kumo/page-shell";
 import {
 	Dialog,
 	DialogContent,
@@ -46,18 +33,11 @@ import {
 } from "@/components/kumo/dialog";
 import { FormField } from "@/components/kumo/forms/form-field";
 import { useZodForm } from "@/components/kumo/forms/use-zod-form";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@/components/kumo/select";
+import { SelectItem } from "@/components/kumo/select";
 import { Skeleton } from "@/components/kumo/skeleton";
 import {
 	Table,
 	TableBody,
-	TableCell,
 	TableHead,
 	TableHeader,
 	TableRow,
@@ -71,25 +51,22 @@ import {
 } from "@/lib/query-options/tedis";
 import { tediAppAssignmentsByAppQueryOptions } from "@/lib/query-options/apps";
 import { useOsFormattingPreferences } from "@/lib/format";
-import { absoluteDate } from "@/lib/time";
 
-function parseAssignmentRole(value: string | null): TediAppAssignmentRole {
-	return value === "observer" ? "observer" : "operator";
-}
+import {
+	AppTediAssignmentRow,
+	ROLE_LABELS,
+} from "@/components/app-tedi-assignment-row";
+import { useAppTediAssignmentRowMutations } from "@/components/app-tedi-assignment-row-mutations";
 
 const assignmentSchema = z.object({
 	tediId: z.uuid("Select a tedi."),
 	role: z.enum(["operator", "observer"]),
 });
 
-const ROLE_LABELS = { operator: "Operator", observer: "Observer" };
-
 export function AppTediAssignments({ appId }: { appId: string }) {
 	useOsFormattingPreferences();
 	const queryClient = useQueryClient();
 	const [assignDialogOpen, setAssignDialogOpen] = useState(false);
-
-	const listKey = tediAppAssignmentsByAppQueryOptions(appId).queryKey;
 
 	const {
 		data: assignmentsData,
@@ -140,57 +117,8 @@ export function AppTediAssignments({ appId }: { appId: string }) {
 		onSubmit: ({ value }) => createAssignment.mutate({ appId, ...value }),
 	});
 
-	const deleteAssignment = useMutation({
-		mutationFn: (input: { assignmentId: string }) =>
-			osApi.tediAppAssignments.delete(input),
-		onMutate: async (vars) => {
-			await queryClient.cancelQueries({
-				queryKey: osQueryKeys.appTediAssignments(),
-			});
-			const previous = queryClient.getQueryData(listKey);
-			queryClient.setQueryData(listKey, (old) =>
-				old
-					? {
-							...old,
-							data: old.data.filter((row) => row.id !== vars.assignmentId),
-						}
-					: old,
-			);
-			return { previous };
-		},
-		onError: (_error, _vars, context) => {
-			if (context?.previous) {
-				queryClient.setQueryData(listKey, context.previous);
-			}
-			toast.error("Failed to unassign tedi");
-		},
-		onSettled: () => {
-			queryClient.invalidateQueries({
-				queryKey: osQueryKeys.appTediAssignments(),
-			});
-		},
-		onSuccess: () => {
-			toast.success("Tedi unassigned from app");
-		},
-	});
-
-	const updateRole = useMutation({
-		mutationFn: (input: {
-			assignmentId: string;
-			role: TediAppAssignmentRole;
-		}) => osApi.tediAppAssignments.updateRole(input),
-		onSuccess: () => {
-			queryClient.invalidateQueries({
-				queryKey: osQueryKeys.appTediAssignments(),
-			});
-			toast.success("Assignment role updated");
-		},
-		onError: (error) => {
-			toast.error(
-				errorMessage(error, "The assignment role could not be updated."),
-			);
-		},
-	});
+	const { deleteAssignment, updateRole } =
+		useAppTediAssignmentRowMutations(appId);
 
 	const assignments = assignmentsData?.data ?? [];
 	const allTedis = tedisData?.data ?? [];
@@ -360,105 +288,18 @@ export function AppTediAssignments({ appId }: { appId: string }) {
 								</TableRow>
 							</TableHeader>
 							<TableBody>
-								{assignments.map((assignment) => {
-									const tediName = tediNameMap.get(assignment.tediId);
-									return (
-										<TableRow key={assignment.id}>
-											<TableCell className="font-medium">
-												{tediName || (
-													<div className="grid justify-items-start">
-														<span>Tedi name not listed</span>
-														<CopyableId
-															value={assignment.tediId}
-															label="tedi ID"
-														/>
-													</div>
-												)}
-											</TableCell>
-											<TableCell>
-												<Select
-													value={assignment.role}
-													items={ROLE_LABELS}
-													onValueChange={(role) =>
-														updateRole.mutate({
-															assignmentId: assignment.id,
-															role: parseAssignmentRole(role),
-														})
-													}
-													disabled={
-														assignmentsUnavailable || updateRole.isPending
-													}
-												>
-													<SelectTrigger
-														aria-label={`Role for ${tediName}`}
-														className="w-28"
-														size="sm"
-													>
-														<SelectValue />
-													</SelectTrigger>
-													<SelectContent>
-														<SelectItem value="operator">
-															<Badge variant="primary">Operator</Badge>
-														</SelectItem>
-														<SelectItem value="observer">
-															<Badge variant="secondary">Observer</Badge>
-														</SelectItem>
-													</SelectContent>
-												</Select>
-											</TableCell>
-											<TableCell className="text-kumo-subtle">
-												{absoluteDate(assignment.createdAt)}
-											</TableCell>
-											<TableCell className="text-right">
-												<AlertDialog>
-													<AlertDialogTrigger
-														render={
-															<Button
-																variant="ghost"
-																size="icon-sm"
-																aria-label={`Unassign ${tediName}`}
-																disabled={
-																	assignmentsUnavailable ||
-																	deleteAssignment.isPending
-																}
-																icon={
-																	<Trash
-																		size={16}
-																		className="text-kumo-danger"
-																	/>
-																}
-															/>
-														}
-													/>
-													<AlertDialogContent>
-														<AlertDialogHeader>
-															<AlertDialogTitle>
-																Unassign this tedi?
-															</AlertDialogTitle>
-															<AlertDialogDescription>
-																{tediName} will lose access to this app.
-															</AlertDialogDescription>
-														</AlertDialogHeader>
-														<AlertDialogFooter>
-															<AlertDialogCancel>Cancel</AlertDialogCancel>
-															<AlertDialogAction
-																variant="destructive"
-																disabled={deleteAssignment.isPending}
-																onClick={() =>
-																	deleteAssignment.mutate({
-																		assignmentId: assignment.id,
-																	})
-																}
-															>
-																Unassign tedi
-															</AlertDialogAction>
-														</AlertDialogFooter>
-													</AlertDialogContent>
-												</AlertDialog>
-											</TableCell>
-										</TableRow>
-									);
-								})}
+								{assignments.map((assignment) => (
+									<AppTediAssignmentRow
+										key={assignment.id}
+										assignment={assignment}
+										tediName={tediNameMap.get(assignment.tediId)}
+										assignmentsUnavailable={assignmentsUnavailable}
+										updatingRole={updateRole.isPending}
+										deletingAssignment={deleteAssignment.isPending}
+										onUpdateRole={updateRole.mutate}
+										onDeleteAssignment={deleteAssignment.mutate}
+									/>
+								))}
 							</TableBody>
 						</Table>
 					</div>

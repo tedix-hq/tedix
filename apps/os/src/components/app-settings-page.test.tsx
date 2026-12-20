@@ -14,6 +14,9 @@ const api = vi.hoisted(() => ({
 	delete: vi.fn(),
 	mcpStatus: vi.fn(),
 	mcpSync: vi.fn(),
+	listTedis: vi.fn(),
+	listAssignments: vi.fn(),
+	deleteAssignment: vi.fn(),
 }));
 vi.mock("@/lib/api", () => ({
 	osApi: {
@@ -26,6 +29,11 @@ vi.mock("@/lib/api", () => ({
 		},
 		appSecrets: { list: api.secrets, delete: api.secretDelete },
 		mcpServer: { getStatus: api.mcpStatus, syncScopes: api.mcpSync },
+		tedis: { list: api.listTedis },
+		tediAppAssignments: {
+			listByApp: api.listAssignments,
+			delete: api.deleteAssignment,
+		},
 	},
 }));
 vi.mock("@tanstack/react-router", async (original) => {
@@ -50,9 +58,6 @@ vi.mock("@/components/app-image-upload", () => ({
 }));
 vi.mock("@/components/app-adapter-secret-usage", () => ({
 	SecretAdapterUsage: () => null,
-}));
-vi.mock("@/components/app-tedi-assignments", () => ({
-	AppTediAssignments: () => null,
 }));
 vi.mock("@/components/app-effective-config", () => ({
 	AppEffectiveConfig: () => null,
@@ -144,6 +149,8 @@ beforeEach(() => {
 	api.get.mockResolvedValue(detail);
 	api.listConfigVersions.mockResolvedValue([]);
 	api.secrets.mockResolvedValue({ data: [] });
+	api.listTedis.mockResolvedValue({ data: [] });
+	api.listAssignments.mockResolvedValue({ data: [] });
 	api.canManageSecrets.mockReturnValue(false);
 	api.update.mockResolvedValue({ success: true });
 	api.mcpStatus.mockResolvedValue({
@@ -272,4 +279,45 @@ it("publishes a config version without discarding unsaved detail edits", async (
 	);
 	expect(input("Name")?.value).toBe("Updated app");
 	expect(api.update).not.toHaveBeenCalled();
+});
+
+it("restores the assignment and keeps other unassign actions disabled while deletion is pending", async () => {
+	const tedis = [
+		{ id: "tedi-1", name: "Scout" },
+		{ id: "tedi-2", name: "Guide" },
+	];
+	api.listTedis.mockResolvedValue({ data: tedis });
+	api.listAssignments.mockResolvedValue({
+		data: tedis.map(({ id }) => ({
+			id: `assignment-${id}`,
+			tediId: id,
+			role: "operator",
+			createdAt: "2026-10-21T10:00:00.000Z",
+		})),
+	});
+	const deletion = Promise.withResolvers<void>();
+	api.deleteAssignment.mockReturnValue(deletion.promise);
+
+	await renderSettings();
+	await clickButton("Unassign Scout");
+	await clickButton("Unassign tedi", '[role="alertdialog"] button');
+	expect(api.deleteAssignment).toHaveBeenCalledExactlyOnceWith({
+		assignmentId: "assignment-tedi-1",
+	});
+	await settles(() => {
+		expect(host.querySelector('[aria-label="Unassign Scout"]')).toBeNull();
+		const guide = host.querySelector<HTMLButtonElement>(
+			'[aria-label="Unassign Guide"]',
+		);
+		expect(guide?.disabled).toBe(true);
+	});
+
+	await act(async () => deletion.reject(new Error("Unassign refused")));
+	await settles(() => {
+		expect(toast.error).toHaveBeenCalledWith("Failed to unassign tedi");
+		const scout = host.querySelector<HTMLButtonElement>(
+			'[aria-label="Unassign Scout"]',
+		);
+		expect(scout?.disabled).toBe(false);
+	});
 });
