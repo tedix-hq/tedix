@@ -1,7 +1,8 @@
 /**
  * The organization wallet Durable Object's own SQLite, driven through
  * `drizzle-orm/durable-sqlite`. Queries live in
- * `queries/durable-sqlite/billing-wallet.ts`; they are synchronous, so a
+ * `queries/durable-sqlite/billing-wallet.ts` and
+ * `queries/durable-sqlite/billing-wallet-holds.ts`; they are synchronous, so a
  * charge's checks and writes cannot interleave with another request.
  */
 import { sql } from "drizzle-orm";

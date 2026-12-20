@@ -786,6 +786,7 @@
 		"./queries/durable-sqlite/workspace-memory": "./src/queries/durable-sqlite/workspace-memory.ts",
 		"./queries/durable-sqlite/tenant-store": "./src/queries/durable-sqlite/tenant-store.ts",
 		"./queries/durable-sqlite/billing-wallet": "./src/queries/durable-sqlite/billing-wallet.ts",
+		"./queries/durable-sqlite/billing-wallet-holds": "./src/queries/durable-sqlite/billing-wallet-holds.ts",
 		"./queries/durable-sqlite/session-intent": "./src/queries/durable-sqlite/session-intent.ts",
 		"./queries/durable-sqlite/session-rotation": "./src/queries/durable-sqlite/session-rotation.ts",
 		"./queries/durable-sqlite/poppy-conversations": "./src/queries/durable-sqlite/poppy-conversations.ts",

@@ -25,23 +25,25 @@ import {
 	claimWalletFlush,
 	countWalletEventAgainst,
 	deleteUnflushedCodeRun,
-	deleteUnsettledHold,
 	findUnflushedCodeRunFx,
-	findWalletEventByIdempotencyKey,
 	findWalletEventCredits,
-	findWalletHold,
 	insertWalletEvent,
 	listUndeliveredWalletBudgetAlerts,
 	markWalletBudgetAlertDelivered,
-	moveWalletHold,
 	pruneWalletStore,
 	recordWalletFlush,
 	settleWalletCodeRun,
-	settleWalletHold,
 	uncountWalletEvent,
 	walletAlarmMarks,
 	walletBudgetSpent,
 } from "@tedix/db/queries/durable-sqlite/billing-wallet";
+import {
+	deleteUnsettledHold,
+	findWalletEventByIdempotencyKey,
+	findWalletHold,
+	moveWalletHold,
+	settleWalletHold,
+} from "@tedix/db/queries/durable-sqlite/billing-wallet-holds";
 import type { CreditBudget } from "@tedix/db/queries/work-items/budgets";
 import {
 	type WalletStoreDb,
