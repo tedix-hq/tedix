@@ -21,7 +21,6 @@ import {
 	knockOnText,
 	parseInviteEmails,
 	personLabel,
-	restrictedAccessLabel,
 	workspaceShareUrl,
 } from "@/components/workspace-share-text";
 import { useCopyText } from "@/hooks/use-copy-text";
@@ -34,8 +33,12 @@ import {
 	workspaceCollaboratorsQueryOptions,
 	workspacePresenceQueryOptions,
 } from "@/lib/query-options/workspaces";
-
-const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+import {
+	collectInviteAddresses,
+	getFailedInviteInputs,
+	resolveInviteTarget,
+	resolveWorkspaceAccess,
+} from "./workspace-access-state";
 
 export function useWorkspaceAccess(props: WorkspaceAccessProps) {
 	const { workspaceId } = props;
@@ -77,25 +80,14 @@ export function useWorkspaceAccess(props: WorkspaceAccessProps) {
 			onEnabledChange: () => setFreshUrl(null),
 		});
 
-	// Chosen people first, then whatever was typed or pasted, each address once.
-	const inviteEmails = parseInviteEmails(
-		[
-			...picked.map((person) =>
-				person.principalKind === "tedi" ? person.userId : person.email,
-			),
-			email,
-		].join(" "),
-	);
+	const inviteEmails = collectInviteAddresses(picked, email);
 	// One call per address, so one unknown address never blocks the others.
 	const invite = useMutation({
 		mutationFn: async (emails: string[]): Promise<InviteResult> => {
 			const result: InviteResult = { added: [], failed: [] };
 			for (const address of emails) {
-				const tedi = picked.find(
-					(person) =>
-						person.principalKind === "tedi" && person.userId === address,
-				);
-				if (!tedi && !EMAIL_SHAPE.test(address)) {
+				const target = resolveInviteTarget(picked, address);
+				if (!target) {
 					result.failed.push({
 						email: address,
 						message: `${address} doesn't look like an email address.`,
@@ -105,18 +97,14 @@ export function useWorkspaceAccess(props: WorkspaceAccessProps) {
 				try {
 					const { collaborator } = await osApi.osCollaborators.add({
 						workspaceId,
-						...(tedi ? { tediId: tedi.userId } : { email: address }),
+						...target.recipient,
 						role: inviteRole,
 					});
 					result.added.push(collaborator);
 				} catch (error) {
 					result.failed.push({
 						email: address,
-						// A tedi is chosen by name; its id means nothing to a person.
-						message: inviteFailureText(
-							tedi ? personLabel(tedi) : address,
-							error,
-						),
+						message: inviteFailureText(target.label, error),
 					});
 				}
 			}
@@ -125,34 +113,9 @@ export function useWorkspaceAccess(props: WorkspaceAccessProps) {
 		onMutate: clearAccessNotice,
 		onSuccess: (result) => {
 			setInvited(result);
-			// What failed stays to be corrected: a chosen person as their chip, a
-			// typed address in the field.
-			const failed = new Set(
-				result.failed.map((failure) => failure.email.toLowerCase()),
-			);
-			const keptChips = picked.filter((person) =>
-				failed.has(
-					(person.principalKind === "tedi"
-						? person.userId
-						: person.email
-					).toLowerCase(),
-				),
-			);
-			const chipEmails = new Set(
-				keptChips.map((person) =>
-					(person.principalKind === "tedi"
-						? person.userId
-						: person.email
-					).toLowerCase(),
-				),
-			);
+			const { keptChips, email } = getFailedInviteInputs(picked, result.failed);
 			setPicked(keptChips);
-			setEmail(
-				result.failed
-					.map((failure) => failure.email)
-					.filter((address) => !chipEmails.has(address.toLowerCase()))
-					.join(", "),
-			);
+			setEmail(email);
 			if (result.added.length > 0) {
 				highlight(result.added.map((person) => person.userId));
 				void refresh();
@@ -325,29 +288,26 @@ export function useWorkspaceAccess(props: WorkspaceAccessProps) {
 			...(data?.collaborators ?? []).map((person) => person.userId),
 		]),
 	);
-	const canGrantBuild = data?.role === "build";
-	const canManage = data?.role === "build";
-	const links = data?.links ?? [];
-	const newestLink = links[0] ?? null;
-	const isPrivate = props.visibility === "private";
 	// Only an organization workspace names the organization.
 	const organization =
 		useQuery({
 			...operationalContextQueryOptions(),
 			enabled: props.visibility === "org",
 		}).data?.organization.name ?? "your organization";
-	const access: AccessChoice =
-		activePublic.length > 0
-			? "public"
-			: newestLink
-				? `link:${newestLink.role}`
-				: "restricted";
-	const accessLabel: Record<AccessChoice, string> = {
-		restricted: restrictedAccessLabel(props.visibility, organization),
-		"link:use": "Anyone with the link can use",
-		"link:build": "Anyone with the link can build",
-		public: "Anyone with the link can view, no sign-in",
-	};
+	const {
+		access,
+		accessLabel,
+		canManage,
+		isPrivate,
+		links,
+		newestLink,
+		roleOptions,
+	} = resolveWorkspaceAccess(
+		data,
+		activePublic.length > 0,
+		props.visibility,
+		organization,
+	);
 	const busy =
 		invite.isPending ||
 		createLink.isPending ||
@@ -380,9 +340,6 @@ export function useWorkspaceAccess(props: WorkspaceAccessProps) {
 			label: "",
 		});
 	};
-	const roleOptions: OsCollaboratorRole[] = canGrantBuild
-		? ["use", "build"]
-		: ["use"];
 
 	return {
 		sharing,
