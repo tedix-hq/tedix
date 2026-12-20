@@ -5,7 +5,7 @@ import {
 import type { WorkspaceMachineResult } from "@tedix/api-contract/schemas/workspace-machine";
 import {
 	commandOutcome,
-	type CommandFileRead,
+	type CommandFollowup,
 	type CommandOutcome,
 	type CommandSummary,
 } from "./workspace-command-summary";
@@ -27,7 +27,8 @@ export type CommandSubscription = {
 	callId: string;
 	due: number;
 	expires: number;
-	readAfter?: CommandFileRead;
+	/** Stored under the original fixed-read key for existing subscriptions. */
+	readAfter?: CommandFollowup;
 };
 
 type CommandSource = { turnId: string; conversationId: string };
@@ -87,7 +88,7 @@ export function createCommandSubscription(
 	callId: string,
 	due: number,
 	now: number,
-	readAfter?: CommandFileRead,
+	readAfter?: CommandFollowup,
 ): CommandSubscription {
 	return {
 		conversationId: turn.conversationId,

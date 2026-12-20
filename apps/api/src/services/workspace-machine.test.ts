@@ -68,7 +68,7 @@ function setup() {
 	return { sqlite, env: { DB: createD1Facade(sqlite) } as CloudflareEnv };
 }
 
-it("queues a read on a machine under the tedi the person addressed, and reads it back", async () => {
+it("queues a scoped follow-up read as the original tedi and refuses it once shared", async () => {
 	const { sqlite, env } = setup();
 	const acting = {
 		organizationId: "org-1",
@@ -80,6 +80,7 @@ it("queues a read on a machine under the tedi the person addressed, and reads it
 	const queued = await useWorkspaceMachine(env, {
 		...acting,
 		op: "call",
+		privateRead: true,
 		call: {
 			machine: "studio",
 			tool: "read_file",
@@ -99,11 +100,41 @@ it("queues a read on a machine under the tedi the person addressed, and reads it
 		await useWorkspaceMachine(env, {
 			...acting,
 			op: "read",
+			privateRead: true,
 			callId: queued.callId,
 		}),
 	).toMatchObject({
 		status: "call",
 		call: { machine: "Studio", tool: "read_file", status: "pending" },
+	});
+	sqlite.exec(
+		"UPDATE os_workspaces SET visibility = 'org', machine_access = 1 WHERE id = 'ws-private'",
+	);
+	expect(
+		await useWorkspaceMachine(env, {
+			...acting,
+			op: "read",
+			privateRead: true,
+			callId: queued.callId,
+		}),
+	).toMatchObject({
+		status: "refused",
+		message: expect.stringContaining("private workspace"),
+	});
+	expect(
+		await useWorkspaceMachine(env, {
+			...acting,
+			op: "call",
+			privateRead: true,
+			call: {
+				machine: "Studio",
+				tool: "read_file",
+				input: { path: "README.md" },
+			},
+		}),
+	).toMatchObject({
+		status: "refused",
+		message: expect.stringContaining("private workspace"),
 	});
 	// A person without build access to the workspace is refused before any machine rule.
 	expect(
@@ -171,10 +202,15 @@ it("projects a background command event only for its exact Workspace chat origin
 	const queued = await useWorkspaceMachine(env, {
 		...origin,
 		op: "call",
+		discovery: true,
 		call: {
 			machine: "Studio",
 			tool: "run_command",
-			input: { command: "example-cli --help", background: true },
+			input: {
+				command: "example-cli --help",
+				background: true,
+				folder: "docs",
+			},
 			replyConversationId: "home:must-not-wake",
 		},
 	});
@@ -184,11 +220,14 @@ it("projects a background command event only for its exact Workspace chat origin
 		.prepare("SELECT input FROM machine_tool_calls WHERE id = ?")
 		.get(callId) as { input: string };
 	expect(readStoredMachineToolInput(row.input)).toMatchObject({
-		input: { command: "example-cli --help", background: true },
+		input: { command: "example-cli --help", background: true, folder: "docs" },
 		workspaceCommandOrigin: expect.any(String),
 	});
 	expect(readStoredMachineToolInput(row.input)).not.toHaveProperty(
 		"replyConversationId",
+	);
+	expect(readStoredMachineToolInput(row.input)).not.toHaveProperty(
+		"commandSession",
 	);
 	expect(readStoredMachineToolInput(row.input).input).not.toHaveProperty(
 		"workspaceCommandOrigin",

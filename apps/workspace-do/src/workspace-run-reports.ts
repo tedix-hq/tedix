@@ -29,7 +29,8 @@ import {
 	commandResultPath,
 	commandSummaryKey,
 	commandSummaryPrompt,
-	type CommandFileRead,
+	investigationEvidence,
+	type CommandFollowup,
 	type CommandSummary,
 } from "./workspace-command-summary";
 
@@ -114,7 +115,7 @@ export function createWorkspaceRunReports(host: Host) {
 		turn: { turnId: string; conversationId: string },
 		callId: string,
 		summaryLabel?: string,
-		readAfter?: CommandFileRead,
+		followup?: CommandFollowup,
 	) {
 		const key = commandSubscriptionKey(callId);
 		const due = Date.now() + COMMAND_POLL_MS;
@@ -136,7 +137,7 @@ export function createWorkspaceRunReports(host: Host) {
 					callId,
 					due,
 					Date.now(),
-					summary ? undefined : readAfter,
+					summary ? undefined : followup,
 				),
 			);
 		await host.scheduleAlarm(due);
@@ -303,17 +304,26 @@ export function createWorkspaceRunReports(host: Host) {
 		for (const key of listKvKeys(storage, COMMAND_SUBSCRIPTION_PREFIX)) {
 			const subscription = storage.get<CommandSubscription>(key);
 			if (!subscription) continue;
-			const { callId, conversationId, sourceTurnId, due, expires, readAfter } =
-				subscription;
-			const followupId = `command-file-reply:${sourceTurnId}`;
+			const {
+				callId,
+				conversationId,
+				sourceTurnId,
+				due,
+				expires,
+				readAfter: followup,
+			} = subscription;
+			const investigation =
+				followup && "investigate" in followup ? followup : undefined;
+			const readAfter =
+				followup && "pathPattern" in followup ? followup : undefined;
+			const followupId = `${investigation ? "command-investigation" : "command-file"}-reply:${sourceTurnId}`;
 			const now = Date.now();
 			const source = host.turn(sourceTurnId);
 			if (
-				now >= expires ||
 				source?.actor_kind !== "user" ||
 				source.status === "cancelled" ||
 				source.conversation_id !== conversationId ||
-				(readAfter && host.turn(followupId)) ||
+				(followup && (host.turn(followupId) || host.store.get(followupId))) ||
 				!host.hasConversation(scope, conversationId)
 			) {
 				storage.delete(key);
@@ -323,15 +333,38 @@ export function createWorkspaceRunReports(host: Host) {
 				storage.put(key, { ...subscription, due: at });
 				next = Math.min(next, at);
 			};
+			const stopInvestigation = (reason: string) => {
+				if (!host.hasConversation(scope, conversationId)) {
+					storage.delete(key);
+					return;
+				}
+				host.assertConversationWritable(conversationId);
+				postNotice(
+					scope,
+					conversationId,
+					{
+						type: "agent_run.ended",
+						turnId: followupId,
+						text: `${reason} The follow-up file read did not run.`,
+					},
+					key,
+				);
+			};
 			if (due > now) {
 				next = Math.min(next, due);
 				continue;
 			}
-			if (source.status === "running") {
+			if (source.status === "running" && now < expires) {
 				reschedule(now + COMMAND_POLL_MS);
 				continue;
 			}
 			try {
+				if (now >= expires) {
+					if (investigation)
+						stopInvestigation("The background discovery timed out.");
+					else storage.delete(key);
+					continue;
+				}
 				const result = await readScopedCommand(scope, source, callId);
 				if (
 					result.status === "refused" &&
@@ -341,7 +374,11 @@ export function createWorkspaceRunReports(host: Host) {
 					continue;
 				}
 				if (result.status !== "commandEvent") {
-					if (readAfter && host.hasConversation(scope, conversationId)) {
+					if (investigation) {
+						stopInvestigation(
+							"The background discovery result could not be accessed.",
+						);
+					} else if (readAfter && host.hasConversation(scope, conversationId)) {
 						host.assertConversationWritable(conversationId);
 						postNotice(
 							scope,
@@ -375,9 +412,61 @@ export function createWorkspaceRunReports(host: Host) {
 					continue;
 				}
 				host.assertConversationWritable(conversationId);
-				const [request] = readAfter
+				const [request] = followup
 					? host.events.ofTurn(sourceTurnId, "turn.started")
 					: [];
+				if (investigation) {
+					if (
+						source.status !== "finished" ||
+						request?.type !== "turn.started" ||
+						request.fromAppId ||
+						request.commandReport ||
+						request.runReport
+					) {
+						stopInvestigation(
+							"The original investigation request is unavailable.",
+						);
+						continue;
+					}
+					const evidence = investigationEvidence(call);
+					if ("stop" in evidence) {
+						stopInvestigation(evidence.stop);
+						continue;
+					}
+					if (!(await host.onlyOpenableBy(scope, source.actor_id))) {
+						stopInvestigation(
+							"A follow-up computer read requires approval in this workspace.",
+						);
+						continue;
+					}
+					if (host.runningTurnIn(conversationId)) {
+						reschedule(now + COMMAND_POLL_MS);
+						continue;
+					}
+					const { folder, workspace } = investigation;
+					await host.sendTurn(
+						scope,
+						{
+							turnId: followupId,
+							conversationId,
+							actorId: source.actor_id,
+							actorKind: "user",
+							tediId: source.tedi_id ?? undefined,
+							modelId: request.requestedModelId,
+							text: `Original request: ${wrapUntrustedInput(request.text, "original_request")}`,
+							commandReport: true,
+							commandInvestigation: {
+								machine: call.machine,
+								paths: evidence.paths,
+								folder,
+								workspace,
+							},
+						},
+						"Background investigation",
+					);
+					storage.delete(key);
+					continue;
+				}
 				const path =
 					readAfter &&
 					source.status === "finished" &&
@@ -438,7 +527,8 @@ export function createWorkspaceRunReports(host: Host) {
 					error,
 					...host.diagnostics(),
 				});
-				reschedule(now + COMMAND_RETRY_MS);
+				if (now >= expires) storage.delete(key);
+				else reschedule(now + COMMAND_RETRY_MS);
 			}
 		}
 		return next;
@@ -465,6 +555,7 @@ export function createWorkspaceRunReports(host: Host) {
 				api: host.machineService(),
 				signal,
 				waitForFile: true,
+				...(input.commandInvestigation ? { privateRead: true } : {}),
 			}).call({
 				machine,
 				tool: "read_file",
@@ -476,6 +567,13 @@ export function createWorkspaceRunReports(host: Host) {
 			});
 			if (!(await host.onlyOpenableBy(scope, input.actorId)))
 				return "The file result is unavailable because the workspace's access changed.";
+			if (input.commandInvestigation && result.status !== "done")
+				return [
+					`File read did not return contents (status: ${result.status}).`,
+					"error" in result ? result.error : undefined,
+				]
+					.filter(Boolean)
+					.join("\n");
 			return [
 				`Path: ${wrapUntrustedInput(path, "file_path")}`,
 				`File read status: ${result.status}`,
@@ -495,6 +593,26 @@ export function createWorkspaceRunReports(host: Host) {
 				},
 			);
 			return "File read failed or was refused by the computer. No file contents were returned.";
+		}
+	}
+
+	async function canInvestigate(
+		scope: WorkspaceScope,
+		conversationId: string,
+		input: TurnRequest,
+	) {
+		try {
+			return (
+				(await host.canReportCommand(
+					scope,
+					input.actorId,
+					input.tediId ?? null,
+				)) &&
+				(await host.onlyOpenableBy(scope, input.actorId)) &&
+				host.hasConversation(scope, conversationId)
+			);
+		} catch {
+			return false;
 		}
 	}
 
@@ -702,6 +820,7 @@ export function createWorkspaceRunReports(host: Host) {
 		subscribeCommand,
 		flushCommandReports,
 		readCommandFile,
+		canInvestigate,
 		reportsRun,
 		runReportRetries,
 		queueRunReportRetry,

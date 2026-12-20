@@ -2,6 +2,7 @@ import type { WorkspaceChatAttachmentInput } from "@tedix/api-contract/schemas/w
 import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
 import type { StartWorkspaceRun } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { WorkspaceModelEnv } from "./model-support";
+import type { CommandLocation } from "./workspace-command-summary";
 
 /** Bindings this worker runs with; `worker-configuration.d.ts` is the generated truth. */
 export type WorkspaceEnv = Cloudflare.Env &
@@ -73,6 +74,8 @@ export interface TurnRequest {
 		folder?: string;
 		workspace?: string;
 	};
+	/** Internal candidates from a successful, scoped background discovery. */
+	commandInvestigation?: CommandLocation & { machine: string; paths: string[] };
 }
 
 /** A run started from a conversation, as its card names it. */

@@ -6,11 +6,48 @@ export const COMMAND_SUMMARY_PREFIX = "command-summary:";
 
 export type CommandOutcome = { status: string; output?: string };
 
-export type CommandFileRead = {
-	pathPattern: string;
+export type CommandLocation = {
 	folder?: string;
 	workspace?: string;
 };
+
+export type CommandFileRead = CommandLocation & { pathPattern: string };
+export type CommandFollowup =
+	| CommandFileRead
+	| (CommandLocation & { investigate: true });
+
+export function investigationEvidence(
+	call: MachineToolCall,
+): { stop: string } | { paths: string[] } {
+	if (call.status !== "done" || call.error)
+		return { stop: "The background discovery failed or expired." };
+	if ((call.result?.length ?? 0) > 6_000)
+		return {
+			stop: "The discovery returned too much file evidence to choose safely.",
+		};
+	const lines = (call.result ?? "").split(/\r?\n/);
+	if (lines.at(-1) === "") lines.pop();
+	if (lines.shift() !== "Exit code 0")
+		return { stop: "The background discovery did not exit successfully." };
+	// The runner may prefix stdout with its checkout isolation receipt.
+	if (lines[0]?.startsWith("Isolated checkout: /")) lines.shift();
+	if (lines.length === 0 || (lines.length === 1 && lines[0] === "(no output)"))
+		return { stop: "The discovery returned no candidate files." };
+	if (
+		lines.length > 12 ||
+		lines.some(
+			(path) =>
+				path.length > 1_000 ||
+				!path
+					.split("/")
+					.every((part) => /^[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(part)),
+		)
+	)
+		return {
+			stop: "The discovery returned unsafe or unexpected file evidence.",
+		};
+	return { paths: [...new Set(lines)] };
+}
 
 export function commandResultPath(
 	call: MachineToolCall,
@@ -67,14 +104,22 @@ export function approvalSummaryLabel(args: string): string | undefined {
 		return commandSummaryLabel(call.summaryLabel);
 }
 
-export function summaryOwnsApproval(
+export function commandFollowupOwnsApproval(
 	store: WorkspaceStorage,
 	approval: { turn_id: string; binding: string; args: string },
 ) {
+	if (approval.binding !== "machine") return false;
+	const [call] = JSON.parse(approval.args) as {
+		tool?: unknown;
+		input?: { background?: unknown };
+		investigate?: unknown;
+	}[];
 	return (
-		approval.binding === "machine" &&
-		store.get(commandSummaryKey(approval.turn_id)) !== undefined &&
-		approvalSummaryLabel(approval.args) !== undefined
+		call?.tool === "run_command" &&
+		call.input?.background === true &&
+		(call.investigate === true ||
+			(store.get(commandSummaryKey(approval.turn_id)) !== undefined &&
+				approvalSummaryLabel(approval.args) !== undefined))
 	);
 }
 

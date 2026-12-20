@@ -48,7 +48,7 @@ interface Host {
 	>;
 	readonly conversations: Pick<
 		ReturnType<typeof createWorkspaceConversations>,
-		"assertConversationWritable" | "ensureConversation"
+		"assertConversationWritable" | "ensureConversation" | "hasConversation"
 	>;
 	readonly running: Map<string, AbortController>;
 	readonly keepaliveMs: number;
@@ -271,6 +271,12 @@ export function createWorkspaceTurnIntake(host: Host) {
 				);
 			if (input.conversationId)
 				host.conversations.assertConversationWritable(input.conversationId);
+			if (
+				input.commandInvestigation &&
+				(!input.conversationId ||
+					!host.conversations.hasConversation(scope, input.conversationId))
+			)
+				throw new Error("The original conversation is no longer available.");
 			const conversationId = host.conversations.ensureConversation(
 				input.conversationId ?? null,
 				text,
@@ -315,10 +321,12 @@ export function createWorkspaceTurnIntake(host: Host) {
 			);
 			// Decisions made while an earlier turn worked reach the model with
 			// this message; the chat shows only what the person wrote.
-			const decisions = host.queue
-				.takeDecisionNotes(conversationId)
-				.map((note) => `${note.text}\n\n`)
-				.join("");
+			const decisions = input.commandInvestigation
+				? ""
+				: host.queue
+						.takeDecisionNotes(conversationId)
+						.map((note) => `${note.text}\n\n`)
+						.join("");
 			const controller = new AbortController();
 			host.running.set(turnId, controller);
 			await host.scheduleAlarm(Date.now() + host.keepaliveMs);

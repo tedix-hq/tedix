@@ -23,8 +23,8 @@ export function workspaceMachineBinding(
 				api: host.machineService(),
 				signal: host.running.get(turn.turnId)?.signal,
 				onCommandPreflight,
-				subscribeCommand: (callId, label, readAfter) =>
-					host.subscribeCommand(turn, callId, label, readAfter),
+				subscribeCommand: (callId, label, followup) =>
+					host.subscribeCommand(turn, callId, label, followup),
 				combineBackgroundResults: (input) =>
 					host.combineBackgroundResults(turn, input),
 				waitUntil: (promise) => host.ctx.waitUntil(promise),

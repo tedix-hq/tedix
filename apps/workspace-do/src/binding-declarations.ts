@@ -568,9 +568,12 @@ interface Machine {
    * If explicitly asked to read the file named by a background command's output, set readAfter
    * to a relative path pattern ("apps/*/package.json"; * matches one segment). The command must
    * print only that path. Subject to current access, the chat reads it once on the same machine.
+   * For an explicit investigation that leaves the next file up to you, use investigate: true
+   * on one background command in a named folder or checkout. Print up to 12 candidate relative
+   * file paths, one per line and no other output. The original tedi chooses one or stops.
    * For other calls, status "pending" or "claimed" means the machine has not answered: read it later.
    */
-  call(input: { machine: string; tool: string; summaryLabel?: string; readAfter?: string; retryOnReconnect?: true; input?: Record<string, string | number | boolean> }): Promise<MachineCall>;
+  call(input: { machine: string; tool: string; summaryLabel?: string; readAfter?: string; investigate?: true; retryOnReconnect?: true; input?: Record<string, string | number | boolean> }): Promise<MachineCall>;
   read(input: { callId: string }): Promise<MachineCall>;
 }
 interface MachineCall { callId: string; machine: string; tool: string; status: "pending" | "claimed" | "done" | "failed" | "expired"; result?: string; error?: string; next?: string }`.trim(),

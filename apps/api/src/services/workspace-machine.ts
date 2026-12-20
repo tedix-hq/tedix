@@ -143,6 +143,12 @@ export async function useWorkspaceMachine(
 			edges: permissions.edges,
 			links: permissions.links,
 		});
+		if (
+			(request.op === "call" || request.op === "read") &&
+			request.privateRead &&
+			(shared || (request.op === "call" && request.call.tool !== "read_file"))
+		)
+			return refused("The automatic file read requires a private workspace.");
 		// A listing also says which machines are the sender's own, so the
 		// store knows where a read-only command may run without asking.
 		const owners =
@@ -184,13 +190,14 @@ export async function useWorkspaceMachine(
 					workspaceCommandRetryOwner: request.retryOnReconnect
 						? member.userId
 						: undefined,
-					workspaceCommandChat: request.conversationId
-						? JSON.stringify([
-								request.workspaceId,
-								request.userId,
-								request.conversationId,
-							])
-						: undefined,
+					workspaceCommandChat:
+						request.conversationId && !request.discovery
+							? JSON.stringify([
+									request.workspaceId,
+									request.userId,
+									request.conversationId,
+								])
+							: undefined,
 					workspaceCommandOrigin:
 						request.call.tool === "run_command" &&
 						request.call.input.background === true &&

@@ -14,7 +14,7 @@ import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import type { WorkspaceScope } from "./env";
 import {
 	commandSummaryLabel,
-	type CommandFileRead,
+	type CommandFollowup,
 } from "./workspace-command-summary";
 
 export const MACHINE_UNAVAILABLE =
@@ -52,10 +52,11 @@ export function workspaceMachine(deps: {
 	subscribeCommand?: (
 		callId: string,
 		summaryLabel?: string,
-		readAfter?: CommandFileRead,
+		followup?: CommandFollowup,
 	) => Promise<void>;
 	combineBackgroundResults?: (input: { jobs?: unknown }) => Promise<unknown>;
 	waitForFile?: boolean;
+	privateRead?: true;
 	/** Keep a slow read attached to the turn after its sandbox code finishes. */
 	followFile?: (
 		machine: string,
@@ -104,7 +105,12 @@ export function workspaceMachine(deps: {
 	async function readCall(callId: unknown) {
 		if (typeof callId !== "string" || !callId)
 			throw new Error("Name the call by its callId.");
-		const result = await deps.api.useMachine({ ...acting, op: "read", callId });
+		const result = await deps.api.useMachine({
+			...acting,
+			op: "read",
+			callId,
+			...(deps.privateRead ? { privateRead: deps.privateRead } : {}),
+		});
 		if (result.status === "call") return result.call;
 		throw new Error(
 			result.status === "refused"
@@ -194,6 +200,7 @@ export function workspaceMachine(deps: {
 				input?: unknown;
 				summaryLabel?: unknown;
 				readAfter?: unknown;
+				investigate?: unknown;
 				retryOnReconnect?: unknown;
 			},
 			verifiedRead = false,
@@ -209,7 +216,29 @@ export function workspaceMachine(deps: {
 				throw new Error(
 					"Reconnect retry works only for an eligible read-only command running in the background. Ask to run plain date, uptime, or tedix --version in the background.",
 				);
-			let readAfter: CommandFileRead | undefined;
+			let followup: CommandFollowup | undefined;
+			if (input.investigate !== undefined) {
+				const command = parseMachineToolInput("run_command", input.input);
+				if (
+					input.investigate !== true ||
+					!background ||
+					!deps.subscribeCommand ||
+					input.readAfter !== undefined ||
+					input.summaryLabel !== undefined ||
+					input.retryOnReconnect !== undefined ||
+					!command.ok ||
+					(!command.input.folder && !command.input.workspace)
+				)
+					throw new Error(
+						"Investigation needs one background discovery command in a named approved folder or checkout, without another follow-up or reconnect retry.",
+					);
+				const { folder, workspace } = command.input;
+				followup = {
+					investigate: true,
+					...(typeof folder === "string" ? { folder } : {}),
+					...(typeof workspace === "string" ? { workspace } : {}),
+				};
+			}
 			if (input.readAfter !== undefined) {
 				const pattern = input.readAfter;
 				const command = parseMachineToolInput("run_command", input.input);
@@ -234,7 +263,7 @@ export function workspaceMachine(deps: {
 						"readAfter takes a relative path pattern (use * for a whole path segment) on one background command outside a combined report.",
 					);
 				const { folder, workspace } = command.input;
-				readAfter = {
+				followup = {
 					pathPattern: pattern,
 					...(typeof folder === "string" ? { folder } : {}),
 					...(typeof workspace === "string" ? { workspace } : {}),
@@ -249,6 +278,8 @@ export function workspaceMachine(deps: {
 				deps.api.useMachine({
 					...acting,
 					op: "call",
+					...(deps.privateRead ? { privateRead: deps.privateRead } : {}),
+					...(input.investigate === true ? { discovery: true as const } : {}),
 					...(tool === "run_command" && deps.conversationId
 						? { conversationId: deps.conversationId }
 						: {}),
@@ -306,7 +337,7 @@ export function workspaceMachine(deps: {
 				await deps.subscribeCommand?.(
 					queued.callId,
 					commandSummaryLabel(input.summaryLabel),
-					readAfter,
+					followup,
 				);
 				return {
 					callId: queued.callId,

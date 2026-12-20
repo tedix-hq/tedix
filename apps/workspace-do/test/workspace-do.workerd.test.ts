@@ -9100,6 +9100,273 @@ describe("approval modes and computer access", () => {
 		},
 	);
 
+	test.each([
+		{
+			selection: "1",
+			read: "packages/agent-governance/package.json",
+			decision: "approve" as const,
+		},
+		{
+			selection: "2",
+			read: "packages/agent-governance/vitest.config.ts",
+			alternative: "packages/agent-governance/README.md",
+		},
+		{ selection: "0", stop: "No clearly relevant file" },
+		{ selection: "3", stop: "No clearly relevant file" },
+		{ selection: "2", refused: true, stop: "File read failed or was refused" },
+		{ output: "(no output)", notice: "no candidate files" },
+		{ output: "../private/credentials", notice: "unsafe or unexpected" },
+		{ exit: 1, notice: "did not exit successfully" },
+		{ revoked: true, notice: "could not be accessed" },
+		{ shared: true, notice: "requires approval in this workspace" },
+		{ decision: "deny" as const },
+	])(
+		"investigation selects one scoped read or stops ($read $stop $notice)",
+		async (scenario) => {
+			const { own, ws } = await setup("private");
+			await seedWorkspaceApprovalPreference(
+				ws,
+				scenario.decision ? "ask_every_time" : "auto",
+			);
+			await testEnv.DB.batch([
+				fixtureSql("UPDATE tedis SET status = 'active' WHERE id = 'tedi1'"),
+				testEnv.DB.prepare(
+					"CREATE TABLE IF NOT EXISTS auth_context_cache_state (id INTEGER PRIMARY KEY, version TEXT NOT NULL)",
+				),
+			]);
+			const sibling = await runScriptedTurn(ws, own, "Other chat", [
+				{ text: "Ready." },
+			]);
+			const at = new Date().toISOString();
+			const callId = crypto.randomUUID();
+			const fileId = crypto.randomUUID();
+			const preferredEvidence =
+				scenario.selection === "2"
+					? "the test configuration"
+					: "the test command";
+			const manifest = "packages/agent-governance/package.json";
+			const config = "packages/agent-governance/vitest.config.ts";
+			const candidates = [scenario.alternative ?? manifest, config];
+			await ws.scriptMachine(own, [
+				studioMachine("run_command", at),
+				...(scenario.decision === "approve"
+					? [studioMachine("run_command", at)]
+					: []),
+				{ status: "queued", callId, callStatus: "pending" },
+			]);
+			await scriptTool(
+				ws,
+				own,
+				`export default async env => env.machine.call({
+			machine: "Studio", tool: "run_command", investigate: true,
+			input: { command: "git ls-files -- 'packages/agent-governance/package.json' 'packages/agent-governance/vitest.config.ts'", folder: "hotel", background: true }
+		})`,
+				"Queued discovery.",
+			);
+			const origin = await sendUserTurn(
+				ws,
+				own,
+				`Investigate ${preferredEvidence} in Hotel. Discover candidates in the background, then choose a relevant read.`,
+				{ tediId: "tedi1" },
+			);
+			await ws.awaitTurn(own, origin.turnId, 20_000);
+			const key = `command-subscription:${callId}`;
+			if (scenario.decision) {
+				const events = await ws.readEvents(own, {
+					conversationId: origin.conversationId,
+				});
+				const [approval] = ofType(events, "approval.requested");
+				if (!approval)
+					throw new Error("The discovery was not held for approval");
+				expect((await ws.readMachineCalls(own)).map(({ op }) => op)).toEqual([
+					"list",
+				]);
+				const { decision } = scenario;
+				const result = await ws.decideApproval(own, {
+					approvalId: approval.approvalId,
+					decision,
+					by: "u1",
+				});
+				expect(result.applied, JSON.stringify(result)).toBe(
+					decision === "approve",
+				);
+				expect(result.turnId).toBeUndefined();
+				if (decision === "deny") {
+					expect((await ws.readMachineCalls(own)).map(({ op }) => op)).toEqual([
+						"list",
+					]);
+					expect(
+						ofType(
+							await ws.readEvents(own, {
+								conversationId: origin.conversationId,
+							}),
+							"approval.decided",
+						),
+					).toEqual([expect.objectContaining({ decision: "deny" })]);
+					return;
+				}
+			}
+			const saved = await runInDurableObject(ws, async (_instance, state) =>
+				state.storage.kv.get<Record<string, unknown>>(key),
+			);
+			expect(saved).toBeDefined();
+			const alarm = async (conversationId: string) => {
+				await runInDurableObject(ws, async (_instance, state) => {
+					state.storage.kv.put(key, { ...saved, conversationId, due: 0 });
+					await state.storage.setAlarm(Date.now() + 1_000);
+				});
+				expect(await runDurableObjectAlarm(ws)).toBe(true);
+			};
+			await alarm(sibling.conversationId);
+			expect((await ws.readMachineCalls(own)).map(({ op }) => op)).toEqual(
+				scenario.decision === "approve"
+					? ["list", "list", "call"]
+					: ["list", "call"],
+			);
+			if (scenario.shared)
+				await fixtureSql(
+					"UPDATE os_workspaces SET visibility = 'org' WHERE id = ?",
+					own.workspaceId,
+				).run();
+			const terminal: WorkspaceMachineResult = scenario.revoked
+				? { status: "refused", message: "Computer access is off." }
+				: {
+						status: "commandEvent",
+						terminal: {
+							event: {
+								eventId: `evt_machine_command_${callId}`,
+								timestamp: at,
+								data: {
+									organization_id: own.organizationId,
+									call_id: callId,
+									status: "done",
+								},
+							},
+							call: {
+								callId,
+								machine: "Studio",
+								tool: "run_command",
+								status: "done",
+								createdAt: at,
+								result: `Exit code ${scenario.exit ?? 0}\n${scenario.output ?? candidates.join("\n")}`,
+							},
+						},
+					};
+			const reply = scenario.read
+				? scenario.read === manifest
+					? `The test script runs \`vp test run\` (${manifest}:2).`
+					: `The config delegates to \`vitestNodeConfig\` (${config}:2).`
+				: (scenario.stop ?? "Must not answer.");
+			const fileEvidence =
+				scenario.read === manifest
+					? '"test": "vp test run"'
+					: "export default defineConfig(vitestNodeConfig());";
+			await ws.scriptModel(own, [
+				{ text: scenario.selection ?? "1" },
+				{ text: reply },
+			]);
+			await ws.scriptMachine(own, [
+				terminal,
+				...(scenario.read
+					? ([
+							{ status: "queued", callId: fileId, callStatus: "claimed" },
+							{
+								status: "call",
+								call: {
+									callId: fileId,
+									machine: "Studio",
+									tool: "read_file",
+									status: "done",
+									createdAt: at,
+									result: `${scenario.read} in folder hotel, lines 1-2\n2\t${fileEvidence}`,
+								},
+							},
+						] as const)
+					: scenario.refused
+						? ([
+								{ status: "refused", message: "Folder access is off." },
+							] as const)
+						: []),
+			]);
+			await alarm(origin.conversationId);
+			const turnId = `command-investigation-reply:${origin.turnId}`;
+			if (scenario.selection) {
+				const finished = await ws.awaitTurn(own, turnId, 20_000);
+				expect(finished.status, finished.error).toBe("finished");
+				const modelCalls = await ws.readModelCalls(own);
+				expect(modelCalls.at(-2)?.join("\n")).toContain(
+					`1. ${candidates[0]}\n2. ${config}`,
+				);
+				expect(modelCalls.at(-1)?.join("\n")).toContain(
+					scenario.read ? `2\t${fileEvidence}` : scenario.stop,
+				);
+			}
+			await alarm(origin.conversationId);
+			const events = await ws.readEvents(own, {
+				conversationId: origin.conversationId,
+			});
+			expect(
+				ofType(events, "turn.started").filter((event) => event.commandReport),
+			).toEqual(
+				scenario.selection
+					? [expect.objectContaining({ turnId, respondingTediId: "tedi1" })]
+					: [],
+			);
+			expect(
+				ofType(events, "assistant.done").filter(
+					(event) => event.turnId === turnId,
+				),
+			).toEqual(
+				scenario.selection ? [expect.objectContaining({ text: reply })] : [],
+			);
+			expect(ofType(events, "agent_run.ended")).toEqual(
+				scenario.notice
+					? [
+							expect.objectContaining({
+								text: expect.stringContaining(scenario.notice),
+							}),
+						]
+					: [],
+			);
+			expect(
+				ofType(
+					await ws.readEvents(own, { conversationId: sibling.conversationId }),
+					"turn.started",
+				),
+			).toHaveLength(1);
+			const calls = await ws.readMachineCalls(own);
+			expect(calls.filter(({ op }) => op === "pollCommandEnded")).toEqual([
+				expect.objectContaining({
+					callId,
+					conversationId: origin.conversationId,
+					sourceTurnId: origin.turnId,
+					userId: "u1",
+					tediId: "tedi1",
+				}),
+			]);
+			expect(calls.filter(({ op }) => op === "call")).toEqual([
+				expect.objectContaining({
+					discovery: true,
+					call: expect.objectContaining({ tool: "run_command" }),
+				}),
+				...(scenario.read || scenario.refused
+					? [
+							expect.objectContaining({
+								userId: "u1",
+								tediId: "tedi1",
+								privateRead: true,
+								call: {
+									tool: "read_file",
+									machine: "Studio",
+									input: { folder: "hotel", path: scenario.read ?? config },
+								},
+							}),
+						]
+					: []),
+			]);
+		},
+	);
+
 	test("command summaries keep flushing when an await starts another kv.list()", async () => {
 		const own = await newWorkspaceScope();
 		await runInDurableObject(workspace(own), async (_instance, state) => {

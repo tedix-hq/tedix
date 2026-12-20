@@ -44,6 +44,9 @@ export const WorkspaceMachineInputSchema = z.discriminatedUnion("op", [
 		conversationId: z.string().min(1).optional(),
 		sourceTurnId: WorkspaceCommandOriginSchema.shape.sourceTurnId.optional(),
 		retryOnReconnect: z.literal(true).optional(),
+		/** Start a scoped discovery at the named location, without chat cwd state. */
+		discovery: z.literal(true).optional(),
+		privateRead: z.literal(true).optional(),
 		call: RequestMachineToolCallInputSchema,
 	}),
 	z.strictObject({
@@ -57,6 +60,7 @@ export const WorkspaceMachineInputSchema = z.discriminatedUnion("op", [
 		...WorkspaceMachineRequestBase,
 		op: z.literal("read"),
 		callId: z.uuid(),
+		privateRead: z.literal(true).optional(),
 	}),
 ]);
 

@@ -13,7 +13,7 @@ import type {
 } from "./workspace-binding-call";
 import type { createWorkspaceActivity } from "./workspace-activity";
 import type { TurnRow } from "./workspace-chat-rows";
-import type { CommandFileRead } from "./workspace-command-summary";
+import type { CommandFollowup } from "./workspace-command-summary";
 import type {
 	WorkspaceFileActionResult,
 	WorkspaceFileRequest,
@@ -83,7 +83,7 @@ export interface WorkspaceBindingHost {
 		turn: { turnId: string; conversationId: string },
 		callId: string,
 		summaryLabel?: string,
-		readAfter?: CommandFileRead,
+		followup?: CommandFollowup,
 	): Promise<void>;
 	combineBackgroundResults(
 		turn: { turnId: string; conversationId: string },

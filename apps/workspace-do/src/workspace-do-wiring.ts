@@ -522,6 +522,7 @@ export function wireWorkspaceDo(
 			nameConversation: conversations.nameConversation,
 			queueRunReportRetry: runReports.queueRunReportRetry,
 			readCommandFile: runReports.readCommandFile,
+			canInvestigate: runReports.canInvestigate,
 			forgetBrowserView,
 			stagedReceipts,
 			codeRuns,
