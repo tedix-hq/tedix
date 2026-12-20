@@ -12,7 +12,13 @@ import type { WorkspaceStorage } from "./runtime";
 import type { ConversationSummary } from "./wire-control-frames";
 import type { UsageTotals, WireEvent } from "./wire-events";
 import { type TurnRow, respondingTediId } from "./workspace-chat-rows";
+import {
+	firstMessageTitle,
+	generateConversationTitle,
+} from "./workspace-conversation-title";
 import type { TurnPlan } from "./workspace-plan-types";
+
+export { firstMessageTitle } from "./workspace-conversation-title";
 
 // Prefer a person's own message over a handoff, app request or run report.
 const CHAT_RECIPIENT_TURN = `SELECT t.turn_id FROM turns t
@@ -24,31 +30,6 @@ WHERE t.conversation_id = c.id ORDER BY (
 	AND json_extract(e.body, '$.commandReport') IS NULL
 	AND json_extract(e.body, '$.backgroundTask') IS NULL
 ) DESC, t.started_at DESC, t.first_seq DESC LIMIT 1`;
-
-/** A new conversation's name until its first reply names it: the first message. */
-export function firstMessageTitle(text: string): string {
-	return text.replace(/\s+/g, " ").slice(0, 80);
-}
-
-const TITLE_PROMPT =
-	"Name this conversation in at most six words. Reply with the name only: no quotes, no full stop.";
-
-/** The model's answer as a name of at most six words, or null when it gave none. */
-function generatedTitle(answer: string): string | null {
-	const line = answer
-		.split("\n")
-		.map((part) => part.trim())
-		.find(Boolean)
-		?.replace(/^title:\s*/i, "")
-		.replace(/^["'“‘*#\s]+|["'”’*.!\s]+$/g, "");
-	const title = (line ?? "")
-		.split(/\s+/)
-		.filter(Boolean)
-		.slice(0, 6)
-		.join(" ")
-		.slice(0, 80);
-	return title || null;
-}
 
 export interface WorkspaceConversationHelperHost {
 	readonly env: WorkspaceEnv;
@@ -347,32 +328,7 @@ export function createWorkspaceConversationHelpers(
 			if (!unnamed()) return;
 			const model = await host.titleModelFor(plan);
 			if (!model) return;
-			const answer = await model
-				.stream(
-					{
-						systemPrompt: TITLE_PROMPT,
-						messages: [
-							{
-								role: "user",
-								content: `Message:\n${started.text.slice(0, 2_000)}\n\nReply:\n${reply.slice(0, 2_000)}`,
-								timestamp: Date.now(),
-							},
-						],
-					},
-					{ maxTokens: 200, signal: AbortSignal.timeout(20_000) },
-				)
-				.result();
-			if (answer.stopReason === "error" || answer.stopReason === "aborted")
-				return;
-			const title = generatedTitle(
-				answer.content
-					.filter(
-						(block): block is { type: "text"; text: string } =>
-							block.type === "text",
-					)
-					.map((block) => block.text)
-					.join(""),
-			);
+			const title = await generateConversationTitle(model, started.text, reply);
 			if (title && title !== placeholder && unnamed())
 				setTitle(conversationId, title);
 		} catch (error) {
