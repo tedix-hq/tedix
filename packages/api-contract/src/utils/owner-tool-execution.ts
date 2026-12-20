@@ -91,7 +91,8 @@ export function parseOwnerToolExecution(
  * requester's own verified grant, which an owner's retry from Tedix OS does
  * not carry. Nothing reached the provider.
  */
-const REQUESTER_ONLY_ERROR = /requester must retry/i;
+const REQUESTER_ONLY_ERROR =
+	/requester must retry|external-agent lifecycle call must match the gateway-verified principal, session, and client/i;
 
 export function isRequesterOnlyOwnerToolFailure(
 	execution: OwnerToolExecutionRecord | null | undefined,

@@ -150,6 +150,13 @@ export async function ownerToolApproval(
 	options?: DestructiveApprovalOptions,
 ): Promise<CallToolResult | null | undefined> {
 	const identity = agent.callerIdentity;
+	if (
+		tool.config?.transport === "rpc" &&
+		tool.config.endpoint === "externalAgentIdentity/endSession"
+	)
+		return approvalFailure(
+			"Only the original verified agent session can end itself. Finish from that session with its own client. An owner approval cannot run this call.",
+		);
 	// A person calling directly is the signed-in caller the route wants; the
 	// API checks their role. Agents and the approval replay are not.
 	const signedInRole =

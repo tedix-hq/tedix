@@ -48,6 +48,8 @@ describe("verified own-session shutdown", () => {
 			{ args: { ...args, sessionId: "other-session" } },
 		);
 		expect(result?.isError).toBe(true);
-		expect(callToolResultText(result!)).toContain("Human approval required");
+		expect(callToolResultText(result!)).toContain(
+			"original verified agent session",
+		);
 	});
 });
