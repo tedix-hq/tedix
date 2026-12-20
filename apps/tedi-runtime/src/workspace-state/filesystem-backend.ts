@@ -51,17 +51,19 @@ import {
 } from "./filesystem-io";
 import {
 	applyTextEdits,
-	collectFileReplaceResults,
-	collectFileSearchResults,
-	diffContent,
 	parseJsonFileContent,
 	planTextEdits,
 	planToStateEdits,
-	replaceTextContent,
-	searchTextContent,
 	stringifyJsonFileContent,
 } from "./helpers";
 import { queryJsonValue, updateJsonValue } from "./json-path";
+import {
+	collectFileReplaceResults,
+	collectFileSearchResults,
+	replaceTextContent,
+	searchTextContent,
+} from "./search-replace";
+import { diffContent } from "./text-diff";
 import { buildTree, findInTree, summarizeTree } from "./tree";
 
 export class FileSystemStateBackend implements StateBackend {

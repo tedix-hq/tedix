@@ -4,7 +4,7 @@ import type {
 	StateJsonUpdateOperation,
 	StateJsonUpdateResult,
 } from "./backend";
-import { diffContent } from "./helpers";
+import { diffContent } from "./text-diff";
 
 type PathToken = string | number;
 

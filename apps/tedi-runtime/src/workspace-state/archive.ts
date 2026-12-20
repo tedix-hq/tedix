@@ -1,7 +1,7 @@
 // Derived from the MIT-licensed state API in Cloudflare Shell 0.4.3.
 // Copyright (c) 2025 Cloudflare, Inc. See LICENSE in this directory.
 import type { StateArchiveEntry } from "./backend";
-import { decodeText, encodeText } from "./helpers";
+import { decodeText, encodeText } from "./search-replace";
 
 export async function gzipBytes(bytes: Uint8Array): Promise<Uint8Array> {
 	return transformBytes(bytes, new CompressionStream("gzip"));
