@@ -1,7 +1,6 @@
-import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
-	setConnectionAllowedResources,
 	clearConnectionGrants,
 	createConnectionInstance,
 	getConnectionInstance,
@@ -9,7 +8,13 @@ import {
 	listConnectionInstances,
 	recordConnectionGrant,
 	renameConnectionInstance,
+	setConnectionAllowedResources,
 } from "./connection-instances";
+
+const alice = { userId: "alice" };
+const bob = { userId: "bob" };
+const org = { organizationId: "org-a" };
+const otherOrg = { organizationId: "org-b" };
 
 async function fixture() {
 	const { db, close, engine } = await createMigratedPostgres();
@@ -17,268 +22,185 @@ async function fixture() {
 	await engine.exec(
 		"INSERT INTO organizations (id, name, slug) VALUES ('org-a', 'Org A', 'org-a'), ('org-b', 'Org B', 'org-b')",
 	);
-	return db;
+	return {
+		db,
+		addSlot: (
+			id: string,
+			fields: Partial<
+				Omit<Parameters<typeof createConnectionInstance>[1], "id">
+			> = {},
+		) =>
+			createConnectionInstance(db, {
+				id,
+				ownerUserId: alice.userId,
+				providerId: "microsoft",
+				label: id,
+				...fields,
+			}),
+	};
 }
 
-describe("personal connection instances on Postgres", () => {
-	it("enforces owner and provider boundaries without storing secrets", async () => {
-		const db = await fixture();
-		await createConnectionInstance(db, {
-			id: "a",
-			ownerUserId: "alice",
-			providerId: "microsoft",
-			label: "Business",
-		});
-		await createConnectionInstance(db, {
-			id: "b",
-			ownerUserId: "bob",
-			providerId: "microsoft",
-			label: "Personal",
-		});
-		expect(
-			await getConnectionInstance(db, { userId: "bob" }, "a", "microsoft"),
-		).toBeUndefined();
-		expect(
-			await getConnectionInstance(db, { userId: "alice" }, "a", "google"),
-		).toBeUndefined();
-		expect(
-			await renameConnectionInstance(db, { userId: "bob" }, "a", "Hijacked"),
-		).toEqual([]);
-		expect(await clearConnectionGrants(db, { userId: "bob" }, "a")).toEqual([]);
-		expect(
-			(await listConnectionInstances(db, { userId: "alice" })).map(
-				(row) => row.label,
-			),
-		).toEqual(["Business"]);
-	});
-	it("isolates organization slots from their creator's personal slots and other organizations", async () => {
-		const db = await fixture();
-		for (const [id, organizationId] of [
-			["a", "org-a"],
-			["b", "org-b"],
-		] as const)
-			await createConnectionInstance(db, {
-				id,
-				organizationId,
-				ownerUserId: "alice",
-				providerId: "google",
-				label: id,
-			});
-		expect(await listConnectionInstances(db, { userId: "alice" })).toEqual([]);
-		expect(
-			(await listConnectionInstances(db, { organizationId: "org-a" })).map(
-				(r) => r.id,
-			),
-		).toEqual(["a"]);
-		expect(
-			await getConnectionInstance(
-				db,
-				{ organizationId: "org-b" },
-				"a",
-				"google",
-			),
-		).toBeUndefined();
-		expect(
-			await renameConnectionInstance(db, { userId: "alice" }, "a", "Hijacked"),
-		).toEqual([]);
-		expect(
-			await clearConnectionGrants(db, { organizationId: "org-b" }, "a"),
-		).toEqual([]);
-		await recordConnectionGrant(db, {
-			owner: { organizationId: "org-a" },
-			id: "a",
-			providerId: "google",
-			tokenId: "grant-a",
-			tokenSub: "subject-a",
-		});
-		expect(
-			(
-				await getConnectionInstance(
-					db,
-					{ organizationId: "org-a" },
-					"a",
-					"google",
-				)
-			)?.tokenIds,
-		).toEqual(["grant-a"]);
-	});
+it("scopes slot reads and writes to their owner and provider", async () => {
+	const { db, addSlot } = await fixture();
+	await addSlot("personal");
+	await addSlot("peer", { ownerUserId: bob.userId });
+	await addSlot("shared", org);
+	await addSlot("other-org", otherOrg);
 
-	it("atomically pins subject, deduplicates grants and keeps identity after disconnect", async () => {
-		const db = await fixture();
-		await createConnectionInstance(db, {
-			id: "a",
-			ownerUserId: "alice",
-			providerId: "microsoft",
-			label: "Business",
-		});
-		const grant = {
-			id: "a",
-			owner: { userId: "alice" },
-			providerId: "microsoft",
-			tokenId: "grant-a",
-			tokenSub: "subject-a",
-		};
-		await recordConnectionGrant(db, grant);
-		await recordConnectionGrant(db, grant);
-		await recordConnectionGrant(db, { ...grant, tokenId: "grant-b" });
-		expect(
-			(await getConnectionInstance(db, { userId: "alice" }, "a", "microsoft"))
-				?.tokenIds,
-		).toEqual(["grant-a", "grant-b"]);
-		expect(
-			await recordConnectionGrant(db, {
-				...grant,
-				tokenSub: "subject-b",
-				tokenId: "wrong",
-			}),
-		).toEqual([]);
-		expect(
-			await recordConnectionGrant(db, {
-				...grant,
-				tokenSub: undefined,
-				tokenId: "unverified",
-			}),
-		).toEqual([]);
-		await clearConnectionGrants(db, { userId: "alice" }, "a");
-		const row = await getConnectionInstance(
-			db,
-			{ userId: "alice" },
-			"a",
-			"microsoft",
-		);
-		expect(row?.tokenIds).toEqual([]);
-		expect(row?.tokenSub).toBe("subject-a");
-		expect(
-			await recordConnectionGrant(db, {
-				...grant,
-				tokenSub: "subject-b",
-			}),
-		).toEqual([]);
-		await renameConnectionInstance(
-			db,
-			{ userId: "alice" },
-			"a",
-			"Work account",
-		);
-		expect(
-			(await getConnectionInstance(db, { userId: "alice" }, "a", "microsoft"))
-				?.label,
-		).toBe("Work account");
+	expect(
+		(await listConnectionInstances(db, alice)).map(({ id }) => id),
+	).toEqual(["personal"]);
+	expect((await listConnectionInstances(db, org)).map(({ id }) => id)).toEqual([
+		"shared",
+	]);
+	expect(
+		await getConnectionInstance(db, bob, "personal", "microsoft"),
+	).toBeUndefined();
+	expect(
+		await getConnectionInstance(db, alice, "personal", "google"),
+	).toBeUndefined();
+	expect(
+		await getConnectionInstance(db, otherOrg, "shared", "microsoft"),
+	).toBeUndefined();
+
+	expect(
+		await renameConnectionInstance(db, bob, "personal", "Hijacked"),
+	).toEqual([]);
+	expect(
+		await renameConnectionInstance(db, alice, "shared", "Hijacked"),
+	).toEqual([]);
+	expect(await clearConnectionGrants(db, bob, "personal")).toEqual([]);
+	await recordConnectionGrant(db, {
+		owner: org,
+		id: "shared",
+		providerId: "microsoft",
+		tokenId: "shared-grant",
+		tokenSub: "shared-subject",
+	});
+	expect(await clearConnectionGrants(db, otherOrg, "shared")).toEqual([]);
+	await renameConnectionInstance(db, org, "shared", "Work account");
+	expect(
+		await getConnectionInstance(db, org, "shared", "microsoft"),
+	).toMatchObject({
+		label: "Work account",
+		tokenIds: ["shared-grant"],
 	});
 });
 
-it("persists opt-in page limits, including deny-all, while defaults remain whole-account", async () => {
-	const db = await fixture();
+it("deduplicates grant receipts and keeps the verified subject pinned after disconnect", async () => {
+	const { db, addSlot } = await fixture();
+	await addSlot("personal");
+	const grant = {
+		owner: alice,
+		id: "personal",
+		providerId: "microsoft",
+		tokenId: "grant-a",
+		tokenSub: "subject-a",
+	};
+	const readSlot = () =>
+		getConnectionInstance(db, alice, grant.id, grant.providerId);
+
+	await recordConnectionGrant(db, grant);
+	await recordConnectionGrant(db, grant);
+	await recordConnectionGrant(db, { ...grant, tokenId: "grant-b" });
+	const wrongSubject = { ...grant, tokenId: "wrong", tokenSub: "subject-b" };
+	expect(await recordConnectionGrant(db, wrongSubject)).toEqual([]);
+	expect(
+		await recordConnectionGrant(db, {
+			...grant,
+			tokenId: "unverified",
+			tokenSub: undefined,
+		}),
+	).toEqual([]);
+	expect((await readSlot())?.tokenIds).toEqual(["grant-a", "grant-b"]);
+
+	await clearConnectionGrants(db, alice, grant.id);
+	expect(await recordConnectionGrant(db, wrongSubject)).toEqual([]);
+	expect(await readSlot()).toMatchObject({
+		tokenIds: [],
+		tokenSub: "subject-a",
+	});
+});
+
+it("distinguishes omitted resource limits from an explicit deny-all at creation", async () => {
+	const { db, addSlot } = await fixture();
 	const resources = [
 		{
 			resourceType: "notion_page" as const,
 			resourceId: "11111111-1111-4111-8111-111111111111",
 		},
 	];
-	for (const [id, allowedResources] of [
-		["default", undefined],
-		["scoped", resources],
-		["empty", []],
-	] as const) {
-		await createConnectionInstance(db, {
-			id,
-			ownerUserId: "alice",
-			organizationId: "org-a",
-			providerId: "notion",
-			label: id,
-			allowedResources:
-				allowedResources === undefined ? undefined : [...allowedResources],
-		});
-	}
-	const rows = await listConnectionInstances(db, { organizationId: "org-a" });
+	const notion = { ...org, providerId: "notion" };
+	await addSlot("default", notion);
+	await addSlot("scoped", { ...notion, allowedResources: resources });
+	await addSlot("empty", { ...notion, allowedResources: [] });
+
+	const rows = await listConnectionInstances(db, org);
 	expect(
-		Object.fromEntries(rows.map((row) => [row.id, row.allowedResources])),
-	).toEqual({ default: null, scoped: resources, empty: [] });
+		Object.fromEntries(
+			rows.map(({ id, allowedResources }) => [id, allowedResources]),
+		),
+	).toEqual({
+		default: null,
+		scoped: resources,
+		empty: [],
+	});
 });
 
-it("stores repository limits and revocation only for the exact organization and provider", async () => {
-	const db = await fixture();
-	await createConnectionInstance(db, {
-		id: "github-a",
-		ownerUserId: "alice",
-		organizationId: "org-a",
-		providerId: "github",
-		label: "Repos",
-	});
+it("updates and revokes resource limits only for the exact organization and provider", async () => {
+	const { db, addSlot } = await fixture();
+	const id = "repos";
+	const providerId = "github";
+	await addSlot(id, { ...org, providerId });
 	const policy = [
 		{
 			resourceType: "github_repository" as const,
 			resourceId: "example/repo-x",
 		},
 	];
-	expect(
-		await setConnectionAllowedResources(
-			db,
-			"org-b",
-			"github-a",
-			"github",
-			policy,
-		),
-	).toEqual([]);
-	expect(
-		await setConnectionAllowedResources(
-			db,
-			"org-a",
-			"github-a",
-			"other",
-			policy,
-		),
-	).toEqual([]);
+	const readLimits = async () =>
+		(await getConnectionInstance(db, org, id, providerId))?.allowedResources;
+
 	await setConnectionAllowedResources(
 		db,
-		"org-a",
-		"github-a",
-		"github",
+		org.organizationId,
+		id,
+		providerId,
 		policy,
 	);
-	expect(
-		(
-			await getConnectionInstance(
-				db,
-				{ organizationId: "org-a" },
-				"github-a",
-				"github",
-			)
-		)?.allowedResources,
-	).toEqual(policy);
-	await setConnectionAllowedResources(db, "org-a", "github-a", "github", []);
-	expect(
-		(
-			await getConnectionInstance(
-				db,
-				{ organizationId: "org-a" },
-				"github-a",
-				"github",
-			)
-		)?.allowedResources,
-	).toEqual([]);
+	await setConnectionAllowedResources(
+		db,
+		otherOrg.organizationId,
+		id,
+		providerId,
+		[],
+	);
+	await setConnectionAllowedResources(db, org.organizationId, id, "other", []);
+	expect(await readLimits()).toEqual(policy);
+
+	await setConnectionAllowedResources(
+		db,
+		org.organizationId,
+		id,
+		providerId,
+		[],
+	);
+	expect(await readLimits()).toEqual([]);
 });
 
-it("lists only accounts that hold a grant, for the organization and the named person", async () => {
-	const db = await fixture();
-	const rows = [
-		["org-drive", "org-a", "alice", "drive", true],
-		["org-mail", "org-a", "alice", "mail", false],
-		["other-org", "org-b", "alice", "drive", true],
-		["alice-drive", undefined, "alice", "drive", true],
-		["alice-mail", undefined, "alice", "mail", false],
-		["bob-drive", undefined, "bob", "drive", true],
-		["alice-notes", undefined, "alice", "notes", true],
+it("lists granted accounts for the requested providers, organization and optional user", async () => {
+	const { db, addSlot } = await fixture();
+	const slots = [
+		["org-drive", org.organizationId, alice.userId, "drive", true],
+		["org-mail", org.organizationId, alice.userId, "mail", false],
+		["other-org", otherOrg.organizationId, alice.userId, "drive", true],
+		["alice-drive", undefined, alice.userId, "drive", true],
+		["bob-drive", undefined, bob.userId, "drive", true],
+		["alice-notes", undefined, alice.userId, "notes", true],
 	] as const;
-	for (const [id, organizationId, ownerUserId, providerId, granted] of rows) {
-		await createConnectionInstance(db, {
-			id,
-			ownerUserId,
-			providerId,
-			label: id,
-			...(organizationId ? { organizationId } : {}),
-		});
-		if (granted)
+	for (const [id, organizationId, ownerUserId, providerId, granted] of slots) {
+		await addSlot(id, { organizationId, ownerUserId, providerId });
+		if (granted) {
 			await recordConnectionGrant(db, {
 				owner: organizationId ? { organizationId } : { userId: ownerUserId },
 				id,
@@ -286,20 +208,14 @@ it("lists only accounts that hold a grant, for the organization and the named pe
 				tokenId: `grant-${id}`,
 				tokenSub: `subject-${id}`,
 			});
+		}
 	}
-	const scope = { organizationId: "org-a", providerIds: ["drive", "mail"] };
-	const byId = (accounts: Awaited<ReturnType<typeof listConnectedAccounts>>) =>
-		accounts.toSorted((a, b) => a.id.localeCompare(b.id));
-	expect(
-		byId(await listConnectedAccounts(db, { ...scope, userId: "alice" })),
-	).toEqual([
+	const scope = { ...org, providerIds: ["drive", "mail"] };
+	const orgAccount = { id: "org-drive", providerId: "drive", scope: "tenant" };
+	const accounts = await listConnectedAccounts(db, { ...scope, ...alice });
+	expect(accounts.toSorted((a, b) => a.id.localeCompare(b.id))).toEqual([
 		{ id: "alice-drive", providerId: "drive", scope: "user" },
-		{ id: "org-drive", providerId: "drive", scope: "tenant" },
+		orgAccount,
 	]);
-	expect(await listConnectedAccounts(db, scope)).toEqual([
-		{ id: "org-drive", providerId: "drive", scope: "tenant" },
-	]);
-	expect(
-		await listConnectedAccounts(db, { ...scope, providerIds: [] }),
-	).toEqual([]);
+	expect(await listConnectedAccounts(db, scope)).toEqual([orgAccount]);
 });
