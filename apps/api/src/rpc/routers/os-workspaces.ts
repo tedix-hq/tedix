@@ -1,15 +1,9 @@
 import type { WorkspaceFileUndo } from "@tedix/api-contract/schemas/workspace-file-action";
-import type {
-	WorkspaceBrief,
-	WorkspaceMemoryMode,
-} from "@tedix/api-contract/schemas/memory-revision";
 import { osAgentBrowserChatProcedures } from "./os-agent-browser-chat";
 import { osWorkspaceChatTurnProcedures } from "./os-workspace-chat-turn";
 import { osWorkspaceMemoryPolicyProcedures } from "./os-workspace-memory-policy";
 import { readWorkApps } from "../../services/work-apps";
 import { env } from "cloudflare:workers";
-import { requireWorkspaceCollaboratorAccess } from "../../services/workspace-collaborator-access";
-import { getRequestOrganizationMembership } from "../org-membership";
 import type {
 	OsWorkspaceChangeRecordsQuery,
 	OsWorkspaceChangeRecordsExport,
@@ -31,7 +25,12 @@ import * as workspaceSchedules from "./os-workspace-schedules";
 import * as workspaceWork from "./os-workspace-work";
 import { osOutputProcedures } from "./os-workspace-outputs";
 import * as resourceLifecycle from "./os-resource-lifecycle";
-import { mapGadget, mapGadgetRevision } from "./workspace-mappers";
+import {
+	briefAccess,
+	projectWorkAppsPage,
+	requireChangeRecordsAccess,
+	requireFileActionUndoAccess,
+} from "./os-workspace-access-projection";
 import { queryDb, resolveCreator } from "./workspace-request-context";
 import { requireWorkspace } from "./workspace-guards";
 import { requireOrgId } from "../org-scope";
@@ -104,21 +103,7 @@ const authorOs = authed.use(AUTHZ.osAuthor);
 
 const workspacesChangeRecords = readOs.workspaces.changeRecords.handler(
 	async ({ input, context }) => {
-		const workspace = await requireWorkspace(context, input.workspaceId);
-		const subject =
-			context.authType === "user" ? context.user?.sub : context.descopeUserId;
-		const membership = subject
-			? await getRequestOrganizationMembership(
-					context,
-					workspace.organizationId,
-					subject,
-				)
-			: null;
-		if (membership?.status !== "active")
-			throw createError(
-				ErrorCodes.FORBIDDEN,
-				"Active workspace membership required",
-			);
+		const scope = await requireChangeRecordsAccess(context, input.workspaceId);
 		const runtime = (
 			env as unknown as {
 				WORKSPACE_RUNTIME?: {
@@ -134,10 +119,7 @@ const workspacesChangeRecords = readOs.workspaces.changeRecords.handler(
 				ErrorCodes.SERVICE_UNAVAILABLE,
 				"Workspace runtime unavailable",
 			);
-		return runtime.exportChangeRecords(
-			{ organizationId: workspace.organizationId, workspaceId: workspace.id },
-			input,
-		);
+		return runtime.exportChangeRecords(scope, input);
 	},
 );
 
@@ -165,57 +147,6 @@ const workspacesExportMemory = authed
 			workspaceId: workspace.id,
 		});
 	});
-
-async function briefAccess(context: BaseContext, workspaceId: string) {
-	if (
-		context.authType !== "user" ||
-		context.browserAgentSeat ||
-		context.externalAgentPrincipalId
-	)
-		throw createError(
-			ErrorCodes.FORBIDDEN,
-			"Workspace brief requires a signed-in person.",
-		);
-	const { workspace, callerId } = await requireWorkspaceCollaboratorAccess(
-		context,
-		workspaceId,
-		"app.chat",
-	);
-	const organizationId = requireOrgId(context);
-	if (workspace.organizationId !== organizationId)
-		throw createError(ErrorCodes.FORBIDDEN, "Workspace not in organization.");
-	const scope = { organizationId, workspaceId: workspace.id };
-	const runtime = (
-		context.env as unknown as {
-			WORKSPACE_RUNTIME?: {
-				readBrief(
-					scope: {
-						organizationId: string;
-						workspaceId: string;
-					},
-					userId: string,
-				): Promise<WorkspaceBrief>;
-				setMemoryMode(
-					scope: { organizationId: string; workspaceId: string },
-					userId: string,
-					mode: WorkspaceMemoryMode,
-				): Promise<{ mode: WorkspaceMemoryMode } | null>;
-				reviewBriefMemory(
-					scope: { organizationId: string; workspaceId: string },
-					revisionId: string,
-					decision: "approve" | "reject",
-					userId: string,
-				): Promise<{ reviewed: boolean }>;
-			};
-		}
-	).WORKSPACE_RUNTIME;
-	if (!runtime)
-		throw createError(
-			ErrorCodes.SERVICE_UNAVAILABLE,
-			"Workspace runtime unavailable.",
-		);
-	return { runtime, scope, callerId };
-}
 
 const readBrief = authed
 	.use(AUTHZ.osRead)
@@ -266,21 +197,9 @@ const reviewBriefMemory = authorOs.workspaces.reviewBriefMemory.handler(
 
 const undoFileAction = authorOs.workspaces.undoFileAction.handler(
 	async ({ input, context }) => {
-		const userId = context.authType === "user" ? context.user?.sub : undefined;
-		if (!userId || context.browserAgentSeat || context.externalAgentPrincipalId)
-			throw createError(
-				ErrorCodes.FORBIDDEN,
-				"Only a person can undo a chat file action",
-			);
-		const workspace = await requireWorkspace(context, input.workspaceId);
-		const scope = {
-			organizationId: workspace.organizationId,
-			workspaceId: workspace.id,
-		};
-		await requireWorkspaceCollaboratorAccess(
+		const { scope, userId } = await requireFileActionUndoAccess(
 			context,
-			workspace.id,
-			"files.write",
+			input.workspaceId,
 		);
 		const runtime = (
 			env as unknown as {
@@ -344,13 +263,7 @@ const workApps = readOs.gadgets.workApps.handler(async ({ input, context }) => {
 					organizationOnly: input.organizationOnly,
 				})
 			: await readWorkApps(db, organizationId, viewer, input.limit + 1);
-	return {
-		items: rows.slice(0, input.limit).map((row) => ({
-			gadget: mapGadget(row.gadget),
-			currentRevision: mapGadgetRevision(row.revision),
-		})),
-		truncated: rows.length > input.limit,
-	};
+	return projectWorkAppsPage(rows, input.limit);
 });
 
 export const osWorkspacesContractRouter = osWorkspacesOs.router({
