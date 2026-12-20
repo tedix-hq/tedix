@@ -1085,7 +1085,11 @@ describe("attempt outcome records", () => {
 	});
 
 	it("credits a landing below a verified success until a Check confirms or fails it", async () => {
-		const { db, engine, insertOutcomes, detached } = await postgresFixture();
+		const reads: { query: string; params: unknown[] }[] = [];
+		const { db, engine, insertOutcomes, detached, explain } =
+			await postgresFixture((query, params) => {
+				if (query.includes('"g_evidence"')) reads.push({ query, params });
+			});
 		await insertOutcomes(
 			["confirmed", "refuted", "sent-back", "pending"].map((id) => ({
 				id,
@@ -1132,6 +1136,19 @@ describe("attempt outcome records", () => {
 				"approver",
 				{},
 			]);
+			// A different Attempt, a different org, and a send-back after the
+			// report cutoff must all leave the pending landing untouched.
+			await engine.exec(`
+				INSERT INTO work_events (id,org_id,work_item_id,attempt_id,event_type,actor_type,actor_id,occurred_at)
+				VALUES
+					('different-attempt','org','pending','earlier','work.hand_in_sent_back','user','approver','2026-10-01T14:00:00.000Z'),
+					('different-org','other','pending','pending','work.hand_in_sent_back','user','approver','2026-10-01T14:00:00.000Z'),
+					('too-late','org','pending','pending','work.hand_in_sent_back','user','approver','2026-10-02T00:00:00.001Z');
+				INSERT INTO work_events (id,org_id,work_item_id,attempt_id,event_type,actor_type,actor_id,occurred_at)
+				SELECT 'history-' || n,'org','history-' || n,'history-' || n,
+					'work.hand_in_sent_back','user','approver','2026-10-03T00:00:00.000Z'
+				FROM generate_series(1, 1000) AS n;
+			`);
 		});
 		const after = await summary();
 		expect(after).toMatchObject({
@@ -1143,6 +1160,10 @@ describe("attempt outcome records", () => {
 		// One full and one half success out of four equally weighted results.
 		expect(after.weightedSuccesses).toBeCloseTo(
 			(after.weightedAttempts * 1.5) / 4,
+		);
+		const [plan] = await explain(reads.slice(-1));
+		expect(plan).toMatch(
+			/Index Scan using idx_work_events_attempt_sequence on work_events sent_back\n\s+Index Cond: \(attempt_id = work_attempt_outcomes\.attempt_id\)/,
 		);
 	});
 

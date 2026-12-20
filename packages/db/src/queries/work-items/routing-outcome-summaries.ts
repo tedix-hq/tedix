@@ -110,6 +110,12 @@ export async function summarizeRoutingOutcomes(
 				and ${eventField("occurred_at")} <= ${params.until}
 				${extra ? sql`and ${extra}` : sql``}
 				${postgres ? sql`offset 0` : sql``})`;
+	// Seek by Attempt and filter its events. In Postgres, keep type and time
+	// out of index selection so each probe cannot walk the org's event history.
+	const sendBackEvents = postgres
+		? sql`${events} sent_back`
+		: sql`${events} sent_back indexed by idx_work_events_attempt_sequence`;
+	const sendBackFilter = postgres ? sql` || ''` : sql``;
 	// A landing is refuted when a person sent it back, a Check failed it or a
 	// later Attempt reworked it, and confirmed when its Work completed through
 	// a Check, review or approval. Until then it is only self-reported.
@@ -119,10 +125,11 @@ export async function summarizeRoutingOutcomes(
 		when ${outcomes.reworkedAt} is not null then 'failed'
 		when ${outcomes.outcome} = 'succeeded' then 'verified'
 		when ${outcomes.outcome} <> 'landed_unverified' then 'failed'
-		when exists (select 1 from ${events} sent_back
+		when exists (select 1 from ${sendBackEvents}
 			where sent_back.attempt_id = ${outer(outcomes.attemptId)}
-				and sent_back.event_type = 'work.hand_in_sent_back'
-				and sent_back.occurred_at <= ${params.until}
+				and sent_back.org_id = ${outer(outcomes.orgId)}
+				and sent_back.event_type${sendBackFilter} = 'work.hand_in_sent_back'
+				and sent_back.occurred_at${sendBackFilter} <= ${params.until}
 				${postgres ? sql`offset 0` : sql``}) then 'failed'
 		when ${laterEvent("work.review_failed")} then 'failed'
 		when ${laterEvent(
