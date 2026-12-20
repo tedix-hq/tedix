@@ -2,6 +2,12 @@ import { isDurableObjectMemoryLimitReset } from "agents";
 import type { BaseContext } from "../rpc/context";
 import type { KernelTurnWorkInput } from "../rpc/routers/kernel/turn-work-contracts";
 import { resolveInboxWakeDelayMs } from "./inbox-wake-recovery";
+import {
+	inboxWakeHoldKey,
+	inboxWakeReceiptKey,
+	readInboxWakeHolds,
+	readInboxWakeReceipt,
+} from "./kernel-inbox-wake-state";
 import { loadKernelTurnDelegation } from "./kernel-lazy";
 import type { KernelWakeCursor } from "@tedix/db/queries/kernel-do-storage";
 import type { KernelWakeQueue } from "@tedix/db/schema/kernel-child-run-coordination";
@@ -24,29 +30,8 @@ const INBOX_WAKE_RETRY_MS = 30_000;
 const INBOX_WAKE_RETRY_MAX_MS = 60 * 60_000;
 const INBOX_WAKE_CURSOR_KEY = "inbox-wake-cursor";
 
-type InboxWakeReceipt = {
-	runId: string;
-	rowIds: string[];
-	/** Failed turns since the conversation's last acknowledged wake. */
-	failures?: number;
-};
-
-function inboxWakeReceiptKey(organizationId: string, conversationId: string) {
-	return `inbox-wake-receipt:${organizationId}:${conversationId}`;
-}
-
-/**
- * Wake rows a wake turn left pending because their direct parent stayed open,
- * keyed by wake-row id. Each retry waits longer; after the last one the row is
- * acknowledged and the reconcile sweep keeps owning the parent.
- */
-type InboxWakeHolds = Record<string, { attempts: number; notBefore: number }>;
 const INBOX_WAKE_HOLD_MAX_ATTEMPTS = 8;
 const INBOX_WAKE_HOLD_MAX_DELAY_MS = 8 * 60_000;
-
-function inboxWakeHoldKey(organizationId: string, conversationId: string) {
-	return `inbox-wake-hold:${organizationId}:${conversationId}`;
-}
 
 /** Child runs a wake turn reported as held (`metadata.kernelInboxWake`). */
 export function heldInboxWakeChildRunIds(metadata: unknown): string[] {
@@ -90,7 +75,7 @@ export const kernelInboxWake = {
 	): Promise<void> {
 		const kv = this["ctx"].storage.kv;
 		const key = inboxWakeReceiptKey(organizationId, conversationId);
-		const receipt = kv.get<InboxWakeReceipt>(key);
+		const receipt = readInboxWakeReceipt(kv, key);
 		if (receipt?.runId !== runId) return;
 		const { acknowledgeKernelWake, listPendingKernelWakes } =
 			await import("@tedix/db/queries/kernel-do-storage");
@@ -109,7 +94,7 @@ export const kernelInboxWake = {
 						.map((row) => row.id),
 		);
 		const holdKey = inboxWakeHoldKey(organizationId, conversationId);
-		const holds = { ...kv.get<InboxWakeHolds>(holdKey) };
+		const holds = { ...readInboxWakeHolds(kv, holdKey) };
 		const now = Date.now();
 		for (const id of receipt.rowIds) {
 			const attempts = (holds[id]?.attempts ?? 0) + 1;
@@ -142,7 +127,7 @@ export const kernelInboxWake = {
 		});
 		if (Object.keys(holds).length > 0) kv.put(holdKey, holds);
 		else kv.delete(holdKey);
-		if (kv.get<InboxWakeReceipt>(key)?.runId === runId) kv.delete(key);
+		if (readInboxWakeReceipt(kv, key)?.runId === runId) kv.delete(key);
 	},
 
 	// ─────────────────────────────────────────────────────────────────────────
@@ -207,7 +192,7 @@ export const kernelInboxWake = {
 		const scope = { organizationId, conversationId };
 		const kv = this["ctx"].storage.kv;
 		const key = inboxWakeReceiptKey(organizationId, conversationId);
-		let receipt = kv.get<InboxWakeReceipt>(key);
+		let receipt = readInboxWakeReceipt(kv, key);
 		let rows = page;
 		let failures = 0;
 		if (receipt) {
@@ -280,7 +265,8 @@ export const kernelInboxWake = {
 		}
 		if (!receipt) {
 			// Rows held for an open parent wait out their backoff.
-			const holds = kv.get<InboxWakeHolds>(
+			const holds = readInboxWakeHolds(
+				kv,
 				inboxWakeHoldKey(organizationId, conversationId),
 			);
 			const now = Date.now();
