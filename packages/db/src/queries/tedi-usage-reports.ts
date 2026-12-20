@@ -11,6 +11,58 @@ import {
 	callCostAggregates,
 	summarizeCallCostAggregates,
 } from "./tedi-usage-cost-aggregates";
+import { VERTEX_DIRECT_GATEWAY_ID } from "./tedi-usage";
+
+/** Direct Vertex image ledger evidence, separate from Work runs and credits. */
+export async function getOrgVertexImageUsage(
+	db: DbClient,
+	organizationId: string,
+	window: { from: string; to: string },
+) {
+	const calls = coreTable(db, schemaTediCallCosts);
+	const priced = sql`${calls.success} AND ${calls.dataQuality} = 'ok' AND ${calls.costBasis} = 'governed_estimate' AND ${calls.estimatedCostUsd} >= 0`;
+	const rows = await db
+		.select({
+			model: calls.model,
+			source: calls.source,
+			calls: sql<number>`COUNT(*)`.as("image_call_count"),
+			images:
+				sql<number>`COALESCE(SUM(CASE WHEN ${calls.success} THEN ${calls.usageQuantity} END), 0)`.as(
+					"image_count",
+				),
+			estimatedCostUsd: sql<
+				number | null
+			>`SUM(CASE WHEN ${priced} THEN ${calls.estimatedCostUsd} END)`.as(
+				"image_estimated_cost",
+			),
+			unpricedCalls: sql<number>`SUM(CASE WHEN ${priced} THEN 0 ELSE 1 END)`.as(
+				"image_unpriced_call_count",
+			),
+		})
+		.from(calls)
+		.where(
+			and(
+				eq(calls.orgId, organizationId),
+				eq(calls.gatewayId, VERTEX_DIRECT_GATEWAY_ID),
+				eq(calls.provider, "google-vertex"),
+				eq(calls.usageKind, "image_generation"),
+				eq(calls.usageUnit, "images"),
+				gte(calls.snapshotAt, window.from),
+				lt(calls.snapshotAt, window.to),
+			),
+		)
+		.groupBy(calls.model, calls.source)
+		.orderBy(calls.model, calls.source);
+	return rows.map((row) => ({
+		model: row.model,
+		source: row.source,
+		calls: Number(row.calls),
+		images: Number(row.images),
+		estimatedCostUsd:
+			row.estimatedCostUsd === null ? null : Number(row.estimatedCostUsd),
+		unpricedCalls: Number(row.unpricedCalls),
+	}));
+}
 
 export interface CallCostTotals extends CostSummary {
 	inputTokens: number;

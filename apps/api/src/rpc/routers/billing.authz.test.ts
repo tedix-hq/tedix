@@ -6,6 +6,8 @@ import {
 	billingCreditTopUps,
 	billingUsageReservations,
 	organizations,
+	tediCallCosts,
+	tedis,
 } from "@tedix/db/schema";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
@@ -13,6 +15,10 @@ import { RPCHandler } from "@orpc/server/fetch";
 import { BillingConflictError } from "@tedix/db/queries/billing/credit-top-ups";
 import * as billingDashboard from "@tedix/db/queries/billing/dashboard";
 import * as callCosts from "@tedix/db/queries/tedi-usage-reports";
+import {
+	buildVertexCallCostRow,
+	insertCallCosts,
+} from "@tedix/db/queries/tedi-usage";
 import * as attemptOutcomes from "@tedix/db/queries/work-items/attempt-outcomes";
 import * as runnerUsage from "@tedix/db/queries/work-items/runner-usage";
 import * as workCostVariance from "@tedix/db/queries/work-items/work-cost-variance";
@@ -1002,7 +1008,7 @@ describe("complimentary internal plan", () => {
 });
 
 describe("Cloudflare account costs require platform authority", () => {
-	it("starts the account-wide Usage read only for a platform principal", async () => {
+	it("reports tenant Vertex image usage without starting the account-wide Cloudflare read", async () => {
 		using _runs = vi
 			.spyOn(runnerUsage, "readRunnerUsage")
 			.mockResolvedValue({ groups: [], unpriced: [], projects: [] });
@@ -1034,6 +1040,41 @@ describe("Cloudflare account costs require platform authority", () => {
 				},
 			]);
 		creditStorage.getCreditPoolSnapshot.mockResolvedValue(null);
+		using sqlite = new DatabaseSync(":memory:");
+		sqlite.exec(schemaDdl(organizations, tedis, tediCallCosts));
+		sqlite
+			.prepare(
+				"INSERT INTO organizations (id, name, slug) VALUES (?, ?, ?), (?, ?, ?)",
+			)
+			.run(organizationId, "Tenant", "tenant", "other-org", "Other", "other");
+		const { db } = sqliteAdmin(sqlite);
+		const imageCall = {
+			orgId: organizationId,
+			source: "vertex-direct:workspace-image",
+			model: "gemini-2.5-flash-image",
+			usageKind: "image_generation",
+			usageUnit: "images",
+			usageQuantity: 1,
+			snapshotAt: new Date(Date.now() - 60_000).toISOString(),
+		};
+		await insertCallCosts(db, [
+			buildVertexCallCostRow({
+				...imageCall,
+				priced: { costUsd: 0.038737, rateVersionId: "vertex-list-test" },
+			}),
+			buildVertexCallCostRow(imageCall),
+			buildVertexCallCostRow({ ...imageCall, success: false }),
+			buildVertexCallCostRow({
+				...imageCall,
+				source: "vertex-direct:skill-media-bridge",
+			}),
+			buildVertexCallCostRow({ ...imageCall, orgId: "other-org" }),
+			buildVertexCallCostRow({ ...imageCall, usageKind: "video_generation" }),
+			buildVertexCallCostRow({
+				...imageCall,
+				snapshotAt: new Date(Date.now() - 2 * 86_400_000).toISOString(),
+			}),
+		]);
 		const report = {
 			rows: [],
 			balance: null,
@@ -1041,9 +1082,10 @@ describe("Cloudflare account costs require platform authority", () => {
 			workersAi: null,
 		};
 		cloudflareUsageReport.mockResolvedValue(report);
-		const tenantUsage = await client(
-			context(["billing:read"], true),
-		).getAgentUsage({ period: "7d" });
+		const tenantUsage = await client({
+			...context(["billing:read"], true),
+			db,
+		}).getAgentUsage({ period: "24h" });
 		expect(tenantUsage.cloudflare).toBeUndefined();
 		expect(cloudflareUsageReport).not.toHaveBeenCalled();
 		expect(bedrock).toHaveBeenCalledWith(
@@ -1058,8 +1100,28 @@ describe("Cloudflare account costs require platform authority", () => {
 			estimatedCostUsd: 0.004,
 			unpricedCalls: 0,
 		});
+		expect(tenantUsage.vertexImages).toEqual([
+			{
+				model: imageCall.model,
+				source: "vertex-direct:skill-media-bridge",
+				calls: 1,
+				images: 1,
+				estimatedCostUsd: null,
+				unpricedCalls: 1,
+			},
+			{
+				model: imageCall.model,
+				source: imageCall.source,
+				calls: 3,
+				images: 2,
+				estimatedCostUsd: 0.038737,
+				unpricedCalls: 2,
+			},
+		]);
+		expect(tenantUsage.credits).toEqual([]);
+		expect(tenantUsage.groups).toEqual([]);
 
-		const platform = client(platformHuman(["billing:read"]));
+		const platform = client({ ...platformHuman(["billing:read"]), db });
 		await expect(
 			platform.getAgentUsage({ period: "7d" }),
 		).resolves.toMatchObject({ cloudflare: report });

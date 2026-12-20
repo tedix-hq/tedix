@@ -103,6 +103,19 @@ export const AgentUsageSchema = z.object({
 		z.object({ bucket: z.string(), credits: z.number().nonnegative() }),
 	),
 	creditFx: CreditFxRateSchema.nullable(),
+	/** Direct Vertex provider estimates; these calls do not debit Tedix credits. */
+	vertexImages: z
+		.array(
+			z.object({
+				model: z.string(),
+				source: z.string(),
+				calls: z.number().int().positive(),
+				images: z.number().int().nonnegative(),
+				estimatedCostUsd: z.number().nonnegative().nullable(),
+				unpricedCalls: z.number().int().nonnegative(),
+			}),
+		)
+		.optional(),
 	bedrock: z
 		.object({
 			calls: z.number().int().positive(),

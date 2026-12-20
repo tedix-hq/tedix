@@ -9,7 +9,10 @@ import { readRunnerUsage } from "@tedix/db/queries/work-items/runner-usage";
 import { listWorkOverEstimate } from "@tedix/db/queries/work-items/work-cost-variance";
 import { listDispatcherHealthReports } from "@tedix/db/queries/work-items/dispatcher-health-reports";
 import type { RunnerPlanUsage } from "@tedix/api-contract/schemas/runner-plan-usage";
-import { getOrgCallCostProvenanceGroups } from "@tedix/db/queries/tedi-usage-reports";
+import {
+	getOrgCallCostProvenanceGroups,
+	getOrgVertexImageUsage,
+} from "@tedix/db/queries/tedi-usage-reports";
 import { monthlyAllowanceCredits } from "@tedix/api-contract/utils/credit-pricing";
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import { getCreditPoolSnapshot } from "@tedix/db/queries/billing/credit-pool";
@@ -194,9 +197,10 @@ export const getAgentUsageContract = os.getAgentUsage
 					includeProjectCosts: true,
 				}),
 			),
+			shared(() => getOrgVertexImageUsage(context.db, orgId, { from, to })),
 		]);
 		const [
-			[runner, reports, overEstimate, credits, pool, outcomes],
+			[runner, reports, overEstimate, credits, pool, outcomes, vertexImages],
 			cloudflare,
 			bedrockGroups,
 			providerCreditPools,
@@ -325,6 +329,7 @@ export const getAgentUsageContract = os.getAgentUsage
 			overEstimate,
 			modelOutcomes: summarizeModelOutcomes(outcomes.rows),
 			creditFx: pool?.creditFx ?? null,
+			vertexImages,
 			bedrock: bedrock.calls > 0 ? bedrock : undefined,
 			cloudflare,
 			limits: Object.fromEntries(limits),

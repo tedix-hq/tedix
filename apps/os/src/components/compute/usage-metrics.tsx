@@ -146,7 +146,12 @@ export function UsageMetrics({
 					/>
 				</SettingsSection>
 			</TabsContent>
-			<TabsContent value="Models" keepMounted>
+			<TabsContent
+				value="Models"
+				keepMounted
+				className="grid gap-tedix-section"
+			>
+				<VertexImageUsage rows={usage.vertexImages ?? []} />
 				<UsageTable
 					label="Usage by model"
 					emptyTitle="No model usage in this period"
@@ -336,6 +341,54 @@ export function UsageMetrics({
 				</SheetContent>
 			</Sheet>
 		</>
+	);
+}
+
+const imageSourceNames: Record<string, string> = {
+	"vertex-direct:workspace-image": "Workspace chat",
+	"vertex-direct:skill-media-bridge": "Product-video keyframes",
+};
+
+function VertexImageUsage({
+	rows,
+}: {
+	rows: NonNullable<AgentUsage["vertexImages"]>;
+}) {
+	if (rows.length === 0) return null;
+	return (
+		<SettingsSection
+			heading="Image generation"
+			description="Google Vertex costs cover priced calls only. These calls do not use Tedix credits."
+		>
+			<UsageTable
+				label="Google Vertex image generation"
+				emptyTitle="No image generation in this period"
+				rows={rows}
+				rowKey={(row) => JSON.stringify([row.model, row.source])}
+				nameHeader="Model"
+				name={(row) => row.model}
+				renderName={(row) => (
+					<>
+						{row.model}
+						<div className="type-tedix-caption text-kumo-subtle">
+							{imageSourceNames[row.source] ?? row.source}
+						</div>
+					</>
+				)}
+				metrics={[
+					{ label: "Calls", value: (row) => formatCount(row.calls) },
+					{ label: "Recorded images", value: (row) => formatCount(row.images) },
+					{
+						label: "Estimated cost",
+						value: (row) => formatUsd(row.estimatedCostUsd),
+					},
+					{
+						label: "Unpriced calls",
+						value: (row) => formatCount(row.unpricedCalls),
+					},
+				]}
+			/>
+		</SettingsSection>
 	);
 }
 

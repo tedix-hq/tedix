@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 import type { OutboundProxyProps } from "../src/outbound-proxy";
+import { priceVertexFlashImage } from "../src/vertex-image-pricing";
 
 mock.module("cloudflare:workers", () => ({
 	WorkerEntrypoint: class {},
@@ -74,6 +75,32 @@ function ownKeyApi() {
 beforeEach(() => {
 	pending = [];
 	installFetch();
+});
+
+it("prices Vertex image and text output at their separate rates", () => {
+	const usage = {
+		promptTokenCount: 122,
+		candidatesTokenCount: 1300,
+		totalTokenCount: 1422,
+		candidatesTokensDetails: [
+			{ modality: "IMAGE", tokenCount: 1290 },
+			{ modality: "TEXT", tokenCount: 10 },
+		],
+	};
+	expect(priceVertexFlashImage(usage)).toEqual({
+		costUsd: 0.038762,
+		rateVersionId: "vertex-list:gemini-2.5-flash-image:global:2026-12-20",
+	});
+	expect(
+		priceVertexFlashImage({ ...usage, candidatesTokensDetails: undefined }),
+	).toBeNull();
+	expect(
+		priceVertexFlashImage({
+			...usage,
+			candidatesTokenCount: 1290,
+			totalTokenCount: 1412,
+		}),
+	).toBeNull();
 });
 afterEach(() => {
 	globalThis.fetch = originalFetch;

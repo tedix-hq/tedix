@@ -37,6 +37,10 @@ import type { SkillRuntimeEnv } from "./env";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { isVertexHost } from "./vertex-host";
+import {
+	priceVertexFlashImage,
+	VERTEX_FLASH_IMAGE_MODEL,
+} from "./vertex-image-pricing";
 import { hostMatches, fetchHttpOnly } from "./outbound-helpers";
 import {
 	verifyProductKeyframeGate,
@@ -115,16 +119,42 @@ type ApiService = {
 	recordCallCostTelemetry(points: CallCostAnalyticsEvent[]): Promise<void>;
 };
 
-/** `usageMetadata` token counts of a JSON response, read from a clone. */
-async function responseUsageTokens(upstream: Response) {
+/** Read usage from a clone without consuming the caller's response. */
+async function responseUsage(upstream: Response) {
 	try {
-		const body = (await upstream.clone().json()) as {
+		return (await upstream.clone().json()) as {
 			usageMetadata?: unknown;
+			candidates?: Array<{
+				content?: {
+					parts?: Array<{ inlineData?: { mimeType?: string; data?: string } }>;
+				};
+			}>;
 		} | null;
-		return vertexUsageTokens(body?.usageMetadata);
 	} catch {
-		return undefined;
+		return null;
 	}
+}
+
+async function responseUsageTokens(upstream: Response) {
+	const response = await responseUsage(upstream);
+	return response ? vertexUsageTokens(response.usageMetadata) : undefined;
+}
+
+function generatedImageCount(
+	response: Awaited<ReturnType<typeof responseUsage>>,
+) {
+	if (!response) return null;
+	if (!Array.isArray(response.candidates)) return 0;
+	return response.candidates
+		.flatMap((candidate) =>
+			Array.isArray(candidate?.content?.parts) ? candidate.content.parts : [],
+		)
+		.filter(
+			(part) =>
+				part?.inlineData?.data &&
+				typeof part.inlineData.mimeType === "string" &&
+				part.inlineData.mimeType.startsWith("image/"),
+		).length;
 }
 
 export class OutboundProxy extends WorkerEntrypoint<
@@ -209,10 +239,11 @@ export class OutboundProxy extends WorkerEntrypoint<
 		const write = (async () => {
 			const db = await this.vertexLedgerDb();
 			if (!db) return;
-			let priced: { costUsd: number; rateVersionId: string } | null = null;
+			let priced = input.priced ?? null;
 			let costReason = input.costReason ?? null;
 			const tokens = input.tokens;
 			if (
+				input.usageKind !== "image_generation" &&
 				input.success !== false &&
 				typeof tokens?.inputTokens === "number" &&
 				typeof tokens?.outputTokens === "number"
@@ -279,19 +310,42 @@ export class OutboundProxy extends WorkerEntrypoint<
 		const startedAt = Date.now();
 		const upstream = await fetchHttpOnly(request);
 		const ledger = (async () => {
-			const tokens = meta.extractUsageTokens
-				? await responseUsageTokens(upstream)
-				: undefined;
+			const response = meta.extractUsageTokens
+				? await responseUsage(upstream)
+				: null;
+			const url = new URL(request.url);
+			const imageGeneration = meta.usageKind === "image_generation";
+			const useImageListPrice =
+				imageGeneration &&
+				meta.model === VERTEX_FLASH_IMAGE_MODEL &&
+				url.pathname.includes("/locations/global/");
+			const priced =
+				upstream.ok && useImageListPrice
+					? priceVertexFlashImage(response?.usageMetadata)
+					: null;
 			this.recordVertexCall({
 				source: `vertex-direct:${meta.source}`,
 				model: meta.model,
-				providerBaseUrl: new URL(request.url).origin,
+				providerBaseUrl: url.origin,
 				success: upstream.ok,
 				callDurationMs: Date.now() - startedAt,
-				tokens,
+				tokens: response
+					? vertexUsageTokens(response.usageMetadata)
+					: undefined,
 				usageKind: meta.usageKind,
 				usageUnit: meta.usageUnit,
-				usageQuantity: meta.usageQuantity,
+				usageQuantity: imageGeneration
+					? upstream.ok
+						? generatedImageCount(response)
+						: 0
+					: meta.usageQuantity,
+				priced,
+				costReason:
+					imageGeneration && !priced
+						? useImageListPrice
+							? "invalid_usage"
+							: "missing_rate"
+						: undefined,
 			});
 		})().catch((error) => {
 			console.warn("vertex-direct ledger read failed", error);

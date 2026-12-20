@@ -95,6 +95,7 @@ function render(
 	permissions: string[],
 	cloudflare?: AgentUsage["cloudflare"],
 	bedrock?: AgentUsage["bedrock"],
+	vertexImages?: AgentUsage["vertexImages"],
 ) {
 	const client = new QueryClient();
 	authority.permissions = permissions;
@@ -105,7 +106,7 @@ function render(
 	client.setQueryData(
 		osQuery.billing.getAgentUsage.queryOptions({ input: { period: "7d" } })
 			.queryKey,
-		{ ...usage, cloudflare, bedrock },
+		{ ...usage, cloudflare, bedrock, vertexImages },
 	);
 	const html = renderToStaticMarkup(
 		<QueryClientProvider client={client}>
@@ -169,6 +170,39 @@ describe("Billing page layout", () => {
 });
 
 describe("Usage and Billing cost totals", () => {
+	it("shows workspace and keyframe costs in Models separately from Work runs and credits", () => {
+		const body = render(["billing:read"], undefined, undefined, [
+			{
+				model: "gemini-2.5-flash-image",
+				source: "vertex-direct:workspace-image",
+				calls: 2,
+				images: 2,
+				estimatedCostUsd: 0.038737,
+				unpricedCalls: 1,
+			},
+			{
+				model: "gemini-2.5-flash-image",
+				source: "vertex-direct:skill-media-bridge",
+				calls: 1,
+				images: 1,
+				estimatedCostUsd: null,
+				unpricedCalls: 1,
+			},
+		]);
+		const rows = body.querySelectorAll(
+			'[data-slot="list-layout"][aria-label="Google Vertex image generation"] tbody tr',
+		);
+		expect(Array.from(rows, (row) => row.textContent)).toEqual([
+			"gemini-2.5-flash-imageWorkspace chat22$0.041",
+			"gemini-2.5-flash-imageProduct-video keyframes11—1",
+		]);
+		expect(
+			rows[0]?.closest('[role="tabpanel"]')?.getAttribute("hidden"),
+		).not.toBeNull();
+		expect(body.textContent).toContain("These calls do not use Tedix credits.");
+		expect(body.textContent).toContain("$3.20");
+	});
+
 	it("shows the completed-item cost for each project when available", () => {
 		const table = render(["billing:read"]).querySelector(
 			'[aria-label="Cost by project"] table',
