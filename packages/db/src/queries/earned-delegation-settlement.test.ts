@@ -1013,6 +1013,29 @@ describe("earned delegation settlement", () => {
 		await expectCancelledDecision(engine, proposal.id);
 	});
 
+	it("stores the scope of an approved grant as a JSON object", async () => {
+		const { db, engine } = await fixture();
+		const { activity } = await createSingleObservationActivity(
+			db,
+			engine,
+			"engineering.grant-scope",
+		);
+		const proposal = await createPromotionProposal(
+			db,
+			productionGrantInput("grant-scope", activity.id),
+		);
+
+		await decidePromotionProposal(db, approval(proposal.id));
+
+		const { rows } = await engine.query(
+			"SELECT scope FROM tedi_entrustment_grants WHERE last_decision_id = $1",
+			[proposal.id],
+		);
+		expect(rows).toEqual([
+			{ scope: expect.objectContaining({ environments: ["production"] }) },
+		]);
+	});
+
 	it("requires target-environment evidence at proposal and settlement", async () => {
 		const { db, engine } = await fixture();
 		const { activity, observation } = await createSingleObservationActivity(
