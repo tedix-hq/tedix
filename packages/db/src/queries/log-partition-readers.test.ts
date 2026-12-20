@@ -141,8 +141,10 @@ describe("partition-aware query callers", () => {
 		},
 	);
 
-	it("finds a reconcile reply in a historical store without reading the directory", async () => {
+	it("reads recent replies only from main and searches logs for older attempts", async () => {
 		const { main, active, old } = await split();
+		using clock = vi.spyOn(Date, "now");
+		clock.mockReturnValue(Date.parse("2026-01-17T00:00:00Z"));
 		const prepares = [main, active, old].map(({ binding, sqlite }) => {
 			sqlite.exec(
 				tableDdl(kernelRuntimeEvents, {
@@ -158,29 +160,45 @@ describe("partition-aware query callers", () => {
 			runId: "run",
 			messageId: "reply",
 		};
-		await old.db.insert(kernelRuntimeEvents).values({
+		const reply = {
 			...input,
 			id: "answer",
-			kind: "message.completed",
+			kind: "message.completed" as const,
 			createdAt: "2026-01-02",
 			payload: { role: "assistant", content: "Done" },
-		});
+		};
+		await old.db.insert(kernelRuntimeEvents).values(reply);
 		expect(
 			await findKernelRunAssistantReply(main.db, {
 				...input,
 				notBefore: "2026-01-01",
 			}),
 		).toEqual({ id: "answer", createdAt: "2026-01-02" });
+		for (const prepare of prepares) {
+			expect(prepare).not.toHaveBeenCalledWith(
+				expect.stringContaining('from "log_partition"'),
+			);
+			prepare.mockClear();
+		}
 		expect(
 			await findKernelRunAssistantReply(main.db, {
 				...input,
 				notBefore: "2026-01-03",
 			}),
 		).toBeUndefined();
-		for (const prepare of prepares)
-			expect(prepare).not.toHaveBeenCalledWith(
-				expect.stringContaining('from "log_partition"'),
-			);
+		await main.db.insert(kernelRuntimeEvents).values({
+			...reply,
+			id: "recent",
+			createdAt: "2026-01-03",
+		});
+		expect(
+			await findKernelRunAssistantReply(main.db, {
+				...input,
+				notBefore: "2026-01-03",
+			}),
+		).toEqual({ id: "recent", createdAt: "2026-01-03" });
+		for (const prepare of prepares.slice(1))
+			expect(prepare).not.toHaveBeenCalled();
 	});
 
 	it("fans unbounded analytics out to historical bindings with tenant filters", async () => {

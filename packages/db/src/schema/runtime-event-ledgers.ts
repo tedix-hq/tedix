@@ -8,6 +8,8 @@ import {
 import { organizations } from "./organizations";
 import { tedis } from "./tedis";
 
+export const KERNEL_RUNTIME_EVENT_MIN_KEEP_DAYS = 14;
+
 export function kernelReplyTimestamp(createdAt: SQLWrapper) {
 	// SQLite accepts volatile date inputs such as 'now'. Index only stored dates.
 	return sql`CASE WHEN ${createdAt} GLOB '*[0-9]*' THEN julianday(${createdAt}) END`;

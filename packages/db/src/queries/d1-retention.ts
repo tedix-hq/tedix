@@ -8,6 +8,7 @@ import { auditEvents } from "../schema/audit-events";
 import { billingUsageQuarantines } from "../schema/billing-usage";
 import { skillRunArtifacts } from "../schema/cognitive";
 import {
+	KERNEL_RUNTIME_EVENT_MIN_KEEP_DAYS,
 	kernelRuntimeEvents,
 	tediRuntimeEvents,
 } from "../schema/runtime-event-ledgers";
@@ -96,7 +97,7 @@ export const D1_RETENTION_TABLES: Readonly<
 		kernelRuntimeEvents,
 		kernelRuntimeEvents.createdAt,
 		"text",
-		14,
+		KERNEL_RUNTIME_EVENT_MIN_KEEP_DAYS,
 	),
 	skill_run_artifacts: spec(
 		"skill_run_artifacts",

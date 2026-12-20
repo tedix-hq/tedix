@@ -10,10 +10,12 @@ import {
 	or,
 	sql,
 } from "drizzle-orm";
+import { getLogStores } from "../../client";
 import { coreTable } from "../../core-store/client";
 import { coreStore, jsonRead, jsonType } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import {
+	KERNEL_RUNTIME_EVENT_MIN_KEEP_DAYS,
 	isD1KernelAssistantReply,
 	kernelReplyTimestamp,
 	kernelRuntimeEvents as d1KernelRuntimeEvents,
@@ -235,6 +237,10 @@ export async function findKernelRunAssistantReply(
 ): Promise<{ id: string; createdAt: string } | undefined> {
 	const notBefore = Date.parse(input.notBefore);
 	if (!Number.isFinite(notBefore)) return undefined;
+	// Kernel events are written to main. Only retention copies them to logs,
+	// and its exclusive UTC-day cutoff cannot reach a reply inside this window.
+	if (notBefore >= Date.now() - KERNEL_RUNTIME_EVENT_MIN_KEEP_DAYS * 86_400_000)
+		db = getLogStores(db)?.main ?? db;
 	const cutoff = new Date(notBefore).toISOString();
 	const kernelRuntimeEvents = coreTable(db, d1KernelRuntimeEvents);
 	// This exact run lookup is indexed on each store. A cold directory read
