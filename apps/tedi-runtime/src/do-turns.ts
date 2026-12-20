@@ -16,7 +16,10 @@ import { runtimeWorkflow } from "./runtime-workflow";
 import { runtimeWorkflowDispatch } from "./runtime-workflow-dispatch";
 import { runtimeWorkflowFanout } from "./runtime-workflow-fanout";
 import { runtimeWorkflowImages } from "./runtime-workflow-images";
-import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
+import {
+	buildWorkflowRetryEvent,
+	workflowRetryIdentity,
+} from "./do-turn-dispatch";
 import type {
 	PiStepReceipt,
 	PiStepReservation,
@@ -331,23 +334,19 @@ export abstract class AgentTediDOTurns extends AgentTediDOHostMethods {
 	): Promise<void> {
 		try {
 			await this.ensureIdentity();
-			const { tediId, slug } = this.state;
-			if (!tediId) return;
+			const identity = workflowRetryIdentity(this.state);
+			if (!identity) return;
 			const platform = await this.getPlatformClient();
 			if (!platform) return;
-			await platform.recordRuntimeEvent({
-				id: crypto.randomUUID(),
-				tediId,
-				conversationId: buildTediConversationId({
-					tediRef: slug || tediId,
-					sessionKey: context.sessionKey,
+			await platform.recordRuntimeEvent(
+				buildWorkflowRetryEvent({
+					...identity,
+					id: crypto.randomUUID(),
+					context,
+					payload,
+					createdAt: new Date().toISOString(),
 				}),
-				runId: context.runId,
-				kind: "step.retry",
-				payload,
-				runtime: { backend: "cloudflare-agents" },
-				createdAt: new Date().toISOString(),
-			});
+			);
 		} catch (error) {
 			console.warn(
 				`[isolate.workflow] retry ownership marker failed run=${context.runId}`,
