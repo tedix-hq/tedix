@@ -1,4 +1,5 @@
 import { env, exports as workerExports } from "cloudflare:workers";
+import { createExecutionContext } from "cloudflare:test";
 import {
 	afterEach,
 	beforeAll,
@@ -19,10 +20,10 @@ import {
 } from "emdash";
 import type { EmDashDBStub } from "./emdash-db";
 import { tenantPluginCanaryEnabled } from "./tenant-entrypoint";
-import type {
-	PluginHostResult,
+import {
+	type PluginHostResult,
 	TenantPluginHost,
-	TenantPluginHostScope,
+	type TenantPluginHostScope,
 } from "./tenant-plugin-executor";
 
 const {
@@ -281,11 +282,19 @@ describe("parent-hosted Emdash sandbox runner", () => {
 
 	test("validates a private zero-capability bundle before any tenant state exists", async () => {
 		const host = pluginHost("runner-preflight");
-		const validate = (changes: object) =>
-			host.validateBundle({ ...SANDBOX_MANIFEST, ...changes }, SANDBOX_CODE);
-		expect(await validate({ admin: { pages: [], widgets: [] } })).toEqual({
+		const manifest = { ...SANDBOX_MANIFEST, admin: { pages: [], widgets: [] } };
+		expect(await host.validateBundle(manifest, SANDBOX_CODE)).toEqual({
 			ok: true,
 			value: null,
+		});
+	});
+
+	test("preflight rejects unsupported manifest declarations and empty bundles", () => {
+		// The Workers pool exercises RPC above. Call the synchronous host method
+		// directly for the policy matrix to avoid one RPC round trip per case.
+		const host = new TenantPluginHost(createExecutionContext(), {
+			LOADER: loader,
+			DB_DO: namespace,
 		});
 		for (const changes of [
 			{ capabilities: ["network:request"] },
@@ -297,18 +306,21 @@ describe("parent-hosted Emdash sandbox runner", () => {
 			{ routes: [{ name: "read", public: true }] },
 			{ routes: [{ name: "read", response: "raw" }] },
 		]) {
-			expect(await validate(changes), JSON.stringify(changes)).toMatchObject({
+			expect(
+				host.validateBundle({ ...SANDBOX_MANIFEST, ...changes }, SANDBOX_CODE),
+				JSON.stringify(changes),
+			).toMatchObject({
 				ok: false,
 				error: expect.stringMatching(
 					/unsupported host access|Invalid sandbox plugin/,
 				),
 			});
 		}
-		expect(await host.validateBundle(SANDBOX_MANIFEST, "")).toMatchObject({
+		expect(host.validateBundle(SANDBOX_MANIFEST, "")).toMatchObject({
 			ok: false,
 			error: expect.stringMatching(/Invalid sandbox plugin bundle/),
 		});
-	}, 15_000);
+	});
 
 	test("keeps field widgets declarative at validation and revalidates the canonical bundle at execution", async () => {
 		const slug = `widget-${crypto.randomUUID().slice(0, 12)}`;
