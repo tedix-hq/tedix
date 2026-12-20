@@ -1,8 +1,8 @@
+import { createMigratedPostgres } from "../test/test-postgres";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createDbClient } from "../client";
-import { createDbQueryClient } from "../query-client";
 import { decisionEdges } from "../schema/decision-graph";
 import { organizations } from "../schema/organizations";
 import { createD1Facade } from "../test/d1-facade";
@@ -23,8 +23,9 @@ const MIGRATION = new URL(
 	import.meta.url,
 );
 
-function fixture(seedBeforeMigration = false) {
+function d1BackfillFixture() {
 	const sqlite = new DatabaseSync(":memory:");
+	onTestFinished(() => sqlite.close());
 	sqlite.exec(schemaDdl(organizations, decisionEdges));
 	// Same shape as the control-plane migration; created_at defaults in SQL.
 	sqlite.exec(`
@@ -47,23 +48,27 @@ function fixture(seedBeforeMigration = false) {
 	sqlite
 		.prepare("INSERT INTO organizations(id,name,slug) VALUES(?,?,?)")
 		.run(ORG, "Lighthouse", "lighthouse");
-	if (seedBeforeMigration) {
-		sqlite.exec(`INSERT INTO decision_edges
+	sqlite.exec(`INSERT INTO decision_edges
 			(id, org_id, from_kind, from_id, kind, to_kind, to_id, source, occurred_at, created_at, updated_at)
 			VALUES ('edge-old', '${ORG}', 'work_item', 'work-a', 'blocks', 'work_item', 'work-b', 'backfill',
 				'2026-10-20T08:00:00.000Z', '2026-10-20T08:00:00.000Z', '2026-10-20T08:00:00.000Z')`);
-	}
 	for (const statement of readFileSync(MIGRATION, "utf8").split(
 		"--> statement-breakpoint",
 	)) {
 		sqlite.exec(statement);
 	}
 	const d1 = createD1Facade(sqlite);
-	return {
-		sqlite,
-		queries: createDbQueryClient(d1),
-		db: createDbClient(d1),
-	};
+	return createDbClient(d1);
+}
+
+async function fixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.query(
+		"INSERT INTO organizations (id, name, slug) VALUES ($1, 'Lighthouse', 'lighthouse')",
+		[ORG],
+	);
+	return { db, engine };
 }
 
 const blocks = {
@@ -75,8 +80,8 @@ const blocks = {
 };
 
 describe("decision edge graph projection triggers", () => {
-	it("seeds edges that existed before the triggers", async () => {
-		const { db } = fixture(true);
+	it("applies the legacy D1 decision edge backfill", async () => {
+		const db = d1BackfillFixture();
 		const events = await readGraphProjectionBatch(db, ORG, 0);
 		expect(events).toEqual([
 			expect.objectContaining({
@@ -94,17 +99,16 @@ describe("decision edge graph projection triggers", () => {
 	});
 
 	it("appends upserts, skips unchanged rewrites and tombstones deletes", async () => {
-		const { db, queries, sqlite } = fixture();
-		await upsertDecisionEdges(queries, ORG, [blocks]);
+		const { db, engine } = await fixture();
+		await upsertDecisionEdges(db, ORG, [blocks]);
 		// A rewrite that only refreshes source/updated_at is not a graph change.
-		await upsertDecisionEdges(queries, ORG, [
-			{ ...blocks, source: "backfill" },
-		]);
-		await upsertDecisionEdges(queries, ORG, [{ ...blocks, note: "Ship gate" }]);
-		const id = (
-			sqlite.prepare("SELECT id FROM decision_edges").get() as { id: string }
-		).id;
-		sqlite.prepare("DELETE FROM decision_edges WHERE id = ?").run(id);
+		await upsertDecisionEdges(db, ORG, [{ ...blocks, source: "backfill" }]);
+		await upsertDecisionEdges(db, ORG, [{ ...blocks, note: "Ship gate" }]);
+		const {
+			rows: [edge],
+		} = await engine.query<{ id: string }>("SELECT id FROM decision_edges");
+		const id = edge!.id;
+		await engine.query("DELETE FROM decision_edges WHERE id = $1", [id]);
 
 		const events = await readGraphProjectionBatch(db, ORG, 0);
 		expect(events.map((event) => event.operation)).toEqual([
@@ -128,13 +132,13 @@ describe("decision edge graph projection triggers", () => {
 	});
 
 	it("hydrates the current canonical row inside the organization", async () => {
-		const { db, queries } = fixture();
-		await upsertDecisionEdges(queries, ORG, [blocks]);
+		const { db } = await fixture();
+		await upsertDecisionEdges(db, ORG, [blocks]);
 		const [event] = await readGraphProjectionBatch(db, ORG, 0);
 		const [row] = await hydrateCanonicalGraphProjectionRows(db, [event!]);
 		expect(row).toMatchObject({ org_id: ORG, kind: "blocks", to_id: "work-b" });
 		await expect(
-			getDecisionEdgeForProjection(queries, {
+			getDecisionEdgeForProjection(db, {
 				organizationId: "fictional-harbor",
 				edgeId: event!.entityId,
 			}),

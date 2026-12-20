@@ -1,5 +1,14 @@
-import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import {
+	createMigratedPostgres,
+	type PostgresTestEngine,
+} from "../../test/test-postgres";
+import {
+	beforeEach,
+	describe,
+	expect,
+	it,
+	onTestFinished,
+} from "vite-plus/test";
 import { describeGovernanceConformance } from "@tedix/agent-governance/conformance";
 import {
 	createInMemoryAdapters,
@@ -11,11 +20,7 @@ import {
 } from "@tedix/agent-governance/memory-transfer";
 import type { MemoryRevision } from "@tedix/agent-governance/types";
 import { hashValue } from "@tedix/agent-governance/hash";
-import { createDbClient } from "../../client";
-import { memoryFacts } from "../../schema/memory-facts";
-import { memoryEdges } from "../../schema/memory-edges";
-import { createD1Facade } from "../../test/d1-facade";
-import { schemaDdl } from "../../test/schema-ddl";
+import { memoryFacts, memoryEdges } from "../../schema-pg/core";
 import { OrganizationMemoryAdapter, factReviewState } from "./memory-adapter";
 import { getFactById } from "./facts";
 import { searchFacts } from "./fact-search";
@@ -24,41 +29,31 @@ const provenance = {
 	actor: { id: "agent-1", kind: "agent" },
 	source: { surface: "test" },
 };
-const databases: DatabaseSync[] = [];
-afterEach(() => {
-	for (const db of databases.splice(0)) db.close();
-});
-function fixture(onPrepare?: (query: string, sqlite: DatabaseSync) => void) {
-	const sqlite = new DatabaseSync(":memory:");
-	databases.push(sqlite);
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(schemaDdl(memoryFacts, memoryEdges));
-	const plans = new Map<string, string[]>();
-	const db = createDbClient(
-		createD1Facade(sqlite, {
-			onPrepare(query) {
-				onPrepare?.(query, sqlite);
-				if (query.startsWith("select") && query.includes("INDEXED BY")) {
-					const params = Array.from(query.matchAll(/\?/g), () => "");
-					plans.set(
-						query,
-						(
-							sqlite.prepare(`EXPLAIN QUERY PLAN ${query}`).all(...params) as {
-								detail: string;
-							}[]
-						).map((row) => row.detail),
-					);
-				}
-			},
-		}),
-	);
-	const memory = new OrganizationMemoryAdapter(db, scope);
-	return { sqlite, db, memory, plans };
+async function fixture(
+	beforeQuery?: (query: string, engine: PostgresTestEngine) => void,
+) {
+	const { db, pg, engine, close } = await createMigratedPostgres((query) => {
+		beforeQuery?.(query, engine);
+	});
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations (id, name, slug) VALUES
+			('org-test', 'Example', 'example'), ('org-other', 'Other', 'other');
+		INSERT INTO tedis (id, organization_id, name, slug)
+			VALUES ('owner', 'org-test', 'Owner', 'owner');
+	`);
+	return { db, pg, memory: new OrganizationMemoryAdapter(db, scope) };
 }
-describeGovernanceConformance("Organization fact memory conformance", () => ({
-	...createInMemoryAdapters(),
-	memory: fixture().memory,
-}));
+describe("Organization fact memory", () => {
+	let fixtures: Awaited<ReturnType<typeof fixture>>[];
+	beforeEach(async () => {
+		fixtures = [await fixture(), await fixture()];
+	});
+	describeGovernanceConformance("Organization fact memory conformance", () => ({
+		...createInMemoryAdapters(),
+		memory: fixtures.shift()!.memory,
+	}));
+});
 describe("organization fact memory", () => {
 	it("round-trips imported history with timestamps, reviews and rollback links", async () => {
 		const source = new InMemoryMemoryAdapter(
@@ -86,7 +81,7 @@ describe("organization fact memory", () => {
 		});
 		await source.rollback("history", first.revisionId, provenance);
 		const original = await exportMemory(source);
-		const { memory } = fixture();
+		const { memory } = await fixture();
 		expect(await importMemory(memory, original, "source-store")).toBe(3);
 		const parse = (bundle: string): MemoryRevision[] =>
 			bundle
@@ -114,7 +109,7 @@ describe("organization fact memory", () => {
 		);
 	});
 	it("maps fact review statuses without changing reader, search or edge results", async () => {
-		const { db, memory } = fixture();
+		const { db, pg, memory } = await fixture();
 		const statuses = [
 			"pending",
 			"confirmed",
@@ -127,24 +122,25 @@ describe("organization fact memory", () => {
 			null,
 		] as const;
 		for (const [index, reviewStatus] of statuses.entries())
-			await db.insert(memoryFacts).values({
+			await pg.insert(memoryFacts).values({
 				id: `fact-${index}`,
 				...scope,
 				tediId: "owner",
 				content: `Fact ${index}`,
 				factType: "technical",
+				confidence: 0.9 - index * 0.05,
 				reviewStatus,
 				source: "doc://guide",
 				sourceSessionId: "session-1",
 				metadata: { retained: true },
 			});
-		await db.insert(memoryEdges).values({
+		await pg.insert(memoryEdges).values({
 			id: "edge",
 			sourceFactId: "fact-0",
 			targetFactId: "fact-1",
 			relationType: "related_to",
 		});
-		const edgesBefore = await db.select().from(memoryEdges);
+		const edgesBefore = await pg.select().from(memoryEdges);
 		const before = await searchFacts(db, scope);
 		const factBefore = await getFactById(db, scope, "fact-1");
 		for (const [index, status] of statuses.entries()) {
@@ -188,16 +184,18 @@ describe("organization fact memory", () => {
 		expect((await getFactById(db, scope, "fact-1"))?.metadata?.retained).toBe(
 			true,
 		);
-		expect(await db.select().from(memoryEdges)).toEqual(edgesBefore);
+		expect(await pg.select().from(memoryEdges)).toEqual(edgesBefore);
 	});
 	it("fences tenants and competing writes while preserving external fact edits", async () => {
 		let compete = false;
-		const { db, memory } = fixture((query, sqlite) => {
+		let winner: Promise<{ affectedRows: number }> | undefined;
+		const { db, pg, memory } = await fixture((query, engine) => {
 			if (compete && query.startsWith("update")) {
 				compete = false;
-				sqlite
-					.prepare("UPDATE memory_facts SET content = ? WHERE id = ?")
-					.run("competing", "key");
+				winner = engine.query(
+					"UPDATE memory_facts SET content = $1 WHERE id = $2",
+					["competing", "key"],
+				);
 			}
 		});
 		await memory.write({ key: "key", value: "first", provenance });
@@ -221,7 +219,7 @@ describe("organization fact memory", () => {
 				}),
 		).toThrow("workspace store");
 		// An existing writer's content edit is captured before the next adapter write.
-		await db.update(memoryFacts).set({ content: "external" });
+		await pg.update(memoryFacts).set({ content: "external" });
 		await memory.write({ key: "key", value: "third", provenance });
 		expect((await memory.history("key")).map((r) => r.value)).toEqual([
 			"first",
@@ -232,6 +230,7 @@ describe("organization fact memory", () => {
 		await expect(
 			memory.write({ key: "key", value: "lost", provenance }),
 		).rejects.toThrow("Memory fact changed concurrently");
+		expect(await winner).toMatchObject({ affectedRows: 1 });
 		expect((await memory.read("key"))?.current.value).toBe("competing");
 		expect(await memory.history("key")).toHaveLength(4);
 	});

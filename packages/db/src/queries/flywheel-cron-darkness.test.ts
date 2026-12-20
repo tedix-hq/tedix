@@ -1,11 +1,10 @@
-import { DatabaseSync } from "node:sqlite";
 import { sql } from "drizzle-orm";
 import { expect, it, onTestFinished } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { booleanValue } from "../core-store/dialect";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { createPGliteFacade } from "../test/pglite-facade";
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	type DarkCognitiveCron,
 	findDarkCognitiveCrons,
@@ -25,18 +24,20 @@ const NOW = Date.parse("2026-07-16T12:00:00.000Z");
 const hoursAgo = (hours: number) =>
 	new Date(NOW - hours * 60 * 60 * 1000).toISOString();
 
-function migratedD1() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	onTestFinished(() => sqlite.close());
-	return { sqlite, db: createDbClient(createD1Facade(sqlite)) };
+async function fixture() {
+	const { db, close, engine } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations (id, name, slug) VALUES
+			('org-1', 'Example', 'example'), ('org-other', 'Other', 'other');
+	`);
+	return { db, engine };
 }
 
 it("uses latest stamps for darkness and first stamps for participation on active tedis", async () => {
-	const { db, sqlite } = migratedD1();
-	const insertTedi = sqlite.prepare(
-		`INSERT INTO tedis (id, organization_id, name, slug, runtime_state, runtime_overrides)
-		 VALUES (?1, ?2, ?1, ?1, ?3, ?4)`,
-	);
+	const { db, engine } = await fixture();
+	const insertTedi = `INSERT INTO tedis (id, organization_id, name, slug, runtime_state, runtime_overrides)
+		 VALUES ($1, $2, $1, $1, $3, $4)`;
 	const policy = JSON.stringify({
 		cronPolicy: {
 			cronTemplates: [
@@ -47,72 +48,78 @@ it("uses latest stamps for darkness and first stamps for participation on active
 			].map((name) => ({ name, schedule: "0 9 * * *", message: "Review" })),
 		},
 	});
-	insertTedi.run(TEDI, ORG, "active", policy);
-	insertTedi.run("archived-tedi", ORG, "archived", policy);
+	await engine.query(insertTedi, [TEDI, ORG, "active", policy]);
+	await engine.query(insertTedi, ["archived-tedi", ORG, "archived", policy]);
 
-	const insertExecution = sqlite.prepare(
-		`INSERT INTO tedi_cron_executions
+	const insertExecution = `INSERT INTO tedi_cron_executions
 		 (id, tedi_id, org_id, cron_name, fire_key, status, started_at, created_at)
-		 VALUES (?1, ?2, ?3, ?4, ?1, ?5, ?6, ?6)`,
-	);
-	insertExecution.run(
+		 VALUES ($1, $2, $3, $4, $1, $5, $6, $6)`;
+	await engine.query(insertExecution, [
 		"old-brain",
 		TEDI,
 		ORG,
 		"brain-reflection",
 		"failure",
 		hoursAgo(480),
-	);
-	insertExecution.run(
+	]);
+	await engine.query(insertExecution, [
 		"new-brain",
 		TEDI,
 		ORG,
 		"brain-reflection",
 		"success",
 		hoursAgo(4),
-	);
-	insertExecution.run(
+	]);
+	await engine.query(insertExecution, [
 		"old-objective",
 		TEDI,
 		ORG,
 		"objective-review",
 		"failure",
 		hoursAgo(100),
-	);
-	insertExecution.run(
+	]);
+	await engine.query(insertExecution, [
 		"old-knowledge",
 		TEDI,
 		ORG,
 		"knowledge-freshness",
 		"success",
 		hoursAgo(100),
-	);
-	insertExecution.run(
+	]);
+	await engine.query(insertExecution, [
 		"new-knowledge",
 		TEDI,
 		ORG,
 		"knowledge-freshness",
 		"failure",
 		hoursAgo(40),
-	);
-	insertExecution.run(
+	]);
+	await engine.query(insertExecution, [
 		"archived",
 		"archived-tedi",
 		ORG,
 		"brain-reflection",
 		"failure",
 		hoursAgo(500),
-	);
+	]);
 
 	// The newer scheduled run wins over the old legacy stamp and is exactly at
 	// objective-review's six-hour grace boundary.
-	sqlite
-		.prepare(
-			`INSERT INTO skill_runs
-			 (id, organization_id, tedi_id, skill_slug, status, started_at, created_by, skill_id, workflow_instance_id, runtime_environment)
-			 VALUES ('scheduled', ?, ?, 'platform-objective-review-dogfood', 'completed', ?, 'schedule', 'skill', 'workflow', 'production')`,
-		)
-		.run(ORG, TEDI, hoursAgo(6));
+	await engine.query(
+		`
+		INSERT INTO skill_entries (id, organization_id, slug, title, content)
+			VALUES ('skill', $1, 'platform-objective-review-dogfood', 'Objective review', 'Fixture');
+	`,
+		[ORG],
+	);
+	await engine.query(
+		`
+		INSERT INTO skill_runs
+			(id, organization_id, tedi_id, skill_slug, status, started_at, created_by, skill_id, workflow_instance_id, runtime_environment)
+		VALUES ('scheduled', $1, $2, 'platform-objective-review-dogfood', 'completed', $3, 'schedule', 'skill', 'workflow', 'production')
+	`,
+		[ORG, TEDI, hoursAgo(6)],
+	);
 
 	const findings = await findDarkCognitiveCrons(db, { now: NOW });
 
@@ -157,7 +164,7 @@ it("gives never-stamped crons their grace period on a fresh tedi", () => {
 });
 
 it("refreshes one alert as darkness changes and leaves it closed after resolution", async () => {
-	const { db, sqlite } = migratedD1();
+	const { db, engine } = await fixture();
 	const finding: DarkCognitiveCron = {
 		tediId: TEDI,
 		orgId: ORG,
@@ -169,12 +176,16 @@ it("refreshes one alert as darkness changes and leaves it closed after resolutio
 		lastStatus: "failure",
 		hoursSinceLastExecution: 13,
 	};
-	const alerts = sqlite.prepare(
-		`SELECT id, disposition, description FROM work_items WHERE org_id = ?`,
-	);
+	const alerts = async () =>
+		(
+			await engine.query(
+				"SELECT id, disposition, description FROM work_items WHERE org_id = $1",
+				[ORG],
+			)
+		).rows;
 
 	await upsertCronDarknessWorkItems(db, [finding], hoursAgo(0));
-	const [created] = alerts.all(ORG);
+	const [created] = await alerts();
 	const alertId = created?.id;
 	if (typeof alertId !== "string")
 		throw new Error("Expected a persisted alert ID");
@@ -193,7 +204,7 @@ it("refreshes one alert as darkness changes and leaves it closed after resolutio
 		],
 		hoursAgo(-24),
 	);
-	expect(alerts.all(ORG)).toEqual([
+	expect(await alerts()).toEqual([
 		expect.objectContaining({
 			id: alertId,
 			disposition: "proposed",
@@ -201,90 +212,65 @@ it("refreshes one alert as darkness changes and leaves it closed after resolutio
 		}),
 	]);
 
-	sqlite
-		.prepare("UPDATE work_items SET disposition = 'completed' WHERE id = ?")
-		.run(alertId);
+	await engine.query(
+		"UPDATE work_items SET disposition = 'completed' WHERE id = $1",
+		[alertId],
+	);
 	await upsertCronDarknessWorkItems(
 		db,
 		[{ ...finding, hoursSinceLastExecution: 61 }],
 		hoursAgo(-48),
 	);
-	expect(alerts.all(ORG)).toEqual([
+	expect(await alerts()).toEqual([
 		expect.objectContaining({ id: alertId, disposition: "completed" }),
 	]);
 });
 
-function summarySchema(store: "d1" | "pglite") {
-	return `
-		CREATE TABLE skill_entries (
-			id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, slug TEXT
-		);
-		CREATE TABLE skill_schedules (
-			id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, skill_id TEXT NOT NULL,
-			tedi_id TEXT NOT NULL, enabled ${store === "d1" ? "INTEGER" : "BOOLEAN"} NOT NULL,
-			last_budget_blocked_at TEXT, last_budget_blocked_reason TEXT,
-			last_budget_reset_at TEXT, last_budget_admission_class TEXT
-		);
-		CREATE TABLE tedi_cron_executions (
-			id TEXT PRIMARY KEY, tedi_id TEXT NOT NULL, org_id TEXT NOT NULL,
-			cron_name TEXT NOT NULL, run_id TEXT, status TEXT NOT NULL,
-			started_at TEXT NOT NULL, finished_at TEXT
-		);
-		CREATE TABLE skill_runs (
-			id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, tedi_id TEXT NOT NULL,
-			skill_slug TEXT, status TEXT NOT NULL, started_at TEXT, completed_at TEXT,
-			created_by TEXT
-		);
-	`;
+async function summaryDb(store: "d1" | "postgres") {
+	if (store === "postgres") return (await fixture()).db;
+	const sqlite = createMigratedSqlite();
+	onTestFinished(() => sqlite.close());
+	sqlite.exec(`INSERT INTO organizations (id, name, slug) VALUES
+		('org-1', 'Example', 'example'), ('org-other', 'Other', 'other')`);
+	return createDbClient(createD1Facade(sqlite));
 }
 
-async function summaryDb(store: "d1" | "pglite") {
-	if (store === "d1") {
-		const sqlite = new DatabaseSync(":memory:");
-		onTestFinished(() => sqlite.close());
-		sqlite.exec(summarySchema(store));
-		return createDbClient(createD1Facade(sqlite));
-	}
-	const fixture = await createPGliteFacade();
-	onTestFinished(fixture.close);
-	await fixture.engine.exec(summarySchema(store));
-	return fixture.db;
-}
-
-it.each(["d1", "pglite"] as const)(
+it.each(["d1", "postgres"] as const)(
 	"selects latest scoped cron executions, counts and schedules on %s",
 	async (store) => {
 		const db = await summaryDb(store);
 		const access = { tediId: TEDI, orgId: ORG };
 		const enabled = booleanValue(db, true);
 
+		await db.run(sql`INSERT INTO tedis (id, organization_id, name, slug) VALUES
+			(${TEDI}, ${ORG}, 'Example', 'example'), ('tedi-other', ${ORG}, 'Peer', 'peer')`);
+		await db.run(sql`INSERT INTO skill_entries (id, organization_id, slug, title, content) VALUES
+			('sk-1', ${ORG}, 'platform-objective-review-dogfood', 'Objective review', 'Fixture'),
+			('sk-2', 'org-other', 'platform-growth-snapshot-dogfood', 'Growth snapshot', 'Fixture'),
+			('sk-3', ${ORG}, 'platform-growth-snapshot-dogfood', 'Growth snapshot', 'Fixture')`);
+
 		await db.run(
-			sql`INSERT INTO tedi_cron_executions (id, tedi_id, org_id, cron_name, run_id, status, started_at, finished_at)
+			sql`INSERT INTO tedi_cron_executions (id, tedi_id, org_id, cron_name, run_id, status, started_at, finished_at, fire_key)
 			 VALUES
-			 ('leg-1', ${TEDI}, ${ORG}, 'brain-reflection', 'run-old', 'failure', ${hoursAgo(30)}, ${hoursAgo(29)}),
-			 ('leg-2', ${TEDI}, ${ORG}, 'brain-reflection', 'run-new', 'success', ${hoursAgo(2)}, ${hoursAgo(1)}),
-			 ('leg-3', ${TEDI}, ${ORG}, 'objective-review', 'run-obj-legacy', 'success', ${hoursAgo(5)}, ${hoursAgo(4)}),
-			 ('leg-foreign-org', ${TEDI}, 'org-other', 'brain-reflection', 'run-foreign-org', 'failure', ${hoursAgo(0.1)}, ${hoursAgo(0.05)}),
-			 ('leg-foreign-tedi', 'tedi-other', ${ORG}, 'brain-reflection', 'run-foreign-tedi', 'failure', ${hoursAgo(0.1)}, ${hoursAgo(0.05)})`,
+			 ('leg-1', ${TEDI}, ${ORG}, 'brain-reflection', 'run-old', 'failure', ${hoursAgo(30)}, ${hoursAgo(29)}, 'leg-1'),
+			 ('leg-2', ${TEDI}, ${ORG}, 'brain-reflection', 'run-new', 'success', ${hoursAgo(2)}, ${hoursAgo(1)}, 'leg-2'),
+			 ('leg-3', ${TEDI}, ${ORG}, 'objective-review', 'run-obj-legacy', 'success', ${hoursAgo(5)}, ${hoursAgo(4)}, 'leg-3'),
+			 ('leg-foreign-org', ${TEDI}, 'org-other', 'brain-reflection', 'run-foreign-org', 'failure', ${hoursAgo(0.1)}, ${hoursAgo(0.05)}, 'leg-foreign-org'),
+			 ('leg-foreign-tedi', 'tedi-other', ${ORG}, 'brain-reflection', 'run-foreign-tedi', 'failure', ${hoursAgo(0.1)}, ${hoursAgo(0.05)}, 'leg-foreign-tedi')`,
 		);
 		await db.run(
-			sql`INSERT INTO skill_runs (id, organization_id, tedi_id, skill_slug, status, started_at, completed_at, created_by)
+			sql`INSERT INTO skill_runs (id, organization_id, tedi_id, skill_slug, status, started_at, completed_at, created_by, skill_id, workflow_instance_id, runtime_environment)
 			 VALUES
-			 ('sr-obj-new', ${ORG}, ${TEDI}, 'platform-objective-review-dogfood', 'failed', ${hoursAgo(1)}, ${hoursAgo(0.5)}, 'schedule'),
-			 ('sr-growth-null', ${ORG}, ${TEDI}, 'platform-growth-snapshot-dogfood', 'running', NULL, NULL, 'schedule'),
-			 ('sr-growth-real', ${ORG}, ${TEDI}, 'platform-growth-snapshot-dogfood', 'completed', ${hoursAgo(30)}, ${hoursAgo(29)}, 'schedule'),
-			 ('sr-foreign-org', 'org-other', ${TEDI}, 'platform-growth-snapshot-dogfood', 'failed', ${hoursAgo(0.1)}, ${hoursAgo(0.05)}, 'schedule'),
-			 ('sr-foreign-tedi', ${ORG}, 'tedi-other', 'platform-growth-snapshot-dogfood', 'failed', ${hoursAgo(0.1)}, ${hoursAgo(0.05)}, 'schedule')`,
+			 ('sr-obj-new', ${ORG}, ${TEDI}, 'platform-objective-review-dogfood', 'failed', ${hoursAgo(1)}, ${hoursAgo(0.5)}, 'schedule', 'sk-1', 'sr-obj-new', 'test'),
+			 ('sr-growth-null', ${ORG}, ${TEDI}, 'platform-growth-snapshot-dogfood', 'running', NULL, NULL, 'schedule', 'sk-3', 'sr-growth-null', 'test'),
+			 ('sr-growth-real', ${ORG}, ${TEDI}, 'platform-growth-snapshot-dogfood', 'completed', ${hoursAgo(30)}, ${hoursAgo(29)}, 'schedule', 'sk-3', 'sr-growth-real', 'test'),
+			 ('sr-foreign-org', 'org-other', ${TEDI}, 'platform-growth-snapshot-dogfood', 'failed', ${hoursAgo(0.1)}, ${hoursAgo(0.05)}, 'schedule', 'sk-2', 'sr-foreign-org', 'test'),
+			 ('sr-foreign-tedi', ${ORG}, 'tedi-other', 'platform-growth-snapshot-dogfood', 'failed', ${hoursAgo(0.1)}, ${hoursAgo(0.05)}, 'schedule', 'sk-3', 'sr-foreign-tedi', 'test')`,
 		);
 		await db.run(
-			sql`INSERT INTO skill_entries (id, organization_id, slug) VALUES
-			 ('sk-1', ${ORG}, 'platform-objective-review-dogfood'),
-			 ('sk-2', 'org-other', 'platform-growth-snapshot-dogfood')`,
-		);
-		await db.run(
-			sql`INSERT INTO skill_schedules (id, organization_id, skill_id, tedi_id, enabled) VALUES
-			 ('sch-1', ${ORG}, 'sk-1', ${TEDI}, ${enabled}),
-			 ('sch-2', 'org-other', 'sk-2', ${TEDI}, ${enabled})`,
+			sql`INSERT INTO skill_schedules (id, organization_id, skill_id, tedi_id, enabled, cron, params, next_fire_at) VALUES
+			 ('sch-1', ${ORG}, 'sk-1', ${TEDI}, ${enabled}, '0 9 * * *', '{}', ${hoursAgo(-1)}),
+			 ('sch-2', 'org-other', 'sk-2', ${TEDI}, ${enabled}, '0 9 * * *', '{}', ${hoursAgo(-1)})`,
 		);
 
 		const [latest, counts, schedules] = await Promise.all([

@@ -1,13 +1,6 @@
-import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
-import {
-	embeddedContactUsers,
-	providerInstallations,
-} from "../schema/provider-installations";
-import { organizations } from "../schema/organizations";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
+import { createMigratedPostgres } from "../test/test-postgres";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { providerInstallations, organizations } from "../schema-pg/core";
 import {
 	getEmbeddedContactCompany,
 	getEmbeddedContactUser,
@@ -27,24 +20,26 @@ const base = {
 	hostUserId: "6190",
 	now: "2026-09-12T00:00:00Z",
 };
-const databases: DatabaseSync[] = [];
-afterEach(() => {
-	for (const db of databases.splice(0)) db.close();
-});
 async function fixture({ secondBusiness = false } = {}) {
-	const sqlite = new DatabaseSync(":memory:");
-	databases.push(sqlite);
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(
-		schemaDdl(organizations, providerInstallations, embeddedContactUsers),
-	);
-	const db = createDbClient(createD1Facade(sqlite));
-	await db.insert(organizations).values({
+	const { db, pg, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+
+	await pg.insert(organizations).values({
 		id: "customer",
 		name: "Original company",
 		slug: "customer",
 		descopeTenantId: "customer",
 	});
+	await engine.exec(`
+		INSERT INTO organizations (id, name, slug) VALUES ('provider', 'Provider', 'provider');
+		INSERT INTO apps (id, organization_id, name, slug) VALUES ('app', 'provider', 'App', 'app');
+		INSERT INTO api_keys (id, organization_id, name, key_hash, key_preview)
+			VALUES ('key', 'provider', 'Key', 'fixture-hash', 'fixture');
+		INSERT INTO os_workspaces (id, organization_id, name, created_by_kind, created_by_id)
+			VALUES ('workspace', 'customer', 'Workspace', 'user', 'test');
+		INSERT INTO tedis (id, organization_id, name, slug)
+			VALUES ('tedi', 'customer', 'Tedi', 'tedi');
+	`);
 	const installation = {
 		...providerKey,
 		id: base.installationId,
@@ -59,7 +54,7 @@ async function fixture({ secondBusiness = false } = {}) {
 		status: "paused" as const,
 		pausedAt: base.now,
 	};
-	await db
+	await pg
 		.insert(providerInstallations)
 		.values(
 			secondBusiness

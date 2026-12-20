@@ -1,11 +1,6 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
-import { memoryFacts } from "../schema/memory-facts";
-import { memoryEdges } from "../schema/memory-edges";
-import { learningInteractionEvents } from "../schema/learning-feedback";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
+import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import { createMigratedPostgres } from "../test/test-postgres";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import {
 	decisionLessonEvidence,
 	filterEvidenceBackedLessons,
@@ -20,32 +15,25 @@ const sourceQuote = "Use batches for writes.";
 const answeredAt = "2026-10-01T00:00:00Z";
 const correctedAt = "2026-10-02T00:00:00Z";
 
-function setup({
-	plans,
+async function setup({
+	reads,
 	updates,
-}: { plans?: string[]; updates?: string[] } = {}) {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	for (const table of [memoryFacts, memoryEdges, learningInteractionEvents])
-		sqlite.exec(schemaDdl(table));
-	const db = createDbClient(
-		createD1Facade(
-			{
-				prepare(query) {
-					if (query.startsWith('update "memory_facts"')) updates?.push(query);
-					plans?.push(
-						...sqlite
-							.prepare(`EXPLAIN QUERY PLAN ${query}`)
-							.all(...Array((query.match(/\?/g) ?? []).length).fill(null))
-							.map((row) => String(row.detail)),
-					);
-					return sqlite.prepare(query);
-				},
-				exec: (query) => sqlite.exec(query),
-			},
-			{ maxBoundParams: 100 },
-		),
+}: {
+	reads?: { query: string; params: unknown[] }[];
+	updates?: string[];
+} = {}) {
+	const { db, engine, close } = await createMigratedPostgres(
+		(query, params) => {
+			if (query.startsWith('update "memory_facts"')) updates?.push(query);
+			if (/^select/i.test(query)) reads?.push({ query, params });
+		},
 	);
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations (id, name, slug)
+			VALUES ('fictional-orchard', 'Orchard', 'orchard'), ('fictional-other', 'Other', 'other');
+	`);
+
 	const fact = (
 		id: string,
 		content: string,
@@ -53,11 +41,10 @@ function setup({
 		org = ORG,
 		topic: string | null = null,
 	) =>
-		sqlite
-			.prepare(
-				`INSERT INTO memory_facts (id, organization_id, content, fact_type, status, review_status, use_policy, topic_key, visibility, metadata) VALUES (?, ?, ?, 'preference', 'active', 'confirmed', 'requires_user_confirmation', ?, 'org', ?)`,
-			)
-			.run(id, org, content, topic, JSON.stringify(metadata));
+		engine.query(
+			`INSERT INTO memory_facts (id, organization_id, content, fact_type, status, review_status, use_policy, topic_key, visibility, metadata) VALUES ($1, $2, $3, 'preference', 'active', 'confirmed', 'requires_user_confirmation', $4, 'org', $5)`,
+			[id, org, content, topic, metadata],
+		);
 	const event = (
 		id: string,
 		answer: string,
@@ -65,11 +52,10 @@ function setup({
 		at = answeredAt,
 		target = "request",
 	) =>
-		sqlite
-			.prepare(
-				`INSERT INTO learning_interaction_events (id, organization_id, actor_type, actor_id, client_event_id, event_kind, scope_kind, scope_id, surface, target_type, target_id, metadata, occurred_at, created_at) VALUES (?, ?, 'user', 'user-orchard', ?, ?, 'personal', 'user-orchard', 'decision_capture', 'work_interaction', ?, ?, ?, ?)`,
-			)
-			.run(id, ORG, id, kind, target, JSON.stringify({ answer }), at, at);
+		engine.query(
+			`INSERT INTO learning_interaction_events (id, organization_id, actor_type, actor_id, client_event_id, event_kind, scope_kind, scope_id, surface, target_type, target_id, metadata, occurred_at, created_at) VALUES ($1, $2, 'user', 'user-orchard', $3, $4, 'personal', 'user-orchard', 'decision_capture', 'work_interaction', $5, $6, $7, $8)`,
+			[id, ORG, id, kind, target, { answer }, at, at],
+		);
 	const lesson = (
 		sources: Array<{ kind: string; id: string; quote: string }>,
 	) =>
@@ -90,23 +76,23 @@ function setup({
 			ORG,
 			"learning-feed:decision:orchard:general:database",
 		);
-	const factLesson = (org = ORG) => {
-		fact("source", sourceQuote, {}, org);
-		lesson([{ kind: "fact", id: "source", quote: sourceQuote }]);
+	const factLesson = async (org = ORG) => {
+		await fact("source", sourceQuote, {}, org);
+		await lesson([{ kind: "fact", id: "source", quote: sourceQuote }]);
 	};
-	const metadata = (id = "lesson") =>
-		JSON.parse(
-			String(
-				sqlite.prepare("SELECT metadata FROM memory_facts WHERE id = ?").get(id)
-					?.metadata,
-			),
-		);
+	const metadata = async (id = "lesson") =>
+		(
+			await engine.query<{ metadata: Record<string, JsonValue> }>(
+				"SELECT metadata FROM memory_facts WHERE id = $1",
+				[id],
+			)
+		).rows[0]!.metadata;
 	const read = () => listApprovedAgentLessons(db, scope, "learning-feed:");
 	const decisions = (...ids: string[]) =>
 		decisionLessonEvidence(db, scope, ids);
 	return {
 		db,
-		sqlite,
+		engine,
 		fact,
 		event,
 		lesson,
@@ -120,8 +106,8 @@ function setup({
 describe("lesson evidence lifecycle", () => {
 	it("queues a legacy held lesson only once while continuing to withhold it", async () => {
 		const updates: string[] = [];
-		const { db, fact, metadata, read } = setup({ updates });
-		fact(
+		const { db, fact, metadata, read } = await setup({ updates });
+		await fact(
 			"lesson",
 			sourceQuote,
 			{
@@ -133,10 +119,10 @@ describe("lesson evidence lifecycle", () => {
 			"learning-feed:database",
 		);
 		expect(await read()).toEqual([]);
-		const queued = metadata();
-		expect(queued.learningFeed.evidence.redistillRequestedAt).toEqual(
-			expect.any(String),
-		);
+		const queued = await metadata();
+		expect(queued.learningFeed).toMatchObject({
+			evidence: { redistillRequestedAt: expect.any(String) },
+		});
 
 		expect(await read()).toEqual([]);
 		await holdLessonForRedistillation(db, scope, "lesson", queued);
@@ -144,43 +130,64 @@ describe("lesson evidence lifecycle", () => {
 	});
 
 	it("does not hold a lesson changed since the caller read its metadata", async () => {
-		const { db, fact, metadata } = setup();
-		fact("lesson", sourceQuote, { revision: 2 });
+		const { db, fact, metadata } = await setup();
+		await fact("lesson", sourceQuote, { revision: 2 });
 		await holdLessonForRedistillation(db, scope, "lesson", {
 			revision: 1,
 		});
-		expect(metadata()).toEqual({ revision: 2 });
+		expect(await metadata()).toEqual({ revision: 2 });
 	});
 
-	it("seeks cited events and corrections by key without exceeding D1's bind limit", async () => {
-		const plans: string[] = [];
-		const { db, event, decisions } = setup({ plans });
+	it("seeks cited events and corrections by key with bounded parameters", async () => {
+		const reads: { query: string; params: unknown[] }[] = [];
+		const { db, engine, event, decisions } = await setup({ reads });
+		await engine.exec("SET enable_seqscan = off");
 		const ids = Array.from({ length: 123 }, (_, i) => `decision-${i}`);
 		for (const id of ids)
-			event(id, "Always verify before release.", "answered", answeredAt, id);
+			await event(
+				id,
+				"Always verify before release.",
+				"answered",
+				answeredAt,
+				id,
+			);
+		await engine.exec(`
+			INSERT INTO learning_interaction_events
+				(id, organization_id, actor_type, actor_id, client_event_id, event_kind,
+				 scope_kind, scope_id, surface, target_type, target_id, metadata, occurred_at, created_at)
+			SELECT 'unrelated-' || i, 'fictional-orchard', 'user', 'user-orchard', 'unrelated-' || i,
+				'edited', 'personal', 'user-orchard', 'decision_capture', 'work_interaction',
+				'unrelated-' || i, '{"answer":"Unrelated decision"}'::jsonb,
+				'2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z'
+			FROM generate_series(1, 1500) AS i;
+			ANALYZE learning_interaction_events;
+		`);
 		const evidence = await decisions(...ids);
 		expect(evidence.supportCount).toBe(ids.length);
-		const eventAccesses = plans.filter((plan) =>
-			/^(SEARCH|SCAN) learning_interaction_events\b/.test(plan),
-		);
-		expect(eventAccesses.length).toBeGreaterThan(0);
-		for (const access of eventAccesses)
-			expect(access).toMatch(/^SEARCH .*\(id=\?\)/);
-		expect(plans).toContainEqual(
-			expect.stringMatching(
-				/SEARCH c\b.*target_type=\? AND target_id=\? AND occurred_at>\?/,
+		expect(
+			Math.max(...reads.map(({ params }) => params.length)),
+		).toBeLessThanOrEqual(100);
+		const plans = await Promise.all(
+			reads.map(({ query, params }) =>
+				engine.query<{ "QUERY PLAN": string }>(`EXPLAIN ${query}`, params),
 			),
 		);
+		const details = plans
+			.flatMap(({ rows }) => rows.map((row) => row["QUERY PLAN"]))
+			.join("\n");
+		expect(details).toMatch(/Index Cond:.*\bid = ANY/);
+		expect(details).toMatch(/Index Cond:.*target_id.*occurred_at/);
+		expect(details).not.toMatch(/Seq Scan on learning_interaction_events/);
 
 		const rows = ["lesson-a", "lesson-b"].map((id) => ({
 			id,
 			metadata: { learningFeed: { evidence } },
 		}));
-		plans.length = 0;
+		reads.length = 0;
 		expect(await filterEvidenceBackedLessons(db, scope, rows)).toEqual(rows);
-		expect(plans.filter((plan) => plan.startsWith("SEARCH c "))).toHaveLength(
-			1,
-		);
+		expect(
+			reads.filter(({ query }) => /(?:as|events) c\b/i.test(query)),
+		).toHaveLength(1);
 	});
 
 	it.each([
@@ -188,58 +195,74 @@ describe("lesson evidence lifecycle", () => {
 		["is archived", "archived_at", correctedAt],
 		["no longer supports the quote", "content", "Use a conditional update."],
 	])("withholds a lesson when its source %s", async (_, column, value) => {
-		const { sqlite, factLesson, read } = setup();
-		factLesson();
-		sqlite
-			.prepare(`UPDATE memory_facts SET ${column} = ? WHERE id = 'source'`)
-			.run(value);
+		const { engine, factLesson, read } = await setup();
+		await factLesson();
+		await engine.query(
+			`UPDATE memory_facts SET ${column} = $1 WHERE id = 'source'`,
+			[value],
+		);
 		expect(await read()).toEqual([]);
 	});
 
 	it.each(["contradicts", "supersedes"])(
 		"checks %s edges in the source tenant only",
 		async (relation) => {
-			const { sqlite, fact, factLesson, read } = setup();
-			factLesson();
-			fact("correction", "Use a single conditional write.", {}, OTHER_ORG);
-			sqlite
-				.prepare(
-					"INSERT INTO memory_edges (id, source_fact_id, target_fact_id, relation_type, strength) VALUES ('edge', 'correction', 'source', ?, 1)",
-				)
-				.run(relation);
+			const { engine, fact, factLesson, read } = await setup();
+			await factLesson();
+			await fact(
+				"correction",
+				"Use a single conditional write.",
+				{},
+				OTHER_ORG,
+			);
+			await engine.exec(
+				"ALTER TABLE memory_edges DISABLE TRIGGER memory_edges_same_org_insert",
+			);
+			await engine.query(
+				"INSERT INTO memory_edges (id, source_fact_id, target_fact_id, relation_type, strength) VALUES ('edge', 'correction', 'source', $1, 1)",
+				[relation],
+			);
+			await engine.exec(
+				"ALTER TABLE memory_edges ENABLE TRIGGER memory_edges_same_org_insert",
+			);
 			expect(await read()).toHaveLength(1);
-			sqlite
-				.prepare(
-					"UPDATE memory_facts SET organization_id = ? WHERE id = 'correction'",
-				)
-				.run(ORG);
+			await fact("local-correction", "Use a single conditional write.");
+			await engine.query(
+				"INSERT INTO memory_edges (id, source_fact_id, target_fact_id, relation_type, strength) VALUES ('local-edge', 'local-correction', 'source', $1, 1)",
+				[relation],
+			);
 			expect(await read()).toEqual([]);
 		},
 	);
 
 	it("queues a lesson citing a foreign fact without changing that fact", async () => {
-		const { factLesson, metadata, read } = setup();
-		factLesson(OTHER_ORG);
+		const { factLesson, metadata, read } = await setup();
+		await factLesson(OTHER_ORG);
 		expect(await read()).toEqual([]);
-		expect(metadata().learningFeed).toMatchObject({
+		expect((await metadata()).learningFeed).toMatchObject({
 			autoConfirmed: true,
 			evidence: { state: "held", redistillRequestedAt: expect.any(String) },
 		});
-		expect(metadata("source")).toEqual({});
+		expect(await metadata("source")).toEqual({});
 	});
 
 	it("keeps canonical quotes and counts, excluding decisions superseded by a correction", async () => {
-		const { event, lesson, read, decisions } = setup();
-		event("original", sourceQuote);
+		const { event, lesson, read, decisions } = await setup();
+		await event("original", sourceQuote);
 		const evidence = await decisions("original", "original");
 		expect(evidence).toMatchObject({
 			supportCount: 1,
 			state: "live",
 			sources: [{ id: "original", quote: sourceQuote }],
 		});
-		lesson(evidence.sources);
+		await lesson(evidence.sources);
 		expect(await read()).toHaveLength(1);
-		event("correction", "Use a conditional update.", "edited", correctedAt);
+		await event(
+			"correction",
+			"Use a conditional update.",
+			"edited",
+			correctedAt,
+		);
 		expect(await read()).toEqual([]);
 		const revised = await decisions("original", "correction");
 		expect(revised.sources.map((source) => source.id)).toEqual(["correction"]);
@@ -253,18 +276,17 @@ describe("lesson evidence lifecycle", () => {
 		["target_id", "another-target"],
 		["occurred_at", answeredAt],
 		["event_kind", "answered"],
-		["metadata", JSON.stringify({ answer: sourceQuote })],
+		["metadata", { answer: sourceQuote }],
 	])(
 		"keeps the original decision when the follow-up has %s = %s",
 		async (column, value) => {
-			const { sqlite, event, decisions } = setup();
-			event("original", sourceQuote);
-			event("correction", "Changed answer.", "edited", correctedAt);
-			sqlite
-				.prepare(
-					`UPDATE learning_interaction_events SET ${column} = ? WHERE id = 'correction'`,
-				)
-				.run(value);
+			const { engine, event, decisions } = await setup();
+			await event("original", sourceQuote);
+			await event("correction", "Changed answer.", "edited", correctedAt);
+			await engine.query(
+				`UPDATE learning_interaction_events SET ${column} = $1 WHERE id = 'correction'`,
+				[value],
+			);
 			expect((await decisions("original")).state).toBe("live");
 		},
 	);

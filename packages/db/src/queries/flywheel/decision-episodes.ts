@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, inArray, or, type SQL, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
+import { coreStore } from "../../core-store/dialect";
 import { tediRuntimeEvents } from "../../schema/runtime-event-ledgers";
 import { mcpPaymentEvents } from "../../schema/mcp-payments";
 import { tediRationaleRecords } from "../../schema/rationale-records";
@@ -144,7 +145,7 @@ export async function getDecisionEpisodeProjections(
 	limit = 10,
 ): Promise<DecisionEpisodeProjection[]> {
 	const records = tediRationaleRecords;
-	// JSON columns stay raw TEXT: the parsers below fail soft on bad rows.
+	// Read JSON values raw so the parsers can handle native JSON or legacy text.
 	const decisions: DecisionEpisodeRow[] = await db
 		.select({
 			id: records.id,
@@ -192,10 +193,13 @@ export async function getDecisionEpisodeProjections(
 				[inArray(workItems.objectiveId, objectiveIds)]
 			: []),
 	];
-	const mentionPredicates = decisionIds.flatMap((decisionId) => [
-		sql`${workItems.provenance} LIKE ${`%${decisionId}%`}`,
-		sql`${workItems.metadata} LIKE ${`%${decisionId}%`}`,
-	]);
+	const postgres = coreStore(db) === "postgres";
+	const mentionColumns = [workItems.provenance, workItems.metadata].map(
+		(column) => (postgres ? sql`cast(${column} as text)` : column),
+	);
+	const mentionPredicates = decisionIds.flatMap((decisionId) =>
+		mentionColumns.map((column) => sql`${column} LIKE ${`%${decisionId}%`}`),
+	);
 	const selectLinkedWorkItems = (predicates: SQL[]) =>
 		db
 			.select({

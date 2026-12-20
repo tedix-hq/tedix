@@ -1,12 +1,21 @@
-import { beforeAll, describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
+import { recordMemoryEntityMention } from "./memory-entity-mentions";
+import { createMigratedPostgres } from "../test/test-postgres";
+import {
+	afterAll,
+	beforeAll,
+	describe,
+	expect,
+	it,
+	onTestFinished,
+} from "vite-plus/test";
+import { coreTable } from "../core-store/client";
+import {
+	proposeMemoryEntityResolution,
+	reviewMemoryEntityResolutionProposal,
+} from "./memory-entity-resolution";
 import { capabilityLinks, orgCapabilities } from "../schema/capabilities";
 import { knowledgeEntries, skillEntries } from "../schema/cognitive";
-import {
-	memoryEntities,
-	memoryEntityMentions,
-	memoryEntityResolutions,
-} from "../schema/memory-entities";
+import { memoryEntities } from "../schema/memory-entities";
 import { memoryDomains, memoryFacts } from "../schema/memory-facts";
 import { memoryEdges } from "../schema/memory-edges";
 import { tediExpertise } from "../schema/tedi-expertise";
@@ -15,8 +24,6 @@ import { tediRationaleRecords } from "../schema/rationale-records";
 import { tedis } from "../schema/tedis";
 import { workItemSources } from "../schema/work-item-sources";
 import { workItems } from "../schema/work-items";
-import { createD1Facade } from "../test/d1-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
 import {
 	getProjectionDecision,
 	getProjectionDomain,
@@ -49,41 +56,30 @@ import {
 const NOW = "2026-10-22T08:00:00.000Z";
 
 async function fixture() {
-	// Deliberately malformed cross-tenant links below exercise defensive joins,
-	// so the guards that would refuse them are dropped.
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite.exec(`DROP TRIGGER tedi_expertise_same_org_insert;
-		DROP TRIGGER memory_edges_same_org_insert;
-		DROP TRIGGER memory_entity_mentions_no_update;
-		DROP TRIGGER memory_entity_resolutions_update_guard;
-		DROP TRIGGER capability_links_same_org_insert;
-		DROP TRIGGER memory_entity_resolution_acceptance_guard;`);
-	// The D1 facade checks for duplicate output names whenever a read is prepared.
-	const db = createDbClient(createD1Facade(sqlite));
-	const edgeTargets: Partial<Record<string, string>> = {
-		"02": "missing",
-		"04": "01",
-	};
-	for (const id of ["03", "01", "04", "02"]) {
+	const { db, engine, close } = await createMigratedPostgres();
+	await engine.exec(`
+		INSERT INTO organizations (id, name, slug) VALUES ('org-a', 'Org A', 'org-a'), ('org-b', 'Org B', 'org-b');
+	`);
+	const ids = ["03", "01", "04", "02"] as const;
+	for (const id of ids) {
 		const organizationId = id === "04" ? "org-b" : "org-a";
-		const linkedId = id === "01" ? "03" : id === "03" ? "01" : id;
 		await db.batch([
-			db.insert(tedis).values({
+			db.insert(coreTable(db, tedis)).values({
 				id,
 				organizationId,
 				name: `Worker ${id}`,
 				slug: `worker-${id}`,
 			}),
 			db
-				.insert(memoryDomains)
+				.insert(coreTable(db, memoryDomains))
 				.values({ id, organizationId, name: `Domain ${id}` }),
-			db.insert(memoryFacts).values({
+			db.insert(coreTable(db, memoryFacts)).values({
 				id,
 				organizationId,
 				content: `Fact ${id}`,
 				factType: "technical",
 			}),
-			db.insert(tediRationaleRecords).values({
+			db.insert(coreTable(db, tediRationaleRecords)).values({
 				id,
 				orgId: organizationId,
 				tediId: id,
@@ -91,27 +87,20 @@ async function fixture() {
 				rationale: "Fixture decision",
 				createdAt: NOW,
 			}),
-			db.insert(knowledgeEntries).values({
+			db.insert(coreTable(db, knowledgeEntries)).values({
 				id,
 				organizationId,
 				title: `Knowledge ${id}`,
 				content: "Fixture knowledge",
 				entryType: "insight",
 			}),
-			db.insert(skillEntries).values({
+			db.insert(coreTable(db, skillEntries)).values({
 				id,
 				organizationId,
 				title: `Skill ${id}`,
 				content: "Fixture procedure",
 			}),
-			db.insert(tediExpertise).values({
-				id,
-				tediId: linkedId,
-				domainId: id === "04" ? "04" : "02",
-				expertiseLevel: "expert",
-				avgConfidence: 0.75,
-			}),
-			db.insert(orgCapabilities).values({
+			db.insert(coreTable(db, orgCapabilities)).values({
 				id,
 				organizationId,
 				name: `Capability ${id}`,
@@ -119,7 +108,7 @@ async function fixture() {
 				paceLayer: "record",
 				createdAt: NOW,
 			}),
-			db.insert(capabilityLinks).values({
+			db.insert(coreTable(db, capabilityLinks)).values({
 				id,
 				organizationId,
 				capabilityId: id,
@@ -127,7 +116,7 @@ async function fixture() {
 				entityId: id,
 				createdAt: NOW,
 			}),
-			db.insert(memoryEntities).values({
+			db.insert(coreTable(db, memoryEntities)).values({
 				id,
 				organizationId,
 				entityType: "concept",
@@ -136,46 +125,15 @@ async function fixture() {
 				createdAt: NOW,
 				updatedAt: NOW,
 			}),
-			db.insert(memoryEntityMentions).values({
-				id,
-				organizationId,
-				occurrenceKey: id,
-				sourceFactId: id,
-				surfaceForm: `Entity ${id}`,
-				normalizedForm: `entity-${id}`,
-				proposedType: "concept",
-				extractor: "fixture",
-				extractorVersion: "1",
-				confidence: 0.8,
-				createdAt: NOW,
-			}),
-			db.insert(memoryEntityResolutions).values({
-				id,
-				organizationId,
-				mentionId: linkedId,
-				entityId: id,
-				decisionId: `decision-${id}`,
-				resolutionKind: "linked",
-				confidence: 0.8,
-				validFrom: NOW,
-				createdAt: NOW,
-			}),
-			db.insert(memoryEdges).values({
-				id,
-				sourceFactId: id,
-				targetFactId: edgeTargets[id] ?? "02",
-				relationType: "related_to",
-				context: `Edge ${id}`,
-				strength: 0.7,
-			}),
-			db.insert(projects).values({
+			db.insert(coreTable(db, projects)).values({
 				id,
 				orgId: organizationId,
 				key: `project-${id}`,
 				name: `Project ${id}`,
 				createdAt: NOW,
+				updatedAt: NOW,
 			}),
-			db.insert(workItems).values({
+			db.insert(coreTable(db, workItems)).values({
 				id,
 				orgId: organizationId,
 				title: `Work ${id}`,
@@ -184,7 +142,7 @@ async function fixture() {
 				createdAt: NOW,
 				accountableOwnerId: `owner-${id}`,
 			}),
-			db.insert(workItemSources).values({
+			db.insert(coreTable(db, workItemSources)).values({
 				id,
 				orgId: organizationId,
 				provider: "fixture",
@@ -194,8 +152,73 @@ async function fixture() {
 				createdAt: NOW,
 			}),
 		]);
+		await recordMemoryEntityMention(db, {
+			id,
+			organizationId,
+			occurrenceKey: id,
+			sourceFactId: id,
+			surfaceForm: `Entity ${id}`,
+			proposedType: "concept",
+			extractor: "fixture",
+			extractorVersion: "1",
+			confidence: 0.8,
+			createdAt: NOW,
+		});
 	}
-	return { db, sqlite };
+	for (const id of ids) {
+		const organizationId = id === "04" ? "org-b" : "org-a";
+		const linkedId = id === "01" ? "03" : id === "03" ? "01" : id;
+		await db.insert(coreTable(db, tediExpertise)).values({
+			id,
+			tediId: linkedId,
+			domainId: id === "04" ? "04" : "02",
+			expertiseLevel: "expert",
+			avgConfidence: 0.75,
+		});
+		const decisionId = `decision-${id}`;
+		await proposeMemoryEntityResolution(db, {
+			id: decisionId,
+			organizationId,
+			mentionId: linkedId,
+			targetEntityId: id,
+			clientProposalKey: decisionId,
+			confidence: 0.8,
+			rationale: "Fixture entity match",
+			proposedBy: { type: "external_agent", id: "fixture" },
+			proposedAt: NOW,
+		});
+		await reviewMemoryEntityResolutionProposal(db, {
+			organizationId,
+			decisionId,
+			expectedDecisionVersion: 0,
+			outcome: "accept",
+			reviewer: { type: "user", id: "reviewer" },
+			reviewRationale: "Fixture checked",
+			reviewedAt: NOW,
+			resolutionId: id,
+		});
+	}
+	await db.insert(coreTable(db, memoryEdges)).values(
+		["01", "03"].map((id) => ({
+			id,
+			sourceFactId: id,
+			targetFactId: "02",
+			relationType: "related_to" as const,
+			context: `Edge ${id}`,
+			strength: 0.7,
+		})),
+	);
+	// These two historical defects deliberately bypass insert guards so the
+	// projection reader has to refuse both a missing and a foreign endpoint.
+	await engine.exec(`
+		SET session_replication_role = replica;
+		INSERT INTO memory_edges (id, source_fact_id, target_fact_id, relation_type, context, strength)
+			VALUES ('02', '02', 'missing', 'related_to', 'Edge 02', 0.7),
+				('04', '04', '01', 'related_to', 'Edge 04', 0.7);
+		SET session_replication_role = origin;
+	`);
+
+	return { db, engine, close };
 }
 
 const readers = [
@@ -239,9 +262,14 @@ const getters = [
 ] as const;
 
 describe("graph projection read model", () => {
-	let db: ReturnType<typeof createDbClient>;
+	let db: Awaited<ReturnType<typeof fixture>>["db"];
+	let close: (() => Promise<void>) | undefined;
 	beforeAll(async () => {
-		({ db } = await fixture());
+		({ db, close } = await fixture());
+	});
+
+	afterAll(async () => {
+		await close?.();
 	});
 
 	it.each(readers)(
@@ -289,10 +317,13 @@ describe("graph projection read model", () => {
 	});
 
 	it("excludes unresolved and cross-tenant mentions from resolution projection", async () => {
-		const { db, sqlite } = await fixture();
-		sqlite.exec(`UPDATE memory_entity_resolutions
+		const { db, engine, close } = await fixture();
+		onTestFinished(close);
+		await engine.exec(`SET session_replication_role = replica;
+			UPDATE memory_entity_resolutions
 			SET entity_id = NULL, resolution_kind = 'unresolved' WHERE id = '01';
-			UPDATE memory_entity_mentions SET organization_id = 'org-b' WHERE id = '02';`);
+			UPDATE memory_entity_mentions SET organization_id = 'org-b' WHERE id = '02';
+			SET session_replication_role = origin;`);
 		expect(
 			await listProjectionEntityResolutions(db, {
 				organizationId: "org-a",

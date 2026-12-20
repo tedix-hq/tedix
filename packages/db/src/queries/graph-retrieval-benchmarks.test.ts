@@ -1,12 +1,10 @@
-import { describe, expect, it, vi } from "vite-plus/test";
-import { createDbClient } from "../client";
+import { createMigratedPostgres } from "../test/test-postgres";
+import { describe, expect, it, vi, onTestFinished } from "vite-plus/test";
 import type {
 	GraphBenchmarkAggregateMetrics,
 	GraphBenchmarkCaseMetrics,
 	GraphBenchmarkProjectionSnapshot,
 } from "../schema/graph-retrieval-benchmarks";
-import { createD1Facade } from "../test/d1-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
 import {
 	type CanonicalBenchmarkFact,
 	validateCanonicalGraphPath,
@@ -33,14 +31,15 @@ import {
 	recordGraphRetrievalGraduationEvaluation,
 } from "./graph-retrieval-graduation";
 
-type Db = ReturnType<typeof createDbClient>;
+type Db = Awaited<ReturnType<typeof createMigratedPostgres>>["db"];
 
-function fixture() {
-	const sqlite = createMigratedSqlite();
-	sqlite
-		.prepare("INSERT INTO organizations (id, name, slug) VALUES (?, ?, ?)")
-		.run("org-1", "Example", "example");
-	return { db: createDbClient(createD1Facade(sqlite)), sqlite };
+async function fixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(
+		"INSERT INTO organizations (id, name, slug) VALUES ('org-1', 'Example', 'example')",
+	);
+	return { db, engine };
 }
 
 const T0 = "2026-07-26T10:00:00.000Z";
@@ -285,7 +284,7 @@ async function seedLockedSuite(db: Db, caseCount = 1) {
 }
 
 describe("canonical graph path scoring", () => {
-	it("validates every node, temporal lifecycle, and edge against D1 truth", () => {
+	it("validates every node, temporal lifecycle, and edge against canonical facts", () => {
 		const factsById = new Map(canonicalFacts.map((fact) => [fact.id, fact]));
 		const context = {
 			organizationId: "org-1",
@@ -391,22 +390,21 @@ describe("canonical graph path scoring", () => {
 	});
 });
 
-describe("locked D1 graph benchmark ledger", () => {
+describe("locked graph benchmark ledger", () => {
 	it("makes cases immutable and rejects additions after the suite lock", async () => {
-		const { db, sqlite } = fixture();
+		const { db, engine } = await fixture();
 		const suite = await seedLockedSuite(db);
 		expect(suite).toMatchObject({
 			status: "locked",
 			revision: 1,
 			caseCount: 1,
 		});
-		expect(() =>
-			sqlite
-				.prepare(
-					"UPDATE graph_retrieval_benchmark_cases SET query = 'rewrite' WHERE id = 'case-1'",
-				)
-				.run(),
-		).toThrow(/immutable/);
+		await expect(
+			engine.query(
+				"UPDATE graph_retrieval_benchmark_cases SET query = 'rewrite' WHERE id = 'case-1'",
+				[],
+			),
+		).rejects.toThrow(/immutable/);
 		await expect(
 			addGraphRetrievalBenchmarkCase(db, {
 				id: "case-2",
@@ -423,17 +421,16 @@ describe("locked D1 graph benchmark ledger", () => {
 		).rejects.toMatchObject<Partial<GraphRetrievalBenchmarkError>>({
 			reason: "case_conflict",
 		});
-		expect(() =>
-			sqlite
-				.prepare(
-					"UPDATE graph_retrieval_benchmark_suites SET name = 'rewritten' WHERE id = 'suite-1'",
-				)
-				.run(),
-		).toThrow(/definition is immutable/);
+		await expect(
+			engine.query(
+				"UPDATE graph_retrieval_benchmark_suites SET name = 'rewritten' WHERE id = 'suite-1'",
+				[],
+			),
+		).rejects.toThrow(/definition is immutable/);
 	});
 
 	it("rethrows the batch error when no runs exist for the pair", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		await seedLockedSuite(db);
 		const batchError = new Error("Batch timed out");
 		vi.spyOn(db, "batch").mockRejectedValueOnce(batchError);
@@ -442,28 +439,28 @@ describe("locked D1 graph benchmark ledger", () => {
 	});
 
 	it("rolls back pair creation when either variant conflicts", async () => {
-		const { db, sqlite } = fixture();
+		const { db, engine } = await fixture();
 		await seedLockedSuite(db);
-		sqlite
-			.prepare(
-				`INSERT INTO graph_retrieval_benchmark_runs (id, organization_id, suite_id, suite_checksum, paired_run_key, variant, status, retrieval_policy_version, harness_version_id, model_provider, model_id, model_version, projection_snapshot, seed, started_at)
-				VALUES ('existing-baseline', 'org-1', 'suite-1', 'suite-checksum-1', 'pair-conflict', 'baseline', 'running', 'policy-1', 'harness-1', 'none', 'retrieval', '1', ?, 1, ?)`,
-			)
-			.run(JSON.stringify(projection), T1);
+		await engine.query(
+			`INSERT INTO graph_retrieval_benchmark_runs (id, organization_id, suite_id, suite_checksum, paired_run_key, variant, status, retrieval_policy_version, harness_version_id, model_provider, model_id, model_version, projection_snapshot, seed, started_at)
+				VALUES ('existing-baseline', 'org-1', 'suite-1', 'suite-checksum-1', 'pair-conflict', 'baseline', 'running', 'policy-1', 'harness-1', 'none', 'retrieval', '1', $1, 1, $2)`,
+			[projection, T1],
+		);
 		await expect(startPair(db, "pair-conflict")).rejects.toMatchObject<
 			Partial<GraphRetrievalBenchmarkError>
 		>({ reason: "run_conflict" });
 		expect(
-			sqlite
-				.prepare(
-					"SELECT id, variant FROM graph_retrieval_benchmark_runs WHERE paired_run_key = ?",
+			(
+				await engine.query(
+					"SELECT id, variant FROM graph_retrieval_benchmark_runs WHERE paired_run_key = $1",
+					["pair-conflict"],
 				)
-				.all("pair-conflict"),
+			).rows,
 		).toEqual([{ id: "existing-baseline", variant: "baseline" }]);
 	});
 
 	it("keeps otherwise passing manually completed gold runs ineligible", async () => {
-		const { db, sqlite } = fixture();
+		const { db, engine } = await fixture();
 		await seedLockedSuite(db);
 		const pair = await startPair(db, "pair-1", {
 			retrievalPolicyVersion: "policy-1",
@@ -527,17 +524,16 @@ describe("locked D1 graph benchmark ledger", () => {
 			projectionSnapshot: projection,
 			evaluatedAt: T3,
 		});
-		expect(() =>
-			sqlite
-				.prepare(
-					"UPDATE graph_retrieval_graduation_evaluations SET passed = 0 WHERE id = 'graduation-1'",
-				)
-				.run(),
-		).toThrow(/immutable/);
+		await expect(
+			engine.query(
+				"UPDATE graph_retrieval_graduation_evaluations SET passed = false WHERE id = 'graduation-1'",
+				[],
+			),
+		).rejects.toThrow(/immutable/);
 	});
 
 	it("rejects a manual result that pre-seeds a built-in deterministic result id", async () => {
-		const { db, sqlite } = fixture();
+		const { db, engine } = await fixture();
 		await seedLockedSuite(db);
 		const pair = await startPair(db, "pair-preseed");
 		const preseededId = "public-deterministic-result-id";
@@ -545,13 +541,12 @@ describe("locked D1 graph benchmark ledger", () => {
 			id: preseededId,
 			origin: "manual",
 		});
-		expect(() =>
-			sqlite
-				.prepare(
-					"UPDATE graph_retrieval_benchmark_results SET origin = 'builtin' WHERE id = ?",
-				)
-				.run(preseededId),
-		).toThrow(/immutable/);
+		await expect(
+			engine.query(
+				"UPDATE graph_retrieval_benchmark_results SET origin = 'builtin' WHERE id = $1",
+				[preseededId],
+			),
+		).rejects.toThrow(/immutable/);
 		await expect(
 			recordAnchorOnly(db, pair.baselineRun.id, { id: preseededId }),
 		).rejects.toMatchObject<Partial<GraphRetrievalBenchmarkError>>({
@@ -572,7 +567,7 @@ describe("locked D1 graph benchmark ledger", () => {
 	});
 
 	it("atomically executes an idempotent perfect 20-case built-in retrieval pair as eligible", async () => {
-		const { db, sqlite } = fixture();
+		const { db, engine } = await fixture();
 		await seedLockedSuite(db, 20);
 		const started = await startPair(db, "pair-builtin");
 		const replayedStart = await startPair(db, "pair-builtin", {
@@ -584,11 +579,12 @@ describe("locked D1 graph benchmark ledger", () => {
 			graphRun: { id: started.graphRun.id, eligible: false },
 		});
 		expect(
-			sqlite
-				.prepare(
-					"SELECT COUNT(*) AS count FROM graph_retrieval_benchmark_runs WHERE paired_run_key = ?",
+			(
+				await engine.query(
+					"SELECT COUNT(*)::int AS count FROM graph_retrieval_benchmark_runs WHERE paired_run_key = $1",
+					["pair-builtin"],
 				)
-				.get("pair-builtin"),
+			).rows[0],
 		).toEqual({ count: 2 });
 
 		for (let index = 1; index <= 20; index++) {

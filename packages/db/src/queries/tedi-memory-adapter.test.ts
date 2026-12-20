@@ -1,40 +1,44 @@
-import { DatabaseSync } from "node:sqlite";
-import { afterEach, expect, it } from "vite-plus/test";
+import { createMigratedPostgres } from "../test/test-postgres";
+import {
+	beforeEach,
+	describe,
+	expect,
+	it,
+	onTestFinished,
+} from "vite-plus/test";
 import { describeGovernanceConformance } from "@tedix/agent-governance/conformance";
 import { createInMemoryAdapters } from "@tedix/agent-governance/in-memory";
-import { createDbQueryClient } from "../query-client";
-import {
-	tediMemoryDocuments,
-	tediMemoryStoreRoutes,
-} from "../schema/tedi-memory";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
 import { TediMemoryAdapter } from "./tedi-memory-adapter";
 import { appendTediMemoryDocumentVersion } from "./tedi-memory/documents";
 import { sharedTediMemoryStore } from "./tedi-memory-store";
 
-const databases: DatabaseSync[] = [];
-afterEach(() => {
-	for (const db of databases.splice(0)) db.close();
-});
 const scope = { organizationId: "org-test", tediId: "tedi-test" };
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	databases.push(sqlite);
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(schemaDdl(tediMemoryDocuments));
-	sqlite.exec(schemaDdl(tediMemoryStoreRoutes));
-	const db = createDbQueryClient(createD1Facade(sqlite));
+async function fixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations (id, name, slug) VALUES
+			('org-test', 'Example', 'example'), ('other-org', 'Other', 'other');
+		INSERT INTO tedis (id, organization_id, name, slug) VALUES
+			('tedi-test', 'org-test', 'Example', 'example'),
+			('other-tedi', 'org-test', 'Other', 'other');
+	`);
 	const adapter = (s: typeof scope) =>
 		new TediMemoryAdapter(sharedTediMemoryStore(db, s), s);
 	return { db, adapter, memory: adapter(scope) };
 }
-describeGovernanceConformance("Tedi memory conformance", () => ({
-	...createInMemoryAdapters(),
-	memory: fixture().memory,
-}));
+describe("Tedi memory", () => {
+	let fixtures: Awaited<ReturnType<typeof fixture>>[];
+	beforeEach(async () => {
+		fixtures = [await fixture(), await fixture()];
+	});
+	describeGovernanceConformance("Tedi memory conformance", () => ({
+		...createInMemoryAdapters(),
+		memory: fixtures.shift()!.memory,
+	}));
+});
 it("maps legacy versions and fences organization, tedi, and competing revisions", async () => {
-	const { db, adapter, memory } = fixture();
+	const { db, adapter, memory } = await fixture();
 	const params = {
 		...scope,
 		id: "legacy",

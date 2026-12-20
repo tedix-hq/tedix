@@ -1,13 +1,11 @@
+import { createMigratedPostgres } from "../test/test-postgres";
 import { DecisionContextSchema } from "@tedix/api-contract/schemas/decision-graph";
 import { DeckPipelineConfigSchema } from "@tedix/api-contract/schemas/deck-pipeline";
 import {
 	planDeckSweep,
 	type SweepCard,
 } from "@tedix/api-contract/utils/deck-pipeline";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../query-client";
-import { createD1Facade } from "../test/d1-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { getDeckDecisionContexts } from "./deck-decision-contexts";
 import { explainChain } from "./decision-chain-text";
 import {
@@ -25,27 +23,26 @@ import { getDecisionContext } from "./decision-graph";
 const ORG = "fictional-lighthouse";
 const OTHER_ORG = "fictional-harbor";
 
-function fixture(onPrepare?: (query: string) => void) {
-	const sqlite = createMigratedSqlite();
-	sqlite
-		.prepare("INSERT INTO organizations(id,name,slug) VALUES(?,?,?),(?,?,?)")
-		.run(ORG, "Lighthouse", "lighthouse", OTHER_ORG, "Harbor", "harbor");
-	sqlite.exec(`
+async function fixture(onQuery?: (query: string) => void) {
+	const { db, engine, close } = await createMigratedPostgres(onQuery);
+	onTestFinished(close);
+	await engine.query(
+		"INSERT INTO organizations (id, name, slug) VALUES ($1, 'Lighthouse', 'lighthouse'), ($2, 'Harbor', 'harbor')",
+		[ORG, OTHER_ORG],
+	);
+	await engine.exec(`
 		INSERT INTO work_items(id,org_id,title,disposition,created_at,admission_spec_revision) VALUES
 			('work-github-audit','${ORG}','Audit access','accepted','2026-10-21T08:00:00.000Z','test'),
 			('work-release-train','${ORG}','Release train','accepted','2026-10-21T08:00:00.000Z','test'),
 			('work-ci-runners','${ORG}','CI runners','accepted','2026-10-21T08:00:00.000Z','test')
 	`);
-	const db = createDbQueryClient(createD1Facade(sqlite, { onPrepare }));
-	const count = () =>
-		Number(
-			(
-				sqlite.prepare("SELECT count(*) AS n FROM decision_edges").get() as {
-					n: number;
-				}
-			).n,
-		);
-	return { sqlite, db, count };
+	const count = async () => {
+		const {
+			rows: [row],
+		} = await engine.query("SELECT count(*) AS n FROM decision_edges");
+		return Number(row?.n);
+	};
+	return { engine, db, count };
 }
 
 const card = (id: string) => ({ kind: "deck_card" as const, id });
@@ -102,7 +99,7 @@ const githubCardEdges: DecisionEdgeInput[] = [
 describe("decision graph", () => {
 	it("qualifies a full deck in one read with the same decisions, chains and blocked counts", async () => {
 		let statements = 0;
-		const f = fixture(() => {
+		const f = await fixture(() => {
 			statements++;
 		});
 		const cards = Array.from({ length: 86 }, (_, i) => ({
@@ -179,7 +176,7 @@ describe("decision graph", () => {
 				source: "deck",
 			},
 		]);
-		f.sqlite.exec(
+		await f.engine.exec(
 			"UPDATE work_items SET disposition='completed' WHERE id='work-ci-runners'",
 		);
 		cards.push({ id: "lagging", workItemId: "work-github-audit" });
@@ -222,19 +219,18 @@ describe("decision graph", () => {
 	});
 
 	it("resolves backfilled Work titles at read time without leaking other organizations", async () => {
-		const f = fixture();
-		f.sqlite
-			.prepare(
-				"INSERT INTO work_items(id,org_id,title,created_at,admission_spec_revision) VALUES(?,?,?,'2026-10-22','test'),(?,?,?,'2026-10-22','test')",
-			)
-			.run(
+		const f = await fixture();
+		await f.engine.query(
+			"INSERT INTO work_items(id,org_id,title,created_at,admission_spec_revision) VALUES($1,$2,$3,'2026-10-22','test'),($4,$5,$6,'2026-10-22','test')",
+			[
 				"work-source",
 				ORG,
 				"Review launch checklist",
 				"work-other",
 				OTHER_ORG,
 				"Private title",
-			);
+			],
+		);
 		for (const id of ["work-source", "work-other", "work-missing"]) {
 			await upsertDecisionEdges(f.db, ORG, [
 				{
@@ -250,9 +246,10 @@ describe("decision graph", () => {
 		expect(explainChain(await read("work-source"))).toBe(
 			'From Work "Review launch checklist"',
 		);
-		f.sqlite
-			.prepare("UPDATE work_items SET title = ? WHERE id = ?")
-			.run("Approve launch checklist", "work-source");
+		await f.engine.query("UPDATE work_items SET title = $1 WHERE id = $2", [
+			"Approve launch checklist",
+			"work-source",
+		]);
 		expect((await read("work-source")).chain[0]?.edge.note).toBe(
 			"Approve launch checklist",
 		);
@@ -262,7 +259,7 @@ describe("decision graph", () => {
 	});
 
 	it("keeps a Work instruction in the chain without claiming the card is decided", async () => {
-		const f = fixture();
+		const f = await fixture();
 		await upsertDecisionEdges(f.db, ORG, githubCardEdges);
 		const context = await getDecisionContext(f.db, ORG, "card-github", {
 			maxHops: 4,
@@ -300,7 +297,7 @@ describe("decision graph", () => {
 	});
 
 	it("upserts idempotently, keeps the earliest date and stays under 100 bound values", async () => {
-		const f = fixture();
+		const f = await fixture();
 		const many: DecisionEdgeInput[] = Array.from({ length: 40 }, (_, i) => ({
 			kind: "involves",
 			from: card("card-bulk"),
@@ -311,7 +308,7 @@ describe("decision graph", () => {
 			written: 40,
 		});
 		await upsertDecisionEdges(f.db, ORG, many);
-		expect(f.count()).toBe(40);
+		expect(await f.count()).toBe(40);
 
 		const edge: DecisionEdgeInput = {
 			kind: "card_answers",
@@ -339,7 +336,7 @@ describe("decision graph", () => {
 	});
 
 	it("rejects edges whose endpoints do not fit the edge kind", async () => {
-		const f = fixture();
+		const f = await fixture();
 		const bad: DecisionEdgeInput[][] = [
 			[
 				{
@@ -375,11 +372,11 @@ describe("decision graph", () => {
 				DecisionEdgeValidationError,
 			);
 		}
-		expect(f.count()).toBe(0);
+		expect(await f.count()).toBe(0);
 	});
 
 	it("finds the latest prior decision and never crosses organizations", async () => {
-		const f = fixture();
+		const f = await fixture();
 		await upsertDecisionEdges(f.db, ORG, [
 			{
 				kind: "decided_by",
@@ -424,7 +421,7 @@ describe("decision graph", () => {
 	});
 
 	it("finds duplicates by same_as in both directions, excluding shared source Work", async () => {
-		const f = fixture();
+		const f = await fixture();
 		await upsertDecisionEdges(f.db, ORG, [
 			{
 				kind: "same_as",
@@ -474,20 +471,22 @@ describe("decision graph", () => {
 	});
 
 	it("counts distinct blocked items in a card's context", async () => {
-		const f = fixture();
+		const f = await fixture();
 		await upsertDecisionEdges(f.db, ORG, githubCardEdges);
 		expect(
 			(await getDecisionContext(f.db, ORG, "card-github")).blocksCount,
 		).toBe(2);
-		f.sqlite
-			.prepare("UPDATE work_items SET disposition = 'completed' WHERE id = ?")
-			.run("work-release-train");
+		await f.engine.query(
+			"UPDATE work_items SET disposition = 'completed' WHERE id = $1",
+			["work-release-train"],
+		);
 		expect(
 			(await getDecisionContext(f.db, ORG, "card-github")).blocksCount,
 		).toBe(1);
-		f.sqlite
-			.prepare("UPDATE work_items SET disposition = 'cancelled' WHERE id = ?")
-			.run("work-ci-runners");
+		await f.engine.query(
+			"UPDATE work_items SET disposition = 'cancelled' WHERE id = $1",
+			["work-ci-runners"],
+		);
 		expect(
 			(await getDecisionContext(f.db, ORG, "card-github")).blocksCount,
 		).toBe(0);
@@ -511,7 +510,7 @@ describe("decision graph", () => {
 	});
 
 	it("bounds traversal by maxHops and reports a newer replacing card", async () => {
-		const f = fixture();
+		const f = await fixture();
 		await upsertDecisionEdges(f.db, ORG, [
 			{
 				kind: "card_from_work",
@@ -609,7 +608,7 @@ describe("decision graph", () => {
 });
 
 it("keeps five recipient follow-ups distinct until an explicit batch replacement", async () => {
-	const f = fixture();
+	const f = await fixture();
 	const config = DeckPipelineConfigSchema.parse({});
 	const cards: SweepCard[] = [];
 	for (const [i, name] of ["Ada", "Bryn", "Cleo", "Dara", "Eli"].entries()) {

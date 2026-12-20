@@ -1,6 +1,12 @@
+import { recordMemoryEntityMention } from "./memory-entity-mentions";
+import {
+	proposeMemoryEntityResolution,
+	reviewMemoryEntityResolutionProposal,
+} from "./memory-entity-resolution";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { memoryFacts } from "../schema/memory-facts";
 import { memoryEdges } from "../schema/memory-edges";
@@ -43,8 +49,9 @@ const liveScope = {
 	tediId: scope.tediId,
 };
 
-function fixture(onPrepare?: (query: string) => void) {
+function d1Fixture() {
 	const sqlite = new DatabaseSync(":memory:");
+	onTestFinished(() => sqlite.close());
 	sqlite.exec("PRAGMA foreign_keys = OFF");
 	sqlite.exec(
 		schemaDdl(
@@ -57,7 +64,7 @@ function fixture(onPrepare?: (query: string) => void) {
 		),
 	);
 	for (const migration of migrations) sqlite.exec(migration);
-	const db = createDbClient(createD1Facade(sqlite, { onPrepare }));
+	const db = createDbClient(createD1Facade(sqlite));
 	const add = (
 		id: string,
 		content: string,
@@ -81,27 +88,81 @@ function recallIds(rows: { factId: string }[]) {
 	return rows.map((row) => row.factId);
 }
 
-function queryPlanFixture() {
-	const prepared: string[] = [];
-	const { sqlite, db, add } = fixture((query) => prepared.push(query));
-	const explain = (resultAlias: string) => {
-		const query = prepared.find((statement) => statement.includes(resultAlias));
-		if (!query) throw new Error(`No prepared recall query for ${resultAlias}`);
-		return sqlite
-			.prepare(`EXPLAIN QUERY PLAN ${query}`)
-			.all(...Array(query.match(/\?/g)?.length ?? 0).fill(null))
-			.map((row) => String(row.detail))
-			.join("\n");
+async function fixture() {
+	const reads: { query: string; params: unknown[] }[] = [];
+	const { db, engine, close } = await createMigratedPostgres(
+		(query, params) => {
+			if (/^select|^with/i.test(query)) reads.push({ query, params });
+		},
+	);
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations (id, name, slug)
+			VALUES ('fictional-a', 'Example', 'example'), ('fictional-b', 'Other', 'other');
+		INSERT INTO tedis (id, organization_id, name, slug) VALUES
+			('tedi-a', 'fictional-a', 'Example', 'example'),
+			('other', 'fictional-a', 'Peer', 'peer'),
+			('another-tedi', 'fictional-a', 'Another peer', 'another-peer');
+	`);
+	const add = (
+		id: string,
+		content: string,
+		org = "fictional-a",
+		more: Partial<
+			Record<
+				| "fact_type"
+				| "memory_scope"
+				| "valid_from"
+				| "created_at"
+				| "valid_to"
+				| "metadata"
+				| "visibility"
+				| "tedi_id"
+				| "confidence",
+				string
+			>
+		> = {},
+	) => {
+		const fields = {
+			fact_type: "technical",
+			visibility: "org",
+			confidence: "0.8",
+			valid_from: "2026-10-17",
+			created_at: "2026-10-17",
+			review_status: "confirmed",
+			memory_scope: "org",
+			use_policy: "can_use_as_evidence",
+			...more,
+		};
+		const names = Object.keys(fields);
+		const values = Object.entries(fields).map(([field, value]) =>
+			field === "metadata" ? JSON.parse(value) : value,
+		);
+		return engine.query(
+			`INSERT INTO memory_facts (id, organization_id, content, ${names.join(", ")})
+			 VALUES ($1, $2, $3, ${names.map((_, i) => "$" + (i + 4)).join(", ")})`,
+			[id, org, content, ...values],
+		);
 	};
-	return { sqlite, db, add, explain };
+	const explain = async (resultAlias: string) => {
+		const read = reads.find(({ query }) => query.includes(resultAlias));
+		if (!read) throw new Error(`No prepared recall query for ${resultAlias}`);
+		await engine.exec("SET enable_seqscan = off");
+		const { rows } = await engine.query<{ "QUERY PLAN": string }>(
+			`EXPLAIN ${read.query}`,
+			read.params,
+		);
+		return rows.map((row) => row["QUERY PLAN"]).join("\n");
+	};
+	return { db, engine, add, explain, reads };
 }
 
-describe("canonical hybrid recall D1 queries", () => {
+describe("canonical hybrid recall queries", () => {
 	it("finds a filtered fact ranked below many unfiltered matches", async () => {
-		const { db, add } = fixture();
+		const { db, add } = await fixture();
 		for (let i = 0; i < 230; i++)
-			add(`noise-${i}`, `cobalt cobalt cobalt note ${i}`);
-		add(
+			await add(`noise-${i}`, `cobalt cobalt cobalt note ${i}`);
+		await add(
 			"decision",
 			"We chose the cobalt supplier after a long review",
 			"fictional-a",
@@ -118,12 +179,13 @@ describe("canonical hybrid recall D1 queries", () => {
 		).toEqual(["decision"]);
 	});
 	it("finds a rare lexical match in a long message without leaking a foreign match", async () => {
-		const { db, add } = fixture();
+		const { db, add } = await fixture();
 		const common =
 			"please could you check what we decided about the work today and tell me";
-		for (let i = 0; i < 200; i++) add(`common-${i}`, `${common} filler ${i}`);
-		add("target", "The cobalt vessel ships from Rotterdam");
-		add("foreign", "cobalt vessel rotterdam", "fictional-b");
+		for (let i = 0; i < 200; i++)
+			await add(`common-${i}`, `${common} filler ${i}`);
+		await add("target", "The cobalt vessel ships from Rotterdam");
+		await add("foreign", "cobalt vessel rotterdam", "fictional-b");
 		const recalled = await lexicalRecall(
 			db,
 			liveScope,
@@ -132,16 +194,19 @@ describe("canonical hybrid recall D1 queries", () => {
 		expect(recallIds(recalled)).toEqual(["target"]);
 	});
 	it("records bounded tenant-fenced recall access without increasing confidence", async () => {
-		const { db, add, sqlite } = fixture();
-		add("a-local", "cobalt");
-		add("b-foreign", "cobalt foreign", "fictional-b");
-		add("c-over-budget", "cobalt");
-		const accessState = sqlite.prepare(
-			"SELECT id, last_accessed_at, access_count, confidence FROM memory_facts ORDER BY id",
-		);
-		const before = accessState.all();
+		const { db, add, engine } = await fixture();
+		await add("a-local", "cobalt");
+		await add("b-foreign", "cobalt foreign", "fictional-b");
+		await add("c-over-budget", "cobalt");
+		const accessState = async () =>
+			(
+				await engine.query(
+					"SELECT id, last_accessed_at, access_count::int, confidence FROM memory_facts ORDER BY id",
+				)
+			).rows;
+		const before = await accessState();
 		await recordRecallAccess(db, liveScope, ["a-local"], false);
-		expect(accessState.all()).toEqual(before);
+		expect(await accessState()).toEqual(before);
 
 		await recordRecallAccess(db, liveScope, [
 			"a-local",
@@ -149,13 +214,13 @@ describe("canonical hybrid recall D1 queries", () => {
 			...Array.from({ length: 180 }, (_, i) => `absent-${i}`),
 			"c-over-budget",
 		]);
-		expect(accessState.all()).toEqual([
+		expect(await accessState()).toEqual([
 			{ ...before[0], access_count: 1, last_accessed_at: expect.any(String) },
 			...before.slice(1),
 		]);
 	});
-	it("keeps the recall projection synchronized while retaining full historical and graph search", async () => {
-		const { db, sqlite, add } = fixture();
+	it("keeps the D1 FTS projection synchronized while retaining full historical and graph search", async () => {
+		const { db, sqlite, add } = d1Fixture();
 		add("current", "cobalt current");
 		add("graph", "cobalt anchor", undefined, { memory_scope: "graph" });
 		add("ended", "cobalt ended", undefined, {
@@ -222,48 +287,64 @@ describe("canonical hybrid recall D1 queries", () => {
 		).toEqual([{ fact_id: "current" }, { fact_id: "graph" }]);
 	});
 	it("seeks tenant time ranges before canonical eligibility checks", async () => {
-		const { db, add, explain } = queryPlanFixture();
-		add("recent", "cobalt launch");
-		add("foreign", "cobalt launch", "fictional-b");
+		const { db, add, explain, reads } = await fixture();
+		await add("recent", "cobalt launch");
+		await add("foreign", "cobalt launch", "fictional-b");
 		expect(recallIds(await temporalRecall(db, scope, "yesterday"))).toEqual([
 			"recent",
 		]);
-		const plan = explain("temporal_fact_id");
-		expect(plan).toContain("idx_memory_facts_org_recall_time");
-		expect(plan).toContain("idx_memory_facts_org_recall_until");
-		expect(plan).not.toContain("idx_memory_facts_archived");
+		const yesterday = await explain("temporal_fact_id");
+		expect(yesterday).toContain("idx_memory_facts_org_recall_time");
+		expect(yesterday).not.toContain("idx_memory_facts_archived");
+
+		await add("ending", "shipment handover", undefined, {
+			valid_to: "2026-10-18T18:00:00Z",
+		});
+		reads.length = 0;
+		expect(recallIds(await temporalRecall(db, scope, "today"))).toEqual([
+			"ending",
+		]);
+		const today = await explain("temporal_fact_id");
+		expect(today).toContain("idx_memory_facts_org_recall_until");
+		expect(today).not.toContain("idx_memory_facts_archived");
 	});
 	it("seeks incident edges and replacement facts for lexical eligibility", async () => {
-		const { db, add, sqlite, explain } = queryPlanFixture();
-		add("usable", "cobalt");
-		add("unrelated", "amber");
-		sqlite.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<3000)
-			INSERT INTO memory_edges(id,source_fact_id,target_fact_id,relation_type)
-			SELECT 'edge-'||i,'unrelated','absent-'||i,
-			CASE WHEN i%2=0 THEN 'supersedes' ELSE 'contradicts' END FROM n;
-			ANALYZE;`);
+		const { db, add, engine, explain } = await fixture();
+		await add("usable", "cobalt");
+		await add("unrelated", "amber");
+		await engine.exec(`
+			INSERT INTO memory_facts (id, organization_id, content, fact_type)
+				SELECT 'absent-' || i, 'fictional-a', 'Unrelated', 'technical'
+				FROM generate_series(1, 3000) i;
+			INSERT INTO memory_edges (id, source_fact_id, target_fact_id, relation_type)
+				SELECT 'edge-' || i, 'unrelated', 'absent-' || i,
+					CASE WHEN i % 2 = 0 THEN 'supersedes' ELSE 'contradicts' END
+				FROM generate_series(1, 3000) i;
+		`);
 		await lexicalRecall(db, liveScope, "cobalt");
-		const plan = explain("lexical_score");
-		expect(plan).toMatch(/SEARCH memory_edges .*\(source_fact_id=\?\)/);
-		expect(plan).toMatch(/SEARCH memory_edges .*\(target_fact_id=\?\)/);
-		expect(plan).toMatch(/SEARCH newer .*\(id=\?\)/);
-		expect(plan).not.toMatch(/^SCAN (e|newer|memory_edges)\b/m);
+		const plan = await explain("lexical_score");
+		expect(plan).toMatch(/Index Cond:.*source_fact_id/);
+		expect(plan).toMatch(/Index Cond:.*target_fact_id/);
+		expect(plan).toMatch(/memory_facts_pkey/);
+		expect(plan).not.toMatch(/Seq Scan on (?:newer|memory_edges)\b/);
 	});
-	it("filters inactive BM25 matches before limiting candidates", async () => {
-		const { db, add } = fixture();
+	it("filters inactive D1 BM25 matches before limiting candidates", async () => {
+		const { db, add } = d1Fixture();
 		for (let i = 0; i < 520; i++)
-			add(`inactive-${i}`, "cobalt", undefined, { valid_to: "2026-10-17" });
+			add(`inactive-${i}`, "cobalt", undefined, {
+				valid_to: "2026-10-17",
+			});
 		add("usable", "cobalt launch instructions remain available after archival");
 		expect(recallIds(await lexicalRecall(db, scope, "cobalt"))).toEqual([
 			"usable",
 		]);
 	});
 	it("uses the evidence lane's validator for lessons recalled through the shared fact path", async () => {
-		const { db, sqlite, add } = fixture();
-		add("source", "cobalt deployment evidence", undefined, {
+		const { db, engine, add } = await fixture();
+		await add("source", "cobalt deployment evidence", undefined, {
 			valid_to: "2026-10-17",
 		});
-		add("lesson", "cobalt deployment rule", undefined, {
+		await add("lesson", "cobalt deployment rule", undefined, {
 			metadata: JSON.stringify({
 				learningFeed: {
 					autoConfirmed: true,
@@ -284,22 +365,22 @@ describe("canonical hybrid recall D1 queries", () => {
 		});
 		expect(await hydrateRecall(db, scope, ["lesson"])).toEqual([]);
 		expect(
-			sqlite
-				.prepare(
-					"SELECT json_extract(metadata, '$.learningFeed.evidence.state') AS state FROM memory_facts WHERE id='lesson'",
+			(
+				await engine.query(
+					"SELECT metadata #>> '{learningFeed,evidence,state}' AS state FROM memory_facts WHERE id='lesson'",
 				)
-				.get(),
+			).rows[0],
 		).toEqual({ state: "held" });
 		expect(await lexicalRecall(db, scope, "cobalt")).toEqual([]);
 	});
 	it("recalls the exact numbered vessel despite an invalidated contradiction", async () => {
-		const { db, sqlite, add } = fixture();
-		add("alpha-current", "Vessel-3 launch uses Opal Dock");
-		add("zulu-old", "Vessel-3 launch used Quartz Dock", undefined, {
+		const { db, engine, add } = await fixture();
+		await add("alpha-current", "Vessel-3 launch uses Opal Dock");
+		await add("zulu-old", "Vessel-3 launch used Quartz Dock", undefined, {
 			valid_to: "2026-10-17",
 		});
-		add("other-vessel", "Vessel-4 departs from Quartz Dock");
-		sqlite.exec(
+		await add("other-vessel", "Vessel-4 departs from Quartz Dock");
+		await engine.exec(
 			"INSERT INTO memory_edges(id,source_fact_id,target_fact_id,relation_type) VALUES ('s','alpha-current','zulu-old','supersedes'),('c','alpha-current','zulu-old','contradicts')",
 		);
 		expect(recallIds(await lexicalRecall(db, scope, "Vessel-3"))).toEqual([
@@ -307,20 +388,24 @@ describe("canonical hybrid recall D1 queries", () => {
 		]);
 	});
 	it("filters ineligible lexical hits and hydrates replacement history", async () => {
-		const { sqlite, db, add } = fixture();
-		add("old", "cobalt obsolete");
-		add("new", "cobalt current", undefined, { valid_from: "2026-10-18" });
-		add("invalid", "cobalt invalid", undefined, { valid_to: "2026-10-16" });
-		add("future", "cobalt future", undefined, { valid_from: "2027-01-01" });
-		add("private", "cobalt private", undefined, {
+		const { engine, db, add } = await fixture();
+		await add("old", "cobalt obsolete");
+		await add("new", "cobalt current", undefined, { valid_from: "2026-10-18" });
+		await add("invalid", "cobalt invalid", undefined, {
+			valid_to: "2026-10-16",
+		});
+		await add("future", "cobalt future", undefined, {
+			valid_from: "2027-01-01",
+		});
+		await add("private", "cobalt private", undefined, {
 			visibility: "private",
 			tedi_id: "other",
 		});
-		add("expired", "cobalt expired", undefined, {
+		await add("expired", "cobalt expired", undefined, {
 			metadata: '{"expiresAt":"2026-10-16"}',
 		});
-		add("superseded", "cobalt superseded");
-		sqlite.exec(
+		await add("superseded", "cobalt superseded");
+		await engine.exec(
 			"INSERT INTO memory_edges(id,source_fact_id,target_fact_id,relation_type) VALUES ('c','old','new','contradicts'),('s','new','superseded','supersedes')",
 		);
 		const hydrated = await hydrateRecall(db, scope, [
@@ -343,9 +428,15 @@ describe("canonical hybrid recall D1 queries", () => {
 		]);
 	});
 	it("hydrates external IDs through primary keys with tenant scope and bounded parameters", async () => {
-		const { db, add, explain } = queryPlanFixture();
-		add("a", "cobalt");
-		add("b", "cobalt", "fictional-b");
+		const { db, engine, add, explain, reads } = await fixture();
+		await add("a", "cobalt");
+		await add("b", "cobalt", "fictional-b");
+		await engine.exec(`
+			INSERT INTO memory_facts (id, organization_id, content, fact_type)
+				SELECT 'unrelated-' || i, 'fictional-a', 'Unrelated', 'technical'
+				FROM generate_series(1, 1500) AS i;
+			ANALYZE memory_facts;
+		`);
 		expect(
 			(
 				await hydrateRecall(db, scope, [
@@ -355,12 +446,15 @@ describe("canonical hybrid recall D1 queries", () => {
 				])
 			).map((f) => f.id),
 		).toEqual(["a"]);
-		const plan = explain("replaces_fact_ids");
-		expect(plan).toMatch(/SEARCH memory_facts .*\(id=\?\)/);
+		const plan = await explain("replaces_fact_ids");
+		expect(plan).toMatch(/Index Cond:.*id.*ANY/);
+		expect(
+			Math.max(...reads.map(({ params }) => params.length)),
+		).toBeLessThanOrEqual(100);
 		expect(plan).not.toContain("idx_memory_facts_archived");
 	});
 	it("uses accepted entity names for BM25 and one-hop graph recall, and syncs renames/revocations", async () => {
-		const { sqlite, db, add } = fixture();
+		const { sqlite, db, add } = d1Fixture();
 		add("seed", "refinery planning");
 		add("hop", "delivery deadline", undefined, { confidence: "0.6" });
 		add("other", "cross tenant", "fictional-b");
@@ -397,6 +491,84 @@ describe("canonical hybrid recall D1 queries", () => {
 			"seed",
 		]);
 		sqlite.exec(
+			"UPDATE memory_entity_resolutions SET status='revoked',valid_to='2026-10-18' WHERE id='resolution'",
+		);
+		expect(await lexicalRecall(db, liveScope, "Amber")).toEqual([]);
+	});
+	it("fences Postgres entity and one-hop recall by tenant and tracks renames and revocations", async () => {
+		const { db, engine, add } = await fixture();
+		await add("seed", "refinery planning");
+		await add("hop", "delivery deadline", undefined, { confidence: "0.6" });
+		await add("other", "cross tenant", "fictional-b");
+		await engine.exec(`INSERT INTO memory_entities(id,organization_id,entity_type,display_name,normalized_name,created_at,updated_at) VALUES ('ent','fictional-a','organization','Cobalt Foundry','cobalt foundry','2026-10-17','2026-10-17');
+			INSERT INTO memory_edges (id, source_fact_id, target_fact_id, relation_type)
+				VALUES ('hop', 'seed', 'hop', 'related_to');
+			ALTER TABLE memory_edges DISABLE TRIGGER memory_edges_same_org_insert;
+			INSERT INTO memory_edges (id, source_fact_id, target_fact_id, relation_type)
+				VALUES ('bad', 'seed', 'other', 'related_to');
+			ALTER TABLE memory_edges ENABLE TRIGGER memory_edges_same_org_insert;
+		`);
+		await recordMemoryEntityMention(db, {
+			id: "mention",
+			organizationId: scope.organizationId,
+			occurrenceKey: "one",
+			sourceFactId: "seed",
+			surfaceForm: "Cobalt",
+			proposedType: "organization",
+			extractor: "fixture",
+			extractorVersion: "1",
+			confidence: 0.9,
+			createdAt: "2026-10-17T00:00:00Z",
+		});
+		await proposeMemoryEntityResolution(db, {
+			id: "decision",
+			clientProposalKey: "decision",
+			organizationId: scope.organizationId,
+			mentionId: "mention",
+			targetEntityId: "ent",
+			confidence: 0.9,
+			rationale: "Fixture entity match",
+			proposedBy: { type: "external_agent", id: "fixture" },
+			proposedAt: "2026-10-17T00:00:00Z",
+		});
+		await reviewMemoryEntityResolutionProposal(db, {
+			organizationId: scope.organizationId,
+			decisionId: "decision",
+			expectedDecisionVersion: 0,
+			outcome: "accept",
+			reviewer: { type: "user", id: "reviewer" },
+			reviewRationale: "Fixture checked",
+			resolutionId: "resolution",
+			reviewedAt: "2026-10-17T00:01:00Z",
+		});
+		expect(recallIds(await lexicalRecall(db, liveScope, "Cobalt"))).toEqual([
+			"seed",
+		]);
+		expect(
+			recallIds(await graphRecall(db, scope, "Cobalt Foundry")).sort(),
+		).toEqual(["hop", "seed"]);
+		expect(await graphRecall(db, scope, "Cobalt Foundry2")).toEqual([]);
+		await engine.exec(
+			"UPDATE memory_facts SET memory_scope='graph',use_policy='do_not_inject_automatically' WHERE id='seed'",
+		);
+		expect(recallIds(await graphRecall(db, scope, "Cobalt Foundry"))).toEqual([
+			"hop",
+		]);
+		await engine.exec(
+			"UPDATE memory_facts SET memory_scope='org',use_policy='can_use_as_evidence',visibility='private',tedi_id='another-tedi' WHERE id='seed'",
+		);
+		expect(await graphRecall(db, scope, "Cobalt Foundry")).toEqual([]);
+		await engine.exec(
+			"UPDATE memory_facts SET visibility='org',tedi_id=NULL WHERE id='seed'",
+		);
+		await engine.exec(
+			"UPDATE memory_entities SET display_name='Amber Foundry', normalized_name='amber foundry' WHERE id='ent'",
+		);
+		expect(await lexicalRecall(db, liveScope, "Cobalt")).toEqual([]);
+		expect(recallIds(await lexicalRecall(db, liveScope, "Amber"))).toEqual([
+			"seed",
+		]);
+		await engine.exec(
 			"UPDATE memory_entity_resolutions SET status='revoked',valid_to='2026-10-18' WHERE id='resolution'",
 		);
 		expect(await lexicalRecall(db, liveScope, "Amber")).toEqual([]);

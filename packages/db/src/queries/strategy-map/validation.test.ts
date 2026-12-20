@@ -1,14 +1,17 @@
-import { expect, it, vi } from "vite-plus/test";
-import { createDbQueryClient } from "../../query-client";
-import { tediRationaleRecords } from "../../schema/rationale-records";
-import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
+import { createMigratedPostgres } from "../../test/test-postgres";
+import { expect, it, vi, onTestFinished } from "vite-plus/test";
+import { tediRationaleRecords } from "../../schema-pg/core";
 import { getStrategyMapValidation } from "./validation";
 
 it("pairs decision creation with next-day completion and leaves missing signals insufficient", async () => {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	const db = createDbQueryClient(createD1Facade(sqlite));
+	const { db, pg, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
 	const access = { orgId: "example-org", tediId: "example-tedi" };
+	await engine.exec(`
+		INSERT INTO organizations (id, name, slug) VALUES ('example-org', 'Example', 'example');
+		INSERT INTO tedis (id, organization_id, name, slug)
+			VALUES ('example-tedi', 'example-org', 'Example', 'example');
+	`);
 	const linkedDays = [
 		true,
 		false,
@@ -31,7 +34,7 @@ it("pairs decision creation with next-day completion and leaves missing signals 
 	vi.setSystemTime(new Date("2026-01-17T12:00:00Z"));
 	try {
 		for (const [index, linked] of linkedDays.entries()) {
-			await db.insert(tediRationaleRecords).values({
+			await pg.insert(tediRationaleRecords).values({
 				...access,
 				id: `decision-${index}`,
 				action: "Review plan",
@@ -64,6 +67,5 @@ it("pairs decision creation with next-day completion and leaves missing signals 
 		});
 	} finally {
 		vi.useRealTimers();
-		sqlite.close();
 	}
 });

@@ -1,5 +1,7 @@
+import { memoryFacts, memoryEdges } from "../schema-pg/core";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { createD1Facade } from "../test/d1-facade";
 import {
@@ -12,8 +14,52 @@ const baseTime = "2026-07-18T09:00:00.000Z";
 const laterTime = "2026-07-18T10:00:00.000Z";
 const newestTime = "2026-07-18T11:00:00.000Z";
 
-function fixture() {
+async function fixture() {
+	const { db, pg, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations (id, name, slug) VALUES
+			('org-1', 'Example', 'example'), ('org-2', 'Other', 'other');
+	`);
+	return {
+		db,
+		engine,
+		insertFact: (input: {
+			id: string;
+			orgId?: string;
+			validTo?: string | null;
+			archivedAt?: string | null;
+			createdAt?: string;
+			updatedAt?: string | null;
+		}) =>
+			pg.insert(memoryFacts).values({
+				id: input.id,
+				organizationId: input.orgId ?? "org-1",
+				content: input.id,
+				factType: "technical",
+				validTo: input.validTo,
+				archivedAt: input.archivedAt,
+				createdAt: input.createdAt ?? baseTime,
+				updatedAt: input.updatedAt ?? null,
+			}),
+		insertEdge: (input: {
+			id: string;
+			sourceFactId: string;
+			targetFactId: string;
+			relationType?: string;
+			createdAt?: string;
+		}) =>
+			pg.insert(memoryEdges).values({
+				...input,
+				relationType: input.relationType ?? "related_to",
+				createdAt: input.createdAt ?? baseTime,
+			}),
+	};
+}
+
+function d1Fixture() {
 	const sqlite = new DatabaseSync(":memory:");
+	onTestFinished(() => sqlite.close());
 	sqlite.exec(`
 		CREATE TABLE memory_facts (
 			id TEXT PRIMARY KEY NOT NULL,
@@ -81,24 +127,32 @@ function fixture() {
 	};
 }
 
-describe("D1 graph projection health samples", () => {
+describe("graph projection health samples", () => {
 	it("keeps current and historical facts in separate tenant-scoped samples", async () => {
-		const { db, insertFact } = fixture();
-		insertFact({ id: "z-oldest", createdAt: "2026-07-18T08:00:00.000Z" });
-		insertFact({ id: "older" });
-		insertFact({ id: "newer", updatedAt: laterTime });
-		insertFact({ id: "archived", archivedAt: laterTime, updatedAt: laterTime });
-		insertFact({
+		const { db, insertFact } = await fixture();
+		await insertFact({
+			id: "z-oldest",
+			createdAt: "2026-07-18T08:00:00.000Z",
+			updatedAt: "2026-07-18T08:00:00.000Z",
+		});
+		await insertFact({ id: "older", updatedAt: baseTime });
+		await insertFact({ id: "newer", updatedAt: laterTime });
+		await insertFact({
+			id: "archived",
+			archivedAt: laterTime,
+			updatedAt: laterTime,
+		});
+		await insertFact({
 			id: "invalidated",
 			createdAt: newestTime,
 			validTo: newestTime,
 		});
-		insertFact({
+		await insertFact({
 			id: "foreign-current",
 			orgId: "org-2",
 			updatedAt: newestTime,
 		});
-		insertFact({
+		await insertFact({
 			id: "foreign-archived",
 			orgId: "org-2",
 			archivedAt: newestTime,
@@ -128,34 +182,57 @@ describe("D1 graph projection health samples", () => {
 		]);
 	});
 
+	it("orders D1 current rows without an update timestamp after updated rows", async () => {
+		const { db, insertFact } = d1Fixture();
+		insertFact({ id: "z-oldest", createdAt: "2026-07-18T08:00:00.000Z" });
+		insertFact({ id: "older" });
+		insertFact({ id: "newer", updatedAt: laterTime });
+		await expect(
+			getGraphProjectionCanonicalSample(db, "org-1", 2),
+		).resolves.toEqual([
+			{ id: "newer", canonicalUpdatedAt: laterTime },
+			{ id: "older", canonicalUpdatedAt: baseTime },
+		]);
+	});
+
 	it("returns newest edges only when both endpoints are current in the tenant", async () => {
-		const { db, insertEdge, insertFact } = fixture();
-		insertFact({ id: "source" });
-		insertFact({ id: "target" });
-		insertFact({ id: "foreign", orgId: "org-2" });
-		insertFact({ id: "archived", archivedAt: laterTime });
-		insertFact({ id: "invalidated", validTo: laterTime });
-		insertEdge({
+		const { engine, db, insertEdge, insertFact } = await fixture();
+		await insertFact({ id: "source" });
+		await insertFact({ id: "target" });
+		await insertFact({ id: "foreign", orgId: "org-2" });
+		await insertFact({ id: "archived", archivedAt: laterTime });
+		await insertFact({ id: "invalidated", validTo: laterTime });
+		await insertEdge({
 			id: "newer",
 			sourceFactId: "target",
 			targetFactId: "source",
 			relationType: "requires",
 			createdAt: laterTime,
 		});
-		insertEdge({ id: "older", sourceFactId: "source", targetFactId: "target" });
+		await insertEdge({
+			id: "older",
+			sourceFactId: "source",
+			targetFactId: "target",
+		});
+		await engine.exec(
+			"ALTER TABLE memory_edges DISABLE TRIGGER memory_edges_same_org_insert",
+		);
 		for (const endpoint of ["foreign", "archived", "invalidated"]) {
-			insertEdge({
+			await insertEdge({
 				id: `to-${endpoint}`,
 				sourceFactId: "source",
 				targetFactId: endpoint,
 			});
-			insertEdge({
+			await insertEdge({
 				id: `from-${endpoint}`,
 				sourceFactId: endpoint,
 				targetFactId: "target",
 			});
 		}
 
+		await engine.exec(
+			"ALTER TABLE memory_edges ENABLE TRIGGER memory_edges_same_org_insert",
+		);
 		await expect(
 			getGraphProjectionCanonicalEdgeSample(db, "org-1"),
 		).resolves.toEqual([
@@ -177,12 +254,16 @@ describe("D1 graph projection health samples", () => {
 	});
 
 	it("defaults to 25 edges and caps oversized fact and edge samples at 100", async () => {
-		const { db, insertEdge, insertFact } = fixture();
-		insertFact({ id: "source" });
+		const { db, insertEdge, insertFact } = await fixture();
+		await insertFact({ id: "source" });
 		for (let index = 0; index < 105; index++) {
 			const targetFactId = `fact-${index}`;
-			insertFact({ id: targetFactId });
-			insertEdge({ id: `edge-${index}`, sourceFactId: "source", targetFactId });
+			await insertFact({ id: targetFactId });
+			await insertEdge({
+				id: `edge-${index}`,
+				sourceFactId: "source",
+				targetFactId,
+			});
 		}
 
 		await expect(
@@ -196,8 +277,32 @@ describe("D1 graph projection health samples", () => {
 		).resolves.toHaveLength(100);
 	});
 
+	it("considers only the 1,000 newest Postgres edges by creation time across tenants", async () => {
+		const { db, insertEdge, insertFact } = await fixture();
+		await insertFact({ id: "a" });
+		await insertFact({ id: "b" });
+		await insertFact({ id: "foreign", orgId: "org-2" });
+		await insertEdge({
+			id: "boundary",
+			sourceFactId: "a",
+			targetFactId: "b",
+			createdAt: laterTime,
+		});
+		await insertEdge({ id: "outside", sourceFactId: "b", targetFactId: "a" });
+		for (let index = 0; index < 999; index++) {
+			await insertEdge({
+				id: `other-${index}`,
+				sourceFactId: "foreign",
+				targetFactId: "foreign",
+				relationType: `kind-${index}`,
+				createdAt: newestTime,
+			});
+		}
+		const sample = await getGraphProjectionCanonicalEdgeSample(db, "org-1");
+		expect(sample.map((edge) => edge.id)).toEqual(["boundary"]);
+	});
 	it("considers only the last 1,000 D1 edge rows across tenants", async () => {
-		const { db, insertEdge, insertFact } = fixture();
+		const { db, insertEdge, insertFact } = d1Fixture();
 		insertFact({ id: "a" });
 		insertFact({ id: "b" });
 		insertFact({ id: "foreign", orgId: "org-2" });

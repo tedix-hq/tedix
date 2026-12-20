@@ -1,8 +1,16 @@
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+	createMigratedPostgres,
+	type PostgresTestEngine,
+} from "../test/test-postgres";
+import {
+	afterEach,
+	describe,
+	expect,
+	it,
+	vi,
+	onTestFinished,
+} from "vite-plus/test";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { createDbClient } from "../client";
-import { createD1Facade } from "../test/d1-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
 import {
 	createApprovalRequest,
 	ensurePaymentBudgetOverrideRequest,
@@ -26,9 +34,7 @@ import { CARD_NAME_SCAN_LIMIT } from "./decision-graph-writers/card-involvement"
 
 const NOW = "2026-10-21T12:00:00.000Z";
 const LATER = "2099-01-01T00:00:00.000Z";
-const cleanups: (() => void)[] = [];
 afterEach(() => {
-	for (const cleanup of cleanups.splice(0)) cleanup();
 	vi.restoreAllMocks();
 	vi.useRealTimers();
 });
@@ -51,10 +57,13 @@ const lesson = {
 	createdAt: NOW,
 };
 
-function fixture(broken = false, wrap?: (d1: D1Database) => D1Database) {
-	const sqlite = createMigratedSqlite();
-	cleanups.push(() => sqlite.close());
-	sqlite.exec(`
+async function fixture(
+	broken = false,
+	observe?: Parameters<typeof createMigratedPostgres>[0],
+) {
+	const { db, engine, close } = await createMigratedPostgres(observe);
+	onTestFinished(close);
+	await engine.exec(`
 		INSERT INTO organizations(id,name,slug) VALUES('org','Orchard','orchard'),('foreign','Harbor','harbor');
 		INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,name,status,role) VALUES('member','org','owner','owner','owner@example.test','Morgan','active','owner');
 		INSERT INTO tedis(id,organization_id,name,slug,status) VALUES('worker','org','Worker','worker','active');
@@ -64,11 +73,13 @@ function fixture(broken = false, wrap?: (d1: D1Database) => D1Database) {
 	`);
 	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 	if (broken)
-		sqlite.exec(
-			"CREATE TRIGGER broken_graph BEFORE INSERT ON decision_edges BEGIN SELECT RAISE(ABORT,'graph unavailable'); END;",
-		);
-	const d1 = createD1Facade(sqlite, { maxBoundParams: 100 });
-	const db = createDbClient(wrap ? wrap(d1) : d1);
+		await engine.exec(`
+			CREATE FUNCTION fail_graph() RETURNS trigger LANGUAGE plpgsql AS $$
+			BEGIN RAISE EXCEPTION 'graph unavailable'; END;
+			$$;
+			CREATE TRIGGER broken_graph BEFORE INSERT ON decision_edges
+				FOR EACH ROW EXECUTE FUNCTION fail_graph();
+		`);
 	const card = (id = "card", metadata?: Record<string, JsonValue>) =>
 		createWorkInteraction(db, {
 			id,
@@ -94,19 +105,20 @@ function fixture(broken = false, wrap?: (d1: D1Database) => D1Database) {
 			createdAt: NOW,
 			expiresAt: LATER,
 		});
-	const edges = () =>
-		sqlite
-			.prepare(
+	const edges = async () =>
+		(
+			await engine.query<Edge>(
 				"SELECT kind,from_id,to_id,to_kind,note,occurred_at,evidence_ref FROM decision_edges ORDER BY kind,to_id",
 			)
-			.all() as Edge[];
-	const to = (id: string) => edges().filter((e) => e.to_id === id);
-	const has = (...rows: string[][]) =>
-		expect(edges()).toEqual(expect.arrayContaining(rows.map(edgeMatch)));
+		).rows;
+	const to = async (id: string) =>
+		(await edges()).filter((e) => e.to_id === id);
+	const has = async (...rows: string[][]) =>
+		expect(await edges()).toEqual(expect.arrayContaining(rows.map(edgeMatch)));
 	const skipped = (source: string) =>
 		expect(warn).toHaveBeenCalledWith(SKIPPED, { source });
-	const row = (sql: string) => sqlite.prepare(sql).get();
-	return { sqlite, db, card, approval, edges, to, has, skipped, row, warn };
+	const row = async (query: string) => (await engine.query(query)).rows[0];
+	return { engine, db, card, approval, edges, to, has, skipped, row, warn };
 }
 
 const lessonEvent = (id: string, answer: string, chat = false) =>
@@ -115,7 +127,7 @@ const ownerComment = (id: string, org: string, work: string) =>
 	`INSERT INTO work_item_comments(id,org_id,work_item_id,author_type,author_id,body,created_at) VALUES('${id}','${org}','${work}','user','owner','Rotate the old key','${NOW}');`;
 
 it("derives resolution edges from the approved payload in one batch", async () => {
-	const f = fixture();
+	const f = await fixture();
 	await f.approval("edited", "foreign-work");
 	const batch = vi.spyOn(f.db, "batch");
 	await resolveApprovalRequest(f.db, "edited", {
@@ -125,19 +137,21 @@ it("derives resolution edges from the approved payload in one batch", async () =
 		resolution: "Authorization: Bearer fictional-secret-token",
 	});
 	expect(batch).toHaveBeenCalledTimes(1);
-	const sources = f.to("edited").map((e) => e.from_id);
+	const sources = (await f.to("edited")).map((e) => e.from_id);
 	expect(sources.sort()).toEqual([
 		"approval:edited",
 		"approval:edited",
 		"work",
 	]);
-	expect(JSON.stringify(f.edges())).not.toContain("fictional-secret-token");
+	expect(JSON.stringify(await f.edges())).not.toContain(
+		"fictional-secret-token",
+	);
 });
 
 it("links a captured chat instruction only to explicit same-organization Work and card references", async () => {
-	const f = fixture();
+	const f = await fixture();
 	await f.card();
-	f.sqlite.exec(
+	await f.engine.exec(
 		lessonEvent(
 			"chat-event",
 			"Rotate /work/items/work and /work/interactions/card; /work/items/foreign-work is unrelated",
@@ -158,14 +172,14 @@ it("links a captured chat instruction only to explicit same-organization Work an
 			},
 		},
 	});
-	const edges = f.to("chat-lesson");
+	const edges = await f.to("chat-lesson");
 	expect(edges.map((e) => e.from_id).sort()).toEqual(["card", "work"]);
 	expect(edges.every((e) => e.occurred_at === NOW)).toBe(true);
 });
 
 it("links only confirmed lessons from a user's same-organization Work comment", async () => {
-	const f = fixture();
-	f.sqlite.exec(
+	const f = await fixture();
+	await f.engine.exec(
 		ownerComment("comment", "org", "work") +
 			ownerComment("foreign-comment", "foreign", "foreign-work"),
 	);
@@ -174,17 +188,17 @@ it("links only confirmed lessons from a user's same-organization Work comment", 
 		["foreign", "confirmed", "work-comment:foreign-comment"],
 	] as const)
 		await createFact(f.db, { ...lesson, id, reviewStatus, source });
-	expect(f.edges()).toEqual([
+	expect(await f.edges()).toEqual([
 		edgeMatch(["decided_by", "work", "confirmed", "owner_instruction"]),
 	]);
-	expect(f.edges()[0]?.occurred_at).toBe(NOW);
+	expect((await f.edges())[0]?.occurred_at).toBe(NOW);
 });
 
 describe.each([false, true])(
 	"decision graph writers (graph unavailable: %s)",
 	(broken) => {
 		it("records outbound review creation and resolution only after a successful CAS", async () => {
-			const f = fixture(broken);
+			const f = await fixture(broken);
 			const state: OutboundState = {
 				schema: "tedix.outbound.v1",
 				draft: {
@@ -218,7 +232,7 @@ describe.each([false, true])(
 			expect(await saveOutbound(f.db, params)).toBe(true);
 			const lost = { ...state, interactionId: "lost-card" };
 			expect(await saveOutbound(f.db, { ...params, state: lost })).toBe(false);
-			if (!broken) f.has(["card_from_work", "outbound-card", "work"]);
+			if (!broken) await f.has(["card_from_work", "outbound-card", "work"]);
 			expect(
 				await saveOutbound(f.db, {
 					...params,
@@ -235,17 +249,19 @@ describe.each([false, true])(
 			).toBe(true);
 			if (broken) f.skipped("card_resolution");
 			else
-				expect(f.edges()).toContainEqual(
+				expect(await f.edges()).toContainEqual(
 					expect.objectContaining({
 						kind: "card_answers",
 						from_id: "outbound-card",
 					}),
 				);
-			expect(f.edges().some((e) => e.from_id === "lost-card")).toBe(false);
+			expect((await f.edges()).some((e) => e.from_id === "lost-card")).toBe(
+				false,
+			);
 		});
 
 		it("records Work links provisioned with a workspace without rolling the workspace back", async () => {
-			const f = fixture(broken);
+			const f = await fixture(broken);
 			const result = await instantiateOsBlueprint(f.db, {
 				workspace: {
 					id: "space",
@@ -286,8 +302,8 @@ describe.each([false, true])(
 		});
 
 		it("projects owner instructions after confirmation and bulk persistence", async () => {
-			const f = fixture(broken);
-			f.sqlite.exec(ownerComment("comment", "org", "work"));
+			const f = await fixture(broken);
+			await f.engine.exec(ownerComment("comment", "org", "work"));
 			const fact = {
 				...lesson,
 				id: "pending-lesson",
@@ -295,41 +311,41 @@ describe.each([false, true])(
 				source: "work-comment:comment",
 			};
 			await createFact(f.db, fact);
-			expect(f.edges()).toEqual([]);
+			expect(await f.edges()).toEqual([]);
 			await updateFact(f.db, { organizationId: "org" }, fact.id, {
 				reviewStatus: "confirmed",
 			});
 			if (broken) f.skipped("owner_instruction_capture");
-			else f.has(["decided_by", "work", fact.id]);
+			else await f.has(["decided_by", "work", fact.id]);
 			f.warn.mockClear();
 			await createFacts(f.db, { organizationId: "org" }, [
 				{ ...fact, id: "bulk-lesson", reviewStatus: "confirmed" },
 				{ ...fact, id: "bulk-peer", reviewStatus: "confirmed" },
 			]);
 			if (broken) return f.skipped("owner_instruction_capture");
-			f.has(
+			await f.has(
 				["decided_by", "work", "bulk-lesson"],
 				["decided_by", "work", "bulk-peer"],
 			);
 		});
 
 		it("links a new card to its Work and named people, systems and credential metadata", async () => {
-			const f = fixture(broken);
+			const f = await fixture(broken);
 			expect((await f.card()).id).toBe("card");
 			if (broken) return f.skipped("deck_creation");
-			f.has(
+			await f.has(
 				["card_from_work", "card", "work"],
 				["involves", "card", "api", "system"],
 				["involves", "card", "key", "credential"],
 				["involves", "card", "owner", "person"],
 			);
-			expect(JSON.stringify(f.edges())).not.toMatch(
+			expect(JSON.stringify(await f.edges())).not.toMatch(
 				/foreign|never-read-this|other-secret/,
 			);
 		});
 
 		it("records only durable resolving answers, and never a rejected response", async () => {
-			const f = fixture(broken);
+			const f = await fixture(broken);
 			await f.card();
 			const answer = {
 				id: "answer",
@@ -343,7 +359,9 @@ describe.each([false, true])(
 				now: NOW,
 			};
 			await respondToWorkInteraction(f.db, answer);
-			expect(f.edges().filter((e) => e.kind === "card_answers")).toEqual([]);
+			expect(
+				(await f.edges()).filter((e) => e.kind === "card_answers"),
+			).toEqual([]);
 			await expect(
 				respondToWorkInteraction(f.db, {
 					...answer,
@@ -359,15 +377,15 @@ describe.each([false, true])(
 				resolvesRequest: true,
 			});
 			if (broken) return f.skipped("card_resolution");
-			f.has(
+			await f.has(
 				["card_answers", "card", "resolved"],
 				["decided_by", "work", "resolved"],
 			);
-			expect(f.to("rejected")).toEqual([]);
+			expect(await f.to("rejected")).toEqual([]);
 		});
 
 		it("preserves Work blocks direction and records supersession after the relation exists", async () => {
-			const f = fixture(broken);
+			const f = await fixture(broken);
 			const relation = (id: string, toWorkItemId = "waiting") =>
 				addWorkItemRelation(f.db, {
 					id,
@@ -383,11 +401,11 @@ describe.each([false, true])(
 			if (broken) return f.skipped("work_link");
 			const context = await getDecisionContext(f.db, "org", "work");
 			expect(context.blocksCount).toBe(1);
-			f.has(["supersedes", "work", "waiting"]);
+			await f.has(["supersedes", "work", "waiting"]);
 		});
 
 		it("links resolved runtime approvals, with no edges for a lost CAS", async () => {
-			const f = fixture(broken);
+			const f = await fixture(broken);
 			await f.approval("approval");
 			const resolve = () =>
 				resolveApprovalRequest(f.db, "approval", {
@@ -397,18 +415,18 @@ describe.each([false, true])(
 			if (broken) {
 				await expect(resolve()).rejects.toThrow("graph unavailable");
 				expect(
-					f.row(
+					await f.row(
 						"SELECT status, resolved_at FROM tedi_approval_requests WHERE id='approval'",
 					),
 				).toMatchObject({ status: "pending", resolved_at: null });
 			} else {
-				f.has(["card_from_work", "approval:approval", "work"]);
-				vi.useFakeTimers();
+				await f.has(["card_from_work", "approval:approval", "work"]);
+				vi.useFakeTimers({ toFake: ["Date"] });
 				vi.setSystemTime(new Date(NOW));
 				expect(await resolve()).toBeDefined();
-				const edges = f.edges();
+				const edges = await f.edges();
 				expect(await resolve()).toBeUndefined();
-				expect(f.edges()).toEqual(edges);
+				expect(await f.edges()).toEqual(edges);
 				vi.useRealTimers();
 			}
 			const payment = await ensurePaymentBudgetOverrideRequest(f.db, {
@@ -438,7 +456,7 @@ describe.each([false, true])(
 			});
 			expect(payment.created && promotion.created).toBe(true);
 			if (broken) return;
-			f.has(
+			await f.has(
 				["card_from_work", "approval:payment-approval", "work"],
 				["involves", "approval:promotion-approval", "api"],
 				["card_answers", "approval:approval", "approval"],
@@ -447,7 +465,7 @@ describe.each([false, true])(
 		});
 
 		it("batches delegated resolution, tenant-scoped edges and audit, or rolls everything back", async () => {
-			const f = fixture(broken);
+			const f = await fixture(broken);
 			await f.approval("delegated", "foreign-work");
 			const delegatedApproval = {
 				ownerId: "owner",
@@ -463,47 +481,49 @@ describe.each([false, true])(
 			};
 			const audits = () =>
 				f.row(
-					"SELECT count(*) AS count FROM audit_events WHERE resource_id='delegated'",
+					"SELECT count(*)::int AS count FROM audit_events WHERE resource_id='delegated'",
 				);
 			if (broken) {
-				f.sqlite.exec(`
-					DROP TRIGGER broken_graph;
-					CREATE TRIGGER broken_audit BEFORE INSERT ON audit_events
-					BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END;
+				await f.engine.exec(`
+					DROP TRIGGER broken_graph ON decision_edges;
+					CREATE FUNCTION fail_audit() RETURNS trigger LANGUAGE plpgsql AS $$
+					BEGIN RAISE EXCEPTION 'audit unavailable'; END;
+					$$;
+					CREATE TRIGGER broken_audit BEFORE INSERT ON audit_events FOR EACH ROW EXECUTE FUNCTION fail_audit();
 				`);
 				await expect(
 					resolveApprovalRequest(f.db, "delegated", params),
 				).rejects.toThrow("audit unavailable");
 				expect(
-					f.row(
+					await f.row(
 						"SELECT status, payload FROM tedi_approval_requests WHERE id='delegated'",
 					),
 				).toMatchObject({
 					status: "pending",
-					payload: JSON.stringify({ workItemId: "foreign-work" }),
+					payload: { workItemId: "foreign-work" },
 				});
-				expect(audits()).toMatchObject({ count: 0 });
-				expect(f.to("delegated")).toEqual([]);
+				expect(await audits()).toMatchObject({ count: 0 });
+				expect(await f.to("delegated")).toEqual([]);
 				return;
 			}
 			const batch = vi.spyOn(f.db, "batch");
 			const resolved = await resolveApprovalRequest(f.db, "delegated", params);
 			expect(batch).toHaveBeenCalledTimes(1);
 			expect(resolved?.payload.delegatedApproval).toEqual(delegatedApproval);
-			const edges = f.to("delegated");
+			const edges = await f.to("delegated");
 			expect(edges).toHaveLength(2);
 			expect(edges.every((e) => e.from_id === "approval:delegated")).toBe(true);
-			expect(audits()).toMatchObject({ count: 1 });
+			expect(await audits()).toMatchObject({ count: 1 });
 			await expect(
 				resolveApprovalRequest(f.db, "delegated", params),
 			).resolves.toBeUndefined();
-			expect(f.to("delegated")).toEqual(edges);
-			expect(audits()).toMatchObject({ count: 1 });
+			expect(await f.to("delegated")).toEqual(edges);
+			expect(await audits()).toMatchObject({ count: 1 });
 		});
 
 		it("links the successful Work approval decision", async () => {
-			const f = fixture(broken);
-			f.sqlite.exec(
+			const f = await fixture(broken);
+			await f.engine.exec(
 				`UPDATE work_items SET required_authorities='["review"]',admission_spec_revision='review-revision',version=version+1 WHERE id='work'`,
 			);
 			await proposeWorkApproval(f.db, {
@@ -521,7 +541,8 @@ describe.each([false, true])(
 				expiresAt: LATER,
 				now: NOW,
 			});
-			if (!broken) f.has(["card_from_work", "work-approval:proposal", "work"]);
+			if (!broken)
+				await f.has(["card_from_work", "work-approval:proposal", "work"]);
 			await decideWorkApproval(f.db, {
 				id: "decision",
 				orgId: "org",
@@ -534,16 +555,16 @@ describe.each([false, true])(
 				now: NOW,
 			});
 			if (broken) return f.skipped("work_approval_resolution");
-			f.has(
+			await f.has(
 				["card_answers", "work-approval:proposal", "decision"],
 				["decided_by", "work", "decision"],
 			);
 		});
 
 		it("links captured owner lessons to their evidenced card and Work, idempotently", async () => {
-			const f = fixture(broken);
+			const f = await fixture(broken);
 			await f.card();
-			f.sqlite.exec(lessonEvent("event", "Rotate the old key"));
+			await f.engine.exec(lessonEvent("event", "Rotate the old key"));
 			const fact = {
 				...lesson,
 				id: "instruction",
@@ -556,8 +577,8 @@ describe.each([false, true])(
 			await createFact(f.db, fact);
 			await insertSessionFeedbackLesson(f.db, fact);
 			if (broken) return f.skipped("owner_instruction_capture");
-			expect(f.to("instruction")).toHaveLength(2);
-			f.has(
+			expect(await f.to("instruction")).toHaveLength(2);
+			await f.has(
 				["decided_by", "card", "instruction", "owner_instruction"],
 				["decided_by", "work", "instruction", "owner_instruction"],
 			);
@@ -570,88 +591,73 @@ describe.each([false, true])(
 const CANDIDATE_TABLES =
 	/\bfrom "(memory_entities|organization_members|organization_secrets)"/i;
 
-function bulkCandidates(
-	sqlite: { exec(sql: string): void },
+async function bulkCandidates(
+	engine: PostgresTestEngine,
 	count: number,
 	extra = "",
 ) {
-	const n = `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i <= ${count})`;
-	sqlite.exec(`
-		${n} INSERT INTO memory_entities(id,organization_id,entity_type,display_name,normalized_name)
-		SELECT printf('bulk-entity-%04d',i),'org','service',printf('bulk-name-%04d',i),printf('bulk-name-%04d',i) FROM n;
-		${n} INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,name,status,role)
-		SELECT printf('bulk-member-%04d',i),'org',printf('bulk-user-%04d',i),printf('bulk-user-%04d',i),printf('bulk-%04d@example.test',i),printf('bulk-name-%04d',i),'active','member' FROM n;
-		${n} INSERT INTO organization_secrets(id,organization_id,name,encrypted_value,created_at,updated_at)
-		SELECT printf('bulk-secret-%04d',i),'org',printf('bulk_name_%04d',i),'x','${NOW}','${NOW}' FROM n;
+	const series = `FROM generate_series(1, ${count + 1}) AS i`;
+	await engine.exec(`
+		INSERT INTO memory_entities (id, organization_id, entity_type, display_name, normalized_name)
+		SELECT 'bulk-entity-' || i, 'org', 'service', 'bulk-name-' || i, 'bulk-name-' || i ${series};
+		INSERT INTO organization_members (id, organization_id, user_id, descope_user_id, email, name, status, role)
+		SELECT 'bulk-member-' || i, 'org', 'bulk-user-' || i, 'bulk-user-' || i, 'bulk-' || i || '@example.test', 'bulk-name-' || i, 'active', 'member' ${series};
+		INSERT INTO organization_secrets (id, organization_id, name, encrypted_value, created_at, updated_at)
+		SELECT 'bulk-secret-' || i, 'org', 'bulk_name_' || i, 'x', '${NOW}', '${NOW}' ${series};
 		${extra}
 	`);
 }
 
-const involvedIds = (f: { edges(): Edge[] }) =>
-	f
-		.edges()
+const involvedIds = async (f: { edges(): Promise<Edge[]> }) =>
+	(await f.edges())
 		.filter((edge) => edge.kind === "involves")
 		.map((edge) => edge.to_id)
 		.sort();
 
 it("bounds card name matching to one batched, capped candidate read", async () => {
-	const prepared: string[] = [];
-	const batches: string[][] = [];
-	const f = fixture(
-		false,
-		(d1) =>
-			new Proxy(d1, {
-				get(target, property, receiver) {
-					if (property === "prepare")
-						return (sql: string) => {
-							prepared.push(sql);
-							return Object.assign(target.prepare(sql), { __laneSql: sql });
-						};
-					if (property === "batch")
-						return (statements: Array<{ __laneSql?: string }>) => {
-							batches.push(statements.map((s) => s.__laneSql ?? "<unseen>"));
-							return target.batch(statements as D1PreparedStatement[]);
-						};
-					return Reflect.get(target, property, receiver);
-				},
-			}),
-	);
-	// A few hundred active candidates per table, none named in the card text.
-	bulkCandidates(f.sqlite, 300);
+	const batches: { sql: string; params: unknown[] }[][] = [];
+	const f = await fixture(false, {
+		onBatch: (statements) => batches.push([...statements]),
+	});
+	await bulkCandidates(f.engine, 300);
 	await f.card();
-	// The member point-lookup that validates the card's target also hits one of
-	// these tables; the name-matching reads all project a name column.
-	const reads = prepared.filter(
-		(sql) =>
-			CANDIDATE_TABLES.test(sql) &&
-			(sql.includes('"name"') || sql.includes('"display_name"')),
-	);
-	// One sequential D1 round trip carries every candidate read.
-	const carrying = batches.filter((batch) =>
-		batch.some((sql) => reads.includes(sql)),
-	);
+	const carrying = batches
+		.map((batch) =>
+			batch.filter(
+				({ sql }) =>
+					CANDIDATE_TABLES.test(sql) &&
+					(sql.includes('"name"') || sql.includes('"display_name"')),
+			),
+		)
+		.filter((batch) => batch.length);
 	expect(carrying).toHaveLength(1);
-	expect(new Set(carrying[0])).toEqual(new Set(reads));
-	// No statement runs an unindexed instr() name predicate per candidate row.
-	expect(reads.some((sql) => /instr\s*\(/i.test(sql))).toBe(false);
-	// Every read follows an organization index instead of scanning the table.
-	for (const sql of reads) {
-		const params = Array.from(sql.matchAll(/\?/g), () => null);
-		const plan = f.sqlite
-			.prepare(`EXPLAIN QUERY PLAN ${sql}`)
-			.all(...params) as { detail: string }[];
-		expect(plan.map((row) => row.detail).join("\n"), sql).not.toMatch(
-			/\bSCAN\b/,
+	expect(carrying[0]?.map(({ params }) => Number(params.at(-1)))).toEqual([
+		CARD_NAME_SCAN_LIMIT + 1,
+		CARD_NAME_SCAN_LIMIT + 1,
+		CARD_NAME_SCAN_LIMIT + 1,
+		50,
+		50,
+		50,
+	]);
+	await f.engine.exec("SET enable_seqscan = off");
+	for (const { sql, params } of carrying[0]!) {
+		expect(sql).not.toMatch(/\b(?:instr|strpos)\s*\(/i);
+		expect(sql).toMatch(/\blimit\b/i);
+		const plan = await f.engine.query<{ "QUERY PLAN": string }>(
+			`EXPLAIN ${sql}`,
+			params,
+		);
+		expect(plan.rows.map((row) => row["QUERY PLAN"]).join("\n")).not.toMatch(
+			/Seq Scan/,
 		);
 	}
-	// Matched graph nodes stay the same on an organization inside the bound.
-	expect(involvedIds(f)).toEqual(["api", "key", "owner"]);
+	expect(await involvedIds(f)).toEqual(["api", "key", "owner"]);
 });
 
 it("skips name matching past the candidate bound and keeps only the metadata id list", async () => {
-	const f = fixture();
-	bulkCandidates(
-		f.sqlite,
+	const f = await fixture();
+	await bulkCandidates(
+		f.engine,
 		CARD_NAME_SCAN_LIMIT + 50,
 		`INSERT INTO memory_entities(id,organization_id,entity_type,display_name,normalized_name) VALUES('late-api','org','service','Orchard API','orchard api');
 		INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,name,status,role) VALUES('late-member','org','late-user','late-user','late@example.test','Morgan','active','member');
@@ -662,5 +668,5 @@ it("skips name matching past the candidate bound and keeps only the metadata id 
 		personId: "owner",
 		credentialId: "key",
 	});
-	expect(involvedIds(f)).toEqual(["api", "key", "owner"]);
+	expect(await involvedIds(f)).toEqual(["api", "key", "owner"]);
 });

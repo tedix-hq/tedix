@@ -1,9 +1,7 @@
+import { createMigratedPostgres } from "../test/test-postgres";
 import { eq } from "drizzle-orm";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
-import { memoryFacts } from "../schema/memory-facts";
-import { createD1Facade } from "../test/d1-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { memoryFacts } from "../schema-pg/core";
 import {
 	countLinkableSameDomainFacts,
 	evaluateFactAdmission,
@@ -19,11 +17,16 @@ function daysAgo(days: number): string {
 type Fact = typeof memoryFacts.$inferInsert;
 
 async function fixture(facts: (Pick<Fact, "id"> & Partial<Fact>)[]) {
-	const db = createDbClient(
-		createD1Facade(createMigratedSqlite({ foreignKeys: false })),
-	);
+	const { db, pg, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations (id, name, slug) VALUES
+			('org-1', 'Org 1', 'org-1'), ('org-2', 'Org 2', 'org-2');
+		INSERT INTO memory_domains (id, organization_id, name) VALUES
+			('domain-1', 'org-1', 'Domain 1'), ('domain-2', 'org-1', 'Domain 2');
+	`);
 	for (const fact of facts) {
-		await db.insert(memoryFacts).values({
+		await pg.insert(memoryFacts).values({
 			organizationId: "org-1",
 			domainId: "domain-1",
 			content: "Fact under test",
@@ -34,8 +37,12 @@ async function fixture(facts: (Pick<Fact, "id"> & Partial<Fact>)[]) {
 		});
 	}
 	const getFact = (id: string) =>
-		db.select().from(memoryFacts).where(eq(memoryFacts.id, id)).get();
-	return { db, getFact };
+		pg
+			.select()
+			.from(memoryFacts)
+			.where(eq(memoryFacts.id, id))
+			.then(([row]) => row);
+	return { db, pg, getFact };
 }
 
 describe("evaluateFactAdmission", () => {
@@ -106,7 +113,7 @@ it("counts similar live facts in the same organization and domain", async () => 
 describe("sweepExpiredProbationFacts", () => {
 	it("archives only eligible facts using their own TTL and preserves archive metadata", async () => {
 		const admission = { linkage: "unlinked", ttlDays: 7 };
-		const { db } = await fixture([
+		const { db, pg } = await fixture([
 			{ id: "expired", createdAt: "2026-07-01 03:00:00" },
 			{
 				id: "short-ttl",
@@ -123,7 +130,7 @@ describe("sweepExpiredProbationFacts", () => {
 		const { archivedIds } = await sweepExpiredProbationFacts(db, { now: NOW });
 		expect(archivedIds).toEqual(["expired", "short-ttl"]);
 
-		const facts = await db
+		const facts = await pg
 			.select({
 				id: memoryFacts.id,
 				archivedAt: memoryFacts.archivedAt,

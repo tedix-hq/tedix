@@ -1,8 +1,7 @@
-import { DatabaseSync } from "node:sqlite";
+import { tediRationaleRecords } from "../schema-pg/core";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { SkillWorkshopProposeInputSchema } from "@tedix/api-contract/schemas/cognitive-skills";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
-import { createD1Facade } from "../test/d1-facade";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import {
 	mineToolSequencePatterns,
 	type MinedToolSequencePattern,
@@ -289,44 +288,25 @@ describe("trajectory tool bindings", () => {
 });
 
 it("only reads episodes corroborated by execution in the same organization and tedi", async () => {
-	using sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(`
-		CREATE TABLE tedi_rationale_records (
-			id TEXT PRIMARY KEY NOT NULL,
-			tedi_id TEXT NOT NULL,
-			org_id TEXT NOT NULL,
-			outcome_status TEXT NOT NULL,
-			run_id TEXT,
-			tool_call_refs TEXT,
-			proof_ref TEXT,
-			created_at TEXT NOT NULL
-		);
-		CREATE TABLE skill_runs (
-			id TEXT PRIMARY KEY NOT NULL,
-			organization_id TEXT NOT NULL,
-			status TEXT NOT NULL
-		);
-		CREATE TABLE tedi_runtime_events (
-			id TEXT PRIMARY KEY NOT NULL,
-			organization_id TEXT NOT NULL,
-			tedi_id TEXT NOT NULL,
-			run_id TEXT
-		);
-		INSERT INTO skill_runs VALUES
-			('completed-workflow', 'org-1', 'completed'),
-			('failed-workflow', 'org-1', 'failed'),
-			('foreign-workflow', 'org-2', 'completed'),
-			('foreign-episode', 'org-2', 'completed');
-		INSERT INTO tedi_runtime_events VALUES
-			('event-1', 'org-1', 'tedi-1', 'chat'),
-			('event-2', 'org-1', 'tedi-1', 'failed-workflow'),
-			('event-3', 'org-1', 'tedi-9', 'other-tedi-chat'),
-			('event-4', 'org-2', 'tedi-1', 'foreign-chat');
-	`);
-	const insertEpisode = sqlite.prepare(`
-		INSERT INTO tedi_rationale_records
-			(id, tedi_id, org_id, outcome_status, run_id, tool_call_refs, proof_ref, created_at)
-		VALUES (?, 'tedi-1', ?, 'success', ?, ?, ?, '2026-07-16T00:00:00.000Z')
+	const { db, pg, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations (id, name, slug)
+			VALUES ('org-1', 'Example', 'example'), ('org-2', 'Other', 'other');
+		INSERT INTO tedis (id, organization_id, name, slug) VALUES
+			('tedi-1', 'org-1', 'Example', 'example'), ('tedi-9', 'org-1', 'Peer', 'peer');
+		INSERT INTO skill_entries (id, organization_id, title, content)
+			VALUES ('skill-1', 'org-1', 'Example', 'Example'), ('skill-2', 'org-2', 'Other', 'Other');
+		INSERT INTO skill_runs (id, organization_id, status, tedi_id, skill_id, workflow_instance_id, runtime_environment) VALUES
+			('completed-workflow', 'org-1', 'completed', 'tedi-1', 'skill-1', 'workflow-1', 'test'),
+			('failed-workflow', 'org-1', 'failed', 'tedi-1', 'skill-1', 'workflow-2', 'test'),
+			('foreign-workflow', 'org-2', 'completed', 'tedi-1', 'skill-2', 'workflow-3', 'test'),
+			('foreign-episode', 'org-2', 'completed', 'tedi-1', 'skill-2', 'workflow-4', 'test');
+		INSERT INTO tedi_runtime_events (id, organization_id, tedi_id, run_id, kind, runtime_backend) VALUES
+			('event-1', 'org-1', 'tedi-1', 'chat', 'message', 'test'),
+			('event-2', 'org-1', 'tedi-1', 'failed-workflow', 'message', 'test'),
+			('event-3', 'org-1', 'tedi-9', 'other-tedi-chat', 'message', 'test'),
+			('event-4', 'org-2', 'tedi-1', 'foreign-chat', 'message', 'test');
 	`);
 	for (const [runId, orgId] of [
 		["completed-workflow", "org-1"],
@@ -338,25 +318,27 @@ it("only reads episodes corroborated by execution in the same organization and t
 		["foreign-workflow", "org-1"],
 		["foreign-episode", "org-2"],
 	] as const) {
-		insertEpisode.run(
-			`record-${runId}`,
+		await pg.insert(tediRationaleRecords).values({
+			id: `record-${runId}`,
+			tediId: "tedi-1",
 			orgId,
 			runId,
-			JSON.stringify([
+			outcomeStatus: "success",
+			toolCallRefs: [
 				`${runId}:step:1:0:list_skills`,
 				`${runId}:step:2:0:get_skill`,
-			]),
-			JSON.stringify({ kind: "run", ref: runId }),
-		);
+			],
+			proofRef: { kind: "run", ref: runId },
+			action: "Fixture action",
+			rationale: "Fixture rationale",
+			createdAt: "2026-07-16T00:00:00.000Z",
+		});
 	}
 
-	const episodes = await listLinkedSuccessfulEpisodes(
-		createDbClient(createD1Facade(sqlite)),
-		{
-			orgId: "org-1",
-			since: "2026-07-01T00:00:00.000Z",
-		},
-	);
+	const episodes = await listLinkedSuccessfulEpisodes(db, {
+		orgId: "org-1",
+		since: "2026-07-01T00:00:00.000Z",
+	});
 	expect(episodes).toHaveLength(2);
 	expect(episodes).toEqual(
 		expect.arrayContaining([

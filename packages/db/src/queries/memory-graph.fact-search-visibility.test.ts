@@ -1,5 +1,6 @@
+import { createMigratedPostgres } from "../test/test-postgres";
 /**
- * `searchFactsWithVisibility` visibility semantics against a real SQLite
+ * `searchFactsWithVisibility` visibility semantics against a migrated Postgres
  * backing. The load-bearing case is the ABSENT `visibilityTediId`: that branch
  * used to apply no visibility condition at all, so any caller without a tedi
  * identity (org operator, API key, service) read every tedi's private facts.
@@ -7,12 +8,7 @@
  * least privilege, mirroring `isMemorySearchFactEligible` in apps/api.
  */
 
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
-import { memoryDomains, memoryFacts } from "../schema/memory-facts";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { searchFactsWithVisibility } from "./memory-graph/fact-search";
 
 type FactSeed = {
@@ -22,28 +18,29 @@ type FactSeed = {
 	archivedAt?: string | null;
 };
 
-function seed(seeds: FactSeed[]) {
-	const sqlite = new DatabaseSync(":memory:");
-	// Visibility filtering is the subject here, not referential integrity;
-	// `tedis` drags in a transitive FK closure that adds fixture noise only.
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(schemaDdl(memoryDomains, memoryFacts));
-	const insert = sqlite.prepare(`
+async function seed(seeds: FactSeed[]) {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations (id, name, slug) VALUES ('org-1', 'Org 1', 'org-1');
+		INSERT INTO tedis (id, organization_id, name, slug) VALUES ('tedi-1', 'org-1', 'Tedi 1', 'tedi-1'), ('tedi-2', 'org-1', 'Tedi 2', 'tedi-2');
+	`);
+	const insert = `
 		INSERT INTO memory_facts
 			(id, organization_id, tedi_id, content, fact_type, confidence,
 			 visibility, archived_at)
-		VALUES (?, 'org-1', ?, ?, 'observation', 0.9, ?, ?)
-	`);
+		VALUES ($1, 'org-1', $2, $3, 'observation', 0.9, $4, $5)
+	`;
 	for (const fact of seeds) {
-		insert.run(
+		await engine.query(insert, [
 			fact.id,
 			fact.tediId ?? null,
 			`content ${fact.id}`,
 			fact.visibility ?? "private",
 			fact.archivedAt ?? null,
-		);
+		]);
 	}
-	return createDbClient(createD1Facade(sqlite));
+	return db;
 }
 
 const ids = (rows: Array<{ id: string }>) => rows.map((row) => row.id).sort();
@@ -58,7 +55,7 @@ const FIXTURE: FactSeed[] = [
 
 describe("searchFactsWithVisibility", () => {
 	it("without a visibilityTediId returns only org and shared facts — never any tedi's private facts", async () => {
-		const db = seed(FIXTURE);
+		const db = await seed(FIXTURE);
 		const rows = await searchFactsWithVisibility(db, {
 			organizationId: "org-1",
 		});
@@ -66,7 +63,7 @@ describe("searchFactsWithVisibility", () => {
 	});
 
 	it("with a visibilityTediId adds exactly that tedi's private facts", async () => {
-		const db = seed(FIXTURE);
+		const db = await seed(FIXTURE);
 		const rows = await searchFactsWithVisibility(db, {
 			organizationId: "org-1",
 			visibilityTediId: "tedi-1",
@@ -75,7 +72,7 @@ describe("searchFactsWithVisibility", () => {
 	});
 
 	it("keeps the default archived exclusion alongside the visibility default", async () => {
-		const db = seed([
+		const db = await seed([
 			...FIXTURE,
 			{ id: "archived-org", visibility: "org", archivedAt: "2026-06-16" },
 		]);

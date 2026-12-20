@@ -1,22 +1,22 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../../client";
-import { memoryFacts } from "../../schema/memory-facts";
-import { memoryEdges } from "../../schema/memory-edges";
-import { createD1Facade } from "../../test/d1-facade";
-import { schemaDdl } from "../../test/schema-ddl";
+import { memoryFacts, memoryEdges } from "../../schema-pg/core";
+import { createMigratedPostgres } from "../../test/test-postgres";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { browseMemory } from "./browse";
 
 async function setup() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	for (const table of [memoryFacts, memoryEdges]) sqlite.exec(schemaDdl(table));
-	const db = createDbClient(createD1Facade(sqlite));
+	const { db, pg, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations (id, name, slug) VALUES
+			('orchard', 'Orchard', 'orchard'), ('other', 'Other', 'other');
+		INSERT INTO tedis (id, organization_id, name, slug) VALUES
+			('self', 'orchard', 'Self', 'self'), ('peer', 'orchard', 'Peer', 'peer');
+	`);
 	const insert = (
 		id: string,
 		patch: Partial<typeof memoryFacts.$inferInsert> = {},
 	) =>
-		db.insert(memoryFacts).values({
+		pg.insert(memoryFacts).values({
 			id,
 			organizationId: "orchard",
 			content: `Full text ${id}`,
@@ -36,10 +36,10 @@ async function setup() {
 			offset: 0,
 			...patch,
 		});
-	return { db, insert, read };
+	return { pg, insert, read };
 }
 
-describe("memory browser D1 reads", () => {
+describe("memory browser reads", () => {
 	it("uses last accessed or creation age, excludes archived and private/foreign facts", async () => {
 		const { insert, read } = await setup();
 		await insert("old");
@@ -57,11 +57,11 @@ describe("memory browser D1 reads", () => {
 	});
 
 	it("lists each source once for contradiction edges and hides private targets", async () => {
-		const { db, insert, read } = await setup();
+		const { pg, insert, read } = await setup();
 		for (const id of ["source", "target-a", "target-b", "hidden-source"])
 			await insert(id);
 		await insert("private-target", { visibility: "private", tediId: "peer" });
-		await db.insert(memoryEdges).values([
+		await pg.insert(memoryEdges).values([
 			{
 				id: "edge-a",
 				sourceFactId: "source",

@@ -1,20 +1,15 @@
+import { createMigratedPostgres } from "../test/test-postgres";
 /**
  * `getTopPlatformFacts` runs on every Home turn, so it was rewritten from one
  * `CASE`-ranked query into one query per priority (see the query for why). These
- * tests pin the properties the rewrite had to preserve, against a real SQLite
+ * tests pin the properties the rewrite had to preserve, against a migrated Postgres
  * backing rather than a hand-rolled stub: core outranks active regardless of
  * confidence, each group is ordered by confidence then recency, archived facts
  * and `background` priority stay excluded, and the tedi filter still admits
  * org-wide facts.
  */
 
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
-import { memoryDomains, memoryFacts } from "../schema/memory-facts";
-import { memoryFactCitations } from "../schema/memory-fact-citations";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { getTopPlatformFacts } from "./memory-graph/platform-facts";
 
 type FactSeed = {
@@ -26,21 +21,21 @@ type FactSeed = {
 	tediId?: string | null;
 };
 
-function seed(seeds: FactSeed[]) {
-	const sqlite = new DatabaseSync(":memory:");
-	// These tests exercise ordering, not referential integrity, and `tedis`
-	// drags in a transitive FK closure (workspace_template_sets, runtime
-	// profiles, policy packs) that would add fixture noise without adding signal.
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(schemaDdl(memoryDomains, memoryFacts, memoryFactCitations));
-	const insert = sqlite.prepare(`
+async function seed(seeds: FactSeed[]) {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations (id, name, slug) VALUES ('org-1', 'Org 1', 'org-1');
+		INSERT INTO tedis (id, organization_id, name, slug) VALUES ('tedi-1', 'org-1', 'Tedi 1', 'tedi-1'), ('tedi-2', 'org-1', 'Tedi 2', 'tedi-2');
+	`);
+	const insert = `
 		INSERT INTO memory_facts
 			(id, organization_id, tedi_id, content, fact_type, confidence,
 			 priority, last_accessed_at, archived_at)
-		VALUES (?, 'org-1', ?, ?, 'observation', ?, ?, ?, ?)
-	`);
+		VALUES ($1, 'org-1', $2, $3, 'observation', $4, $5, $6, $7)
+	`;
 	for (const fact of seeds) {
-		insert.run(
+		await engine.query(insert, [
 			fact.id,
 			fact.tediId ?? null,
 			`content ${fact.id}`,
@@ -48,9 +43,9 @@ function seed(seeds: FactSeed[]) {
 			fact.priority ?? "active",
 			fact.lastAccessedAt ?? null,
 			fact.archivedAt ?? null,
-		);
+		]);
 	}
-	return createDbClient(createD1Facade(sqlite));
+	return db;
 }
 
 const ids = (rows: Awaited<ReturnType<typeof getTopPlatformFacts>>) =>
@@ -60,7 +55,7 @@ describe("getTopPlatformFacts", () => {
 	it("ranks every core fact above every active fact, whatever the confidence", async () => {
 		// The low-confidence core fact is the whole point: a naive "ORDER BY
 		// confidence" rewrite would float the 0.99 active fact to the top.
-		const db = seed([
+		const db = await seed([
 			{ id: "active-high", priority: "active", confidence: 0.99 },
 			{ id: "core-low", priority: "core", confidence: 0.1 },
 			{ id: "core-high", priority: "core", confidence: 0.9 },
@@ -72,7 +67,7 @@ describe("getTopPlatformFacts", () => {
 	});
 
 	it("breaks confidence ties on last-accessed, most recent first", async () => {
-		const db = seed([
+		const db = await seed([
 			{ id: "stale", confidence: 0.7, lastAccessedAt: "2026-01-01T00:00:00Z" },
 			{ id: "fresh", confidence: 0.7, lastAccessedAt: "2026-07-01T00:00:00Z" },
 		]);
@@ -83,7 +78,7 @@ describe("getTopPlatformFacts", () => {
 	});
 
 	it("excludes archived facts and background priority", async () => {
-		const db = seed([
+		const db = await seed([
 			{ id: "keep", priority: "core", confidence: 0.5 },
 			{ id: "archived", priority: "core", archivedAt: "2026-07-01T00:00:00Z" },
 			{ id: "background", priority: "background", confidence: 0.99 },
@@ -96,7 +91,7 @@ describe("getTopPlatformFacts", () => {
 
 	it("applies the limit ACROSS both priorities, not per priority", async () => {
 		// The split runs LIMIT n twice, so a missing final slice would return 2n.
-		const db = seed([
+		const db = await seed([
 			{ id: "core-a", priority: "core", confidence: 0.9 },
 			{ id: "core-b", priority: "core", confidence: 0.8 },
 			{ id: "active-a", priority: "active", confidence: 0.7 },
@@ -115,7 +110,7 @@ describe("getTopPlatformFacts", () => {
 	});
 
 	it("admits org-wide facts alongside the requested tedi's own", async () => {
-		const db = seed([
+		const db = await seed([
 			{ id: "mine", priority: "core", confidence: 0.9, tediId: "tedi-1" },
 			{ id: "org-wide", priority: "core", confidence: 0.8, tediId: null },
 			{ id: "theirs", priority: "core", confidence: 0.99, tediId: "tedi-2" },

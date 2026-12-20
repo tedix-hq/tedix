@@ -1,9 +1,5 @@
-import { DatabaseSync } from "node:sqlite";
-import { expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
-import { memoryFacts } from "../schema/memory-facts";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
+import { createMigratedPostgres } from "../test/test-postgres";
+import { expect, it, onTestFinished } from "vite-plus/test";
 import { listApprovedAgentLessons } from "./memory-graph/agent-lessons";
 import {
 	listApprovedLessonsForComparison,
@@ -38,19 +34,22 @@ type Seed = {
 	evidence?: Record<string, unknown>;
 };
 
-function seed(seeds: Seed[]) {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(schemaDdl(memoryFacts));
-	const insert = sqlite.prepare(`
+async function seed(seeds: Seed[]) {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations (id, name, slug) VALUES ('org-1', 'Org 1', 'org-1'), ('org-2', 'Org 2', 'org-2');
+		INSERT INTO tedis (id, organization_id, name, slug) VALUES ('tedi-1', 'org-1', 'Tedi 1', 'tedi-1'), ('tedi-cto', 'org-1', 'CTO', 'tedi-cto');
+	`);
+	const insert = `
 		INSERT INTO memory_facts
 			(id, organization_id, topic_key, tedi_id, content, fact_type, confidence,
 			 status, review_status, use_policy, archived_at, valid_to, metadata,
 			 visibility, updated_at)
-		VALUES (?, ?, ?, ?, ?, 'preference', ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`);
+		VALUES ($1, $2, $3, $4, $5, 'preference', $6, $7, $8, $9, $10, $11, $12, $13, $14)
+	`;
 	for (const fact of seeds) {
-		insert.run(
+		await engine.query(insert, [
 			fact.id,
 			fact.org ?? scope.organizationId,
 			fact.topicKey === undefined ? `${prefix}${fact.id}` : fact.topicKey,
@@ -72,15 +71,15 @@ function seed(seeds: Seed[]) {
 			}),
 			fact.visibility === undefined ? "org" : fact.visibility,
 			fact.updatedAt ?? newer,
-		);
+		]);
 	}
-	return createDbClient(createD1Facade(sqlite));
+	return db;
 }
 
 const ids = (rows: { id: string }[]) => rows.map((row) => row.id);
 
 it("bounds approved lesson reads with and without an explicit limit", async () => {
-	const db = seed(
+	const db = await seed(
 		Array.from({ length: 501 }, (_, id) => ({ id: `lesson-${id}` })),
 	);
 	for (const read of [
@@ -107,7 +106,7 @@ it("limits lesson reads to the latest updates, breaking ties by descending ID", 
 		ownerUserId: owner,
 		lastEventAt: older,
 	}));
-	const db = seed([
+	const db = await seed([
 		...lessons,
 		...lessons.map((lesson) => ({
 			...lesson,
@@ -131,7 +130,7 @@ it("limits lesson reads to the latest updates, breaking ties by descending ID", 
 });
 
 it("keeps approved agent lessons within the organization, topic and approval policy", async () => {
-	const db = seed([
+	const db = await seed([
 		{ id: "approved", confidence: 0.9 },
 		{ id: "instruction", usePolicy: "can_use_as_instruction" },
 		{ id: "pending", reviewStatus: "pending" },
@@ -152,7 +151,7 @@ it("keeps approved agent lessons within the organization, topic and approval pol
 
 it("shares public agent lessons but delivers private lessons only to their owner", async () => {
 	const mine = { visibility: "private", ownerUserId: owner };
-	const db = seed([
+	const db = await seed([
 		{ id: "legacy", confidence: 0.9, visibility: null },
 		{ id: "mine", ...mine },
 		{ id: "mine-routed", ...mine, confidence: 0.7, tediId: "tedi-cto" },
@@ -178,7 +177,7 @@ it("compares the owner's current lessons and visible approved lessons", async ()
 		version: 1,
 		sources: [{ kind: "correction", id: "event-1", quote: "q" }],
 	};
-	const db = seed([
+	const db = await seed([
 		{
 			id: "mine",
 			visibility: "private",
@@ -210,7 +209,7 @@ it("compares the owner's current lessons and visible approved lessons", async ()
 
 it("lists only stale decisions and keeps archived decisions scoped to their owner", async () => {
 	const archive = { lastEventAt: older, archivedAt: newer };
-	const db = seed([
+	const db = await seed([
 		{ id: "old", ownerUserId: owner, lastEventAt: older },
 		{ id: "fresh", lastEventAt: newer },
 		{ id: "undated" },

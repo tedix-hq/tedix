@@ -1,17 +1,9 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it, vi } from "vite-plus/test";
-import { createDbClient } from "../client";
 import {
-	type GraphProjectionOutboxEvent,
-	graphProjectionConsumers,
-	graphProjectionOutbox,
-	graphProjectionReadiness,
-} from "../schema/graph-projection";
-import { memoryEdges } from "../schema/memory-edges";
-import { memoryFacts } from "../schema/memory-facts";
-import { organizations } from "../schema/organizations";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
+	createMigratedPostgres,
+	type PostgresTestEngine,
+} from "../test/test-postgres";
+import { describe, expect, it, vi, onTestFinished } from "vite-plus/test";
+import type { GraphProjectionOutboxEvent } from "../schema/graph-projection";
 import {
 	getGraphProjectionBacklogStats,
 	listGraphProjectionConsumerHealth,
@@ -39,29 +31,14 @@ import {
 	setGraphProjectionReadiness,
 } from "./graph-projection/readiness";
 
-function projectionDb() {
-	const sqlite = new DatabaseSync(":memory:");
-	// Discovery reads `organizations` to find tenants that have never been
-	// leased.
-	sqlite.exec(
-		schemaDdl(
-			graphProjectionOutbox,
-			graphProjectionConsumers,
-			graphProjectionReadiness,
-			organizations,
-		),
-	);
-	return { sqlite, db: createDbClient(createD1Facade(sqlite)) };
+async function projectionDb() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	return { db, engine };
 }
 
-function memoryDb() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(schemaDdl({ foreignKeys: false }, memoryFacts, memoryEdges));
-	return { sqlite, db: createDbClient(createD1Facade(sqlite)) };
-}
-
-function insertOutbox(
-	sqlite: DatabaseSync,
+async function insertOutbox(
+	engine: PostgresTestEngine,
 	input: {
 		id: string;
 		orgId?: string;
@@ -70,65 +47,74 @@ function insertOutbox(
 		nextAttemptAt?: string | null;
 		poisonedAt?: string | null;
 	},
-): number {
-	const result = sqlite
-		.prepare(`
-			INSERT INTO graph_projection_outbox (
-				event_id, organization_id, entity_kind, entity_id, operation,
-				attempt_count, next_attempt_at, poisoned_at, created_at
-			) VALUES (?, ?, 'fact', ?, 'upsert', ?, ?, ?, ?)
-		`)
-		.run(
+): Promise<number> {
+	const {
+		rows: [row],
+	} = await engine.query<{ sequence: string }>(
+		`
+		INSERT INTO graph_projection_outbox (
+			event_id, organization_id, entity_kind, entity_id, operation,
+			attempt_count, next_attempt_at, poisoned_at, created_at
+		) VALUES ($1, $2, 'fact', $1, 'upsert', $3, $4, $5, $6)
+		RETURNING sequence
+	`,
+		[
 			input.id,
 			input.orgId ?? "org-1",
-			input.id,
 			input.attemptCount ?? 0,
 			input.nextAttemptAt ?? null,
 			input.poisonedAt ?? null,
 			input.createdAt ?? "2026-07-01T00:00:00.000Z",
-		);
-	return Number(result.lastInsertRowid);
+		],
+	);
+	return Number(row?.sequence);
 }
 
-function insertConsumer(
-	sqlite: DatabaseSync,
+async function insertConsumer(
+	engine: PostgresTestEngine,
 	organizationId: string,
 	cursor: number,
 	extra: { updatedAt?: string; lastError?: string | null } = {},
-): void {
-	sqlite
-		.prepare(`
-			INSERT INTO graph_projection_consumers
-				(organization_id, last_projected_sequence, last_error, updated_at)
-			VALUES (?, ?, ?, ?)
-		`)
-		.run(
+): Promise<void> {
+	await engine.query(
+		`
+		INSERT INTO graph_projection_consumers
+			(organization_id, last_projected_sequence, last_error, updated_at)
+		VALUES ($1, $2, $3, $4)
+	`,
+		[
 			organizationId,
 			cursor,
 			extra.lastError ?? null,
 			extra.updatedAt ?? "2026-07-01T00:00:00.000Z",
-		);
-}
-
-function insertOrganizations(sqlite: DatabaseSync, ...ids: string[]): void {
-	const insert = sqlite.prepare(
-		"INSERT INTO organizations (id, name, slug) VALUES (?, ?, ?)",
+		],
 	);
-	for (const id of ids) insert.run(id, id, id);
 }
 
-function outboxSequences(sqlite: DatabaseSync): number[] {
-	return sqlite
-		.prepare("SELECT sequence FROM graph_projection_outbox ORDER BY sequence")
-		.all()
-		.map((row) => Number(row.sequence));
+async function insertOrganizations(
+	engine: PostgresTestEngine,
+	...ids: string[]
+): Promise<void> {
+	await engine.query(
+		"INSERT INTO organizations (id, name, slug) SELECT id, id, id FROM unnest($1::text[]) id",
+		[ids],
+	);
 }
 
-/** Old, acknowledged events that a prune may remove. */
-function seedPrunable(sqlite: DatabaseSync, count: number): number {
+async function outboxSequences(engine: PostgresTestEngine): Promise<number[]> {
+	const { rows } = await engine.query(
+		"SELECT sequence FROM graph_projection_outbox ORDER BY sequence",
+	);
+	return rows.map((row) => Number(row.sequence));
+}
+
+async function seedPrunable(
+	engine: PostgresTestEngine,
+	count: number,
+): Promise<number> {
 	let last = 0;
 	for (let i = 0; i < count; i += 1) {
-		last = insertOutbox(sqlite, {
+		last = await insertOutbox(engine, {
 			id: `prunable-${i}`,
 			createdAt: "2026-07-01 00:00:00",
 		});
@@ -168,12 +154,12 @@ const pruneAt = (now: string, limit: number, maxBatches?: number) => ({
 
 describe("graph projection ledger queries", () => {
 	it("keeps retry and poison heads visible in strict sequence order", async () => {
-		const { sqlite, db } = projectionDb();
-		const first = insertOutbox(sqlite, {
+		const { engine, db } = await projectionDb();
+		const first = await insertOutbox(engine, {
 			id: "retry",
 			nextAttemptAt: "2099-01-01T00:00:00.000Z",
 		});
-		const second = insertOutbox(sqlite, {
+		const second = await insertOutbox(engine, {
 			id: "poison",
 			poisonedAt: "2026-07-01T00:00:00.000Z",
 		});
@@ -185,17 +171,17 @@ describe("graph projection ledger queries", () => {
 	});
 
 	it("rotates pending organizations fairly and does not hide poison heads", async () => {
-		const { sqlite, db } = projectionDb();
-		insertOutbox(sqlite, {
+		const { engine, db } = await projectionDb();
+		await insertOutbox(engine, {
 			id: "org-a-poison",
 			orgId: "org-a",
 			poisonedAt: "2026-07-01T00:00:00.000Z",
 		});
-		insertOutbox(sqlite, { id: "org-b-pending", orgId: "org-b" });
-		insertConsumer(sqlite, "org-a", 0, {
+		await insertOutbox(engine, { id: "org-b-pending", orgId: "org-b" });
+		await insertConsumer(engine, "org-a", 0, {
 			updatedAt: "2026-07-02T00:00:00.000Z",
 		});
-		insertConsumer(sqlite, "org-b", 0);
+		await insertConsumer(engine, "org-b", 0);
 
 		await expect(listGraphProjectionOrganizations(db, 10)).resolves.toEqual([
 			"org-b",
@@ -204,14 +190,14 @@ describe("graph projection ledger queries", () => {
 	});
 
 	it("discovers a never-leased organization ahead of serviced ones", async () => {
-		const { sqlite, db } = projectionDb();
+		const { engine, db } = await projectionDb();
 		// `acquireGraphProjectionLease` writes the consumer row, and it only runs
 		// after discovery -- so a tenant's very first event has no consumer row to
 		// join against. Discovery has to reach it through `organizations`.
-		insertOutbox(sqlite, { id: "fresh-first-event", orgId: "org-fresh" });
-		insertOutbox(sqlite, { id: "served-pending", orgId: "org-served" });
-		insertOrganizations(sqlite, "org-fresh", "org-served");
-		insertConsumer(sqlite, "org-served", 0);
+		await insertOutbox(engine, { id: "fresh-first-event", orgId: "org-fresh" });
+		await insertOutbox(engine, { id: "served-pending", orgId: "org-served" });
+		await insertOrganizations(engine, "org-fresh", "org-served");
+		await insertConsumer(engine, "org-served", 0);
 
 		await expect(listGraphProjectionOrganizations(db, 10)).resolves.toEqual([
 			"org-fresh",
@@ -220,12 +206,15 @@ describe("graph projection ledger queries", () => {
 	});
 
 	it("omits organizations whose backlog is fully acknowledged", async () => {
-		const { sqlite, db } = projectionDb();
-		const acked = insertOutbox(sqlite, { id: "acked", orgId: "org-quiet" });
-		insertOutbox(sqlite, { id: "pending", orgId: "org-busy" });
-		insertOrganizations(sqlite, "org-quiet", "org-busy");
-		insertConsumer(sqlite, "org-quiet", acked);
-		insertConsumer(sqlite, "org-busy", 0, {
+		const { engine, db } = await projectionDb();
+		const acked = await insertOutbox(engine, {
+			id: "acked",
+			orgId: "org-quiet",
+		});
+		await insertOutbox(engine, { id: "pending", orgId: "org-busy" });
+		await insertOrganizations(engine, "org-quiet", "org-busy");
+		await insertConsumer(engine, "org-quiet", acked);
+		await insertConsumer(engine, "org-busy", 0, {
 			updatedAt: "2026-07-02T00:00:00.000Z",
 		});
 
@@ -235,20 +224,20 @@ describe("graph projection ledger queries", () => {
 	});
 
 	it("skips an organization whose last drain failed inside the cooldown", async () => {
-		const { sqlite, db } = projectionDb();
-		insertOutbox(sqlite, { id: "failing", orgId: "org-failing" });
-		insertOutbox(sqlite, { id: "old-failure", orgId: "org-cooled" });
-		insertOutbox(sqlite, { id: "healthy", orgId: "org-healthy" });
+		const { engine, db } = await projectionDb();
+		await insertOutbox(engine, { id: "failing", orgId: "org-failing" });
+		await insertOutbox(engine, { id: "old-failure", orgId: "org-cooled" });
+		await insertOutbox(engine, { id: "healthy", orgId: "org-healthy" });
 		const lastError = "graph unreachable";
-		insertConsumer(sqlite, "org-failing", 0, {
+		await insertConsumer(engine, "org-failing", 0, {
 			lastError,
 			updatedAt: "2026-10-21T22:05:00.000Z",
 		});
-		insertConsumer(sqlite, "org-cooled", 0, {
+		await insertConsumer(engine, "org-cooled", 0, {
 			lastError,
 			updatedAt: "2026-10-21T21:00:00.000Z",
 		});
-		insertConsumer(sqlite, "org-healthy", 0, {
+		await insertConsumer(engine, "org-healthy", 0, {
 			updatedAt: "2026-10-21T22:06:00.000Z",
 		});
 
@@ -260,12 +249,12 @@ describe("graph projection ledger queries", () => {
 	});
 
 	it("measures pending backlog per organization up to a cap", async () => {
-		const { sqlite, db } = projectionDb();
-		const first = insertOutbox(sqlite, { id: "a-1", orgId: "org-a" });
-		insertOutbox(sqlite, { id: "a-2", orgId: "org-a" });
-		insertOutbox(sqlite, { id: "a-3", orgId: "org-a" });
+		const { engine, db } = await projectionDb();
+		const first = await insertOutbox(engine, { id: "a-1", orgId: "org-a" });
+		await insertOutbox(engine, { id: "a-2", orgId: "org-a" });
+		await insertOutbox(engine, { id: "a-3", orgId: "org-a" });
 		for (let index = 0; index < 4; index += 1) {
-			insertOutbox(sqlite, { id: `b-${index}`, orgId: "org-b" });
+			await insertOutbox(engine, { id: `b-${index}`, orgId: "org-b" });
 		}
 
 		await expect(
@@ -281,8 +270,8 @@ describe("graph projection ledger queries", () => {
 	});
 
 	it("recertifies stale ready rows and retries quiet baseline-complete failures", async () => {
-		const { sqlite, db } = projectionDb();
-		sqlite.exec(`
+		const { engine, db } = await projectionDb();
+		await engine.exec(`
 			INSERT INTO graph_projection_readiness
 				(organization_id, state, repair_phase, repair_high_water, last_certified_at, updated_at)
 			VALUES
@@ -299,7 +288,7 @@ describe("graph projection ledger queries", () => {
 	});
 
 	it("uses one Workflow-compatible lease API and never steals a live token", async () => {
-		const { sqlite, db } = projectionDb();
+		const { engine, db } = await projectionDb();
 		const acquire = (token: string) =>
 			acquireGraphProjectionLease(db, "org-1", token, 60_000);
 		const renew = (token: string) =>
@@ -313,16 +302,15 @@ describe("graph projection ledger queries", () => {
 
 		await releaseGraphProjectionLease(db, "org-1", "workflow-b");
 		expect(
-			sqlite
-				.prepare("SELECT lease_token FROM graph_projection_consumers")
-				.get()!.lease_token,
+			(await engine.query("SELECT lease_token FROM graph_projection_consumers"))
+				.rows[0]!.lease_token,
 		).toBe("workflow-a");
 		await releaseGraphProjectionLease(db, "org-1", "workflow-a");
 		await expect(acquire("workflow-b")).resolves.toBe(true);
 	});
 
 	it("atomically fences cursor advancement by lease, expiry, and expected cursor", async () => {
-		const { sqlite, db } = projectionDb();
+		const { engine, db } = await projectionDb();
 		const advance = (token: string, to: number, expectedCursor: number) =>
 			advanceGraphProjectionCursor(db, "org-1", token, to, { expectedCursor });
 
@@ -341,7 +329,7 @@ describe("graph projection ledger queries", () => {
 		await expect(advance("workflow-b", 10, 0)).resolves.toBe(false);
 		await expect(getGraphProjectionCursor(db, "org-1")).resolves.toBe(10);
 
-		sqlite.exec(
+		await engine.exec(
 			"UPDATE graph_projection_consumers SET lease_until = '2000-01-01T00:00:00.000Z'",
 		);
 		await expect(advance("workflow-a", 11, 10)).resolves.toBe(false);
@@ -349,7 +337,7 @@ describe("graph projection ledger queries", () => {
 	});
 
 	it("preserves the stable projection generation across repair checkpoints", async () => {
-		const { db } = projectionDb();
+		const { db } = await projectionDb();
 		const generation = "projection-generation-a";
 		await setGraphProjectionReadiness(db, {
 			organizationId: "org-1",
@@ -387,19 +375,19 @@ describe("graph projection ledger queries", () => {
 	});
 
 	it("tracks retry and poison backlog independently", async () => {
-		const { sqlite, db } = projectionDb();
-		insertOutbox(sqlite, { id: "pending" });
-		insertOutbox(sqlite, {
+		const { engine, db } = await projectionDb();
+		await insertOutbox(engine, { id: "pending" });
+		await insertOutbox(engine, {
 			id: "retry",
 			attemptCount: 1,
 			nextAttemptAt: "2099-01-01T00:00:00.000Z",
 		});
-		insertOutbox(sqlite, {
+		await insertOutbox(engine, {
 			id: "poison",
 			attemptCount: 8,
 			poisonedAt: "2026-07-01T00:00:00.000Z",
 		});
-		insertConsumer(sqlite, "org-1", 1);
+		await insertConsumer(engine, "org-1", 1);
 
 		await expect(getGraphProjectionBacklogStats(db, "org-1")).resolves.toEqual({
 			cursor: 1,
@@ -412,9 +400,9 @@ describe("graph projection ledger queries", () => {
 	});
 
 	it("records failures on both the event and consumer diagnostic", async () => {
-		const { sqlite, db } = projectionDb();
-		insertOutbox(sqlite, { id: "failed" });
-		insertConsumer(sqlite, "org-1", 0);
+		const { engine, db } = await projectionDb();
+		await insertOutbox(engine, { id: "failed" });
+		await insertConsumer(engine, "org-1", 0);
 		const [failed] = await readGraphProjectionBatch(db, "org-1", 0, 1);
 
 		await recordGraphProjectionFailure(
@@ -424,28 +412,28 @@ describe("graph projection ledger queries", () => {
 		);
 
 		expect(
-			sqlite
-				.prepare(
-					"SELECT attempt_count, last_error FROM graph_projection_outbox",
+			(
+				await engine.query(
+					"SELECT attempt_count::int, last_error FROM graph_projection_outbox",
 				)
-				.get(),
+			).rows[0],
 		).toMatchObject({ attempt_count: 1, last_error: "neo4j unavailable" });
 		expect(
-			sqlite.prepare("SELECT last_error FROM graph_projection_consumers").get()!
-				.last_error,
+			(await engine.query("SELECT last_error FROM graph_projection_consumers"))
+				.rows[0]?.last_error,
 		).toBe("neo4j unavailable");
 	});
 
 	it("prunes only old acknowledged rows and honors the batch bound", async () => {
-		const { sqlite, db } = projectionDb();
-		insertOutbox(sqlite, { id: "old-acked-a" });
-		const oldAckedB = insertOutbox(sqlite, { id: "old-acked-b" });
-		const oldPending = insertOutbox(sqlite, { id: "old-pending" });
-		const recentAcked = insertOutbox(sqlite, {
+		const { engine, db } = await projectionDb();
+		await insertOutbox(engine, { id: "old-acked-a" });
+		const oldAckedB = await insertOutbox(engine, { id: "old-acked-b" });
+		const oldPending = await insertOutbox(engine, { id: "old-pending" });
+		const recentAcked = await insertOutbox(engine, {
 			id: "recent-acked",
 			createdAt: "2026-07-26T12:00:00.000Z",
 		});
-		insertConsumer(sqlite, "org-1", oldAckedB);
+		await insertConsumer(engine, "org-1", oldAckedB);
 
 		await expect(
 			pruneAcknowledgedGraphProjectionEvents(
@@ -453,7 +441,7 @@ describe("graph projection ledger queries", () => {
 				pruneAt("2026-07-27T12:00:00.000Z", 1),
 			),
 		).resolves.toBe(1);
-		expect(outboxSequences(sqlite)).toEqual([
+		expect(await outboxSequences(engine)).toEqual([
 			oldAckedB,
 			oldPending,
 			recentAcked,
@@ -468,16 +456,16 @@ describe("graph projection ledger queries", () => {
 	// boundary day, one inside the window and one outside it, which is the only
 	// place the two formats disagree.
 	it("honors the retention boundary against space-format created_at", async () => {
-		const { sqlite, db } = projectionDb();
-		insertOutbox(sqlite, {
+		const { engine, db } = await projectionDb();
+		await insertOutbox(engine, {
 			id: "boundary-outside",
 			createdAt: "2026-07-20 06:00:00",
 		});
-		const insideRetention = insertOutbox(sqlite, {
+		const insideRetention = await insertOutbox(engine, {
 			id: "boundary-inside",
 			createdAt: "2026-07-20 18:00:00",
 		});
-		insertConsumer(sqlite, "org-1", insideRetention);
+		await insertConsumer(engine, "org-1", insideRetention);
 
 		await expect(
 			pruneAcknowledgedGraphProjectionEvents(
@@ -485,7 +473,7 @@ describe("graph projection ledger queries", () => {
 				pruneAt("2026-07-27T12:00:00.000Z", 100),
 			),
 		).resolves.toBe(1);
-		expect(outboxSequences(sqlite)).toEqual([insideRetention]);
+		expect(await outboxSequences(engine)).toEqual([insideRetention]);
 	});
 
 	// The count MUST come from D1's `changes`, not from a `RETURNING` row count.
@@ -495,36 +483,35 @@ describe("graph projection ledger queries", () => {
 	// that actually disappeared" across several batches is the assertion that
 	// tells those two apart.
 	it("reports exactly the rows it removed across batches", async () => {
-		const { sqlite, db } = projectionDb();
-		seedPrunable(sqlite, 7);
-		const retained = insertOutbox(sqlite, {
+		const { engine, db } = await projectionDb();
+		await seedPrunable(engine, 7);
+		const retained = await insertOutbox(engine, {
 			id: "retained",
 			createdAt: "2026-07-26 12:00:00",
 		});
-		insertConsumer(sqlite, "org-1", retained);
+		await insertConsumer(engine, "org-1", retained);
 
-		vi.useFakeTimers();
 		const pauses = vi.spyOn(globalThis, "setTimeout");
 		try {
 			const prune = pruneAcknowledgedGraphProjectionEvents(
 				db,
 				pruneAt("2026-08-01T00:00:00.000Z", 2, 10),
 			);
-			await vi.runAllTimersAsync();
 			await expect(prune).resolves.toBe(7);
-			expect(pauses.mock.calls.map((call) => call[1])).toEqual([
-				1000, 1000, 1000,
-			]);
+			expect(
+				pauses.mock.calls
+					.filter((call) => call[1] === 1000)
+					.map((call) => call[1]),
+			).toEqual([1000, 1000, 1000]);
 		} finally {
 			pauses.mockRestore();
-			vi.useRealTimers();
 		}
-		expect(outboxSequences(sqlite)).toEqual([retained]);
+		expect(await outboxSequences(engine)).toEqual([retained]);
 	});
 
 	it("caps the work it does per call at maxBatches", async () => {
-		const { sqlite, db } = projectionDb();
-		insertConsumer(sqlite, "org-1", seedPrunable(sqlite, 7));
+		const { engine, db } = await projectionDb();
+		await insertConsumer(engine, "org-1", await seedPrunable(engine, 7));
 
 		await expect(
 			pruneAcknowledgedGraphProjectionEvents(
@@ -539,42 +526,26 @@ describe("graph projection ledger queries", () => {
 	// 50,000 against an untouched table; the prune must refuse to report a
 	// number its own keyset contradicts.
 	it("throws when reported deletions do not move the prunable head", async () => {
-		const { sqlite } = projectionDb();
-		insertConsumer(sqlite, "org-1", seedPrunable(sqlite, 4));
-
-		// A D1 that acknowledges the DELETE without applying it. Every other
-		// statement runs against the real facade, so the prune's own keyset read
-		// is honest and only the mutation is phantom.
-		const facade = createD1Facade(sqlite);
-		const phantomD1 = {
-			...facade,
-			prepare(query: string) {
-				const statement = facade.prepare(query);
-				if (!/^\s*delete\s+from/i.test(query)) return statement;
-				const lying = {
-					bind: (...values: unknown[]) => {
-						statement.bind(...values);
-						return lying;
-					},
-					run: async () => ({
-						success: true,
-						meta: { changes: 2, last_row_id: 0, duration: 0 },
-					}),
-					all: async () => ({ results: [], success: true, meta: {} }),
-					first: async () => null,
-					raw: async () => [],
-				};
-				return lying;
-			},
-		} as unknown as D1Database;
-
+		const { db, engine } = await projectionDb();
+		await insertConsumer(engine, "org-1", await seedPrunable(engine, 4));
+		// The driver reports a deleted row, but a trigger restores its original key.
+		await engine.exec(`
+			CREATE FUNCTION restore_pruned_event() RETURNS trigger LANGUAGE plpgsql AS $$
+			BEGIN
+				INSERT INTO graph_projection_outbox SELECT OLD.*;
+				RETURN NULL;
+			END;
+			$$;
+			CREATE TRIGGER restore_pruned_event AFTER DELETE ON graph_projection_outbox
+				FOR EACH ROW EXECUTE FUNCTION restore_pruned_event();
+		`);
 		await expect(
 			pruneAcknowledgedGraphProjectionEvents(
-				createDbClient(phantomD1),
-				pruneAt("2026-08-01T00:00:00.000Z", 2, 10),
+				db,
+				pruneAt("2026-08-01T00:00:00.000Z", 2),
 			),
 		).rejects.toThrow(/prunable head did not advance/);
-		expect(outboxSequences(sqlite)).toHaveLength(4);
+		expect(await outboxSequences(engine)).toHaveLength(4);
 	});
 });
 
@@ -603,16 +574,16 @@ describe("coalesceGraphProjectionEvents", () => {
 
 describe("graph projection repair scans", () => {
 	it("uses a stable id keyset and includes archived graph-anchor facts", async () => {
-		const { sqlite, db } = memoryDb();
-		const insert = sqlite.prepare(`
+		const { engine, db } = await projectionDb();
+		await insertOrganizations(engine, "org-1", "org-2");
+		await engine.exec(`
 			INSERT INTO memory_facts
 				(id, organization_id, content, fact_type, memory_scope, archived_at)
-			VALUES (?, ?, ?, 'technical', ?, ?)
+			VALUES ('a', 'org-1', 'active', 'technical', 'tedi', NULL),
+				('b', 'org-1', 'anchor', 'technical', 'graph', NULL),
+				('c', 'org-1', 'archived', 'technical', 'tedi', '2026-07-01'),
+				('d', 'org-2', 'other tenant', 'technical', 'graph', NULL)
 		`);
-		insert.run("a", "org-1", "active", "tedi", null);
-		insert.run("b", "org-1", "anchor", "graph", null);
-		insert.run("c", "org-1", "archived", "tedi", "2026-07-01");
-		insert.run("d", "org-2", "other tenant", "graph", null);
 
 		const first = await readGraphFactBackfillPage(db, "org-1", { limit: 2 });
 		const second = await readGraphFactBackfillPage(db, "org-1", {
@@ -627,15 +598,19 @@ describe("graph projection repair scans", () => {
 	});
 
 	it("excludes cross-tenant edges from repair pages", async () => {
-		const { sqlite, db } = memoryDb();
-		sqlite.exec(`
+		const { engine, db } = await projectionDb();
+		await insertOrganizations(engine, "org-1", "org-2");
+		await engine.exec(`
 			INSERT INTO memory_facts (id, organization_id, content, fact_type) VALUES
 				('a', 'org-1', 'a', 'technical'),
 				('b', 'org-1', 'b', 'technical'),
 				('foreign', 'org-2', 'foreign', 'technical');
 			INSERT INTO memory_edges (id, source_fact_id, target_fact_id, relation_type) VALUES
-				('local', 'a', 'b', 'related_to'),
-				('cross', 'a', 'foreign', 'related_to');
+				('local', 'a', 'b', 'related_to');
+			ALTER TABLE memory_edges DISABLE TRIGGER memory_edges_same_org_insert;
+			INSERT INTO memory_edges (id, source_fact_id, target_fact_id, relation_type)
+			VALUES ('cross', 'a', 'foreign', 'related_to');
+			ALTER TABLE memory_edges ENABLE TRIGGER memory_edges_same_org_insert;
 		`);
 
 		const page = await readGraphEdgeBackfillPage(db, "org-1", { limit: 10 });
@@ -647,8 +622,8 @@ describe("graph projection repair scans", () => {
 
 describe("listGraphProjectionConsumerHealth", () => {
 	it("reads success evidence independently of activity and scopes pending work to its consumer", async () => {
-		const { sqlite, db } = projectionDb();
-		sqlite.exec(`
+		const { engine, db } = await projectionDb();
+		await engine.exec(`
 			INSERT INTO graph_projection_consumers (organization_id, last_projected_sequence, last_success_at, updated_at) VALUES
 				('stuck', 10, '2026-07-20T08:00:00.000Z', '2026-07-27T08:00:00.000Z'),
 				('idle', 100, NULL, '2026-07-27T08:00:00.000Z');
