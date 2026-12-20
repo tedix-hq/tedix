@@ -116,12 +116,31 @@ export function createWorkspaceGuestProfile(
 		personaOnly: boolean,
 	): Promise<GuestProfile> {
 		const startedAt = Date.now();
-		let stage = "tedi_lookup";
+		let stage = "core_reads";
 		let tediLookupMs: number | undefined;
 		let memoryAccessMs: number | undefined;
 		try {
 			const core = coreDb(host.env);
-			const tedi = await getTediById(core, tediId);
+			// The tedi and memory-access reads overlap, so time each independently.
+			const [tedi, memoryAccess] = await Promise.all([
+				getTediById(core, tediId).then((row) => {
+					tediLookupMs = Date.now() - startedAt;
+					return row;
+				}),
+				personaOnly
+					? null
+					: Promise.all([
+							getOsWorkspace(core, scope),
+							loadOsWorkspacePermissionRows(core, {
+								...scope,
+								collaborators: false,
+							}),
+						]).then((rows) => {
+							memoryAccessMs = Date.now() - startedAt;
+							return rows;
+						}),
+			]);
+			stage = "tedi_validation";
 			if (
 				!tedi ||
 				tedi.organizationId !== scope.organizationId ||
@@ -129,30 +148,19 @@ export function createWorkspaceGuestProfile(
 				!tedi.isolateAgentId
 			)
 				throw new Error("Guest tedi is unavailable in this organization");
-			const lookedUpAt = Date.now();
-			tediLookupMs = lookedUpAt - startedAt;
-			stage = "memory_access";
 			// A personal tedi's memory stays out of a workspace others can read.
-			let withMemory = false;
-			if (!personaOnly) {
-				const [workspace, permissions] = await Promise.all([
-					getOsWorkspace(core, scope),
-					loadOsWorkspacePermissionRows(core, {
-						...scope,
-						collaborators: false,
-					}),
-				]);
-				withMemory =
-					!!workspace &&
-					guestMayUseMemory({
-						tedi,
-						workspace,
-						edges: permissions.edges,
-						links: permissions.links,
-					});
-			}
+			const workspace = memoryAccess?.[0];
+			const permissions = memoryAccess?.[1];
+			const withMemory =
+				!!workspace &&
+				!!permissions &&
+				guestMayUseMemory({
+					tedi,
+					workspace,
+					edges: permissions.edges,
+					links: permissions.links,
+				});
 			const rpcStartedAt = Date.now();
-			memoryAccessMs = rpcStartedAt - lookedUpAt;
 			stage = "profile_rpc";
 			const profile = await tediService(tedi.isolateAgentId).guestProfile({
 				tediId,
