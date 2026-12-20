@@ -20,21 +20,23 @@ import {
 	type StoredExternalAgentSession,
 } from "./external-agent-store";
 import {
-	discardExternalAgentCredential,
 	externalAgentProfileSlot,
-	markLaneRenewalAttempt,
 	principalServesSession,
 	profileNamesOrganization,
+	readExternalAgentProfile,
+	findStoredSession,
+	writeExternalAgentProfile,
+} from "./external-agent-profile-slots";
+import {
+	discardExternalAgentCredential,
+	markLaneRenewalAttempt,
 	readExternalAgentCredential,
 	readExternalAgentCredentialEntry,
 	readExternalAgentCredentialUsableUntil,
-	readExternalAgentProfile,
 	readLaneRenewalAttemptAt,
-	findStoredSession,
 	withExternalAgentCredentialLock,
 	writeExternalAgentCredential,
-	writeExternalAgentProfile,
-} from "./external-agent-profile-slots";
+} from "./external-agent-credential-cache";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	isMultiOrganizationMcpUrl,

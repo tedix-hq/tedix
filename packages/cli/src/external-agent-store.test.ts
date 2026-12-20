@@ -10,16 +10,18 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-	discardExternalAgentCredential,
 	externalAgentProfileSlot,
 	readExternalAgentProfile,
-	readExternalAgentCredential,
-	writeExternalAgentCredential,
 	removeExternalAgentSession,
 	writeExternalAgentProfile,
 	writeExternalAgentSession,
 	storedSessionByKey,
 } from "./external-agent-profile-slots";
+import {
+	discardExternalAgentCredential,
+	readExternalAgentCredential,
+	writeExternalAgentCredential,
+} from "./external-agent-credential-cache";
 
 const dirs: string[] = [];
 
@@ -201,10 +203,15 @@ describe("external-agent concurrent storage", () => {
 			"./external-agent-profile-slots.ts",
 			import.meta.url,
 		).pathname;
+		const credentialModulePath = new URL(
+			"./external-agent-credential-cache.ts",
+			import.meta.url,
+		).pathname;
 		const profile = concurrentProfile();
 		writeExternalAgentProfile("connect", profile, { configDir });
 		const workers = Array.from({ length: 4 }, (_, n) => {
-			const code = `import {writeExternalAgentProfile,writeExternalAgentSession,readExternalAgentProfile,writeExternalAgentCredential,removeExternalAgentSession} from ${JSON.stringify(modulePath)};
+			const code = `import {writeExternalAgentProfile,writeExternalAgentSession,readExternalAgentProfile,removeExternalAgentSession} from ${JSON.stringify(modulePath)};
+			import {writeExternalAgentCredential} from ${JSON.stringify(credentialModulePath)};
 			const configDir=${JSON.stringify(configDir)}, profile=${JSON.stringify(profile)};
 			writeExternalAgentProfile("peer-${n}",profile,{configDir});
 			for(let i=0;i<8;i++){const key="session-${n}-"+i;const session={...${JSON.stringify(concurrentSession("fixture"))},id:key,externalSessionKey:key};writeExternalAgentSession("connect",profile,session,{configDir});writeExternalAgentCredential("connect",profile,session,"fixture-token",Date.now()+60000,{configDir});if(i===0) removeExternalAgentSession("connect",key,{configDir});}

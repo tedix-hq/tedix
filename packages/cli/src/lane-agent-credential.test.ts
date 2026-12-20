@@ -32,12 +32,14 @@ import {
 } from "./external-agent-session-exchange";
 import { laneCredentialRenewal } from "./lane-credential-renewal";
 import {
-	markLaneRenewalAttempt,
-	readExternalAgentCredentialEntry,
 	readExternalAgentProfile,
-	writeExternalAgentCredential,
 	writeExternalAgentProfile,
 } from "./external-agent-profile-slots";
+import {
+	markLaneRenewalAttempt,
+	readExternalAgentCredentialEntry,
+	writeExternalAgentCredential,
+} from "./external-agent-credential-cache";
 
 const dirs: string[] = [];
 const saved = {

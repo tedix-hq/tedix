@@ -23,10 +23,10 @@ import {
 } from "./external-agent-session-start";
 import {
 	externalAgentSessionWorkspaces,
-	writeExternalAgentCredential,
 	readExternalAgentProfile,
 	writeExternalAgentProfile,
 } from "./external-agent-profile-slots";
+import { writeExternalAgentCredential } from "./external-agent-credential-cache";
 import { runWorkCommand } from "./cli-work-command";
 import { setProcessTableReader } from "./host-ancestry";
 import type { CliOptions } from "./shared";

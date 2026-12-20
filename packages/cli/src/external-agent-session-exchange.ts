@@ -13,10 +13,8 @@ import {
 	type StoredExternalAgentProfile,
 	type StoredExternalAgentSession,
 } from "./external-agent-store";
-import {
-	removeExternalAgentSession,
-	writeExternalAgentCredential,
-} from "./external-agent-profile-slots";
+import { removeExternalAgentSession } from "./external-agent-profile-slots";
+import { writeExternalAgentCredential } from "./external-agent-credential-cache";
 import { withTimeout } from "./shared";
 import { resolveAgentSession } from "./work-identity";
 
