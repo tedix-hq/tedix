@@ -7,7 +7,6 @@
  */
 
 import {
-	isMachineChatTurn,
 	isMachineCommandControl,
 	isMachineWriteTool,
 	machineCallNeedsPerson,
@@ -30,10 +29,7 @@ import {
 } from "./machine-change-records";
 import { pushMachineToolCalls } from "./machine-connections";
 import { machineGrantApproval } from "./machine-grants";
-import {
-	toMachineToolCall,
-	type MachineCallRequest,
-} from "./machine-tool-call-model";
+import type { MachineCallRequest } from "./machine-tool-call-model";
 import {
 	commandRecoveryWindow,
 	isRecoverableCommand,
@@ -43,6 +39,8 @@ import {
 	readQueuedMachineCall,
 	stopQueuedMachineCommand,
 } from "./organization-machine";
+
+export { readMachineToolCallFor } from "./machine-tool-call-read";
 
 type MachineWriteApproval = NonNullable<
 	Parameters<typeof writeMachineToolQueuedRecord>[0]["approval"]
@@ -382,33 +380,4 @@ export async function queueMachineToolCall(
 		machineName: machine.machineName,
 	});
 	return { callId: call.id, status: call.status };
-}
-
-/** A call, for the one who queued it or an organization admin. */
-export async function readMachineToolCallFor(
-	deps: Deps,
-	params: {
-		orgId: string;
-		requester: MachineToolRequester & { admin: boolean };
-		callId: string;
-	},
-) {
-	const call = await readQueuedMachineCall(deps, {
-		orgId: params.orgId,
-		id: params.callId,
-	});
-	const own =
-		call?.requestedByType === params.requester.type &&
-		call.requestedById === params.requester.id;
-	// One answer for "no such call" and "not yours": a call id tells nothing.
-	if (
-		!call ||
-		(!own && (isMachineChatTurn(call.tool) || !params.requester.admin))
-	)
-		throw createError(ErrorCodes.NOT_FOUND, "Machine tool call not found");
-	return toMachineToolCall(
-		commandRecoveryWindow(call)
-			? { ...call, status: "pending", finishedAt: null }
-			: call,
-	);
 }
