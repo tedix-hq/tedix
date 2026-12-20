@@ -11,7 +11,7 @@ import {
 	useCallback,
 	useEffect,
 } from "react";
-import type { ReplHistory } from "./ink-repl-keyboard";
+import type { ReplHistory } from "./ink-repl-history";
 import type { SlashMenuState } from "./ink-repl-slash-menu";
 import type {
 	ApprovalPromptState,

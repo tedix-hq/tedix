@@ -14,7 +14,8 @@
  * This file is the screen shell. Sibling modules hold its parts:
  *   ink-repl-types.ts       — controller and state types
  *   ink-repl-transcript.tsx — committed transcript rendering
- *   ink-repl-keyboard.ts    — history, reverse search and key routing
+ *   ink-repl-history.ts     — command history and reverse search state
+ *   ink-repl-keyboard.ts    — key routing
  *   ink-repl-submit.ts      — composer submission and the follow-up queue
  *   ink-repl-slash-menu.tsx — slash-command and @file typeahead menu
  *   ink-repl-status.tsx     — live activity, queue and connection rows
@@ -40,7 +41,8 @@ import {
 	useState,
 } from "react";
 import TextInput from "./composer-input";
-import { useReplHistory, useReplKeyboard } from "./ink-repl-keyboard";
+import { useReplHistory } from "./ink-repl-history";
+import { useReplKeyboard } from "./ink-repl-keyboard";
 import {
 	DecisionPrompt,
 	QueueDetail,

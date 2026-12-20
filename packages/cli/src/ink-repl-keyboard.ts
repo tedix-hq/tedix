@@ -1,20 +1,13 @@
 /**
- * Keyboard handling for the ink REPL screen: command history with Ctrl-R
- * reverse search, and the outer useInput handler that routes keys to the
- * active interaction (detail views, decision prompts, /sessions picker,
- * typeahead menu, composer shortcuts and history recall).
+ * Routes keys to the active ink REPL interaction: detail views, decision
+ * prompts, the /sessions picker, the typeahead menu, composer shortcuts,
+ * and command history recall and reverse search.
  */
 
 import { useInput } from "ink";
-import {
-	type Dispatch,
-	type RefObject,
-	type SetStateAction,
-	useCallback,
-	useRef,
-	useState,
-} from "react";
+import type { Dispatch, RefObject, SetStateAction } from "react";
 import { replaceMentionCompletion } from "./composer";
+import type { ReplHistory } from "./ink-repl-history";
 import type {
 	ApprovalPromptState,
 	QuestionPromptState,
@@ -25,48 +18,9 @@ import type {
 import type { ModalInteraction } from "./ink-repl-modals";
 import type { SlashMenuState } from "./ink-repl-slash-menu";
 import type { MessageQueue } from "./message-queue";
-import { findPreviousHistoryMatch, loadReplHistory } from "./repl-history";
+import { findPreviousHistoryMatch } from "./repl-history";
 
-/**
- * Command history (↑/↓ recall). historyIdx === -1 means "editing a fresh
- * line"; draftRef preserves that in-progress line while browsing history.
- * Seeded once from the persistent history file so recall survives restarts.
- */
-export function useReplHistory() {
-	const historyLoadedRef = useRef(false);
-	const historyRef = useRef<string[]>([]);
-	if (!historyLoadedRef.current) {
-		historyLoadedRef.current = true;
-		historyRef.current = loadReplHistory();
-	}
-	const draftRef = useRef("");
-	const [historyIdx, setHistoryIdx] = useState(-1);
-	// Ctrl-R retains the original query while repeated presses walk backward
-	// through matches. Any ordinary edit or arrow-history navigation resets it.
-	const reverseSearchQueryRef = useRef<string | null>(null);
-	const reverseSearchBeforeRef = useRef<number | null>(null);
-	const [reverseSearchStatus, setReverseSearchStatus] = useState<string | null>(
-		null,
-	);
-	const resetReverseSearch = useCallback(() => {
-		reverseSearchQueryRef.current = null;
-		reverseSearchBeforeRef.current = null;
-		setReverseSearchStatus(null);
-	}, []);
-	return {
-		draftRef,
-		historyIdx,
-		historyRef,
-		resetReverseSearch,
-		reverseSearchBeforeRef,
-		reverseSearchQueryRef,
-		reverseSearchStatus,
-		setHistoryIdx,
-		setReverseSearchStatus,
-	};
-}
-
-export type ReplHistory = ReturnType<typeof useReplHistory>;
+export { type ReplHistory, useReplHistory } from "./ink-repl-history";
 
 export interface ReplKeyboardContext {
 	approvalPrompt: ApprovalPromptState | null;
