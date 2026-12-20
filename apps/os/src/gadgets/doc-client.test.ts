@@ -259,6 +259,28 @@ describe("portable rich Doc client", () => {
 		expect(menu.hidden).toBe(true);
 	});
 
+	it("applies toolbar and More formatting to the editor after it loads", async () => {
+		const { root, editor } = await fixture().mount();
+		editor.commands.setTextSelection({ from: 1, to: 9 });
+		const bold = find(root, "Bold")!;
+		bold.click();
+		expect(editor.isActive("bold")).toBe(true);
+		await vi.waitFor(() => {
+			expect(bold.getAttribute("aria-pressed")).toBe("true");
+		});
+
+		const style = root.querySelector<HTMLSelectElement>(
+			'select[aria-label="Block style"]',
+		)!;
+		style.value = "2";
+		style.dispatchEvent(new Event("change"));
+		expect(editor.isActive("heading", { level: 2 })).toBe(true);
+
+		find(root, "More")!.click();
+		find(root, "Align center")!.click();
+		expect(editor.isActive({ textAlign: "center" })).toBe(true);
+	});
+
 	it("clears table controls when deleting the last row without adding a row elsewhere", async () => {
 		const { root, editor } = await fixture().mount();
 		editor.commands.setContent(
