@@ -1,9 +1,4 @@
 import { delegatedCardAllowed } from "@tedix/api-contract/utils/delegated-approvals";
-import { markdownLineToPlainText } from "@tedix/api-contract/utils/markdown-plain-text";
-import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
-import { RowReviewSpecSchema } from "@tedix/api-contract/schemas/os-row-review";
-import { defaultDecisionExpiry } from "@tedix/api-contract/utils/decision-expiry";
-import { sourceInteractionDeadline } from "@tedix/api-contract/utils/deck-ask";
 import { preferredVerificationDelegate } from "@tedix/db/queries/work-items/approval-actors";
 import { preferredApprovalDelegate } from "@tedix/db/queries/work-items/approval-delegates";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
@@ -11,8 +6,6 @@ import {
 	createWorkInteraction,
 	getWorkInteraction,
 } from "@tedix/db/queries/work-items/interactions";
-import { isWorkAttemptCurrentAndLive } from "@tedix/db/queries/work-items/attempt-liveness";
-import { NativeProviderApprovalMetadataSchema } from "@tedix/api-contract/schemas/work-attempt-steps";
 import {
 	LANE_DELEGATION_SOURCE,
 	settleLaneDelegationRequests,
@@ -27,6 +20,14 @@ import {
 } from "../../jobs/tedi-context-wake";
 import { requireOrgId } from "../org-scope";
 import { createError, ErrorCodes } from "../orpc";
+import {
+	normalizeCreateInput,
+	queueCapturedTurnAttention,
+	queueInteractionPush,
+	validateCreationMetadata,
+	validateCreationTiming,
+	validateNativeProviderApproval,
+} from "./work-interaction-create-helpers";
 import { verifiedActiveWorkActor } from "./work-items-principal";
 import {
 	writeOs,
@@ -36,55 +37,10 @@ import {
 
 export const createProcedure = writeOs.create.handler(
 	async ({ input, context }) => {
-		input = {
-			...input,
-			// Agents write session-question subjects in Markdown; every caller,
-			// whatever its CLI version, stores the plain line.
-			subject:
-				input.metadata?.schema === "tedix.decision-capture.v1"
-					? markdownLineToPlainText(input.subject) || input.subject
-					: input.subject,
-			dueAt:
-				sourceInteractionDeadline(input.dueAt, input.metadata) ?? undefined,
-		};
+		input = normalizeCreateInput(input);
 		const orgId = requireOrgId(context);
 		const actor = await verifiedActiveWorkActor(context, orgId);
-		const {
-			ownershipRoute: _untrustedOwnershipRoute,
-			delegatedApproval: _untrustedDelegatedApproval,
-			curation: _untrustedCuration,
-			internalRouting: _untrustedRouting,
-			blockerRouting: _untrustedBlockerRouting,
-			createGate: _untrustedGate,
-			connectionAccess: _untrustedConnectionAccess,
-			...creationMetadata
-		} = input.metadata ?? {};
-		if (
-			input.metadata?.schema === "tedix.row-review.v1" &&
-			!RowReviewSpecSchema.safeParse(input.metadata.rowReview).success
-		)
-			throw createError(
-				ErrorCodes.UNPROCESSABLE_CONTENT,
-				"A row-review card needs a valid metadata.rowReview spec",
-			);
-		if (
-			input.metadata?.schema === "tedix.row-review.v1" &&
-			input.kind !== "question" &&
-			input.kind !== "input"
-		)
-			throw createError(
-				ErrorCodes.UNPROCESSABLE_CONTENT,
-				"A row-review card must be a question or input request",
-			);
-		if (
-			input.metadata?.schema === "tedix.row-review.v1" &&
-			(input.metadata.decisionSources !== undefined ||
-				input.metadata.decisionDeck !== undefined)
-		)
-			throw createError(
-				ErrorCodes.UNPROCESSABLE_CONTENT,
-				"A row-review card uses its sheet revision as its decision-source fence",
-			);
+		const creationMetadata = validateCreationMetadata(input);
 		const capturedWithoutTriage =
 			input.metadata?.schema === "tedix.decision-capture.v1" &&
 			(input.metadata.triage as { status?: string } | undefined)?.status !==
@@ -178,49 +134,12 @@ export const createProcedure = writeOs.create.handler(
 					})
 				: null;
 		const requestedAt = new Date().toISOString();
-		const decision = DecisionEnvelopeSchema.safeParse(
-			input.metadata?.decisionDeck,
-		).data;
-		const expiresAt =
-			input.metadata?.source !== LANE_DELEGATION_SOURCE &&
-			target.type === "user" &&
-			(decision !== undefined ||
-				typeof input.metadata?.decisionClass === "string")
-				? defaultDecisionExpiry({
-						classId:
-							decision?.classId ??
-							(typeof input.metadata?.decisionClass === "string"
-								? input.metadata.decisionClass
-								: undefined),
-						kind: decision?.kind ?? input.kind,
-						now: requestedAt,
-						dueAt: input.dueAt,
-						expiresAt:
-							input.expiresAt ?? gate?.expiresAt ?? decision?.expiresAt,
-					})
-				: (input.expiresAt ?? gate?.expiresAt);
-		if (input.dueAt !== undefined && input.dueAt <= requestedAt) {
-			throw createError(
-				ErrorCodes.UNPROCESSABLE_CONTENT,
-				"Work interaction due time must be in the future",
-			);
-		}
-		if (expiresAt !== undefined && expiresAt <= requestedAt) {
-			throw createError(
-				ErrorCodes.UNPROCESSABLE_CONTENT,
-				"Work interaction expiry must be in the future",
-			);
-		}
-		if (
-			input.dueAt &&
-			expiresAt &&
-			Date.parse(expiresAt) < Date.parse(input.dueAt)
-		) {
-			throw createError(
-				ErrorCodes.UNPROCESSABLE_CONTENT,
-				"Work interaction expiry cannot precede its due time",
-			);
-		}
+		const { decision, expiresAt } = validateCreationTiming(
+			input,
+			requestedAt,
+			target.type,
+			gate?.expiresAt,
+		);
 		let prompt = input.prompt;
 		let lessonRecall:
 			| import("@tedix/api-contract/schemas/common").JsonValue
@@ -261,50 +180,16 @@ export const createProcedure = writeOs.create.handler(
 			}
 		}
 		try {
-			let effectiveExpiresAt = expiresAt;
-			if (creationMetadata.nativeProviderApproval !== undefined) {
-				const parsed = NativeProviderApprovalMetadataSchema.safeParse(
-					creationMetadata.nativeProviderApproval,
-				);
-				if (!parsed.success) {
-					const issue = parsed.error.issues[0];
-					const field = [
-						"metadata",
-						"nativeProviderApproval",
-						...(issue?.path ?? []),
-					];
-					throw createError(
-						ErrorCodes.UNPROCESSABLE_CONTENT,
-						`Invalid nativeProviderApproval metadata at ${field.join(".")}: ${issue?.message ?? "invalid"}`,
-					);
-				}
-				const approval = parsed.data;
-				if (!input.workItemId || input.workItemId !== approval.workItemId)
-					throw createError(
-						ErrorCodes.BAD_REQUEST,
-						"Native provider approval must be scoped to its exact Work Item",
-					);
-				if (approval.expiresAt <= requestedAt)
-					throw createError(
-						ErrorCodes.BAD_REQUEST,
-						"Native provider approval expiry must be in the future",
-					);
-				const active = await isWorkAttemptCurrentAndLive(context.db, {
-					orgId,
-					workItemId: approval.workItemId,
-					attemptId: approval.attemptId,
-					at: requestedAt,
-				});
-				if (!active)
-					throw createError(
-						ErrorCodes.CONFLICT,
-						"Native provider approval requires a live, current Attempt",
-					);
-				effectiveExpiresAt =
-					!effectiveExpiresAt || approval.expiresAt < effectiveExpiresAt
-						? approval.expiresAt
-						: effectiveExpiresAt;
-			}
+			const effectiveExpiresAt =
+				creationMetadata.nativeProviderApproval === undefined
+					? expiresAt
+					: await validateNativeProviderApproval(context.db, {
+							orgId,
+							workItemId: input.workItemId,
+							metadata: creationMetadata.nativeProviderApproval,
+							requestedAt,
+							expiresAt,
+						});
 			const laneVersion = (
 				creationMetadata.laneBlocker as { workVersion?: unknown } | undefined
 			)?.workVersion;
@@ -372,26 +257,7 @@ export const createProcedure = writeOs.create.handler(
 				},
 				now: requestedAt,
 			});
-			// A captured agent turn learns after the response whether it needs
-			// its user (and what, in one line).
-			if (
-				context.waitUntil &&
-				created.kind === "question" &&
-				created.targetType === "user" &&
-				input.metadata?.schema === "tedix.decision-capture.v1"
-			)
-				context.waitUntil(
-					import("./agent-turn-attention")
-						.then(({ annotateAgentTurnAttention }) =>
-							annotateAgentTurnAttention(context, created),
-						)
-						.catch((error: unknown) =>
-							console.warn("agent-turn attention failed", {
-								requestId: created.id,
-								exception: safeExceptionTopology(error),
-							}),
-						),
-				);
+			queueCapturedTurnAttention(context, created, input.metadata?.schema);
 			const { queueCardFaceWrite } =
 				await import("../../services/card-face-writer");
 			queueCardFaceWrite(context, created);
@@ -448,28 +314,7 @@ export const createProcedure = writeOs.create.handler(
 				}
 			}
 			await queueDeckCuration(context, created, actor);
-			if (created.targetType === "user" && created.targetId) {
-				const targetId = created.targetId;
-				const push = import("../../services/work-coding-push")
-					.then(({ deliverWorkInteractionPush }) =>
-						deliverWorkInteractionPush(context, {
-							id: created.id,
-							orgId: created.orgId,
-							workItemId: created.workItemId,
-							projectId: created.projectId,
-							targetType: "user",
-							targetId,
-							metadata: created.metadata,
-						}),
-					)
-					.catch((error: unknown) =>
-						console.warn("[work-interaction] web push failed", {
-							requestId: created.id,
-							exception: safeExceptionTopology(error),
-						}),
-					);
-				context.waitUntil?.(push);
-			}
+			queueInteractionPush(context, created);
 			return requestOutput(created);
 		} catch (error) {
 			rethrowInteractionError(error);
