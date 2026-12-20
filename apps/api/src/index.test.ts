@@ -41,6 +41,15 @@ vi.mock("./http/mcp-grant-app", () => ({
 	default: { fetch: () => new Response("grant handler") },
 }));
 
+vi.mock("./http/mcp-session-auth-app", () => ({
+	default: {
+		fetch: (_request: Request, _env: CloudflareEnv, ctx: ExecutionContext) => {
+			if (h.appBackground) ctx.waitUntil(h.appBackground);
+			return new Response("session auth handler");
+		},
+	},
+}));
+
 vi.mock("./services/identity-cache-invalidation", () => ({
 	invalidateIdentityCache: async () => {
 		h.identityInvalidations++;
@@ -106,6 +115,17 @@ const call = (url: string, init?: RequestInit) =>
 	worker.fetch(new Request(url, init), env, ctx);
 
 describe("apps/api entrypoint liveness short-circuit", () => {
+	it("routes cold MCP session auth without loading the general app", async () => {
+		const gateway = new McpEntrypoint(ctx, env);
+		const response = await gateway.fetch(
+			new Request("https://api/rpc/externalAgentIdentity/resolveSessionAuth", {
+				method: "POST",
+			}),
+		);
+		expect(await response.text()).toBe("session auth handler");
+		expect(h.evaluations).toBe(0);
+	});
+
 	it("reports the deploy-time release SHA on /health", async () => {
 		const res = await worker.fetch(
 			new Request("https://api.tedix.dev/health"),
@@ -358,7 +378,11 @@ describe("Postgres schema readiness", () => {
 						},
 					),
 				);
-				expect(await response.text()).toBe("from worker-app");
+				expect(await response.text()).toBe(
+					Entrypoint === McpEntrypoint
+						? "session auth handler"
+						: "from worker-app",
+				);
 				expect(pending).toHaveLength(2);
 				let closed = false;
 				const cleanup = pending.at(-1)!.then(() => (closed = true));

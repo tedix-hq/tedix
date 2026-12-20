@@ -16,6 +16,7 @@ import {
 	listExternalAgentSessions,
 } from "@tedix/db/queries/external-agent-identity/sessions";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { resolveSessionAuth } from "../resolve-external-agent-session-auth";
 import {
 	identityOs,
 	authOs as authed,
@@ -48,7 +49,6 @@ import { revokeMcpCredential } from "./external-agent-mcp-credentials";
 import {
 	authorizeWorkloadSession,
 	resolveFederatedSessionAuth,
-	resolveSessionAuth,
 	recordVerifiedMcpExecution,
 } from "./external-agent-session-auth";
 

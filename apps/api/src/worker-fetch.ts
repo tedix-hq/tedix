@@ -21,6 +21,19 @@ export function isWorkAttemptHeartbeat(method: string, pathname: string) {
 }
 
 const VERIFY_HUMAN_MCP_GRANT_PATH = "/rpc/organizations/verifyMultiOrgMcpGrant";
+const RESOLVE_SESSION_AUTH_PATH =
+	"/rpc/externalAgentIdentity/resolveSessionAuth";
+
+function mcpAppLoader(pathname: string) {
+	switch (pathname) {
+		case VERIFY_HUMAN_MCP_GRANT_PATH:
+			return () => import("./http/mcp-grant-app");
+		case RESOLVE_SESSION_AUTH_PATH:
+			return () => import("./http/mcp-session-auth-app");
+		default:
+			return undefined;
+	}
+}
 
 /**
  * Gateway reads whose handlers await every query and schedule background work
@@ -34,7 +47,7 @@ export const NO_CLOSE_GRACE_RPC_PATHS: ReadonlySet<string> = new Set([
 	VERIFY_HUMAN_MCP_GRANT_PATH,
 	"/rpc/skills/listByApp",
 	"/rpc/skills/listSummariesByApps",
-	"/rpc/externalAgentIdentity/resolveSessionAuth",
+	RESOLVE_SESSION_AUTH_PATH,
 ]);
 
 export async function serveFetch(
@@ -86,15 +99,18 @@ export async function serveFetch(
 			{ status: issue ? 503 : 200, headers: { "Cache-Control": "no-store" } },
 		);
 	}
-	// Dispatch the schema cache read before evaluating the cold grant graph.
+	// Dispatch the schema cache read before evaluating the cold MCP app graph.
 	// The general app still starts loading alongside the store modules.
-	const appReady =
+	let loadRequestApp =
 		request.method === "POST" &&
-		pathname === VERIFY_HUMAN_MCP_GRANT_PATH &&
 		getServiceBindingPrincipal(request) === "mcp-edge"
-			? undefined
-			: loadApp();
-	appReady?.catch(() => {});
+			? mcpAppLoader(pathname)
+			: undefined;
+	if (!loadRequestApp) {
+		const appReady = loadApp();
+		appReady.catch(() => {});
+		loadRequestApp = () => appReady;
+	}
 	const [
 		{ withD1Ledger },
 		{ withCoreStore, trackCoreStoreWork, TRACKED_CLOSE_DELAY_MS },
@@ -111,7 +127,7 @@ export async function serveFetch(
 					// Inside the scope, the check shares the request's connection.
 					const [issue, { default: handlers }] = await Promise.all([
 						postgresSchemaIssue(env, ctx),
-						appReady ?? import("./http/mcp-grant-app"),
+						loadRequestApp(),
 					]);
 					if (issue) return Response.json(issue, { status: 503 });
 					return handlers.fetch(request, env, tracked(ctx, trackCoreStoreWork));
