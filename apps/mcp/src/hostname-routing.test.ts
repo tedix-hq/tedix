@@ -155,7 +155,7 @@ describe("workspace MCP route", () => {
 			},
 		);
 		const workspaceRuntime = {
-			fetch: vi.fn(async () => new Response("forwarded")),
+			fetch: vi.fn(async (_request: Request) => new Response("forwarded")),
 		};
 		const response = routeByHostname({
 			auth: {
@@ -212,9 +212,17 @@ describe("workspace MCP route", () => {
 		expect(workspaceRuntime.fetch).not.toHaveBeenCalled();
 	});
 
-	it("forwards a body within the cap", async () => {
+	it("forwards a body within the cap with the verified workspace identity", async () => {
 		const { response, workspaceRuntime } = routeWorkspace('{"jsonrpc":"2.0"}');
 		expect((await response).status).toBe(200);
 		expect(workspaceRuntime.fetch).toHaveBeenCalledTimes(1);
+		const forwarded = workspaceRuntime.fetch.mock.calls[0]?.[0];
+		expect(forwarded?.headers.get("X-Workspace-Org")).toBe("org-1");
+		expect(forwarded?.headers.get("X-Workspace-Id")).toBe("ws-1");
+		expect(forwarded?.headers.get("X-Workspace-Actor-Id")).toBe("user-1");
+		expect(forwarded?.headers.get("X-Workspace-Actor-Kind")).toBe("user");
+		expect(forwarded?.headers.get("X-Workspace-Scopes")).toBe("mcp:apps.read");
+		expect(forwarded?.headers.has("Authorization")).toBe(false);
+		expect(await forwarded?.text()).toBe('{"jsonrpc":"2.0"}');
 	});
 });

@@ -1,12 +1,11 @@
 import { setD1LedgerOrganization } from "@tedix/db/d1-ledger";
-import { buildWwwAuthenticate } from "@tedix/mcp-shared/auth";
-import { readBoundedRequestBody } from "@tedix/mcp-shared/transport-body";
 import type { PersonalAgentVisitor } from "@tedix/api-contract/schemas/personal-agent-session";
 import { poppyAccessError } from "./personal-agent-session";
 import {
-	apiWorkspaceLookup,
-	resolveWorkspaceRouteAccess,
-} from "./workspace-route-access";
+	appHostnameNotFoundResponse,
+	isWorkspaceMcpPath,
+	proxyWorkspaceMcpRequest,
+} from "./app-hostname-routing-helpers";
 import { contentFreeMcpException, createMcpLogger } from "./log";
 import {
 	recordMcpAccessDenial,
@@ -33,7 +32,6 @@ import { maybeHandleBootstrapFastMcp } from "./mcp-bootstrap-fast-path";
 import { enforceMcpAccess } from "./mcp-access";
 import { handleMcpRequest } from "./mcp-request";
 import { requestPhaseTimings } from "./mcp/phase-timings";
-import { requestBodyTooLargeResponse } from "./json-rpc-envelope";
 import { honoApp } from "./public-routes";
 
 const log = createMcpLogger("mcp.router");
@@ -103,19 +101,7 @@ export async function routeAppHostname({
 	}
 
 	if (!resolvedApp) {
-		return new Response(
-			JSON.stringify({
-				error: "App not found",
-				message:
-					hostnameInfo.type === "subdomain"
-						? `No app found for subdomain: ${hostnameInfo.appSlug}`
-						: `No app found for domain: ${hostnameInfo.customDomain}`,
-			}),
-			{
-				status: 404,
-				headers: { "Content-Type": "application/json" },
-			},
-		);
+		return appHostnameNotFoundResponse(hostnameInfo);
 	}
 
 	const { app } = resolvedApp;
@@ -258,99 +244,14 @@ export async function routeAppHostname({
 	// that owns the workspace. The caller passed every gate above (auth,
 	// access, rate limit, origin); the object scopes the call to the app's
 	// organization and records the principal on every change record.
-	const workspaceMatch = url.pathname.match(/^\/mcp\/workspaces\/([^/]+)$/);
-	let routedWorkspaceId: string | null = null;
-	if (workspaceMatch) {
-		try {
-			routedWorkspaceId = decodeURIComponent(workspaceMatch[1] ?? "");
-		} catch {
-			routedWorkspaceId = null;
-		}
-	}
-	if (
-		routedWorkspaceId === null &&
-		(url.pathname === "/mcp/workspaces" ||
-			url.pathname.startsWith("/mcp/workspaces/"))
-	)
-		return Response.json(
-			{ error: "workspace_route_not_found" },
-			{ status: 404 },
-		);
-	const workspaceRuntime = (env as { WORKSPACE_RUNTIME?: Fetcher })
-		.WORKSPACE_RUNTIME;
-	if (workspaceMatch && routedWorkspaceId !== null) {
-		if (request.method !== "POST") {
-			return new Response("Method not allowed", { status: 405 });
-		}
-		if (!app.organizationId || !workspaceRuntime)
-			return Response.json(
-				{ error: "workspace_runtime_unavailable" },
-				{ status: 503 },
-			);
-		const tediId = request.headers.get("x-tedix-auth-tedi-id");
-		const userId = request.headers.get("x-tedix-auth-user-id");
-		const workspaceId = routedWorkspaceId;
-		const access = await resolveWorkspaceRouteAccess(
-			apiWorkspaceLookup(env, workspaceId),
-			{
-				organizationId: app.organizationId,
-				workspaceId,
-				authType: request.headers.get("x-tedix-auth-type"),
-				tediId,
-				userId,
-				bearerToken:
-					request.headers
-						.get("Authorization")
-						?.match(/^Bearer\s+(.+)$/i)?.[1] ?? null,
-				scopes: (request.headers.get("x-tedix-auth-scopes") ?? "")
-					.split(/\s+/)
-					.filter(Boolean),
-			},
-		);
-		if (access === "unauthenticated")
-			return Response.json(
-				{ error: "invalid_token" },
-				{
-					status: 401,
-					headers: {
-						"WWW-Authenticate": buildWwwAuthenticate(hostname, "invalid_token"),
-					},
-				},
-			);
-		if (access !== "allow")
-			return Response.json(
-				access === "deny"
-					? { error: "workspace_not_found" }
-					: { error: "workspace_access_unavailable" },
-				{ status: access === "deny" ? 404 : 503 },
-			);
-		const isTedi = request.headers.get("x-tedix-auth-type") === "tedi";
-		const isPerson = ["oauth", "user"].includes(
-			request.headers.get("x-tedix-auth-type") ?? "",
-		);
-		const headers = new Headers({
-			"content-type": "application/json",
-			"X-Workspace-Org": app.organizationId,
-			"X-Workspace-Id": workspaceId,
-			"X-Workspace-Actor-Id":
-				(isTedi ? tediId : isPerson ? userId : null) ?? `app:${app.id}`,
-			"X-Workspace-Actor-Kind": isTedi
-				? "tedi"
-				: isPerson && userId
-					? "user"
-					: "external_agent",
-			"X-Workspace-Scopes": request.headers.get("x-tedix-auth-scopes") ?? "",
+	if (isWorkspaceMcpPath(url.pathname)) {
+		return proxyWorkspaceMcpRequest({
+			request,
+			pathname: url.pathname,
+			hostname,
+			app,
+			env,
 		});
-		const body = await readBoundedRequestBody(request);
-		if (body.tooLarge) return requestBodyTooLargeResponse();
-		return workspaceRuntime.fetch(
-			new Request("https://workspace.internal/mcp", {
-				method: "POST",
-				headers,
-				body: body.text,
-				signal: request.signal,
-			}),
-		);
 	}
 
 	// Route to MCP
