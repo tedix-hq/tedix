@@ -1,20 +1,15 @@
-import { DatabaseSync } from "node:sqlite";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../query-client";
-import { organizations } from "../schema/organizations";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
+import { organizations } from "../schema-pg/core";
 import {
 	getBackgroundMemoryChangeSlotsRemaining,
 	reserveBackgroundMemoryChangeSlots,
 } from "./background-memory-budget";
 
 it("reserves background memory change slots atomically, logs the cap once, and resets on a new UTC day", async () => {
-	const sqlite = new DatabaseSync(":memory:");
+	const { pg, db, engine, close } = await createMigratedPostgres();
 	try {
-		sqlite.exec(schemaDdl(organizations));
-		const db = createDbQueryClient(createD1Facade(sqlite));
-		await db.insert(organizations).values([
+		await pg.insert(organizations).values([
 			{
 				id: "fictional-lighthouse",
 				name: "Lighthouse",
@@ -49,17 +44,13 @@ it("reserves background memory change slots atomically, logs the cap once, and r
 			capReached: true,
 			logCap: false,
 		});
-		const metadata = () =>
-			JSON.parse(
-				String(
-					sqlite
-						.prepare(
-							"SELECT metadata FROM organizations WHERE id='fictional-lighthouse'",
-						)
-						.get()!.metadata,
-				),
-			);
-		expect(metadata()).toMatchObject({
+		const metadata = async () =>
+			(
+				await engine.query<{ metadata: unknown }>(
+					"SELECT metadata FROM organizations WHERE id = 'fictional-lighthouse'",
+				)
+			).rows[0]!.metadata;
+		expect(await metadata()).toMatchObject({
 			industryVertical: "fictional",
 			organizationDailyBudgets: {
 				backgroundMemoryChanges: { reserved: 5, capLogged: 1 },
@@ -77,8 +68,8 @@ it("reserves background memory change slots atomically, logs the cap once, and r
 				organizationId: "missing",
 			}),
 		).toEqual({ reserved: 0, capReached: true, logCap: false });
-		sqlite.exec(
-			"UPDATE organizations SET metadata=json_set(metadata,'$.organizationDailyBudgets.backgroundMemoryChanges.reserved','corrupt') WHERE id='fictional-lighthouse'",
+		await engine.exec(
+			"UPDATE organizations SET metadata=jsonb_set(metadata,'{organizationDailyBudgets,backgroundMemoryChanges,reserved}',to_jsonb('corrupt'::text)) WHERE id='fictional-lighthouse'",
 		);
 		expect(await reserveBackgroundMemoryChangeSlots(db, input)).toEqual({
 			reserved: 0,
@@ -91,8 +82,8 @@ it("reserves background memory change slots atomically, logs the cap once, and r
 				dailyLimit: 5,
 			}),
 		).toBe(0);
-		sqlite.exec(
-			"UPDATE organizations SET metadata=json_set(metadata,'$.organizationDailyBudgets.backgroundMemoryChanges.day','2000-01-01','$.organizationDailyBudgets.backgroundMemoryChanges.reserved',0,'$.organizationDailyBudgets.backgroundMemoryChanges.capLogged',0) WHERE id='fictional-lighthouse'",
+		await engine.exec(
+			"UPDATE organizations SET metadata=jsonb_set(metadata,'{organizationDailyBudgets,backgroundMemoryChanges}',jsonb_build_object('day','2000-01-01','reserved',0,'capLogged',0)) WHERE id='fictional-lighthouse'",
 		);
 		expect(await reserveBackgroundMemoryChangeSlots(db, input)).toEqual({
 			reserved: 3,
@@ -100,6 +91,6 @@ it("reserves background memory change slots atomically, logs the cap once, and r
 			logCap: false,
 		});
 	} finally {
-		sqlite.close();
+		await close();
 	}
 });

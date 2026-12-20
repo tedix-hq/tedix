@@ -1,29 +1,25 @@
-import { createPGliteFacade } from "../test/pglite-facade";
-import { pgTableDdl } from "../test/pg-schema-ddl";
-import { tediCallCosts as pgTediCallCosts } from "../schema-pg/core";
+import { createMigratedPostgres } from "../test/test-postgres";
 /**
  * Direct-Vertex ledger rows + the provider spend window that gates dispatch.
  * Rows built by `buildVertexCallCostRow` are usage evidence only — they carry
  * no `executionId`, so billing settlement can never invoice them; the window
  * totals give the platform its GCP-side daily budget + request cap.
  */
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../client";
-import { tediCallCosts } from "../schema/tedi-usage";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import {
 	buildVertexCallCostRow,
 	getProviderSpendWindowTotals,
 	insertCallCosts,
 } from "./tedi-usage";
 
-function fixture(): { db: DbClient; sqlite: DatabaseSync } {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	sqlite.exec(schemaDdl(tediCallCosts));
-	return { db: createDbClient(createD1Facade(sqlite)) as DbClient, sqlite };
+async function fixture() {
+	const fixture = await createMigratedPostgres();
+	onTestFinished(fixture.close);
+	await fixture.engine.exec(`
+		INSERT INTO organizations (id, name, slug) VALUES ('org-1', 'One', 'one');
+		INSERT INTO tedis (id, organization_id, name, slug) VALUES ('tedi-1', 'org-1', 'One', 'one');
+	`);
+	return fixture;
 }
 
 describe("buildVertexCallCostRow", () => {
@@ -77,7 +73,7 @@ describe("buildVertexCallCostRow", () => {
 
 describe("getProviderSpendWindowTotals", () => {
 	it("sums only the requested provider's recorded window", async () => {
-		const { db, sqlite } = fixture();
+		const { db, engine } = await fixture();
 		await insertCallCosts(db, [
 			buildVertexCallCostRow({
 				orgId: "org-1",
@@ -95,18 +91,13 @@ describe("getProviderSpendWindowTotals", () => {
 				snapshotAt: new Date().toISOString(),
 			}),
 		]);
-		sqlite
-			.prepare(
-				`INSERT INTO tedi_call_costs (id, gateway_log_id, gateway_id, snapshot_at, model, provider, session_type, source, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, total_tokens, session_count, success, cached, data_quality)
-				 VALUES ('other', 'log-other', 'gw', ?, 'm', 'azure-openai', 'kernel', 'ai-gateway-log', 1, 1, 0, 0, 2, 1, 1, 0, 'ok')`,
-			)
-			.run(new Date().toISOString());
-		sqlite
-			.prepare(
-				`INSERT INTO tedi_call_costs (id, gateway_log_id, gateway_id, snapshot_at, model, provider, session_type, source, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, total_tokens, session_count, success, cached, data_quality)
-				 VALUES ('old', 'log-old', 'vertex-direct', '2020-01-01T00:00:00.000Z', 'm', 'google-vertex', 'kernel', 'vertex-direct:old', 1, 1, 0, 0, 2, 1, 1, 0, 'ok')`,
-			)
-			.run();
+		await engine.query(
+			`INSERT INTO tedi_call_costs (id, gateway_log_id, gateway_id, snapshot_at, model, provider, session_type, source, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, total_tokens, session_count, success, cached, data_quality)
+				 VALUES ('other', 'log-other', 'gw', $1, 'm', 'azure-openai', 'unattributed', 'ai-gateway-log', 1, 1, 0, 0, 2, 1, true, false, 'ok')`,
+			[new Date().toISOString()],
+		);
+		await engine.query(`INSERT INTO tedi_call_costs (id, gateway_log_id, gateway_id, snapshot_at, model, provider, session_type, source, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, total_tokens, session_count, success, cached, data_quality)
+				 VALUES ('old', 'log-old', 'vertex-direct', '2020-01-01T00:00:00.000Z', 'm', 'google-vertex', 'unattributed', 'vertex-direct:old', 1, 1, 0, 0, 2, 1, true, false, 'ok')`);
 
 		const totals = await getProviderSpendWindowTotals(db, {
 			provider: "google-vertex",
@@ -120,12 +111,11 @@ describe("getProviderSpendWindowTotals", () => {
 });
 
 it("deduplicates and scopes provider budget receipts on Postgres", async () => {
-	const pg = await createPGliteFacade();
+	const pg = await createMigratedPostgres();
 	try {
 		await pg.engine.exec(
-			"CREATE TABLE tedis(id TEXT PRIMARY KEY); CREATE TABLE organizations(id TEXT PRIMARY KEY); INSERT INTO organizations VALUES ('org-one')",
+			"INSERT INTO organizations (id, name, slug) VALUES ('org-one', 'One', 'one')",
 		);
-		for (const ddl of pgTableDdl(pgTediCallCosts)) await pg.engine.exec(ddl);
 		const row = buildVertexCallCostRow({
 			orgId: "org-one",
 			source: "vertex-direct:test",

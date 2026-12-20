@@ -14,13 +14,13 @@ export function wholeSum(db: DbClient, sum: SQLWrapper): SQL<number> {
 		? sql<number>`(${sum})::bigint`
 		: sql<number>`${sum}`;
 }
-/** SQLite `IS NOT` is null-safe inequality; Postgres spells it IS NOT DISTINCT FROM. */
+/** SQLite `IS NOT` is null-safe inequality; Postgres spells it IS DISTINCT FROM. */
 export function notSame(
 	db: DbClient,
 	left: SQLWrapper,
 	right: SQLWrapper,
 ): SQL {
 	return coreStore(db) === "postgres"
-		? sql`${left} IS NOT DISTINCT FROM ${right}`
+		? sql`${left} IS DISTINCT FROM ${right}`
 		: sql`${left} IS NOT ${right}`;
 }

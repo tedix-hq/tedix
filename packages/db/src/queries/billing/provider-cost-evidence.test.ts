@@ -1,41 +1,32 @@
 import { getColumns } from "drizzle-orm";
-import { getTableConfig, type SQLiteTable } from "drizzle-orm/sqlite-core";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createDbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
-import {
-	billingProviderCostEvidenceVersions as pgEvidence,
-	skillRuns as pgSkillRuns,
-	tediCallCosts as pgCallCosts,
-} from "../../schema-pg/core";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { billingProviderCostEvidenceVersions as evidence } from "../../schema/billing-provider-costs";
 import { tediCallCosts } from "../../schema/tedi-usage";
 import { skillRuns } from "../../schema/cognitive";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
-import { pgTableDdl } from "../../test/pg-schema-ddl";
-import { createPGliteFacade } from "../../test/pglite-facade";
-import { workAttempts } from "../../schema/work-attempts";
-import { workItems } from "../../schema/work-items";
 import {
-	workAdmissions,
-	workResourceRequirements,
-	workResourceReservations,
-} from "../../schema/work-factory";
-import {
-	workApprovalProposals,
-	workApprovalDecisions,
-} from "../../schema/work-approvals";
-import {
+	billingPlanVersions,
+	billingUsagePeriods,
+	billingUsageCharges,
+	billingUsageQuarantines,
+	billingProviderReconciliations,
+	externalAgentMcpCredentials,
 	externalAgentPrincipals,
 	externalAgentSessions,
-	externalAgentMcpCredentials,
-} from "../../schema/external-agent-identity";
-import { billingProviderReconciliations } from "../../schema/billing";
-import {
-	billingUsageQuarantines,
-	billingUsageCharges,
-} from "../../schema/billing-usage";
+	tediCallCosts as pgCallCosts,
+	workAdmissions,
+	workApprovalDecisions,
+	workApprovalProposals,
+	workAttempts,
+	workItems,
+	workResourcePools,
+	workResourceRequirements,
+	workResourceReservations,
+} from "../../schema-pg/core";
 import { getCallCosts } from "../tedi-usage";
 import { getDailySpendRate } from "../tedi-usage-spend";
 import { listScheduledWorkflowUsageBySkill } from "../skill-runs/reports";
@@ -129,67 +120,67 @@ function row(
 }
 function fixture() {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	onTestFinished(() => sqlite.close());
 	return { sqlite, db: createDbClient(createD1Facade(sqlite)) };
 }
 
+async function postgresFixture() {
+	const fixture = await createMigratedPostgres();
+	onTestFinished(fixture.close);
+	await fixture.engine.exec(`
+		INSERT INTO organizations (id, name, slug) VALUES ('org', 'Example', 'example');
+		INSERT INTO tedis (id, organization_id, name, slug) VALUES ('tedi', 'org', 'Example', 'example');
+	`);
+	return fixture;
+}
+
 it("counts retired provider receipts in scheduled workflow spend on Postgres", async () => {
-	const { db, engine, close } = await createPGliteFacade();
-	try {
-		await engine.exec(`
-			CREATE TABLE organizations (id text PRIMARY KEY);
-			CREATE TABLE skill_entries (id text PRIMARY KEY);
-			CREATE TABLE tedis (id text PRIMARY KEY);
-			INSERT INTO organizations VALUES ('org');
-			INSERT INTO skill_entries VALUES ('skill');
-			INSERT INTO tedis VALUES ('tedi');
-		`);
-		for (const table of [pgSkillRuns, pgCallCosts, pgEvidence])
-			await engine.exec(pgTableDdl(table).join(";\n"));
-		await db.insert(coreTable(db, skillRuns)).values({
-			id: "scheduled-run",
+	const { db, engine } = await postgresFixture();
+	await engine.exec(
+		"INSERT INTO skill_entries (id, organization_id, title, content) VALUES ('skill', 'org', 'Example', 'Example')",
+	);
+	await db.insert(coreTable(db, skillRuns)).values({
+		id: "scheduled-run",
+		organizationId: "org",
+		skillId: "skill",
+		tediId: "tedi",
+		workflowInstanceId: "workflow",
+		runtimeEnvironment: "production",
+		status: "completed",
+		createdBy: "schedule",
+		startedAt: "2026-10-07 00:00:00",
+	});
+	const receipt = row();
+	await db.insert(coreTable(db, evidence)).values({
+		...receipt,
+		originalSourceSnapshot: {
+			...receipt.originalSourceSnapshot,
+			runId: "scheduled-run",
+		},
+	});
+	expect(
+		await listScheduledWorkflowUsageBySkill(db, {
 			organizationId: "org",
-			skillId: "skill",
-			tediId: "tedi",
-			workflowInstanceId: "workflow",
 			runtimeEnvironment: "production",
-			status: "completed",
-			createdBy: "schedule",
-			startedAt: "2026-10-07 00:00:00",
-		});
-		const receipt = row();
-		await db.insert(coreTable(db, evidence)).values({
-			...receipt,
-			originalSourceSnapshot: {
-				...receipt.originalSourceSnapshot,
-				runId: "scheduled-run",
-			},
-		});
-		expect(
-			await listScheduledWorkflowUsageBySkill(db, {
-				organizationId: "org",
-				runtimeEnvironment: "production",
-				from: "2026-10-07T00:00:00.000Z",
-				to: "2026-10-08T00:00:00.000Z",
-				limit: 10,
-			}),
-		).toEqual([
-			{
-				skillId: "skill",
-				runs: 1,
-				pricedRuns: 1,
-				unpricedRuns: 0,
-				runsWithoutReceipts: 0,
-				tokens: 105,
-				knownSubtotalUsd: 0.002197,
-			},
-		]);
-	} finally {
-		await close();
-	}
+			from: "2026-10-07T00:00:00.000Z",
+			to: "2026-10-08T00:00:00.000Z",
+			limit: 10,
+		}),
+	).toEqual([
+		{
+			skillId: "skill",
+			runs: 1,
+			pricedRuns: 1,
+			unpricedRuns: 0,
+			runsWithoutReceipts: 0,
+			tokens: 105,
+			knownSubtotalUsd: 0.002197,
+		},
+	]);
 });
 
 describe("generated immutable evidence constraints", () => {
-	it("requires exclusive report/rate facts, known usage and safe inclusive counters", async () => {
+	it("enforces the D1 CHECKs for exclusive report/rate facts, known usage and safe inclusive counters", async () => {
 		const { db } = fixture();
 		await db.insert(evidence).values(row());
 		for (const override of [
@@ -216,11 +207,11 @@ describe("generated immutable evidence constraints", () => {
 			).rejects.toThrow();
 	});
 	it("rejects second roots, branches, cross-identity parents, updates and deletion", async () => {
-		const { db, sqlite } = fixture();
+		const { db, engine } = await postgresFixture();
 		const original = row();
-		await db.insert(evidence).values(original);
+		await db.insert(coreTable(db, evidence)).values(original);
 		await expect(
-			db.insert(evidence).values(
+			db.insert(coreTable(db, evidence)).values(
 				row({
 					id: "other",
 					idempotencyDigest: "other",
@@ -233,7 +224,7 @@ describe("generated immutable evidence constraints", () => {
 			idempotencyDigest: "child",
 			supersedesEvidenceVersionId: original.id,
 		});
-		await db.insert(evidence).values(child);
+		await db.insert(coreTable(db, evidence)).values(child);
 		for (const override of [
 			{
 				id: "branch",
@@ -252,15 +243,17 @@ describe("generated immutable evidence constraints", () => {
 				supersedesEvidenceVersionId: "absent",
 			},
 		])
-			await expect(db.insert(evidence).values(row(override))).rejects.toThrow();
-		expect(() =>
-			sqlite.exec(
+			await expect(
+				db.insert(coreTable(db, evidence)).values(row(override)),
+			).rejects.toThrow();
+		await expect(
+			engine.exec(
 				"UPDATE billing_provider_cost_evidence_versions SET provider_estimated_cost_micros=1",
 			),
-		).toThrow();
-		expect(() =>
-			sqlite.exec("DELETE FROM billing_provider_cost_evidence_versions"),
-		).toThrow();
+		).rejects.toThrow();
+		await expect(
+			engine.exec("DELETE FROM billing_provider_cost_evidence_versions"),
+		).rejects.toThrow();
 		expect((await getProviderCostEvidenceCurrent(db, "org", "call"))?.id).toBe(
 			child.id,
 		);
@@ -298,8 +291,8 @@ describe("generated immutable evidence constraints", () => {
 		).not.toBeNull();
 	});
 	it("retains one exact original source snapshot after source retirement", async () => {
-		const { db } = fixture();
-		await db.insert(evidence).values(row());
+		const { db } = await postgresFixture();
+		await db.insert(coreTable(db, evidence)).values(row());
 		const result = await getCallCosts(db, "tedi");
 		expect(result).toHaveLength(1);
 		expect(result[0]?.sourceRetired).toBe(true);
@@ -339,55 +332,31 @@ describe("generated immutable evidence constraints", () => {
 
 /** Seed the actual schema objects; authority mutations exercise the production INSERT. */
 async function authorityFixture() {
-	const { db, sqlite } = fixture();
-	// Seed resolved authority directly and force otherwise forbidden mutations
-	// to exercise the evidence INSERT's own fences against intervening changes.
-	sqlite.exec(`
-		DROP TRIGGER work_approval_proposal_insert_guard;
-		DROP TRIGGER work_approval_proposal_update_guard;
-		DROP TRIGGER work_approval_decision_insert_guard;
-		DROP TRIGGER work_admission_decision_freshness_guard;
-		DROP TRIGGER work_approval_decision_apply;
-		DROP TRIGGER work_approval_decision_immutable_update;
-		DROP TRIGGER work_attempt_admission_insert_guard;
-		DROP TRIGGER work_attempt_admission_update_guard;
-		DROP TRIGGER work_admission_scope_insert_guard;
-		DROP TRIGGER work_admission_insert_guard;
-		DROP TRIGGER work_admission_immutable_update;
-		DROP TRIGGER work_resource_reservation_insert_guard;
-		DROP TRIGGER work_resource_reservation_update_guard;
-		DROP TRIGGER work_items_admission_revision_update_guard;
-	`);
+	const { db, pg, engine } = await postgresFixture();
+	const now = new Date().toISOString();
 	const future = new Date(Date.now() + 3600000).toISOString();
-	function seed(table: SQLiteTable, overrides: Record<string, unknown>) {
-		const columns = getColumns(table);
-		const names: string[] = [],
-			values: unknown[] = [];
-		for (const [key, c] of Object.entries(columns)) {
-			if (c.generated) continue;
-			let value = Object.hasOwn(overrides, key)
-				? overrides[key]
-				: !c.notNull
-					? null
-					: c.getSQLType() === "integer"
-						? 1
-						: "fixture";
-			if (value !== null && typeof value === "object")
-				value = JSON.stringify(value);
-			if (typeof value === "boolean") value = value ? 1 : 0;
-			names.push(`"${c.name}"`);
-			values.push(value);
-		}
-		sqlite
-			.prepare(
-				`INSERT INTO "${getTableConfig(table).name}" (${names.join(",")}) VALUES (${values.map(() => "?").join(",")})`,
-			)
-			.run(...(values as (string | number | null)[]));
-	}
-	// Unrelated acceptance-shape checks are not this fixture's subject. Re-enable
-	// all constraints BEFORE any production statement or immutable evidence write.
-	sqlite.exec("PRAGMA ignore_check_constraints=ON");
-	seed(tediCallCosts, {
+	// The production INSERT must fence independently of these tables' own
+	// workflow triggers, so seed the resolved authority directly in this fixture.
+	const fixtureTables = [
+		"work_items",
+		"work_approval_proposals",
+		"work_approval_decisions",
+		"work_admissions",
+		"work_attempts",
+		"work_resource_pools",
+		"work_resource_reservations",
+	];
+	const authorityTriggers = (enabled: boolean) =>
+		engine.exec(
+			fixtureTables
+				.map(
+					(table) =>
+						`ALTER TABLE ${table} ${enabled ? "ENABLE" : "DISABLE"} TRIGGER USER;`,
+				)
+				.join("\n"),
+		);
+	await authorityTriggers(false);
+	await pg.insert(pgCallCosts).values({
 		id: "call",
 		orgId: "org",
 		tediId: "tedi",
@@ -409,7 +378,10 @@ async function authorityFixture() {
 		sessionCount: 1,
 		source: "ai-gateway-log",
 	});
-	seed(workItems, {
+	await pg.insert(workItems).values({
+		title: "Financial evidence",
+		createdAt: now,
+		updatedAt: now,
 		id: "financial",
 		orgId: "org",
 		version: 3,
@@ -417,7 +389,12 @@ async function authorityFixture() {
 		disposition: "accepted",
 		requiredAuthorities: ["financial:billing"],
 	});
-	seed(workApprovalProposals, {
+	await pg.insert(workApprovalProposals).values({
+		requesterType: "human",
+		requesterId: "owner",
+		rationale: "Fixture",
+		createdAt: now,
+		resolvedAt: now,
 		id: "approval",
 		orgId: "org",
 		workItemId: "financial",
@@ -431,7 +408,9 @@ async function authorityFixture() {
 		approverId: "approver",
 		expiresAt: future,
 	});
-	seed(workApprovalDecisions, {
+	await pg.insert(workApprovalDecisions).values({
+		rationale: "Fixture",
+		decidedAt: now,
 		id: "decision",
 		proposalId: "approval",
 		resolvedProposalVersion: 2,
@@ -439,7 +418,25 @@ async function authorityFixture() {
 		deciderType: "tedi",
 		deciderId: "approver",
 	});
-	seed(workAttempts, {
+	await pg.insert(workAdmissions).values({
+		decidedAt: now,
+		createdAt: now,
+		id: "admission",
+		orgId: "org",
+		workItemId: "financial",
+		workItemVersion: 3,
+		admissionSpecRevision: "spec",
+		decision: "admitted",
+		executorType: "external_agent",
+		executorId: "actor",
+		executorSessionId: "session",
+		externalSessionKey: "session-key",
+		expiresAt: future,
+	});
+	await pg.insert(workAttempts).values({
+		attemptNumber: 1,
+		startedAt: now,
+		heartbeatAt: now,
 		id: "attempt",
 		orgId: "org",
 		workItemId: "financial",
@@ -454,25 +451,26 @@ async function authorityFixture() {
 		expiresAt: future,
 		metadata: {},
 	});
-	seed(workAdmissions, {
-		id: "admission",
-		orgId: "org",
-		workItemId: "financial",
-		workItemVersion: 3,
-		admissionSpecRevision: "spec",
-		decision: "admitted",
-		executorType: "external_agent",
-		executorId: "actor",
-		executorSessionId: "session",
-		externalSessionKey: "session-key",
-		expiresAt: future,
-	});
-	seed(externalAgentPrincipals, {
+	await pg.insert(externalAgentPrincipals).values({
+		key: "actor",
+		displayName: "Example agent",
+		credentialBindingType: "api_key",
+		credentialBindingId: "fixture-credential",
+		createdByType: "user",
+		createdById: "owner",
 		id: "actor",
 		organizationId: "org",
 		status: "active",
 	});
-	seed(externalAgentSessions, {
+	await pg.insert(externalAgentSessions).values({
+		harness: "codex",
+		harnessVersion: "1",
+		modelProvider: "example",
+		modelId: "fixture",
+		modelVersion: "1",
+		identitySource: "declared",
+		startedAt: now,
+		lastSeenAt: now,
 		id: "session",
 		organizationId: "org",
 		principalId: "actor",
@@ -480,7 +478,10 @@ async function authorityFixture() {
 		endedAt: null,
 		externalSessionKey: "session-key",
 	});
-	seed(externalAgentMcpCredentials, {
+	await pg.insert(externalAgentMcpCredentials).values({
+		mcpServerId: "fixture-server",
+		mcpServerUrl: "https://example.test/mcp",
+		issuedAt: now,
 		id: "credential",
 		organizationId: "org",
 		principalId: "actor",
@@ -490,13 +491,27 @@ async function authorityFixture() {
 		revokedAt: null,
 		expiresAt: future,
 	});
-	seed(workResourceRequirements, {
+	await pg.insert(workResourcePools).values({
+		id: "pool",
+		orgId: "org",
+		resourceKey: "artifact:fiction",
+		allocationMode: "exclusive",
+		capacity: 1,
+		createdAt: now,
+		updatedAt: now,
+	});
+	await pg.insert(workResourceRequirements).values({
+		createdAt: now,
+		updatedAt: now,
 		orgId: "org",
 		workItemId: "financial",
 		resourceKey: "artifact:fiction",
 		quantity: 1,
 	});
-	seed(workResourceReservations, {
+	await pg.insert(workResourceReservations).values({
+		poolId: "pool",
+		poolVersion: 1,
+		reservedAt: now,
 		id: "reserved",
 		orgId: "org",
 		workItemId: "financial",
@@ -506,7 +521,7 @@ async function authorityFixture() {
 		state: "active",
 		expiresAt: future,
 	});
-	sqlite.exec("PRAGMA ignore_check_constraints=OFF");
+	await authorityTriggers(true);
 	const source = (await getProviderCostEvidenceSource(db, "org", "call"))!;
 	const params = {
 		row: row({
@@ -526,7 +541,15 @@ async function authorityFixture() {
 		reservationSnapshot: null,
 		quarantineSnapshot: null,
 	};
-	return { db, sqlite, params, seed };
+	const mutateAuthority = async (mutation: string) => {
+		await authorityTriggers(false);
+		try {
+			await engine.exec(mutation);
+		} finally {
+			await authorityTriggers(true);
+		}
+	};
+	return { db, pg, engine, params, mutateAuthority };
 }
 describe("atomic source and authority fences", () => {
 	it.each([
@@ -541,21 +564,21 @@ describe("atomic source and authority fences", () => {
 		"UPDATE work_approval_decisions SET decider_id='foreign'",
 		"UPDATE work_attempts SET expires_at='2000-01-01'",
 		"UPDATE work_attempts SET executor_session_id='foreign'",
-		"UPDATE work_attempts SET runtime_state='expired'",
+		"UPDATE work_attempts SET runtime_state='expired', finished_at='2026-10-07', outcome='failed'",
 		"UPDATE work_admissions SET admission_spec_revision='changed'",
 		"UPDATE work_admissions SET expires_at='2000-01-01'",
 		"UPDATE external_agent_principals SET status='suspended'",
-		"UPDATE external_agent_sessions SET status='ended'",
-		"UPDATE external_agent_mcp_credentials SET status='revoked'",
+		"UPDATE external_agent_sessions SET status='ended', ended_at='2026-10-07'",
+		"UPDATE external_agent_mcp_credentials SET status='revoked', revoked_at='2026-10-07'",
 		"UPDATE external_agent_mcp_credentials SET client_record_id='foreign'",
 		"UPDATE work_resource_reservations SET state='released'",
 		"UPDATE work_resource_reservations SET quantity=2",
 	])("refuses a mutation between pre-read and INSERT: %s", async (mutation) => {
-		const { db, sqlite, params } = await authorityFixture();
-		sqlite.exec("PRAGMA ignore_check_constraints=ON");
-		sqlite.exec(mutation);
-		sqlite.exec("PRAGMA ignore_check_constraints=OFF");
-		await buildAppendProviderCostEvidenceStatement(db, params);
+		const { db, params, mutateAuthority } = await authorityFixture();
+		await mutateAuthority(mutation);
+		await executeProviderCostEvidenceBatch(db, [
+			buildAppendProviderCostEvidenceStatement(db, params),
+		]);
 		expect(await getProviderCostEvidenceCurrent(db, "org", "call")).toBeNull();
 	});
 	it.each([
@@ -568,48 +591,89 @@ describe("atomic source and authority fences", () => {
 		if ("requestDeadlineAt" in change)
 			params.requestDeadlineAt = change.requestDeadlineAt;
 		else params.row.financialManifestSnapshot = change;
-		await buildAppendProviderCostEvidenceStatement(db, params);
+		await executeProviderCostEvidenceBatch(db, [
+			buildAppendProviderCostEvidenceStatement(db, params),
+		]);
 		expect(await getProviderCostEvidenceCurrent(db, "org", "call")).toBeNull();
 	});
-	it("compares every raw source column, including nullable provenance, inside INSERT", async () => {
-		for (const [key, column] of Object.entries(getColumns(tediCallCosts))) {
-			const { db, sqlite, params } = await authorityFixture();
-			const current = params.source[key as keyof typeof params.source];
-			const changed =
-				column.getSQLType() === "integer"
-					? typeof current === "number"
-						? current + 1
-						: current === true
-							? 0
-							: 1
-					: typeof current === "number"
-						? current + 1
-						: `changed-${key}`;
-			sqlite
-				.prepare(`UPDATE tedi_call_costs SET "${column.name}"=?`)
-				.run(changed);
-			await buildAppendProviderCostEvidenceStatement(db, params);
-			expect(
-				await getProviderCostEvidenceCurrent(db, "org", "call"),
-				key,
-			).toBeNull();
-		}
+	it.each(
+		Object.keys(getColumns(tediCallCosts)) as Array<
+			keyof typeof tediCallCosts.$inferSelect
+		>,
+	)("fences a change to source %s inside INSERT", async (key) => {
+		const column = getColumns(pgCallCosts)[key];
+		const { db, engine, params } = await authorityFixture();
+		const current = params.source[key];
+		const type = column.getSQLType();
+		const changed =
+			key === "orgId"
+				? "other"
+				: key === "tediId"
+					? null
+					: type === "boolean"
+						? !current
+						: type === "jsonb"
+							? { changed: true }
+							: typeof current === "number"
+								? current + 1
+								: type === "bigint" || type === "double precision"
+									? 1
+									: `changed-${key}`;
+		await engine.exec(
+			"INSERT INTO organizations (id, name, slug) VALUES ('other','Other','other')",
+		);
+		await engine.query(`UPDATE tedi_call_costs SET "${column.name}"=$1`, [
+			changed,
+		]);
+		await executeProviderCostEvidenceBatch(db, [
+			buildAppendProviderCostEvidenceStatement(db, params),
+		]);
+		expect(
+			await getProviderCostEvidenceCurrent(db, "org", "call"),
+			key,
+		).toBeNull();
 	});
 	it.each(["charge", "reconciliation", "quarantine"])(
 		"refuses newly linked financial state without mutating it: %s",
 		async (kind) => {
-			const { db, sqlite, params, seed } = await authorityFixture();
-			sqlite.exec("PRAGMA ignore_check_constraints=ON");
-			if (kind === "charge")
-				seed(billingUsageCharges, {
+			const { db, pg, engine, params } = await authorityFixture();
+			if (kind === "charge") {
+				await pg.insert(billingPlanVersions).values({
+					id: "plan",
+					planKey: "fixture",
+					version: 1,
+					status: "active",
+					name: "Example",
+					maxTedis: 1,
+					maxCronJobsPerTedi: 1,
+					maxIterationsPerTask: 1,
+					effectiveAt: "2026-10-01",
+				});
+				await pg.insert(billingUsagePeriods).values({
+					id: "period",
+					organizationId: "org",
+					planVersionId: "plan",
+					periodStart: "2026-10-01",
+					periodEnd: "2026-11-01",
+				});
+				await pg.insert(billingUsageCharges).values({
 					id: "charge",
+					usagePeriodId: "period",
+					provider: "azure-openai",
+					model: "native",
+					source: "operator",
+					occurredAt: "2026-10-07",
 					organizationId: "org",
 					gatewayLogId: "log",
 					metadata: {},
 				});
+			}
 			if (kind === "reconciliation")
-				seed(billingProviderReconciliations, {
+				await pg.insert(billingProviderReconciliations).values({
 					id: "reconciliation",
+					ledgerCostMicros: 1,
+					providerCostMicros: 2,
+					varianceMicros: 1,
 					provider: "azure-openai",
 					providerResource: "",
 					periodStart: "2020-01-01",
@@ -617,20 +681,27 @@ describe("atomic source and authority fences", () => {
 					status: "approved",
 				});
 			if (kind === "quarantine")
-				seed(billingUsageQuarantines, {
+				await pg.insert(billingUsageQuarantines).values({
 					id: "quarantine",
+					reason: "missing_reservation",
+					sourceSnapshotAt: "2026-10-07",
 					gatewayLogId: "log",
 					organizationId: "org",
 				});
-			sqlite.exec("PRAGMA ignore_check_constraints=OFF");
-			const before = sqlite.prepare("SELECT total_changes() AS n").get();
-			await buildAppendProviderCostEvidenceStatement(db, params);
+			const linkedState = () =>
+				engine.query(`
+				SELECT (SELECT jsonb_agg(to_jsonb(c)) FROM billing_usage_charges c) AS charges,
+					(SELECT jsonb_agg(to_jsonb(r)) FROM billing_provider_reconciliations r) AS reconciliations,
+					(SELECT jsonb_agg(to_jsonb(q)) FROM billing_usage_quarantines q) AS quarantines
+			`);
+			const before = await linkedState();
+			await executeProviderCostEvidenceBatch(db, [
+				buildAppendProviderCostEvidenceStatement(db, params),
+			]);
 			expect(
 				await getProviderCostEvidenceCurrent(db, "org", "call"),
 			).toBeNull();
-			expect(sqlite.prepare("SELECT total_changes() AS n").get()).toEqual(
-				before,
-			);
+			expect(await linkedState()).toEqual(before);
 		},
 	);
 });

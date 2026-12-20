@@ -1,33 +1,19 @@
-import { DatabaseSync } from "node:sqlite";
-import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import {
+	afterAll,
+	beforeAll,
+	describe,
+	expect,
+	it,
+	onTestFinished,
+} from "vite-plus/test";
 import { coreTable } from "../core-store/client";
-import type { DbClient } from "../client";
 import { organizations } from "../schema/organizations";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createMigratedPostgres } from "../test/test-postgres";
-import { createDbClient } from "../client";
+import { createDbClient, type DbClient } from "../client";
 import { billingAccounts, billingPlanVersions } from "../schema/billing";
-import {
-	billingCreditCaps,
-	billingCreditConsumptions,
-	billingCreditMeterOutbox,
-	billingCreditNotices,
-	billingCreditTopUps,
-	billingCreditUsageTotals,
-	billingMemberCreditNotices,
-	billingMemberCreditTopUps,
-} from "../schema/billing-credits";
-import {
-	billingServiceCreditControls,
-	billingServiceCreditReservations,
-	billingServiceRateCards,
-} from "../schema/billing-service-credits";
-import {
-	billingProviderUsage,
-	billingUsageReservations,
-} from "../schema/billing-usage";
+import { billingServiceRateCards } from "../schema/billing-service-credits";
 import { createD1Facade } from "../test/d1-facade";
-import { tableDdl } from "../test/schema-ddl";
 import { getCreditPoolSnapshot } from "./billing/credit-pool";
 import { setBillingServiceCreditControls } from "./billing-service-credits/controls";
 import { reserveBillingServiceCredits } from "./billing-service-credits/reservations";
@@ -38,38 +24,10 @@ const NOW = "2026-07-30T02:30:00.000Z";
 const PERIOD_START = "2026-07-01T00:00:00.000Z";
 const PERIOD_END = "2026-08-01T00:00:00.000Z";
 
-function setup() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(`
-		PRAGMA foreign_keys = ON;
-		CREATE TABLE organizations (
-			id TEXT PRIMARY KEY
-		);
-		CREATE TABLE tedis (
-			id TEXT PRIMARY KEY,
-			organization_id TEXT NOT NULL
-		);
-	`);
-	for (const table of [
-		billingPlanVersions,
-		billingAccounts,
-		billingProviderUsage,
-		billingServiceRateCards,
-		billingServiceCreditControls,
-		billingServiceCreditReservations,
-		billingUsageReservations,
-		billingCreditTopUps,
-		billingCreditConsumptions,
-		billingCreditUsageTotals,
-		billingCreditCaps,
-		billingCreditNotices,
-		billingCreditMeterOutbox,
-		billingMemberCreditNotices,
-		billingMemberCreditTopUps,
-	]) {
-		for (const statement of tableDdl(table)) sqlite.exec(statement);
-	}
-	sqlite.exec(`
+async function setup() {
+	const fixture = await createMigratedPostgres();
+	onTestFinished(fixture.close);
+	await fixture.engine.exec(`
 		INSERT INTO billing_plan_versions (
 			id, plan_key, version, status, name, currency, monthly_price_micros,
 			annual_price_micros, max_tedis, max_cron_jobs_per_tedi,
@@ -77,7 +35,7 @@ function setup() {
 			metadata, effective_at, created_at
 		) VALUES (
 			'growth-v2', 'growth', 2, 'active', 'Growth', 'eur', 200000000,
-			2000000000, 1, 10, 16, 1, 10, '{}', '2026-07-27T00:00:00.000Z', '${NOW}'
+			2000000000, 1, 10, 16, true, 10, '{}', '2026-07-27T00:00:00.000Z', '${NOW}'
 		);
 		INSERT INTO billing_service_rate_cards (
 			id, service_key, operation_key, version, status, provider,
@@ -88,8 +46,8 @@ function setup() {
 			'dataforseo', '/v3/dataforseo_labs/google/keyword_suggestions/live',
 			4, 10000, 30000, '2026-07-30T00:00:00.000Z', '{}', '${NOW}'
 		);
-		INSERT INTO organizations (id) VALUES ('org-1');
-		INSERT INTO tedis (id, organization_id) VALUES ('tedi-1', 'org-1');
+		INSERT INTO organizations (id, name, slug) VALUES ('org-1', 'One', 'one');
+		INSERT INTO tedis (id, organization_id, name, slug) VALUES ('tedi-1', 'org-1', 'One', 'one');
 		INSERT INTO billing_accounts (
 			organization_id, plan_version_id, status, billing_mode,
 			period_start, period_end, created_at, updated_at
@@ -98,10 +56,7 @@ function setup() {
 			'${PERIOD_START}', '${PERIOD_END}', '${NOW}', '${NOW}'
 		);
 	`);
-	return {
-		sqlite,
-		db: createDbClient(createD1Facade(sqlite)),
-	};
+	return fixture;
 }
 
 async function reserve(
@@ -146,7 +101,7 @@ function settle(
 
 describe("managed service credits", () => {
 	it("reserves a versioned rate against the shared credit pool", async () => {
-		const { db } = setup();
+		const { db } = await setup();
 		const first = await reserve(db);
 		expect(first).toMatchObject({
 			allowed: true,
@@ -167,24 +122,26 @@ describe("managed service credits", () => {
 	});
 
 	it("settles successful provider usage into one pool draw and metering-ready receipt", async () => {
-		const { db, sqlite } = setup();
+		const { db, engine } = await setup();
 		await reserve(db);
 
 		expect(await settle(db)).toMatchObject({ status: "settled" });
 		await settle(db, { id: "usage-replay" });
 
 		expect(
-			sqlite
-				.prepare("SELECT kind, credits FROM billing_credit_consumptions")
-				.all(),
+			(
+				await engine.query(
+					"SELECT kind, credits::int FROM billing_credit_consumptions",
+				)
+			).rows,
 		).toEqual([{ kind: "service", credits: 4 }]);
 		expect(
-			sqlite
-				.prepare(
+			(
+				await engine.query(
 					"SELECT customer_metering_ready AS ready FROM billing_provider_usage",
 				)
-				.get(),
-		).toEqual({ ready: 1 });
+			).rows[0],
+		).toEqual({ ready: true });
 		expect(
 			(await getCreditPoolSnapshot(db, { organizationId: "org-1", now: NOW }))
 				?.breakdown,
@@ -192,7 +149,7 @@ describe("managed service credits", () => {
 	});
 
 	it("releases credits on provider failure and refuses to reuse its receipt for another reservation", async () => {
-		const { db, sqlite } = setup();
+		const { db, engine } = await setup();
 		await reserve(db);
 		const failed = {
 			providerUsageId: "dataforseo:task-failed",
@@ -207,12 +164,12 @@ describe("managed service credits", () => {
 			}),
 		).toMatchObject({ status: "released", rejectionCode: "provider_failed" });
 		expect(
-			sqlite
-				.prepare(
+			(
+				await engine.query(
 					"SELECT customer_metering_ready AS ready FROM billing_provider_usage",
 				)
-				.get(),
-		).toEqual({ ready: 0 });
+			).rows[0],
+		).toEqual({ ready: false });
 
 		await reserve(db, { id: "reservation-2", idempotencyKey: "seo-2" });
 		await expect(
@@ -223,21 +180,23 @@ describe("managed service credits", () => {
 			}),
 		).rejects.toThrow("Failed to settle managed service credits");
 		expect(
-			sqlite
-				.prepare(
+			(
+				await engine.query(
 					"SELECT status FROM billing_service_credit_reservations WHERE id = 'reservation-2'",
 				)
-				.get(),
+			).rows[0],
 		).toEqual({ status: "reserved" });
 		expect(
-			sqlite
-				.prepare("SELECT COUNT(*) AS count FROM billing_credit_consumptions")
-				.get(),
+			(
+				await engine.query(
+					"SELECT COUNT(*)::int AS count FROM billing_credit_consumptions",
+				)
+			).rows[0],
 		).toEqual({ count: 0 });
 	});
 
 	it("fails closed on the service monthly credit limit before provider spend", async () => {
-		const { db } = setup();
+		const { db } = await setup();
 		await setBillingServiceCreditControls(db, {
 			organizationId: "org-1",
 			serviceKey: "seo",

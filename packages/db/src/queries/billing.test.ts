@@ -1,47 +1,21 @@
+import { billingPlanVersions } from "../schema-pg/core";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import {
+	afterEach,
+	describe,
+	expect,
+	it,
+	onTestFinished,
+} from "vite-plus/test";
 import { renderLogsDbSchema } from "../../scripts/logs-db-schema";
-import { configureLogStore, createDbClient } from "../client";
-import { kernelRuntimeRuns } from "../schema/kernel-runtime-runs";
-import { skillRuns } from "../schema/cognitive";
-import {
-	externalAgentAttributions,
-	externalAgentPrincipals,
-} from "../schema/external-agent-identity";
-import { tediCallCosts } from "../schema/tedi-usage";
-import { tedis } from "../schema/tedis";
-import { organizations } from "../schema/organizations";
-import { auditEvents } from "../schema/audit-events";
-import { providerModelRateVersions } from "../schema/provider-model-rates";
-import {
-	billingAccounts,
-	billingPlanVersions,
-	billingProviderReconciliations,
-	stripeWebhookEvents,
-} from "../schema/billing";
-import {
-	billingCreditCaps,
-	billingCreditConsumptions,
-	billingCreditMeterOutbox,
-	billingCreditNotices,
-	billingMemberCreditNotices,
-	billingMemberCreditTopUps,
-	billingCreditTopUps,
-	billingTopUpPackVersions,
-	billingCreditUsageTotals,
-	billingUsageResetGrants,
-} from "../schema/billing-credits";
-import { billingServiceCreditReservations } from "../schema/billing-service-credits";
-import {
-	billingProviderUsage,
-	billingUsageCharges,
-	billingUsagePeriods,
-	billingUsageQuarantines,
-	billingUsageReservations,
-} from "../schema/billing-usage";
+import { configureLogStore } from "../client";
+import { postgresClientView } from "../core-store/client";
 import type { NewProviderExecutionAttemptRow } from "../schema/provider-executions";
 import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
+import {
+	createMigratedPostgres,
+	type PostgresTestEngine,
+} from "../test/test-postgres";
 import { admitCodeRun } from "./billing/code-run-admission";
 import {
 	listCreditNotices,
@@ -111,11 +85,11 @@ import {
 const PERIOD_START = "2026-07-01T00:00:00.000Z";
 const PERIOD_END = "2026-08-01T00:00:00.000Z";
 /** 1 EUR = 1 USD keeps the arithmetic readable: 1 credit = 5,000 USD micros of provider cost. */
-const PARITY_FX = JSON.stringify({
+const PARITY_FX = {
 	microUsdPerEur: 1_000_000,
 	source: "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
 	asOf: "2026-07-01",
-});
+};
 const ORG_PERIOD = {
 	organizationId: "org-1",
 	periodStart: PERIOD_START,
@@ -135,122 +109,101 @@ function openDatabase() {
 	return database;
 }
 
-function setup(onPrepare?: (query: string) => void) {
-	const sqlite = openDatabase();
-	sqlite.exec("PRAGMA foreign_keys = ON");
-	const schema = schemaDdl(
-		organizations,
-		providerModelRateVersions,
-		billingPlanVersions,
-		billingAccounts,
-		billingUsageReservations,
-		billingUsagePeriods,
-		billingUsageCharges,
-		billingUsageQuarantines,
-		billingProviderUsage,
-		billingServiceCreditReservations,
-		billingTopUpPackVersions,
-		billingCreditTopUps,
-		billingCreditConsumptions,
-		billingCreditUsageTotals,
-		billingCreditCaps,
-		billingCreditNotices,
-		billingMemberCreditNotices,
-		billingMemberCreditTopUps,
-		billingUsageResetGrants,
-		billingCreditMeterOutbox,
-		stripeWebhookEvents,
-		billingProviderReconciliations,
-		kernelRuntimeRuns,
-		tediCallCosts,
-		externalAgentPrincipals,
-	);
-	const partialSchema = schemaDdl(
-		{ foreignKeys: false },
-		tedis,
-		auditEvents,
-		skillRuns,
-		externalAgentAttributions,
-	);
-	sqlite.exec(schema + partialSchema);
-	sqlite.exec(`
+async function setup(observe?: (query: string, params: unknown[]) => void) {
+	const { db, pg, engine, close } = await createMigratedPostgres(observe);
+	onTestFinished(close);
+	await pg.insert(billingPlanVersions).values({
+		id: "growth-v1",
+		planKey: "growth",
+		version: 1,
+		status: "active",
+		name: "Growth",
+		currency: "eur",
+		monthlyPriceMicros: 200_000_000,
+		annualPriceMicros: 2_000_000_000,
+		maxTedis: 1,
+		maxCronJobsPerTedi: 10,
+		maxIterationsPerTask: 16,
+		allowOverage: true,
+		includedMonthlyCredits: 100,
+		creditFx: PARITY_FX,
+		effectiveAt: "2026-01-01T00:00:00.000Z",
+		createdAt: NOW,
+	});
+	await engine.exec(`
 		INSERT INTO organizations (id, name, slug, features)
 			VALUES ('org-1', 'Org 1', 'org-1', '{"os":false}');
 		INSERT INTO tedis (id, organization_id, name, slug)
 			VALUES ('tedi-1', 'org-1', 'tedi-1', 'tedi-1');
-		INSERT INTO billing_plan_versions (
-			id, plan_key, version, status, name, currency, monthly_price_micros,
-			annual_price_micros, max_tedis, max_cron_jobs_per_tedi,
-			max_iterations_per_task, allow_overage, included_monthly_credits,
-			credit_fx, metadata, effective_at, created_at
-		) VALUES ('growth-v1','growth',1,'active','Growth','eur',
-			200000000,2000000000,1,10,16,1,100,'${PARITY_FX}','{}','2026-01-01T00:00:00.000Z','${NOW}');
 		INSERT INTO billing_accounts (
 			organization_id, plan_version_id, status, billing_mode,
 			stripe_environment, stripe_customer_id, overage_enabled,
 			period_start, period_end, created_at, updated_at
-		) VALUES ('org-1','growth-v1','active','stripe','live','cus_1',0,
+		) VALUES ('org-1','growth-v1','active','stripe','live','cus_1',false,
 			'${PERIOD_START}','${PERIOD_END}','${NOW}','${NOW}');
 	`);
 	// Each input or output token in the standard fixture costs 1 USD micro.
-	publishRate(
-		sqlite,
+	await publishRate(
+		engine,
 		"azure-openai",
 		"gpt-5.6-terra",
 		DEPLOYMENT_SCOPE,
 		1_000_000,
 	);
 	return {
-		db: createDbClient(createD1Facade(sqlite, { onPrepare })),
-		sqlite,
+		db,
+		engine,
 		now: NOW,
 	};
 }
 
-function publishRate(
-	sqlite: DatabaseSync,
+async function publishRate(
+	engine: PostgresTestEngine,
 	provider: string,
 	model: string,
 	scope: string,
 	microsPerMillion: number,
 	effectiveFrom = "2026-01-01T00:00:00.000Z",
 ) {
-	sqlite
-		.prepare(`INSERT INTO provider_model_rate_versions (
+	await engine.query(
+		`INSERT INTO provider_model_rate_versions (
 		id, provider, model_id, deployment_scope, effective_from,
 		input_microusd_per_million, output_microusd_per_million,
 		cache_read_microusd_per_million, cache_write_microusd_per_million,
 		currency, evidence_uri, evidence_digest, verified_at, published_at, published_by, change_reason
-	) VALUES (:id, :provider, :model, :scope, :effectiveFrom, :rate, :rate, :rate, :rate,
+	) VALUES ($1, $2, $3, $4, $5, $6, $6, $6, $6,
 		'USD', 'https://example.test/rates', 'digest', '2026-01-01T00:00:00.000Z',
-		'2026-01-01T00:00:00.000Z', 'test', 'fixture')`)
-		.run({
-			id: `${provider}:${model}`,
+		'2026-01-01T00:00:00.000Z', 'test', 'fixture')`,
+		[
+			`${provider}:${model}`,
 			provider,
 			model,
 			scope,
 			effectiveFrom,
-			rate: microsPerMillion,
-		});
+			microsPerMillion,
+		],
+	);
 }
 
-type BillingDb = ReturnType<typeof setup>["db"];
+type BillingDb = Awaited<ReturnType<typeof setup>>["db"];
 type ReservationInput = Parameters<typeof reserveBillingUsage>[1];
 
-function insertReservation(
-	sqlite: DatabaseSync,
+async function insertReservation(
+	engine: PostgresTestEngine,
 	id: string,
 	credits = 0,
 	status = "reserved",
 ) {
-	const insert = sqlite.prepare(`INSERT INTO billing_usage_reservations (
+	await engine.query(
+		`INSERT INTO billing_usage_reservations (
 		id, organization_id, plan_version_id, status, source, provider, model,
 		estimated_input_tokens, estimated_output_tokens, estimated_charge_micros,
 		credits, period_start, period_end, idempotency_key, expires_at, created_at, updated_at
-	) VALUES (?, 'org-1', 'growth-v1', ?, 'operator', 'azure-openai', 'gpt-5.6-terra',
-		0, 0, 0, ?, '${PERIOD_START}', '${PERIOD_END}', 'test:' || ?,
-		'2026-07-27T12:10:00.000Z', '${NOW}', '${NOW}')`);
-	insert.run(id, status, credits, id);
+	) VALUES ($1, 'org-1', 'growth-v1', $2, 'operator', 'azure-openai', 'gpt-5.6-terra',
+		0, 0, 0, $3, '${PERIOD_START}', '${PERIOD_END}', 'test:' || $1,
+		'2026-07-27T12:10:00.000Z', '${NOW}', '${NOW}')`,
+		[id, status, credits],
+	);
 }
 
 function reserve(
@@ -306,23 +259,26 @@ function creditPool(db: BillingDb, now: string) {
 }
 
 /** Records a settled AI call of `cost` USD micros against a fresh hold. */
-function spend(
+async function spend(
 	db: BillingDb,
-	sqlite: DatabaseSync,
+	engine: PostgresTestEngine,
 	id: string,
 	cost: number,
 	at = NOW,
 ) {
-	insertReservation(sqlite, id);
+	await insertReservation(engine, id);
 	return settle(db, id, cost, at);
 }
 
-function addSecondOrganization(sqlite: DatabaseSync, withAccount = false) {
-	sqlite.exec(
+async function addSecondOrganization(
+	engine: PostgresTestEngine,
+	withAccount = false,
+) {
+	await engine.exec(
 		"INSERT INTO organizations (id, name, slug) VALUES ('org-2','Org 2','org-2')",
 	);
 	if (withAccount)
-		sqlite.exec(`INSERT INTO billing_accounts (organization_id, plan_version_id, status, period_start, period_end, created_at, updated_at)
+		await engine.exec(`INSERT INTO billing_accounts (organization_id, plan_version_id, status, period_start, period_end, created_at, updated_at)
 			VALUES ('org-2','growth-v1','active','${PERIOD_START}','${PERIOD_END}','${NOW}','${NOW}')`);
 }
 
@@ -353,9 +309,9 @@ async function fundTopUpsAndPayg(
 }
 
 it("groups daily credits within the selected tenant and window", async () => {
-	const { db, sqlite } = setup();
-	addSecondOrganization(sqlite);
-	sqlite.exec(`
+	const { db, engine } = await setup();
+	await addSecondOrganization(engine);
+	await engine.exec(`
 		WITH usage(id, org, kind, credits, at) AS (VALUES
 			('1','org-1','ai',2,'2026-07-27T00:00:00.000Z'),
 			('2','org-1','ai',3,'2026-07-27T23:59:59.999Z'),
@@ -383,7 +339,7 @@ it("groups daily credits within the selected tenant and window", async () => {
 
 describe("organization credit pool", () => {
 	it("draws wallet credits at the flush, not at the receipt", async () => {
-		const { db, now } = setup();
+		const { db, now } = await setup();
 		await recordWalletUsageCharge(db, {
 			...usageCharge("charge-1", now, 15_000),
 			...ORG_PERIOD,
@@ -414,7 +370,7 @@ describe("organization credit pool", () => {
 	});
 
 	it("enforces holds and charges the rounded settlement only once", async () => {
-		const { db, now } = setup();
+		const { db, now } = await setup();
 		expect(await reserve(db, "r1")).toMatchObject({
 			allowed: true,
 			reservation: { credits: 2 },
@@ -437,22 +393,21 @@ describe("organization credit pool", () => {
 	});
 
 	it("spends included credits first, then the soonest-expiring top-up, then pay-as-you-go", async () => {
-		const { db, sqlite, now } = setup();
+		const { db, engine, now } = await setup();
 		await fundTopUpsAndPayg(db, [
 			["late", 30, "2027-07-01T00:00:00.000Z"],
 			["early", 20, "2027-01-01T00:00:00.000Z"],
 		]);
 		expect((await creditPool(db, now))?.availableCredits).toBe(100 + 50 + 100);
-		await spend(db, sqlite, "first", 700_000);
-		const topUps = sqlite.prepare(
-			"SELECT id, consumed_credits AS used FROM billing_credit_top_ups ORDER BY id",
-		);
-		expect(topUps.all()).toEqual([
+		await spend(db, engine, "first", 700_000);
+		const topUps =
+			"SELECT id, consumed_credits::int AS used FROM billing_credit_top_ups ORDER BY id";
+		expect((await engine.query(topUps)).rows).toEqual([
 			{ id: "early", used: 20 },
 			{ id: "late", used: 20 },
 		]);
 
-		await spend(db, sqlite, "second", 100_000);
+		await spend(db, engine, "second", 100_000);
 		expect(await creditPool(db, now)).toMatchObject({
 			includedUsedCredits: 100,
 			topUpUsedCredits: 50,
@@ -460,16 +415,14 @@ describe("organization credit pool", () => {
 			payAsYouGo: { spentMicros: 100_000, usedCredits: 10 },
 			availableCredits: 90,
 		});
-		const metered = sqlite.prepare(
-			"SELECT quantity FROM billing_credit_meter_outbox",
-		);
-		expect(metered.all()).toEqual([{ quantity: 10 }]);
+		const metered = "SELECT quantity::int FROM billing_credit_meter_outbox";
+		expect((await engine.query(metered)).rows).toEqual([{ quantity: 10 }]);
 	});
 
 	it("resets an organization's included usage without refunding purchased credits", async () => {
-		const { db, sqlite, now } = setup();
+		const { db, engine, now } = await setup();
 		await fundTopUpsAndPayg(db, [["pack", 50, "2027-07-01T00:00:00.000Z"]]);
-		await spend(db, sqlite, "first", 800_000);
+		await spend(db, engine, "first", 800_000);
 		await admitCodeRun(db, {
 			organizationId: "org-1",
 			executionId: "tedi-run",
@@ -513,17 +466,16 @@ describe("organization credit pool", () => {
 			availableCredits: before!.availableCredits + 100,
 		});
 		expect(
-			sqlite
-				.prepare(
+			(
+				await engine.query(
 					"SELECT subject_kind FROM billing_credit_usage_totals ORDER BY subject_kind",
 				)
-				.all(),
+			).rows,
 		).toEqual([{ subject_kind: "organization" }]);
 		expect(await listCreditNotices(db, ORG_PERIOD)).toEqual([]);
-		const audit = sqlite.prepare(
-			"SELECT action, resource_id, actor_id FROM audit_events WHERE action = 'billing.credit_usage_reset'",
-		);
-		expect(audit.all()).toEqual([
+		const audit =
+			"SELECT action, resource_id, actor_id FROM audit_events WHERE action = 'billing.credit_usage_reset'";
+		expect((await engine.query(audit)).rows).toEqual([
 			{
 				action: "billing.credit_usage_reset",
 				resource_id: "org-1",
@@ -533,8 +485,8 @@ describe("organization credit pool", () => {
 	});
 
 	it("uses the oldest unexpired usage reset grant in the reset batch", async () => {
-		const { db, sqlite, now } = setup();
-		await spend(db, sqlite, "first", 800_000);
+		const { db, engine, now } = await setup();
+		await spend(db, engine, "first", 800_000);
 		const grant = (id: string, grantedAt: string, expiresAt: string) =>
 			insertUsageResetGrant(db, {
 				id,
@@ -588,14 +540,14 @@ describe("organization credit pool", () => {
 	});
 
 	it("records each organization credit notice at the first threshold crossing", async () => {
-		const { db, sqlite, now } = setup();
+		const { db, engine, now } = await setup();
 		const nextDay = "2026-07-28T00:00:00.000Z";
 		for (const [id, cost, at] of [
 			["at-80", 400_000, now],
 			["at-100", 100_000, now],
 			["over", 5_000, nextDay],
 		] as const) {
-			await spend(db, sqlite, id, cost, at);
+			await spend(db, engine, id, cost, at);
 		}
 		expect(await listCreditNotices(db, ORG_PERIOD)).toEqual([
 			{ threshold: 80, reachedAt: now },
@@ -604,7 +556,7 @@ describe("organization credit pool", () => {
 	});
 
 	it("audits a tedi cap reset without refunding organization credits", async () => {
-		const { db, sqlite, now } = setup();
+		const { db, engine, now } = await setup();
 		await setCreditCaps(db, {
 			organizationId: "org-1",
 			caps: [
@@ -647,10 +599,8 @@ describe("organization credit pool", () => {
 			remainingIncludedCredits: 98,
 		});
 		expect((await run("after-reset")).allowed).toBe(true);
-		const audit = sqlite.prepare(
-			"SELECT action, resource_id, actor_id FROM audit_events",
-		);
-		expect(audit.all()).toEqual([
+		const audit = "SELECT action, resource_id, actor_id FROM audit_events";
+		expect((await engine.query(audit)).rows).toEqual([
 			{
 				action: "billing.credit_usage_reset",
 				resource_id: "tedi-1",
@@ -660,7 +610,7 @@ describe("organization credit pool", () => {
 	});
 
 	it("enforces tedi and member AI holds", async () => {
-		const { db, now } = setup();
+		const { db, now } = await setup();
 		await setCreditCaps(db, {
 			organizationId: "org-1",
 			caps: [
@@ -697,7 +647,7 @@ describe("organization credit pool", () => {
 	});
 
 	it("lets an operator override included credits with an audited entitlement bump", async () => {
-		const { db, sqlite, now } = setup();
+		const { db, engine, now } = await setup();
 		await setAccountCredits(db, {
 			organizationId: "org-1",
 			includedCreditsOverride: 1_000_000,
@@ -709,16 +659,14 @@ describe("organization credit pool", () => {
 			(await getBillingEntitlement(db, "org-1"))?.account.entitlementVersion,
 		).toBe(2);
 		expect((await creditPool(db, now))?.includedCredits).toBe(1_000_000);
-		const audit = sqlite.prepare(
-			"SELECT action, resource_id FROM audit_events",
-		);
-		expect(audit.all()).toEqual([
+		const audit = "SELECT action, resource_id FROM audit_events";
+		expect((await engine.query(audit)).rows).toEqual([
 			{ action: "billing.included_credits_set", resource_id: "org-1" },
 		]);
 	});
 
 	it("records who turned pay-as-you-go on or off", async () => {
-		const { db, sqlite, now } = setup();
+		const { db, engine, now } = await setup();
 		const toggle = { organizationId: "org-1", now };
 		await setPayAsYouGo(db, {
 			...toggle,
@@ -732,18 +680,25 @@ describe("organization credit pool", () => {
 			monthlyCapMicros: null,
 			actor: { id: "admin-2", type: "user" },
 		});
-		const audit = sqlite.prepare(
-			"SELECT actor_id, action, json_extract(metadata, '$.enabled') AS enabled FROM audit_events ORDER BY actor_id",
-		);
-		expect(audit.all()).toEqual([
-			{ actor_id: "admin-1", action: "billing.pay_as_you_go_set", enabled: 1 },
-			{ actor_id: "admin-2", action: "billing.pay_as_you_go_set", enabled: 0 },
+		const audit =
+			"SELECT actor_id, action, (metadata->>'enabled')::boolean AS enabled FROM audit_events ORDER BY actor_id";
+		expect((await engine.query(audit)).rows).toEqual([
+			{
+				actor_id: "admin-1",
+				action: "billing.pay_as_you_go_set",
+				enabled: true,
+			},
+			{
+				actor_id: "admin-2",
+				action: "billing.pay_as_you_go_set",
+				enabled: false,
+			},
 		]);
 	});
 
 	it("sells only the newest active version of a top-up pack", async () => {
-		const { db, sqlite, now } = setup();
-		sqlite.exec(`INSERT INTO billing_top_up_pack_versions (
+		const { db, engine, now } = await setup();
+		await engine.exec(`INSERT INTO billing_top_up_pack_versions (
 			id, pack_key, version, status, name, currency, price_micros, credits,
 			valid_months, stripe_environment, stripe_lookup_key, effective_at, created_at
 		) SELECT 'pack-' || v, 'credits-1000', v, 'active', 'Pack', 'eur', 1, 1000,
@@ -754,7 +709,7 @@ describe("organization credit pool", () => {
 	});
 
 	it("reopens the default member cap with one audited credit grant", async () => {
-		const { db, sqlite, now } = setup();
+		const { db, engine, now } = await setup();
 		const organization = { organizationId: "org-1", now };
 		const memberPeriod = { ...ORG_PERIOD, userId: "member-1" };
 		await setCreditCaps(db, {
@@ -770,17 +725,19 @@ describe("organization credit pool", () => {
 				userId: "member-1",
 				credits,
 			});
-		const notices = sqlite.prepare(
-			"SELECT threshold FROM billing_member_credit_notices WHERE user_id = 'member-1' ORDER BY threshold",
-		);
+		const notices =
+			"SELECT threshold::int FROM billing_member_credit_notices WHERE user_id = 'member-1' ORDER BY threshold";
 		expect((await run("run-1", 8)).allowed).toBe(true);
 		expect(await run("run-1", 8)).toMatchObject({
 			allowed: true,
 			replayed: true,
 		});
-		expect(notices.all()).toEqual([{ threshold: 80 }]);
+		expect((await engine.query(notices)).rows).toEqual([{ threshold: 80 }]);
 		expect((await run("run-2", 2)).allowed).toBe(true);
-		expect(notices.all()).toEqual([{ threshold: 80 }, { threshold: 100 }]);
+		expect((await engine.query(notices)).rows).toEqual([
+			{ threshold: 80 },
+			{ threshold: 100 },
+		]);
 		const refused = {
 			allowed: false,
 			code: "member_monthly_credit_cap_reached",
@@ -802,10 +759,9 @@ describe("organization credit pool", () => {
 		expect(await listMemberCreditTopUps(db, memberPeriod)).toMatchObject([
 			{ id: "grant-1", credits: 5, grantedBy: "admin-1" },
 		]);
-		const audit = sqlite.prepare(
-			"SELECT actor_id, resource_id FROM audit_events WHERE action='billing.member_credit_top_up'",
-		);
-		expect(audit.all()).toEqual([
+		const audit =
+			"SELECT actor_id, resource_id FROM audit_events WHERE action='billing.member_credit_top_up'";
+		expect((await engine.query(audit)).rows).toEqual([
 			{ actor_id: "admin-1", resource_id: "grant-1" },
 		]);
 	});
@@ -831,11 +787,11 @@ describe("organization credit pool", () => {
 		}
 
 		it("uses an unpriced hold until the Workers AI rate takes effect", async () => {
-			const { db, sqlite, now } = setup();
+			const { db, engine, now } = await setup();
 			const model = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 			const effectiveFrom = "2026-07-28T00:00:00.000Z";
-			publishRate(
-				sqlite,
+			await publishRate(
+				engine,
 				"workers-ai",
 				model,
 				WORKERS_AI_SCOPE,
@@ -864,11 +820,17 @@ describe("organization credit pool", () => {
 		// Auto Router admission happens before it picks a model, so the hold
 		// covers the dearest model the admitted routing allows.
 		it("prices the Auto Router at its most expensive allowed model", async () => {
-			const { db, sqlite, now } = setup();
+			const { db, engine, now } = await setup();
 			const kimi = "@cf/moonshotai/kimi-k2.7-code";
 			const llama = "@cf/meta/llama-3.1-8b-instruct-fast";
-			publishRate(sqlite, "workers-ai", kimi, WORKERS_AI_SCOPE, 4_000_000);
-			publishRate(sqlite, "workers-ai", llama, WORKERS_AI_SCOPE, 500_000);
+			await publishRate(
+				engine,
+				"workers-ai",
+				kimi,
+				WORKERS_AI_SCOPE,
+				4_000_000,
+			);
+			await publishRate(engine, "workers-ai", llama, WORKERS_AI_SCOPE, 500_000);
 			const estimate = (allowedModels?: string[]) =>
 				estimateAiCredits(db, {
 					creditFx: PARITY_FX,
@@ -891,7 +853,7 @@ describe("organization credit pool", () => {
 
 describe("billing admission and settlement", () => {
 	it("scopes Stripe customers by environment and refuses rebinding", async () => {
-		const { db, now } = setup();
+		const { db, now } = await setup();
 		const byCustomer = (environment: "live" | "test") =>
 			getBillingEntitlementByStripeCustomerId(db, "cus_1", environment);
 		expect((await byCustomer("live"))?.account.organizationId).toBe("org-1");
@@ -908,8 +870,8 @@ describe("billing admission and settlement", () => {
 	});
 
 	it("records provider-authoritative variance without relabeling estimated rows", async () => {
-		const { db, sqlite, now } = setup();
-		insertReservation(sqlite, "reservation-reconcile");
+		const { db, engine, now } = await setup();
+		await insertReservation(engine, "reservation-reconcile");
 		await settleBillingUsage(db, {
 			...usageCharge("charge-reconcile", now, 2_000),
 			reservationId: "reservation-reconcile",
@@ -934,14 +896,17 @@ describe("billing admission and settlement", () => {
 			usageRowCount: 1,
 			metadata: { ledgerCredits: 1 },
 		});
-		const charge = sqlite.prepare(`SELECT provider_cost_quality AS quality,
-			provider_reconciled_at AS reconciledAt FROM billing_usage_charges`);
-		expect(charge.get()).toEqual({ quality: "estimated", reconciledAt: now });
+		const charge = `SELECT provider_cost_quality AS quality,
+			provider_reconciled_at AS "reconciledAt" FROM billing_usage_charges`;
+		expect((await engine.query(charge)).rows[0]).toEqual({
+			quality: "estimated",
+			reconciledAt: now,
+		});
 	});
 
 	it("rejects invalid token partitions before financial writes", async () => {
-		const { db, sqlite, now } = setup();
-		insertReservation(sqlite, "hold");
+		const { db, engine, now } = await setup();
+		await insertReservation(engine, "hold");
 		const charge = { ...usageCharge("charge", now, 0), reservationId: "hold" };
 		for (const [inputTokens, outputTokens] of [
 			[-10, 20],
@@ -953,7 +918,8 @@ describe("billing admission and settlement", () => {
 			).rejects.toThrow("Settled usage requires non-negative safe integers");
 		}
 		expect(
-			sqlite.prepare("SELECT status FROM billing_usage_reservations").get(),
+			(await engine.query("SELECT status FROM billing_usage_reservations"))
+				.rows[0],
 		).toEqual({ status: "reserved" });
 		for (const table of [
 			"billing_usage_periods",
@@ -962,15 +928,15 @@ describe("billing admission and settlement", () => {
 			"billing_credit_meter_outbox",
 		]) {
 			expect(
-				sqlite.prepare(`SELECT 1 FROM ${table} LIMIT 1`).get(),
+				(await engine.query(`SELECT 1 FROM ${table} LIMIT 1`)).rows[0],
 			).toBeUndefined();
 		}
 	});
 
 	it("refuses settlement without an admission reservation or with another organization's hold", async () => {
-		const { db, sqlite, now } = setup();
-		addSecondOrganization(sqlite, true);
-		insertReservation(sqlite, "org-1-hold", 2);
+		const { db, engine, now } = await setup();
+		await addSecondOrganization(engine, true);
+		await insertReservation(engine, "org-1-hold", 2);
 		const charge = usageCharge("charge", now, 10_000);
 
 		await expect(settleBillingUsage(db, charge)).rejects.toThrow(
@@ -983,8 +949,8 @@ describe("billing admission and settlement", () => {
 				reservationId: "org-1-hold",
 			}),
 		).rejects.toThrow("Billing reservation not found");
-		const charges = sqlite.prepare("SELECT id FROM billing_usage_charges");
-		expect(charges.all()).toEqual([]);
+		const charges = "SELECT id FROM billing_usage_charges";
+		expect((await engine.query(charges)).rows).toEqual([]);
 		expect(await creditPool(db, now)).toMatchObject({
 			usedCredits: 0,
 			heldCredits: 2,
@@ -992,7 +958,7 @@ describe("billing admission and settlement", () => {
 	});
 
 	it("deduplicates Stripe receipts and fences stale, expired, and rolled-back billing writes", async () => {
-		const { db, now, sqlite } = setup();
+		const { db, now, engine } = await setup();
 		const account = (await getBillingEntitlement(db, "org-1"))!.account;
 		const leaseExpiresAt = "2099-01-01T00:00:00.000Z";
 		const oldEvent = {
@@ -1047,10 +1013,9 @@ describe("billing admission and settlement", () => {
 		);
 		const sameSub = { ...oldEvent, entityKey: "sub:sub_1" };
 		expect(await hasNewerProcessedStripeWebhookEvent(db, sameSub)).toBe(true);
-		const features = sqlite.prepare(
-			"SELECT features, updated_at FROM organizations WHERE id='org-1'",
-		);
-		const afterCancellation = features.get();
+		const features =
+			"SELECT features, updated_at FROM organizations WHERE id='org-1'";
+		const afterCancellation = (await engine.query(features)).rows[0];
 		expect(afterCancellation?.updated_at).toBe(now);
 		const activation = {
 			...projection,
@@ -1076,16 +1041,20 @@ describe("billing admission and settlement", () => {
 			...expiredEvent,
 			leaseExpiresAt,
 		});
-		sqlite.exec(`CREATE TRIGGER reject_billing_projection BEFORE UPDATE ON billing_accounts
-			BEGIN SELECT RAISE(ABORT, 'billing projection failed'); END`);
+		await engine.exec(`CREATE FUNCTION reject_billing_projection() RETURNS trigger LANGUAGE plpgsql AS $$
+			BEGIN RAISE EXCEPTION 'billing projection failed'; END;
+			$$;
+			CREATE TRIGGER reject_billing_projection BEFORE UPDATE ON billing_accounts
+			FOR EACH ROW EXECUTE FUNCTION reject_billing_projection()`);
 		await expect(
 			applyStripeBillingWebhook(db, retry.event, update),
 		).rejects.toThrow("billing projection failed");
 
-		const receipt = sqlite.prepare(
-			"SELECT status, outcome FROM stripe_webhook_events WHERE event_id = ?",
-		);
-		expect(receipt.get(retry.event.eventId)).toEqual({
+		const receipt =
+			"SELECT status, outcome FROM stripe_webhook_events WHERE event_id = $1";
+		expect(
+			(await engine.query(receipt, [retry.event.eventId])).rows[0],
+		).toEqual({
 			status: "processing",
 			outcome: null,
 		});
@@ -1097,7 +1066,7 @@ describe("billing admission and settlement", () => {
 			entitlementVersion: 2,
 			stripeWebhookEventCreatedAt: 200,
 		});
-		expect(features.get()).toEqual(afterCancellation);
+		expect((await engine.query(features)).rows[0]).toEqual(afterCancellation);
 	});
 });
 
@@ -1107,8 +1076,8 @@ it.each([
 ] as const)(
 	"isolates environments and handles a %s event",
 	async (status, attempts, retryCount) => {
-		const { db, sqlite, now } = setup();
-		sqlite.exec(`
+		const { db, engine, now } = await setup();
+		await engine.exec(`
 			INSERT INTO billing_credit_consumptions (
 				id, organization_id, kind, source_ref, period_start, period_end,
 				credits, included_credits, top_up_credits, payg_credits, payg_charge_micros, created_at
@@ -1137,17 +1106,19 @@ it.each([
 			nextAttemptAt: now,
 			now,
 		});
-		const row = sqlite.prepare(
-			"SELECT status, attempt_count FROM billing_credit_meter_outbox",
-		);
-		expect(row.get()).toEqual({ status, attempt_count: attempts + 1 });
+		const row =
+			"SELECT status, attempt_count::int FROM billing_credit_meter_outbox";
+		expect((await engine.query(row)).rows[0]).toEqual({
+			status,
+			attempt_count: attempts + 1,
+		});
 		expect(await claimStripeMeterOutbox(db, claim)).toHaveLength(retryCount);
 	},
 );
 
 it("activates a trial for the same period and fences stale activation", async () => {
-	const { db, sqlite, now } = setup();
-	sqlite.exec(
+	const { db, engine, now } = await setup();
+	await engine.exec(
 		"UPDATE billing_accounts SET status='trial', billing_mode='trial', stripe_customer_id=NULL",
 	);
 	const input = {
@@ -1167,7 +1138,7 @@ it("activates a trial for the same period and fences stale activation", async ()
 		periodStart: PERIOD_START,
 		periodEnd: PERIOD_END,
 	});
-	sqlite.exec("UPDATE billing_accounts SET status='suspended'");
+	await engine.exec("UPDATE billing_accounts SET status='suspended'");
 	await activateProviderCustomerBilling(db, input);
 	expect(await account()).toMatchObject({
 		status: "suspended",
@@ -1175,7 +1146,18 @@ it("activates a trial for the same period and fences stale activation", async ()
 	});
 });
 
-function queryPlan(sqlite: DatabaseSync, query: string) {
+async function postgresQueryPlan(
+	engine: PostgresTestEngine,
+	query: { sql: string; params: unknown[] },
+) {
+	const { rows } = await engine.query<{ "QUERY PLAN": string }>(
+		`EXPLAIN ${query.sql}`,
+		query.params,
+	);
+	return rows.map((row) => row["QUERY PLAN"]).join("\n");
+}
+
+function sqliteQueryPlan(sqlite: DatabaseSync, query: string) {
 	return sqlite
 		.prepare(`EXPLAIN QUERY PLAN ${query}`)
 		.all(...Array((query.match(/\?/g) ?? []).length).fill(null))
@@ -1189,10 +1171,9 @@ describe("billing reservation query budgets", () => {
 		"2026-08-01T00:00:00.123Z",
 		"2026-08-01T02:00:00.123+02:00",
 	])("preserves expiry and period totals at %s", async (at) => {
-		const { db, sqlite } = setup();
+		const { db, engine } = await setup();
 		const second = Math.floor(Date.parse(at) / 1000) * 1000;
-		const update = sqlite.prepare(`UPDATE billing_usage_reservations
-			SET expires_at=?, period_start=?, period_end=? WHERE id=?`);
+
 		for (const [id, offset, start = PERIOD_START, end = PERIOD_END] of [
 			["expired", -1],
 			["same-second", 500],
@@ -1201,60 +1182,80 @@ describe("billing reservation query budgets", () => {
 			["prior-period", 1000, "2026-06-01T00:00:00.000Z"],
 			["next-period", 1000, PERIOD_START, "2026-09-01T00:00:00.000Z"],
 		] as const) {
-			insertReservation(
-				sqlite,
+			await insertReservation(
+				engine,
 				id,
 				25,
 				id === "settled" ? "settled" : "reserved",
 			);
-			update.run(new Date(second + offset).toISOString(), start, end, id);
+			await engine.query(
+				"UPDATE billing_usage_reservations SET expires_at=$1, period_start=$2, period_end=$3 WHERE id=$4",
+				[new Date(second + offset).toISOString(), start, end, id],
+			);
 		}
 		expect((await creditPool(db, at))?.heldCredits).toBe(25);
 	});
 
 	it("aggregates reservations once through the org/status/expiry index range", async () => {
-		let query = "";
-		const { db, sqlite, now } = setup((sql) => {
-			query = sql;
-		});
+		const queries: Array<{ sql: string; params: unknown[] }> = [];
+		const { db, engine, now } = await setup((sql, params) =>
+			queries.push({ sql, params }),
+		);
+		await engine.exec(`
+			INSERT INTO organizations (id, name, slug)
+				SELECT 'background-' || tenant, 'Background', 'background-' || tenant
+				FROM generate_series(1, 25) tenant;
+			INSERT INTO billing_usage_reservations
+				(id, organization_id, plan_version_id, status, source, provider, model,
+				period_start, period_end, idempotency_key, expires_at)
+				SELECT 'plan-row-' || tenant || '-' || n, 'background-' || tenant, 'growth-v1',
+					CASE WHEN n % 2 = 0 THEN 'settled' ELSE 'reserved' END,
+					'operator', 'azure-openai', 'gpt-5.6-terra',
+					'${PERIOD_START}', '${PERIOD_END}', 'plan-row-' || tenant || '-' || n,
+					CASE WHEN n % 5 = 0 THEN '2026-07-28T00:00:00.000Z' ELSE '2026-07-26T00:00:00.000Z' END
+				FROM generate_series(1, 25) tenant CROSS JOIN generate_series(1, 200) n;
+			ANALYZE billing_usage_reservations;
+		`);
+		await insertReservation(engine, "plan-live", 1);
 		await creditPool(db, now);
-		const plan = queryPlan(sqlite, query);
-		const searches = plan
-			.split("\n")
-			.filter((line) =>
-				line.includes("USING INDEX idx_billing_reservation_org_status"),
-			);
-		expect(searches.length).toBeGreaterThan(0);
-		for (const search of searches) {
-			expect(search).toContain(
-				"(organization_id=? AND status=? AND expires_at>?)",
-			);
-		}
-		expect(plan).not.toMatch(/SCAN (?:held_ai\b|billing_usage_reservations\b)/);
+		const query = queries.find(({ sql }) =>
+			sql.includes("billing_usage_reservations"),
+		)!;
+		await engine.exec("SET enable_seqscan = off");
+		const plan = await postgresQueryPlan(engine, query);
+		expect(plan).toMatch(/idx_billing_reservation_org_status/);
+		expect(plan).toMatch(/Index Cond: .*organization_id.*status.*expires_at/);
+		expect(plan).not.toMatch(
+			/Seq Scan on (?:held_ai|billing_usage_reservations)\b/,
+		);
 	});
 
 	it("expires at most 500 reservations per tick and converges without touching live or settled rows", async () => {
-		let query = "";
-		const { db, sqlite, now } = setup((sql) => {
-			query = sql;
-		});
-		for (let index = 0; index < 503; index++)
-			insertReservation(sqlite, `expired-${index}`);
-		sqlite.exec(`UPDATE billing_usage_reservations SET expires_at='${now}'`);
-		insertReservation(sqlite, "live");
-		insertReservation(sqlite, "settled", 0, "settled");
-		expect(await expireBillingReservations(db, now)).toBe(500);
-		const plan = queryPlan(sqlite, query);
-		expect(plan).toContain(
-			"SEARCH billing_usage_reservations USING INDEX idx_billing_reservation_status_expiry (status=? AND expires_at<?)",
+		const queries: Array<{ sql: string; params: unknown[] }> = [];
+		const { db, engine, now } = await setup((sql, params) =>
+			queries.push({ sql, params }),
 		);
-		expect(plan).not.toContain("SCAN billing_usage_reservations");
+		for (let index = 0; index < 503; index++)
+			await insertReservation(engine, `expired-${index}`);
+		await engine.exec(
+			`UPDATE billing_usage_reservations SET expires_at='${now}'`,
+		);
+		await insertReservation(engine, "live");
+		await insertReservation(engine, "settled", 0, "settled");
+		expect(await expireBillingReservations(db, now)).toBe(500);
+		const query = queries.find(({ sql }) =>
+			sql.includes("billing_usage_reservations"),
+		)!;
+		await engine.exec("SET enable_seqscan = off");
+		const plan = await postgresQueryPlan(engine, query);
+		expect(plan).toContain("idx_billing_reservation_status_expiry");
+		expect(plan).toMatch(/Index Cond: .*status.*expires_at/);
+		expect(plan).not.toContain("Seq Scan on billing_usage_reservations");
 		expect(await expireBillingReservations(db, now)).toBe(3);
 		expect(await expireBillingReservations(db, now)).toBe(0);
-		const remaining = sqlite.prepare(
-			"SELECT id, status FROM billing_usage_reservations WHERE status!='expired' ORDER BY id",
-		);
-		expect(remaining.all()).toEqual([
+		const remaining =
+			"SELECT id, status FROM billing_usage_reservations WHERE status!='expired' ORDER BY id";
+		expect((await engine.query(remaining)).rows).toEqual([
 			{ id: "live", status: "reserved" },
 			{ id: "settled", status: "settled" },
 		]);
@@ -1263,9 +1264,9 @@ describe("billing reservation query budgets", () => {
 
 describe("active billing agents", () => {
 	it("counts distinct agents with activity in the tenant and billing period", async () => {
-		const { db, sqlite } = setup();
-		addSecondOrganization(sqlite);
-		sqlite.exec(`
+		const { db, engine } = await setup();
+		await addSecondOrganization(engine);
+		await engine.exec(`
 			INSERT INTO tedis (id, organization_id, name, slug, display_name) VALUES
 				('tedi-2','org-1','research','research','Research'),
 				('tedi-3','org-1','idle','idle','Idle Tedi'),
@@ -1276,16 +1277,23 @@ describe("active billing agents", () => {
 			) VALUES ('ext-1','org-1','devin-local','Devin local','api_key','cred-1','user','u-1','{}','${PERIOD_START}','${PERIOD_START}'),
 				('ext-2','org-1','codex-idle','Codex idle','api_key','cred-2','user','u-1','{}','${PERIOD_START}','${PERIOD_START}');
 			INSERT INTO kernel_runtime_runs (
-				id, organization_id, conversation_id, delegated_tedi_id, metadata, created_at, updated_at
+				id, organization_id, conversation_id, delegated_tedi_id, target_tedi_id, metadata, created_at, updated_at
 			) VALUES
-				('run-t1','org-1','conv-1','tedi-1','{}','2026-07-10T09:00:00.000Z','2026-07-10T09:00:00.000Z'),
-				('run-t2','org-1','conv-2',NULL,'{"homeDelegation":{"workOrder":{"targetTediId":"tedi-2"}}}',
+				('run-t1','org-1','conv-1','tedi-1',NULL,'{}','2026-07-10T09:00:00.000Z','2026-07-10T09:00:00.000Z'),
+				('run-t2','org-1','conv-2',NULL,'tedi-2','{"homeDelegation":{"workOrder":{"targetTediId":"tedi-2"}}}',
 					'2026-07-20T09:00:00.000Z','2026-07-20T09:00:00.000Z'),
-				('run-idle','org-1','conv-3','tedi-3','{}','2026-06-15T09:00:00.000Z','2026-06-15T09:00:00.000Z'),
-				('run-org2','org-2','conv-9','tedi-9','{}','2026-07-10T09:00:00.000Z','2026-07-10T09:00:00.000Z');
+				('run-idle','org-1','conv-3','tedi-3',NULL,'{}','2026-06-15T09:00:00.000Z','2026-06-15T09:00:00.000Z'),
+				('run-org2','org-2','conv-9','tedi-9',NULL,'{}','2026-07-10T09:00:00.000Z','2026-07-10T09:00:00.000Z');
 			INSERT INTO tedi_call_costs (
 				id, tedi_id, org_id, gateway_log_id, gateway_id, snapshot_at, model, session_type, source
 			) VALUES ('cost-t1','tedi-1','org-1','log-1','gw','2026-07-11T10:00:00.000Z','gpt-5.6-terra','tedi','ai-gateway-log');
+			INSERT INTO skill_entries (id, organization_id, title, content)
+				VALUES ('skill-1','org-1','Research','Fixture');
+			INSERT INTO external_agent_sessions (
+				id, organization_id, principal_id, external_session_key, harness,
+				harness_version, model_provider, model_id, model_version, identity_source,
+				started_at, last_seen_at
+			) VALUES ('sess-1','org-1','ext-1','session:1','codex','1','example','fixture','1','declared','${PERIOD_START}','${PERIOD_START}');
 			INSERT INTO skill_runs (
 				id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment, status, started_at
 			) VALUES ('skill-t2','org-1','skill-1','tedi-2','wf-1','production','completed','2026-07-12 09:00:00');
@@ -1313,15 +1321,20 @@ describe("active billing agents", () => {
 		sealed.exec(renderLogsDbSchema("log_partition"));
 		sealed.exec(`INSERT INTO log_partition VALUES ('prior', 'sealed',
 			'2026-05-01', '2026-06-30', '2026-06-30')`);
-		configureLogStore(db, {
-			// No receipts table: a read of this out-of-period partition would fail.
-			LOGS_DB_2: createD1Facade(sealed),
-			LOGS_DB_1: createD1Facade(logs, {
-				onPrepare(query) {
-					plans.push(queryPlan(logs, query));
-				},
-			}),
-		});
+		configureLogStore(
+			db,
+			{
+				// No receipts table: a read of this out-of-period partition would fail.
+				LOGS_DB_2: createD1Facade(sealed),
+				LOGS_DB_1: createD1Facade(logs, {
+					onPrepare(query) {
+						plans.push(sqliteQueryPlan(logs, query));
+					},
+				}),
+			},
+			[],
+			postgresClientView(db),
+		);
 		const agents = await listActiveBillingAgents(db, ORG_PERIOD);
 		const ids = agents.map((agent) => agent.id);
 		expect(ids).toEqual(["ext-2", "ext-1", "tedi-2", "tedi-1"]);
@@ -1339,10 +1352,10 @@ describe("active billing agents", () => {
 	});
 
 	it("charges nothing for an unpriced plan and applies volume pricing above its threshold", async () => {
-		const { db, sqlite } = setup();
+		const { db, engine } = await setup();
 		const unpriced = await getPlanAgentPricing(db, "growth-v1");
 		expect(activeAgentsAmountMicros(3, unpriced)).toBe(0);
-		sqlite.exec(`UPDATE billing_plan_versions
+		await engine.exec(`UPDATE billing_plan_versions
 			SET metadata='{"pricing":{"activeAgentMicros":15000000,"activeAgentVolume":{"aboveAgents":100,"micros":12000000}}}'
 			WHERE id='growth-v1'`);
 		const pricing = await getPlanAgentPricing(db, "growth-v1");

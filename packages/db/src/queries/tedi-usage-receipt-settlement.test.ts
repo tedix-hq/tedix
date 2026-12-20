@@ -1,14 +1,12 @@
+import { createMigratedPostgres } from "../test/test-postgres";
+import { coreTable } from "../core-store/client";
 import {
 	providerDeploymentScope,
 	workersAiKeyExecutionIdentity,
 } from "@tedix/api-contract/schemas/provider-execution";
-import { DatabaseSync } from "node:sqlite";
-import { expect, it, vi } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../client";
+import { expect, it, onTestFinished } from "vite-plus/test";
 import { providerExecutionAttempts } from "../schema/provider-executions";
 import { type NewTediCallCost, tediCallCosts } from "../schema/tedi-usage";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
 import {
 	insertCallCosts,
 	PROVIDER_KEY_USAGE_ESTIMATE,
@@ -20,34 +18,32 @@ import { sumProviderKeySpend } from "./billing/provider-key-spend";
 const SOURCE = "provider-response:web-search";
 
 it("writes Gateway pages in bounded batches with idempotent returned rows", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	try {
-		sqlite.exec("PRAGMA foreign_keys = OFF;");
-		sqlite.exec(schemaDdl(tediCallCosts));
-		const binding = createD1Facade(sqlite);
-		const batch = vi.spyOn(binding, "batch");
-		const db = createDbClient(binding);
-		const costs = Array.from({ length: 102 }, (_, index) =>
-			receipt(`log-${index}`),
-		);
-		expect(
-			(await insertCallCosts(db, costs)).map((row) => row.gatewayLogId),
-		).toEqual(costs.map((row) => row.gatewayLogId));
-		expect(batch.mock.calls.map(([statements]) => statements.length)).toEqual([
-			25, 25, 1,
-		]);
-		expect(await insertCallCosts(db, costs)).toEqual([]);
-		expect(await db.select().from(tediCallCosts)).toHaveLength(102);
-	} finally {
-		sqlite.close();
-	}
+	const batches: number[] = [];
+	const { db } = await fixture((size) => batches.push(size));
+	const costs = Array.from({ length: 102 }, (_, index) =>
+		receipt(`log-${index}`),
+	);
+	expect(
+		(await insertCallCosts(db, costs)).map((row) => row.gatewayLogId),
+	).toEqual(costs.map((row) => row.gatewayLogId));
+	expect(batches).toEqual([25, 25, 1]);
+	expect(await insertCallCosts(db, costs)).toEqual([]);
+	expect(await db.select().from(coreTable(db, tediCallCosts))).toHaveLength(
+		102,
+	);
 });
 
-function fixture(): DbClient {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	sqlite.exec(schemaDdl(tediCallCosts));
-	return createDbClient(createD1Facade(sqlite)) as DbClient;
+async function fixture(onBatch?: (size: number) => void) {
+	const fixture = await createMigratedPostgres({
+		onBatch: (statements) => onBatch?.(statements.length),
+	});
+	onTestFinished(fixture.close);
+	await fixture.engine.exec(`
+		INSERT INTO organizations (id, name, slug) VALUES ('org-example', 'Example', 'example');
+		INSERT INTO tedis (id, organization_id, name, slug)
+			VALUES ('tedi-example', 'org-example', 'Example', 'example');
+	`);
+	return fixture;
 }
 
 function receipt(
@@ -74,7 +70,7 @@ function receipt(
 }
 
 it("prices only unpriced receipts of the source on the same gateway", async () => {
-	const db = fixture();
+	const { db } = await fixture();
 	await insertCallCosts(db, [
 		receipt("log-1"),
 		receipt("log-2", { gatewayId: "other-gateway" }),
@@ -100,7 +96,7 @@ it("prices only unpriced receipts of the source on the same gateway", async () =
 			}),
 		),
 	});
-	const rows = await db.select().from(tediCallCosts);
+	const rows = await db.select().from(coreTable(db, tediCallCosts));
 	const byLog = new Map(rows.map((row) => [row.gatewayLogId, row]));
 	expect(byLog.get("log-1")).toMatchObject({
 		estimatedCostUsd: 0.004,
@@ -125,11 +121,7 @@ it("prices only unpriced receipts of the source on the same gateway", async () =
 });
 
 it("counts the provisional Workers AI cost against the key and reconciles it once", async () => {
-	using sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	sqlite.exec(schemaDdl(tediCallCosts));
-	sqlite.exec(schemaDdl(providerExecutionAttempts));
-	const db = createDbClient(createD1Facade(sqlite));
+	const { db } = await fixture();
 	const identity = workersAiKeyExecutionIdentity({
 		model: "@cf/openai/gpt-oss-120b",
 		account: "tenantaccount",
@@ -137,7 +129,7 @@ it("counts the provisional Workers AI cost against the key and reconciles it onc
 	const organizationId = "org-example";
 	const executionId = "execution-1";
 	const since = "2026-10-01T00:00:00.000Z";
-	await db.insert(providerExecutionAttempts).values({
+	await db.insert(coreTable(db, providerExecutionAttempts)).values({
 		...identity,
 		id: executionId,
 		organizationId,

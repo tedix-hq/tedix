@@ -1,53 +1,17 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
-import { createD1Facade } from "../test/d1-facade";
+import { mcpPaymentEvents, organizations } from "../schema-pg/core";
+import { createMigratedPostgres } from "../test/test-postgres";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import type { NewMcpPaymentEvent } from "../schema/mcp-payments";
 import { insertSettledMcpPaymentEventWithinBudget } from "./mcp-payments-budget-guard";
 
 const ORG = "org-budget";
-const DDL = `
-CREATE TABLE mcp_payment_events (
-	id TEXT PRIMARY KEY NOT NULL,
-	requirement_id TEXT NOT NULL,
-	event_type TEXT NOT NULL,
-	status TEXT NOT NULL,
-	protocol TEXT NOT NULL DEFAULT 'x402',
-	mode TEXT NOT NULL DEFAULT 'mock',
-	network TEXT NOT NULL,
-	asset TEXT,
-	currency TEXT,
-	amount TEXT NOT NULL,
-	recipient TEXT NOT NULL,
-	resource TEXT,
-	app_id TEXT,
-	app_slug TEXT NOT NULL,
-	organization_id TEXT,
-	tool_row_id TEXT,
-	tool_id TEXT NOT NULL,
-	tedi_id TEXT,
-	user_id TEXT,
-	client_id TEXT,
-	auth_type TEXT,
-	trace_id TEXT,
-	tool_args_hash TEXT,
-	settled INTEGER NOT NULL DEFAULT 0,
-	requirements TEXT,
-	payment_proof TEXT,
-	payment_response TEXT,
-	budget_policy TEXT,
-	budget_decision TEXT,
-	decision_rationale TEXT,
-	audit_event_id TEXT,
-	rationale_record_id TEXT,
-	created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
-);
-`;
-
-function makeDb() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(DDL);
-	return { db: createDbClient(createD1Facade(sqlite)), sqlite };
+async function makeDb() {
+	const fixture = await createMigratedPostgres();
+	onTestFinished(fixture.close);
+	await fixture.pg
+		.insert(organizations)
+		.values({ id: ORG, name: ORG, slug: ORG });
+	return fixture;
 }
 
 let seq = 0;
@@ -82,52 +46,41 @@ const GUARD = {
 
 describe("insertSettledMcpPaymentEventWithinBudget", () => {
 	it("settles while the window spend stays within the ceiling", async () => {
-		const { db, sqlite } = makeDb();
+		const { db, pg } = await makeDb();
 		expect(
 			await insertSettledMcpPaymentEventWithinBudget(db, settledEvent(), GUARD),
 		).toBe(true);
 		expect(
 			await insertSettledMcpPaymentEventWithinBudget(db, settledEvent(), GUARD),
 		).toBe(true);
-		const count = sqlite
-			.prepare("SELECT COUNT(*) AS n FROM mcp_payment_events")
-			.get() as { n: number };
-		expect(count.n).toBe(2);
+		expect(await pg.$count(mcpPaymentEvents)).toBe(2);
 	});
 
 	it("rejects the settlement that would cross the ceiling", async () => {
-		const { db, sqlite } = makeDb();
+		const { db, pg } = await makeDb();
 		// 0.40 + 0.40 = 0.80 settles; the third (1.20 projected) must not.
 		await insertSettledMcpPaymentEventWithinBudget(db, settledEvent(), GUARD);
 		await insertSettledMcpPaymentEventWithinBudget(db, settledEvent(), GUARD);
 		expect(
 			await insertSettledMcpPaymentEventWithinBudget(db, settledEvent(), GUARD),
 		).toBe(false);
-		const count = sqlite
-			.prepare("SELECT COUNT(*) AS n FROM mcp_payment_events")
-			.get() as { n: number };
-		expect(count.n).toBe(2);
+		expect(await pg.$count(mcpPaymentEvents)).toBe(2);
 	});
 
 	it("ignores spend outside the budget window", async () => {
-		const { db, sqlite } = makeDb();
-		sqlite
-			.prepare(
-				`INSERT INTO mcp_payment_events
-					(id, requirement_id, event_type, status, network, currency, amount,
-					 recipient, app_slug, organization_id, tool_id, settled, created_at)
-				 VALUES ('old', 'req-old', 'payment_settled', 'settled',
-					 'solana:devnet', 'USDC', '99', 'recipient-1', 'paymesh-demo',
-					 '${ORG}', 'premium_research_brief', 1, '2026-07-01 00:00:00')`,
-			)
-			.run();
+		const { db, pg } = await makeDb();
+		await pg.insert(mcpPaymentEvents).values({
+			...settledEvent(),
+			amount: "99",
+			createdAt: "2026-07-01 00:00:00",
+		});
 		expect(
 			await insertSettledMcpPaymentEventWithinBudget(db, settledEvent(), GUARD),
 		).toBe(true);
 	});
 
 	it("scopes the window to the guarded tool when toolId is set", async () => {
-		const { db } = makeDb();
+		const { db } = await makeDb();
 		await insertSettledMcpPaymentEventWithinBudget(
 			db,
 			settledEvent({ toolId: "other_tool", amount: "0.90" }),
@@ -143,7 +96,7 @@ describe("insertSettledMcpPaymentEventWithinBudget", () => {
 	});
 
 	it("only counts settled spend toward the ceiling", async () => {
-		const { db } = makeDb();
+		const { db } = await makeDb();
 		await insertSettledMcpPaymentEventWithinBudget(
 			db,
 			settledEvent({ amount: "0.90" }),
@@ -172,7 +125,7 @@ describe("insertSettledMcpPaymentEventWithinBudget", () => {
 	});
 
 	it("requires an organizationId", async () => {
-		const { db } = makeDb();
+		const { db } = await makeDb();
 		await expect(
 			insertSettledMcpPaymentEventWithinBudget(
 				db,

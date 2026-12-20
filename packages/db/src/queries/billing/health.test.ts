@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createDbClient } from "../../client";
 import { providerExecutionAttempts } from "../../schema/provider-executions";
 import { tediCallCosts } from "../../schema/tedi-usage";
@@ -22,21 +22,21 @@ const window = {
 	untilExclusive: "2026-09-20T08:00:00.000Z",
 };
 
-it("reads settlement health through covering indexes without duplicating holds or changing the window", async () => {
-	const { db, sqlite, insert } = fixture();
+async function seedSettlementHealth(
+	db: Awaited<ReturnType<typeof fixture>>["db"],
+	insert: ReturnType<typeof costInserter>,
+) {
 	for (const id of ["recent", "old"]) {
-		await reservation(db, id);
-		sqlite
-			.prepare(
-				"UPDATE billing_usage_reservations SET created_at = ? WHERE id = ?",
-			)
-			.run(
-				id === "recent" ? window.sinceInclusive : "2026-09-01T00:00:00.000Z",
-				id,
-			);
+		await reservation(
+			db,
+			id,
+			"expired",
+			"org",
+			id === "recent" ? window.sinceInclusive : "2026-09-01T00:00:00.000Z",
+		);
 	}
 	for (const id of ["recent", "wallet", "wallet-again"]) {
-		await db.insert(providerExecutionAttempts).values({
+		await db.insert(coreTable(db, providerExecutionAttempts)).values({
 			id,
 			organizationId: "org",
 			source: "kernel",
@@ -90,14 +90,37 @@ it("reads settlement health through covering indexes without duplicating holds o
 			gatewayLogId: log,
 		});
 	}
-	await charge(db, "settled", "recent");
-	await hold(db, "held");
-	sqlite
-		.prepare("UPDATE billing_usage_charges SET created_at = ?")
-		.run(window.untilExclusive);
-	sqlite
-		.prepare("UPDATE billing_usage_quarantines SET created_at = ?")
-		.run(window.sinceInclusive);
+	await charge(db, "settled", "recent", "org", window.untilExclusive);
+	await hold(db, "held", "org", window.sinceInclusive, window.sinceInclusive);
+}
+
+async function expectSettlementHealth(
+	db: Awaited<ReturnType<typeof fixture>>["db"],
+) {
+	expect(
+		await getBillingSettlementHealth(
+			db,
+			window.sinceInclusive,
+			window.sinceInclusive,
+		),
+	).toEqual({
+		unsettledReservedSuccessCount: 3,
+		oldestUnsettledAt: "2026-09-18T08:00:00.000Z",
+		latestSettledAt: window.untilExclusive,
+		quarantined24h: 1,
+	});
+}
+
+it("reads settlement health on Postgres without duplicating holds or changing the window", async () => {
+	const { db, insert } = await fixture();
+	await seedSettlementHealth(db, insert);
+	await expectSettlementHealth(db);
+});
+
+it("reads settlement health through D1 covering indexes", async () => {
+	const { db, sqlite, insert } = d1Fixture();
+	onTestFinished(() => sqlite.close());
+	await seedSettlementHealth(db, insert);
 	const plans: string[] = [];
 	const observedDb = createDbClient(
 		createD1Facade({
@@ -113,18 +136,7 @@ it("reads settlement health through covering indexes without duplicating holds o
 			exec: (query) => sqlite.exec(query),
 		}),
 	);
-	expect(
-		await getBillingSettlementHealth(
-			observedDb,
-			window.sinceInclusive,
-			window.sinceInclusive,
-		),
-	).toEqual({
-		unsettledReservedSuccessCount: 3,
-		oldestUnsettledAt: "2026-09-18T08:00:00.000Z",
-		latestSettledAt: window.untilExclusive,
-		quarantined24h: 1,
-	});
+	await expectSettlementHealth(observedDb);
 	for (const index of [
 		"idx_billing_reservation_newest",
 		"idx_provider_execution_authorized",
@@ -134,10 +146,9 @@ it("reads settlement health through covering indexes without duplicating holds o
 		expect(plans.join(" | ")).toContain(`USING COVERING INDEX ${index}`);
 	}
 	expect(plans.join(" | ")).not.toMatch(/SCAN tedi_call_costs/);
-	sqlite.close();
 });
 
-function fixture() {
+function d1Fixture() {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec("PRAGMA foreign_keys = OFF");
 	for (const table of [
@@ -150,12 +161,18 @@ function fixture() {
 	])
 		sqlite.exec(schemaDdl(table));
 	const db = createDbClient(createD1Facade(sqlite));
+	return { db, sqlite, insert: costInserter(db) };
+}
+
+function costInserter(
+	db: Awaited<ReturnType<typeof createMigratedPostgres>>["db"],
+) {
 	let seq = 0;
 	const insert = async (
 		patch: Partial<typeof tediCallCosts.$inferInsert> = {},
 	) => {
 		seq++;
-		await db.insert(tediCallCosts).values({
+		await db.insert(coreTable(db, tediCallCosts)).values({
 			id: `row-${seq}`,
 			gatewayLogId: `log-${seq}`,
 			gatewayId: "gateway",
@@ -172,12 +189,28 @@ function fixture() {
 			...patch,
 		});
 	};
-	return { db, sqlite, insert };
+	return insert;
+}
+
+async function fixture() {
+	const writes: string[] = [];
+	const fixture = await createMigratedPostgres((sql) => {
+		if (/\b(?:insert into|update|delete from)\b/i.test(sql)) writes.push(sql);
+	});
+	onTestFinished(fixture.close);
+	await fixture.engine.exec(`
+		INSERT INTO organizations (id, name, slug) VALUES ('org', 'Example', 'example'), ('other', 'Other', 'other');
+		INSERT INTO billing_plan_versions (id, plan_key, version, status, name, max_tedis, max_cron_jobs_per_tedi, max_iterations_per_task, effective_at)
+			VALUES ('plan', 'test', 1, 'active', 'Test', 1, 1, 1, '2026-01-01');
+		INSERT INTO billing_usage_periods (id, organization_id, plan_version_id, period_start, period_end)
+			VALUES ('period', 'org', 'plan', '${window.sinceInclusive}', '${window.untilExclusive}');
+	`);
+	return { ...fixture, insert: costInserter(fixture.db), writes };
 }
 
 describe("recent provider pricing evidence", () => {
 	it("counts unreserved and unattributed evidence, preserves zero, and uses a half-open native-event window", async () => {
-		const { db, sqlite, insert } = fixture();
+		const { db, insert, writes } = await fixture();
 		await insert({ orgId: "org", billingReservationId: "reservation" });
 		await insert({ costReason: "unverified_execution" });
 		await insert({
@@ -211,7 +244,7 @@ describe("recent provider pricing evidence", () => {
 		await insert({ source: "ai-gateway-log:voice-stt" });
 		await insert({ source: "non-gateway-model-observation" });
 		await insert({ provider: "other" });
-		const before = sqlite.prepare("SELECT total_changes() AS n").get();
+		const before = writes.length;
 		const health = await getRecentProviderPricingHealth(db, window);
 		expect(health).toMatchObject({
 			affectedRows: 4,
@@ -237,17 +270,16 @@ describe("recent provider pricing evidence", () => {
 					g.providerOrigin === null,
 			),
 		).toBe(true);
-		expect(sqlite.prepare("SELECT total_changes() AS n").get()).toEqual(before);
+		expect(writes.length).toEqual(before);
 		expect(
 			await getRecentProviderPricingHealth(db, {
 				sinceInclusive: "2026-09-22T00:00:00.000Z",
 				untilExclusive: "2026-09-23T00:00:00.000Z",
 			}),
 		).toMatchObject({ affectedRows: 0, groups: [], firstObservedAt: null });
-		sqlite.close();
 	});
 	it("keeps persisted deployment scopes separate without inferring them from model names", async () => {
-		const { db, sqlite, insert } = fixture();
+		const { db, insert } = await fixture();
 		await insert({
 			model: "qualified/model",
 			providerResource: "resource-a",
@@ -274,10 +306,9 @@ describe("recent provider pricing evidence", () => {
 			["resource-b", "https://resource-b.openai.azure.com", "custom-b"],
 		]);
 		expect(health.affectedRows).toBe(2);
-		sqlite.close();
 	});
 	it("bounds examples while totals include every group with deterministic ordering", async () => {
-		const { db, sqlite, insert } = fixture();
+		const { db, insert } = await fixture();
 		for (let i = 0; i < 12; i++)
 			await insert({
 				model: `model-${String(i).padStart(2, "0")}`,
@@ -303,18 +334,19 @@ describe("recent provider pricing evidence", () => {
 				sinceInclusive: window.untilExclusive,
 			}),
 		).rejects.toThrow("Invalid provider pricing health window");
-		sqlite.close();
 	});
 });
 
 async function reservation(
-	db: ReturnType<typeof fixture>["db"],
+	db: Awaited<ReturnType<typeof fixture>>["db"],
 	id: string,
 	status: "expired" | "settled" | "released" | "rejected" = "expired",
 	organizationId = "org",
+	createdAt?: string,
 ) {
-	await db.insert(billingUsageReservations).values({
+	await db.insert(coreTable(db, billingUsageReservations)).values({
 		id,
+		createdAt,
 		organizationId,
 		planVersionId: "plan",
 		status,
@@ -328,13 +360,15 @@ async function reservation(
 	});
 }
 async function charge(
-	db: ReturnType<typeof fixture>["db"],
+	db: Awaited<ReturnType<typeof fixture>>["db"],
 	log: string,
 	reservationId: string,
 	organizationId = "org",
+	createdAt?: string,
 ) {
-	await db.insert(billingUsageCharges).values({
+	await db.insert(coreTable(db, billingUsageCharges)).values({
 		id: `charge-${log}`,
+		createdAt,
 		organizationId,
 		reservationId,
 		usagePeriodId: "period",
@@ -346,13 +380,15 @@ async function charge(
 	});
 }
 async function hold(
-	db: ReturnType<typeof fixture>["db"],
+	db: Awaited<ReturnType<typeof fixture>>["db"],
 	log: string,
 	organizationId: string | null = "org",
 	sourceSnapshotAt = window.sinceInclusive,
+	createdAt?: string,
 ) {
-	await db.insert(billingUsageQuarantines).values({
+	await db.insert(coreTable(db, billingUsageQuarantines)).values({
 		id: `hold-${log}`,
+		createdAt,
 		gatewayLogId: log,
 		organizationId,
 		sourceSnapshotAt,
@@ -362,7 +398,7 @@ async function hold(
 }
 describe("recent platform attribution coverage", () => {
 	it("includes priced NULL-org zero/positive evidence with half-open token-only scope and no writes", async () => {
-		const { db, sqlite, insert } = fixture();
+		const { db, insert, writes } = await fixture();
 		await insert({
 			cached: true,
 			provider: "workers-ai",
@@ -393,7 +429,7 @@ describe("recent platform attribution coverage", () => {
 			{ provider: "other" },
 		])
 			await insert(patch);
-		const before = sqlite.prepare("SELECT total_changes() AS n").get()!.n;
+		const before = writes.length;
 		const h = await getRecentProviderAttributionHealth(db, window);
 		expect(h).toMatchObject({
 			totalRows: 4,
@@ -413,13 +449,12 @@ describe("recent platform attribution coverage", () => {
 		expect(
 			(await getRecentProviderPricingHealth(db, window)).affectedRows,
 		).toBe(1);
-		expect(sqlite.prepare("SELECT total_changes() AS n").get()!.n).toBe(before);
-		sqlite.close();
+		expect(writes.length).toBe(before);
 	});
 	it("counts positive observations only and preserves late-charge precedence without receipt fanout", async () => {
-		const { db, sqlite, insert } = fixture();
+		const { db, insert } = await fixture();
 		await reservation(db, "unused");
-		await db.insert(providerExecutionAttempts).values({
+		await db.insert(coreTable(db, providerExecutionAttempts)).values({
 			id: "admission-only",
 			organizationId: "org",
 			source: "kernel",
@@ -469,10 +504,9 @@ describe("recent platform attribution coverage", () => {
 			expiredUnresolvedRows: 1,
 			historicalHoldRows: 1,
 		});
-		sqlite.close();
 	});
 	it("rejects wrong receipt tuples and NULL/stale holds while retaining valid conflicting late settlement", async () => {
-		const { db, sqlite, insert } = fixture();
+		const { db, insert } = await fixture();
 		await reservation(db, "r");
 		for (const [log, kind] of [
 			["wrong-org", "org"],
@@ -488,6 +522,7 @@ describe("recent platform attribution coverage", () => {
 			});
 			if (kind === "org") await charge(db, log!, "r", "other");
 			if (kind === "res") {
+				await reservation(db, "other");
 				await charge(db, log!, "other");
 				await hold(db, log!);
 			}
@@ -515,10 +550,9 @@ describe("recent platform attribution coverage", () => {
 			relationshipUnprovenRows: 6,
 			conflictingReceiptRows: 5,
 		});
-		sqlite.close();
 	});
 	it("preserves empty/full totals before LIMIT and refuses unsafe aggregates", async () => {
-		const { db, sqlite, insert } = fixture();
+		const { db, insert } = await fixture();
 		expect(await getRecentProviderAttributionHealth(db, window)).toMatchObject({
 			totalRows: 0,
 			groups: [],
@@ -567,13 +601,12 @@ describe("recent platform attribution coverage", () => {
 		await expect(
 			getRecentProviderAttributionHealth(db, window),
 		).rejects.toThrow();
-		sqlite.close();
 	});
 });
 
 describe("attribution window and source numeric integrity", () => {
 	it("normalizes mixed offsets and rejects equivalent or reversed instants", async () => {
-		const { db, sqlite, insert } = fixture();
+		const { db, insert } = await fixture();
 		await insert();
 		const h = await getRecentProviderAttributionHealth(db, window);
 		expect(
@@ -596,12 +629,11 @@ describe("attribution window and source numeric integrity", () => {
 			await expect(
 				getRecentProviderAttributionHealth(db, bounds),
 			).rejects.toThrow("Invalid provider attribution health window");
-		sqlite.close();
 	});
-	it.each(["cancelling", "negative", "fractional"])(
+	it.each(["cancelling", "negative"])(
 		"refuses invalid per-row %s tokens even with a safe-looking aggregate",
 		async (kind) => {
-			const { db, sqlite, insert } = fixture();
+			const { db, insert, engine } = await fixture();
 			await reservation(db, "r");
 			await insert({
 				orgId: "org",
@@ -616,35 +648,50 @@ describe("attribution window and source numeric integrity", () => {
 					gatewayLogId: "numeric-b",
 					totalTokens: 1,
 				});
-				sqlite
-					.prepare(
-						"UPDATE tedi_call_costs SET total_tokens=? WHERE gateway_log_id=?",
-					)
-					.run(9007199254740992n, "numeric-a");
-				sqlite
-					.prepare(
-						"UPDATE tedi_call_costs SET total_tokens=? WHERE gateway_log_id=?",
-					)
-					.run(-9007199254740991n, "numeric-b");
+				await engine.query(
+					"UPDATE tedi_call_costs SET total_tokens=$1 WHERE gateway_log_id=$2",
+					[9007199254740992n, "numeric-a"],
+				);
+				await engine.query(
+					"UPDATE tedi_call_costs SET total_tokens=$1 WHERE gateway_log_id=$2",
+					[-9007199254740991n, "numeric-b"],
+				);
 			} else
-				sqlite
-					.prepare(
-						"UPDATE tedi_call_costs SET total_tokens=? WHERE gateway_log_id=?",
-					)
-					.run(kind === "negative" ? -1 : 1.5, "numeric-a");
+				await engine.query(
+					"UPDATE tedi_call_costs SET total_tokens=$1 WHERE gateway_log_id=$2",
+					[-1, "numeric-a"],
+				);
 			await expect(
 				getRecentProviderAttributionHealth(db, window),
 			).rejects.toThrow("Invalid provider attribution health source tokens");
-			sqlite.close();
 		},
 	);
+	it("rejects fractional tokens at the Postgres storage boundary", async () => {
+		const { engine, insert } = await fixture();
+		await insert({ gatewayLogId: "fractional" });
+		await expect(
+			engine.query(
+				"UPDATE tedi_call_costs SET total_tokens=$1 WHERE gateway_log_id='fractional'",
+				[1.5],
+			),
+		).rejects.toMatchObject({ code: "22P02" });
+	});
+	it("rejects fractional tokens read from legacy SQLite storage", async () => {
+		const { db, sqlite, insert } = d1Fixture();
+		onTestFinished(() => sqlite.close());
+		await reservation(db, "r");
+		await insert({ orgId: "org", billingReservationId: "r", totalTokens: 1 });
+		sqlite.exec("UPDATE tedi_call_costs SET total_tokens=1.5");
+		await expect(
+			getRecentProviderAttributionHealth(db, window),
+		).rejects.toThrow("Invalid provider attribution health source tokens");
+	});
 	it("accepts a positive exact safe integer boundary", async () => {
-		const { db, sqlite, insert } = fixture();
+		const { db, insert } = await fixture();
 		await insert({ totalTokens: Number.MAX_SAFE_INTEGER });
 		expect(
 			(await getRecentProviderAttributionHealth(db, window)).totalTokens,
 		).toBe(Number.MAX_SAFE_INTEGER);
-		sqlite.close();
 	});
 });
 

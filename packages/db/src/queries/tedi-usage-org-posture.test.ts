@@ -1,4 +1,7 @@
-import { billingProviderCostEvidenceVersions } from "../schema/billing-provider-costs";
+import {
+	createMigratedPostgres,
+	type PostgresTestEngine,
+} from "../test/test-postgres";
 /**
  * The org-scoped compute-posture reads exist BECAUSE the platform-wide probe
  * next to them is not safe for a tenant surface: a busy platform would mask a
@@ -14,12 +17,7 @@ import { billingProviderCostEvidenceVersions } from "../schema/billing-provider-
  * permits — an unattributed row with no organization.
  */
 
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../client";
-import { tediCallCosts } from "../schema/tedi-usage";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { getOrgCallCostProvenanceGroups } from "./tedi-usage-reports";
 import {
 	getCostLedgerFreshness,
@@ -31,16 +29,20 @@ const OTHER_ORG = "22222222-2222-4222-8222-222222222222";
 const NOW = Date.parse("2026-08-13T12:00:00.000Z");
 const WINDOW_FROM = new Date(NOW - 7 * 24 * 60 * 60 * 1000).toISOString();
 
-function fixture(): { db: DbClient; sqlite: DatabaseSync } {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	sqlite.exec(schemaDdl(tediCallCosts, billingProviderCostEvidenceVersions));
-	return { db: createDbClient(createD1Facade(sqlite)) as DbClient, sqlite };
+async function fixture() {
+	const fixture = await createMigratedPostgres();
+	onTestFinished(fixture.close);
+	await fixture.engine.exec(`
+		INSERT INTO organizations (id, name, slug) VALUES ('${ORG}', 'One', 'one'), ('${OTHER_ORG}', 'Two', 'two');
+		INSERT INTO tedis (id, organization_id, name, slug) VALUES
+			('tedi-1', '${ORG}', 'One', 'one'), ('tedi-2', '${OTHER_ORG}', 'Two', 'two');
+	`);
+	return fixture;
 }
 
 let seq = 0;
-function insertCost(
-	sqlite: DatabaseSync,
+async function insertCost(
+	engine: PostgresTestEngine,
 	input: {
 		orgId: string | null;
 		provider: string | null;
@@ -57,18 +59,16 @@ function insertCost(
 	},
 ) {
 	seq++;
-	sqlite
-		.prepare(
-			`INSERT INTO tedi_call_costs (
+	await engine.query(
+		`INSERT INTO tedi_call_costs (
 				id, tedi_id, org_id, gateway_log_id, gateway_id, snapshot_at, model,
 				provider, session_type, source, input_tokens, output_tokens,
 				cache_read_tokens, cache_write_tokens, total_tokens,
 				estimated_cost_usd, session_count, success, cached, data_quality,
 				cost_basis
-			) VALUES (?, 'tedi-1', ?, ?, 'test-llm-gateway', ?, 'gpt-5.6-luna',
-				?, ?, 'ai-gateway-log', ?, 0, 0, 0, ?, ?, 1, 1, 0, ?, ?)`,
-		)
-		.run(
+			) VALUES ($1, (SELECT id FROM tedis WHERE organization_id = $2), $2, $3, 'test-llm-gateway', $4, 'gpt-5.6-luna',
+				$5, $6, 'ai-gateway-log', $7, 0, 0, 0, $8, $9, 1, true, false, $10, $11)`,
+		[
 			`cost-${seq}`,
 			input.orgId,
 			`log-${seq}`,
@@ -80,18 +80,19 @@ function insertCost(
 			input.estimatedCostUsd === undefined ? 0 : input.estimatedCostUsd,
 			input.dataQuality ?? "ok",
 			input.costBasis ?? "legacy_estimate",
-		);
+		],
+	);
 }
 
 describe("getOrgCostLedgerFreshness", () => {
 	it("never lets another organization's rows make this one look fresh", async () => {
-		const { db, sqlite } = fixture();
-		insertCost(sqlite, {
+		const { db, engine } = await fixture();
+		await insertCost(engine, {
 			orgId: OTHER_ORG,
 			provider: "azure-openai",
 			minutesAgo: 1,
 		});
-		insertCost(sqlite, {
+		await insertCost(engine, {
 			orgId: ORG,
 			provider: "azure-openai",
 			minutesAgo: 5 * 24 * 60,
@@ -113,14 +114,14 @@ describe("getOrgCostLedgerFreshness", () => {
 
 describe("getOrgCallCostProvenanceGroups", () => {
 	it("excludes other organizations and rows with no organization at all", async () => {
-		const { db, sqlite } = fixture();
-		insertCost(sqlite, {
+		const { db, engine } = await fixture();
+		await insertCost(engine, {
 			orgId: ORG,
 			provider: "azure-openai",
 			totalTokens: 100,
 			estimatedCostUsd: 1,
 		});
-		insertCost(sqlite, {
+		await insertCost(engine, {
 			orgId: OTHER_ORG,
 			provider: "azure-openai",
 			totalTokens: 999,
@@ -129,7 +130,7 @@ describe("getOrgCallCostProvenanceGroups", () => {
 		// The one row shape the DB trigger permits without an organization. It is
 		// genuinely orphaned spend, and it is INVISIBLE to every org-scoped read —
 		// which is why the contract reports unattributed cost as a floor.
-		insertCost(sqlite, {
+		await insertCost(engine, {
 			orgId: null,
 			provider: "azure-openai",
 			sessionType: "unattributed",
@@ -155,9 +156,9 @@ describe("getOrgCallCostProvenanceGroups", () => {
 		// Assert on the ROWS, not only the query result: all three persisted, so
 		// the two absences above are the predicate working rather than a failed
 		// insert.
-		const persisted = sqlite
-			.prepare(`SELECT COUNT(*) AS n FROM tedi_call_costs`)
-			.get() as { n: number };
-		expect(persisted.n).toBe(3);
+		const { rows } = await engine.query(
+			"SELECT COUNT(*)::int AS n FROM tedi_call_costs",
+		);
+		expect(rows[0]?.n).toBe(3);
 	});
 });

@@ -8,6 +8,7 @@ import { and, eq, gt, type SQL, sql, type SQLWrapper } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
+import { coreStore } from "../../core-store/dialect";
 import { billingAccounts as schemaBillingAccounts } from "../../schema/billing";
 import {
 	type BillingCreditKind,
@@ -57,7 +58,11 @@ export function buildCreditConsumptionStatements(
 	input: CreditConsumptionInput,
 ) {
 	const subject = { tediId: input.tediId, userId: input.userId };
-	const amount = sql<number>`(${input.credits})`;
+	// An untyped literal in the Postgres CTE projection defaults to text.
+	const amount =
+		coreStore(db) === "postgres"
+			? sql<number>`(${input.credits})::bigint`
+			: sql<number>`(${input.credits})`;
 	const pool = creditPoolCte(db, {
 		organizationId: input.organizationId,
 		now: input.now,

@@ -103,9 +103,6 @@ for (const store of ["d1", "postgres"] as const)
 				)})`,
 			);
 		}
-		// Postgres keeps these columns typed: jsonb rejects malformed JSON and
-		// bigint rejects fractions, so only D1 can hold such rows.
-		const d1Only = store === "d1" ? it : it.skip;
 
 		it("scopes organization, provider units and lease-end half-open window without writes", async () => {
 			await insert();
@@ -185,17 +182,23 @@ for (const store of ["d1", "postgres"] as const)
 				}),
 			),
 		];
-		for (const metadata of badMetadata)
-			(metadata === "{" ? d1Only : it)(
-				`keeps malformed allocation unproven: ${metadata}`,
-				async () => {
-					await insert({ metadata });
-					expect(await getWorkstationCostCoverage(db, window)).toMatchObject({
-						knownAttributedCostMicros: null,
-						unproven: { rowCount: 1, leaseSeconds: 10 },
+		for (const metadata of badMetadata) {
+			if (store === "postgres" && metadata === "{") {
+				it("rejects malformed JSON at the storage boundary", async () => {
+					await expect(insert({ metadata })).rejects.toMatchObject({
+						code: "22P02",
 					});
-				},
-			);
+				});
+				continue;
+			}
+			it(`keeps malformed allocation unproven: ${metadata}`, async () => {
+				await insert({ metadata });
+				expect(await getWorkstationCostCoverage(db, window)).toMatchObject({
+					knownAttributedCostMicros: null,
+					unproven: { rowCount: 1, leaseSeconds: 10 },
+				});
+			});
+		}
 		for (const patch of [
 			{ quantity: -1 },
 			{ quantity: 0.5 },
@@ -203,16 +206,18 @@ for (const store of ["d1", "postgres"] as const)
 			{ provider_cost_micros: -1 },
 			{ provider_cost_micros: 0.5 },
 			{ provider_cost_micros: Number.MAX_SAFE_INTEGER + 1 },
-		])
-			(Object.values(patch)[0] === 0.5 ? d1Only : it)(
-				`refuses unsafe source numbers ${JSON.stringify(patch)}`,
-				async () => {
-					await insert(patch);
-					await expect(
-						getWorkstationCostCoverage(db, window),
-					).rejects.toThrow();
-				},
-			);
+		]) {
+			if (store === "postgres" && Object.values(patch)[0] === 0.5) {
+				it(`rejects fractional ${Object.keys(patch)[0]} at the storage boundary`, async () => {
+					await expect(insert(patch)).rejects.toMatchObject({ code: "22P02" });
+				});
+				continue;
+			}
+			it(`refuses unsafe source numbers ${JSON.stringify(patch)}`, async () => {
+				await insert(patch);
+				await expect(getWorkstationCostCoverage(db, window)).rejects.toThrow();
+			});
+		}
 		it("refuses unsafe aggregate quantity/cost, including individually safe rows", async () => {
 			await insert({ quantity: Number.MAX_SAFE_INTEGER });
 			await insert();

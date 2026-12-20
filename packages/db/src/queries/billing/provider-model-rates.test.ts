@@ -328,12 +328,15 @@ for (const store of ["d1", "postgres"] as const satisfies StoreName[])
 			}
 		});
 
-		it.runIf(store === "postgres")("publishes in one round trip", async () => {
-			const calls = current.calls();
-			const published = rate();
-			expect(await publishProviderModelRate(db, published)).toEqual(published);
-			expect(current.calls() - calls).toBe(1);
-		});
+		if (store === "postgres")
+			it("publishes in one round trip", async () => {
+				const calls = current.calls();
+				const published = rate();
+				expect(await publishProviderModelRate(db, published)).toEqual(
+					published,
+				);
+				expect(current.calls() - calls).toBe(1);
+			});
 
 		it("replaces future prices atomically while retaining earlier event-time prices", async () => {
 			const original = rate();
@@ -521,9 +524,8 @@ for (const store of ["d1", "postgres"] as const satisfies StoreName[])
 		});
 
 		// The Postgres table has no scope or start-timestamp CHECK yet.
-		it.runIf(store === "d1")(
-			"rejects malformed starts and empty scopes in stored rows",
-			async () => {
+		if (store === "d1")
+			it("rejects malformed starts and empty scopes in stored rows", async () => {
 				const original = rate();
 				await publishProviderModelRate(db, original);
 				for (const [column, value] of [
@@ -540,8 +542,7 @@ for (const store of ["d1", "postgres"] as const satisfies StoreName[])
 						),
 					).rejects.toThrow();
 				expect(await listProviderModelRates(db)).toEqual([original]);
-			},
-		);
+			});
 
 		it("resolves an open-ended rate only for its exact key and rejects empty scopes", async () => {
 			expect(await findProviderModelRates(db, lookup)).toEqual([]);

@@ -1,12 +1,19 @@
+import { postgresClientView } from "../core-store/client";
+import { createMigratedPostgres } from "../test/test-postgres";
+import { organizations, tediCallCosts as pgCallCosts } from "../schema-pg/core";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vite-plus/test";
-import { configureLogStore, createDbClient } from "../client";
-import { billingProviderCostEvidenceVersions } from "../schema/billing-provider-costs";
+import {
+	afterEach,
+	describe,
+	expect,
+	it,
+	onTestFinished,
+} from "vite-plus/test";
+import { configureLogStore } from "../client";
 import { logPartition } from "../schema/logs-db";
 import { tediCallCosts } from "../schema/tedi-usage";
-import { tedis } from "../schema/tedis";
 import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl, tableDdl } from "../test/schema-ddl";
+import { tableDdl } from "../test/schema-ddl";
 import { listOrgCallCostLedger } from "./usage-ledger";
 
 const databases: DatabaseSync[] = [];
@@ -14,16 +21,16 @@ afterEach(() => {
 	for (const db of databases.splice(0)) db.close();
 });
 
-function fixture() {
-	const main = new DatabaseSync(":memory:", {
-		enableForeignKeyConstraints: false,
-	});
+async function fixture() {
+	const { db, pg, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await pg.insert(organizations).values([
+		{ id: "fictional-lighthouse", name: "Lighthouse", slug: "lighthouse" },
+		{ id: "fictional-other", name: "Other", slug: "other" },
+	]);
 	const logs = new DatabaseSync(":memory:");
 	const history = new DatabaseSync(":memory:");
-	databases.push(main, logs, history);
-	main.exec(
-		schemaDdl(tediCallCosts, tedis, billingProviderCostEvidenceVersions),
-	);
+	databases.push(logs, history);
 	for (const sqlite of [logs, history]) {
 		sqlite.exec(
 			[tediCallCosts, logPartition]
@@ -35,11 +42,15 @@ function fixture() {
 			"INSERT INTO log_partition VALUES ('open', 'active', '1970-01-01T00:00:00.000Z', NULL, '2026-01-01T00:00:00.000Z')",
 		);
 	}
-	const db = createDbClient(createD1Facade(main));
-	configureLogStore(db, {
-		LOGS_DB: createD1Facade(logs),
-		LOGS_DB_1: createD1Facade(history),
-	});
+	configureLogStore(
+		db,
+		{
+			LOGS_DB: createD1Facade(logs),
+			LOGS_DB_1: createD1Facade(history),
+		},
+		[],
+		postgresClientView(db),
+	);
 	const seed = (
 		sqlite: DatabaseSync,
 		id: string,
@@ -53,14 +64,25 @@ function fixture() {
 			VALUES (?, ?, ?, 'gateway', ?, 'fictional-model', ?, 0.01, 'ai-gateway-log')`)
 			.run(id, org, id, day, tokens);
 	};
-	return { db, main, logs, history, seed };
+	const seedCore = (id: string, snapshotAt: string, totalTokens = 10) =>
+		pg.insert(pgCallCosts).values({
+			id,
+			snapshotAt,
+			totalTokens,
+			gatewayLogId: id,
+			gatewayId: "gateway",
+			model: "fictional-model",
+			orgId: "fictional-lighthouse",
+			estimatedCostUsd: 0.01,
+		});
+	return { db, logs, history, seed, seedCore };
 }
 
 describe("organization cost ledger archives", () => {
 	it("merges historical partitions, keeps main during overlap, scopes tenants, and pages by the merged cursor", async () => {
-		const { db, main, logs, history, seed } = fixture();
-		seed(main, "recent", "2026-10-20");
-		seed(main, "overlap", "2024-09-02", "fictional-lighthouse", 99);
+		const { db, logs, history, seed, seedCore } = await fixture();
+		await seedCore("recent", "2026-10-20");
+		await seedCore("overlap", "2024-09-02", 99);
 		seed(logs, "overlap", "2024-09-02");
 		seed(logs, "moved", "2024-09-01");
 		seed(history, "oldest", "2024-08-01");
@@ -87,7 +109,7 @@ describe("organization cost ledger archives", () => {
 	});
 
 	it("hydrates more than one archive batch and applies time filters in every partition", async () => {
-		const { db, logs, history, seed } = fixture();
+		const { db, logs, history, seed } = await fixture();
 		for (let i = 0; i < 105; i++)
 			seed(logs, `moved-${String(i).padStart(3, "0")}`, "2024-09-01");
 		seed(history, "too-old", "2023-01-01");

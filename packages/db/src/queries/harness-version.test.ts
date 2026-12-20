@@ -9,28 +9,8 @@ import {
 	type HarnessSubjectEvalRun,
 } from "@tedix/api-contract/schemas/harness-eval";
 import type { TraceBundle } from "@tedix/api-contract/schemas/harness-trace-bundle";
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
-import {
-	policyPacks,
-	runtimeProfiles,
-	workspaceTemplateSets,
-} from "../schema/control-plane";
-import { organizations } from "../schema/organizations";
-import { tedis } from "../schema/tedis";
-import {
-	harnessEvalResults,
-	harnessEvalRuns,
-	harnessSubjectEvalRuns,
-} from "../schema/harness-evaluations";
-import {
-	harnessSubjectVersions,
-	harnessVersions,
-} from "../schema/harness-versions";
-import { traceBundles } from "../schema/harness-trace-bundles";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { getEvalSummaryForVersion } from "./harness-version/eval-readers";
 import {
 	recordEvalResult,
@@ -63,24 +43,10 @@ function evalResult(over: Partial<HarnessEvalResult> = {}): HarnessEvalResult {
 	};
 }
 
-function ownershipFixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(
-		schemaDdl(
-			organizations,
-			runtimeProfiles,
-			policyPacks,
-			workspaceTemplateSets,
-			tedis,
-			harnessVersions,
-			harnessEvalResults,
-			harnessEvalRuns,
-			harnessSubjectEvalRuns,
-			harnessSubjectVersions,
-			traceBundles,
-		),
-	);
-	sqlite.exec(`
+async function ownershipFixture() {
+	const fixture = await createMigratedPostgres();
+	onTestFinished(fixture.close);
+	await fixture.engine.exec(`
 		INSERT INTO organizations (id, name, slug) VALUES
 			('org-1', 'One', 'one'), ('org-2', 'Two', 'two');
 		INSERT INTO tedis (id, organization_id, name, slug) VALUES
@@ -93,7 +59,7 @@ function ownershipFixture() {
 			('hv-2', 'tedi-2', 'org-2', '1', '2026-09-22T00:00:00.000Z'),
 			('hv-1b', 'tedi-1', 'org-1', '2', '2026-09-23T00:00:00.000Z');
 	`);
-	return { db: createDbClient(createD1Facade(sqlite)), sqlite };
+	return fixture;
 }
 
 function evalRun(over: Partial<HarnessEvalRun> = {}): HarnessEvalRun {
@@ -185,7 +151,7 @@ function traceBundle(over: Partial<TraceBundle> = {}): TraceBundle {
 
 describe("harness eval ownership boundary", () => {
 	it("rejects a version from another organization and accepts the owned version", async () => {
-		const { db } = ownershipFixture();
+		const { db } = await ownershipFixture();
 		expect(await recordEvalRun(db, evalRun({ harnessVersionId: "hv-2" }))).toBe(
 			false,
 		);
@@ -195,7 +161,7 @@ describe("harness eval ownership boundary", () => {
 	});
 
 	it("rejects a peer's version and keeps the original eval result on conflicting retries", async () => {
-		const { db, sqlite } = ownershipFixture();
+		const { db, engine } = await ownershipFixture();
 		expect(
 			await recordEvalResult(db, evalResult({ harnessVersionId: "hv-peer" })),
 		).toBe(false);
@@ -205,20 +171,22 @@ describe("harness eval ownership boundary", () => {
 			await recordEvalResult(db, evalResult({ harnessVersionId: "hv-1b" })),
 		).toBe(false);
 		expect(
-			sqlite
-				.prepare("SELECT harness_version_id, score FROM harness_eval_results")
-				.all(),
+			(
+				await engine.query(
+					"SELECT harness_version_id, score FROM harness_eval_results",
+				)
+			).rows,
 		).toEqual([{ harness_version_id: "hv-1", score: 0.9 }]);
 	});
 
 	it("accepts an eval result retry with a new timestamp and reordered jsonb keys", async () => {
-		const { db, sqlite } = ownershipFixture();
+		const { db, engine } = await ownershipFixture();
 		const result = evalResult({
 			metadata: { runId: "r-1", outcome: "completed", source: "live-turn" },
 		});
 		expect(await recordEvalResult(db, result)).toBe(true);
 		// Postgres jsonb returns keys sorted by length, not insertion order.
-		sqlite.exec(
+		await engine.exec(
 			`UPDATE harness_eval_results SET metadata = '{"runId":"r-1","source":"live-turn","outcome":"completed"}'`,
 		);
 		expect(
@@ -230,7 +198,7 @@ describe("harness eval ownership boundary", () => {
 	});
 
 	it("accepts a restamped eval run but rejects changes to its score or replay report", async () => {
-		const { db, sqlite } = ownershipFixture();
+		const { db, engine } = await ownershipFixture();
 		const run = evalRun({ report: evalReport() });
 		expect(await recordEvalRun(db, run)).toBe(true);
 		expect(
@@ -244,16 +212,16 @@ describe("harness eval ownership boundary", () => {
 			false,
 		);
 		expect(
-			sqlite
-				.prepare(
-					"SELECT mean_score, json_extract(report, '$.summary.totalCostUsdMicros') AS cost FROM harness_eval_runs",
+			(
+				await engine.query(
+					"SELECT mean_score, (report #>> '{summary,totalCostUsdMicros}')::int AS cost FROM harness_eval_runs",
 				)
-				.all(),
+			).rows,
 		).toEqual([{ mean_score: 1, cost: 200 }]);
 	});
 
 	it("rejects conflicting subject replay reports", async () => {
-		const { db } = ownershipFixture();
+		const { db } = await ownershipFixture();
 		expect(await recordSubjectEvalRun(db, subjectEvalRun())).toBe(true);
 		expect(
 			await recordSubjectEvalRun(
@@ -264,7 +232,7 @@ describe("harness eval ownership boundary", () => {
 	});
 
 	it("does not merge a caller-owned trace into a foreign bundle id", async () => {
-		const { db, sqlite } = ownershipFixture();
+		const { db, engine } = await ownershipFixture();
 		expect(
 			await recordTraceBundle(
 				db,
@@ -282,16 +250,16 @@ describe("harness eval ownership boundary", () => {
 			),
 		).toBe(false);
 		expect(
-			sqlite
-				.prepare(
+			(
+				await engine.query(
 					"SELECT tedi_id, artifact_ids FROM trace_bundles WHERE id = 'shared'",
 				)
-				.get(),
-		).toEqual({ tedi_id: "tedi-1", artifact_ids: '["victim"]' });
+			).rows[0],
+		).toEqual({ tedi_id: "tedi-1", artifact_ids: ["victim"] });
 	});
 
 	it("merges same-run IDs in first-seen order without changing the pinned version", async () => {
-		const { db, sqlite } = ownershipFixture();
+		const { db, engine } = await ownershipFixture();
 		const metadata = { bodyExecutionResult: { artifactIds: ["first"] } };
 		expect(
 			await recordTraceBundle(
@@ -315,34 +283,35 @@ describe("harness eval ownership boundary", () => {
 			),
 		).toBe(false);
 		expect(
-			sqlite
-				.prepare(
-					"SELECT harness_version_id, artifact_ids, json_extract(metadata, '$.bodyExecutionResult.artifactIds[0]') AS first_artifact FROM trace_bundles WHERE id = 'bundle-1'",
+			(
+				await engine.query(
+					"SELECT harness_version_id, artifact_ids, metadata #>> '{bodyExecutionResult,artifactIds,0}' AS first_artifact FROM trace_bundles WHERE id = 'bundle-1'",
 				)
-				.get(),
+			).rows[0],
 		).toEqual({
 			harness_version_id: "hv-1",
-			artifact_ids: '["first","shared","last"]',
+			artifact_ids: ["first", "shared", "last"],
 			first_artifact: "first",
 		});
 	});
 
 	it("lets only one ownership tuple claim a concurrently reused trace id", async () => {
-		const { db, sqlite } = ownershipFixture();
+		const { db, engine } = await ownershipFixture();
 		const results = await Promise.all([
 			recordTraceBundle(db, traceBundle()),
 			recordTraceBundle(db, traceBundle(foreignOwner)),
 		]);
 		expect(results.toSorted()).toEqual([false, true]);
 		expect(
-			sqlite.prepare("SELECT COUNT(*) AS count FROM trace_bundles").get(),
+			(await engine.query("SELECT COUNT(*)::int AS count FROM trace_bundles"))
+				.rows[0],
 		).toEqual({ count: 1 });
 	});
 });
 
 describe("harness subject versions", () => {
 	it("keeps the old version active on failure and promotes its replacement on retry", async () => {
-		const { db, sqlite } = ownershipFixture();
+		const { db, engine } = await ownershipFixture();
 		const initial = {
 			orgId: "org-1",
 			components: { router: "first", template: "stable" },
@@ -355,12 +324,13 @@ describe("harness subject versions", () => {
 			db,
 			initial,
 		);
-		sqlite.exec(`
+		await engine.exec(`
+			CREATE FUNCTION reject_harness_replacement() RETURNS trigger LANGUAGE plpgsql AS $$
+			BEGIN RAISE EXCEPTION 'reject replacement'; END;
+			$$;
 			CREATE TRIGGER reject_harness_version_insert
 			BEFORE INSERT ON harness_subject_versions
-			BEGIN
-				SELECT RAISE(ABORT, 'reject replacement');
-			END;
+			FOR EACH ROW EXECUTE FUNCTION reject_harness_replacement();
 		`);
 
 		await expect(
@@ -373,14 +343,16 @@ describe("harness subject versions", () => {
 			}),
 		).resolves.toMatchObject({ version: { id: previous.id }, bumped: false });
 
-		sqlite.exec("DROP TRIGGER reject_harness_version_insert");
+		await engine.exec(
+			"DROP TRIGGER reject_harness_version_insert ON harness_subject_versions",
+		);
 		await ensureActiveKernelHarnessVersion(db, replacement);
 		expect(
-			sqlite
-				.prepare(
+			(
+				await engine.query(
 					"SELECT version, parent_version_id, promotion_status FROM harness_subject_versions WHERE subject_id = 'kernel:org-1' ORDER BY version",
 				)
-				.all(),
+			).rows,
 		).toEqual([
 			{ version: "1", parent_version_id: null, promotion_status: "promoted" },
 			{
@@ -398,7 +370,7 @@ describe("harness subject versions", () => {
 
 describe("getEvalSummaryForVersion", () => {
 	it("returns an empty summary when there are no results", async () => {
-		const { db } = ownershipFixture();
+		const { db } = await ownershipFixture();
 		expect(await getEvalSummaryForVersion(db, "hv-1")).toEqual({
 			harnessVersionId: "hv-1",
 			total: 0,
@@ -412,18 +384,18 @@ describe("getEvalSummaryForVersion", () => {
 	});
 
 	it("counts all results for the version and takes the latest result per normalized lane", async () => {
-		const { db, sqlite } = ownershipFixture();
-		sqlite.exec(`
+		const { db, engine } = await ownershipFixture();
+		await engine.exec(`
 			INSERT INTO harness_eval_results
 				(id, harness_version_id, tedi_id, org_id, lane, passed, score, created_at)
 			VALUES
-				('validation-old', 'hv-1', 'tedi-1', 'org-1', 'validation', 1, 0.8, '2026-09-22T00:00:00.000Z'),
-				('empty', 'hv-1', 'tedi-1', 'org-1', '', 0, 0.3, '2026-09-23T00:00:00.000Z'),
-				('explicit', 'hv-1', 'tedi-1', 'org-1', 'default', 0, 0.4, '2026-09-24T00:00:00.000Z'),
-				('null', 'hv-1', 'tedi-1', 'org-1', NULL, 1, 0.9, '2026-09-25T00:00:00.000Z'),
-				('validation-tied', 'hv-1', 'tedi-1', 'org-1', 'validation', 1, 1.0, '2026-09-26T00:00:00.000Z'),
-				('validation-latest', 'hv-1', 'tedi-1', 'org-1', 'validation', 0, 0.2, '2026-09-26T00:00:00.000Z'),
-				('foreign', 'hv-2', 'tedi-2', 'org-2', 'canary', 1, 1.0, '2026-09-27T00:00:00.000Z');
+				('validation-old', 'hv-1', 'tedi-1', 'org-1', 'validation', true, 0.8, '2026-09-22T00:00:00.000Z'),
+				('empty', 'hv-1', 'tedi-1', 'org-1', '', false, 0.3, '2026-09-23T00:00:00.000Z'),
+				('explicit', 'hv-1', 'tedi-1', 'org-1', 'default', false, 0.4, '2026-09-24T00:00:00.000Z'),
+				('null', 'hv-1', 'tedi-1', 'org-1', NULL, true, 0.9, '2026-09-25T00:00:00.000Z'),
+				('validation-tied', 'hv-1', 'tedi-1', 'org-1', 'validation', true, 1.0, '2026-09-26T00:00:00.000Z'),
+				('validation-latest', 'hv-1', 'tedi-1', 'org-1', 'validation', false, 0.2, '2026-09-26T00:00:00.000Z'),
+				('foreign', 'hv-2', 'tedi-2', 'org-2', 'canary', true, 1.0, '2026-09-27T00:00:00.000Z');
 		`);
 		expect(await getEvalSummaryForVersion(db, "hv-1")).toEqual({
 			harnessVersionId: "hv-1",

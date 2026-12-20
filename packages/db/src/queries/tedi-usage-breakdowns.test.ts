@@ -1,39 +1,39 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { billingProviderCostEvidenceVersions } from "../schema/billing-provider-costs";
-import { createDbClient, type DbClient } from "../client";
-import { tediCallCosts } from "../schema/tedi-usage";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
+import { createMigratedPostgres } from "../test/test-postgres";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { getCallCostBreakdowns, getCallCostTotals } from "./tedi-usage-reports";
+
+async function fixture() {
+	const fixture = await createMigratedPostgres();
+	onTestFinished(fixture.close);
+	await fixture.engine.exec(`
+		INSERT INTO organizations (id, name, slug) VALUES ('org-1', 'One', 'one');
+		INSERT INTO tedis (id, organization_id, name, slug) VALUES ('tedi-1', 'org-1', 'One', 'one');
+	`);
+	return fixture;
+}
 
 describe("getCallCostBreakdowns", () => {
 	it("adds up to the totals however many rows the window holds", async () => {
-		const sqlite = new DatabaseSync(":memory:");
-		sqlite.exec("PRAGMA foreign_keys = OFF;");
-		sqlite.exec(schemaDdl(tediCallCosts, billingProviderCostEvidenceVersions));
-		const db = createDbClient(createD1Facade(sqlite)) as DbClient;
-		const insert = sqlite.prepare(
-			`INSERT INTO tedi_call_costs (
+		const { db, engine } = await fixture();
+		const insert = `INSERT INTO tedi_call_costs (
 				id, tedi_id, org_id, gateway_log_id, gateway_id, snapshot_at, model,
 				provider, session_type, source, input_tokens, output_tokens,
 				cache_read_tokens, cache_write_tokens, total_tokens,
 				estimated_cost_usd, session_count, success, cached, data_quality,
 				cost_basis
-			) VALUES (?, 'tedi-1', 'org-1', ?, 'gw', ?, ?, 'azure-openai', 'tedi', ?,
-				10, 5, 0, 0, 15, ?, 1, 1, 0, 'ok', 'legacy_estimate')`,
-		);
+			) VALUES ($1, 'tedi-1', 'org-1', $2, 'gw', $3, $4, 'azure-openai', 'tedi', $5,
+				10, 5, 0, 0, 15, $6, 1, true, false, 'ok', 'legacy_estimate')`;
 		// More rows than the old per-window read cap (300 per day).
 		const rows = 700;
 		for (let i = 0; i < rows; i++) {
-			insert.run(
+			await engine.query(insert, [
 				`cost-${i}`,
 				`log-${i}`,
 				new Date(Date.now() - (i + 1) * 60_000).toISOString(),
 				i % 3 === 0 ? "model-a" : "model-b",
 				i % 2 === 0 ? "gateway" : "voice",
 				0.01,
-			);
+			]);
 		}
 
 		const from = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
@@ -61,19 +61,14 @@ describe("getCallCostBreakdowns", () => {
 		);
 	});
 	it("tells a person's turns from background work that is also stored as operator", async () => {
-		const sqlite = new DatabaseSync(":memory:");
-		sqlite.exec("PRAGMA foreign_keys = OFF;");
-		sqlite.exec(schemaDdl(tediCallCosts, billingProviderCostEvidenceVersions));
-		const db = createDbClient(createD1Facade(sqlite)) as DbClient;
-		const insert = sqlite.prepare(
-			`INSERT INTO tedi_call_costs (
+		const { db, engine } = await fixture();
+		const insert = `INSERT INTO tedi_call_costs (
 				id, tedi_id, org_id, gateway_log_id, gateway_id, snapshot_at, model,
 				provider, session_type, source, run_id, work_item_id, input_tokens,
 				output_tokens, total_tokens, estimated_cost_usd, session_count, success,
 				cached, data_quality, cost_basis
-			) VALUES (?, 'tedi-1', 'org-1', ?, 'gw', ?, 'm', 'azure-openai', ?, ?, ?, ?,
-				10, 5, 15, 0.01, 1, 1, 0, 'ok', 'legacy_estimate')`,
-		);
+			) VALUES ($1, 'tedi-1', 'org-1', $2, 'gw', $3, 'm', 'azure-openai', $4, $5, $6, $7,
+				10, 5, 15, 0.01, 1, true, false, 'ok', 'legacy_estimate')`;
 		const at = new Date().toISOString();
 		const operator = "ai-gateway-log:operator";
 		const calls: Array<[number, string, string, string | null, string | null]> =
@@ -101,7 +96,7 @@ describe("getCallCostBreakdowns", () => {
 		let n = 0;
 		for (const [count, sessionType, source, runId, workItemId] of calls)
 			for (let i = 0; i < count; i++, n++)
-				insert.run(
+				await engine.query(insert, [
 					`c-${n}`,
 					`l-${n}`,
 					at,
@@ -109,7 +104,7 @@ describe("getCallCostBreakdowns", () => {
 					source,
 					runId,
 					workItemId,
-				);
+				]);
 
 		const { callers } = await getCallCostBreakdowns(db, "tedi-1", {});
 		expect(
