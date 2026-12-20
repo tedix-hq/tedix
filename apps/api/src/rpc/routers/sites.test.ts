@@ -398,6 +398,64 @@ describe("site lifecycle confirmation", () => {
 		expect(create).not.toHaveBeenCalled();
 	});
 
+	it("keeps upstream exception text out of CMS errors and logs only its topology", async () => {
+		const upstreamError = new Error("private provider response", {
+			cause: new TypeError("private binding detail"),
+		});
+		const { create, env } = deprovisionEnv();
+		const api = client({ env, platform: true });
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		onTestFinished(() => {
+			warn.mockRestore();
+		});
+
+		mocks.controlCmsPublishedFallback.mockRejectedValueOnce(upstreamError);
+		await expect(api.deprovision(confirmedSite)).rejects.toMatchObject({
+			code: "BAD_GATEWAY",
+			message:
+				"Could not stop serving saved pages before cleanup, so nothing was deleted. Retry deprovision.",
+		});
+
+		mocks.getCmsDeprovisionOperationForOrganization.mockResolvedValueOnce(
+			cleanupReceipt,
+		);
+		create.mockRejectedValueOnce(upstreamError);
+		await expect(api.deprovision(confirmedSite)).rejects.toMatchObject({
+			code: "BAD_GATEWAY",
+			message: "Could not start durable CMS cleanup. Retry deprovision.",
+		});
+
+		mocks.getLatestSucceededCmsDeprovisionBySlug.mockResolvedValueOnce({
+			...cleanupReceipt,
+			status: "succeeded",
+		});
+		mocks.recoverDeletedCmsData.mockRejectedValueOnce(upstreamError);
+		await expect(
+			api.recoverDeletedCmsData({ slug: cmsSite.slug }),
+		).rejects.toMatchObject({
+			code: "BAD_GATEWAY",
+			message: "CMS data recovery failed.",
+		});
+
+		mocks.readCmsContentRows.mockRejectedValueOnce(upstreamError);
+		await expect(
+			api.readCmsContentRows({ siteId: cmsSite.id }),
+		).rejects.toMatchObject({
+			code: "BAD_GATEWAY",
+			message: "CMS storage read failed.",
+		});
+
+		const metadata = {
+			exception: { type: "Error", cause: { type: "TypeError" } },
+		};
+		expect(warn.mock.calls).toEqual([
+			["cms_deprovision_saved_pages_block_failed", metadata],
+			["cms_deprovision_workflow_failed", metadata],
+			["cms_deleted_data_recovery_failed", metadata],
+			["cms_storage_read_failed", metadata],
+		]);
+	});
+
 	it("reuses a running cleanup and keeps its final receipt readable after site deletion", async () => {
 		mocks.getCmsSiteByIdForOrganization.mockResolvedValue(null);
 		mocks.getCmsDeprovisionOperationForOrganization.mockResolvedValue({

@@ -13,6 +13,7 @@ import {
 	updateCmsDeprovisionOperation,
 } from "@tedix/db/queries/cms-deprovision-operations";
 import { getTenantBundleSummary } from "@tedix/db/queries/tenant-bundles";
+import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { auditActor } from "../audit-helpers";
 import { requireOrgId } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
@@ -306,10 +307,12 @@ export const deprovisionSiteProcedure = authedSitesOs.deprovision
 					"deprovision",
 				);
 			} catch (error) {
+				console.warn("cms_deprovision_saved_pages_block_failed", {
+					exception: safeExceptionTopology(error),
+				});
 				throw createError(
 					ErrorCodes.BAD_GATEWAY,
-					`Could not stop serving saved pages before cleanup, so nothing was deleted. Retry deprovision. Cause: ${error instanceof Error ? error.message : String(error)}`,
-					error,
+					"Could not stop serving saved pages before cleanup, so nothing was deleted. Retry deprovision.",
 				);
 			}
 			try {
@@ -340,10 +343,12 @@ export const deprovisionSiteProcedure = authedSitesOs.deprovision
 		try {
 			receipt = await ensureCmsDeprovisionWorkflow(context, receipt, true);
 		} catch (error) {
+			console.warn("cms_deprovision_workflow_failed", {
+				exception: safeExceptionTopology(error),
+			});
 			throw createError(
 				ErrorCodes.BAD_GATEWAY,
-				`Could not start durable CMS cleanup: ${error instanceof Error ? error.message : String(error)}`,
-				error,
+				"Could not start durable CMS cleanup. Retry deprovision.",
 			);
 		}
 		await auditCmsSiteOperation(
@@ -399,11 +404,10 @@ export const recoverDeletedCmsDataProcedure =
 			try {
 				recovery = await recoverDeletedCmsData(context.env, receipt.slug);
 			} catch (error) {
-				throw createError(
-					ErrorCodes.BAD_GATEWAY,
-					`CMS data recovery failed: ${error instanceof Error ? error.message : String(error)}`,
-					error,
-				);
+				console.warn("cms_deleted_data_recovery_failed", {
+					exception: safeExceptionTopology(error),
+				});
+				throw createError(ErrorCodes.BAD_GATEWAY, "CMS data recovery failed.");
 			}
 			await auditCmsSiteOperation(
 				context,
@@ -434,11 +438,10 @@ export const readCmsContentRowsProcedure = authedSitesOs.readCmsContentRows
 					: undefined,
 			);
 		} catch (error) {
-			throw createError(
-				ErrorCodes.BAD_GATEWAY,
-				`CMS storage read failed: ${error instanceof Error ? error.message : String(error)}`,
-				error,
-			);
+			console.warn("cms_storage_read_failed", {
+				exception: safeExceptionTopology(error),
+			});
+			throw createError(ErrorCodes.BAD_GATEWAY, "CMS storage read failed.");
 		}
 		await auditCmsSiteOperation(context, site, "cms_site.storage_read");
 		return { slug: site.slug, ...content };
