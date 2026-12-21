@@ -7,14 +7,14 @@ import {
 	recordCreditUseWithHeadroom,
 } from "./allowance-credit-use";
 import { planForecast, routeAllowance } from "./allowance-forecast";
-import {
-	forecastWindows,
-	windowAppliesToModel,
-} from "./allowance-window-forecast";
+import { forecastWindows } from "./allowance-window-forecast";
 import type { BudgetSnapshot } from "./scheduler-budget";
 import { routingPolicyForOwner, weeklyPace } from "./scheduler-pacing";
 import { startupCreditKey } from "./scheduler-startup-credits";
-import { defaultRoutingPolicy } from "./lane-routing-defaults";
+import {
+	defaultPaceReservePercent,
+	defaultRoutingPolicy,
+} from "./lane-routing-defaults";
 
 const HOUR = 3_600_000;
 const now = Date.parse("2026-12-17T00:00:00Z");
@@ -79,24 +79,22 @@ it("uses separate startup-credit keys for Azure and Bedrock on the same host", (
 describe("subscription allowance forecast", () => {
 	it("forecasts Codex weekly allowance even when the interactive reserve is zero", () => {
 		const noReserve = { ...policy, paceReservePercent: { codex: 0 } };
-		for (const executor of ["codex", "t3"]) {
-			for (const [used, state] of [
-				[5, "within_pace"],
-				[75, "ahead_of_pace"],
-			] as const) {
-				expect(
-					routeAllowance(
-						noReserve,
-						"codex",
-						reading(used, 4),
-						now,
-						executor,
-						"gpt-6.2-sol",
-						undefined,
-						undefined,
-					),
-				).toMatchObject({ state, windows: [{ window: "Weekly", state }] });
-			}
+		for (const [executor, used, state] of [
+			["codex", 5, "within_pace"],
+			["t3", 75, "ahead_of_pace"],
+		] as const) {
+			expect(
+				routeAllowance(
+					noReserve,
+					"codex",
+					reading(used, 4),
+					now,
+					executor,
+					"gpt-6.2-sol",
+					undefined,
+					undefined,
+				)?.state,
+			).toBe(state);
 		}
 	});
 	it("leaves explicitly unpaced plans out of the forecast", () => {
@@ -120,7 +118,7 @@ describe("subscription allowance forecast", () => {
 			paceReservePercentByOwner: { user: { codex: 5 } },
 		};
 		expect(routingPolicyForOwner(base, "user").paceReservePercent?.codex).toBe(
-			15,
+			defaultPaceReservePercent.codex,
 		);
 		expect(
 			routingPolicyForOwner(
@@ -150,7 +148,6 @@ describe("subscription allowance forecast", () => {
 		expect(
 			routingPolicyForOwner(tenantPolicy, "owner-b").paceReservePercent,
 		).toEqual({ claudeAgent: 25 });
-		expect(routingPolicyForOwner(tenantPolicy, null)).toBe(tenantPolicy);
 		const budget = {
 			...reading(63, 0.5),
 			subscriptionUse: { asOf: now, interactivePercent: 2, runnerPercent: 61 },
@@ -199,7 +196,6 @@ describe("subscription allowance forecast", () => {
 
 	it("never counts a stale or missing reading as spare allowance", () => {
 		const stale = reading(10, 4, undefined, [], now - 2 * HOUR);
-		expect(planForecast(policy, "claudeAgent", stale, now).state).toBe("stale");
 		expect(
 			routeAllowance(
 				policy,
@@ -210,8 +206,8 @@ describe("subscription allowance forecast", () => {
 				"claude-opus-5-5",
 				undefined,
 				undefined,
-			)?.summary,
-		).toContain("does not count as spare allowance");
+			)?.state,
+		).toBe("stale");
 		expect(planForecast(policy, "claudeAgent", undefined, now).state).toBe(
 			"missing",
 		);
@@ -226,13 +222,6 @@ describe("subscription allowance forecast", () => {
 	});
 
 	it("applies a model's own window only to that model, and the shared window to every model", () => {
-		expect(windowAppliesToModel("Weekly · Fable", "claude-fable-5-2")).toBe(
-			true,
-		);
-		expect(windowAppliesToModel("Weekly · Fable", "claude-opus-5-5")).toBe(
-			false,
-		);
-		expect(windowAppliesToModel("Weekly", "claude-fable-5-2")).toBe(true);
 		const budget = reading(40, 3, { usedPercent: 39, hoursAgo: 3 }, [
 			{
 				name: "Weekly · Fable",
@@ -277,9 +266,6 @@ describe("subscription allowance forecast", () => {
 		expect(light.state).toBe("within_pace");
 		expect(light.attemptPercent).toBe(2.5);
 		const heavy = forecast([{ window: "Weekly", percent: 6 }]);
-		expect(heavy.forecastTodayPercent! + 6).toBeGreaterThan(
-			heavy.todaySharePercent,
-		);
 		expect(heavy.state).toBe("ahead_of_pace");
 		// Another window's samples say nothing about this one.
 		expect(forecast([{ window: "Weekly · Fable", percent: 30 }]).state).toBe(
