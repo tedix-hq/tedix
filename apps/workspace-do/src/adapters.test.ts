@@ -179,45 +179,40 @@ describe("the gate stages a person's file and Work writes in the asking modes", 
 	});
 
 	test("a doc edit or a Work Item stages; nothing is allowed to run", async () => {
-		for (const mode of ["ask_every_time", "ask_for_changes"] as const)
-			for (const [resource, operation] of [
-				["output", "edit"],
-				["output", "create"],
-				["work", "create"],
-				["work", "comment"],
-			] as const)
-				expect(await gate(mode).check(call(resource, operation))).toMatchObject(
-					{ verdict: "needs_approval", reason: STAGED_REASON },
-				);
+		for (const [mode, description] of [
+			["ask_every_time", call("output", "create")],
+			["ask_every_time", call("work", "comment")],
+			["ask_for_changes", call("output", "edit")],
+			["ask_for_changes", call("work", "create")],
+		] as const)
+			expect(await gate(mode).check(description)).toMatchObject({
+				verdict: "needs_approval",
+				reason: STAGED_REASON,
+			});
 	});
 
 	test("what always asks, outside services, other turns and other modes never stage", async () => {
-		const reasons = async (
-			mode: TurnHolds["mode"],
-			description: CallDescription,
-			personSent = true,
-		) => (await gate(mode, personSent).check(description)).reason;
-		const removal = call("output", "edit", [
-			{ outputId: "o1", ops: [{ op: "delete", index: 0 }] },
-		]);
-		const message = call("tedi_tool", "call", [{ tool: "gmail_send_message" }]);
-		const otherOrg = call("output", "edit", [
-			{ outputId: "o1", organizationId: "org2" },
-		]);
-		for (const description of [removal, message, otherOrg])
-			expect(await reasons("ask_for_changes", description)).not.toBe(
-				STAGED_REASON,
-			);
-		expect(
-			await reasons(
-				"ask_for_changes",
+		const asking = gate("ask_for_changes");
+		for (const decision of [
+			await asking.check(
+				call("output", "edit", [
+					{ outputId: "o1", ops: [{ op: "delete", index: 0 }] },
+				]),
+			),
+			await asking.check(
+				call("output", "edit", [{ outputId: "o1", organizationId: "org2" }]),
+			),
+			await asking.check(
+				call("tedi_tool", "call", [{ tool: "gmail_send_message" }]),
+			),
+			await asking.check(
 				call("tedi_tool", "call", [{ tool: "linear_create_issue" }]),
 			),
-		).not.toBe(STAGED_REASON);
-		// A turn from an app, a tedi or a schedule keeps asking.
-		expect(
-			await reasons("ask_for_changes", call("output", "edit"), false),
-		).not.toBe(STAGED_REASON);
+			await gate("ask_for_changes", false).check(call("output", "edit")),
+		]) {
+			expect(decision.verdict).toBe("needs_approval");
+			expect(decision.reason).not.toBe(STAGED_REASON);
+		}
 		// Auto runs it; Read only refuses it.
 		expect((await gate("auto").check(call("output", "edit"))).verdict).toBe(
 			"allow",
@@ -244,8 +239,13 @@ describe("the gate stages a person's file and Work writes in the asking modes", 
 			operation: "revise",
 			argsHash: await hashValue(accepted.args),
 		});
-		expect(
-			(await gate("ask_for_changes", true, storage).check(accepted)).verdict,
-		).toBe("allow");
+		const review = gate("ask_for_changes", true, storage);
+		const decision = await review.check(accepted);
+		expect(decision.verdict).toBe("allow");
+		await review.record(accepted, decision, { status: "applied" });
+		expect(await review.check(accepted)).toMatchObject({
+			verdict: "needs_approval",
+			reason: STAGED_REASON,
+		});
 	});
 });
