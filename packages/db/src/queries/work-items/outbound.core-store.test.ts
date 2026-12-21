@@ -7,11 +7,11 @@ import { appendCardRevision, listCardRevisions } from "./card-revisions";
 import {
 	listOutbound,
 	outboundApprovalHistory,
-	outboundInteractionOverlays,
-	putOutboundPolicy,
 	saveOutbound,
 	sweepStuckOutboundReviews,
 } from "./outbound";
+import { outboundInteractionOverlays } from "./outbound-overlays";
+import { putOutboundPolicy } from "./outbound-policy";
 import {
 	countConsecutiveAutoReplies,
 	getPreviousSessionDraftTurnType,

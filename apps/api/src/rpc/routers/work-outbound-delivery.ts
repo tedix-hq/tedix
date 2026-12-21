@@ -1,6 +1,6 @@
 import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning-config";
 import { listConnectionInstances } from "@tedix/db/queries/connection-instances";
-import { getOutboundPolicy } from "@tedix/db/queries/work-items/outbound";
+import { getOutboundPolicy } from "@tedix/db/queries/work-items/outbound-policy";
 import type {
 	OutboundDraft,
 	OutboundRecord,

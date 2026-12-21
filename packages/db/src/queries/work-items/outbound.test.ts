@@ -3,14 +3,13 @@ import { createMigratedPostgres } from "../../test/test-postgres";
 import { cancelWorkInteraction } from "./interaction-transitions";
 import type { OutboundState } from "@tedix/api-contract/schemas/outbound";
 import {
-	getOutboundPolicy,
-	putOutboundPolicy,
 	listOutbound,
 	saveOutbound,
 	outboundApprovalHistory,
-	outboundInteractionOverlays,
 	sweepStuckOutboundReviews,
 } from "./outbound";
+import { outboundInteractionOverlays } from "./outbound-overlays";
+import { getOutboundPolicy, putOutboundPolicy } from "./outbound-policy";
 
 const WORK = "11111111-1111-4111-8111-111111111111";
 const REVIEWER = "22222222-2222-4222-8222-222222222222";

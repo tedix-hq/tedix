@@ -5,7 +5,7 @@ import {
 	reviewedOutbound,
 	type OutboundState,
 } from "@tedix/api-contract/schemas/outbound";
-import { getOutboundPolicy } from "@tedix/db/queries/work-items/outbound";
+import { getOutboundPolicy } from "@tedix/db/queries/work-items/outbound-policy";
 import { requireOrgId } from "../org-scope";
 import { createError, ErrorCodes, type BaseContext } from "../orpc";
 import { recordObservedLearningInteraction } from "../../services/learning-interaction-recorder";

@@ -8,11 +8,13 @@ import {
 } from "@tedix/api-contract/schemas/outbound";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
 import {
-	getOutboundPolicy,
-	putOutboundPolicy,
 	listOutbound,
 	outboundApprovalHistory,
 } from "@tedix/db/queries/work-items/outbound";
+import {
+	getOutboundPolicy,
+	putOutboundPolicy,
+} from "@tedix/db/queries/work-items/outbound-policy";
 import { getMemberByCanonicalUserId } from "@tedix/db/queries/member-reads";
 import {
 	getUserConfig,

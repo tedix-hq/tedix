@@ -23,7 +23,7 @@ import {
 	buildOutboundInteractionOverlaysStatement,
 	parseOutboundInteractionOverlayRows,
 	type OutboundInteractionOverlay,
-} from "./outbound";
+} from "./outbound-overlays";
 import {
 	buildDecisionCardPresentationsStatement,
 	formatDecisionCardPresentationRows,

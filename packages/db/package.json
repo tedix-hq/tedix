@@ -111,6 +111,8 @@
 		"./schema/tedi-console": "./src/schema/tedi-console.ts",
 		"./queries/tedi-console": "./src/queries/tedi-console.ts",
 		"./queries/work-items/outbound": "./src/queries/work-items/outbound.ts",
+		"./queries/work-items/outbound-overlays": "./src/queries/work-items/outbound-overlays.ts",
+		"./queries/work-items/outbound-policy": "./src/queries/work-items/outbound-policy.ts",
 		"./queries/billing/provider-cost-evidence": "./src/queries/billing/provider-cost-evidence.ts",
 		"./queries/billing/cost-rollups": "./src/queries/billing/cost-rollups.ts",
 		"./queries/billing/gateway-reconciliation": "./src/queries/billing/gateway-reconciliation.ts",

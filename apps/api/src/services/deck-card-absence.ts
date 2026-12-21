@@ -4,7 +4,7 @@ import type { DecisionLearningModel } from "@tedix/api-contract/schemas/decision
 import type { DeckRoutingPolicy } from "@tedix/api-contract/schemas/os-decision-deck";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
 import { getWorkInteractionAttention } from "@tedix/db/queries/work-items/interaction-attention";
-import { outboundInteractionOverlays } from "@tedix/db/queries/work-items/outbound";
+import { outboundInteractionOverlays } from "@tedix/db/queries/work-items/outbound-overlays";
 import { listDecisionCardPresentations } from "@tedix/db/queries/work-items/card-presentation";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { requireOrgId } from "../rpc/org-scope";

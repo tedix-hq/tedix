@@ -6,7 +6,7 @@ import { getWorkInteractionAttention } from "@tedix/db/queries/work-items/intera
 import { listWorkInteractionDeliveries } from "@tedix/db/queries/work-items/interaction-deliveries";
 import { listWorkInteractionResponses } from "@tedix/db/queries/work-items/interaction-response-reads";
 import type { InteractionActor } from "@tedix/db/queries/work-items/interactions";
-import { outboundInteractionOverlays } from "@tedix/db/queries/work-items/outbound";
+import { outboundInteractionOverlays } from "@tedix/db/queries/work-items/outbound-overlays";
 import { getLatestReplyDraft } from "@tedix/db/queries/work-items/reply-draft-reads";
 import { listWorkOwnershipRecipients } from "@tedix/db/queries/work-items/route-ownership-request";
 import type * as z from "zod";
