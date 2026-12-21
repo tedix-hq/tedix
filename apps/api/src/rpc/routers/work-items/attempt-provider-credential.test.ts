@@ -1,4 +1,3 @@
-import { DatabaseSync } from "node:sqlite";
 import { createDbClient } from "@tedix/db/client";
 import {
 	hasRelayedAttemptCalls,
@@ -65,9 +64,7 @@ const org = "11111111-1111-4111-8111-111111111111";
 const work = "33333333-3333-4333-8333-333333333333";
 const attempt = "44444444-4444-4444-8444-444444444444";
 const secret = "FICTIONALKEYID0001:example-secret-access-key-value";
-const databases: DatabaseSync[] = [];
 afterEach(() => {
-	for (const db of databases.splice(0)) db.close();
 	vi.useRealTimers();
 	vi.unstubAllGlobals();
 	vi.resetAllMocks();
@@ -149,17 +146,18 @@ function contexts(db: BaseContext["db"]) {
 		}) as unknown as BaseContext;
 }
 
-function fixture(routing: Record<string, string>) {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	databases.push(sqlite);
-	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
-	sqlite.exec(seedAttempt(routing));
-	const as = contexts(createDbClient(createD1Facade(sqlite)));
+async function fixture(routing: Record<string, string>) {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(
+		"DROP TRIGGER work_attempt_admission_insert_guard ON work_attempts",
+	);
+	await engine.exec(seedAttempt(routing));
 	const euOnly = () =>
-		sqlite.exec(
+		engine.exec(
 			`INSERT INTO organization_residency_policies(organization_id,mode,revision,updated_at,updated_by) VALUES('${org}','eu',1,'2026-12-10T00:00:00.000Z','owner')`,
 		);
-	return Object.assign(as, { sqlite, euOnly });
+	return Object.assign(contexts(db), { engine, euOnly });
 }
 
 const call = (
@@ -253,7 +251,7 @@ const settle = (
 
 describe("own-key credentials for an Attempt", () => {
 	it("gives the Attempt's holder temporary credentials for the key its route names", async () => {
-		const as = fixture(bedrockRoute);
+		const as = await fixture(bedrockRoute);
 		await expect(call(as("runner"))).resolves.toMatchObject({
 			provider: "key/aws-bedrock",
 			region: "us-east-1",
@@ -271,7 +269,7 @@ describe("own-key credentials for an Attempt", () => {
 	});
 
 	it("reports a server without the master key as unavailable, not as the organization's key", async () => {
-		const as = fixture(bedrockRoute);
+		const as = await fixture(bedrockRoute);
 		const keyless = Object.assign(as("runner"), { env: {} });
 		await expect(call(keyless)).rejects.toMatchObject({
 			code: "SERVICE_UNAVAILABLE",
@@ -285,12 +283,12 @@ describe("own-key credentials for an Attempt", () => {
 	});
 
 	it("refuses another executor, an Attempt routed elsewhere and a key not turned on for coding before reading the key", async () => {
-		const as = fixture({ modelProvider: "amazon-bedrock", model: "x" });
+		const as = await fixture({ modelProvider: "amazon-bedrock", model: "x" });
 		await expect(call(as("other"))).rejects.toThrow();
 		await expect(call(as("runner"))).rejects.toThrow(
 			"This Attempt was not routed to key/aws-bedrock",
 		);
-		const routed = fixture(bedrockRoute);
+		const routed = await fixture(bedrockRoute);
 		const { useForCodingWork: _on, ...off } = key;
 		mocks.providers.mockResolvedValue({ "key/aws-bedrock": off });
 		await expect(call(routed("runner"))).rejects.toThrow(
@@ -408,7 +406,7 @@ describe("own-key credentials for an Attempt", () => {
 		"relays $vendor with the organization's key on the admitted model, meters its stream and stops at the lease, limit or switch-off",
 		async ({ vendor, model, path, events, upstream: target, ...e }) => {
 			const provider = "provider" in e ? e.provider : `key/${vendor}`;
-			const as = fixture({ modelProvider: provider, model });
+			const as = await fixture({ modelProvider: provider, model });
 			const context = as("runner");
 			const entry: object =
 				"entry" in e
@@ -451,12 +449,13 @@ describe("own-key credentials for an Attempt", () => {
 				}),
 			).resolves.toMatchObject([{ model: ledger, calls: 1, tokens: 120 }]);
 			expect(
-				as.sqlite.prepare("SELECT work_item_id FROM tedi_call_costs").all(),
+				(await as.engine.query("SELECT work_item_id FROM tedi_call_costs"))
+					.rows,
 			).toEqual([{ work_item_id: work }]);
 			expect((await send("another-model")).status).toBe(400);
 			// The key outlives the Attempt's lease; the relay still refuses it.
 			expect((await send(model, Date.now() + 600_000)).status).toBe(403);
-			as.sqlite.exec("UPDATE tedi_call_costs SET estimated_cost_usd = 1");
+			await as.engine.exec("UPDATE tedi_call_costs SET estimated_cost_usd = 1");
 			mocks.providers.mockResolvedValue({
 				[provider]: { ...entry, monthlySpendLimitUsd: 0.5 },
 			});
@@ -470,7 +469,7 @@ describe("own-key credentials for an Attempt", () => {
 	);
 
 	it("times out missing upstream headers and lets a longer stream finish", async () => {
-		const as = fixture(gatewayRoute);
+		const as = await fixture(gatewayRoute);
 		mocks.providers.mockResolvedValue(gatewayAt("https://llm.example.com/v1"));
 		const context = as("runner");
 		const credential = await relayCredential(
@@ -541,10 +540,10 @@ describe("own-key credentials for an Attempt", () => {
 	});
 
 	it("runs a pinned runner's Attempt for an EU-only organization only on a verified EU route", async () => {
-		const as = fixture(gatewayRoute);
+		const as = await fixture(gatewayRoute);
 		mocks.providers.mockResolvedValue(gatewayAt("https://llm.example.com/v1"));
 		const context = as("runner");
-		as.euOnly();
+		await as.euOnly();
 		// Only a different endpoint is verified EU: no credential, no key read.
 		await publishResidencyProvider(
 			context.db,
@@ -611,8 +610,8 @@ describe("own-key credentials for an Attempt", () => {
 		expect(upstream).toHaveBeenCalledTimes(1);
 		await relay.settled();
 		// Direct Bedrock credentials in a US region are never issued.
-		const bedrock = fixture(bedrockRoute);
-		bedrock.euOnly();
+		const bedrock = await fixture(bedrockRoute);
+		await bedrock.euOnly();
 		await expect(call(bedrock("runner"))).rejects.toThrow(
 			"EU model processing",
 		);
@@ -620,7 +619,7 @@ describe("own-key credentials for an Attempt", () => {
 	});
 
 	it("distinguishes upstream key refusals from Attempt authentication failures", async () => {
-		const as = fixture(gatewayRoute);
+		const as = await fixture(gatewayRoute);
 		mocks.providers.mockResolvedValue(gatewayAt("https://llm.example.com/v1"));
 		const context = as("runner");
 		const credential = await relayCredential(context, "gateway/acme");
@@ -652,7 +651,7 @@ describe("own-key credentials for an Attempt", () => {
 	});
 
 	it("returns a fixed message when the relay key cannot be minted and logs no error text", async () => {
-		const as = fixture(gatewayRoute);
+		const as = await fixture(gatewayRoute);
 		mocks.providers.mockResolvedValue(gatewayAt("https://llm.example.com/v1"));
 		const leaked = "signing failed with platform-token near secret-material";
 		mocks.mintFailure = new Error(leaked);
@@ -673,16 +672,15 @@ describe("own-key credentials for an Attempt", () => {
 
 	async function spendFixture(store: string, routing: Record<string, string>) {
 		if (store === "d1") {
-			const as = fixture(routing);
-			return { context: as("runner"), engine: as.sqlite };
+			const sqlite = createMigratedSqlite({ foreignKeys: false });
+			onTestFinished(() => sqlite.close());
+			sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
+			sqlite.exec(seedAttempt(routing));
+			const as = contexts(createDbClient(createD1Facade(sqlite)));
+			return { context: as("runner"), engine: sqlite };
 		}
-		const { db, engine, close } = await createMigratedPostgres();
-		onTestFinished(close);
-		await engine.exec(
-			"DROP TRIGGER work_attempt_admission_insert_guard ON work_attempts",
-		);
-		await engine.exec(seedAttempt(routing));
-		return { context: contexts(db)("runner"), engine };
+		const as = await fixture(routing);
+		return { context: as("runner"), engine: as.engine };
 	}
 
 	it.each(["d1", "postgres"])(
@@ -766,7 +764,7 @@ describe("own-key credentials for an Attempt", () => {
 	);
 
 	it("gives direct AWS credentials for a model the relay cannot run only without a spend limit", async () => {
-		const context = fixture(bedrockRoute)("runner");
+		const context = (await fixture(bedrockRoute))("runner");
 		mocks.providers.mockResolvedValue({
 			"key/aws-bedrock": { ...key, monthlySpendLimitUsd: 50 },
 		});
@@ -775,7 +773,7 @@ describe("own-key credentials for an Attempt", () => {
 	});
 
 	it("counts direct Bedrock usage from the meter in covered regions and from settlement elsewhere", async () => {
-		const context = fixture(bedrockRoute)("runner");
+		const context = (await fixture(bedrockRoute))("runner");
 		Object.assign(context.env, {
 			AWS_BEDROCK_METER_ACCESS_KEY_ID: "meter-key",
 			AWS_BEDROCK_METER_SECRET_ACCESS_KEY: "meter-secret",
