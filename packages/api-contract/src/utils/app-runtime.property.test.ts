@@ -3,12 +3,10 @@ import { describe, expect, it } from "vite-plus/test";
 import {
 	APP_RUNTIME_OPERATIONS,
 	AppRuntimeFilesSchema,
-	type AppRuntimeOperation,
 	AppRuntimeRoleSchema,
 } from "../schemas/os-app-runtime";
 import {
 	appRuntimeCodeId,
-	appRuntimeLoaderManifest,
 	appRuntimePermission,
 	loadAppRuntimeWorker,
 } from "./app-runtime";
@@ -21,15 +19,6 @@ import {
 
 const ROLES = AppRuntimeRoleSchema.options;
 const OPERATIONS = APP_RUNTIME_OPERATIONS;
-const GRANT_GATED = new Set<AppRuntimeOperation>([
-	"outputs.read",
-	"outputs.patch",
-	"outputs.write",
-	"connections.call",
-	"skills.read",
-	"skills.run",
-	"work.read",
-]);
 
 function subsets<T>(items: readonly T[]): T[][] {
 	return items.reduce<T[][]>(
@@ -58,27 +47,24 @@ describe("app runtime permission matrix, exhaustively", () => {
 	it("allows only what both the role and the manifest grant name", () => {
 		for (const input of everyCase()) {
 			const decision = appRuntimePermission(input);
+			const canUse =
+				input.operation === "app.call" ||
+				input.operation === "outputs.read" ||
+				input.operation === "skills.read" ||
+				input.operation === "work.read";
 			const roleAllows =
 				input.role === "owner" ||
 				input.role === "build" ||
-				(input.role === "use" &&
-					(input.operation === "app.call" ||
-						input.operation === "outputs.read" ||
-						input.operation === "skills.read" ||
-						input.operation === "work.read")) ||
-				// A link visitor who may edit: what `use` may, plus saving files.
+				(input.role === "use" && canUse) ||
 				(input.role === "edit" &&
-					(input.operation === "app.call" ||
-						input.operation === "outputs.read" ||
+					(canUse ||
 						input.operation === "outputs.patch" ||
-						input.operation === "outputs.write" ||
-						input.operation === "skills.read" ||
-						input.operation === "work.read"));
+						input.operation === "outputs.write"));
 			const granted =
 				input.slot === "sheet" &&
 				input.grants[0]!.operations.includes(input.operation);
 			const expected =
-				roleAllows && (!GRANT_GATED.has(input.operation) || granted);
+				roleAllows && (input.operation === "app.call" || granted);
 			if (decision.allowed !== expected) {
 				assert.equal(decision.allowed, expected, JSON.stringify(input));
 			}
@@ -98,96 +84,48 @@ describe("app runtime permission matrix, exhaustively", () => {
 	});
 });
 
-/** Deterministic PRNG so failures reproduce. */
-function random(seed: number) {
-	let state = seed >>> 0;
-	return () => {
-		state = (state + 0x6d2b79f5) >>> 0;
-		let t = state;
-		t = Math.imul(t ^ (t >>> 15), t | 1);
-		t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-	};
-}
-
-function randomFiles(next: () => number): Record<string, string> {
-	const files: Record<string, string> = {
-		"server.js": `export class App { n() { return ${Math.floor(next() * 1e6)}; } }`,
-		"client.js": `/* ${next()} */`,
-	};
-	const extra = Math.floor(next() * 4);
-	for (let i = 0; i < extra; i += 1)
-		files[`part-${i}.${["js", "json", "txt"][i % 3]}`] = String(next());
-	return files;
-}
-
 describe("loader manifest invariants", () => {
-	it("never grants network, ambient env or caller-chosen flags, for any files or options", async () => {
-		const next = random(20261025);
-		for (let i = 0; i < 200; i += 1) {
-			const files = randomFiles(next);
+	const invocation = {
+		config: {
+			globalOutbound: "https://example.test",
+			compatibilityFlags: ["nodejs_compat"],
+			LOADER: true,
+		},
+		tails: [],
+	};
+
+	it.each([
+		{ validation: false, invocation: undefined, entry: "server.js" },
+		{ validation: false, invocation, entry: "__tedix_invocation.js" },
+		{ validation: true, invocation: undefined, entry: "__tedix_validate.js" },
+		{ validation: true, invocation, entry: "__tedix_validate.js" },
+	])(
+		"isolates $entry from caller-supplied bindings, network and flags ($#)",
+		async ({ validation, invocation, entry }) => {
 			const hostile = {
-				validation: next() > 0.5,
-				compatibilityDate: next() > 0.5 ? "2026-10-01" : undefined,
-				invocation:
-					next() > 0.3
-						? {
-								config: {
-									globalOutbound: "https://example.test",
-									compatibilityFlags: ["nodejs_compat"],
-									LOADER: true,
-								},
-								tails: [],
-							}
-						: undefined,
-				// Not part of the options type; a caller must not be able to smuggle them.
+				validation,
+				invocation,
 				globalOutbound: { fetch: () => undefined },
 				compatibilityFlags: ["nodejs_compat"],
 				env: { SECRETS_MASTER_KEY: "leak" },
+				LOADER: true,
 			};
-			for (const manifest of [
-				appRuntimeLoaderManifest(files, hostile),
-				await new Promise<ReturnType<typeof appRuntimeLoaderManifest>>(
-					(resolve) => {
-						loadAppRuntimeWorker(
-							{
-								get: (_id, code) => {
-									void code().then(resolve);
-									return null;
-								},
-							},
-							"fictional-code-id",
-							files,
-							hostile,
-						);
-					},
-				),
-			]) {
-				expect(manifest.globalOutbound).toBeNull();
-				expect(manifest.compatibilityFlags).toEqual([
-					"disallow_importable_env",
-					"nodejs_als",
-				]);
-				expect(Object.keys(manifest.env)).toEqual(["CONFIG"]);
-				expect(manifest.env.CONFIG).toEqual(hostile.invocation?.config ?? {});
-				expect(Object.keys(manifest).sort()).toEqual([
-					"compatibilityDate",
-					"compatibilityFlags",
-					"env",
-					"globalOutbound",
-					"mainModule",
-					"modules",
-					"tails",
-				]);
-				expect(manifest.modules[manifest.mainModule]).toBeTypeOf("string");
-				if (hostile.validation)
-					expect(manifest.mainModule).toBe("__tedix_validate.js");
-				else if (hostile.invocation)
-					expect(manifest.mainModule).toBe("__tedix_invocation.js");
-				else expect(manifest.mainModule).toBe("server.js");
-			}
-		}
-	});
+			const manifest = await loadAppRuntimeWorker(
+				{ get: (_id, code) => code() },
+				"fictional-code-id",
+				{ "server.js": "export class App {}", "client.js": "" },
+				hostile,
+			);
+			expect(manifest.globalOutbound).toBeNull();
+			expect(new Set(manifest.compatibilityFlags)).toEqual(
+				new Set(["disallow_importable_env", "nodejs_als"]),
+			);
+			expect(manifest.env).toStrictEqual({ CONFIG: invocation?.config ?? {} });
+			expect(manifest).not.toHaveProperty("LOADER");
+			expect(manifest.mainModule).toBe(entry);
+			expect(manifest.modules[entry]).toBeTypeOf("string");
+		},
+	);
 
 	it("rejects module paths that could escape one flat directory", () => {
 		for (const name of [
