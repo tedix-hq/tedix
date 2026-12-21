@@ -114,6 +114,8 @@
 		"lint-wrangler.ts",
 		"mcp/sync-tool-schemas.ts",
 		"mcp/sync-tool-schemas.test.ts",
+		"mcp/tool-schema-projection-endpoints.ts",
+		"mcp/tool-schema-reader-support.ts",
 		"mcp/tool-collision-report.ts",
 		"oss/dependency-licenses.ts",
 		"oss/git-env.ts",

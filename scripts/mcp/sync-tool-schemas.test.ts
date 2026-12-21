@@ -6,13 +6,13 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { main } from "./sync-tool-schemas.ts";
 import {
-	main,
 	READER_DEADLINE_MS,
 	type ReaderChild,
 	type ReaderIo,
 	type ReaderTools,
-} from "./sync-tool-schemas.ts";
+} from "./tool-schema-reader-support.ts";
 
 const FICTION_TOKEN = "fiction-cloudflare-token-0123456789";
 const tools: ReaderTools = {
