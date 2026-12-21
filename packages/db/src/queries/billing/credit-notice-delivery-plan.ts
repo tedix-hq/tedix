@@ -11,7 +11,6 @@ import { coreTable } from "../../core-store/client";
 import { anyIds } from "../../core-store/dialect";
 import { billingAccounts as schemaBillingAccounts } from "../../schema/billing";
 import {
-	type CreditNoticeDeliveryChannel,
 	CREDIT_NOTICE_DELIVERY_CHANNELS,
 	billingCreditNoticeDeliveries as schemaBillingCreditNoticeDeliveries,
 	billingCreditNotices as schemaBillingCreditNotices,
@@ -19,38 +18,15 @@ import {
 } from "../../schema/billing-credits";
 import { organizationMembers as schemaOrganizationMembers } from "../../schema/organization-members";
 import {
+	type PlanCreditNoticeDeliveriesResult,
+	creditNoticeDeliveryId,
+} from "./credit-notice-delivery-id";
+import {
 	type CreditNoticeRecipient,
 	adminMembersQuery,
 	filterOnly,
 	groupAdminRecipients,
 } from "./credit-notice-recipients";
-
-function creditNoticeDeliveryId(input: {
-	organizationId: string;
-	periodStart: string;
-	threshold: number;
-	/** The capped member's sign-in subject; '' for the organization's notice. */
-	subjectKey?: string;
-	channel: CreditNoticeDeliveryChannel;
-	recipientUserId: string;
-}): string {
-	return [
-		"credit-notice",
-		input.organizationId,
-		input.periodStart,
-		input.threshold,
-		...(input.subjectKey ? [input.subjectKey] : []),
-		input.channel,
-		input.recipientUserId,
-	].join(":");
-}
-
-export interface PlanCreditNoticeDeliveriesResult {
-	notices: number;
-	queued: number;
-	/** Notices from a period that already ended; stamped, nothing queued. */
-	stale: number;
-}
 
 /** D1 binds at most 100 parameters per statement; a delivery row binds 13. */
 const DELIVERY_INSERT_CHUNK_ROWS = 7;

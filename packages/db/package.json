@@ -128,6 +128,7 @@
 		"./queries/billing/top-up-packs": "./src/queries/billing/top-up-packs.ts",
 		"./queries/billing/credit-notice-deliveries": "./src/queries/billing/credit-notice-deliveries.ts",
 		"./queries/billing/credit-notice-deck-card": "./src/queries/billing/credit-notice-deck-card.ts",
+		"./queries/billing/credit-notice-delivery-id": "./src/queries/billing/credit-notice-delivery-id.ts",
 		"./queries/billing/credit-notice-delivery-plan": "./src/queries/billing/credit-notice-delivery-plan.ts",
 		"./queries/billing/credit-notice-recipients": "./src/queries/billing/credit-notice-recipients.ts",
 		"./schema/provider-events": "./src/schema/provider-events.ts",
