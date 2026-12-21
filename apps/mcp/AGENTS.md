@@ -226,7 +226,11 @@ A request answers from it at once; an answer over five seconds old is checked
 again after the response (`ctx.waitUntil`). A 4xx or mismatch from that check
 drops it, so a revoked session or bearer is refused from the next request on
 (up to five seconds plus one request later than before). A 5xx keeps it for up
-to five minutes since the last success. A check that outlives the 3 s budget
+to five minutes since the last success. An isolate with no answer of its own
+first reads the colo's last successful check from the Cache API (SHA-256 of
+the same key, 1 s read budget) under the same age and revalidation rules; a
+refusal deletes that entry too. On 21 Dec a session already in use reached a
+new API isolate 8.5 s after a new MCP isolate started its check. A check that outlives the 3 s budget
 still finishes and fills the cache, so the agent's retry succeeds; on 17 Dec
 the API took 2 to 4 s for this check from a cold isolate. Most of that wait
 was a stale app snapshot's background `apps.getBySlugWithTools` refresh, started

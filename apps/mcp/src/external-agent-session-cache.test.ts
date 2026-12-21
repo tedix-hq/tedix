@@ -83,4 +83,40 @@ describe("readExternalAgentSessionAuth", () => {
 			readExternalAgentSessionAuth("k", load, waitUntil),
 		).rejects.toThrow("busy");
 	});
+
+	it("answers a new isolate from the colo's last check, rechecks it, and drops it once refused", async () => {
+		const stored = new Map<string, { value: unknown; validatedAt: number }>();
+		const shared = {
+			read: async (key: string) => stored.get(key) ?? null,
+			write: async (
+				key: string,
+				checked: { value: unknown; validatedAt: number },
+			) => void stored.set(key, checked),
+			remove: async (key: string) => void stored.delete(key),
+		};
+		const load = vi.fn().mockResolvedValueOnce("ok");
+		await readExternalAgentSessionAuth("k", load, waitUntil, undefined, shared);
+		await settleBackground();
+		expect(stored.get("k")?.value).toBe("ok");
+
+		clearExternalAgentSessionCacheForTest();
+		vi.advanceTimersByTime(EXTERNAL_AGENT_SESSION_REVALIDATE_MS);
+		load.mockRejectedValueOnce(
+			Object.assign(new Error("not found"), { status: 404 }),
+		);
+		await expect(
+			readExternalAgentSessionAuth("k", load, waitUntil, undefined, shared),
+		).resolves.toBe("ok");
+		await settleBackground();
+		expect(load).toHaveBeenCalledTimes(2);
+		expect(stored.has("k")).toBe(false);
+
+		clearExternalAgentSessionCacheForTest();
+		load.mockRejectedValueOnce(
+			Object.assign(new Error("not found"), { status: 404 }),
+		);
+		await expect(
+			readExternalAgentSessionAuth("k", load, waitUntil, undefined, shared),
+		).rejects.toThrow("not found");
+	});
 });
