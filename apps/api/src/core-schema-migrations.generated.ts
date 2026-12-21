@@ -166,4 +166,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261221051703_billing-rate-start-eur-index",
 	"20261221054950_billing-rate-start-offset",
 	"20261221062312_sync-user-profile-to-memberships",
+	"20261221064621_billing-rate-instant-range",
 ];

@@ -1,0 +1,32 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "fb8ab306-fd85-4f9c-bc42-6630a8de32cd",
+	"prevIds": ["912ffc2f-fdc7-4631-8300-361ff8fb6f94"],
+	"footprints": [
+		{
+			"statementType": "alter_check",
+			"statementTarget": ["table", "public", "provider_model_rate_versions"],
+			"writes": [
+				"s|ck|public.provider_model_rate_versions.chk_provider_model_rate_interval"
+			],
+			"reads": [
+				"n|tbl|public.provider_model_rate_versions",
+				"n|sch|public",
+				"n|col|public.provider_model_rate_versions.effective_from",
+				"e|col|public.provider_model_rate_versions.effective_from"
+			],
+			"sqlHash": "7b4d693c0df11ca8"
+		}
+	],
+	"deltas": [
+		{
+			"op": "alter",
+			"key": "checks\u0000[\"public\",\"provider_model_rate_versions\",\"chk_provider_model_rate_interval\"]",
+			"set": {
+				"value": "CASE WHEN effective_from ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}([T ](([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9]([.][0-9]+)?)?|24:00(:00([.]0+)?)?)([Zz]|[+-](0[0-9]|1[0-4]):[0-5][0-9])?)?$'\n\t\t\t\tAND pg_input_is_valid(effective_from, 'timestamp with time zone'::text)\n\t\t\tTHEN regexp_replace(effective_from, '[.][0-9]+', '')::timestamp < timestamp '10000-01-01'\n\t\t\t\tAND (effective_from !~ '-[0-9]{2}:[0-9]{2}$'\n\t\t\t\t\tOR regexp_replace(effective_from, '[.][0-9]+', '')::timestamptz < timestamptz '10000-01-01 00:00:00+00')\n\t\t\tELSE false END"
+			}
+		}
+	]
+}

@@ -43,13 +43,24 @@ const invalidStoredValues = [
 	["effective_from", "tomorrow"],
 	["effective_from", "2026-12-21T12:00:00+15:00"],
 	["effective_from", "2026-12-21T12:00:00-15:00"],
+	["effective_from", "9999-12-31T23:59:00-14:59"],
+	["effective_from", "9999-12-31T09:01:00-14:59"],
+	["effective_from", "9999-12-31T23:59:00-00:01"],
+	["effective_from", "9999-12-31T24:00:00+01:00"],
+	["effective_from", "2026-12-21T24:00:00.0000001Z"],
 	["deployment_scope", ""],
 	["deployment_scope", "   "],
 	["deployment_scope", "\t\n"],
 ] as const;
 
 // SQLite's julianday() accepts offsets up to ±14:59; Postgres allows ±15:59.
-const acceptedOffsetStart = "2026-12-21T12:00:00+14:59";
+const acceptedStarts = [
+	"2026-12-21T12:00:00+14:59",
+	"2026-12-21T24:00:00.000Z",
+	"9999-12-31T09:00:59.999-14:59",
+	"9999-12-31T23:59:59.9999999Z",
+	"9999-12-31T23:59:59",
+];
 
 function d1Fixture(migrate = true) {
 	const sqlite = new DatabaseSync(":memory:");
@@ -494,11 +505,12 @@ describe("immutable provider rates", () => {
 				),
 			).rejects.toThrow();
 		expect(await listProviderModelRates(db)).toEqual([original]);
-		await current.write(
-			"UPDATE provider_model_rate_versions SET effective_from = $1 WHERE id = $2",
-			acceptedOffsetStart,
-			original.id,
-		);
+		for (const start of acceptedStarts)
+			await current.write(
+				"UPDATE provider_model_rate_versions SET effective_from = $1 WHERE id = $2",
+				start,
+				original.id,
+			);
 	});
 
 	it("resolves an open-ended rate only for its exact key and rejects empty scopes", async () => {
@@ -606,11 +618,10 @@ it("rejects malformed starts and empty scopes in stored D1 rows", async () => {
 					.run(value, original.id),
 			).toThrow();
 		expect(await listProviderModelRates(db)).toEqual([original]);
-		sqlite
-			.prepare(
-				"UPDATE provider_model_rate_versions SET effective_from = ? WHERE id = ?",
-			)
-			.run(acceptedOffsetStart, original.id);
+		const update = sqlite.prepare(
+			"UPDATE provider_model_rate_versions SET effective_from = ? WHERE id = ?",
+		);
+		for (const start of acceptedStarts) update.run(start, original.id);
 	} finally {
 		sqlite.close();
 	}
