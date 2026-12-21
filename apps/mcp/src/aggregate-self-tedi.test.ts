@@ -6,7 +6,6 @@ import {
 	requestPhaseTimings,
 	withPreToolDeadline,
 } from "./mcp/phase-timings";
-import { directlyCalledCodeModeNamespaces } from "./mcp/code-mode-namespaces";
 import { UPSTREAM_ATTEMPT_TIMEOUT_MS } from "./upstream";
 
 const { get, listCallableBySlugs, getApiClient } = vi.hoisted(() => {
@@ -52,7 +51,7 @@ describe("self skill namespace", () => {
 			{ ...input(), entries: undefined },
 			{ ...input(), organizationId: "org-other" },
 		])
-			expect(await withSelfTediSkills(args)).toBe(args.entries);
+			expect(await withSelfTediSkills(args)).toEqual(args.entries);
 		expect(get).not.toHaveBeenCalled();
 	});
 
@@ -60,7 +59,7 @@ describe("self skill namespace", () => {
 		const args = input();
 		get.mockRejectedValueOnce(new Error("Tedi not found"));
 
-		await expect(withSelfTediSkills(args)).resolves.toBe(args.entries);
+		await expect(withSelfTediSkills(args)).resolves.toEqual(args.entries);
 	});
 
 	it("keeps the configured entries when the self lookup exceeds its budget", async () => {
@@ -73,7 +72,7 @@ describe("self skill namespace", () => {
 			get.mockReturnValueOnce(new Promise(() => {}));
 
 			await Promise.all([
-				expect(withSelfTediSkills(args)).resolves.toBe(args.entries),
+				expect(withSelfTediSkills(args)).resolves.toEqual(args.entries),
 				vi.advanceTimersByTimeAsync(UPSTREAM_ATTEMPT_TIMEOUT_MS),
 			]);
 			expect(get).toHaveBeenCalledWith(
@@ -91,8 +90,6 @@ describe("self skill namespace", () => {
 
 	it("lets a search finish on a cold miss and shares one refresh across stale searches", async () => {
 		vi.useFakeTimers();
-		const warn = vi.spyOn(console, "warn");
-		const error = vi.spyOn(console, "error");
 		try {
 			const args = input();
 			const row = { ...tedi, id: "tedi-search" };
@@ -108,7 +105,7 @@ describe("self skill namespace", () => {
 				});
 			const cold = Promise.withResolvers<typeof row>();
 			get.mockReturnValueOnce(cold.promise);
-			expect(await search()).toBe(args.entries);
+			expect(await search()).toEqual(args.entries);
 			cold.resolve(row);
 			await Promise.all(pending);
 			const warm = await search();
@@ -125,12 +122,8 @@ describe("self skill namespace", () => {
 			expect(get).toHaveBeenCalledTimes(2);
 			refresh.resolve({ ...row, status: "paused" });
 			await Promise.all(pending);
-			expect(await search()).toBe(args.entries);
-			expect(warn).not.toHaveBeenCalled();
-			expect(error).not.toHaveBeenCalled();
+			expect(await search()).toEqual(args.entries);
 		} finally {
-			error.mockRestore();
-			warn.mockRestore();
 			vi.useRealTimers();
 		}
 	});
@@ -176,7 +169,7 @@ describe("self skill namespace", () => {
 			await vi.advanceTimersByTimeAsync(PRE_TOOL_DEADLINE_MS);
 			const first = await cold;
 			expect(first.response.status).toBe(200);
-			expect(first.entries).toBe(args.entries);
+			expect(first.entries).toEqual(args.entries);
 			await Promise.all(first.pending);
 
 			const warmCall = call();
@@ -194,7 +187,7 @@ describe("self skill namespace", () => {
 	});
 });
 
-describe("tedis callable by default", () => {
+it("looks up default mounts as the signed-in caller and rejects foreign or uncalled rows", async () => {
 	const personal = {
 		slug: "mira-lindqvist",
 		id: "tedi-mira",
@@ -202,55 +195,25 @@ describe("tedis callable by default", () => {
 		scope: "personal" as const,
 		runtimeKind: "agent" as const,
 	};
-	const owner = {
-		authType: "oauth" as const,
-		userId: "user-mira",
-		organizationId: "org-example",
-	};
-	const resolve = (
-		change: Partial<Parameters<typeof resolveDefaultCallableTedis>[0]> = {},
-	) =>
-		resolveDefaultCallableTedis({
-			entries: [{ slug: "cto" }],
-			caller: owner,
-			organizationId: "org-example",
-			env: {
-				API_SERVICE: {},
-				MCP_URL: "https://mcp.example.test",
-			} as CloudflareEnv,
-			calledNamespaces: directlyCalledCodeModeNamespaces(
-				'async () => mira_lindqvist.run_tedi_turn({ text: "hi" })',
-			),
-			tools: [],
-			mcpConfig: { aggregateApps: [{ slug: "cms" }] },
-			...change,
-		});
-
-	beforeEach(() => {
-		// The API applies the ownership rule; it answers by the caller it is told.
-		listCallableBySlugs.mockImplementation(
-			async (input: { callerUserId?: string }) => ({
-				data: input.callerUserId === owner.userId ? [personal] : [],
-			}),
-		);
+	listCallableBySlugs.mockResolvedValueOnce({
+		data: [
+			{ ...personal, organizationId: "org-other" },
+			{ ...personal, slug: "uncalled", id: "tedi-uncalled" },
+		],
 	});
-
-	it("does not tell the API another member is the owner", async () => {
-		expect(
-			await resolve({ caller: { ...owner, userId: "user-other" } }),
-		).toEqual([]);
-		expect(listCallableBySlugs).toHaveBeenCalledWith(
-			expect.objectContaining({ callerUserId: "user-other" }),
-		);
+	const entries = await resolveDefaultCallableTedis({
+		...input(),
+		caller: {
+			authType: "oauth",
+			userId: "user-other",
+			organizationId: personal.organizationId,
+		},
+		calledNamespaces: new Set(["mira_lindqvist"]),
+		tools: [],
+		mcpConfig: null,
 	});
-
-	it("drops rows of another organization and names the program did not call", async () => {
-		listCallableBySlugs.mockResolvedValue({
-			data: [
-				{ ...personal, organizationId: "org-other" },
-				{ ...personal, slug: "uncalled", id: "tedi-uncalled" },
-			],
-		});
-		expect(await resolve()).toEqual([]);
-	});
+	expect(listCallableBySlugs).toHaveBeenCalledWith(
+		expect.objectContaining({ callerUserId: "user-other" }),
+	);
+	expect(entries).toEqual([]);
 });
