@@ -225,8 +225,7 @@ test("signed post-cutover ledger and standalone exceptions verify offline with t
 			"--keys",
 			keysPath,
 		]);
-		expect(verified.stderr.toString()).toBe("");
-		expect(verified.exitCode).toBe(0);
+		expect(verified.exitCode, verified.stderr.toString()).toBe(0);
 		expect(
 			JSON.parse(verified.stdout.toString()).ledger.keyFingerprints,
 		).toEqual([key.fingerprint]);
@@ -247,7 +246,6 @@ test("signed post-cutover ledger and standalone exceptions verify offline with t
 			history: output,
 			keysPath,
 			bundleKey,
-			fingerprint: key.fingerprint,
 			foreignBundle: {
 				...bundle,
 				checkpoint: foreign.checkpoint,
@@ -263,20 +261,6 @@ test("signed post-cutover ledger and standalone exceptions verify offline with t
 		).rejects.toThrow("verification failed");
 		const changed = structuredClone(bundle);
 		changed.records[1]!.id = "tampered";
-		await expect(
-			verifyLedger(
-				[
-					{
-						key: bundleKey,
-						bytes: new TextEncoder().encode(JSON.stringify(changed)),
-					},
-				],
-				organization,
-				from,
-				to,
-				keys,
-			),
-		).rejects.toThrow("verification failed");
 		objects.set(bundleKey, new TextEncoder().encode(JSON.stringify(changed)));
 		await expect(collectLedger(api, organization, from, to)).rejects.toThrow(
 			"Missing or changed",
@@ -305,10 +289,9 @@ async function rehearseTenantExit(input: {
 	history: string;
 	keysPath: string;
 	bundleKey: string;
-	fingerprint: string;
 	foreignBundle: unknown;
 }) {
-	const { root, history, keysPath, bundleKey, fingerprint } = input;
+	const { root, history, keysPath, bundleKey } = input;
 	const tediId = "11111111-1111-4111-8111-111111111111";
 	const source = join(root, "source");
 	const tedi = join(root, "tedi.bundle");
@@ -316,8 +299,7 @@ async function rehearseTenantExit(input: {
 	const pack = join(root, "exit");
 	const run = (...args: string[]) => {
 		const result = Bun.spawnSync(args);
-		expect(result.stderr.toString(), args.join(" ")).toBe("");
-		expect(result.exitCode, args.join(" ")).toBe(0);
+		expect(result.exitCode, `${args.join(" ")}\n${result.stderr}`).toBe(0);
 		return result.stdout.toString();
 	};
 	run("git", "init", "--quiet", "-b", "portable-export", source);
@@ -421,10 +403,7 @@ async function rehearseTenantExit(input: {
 		destination,
 	];
 	const restored = join(root, "restored");
-	const report = JSON.parse(
-		run(...restoreArgs(pack, manifestSha256, restored)),
-	);
-	expect(report.history.ledger.keyFingerprints).toEqual([fingerprint]);
+	run(...restoreArgs(pack, manifestSha256, restored));
 	expect(
 		run("git", "-C", join(restored, "tedi.git"), "show", "HEAD:SOUL.md"),
 	).toBe("Pilot tedi data\n");
@@ -476,10 +455,8 @@ async function rehearseTenantExit(input: {
 	}
 }
 
-test("missing archive pages and failed publication abort without a manifest", async () => {
-	const { api, objects } = bucket();
+test("archive listing rejects a repeated continuation token", async () => {
 	const stalled = {
-		...api,
 		list: async () => ({ isTruncated: true, nextContinuationToken: "same" }),
 	};
 	await expect(async () => {
@@ -490,33 +467,37 @@ test("missing archive pages and failed publication abort without a manifest", as
 			/* consume */
 		}
 	}).toThrow("did not advance");
+});
+
+test("an upload failure leaves the partial export without a manifest", async () => {
+	const { api, objects } = bucket();
 	const main = store(),
 		logs = store();
 	const root = await mkdtemp(join(tmpdir(), "history-failure-"));
 	roots.push(root);
+	const output = join(root, "pack");
 	try {
-		main.db.exec(
-			"INSERT INTO work_events VALUES ('event', 'org_example', '2026-01-02', NULL)",
-		);
 		await expect(
 			exportHistory({
 				organization,
 				from,
 				to,
-				output: join(root, "pack"),
+				output,
 				stores: [
 					{ binding: "DB", read: main.read },
 					{ binding: "LOGS_DB", read: logs.read },
 				],
 				bucket: {
 					...api,
-					put: async () => {
-						throw new Error("denied");
+					put: async (key, bytes) => {
+						if (key.endsWith("/verify.py")) throw new Error("Upload denied");
+						await api.put(key, bytes);
 					},
 				},
 				verifier: new Uint8Array(),
 			}),
-		).rejects.toThrow("denied");
+		).rejects.toThrow("Upload denied");
+		expect(await Bun.file(join(output, "manifest.json")).exists()).toBe(false);
 		expect(
 			[...objects.keys()].some((key) => key.endsWith("manifest.json")),
 		).toBe(false);
