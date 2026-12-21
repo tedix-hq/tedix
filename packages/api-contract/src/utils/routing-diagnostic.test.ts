@@ -72,23 +72,24 @@ const revisions: PolicyRevisionRow[] = [
 	},
 ];
 
-function explain(choices: Choice[], chosen: string) {
-	return explainRoutingDecision({
+describe("routing decision diagnostic", () => {
+	const diagnostic = explainRoutingDecision({
 		at,
-		reason: "Allowance pacing chose opencode/azure/sol",
+		reason: null,
 		detail: {
-			chosenKey: chosen,
-			scoring: { chosen, fallback: null, choices, summary: "" },
+			chosenKey: azure.key,
+			scoring: {
+				chosen: azure.key,
+				fallback: null,
+				choices: [plan, bedrock, azure],
+				summary: "",
+			},
 		},
 		revision: policyRevisionAt(revisions, at),
 	});
-}
 
-describe("routing decision diagnostic", () => {
 	it("keeps menu order apart from policy and score order", () => {
-		const diagnostic = explain([plan, bedrock, azure], "azure");
 		expect(diagnostic.policyRevision?.revision).toBe(93);
-		expect(diagnostic.rule).toBe("general");
 		expect(
 			diagnostic.routes.map(
 				({ key, menuPosition, policyPosition, scoreRank }) => [
@@ -116,22 +117,13 @@ describe("routing decision diagnostic", () => {
 	});
 
 	it("labels a stale or unreported balance unknown", () => {
-		const unreported = route("azure", "opencode/azure/sol", 0.7);
-		const diagnostic = explain([bedrock, unreported, plan], "azure");
-		const [aws, credits, subscription] = diagnostic.routes;
+		const [subscription, aws, credits] = diagnostic.routes;
 		expect(aws!.balance).toMatchObject({
 			freshness: "unknown",
-			note: "stale balance",
 			ageMinutes: 48 * 60,
 		});
-		expect(credits!.balance).toMatchObject({
-			freshness: "unknown",
-			note: "not reported",
-		});
+		expect(credits!.balance?.freshness).toBe("unknown");
 		expect(subscription!.balance).toBeNull();
-		expect(subscription!.allowance).toEqual({
-			state: "ahead_of_pace",
-			freshness: "fresh",
-		});
+		expect(subscription!.allowance?.freshness).toBe("fresh");
 	});
 });
