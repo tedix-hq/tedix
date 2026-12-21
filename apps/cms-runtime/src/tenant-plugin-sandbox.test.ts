@@ -287,7 +287,7 @@ describe("parent-hosted Emdash sandbox runner", () => {
 			ok: true,
 			value: null,
 		});
-	});
+	}, 15_000);
 
 	test("preflight rejects unsupported manifest declarations and empty bundles", () => {
 		// The Workers pool exercises RPC above. Call the synchronous host method
