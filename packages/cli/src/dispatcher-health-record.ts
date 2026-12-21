@@ -1,4 +1,5 @@
 import type {
+	DispatcherAdmissionReference,
 	DispatcherIdle,
 	DispatcherReliability,
 	DispatcherSkips,
@@ -310,6 +311,7 @@ export function recordDispatcherCompletion(
 export function recordDispatcherAdmission(
 	directory: string,
 	at: string,
+	latestAdmission: DispatcherAdmissionReference,
 	pid = process.pid,
 ): void {
 	const source = readSource(directory);
@@ -323,6 +325,7 @@ export function recordDispatcherAdmission(
 		writeSource(directory, {
 			...source,
 			lastAdmissionAt: at,
+			latestAdmission,
 			admissionPass: { emptyPasses: 0, problem: null },
 		});
 	} catch {

@@ -1,4 +1,5 @@
 import { leaseMayBeLive } from "./lane-dispatch-attempts";
+import { recordDispatcherAdmission } from "./dispatcher-health-record";
 import { alive } from "./lane-processes";
 import { readOpenCodeTerminalEvidence } from "./lane-receipt-io";
 import type { Receipt, WorkAttempt } from "./lane-receipts";
@@ -123,6 +124,10 @@ export async function recoverOrphan(
 	}
 	if (!receipt.attemptId) {
 		receipt.attemptId = attempt.id;
+		recordDispatcherAdmission(host.directory, attempt.startedAt, {
+			attemptId: attempt.id,
+			workItemId: receipt.itemId,
+		});
 		delete receipt.retainedAttemptId;
 		receipt.admissionState = "admitted";
 		receipt.phase = "admitted";

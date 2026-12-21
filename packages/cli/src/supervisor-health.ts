@@ -93,6 +93,7 @@ export function refreshHealth(
 			duty?.state,
 			duty?.appliedRoutingRevision,
 			duty?.lastProblem,
+			duty?.latestAdmission?.attemptId,
 			duty?.recentRestarts,
 			duty?.dispatcherHoldReason?.replace(/\d+(?:\.\d+)?/g, "#"),
 			duty?.admission?.holdReason?.replace(/\d+(?:\.\d+)?/g, "#"),

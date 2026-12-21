@@ -18,7 +18,10 @@ import {
 	readDispatcherHealthPage,
 } from "./dispatcher-health";
 import { cancelWorkInteraction } from "./interaction-transitions";
-import { listDispatcherWorkReferences } from "./dispatcher-work-references";
+import {
+	listDispatcherAdmissionReferences,
+	listDispatcherWorkReferences,
+} from "./dispatcher-work-references";
 
 const T0 = "2026-10-21T20:00:00.000Z";
 const T1 = "2026-10-21T21:00:00.000Z";
@@ -173,6 +176,51 @@ async function fixture() {
 }
 
 describe("dispatcher health queries", () => {
+	it("resolves a settled admission by Attempt ID without reading another tenant or scanning history", async () => {
+		const sqlite = d1Fixture();
+		sqlite.exec(`
+			INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,runtime_state,
+				attempt_number,started_at,heartbeat_at,finished_at,outcome,metadata)
+			VALUES ('failed','ready','busy','tedi','x','failed',1,'${T0}','${T1}','${T1}',
+				'failed','{"machineReporterId":"mac","dispatcherLane":"lane"}');
+			INSERT INTO work_items(id,org_id,title,created_at,admission_spec_revision)
+			VALUES ('foreign','idle','Foreign','${T0}','revision-1');
+			INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at)
+			VALUES ('a2','foreign','idle','tedi','x','running',1,'${T1}','${T1}');
+		`);
+		const statements: string[] = [];
+		const prepare = sqlite.prepare.bind(sqlite);
+		sqlite.prepare = ((text: string) => {
+			statements.push(text);
+			return prepare(text);
+		}) as typeof sqlite.prepare;
+		const db = createDbQueryClient(createD1Facade(sqlite));
+		expect(
+			await listDispatcherAdmissionReferences(db, {
+				orgId: "busy",
+				attemptIds: new Set(["failed", "a2"]),
+			}),
+		).toEqual([
+			{
+				attemptId: "failed",
+				workItemId: "ready",
+				runtimeState: "failed",
+				outcome: "failed",
+				startedAt: T0,
+				finishedAt: T1,
+				reporterId: "mac",
+				lane: "lane",
+			},
+		]);
+		const plan = prepare(`EXPLAIN QUERY PLAN ${statements[0]}`).all(
+			"busy",
+			'["failed","a2"]',
+		);
+		expect(plan.map((row) => String(row.detail)).join("\n")).toMatch(
+			/SEARCH work_attempts USING INDEX \S+ \(id=\?\)/,
+		);
+	});
+
 	it("round-trips duty status and clears it for a later report without duty", async () => {
 		const { db } = await fixture();
 		const duty = {

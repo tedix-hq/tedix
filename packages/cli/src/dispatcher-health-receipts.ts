@@ -10,9 +10,11 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import {
+	DispatcherAdmissionReferenceSchema,
 	MAX_REPORTED_HOSTED_SESSIONS,
 	NativeProviderActivitySchema,
 	ReportedHostedSessionSchema,
+	type DispatcherAdmissionReference,
 	type NativeProviderActivity,
 	type SupervisorActivity,
 } from "@tedix/api-contract/schemas/dispatcher-health";
@@ -61,12 +63,14 @@ export function logHealth(
 	directory: string,
 	now: number,
 	lastKnownAdmissionAt?: string,
+	organization?: string,
 ) {
 	let lastAdmissionAt =
 		lastKnownAdmissionAt !== undefined &&
 		Number.isFinite(Date.parse(lastKnownAdmissionAt))
 			? lastKnownAdmissionAt
 			: null;
+	let latestAdmission: DispatcherAdmissionReference | undefined;
 	const reasons = new Map<string, { count: number; latest: number }>();
 	for (const line of readTail(join(directory, "dispatcher.log")).split("\n")) {
 		if (!line.trim()) continue;
@@ -76,9 +80,20 @@ export function logHealth(
 			if (!Number.isFinite(at)) continue;
 			if (
 				row.event === "admitted" &&
-				(!lastAdmissionAt || at > Date.parse(lastAdmissionAt))
-			)
+				(!organization || row.organization === organization) &&
+				(!lastAdmissionAt || at >= Date.parse(lastAdmissionAt))
+			) {
 				lastAdmissionAt = row.at as string;
+				// Older runners saved only the timestamp; the log already has both IDs.
+				const reference = DispatcherAdmissionReferenceSchema.safeParse({
+					workItemId: row.itemId,
+					attemptId:
+						typeof row.reason === "string"
+							? /^Attempt (\S+?),/.exec(row.reason)?.[1]
+							: undefined,
+				});
+				latestAdmission = reference.data;
+			}
 			if (
 				typeof row.event !== "string" ||
 				!REASON_EVENTS.has(row.event) ||
@@ -114,6 +129,7 @@ export function logHealth(
 		)[0];
 	return {
 		lastAdmissionAt,
+		...(latestAdmission ? { latestAdmission } : {}),
 		topReason:
 			top && top[1].count > 1 ? { reason: top[0], count: top[1].count } : null,
 	};

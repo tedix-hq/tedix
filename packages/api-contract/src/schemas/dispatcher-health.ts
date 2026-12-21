@@ -6,6 +6,10 @@ import {
 import { RunnerPlanUsageSchema } from "./runner-plan-usage";
 import { WorkItemPrioritySchema } from "./work-item-record";
 import { MachineNameSchema, ReportedMachineToolsSchema } from "./machines";
+import {
+	WorkAttemptOutcomeSchema,
+	WorkAttemptStatusSchema,
+} from "./work-attempts";
 
 const savedGatewayProviderIdSchema = z
 	.string()
@@ -373,6 +377,14 @@ export type SupervisorMachineEvents = z.infer<
 	typeof SupervisorMachineEventsSchema
 >;
 
+export const DispatcherAdmissionReferenceSchema = z.object({
+	attemptId: z.uuid(),
+	workItemId: z.uuid(),
+});
+export type DispatcherAdmissionReference = z.infer<
+	typeof DispatcherAdmissionReferenceSchema
+>;
+
 export const SupervisorDutyHealthSchema = z.object({
 	id: z.string().trim().min(1).max(256),
 	kind: z.enum(["service", "task"]),
@@ -389,6 +401,8 @@ export const SupervisorDutyHealthSchema = z.object({
 	problemSince: z.iso.datetime().nullable().optional(),
 	admission: MachineAdmissionHealthSchema.optional(),
 	dispatcherHoldReason: z.string().max(500).nullable().optional(),
+	/** The lane's admission pointer, resolved against the Work ledger on read. */
+	latestAdmission: DispatcherAdmissionReferenceSchema.optional(),
 	activity: SupervisorActivitySchema.optional(),
 	reliability: DispatcherReliabilitySchema.optional(),
 	idle: DispatcherIdleSchema.optional(),
@@ -447,7 +461,18 @@ export const DispatcherHealthReportSchema = z.object({
 	reportedAt: z.iso.datetime(),
 	lastAdmissionAt: z.iso.datetime().nullable(),
 	topReason: DispatcherHealthTopReasonSchema.nullable(),
-	duty: SupervisorDutyHealthSchema.nullable().optional(),
+	duty: SupervisorDutyHealthSchema.omit({ latestAdmission: true })
+		.nullable()
+		.optional(),
+	/** Canonical state of the latest admission identified by this lane's report. */
+	latestAdmittedAttempt: DispatcherAdmissionReferenceSchema.extend({
+		startedAt: z.iso.datetime(),
+		finishedAt: z.iso.datetime().nullable(),
+		runtimeState: WorkAttemptStatusSchema,
+		outcome: WorkAttemptOutcomeSchema.nullable(),
+	})
+		.nullable()
+		.optional(),
 	machineName: MachineNameSchema.nullable().optional(),
 	cliVersion: CliVersionSchema,
 	machineWriteEnabled: z.boolean().nullable().optional(),

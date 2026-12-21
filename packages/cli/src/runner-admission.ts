@@ -1,3 +1,4 @@
+import { basename } from "node:path";
 import type { DispatcherRules } from "./lane-dispatch-rules";
 import { agentTraits } from "./agent-traits";
 import { type WorkItem } from "@tedix/api-contract/schemas/work-item-record";
@@ -304,6 +305,7 @@ export class RunnerAdmission {
 								: {}),
 							machineName: machineToolsIdentity(process.env).machineName,
 							machineReporterId: dispatcherReporterId(this.host.ownerEnv),
+							dispatcherLane: basename(this.host.directory),
 							...(thread.thread.cliVersion
 								? { harnessVersion: thread.thread.cliVersion }
 								: {}),

@@ -7,6 +7,7 @@ import { recordDutyStatus } from "./supervise-duty-status";
 import { collectDispatcherHealth } from "./dispatcher-health";
 import { logHealth } from "./dispatcher-health-receipts";
 import {
+	recordDispatcherAdmission,
 	recordDispatcherRoutingRevision,
 	recordDispatcherSkips,
 } from "./dispatcher-health-record";
@@ -30,6 +31,48 @@ function lane() {
 }
 
 describe("local dispatcher health", () => {
+	test("recovers legacy admission IDs and keeps a newer admission through restart", () => {
+		const { root, directory } = lane();
+		const options = {
+			scope: ["--workspace", "fixture", "--organization", "org_fixture"],
+			executor: "t3",
+		};
+		const old = {
+			attemptId: "11111111-1111-4111-8111-111111111111",
+			workItemId: "22222222-2222-4222-8222-222222222222",
+		};
+		const latest = {
+			attemptId: "33333333-3333-4333-8333-333333333333",
+			workItemId: "44444444-4444-4444-8444-444444444444",
+		};
+		const oldAt = "2026-12-17T12:00:00.000Z";
+		const latestAt = "2026-12-17T12:01:00.000Z";
+		const report = () =>
+			ReportDispatcherHealthInputSchema.parse(
+				collectDispatcherHealth({ TEDIX_CONFIG_DIR: root })[0],
+			);
+		writeDispatcherHealthSource(directory, options);
+		writeFileSync(
+			join(directory, "dispatcher.log"),
+			JSON.stringify({
+				at: oldAt,
+				organization: "org_fixture",
+				event: "admitted",
+				itemId: old.workItemId,
+				reason: `Attempt ${old.attemptId}, t3:private-session, rules`,
+			}),
+		);
+		expect(report().duty?.latestAdmission).toEqual(old);
+
+		recordDispatcherAdmission(directory, latestAt, latest);
+		recordDispatcherAdmission(directory, oldAt, old);
+		writeDispatcherHealthSource(directory, options);
+		expect(report()).toMatchObject({
+			lastAdmissionAt: latestAt,
+			duty: { latestAdmission: latest },
+		});
+	});
+
 	test("recovers the logged admission and repeated failure reason when the saved admission is invalid", () => {
 		const { directory } = lane();
 		const lastAdmissionAt = "2026-12-17T12:00:00.000Z";

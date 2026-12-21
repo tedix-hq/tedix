@@ -3,10 +3,7 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { appendFileSync, readFileSync, renameSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { RunnerThroughput, startRunnerThroughput } from "./runner-throughput";
-import {
-	recordDispatcherAdmission,
-	recordDispatcherAdmissionPass,
-} from "./dispatcher-health-record";
+import { recordDispatcherAdmissionPass } from "./dispatcher-health-record";
 import { idleReason } from "./lane-idle";
 import { type RunnerDeps } from "./runner-deps";
 
@@ -144,7 +141,6 @@ export class RunnerLog {
 		if (event === "admitted") {
 			this.passAdmissions++;
 			if (itemId) this.admissionErrors.delete(itemId);
-			recordDispatcherAdmission(this.directory, at);
 		}
 		if (event === "skipped-or-failed" && !itemId && reason)
 			this.admissionErrors.set("runner", reason);

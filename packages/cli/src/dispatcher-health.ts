@@ -4,6 +4,8 @@ import { homedir, hostname } from "node:os";
 import { basename, join } from "node:path";
 import * as z from "zod";
 import {
+	DispatcherAdmissionReferenceSchema,
+	type DispatcherAdmissionReference,
 	DispatcherSkipsSchema,
 	HostAppNameSchema,
 	ReportedProviderPauseSchema,
@@ -115,6 +117,7 @@ export function collectDispatcherHealth(
 	const observedAt = new Date(now).toISOString();
 	const reports: LocalDispatcherHealth[] = [];
 	const activities = new Map<string, SupervisorActivity>();
+	const latestAdmissions = new Map<string, DispatcherAdmissionReference>();
 	const reliability = new Map<string, DispatcherReliability>();
 	const idle = new Map<string, DispatcherIdle>();
 	const skips = new Map<string, DispatcherSkips>();
@@ -211,7 +214,29 @@ export function collectDispatcherHealth(
 				problemStarts.set(name, source.admissionPass.since);
 			// Live changes use the existing bounded snapshot for receipt and log history.
 			// The regular full report still refreshes these legacy projections.
-			const log = prior ?? logHealth(directory, now, source.lastAdmissionAt);
+			const log = prior
+				? {
+						lastAdmissionAt: prior.lastAdmissionAt,
+						topReason: prior.topReason,
+						latestAdmission:
+							!source.lastAdmissionAt ||
+							(prior.lastAdmissionAt &&
+								Date.parse(prior.lastAdmissionAt) >=
+									Date.parse(source.lastAdmissionAt))
+								? prior.duty?.latestAdmission
+								: undefined,
+					}
+				: logHealth(
+						directory,
+						now,
+						source.lastAdmissionAt,
+						source.organization,
+					);
+			const savedAdmission = DispatcherAdmissionReferenceSchema.safeParse(
+				source.latestAdmission,
+			);
+			const latestAdmission = savedAdmission.data ?? log.latestAdmission;
+			if (latestAdmission) latestAdmissions.set(name, latestAdmission);
 			const activity =
 				prior?.duty?.activity ??
 				(!prior ? receiptActivity(directory, source, now).activity : undefined);
@@ -243,6 +268,7 @@ export function collectDispatcherHealth(
 				running,
 				observedAt,
 				lastAdmissionAt:
+					savedAdmission.success ||
 					!log.lastAdmissionAt ||
 					(source.lastAdmissionAt &&
 						Date.parse(source.lastAdmissionAt) >
@@ -282,6 +308,7 @@ export function collectDispatcherHealth(
 							? { problemSince: problemStarts.get(row.id) }
 							: {}),
 						activity: activities.get(row.id),
+						latestAdmission: latestAdmissions.get(row.id),
 						dispatcherHoldReason: holds.get(row.id),
 						providerPauses: pausesByLane.get(row.id),
 						reliability: reliability.get(row.id),
@@ -321,8 +348,11 @@ export function collectDispatcherHealth(
 		if (
 			!report.duty &&
 			(revision !== undefined ||
+				latestAdmissions.has(report.lane) ||
 				(report.running &&
-					(holds.has(report.lane) || providersByLane.has(report.lane))))
+					(holds.has(report.lane) ||
+						skips.has(report.lane) ||
+						providersByLane.has(report.lane))))
 		) {
 			report.duty = {
 				id: report.lane,
@@ -338,6 +368,8 @@ export function collectDispatcherHealth(
 				lastProblem: null,
 				appliedRoutingRevision: revision,
 				dispatcherHoldReason: holds.get(report.lane),
+				latestAdmission: latestAdmissions.get(report.lane),
+				skips: skips.get(report.lane),
 				providers: providersByLane.get(report.lane),
 				providerPauses: pausesByLane.get(report.lane),
 			};

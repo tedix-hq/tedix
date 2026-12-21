@@ -7,9 +7,14 @@ import {
 	upsertDispatcherHealthReport,
 } from "@tedix/db/queries/work-items/dispatcher-health-reports";
 import { getDispatcherHealthSettings } from "@tedix/db/queries/work-items/dispatcher-health-settings";
-import { listDispatcherWorkReferences } from "@tedix/db/queries/work-items/dispatcher-work-references";
+import {
+	listDispatcherAdmissionReferences,
+	listDispatcherWorkReferences,
+} from "@tedix/db/queries/work-items/dispatcher-work-references";
+import { presentedAttemptRuntimeState } from "@tedix/db/queries/work-items/attempt-pause";
 import { announceCommittedSupervisorChange } from "@tedix/db/core-store/work-change";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
+import { excludedAgentReviewProjectId } from "../../services/agent-review-access";
 import { requireOrgId } from "../org-scope";
 import { machineReporterAccount } from "./machines-principal";
 import { withAuthorization } from "../orpc-authorization";
@@ -44,6 +49,8 @@ function toReport(
 		0,
 		Math.floor((now.getTime() - Date.parse(row.reportedAt)) / 1_000),
 	);
+	const duty = row.duty ? { ...row.duty } : null;
+	if (duty) delete duty.latestAdmission;
 	return {
 		reporterId: row.reporterId,
 		executor: row.executor,
@@ -52,7 +59,7 @@ function toReport(
 		observedAt: row.observedAt,
 		reportedAt: row.reportedAt,
 		lastAdmissionAt: row.lastAdmissionAt,
-		duty: row.duty ?? null,
+		duty,
 		machineName: row.machineName ?? null,
 		cliVersion: row.cliVersion,
 		machineWriteEnabled: row.machineTools?.some(isMachineWriteTool) ?? null,
@@ -154,8 +161,49 @@ export const listDispatcherHealthProcedure = os.list
 			orgId,
 			reportedSince,
 		);
+		const attemptIds = new Set(
+			rows.flatMap((row) => row.duty?.latestAdmission?.attemptId ?? []),
+		);
+		const attempts = new Map(
+			(attemptIds.size
+				? await listDispatcherAdmissionReferences(context.db, {
+						orgId,
+						attemptIds,
+						excludeProjectId: await excludedAgentReviewProjectId(
+							context,
+							orgId,
+						),
+						viewerUserId:
+							context.authType === "user" ? context.user?.sub : undefined,
+					})
+				: []
+			).map((attempt) => [attempt.attemptId, attempt]),
+		);
 		const reports = withRetiredLanes(
-			rows.map((row) => toReport(row, now, staleAfterSeconds)),
+			rows.map((row) => {
+				const reference = row.duty?.latestAdmission;
+				const attempt = reference && attempts.get(reference.attemptId);
+				const latestAdmittedAttempt =
+					attempt &&
+					attempt.workItemId === reference?.workItemId &&
+					attempt.reporterId === row.reporterId &&
+					(attempt.lane === null || attempt.lane === row.lane)
+						? {
+								attemptId: attempt.attemptId,
+								workItemId: attempt.workItemId,
+								startedAt: attempt.startedAt,
+								finishedAt: attempt.finishedAt,
+								runtimeState: presentedAttemptRuntimeState(
+									attempt.runtimeState,
+								),
+								outcome: attempt.outcome,
+							}
+						: null;
+				return {
+					...toReport(row, now, staleAfterSeconds),
+					latestAdmittedAttempt,
+				};
+			}),
 		);
 		const observedSince = now.getTime() - staleAfterSeconds * 1_000;
 		const ids = new Set<string>();

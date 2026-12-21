@@ -2,6 +2,7 @@ import { readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import * as z from "zod";
 import type {
+	DispatcherAdmissionReference,
 	DispatcherIdle,
 	DispatcherSkips,
 	ReportedProviderPause,
@@ -37,6 +38,7 @@ export interface DispatcherHealthSource {
 	/** Older runners have no handler for a cooperative restart. */
 	restartSignal?: "SIGUSR2";
 	lastAdmissionAt?: string;
+	latestAdmission?: DispatcherAdmissionReference;
 	nextCheckAt?: string;
 	lastCompleted?: { id: string; completedAt: string };
 	reliability?: z.infer<typeof ReliabilityJournalSchema>;
@@ -97,6 +99,7 @@ export function writeDispatcherHealthSource(
 		previous.executor === source.executor
 	) {
 		source.lastAdmissionAt = previous.lastAdmissionAt;
+		source.latestAdmission = previous.latestAdmission;
 		source.lastCompleted = previous.lastCompleted;
 		source.providerPauses = previous.providerPauses;
 		source.identityApprovals = previous.identityApprovals;

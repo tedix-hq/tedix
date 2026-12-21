@@ -21,7 +21,10 @@ import { RUN_HEARTBEAT_FILE } from "./supervise-runner-process";
 import type { LaneObservation } from "./lane-telemetry";
 import { WorkAttemptRunnerSampleSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
 import { CliReadError } from "./hooks/cli-json-read";
-import { recordDispatcherReliability } from "./dispatcher-health-record";
+import {
+	recordDispatcherAdmission,
+	recordDispatcherReliability,
+} from "./dispatcher-health-record";
 import {
 	RestartResumeFallback,
 	RestartSessionLost,
@@ -421,6 +424,11 @@ export async function launchRunAgent(
 		};
 		delete receipt.retainedAttemptId;
 		receipt.phase = "admitted";
+		recordDispatcherAdmission(
+			runner.directory,
+			started.attempt.startedAt ?? new Date().toISOString(),
+			{ attemptId: started.attempt.id, workItemId: item.id },
+		);
 		runner.save(path, receipt);
 		runner.finishPreparation(candidate.id);
 		if (started.workItem.version !== item.version)

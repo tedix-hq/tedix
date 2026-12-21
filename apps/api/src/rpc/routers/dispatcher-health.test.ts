@@ -64,6 +64,7 @@ vi.mock("./work-items-external-agent-session", async (importOriginal) => ({
 }));
 
 const mocks = vi.hoisted(() => ({
+	listDispatcherAdmissionReferences: vi.fn(),
 	listDispatcherHealthReports: vi.fn(),
 	getDispatcherHealthSettings: vi.fn(),
 	listDispatcherWorkReferences: vi.fn(),
@@ -78,6 +79,7 @@ vi.mock("@tedix/db/queries/work-items/dispatcher-health-settings", () => ({
 	getDispatcherHealthSettings: mocks.getDispatcherHealthSettings,
 }));
 vi.mock("@tedix/db/queries/work-items/dispatcher-work-references", () => ({
+	listDispatcherAdmissionReferences: mocks.listDispatcherAdmissionReferences,
 	listDispatcherWorkReferences: mocks.listDispatcherWorkReferences,
 }));
 import { dispatcherHealthContractRouter } from "./dispatcher-health";
@@ -1091,6 +1093,78 @@ describe("reported task references", () => {
 	}
 	beforeEach(() => {
 		mocks.listDispatcherHealthReports.mockResolvedValue([report()]);
+	});
+
+	it("shows a read-only tedi the latest failed admission alongside an older success and current hold", async () => {
+		const attemptId = "55555555-5555-4555-8555-555555555555";
+		const snapshot = report();
+		const startedAt = "2026-10-30T10:04:00.000Z";
+		mocks.listDispatcherHealthReports.mockResolvedValue([
+			{
+				...snapshot,
+				lastAdmissionAt: startedAt,
+				duty: {
+					...snapshot.duty,
+					latestAdmission: { attemptId, workItemId: own },
+					dispatcherHoldReason: "At capacity",
+				},
+			},
+			{
+				...snapshot,
+				lane: "other-lane",
+				duty: {
+					...snapshot.duty,
+					latestAdmission: { attemptId, workItemId: own },
+				},
+			},
+		]);
+		const canonicalAttempt = {
+			attemptId,
+			workItemId: own,
+			startedAt,
+			finishedAt: NOW,
+			runtimeState: "finished",
+			outcome: "failed",
+		};
+		mocks.listDispatcherAdmissionReferences.mockResolvedValue([
+			{
+				...canonicalAttempt,
+				reporterId: snapshot.reporterId,
+				lane: snapshot.lane,
+			},
+		]);
+		mocks.listDispatcherWorkReferences.mockResolvedValue([
+			reference(own, "Retry build", "accepted"),
+			reference(
+				done,
+				"Previous build",
+				"completed",
+				"2026-10-30T10:01:00.000Z",
+			),
+		]);
+
+		const reader = client("org-1", {
+			authType: "tedi",
+			tediScopes: ["work:read"],
+		});
+		const result = await reader.list();
+		expect(result.data[0]).toMatchObject({
+			latestAdmittedAttempt: canonicalAttempt,
+			duty: {
+				dispatcherHoldReason: "At capacity",
+				skips: { entries: [{ workItemId: own }] },
+				activity: { lastCompleted: { id: done } },
+			},
+		});
+		expect(result.data[0]?.duty).not.toHaveProperty("latestAdmission");
+		expect(result.data[1]?.latestAdmittedAttempt).toBeNull();
+		expect(mocks.listDispatcherAdmissionReferences).toHaveBeenCalledWith(
+			{},
+			expect.objectContaining({
+				orgId: "org-1",
+				attemptIds: new Set([attemptId]),
+			}),
+		);
 	});
 
 	it("uses caller-scoped canonical titles, strips inaccessible references and rejects cancelled completion", async () => {

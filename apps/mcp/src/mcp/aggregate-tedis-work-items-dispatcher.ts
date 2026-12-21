@@ -45,7 +45,7 @@ export const WORK_ITEM_DISPATCHER_TOOLS: TediToolSpec[] = [
 		name: "list_dispatcher_health",
 		remoteName: "list_dispatcher_health",
 		description:
-			"List current local dispatcher lane health for this organization, including server report age and staleness.",
+			"List local dispatcher lane health, including the latest reported admission with its canonical Work Attempt state and outcome, observed holds and skips, and report staleness.",
 		inputSchema: LIST_DISPATCHER_HEALTH_SCHEMA,
 		annotations: READ_ONLY,
 		rpcEndpoint: "dispatcherHealth/list",
