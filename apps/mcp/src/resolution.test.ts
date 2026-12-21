@@ -5,6 +5,7 @@ import {
 	PRE_TOOL_DEADLINE_MS,
 	PRE_TOOL_LIVE_GRANT_DEADLINE_MS,
 	requestPhaseTimings,
+	withPreToolDeadline,
 } from "./mcp/phase-timings";
 
 const { getByDomain, getBySlugWithTools } = vi.hoisted(() => ({
@@ -212,19 +213,44 @@ it("serves a stale snapshot to a cold isolate and stops using it once a purge ro
 	await expect(next).resolves.toMatchObject({ app: { id: "after-purge" } });
 });
 
-it("serves the snapshot to a cold isolate whose epoch read takes seconds", async () => {
+it("resolves live before the pre-tool deadline while a cold epoch read stays pending", async () => {
 	vi.useFakeTimers();
-	const { bucket, resolve } = subdomainResolver("slow-epoch", {});
+	const error = vi.spyOn(console, "error").mockImplementation(() => {});
+	const { bucket, ctx, resolve } = subdomainResolver("slow-epoch", {});
 	const head = bucket.head.getMockImplementation()!;
+	const marker = Promise.withResolvers<void>();
 	bucket.head.mockImplementation(async (key) => {
-		if (key.startsWith("app-resolution-epoch/"))
-			await new Promise((done) => setTimeout(done, 5_000));
+		if (key.startsWith("app-resolution-epoch/")) await marker.promise;
 		return head(key);
 	});
-	const cold = resolve();
-	await vi.advanceTimersByTimeAsync(5_000);
-	await expect(cold).resolves.toMatchObject({ app: { id: "snapshot" } });
-	expect(getBySlugWithTools).not.toHaveBeenCalled();
+	getBySlugWithTools.mockImplementation(async () => {
+		await new Promise((done) => setTimeout(done, 2_500));
+		return { app: { id: "live" } };
+	});
+
+	const cold = withPreToolDeadline(
+		ctx as unknown as ExecutionContext,
+		async () => {
+			const app = await resolve();
+			if (!requestPhaseTimings(ctx).reachTool())
+				return new Response("deadline", { status: 503 });
+			return new Response(app?.app.id);
+		},
+		() => new Response("deadline", { status: 503 }),
+	);
+	await vi.advanceTimersByTimeAsync(PRE_TOOL_DEADLINE_MS);
+	const response = await cold;
+	expect(response.status).toBe(200);
+	expect(await response.text()).toBe("live");
+	expect(bucket.get).not.toHaveBeenCalled();
+	expect(bucket.put).not.toHaveBeenCalled();
+
+	marker.resolve();
+	await ctx.drain();
+	await expect(resolve()).resolves.toMatchObject({ app: { id: "snapshot" } });
+	await vi.advanceTimersByTimeAsync(2_000);
+	expect(getBySlugWithTools).toHaveBeenCalledOnce();
+	expect(error).not.toHaveBeenCalled();
 });
 
 it("resolves live during an epoch outage, reports it once, and resumes cache reads on recovery", async () => {

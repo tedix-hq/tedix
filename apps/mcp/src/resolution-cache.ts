@@ -8,7 +8,6 @@ import {
 	CACHE_TIER_BUDGET_MS,
 	joinInFlightLoad,
 	trackInFlightLoad,
-	withStepBudget,
 } from "./lib/step-budget";
 import {
 	contentFreeMcpException,
@@ -50,15 +49,9 @@ interface ResolutionEpoch {
 }
 
 const APP_RESOLUTION_EPOCH_TTL_MS = 5_000;
-/**
- * A request that finds no confirmed epoch waits this long for the read already in
- * flight rather than resolving the app live. Without it every cold isolate and
- * every host idle for five seconds paid a full apps/api round trip, which took
- * 20 s while apps/api was busy. A busy new isolate took up to 5.4 s for that
- * read (16 Dec 2026), and a cold apps/api lookup takes 8–14 s, so the wait stays
- * below a live lookup and never costs more than resolving live would.
- */
-const APP_RESOLUTION_EPOCH_WAIT_MS = 6_000;
+// Give a fast marker read a chance to unlock the snapshot, leaving most of the
+// four-second pre-tool budget for the live lookup and authentication.
+const APP_RESOLUTION_EPOCH_WAIT_MS = 250;
 /**
  * No request waits on a background refresh, so give it one attempt that
  * outlasts a cold apps/api isolate. A retry after the 12 s request deadline
@@ -91,7 +84,7 @@ async function refreshResolutionEpoch(
 	startedAt: number,
 ): Promise<void> {
 	let r2HeadersMs: number | undefined;
-	// No request awaits this refresh, so it has no step budget. Its timer also
+	// Requests can stop waiting without cancelling this refresh. Its timer also
 	// counts time the isolate spends on a CPU-heavy surface build in the same
 	// request (15 Dec 2026). Past the budget, let the next request probe again
 	// and report the read as slow; a late result still updates its own entry.
@@ -199,17 +192,23 @@ async function confirmedResolutionEpoch(
 	const waited = resolutionEpochs.get(cacheKey);
 	const pending = waited?.pending;
 	if (!pending) return undefined;
-	await withStepBudget(
-		"app_resolution_epoch_wait",
-		APP_RESOLUTION_EPOCH_WAIT_MS,
-		pending,
-		cacheKey,
-	).catch(() => {});
-	// A purge detaches the entry; a failed or late read leaves it unconfirmed.
-	// The read just finished, so its epoch is current for this request even
-	// when it took longer than the epoch TTL measured from its start.
-	const entry = resolutionEpochs.get(cacheKey);
-	return entry === waited ? entry.epoch : undefined;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	try {
+		const finished = await Promise.race([
+			pending.then(() => true),
+			new Promise<false>((resolve) => {
+				timer = setTimeout(() => resolve(false), APP_RESOLUTION_EPOCH_WAIT_MS);
+			}),
+		]);
+		// A purge or replacement detaches the entry. A slow read stays in
+		// waitUntil; this request takes the live path without using snapshots.
+		if (finished && resolutionEpochs.get(cacheKey) === waited) {
+			return waited.expiresAt > Date.now() ? waited.epoch : undefined;
+		}
+		return undefined;
+	} finally {
+		clearTimeout(timer);
+	}
 }
 
 /**

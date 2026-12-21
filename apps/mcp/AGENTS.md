@@ -174,11 +174,11 @@ Caches are isolate-lifetime `Map`s with TTLs and in-flight dedupe maps
   loads are not shared across requests, so concurrent callers of an expired
   key each parsed a snapshot and missed the pre-tool deadline (16 Dec 2026).
 
-App resolution (`src/resolution.ts`) never makes a request wait on apps/api
-for an app it already holds. A request with no confirmed epoch waits up to six
-seconds for the epoch read already in flight (still less than a cold apps/api
-lookup), then uses the isolate copy or the
-R2 snapshot. A copy past its one-minute TTL but under ten minutes old, on the
+App resolution (`src/resolution.ts`) serves a held app without waiting on
+apps/api when its epoch is confirmed. A request with no confirmed epoch waits
+up to 250 ms for the marker before resolving live without using the cache.
+The marker read can still finish in the background for later requests.
+A copy past its one-minute TTL but under ten minutes old, on the
 current epoch, is served while one shared live lookup replaces it; that
 background lookup makes one 25-second attempt instead of two 12-second ones. A purge rolls
 the epoch and ends use of the old copy at once. Only a host with no usable copy
