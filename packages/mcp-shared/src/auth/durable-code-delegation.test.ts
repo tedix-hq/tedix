@@ -26,9 +26,7 @@ const caller: DurableCodeCaller = {
 		audiences: ["connect"],
 	},
 };
-const create = (
-	changes: Partial<Parameters<typeof createDurableCodeDelegation>[0]> = {},
-) => createDurableCodeDelegation({ ...binding, caller, now, ...changes });
+const create = () => createDurableCodeDelegation({ ...binding, caller, now });
 const verify = (
 	envelope: unknown,
 	changes: Partial<Parameters<typeof verifyDurableCodeDelegation>[0]> = {},
@@ -43,6 +41,7 @@ const verify = (
 describe("durable-code request binding", () => {
 	it("binds worker, organization, operation, capability and arguments", async () => {
 		const envelope = await create();
+		expect((await verify(envelope)).ok).toBe(true);
 		for (const patch of [
 			{ tediId: organizationId },
 			{ organizationId: tediId },
@@ -60,71 +59,20 @@ describe("durable-code request binding", () => {
 });
 
 describe("machine durable-code provenance", () => {
-	const machines: DurableCodeCaller[] = [
-		{
-			classification: "external-agent",
-			principal: {
-				...caller.principal,
-				source: "service-binding",
-				subject: "external-agent",
-				clientId: "external-client",
-			},
-		},
-		{
-			classification: "tedi",
-			principal: {
-				...caller.principal,
-				source: "tedi-jwt",
-				subject: "worker",
-				tediId: "worker",
-			},
-		},
-		{
-			classification: "tedi",
-			principal: {
-				...caller.principal,
-				source: "service-binding",
-				subject: "worker",
-				tediId: "worker",
-			},
-		},
-		{
-			classification: "api-key",
-			principal: { ...caller.principal, source: "api-key", subject: "key-id" },
-		},
-		{
-			classification: "m2m",
-			principal: {
-				...caller.principal,
-				source: "aih-m2m",
-				subject: "machine",
-				clientId: "machine-client",
-			},
-		},
-		{
-			classification: "service",
-			principal: {
-				...caller.principal,
-				source: "service-binding",
-				subject: "service",
-				clientId: "service-client",
-			},
-		},
-	];
-	it("rejects forged machine operator resolutions at verification", async () => {
+	it("rejects approval by machine operators", async () => {
 		const envelope = await create();
-		for (const machine of machines) {
-			expect(
-				(
-					await verify({
-						...envelope,
-						operator: {
-							classification: machine.classification,
-							subject: machine.principal.subject,
-						},
-					})
-				).ok,
-			).toBe(false);
+		for (const classification of [
+			"external-agent",
+			"tedi",
+			"api-key",
+			"m2m",
+			"service",
+		]) {
+			const operator = { classification, subject: "machine" };
+			expect(await verify({ ...envelope, operator }), classification).toEqual({
+				ok: false,
+				reason: "binding_mismatch",
+			});
 		}
 	});
 });
