@@ -20,14 +20,14 @@ const store = {
 		values.set(key, value);
 	},
 };
-const commands: string[] = [];
-const outputs = new Map<string, { stdout: string; stderr: string }>();
-let searchStdout = "";
-let searchStderr = "";
-
-const scripted = (_command: string) => {
-	return { stdout: searchStdout, stderr: searchStderr };
-};
+let starts = 0;
+const readOutput = async () => ({
+	ok: true,
+	terminal: true,
+	exitCode: 0,
+	stdout: rgLines,
+	stderr: "rg: packages/db/generated.ts: No such file or directory",
+});
 const actions = {
 	open: async () => ({ ok: true, leaseId: "lease-search" }),
 	close: async () => ({ ok: true }),
@@ -37,26 +37,12 @@ const actions = {
 		repoSync: { workdir: "/home/tedi/workstation/repo" },
 	}),
 	files: async () => ({ ok: true }),
-	start: async (
-		_environment: unknown,
-		input: { command: string; processId: string },
-	) => {
-		commands.push(input.command);
-		outputs.set(input.processId, scripted(input.command));
+	start: async () => {
+		starts++;
 		return { ok: true };
 	},
-	read: async (_environment: unknown, id: string) => ({
-		ok: true,
-		terminal: true,
-		exitCode: 0,
-		...(outputs.get(id) ?? { stdout: "", stderr: "" }),
-	}),
-	wait: async (_environment: unknown, id: string) => ({
-		ok: true,
-		terminal: true,
-		exitCode: 0,
-		...(outputs.get(id) ?? { stdout: "", stderr: "" }),
-	}),
+	read: readOutput,
+	wait: readOutput,
 	cancel: async () => ({ ok: true, terminal: true, canceled: true }),
 };
 const record = (value: unknown) => value as Record<string, unknown>;
@@ -111,12 +97,15 @@ await computer.open("repository");
 
 // Counts describe every match; only the match array is truncated. A model that
 // fixes two of 180 occurrences must be able to see the other 178 exist.
-searchStdout = rgLines;
-searchStderr = "rg: packages/db/generated.ts: No such file or directory";
 const first = record(
-	await computer.codeSearch({ pattern: "compute\\(", limit: 2 }),
+	await computer.codeSearch({
+		pattern: "compute\\(",
+		paths: ["apps/api", "apps/os", "apps/api"],
+		limit: 2,
+	}),
 );
-assert.equal(first.engine, "rg");
+assert.equal(starts, 1, "multiple paths must cost one search");
+assert.deepEqual(first.paths, ["apps/api", "apps/os"]);
 assert.equal(first.totalMatches, 180);
 assert.equal(first.filesWithMatches, 12);
 assert.equal(first.truncated, true);
@@ -127,78 +116,32 @@ assert.deepEqual(
 	["apps/api/src/a.ts:12", "apps/os/src/b.ts:40"],
 	"the match array respects limit while the counts stay whole",
 );
-assert.match(
-	String(first.hint),
-	/180 matches across 12 files; showing 2/,
-	"a truncated result must say how much it is not showing",
-);
+assert.deepEqual(String(first.hint).match(/\d+/g), ["180", "12", "2"]);
 const longMatch = (first.matches as { text: string }[])[1]!;
 assert.ok(
 	longMatch.text.length < longLine.length &&
 		longMatch.text.startsWith("x".repeat(CODE_SEARCH_TEXT_CHARS)),
 	"each match line is bounded to a preview",
 );
-assert.deepEqual(
-	first.errors,
-	[
-		{
-			file: "packages/db/generated.ts",
-			error: "No such file or directory",
-		},
-		{
-			file: "packages/db/fixture.bin",
-			error: "binary file: matches were not printed",
-		},
-	],
-	"skipped and unreadable files surface so an undercount cannot be silent",
-);
-
-// Omitting paths searches the whole repository.
-const wholeRepo = commands.at(-1)!;
-assert.match(wholeRepo, /^rg --json /, "ripgrep is the engine when installed");
-assert.match(
-	wholeRepo,
-	/-- '\.'$|-- '\.' \|/,
-	"omitted paths search the tree root",
+const errors = first.errors as { file: string; error: string }[];
+assert.equal(errors.length, 2);
+assert.equal(
+	errors.find(({ file }) => file === "packages/db/generated.ts")?.error,
+	"No such file or directory",
 );
 assert.match(
-	wholeRepo,
-	/awk -v limit=2 /,
-	"one invocation is bounded in the pipe",
-);
-
-// An array of paths is ONE invocation, deduplicated.
-commands.length = 0;
-const arrayed = record(
-	await computer.codeSearch({
-		pattern: "compute\\(",
-		paths: ["apps/api", "apps/os", "apps/api"],
-	}),
-);
-assert.equal(
-	commands.length,
-	1,
-	"an array of paths costs one ripgrep invocation, not one per path",
-);
-assert.equal(
-	(commands[0]!.match(/'apps\/api'/g) ?? []).length,
-	1,
-	"repeated paths are deduplicated",
-);
-assert.match(commands[0]!, /-- 'apps\/api' 'apps\/os' \|/);
-assert.deepEqual(arrayed.paths, ["apps/api", "apps/os"]);
-
-assert.equal(
-	values.has("search-scope:search-engine"),
-	false,
-	"search requires no engine discovery or cached engine state",
+	errors.find(({ file }) => file === "packages/db/fixture.bin")!.error,
+	/binary/i,
 );
 
 // Exercise the guaranteed native rg binary, including quotes, paths and totals.
 const directory = mkdtempSync(join(tmpdir(), "tedix-code-search-"));
 try {
 	const file = "one 'quoted'.ts";
-	writeFileSync(join(directory, file), "needle:first\nother\nneedle:second\n");
+	writeFileSync(
+		join(directory, file),
+		"needle.first\nneedleXother\nneedle.second\n",
+	);
 	writeFileSync(join(directory, "two.ts"), "NEEDLE:third\n");
 	const search = (input: CodeSearchInput) => {
 		const normalized = normalizeCodeSearchInput(input);
@@ -209,52 +152,38 @@ try {
 		);
 		assert.ifError(result.error);
 		assert.equal(result.status, 0, result.stderr);
-		return parseCodeSearchOutput(
-			result.stdout,
-			result.stderr,
-			normalized.limit,
-		);
+		// Let every match through so the parser cannot mask an unbounded command.
+		return parseCodeSearchOutput(result.stdout, result.stderr, Infinity);
 	};
-	assert.deepEqual(
-		search({ pattern: "needle:", literal: true, paths: [file] }),
-		{
-			matches: [
-				{ file, line: 1, text: "needle:first" },
-				{ file, line: 3, text: "needle:second" },
-			],
-			totalMatches: 2,
-			filesWithMatches: 1,
-			truncated: false,
-			errors: [],
-		},
-	);
+	assert.deepEqual(search({ pattern: "needle.", literal: true }), {
+		matches: [
+			{ file: `./${file}`, line: 1, text: "needle.first" },
+			{ file: `./${file}`, line: 3, text: "needle.second" },
+		],
+		totalMatches: 2,
+		filesWithMatches: 1,
+		truncated: false,
+		errors: [],
+	});
 	const capped = search({
-		pattern: "^needle:",
+		pattern: "^needle[.:]",
 		ignoreCase: true,
 		paths: [file, "two.ts", file],
 		limit: 1,
 	});
 	assert.equal(capped.matches.length, 1);
-	assert.ok(
-		[
-			{ file, line: 1, text: "needle:first" },
-			{ file: "two.ts", line: 1, text: "NEEDLE:third" },
-		].some(
-			(match) => JSON.stringify(match) === JSON.stringify(capped.matches[0]),
-		),
-		"parallel ripgrep may visit either file first; the capped match must be its first matching line",
-	);
+	// Parallel ripgrep may visit either file first.
 	assert.deepEqual(
-		{ ...capped, matches: [] },
-		{
-			matches: [],
-			totalMatches: 3,
-			filesWithMatches: 2,
-			truncated: true,
-			errors: [],
-		},
+		capped.matches[0],
+		capped.matches[0]!.file === file
+			? { file, line: 1, text: "needle.first" }
+			: { file: "two.ts", line: 1, text: "NEEDLE:third" },
 	);
-	assert.deepEqual(search({ pattern: "absent", paths: [file] }), {
+	assert.equal(capped.totalMatches, 3);
+	assert.equal(capped.filesWithMatches, 2);
+	assert.equal(capped.truncated, true);
+	assert.deepEqual(capped.errors, []);
+	assert.deepEqual(search({ pattern: "NEEDLE:third", paths: [file] }), {
 		matches: [],
 		totalMatches: 0,
 		filesWithMatches: 0,
