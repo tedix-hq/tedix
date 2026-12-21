@@ -23,6 +23,7 @@ import {
 	validateHumanMcpSelection,
 } from "./human-mcp-grant";
 import { requestPhaseTimings } from "./mcp/phase-timings";
+import { authenticateExternalAgentSession } from "./request-auth-session";
 import { authenticateRequest } from "./request-auth-stage";
 import { decideM2mAudiencePolicy } from "./m2m-token-audience";
 
@@ -680,6 +681,51 @@ describe("resolveFreshExternalAgentAihAuthority", () => {
 			});
 			await expect(resolve()).rejects.toMatchObject({ status: 503 });
 			expect(fetch).toHaveBeenCalledTimes(4);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("answers a stalled live session check from a second API request", async () => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+		try {
+			const fetch = vi
+				.fn(() => new Promise<Response>(() => {}))
+				.mockImplementationOnce(() => new Promise<Response>(() => {}))
+				.mockResolvedValueOnce(
+					Response.json({
+						json: {
+							principal: {
+								id: identity.principalId,
+								organizationId: identity.organizationId,
+							},
+							session: { id: identity.sessionId },
+							credentialScopes: ["mcp:work.read"],
+						},
+					}),
+				);
+			const ctx = { waitUntil: vi.fn() } as unknown as ExecutionContext;
+			const outcome = authenticateExternalAgentSession({
+				headers: new Headers(),
+				env: apiEnv(fetch),
+				ctx,
+				earlyResolvedApp: null,
+				clientRecordId: "session:fixture-hedge",
+				scopes: [],
+				externalAgentIdentity: identity,
+				mcpServerId: undefined,
+				isFederatedWorkload: false,
+				includeTenantPolicyPresence: false,
+				phaseTimings: requestPhaseTimings(ctx),
+				markAuth: () => {},
+			});
+			while (fetch.mock.calls.length === 0)
+				await new Promise((resolve) => setImmediate(resolve));
+			await vi.advanceTimersByTimeAsync(2_999);
+			expect(fetch).toHaveBeenCalledTimes(1);
+			await vi.advanceTimersByTimeAsync(1);
+			await expect(outcome).resolves.toBeNull();
+			expect(fetch).toHaveBeenCalledTimes(2);
 		} finally {
 			vi.useRealTimers();
 		}

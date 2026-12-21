@@ -301,7 +301,11 @@ external-agent session check also has its own 3 s budget; one with no cached
 answer, which must wait for apps/api, gets up to 10 s and extends the deadline
 to `PRE_TOOL_LIVE_SESSION_DEADLINE_MS` (12 s), capped to the time left before it less
 250 ms. The session lookup retries a 503 once on a fresh API request only
-if the first answer arrived within two seconds. The human grant check
+if the first answer arrived within two seconds. A live session check still
+unanswered after three seconds also sends one more API request outside the
+coalesced read cache and uses whichever answers first, as the grant check does:
+on 21 Dec one reached a busy API isolate 5.8 s late and missed its 10 s budget,
+while warm API isolates answer it in under 200 ms. The human grant check
 (30 s otherwise) is capped to the time left before that deadline, less 250 ms
 (`preToolBudgetMs`), so a slow grant answers a retryable 503
 `grant_check_timeout` instead of running into the deadline (`after_auth_client`,

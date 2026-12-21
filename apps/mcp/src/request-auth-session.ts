@@ -7,6 +7,7 @@ import {
 } from "./external-agent-validation";
 import type { MultiOrgMcpSelection } from "./human-mcp-grant";
 import { gatewayReadBinding } from "./lib/gateway-read-cache";
+import { hedgeSlowCheck } from "./lib/hedge-slow-check";
 import { withStepBudget } from "./lib/step-budget";
 import {
 	PRE_TOOL_LIVE_SESSION_DEADLINE_MS,
@@ -80,6 +81,16 @@ export async function authenticateExternalAgentSession({
 	try {
 		externalAgent = await phaseTimings.step("external_agent_session", () => {
 			let budgetMs = EXTERNAL_AGENT_SESSION_BUDGET_MS;
+			const resolve = (apiService: Fetcher) =>
+				resolveExternalAgentSessionAuth(
+					{ ...env, API_SERVICE: apiService },
+					externalAgentIdentity,
+					clientRecordId,
+					scopes,
+					false,
+					connectGateway,
+					includeTenantPolicyPresence,
+				);
 			const check = readExternalAgentSessionAuth(
 				JSON.stringify([
 					externalAgentIdentity.organizationId,
@@ -91,19 +102,17 @@ export async function authenticateExternalAgentSession({
 					includeTenantPolicyPresence,
 				]),
 				() =>
-					resolveExternalAgentSessionAuth(
-						{
-							...env,
-							API_SERVICE: clientRecordId.startsWith("session:")
+					// A live check can reach a new API isolate seconds late (5.8 s
+					// on 21 Dec), so a slow one also asks a fresh API request,
+					// bypassing the coalesced read. Each answer is validated alike.
+					hedgeSlowCheck(
+						resolve(
+							clientRecordId.startsWith("session:")
 								? env.API_SERVICE
 								: (gatewayReadBinding(env.API_SERVICE) as Fetcher),
-						},
-						externalAgentIdentity,
-						clientRecordId,
-						scopes,
-						false,
-						connectGateway,
-						includeTenantPolicyPresence,
+						),
+						Date.now() + budgetMs,
+						() => resolve(env.API_SERVICE),
 					),
 				(promise) => ctx.waitUntil(promise),
 				() => {
