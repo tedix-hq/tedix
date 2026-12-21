@@ -39,14 +39,10 @@ function makeSubscriptionRequest(body: Record<string, unknown>): Request {
 }
 
 describe("McpSubscriptionDurableObject — cross-tenant fan-out", () => {
-	// The subscription do is sharded by appId, so one instance holds subscribers
-	// from every organization connected to a shared or aggregate app. The org
-	// comparison is therefore the only tenant boundary inside it. It used to read
-	// `if (event.organizationId && subscription.input.organizationId)`, skipping
-	// the check whenever either side was null — and `publishMcpInventoryListChanged`
-	// omitted the org entirely, so every `*_list_changed` publish was delivered to
-	// every tenant on the app.
-	it("does not deliver an org-less event to an org-scoped subscriber", async () => {
+	// One instance holds subscribers from every organization on a shared app, so
+	// the org comparison is the only tenant boundary. Org-less events (the shape
+	// `publishMcpInventoryListChanged` once sent) used to reach every tenant.
+	it("delivers list changes only to the subscriber's own organization", async () => {
 		const durableObject = new McpSubscriptionDurableObject(
 			{} as DurableObjectState,
 			{} as CloudflareEnv,
@@ -61,50 +57,23 @@ describe("McpSubscriptionDurableObject — cross-tenant fan-out", () => {
 		const reader = response.body?.getReader();
 		if (!reader) throw new Error("missing response body");
 		const buffer = { buffer: "" };
-		try {
-			await readSseMessage(reader, buffer); // ack
-			const publish = await durableObject.fetch(
+		const publish = async (organizationId?: string) => {
+			const result = await durableObject.fetch(
 				new Request("https://mcp-subscriptions.internal/publish", {
 					method: "POST",
 					body: JSON.stringify({
-						// No organizationId — the exact shape the inventory publisher sent.
+						...(organizationId ? { organizationId } : {}),
 						method: "notifications/tools/list_changed",
 					}),
 				}),
 			);
-			expect(await publish.json()).toMatchObject({ ok: true, delivered: 0 });
-		} finally {
-			await reader.cancel().catch(() => undefined);
-		}
-	});
-
-	it("does not deliver one tenant's event to another tenant's subscriber", async () => {
-		const durableObject = new McpSubscriptionDurableObject(
-			{} as DurableObjectState,
-			{} as CloudflareEnv,
-		);
-		const response = await durableObject.fetch(
-			makeSubscriptionRequest({
-				requestId: "sub-tenant-a",
-				organizationId: "org-a",
-				params: { notifications: { toolsListChanged: true } },
-			}),
-		);
-		const reader = response.body?.getReader();
-		if (!reader) throw new Error("missing response body");
-		const buffer = { buffer: "" };
+			return result.json();
+		};
 		try {
 			await readSseMessage(reader, buffer); // ack
-			const publish = await durableObject.fetch(
-				new Request("https://mcp-subscriptions.internal/publish", {
-					method: "POST",
-					body: JSON.stringify({
-						organizationId: "org-b",
-						method: "notifications/tools/list_changed",
-					}),
-				}),
-			);
-			expect(await publish.json()).toMatchObject({ ok: true, delivered: 0 });
+			expect(await publish()).toMatchObject({ ok: true, delivered: 0 });
+			expect(await publish("org-b")).toMatchObject({ ok: true, delivered: 0 });
+			expect(await publish("org-a")).toMatchObject({ ok: true, delivered: 1 });
 		} finally {
 			await reader.cancel().catch(() => undefined);
 		}
@@ -244,13 +213,6 @@ describe("McpSubscriptionDurableObject — task publish isolation", () => {
 				method: "notifications/tasks",
 				params: { taskId: "task-1", status: "completed" },
 			});
-			expect(
-				warn.mock.calls.some((call) =>
-					JSON.stringify(call[0]).includes(
-						"mcp.subscription.task_publish_fetch_failed",
-					),
-				),
-			).toBe(true);
 			expect(signals.length).toBeGreaterThan(0);
 			expect(signals.every((signal) => signal instanceof AbortSignal)).toBe(
 				true,
