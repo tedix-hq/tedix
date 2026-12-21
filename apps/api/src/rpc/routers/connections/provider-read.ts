@@ -1,0 +1,214 @@
+import { resolveConnectionAccountPolicy } from "@tedix/api-contract/utils/connection-account-mode";
+import {
+	buildConnectionProviderMaps,
+	listConnectionProviders,
+	listConnectionProviderOwnershipAppIds,
+	listConnectionProviderSettings,
+} from "@tedix/db/queries/connection-providers";
+import { getDescopeManagement } from "../../../lib/descope-management";
+import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
+import { type BaseContext, ErrorCodes, createError } from "../../orpc";
+import { requireOrgId } from "../../org-scope";
+import { auditOutboundAppRecord } from "./provider-audit";
+import { discoverOutboundAppMetadataForAudit } from "./provider-discovery";
+import { collectReferencedProviders } from "./provider-references";
+import {
+	getUrlParam,
+	inferOAuthRegistrationMode,
+	inferOutboundConnectionType,
+	resolveProviderLogoUrl,
+	stringOrNull,
+	urlParamsArray,
+} from "./url-and-scopes";
+
+/**
+ * List available connection providers for the organization.
+ *
+ * Calls the Descope Management SDK loadAllApplications() to list
+ * outbound apps configured for the project. Providers are configured
+ * in the Descope console.
+ */
+export async function readConnectionProviders(context: BaseContext) {
+	const orgId = requireOrgId(context);
+	const client = getDescopeManagement(context.env, true);
+
+	// Compute the set of provider IDs this org's apps actually reference,
+	// and fetch every known provider template — both cheap to do in
+	// parallel with the Descope outbound apps fetch below.
+	try {
+		const [response, referencedProviders, providers, settings, ownedAppIds] =
+			await Promise.all([
+				client.management.outboundApplication.loadAllApplications(),
+				collectReferencedProviders(context.db, orgId),
+				listConnectionProviders(context.db),
+				listConnectionProviderSettings(context.db, orgId),
+				listConnectionProviderOwnershipAppIds(context.db, orgId),
+			]);
+		const ownedApps = new Set(ownedAppIds);
+		const { byDescopeAppId: providerMap } =
+			buildConnectionProviderMaps(providers);
+		const accountModeByProvider = new Map(
+			settings.map((setting) => [setting.providerId, setting.accountMode]),
+		);
+		if (!response.ok || !response.data) {
+			throw createError(
+				ErrorCodes.SERVICE_UNAVAILABLE,
+				"Connection providers could not be verified",
+			);
+		}
+		const apps = response.data;
+		return {
+			data: apps.map((app) => {
+				// Don't trust Descope's `appType` field — every outbound app in the
+				// project carries appType: "oauth" regardless of how it was created
+				// (even pure API-key apps with no clientId,
+				// no authorizationUrl, no tokenUrl have appType: "oauth"). Detect
+				// real OAuth by the presence of OAuth-specific config instead.
+				const a = app as typeof app & {
+					useDcr?: boolean;
+					dcrUrl?: string;
+				};
+				const isOAuth = !!(
+					app.authorizationUrl ||
+					app.discoveryUrl ||
+					app.tokenUrl ||
+					app.clientId ||
+					a.useDcr
+				);
+				const connectionType = isOAuth
+					? ("oauth" as const)
+					: ("api_key" as const);
+				const registrationMode = inferOAuthRegistrationMode(
+					app as unknown as Record<string, unknown>,
+					connectionType,
+				);
+				// OAuth keeps the provider template's user/tenant policy, whether the
+				// grant settles through Descope or the native CIMD callback; API keys
+				// default to shared org secrets.
+				const defaultScopes: ("tenant" | "user")[] = isOAuth
+					? ["tenant", "user"]
+					: ["tenant"];
+				const defaultRecommended: "tenant" | "user" = isOAuth
+					? "user"
+					: "tenant";
+				const knownProvider = providerMap.get(app.id);
+				const supportedScopes = knownProvider?.supportedScopes ?? defaultScopes;
+				const recommendedScope =
+					knownProvider?.recommendedScope ?? defaultRecommended;
+				const credentialProfile =
+					knownProvider?.credentialProfile ??
+					referencedProviders.credentialProfiles.get(app.id);
+				const availableScopes =
+					(app.defaultScopes?.length
+						? app.defaultScopes
+						: credentialProfile?.defaultScopes) ?? [];
+				const accountPolicy = resolveConnectionAccountPolicy(
+					{ connectionType, registrationMode },
+					accountModeByProvider.get(app.id),
+				);
+				return {
+					appId: app.id,
+					name: app.name,
+					description: app.description ?? null,
+					enabled: true,
+					availableScopes,
+					logoUrl: resolveProviderLogoUrl({
+						descopeLogo: app.logo,
+						templateIcon: knownProvider?.icon,
+					}),
+					connectionType,
+					registrationMode,
+					tokenScope: recommendedScope,
+					supportedScopes,
+					recommendedScope,
+					...accountPolicy,
+					credentialProfile,
+					referencedByOrg: referencedProviders.ids.has(app.id),
+					ownedByOrg: ownedApps.has(app.id),
+				};
+			}),
+		};
+	} catch (error) {
+		console.error("[Connections] Failed to list providers", {
+			exception: safeExceptionTopology(error),
+		});
+		throw createError(
+			ErrorCodes.SERVICE_UNAVAILABLE,
+			"Connection providers could not be verified",
+		);
+	}
+}
+
+export async function readProviderSettingsAudit(
+	context: BaseContext,
+	input?: { checkDiscovery?: boolean; includeUnreferenced?: boolean },
+) {
+	const orgId = requireOrgId(context);
+	const client = getDescopeManagement(context.env, true);
+	const [appsResponse, referencedProviders, providers] = await Promise.all([
+		client.management.outboundApplication.loadAllApplications(),
+		collectReferencedProviders(context.db, orgId),
+		listConnectionProviders(context.db),
+	]);
+	const { byDescopeAppId: providerMap } =
+		buildConnectionProviderMaps(providers);
+	if (!appsResponse.ok || !appsResponse.data) {
+		throw createError(
+			ErrorCodes.SERVICE_UNAVAILABLE,
+			"Connection providers could not be verified",
+		);
+	}
+	const checkDiscovery = input?.checkDiscovery ?? true;
+	const includeUnreferenced = input?.includeUnreferenced ?? true;
+	const audited = await Promise.all(
+		appsResponse.data.map(async (rawApp) => {
+			const app = rawApp as unknown as Record<string, unknown>;
+			const appId = stringOrNull(app.id) ?? "";
+			const providerTemplate = providerMap.get(appId);
+			const referencedByOrg = referencedProviders.ids.has(appId);
+			const isOAuth = inferOutboundConnectionType(app) === "oauth";
+			const authResource = getUrlParam(
+				urlParamsArray(app.authorizationUrlParams),
+				"resource",
+			);
+			const tokenResource = getUrlParam(
+				urlParamsArray(app.tokenUrlParams),
+				"resource",
+			);
+			const templateResource = getUrlParam(
+				providerTemplate?.oauthConfig?.authorizationUrlParams ?? [],
+				"resource",
+			);
+			const resourceForDiscovery =
+				authResource ?? tokenResource ?? templateResource;
+			const discovery =
+				checkDiscovery && isOAuth && resourceForDiscovery
+					? await discoverOutboundAppMetadataForAudit(resourceForDiscovery)
+					: null;
+			return auditOutboundAppRecord({
+				app,
+				referencedByOrg,
+				providerTemplate,
+				discovery,
+			});
+		}),
+	);
+	const apps = includeUnreferenced
+		? audited
+		: audited.filter((app) => app.referencedByOrg);
+	const issues = apps.flatMap((app) => app.issues);
+	return {
+		checkedAt: new Date().toISOString(),
+		summary: {
+			total: apps.length,
+			oauth: apps.filter((app) => app.connectionType === "oauth").length,
+			apiKey: apps.filter((app) => app.connectionType === "api_key").length,
+			critical: issues.filter((issue) => issue.severity === "critical").length,
+			warning: issues.filter((issue) => issue.severity === "warning").length,
+			info: issues.filter((issue) => issue.severity === "info").length,
+			ok: apps.filter((app) => app.issues.length === 0).length,
+		},
+		issues,
+		apps,
+	};
+}

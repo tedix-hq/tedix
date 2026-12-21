@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { LOCAL_DEMO_PROJECT_ID } from "@tedix/auth/local-demo";
 import type { BaseContext } from "../../orpc";
 import { apiKeyContext, userContext } from "../../test-context";
-import { readConnectionProviders } from "./connection-providers-read";
+import { readConnectionProviders } from "./provider-read";
 import { getConnectionsOverview } from "./inventory";
 import { foldDefaultAccounts } from "./inventory-accounts";
 import { readGoogleAccountEmail } from "./personal-account-usage";
@@ -86,7 +86,7 @@ vi.mock(
 vi.mock("@tedix/db/queries/mcp-upstream-health", () => ({
 	listUpstreamHealthByApp: async () => new Map(),
 }));
-vi.mock("./connection-providers-read", () => ({
+vi.mock("./provider-read", () => ({
 	readConnectionProviders: vi.fn(async () => ({
 		data: mocks.providers.map((appId) => ({
 			appId,

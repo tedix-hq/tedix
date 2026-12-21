@@ -27,7 +27,7 @@ vi.mock("@tedix/db/queries/connection-providers", async (original) => ({
 	>()),
 	listConnectionProviders: async () => [],
 }));
-vi.mock("../rpc/routers/connections/connection-providers-read", () => ({
+vi.mock("../rpc/routers/connections/provider-read", () => ({
 	readConnectionProviders: async () => ({
 		data: [
 			{

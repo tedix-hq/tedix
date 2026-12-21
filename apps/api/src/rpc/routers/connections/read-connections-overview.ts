@@ -19,7 +19,7 @@ import {
 } from "../../../lib/descope-management";
 import { requireOrgId } from "../../org-scope";
 import { createError, ErrorCodes, type BaseContext } from "../../orpc";
-import { readConnectionProviders } from "./connection-providers-read";
+import { readConnectionProviders } from "./provider-read";
 import { requireUserId } from "./connection-tenant-resolution";
 import { foldDefaultAccounts, type AppPin } from "./inventory-accounts";
 import { readDefaultInventoryAccounts } from "./inventory-default-accounts";

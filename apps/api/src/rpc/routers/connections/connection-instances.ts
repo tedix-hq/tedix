@@ -32,7 +32,7 @@ import {
 } from "./connection-tenant-resolution";
 import { collectReferencedProviders } from "./provider-references";
 import { namedConnectionConsentScopes } from "./url-and-scopes";
-import { readConnectionProviders } from "./connection-providers-read";
+import { readConnectionProviders } from "./provider-read";
 
 export function connectionOwner(
 	context: BaseContext,
