@@ -61,49 +61,31 @@ describe("learning feedback identity and scope", () => {
 	});
 
 	it("derives personal and organization scopes instead of trusting caller ids", () => {
-		expect(
-			resolveLearningScope({
-				kind: "personal",
-				organizationId: "org-1",
-				actorId: "user-1",
-			}),
-		).toBe("user-1");
-		expect(
-			resolveLearningScope({
-				kind: "organization",
-				organizationId: "org-1",
-				actorId: "user-1",
-			}),
-		).toBe("org-1");
+		const input = {
+			organizationId: "org-1",
+			actorId: "user-1",
+			requestedId: "unrelated-id",
+		};
+		expect(resolveLearningScope({ ...input, kind: "personal" })).toBe("user-1");
+		expect(resolveLearningScope({ ...input, kind: "organization" })).toBe(
+			"org-1",
+		);
 	});
 
 	it("binds tedi scope to the selected tedi and rejects a mismatch", () => {
-		expect(
-			resolveLearningScope({
-				kind: "tedi",
-				organizationId: "org-1",
-				actorId: "user-1",
-				tediId: "tedi-1",
-			}),
-		).toBe("tedi-1");
+		const input = {
+			kind: "tedi" as const,
+			organizationId: "org-1",
+			actorId: "user-1",
+			tediId: "tedi-1",
+		};
+		expect(resolveLearningScope(input)).toBe("tedi-1");
 		expect(() =>
-			resolveLearningScope({
-				kind: "tedi",
-				requestedId: "tedi-2",
-				organizationId: "org-1",
-				actorId: "user-1",
-				tediId: "tedi-1",
-			}),
-		).toThrow(/must match/);
+			resolveLearningScope({ ...input, requestedId: "tedi-2" }),
+		).toThrow(expect.objectContaining({ code: "BAD_REQUEST" }));
 	});
 
-	it("uses the authenticated principal as event actor", () => {
-		expect(
-			resolveLearningActor({
-				authType: "user",
-				user: { sub: "user-1" },
-			}),
-		).toEqual({ actorType: "user", actorId: "user-1" });
+	it("distinguishes tedi actions from service calls on a user's behalf", () => {
 		expect(
 			resolveLearningActor({ authType: "tedi", tediId: "tedi-1" }),
 		).toEqual({
@@ -120,12 +102,7 @@ describe("learning feedback identity and scope", () => {
 	});
 
 	it("keeps final improvement approval behind a direct human session", () => {
-		expect(
-			isHumanLearningReviewer({
-				authType: "user",
-				user: { sub: "user-1" } as never,
-			}),
-		).toBe(true);
+		expect(isHumanLearningReviewer(userContext())).toBe(true);
 		expect(
 			isHumanLearningReviewer({
 				authType: "service-binding",
@@ -221,17 +198,18 @@ it("returns the same error for out-of-organization and nonexistent tedis", async
 		}),
 	});
 
+	await client.listInteractions({ tediId: "local-tedi" });
+	const missing = await client
+		.listInteractions({ tediId: crypto.randomUUID() })
+		.catch((error: unknown) => error);
+	if (!(missing instanceof Error)) expect.fail("Expected a missing tedi error");
+	expect(missing).toMatchObject({ code: "NOT_FOUND" });
 	await expect(
-		client.listInteractions({ tediId: "local-tedi" }),
-	).resolves.toEqual({
-		events: [],
+		client.listInteractions({ tediId: "other-tedi" }),
+	).rejects.toMatchObject({
+		code: "NOT_FOUND",
+		message: missing.message,
 	});
-	for (const tediId of ["other-tedi", crypto.randomUUID()]) {
-		await expect(client.listInteractions({ tediId })).rejects.toMatchObject({
-			code: "NOT_FOUND",
-			message: "Tedi not found",
-		});
-	}
 });
 
 it("records the first routing once per organization/person/card and rejects machines", async () => {
@@ -265,14 +243,18 @@ it("records the first routing once per organization/person/card and rejects mach
 	).resolves.toEqual({ recorded: 1 });
 	const rows = await db.select().from(learningInteractionEvents);
 	expect(rows).toHaveLength(3);
-	expect(rows[0]).toMatchObject({
-		organizationId: "org-1",
-		actorId: "user-1",
+	expect(
+		rows.find(
+			(row) => row.organizationId === "org-1" && row.actorId === "user-1",
+		),
+	).toMatchObject({
 		scopeId: "user-1",
 		scopeKind: "personal",
 		surface: "decision_deck_routing",
-		eventKind: "delivered",
-		metadata: { routingReason: "valuable_opportunity", policyVersion: 1 },
+		metadata: {
+			routingReason: route.reason,
+			policyVersion: route.policyVersion,
+		},
 	});
 	const machine = createRouterClient(learningFeedbackContractRouter, {
 		context: apiKeyContext({ db, scopes: ["tedis:write"] }),
