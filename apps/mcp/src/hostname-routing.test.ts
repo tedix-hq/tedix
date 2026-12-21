@@ -81,12 +81,9 @@ describe("base-domain custom domain routing", () => {
 		mocks.handleMcpRequest.mockRejectedValue(new Error("boom"));
 		const response = await route({ DEFAULT_APP_SLUG: "fallback" });
 		expect(response.status).toBe(503);
-		expect(mocks.resolveAppBySlug).toHaveBeenCalledTimes(1);
-		expect(mocks.resolveAppBySlug).not.toHaveBeenCalledWith(
-			"fallback",
-			expect.anything(),
-			expect.anything(),
-		);
+		expect(mocks.resolveAppBySlug.mock.calls.map(([slug]) => slug)).toEqual([
+			app.slug,
+		]);
 		expect(mocks.handleMcpRequest).toHaveBeenCalledTimes(1);
 	});
 
