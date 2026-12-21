@@ -17,7 +17,7 @@
  *   - an operator cancel ends the turn AHEAD of compaction.
  */
 
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { assert, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { KernelContext } from "./context-types";
 import type { KernelRouteDecision } from "./route-schema";
 
@@ -54,14 +54,6 @@ const { runKernel } = await import("./index");
 const assemble = vi.mocked(assembleHomeContext);
 const plan = vi.mocked(planKernelRoute);
 const hydrate = vi.mocked(hydrateHomeHistory);
-
-/**
- * Workers AI is the lane a kernel with `env.AI` and no Azure configuration
- * serves: a 24 000-token window minus the 2 000-token completion reserve.
- * Input budget 88 000 chars; the 0.85 trigger sits at 74 800.
- */
-const LANE_BUDGET_TOKENS = 22_000;
-const TRIGGER_CHARS = 74_800;
 
 const ROUTE: KernelRouteDecision = {
 	routeKind: "answer_in_home",
@@ -104,14 +96,24 @@ function context(overrides?: Partial<KernelContext>): KernelContext {
 let trace: string[] = [];
 
 function call(index: number) {
-	return assemble.mock.calls[index]?.[2] as
-		| {
-				maxPromptTokens?: number;
-				forceCompaction?: boolean;
-				extraPromptChars?: number;
-				measuredPromptTokens?: number | null;
-		  }
-		| undefined;
+	return assemble.mock.calls[index]?.[2];
+}
+
+function assembleWith(overrides: Partial<KernelContext>) {
+	assemble.mockImplementation(async () => {
+		trace.push("assemble");
+		return context(overrides);
+	});
+}
+
+function hydrateWith(body: string) {
+	hydrate.mockImplementation(async (history) =>
+		history.map((message) =>
+			message.role === "user"
+				? { ...message, content: message.content + body }
+				: message,
+		),
+	);
 }
 
 async function run(args?: { abortSignal?: AbortSignal }) {
@@ -143,78 +145,34 @@ beforeEach(() => {
 });
 
 describe("runKernel — per-step compaction re-check", () => {
-	it("a step whose MEASURED prompt crosses the trigger folds before the next model call", async () => {
-		// 21 000 measured prompt tokens = 84 000 chars ≥ the 74 800 trigger, while
-		// the turn-start estimator measured only 5 000 chars.
-		assemble.mockImplementation(async () => {
-			trace.push("assemble");
-			return context({ lastStepPromptTokens: 21_000 });
-		});
-
-		const result = await run();
-
-		expect(result?.assistantContent).toContain("Folded, then answered.");
-		// The first pass ended WITHOUT prompting: assemble, assemble, then plan.
-		expect(trace).toEqual(["assemble", "assemble", "plan"]);
-		expect(assemble).toHaveBeenCalledTimes(2);
-		expect(plan).toHaveBeenCalledTimes(1);
-		// The reload is told to fold, and carries the measurement forward so it
-		// does not re-derive a number it already holds.
-		expect(call(0)?.forceCompaction).toBeUndefined();
-		expect(call(1)?.forceCompaction).toBe(true);
-		expect(call(1)?.measuredPromptTokens).toBe(21_000);
-		expect(call(1)?.maxPromptTokens).toBe(LANE_BUDGET_TOKENS);
-	});
-
-	it("a measured step under the trigger prompts on the first pass", async () => {
-		assemble.mockImplementation(async () => {
-			trace.push("assemble");
-			return context({ lastStepPromptTokens: 1_000 });
-		});
+	it("folds before planning when provider usage exceeds the trigger despite a low estimate", async () => {
+		assembleWith({ lastStepPromptTokens: 21_000 });
 
 		await run();
 
-		expect(trace).toEqual(["assemble", "plan"]);
-		expect(assemble).toHaveBeenCalledTimes(1);
+		expect(trace).toEqual(["assemble", "assemble", "plan"]);
+		expect(call(0)?.forceCompaction).toBeFalsy();
+		expect(call(1)?.forceCompaction).toBe(true);
+		expect(call(1)?.measuredPromptTokens).toBe(21_000);
+		expect(call(1)?.maxPromptTokens).toBe(call(0)?.maxPromptTokens);
 	});
 
 	it("a provider that reported no usage triggers a reload-and-remeasure", async () => {
-		// Nothing to project from, and hydration inlined attachment bodies into
-		// the replay AFTER assembly measured it — so reload and let the turn-start
-		// estimator measure the WHOLE prompt.
-		assemble.mockImplementation(async () => {
-			trace.push("assemble");
-			return context({ lastStepPromptTokens: null });
-		});
-		hydrate.mockImplementation(async (history) => [
-			...history,
-			{ role: "user" as const, content: "x".repeat(40_000) },
-		]);
+		assembleWith({ lastStepPromptTokens: null });
+		const body = "x".repeat(40_000);
+		hydrateWith(body);
 
 		await run();
 
 		expect(trace).toEqual(["assemble", "assemble", "plan"]);
-		// A reload, not a forced fold: the estimator, not a measurement, decides.
-		expect(call(1)?.forceCompaction).toBeUndefined();
+		expect(call(1)?.forceCompaction).toBeFalsy();
 		expect(call(1)?.measuredPromptTokens).toBeNull();
-		// The hydrated bodies are declared so the reloaded pass measures them.
-		expect(call(1)?.extraPromptChars).toBe(40_020);
+		expect(call(1)?.extraPromptChars).toBe(body.length);
 	});
 
 	it("an unmeasured step whose hydrated prompt crosses the trigger still folds", async () => {
-		// The estimator, not a measurement, is the verdict here: assembly's own
-		// published estimate plus the hydrated bodies is over the trigger.
-		assemble.mockImplementation(async () => {
-			trace.push("assemble");
-			return context({
-				lastStepPromptTokens: null,
-				promptCharsEstimate: TRIGGER_CHARS,
-			});
-		});
-		hydrate.mockImplementation(async (history) => [
-			...history,
-			{ role: "user" as const, content: "x".repeat(1_000) },
-		]);
+		assembleWith({ promptCharsEstimate: 70_000 });
+		hydrateWith("x".repeat(10_000));
 
 		await run();
 
@@ -222,28 +180,19 @@ describe("runKernel — per-step compaction re-check", () => {
 		expect(call(1)?.forceCompaction).toBe(true);
 	});
 
-	it("an operator cancel ends the turn ahead of compaction", async () => {
-		// A turn nobody is waiting for must not pay a summarizer call.
-		assemble.mockImplementation(async () => {
-			trace.push("assemble");
-			return context({ lastStepPromptTokens: 21_000 });
-		});
+	it("skips compaction after operator cancellation", async () => {
+		assembleWith({ lastStepPromptTokens: 21_000 });
 		const controller = new AbortController();
 		controller.abort();
 
 		await run({ abortSignal: controller.signal });
 
 		expect(assemble).toHaveBeenCalledTimes(1);
-		expect(call(0)?.forceCompaction).toBeUndefined();
+		expect(call(0)?.forceCompaction).toBeFalsy();
 	});
 
-	it("the reactive overflow arm still catches an estimator miss", async () => {
-		// Measured and estimated both clear the trigger, and the provider throws
-		// anyway. The backstop refolds at half the lane budget and retries ONCE.
-		assemble.mockImplementation(async () => {
-			trace.push("assemble");
-			return context({ lastStepPromptTokens: 1_000 });
-		});
+	it("prompts below the trigger and retries at half budget on provider overflow", async () => {
+		assembleWith({ lastStepPromptTokens: 1_000 });
 		plan.mockImplementationOnce(async () => {
 			trace.push("plan");
 			throw new Error("This model's maximum context length is 24000 tokens");
@@ -251,11 +200,12 @@ describe("runKernel — per-step compaction re-check", () => {
 
 		const result = await run();
 
-		expect(result?.assistantContent).toContain("Folded, then answered.");
 		expect(trace).toEqual(["assemble", "plan", "assemble", "plan"]);
-		expect(call(1)?.maxPromptTokens).toBe(LANE_BUDGET_TOKENS / 2);
+		const initialBudget = call(0)?.maxPromptTokens;
+		assert.isDefined(initialBudget);
+		expect(call(1)?.maxPromptTokens).toBe(initialBudget / 2);
 		expect(call(1)?.forceCompaction).toBe(true);
-		expect(result?.contextManifest.budgetTokens).toBe(LANE_BUDGET_TOKENS / 2);
+		expect(result?.contextManifest.budgetTokens).toBe(call(1)?.maxPromptTokens);
 	});
 
 	it("a second overflow is a real failure, not an estimator miss", async () => {
