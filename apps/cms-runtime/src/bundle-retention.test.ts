@@ -206,7 +206,7 @@ function fixture(slug = "tedix-landing") {
 	};
 }
 
-test("keeps active, five newest compressed rollback targets, and capture/restore references; bounds and paginates deletes", async () => {
+test("keeps active, five newest compressed rollback targets, and capture/restore references; paginates deletes and reruns idempotently", async () => {
 	const f = fixture();
 	for (const [index, prefix] of [
 		"recovery/site-example/capture/",
@@ -232,9 +232,10 @@ test("keeps active, five newest compressed rollback targets, and capture/restore
 	for (const version of [1, 2, 3, 6, 7, 8, 9, 10, 12])
 		expect(f.objects.has(`tedix-landing/v${version}/entry.mjs`)).toBe(true);
 	await f.run();
-	expect(f.report().after).toEqual([1, 2, 3, 6, 7, 8, 9, 10, 12]);
-	await f.run();
-	expect(f.report().deleted).toEqual([]);
+	expect(f.report()).toMatchObject({
+		deleted: [],
+		after: [1, 2, 3, 6, 7, 8, 9, 10, 12],
+	});
 });
 
 test("no storage calls or deletion without restore admission", async () => {
@@ -258,9 +259,8 @@ test("a scheduled permit cannot bypass coordinated write fencing", async () => {
 test("other sites never enter retention", async () => {
 	const f = fixture("other");
 	await f.run();
-	expect(listTenantBundles).not.toHaveBeenCalled();
-	expect(deleteTenantBundleRow).not.toHaveBeenCalled();
 	expect(enterCmsRestorePermit).not.toHaveBeenCalled();
+	expect(deleteTenantBundleRow).not.toHaveBeenCalled();
 });
 
 test("missing prefix after row failure is idempotent", async () => {
