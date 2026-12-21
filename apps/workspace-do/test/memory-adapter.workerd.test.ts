@@ -11,10 +11,8 @@ import type { MemoryProvenance } from "@tedix/agent-governance/types";
 import { tenantStoreStub } from "@tedix/db/tenant-store/router";
 import { SqlMemoryAdapter } from "../src/memory-adapter";
 import { buildMemoryBinding } from "../src/memory-binding";
-import {
-	SqlAccountabilityAdapter,
-	SqlComplianceAdapter,
-} from "../src/adapters";
+import { SqlAccountabilityAdapter } from "../src/accountability-adapter";
+import { SqlComplianceAdapter } from "../src/adapters";
 import type { WorkspaceStorage } from "../src/runtime";
 import type { WorkspaceEnv } from "../src/env";
 import type { WorkspaceRpc } from "../src/workspace-rpc";

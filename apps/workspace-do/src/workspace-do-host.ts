@@ -27,7 +27,7 @@ import type {
 	TenantStoreImportResult,
 } from "@tedix/db/tenant-store/store";
 import type { AccountService } from "./accounts";
-import type { ChangeRecordQuery } from "./adapters";
+import type { ChangeRecordQuery } from "./accountability-adapter";
 import type { ChatDestinationService } from "./chat";
 import type { TurnRequest, WorkspaceScope } from "./env";
 import type { MachineService } from "./machine";

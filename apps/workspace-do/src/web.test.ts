@@ -1,7 +1,8 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { CallRefusedError } from "@tedix/agent-governance/wrap-binding";
-import { SqlAccountabilityAdapter, SqlComplianceAdapter } from "./adapters";
+import { SqlAccountabilityAdapter } from "./accountability-adapter";
+import { SqlComplianceAdapter } from "./adapters";
 import { buildWorkspaceBindings } from "./bindings";
 import type { WorkspaceDataPort } from "./data-port";
 import type { WorkspaceStorage } from "./runtime";

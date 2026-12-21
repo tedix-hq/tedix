@@ -1,5 +1,5 @@
 import { ACTIVITY_SCHEMA } from "./activity-records";
-import { LEDGER_SCHEMA } from "./adapters";
+import { LEDGER_SCHEMA } from "./accountability-adapter";
 import { EVENT_LEDGER_SCHEMA } from "./event-ledger";
 import { MEMORY_SCHEMA } from "./memory-schema";
 import { PERSON_CHATS_SCHEMA } from "./person-chats";

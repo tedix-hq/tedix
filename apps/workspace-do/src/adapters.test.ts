@@ -6,11 +6,8 @@ import type {
 	CallDescription,
 	ChangeRecordInput,
 } from "@tedix/agent-governance/types";
-import {
-	SqlAccountabilityAdapter,
-	SqlComplianceAdapter,
-	type TurnHolds,
-} from "./adapters";
+import { SqlAccountabilityAdapter } from "./accountability-adapter";
+import { SqlComplianceAdapter, type TurnHolds } from "./adapters";
 import { STAGED_REASON } from "./approval-modes";
 import type { WorkspaceStorage } from "./runtime";
 

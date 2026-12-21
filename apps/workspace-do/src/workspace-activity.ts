@@ -3,7 +3,10 @@ import type {
 	OsWorkspaceChangeRecordsQuery,
 	OsWorkspaceChangeRecordsExport,
 } from "@tedix/api-contract/schemas/os-workspace-change-records";
-import type { ChangeRecordQuery, SqlAccountabilityAdapter } from "./adapters";
+import type {
+	ChangeRecordQuery,
+	SqlAccountabilityAdapter,
+} from "./accountability-adapter";
 import type { WorkspaceChangeInput } from "@tedix/api-contract/schemas/workspace-feed";
 import { withWorkspaceCoreStore } from "./core-store";
 import type { ChangeRecord } from "@tedix/agent-governance/types";

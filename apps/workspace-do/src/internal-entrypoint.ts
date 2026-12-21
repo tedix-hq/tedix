@@ -11,7 +11,7 @@ import type {
 	OsWorkspaceChangeRecordsQuery,
 	OsWorkspaceChangeRecordsExport,
 } from "@tedix/api-contract/schemas/os-workspace-change-records";
-import type { ChangeRecordQuery } from "./adapters";
+import type { ChangeRecordQuery } from "./accountability-adapter";
 import type {
 	SkillCollaborationOperation,
 	SkillCollaborationQuery,

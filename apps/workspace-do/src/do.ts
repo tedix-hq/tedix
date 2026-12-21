@@ -16,7 +16,7 @@ import type {
 	OsWorkspaceChangeRecordsQuery,
 	OsWorkspaceChangeRecordsExport,
 } from "@tedix/api-contract/schemas/os-workspace-change-records";
-import type { ChangeRecordQuery } from "./adapters";
+import type { ChangeRecordQuery } from "./accountability-adapter";
 import type { WorkspaceChangeInput } from "@tedix/api-contract/schemas/workspace-feed";
 import type { TenantStoreDb } from "@tedix/db/queries/durable-sqlite/tenant-store";
 import { tenantStoreDefinition } from "@tedix/db/tenant-store/store";

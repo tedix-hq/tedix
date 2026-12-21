@@ -1,5 +1,5 @@
 import type { SqlActivityRecords } from "./activity-records";
-import type { SqlAccountabilityAdapter } from "./adapters";
+import type { SqlAccountabilityAdapter } from "./accountability-adapter";
 import { withWorkspaceCoreStore } from "./core-store";
 import type { WorkspaceEnv, WorkspaceScope } from "./env";
 import type { SqlEventLedger } from "./event-ledger";

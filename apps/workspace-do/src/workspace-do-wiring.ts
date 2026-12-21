@@ -28,7 +28,8 @@ import { createWorkspaceActivity } from "./workspace-activity";
 import type { TurnRow } from "./workspace-chat-rows";
 import { createWorkspacePersonChats } from "./workspace-person-chats";
 import { createWorkspaceEvents } from "./workspace-do-events";
-import { SqlAccountabilityAdapter, SqlComplianceAdapter } from "./adapters";
+import { SqlAccountabilityAdapter } from "./accountability-adapter";
+import { SqlComplianceAdapter } from "./adapters";
 import { StagedChanges } from "./staged-change-store";
 import { type TediGuestService } from "./tedi";
 import {

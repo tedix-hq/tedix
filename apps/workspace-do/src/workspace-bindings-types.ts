@@ -20,10 +20,8 @@ import type {
 } from "@tedix/api-contract/schemas/workspace-file-action";
 import type { StagedAppDraft } from "@tedix/api-contract/schemas/workspace-app-draft";
 import type { Actor } from "@tedix/agent-governance/types";
-import type {
-	SqlAccountabilityAdapter,
-	SqlComplianceAdapter,
-} from "./adapters";
+import type { SqlAccountabilityAdapter } from "./accountability-adapter";
+import type { SqlComplianceAdapter } from "./adapters";
 import type { StagedCapture } from "./staged-changes";
 import type { AvailableWorkspaceConnection } from "@tedix/api-contract/schemas/workspace-available-connections";
 import type { AccountService } from "./accounts";
