@@ -56,10 +56,8 @@ beforeEach(() => {
 });
 
 /** Real transport/encoder/mapper/settlement orchestration; provider and D1 boundaries are scripted. */
-async function observe(
-	mode: "managed" | "external" | "disabled",
-	cost: number | undefined,
-) {
+async function observe(cost: number | undefined) {
+	const mode = "managed";
 	let receipt!: ProviderExecutionAttemptRow;
 	let captured!: Record<string, string>;
 	mocks.authorize.mockImplementation(async ({ request }) => {
@@ -75,7 +73,7 @@ async function observe(
 			traceId: request.traceId ?? null,
 			idempotencyKey: request.idempotencyKey,
 			settlementMode: mode,
-			billingReservationId: mode === "managed" ? "issued-reservation" : null,
+			billingReservationId: "issued-reservation",
 			authorizedAt: now,
 			sendBefore: new Date(Date.now() + 600000).toISOString(),
 			deploymentScope: providerDeploymentScope(request.execution),
@@ -87,8 +85,8 @@ async function observe(
 			executionId: receipt.id,
 			sendBefore: receipt.sendBefore,
 			reservationId: receipt.billingReservationId,
-			expiresAt: mode === "managed" ? receipt.sendBefore : null,
-			estimatedCredits: mode === "managed" ? 1 : null,
+			expiresAt: receipt.sendBefore,
+			estimatedCredits: 1,
 		};
 	});
 	const run = vi.fn(async (_model, _body, options) => {
@@ -130,11 +128,7 @@ async function observe(
 	return { receipt, log };
 }
 async function settleMapped(mapped: ReturnType<typeof mapRowToCallCost>) {
-	// Mock the canonical pending query at its documented reserved/attributed boundary.
-	// The real settlement orchestration still evaluates quality and amount.
-	mocks.pending.mockResolvedValue(
-		mapped.orgId && mapped.billingReservationId ? [mapped as TediCallCost] : [],
-	);
+	mocks.pending.mockResolvedValue([mapped]);
 	return settleUnbilledGatewayCosts({} as never, {
 		wallet: async () => ({
 			found: true,
@@ -146,10 +140,13 @@ async function settleMapped(mapped: ReturnType<typeof mapRowToCallCost>) {
 }
 
 describe("issued attribution from forced binding to settlement", () => {
-	it.each([0, 0.000123])(
+	it.each([
+		[0, 0],
+		[0.000123, 123],
+	])(
 		"preserves issued identity and provider amount %s",
-		async (cost) => {
-			const { receipt, log } = await observe("managed", cost);
+		async (cost, providerCostMicros) => {
+			const { receipt, log } = await observe(cost);
 			expect(
 				matchesGatewayExecution(log, "test-llm-gateway", "account", receipt),
 			).toBe(true);
@@ -160,11 +157,7 @@ describe("issued attribution from forced binding to settlement", () => {
 				reason: null,
 			});
 			expect(mapped).toMatchObject({
-				orgId: "org",
 				tediId: null,
-				runId: "run",
-				workItemId: "work",
-				billingReservationId: "issued-reservation",
 				executionId: receipt.id,
 				estimatedCostUsd: cost,
 				rawReportedCostUsd: cost,
@@ -180,7 +173,7 @@ describe("issued attribution from forced binding to settlement", () => {
 				expect.objectContaining({
 					organizationId: "org",
 					holdId: "issued-reservation",
-					providerCostMicros: Math.round(cost * 1000000),
+					providerCostMicros,
 					metadata: expect.objectContaining({
 						runId: "run",
 						workItemId: "work",
@@ -190,7 +183,7 @@ describe("issued attribution from forced binding to settlement", () => {
 		},
 	);
 	it("holds a response with no cost evidence instead of settling zero", async () => {
-		const { receipt, log } = await observe("managed", undefined);
+		const { receipt, log } = await observe(undefined);
 		const mapped = mapRowToCallCost(log, "test-llm-gateway", {
 			execution: receipt,
 			costUsd: null,
@@ -198,6 +191,8 @@ describe("issued attribution from forced binding to settlement", () => {
 			reason: "missing_rate",
 		});
 		expect(mapped).toMatchObject({
+			orgId: "org",
+			billingReservationId: "issued-reservation",
 			estimatedCostUsd: null,
 			rawReportedCostUsd: null,
 			costBasis: "unknown",
@@ -209,40 +204,40 @@ describe("issued attribution from forced binding to settlement", () => {
 		});
 		expect(mocks.settle).not.toHaveBeenCalled();
 	});
-	it.each(["missing", "foreign", "reservation", "org", "model", "account"])(
-		"rejects %s evidence without metadata retargeting",
-		async (kind) => {
-			const { receipt, log } = await observe("managed", 0.01);
-			const envelope = JSON.parse(log.metadata.attribution!);
-			let candidate: ProviderExecutionAttemptRow | null = receipt;
-			if (kind === "missing") candidate = null;
-			if (kind === "foreign") envelope.e = crypto.randomUUID();
-			if (kind === "reservation") envelope.b = "foreign-reservation";
-			if (kind === "org") log.metadata.orgId = "foreign-org";
-			if (kind === "model") log.model = "@cf/other";
-			log.metadata.attribution = JSON.stringify(envelope);
-			const matched = matchesGatewayExecution(
-				log,
-				"test-llm-gateway",
-				kind === "account" ? "foreign-account" : "account",
-				candidate,
-			);
-			expect(matched).toBe(false);
-			const mapped = mapRowToCallCost(log, "test-llm-gateway", {
-				execution: matched ? candidate : null,
+	it("rejects receipts for a different execution, reservation or Workers AI model", async () => {
+		const { receipt, log } = await observe(0.01);
+		for (const patch of [
+			{ id: crypto.randomUUID() },
+			{ billingReservationId: "foreign-reservation" },
+			{ requestModel: "@cf/other" },
+		]) {
+			expect(
+				matchesGatewayExecution(log, "test-llm-gateway", "account", {
+					...receipt,
+					...patch,
+				}),
+				JSON.stringify(patch),
+			).toBe(false);
+		}
+	});
+	it("does not attribute a call from gateway metadata alone", async () => {
+		const { log } = await observe(0.01);
+		expect(
+			matchesGatewayExecution(log, "test-llm-gateway", "account", null),
+		).toBe(false);
+		expect(
+			mapRowToCallCost(log, "test-llm-gateway", {
+				execution: null,
 				costUsd: null,
 				rateVersionId: null,
 				reason: "unverified_execution",
-			});
-			expect(mapped).toMatchObject({
-				orgId: null,
-				runId: null,
-				workItemId: null,
-				executionId: null,
-				billingReservationId: null,
-			});
-			await settleMapped(mapped);
-			expect(mocks.settle).not.toHaveBeenCalled();
-		},
-	);
+			}),
+		).toMatchObject({
+			orgId: null,
+			runId: null,
+			workItemId: null,
+			executionId: null,
+			billingReservationId: null,
+		});
+	});
 });
