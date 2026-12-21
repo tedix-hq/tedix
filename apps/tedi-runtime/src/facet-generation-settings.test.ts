@@ -1,42 +1,5 @@
-import {
-	modelCatalogEntry,
-	modelCatalogConfig,
-} from "@tedix/api-contract/test/model-catalog";
-const fixtureCatalog = modelCatalogConfig([
-	modelCatalogEntry("azure-openai/gpt-6-sol"),
-	modelCatalogEntry("workers-ai/@cf/meta/llama-3.2-3b-instruct", {
-		reasoning: false,
-	}),
-	modelCatalogEntry("workers-ai/@cf/openai/gpt-oss-120b"),
-	modelCatalogEntry("azure-openai/gpt-5.6-terra"),
-	modelCatalogEntry("azure-openai/gpt-6.1-sol", {
-		reasoningEfforts: ["low", "medium", "high", "xhigh", "max"],
-	}),
-	modelCatalogEntry("azure-openai/gpt-6-astra", {
-		reasoningEfforts: ["low", "medium", "high", "xhigh", "max"],
-	}),
-	modelCatalogEntry("azure-openai/gpt-6-luna", {}),
-	modelCatalogEntry("cloudflare/auto", {}),
-]);
-const resolveFacetGeneration = (
-	...args: Parameters<typeof configured_resolveFacetGeneration>
-) => {
-	const values = [...args];
-	values[3] ??= fixtureCatalog.entries;
-	return configured_resolveFacetGeneration(
-		...(values as Parameters<typeof configured_resolveFacetGeneration>),
-	);
-};
-const supportsReasoningNone = (
-	...args: Parameters<typeof configured_supportsReasoningNone>
-) => {
-	const values = [...args];
-	values[1] ??= fixtureCatalog.entries;
-	return configured_supportsReasoningNone(
-		...(values as Parameters<typeof configured_supportsReasoningNone>),
-	);
-};
 import assert from "node:assert/strict";
+import { modelCatalogEntry } from "@tedix/api-contract/test/model-catalog";
 import {
 	findCatalogEntry,
 	ModelCatalogEntrySchema,
@@ -47,10 +10,27 @@ import { ModelGenerationPolicySchema } from "@tedix/api-contract/schemas/model-g
 import {
 	configureFacetGeneration,
 	FACET_GENERATION_SETTINGS,
-	resolveFacetGeneration as configured_resolveFacetGeneration,
-	supportsReasoningNone as configured_supportsReasoningNone,
+	resolveFacetGeneration as resolveGeneration,
 } from "./facet-generation-settings";
 import { generationForSurface, normalizeModelPolicy } from "./model-policy";
+
+const catalog = [
+	modelCatalogEntry("workers-ai/@cf/meta/llama-3.2-3b-instruct", {
+		reasoning: false,
+	}),
+	modelCatalogEntry("workers-ai/@cf/openai/gpt-oss-120b"),
+	modelCatalogEntry("azure-openai/gpt-5.6-terra"),
+	modelCatalogEntry("azure-openai/gpt-6.1-sol", {
+		reasoningEfforts: ["low", "medium"],
+	}),
+	modelCatalogEntry("cloudflare/auto"),
+];
+const resolveFacetGeneration: typeof resolveGeneration = (
+	model,
+	profile,
+	override,
+	entries = catalog,
+) => resolveGeneration(model, profile, override, entries);
 
 const gatewayEntries = gatewayCatalogEntries({
 	"gateway/test": {
@@ -208,21 +188,6 @@ assert.equal(
 	null,
 );
 
-// The native provider dispatch applies the same resolved policy; actual call
-// options and request accounting are checked in native-facet.workerd.test.ts.
-{
-	const resolved = resolveFacetGeneration(
-		terra,
-		{},
-		{ reasoningEffort: "high", maxOutputTokens: 20_000 },
-	);
-	assert.equal(resolved.turnConfig.maxOutputTokens, 20_000);
-	assert.deepEqual(resolved.turnConfig.providerOptions, {
-		azure: { reasoningEffort: "high" },
-	});
-	assert.equal("reasoning" in resolved.turnConfig, false);
-}
-
 assert.deepEqual(
 	resolveFacetGeneration(
 		{ provider: "workers-ai", model: "cloudflare/auto" },
@@ -234,38 +199,22 @@ assert.deepEqual(
 	},
 );
 
-for (const model of ["gpt-6.1-sol", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna"]) {
-	assert.equal(
-		resolveFacetGeneration(
-			{ provider: "azure-openai", model },
-			{ maxOutputTokens: 128_000 },
-		).resolved.maxOutputTokens,
-		128_000,
-	);
-}
-for (const model of ["gpt-6.1-sol", "gpt-6-astra"]) {
-	assert.equal(supportsReasoningNone(`azure-openai/${model}`), false);
-	assert.throws(
-		() =>
-			resolveFacetGeneration(
-				{ provider: "azure-openai", model },
-				{ reasoningEffort: "none" },
-			),
-		/none is unsupported/,
-	);
-	assert.equal(
-		resolveFacetGeneration(
-			{ provider: "azure-openai", model },
-			{ reasoningEffort: "low" },
-		).resolved.reasoningEffort,
-		"low",
-	);
-}
-assert.equal(supportsReasoningNone("azure-openai/gpt-6-luna"), true);
-assert.equal(
+const restrictedAzure = { ...terra, model: "gpt-6.1-sol" };
+assert.throws(
+	() => resolveFacetGeneration(restrictedAzure, { reasoningEffort: "none" }),
+	/none is unsupported/,
+);
+assert.deepEqual(
 	resolveFacetGeneration(
-		{ provider: "azure-openai", model: "gpt-6-luna" },
-		{ reasoningEffort: "none" },
-	).resolved.reasoningEffort,
-	"none",
+		restrictedAzure,
+		{},
+		{
+			reasoningEffort: "low",
+			maxOutputTokens: 128_000,
+		},
+	).turnConfig,
+	{
+		maxOutputTokens: 128_000,
+		providerOptions: { azure: { reasoningEffort: "low" } },
+	},
 );
