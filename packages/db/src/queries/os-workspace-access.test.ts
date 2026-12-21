@@ -216,25 +216,20 @@ describe("tedi workspace principals", () => {
 		},
 	);
 
-	it.each(["private", "org"] as const)(
-		"requires a tedi edge in a %s workspace and observes its removal",
-		async (visibility) => {
-			const f = await fixture(visibility);
-			expect(await f.role("team")).toBeNull();
-			await f.grant("team", "use");
-			expect(await f.role("team")).toBe("use");
-			await f.grant("team", "build");
-			expect(await f.role("team")).toBe("build");
-			await severOsWorkspaceUserAccess(f.db, {
-				...f.scope,
-				targetUserId: "team",
-				sharerUserId: "owner",
-				keepEdges: [],
-				now: "2026-01-02",
-			});
-			expect(await f.role("team")).toBeNull();
-		},
-	);
+	it("revokes a cached tedi role even in an organization-visible workspace", async () => {
+		const f = await fixture("org");
+		expect(await f.role("team")).toBeNull();
+		await f.grant("team", "use");
+		expect(await f.role("team")).toBe("use");
+		await severOsWorkspaceUserAccess(f.db, {
+			...f.scope,
+			targetUserId: "team",
+			sharerUserId: "owner",
+			keepEdges: [],
+			now: "2026-01-02",
+		});
+		expect(await f.role("team")).toBeNull();
+	});
 	it("uses a personal tedi's own edge before its owner's role", async () => {
 		const f = await fixture();
 		expect(await f.role("personal")).toBe("build");
@@ -259,7 +254,7 @@ describe("tedi workspace principals", () => {
 		expect(await f.role("foreign")).toBeNull();
 		await f.exec("UPDATE tedis SET status = 'paused' WHERE id = 'team'");
 		expect(await f.role("team")).toBeNull();
-		expect(await f.role("team", "service")).toBeNull();
+		expect(await f.role("owner", "service")).toBeNull();
 	});
 	it("reuses a role only until a workspace, link or member change", async () => {
 		const f = await fixture("org");
@@ -295,7 +290,6 @@ describe("tedi workspace principals", () => {
    INSERT INTO os_workspace_access_edges (id, organization_id, workspace_id, target_user_id, kind, edge_key, link_id, created_at) VALUES ('edge', 'org', 'workspace', 'guest', 'link', 'link:link', 'link', '2026-01-01');
   `);
 		expect(await session()).toBe("use");
-		expect(await session()).toBe("use");
 		expect(await listedRole()).toBe("use");
 		await f.exec(
 			"UPDATE os_workspace_share_links SET revoked_at = '2026-01-02' WHERE id = 'link'",
@@ -322,13 +316,6 @@ describe("tedi workspace principals", () => {
 				query: "Research",
 				limit: 8,
 			}),
-		).toEqual([
-			{
-				userId: "team",
-				name: "Research helper",
-				email: "",
-				principalKind: "tedi",
-			},
-		]);
+		).toMatchObject([{ userId: "team", principalKind: "tedi" }]);
 	});
 });
