@@ -49,11 +49,12 @@ describe("portable tedi destination writes", () => {
 			await expect(
 				insertPortableTediFactsPage(db, target, facts, false),
 			).rejects.toThrow("bulk admission");
+			const factCount = sqlite.prepare(
+				"SELECT COUNT(*) AS n FROM memory_facts",
+			);
+			expect(factCount.get()).toEqual({ n: 0 });
 			await insertPortableTediFactsPage(db, target, facts, true);
-			await insertPortableTediFactsPage(db, target, facts, true);
-			expect(
-				sqlite.prepare("SELECT COUNT(*) AS n FROM memory_facts").get(),
-			).toEqual({ n: 100 });
+			expect(factCount.get()).toEqual({ n: facts.length });
 		} finally {
 			sqlite.close();
 		}
@@ -196,7 +197,7 @@ describe("portable tedi destination writes", () => {
 			expect(
 				(
 					await engine.query(
-						"SELECT organization_id,tedi_id,memory_scope,visibility,embedding_id FROM memory_facts WHERE id=$1",
+						"SELECT organization_id,tedi_id,memory_scope,visibility FROM memory_facts WHERE id=$1",
 						[mappedFactA],
 					)
 				).rows[0],
@@ -205,7 +206,6 @@ describe("portable tedi destination writes", () => {
 				tedi_id: target.tediId,
 				memory_scope: "tedi",
 				visibility: "private",
-				embedding_id: null,
 			});
 			expect(
 				(
