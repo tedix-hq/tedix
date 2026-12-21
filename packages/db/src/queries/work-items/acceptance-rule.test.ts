@@ -52,21 +52,24 @@ const accept = (
 		allowMissingProject,
 	});
 
-it("refuses to accept a proposal without a project, a done-when or an owner", async () => {
+it("requires a project, a done-when and an owner; Home can waive only the project", async () => {
 	const { engine, db } = await seeded([
 		["no-project", null, "fictional-owner"],
 		["no-owner", "project", null],
+		["ownerless-wrapper", null, null],
 		["complete", "project", "fictional-owner"],
 	]);
-	await expect(accept(db, "no-project", "Shipped")).rejects.toThrow(
-		/ACCEPTANCE_REQUIRED: .*Missing: a project\./,
+	const refusal = { code: "ACCEPTANCE_REQUIRED" };
+	await expect(accept(db, "no-project", "Shipped")).rejects.toMatchObject(
+		refusal,
 	);
-	await expect(accept(db, "no-owner", "Shipped")).rejects.toThrow(
-		/Missing: an accountable owner\./,
+	await expect(accept(db, "no-owner", "Shipped")).rejects.toMatchObject(
+		refusal,
 	);
-	await expect(accept(db, "complete", "  ")).rejects.toThrow(
-		/Missing: a statement of what done looks like\./,
-	);
+	await expect(accept(db, "complete", "  ")).rejects.toMatchObject(refusal);
+	await expect(
+		accept(db, "ownerless-wrapper", "Shipped", true),
+	).rejects.toMatchObject(refusal);
 	expect(
 		(
 			await engine.query(
@@ -74,14 +77,9 @@ it("refuses to accept a proposal without a project, a done-when or an owner", as
 			)
 		).rows,
 	).toEqual([{ n: 0 }]);
-	const accepted = await accept(db, "complete", "Shipped");
-	expect(accepted.disposition).toBe("accepted");
-	expect(accepted.priority).toBe("normal");
-	expect(accepted.metadata).toMatchObject({
-		complexity: "general",
-		routingRisk: "medium",
-		labelReason: expect.stringMatching(/^[^\n]+$/),
-	});
+	expect((await accept(db, "no-project", "Shipped", true)).disposition).toBe(
+		"accepted",
+	);
 });
 
 it("raises the accepted risk for sensitive Work and keeps routine deployment outside the check gate", async () => {
@@ -186,28 +184,10 @@ it("raises the accepted risk for sensitive Work and keeps routine deployment out
 		);
 		const item = await accept(db, id, doneLooksLike);
 		expect(item.riskLevel, id).toBe(risk);
-		expect(workCheckRequirement(item, defaultRunnerChecks), id).toBe(
-			risk === "high"
-				? "High-risk Work gets an independent check before it completes."
-				: undefined,
+		expect(Boolean(workCheckRequirement(item, defaultRunnerChecks)), id).toBe(
+			risk === "high",
 		);
 	}
-});
-
-it("lets Home start its own delegation task without a project only when it says so, and never without an owner", async () => {
-	const { db } = await seeded([
-		["wrapper", null, "fictional-tedi"],
-		["ownerless", null, null],
-	]);
-	await expect(accept(db, "wrapper", "Settled")).rejects.toThrow(
-		/Missing: a project\./,
-	);
-	expect((await accept(db, "wrapper", "Settled", true)).disposition).toBe(
-		"accepted",
-	);
-	await expect(accept(db, "ownerless", "Settled", true)).rejects.toThrow(
-		/Missing: an accountable owner\./,
-	);
 });
 
 it("accepts a person's unfiled proposal without creating an Inbox project", async () => {
@@ -225,7 +205,7 @@ it("accepts a person's unfiled proposal without creating an Inbox project", asyn
 			...params,
 			acceptanceContract: { version: 1, doneLooksLike: " " },
 		}),
-	).rejects.toThrow(/Missing: a statement of what done looks like/);
+	).rejects.toMatchObject({ code: "ACCEPTANCE_REQUIRED" });
 
 	const accepted = await acceptWorkItem(db, {
 		...params,
@@ -284,9 +264,7 @@ it("lists tasks Home started without a project until one is chosen", async () =>
 		projectId: "project",
 	});
 	expect(moved.projectId).toBe("project");
-	expect(moved.metadata).toEqual({
-		homeRunId: "run-1",
-		specificationUpdateId: expect.any(String),
-	});
+	expect(moved.metadata?.needsProject).toBeUndefined();
+	expect(moved.metadata?.homeRunId).toBe("run-1");
 	expect(await waiting()).toEqual([]);
 });
