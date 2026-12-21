@@ -208,6 +208,7 @@ export interface RunnerDeps {
 }
 export const defaultDeps: RunnerDeps = {
 	machineAdmission: {
+		sharedAccountLoad: () => machineAdmission().sharedAccountLoad(),
 		status: (receipt) => machineAdmission().status(receipt),
 		reserve: (receipt, continuing) =>
 			machineAdmission().reserve(receipt, continuing),

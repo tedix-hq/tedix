@@ -13,7 +13,7 @@ import {
 } from "./lane-routing";
 import type { ToolLoad } from "./lane-tool-load";
 import type { PlacementOffer } from "./runner-offer-routing";
-import type { RunnerOffers } from "./runner-offers";
+import type { RunnerOffers, SharedAccountCheck } from "./runner-offers";
 import { eligiblePlacementMenus } from "./runner-placement-filters";
 import { routeMenuChoice } from "./runner-placement-routes";
 import type { ExecutorBudgets } from "./scheduler-budget";
@@ -33,6 +33,7 @@ type ScoringInputs = {
 	load: Record<LocalExecutor, ToolLoad>;
 	budgets: ExecutorBudgets;
 	offers: Pick<RunnerOffers, "route">;
+	sharedAccountCheck: SharedAccountCheck;
 	hasToolCapacity: (
 		executor: LocalExecutor,
 		load: Record<LocalExecutor, ToolLoad>,
@@ -62,6 +63,7 @@ export function buildPlacementOffer({
 	load,
 	budgets,
 	offers,
+	sharedAccountCheck,
 	hasToolCapacity,
 }: ScoringInputs) {
 	const unavailable: { route: string; why: string }[] = [];
@@ -83,6 +85,7 @@ export function buildPlacementOffer({
 				paceFallbackMenu: menu,
 				load,
 				offer,
+				sharedAccountCheck,
 				onRejected: (why) =>
 					unavailable.push({ route: `${executor}/${settings.model}`, why }),
 			});
@@ -96,6 +99,7 @@ export function buildPlacementOffer({
 			const route = routeMenuChoice(offers, item, executor, undefined, policy, {
 				load,
 				offer,
+				sharedAccountCheck,
 				onRejected: (why) => unavailable.push({ route: executor, why }),
 			});
 			if (route) choices.set(undefined, route);

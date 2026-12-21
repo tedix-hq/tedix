@@ -41,7 +41,7 @@ import {
 	placementWorkLabels,
 	type PlacementOffer,
 } from "./runner-offer-routing";
-import type { RunnerOffers } from "./runner-offers";
+import type { RunnerOffers, SharedAccountCheck } from "./runner-offers";
 import type { ToolLoad } from "./lane-tool-load";
 import type { ExecutorBudgets } from "./scheduler-budget";
 import {
@@ -68,6 +68,7 @@ type PlacementHost = ProjectRunnerHost & {
 		| "reviewExcludedLane"
 		| "routeBackoff"
 		| "recordPick"
+		| "sharedAccountCheck"
 	>;
 	directory: string;
 	hasToolCapacity: (
@@ -116,6 +117,7 @@ export class RunnerToolChoice {
 		policy: RoutingPolicy,
 		previous?: Receipt,
 		failedAttemptId = failedRoutingAttempt(previous),
+		sharedAccountCheck?: SharedAccountCheck,
 	) {
 		if (!this.canChooseSettings(item, policy)) return {};
 		const reassignment = item.metadata?.idleReassignment;
@@ -141,7 +143,13 @@ export class RunnerToolChoice {
 		if (!parsed.success || parsed.data.executor !== assignedExecutor(item))
 			return {};
 		const pick = parsed.data;
-		const route = routeForSavedPick(this.host.offers, item, policy, pick);
+		const route = routeForSavedPick(
+			this.host.offers,
+			item,
+			policy,
+			pick,
+			sharedAccountCheck,
+		);
 		return route ? { route, pick } : {};
 	}
 
@@ -268,11 +276,13 @@ export class RunnerToolChoice {
 				this.toolChoices = new Map();
 			}
 		}
+		const sharedAccountCheck = this.host.offers.sharedAccountCheck(item);
 		const saved = this.routeWithPick(
 			item,
 			this.host.policy,
 			previous,
 			failedAttemptId,
+			sharedAccountCheck,
 		);
 		if (saved.route && eligible.includes(saved.route.executor)) return false;
 		const remember = (pick: RunnerRoutingPick) => {
@@ -296,6 +306,7 @@ export class RunnerToolChoice {
 				load,
 				budgets: this.host.budgets,
 				offers: this.host.offers,
+				sharedAccountCheck,
 				hasToolCapacity: this.host.hasToolCapacity,
 			});
 		const live = buildOffer(this.host.offers.liveOffer());
@@ -415,9 +426,10 @@ export class RunnerToolChoice {
 				executor,
 				undefined,
 				this.host.policy,
-				{ load },
+				{ load, sharedAccountCheck },
 			)?.model;
-		// A peer may have opened a backoff while Clef was answering.
+		// A peer may have taken the last slot or opened a backoff during scoring.
+		if (this.host.offers.sharedAccountCheck(item)(executor, model)) return null;
 		if (this.host.offers.routeBackoff(item, executor, model)) return null;
 		const name = `${executorName(executor, this.host.policy)}${settings ? ` on ${settings.model} at ${runnerChoiceEffort(settings) ?? "default"} effort` : ""}`;
 		const likely =

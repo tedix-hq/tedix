@@ -11,7 +11,7 @@ import {
 	placementWorkLabels,
 	type PlacementOffer,
 } from "./runner-offer-routing";
-import type { RunnerOffers } from "./runner-offers";
+import type { RunnerOffers, SharedAccountCheck } from "./runner-offers";
 
 /** The routes a pick may come from: the matching rule's, or all. */
 export function placementRoutes(
@@ -50,7 +50,7 @@ export function placementMenu(
 
 type MenuRouteOptions = Pick<
 	NonNullable<Parameters<RunnerOffers["route"]>[3]>,
-	"paceFallbackMenu" | "load" | "offer"
+	"paceFallbackMenu" | "load" | "offer" | "sharedAccountCheck"
 > & { onRejected?: (reason: string) => void };
 
 export function routeMenuChoice(
@@ -59,7 +59,13 @@ export function routeMenuChoice(
 	executor: LocalExecutor,
 	modelChoice: RunnerModelChoice | undefined,
 	policy: RoutingPolicy,
-	{ paceFallbackMenu, load, offer, onRejected }: MenuRouteOptions,
+	{
+		paceFallbackMenu,
+		load,
+		offer,
+		sharedAccountCheck,
+		onRejected,
+	}: MenuRouteOptions,
 ) {
 	if (
 		agentTraits(executor).requiresPolicyWorkspaceModel &&
@@ -78,6 +84,7 @@ export function routeMenuChoice(
 			paceFallbackMenu,
 			load,
 			offer,
+			sharedAccountCheck,
 		});
 		return route.executor === executor ? route : undefined;
 	} catch (error) {
@@ -91,6 +98,7 @@ export function routeForSavedPick(
 	item: DispatchItem,
 	policy: RoutingPolicy,
 	pick: RunnerRoutingPick,
+	sharedAccountCheck?: SharedAccountCheck,
 ) {
 	const menu = placementMenu(
 		item,
@@ -111,7 +119,7 @@ export function routeForSavedPick(
 			pick.executor,
 			settings,
 			policy,
-			{ load },
+			{ load, sharedAccountCheck },
 		);
 		if (
 			route &&
@@ -132,6 +140,7 @@ export function routeForSavedPick(
 				{
 					paceFallbackMenu: menu,
 					load,
+					sharedAccountCheck,
 				},
 			);
 			if (fallback?.paceFallbackChoice === settings) return fallback;

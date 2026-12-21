@@ -25,7 +25,10 @@ import {
 	type LocalExecutor,
 } from "./lane-routing";
 import { describePace } from "./scheduler-pacing";
-import { startupCreditKey } from "./scheduler-startup-credits";
+import {
+	missingSharedAccountOrganization,
+	sharedAccountSlot,
+} from "./scheduler-shared-accounts";
 import { hostedAgentAdapters } from "./t3";
 import { hasUsageLimits } from "./lane-limits";
 import { isMissingAgentSession } from "./lease-renewer";
@@ -548,26 +551,19 @@ export async function selectProviderRoute(
 		!adopted && executorTraits.probeKind === "hosted"
 			? policy.tools?.[executor]?.maxRunning
 			: undefined;
-	const routeKey = startupCreditKey(executor, selection.model);
-	const sharedAccount =
-		!input.savedResult && routeKey
-			? Object.entries(policy.sharedAccountSlots ?? {}).find(([, pool]) =>
-					pool.routes.includes(routeKey),
-				)
-			: undefined;
-	const shared =
-		sharedAccount && item.orgId
-			? {
-					key: JSON.stringify([item.orgId, sharedAccount[0]]),
-					name: sharedAccount[0],
-					cap: sharedAccount[1].maxRunning,
-				}
-			: undefined;
+	const sharedAccount = !input.savedResult
+		? sharedAccountSlot(policy, item.orgId, executor, selection.model)
+		: undefined;
 	if (maxRunning !== undefined || sharedAccount) {
+		const key = sharedAccount?.key;
 		const hold =
-			sharedAccount && !shared
-				? "The Work read did not identify an organization for the shared account"
-				: reservation.claimExecutor(executor, maxRunning, shared);
+			sharedAccount && !key
+				? missingSharedAccountOrganization
+				: reservation.claimExecutor(
+						executor,
+						maxRunning,
+						sharedAccount && key ? { ...sharedAccount, key } : undefined,
+					);
 		if (hold) {
 			laneState.preflightPaused = true;
 			runner.log(
@@ -579,8 +575,8 @@ export async function selectProviderRoute(
 			);
 			return;
 		}
-		if (shared) {
-			receipt.sharedAccountSlot = shared.key;
+		if (key) {
+			receipt.sharedAccountSlot = key;
 			runner.save(path, receipt);
 		}
 	}

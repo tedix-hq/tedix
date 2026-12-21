@@ -1116,6 +1116,90 @@ it("offers stored Bedrock routes and resumes the retained T3 thread", async () =
 	]);
 });
 
+it.each(["before scoring", "at the final claim"] as const)(
+	"spills to another route when a shared account fills %s",
+	async (whenFull) => {
+		const f = fixture(false);
+		const orgId = "55555555-5555-4555-8555-555555555555";
+		f.item.orgId = orgId;
+		const executor = "t3";
+		const bedrock = "opencode/amazon-bedrock/us.anthropic.claude-sonnet-5-5";
+		const azure = "opencode/azure/gpt-6-luna";
+		const routes = [bedrock, azure].map(
+			(model) =>
+				({
+					executor,
+					model,
+					tier: "general",
+				}) as const,
+		);
+		const pool = { routes: ["t3/opencode/amazon-bedrock"], maxRunning: 1 };
+		f.control.clefPick = executor;
+		f.control.policy = () =>
+			policyRevision({
+				routing: {
+					...organizationRouting,
+					routeOffer: "rules",
+					sharedAccountSlots: { bedrock: pool },
+					rules: [{ name: "general", tags: [], sizes: [], risks: [], routes }],
+				},
+			});
+
+		const runner = f.create();
+		const guard = runner.deps.machineAdmission;
+		const peerPath = join(f.dir, "peer.json");
+		const reserve = guard.reserve.bind(guard);
+		const peer = reserve(peerPath);
+		const fillAccount = () => {
+			expect(
+				peer.claimExecutor?.(executor, undefined, {
+					key: JSON.stringify([orgId, "bedrock"]),
+					name: "bedrock",
+					cap: 1,
+				}),
+			).toBeNull();
+		};
+		try {
+			if (whenFull === "before scoring") {
+				fillAccount();
+			} else {
+				spyOn(guard, "reserve").mockImplementationOnce((path, continuing) => {
+					const reservation = reserve(path, continuing);
+					if (reservation.claimExecutor) {
+						const claim = reservation.claimExecutor;
+						reservation.claimExecutor = (...args) => {
+							fillAccount();
+							return claim(...args);
+						};
+					}
+					return reservation;
+				});
+				await pass(runner);
+				expect(f.control.launches).toEqual([]);
+				expect(readFileSync(join(f.dir, "dispatcher.log"), "utf8")).toContain(
+					"Shared account bedrock run cap reached (1/1)",
+				);
+			}
+
+			await pass(runner);
+			const menus = f.control.toolChoices.map(({ tools }) =>
+				tools[0]?.menu?.map(({ model }) => model),
+			);
+			expect(menus).toEqual(
+				whenFull === "before scoring" ? [[azure]] : [[bedrock, azure], [azure]],
+			);
+			expect(
+				JSON.parse(readFileSync(f.receiptPath, "utf8")).routing,
+			).toMatchObject({
+				configuredModel: azure,
+			});
+			expect(f.control.launches).toEqual([executor]);
+		} finally {
+			peer.release?.();
+		}
+	},
+);
+
 it("replaces a held T3 thread registered under another route's model", async () => {
 	const f = fixture(false);
 	f.item.orgId = "55555555-5555-4555-8555-555555555555";

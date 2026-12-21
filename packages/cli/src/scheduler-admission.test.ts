@@ -135,6 +135,7 @@ it("shares one account slot across harnesses without combining tenants", () => {
 	const separate = guard.reserve(join(directory, "other-tenant.json"));
 	const shared = { name: "account", key: '["org-a","account"]', cap: 1 };
 	expect(first.claimExecutor?.("direct", undefined, shared)).toBeNull();
+	expect(otherGuard.sharedAccountLoad()?.get(shared.key)).toBe(1);
 	expect(waiting.claimExecutor?.("hosted", undefined, shared)).toContain("1/1");
 	expect(
 		separate.claimExecutor?.("hosted", undefined, {
@@ -148,8 +149,10 @@ it("shares one account slot across harnesses without combining tenants", () => {
 		sharedAccountSlot: shared.key,
 	});
 	first.release?.();
+	expect(otherGuard.sharedAccountLoad()?.get(shared.key)).toBe(1);
 	expect(waiting.claimExecutor?.("hosted", undefined, shared)).toContain("1/1");
 	writeJson(firstPath, { phase: "settled" });
+	expect(otherGuard.sharedAccountLoad()?.has(shared.key)).toBe(false);
 	expect(waiting.claimExecutor?.("hosted", undefined, shared)).toBeNull();
 	waiting.release?.();
 	separate.release?.();

@@ -28,6 +28,7 @@ import {
 	readAvailableDisk,
 } from "./scheduler-admission-checks";
 import { alive, readJson, readReceipt } from "./scheduler-admission-receipts";
+import { sharedAccountCapReason } from "./scheduler-shared-accounts";
 import {
 	type PreemptionRequest,
 	Preemptions,
@@ -209,15 +210,7 @@ export function machineAdmission(
 		}
 		return { scannedRoots, startedAt, receipts };
 	};
-	const inspect = (
-		sample: MachineMemory,
-		availableDiskBytes: number,
-		discovery: ReturnType<typeof discover>,
-		reservedReceipt?: string,
-		/** The receipt being reserved; a slot kept for it does not hold it. */
-		holder = reservedReceipt,
-	) => {
-		const settings = MachineAdmissionSettings.parse(readJson(settingsPath, {}));
+	const inspectOccupancy = (discovery: ReturnType<typeof discover>) => {
 		const state = readState();
 		if (!state.roots.includes(configPath)) state.roots.push(configPath);
 		const candidates = new Set(state.receipts);
@@ -275,6 +268,19 @@ export function machineAdmission(
 			} else delete state.reservations[key];
 		}
 		state.receipts = [...active.keys()];
+		return { state, active, sharedAccounts, preparing };
+	};
+	const inspect = (
+		sample: MachineMemory,
+		availableDiskBytes: number,
+		discovery: ReturnType<typeof discover>,
+		reservedReceipt?: string,
+		/** The receipt being reserved; a slot kept for it does not hold it. */
+		holder = reservedReceipt,
+	) => {
+		const settings = MachineAdmissionSettings.parse(readJson(settingsPath, {}));
+		const { state, active, sharedAccounts, preparing } =
+			inspectOccupancy(discovery);
 		const held = preemptionHolds(state.preemptions, active, holder);
 		return {
 			state,
@@ -307,6 +313,23 @@ export function machineAdmission(
 		holdReason: `Machine admission check failed; new runs are held: ${String(error)}`,
 	});
 	return {
+		/** Advisory counts for routing; the executor claim rechecks under the lock. */
+		sharedAccountLoad(): ReadonlyMap<string, number> | null {
+			try {
+				checkStore();
+				const discovery = discover();
+				return lock(() => {
+					const { state, sharedAccounts } = inspectOccupancy(discovery);
+					const counts = new Map<string, number>();
+					for (const key of sharedAccounts.values())
+						counts.set(key, (counts.get(key) ?? 0) + 1);
+					save(state);
+					return counts;
+				});
+			} catch {
+				return null;
+			}
+		},
 		status(reservedReceipt?: string): MachineAdmissionStatus {
 			checkStore();
 			try {
@@ -388,8 +411,8 @@ export function machineAdmission(
 												const inUse = [...sharedAccounts.values()].filter(
 													(key) => key === shared.key,
 												).length;
-												if (inUse >= shared.cap)
-													return `Shared account ${shared.name} run cap reached (${inUse}/${shared.cap}); new runs are held`;
+												const hold = sharedAccountCapReason(shared, inUse);
+												if (hold) return hold;
 											}
 											reservation.executor = executor;
 											reservation.sharedAccountSlot = shared?.key;

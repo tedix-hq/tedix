@@ -37,7 +37,17 @@ import type {
 } from "./scheduler-budget";
 import { routingPolicyForOwner } from "./scheduler-pacing";
 import { routeLocalWork } from "./scheduler-placement";
+import {
+	missingSharedAccountOrganization,
+	sharedAccountCapReason,
+	sharedAccountSlot,
+} from "./scheduler-shared-accounts";
 import { startupCreditKey } from "./scheduler-startup-credits";
+
+export type SharedAccountCheck = (
+	executor: LocalExecutor,
+	model: string | undefined,
+) => string | undefined;
 
 interface RunnerOffersHost {
 	policy: RoutingPolicy;
@@ -46,7 +56,10 @@ interface RunnerOffersHost {
 	budgets: ExecutorBudgets;
 	attemptQuota: ReadonlyMap<string, AttemptQuotaSample[]>;
 	ownerEnv: NodeJS.ProcessEnv;
-	deps: Pick<RunnerDeps, "hasRepository" | "discoverLocalModelServers">;
+	deps: Pick<
+		RunnerDeps,
+		"hasRepository" | "discoverLocalModelServers" | "machineAdmission"
+	>;
 	options: Pick<ServeOptions, "repo" | "scope">;
 	directory: string;
 	reviewExcludedLane: (item: DispatchItem) => unknown;
@@ -86,6 +99,25 @@ export class RunnerOffers {
 		return routeOffer(policy) === "all" ? "all" : "rules";
 	}
 
+	sharedAccountCheck(
+		item: DispatchItem,
+		policy = this.host.policy,
+	): SharedAccountCheck {
+		let load:
+			| ReturnType<RunnerDeps["machineAdmission"]["sharedAccountLoad"]>
+			| undefined;
+		return (executor, model) => {
+			const slot = sharedAccountSlot(policy, item.orgId, executor, model);
+			if (!slot) return;
+			if (!slot.key) return missingSharedAccountOrganization;
+			if (load === undefined)
+				load = this.host.deps.machineAdmission.sharedAccountLoad();
+			if (!load)
+				return `Could not check capacity for shared account ${slot.name}`;
+			return sharedAccountCapReason(slot, load.get(slot.key) ?? 0);
+		};
+	}
+
 	route(
 		item: DispatchItem,
 		executor = String(assignedExecutor(item)),
@@ -96,6 +128,7 @@ export class RunnerOffers {
 			paceFallbackMenu?: readonly RunnerModelChoice[];
 			retry?: ReturnType<typeof failedRoute>;
 			load?: Record<LocalExecutor, ToolLoad>;
+			sharedAccountCheck?: SharedAccountCheck;
 			offer?: PlacementOffer;
 			resuming?: boolean;
 		},
@@ -108,6 +141,8 @@ export class RunnerOffers {
 			hasRepository: () => this.host.deps.hasRepository(this.host.options.repo),
 		});
 		const load = options?.load ?? this.toolLoad(Date.now());
+		const sharedAccountCheck =
+			options?.sharedAccountCheck ?? this.sharedAccountCheck(item, policy);
 		const availability = options?.stick
 			? { ...this.host.availability }
 			: eligibleOfferExecutors(
@@ -139,7 +174,9 @@ export class RunnerOffers {
 				localModels: this.localModelRoutes(),
 				routeBackoff: options?.resuming
 					? undefined
-					: (executor, model) => this.routeBackoff(item, executor, model, load),
+					: (executor, model) =>
+							sharedAccountCheck(executor, model) ??
+							this.routeBackoff(item, executor, model, load),
 				providerPicks: load["t3"]?.providerPicks,
 				providerRecent: (executor, provider) =>
 					load[executor]?.providerRecent?.[provider],
