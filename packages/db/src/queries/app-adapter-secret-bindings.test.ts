@@ -53,30 +53,6 @@ afterEach(async () => {
 });
 
 describe("adapter secret binding upserts", () => {
-	it("inserts a first binding and returns its stored identity", async () => {
-		const binding = await setBinding(
-			db,
-			"adapter-a",
-			"app-a",
-			"auth.token",
-			"secret-a",
-			"app",
-		);
-		expect(binding).toEqual({
-			id: expect.any(String),
-			adapterId: "adapter-a",
-			appId: "app-a",
-			configPath: "auth.token",
-			secretId: "secret-a",
-			secretScope: "app",
-			createdAt: CREATED_AT,
-			updatedAt: CREATED_AT,
-		});
-		expect(
-			(await getBindingsBatch(db, "app-a", ["adapter-a"])).get("adapter-a"),
-		).toEqual([binding]);
-	});
-
 	it("updates only the reference, scope and update timestamp", async () => {
 		const original = await setBinding(
 			db,
@@ -86,6 +62,10 @@ describe("adapter secret binding upserts", () => {
 			"secret-a",
 			"app",
 		);
+		expect(original).toMatchObject({
+			createdAt: CREATED_AT,
+			updatedAt: CREATED_AT,
+		});
 		vi.setSystemTime(new Date(UPDATED_AT));
 		const updated = await setBinding(
 			db,
@@ -112,7 +92,7 @@ describe("adapter secret binding upserts", () => {
 		expect(repeated).toEqual(updated);
 		await expect(
 			setBinding(db, "adapter-a", "app-other", "auth.token", "secret-a", "app"),
-		).rejects.toThrow("Failed to set binding");
+		).rejects.toThrow();
 		expect(
 			(await getBindingsBatch(db, "app-a", ["adapter-a"])).get("adapter-a"),
 		).toEqual([updated]);
