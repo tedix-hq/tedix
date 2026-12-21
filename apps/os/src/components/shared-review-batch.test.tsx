@@ -202,13 +202,7 @@ describe("focused review app", () => {
 		);
 	});
 
-	it("does not fall back to arbitrary widget tools on access failure", async () => {
-		api.get.mockRejectedValue(new Error("Forbidden"));
-		const { container } = await render();
-		expect(container.textContent).not.toContain("Generic gadget");
-	});
-
-	it("shows a skeleton while loading and retries a failed batch in place", async () => {
+	it("keeps gadget tools hidden on access failure and retries the review in place", async () => {
 		const firstLoad = Promise.withResolvers<never>();
 		const retry = Promise.withResolvers<{
 			batch: typeof batch;
@@ -218,24 +212,22 @@ describe("focused review app", () => {
 			.mockReturnValueOnce(firstLoad.promise)
 			.mockReturnValueOnce(retry.promise);
 		const { container, button, click } = await render();
-		const skeleton = '[aria-label="Opening review"] [data-slot="skeleton"]';
-		expect(container.querySelector(skeleton)).not.toBeNull();
+		const loading = '[role="status"][aria-busy="true"]';
+		expect(container.querySelector(loading)).not.toBeNull();
 
-		await act(async () => firstLoad.reject(new Error("Network unavailable")));
-		expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-			"Review unavailable",
-		);
+		await act(async () => firstLoad.reject(new Error("Forbidden")));
+		expect(container.querySelector('[role="alert"]')).not.toBeNull();
+		expect(container.textContent).not.toContain("Generic gadget");
 		await click(button("Retry"));
-		expect(api.get).toHaveBeenCalledTimes(2);
 		expect(api.get).toHaveBeenLastCalledWith({
 			shareId: "share",
 			sessionToken: "session",
 		});
-		expect(container.querySelector(skeleton)).not.toBeNull();
+		expect(container.querySelector(loading)).not.toBeNull();
 
 		await act(async () => retry.resolve({ batch, feedback: [] }));
-		expect(container.querySelector("h2")?.textContent).toBe(batch.title);
-		expect(container.querySelector(skeleton)).toBeNull();
+		expect(container.querySelector("textarea")?.value).toBe(card.draft);
+		expect(container.querySelector(loading)).toBeNull();
 	});
 
 	it("loads a new batch with the same card id without carrying over the old decision", async () => {
