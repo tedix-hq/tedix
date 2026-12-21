@@ -9,14 +9,9 @@ import {
 	it,
 	vi,
 } from "vite-plus/test";
-import type {
-	createWorkspaceChatClient,
-	WorkspaceChatClient,
-	WorkspaceChatSnapshot,
-} from "@/lib/workspace-chat-client";
+import { readWorkspaceChatDraft } from "@/lib/workspace-chat-draft";
 import type { WorkspaceChatLedgerEvent } from "@/lib/workspace-chat-protocol";
-import { applyWorkspaceChatEvents } from "@/lib/workspace-chat-turn-events";
-import { initialWorkspaceChatState } from "@/lib/workspace-chat-state";
+import { fakeWorkspaceChatClient } from "./workspace-chat-test-client";
 
 vi.mock("@/lib/workspace-chat-notify", async (original) => ({
 	...(await original<typeof import("@/lib/workspace-chat-notify")>()),
@@ -37,62 +32,14 @@ import { CHAT_FILE_LIMIT } from "./workspace-chat-attach";
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-/** A client whose snapshot the test drives by hand. */
 function fakeClient(conversationId: string) {
-	let snapshot: WorkspaceChatSnapshot = {
-		state: initialWorkspaceChatState(conversationId),
-		connection: { phase: "open", since: 0 },
-		catchingUp: false,
-	};
-	const listeners = new Set<() => void>();
-	const calls: unknown[][] = [];
+	const fake = fakeWorkspaceChatClient(conversationId);
 	let sends = 0;
-	const client: WorkspaceChatClient = {
-		getSnapshot: () => snapshot,
-		getConversationId: () => snapshot.state.conversationId,
-		subscribe(listener) {
-			listeners.add(listener);
-			return () => listeners.delete(listener);
-		},
-		sendTurn(input) {
-			sends += 1;
-			calls.push(["sendTurn", input.text]);
-			return `sent-${sends}`;
-		},
-		decideApproval() {},
-		setApprovalMode() {},
-		dismissApprovalNotice() {},
-		decideApprovals() {},
-		cancelTurn(turnId) {
-			calls.push(["cancelTurn", turnId]);
-		},
-		changeQueuedMessage(change) {
-			calls.push(["changeQueuedMessage", change]);
-			return true;
-		},
-		trackWork() {
-			return true;
-		},
-		selectInvestigationOffer() {
-			return true;
-		},
-		changeConversation(change) {
-			calls.push(["changeConversation", change]);
-		},
-		loadEarlier() {},
-		forceDrop() {},
-		retry() {},
-		close() {},
+	fake.client.sendTurn = (input) => {
+		fake.calls.push(["sendTurn", input.text]);
+		return `sent-${++sends}`;
 	};
-	const feed = (events: WorkspaceChatLedgerEvent[]) => {
-		snapshot = {
-			...snapshot,
-			state: applyWorkspaceChatEvents(snapshot.state, events),
-		};
-		for (const listener of listeners) listener();
-	};
-	const createClient: typeof createWorkspaceChatClient = () => client;
-	return { calls, feed, createClient };
+	return fake;
 }
 
 const at = (seconds: number) =>
@@ -180,10 +127,8 @@ function type(text: string) {
 }
 const button = (name: string) =>
 	host.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`);
-const queuedRows = () =>
-	[
-		...host.querySelectorAll('[data-testid="workspace-chat-queued-message"]'),
-	].map((row) => row.textContent);
+const queuedRow = () =>
+	host.querySelector('[data-testid="workspace-chat-queued-message"]');
 
 describe("messages sent while the agent works", () => {
 	it("submits a second Enter independently before the first send is echoed", () => {
@@ -235,6 +180,7 @@ describe("messages sent while the agent works", () => {
 		);
 		// The agent read the first one before Stop; only the second comes back.
 		act(() => fake.feed([message("message.read", 4, "sent-1", "Use euros")]));
+		expect(queuedRow()?.textContent).toContain("And round to cents");
 
 		act(() => button("Stop")!.click());
 		expect(fake.calls.at(-1)).toEqual(["cancelTurn", "t1"]);
@@ -245,11 +191,8 @@ describe("messages sent while the agent works", () => {
 			]),
 		);
 		expect(textarea().value).toBe("And round to cents");
-		expect(queuedRows()).toEqual([]);
-		expect(host.textContent).not.toContain("Not read yet");
-		expect(
-			window.sessionStorage.getItem("tedix.workspace-chat.draft.ws-1.c1"),
-		).toBe("And round to cents");
+		expect(queuedRow()).toBeNull();
+		expect(readWorkspaceChatDraft("ws-1", "c1")).toBe("And round to cents");
 	});
 
 	it("Stop restores shared attachments once before applying the file limit", () => {
