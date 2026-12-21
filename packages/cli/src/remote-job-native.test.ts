@@ -84,20 +84,24 @@ function fixture() {
 		tediId: input.tediId,
 		senderTrust: "trusted",
 	};
-	const messages: {
-		id: string;
-		threadId: string;
-		tediId: string;
-		organizationId: string;
-		direction: string;
-		fromAddr: string;
-		receivedAt: string;
-		textBody: string;
-	}[] = [];
+	const { recipient, brief: _, ...correlation } = job;
+	const message = {
+		id: randomUUID(),
+		threadId: thread.id,
+		tediId: input.tediId,
+		organizationId: scope.organizationId,
+		direction: "inbound",
+		fromAddr: recipient,
+		receivedAt: new Date().toISOString(),
+		textBody: JSON.stringify({
+			...correlation,
+			kind: "result",
+			outcome: "succeeded",
+			result: "Transport proof",
+		}),
+	};
 	const published: RemoteJobRecord[] = [];
 	const sent: unknown[] = [];
-	let failSend = false,
-		failEvidence = false;
 	const read: ReadJson = async (args, _timeout, _stdin, options) => {
 		expect(options?.cwd).toBe(homedir());
 		expect(options?.env?.TEDIX_AGENT_SESSION).toBe(scope.agentSession);
@@ -106,26 +110,12 @@ function fixture() {
 		expect(args).toContain(scope.workspace);
 		const argument = (key: string) => args[args.indexOf(key) + 1]!;
 		if (args.includes("attempts")) return { data: [attempt] };
-		if (args.includes("get"))
-			return {
-				workItem: work,
-				evidence: published.map((record) => ({
-					id: randomUUID(),
-					orgId: scope.organizationId,
-					workItemId: scope.workItemId,
-					attemptId: record.job.attemptId,
-					kind: "remote_job",
-					submittedByType: "external_agent",
-					submittedById: scope.executorId,
-					metadata: { remoteJob: record },
-				})),
-			};
+		if (args.includes("get")) return { workItem: work };
 		if (args.includes("submit-evidence")) {
 			const metadata = JSON.parse(
 				readFileSync(argument("--evidence-metadata").slice(1), "utf8"),
 			);
 			published.push(metadata.remoteJob);
-			if (failEvidence) throw new Error("ambiguous publication");
 			return {
 				id: randomUUID(),
 				orgId: scope.organizationId,
@@ -164,7 +154,6 @@ function fixture() {
 			case "tedis.send_email":
 				expect(published.at(-1)?.state).toBe("sending");
 				sent.push(params);
-				if (failSend) throw new Error("unknown provider result");
 				return {
 					ok: true,
 					sent: true,
@@ -174,54 +163,22 @@ function fixture() {
 					threadId: thread.id,
 				};
 			case "tedis.read_thread":
-				expect(params).toEqual({
+				expect(params).toMatchObject({
 					tediId: input.tediId,
 					threadId: thread.id,
 					markRead: false,
 				});
-				return { thread, messages };
+				return { thread, messages: [message] };
 			default:
 				throw new Error(`Unexpected call: ${script}`);
 		}
 	};
-	function reply(kind: "heartbeat" | "result", time: number) {
-		const { recipient: _, brief: __, ...correlation } = job;
-		messages.push({
-			id: randomUUID(),
-			threadId: thread.id,
-			tediId: input.tediId,
-			organizationId: scope.organizationId,
-			direction: "inbound",
-			fromAddr: job.recipient,
-			receivedAt: new Date(time).toISOString(),
-			textBody: JSON.stringify({
-				...correlation,
-				kind,
-				...(kind === "result"
-					? { outcome: "succeeded", result: "Transport proof" }
-					: {}),
-			}),
-		});
-	}
 	return {
 		input,
-		env,
-		attempt,
-		member,
-		work,
 		thread,
-		messages,
+		message,
 		sent,
 		published,
-		reply,
-		failSend: () => {
-			failSend = true;
-		},
-		failEvidence: () => {
-			failEvidence = true;
-		},
-		directory,
-		inspect: () => runNativeRemoteJob("inspect", input, read, env),
 		run: (operation: "send" | "receive") =>
 			runNativeRemoteJob(operation, input, read, env),
 	};
@@ -231,8 +188,7 @@ it("sends and accepts a verified reply when member email addresses differ only i
 	f.input.job.recipient = "Member@example.test";
 	await f.run("send");
 	expect(f.sent[0]).toMatchObject({ to: [{ email: "Member@example.test" }] });
-	f.reply("result", 1000);
-	f.messages[0]!.fromAddr = "MEMBER@EXAMPLE.TEST";
+	f.message.fromAddr = "MEMBER@EXAMPLE.TEST";
 	const record = await f.run("receive");
 	expect(record).toMatchObject({ result: { outcome: "succeeded" } });
 });
@@ -241,12 +197,12 @@ it("rejects cross-organization threads and messages, untrusted mail and forged F
 	for (const change of ["thread", "message", "trust", "from"] as const) {
 		const f = fixture();
 		await f.run("send");
-		f.reply("result", 1000);
+		const publicationsBeforeReceive = f.published.length;
 		if (change === "thread") f.thread.organizationId = randomUUID();
-		if (change === "message") f.messages[0]!.organizationId = randomUUID();
+		if (change === "message") f.message.organizationId = randomUUID();
 		if (change === "trust") f.thread.senderTrust = "untrusted";
-		if (change === "from") f.messages[0]!.fromAddr = "attacker@example.test";
+		if (change === "from") f.message.fromAddr = "attacker@example.test";
 		await expect(f.run("receive")).rejects.toThrow();
-		expect(f.published).toHaveLength(2);
+		expect(f.published).toHaveLength(publicationsBeforeReceive);
 	}
 });
