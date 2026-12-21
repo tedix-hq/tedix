@@ -46,10 +46,10 @@ function utcDay(ms: number): string {
 	return new Date(ms).toISOString().slice(0, 10);
 }
 
-export function auditDailyExportKey(
+function auditDailyExportKey(
 	organizationId: string,
 	hourStartMs: number,
-	part = 1,
+	part: number,
 ): string {
 	const iso = new Date(hourStartMs).toISOString();
 	const suffix = part === 1 ? "" : `-${part}`;
