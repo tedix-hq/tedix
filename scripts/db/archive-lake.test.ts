@@ -14,7 +14,7 @@ import {
 	exportArchiveLake,
 	loadSourceIndex,
 	publishSourceIndex,
-} from "./archive-lake";
+} from "./archive-lake-compaction";
 import {
 	exportD1ToLake,
 	LOGS_EXPORT_TABLES,
