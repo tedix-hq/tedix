@@ -1,10 +1,8 @@
 import { eq } from "drizzle-orm";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { createDbQueryClient } from "@tedix/db/query-client";
 import { publishOutputProjection } from "@tedix/db/queries/workspace-feed/output-publication";
 import { retireWorkspaceOutputIndex } from "@tedix/db/queries/workspace-feed/read";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createDurableSqliteFixture } from "@tedix/db/test/durable-sqlite-fixture";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { createTenantStoreDb } from "@tedix/db/queries/durable-sqlite/tenant-store";
@@ -19,30 +17,19 @@ import {
 	getOsCollaborationProposal,
 } from "@tedix/db/queries/os-workspaces/collaboration";
 import { mergeOsCollaborationProposal } from "@tedix/db/queries/os-workspaces/collaboration-catch-up";
-import * as d1Outputs from "../../test/shared-output-fixture";
 import {
 	osWorkspaces,
 	osWorkspaceResources,
 } from "@tedix/db/schema/os-workspaces";
-import { osCollaborationProposals } from "@tedix/db/schema/os-collaboration-proposals";
 import {
 	osOutputs,
 	osOutputRevisions,
 } from "@tedix/db/tenant-store/outputs-schema";
-import {
-	workspaceFeedLedger,
-	workspaceFeedCursors,
-	workspaceActivity,
-	workspaceOutputIndex,
-} from "@tedix/db/schema/workspace-feed";
-import {
-	organizationStorageDeletions,
-	organizationStorageWrites,
-} from "@tedix/db/schema/deletion-inventory";
-import { readMarks } from "@tedix/db/schema/read-marks";
+import { workspaceOutputIndex } from "@tedix/db/schema/workspace-feed";
+import { createWorkspaceTestCore } from "../../test/workspace-test-core";
 
 const config = vi.hoisted(() => ({
-	env: {} as { DB?: D1Database; WORKSPACE_RUNTIME?: WorkspaceOutputRuntime },
+	env: {} as { WORKSPACE_RUNTIME?: WorkspaceOutputRuntime },
 	background: [] as Promise<unknown>[],
 }));
 vi.mock("cloudflare:workers", () => ({
@@ -56,44 +43,29 @@ const databases: DatabaseSync[] = [];
 afterEach(async () => {
 	await Promise.all(config.background.splice(0));
 	for (const db of databases.splice(0)) db.close();
-	delete config.env.DB;
 	delete config.env.WORKSPACE_RUNTIME;
 });
 const scope = { organizationId: "org-1", workspaceId: "workspace-1" };
 const viewer = { userIds: ["user-1"] };
 
 async function fixture() {
-	const coreSql = new DatabaseSync(":memory:");
+	const {
+		db: core,
+		engine,
+		queries,
+	} = await createWorkspaceTestCore(scope.organizationId);
+	// The workspace object owns files and revisions: Durable Object SQLite.
 	const objectSql = new DatabaseSync(":memory:");
-	databases.push(coreSql, objectSql);
-	for (const sql of databases) {
-		sql.exec(
-			"PRAGMA foreign_keys=OFF; CREATE TABLE organizations(id TEXT PRIMARY KEY); INSERT INTO organizations VALUES ('org-1');",
-		);
-		sql.exec(
-			schemaDdl(
-				osWorkspaces,
-				osOutputs,
-				osOutputRevisions,
-				osWorkspaceResources,
-			),
-		);
-	}
-	coreSql.exec(
-		schemaDdl(
-			workspaceFeedLedger,
-			workspaceFeedCursors,
-			workspaceActivity,
-			workspaceOutputIndex,
-			osCollaborationProposals,
-			organizationStorageDeletions,
-			organizationStorageWrites,
-			readMarks,
-		),
+	databases.push(objectSql);
+	objectSql.exec(
+		"PRAGMA foreign_keys=OFF; CREATE TABLE organizations(id TEXT PRIMARY KEY); INSERT INTO organizations VALUES ('org-1');",
 	);
-	const coreD1 = createD1Facade(coreSql);
-	config.env.DB = coreD1;
-	const core = createDbQueryClient(coreD1);
+	objectSql.exec(
+		schemaDdl(osWorkspaces, osOutputs, osOutputRevisions, osWorkspaceResources),
+	);
+	// Core has no file tables. Nothing may look there for a shared copy.
+	const sharedCopyQueries = () =>
+		queries.filter((query) => query.includes("os_output"));
 	const tenant = createTenantStoreDb(createDurableSqliteFixture(objectSql));
 	const workspace = {
 		id: scope.workspaceId,
@@ -160,15 +132,25 @@ async function fixture() {
 		createdAt: output.createdAt,
 	};
 	const params = { organizationId: scope.organizationId, outputId: output.id };
-	return { core, coreSql, tenant, output, revision, params };
+	return {
+		core,
+		engine,
+		tenant,
+		output,
+		revision,
+		params,
+		sharedCopyQueries,
+	};
 }
 
 describe("workspace output storage authority", () => {
 	it("reads the current file directly in its workspace and refuses stale or foreign files", async () => {
-		const { core, coreSql, tenant, output, revision } = await fixture();
+		const { core, engine, tenant, output, revision } = await fixture();
 		await executeOutputQuery(tenant, scope, { op: "create", output, revision });
 		// App slots already identify the workspace; feed publication need not have finished.
-		coreSql.exec("DROP TABLE workspace_output_index");
+		await engine.exec(
+			"ALTER TABLE workspace_output_index RENAME TO workspace_output_index_unavailable",
+		);
 		const params = { ...scope, outputId: output.id };
 		expect(
 			await reads.getOsOutputWithCurrentRevision(core, params),
@@ -204,31 +186,27 @@ describe("workspace output storage authority", () => {
 		).toBeUndefined();
 	});
 
-	it("does not read a stale shared copy when the runtime is unavailable", async () => {
-		const { core, output, revision, params } = await fixture();
-		const legacy = await d1Outputs.createOsOutput(
-			core,
-			scope,
+	it("does not look for a shared copy when the runtime is unavailable", async () => {
+		const { core, tenant, output, revision, params, sharedCopyQueries } =
+			await fixture();
+		const stored = await executeOutputQuery(tenant, scope, {
+			op: "create",
 			output,
 			revision,
-		);
-		await publishOutputProjection(core, legacy.output, legacy.revision);
+		});
+		await publishOutputProjection(core, stored.output, stored.revision);
 		delete config.env.WORKSPACE_RUNTIME;
 		await expect(reads.getOsOutput(core, params)).rejects.toThrow(
 			"Workspace output runtime is unavailable",
 		);
+		expect(sharedCopyQueries()).toEqual([]);
 	});
 
 	it.each(["missing-runtime", "missing-location"])(
-		"refuses writes with %s without changing shared rows",
+		"refuses writes with %s without changing core rows",
 		async (state) => {
-			const { core, tenant, output, revision, params } = await fixture();
-			const created = await d1Outputs.createOsOutput(
-				core,
-				scope,
-				output,
-				revision,
-			);
+			const { core, tenant, revision, params, sharedCopyQueries } =
+				await fixture();
 			if (state === "missing-runtime") delete config.env.WORKSPACE_RUNTIME;
 			const writes = [
 				() =>
@@ -246,8 +224,8 @@ describe("workspace output storage authority", () => {
 						? "Workspace output runtime is unavailable"
 						: "Workspace output location is missing",
 				);
-			expect(await d1Outputs.getOsOutput(core, params)).toEqual(created.output);
-			expect(await core.select().from(osOutputRevisions)).toHaveLength(1);
+			expect(await core.select().from(workspaceOutputIndex)).toEqual([]);
+			expect(sharedCopyQueries()).toEqual([]);
 			expect(await executeOutputQuery(tenant, scope, { op: "list" })).toEqual(
 				[],
 			);
@@ -255,9 +233,10 @@ describe("workspace output storage authority", () => {
 	);
 
 	it("resolves object writes from the index and preserves CAS on browser edits", async () => {
-		const { core, output, revision, params } = await fixture();
+		const { core, output, revision, params, sharedCopyQueries } =
+			await fixture();
 		await storage.createOsOutput(core, scope, output, revision);
-		expect(await d1Outputs.getOsOutput(core, params)).toBeUndefined();
+		expect(sharedCopyQueries()).toEqual([]);
 		await storage.updateOsOutput(core, params, { title: "Object edit" });
 		expect(await reads.getOsOutput(core, params)).toMatchObject({
 			title: "Object edit",
@@ -307,15 +286,15 @@ describe("workspace output storage authority", () => {
 		});
 	});
 
-	it("deletes only the owning object despite a stale shared copy", async () => {
-		const { core, tenant, output, revision, params } = await fixture();
-		const legacy = await d1Outputs.createOsOutput(
-			core,
-			scope,
-			output,
-			revision,
-		);
+	it("deletes only the owning object and retires its index row", async () => {
+		const { core, tenant, output, revision, params, sharedCopyQueries } =
+			await fixture();
 		await storage.createOsOutput(core, scope, output, revision);
+		expect(
+			(await core.select().from(workspaceOutputIndex)).filter(
+				(row) => row.isCurrent,
+			),
+		).toHaveLength(1);
 		expect(await storage.deleteOsOutput(core, params)).toBe(true);
 		expect(await reads.getOsOutput(core, params)).toBeUndefined();
 		expect(
@@ -324,7 +303,7 @@ describe("workspace output storage authority", () => {
 				outputId: output.id,
 			}),
 		).toBeUndefined();
-		expect(await d1Outputs.getOsOutput(core, params)).toEqual(legacy.output);
+		expect(sharedCopyQueries()).toEqual([]);
 		expect(
 			(await core.select().from(workspaceOutputIndex)).filter(
 				(row) => row.isCurrent,
@@ -403,23 +382,34 @@ async function collaborationFixture() {
 
 describe("object-first collaboration merge", () => {
 	it("repairs a failed D1 receipt after a later edit and rejects a changed replay digest", async () => {
-		const { core, coreSql, revision, params, proposal, mergeParams } =
-			await collaborationFixture();
+		const {
+			core,
+			engine,
+			revision,
+			params,
+			proposal,
+			mergeParams,
+			sharedCopyQueries,
+		} = await collaborationFixture();
 		const merge = (input = mergeParams) =>
 			mergeOsCollaborationProposal(
 				core,
 				input,
 				storage.commitCollaborationOutput,
 			);
-		coreSql.exec(`CREATE TRIGGER fail_receipt BEFORE UPDATE ON os_collaboration_proposals
-			WHEN NEW.status = 'merged' BEGIN SELECT RAISE(ABORT, 'receipt unavailable'); END;`);
+		await engine.exec(`CREATE FUNCTION fail_receipt() RETURNS trigger LANGUAGE plpgsql
+			AS $$ BEGIN RAISE EXCEPTION 'receipt unavailable'; END $$;
+			CREATE TRIGGER fail_receipt BEFORE UPDATE ON os_collaboration_proposals
+			FOR EACH ROW WHEN (NEW.status = 'merged') EXECUTE FUNCTION fail_receipt();`);
 		await expect(merge()).rejects.toMatchObject({
 			cause: expect.objectContaining({ message: "receipt unavailable" }),
 		});
 		expect(await getOsCollaborationProposal(core, mergeParams)).toMatchObject({
 			status: "accepted",
 		});
-		coreSql.exec("DROP TRIGGER fail_receipt");
+		await engine.exec(
+			"DROP TRIGGER fail_receipt ON os_collaboration_proposals",
+		);
 
 		const later = {
 			...revision,
@@ -463,8 +453,7 @@ describe("object-first collaboration merge", () => {
 		expect(
 			(await reads.listOsOutputRevisions(core, params)).map((row) => row.id),
 		).toEqual([later.id, proposal.id, revision.id]);
-		expect(await d1Outputs.getOsOutput(core, params)).toBeUndefined();
-		expect(await core.select().from(osOutputRevisions)).toEqual([]);
+		expect(sharedCopyQueries()).toEqual([]);
 	});
 
 	it("refuses a stale base without changing the revision history or shared receipt", async () => {

@@ -1,13 +1,4 @@
-import { DatabaseSync } from "node:sqlite";
-import { coreDb } from "@tedix/db/core-store/scope";
-import { tediCallCosts } from "@tedix/db/schema/tedi-usage";
-import { appCatalogHealthHistory } from "@tedix/db/schema/catalog-sync";
-import { kernelToolResults } from "@tedix/db/schema/kernel-tool-results";
-import { organizations } from "@tedix/db/schema/organizations";
-import { apiKeyUsageReceipts } from "@tedix/db/schema/api-keys";
-import { osGadgetStateMutations } from "@tedix/db/schema/os-gadget-state";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
 import {
 	afterEach,
 	beforeEach,
@@ -26,13 +17,19 @@ import { getPlatformCronCheckpoint } from "@tedix/db/queries/platform-cron-execu
 import { listOrgIdsWithOpenWorkItems } from "@tedix/db/queries/work-graph-steward";
 import { settleLapsedChecks } from "@tedix/db/queries/work-items/lapsed-check-settlement";
 import {
+	migratedCoreDatabase,
+	migratedCoreFixture,
+	seedCoreOrganizations,
+	seedUnchecked,
+} from "../../test/core-postgres";
+import {
 	runRetentionMaintenance,
 	runRetentionSteps,
 } from "./retention-maintenance";
 import { catalogRetentionSteps } from "./retention-steps-catalog";
 import { runtimeRetentionSteps } from "./retention-steps-runtime";
 
-// Keep real D1 cost storage and one operational expiry as the behavioral control.
+// Keep real cost storage and one operational expiry as the behavioral control.
 vi.mock("@tedix/db/queries/catalog/maintenance", async (importOriginal) => {
 	const actual =
 		await importOriginal<
@@ -119,27 +116,24 @@ vi.mock("@tedix/db/queries/work-items/run-question-routing", () => ({
 	reconcileUnassignedRunQuestions: vi.fn().mockResolvedValue(0),
 	rerouteOwnerRunQuestions: vi.fn().mockResolvedValue(0),
 }));
-let sqlite: DatabaseSync | undefined;
 beforeEach(() => {
 	for (const level of ["log", "warn", "error"] as const)
 		vi.spyOn(console, level).mockImplementation(() => {});
 });
 afterEach(() => {
-	sqlite?.close();
-	sqlite = undefined;
 	vi.restoreAllMocks();
 });
 
-const memoryDb = (...tables: Parameters<typeof schemaDdl>) => {
-	sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	if (tables.length > 0) sqlite.exec(schemaDdl(...tables));
-	return sqlite;
-};
-const rows = (sql: string) => sqlite!.prepare(sql).all();
+const coreEnv = (core: { url: string }, bindings: object = {}) =>
+	({
+		CORE_STORE: "postgres",
+		CORE_DATABASE_URL: core.url,
+		...bindings,
+	}) as unknown as CloudflareEnv;
 
 const scheduledDate = new Date("2026-09-21T03:00:00Z");
 const event = { scheduledTime: scheduledDate.getTime() } as ScheduledController;
+/** Call inside the core scope: steps keep the scope's client. */
 const stepContext = (env: CloudflareEnv) => ({
 	env,
 	event,
@@ -147,39 +141,41 @@ const stepContext = (env: CloudflareEnv) => ({
 	db: coreDb(env),
 	scheduledDate,
 });
-const runMaintenance = (db: DatabaseSync) =>
-	runRetentionMaintenance(
-		{
-			DB: createD1Facade(db),
-			R2_BUCKET: {
-				list: vi.fn().mockResolvedValue({ objects: [], truncated: false }),
-				delete: vi.fn(),
-			},
-			CATALOG_INTEGRITY_WORKFLOW: {
-				create: vi.fn().mockResolvedValue({ id: "integrity" }),
-			},
-		} as unknown as CloudflareEnv,
-		event,
-		"retention-test",
-		0,
+const runMaintenance = (core: { url: string }) => {
+	const env = coreEnv(core, {
+		R2_BUCKET: {
+			list: vi.fn().mockResolvedValue({ objects: [], truncated: false }),
+			delete: vi.fn(),
+		},
+		CATALOG_INTEGRITY_WORKFLOW: {
+			create: vi.fn().mockResolvedValue({ id: "integrity" }),
+		},
+	});
+	return withCoreStore(env, () =>
+		runRetentionMaintenance(env, event, "retention-test", 0),
 	);
+};
 
 describe("nightly kernel tool result cleanup", () => {
 	it.each([
 		{ name: "drains all three batches", deadlineReached: false, deleted: 120 },
 		{ name: "stops at the deadline", deadlineReached: true, deleted: 50 },
 	])("$name", async ({ deadlineReached, deleted }) => {
-		const db = memoryDb(organizations, kernelToolResults);
-		const insert = db.prepare(
-			`INSERT INTO kernel_tool_results
+		const core = await migratedCoreFixture();
+		await seedCoreOrganizations(core.db, "org");
+		const rows = async (sql: string) => (await core.engine.query(sql)).rows;
+		const insert = (id: string, expiresAt: string) =>
+			core.engine.query(
+				`INSERT INTO kernel_tool_results
 			(id, organization_id, conversation_id, source_kind, source_id, object_key,
 			 sha256, byte_size, created_at, expires_at)
-			VALUES (?1, 'org', 'conversation', 'direct_read', ?1, ?1, 'digest', 1,
-			        '2026-09-19T00:00:00.000Z', ?2)`,
-		);
+			VALUES ($1, 'org', 'conversation', 'direct_read', $1, $1, 'digest', 1,
+			        '2026-09-19T00:00:00.000Z', $2)`,
+				[id, expiresAt],
+			);
 		for (let index = 0; index < 120; index++)
-			insert.run(`expired-${index}`, "2026-09-20T00:00:00.000Z");
-		insert.run("fresh", "2026-09-22T00:00:00.000Z");
+			await insert(`expired-${index}`, "2026-09-20T00:00:00.000Z");
+		await insert("fresh", "2026-09-22T00:00:00.000Z");
 
 		const deadlineMs = scheduledDate.getTime() + 60_000;
 		const clock = vi
@@ -189,94 +185,113 @@ describe("nightly kernel tool result cleanup", () => {
 			if (deadlineReached && deleteObject.mock.calls.length === 50)
 				clock.mockReturnValue(deadlineMs);
 		});
-		const env = {
-			DB: createD1Facade(db),
-			TEDI_R2_BUCKET: { delete: deleteObject },
-		} as unknown as CloudflareEnv;
-		const step = runtimeRetentionSteps(
-			stepContext(env),
-		).receiptsAndResults.find(({ id }) => id === "kernel-tool-results")!;
+		const env = coreEnv(core, { TEDI_R2_BUCKET: { delete: deleteObject } });
 
-		expect(await step.run({ deadlineMs })).toEqual({
+		expect(
+			await withCoreStore(env, () =>
+				runtimeRetentionSteps(stepContext(env))
+					.receiptsAndResults.find(({ id }) => id === "kernel-tool-results")!
+					.run({ deadlineMs }),
+			),
+		).toEqual({
 			kernelToolResultsDeleted: deleted,
 		});
 		expect(deleteObject).toHaveBeenCalledTimes(deleted);
+		expect(await rows("SELECT id FROM kernel_tool_results")).toHaveLength(
+			121 - deleted,
+		);
 		expect(
-			rows("SELECT count(*) AS remaining FROM kernel_tool_results"),
-		).toEqual([{ remaining: 121 - deleted }]);
-		expect(
-			rows("SELECT id FROM kernel_tool_results WHERE id = 'fresh'"),
+			await rows("SELECT id FROM kernel_tool_results WHERE id = 'fresh'"),
 		).toEqual([{ id: "fresh" }]);
 	});
 });
 
 describe("scheduled usage evidence retention", () => {
 	it("retains aged unpriced, failed and priced calls while expiring operational health history", async () => {
-		const db = memoryDb(
-			organizations,
-			kernelToolResults,
-			tediCallCosts,
-			appCatalogHealthHistory,
-			apiKeyUsageReceipts,
-			osGadgetStateMutations,
-		);
-		db.exec(`INSERT INTO api_key_usage_receipts VALUES
+		const core = await migratedCoreFixture();
+		await seedCoreOrganizations(core.db, "org");
+		const rows = async (sql: string) => (await core.engine.query(sql)).rows;
+		await core.engine.exec(`INSERT INTO api_key_usage_receipts VALUES
 			('aged-receipt', 'batch', '2026-08-01T00:00:00.000Z'),
 			('recent-receipt', 'batch', '2026-09-20T00:00:00.000Z')`);
-		db.exec(`INSERT INTO os_gadget_state_mutations
+		// Receipts only: the gadget and its workspace play no part in retention.
+		await seedUnchecked(
+			core.engine,
+			`INSERT INTO os_gadget_state_mutations
 			(organization_id, gadget_id, idempotency_key, digest, status, created_at) VALUES
 			('org', 'gadget', 'old-applied', 'a', 'applied', '2026-08-22T02:59:59.999Z'),
 			('org', 'gadget', 'old-conflict', 'b', 'conflict', '2026-08-01T00:00:00.000Z'),
 			('org', 'gadget', 'old-pending', 'c', 'pending', '2026-08-01T00:00:00.000Z'),
-			('org', 'gadget', 'at-cutoff', 'd', 'applied', '2026-08-22T03:00:00.000Z')`);
+			('org', 'gadget', 'at-cutoff', 'd', 'applied', '2026-08-22T03:00:00.000Z')`,
+		);
+		await core.engine.exec(
+			"INSERT INTO catalog.app_catalog (id, name, connector_type, last_synced_at) VALUES ('app', 'App', 'mcp', '2026-09-01T00:00:00.000Z')",
+		);
 		// Health history and call costs age against the wall clock.
 		const old = new Date(Date.now() - 60 * 86_400_000).toISOString();
 		const recent = new Date().toISOString();
-		const insertCost = db.prepare(
-			`INSERT INTO tedi_call_costs (id, gateway_log_id, gateway_id, snapshot_at, created_at, model, provider, input_tokens, output_tokens, total_tokens, estimated_cost_usd, success, data_quality) VALUES (?1, ?1, 'gateway', ?2, ?2, 'unresolved-model', 'azure-openai', 100, 20, 120, ?3, ?4, ?5)`,
-		);
-		const insertHealth = db.prepare(
-			"INSERT INTO app_catalog_health_history (id, catalog_app_id, checked_at, status) VALUES (?, 'app', ?, 'healthy')",
-		);
+		const insertCost = (
+			id: string,
+			timestamp: string,
+			cost: number,
+			success: boolean,
+			quality: string,
+		) =>
+			core.engine.query(
+				`INSERT INTO tedi_call_costs (id, gateway_log_id, gateway_id, snapshot_at, created_at, model, provider, input_tokens, output_tokens, total_tokens, estimated_cost_usd, success, data_quality) VALUES ($1, $1, 'gateway', $2, $2, 'unresolved-model', 'azure-openai', 100, 20, 120, $3, $4, $5)`,
+				[id, timestamp, cost, success, quality],
+			);
 		for (const [age, timestamp] of [
 			["old", old],
 			["recent", recent],
 		] as const) {
-			insertCost.run(`ok-${age}`, timestamp, 0.5, 1, "ok");
-			insertCost.run(
+			await insertCost(`ok-${age}`, timestamp, 0.5, true, "ok");
+			await insertCost(
 				`unpriced-${age}`,
 				timestamp,
 				0,
-				1,
+				true,
 				"quarantined_no_pricing",
 			);
-			insertCost.run(`failed-${age}`, timestamp, 0, 0, "quarantined_failed");
-			insertHealth.run(age, timestamp);
+			await insertCost(
+				`failed-${age}`,
+				timestamp,
+				0,
+				false,
+				"quarantined_failed",
+			);
+			await core.engine.query(
+				"INSERT INTO catalog.app_catalog_health_history (id, catalog_app_id, checked_at, status) VALUES ($1, 'app', $2, 'healthy')",
+				[age, timestamp],
+			);
 		}
-		const costsBefore = rows("SELECT * FROM tedi_call_costs ORDER BY id");
+		const costsBefore = await rows("SELECT * FROM tedi_call_costs ORDER BY id");
+		expect(costsBefore).toHaveLength(6);
 
-		const result = await runMaintenance(db);
+		const result = await runMaintenance(core);
 
+		// Every step runs against the migrated schema, not only the seeded ones.
 		expect(result).toMatchObject({
+			stepsFailed: 0,
 			healthHistoryDeleted: 1,
 			apiKeyUsageReceiptsDeleted: 1,
 			gadgetStateMutationReceiptsDeleted: 2,
 		});
-		expect(rows("SELECT id FROM app_catalog_health_history")).toEqual([
-			{ id: "recent" },
-		]);
-		expect(rows("SELECT id FROM api_key_usage_receipts")).toEqual([
+		expect(
+			await rows("SELECT id FROM catalog.app_catalog_health_history"),
+		).toEqual([{ id: "recent" }]);
+		expect(await rows("SELECT id FROM api_key_usage_receipts")).toEqual([
 			{ id: "recent-receipt" },
 		]);
 		expect(
-			rows(
+			await rows(
 				"SELECT idempotency_key FROM os_gadget_state_mutations ORDER BY idempotency_key",
 			),
 		).toEqual([
 			{ idempotency_key: "at-cutoff" },
 			{ idempotency_key: "old-pending" },
 		]);
-		expect(rows("SELECT * FROM tedi_call_costs ORDER BY id")).toEqual(
+		expect(await rows("SELECT * FROM tedi_call_costs ORDER BY id")).toEqual(
 			costsBefore,
 		);
 	});
@@ -284,15 +299,16 @@ describe("scheduled usage evidence retention", () => {
 
 describe("retention step runner", () => {
 	it("runs all catalog lifecycle writes when the unhealthy-app count rejects", async () => {
-		const env = { DB: createD1Facade(memoryDb()) } as CloudflareEnv;
-		const step = catalogRetentionSteps(stepContext(env)).driftAndLifecycle.find(
-			({ id }) => id === "catalog-lifecycle",
-		)!;
+		const env = coreEnv(await migratedCoreDatabase());
 		vi.mocked(getStaleUnhealthyAppCount).mockRejectedValueOnce(
 			new Error("Failed query: select private_table"),
 		);
 
-		await step.run({ deadlineMs: Date.now() + 1_000 });
+		await withCoreStore(env, () =>
+			catalogRetentionSteps(stepContext(env))
+				.driftAndLifecycle.find(({ id }) => id === "catalog-lifecycle")!
+				.run({ deadlineMs: Date.now() + 1_000 }),
+		);
 
 		expect(autoHideUnhealthyCatalogApps).toHaveBeenCalledOnce();
 		expect(autoDisableDeadMcpCatalogApps).toHaveBeenCalledOnce();
@@ -303,6 +319,7 @@ describe("retention step runner", () => {
 		});
 	});
 
+	// No store: this classifies D1's own error text.
 	it("classifies a failed D1 step without logging SQL or stopping later steps", async () => {
 		const result = await runRetentionSteps(
 			[
@@ -356,7 +373,7 @@ describe("work-graph steward organization paging", () => {
 			id === "work-graph-steward:after-org" ? cursor : null,
 		);
 		vi.mocked(settleLapsedChecks).mockClear();
-		await runMaintenance(memoryDb());
+		await runMaintenance(await migratedCoreDatabase());
 		return vi.mocked(settleLapsedChecks).mock.calls.map((call) => call[1]);
 	};
 

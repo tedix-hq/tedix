@@ -1,10 +1,11 @@
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { apiKeys, apiKeyUsageReceipts } from "@tedix/db/schema/api-keys";
-import { organizations } from "@tedix/db/schema/organizations";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { withCoreStore } from "@tedix/db/core-store/scope";
 import { enqueueApiKeyUsage } from "../services/request-write-queue";
+import {
+	migratedCoreDatabase,
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../test/core-postgres";
 import { installOrganizationLogFixture } from "../../test/organization-log-fixture";
 import {
 	buildAutomationSkillWorkflowInput,
@@ -34,8 +35,11 @@ function delivery(body: unknown) {
 	return { body, ack: vi.fn(), retry: vi.fn() };
 }
 
-function queueEnv(sqlite: DatabaseSync) {
-	return { DB: createD1Facade(sqlite) } as unknown as CloudflareEnv;
+function queueEnv(core: { url: string }) {
+	return {
+		CORE_STORE: "postgres",
+		CORE_DATABASE_URL: core.url,
+	} as unknown as CloudflareEnv;
 }
 
 describe("handleAutomationEventMessage", () => {
@@ -54,7 +58,7 @@ describe("handleAutomationEventMessage", () => {
 	});
 
 	it("warns once and retries when applying a workspace summary fails", async () => {
-		using sqlite = new DatabaseSync(":memory:");
+		const queue = queueEnv(await migratedCoreDatabase());
 		const summaries = await import("@tedix/db/queries/os-workspaces/summaries");
 		using _apply = vi
 			.spyOn(summaries, "applyOsWorkspaceSummary")
@@ -65,16 +69,18 @@ describe("handleAutomationEventMessage", () => {
 			);
 		using warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		const workspaceId = "0f0f0f0f-0000-4000-8000-000000000002";
-		const outcome = await handleAutomationEventMessage(queueEnv(sqlite), {
-			kind: "workspace_summary",
-			organizationId: ORG,
-			workspaceId,
-			revision: 1,
-			usage: "{}",
-			runStatus: "{}",
-			workLinks: "[]",
-			publishedAt: "2026-12-11T10:00:00.000Z",
-		});
+		const outcome = await withCoreStore(queue, () =>
+			handleAutomationEventMessage(queue, {
+				kind: "workspace_summary",
+				organizationId: ORG,
+				workspaceId,
+				revision: 1,
+				usage: "{}",
+				runStatus: "{}",
+				workLinks: "[]",
+				publishedAt: "2026-12-11T10:00:00.000Z",
+			}),
+		);
 
 		expect(outcome).toBe("retry");
 		expect(warn).toHaveBeenCalledExactlyOnceWith({
@@ -183,44 +189,61 @@ describe("consumeAutomationEvents", () => {
 	});
 
 	it("leaves a deferred wake to the outbox but continues an unfinished page at once", async () => {
-		using sqlite = new DatabaseSync(":memory:");
+		const queue = queueEnv(await migratedCoreDatabase());
 		using _log = vi.spyOn(console, "log").mockImplementation(() => {});
 		const deferred = delivery({ kind: "commitment_wake", id: "deferred" });
 		const unfinished = delivery({ kind: "commitment_wake", id: "unfinished" });
 		vi.mocked(processCommitmentWakePage)
 			.mockResolvedValueOnce({ deferred: 1, budgetExhausted: 1 })
 			.mockResolvedValueOnce({ deferred: 0, budgetExhausted: 1 });
-		await consumeAutomationEvents(queueEnv(sqlite), [deferred, unfinished]);
+		await withCoreStore(queue, () =>
+			consumeAutomationEvents(queue, [deferred, unfinished]),
+		);
 		expect(deferred.ack).toHaveBeenCalledOnce();
 		expect(unfinished.retry).toHaveBeenCalledExactlyOnceWith();
 	});
 
 	it("updates API-key usage only after queue delivery and only once per event", async () => {
-		using sqlite = new DatabaseSync(":memory:");
-		sqlite.exec(schemaDdl(organizations, apiKeys));
-		sqlite.exec(`PRAGMA foreign_keys = OFF;
-			INSERT INTO api_keys (id, organization_id, name, key_hash, key_preview)
-			VALUES ('key', '${ORG}', 'example', 'hash', 'preview');`);
+		const core = await migratedCoreFixture();
+		await seedCoreOrganizations(core.db, ORG);
+		await core.engine
+			.exec(`INSERT INTO api_keys (id, organization_id, name, key_hash, key_preview)
+			VALUES ('key', '${ORG}', 'example', 'hash', 'preview')`);
 		const key = { id: "key", organizationId: ORG };
 		const send = vi
 			.fn<(body: unknown) => Promise<void>>()
 			.mockResolvedValue(undefined);
 		const usageEnv = {
-			...queueEnv(sqlite),
+			...queueEnv(core),
 			AUTOMATION_EVENTS: { send },
 		} as unknown as CloudflareEnv;
 		await enqueueApiKeyUsage(usageEnv, key);
 		await enqueueApiKeyUsage(usageEnv, key);
-		const counts = sqlite.prepare("SELECT total_requests FROM api_keys");
-		expect(counts.get()).toEqual({ total_requests: 0 });
+		const counts = async () =>
+			(
+				await core.engine.query(
+					"SELECT total_requests::int AS total_requests FROM api_keys",
+				)
+			).rows;
+		expect(await counts()).toEqual([{ total_requests: 0 }]);
 		const deliveries = send.mock.calls.map(([body]) => delivery(body));
-		await consumeAutomationEvents(usageEnv, deliveries);
-		expect(counts.get()).toEqual({ total_requests: 0 });
+		const consume = () =>
+			withCoreStore(usageEnv, () =>
+				consumeAutomationEvents(usageEnv, deliveries),
+			);
+		// The receipts table is unavailable: nothing is counted and both retry.
+		await core.engine.exec(
+			"ALTER TABLE api_key_usage_receipts RENAME TO api_key_usage_receipts_unavailable",
+		);
+		await consume();
+		expect(await counts()).toEqual([{ total_requests: 0 }]);
 		for (const { retry } of deliveries) expect(retry).toHaveBeenCalledOnce();
-		sqlite.exec(schemaDdl(apiKeyUsageReceipts));
-		await consumeAutomationEvents(usageEnv, deliveries);
-		await consumeAutomationEvents(usageEnv, deliveries);
-		expect(counts.get()).toEqual({ total_requests: 2 });
+		await core.engine.exec(
+			"ALTER TABLE api_key_usage_receipts_unavailable RENAME TO api_key_usage_receipts",
+		);
+		await consume();
+		await consume();
+		expect(await counts()).toEqual([{ total_requests: 2 }]);
 		for (const { ack } of deliveries) expect(ack).toHaveBeenCalledTimes(2);
 	});
 

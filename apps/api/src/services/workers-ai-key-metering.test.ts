@@ -7,11 +7,10 @@ import {
 	modelCatalogConfig,
 	modelCatalogEntry,
 } from "@tedix/api-contract/test/model-catalog";
-import { createDbClient } from "@tedix/db/client";
+import { withCoreStore } from "@tedix/db/core-store/scope";
 import { publishProviderModelRate } from "@tedix/db/queries/billing/provider-model-rates";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { expect, it, vi } from "vite-plus/test";
+import { migratedCoreFixture } from "../../test/core-postgres";
 import { runDistillModel } from "./lesson-distiller";
 import { organizationModelEnv } from "./unrouted-model-egress";
 
@@ -52,9 +51,9 @@ vi.mock("@tedix/db/utils/secrets-encryption", () => ({
 }));
 
 it("requires a governed tenant rate, reconciles actual usage, and enforces the monthly key cap without a platform binding", async () => {
-	const sqlite = createMigratedSqlite();
+	const { db, engine, url: coreUrl } = await migratedCoreFixture();
 	try {
-		sqlite.exec(`
+		await engine.exec(`
 			INSERT INTO organizations (id, name, slug) VALUES ('${org}', 'Example', 'example');
 			INSERT INTO billing_plan_versions (id, plan_key, version, status, name,
 				included_monthly_credits, max_tedis, max_cron_jobs_per_tedi,
@@ -67,20 +66,21 @@ it("requires a governed tenant rate, reconciles actual usage, and enforces the m
 				'2020-01-01T00:00:00Z','2100-01-01T00:00:00Z',
 				'2020-01-01T00:00:00Z','2020-01-01T00:00:00Z');
 		`);
-		sqlite
-			.prepare(`
+		await engine.query(
+			`
 			INSERT INTO policy_packs (id, name, slug, scope, target, status,
 				version, published_at, published_by, definition)
 			VALUES ('registry', 'Registry', 'model-catalog', 'system', 'shared',
-				'active', 1, '2020-01-01T00:00:00Z', 'fixture-operator', ?)
-		`)
-			.run(
+				'active', 1, '2020-01-01T00:00:00Z', 'fixture-operator', $1)
+		`,
+			[
 				JSON.stringify({
 					modelCatalog: modelCatalogConfig([
 						modelCatalogEntry("openai/fixture-text"),
 					]),
 				}),
-			);
+			],
+		);
 		const env = {
 			AI: undefined as
 				| {
@@ -91,30 +91,31 @@ it("requires a governed tenant rate, reconciles actual usage, and enforces the m
 						) => Promise<unknown>;
 				  }
 				| undefined,
-			DB: createD1Facade(sqlite),
+			CORE_STORE: "postgres" as const,
+			CORE_DATABASE_URL: coreUrl,
 			TEDIX_BILLING_SETTLEMENT_MODE: "external",
 			TEDIX_FLEET_AUTHORITY_MODE: "co-located",
-			CORE_STORE: "d1" as const,
 			SECRETS_MASTER_KEY: "fixture",
 		};
-		const db = createDbClient(env.DB);
 		const scoped = organizationModelEnv(env, db, org, {
 			billWorkersAiSurface: ["learning-feed-distill"],
 		});
-		const usage = () =>
-			sqlite
-				.prepare(
+		const usage = async () =>
+			(
+				await engine.query(
 					"SELECT estimated_cost_usd, input_tokens, output_tokens, provider_rate_version_id, provider_resource, gateway_id FROM tedi_call_costs",
 				)
-				.all();
+			).rows;
 		const attempt = (requestedModel = model) =>
-			scoped.AI!.run(
-				requestedModel,
-				{ messages: [{ role: "user", content: "fixture" }] },
-				{ surface: "learning-feed-distill" },
+			withCoreStore(env, () =>
+				scoped.AI!.run(
+					requestedModel,
+					{ messages: [{ role: "user", content: "fixture" }] },
+					{ surface: "learning-feed-distill" },
+				),
 			);
 		const wire = vi.fn(async (_url: string, _init: RequestInit) => {
-			expect(usage()).toEqual([
+			expect(await usage()).toEqual([
 				expect.objectContaining({
 					provider_resource: account,
 					provider_rate_version_id: "fixture-rate",
@@ -158,10 +159,12 @@ it("requires a governed tenant rate, reconciles actual usage, and enforces the m
 			"usage estimate could not be recorded",
 		);
 		expect(wire).not.toHaveBeenCalled();
-		expect(usage()).toEqual([]);
-		expect(await runDistillModel(scoped as never, "fixture")).toBe(
-			"tenant response",
-		);
+		expect(await usage()).toEqual([]);
+		expect(
+			await withCoreStore(env, () =>
+				runDistillModel(scoped as never, "fixture"),
+			),
+		).toBe("tenant response");
 		const [url, init] = wire.mock.calls[0]!;
 		expect(url).toBe(
 			`https://api.cloudflare.com/client/v4/accounts/${account}/ai/run/${model}`,
@@ -169,7 +172,7 @@ it("requires a governed tenant rate, reconciles actual usage, and enforces the m
 		expect(new Headers(init.headers).get("authorization")).toBe(
 			"Bearer fictional-tenant-token",
 		);
-		expect(usage()).toEqual([
+		expect(await usage()).toEqual([
 			{
 				estimated_cost_usd: 0.015,
 				input_tokens: 10,
@@ -184,6 +187,5 @@ it("requires a governed tenant rate, reconciles actual usage, and enforces the m
 		expect(wire).toHaveBeenCalledOnce();
 	} finally {
 		vi.unstubAllGlobals();
-		sqlite.close();
 	}
 });

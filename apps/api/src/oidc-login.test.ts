@@ -1,13 +1,8 @@
-import { DatabaseSync } from "node:sqlite";
 import { describe, it, expect, vi } from "vite-plus/test";
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { oidcSessions } from "@tedix/db/schema/oidc-sessions";
+import { withCoreStore } from "@tedix/db/core-store/scope";
 import { organizations } from "@tedix/db/schema/organizations";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { principalIdentities } from "@tedix/db/schema";
-import { userConfigs } from "@tedix/db/schema/user-configs";
 import { users } from "@tedix/db/schema/users";
 import {
 	insertOidcRecord,
@@ -15,6 +10,7 @@ import {
 	resolveOidcMember,
 } from "@tedix/db/queries/oidc-sessions";
 import { oidcDigest, readOidcConfig } from "@tedix/auth/oidc";
+import { migratedCoreFixture } from "../test/core-postgres";
 import { handleOidcLogin, resolveOidcUser } from "./oidc-login";
 import type { BaseContext } from "./rpc/context";
 
@@ -29,28 +25,11 @@ const config = readOidcConfig({
 	scopeMapping: { profile: ["apps:read"] },
 });
 async function setup(status: "active" | "invited" | "deactivated" = "active") {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(
-		schemaDdl(
-			organizations,
-			users,
-			organizationMembers,
-			principalIdentities,
-			oidcSessions,
-			// The profile read looks up a new account's welcome record.
-			userConfigs,
-		),
-	);
+	// Every statement the query client sends; raw seed SQL is not recorded.
 	const statements: string[] = [];
-	const db = createDbClient(
-		createD1Facade({
-			prepare(query) {
-				statements.push(query);
-				return sqlite.prepare(query);
-			},
-			exec: (query) => sqlite.exec(query),
-		}),
-	);
+	const { db, engine, url } = await migratedCoreFixture((query) => {
+		statements.push(query);
+	});
 	await db.insert(organizations).values({
 		id: ORG,
 		name: "Acme",
@@ -86,11 +65,15 @@ async function setup(status: "active" | "invited" | "deactivated" = "active") {
 	});
 	const context = {
 		db,
-		env: { ENVIRONMENT: "development" },
+		env: {
+			ENVIRONMENT: "development",
+			CORE_STORE: "postgres",
+			CORE_DATABASE_URL: url,
+		},
 		headers: new Headers(),
 		url: new URL("https://api/rpc/userProfile/getMine"),
 	} as BaseContext;
-	return { db, context, sqlite, statements };
+	return { db, context, engine, statements };
 }
 describe("OIDC Tedix sessions", () => {
 	it("resolves session, configuration and membership in one statement with timing", async () => {
@@ -109,15 +92,15 @@ describe("OIDC Tedix sessions", () => {
 	});
 
 	it("observes role, permission and membership changes on the next call", async () => {
-		const { context, sqlite } = await setup();
+		const { context, engine } = await setup();
 		await resolveOidcUser(context, "secret");
-		sqlite.exec(
+		await engine.exec(
 			`UPDATE organization_members SET role='admin', custom_permissions='["apps:read"]'`,
 		);
 		const changed = await resolveOidcUser(context, "secret");
 		expect(changed.member.role).toBe("admin");
 		expect(changed.member.permissions).toEqual(["apps:read"]);
-		sqlite.exec("UPDATE organization_members SET status='deactivated'");
+		await engine.exec("UPDATE organization_members SET status='deactivated'");
 		await expect(resolveOidcUser(context, "secret")).rejects.toThrow(
 			"active membership",
 		);
@@ -131,31 +114,38 @@ describe("OIDC Tedix sessions", () => {
 		`UPDATE principal_identities SET organization_id='${ORG}'`,
 		'UPDATE organizations SET metadata=\'{"retiredAt":"2026-11-18"}\'',
 	])("refuses changed session authority: %s", async (mutation) => {
-		const { context, sqlite } = await setup();
+		const { context, engine } = await setup();
 		await resolveOidcUser(context, "secret");
-		sqlite.exec(mutation);
+		await engine.exec(mutation);
 		await expect(resolveOidcUser(context, "secret")).rejects.toThrow();
 	});
 
 	it("does not use another organization's membership for the session", async () => {
-		const { context, db, sqlite } = await setup();
+		const { context, db, engine } = await setup();
 		await db
 			.insert(organizations)
 			.values({ id: "other", name: "Other", slug: "other" });
-		sqlite.exec("UPDATE organization_members SET organization_id='other'");
+		await engine.exec(
+			"UPDATE organization_members SET organization_id='other'",
+		);
 		await expect(resolveOidcUser(context, "secret")).rejects.toThrow(
 			"active membership",
 		);
 	});
 
 	it("authenticates the normal RPC profile path and enforces mapped API scopes", async () => {
-		const { context, sqlite, statements } = await setup();
+		const { context, engine, statements } = await setup();
 		context.headers.set("Cookie", "__Host-tedix-oidc=secret");
 		const { createRouterClient } = await import("@orpc/server");
 		const { userProfileContractRouter } =
 			await import("./rpc/routers/user-profile");
+		const interceptors = [
+			({ next }: { next: () => Promise<unknown> }) =>
+				withCoreStore(context.env, next),
+		];
 		const profile = await createRouterClient(userProfileContractRouter, {
 			context,
+			interceptors,
 		}).getMine({});
 		expect(profile.id).toBe(USER);
 		expect(context.authType).toBe("user");
@@ -188,13 +178,13 @@ describe("OIDC Tedix sessions", () => {
 			(
 				await createRouterClient(organizationsContractRouter, {
 					context,
+					interceptors,
 				}).getMyOrganization({})
 			).organization.id,
 		).toBe(ORG);
 		expect(
-			sqlite.prepare("SELECT count(*) AS count FROM organizations").get()!
-				.count,
-		).toBe(1);
+			(await engine.query("SELECT id FROM organizations")).rows,
+		).toHaveLength(1);
 	});
 
 	it.each(["invited", "deactivated"] as const)(
@@ -207,7 +197,7 @@ describe("OIDC Tedix sessions", () => {
 		},
 	);
 	it("refuses cross-tenant, unbound and revoked subjects", async () => {
-		const { context, sqlite, db } = await setup();
+		const { context, engine, db } = await setup();
 		context.headers.set("X-Tedix-Tenant-Id", "another-org");
 		await expect(resolveOidcUser(context, "secret")).rejects.toThrow(
 			"tenant mismatch",
@@ -216,12 +206,12 @@ describe("OIDC Tedix sessions", () => {
 			await resolveOidcMember(db, ORG, config.issuer, "unknown"),
 		).toBeUndefined();
 		context.headers.delete("X-Tedix-Tenant-Id");
-		sqlite.exec("UPDATE principal_identities SET status='revoked'");
+		await engine.exec("UPDATE principal_identities SET status='revoked'");
 		await expect(resolveOidcUser(context, "secret")).rejects.toThrow();
 	});
 	it("invalidates sessions when organization configuration changes", async () => {
-		const { context, sqlite } = await setup();
-		sqlite.exec(`UPDATE organizations SET metadata='{}'`);
+		const { context, engine } = await setup();
+		await engine.exec(`UPDATE organizations SET metadata='{}'`);
 		await expect(resolveOidcUser(context, "secret")).rejects.toThrow();
 	});
 	it("consumes login state atomically once and rejects expiry", async () => {

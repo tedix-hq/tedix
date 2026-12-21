@@ -1,30 +1,16 @@
-import { DatabaseSync } from "node:sqlite";
-import { createDbClient } from "@tedix/db/client";
-import { organizations } from "@tedix/db/schema/organizations";
-import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
-import {
-	osOutputRevisions,
-	osOutputs,
-} from "@tedix/db/tenant-store/outputs-schema";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it, vi } from "vite-plus/test";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../test/core-postgres";
 import { outputRevisionBodyKey } from "./os-output-revision-body-store";
 import { sweepDeletedOrganizationOutputAssets } from "./os-output-asset-gc";
 
 const NOW = new Date("2026-11-04T12:00:00Z");
 const hash = (n: number) => n.toString(16).padStart(64, "0");
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:", {
-		enableForeignKeyConstraints: true,
-	});
-	sqlite.exec(
-		schemaDdl(organizations, osWorkspaces, osOutputs, osOutputRevisions),
-	);
-	sqlite.exec(
-		`INSERT INTO organizations(id,name,slug) VALUES ('org-a','A','a'),('org-b','B','b');`,
-	);
-	const db = createDbClient(createD1Facade(sqlite));
+async function fixture() {
+	const { db, engine } = await migratedCoreFixture();
+	await seedCoreOrganizations(db, "org-a", "org-b");
 	const objects = new Map<string, { key: string; uploaded: Date }>();
 	const add = (org: string, n: number, ageHours = 25) => {
 		const key = outputRevisionBodyKey(org, hash(n));
@@ -33,18 +19,6 @@ function fixture() {
 			uploaded: new Date(NOW.getTime() - ageHours * 3_600_000),
 		});
 		return key;
-	};
-	const root = (org: string, n: number, id: string) => {
-		sqlite
-			.prepare(`INSERT INTO os_outputs
-			(id,organization_id,kind,title,created_by_kind,created_by_id,created_at,updated_at)
-			VALUES(?,?,'document','Example','user','user-a',?,?)`)
-			.run(id, org, NOW.toISOString(), NOW.toISOString());
-		sqlite
-			.prepare(`INSERT INTO os_output_revisions
-			(id,organization_id,output_id,revision,content,content_sha256,created_by_kind,created_by_id,created_at)
-			VALUES(?,?,?,1,'inline',?,'user','user-a',?)`)
-			.run(id, org, id, hash(n), NOW.toISOString());
 	};
 	const bucket = {
 		list: vi.fn(async ({ prefix, cursor, delimiter }: R2ListOptions) => {
@@ -85,18 +59,16 @@ function fixture() {
 		organizationId: "org-a",
 		dryRun: false,
 	};
-	return { sqlite, objects, add, root, bucket, input };
+	return { engine, objects, add, bucket, input };
 }
 
 describe("output asset garbage collection", () => {
 	it("keeps all revision bodies while cleaning only a deleted organization's assets", async () => {
-		const f = fixture();
+		const f = await fixture();
 		const old = f.add("org-a", 1);
 		const fresh = f.add("org-a", 2, 0);
 		const other = f.add("org-b", 1);
-		f.root("org-b", 1, "retained");
-		f.root("org-a", 1, "deleted-with-org");
-		f.sqlite.exec(
+		await f.engine.exec(
 			`UPDATE organizations SET metadata='{"retiredAt":"2026-11-01"}' WHERE id='org-b'; DELETE FROM organizations WHERE id='org-a';`,
 		);
 		// Images stored with files: only the deleted organization's go.
@@ -118,6 +90,5 @@ describe("output asset garbage collection", () => {
 				options.prefix?.startsWith("os-output-assets/v1/"),
 			),
 		).toBe(true);
-		f.sqlite.close();
 	});
 });

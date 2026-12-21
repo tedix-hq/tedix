@@ -1,22 +1,10 @@
-import { DatabaseSync } from "node:sqlite";
-import { createDbClient } from "@tedix/db/client";
+import { withCoreStore } from "@tedix/db/core-store/scope";
 import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access/roles";
-import { createDbQueryClient } from "@tedix/db/query-client";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
+import { describe, expect, it } from "vite-plus/test";
 import {
-	osWorkspaceAccessEdges,
-	osWorkspaceCollaborators,
-	osWorkspaceEvents,
-	osWorkspaceShareLinks,
-} from "@tedix/db/schema/os-collaborators";
-import {
-	osWorkspaces,
-	osWorkspaceResources,
-} from "@tedix/db/schema/os-workspaces";
-import { tedis } from "@tedix/db/schema/tedis";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { describe, expect, it, onTestFinished } from "vite-plus/test";
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../test/core-postgres";
 import { assertOsWorkspaceVisible } from "./os-workspace-visibility";
 import type { BaseContext } from "../rpc/orpc";
 import {
@@ -24,23 +12,10 @@ import {
 	transferWorkspaceSkillTediRoles,
 } from "./os-workspace-tedi-role";
 
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	sqlite.exec(
-		schemaDdl(
-			tedis,
-			osWorkspaces,
-			osWorkspaceResources,
-			osWorkspaceCollaborators,
-			osWorkspaceAccessEdges,
-			osWorkspaceShareLinks,
-			osWorkspaceEvents,
-			organizationMembers,
-		),
-	);
-	sqlite.exec(`
+async function fixture() {
+	const { db, engine, url } = await migratedCoreFixture();
+	await seedCoreOrganizations(db, "org-1");
+	await engine.exec(`
 		INSERT INTO organization_members (id, organization_id, descope_user_id, email, role, status)
 		VALUES ('m-robin','org-1','member-robin','robin@example.test','member','active'),
 		       ('m-kim','org-1','member-kim','kim@example.test','owner','active');
@@ -50,32 +25,35 @@ function fixture() {
 		VALUES ('ws-private', 'org-1', 'Private', 'private', 'member-robin', 'user', 'member-robin', '2026-11-01', '2026-11-01'),
 		       ('ws-org', 'org-1', 'Shared', 'org', NULL, 'user', 'member-robin', '2026-11-01', '2026-11-01');
 	`);
-	const env = { DB: createD1Facade(sqlite) } as CloudflareEnv;
-	const base = {
-		db: createDbClient(env.DB) as BaseContext["db"],
-		env,
-		headers: new Headers(),
-		organizationId: "org-1",
-	};
-	const edge = (workspaceId: string) =>
-		sqlite
-			.prepare(
-				"SELECT kind, sharer_user_id AS sharer, role FROM os_workspace_access_edges WHERE workspace_id = ? AND target_user_id = 'tedi-research'",
+	const env = {
+		CORE_STORE: "postgres",
+		CORE_DATABASE_URL: url,
+	} as CloudflareEnv;
+	const base = { db, env, headers: new Headers(), organizationId: "org-1" };
+	const edge = async (workspaceId: string) =>
+		(
+			await engine.query(
+				"SELECT kind, sharer_user_id AS sharer, role FROM os_workspace_access_edges WHERE workspace_id = $1 AND target_user_id = 'tedi-research'",
+				[workspaceId],
 			)
-			.all(workspaceId);
+		).rows;
 	const role = (workspaceId: string) =>
 		readWorkspaceRuntimeRole(
-			createDbQueryClient(env.DB),
+			db,
 			{ organizationId: "org-1", workspaceId },
 			{ actorKind: "tedi", actorId: "tedi-research" },
 		);
-	return { base, edge, role, sqlite };
+	const ensure = (
+		context: BaseContext,
+		params: Parameters<typeof ensureWorkspaceTediRole>[1],
+	) => withCoreStore(env, () => ensureWorkspaceTediRole(context, params));
+	return { base, edge, role, engine, env, ensure };
 }
 
 describe("ensureWorkspaceTediRole", () => {
 	it("keeps a verified bound Home caller's own access without granting the organization tedi implicit access", async () => {
-		const { base, sqlite, role } = fixture();
-		sqlite.exec(
+		const { base, engine, role, ensure } = await fixture();
+		await engine.exec(
 			`INSERT INTO tedis (id, organization_id, name, slug, status, scope, owner_user_id) VALUES ('home','org-1','Home','home','active','organization','member-robin');`,
 		);
 		const workspace = {
@@ -99,7 +77,7 @@ describe("ensureWorkspaceTediRole", () => {
 				workspace,
 			),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
-		await ensureWorkspaceTediRole(context, {
+		await ensure(context, {
 			organizationId: "org-1",
 			workspaceId: "ws-private",
 			tediId: "tedi-research",
@@ -109,27 +87,29 @@ describe("ensureWorkspaceTediRole", () => {
 	});
 
 	it("carries a linked skill's build access through an authorized ownership transfer", async () => {
-		const { base, sqlite, role } = fixture();
-		sqlite.exec(`INSERT INTO tedis (id, organization_id, name, slug, status, scope, owner_user_id) VALUES ('source','org-1','Source','source','active','personal','member-robin');
+		const { base, engine, env, role } = await fixture();
+		await engine.exec(`INSERT INTO tedis (id, organization_id, name, slug, status, scope, owner_user_id) VALUES ('source','org-1','Source','source','active','personal','member-robin');
    INSERT INTO os_workspace_resources (id, organization_id, workspace_id, provider_id, connection_scope, resource_type, provider_resource_id, name, created_by_kind, created_by_id, created_at, updated_at) VALUES ('link','org-1','ws-private','tedix','tenant','skill','skill','Skill','user','member-robin','2026-11-01','2026-11-01');`);
-		await transferWorkspaceSkillTediRoles(
-			{ ...base, authType: "apikey" } as BaseContext,
-			{
-				organizationId: "org-1",
-				skillId: "skill",
-				fromTediId: "source",
-				toTediId: "tedi-research",
-			},
+		await withCoreStore(env, () =>
+			transferWorkspaceSkillTediRoles(
+				{ ...base, authType: "apikey" } as BaseContext,
+				{
+					organizationId: "org-1",
+					skillId: "skill",
+					fromTediId: "source",
+					toTediId: "tedi-research",
+				},
+			),
 		);
 		expect(await role("ws-private")).toBe("build");
 	});
 
 	it("lets a tedi builder grant access and removes the dependent role when its own grant goes", async () => {
-		const { base, sqlite, role, edge } = fixture();
-		sqlite.exec(
+		const { base, engine, role, edge, ensure } = await fixture();
+		await engine.exec(
 			`INSERT INTO tedis (id, organization_id, name, slug, status, scope) VALUES ('builder','org-1','Builder','builder','active','organization');`,
 		);
-		await ensureWorkspaceTediRole(
+		await ensure(
 			{
 				...base,
 				authType: "user",
@@ -142,7 +122,7 @@ describe("ensureWorkspaceTediRole", () => {
 				note: "Builder",
 			},
 		);
-		await ensureWorkspaceTediRole(
+		await ensure(
 			{ ...base, authType: "tedi", tediId: "builder" } as BaseContext,
 			{
 				organizationId: "org-1",
@@ -151,50 +131,50 @@ describe("ensureWorkspaceTediRole", () => {
 				note: "Delegation",
 			},
 		);
-		expect(edge("ws-private")).toEqual([
+		expect(await edge("ws-private")).toEqual([
 			{ kind: "tedi", sharer: "builder", role: "build" },
 		]);
 		expect(await role("ws-private")).toBe("build");
-		sqlite.exec(
+		await engine.exec(
 			"DELETE FROM os_workspace_access_edges WHERE target_user_id = 'builder'",
 		);
 		expect(await role("ws-private")).toBeNull();
 	});
 
 	it("records nothing when the caller has no builder identity", async () => {
-		const { base, edge } = fixture();
+		const { base, edge, ensure } = await fixture();
 		for (const context of [
 			{ ...base, authType: "apikey", apiKey: { id: "key-1" } },
 			{ ...base, authType: "tedi", tediId: "tedi-other" },
 		] as BaseContext[])
 			for (const workspaceId of ["ws-private", "ws-org"])
 				expect(
-					await ensureWorkspaceTediRole(context, {
+					await ensure(context, {
 						organizationId: "org-1",
 						workspaceId,
 						tediId: "tedi-research",
 						note: "test",
 					}),
 				).toBe(false);
-		expect(edge("ws-private")).toEqual([]);
-		expect(edge("ws-org")).toEqual([]);
+		expect(await edge("ws-private")).toEqual([]);
+		expect(await edge("ws-org")).toEqual([]);
 	});
 
 	it("records nothing when the calling person cannot build there", async () => {
-		const { base, edge } = fixture();
+		const { base, edge, ensure } = await fixture();
 		const context = {
 			...base,
 			authType: "user",
 			user: { sub: "member-kim" },
 		} as BaseContext;
 		expect(
-			await ensureWorkspaceTediRole(context, {
+			await ensure(context, {
 				organizationId: "org-1",
 				workspaceId: "ws-private",
 				tediId: "tedi-research",
 				note: "test",
 			}),
 		).toBe(false);
-		expect(edge("ws-private")).toEqual([]);
+		expect(await edge("ws-private")).toEqual([]);
 	});
 });

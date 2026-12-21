@@ -1,5 +1,3 @@
-import { DatabaseSync } from "node:sqlite";
-import { createDbClient } from "@tedix/db/client";
 import { getTenantBehavioralEvalRunDetail } from "@tedix/db/queries/tenant-behavioral-evals/runs";
 import {
 	tenantBehavioralEvalAssertionResults,
@@ -7,9 +5,12 @@ import {
 	tenantBehavioralEvalCaseRuns,
 	tenantBehavioralEvalRuns,
 } from "@tedix/db/schema/tenant-behavioral-evals";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it, vi } from "vite-plus/test";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+	seedCoreTedi,
+} from "../../test/core-postgres";
 import {
 	archiveTenantBehavioralEvalRunBody,
 	resolveTenantBehavioralEvalRun,
@@ -44,40 +45,33 @@ const manifest = {
 	capturedAt: "2026-09-25T00:00:00.000Z",
 } as const;
 
-function fixture(status: "completed" | "running" = "completed") {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	for (const table of [
-		tenantBehavioralEvalRuns,
-		tenantBehavioralEvalCaseRuns,
-		tenantBehavioralEvalCaseAttempts,
-		tenantBehavioralEvalAssertionResults,
-	])
-		sqlite.exec(schemaDdl(table));
-	const db = createDbClient(createD1Facade(sqlite));
-	const run = sqlite.prepare(
-		`INSERT INTO tenant_behavioral_eval_runs (id, organization_id, definition_id, revision_id, tedi_id, status, version, idempotency_key, payload_digest, manifest, manifest_digest, passed, created_at, updated_at)
-		 VALUES ('run-1','org-a','def','rev','tedi','${status}',3,'k','p',?, 'manifest-sha', ${status === "completed" ? 1 : "NULL"}, 'now', 'now')`,
+async function fixture(status: "completed" | "running" = "completed") {
+	const { db, engine } = await migratedCoreFixture();
+	await seedCoreOrganizations(db, "org-a", "org-b");
+	await seedCoreTedi(db, "org-a", "tedi");
+	await engine.exec(
+		`INSERT INTO tenant_behavioral_eval_definitions (id, organization_id, tedi_id, name) VALUES ('def','org-a','tedi','Definition');
+		 INSERT INTO tenant_behavioral_eval_revisions (id, organization_id, definition_id, revision, spec) VALUES ('rev','org-a','def',1,'{}')`,
 	);
-	run.run(JSON.stringify(manifest));
-	sqlite
-		.prepare(
-			`INSERT INTO tenant_behavioral_eval_case_runs (id, run_id, case_id, home_run_id, status, drained, disposition, execution_receipt, created_at, updated_at)
-			 VALUES ('cr-1','run-1','case','home','${status}',${status === "completed" ? 1 : 0},${status === "completed" ? "'passed'" : "NULL"},?, 'now', 'now')`,
-		)
-		.run(JSON.stringify(receipt));
-	sqlite
-		.prepare(
-			`INSERT INTO tenant_behavioral_eval_case_attempts (id, case_run_id, attempt_number, home_run_id, status, disposition, event_cursor, execution_receipt, created_at)
-			 VALUES ('cr-1:1','cr-1',1,'home','completed','passed',4,?, 'now')`,
-		)
-		.run(JSON.stringify(receipt));
-	sqlite
-		.prepare(
-			`INSERT INTO tenant_behavioral_eval_assertion_results (id, case_run_id, assertion_index, type, passed, detail, created_at)
-			 VALUES ('ar-1','cr-1',0,'route_is',1,'route answer observed ☺', 'now')`,
-		)
-		.run();
+	await engine.query(
+		`INSERT INTO tenant_behavioral_eval_runs (id, organization_id, definition_id, revision_id, tedi_id, status, version, idempotency_key, payload_digest, manifest, manifest_digest, passed, created_at, updated_at)
+		 VALUES ('run-1','org-a','def','rev','tedi','${status}',3,'k','p',$1, 'manifest-sha', ${status === "completed" ? "true" : "NULL"}, 'now', 'now')`,
+		[JSON.stringify(manifest)],
+	);
+	await engine.query(
+		`INSERT INTO tenant_behavioral_eval_case_runs (id, run_id, case_id, home_run_id, status, drained, disposition, execution_receipt, created_at, updated_at)
+		 VALUES ('cr-1','run-1','case','home','${status}',${status === "completed"},${status === "completed" ? "'passed'" : "NULL"},$1, 'now', 'now')`,
+		[JSON.stringify(receipt)],
+	);
+	await engine.query(
+		`INSERT INTO tenant_behavioral_eval_case_attempts (id, case_run_id, attempt_number, home_run_id, status, disposition, event_cursor, execution_receipt, created_at)
+		 VALUES ('cr-1:1','cr-1',1,'home','completed','passed',4,$1, 'now')`,
+		[JSON.stringify(receipt)],
+	);
+	await engine.exec(
+		`INSERT INTO tenant_behavioral_eval_assertion_results (id, case_run_id, assertion_index, type, passed, detail, created_at)
+		 VALUES ('ar-1','cr-1',0,'route_is',true,'route answer observed ☺', 'now')`,
+	);
 	const bucketObjects = new Map<string, Uint8Array<ArrayBuffer>>();
 	const get = vi.fn(async (key: string) => {
 		const body = bucketObjects.get(key);
@@ -89,7 +83,7 @@ function fixture(status: "completed" | "running" = "completed") {
 		bucketObjects.set(key, body.slice());
 	});
 	return {
-		sqlite,
+		engine,
 		db,
 		bucket: { get, put } as unknown as R2Bucket,
 		bucketObjects,
@@ -100,7 +94,7 @@ function fixture(status: "completed" | "running" = "completed") {
 
 describe("tenant behavioral eval run archive", () => {
 	it("archives a completed run family and resolves it with tenant isolation", async () => {
-		const { sqlite, db, bucket, bucketObjects, get, put } = fixture();
+		const { engine, db, bucket, bucketObjects, get, put } = await fixture();
 		const scope = { organizationId: "org-a", runId: "run-1" };
 
 		await expect(
@@ -119,15 +113,17 @@ describe("tenant behavioral eval run archive", () => {
 		const key = `tenant-behavioral-eval-runs/v1/org-a/tedi/${receipt1.sha256}.json`;
 		expect(bucketObjects.has(key)).toBe(true);
 		expect(
-			sqlite
-				.prepare(
-					"SELECT archive_body_sha256, archive_body_bytes FROM tenant_behavioral_eval_runs",
+			(
+				await engine.query(
+					"SELECT archive_body_sha256, archive_body_bytes::int FROM tenant_behavioral_eval_runs",
 				)
-				.get(),
-		).toMatchObject({
-			archive_body_sha256: receipt1.sha256,
-			archive_body_bytes: receipt1.bytes,
-		});
+			).rows,
+		).toEqual([
+			{
+				archive_body_sha256: receipt1.sha256,
+				archive_body_bytes: receipt1.bytes,
+			},
+		]);
 
 		// Replay is idempotent.
 		await expect(
@@ -135,7 +131,7 @@ describe("tenant behavioral eval run archive", () => {
 		).resolves.toEqual(receipt1);
 
 		// Inline bodies are ignored once archived; linkage stays from the database.
-		sqlite.exec(
+		await engine.exec(
 			"UPDATE tenant_behavioral_eval_runs SET manifest = NULL; UPDATE tenant_behavioral_eval_case_runs SET execution_receipt = NULL; UPDATE tenant_behavioral_eval_case_attempts SET execution_receipt = NULL; UPDATE tenant_behavioral_eval_assertion_results SET detail = ''",
 		);
 		const detail = (await getTenantBehavioralEvalRunDetail(

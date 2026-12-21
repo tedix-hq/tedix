@@ -1,10 +1,9 @@
-import { DatabaseSync } from "node:sqlite";
-import { createDbClient } from "@tedix/db/client";
-import { organizations } from "@tedix/db/schema/organizations";
-import { tedis } from "@tedix/db/schema/tedis";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { withCoreStore } from "@tedix/db/core-store/scope";
 import { expect, it, vi } from "vite-plus/test";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../test/core-postgres";
 import {
 	dispatchTediMemoryReflection,
 	reflectOnQuietConversations,
@@ -28,37 +27,42 @@ const tediIds = (prefix: string, count: number) =>
 		(_, index) => `${prefix}-${String(index).padStart(3, "0")}`,
 	);
 
+type Core = Awaited<ReturnType<typeof migratedCoreFixture>>;
+
 /** Busier tedis with reflection off, plus quieter enabled ones; returns the enabled ids. */
-function seedTedis(sqlite: DatabaseSync, enabled: number, off: number) {
-	sqlite.exec(schemaDdl({ foreignKeys: false }, tedis));
-	const insert = sqlite.prepare(
-		"INSERT INTO tedis(id, organization_id, name, slug, status, last_activity_at, runtime_overrides) VALUES (?, 'org', ?, ?, 'active', ?, ?)",
-	);
+async function seedTedis(enabled: number, off: number) {
+	const core = await migratedCoreFixture();
+	await seedCoreOrganizations(core.db, "org");
+	const insert = (
+		id: string,
+		lastActivityAt: string,
+		overrides: string | null,
+	) =>
+		core.engine.query(
+			"INSERT INTO tedis(id, organization_id, name, slug, status, last_activity_at, runtime_overrides) VALUES ($1, 'org', $1, $1, 'active', $2, $3)",
+			[id, lastActivityAt, overrides],
+		);
 	for (const [index, id] of tediIds("off", off).entries())
-		insert.run(
-			id,
-			id,
+		await insert(
 			id,
 			new Date(NOW - index).toISOString(),
 			'{"memoryReflection":false}',
 		);
 	const on = tediIds("on", enabled);
 	for (const [index, id] of on.entries())
-		insert.run(
-			id,
-			id,
+		await insert(
 			id,
 			new Date(NOW - 40 * 60_000).toISOString(),
 			index % 2 ? '{"memoryReflection":true}' : null,
 		);
-	return on;
+	return { core, on };
 }
 
-async function reflectOnTick(sqlite: DatabaseSync, tick: number) {
+async function reflectOnTick(core: Core, tick: number) {
 	listEvents.mockReset();
 	listEvents.mockResolvedValue([]);
 	const counts = await reflectOnQuietConversations({
-		db: createDbClient(createD1Facade(sqlite)),
+		db: core.db,
 		env: {} as never,
 		send: vi.fn(),
 		now: NOW + tick * TICK_MS,
@@ -70,19 +74,17 @@ async function reflectOnTick(sqlite: DatabaseSync, tick: number) {
 }
 
 it("reflects on every enabled tedi in one tick when busier tedis have reflection off", async () => {
-	using sqlite = new DatabaseSync(":memory:");
-	const on = seedTedis(sqlite, 40, 10);
-	const { counts, ids } = await reflectOnTick(sqlite, 0);
+	const { core, on } = await seedTedis(40, 10);
+	const { counts, ids } = await reflectOnTick(core, 0);
 	expect(counts).toEqual({ tedis: 40, turns: 0, deduplicated: 0, failed: 0 });
 	expect(ids.toSorted()).toEqual(on);
 });
 
 it("rotates through more enabled tedis than one tick holds", async () => {
-	using sqlite = new DatabaseSync(":memory:");
-	const on = seedTedis(sqlite, 100, 10);
+	const { core, on } = await seedTedis(100, 10);
 	const seen = new Set<string>();
 	for (const tick of [0, 1, 2]) {
-		const { ids } = await reflectOnTick(sqlite, tick);
+		const { ids } = await reflectOnTick(core, tick);
 		expect(new Set(ids).size).toBe(40);
 		for (const id of ids) seen.add(id);
 	}
@@ -90,14 +92,15 @@ it("rotates through more enabled tedis than one tick holds", async () => {
 });
 
 it("continues nightly reflection across pages after a create failure and counts existing instances on retry", async () => {
-	using sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(schemaDdl(organizations));
-	const insert = sqlite.prepare(
-		"INSERT INTO organizations(id, name, slug, metadata) VALUES (?, ?, ?, ?)",
-	);
+	const core = await migratedCoreFixture();
+	const insert = (id: string, name: string, slug: string, metadata: string) =>
+		core.engine.query(
+			"INSERT INTO organizations(id, name, slug, metadata) VALUES ($1, $2, $3, $4)",
+			[id, name, slug, metadata],
+		);
 	const activeIds = Array.from({ length: 51 }, (_, index) => `org-${index}`);
-	for (const id of activeIds) insert.run(id, id, id, "{}");
-	insert.run(
+	for (const id of activeIds) await insert(id, id, id, "{}");
+	await insert(
 		"org-retired",
 		"Retired",
 		"retired",
@@ -118,12 +121,17 @@ it("continues nightly reflection across pages after a create failure and counts 
 		})
 		.mockRejectedValueOnce(new Error("Workflow service unavailable"));
 	const env = {
-		DB: createD1Facade(sqlite),
+		CORE_STORE: "postgres",
+		CORE_DATABASE_URL: core.url,
 		TEDIX_FLEET_AUTHORITY_MODE: "co-located",
 		MEMORY_REFLECTION_WORKFLOW: { create },
 	} as unknown as CloudflareEnv;
 	const scheduledTime = Date.parse("2026-10-26T04:10:00Z");
-	const counts = await dispatchTediMemoryReflection(env, scheduledTime, runId);
+	const dispatch = () =>
+		withCoreStore(env, () =>
+			dispatchTediMemoryReflection(env, scheduledTime, runId),
+		);
+	const counts = await dispatch();
 
 	expect(counts).toEqual({
 		recallRowsPruned: activeIds.length,
@@ -141,11 +149,7 @@ it("continues nightly reflection across pages after a create failure and counts 
 	);
 	expect(create).toHaveBeenCalledTimes(activeIds.length);
 
-	const retryCounts = await dispatchTediMemoryReflection(
-		env,
-		scheduledTime,
-		runId,
-	);
+	const retryCounts = await dispatch();
 	expect(retryCounts).toEqual({
 		recallRowsPruned: activeIds.length,
 		organizationsDispatched: activeIds.length,

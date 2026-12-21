@@ -1,21 +1,12 @@
-import { DatabaseSync } from "node:sqlite";
-import {
-	afterEach,
-	beforeEach,
-	describe,
-	expect,
-	it,
-	vi,
-} from "vite-plus/test";
-import { createDbClient } from "@tedix/db/client";
-import { createDbQueryClient } from "@tedix/db/query-client";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import type { DbClient } from "@tedix/db/client";
+import { withCoreStore } from "@tedix/db/core-store/scope";
 import { auditEvents } from "@tedix/db/schema/audit-events";
-import { osCollaborationProposals } from "@tedix/db/schema/os-collaboration-proposals";
-import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
-import { osShareLinks } from "@tedix/db/schema/os-shares";
 import { workspaceOutputIndex } from "@tedix/db/schema/workspace-feed";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../test/core-postgres";
 import type { BaseContext } from "../rpc/orpc";
 
 const object = vi.hoisted(() => ({ get: vi.fn(), remove: vi.fn() }));
@@ -31,9 +22,16 @@ vi.mock("./os-workspace-visibility", () => ({
 }));
 import { purgeArchivedOsItems } from "./os-archived-purge";
 
-let sqlite: DatabaseSync;
 let context: BaseContext;
-let db: ReturnType<typeof createDbQueryClient>;
+let db: DbClient;
+const purge = (dryRun: boolean) =>
+	withCoreStore(context.env, () =>
+		purgeArchivedOsItems(
+			context,
+			{ kinds: ["outputs"], dryRun },
+			{ workspacePreferenceNamespace: "test", now: () => 0 },
+		),
+	);
 
 function indexed(outputId: string) {
 	return {
@@ -57,29 +55,18 @@ function indexed(outputId: string) {
 	};
 }
 
-beforeEach(() => {
+beforeEach(async () => {
 	vi.resetAllMocks();
-	sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		schemaDdl(
-			auditEvents,
-			workspaceOutputIndex,
-			osWorkspaces,
-			osCollaborationProposals,
-			osShareLinks,
-		),
-	);
-	const binding = createD1Facade(sqlite);
-	db = createDbQueryClient(binding);
+	const fixture = await migratedCoreFixture();
+	db = fixture.db;
+	await seedCoreOrganizations(db, "org-1");
 	context = {
 		organizationId: "org-1",
-		db: createDbClient(binding),
-		env: { DB: binding },
+		db,
+		env: { CORE_STORE: "postgres", CORE_DATABASE_URL: fixture.url },
 		headers: new Headers(),
 	} as BaseContext;
 });
-afterEach(() => sqlite.close());
 
 describe("indexed output purge", () => {
 	it("confirms every indexed candidate through object storage and skips missing or active outputs", async () => {
@@ -95,11 +82,7 @@ describe("indexed output purge", () => {
 						status: outputId === "active" ? "active" : "archived",
 					},
 		);
-		const result = await purgeArchivedOsItems(
-			context,
-			{ kinds: ["outputs"], dryRun: true },
-			{ workspacePreferenceNamespace: "test", now: () => 0 },
-		);
+		const result = await purge(true);
 		expect(result.outputs).toMatchObject({
 			examined: 3,
 			eligible: 1,
@@ -129,13 +112,7 @@ describe("indexed output purge", () => {
 		});
 		object.remove.mockResolvedValue(true);
 
-		await expect(
-			purgeArchivedOsItems(
-				context,
-				{ kinds: ["outputs"], dryRun: false },
-				{ workspacePreferenceNamespace: "test", now: () => 0 },
-			),
-		).rejects.toBe(failure);
+		await expect(purge(false)).rejects.toBe(failure);
 
 		const receipts = await db
 			.select({

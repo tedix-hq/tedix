@@ -1,44 +1,35 @@
-import { DatabaseSync } from "node:sqlite";
-import { createDbClient } from "@tedix/db/client";
-import { memoryFactCitations } from "@tedix/db/schema/memory-fact-citations";
-import { memoryDomains, memoryFacts } from "@tedix/db/schema/memory-facts";
-import { tediExpertise } from "@tedix/db/schema/tedi-expertise";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { tedis } from "@tedix/db/schema/tedis";
-import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
-import {
-	osWorkspaceAccessEdges,
-	osWorkspaceShareLinks,
-} from "@tedix/db/schema/os-collaborators";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { withCoreStore } from "@tedix/db/core-store/scope";
 import { expect, it, onTestFinished, vi } from "vite-plus/test";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../test/core-postgres";
 import { installOrganizationLogFixture } from "../../test/organization-log-fixture";
 import type { BaseContext } from "../rpc/orpc";
 import { recordChatPlacementLesson } from "./chat-placement-memory";
 import { readWorkspacePersonMemory } from "./workspace-person-memory";
 
-function memoryDb() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(
-		schemaDdl(
-			{ foreignKeys: false },
-			memoryDomains,
-			memoryFacts,
-			memoryFactCitations,
-			organizationMembers,
-			tedis,
-			osWorkspaces,
-			osWorkspaceAccessEdges,
-			osWorkspaceShareLinks,
-		),
-	);
-	return sqlite;
+async function memoryDb(organizationId: string) {
+	const fixture = await migratedCoreFixture();
+	await seedCoreOrganizations(fixture.db, organizationId);
+	const env = {
+		CORE_STORE: "postgres",
+		CORE_DATABASE_URL: fixture.url,
+	} as CloudflareEnv;
+	const read = (input: {
+		userId: string;
+		workspaceId: string;
+		query?: string;
+	}) =>
+		withCoreStore(env, () =>
+			readWorkspacePersonMemory(env, { organizationId, ...input }),
+		);
+	return { ...fixture, env, read };
 }
 
 it("reads a person's own memory only in a workspace nobody else can open", async () => {
-	const sqlite = memoryDb();
-	sqlite.exec(`
+	const { engine, read: readAs } = await memoryDb("org-1");
+	await engine.exec(`
 		INSERT INTO organization_members (id, organization_id, descope_user_id, user_id, email, role, status)
 		VALUES ('m-robin', 'org-1', 'robin', 'canonical-robin', 'robin@example.test', 'member', 'active');
 		INSERT INTO tedis (id, organization_id, name, slug, status, scope, owner_user_id)
@@ -55,13 +46,8 @@ it("reads a person's own memory only in a workspace nobody else can open", async
 		INSERT INTO os_workspace_access_edges (id, organization_id, workspace_id, target_user_id, kind, edge_key, sharer_user_id, role, created_at)
 		VALUES ('e1', 'org-1', 'ws-added', 'sam', 'user', 'direct', 'robin', 'use', '2026-11-01');
 	`);
-	const env = { DB: createD1Facade(sqlite) } as CloudflareEnv;
 	const read = (workspaceId: string) =>
-		readWorkspacePersonMemory(env, {
-			organizationId: "org-1",
-			workspaceId,
-			userId: "robin",
-		});
+		readAs({ workspaceId, userId: "robin" });
 
 	expect(await read("ws-own")).toEqual({
 		status: "memory",
@@ -75,26 +61,17 @@ it("reads a person's own memory only in a workspace nobody else can open", async
 	// Shared with the organization, someone else's, or with another person added.
 	for (const workspaceId of ["ws-shared", "ws-sam", "ws-added"])
 		expect(await read(workspaceId)).toMatchObject({ status: "refused" });
-	sqlite.close();
 });
 
 it("warns once with sanitized exception metadata when the memory read fails", async () => {
-	const sqlite = memoryDb();
-	onTestFinished(() => sqlite.close());
-	const db = createD1Facade(sqlite);
-	vi.spyOn(db, "prepare").mockImplementation(() => {
-		throw new TypeError("private query details");
-	});
+	const { engine, read } = await memoryDb("org-1");
+	await engine.exec(
+		"ALTER TABLE os_workspaces RENAME TO os_workspaces_unavailable",
+	);
 	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 	onTestFinished(() => warn.mockRestore());
 
-	expect(
-		await readWorkspacePersonMemory({ DB: db } as CloudflareEnv, {
-			organizationId: "org-1",
-			workspaceId: "ws-own",
-			userId: "robin",
-		}),
-	).toEqual({
+	expect(await read({ workspaceId: "ws-own", userId: "robin" })).toEqual({
 		status: "refused",
 		message: "Personal memory could not be read. Try again.",
 	});
@@ -102,19 +79,21 @@ it("warns once with sanitized exception metadata when the memory read fails", as
 		[
 			{
 				component: "workspace_person_memory",
-				exception: { type: "DrizzleQueryError", cause: { type: "TypeError" } },
+				// The Postgres driver's error class is not a listed safe type.
+				exception: {
+					type: "DrizzleQueryError",
+					cause: { type: "UnknownThrown" },
+				},
 			},
 		],
 	]);
 });
 
 it("recalls identical placement corrections separately for each person", async () => {
-	const sqlite = memoryDb();
-	onTestFinished(() => sqlite.close());
-	installOrganizationLogFixture();
-	sqlite.exec(schemaDdl({ foreignKeys: false }, tediExpertise));
 	const organizationId = "00000000-0000-4000-8000-000000000503";
-	sqlite.exec(`
+	const { db, engine, env, read: readAs } = await memoryDb(organizationId);
+	installOrganizationLogFixture();
+	await engine.exec(`
 		INSERT INTO organization_members (id, organization_id, descope_user_id, user_id, email, role, status)
 		VALUES ('m-robin', '${organizationId}', 'robin', 'robin', 'robin@example.test', 'member', 'active'),
 			('m-sam', '${organizationId}', 'sam', 'sam', 'sam@example.test', 'member', 'active');
@@ -125,24 +104,20 @@ it("recalls identical placement corrections separately for each person", async (
 		VALUES ('ws-robin', '${organizationId}', 'Robin', 'private', 'robin', 'user', 'robin', '2026-11-01', '2026-11-01'),
 			('ws-sam', '${organizationId}', 'Sam', 'private', 'sam', 'user', 'sam', '2026-11-01', '2026-11-01');
 	`);
-	const env = { DB: createD1Facade(sqlite) } as CloudflareEnv;
-	const context = {
-		db: createDbClient(env.DB),
-		headers: new Headers(),
-		env,
-	} as BaseContext;
+	const context = { db, headers: new Headers(), env } as BaseContext;
 	const decline = (userId: string) =>
-		recordChatPlacementLesson(context, {
-			organizationId,
-			userId,
-			outcome: "declined",
-			fromName: "Intake",
-			toName: "Engineering",
-			reason: "This looks like a runner rollout.",
-		});
+		withCoreStore(env, () =>
+			recordChatPlacementLesson(context, {
+				organizationId,
+				userId,
+				outcome: "declined",
+				fromName: "Intake",
+				toName: "Engineering",
+				reason: "This looks like a runner rollout.",
+			}),
+		);
 	const read = (userId: string) =>
-		readWorkspacePersonMemory(env, {
-			organizationId,
+		readAs({
 			userId,
 			workspaceId: `ws-${userId}`,
 			query: "workspace placement",

@@ -1,10 +1,13 @@
-import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
-import { loadD1ClientFactory } from "@tedix/db/d1-client-factory";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { withCoreStore } from "@tedix/db/core-store/scope";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../test/core-postgres";
 import {
 	convertDocumentToMarkdown,
 	DocumentConversionRefusal,
+	type DocumentConversionSurface,
 } from "./document-conversion";
 
 const mocks = vi.hoisted(() => ({ policy: vi.fn() }));
@@ -46,17 +49,12 @@ const ownWorkersAi = (extra: Record<string, unknown> = {}) => ({
 	},
 });
 
-beforeAll(async () => {
-	await loadD1ClientFactory();
-});
 afterEach(() => vi.resetAllMocks());
 
-function setup(policy: Record<string, unknown>) {
+async function setup(policy: Record<string, unknown>) {
 	mocks.policy.mockResolvedValue(policy);
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite.exec(
-		`INSERT INTO organizations (id, name, slug) VALUES ('${ORG}', 'Fictional team', 'fictional-team')`,
-	);
+	const { db, engine, url } = await migratedCoreFixture();
+	await seedCoreOrganizations(db, ORG);
 	const ai = {
 		toMarkdown: vi.fn(async () => ({
 			format: "markdown",
@@ -65,22 +63,38 @@ function setup(policy: Record<string, unknown>) {
 		})),
 	};
 	const env = {
-		DB: createD1Facade(sqlite) as unknown as D1Database,
+		CORE_STORE: "postgres" as const,
+		CORE_DATABASE_URL: url,
 		SECRETS_MASTER_KEY: "fictional-master-key",
 		AI: ai as unknown as Pick<Ai, "toMarkdown">,
 	};
-	const receipts = () =>
-		sqlite
-			.prepare(
-				"SELECT gateway_id, source, provider, provider_resource, model, total_tokens, estimated_cost_usd, success FROM tedi_call_costs WHERE org_id = ?",
+	const convert = (
+		surface: DocumentConversionSurface,
+		options: Parameters<typeof convertDocumentToMarkdown>[3],
+	) =>
+		withCoreStore(env, () =>
+			convertDocumentToMarkdown(
+				env,
+				{ organizationId: ORG, surface },
+				file,
+				options,
+			),
+		);
+	const receipts = async () =>
+		(
+			await engine.query(
+				"SELECT gateway_id, source, provider, provider_resource, model, total_tokens::int, estimated_cost_usd, success FROM tedi_call_costs WHERE org_id = $1",
+				[ORG],
 			)
-			.all(ORG);
-	return { sqlite, env, ai, receipts };
+		).rows;
+	return { engine, convert, ai, receipts };
 }
 
 describe("document conversion admission", () => {
 	it("runs on the organization's own Workers AI key and writes a receipt that counts toward the key", async () => {
-		const { env, ai, receipts } = setup({ providers: ownWorkersAi() });
+		const { convert, ai, receipts } = await setup({
+			providers: ownWorkersAi(),
+		});
 		const fetchImpl = vi.fn(async (url: string | URL | Request) => {
 			expect(String(url)).toBe(
 				"https://api.cloudflare.com/client/v4/accounts/fictional-account/ai/tomarkdown",
@@ -97,12 +111,10 @@ describe("document conversion admission", () => {
 			});
 		}) as unknown as typeof fetch;
 
-		const converted = await convertDocumentToMarkdown(
-			env,
-			{ organizationId: ORG, surface: "workspace-file" },
-			file,
-			{ fetchImpl, nowMs: () => NOW },
-		);
+		const converted = await convert("workspace-file", {
+			fetchImpl,
+			nowMs: () => NOW,
+		});
 
 		expect(converted).toMatchObject({
 			data: "# brief\n### Page 1\nOwn key text",
@@ -115,7 +127,7 @@ describe("document conversion admission", () => {
 		).toMatchObject({
 			headers: { Authorization: "Bearer fictional-workers-key" },
 		});
-		expect(receipts()).toEqual([
+		expect(await receipts()).toEqual([
 			{
 				gateway_id: "provider-document",
 				source: "key/workers-ai:document:workspace-file",
@@ -124,13 +136,13 @@ describe("document conversion admission", () => {
 				model: "tomarkdown",
 				total_tokens: 12,
 				estimated_cost_usd: 0,
-				success: 1,
+				success: true,
 			},
 		]);
 	});
 
 	it("logs only safe metadata when a provider fails, then falls back", async () => {
-		const { env } = setup({
+		const { convert } = await setup({
 			providers: ownWorkersAi(),
 			providerFallback: "tedix_included",
 		});
@@ -142,12 +154,7 @@ describe("document conversion admission", () => {
 		using warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
 		await expect(
-			convertDocumentToMarkdown(
-				env,
-				{ organizationId: ORG, surface: "workspace-file" },
-				file,
-				{ fetchImpl, nowMs: () => NOW },
-			),
+			convert("workspace-file", { fetchImpl, nowMs: () => NOW }),
 		).resolves.toMatchObject({ providerId: "tedix/workers-ai" });
 		expect(warn).toHaveBeenCalledWith(
 			"Document conversion provider call failed",
@@ -159,7 +166,7 @@ describe("document conversion admission", () => {
 	});
 
 	it("aborts the REST fetch without sending the PDF to a fallback provider", async () => {
-		const { env, ai, receipts } = setup({
+		const { convert, ai, receipts } = await setup({
 			providers: ownWorkersAi(),
 			providerFallback: "tedix_included",
 		});
@@ -175,63 +182,54 @@ describe("document conversion admission", () => {
 				);
 			});
 		});
-		const conversion = convertDocumentToMarkdown(
-			env,
-			{ organizationId: ORG, surface: "workspace-file" },
-			file,
-			{ fetchImpl, signal: controller.signal, nowMs: () => NOW },
-		);
+		const conversion = convert("workspace-file", {
+			fetchImpl,
+			signal: controller.signal,
+			nowMs: () => NOW,
+		});
 
 		expect(await started.promise).toBe(controller.signal);
 		controller.abort(new DOMException("Timed out", "TimeoutError"));
 		await expect(conversion).rejects.toBe(controller.signal.reason);
 		expect(ai.toMarkdown).not.toHaveBeenCalled();
-		expect(receipts()).toEqual([]);
+		expect(await receipts()).toEqual([]);
 	});
 
 	it("refuses without sending the document when the own key is at its limit and Tedix credits are off", async () => {
-		const { sqlite, env, ai, receipts } = setup({
+		const { engine, convert, ai, receipts } = await setup({
 			providers: ownWorkersAi({ monthlySpendLimitUsd: 1 }),
 			tedixCredits: "off",
 		});
-		sqlite
-			.prepare(
-				`INSERT INTO tedi_call_costs (id, org_id, gateway_log_id, gateway_id, snapshot_at, model, provider, session_type, source, estimated_cost_usd, session_count)
-				VALUES ('spent', ?, 'provider-test:spent', 'provider-test', ?, '@cf/meta/llama', 'workers-ai', 'kernel', 'key/workers-ai:test', 1.5, 1)`,
-			)
-			.run(ORG, new Date(NOW - 60_000).toISOString());
+		await engine.query(
+			`INSERT INTO tedi_call_costs (id, org_id, gateway_log_id, gateway_id, snapshot_at, model, provider, session_type, source, estimated_cost_usd, session_count)
+				VALUES ('spent', $1, 'provider-test:spent', 'provider-test', $2, '@cf/meta/llama', 'workers-ai', 'kernel', 'key/workers-ai:test', 1.5, 1)`,
+			[ORG, new Date(NOW - 60_000).toISOString()],
+		);
 		const fetchImpl = vi.fn() as unknown as typeof fetch;
 
-		const refused = await convertDocumentToMarkdown(
-			env,
-			{ organizationId: ORG, surface: "drive-pdf" },
-			file,
-			{ fetchImpl, nowMs: () => NOW },
-		).catch((error: unknown) => error);
+		const refused = await convert("drive-pdf", {
+			fetchImpl,
+			nowMs: () => NOW,
+		}).catch((error: unknown) => error);
 
 		expect(refused).toBeInstanceOf(DocumentConversionRefusal);
 		expect(refused).toMatchObject({ code: "provider_spend_limit_reached" });
 		expect(fetchImpl).not.toHaveBeenCalled();
 		expect(ai.toMarkdown).not.toHaveBeenCalled();
-		expect(receipts()).toHaveLength(1);
+		expect(await receipts()).toHaveLength(1);
 	});
 
 	it("runs on Tedix's binding without an own key and attributes the receipt to the organization", async () => {
-		const { env, ai, receipts } = setup({});
+		const { convert, ai, receipts } = await setup({});
 
-		const converted = await convertDocumentToMarkdown(
-			env,
-			{ organizationId: ORG, surface: "content-ingest" },
-			file,
-			{ nowMs: () => NOW },
-		);
+		const converted = await convert("content-ingest", { nowMs: () => NOW });
 
 		expect(converted).toMatchObject({
 			providerId: "tedix/workers-ai",
 			payer: "tedix",
 		});
 		expect(ai.toMarkdown).toHaveBeenCalledOnce();
-		expect(receipts()).toEqual([
+		expect(await receipts()).toEqual([
 			expect.objectContaining({
 				gateway_id: "tedix-document",
 				source: "tedix/workers-ai:document:content-ingest",

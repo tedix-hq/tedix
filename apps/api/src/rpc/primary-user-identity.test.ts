@@ -1,4 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
+import { withCoreStore } from "@tedix/db/core-store/scope";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
@@ -10,6 +11,7 @@ import { tedis } from "@tedix/db/schema/tedis";
 import { users } from "@tedix/db/schema/users";
 import { withTransientD1ReadRetry } from "@tedix/db/utils/d1-retry";
 import { afterEach, expect, it, vi } from "vite-plus/test";
+import { migratedCoreFixture } from "../../test/core-postgres";
 import { createContext } from "./context";
 import {
 	hedgeIdentityRead,
@@ -26,6 +28,91 @@ afterEach(() => {
 	for (const db of databases.splice(0)) db.close();
 });
 
+const seededRows = [
+	"INSERT INTO organizations (id, name, slug, descope_tenant_id) VALUES ('org-one', 'One', 'one', 'tenant-one')",
+	"INSERT INTO organization_members (id, organization_id, descope_user_id, email, role) VALUES ('member-one', 'org-one', 'subject-one', 'one@example.test', 'owner')",
+	"INSERT INTO projects (id, org_id, name, key, metadata, created_at) VALUES ('review-one', 'org-one', 'Reviews', 'REV', '{}', '2026-11-20T00:00:00Z')",
+];
+const input = {
+	organizationIdentity: {
+		provider: "descope",
+		issuer: "issuer",
+		subject: "tenant-one",
+	},
+	userIdentity: {
+		provider: "descope",
+		issuer: "issuer",
+		subject: "subject-one",
+	},
+	reviewProjectId: "review-one",
+};
+/** A read-only production request that carries a caller bookmark. */
+async function resolveIdentity(env: CloudflareEnv) {
+	const context = createContext(
+		new Request("https://api.example.test/rpc/test", {
+			headers: { "x-d1-bookmark": "untrusted-bookmark" },
+		}),
+		env,
+	);
+	context.dbReadOnly = true;
+	const value = await resolvePrimaryUserIdentity(context, input);
+	return { value, metrics: context.dbMetrics };
+}
+type Resolved = Awaited<ReturnType<typeof resolveIdentity>>;
+
+/** Every read must see the store's current membership and review policy. */
+async function expectCurrentIdentity(
+	exec: (sql: string) => unknown,
+	resolve: () => Promise<Resolved>,
+	afterRead: (reads: number, read: Resolved) => void = () => {},
+) {
+	const first = await resolve();
+	expect(first.value?.memberRole).toBe("owner");
+	expect(first.value?.reviewProject?.project?.metadata).toEqual({});
+	afterRead(1, first);
+	await exec(
+		"UPDATE organization_members SET role = 'viewer' WHERE id = 'member-one'",
+	);
+	await exec(
+		`UPDATE projects SET metadata = '{"agentReviewTriage":{"tediId":"triage-one"}}' WHERE id = 'review-one'`,
+	);
+	const second = await resolve();
+	expect(second.value?.memberRole).toBe("viewer");
+	expect(second.value?.reviewProject?.project?.metadata).toEqual({
+		agentReviewTriage: { tediId: "triage-one" },
+	});
+	afterRead(2, second);
+	await exec(
+		"UPDATE organization_members SET status = 'deactivated' WHERE id = 'member-one'",
+	);
+	expect((await resolve()).value).toMatchObject({
+		memberIsActive: false,
+		memberRole: null,
+	});
+	await exec("DELETE FROM projects WHERE id = 'review-one'");
+	expect((await resolve()).value?.reviewProject).toEqual({
+		id: "review-one",
+		project: undefined,
+	});
+}
+
+it("reads current membership and review policy from the Postgres core on every request", async () => {
+	const core = await migratedCoreFixture();
+	for (const row of seededRows) await core.engine.exec(row);
+	const env = {
+		CORE_STORE: "postgres",
+		CORE_DATABASE_URL: core.url,
+		ENVIRONMENT: "production",
+	} as CloudflareEnv;
+	await expectCurrentIdentity(
+		(sql) => core.engine.exec(sql),
+		() => withCoreStore(env, () => resolveIdentity(env)),
+		// Postgres has no replica session to pin, so no D1 session is opened.
+		(_reads, read) => expect(read.metrics).toBeUndefined(),
+	);
+});
+
+// D1 only: the primary session, its single batch and the ignored bookmark are D1 read routing.
 it("reads current membership and review policy in one primary batch despite replica routing and caller bookmarks", async () => {
 	const sqlite = new DatabaseSync(":memory:");
 	databases.push(sqlite);
@@ -40,15 +127,7 @@ it("reads current membership and review policy in one primary batch despite repl
 			users,
 		),
 	);
-	sqlite.exec(
-		"INSERT INTO organizations (id, name, slug, descope_tenant_id) VALUES ('org-one', 'One', 'one', 'tenant-one')",
-	);
-	sqlite.exec(
-		"INSERT INTO organization_members (id, organization_id, descope_user_id, email, role) VALUES ('member-one', 'org-one', 'subject-one', 'one@example.test', 'owner')",
-	);
-	sqlite.exec(
-		"INSERT INTO projects (id, org_id, name, key, metadata, created_at) VALUES ('review-one', 'org-one', 'Reviews', 'REV', '{}', '2026-11-20T00:00:00Z')",
-	);
+	for (const row of seededRows) sqlite.exec(row);
 	const d1 = createD1Facade({
 		prepare: (sql) => sqlite.prepare(sql),
 		exec: (sql) => sqlite.exec(sql),
@@ -67,60 +146,17 @@ it("reads current membership and review policy in one primary batch despite repl
 			return primary;
 		});
 	const env = { DB: d1, ENVIRONMENT: "production" } as CloudflareEnv;
-	const input = {
-		organizationIdentity: {
-			provider: "descope",
-			issuer: "issuer",
-			subject: "tenant-one",
+	await expectCurrentIdentity(
+		(sql) => sqlite.exec(sql),
+		() => resolveIdentity(env),
+		(reads, read) => {
+			if (reads === 1) {
+				expect(read.metrics?.queries).toBe(2);
+				expect(session).toHaveBeenNthCalledWith(1, "first-primary");
+			}
+			expect(batch).toHaveBeenCalledTimes(reads);
 		},
-		userIdentity: {
-			provider: "descope",
-			issuer: "issuer",
-			subject: "subject-one",
-		},
-		reviewProjectId: "review-one",
-	};
-	const resolve = async () => {
-		const context = createContext(
-			new Request("https://api.example.test/rpc/test", {
-				headers: { "x-d1-bookmark": "untrusted-bookmark" },
-			}),
-			env,
-		);
-		context.dbReadOnly = true;
-		const value = await resolvePrimaryUserIdentity(context, input);
-		return { value, metrics: context.dbMetrics };
-	};
-	const first = await resolve();
-	expect(first.value?.memberRole).toBe("owner");
-	expect(first.value?.reviewProject?.project?.metadata).toEqual({});
-	expect(first.metrics?.queries).toBe(2);
-	expect(session).toHaveBeenNthCalledWith(1, "first-primary");
-	expect(batch).toHaveBeenCalledTimes(1);
-	sqlite.exec(
-		"UPDATE organization_members SET role = 'viewer' WHERE id = 'member-one'",
 	);
-	sqlite.exec(
-		`UPDATE projects SET metadata = '{"agentReviewTriage":{"tediId":"triage-one"}}' WHERE id = 'review-one'`,
-	);
-	const second = await resolve();
-	expect(second.value?.memberRole).toBe("viewer");
-	expect(second.value?.reviewProject?.project?.metadata).toEqual({
-		agentReviewTriage: { tediId: "triage-one" },
-	});
-	expect(batch).toHaveBeenCalledTimes(2);
-	sqlite.exec(
-		"UPDATE organization_members SET status = 'deactivated' WHERE id = 'member-one'",
-	);
-	expect((await resolve()).value).toMatchObject({
-		memberIsActive: false,
-		memberRole: null,
-	});
-	sqlite.exec("DELETE FROM projects WHERE id = 'review-one'");
-	expect((await resolve()).value?.reviewProject).toEqual({
-		id: "review-one",
-		project: undefined,
-	});
 });
 
 it("answers from a replica while the primary stalls, but never trusts a replica's missing identity", async () => {

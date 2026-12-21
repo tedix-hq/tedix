@@ -1,7 +1,8 @@
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { DatabaseSync } from "node:sqlite";
 import { encodeAiGatewayAttribution } from "@tedix/api-contract/schemas/ai-gateway-attribution";
-import { createDbClient } from "@tedix/db/client";
+import { createDbClient, type DbClient } from "@tedix/db/client";
+import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
 import type { findProviderModelRates } from "@tedix/db/queries/billing/provider-model-rates";
 import { getGatewayLogIngestionCursor } from "@tedix/db/queries/gateway-log-ingestion";
 import {
@@ -22,6 +23,11 @@ import {
 	it,
 	vi,
 } from "vite-plus/test";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+	seedCoreTedi,
+} from "../../test/core-postgres";
 import type { AiGatewayLogRow } from "./gateway-log-client";
 import { demoteUnknownAttribution } from "./gateway-cost-attribution";
 import { ingestGatewayLogCosts } from "./gateway-cost-ingestion";
@@ -373,17 +379,19 @@ describe("ingestGatewayLogCosts", () => {
 	const start = "2026-07-01T00:00:00.000Z";
 	const first = row({ id: "log-1", created_at: "2026-07-29T00:00:01.000Z" });
 	const second = row({ id: "log-2", created_at: "2026-07-29T00:00:02.000Z" });
-	let sqlite: DatabaseSync;
-	let d1: D1Database;
-	let db: ReturnType<typeof createDbClient>;
+	let engine: Awaited<ReturnType<typeof migratedCoreFixture>>["engine"];
+	let db: DbClient;
+	let coreEnv: typeof env & {
+		CORE_STORE: "postgres";
+		CORE_DATABASE_URL: string;
+	};
 
 	beforeEach(async () => {
-		sqlite = new DatabaseSync(":memory:");
-		sqlite.exec("PRAGMA foreign_keys = OFF;");
-		sqlite.exec(schemaDdl(tediCallCosts));
-		sqlite.exec(schemaDdl(gatewayLogIngestionCursors));
-		d1 = createD1Facade(sqlite);
-		db = createDbClient(d1);
+		const core = await migratedCoreFixture();
+		({ db, engine } = core);
+		coreEnv = { ...env, CORE_STORE: "postgres", CORE_DATABASE_URL: core.url };
+		await seedCoreOrganizations(db, execution.organizationId);
+		await seedCoreTedi(db, execution.organizationId, execution.tediId);
 		await db.insert(gatewayLogIngestionCursors).values({
 			gatewayId,
 			lastLogCreatedAt: start,
@@ -396,11 +404,13 @@ describe("ingestGatewayLogCosts", () => {
 		vi.restoreAllMocks();
 		lookupExecutions.mockReset();
 		lookupRates.mockReset();
-		sqlite.close();
 	});
 
+	// The cron passes its scope's client; pricing reads the same scope.
 	const ingest = (maxPagesPerGateway?: number) =>
-		ingestGatewayLogCosts(db, { ...env, DB: d1 }, { maxPagesPerGateway });
+		withCoreStore(coreEnv, () =>
+			ingestGatewayLogCosts(coreDb(coreEnv), coreEnv, { maxPagesPerGateway }),
+		);
 	const cursor = () => getGatewayLogIngestionCursor(db, gatewayId);
 	const ledger = () => db.select().from(tediCallCosts);
 
@@ -457,10 +467,12 @@ describe("ingestGatewayLogCosts", () => {
 	);
 
 	it("persists the good row and advances when a different row fails to write", async () => {
-		sqlite.exec(`
+		await engine.exec(`
+			CREATE FUNCTION reject_log() RETURNS trigger LANGUAGE plpgsql
+			AS $$ BEGIN RAISE EXCEPTION 'unwritable log'; END $$;
 			CREATE TRIGGER reject_log BEFORE INSERT ON tedi_call_costs
-			WHEN NEW.gateway_log_id = 'log-1'
-			BEGIN SELECT RAISE(ABORT, 'unwritable log'); END;
+			FOR EACH ROW WHEN (NEW.gateway_log_id = 'log-1')
+			EXECUTE FUNCTION reject_log();
 		`);
 		stubGatewayLogs([first, second]);
 
@@ -511,7 +523,12 @@ describe("ingestGatewayLogCosts", () => {
 		},
 	);
 
+	// The 100-parameter ceiling is D1's, so this case keeps the D1 facade.
 	it("looks up durable IDs above D1's per-query binding limit", async () => {
+		using sqlite = new DatabaseSync(":memory:");
+		sqlite.exec("PRAGMA foreign_keys = OFF;");
+		sqlite.exec(schemaDdl(tediCallCosts));
+		const db = createDbClient(createD1Facade(sqlite));
 		const ids = Array.from({ length: 105 }, (_, index) => `log-${index}`);
 		await insertCallCosts(
 			db,

@@ -1,20 +1,20 @@
-import { DatabaseSync } from "node:sqlite";
 import {
 	platformRunnerPolicy,
 	type RunnerProviders,
 } from "@tedix/api-contract/schemas/runner-policy";
 import type { DbClient } from "@tedix/db/client";
-import { createDbQueryClient } from "@tedix/db/query-client";
 import {
 	providerKeySpendAttribution,
 	sumProviderKeySpend,
 } from "@tedix/db/queries/billing/provider-key-spend";
 import { getProviderSpendWindowTotals } from "@tedix/db/queries/tedi-usage";
-import { providerExecutionAttempts } from "@tedix/db/schema/provider-executions";
 import { tediCallCosts } from "@tedix/db/schema/tedi-usage";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+	seedCoreTedi,
+} from "../../test/core-postgres";
 import {
 	admitSkillMediaProvider,
 	recordSkillMediaKeyUsage,
@@ -187,13 +187,9 @@ describe("admitSkillMediaProvider", () => {
 describe("recordSkillMediaKeyUsage", () => {
 	it("counts an own-key skill call against that key and never against the platform Vertex budget", async () => {
 		mocks.spend.mockReset();
-		const sqlite = new DatabaseSync(":memory:");
-		sqlite.exec("PRAGMA foreign_keys = OFF");
-		for (const table of [tediCallCosts, providerExecutionAttempts])
-			sqlite.exec(schemaDdl(table));
-		const db = createDbQueryClient(
-			createD1Facade(sqlite),
-		) as unknown as DbClient;
+		const { db } = await migratedCoreFixture();
+		await seedCoreOrganizations(db, "org-1");
+		await seedCoreTedi(db, "org-1", "tedi-1");
 		mocks.estimate.mockResolvedValue({
 			costUsd: 0.42,
 			rateVersionId: "models-dev:v1",

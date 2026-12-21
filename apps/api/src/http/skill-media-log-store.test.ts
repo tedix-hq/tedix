@@ -1,15 +1,14 @@
-import { osGadgetExecutions } from "@tedix/db/schema/os-gadget-executions";
 import { DatabaseSync } from "node:sqlite";
 import { createDbClient } from "@tedix/db/client";
+import { withCoreStore } from "@tedix/db/core-store/scope";
 import {
+	skillEntries,
 	skillRunArtifacts,
 	skillRuns,
-	skillWorkflowSources,
 } from "@tedix/db/schema/cognitive";
 import { organizations } from "@tedix/db/schema/organizations";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl, tableDdl } from "@tedix/db/test/schema-ddl";
+import { tableDdl } from "@tedix/db/test/schema-ddl";
 import { Hono } from "hono";
 import {
 	afterEach,
@@ -19,6 +18,7 @@ import {
 	it,
 	vi,
 } from "vite-plus/test";
+import { migratedCoreFixture, seedCoreTedi } from "../../test/core-postgres";
 import { signMediaUrl } from "../lib/skill-media-url";
 import { registerSkillMediaRoutes } from "./skill-media-routes";
 
@@ -53,7 +53,8 @@ const storageCases = [
 ];
 
 describe("skill media from LOGS_DB", () => {
-	let main: DatabaseSync;
+	let core: Awaited<ReturnType<typeof migratedCoreFixture>>;
+	// Moved artifacts stay in the D1 log partition beside the Postgres core.
 	let logs: DatabaseSync;
 	let env: CloudflareEnv;
 	let app: Hono<{ Bindings: CloudflareEnv }>;
@@ -64,19 +65,8 @@ describe("skill media from LOGS_DB", () => {
 		validateToken
 			.mockReset()
 			.mockResolvedValue({ sub: "user-1", dct: "tenant-1" });
-		main = new DatabaseSync(":memory:");
+		core = await migratedCoreFixture();
 		logs = new DatabaseSync(":memory:");
-		main.exec("PRAGMA foreign_keys = OFF");
-		main.exec(
-			schemaDdl(
-				organizations,
-				organizationMembers,
-				osGadgetExecutions,
-				skillRuns,
-				skillWorkflowSources,
-				skillRunArtifacts,
-			),
-		);
 		logs.exec(tableDdl(skillRunArtifacts, { foreignKeys: false }).join("\n"));
 		logsQueries = [];
 		getObject = vi.fn(
@@ -84,7 +74,8 @@ describe("skill media from LOGS_DB", () => {
 				new Response(key.endsWith("original-json") ? mediaJson : "Hello"),
 		);
 		env = {
-			DB: createD1Facade(main),
+			CORE_STORE: "postgres",
+			CORE_DATABASE_URL: core.url,
 			LOGS_DB: createD1Facade(logs, {
 				onPrepare: (query) => logsQueries.push(query),
 			}),
@@ -92,7 +83,7 @@ describe("skill media from LOGS_DB", () => {
 			SECRETS_MASTER_KEY: "test-media-signing-key",
 			SKILL_ARTIFACTS: { get: getObject },
 		} as unknown as CloudflareEnv;
-		const db = createDbClient(env.DB);
+		const { db } = core;
 		await db.insert(organizations).values([
 			{
 				id: "org-1",
@@ -107,6 +98,13 @@ describe("skill media from LOGS_DB", () => {
 				descopeTenantId: "tenant-2",
 			},
 		]);
+		await seedCoreTedi(db, "org-1", "tedi-1");
+		await db.insert(skillEntries).values({
+			id: "skill-1",
+			organizationId: "org-1",
+			title: "Media",
+			content: "# Media",
+		});
 		await db.insert(skillRuns).values({
 			id: "run-1",
 			organizationId: "org-1",
@@ -117,11 +115,11 @@ describe("skill media from LOGS_DB", () => {
 			status: "completed",
 		});
 		app = new Hono<{ Bindings: CloudflareEnv }>();
+		app.use("*", (c, next) => withCoreStore(c.env, next));
 		registerSkillMediaRoutes(app);
 	});
 
 	afterEach(() => {
-		main.close();
 		logs.close();
 	});
 
@@ -136,8 +134,12 @@ describe("skill media from LOGS_DB", () => {
 			sizeBytes: 5,
 		});
 		expect(
-			main.prepare("SELECT count(*) AS count FROM skill_run_artifacts").get(),
-		).toEqual({ count: 0 });
+			(
+				await core.engine.query(
+					"SELECT count(*)::int AS count FROM skill_run_artifacts",
+				)
+			).rows,
+		).toEqual([{ count: 0 }]);
 		logsQueries.length = 0;
 	}
 
@@ -256,7 +258,7 @@ describe("skill media from LOGS_DB", () => {
 	});
 
 	it("still serves main artifacts without a logs binding", async () => {
-		await createDbClient(env.DB).insert(skillRunArtifacts).values({
+		await core.db.insert(skillRunArtifacts).values({
 			id: "artifact-main",
 			runId: "run-1",
 			path: "outputs/image.json",

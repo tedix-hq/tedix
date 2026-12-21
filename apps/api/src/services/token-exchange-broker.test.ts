@@ -1,12 +1,7 @@
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
-import { tokenExchangeGrants } from "@tedix/db/schema/token-exchange";
-import { auditEvents } from "@tedix/db/schema/audit-events";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { exchangeToken } from "@tedix/auth/token-exchange";
-import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { migratedCoreFixture } from "../../test/core-postgres";
 import type { BaseContext } from "../rpc/context";
 import { bindExchangedToken } from "../rpc/forwarded-service-binding";
 import { hasRequiredScope } from "../rpc/orpc-authorization";
@@ -40,12 +35,8 @@ const env = {
 	SECRETS_MASTER_KEY: "fixture-master-key",
 } as unknown as CloudflareEnv;
 
-function setup() {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec(schemaDdl(tokenExchangeGrants));
-	sqlite.exec(schemaDdl(auditEvents));
-	const db = createDbClient(createD1Facade(sqlite)) as BaseContext["db"];
+async function setup() {
+	const { db, engine } = await migratedCoreFixture();
 	mocks.tedi.mockReset().mockResolvedValue({ id: TEDI, retiredAt: null });
 	mocks.member.mockReset().mockResolvedValue({ status: "active" });
 	const edge = (overrides: Partial<BaseContext> = {}): BaseContext =>
@@ -62,7 +53,7 @@ function setup() {
 			url: new URL("https://api/rpc/tedis/get"),
 			...overrides,
 		}) as BaseContext;
-	return { db, sqlite, edge };
+	return { db, engine, edge };
 }
 
 const forTedisGet = { endpoint: "tedis/get", scopes: ["mcp:tedis.read"] };
@@ -90,7 +81,7 @@ function revoker(context: BaseContext, userRole: "admin" | "member") {
 
 describe("token exchange broker", () => {
 	it("issues a one-call token that keeps the member as subject and nests the tedi and MCP edge", async () => {
-		const { edge } = setup();
+		const { edge } = await setup();
 		const { claims } = await brokerInternalExchange(edge(), forTedisGet);
 		expect(claims).toMatchObject({
 			sub: `user:${MEMBER}`,
@@ -112,7 +103,7 @@ describe("token exchange broker", () => {
 			{ externalAgentPrincipalId: "00000000-0000-4000-8000-0000000000e1" },
 		],
 	] as const)("refuses when %s", async (_label, overrides) => {
-		const { edge } = setup();
+		const { edge } = await setup();
 		await expect(
 			brokerInternalExchange(
 				edge(overrides as unknown as Partial<BaseContext>),
@@ -122,7 +113,7 @@ describe("token exchange broker", () => {
 	});
 
 	it("refuses a retired tedi, an inactive member, a scope the tedi lacks and itself as target", async () => {
-		const { edge } = setup();
+		const { edge } = await setup();
 		mocks.tedi.mockResolvedValueOnce({ id: TEDI, retiredAt: "2026-01-01" });
 		await expect(brokerInternalExchange(edge(), forTedisGet)).rejects.toThrow(
 			"Tedi is not active",
@@ -148,7 +139,7 @@ describe("token exchange broker", () => {
 
 describe("forwarded exchanged token", () => {
 	it("preserves unexpected verification failures as the cause of service unavailability", async () => {
-		const { db, edge } = setup();
+		const { db, edge } = await setup();
 		const { token } = await brokerInternalExchange(edge(), forTedisGet);
 		const cause = new Error("Token grant store unavailable");
 		vi.spyOn(db, "update").mockImplementationOnce(() => {
@@ -164,7 +155,7 @@ describe("forwarded exchanged token", () => {
 	});
 
 	it("admits exactly one call to its procedure and narrows scopes", async () => {
-		const { edge, sqlite } = setup();
+		const { edge, engine } = await setup();
 		const context = edge({
 			serviceBindingAuthorization: { source: "mcp-tool", toolId: "tool" },
 		});
@@ -177,11 +168,12 @@ describe("forwarded exchanged token", () => {
 		expect(hasRequiredScope(context, "mcp:work.write")).toBe(false);
 		expect(hasRequiredScope(context, "tedis:write")).toBe(false);
 		expect(
-			sqlite
-				.prepare(
-					"SELECT action FROM audit_events WHERE organization_id = ? ORDER BY action",
+			(
+				await engine.query(
+					"SELECT action FROM audit_events WHERE organization_id = $1 ORDER BY action",
+					[ORG],
 				)
-				.all(ORG),
+			).rows,
 		).toEqual([
 			{ action: "token_exchange.issued" },
 			{ action: "token_exchange.used" },
@@ -200,7 +192,7 @@ describe("forwarded exchanged token", () => {
 			{ organizationId: "00000000-0000-4000-8000-0000000000c2" },
 		],
 	] as const)("refuses forwarding with %s", async (_label, overrides) => {
-		const { edge } = setup();
+		const { edge } = await setup();
 		const { token } = await brokerInternalExchange(edge(), forTedisGet);
 		await expect(
 			verifyForwardedExchangedToken(edge(overrides), token, "tedis/get"),
@@ -227,7 +219,7 @@ describe("forwarded exchanged token", () => {
 			refusal: /revoked, used/,
 		},
 	])("refuses a token with $label", async ({ audience, wrongKey, refusal }) => {
-		const { edge } = setup();
+		const { edge } = await setup();
 		const scopes = forTedisGet.scopes;
 		const { token } = await exchangeToken({
 			subject: {
@@ -254,7 +246,7 @@ describe("forwarded exchanged token", () => {
 	});
 
 	it("lets an admin revoke a token but denies a member with settings permission", async () => {
-		const { edge } = setup();
+		const { edge } = await setup();
 		const { token, claims } = await brokerInternalExchange(edge(), forTedisGet);
 		const input = { jti: claims.jti };
 		await expect(revoker(edge(), "member").revoke(input)).rejects.toMatchObject(

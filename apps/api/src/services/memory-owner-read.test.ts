@@ -13,6 +13,11 @@ import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { tenantStoreMigrations } from "../../../../packages/db/src/tenant-store/migrations";
 import { executeMemoryQuery } from "@tedix/db/queries/memory-graph/tenant-rpc";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+	seedCoreTedi,
+} from "../../test/core-postgres";
 import type { BaseContext } from "../rpc/orpc";
 import { readOwnedMemory } from "./memory-owner-read";
 
@@ -223,7 +228,7 @@ describe("verified memory reader routing", () => {
 	});
 });
 
-describe("gateway policy parity on migrated source and tenant SQLite", () => {
+describe("gateway policy parity on the core source and tenant SQLite", () => {
 	// [id, organization, tedi, visibility, review status, use policy]
 	const facts = [
 		["public", organizationId, null, "org", "confirmed", "can_use_as_evidence"],
@@ -261,6 +266,18 @@ describe("gateway policy parity on migrated source and tenant SQLite", () => {
 		],
 		["foreign", "other", "a", "org", "confirmed", "can_use_as_evidence"],
 	] as const;
+	const insertFact = (marks: string) =>
+		`INSERT INTO memory_facts(id,organization_id,tedi_id,visibility,review_status,use_policy,content,fact_type,confidence,valid_from,created_at,updated_at) VALUES (${marks},'Cobalt PO-4471 inventory on November 3','technical',0.9,'2026-11-03T09:00:00Z','2026-08-03T09:00:00Z','2026-11-03T09:00:00Z')`;
+	/** The core store the gateway reads on the platform plane. */
+	async function postgresSource() {
+		const { db, engine } = await migratedCoreFixture();
+		await seedCoreOrganizations(db, organizationId, "other");
+		for (const id of ["a", "b"]) await seedCoreTedi(db, organizationId, id);
+		for (const fact of facts)
+			await engine.query(insertFact("$1,$2,$3,$4,$5,$6"), [...fact]);
+		return db;
+	}
+	// The D1 source and the tenant store run the same SQLite recall SQL, so their rows match exactly.
 	let source: DatabaseSync;
 	let tenant: DatabaseSync;
 	beforeAll(() => {
@@ -287,15 +304,22 @@ describe("gateway policy parity on migrated source and tenant SQLite", () => {
 		for (const db of [source, tenant])
 			for (const fact of facts)
 				if (db === source || fact[1] === organizationId)
-					db.prepare(
-						"INSERT INTO memory_facts(id,organization_id,tedi_id,visibility,review_status,use_policy,content,fact_type,confidence,valid_from,created_at,updated_at) VALUES (?,?,?,?,?,?,'Cobalt PO-4471 inventory on November 3','technical',0.9,'2026-11-03T09:00:00Z','2026-08-03T09:00:00Z','2026-11-03T09:00:00Z')",
-					).run(...fact);
+					db.prepare(insertFact("?,?,?,?,?,?")).run(...fact);
 	});
 	afterAll(() => tenant?.close());
-	it.each(["a", "b", undefined])(
-		"preserves principal %s visibility and policies through hydration and recall",
-		async (tediId) => {
-			const sourceDb = createDbClient(createD1Facade(source));
+	it.each(
+		(["postgres", "d1"] as const).flatMap((store) =>
+			(["a", "b", undefined] as const).map(
+				(tediId) => [tediId, store] as const,
+			),
+		),
+	)(
+		"preserves principal %s visibility and policies through hydration and recall from the %s source",
+		async (tediId, store) => {
+			const sourceDb =
+				store === "postgres"
+					? await postgresSource()
+					: createDbClient(createD1Facade(source));
 			const tenantDb = createDbClient(createD1Facade(tenant));
 			const caller = tediId
 				? context({ tediId, db: sourceDb })
@@ -343,9 +367,17 @@ describe("gateway policy parity on migrated source and tenant SQLite", () => {
 					request,
 				);
 				const after = await readOwnedMemory(caller, config, owner, request);
-				expect(after).toEqual(before);
-				const ids = after.map((row) => ("factId" in row ? row.factId : row.id));
-				expect([...new Set(ids)].sort()).toEqual(expected);
+				const visible = (rows: typeof after) =>
+					[
+						...new Set(
+							rows.map((row) => ("factId" in row ? row.factId : row.id)),
+						),
+					].sort();
+				expect(visible(before)).toEqual(expected);
+				expect(visible(after)).toEqual(expected);
+				// Lexical rank and tie order are each engine's own (ts_rank, bm25).
+				if (store === "d1" || request.operation !== "lexicalRecall")
+					expect(after).toEqual(before);
 			}
 		},
 	);

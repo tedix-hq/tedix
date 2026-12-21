@@ -1,23 +1,14 @@
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
+import { coreDb, coreQueryDb, withCoreStore } from "@tedix/db/core-store/scope";
 import { deletePushConfig, savePushConfig } from "@tedix/db/queries/web-push";
-import { createDbQueryClient } from "@tedix/db/query-client";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
-import {
-	osWorkspaceAccessEdges,
-	osWorkspaceCollaborators,
-} from "@tedix/db/schema/os-collaborators";
 import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
 import { tedis } from "@tedix/db/schema/tedis";
-import { userConfigs } from "@tedix/db/schema/user-configs";
 import {
 	workspaceActivity,
 	workspaceFeedCursors,
 	workspaceFeedLedger,
 } from "@tedix/db/schema/workspace-feed";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import {
 	afterEach,
 	beforeEach,
@@ -26,6 +17,10 @@ import {
 	it,
 	vi,
 } from "vite-plus/test";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../test/core-postgres";
 import { workspaceUnreadRouter } from "../rpc/routers/workspace-unread";
 import { userContext } from "../rpc/test-context";
 import { pushWaitingWorkspaceApprovals } from "./workspace-approval-push";
@@ -40,7 +35,6 @@ vi.mock("@block65/webcrypto-web-push", () => ({
 const WS = "00000000-0000-4000-8000-0000000000a1";
 const CHAT = "chat-1";
 const conversation = { workspaceId: WS, conversationId: CHAT };
-const databases: DatabaseSync[] = [];
 const sent: Array<{ endpoint: string; payload: Record<string, string> }> = [];
 const recipients = () =>
 	sent.map(({ endpoint }) => new URL(endpoint).pathname.slice(1));
@@ -56,29 +50,12 @@ beforeEach(() => {
 	);
 });
 afterEach(() => {
-	for (const sqlite of databases.splice(0)) sqlite.close();
 	vi.unstubAllGlobals();
 });
 
 async function setup(members: string[]) {
-	const sqlite = new DatabaseSync(":memory:");
-	databases.push(sqlite);
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	sqlite.exec(
-		schemaDdl(
-			userConfigs,
-			organizationMembers,
-			osWorkspaces,
-			osWorkspaceCollaborators,
-			osWorkspaceAccessEdges,
-			tedis,
-			workspaceActivity,
-			workspaceFeedCursors,
-			workspaceFeedLedger,
-		),
-	);
-	const d1 = createD1Facade(sqlite);
-	const db = createDbClient(d1);
+	const { db, url } = await migratedCoreFixture();
+	await seedCoreOrganizations(db, "org-a", "org-b");
 	const now = "2026-11-12T09:00:00.000Z";
 	await db.insert(osWorkspaces).values({
 		id: WS,
@@ -161,11 +138,12 @@ async function setup(members: string[]) {
 			});
 	};
 	const env = {
-		DB: d1,
+		CORE_STORE: "postgres",
+		CORE_DATABASE_URL: url,
 		VAPID_PUBLIC_KEY: "public",
 		VAPID_PRIVATE_KEY: "private",
 		VAPID_SUBJECT: "mailto:push@example.test",
-	};
+	} as unknown as CloudflareEnv;
 	const client = (name: string, organizationId = "org-a") =>
 		createRouterClient(workspaceUnreadRouter, {
 			context: userContext({
@@ -176,15 +154,19 @@ async function setup(members: string[]) {
 				sub: `descope-${name}`,
 				permissions: ["os:read"],
 			}),
+			interceptors: [({ next }) => withCoreStore(env, next)],
 		});
 	const follow = (name: string) =>
 		client(name).setChatNotifications({ ...conversation, on: true });
+	// The clients the workspace connections entrypoint passes in production.
 	const sweep = () =>
-		pushWaitingWorkspaceApprovals(
-			{ db, env: env as unknown as CloudflareEnv },
-			createDbQueryClient(d1),
-			Date.parse(now),
-			{ organizationId: "org-a", workspaceId: WS },
+		withCoreStore(env, () =>
+			pushWaitingWorkspaceApprovals(
+				{ db: coreDb(env), env },
+				coreQueryDb(env),
+				Date.parse(now),
+				{ organizationId: "org-a", workspaceId: WS },
+			),
 		);
 	return { db, post, client, follow, sweep };
 }

@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { DatabaseSync } from "node:sqlite";
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { apps, appTools } from "@tedix/db/schema";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../test/core-postgres";
 import { userContext } from "../rpc/test-context";
 import {
 	admitPersonalRequest,
@@ -138,11 +138,8 @@ beforeEach(() => {
 });
 describe("request-bound personal reads", () => {
 	it("resolves the real gateway → proxy → base path and rejects a foreign base", async () => {
-		const sqlite = new DatabaseSync(":memory:");
-		sqlite.exec("PRAGMA foreign_keys = OFF");
-		sqlite.exec(schemaDdl(apps));
-		sqlite.exec(schemaDdl(appTools));
-		const db = createDbClient(createD1Facade(sqlite));
+		const { db, engine } = await migratedCoreFixture();
+		await seedCoreOrganizations(db, "org-1", "other-org");
 		await db.insert(apps).values([
 			{
 				id: "gmail-app",
@@ -204,14 +201,14 @@ describe("request-bound personal reads", () => {
 			).rejects.toMatchObject(forbidden);
 		}
 		ctx.headers.set("X-Tedix-Mcp-Tool-Id", "mail__search_threads");
-		sqlite
-			.prepare("UPDATE apps SET organization_id = ? WHERE id = ?")
-			.run("other-org", "base");
+		await engine.query("UPDATE apps SET organization_id = $1 WHERE id = $2", [
+			"other-org",
+			"base",
+		]);
 		await expect(
 			resolveRequestPersonalCredential(ctx, input),
 		).rejects.toMatchObject(forbidden);
 		expect(mocks.token).not.toHaveBeenCalled();
-		sqlite.close();
 	});
 	it.each([
 		undefined,

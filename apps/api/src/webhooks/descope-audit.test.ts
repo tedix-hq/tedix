@@ -1,15 +1,8 @@
 import { createHmac } from "node:crypto";
-import { DatabaseSync } from "node:sqlite";
-import "@tedix/db/client";
-import {
-	auditDeliveryOutbox,
-	auditEvents,
-} from "@tedix/db/schema/audit-events";
-import { organizations } from "@tedix/db/schema/organizations";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { withCoreStore } from "@tedix/db/core-store/scope";
 import { Hono } from "hono";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { migratedCoreFixture } from "../../test/core-postgres";
 import { handleDescopeAuditWebhook } from "./descope-audit";
 
 const SECRET = "test-webhook-secret";
@@ -82,32 +75,43 @@ const auditEvent = (actorId: string) => ({
 	tenants: ["tenant-a"],
 });
 
-function auditFixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec(schemaDdl(organizations, auditEvents, auditDeliveryOutbox));
-	const insertOrg = sqlite.prepare(
-		"INSERT INTO organizations(id,name,slug,descope_tenant_id) VALUES(?,?,?,?)",
+async function auditFixture() {
+	const { engine, url } = await migratedCoreFixture();
+	await engine.exec(
+		`INSERT INTO organizations(id,name,slug,descope_tenant_id) VALUES ${[
+			"a",
+			"b",
+		]
+			.map(
+				(suffix) =>
+					`('org-${suffix}','${suffix}','${suffix}','tenant-${suffix}')`,
+			)
+			.join(",")}`,
 	);
-	for (const suffix of ["a", "b"]) {
-		insertOrg.run(`org-${suffix}`, suffix, suffix, `tenant-${suffix}`);
-	}
-	const binding = createD1Facade(sqlite);
+	const env = {
+		ENVIRONMENT: "test",
+		DESCOPE_WEBHOOK_SECRET: SECRET,
+		CORE_STORE: "postgres",
+		CORE_DATABASE_URL: url,
+	} as unknown as CloudflareEnv;
 	return {
-		sqlite,
-		binding,
+		engine,
 		send: (payload: unknown) =>
-			deliver(webhookRequest(JSON.stringify(payload)), { DB: binding }),
-		rows: () =>
-			sqlite
-				.prepare("SELECT * FROM audit_delivery_outbox ORDER BY actor_id")
-				.all(),
+			withCoreStore(env, () =>
+				deliver(webhookRequest(JSON.stringify(payload)), env),
+			),
+		rows: async () =>
+			(
+				await engine.query<Record<string, unknown>>(
+					"SELECT * FROM audit_delivery_outbox ORDER BY actor_id",
+				)
+			).rows,
 	};
 }
 
 describe("Descope webhook persistence", () => {
 	it("routes to the first known tenant and skips events with no tenant", async () => {
-		const { send, rows } = auditFixture();
+		const { send, rows } = await auditFixture();
 		const data = { nested: { value: 1780949905843 } };
 		const response = await send([
 			{
@@ -120,37 +124,39 @@ describe("Descope webhook persistence", () => {
 
 		expect(response.status).toBe(200);
 		expect(await response.json()).toMatchObject({ processed: 1, skipped: 1 });
-		const persisted = rows();
+		const persisted = await rows();
 		expect(persisted).toEqual([
 			expect.objectContaining({
 				actor_id: "numeric",
 				organization_id: "org-b",
-				timestamp: 1780949905,
+				timestamp: new Date(1780949905843),
 			}),
 		]);
-		expect(JSON.parse(String(persisted[0]?.metadata))).toMatchObject({ data });
+		expect(persisted[0]?.metadata).toMatchObject({ data });
 	});
 
 	it("rejects an invalid batch before persisting even its valid events", async () => {
-		const { send, rows } = auditFixture();
+		const { send, rows } = await auditFixture();
 		const response = await send([
 			auditEvent("valid"),
 			{ ...auditEvent("invalid"), occurred: "1780949905843" },
 		]);
 		expect(response.status).toBe(400);
-		expect(rows()).toEqual([]);
+		expect(await rows()).toEqual([]);
 	});
 
 	it("retries a partially persisted batch without duplicating its first event", async () => {
-		const { sqlite, send, rows } = auditFixture();
+		const { engine, send, rows } = await auditFixture();
 		const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
 		onTestFinished(() => {
 			errorLog.mockRestore();
 		});
-		sqlite.exec(`
+		await engine.exec(`
+			CREATE FUNCTION synthetic_failure() RETURNS trigger LANGUAGE plpgsql
+			AS $$ BEGIN RAISE EXCEPTION 'private-ingestion-error-marker'; END $$;
 			CREATE TRIGGER synthetic_failure BEFORE INSERT ON audit_delivery_outbox
-			WHEN NEW.actor_id = 'middle'
-			BEGIN SELECT RAISE(ABORT, 'private-ingestion-error-marker'); END;
+			FOR EACH ROW WHEN (NEW.actor_id = 'middle')
+			EXECUTE FUNCTION synthetic_failure();
 		`);
 		const payload = ["first", "middle", "third"].map(auditEvent);
 
@@ -159,12 +165,14 @@ describe("Descope webhook persistence", () => {
 		expect(output).toContain("descope_audit.ingestion_failed");
 		expect(output).not.toContain("private-ingestion-error-marker");
 		expect(output).not.toContain("middle");
-		const partial = rows();
+		const partial = await rows();
 		expect(partial).toEqual([expect.objectContaining({ actor_id: "first" })]);
 
-		sqlite.exec("DROP TRIGGER synthetic_failure");
+		await engine.exec(
+			"DROP TRIGGER synthetic_failure ON audit_delivery_outbox",
+		);
 		expect((await send(payload)).status).toBe(200);
-		expect(rows()).toEqual([
+		expect(await rows()).toEqual([
 			partial[0],
 			expect.objectContaining({ actor_id: "middle" }),
 			expect.objectContaining({ actor_id: "third" }),
@@ -172,42 +180,51 @@ describe("Descope webhook persistence", () => {
 	});
 
 	it("waits for persistence before acknowledging", async () => {
-		const { binding, send, rows } = auditFixture();
-		const entered = Promise.withResolvers<void>();
-		const release = Promise.withResolvers<void>();
-		const prepare = binding.prepare.bind(binding);
-		vi.spyOn(binding, "prepare").mockImplementation((sql) => {
-			const statement = prepare(sql);
-			const run = statement.run.bind(statement);
-			statement.run = async () => {
-				entered.resolve();
-				await release.promise;
-				return run();
-			};
-			return statement;
-		});
+		const { engine, send, rows } = await auditFixture();
+		// This session's table lock keeps the handler's insert waiting.
+		await engine.exec("BEGIN");
+		await engine.exec(
+			"LOCK TABLE audit_delivery_outbox IN ACCESS EXCLUSIVE MODE",
+		);
+		let polling = true;
+		const insertWaiting = async () => {
+			while (polling) {
+				const waiting = await engine.query(
+					`SELECT 1 FROM pg_locks WHERE NOT granted
+					 AND relation = 'audit_delivery_outbox'::regclass
+					 AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`,
+				);
+				if (waiting.rows.length > 0) return;
+				await new Promise((resolve) => setTimeout(resolve, 10));
+			}
+		};
 
 		const response = send([auditEvent("delayed")]);
 		const acknowledged = response.then(() => "acknowledged");
 		try {
 			expect(
-				await Promise.race([entered.promise, acknowledged]),
+				await Promise.race([insertWaiting(), acknowledged]),
 			).toBeUndefined();
-			const nextTurn = new Promise((resolve) =>
-				setTimeout(resolve, 0, "pending"),
+			const later = new Promise((resolve) =>
+				setTimeout(resolve, 50, "pending"),
 			);
-			expect(await Promise.race([acknowledged, nextTurn])).toBe("pending");
+			expect(await Promise.race([acknowledged, later])).toBe("pending");
 		} finally {
-			release.resolve();
+			polling = false;
+			await engine.exec("COMMIT");
 			await response;
 		}
 		expect((await response).status).toBe(200);
-		expect(rows()).toEqual([expect.objectContaining({ actor_id: "delayed" })]);
+		expect(await rows()).toEqual([
+			expect.objectContaining({ actor_id: "delayed" }),
+		]);
 	});
 
 	it("fails delivery if tenant lookup fails", async () => {
-		const { sqlite, send } = auditFixture();
-		sqlite.exec("DROP TABLE organizations");
+		const { engine, send } = await auditFixture();
+		await engine.exec(
+			"ALTER TABLE organizations RENAME TO organizations_unavailable",
+		);
 		expect((await send([auditEvent("lookup")])).status).toBe(503);
 	});
 });

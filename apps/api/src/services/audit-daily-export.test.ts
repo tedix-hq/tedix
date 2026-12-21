@@ -1,13 +1,16 @@
 import { DatabaseSync } from "node:sqlite";
-import { createDbClient } from "@tedix/db/client";
-import { configureLogStore } from "@tedix/db/log-stores";
+import { createDbClient, type DbClient } from "@tedix/db/client";
+import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
 import { auditEvents } from "@tedix/db/schema/audit-events";
 import { logPartition } from "@tedix/db/schema/logs-db";
-import { organizations } from "@tedix/db/schema/organizations";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../test/core-postgres";
 import {
 	AUDIT_DAILY_EXPORT_PART_ROWS,
 	auditDailyExportKey,
@@ -17,6 +20,7 @@ import {
 const NOW = new Date("2026-10-26T03:00:00Z");
 const ORG = "org-lighthouse";
 const OTHER = "org-orchard";
+const BUDGET_MS = 60_000;
 
 class MemoryBucket {
 	readonly objects = new Map<string, Uint8Array>();
@@ -40,33 +44,48 @@ class MemoryBucket {
 	}
 }
 
-function store() {
+async function fixture() {
+	const core = await migratedCoreFixture();
+	await seedCoreOrganizations(core.db, ORG, OTHER);
+	// The log partition stays D1 beside the Postgres core.
 	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(schemaDdl(organizations, auditEvents, logPartition));
-	const binding = createD1Facade(sqlite);
-	return { sqlite, binding, db: createDbClient(binding) };
-}
-
-function fixture() {
-	const main = store();
-	const logs = store();
-	logs.sqlite.exec(
+	onTestFinished(() => sqlite.close());
+	sqlite.exec(schemaDdl(auditEvents, logPartition));
+	sqlite.exec(
 		"INSERT INTO log_partition VALUES ('open', 'active', '1970-01-01T00:00:00.000Z', NULL, '2026-01-01T00:00:00.000Z')",
 	);
-	configureLogStore(main.db, { LOGS_DB: logs.binding });
-	for (const [id, slug] of [
-		[ORG, "lighthouse"],
-		[OTHER, "orchard"],
-	])
-		main.sqlite
-			.prepare("INSERT INTO organizations(id, name, slug) VALUES(?,?,?)")
-			.run(id, slug, slug);
+	const binding = createD1Facade(sqlite);
+	const env = {
+		CORE_STORE: "postgres",
+		CORE_DATABASE_URL: core.url,
+		LOGS_DB: binding,
+	} as unknown as CloudflareEnv;
 	const bucket = new MemoryBucket();
+	const r2 = bucket as unknown as R2Bucket;
+	/**
+	 * The client a job gets: audit writes wait on the core outbox, tool receipts
+	 * go to the log partition, and reads cover both.
+	 */
+	const scoped = <T>(run: (db: DbClient) => Promise<T>) =>
+		withCoreStore(env, () => run(coreDb(env)));
 	return {
-		db: main.db,
-		logsDb: logs.db,
+		scoped,
+		// Writes straight to the core audit table, as rows delivered earlier.
+		plainDb: core.db,
+		engine: core.engine,
+		logs: sqlite,
+		logsDb: createDbClient(binding),
 		bucket,
-		r2: bucket as unknown as R2Bucket,
+		exportRun: (clock?: () => number) =>
+			scoped((db) =>
+				runAuditDailyExport({
+					db,
+					bucket: r2,
+					now: NOW,
+					budgetMs: BUDGET_MS,
+					clock,
+				}),
+			),
 	};
 }
 
@@ -84,43 +103,47 @@ async function lines(bucket: MemoryBucket, key: string) {
 
 describe("audit daily export", () => {
 	it("writes each organization's finished hours as gzip JSON Lines, main and logs store alike", async () => {
-		const { db, bucket, r2 } = fixture();
-		await insertAuditEvent(db, {
-			organizationId: ORG,
-			id: "app-event",
-			actorId: "user-ada",
-			actorType: "user",
-			action: "app.created",
-			resourceType: "app",
-			occurredAt: new Date("2026-10-25T09:15:00Z"),
+		const { scoped, engine, logs, bucket, exportRun } = await fixture();
+		await scoped(async (db) => {
+			await insertAuditEvent(db, {
+				organizationId: ORG,
+				id: "app-event",
+				actorId: "user-ada",
+				actorType: "user",
+				action: "app.created",
+				resourceType: "app",
+				occurredAt: new Date("2026-10-25T09:15:00Z"),
+			});
+			await insertAuditEvent(db, {
+				organizationId: ORG,
+				id: "tool-event",
+				actorId: "user-ada",
+				actorType: "user",
+				action: "mcp.tool.execute",
+				resourceType: "mcp_tool",
+				metadata: { requestRunId: "run-1" },
+				occurredAt: new Date("2026-10-25T09:59:59Z"),
+			});
+			// Today is not finished, so it waits for tomorrow's run.
+			await insertAuditEvent(db, {
+				organizationId: ORG,
+				id: "today-event",
+				actorId: "user-ada",
+				actorType: "user",
+				action: "app.created",
+				resourceType: "app",
+				occurredAt: new Date("2026-10-26T01:00:00Z"),
+			});
 		});
-		await insertAuditEvent(db, {
-			organizationId: ORG,
-			id: "tool-event",
-			actorId: "user-ada",
-			actorType: "user",
-			action: "mcp.tool.execute",
-			resourceType: "mcp_tool",
-			metadata: { requestRunId: "run-1" },
-			occurredAt: new Date("2026-10-25T09:59:59Z"),
-		});
-		// Today is not finished, so it waits for tomorrow's run.
-		await insertAuditEvent(db, {
-			organizationId: ORG,
-			id: "today-event",
-			actorId: "user-ada",
-			actorType: "user",
-			action: "app.created",
-			resourceType: "app",
-			occurredAt: new Date("2026-10-26T01:00:00Z"),
-		});
+		expect(
+			(await engine.query("SELECT id FROM audit_delivery_outbox ORDER BY id"))
+				.rows,
+		).toEqual([{ id: "app-event" }, { id: "today-event" }]);
+		expect(logs.prepare("SELECT id FROM audit_events").all()).toEqual([
+			{ id: "tool-event" },
+		]);
 
-		const result = await runAuditDailyExport({
-			db,
-			bucket: r2,
-			now: NOW,
-			budgetMs: 60_000,
-		});
+		const result = await exportRun();
 
 		const key = auditDailyExportKey(ORG, Date.parse("2026-10-25T09:00:00Z"));
 		expect(key).toBe("audit-exports/v1/org-lighthouse/2026-10-25/09.jsonl.gz");
@@ -143,29 +166,26 @@ describe("audit daily export", () => {
 	});
 
 	it("skips hours already exported, so reruns and backfill write nothing twice", async () => {
-		const { db, bucket, r2 } = fixture();
-		await insertAuditEvent(db, {
-			organizationId: OTHER,
-			actorId: "user-bo",
-			actorType: "user",
-			action: "app.created",
-			resourceType: "app",
-			occurredAt: new Date("2026-10-20T12:00:00Z"),
-		});
-		await runAuditDailyExport({ db, bucket: r2, now: NOW, budgetMs: 60_000 });
+		const { scoped, bucket, exportRun } = await fixture();
+		await scoped((db) =>
+			insertAuditEvent(db, {
+				organizationId: OTHER,
+				actorId: "user-bo",
+				actorType: "user",
+				action: "app.created",
+				resourceType: "app",
+				occurredAt: new Date("2026-10-20T12:00:00Z"),
+			}),
+		);
+		await exportRun();
 		expect(bucket.puts).toBe(1);
-		const again = await runAuditDailyExport({
-			db,
-			bucket: r2,
-			now: NOW,
-			budgetMs: 60_000,
-		});
+		const again = await exportRun();
 		expect(bucket.puts).toBe(1);
 		expect(again.objectsWritten).toBe(0);
 	});
 
 	it("resumes a busy hour across stores without rewriting a completed part or skipping tied rows", async () => {
-		const { db, logsDb, bucket, r2 } = fixture();
+		const { scoped, plainDb, logsDb, bucket, exportRun } = await fixture();
 		// Byte order puts "a" before "Z" in descending order. Locale order
 		// would pick the wrong cursor at the part boundary.
 		const ids = [
@@ -176,33 +196,31 @@ describe("audit daily export", () => {
 			"a",
 			"Z",
 		];
-		for (const [index, id] of ids.entries())
-			await insertAuditEvent(index % 2 === 0 ? db : logsDb, {
-				organizationId: ORG,
-				id,
-				actorId: "user-ada",
-				actorType: "user",
-				action: "app.created",
-				resourceType: "app",
-				occurredAt: new Date("2026-10-25T14:00:00Z"),
-			});
+		// Neighbors alternate between the core outbox, the core table and the
+		// log partition.
+		await scoped(async (db) => {
+			for (const [index, id] of ids.entries())
+				await insertAuditEvent([db, logsDb, plainDb][index % 3]!, {
+					organizationId: ORG,
+					id,
+					actorId: "user-ada",
+					actorType: "user",
+					action: "app.created",
+					resourceType: "app",
+					occurredAt: new Date("2026-10-25T14:00:00Z"),
+				});
+		});
 		const first = "audit-exports/v1/org-lighthouse/2026-10-25/14.jsonl.gz";
 		const second = "audit-exports/v1/org-lighthouse/2026-10-25/14-2.jsonl.gz";
-		const run = { db, bucket: r2, now: NOW, budgetMs: 60_000 };
 
-		expect(
-			await runAuditDailyExport({
-				...run,
-				clock: () => bucket.puts * run.budgetMs,
-			}),
-		).toMatchObject({
+		expect(await exportRun(() => bucket.puts * BUDGET_MS)).toMatchObject({
 			objectsWritten: 1,
 			eventsWritten: AUDIT_DAILY_EXPORT_PART_ROWS,
 			stoppedBy: "time_budget",
 		});
 		expect([...bucket.objects.keys()]).toEqual([first]);
 
-		expect(await runAuditDailyExport(run)).toMatchObject({
+		expect(await exportRun()).toMatchObject({
 			objectsWritten: 1,
 			eventsWritten: 1,
 			errors: 0,
@@ -212,29 +230,26 @@ describe("audit daily export", () => {
 			ids.slice(0, AUDIT_DAILY_EXPORT_PART_ROWS),
 		);
 		expect((await lines(bucket, second)).map((row) => row.id)).toEqual(["Z"]);
-		expect(await runAuditDailyExport(run)).toMatchObject({ objectsWritten: 0 });
+		expect(await exportRun()).toMatchObject({ objectsWritten: 0 });
 		expect(bucket.puts).toBe(2);
 	});
 
 	it("logs the UTC day and hour of a failed write", async () => {
-		const { db, bucket, r2 } = fixture();
-		await insertAuditEvent(db, {
-			organizationId: ORG,
-			actorId: "user-ada",
-			actorType: "user",
-			action: "app.created",
-			resourceType: "app",
-			occurredAt: new Date("2026-10-25T14:00:00Z"),
-		});
+		const { scoped, bucket, exportRun } = await fixture();
+		await scoped((db) =>
+			insertAuditEvent(db, {
+				organizationId: ORG,
+				actorId: "user-ada",
+				actorType: "user",
+				action: "app.created",
+				resourceType: "app",
+				occurredAt: new Date("2026-10-25T14:00:00Z"),
+			}),
+		);
 		vi.spyOn(bucket, "put").mockRejectedValueOnce(new Error());
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		try {
-			const result = await runAuditDailyExport({
-				db,
-				bucket: r2,
-				now: NOW,
-				budgetMs: 60_000,
-			});
+			const result = await exportRun();
 			expect(result.errors).toBe(1);
 			const entry = warn.mock.calls.find(([message]) =>
 				String(message).includes("audit.daily_export.organization_failed"),
@@ -250,19 +265,14 @@ describe("audit daily export", () => {
 	});
 
 	it("preserves existing objects and their bytes beyond 13 months", async () => {
-		const { db, bucket, r2 } = fixture();
+		const { bucket, exportRun } = await fixture();
 		const old = "audit-exports/v1/org-lighthouse/2025-09-25/23.jsonl.gz";
 		const kept = "audit-exports/v1/org-lighthouse/2025-09-26/00.jsonl.gz";
 		const otherOrg = "audit-exports/v1/org-other/2024-01-01/00.jsonl.gz";
 		for (const key of [old, kept, otherOrg])
 			bucket.objects.set(key, new Uint8Array([1]));
 
-		const result = await runAuditDailyExport({
-			db,
-			bucket: r2,
-			now: NOW,
-			budgetMs: 60_000,
-		});
+		const result = await exportRun();
 
 		expect(result.objectsDeleted).toBe(0);
 		expect(bucket.objects.get(old)).toEqual(new Uint8Array([1]));

@@ -591,13 +591,8 @@ describe("kernel authority and Tedix-account-only calls", () => {
 	);
 });
 
-import { DatabaseSync } from "node:sqlite";
-import { is } from "drizzle-orm";
-import { SQLiteTable } from "drizzle-orm/sqlite-core";
-import { createDbClient } from "@tedix/db/client";
-import * as tables from "@tedix/db/schema";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { organizationMembers } from "@tedix/db/schema/organization-members";
+import { migratedCoreFixture } from "../../test/core-postgres";
 import {
 	signRuntimeInferenceOrigin,
 	verifyRuntimeInferenceOrigin,
@@ -615,7 +610,7 @@ function fakeWallet() {
 	const wallet = {
 		holds,
 		/** Runs inside the hold call, before admission writes its fence. */
-		onHold: undefined as (() => void) | undefined,
+		onHold: undefined as (() => Promise<void>) | undefined,
 		live: () => holds.size,
 		wallet: vi.fn(
 			async (_org: string, route: string, body: unknown): Promise<unknown> => {
@@ -629,7 +624,7 @@ function fakeWallet() {
 				const known = holds.get(input.idempotencyKey);
 				if (!known) {
 					holds.set(input.idempotencyKey, input);
-					wallet.onHold?.();
+					await wallet.onHold?.();
 				}
 				const hold = known ?? input;
 				return {
@@ -663,30 +658,27 @@ const zeroOrigin = () => ({
 	},
 	configurationHash: "b".repeat(64),
 });
-async function nativeFixture(mode: "managed" | "external" | "disabled") {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		schemaDdl(
-			...Object.values(tables).filter((value): value is SQLiteTable =>
-				is(value, SQLiteTable),
-			),
-		),
+async function nativeFixture(
+	mode: "managed" | "external" | "disabled",
+	ids = { org: "org", tedi: "tedi", plan: "plan" },
+) {
+	const { db, engine, url } = await migratedCoreFixture();
+	await engine.query(
+		"INSERT INTO organizations(id,name,slug) VALUES ($1,'org','org')",
+		[ids.org],
 	);
-	sqlite
-		.prepare(
-			"INSERT INTO organizations(id,name,slug) VALUES ('org','org','org')",
-		)
-		.run();
-	sqlite
-		.prepare(
-			"INSERT INTO tedis(id,organization_id,name,slug,isolate_agent_id) VALUES ('tedi','org','tedi','tedi','root')",
-		)
-		.run();
-	sqlite.exec(
-		"INSERT INTO billing_plan_versions(id,plan_key,version,status,name,included_monthly_credits,max_tedis,max_cron_jobs_per_tedi,max_iterations_per_task,effective_at,created_at) VALUES ('plan','growth',1,'active','Plan',15000,10,10,10,'2026-01-01T00:00:00Z','2026-01-01T00:00:00Z'); INSERT INTO billing_accounts(organization_id,plan_version_id,status,billing_mode,period_start,period_end,created_at,updated_at) VALUES ('org','plan','active','internal','2026-01-01T00:00:00Z','2100-01-01T00:00:00Z','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')",
+	await engine.query(
+		"INSERT INTO tedis(id,organization_id,name,slug,isolate_agent_id) VALUES ($1,$2,'tedi','tedi','root')",
+		[ids.tedi, ids.org],
 	);
-	const db = createDbClient(createD1Facade(sqlite));
+	await engine.query(
+		"INSERT INTO billing_plan_versions(id,plan_key,version,status,name,included_monthly_credits,max_tedis,max_cron_jobs_per_tedi,max_iterations_per_task,effective_at,created_at) VALUES ($1,'growth',1,'active','Plan',15000,10,10,10,'2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')",
+		[ids.plan],
+	);
+	await engine.query(
+		"INSERT INTO billing_accounts(organization_id,plan_version_id,status,billing_mode,period_start,period_end,created_at,updated_at) VALUES ($1,$2,'active','internal','2026-01-01T00:00:00Z','2100-01-01T00:00:00Z','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')",
+		[ids.org, ids.plan],
+	);
 	const owner = await vi.importActual<
 		typeof import("@tedix/db/queries/provider-executions")
 	>("@tedix/db/queries/provider-executions");
@@ -709,10 +701,13 @@ async function nativeFixture(mode: "managed" | "external" | "disabled") {
 	);
 	const projection = { ...request(mode), tediId: "tedi" };
 	return {
-		sqlite,
+		engine,
 		db,
 		owner,
 		wallet,
+		/** For product code that opens its own core scope. */
+		coreEnv: { CORE_STORE: "postgres" as const, CORE_DATABASE_URL: url },
+		row: async (sql: string) => (await engine.query(sql)).rows[0],
 		input: {
 			db,
 			env: {
@@ -772,10 +767,9 @@ async function signNativeRequest<T extends ReturnType<typeof request>>(
 	return { ...projection, originToken };
 }
 
-describe("native admission owning D1 guard", () => {
+describe("native admission owning database guard", () => {
 	it("runs a direct OpenAI runtime turn and reports usage for the admitted execution", async () => {
 		const f = await nativeFixture("managed");
-		using sqlite = f.sqlite;
 		const modelRef = "openai/fixture";
 		const execution = vendorKeyExecutionIdentity({
 			provider: "openai",
@@ -826,11 +820,9 @@ describe("native admission owning D1 guard", () => {
 			"Bearer fixture-openai-key",
 		);
 		expect(outbound.headers.has("cf-aig-authorization")).toBe(false);
-		const persisted = sqlite
-			.prepare(
-				"SELECT id, provider_key_id, settlement_mode FROM provider_execution_attempts",
-			)
-			.get();
+		const persisted = await f.row(
+			"SELECT id, provider_key_id, settlement_mode FROM provider_execution_attempts",
+		);
 		expect(persisted).toMatchObject({
 			provider_key_id: "key/openai",
 			settlement_mode: "external",
@@ -845,7 +837,6 @@ describe("native admission owning D1 guard", () => {
 
 	it("charges reported Azure usage to the exact Providers key and refuses it at its monthly limit", async () => {
 		const f = await nativeFixture("managed");
-		using sqlite = f.sqlite;
 		const providerId = "key/azure-openai";
 		mocks.providers.mockResolvedValue({
 			...platformRunnerPolicy.providers,
@@ -909,7 +900,6 @@ describe("native admission owning D1 guard", () => {
 	async function exerciseBedrockTurn(transport: "gateway" | "direct") {
 		const direct = transport === "direct";
 		const f = await nativeFixture("managed");
-		using sqlite = f.sqlite;
 		const providerId = "key/aws-bedrock";
 		const modelRef = "aws-bedrock/anthropic.claude-opus-5-5";
 		const providers = {
@@ -1005,7 +995,10 @@ describe("native admission owning D1 guard", () => {
 		const model = selectRuntimeModel(
 			modelRef,
 			{ ...f.input, env: apiEnv },
-			(usage) => recordGatewayUsage({ DB: createD1Facade(sqlite) }, usage),
+			(usage) =>
+				coreStoreScope.withCoreStore(f.coreEnv, () =>
+					recordGatewayUsage(f.coreEnv, usage),
+				),
 			direct
 				? {}
 				: {
@@ -1039,9 +1032,8 @@ describe("native admission owning D1 guard", () => {
 			new Headers(init?.headers).get("cf-aig-metadata") ?? "null",
 		);
 		const executionId = direct
-			? (sqlite
-					.prepare("SELECT provider_execution_id FROM tedi_call_costs")
-					.get()?.provider_execution_id as string)
+			? ((await f.row("SELECT provider_execution_id FROM tedi_call_costs"))
+					?.provider_execution_id as string)
 			: decodeAiGatewayAttribution(metadata.attribution)!.executionId!;
 		const [execution] = await f.owner.getProviderExecutionsByIds(f.db, [
 			executionId,
@@ -1060,11 +1052,9 @@ describe("native admission owning D1 guard", () => {
 				gatewayAccountId: null,
 			});
 			expect(
-				sqlite
-					.prepare(
-						"SELECT input_tokens, output_tokens, cache_read_tokens, cache_write_tokens FROM tedi_call_costs",
-					)
-					.get(),
+				await f.row(
+					"SELECT input_tokens::int, output_tokens::int, cache_read_tokens::int, cache_write_tokens::int FROM tedi_call_costs",
+				),
 			).toEqual({
 				input_tokens: 10,
 				output_tokens: 1,
@@ -1118,11 +1108,9 @@ describe("native admission owning D1 guard", () => {
 		);
 		expect(new Headers(platformInit?.headers).has("authorization")).toBe(false);
 		expect(
-			sqlite
-				.prepare(
-					"SELECT provider_resource, billing_reservation_id FROM provider_execution_attempts WHERE settlement_mode='managed'",
-				)
-				.get(),
+			await f.row(
+				"SELECT provider_resource, billing_reservation_id FROM provider_execution_attempts WHERE settlement_mode='managed'",
+			),
 		).toEqual({
 			provider_resource: "111111111111",
 			billing_reservation_id: expect.any(String),
@@ -1130,23 +1118,21 @@ describe("native admission owning D1 guard", () => {
 	}
 	it("denies replay after canonical custody changes", async () => {
 		const f = await nativeFixture("managed");
-		using sqlite = f.sqlite;
 		await expect(authorizeRuntimeInference(f.input)).resolves.toMatchObject({
 			allowed: true,
 		});
-		sqlite.exec("UPDATE tedis SET isolate_agent_id='changed'");
+		await f.engine.exec("UPDATE tedis SET isolate_agent_id='changed'");
 		await expect(authorizeRuntimeInference(f.input)).rejects.toThrow(/policy/);
 	});
 	it("releases the managed wallet hold if custody changes before the fence insert", async () => {
 		const f = await nativeFixture("managed");
-		using sqlite = f.sqlite;
 		f.wallet.onHold = () =>
-			sqlite.exec("UPDATE tedis SET isolate_agent_id='changed'");
+			f.engine.exec("UPDATE tedis SET isolate_agent_id='changed'");
 		await expect(authorizeRuntimeInference(f.input)).rejects.toThrow(
 			/refused by its dispatch guard/,
 		);
 		expect(
-			sqlite.prepare("SELECT id FROM provider_execution_attempts").get(),
+			await f.row("SELECT id FROM provider_execution_attempts"),
 		).toBeUndefined();
 		expect(f.wallet.live()).toBe(0);
 	});
@@ -1154,7 +1140,6 @@ describe("native admission owning D1 guard", () => {
 
 it("returns a retryable RPC 503 within 3 s when replay reads stall", async () => {
 	const f = await nativeFixture("managed");
-	using sqlite = f.sqlite;
 	mocks.find.mockImplementation(() => new Promise(() => {}));
 	const handler = new RPCHandler(runtimeEntitlementsContractRouter);
 	const rpc = new Request("https://api.tedix.test/authorizeInference", {
@@ -1183,27 +1168,26 @@ it("returns a retryable RPC 503 within 3 s when replay reads stall", async () =>
 	});
 	expect(mocks.budget).not.toHaveBeenCalled();
 	expect(
-		sqlite.prepare("SELECT id FROM provider_execution_attempts").get(),
+		await f.row("SELECT id FROM provider_execution_attempts"),
 	).toBeUndefined();
 });
 
 it("managed retry replays its wallet hold, stays linked and cannot promote legacy provenance", async () => {
 	const f = await nativeFixture("managed");
-	using sqlite = f.sqlite;
 	const first = await authorizeRuntimeInference(f.input);
 	if (!first.allowed) throw new Error("Expected managed admission");
 	expect(await authorizeRuntimeInference(f.input)).toEqual(first);
 	expect(f.wallet.live()).toBe(1);
 	expect([...f.wallet.holds.values()][0]?.holdId).toBe(first.reservationId);
-	sqlite.exec(
+	await f.engine.exec(
 		"UPDATE provider_execution_attempts SET origin=NULL,origin_hash=NULL",
 	);
 	await expect(authorizeRuntimeInference(f.input)).rejects.toThrow(
 		/provenance/,
 	);
-	expect(
-		sqlite.prepare("SELECT origin FROM provider_execution_attempts").get(),
-	).toEqual({ origin: null });
+	expect(await f.row("SELECT origin FROM provider_execution_attempts")).toEqual(
+		{ origin: null },
+	);
 });
 
 function acceptedOrigin(orgId: string, tediId: string, generation: number) {
@@ -1229,7 +1213,6 @@ function acceptedOrigin(orgId: string, tediId: string, generation: number) {
 
 it("denies a positive native generation without a finite permit", async () => {
 	const f = await nativeFixture("managed");
-	using sqlite = f.sqlite;
 	const projection = { ...request("managed"), tediId: "tedi", runId: "run" };
 	const signed = await signNativeRequest(
 		projection,
@@ -1239,7 +1222,7 @@ it("denies a positive native generation without a finite permit", async () => {
 		authorizeRuntimeInference({ ...f.input, request: signed }),
 	).rejects.toThrow();
 	expect(
-		sqlite.prepare("SELECT id FROM provider_execution_attempts").get(),
+		await f.row("SELECT id FROM provider_execution_attempts"),
 	).toBeUndefined();
 	expect(f.wallet.live()).toBe(0);
 });
@@ -1255,20 +1238,13 @@ import {
 import { historicalExposureSet } from "@tedix/db/queries/billing/historical-exposure-reads";
 import { historicalRequestHash } from "@tedix/db/queries/billing/historical-request-hash";
 async function finiteFixture(mode: "managed" | "external" | "disabled") {
-	const f = await nativeFixture(mode);
 	const org = "00000000-0000-4000-8000-000000000001",
 		tedi = "00000000-0000-4000-8000-000000000002",
 		user = "00000000-0000-4000-8000-000000000003",
 		plan = "00000000-0000-4000-8000-000000000004";
-	f.sqlite.prepare("UPDATE organizations SET id=?").run(org);
-	f.sqlite
-		.prepare("UPDATE tedis SET id=?,organization_id=?,isolate_agent_id='old'")
-		.run(tedi, org);
-	f.sqlite.prepare("UPDATE billing_plan_versions SET id=?").run(plan);
-	f.sqlite
-		.prepare("UPDATE billing_accounts SET organization_id=?,plan_version_id=?")
-		.run(org, plan);
-	await f.db.insert(tables.organizationMembers).values({
+	const f = await nativeFixture(mode, { org, tedi, plan });
+	await f.engine.exec("UPDATE tedis SET isolate_agent_id='old'");
+	await f.db.insert(organizationMembers).values({
 		id: "member",
 		organizationId: org,
 		userId: user,
@@ -1321,7 +1297,7 @@ async function finiteFixture(mode: "managed" | "external" | "disabled") {
 		operationId: "exposure",
 		payload: exposure,
 	});
-	f.sqlite.exec("UPDATE tedis SET isolate_agent_id='root'");
+	await f.engine.exec("UPDATE tedis SET isolate_agent_id='root'");
 	const set = await historicalExposureSet(f.db, org, tedi);
 	const input = {
 		kind: "authorize_fresh_execution",
@@ -1394,48 +1370,44 @@ async function finiteFixture(mode: "managed" | "external" | "disabled") {
 }
 it("bounds the finite permit send window and rejects replay after membership ends", async () => {
 	const f = await finiteFixture("managed");
-	using sqlite = f.sqlite;
 	const start = Date.now();
 	const first = await authorizeRuntimeInference(f.input);
 	if (!first.allowed) throw new Error("Denied finite fixture");
 	expect(Date.parse(first.sendBefore) - start).toBeLessThanOrEqual(31_000);
 	expect(await authorizeRuntimeInference(f.input)).toEqual(first);
-	sqlite.exec("UPDATE organization_members SET status='inactive'");
+	await f.engine.exec("UPDATE organization_members SET status='inactive'");
 	await expect(authorizeRuntimeInference(f.input)).rejects.toThrow(/policy/);
 });
 it("releases the hold if the finite permit's funding is suspended before admission", async () => {
 	const f = await finiteFixture("managed");
-	using sqlite = f.sqlite;
 	f.wallet.onHold = () =>
-		sqlite.exec("UPDATE billing_accounts SET status='suspended'");
+		f.engine.exec("UPDATE billing_accounts SET status='suspended'");
 	await expect(authorizeRuntimeInference(f.input)).rejects.toThrow(
 		/refused by its dispatch guard/,
 	);
 	expect(
-		sqlite.prepare("SELECT id FROM provider_execution_attempts").get(),
+		await f.row("SELECT id FROM provider_execution_attempts"),
 	).toBeUndefined();
 	expect(f.wallet.live()).toBe(0);
 });
 it("does not select an older valid permit beneath a malformed latest decision", async () => {
 	const f = await finiteFixture("external");
-	using sqlite = f.sqlite;
-	sqlite
-		.prepare(
-			"INSERT INTO billing_historical_decisions(id,organization_id,tedi_id,revision,kind,decision_id,operation_id,request_hash,payload,recorded_by,recorded_user_id,recorded_at) VALUES (?,?,?,2,'decision',NULL,'latest',?,'{}','human',?,?)",
-		)
-		.run(
+	await f.engine.query(
+		"INSERT INTO billing_historical_decisions(id,organization_id,tedi_id,revision,kind,decision_id,operation_id,request_hash,payload,recorded_by,recorded_user_id,recorded_at) VALUES ($1,$2,$3,2,'decision',NULL,'latest',$4,'{}','human',$5,$6)",
+		[
 			crypto.randomUUID(),
 			f.grant.organizationId,
 			f.grant.tediId,
 			"a".repeat(64),
 			f.grant.recordedUserId,
 			new Date().toISOString(),
-		);
+		],
+	);
 	await expect(authorizeRuntimeInference(f.input)).rejects.toThrow(
 		/not persisted/,
 	);
 	expect(
-		sqlite.prepare("SELECT id FROM provider_execution_attempts").get(),
+		await f.row("SELECT id FROM provider_execution_attempts"),
 	).toBeUndefined();
 });
 
@@ -1524,45 +1496,41 @@ it("captures finite authorization before real crypto awaits and preserves Auto f
 		authorizedAt: at,
 		sendBefore: new Date(Date.parse(at) + 1000).toISOString(),
 	};
-	try {
-		const originalId = f.grant.id;
-		const pending = f.owner.prepareProviderExecutionAdmission(
+	const originalId = f.grant.id;
+	const pending = f.owner.prepareProviderExecutionAdmission(
+		f.db,
+		candidate,
+		origin,
+		f.grant,
+	);
+	f.grant.id = "00000000-0000-4000-8000-000000000099";
+	f.grant.input.expiresAt = "2000-01-01T00:00:00.000Z";
+	const prepared = await pending;
+	expect(prepared.execution.policy).toMatchObject({
+		kind: "auto_router_v1",
+		finite: { authorizationId: originalId },
+		routing,
+	});
+	await f.owner.buildProviderExecutionInsertStatement(
+		f.db,
+		prepared.execution,
+		prepared.guard,
+	);
+	expect(
+		await f.owner.findProviderExecutionAdmission(
 			f.db,
-			candidate,
-			origin,
-			f.grant,
-		);
-		f.grant.id = "00000000-0000-4000-8000-000000000099";
-		f.grant.input.expiresAt = "2000-01-01T00:00:00.000Z";
-		const prepared = await pending;
-		expect(prepared.execution.policy).toMatchObject({
-			kind: "auto_router_v1",
-			finite: { authorizationId: originalId },
-			routing,
-		});
-		await f.owner.buildProviderExecutionInsertStatement(
-			f.db,
-			prepared.execution,
+			candidate.organizationId,
+			candidate.idempotencyKey,
 			prepared.guard,
-		);
-		expect(
-			await f.owner.findProviderExecutionAdmission(
-				f.db,
-				candidate.organizationId,
-				candidate.idempotencyKey,
-				prepared.guard,
-			),
-		).not.toBeNull();
-		f.sqlite.exec("UPDATE organization_members SET status='inactive'");
-		expect(
-			await f.owner.findProviderExecutionAdmission(
-				f.db,
-				candidate.organizationId,
-				candidate.idempotencyKey,
-				prepared.guard,
-			),
-		).toBeNull();
-	} finally {
-		f.sqlite.close();
-	}
+		),
+	).not.toBeNull();
+	await f.engine.exec("UPDATE organization_members SET status='inactive'");
+	expect(
+		await f.owner.findProviderExecutionAdmission(
+			f.db,
+			candidate.organizationId,
+			candidate.idempotencyKey,
+			prepared.guard,
+		),
+	).toBeNull();
 });

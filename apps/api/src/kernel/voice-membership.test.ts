@@ -1,18 +1,8 @@
-import { DatabaseSync } from "node:sqlite";
-import {
-	afterEach,
-	describe,
-	expect,
-	it,
-	onTestFinished,
-	vi,
-} from "vite-plus/test";
-import { createDbClient } from "@tedix/db/client";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { suspendBrowserAgentSeat } from "@tedix/db/queries/member-seats";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { organizations } from "@tedix/db/schema/organizations";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { migratedCoreFixture } from "../../test/core-postgres";
 import {
 	hasActiveVoiceMembership,
 	watchVoiceMembership,
@@ -20,11 +10,11 @@ import {
 } from "./voice-membership";
 
 async function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec(schemaDdl(organizations, organizationMembers));
-	const env = { DB: createD1Facade(sqlite) } as Pick<CloudflareEnv, "DB">;
-	const db = createDbClient(env.DB);
+	const { db, engine, url } = await migratedCoreFixture();
+	const env = { CORE_STORE: "postgres", CORE_DATABASE_URL: url } as Pick<
+		CloudflareEnv,
+		"CORE_STORE" | "CORE_DATABASE_URL"
+	>;
 	await db
 		.insert(organizations)
 		.values({ id: "org", name: "Fictional team", slug: "fictional-team" });
@@ -57,7 +47,21 @@ async function fixture() {
 			"X-Kernel-Descope-User-Id": "juniper-provider",
 		},
 	});
-	return { sqlite, db, env, request };
+	return { engine, db, env, request };
+}
+
+// Only the watch interval is faked: the Postgres client needs real timeouts.
+function fakeWatchInterval() {
+	vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+}
+
+/** A membership check is real I/O now, so wait for it instead of microtasks. */
+async function until(done: () => boolean) {
+	const deadline = Date.now() + 10_000;
+	while (!done()) {
+		if (Date.now() > deadline) throw new Error("membership check did not run");
+		await new Promise((resolve) => setTimeout(resolve, 5));
+	}
 }
 
 afterEach(() => vi.useRealTimers());
@@ -80,8 +84,8 @@ describe("live voice membership", () => {
 		"UPDATE organization_members SET represented_user_id = 'juniper' WHERE id = 'seat'",
 		"DELETE FROM organization_members WHERE id = 'seat'",
 	])("denies invalid seat authority: %s", async (change) => {
-		const { env, sqlite } = await fixture();
-		sqlite.exec(change);
+		const { env, engine } = await fixture();
+		await engine.exec(change);
 		expect(await hasActiveVoiceMembership(env, "org", "juniper-provider")).toBe(
 			false,
 		);
@@ -89,7 +93,7 @@ describe("live voice membership", () => {
 
 	it("closes all idle voice sockets after suspension and stops their watches", async () => {
 		const { env, db, request } = await fixture();
-		vi.useFakeTimers();
+		fakeWatchInterval();
 		const connections = [{ close: vi.fn() }, { close: vi.fn() }];
 		const stops = await Promise.all(
 			connections.map((connection) =>
@@ -102,6 +106,9 @@ describe("live voice membership", () => {
 			actorUserId: "river",
 		});
 		await vi.advanceTimersByTimeAsync(VOICE_MEMBERSHIP_CHECK_MS);
+		await until(() =>
+			connections.every((connection) => connection.close.mock.calls.length),
+		);
 		for (const connection of connections)
 			expect(connection.close).toHaveBeenCalledExactlyOnceWith(
 				4003,
@@ -112,16 +119,27 @@ describe("live voice membership", () => {
 	});
 
 	it("keeps an open socket when the membership store becomes unavailable", async () => {
-		const { env, request, sqlite } = await fixture();
-		vi.useFakeTimers();
-		vi.spyOn(console, "error").mockImplementation(() => {});
+		const { env, request, engine } = await fixture();
+		fakeWatchInterval();
+		const failed = vi.spyOn(console, "error").mockImplementation(() => {});
 		const connection = { close: vi.fn() };
 		const stop = await watchVoiceMembership(connection, request, env);
-		sqlite.exec("DROP TABLE organization_members");
+		await engine.exec(
+			"ALTER TABLE organization_members RENAME TO unavailable_members",
+		);
 		expect(await hasActiveVoiceMembership(env, "org", "juniper-provider")).toBe(
 			null,
 		);
-		await vi.advanceTimersByTimeAsync(VOICE_MEMBERSHIP_CHECK_MS * 2);
+		// Each interval check logs one failure; wait for both to finish.
+		const failures = () =>
+			failed.mock.calls.filter(
+				([entry]) => entry?.event === "membership_check_failed",
+			).length;
+		for (const checks of [2, 3]) {
+			await vi.advanceTimersByTimeAsync(VOICE_MEMBERSHIP_CHECK_MS);
+			await until(() => failures() >= checks);
+		}
+		expect(failures()).toBe(3);
 		expect(connection.close).not.toHaveBeenCalled();
 		expect(vi.getTimerCount()).toBe(1);
 		stop?.();

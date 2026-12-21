@@ -1,8 +1,7 @@
-import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
-import { loadD1ClientFactory } from "@tedix/db/d1-client-factory";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
-import type { VoiceRouteRequest } from "@tedix/voice/billing";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { withCoreStore } from "@tedix/db/core-store/scope";
+import type { VoiceBilling, VoiceRouteRequest } from "@tedix/voice/billing";
+import { migratedCoreFixture, seedCoreTedi } from "../../test/core-postgres";
 import { createVoiceBilling } from "./voice-billing";
 import { admitVoiceRoute } from "./voice-routes";
 import { finishVoiceUsage } from "./voice-usage";
@@ -70,99 +69,114 @@ const ownAzure = (extra: Record<string, unknown> = {}) => ({
 	},
 });
 
-beforeAll(async () => {
-	await loadD1ClientFactory();
-});
 afterEach(() => vi.resetAllMocks());
 
-function setup(policy: Record<string, unknown> = {}) {
+async function setup(policy: Record<string, unknown> = {}) {
 	mocks.policy.mockResolvedValue(policy);
 	mocks.secret.mockResolvedValue({ encryptedValue: "sealed" });
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	const { db, engine, url } = await migratedCoreFixture();
 	const at = new Date(NOW).toISOString();
-	sqlite.exec(
+	await engine.exec(
 		`INSERT INTO organizations (id, name, slug) VALUES ('${ORG}', 'Fictional team', 'fictional-team')`,
 	);
 	// 1 EUR = 1 USD: one credit is 5,000 USD micros of provider cost.
-	sqlite
-		.prepare(
-			`INSERT INTO billing_plan_versions (
-				id, plan_key, version, status, name, currency, monthly_price_micros,
-				annual_price_micros, max_tedis, max_cron_jobs_per_tedi,
-				max_iterations_per_task, allow_overage, included_monthly_credits,
-				credit_fx, metadata, effective_at, created_at
-			) VALUES ('plan-1','voice-test',1,'active','Voice test','eur',0,0,1,10,16,0,100,?,'{}',
-				'2026-01-01T00:00:00.000Z',?)`,
-		)
-		.run(
+	await engine.query(
+		`INSERT INTO billing_plan_versions (
+			id, plan_key, version, status, name, currency, monthly_price_micros,
+			annual_price_micros, max_tedis, max_cron_jobs_per_tedi,
+			max_iterations_per_task, allow_overage, included_monthly_credits,
+			credit_fx, metadata, effective_at, created_at
+		) VALUES ('plan-1','voice-test',1,'active','Voice test','eur',0,0,1,10,16,false,100,$1,'{}',
+			'2026-01-01T00:00:00.000Z',$2)`,
+		[
 			JSON.stringify({
 				microUsdPerEur: 1_000_000,
 				source: "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
 				asOf: "2026-07-01",
 			}),
 			at,
-		);
-	sqlite
-		.prepare(
-			`INSERT INTO billing_accounts (
-				organization_id, plan_version_id, status, billing_mode,
-				stripe_environment, stripe_customer_id, overage_enabled,
-				period_start, period_end, created_at, updated_at
-			) VALUES (?,'plan-1','active','stripe','test','cus_1',0,
-				'2026-07-01T00:00:00.000Z','2026-08-01T00:00:00.000Z',?,?)`,
-		)
-		.run(ORG, at, at);
+		],
+	);
+	await engine.query(
+		`INSERT INTO billing_accounts (
+			organization_id, plan_version_id, status, billing_mode,
+			stripe_environment, stripe_customer_id, overage_enabled,
+			period_start, period_end, created_at, updated_at
+		) VALUES ($1,'plan-1','active','stripe','test','cus_1',false,
+			'2026-07-01T00:00:00.000Z','2026-08-01T00:00:00.000Z',$2,$2)`,
+		[ORG, at],
+	);
 	const env = {
-		DB: createD1Facade(sqlite) as unknown as D1Database,
+		CORE_STORE: "postgres" as const,
+		CORE_DATABASE_URL: url,
 		TEDIX_BILLING_SETTLEMENT_MODE: "managed",
 		TEDIX_STRIPE_MODE: "test",
 		SECRETS_MASTER_KEY: "fictional-master-key",
 	};
+	// Each admission and settlement is its own request scope, as in the Worker.
+	const scoped = <T>(run: () => Promise<T>) => withCoreStore(env, run);
 	const subject = { organizationId: ORG, source: "kernel" as const };
+	const voice = createVoiceBilling({ env, ...subject, nowMs: () => NOW });
+	const billing: VoiceBilling = {
+		async admit(request) {
+			const route = await scoped(() => voice.admit(request));
+			const hold = route?.hold;
+			if (!hold) return route;
+			return {
+				...route,
+				hold: {
+					settle: (usage) => scoped(() => hold.settle(usage)),
+					release: (reason) => scoped(() => hold.release(reason)),
+				},
+			};
+		},
+	};
 	return {
-		sqlite,
+		db,
+		engine,
 		env,
+		scoped,
 		subject,
-		billing: createVoiceBilling({ env, ...subject, nowMs: () => NOW }),
+		billing,
 		/** USD 0.27 per audio hour = 75 USD micros per second. */
-		publishRate(provider: string, model: string, scope: string) {
-			sqlite
-				.prepare(
-					`INSERT INTO provider_model_rate_versions (
-						id, provider, model_id, deployment_scope, effective_from,
-						input_microusd_per_million, output_microusd_per_million,
-						cache_read_microusd_per_million, cache_write_microusd_per_million,
-						currency, evidence_uri, evidence_digest, verified_at, published_at,
-						published_by, change_reason
-					) VALUES (?,?,?,?,'2026-01-01T00:00:00.000Z',75000000,0,0,0,'USD',
-						'https://example.test/voice','digest','2026-01-01T00:00:00.000Z',
-						'2026-01-01T00:00:00.000Z','test','fixture')`,
+		async publishRate(provider: string, model: string, scope: string) {
+			await engine.query(
+				`INSERT INTO provider_model_rate_versions (
+					id, provider, model_id, deployment_scope, effective_from,
+					input_microusd_per_million, output_microusd_per_million,
+					cache_read_microusd_per_million, cache_write_microusd_per_million,
+					currency, evidence_uri, evidence_digest, verified_at, published_at,
+					published_by, change_reason
+				) VALUES ($1,$2,$3,$4,'2026-01-01T00:00:00.000Z',75000000,0,0,0,'USD',
+					'https://example.test/voice','digest','2026-01-01T00:00:00.000Z',
+					'2026-01-01T00:00:00.000Z','test','fixture')`,
+				[`rate-${provider}`, provider, model, scope],
+			);
+		},
+		async transitions() {
+			return (
+				await engine.query<{ metadata: Record<string, unknown> }>(
+					`SELECT metadata FROM audit_delivery_outbox WHERE action = 'provider.transition' ORDER BY metadata -> 'ordinal', resource_id`,
 				)
-				.run(`rate-${provider}`, provider, model, scope);
+			).rows.map((row) => row.metadata);
 		},
-		transitions() {
+		async count(table: string) {
 			return (
-				sqlite
-					.prepare(
-						`SELECT metadata FROM audit_delivery_outbox WHERE action = 'provider.transition' ORDER BY json_extract(metadata, '$.ordinal'), resource_id`,
-					)
-					.all() as Array<{ metadata: string }>
-			).map((row) => JSON.parse(row.metadata) as Record<string, unknown>);
+				await engine.query<{ n: number }>(
+					`SELECT COUNT(*)::int AS n FROM ${table}`,
+				)
+			).rows[0]!.n;
 		},
-		count(table: string) {
-			return (
-				sqlite.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as {
-					n: number;
-				}
-			).n;
+		async first(sql: string) {
+			return (await engine.query(sql)).rows[0];
 		},
 	};
 }
 
 describe("voice Providers admission", () => {
 	it("holds credits on Tedix's route and settles the measured seconds as Tedix-paid", async () => {
-		const { sqlite, billing, publishRate } = setup();
-		publishRate("azure-openai", "gpt-transcribe", AZURE_SCOPE);
+		const { first, billing, publishRate } = await setup();
+		await publishRate("azure-openai", "gpt-transcribe", AZURE_SCOPE);
 
 		const route = await billing.admit(request());
 		expect(route).toMatchObject({
@@ -172,22 +186,18 @@ describe("voice Providers admission", () => {
 		expect(route?.tenant).toBeUndefined();
 		// 120 s x 75 = 9,000 micros, x2 = 1.8 credits, rounded up.
 		expect(
-			sqlite
-				.prepare(
-					`SELECT status, credits, estimated_input_tokens AS units
-					FROM billing_usage_reservations`,
-				)
-				.get(),
+			await first(
+				`SELECT status, credits::int, estimated_input_tokens::int AS units
+				FROM billing_usage_reservations`,
+			),
 		).toEqual({ status: "reserved", credits: 2, units: 120 });
 
 		await route!.hold!.settle({ quantity: 60, measured: true });
 		expect(
-			sqlite
-				.prepare(
-					`SELECT provider_cost_micros AS cost, credits, usage_quality AS quality
-					FROM billing_usage_charges`,
-				)
-				.get(),
+			await first(
+				`SELECT provider_cost_micros::int AS cost, credits::int, usage_quality AS quality
+				FROM billing_usage_charges`,
+			),
 		).toEqual({ cost: 4_500, credits: 1, quality: "provider_reported" });
 	});
 
@@ -199,36 +209,34 @@ describe("voice Providers admission", () => {
 		],
 		[
 			"settlement_unpriced",
-			"UPDATE billing_usage_reservations SET metadata = json_set(metadata, '$.model', 'unpriced-model')",
+			`UPDATE billing_usage_reservations SET metadata = jsonb_set(metadata, '{model}', '"unpriced-model"')`,
 			"Voice rate no longer resolves",
 		],
 	])(
 		"releases the hold without charging on %s",
 		async (reason, change, error) => {
-			const { billing, publishRate, sqlite, count } = setup();
-			publishRate("azure-openai", "gpt-transcribe", AZURE_SCOPE);
+			const { billing, publishRate, engine, first, count } = await setup();
+			await publishRate("azure-openai", "gpt-transcribe", AZURE_SCOPE);
 			const route = await billing.admit(request());
-			sqlite.exec(change);
+			expect((await engine.query(change)).affectedRows).toBe(1);
 			await expect(
 				route!.hold!.settle({ quantity: 60, measured: true }),
 			).rejects.toThrow(error);
 			expect(
-				sqlite
-					.prepare(
-						"SELECT status, rejection_code FROM billing_usage_reservations",
-					)
-					.get(),
+				await first(
+					"SELECT status, rejection_code FROM billing_usage_reservations",
+				),
 			).toEqual({ status: "released", rejection_code: reason });
-			expect(count("billing_usage_charges")).toBe(0);
+			expect(await count("billing_usage_charges")).toBe(0);
 		},
 	);
 
 	it("moves past a Tedix model with no governed rate and records the move", async () => {
-		const { billing, publishRate, transitions } = setup();
-		publishRate("workers-ai", "@cf/openai/whisper", WORKERS_SCOPE);
+		const { billing, publishRate, transitions } = await setup();
+		await publishRate("workers-ai", "@cf/openai/whisper", WORKERS_SCOPE);
 		const route = await billing.admit(request());
 		expect(route?.providerId).toBe("tedix/workers-ai");
-		expect(transitions()).toEqual([
+		expect(await transitions()).toEqual([
 			expect.objectContaining({
 				fromProvider: "tedix/azure-openai",
 				toProvider: "tedix/workers-ai",
@@ -240,10 +248,10 @@ describe("voice Providers admission", () => {
 	});
 
 	it("runs on the organization's own key, which pays once under the admitted key", async () => {
-		const { billing, publishRate, sqlite, count } = setup({
+		const { billing, publishRate, engine, count } = await setup({
 			providers: ownAzure({ monthlySpendLimitUsd: 50 }),
 		});
-		publishRate("azure-openai", "gpt-transcribe", AZURE_SCOPE);
+		await publishRate("azure-openai", "gpt-transcribe", AZURE_SCOPE);
 		const route = await billing.admit(request());
 		expect(route).toMatchObject({
 			providerId: "key/azure-openai",
@@ -251,20 +259,20 @@ describe("voice Providers admission", () => {
 			tenant: { resource: "fictional-team", apiKey: "fictional-azure-key" },
 		});
 		// The organization's key pays: no credits are held.
-		expect(count("billing_usage_reservations")).toBe(0);
+		expect(await count("billing_usage_reservations")).toBe(0);
 
 		// The key is removed before settlement; the row still names the key that paid.
 		mocks.policy.mockResolvedValue({});
 		await route!.hold!.settle({ quantity: 60, measured: true });
 		await route!.hold!.settle({ quantity: 60, measured: true });
 		expect(
-			sqlite
-				.prepare(
+			(
+				await engine.query(
 					`SELECT gateway_id AS gateway, source, provider, provider_resource AS resource,
 					provider_execution_id AS execution, estimated_cost_usd AS cost
 					FROM tedi_call_costs`,
 				)
-				.all(),
+			).rows,
 		).toEqual([
 			{
 				gateway: "provider-voice",
@@ -275,7 +283,7 @@ describe("voice Providers admission", () => {
 				cost: 0.0045,
 			},
 		]);
-		expect(count("billing_usage_charges")).toBe(0);
+		expect(await count("billing_usage_charges")).toBe(0);
 	});
 
 	it("prices a capped key without a Tedix deployment and refuses it when no rate prices it", async () => {
@@ -290,22 +298,24 @@ describe("voice Providers admission", () => {
 			],
 			estimatedQuantity: 10_000,
 		});
-		const priced = setup({ providers: ownAzure({ monthlySpendLimitUsd: 1 }) });
-		priced.publishRate("azure-openai", "gpt-transcribe", AZURE_SCOPE);
+		const priced = await setup({
+			providers: ownAzure({ monthlySpendLimitUsd: 1 }),
+		});
+		await priced.publishRate("azure-openai", "gpt-transcribe", AZURE_SCOPE);
 		const first = await priced.billing.admit(noTedixAzure);
 		expect(first?.payer).toBe("tenant");
 		// 20,000 s x 75 micros = USD 1.50, over the USD 1 limit.
 		await first!.hold!.settle({ quantity: 20_000, measured: true });
 		expect(
-			priced.sqlite
-				.prepare(`SELECT estimated_cost_usd AS cost FROM tedi_call_costs`)
-				.get(),
+			await priced.first(
+				`SELECT estimated_cost_usd AS cost FROM tedi_call_costs`,
+			),
 		).toEqual({ cost: 1.5 });
 		await expect(priced.billing.admit(noTedixAzure)).rejects.toMatchObject({
 			code: "provider_spend_limit_reached",
 		});
 
-		const unpriced = setup({
+		const unpriced = await setup({
 			providers: ownAzure({ monthlySpendLimitUsd: 1 }),
 		});
 		await expect(unpriced.billing.admit(noTedixAzure)).rejects.toMatchObject({
@@ -314,17 +324,17 @@ describe("voice Providers admission", () => {
 	});
 
 	it("moves a key at its spend limit to Tedix when fallback is allowed", async () => {
-		const fallback = setup({
+		const fallback = await setup({
 			providers: ownAzure({ monthlySpendLimitUsd: 0 }),
 			providerFallback: "tedix_included",
 		});
-		fallback.publishRate("azure-openai", "gpt-transcribe", AZURE_SCOPE);
+		await fallback.publishRate("azure-openai", "gpt-transcribe", AZURE_SCOPE);
 		const route = await fallback.billing.admit(request());
 		expect(route).toMatchObject({
 			providerId: "tedix/azure-openai",
 			payer: "tedix",
 		});
-		expect(fallback.transitions()).toEqual([
+		expect(await fallback.transitions()).toEqual([
 			expect.objectContaining({
 				fromProvider: "key/azure-openai",
 				toProvider: "tedix/azure-openai",
@@ -336,20 +346,27 @@ describe("voice Providers admission", () => {
 	});
 
 	it("moves a failed own-key call to Tedix only when the organization allows it", async () => {
-		const own = setup({ providers: ownAzure() });
+		const own = await setup({ providers: ownAzure() });
 		const after = { providerId: "key/azure-openai", reason: "provider_failed" };
 		expect(await own.billing.admit(request({ after }))).toBeNull();
-		expect(own.transitions()).toEqual([]);
+		expect(await own.transitions()).toEqual([]);
 
-		const fallback = setup({
+		const fallback = await setup({
 			providers: ownAzure(),
 			providerFallback: "tedix_included",
 		});
-		fallback.publishRate("workers-ai", "@cf/openai/whisper", WORKERS_SCOPE);
+		await fallback.publishRate(
+			"workers-ai",
+			"@cf/openai/whisper",
+			WORKERS_SCOPE,
+		);
 		const route = await fallback.billing.admit(request({ after }));
 		expect(route?.providerId).toBe("tedix/workers-ai");
 		expect(
-			fallback.transitions().map((step) => [step.toProvider, step.reason]),
+			(await fallback.transitions()).map((step) => [
+				step.toProvider,
+				step.reason,
+			]),
 		).toEqual([
 			["tedix/azure-openai", "provider_failed"],
 			["tedix/workers-ai", "pricing_unavailable"],
@@ -357,11 +374,11 @@ describe("voice Providers admission", () => {
 	});
 
 	it("refuses every speech route for an organization that requires EU processing", async () => {
-		const { sqlite, billing, publishRate, count } = setup({
+		const { engine, billing, publishRate, count } = await setup({
 			providers: ownAzure(),
 		});
-		publishRate("azure-openai", "gpt-transcribe", AZURE_SCOPE);
-		sqlite.exec(
+		await publishRate("azure-openai", "gpt-transcribe", AZURE_SCOPE);
+		await engine.exec(
 			`INSERT INTO organization_residency_policies (organization_id, mode, revision, updated_at, updated_by)
 			VALUES ('${ORG}', 'eu', 1, '2026-07-01T00:00:00.000Z', 'owner')`,
 		);
@@ -369,29 +386,29 @@ describe("voice Providers admission", () => {
 			code: "eu_provider_pool_required",
 		});
 		expect(mocks.secret).not.toHaveBeenCalled();
-		expect(count("billing_usage_reservations")).toBe(0);
+		expect(await count("billing_usage_reservations")).toBe(0);
 	});
 
 	it("refuses Tedix's routes while Tedix credits are off", async () => {
-		const { billing, publishRate } = setup({ tedixCredits: "off" });
-		publishRate("azure-openai", "gpt-transcribe", AZURE_SCOPE);
+		const { billing, publishRate } = await setup({ tedixCredits: "off" });
+		await publishRate("azure-openai", "gpt-transcribe", AZURE_SCOPE);
 		await expect(billing.admit(request())).rejects.toMatchObject({
 			code: "tedix_credits_off",
 		});
 	});
 
 	it("admits runtime calls under the acting member's cap and settles a receipt once", async () => {
-		const { sqlite, env, publishRate } = setup();
-		publishRate("azure-openai", "gpt-transcribe", AZURE_SCOPE);
+		const { db, engine, env, scoped, first, publishRate } = await setup();
+		await publishRate("azure-openai", "gpt-transcribe", AZURE_SCOPE);
+		await seedCoreTedi(db, ORG, "tedi-1");
 		const at = new Date(NOW).toISOString();
-		sqlite
-			.prepare(
-				`INSERT INTO billing_credit_caps (
+		await engine.query(
+			`INSERT INTO billing_credit_caps (
 				organization_id, subject_kind, subject_key, monthly_cap_credits,
 				updated_by, created_at, updated_at
-			) VALUES (?, 'member', 'member-1', 1, 'owner', ?, ?)`,
-			)
-			.run(ORG, at, at);
+			) VALUES ($1, 'member', 'member-1', 1, 'owner', $2, $2)`,
+			[ORG, at],
+		);
 		const subject = {
 			organizationId: ORG,
 			tediId: "tedi-1",
@@ -399,13 +416,10 @@ describe("voice Providers admission", () => {
 			source: "operator" as const,
 		};
 		await expect(
-			admitVoiceRoute(env, subject, request(), NOW),
+			scoped(() => admitVoiceRoute(env, subject, request(), NOW)),
 		).rejects.toMatchObject({ code: "member_monthly_credit_cap_reached" });
-		const admitted = await admitVoiceRoute(
-			env,
-			subject,
-			request({ estimatedQuantity: 60 }),
-			NOW,
+		const admitted = await scoped(() =>
+			admitVoiceRoute(env, subject, request({ estimatedQuantity: 60 }), NOW),
 		);
 		expect(admitted?.receipt).toMatchObject({
 			payer: "tedix",
@@ -417,16 +431,16 @@ describe("voice Providers admission", () => {
 			usage: { quantity: 30, measured: true },
 		};
 		await expect(
-			finishVoiceUsage(env, { ...completion, organizationId: "org-2" }),
+			scoped(() =>
+				finishVoiceUsage(env, { ...completion, organizationId: "org-2" }),
+			),
 		).rejects.toThrow("Voice reservation not found");
-		await finishVoiceUsage(env, completion);
-		await finishVoiceUsage(env, completion);
+		await scoped(() => finishVoiceUsage(env, completion));
+		await scoped(() => finishVoiceUsage(env, completion));
 		expect(
-			sqlite
-				.prepare(
-					`SELECT COUNT(*) AS count, SUM(credits) AS credits FROM billing_usage_charges`,
-				)
-				.get(),
+			await first(
+				`SELECT COUNT(*)::int AS count, SUM(credits)::int AS credits FROM billing_usage_charges`,
+			),
 		).toEqual({ count: 1, credits: 1 });
 	});
 });

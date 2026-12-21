@@ -3,11 +3,6 @@ import {
 	JevResponseError,
 	type JevResult,
 } from "@tedix/workers-ai/jev";
-import { createDbClient } from "@tedix/db/client";
-import { tediCallCosts } from "@tedix/db/schema/tedi-usage";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { DatabaseSync } from "node:sqlite";
 import {
 	afterEach,
 	beforeEach,
@@ -16,6 +11,10 @@ import {
 	it,
 	vi,
 } from "vite-plus/test";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../test/core-postgres";
 import { executeJevJudgment } from "./jev-judgment";
 import { JevMissingRateError } from "./jev-judgment-errors";
 import { resetJevTimeoutCooldowns } from "./jev-timeout-cooldowns";
@@ -241,10 +240,8 @@ describe("shared Jev execution", () => {
 		expect(mocks.call).toHaveBeenCalledOnce();
 	});
 	it("writes the receipt exactly once when the first insert fails after committing", async () => {
-		using sqlite = new DatabaseSync(":memory:");
-		sqlite.exec("PRAGMA foreign_keys = OFF");
-		sqlite.exec(schemaDdl(tediCallCosts));
-		const db = createDbClient(createD1Facade(sqlite));
+		const { db, engine } = await migratedCoreFixture();
+		await seedCoreOrganizations(db, "org-1");
 		// The first write commits but its response is lost, as when the
 		// connection drops mid-query; the retry must not add a second row.
 		mocks.insert
@@ -259,7 +256,8 @@ describe("shared Jev execution", () => {
 		expect(await judgment).not.toBeNull();
 		expect(mocks.call).toHaveBeenCalledOnce();
 		expect(
-			sqlite.prepare("SELECT gateway_log_id AS id FROM tedi_call_costs").all(),
+			(await engine.query("SELECT gateway_log_id AS id FROM tedi_call_costs"))
+				.rows,
 		).toEqual([{ id: "jev-execution:exec-1" }]);
 	});
 });

@@ -1,16 +1,10 @@
-import { DatabaseSync } from "node:sqlite";
 import { RPCHandler } from "@orpc/server/fetch";
-import { createDbClient } from "@tedix/db/client";
-import { kernelConversationGrants } from "@tedix/db/schema/kernel-conversations";
-import {
-	kernelRuntimeEvents,
-	tediRuntimeEvents,
-} from "@tedix/db/schema/runtime-event-ledgers";
-import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { createD1Facade } from "../../../../packages/db/src/test/d1-facade";
-import { schemaDdl } from "../../../../packages/db/src/test/schema-ddl";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+	seedCoreTedi,
+} from "../../test/core-postgres";
 import type { BaseContext } from "../rpc/orpc";
 import { mcpEventsContractRouter } from "../rpc/routers/mcp-events";
 import { pollHomeRunFinished } from "./home-run-finished";
@@ -33,19 +27,10 @@ vi.mock(
 	}),
 );
 
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(
-		schemaDdl(
-			kernelRuntimeEvents,
-			kernelRuntimeRuns,
-			tediRuntimeEvents,
-			kernelConversationGrants,
-			organizationMembers,
-		),
-	);
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	const db = createDbClient(createD1Facade(sqlite));
+async function fixture() {
+	const { db, engine } = await migratedCoreFixture();
+	await seedCoreOrganizations(db, "org-example", "other-org");
+	await seedCoreTedi(db, "org-example", "worker-example");
 	const context = (sub: string) => ({ db, user: { sub } }) as BaseContext;
 	const event = (
 		id: string,
@@ -53,34 +38,32 @@ function fixture() {
 		kind = "run.completed",
 		org = "org-example",
 	) =>
-		sqlite
-			.prepare(
-				"INSERT INTO kernel_runtime_events (id, organization_id, conversation_id, run_id, kind, created_at) VALUES (?,?,'private-chat',?,?,?)",
-			)
-			.run(id, org, run, kind, "2026-10-15T12:00:00.000Z");
+		engine.query(
+			"INSERT INTO kernel_runtime_events (id, organization_id, conversation_id, run_id, kind, created_at) VALUES ($1,$2,'private-chat',$3,$4,$5)",
+			[id, org, run, kind, "2026-10-15T12:00:00.000Z"],
+		);
 	for (const [user, access] of [
 		["owner-example", "owner"],
 		["reader-example", "read"],
 	]) {
-		sqlite
-			.prepare(
-				"INSERT INTO kernel_conversation_grants (id,organization_id,conversation_id,grantee_descope_user_id,access,created_at,updated_at) VALUES (?,'org-example','private-chat',?,?,?,?)",
-			)
-			.run(user, user, access, "2026-10-15", "2026-10-15");
+		await engine.query(
+			"INSERT INTO kernel_conversation_grants (id,organization_id,conversation_id,grantee_descope_user_id,access,created_at,updated_at) VALUES ($1,'org-example','private-chat',$1,$2,$3,$3)",
+			[user, access, "2026-10-15"],
+		);
 	}
-	return { sqlite, context, event };
+	return { engine, context, event };
 }
 
 const start = { after: { at: "", id: "" }, limit: 10 };
 
 it("returns HTTP 409 when a previously issued Home event cursor expires", async () => {
-	const { sqlite, context, event } = fixture();
+	const { engine, context, event } = await fixture();
 	const organizationId = "org-example";
 	const caller = context("owner-example");
-	event("event-example", "run-example");
+	await event("event-example", "run-example");
 	const { after } = await pollHomeRunFinished(caller, start, organizationId);
 	expect(after?.id).toBeTruthy();
-	sqlite.exec("DELETE FROM kernel_runtime_events");
+	await engine.exec("DELETE FROM kernel_runtime_events");
 
 	const handler = new RPCHandler({ mcpEvents: mcpEventsContractRouter });
 	const result = await handler.handle(
@@ -111,8 +94,8 @@ it("returns HTTP 409 when a previously issued Home event cursor expires", async 
 
 describe("Home completion feed visibility", () => {
 	it("allows owner and shared readers, denies another member and a tedi, and isolates organizations", async () => {
-		const { context, event } = fixture();
-		event("event-example", "run-example");
+		const { context, event } = await fixture();
+		await event("event-example", "run-example");
 		for (const user of ["owner-example", "reader-example"]) {
 			const page = await pollHomeRunFinished(
 				context(user),
@@ -133,13 +116,11 @@ describe("Home completion feed visibility", () => {
 	});
 
 	it("does not deliver a session-targeted event without current chat access", async () => {
-		const { sqlite, context, event } = fixture();
-		event("event-example", "run-example");
-		sqlite
-			.prepare(
-				"INSERT INTO organization_members (id,organization_id,descope_user_id,user_id,email,role,status,created_at,updated_at) VALUES ('membership','org-example','runtime-tedi','user-runtime-tedi','runtime@example.invalid','tedi','active','2026-10-15','2026-10-15')",
-			)
-			.run();
+		const { engine, context, event } = await fixture();
+		await event("event-example", "run-example");
+		await engine.exec(
+			"INSERT INTO organization_members (id,organization_id,descope_user_id,user_id,email,role,status,created_at,updated_at) VALUES ('membership','org-example','runtime-tedi','user-runtime-tedi','runtime@example.invalid','tedi','active','2026-10-15','2026-10-15')",
+		);
 		await expect(
 			pollHomeRunFinished(
 				context("runtime-tedi"),
@@ -150,22 +131,19 @@ describe("Home completion feed visibility", () => {
 	});
 
 	it("delivers only runs started by the polling owner-host session", async () => {
-		const { sqlite, context, event } = fixture();
-		sqlite
-			.prepare(
-				"INSERT INTO organization_members (id,organization_id,descope_user_id,user_id,email,role,status,created_at,updated_at) VALUES ('membership','org-example','owner-example','user-owner','owner@example.invalid','viewer','active','2026-10-15','2026-10-15')",
-			)
-			.run();
+		const { engine, context, event } = await fixture();
+		await engine.exec(
+			"INSERT INTO organization_members (id,organization_id,descope_user_id,user_id,email,role,status,created_at,updated_at) VALUES ('membership','org-example','owner-example','user-owner','owner@example.invalid','viewer','active','2026-10-15','2026-10-15')",
+		);
 		for (const [runId, sessionId] of [
 			["own-run", "owner-session"],
 			["other-run", "other-session"],
 		]) {
-			sqlite
-				.prepare(
-					"INSERT INTO kernel_runtime_runs (id,organization_id,conversation_id,metadata,created_at,updated_at) VALUES (?,'org-example','private-chat',?,'2026-10-15','2026-10-15')",
-				)
-				.run(runId, JSON.stringify({ ownerHostSessionId: sessionId }));
-			event(`event-${runId}`, runId);
+			await engine.query(
+				"INSERT INTO kernel_runtime_runs (id,organization_id,conversation_id,metadata,created_at,updated_at) VALUES ($1,'org-example','private-chat',$2,'2026-10-15','2026-10-15')",
+				[runId, JSON.stringify({ ownerHostSessionId: sessionId })],
+			);
+			await event(`event-${runId}`, runId);
 		}
 		const page = await pollHomeRunFinished(
 			context("owner-example"),
@@ -181,15 +159,13 @@ describe("Home completion feed visibility", () => {
 	});
 
 	it("uses the parent grants for direct and plan-delegated children", async () => {
-		const { sqlite, context } = fixture();
+		const { engine, context } = await fixture();
 		for (const plan of [false, true]) {
 			const parent = plan ? "plan-parent" : "direct-parent";
 			const child = plan ? "plan-child" : "direct-child";
-			sqlite
-				.prepare(
-					"INSERT INTO kernel_runtime_runs (id,organization_id,conversation_id,delegated_tedi_id,child_run_id,metadata,created_at,updated_at) VALUES (?,'org-example','private-chat',?,?,?,'2026-10-15','2026-10-15')",
-				)
-				.run(
+			await engine.query(
+				"INSERT INTO kernel_runtime_runs (id,organization_id,conversation_id,delegated_tedi_id,child_run_id,metadata,created_at,updated_at) VALUES ($1,'org-example','private-chat',$2,$3,$4,'2026-10-15','2026-10-15')",
+				[
 					parent,
 					plan ? null : "worker-example",
 					plan ? null : child,
@@ -204,12 +180,12 @@ describe("Home completion feed visibility", () => {
 								}
 							: {},
 					),
-				);
-			sqlite
-				.prepare(
-					"INSERT INTO tedi_runtime_events (id,organization_id,tedi_id,conversation_id,run_id,kind,runtime_backend,created_at) VALUES (?,'org-example','worker-example','child-chat',?,'run.completed','custom','2026-10-15T12:00:00.000Z')",
-				)
-				.run(child, child);
+				],
+			);
+			await engine.query(
+				"INSERT INTO tedi_runtime_events (id,organization_id,tedi_id,conversation_id,run_id,kind,runtime_backend,created_at) VALUES ($1,'org-example','worker-example','child-chat',$1,'run.completed','custom','2026-10-15T12:00:00.000Z')",
+				[child],
+			);
 		}
 		const page = await pollHomeRunFinished(
 			context("owner-example"),

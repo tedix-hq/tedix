@@ -1,13 +1,8 @@
-import { DatabaseSync } from "node:sqlite";
-import { createDbClient } from "@tedix/db/client";
-import {
-	kernelConversationGrants,
-	kernelConversations,
-} from "@tedix/db/schema/kernel-conversations";
+import { withCoreStore } from "@tedix/db/core-store/scope";
+import { kernelConversationGrants } from "@tedix/db/schema/kernel-conversations";
 import { organizations } from "@tedix/db/schema/organizations";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { migratedCoreFixture } from "../../test/core-postgres";
 import { handleKernelVoiceInput } from "./voice-input-route";
 import { handleKernelVoiceCall } from "./voice-route";
 import { mintKernelWsToken } from "./ws-token";
@@ -26,19 +21,16 @@ function scopedToken() {
 	});
 }
 
-function capturingEnv(binding: string) {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec(
-		schemaDdl(organizations, kernelConversationGrants, kernelConversations),
-	);
+async function capturingEnv(binding: string) {
+	const { db, url } = await migratedCoreFixture();
 	const captured: { request?: Request; name?: string } = {};
 	const fetch = vi.fn(async (request: Request) => {
 		captured.request = request;
 		return new Response(null);
 	});
 	const env = {
-		DB: createD1Facade(sqlite),
+		CORE_STORE: "postgres",
+		CORE_DATABASE_URL: url,
 		PLATFORM_SERVICE_TOKEN: KEY,
 		[binding]: {
 			idFromName: (name: string) => {
@@ -48,7 +40,15 @@ function capturingEnv(binding: string) {
 			get: () => ({ fetch }),
 		},
 	} as unknown as CloudflareEnv;
-	return { env, captured, fetch };
+	return { env, db, captured, fetch };
+}
+
+/** The Worker entrypoint opens the core scope these handlers read through. */
+function scoped(
+	handle: (request: Request, env: CloudflareEnv) => Promise<Response>,
+) {
+	return (request: Request, env: CloudflareEnv) =>
+		withCoreStore(env, () => handle(request, env));
 }
 
 describe.each([
@@ -64,11 +64,12 @@ describe.each([
 		binding: "KERNEL_VOICE_INPUT",
 		target: ":dictation",
 	},
-])("voice/$path", ({ path, handle, binding, target }) => {
+])("voice/$path", ({ path, handle: route, binding, target }) => {
+	const handle = scoped(route);
 	const endpoint = `https://api.tedix.dev/kernel/voice/${path}`;
 
 	it("refuses a valid scoped token after suspension before forwarding the socket", async () => {
-		const { env, fetch } = capturingEnv(binding);
+		const { env, fetch } = await capturingEnv(binding);
 		const { token } = await scopedToken();
 		membership.mockResolvedValueOnce(false);
 		const response = await handle(
@@ -81,7 +82,7 @@ describe.each([
 		expect(fetch).not.toHaveBeenCalled();
 	});
 	it("answers 503 without forwarding when membership cannot be read", async () => {
-		const { env, fetch } = capturingEnv(binding);
+		const { env, fetch } = await capturingEnv(binding);
 		const { token } = await scopedToken();
 		membership.mockResolvedValueOnce(null);
 		const response = await handle(
@@ -96,7 +97,7 @@ describe.each([
 	it.each(["", "?jwt=secret", "?token=secret"])(
 		"does not forward before authentication: %s",
 		async (suffix) => {
-			const { env, fetch, captured } = capturingEnv(binding);
+			const { env, fetch, captured } = await capturingEnv(binding);
 			expect(
 				(
 					await handle(
@@ -116,7 +117,7 @@ describe.each([
 		},
 	);
 	it("forwards the canonical identity and replaces spoofed headers", async () => {
-		const { env, fetch, captured } = capturingEnv(binding);
+		const { env, fetch, captured } = await capturingEnv(binding);
 		const { token } = await scopedToken();
 		await handle(
 			new Request(endpoint, {
@@ -141,7 +142,7 @@ describe.each([
 	});
 
 	it("does not forward a scoped token to a different organization", async () => {
-		const { env, fetch, captured } = capturingEnv(binding);
+		const { env, fetch, captured } = await capturingEnv(binding);
 		const { token } = await scopedToken();
 		const response = await handle(
 			new Request(endpoint + "?organization=other", {
@@ -161,8 +162,7 @@ it.each([
 ] as const)(
 	"rejects a voice upgrade before resolving the DO when the grant is $access for $grantee",
 	async ({ grantee, access }) => {
-		const { env, fetch, captured } = capturingEnv("KERNEL_VOICE");
-		const db = createDbClient(env.DB);
+		const { env, db, fetch, captured } = await capturingEnv("KERNEL_VOICE");
 		await db.insert(organizations).values({
 			id: ORG,
 			name: "Fictional team",
@@ -177,7 +177,7 @@ it.each([
 		});
 		const { token } = await scopedToken();
 
-		const response = await handleKernelVoiceCall(
+		const response = await scoped(handleKernelVoiceCall)(
 			new Request(
 				"https://api.tedix.dev/kernel/voice/call?conversation=restricted",
 				{
