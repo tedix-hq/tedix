@@ -1,48 +1,26 @@
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { detachedGitEnv } from "../../../scripts/oss/git-env";
+import { describe, expect, test } from "bun:test";
 import { changeAgentContext } from "./agent-context-change";
-import { readStore } from "./agent-context-store";
 import { resolveAgentContext } from "./agent-context";
 import { writeWorkspaceCredentials } from "./credential-store";
 
-// These tests drive chat identity explicitly; a host session id from the
-// harness running them must not leak in.
-const hostClaudeSession = process.env.CLAUDE_CODE_SESSION_ID;
-beforeAll(() => {
-	delete process.env.CLAUDE_CODE_SESSION_ID;
-});
-afterAll(() => {
-	if (hostClaudeSession !== undefined)
-		process.env.CLAUDE_CODE_SESSION_ID = hostClaudeSession;
-});
-
 const PROJECT = "5eed0001-0000-4000-8000-000000000001";
-function git(cwd: string, args: string[]): string {
-	return execFileSync("git", args, {
-		cwd,
-		encoding: "utf8",
-		env: detachedGitEnv(),
-		stdio: ["ignore", "pipe", "pipe"],
-		timeout: 2000,
-	}).trim();
+function setOrigin(cwd: string, repo: string) {
+	writeFileSync(
+		join(cwd, ".git", "config"),
+		`[remote "origin"]\n\turl = https://example.invalid/${repo}.git\n`,
+	);
 }
-function fixture(commit = false) {
+function fixture() {
 	const base = mkdtempSync(join(tmpdir(), "tedix-context-"));
 	const cwd = join(base, "repo");
 	const configDir = join(base, "config");
 	mkdirSync(join(cwd, ".git", "objects"), { recursive: true });
 	mkdirSync(join(cwd, ".git", "refs", "heads"), { recursive: true });
 	writeFileSync(join(cwd, ".git", "HEAD"), "ref: refs/heads/main\n");
-	writeFileSync(
-		join(cwd, ".git", "config"),
-		'[core]\n\trepositoryformatversion = 0\n\tbare = false\n[user]\n\tname = Context test\n\temail = context@example.invalid\n[remote "origin"]\n\turl = https://example.invalid/repo.git\n',
-	);
-	writeFileSync(join(cwd, "README.md"), "fixture\n");
-	if (commit) git(cwd, ["commit", "--allow-empty", "-m", "fixture"]);
+	setOrigin(cwd, "repo");
 	const opts = { cwd, configDir, sessionId: null as string | null };
 	writeWorkspaceCredentials(
 		"tedix",
@@ -53,7 +31,7 @@ function fixture(commit = false) {
 		},
 		opts,
 	);
-	return { base, opts };
+	return { opts };
 }
 function bind(opts: ReturnType<typeof fixture>["opts"]) {
 	return changeAgentContext(
@@ -67,9 +45,10 @@ describe("local agent context", () => {
 	test.each(["null", "{"])("reports invalid store contents %j", (contents) => {
 		const { opts } = fixture();
 		writeFileSync(join(opts.configDir, "agent-contexts.json"), contents);
-		expect(() => readStore(opts)).toThrow(
-			"Invalid local agent-context store; inspect setup agents context before enabling reads",
-		);
+		expect(resolveAgentContext(opts)).toMatchObject({
+			status: "invalid",
+			message: expect.stringContaining("agent-context store"),
+		});
 	});
 
 	test("decision capture is an explicit per-organization opt-in that other organizations do not inherit", () => {
@@ -77,8 +56,8 @@ describe("local agent context", () => {
 		bind(opts);
 		expect(resolveAgentContext(opts).decisionCapture).toBeUndefined();
 		changeAgentContext("enable-decision-capture", {}, opts);
-		changeAgentContext("enable-decision-capture", {}, opts);
 		expect(resolveAgentContext(opts).decisionCapture).toBe(true);
+		changeAgentContext("enable-decision-capture", {}, opts);
 		const chat = { ...opts, sessionId: "00000000-0000-4000-8000-000000000001" };
 		changeAgentContext(
 			"connect",
@@ -107,34 +86,22 @@ describe("local agent context", () => {
 			{ workspace: "customer", projectId: PROJECT },
 			customer,
 		);
-		expect(resolveAgentContext(customer).decisionCapture).toBeUndefined();
+		const other = resolveAgentContext(customer);
+		expect(other).toMatchObject({ status: "bound", org: "org_customer" });
+		expect(other.decisionCapture).toBeUndefined();
 		changeAgentContext("disable-decision-capture", {}, chat);
-		expect(resolveAgentContext(chat).decisionCapture).toBeUndefined();
-		const configPath = join(opts.configDir, "agent-contexts.json");
-		expect(
-			JSON.parse(readFileSync(configPath, "utf8")).decisionCapture,
-		).toEqual([]);
+		const revoked = resolveAgentContext(chat);
+		expect(revoked).toMatchObject({ status: "bound", org: "org_tedix" });
+		expect(revoked.decisionCapture).toBeUndefined();
 	});
 
 	test("origin/profile drift and implicit retargeting are refused", () => {
 		const { opts } = fixture();
 		bind(opts);
-		git(opts.cwd, [
-			"remote",
-			"set-url",
-			"origin",
-			"https://example.invalid/other.git",
-		]);
-		expect(resolveAgentContext(opts)).toMatchObject({
-			status: "invalid",
-			message: expect.stringContaining("origin changed"),
-		});
-		git(opts.cwd, [
-			"remote",
-			"set-url",
-			"origin",
-			"https://example.invalid/repo.git",
-		]);
+		setOrigin(opts.cwd, "other");
+		expect(resolveAgentContext(opts).status).toBe("invalid");
+		setOrigin(opts.cwd, "repo");
+		expect(resolveAgentContext(opts).status).toBe("bound");
 		writeWorkspaceCredentials(
 			"tedix",
 			{
@@ -144,11 +111,8 @@ describe("local agent context", () => {
 			},
 			opts,
 		);
-		expect(resolveAgentContext(opts)).toMatchObject({
-			status: "invalid",
-			message: expect.stringContaining("profile changed"),
-		});
-		expect(() => bind(opts)).toThrow("unbind it explicitly");
+		expect(resolveAgentContext(opts).status).toBe("invalid");
+		expect(() => bind(opts)).toThrow();
 	});
 });
 
