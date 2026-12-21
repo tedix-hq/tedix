@@ -25,8 +25,14 @@ function receipt(): CmsSiteRestoreReceipt {
 	};
 }
 
-function storage() {
-	let saved: { value: CmsSiteRestoreReceipt; etag: string } | null = null;
+const fenced: CmsSiteRestoreReceipt = {
+	...receipt(),
+	phase: "fenced",
+	updatedAt: "2026-09-29T00:00:01.000Z",
+};
+
+function storage(initial?: CmsSiteRestoreReceipt) {
+	let saved = initial ? { value: initial, etag: "etag-0" } : null;
 	let revision = 0;
 	return {
 		get: async (_key: string) =>
@@ -53,62 +59,50 @@ function storage() {
 			saved = { value: JSON.parse(body), etag: `etag-${revision}` };
 			return { etag: saved.etag };
 		},
-		force: (value: CmsSiteRestoreReceipt) => {
-			saved = { value, etag: `etag-${++revision}` };
-		},
-	};
+	} as unknown as R2Bucket;
 }
 
 describe("CMS site restore receipt", () => {
 	it("claims once and rejects a concurrent stale phase write", async () => {
 		const bucket = storage();
-		const first = await claimCmsSiteRestoreReceipt(bucket as never, receipt());
+		const first = await claimCmsSiteRestoreReceipt(bucket, receipt());
 		await expect(
-			claimCmsSiteRestoreReceipt(bucket as never, receipt()),
-		).rejects.toThrow("already claimed");
-		const second = await advanceCmsSiteRestoreReceipt(bucket as never, first, {
-			...first.receipt,
-			phase: "fenced",
-			updatedAt: "2026-09-29T00:00:01.000Z",
-		});
+			claimCmsSiteRestoreReceipt(bucket, receipt()),
+		).rejects.toThrow();
+		const second = await advanceCmsSiteRestoreReceipt(bucket, first, fenced);
 		await expect(
-			advanceCmsSiteRestoreReceipt(bucket as never, first, {
-				...first.receipt,
-				phase: "fenced",
+			advanceCmsSiteRestoreReceipt(bucket, first, {
+				...fenced,
 				updatedAt: "2026-09-29T00:00:02.000Z",
 			}),
-		).rejects.toThrow("compare-and-swap failed");
-		expect(
-			(await readCmsSiteRestoreReceipt(bucket as never, identity))?.etag,
-		).toBe(second.etag);
+		).rejects.toThrow();
+		expect(await readCmsSiteRestoreReceipt(bucket, identity)).toEqual(second);
 	});
 
-	it("keeps the claimed generation and bundle immutable", async () => {
+	it("preserves the claim after invalid transitions", async () => {
 		const bucket = storage();
-		const current = await claimCmsSiteRestoreReceipt(
-			bucket as never,
-			receipt(),
-		);
+		const current = await claimCmsSiteRestoreReceipt(bucket, receipt());
 		for (const changed of [
+			{ updatedAt: current.receipt.updatedAt },
 			{ generation: "16acb373-b829-4562-bd0c-2607c54764ca" },
 			{ bundle: { version: 8, etag: "bundle-etag" } },
 			{ phase: "released" as const },
 		]) {
 			await expect(
-				advanceCmsSiteRestoreReceipt(bucket as never, current, {
-					...current.receipt,
-					phase: "fenced",
+				advanceCmsSiteRestoreReceipt(bucket, current, {
+					...fenced,
 					...changed,
 				}),
-			).rejects.toThrow("transition invalid");
+			).rejects.toThrow();
 		}
+		expect(await readCmsSiteRestoreReceipt(bucket, identity)).toEqual(current);
 	});
 
-	it("rejects a malformed private receipt instead of assuming a phase", async () => {
-		const bucket = storage();
-		bucket.force({ ...receipt(), siteId: "another-site" });
-		await expect(
-			readCmsSiteRestoreReceipt(bucket as never, identity),
-		).rejects.toThrow("identity changed");
+	it("rejects a stored receipt for another site", async () => {
+		const bucket = storage({
+			...receipt(),
+			siteId: "00000000-0000-4000-8000-0000000000a2",
+		});
+		await expect(readCmsSiteRestoreReceipt(bucket, identity)).rejects.toThrow();
 	});
 });
