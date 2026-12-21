@@ -12,7 +12,6 @@ import {
 	readLogStores,
 	readLogStoresAndArchives,
 } from "./log-store";
-import type { DbQueryClient } from "../query-client";
 import type { LogArchiveSource } from "./log-archive";
 
 function store(partition?: { from: string; to?: string }) {
@@ -40,7 +39,6 @@ describe("log partition directory", () => {
 		const logs = store();
 		const read = vi.fn(async () => []);
 		expect(await readLogStores(main.db, read)).toBeNull();
-		expect(read).not.toHaveBeenCalled();
 		configureLogStore(main.db, { LOGS_DB: logs.binding });
 		await expect(
 			readLogStores(main.db, read, { to: "2000-01-01" }),
@@ -48,7 +46,7 @@ describe("log partition directory", () => {
 		expect(read).not.toHaveBeenCalled();
 	});
 
-	it("discovers numbered partitions, reads all without a range and dedupes main first", async () => {
+	it("reads numbered partitions in numeric order without directory lookups, main first unless overridden", async () => {
 		const main = store();
 		const active = store({ from: "2026-03-01" });
 		const old = store({ from: "2026-01-01", to: "2026-01-31" });
@@ -62,44 +60,19 @@ describe("log partition directory", () => {
 			LOGS_DB: active.binding,
 			LOGS_DB_COPY: store().binding,
 		});
-		const stores = getLogStores(main.db)!;
-		expect(stores.partitions.map((p) => p.binding)).toEqual([
-			"LOGS_DB",
-			"LOGS_DB_2",
-			"LOGS_DB_12",
+		expect(getLogStores(main.db)?.logs?.$client).toBe(active.db.$client);
+		const logs = [active.db.$client, old.db.$client, middle.db.$client];
+		expect(await readLogStores(main.db, async (db) => db.$client)).toEqual([
+			main.db.$client,
+			...logs,
 		]);
-		expect(stores.logs?.$client).toBe(createDbClient(active.binding).$client);
-		const pages = await readLogStores(main.db, async (db) => [
-			{
-				id: "duplicate",
-				source: db.$client === main.db.$client ? "main" : "logs",
-			},
-			{
-				id: stores.partitions.find((p) => p.db === db)?.binding ?? "main",
-				source: "unique",
-			},
-		]);
-		expect(pages).toHaveLength(4);
+		expect(
+			await readLogStores(main.db, async (db) => db.$client, {
+				order: "logs-first",
+			}),
+		).toEqual([...logs, main.db.$client]);
 		for (const directory of directories)
 			expect(directory).not.toHaveBeenCalled();
-		const rows = mergeLogStoreRows(pages!);
-		expect(rows).toHaveLength(5);
-		expect(rows[0]).toEqual({ id: "duplicate", source: "main" });
-		expect(mergeLogStoreRows(pages!, { offset: 2, limit: 1 })).toEqual([
-			{ id: "LOGS_DB", source: "unique" },
-		]);
-	});
-
-	it("can invoke logs stores before main without changing the default", async () => {
-		const main = store();
-		const logs = store();
-		configureLogStore(main.db, { LOGS_DB: logs.binding });
-		const source = (db: DbQueryClient) =>
-			Promise.resolve(db.$client === main.db.$client ? "main" : "logs");
-		expect(await readLogStores(main.db, source)).toEqual(["main", "logs"]);
-		expect(
-			await readLogStores(main.db, source, { order: "logs-first" }),
-		).toEqual(["logs", "main"]);
 	});
 
 	it("skips non-overlapping partitions and includes boundary timestamps", async () => {
@@ -245,45 +218,41 @@ describe("log partition directory", () => {
 		expect(await readLogStores(main.db, async () => [])).toEqual([[], []]);
 	});
 
-	it("merges verified archive pages after database stores with main-first dedupe", async () => {
+	it("keeps the main copy and paginates after merging database and archive rows", async () => {
 		const main = store();
 		const logs = store();
 		const archive: LogArchiveSource = {
 			listPartitions: async () => [],
-			readPage: (async () => ({
-				rows: [
-					{ id: "duplicate", source: "archive" },
-					{ id: "archive-only", source: "archive" },
-				],
-				hasMore: false,
-			})) as LogArchiveSource["readPage"],
+			readPage: async () => ({ rows: [], hasMore: false }),
 			receipt: async () => null,
 		};
 		configureLogStore(main.db, { LOGS_DB: logs.binding }, [archive]);
 		const pages = await readLogStoresAndArchives(
 			main.db,
-			async (db) => [
-				{
-					id: "duplicate",
-					source: db.$client === main.db.$client ? "main" : "logs",
-				},
-			],
+			async (db) =>
+				db.$client === main.db.$client
+					? [{ id: "duplicate", source: "main" }]
+					: [
+							{ id: "duplicate", source: "logs" },
+							{ id: "logs-only", source: "logs" },
+						],
 			{
-				readArchive: (source) =>
-					source
-						.readPage<{ id: string; source: string }>({
-							table: "t",
-							ownerId: "o",
-							limit: 10,
-							order: "asc",
-						})
-						.then((page) => page.rows),
+				readArchive: async (source) => {
+					expect(source).toBe(archive);
+					return [
+						{ id: "duplicate", source: "archive" },
+						{ id: "archive-only", source: "archive" },
+					];
+				},
 			},
 		);
-		expect(pages).toHaveLength(3);
 		expect(mergeLogStoreRows(pages!)).toEqual([
 			{ id: "duplicate", source: "main" },
+			{ id: "logs-only", source: "logs" },
 			{ id: "archive-only", source: "archive" },
+		]);
+		expect(mergeLogStoreRows(pages!, { offset: 1, limit: 1 })).toEqual([
+			{ id: "logs-only", source: "logs" },
 		]);
 	});
 });
