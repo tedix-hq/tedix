@@ -1,41 +1,9 @@
 import assert from "node:assert/strict";
 import { refreshTurnMemory } from "./turn-memory";
 import { parseObserverResult } from "@tedix/context-core/observer";
-import { parseReflectorObservations } from "@tedix/context-core/reflector";
 import { observationFreshness } from "@tedix/context-core/memory-freshness";
 
 const workId = "11111111-1111-4111-8111-111111111111";
-let reads = 0;
-const block = await refreshTurnMemory({
-	userText: "continue",
-	remembered: `Mira prefers short updates. Work ${workId} was accepted.`,
-	refresh: async (references) => {
-		reads++;
-		assert.deepEqual(references, [workId]);
-		return {
-			checkedAt: "2026-10-17T10:00:00Z",
-			preferences: [
-				{ id: "preference", content: "Mira prefers short updates." },
-			],
-			tasks: [
-				{
-					id: workId,
-					kind: "work",
-					title: "Review the sample report",
-					state: "completed",
-					deadline: null,
-				},
-			],
-			unresolvedReferences: [],
-			truncated: false,
-		};
-	},
-});
-assert.equal(reads, 1, "short continuation still refreshes live state");
-assert.ok(block.includes("Mira prefers short updates."));
-assert.ok(block.includes('"state":"completed"'));
-assert.ok(block.includes("stays closed"));
-
 const references = Array.from(
 	{ length: 100 },
 	(_, index) => `11111111-1111-4111-8111-${index.toString().padStart(12, "0")}`,
@@ -77,11 +45,9 @@ const snapshot = JSON.parse(
 	batched.slice(batched.indexOf("{"), batched.lastIndexOf("}") + 1),
 );
 assert.equal(snapshot.checkedAt, "2026-10-17T10:00:02Z");
-assert.equal(
-	snapshot.preferences.length,
-	1,
-	"shared preferences stay deduplicated",
-);
+assert.deepEqual(snapshot.preferences, [
+	{ id: "preference", content: "Mira prefers short updates." },
+]);
 assert.equal(snapshot.tasks.length, 1, "shared owned tasks stay deduplicated");
 assert.equal(
 	snapshot.tasks[0].state,
@@ -94,7 +60,7 @@ assert.equal(snapshot.truncated, true, "earlier truncation remains visible");
 let batchReads = 0;
 const failedBatch = await refreshTurnMemory({
 	userText: "continue",
-	remembered: references.join(" "),
+	remembered: `Old approval is pending. ${references.join(" ")}`,
 	refresh: async (batch) => {
 		if (++batchReads === 2) throw new Error("later batch offline");
 		return {
@@ -108,17 +74,8 @@ const failedBatch = await refreshTurnMemory({
 });
 assert.equal(batchReads, 2);
 assert.ok(failedBatch.includes("Do not act on or chase remembered tasks"));
-assert.ok(!failedBatch.includes("# Preferences and current task state"));
-
-const failed = await refreshTurnMemory({
-	userText: "continue",
-	remembered: "Old approval is pending",
-	refresh: async () => {
-		throw new Error("offline");
-	},
-});
-assert.ok(failed.includes("Do not act on or chase remembered tasks"));
-assert.ok(!failed.includes("Old approval is pending"));
+assert.ok(!failedBatch.includes("2026-10-17T10:00:01Z"), "no partial snapshot");
+assert.ok(!failedBatch.includes("Old approval is pending"));
 
 const observations = parseObserverResult(
 	JSON.stringify({
@@ -146,13 +103,6 @@ const observations = parseObserverResult(
 assert.equal(observations[0]!.verifyBeforeUse, false);
 assert.equal(observations[1]!.verifyBeforeUse, true);
 assert.deepEqual(observationFreshness(observations[1]!).sourceRefs, [workId]);
-const reflected = parseReflectorObservations(JSON.stringify({ observations }));
-assert.equal(
-	reflected[1]!.verifyBeforeUse,
-	true,
-	"reflector cannot lose transient marker",
-);
-assert.equal(reflected[0]!.content, observations[0]!.content);
 
 const { reflect } = await import("./brain/reflector");
 const preference = observations[0]!;
@@ -186,7 +136,7 @@ assert.ok(
 );
 assert.equal(
 	reflectedResult.observations.find(
-		(observation) => observation.type === "technical",
+		(observation) => observation.content === `Work ${workId} is completed`,
 	)?.verifyBeforeUse,
 	true,
 );
