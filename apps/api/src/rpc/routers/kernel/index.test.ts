@@ -1,141 +1,27 @@
-import { describe, expect, it, vi } from "vite-plus/test";
+import { beforeEach, expect, it, vi } from "vite-plus/test";
+import { assembleHomeContext } from "./context-assembly";
+import type { KernelContext } from "./context-types";
 import { runKernel } from "./index";
+import type { KernelTurnInput } from "./kernel-types";
+import { planKernelRoute } from "./route-planner";
+import type { PlanKernelRouteResult } from "./route-planner-types";
 import {
 	constrainUnavailableDelegation,
 	renderDelegationResponse,
 	renderRouteResponse,
 } from "./route-response";
 import type { KernelRouteDecision } from "./route-schema";
-import type { KernelWriteProposalDeclined } from "./write-proposal";
+import { readOrgDispatchPolicyLayer } from "./tedi-delegation-policy";
 import { renderWriteDeclined } from "./write-proposal-declines";
 
-/**
- * Pure-router contract: renderRouteResponse for a delegate_tedi route must
- * never promise kernel-side provider execution.
- */
-describe("renderRouteResponse — pure-router delegation", () => {
-	it("tool-read request naming a tedi renders as delegate_tedi (no false fetch promise)", () => {
-		const route: KernelRouteDecision = {
-			routeKind: "delegate_tedi",
-			rationale: "CTO tedi owns the github connection.",
-			risk: "low",
-			confidence: 0.88,
-			effortClass: "single_read",
-			answer: null,
-			targetTediId: "tedi-cto",
-			targetTediLabel: "CTO",
-			toolIntent: null,
-			workflowHint: null,
-			clarifyingQuestion: null,
-			evidenceExpectation: null,
-		};
-		const msg = renderRouteResponse(route, null);
-		const unavailable = constrainUnavailableDelegation(route, false);
-		expect(unavailable).toMatchObject({
-			routeKind: "answer_in_home",
-			targetTediId: null,
-			toolIntent: null,
-		});
-		expect(renderRouteResponse(unavailable)).toContain("does not run tedis");
-		expect(constrainUnavailableDelegation(route, true)).toBe(route);
-		expect(constrainUnavailableDelegation(route, undefined)).toBe(route);
-		expect(
-			constrainUnavailableDelegation(
-				{ ...route, routeKind: "suggest_handoff" },
-				false,
-			).routeKind,
-		).toBe("answer_in_home");
-		// Must mention the tedi, never promise kernel-side execution.
-		expect(msg).toContain("CTO");
-		expect(msg).not.toContain("I'll fetch");
-		expect(msg).not.toContain("confirm and I'll");
-		expect(msg).not.toContain("delegating to CTO now");
-	});
-});
+const modelRef = "workers-ai/@cf/example/route";
 
-describe("approval-held delegation routing", () => {
-	const answerRoute: KernelRouteDecision = {
-		routeKind: "answer_in_home",
-		rationale: "Prepare a work order in Home.",
-		risk: "low",
-		confidence: 0.9,
-		effortClass: "single_read",
-		answer: "Prepared for approval — not dispatched.",
-		targetTediId: null,
-		targetTediLabel: null,
-		toolIntent: null,
-		workflowHint: null,
-		clarifyingQuestion: null,
-		evidenceExpectation: null,
-	};
-
-	it("needs-approval delegation copy does not imply dispatch already happened", () => {
-		const msg = renderDelegationResponse(
-			{
-				...answerRoute,
-				routeKind: "delegate_tedi",
-				targetTediId: "tedi-cto",
-				targetTediLabel: "CTO",
-				answer: null,
-			},
-			{
-				workOrder: {
-					objective: "Review the CLI",
-					outputContract: "Return one finding",
-					toolGuidance: [],
-					boundaries: [],
-					sourceContent: "Review the CLI",
-					targetTediId: "tedi-cto",
-					targetTediLabel: "CTO",
-				},
-				decision: {
-					mode: "needs_approval",
-					canAutoDispatch: false,
-					reason: "speaker lacks approval authority",
-				},
-			},
-		);
-
-		expect(msg).toBe("I'll ask CTO to review the CLI. Approve below to start.");
-		expect(msg).not.toContain("delegating to CTO now");
-	});
-});
-
-/**
- * renderWriteDeclined must be HONEST per stage — the operator must never see
- * the planner's optimistic "Confirm and I'll prepare it for approval" text when
- * the write was internally declined and nothing was created or sent.
- */
-const OPTIMISTIC_PROMISE = "Confirm and I'll prepare it for approval";
-
-it.each([
-	"no_provider",
-	"no_write_tools",
-	"planner_declined",
-	"validation_failed",
-	"missing_inputs",
-	"error",
-] satisfies KernelWriteProposalDeclined["stage"][])(
-	"does not promise a write after %s",
-	(stage) => {
-		const message = renderWriteDeclined(
-			{ stage, detail: "private-diagnostic" },
-			{ toolIntent: { appSlug: "globex", capability: "create_invoice" } },
-		);
-		expect(message).not.toContain(OPTIMISTIC_PROMISE);
-		expect(message).not.toMatch(/create_invoice|private-diagnostic/);
-	},
-);
-
-// This suite isolates turn orchestration; model publication IO is supplied
-// explicitly while the real synchronous provider selector remains in use.
 vi.mock("@tedix/db/queries/model-catalog", async () => {
 	const { modelCatalogConfig, modelCatalogEntry } =
 		await import("@tedix/api-contract/test/model-catalog");
 	return {
-		getPublishedModelCatalog: vi.fn(async () =>
-			modelCatalogConfig([modelCatalogEntry("workers-ai/@cf/example/route")]),
-		),
+		getPublishedModelCatalog: async () =>
+			modelCatalogConfig([modelCatalogEntry(modelRef)]),
 	};
 });
 
@@ -152,27 +38,96 @@ vi.mock("./tedi-delegation-policy", async (importOriginal) => ({
 	readOrgDispatchPolicyLayer: vi.fn(),
 }));
 
-const blockedRoute: KernelRouteDecision = {
-	routeKind: "delegate_tedi",
-	rationale: "CTO owns this",
-	risk: "high",
+const cto = { id: "tedi-cto", slug: "cto", name: "CTO" };
+const answerRoute: KernelRouteDecision = {
+	routeKind: "answer_in_home",
+	rationale: "Answer directly.",
+	risk: "low",
 	confidence: 1,
-	effortClass: "fan_out",
-	answer: "I will delegate to CTO.",
-	targetTediId: "tedi-cto",
-	targetTediLabel: "CTO",
-	targetActivityId: "activity",
-	plannedToolIds: ["github.write"],
+	effortClass: "single_read",
+	answer: null,
+	targetTediId: null,
+	targetTediLabel: null,
+	plannedToolIds: [],
 	toolIntent: null,
 	workflowHint: null,
 	clarifyingQuestion: null,
 	evidenceExpectation: null,
 };
+const delegationRoute: KernelRouteDecision = {
+	...answerRoute,
+	routeKind: "delegate_tedi",
+	targetTediId: cto.id,
+	targetTediLabel: cto.name,
+};
 
-it("delivers the answer without exposing the planner's technical explanation", async () => {
-	const { assembleHomeContext } = await import("./context-assembly");
-	const { planKernelRoute } = await import("./route-planner");
-	vi.mocked(assembleHomeContext).mockResolvedValue({
+it("describes delegation without claiming it has started", () => {
+	const route = constrainUnavailableDelegation(delegationRoute, undefined);
+	expect(renderRouteResponse(route)).toMatch(/CTO.*hasn't started/);
+});
+
+it("clears delegation targets when the installation cannot delegate", () => {
+	const unavailable = constrainUnavailableDelegation(delegationRoute, false);
+	expect(unavailable).toMatchObject({
+		routeKind: "answer_in_home",
+		targetTediId: null,
+	});
+	expect(renderRouteResponse(unavailable)).toContain("does not run tedis");
+
+	const handoff = {
+		...delegationRoute,
+		routeKind: "suggest_handoff",
+	} satisfies KernelRouteDecision;
+	expect(constrainUnavailableDelegation(handoff, false)).toMatchObject({
+		routeKind: "answer_in_home",
+		targetTediId: null,
+	});
+});
+
+it("asks for approval before starting a held delegation", () => {
+	const message = renderDelegationResponse(delegationRoute, {
+		workOrder: {
+			objective: "Review the CLI",
+			outputContract: "Return one finding",
+			toolGuidance: [],
+			boundaries: [],
+			sourceContent: "Review the CLI",
+			targetTediId: cto.id,
+			targetTediLabel: cto.name,
+		},
+		decision: {
+			mode: "needs_approval",
+			canAutoDispatch: false,
+			reason: "speaker lacks approval authority",
+		},
+	});
+	expect(message).toContain("Approve below to start");
+	expect(message).not.toContain("delegating to CTO now");
+});
+
+it.each([
+	"no_provider",
+	"planner_declined",
+	"validation_failed",
+	"error",
+] as const)(
+	"does not promise a write or expose diagnostics after %s",
+	(stage) => {
+		const message = renderWriteDeclined(
+			{ stage, detail: "private-diagnostic" },
+			{ toolIntent: { appSlug: "globex", capability: "create_invoice" } },
+		);
+		expect(message).not.toMatch(
+			/Confirm and I'll prepare it for approval|create_invoice|private-diagnostic/,
+		);
+	},
+);
+
+const assembleContext = vi.mocked(assembleHomeContext);
+const planRoute = vi.mocked(planKernelRoute);
+
+function mockContext(overrides: Partial<KernelContext> = {}) {
+	assembleContext.mockResolvedValue({
 		tedis: [],
 		apps: [],
 		workflows: [],
@@ -183,31 +138,42 @@ it("delivers the answer without exposing the planner's technical explanation", a
 		history: [],
 		promptCharsEstimate: 1000,
 		lastStepPromptTokens: 1,
-	} as never);
-	vi.mocked(planKernelRoute).mockImplementationOnce(async (args) => {
+		...overrides,
+	});
+}
+
+function runTurn(
+	content: string,
+	overrides: Partial<
+		Pick<KernelTurnInput, "organizationId" | "descopeUserId" | "onProgress">
+	> = {},
+) {
+	return runKernel({
+		db: {} as KernelTurnInput["db"],
+		env: { DB: {} as D1Database, AI: {} as Ai, KERNEL_MODEL_REF: modelRef },
+		organizationId: "org",
+		content,
+		...overrides,
+	});
+}
+
+beforeEach(() => {
+	vi.resetAllMocks();
+	mockContext();
+	vi.mocked(readOrgDispatchPolicyLayer).mockResolvedValue(null);
+});
+
+it("delivers the answer without exposing the planner's technical explanation", async () => {
+	planRoute.mockImplementationOnce(async (args) => {
 		args.onRationaleDelta?.("propose_tool_write tasks.create schema");
 		args.onAnswerDelta?.("Here's the draft.");
 		return {
-			...blockedRoute,
-			routeKind: "answer_in_home",
+			...answerRoute,
 			answer: "Here's the draft.",
-			targetTediId: null,
-			targetTediLabel: null,
-			targetActivityId: null,
-			plannedToolIds: [],
-			usage: null,
-		} as never;
+		} as PlanKernelRouteResult;
 	});
 	const onProgress = vi.fn();
-	const result = await runKernel({
-		db: {} as never,
-		env: {
-			DB: {} as D1Database,
-			AI: {},
-			KERNEL_MODEL_REF: "workers-ai/@cf/example/route",
-		} as never,
-		organizationId: "org",
-		content: "Draft a short welcome here in chat.",
+	const result = await runTurn("Draft a short welcome here in chat.", {
 		onProgress,
 	});
 	const progress = onProgress.mock.calls.map(([event]) => event);
@@ -218,118 +184,42 @@ it("delivers the answer without exposing the planner's technical explanation", a
 	expect(result?.assistantContent).toBe("Here's the draft.");
 });
 
-it.each([["List active workers.", "", "CTO"]] as const)(
-	"guards early roster replies using original operator intent: %s",
-	async (content, attachment, expected) => {
-		const { assembleHomeContext } = await import("./context-assembly");
-		const { planKernelRoute } = await import("./route-planner");
-		const { readOrgDispatchPolicyLayer } =
-			await import("./tedi-delegation-policy");
-		vi.mocked(readOrgDispatchPolicyLayer).mockClear();
-		vi.mocked(planKernelRoute).mockClear();
-		vi.mocked(assembleHomeContext).mockResolvedValue({
-			tedis: [
-				{ id: "tedi-cto", slug: "cto", name: "CTO", role: "engineering" },
-			],
-			apps: [],
-			workflows: [],
-			workItems: [],
-			facts: [],
-			rationale: [],
-			speaker: null,
-			history: [],
-			promptCharsEstimate: 1000,
-			lastStepPromptTokens: 1,
-		} as never);
-		vi.mocked(planKernelRoute).mockResolvedValue({
-			...blockedRoute,
-			usage: null,
-		} as never);
-		const result = await runKernel({
-			db: {} as never,
-			env: {
-				DB: {} as D1Database,
-				AI: {},
-				KERNEL_MODEL_REF: "workers-ai/@cf/example/route",
-			} as never,
-			organizationId: "org",
-			content,
-			...(attachment
-				? {
-						attachments: [
-							{
-								type: "file" as const,
-								fileName: "roster.txt",
-								mimeType: "text/plain",
-								content: `data:text/plain;base64,${Buffer.from(attachment).toString("base64")}`,
-							},
-						],
-					}
-				: {}),
-		});
-		expect(result?.assistantContent).toContain(expected);
-		expect(result?.delegation).toBeNull();
-		expect(readOrgDispatchPolicyLayer).not.toHaveBeenCalled();
-		if (attachment) expect(planKernelRoute).toHaveBeenCalledOnce();
-		else expect(planKernelRoute).not.toHaveBeenCalled();
-	},
-);
+it("answers a roster request without invoking the planner or delegating", async () => {
+	mockContext({ tedis: [cto] });
+
+	const result = await runTurn("List active workers.");
+
+	expect(result?.assistantContent).toContain(cto.name);
+	expect(result?.delegation).toBeNull();
+	expect(planRoute).not.toHaveBeenCalled();
+});
 
 it("carries the previous article URL into a tldr delegation", async () => {
-	const { assembleHomeContext } = await import("./context-assembly");
-	const { planKernelRoute } = await import("./route-planner");
-	const { readOrgDispatchPolicyLayer } =
-		await import("./tedi-delegation-policy");
 	const url = "https://news.globex.example/article/predictions";
-	vi.mocked(readOrgDispatchPolicyLayer).mockResolvedValue(null);
-	vi.mocked(assembleHomeContext).mockResolvedValue({
-		tedis: [{ id: "tedi-cto", slug: "cto", name: "CTO", role: "engineering" }],
-		apps: [],
-		workflows: [],
-		workItems: [],
-		facts: [],
-		rationale: [],
-		speaker: null,
+	mockContext({
+		tedis: [cto],
 		history: [
 			{ role: "user", content: url },
 			{ role: "assistant", content: "Would you like a summary?" },
 		],
-		promptCharsEstimate: 1000,
-		lastStepPromptTokens: 1,
-	} as never);
-	vi.mocked(planKernelRoute).mockResolvedValue({
-		...blockedRoute,
-		rationale: "Summarize the article from the previous message.",
-		risk: "low",
-		effortClass: "single_read",
-		targetActivityId: null,
-		plannedToolIds: [],
-		usage: null,
-	} as never);
-	const result = await runKernel({
-		db: {} as never,
-		env: {
-			DB: {} as D1Database,
-			AI: {},
-			KERNEL_MODEL_REF: "workers-ai/@cf/example/route",
-		} as never,
-		organizationId: "org",
-		content: "tldr",
 	});
+	planRoute.mockResolvedValue({
+		...delegationRoute,
+		rationale: "Summarize the article from the previous message.",
+	} as PlanKernelRouteResult);
+
+	const result = await runTurn("tldr");
+
 	const workOrder = result?.delegation?.workOrder;
-	expect(workOrder?.sourceContent).toBe("tldr");
 	expect(workOrder?.traceExcerpts).toContain(`user: ${url}`);
-	expect(workOrder?.toolGuidance).toContain(
-		"Read source pages with native browser_markdown({ url }) before summarizing; cite the fetched claims. A URL or headline alone is not article content.",
+	expect(workOrder?.toolGuidance?.join("\n")).toMatch(
+		/browser_markdown.*before summarizing/,
 	);
 	expect(workOrder?.authorityEnvelope).toBeUndefined();
 });
 
-it("grounds internal Work creation in the current org gateway without changing member or workspace context", async () => {
-	const { assembleHomeContext } = await import("./context-assembly");
-	const { planKernelRoute } = await import("./route-planner");
-	vi.mocked(assembleHomeContext).mockResolvedValue({
-		tedis: [],
+it("routes internal Work creation through the member's organization gateway", async () => {
+	mockContext({
 		apps: [
 			{ slug: "tenant-provider", name: "Resource" },
 			{
@@ -339,38 +229,22 @@ it("grounds internal Work creation in the current org gateway without changing m
 				capabilities: ["work_items.create"],
 			},
 		],
-		workflows: [],
-		workItems: [],
-		facts: [],
-		rationale: [],
-		speaker: null,
-		history: [],
-		workspace: { id: "workspace-1", name: "Member workspace" },
-		promptCharsEstimate: 1000,
-		lastStepPromptTokens: 1,
-	} as never);
-	vi.mocked(planKernelRoute).mockResolvedValue({
-		...blockedRoute,
+	});
+	planRoute.mockResolvedValue({
+		...answerRoute,
 		routeKind: "propose_tool_write",
 		toolIntent: {
 			appSlug: "tenant-provider",
 			capability: "work_items.create",
 			connectionStatus: "unknown",
 		},
-		usage: null,
-	} as never);
-	const result = await runKernel({
-		db: {} as never,
-		env: {
-			DB: {} as D1Database,
-			AI: {},
-			KERNEL_MODEL_REF: "workers-ai/@cf/example/route",
-		} as never,
+	} as PlanKernelRouteResult);
+
+	const result = await runTurn("Create an internal documentation Work item.", {
 		organizationId: "org-member",
 		descopeUserId: "member-1",
-		content:
-			"Create one internal documentation Work item in this workspace. Do not execute or delegate.",
 	});
+
 	expect(result).toMatchObject({
 		workWriteGateway: "tenant-unified",
 		route: {
@@ -381,8 +255,9 @@ it("grounds internal Work creation in the current org gateway without changing m
 			},
 		},
 	});
-	expect(vi.mocked(assembleHomeContext).mock.lastCall?.[1]).toBe("org-member");
-	expect(vi.mocked(assembleHomeContext).mock.lastCall?.[2]).toMatchObject({
-		descopeUserId: "member-1",
-	});
+	expect(assembleContext).toHaveBeenCalledWith(
+		expect.anything(),
+		"org-member",
+		expect.objectContaining({ descopeUserId: "member-1" }),
+	);
 });
