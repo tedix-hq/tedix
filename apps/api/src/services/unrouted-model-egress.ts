@@ -139,12 +139,10 @@ export function organizationModelEnv<
 									"Workers AI credit admission requires a configured surface",
 								);
 							const serialized = JSON.stringify(body);
-							const {
-								estimateKernelTokens,
-								reserveKernelBilling,
-								kernelRegionalExecution,
-								applyKernelProviderCredential,
-							} = await import("../rpc/routers/kernel/billing-reservation");
+							const { estimateKernelTokens, reserveKernelBilling } =
+								await import("../rpc/routers/kernel/billing-reservation");
+							const { kernelRegionalExecution, applyKernelProviderCredential } =
+								await import("../rpc/routers/kernel/billing-execution");
 							const { kernelGatewayMetadata } =
 								await import("../rpc/routers/kernel/gateway-attribution");
 							const admitted = await reserveKernelBilling(env, {

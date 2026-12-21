@@ -14,6 +14,8 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("./kernel/billing-reservation", () => ({
 	reserveKernelBilling: mocks.reserve,
+}));
+vi.mock("./kernel/billing-execution", () => ({
 	kernelRegionalExecution: () => undefined,
 	kernelProviderRate: mocks.rate,
 	applyKernelProviderCredential: () => false,

@@ -2,78 +2,19 @@ import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { modelInputModality } from "@tedix/api-contract/schemas/data-residency";
 import type { ProviderExecutionIdentity } from "@tedix/api-contract/schemas/provider-execution";
 
-import type { AuthorizeRuntimeInferenceInput } from "@tedix/api-contract/schemas/runtime-entitlements";
 import {
+	type AuthorizeRuntimeInferenceInput,
 	AuthorizeRuntimeInferenceResponseSchema,
 	RuntimeEntitlementDenialCodeSchema,
-	type AdmittedProviderRate,
 } from "@tedix/api-contract/schemas/runtime-entitlements";
-import { applyProviderApiKey } from "@tedix/workers-ai/gateway-transport";
+import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
 import type { z } from "zod";
 import { resolveBillingSettlementMode } from "../../../lib/billing-settlement-mode";
 import { walletRpc } from "../../../lib/wallet-rpc";
 import { authorizeRuntimeInference } from "../../../services/runtime-entitlement-admission";
 import { releaseInferenceReservation } from "../../../services/workspace-inference-admission";
+import { bindKernelExecution } from "./billing-execution";
 import type { KernelGatewayContext } from "./gateway-attribution";
-import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
-
-const providerCredentials = new WeakMap<
-	KernelGatewayContext,
-	{
-		apiKey: string;
-		execution: ProviderExecutionIdentity;
-		ownKey: boolean;
-		headers?: Record<string, string>;
-	}
->();
-export function kernelRegionalExecution(context: KernelGatewayContext) {
-	return providerCredentials.get(context)?.execution;
-}
-export function kernelOwnKeyExecution(context: KernelGatewayContext) {
-	const credential = providerCredentials.get(context);
-	return credential?.ownKey ? credential.execution : undefined;
-}
-export function applyKernelGatewayCredential(
-	context: KernelGatewayContext,
-	headers: Headers,
-): boolean {
-	const key = providerCredentials.get(context);
-	if (key?.execution.apiKind !== "tenant-chat" || !key.ownKey) return false;
-	headers.set("authorization", `Bearer ${key.apiKey}`);
-	for (const [name, value] of Object.entries(key.headers ?? {}))
-		headers.set(name, value);
-	return true;
-}
-const providerRates = new WeakMap<KernelGatewayContext, AdmittedProviderRate>();
-const providerKeys = new WeakMap<
-	KernelGatewayContext,
-	{
-		accessKeyId: string;
-		secretAccessKey: string;
-		execution: ProviderExecutionIdentity;
-	}
->();
-/** The organization's own AWS key admission chose for this Bedrock send. */
-export function kernelBedrockOwnKey(context: KernelGatewayContext) {
-	return providerKeys.get(context) ?? null;
-}
-/** The governed rate admission resolved for this send, for `cf-aig-custom-cost`. */
-export function kernelProviderRate(context: KernelGatewayContext) {
-	return providerRates.get(context);
-}
-export function applyKernelProviderCredential(
-	context: KernelGatewayContext,
-	headers: Headers,
-): boolean {
-	const key = providerCredentials.get(context);
-	if (!key) return false;
-	applyProviderApiKey(headers, {
-		provider: key.execution.provider,
-		apiKey: key.apiKey,
-		ownKey: key.ownKey,
-	});
-	return true;
-}
 
 /**
  * Canonical policy-denial marker. `billingPolicyDenialCode` in
@@ -281,18 +222,6 @@ export async function reserveKernelBilling(
 		executionId: decision.executionId,
 		billingReservationId: decision.reservationId ?? undefined,
 	};
-	if (decision.providerRate) providerRates.set(result, decision.providerRate);
-	if (decision.providerAwsCredentials && decision.providerExecution)
-		providerKeys.set(result, {
-			...decision.providerAwsCredentials,
-			execution: decision.providerExecution,
-		});
-	if (decision.providerApiKey)
-		providerCredentials.set(result, {
-			apiKey: decision.providerApiKey,
-			execution: decision.providerExecution ?? input.execution,
-			ownKey: Boolean(decision.providerKeyId),
-			headers: decision.providerHeaders,
-		});
+	bindKernelExecution(result, decision, input.execution);
 	return result;
 }

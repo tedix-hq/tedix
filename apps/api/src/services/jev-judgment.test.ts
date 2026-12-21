@@ -63,9 +63,14 @@ vi.mock(
 			typeof import("../rpc/routers/kernel/billing-reservation")
 		>()),
 		reserveKernelBilling: mocks.reserve,
-		kernelRegionalExecution: mocks.regional,
 	}),
 );
+vi.mock("../rpc/routers/kernel/billing-execution", async (original) => ({
+	...(await original<
+		typeof import("../rpc/routers/kernel/billing-execution")
+	>()),
+	kernelRegionalExecution: mocks.regional,
+}));
 vi.mock("./provider-model-pricing", () => ({
 	resolveProviderModelRate: mocks.rate,
 }));

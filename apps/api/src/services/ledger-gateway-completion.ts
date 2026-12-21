@@ -16,8 +16,8 @@ import {
 	applyKernelProviderCredential,
 	kernelProviderRate,
 	kernelRegionalExecution,
-	reserveKernelBilling,
-} from "../rpc/routers/kernel/billing-reservation";
+} from "../rpc/routers/kernel/billing-execution";
+import { reserveKernelBilling } from "../rpc/routers/kernel/billing-reservation";
 import { kernelGatewayMetadata } from "../rpc/routers/kernel/gateway-attribution";
 
 export type LedgerGatewayEnv = AiGatewayTransportEnv & {

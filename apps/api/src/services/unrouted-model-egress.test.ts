@@ -1,4 +1,5 @@
 import { azureDirectExecutionIdentity } from "@tedix/api-contract/schemas/provider-execution";
+import "@tedix/db/test/register-mocked-d1-client";
 import {
 	afterEach,
 	beforeEach,
@@ -20,6 +21,11 @@ vi.mock("../rpc/routers/kernel/billing-reservation", async (original) => ({
 		typeof import("../rpc/routers/kernel/billing-reservation")
 	>()),
 	reserveKernelBilling: reserve,
+}));
+vi.mock("../rpc/routers/kernel/billing-execution", async (original) => ({
+	...(await original<
+		typeof import("../rpc/routers/kernel/billing-execution")
+	>()),
 	kernelRegionalExecution: routed,
 	applyKernelProviderCredential: credential,
 	kernelProviderRate: () => undefined,
@@ -30,6 +36,9 @@ vi.mock("@tedix/db/queries/runner-policy", () => ({
 vi.mock("./provider-key-usage", () => ({
 	recordProviderKeyUsage: recordUsage,
 	clearProviderKeyUsageEstimate: clearUsageEstimate,
+}));
+vi.mock("@tedix/db/client", () => ({
+	createDbClient: () => primaryDb,
 }));
 vi.mock("@tedix/db/query-client", () => ({
 	createDbQueryClient: () => primaryDb,

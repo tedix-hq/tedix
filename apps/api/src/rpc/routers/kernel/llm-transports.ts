@@ -33,8 +33,8 @@ import {
 	kernelBedrockOwnKey,
 	kernelRegionalExecution,
 	kernelOwnKeyExecution,
-	reserveKernelBilling,
-} from "./billing-reservation";
+} from "./billing-execution";
+import { reserveKernelBilling } from "./billing-reservation";
 import {
 	kernelGatewayMetadata,
 	type KernelGatewayContext,

@@ -11,8 +11,8 @@ import { emitCallCostDataPoints } from "../lib/analytics-engine-call-costs";
 import {
 	applyKernelProviderCredential,
 	kernelRegionalExecution,
-	reserveKernelBilling,
-} from "../rpc/routers/kernel/billing-reservation";
+} from "../rpc/routers/kernel/billing-execution";
+import { reserveKernelBilling } from "../rpc/routers/kernel/billing-reservation";
 import { createProviderUsagePricer } from "./provider-model-pricing";
 import { recordProviderKeyUsage } from "./provider-key-usage";
 import { walletRpc } from "../lib/wallet-rpc";

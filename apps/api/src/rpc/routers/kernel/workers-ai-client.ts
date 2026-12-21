@@ -28,8 +28,8 @@ import type { WorkersAiTransportEnv } from "@tedix/workers-ai/transport-types";
 import {
 	applyKernelProviderCredential,
 	kernelRegionalExecution,
-	reserveKernelBilling,
-} from "./billing-reservation";
+} from "./billing-execution";
+import { reserveKernelBilling } from "./billing-reservation";
 import { recordProviderKeyUsage } from "../../../services/provider-key-usage";
 import { coreDb } from "@tedix/db/core-store/scope";
 import {

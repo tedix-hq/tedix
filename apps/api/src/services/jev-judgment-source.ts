@@ -19,8 +19,10 @@ import {
 } from "@tedix/db/utils/model-pricing";
 import {
 	applyKernelProviderCredential,
-	billingPolicyDenialCode,
 	kernelRegionalExecution,
+} from "../rpc/routers/kernel/billing-execution";
+import {
+	billingPolicyDenialCode,
 	reserveKernelBilling,
 } from "../rpc/routers/kernel/billing-reservation";
 import {

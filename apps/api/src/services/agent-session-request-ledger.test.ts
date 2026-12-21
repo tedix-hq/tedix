@@ -31,6 +31,8 @@ const billing = vi.hoisted(() => {
 });
 vi.mock("../rpc/routers/kernel/billing-reservation", () => ({
 	reserveKernelBilling: billing.reserve,
+}));
+vi.mock("../rpc/routers/kernel/billing-execution", () => ({
 	kernelRegionalExecution: () => undefined,
 	kernelProviderRate: () => undefined,
 	applyKernelProviderCredential: () => false,

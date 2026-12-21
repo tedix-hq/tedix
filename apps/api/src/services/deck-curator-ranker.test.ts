@@ -48,6 +48,9 @@ vi.mock("@tedix/db/queries/runner-policy", () => ({
 vi.mock("../rpc/routers/kernel/billing-reservation", async (original) => ({
 	...(await original<object>()),
 	reserveKernelBilling: mocks.admit,
+}));
+vi.mock("../rpc/routers/kernel/billing-execution", async (original) => ({
+	...(await original<object>()),
 	// Admission resolves the gateway key; this fake stands in for it.
 	applyKernelGatewayCredential: (_context: unknown, headers: Headers) => {
 		headers.set("authorization", "Bearer own-gateway-key");
