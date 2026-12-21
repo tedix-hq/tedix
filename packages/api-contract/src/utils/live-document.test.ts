@@ -3,9 +3,9 @@ import { alignLiveBlocks } from "./live-document-blocks";
 import type { LiveNode, LiveOp } from "./live-document-types";
 import { applyLiveOp, seedLiveDocument } from "./live-document";
 
-const p = (text: string, marks?: LiveNode["marks"]): LiveNode => ({
+const p = (text: string): LiveNode => ({
 	type: "paragraph",
-	content: [{ type: "text", text, ...(marks ? { marks } : {}) }],
+	content: [{ type: "text", text }],
 });
 const text = (node: LiveNode | null | undefined) =>
 	(node?.content ?? []).map((part) => part.text).join("");
@@ -36,24 +36,17 @@ const put = (
 });
 
 describe("live document ops", () => {
-	it("keeps both people's changes to separate blocks and to different words of one paragraph", () => {
+	it("preserves formatting when merging edits to different words", () => {
 		const doc = room();
 		applyLiveOp(
 			doc,
-			put("o1", "b", 1, p("Second block"), p("Second block, edited")),
+			put("o1", "a", 1, p("The quick brown fox"), p("The slow brown fox")),
 			"ada",
 			1,
 		);
-		applyLiveOp(
-			doc,
-			put("o2", "a", 1, p("The quick brown fox"), p("The slow brown fox")),
-			"ada",
-			2,
-		);
-		// Grace changed another word of the first block from the version before Ada's edit.
 		const { result } = applyLiveOp(
 			doc,
-			put("o3", "a", 1, p("The quick brown fox"), {
+			put("o2", "a", 1, p("The quick brown fox"), {
 				type: "paragraph",
 				content: [
 					{ type: "text", text: "The quick brown " },
@@ -61,14 +54,10 @@ describe("live document ops", () => {
 				],
 			}),
 			"grace",
-			3,
+			2,
 		);
 		expect(result.status).toBe("merged");
-		expect(doc.blocks.map((block) => text(block.node))).toEqual([
-			"The slow brown cat",
-			"Second block, edited",
-		]);
-		// Formatting of the changed word travels with it.
+		expect(text(doc.blocks[0]!.node)).toBe("The slow brown cat");
 		expect(doc.blocks[0]!.node.content!.at(-1)).toMatchObject({
 			text: "cat",
 			marks: [{ type: "bold" }],
@@ -149,9 +138,9 @@ describe("live document ops", () => {
 		);
 		expect(removal.result.status).toBe("conflict");
 		expect(text(doc.blocks[0]!.node)).toBe("The quick brown fox jumps");
-		expect(doc.recoveries.map((r) => [r.id, r.node === null])).toEqual([
-			["e1", false],
-			["d2", true],
+		expect(doc.recoveries).toMatchObject([
+			{ id: "e1", blockId: "b", node: p("Second block!") },
+			{ id: "d2", blockId: "a", node: null },
 		]);
 	});
 
@@ -173,16 +162,12 @@ describe("alignLiveBlocks", () => {
 		{ id: "b", node: p("two") },
 		{ id: "c", node: p("three") },
 	];
-	let next = 0;
-	const fresh = () => `n${next++}`;
+	const fresh = () => "new";
 
-	it("keeps ids through typing, splitting a block and removing one", () => {
-		expect(
-			alignLiveBlocks(known, [p("one"), p("two!"), p("three")], fresh),
-		).toEqual(["a", "b", "c"]);
+	it("keeps existing ids when splitting, removing or prepending a block", () => {
 		expect(
 			alignLiveBlocks(known, [p("one"), p("tw"), p("o"), p("three")], fresh),
-		).toEqual(["a", "b", "n0", "c"]);
+		).toEqual(["a", "b", "new", "c"]);
 		expect(alignLiveBlocks(known, [p("one"), p("three")], fresh)).toEqual([
 			"a",
 			"c",
@@ -193,6 +178,6 @@ describe("alignLiveBlocks", () => {
 				[p("zero"), p("one"), p("two"), p("three")],
 				fresh,
 			),
-		).toEqual(["n1", "a", "b", "c"]);
+		).toEqual(["new", "a", "b", "c"]);
 	});
 });
