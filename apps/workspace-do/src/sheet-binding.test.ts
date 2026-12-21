@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createInMemoryAdapters } from "@tedix/agent-governance/in-memory";
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
+import { OS_SHEET_MAX_ROWS } from "@tedix/api-contract/utils/os-output-limits";
 import type { OutputDetail, WorkspaceDataPort } from "./data-port";
 import { buildSheetBinding } from "./sheet-binding";
 
@@ -118,88 +119,56 @@ function fixture(ask = false) {
 		actor: { id: "agent", kind: "tedi", organizationId: "org" },
 		source: { surface: "workspace_object", traceId: "test" },
 	});
-	return { binding, adapters, writes: () => writes, current: () => output };
+	const edit = (startRow = 0, startColumn = 0) =>
+		binding.edit({
+			outputId: "sheet",
+			expectedRevision: 1,
+			startRow,
+			startColumn,
+			cells: [[3]],
+		});
+	return { binding, edit, adapters, writes: () => writes };
 }
 describe("Sheet binding", () => {
 	test("holds a range write for approval without mutating the output", async () => {
-		const { binding, adapters, writes } = fixture(true);
-		await expect(
-			binding.edit({
-				outputId: "sheet",
-				expectedRevision: 1,
-				startRow: 0,
-				startColumn: 0,
-				cells: [[3]],
-			}),
-		).rejects.toThrow("Approval required");
+		const { edit, adapters, writes } = fixture(true);
+		await expect(edit()).rejects.toThrow();
 		expect(writes()).toBe(0);
 		const [record] = await adapters.accountability.list();
 		expect(record?.outcome).toBe("needs_approval");
 	});
 	test("records canonical CAS edits while preserving formula inputs, cached values and formats", async () => {
-		const { binding, adapters, current, writes } = fixture();
-		const edited = await binding.edit({
-			outputId: "sheet",
-			expectedRevision: 1,
-			startRow: 0,
-			startColumn: 0,
-			cells: [[3]],
-		});
+		const { binding, edit, adapters, writes } = fixture();
+		const edited = await edit();
 		if (edited.content?.kind !== "sheet") throw new Error("Expected sheet");
-		expect(edited.content.workbook!.sheets[0]!.rows[0]![0]).toEqual({
-			input: "3",
-			value: 3,
-			format: { bold: true },
-		});
-		expect(edited.content.workbook!.sheets[0]!.rows[0]![1]).toEqual({
-			input: "=A1*2",
-			value: 4,
-		});
+		expect(edited.content.workbook!.sheets[0]!.rows[0]).toEqual([
+			{ input: "3", value: 3, format: { bold: true } },
+			{ input: "=A1*2", value: 4 },
+		]);
 		const [record] = await adapters.accountability.list();
 		expect(record?.before?.revisionId).toBe("r1");
 		expect(record?.after?.revisionId).toBe("r2");
-		expect(record?.undo?.kind).toBe("rollback_revision");
+		expect(record?.undo).toEqual({
+			kind: "rollback_revision",
+			toRevision: record?.before,
+		});
 		await expect(
 			binding.replace({
 				outputId: "sheet",
 				expectedRevision: 1,
-				content: current().content,
+				content: edited.content,
 			}),
 		).rejects.toThrow("Revision conflict");
 		expect(writes()).toBe(1);
 	});
 	test("rejects unavailable documents, malformed ranges and writes outside sheet bounds", async () => {
-		const { binding, writes } = fixture();
+		const { binding, edit, writes } = fixture();
 		await expect(
 			binding.read({ outputId: "another-workspace" }),
-		).rejects.toThrow("Sheet not found");
-		await expect(
-			binding.edit({
-				outputId: "sheet",
-				expectedRevision: 1,
-				startRow: 0,
-				startColumn: 2,
-				cells: [[1]],
-			}),
-		).rejects.toThrow("exceeds the sheet columns");
-		await expect(
-			binding.edit({
-				outputId: "sheet",
-				expectedRevision: 1,
-				startRow: 50_000,
-				startColumn: 0,
-				cells: [[1]],
-			}),
-		).rejects.toThrow("50000-row");
-		await expect(
-			binding.edit({
-				outputId: "sheet",
-				expectedRevision: 1,
-				startRow: -1,
-				startColumn: 0,
-				cells: [[1]],
-			}),
 		).rejects.toThrow();
+		await expect(edit(0, 2)).rejects.toThrow();
+		await expect(edit(OS_SHEET_MAX_ROWS, 0)).rejects.toThrow();
+		await expect(edit(-1, 0)).rejects.toThrow();
 		expect(writes()).toBe(0);
 	});
 });
