@@ -1,6 +1,6 @@
 import type { BaseContext } from "../../orpc";
 import { getMappedDispatchRunId } from "@tedix/db/queries/cognitive-runtime";
-import type { TediRuntimeEventRow } from "@tedix/db/queries/tedi-runtime-events";
+import type { TediRuntimeEventRow } from "@tedix/db/queries/tedi-runtime-event-writes";
 import type {
 	TediConversation,
 	TediMessage,

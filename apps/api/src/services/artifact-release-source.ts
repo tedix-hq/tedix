@@ -1,6 +1,6 @@
 import { getArtifactContributionReceiptForRelease } from "@tedix/db/queries/artifact-policy/releases";
 import { getTediArtifact } from "@tedix/db/queries/cognitive-runtime";
-import { getTediRuntimeEventById } from "@tedix/db/queries/tedi-runtime-events";
+import { getTediRuntimeEventById } from "@tedix/db/queries/tedi-runtime-event-writes";
 import { parseOwnedReadObservations } from "@tedix/mcp-shared/read-observation-receipt";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import type { BaseContext } from "../rpc/orpc";

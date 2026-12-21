@@ -3,7 +3,7 @@ import type { getTediArtifact } from "@tedix/db/queries/cognitive-runtime";
 import { getKernelConversation } from "@tedix/db/queries/kernel-conversations/reads";
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { isTediConversationDeleted } from "@tedix/db/queries/tedi-conversations";
-import { getTediRuntimeEventById } from "@tedix/db/queries/tedi-runtime-events";
+import { getTediRuntimeEventById } from "@tedix/db/queries/tedi-runtime-event-writes";
 import { resolveKernelConversationAccess } from "../kernel/conversation-access";
 import type { BaseContext } from "../rpc/orpc";
 

@@ -3,9 +3,11 @@ import type { BaseContext } from "../../orpc";
 import {
 	listTediRuntimeEventsForRouter,
 	MAX_TEDI_RUNTIME_EVENT_READ_LIMIT,
+} from "@tedix/db/queries/tedi-runtime-events";
+import {
 	type TediRuntimeEventRow,
 	updateTediRuntimeEventPayload,
-} from "@tedix/db/queries/tedi-runtime-events";
+} from "@tedix/db/queries/tedi-runtime-event-writes";
 import { listTediRunConversationHints } from "@tedix/db/queries/tedi-conversations";
 import type {
 	TediRuntimeEvent,

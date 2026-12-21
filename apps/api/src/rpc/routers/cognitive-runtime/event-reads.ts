@@ -1,10 +1,10 @@
 import { requireOrgId } from "../../org-scope";
 import type { BaseContext } from "../../orpc";
-import {
-	type TediRuntimeEventKind,
-	type TediRuntimeEventRow,
-	listTediRuntimeEventsForRouter,
-} from "@tedix/db/queries/tedi-runtime-events";
+import type {
+	TediRuntimeEventKind,
+	TediRuntimeEventRow,
+} from "@tedix/db/queries/tedi-runtime-event-writes";
+import { listTediRuntimeEventsForRouter } from "@tedix/db/queries/tedi-runtime-events";
 
 /**
  * Write-time duplicates come from retries and racing writers within one run,

@@ -33,7 +33,7 @@ vi.mock("@tedix/db/queries/member-reads", () => ({
 vi.mock("@tedix/db/queries/cognitive-runtime", () => ({
 	getTediArtifact: mocks.getTediArtifact,
 }));
-vi.mock("@tedix/db/queries/tedi-runtime-events", () => ({
+vi.mock("@tedix/db/queries/tedi-runtime-event-writes", () => ({
 	getTediRuntimeEventById: mocks.getEvent,
 }));
 vi.mock("@tedix/db/queries/tedi-conversations", () => ({

@@ -17,8 +17,8 @@ import {
 import {
 	getTediRuntimeEventById,
 	type TediRuntimeEventRow,
-	listTediRuntimeEventsForRouter,
-} from "@tedix/db/queries/tedi-runtime-events";
+} from "@tedix/db/queries/tedi-runtime-event-writes";
+import { listTediRuntimeEventsForRouter } from "@tedix/db/queries/tedi-runtime-events";
 import {
 	recordTediArtifactContributionReceipt,
 	TediArtifactContributionReceiptConflictError,

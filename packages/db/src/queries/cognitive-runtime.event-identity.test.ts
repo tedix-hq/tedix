@@ -18,9 +18,9 @@ import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	getTediRuntimeEventById,
 	insertTediRuntimeEvent,
-	listTediRuntimeEventsForRouter,
 	type TediRuntimeEventInsert,
-} from "./tedi-runtime-events";
+} from "./tedi-runtime-event-writes";
+import { listTediRuntimeEventsForRouter } from "./tedi-runtime-events";
 
 const TEDI_ID = "tedi-1";
 const RUN_ID = "tedi-1:mcp:delegate-1";

@@ -26,10 +26,8 @@ import {
 	KernelRuntimeEventConflictError,
 } from "./kernel-runtime-events/writes";
 import { listKernelRuntimeEvents } from "./kernel-runtime-events/reads";
-import {
-	insertTediRuntimeEvent,
-	listTediRuntimeEventsForRouter,
-} from "./tedi-runtime-events";
+import { insertTediRuntimeEvent } from "./tedi-runtime-event-writes";
+import { listTediRuntimeEventsForRouter } from "./tedi-runtime-events";
 import {
 	findKernelRuntimeRunByChild,
 	getKernelRuntimeRun,

@@ -19,7 +19,7 @@ import { prefixedColumns } from "../utils/select";
 import {
 	runtimeRowsBefore,
 	type TediRuntimeEventCursor,
-} from "./tedi-runtime-events";
+} from "./tedi-runtime-event-writes";
 
 export type TediArtifactRow = typeof schemaTediArtifacts.$inferSelect;
 export type TediArtifactInsert = typeof schemaTediArtifacts.$inferInsert;

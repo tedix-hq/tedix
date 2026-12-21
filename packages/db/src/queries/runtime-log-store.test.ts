@@ -25,10 +25,8 @@ import type {
 	LogArchiveReadRequest,
 	LogArchiveSource,
 } from "../utils/log-archive";
-import {
-	getTediRuntimeEventById,
-	listTediRuntimeEventsForRouter,
-} from "./tedi-runtime-events";
+import { getTediRuntimeEventById } from "./tedi-runtime-event-writes";
+import { listTediRuntimeEventsForRouter } from "./tedi-runtime-events";
 import { listTediConversationTranscriptRows } from "./tedi-conversations";
 import {
 	getKernelRuntimeEventById,

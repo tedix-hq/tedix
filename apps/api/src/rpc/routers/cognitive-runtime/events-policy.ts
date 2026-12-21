@@ -10,7 +10,7 @@ import {
 	type TediRuntimeEventKind,
 	getTediRuntimeEventById,
 	insertTediRuntimeEvent,
-} from "@tedix/db/queries/tedi-runtime-events";
+} from "@tedix/db/queries/tedi-runtime-event-writes";
 import {
 	type TediRuntimeEvent,
 	type TediRuntimeRef,

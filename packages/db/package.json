@@ -775,6 +775,7 @@
 		"./queries/tedi-conversations": "./src/queries/tedi-conversations.ts",
 		"./queries/tedi-observability": "./src/queries/tedi-observability.ts",
 		"./queries/tedi-orphan-runs": "./src/queries/tedi-orphan-runs.ts",
+		"./queries/tedi-runtime-event-writes": "./src/queries/tedi-runtime-event-writes.ts",
 		"./queries/tedi-runtime-events": "./src/queries/tedi-runtime-events.ts",
 		"./queries/durable-sqlite/os-output-folders": "./src/queries/durable-sqlite/os-output-folders.ts",
 		"./queries/durable-sqlite/os-output-revisions": "./src/queries/durable-sqlite/os-output-revisions.ts",

@@ -1,5 +1,5 @@
 import type { TediRuntimeEvent } from "@tedix/api-contract/schemas/cognitive-runtime";
-import type { TediRuntimeEventInsert } from "@tedix/db/queries/tedi-runtime-events";
+import type { TediRuntimeEventInsert } from "@tedix/db/queries/tedi-runtime-event-writes";
 import { nonNullRecord, stringFromPayload } from "./runtime-event-normalize";
 
 export type RuntimeEventKindDbCoversContract =

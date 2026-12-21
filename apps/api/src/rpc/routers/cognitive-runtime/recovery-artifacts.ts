@@ -1,4 +1,4 @@
-import type { TediRuntimeEventRow } from "@tedix/db/queries/tedi-runtime-events";
+import type { TediRuntimeEventRow } from "@tedix/db/queries/tedi-runtime-event-writes";
 import { bestRuntimeText } from "@tedix/api-contract/utils/runtime-events";
 import { nonNullRecord } from "./runtime-event-normalize";
 

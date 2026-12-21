@@ -24,7 +24,7 @@ import {
 import {
 	insertTediRuntimeEvent,
 	type TediRuntimeEventInsert,
-} from "./tedi-runtime-events";
+} from "./tedi-runtime-event-writes";
 import { listTediObservabilityRows } from "./tedi-observability";
 import { upsertChatDispatchIdempotency } from "./chat-dispatch";
 

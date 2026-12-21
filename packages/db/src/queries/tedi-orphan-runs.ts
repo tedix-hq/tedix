@@ -19,7 +19,7 @@ import {
 	insertTediRuntimeEvent,
 	type TediRuntimeEventInsert,
 	type TediRuntimeEventRow,
-} from "./tedi-runtime-events";
+} from "./tedi-runtime-event-writes";
 
 export type OrphanRunCandidate = {
 	tediId: string;

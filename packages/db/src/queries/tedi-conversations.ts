@@ -12,7 +12,7 @@ import {
 	runtimeRowsBefore,
 	type TediRuntimeEventCursor,
 	type TediRuntimeEventRow,
-} from "./tedi-runtime-events";
+} from "./tedi-runtime-event-writes";
 import type { DbQueryClient } from "../query-client";
 
 export type TediConversationCompactionEventRow = Pick<

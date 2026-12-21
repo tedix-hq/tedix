@@ -14,7 +14,7 @@ import { anyIds, coreStore, likeText } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import { type TediRuntimeEventKind } from "../../schema/cognitive-runtime-enums";
 import { tediRuntimeEvents as d1TediRuntimeEvents } from "../../schema/runtime-event-ledgers";
-import { recentTediRuntimeEventPrimary } from "../tedi-runtime-events";
+import { recentTediRuntimeEventPrimary } from "../tedi-runtime-event-writes";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 import {
 	compareCreatedAtId,

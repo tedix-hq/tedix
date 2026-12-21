@@ -33,7 +33,7 @@ vi.mock("@tedix/db/queries/tedi-reads", () => ({
 vi.mock("@tedix/db/queries/work-items/attempt-reads", () => ({
 	listWorkItemAttempts: mocks.attempts,
 }));
-vi.mock("@tedix/db/queries/tedi-runtime-events", () => ({
+vi.mock("@tedix/db/queries/tedi-runtime-event-writes", () => ({
 	insertTediRuntimeEvent: mocks.event,
 }));
 vi.mock("../../../kernel/conversation-access", () => ({
