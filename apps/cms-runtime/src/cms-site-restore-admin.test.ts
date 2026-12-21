@@ -86,7 +86,7 @@ function harness(mode: "restore" | "roundtrip" = "roundtrip") {
 }
 
 describe("CMS site restore service admission", () => {
-	it("lists private receipts and preflights a capture without mutating it", async () => {
+	it("claims one restore, lists its sanitized status and preflights without another claim", async () => {
 		const h = harness();
 		const started = await cmsSiteRestoreAdminResponse({
 			env: h.env as never,
@@ -94,7 +94,22 @@ describe("CMS site restore service admission", () => {
 			slug,
 			url,
 		});
-		const startedBody = (await started?.json()) as { generation: string };
+		expect(started?.status).toBe(202);
+		const status = (await started?.json()) as { generation: string };
+		expect(status).toMatchObject({
+			ok: true,
+			siteId,
+			captureId,
+			phase: "claimed",
+		});
+		expect(JSON.stringify(status)).not.toContain("private-bookmark");
+		expect(status).not.toHaveProperty("bundle");
+		const { generation } = status;
+		expect(h.create).toHaveBeenCalledWith({
+			id: `${siteId}-${generation}`,
+			params: { siteId, slug, captureId, generation, mode: "roundtrip" },
+		});
+
 		const listUrl = new URL(url);
 		listUrl.searchParams.set("list", "1");
 		const listed = await cmsSiteRestoreAdminResponse({
@@ -105,10 +120,11 @@ describe("CMS site restore service admission", () => {
 			slug,
 			url: listUrl,
 		});
-		expect(await listed?.json()).toMatchObject({
+		expect(await listed?.json()).toEqual({
 			ok: true,
-			receipts: [{ generation: startedBody.generation, phase: "claimed" }],
+			receipts: [status],
 		});
+
 		const preflightUrl = new URL(url);
 		preflightUrl.searchParams.set("preflightCaptureId", captureId);
 		const preflight = await cmsSiteRestoreAdminResponse({
@@ -120,39 +136,8 @@ describe("CMS site restore service admission", () => {
 			url: preflightUrl,
 		});
 		expect(await preflight?.json()).toEqual({ ok: true, restorable: true });
-		expect(h.objects.size).toBe(1);
-	});
-
-	it("claims one private generation and returns only sanitized owner status", async () => {
-		const h = harness();
-		const response = await cmsSiteRestoreAdminResponse({
-			env: h.env as never,
-			request: h.request,
-			slug,
-			url,
-		});
-		expect(response?.status).toBe(202);
-		const body = (await response?.json()) as Record<string, unknown>;
-		expect(body).toMatchObject({
-			ok: true,
-			siteId,
-			captureId,
-			phase: "claimed",
-		});
-		expect(JSON.stringify(body)).not.toContain("private-bookmark");
-		expect(h.create).toHaveBeenCalledWith({
-			id: `${siteId}-${body.generation}`,
-			params: {
-				siteId,
-				slug,
-				captureId,
-				generation: body.generation,
-				mode: "roundtrip",
-			},
-		});
-		expect([...h.objects.keys()]).toEqual([
-			`recovery/restores/${siteId}/${body.generation}/receipt.json`,
-		]);
+		expect(h.env.RECOVERY_STORAGE.put).toHaveBeenCalledTimes(1);
+		expect(h.create).toHaveBeenCalledTimes(1);
 	});
 
 	it("refuses missing service auth and a v1-only capture before claiming", async () => {
