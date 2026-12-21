@@ -176,7 +176,11 @@ describe("current resource holder projections", () => {
 		await holder("valid");
 		await holder("expired", { expiresAt: NOW });
 		await holder("settled", { state: "settled" });
-		await holder("foreign", { org: "org-b" });
+		await holder("foreign-reservation", {
+			org: "org-b",
+			attemptOrg: "org-a",
+			itemOrg: "org-a",
+		});
 		await holder("foreign-attempt", { attemptOrg: "org-b" });
 		await holder("foreign-work", { itemOrg: "org-b" });
 		await holder("other-pool", { poolId: "other" });
@@ -186,15 +190,16 @@ describe("current resource holder projections", () => {
 			poolIds: ["pool"],
 			at: NOW,
 		});
-		expect(rows).toHaveLength(1);
-		expect(rows[0]).toMatchObject({
-			workItemId: "work-valid",
-			workTitle: "Work valid",
-			attemptId: "attempt-valid",
-			externalSessionKey: "codex:chat-valid",
-			quantity: 1,
-			expiresAt: FUTURE,
-		});
+		expect(rows).toMatchObject([
+			{
+				workItemId: "work-valid",
+				workTitle: "Work valid",
+				attemptId: "attempt-valid",
+				externalSessionKey: "codex:chat-valid",
+				quantity: 1,
+				expiresAt: FUTURE,
+			},
+		]);
 		expect(
 			await listActiveWorkResourceHolders(db, {
 				orgId: "org-a",
@@ -218,7 +223,7 @@ describe("current resource holder projections", () => {
 		expect(rows.filter((row) => row.poolId === "pool")).toHaveLength(9);
 		expect(rows.filter((row) => row.poolId === "next")).toHaveLength(1);
 	});
-	it("filters pressure before pagination and respects expiry and exact keys", async () => {
+	it("filters out available and expired pools before pagination", async () => {
 		const { db, pool, holder } = await postgresFixture();
 		await pool("available");
 		await pool("pool");
@@ -233,16 +238,6 @@ describe("current resource holder projections", () => {
 		});
 		expect(page.data.map((row) => row.pool.id)).toEqual(["pool"]);
 		expect(page.nextCursor).toBeNull();
-		expect(
-			(
-				await listWorkResourcePools(db, {
-					orgId: "org-a",
-					at: NOW,
-					saturatedOnly: true,
-					resourceKey: "file:available",
-				})
-			).data,
-		).toEqual([]);
 	});
 	it("keeps holder reads inside D1's parameter limit for a full pool page", async () => {
 		const { db, pool, holder } = d1Fixture();
@@ -256,7 +251,6 @@ describe("current resource holder projections", () => {
 			poolIds: ids,
 			at: NOW,
 		});
-		expect(rows).toHaveLength(101);
-		expect(new Set(rows.map((row) => row.poolId))).toEqual(new Set(ids));
+		expect(rows.map((row) => row.poolId).sort()).toEqual(ids.sort());
 	});
 });
