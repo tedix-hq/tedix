@@ -3,7 +3,6 @@ import { and, eq, sql, type SQL } from "drizzle-orm";
 import type { RunnerChecks } from "@tedix/api-contract/schemas/runner-policy";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { coreTable } from "../../core-store/client";
-import { jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import type { WorkAttempt } from "../../schema/work-attempts";
 import {
@@ -13,6 +12,7 @@ import {
 	workItemComments as d1WorkItemComments,
 } from "../../schema/work-items";
 import { checkRunComment, type ReviewVerdict } from "./check-statements";
+import { buildDetachedReviewFixStepStatement } from "./hand-in-detached-review-fix-statement";
 import {
 	originalEvidence,
 	resultVersionOf,
@@ -42,22 +42,12 @@ export function buildDetachedReviewFixStatement(
 		summary?: string;
 	},
 ) {
-	const { item, parent, checks, at, winner, verdict, summary } = params;
-	const items = coreTable(db, d1WorkItems);
-	return createReviewStep(db, parent, {
-		checks,
-		id: crypto.randomUUID(),
-		step: "fix",
-		at,
-		detachedFromCheck: item.id,
-		after: sql`${winner}
-				AND (${items.disposition} = 'accepted' OR ${jsonRead(db, items.metadata, ["reviewCompletionId"])} IS NULL)
-				AND (${items.disposition} <> 'accepted' OR ${items.reviewWorkItemId} IS NULL OR ${items.reviewWorkItemId} <> ${item.id})`,
-		failure:
-			[...verdict.findings.map((finding) => `- ${finding}`), verdict.evidence]
-				.filter(Boolean)
-				.join("\n") || summary,
-	});
+	const { verdict, summary, ...step } = params;
+	const failure =
+		[...verdict.findings.map((finding) => `- ${finding}`), verdict.evidence]
+			.filter(Boolean)
+			.join("\n") || summary;
+	return buildDetachedReviewFixStepStatement(db, { ...step, failure });
 }
 
 export function buildHandInReviewStatements(
