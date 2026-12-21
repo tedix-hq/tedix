@@ -12,7 +12,8 @@ import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { AUDIT_EXPORT_TRUNCATED_FILENAME } from "@tedix/api-contract/schemas/audit";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
-import { AUDIT_EXPORT_PAGE_SIZE, auditContractRouter } from "./audit";
+import { auditContractRouter } from "./audit";
+import { AUDIT_EXPORT_PAGE_SIZE } from "./audit-export";
 
 const ORG_ID = "org-example";
 

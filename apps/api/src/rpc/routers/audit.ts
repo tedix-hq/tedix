@@ -12,10 +12,8 @@ import {
 import { implement } from "@orpc/server";
 import { auditContract } from "@tedix/api-contract/contracts/audit";
 import {
-	AUDIT_EXPORT_ATTRIBUTION_KEYS,
 	AUDIT_EXPORT_TRUNCATED_MARKER,
 	PoppyDoorRequestSchema,
-	type AuditExportFormat,
 } from "@tedix/api-contract/schemas/audit";
 import {
 	getAuditEventsByResource as getAuditEventsByResourceQuery,
@@ -49,84 +47,16 @@ import { createError, ErrorCodes, type BaseContext } from "../orpc";
 import { withAuthorization } from "../orpc-authorization";
 import { withAuth } from "../orpc-forwarded-identity";
 import { withServiceAuth } from "../service-auth";
+import {
+	AUDIT_EXPORT_PAGE_SIZE,
+	auditEventsCsvRows,
+	exportFilename,
+} from "./audit-export";
 
 const auditOs = implement(auditContract).$context<BaseContext>();
 const authedOs = auditOs.use(withAuth);
 export const AUDIT_READ_PERMISSION = "analytics:read";
 export const AUDIT_READ_SCOPE = "analytics:read";
-
-// =============================================================================
-// HELPERS
-// =============================================================================
-
-/** Rows per search page while collecting an export. */
-export const AUDIT_EXPORT_PAGE_SIZE = 500;
-
-const AUDIT_EXPORT_BASE_COLUMNS = [
-	"timestamp",
-	"id",
-	"actorType",
-	"actorId",
-	"action",
-	"resourceType",
-	"resourceId",
-] as const;
-
-function csvCell(value: unknown): string | null {
-	if (value === undefined || value === null) return null;
-	return typeof value === "string" ? value : JSON.stringify(value);
-}
-
-function metadataRecord(
-	metadata: AuditEventOutput["metadata"],
-): Record<string, unknown> | null {
-	return metadata && typeof metadata === "object" && !Array.isArray(metadata)
-		? (metadata as Record<string, unknown>)
-		: null;
-}
-
-/**
- * One row per event: the fixed columns, the attribution keys present on any
- * exported event (lifted from `metadata`), then the whole `metadata` as JSON.
- * A spilled body stays the pointer it was stored as.
- */
-function auditEventsCsvRows(events: AuditEventOutput[]): (string | null)[][] {
-	const attribution = AUDIT_EXPORT_ATTRIBUTION_KEYS.filter((key) =>
-		events.some((event) => metadataRecord(event.metadata)?.[key] != null),
-	);
-	return [
-		[...AUDIT_EXPORT_BASE_COLUMNS, ...attribution, "metadata"],
-		...events.map((event) => {
-			const metadata = metadataRecord(event.metadata);
-			return [
-				...AUDIT_EXPORT_BASE_COLUMNS.map((column) => csvCell(event[column])),
-				...attribution.map((key) => csvCell(metadata?.[key])),
-				csvCell(event.metadata),
-			];
-		}),
-	];
-}
-
-/**
- * `audit-events-<stamp>.<format>`; a capped export that left matching events
- * out says so in its name: `audit-events-<stamp>-truncated-<rows>.<format>`.
- */
-function exportFilename(
-	format: AuditExportFormat,
-	exportedAt: Date,
-	truncatedAt?: number,
-): string {
-	const stamp = exportedAt
-		.toISOString()
-		.replace(/\.\d{3}Z$/, "Z")
-		.replaceAll(":", "-");
-	const suffix = truncatedAt === undefined ? "" : `-truncated-${truncatedAt}`;
-	return `audit-events-${stamp}${suffix}.${format}`;
-}
-
-// =============================================================================
-// PROCEDURES
-// =============================================================================
 
 export const searchAuditEvents = authedOs.search
 	.use(withAuthorization(AUDIT_READ_PERMISSION, AUDIT_READ_SCOPE))
