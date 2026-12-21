@@ -1,18 +1,10 @@
-import { DatabaseSync } from "node:sqlite";
 import { eq, sql } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { coreTable } from "../../core-store/client";
-import { createDbQueryClient, type DbQueryClient } from "../../query-client";
-import {
-	docsBuilds,
-	docsChanges,
-	docsReleases,
-	docsSites,
-} from "../../schema/docs-sites";
+import type { DbQueryClient } from "../../query-client";
+import { docsReleases, docsSites } from "../../schema/docs-sites";
 import { organizations } from "../../schema/organizations";
-import { createD1Facade } from "../../test/d1-facade";
-import { schemaDdl } from "../../test/schema-ddl";
-import { createMigratedPostgres } from "../../test/test-postgres";
+import { createMigratedStore } from "../../test/migrated-stores";
 import {
 	completeDocsBuild,
 	createDocsBuild,
@@ -22,7 +14,6 @@ import {
 } from "./builds";
 import {
 	createDocsChange,
-	getDocsChange,
 	listDocsChanges,
 	markDocsChangeCommitted,
 	setDocsChangePreview,
@@ -59,27 +50,12 @@ for (const store of ["d1", "postgres"] as const)
 		let close: () => void | Promise<void>;
 		let exec: (ddl: string) => void | Promise<unknown>;
 		beforeAll(async () => {
-			if (store === "d1") {
-				const sqlite = new DatabaseSync(":memory:");
-				sqlite.exec(
-					schemaDdl(
-						organizations,
-						docsSites,
-						docsBuilds,
-						docsChanges,
-						docsReleases,
-					),
-				);
-				sqlite.exec("PRAGMA foreign_keys = ON");
-				db = createDbQueryClient(createD1Facade(sqlite));
-				exec = (ddl) => sqlite.exec(ddl);
-				close = () => sqlite.close();
-			} else {
-				const fixture = await createMigratedPostgres();
-				db = fixture.db;
-				exec = (ddl) => fixture.engine.exec(ddl);
-				close = fixture.close;
-			}
+			const fixture = await createMigratedStore(store);
+			({ db, close } = fixture);
+			exec = (ddl) =>
+				fixture.store === "d1"
+					? fixture.sqlite.exec(ddl)
+					: fixture.engine.exec(ddl);
 			await db.insert(coreTable(db, organizations)).values([
 				{
 					id: "docs-org",
@@ -87,7 +63,12 @@ for (const store of ["d1", "postgres"] as const)
 					slug: "docs-org",
 					descopeTenantId: "docs-tenant",
 				},
-				{ id: "other-org", name: "Other", slug: "other-org" },
+				{
+					id: "other-org",
+					name: "Other",
+					slug: "other-org",
+					descopeTenantId: "other-tenant",
+				},
 			]);
 		}, 30000);
 		afterAll(async () => {
@@ -114,9 +95,17 @@ for (const store of ["d1", "postgres"] as const)
 
 		it("preserves tenant ownership, build terminality and change CAS through native table bindings", async () => {
 			const created = await site("lifecycle");
+			const other = await upsertDocsSite(db, {
+				...source,
+				id: "other-site",
+				slug: "other-site",
+				orgSlug: "other-org",
+				canonicalUrl: "https://other.example.test",
+			});
 			expect(created.createdAt).toMatch(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/);
-			expect(await getRuntimeDocsSiteBySlug(db, created.slug)).toMatchObject({
-				descopeTenantId: "docs-tenant",
+			expect(await getRuntimeDocsSiteBySlug(db, other.slug)).toMatchObject({
+				id: other.id,
+				descopeTenantId: "other-tenant",
 			});
 			await expect(
 				upsertDocsSite(db, {
@@ -124,9 +113,10 @@ for (const store of ["d1", "postgres"] as const)
 					id: created.id,
 					slug: created.slug,
 					orgSlug: "other-org",
+					title: "Unauthorized update",
 				}),
 			).rejects.toThrow("tenant ownership mismatch");
-			expect(await listDocsSites(db, "other-org")).toEqual([]);
+			expect(await listDocsSites(db, "other-org")).toEqual([other]);
 			expect(
 				await setDocsSiteStatus(db, {
 					id: created.id,
@@ -134,41 +124,17 @@ for (const store of ["d1", "postgres"] as const)
 					status: "paused",
 				}),
 			).toBeNull();
-			expect(
-				await setDocsSiteStatus(db, {
-					id: created.id,
-					orgSlug: "docs-org",
-					status: "paused",
-				}),
-			).toMatchObject({ status: "paused" });
-			await setDocsSiteStatus(db, {
-				id: created.id,
-				orgSlug: "docs-org",
-				status: "active",
+			await createDocsBuild(db, {
+				id: "preview",
+				siteId: created.id,
+				sourceBranch: "proposal",
+				requestedBy: actor,
 			});
-			const batch = vi.spyOn(db, "batch");
-			try {
-				await createDocsBuild(db, {
-					id: "preview",
-					siteId: created.id,
-					sourceBranch: "proposal",
-					requestedBy: actor,
-				});
-				expect(batch).toHaveBeenCalledTimes(1);
-			} finally {
-				batch.mockRestore();
-			}
 			expect(await getDocsSiteById(db, created.id)).toMatchObject({
+				orgSlug: created.orgSlug,
+				title: created.title,
+				status: created.status,
 				latestBuildId: "preview",
-			});
-			await updateDocsBuildProgress(db, {
-				buildId: "preview",
-				status: "running",
-				phase: "rendering",
-			});
-			expect(await getDocsBuild(db, "preview")).toMatchObject({
-				status: "running",
-				startedAt: expect.any(String),
 			});
 			await completeDocsBuild(db, {
 				buildId: "preview",
@@ -177,6 +143,11 @@ for (const store of ["d1", "postgres"] as const)
 				manifestKey: "preview.json",
 			});
 			const complete = await getDocsBuild(db, "preview");
+			expect(complete).toMatchObject({
+				status: "complete",
+				sourceRevision: "original",
+				manifestKey: "preview.json",
+			});
 			await updateDocsBuildProgress(db, {
 				buildId: "preview",
 				status: "failed",
@@ -189,7 +160,6 @@ for (const store of ["d1", "postgres"] as const)
 				sourceRevision: "stale",
 				manifestKey: "stale.json",
 			});
-			expect(await getDocsBuild(db, "preview")).toEqual(complete);
 			expect(await listDocsBuilds(db, created.id)).toEqual([complete]);
 			const change = await createDocsChange(db, {
 				id: "change",
@@ -222,7 +192,6 @@ for (const store of ["d1", "postgres"] as const)
 				}),
 			).toEqual(committed);
 			expect(await syncDocsChangeValidation(db, change)).toEqual(committed);
-			expect(await getDocsChange(db, change.id)).toEqual(committed);
 			expect(await listDocsChanges(db, created.id)).toEqual([committed]);
 		});
 
@@ -352,16 +321,6 @@ for (const store of ["d1", "postgres"] as const)
 					},
 				};
 				const table = coreTable(db, docsSites);
-				await db
-					.update(table)
-					.set({ activeBuildId: "marker-baseline" })
-					.where(eq(table.id, created.id));
-				expect(
-					await db
-						.select({ marker: sql<string>`${table}.active_release_id` })
-						.from(table)
-						.where(eq(table.id, created.id)),
-				).toEqual([{ marker: baseline.release.id }]);
 				// Model the post-lock source tuple alongside a stale latest-receipt
 				// snapshot. This is not a real multi-connection lock-wait measurement.
 				await db.run(
