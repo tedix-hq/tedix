@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
+import { expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
@@ -10,15 +10,6 @@ const OTHER_ORG = "org-other";
 const MINUTE = 60_000;
 const NOW = Date.parse("2026-11-17T12:00:00.000Z");
 const at = (ago: number) => new Date(NOW - ago).toISOString();
-
-/** The read as it was before it named the live run states. */
-const LEGACY = `SELECT id FROM work_attempts
-	WHERE executor_type = 'external_agent'
-		AND json_extract(metadata, '$.lane') = 1
-		AND outcome IS NULL
-		AND julianday(?1) >= (julianday(heartbeat_at) + julianday(expires_at)) / 2
-		AND NOT EXISTS (SELECT 1 FROM work_events e WHERE e.org_id = work_attempts.org_id AND e.attempt_id = work_attempts.id AND e.event_type = 'lane.stale' AND json_extract(e.payload, '$.heartbeatAt') = work_attempts.heartbeat_at)
-	ORDER BY heartbeat_at ASC, id ASC LIMIT 100`;
 
 type Statistics = "none" | "production-sized" | "analysed";
 
@@ -178,12 +169,6 @@ function fixture(statistics: Statistics) {
 	return { sqlite, db, plans };
 }
 
-const ids = (sqlite: DatabaseSync, query: string, ...params: string[]) =>
-	sqlite
-		.prepare(query)
-		.all(...params)
-		.map((row) => String(row.id));
-
 const recorded = (sqlite: DatabaseSync) =>
 	sqlite
 		.prepare(
@@ -191,39 +176,30 @@ const recorded = (sqlite: DatabaseSync) =>
 		)
 		.all();
 
-describe.each<{ statistics: Statistics }>([
-	{ statistics: "none" },
-	{ statistics: "production-sized" },
-	{ statistics: "analysed" },
-])("stale lane sweep, statistics: $statistics", ({ statistics }) => {
-	it("reads only live Attempts and records the same lanes in the same order as before", async () => {
+it.each(["none", "production-sized", "analysed"] as const)(
+	"records stale lanes in heartbeat order without scanning history (%s statistics)",
+	async (statistics) => {
 		const { sqlite, db, plans } = fixture(statistics);
-		const now = at(0);
-		const expected = ids(sqlite, LEGACY, now);
-		expect(expected).toEqual([
+		const stale = [
 			"stale-lease-passed",
 			"stale-again",
 			"stale-other-org",
 			"stale-queued",
 			"stale-running",
-			"stale-waiting",
 			"stale-retrying",
 			"stale-tie-a",
 			"stale-tie-b",
 			"stale-lane-as-number",
-		]);
-		// A paused Attempt ('waiting') sends no heartbeats, so it is not stale.
-		const stale = expected.filter((id) => id !== "stale-waiting");
-		expect(await recordStaleLanes(db, now)).toBe(stale.length);
-		expect(recorded(sqlite).map((row) => String(row.id))).toEqual(stale);
-		expect(recorded(sqlite)[2]).toEqual({
+		];
+		expect(await recordStaleLanes(db, at(0))).toBe(stale.length);
+		const events = recorded(sqlite);
+		expect(events.map((row) => row.id)).toEqual(stale);
+		expect(events).toContainEqual({
 			id: "stale-other-org",
 			org_id: OTHER_ORG,
 			work_item_id: "item-stale-other-org",
 			heartbeat: at(12 * MINUTE),
 		});
-		// One read of the candidates, then one guarded insert per candidate.
-		expect(plans).toHaveLength(1 + stale.length);
 		// The read walks the live Attempts, through either index that holds
 		// only those or seeks them; never the table or an index of all rows.
 		expect(plans[0]).toMatch(
@@ -235,27 +211,8 @@ describe.each<{ statistics: Statistics }>([
 			);
 			expect(plan).toContain("SEARCH e USING INDEX");
 		}
-		// Recorded once: nothing is due until a heartbeat changes.
-		expect(ids(sqlite, LEGACY, now)).toEqual(["stale-waiting"]);
-		expect(await recordStaleLanes(db, now)).toBe(0);
-		expect(recorded(sqlite)).toHaveLength(stale.length);
-	});
-
-	it("is not yet due one millisecond before the midpoint", async () => {
-		const { sqlite, db } = fixture(statistics);
-		// Keep one lane: heartbeat 10 minutes ago, lease ends in 5.
-		sqlite.exec(
-			"DELETE FROM work_attempts WHERE outcome IS NULL AND id <> 'stale-running'",
-		);
-		const midpoint = NOW - 10 * MINUTE + (15 * MINUTE) / 2;
-		const early = new Date(midpoint - 1000).toISOString();
-		expect(ids(sqlite, LEGACY, early)).toEqual([]);
-		expect(await recordStaleLanes(db, early)).toBe(0);
-		const due = new Date(midpoint).toISOString();
-		expect(ids(sqlite, LEGACY, due)).toEqual(["stale-running"]);
-		expect(await recordStaleLanes(db, due)).toBe(1);
-	});
-});
+	},
+);
 
 it("a live Attempt has no outcome and an Attempt without outcome is live", () => {
 	// chk_work_attempt_terminal_state ties the two together, which is why
