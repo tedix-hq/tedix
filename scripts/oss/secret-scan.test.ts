@@ -5,12 +5,15 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 import {
-	requirePrivateScanRules,
 	renderSecretScan,
 	scanCommits,
 	scanTrackedFiles,
 	trailerFindings,
 } from "./secret-scan";
+import {
+	requirePrivateScanRules,
+	SECRET_SCAN_ALLOWLIST_PATH,
+} from "./secret-scan-rules";
 import { detachedGitEnv } from "./git-env";
 
 const fixtures: string[] = [];
@@ -162,7 +165,7 @@ describe("public secret scan", () => {
 			.digest("hex");
 		const path = "src/config.ts";
 		const root = fixture({
-			"scripts/oss/secret-scan-allowlist.json": `${JSON.stringify({
+			[SECRET_SCAN_ALLOWLIST_PATH]: `${JSON.stringify({
 				privateKeyHeaders: [],
 				secretScan: [
 					{

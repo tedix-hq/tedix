@@ -119,6 +119,7 @@
 		"oss/git-env.ts",
 		"oss/public-surface.ts",
 		"oss/public-surface.test.ts",
+		"oss/secret-scan-rules.ts",
 		"oss/secret-scan.ts",
 		"oss/secret-scan.test.ts",
 		"oxc-ast.ts",
