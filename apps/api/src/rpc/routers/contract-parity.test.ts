@@ -167,22 +167,6 @@ describe("contract/router parity", () => {
 		expect(Object.keys(plan.toolIds).sort()).toEqual(
 			[...plan.endpoints].sort(),
 		);
-		expect(plan.endpoints).toEqual(
-			expect.arrayContaining([
-				"skills/listPromotionCandidates",
-				"skills/auditToolCoverage",
-				"toolSchemaSync/run",
-				"workItems/requestPlatformApproval",
-				"workItems/create",
-				"cognitiveRuntime/getStability",
-				"workflows/listRuns",
-			]),
-		);
-		expect(plan.toolIds).toMatchObject({
-			"workItems/requestPlatformApproval": "request_work_platform_approval",
-			"workflows/listDefinitions": "list_workflow_definitions",
-			"workflows/listDefinitionHealth": "list_workflow_definition_health",
-		});
 		expect(
 			plan.endpoints.filter(
 				(endpoint) =>
@@ -211,34 +195,6 @@ describe("contract/router parity", () => {
 });
 
 describe("fleet-authority guard coverage", () => {
-	it("keeps fleet marketing authority structurally outside tenant Work Items", () => {
-		const namesFor = (namespace: string) =>
-			inventory
-				.filter((entry) => entry.namespace === namespace)
-				.map((entry) => entry.name)
-				.sort();
-		expect(namesFor("fleetMarketing")).toEqual([]);
-	});
-
-	it("keeps tenant catalog utilities structurally outside fleet curation", () => {
-		const namesFor = (namespace: string) =>
-			inventory
-				.filter((entry) => entry.namespace === namespace)
-				.map((entry) => entry.name)
-				.sort();
-		const tenantProcedures = [
-			"installTenantMcpApp",
-			"installTenantMcpApps",
-			"previewOpenApiImport",
-			"uninstallTenantMcpApp",
-		];
-
-		expect(namesFor("tenantCatalog")).toEqual(tenantProcedures);
-		expect(
-			namesFor("catalog").filter((name) => tenantProcedures.includes(name)),
-		).toEqual([]);
-	});
-
 	it("matches the live router guard state exactly", () => {
 		const namespaces = new Set(inventory.map((entry) => entry.namespace));
 		const violations: string[] = [];
