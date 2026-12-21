@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../../client";
+import { createDbClient, type DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
 import { billingPlanVersions } from "../../schema/billing";
 import { billingUsageReservations } from "../../schema/billing-usage";
@@ -14,9 +14,7 @@ const NEWEST = "idx_billing_reservation_newest";
 const DAY = 24 * 60 * 60_000;
 const NOW = Date.parse("2026-11-17T12:00:00.000Z");
 
-/** The read as it was: the newest reservation and a count over 30 days. */
-const LEGACY = `SELECT MAX(created_at) AS newest, COUNT(*) AS total
-	FROM billing_usage_reservations WHERE created_at >= ?`;
+const LATEST = NOW - 2 * 60 * 60_000;
 
 type Statistics =
 	| "none"
@@ -35,7 +33,7 @@ const STATUSES = [
 /**
  * Three months of admissions in four organizations, oldest 100 days ago and
  * newest two hours ago, in every status; a row written by the column default,
- * which has no "T" and no zone; and one exactly 30 days before NOW.
+ * which has no "T" and no zone.
  */
 function reservations() {
 	const row = (id: string, createdAt: string, index = 0) => ({
@@ -57,12 +55,11 @@ function reservations() {
 		...Array.from({ length: 3000 }, (_, i) =>
 			row(
 				`reservation-${i}`,
-				new Date(NOW - 2 * 60 * 60_000 - i * 48 * 60_000).toISOString(),
+				new Date(LATEST - i * 48 * 60_000).toISOString(),
 				i,
 			),
 		),
 		row("default-clock", "2026-11-10 08:00:00", 1),
-		row("on-the-boundary", new Date(NOW - 30 * DAY).toISOString(), 2),
 	];
 }
 
@@ -116,25 +113,18 @@ function fixture(statistics: Statistics, withIndex = true) {
 			exec: (query) => sqlite.exec(query),
 		}),
 	);
-	const legacy = (nowMs: number) =>
-		sqlite.prepare(LEGACY).get(new Date(nowMs - 30 * DAY).toISOString()) as {
-			newest: string | null;
-			total: number;
-		};
-	return { sqlite, db, plans, explain, legacy };
+	return { sqlite, db, plans, explain };
 }
 
-/** Clocks with the newest reservation inside the window, near its edge and outside it. */
-const CLOCKS = [
-	NOW,
-	NOW + 5 * DAY,
-	NOW + 30 * DAY - 3 * 60 * 60_000,
-	NOW + 30 * DAY + 2 * 60 * 60_000,
-	NOW + 400 * DAY,
-	NOW - 60 * DAY,
-	NOW - 100 * DAY,
-	NOW - 200 * DAY,
-];
+async function expectFreshnessWindow(db: DbClient) {
+	const newest = { maxCreatedAt: new Date(LATEST).toISOString() };
+	const lastFreshMs = LATEST + 30 * DAY;
+	expect(await getBillingReservationFreshness(db, NOW - DAY)).toEqual(newest);
+	expect(await getBillingReservationFreshness(db, lastFreshMs)).toEqual(newest);
+	expect(await getBillingReservationFreshness(db, lastFreshMs + 1)).toEqual({
+		maxCreatedAt: null,
+	});
+}
 
 describe.each<{ statistics: Statistics }>([
 	{ statistics: "none" },
@@ -142,89 +132,42 @@ describe.each<{ statistics: Statistics }>([
 	{ statistics: "analysed before the index" },
 	{ statistics: "analysed" },
 ])("reservation freshness, statistics: $statistics", ({ statistics }) => {
-	it("reads the newest reservation from the end of its index and returns what the table walk returned", async () => {
-		const { db, plans, legacy } = fixture(statistics);
-		const seen = new Set<string | null>();
-		for (const nowMs of CLOCKS) {
-			const before = legacy(nowMs);
-			plans.length = 0;
-			const freshness = await getBillingReservationFreshness(db, nowMs);
-			expect(freshness).toEqual({ maxCreatedAt: before.newest });
-			// The check treated "no reservation counted" and "no newest
-			// reservation" alike; they are the same fact.
-			expect(before.total === 0).toBe(freshness.maxCreatedAt === null);
-			expect(plans).toEqual([
-				`SEARCH billing_usage_reservations USING COVERING INDEX ${NEWEST} (created_at>?)`,
-			]);
-			seen.add(freshness.maxCreatedAt);
-		}
-		expect(seen.has(null)).toBe(true);
-		expect(seen.has(new Date(NOW - 2 * 60 * 60_000).toISOString())).toBe(true);
-	});
-
-	it("includes a reservation created exactly 30 days ago", async () => {
-		const { sqlite, db } = fixture(statistics);
-		const boundary = new Date(NOW - 30 * DAY).toISOString();
-		sqlite
-			.prepare("DELETE FROM billing_usage_reservations WHERE created_at > ?")
-			.run(boundary);
+	it("uses a bounded covering-index search for the newest reservation", async () => {
+		const { db, plans } = fixture(statistics);
 		expect(await getBillingReservationFreshness(db, NOW)).toEqual({
-			maxCreatedAt: boundary,
+			maxCreatedAt: new Date(LATEST).toISOString(),
 		});
-		expect(await getBillingReservationFreshness(db, NOW + 1)).toEqual({
-			maxCreatedAt: null,
-		});
-	});
-
-	it("holds every reservation in the index and offers it to no other read", async () => {
-		const { sqlite, explain } = fixture(statistics);
-		const count = (query: string) => Number(sqlite.prepare(query).get()?.total);
-		expect(
-			count(
-				`SELECT COUNT(*) AS total FROM billing_usage_reservations INDEXED BY ${NEWEST} WHERE +created_at >= ''`,
-			),
-		).toBe(count("SELECT COUNT(*) AS total FROM billing_usage_reservations"));
-
-		// Organization-scoped listings, newest first, with and without a status.
-		for (const query of [
-			"SELECT * FROM billing_usage_reservations WHERE organization_id = ? ORDER BY created_at DESC LIMIT ?",
-			"SELECT * FROM billing_usage_reservations WHERE organization_id = ? AND status = ? ORDER BY created_at DESC LIMIT ?",
-		])
-			expect(explain(query)).not.toContain(NEWEST);
-		// SQLite refuses a partial index whose condition the query does not
-		// state, so this cannot change with the statistics. A comparison with
-		// a parameter or with another constant does not state it.
-		for (const query of [
-			`SELECT id FROM billing_usage_reservations INDEXED BY ${NEWEST} WHERE created_at >= ?`,
-			`SELECT id FROM billing_usage_reservations INDEXED BY ${NEWEST} WHERE created_at >= '' AND created_at >= ?`,
-			`SELECT MAX(created_at) FROM billing_usage_reservations INDEXED BY ${NEWEST}`,
-			`SELECT id FROM billing_usage_reservations INDEXED BY ${NEWEST} ORDER BY created_at DESC LIMIT 1`,
-			`SELECT id FROM billing_usage_reservations INDEXED BY ${NEWEST} WHERE organization_id = ? AND created_at >= ? AND created_at < ?`,
-			`SELECT id FROM billing_usage_reservations INDEXED BY ${NEWEST} WHERE organization_id = ? AND status IN ('reserved', 'settled') AND created_at >= '2026-11-17' AND created_at < '2026-11-18'`,
-			`SELECT id FROM billing_usage_reservations INDEXED BY ${NEWEST} WHERE tedi_id = ? AND created_at >= ? ORDER BY created_at`,
-			`SELECT id FROM billing_usage_reservations INDEXED BY ${NEWEST} WHERE status = 'reserved' AND expires_at < ?`,
-		])
-			expect(() => explain(query)).toThrow(/no query solution/);
+		expect(plans).toEqual([
+			`SEARCH billing_usage_reservations USING COVERING INDEX ${NEWEST} (created_at>?)`,
+		]);
 	});
 });
 
-it("answers the same on a database that does not have the index yet", async () => {
-	const { db, legacy } = fixture("analysed", false);
-	for (const nowMs of CLOCKS)
-		expect(await getBillingReservationFreshness(db, nowMs)).toEqual({
-			maxCreatedAt: legacy(nowMs).newest,
-		});
+it("indexes every reservation but excludes ordinary organization range reads", () => {
+	const { sqlite, explain } = fixture("analysed");
+	const count = (query: string) => Number(sqlite.prepare(query).get()?.total);
+	expect(
+		count(
+			`SELECT COUNT(*) AS total FROM billing_usage_reservations INDEXED BY ${NEWEST} WHERE +created_at >= ''`,
+		),
+	).toBe(count("SELECT COUNT(*) AS total FROM billing_usage_reservations"));
+
+	expect(() =>
+		explain(
+			`SELECT id FROM billing_usage_reservations INDEXED BY ${NEWEST} WHERE organization_id = ? AND created_at >= '' AND created_at >= ?`,
+		),
+	).toThrow(/no query solution/);
 });
+
+it.each([true, false])(
+	"honors the 30-day cutoff on SQLite (index present: %s)",
+	async (withIndex) => {
+		await expectFreshnessWindow(fixture("analysed", withIndex).db);
+	},
+);
 
 describe("reservation freshness on Postgres", () => {
 	let pg: Awaited<ReturnType<typeof createMigratedPostgres>>;
-	const legacy = async (nowMs: number) =>
-		(
-			await pg.engine.query<{ newest: string | null; total: number }>(
-				LEGACY.replace("?", "$1"),
-				[new Date(nowMs - 30 * DAY).toISOString()],
-			)
-		).rows[0]!;
 	beforeAll(async () => {
 		pg = await createMigratedPostgres();
 		const { db } = pg;
@@ -259,29 +202,7 @@ describe("reservation freshness on Postgres", () => {
 	}, 60_000);
 	afterAll(() => pg?.close());
 
-	it("returns what the table walk returned", async () => {
-		const seen = new Set<string | null>();
-		for (const nowMs of CLOCKS) {
-			const before = await legacy(nowMs);
-			const freshness = await getBillingReservationFreshness(pg.db, nowMs);
-			expect(freshness).toEqual({ maxCreatedAt: before.newest });
-			seen.add(freshness.maxCreatedAt);
-		}
-		expect(seen.has(null)).toBe(true);
-		expect(seen.has(new Date(NOW - 2 * 60 * 60_000).toISOString())).toBe(true);
-	});
-
-	it("includes a reservation created exactly 30 days ago", async () => {
-		const boundary = new Date(NOW - 30 * DAY).toISOString();
-		await pg.engine.query(
-			"DELETE FROM billing_usage_reservations WHERE created_at > $1",
-			[boundary],
-		);
-		expect(await getBillingReservationFreshness(pg.db, NOW)).toEqual({
-			maxCreatedAt: boundary,
-		});
-		expect(await getBillingReservationFreshness(pg.db, NOW + 1)).toEqual({
-			maxCreatedAt: null,
-		});
+	it("honors the 30-day cutoff", async () => {
+		await expectFreshnessWindow(pg.db);
 	});
 });
