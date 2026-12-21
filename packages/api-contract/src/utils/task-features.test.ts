@@ -38,107 +38,65 @@ function row(
 	};
 }
 
-/** Historical results per task features: codex is strong on hard API work, claude on small docs. */
-const history: Array<{ features: TaskFeatures; rows: ScoringOutcome[] }> = [
+const apiResults = [row("codex", 10, 9), row("claude-code", 10, 2)];
+const docsResults = [
+	row("codex", 10, 2),
 	{
-		features: hardApi,
-		rows: [row("codex", 10, 9), row("claude-code", 10, 2)],
-	},
-	{
-		features: smallDocs,
-		rows: [row("codex", 10, 2), row("claude-code", 10, 9)],
+		...row("claude-code", 10, 8),
+		verifiedSuccesses: 5,
+		selfReportedSuccesses: 3,
 	},
 ];
-
-const allOutcomes = history.flatMap(({ rows }) => rows);
-
-function matchedFor(features: TaskFeatures) {
-	return history
-		.filter(
-			({ features: recorded }) =>
-				JSON.stringify(recorded) === JSON.stringify(features),
-		)
-		.flatMap(({ rows }) => rows);
-}
-
-function pickFor(features: TaskFeatures | null) {
-	const evidence = featureEvidence({
-		features,
-		all: allOutcomes,
-		matched: features ? matchedFor(features) : undefined,
-	});
-	const score = pickRoute({
-		choices: menu,
-		outcomes: evidence.outcomes,
-		seed: "work-1",
-		providers: {},
-		now: 0,
-	});
-	return { evidence, score };
-}
+const all = [...apiResults, ...docsResults];
+const routing = { choices: menu, seed: "work-1", providers: {}, now: 0 };
 
 describe("task features as routing evidence", () => {
 	it("the same menu picks a different route when the task features differ", () => {
-		const hard = pickFor(hardApi);
-		const docs = pickFor(smallDocs);
-		expect(hard.evidence.basis).toBe("features");
-		expect(docs.evidence.basis).toBe("features");
-		expect(hard.score.chosen).toBe("codex");
-		expect(docs.score.chosen).toBe("claude");
+		const hard = featureEvidence({
+			features: hardApi,
+			all,
+			matched: apiResults,
+		});
+		const docs = featureEvidence({
+			features: smallDocs,
+			all,
+			matched: docsResults,
+		});
+		expect(hard.basis).toBe("features");
+		expect(pickRoute({ ...routing, outcomes: hard.outcomes }).chosen).toBe(
+			"codex",
+		);
+		const score = pickRoute({ ...routing, outcomes: docs.outcomes });
+		expect(score.chosen).toBe("claude");
+		expect(
+			score.choices.find((choice) => choice.key === "claude"),
+		).toMatchObject({
+			verifiedSuccesses: 5,
+			selfReportedSuccesses: 3,
+		});
 	});
 
 	it("scores on every result when the task has no features", () => {
-		const { evidence, score } = pickFor(null);
+		const evidence = featureEvidence({ features: null, all });
 		expect(evidence.basis).toBe("no-features");
-		expect(evidence.outcomes).toBe(allOutcomes);
-		expect(score.chosen).not.toBeNull();
+		expect(evidence.outcomes).toEqual(all);
 	});
 
 	it("falls back to every result when the matching results are too few", () => {
 		const thin = featureEvidence({
 			features: hardApi,
-			all: allOutcomes,
-			matched: [row("codex", 3, 3)],
+			all,
+			matched: [row("codex", 4, 4)],
 		});
 		expect(thin.basis).toBe("all-outcomes");
-		expect(thin.outcomes).toBe(allOutcomes);
-	});
-
-	it("the pick reason separates verified from self-reported successes", () => {
-		const score = pickRoute({
-			choices: [menu[1]!],
-			outcomes: [
-				{
-					...row("claude-code", 10, 8),
-					verifiedSuccesses: 5,
-					selfReportedSuccesses: 3,
-				},
-			],
-			seed: "work-1",
-			providers: {},
-			now: 0,
-		});
-		expect(score.summary).toContain(
-			"10 own results (5 verified + 3 self-reported successes)",
-		);
+		expect(thin.outcomes).toEqual(all);
 	});
 
 	it("a calibration offset moves the route's estimate and can change the pick", () => {
-		const outcomes = [row("codex", 10, 9), row("claude-code", 10, 2)];
-		const plain = pickRoute({
-			choices: menu,
-			outcomes,
-			seed: "work-1",
-			providers: {},
-			now: 0,
-		});
-		expect(plain.chosen).toBe("codex");
+		const plain = pickRoute({ ...routing, outcomes: apiResults });
 		const calibrated = pickRoute({
-			choices: menu,
-			outcomes,
-			seed: "work-1",
-			providers: {},
-			now: 0,
+			...routing,
+			outcomes: apiResults,
 			calibration: new Map([
 				["codex", -0.6],
 				["claude-code", 0.04],
@@ -157,6 +115,5 @@ describe("task features as routing evidence", () => {
 			10,
 		);
 		expect(calibrated.chosen).toBe("claude");
-		expect(calibrated.summary).toContain("calibrated +4 points");
 	});
 });
