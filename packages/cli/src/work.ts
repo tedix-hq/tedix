@@ -32,7 +32,12 @@ import type {
 	WorktreeRequest,
 } from "./worktree-adapter";
 import { workRun } from "./work-run";
-import { workUsage } from "./work-usage";
+import {
+	suggestWorkVerbs,
+	unknownWorkVerb,
+	workHelp,
+	workUsage,
+} from "./work-usage";
 import { workRules } from "./work-rules";
 import { nativeCommands } from "./work-native-catalog";
 import { workCreate } from "./work-create";
@@ -280,7 +285,7 @@ export type NativeToolContext = Pick<
 	| "signal"
 >;
 
-// ─── Dispatch + help ──────────────────────────────────────────────────────────
+// ─── Dispatch ─────────────────────────────────────────────────────────────────
 
 function firstToken(text: string): [string, string] {
 	const trimmed = text.trim();
@@ -358,43 +363,9 @@ export function workVerbNames(): string[] {
 	return Object.keys(VERBS);
 }
 
-/** Bounded Levenshtein distance — verbs are short, so the O(n·m) table is fine. */
-function editDistance(a: string, b: string): number {
-	const rows = a.length + 1;
-	const cols = b.length + 1;
-	const dist = Array.from({ length: rows }, (_, i) =>
-		Array.from({ length: cols }, (_, j) => (i === 0 ? j : j === 0 ? i : 0)),
-	);
-	for (let i = 1; i < rows; i++) {
-		for (let j = 1; j < cols; j++) {
-			dist[i]![j] = Math.min(
-				dist[i - 1]![j]! + 1,
-				dist[i]![j - 1]! + 1,
-				dist[i - 1]![j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1),
-			);
-		}
-	}
-	return dist[rows - 1]![cols - 1]!;
-}
-
 /** Closest known verbs to a typo, nearest first. Empty when nothing is close. */
 export function nearestWorkVerbs(input: string, max = 3): string[] {
-	const lowered = input.toLowerCase();
-	return (
-		workVerbNames()
-			.map((verb) => ({ verb, d: editDistance(lowered, verb) }))
-			// Within 2 edits (3 for verbs of 7+ letters, so `comit` finds
-			// `comment`), or a prefix guess like `comm` → comment. The threshold
-			// keeps "xyz" from matching anything.
-			.filter(
-				({ verb, d }) =>
-					d <= (verb.length >= 7 ? 3 : 2) ||
-					(lowered.length >= 3 && verb.startsWith(lowered)),
-			)
-			.sort((a, b) => a.d - b.d)
-			.slice(0, max)
-			.map(({ verb }) => verb)
-	);
+	return suggestWorkVerbs(workVerbNames(), input, max);
 }
 
 /** Flags that only one verb (or two) reads; any other verb would drop them. */
@@ -462,22 +433,13 @@ export async function runWork(args: string, ctx: WorkContext): Promise<number> {
 	}
 	if (verb === "help") {
 		const [topic] = firstToken(rest);
-		if (topic && !(Object.hasOwn(VERBS, topic) || topic === "help")) {
-			const nearest = nearestWorkVerbs(topic);
-			const hint = nearest.length ? ` Did you mean ${nearest.join(", ")}?` : "";
-			throw new Error(`Unknown work verb "${topic}".${hint}`);
-		}
-		console.log(workUsage(topic === "help" ? undefined : topic || undefined));
+		console.log(workHelp(topic, workVerbNames()));
 		return 0;
 	}
 	const [id, text] = firstToken(rest);
 	ctx.errorWorkItemId = /^[0-9a-f-]{36}$/i.test(id) ? id : undefined;
 	const handler = Object.hasOwn(VERBS, verb) ? VERBS[verb] : undefined;
-	if (!handler) {
-		const nearest = nearestWorkVerbs(verb);
-		const hint = nearest.length ? ` Did you mean ${nearest.join(", ")}?` : "";
-		throw new Error(`Unknown work verb "${verb}".${hint}`);
-	}
+	if (!handler) throw unknownWorkVerb(verb, workVerbNames());
 	if (ctx.work.repoKey !== undefined && verb !== "claim-files")
 		throw new Error("--repo-key is only valid with work claim-files");
 	if (
