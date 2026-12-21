@@ -74,6 +74,12 @@ const partitionCache = new WeakMap<
 	{ expiresAt: number; row: LogPartitionRow | null }
 >();
 const partitionReadKey = "log_partition";
+const SEALED_MISS_LIMIT = 200;
+/** Point lookups a sealed partition answered with no row, by directory row. */
+const sealedMisses = new WeakMap<
+	object,
+	{ partitionId: string; keys: Set<string> }
+>();
 
 function isValidLogPartition(partition: LogPartitionRow) {
 	return (
@@ -96,13 +102,21 @@ function historicalBindings(env: object) {
 	);
 }
 
-/** Sealed directory rows this isolate holds, by historical binding name. */
+/** Sealed directory rows and empty lookups this isolate holds, by historical binding name. */
 export function listCachedSealedLogPartitions(env: object) {
 	return historicalBindings(env).flatMap(([binding, d1]) => {
-		const cached = partitionCache.get(getD1BindingKey(d1));
-		return cached?.row?.state === "sealed" && cached.expiresAt > Date.now()
-			? [{ binding, row: cached.row }]
-			: [];
+		const key = getD1BindingKey(d1);
+		const cached = partitionCache.get(key);
+		if (cached?.row?.state !== "sealed" || cached.expiresAt <= Date.now())
+			return [];
+		const misses = sealedMisses.get(key);
+		return [
+			{
+				binding,
+				row: cached.row,
+				misses: misses?.partitionId === cached.row.id ? [...misses.keys] : [],
+			},
+		];
 	});
 }
 
@@ -113,18 +127,54 @@ export function listCachedSealedLogPartitions(env: object) {
  */
 export function seedSealedLogPartitions(
 	env: object,
-	saved: readonly { binding: string; row: LogPartitionRow }[],
+	saved: readonly {
+		binding: string;
+		row: LogPartitionRow;
+		misses?: readonly string[];
+	}[],
 	expiresAt: number,
 ) {
 	const bindings = new Map(historicalBindings(env));
-	for (const { binding, row } of saved) {
+	for (const { binding, row, misses } of saved) {
 		const d1 = bindings.get(binding);
 		if (!d1 || row.state !== "sealed" || !isValidLogPartition(row)) continue;
 		const key = getD1BindingKey(d1);
 		const cached = partitionCache.get(key);
 		if (!cached || cached.expiresAt <= Date.now())
 			partitionCache.set(key, { expiresAt, row });
+		if (misses?.length && !sealedMisses.has(key))
+			sealedMisses.set(key, { partitionId: row.id, keys: new Set(misses) });
 	}
+}
+
+/**
+ * Run a point lookup on a logs partition. Sealing ends writes, so a sealed
+ * partition that answered `key` with no row is not woken for it again. A
+ * partition whose range is active or unknown is always read.
+ */
+export async function readLogPartitionUnlessMissed<T>(
+	db: DbQueryClient,
+	key: string,
+	read: () => Promise<T | undefined>,
+): Promise<T | undefined> {
+	// Decide before reading: a range learned meanwhile may postdate the read.
+	const partition = getCachedLogPartition(db);
+	if (partition?.state !== "sealed") return read();
+	const binding = getD1BindingKey(db.$client);
+	let misses = sealedMisses.get(binding);
+	if (misses?.partitionId === partition.id && misses.keys.has(key))
+		return undefined;
+	const row = await read();
+	if (row !== undefined) return row;
+	misses = sealedMisses.get(binding);
+	if (misses?.partitionId !== partition.id) {
+		misses = { partitionId: partition.id, keys: new Set() };
+		sealedMisses.set(binding, misses);
+	}
+	misses.keys.add(key);
+	if (misses.keys.size > SEALED_MISS_LIMIT)
+		misses.keys.delete(misses.keys.values().next().value!);
+	return undefined;
 }
 
 /** Undefined means no fresh directory read; null means the directory was empty. */

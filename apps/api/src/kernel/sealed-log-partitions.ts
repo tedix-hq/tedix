@@ -13,9 +13,10 @@ const KEY = "log-partitions:sealed";
 const SAVED_MS = 7 * 86_400_000;
 
 /**
- * A redeploy restarts this object, and waking an idle sealed partition to
- * learn its range again stalls about 10 s. Keep the ranges it read, so Home
- * reconciliation skips partitions that cannot hold an old reply.
+ * A redeploy restarts this object, and waking an idle sealed partition stalls
+ * about 10 s. Keep the ranges it read and the reply lookups each partition
+ * answered empty, so Home reconciliation skips partitions that cannot hold,
+ * or have already shown they do not hold, an old reply.
  */
 export async function withSavedSealedLogPartitions<T>(
 	env: object,

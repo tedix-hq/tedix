@@ -26,6 +26,7 @@ import { listTediObservabilityRows } from "./tedi-observability";
 import { findKernelRunAssistantReply } from "./kernel-runtime-events/reads";
 import {
 	getCachedLogPartition,
+	listCachedSealedLogPartitions,
 	seedSealedLogPartitions,
 } from "./log-partitions";
 import { listTediRuntimeEventsForRouter } from "./tedi-runtime-events";
@@ -240,6 +241,69 @@ describe("partition-aware query callers", () => {
 			createdAt: ACTIVE_FROM,
 		});
 		expect(oldPrepare).not.toHaveBeenCalled();
+	});
+
+	it("asks a sealed partition once for a reply it does not hold", async () => {
+		const { main, active, old, bindings } = await split();
+		using clock = vi.spyOn(Date, "now");
+		clock.mockReturnValue(Date.parse("2026-03-01T00:00:00Z"));
+		const ddl = tableDdl(kernelRuntimeEvents, {
+			foreignKeys: false,
+			expressionIndexes: true,
+		}).join("\n");
+		for (const { sqlite } of [main, active, old]) sqlite.exec(ddl);
+		const input = {
+			organizationId: ORG,
+			conversationId: "conversation",
+			runId: "run",
+			messageId: "reply",
+			notBefore: "2026-01-02",
+			selection: "prefer-main" as const,
+		};
+		const saved = [{ binding: "LOGS_DB_1", row: SEALED }];
+		seedSealedLogPartitions(bindings, saved, Date.now() + 60_000);
+		using oldPrepare = vi.spyOn(old.binding, "prepare");
+		expect(await findKernelRunAssistantReply(main.db, input)).toBeUndefined();
+		expect(oldPrepare).toHaveBeenCalledTimes(1);
+		expect(await findKernelRunAssistantReply(main.db, input)).toBeUndefined();
+		expect(oldPrepare).toHaveBeenCalledTimes(1);
+
+		// A restarted kernel object adopts the saved miss with the range.
+		const restarted = {
+			LOGS_DB: active.binding,
+			LOGS_DB_1: createD1Facade(old.sqlite),
+		};
+		const nextMain = createDbClient(main.binding);
+		configureLogStore(nextMain, restarted);
+		seedSealedLogPartitions(
+			restarted,
+			listCachedSealedLogPartitions(bindings),
+			Date.now() + 60_000,
+		);
+		using restartedPrepare = vi.spyOn(restarted.LOGS_DB_1, "prepare");
+		expect(await findKernelRunAssistantReply(nextMain, input)).toBeUndefined();
+		expect(restartedPrepare).not.toHaveBeenCalled();
+
+		// The writer still takes retention copies, so it is read every time.
+		await active.db.insert(kernelRuntimeEvents).values({
+			organizationId: ORG,
+			conversationId: "conversation",
+			runId: "run",
+			messageId: "reply",
+			id: "moved",
+			kind: "message.completed",
+			createdAt: "2026-01-03",
+			payload: { role: "assistant", content: "Done" },
+		});
+		expect((await findKernelRunAssistantReply(nextMain, input))?.id).toBe(
+			"moved",
+		);
+		// A later attempt asks a different question of the sealed partition.
+		await findKernelRunAssistantReply(nextMain, {
+			...input,
+			notBefore: "2026-01-04",
+		});
+		expect(restartedPrepare).toHaveBeenCalledTimes(1);
 	});
 
 	it("fans unbounded analytics out to historical bindings with tenant filters", async () => {

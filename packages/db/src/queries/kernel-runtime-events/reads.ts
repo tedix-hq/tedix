@@ -30,6 +30,7 @@ import {
 	readLogStores,
 	readLogStoresAndArchives,
 } from "../../utils/log-store";
+import { readLogPartitionUnlessMissed } from "../log-partitions";
 import {
 	assertMessageSearchBatch,
 	buildArchivedMessageMatcher,
@@ -252,13 +253,24 @@ export async function findKernelRunAssistantReply(
 		from: cutoff,
 		cachedRangesOnly: true,
 	});
-	const candidates = preferMain ? logs : [stores.main, ...logs];
-	const pages = await Promise.all(
-		candidates.map(async (store) => {
-			const row = await readAssistantReply(store, input, cutoff);
-			return row ? [row] : [];
-		}),
-	);
+	const lookup = [
+		"assistant-reply",
+		input.organizationId,
+		input.runId,
+		input.conversationId,
+		input.messageId,
+		cutoff,
+	].join("\n");
+	const pages = await Promise.all([
+		...(preferMain ? [] : [readAssistantReply(stores.main, input, cutoff)]),
+		// A request can wait on a missing reply for weeks; ask each sealed
+		// partition once instead of waking it on every poll.
+		...logs.map((store) =>
+			readLogPartitionUnlessMissed(store, lookup, () =>
+				readAssistantReply(store, input, cutoff),
+			),
+		),
+	]).then((rows) => rows.map((row) => (row ? [row] : [])));
 	return mergeLogStoreRows(pages, {
 		compare: compareCreatedAtId("desc", compareLogText),
 		limit: 1,
