@@ -34,10 +34,9 @@ export interface TediArtifactResourceDescriptor {
 
 /**
  * MIME type for an Artifacts repo path — the local mirror of the edge's
- * `skillFileMimeType` mapping (apps/mcp tool-registration.ts). Pure — exported
- * for tests.
+ * `skillFileMimeType` mapping (apps/mcp tool-registration.ts).
  */
-export function artifactResourceMimeType(path: string): string {
+function artifactResourceMimeType(path: string): string {
 	const lower = path.toLowerCase();
 	if (lower.endsWith(".md")) return "text/markdown";
 	if (lower.endsWith(".json")) return "application/json";
@@ -93,9 +92,9 @@ export function deriveTediArtifactResourceDescriptors(
  * resources/read envelope for one Artifacts repo file: lazy single read via
  * `artifact_read_file`. A missing/unreadable file fails loudly, naming the
  * path (mirrors the edge's resourceNotFound semantics — that helper lives in
- * apps/mcp and is not importable here). Exported for tests.
+ * apps/mcp and is not importable here).
  */
-export async function readTediArtifactResource(
+async function readTediArtifactResource(
 	tools: Required<Pick<AgentMcpTools, "readArtifactFile">>,
 	path: string,
 	uri: string,
