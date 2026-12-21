@@ -93,6 +93,8 @@ export function buildDecisionCommentInput(
 		authorType: "user" as const,
 		authorId: p.personId,
 		recordActivity: true,
+		// A recorded decision should reach the owner's running executor for acknowledgment.
+		opensOwnerUpdate: true,
 		body: p.sentence,
 		metadata: {
 			schema: "tedix.decision-answer.v1",
