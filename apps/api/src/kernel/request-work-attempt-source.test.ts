@@ -8,9 +8,10 @@ import {
 } from "vite-plus/test";
 import { eq } from "drizzle-orm";
 import type { KernelRequestPolicy } from "@tedix/api-contract/schemas/kernel-request";
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../test/core-postgres";
 import { policyPacks } from "@tedix/db/schema/control-plane";
 import { kernelRequests } from "@tedix/db/schema/kernel-requests";
 import { workAttempts } from "@tedix/db/schema/work-attempts";
@@ -71,10 +72,17 @@ const request = {
 };
 
 async function fixture(deployedSha = commit) {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	const { db, engine } = await migratedCoreFixture();
+	await seedCoreOrganizations(db, org, "other-org");
 	// Seeds write settled Attempts directly; admission is not under test here.
-	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
-	const db = createDbClient(createD1Facade(sqlite));
+	await engine.exec(
+		"ALTER TABLE work_attempts DISABLE TRIGGER work_attempt_admission_insert_guard",
+	);
+	await engine.query(
+		`INSERT INTO projects (id,org_id,key,name,created_at)
+		 VALUES ('project-work',$1,'work','Work',$3),($2,$1,'observer','Observer',$3)`,
+		[org, observerProject, ago(120)],
+	);
 	const context = { db, env: { GIT_SHA: deployedSha } } as BaseContext;
 	await db.insert(workItems).values({
 		id: "work-one",
@@ -182,8 +190,8 @@ async function fixture(deployedSha = commit) {
 			.select()
 			.from(workItems)
 			.where(eq(workItems.sourceIntentId, "dispatcher-repair:work-one"));
-	const work = () =>
-		db.select().from(workItems).where(eq(workItems.id, "work-one")).get();
+	const work = async () =>
+		(await db.select().from(workItems).where(eq(workItems.id, "work-one")))[0];
 	return { db, attempt, push, run, repairs, enable, context, work };
 }
 
@@ -201,16 +209,27 @@ describe("dispatcher Work Attempt request source", () => {
 		const f = await fixture();
 		for (let i = 0; i < 21; i++)
 			await f.attempt(`ordinary-${i}`, { startedMinutesAgo: 60 });
+		await f.db.insert(workItems).values(
+			[
+				{ id: "work-canary", orgId: org },
+				{ id: "foreign-work", orgId: "other-org" },
+			].map((work) => ({
+				...work,
+				title: "Canary",
+				admissionSpecRevision: "test",
+				createdAt: ago(120),
+			})),
+		);
 		await f.attempt("canary", { workItemId: "work-canary" });
 		await f.attempt("other-tenant", {
-			workItemId: "work-canary",
+			workItemId: "foreign-work",
 			organizationId: "other-org",
 		});
 		const scopedPolicy = {
 			...policy,
 			workAttemptDelivery: {
 				...policy.workAttemptDelivery!,
-				workItemIds: ["work-canary"],
+				workItemIds: ["work-canary", "foreign-work"],
 			},
 		};
 		await captureDispatcherWorkAttempts(f.context, org, scopedPolicy);

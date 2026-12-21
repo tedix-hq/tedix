@@ -17,6 +17,7 @@ import {
 	type WorkProposal,
 } from "@tedix/api-contract/schemas/work-proposals";
 import { credentialCard } from "@tedix/api-contract/utils/card-secrets";
+import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 import { createError, ErrorCodes, type BaseContext } from "../rpc/orpc";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { cardOriginalBody, cardRevisionAccess } from "./card-revision-history";
@@ -95,7 +96,7 @@ export async function reviseCardContent(
 	const latest = history.at(-1)!;
 	if (
 		request.status === "cancelled" &&
-		latest.instruction !== JSON.stringify(request.metadata.curation)
+		!matchesCurationInstruction(latest.instruction, request.metadata.curation)
 	)
 		throw createError(
 			ErrorCodes.FORBIDDEN,
@@ -322,4 +323,18 @@ export async function reviseCardContent(
 		queueCardFaceWrite(context, revised);
 	}
 	return revision;
+}
+
+function matchesCurationInstruction(
+	instruction: string | null,
+	curation: unknown,
+): boolean {
+	if (instruction === null) return false;
+	try {
+		return (
+			stableStringify(JSON.parse(instruction)) === stableStringify(curation)
+		);
+	} catch {
+		return false;
+	}
 }

@@ -1,40 +1,68 @@
-import { createDbClient } from "@tedix/db/client";
+import { withCoreStore } from "@tedix/db/core-store/scope";
 import { getSkillSchedule } from "@tedix/db/queries/skill-schedules/reads";
 import type { PersonalResourceDelegationRow } from "@tedix/db/schema/personal-resource-delegations";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { describe, expect, it, vi } from "vite-plus/test";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+	seedCoreTedi,
+} from "../../test/core-postgres";
 import { scheduledPersonalResourceEnvelope } from "./personal-resource-delegation-source";
 import { dispatchDueSkillSchedules } from "./skill-scheduler";
 
-it("dispatches a healthy schedule after advancing a full batch of stale owners", async () => {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	const insertSkill = sqlite.prepare(`
-		INSERT INTO skill_entries (id, organization_id, tedi_id, title, content, files, lifecycle_state)
-		VALUES (?, 'org-1', 'current-owner', 'Scheduled skill', ?, ?, 'active')
-	`);
-	const insertSchedule = sqlite.prepare(`
-		INSERT INTO skill_schedules (id, organization_id, skill_id, tedi_id, cron, params, next_fire_at)
-		VALUES (?, 'org-1', ?, ?, '0 * * * *', '{}', ?)
-	`);
+async function schedulerFixture(owners: string[]) {
+	const { db, engine, url } = await migratedCoreFixture();
+	await seedCoreOrganizations(db, "org-1");
+	for (const owner of owners) await seedCoreTedi(db, "org-1", owner);
 	const manifest =
 		'---\ncapabilities:\n  schedule:\n    cron: "0 * * * *"\n    enabled: true\n---';
 	const files = JSON.stringify({ "scripts/workflow.ts": "export default {};" });
+	async function seedSchedule(
+		id: string,
+		skillOwner: string,
+		scheduleOwner: string,
+		nextFireAt: string,
+	) {
+		await engine.query(
+			`
+			INSERT INTO skill_entries (id, organization_id, tedi_id, title, content, files, lifecycle_state)
+			VALUES ($1, 'org-1', $2, 'Scheduled skill', $3, $4, 'active')
+		`,
+			[id, skillOwner, manifest, files],
+		);
+		await engine.query(
+			`
+			INSERT INTO skill_schedules (id, organization_id, skill_id, tedi_id, cron, params, next_fire_at)
+			VALUES ($1, 'org-1', $1, $2, '0 * * * *', '{}', $3)
+		`,
+			[id, scheduleOwner, nextFireAt],
+		);
+	}
+	const bindings = { CORE_STORE: "postgres", CORE_DATABASE_URL: url };
+	return { db, bindings, seedSchedule };
+}
+
+it("dispatches a healthy schedule after advancing a full batch of stale owners", async () => {
+	const { db, bindings, seedSchedule } = await schedulerFixture([
+		"current-owner",
+		"former-owner",
+	]);
 	for (let index = 0; index < 50; index++) {
 		const id = `stale-${index}`;
-		insertSkill.run(id, manifest, files);
-		insertSchedule.run(id, id, "former-owner", "2026-12-15T00:00:00.000Z");
+		await seedSchedule(
+			id,
+			"current-owner",
+			"former-owner",
+			"2026-12-15T00:00:00.000Z",
+		);
 	}
-	insertSkill.run("healthy", manifest, files);
-	insertSchedule.run(
+	await seedSchedule(
 		"healthy",
-		"healthy",
+		"current-owner",
 		"current-owner",
 		"2026-12-16T04:00:00.000Z",
 	);
 
-	const binding = createD1Facade(sqlite);
-	const db = createDbClient(binding);
 	const fetch = vi.fn(async () =>
 		Response.json({
 			runId: "healthy-run",
@@ -42,10 +70,12 @@ it("dispatches a healthy schedule after advancing a full batch of stale owners",
 		}),
 	);
 	const env = {
-		DB: binding,
+		...bindings,
 		SKILL_RUNTIME: { fetch },
 	} as unknown as CloudflareEnv;
-	const first = await dispatchDueSkillSchedules(env, Date.UTC(2026, 11, 16, 4));
+	const dispatch = (now: number) =>
+		withCoreStore(env, () => dispatchDueSkillSchedules(env, now));
+	const first = await dispatch(Date.UTC(2026, 11, 16, 4));
 	expect(first).toMatchObject({ due: 50, dispatched: 0, failed: 50 });
 	expect(await getSkillSchedule(db, "stale-0", "org-1")).toMatchObject({
 		nextFireAt: "2026-12-16T05:00:00.000Z",
@@ -55,10 +85,7 @@ it("dispatches a healthy schedule after advancing a full batch of stale owners",
 	});
 	expect(fetch).not.toHaveBeenCalled();
 
-	const second = await dispatchDueSkillSchedules(
-		env,
-		Date.UTC(2026, 11, 16, 4, 1),
-	);
+	const second = await dispatch(Date.UTC(2026, 11, 16, 4, 1));
 	expect(second).toMatchObject({
 		due: 1,
 		dispatched: 1,
@@ -69,18 +96,10 @@ it("dispatches a healthy schedule after advancing a full batch of stale owners",
 });
 
 it("dispatches a due schedule when the budget-status fetch times out", async () => {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite.exec(`
-		INSERT INTO tedis (id, organization_id, name, slug)
-		VALUES ('owner', 'org-1', 'Owner', 'owner');
-		INSERT INTO skill_entries (id, organization_id, tedi_id, title, content, files, lifecycle_state)
-		VALUES ('skill', 'org-1', 'owner', 'Scheduled skill',
-			'---\ncapabilities:\n  schedule:\n    cron: "0 * * * *"\n    enabled: true\n---',
-			'{"scripts/workflow.ts":"export default {};"}', 'active');
-		INSERT INTO skill_schedules (id, organization_id, skill_id, tedi_id, cron, params, next_fire_at)
-		VALUES ('schedule', 'org-1', 'skill', 'owner', '0 * * * *', '{}', '2026-12-16T04:00:00.000Z');
-	`);
+	const { bindings, seedSchedule } = await schedulerFixture(["owner"]);
+	await seedSchedule("skill", "owner", "owner", "2026-12-16T04:00:00.000Z");
 
+	const budgetStarted = Promise.withResolvers<void>();
 	const budgetFetch = vi.fn(
 		(_url: string, init?: RequestInit) =>
 			new Promise<Response>((_resolve, reject) => {
@@ -88,6 +107,7 @@ it("dispatches a due schedule when the budget-status fetch times out", async () 
 				signal?.addEventListener("abort", () => reject(signal.reason), {
 					once: true,
 				});
+				budgetStarted.resolve();
 			}),
 	);
 	const dispatch = vi.fn(async () =>
@@ -97,32 +117,27 @@ it("dispatches a due schedule when the budget-status fetch times out", async () 
 		}),
 	);
 	const env = {
-		DB: createD1Facade(sqlite),
+		...bindings,
 		TEDI_SERVICE: { fetch: budgetFetch },
 		SKILL_RUNTIME: { fetch: dispatch },
 	} as unknown as CloudflareEnv;
 
-	vi.useFakeTimers();
-	const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
-		const controller = new AbortController();
-		setTimeout(
-			() => controller.abort(new DOMException("Timed out", "TimeoutError")),
-			ms,
-		);
-		return controller.signal;
-	});
+	const controller = new AbortController();
+	using timeout = vi
+		.spyOn(AbortSignal, "timeout")
+		.mockReturnValue(controller.signal);
 	try {
-		const scan = dispatchDueSkillSchedules(env, Date.UTC(2026, 11, 16, 4));
-		await vi.advanceTimersByTimeAsync(0);
+		const scan = withCoreStore(env, () =>
+			dispatchDueSkillSchedules(env, Date.UTC(2026, 11, 16, 4)),
+		);
+		await Promise.race([budgetStarted.promise, scan]);
 		expect(budgetFetch).toHaveBeenCalledWith(
 			expect.stringContaining("/__admin/budget-status"),
 			expect.objectContaining({ signal: expect.any(AbortSignal) }),
 		);
 		expect(timeout).toHaveBeenCalledWith(5000);
-		await vi.advanceTimersByTimeAsync(4999);
 		expect(dispatch).not.toHaveBeenCalled();
-		await vi.advanceTimersByTimeAsync(1);
-		expect(dispatch).toHaveBeenCalledTimes(1);
+		controller.abort(new DOMException("Timed out", "TimeoutError"));
 		expect(await scan).toMatchObject({
 			dispatched: 1,
 			failed: 0,
@@ -130,10 +145,9 @@ it("dispatches a due schedule when the budget-status fetch times out", async () 
 				{ skillId: "skill", runId: "scheduled-run", status: "dispatched" },
 			],
 		});
+		expect(dispatch).toHaveBeenCalledTimes(1);
 	} finally {
-		timeout.mockRestore();
-		vi.useRealTimers();
-		sqlite.close();
+		controller.abort();
 	}
 });
 
@@ -168,45 +182,29 @@ it.each([
 ])(
 	"records no dispatch for an admission response with $label",
 	async ({ response, error }) => {
-		const sqlite = createMigratedSqlite({ foreignKeys: false });
-		try {
-			const scheduledFireAt = "2026-12-16T04:00:00.000Z";
-			sqlite.exec(`
-			INSERT INTO skill_entries (id, organization_id, tedi_id, title, content, files, lifecycle_state)
-			VALUES ('skill', 'org-1', 'owner', 'Scheduled skill',
-				'---\ncapabilities:\n  schedule:\n    cron: "0 * * * *"\n    enabled: true\n---',
-				'{"scripts/workflow.ts":"export default {};"}', 'active');
-		`);
-			sqlite
-				.prepare(`
-				INSERT INTO skill_schedules (id, organization_id, skill_id, tedi_id, cron, params, next_fire_at)
-				VALUES ('schedule', 'org-1', 'skill', 'owner', '0 * * * *', '{}', ?)
-			`)
-				.run(scheduledFireAt);
-			const binding = createD1Facade(sqlite);
-			const env = {
-				DB: binding,
-				SKILL_RUNTIME: { fetch: async () => response },
-			} as unknown as CloudflareEnv;
+		const { db, bindings, seedSchedule } = await schedulerFixture(["owner"]);
+		const scheduledFireAt = "2026-12-16T04:00:00.000Z";
+		await seedSchedule("skill", "owner", "owner", scheduledFireAt);
+		const env = {
+			...bindings,
+			SKILL_RUNTIME: { fetch: async () => response },
+		} as unknown as CloudflareEnv;
 
-			expect(
-				await dispatchDueSkillSchedules(env, Date.parse(scheduledFireAt)),
-			).toMatchObject({
-				dispatched: 0,
-				failed: 1,
-				runs: [{ status: "failed", error }],
-			});
-			expect(
-				await getSkillSchedule(createDbClient(binding), "skill", "org-1"),
-			).toMatchObject({
-				lastRunId: null,
-				lastFireAt: null,
-				nextFireAt: scheduledFireAt,
-				lastError: error,
-			});
-		} finally {
-			sqlite.close();
-		}
+		expect(
+			await withCoreStore(env, () =>
+				dispatchDueSkillSchedules(env, Date.parse(scheduledFireAt)),
+			),
+		).toMatchObject({
+			dispatched: 0,
+			failed: 1,
+			runs: [{ status: "failed", error }],
+		});
+		expect(await getSkillSchedule(db, "skill", "org-1")).toMatchObject({
+			lastRunId: null,
+			lastFireAt: null,
+			nextFireAt: scheduledFireAt,
+			lastError: error,
+		});
 	},
 );
 

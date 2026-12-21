@@ -2,6 +2,7 @@ import {
 	KernelRequestPolicySchema,
 	type KernelAcceptanceObservation,
 } from "@tedix/api-contract/schemas/kernel-request";
+import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 import { getKernelRequest } from "@tedix/db/queries/kernel-requests/requests";
 import { getActiveOrganizationPolicyPack } from "@tedix/db/queries/kernel-runtime-support";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
@@ -115,8 +116,8 @@ export async function completeVerifiedDispatcherWork(
 	)
 		return { status: "verification_pending" };
 	if (
-		JSON.stringify(deliveryChecks(latest, work.workKind)) !==
-		JSON.stringify(s.checks)
+		stableStringify(deliveryChecks(latest, work.workKind)) !==
+		stableStringify(s.checks)
 	)
 		return { status: "verification_pending" };
 	// Recheck on activation/retry: a persisted success must not outlive a rollback.
