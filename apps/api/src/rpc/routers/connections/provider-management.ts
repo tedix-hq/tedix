@@ -9,11 +9,7 @@ import {
 	resolveAdaptiveConnectUserToken,
 	resolveConnectionConsentScopes,
 } from "./connection-tenant-resolution";
-import {
-	buildOAuthOutputConfig,
-	discoverOAuthProvider,
-	resolveProviderCreateTarget,
-} from "./provider-create-discover";
+import { buildOAuthOutputConfig } from "./provider-create-config";
 import {
 	installStoredProvider,
 	persistProviderIssuerPin,
@@ -23,6 +19,10 @@ import {
 	storeOAuthProvider,
 } from "./provider-create-store";
 import { requireDcrException } from "./provider-dcr";
+import {
+	discoverOAuthProvider,
+	resolveProviderCreateTarget,
+} from "./provider-mcp-discovery";
 import { buildProviderProvisioning } from "./provider-provisioning";
 import { loadExistingStaticOAuthProvider } from "./provider-registration";
 

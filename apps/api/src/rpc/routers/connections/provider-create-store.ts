@@ -7,13 +7,13 @@ import {
 	createConnectionProviderWithId,
 	upsertConnectionProviderWithId,
 } from "@tedix/auth/connection-providers";
-import {
-	type DiscoveredMcpProvider,
-	type ProviderCreateTarget,
-} from "./provider-create-discover";
 import { registerDirectOAuthClient } from "./provider-create-register-client";
 import { recordProviderOwnership } from "./provider-create-install";
 import { isDescopeDcrRegistrationError } from "./provider-dcr";
+import {
+	type DiscoveredMcpProvider,
+	type ProviderCreateTarget,
+} from "./provider-mcp-discovery";
 import { buildProviderProvisioning } from "./provider-provisioning";
 
 type ProviderConfig = Parameters<typeof upsertConnectionProviderWithId>[1];
