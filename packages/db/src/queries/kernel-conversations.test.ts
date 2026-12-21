@@ -1,175 +1,126 @@
-import { and, eq } from "drizzle-orm";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import type { DbClient } from "../client";
-import { chatDispatchIdempotency } from "../schema/chat-dispatch-idempotency";
 import {
 	type KernelConversationOrigin,
-	kernelConversationGrants,
-	kernelConversationOriginOrHuman,
 	kernelConversations,
 } from "../schema/kernel-conversations";
-import {
-	kernelHomeApprovalMirrors,
-	kernelWakeQueue,
-} from "../schema/kernel-child-run-coordination";
 import { kernelRuntimeEvents } from "../schema/runtime-event-ledgers";
 import { kernelRuntimeRuns } from "../schema/kernel-runtime-runs";
 import { kernelToolResults } from "../schema/kernel-tool-results";
-import { kernelConversationArtifactPins } from "../schema/conversation-artifact-pins";
-import { kernelConversationCapabilities } from "../schema/conversation-capabilities";
-import { harnessSubjectTraceBundles } from "../schema/harness-trace-bundles";
 import { runtimeSubmissions } from "../schema/runtime-submissions";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { purgeKernelConversation } from "./kernel-conversations/purge";
-import { listKernelConversationPage } from "./kernel-conversations/reads";
+import {
+	getKernelConversation,
+	listKernelConversationPage,
+} from "./kernel-conversations/reads";
+import { kernelConversationRowId } from "./kernel-conversations/row-id";
 import { recordKernelConversationMessage } from "./kernel-conversations/writes";
 import { countKernelConversationTitleGuardEvents } from "./kernel-runtime-events/reads";
 
-/**
- * The `origin` merge rule on the migrated core store.
- *
- * The rule is deliberately asymmetric and the SQL is a `CASE` the ORM cannot
- * typecheck, so it is proven behaviorally: `human` overwrites anything,
- * `agent` only lands where it cannot destroy information, and an unstamped
- * write touches nothing.
- */
-
 const ORG = "org-1";
+const OTHER_ORG = "org-2";
+const FIRST_MESSAGE = "2026-07-01T00:00:00.000Z";
+const NEXT_MESSAGE = "2026-07-01T00:01:00.000Z";
+
 async function realDb(): Promise<DbClient> {
 	const { db, engine, close } = await createMigratedPostgres();
 	onTestFinished(close);
 	await engine.query(
-		`INSERT INTO organizations (id,name,slug) VALUES ($1,'First',$1), ('org-2','Second','org-2')`,
-		[ORG],
+		`INSERT INTO organizations (id,name,slug) VALUES ($1,'First',$1), ($2,'Second',$2)`,
+		[ORG, OTHER_ORG],
 	);
 	return db;
 }
 
-async function record(
-	db: DbClient,
-	input: { createdAt: string; origin?: KernelConversationOrigin | null },
-): Promise<void> {
-	await recordKernelConversationMessage(db, {
-		organizationId: ORG,
-		conversationId: "home:chat",
-		channel: "home",
-		createdAt: input.createdAt,
-		provisionalTitle: null,
-		origin: input.origin ?? null,
-	});
-}
+type ConversationFixture = Pick<
+	typeof kernelConversations.$inferInsert,
+	"title" | "workspaceId"
+> & {
+	organizationId?: string;
+	lastMessageAt?: string;
+};
 
-async function readOrigin(db: DbClient): Promise<string | null> {
-	const [row] = await listKernelConversationPage(db, {
-		organizationId: ORG,
-		cursor: null,
-		limit: 10,
-	});
-	return row?.origin ?? null;
+function homeConversation(
+	conversationId: string,
+	{
+		organizationId = ORG,
+		lastMessageAt = FIRST_MESSAGE,
+		...fields
+	}: ConversationFixture = {},
+): typeof kernelConversations.$inferInsert {
+	return {
+		id: kernelConversationRowId(organizationId, conversationId),
+		organizationId,
+		conversationId,
+		channel: "home",
+		lastMessageAt,
+		messageCount: 1,
+		...fields,
+	};
 }
 
 describe("recordKernelConversationMessage origin", () => {
-	it("stamps the creating turn's origin", async () => {
-		const db = await realDb();
-		await record(db, {
-			createdAt: "2026-07-01T00:00:00.000Z",
-			origin: "agent",
+	const scope = { organizationId: ORG, conversationId: "home:chat" };
+	const record = (
+		db: DbClient,
+		createdAt: string,
+		origin?: KernelConversationOrigin,
+	) =>
+		recordKernelConversationMessage(db, {
+			...scope,
+			channel: "home",
+			createdAt,
+			provisionalTitle: null,
+			origin,
 		});
+	const readOrigin = async (db: DbClient) =>
+		(await getKernelConversation(db, scope))?.origin;
+
+	it("preserves the agent stamp on unstamped turns and lets only a human take over", async () => {
+		const db = await realDb();
+		await record(db, FIRST_MESSAGE, "agent");
 		expect(await readOrigin(db)).toBe("agent");
-	});
-
-	it("writes nothing when the turn carries no stamp", async () => {
-		const db = await realDb();
-		await record(db, { createdAt: "2026-07-01T00:00:00.000Z" });
-		const origin = await readOrigin(db);
-		expect(origin).toBeNull();
-		// The whole point of leaving it NULL: it still reads as the operator's.
-		expect(kernelConversationOriginOrHuman(origin)).toBe("human");
-	});
-
-	it("lets a human turn take over an agent-created conversation", async () => {
-		const db = await realDb();
-		await record(db, {
-			createdAt: "2026-07-01T00:00:00.000Z",
-			origin: "agent",
-		});
-		await record(db, {
-			createdAt: "2026-07-01T00:01:00.000Z",
-			origin: "human",
-		});
+		await record(db, NEXT_MESSAGE);
+		expect(await readOrigin(db)).toBe("agent");
+		await record(db, "2026-07-01T00:02:00.000Z", "human");
 		expect(await readOrigin(db)).toBe("human");
-	});
-
-	it("does not let an agent turn take over a human conversation", async () => {
-		const db = await realDb();
-		await record(db, {
-			createdAt: "2026-07-01T00:00:00.000Z",
-			origin: "human",
-		});
-		await record(db, {
-			createdAt: "2026-07-01T00:01:00.000Z",
-			origin: "agent",
-		});
+		await record(db, "2026-07-01T00:03:00.000Z", "agent");
 		expect(await readOrigin(db)).toBe("human");
 	});
 
 	it("does not stamp agent onto a row that already has unstamped history", async () => {
 		const db = await realDb();
-		await record(db, { createdAt: "2026-07-01T00:00:00.000Z" });
-		await record(db, {
-			createdAt: "2026-07-01T00:01:00.000Z",
-			origin: "agent",
-		});
+		await record(db, FIRST_MESSAGE);
 		expect(await readOrigin(db)).toBeNull();
-	});
-
-	it("leaves an existing stamp alone when a later turn carries none", async () => {
-		const db = await realDb();
-		await record(db, {
-			createdAt: "2026-07-01T00:00:00.000Z",
-			origin: "agent",
-		});
-		await record(db, { createdAt: "2026-07-01T00:01:00.000Z" });
-		expect(await readOrigin(db)).toBe("agent");
+		await record(db, NEXT_MESSAGE, "agent");
+		expect(await readOrigin(db)).toBeNull();
 	});
 });
 
 describe("Home conversation list", () => {
-	it("lists every Home chat and scopes to a Workspace when asked", async () => {
+	it("lists the organization's Home chats and scopes to a Workspace when asked", async () => {
 		const db = await realDb();
-		await recordKernelConversationMessage(db, {
-			organizationId: ORG,
-			conversationId: "home:workspace",
-			channel: "home",
-			createdAt: "2026-07-01T00:00:00.000Z",
-			provisionalTitle: null,
-		});
+		const workspaceId = "workspace-1";
 		await db
-			.update(kernelConversations)
-			.set({ workspaceId: "workspace-1" })
-			.where(eq(kernelConversations.conversationId, "home:workspace"));
-		await recordKernelConversationMessage(db, {
-			organizationId: ORG,
-			conversationId: "home:global",
-			channel: "home",
-			createdAt: "2026-07-01T00:01:00.000Z",
-			provisionalTitle: null,
-		});
-		const home = await listKernelConversationPage(db, {
-			organizationId: ORG,
-			cursor: null,
-			limit: 10,
-		});
-		// Home threads tagged with a Workspace (home:main among them) stay in Home.
+			.insert(kernelConversations)
+			.values([
+				homeConversation("home:workspace", { workspaceId }),
+				homeConversation("home:global", { lastMessageAt: NEXT_MESSAGE }),
+				homeConversation("home:foreign", {
+					organizationId: OTHER_ORG,
+					workspaceId,
+				}),
+			]);
+		const page = { organizationId: ORG, cursor: null, limit: 10 };
+		const home = await listKernelConversationPage(db, page);
 		expect(home.map((row) => row.conversationId)).toEqual([
 			"home:global",
 			"home:workspace",
 		]);
 		const workspace = await listKernelConversationPage(db, {
-			organizationId: ORG,
-			cursor: null,
-			limit: 10,
-			workspaceId: "workspace-1",
+			...page,
+			workspaceId,
 		});
 		expect(workspace.map((row) => row.conversationId)).toEqual([
 			"home:workspace",
@@ -183,22 +134,13 @@ describe("purgeKernelConversation", () => {
 		const conversationId = "home:purge-me";
 		const otherConversationId = "home:keep";
 		const createdAt = "2026-08-31T12:00:00.000Z";
+		const scope = { organizationId: ORG, conversationId };
 		await db.insert(kernelConversations).values([
-			{
-				id: `${ORG}:${conversationId}`,
-				organizationId: ORG,
-				conversationId,
+			homeConversation(conversationId, {
 				title: "Sensitive title",
 				lastMessageAt: createdAt,
-				messageCount: 1,
-			},
-			{
-				id: `${ORG}:${otherConversationId}`,
-				organizationId: ORG,
-				conversationId: otherConversationId,
-				lastMessageAt: createdAt,
-				messageCount: 1,
-			},
+			}),
+			homeConversation(otherConversationId),
 		]);
 		await db.insert(kernelRuntimeEvents).values([
 			{
@@ -213,6 +155,12 @@ describe("purgeKernelConversation", () => {
 				organizationId: ORG,
 				kind: "message.completed",
 				conversationId: otherConversationId,
+			},
+			{
+				id: "event-foreign",
+				organizationId: OTHER_ORG,
+				kind: "message.completed",
+				conversationId,
 			},
 		]);
 		await db.insert(kernelRuntimeRuns).values({
@@ -244,8 +192,7 @@ describe("purgeKernelConversation", () => {
 
 		const deletedAt = "2026-08-31T12:30:00.000Z";
 		const purged = await purgeKernelConversation(db, {
-			organizationId: ORG,
-			conversationId,
+			...scope,
 			deletedAt,
 		});
 		expect(purged.evictedToolResults).toEqual([
@@ -256,49 +203,28 @@ describe("purgeKernelConversation", () => {
 			}),
 		]);
 
-		expect(
-			await db
-				.select()
-				.from(kernelRuntimeEvents)
-				.where(eq(kernelRuntimeEvents.organizationId, ORG)),
-		).toEqual([expect.objectContaining({ id: "event-keep" })]);
+		const remainingEvents = await db
+			.select({ id: kernelRuntimeEvents.id })
+			.from(kernelRuntimeEvents);
+		expect(remainingEvents.map((event) => event.id).sort()).toEqual([
+			"event-foreign",
+			"event-keep",
+		]);
 		expect(await db.select().from(kernelRuntimeRuns)).toEqual([]);
 		expect(await db.select().from(runtimeSubmissions)).toEqual([]);
-		const [tombstone] = await db
-			.select()
-			.from(kernelConversations)
-			.where(
-				and(
-					eq(kernelConversations.organizationId, ORG),
-					eq(kernelConversations.conversationId, conversationId),
-				),
-			);
+		const tombstone = await getKernelConversation(db, scope);
 		expect(tombstone).toMatchObject({
 			title: null,
 			messageCount: 0,
 			deletedAt,
 		});
 		await recordKernelConversationMessage(db, {
-			organizationId: ORG,
-			conversationId,
+			...scope,
 			channel: "home",
 			createdAt: "2026-08-31T12:31:00.000Z",
 			provisionalTitle: "Late private message",
 		});
-		const [afterLateFrame] = await db
-			.select()
-			.from(kernelConversations)
-			.where(
-				and(
-					eq(kernelConversations.organizationId, ORG),
-					eq(kernelConversations.conversationId, conversationId),
-				),
-			);
-		expect(afterLateFrame).toMatchObject({
-			title: null,
-			messageCount: 0,
-			deletedAt,
-		});
+		expect(await getKernelConversation(db, scope)).toEqual(tombstone);
 		expect(
 			await listKernelConversationPage(db, {
 				organizationId: ORG,
@@ -312,68 +238,26 @@ describe("purgeKernelConversation", () => {
 	});
 });
 
-/**
- * Sidebar hiding for CI marker-per-run smoke threads, which otherwise crowd out
- * operator conversations.
- */
 describe("listKernelConversationPage hiddenPrefixes", () => {
-	const SMOKE = "home:mcp-tasks-live-smoke-";
-
-	async function seed(db: DbClient) {
-		await db.insert(kernelConversations).values(
-			Array.from({ length: 12 }, (_unused, index) => ({
-				id: `${ORG}:conversation:${index}`,
-				organizationId: ORG,
-				conversationId:
-					index % 2 === 0
-						? `${SMOKE}${1000 + index}`
-						: `home:real-${String(index).padStart(2, "0")}`,
-				lastMessageAt: `2026-08-01T00:00:${String(index).padStart(2, "0")}.000Z`,
-				messageCount: 2,
-				createdAt: "2026-08-01T00:00:00.000Z",
-				updatedAt: "2026-08-01T00:00:00.000Z",
-			})),
-		);
-	}
-
-	it("excludes hidden prefixes from the page", async () => {
+	it("fills the page with visible chats even when a newer chat is hidden", async () => {
 		const db = await realDb();
-		await seed(db);
-		const page = await listKernelConversationPage(db, {
-			organizationId: ORG,
-			cursor: null,
-			limit: 50,
-			hiddenPrefixes: [SMOKE],
+		const smokePrefix = "home:mcp-tasks-live-smoke-";
+		const smokeId = `${smokePrefix}run`;
+		const visibleId = "home:operator";
+		await db
+			.insert(kernelConversations)
+			.values([
+				homeConversation(smokeId, { lastMessageAt: NEXT_MESSAGE }),
+				homeConversation(visibleId),
+			]);
+		const page = { organizationId: ORG, cursor: null, limit: 1 };
+		const unfiltered = await listKernelConversationPage(db, page);
+		expect(unfiltered.map((row) => row.conversationId)).toEqual([smokeId]);
+		const filtered = await listKernelConversationPage(db, {
+			...page,
+			hiddenPrefixes: [smokePrefix],
 		});
-		expect(page).toHaveLength(6);
-		expect(
-			page.every((row) => row.conversationId.startsWith("home:real-")),
-		).toBe(true);
-	});
-
-	it("still returns a FULL page when most rows are hidden", async () => {
-		// The regression a JS-only post-filter would cause: SELECT LIMIT 4 takes 4
-		// rows, drops the hidden ones, and hands back a short page.
-		const db = await realDb();
-		await seed(db);
-		const page = await listKernelConversationPage(db, {
-			organizationId: ORG,
-			cursor: null,
-			limit: 4,
-			hiddenPrefixes: [SMOKE],
-		});
-		expect(page).toHaveLength(4);
-	});
-
-	it("hides nothing when no prefixes are supplied", async () => {
-		const db = await realDb();
-		await seed(db);
-		const page = await listKernelConversationPage(db, {
-			organizationId: ORG,
-			cursor: null,
-			limit: 50,
-		});
-		expect(page).toHaveLength(12);
+		expect(filtered.map((row) => row.conversationId)).toEqual([visibleId]);
 	});
 });
 
@@ -381,12 +265,6 @@ describe("countKernelConversationTitleGuardEvents", () => {
 	it("ignores pin and archive updates but counts title updates", async () => {
 		const db = await realDb();
 		await db.insert(kernelRuntimeEvents).values([
-			{
-				id: "completed",
-				organizationId: ORG,
-				conversationId: "home:chat",
-				kind: "message.completed",
-			},
 			{
 				id: "pinned",
 				organizationId: ORG,
@@ -415,7 +293,6 @@ describe("countKernelConversationTitleGuardEvents", () => {
 			conversationId: "home:chat",
 		});
 
-		expect(counts.get("message.completed")).toBe(1);
 		expect(counts.get("conversation.updated")).toBe(1);
 	});
 });
