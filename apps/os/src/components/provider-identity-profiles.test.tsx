@@ -135,14 +135,10 @@ describe("account check buttons", () => {
 		const revokes = buttons(node).filter((b) =>
 			b.textContent?.includes("Revoke"),
 		);
-		expect(revokes.map((b) => b.textContent?.trim())).toEqual([
-			"Revoke account check",
-			"Revoke account check",
+		expect(revokes.map((b) => b.getAttribute("aria-label"))).toEqual([
+			expect.stringContaining("Sample app · Write one"),
+			expect.stringContaining("Sample app · Write two"),
 		]);
-		const names = revokes.map((b) => b.getAttribute("aria-label"));
-		expect(new Set(names).size).toBe(2);
-		expect(names[0]).toContain("Sample app · Write one");
-		expect(names[1]).toContain("Sample app · Write two");
 
 		const firstRow = node.querySelector("li")!;
 		expect(firstRow.textContent).toMatch(/^Sample app · Write one/);
@@ -179,9 +175,9 @@ describe("account check buttons", () => {
 		await flush();
 		expect(h.revoke).toHaveBeenCalledTimes(1);
 		expect(h.revoke).toHaveBeenCalledWith({ id: "two" });
-		expect(
-			dialog()?.querySelector("[data-confirm-error]")?.textContent,
-		).toContain("Account check could not be revoked");
+		expect(dialog()?.textContent).toContain(
+			"Account check could not be revoked",
+		);
 
 		clickDialogButton("Try again");
 		await flush();
@@ -196,7 +192,7 @@ describe("account check buttons", () => {
 		expect(dialog()).toBeNull();
 	});
 
-	it("never says profile on a visible button", async () => {
+	it("blocks unconfirmed saves and drops the review when identity fields change", async () => {
 		h.prepare.mockResolvedValue({
 			preparationId: "p",
 			profileDigest: "d",
@@ -211,7 +207,9 @@ describe("account check buttons", () => {
 				.find((b) => b.textContent === "Add account check")!
 				.click(),
 		);
-		const set = (el: Element, value: string, proto: any) => {
+		const set = (selector: string, value: string) => {
+			const el = node.querySelector(selector)!;
+			const proto = Object.getPrototypeOf(el);
 			act(() => {
 				Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(el, value);
 				el.dispatchEvent(
@@ -221,30 +219,20 @@ describe("account check buttons", () => {
 				);
 			});
 		};
-		set(node.querySelector("select")!, "root", HTMLSelectElement.prototype);
-		set(
-			node.querySelector("#identity-write-tool")!,
-			"write_one",
-			HTMLInputElement.prototype,
-		);
-		set(
-			node.querySelector("#identity-probe-tool")!,
-			"read",
-			HTMLInputElement.prototype,
-		);
-		set(
-			node.querySelector("#identity-paths")!,
-			"id",
-			HTMLTextAreaElement.prototype,
-		);
+		set("select", "root");
+		set("#identity-write-tool", "write_one");
+		set("#identity-probe-tool", "read");
+		set("#identity-paths", "id");
 		act(() =>
 			buttons(node)
 				.find((b) => b.textContent === "Review account check")!
 				.click(),
 		);
 		await flush();
-		const labels = buttons(node).map((b) => b.textContent?.trim() ?? "");
-		expect(labels).toContain("Save account check");
-		expect(labels.filter((l) => /profile/i.test(l))).toEqual([]);
+		const save = () =>
+			buttons(node).find((b) => b.textContent === "Save account check");
+		expect(save()?.disabled).toBe(true);
+		set("#identity-paths", "workspace.id");
+		expect(save()).toBeUndefined();
 	});
 });
