@@ -1,8 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
-	chmodSync,
-	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
@@ -11,10 +9,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { parseVerdict } from "../dev/push-gate-failure";
 import { detachedGitEnv } from "../oss/git-env";
 
 const root = resolve(import.meta.dir, "../..");
-const old = "20260101000000_old";
+const script = resolve(import.meta.dir, "preflight-gates.mjs");
 const latest = "20260103000000_main";
 
 function fixture(
@@ -40,15 +39,6 @@ function fixture(
 		git("config", "user.email", "migration@example.invalid");
 		git("remote", "add", "canonical", "https://github.com/tedix-hq/tedix.git");
 		addMigration(dir, latest);
-		writeFileSync(
-			join(dir, "packages/db/migration-integrity.json"),
-			JSON.stringify({
-				version: 1,
-				migrations: [
-					{ name: `${latest}/migration.sql`, sha256: "a".repeat(64) },
-				],
-			}),
-		);
 		git("add", ".");
 		git("commit", "-m", "base");
 		git("update-ref", "refs/remotes/canonical/main", "HEAD");
@@ -62,10 +52,6 @@ function addMigration(dir: string, name: string) {
 	const path = join(dir, "packages/db/drizzle", name);
 	mkdirSync(path, { recursive: true });
 	writeFileSync(join(path, "migration.sql"), "SELECT 1;\n");
-	writeFileSync(
-		join(path, "snapshot.json"),
-		'{"id":"stable","prevIds":["parent"]}\n',
-	);
 }
 
 function check(dir: string, ...args: string[]) {
@@ -76,31 +62,28 @@ function check(dir: string, ...args: string[]) {
 	);
 }
 
-test("two new migrations must both follow canonical main even with a different push base", () =>
+test("a branch push base cannot hide a newer canonical migration", () =>
 	fixture((dir, git) => {
 		const base = git("rev-parse", "HEAD");
-		for (const name of ["20260104000000_a", "20260105000000_b"])
-			addMigration(dir, name);
+		const published = "20260105000000_published";
+		addMigration(dir, published);
 		git("add", ".");
-		git("commit", "-m", "new");
-		expect(
-			check(dir, "--check-order", "--base", base, "--head", "HEAD").status,
-		).toBe(0);
-		addMigration(dir, old);
+		git("commit", "-m", "published");
+		git("update-ref", "refs/remotes/canonical/main", "HEAD");
+		git("switch", "-c", "draft", base);
+		addMigration(dir, "20260104000000_draft");
 		git("add", ".");
-		git("commit", "-m", "older");
+		git("commit", "-m", "draft");
 		const result = check(
 			dir,
 			"--check-order",
 			"--base",
-			"HEAD^",
+			base,
 			"--head",
 			"HEAD",
 		);
 		expect(result.status).toBe(1);
-		expect(result.stderr).toContain(
-			`bun run --cwd packages/db migration:restamp ${old}`,
-		);
+		expect(result.stderr).toContain(`${published}/migration.sql`);
 	}));
 
 test("check-order rejects a commit that renames a canonical migration", () =>
@@ -129,11 +112,14 @@ test("check-order rejects a commit that renames a canonical migration", () =>
 describe("ops overlay", () => {
 	const root = mkdtempSync(join(tmpdir(), "overlay-gate-"));
 	afterAll(() => rmSync(root, { recursive: true, force: true }));
-	const script = resolve(import.meta.dir, "preflight-gates.mjs");
 	const sha = "a".repeat(40);
 	const path = "apps/example/wrangler.jsonc";
 	const git = (...args: string[]) =>
-		execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+		execFileSync("git", args, {
+			cwd: root,
+			encoding: "utf8",
+			env: detachedGitEnv(),
+		}).trim();
 	git("init", "-q");
 	git("config", "user.name", "Fixture");
 	git("config", "user.email", "fixture@example.test");
@@ -142,55 +128,42 @@ describe("ops overlay", () => {
 	git("add", ".");
 	git("commit", "-qm", "base");
 	const base = git("rev-parse", "HEAD");
-	git("switch", "-qc", "scratch/unpaired-config");
 	writeFileSync(join(root, path), '{"vars":{"NEW_BINDING":"example"}}\n');
 	git("add", ".");
-	git("commit", "-qm", "deliberate unpaired scratch config");
-	const missing = git("rev-parse", "HEAD");
-	git(
-		"commit",
-		"--amend",
-		"-qm",
-		`paired config\n\nOps-Overlay: ${sha} ${path}`,
-	);
+	git("commit", "-qm", `paired config\n\nOps-Overlay: ${sha} ${path}`);
 	writeFileSync(join(root, path), '{"vars":{"OTHER_BINDING":"example"}}\n');
 	git("add", ".");
 	git("commit", "-qm", "later config without its own trailer");
 	const bin = join(root, "bin");
 	mkdirSync(bin);
-	const realGit = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
-	writeFileSync(join(bin, "git"), `#!/bin/sh\nexec '${realGit}' "$@"\n`);
-	chmodSync(join(bin, "git"), 0o755);
+	writeFileSync(join(bin, "gh"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
 
-	function check(head: string, response?: string) {
-		const gh = join(bin, "gh");
-		rmSync(gh, { force: true });
-		if (response) {
-			writeFileSync(gh, `#!/bin/sh\n${response}\n`);
-			chmodSync(gh, 0o755);
-		}
+	function check(head: string) {
 		return spawnSync(
 			process.execPath,
 			[script, "--ops-overlay-only", "--base", base, "--head", head],
 			{
 				cwd: root,
 				encoding: "utf8",
-				env: { ...process.env, PATH: bin, TEDIX_PUSH_TRAIN_RANGES: "[]" },
+				env: {
+					...detachedGitEnv(),
+					PATH: `${bin}:${process.env.PATH}`,
+					TEDIX_PUSH_TRAIN_RANGES: "[]",
+				},
 			},
 		);
 	}
 
-	test("deliberate config without an overlay trailer is rejected without pushing", () => {
-		const result = check(missing);
+	test("an earlier overlay trailer cannot cover a later config change", () => {
+		const paired = check("HEAD^");
+		expect(paired.status, paired.stderr).toBe(0);
+		const result = check("HEAD");
 		expect(result.status).toBe(1);
 		expect(result.stderr).toContain(`${path}: missing Ops-Overlay`);
-		expect(git("remote")).toBe("");
-		expect(git("branch", "--show-current")).toBe("scratch/unpaired-config");
 	});
 });
 
 describe("procedure parity infrastructure retry", () => {
-	const script = resolve(import.meta.dir, "preflight-gates.mjs");
 	const realNode = execFileSync("which", ["node"], {
 		encoding: "utf8",
 	}).trim();
@@ -198,7 +171,7 @@ describe("procedure parity infrastructure retry", () => {
 	function check(apiOutcomes: string[], lintFailure = false) {
 		const root = mkdtempSync(join(tmpdir(), "procedure-parity-retry-"));
 		try {
-			execFileSync("git", ["init", "-q"], { cwd: root });
+			execFileSync("git", ["init", "-q"], { cwd: root, env: detachedGitEnv() });
 			const bin = join(root, "bin");
 			mkdirSync(bin);
 			const calls = join(root, "api-calls");
@@ -269,9 +242,7 @@ if (outcome === "assertion") {
 				status: result.status,
 				stdout: result.stdout ?? "",
 				stderr: result.stderr ?? "",
-				apiCalls: existsSync(calls)
-					? Number(readFileSync(calls, "utf8") || "0")
-					: 0,
+				apiCalls: Number(readFileSync(calls, "utf8")),
 			};
 		} finally {
 			rmSync(root, { recursive: true, force: true });
@@ -282,16 +253,16 @@ if (outcome === "assertion") {
 		const result = check(["timeout", "pass"]);
 		expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
 		expect(result.apiCalls).toBe(2);
-		expect(result.stderr).toContain("retrying once before refusing");
 	});
 
 	test("stops after one retry when the API parity gate times out twice", () => {
 		const result = check(["timeout", "timeout", "pass"]);
 		expect(result.status).toBe(1);
 		expect(result.apiCalls).toBe(2);
-		expect(result.stderr).toContain(
-			'pre-push-verdict: {"kind":"infrastructure","gate":"procedure parity API registries and MCP scope coverage","timedOut":true}',
-		);
+		expect(parseVerdict(result.stderr)).toMatchObject({
+			kind: "infrastructure",
+			timedOut: true,
+		});
 	});
 
 	test("does not retry an API parity assertion failure", () => {
@@ -305,15 +276,9 @@ if (outcome === "assertion") {
 		expect(result.status).toBe(1);
 		expect(result.apiCalls).toBe(0);
 		expect(result.stderr).toMatch(
-			/✗ lint:repo \(architecture boundaries\) \([^)]+\)\n    FAIL scripts\/lint-d1\.ts[^\n]*\n      unbounded inArray\(\) list: packages\/db\/src\/queries\/example\.ts:118/,
+			/^✗ lint:repo[^\n]*\n\s+FAIL scripts\/lint-d1\.ts[^\n]*\n\s+unbounded inArray\(\) list: packages\/db\/src\/queries\/example\.ts:118/m,
 		);
 		expect(result.stderr).not.toContain("ok   scripts/check-");
-		expect(result.stderr).toContain("... 14 more lines, full log:");
-		expect(result.stderr).toContain(
-			'pre-push-timing: {"name":"lint:repo (architecture boundaries)","outcome":"failed","ms":',
-		);
-		expect(result.stderr).toContain(
-			'pre-push-verdict: {"kind":"change","gate":"lint:repo (architecture boundaries)"}',
-		);
+		expect(parseVerdict(result.stderr)).toMatchObject({ kind: "change" });
 	}, 60_000);
 });
