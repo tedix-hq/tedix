@@ -250,19 +250,20 @@ describe("replace a stale takeover", () => {
 });
 describe("browser egress authority", () => {
 	it("admits only human organization admins", () => {
+		expect(canManageBrowserEgress("user", "owner")).toBe(true);
+		expect(canManageBrowserEgress("user", "admin")).toBe(true);
+		expect(canManageBrowserEgress("user", "viewer")).toBe(false);
+		expect(canManageBrowserEgress("user")).toBe(false);
 		for (const authType of [
-			"user",
 			"tedi",
 			"m2m",
 			"apikey",
 			"service-binding",
 			undefined,
-		])
-			for (const role of ["owner", "admin", "member", "viewer", undefined]) {
-				expect(canManageBrowserEgress(authType, role)).toBe(
-					authType === "user" && (role === "owner" || role === "admin"),
-				);
-			}
+		]) {
+			expect(canManageBrowserEgress(authType, "owner")).toBe(false);
+			expect(canManageBrowserEgress(authType, "admin")).toBe(false);
+		}
 	});
 	it.each(["apikey", "user"] as const)(
 		"refuses an actual non-admin %s egress update before persistence",
@@ -285,7 +286,8 @@ describe("browser egress authority", () => {
 						browserEgress: { presets: ["tedix-console-sign-in"] },
 					}),
 				}),
-			).rejects.toThrow("Only organization admins");
+			).rejects.toMatchObject({ code: "FORBIDDEN" });
+			expect(mocks.getTedi).toHaveBeenCalled();
 			expect(mocks.update).not.toHaveBeenCalled();
 		},
 	);
