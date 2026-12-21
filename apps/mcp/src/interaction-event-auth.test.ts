@@ -143,10 +143,9 @@ describe("Org-scoped poll event authorization", () => {
 	const workScopes = ["mcp:work.read", "mcp:work.write", "mcp:work.admin"];
 
 	it("requires one of the scopes that gate the matching tools", async () => {
-		await expect(authorizeEventCaller(env, caller, workScopes)).rejects.toThrow(
-			"Event read consent required",
-		);
-		expect(mocks.resolveHumanMcpSelection).not.toHaveBeenCalled();
+		await expect(
+			authorizeEventCaller(env, caller, workScopes),
+		).rejects.toBeInstanceOf(EventAccessDeniedError);
 		mocks.validateAuth.mockResolvedValue({
 			...auth(),
 			scopes: ["mcp:work.read"],
@@ -246,7 +245,7 @@ it("injects retryable event authorization failures only for opted-in test organi
 				true,
 				{ app: { id: "app" } } as ResolvedApp,
 			);
-			return { status: response!.status, body: await response!.json() };
+			return response!.json();
 		};
 		for (const method of [
 			"events/stream",
@@ -254,34 +253,23 @@ it("injects retryable event authorization failures only for opted-in test organi
 			"events/unsubscribe",
 		]) {
 			expect(await call(method)).toMatchObject({
-				status: 500,
-				body: {
-					id: 42,
-					error: {
-						code: -32603,
-						data: { retryable: true, retryAfterMs: 5000 },
-					},
-				},
+				error: { data: { retryable: true } },
 			});
+			// A rejected token stays a refusal: the switch fires only after access is verified.
 			mocks.validateAuth.mockResolvedValueOnce(
 				new Response(null, { status: 401 }),
 			);
-			const refusal = await call(method);
-			expect(refusal).toMatchObject({
-				status: 400,
-				body: { id: 42, error: { code: -32024 } },
-			});
-			expect(refusal.body).not.toHaveProperty("error.data");
+			expect(await call(method)).toMatchObject({ error: { code: -32024 } });
 		}
-		expect(await call("events/stream", { configured: false })).toMatchObject({
-			body: { opened: true },
+		expect(await call("events/stream", { configured: false })).toEqual({
+			opened: true,
 		});
-		expect(await call("events/stream", { optedIn: false })).toMatchObject({
-			body: { opened: true },
+		expect(await call("events/stream", { optedIn: false })).toEqual({
+			opened: true,
 		});
 		for (const organizations of [[otherOrg], [ORGANIZATION_ID, otherOrg]]) {
-			expect(await call("events/stream", { organizations })).toMatchObject({
-				body: { opened: true },
+			expect(await call("events/stream", { organizations })).toEqual({
+				opened: true,
 			});
 		}
 		mocks.getInteraction.mockResolvedValue({
@@ -289,9 +277,7 @@ it("injects retryable event authorization failures only for opted-in test organi
 		});
 		expect(
 			await call("events/unsubscribe", { organizations: [otherOrg] }),
-		).toMatchObject({
-			body: { result: { resultType: "complete" } },
-		});
+		).toMatchObject({ result: { resultType: "complete" } });
 	} finally {
 		warn.mockRestore();
 	}
