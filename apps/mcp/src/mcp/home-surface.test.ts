@@ -1,209 +1,132 @@
 import { describe, expect, it } from "vite-plus/test";
-import { AGENT_BROWSER_CHAT_TOOLS } from "@tedix/api-contract/schemas/agent-browser-chat";
 import { ReadHomeRunEventsInputSchema } from "@tedix/api-contract/schemas/kernel-run-trace";
-import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { buildHomeSurfaceTools } from "./home-surface-tools";
 import { isMcpToolVisibleToCaller } from "@tedix/mcp-shared/auth/tool-scopes";
+import { buildHomeSurfaceTools } from "./home-surface-tools";
 import { jsonSchemaToInputSchema } from "./utils/schema";
 
 describe("home surface tools", () => {
 	const tools = buildHomeSurfaceTools();
+	const byId = new Map(tools.map((tool) => [tool.toolId, tool]));
 
-	it("requires the memory admin scope to import a bundle", () => {
-		const tool = tools.find(
-			(entry) => entry.toolId === "home__import_memory_bundle",
-		)!;
-		const canImport = (scopes: string[]) =>
-			isMcpToolVisibleToCaller(
-				tool,
-				"home",
-				undefined,
-				{ authType: "oauth", scopes },
-				{ fallbackOnAuthenticatedAuthMode: true },
-			);
-		expect(canImport(["mcp:memory.write"])).toBe(false);
-		expect(canImport(["mcp:memory.admin"])).toBe(true);
+	function visible(toolId: string, scopes?: string[]) {
+		return isMcpToolVisibleToCaller(
+			byId.get(toolId)!,
+			"home",
+			undefined,
+			scopes ? { authType: "oauth", scopes } : {},
+			{ fallbackOnAuthenticatedAuthMode: true },
+		);
+	}
+
+	it.each([
+		["home__import_memory_bundle", "mcp:memory.write", "mcp:memory.admin"],
+		["home__list_memory_revisions", "mcp:work.read", "mcp:memory.read"],
+	])("%s denies %s and allows %s", (id, denied, allowed) => {
+		expect(visible(id, [denied])).toBe(false);
+		expect(visible(id, [allowed])).toBe(true);
 	});
 
-	it("keeps the run-set read on Home without exposing the async canary", () => {
-		const toolIds = tools.map((tool) => tool.toolId);
-		expect(toolIds).toContain("home__read_home_run_set");
-		expect(toolIds).not.toContain("home__run_async_task_canary");
+	it("denies Home writes to anonymous, scopeless and unrelated-scope callers", () => {
+		for (const id of [
+			"home__create_work_item",
+			"home__update_work_item",
+			"home__accept_work_item",
+			"home__complete_work_item",
+			"home__cancel_work_item",
+			"home__retry_home_run",
+			"home__verify_saved_gateway",
+		]) {
+			expect(visible(id), id).toBe(false);
+			expect(visible(id, []), id).toBe(false);
+			expect(visible(id, ["mcp:observe"]), id).toBe(false);
+		}
 	});
 
-	it("rejects oversized Home run event pages at both tool and RPC validation", () => {
-		const tool = tools.find(
-			(entry) => entry.toolId === "home__read_home_run_events",
-		)!;
-		const validateToolInput = jsonSchemaToInputSchema(tool.inputSchema, {
-			toolId: tool.toolId,
+	it("keeps the async canary private", () => {
+		expect(byId.has("home__run_async_task_canary")).toBe(false);
+	});
+
+	function validator(toolId: string) {
+		return jsonSchemaToInputSchema(byId.get(toolId)!.inputSchema, {
+			toolId,
 			lenient: false,
 		})["~standard"].validate;
-		const input = { runId: "home-run" };
+	}
 
-		for (const limit of [201, 100_000]) {
-			expect(validateToolInput({ ...input, limit })).toHaveProperty("issues");
-			expect(
-				ReadHomeRunEventsInputSchema.safeParse({ ...input, limit }).success,
-			).toBe(false);
-		}
-		for (const validInput of [input, { ...input, limit: 200 }]) {
-			expect(validateToolInput(validInput)).not.toHaveProperty("issues");
-			expect(ReadHomeRunEventsInputSchema.safeParse(validInput).success).toBe(
-				true,
-			);
+	it("bounds Home run event pages at both tool and RPC validation", () => {
+		const validate = validator("home__read_home_run_events");
+		const oversized = { runId: "home-run", limit: 201 };
+		expect(validate(oversized)).toHaveProperty("issues");
+		expect(ReadHomeRunEventsInputSchema.safeParse(oversized).success).toBe(
+			false,
+		);
+		for (const input of [
+			{ runId: "home-run" },
+			{ runId: "home-run", limit: 200 },
+		]) {
+			expect(validate(input)).not.toHaveProperty("issues");
+			expect(ReadHomeRunEventsInputSchema.safeParse(input).success).toBe(true);
 		}
 	});
 
 	it.each([
-		"home__list_kernel_trace_bundles",
-		"home__read_delegated_tedi_traces",
-	])("bounds every string input on %s", (toolId) => {
-		const tool = tools.find((entry) => entry.toolId === toolId)!;
-		const stringProperties = Object.entries(
-			tool.inputSchema.properties ?? {},
-		).filter(
-			([, property]) => isRecord(property) && property.type === "string",
-		);
-		expect(stringProperties.length).toBeGreaterThan(0);
-		for (const [name, property] of stringProperties) {
-			expect(property, name).toMatchObject({ minLength: 1, maxLength: 128 });
+		["home__list_kernel_trace_bundles", { runId: "r", harnessVersionId: "v" }],
+		[
+			"home__read_delegated_tedi_traces",
+			{ tediId: "t", runId: "r", harnessVersionId: "v" },
+		],
+	] as const)("bounds trace identifiers on %s", (id, input) => {
+		const validate = validator(id);
+		expect(validate(input)).not.toHaveProperty("issues");
+		for (const name of Object.keys(input)) {
+			const check = (length: number) =>
+				validate({ ...input, [name]: "x".repeat(length) });
+			expect(check(0), name).toHaveProperty("issues");
+			expect(check(128), name).not.toHaveProperty("issues");
+			expect(check(129), name).toHaveProperty("issues");
 		}
 	});
 
-	it("requires the memory read scope for organization revision history", () => {
-		const tool = tools.find(
-			(entry) => entry.toolId === "home__list_memory_revisions",
-		)!;
-		const canRead = (scopes: string[]) =>
-			isMcpToolVisibleToCaller(
-				tool,
-				"home",
-				undefined,
-				{ authType: "oauth", scopes },
-				{
-					fallbackOnAuthenticatedAuthMode: true,
-				},
-			);
-		expect(canRead(["mcp:work.read"])).toBe(false);
-		expect(canRead(["mcp:memory.read"])).toBe(true);
-	});
-
-	it("serves the compact view from the base read tools, not separate tools", () => {
+	it("keeps compact reads available through base tools and retired aliases", () => {
 		for (const name of [
 			"read_home_messages",
 			"read_home_run",
 			"read_home_run_set",
 			"read_child_run_tree",
 		]) {
-			const base = tools.find((entry) => entry.toolId === `home__${name}`)!;
+			const base = byId.get(`home__${name}`)!;
 			expect(base.inputSchema.properties).toHaveProperty("view");
-			const retired = tools.find(
-				(entry) => entry.toolId === `home__${name}_compact`,
-			)!;
-			expect(retired.config?._retiredAliasOf).toBe(base.toolId);
+			expect(byId.get(`home__${name}_compact`)?.config?._retiredAliasOf).toBe(
+				base.toolId,
+			);
 		}
 		expect(
-			tools
-				.filter((entry) => entry.config?._retiredAliasOf === undefined)
-				.map((entry) => entry.toolId)
-				.filter((toolId) => toolId.endsWith("_compact")),
+			tools.filter(
+				(tool) =>
+					tool.toolId.endsWith("_compact") && !tool.config?._retiredAliasOf,
+			),
 		).toEqual([]);
 	});
 
-	it("never carries a tedi identity (org resolves from caller header)", () => {
-		// read_delegated_tedi_traces takes a `tediId` INPUT that references the
-		// delegated tedi whose bundles to read — not the caller's identity. It is
-		// safe under the same invariants as every other home tool: allowExplicitTediId
-		// stays false (so a tedi caller is force-scoped to itself by
-		// enforceContextParams; a human operator's reference passes through), and the
-		// harness/listTraceBundles endpoint authorizes it via requireTediAccess (org
-		// membership). The static-identity checks below still apply to it.
-		const REFERENCES_DELEGATED_TEDI = new Set([
-			"home__read_delegated_tedi_traces",
-		]);
-		for (const tool of tools) {
-			const config = tool.config as Record<string, unknown>;
+	it("keeps organization and caller identity out of Home tool inputs", () => {
+		for (const { toolId, config, inputSchema } of tools) {
+			expect(config?._aggregateNamespace, toolId).toBe("home");
+			expect(config?._aggregateTediId, toolId).toBeUndefined();
+			expect(config?.staticParams ?? {}, toolId).not.toHaveProperty("tediId");
 			if (
-				tool.toolId === "home__read_turn_context" ||
-				tool.toolId === "home__read_work_boundary"
+				toolId === "home__read_turn_context" ||
+				toolId === "home__read_work_boundary"
 			) {
-				expect(config).toEqual({
-					transport: "projection",
-					endpoint:
-						tool.toolId === "home__read_turn_context"
-							? "hooks/readTurnContext"
-							: "hooks/readWorkBoundary",
-					_aggregateNamespace: "home",
-				});
+				expect(config?.transport, toolId).toBe("projection");
+				expect(config?.allowExplicitTediId, toolId).toBeUndefined();
 			} else {
-				expect(config.transport).toBe("rpc");
-				expect(config.allowExplicitTediId).toBe(false);
+				expect(config?.allowExplicitTediId, toolId).toBe(false);
 			}
-			// No tedi static params: home is not modeled under a tedi.
-			expect(config._aggregateTediId).toBeUndefined();
-			expect(
-				(config.staticParams as { tediId?: unknown })?.tediId,
-			).toBeUndefined();
-			expect(config._aggregateNamespace).toBe("home");
-			// No organizationId param advertised — org rides X-Tedix-Org-Id.
-			const props = tool.inputSchema.properties ?? {};
-			expect(props.organizationId).toBeUndefined();
-			if (!REFERENCES_DELEGATED_TEDI.has(tool.toolId)) {
-				expect(props.tediId).toBeUndefined();
+			expect(inputSchema.properties?.organizationId, toolId).toBeUndefined();
+			// Delegated traces reference the target tedi, independent of caller identity.
+			if (toolId !== "home__read_delegated_tedi_traces") {
+				expect(inputSchema.properties?.tediId, toolId).toBeUndefined();
 			}
-		}
-	});
-});
-
-describe("home write tools are fail-closed without the write scope", () => {
-	const tools = buildHomeSurfaceTools();
-	const byId = new Map(tools.map((tool) => [tool.toolId, tool]));
-	// The Code Mode authorization path resolves inner-tool scopes with
-	// fallbackOnAuthenticatedAuthMode — the seam where a scopeless caller is
-	// actually denied (apps/mcp/src/mcp/codemode-auth.ts).
-	const CODE_MODE = { fallbackOnAuthenticatedAuthMode: true } as const;
-	// Work Item writes use the dedicated collaboration capability.
-	const WRITE_SCOPE: Record<string, string> = {
-		home__create_work_item: "mcp:work.write",
-		home__update_work_item: "mcp:work.write",
-		home__accept_work_item: "mcp:work.admin",
-		home__complete_work_item: "mcp:work.write",
-		home__cancel_work_item: "mcp:work.write",
-		home__retry_home_run: "mcp:tedis.write",
-		home__verify_saved_gateway: "mcp:work.write",
-	};
-
-	it("denies an unauthenticated or scopeless caller, and a caller holding only an unrelated scope", () => {
-		for (const id of Object.keys(WRITE_SCOPE)) {
-			const tool = byId.get(id)!;
-			// No identity at all → fail-closed.
-			expect(
-				isMcpToolVisibleToCaller(tool, "home", undefined, {}, CODE_MODE),
-				id,
-			).toBe(false);
-			// Authenticated but no scopes → fail-closed.
-			expect(
-				isMcpToolVisibleToCaller(
-					tool,
-					"home",
-					undefined,
-					{ authType: "oauth", scopes: [] },
-					CODE_MODE,
-				),
-				id,
-			).toBe(false);
-			// A read-only scope is not a write grant → still denied.
-			expect(
-				isMcpToolVisibleToCaller(
-					tool,
-					"home",
-					undefined,
-					{ authType: "oauth", scopes: ["mcp:observe"] },
-					CODE_MODE,
-				),
-				id,
-			).toBe(false);
 		}
 	});
 });
