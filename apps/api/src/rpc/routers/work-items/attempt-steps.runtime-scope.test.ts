@@ -1,9 +1,7 @@
 import { createRouterClient } from "@orpc/server";
 import { WORK_RUN_STEER_SCOPE } from "@tedix/api-contract/schemas/work-attempt-steps";
 import { AGENT_RUN_SCREENSHOT_CLAIM } from "@tedix/api-contract/schemas/work-agent-runs";
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { migratedCoreFixture } from "../../../../test/core-postgres";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { TEDI_RUNTIME_SERVICE_BINDING_SCOPES } from "../../../../../tedi-runtime/src/platform-client-factory";
 import type { BaseContext } from "../../orpc";
@@ -66,30 +64,33 @@ vi.mock("../../../services/agent-run-ended-notice", () => ({
 	enqueueHomeMessage: chat.home,
 }));
 
-function fixture({ unfiled = false } = {}) {
-	const sqlite = createMigratedSqlite();
+async function fixture({ unfiled = false } = {}) {
+	const core = await migratedCoreFixture();
+	const sql = core.engine;
 	// Seed the running Attempt directly; admission is outside this suite.
-	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
+	await sql.exec(
+		"DROP TRIGGER work_attempt_admission_insert_guard ON work_attempts",
+	);
 	// What `start_agent_run` creates: the starting tedi owns and stewards the
 	// task, and an agent on one of the organization's machines runs it.
-	sqlite.exec(`INSERT INTO organizations(id,name,slug) VALUES('${ORG_ID}','Example','example'),('${OTHER_ORG_ID}','Other','other');
+	await sql.exec(`INSERT INTO organizations(id,name,slug) VALUES('${ORG_ID}','Example','example'),('${OTHER_ORG_ID}','Other','other');
 		INSERT INTO tedis(id,organization_id,name,slug,status,mcp_capability_profile) VALUES
 			('${STARTER_TEDI_ID}','${ORG_ID}','Starter','starter','active','standard'),
 			('${BYSTANDER_TEDI_ID}','${ORG_ID}','Bystander','bystander','active','standard'),
 			('${OUTSIDER_TEDI_ID}','${OTHER_ORG_ID}','Elsewhere','elsewhere','active','standard');
 		INSERT INTO projects(id,org_id,key,name,status,metadata,created_at) VALUES('${PROJECT_ID}','${ORG_ID}','P','Project','active','{}','2026-11-19');`);
-	sqlite
-		.prepare(`INSERT INTO work_items(id,org_id,project_id,title,description,work_kind,disposition,accountable_owner_type,accountable_owner_id,steward_type,steward_id,admission_spec_revision,created_at)
-		VALUES('${WORK_ITEM_ID}','${ORG_ID}',?,'Agent run','Fix the flaky test','coding','proposed',?,?,'tedi','${STARTER_TEDI_ID}','test','2026-11-19T00:00:00.000Z')`)
-		.run(
+	await sql.query(
+		`INSERT INTO work_items(id,org_id,project_id,title,description,work_kind,disposition,accountable_owner_type,accountable_owner_id,steward_type,steward_id,admission_spec_revision,created_at)
+		VALUES('${WORK_ITEM_ID}','${ORG_ID}',$1,'Agent run','Fix the flaky test','coding','proposed',$2,$3,'tedi','${STARTER_TEDI_ID}','test','2026-11-19T00:00:00.000Z')`,
+		[
 			unfiled ? null : PROJECT_ID,
 			unfiled ? null : "tedi",
 			unfiled ? null : STARTER_TEDI_ID,
-		);
-	const facade = createD1Facade(sqlite);
+		],
+	);
 	const base = {
-		db: createDbClient(facade),
-		env: { ENVIRONMENT: "test", DB: facade } as CloudflareEnv,
+		db: core.db,
+		env: { ENVIRONMENT: "test" } as CloudflareEnv,
 		url: new URL("https://api.tedix.test/rpc/workItems"),
 	};
 	const runtimeClient = (
@@ -111,11 +112,11 @@ function fixture({ unfiled = false } = {}) {
 			} as BaseContext,
 		});
 	const startRun = () =>
-		sqlite.exec(
-			`INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,executor_session_id,runtime_state,attempt_number,started_at,heartbeat_at,expires_at) VALUES('${ATTEMPT_ID}','${WORK_ITEM_ID}','${ORG_ID}','external_agent','codex','session','running',1,'2026-11-19T00:00:00.000Z','2026-11-19T00:00:00.000Z','${new Date(Date.now() + 300_000).toISOString()}')`,
+		sql.exec(
+			`INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,executor_session_id,external_session_key,runtime_state,attempt_number,started_at,heartbeat_at,expires_at) VALUES('${ATTEMPT_ID}','${WORK_ITEM_ID}','${ORG_ID}','external_agent','codex','session','codex:session','running',1,'2026-11-19T00:00:00.000Z','2026-11-19T00:00:00.000Z','${new Date(Date.now() + 300_000).toISOString()}')`,
 		);
 	const seedAgentRun = () =>
-		sqlite.exec(
+		sql.exec(
 			`UPDATE work_items SET executor_type='external_agent', executor_id='codex', source_session_key='agent:main:chat-7', metadata='{"source":"tedi.start_agent_run"}', created_at='${new Date().toISOString()}' WHERE id='${WORK_ITEM_ID}'`,
 		);
 	const withoutScope = (scope: string) =>
@@ -125,7 +126,7 @@ function fixture({ unfiled = false } = {}) {
 			TEDI_RUNTIME_SERVICE_BINDING_SCOPES.filter((held) => held !== scope),
 		);
 	return {
-		sqlite,
+		sql,
 		runtimeClient,
 		startRun,
 		seedAgentRun,
@@ -145,18 +146,16 @@ const run = { id: WORK_ITEM_ID };
 const forbidden = { code: "FORBIDDEN" };
 
 it("returns only the supervising tedi's current local result and scoped screenshots", async () => {
-	const { sqlite, starter, bystander, startRun } = fixture();
-	startRun();
+	const { sql, starter, bystander, startRun } = await fixture();
+	await startRun();
 	const deviceId = "00000000-0000-4000-8000-000000000310";
 	const screenshotId = "00000000-0000-4000-8000-000000000311";
 	const wrongWorkspaceId = "00000000-0000-4000-8000-000000000312";
 	const resourceId = "00000000-0000-4000-8000-000000000313";
 	const uri = `tedix://workspaces/${PROJECT_ID}/files/${resourceId}`;
-	sqlite
-		.prepare(
-			"UPDATE work_items SET executor_type = 'external_agent', metadata = ? WHERE id = ?",
-		)
-		.run(
+	await sql.query(
+		"UPDATE work_items SET executor_type = 'external_agent', metadata = $1 WHERE id = $2",
+		[
 			JSON.stringify({
 				source: "tedi.start_agent_run",
 				localDesktop: {
@@ -167,20 +166,26 @@ it("returns only the supervising tedi's current local result and scoped screensh
 				},
 			}),
 			WORK_ITEM_ID,
-		);
-	const insert = sqlite.prepare(`INSERT INTO work_evidence
+		],
+	);
+	const insert = (evidenceId: string, evidenceUri: string) =>
+		sql.query(
+			`INSERT INTO work_evidence
 		(id, work_item_id, org_id, attempt_id, claim_key, kind, uri, submitted_by_type, submitted_by_id, submitted_at)
-		VALUES (?, '${WORK_ITEM_ID}', '${ORG_ID}', '${ATTEMPT_ID}', '${AGENT_RUN_SCREENSHOT_CLAIM}', 'screenshot', ?, 'external_agent', 'codex', '2026-11-19T00:00:00.000Z')`);
-	insert.run(screenshotId, uri);
-	insert.run(
+		VALUES ($1, '${WORK_ITEM_ID}', '${ORG_ID}', '${ATTEMPT_ID}', '${AGENT_RUN_SCREENSHOT_CLAIM}', 'screenshot', $2, 'external_agent', 'codex', '2026-11-19T00:00:00.000Z')`,
+			[evidenceId, evidenceUri],
+		);
+	await insert(screenshotId, uri);
+	await insert(
 		wrongWorkspaceId,
 		`tedix://workspaces/${OTHER_ORG_ID}/files/${resourceId}`,
 	);
-	sqlite
-		.prepare(`UPDATE work_attempts
-			SET runtime_state = 'finished', outcome = 'succeeded', finished_at = ?,
-				summary = ?, version = version + 1 WHERE id = ?`)
-		.run(new Date().toISOString(), "Status page says Operational", ATTEMPT_ID);
+	await sql.query(
+		`UPDATE work_attempts
+			SET runtime_state = 'finished', outcome = 'succeeded', finished_at = $1,
+				summary = $2, version = version + 1 WHERE id = $3`,
+		[new Date().toISOString(), "Status page says Operational", ATTEMPT_ID],
+	);
 	await expect(starter.listAttemptSteps(run)).resolves.toMatchObject({
 		desktopResult: {
 			outcome: "succeeded",
@@ -201,21 +206,23 @@ it("returns only the supervising tedi's current local result and scoped screensh
 });
 
 it("lets only the opted-in project lead route and resolve routine proposals", async () => {
-	const { sqlite, runtimeClient } = fixture({ unfiled: true });
-	sqlite
-		.prepare("UPDATE projects SET lead_tedi_id = ? WHERE id = ?")
-		.run(STARTER_TEDI_ID, PROJECT_ID);
-	const setTriageMetadata = sqlite.prepare(
-		"UPDATE projects SET metadata = ? WHERE id = ?",
-	);
+	const { sql, runtimeClient } = await fixture({ unfiled: true });
+	await sql.query("UPDATE projects SET lead_tedi_id = $1 WHERE id = $2", [
+		STARTER_TEDI_ID,
+		PROJECT_ID,
+	]);
+	const setTriageMetadata = (metadata: string) =>
+		sql.query("UPDATE projects SET metadata = $1 WHERE id = $2", [
+			metadata,
+			PROJECT_ID,
+		]);
 	const grantExecutors = (executors: string[]) =>
-		setTriageMetadata.run(
+		setTriageMetadata(
 			JSON.stringify({
 				workTriage: { version: 1, tediId: STARTER_TEDI_ID, executors },
 			}),
-			PROJECT_ID,
 		);
-	grantExecutors(["codex"]);
+	await grantExecutors(["codex"]);
 	const scopes = [
 		...TEDI_RUNTIME_SERVICE_BINDING_SCOPES.filter(
 			(scope) => scope !== "work:accept",
@@ -262,15 +269,15 @@ it("lets only the opted-in project lead route and resolve routine proposals", as
 	await expect(bystander.acceptTriage(triageAccept)).rejects.toMatchObject(
 		forbidden,
 	);
-	setTriageMetadata.run("{}", PROJECT_ID);
+	await setTriageMetadata("{}");
 	await expect(starter.acceptTriage(triageAccept)).rejects.toMatchObject(
 		forbidden,
 	);
-	grantExecutors(["devin"]);
+	await grantExecutors(["devin"]);
 	await expect(starter.acceptTriage(triageAccept)).rejects.toMatchObject(
 		forbidden,
 	);
-	grantExecutors(["codex"]);
+	await grantExecutors(["codex"]);
 	await expect(
 		starter.acceptTriage({ ...triageAccept, expectedWorkItemVersion: 1 }),
 	).rejects.toMatchObject({ code: "CONFLICT" });
@@ -279,11 +286,10 @@ it("lets only the opted-in project lead route and resolve routine proposals", as
 	});
 
 	const ownedBy = (id: string, owner: string) =>
-		sqlite
-			.prepare(
-				"INSERT INTO work_items(id,org_id,project_id,title,work_kind,disposition,risk_level,accountable_owner_type,accountable_owner_id,executor_type,executor_id,admission_spec_revision,created_at) VALUES(?,?,?,?,'coding','proposed','medium','user',?,'external_agent','codex','test','2026-12-16')",
-			)
-			.run(id, ORG_ID, PROJECT_ID, "Owner proposal", owner);
+		sql.query(
+			"INSERT INTO work_items(id,org_id,project_id,title,work_kind,disposition,risk_level,accountable_owner_type,accountable_owner_id,executor_type,executor_id,admission_spec_revision,created_at) VALUES($1,$2,$3,$4,'coding','proposed','medium','user',$5,'external_agent','codex','test','2026-12-16')",
+			[id, ORG_ID, PROJECT_ID, "Owner proposal", owner],
+		);
 	const ownerAccept = (id: string) => ({
 		id,
 		expectedWorkItemVersion: 1,
@@ -291,15 +297,16 @@ it("lets only the opted-in project lead route and resolve routine proposals", as
 	});
 	const OWNER_ITEM_ID = "00000000-0000-4000-8000-000000000320";
 	const STRANGER_ITEM_ID = "00000000-0000-4000-8000-000000000321";
-	ownedBy(OWNER_ITEM_ID, "project-owner");
-	ownedBy(STRANGER_ITEM_ID, "someone-else");
+	await ownedBy(OWNER_ITEM_ID, "project-owner");
+	await ownedBy(STRANGER_ITEM_ID, "someone-else");
 	// Without a project owner the user-owned proposal stays out of reach.
 	await expect(
 		starter.acceptTriage(ownerAccept(OWNER_ITEM_ID)),
 	).rejects.toMatchObject(forbidden);
-	sqlite
-		.prepare("UPDATE projects SET owner_user_id = ? WHERE id = ?")
-		.run("project-owner", PROJECT_ID);
+	await sql.query("UPDATE projects SET owner_user_id = $1 WHERE id = $2", [
+		"project-owner",
+		PROJECT_ID,
+	]);
 	await expect(
 		starter.acceptTriage(ownerAccept(STRANGER_ITEM_ID)),
 	).rejects.toMatchObject(forbidden);
@@ -311,11 +318,10 @@ it("lets only the opted-in project lead route and resolve routine proposals", as
 		accountableOwnerId: "project-owner",
 	});
 
-	sqlite
-		.prepare(
-			"INSERT INTO work_items(id,org_id,title,work_kind,disposition,accountable_owner_type,accountable_owner_id,admission_spec_revision,created_at) VALUES(?,?,?,'coding','proposed','tedi',?,'test','2026-11-28')",
-		)
-		.run(DUPLICATE_ID, ORG_ID, "Same flaky test", BYSTANDER_TEDI_ID);
+	await sql.query(
+		"INSERT INTO work_items(id,org_id,title,work_kind,disposition,accountable_owner_type,accountable_owner_id,admission_spec_revision,created_at) VALUES($1,$2,$3,'coding','proposed','tedi',$4,'test','2026-11-28')",
+		[DUPLICATE_ID, ORG_ID, "Same flaky test", BYSTANDER_TEDI_ID],
+	);
 	const duplicate = {
 		id: DUPLICATE_ID,
 		duplicateOfWorkItemId: WORK_ITEM_ID,
@@ -324,11 +330,10 @@ it("lets only the opted-in project lead route and resolve routine proposals", as
 	await expect(starter.markDuplicate(duplicate)).rejects.toMatchObject({
 		code: "FORBIDDEN",
 	});
-	sqlite
-		.prepare(
-			"UPDATE work_items SET accountable_owner_id=NULL, accountable_owner_type=NULL WHERE id=?",
-		)
-		.run(DUPLICATE_ID);
+	await sql.query(
+		"UPDATE work_items SET accountable_owner_id=NULL, accountable_owner_type=NULL WHERE id=$1",
+		[DUPLICATE_ID],
+	);
 	await expect(starter.markDuplicate(duplicate)).resolves.toMatchObject({
 		disposition: "cancelled",
 	});
@@ -339,7 +344,7 @@ it("lets only the opted-in project lead route and resolve routine proposals", as
 	// cannot close it instead.
 	const factoryProjectId = "00000000-0000-4000-8000-000000000308";
 	const filedDuplicateId = "00000000-0000-4000-8000-000000000309";
-	sqlite.exec(`
+	await sql.exec(`
 		INSERT INTO projects(id,org_id,key,name,status,metadata,created_at)
 			VALUES('${factoryProjectId}','${ORG_ID}','FACTORY','Factory','active','{}','2026-11-19');
 		UPDATE work_items SET project_id='${factoryProjectId}', disposition='completed', accountable_owner_id='${BYSTANDER_TEDI_ID}', admission_spec_revision='test-factory', version=version+1 WHERE id='${WORK_ITEM_ID}';
@@ -350,28 +355,32 @@ it("lets only the opted-in project lead route and resolve routine proposals", as
 	await expect(starter.markDuplicate(factoryDuplicate)).rejects.toMatchObject({
 		code: "FORBIDDEN",
 	});
-	sqlite
-		.prepare("UPDATE work_items SET accountable_owner_id=? WHERE id=?")
-		.run(STARTER_TEDI_ID, WORK_ITEM_ID);
+	await sql.query("UPDATE work_items SET accountable_owner_id=$1 WHERE id=$2", [
+		STARTER_TEDI_ID,
+		WORK_ITEM_ID,
+	]);
 	await expect(starter.markDuplicate(factoryDuplicate)).resolves.toMatchObject({
 		disposition: "cancelled",
 		projectId: PROJECT_ID,
 	});
 	expect(
-		sqlite
-			.prepare("SELECT disposition, project_id FROM work_items WHERE id=?")
-			.get(WORK_ITEM_ID),
+		(
+			await sql.query(
+				"SELECT disposition, project_id FROM work_items WHERE id=$1",
+				[WORK_ITEM_ID],
+			)
+		).rows[0],
 	).toEqual({ disposition: "completed", project_id: factoryProjectId });
 });
 
 describe("agent runs through the tedi runtime service binding", () => {
 	it("lets the starting tedi accept its task and read back a follow-up", async () => {
-		const { starter, startRun } = fixture();
+		const { starter, startRun } = await fixture();
 		await expect(starter.accept(acceptance)).resolves.toMatchObject({
 			disposition: "accepted",
 		});
 
-		startRun();
+		await startRun();
 		await starter.sendAttemptMessage({ ...run, body: "Also update the guide" });
 		await expect(starter.listAttemptSteps(run)).resolves.toMatchObject({
 			attemptId: ATTEMPT_ID,
@@ -388,9 +397,9 @@ describe("agent runs through the tedi runtime service binding", () => {
 	});
 
 	it("starts a run from the turn of a tedi a person picked in the chat", async () => {
-		const { sqlite, starter } = fixture();
+		const { sql, starter } = await fixture();
 		// The task the chat made for this very turn, keyed by the turn's run id.
-		sqlite.exec(
+		await sql.exec(
 			`INSERT INTO work_items(id,org_id,title,work_kind,disposition,accountable_owner_type,accountable_owner_id,steward_type,steward_id,source_session_key,source_intent_id,admission_spec_revision,created_at)
 				VALUES('00000000-0000-4000-8000-000000000306','${ORG_ID}','Picked tedi turn','operations','accepted','tedi','${STARTER_TEDI_ID}','system','home','home:os:chat-7','turn-run-7','test','2026-11-19T00:00:00.000Z')`,
 		);
@@ -438,14 +447,14 @@ describe("agent runs through the tedi runtime service binding", () => {
 	});
 
 	it("refuses each call when the runtime's list loses the scope that call needs", async () => {
-		const { withoutScope, startRun } = fixture();
+		const { withoutScope, startRun } = await fixture();
 		await expect(
 			withoutScope("work:accept").accept(acceptance),
 		).rejects.toMatchObject({
 			...forbidden,
 			message: expect.stringContaining("work:accept"),
 		});
-		startRun();
+		await startRun();
 		const noSteer = withoutScope(WORK_RUN_STEER_SCOPE);
 		for (const refused of [
 			() => noSteer.listAttemptSteps(run),
@@ -460,8 +469,8 @@ describe("agent runs through the tedi runtime service binding", () => {
 	});
 
 	it("keeps another organization's tedi out of the task and its run", async () => {
-		const { outsider, outsiderInOrg, startRun } = fixture();
-		startRun();
+		const { outsider, outsiderInOrg, startRun } = await fixture();
+		await startRun();
 		await expect(outsider.listAttemptSteps(run)).rejects.toMatchObject({
 			code: "NOT_FOUND",
 		});
@@ -480,7 +489,7 @@ describe("agent runs through the tedi runtime service binding", () => {
 
 	it("lists a tedi's own runs with the reason one is not running, and no other tedi's", async () => {
 		const {
-			sqlite,
+			sql,
 			starter,
 			bystander,
 			outsider,
@@ -488,40 +497,43 @@ describe("agent runs through the tedi runtime service binding", () => {
 			withoutScope,
 			seedAgentRun,
 			startRun,
-		} = fixture();
-		seedAgentRun();
+		} = await fixture();
+		await seedAgentRun();
 		const activeRuns = async () => (await starter.listAgentRuns({})).runs;
 		const expectReason = async (code: string) =>
 			expect(await activeRuns()).toMatchObject([{ reason: { code } }]);
 		await expectReason("not_accepted");
 		await starter.accept(acceptance);
 		await expectReason("not_ready");
-		sqlite.exec(
+		await sql.exec(
 			`UPDATE work_items SET work_class='maintenance', purpose_exception_expires_at='${new Date(Date.now() + 86_400_000).toISOString()}'`,
 		);
 		await expectReason("no_runner");
 		const reportedAt = new Date().toISOString();
-		sqlite.exec(
-			`INSERT INTO dispatcher_health_reports(org_id,reporter_id,executor,lane,running,observed_at,reported_at) VALUES('${ORG_ID}','machine','codex','lane',1,'${reportedAt}','${reportedAt}')`,
+		await sql.exec(
+			`INSERT INTO dispatcher_health_reports(org_id,reporter_id,executor,lane,running,observed_at,reported_at) VALUES('${ORG_ID}','machine','codex','lane',true,'${reportedAt}','${reportedAt}')`,
 		);
 		const skipReason = "Work has no ready coordinator selection";
 		const storeSkips = (workItemId: string, observedAt: string) =>
-			sqlite.prepare("UPDATE dispatcher_health_reports SET duty = ?").run(
+			sql.query("UPDATE dispatcher_health_reports SET duty = $1", [
 				JSON.stringify({
 					skips: {
 						observedAt,
 						entries: [{ workItemId, reason: skipReason, since: reportedAt }],
 					},
 				}),
-			);
-		storeSkips(ATTEMPT_ID, reportedAt);
+			]);
+		await storeSkips(ATTEMPT_ID, reportedAt);
 		await expectReason("queued");
-		storeSkips(WORK_ITEM_ID, new Date(Date.now() - 360_000).toISOString());
+		await storeSkips(
+			WORK_ITEM_ID,
+			new Date(Date.now() - 360_000).toISOString(),
+		);
 		await expectReason("queued");
-		storeSkips(WORK_ITEM_ID, reportedAt);
-		sqlite.exec("UPDATE dispatcher_health_reports SET executor='opencode'");
+		await storeSkips(WORK_ITEM_ID, reportedAt);
+		await sql.exec("UPDATE dispatcher_health_reports SET executor='opencode'");
 		await expectReason("no_runner");
-		sqlite.exec("UPDATE dispatcher_health_reports SET executor='any-local'");
+		await sql.exec("UPDATE dispatcher_health_reports SET executor='any-local'");
 		expect(await activeRuns()).toMatchObject([
 			{
 				reason: {
@@ -532,22 +544,22 @@ describe("agent runs through the tedi runtime service binding", () => {
 			},
 		]);
 		// A hold with its stored reason wins over everything else.
-		sqlite.exec(
-			`UPDATE work_items SET dispatch_state='held', metadata=json_set(metadata,'$.laneDispatch',json('{"reason":"Needs the owner"}'))`,
+		await sql.exec(
+			`UPDATE work_items SET dispatch_state='held', metadata=metadata || '{"laneDispatch":{"reason":"Needs the owner"}}'::jsonb`,
 		);
 		expect(await activeRuns()).toMatchObject([
 			{ reason: { code: "held", detail: "Needs the owner" } },
 		]);
 		// Start from ready again so only the chat stop can create the hold.
-		sqlite.exec(
-			"UPDATE work_items SET dispatch_state='ready', metadata=json_remove(metadata,'$.laneDispatch')",
+		await sql.exec(
+			"UPDATE work_items SET dispatch_state='ready', metadata=metadata - 'laneDispatch'",
 		);
-		startRun();
+		await startRun();
 		await starter.stopAttempt(run);
 		expect(await activeRuns()).toMatchObject([
 			{ state: "running", attemptId: ATTEMPT_ID, reason: null },
 		]);
-		sqlite.exec(
+		await sql.exec(
 			`UPDATE work_attempts SET runtime_state='cancelled', outcome='cancelled', finished_at='${reportedAt}', summary='Stopped', version=version+1`,
 		);
 		expect(await starter.getReadiness(run)).toMatchObject({
@@ -591,20 +603,20 @@ describe("agent runs through the tedi runtime service binding", () => {
 
 	it("lets only the starting tedi tell the person about its run, once in five minutes", async () => {
 		const {
-			sqlite,
+			sql,
 			starter,
 			bystander,
 			outsider,
 			outsiderInOrg,
 			withoutScope,
 			seedAgentRun,
-		} = fixture();
+		} = await fixture();
 		const update = { ...run, message: "The run waits for a machine." };
 		// Not an agent run yet: a task the tedi merely stewards gets no update.
 		await expect(starter.tellPersonAboutAgentRun(update)).rejects.toMatchObject(
 			forbidden,
 		);
-		seedAgentRun();
+		await seedAgentRun();
 		await expect(
 			outsider.tellPersonAboutAgentRun(update),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
@@ -639,8 +651,8 @@ describe("agent runs through the tedi runtime service binding", () => {
 
 		// A run started by a tedi the person picked in the chat reports to Home
 		// in that chat, the same way its end is reported.
-		sqlite.exec(
-			`UPDATE work_items SET source_session_key='home:person:thread', metadata=json_remove(metadata,'$.agentRunUpdateAt')`,
+		await sql.exec(
+			`UPDATE work_items SET source_session_key='home:person:thread', metadata=metadata - 'agentRunUpdateAt'`,
 		);
 		await starter.tellPersonAboutAgentRun(update);
 		expect(chat.home.mock.calls[0]).toMatchObject([
@@ -651,8 +663,8 @@ describe("agent runs through the tedi runtime service binding", () => {
 	});
 
 	it("does not let the runtime report runner steps or read the CLI board", async () => {
-		const { starter, startRun } = fixture();
-		startRun();
+		const { starter, startRun } = await fixture();
+		await startRun();
 		await expect(
 			starter.appendAttemptSteps({
 				...run,

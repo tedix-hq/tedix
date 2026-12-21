@@ -38,10 +38,11 @@ async function listNewestLedgerRows(
 	if (lastDay <= window.from) return read(window.from, window.to, limit);
 	const newest = await read(lastDay, window.to, limit);
 	if (newest.length >= limit) return newest;
-	// "~" sorts after every timestamp character, so `${day}~` closes a day.
+	// The last instant of a day as a stored ISO timestamp; "~" sorts before
+	// digits under non-C collations, so it cannot close a day in Postgres.
 	const older = await read(
 		window.from,
-		`${previousUtcDay(lastDay)}~`,
+		`${previousUtcDay(lastDay)}T23:59:59.999Z`,
 		limit - newest.length,
 	);
 	return [...newest, ...older];

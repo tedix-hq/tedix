@@ -1,15 +1,10 @@
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
-import {
-	auditDeliveryOutbox,
-	auditEvents,
-} from "@tedix/db/schema/audit-events";
-import { skillRuns } from "@tedix/db/schema/cognitive";
-import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it } from "vite-plus/test";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+	seedUnchecked,
+} from "../../../../test/core-postgres";
 import type { BaseContext } from "../../orpc";
 import { userContext } from "../../test-context";
 import { skillsContractRouter } from "../cognitive";
@@ -27,32 +22,24 @@ const LATCH = JSON.stringify({
 	},
 });
 
-function harness() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(
-		schemaDdl(
-			organizationMembers,
-			skillRuns,
-			kernelRuntimeRuns,
-			auditEvents,
-			auditDeliveryOutbox,
-		),
+async function harness() {
+	const { db, engine } = await migratedCoreFixture();
+	await seedCoreOrganizations(db, ORG);
+	// The run's skill and tedi are not under test.
+	await seedUnchecked(
+		engine,
+		`INSERT INTO skill_runs (id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment, status, sensitive_data_latch) VALUES ('run-1', '${ORG}', 'skill-1', 'tedi-1', 'wf-1', 'production', 'running', '${LATCH}')`,
 	);
-	sqlite
-		.prepare(
-			"INSERT INTO skill_runs (id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment, status, sensitive_data_latch) VALUES ('run-1', ?, 'skill-1', 'tedi-1', 'wf-1', 'production', 'running', ?)",
-		)
-		.run(ORG, LATCH);
-	sqlite
-		.prepare(
-			"INSERT INTO kernel_runtime_runs (id, organization_id, conversation_id, status, created_at, updated_at) VALUES ('home-1', ?, 'conv-1', 'completed', 'now', 'now')",
-		)
-		.run(ORG);
-	const member = sqlite.prepare(
-		"INSERT INTO organization_members (id, organization_id, user_id, descope_user_id, email, role, status) VALUES (?, ?, ?, ?, ?, ?, 'active')",
+	await engine.query(
+		"INSERT INTO kernel_runtime_runs (id, organization_id, conversation_id, status, created_at, updated_at) VALUES ('home-1', $1, 'conv-1', 'completed', 'now', 'now')",
+		[ORG],
 	);
-	member.run(
+	const member = (...values: string[]) =>
+		engine.query(
+			"INSERT INTO organization_members (id, organization_id, user_id, descope_user_id, email, role, status) VALUES ($1, $2, $3, $4, $5, $6, 'active')",
+			values,
+		);
+	await member(
 		"m-admin",
 		ORG,
 		"user-admin",
@@ -60,7 +47,7 @@ function harness() {
 		"admin@example.test",
 		"admin",
 	);
-	member.run(
+	await member(
 		"m-member",
 		ORG,
 		"user-member",
@@ -68,7 +55,7 @@ function harness() {
 		"member@example.test",
 		"member",
 	);
-	member.run(
+	await member(
 		"m-owner",
 		ORG,
 		"user-owner",
@@ -76,15 +63,13 @@ function harness() {
 		"owner@example.test",
 		"owner",
 	);
-	const env = {
-		ENVIRONMENT: "test",
-		DB: createD1Facade(sqlite),
-	} as unknown as CloudflareEnv;
+	const env = { ENVIRONMENT: "test" } as unknown as CloudflareEnv;
 	const client = (sub: string, extraContext?: Partial<BaseContext>) =>
 		createRouterClient(skillsContractRouter, {
 			context: {
 				...userContext({
 					env,
+					db,
 					organizationId: ORG,
 					sub,
 					permissions: ["tedis:read", "tedis:update"],
@@ -92,12 +77,12 @@ function harness() {
 				...extraContext,
 			},
 		});
-	return { sqlite, client, admin: client("admin"), member: client("member") };
+	return { engine, client, admin: client("admin"), member: client("member") };
 }
 
 describe("run sensitive-data lock", () => {
 	it("shows the lock to any reader and reports unknown runs", async () => {
-		const h = harness();
+		const h = await harness();
 		await expect(
 			h.member.getRunSensitiveDataLatch({
 				runRef: { kind: "skill_run", id: "run-1" },
@@ -119,7 +104,7 @@ describe("run sensitive-data lock", () => {
 	});
 
 	it("keeps the lock set for agent sessions and lets a signed-in owner clear it", async () => {
-		const h = harness();
+		const h = await harness();
 		const owner = h.client("owner", { userRole: "owner" });
 		const runRef = { kind: "skill_run" as const, id: "run-1" };
 		const input = { runRef, reason: "Reviewed the run" };
@@ -158,7 +143,7 @@ describe("run sensitive-data lock", () => {
 	});
 
 	it("lets an admin clear the lock once, with an audit event naming the reviewer", async () => {
-		const h = harness();
+		const h = await harness();
 		const runRef = { kind: "skill_run" as const, id: "run-1" };
 		await expect(
 			h.member.clearRunSensitiveDataLatch({
@@ -183,11 +168,9 @@ describe("run sensitive-data lock", () => {
 			h.admin.clearRunSensitiveDataLatch({ runRef, reason: "again" }),
 		).resolves.toEqual({ cleared: false, latch: null });
 
-		const rows = h.sqlite
-			.prepare(
-				"SELECT actor_id, actor_type, action, resource_type, resource_id, metadata FROM audit_delivery_outbox",
-			)
-			.all() as Array<Record<string, string>>;
+		const { rows } = await h.engine.query(
+			"SELECT actor_id, actor_type, action, resource_type, resource_id, metadata FROM audit_events",
+		);
 		expect(rows).toHaveLength(1);
 		expect(rows[0]).toMatchObject({
 			actor_id: "user-admin",
@@ -196,7 +179,7 @@ describe("run sensitive-data lock", () => {
 			resource_type: "skill_run",
 			resource_id: "run-1",
 		});
-		expect(JSON.parse(rows[0]!.metadata!)).toMatchObject({
+		expect(rows[0]!.metadata).toMatchObject({
 			reason: "Reviewed the salary export; nothing leaves the org",
 			reviewerRole: "admin",
 			latch: { source: { toolId: "list_salaries" } },

@@ -1,9 +1,9 @@
-import { DatabaseSync } from "node:sqlite";
+import { withCoreStore } from "@tedix/db/core-store/scope";
 import { describe, expect, it } from "vite-plus/test";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { memoryDomains } from "@tedix/db/schema/memory-facts";
-import { tedis } from "@tedix/db/schema/tedis";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../../../test/core-postgres";
 import { issuePortableImportTicket } from "../../../lib/portable-import-ticket";
 
 const organizationId = "11111111-1111-4111-8111-111111111111";
@@ -29,75 +29,63 @@ describe("portable tedi import HTTP boundary", () => {
 	});
 
 	it("writes only into a paused tedi in the ticket's organization", async () => {
-		const sqlite = new DatabaseSync(":memory:");
-		try {
-			sqlite.exec("PRAGMA foreign_keys=OFF");
-			sqlite.exec(schemaDdl(tedis, memoryDomains));
-			sqlite
-				.prepare(
-					"INSERT INTO tedis(id,organization_id,name,slug,status) VALUES (?,?,?,?,?)",
-				)
-				.run(tediId, organizationId, "New worker", "new-worker", "paused");
-			const { default: worker } = await import("../../../worker-app");
-			const ticket = await issuePortableImportTicket({
-				secret: "test-master-key",
-				organizationId,
-				tediId,
-				sourceTediId,
-				manifestSha256,
-				nowMs: Date.now(),
-			});
-			const request = (manifest = manifestSha256) =>
-				new Request(
-					`https://api.tedix.dev/portable/tedis/${tediId}/import/memoryDomains`,
-					{
-						method: "POST",
-						headers: {
-							Authorization: `Bearer ${ticket.token}`,
-							"X-Tedix-Portable-Manifest": manifest,
-							"Content-Type": "application/json",
-						},
-						body: JSON.stringify({
-							section: "memoryDomains",
-							rows: [
-								{ id: "source-domain", name: "Knowledge", parentId: null },
-							],
-						}),
+		const core = await migratedCoreFixture();
+		await seedCoreOrganizations(core.db, organizationId);
+		await core.engine.query(
+			"INSERT INTO tedis(id,organization_id,name,slug,status) VALUES ($1,$2,$3,$4,$5)",
+			[tediId, organizationId, "New worker", "new-worker", "paused"],
+		);
+		const { default: worker } = await import("../../../worker-app");
+		const ticket = await issuePortableImportTicket({
+			secret: "test-master-key",
+			organizationId,
+			tediId,
+			sourceTediId,
+			manifestSha256,
+			nowMs: Date.now(),
+		});
+		const request = (manifest = manifestSha256) =>
+			new Request(
+				`https://api.tedix.dev/portable/tedis/${tediId}/import/memoryDomains`,
+				{
+					method: "POST",
+					headers: {
+						Authorization: `Bearer ${ticket.token}`,
+						"X-Tedix-Portable-Manifest": manifest,
+						"Content-Type": "application/json",
 					},
-				);
-			const env = {
-				API_URL: "https://api.tedix.dev",
-				SECRETS_MASTER_KEY: "test-master-key",
-				DB: createD1Facade(sqlite),
-			} as CloudflareEnv;
-			expect(
-				(
-					await worker.fetch(
-						request("b".repeat(64)),
-						env,
-						{} as ExecutionContext,
-					)
-				).status,
-			).toBe(401);
-			const response = await worker.fetch(
-				request(),
-				env,
-				{} as ExecutionContext,
+					body: JSON.stringify({
+						section: "memoryDomains",
+						rows: [{ id: "source-domain", name: "Knowledge", parentId: null }],
+					}),
+				},
 			);
-			expect(response.status).toBe(200);
-			expect(await response.json()).toEqual({ acceptedRows: 1 });
-			expect(
-				sqlite.prepare("SELECT organization_id,name FROM memory_domains").get(),
-			).toEqual({
-				organization_id: organizationId,
-				name: "new-worker/Knowledge",
-			});
-			sqlite.prepare("UPDATE tedis SET status='active' WHERE id=?").run(tediId);
-			expect(
-				(await worker.fetch(request(), env, {} as ExecutionContext)).status,
-			).toBe(409);
-		} finally {
-			sqlite.close();
-		}
+		const env = {
+			API_URL: "https://api.tedix.dev",
+			SECRETS_MASTER_KEY: "test-master-key",
+			CORE_STORE: "postgres",
+			CORE_DATABASE_URL: core.url,
+		} as CloudflareEnv;
+		const send = (input: Request) =>
+			withCoreStore(
+				env,
+				() => worker.fetch(input, env, {} as ExecutionContext),
+				undefined,
+				0,
+			);
+		expect((await send(request("b".repeat(64)))).status).toBe(401);
+		const response = await send(request());
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual({ acceptedRows: 1 });
+		const { rows } = await core.engine.query(
+			"SELECT organization_id,name FROM memory_domains",
+		);
+		expect(rows).toEqual([
+			{ organization_id: organizationId, name: "new-worker/Knowledge" },
+		]);
+		await core.engine.query("UPDATE tedis SET status='active' WHERE id=$1", [
+			tediId,
+		]);
+		expect((await send(request())).status).toBe(409);
 	});
 });

@@ -1,19 +1,13 @@
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
-import { createDbClient } from "@tedix/db/client";
 import { getLatestGraphRetrievalPairEvaluation } from "@tedix/db/queries/graph-retrieval-runtime";
-import { auditEvents } from "@tedix/db/schema/audit-events";
-import {
-	graphRetrievalBenchmarkResults,
-	graphRetrievalBenchmarkRuns,
-	graphRetrievalEvidenceArchives,
-	graphRetrievalGraduationEvaluations,
-} from "@tedix/db/schema/graph-retrieval-benchmarks";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { expect, it, vi } from "vite-plus/test";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+	seedUnchecked,
+} from "../../../test/core-postgres";
 import { apiKeyContext } from "../test-context";
 import { graphRetrievalBenchmarksContractRouter } from "./graph-retrieval-benchmarks";
 
@@ -46,101 +40,43 @@ const metrics = JSON.stringify({
 	answerScore: 0,
 });
 
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		schemaDdl(
-			graphRetrievalBenchmarkRuns,
-			graphRetrievalBenchmarkResults,
-			graphRetrievalGraduationEvaluations,
-			graphRetrievalEvidenceArchives,
-			auditEvents,
-		),
-	);
-	const aggregate = JSON.stringify({
-		...JSON.parse(metrics),
-		caseCount: 2,
-		passedCaseCount: 2,
-		p95LatencyMs: 10,
-		meanLatencyMs: 10,
-		meanInputTokens: 0,
-		meanOutputTokens: 0,
-		meanCostUsd: 0,
-	});
-	const insertRun = sqlite.prepare(`INSERT INTO graph_retrieval_benchmark_runs
+const aggregate = JSON.stringify({
+	...JSON.parse(metrics),
+	caseCount: 2,
+	passedCaseCount: 2,
+	p95LatencyMs: 10,
+	meanLatencyMs: 10,
+	meanInputTokens: 0,
+	meanOutputTokens: 0,
+	meanCostUsd: 0,
+});
+
+async function fixture() {
+	const core = await migratedCoreFixture();
+	await seedCoreOrganizations(core.db, organizationId);
+	await seedUnchecked(
+		core.engine,
+		`INSERT INTO graph_retrieval_benchmark_runs
 		(id, organization_id, suite_id, suite_checksum, paired_run_key, variant, retrieval_policy_version,
 		 model_provider, model_id, model_version, projection_snapshot, seed, status, case_count,
 		 aggregate_metrics, started_at, completed_at)
-		VALUES (?, ?, 'suite', 'checksum', ?, 'graph', 'v1', 'fixture', 'fixture', 'v1', ?, 0, ?, ?, ?, 'now', ?)`);
-	insertRun.run(
-		runId,
-		organizationId,
-		"pair",
-		projection,
-		"completed",
-		2,
-		aggregate,
-		"now",
-	);
-	insertRun.run(
-		activeRunId,
-		organizationId,
-		"active-pair",
-		projection,
-		"running",
-		0,
-		null,
-		null,
-	);
-	const insertResult =
-		sqlite.prepare(`INSERT INTO graph_retrieval_benchmark_results
+		VALUES
+		('${runId}', '${organizationId}', 'suite', 'checksum', 'pair', 'graph', 'v1', 'fixture', 'fixture', 'v1', '${projection}', 0, 'completed', 2, '${aggregate}', 'now', 'now'),
+		('${activeRunId}', '${organizationId}', 'suite', 'checksum', 'active-pair', 'graph', 'v1', 'fixture', 'fixture', 'v1', '${projection}', 0, 'running', 0, NULL, 'now', NULL);
+		INSERT INTO graph_retrieval_benchmark_results
 		(id, organization_id, run_id, case_id, retrieved_fact_ids, metrics, input_tokens,
 		 output_tokens, latency_ms, cost_usd, passed, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, 0, 0, 10, 0, 1, 'now')`);
-	insertResult.run(
-		"result-z",
-		organizationId,
-		runId,
-		"case-z",
-		'["fact-z"]',
-		metrics,
-	);
-	insertResult.run(
-		"result-a",
-		organizationId,
-		runId,
-		"case-a",
-		'["fact-c","fact-a"]',
-		metrics,
-	);
-	const insertEvaluation =
-		sqlite.prepare(`INSERT INTO graph_retrieval_graduation_evaluations
+		VALUES
+		('result-z', '${organizationId}', '${runId}', 'case-z', '["fact-z"]', '${metrics}', 0, 0, 10, 0, true, 'now'),
+		('result-a', '${organizationId}', '${runId}', 'case-a', '["fact-c","fact-a"]', '${metrics}', 0, 0, 10, 0, true, 'now');
+		INSERT INTO graph_retrieval_graduation_evaluations
 		(id, organization_id, suite_id, baseline_run_id, graph_run_id, evaluator_version,
 		 passed, gates, paired_metrics, projection_snapshot, reasons, evaluated_at)
-		VALUES (?, ?, 'suite', 'baseline', ?, ?, ?, ?, '{"recall":1}', ?, ?, '2026-12-04T00:00:00Z')`);
-	insertEvaluation.run(
-		currentEvaluationId,
-		organizationId,
-		runId,
-		"v2",
-		1,
-		"{}",
-		projection,
-		"[]",
+		VALUES
+		('${currentEvaluationId}', '${organizationId}', 'suite', 'baseline', '${runId}', 'v2', true, '{}', '{"recall":1}', '${projection}', '[]', '2026-12-04T00:00:00Z'),
+		('${evaluationId}', '${organizationId}', 'suite', 'baseline', '${runId}', 'v1', false, '{"recall":{"passed":false,"required":1,"actual":0}}', '{"recall":1}', '${projection}', '["second","first"]', '2026-12-04T00:00:00Z');`,
 	);
-	insertEvaluation.run(
-		evaluationId,
-		organizationId,
-		runId,
-		"v1",
-		0,
-		'{"recall":{"passed":false,"required":1,"actual":0}}',
-		projection,
-		'["second","first"]',
-	);
-	const db = createDbClient(createD1Facade(sqlite));
-	return { sqlite, db };
+	return core;
 }
 
 function objectStore(objects: Map<string, Uint8Array<ArrayBuffer>>) {
@@ -160,7 +96,7 @@ function objectStore(objects: Map<string, Uint8Array<ArrayBuffer>>) {
 }
 
 it("replays both archive policies through historical reads with the same IDs, digests and ordering", async () => {
-	const { sqlite, db } = fixture();
+	const { db, engine } = await fixture();
 	const objects = new Map<string, Uint8Array<ArrayBuffer>>();
 	const { bucket, put } = objectStore(objects);
 	const client = (TEDI_R2_BUCKET: R2Bucket, scopes = ["platform:admin"]) =>
@@ -212,8 +148,11 @@ it("replays both archive policies through historical reads with the same IDs, di
 	);
 	const replay = objectStore(replayObjects);
 	const restored = client(replay.bucket);
-	sqlite.exec(`UPDATE graph_retrieval_benchmark_results SET retrieved_fact_ids = '[]';
-		UPDATE graph_retrieval_graduation_evaluations SET gates = '{}', paired_metrics = '{}', reasons = '[]';`);
+	await seedUnchecked(
+		engine,
+		`UPDATE graph_retrieval_benchmark_results SET retrieved_fact_ids = '[]';
+		UPDATE graph_retrieval_graduation_evaluations SET gates = '{}', paired_metrics = '{}', reasons = '[]';`,
+	);
 	const digest = (value: unknown) => sha256Hex(stableStringify(value));
 	const afterRun = await restored.getRun({ runId });
 	const afterEvaluation = await restored.getEvaluation({ evaluationId });
@@ -240,5 +179,4 @@ it("replays both archive policies through historical reads with the same IDs, di
 	await expect(restored.getEvaluation({ evaluationId })).rejects.toThrow(
 		"Graph retrieval archive is missing",
 	);
-	sqlite.close();
 });

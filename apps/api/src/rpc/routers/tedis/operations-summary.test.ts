@@ -1,10 +1,11 @@
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
 import { getDelegationProfile } from "@tedix/db/queries/earned-delegation/delegation-profile";
 import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { expect, test, vi } from "vite-plus/test";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../../../test/core-postgres";
 import { userContext } from "../../test-context";
 import { listOperationsSummariesProcedure } from "./operations-summary";
 
@@ -21,15 +22,16 @@ vi.mock(
 
 test("bounds query fan-out while returning the full roster in order without IDs", async () => {
 	const orgId = "org-test";
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	const insert = sqlite.prepare(
-		"INSERT INTO tedis(id, organization_id, name, slug, status) VALUES (?, ?, ?, ?, 'active')",
-	);
+	const core = await migratedCoreFixture();
+	const { db } = core;
+	await seedCoreOrganizations(db, orgId);
 	for (let index = 0; index < 53; index++) {
 		const id = `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
-		insert.run(id, orgId, `Tedi ${index}`, `tedi-${index}`);
+		await core.engine.query(
+			"INSERT INTO tedis(id, organization_id, name, slug, status) VALUES ($1, $2, $3, $4, 'active')",
+			[id, orgId, `Tedi ${index}`, `tedi-${index}`],
+		);
 	}
-	const db = createDbClient(createD1Facade(sqlite));
 	const roster = await getTedisByOrganization(db, orgId);
 	const client = createRouterClient(
 		{ list: listOperationsSummariesProcedure },

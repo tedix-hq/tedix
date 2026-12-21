@@ -1,32 +1,26 @@
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { externalAgentPrincipals } from "@tedix/db/schema/external-agent-identity";
 import { projects } from "@tedix/db/schema/projects";
-import { auditEvents } from "@tedix/db/schema/audit-events";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { afterEach, beforeEach, expect, it } from "vite-plus/test";
+import { beforeEach, expect, it } from "vite-plus/test";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+	seedUnchecked,
+} from "../../../test/core-postgres";
 import { externalAgentIdentityContractRouter } from "./external-agent-identity";
 import type { BaseContext } from "../orpc";
 
 const ORG = "00000000-0000-4000-8000-000000000001";
 const PRINCIPAL = "00000000-0000-4000-8000-000000000002";
-let sqlite: DatabaseSync;
+let core: Awaited<ReturnType<typeof migratedCoreFixture>>;
 let context: BaseContext;
+const query = async (sql: string, params: unknown[] = []) =>
+	(await core.engine.query(sql, params)).rows;
 beforeEach(async () => {
-	sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		schemaDdl(
-			externalAgentPrincipals,
-			auditEvents,
-			organizationMembers,
-			projects,
-		),
-	);
-	const db = createDbClient(createD1Facade(sqlite));
+	core = await migratedCoreFixture();
+	const db = core.db;
+	await seedCoreOrganizations(db, ORG);
 	await db.insert(externalAgentPrincipals).values({
 		id: PRINCIPAL,
 		organizationId: ORG,
@@ -63,7 +57,6 @@ beforeEach(async () => {
 		waitUntil: () => {},
 	} as unknown as BaseContext;
 });
-afterEach(() => sqlite.close());
 const change = (
 	grant: {
 		scope: "organization";
@@ -78,7 +71,7 @@ const change = (
 it.each(["owner", "admin"])(
 	"lets an active %s grant and revoke with atomic audit and preserved metadata",
 	async (role) => {
-		sqlite.prepare("UPDATE organization_members SET role=?").run(role);
+		await query("UPDATE organization_members SET role=$1", [role]);
 		const grant = {
 			scope: "organization" as const,
 			actions: ["specification", "cancellation"] as (
@@ -91,14 +84,14 @@ it.each(["owner", "admin"])(
 		});
 		const revoked = await change(null);
 		expect(revoked.metadata).toEqual({ unrelated: "preserved" });
-		const rows = sqlite
-			.prepare(
-				"SELECT actor_type, actor_id, metadata FROM audit_events ORDER BY rowid",
-			)
-			.all();
+		// Both events share a timestamp, so match the revocation by content.
+		const rows = await query(
+			"SELECT actor_type, actor_id, metadata FROM audit_events",
+		);
 		expect(rows).toHaveLength(2);
-		expect(rows[0]).toMatchObject({ actor_type: "user", actor_id: "owner" });
-		expect(JSON.parse(rows[1]!.metadata as string)).toEqual({
+		for (const row of rows)
+			expect(row).toMatchObject({ actor_type: "user", actor_id: "owner" });
+		expect(rows.map((row) => row.metadata)).toContainEqual({
 			previousGrant: grant,
 			grant: null,
 		});
@@ -108,8 +101,8 @@ it.each(["member", "viewer", "inactive"])(
 	"rejects %s despite stale token owner role",
 	async (state) => {
 		if (state === "inactive")
-			sqlite.exec("UPDATE organization_members SET status='suspended'");
-		else sqlite.prepare("UPDATE organization_members SET role=?").run(state);
+			await query("UPDATE organization_members SET status='suspended'");
+		else await query("UPDATE organization_members SET role=$1", [state]);
 		await expect(change(null)).rejects.toMatchObject({ code: "FORBIDDEN" });
 	},
 );
@@ -127,24 +120,27 @@ it("rejects an agent using owner OAuth and wildcard machine credentials", async 
 	await expect(change(null)).rejects.toMatchObject({ code: "FORBIDDEN" });
 });
 it("does not touch another organization's principal or audit", async () => {
-	sqlite.exec(
+	await seedUnchecked(
+		core.engine,
 		"UPDATE external_agent_principals SET organization_id='other-org'",
 	);
 	await expect(change(null)).rejects.toMatchObject({ code: "NOT_FOUND" });
-	expect(
-		sqlite.prepare("SELECT count(*) AS n FROM audit_events").get(),
-	).toMatchObject({ n: 0 });
+	expect(await query("SELECT count(*)::int AS n FROM audit_events")).toEqual([
+		{ n: 0 },
+	]);
 });
 it("rolls back grant when audit persistence fails", async () => {
-	sqlite.exec(
-		"CREATE TRIGGER fail_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END",
-	);
+	await core.engine
+		.exec(`CREATE FUNCTION fail_audit() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN RAISE EXCEPTION 'audit unavailable'; END $$;
+		CREATE TRIGGER fail_audit BEFORE INSERT ON audit_events
+		FOR EACH ROW EXECUTE FUNCTION fail_audit();`);
 	await expect(
 		change({ scope: "organization", actions: ["specification"] }),
 	).rejects.toThrow();
-	expect(
-		sqlite.prepare("SELECT metadata FROM external_agent_principals").get(),
-	).toMatchObject({ metadata: JSON.stringify({ unrelated: "preserved" }) });
+	expect(await query("SELECT metadata FROM external_agent_principals")).toEqual(
+		[{ metadata: { unrelated: "preserved" } }],
+	);
 });
 
 it("accepts a named project only in the owner's organization", async () => {
@@ -171,20 +167,22 @@ it("accepts a named project only in the owner's organization", async () => {
 	expect(await client.setWorkManagement(input)).toMatchObject({
 		metadata: { workManagement: input.grant },
 	});
-	sqlite.exec("UPDATE projects SET org_id='other-org'");
+	await seedUnchecked(core.engine, "UPDATE projects SET org_id='other-org'");
 	await expect(client.setWorkManagement(input)).rejects.toMatchObject({
 		code: "NOT_FOUND",
 	});
 });
 
 it("rolls back the audit when the principal update fails", async () => {
-	sqlite.exec(
-		"CREATE TRIGGER fail_update BEFORE UPDATE ON external_agent_principals BEGIN SELECT RAISE(ABORT, 'update unavailable'); END",
-	);
+	await core.engine
+		.exec(`CREATE FUNCTION fail_update() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN RAISE EXCEPTION 'update unavailable'; END $$;
+		CREATE TRIGGER fail_update BEFORE UPDATE ON external_agent_principals
+		FOR EACH ROW EXECUTE FUNCTION fail_update();`);
 	await expect(
 		change({ scope: "organization", actions: ["specification"] }),
 	).rejects.toThrow();
-	expect(
-		sqlite.prepare("SELECT count(*) AS n FROM audit_events").get(),
-	).toMatchObject({ n: 0 });
+	expect(await query("SELECT count(*)::int AS n FROM audit_events")).toEqual([
+		{ n: 0 },
+	]);
 });

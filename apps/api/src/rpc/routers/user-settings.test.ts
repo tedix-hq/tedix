@@ -2,23 +2,18 @@
  * Per-user OS settings router: preference persistence under optimistic
  * concurrency, and the read-only operational context projection.
  *
- * Exercised against a real D1 facade so every write assertion can read the ROW
+ * Exercised against migrated Postgres so every write assertion can read the ROW
  * back, not just the wire. That distinction is load-bearing here: the contract
  * output schema strips unknown keys, so a wire-only assertion cannot see what a
  * handler actually persisted.
  */
 
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { DEFAULT_OS_USER_PREFERENCES } from "@tedix/api-contract/schemas/user-settings";
 import type { OsUserPreferences } from "@tedix/api-contract/schemas/user-settings";
-import { organizationPurposeCharters } from "@tedix/db/schema/organization-purpose";
-import { organizations } from "@tedix/db/schema/organizations";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { userConfigs } from "@tedix/db/schema/user-configs";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import type { PostgresTestEngine } from "@tedix/db/test/test-postgres";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { migratedCoreFixture } from "../../../test/core-postgres";
 import type { BaseContext } from "../orpc";
 import { bindTestContexts } from "../test-context";
 import { userSettingsContractRouter } from "./user-settings";
@@ -27,46 +22,42 @@ const ORG_1 = "00000000-0000-4000-8000-000000000001";
 const ORG_2 = "00000000-0000-4000-8000-000000000002";
 const CHARTER_1 = "00000000-0000-4000-8000-0000000000c1";
 
-function createEnv(): { env: CloudflareEnv; sqlite: DatabaseSync } {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(
-		schemaDdl(
-			userConfigs,
-			organizations,
-			organizationMembers,
-			organizationPurposeCharters,
-		),
-	);
-	const insertOrg = sqlite.prepare(
-		`INSERT INTO organizations (id, name, slug, type, descope_tenant_id) VALUES (?,?,?,?,?)`,
-	);
-	insertOrg.run(ORG_1, "First Org", "first-org", "organization", "org_first");
-	insertOrg.run(
+const env = { ENVIRONMENT: "test" } as unknown as CloudflareEnv;
+
+async function createStore(): Promise<{
+	db: BaseContext["db"];
+	engine: PostgresTestEngine;
+}> {
+	const { db, engine } = await migratedCoreFixture();
+	const insertOrg = `INSERT INTO organizations (id, name, slug, type, descope_tenant_id) VALUES ($1,$2,$3,$4,$5)`;
+	await engine.query(insertOrg, [
+		ORG_1,
+		"First Org",
+		"first-org",
+		"organization",
+		"org_first",
+	]);
+	await engine.query(insertOrg, [
 		ORG_2,
 		"Second Org",
 		"second-org",
 		"personal",
 		"personal_second",
-	);
-	return {
-		sqlite,
-		env: {
-			ENVIRONMENT: "test",
-			DB: createD1Facade(sqlite),
-		} as unknown as CloudflareEnv,
-	};
+	]);
+	return { db, engine };
 }
 
-function seedActiveCharter(sqlite: DatabaseSync, orgId: string): void {
-	sqlite
-		.prepare(
-			`INSERT INTO organization_purpose_charters
-			 (id, org_id, version, status, purpose, principles, strategic_theses,
-			  non_goals, evidence_refs, review_cadence_days, revision_reason,
-			  created_at, activated_at)
-			 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		)
-		.run(
+async function seedActiveCharter(
+	engine: PostgresTestEngine,
+	orgId: string,
+): Promise<void> {
+	await engine.query(
+		`INSERT INTO organization_purpose_charters
+		 (id, org_id, version, status, purpose, principles, strategic_theses,
+		  non_goals, evidence_refs, review_cadence_days, revision_reason,
+		  created_at, activated_at)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+		[
 			CHARTER_1,
 			orgId,
 			2,
@@ -80,7 +71,8 @@ function seedActiveCharter(sqlite: DatabaseSync, orgId: string): void {
 			"initial",
 			"2026-08-01T00:00:00.000Z",
 			"2026-08-01T00:00:00.000Z",
-		);
+		],
+	);
 }
 
 const { userContext, apiKeyContext } = bindTestContexts({
@@ -96,20 +88,20 @@ function client(context: BaseContext) {
 	return createRouterClient(userSettingsContractRouter, { context });
 }
 
-function storedRows(
-	sqlite: DatabaseSync,
+async function storedRows(
+	engine: PostgresTestEngine,
 	userId = "tedix-user-1",
-): { key: string; value: string; revision: number }[] {
-	return sqlite
-		.prepare(
-			`SELECT key, value, revision FROM user_configs
-			 WHERE user_id = ? AND namespace = 'os.preferences' ORDER BY key`,
-		)
-		.all(userId) as unknown as {
+): Promise<{ key: string; value: unknown; revision: number }[]> {
+	const { rows } = await engine.query<{
 		key: string;
-		value: string;
-		revision: number;
-	}[];
+		value: unknown;
+		revision: string;
+	}>(
+		`SELECT key, value, revision FROM user_configs
+		 WHERE user_id = $1 AND namespace = 'os.preferences' ORDER BY key`,
+		[userId],
+	);
+	return rows.map((row) => ({ ...row, revision: Number(row.revision) }));
 }
 
 const CUSTOM: OsUserPreferences = {
@@ -123,30 +115,36 @@ const CUSTOM: OsUserPreferences = {
 };
 
 describe("preferences", () => {
-	let env: CloudflareEnv;
-	let sqlite: DatabaseSync;
-	beforeEach(() => {
-		({ env, sqlite } = createEnv());
+	let db: BaseContext["db"];
+	let engine: PostgresTestEngine;
+	beforeEach(async () => {
+		({ db, engine } = await createStore());
 		for (const organizationId of [ORG_1, ORG_2]) {
 			for (const userId of ["tedix-user-1", "pine", "birch"]) {
-				sqlite
-					.prepare(
-						"INSERT INTO organization_members (id, organization_id, descope_user_id, user_id, email, kind, status) VALUES (?, ?, ?, ?, ?, 'human', 'active')",
-					)
-					.run(
+				await engine.query(
+					"INSERT INTO organization_members (id, organization_id, descope_user_id, user_id, email, kind, status) VALUES ($1, $2, $3, $4, $5, 'human', 'active')",
+					[
 						crypto.randomUUID(),
 						organizationId,
 						`subject-${userId}`,
 						userId,
 						`${userId}@example.test`,
-					);
+					],
+				);
 			}
 		}
 	});
 
 	const as = (organizationId: string, userId = "tedix-user-1") =>
 		client(
-			userContext({ env, organizationId, userId, sub: `subject-${userId}` }),
+			userContext({
+				env,
+				db,
+				db,
+				organizationId,
+				userId,
+				sub: `subject-${userId}`,
+			}),
 		);
 
 	it("reloads and resets autonomy only for the opted-in member and organization", async () => {
@@ -179,8 +177,10 @@ describe("preferences", () => {
 				revision: 0,
 			});
 		}
-		expect(storedRows(sqlite, "birch")).toHaveLength(0);
-		expect(storedRows(sqlite, "pine").map((row) => row.key)).toEqual([ORG_1]);
+		expect(await storedRows(engine, "birch")).toHaveLength(0);
+		expect((await storedRows(engine, "pine")).map((row) => row.key)).toEqual([
+			ORG_1,
+		]);
 		const reload = await as(ORG_1, "pine").getPreferences({});
 		expect(reload.preferences).toEqual(preferences);
 		await owner.updatePreferences({
@@ -202,11 +202,11 @@ describe("preferences", () => {
 			c.updatePreferences({ preferences: CUSTOM, expectedRevision: 0 }),
 		).resolves.toMatchObject({ source: "stored", revision: 1 });
 
-		const rows = storedRows(sqlite);
+		const rows = await storedRows(engine);
 		expect(rows).toHaveLength(1);
 		// The ROW, not the wire: the response schema would strip a stray key,
 		// so only the persisted JSON proves what was written.
-		expect(JSON.parse(rows[0]?.value ?? "null")).toEqual(CUSTOM);
+		expect(rows[0]?.value).toEqual(CUSTOM);
 		expect(rows[0]?.key).toBe(ORG_1);
 
 		await expect(c.getPreferences({})).resolves.toMatchObject({
@@ -249,9 +249,9 @@ describe("preferences", () => {
 			preferences: { ...CUSTOM, theme: "light" },
 			expectedRevision: 0,
 		});
-		const rows = storedRows(sqlite, "pine");
+		const rows = await storedRows(engine, "pine");
 		expect(rows.map((row) => row.key)).toEqual([ORG_1, ORG_2]);
-		expect(JSON.parse(rows[0]?.value ?? "null")).toEqual(preferences);
+		expect(rows[0]?.value).toEqual(preferences);
 	});
 
 	it("fails a stale write with CONFLICT and leaves the stored row intact", async () => {
@@ -272,26 +272,19 @@ describe("preferences", () => {
 			data: { expectedRevision: 1, currentRevision: 2 },
 		});
 
-		const rows = storedRows(sqlite);
+		const rows = await storedRows(engine);
 		expect(rows[0]?.revision).toBe(2);
-		expect(JSON.parse(rows[0]?.value ?? "null")).toMatchObject({
+		expect(rows[0]?.value).toMatchObject({
 			theme: "light",
 		});
 	});
 
 	it("falls back to defaults, without deleting it, when the stored row is unreadable", async () => {
-		sqlite
-			.prepare(
-				`INSERT INTO user_configs (id, user_id, namespace, key, value, revision)
-				 VALUES (?,?,?,?,?,3)`,
-			)
-			.run(
-				"legacy",
-				"tedix-user-1",
-				"os.preferences",
-				ORG_1,
-				'{"theme":"neon"}',
-			);
+		await engine.query(
+			`INSERT INTO user_configs (id, user_id, namespace, key, value, revision)
+			 VALUES ($1,$2,$3,$4,$5,3)`,
+			["legacy", "tedix-user-1", "os.preferences", ORG_1, '{"theme":"neon"}'],
+		);
 
 		// `default` is the honest source — nothing usable is stored — but the
 		// revision is still the row's, so the next save is a real CAS against it.
@@ -300,12 +293,12 @@ describe("preferences", () => {
 			source: "default",
 			revision: 3,
 		});
-		expect(storedRows(sqlite)).toHaveLength(1);
+		expect(await storedRows(engine)).toHaveLength(1);
 	});
 
 	it("refuses a machine principal that resolves no Tedix user identity", async () => {
 		const machine = client(
-			apiKeyContext({ env, organizationId: ORG_1, scopes: ["apps:read"] }),
+			apiKeyContext({ env, db, organizationId: ORG_1, scopes: ["apps:read"] }),
 		);
 		await expect(machine.getPreferences({})).rejects.toMatchObject({
 			code: "FORBIDDEN",
@@ -313,7 +306,7 @@ describe("preferences", () => {
 		await expect(
 			machine.updatePreferences({ preferences: CUSTOM, expectedRevision: 0 }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(storedRows(sqlite)).toHaveLength(0);
+		expect(await storedRows(engine)).toHaveLength(0);
 	});
 
 	it("rejects invalid preferences at the contract boundary without writing", async () => {
@@ -330,15 +323,15 @@ describe("preferences", () => {
 				}),
 			).rejects.toBeTruthy();
 		}
-		expect(storedRows(sqlite)).toHaveLength(0);
+		expect(await storedRows(engine)).toHaveLength(0);
 	});
 });
 
 describe("operational context", () => {
-	let env: CloudflareEnv;
-	let sqlite: DatabaseSync;
-	beforeEach(() => {
-		({ env, sqlite } = createEnv());
+	let db: BaseContext["db"];
+	let engine: PostgresTestEngine;
+	beforeEach(async () => {
+		({ db, engine } = await createStore());
 	});
 
 	async function authorityOf(context: BaseContext) {
@@ -352,7 +345,7 @@ describe("operational context", () => {
 
 	it("projects the credential's organization, not a hostname's", async () => {
 		const result = await client(
-			userContext({ env, organizationId: ORG_2 }),
+			userContext({ env, db, organizationId: ORG_2 }),
 		).getContext({});
 		expect(result.organization).toMatchObject({
 			id: ORG_2,
@@ -363,6 +356,7 @@ describe("operational context", () => {
 
 	it("projects private panel access independently of billing administrator permissions", async () => {
 		const member = userContext({
+			db,
 			env: {
 				...env,
 				TEDIX_BILLING_SETTLEMENT_MODE: "managed",
@@ -400,6 +394,7 @@ describe("operational context", () => {
 		const authority = await authorityOf(
 			userContext({
 				env,
+				db,
 				organizationId: ORG_1,
 				permissions: ["apps:read"],
 				userRole: "member",
@@ -424,6 +419,7 @@ describe("operational context", () => {
 		const authority = await authorityOf(
 			userContext({
 				env,
+				db,
 				organizationId: ORG_1,
 				permissions: ["settings:manage", "platform:admin"],
 				userRole: "viewer",
@@ -446,6 +442,7 @@ describe("operational context", () => {
 			const authority = await authorityOf(
 				userContext({
 					env,
+					db,
 					organizationId: ORG_1,
 					permissions: ["settings:manage", "team:manage", "os:approve"],
 					roles,
@@ -467,6 +464,7 @@ describe("operational context", () => {
 		const result = await client(
 			apiKeyContext({
 				env,
+				db,
 				organizationId: ORG_1,
 				scopes: ["apps:read", "tools:read"],
 			}),
@@ -484,9 +482,10 @@ describe("operational context", () => {
 	});
 
 	it("distinguishes an unauthored charter from one the caller may not read", async () => {
-		seedActiveCharter(sqlite, ORG_1);
+		await seedActiveCharter(engine, ORG_1);
 		const purposeOf = async (context: Parameters<typeof userContext>[0]) =>
-			(await client(userContext({ env, ...context })).getContext({})).purpose;
+			(await client(userContext({ env, db, ...context })).getContext({}))
+				.purpose;
 
 		expect(
 			await purposeOf({

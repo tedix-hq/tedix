@@ -1,7 +1,8 @@
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import {
+	migratedCoreFixture,
+	seedUnchecked,
+} from "../../../test/core-postgres";
 import { describe, expect, it, vi, beforeEach } from "vite-plus/test";
 import { type OutboundState } from "@tedix/api-contract/schemas/outbound";
 import type { AutomationEvent } from "@tedix/api-contract/schemas/automation-events";
@@ -60,11 +61,12 @@ const state: OutboundState = {
 	},
 };
 
-function fixture(overrides: Partial<OutboundState> = {}) {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite
-		.prepare("INSERT INTO organizations(id,name,slug,metadata) VALUES(?,?,?,?)")
-		.run(
+async function fixture(overrides: Partial<OutboundState> = {}) {
+	const core = await migratedCoreFixture();
+	const { engine } = core;
+	await engine.query(
+		"INSERT INTO organizations(id,name,slug,metadata) VALUES($1,$2,$3,$4)",
+		[
 			ORG,
 			"Harbor",
 			"harbor",
@@ -74,44 +76,51 @@ function fixture(overrides: Partial<OutboundState> = {}) {
 					gmailProviderId: "fictional-gmail",
 				},
 			}),
-		);
-	for (const user of ["rosa", "lina"])
-		sqlite
-			.prepare(
-				"INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,status,role) VALUES(?,?,?,?,?,'active','owner')",
-			)
-			.run(`member-${user}`, ORG, user, `${user}-sub`, `${user}@example.test`);
-	const insertTedi = sqlite.prepare(
-		"INSERT INTO tedis(id,organization_id,name,slug,status) VALUES(?,?,?,?,'active')",
+		],
 	);
-	insertTedi.run(REVIEWER, ORG, "Partner reviewer", "partner-reviewer");
-	insertTedi.run(OTHER_REVIEWER, ORG, "Other reviewer", "other-reviewer");
-	sqlite
-		.prepare(
-			"INSERT INTO work_items(id,org_id,title,work_kind,created_at,metadata,admission_spec_revision) VALUES(?,?,?,'outbound',?,?,'test')",
-		)
-		.run(
+	for (const user of ["rosa", "lina"])
+		await engine.query(
+			"INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,status,role) VALUES($1,$2,$3,$4,$5,'active','owner')",
+			[`member-${user}`, ORG, user, `${user}-sub`, `${user}@example.test`],
+		);
+	const insertTedi =
+		"INSERT INTO tedis(id,organization_id,name,slug,status) VALUES($1,$2,$3,$4,'active')";
+	await engine.query(insertTedi, [
+		REVIEWER,
+		ORG,
+		"Partner reviewer",
+		"partner-reviewer",
+	]);
+	await engine.query(insertTedi, [
+		OTHER_REVIEWER,
+		ORG,
+		"Other reviewer",
+		"other-reviewer",
+	]);
+	await engine.query(
+		"INSERT INTO work_items(id,org_id,title,work_kind,created_at,metadata,admission_spec_revision) VALUES($1,$2,$3,'outbound',$4,$5,'test')",
+		[
 			WORK,
 			ORG,
 			"Reply to Lina",
 			"2026-10-17T10:00:00Z",
 			JSON.stringify({ outbound: { ...state, ...overrides } }),
-		);
-	sqlite
-		.prepare(
-			"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,expires_at) VALUES(?,?,?,'question','Review reply','Draft','user','rosa','user','rosa',?,?)",
-		)
-		.run(
+		],
+	);
+	await engine.query(
+		"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,expires_at) VALUES($1,$2,$3,'question','Review reply','Draft','user','rosa','user','rosa',$4,$5)",
+		[
 			QUESTION,
 			ORG,
 			WORK,
 			"2026-10-17T10:00:00Z",
 			overrides.stageExpiresAt ?? null,
-		);
+		],
+	);
 	const queue = vi.fn(
 		async (_event: Extract<AutomationEvent, { kind: "tedi_turn" }>) => {},
 	);
-	const db = createDbClient(createD1Facade(sqlite));
+	const db = core.db;
 	const client = (who = "rosa", organizationId = ORG, tedi = false) =>
 		createRouterClient(outboundRouter, {
 			context: {
@@ -140,7 +149,7 @@ function fixture(overrides: Partial<OutboundState> = {}) {
 				},
 			} as unknown as BaseContext,
 		});
-	return { sqlite, client, queue };
+	return { engine, client, queue };
 }
 
 beforeEach(() => {
@@ -150,12 +159,11 @@ beforeEach(() => {
 
 describe("outbound authorization and delivery", () => {
 	it("stages email on an owner card without creating a Work blocker or contacting Gmail", async () => {
-		const { client, sqlite, queue } = fixture();
-		sqlite
-			.prepare(
-				"UPDATE work_items SET metadata='{}', disposition='accepted', dispatch_state='ready' WHERE id=?",
-			)
-			.run(WORK);
+		const { client, engine, queue } = await fixture();
+		await engine.query(
+			"UPDATE work_items SET metadata='{}', disposition='accepted', dispatch_state='ready' WHERE id=$1",
+			[WORK],
+		);
 		await client().configure({
 			routes: [{ channel: "email", reviewerTediId: REVIEWER }],
 			gmailProviderId: "fictional-gmail",
@@ -173,23 +181,25 @@ describe("outbound authorization and delivery", () => {
 		expect(result.outbound.status).toBe("reviewing");
 		expect(queue).toHaveBeenCalledOnce();
 		expect(gmail.credential).not.toHaveBeenCalled();
+		const [card] = (
+			await engine.query<{
+				target_id: string;
+				status: string;
+				expires_at: Date | string;
+			}>(
+				"SELECT target_id, status, expires_at FROM work_interactions WHERE id=$1",
+				[result.outbound.interactionId],
+			)
+		).rows;
+		expect(card).toMatchObject({ target_id: "rosa", status: "open" });
+		expect(new Date(card!.expires_at).toISOString()).toBe(expiry);
 		expect(
-			sqlite
-				.prepare(
-					"SELECT target_id, status, expires_at FROM work_interactions WHERE id=?",
+			(
+				await engine.query(
+					"SELECT disposition, dispatch_state, metadata->'runBlock' AS run_block FROM work_items WHERE id=$1",
+					[WORK],
 				)
-				.get(result.outbound.interactionId),
-		).toMatchObject({
-			target_id: "rosa",
-			status: "open",
-			expires_at: expiry,
-		});
-		expect(
-			sqlite
-				.prepare(
-					"SELECT disposition, dispatch_state, json_extract(metadata, '$.runBlock') AS run_block FROM work_items WHERE id=?",
-				)
-				.get(WORK),
+			).rows[0],
 		).toMatchObject({
 			disposition: "accepted",
 			dispatch_state: "ready",
@@ -215,11 +225,13 @@ describe("outbound authorization and delivery", () => {
 	});
 
 	it("blocks expired staging and uses current Gmail consent at approval", async () => {
-		const expired = fixture({ stageExpiresAt: "2000-01-01T00:00:00.000Z" });
+		const expired = await fixture({
+			stageExpiresAt: "2000-01-01T00:00:00.000Z",
+		});
 		await expect(expired.client().act(approveSend)).rejects.toThrow(/expired/);
 		expect(gmail.credential).not.toHaveBeenCalled();
 
-		const staged = fixture({
+		const staged = await fixture({
 			stageExpiresAt: new Date(Date.now() + 60_000).toISOString(),
 		});
 		gmail.credential.mockRejectedValueOnce(
@@ -234,7 +246,7 @@ describe("outbound authorization and delivery", () => {
 
 	it("retains a provider receipt if the approval card expires during delivery", async () => {
 		const expiry = Date.now() + 60_000;
-		const { client } = fixture({
+		const { client } = await fixture({
 			stageExpiresAt: new Date(expiry).toISOString(),
 		});
 		gmail.send.mockImplementationOnce(async () => {
@@ -254,14 +266,12 @@ describe("outbound authorization and delivery", () => {
 		expect(gmail.send).toHaveBeenCalledOnce();
 	});
 	it("audits reviewer policy changes with the actor and old and new routes", async () => {
-		const { client, sqlite } = fixture();
+		const { client, engine } = await fixture();
 		const routes = [{ channel: "email", reviewerTediId: OTHER_REVIEWER }];
 		await client().configure({ routes, reviewTimeoutMinutes: 30 });
-		const rows = sqlite
-			.prepare(
-				"SELECT actor_id,actor_type,action,resource_type,resource_id,metadata FROM audit_events",
-			)
-			.all() as Array<Record<string, string>>;
+		const { rows } = await engine.query<Record<string, unknown>>(
+			"SELECT actor_id,actor_type,action,resource_type,resource_id,metadata FROM audit_events",
+		);
 		expect(rows).toHaveLength(1);
 		expect(rows[0]).toMatchObject({
 			actor_id: "rosa",
@@ -270,7 +280,7 @@ describe("outbound authorization and delivery", () => {
 			resource_type: "organization",
 			resource_id: ORG,
 		});
-		expect(JSON.parse(rows[0]!.metadata!)).toMatchObject({
+		expect(rows[0]!.metadata).toMatchObject({
 			before: {
 				routes: [{ channel: "email", reviewerTediId: REVIEWER }],
 				reviewTimeoutMinutes: null,
@@ -279,7 +289,7 @@ describe("outbound authorization and delivery", () => {
 		});
 	});
 	it("keeps timed-out drafts unapproved and accepts a verdict only from the configured reviewer", async () => {
-		const { client } = fixture({
+		const { client } = await fixture({
 			review: null,
 			reviewTimedOutAt: "2026-10-18T10:00:00.000Z",
 		});
@@ -305,7 +315,7 @@ describe("outbound authorization and delivery", () => {
 		expect(reviewed.outbound.reviewTimedOutAt).toBeUndefined();
 	});
 	it("starts a fresh review clock when retrying a timed-out review", async () => {
-		const { client } = fixture({
+		const { client } = await fixture({
 			review: null,
 			reviewTimedOutAt: "2026-10-18T10:00:00.000Z",
 			reviewRequestedAt: "2026-10-17T10:00:00.000Z",
@@ -318,38 +328,38 @@ describe("outbound authorization and delivery", () => {
 		);
 	});
 	it("carries bounded, attributed new source observations into a fresh review", async () => {
-		const { sqlite, client, queue } = fixture();
-		const insert = sqlite.prepare(
-			"INSERT INTO work_item_comments(id,org_id,work_item_id,author_type,author_id,body,created_at) VALUES(?,?,?,'external_agent','fictional-source-lane',?,?)",
-		);
+		const { engine, client, queue } = await fixture();
+		const insert = (
+			id: string,
+			orgId: string,
+			workItemId: string,
+			body: string,
+			createdAt: string,
+		) =>
+			engine.query(
+				"INSERT INTO work_item_comments(id,org_id,work_item_id,author_type,author_id,body,created_at) VALUES($1,$2,$3,'external_agent','fictional-source-lane',$4,$5)",
+				[id, orgId, workItemId, body, createdAt],
+			);
 		for (let n = 0; n < 6; n++)
-			insert.run(
+			await insert(
 				`observation-${n}`,
 				ORG,
 				WORK,
 				`Old observation ${n}`,
 				`2026-10-17T10:00:0${n}.000Z`,
 			);
-		insert.run(
+		await insert(
 			"new-source",
 			ORG,
 			WORK,
 			"Original invitation verified. " + "q".repeat(4500),
 			"2026-10-17T10:00:06.000Z",
 		);
-		insert.run(
-			"foreign",
-			"other-org",
-			WORK,
-			"Foreign source secret",
-			"2026-10-17T11:00:00.000Z",
-		);
-		insert.run(
-			"other-work",
-			ORG,
-			"other-work",
-			"Other Work source secret",
-			"2026-10-17T11:00:00.000Z",
+		await seedUnchecked(
+			engine,
+			`INSERT INTO work_item_comments(id,org_id,work_item_id,author_type,author_id,body,created_at) VALUES
+				('foreign','other-org','${WORK}','external_agent','fictional-source-lane','Foreign source secret','2026-10-17T11:00:00.000Z'),
+				('other-work','${ORG}','other-work','external_agent','fictional-source-lane','Other Work source secret','2026-10-17T11:00:00.000Z')`,
 		);
 		const refreshed = await client().requestReview(pending);
 		const content = queue.mock.calls[0]?.[0].content;
@@ -366,7 +376,10 @@ describe("outbound authorization and delivery", () => {
 		expect(gmail.send).not.toHaveBeenCalled();
 	});
 	it("lets only an authorized caller retry a failed review dispatch with a fresh execution and conversation", async () => {
-		const { client, queue } = fixture({ status: "reviewing", review: null });
+		const { client, queue } = await fixture({
+			status: "reviewing",
+			review: null,
+		});
 		await expect(client("lina").requestReview(pending)).rejects.toThrow(
 			/author, owner or reviewer/,
 		);
@@ -390,13 +403,13 @@ describe("outbound authorization and delivery", () => {
 		expect(retry.conversationId).not.toBe(failed.conversationId);
 	});
 	it("hides a draft from another organization", async () => {
-		const { client } = fixture();
+		const { client } = await fixture();
 		await expect(
 			client("rosa", OTHER_ORG).get({ workItemId: WORK }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
 	});
 	it("accepts only the addressed human and never sends on manual approval", async () => {
-		const { client, sqlite } = fixture();
+		const { client, engine } = await fixture();
 		const approveManual = { ...pending, action: "approve_manual" } as const;
 		await expect(client("lina").act(approveManual)).rejects.toThrow(
 			/another person/,
@@ -408,17 +421,20 @@ describe("outbound authorization and delivery", () => {
 		expect(result.outbound.status).toBe("approved_manual");
 		expect(gmail.send).not.toHaveBeenCalled();
 		expect(
-			sqlite
-				.prepare("SELECT event_kind AS kind FROM learning_interaction_events")
-				.get()?.kind,
+			(
+				await engine.query<{ kind: string }>(
+					"SELECT event_kind AS kind FROM learning_interaction_events",
+				)
+			).rows[0]?.kind,
 		).toBe("accepted");
 		expect((await client().profile({})).approvals).toHaveLength(1);
 	});
 	it("lets the owner reject after the reviewer retired but not request feedback", async () => {
-		const { client, sqlite, queue } = fixture();
-		sqlite
-			.prepare("UPDATE tedis SET retired_at=? WHERE id=?")
-			.run("2026-10-18T10:00:00Z", REVIEWER);
+		const { client, engine, queue } = await fixture();
+		await engine.query("UPDATE tedis SET retired_at=$1 WHERE id=$2", [
+			"2026-10-18T10:00:00Z",
+			REVIEWER,
+		]);
 		await expect(
 			client().act({ ...pending, action: "feedback", feedback: "Shorter" }),
 		).rejects.toMatchObject({ code: "CONFLICT" });
@@ -427,7 +443,7 @@ describe("outbound authorization and delivery", () => {
 		expect(queue).not.toHaveBeenCalled();
 	});
 	it("records the Gmail receipt and rejects a repeat approval", async () => {
-		const { client } = fixture();
+		const { client } = await fixture();
 		const result = await client().act(approveSend);
 		expect(result.outbound).toMatchObject({
 			status: "sent",
@@ -437,7 +453,7 @@ describe("outbound authorization and delivery", () => {
 		expect(gmail.send).toHaveBeenCalledTimes(1);
 	});
 	it("keeps uncertain sends locked for reconciliation", async () => {
-		const { client } = fixture();
+		const { client } = await fixture();
 		gmail.send.mockRejectedValueOnce(
 			new Error("timeout after provider accepted"),
 		);
@@ -451,7 +467,7 @@ describe("outbound authorization and delivery", () => {
 	it("reopens the approval when Gmail fails before sending", async () => {
 		const { OutboundGmailNotSentError } =
 			await import("../../services/outbound-gmail");
-		const { client } = fixture();
+		const { client } = await fixture();
 		gmail.send.mockRejectedValueOnce(
 			new OutboundGmailNotSentError("Reconnect this Gmail account"),
 		);
@@ -467,7 +483,7 @@ describe("outbound authorization and delivery", () => {
 		expect(retried.outbound.status).toBe("sent");
 	});
 	it("invalidates review on edit and restores saved text only as a fresh revision", async () => {
-		const { sqlite, client, queue } = fixture();
+		const { engine, client, queue } = await fixture();
 		const edited = await client().act({
 			...pending,
 			action: "edit",
@@ -498,28 +514,25 @@ describe("outbound authorization and delivery", () => {
 			draft: { body: state.draft.body },
 		});
 		expect(
-			sqlite
-				.prepare(
+			(
+				await engine.query<{ cause: string }>(
 					"SELECT cause FROM work_interaction_card_revisions ORDER BY revision DESC LIMIT 1",
 				)
-				.get()?.cause,
+			).rows[0]?.cause,
 		).toBe("restore");
 	});
 });
 
 it("shows only the current person's Deck learning without requiring Outbound approvals", async () => {
-	const { sqlite, client } = fixture();
-	sqlite
-		.prepare(
-			"UPDATE organizations SET metadata=json_set(metadata, '$.decisionLearning', json(?)) WHERE id=?",
-		)
-		.run(JSON.stringify({ enabled: true }), ORG);
+	const { engine, client } = await fixture();
+	await engine.query(
+		"UPDATE organizations SET metadata=jsonb_set(metadata, '{decisionLearning}', $1::jsonb) WHERE id=$2",
+		[JSON.stringify({ enabled: true }), ORG],
+	);
 	for (const person of ["rosa", "lina"])
-		sqlite
-			.prepare(
-				"INSERT INTO learning_interaction_events(id,organization_id,actor_type,actor_id,client_event_id,event_kind,scope_kind,scope_id,surface,occurred_at,metadata,created_at) VALUES(?,?,'user',?,?,'accepted','personal',?,'decision_deck',?,?,CURRENT_TIMESTAMP)",
-			)
-			.run(
+		await engine.query(
+			"INSERT INTO learning_interaction_events(id,organization_id,actor_type,actor_id,client_event_id,event_kind,scope_kind,scope_id,surface,occurred_at,metadata,created_at) VALUES($1,$2,'user',$3,$4,'accepted','personal',$5,'decision_deck',$6,$7,$6)",
+			[
 				`deck-${person}`,
 				ORG,
 				`${person}-sub`,
@@ -530,7 +543,8 @@ it("shows only the current person's Deck learning without requiring Outbound app
 					decisionChoice: "approve",
 					decisionClass: "outbound",
 				}),
-			);
+			],
+		);
 	const profile = await client().profile({});
 	expect(profile.approvals).toEqual([]);
 	expect(profile.decisionCount).toBe(1);
@@ -538,7 +552,7 @@ it("shows only the current person's Deck learning without requiring Outbound app
 });
 
 it("imports sent mail into only the requesting person's private profile", async () => {
-	const { client } = fixture();
+	const { client } = await fixture();
 	const request = vi
 		.spyOn(globalThis, "fetch")
 		.mockImplementation(async () => Response.json({ messages: [] }));
@@ -575,7 +589,7 @@ it("imports sent mail into only the requesting person's private profile", async 
 });
 
 it("returns a retryable error when Gmail never answers the sent-style import", async () => {
-	const { client } = fixture();
+	const { client } = await fixture();
 	const timeout = vi
 		.spyOn(AbortSignal, "timeout")
 		.mockImplementation(() =>
@@ -606,19 +620,18 @@ it.each([
 ])(
 	"reports verified identity and read access without trusting saved labels (%i, %i)",
 	async (profileStatus, readStatus, readAccess, label) => {
-		const { sqlite, client } = fixture();
+		const { engine, client } = await fixture();
 		for (const user of ["rosa", "lina"])
-			sqlite
-				.prepare(
-					"INSERT INTO connection_instances(id,owner_user_id,provider_id,label,token_ids,created_at,updated_at) VALUES(?,?,'fictional-gmail',?,'[]',?,?)",
-				)
-				.run(
+			await engine.query(
+				"INSERT INTO connection_instances(id,owner_user_id,provider_id,label,token_ids,created_at,updated_at) VALUES($1,$2,'fictional-gmail',$3,'[]',$4,$5)",
+				[
 					user === "rosa" ? ACCOUNT : "other-account",
 					`${user}-sub`,
 					"stale@example.test",
 					new Date().toISOString(),
 					new Date().toISOString(),
-				);
+				],
+			);
 		const request = vi
 			.spyOn(globalThis, "fetch")
 			.mockResolvedValueOnce(
@@ -651,42 +664,48 @@ it.each([
 );
 
 it("counts all of this owner's approvals while limiting displayed history to ten", async () => {
-	const { sqlite, client } = fixture();
-	sqlite
-		.prepare(
-			"INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,status,role) VALUES('member-foreign','foreign-org','rosa','rosa-sub','rosa@example.test','active','owner')",
-		)
-		.run();
-	const request = sqlite.prepare(
-		"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at) VALUES(?,?,?,'question','Review reply','Draft','user',?,'user',?,?)",
+	const { engine, client } = await fixture();
+	await engine.query(
+		"INSERT INTO organizations(id,name,slug) VALUES('foreign-org','Foreign','foreign-org')",
 	);
-	const insert = sqlite.prepare(
-		"INSERT INTO work_interaction_responses(id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,metadata,responded_at) VALUES(?,?,?,2,?,'user',?,'Approved','answer',?,?)",
+	await engine.query(
+		"INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,status,role) VALUES('member-foreign','foreign-org','rosa','rosa-sub','rosa@example.test','active','owner')",
 	);
-	for (let index = 0; index < 15; index++) {
-		const org = index === 14 ? "foreign-org" : ORG;
+	for (let index = 0; index < 14; index++) {
 		const responder = index === 13 ? "lina" : "rosa";
-		request.run(
-			`approval-request-${index}`,
-			org,
-			WORK,
-			responder,
-			responder,
-			"2026-10-17T10:00:00Z",
+		await engine.query(
+			"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at) VALUES($1,$2,$3,'question','Review reply','Draft','user',$4,'user',$5,$6)",
+			[
+				`approval-request-${index}`,
+				ORG,
+				WORK,
+				responder,
+				responder,
+				"2026-10-17T10:00:00Z",
+			],
 		);
-		insert.run(
-			`approval-${index}`,
-			org,
-			`approval-request-${index}`,
-			`fence-${index}`,
-			responder,
-			JSON.stringify({
-				schema: "tedix.outbound.v1",
-				action: index === 12 ? "feedback" : "approve_manual",
-			}),
-			new Date().toISOString(),
+		await engine.query(
+			"INSERT INTO work_interaction_responses(id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,metadata,responded_at) VALUES($1,$2,$3,2,$4,'user',$5,'Approved','answer',$6,$7)",
+			[
+				`approval-${index}`,
+				ORG,
+				`approval-request-${index}`,
+				`fence-${index}`,
+				responder,
+				JSON.stringify({
+					schema: "tedix.outbound.v1",
+					action: index === 12 ? "feedback" : "approve_manual",
+				}),
+				new Date().toISOString(),
+			],
 		);
 	}
+	// Rosa's approval in another organization, on a Work item that is not its own.
+	await seedUnchecked(
+		engine,
+		`INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at) VALUES('approval-request-14','foreign-org','${WORK}','question','Review reply','Draft','user','rosa','user','rosa','2026-10-17T10:00:00Z');
+		INSERT INTO work_interaction_responses(id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,metadata,responded_at) VALUES('approval-14','foreign-org','approval-request-14',2,'fence-14','user','rosa','Approved','answer','{"schema":"tedix.outbound.v1","action":"approve_manual"}','${new Date().toISOString()}')`,
+	);
 	const profile = await client().profile({});
 	expect(profile.approvals).toHaveLength(10);
 	expect(profile.approvalCount).toBe(12);

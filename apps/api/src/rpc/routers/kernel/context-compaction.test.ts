@@ -1,7 +1,8 @@
-import { kernelRuntimeEvents } from "@tedix/db/schema";
+import { kernelRuntimeEvents } from "@tedix/db/schema-pg/core";
 import type { TediSessionMessage } from "@tedix/tedi-session/session-harness";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { createApiSqliteFixture } from "../__tests__/api-sqlite";
+import { seedCoreOrganizations } from "../../../../test/core-postgres";
+import { createApiPostgresFixture } from "../__tests__/api-postgres";
 import { assembleHomeContext } from "./context-assembly";
 import {
 	compactKernelHistory,
@@ -115,11 +116,12 @@ describe("compactKernelHistory", () => {
 
 it("fits an extractive checkpoint and the newest turn within the assembled prompt budget", async () => {
 	using warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-	const fixture = createApiSqliteFixture();
+	const fixture = await createApiPostgresFixture();
 	const organizationId = "org-compaction";
 	const conversationId = "home:long";
 	const history = transcript(8, 380);
-	fixture.seed(
+	await seedCoreOrganizations(fixture.db, organizationId);
+	await fixture.seed(
 		kernelRuntimeEvents,
 		history.map((message, index) => ({
 			id: `event-${index}`,

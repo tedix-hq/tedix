@@ -1,14 +1,18 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { propagateSweptChildFailureToHomeRun } from "./run-store";
-import { evaluateKernelRunMetadataPatch } from "../__tests__/api-sqlite";
+import { postgresMockStore } from "../__tests__/api-postgres";
+
+const store = postgresMockStore();
 
 /**
  * Chainable Drizzle-shaped mock: `select().from().where().limit()` resolves the
  * seeded run row; `update().set()` captures the patch; `insert().values()`
- * captures event rows. Every other chain link returns the same builder.
+ * captures event rows. Every other chain link returns the same builder. The
+ * client is registered as the Postgres core store, so metadata patches are
+ * evaluated in Postgres; await `patches()` before asserting on them.
  */
 function makeDb(row: Record<string, unknown> | undefined) {
-	const patches: Array<Record<string, unknown>> = [];
+	const pending: Array<Promise<Record<string, unknown>>> = [];
 	const events: Array<Record<string, unknown>> = [];
 	const builder = (terminal: () => unknown): unknown => {
 		const chain: Record<string, unknown> = {};
@@ -22,8 +26,8 @@ function makeDb(row: Record<string, unknown> | undefined) {
 				if (prop === "returning") return () => Promise.resolve(terminal());
 				return (...args: unknown[]) => {
 					if (prop === "set" && args[0] && typeof args[0] === "object") {
-						patches.push(
-							evaluateKernelRunMetadataPatch(
+						pending.push(
+							store.evaluateKernelRunMetadataPatch(
 								args[0] as Record<string, unknown>,
 								row,
 							),
@@ -44,7 +48,11 @@ function makeDb(row: Record<string, unknown> | undefined) {
 		update: () => builder(() => undefined),
 		insert: () => builder(() => (events.length ? [events.at(-1)] : [])),
 	};
-	return { db, patches, events };
+	return {
+		db: store.register(db),
+		patches: () => Promise.all(pending),
+		events,
+	};
 }
 
 const CHILD = {
@@ -80,7 +88,7 @@ describe("propagateSweptChildFailureToHomeRun", () => {
 			CHILD,
 		);
 		expect(propagated).toBe(true);
-		expect(patches[0]).toMatchObject({
+		expect((await patches())[0]).toMatchObject({
 			status: "failed",
 			completedAt: CHILD.failedAt,
 			metadata: expect.objectContaining({
@@ -110,7 +118,7 @@ describe("propagateSweptChildFailureToHomeRun", () => {
 				CHILD,
 			),
 		).toBe(false);
-		expect(done.patches).toHaveLength(0);
+		expect(await done.patches()).toHaveLength(0);
 		const missing = makeDb(undefined);
 		expect(
 			await propagateSweptChildFailureToHomeRun(

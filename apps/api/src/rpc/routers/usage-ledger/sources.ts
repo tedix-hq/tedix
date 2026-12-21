@@ -179,9 +179,10 @@ export async function planUsageSources(
 		}
 	}
 
-	// "~" sorts after every timestamp character, so `${day}~` closes a day.
+	// The last instant of a day as a stored ISO timestamp; "~" sorts before
+	// digits under non-C collations, so it cannot close a day in Postgres.
 	const rawRanges: Array<{ from: string; to: string }> = [];
-	const firstDayEnd = `${previousUtcDay(firstClosedDay)}~`;
+	const firstDayEnd = `${previousUtcDay(firstClosedDay)}T23:59:59.999Z`;
 	if (window.from <= firstDayEnd)
 		rawRanges.push({ from: window.from, to: firstDayEnd });
 	const afterClosed = nextUtcDay(lastClosedDay);

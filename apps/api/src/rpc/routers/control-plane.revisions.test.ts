@@ -1,18 +1,7 @@
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
-import { auditEvents } from "@tedix/db/schema/audit-events";
-import { tediControlPlaneBindingHistory } from "@tedix/db/schema/control-plane-history";
-import {
-	policyPacks,
-	runtimeProfiles,
-	workspaceTemplateSets,
-} from "@tedix/db/schema/control-plane";
-import { organizations } from "@tedix/db/schema/organizations";
-import { tedis } from "@tedix/db/schema/tedis";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import type { PostgresTestEngine } from "@tedix/db/test/test-postgres";
 import { describe, expect, it, vi, beforeEach } from "vite-plus/test";
+import { migratedCoreFixture } from "../../../test/core-postgres";
 import type { BaseContext } from "../orpc";
 import { controlPlaneContractRouter } from "./control-plane";
 import {
@@ -29,30 +18,15 @@ vi.mock("@tedix/provisioning", async (original) => ({
 	...runtime,
 }));
 
-function setup() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = ON;");
-	sqlite.exec(
-		schemaDdl(
-			organizations,
-			runtimeProfiles,
-			policyPacks,
-			workspaceTemplateSets,
-			tedis,
-			tediControlPlaneBindingHistory,
-			auditEvents,
-		),
-	);
-	sqlite.exec(`
+async function setup() {
+	const { db, engine } = await migratedCoreFixture();
+	await engine.exec(`
 		INSERT INTO organizations (id, name, slug) VALUES ('org-1', 'Org', 'org');
 	`);
-	const env = {
-		ENVIRONMENT: "test",
-		DB: createD1Facade(sqlite),
-	} as unknown as CloudflareEnv;
+	const env = { ENVIRONMENT: "test" } as unknown as CloudflareEnv;
 	const context = {
 		authType: "user",
-		db: createDbClient(env.DB),
+		db,
 		env,
 		headers: new Headers(),
 		organizationId: "org-1",
@@ -71,21 +45,20 @@ function setup() {
 	} as BaseContext;
 	return {
 		client: createRouterClient(controlPlaneContractRouter, { context }),
-		sqlite,
+		engine,
 		context,
 	};
 }
 
-function readAudit(sqlite: DatabaseSync) {
-	return sqlite
-		.prepare(
-			"SELECT organization_id, actor_id, actor_type, action, resource_type, resource_id, metadata FROM audit_events ORDER BY rowid",
-		)
-		.all()
-		.map(({ metadata, ...row }) => ({
-			...row,
-			metadata: JSON.parse(String(metadata)),
-		}));
+const rows = async (engine: PostgresTestEngine, sql: string) =>
+	(await engine.query(sql)).rows;
+
+/** Insertion order: the table is append-only here, so ctid breaks timestamp ties. */
+function readAudit(engine: PostgresTestEngine) {
+	return rows(
+		engine,
+		"SELECT organization_id, actor_id, actor_type, action, resource_type, resource_id, metadata FROM audit_events ORDER BY timestamp, ctid",
+	);
 }
 
 function auditRow(
@@ -109,7 +82,7 @@ function auditRow(
 
 describe("control-plane immutable revision API", () => {
 	it("audits each policy pack lifecycle mutation once", async () => {
-		const { client, sqlite } = setup();
+		const { client, engine } = await setup();
 		const initial = await client.createPolicyPack({
 			name: "Cron policy",
 			slug: "sample-cron",
@@ -125,7 +98,7 @@ describe("control-plane immutable revision API", () => {
 		const head = (await client.listPolicyPackRevisions({ id: next.id }))
 			.data[0];
 		expect(head).toMatchObject({ status: "archived", version: 3 });
-		expect(readAudit(sqlite)).toEqual([
+		expect(await readAudit(engine)).toEqual([
 			auditRow("policy_pack.created", {
 				id: initial.id,
 				version: 1,
@@ -145,7 +118,7 @@ describe("control-plane immutable revision API", () => {
 	});
 
 	it("publishes, diffs, rolls back, and exposes exact binding history headlessly", async () => {
-		const { client, sqlite } = setup();
+		const { client, engine } = await setup();
 		const initial = await client.createRuntimeProfile({
 			name: "Default",
 			slug: "default",
@@ -181,7 +154,7 @@ describe("control-plane immutable revision API", () => {
 			changes: [{ path: "$.model", kind: "changed", before: "a", after: "b" }],
 		});
 
-		sqlite.exec(`
+		await engine.exec(`
 			INSERT INTO tedis
 				(id, organization_id, name, slug, runtime_profile_id)
 			VALUES ('tedi-1', 'org-1', 'Tedi', 'tedi', '${second.id}');
@@ -220,7 +193,7 @@ describe("control-plane immutable revision API", () => {
 			await client.listRuntimeProfileRevisions({ id: spare.id })
 		).data[0]!;
 		expect(archived).toMatchObject({ status: "archived", version: 2 });
-		expect(readAudit(sqlite)).toEqual([
+		expect(await readAudit(engine)).toEqual([
 			auditRow("runtime_profile.created", initial),
 			auditRow("runtime_profile.revised", second),
 			auditRow("runtime_profile.rolled_back", rollback),
@@ -230,8 +203,8 @@ describe("control-plane immutable revision API", () => {
 	});
 
 	it("keeps a runtime profile mutation when its audit write fails", async () => {
-		const { client, sqlite } = setup();
-		sqlite.exec("DROP TABLE audit_events");
+		const { client, engine } = await setup();
+		await engine.exec("DROP TABLE audit_events CASCADE");
 		const errors = vi.spyOn(console, "error").mockImplementation(() => {});
 		await expect(
 			client.createRuntimeProfile({
@@ -272,10 +245,10 @@ const syncResult = {
 		errors: [],
 	},
 };
-function activationSetup() {
-	const fixture = setup();
+async function activationSetup() {
+	const fixture = await setup();
 	fixture.context.user!.scope = "platform:admin";
-	fixture.sqlite.exec(`
+	await fixture.engine.exec(`
  INSERT INTO organizations (id,name,slug) VALUES ('${orgId}','Target','target');
  INSERT INTO policy_packs (id,name,slug,scope,target,status,version,published_at,definition)
  VALUES ('${oldId}','Old','default','system','tedi','active',1,'2026-01-01','{}'),
@@ -285,19 +258,19 @@ function activationSetup() {
  `);
 	return fixture;
 }
-const historyCount = (sqlite: DatabaseSync) =>
+const historyCount = async (engine: PostgresTestEngine) =>
 	(
-		sqlite
-			.prepare("SELECT count(*) n FROM tedi_control_plane_binding_history")
-			.get() as { n: number }
-	).n;
+		await engine.query<{ n: number }>(
+			"SELECT count(*)::int n FROM tedi_control_plane_binding_history",
+		)
+	).rows[0]!.n;
 describe("policy revision activation", () => {
 	beforeEach(() => {
 		runtime.invalidateConfig.mockReset().mockResolvedValue(true);
 		runtime.triggerCronSync.mockReset().mockResolvedValue(syncResult);
 	});
 	it("binds across families, audits once, and resumes reconciliation idempotently without changing overrides", async () => {
-		const { client, sqlite } = activationSetup();
+		const { client, engine } = await activationSetup();
 		expect(await client.activatePolicyPackRevision(activation)).toMatchObject({
 			bindingApplied: true,
 			reconciled: true,
@@ -307,19 +280,17 @@ describe("policy revision activation", () => {
 			reconciled: true,
 		});
 		expect(
-			sqlite
-				.prepare(
-					"SELECT previous_revision_id,revision_id FROM tedi_control_plane_binding_history",
-				)
-				.all(),
+			await rows(
+				engine,
+				"SELECT previous_revision_id,revision_id FROM tedi_control_plane_binding_history",
+			),
 		).toEqual([{ previous_revision_id: oldId, revision_id: newId }]);
 		// The tedi's change trail reads the pin from the audit log.
 		expect(
-			sqlite
-				.prepare(
-					"SELECT action,actor_id,resource_type,resource_id FROM audit_events",
-				)
-				.all(),
+			await rows(
+				engine,
+				"SELECT action,actor_id,resource_type,resource_id FROM audit_events",
+			),
 		).toEqual([
 			{
 				action: "tedi.policy_pack.pinned",
@@ -333,20 +304,26 @@ describe("policy revision activation", () => {
 			{ forceUpdate: false },
 		);
 		expect(
-			sqlite
-				.prepare("SELECT runtime_overrides FROM tedis WHERE id=?")
-				.get(tediId),
-		).toEqual({
-			runtime_overrides:
-				'{"cronPolicy":{"disabledCognitiveCronNames":["brain-reflection"]}}',
-		});
+			(
+				await engine.query("SELECT runtime_overrides FROM tedis WHERE id=$1", [
+					tediId,
+				])
+			).rows,
+		).toEqual([
+			{
+				runtime_overrides: {
+					cronPolicy: { disabledCognitiveCronNames: ["brain-reflection"] },
+				},
+			},
+		]);
 	});
 	it("reports a concurrent rebind during runtime reconciliation", async () => {
-		const { client, sqlite } = activationSetup();
+		const { client, engine } = await activationSetup();
 		runtime.triggerCronSync.mockImplementationOnce(async () => {
-			sqlite
-				.prepare("UPDATE tedis SET policy_pack_id=? WHERE id=?")
-				.run(oldId, tediId);
+			await engine.query("UPDATE tedis SET policy_pack_id=$1 WHERE id=$2", [
+				oldId,
+				tediId,
+			]);
 			return syncResult;
 		});
 		expect(await client.activatePolicyPackRevision(activation)).toMatchObject({
@@ -356,7 +333,7 @@ describe("policy revision activation", () => {
 		});
 	});
 	it("returns a sanitized partial result after readback failure and safely retries", async () => {
-		const { client, context, sqlite } = activationSetup();
+		const { client, context, engine } = await activationSetup();
 		runtime.triggerCronSync.mockImplementationOnce(async () => {
 			vi.spyOn(context.db.query.tedis, "findFirst").mockRejectedValueOnce(
 				new Error(
@@ -377,7 +354,7 @@ describe("policy revision activation", () => {
 			reconciled: true,
 			currentRevisionId: newId,
 		});
-		expect(historyCount(sqlite)).toBe(1);
+		expect(await historyCount(engine)).toBe(1);
 	});
 	it.each([
 		{ authType: "user", marker: "externalAgentPrincipalId" },
@@ -387,7 +364,7 @@ describe("policy revision activation", () => {
 	] as const)(
 		"rejects $authType transport with $marker actor provenance",
 		async ({ authType, marker }) => {
-			const { client, context, sqlite } = activationSetup();
+			const { client, context, engine } = await activationSetup();
 			context.authType = authType;
 			context.apiKey = {
 				id: "operator",
@@ -398,38 +375,38 @@ describe("policy revision activation", () => {
 				client.activatePolicyPackRevision(activation),
 			).rejects.toMatchObject({ code: "FORBIDDEN" });
 			expect(runtime.triggerCronSync).not.toHaveBeenCalled();
-			expect(historyCount(sqlite)).toBe(0);
+			expect(await historyCount(engine)).toBe(0);
 		},
 	);
 	it("rejects stale expected pins without history or runtime effects", async () => {
-		const { client, sqlite } = activationSetup();
+		const { client, engine } = await activationSetup();
 		await expect(
 			client.activatePolicyPackRevision({
 				...activation,
 				expectedRevisionId: null,
 			}),
 		).rejects.toMatchObject({ code: "CONFLICT" });
-		expect(historyCount(sqlite)).toBe(0);
+		expect(await historyCount(engine)).toBe(0);
 		expect(runtime.triggerCronSync).not.toHaveBeenCalled();
 	});
 	it.each(["draft", "archived", "app", "foreign"])(
 		"rejects an ineligible %s revision",
 		async (kind) => {
-			const { client, sqlite } = activationSetup();
+			const { client, engine } = await activationSetup();
 			if (kind === "app")
-				sqlite
-					.prepare("UPDATE policy_packs SET target='app' WHERE id=?")
-					.run(newId);
+				await engine.query("UPDATE policy_packs SET target='app' WHERE id=$1", [
+					newId,
+				]);
 			else if (kind === "foreign")
-				sqlite
-					.prepare(
-						"UPDATE policy_packs SET scope='organization',organization_id='org-1' WHERE id=?",
-					)
-					.run(newId);
+				await engine.query(
+					"UPDATE policy_packs SET scope='organization',organization_id='org-1' WHERE id=$1",
+					[newId],
+				);
 			else
-				sqlite
-					.prepare("UPDATE policy_packs SET status=? WHERE id=?")
-					.run(kind, newId);
+				await engine.query("UPDATE policy_packs SET status=$1 WHERE id=$2", [
+					kind,
+					newId,
+				]);
 			await expect(
 				client.activatePolicyPackRevision(activation),
 			).rejects.toMatchObject({
@@ -439,12 +416,11 @@ describe("policy revision activation", () => {
 		},
 	);
 	it("allows a same-target-organization policy", async () => {
-		const { client, sqlite } = activationSetup();
-		sqlite
-			.prepare(
-				"UPDATE policy_packs SET scope='organization',organization_id=? WHERE id=?",
-			)
-			.run(orgId, newId);
+		const { client, engine } = await activationSetup();
+		await engine.query(
+			"UPDATE policy_packs SET scope='organization',organization_id=$1 WHERE id=$2",
+			[orgId, newId],
+		);
 		expect(await client.activatePolicyPackRevision(activation)).toMatchObject({
 			reconciled: true,
 		});
@@ -452,7 +428,7 @@ describe("policy revision activation", () => {
 	it.each(["m2m", "tedi", "service-binding"])(
 		"rejects %s even with platform authority",
 		async (authType) => {
-			const { client, context } = activationSetup();
+			const { client, context } = await activationSetup();
 			context.authType = authType as BaseContext["authType"];
 			context.serviceAccount = {
 				scope: "platform:admin",
@@ -464,7 +440,7 @@ describe("policy revision activation", () => {
 		},
 	);
 	it("rejects tenant owners and unscoped API keys while accepting scoped operator keys", async () => {
-		const { client, context } = activationSetup();
+		const { client, context } = await activationSetup();
 		context.user!.scope = "";
 		await expect(
 			client.activatePolicyPackRevision(activation),
@@ -485,7 +461,7 @@ describe("policy revision activation", () => {
 	it.each(["invalidation", "sync", "diagnostic"])(
 		"reports committed binding and partial %s failure, allowing retry",
 		async (failure) => {
-			const { client, sqlite } = activationSetup();
+			const { client, engine } = await activationSetup();
 			if (failure === "invalidation")
 				runtime.invalidateConfig.mockResolvedValueOnce(false);
 			if (failure === "sync")
@@ -510,14 +486,14 @@ describe("policy revision activation", () => {
 			expect(await client.activatePolicyPackRevision(activation)).toMatchObject(
 				{ reconciled: true },
 			);
-			expect(historyCount(sqlite)).toBe(1);
+			expect(await historyCount(engine)).toBe(1);
 		},
 	);
 });
 
 describe("policy pack publication ownership", () => {
 	it("keeps organization packs owned and reserves ownerless system packs for platform administrators", async () => {
-		const { client, context, sqlite } = setup();
+		const { client, context, engine } = await setup();
 		const input = {
 			name: "Trust",
 			slug: "sample-trust",
@@ -527,9 +503,9 @@ describe("policy pack publication ownership", () => {
 		await expect(
 			client.createPolicyPack({ ...input, scope: "system" }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(sqlite.prepare("SELECT count(*) n FROM policy_packs").get()).toEqual(
-			{ n: 0 },
-		);
+		expect(
+			await rows(engine, "SELECT count(*)::int n FROM policy_packs"),
+		).toEqual([{ n: 0 }]);
 		const own = await client.createPolicyPack({
 			...input,
 			scope: "organization",
@@ -553,8 +529,8 @@ describe("policy pack publication ownership", () => {
 
 describe("control-plane list organization scope", () => {
 	it("refuses another organization's id unless the caller is a platform principal", async () => {
-		const { client, sqlite, context } = setup();
-		sqlite.exec(
+		const { client, engine, context } = await setup();
+		await engine.exec(
 			"INSERT INTO organizations (id, name, slug) VALUES ('org-2', 'Other', 'other');",
 		);
 		const other = createRouterClient(controlPlaneContractRouter, {

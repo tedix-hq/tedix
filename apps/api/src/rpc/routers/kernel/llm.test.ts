@@ -14,17 +14,14 @@ import * as runtimeBudget from "../../../services/runtime-budget-admission";
 import * as inferenceAdmission from "../../../services/runtime-entitlement-admission";
 import * as providerKeyUsage from "../../../services/provider-key-usage";
 import { runDecisionCardCopyModel } from "../../../services/decision-card-copy-model";
-import { createDbClient } from "@tedix/db/client";
-import * as tables from "@tedix/db/schema";
-import { organizationResidencyPolicies } from "@tedix/db/schema/data-residency";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { withCoreStore } from "@tedix/db/core-store/scope";
 import { encryptSecret } from "@tedix/db/utils/secrets-encryption";
-import { is } from "drizzle-orm";
-import { SQLiteTable } from "drizzle-orm/sqlite-core";
-import { DatabaseSync } from "node:sqlite";
 import { type LanguageModel, streamText } from "ai";
 import { describe, expect, it, vi } from "vite-plus/test";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../../../test/core-postgres";
 import { kernelGatewayMetadata } from "./gateway-attribution";
 import { organizationKeyVendors } from "./llm-selection";
 import {
@@ -239,8 +236,10 @@ it("selects an Anthropic model only when the organization's own key is on", () =
 it("runs a fixed Workers AI model on the organization's own key with no Tedix Workers AI route", async () => {
 	const modelRef = "workers-ai/@cf/meta/llama-3.1-8b-instruct-fast";
 	// No `AI` binding and no Workers AI gateway; only the platform account.
+	const core = await migratedCoreFixture();
 	const env = {
-		DB: {} as D1Database,
+		CORE_STORE: "postgres",
+		CORE_DATABASE_URL: core.url,
 		AI_GATEWAY_ACCOUNT_ID: "account",
 		TEDIX_BILLING_SETTLEMENT_MODE: "managed",
 	} as unknown as KernelEnv;
@@ -304,9 +303,11 @@ it("runs a fixed Workers AI model on the organization's own key with no Tedix Wo
 			LanguageModel,
 			{ specificationVersion: "v2" }
 		>;
-		const result = await model.doGenerate({
-			prompt: [{ role: "user", content: [{ type: "text", text: "hi" }] }],
-		});
+		const result = await withCoreStore(env, async () =>
+			model.doGenerate({
+				prompt: [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+			}),
+		);
 		expect(result.content).toEqual([{ type: "text", text: "ok" }]);
 		expect(authorize.mock.calls[0]![0].request.execution).toMatchObject({
 			provider: "workers-ai",
@@ -379,19 +380,11 @@ describe("kernel background payer", () => {
 	])(
 		"admits $providerId with preference $preference (denial: $denial)",
 		async ({ preference, providerId, denial }) => {
-			using sqlite = new DatabaseSync(":memory:");
-			sqlite.exec("PRAGMA foreign_keys=OFF");
-			sqlite.exec(
-				schemaDdl(
-					...Object.values(tables).filter((value): value is SQLiteTable =>
-						is(value, SQLiteTable),
-					),
-					organizationResidencyPolicies,
-				),
-			);
-			const DB = createD1Facade(sqlite);
+			const core = await migratedCoreFixture();
+			await seedCoreOrganizations(core.db, organizationId);
 			const env = {
-				DB,
+				CORE_STORE: "postgres",
+				CORE_DATABASE_URL: core.url,
 				TEDIX_BILLING_SETTLEMENT_MODE: "managed",
 				SECRETS_MASTER_KEY: btoa("a".repeat(32)),
 			};
@@ -409,7 +402,7 @@ describe("kernel background payer", () => {
 			for (const name of denial === "provider_key_unavailable"
 				? ["TEST_GATEWAY_KEY"]
 				: ["TEST_GATEWAY_KEY", "TEST_GOOGLE_KEY"]) {
-				await createOrgSecret(createDbClient(DB), {
+				await createOrgSecret(core.db, {
 					name,
 					organizationId,
 					encryptedValue: await encryptSecret(
@@ -472,23 +465,19 @@ describe("kernel background payer", () => {
 			);
 			try {
 				const onModelRef = vi.fn();
-				const text = await runDecisionCardCopyModel(
-					{ env } as never,
-					"prompt",
-					{
+				const text = await withCoreStore(env, () =>
+					runDecisionCardCopyModel({ env } as never, "prompt", {
 						orgId: organizationId,
 						maxTokens: 100,
 						timeoutMs: 10_000,
 						system: "Rewrite",
 						rewriteInstruction: "Keep it short",
 						onModelRef,
-					},
+					}),
 				);
-				const executions = sqlite
-					.prepare(
-						"SELECT id, organization_id, provider, provider_key_id, settlement_mode, billing_reservation_id FROM provider_execution_attempts",
-					)
-					.all();
+				const { rows: executions } = await core.engine.query(
+					"SELECT id, organization_id, provider, provider_key_id, settlement_mode, billing_reservation_id FROM provider_execution_attempts",
+				);
 				if (denial) {
 					expect(admit).toHaveBeenCalledOnce();
 					await expect(admit.mock.results[0]?.value).resolves.toMatchObject({
@@ -535,11 +524,11 @@ describe("kernel background payer", () => {
 					},
 				]);
 				expect(
-					sqlite
-						.prepare(
-							"SELECT org_id, provider, cost_reason, input_tokens, output_tokens FROM tedi_call_costs",
+					(
+						await core.engine.query(
+							"SELECT org_id, provider, cost_reason, input_tokens::int, output_tokens::int FROM tedi_call_costs",
 						)
-						.all(),
+					).rows,
 				).toEqual([
 					{
 						org_id: organizationId,
@@ -556,24 +545,16 @@ describe("kernel background payer", () => {
 	);
 
 	it("streams kernel chat from the organization's gateway and records final token usage", async () => {
-		using sqlite = new DatabaseSync(":memory:");
-		sqlite.exec("PRAGMA foreign_keys=OFF");
-		sqlite.exec(
-			schemaDdl(
-				...Object.values(tables).filter((value): value is SQLiteTable =>
-					is(value, SQLiteTable),
-				),
-				organizationResidencyPolicies,
-			),
-		);
-		const DB = createD1Facade(sqlite);
+		const core = await migratedCoreFixture();
+		await seedCoreOrganizations(core.db, organizationId);
 		const env = {
 			...AZURE_ENV,
-			DB,
+			CORE_STORE: "postgres",
+			CORE_DATABASE_URL: core.url,
 			TEDIX_BILLING_SETTLEMENT_MODE: "managed",
 			SECRETS_MASTER_KEY: btoa("a".repeat(32)),
 		};
-		await createOrgSecret(createDbClient(DB), {
+		await createOrgSecret(core.db, {
 			name: "TEST_GATEWAY_KEY",
 			organizationId,
 			encryptedValue: await encryptSecret(
@@ -628,104 +609,109 @@ describe("kernel background payer", () => {
 			},
 		];
 		try {
-			const selected = await configuredKernelModel(
-				env,
-				{ modelRef: gatewayRef },
-				{ organizationId, runId: "run-1" },
-			);
-			expect(selected?.modelRef).toBe(gatewayRef);
-			const model = selected!.model as Extract<
-				LanguageModel,
-				{ specificationVersion: "v2" }
-			>;
-			const reader = streamText({
-				model: selected!.model,
-				prompt: "hi",
-				maxRetries: 0,
-			}).textStream.getReader();
-			sendEvent({ choices: [{ index: 0, delta: { content: "hello" } }] });
-			expect(await reader.read()).toEqual({ value: "hello", done: false });
-			sendEvent({ choices: [{ index: 0, delta: { content: " world" } }] });
-			expect(await reader.read()).toEqual({ value: " world", done: false });
-			sendEvent({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }] });
-			sendEvent({
-				choices: [],
-				usage: { prompt_tokens: 5, completion_tokens: 2 },
-			});
-			upstream.enqueue(encoder.encode("data: [DONE]\n\n"));
-			upstream.close();
-			expect((await reader.read()).done).toBe(true);
-			expect(admit.mock.calls[0]?.[0]).toMatchObject({
-				plane: "organization_kernel",
-				providerSource: {
-					id: "gateway/test",
-					modelRef: gatewayRef,
-					kind: "gateway",
-					gatewayBaseUrl: "https://gateway.example.com/v1",
-				},
-				request: {
-					execution: { provider: "tenant", requestModel: gatewayRef },
-				},
-			});
-			expect(budget).toHaveBeenCalledWith(
-				expect.objectContaining({ tenantPaid: true }),
-			);
-			const [url, init] = sent.mock.calls[0]!;
-			expect(String(url)).toBe(
-				"https://gateway.example.com/v1/chat/completions",
-			);
-			expect(new Headers(init?.headers).get("authorization")).toBe(
-				"Bearer test-credential",
-			);
-			expect(JSON.parse(String(init?.body))).toMatchObject({
-				stream_options: { include_usage: true },
-			});
-			expect(
-				sqlite
-					.prepare(
-						"SELECT provider, provider_key_id, settlement_mode, billing_reservation_id, run_id FROM provider_execution_attempts",
-					)
-					.all(),
-			).toEqual([
-				{
-					provider: "tenant",
-					provider_key_id: "gateway/test",
-					settlement_mode: "external",
-					billing_reservation_id: null,
-					run_id: "run-1",
-				},
-			]);
-			await expect
-				.poll(() =>
-					sqlite
-						.prepare(
-							"SELECT org_id, cost_reason, input_tokens, output_tokens, success FROM tedi_call_costs",
+			await withCoreStore(env, async () => {
+				const selected = await configuredKernelModel(
+					env,
+					{ modelRef: gatewayRef },
+					{ organizationId, runId: "run-1" },
+				);
+				expect(selected?.modelRef).toBe(gatewayRef);
+				const model = selected!.model as Extract<
+					LanguageModel,
+					{ specificationVersion: "v2" }
+				>;
+				const reader = streamText({
+					model: selected!.model,
+					prompt: "hi",
+					maxRetries: 0,
+				}).textStream.getReader();
+				sendEvent({ choices: [{ index: 0, delta: { content: "hello" } }] });
+				expect(await reader.read()).toEqual({ value: "hello", done: false });
+				sendEvent({ choices: [{ index: 0, delta: { content: " world" } }] });
+				expect(await reader.read()).toEqual({ value: " world", done: false });
+				sendEvent({
+					choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+				});
+				sendEvent({
+					choices: [],
+					usage: { prompt_tokens: 5, completion_tokens: 2 },
+				});
+				upstream.enqueue(encoder.encode("data: [DONE]\n\n"));
+				upstream.close();
+				expect((await reader.read()).done).toBe(true);
+				expect(admit.mock.calls[0]?.[0]).toMatchObject({
+					plane: "organization_kernel",
+					providerSource: {
+						id: "gateway/test",
+						modelRef: gatewayRef,
+						kind: "gateway",
+						gatewayBaseUrl: "https://gateway.example.com/v1",
+					},
+					request: {
+						execution: { provider: "tenant", requestModel: gatewayRef },
+					},
+				});
+				expect(budget).toHaveBeenCalledWith(
+					expect.objectContaining({ tenantPaid: true }),
+				);
+				const [url, init] = sent.mock.calls[0]!;
+				expect(String(url)).toBe(
+					"https://gateway.example.com/v1/chat/completions",
+				);
+				expect(new Headers(init?.headers).get("authorization")).toBe(
+					"Bearer test-credential",
+				);
+				expect(JSON.parse(String(init?.body))).toMatchObject({
+					stream_options: { include_usage: true },
+				});
+				expect(
+					(
+						await core.engine.query(
+							"SELECT provider, provider_key_id, settlement_mode, billing_reservation_id, run_id FROM provider_execution_attempts",
 						)
-						.all(),
-				)
-				.toEqual([
+					).rows,
+				).toEqual([
 					{
-						org_id: organizationId,
-						cost_reason: "tenant_paid",
-						input_tokens: 5,
-						output_tokens: 2,
-						success: 1,
+						provider: "tenant",
+						provider_key_id: "gateway/test",
+						settlement_mode: "external",
+						billing_reservation_id: null,
+						run_id: "run-1",
 					},
 				]);
+				await expect
+					.poll(
+						async () =>
+							(
+								await core.engine.query(
+									"SELECT org_id, cost_reason, input_tokens::int, output_tokens::int, success FROM tedi_call_costs",
+								)
+							).rows,
+					)
+					.toEqual([
+						{
+							org_id: organizationId,
+							cost_reason: "tenant_paid",
+							input_tokens: 5,
+							output_tokens: 2,
+							success: true,
+						},
+					]);
 
-			// A gateway switched off after selection stops the next call at
-			// admission; no other provider takes it over.
-			policy = {
-				...policy,
-				providers: {
-					...providers,
-					"gateway/test": { ...providers["gateway/test"], enabled: false },
-				},
-			};
-			await expect(model.doGenerate({ prompt })).rejects.toThrow(
-				/model_route_unavailable/,
-			);
-			expect(sent).toHaveBeenCalledOnce();
+				// A gateway switched off after selection stops the next call at
+				// admission; no other provider takes it over.
+				policy = {
+					...policy,
+					providers: {
+						...providers,
+						"gateway/test": { ...providers["gateway/test"], enabled: false },
+					},
+				};
+				await expect(model.doGenerate({ prompt })).rejects.toThrow(
+					/model_route_unavailable/,
+				);
+				expect(sent).toHaveBeenCalledOnce();
+			});
 		} finally {
 			vi.restoreAllMocks();
 		}

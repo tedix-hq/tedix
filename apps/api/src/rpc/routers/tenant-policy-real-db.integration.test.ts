@@ -17,24 +17,21 @@ import { appsContractRouter } from "./apps";
 import { enforceMcpAccess } from "../../../../mcp/src/mcp-access";
 import { isTenantPolicyEdgeAdmission } from "../../../../mcp/src/mcp/tenant-edge-policy";
 import { resolveTenantProfileCandidate } from "../../../../mcp/src/mcp/tenant-profile-candidate";
-import { createDbClient } from "@tedix/db/client";
 import { organizations } from "@tedix/db/schema/organizations";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { apps } from "@tedix/db/schema/apps";
 import { appTools } from "@tedix/db/schema/tools";
 import { tenantToolPolicyMountRevisions } from "@tedix/db/schema/tenant-tool-policy";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { probeReviewedProviderIdentity } from "../../../../mcp/src/mcp/tenant-profile-probe";
+import { migratedCoreFixture } from "../../../test/core-postgres";
 import { userContext } from "../test-context";
 import { mcpGovernanceContractRouter } from "./mcp-governance";
 
-describe("owner policy against a real local D1 facade", () => {
+describe("owner policy against migrated Postgres", () => {
 	it("enforces an owner-reviewed rule through edge, Code Mode, provider and replay", async () => {
-		const sqlite = createMigratedSqlite({ foreignKeys: false });
+		const { db, engine } = await migratedCoreFixture();
 		try {
-			const db = createDbClient(createD1Facade(sqlite));
 			await db.insert(organizations).values({
 				id: "10000000-0000-4000-8000-000000000001",
 				name: "Sample",
@@ -213,8 +210,8 @@ describe("owner policy against a real local D1 facade", () => {
 				selectors: [["account", "id"]],
 			};
 			const first = await owner.prepareProviderIdentityProfile(input);
-			sqlite.exec(
-				`UPDATE app_tools SET config = json_set(config, '$.mcpToolName', 'changed') WHERE id = 'write'`,
+			await engine.exec(
+				`UPDATE app_tools SET config = jsonb_set(config, '{mcpToolName}', '"changed"') WHERE id = 'write'`,
 			);
 			await expect(
 				owner.createProviderIdentityProfile({
@@ -223,8 +220,8 @@ describe("owner policy against a real local D1 facade", () => {
 					safetyAttestation: "safe_empty_probe",
 				}),
 			).rejects.toThrow();
-			sqlite.exec(
-				`UPDATE app_tools SET config = json_set(config, '$.mcpToolName', 'write') WHERE id = 'write'`,
+			await engine.exec(
+				`UPDATE app_tools SET config = jsonb_set(config, '{mcpToolName}', '"write"') WHERE id = 'write'`,
 			);
 			const reviewed = await owner.prepareProviderIdentityProfile(input);
 			const saved = await owner.createProviderIdentityProfile({
@@ -366,11 +363,10 @@ describe("owner policy against a real local D1 facade", () => {
 			expect(
 				(await gateway.resolveTenantPolicyCandidate(candidate)).candidate,
 			).toBeNull();
-			sqlite
-				.prepare(
-					"DELETE FROM tenant_tool_policy_mount_revisions WHERE policy_id = ?",
-				)
-				.run("deleted-fixture");
+			await engine.query(
+				"DELETE FROM tenant_tool_policy_mount_revisions WHERE policy_id = $1",
+				["deleted-fixture"],
+			);
 			expect(
 				(
 					await gateway.resolveTenantPolicyCandidate({
@@ -519,16 +515,15 @@ describe("owner policy against a real local D1 facade", () => {
 				new Set(),
 			);
 			await groups.get("sample")!.fns.write!(exampleArgs);
-			const policyApprovals = sqlite
-				.prepare(
-					"SELECT id, status, resolution, payload FROM tedi_approval_requests WHERE org_id = ? AND json_extract(payload, '$.approvalRule') = 'tenant_policy'",
-				)
-				.all("10000000-0000-4000-8000-000000000001") as Array<{
+			const { rows: policyApprovals } = await engine.query<{
 				id: string;
 				status: string;
 				resolution: string;
-				payload: string;
-			}>;
+				payload: unknown;
+			}>(
+				"SELECT id, status, resolution, payload FROM tedi_approval_requests WHERE org_id = $1 AND payload->>'approvalRule' = 'tenant_policy'",
+				["10000000-0000-4000-8000-000000000001"],
+			);
 			expect(policyApprovals).toHaveLength(1);
 			const policyApproval = policyApprovals[0]!;
 			const approvalReason = `tenant policy ${resolved!.revisionId}`;
@@ -536,16 +531,17 @@ describe("owner policy against a real local D1 facade", () => {
 				status: "approved",
 				resolution: approvalReason,
 			});
-			expect(JSON.parse(policyApproval.payload)).toMatchObject({
+			expect(policyApproval.payload).toMatchObject({
 				approvalRule: "tenant_policy",
 				approvalReason,
 			});
-			const approvalAudit = sqlite
-				.prepare(
-					"SELECT metadata FROM audit_events WHERE resource_id = ? AND action = 'approval.approved'",
-				)
-				.get(policyApproval.id) as { metadata: string };
-			expect(JSON.parse(approvalAudit.metadata)).toMatchObject({
+			const {
+				rows: [approvalAudit],
+			} = await engine.query<{ metadata: unknown }>(
+				"SELECT metadata FROM audit_events WHERE resource_id = $1 AND action = 'approval.approved'",
+				[policyApproval.id],
+			);
+			expect(approvalAudit?.metadata).toMatchObject({
 				approvalRule: "tenant_policy",
 				approvalReason,
 			});
@@ -676,17 +672,15 @@ describe("owner policy against a real local D1 facade", () => {
 					approvalId,
 				),
 			).toBeNull();
-			const readApproval = () =>
-				JSON.parse(
-					(
-						sqlite
-							.prepare(
-								"SELECT payload FROM tedi_approval_requests WHERE id = ?",
-							)
-							.get(approvalId) as { payload: string }
-					).payload,
-				);
-			expect(readApproval().consumedAt).toBeUndefined();
+			const readPayload = async (id: string) =>
+				(
+					await engine.query<{ payload: { consumedAt?: string } }>(
+						"SELECT payload FROM tedi_approval_requests WHERE id = $1",
+						[id],
+					)
+				).rows[0]!.payload;
+			const readApproval = () => readPayload(approvalId);
+			expect((await readApproval()).consumedAt).toBeUndefined();
 			provider.account = "account-a";
 			const replay = await resolveHumanPolicyReplay(
 				replayAgent as never,
@@ -695,7 +689,7 @@ describe("owner policy against a real local D1 facade", () => {
 				approvalId,
 			);
 			expect(replay?.revisionId).toBe(policy.policy.id);
-			expect(readApproval().consumedAt).toBeUndefined();
+			expect((await readApproval()).consumedAt).toBeUndefined();
 			const replayRefs: CodeModeExecutionRefs = {
 				...refs,
 				approvalExtra: { _meta: { "com.tedix/approvalRequestId": approvalId } },
@@ -715,17 +709,16 @@ describe("owner policy against a real local D1 facade", () => {
 			await replayGroups.get("sample")!.fns.write!(reviewArgs);
 			expect(provider.writes).toBe(3);
 			expect(replayRefs.trust.untrusted).toEqual(new Set(["sample.write"]));
-			expect(readApproval().consumedAt).toEqual(expect.any(String));
+			expect((await readApproval()).consumedAt).toEqual(expect.any(String));
 			await expect(
 				replayGroups.get("sample")!.fns.write!(reviewArgs),
 			).rejects.toThrow();
 			expect(provider.writes).toBe(3);
 			const pendingAfterRevocation = "00000000-0000-4000-8000-000000000004";
-			sqlite
-				.prepare(
-					"INSERT INTO tedi_approval_requests (id, tedi_id, org_id, action_type, description, payload, status, created_at, expires_at, resolved_at, resolved_by, resolution, workflow_id) SELECT ?, tedi_id, org_id, action_type, description, json_remove(payload, '$.consumedAt'), status, created_at, expires_at, resolved_at, resolved_by, resolution, workflow_id FROM tedi_approval_requests WHERE id = ?",
-				)
-				.run(pendingAfterRevocation, approvalId);
+			await engine.query(
+				"INSERT INTO tedi_approval_requests (id, tedi_id, org_id, action_type, description, payload, status, created_at, expires_at, resolved_at, resolved_by, resolution, workflow_id) SELECT $1, tedi_id, org_id, action_type, description, payload - 'consumedAt', status, created_at, expires_at, resolved_at, resolved_by, resolution, workflow_id FROM tedi_approval_requests WHERE id = $2",
+				[pendingAfterRevocation, approvalId],
+			);
 			await owner.revokeTenantToolPolicy({ id: policy.policy.id });
 			await expect(
 				resolveHumanPolicyReplay(
@@ -736,15 +729,7 @@ describe("owner policy against a real local D1 facade", () => {
 				),
 			).rejects.toThrow();
 			expect(
-				JSON.parse(
-					(
-						sqlite
-							.prepare(
-								"SELECT payload FROM tedi_approval_requests WHERE id = ?",
-							)
-							.get(pendingAfterRevocation) as { payload: string }
-					).payload,
-				).consumedAt,
+				(await readPayload(pendingAfterRevocation)).consumedAt,
 			).toBeUndefined();
 			expect((await callUpstreamMcpTool(call)).ok).toBe(false);
 			expect(provider.writes).toBe(3);
@@ -753,7 +738,6 @@ describe("owner policy against a real local D1 facade", () => {
 			).toBeNull();
 		} finally {
 			vi.unstubAllGlobals();
-			sqlite.close();
 		}
 	});
 });

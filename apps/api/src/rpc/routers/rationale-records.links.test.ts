@@ -1,10 +1,11 @@
-import type { DatabaseSync } from "node:sqlite";
 import { OpenAPIHandler } from "@orpc/openapi/fetch";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
+import type { PostgresTestEngine } from "@tedix/db/test/test-postgres";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../../test/core-postgres";
 import type { BaseContext } from "../orpc";
 import { rationaleRecordsContractRouter } from "./rationale-records";
 
@@ -47,41 +48,41 @@ const CREATE_INPUT = {
 	evidence: {},
 };
 
-function seedTedi(id: string, organizationId: string) {
-	sqlite
-		.prepare(
-			"INSERT INTO tedis (id, organization_id, name, slug, created_at) VALUES (?, ?, ?, ?, ?)",
-		)
-		.run(id, organizationId, id, id, CREATED_AT);
+async function seedTedi(id: string, organizationId: string) {
+	await engine.query(
+		"INSERT INTO tedis (id, organization_id, name, slug, created_at) VALUES ($1, $2, $3, $4, $5)",
+		[id, organizationId, id, id, CREATED_AT],
+	);
 }
 
-function seedObjective(id: string, orgId: string) {
-	sqlite
-		.prepare(
-			`INSERT INTO tedi_objectives
-			 (id, org_id, title, type, accountable_owner_type, accountable_owner_id, gate_config, created_at, updated_at)
-			 VALUES (?, ?, 'Objective', 'standing', 'user', 'owner', ?, ?, ?)`,
-		)
-		.run(id, orgId, GATE_CONFIG, CREATED_AT, CREATED_AT);
+async function seedObjective(id: string, orgId: string) {
+	await engine.query(
+		`INSERT INTO tedi_objectives
+		 (id, org_id, title, type, accountable_owner_type, accountable_owner_id, gate_config, created_at, updated_at)
+		 VALUES ($1, $2, 'Objective', 'standing', 'user', 'owner', $3, $4, $4)`,
+		[id, orgId, GATE_CONFIG, CREATED_AT],
+	);
 }
 
-function gateConfigOf(id: string): string {
-	return (
-		sqlite
-			.prepare("SELECT gate_config FROM tedi_objectives WHERE id = ?")
-			.get(id) as { gate_config: string }
-	).gate_config;
+async function gateConfigOf(id: string): Promise<unknown> {
+	const { rows } = await engine.query<{ gate_config: unknown }>(
+		"SELECT gate_config FROM tedi_objectives WHERE id = $1",
+		[id],
+	);
+	return rows[0]!.gate_config;
 }
 
-let sqlite: DatabaseSync;
+let engine: PostgresTestEngine;
 let context: BaseContext;
 let client: ReturnType<
 	typeof createRouterClient<typeof rationaleRecordsContractRouter>
 >;
 
-beforeEach(() => {
-	sqlite = createMigratedSqlite({ foreignKeys: false });
-	seedTedi(TEDI_ID, ORG_ID);
+beforeEach(async () => {
+	const core = await migratedCoreFixture();
+	engine = core.engine;
+	await seedCoreOrganizations(core.db, ORG_ID, OTHER_ORG_ID);
+	await seedTedi(TEDI_ID, ORG_ID);
 	context = {
 		apiKey: {
 			id: "api-key-1",
@@ -90,7 +91,7 @@ beforeEach(() => {
 			scopes: ["*"],
 		},
 		authType: "apikey",
-		db: createDbClient(createD1Facade(sqlite)) as BaseContext["db"],
+		db: core.db,
 		env: { ENVIRONMENT: "test" } as CloudflareEnv,
 		headers: new Headers(),
 		organizationId: ORG_ID,
@@ -103,12 +104,11 @@ beforeEach(() => {
 	client = createRouterClient(rationaleRecordsContractRouter, { context });
 });
 
-function expectNoRationaleWrites() {
-	expect(
-		sqlite
-			.prepare("SELECT count(*) AS count FROM tedi_rationale_records")
-			.get(),
-	).toEqual({ count: 0 });
+async function expectNoRationaleWrites() {
+	const { rows } = await engine.query(
+		"SELECT count(*)::int AS count FROM tedi_rationale_records",
+	);
+	expect(rows).toEqual([{ count: 0 }]);
 }
 
 it("limits the rationale chain using a whole-number HTTP query parameter", async () => {
@@ -135,7 +135,7 @@ it("rejects an unlinked write without saving a record", async () => {
 	await expect(client.create(CREATE_INPUT)).rejects.toMatchObject({
 		code: "BAD_REQUEST",
 	});
-	expectNoRationaleWrites();
+	await expectNoRationaleWrites();
 });
 
 it("persists execution links and derives proof for a write-and-close success", async () => {
@@ -167,8 +167,8 @@ it("treats a replayed proof-less success claim as idempotent", async () => {
 
 describe("rationale links stay inside the caller's organization", () => {
 	it("rejects an objective or tedi from another organization on create", async () => {
-		seedTedi(OTHER_TEDI_ID, OTHER_ORG_ID);
-		seedObjective(OTHER_OBJECTIVE_ID, OTHER_ORG_ID);
+		await seedTedi(OTHER_TEDI_ID, OTHER_ORG_ID);
+		await seedObjective(OTHER_OBJECTIVE_ID, OTHER_ORG_ID);
 		const linkedInput = { ...CREATE_INPUT, runId: "run-1" };
 		await expect(
 			client.create({ ...linkedInput, objectiveId: OTHER_OBJECTIVE_ID }),
@@ -176,22 +176,23 @@ describe("rationale links stay inside the caller's organization", () => {
 		await expect(
 			client.create({ ...linkedInput, tediId: OTHER_TEDI_ID }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
-		expectNoRationaleWrites();
+		await expectNoRationaleWrites();
 	});
 
 	it("completing a success rationale never changes another org's objective", async () => {
-		seedObjective(OTHER_OBJECTIVE_ID, OTHER_ORG_ID);
+		await seedObjective(OTHER_OBJECTIVE_ID, OTHER_ORG_ID);
 		const id = "88888888-8888-4888-8888-888888888888";
 		// A record created before this check existed, already pointing across orgs.
-		sqlite
-			.prepare(
-				`INSERT INTO tedi_rationale_records
-				 (id, tedi_id, org_id, action, rationale, run_id, tool_call_refs, objective_id, created_at)
-				 VALUES (?, ?, ?, 'act', 'because', 'run-1', '["a","b"]', ?, ?)`,
-			)
-			.run(id, TEDI_ID, ORG_ID, OTHER_OBJECTIVE_ID, CREATED_AT);
+		await engine.query(
+			`INSERT INTO tedi_rationale_records
+			 (id, tedi_id, org_id, action, rationale, run_id, tool_call_refs, objective_id, created_at)
+			 VALUES ($1, $2, $3, 'act', 'because', 'run-1', '["a","b"]', $4, $5)`,
+			[id, TEDI_ID, ORG_ID, OTHER_OBJECTIVE_ID, CREATED_AT],
+		);
 		await client.complete(successfulCompletion(id, "run-1"));
-		expect(gateConfigOf(OTHER_OBJECTIVE_ID)).toBe(GATE_CONFIG);
+		expect(await gateConfigOf(OTHER_OBJECTIVE_ID)).toEqual(
+			JSON.parse(GATE_CONFIG),
+		);
 	});
 });
 
@@ -205,11 +206,14 @@ function successfulCompletion(id: string, runId: string) {
 }
 
 it("audits exactly one autonomy promotion when a completion crosses the threshold", async () => {
-	seedObjective(OWN_OBJECTIVE_ID, ORG_ID);
-	const audits = sqlite.prepare(
-		`SELECT organization_id, resource_id, metadata FROM audit_events
-		 WHERE action = 'tedi_objective.autonomy_graduated'`,
-	);
+	await seedObjective(OWN_OBJECTIVE_ID, ORG_ID);
+	const audits = async () =>
+		(
+			await engine.query(
+				`SELECT organization_id, resource_id, metadata FROM audit_events
+				 WHERE action = 'tedi_objective.autonomy_graduated'`,
+			)
+		).rows;
 	async function completionInput(runId: string) {
 		const record = await client.create({
 			...CREATE_INPUT,
@@ -221,20 +225,20 @@ it("audits exactly one autonomy promotion when a completion crosses the threshol
 	}
 
 	await client.complete(await completionInput("run-1"));
-	expect(audits.all()).toHaveLength(0);
+	expect(await audits()).toHaveLength(0);
 	const promotion = await completionInput("run-2");
 	await Promise.all([client.complete(promotion), client.complete(promotion)]);
 
-	expect(JSON.parse(gateConfigOf(OWN_OBJECTIVE_ID))).toMatchObject({
+	expect(await gateConfigOf(OWN_OBJECTIVE_ID)).toMatchObject({
 		autonomyLevel: "supervised",
 	});
-	const rows = audits.all();
+	const rows = await audits();
 	expect(rows).toHaveLength(1);
 	expect(rows[0]).toMatchObject({
 		organization_id: ORG_ID,
 		resource_id: OWN_OBJECTIVE_ID,
 	});
-	expect(JSON.parse(String(rows[0]!.metadata))).toEqual({
+	expect(rows[0]!.metadata).toEqual({
 		rationaleRecordId: promotion.id,
 		previousLevel: "manual",
 		newLevel: "supervised",

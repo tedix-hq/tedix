@@ -1,16 +1,20 @@
 /**
  * Drives `runKernelTurnWork` with stubbed deps. The default db is a chainable
- * thenable proxy whose every `await` resolves to `[{}]`; it never supplies an
- * asserted value. Cases whose outcome depends on stored rows (saved approval
- * rules, prior workflow offers, the converged plan parent) use the migrated
- * SQLite fixture instead.
+ * thenable proxy registered as the Postgres core store, whose every `await`
+ * resolves to `[{}]`; it never supplies an asserted value. Cases whose outcome
+ * depends on stored rows (saved approval rules, prior workflow offers, the
+ * converged plan parent) use a migrated Postgres fixture instead.
  */
 
-import { DatabaseSync } from "node:sqlite";
 import {
-	createApiSqliteFixture,
-	evaluateKernelRunMetadataPatch,
-} from "../__tests__/api-sqlite";
+	migratedCoreFixture,
+	seedCoreOrganizations,
+	seedCoreTedi,
+} from "../../../../test/core-postgres";
+import {
+	createApiPostgresFixture,
+	postgresMockStore,
+} from "../__tests__/api-postgres";
 import type { BodyExecutionResult } from "@tedix/api-contract/schemas/body-execution";
 import {
 	modelCatalogConfig,
@@ -21,12 +25,12 @@ import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import type { KernelRuntimeEvent } from "@tedix/api-contract/schemas/kernel-runtime";
 import { PLATFORM_DEFAULT_MODEL_REF } from "@tedix/api-contract/schemas/model-catalog";
 import type { DbClient } from "@tedix/db/client";
-import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
-import { policyPacks } from "@tedix/db/schema/control-plane";
-import { organizations } from "@tedix/db/schema/organizations";
-import { osApprovalRules } from "@tedix/db/schema/os-approval-rules";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { withCoreStore } from "@tedix/db/core-store/scope";
+import {
+	kernelRuntimeRuns,
+	osApprovalRules,
+	policyPacks,
+} from "@tedix/db/schema-pg/core";
 import { callWorkersAi } from "@tedix/workers-ai/transport";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { KernelRouteDecision } from "./route-schema";
@@ -51,6 +55,8 @@ vi.mock(
 
 afterEach(() => vi.restoreAllMocks());
 
+const mockStore = postgresMockStore();
+
 vi.mock("./organization-gateway-app", () => ({
 	organizationGatewayApp: vi.fn(async () => "org-1-unified"),
 }));
@@ -66,39 +72,45 @@ import type {
 /**
  * Chainable db proxy: every await resolves `[{}]`, except SELECT chains, which
  * resolve `selectRows` in order (repeating the last). `updateSets` records each
- * `.set(...)` payload.
+ * `.set(...)` payload, its metadata evaluated in Postgres; every await waits
+ * for the evaluations queued before it.
  */
 function sequencedSelectDbProxy(
 	selectRows: Array<Record<string, unknown>>,
 	updateSets?: Array<Record<string, unknown>>,
 ): DbClient {
 	let selectIndex = 0;
+	let evaluated: Promise<unknown> = Promise.resolve();
 	function chain(kind: "select" | "other"): unknown {
 		const proxy: unknown = new Proxy(function noop() {}, {
 			get(_target, prop) {
 				if (prop === "then") {
+					let value: unknown[] = [{}];
 					if (kind === "select") {
 						const row =
 							selectRows[Math.min(selectIndex, selectRows.length - 1)];
 						selectIndex += 1;
-						return (resolve: (value: unknown[]) => void) =>
-							resolve(row === undefined ? [] : [row]);
+						value = row === undefined ? [] : [row];
 					}
-					return (resolve: (value: unknown[]) => void) => resolve([{}]);
+					return (
+						resolve: (value: unknown[]) => void,
+						reject: (error: unknown) => void,
+					) => evaluated.then(() => resolve(value), reject);
 				}
 				if (prop === "select") {
 					return () => chain("select");
 				}
 				if (prop === "set" && updateSets) {
 					return (patch: Record<string, unknown>) => {
-						updateSets.push(
-							evaluateKernelRunMetadataPatch(
-								patch,
-								selectRows[
-									Math.min(Math.max(selectIndex - 1, 0), selectRows.length - 1)
-								],
-							),
-						);
+						const current =
+							selectRows[
+								Math.min(Math.max(selectIndex - 1, 0), selectRows.length - 1)
+							];
+						evaluated = evaluated.then(async () => {
+							updateSets.push(
+								await mockStore.evaluateKernelRunMetadataPatch(patch, current),
+							);
+						});
 						return proxy;
 					};
 				}
@@ -110,15 +122,19 @@ function sequencedSelectDbProxy(
 		});
 		return proxy;
 	}
-	return chain("other") as DbClient;
+	return mockStore.register(chain("other") as DbClient);
 }
 
 /** Like `sequencedSelectDbProxy([{}])`, recording each run-row `metadata` patch. */
 function capturingDbProxy(sink: Array<Record<string, unknown>>): DbClient {
+	let evaluated: Promise<unknown> = Promise.resolve();
 	const proxy: unknown = new Proxy(function noop() {}, {
 		get(_target, prop) {
 			if (prop === "then") {
-				return (resolve: (value: unknown[]) => void) => resolve([{}]);
+				return (
+					resolve: (value: unknown[]) => void,
+					reject: (error: unknown) => void,
+				) => evaluated.then(() => resolve([{}]), reject);
 			}
 			if (prop === "set") {
 				return (patch: Record<string, unknown>) => {
@@ -126,10 +142,13 @@ function capturingDbProxy(sink: Array<Record<string, unknown>>): DbClient {
 					// crash-safe settle's `reservedOutcome` reserve-latch patch.
 					const md = patch.metadata as Record<string, unknown> | undefined;
 					if ("metadata" in patch && !(md && "reservedOutcome" in md)) {
-						sink.push(
-							evaluateKernelRunMetadataPatch(patch, { metadata: sink.at(-1) })
-								.metadata as Record<string, unknown>,
-						);
+						evaluated = evaluated.then(async () => {
+							const next = await mockStore.evaluateKernelRunMetadataPatch(
+								patch,
+								{ metadata: sink.at(-1) },
+							);
+							sink.push(next.metadata as Record<string, unknown>);
+						});
 					}
 					return proxy;
 				};
@@ -140,7 +159,7 @@ function capturingDbProxy(sink: Array<Record<string, unknown>>): DbClient {
 			return proxy;
 		},
 	});
-	return proxy as DbClient;
+	return mockStore.register(proxy as DbClient);
 }
 
 function toEvent(input: HomeTurnRuntimeEventInput): KernelRuntimeEvent {
@@ -1006,9 +1025,11 @@ describe("runKernelTurnWork trusted-write tier (auto-resolve wiring)", () => {
 		const calls: AutoResolveCall[] = [];
 		// Real migrated SQL: the approval row is created by the turn itself and
 		// the saved rule is read through the production policy query.
-		const fixture = createApiSqliteFixture();
+		const fixture = await createApiPostgresFixture();
+		await seedCoreOrganizations(fixture.db, "org-1");
+		await seedCoreTedi(fixture.db, "org-1", "tedi-anchor-1");
 		if (opts.standingTool)
-			fixture.seed(osApprovalRules, [
+			await fixture.seed(osApprovalRules, [
 				{
 					id: "standing-rule",
 					organizationId: "org-1",
@@ -1144,16 +1165,17 @@ describe("runKernelTurnWork trusted-write tier (auto-resolve wiring)", () => {
 // ─── Workflow confirm → dispatch intercept ───────────────────────────────────
 
 /** Real migrated SQL holding this conversation's run rows. */
-function dbWithPriorRuns(
+async function dbWithPriorRuns(
 	runs: Array<{
 		id: string;
 		status: string;
 		metadata: Record<string, unknown>;
 		organizationId?: string;
 	}>,
-): DbClient {
-	const fixture = createApiSqliteFixture();
-	fixture.seed(
+): Promise<DbClient> {
+	const fixture = await createApiPostgresFixture();
+	await seedCoreOrganizations(fixture.db, "org-1", "org-2");
+	await fixture.seed(
 		kernelRuntimeRuns,
 		runs.map((run, index) => ({
 			organizationId: "org-1",
@@ -1201,7 +1223,7 @@ describe("runKernelTurnWork workflow confirm → dispatch intercept", () => {
 		}));
 		const result = await runKernelTurnWork(
 			stubDeps({
-				db: dbWithPriorRuns(PENDING_PRIOR_RUNS),
+				db: await dbWithPriorRuns(PENDING_PRIOR_RUNS),
 				kernel,
 				dispatchWorkflowConfirm,
 			}),
@@ -1221,7 +1243,7 @@ describe("runKernelTurnWork workflow confirm → dispatch intercept", () => {
 			status: "dispatched" as const,
 		}));
 		const deps = stubDeps({
-			db: dbWithPriorRuns(PENDING_PRIOR_RUNS),
+			db: await dbWithPriorRuns(PENDING_PRIOR_RUNS),
 			kernel,
 			dispatchWorkflowConfirm,
 		});
@@ -1250,7 +1272,7 @@ describe("runKernelTurnWork workflow confirm → dispatch intercept", () => {
 		const privateText = "private-workflow-provider-7919";
 		const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
 		const deps = stubDeps({
-			db: dbWithPriorRuns(PENDING_PRIOR_RUNS),
+			db: await dbWithPriorRuns(PENDING_PRIOR_RUNS),
 			dispatchWorkflowConfirm: async () => {
 				throw new Error(`binding blew up for ${privateText}`);
 			},
@@ -1289,7 +1311,7 @@ describe("runKernelTurnWork workflow confirm → dispatch intercept", () => {
 		async ({ priorRuns, input }) => {
 			const dispatchWorkflowConfirm = vi.fn();
 			const deps = stubDeps({
-				db: dbWithPriorRuns(priorRuns),
+				db: await dbWithPriorRuns(priorRuns),
 				kernel: answerKernel("ok"),
 				dispatchWorkflowConfirm,
 			});
@@ -1373,30 +1395,44 @@ describe("runKernelTurnWork inbox-wake synthesis", () => {
 
 	// The serving worker needs a published catalog and provider wiring.
 	// `generateText` is mocked, so selecting the model makes no network call.
-	function synthEnabledEnvWithModel(): CloudflareEnv {
-		const sqlite = new DatabaseSync(":memory:");
-		sqlite.exec(schemaDdl(organizations, policyPacks));
-		sqlite
-			.prepare(
-				"INSERT INTO policy_packs(id,name,slug,scope,target,status,version,published_at,published_by,definition) VALUES ('registry','Registry','model-catalog','system','shared','active',1,'2026-01-01T00:00:00Z','operator',?)",
-			)
-			.run(
-				JSON.stringify({
-					modelCatalog: modelCatalogConfig([
-						modelCatalogEntry("cloudflare/auto"),
-						modelCatalogEntry("azure-openai/gpt-test"),
-						modelCatalogEntry(PLATFORM_DEFAULT_MODEL_REF),
-					]),
-				}),
-			);
+	// The catalog is read through the request's core store scope.
+	async function synthEnabledEnvWithModel(): Promise<CloudflareEnv> {
+		const core = await migratedCoreFixture();
+		await core.pg.insert(policyPacks).values({
+			id: "registry",
+			name: "Registry",
+			slug: "model-catalog",
+			scope: "system",
+			target: "shared",
+			status: "active",
+			version: 1,
+			publishedAt: "2026-01-01T00:00:00Z",
+			publishedBy: "operator",
+			definition: {
+				modelCatalog: modelCatalogConfig([
+					modelCatalogEntry("cloudflare/auto"),
+					modelCatalogEntry("azure-openai/gpt-test"),
+					modelCatalogEntry(PLATFORM_DEFAULT_MODEL_REF),
+				]),
+			},
+		});
 		return {
-			DB: createD1Facade(sqlite),
+			CORE_STORE: "postgres",
+			CORE_DATABASE_URL: core.url,
 			AZURE_OPENAI_BASE_URL: "https://test.openai.azure.com",
 			AZURE_CHAT_DEPLOYMENT: "gpt-test",
 			AI_GATEWAY_ACCOUNT_ID: "account",
 			AI_GATEWAY_LLM_ID: "gateway",
 			CF_AI_GATEWAY_TOKEN: "token",
 		} as unknown as CloudflareEnv;
+	}
+
+	/** Runs the turn inside the env's core store scope, as the serving worker does. */
+	function runInCoreScope(
+		deps: KernelTurnWorkDeps,
+		input: KernelTurnWorkInput,
+	) {
+		return withCoreStore(deps.env, () => runKernelTurnWork(deps, input));
 	}
 
 	it("persists one parent-scoped convergence message with evidence when no model is configured", async () => {
@@ -1453,7 +1489,7 @@ describe("runKernelTurnWork inbox-wake synthesis", () => {
 		});
 		const readChildRunFullResult = vi.fn(async () => "fresh transcript");
 		const deps = stubDeps({
-			env: synthEnabledEnvWithModel(),
+			env: await synthEnabledEnvWithModel(),
 			reconcileInboxWakeRuns: async () => ({
 				runs: [
 					homeRun("p1", "cto", "child-run-already"), // already delivered
@@ -1468,7 +1504,7 @@ describe("runKernelTurnWork inbox-wake synthesis", () => {
 			readChildRunFullResult,
 		});
 
-		const result = await runKernelTurnWork(
+		const result = await runInCoreScope(
 			deps,
 			wakeInput(["child-run-already", "child-run-fresh", "child-run-failed"]),
 		);
@@ -1498,13 +1534,13 @@ describe("runKernelTurnWork inbox-wake synthesis", () => {
 			throw new Error("read exploded");
 		});
 		const deps = stubDeps({
-			env: synthEnabledEnvWithModel(),
+			env: await synthEnabledEnvWithModel(),
 			reconcileInboxWakeRuns: async () => freshChild,
 			readChildRunFinalAssistantMessage,
 			readChildRunFullResult: async () => "gmail transcript",
 		});
 
-		const result = await runKernelTurnWork(deps, wakeInput(["child-run-1"]));
+		const result = await runInCoreScope(deps, wakeInput(["child-run-1"]));
 
 		// generateText threw → caught → evidence-bearing fallback, never a crash.
 		expect(readChildRunFinalAssistantMessage).toHaveBeenCalledOnce();
@@ -1523,14 +1559,14 @@ describe("runKernelTurnWork inbox-wake synthesis", () => {
 		// wake must relay it verbatim and never invoke transcript synthesis.
 		const readChildRunFullResult = vi.fn(async () => "full transcript");
 		const deps = stubDeps({
-			env: synthEnabledEnvWithModel(),
+			env: await synthEnabledEnvWithModel(),
 			reconcileInboxWakeRuns: async () => freshChild,
 			readChildRunFinalAssistantMessage: async () =>
 				"I’m responsive and ready.",
 			readChildRunFullResult,
 		});
 
-		const result = await runKernelTurnWork(deps, wakeInput(["child-run-1"]));
+		const result = await runInCoreScope(deps, wakeInput(["child-run-1"]));
 
 		expect(result.assistantMessage.content).toBe("I’m responsive and ready.");
 		// Relay short-circuits synthesis entirely.
@@ -1544,8 +1580,9 @@ describe("runKernelTurnWork inbox-wake synthesis", () => {
 		const relayCalled: string[] = [];
 		let activeReads = 0;
 		let maxActiveReads = 0;
-		const fixture = createApiSqliteFixture();
-		fixture.seed(kernelRuntimeRuns, [
+		const fixture = await createApiPostgresFixture();
+		await seedCoreOrganizations(fixture.db, "org-1");
+		await fixture.seed(kernelRuntimeRuns, [
 			{
 				id: "parent-plan",
 				organizationId: "org-1",
@@ -1558,7 +1595,7 @@ describe("runKernelTurnWork inbox-wake synthesis", () => {
 		]);
 		const deps = stubDeps({
 			db: fixture.db,
-			env: synthEnabledEnvWithModel(),
+			env: await synthEnabledEnvWithModel(),
 			reconcileInboxWakeRuns: async () => ({
 				runs: [
 					homeRun("p1", "cto", "child-run-1"),
@@ -1583,7 +1620,7 @@ describe("runKernelTurnWork inbox-wake synthesis", () => {
 			},
 		});
 
-		const result = await runKernelTurnWork(
+		const result = await runInCoreScope(
 			deps,
 			wakeInput(["child-run-1", "child-run-2"]),
 		);

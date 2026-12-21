@@ -1,14 +1,11 @@
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { isHoldoutSession } from "@tedix/api-contract/utils/lesson-holdout";
-import { createDbClient } from "@tedix/db/client";
 import type { ApprovedAgentLessonRow } from "@tedix/db/queries/memory-graph/agent-lesson-statements";
-import { learningInteractionEvents } from "@tedix/db/schema/learning-feedback";
-import { memoryFacts } from "@tedix/db/schema/memory-facts";
-import { readMarks } from "@tedix/db/schema/read-marks";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it, vi } from "vite-plus/test";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../../test/core-postgres";
 import type { BaseContext } from "../orpc";
 import { selectSessionLessons } from "./agent-session-lesson-selectors";
 import { agentTurnTriageContractRouter } from "./agent-turn-triage";
@@ -151,24 +148,16 @@ describe("selectSessionLessons", () => {
 	});
 });
 
-function lessonDatabase() {
-	const sqlite = new DatabaseSync(":memory:", {
-		enableForeignKeyConstraints: false,
-	});
-	sqlite.exec(schemaDdl(memoryFacts));
-	sqlite.exec(schemaDdl(readMarks));
-	// The generated DDL omits the database default.
-	sqlite.exec(
-		schemaDdl(learningInteractionEvents).replace(
-			/(created_at\W*\s+text\s+NOT NULL)/i,
-			"$1 DEFAULT CURRENT_TIMESTAMP",
-		),
-	);
-	return sqlite;
+type LessonDatabase = Awaited<ReturnType<typeof migratedCoreFixture>>;
+
+async function lessonDatabase(): Promise<LessonDatabase> {
+	const core = await migratedCoreFixture();
+	await seedCoreOrganizations(core.db, ORG_1, ORG_2);
+	return core;
 }
 
 function lessonClient(
-	sqlite: DatabaseSync,
+	core: LessonDatabase,
 	{
 		scope = "mcp:messaging.read",
 		userId,
@@ -181,7 +170,6 @@ function lessonClient(
 ) {
 	const env = {
 		ENVIRONMENT: "test",
-		DB: createD1Facade(sqlite),
 		MEMORY_REFLECTION_WORKFLOW: { create: startWorkflow },
 	} as unknown as CloudflareEnv;
 	return createRouterClient(agentTurnTriageContractRouter, {
@@ -193,7 +181,7 @@ function lessonClient(
 				scopes: [scope],
 			},
 			authType: "apikey",
-			db: createDbClient(env.DB) as BaseContext["db"],
+			db: core.db,
 			env,
 			headers: new Headers(),
 			organizationId: ORG_1,
@@ -203,15 +191,15 @@ function lessonClient(
 	});
 }
 
-function seedReply(sqlite: DatabaseSync) {
-	sqlite.exec(`INSERT INTO learning_interaction_events
+async function seedReply(core: LessonDatabase) {
+	await core.engine.exec(`INSERT INTO learning_interaction_events
 		(id, organization_id, actor_type, client_event_id, event_kind, scope_kind, scope_id, surface, occurred_at, metadata)
 		VALUES ('reply-1', '${ORG_1}', 'user', 'reply-1', 'answered', 'organization', '${ORG_1}', 'decision_capture', '${REPLY_AT}', '{"answer":"${REPLY_TEXT}"}')`);
 }
 
-function seedVisibilityLessons(sqlite: DatabaseSync) {
-	seedReply(sqlite);
-	sqlite.exec(`INSERT INTO memory_facts
+async function seedVisibilityLessons(core: LessonDatabase) {
+	await seedReply(core);
+	await core.engine.exec(`INSERT INTO memory_facts
 		(id, organization_id, topic_key, content, fact_type, status, review_status, use_policy, visibility, metadata)
 		VALUES
 		('fact-org-1', '${ORG_1}', 'learning-feed:lesson:general:general:a', 'Org one lesson.', 'preference', 'active', 'confirmed', 'requires_user_confirmation', 'org', NULL),
@@ -227,11 +215,11 @@ const lessonTexts = (result: { lessons: { text: string }[] }) =>
 
 describe("agent lesson procedures", () => {
 	it("returns approved lessons for the caller's tenant and private lessons only for their owner", async () => {
-		using sqlite = lessonDatabase();
-		seedVisibilityLessons(sqlite);
+		const core = await lessonDatabase();
+		await seedVisibilityLessons(core);
 		const input = { harness: "codex" };
-		const org = await lessonClient(sqlite).getSessionLessons(input);
-		const owner = await lessonClient(sqlite, {
+		const org = await lessonClient(core).getSessionLessons(input);
+		const owner = await lessonClient(core, {
 			userId: "user-a",
 		}).getSessionLessons(input);
 		expect(lessonTexts(org)).toEqual(["Org one lesson."]);
@@ -239,9 +227,9 @@ describe("agent lesson procedures", () => {
 	});
 
 	it("lists visible notebook lessons with their source summaries", async () => {
-		using sqlite = lessonDatabase();
-		seedVisibilityLessons(sqlite);
-		const { lessons } = await lessonClient(sqlite, {
+		const core = await lessonDatabase();
+		await seedVisibilityLessons(core);
+		const { lessons } = await lessonClient(core, {
 			userId: "user-a",
 		}).listLessons({});
 		expect(lessons.sort((a, b) => a.id.localeCompare(b.id))).toMatchObject([
@@ -258,16 +246,16 @@ describe("agent lesson procedures", () => {
 	});
 
 	it("mines on demand for the caller's organization with the write scope only", async () => {
-		using sqlite = lessonDatabase();
+		const core = await lessonDatabase();
 		const startWorkflow = vi.fn(async () => ({ id: "instance-1" }));
-		const result = await lessonClient(sqlite, {
+		const result = await lessonClient(core, {
 			scope: "mcp:messaging.write",
 			startWorkflow,
 		}).mineSessionLessons({});
 		// The distillation Workflow runs on its own; the mining run is done.
 		expect(result.inProgress).toBeUndefined();
 		await expect(
-			lessonClient(sqlite, { startWorkflow }).mineSessionLessons({}),
+			lessonClient(core, { startWorkflow }).mineSessionLessons({}),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(startWorkflow).toHaveBeenCalledExactlyOnceWith(
 			expect.objectContaining({
@@ -277,9 +265,9 @@ describe("agent lesson procedures", () => {
 	});
 
 	it("requires the messaging read scope", async () => {
-		using sqlite = lessonDatabase();
+		const core = await lessonDatabase();
 		await expect(
-			lessonClient(sqlite, { scope: "mcp:work.read" }).getSessionLessons({
+			lessonClient(core, { scope: "mcp:work.read" }).getSessionLessons({
 				harness: "codex",
 			}),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
@@ -295,15 +283,15 @@ describe("getSessionLessons holdout and delivery log", () => {
 	}
 
 	it("withholds only learned lessons from a holdout session and logs both arms", async () => {
-		using sqlite = lessonDatabase();
-		seedReply(sqlite);
-		sqlite.exec(`INSERT INTO memory_facts
+		const core = await lessonDatabase();
+		await seedReply(core);
+		await core.engine.exec(`INSERT INTO memory_facts
 			(id, organization_id, topic_key, content, fact_type, status, review_status, use_policy, metadata)
 			VALUES
 			('fact-written', '${ORG_1}', 'learning-feed:lesson:general:general:naming', 'Written lesson.', 'preference', 'active', 'confirmed', 'requires_user_confirmation', NULL),
 			('fact-mined', '${ORG_1}', 'learning-feed:decision:general:general:communication', 'Mined lesson.', 'preference', 'active', 'confirmed', 'requires_user_confirmation',
 			 '{"learningFeed":{"autoConfirmed":true,"scope":{"topic":"communication"},"evidence":${REPLY_EVIDENCE}}}')`);
-		const client = lessonClient(sqlite);
+		const client = lessonClient(core);
 		const deliveredId = await sessionIn(false);
 		const delivered = await client.getSessionLessons({
 			harness: "codex",
@@ -324,19 +312,17 @@ describe("getSessionLessons holdout and delivery log", () => {
 		// Neither an anonymous delivery nor a retry should add a log row.
 		await client.getSessionLessons({ harness: "codex" });
 		await client.getSessionLessons({ harness: "codex", sessionId: holdoutId });
-		const rows = sqlite
-			.prepare(
-				"SELECT thread_id, metadata FROM learning_interaction_events WHERE surface = 'lesson_delivery' AND event_kind = 'delivered'",
-			)
-			.all() as Array<{
+		const { rows } = await core.engine.query<{
 			thread_id: string;
-			metadata: string;
-		}>;
+			metadata: unknown;
+		}>(
+			"SELECT thread_id, metadata FROM learning_interaction_events WHERE surface = 'lesson_delivery' AND event_kind = 'delivered'",
+		);
 		expect(rows.map((row) => row.thread_id).sort()).toEqual(
 			[deliveredId, holdoutId].sort(),
 		);
 		const holdoutRow = rows.find((row) => row.thread_id === holdoutId)!;
-		expect(JSON.parse(holdoutRow.metadata)).toMatchObject({
+		expect(holdoutRow.metadata).toMatchObject({
 			holdout: true,
 			lessonIds: ["fact-written"],
 			measured: [

@@ -1,10 +1,11 @@
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
+import type { SkillEntry } from "@tedix/db/schema/cognitive";
 import {
-	type SkillEntry,
+	dispatcherHealthReports,
+	projects,
 	skillEntries,
 	skillSchedules,
-} from "@tedix/db/schema/cognitive";
+} from "@tedix/db/schema-pg/core";
 import {
 	afterEach,
 	beforeEach,
@@ -13,16 +14,11 @@ import {
 	it,
 	vi,
 } from "vite-plus/test";
-import type { BaseContext } from "../orpc";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { dispatcherHealthReports } from "@tedix/db/schema/dispatcher-health";
 import {
-	osWorkspaceResources,
-	osWorkspaces,
-} from "@tedix/db/schema/os-workspaces";
-import { projects } from "@tedix/db/schema/projects";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../../test/core-postgres";
+import type { BaseContext } from "../orpc";
 import { userContext, apiKeyContext } from "../test-context";
 
 /**
@@ -142,7 +138,6 @@ function ownerContext(): BaseContext {
 const skillsClient = (context: BaseContext = ownerContext()) =>
 	createRouterClient(skillsContractRouter, { context });
 
-const openDatabases: DatabaseSync[] = [];
 beforeEach(() => {
 	vi.clearAllMocks();
 	mocks.getSkillSchedule.mockResolvedValue(STORED_SCHEDULE);
@@ -151,23 +146,20 @@ beforeEach(() => {
 });
 afterEach(() => {
 	vi.restoreAllMocks();
-	for (const sqlite of openDatabases.splice(0)) sqlite.close();
 });
 
-function humanContext(role: string, status = "active") {
-	const sqlite = new DatabaseSync(":memory:");
-	openDatabases.push(sqlite);
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(schemaDdl(organizationMembers));
-	sqlite
-		.prepare(
-			"INSERT INTO organization_members (id, organization_id, user_id, descope_user_id, email, role, status) VALUES ('membership-1', ?, 'human-1', 'subject-1', 'person@example.test', ?, ?)",
-		)
-		.run(ORG_ID, role, status);
+async function humanContext(role: string, status = "active") {
+	const core = await migratedCoreFixture();
+	await seedCoreOrganizations(core.db, ORG_ID);
+	await core.engine.query(
+		"INSERT INTO organization_members (id, organization_id, user_id, descope_user_id, email, role, status) VALUES ('membership-1', $1, 'human-1', 'subject-1', 'person@example.test', $2, $3)",
+		[ORG_ID, role, status],
+	);
 	return {
-		sqlite,
+		core,
 		context: userContext({
-			env: { ENVIRONMENT: "test", DB: createD1Facade(sqlite) } as never,
+			env: { ENVIRONMENT: "test" } as never,
+			db: core.db,
 			sub: "subject-1",
 			permissions: ["tedis:update"],
 			roles: ["owner"],
@@ -216,7 +208,7 @@ describe("skills.improve keeps a scheduled skill running", () => {
 		"removes a manifest schedule %s and its timer without rewriting the workflow",
 		async (_label, content) => {
 			useSkill(skillFixture({ content, files: RUN_FILES }));
-			const h = humanContext("owner");
+			const h = await humanContext("owner");
 			const remove = () =>
 				skillsClient(h.context).removeSchedule({ id: "skill-1" });
 			expect(await remove()).toEqual({ skillId: "skill-1", removed: true });
@@ -240,7 +232,7 @@ describe("skills.improve keeps a scheduled skill running", () => {
 	it("refuses schedule removal by a member", async () => {
 		useSkill(skillFixture());
 		await expect(
-			skillsClient(humanContext("member").context).removeSchedule({
+			skillsClient((await humanContext("member")).context).removeSchedule({
 				id: "skill-1",
 			}),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
@@ -355,9 +347,9 @@ describe("skills.improve draft reactivation is a human owner/admin decision", ()
 	it.each(["owner", "admin"])(
 		"allows an active %s and resumes the paused schedule",
 		async (role) => {
-			const { entry } = await skillsClient(humanContext(role).context).improve(
-				REACTIVATE,
-			);
+			const { entry } = await skillsClient(
+				(await humanContext(role)).context,
+			).improve(REACTIVATE);
 			expect(entry).toMatchObject({
 				lifecycleState: "active",
 				revision: 8,
@@ -381,25 +373,31 @@ describe("skills.improve draft reactivation is a human owner/admin decision", ()
 	);
 
 	it.each([
-		["a persisted member", () => humanContext("member", "active").context],
-		["a suspended owner", () => humanContext("owner", "suspended").context],
+		[
+			"a persisted member",
+			async () => (await humanContext("member", "active")).context,
+		],
+		[
+			"a suspended owner",
+			async () => (await humanContext("owner", "suspended")).context,
+		],
 		["the owning tedi over a service binding", ownerContext],
 		["a tedi", () => ({ ...ownerContext(), authType: "tedi" as const })],
 		["an API key", () => apiKeyContext({ scopes: ["mcp:skills"] })],
 		[
 			"a human forwarded for a tedi",
-			() => ({ ...humanContext("owner").context, tediId: OWNER }),
+			async () => ({ ...(await humanContext("owner")).context, tediId: OWNER }),
 		],
 		[
 			"a human forwarded for an external agent",
-			() => ({
-				...humanContext("owner").context,
+			async () => ({
+				...(await humanContext("owner")).context,
 				externalAgentPrincipalId: "external-agent",
 			}),
 		],
 	])("refuses forced reactivation by %s", async (_who, context) => {
 		await expect(
-			skillsClient(context()).improve(REACTIVATE),
+			skillsClient(await context()).improve(REACTIVATE),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expectNoWrite();
 	});
@@ -412,31 +410,19 @@ describe("skills.improve draft reactivation is a human owner/admin decision", ()
 	});
 });
 
-/** Backs the skill and schedule queries with real rows in `h.sqlite`. */
+/** Backs the skill and schedule queries with real rows in `h.core`. */
 async function useStoredSkill(scheduleEnabled = true) {
-	const h = humanContext("owner");
-	h.sqlite.exec(
-		schemaDdl(
-			skillEntries,
-			skillSchedules,
-			dispatcherHealthReports,
-			projects,
-			osWorkspaces,
-			osWorkspaceResources,
-		),
-	);
-	h.sqlite.exec(`
-		CREATE TABLE tedis (id TEXT PRIMARY KEY, organization_id TEXT, policy_pack_id TEXT, name TEXT, display_name TEXT);
-		CREATE TABLE policy_packs (id TEXT PRIMARY KEY, organization_id TEXT, definition TEXT);
-		CREATE TABLE skill_runs (id TEXT PRIMARY KEY, organization_id TEXT, skill_id TEXT, skill_revision INTEGER, status TEXT, result TEXT);
-		CREATE TABLE skill_run_artifacts (id TEXT PRIMARY KEY, run_id TEXT, path TEXT, outcome TEXT, attempt INTEGER NOT NULL DEFAULT 1);
-		INSERT INTO tedis VALUES ('tedi-owner', 'org-1', 'policy-1', 'owner', NULL);
-		INSERT INTO policy_packs VALUES ('policy-1', 'org-1', '{"paceLayerPolicy":{"differentiation":{"evalRequired":false}}}');
+	const h = await humanContext("owner");
+	await h.core.engine.exec(`
+		INSERT INTO policy_packs (id, organization_id, name, slug, scope, target, status, version, published_at, published_by, definition)
+		VALUES ('policy-1', 'org-1', 'Policy', 'policy', 'organization', 'shared', 'active', 1, '2026-01-01T00:00:00Z', 'operator', '{"paceLayerPolicy":{"differentiation":{"evalRequired":false}}}');
+		INSERT INTO tedis (id, organization_id, policy_pack_id, name, slug)
+		VALUES ('tedi-owner', 'org-1', 'policy-1', 'owner', 'owner');
 	`);
-	await h.context.db
+	await h.core.pg
 		.insert(skillEntries)
 		.values(skillFixture({ lifecycleState: "active", files: RUN_FILES }));
-	await h.context.db
+	await h.core.pg
 		.insert(skillSchedules)
 		.values({ ...STORED_SCHEDULE, enabled: scheduleEnabled });
 	const lookups = await vi.importActual<
@@ -477,9 +463,10 @@ async function expectArchivedThenRecover(
 	expect(archived?.content).toContain("enabled: false");
 	expect((await schedule())?.enabled).toBe(false);
 	if (legacy)
-		h.sqlite
-			.prepare("UPDATE skill_entries SET content = ? WHERE id = 'skill-1'")
-			.run(SCHEDULED_DOC);
+		await h.core.engine.query(
+			"UPDATE skill_entries SET content = $1 WHERE id = 'skill-1'",
+			[SCHEDULED_DOC],
+		);
 	if (fullRestore) {
 		await client.restore({ id: "skill-1" });
 		expect(await entry()).toMatchObject({
@@ -514,7 +501,7 @@ const ARCHIVE_ACTIONS = {
 		client.archive({ id: "skill-1", acknowledgeUsedBy }),
 	archiveMany: async ({ h, client, entry }: StoredSkill) => {
 		const second = { id: "skill-2", slug: "second", content: "# 2", files: {} };
-		await h.context.db.insert(skillEntries).values(skillFixture(second));
+		await h.core.pg.insert(skillEntries).values(skillFixture(second));
 		await client.archiveMany({
 			skills: [{ id: "skill-1", acknowledgeUsedBy }, { id: "skill-2" }],
 		});
@@ -526,7 +513,7 @@ describe("archive persistence through skill actions", () => {
 	it("requires separate acknowledgements for reporters with the same machine name", async () => {
 		const { h, client, entry } = await useStoredSkill(false);
 		const now = new Date().toISOString();
-		await h.context.db.insert(dispatcherHealthReports).values(
+		await h.core.pg.insert(dispatcherHealthReports).values(
 			["reporter-a", "reporter-b"].map((reporterId) => ({
 				orgId: ORG_ID,
 				reporterId,
@@ -593,7 +580,7 @@ it.each([
 		]);
 		const client = createRouterClient(
 			{ control: procedure },
-			{ context: humanContext("owner").context },
+			{ context: (await humanContext("owner")).context },
 		);
 		await expect(
 			client.control({ factory: "nightly-ingest" }),
@@ -610,7 +597,7 @@ describe("factory archive stops its skill unless something else still uses it", 
 		variant: "paused" | "active" | "unslugged" | "shared" | "runner",
 	) {
 		const stored = await useStoredSkill(variant === "active");
-		const { db } = stored.h.context;
+		const db = stored.h.core.pg;
 		const project = {
 			id: "factory-project",
 			orgId: ORG_ID,

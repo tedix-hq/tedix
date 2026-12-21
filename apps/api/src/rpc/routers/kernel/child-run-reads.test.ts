@@ -1,11 +1,13 @@
-import { createApiSqliteFixture } from "../__tests__/api-sqlite";
+import { createApiPostgresFixture } from "../__tests__/api-postgres";
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
+import type { tediRuntimeEvents } from "@tedix/db/schema";
 import {
+	organizations,
 	tediArtifacts as tediArtifactsTable,
-	type tediRuntimeEvents,
 	tediRuntimeEvents as tediRuntimeEventsTable,
-} from "@tedix/db/schema";
-import { describe, expect, it, onTestFinished } from "vite-plus/test";
+	tedis,
+} from "@tedix/db/schema-pg/core";
+import { describe, expect, it } from "vite-plus/test";
 import type { BaseContext } from "../../orpc";
 import { childRunFinalAssistantResultFromEvents } from "./child-run-assistant-result";
 import { buildHomeChildRunTree } from "./child-run-tree";
@@ -879,7 +881,7 @@ describe("delegated child ledger reads", () => {
 			payload: { role: "assistant", content },
 		});
 
-	function ledger(
+	async function ledger(
 		events: EventRow[],
 		opts: {
 			artifacts?: (typeof tediArtifactsTable.$inferInsert)[];
@@ -889,8 +891,8 @@ describe("delegated child ledger reads", () => {
 		} = {},
 	) {
 		let eventReadCalls = 0;
-		const fixture = createApiSqliteFixture({
-			onPrepare(query) {
+		const fixture = await createApiPostgresFixture({
+			onQuery(query) {
 				if (query.includes('from "tedi_runtime_events"')) {
 					eventReadCalls++;
 					if (eventReadCalls <= (opts.eventFailures ?? 0))
@@ -900,9 +902,21 @@ describe("delegated child ledger reads", () => {
 					throw opts.artifactError;
 			},
 		});
-		onTestFinished(() => fixture.sqlite.close());
-		fixture.seed(tediRuntimeEventsTable, events);
-		fixture.seed(tediArtifactsTable, opts.artifacts ?? []);
+		await fixture.seed(
+			organizations,
+			["org-1", "org-other"].map((id) => ({ id, name: id, slug: id })),
+		);
+		await fixture.seed(
+			tedis,
+			[TEDI_ID, "tedi-other"].map((id) => ({
+				id,
+				organizationId: "org-1",
+				name: id,
+				slug: id,
+			})),
+		);
+		await fixture.seed(tediRuntimeEventsTable, events);
+		await fixture.seed(tediArtifactsTable, opts.artifacts ?? []);
 		return {
 			context: {
 				db: fixture.db,
@@ -918,7 +932,7 @@ describe("delegated child ledger reads", () => {
 	] as const)(
 		"reads the declaration only from the latest final: %s",
 		async (content, outcome) => {
-			const { context } = ledger([
+			const { context } = await ledger([
 				ledgerEvent("run.completed", 50),
 				ledgerEvent("message.completed", 40, {
 					payload: { role: "tool", content: "Outcome: succeeded" },
@@ -937,7 +951,7 @@ describe("delegated child ledger reads", () => {
 	);
 
 	it("reads an authoritative task outcome when optional artifact lookup fails", async () => {
-		const { context } = ledger(
+		const { context } = await ledger(
 			[finalAnswer("Outcome: succeeded\nThe requested answer is ready.", 10)],
 			{
 				artifacts: [artifact],
@@ -954,7 +968,7 @@ describe("delegated child ledger reads", () => {
 	});
 
 	it("recovers the scoped final answer behind newer activity", async () => {
-		const { context } = ledger([
+		const { context } = await ledger([
 			ledgerEvent("run.completed", 50),
 			ledgerEvent("tool.completed", 40, {
 				payload: { result: "Outcome: succeeded" },
@@ -981,7 +995,7 @@ describe("delegated child ledger reads", () => {
 		{ reason: "no final answer", eventFailures: 0 },
 		{ reason: "exhausted transient retries", eventFailures: Infinity },
 	])("reports unavailable with $reason", async ({ eventFailures }) => {
-		const { context, eventReadCalls } = ledger(
+		const { context, eventReadCalls } = await ledger(
 			[ledgerEvent("run.completed", 20)],
 			{ eventFailures },
 		);
@@ -999,7 +1013,7 @@ describe("delegated child ledger reads", () => {
 			const activity = ledgerEvent("tool.completed", 50);
 			const answer = finalAnswer("The requested answer is ready.", 40);
 			const terminal = ledgerEvent(kind, 20);
-			const { context } = ledger([
+			const { context } = await ledger([
 				activity,
 				answer,
 				ledgerEvent("tool.started", 30),
@@ -1018,7 +1032,7 @@ describe("delegated child ledger reads", () => {
 
 	it("reads only evidence for the exact auto-dispatch child in the context organization", async () => {
 		const terminal = ledgerEvent("run.completed", 20);
-		const { context } = ledger(
+		const { context } = await ledger(
 			[
 				terminal,
 				...otherScopes.map((scope) => ledgerEvent("run.failed", 30, scope)),
@@ -1046,7 +1060,7 @@ describe("delegated child ledger reads", () => {
 
 	it("returns evidence after a transient D1 transport failure", async () => {
 		const terminal = ledgerEvent("run.completed", 20);
-		const { context } = ledger([terminal], { eventFailures: 1 });
+		const { context } = await ledger([terminal], { eventFailures: 1 });
 		const result = await readChildRunEvidenceRows(context, {
 			...ref,
 			...limits,
@@ -1057,13 +1071,13 @@ describe("delegated child ledger reads", () => {
 
 	it("surfaces a schema error without retrying", async () => {
 		const eventError = new Error("no such column: nonexistent");
-		const { context, eventReadCalls } = ledger([], {
+		const { context, eventReadCalls } = await ledger([], {
 			eventFailures: 3,
 			eventError,
 		});
 		await expect(
 			readChildRunEvidenceRows(context, { ...ref, ...limits }),
-		).rejects.toMatchObject({ cause: eventError });
+		).rejects.toBe(eventError);
 		expect(eventReadCalls()).toBe(1);
 	});
 });

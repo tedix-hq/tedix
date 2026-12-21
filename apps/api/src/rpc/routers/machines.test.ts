@@ -1,16 +1,4 @@
-import { workItems } from "@tedix/db/schema/work-items";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
-import { tediApprovalRequests } from "@tedix/db/schema/approvals";
-import { tediApprovalExecutionReceipts } from "@tedix/db/schema/approval-simulations";
-import {
-	auditEvents,
-	auditDeliveryOutbox,
-} from "@tedix/db/schema/audit-events";
-import { decisionEdges } from "@tedix/db/schema/decision-graph";
-import {
-	osApprovalRules,
-	osApprovalPolicyRevisions,
-} from "@tedix/db/schema/os-approval-rules";
 import { dispatchApprovedHomeMachineWrite } from "../../services/home-machine-write";
 import { tediApprovalsContractRouter } from "./tedi-approvals";
 /**
@@ -32,31 +20,18 @@ import {
 	MACHINE_CHECKOUT_ISOLATION,
 	MACHINE_CHECKOUT_ISOLATION_KEY,
 } from "@tedix/api-contract/schemas/machine-grants";
-import { createDbClient } from "@tedix/db/client";
-import { apiKeys } from "@tedix/db/schema/api-keys";
-import { dispatcherHealthReports } from "@tedix/db/schema/dispatcher-health";
 import {
 	externalAgentMcpCredentials,
 	externalAgentPrincipals,
 	externalAgentSessions,
 } from "@tedix/db/schema/external-agent-identity";
 import { GatewayChangeRecordSchema } from "@tedix/api-contract/schemas/audit";
-import {
-	machineDevices,
-	machineToolCalls,
-	machineToolGrants,
-	machineToolPolls,
-} from "@tedix/db/schema/machines";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { organizations } from "@tedix/db/schema/organizations";
-import { tedis } from "@tedix/db/schema/tedis";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import { TEDI_RUNTIME_SERVICE_BINDING_SCOPES } from "../../../../tedi-runtime/src/platform-client-factory";
 import { MachineConnectionDO } from "../../services/machine-connection-do";
 import { verifyMachineConnectionTicket } from "../../services/machine-connections";
+import { withCoreStore } from "@tedix/db/core-store/scope";
+import { migratedCoreFixture } from "../../../test/core-postgres";
 import { installOrganizationLogFixture } from "../../../test/organization-log-fixture";
 import type { BaseContext } from "../orpc";
 import { dispatcherHealthContractRouter } from "./dispatcher-health";
@@ -92,40 +67,12 @@ const without = (scope: string) =>
 const refuses = (call: Promise<unknown>, code = "FORBIDDEN") =>
 	expect(call).rejects.toMatchObject({ code });
 
-const databases: DatabaseSync[] = [];
-afterEach(() => {
-	for (const db of databases.splice(0)) db.close();
-});
-
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	databases.push(sqlite);
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(
-		schemaDdl(
-			organizations,
-			organizationMembers,
-			tedis,
-			apiKeys,
-			externalAgentMcpCredentials,
-			externalAgentPrincipals,
-			externalAgentSessions,
-			dispatcherHealthReports,
-			machineToolCalls,
-			machineToolGrants,
-			machineToolPolls,
-			machineDevices,
-			tediApprovalRequests,
-			tediApprovalExecutionReceipts,
-			auditEvents,
-			auditDeliveryOutbox,
-			decisionEdges,
-			workItems,
-			osApprovalRules,
-			osApprovalPolicyRevisions,
-		),
-	);
-	sqlite.exec(`INSERT INTO organizations(id,name,slug) VALUES('${ORG}','Example','example'),('${OTHER_ORG}','Other','other');
+async function fixture() {
+	const core = await migratedCoreFixture();
+	const query = async (sql: string, params: unknown[] = []) =>
+		(await core.engine.query(sql, params)).rows;
+	await core.engine
+		.exec(`INSERT INTO organizations(id,name,slug) VALUES('${ORG}','Example','example'),('${OTHER_ORG}','Other','other');
 		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES
 			('m1','${ORG}','owner-subject','owner','owner@example.test','owner','active'),
 			('m2','${ORG}','member-subject','member','member@example.test','member','active'),
@@ -138,14 +85,15 @@ function fixture() {
 		INSERT INTO external_agent_principals(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id,created_at,updated_at) VALUES
 			('${AGENT}','${ORG}','codex-local','Codex','owner_user','member','user','member','2026-11-19','2026-11-19');
 		INSERT INTO external_agent_sessions(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,credit_eligible,started_at,last_seen_at) VALUES
-			('${AGENT_SESSION}','${ORG}','${AGENT}','codex:one','codex','1','p','m','1','explicit',0,'2026-11-19','2026-11-19');`);
-	const facade = createD1Facade(sqlite);
+			('${AGENT_SESSION}','${ORG}','${AGENT}','codex:one','codex','1','p','m','1','explicit',false,'2026-11-19','2026-11-19');`);
 	const store = installOrganizationLogFixture();
 	const base = {
-		db: createDbClient(facade),
+		db: core.db,
 		env: {
 			ENVIRONMENT: "test",
-			DB: facade,
+			// The machine connection and command wake open their own core scope.
+			CORE_STORE: "postgres",
+			CORE_DATABASE_URL: core.url,
 			APPROVAL_WORKFLOW: {
 				create: async () => ({}),
 				get: async () => ({ sendEvent: async () => {} }),
@@ -255,15 +203,15 @@ function fixture() {
 					...GatewayChangeRecordSchema.parse(record),
 				})),
 		);
-	const callCount = () =>
-		sqlite.prepare("SELECT count(*) AS n FROM machine_tool_calls").get();
+	const callCount = async () =>
+		(await query("SELECT count(*)::int AS n FROM machine_tool_calls"))[0];
 	type Client = ReturnType<typeof person>;
 	type Claim = Parameters<Client["machines"]["claimToolCalls"]>[0];
 	/** The calls a runner claims as reporter-1 of Studio, unless told otherwise. */
 	const claims = async (client: Client, extra: Partial<Claim> = {}) =>
 		(await client.machines.claimToolCalls({ ...claim, ...extra })).calls;
 	return {
-		sqlite,
+		query,
 		store,
 		base,
 		person,
@@ -278,7 +226,7 @@ function fixture() {
 }
 
 async function reportingFixture(machineTools?: string[]) {
-	const f = fixture();
+	const f = await fixture();
 	const runner = f.person("member-subject");
 	await f.report(runner, machineTools === undefined ? {} : { machineTools });
 	return { ...f, runner };
@@ -286,7 +234,7 @@ async function reportingFixture(machineTools?: string[]) {
 
 describe("machines", () => {
 	it("lists the machines of the caller's organization only", async () => {
-		const f = fixture();
+		const f = await fixture();
 		const member = f.person("member-subject");
 		await f.report(member, { cliVersion: "0.24.0" });
 		await f.report(member, { cliVersion: "0.24.1" });
@@ -323,11 +271,11 @@ describe("machines", () => {
 		}).machines;
 		await refuses(viaGateway.requestToolCall(readFile));
 		await refuses(viaGateway.readToolCall({ callId }));
-		expect(f.callCount()).toEqual({ n: 1 });
+		expect(await f.callCount()).toEqual({ n: 1 });
 	});
 
 	it("links Macs as separate devices, claims only with the device key and refuses a revoked Mac", async () => {
-		const f = fixture();
+		const f = await fixture();
 		const member = f.person("member-subject");
 		const second = f.person("second-subject");
 		const owner = f.person("owner-subject");
@@ -373,13 +321,12 @@ describe("machines", () => {
 			(await member.machines.list()).machines.map((m) => m.machineName),
 		).toEqual(["studio (2)"]);
 		await refuses(f.runtime("tedi-1").machines.linkDevice({ name: "Studio" }));
-		const events = f.sqlite
-			.prepare(
-				`SELECT organization_id, action, actor_id, actor_type
-				FROM audit_events WHERE resource_type = 'machine_device' AND resource_id = ?
-				ORDER BY action`,
-			)
-			.all(device.id);
+		const events = await f.query(
+			`SELECT organization_id, action, actor_id, actor_type
+			FROM audit_events WHERE resource_type = 'machine_device' AND resource_id = $1
+			ORDER BY action`,
+			[device.id],
+		);
 		expect(events).toEqual([
 			{
 				organization_id: ORG,
@@ -397,7 +344,7 @@ describe("machines", () => {
 	});
 
 	it("pushes a call over the machine's open connection and stores the answer sent back on it", async () => {
-		const f = fixture();
+		const f = await fixture();
 		const sockets: unknown[] = [];
 		const kv = new Map();
 		const connection = new MachineConnectionDO(
@@ -491,7 +438,7 @@ describe("machines", () => {
 		])
 			await refuses(request(input), "BAD_REQUEST");
 
-		f.sqlite.exec(
+		await f.query(
 			"UPDATE dispatcher_health_reports SET reported_at = '2026-01-01T00:00:00.000Z'",
 		);
 		expect((await runner.machines.list()).machines[0]?.online).toBe(false);
@@ -559,7 +506,7 @@ describe("machines", () => {
 		);
 
 		// Once there is a known owner again, each different input is held independently.
-		f.sqlite.exec(
+		await f.query(
 			"DELETE FROM dispatcher_health_reports WHERE reporter_id = 'another-reporter'",
 		);
 		const second = await f.runtime("tedi-1").machines.requestToolCall({
@@ -638,9 +585,9 @@ describe("machines", () => {
 		expect((await second.listGrants({})).grants).toEqual([]);
 		await refuses(second.revokeGrant({ grantId: grant.grantId }), "NOT_FOUND");
 
-		f.sqlite
-			.prepare("UPDATE machine_tool_grants SET expires_at = ?")
-			.run(new Date(Date.now() - 1_000).toISOString());
+		await f.query("UPDATE machine_tool_grants SET expires_at = $1", [
+			new Date(Date.now() - 1_000).toISOString(),
+		]);
 		await refuses(run("git status"));
 		expect((await owner.machines.listGrants({})).grants).toEqual([]);
 		expect(
@@ -672,12 +619,13 @@ describe("machines", () => {
 		expect(await run("gh pr list")).toMatchObject({ status: "pending" });
 		// A grant revoked before the listed range is not shown, even if it
 		// would otherwise still run.
-		f.sqlite
-			.prepare("UPDATE machine_tool_grants SET revoked_at = ? WHERE id = ?")
-			.run(
+		await f.query(
+			"UPDATE machine_tool_grants SET revoked_at = $1 WHERE id = $2",
+			[
 				new Date(Date.now() - 8 * 24 * 3_600_000).toISOString(),
 				status!.grantId,
-			);
+			],
+		);
 		expect(
 			(await owner.machines.listGrants({ includeInactive: true })).grants.map(
 				(g) => g.grantId,
@@ -701,11 +649,14 @@ describe("machines", () => {
 		).toBe(1);
 		expect(routine.grants[0]?.assignmentId).toBeTruthy();
 		expect(
-			f.sqlite
-				.prepare(`SELECT json_type(metadata) AS kind,
-			json_extract(metadata, '$.assignmentId') AS assignment
-			FROM audit_events WHERE resource_id = ? AND action = 'machine_grant.created'`)
-				.get(routine.grants[0]!.grantId),
+			(
+				await f.query(
+					`SELECT jsonb_typeof(metadata) AS kind,
+			metadata->>'assignmentId' AS assignment
+			FROM audit_events WHERE resource_id = $1 AND action = 'machine_grant.created'`,
+					[routine.grants[0]!.grantId],
+				)
+			)[0],
 		).toMatchObject({
 			kind: "object",
 			assignment: routine.grants[0]!.assignmentId,
@@ -881,7 +832,7 @@ describe("machines", () => {
 	});
 
 	it("lets a verified MCP runner list and revoke grants only on its enrolled Mac", async () => {
-		const f = fixture();
+		const f = await fixture();
 		// Even a runner enrolled by an org owner only manages its own Mac.
 		const owner = f.person("owner-subject");
 		await f.report(owner, { machineTools: ["read_file"] });
@@ -954,12 +905,10 @@ describe("machines", () => {
 		).toMatchObject({ grantId: studio.grantId, active: false });
 		expect((await list().listGrants({})).grants).toEqual([]);
 		expect(
-			f.sqlite
-				.prepare(
-					"SELECT actor_id, actor_type FROM audit_events WHERE action = 'machine_grant.revoked'",
-				)
-				.get(),
-		).toEqual({ actor_id: AGENT, actor_type: "external_agent" });
+			await f.query(
+				"SELECT actor_id, actor_type FROM audit_events WHERE action = 'machine_grant.revoked'",
+			),
+		).toEqual([{ actor_id: AGENT, actor_type: "external_agent" }]);
 		await db
 			.update(externalAgentPrincipals)
 			.set({ createdById: "member-subject" });
@@ -967,7 +916,9 @@ describe("machines", () => {
 		await db
 			.update(externalAgentPrincipals)
 			.set({ createdById: "owner-subject" });
-		await db.update(externalAgentSessions).set({ status: "ended" });
+		await db
+			.update(externalAgentSessions)
+			.set({ status: "ended", endedAt: new Date().toISOString() });
 		await refuses(list().listGrants({}));
 	});
 
@@ -1130,8 +1081,13 @@ describe("machine change records", () => {
 			{ callId: backgroundId, ok: true, result: `Exit code 2\n${SECRET}` },
 			{ callId: foregroundId, ok: true, result: "Exit code 0\n" },
 		];
-		await runner.machines.claimToolCalls({ ...claim, results });
-		await runner.machines.claimToolCalls({ ...claim, results });
+		// The wake builds its own context, which reads the request's core scope.
+		const claimInScope = () =>
+			withCoreStore(f.base.env, () =>
+				runner.machines.claimToolCalls({ ...claim, results }),
+			);
+		await claimInScope();
+		await claimInScope();
 		expect(sent).toEqual([
 			expect.objectContaining({
 				kind: "tedi_turn",
@@ -1192,14 +1148,14 @@ describe("machine change records", () => {
 			throw new Error("The organization log store is unreachable");
 		};
 		await expect(f.approvedWrite(command)).rejects.toThrow();
-		expect(f.callCount()).toEqual({ n: 0 });
+		expect(await f.callCount()).toEqual({ n: 0 });
 	});
 });
 
 describe("listing machine tool calls", () => {
 	const RESULT = "sentinel-91c4-result-text";
 	/** Callers that are not a signed-in owner or admin of the organization. */
-	const nonAdmins = (f: ReturnType<typeof fixture>) => [
+	const nonAdmins = (f: Awaited<ReturnType<typeof fixture>>) => [
 		f.person("member-subject"),
 		f.person("owner-subject", ORG, { externalAgentPrincipalId: AGENT }),
 		f.runtime("tedi-1"),
@@ -1249,7 +1205,7 @@ describe("listing machine tool calls", () => {
 	});
 
 	it("exports and restores machine state only for an owner or admin of an organization that keeps it in its own store", async () => {
-		const f = fixture();
+		const f = await fixture();
 		const snapshot = {
 			orgId: ORG,
 			calls: [],
@@ -1311,8 +1267,9 @@ describe("listing machine tool calls", () => {
 		for (let i = 0; i < 4; i++)
 			queued.push((await f.approvedWrite(command)).callId);
 		// Three calls share one instant, so the cursor must break ties by id.
-		f.sqlite.exec(
-			`UPDATE machine_tool_calls SET created_at = '${new Date(Date.now() - 60_000).toISOString()}' WHERE id != '${queued[3]}'`,
+		await f.query(
+			"UPDATE machine_tool_calls SET created_at = $1 WHERE id != $2",
+			[new Date(Date.now() - 60_000).toISOString(), queued[3]],
 		);
 		const owner = f.person("owner-subject");
 		const readPages = async (order?: "newest") => {

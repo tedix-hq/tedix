@@ -1,16 +1,4 @@
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
-import {
-	billingAccounts,
-	billingCreditTopUps,
-	billingUsageReservations,
-	organizations,
-	tediCallCosts,
-	tedis,
-} from "@tedix/db/schema";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { RPCHandler } from "@orpc/server/fetch";
 import { BillingConflictError } from "@tedix/db/queries/billing/credit-top-ups";
 import * as billingDashboard from "@tedix/db/queries/billing/dashboard";
@@ -24,6 +12,11 @@ import * as runnerUsage from "@tedix/db/queries/work-items/runner-usage";
 import * as workCostVariance from "@tedix/db/queries/work-items/work-cost-variance";
 import * as dispatcherHealth from "@tedix/db/queries/work-items/dispatcher-health-reports";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+	seedUnchecked,
+} from "../../../test/core-postgres";
 import type { BaseContext } from "../orpc";
 
 const cloudflareCosts = vi.hoisted(() => vi.fn());
@@ -215,21 +208,17 @@ async function rpc(procedure: string, input: unknown, ctx: BaseContext) {
 		body: await result.response!.text(),
 	};
 }
-function sqliteAdmin(
-	sqlite: DatabaseSync,
-	beforePrepare?: (query: string) => void,
-): BaseContext {
-	const ctx = context(["platform:admin"]);
-	ctx.db = createDbClient(
-		createD1Facade({
-			prepare(query) {
-				beforePrepare?.(query);
-				return sqlite.prepare(query);
-			},
-			exec: (query) => sqlite.exec(query),
-		}),
+type Engine = Awaited<ReturnType<typeof migratedCoreFixture>>["engine"];
+/** A platform admin on migrated Postgres; `beforeQuery` runs before each query is sent. */
+async function postgresAdmin(
+	beforeQuery?: (query: string, engine: Engine) => void,
+) {
+	const core = await migratedCoreFixture((query) =>
+		beforeQuery?.(query, core.engine),
 	);
-	return ctx;
+	const ctx = context(["platform:admin"]);
+	ctx.db = core.db;
+	return { ctx, core };
 }
 function billingAccountRow(periodStart: string, periodEnd: string) {
 	return `
@@ -609,23 +598,22 @@ describe("billing period correction errors", () => {
 			status,
 			code,
 		) => {
-			const sqlite = new DatabaseSync(":memory:");
-			sqlite.exec("PRAGMA foreign_keys = OFF;");
-			sqlite.exec(
-				schemaDdl(organizations, billingAccounts, billingUsageReservations),
-			);
-			if (options.account !== false)
-				sqlite.exec(billingAccountRow(window.periodStart, window.periodEnd));
-			const ctx = sqliteAdmin(sqlite, (query) => {
+			const { ctx, core } = await postgresAdmin((query, engine) => {
 				// Another writer bumps the version between this read and its write.
+				// The session sends queries in call order, so this lands first.
 				if (
 					options.bumpBeforeUpdate &&
 					/^update "billing_accounts"/i.test(query)
 				)
-					sqlite.exec(
+					void engine.exec(
 						"UPDATE billing_accounts SET entitlement_version = entitlement_version + 1",
 					);
 			});
+			if (options.account !== false)
+				await seedUnchecked(
+					core.engine,
+					billingAccountRow(window.periodStart, window.periodEnd),
+				);
 			const result = await rpc(
 				"correctBillingPeriod",
 				{ organizationId, reason: "wrong window", ...input },
@@ -639,10 +627,8 @@ describe("billing period correction errors", () => {
 
 describe("operator top-up grant errors", () => {
 	async function grant(seed: string) {
-		const sqlite = new DatabaseSync(":memory:");
-		sqlite.exec("PRAGMA foreign_keys = OFF;");
-		sqlite.exec(schemaDdl(billingAccounts, billingCreditTopUps));
-		sqlite.exec(seed);
+		const { ctx, core } = await postgresAdmin();
+		if (seed) await seedUnchecked(core.engine, seed);
 		return rpc(
 			"grantTopUpCredits",
 			{
@@ -651,7 +637,7 @@ describe("operator top-up grant errors", () => {
 				idempotencyKey: "reused-key",
 				reason: "goodwill",
 			},
-			sqliteAdmin(sqlite),
+			ctx,
 		);
 	}
 	it("returns NOT_FOUND when the organization has no billing account", async () => {
@@ -1040,14 +1026,10 @@ describe("Cloudflare account costs require platform authority", () => {
 				},
 			]);
 		creditStorage.getCreditPoolSnapshot.mockResolvedValue(null);
-		using sqlite = new DatabaseSync(":memory:");
-		sqlite.exec(schemaDdl(organizations, tedis, tediCallCosts));
-		sqlite
-			.prepare(
-				"INSERT INTO organizations (id, name, slug) VALUES (?, ?, ?), (?, ?, ?)",
-			)
-			.run(organizationId, "Tenant", "tenant", "other-org", "Other", "other");
-		const { db } = sqliteAdmin(sqlite);
+		const {
+			ctx: { db },
+		} = await postgresAdmin();
+		await seedCoreOrganizations(db, organizationId, "other-org");
 		const imageCall = {
 			orgId: organizationId,
 			source: "vertex-direct:workspace-image",

@@ -1,9 +1,6 @@
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import {
 	afterEach,
 	beforeEach,
@@ -12,6 +9,7 @@ import {
 	it,
 	vi,
 } from "vite-plus/test";
+import { migratedCoreFixture } from "../../../../test/core-postgres";
 import type { BaseContext } from "../../orpc";
 import { workApprovalsContractRouter } from "../work-approvals";
 import { admitWorkAttempt } from "../work-items/attempt-admission";
@@ -26,10 +24,9 @@ const ORG_ID = "00000000-0000-4000-8000-000000000001";
 const PROJECT_ID = "00000000-0000-4000-8000-000000000002";
 const RUN_ID = "home-run-held-1";
 
-function fixture() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite.exec("PRAGMA foreign_keys=ON");
-	sqlite.exec(`
+async function fixture() {
+	const { db, engine } = await migratedCoreFixture();
+	await engine.exec(`
 		INSERT INTO organizations(id,name,slug) VALUES('${ORG_ID}','Org','org');
 		INSERT INTO tedis(id,organization_id,name,slug,status,mcp_capability_profile)
 		VALUES
@@ -56,12 +53,10 @@ function fixture() {
 		},
 		approver: { tediId: "tedi-cto", label: "CTO" },
 	};
-	sqlite
-		.prepare(
-			`INSERT INTO kernel_runtime_runs(id,organization_id,conversation_id,status,metadata,created_at,updated_at)
-			VALUES (?,?,?,?,json(?),?,?)`,
-		)
-		.run(
+	await engine.query(
+		`INSERT INTO kernel_runtime_runs(id,organization_id,conversation_id,status,metadata,created_at,updated_at)
+		VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7)`,
+		[
 			RUN_ID,
 			ORG_ID,
 			"home:main",
@@ -69,11 +64,11 @@ function fixture() {
 			JSON.stringify({ homeDelegation: delegation }),
 			"2026-09-26T10:00:00.000Z",
 			"2026-09-26T10:00:01.000Z",
-		);
-	const facade = createD1Facade(sqlite);
+		],
+	);
 	const context = {
-		db: createDbClient(facade),
-		env: { ENVIRONMENT: "test", DB: facade } as CloudflareEnv,
+		db,
+		env: { ENVIRONMENT: "test" } as CloudflareEnv,
 		headers: new Headers(),
 		organizationId: ORG_ID,
 		url: new URL("https://api.tedix.test/rpc/work-approvals"),
@@ -90,10 +85,11 @@ function fixture() {
 				}),
 			} as BaseContext,
 		});
-	return { sqlite, context, clientForTedi, delegation };
+	return { engine, context, clientForTedi, delegation };
 }
+type Fixture = Awaited<ReturnType<typeof fixture>>;
 
-async function requestReview(f: ReturnType<typeof fixture>) {
+async function requestReview(f: Fixture) {
 	const requestedAt = new Date().toISOString();
 	const review = await requestHomeDelegationAgentReview(f.context, {
 		organizationId: ORG_ID,
@@ -124,20 +120,18 @@ async function requestReview(f: ReturnType<typeof fixture>) {
 		expiresAt: new Date(Date.parse(requestedAt) + 3_600_000).toISOString(),
 	});
 	// What the turn body stamps on the parked run.
-	f.sqlite
-		.prepare(
-			"UPDATE kernel_runtime_runs SET metadata=json_set(metadata,'$.homeDelegation.agentReview',json(?)) WHERE id=?",
-		)
-		.run(JSON.stringify(review), RUN_ID);
+	await f.engine.query(
+		"UPDATE kernel_runtime_runs SET metadata=jsonb_set(metadata,'{homeDelegation,agentReview}',$1::jsonb) WHERE id=$2",
+		[JSON.stringify(review), RUN_ID],
+	);
 	return review;
 }
 
-let currentFixture: ReturnType<typeof fixture>;
-beforeEach(() => {
-	currentFixture = fixture();
+let currentFixture: Fixture;
+beforeEach(async () => {
+	currentFixture = await fixture();
 });
 afterEach(() => {
-	currentFixture.sqlite.close();
 	respondCore.mockReset();
 });
 
@@ -196,8 +190,8 @@ describe("Home delegation agent review over the Work approval plane", () => {
 	});
 
 	it("keeps a delegation without a project reviewable and flags it for sorting", async () => {
-		const { context, sqlite } = currentFixture;
-		sqlite.exec("UPDATE projects SET status='archived'");
+		const { context, engine } = currentFixture;
+		await engine.exec("UPDATE projects SET status='archived'");
 		const review = await requestReview(currentFixture);
 		expect(review.status).toBe("pending");
 		expect(await getWorkItemById(context.db, review.workItemId!)).toMatchObject(
@@ -235,7 +229,7 @@ describe("Home delegation agent review over the Work approval plane", () => {
 	] as const)(
 		"cancels held work and returns control to the operator when $scenario",
 		async ({ decision, rationale }) => {
-			const { context, clientForTedi, sqlite } = currentFixture;
+			const { context, clientForTedi, engine } = currentFixture;
 			const review = await requestReview(currentFixture);
 			const failureReason = "Delegated tedi not found";
 			respondCore.mockRejectedValueOnce(
@@ -272,11 +266,12 @@ describe("Home delegation agent review over the Work approval plane", () => {
 					"homeDelegation.agentReview.reason",
 					expect.stringContaining(failureReason),
 				);
-				const cancellation = sqlite
-					.prepare(
-						"SELECT json_extract(payload, '$.reason') AS reason FROM work_events WHERE work_item_id=? AND event_type='work.cancelled'",
+				const [cancellation] = (
+					await engine.query<{ reason: string }>(
+						"SELECT payload->>'reason' AS reason FROM work_events WHERE work_item_id=$1 AND event_type='work.cancelled'",
+						[review.workItemId!],
 					)
-					.get(review.workItemId!);
+				).rows;
 				expect(cancellation?.reason).toEqual(
 					expect.stringContaining(failureReason),
 				);

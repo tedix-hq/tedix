@@ -1,4 +1,3 @@
-import { createApiSqliteFixture } from "./__tests__/api-sqlite";
 /**
  * kernel-runtime-voice.test.ts — voice transcription in the kernel path.
  *
@@ -15,21 +14,24 @@ import { createApiSqliteFixture } from "./__tests__/api-sqlite";
 import { createRouterClient } from "@orpc/server";
 import {
 	kernelRuntimeEvents,
-	kernelRuntimeRuns,
-	runtimeSubmissions,
+	organizations,
 	tedis,
-} from "@tedix/db/schema";
+} from "@tedix/db/schema-pg/core";
 import type { TranscriptionResult } from "@tedix/voice/stt";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
+import { createApiPostgresFixture } from "./__tests__/api-postgres";
 import { kernelRuntimeContractRouter } from "./kernel-runtime";
 import { kernelRuntimeTestHooks } from "./kernel-runtime/kernel-test-hooks";
 
 const ORG_ID = "org-voice-test";
 
-function createVoiceTestDb() {
-	const fixture = createApiSqliteFixture();
-	fixture.seed(tedis, [
+async function createVoiceTestDb() {
+	const fixture = await createApiPostgresFixture();
+	await fixture.seed(organizations, [
+		{ id: ORG_ID, name: ORG_ID, slug: ORG_ID },
+	]);
+	await fixture.seed(tedis, [
 		{
 			id: "tedi-cto",
 			name: "CTO",
@@ -40,19 +42,13 @@ function createVoiceTestDb() {
 		},
 	]);
 	return Object.assign(fixture.db, {
-		events:
-			fixture.rows<typeof kernelRuntimeEvents.$inferSelect>(
-				kernelRuntimeEvents,
-			),
-		runs: fixture.rows<typeof kernelRuntimeRuns.$inferSelect>(
-			kernelRuntimeRuns,
-		),
-		submissions:
-			fixture.rows<typeof runtimeSubmissions.$inferSelect>(runtimeSubmissions),
+		events: () => fixture.read(kernelRuntimeEvents),
 	});
 }
 
-function createContext(db: ReturnType<typeof createVoiceTestDb>): BaseContext {
+function createContext(
+	db: Awaited<ReturnType<typeof createVoiceTestDb>>,
+): BaseContext {
 	const waitUntilPromises: Promise<unknown>[] = [];
 	return {
 		apiKey: {
@@ -64,7 +60,6 @@ function createContext(db: ReturnType<typeof createVoiceTestDb>): BaseContext {
 		authType: "apikey",
 		db: db as BaseContext["db"],
 		env: {
-			DB: db.$client,
 			ENVIRONMENT: "test",
 			TEDIX_BILLING_SETTLEMENT_MODE: "external",
 		} as CloudflareEnv,
@@ -151,7 +146,7 @@ describe("kernel runtime — voice transcription in kernel path", () => {
 		const kernel = makeKernel(capturedArgs);
 		kernelRuntimeTestHooks.setKernelForTest(kernel);
 
-		const db = createVoiceTestDb();
+		const db = await createVoiceTestDb();
 		const client = createClient(createContext(db));
 
 		// Act — content is a minimal non-empty placeholder (contract min:1)
@@ -168,7 +163,7 @@ describe("kernel runtime — voice transcription in kernel path", () => {
 		expect(kernelContent).toContain("Please schedule a meeting tomorrow");
 		expect(kernelContent).toContain("[Voice message transcript]");
 		expect(transcribeSpy).toHaveBeenCalledTimes(1);
-		const received = db.events.find(
+		const received = (await db.events()).find(
 			(event) => event.kind === "message.received",
 		);
 		expect(received?.payload).toMatchObject({
@@ -216,7 +211,7 @@ describe("kernel runtime — voice transcription in kernel path", () => {
 		const kernel = makeKernel(capturedArgs);
 		kernelRuntimeTestHooks.setKernelForTest(kernel);
 
-		const db = createVoiceTestDb();
+		const db = await createVoiceTestDb();
 		const client = createClient(createContext(db));
 
 		// Should NOT throw — the turn must still complete (contract min:1 content)

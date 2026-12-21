@@ -1,14 +1,12 @@
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
 import { cancelWorkInteraction } from "@tedix/db/queries/work-items/interaction-transitions";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { expect, it, vi } from "vite-plus/test";
+import { migratedCoreFixture } from "../../../test/core-postgres";
 import type { BaseContext } from "../orpc";
 import { attentionContractRouter } from "./attention";
 
 it("proves only designated owner cards through the active Check and admission fences", async () => {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	const core = await migratedCoreFixture();
 	try {
 		const org = crypto.randomUUID();
 		const original = crypto.randomUUID();
@@ -21,7 +19,7 @@ it("proves only designated owner cards through the active Check and admission fe
 		const now = new Date().toISOString();
 		const expires = new Date(Date.now() + 60_000).toISOString();
 		const credentialExpires = new Date(Date.now() + 600_000).toISOString();
-		sqlite.exec(`
+		await core.engine.exec(`
 			INSERT INTO organizations (id,name,slug) VALUES ('${org}','Test','test');
 			INSERT INTO organization_members (id,organization_id,user_id,descope_user_id,email,role)
 				VALUES ('owner','${org}','owner','owner-sub','owner@example.test','owner'),
@@ -44,27 +42,26 @@ it("proves only designated owner cards through the active Check and admission fe
 			INSERT INTO os_workspaces (id,organization_id,name,created_by_kind,created_by_id,visibility,owner_user_id)
 				VALUES ('workspace','${org}','Private','user','owner','private','owner-sub');
 			INSERT INTO os_gadgets (id,organization_id,workspace_id,name,created_by_kind,created_by_id,has_work_navigation,current_revision_id)
-				VALUES ('${deck}','${org}','workspace','Decisions','user','owner',1,'deck-revision');
+				VALUES ('${deck}','${org}','workspace','Decisions','user','owner',true,'deck-revision');
 			INSERT INTO os_gadget_revisions (id,organization_id,gadget_id,revision,manifest,created_by_kind,created_by_id)
 				VALUES ('deck-revision','${org}','${deck}',1,'{"entry":"tedix:app/decision-deck","navigation":{"work":"deck"},"config":{"version":1}}','user','owner');
 		`);
-		const insert = sqlite.prepare(`
-			INSERT INTO work_interactions (id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata)
-			VALUES (?,?,'${original}','question','Choose the topic','Private draft','system','tedix','user',?,?,?)
-		`);
-		insert.run(present, org, "owner", now, "{}");
-		insert.run(
+		const insert = (id: string, target: string, metadata: string) =>
+			core.engine.query(
+				`INSERT INTO work_interactions (id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata)
+				VALUES ($1,$2,'${original}','question','Choose the topic','Private draft','system','tedix','user',$3,$4,$5)`,
+				[id, org, target, now, metadata],
+			);
+		await insert(present, "owner", "{}");
+		await insert(
 			hidden,
-			org,
 			"owner",
-			now,
 			'{"followThrough":{"snoozedUntil":"2099-01-01T00:00:00.000Z"}}',
 		);
-		insert.run(otherPersonsCard, org, "other", now, "{}");
-		const facade = createD1Facade(sqlite);
+		await insert(otherPersonsCard, "other", "{}");
 		const base = {
-			db: createDbClient(facade),
-			env: { ENVIRONMENT: "test", DB: facade } as CloudflareEnv,
+			db: core.db,
+			env: { ENVIRONMENT: "test" } as CloudflareEnv,
 			headers: new Headers(),
 			organizationId: org,
 			url: new URL("https://api.example.test/rpc"),
@@ -125,7 +122,7 @@ it("proves only designated owner cards through the active Check and admission fe
 		await expect(
 			machine("session", []).verifyOwnerDecisionCards(input),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		sqlite.exec("PRAGMA query_only = ON");
+		await core.engine.exec("SET default_transaction_read_only = on");
 		expect(await checker.verifyOwnerDecisionCards(input)).toEqual({
 			gadgetId: deck,
 			observedAt: expect.any(String),
@@ -146,7 +143,7 @@ it("proves only designated owner cards through the active Check and admission fe
 				},
 			],
 		});
-		sqlite.exec("PRAGMA query_only = OFF");
+		await core.engine.exec("SET default_transaction_read_only = off");
 		await cancelWorkInteraction(base.db, {
 			orgId: org,
 			interactionId: present,
@@ -174,6 +171,5 @@ it("proves only designated owner cards through the active Check and admission fe
 		);
 	} finally {
 		vi.useRealTimers();
-		sqlite.close();
 	}
 });

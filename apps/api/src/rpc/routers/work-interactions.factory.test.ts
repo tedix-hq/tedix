@@ -1,8 +1,10 @@
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { expect, it, vi } from "vite-plus/test";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+	seedUnchecked,
+} from "../../../test/core-postgres";
 import * as situationalRecall from "../../services/situational-recall";
 import type { BaseContext } from "../orpc";
 import { workInteractionsContractRouter } from "./work-interactions";
@@ -13,39 +15,28 @@ const WORK_ITEM_ID = "00000000-0000-4000-8000-000000000002";
 const SESSION_ID = "11111111-1111-4111-8111-111111111111";
 const TEDI_ID = "00000000-0000-4000-8000-00000000c0c0";
 
-function fixture() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite
-		.prepare(
-			"INSERT INTO work_items (id,org_id,title,created_at,admission_spec_revision) VALUES (?,?,?,?,'test')",
-		)
-		.run(
-			WORK_ITEM_ID,
-			ORG_ID,
-			"Targeted interaction",
-			"2026-08-21T00:00:00.000Z",
-		);
-	const facade = createD1Facade(sqlite);
+async function fixture() {
+	const core = await migratedCoreFixture();
+	await seedCoreOrganizations(core.db, ORG_ID);
+	await core.engine.query(
+		"INSERT INTO work_items (id,org_id,title,created_at,admission_spec_revision) VALUES ($1,$2,$3,$4,'test')",
+		[WORK_ITEM_ID, ORG_ID, "Targeted interaction", "2026-08-21T00:00:00.000Z"],
+	);
 	const context = {
-		db: createDbClient(facade),
-		env: { ENVIRONMENT: "test", DB: facade } as CloudflareEnv,
+		db: core.db,
+		env: { ENVIRONMENT: "test" } as CloudflareEnv,
 		headers: new Headers(),
 		organizationId: ORG_ID,
 		url: new URL("https://api.tedix.test/rpc/work-interactions"),
 	};
-	const insertMember = sqlite.prepare(`INSERT INTO organization_members
-		(id,organization_id,user_id,descope_user_id,email,role,status)
-		VALUES (?,?,?,?,?,?,'active')`);
-	function member(name: string, role: "owner" | "admin" | "member") {
+	async function member(name: string, role: "owner" | "admin" | "member") {
 		const userId = `${name}-id`;
 		const sub = `${name}-sub`;
-		insertMember.run(
-			`membership-${name}`,
-			ORG_ID,
-			userId,
-			sub,
-			`${name}@tedix.test`,
-			role,
+		await core.engine.query(
+			`INSERT INTO organization_members
+			(id,organization_id,user_id,descope_user_id,email,role,status)
+			VALUES ($1,$2,$3,$4,$5,$6,'active')`,
+			[`membership-${name}`, ORG_ID, userId, sub, `${name}@tedix.test`, role],
 		);
 		return createRouterClient(
 			{ ...workInteractionsContractRouter, wait: waitProcedure },
@@ -70,15 +61,16 @@ function fixture() {
 		);
 	}
 	return {
-		sqlite,
+		core,
 		context,
-		owner: member("owner", "owner"),
-		target: member("target", "admin"),
-		other: member("other", "member"),
+		owner: await member("owner", "owner"),
+		target: await member("target", "admin"),
+		other: await member("other", "member"),
 	};
 }
 
-type Client = ReturnType<typeof fixture>["owner"];
+type Fixture = Awaited<ReturnType<typeof fixture>>;
+type Client = Fixture["owner"];
 
 function ask(
 	client: Client,
@@ -95,35 +87,29 @@ function ask(
 	});
 }
 
-function seedAutoDraft(
-	sqlite: ReturnType<typeof fixture>["sqlite"],
-	requestId: string,
-) {
+async function seedAutoDraft(core: Fixture["core"], requestId: string) {
 	const draftId = crypto.randomUUID();
 	// Draft triage and admission are outside this suite.
-	sqlite.exec("DROP TRIGGER work_interaction_reply_draft_insert_guard");
-	sqlite
-		.prepare(
-			`INSERT INTO work_interaction_reply_drafts (id,org_id,interaction_id,drafter_type,drafter_id,body,rationale,turn_type,delivery,created_at)
-		VALUES (?,?,?,'tedi',?,'Deploy at noon.','Quiet window.','continue','auto',?)`,
-		)
-		.run(draftId, ORG_ID, requestId, TEDI_ID, new Date().toISOString());
+	await seedUnchecked(
+		core.engine,
+		`INSERT INTO work_interaction_reply_drafts (id,org_id,interaction_id,drafter_type,drafter_id,body,rationale,turn_type,delivery,created_at)
+		VALUES ('${draftId}','${ORG_ID}','${requestId}','tedi','${TEDI_ID}','Deploy at noon.','Quiet window.','continue','auto','${new Date().toISOString()}')`,
+	);
 	return draftId;
 }
 
 it("lists a session question's undelivered answer, records its delivery, and shows the state", async () => {
-	const { owner, target, other, sqlite } = fixture();
+	const { owner, target, other, core } = await fixture();
 	const question = await ask(target, {
 		prompt: "Ship it?",
 		metadata: { sessionId: SESSION_ID, host: "claude-code" },
 	});
 	const responseId = "00000000-0000-4000-8000-0000000000aa";
-	sqlite
-		.prepare(
-			`INSERT INTO work_interaction_responses (id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,resolves_request,metadata,responded_at)
-			VALUES (?,?,?,2,'fence','user','target-id','Yes, ship','answer',1,'{}',?)`,
-		)
-		.run(responseId, ORG_ID, question.id, new Date().toISOString());
+	await core.engine.query(
+		`INSERT INTO work_interaction_responses (id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,resolves_request,metadata,responded_at)
+		VALUES ($1,$2,$3,2,'fence','user','target-id','Yes, ship','answer',true,'{}',$4)`,
+		[responseId, ORG_ID, question.id, new Date().toISOString()],
+	);
 
 	const pending = await target.listUndelivered({ sessionId: SESSION_ID });
 	expect(pending.data).toEqual([
@@ -172,26 +158,28 @@ it("lists a session question's undelivered answer, records its delivery, and sho
 });
 
 it("a request wait finds its answer behind 51 older undelivered session answers", async () => {
-	const { target, sqlite } = fixture();
+	const { target, core } = await fixture();
 	const metadata = { sessionId: SESSION_ID };
 	const request = await ask(target, { metadata });
-	const insertRequest = sqlite.prepare(`INSERT INTO work_interactions
-		(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata)
-		VALUES (?,?,?,'question','Earlier question','Ready?','user','target-id','user','target-id',?,?)`);
-	const insertAnswer = sqlite.prepare(`INSERT INTO work_interaction_responses
-		(id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,resolves_request,responded_at)
-		VALUES (?,?,?,2,'fence','user','target-id','Yes','answer',1,?)`);
+	const insertRequest = (id: string, createdAt: string) =>
+		core.engine.query(
+			`INSERT INTO work_interactions
+			(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata)
+			VALUES ($1,$2,$3,'question','Earlier question','Ready?','user','target-id','user','target-id',$4,$5)`,
+			[id, ORG_ID, WORK_ITEM_ID, createdAt, JSON.stringify(metadata)],
+		);
+	const insertAnswer = (id: string, interactionId: string, at: string) =>
+		core.engine.query(
+			`INSERT INTO work_interaction_responses
+			(id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,resolves_request,responded_at)
+			VALUES ($1,$2,$3,2,'fence','user','target-id','Yes','answer',true,$4)`,
+			[id, ORG_ID, interactionId, at],
+		);
 	const earlier = new Date(Date.now() - 60_000).toISOString();
 	for (let index = 0; index < 51; index++) {
 		const earlierId = crypto.randomUUID();
-		insertRequest.run(
-			earlierId,
-			ORG_ID,
-			WORK_ITEM_ID,
-			earlier,
-			JSON.stringify(metadata),
-		);
-		insertAnswer.run(crypto.randomUUID(), ORG_ID, earlierId, earlier);
+		await insertRequest(earlierId, earlier);
+		await insertAnswer(crypto.randomUUID(), earlierId, earlier);
 	}
 	const baseline = await target.wait({
 		interactionId: request.id,
@@ -199,7 +187,7 @@ it("a request wait finds its answer behind 51 older undelivered session answers"
 	});
 
 	const answerId = crypto.randomUUID();
-	insertAnswer.run(answerId, ORG_ID, request.id, new Date().toISOString());
+	await insertAnswer(answerId, request.id, new Date().toISOString());
 	const resolved = await target.wait({
 		interactionId: request.id,
 		cursor: baseline.cursor,
@@ -215,17 +203,16 @@ it("a request wait finds its answer behind 51 older undelivered session answers"
 });
 
 it("lets only the recipient record auto draft delivery as a tedi answer", async () => {
-	const { target, other, sqlite } = fixture();
-	sqlite
-		.prepare(
-			"INSERT INTO tedis (id,organization_id,name,slug,status) VALUES (?,?,?,?,'active')",
-		)
-		.run(TEDI_ID, ORG_ID, "CTO", "cto");
+	const { target, other, core } = await fixture();
+	await core.engine.query(
+		"INSERT INTO tedis (id,organization_id,name,slug,status) VALUES ($1,$2,$3,$4,'active')",
+		[TEDI_ID, ORG_ID, "CTO", "cto"],
+	);
 	const question = await ask(target, {
 		prompt: "Deploy?",
 		metadata: { sessionId: SESSION_ID },
 	});
-	const draftId = seedAutoDraft(sqlite, question.id);
+	const draftId = await seedAutoDraft(core, question.id);
 	const delivery = { requestId: question.id, draftId, via: "hook" } as const;
 	await expect(other.recordDraftDelivery(delivery)).rejects.toMatchObject({
 		code: "FORBIDDEN",
@@ -245,13 +232,13 @@ it("lets only the recipient record auto draft delivery as a tedi answer", async 
 });
 
 it("projects targeted open inbox prompts and strips metadata/drafts with truthful continuation", async () => {
-	const { owner, target, other, sqlite } = fixture();
+	const { owner, target, other, core } = await fixture();
 	const complete = await ask(owner, { prompt: "p".repeat(800) });
 	const truncated = await ask(owner, {
 		prompt: "p".repeat(801),
 		metadata: { policy: "x".repeat(20000) },
 	});
-	seedAutoDraft(sqlite, truncated.id);
+	await seedAutoDraft(core, truncated.id);
 	const input = { workItemId: WORK_ITEM_ID, limit: 1 };
 	const page = await target.listCliInboxProjection(input);
 	expect(page).toMatchObject({ hasMore: true, nextCursor: expect.anything() });
@@ -280,7 +267,7 @@ it("projects targeted open inbox prompts and strips metadata/drafts with truthfu
 });
 
 it("shows stored attention as metadata.attention and keeps fyi turns out of urgent", async () => {
-	const { owner, target, sqlite } = fixture();
+	const { owner, target, core } = await fixture();
 	const urgent = {
 		schema: "tedix.decision-capture.v1",
 		triage: { status: "ok", urgency: "now", urgentLabels: ["risky_action"] },
@@ -293,11 +280,20 @@ it("shows stored attention as metadata.attention and keeps fyi turns out of urge
 		prompt: "Deployed; checks green.",
 		metadata: urgent,
 	});
-	const insert = sqlite.prepare(
-		"INSERT INTO work_interaction_attention (org_id,interaction_id,kind,need,asks,decided_at) VALUES (?,?,?,?,?,?)",
+	const insert = (...params: unknown[]) =>
+		core.engine.query(
+			"INSERT INTO work_interaction_attention (org_id,interaction_id,kind,need,asks,decided_at) VALUES ($1,$2,$3,$4,$5,$6)",
+			params,
+		);
+	await insert(
+		ORG_ID,
+		decision.id,
+		"needs_you",
+		"Approve the deploy.",
+		0.9,
+		"t",
 	);
-	insert.run(ORG_ID, decision.id, "needs_you", "Approve the deploy.", 0.9, "t");
-	insert.run(ORG_ID, update.id, "fyi", null, 0.1, "t");
+	await insert(ORG_ID, update.id, "fyi", null, 0.1, "t");
 	const now = await target.listInbox({ urgency: "now" });
 	expect(now.data.map((row) => row.request.id)).toEqual([decision.id]);
 	expect(now.data[0]?.request.metadata?.attention).toEqual({
@@ -313,7 +309,7 @@ it("shows stored attention as metadata.attention and keeps fyi turns out of urge
 });
 
 it("requires messaging scope and a verified active actor for compact inbox", async () => {
-	const { context } = fixture();
+	const { context } = await fixture();
 	function keyClient(scope: string) {
 		return createRouterClient(workInteractionsContractRouter, {
 			context: {
@@ -343,7 +339,7 @@ it("requires messaging scope and a verified active actor for compact inbox", asy
 });
 
 it("applies class expiry defaults while preserving explicit expiry and later due dates", async () => {
-	const { owner } = fixture();
+	const { owner } = await fixture();
 	expect((await ask(owner)).expiresAt).toBeNull();
 	const metadata = { decisionClass: "support.reply" };
 	const created = await ask(owner, {
@@ -360,17 +356,20 @@ it("applies class expiry defaults while preserving explicit expiry and later due
 });
 
 it("refreshes only the signed-in recipient's obsolete support cards and reports retirements without creating answers", async () => {
-	const { target, sqlite } = fixture();
-	const insert =
-		sqlite.prepare(`INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata)
-	VALUES (?, ?, ?, 'question', 'Support reply', 'Source reply retained', 'user', 'owner-id', 'user', ?, '2026-01-01T00:00:00.000Z', ?)`);
+	const { target, core } = await fixture();
+	const insert = (...params: unknown[]) =>
+		core.engine.query(
+			`INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata)
+			VALUES ($1, $2, $3, 'question', 'Support reply', 'Source reply retained', 'user', 'owner-id', 'user', $4, '2026-01-01T00:00:00.000Z', $5)`,
+			params,
+		);
 	for (const [id, version, recipient] of [
 		["old", 2, "target-id"],
 		["current", 3, "target-id"],
 		["other-old", 2, "other-id"],
 		["other-current", 3, "other-id"],
 	] as const)
-		insert.run(
+		await insert(
 			id,
 			ORG_ID,
 			WORK_ITEM_ID,
@@ -384,19 +383,23 @@ it("refreshes only the signed-in recipient's obsolete support cards and reports 
 	expect((await target.refreshDecisionSources({})).superseded).toBe(1);
 	expect((await target.refreshDecisionSources({})).superseded).toBe(0);
 	expect(
-		sqlite
-			.prepare("SELECT status FROM work_interactions WHERE id='other-old'")
-			.get()?.status,
-	).toBe("open");
+		(
+			await core.engine.query(
+				"SELECT status FROM work_interactions WHERE id='other-old'",
+			)
+		).rows,
+	).toEqual([{ status: "open" }]);
 	expect(
-		sqlite
-			.prepare("SELECT COUNT(*) AS count FROM work_interaction_responses")
-			.get()?.count,
-	).toBe(0);
+		(
+			await core.engine.query(
+				"SELECT COUNT(*)::int AS count FROM work_interaction_responses",
+			)
+		).rows,
+	).toEqual([{ count: 0 }]);
 });
 
 it("creates a handoff with recall unavailable and logs one warning when recall fails", async () => {
-	const { owner } = fixture();
+	const { owner } = await fixture();
 	const prompt = "Review the admission evidence.";
 	const harness = "opencode";
 	const errorMessage = "Network connection lost";
@@ -428,26 +431,21 @@ it("creates a handoff with recall unavailable and logs one warning when recall f
 	}
 });
 
-function approvalFixture() {
-	const { owner, target, sqlite } = fixture();
-	// Seed live Attempts directly; admission is outside this suite.
-	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
-	const insertAttempt = sqlite.prepare(`INSERT INTO work_attempts
-		(id,work_item_id,org_id,executor_type,executor_id,executor_session_id,external_session_key,runtime_state,attempt_number,started_at,heartbeat_at,expires_at)
-		VALUES (?,?,?,'external_agent','runner',?,?,'running',?,'2026-10-19T00:00:00.000Z','2026-10-19T00:00:00.000Z',?)`);
-	const expireAttempt = sqlite.prepare(
-		"UPDATE work_attempts SET runtime_state='expired', outcome='expired', finished_at='2026-10-19T00:00:30.000Z', version=version+1 WHERE id=?",
-	);
-	function startAttempt(number: number) {
+async function approvalFixture() {
+	const { owner, target, core } = await fixture();
+	const expireAttempt = (id: string) =>
+		core.engine.query(
+			"UPDATE work_attempts SET runtime_state='expired', outcome='expired', finished_at='2026-10-19T00:00:30.000Z', version=version+1 WHERE id=$1",
+			[id],
+		);
+	async function startAttempt(number: number) {
 		const id = crypto.randomUUID();
-		insertAttempt.run(
-			id,
-			WORK_ITEM_ID,
-			ORG_ID,
-			`session-${number}`,
-			`codex:${number}`,
-			number,
-			new Date(Date.now() + 600_000).toISOString(),
+		// Seed live Attempts directly; admission is outside this suite.
+		await seedUnchecked(
+			core.engine,
+			`INSERT INTO work_attempts
+			(id,work_item_id,org_id,executor_type,executor_id,executor_session_id,external_session_key,runtime_state,attempt_number,started_at,heartbeat_at,expires_at)
+			VALUES ('${id}','${WORK_ITEM_ID}','${ORG_ID}','external_agent','runner','session-${number}','codex:${number}','running',${number},'2026-10-19T00:00:00.000Z','2026-10-19T00:00:00.000Z','${new Date(Date.now() + 600_000).toISOString()}')`,
 		);
 		return id;
 	}
@@ -483,7 +481,7 @@ function approvalFixture() {
 			metadata: { optionId: "approve" },
 		});
 	return {
-		sqlite,
+		core,
 		startAttempt,
 		expireAttempt,
 		approvalMetadata,
@@ -494,14 +492,14 @@ function approvalFixture() {
 
 it("scopes native provider approval Decisions to a live Attempt and expires them when replaced", async () => {
 	const {
-		sqlite,
+		core,
 		startAttempt,
 		expireAttempt,
 		approvalMetadata,
 		createApproval,
 		answer,
-	} = approvalFixture();
-	const attempt1 = startAttempt(1);
+	} = await approvalFixture();
+	const attempt1 = await startAttempt(1);
 	const approval = approvalMetadata(attempt1);
 	const liveCard = await createApproval(approval);
 	expect(liveCard.expiresAt).toBe(approval.expiresAt);
@@ -514,8 +512,8 @@ it("scopes native provider approval Decisions to a live Attempt and expires them
 		),
 	});
 
-	expireAttempt.run(attempt1);
-	const attempt2 = startAttempt(2);
+	await expireAttempt(attempt1);
+	const attempt2 = await startAttempt(2);
 
 	await expect(
 		createApproval(approvalMetadata(attempt1)),
@@ -524,10 +522,13 @@ it("scopes native provider approval Decisions to a live Attempt and expires them
 	await expect(answer(liveCard)).rejects.toMatchObject({ code: "CONFLICT" });
 
 	expect(
-		sqlite
-			.prepare("SELECT status FROM work_interactions WHERE id=?")
-			.get(liveCard.id)?.status,
-	).toBe("expired");
+		(
+			await core.engine.query(
+				"SELECT status FROM work_interactions WHERE id=$1",
+				[liveCard.id],
+			)
+		).rows,
+	).toEqual([{ status: "expired" }]);
 
 	const freshCard = await createApproval(approvalMetadata(attempt2));
 	expect(await answer(freshCard)).toMatchObject({
@@ -537,19 +538,22 @@ it("scopes native provider approval Decisions to a live Attempt and expires them
 
 it("logs a failed expiry of a dead native provider approval and still returns CONFLICT", async () => {
 	const {
-		sqlite,
+		core,
 		startAttempt,
 		expireAttempt,
 		approvalMetadata,
 		createApproval,
 		answer,
-	} = approvalFixture();
-	const attemptId = startAttempt(1);
+	} = await approvalFixture();
+	const attemptId = await startAttempt(1);
 	const card = await createApproval(approvalMetadata(attemptId));
-	expireAttempt.run(attemptId);
-	sqlite.exec(
-		"CREATE TRIGGER fail_expiry BEFORE UPDATE ON work_interactions BEGIN SELECT RAISE(ABORT, 'expiry write failed'); END",
-	);
+	await expireAttempt(attemptId);
+	await core.engine.exec(`
+		CREATE FUNCTION fail_expiry_fn() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN RAISE EXCEPTION 'expiry write failed'; END $$;
+		CREATE TRIGGER fail_expiry BEFORE UPDATE ON work_interactions
+		FOR EACH ROW EXECUTE FUNCTION fail_expiry_fn();
+	`);
 	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 	try {
 		await expect(answer(card)).rejects.toMatchObject({ code: "CONFLICT" });

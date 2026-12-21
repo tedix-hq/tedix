@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import type { DbClient } from "@tedix/db/client";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+	seedUnchecked,
+} from "../../../../test/core-postgres";
 import { externalAgentPrincipals } from "@tedix/db/schema/external-agent-identity";
 import { gitCommitAliases } from "@tedix/db/schema/git-commit-aliases";
 import { workAttempts } from "@tedix/db/schema/work-attempts";
@@ -89,7 +92,7 @@ function call<P extends Procedure>(
 	});
 }
 
-type Db = ReturnType<typeof createDbClient>;
+type Db = DbClient;
 const bot = {
 	orgId: "org",
 	workItemId: id,
@@ -136,23 +139,21 @@ async function fixture({
 	principalOrg = "org",
 	status = "active" as "active" | "retired",
 } = {}) {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	const core = await migratedCoreFixture();
+	const sql = core.engine;
 	// Seeds write and tamper with admissions, Attempts and admitted authority
 	// directly, including unadmitted and foreign ones, to exercise the
 	// application's own checks.
-	for (const trigger of [
-		"work_admission_scope_insert_guard",
-		"work_admission_insert_guard",
-		"work_admission_immutable_update",
-		"work_attempt_admission_insert_guard",
-		"work_attempt_admission_update_guard",
-		"work_items_admission_revision_update_guard",
+	for (const [trigger, table] of [
+		["work_admission_scope_insert_guard", "work_admissions"],
+		["work_admission_insert_guard", "work_admissions"],
+		["work_admission_immutable_update", "work_admissions"],
+		["work_attempt_admission_insert_guard", "work_attempts"],
+		["work_attempt_admission_update_guard", "work_attempts"],
 	])
-		sqlite.exec(`DROP TRIGGER ${trigger}`);
-	sqlite.exec(
-		"INSERT INTO organizations(id,name,slug) VALUES('org','Org','org')",
-	);
-	const db = createDbClient(createD1Facade(sqlite));
+		await sql.exec(`DROP TRIGGER ${trigger} ON ${table}`);
+	const db = core.db;
+	await seedCoreOrganizations(db, "org", "other", "other-org");
 	const now = new Date().toISOString();
 	await db.insert(externalAgentPrincipals).values({
 		id: "bot",
@@ -198,30 +199,29 @@ async function fixture({
 		actions: string[],
 		scope: object = { scope: "organization" },
 	) =>
-		sqlite
-			.prepare("UPDATE external_agent_principals SET metadata=?")
-			.run(JSON.stringify({ workManagement: { ...scope, actions } }));
-	const query = (sql: string) => sqlite.prepare(sql).all();
+		sql.query("UPDATE external_agent_principals SET metadata=$1", [
+			JSON.stringify({ workManagement: { ...scope, actions } }),
+		]);
+	const query = async (statement: string) => (await sql.query(statement)).rows;
 	// Accepted coding Work with no review, ready for an admitted Attempt.
 	const codingWork = (metadata = {}, authorities: string[] = []) =>
-		sqlite
-			.prepare(
-				"UPDATE work_items SET disposition='accepted',review_policy='none',work_kind='coding',acceptance_contract=?,metadata=?,required_authorities=? WHERE id=?",
-			)
-			.run(
+		sql.query(
+			"UPDATE work_items SET disposition='accepted',review_policy='none',work_kind='coding',acceptance_contract=$1,metadata=$2,required_authorities=$3 WHERE id=$4",
+			[
 				...[contract, metadata, authorities].map((value) =>
 					JSON.stringify(value),
 				),
 				id,
-			);
-	return { db, sqlite, context, item, update, grant, codingWork, query };
+			],
+		);
+	return { db, core, sql, context, item, update, grant, codingWork, query };
 }
 
 describe("filing agent stewardship acceptance", () => {
 	async function proposal() {
 		const fixtureState = await fixture({ actions: [] });
-		const { db, sqlite } = fixtureState;
-		sqlite.exec(
+		const { db, sql } = fixtureState;
+		await sql.exec(
 			"INSERT INTO projects(id,org_id,key,name,metadata,created_at) VALUES('project','org','P','Project','{}','2026-11-30')",
 		);
 		const item = await createWorkItem(db, {
@@ -263,7 +263,7 @@ describe("filing agent stewardship acceptance", () => {
 		});
 		expect(queued.data.map((work) => work.id)).toEqual([item.id]);
 		expect(
-			query(
+			await query(
 				"SELECT actor_type,actor_id FROM work_events WHERE event_type='work.accepted'",
 			),
 		).toEqual([{ actor_type: "external_agent", actor_id: "bot" }]);
@@ -298,9 +298,10 @@ describe("filing agent stewardship acceptance", () => {
 		"UPDATE work_events SET actor_id='other' WHERE event_type='work.created'",
 	])(
 		"does not extend acceptance authority beyond routine own proposals: %s",
-		async (sql) => {
-			const { sqlite, accept } = await proposal();
-			sqlite.exec(sql);
+		async (statement) => {
+			const { core, accept } = await proposal();
+			// Tamper with stored Work directly; only the acceptance checks are under test.
+			await seedUnchecked(core.engine, statement);
 			await refuse(accept());
 		},
 	);
@@ -310,7 +311,7 @@ describe("verified native artifact completion", () => {
 	it.each(["native_sheet_revision", "runtime_app_revision"] as const)(
 		"atomically completes %s without a commit and refuses invalid proof",
 		async (mode) => {
-			const { db, sqlite, context, codingWork, query } = await fixture();
+			const { db, core, context, codingWork, query } = await fixture();
 			const sheet = mode === "native_sheet_revision";
 			const workspaceId = projectId;
 			const artifactId = "33333333-3333-4333-8333-333333333333";
@@ -320,7 +321,7 @@ describe("verified native artifact completion", () => {
 			const artifact = { [sheet ? "outputId" : "gadgetId"]: artifactId };
 			const evidenceUri = `tedix://workspaces/${workspaceId}/${sheet ? "outputs" : "gadgets"}/${artifactId}/revisions/${revisionId}`;
 			const proof = { mode, ...target, ...artifact, evidenceId, evidenceUri };
-			codingWork({
+			await codingWork({
 				artifactKind: mode,
 				[sheet ? "artifactNativeSheet" : "artifactRuntimeApp"]: {
 					...target,
@@ -407,7 +408,7 @@ describe("verified native artifact completion", () => {
 				UPDATE work_evidence SET attempt_id='native-attempt',org_id='org'`;
 			for (const mutation of [
 				"UPDATE work_attempts SET expires_at='2000-01-01T00:00:00.000Z'",
-				"INSERT INTO work_attempts(id,org_id,work_item_id,executor_type,executor_id,executor_session_id,attempt_number,started_at,heartbeat_at,finished_at,runtime_state,outcome) SELECT 'newer',org_id,work_item_id,executor_type,executor_id,executor_session_id,2,started_at,heartbeat_at,heartbeat_at,'failed','failed' FROM work_attempts WHERE id='native-attempt'",
+				"INSERT INTO work_attempts(id,org_id,work_item_id,executor_type,executor_id,executor_session_id,external_session_key,attempt_number,started_at,heartbeat_at,finished_at,runtime_state,outcome) SELECT 'newer',org_id,work_item_id,executor_type,executor_id,executor_session_id,external_session_key,2,started_at,heartbeat_at,heartbeat_at,'failed','failed' FROM work_attempts WHERE id='native-attempt'",
 				"UPDATE work_admissions SET work_item_version=2",
 				"UPDATE work_admissions SET decision='rejected',rejection_code='denied',rejection_reason='Denied',rejection_key='denied'",
 				// Edit the authority in place: only the owner-only list may refuse.
@@ -416,9 +417,9 @@ describe("verified native artifact completion", () => {
 				"UPDATE work_evidence SET attempt_id='older-attempt'",
 				"UPDATE work_evidence SET org_id='other-org'",
 			]) {
-				sqlite.exec(mutation);
+				await seedUnchecked(core.engine, mutation);
 				await expect(settle()).rejects.toThrow();
-				sqlite.exec(reset);
+				await seedUnchecked(core.engine, reset);
 			}
 			if (sheet) {
 				native.output.mockResolvedValueOnce({
@@ -448,7 +449,7 @@ describe("verified native artifact completion", () => {
 				workKind: "coding",
 				version: 1,
 			});
-			expect(query("SELECT outcome FROM work_attempts")).toEqual([
+			expect(await query("SELECT outcome FROM work_attempts")).toEqual([
 				{ outcome: null },
 			]);
 			await expect(settle()).resolves.toMatchObject({
@@ -459,7 +460,9 @@ describe("verified native artifact completion", () => {
 				workItem: { disposition: "completed", version: 2 },
 			});
 			expect(
-				query("SELECT id FROM work_events WHERE event_type='work.completed'"),
+				await query(
+					"SELECT id FROM work_events WHERE event_type='work.completed'",
+				),
 			).toHaveLength(1);
 		},
 	);
@@ -468,7 +471,7 @@ describe("verified native artifact completion", () => {
 describe("owner-granted external-agent Work management", () => {
 	it("keeps budget and capacity changes reserved despite an organization management grant", async () => {
 		const { context, grant } = await fixture();
-		grant(["specification", "assignment", "cancellation"]);
+		await grant(["specification", "assignment", "cancellation"]);
 		await refuse(
 			call(putBudgetEnvelopeProcedure, context, {
 				scopeType: "work_item",
@@ -487,9 +490,9 @@ describe("owner-granted external-agent Work management", () => {
 	});
 
 	it("grants org-wide edits without a source and revokes them immediately", async () => {
-		const { sqlite, update, db, context, item, grant, query } = await fixture();
-		sqlite.exec("UPDATE work_items SET source_intent_id=NULL");
-		grant(["specification", "cancellation"]);
+		const { sql, update, db, context, item, grant, query } = await fixture();
+		await sql.exec("UPDATE work_items SET source_intent_id=NULL");
+		await grant(["specification", "cancellation"]);
 		await update({ id, description: "Org-wide edit" });
 		await call(cancelFactoryWorkItemProcedure, context, {
 			id,
@@ -499,24 +502,29 @@ describe("owner-granted external-agent Work management", () => {
 			disposition: "cancelled",
 		});
 		expect(
-			query(
+			await query(
 				"SELECT actor_type,actor_id FROM work_events WHERE event_type='work.cancelled'",
 			),
 		).toEqual([{ actor_type: "external_agent", actor_id: "bot" }]);
-		sqlite.exec("UPDATE external_agent_principals SET metadata='{}'");
+		await sql.exec("UPDATE external_agent_principals SET metadata='{}'");
 		await refuse(update({ id, description: "Revoked" }));
 		await refuse(workItemStewardActor(context, item, "cancellation"));
 	});
 
 	it("limits project grants to that project, including re-filing", async () => {
-		const { sqlite, update, grant } = await fixture();
-		grant(["specification", "cancellation"], { scope: "project", projectId });
+		const { sql, update, grant } = await fixture();
+		await grant(["specification", "cancellation"], {
+			scope: "project",
+			projectId,
+		});
 		await refuse(update({ id, description: "Outside project" }));
-		sqlite
-			.prepare(
-				"UPDATE work_items SET project_id=?, source_intent_id=NULL, admission_spec_revision='reviewed', version=version+1",
-			)
-			.run(projectId);
+		await sql.exec(
+			"INSERT INTO projects(id,org_id,key,name,created_at) VALUES('22222222-2222-4222-8222-222222222222','org','P','Project','2026-11-30')",
+		);
+		await sql.query(
+			"UPDATE work_items SET project_id=$1, source_intent_id=NULL, admission_spec_revision='reviewed', version=version+1",
+			[projectId],
+		);
 		await update({ id, description: "Inside project" });
 		await refuse(
 			update({ id, projectId: "33333333-3333-4333-8333-333333333333" }),
@@ -540,7 +548,7 @@ describe("owner-granted external-agent Work management", () => {
 	])(
 		"checks recovered commit custody and owner-only authorization at settlement and completion: %s",
 		async (state) => {
-			const { db, sqlite, context, codingWork, query } = await fixture();
+			const { db, core, sql, context, codingWork, query } = await fixture();
 			const now = Date.now();
 			const sha = "a".repeat(40);
 			const aliased = state.startsWith("aliased");
@@ -552,7 +560,10 @@ describe("owner-granted external-agent Work management", () => {
 					repository: "example/repo",
 				});
 			const ownerOnly = state === "owner-only closeout retry";
-			codingWork({}, ownerOnly ? ["billing"] : []);
+			await codingWork({}, ownerOnly ? ["billing"] : []);
+			// Foreign Work and organizations are seeded past their parent keys.
+			const foreign = state === "other Work" || state === "other org";
+			if (foreign) await sql.exec("SET session_replication_role = replica");
 			await insertAttempt(db, {
 				id: "original",
 				admissionId: state === "unadmitted" ? null : "original-admission",
@@ -567,6 +578,7 @@ describe("owner-granted external-agent Work management", () => {
 				startedAt: new Date(now - 60000).toISOString(),
 				finishedAt: new Date(now - 30000).toISOString(),
 			});
+			if (foreign) await sql.exec("SET session_replication_role = origin");
 			await insertAttempt(db, {
 				id: "current",
 				admissionId: "current-admission",
@@ -631,10 +643,10 @@ describe("owner-granted external-agent Work management", () => {
 					},
 				});
 				await refuse(complete());
-				expect(completionEvents()).not.toContainEqual({
+				expect(await completionEvents()).not.toContainEqual({
 					event_type: "work.completed",
 				});
-				sqlite.exec(`INSERT INTO organization_members
+				await sql.exec(`INSERT INTO organization_members
 					(id,organization_id,descope_user_id,user_id,email,role,status)
 					VALUES('owner-membership','org','owner-subject','owner','owner@example.test','owner','active')`);
 				await expect(
@@ -651,11 +663,10 @@ describe("owner-granted external-agent Work management", () => {
 			if (!["failed", "expired", "succeeded", "aliased"].includes(state)) {
 				await refuse(settle());
 				// A retained or older server receipt must not bypass the completion check.
-				sqlite
-					.prepare(
-						"UPDATE work_attempts SET runtime_state='finished',outcome='succeeded',finished_at=?,metadata=? WHERE id='current'",
-					)
-					.run(new Date(now + 1).toISOString(), JSON.stringify(metadata));
+				await sql.query(
+					"UPDATE work_attempts SET runtime_state='finished',outcome='succeeded',finished_at=$1,metadata=$2 WHERE id='current'",
+					[new Date(now + 1).toISOString(), JSON.stringify(metadata)],
+				);
 				await refuse(complete());
 				expect(await getWorkItemById(db, id)).toMatchObject({
 					disposition: "accepted",
@@ -667,18 +678,20 @@ describe("owner-granted external-agent Work management", () => {
 				disposition: "accepted",
 			});
 			if (state === "failed") {
-				sqlite.exec(`CREATE TRIGGER reject_completion_event BEFORE INSERT ON work_events
-					WHEN NEW.event_type = 'work.completed'
-					BEGIN SELECT RAISE(ABORT, 'test completion event failure'); END;`);
+				await sql.exec(`CREATE FUNCTION reject_completion_event_fn() RETURNS trigger
+					LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'test completion event failure'; END $$;
+					CREATE TRIGGER reject_completion_event BEFORE INSERT ON work_events
+					FOR EACH ROW WHEN (NEW.event_type = 'work.completed')
+					EXECUTE FUNCTION reject_completion_event_fn();`);
 				await expect(settle()).rejects.toThrow();
 				expect(await getWorkItemById(db, id)).toMatchObject({
 					disposition: "accepted",
 					version: 1,
 				});
 				expect(
-					query("SELECT outcome FROM work_attempts WHERE id='current'"),
+					await query("SELECT outcome FROM work_attempts WHERE id='current'"),
 				).toEqual([{ outcome: null }]);
-				sqlite.exec("DROP TRIGGER reject_completion_event");
+				await sql.exec("DROP TRIGGER reject_completion_event ON work_events");
 			}
 			await expect(settle()).resolves.toMatchObject({
 				workItem: { disposition: "completed", version: 2 },
@@ -688,7 +701,7 @@ describe("owner-granted external-agent Work management", () => {
 			await expect(settle()).resolves.toMatchObject({
 				workItem: { disposition: "completed", version: 2 },
 			});
-			expect(completionEvents()).toEqual([
+			expect(await completionEvents()).toEqual([
 				{ event_type: "attempt.settled" },
 				{ event_type: "work.completed" },
 			]);
@@ -696,9 +709,9 @@ describe("owner-granted external-agent Work management", () => {
 	);
 
 	it("refuses malformed recovery receipts before reading aliases", async () => {
-		const { db, sqlite, context } = await fixture();
+		const { db, sql, context } = await fixture();
 		const [attempt] = await insertAttempt(db, { id: "current" });
-		sqlite.exec("DROP TABLE git_commit_aliases");
+		await sql.exec("DROP TABLE git_commit_aliases CASCADE");
 		const row = {
 			commitSha: "a".repeat(40),
 			attemptId: "original",
@@ -781,7 +794,7 @@ describe("owner-granted external-agent Work management", () => {
 				id: "peer",
 				executorId: "peer",
 				executorSessionId: "peer-session",
-				externalSessionKey: null,
+				externalSessionKey: "github-actions:peer",
 				expiresAt: null,
 				runtimeState,
 			});

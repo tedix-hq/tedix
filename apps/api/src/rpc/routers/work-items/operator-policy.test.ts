@@ -1,7 +1,9 @@
 import { GetWorkItemResultSchema } from "@tedix/api-contract/schemas/work-item-detail";
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import {
+	migratedCoreFixture,
+	seedCoreTedi,
+	seedUnchecked,
+} from "../../../../test/core-postgres";
 import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import type { BaseContext } from "../../orpc";
@@ -34,11 +36,12 @@ const grant = {
 	actions: ["acceptance", "completion", "cancellation"],
 };
 async function fixture() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite.exec(`INSERT INTO organizations(id,name,slug) VALUES('org','Org','org');
+	const core = await migratedCoreFixture();
+	const sql = core.engine;
+	await sql.exec(`INSERT INTO organizations(id,name,slug) VALUES('org','Org','org');
 		INSERT INTO projects(id,org_id,key,name,metadata,created_at) VALUES('project','org','P','Project','{}','2026-10-19');
 		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES('m','org','subject','member','member@example.test','member','active');`);
-	const db = createDbClient(createD1Facade(sqlite));
+	const db = core.db;
 	const item = await createWorkItem(db, {
 		id,
 		orgId: "org",
@@ -57,12 +60,12 @@ async function fixture() {
 		headers: new Headers(),
 	} as BaseContext;
 	const setGrant = (value: unknown = grant) =>
-		sqlite
-			.prepare("UPDATE projects SET metadata=?")
-			.run(JSON.stringify({ workOperators: value }));
+		sql.query("UPDATE projects SET metadata=$1", [
+			JSON.stringify({ workOperators: value }),
+		]);
 	const setRole = (role: string) =>
-		sqlite.prepare("UPDATE organization_members SET role=?").run(role);
-	return { sqlite, db, item, context, setGrant, setRole };
+		sql.query("UPDATE organization_members SET role=$1", [role]);
+	return { core, sql, db, item, context, setGrant, setRole };
 }
 type Handler = (options: never) => unknown;
 function call<P extends { "~orpc": { handler?: Handler } }>(
@@ -102,12 +105,12 @@ describe("project member Work operators", () => {
 			await expect(authorize(context, item, action)).rejects.toMatchObject({
 				code: "FORBIDDEN",
 			});
-			setGrant();
+			await setGrant();
 			await expect(authorize(context, item, action)).resolves.toEqual({
 				type: "user",
 				id: "member",
 			});
-			setGrant({
+			await setGrant({
 				...grant,
 				actions: grant.actions.filter((value) => value !== action),
 			});
@@ -127,18 +130,18 @@ describe("project member Work operators", () => {
 		"other user",
 		"malformed grant",
 	])("denies all lifecycle actions: %s", async (boundary) => {
-		const { context, item, setGrant, setRole, sqlite } = await fixture();
-		setGrant();
+		const { context, item, setGrant, setRole, sql } = await fixture();
+		await setGrant();
 		if (boundary === "no project") item.projectId = null;
 		if (boundary === "other project") item.projectId = "other";
 		if (boundary === "other organization") context.organizationId = "other";
 		if (boundary === "inactive membership")
-			sqlite.exec("UPDATE organization_members SET status='deactivated'");
+			await sql.exec("UPDATE organization_members SET status='deactivated'");
 		if (boundary === "viewer") setRole("viewer");
 		if (boundary === "archived project")
-			sqlite.exec("UPDATE projects SET status='archived'");
+			await sql.exec("UPDATE projects SET status='archived'");
 		if (boundary === "paused project")
-			sqlite.exec("UPDATE projects SET status='paused'");
+			await sql.exec("UPDATE projects SET status='paused'");
 		if (boundary === "other user") setGrant({ ...grant, userIds: ["other"] });
 		if (boundary === "malformed grant") setGrant({ ...grant, actions: ["*"] });
 		for (const action of lifecycleActions)
@@ -153,7 +156,7 @@ describe("project member Work operators", () => {
 		"preserves %s lifecycle and factory authority without project grants",
 		async (role) => {
 			const { context, item, setRole } = await fixture();
-			setRole(role);
+			await setRole(role);
 			item.projectId = null;
 			for (const action of lifecycleActions)
 				await expect(authorize(context, item, action)).resolves.toMatchObject({
@@ -166,22 +169,22 @@ describe("project member Work operators", () => {
 		},
 	);
 	it("projects completion permission only for an eligible person on accepted Work", async () => {
-		const { context, sqlite, setGrant, setRole } = await fixture();
+		const { context, sql, setGrant, setRole } = await fixture();
 		const permissionSchema = GetWorkItemResultSchema.pick({
 			canComplete: true,
 		});
 		const canComplete = async (caller = context) =>
 			permissionSchema.parse(await call(getByIdProcedure, caller, { id }))
 				.canComplete;
-		setGrant();
+		await setGrant();
 		await expect(canComplete()).resolves.toBe(false);
-		sqlite.exec("UPDATE work_items SET disposition='accepted'");
+		await sql.exec("UPDATE work_items SET disposition='accepted'");
 		await expect(canComplete()).resolves.toBe(true);
-		setGrant({ ...grant, actions: ["acceptance"] });
+		await setGrant({ ...grant, actions: ["acceptance"] });
 		await expect(canComplete()).resolves.toBe(false);
 
 		for (const role of ["owner", "admin"]) {
-			setRole(role);
+			await setRole(role);
 			await expect(canComplete()).resolves.toBe(true);
 		}
 		await expect(
@@ -190,12 +193,12 @@ describe("project member Work operators", () => {
 		await expect(canComplete({ ...context, authType: "apikey" })).resolves.toBe(
 			false,
 		);
-		sqlite.exec("UPDATE organization_members SET status='deactivated'");
+		await sql.exec("UPDATE organization_members SET status='deactivated'");
 		await expect(canComplete()).resolves.toBe(false);
 	});
 	it("lets only the assigned human reviewer send back the current hand-in", async () => {
-		const { context, sqlite, setRole } = await fixture();
-		sqlite.exec(
+		const { context, sql, setRole } = await fixture();
+		await sql.exec(
 			"UPDATE work_items SET disposition='accepted', review_policy='approval', handed_in_at='2026-10-19', reviewer_type='user', reviewer_id='member'",
 		);
 		const sendBack = (caller: BaseContext) =>
@@ -207,13 +210,13 @@ describe("project member Work operators", () => {
 		await expect(
 			sendBack({ ...context, ownerHostSessionId: "owner-host" }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		sqlite.exec("UPDATE work_items SET reviewer_id='another-person'");
-		setRole("owner");
+		await sql.exec("UPDATE work_items SET reviewer_id='another-person'");
+		await setRole("owner");
 		await expect(sendBack(context)).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
-		sqlite.exec("UPDATE work_items SET reviewer_id='member'");
-		setRole("member");
+		await sql.exec("UPDATE work_items SET reviewer_id='member'");
+		await setRole("member");
 		await expect(sendBack(context)).resolves.toMatchObject({
 			disposition: "accepted",
 			handedInAt: null,
@@ -222,18 +225,18 @@ describe("project member Work operators", () => {
 	});
 
 	it("reserves checked Work closeout with a note for a directly signed-in owner or admin", async () => {
-		const { context, sqlite, setGrant, setRole } = await fixture();
-		sqlite.exec(
+		const { context, sql, setGrant, setRole } = await fixture();
+		await sql.exec(
 			"UPDATE work_items SET disposition='accepted', review_policy='check', handed_in_at='2026-10-19'",
 		);
-		setGrant();
+		await setGrant();
 		const note = "I verified the result.";
 		const complete = (input: { id: string; note?: string }, caller = context) =>
 			call(completeProcedure, caller, input);
 		await expect(complete({ id, note })).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
-		setRole("admin");
+		await setRole("admin");
 		await expect(complete({ id })).rejects.toThrow("assigned reviewer");
 		await expect(
 			complete({ id, note }, { ...context, authType: "apikey" }),
@@ -249,7 +252,7 @@ describe("project member Work operators", () => {
 	});
 	it("does not delegate specification governance or factory mutation", async () => {
 		const { context, item, setGrant } = await fixture();
-		setGrant();
+		await setGrant();
 		await expect(
 			workItemStewardActor(context, item, "specification"),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
@@ -259,35 +262,37 @@ describe("project member Work operators", () => {
 	});
 	it("does not let machine credentials use or issue human member grants", async () => {
 		const { context, item, setGrant, setRole } = await fixture();
-		setGrant();
+		await setGrant();
 		context.authType = "apikey";
 		for (const action of lifecycleActions)
 			await expect(authorize(context, item, action)).rejects.toMatchObject({
 				code: "FORBIDDEN",
 			});
-		setRole("owner");
+		await setRole("owner");
 		await expect(
 			assertWorkOperatorGrant(context, "org", null, grant),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 	it("lets the owner grant triage without letting generic project edits replace it", async () => {
-		const { context, sqlite, setRole } = await fixture();
+		const { context, db, sql, setRole } = await fixture();
 		const tediId = "00000000-0000-4000-8000-000000000306";
 		const workTriage = {
 			version: 1 as const,
 			tediId,
 			executors: ["any-local" as const],
 		};
-		sqlite
-			.prepare("UPDATE projects SET lead_tedi_id=?, metadata=?")
-			.run(tediId, JSON.stringify({ label: "keep" }));
+		await seedCoreTedi(db, "org", tediId);
+		await sql.query("UPDATE projects SET lead_tedi_id=$1, metadata=$2", [
+			tediId,
+			JSON.stringify({ label: "keep" }),
+		]);
 		const save = (
 			input: Parameters<typeof call<typeof projectsContractRouter.update>>[2],
 		) => call(projectsContractRouter.update, context, input);
 		await expect(save({ id: "project", workTriage })).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
-		setRole("owner");
+		await setRole("owner");
 		await expect(save({ id: "project", workTriage })).resolves.toMatchObject({
 			metadata: { label: "keep", workTriage },
 		});
@@ -301,13 +306,15 @@ describe("project member Work operators", () => {
 	it.each(["complete", "cancel"] as const)(
 		"keeps active Attempt protection on member %s",
 		async (finish) => {
-			const { context, db, sqlite, setGrant } = await fixture();
-			setGrant();
+			const { context, db, core, setGrant } = await fixture();
+			await setGrant();
 			// Seed the active Attempt directly instead of replaying its admission.
-			sqlite.exec(`DROP TRIGGER work_attempt_admission_insert_guard;
-			UPDATE work_items SET disposition='accepted';
+			await seedUnchecked(
+				core.engine,
+				`UPDATE work_items SET disposition='accepted';
 			INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at)
-			VALUES('attempt','${id}','org','tedi','other','running',1,'2026-11-16','2026-11-16');`);
+			VALUES('attempt','${id}','org','tedi','other','running',1,'2026-11-16','2026-11-16');`,
+			);
 			await expect(
 				call(finishers[finish], context, { id }),
 			).rejects.toMatchObject({ code: "CONFLICT" });
@@ -317,8 +324,8 @@ describe("project member Work operators", () => {
 		},
 	);
 	it("reserves delegation and revocation to active owners and validates the grant", async () => {
-		const { context, sqlite, setRole } = await fixture();
-		setRole("admin");
+		const { context, sql, setRole } = await fixture();
+		await setRole("admin");
 		for (const [oldValue, newValue] of [
 			[undefined, grant],
 			[grant, null],
@@ -326,7 +333,7 @@ describe("project member Work operators", () => {
 			await expect(
 				assertWorkOperatorGrant(context, "org", oldValue, newValue),
 			).rejects.toMatchObject({ code: "FORBIDDEN" });
-		setRole("owner");
+		await setRole("owner");
 		await expect(
 			assertWorkOperatorGrant(context, "org", grant, null),
 		).resolves.toBeUndefined();
@@ -336,7 +343,7 @@ describe("project member Work operators", () => {
 				actions: ["approve"],
 			}),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		sqlite.exec("UPDATE organization_members SET status='deactivated'");
+		await sql.exec("UPDATE organization_members SET status='deactivated'");
 		await expect(
 			assertWorkOperatorGrant(context, "org", null, grant),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
@@ -357,14 +364,14 @@ describe("project member Work operators", () => {
 				metadata: { workOperators: grant },
 			}),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		setRole("owner");
+		await setRole("owner");
 		await expect(
 			call(update, context, {
 				id: "project",
 				metadata: { workOperators: grant },
 			}),
 		).resolves.toMatchObject({ metadata: { workOperators: grant } });
-		setRole("member");
+		await setRole("member");
 		await expect(
 			call(update, context, {
 				id: "project",
@@ -380,8 +387,8 @@ describe("project member Work operators", () => {
 	it.each(["complete", "cancel"] as const)(
 		"persists member acceptance and %s with member attribution",
 		async (finish) => {
-			const { context, setGrant, sqlite } = await fixture();
-			setGrant();
+			const { context, setGrant, sql } = await fixture();
+			await setGrant();
 			await expect(
 				call(acceptProcedure, context, {
 					id,
@@ -397,11 +404,11 @@ describe("project member Work operators", () => {
 				disposition: finish === "complete" ? "completed" : "cancelled",
 			});
 			expect(
-				sqlite
-					.prepare(
+				(
+					await sql.query(
 						"SELECT actor_type, actor_id FROM work_events WHERE event_type IN ('work.accepted','work.completed','work.cancelled')",
 					)
-					.all(),
+				).rows,
 			).toEqual([
 				{ actor_type: "user", actor_id: "member" },
 				{ actor_type: "user", actor_id: "member" },
@@ -416,13 +423,13 @@ describe("work-graph steward apply", () => {
 
 	it("lets an owner apply repairs", async () => {
 		const { context, setRole } = await fixture();
-		setRole("owner");
+		await setRole("owner");
 		await expect(apply(context)).resolves.toMatchObject({ applied: true });
 	});
 
 	it("refuses a viewer and an API key without Work write scope", async () => {
 		const { context, setRole } = await fixture();
-		setRole("viewer");
+		await setRole("viewer");
 		await expect(apply(context)).rejects.toMatchObject({ code: "FORBIDDEN" });
 		await expect(
 			apply({

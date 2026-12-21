@@ -1,18 +1,15 @@
 /**
  * "Try again" on an approved owner tool call whose first run failed on the
  * platform's side. The procedure runs the stored call once more through the
- * real settlement and the real D1-shaped claim; only the gateway executor and
+ * real settlement and the real Postgres claim; only the gateway executor and
  * the side ledgers are stubbed.
  */
 
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
 import { createApprovalRequest } from "@tedix/db/queries/approvals/create";
 import { consumeOwnerToolApproval } from "@tedix/db/queries/owner-tool-approvals/consumption";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { tediApprovalRequests } from "@tedix/db/schema/approvals";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { eq } from "drizzle-orm";
 import {
 	afterEach,
@@ -22,6 +19,11 @@ import {
 	it,
 	vi,
 } from "vite-plus/test";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+	seedCoreTedi,
+} from "../../../test/core-postgres";
 import { bindTestContexts } from "../test-context";
 
 const mocks = vi.hoisted(() => ({
@@ -92,18 +94,20 @@ const CALL = {
 	args: { id: "skill-1", confirmDestructive: true },
 };
 
-function createFixture() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	const facade = createD1Facade(sqlite);
+const TEDI_ID = "9a8b7c6d-5e4f-4a3b-9c8d-7e6f5a4b3c2d";
+
+async function createFixture() {
+	const { db } = await migratedCoreFixture();
+	await seedCoreOrganizations(db, "org-1", "org-2");
+	await seedCoreTedi(db, "org-1", TEDI_ID);
 	const env = {
 		ENVIRONMENT: "test",
-		DB: facade,
 		MCP_URL: "https://mcp.example.test",
 		MCP_SERVICE: { fetch: vi.fn() },
 	} as unknown as CloudflareEnv;
-	return { env, db: createDbClient(facade) };
+	return { env, db };
 }
-type Fixture = ReturnType<typeof createFixture>;
+type Fixture = Awaited<ReturnType<typeof createFixture>>;
 
 const { apiKeyContext, userContext } = bindTestContexts({
 	url: "https://api.tedix.test/rpc/tediApprovals/retryExecution",
@@ -126,7 +130,7 @@ async function seedCall(
 ) {
 	await createApprovalRequest(fixture.db, {
 		id,
-		tediId: "9a8b7c6d-5e4f-4a3b-9c8d-7e6f5a4b3c2d",
+		tediId: TEDI_ID,
 		orgId: "org-1",
 		actionType: "mcp.tool_call",
 		description: "Run an approved tool",
@@ -209,11 +213,11 @@ describe("tediApprovals.resolve machine attribution", () => {
 	])(
 		"records the $actorType resolver in the decision and audit",
 		async ({ actorType, actorId }) => {
-			const { db, env } = createFixture();
+			const { db, env } = await createFixture();
 			await createApprovalRequest(db, {
 				id: APPROVAL_ID,
 				orgId: "org-1",
-				tediId: "9a8b7c6d-5e4f-4a3b-9c8d-7e6f5a4b3c2d",
+				tediId: TEDI_ID,
 				actionType: "tool_write",
 				description: "Write a record",
 				payload: { kind: "tool_write" },
@@ -253,7 +257,7 @@ describe("tediApprovals.resolve workflow start", () => {
 	it.each([true, false])(
 		"records the approved run_workflow outcome without an approval workflow: success=%s",
 		async (success) => {
-			const fixture = createFixture();
+			const fixture = await createFixture();
 			const args = {
 				skillId: "skill-1",
 				confirmDestructive: true,
@@ -325,7 +329,7 @@ describe("tediApprovals.resolve workflow start", () => {
 
 describe("tediApprovals.retryExecution", () => {
 	it("replays the stored call after retryable failures, but never after success", async () => {
-		const fixture = createFixture();
+		const fixture = await createFixture();
 		await seedFailedCall(fixture);
 		const { retryExecution } = client(fixture);
 		mocks.executor.mockResolvedValueOnce({
@@ -359,7 +363,7 @@ describe("tediApprovals.retryExecution", () => {
 
 	it("leaves a live run alone and reclaims it only once when stale", async () => {
 		vi.useFakeTimers();
-		const fixture = createFixture();
+		const fixture = await createFixture();
 		await seedFailedCall(fixture, { execution: running() });
 		const { dismissExecution, retryExecution } = client(fixture);
 		await expect(retryExecution({ id: APPROVAL_ID })).rejects.toMatchObject({
@@ -389,7 +393,7 @@ describe("tediApprovals.retryExecution", () => {
 	});
 
 	it("refuses a target rejection and an expired approval", async () => {
-		const fixture = createFixture();
+		const fixture = await createFixture();
 		await seedFailedCall(fixture, {
 			execution: {
 				status: "failed",
@@ -405,7 +409,7 @@ describe("tediApprovals.retryExecution", () => {
 			message: expect.stringContaining("request a new approval"),
 		});
 
-		const expired = createFixture();
+		const expired = await createFixture();
 		await seedFailedCall(expired, {
 			expiresAt: "2026-10-01T12:42:13.239Z",
 		});
@@ -421,7 +425,7 @@ describe("tediApprovals.retryExecution", () => {
 	it.each(["retryExecution", "dismissExecution"] as const)(
 		"%s requires an owner or admin of the approval's organization",
 		async (procedure) => {
-			const fixture = createFixture();
+			const fixture = await createFixture();
 			await seedFailedCall(fixture);
 			await expect(
 				client(fixture, "org-2")[procedure]({ id: APPROVAL_ID }),
@@ -444,7 +448,7 @@ describe("tediApprovals.retryExecution", () => {
 
 describe("approved calls a retry cannot help", () => {
 	it("can dismiss a consumed cut-off call without replaying it", async () => {
-		const fixture = createFixture();
+		const fixture = await createFixture();
 		await seedFailedCall(fixture, {
 			execution: cutOff(),
 			payload: { consumedAt: "2026-10-28T13:23:46.000Z" },
@@ -474,7 +478,7 @@ describe("approved calls a retry cannot help", () => {
 	});
 
 	it("leaves a requester-only failure to the requester without counting an attempt", async () => {
-		const fixture = createFixture();
+		const fixture = await createFixture();
 		await seedFailedCall(fixture, {
 			execution: {
 				status: "failed",
@@ -497,7 +501,7 @@ describe("approved calls a retry cannot help", () => {
 	});
 
 	it("keeps a dismissed call out of manual retries and queue runs", async () => {
-		const fixture = createFixture();
+		const fixture = await createFixture();
 		await seedFailedCall(fixture, { execution: QUEUED });
 		const { dismissExecution, retryExecution } = client(fixture);
 		await dismissExecution({ id: APPROVAL_ID });
@@ -513,7 +517,7 @@ describe("approved calls a retry cannot help", () => {
 it("drains rate-limited approvals across competing queue ticks without replay", async () => {
 	vi.useFakeTimers();
 	vi.setSystemTime(new Date("2026-10-31T12:00:00.000Z"));
-	const fixture = createFixture();
+	const fixture = await createFixture();
 	const context = ownerContext(fixture);
 	const effects: string[] = [];
 	let lastExecution: number | undefined;
@@ -570,7 +574,7 @@ it("drains rate-limited approvals across competing queue ticks without replay", 
 it.each(["expired", "revoked", "target failure", "consumed"])(
 	"stops queued execution safely after %s",
 	async (reason) => {
-		const fixture = createFixture();
+		const fixture = await createFixture();
 		await seedFailedCall(fixture, {
 			execution: QUEUED,
 			expiresAt: reason === "expired" ? QUEUED.nextAttemptAt : FUTURE,

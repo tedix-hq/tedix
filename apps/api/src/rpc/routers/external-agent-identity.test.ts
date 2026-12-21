@@ -11,8 +11,12 @@ import {
 	federatedWorkloadCredentialId,
 	issueExternalAgentWorkloadGrant,
 } from "@tedix/auth/workload-identity";
-import { createDbClient } from "@tedix/db/client";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+	seedUnchecked,
+} from "../../../test/core-postgres";
 import type { BaseContext } from "../orpc";
 import { createContext } from "../context";
 import {
@@ -65,14 +69,20 @@ function migrated(): DatabaseSync {
 	return db;
 }
 
-let sqlite: DatabaseSync;
+let core: Awaited<ReturnType<typeof migratedCoreFixture>>;
+const sql = (text: string, params: unknown[] = []) =>
+	core.engine.query<Record<string, unknown>>(text, params);
+const row = async (text: string, params: unknown[] = []) =>
+	(await sql(text, params)).rows[0];
 
-function seedIdentity(): void {
+// Valid on both SQLite and Postgres, so the D1 replica case seeds the same rows.
+function identitySeed(): string {
+	let seed = "";
 	for (const [id, key, session] of [
 		[SUBJECT, "subject", SUBJECT_SESSION],
 		[REVIEWER, "reviewer", REVIEWER_SESSION],
 	])
-		sqlite.exec(`
+		seed += `
 			INSERT INTO api_keys (id, organization_id, name, key_hash, key_preview, status)
 			VALUES ('${key}-key', '${ORG}', '${key}', '${key}-key', '${key}', 'active');
 			INSERT INTO external_agent_principals (id, organization_id, key, display_name, status,
@@ -82,25 +92,25 @@ function seedIdentity(): void {
 			INSERT INTO external_agent_sessions (id, organization_id, principal_id, external_session_key,
 			 harness, harness_version, model_provider, model_id, model_version, identity_source, status,
 			 credit_eligible, started_at, last_seen_at, metadata) VALUES ('${session}', '${ORG}', '${id}',
-			 'codex:${key}', 'codex', '1', 'openai', 'gpt-5.6', '2026-07-20', 'explicit', 'active', 1,
+			 'codex:${key}', 'codex', '1', 'openai', 'gpt-5.6', '2026-07-20', 'explicit', 'active', true,
 			 '${T0}', '${T0}', '{}');
 			INSERT INTO external_agent_mcp_credentials (id, organization_id, principal_id, session_id,
 			 client_record_id, mcp_server_id, mcp_server_url, status, issued_at, expires_at) VALUES
 			 ('${key}-credential', '${ORG}', '${id}', '${session}', '${key}-client', 'resource',
-			 'https://tedix-unified.mcp.tedix.dev/mcp', 'active', '${T0}', '2099-07-20T00:00:00.000Z');`);
+			 'https://tedix-unified.mcp.tedix.dev/mcp', 'active', '${T0}', '2099-07-20T00:00:00.000Z');`;
 	const metadata = JSON.stringify({
 		reputationContext: CONTEXT,
 		provenanceCertification: { source: "git_tie", verifier: "tedix" },
 	});
-	sqlite.exec(`
+	return `${seed}
 		INSERT INTO work_attempts (id, work_item_id, org_id, executor_type, executor_id,
-		 executor_session_id, runtime_state, attempt_number, started_at, heartbeat_at, version, metadata)
+		 executor_session_id, external_session_key, runtime_state, attempt_number, started_at, heartbeat_at, version, metadata)
 		 VALUES ('00000000-0000-4000-8000-000000000091', '${WORK_ITEM}', '${ORG}', 'external_agent',
-		 '${SUBJECT}', '${SUBJECT_SESSION}', 'running', 1, '${T0}', '${T0}', 1, '{}');
+		 '${SUBJECT}', '${SUBJECT_SESSION}', 'codex:subject', 'running', 1, '${T0}', '${T0}', 1, '{}');
 		INSERT INTO external_agent_attributions (id, organization_id, principal_id, session_id,
 		 target_type, target_id, role, metadata, occurred_at) VALUES ('${EXECUTION}', '${ORG}',
 		 '${SUBJECT}', '${SUBJECT_SESSION}', 'commit', 'abc123', 'executor', '${metadata}',
-		 '2026-07-20T00:01:00.000Z');`);
+		 '2026-07-20T00:01:00.000Z');`;
 }
 
 function context(
@@ -117,7 +127,7 @@ function context(
 		user: auth.type === "user" ? ({ sub: auth.id } as never) : undefined,
 		userRole: auth.type === "user" ? (auth.role ?? "admin") : undefined,
 		organizationId: ORG,
-		db: createDbClient(createD1Facade(sqlite)) as BaseContext["db"],
+		db: core.db,
 		env: { ENVIRONMENT: "test" } as CloudflareEnv,
 		headers: new Headers(),
 		rateLimiter: { limit: async () => ({ success: true }) } as RateLimit,
@@ -157,18 +167,16 @@ const rpc = (ctx: BaseContext) =>
 	createRouterClient(externalAgentIdentityContractRouter, { context: ctx });
 
 const credentialStatus = (clientRecordId: string) =>
-	sqlite
-		.prepare(
-			"SELECT status FROM external_agent_mcp_credentials WHERE client_record_id = ?",
-		)
-		.get(clientRecordId);
+	row(
+		"SELECT status FROM external_agent_mcp_credentials WHERE client_record_id = $1",
+		[clientRecordId],
+	);
 
 const finishSubjectAttempt = () =>
-	sqlite
-		.prepare(
-			"UPDATE work_attempts SET runtime_state = 'finished', outcome = 'succeeded', finished_at = '2026-07-20T00:02:00.000Z', version = version + 1 WHERE executor_session_id = ?",
-		)
-		.run(SUBJECT_SESSION);
+	sql(
+		"UPDATE work_attempts SET runtime_state = 'finished', outcome = 'succeeded', finished_at = '2026-07-20T00:02:00.000Z', version = version + 1 WHERE executor_session_id = $1",
+		[SUBJECT_SESSION],
+	);
 
 const zeroWork = (idempotencyKey: string) => ({
 	idempotencyKey,
@@ -187,16 +195,21 @@ const review = (reviewerSessionId?: string) => ({
 	...(reviewerSessionId ? { reviewerSessionId } : {}),
 });
 
-beforeEach(() => {
+beforeEach(async () => {
 	vi.mocked(loadDescopeMcpServer).mockReset();
 	forgetMcpServerRegistrations();
 	forgetMcpServerClients();
-	sqlite = migrated();
-	seedIdentity();
+	core = await migratedCoreFixture();
+	await seedCoreOrganizations(core.db, ORG);
+	// The Attempt's Work Item and admission are outside this suite.
+	await seedUnchecked(core.engine, identitySeed());
 });
 
 describe("external-agent review API identity", () => {
+	// D1 parity: replica sessions exist only on the D1 core store.
 	it("rechecks a missing replica session on the primary before denying it", async () => {
+		const sqlite = migrated();
+		sqlite.exec(identitySeed());
 		const replicaSqlite = migrated();
 		const replica = createD1Facade(replicaSqlite);
 		const primary = createD1Facade(sqlite);
@@ -249,6 +262,7 @@ describe("external-agent review API identity", () => {
 			expect(withSession).toHaveBeenCalledTimes(6);
 		} finally {
 			replicaSqlite.close();
+			sqlite.close();
 		}
 	});
 
@@ -300,23 +314,24 @@ describe("external-agent knowledge lifecycle", () => {
 			session: { id: REVIEWER_SESSION, status: "ended" },
 			revokedCredentialCount: 1,
 		});
-		expect(credentialStatus("reviewer-client")).toEqual({ status: "revoked" });
-		const audit = sqlite
-			.prepare(
-				"SELECT actor_id, actor_type, action, resource_id, metadata FROM audit_events WHERE resource_id = ?",
-			)
-			.get(REVIEWER_SESSION) as Record<string, unknown>;
+		expect(await credentialStatus("reviewer-client")).toEqual({
+			status: "revoked",
+		});
+		const audit = (await row(
+			"SELECT actor_id, actor_type, action, resource_id, metadata FROM audit_events WHERE resource_id = $1",
+			[REVIEWER_SESSION],
+		))!;
 		expect(audit).toMatchObject({
 			actor_id: "owner-admin",
 			actor_type: "user",
 			action: "external_agent.session.retired_abandoned",
 			resource_id: REVIEWER_SESSION,
 		});
-		expect(String(audit.metadata)).not.toContain("accessToken");
+		expect(JSON.stringify(audit.metadata)).not.toContain("accessToken");
 	});
 
 	it("lets an org admin retire an abandoned session after terminal Work with an explicit disposition", async () => {
-		finishSubjectAttempt();
+		await finishSubjectAttempt();
 		const result = await rpc(user("owner-admin")).retireAbandonedSession({
 			...subject,
 			reason: "The credential holder was lost after execution settled.",
@@ -339,11 +354,10 @@ describe("external-agent knowledge lifecycle", () => {
 			...reviewer,
 			zeroWorkDisposition: zeroWork("ended-before-recovery-v1"),
 		});
-		sqlite
-			.prepare(
-				"UPDATE external_agent_mcp_credentials SET status = 'active', revoked_at = NULL WHERE client_record_id = ?",
-			)
-			.run("reviewer-client");
+		await sql(
+			"UPDATE external_agent_mcp_credentials SET status = 'active', revoked_at = NULL WHERE client_record_id = $1",
+			["reviewer-client"],
+		);
 		const result = await rpc(user("owner-admin")).retireAbandonedSession({
 			...reviewer,
 			reason: "Reconcile a credential left active after partial teardown.",
@@ -352,7 +366,9 @@ describe("external-agent knowledge lifecycle", () => {
 			session: { id: REVIEWER_SESSION, status: "ended" },
 			revokedCredentialCount: 1,
 		});
-		expect(credentialStatus("reviewer-client")).toEqual({ status: "revoked" });
+		expect(await credentialStatus("reviewer-client")).toEqual({
+			status: "revoked",
+		});
 	});
 
 	it("atomically ends a session with an explicit zero-work disposition", async () => {
@@ -372,7 +388,9 @@ describe("external-agent knowledge lifecycle", () => {
 				},
 			},
 		});
-		expect(credentialStatus("reviewer-client")).toEqual({ status: "revoked" });
+		expect(await credentialStatus("reviewer-client")).toEqual({
+			status: "revoked",
+		});
 	});
 
 	it("rejects zero-work close after the session owned board work", async () => {
@@ -403,7 +421,7 @@ describe("external-agent knowledge lifecycle", () => {
 			workItemId: WORK_ITEM,
 			reason: "The checkpoint contains no reusable organizational knowledge.",
 		});
-		finishSubjectAttempt();
+		await finishSubjectAttempt();
 		await expect(client.endSession(subject)).resolves.toMatchObject({
 			status: "ended",
 			id: SUBJECT_SESSION,
@@ -444,11 +462,13 @@ describe("external-agent knowledge lifecycle", () => {
 				code: scenario.endsWith("client") ? "UNAUTHORIZED" : "FORBIDDEN",
 			});
 			expect(
-				sqlite
-					.prepare("SELECT status FROM external_agent_sessions WHERE id = ?")
-					.get(REVIEWER_SESSION),
+				await row("SELECT status FROM external_agent_sessions WHERE id = $1", [
+					REVIEWER_SESSION,
+				]),
 			).toEqual({ status: "active" });
-			expect(credentialStatus("reviewer-client")).toEqual({ status: "active" });
+			expect(await credentialStatus("reviewer-client")).toEqual({
+				status: "active",
+			});
 		},
 	);
 
@@ -498,11 +518,10 @@ describe("federated workload credentials", () => {
 			allowedScopes: ["mcp:work.read"],
 			workloadFederation: config,
 		};
-		sqlite
-			.prepare(
-				"UPDATE external_agent_principals SET credential_binding_type = 'github_actions_oidc', metadata = ? WHERE id = ?",
-			)
-			.run(JSON.stringify(metadata), SUBJECT);
+		await sql(
+			"UPDATE external_agent_principals SET credential_binding_type = 'github_actions_oidc', metadata = $1 WHERE id = $2",
+			[JSON.stringify(metadata), SUBJECT],
+		);
 		const ctx = externalContext(SUBJECT, SUBJECT_SESSION, "unused");
 		ctx.env = {
 			ENVIRONMENT: "test",
@@ -562,9 +581,9 @@ describe("federated workload credentials", () => {
 		);
 		expect(createDescopeMcpServerClient).not.toHaveBeenCalled();
 		expect(
-			sqlite
-				.prepare("SELECT count(*) AS n FROM external_agent_mcp_issuance_leases")
-				.get(),
+			await row(
+				"SELECT count(*)::int AS n FROM external_agent_mcp_issuance_leases",
+			),
 		).toEqual({ n: 0 });
 		const id = result.clientRecordId;
 		expect((await resolve(id)).session.id).toBe(SUBJECT_SESSION);
@@ -574,11 +593,10 @@ describe("federated workload credentials", () => {
 		await expect(
 			resolve(id, { clientId: "wrong-client" }),
 		).rejects.toMatchObject(unauthorized);
-		sqlite
-			.prepare(
-				"UPDATE external_agent_sessions SET status = 'ended', ended_at = '2026-07-20T00:02:00.000Z' WHERE id = ?",
-			)
-			.run(SUBJECT_SESSION);
+		await sql(
+			"UPDATE external_agent_sessions SET status = 'ended', ended_at = '2026-07-20T00:02:00.000Z' WHERE id = $1",
+			[SUBJECT_SESSION],
+		);
 		await expect(resolve(id)).rejects.toMatchObject(unauthorized);
 	});
 
@@ -588,16 +606,14 @@ describe("federated workload credentials", () => {
 		const otherCredentialId = await federatedWorkloadCredentialId(
 			"other-session-token",
 		);
-		sqlite
-			.prepare(
-				"UPDATE external_agent_principals SET credential_binding_type = 'github_actions_oidc', metadata = (SELECT metadata FROM external_agent_principals WHERE id = ?) WHERE id = ?",
-			)
-			.run(SUBJECT, REVIEWER);
-		sqlite
-			.prepare(
-				"UPDATE external_agent_mcp_credentials SET client_record_id = ? WHERE session_id = ?",
-			)
-			.run(otherCredentialId, REVIEWER_SESSION);
+		await sql(
+			"UPDATE external_agent_principals SET credential_binding_type = 'github_actions_oidc', metadata = (SELECT metadata FROM external_agent_principals WHERE id = $1) WHERE id = $2",
+			[SUBJECT, REVIEWER],
+		);
+		await sql(
+			"UPDATE external_agent_mcp_credentials SET client_record_id = $1 WHERE session_id = $2",
+			[otherCredentialId, REVIEWER_SESSION],
+		);
 		ctx.headers.set(
 			"X-Tedix-External-Agent-Client-Record-Id",
 			result.clientRecordId,
@@ -617,14 +633,14 @@ describe("federated workload credentials", () => {
 	});
 
 	it.each([
-		"UPDATE external_agent_principals SET status = 'suspended' WHERE id = ?",
-		"UPDATE external_agent_principals SET metadata = '{}' WHERE id = ?",
+		"UPDATE external_agent_principals SET status = 'suspended' WHERE id = $1",
+		"UPDATE external_agent_principals SET metadata = '{}' WHERE id = $1",
 	])(
 		"rejects a credential when live principal authority changes: %s",
-		async (sql) => {
+		async (statement) => {
 			const { issue, resolve } = await fixture();
 			const issued = await issue();
-			sqlite.prepare(sql).run(SUBJECT);
+			await sql(statement, [SUBJECT]);
 			await expect(resolve(issued.clientRecordId)).rejects.toMatchObject(
 				unauthorized,
 			);

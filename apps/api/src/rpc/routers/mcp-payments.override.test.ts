@@ -1,15 +1,16 @@
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
 import { auditEvents } from "@tedix/db/schema/audit-events";
 import { tediApprovalRequests } from "@tedix/db/schema/approvals";
 import {
 	mcpPaymentEvents,
 	mcpPaymentPolicies,
 } from "@tedix/db/schema/mcp-payments";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it, vi } from "vite-plus/test";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+	seedCoreTedi,
+} from "../../../test/core-postgres";
 import type { BaseContext } from "../orpc";
 import { mcpPaymentsContractRouter } from "./mcp-payments";
 import { requestBudgetOverrideForTedi } from "./mcp-payments-budget-override";
@@ -18,24 +19,17 @@ const ORG = "00000000-0000-4000-8000-000000000001";
 const TEDI = "00000000-0000-4000-8000-000000000002";
 const EVENT = "00000000-0000-4000-8000-000000000003";
 
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(
-		schemaDdl(
-			mcpPaymentEvents,
-			mcpPaymentPolicies,
-			tediApprovalRequests,
-			auditEvents,
-		),
-	);
-	const facade = createD1Facade(sqlite);
-	const db = createDbClient(facade);
+async function fixture() {
+	const { db, url } = await migratedCoreFixture();
+	await seedCoreOrganizations(db, ORG);
+	await seedCoreTedi(db, ORG, TEDI);
 	const workflowIds = new Set<string>();
 	const context = {
 		db,
 		env: {
-			DB: facade,
+			// Co-located fleet authority checks only that a Postgres core store is configured.
+			CORE_STORE: "postgres",
+			CORE_DATABASE_URL: url,
 			TEDIX_FLEET_AUTHORITY_MODE: "co-located",
 			APPROVAL_WORKFLOW: {
 				create: async ({ id }: { id: string }) => {
@@ -56,7 +50,7 @@ function fixture() {
 
 describe("payment budget override request", () => {
 	it("binds one pending human review to the tedi's actual budget rejection", async () => {
-		const { db, context, workflowIds } = fixture();
+		const { db, context, workflowIds } = await fixture();
 		await db.insert(mcpPaymentEvents).values({
 			id: EVENT,
 			requirementId: "tedix-x402-test",
@@ -103,7 +97,7 @@ describe("payment budget override request", () => {
 	});
 
 	it("rejects unrelated payment failures", async () => {
-		const { db, context } = fixture();
+		const { db, context } = await fixture();
 		await db.insert(mcpPaymentEvents).values({
 			id: EVENT,
 			requirementId: "tedix-x402-test",
@@ -127,7 +121,7 @@ describe("payment budget override request", () => {
 	});
 
 	it("recovers a failed workflow start on a trusted binding retry and rejects a bare binding", async () => {
-		const { db, context, workflowIds } = fixture();
+		const { db, context, workflowIds } = await fixture();
 		await db.insert(mcpPaymentEvents).values({
 			id: EVENT,
 			requirementId: "tedix-x402-test",
@@ -173,7 +167,7 @@ describe("payment budget override request", () => {
 	});
 
 	it("lets an organization admin request review for the refused agent and denies a member", async () => {
-		const { db, context } = fixture();
+		const { db, context } = await fixture();
 		await db.insert(mcpPaymentEvents).values({
 			id: EVENT,
 			requirementId: "tedix-x402-test",
@@ -215,7 +209,7 @@ describe("payment budget override request", () => {
 });
 
 it("lets only the designated session set and disable the isolated budget", async () => {
-	const { db, context } = fixture();
+	const { db, context } = await fixture();
 	const principalId = crypto.randomUUID();
 	const sessionId = crypto.randomUUID();
 	const ordinary = {

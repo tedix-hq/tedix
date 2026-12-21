@@ -1,15 +1,18 @@
 import { createRouterClient } from "@orpc/server";
 import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";
-import { createDbClient } from "@tedix/db/client";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { createApprovalRequest } from "@tedix/db/queries/approvals/create";
 import {
 	createOsApprovalRule,
 	getOrganizationApprovalPolicy,
 } from "@tedix/db/queries/os-approval-rules";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { describe, expect, it, vi } from "vite-plus/test";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+	seedCoreTedi,
+} from "../../../test/core-postgres";
+import { workspaceTestRequest } from "../../../test/workspace-test-core";
 import { bindTestContexts } from "../test-context";
 import { osApprovalRulesContractRouter } from "./os-approval-rules";
 
@@ -39,26 +42,34 @@ const { userContext, apiKeyContext } = bindTestContexts({
 	user: { permissions: ["settings:manage", "tedis:read"] },
 });
 
-function createFixture() {
-	// Organization and tedi parent rows are not seeded.
-	const facade = createD1Facade(createMigratedSqlite({ foreignKeys: false }));
-	const env = { ENVIRONMENT: "test", DB: facade } as CloudflareEnv;
-	const db = createDbClient(facade);
+const TEDI_ID = "9a8b7c6d-5e4f-4a3b-9c8d-7e6f5a4b3c2d";
+
+async function createFixture() {
+	const { db, url } = await migratedCoreFixture();
+	await seedCoreOrganizations(db, "org-1", "org-2");
+	await seedCoreTedi(db, "org-1", TEDI_ID);
+	const env = {
+		ENVIRONMENT: "test",
+		CORE_STORE: "postgres",
+		CORE_DATABASE_URL: url,
+	} as CloudflareEnv;
 	return {
 		db,
 		approval: (id: string) => getApprovalRequestById(db, id),
 		user: (options?: Parameters<typeof userContext>[0]) =>
 			createRouterClient(osApprovalRulesContractRouter, {
 				context: userContext({ db, env, ...options }),
+				interceptors: [workspaceTestRequest],
 			}),
 		apiKey: (scopes: string[]) =>
 			createRouterClient(osApprovalRulesContractRouter, {
 				context: apiKeyContext({ db, env, scopes }),
+				interceptors: [workspaceTestRequest],
 			}),
 	};
 }
 
-type Fixture = ReturnType<typeof createFixture>;
+type Fixture = Awaited<ReturnType<typeof createFixture>>;
 
 type ApprovalOverrides = Partial<
 	Pick<
@@ -74,7 +85,7 @@ async function seedApproval(
 	const id = crypto.randomUUID();
 	await createApprovalRequest(fixture.db, {
 		id,
-		tediId: "9a8b7c6d-5e4f-4a3b-9c8d-7e6f5a4b3c2d",
+		tediId: TEDI_ID,
 		orgId: "org-1",
 		actionType: "cron_job",
 		description: "Approve the action",
@@ -88,7 +99,7 @@ async function seedApproval(
 
 describe("rule lifecycle", () => {
 	it("reuses an enabled rule but creates a new rule after disable", async () => {
-		const rules = createFixture().user();
+		const rules = (await createFixture()).user();
 		const input = { actionKind: "cron_job" };
 		const { rule } = await rules.create(input);
 		await expect(rules.create(input)).resolves.toMatchObject({
@@ -101,7 +112,7 @@ describe("rule lifecycle", () => {
 	});
 
 	it("refuses a new or re-enabled rule at 1000 enabled rules and keeps the policy readable", async () => {
-		const fixture = createFixture();
+		const fixture = await createFixture();
 		const rules = fixture.user();
 		const { rule: spare } = await rules.create({ actionKind: "spare" });
 		await rules.setEnabled({ ruleId: spare.id, enabled: false });
@@ -134,7 +145,7 @@ describe("rule lifecycle", () => {
 	});
 
 	it("keeps rules tenant-bound and requires disable before deletion", async () => {
-		const fixture = createFixture();
+		const fixture = await createFixture();
 		const rules = fixture.user();
 		const otherTenant = fixture.user({ organizationId: "org-2" });
 		const {
@@ -164,7 +175,7 @@ describe("rule lifecycle", () => {
 
 describe("authorization", () => {
 	it("enforces the machine scope plane", async () => {
-		const fixture = createFixture();
+		const fixture = await createFixture();
 		const admin = fixture.apiKey(["mcp:memory.admin"]);
 		const { rule } = await admin.create({ actionKind: "cron_job" });
 		expect(rule).toMatchObject({
@@ -182,7 +193,7 @@ describe("authorization", () => {
 		});
 	});
 	it("os:read lists rules but cannot manage or sweep them", async () => {
-		const fixture = createFixture();
+		const fixture = await createFixture();
 		const reader = fixture.user({ permissions: ["os:read"] });
 		const approver = fixture.user({ permissions: ["os:approve"] });
 		const { rule } = await approver.create({ actionKind: "cron_job" });
@@ -222,7 +233,7 @@ describe("apply sweep", () => {
 	])(
 		"skips a matching $card card and resolves the next one",
 		async ({ actionType, payload }) => {
-			const fixture = createFixture();
+			const fixture = await createFixture();
 			const rules = fixture.user();
 			const eligibleId = await seedApproval(fixture);
 			const skippedId = await seedApproval(fixture, {
@@ -250,7 +261,7 @@ describe("apply sweep", () => {
 	);
 
 	it("lets os:approve sweep only live matches for its tenant after re-enabling a rule", async () => {
-		const fixture = createFixture();
+		const fixture = await createFixture();
 		const approver = fixture.user({ permissions: ["os:approve"] });
 		const eligibleId = await seedApproval(fixture);
 		const newerId = await seedApproval(fixture, {
@@ -300,7 +311,7 @@ describe("apply sweep", () => {
 	it("stops approving at the rule's expiry, records last use, and resumes when renewed", async () => {
 		vi.useFakeTimers({ toFake: ["Date"] });
 		try {
-			const fixture = createFixture();
+			const fixture = await createFixture();
 			const rules = fixture.user();
 			vi.setSystemTime(new Date("2026-12-10T12:00:00.000Z"));
 			const { rule } = await rules.create({
@@ -342,7 +353,7 @@ describe("apply sweep", () => {
 	});
 
 	it("refuses a broad Home rule and sweeps only the exact safe tool", async () => {
-		const fixture = createFixture();
+		const fixture = await createFixture();
 		const rules = fixture.user();
 		await expect(
 			rules.create({ actionKind: "home.tool_write" }),

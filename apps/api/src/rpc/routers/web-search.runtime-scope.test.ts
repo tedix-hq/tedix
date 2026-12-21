@@ -12,16 +12,9 @@ import {
 	WEB_SEARCH_COST_SOURCE,
 	WEB_SEARCH_EXECUTE_SCOPE,
 } from "@tedix/api-contract/schemas/web-search";
-import { createDbClient } from "@tedix/db/client";
-import { organizationResidencyPolicies } from "@tedix/db/schema/data-residency";
-import { organizations } from "@tedix/db/schema/organizations";
-import { tediCallCosts } from "@tedix/db/schema/tedi-usage";
-import { tedis } from "@tedix/db/schema/tedis";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { TEDI_RUNTIME_SERVICE_BINDING_SCOPES } from "../../../../tedi-runtime/src/platform-client-factory";
+import { migratedCoreFixture } from "../../../test/core-postgres";
 import type { BaseContext } from "../orpc";
 import { webSearchContractRouter } from "./web-search";
 
@@ -33,21 +26,14 @@ const CEILING_TEDI_ID = "tedi-ceiling";
 const RETIRED_TEDI_ID = "tedi-retired";
 const OTHER_ORG_TEDI_ID = "tedi-elsewhere";
 
-function fixture(input?: { organizationWebSearch?: unknown }) {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(
-		schemaDdl(
-			organizations,
-			organizationResidencyPolicies,
-			tedis,
-			tediCallCosts,
-		),
-	);
-	const insertOrg = sqlite.prepare(
-		"INSERT INTO organizations (id,name,slug,metadata) VALUES (?,?,?,?)",
-	);
-	insertOrg.run(
+async function fixture(input?: { organizationWebSearch?: unknown }) {
+	const { db, engine } = await migratedCoreFixture();
+	const insertOrg = (...values: string[]) =>
+		engine.query(
+			"INSERT INTO organizations (id,name,slug,metadata) VALUES ($1,$2,$3,$4)",
+			values,
+		);
+	await insertOrg(
 		ORG_ID,
 		"Acme",
 		"acme",
@@ -58,10 +44,7 @@ function fixture(input?: { organizationWebSearch?: unknown }) {
 					: { enabled: true, maxResults: 3 },
 		}),
 	);
-	insertOrg.run(OTHER_ORG_ID, "Elsewhere", "elsewhere", JSON.stringify({}));
-	const insertTedi = sqlite.prepare(
-		"INSERT INTO tedis (id,organization_id,name,slug,status,mcp_capability_profile,tool_policy,retired_at) VALUES (?,?,?,?,'active','standard',?,?)",
-	);
+	await insertOrg(OTHER_ORG_ID, "Elsewhere", "elsewhere", JSON.stringify({}));
 	for (const [id, organizationId, toolPolicy, retiredAt] of [
 		[TEDI_ID, ORG_ID, null, null],
 		[OPTED_OUT_TEDI_ID, ORG_ID, { webSearch: "off" }, null],
@@ -69,24 +52,25 @@ function fixture(input?: { organizationWebSearch?: unknown }) {
 		[RETIRED_TEDI_ID, ORG_ID, null, "2026-10-01T00:00:00.000Z"],
 		[OTHER_ORG_TEDI_ID, OTHER_ORG_ID, null, null],
 	] as const) {
-		insertTedi.run(
-			id,
-			organizationId,
-			id,
-			id,
-			toolPolicy ? JSON.stringify(toolPolicy) : null,
-			retiredAt,
+		await engine.query(
+			"INSERT INTO tedis (id,organization_id,name,slug,status,mcp_capability_profile,tool_policy,retired_at) VALUES ($1,$2,$3,$4,'active','standard',$5,$6)",
+			[
+				id,
+				organizationId,
+				id,
+				id,
+				toolPolicy ? JSON.stringify(toolPolicy) : null,
+				retiredAt,
+			],
 		);
 	}
 
 	const searches: Array<{ gatewayId: string; query: string; limit: number }> =
 		[];
-	const facade = createD1Facade(sqlite);
 	const base = {
-		db: createDbClient(facade),
+		db,
 		env: {
 			ENVIRONMENT: "test",
-			DB: facade,
 			AI_GATEWAY_LLM_ID: "gateway-test",
 			AI: {
 				websearch: async (request: {
@@ -132,18 +116,18 @@ function fixture(input?: { organizationWebSearch?: unknown }) {
 				}),
 			} as BaseContext,
 		});
-	const costRows = () =>
-		sqlite
-			.prepare(
-				"SELECT org_id AS orgId, tedi_id AS tediId, run_id AS runId, model, source, gateway_log_id AS gatewayLogId FROM tedi_call_costs",
+	const costRows = async () =>
+		(
+			await engine.query(
+				`SELECT org_id AS "orgId", tedi_id AS "tediId", run_id AS "runId", model, source, gateway_log_id AS "gatewayLogId" FROM tedi_call_costs`,
 			)
-			.all();
+		).rows;
 	return { base, runtimeClient, searches, costRows };
 }
 
 describe("webSearch.search over the tedi runtime service binding", () => {
 	it("searches for the calling tedi in its own organization, capped at the org limit, and records the cost receipt", async () => {
-		const { runtimeClient, searches, costRows } = fixture();
+		const { runtimeClient, searches, costRows } = await fixture();
 		const output = await runtimeClient(TEDI_ID).search({
 			query: "latest stable Bun version",
 			limit: 10,
@@ -162,7 +146,7 @@ describe("webSearch.search over the tedi runtime service binding", () => {
 				limit: 3,
 			},
 		]);
-		expect(costRows()).toEqual([
+		expect(await costRows()).toEqual([
 			{
 				orgId: ORG_ID,
 				tediId: TEDI_ID,
@@ -186,7 +170,7 @@ describe("webSearch.search over the tedi runtime service binding", () => {
 	])(
 		"answers disabled when %s",
 		async (_case, organizationWebSearch, tediId) => {
-			const { runtimeClient, searches, costRows } = fixture({
+			const { runtimeClient, searches, costRows } = await fixture({
 				organizationWebSearch,
 			});
 			await expect(
@@ -196,12 +180,12 @@ describe("webSearch.search over the tedi runtime service binding", () => {
 				message: "Web search is not enabled for this tedi.",
 			});
 			expect(searches).toEqual([]);
-			expect(costRows()).toEqual([]);
+			expect(await costRows()).toEqual([]);
 		},
 	);
 
 	it("refuses a tedi of another organization and a retired tedi", async () => {
-		const { runtimeClient, searches } = fixture();
+		const { runtimeClient, searches } = await fixture();
 		const denied = { code: "FORBIDDEN", message: "Access denied to this tedi" };
 		// The runtime names the tedi's own org; a tedi row elsewhere is not it.
 		await expect(
@@ -220,7 +204,7 @@ describe("webSearch.search over the tedi runtime service binding", () => {
 	});
 
 	it("refuses a service binding without the dedicated scope, even with every other runtime scope", async () => {
-		const { runtimeClient, searches } = fixture();
+		const { runtimeClient, searches } = await fixture();
 		await expect(
 			runtimeClient(TEDI_ID, {
 				scopes: TEDI_RUNTIME_SERVICE_BINDING_SCOPES.filter(
@@ -235,7 +219,7 @@ describe("webSearch.search over the tedi runtime service binding", () => {
 	});
 
 	it("refuses callers without a tedi identity: a bare service binding, a person, or a wildcard API key", async () => {
-		const { base, runtimeClient, searches } = fixture();
+		const { base, runtimeClient, searches } = await fixture();
 		const callers = [
 			runtimeClient(null),
 			createRouterClient(webSearchContractRouter, {

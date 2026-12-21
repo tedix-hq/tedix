@@ -1,9 +1,9 @@
-import type { DatabaseSync } from "node:sqlite";
 import { createRouterClient, ORPCError } from "@orpc/server";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import {
+	migratedCoreFixture,
+	seedUnchecked,
+} from "../../../../test/core-postgres";
 import { addWorkItemComment } from "@tedix/db/queries/work-items/comments";
 import type { BaseContext } from "../../orpc";
 
@@ -63,21 +63,22 @@ const id = "11111111-1111-4111-8111-111111111111";
 const orgId = "22222222-2222-4222-8222-222222222222";
 const interactionId = "33333333-3333-4333-8333-333333333333";
 const foreignWorkId = "44444444-4444-4444-8444-444444444444";
-let sqlite: DatabaseSync;
+let core: Awaited<ReturnType<typeof migratedCoreFixture>>;
 let context: BaseContext;
 function client() {
 	return createRouterClient({ wait: waitProcedure }, { context });
 }
-beforeEach(() => {
-	sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite.exec(`INSERT INTO organizations(id,name,slug) VALUES ('${orgId}','Example','example'),('other-org','Other','other');
+beforeEach(async () => {
+	core = await migratedCoreFixture();
+	await core.engine
+		.exec(`INSERT INTO organizations(id,name,slug) VALUES ('${orgId}','Example','example'),('other-org','Other','other');
 		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status) VALUES ('member','${orgId}','person-subject','person','person@example.test','member','active');
 		INSERT INTO work_items(id,org_id,title,created_at,admission_spec_revision) VALUES
 			('${id}','${orgId}','Example','2026-11-20T12:00:00Z','test'),
 			('other','${orgId}','Other Work','2026-11-20T12:00:00Z','test'),
 			('${foreignWorkId}','other-org','Foreign Work','2026-11-20T12:00:00Z','test')`);
 	context = {
-		db: createDbClient(createD1Facade(sqlite)),
+		db: core.db,
 		env: {},
 		headers: new Headers(),
 		authType: "apikey",
@@ -95,8 +96,22 @@ afterEach(() => {
 	mocks.afterRead = undefined;
 	vi.useRealTimers();
 	installCoreChangeSink();
-	sqlite.close();
 });
+/**
+ * Fake timers do not wait for Postgres. The test session sends queries in call
+ * order, so a probe query returns only after every read the wait already sent.
+ */
+async function settle() {
+	for (let round = 0; round < 5; round++) {
+		await core.engine.query("SELECT 1");
+		await vi.advanceTimersByTimeAsync(0);
+	}
+}
+async function advance(ms: number) {
+	await settle();
+	await vi.advanceTimersByTimeAsync(ms);
+	await settle();
+}
 /**
  * Stands in for the MACHINE_CONNECTIONS objects: each subscription is a
  * socket, and an announcement messages every socket open for its name.
@@ -133,38 +148,35 @@ function connectSignalHub() {
 /** A writer's scope: the write, its note, and the announcement once it settles. */
 const write = (eventId: string) =>
 	withCoreStore({}, async () => {
-		event(eventId);
+		await event(eventId);
 		noteWorkItemChange(orgId, id);
 	});
-function event(eventId: string, itemId = id, organization = orgId) {
-	sqlite
-		.prepare(
-			"INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,payload,occurred_at) VALUES(?,?,?,'work.completed','user','person','{}','2026-11-20T12:00:00Z')",
-		)
-		.run(eventId, organization, itemId);
+async function event(eventId: string, itemId = id, organization = orgId) {
+	await core.engine.query(
+		"INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,payload,occurred_at) VALUES($1,$2,$3,'work.completed','user','person','{}','2026-11-20T12:00:00Z')",
+		[eventId, organization, itemId],
+	);
 }
-function ask(
+async function ask(
 	requestId: string,
 	workItemId = id,
 	expiresAt: string | null = null,
 ) {
-	sqlite
-		.prepare(
-			"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,target_type,target_id,creator_type,creator_id,created_at,expires_at) VALUES(?,?,?,'question','Proceed?','Proceed?','user','person','user','person','2026-11-20T12:00:00Z',?)",
-		)
-		.run(requestId, orgId, workItemId, expiresAt);
+	await core.engine.query(
+		"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,target_type,target_id,creator_type,creator_id,created_at,expires_at) VALUES($1,$2,$3,'question','Proceed?','Proceed?','user','person','user','person','2026-11-20T12:00:00Z',$4)",
+		[requestId, orgId, workItemId, expiresAt],
+	);
 }
 it("one pending call wakes on an answer and its cursor does not replay it", async () => {
 	vi.useFakeTimers();
-	ask(interactionId);
+	await ask(interactionId);
 	const pending = client().wait({ id, timeoutMs: 5000 });
-	await vi.advanceTimersByTimeAsync(0);
-	sqlite
-		.prepare(
-			"INSERT INTO work_interaction_responses(id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,responded_at) VALUES('answer',?,?,2,'fence','user','person','Yes','answer','2026-11-20T12:00:00Z')",
-		)
-		.run(orgId, interactionId);
-	await vi.advanceTimersByTimeAsync(1000);
+	await advance(0);
+	await core.engine.query(
+		"INSERT INTO work_interaction_responses(id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,responded_at) VALUES('answer',$1,$2,2,'fence','user','person','Yes','answer','2026-11-20T12:00:00Z')",
+		[orgId, interactionId],
+	);
+	await advance(1000);
 	const result = await pending;
 	expect(result).toMatchObject({
 		reason: "changed",
@@ -177,9 +189,9 @@ it("one pending call wakes on an answer and its cursor does not replay it", asyn
 it("returns a timeout after the requested duration", async () => {
 	vi.useFakeTimers();
 	const pending = client().wait({ id, timeoutMs: 1500 });
-	await vi.advanceTimersByTimeAsync(1499);
+	await advance(1499);
 	expect(await Promise.race([pending, "waiting"])).toBe("waiting");
-	await vi.advanceTimersByTimeAsync(1);
+	await advance(1);
 	expect(await pending).toMatchObject({
 		reason: "timeout",
 		changes: [],
@@ -188,19 +200,24 @@ it("returns a timeout after the requested duration", async () => {
 });
 it("pages all events and messages without skipping changes or crossing tenants", async () => {
 	// Admission is not under test; only this case needs an Attempt.
-	sqlite.exec(`DROP TRIGGER work_attempt_admission_insert_guard;
-		INSERT INTO work_attempts(id,org_id,work_item_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at)
-		VALUES ('attempt','${orgId}','${id}','tedi','tedi','running',1,'2026-11-20T12:00:00Z','2026-11-20T12:00:00Z')`);
+	await seedUnchecked(
+		core.engine,
+		`INSERT INTO work_attempts(id,org_id,work_item_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at)
+		VALUES ('attempt','${orgId}','${id}','tedi','tedi','running',1,'2026-11-20T12:00:00Z','2026-11-20T12:00:00Z')`,
+	);
 	const baseline = await client().wait({ id, timeoutMs: 0 });
 	const events = Array.from({ length: 101 }, (_, index) => `event-${index}`);
-	for (const eventId of events) event(eventId);
-	event("other-task", "other");
-	event("other-org", id, "other-org");
-	sqlite
-		.prepare(
-			"INSERT INTO work_attempt_messages(id,org_id,work_item_id,attempt_id,kind,body,sender_type,sender_id,created_at) VALUES('message',?,?,'attempt','follow_up','Continue','user','person','2026-11-20T12:00:00Z')",
-		)
-		.run(orgId, id);
+	for (const eventId of events) await event(eventId);
+	await event("other-task", "other");
+	await seedUnchecked(
+		core.engine,
+		`INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,payload,occurred_at)
+		VALUES('other-org','other-org','${id}','work.completed','user','person','{}','2026-11-20T12:00:00Z')`,
+	);
+	await core.engine.query(
+		"INSERT INTO work_attempt_messages(id,org_id,work_item_id,attempt_id,kind,body,sender_type,sender_id,created_at) VALUES('message',$1,$2,'attempt','follow_up','Continue','user','person','2026-11-20T12:00:00Z')",
+		[orgId, id],
+	);
 	const first = await client().wait({
 		id,
 		cursor: baseline.cursor,
@@ -245,12 +262,12 @@ it("cancels a pending wait without continuing database reads", async () => {
 		{ signal: controller.signal },
 	);
 	const rejection = expect(pending).rejects.toThrow("Cancelled");
-	await vi.advanceTimersByTimeAsync(0);
+	await advance(0);
 	const reads = mocks.reads;
 	expect(reads).toBeGreaterThan(0);
 	controller.abort(new Error("Cancelled"));
 	await rejection;
-	await vi.advanceTimersByTimeAsync(5000);
+	await advance(5000);
 	expect(mocks.reads).toBe(reads);
 });
 
@@ -258,33 +275,32 @@ it("wakes on cancellation and expiry without an answer, and scopes the watched r
 	vi.useFakeTimers();
 	const expiringId = "55555555-5555-4555-8555-555555555555";
 	const foreignId = "66666666-6666-4666-8666-666666666666";
-	ask(interactionId);
+	await ask(interactionId);
 	const pending = client().wait({ id, interactionId, timeoutMs: 5000 });
-	await vi.advanceTimersByTimeAsync(0);
-	sqlite
-		.prepare(
-			"UPDATE work_interactions SET status='cancelled', version=version+1, resolution_fence='fence', cancelled_at=? WHERE id=?",
-		)
-		.run(new Date().toISOString(), interactionId);
-	await vi.advanceTimersByTimeAsync(1000);
+	await advance(0);
+	await core.engine.query(
+		"UPDATE work_interactions SET status='cancelled', version=version+1, resolution_fence='fence', cancelled_at=$1 WHERE id=$2",
+		[new Date().toISOString(), interactionId],
+	);
+	await advance(1000);
 	expect(await Promise.race([pending, "waiting"])).toMatchObject({
 		reason: "changed",
 		changes: [
 			{ kind: "event", id: interactionId, type: "interaction.cancelled" },
 		],
 	});
-	ask(expiringId, id, new Date(Date.now() + 1000).toISOString());
+	await ask(expiringId, id, new Date(Date.now() + 1000).toISOString());
 	const expiry = client().wait({
 		id,
 		interactionId: expiringId,
 		timeoutMs: 5000,
 	});
-	await vi.advanceTimersByTimeAsync(1000);
+	await advance(1000);
 	expect(await Promise.race([expiry, "waiting"])).toMatchObject({
 		reason: "changed",
 		changes: [{ kind: "event", id: expiringId, type: "interaction.expired" }],
 	});
-	ask(foreignId, "other");
+	await ask(foreignId, "other");
 	expect(
 		await client().wait({ id, interactionId: foreignId, timeoutMs: 0 }),
 	).toMatchObject({ cursor: { interaction: null } });
@@ -308,12 +324,12 @@ it("wakes a session wait only for its own answer and preserves canonical access 
 	};
 	mocks.answers.mockResolvedValue({ data: [otherAnswer] });
 	const pending = client().wait({ interactionId, timeoutMs: 5000 });
-	await vi.advanceTimersByTimeAsync(1000);
+	await advance(1000);
 	expect(await Promise.race([pending, "waiting"])).toBe("waiting");
 	mocks.answers.mockResolvedValue({
 		data: [otherAnswer, { responseId, requestId: interactionId }],
 	});
-	await vi.advanceTimersByTimeAsync(2000);
+	await advance(2000);
 	expect(await Promise.race([pending, "waiting"])).toMatchObject({
 		reason: "changed",
 		changes: [{ kind: "response", id: responseId, type: "answer" }],
@@ -335,7 +351,7 @@ it("a write that commits just after the wait's read still wakes it", async () =>
 		cursor: baseline.cursor,
 		timeoutMs: 20_000,
 	});
-	await vi.advanceTimersByTimeAsync(0);
+	await advance(0);
 	expect(await Promise.race([pending, "waiting"])).toMatchObject({
 		reason: "changed",
 		changes: [{ kind: "event", id: "late" }],
@@ -345,9 +361,9 @@ it("a write from a Worker that does not announce is seen within 10 s", async () 
 	vi.useFakeTimers();
 	connectSignalHub();
 	const pending = client().wait({ id, timeoutMs: 25_000 });
-	await vi.advanceTimersByTimeAsync(0);
-	event("unannounced");
-	await vi.advanceTimersByTimeAsync(10_000);
+	await advance(0);
+	await event("unannounced");
+	await advance(10_000);
 	expect(await Promise.race([pending, "waiting"])).toMatchObject({
 		reason: "changed",
 		changes: [{ kind: "event", id: "unannounced" }],
@@ -358,7 +374,7 @@ it("wakes on a committed comment while the writer's scope is still running", asy
 	vi.useFakeTimers();
 	connectSignalHub();
 	const pending = client().wait({ id, timeoutMs: 5_000 });
-	await vi.advanceTimersByTimeAsync(0);
+	await advance(0);
 	await withCoreStore({}, async () => {
 		await addWorkItemComment(context.db, {
 			id: "comment-1",
@@ -370,7 +386,7 @@ it("wakes on a committed comment while the writer's scope is still running", asy
 			createdAt: new Date().toISOString(),
 			recordActivity: true,
 		});
-		await vi.advanceTimersByTimeAsync(0);
+		await advance(0);
 		expect(await Promise.race([pending, "waiting"])).toMatchObject({
 			reason: "changed",
 			changes: [{ kind: "event", id: "comment-1", type: "comment" }],

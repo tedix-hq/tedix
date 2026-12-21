@@ -1,10 +1,11 @@
-import { DatabaseSync } from "node:sqlite";
-import { createDbClient, type DbClient } from "@tedix/db/client";
-import { kernelConversations } from "@tedix/db/schema/kernel-conversations";
+import type { DbClient } from "@tedix/db/client";
+import { kernelConversations } from "@tedix/db/schema-pg/core";
 import type { KernelRuntimeEvent } from "@tedix/db/schema/runtime-event-ledgers";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it } from "vite-plus/test";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../../../test/core-postgres";
 import {
 	encodeKernelConversationCursor,
 	parseKernelConversationCursor,
@@ -20,14 +21,10 @@ const START = "2026-07-01T00:00:00.000Z";
 const FOLLOW_UP = "2026-07-01T00:01:00.000Z";
 const LATEST = "2026-07-01T00:02:00.000Z";
 
-function realDb(): DbClient {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(`
-CREATE TABLE organizations (id TEXT PRIMARY KEY NOT NULL);
-${schemaDdl(kernelConversations)}
-INSERT INTO organizations (id) VALUES ('${ORG}'), ('${OTHER_ORG}');
-`);
-	return createDbClient(createD1Facade(sqlite));
+async function realDb() {
+	const core = await migratedCoreFixture();
+	await seedCoreOrganizations(core.db, ORG, OTHER_ORG);
+	return core;
 }
 
 function event(
@@ -86,7 +83,7 @@ function page(
 
 describe("conversation index write-through", () => {
 	it("counts messages and keeps the newest activity time when a late event arrives", async () => {
-		const db = realDb();
+		const { db } = await realDb();
 		await apply(
 			db,
 			event("first"),
@@ -106,7 +103,7 @@ describe("conversation index write-through", () => {
 	});
 
 	it("keeps a deleted chat out of the list after a late message and a retry", async () => {
-		const db = realDb();
+		const { db, pg } = await realDb();
 		await apply(
 			db,
 			event("visible", { conversationId: "home:visible" }),
@@ -116,7 +113,7 @@ describe("conversation index write-through", () => {
 			update("retry", { deletedAt: LATEST }, LATEST),
 		);
 
-		const rows = await db.select().from(kernelConversations);
+		const rows = await pg.select().from(kernelConversations);
 		expect(rows.find((row) => row.conversationId === CHAT)?.deletedAt).toBe(
 			FOLLOW_UP,
 		);
@@ -128,7 +125,7 @@ describe("conversation index write-through", () => {
 	});
 
 	it("lists an archived chat only on request until it is restored", async () => {
-		const db = realDb();
+		const { db } = await realDb();
 		await apply(
 			db,
 			event("first"),
@@ -146,14 +143,15 @@ describe("conversation index write-through", () => {
 	});
 
 	it("lets event handling continue when the index table is unavailable", async () => {
-		const db = createDbClient(createD1Facade(new DatabaseSync(":memory:")));
+		const { db, engine } = await migratedCoreFixture();
+		await engine.exec("DROP TABLE kernel_conversations");
 		await applyKernelConversationEvent(db, event("first"));
 	});
 });
 
 describe("conversation origin", () => {
 	it("classifies a pinned empty chat and keeps its agent stamp until a human replies", async () => {
-		const db = realDb();
+		const { db } = await realDb();
 		await apply(
 			db,
 			update("pin", { pinned: true }, START),
@@ -180,7 +178,7 @@ describe("conversation origin", () => {
 	});
 
 	it("does not reclassify a chat with unstamped history after an agent reply", async () => {
-		const db = realDb();
+		const { db } = await realDb();
 		await apply(
 			db,
 			event("legacy", { payload: { role: "user" } }),
@@ -197,7 +195,7 @@ describe("conversation titles", () => {
 	it.each([false, true])(
 		"keeps the first message title (row already pinned: %s)",
 		async (pinned) => {
-			const db = realDb();
+			const { db } = await realDb();
 			if (pinned) {
 				await apply(db, update("pin", { pinned: true }, START));
 			}
@@ -220,7 +218,7 @@ describe("conversation titles", () => {
 	);
 
 	it("upgrades a first-message title and keeps a rename ahead of a late auto-title", async () => {
-		const db = realDb();
+		const { db } = await realDb();
 		await apply(
 			db,
 			event("first", {
@@ -256,7 +254,7 @@ describe("conversation titles", () => {
 	});
 
 	it("keeps a rename made before the first message", async () => {
-		const db = realDb();
+		const { db } = await realDb();
 		await apply(
 			db,
 			update("rename", { title: "Prepared thread" }, START),
@@ -295,16 +293,16 @@ describe("conversation titles", () => {
 			}),
 		],
 	] as const)("does not title a %s", async (_scenario, entry) => {
-		const db = realDb();
+		const { db, pg } = await realDb();
 		await apply(db, entry);
-		const [row] = await db.select().from(kernelConversations);
+		const [row] = await pg.select().from(kernelConversations);
 		expect(row).toMatchObject({ title: null, titleSource: null });
 	});
 });
 
 describe("conversation index pages", () => {
 	it("continues across a timestamp tie even when the cursor ID contains a separator", async () => {
-		const db = realDb();
+		const { db } = await realDb();
 		await apply(
 			db,
 			event("old", { conversationId: "home:z", createdAt: START }),
@@ -341,7 +339,7 @@ describe("conversation index pages", () => {
 	);
 
 	it("keeps a newer conversation from another organization out of the page", async () => {
-		const db = realDb();
+		const { db } = await realDb();
 		await apply(
 			db,
 			event("mine"),

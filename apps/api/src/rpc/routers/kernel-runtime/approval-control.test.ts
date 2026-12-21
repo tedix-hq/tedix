@@ -1,19 +1,21 @@
 import type { KernelGovernancePolicy } from "@tedix/api-contract/utils/kernel-write-approval";
 import { createRouterClient, ORPCError } from "@orpc/server";
-import { tediApprovalRequests } from "@tedix/db/schema/approvals";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
-import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
-import { kernelRuntimeEvents } from "@tedix/db/schema/runtime-event-ledgers";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { eq } from "drizzle-orm";
+import {
+	auditEvents,
+	kernelRuntimeEvents,
+	kernelRuntimeRuns,
+	organizationMembers,
+	organizations,
+	runtimeSubmissions,
+	tediApprovalRequests,
+	tedis,
+	workItems,
+} from "@tedix/db/schema-pg/core";
+import { and, eq } from "drizzle-orm";
 import * as runQueries from "@tedix/db/queries/kernel-home-delegation-resume-dispatch";
 import { workstationDispatchIdentity } from "../kernel/workstation-dispatch-identity";
 import { predictAgentRunId } from "../kernel/runtime-shared";
-import { workAttempts } from "@tedix/db/schema/work-attempts";
-import { workItems } from "@tedix/db/schema/work-items";
-import { runtimeSubmissions } from "@tedix/db/schema/runtime-submissions";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import {
 	afterEach,
 	beforeEach,
@@ -22,7 +24,9 @@ import {
 	it,
 	vi,
 } from "vite-plus/test";
+import { seedUnchecked } from "../../../../test/core-postgres";
 import { apiKeyContext, userContext } from "../../test-context";
+import { createApiPostgresFixture } from "../__tests__/api-postgres";
 import { approveHomePlanAssignmentsCore } from "./home-plan-approval";
 import type { DelegationApprovalInput } from "./delegation-approval-load";
 import { respondKernelDelegationRecommendationApprovalCore } from "./delegation-recommendation-approval";
@@ -136,20 +140,18 @@ async function fixture(
 	permissions = ["tedis:update", "os:approve"],
 	role: "admin" | "member" = "admin",
 ) {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	const writes: string[] = [];
-	const DB = createD1Facade(sqlite, {
-		onPrepare: (sql) => {
-			if (/^\s*(insert|update|delete|replace)\b/i.test(sql)) writes.push(sql);
-		},
+	const store = await seedStore((sql) => {
+		if (/^\s*(insert|update|delete)\b/i.test(sql)) writes.push(sql);
 	});
 	const context = userContext({
 		organizationId: ORG,
 		sub: "operator",
 		permissions,
-		env: { ENVIRONMENT: "test", DB } as CloudflareEnv,
+		env: { ENVIRONMENT: "test" } as CloudflareEnv,
+		db: store.db,
 	});
-	await context.db.insert(kernelRuntimeRuns).values(
+	await store.pg.insert(kernelRuntimeRuns).values(
 		heldRun("held-run", "home:test", {
 			homeDelegation: {
 				decision: { mode: "needs_approval" },
@@ -157,7 +159,7 @@ async function fixture(
 			},
 		}),
 	);
-	await context.db.insert(organizationMembers).values({
+	await store.pg.insert(organizationMembers).values({
 		id: "member",
 		organizationId: ORG,
 		descopeUserId: "operator",
@@ -180,9 +182,26 @@ async function fixture(
 			decision: "approve",
 			...input,
 		});
-	return { sqlite, context, writes, run, read, client, respond };
+	return { store, context, writes, run, read, client, respond };
 }
 type Fixture = Awaited<ReturnType<typeof fixture>>;
+
+async function seedStore(onQuery?: (sql: string) => void) {
+	const store = await createApiPostgresFixture({ onQuery });
+	await store.seed(organizations, [
+		{ id: ORG, name: "Example", slug: "example" },
+		{ id: OTHER_ORG, name: "Other", slug: "other" },
+	]);
+	await store.seed(tedis, [
+		{
+			id: "tedi-research",
+			organizationId: ORG,
+			name: "Research",
+			slug: "research",
+		},
+	]);
+	return store;
+}
 
 function approvalClient(context: FixtureContext) {
 	return createRouterClient({ respond: respondApprovalRoute }, { context });
@@ -190,6 +209,26 @@ function approvalClient(context: FixtureContext) {
 type FixtureContext = Parameters<
 	typeof respondKernelDelegationRecommendationApprovalCore
 >[0];
+
+/** Each row's last writing transaction, so any committed change shows. */
+async function rowVersions(f: Fixture) {
+	const tables = [
+		"kernel_runtime_runs",
+		"kernel_runtime_events",
+		"tedi_approval_requests",
+		"work_items",
+		"work_attempts",
+		"audit_events",
+	];
+	const versions: Record<string, unknown[]> = {};
+	for (const table of tables)
+		versions[table] = (
+			await f.store.engine.query(
+				`SELECT xmin::text AS version FROM ${table} ORDER BY ctid`,
+			)
+		).rows;
+	return versions;
+}
 
 function noEffects(writes?: string[]) {
 	if (writes) expect(writes).toEqual([]);
@@ -238,7 +277,7 @@ describe("delegation approval core", () => {
 		const f = await fixture();
 		effects.event.mockImplementationOnce(async (...args: unknown[]) => {
 			const input = args[1] as typeof kernelRuntimeEvents.$inferInsert;
-			await f.context.db.insert(kernelRuntimeEvents).values(input);
+			await f.store.pg.insert(kernelRuntimeEvents).values(input);
 			return input;
 		});
 		effects.promote.mockRejectedValueOnce(
@@ -247,7 +286,7 @@ describe("delegation approval core", () => {
 			}),
 		);
 		await expect(f.respond({})).rejects.toThrow("risk approval is missing");
-		const [receipt] = await f.context.db.select().from(kernelRuntimeEvents);
+		const [receipt] = await f.store.read(kernelRuntimeEvents);
 		expect(receipt).toMatchObject({
 			kind: "approval.resolved",
 			payload: { status: "approved" },
@@ -352,11 +391,10 @@ describe("delegation approval core", () => {
 			.mockResolvedValueOnce(null)
 			.mockResolvedValueOnce({ id: "racing-attempt", startedAt: AT });
 		effects.promote.mockImplementationOnce(async () => {
-			f.sqlite
-				.prepare(
-					"UPDATE kernel_runtime_runs SET status = 'canceled', progress_label = 'Canceled by operator', updated_at = '2099-01-01T00:00:00.000Z' WHERE id = ?",
-				)
-				.run(f.run.id);
+			await f.store.engine.query(
+				"UPDATE kernel_runtime_runs SET status = 'canceled', progress_label = 'Canceled by operator', updated_at = '2099-01-01T00:00:00.000Z' WHERE id = $1",
+				[f.run.id],
+			);
 			throw new ORPCError("CONFLICT", {
 				data: { rejectionCode: "already_running" },
 			});
@@ -376,11 +414,10 @@ describe("delegation approval core", () => {
 	it("does not overwrite a Home transition that lands after the rejection latch", async () => {
 		const f = await fixture();
 		effects.event.mockImplementationOnce(async () => {
-			f.sqlite
-				.prepare(
-					"UPDATE kernel_runtime_runs SET progress_label = 'Moved by operator', updated_at = '2099-01-01T00:00:00.000Z' WHERE id = ?",
-				)
-				.run(f.run.id);
+			await f.store.engine.query(
+				"UPDATE kernel_runtime_runs SET progress_label = 'Moved by operator', updated_at = '2099-01-01T00:00:00.000Z' WHERE id = $1",
+				[f.run.id],
+			);
 			return {};
 		});
 		await expect(f.respond({ decision: "reject" })).rejects.toMatchObject({
@@ -402,15 +439,13 @@ describe("delegation approval core", () => {
 		});
 		expect(effects.promote).not.toHaveBeenCalled();
 		expect(effects.dispatch).not.toHaveBeenCalled();
-		const changes = f.sqlite.prepare("SELECT total_changes() AS n").get();
+		const changes = await rowVersions(f);
 		vi.clearAllMocks();
 		await expect(f.respond({})).rejects.toMatchObject({
 			code: "CONFLICT",
 			message: expect.stringContaining("changed while"),
 		});
-		expect(f.sqlite.prepare("SELECT total_changes() AS n").get()).toEqual(
-			changes,
-		);
+		expect(await rowVersions(f)).toEqual(changes);
 		noEffects();
 	});
 	it.each([
@@ -485,12 +520,12 @@ describe("interrupted delegation resolution", () => {
 				scopeDigest: null,
 			},
 		};
-		await f.context.db
+		await f.store.pg
 			.update(kernelRuntimeRuns)
 			.set({ metadata, updatedAt: claimedAt })
 			.where(eq(kernelRuntimeRuns.id, "held-run"));
 		if (options.recorded)
-			await f.context.db.insert(kernelRuntimeEvents).values(receipt);
+			await f.store.pg.insert(kernelRuntimeEvents).values(receipt);
 		f.writes.length = 0;
 		return f.read();
 	}
@@ -553,7 +588,7 @@ describe("interrupted delegation resolution", () => {
 				"getKernelRuntimeEventById",
 			)
 			.mockImplementationOnce(async () => {
-				await f.context.db
+				await f.store.pg
 					.insert(kernelRuntimeEvents)
 					.values(decisionReceipt(f, CUT_OFF_AT, { status: "approved" }));
 				return undefined;
@@ -591,7 +626,9 @@ describe("operator delegation approval route", () => {
 		"refuses delegation approval despite permission when %s",
 		async (membership) => {
 			const f = await fixture();
-			f.sqlite.exec(`UPDATE organization_members SET ${membership}`);
+			await f.store.engine.exec(
+				`UPDATE organization_members SET ${membership}`,
+			);
 			await expect(
 				f.client.respond({ runId: f.run.id, decision: "approve" }),
 			).rejects.toMatchObject({
@@ -655,9 +692,9 @@ describe("Home plan Work promotion", () => {
 		if (withProposedSibling) {
 			plan.assignments.push({ ...plan.assignments[0]!, id: "sibling" });
 		}
-		f.sqlite
-			.prepare("UPDATE kernel_runtime_runs SET metadata = ?")
-			.run(JSON.stringify({ homePlan: plan }));
+		await f.store.engine.query("UPDATE kernel_runtime_runs SET metadata = $1", [
+			JSON.stringify({ homePlan: plan }),
+		]);
 		const approve = () =>
 			approveHomePlanAssignmentsCore(f.context, {
 				organizationId: ORG,
@@ -685,17 +722,17 @@ describe("Home plan Work promotion", () => {
 			first.assignments[0]?.workItemId,
 		);
 		expect(
-			f.sqlite
-				.prepare(
-					"SELECT id, disposition, project_id, json_extract(metadata,'$.needsProject') AS needsProject FROM work_items",
+			(
+				await f.store.engine.query(
+					`SELECT id, disposition, project_id, metadata->'needsProject' AS "needsProject" FROM work_items`,
 				)
-				.all(),
+			).rows,
 		).toEqual([
 			{
 				id: first.assignments[0]?.workItemId,
 				disposition: "accepted",
 				project_id: null,
-				needsProject: 1,
+				needsProject: true,
 			},
 		]);
 		expect(effects.dispatch).not.toHaveBeenCalled();
@@ -788,10 +825,11 @@ async function parkApproval(
 	f: Fixture,
 	row: typeof tediApprovalRequests.$inferInsert,
 ) {
-	await f.context.db.insert(tediApprovalRequests).values(row);
-	f.sqlite
-		.prepare("UPDATE kernel_runtime_runs SET metadata = ? WHERE id = ?")
-		.run(JSON.stringify({ approvalRequestId: row.id }), f.run.id);
+	await f.store.pg.insert(tediApprovalRequests).values(row);
+	await f.store.engine.query(
+		"UPDATE kernel_runtime_runs SET metadata = $1 WHERE id = $2",
+		[JSON.stringify({ approvalRequestId: row.id }), f.run.id],
+	);
 	f.writes.length = 0;
 }
 
@@ -815,8 +853,9 @@ function pendingWrite(
 		...row,
 	});
 }
-const approvalStatus = (f: Fixture) =>
-	f.sqlite.prepare("SELECT status FROM tedi_approval_requests").get();
+const approvalStatus = async (f: Fixture) =>
+	(await f.store.engine.query("SELECT status FROM tedi_approval_requests"))
+		.rows[0];
 
 describe("write approval guards reached through respondApproval", () => {
 	it("denies an operational member without approval permission", async () => {
@@ -848,7 +887,7 @@ describe("write approval guards reached through respondApproval", () => {
 			const f = await fixture([permission], "member");
 			await pendingWrite(f);
 			await f.client.respond({ runId: f.run.id, decision: "approve" });
-			expect(approvalStatus(f)).toEqual({ status: "approved" });
+			expect(await approvalStatus(f)).toEqual({ status: "approved" });
 			expect(effects.settle).toHaveBeenCalledOnce();
 		},
 	);
@@ -880,11 +919,9 @@ describe.each(["write", "workstation attach", "durable Code Mode"] as const)(
 					...row,
 				});
 			} else {
-				f.sqlite.exec("UPDATE kernel_runtime_runs SET child_run_id = 'child'");
-				f.sqlite.exec(`
-					INSERT INTO tedis(id, organization_id, name, slug)
-					VALUES ('tedi-research', '${ORG}', 'Research', 'research')
-				`);
+				await f.store.engine.exec(
+					"UPDATE kernel_runtime_runs SET child_run_id = 'child'",
+				);
 				f.context.env.SECRETS_MASTER_KEY = "test-key";
 				f.context.env.TEDI_SERVICE = { fetch: runtime } as Fetcher;
 				await parkApproval(f, {
@@ -933,19 +970,23 @@ describe.each(["write", "workstation attach", "durable Code Mode"] as const)(
 		it("preserves the winning decision when the conditional update loses", async () => {
 			const f = await park();
 			// Simulate the other decision winning after the handler reads pending.
-			f.sqlite.exec(`
-				CREATE TRIGGER concurrent_approval BEFORE UPDATE OF status ON tedi_approval_requests
-				WHEN OLD.status = 'pending' AND NEW.status = 'approved'
+			await f.store.engine.exec(`
+				CREATE FUNCTION concurrent_approval() RETURNS trigger AS $$
 				BEGIN
 					UPDATE tedi_approval_requests SET status = 'rejected' WHERE id = OLD.id;
-					SELECT RAISE(IGNORE);
+					RETURN NULL;
 				END;
+				$$ LANGUAGE plpgsql;
+				CREATE TRIGGER concurrent_approval BEFORE UPDATE OF status ON tedi_approval_requests
+				FOR EACH ROW
+				WHEN (OLD.status = 'pending' AND NEW.status = 'approved')
+				EXECUTE FUNCTION concurrent_approval();
 			`);
 			await expect(f.approve()).rejects.toMatchObject({
 				code: "CONFLICT",
 				message: expect.stringContaining("Failed to resolve request"),
 			});
-			expect(approvalStatus(f)).toEqual({ status: "rejected" });
+			expect(await approvalStatus(f)).toEqual({ status: "rejected" });
 			if (target === "durable Code Mode")
 				expect(f.runtime).toHaveBeenCalledOnce();
 			expect(effects.settle).not.toHaveBeenCalled();
@@ -982,11 +1023,11 @@ describe("Home approve with changes", () => {
 			decision: "approve",
 			edits: { title: "Final" },
 		});
-		const row = f.sqlite
-			.prepare("SELECT payload, status FROM tedi_approval_requests")
-			.get() as { payload: string; status: string };
-		expect(row.status).toBe("approved");
-		const stored = JSON.parse(row.payload);
+		const [row] = await f.store.read(tediApprovalRequests);
+		expect(row!.status).toBe("approved");
+		const stored = row!.payload as {
+			approverEdits: { changes: unknown };
+		};
 		expect(stored).toMatchObject({
 			args: { title: "Final", accountId: "original" },
 			initiatedByUserId: "requester",
@@ -1001,12 +1042,10 @@ describe("Home approve with changes", () => {
 				approval: expect.objectContaining({ payload: stored }),
 			}),
 		);
-		const audit = f.sqlite
-			.prepare(
-				"SELECT metadata FROM audit_delivery_outbox WHERE resource_id = 'write-approval'",
-			)
-			.get() as { metadata: string };
-		expect(JSON.parse(audit.metadata)).toMatchObject({
+		const [audit] = await f.store.read(auditEvents, {
+			where: eq(auditEvents.resourceId, "write-approval"),
+		});
+		expect(audit!.metadata).toMatchObject({
 			approverEdits: stored.approverEdits.changes,
 		});
 		await expect(
@@ -1074,7 +1113,7 @@ async function resumedNativeFixture(
 		resolvedBy: null,
 	});
 	const eventId = receipt.id;
-	await f.context.db.insert(workItems).values({
+	await f.store.pg.insert(workItems).values({
 		id: "delegation-work",
 		orgId: ORG,
 		title: "Fictional bounded review",
@@ -1084,7 +1123,7 @@ async function resumedNativeFixture(
 		createdAt: AT,
 		updatedAt: AT,
 	});
-	await f.context.db.insert(kernelRuntimeEvents).values({
+	await f.store.pg.insert(kernelRuntimeEvents).values({
 		...receipt,
 		runtimeMetadata: {
 			...receipt.runtimeMetadata,
@@ -1105,7 +1144,7 @@ async function resumedNativeFixture(
 		targetTediId: "tedi-research",
 		expectedChildRunId: childRunId,
 	};
-	await f.context.db
+	await f.store.pg
 		.update(kernelRuntimeRuns)
 		.set({ metadata: { ...f.run.metadata, homeDelegationResume: marker } })
 		.where(eq(kernelRuntimeRuns.id, f.run.id));
@@ -1128,7 +1167,7 @@ async function resumedNativeFixture(
 			},
 		});
 	const childSubmission = () =>
-		f.context.db.insert(runtimeSubmissions).values({
+		f.store.pg.insert(runtimeSubmissions).values({
 			id: `sub:${childRunId}`,
 			organizationId: ORG,
 			subjectKind: "tedi",
@@ -1138,7 +1177,7 @@ async function resumedNativeFixture(
 			status: "running",
 		});
 	const cancel = () =>
-		f.context.db
+		f.store.pg
 			.update(kernelRuntimeRuns)
 			.set({ status: "canceled" })
 			.where(eq(kernelRuntimeRuns.id, f.run.id));
@@ -1292,16 +1331,12 @@ describe("native recorded approval single-send lifecycle", () => {
 
 describe("workstation attach approvals of a canceled Home run", () => {
 	it("closes only the canceled run's approval and keeps the replacement actionable on both surfaces", async () => {
-		const sqlite = createMigratedSqlite({ foreignKeys: false });
-		// Seeds write a running Attempt directly; admission is not under test here.
-		sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
+		const store = await seedStore();
 		const context = apiKeyContext({
 			organizationId: ORG,
 			scopes: ["*"],
-			env: {
-				ENVIRONMENT: "test",
-				DB: createD1Facade(sqlite),
-			} as CloudflareEnv,
+			env: { ENVIRONMENT: "test" } as CloudflareEnv,
+			db: store.db,
 		});
 		effects.workstation.mockResolvedValueOnce({});
 		// Home caller idempotency keys are not UUIDs; approval ids are UUID digests.
@@ -1310,13 +1345,13 @@ describe("workstation attach approvals of a canceled Home run", () => {
 		const staleId = await delegationWorkOrderApprovalRequestId(staleRunId);
 		const validId = await delegationWorkOrderApprovalRequestId(validRunId);
 		const conversationId = "home:attach";
-		await context.db
+		await store.pg
 			.insert(tediApprovalRequests)
 			.values([
 				workstationApproval(staleId, staleRunId, conversationId),
 				workstationApproval(validId, validRunId, conversationId),
 			]);
-		await context.db.insert(kernelRuntimeRuns).values([
+		await store.pg.insert(kernelRuntimeRuns).values([
 			heldRun(staleRunId, conversationId, { approvalRequestId: staleId }),
 			heldRun(validRunId, conversationId, {
 				approvalRequestId: validId,
@@ -1330,25 +1365,29 @@ describe("workstation attach approvals of a canceled Home run", () => {
 		const approvals = createRouterClient(tediApprovalsContractRouter, {
 			context,
 		});
-		const status = (id: string) =>
-			sqlite
-				.prepare("SELECT status FROM tedi_approval_requests WHERE id = ?")
-				.get(id);
+		const status = async (id: string) =>
+			(
+				await store.engine.query(
+					"SELECT status FROM tedi_approval_requests WHERE id = $1",
+					[id],
+				)
+			).rows[0];
 
 		const canceled = await kernel.cancelRun({
 			runId: staleRunId,
 			reason: "replaced by a new work order",
 		});
 		expect(canceled.run.status).toBe("canceled");
-		expect(status(staleId)).toEqual({ status: "cancelled" });
+		expect(await status(staleId)).toEqual({ status: "cancelled" });
 
 		// The stale row survives as a cancelled audit record with its provenance.
-		const audit = sqlite
-			.prepare(
-				"SELECT metadata FROM audit_delivery_outbox WHERE resource_id = ? AND action = 'approval.cancelled'",
-			)
-			.get(staleId) as { metadata: string };
-		expect(JSON.parse(audit.metadata)).toMatchObject({
+		const [audit] = await store.read(auditEvents, {
+			where: and(
+				eq(auditEvents.resourceId, staleId),
+				eq(auditEvents.action, "approval.cancelled"),
+			),
+		});
+		expect(audit!.metadata).toMatchObject({
 			homeRunId: staleRunId,
 			reason: "parent_run_canceled",
 		});
@@ -1364,7 +1403,7 @@ describe("workstation attach approvals of a canceled Home run", () => {
 
 		// The replacement keeps its approval: the typed surface opens it through
 		// the hashed id, and Home approves and dispatches it on the live Attempt.
-		await context.db.insert(workItems).values({
+		await store.pg.insert(workItems).values({
 			id: "wi-attach",
 			orgId: ORG,
 			title: "Attach the certified workstation",
@@ -1373,23 +1412,16 @@ describe("workstation attach approvals of a canceled Home run", () => {
 			createdAt: AT,
 			updatedAt: AT,
 		});
-		await context.db.insert(workAttempts).values({
-			id: "attempt-attach",
-			admissionId: "admission-attach",
-			workItemId: "wi-attach",
-			orgId: ORG,
-			executorType: "tedi",
-			executorId: "tedi-research",
-			runId: workstationDispatchIdentity({
-				homeRunId: validRunId,
-				target: { id: "tedi-research" },
-			}).runtimeRunId,
-			runtimeState: "running",
-			attemptNumber: 1,
-			startedAt: AT,
-			heartbeatAt: AT,
-			expiresAt: FAR,
-		});
+		// Seeds write a running Attempt directly; admission is not under test here.
+		const attemptRunId = workstationDispatchIdentity({
+			homeRunId: validRunId,
+			target: { id: "tedi-research" },
+		}).runtimeRunId;
+		await seedUnchecked(
+			store.engine,
+			`INSERT INTO work_attempts (id, admission_id, work_item_id, org_id, executor_type, executor_id, run_id, runtime_state, attempt_number, started_at, heartbeat_at, expires_at)
+			VALUES ('attempt-attach', 'admission-attach', 'wi-attach', '${ORG}', 'tedi', 'tedi-research', '${attemptRunId}', 'running', 1, '${AT}', '${AT}', '${FAR}')`,
+		);
 		expect(await approvals.getById({ id: validId })).toMatchObject({
 			status: "pending",
 		});
@@ -1399,6 +1431,6 @@ describe("workstation attach approvals of a canceled Home run", () => {
 		});
 		expect(approved.run.status).toBe("queued");
 		expect(effects.workstation).toHaveBeenCalledTimes(1);
-		expect(status(validId)).toEqual({ status: "approved" });
+		expect(await status(validId)).toEqual({ status: "approved" });
 	});
 });

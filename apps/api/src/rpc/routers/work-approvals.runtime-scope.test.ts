@@ -7,10 +7,8 @@
  */
 
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { describe, expect, it } from "vite-plus/test";
+import { migratedCoreFixture } from "../../../test/core-postgres";
 import { TEDI_RUNTIME_SERVICE_BINDING_SCOPES } from "../../../../tedi-runtime/src/platform-client-factory";
 import type { BaseContext } from "../orpc";
 import { workApprovalsContractRouter } from "./work-approvals";
@@ -28,56 +26,70 @@ const APPROVER_SUBJECT = "approver-subject";
 // Inside the 30-day maximum Work approval window.
 const EXPIRES_AT = new Date(Date.now() + 86_400_000).toISOString();
 
-function fixture() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	const insertOrganization = sqlite.prepare(
-		"INSERT INTO organizations (id, name, slug) VALUES (?, ?, ?)",
+async function fixture() {
+	const core = await migratedCoreFixture();
+	await core.engine.query(
+		"INSERT INTO organizations (id, name, slug) VALUES ($1, $2, $3), ($4, $5, $6)",
+		[
+			ORG_ID,
+			"Tedix",
+			"tedix-runtime-scope",
+			OTHER_ORG_ID,
+			"Elsewhere",
+			"elsewhere-runtime-scope",
+		],
 	);
-	insertOrganization.run(ORG_ID, "Tedix", "tedix-runtime-scope");
-	insertOrganization.run(OTHER_ORG_ID, "Elsewhere", "elsewhere-runtime-scope");
-	sqlite
-		.prepare(
-			"INSERT INTO work_items (id,org_id,title,required_authorities,created_at,admission_spec_revision) VALUES (?,?,?,json(?),?,'test')",
-		)
-		.run(
+	await core.engine.query(
+		"INSERT INTO work_items (id,org_id,title,required_authorities,created_at,admission_spec_revision) VALUES ($1,$2,$3,$4::jsonb,$5,'test')",
+		[
 			WORK_ITEM_ID,
 			ORG_ID,
 			"Runtime scope approval",
 			JSON.stringify(["deploy:production"]),
 			"2026-10-20T00:00:00.000Z",
-		);
-	const insertMember = sqlite.prepare(
-		`INSERT INTO organization_members
-		(id,organization_id,user_id,descope_user_id,email,role,status)
-		VALUES (?,?,?,?,?,?,'active')`,
+		],
 	);
-	insertMember.run(
+	const insertMember = (params: string[]) =>
+		core.engine.query(
+			`INSERT INTO organization_members
+			(id,organization_id,user_id,descope_user_id,email,role,status)
+			VALUES ($1,$2,$3,$4,$5,$6,'active')`,
+			params,
+		);
+	await insertMember([
 		"membership-requester",
 		ORG_ID,
 		REQUESTER_USER_ID,
 		REQUESTER_SUBJECT,
 		"requester@tedix.test",
 		"owner",
-	);
-	insertMember.run(
+	]);
+	await insertMember([
 		"membership-approver",
 		ORG_ID,
 		APPROVER_USER_ID,
 		APPROVER_SUBJECT,
 		"approver@tedix.test",
 		"admin",
-	);
-	const insertTedi = sqlite.prepare(
-		"INSERT INTO tedis (id,organization_id,name,slug,status,mcp_capability_profile) VALUES (?,?,?,?,'active','standard')",
-	);
-	insertTedi.run(DESIGNATED_TEDI_ID, ORG_ID, "Designated", "designated");
-	insertTedi.run(BYSTANDER_TEDI_ID, ORG_ID, "Bystander", "bystander");
-	insertTedi.run(OTHER_ORG_TEDI_ID, OTHER_ORG_ID, "Elsewhere", "elsewhere");
+	]);
+	const insertTedi = (params: string[]) =>
+		core.engine.query(
+			"INSERT INTO tedis (id,organization_id,name,slug,status,mcp_capability_profile) VALUES ($1,$2,$3,$4,'active','standard')",
+			params,
+		);
+	await insertTedi([DESIGNATED_TEDI_ID, ORG_ID, "Designated", "designated"]);
+	await insertTedi([BYSTANDER_TEDI_ID, ORG_ID, "Bystander", "bystander"]);
+	await insertTedi([OTHER_ORG_TEDI_ID, OTHER_ORG_ID, "Elsewhere", "elsewhere"]);
+	const decisionCount = async () =>
+		(
+			await core.engine.query(
+				"SELECT count(*)::int AS n FROM work_approval_decisions",
+			)
+		).rows[0];
 
-	const facade = createD1Facade(sqlite);
 	const base = {
-		db: createDbClient(facade),
-		env: { ENVIRONMENT: "test", DB: facade } as CloudflareEnv,
+		db: core.db,
+		env: { ENVIRONMENT: "test" } as CloudflareEnv,
 		url: new URL("https://api.tedix.test/rpc/work-approvals"),
 	};
 	const userClient = (identity: {
@@ -138,12 +150,19 @@ function fixture() {
 			requestRationale: "Runtime scope proof",
 			expiresAt: EXPIRES_AT,
 		});
-	return { sqlite, userClient, runtimeClient, requester, proposeFor };
+	return {
+		core,
+		decisionCount,
+		userClient,
+		runtimeClient,
+		requester,
+		proposeFor,
+	};
 }
 
 describe("Work approvals through the tedi runtime service binding", () => {
 	it("lets the designated tedi list and decide its own proposal", async () => {
-		const { runtimeClient, proposeFor, sqlite } = fixture();
+		const { runtimeClient, proposeFor, core } = await fixture();
 		const proposal = await proposeFor({ type: "tedi", id: DESIGNATED_TEDI_ID });
 		const runtime = runtimeClient(DESIGNATED_TEDI_ID);
 
@@ -169,18 +188,17 @@ describe("Work approvals through the tedi runtime service binding", () => {
 			deciderId: DESIGNATED_TEDI_ID,
 			decision: "approved",
 		});
-		const decisions = sqlite
-			.prepare(
-				"SELECT decider_type, decider_id FROM work_approval_decisions WHERE proposal_id = ?",
-			)
-			.all(proposal.id);
+		const { rows: decisions } = await core.engine.query(
+			"SELECT decider_type, decider_id FROM work_approval_decisions WHERE proposal_id = $1",
+			[proposal.id],
+		);
 		expect(decisions).toEqual([
 			{ decider_type: "tedi", decider_id: DESIGNATED_TEDI_ID },
 		]);
 	});
 
 	it("refuses a same-organization tedi that is not the designated approver", async () => {
-		const { runtimeClient, proposeFor, sqlite } = fixture();
+		const { runtimeClient, proposeFor, decisionCount } = await fixture();
 		const proposal = await proposeFor({ type: "tedi", id: DESIGNATED_TEDI_ID });
 		const bystander = runtimeClient(BYSTANDER_TEDI_ID);
 
@@ -194,13 +212,11 @@ describe("Work approvals through the tedi runtime service binding", () => {
 				rationale: "Not my proposal",
 			}),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(
-			sqlite.prepare("SELECT count(*) AS n FROM work_approval_decisions").get(),
-		).toEqual({ n: 0 });
+		expect(await decisionCount()).toEqual({ n: 0 });
 	});
 
 	it("refuses a tedi designated for a user's proposal in the same organization", async () => {
-		const { runtimeClient, proposeFor } = fixture();
+		const { runtimeClient, proposeFor } = await fixture();
 		const proposal = await proposeFor({ type: "user", id: APPROVER_USER_ID });
 		const runtime = runtimeClient(DESIGNATED_TEDI_ID);
 		expect((await runtime.listInbox({ limit: 10 })).data).toEqual([]);
@@ -215,7 +231,7 @@ describe("Work approvals through the tedi runtime service binding", () => {
 	});
 
 	it("refuses another organization's tedi at request, inbox and decision time", async () => {
-		const { runtimeClient, proposeFor, sqlite } = fixture();
+		const { runtimeClient, proposeFor, decisionCount } = await fixture();
 		// Naming a tedi from another organization as approver is refused up front.
 		await expect(
 			proposeFor({ type: "tedi", id: OTHER_ORG_TEDI_ID }),
@@ -248,13 +264,11 @@ describe("Work approvals through the tedi runtime service binding", () => {
 				rationale: "Cross-organization decision",
 			}),
 		).rejects.toMatchObject({ code: "CONFLICT" });
-		expect(
-			sqlite.prepare("SELECT count(*) AS n FROM work_approval_decisions").get(),
-		).toEqual({ n: 0 });
+		expect(await decisionCount()).toEqual({ n: 0 });
 	});
 
 	it("refuses a person without the messaging write scope even as designated approver", async () => {
-		const { userClient, proposeFor, sqlite } = fixture();
+		const { userClient, proposeFor, decisionCount } = await fixture();
 		const proposal = await proposeFor({ type: "user", id: APPROVER_USER_ID });
 		const readOnly = userClient({
 			userId: APPROVER_USER_ID,
@@ -271,15 +285,13 @@ describe("Work approvals through the tedi runtime service binding", () => {
 				rationale: "Scope is missing",
 			}),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(
-			sqlite.prepare("SELECT count(*) AS n FROM work_approval_decisions").get(),
-		).toEqual({ n: 0 });
+		expect(await decisionCount()).toEqual({ n: 0 });
 	});
 
 	it("does not delegate proposal requests to the runtime", async () => {
 		// `propose` needs `mcp:work.write`, which the runtime binding does not
 		// delegate; the runtime platform client has no request path either.
-		const { runtimeClient } = fixture();
+		const { runtimeClient } = await fixture();
 		expect(TEDI_RUNTIME_SERVICE_BINDING_SCOPES).not.toContain("mcp:work.write");
 		await expect(
 			runtimeClient(DESIGNATED_TEDI_ID).propose({

@@ -1,9 +1,8 @@
-import { DatabaseSync } from "node:sqlite";
-import { createDbClient, type DbClient } from "@tedix/db/client";
-import { kernelConversations } from "@tedix/db/schema/kernel-conversations";
-import { kernelRuntimeEvents } from "@tedix/db/schema/runtime-event-ledgers";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import type { DbClient } from "@tedix/db/client";
+import {
+	kernelConversations,
+	kernelRuntimeEvents,
+} from "@tedix/db/schema-pg/core";
 import {
 	afterEach,
 	beforeEach,
@@ -12,6 +11,10 @@ import {
 	it,
 	vi,
 } from "vite-plus/test";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../../../test/core-postgres";
 import type { BaseContext } from "../../orpc";
 import {
 	fallbackConversationTitle,
@@ -71,22 +74,15 @@ function modelOutput(text: string) {
 }
 
 describe("auto-titling a settled conversation", () => {
-	let sqlite: DatabaseSync;
 	let db: DbClient;
+	let pg: Awaited<ReturnType<typeof migratedCoreFixture>>["pg"];
 	let context: BaseContext;
 	let logs: ReturnType<typeof vi.spyOn<typeof console, "log">>;
 	let warnings: ReturnType<typeof vi.spyOn<typeof console, "warn">>;
 
-	beforeEach(() => {
-		sqlite = new DatabaseSync(":memory:");
-		sqlite.exec(`
-CREATE TABLE organizations (id TEXT PRIMARY KEY NOT NULL);
-CREATE TABLE tedis (id TEXT PRIMARY KEY NOT NULL);
-${schemaDdl(kernelRuntimeEvents)}
-${schemaDdl(kernelConversations)}
-INSERT INTO organizations (id) VALUES ('${organizationId}'), ('${otherOrg}');
-`);
-		db = createDbClient(createD1Facade(sqlite));
+	beforeEach(async () => {
+		({ db, pg } = await migratedCoreFixture());
+		await seedCoreOrganizations(db, organizationId, otherOrg);
 		context = { db, env: {} } as BaseContext;
 		configuredModel.mockReset().mockResolvedValue({
 			modelRef,
@@ -98,7 +94,6 @@ INSERT INTO organizations (id) VALUES ('${organizationId}'), ('${otherOrg}');
 
 	afterEach(() => {
 		vi.restoreAllMocks();
-		sqlite.close();
 	});
 
 	function logText() {
@@ -109,7 +104,7 @@ INSERT INTO organizations (id) VALUES ('${organizationId}'), ('${otherOrg}');
 		const title = "Confidential supplier contract review";
 		const reference = "Long%20label".repeat(100);
 		modelOutput(`"${title}."`);
-		await db.insert(kernelRuntimeEvents).values({
+		await pg.insert(kernelRuntimeEvents).values({
 			id: "other-tenant-rename",
 			organizationId: otherOrg,
 			conversationId,
@@ -140,7 +135,7 @@ INSERT INTO organizations (id) VALUES ('${organizationId}'), ('${otherOrg}');
 				],
 			}),
 		);
-		const events = await db.select().from(kernelRuntimeEvents);
+		const events = await pg.select().from(kernelRuntimeEvents);
 		expect(
 			events.filter(({ id }) => id !== "other-tenant-rename"),
 		).toMatchObject([
@@ -186,7 +181,7 @@ INSERT INTO organizations (id) VALUES ('${organizationId}'), ('${otherOrg}');
 		},
 	] as const)("skips generation for $reason", async ({ chat, events }) => {
 		if (events.length) {
-			await db.insert(kernelRuntimeEvents).values(
+			await pg.insert(kernelRuntimeEvents).values(
 				events.map((event, index) => ({
 					...event,
 					id: `event-${index}`,
@@ -223,7 +218,7 @@ INSERT INTO organizations (id) VALUES ('${organizationId}'), ('${otherOrg}');
 				kind: "message.received",
 				payload: { channel: "home", role: "user", content: userContent },
 			});
-			await db.insert(kernelRuntimeEvents).values({
+			await pg.insert(kernelRuntimeEvents).values({
 				id: "first-reply",
 				organizationId,
 				conversationId,
@@ -233,10 +228,10 @@ INSERT INTO organizations (id) VALUES ('${organizationId}'), ('${otherOrg}');
 			await generateAndPersistHomeConversationTitle(context, turn);
 
 			expect(generateText).toHaveBeenCalledOnce();
-			expect(await db.select().from(kernelConversations)).toMatchObject([
+			expect(await pg.select().from(kernelConversations)).toMatchObject([
 				{ title: userContent, titleSource: "provisional" },
 			]);
-			const events = await db.select().from(kernelRuntimeEvents);
+			const events = await pg.select().from(kernelRuntimeEvents);
 			expect(events.some(({ kind }) => kind === "conversation.updated")).toBe(
 				false,
 			);

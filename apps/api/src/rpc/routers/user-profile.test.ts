@@ -1,12 +1,9 @@
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { userConfigs } from "@tedix/db/schema/user-configs";
-import { users } from "@tedix/db/schema/users";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../../test/core-postgres";
 import { bindTestContexts } from "../test-context";
 import { userProfileContractRouter } from "./user-profile";
 
@@ -14,38 +11,25 @@ const USER_ID = "00000000-0000-4000-8000-000000000001";
 const OLD_IMAGE_ID = "11111111-1111-4111-8111-111111111111";
 const NEW_IMAGE_ID = "22222222-2222-4222-8222-222222222222";
 
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	sqlite.exec(schemaDdl(users, organizationMembers, userConfigs));
-	sqlite.exec(`
-		CREATE TRIGGER sync_user_profile_to_memberships
-		AFTER UPDATE OF name, avatar_url ON users
-		FOR EACH ROW BEGIN
-			UPDATE organization_members
-			SET name = NEW.name, avatar_url = NEW.avatar_url, updated_at = NEW.updated_at
-			WHERE user_id = NEW.id;
-		END;
-	`);
-	sqlite
-		.prepare(
-			"INSERT INTO users (id,email,name,avatar_url,profile_revision,updated_at) VALUES (?,?,?,?,?,?)",
-		)
-		.run(
+async function fixture() {
+	const core = await migratedCoreFixture();
+	await seedCoreOrganizations(core.db, "org-1");
+	await core.engine.query(
+		"INSERT INTO users (id,email,name,avatar_url,profile_revision,updated_at) VALUES ($1,$2,$3,$4,$5,$6)",
+		[
 			USER_ID,
 			"owner@example.com",
 			"Old Name",
 			`https://imagedelivery.net/hash/${OLD_IMAGE_ID}/public`,
 			1,
 			"2026-09-25T00:00:00.000Z",
-		);
-	sqlite
-		.prepare(
-			`INSERT INTO organization_members
-			 (id,organization_id,user_id,descope_user_id,email,name,avatar_url,role,status)
-			 VALUES (?,?,?,?,?,?,?,?,?)`,
-		)
-		.run(
+		],
+	);
+	await core.engine.query(
+		`INSERT INTO organization_members
+		 (id,organization_id,user_id,descope_user_id,email,name,avatar_url,role,status)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+		[
 			"member-1",
 			"org-1",
 			USER_ID,
@@ -55,16 +39,15 @@ function fixture() {
 			`https://imagedelivery.net/hash/${OLD_IMAGE_ID}/public`,
 			"owner",
 			"active",
-		);
-	const facade = createD1Facade(sqlite);
+		],
+	);
 	const env = {
 		ENVIRONMENT: "test",
-		DB: facade,
 		CF_ACCOUNT_ID: "account",
 		CF_ACCOUNT_HASH: "hash",
 		CF_IMAGES_TOKEN: "token",
 	} as unknown as CloudflareEnv;
-	return { sqlite, env, db: createDbClient(facade) };
+	return { engine: core.engine, env, db: core.db };
 }
 
 const { userContext, apiKeyContext } = bindTestContexts({
@@ -87,7 +70,7 @@ describe("self-service user profile", () => {
 	beforeEach(() => vi.restoreAllMocks());
 
 	it("rejects machine principals even with platform scope", async () => {
-		const f = fixture();
+		const f = await fixture();
 		const client = createRouterClient(userProfileContractRouter, {
 			context: apiKeyContext({ db: f.db, env: f.env }),
 		});
@@ -103,11 +86,12 @@ describe("self-service user profile", () => {
 	});
 
 	it("persists welcome completion across sessions and organizations, isolated per person", async () => {
-		const f = fixture();
+		const f = await fixture();
 		// Both people joined after the welcome shipped.
-		f.sqlite
-			.prepare("UPDATE users SET created_at = ? WHERE id = ?")
-			.run("2026-11-19T00:00:00.000Z", USER_ID);
+		await f.engine.query("UPDATE users SET created_at = $1 WHERE id = $2", [
+			"2026-11-19T00:00:00.000Z",
+			USER_ID,
+		]);
 		const context = userContext({ db: f.db, env: f.env });
 		const first = createRouterClient(userProfileContractRouter, { context });
 		await expect(first.getMine({})).resolves.toMatchObject({
@@ -125,18 +109,17 @@ describe("self-service user profile", () => {
 		await expect(anotherOrganization.getMine({})).resolves.toMatchObject({
 			welcomeCompleted: true,
 		});
-		f.sqlite
-			.prepare(
-				"INSERT INTO users (id,email,name,profile_revision,updated_at,created_at) VALUES (?,?,?,?,?,?)",
-			)
-			.run(
+		await f.engine.query(
+			"INSERT INTO users (id,email,name,profile_revision,updated_at,created_at) VALUES ($1,$2,$3,$4,$5,$6)",
+			[
 				"another-person",
 				"another@example.com",
 				"Another",
 				1,
 				"2026-11-19T09:00:00.000Z",
 				"2026-11-19 09:00:00",
-			);
+			],
+		);
 		const anotherPerson = createRouterClient(userProfileContractRouter, {
 			context: { ...context, userId: "another-person" },
 		});
@@ -144,12 +127,14 @@ describe("self-service user profile", () => {
 			welcomeCompleted: false,
 		});
 		expect(
-			f.sqlite.prepare("SELECT COUNT(*) AS count FROM user_configs").get(),
-		).toEqual({ count: 1 });
+			(await f.engine.query("SELECT COUNT(*)::int AS count FROM user_configs"))
+				.rows,
+		).toEqual([{ count: 1 }]);
 	});
 
-	it("CAS-updates the canonical profile and all canonical-id member projections", async () => {
-		const f = fixture();
+	// Member-row projection is covered on D1 in user-profile.d1.test.ts.
+	it("CAS-updates the canonical profile", async () => {
+		const f = await fixture();
 		const client = createRouterClient(userProfileContractRouter, {
 			context: userContext({ db: f.db, env: f.env }),
 		});
@@ -158,11 +143,6 @@ describe("self-service user profile", () => {
 			expectedRevision: 1,
 		});
 		expect(updated).toMatchObject({ name: "New Name", revision: 2 });
-		expect(
-			f.sqlite
-				.prepare("SELECT name FROM organization_members WHERE user_id = ?")
-				.get(USER_ID),
-		).toEqual({ name: "New Name" });
 		await expect(
 			client.updateMine({ name: "Stale", expectedRevision: 1 }),
 		).rejects.toMatchObject({
@@ -172,7 +152,7 @@ describe("self-service user profile", () => {
 	});
 
 	it("binds uploads to user, nonce and revision and deletes a CAS-losing orphan", async () => {
-		const f = fixture();
+		const f = await fixture();
 		const fetchMock = vi.fn(
 			async (input: RequestInfo | URL, init?: RequestInit) => {
 				const url = String(input);
@@ -233,7 +213,7 @@ describe("self-service user profile", () => {
 	});
 
 	it("refuses uploaded images whose Cloudflare metadata names another user", async () => {
-		const f = fixture();
+		const f = await fixture();
 		vi.stubGlobal(
 			"fetch",
 			vi.fn(async () =>

@@ -3,17 +3,16 @@ import {
 	type ProductionReportId,
 	RunProductionReportInputSchema,
 } from "@tedix/api-contract/schemas/production-reports";
-import { createDbClient } from "@tedix/db/client";
 import { eq } from "drizzle-orm";
 import { listWorkItemCommentPage } from "@tedix/db/queries/work-items/comments";
 import * as targets from "@tedix/db/queries/retention-backlog-report";
 import { organizations } from "@tedix/db/schema/organizations";
 import { workAttempts } from "@tedix/db/schema/work-attempts";
 import { workItems } from "@tedix/db/schema/work-items";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
+import type { PostgresTestEngine } from "@tedix/db/test/test-postgres";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { migratedCoreFixture } from "../../../test/core-postgres";
 import { runProductionReport } from "../../services/production-reports";
 import { runWorkspaceStoreLegacyShapes } from "../../services/production-reports-cloudflare";
 import type { BaseContext } from "../orpc";
@@ -61,11 +60,21 @@ const agent = {
 	ownerBound: false,
 } as unknown as NonNullable<Awaited<ReturnType<typeof runner.agent>>>;
 
+/** Seed an Attempt without admission; the reports only read it. */
+async function unchecked<T>(
+	engine: PostgresTestEngine,
+	write: () => PromiseLike<T>,
+) {
+	await engine.exec("SET session_replication_role = replica");
+	try {
+		return await write();
+	} finally {
+		await engine.exec("SET session_replication_role = origin");
+	}
+}
+
 async function fixture() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
-	const facade = createD1Facade(sqlite);
-	const db = createDbClient(facade);
+	const { db, engine } = await migratedCoreFixture();
 	const now = new Date().toISOString();
 	await db.insert(organizations).values({
 		id: ORG_ID,
@@ -81,27 +90,29 @@ async function fixture() {
 			title: id,
 			createdAt: now,
 		});
-	await db.insert(workAttempts).values({
-		id: ATTEMPT_ID,
-		orgId: ORG_ID,
-		workItemId: WORK_ID,
-		executorType: "external_agent",
-		executorId: "runner",
-		executorSessionId: "runner-session",
-		externalSessionKey: "opencode:runner-host",
-		admissionId: "admission-1",
-		runtimeState: "running",
-		attemptNumber: 1,
-		startedAt: now,
-		heartbeatAt: now,
-		expiresAt: new Date(Date.now() + 600_000).toISOString(),
-	});
+	await unchecked(engine, () =>
+		db.insert(workAttempts).values({
+			id: ATTEMPT_ID,
+			orgId: ORG_ID,
+			workItemId: WORK_ID,
+			executorType: "external_agent",
+			executorId: "runner",
+			executorSessionId: "runner-session",
+			externalSessionKey: "opencode:runner-host",
+			admissionId: "admission-1",
+			runtimeState: "running",
+			attemptNumber: 1,
+			startedAt: now,
+			heartbeatAt: now,
+			expiresAt: new Date(Date.now() + 600_000).toISOString(),
+		}),
+	);
 	runner.agent.mockResolvedValue(agent);
 	const clientFor = (env: Record<string, string> = {}, orgId = ORG_ID) =>
 		createRouterClient(productionReportsContractRouter, {
 			context: {
 				db,
-				env: { ENVIRONMENT: "test", DB: facade, ...env },
+				env: { ENVIRONMENT: "test", ...env },
 				url: new URL("https://api.tedix.test/rpc/productionReports"),
 				headers: new Headers({
 					"X-Service-Binding": "true",
@@ -111,7 +122,7 @@ async function fixture() {
 				}),
 			} as unknown as BaseContext,
 		});
-	return { clientFor, db };
+	return { clientFor, db, engine };
 }
 
 describe("production reports", () => {
@@ -122,7 +133,7 @@ describe("production reports", () => {
 		const result = await clientFor().run(
 			reportInput("agent_scorecard_query_plan"),
 		);
-		expect(result).toMatchObject({ store: "d1", complete: true });
+		expect(result).toMatchObject({ store: "postgres", complete: true });
 		expect(result.rows.length).toBeGreaterThan(0);
 		expect(
 			result.rows.every((row) => Array.isArray(row.plan) && row.plan.length),
@@ -442,24 +453,26 @@ describe("production reports", () => {
 	});
 
 	it("counts stored rows still in a legacy display shape", async () => {
-		const { clientFor, db } = await fixture();
+		const { clientFor, db, engine } = await fixture();
 		const now = new Date().toISOString();
-		await db.insert(workAttempts).values({
-			id: "44444444-4444-4444-8444-444444444442",
-			orgId: ORG_ID,
-			workItemId: OTHER_WORK_ID,
-			executorType: "tedi",
-			executorId: "55555555-5555-4555-8555-555555555555",
-			admissionId: "admission-2",
-			runtimeState: "finished",
-			attemptNumber: 1,
-			startedAt: now,
-			heartbeatAt: now,
-			expiresAt: now,
-			finishedAt: now,
-			outcome: "succeeded",
-			summary: "Delegated tedi returned a draft.",
-		});
+		await unchecked(engine, () =>
+			db.insert(workAttempts).values({
+				id: "44444444-4444-4444-8444-444444444442",
+				orgId: ORG_ID,
+				workItemId: OTHER_WORK_ID,
+				executorType: "tedi",
+				executorId: "55555555-5555-4555-8555-555555555555",
+				admissionId: "admission-2",
+				runtimeState: "finished",
+				attemptNumber: 1,
+				startedAt: now,
+				heartbeatAt: now,
+				expiresAt: now,
+				finishedAt: now,
+				outcome: "succeeded",
+				summary: "Delegated tedi returned a draft.",
+			}),
+		);
 		const result = await clientFor(operatorEnv).run(
 			reportInput("legacy_display_states"),
 		);

@@ -1,14 +1,16 @@
 import { createRouterClient } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
-import { createDbClient } from "@tedix/db/client";
 import {
 	TediEmailAddressConflictError,
 	TediEmailAddressInvalidError,
 } from "@tedix/db/queries/tedi-email/addresses";
 import { TediEmailTargetNotFoundError } from "@tedix/db/queries/tedi-email/threads";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+	seedCoreTedi,
+} from "../../../test/core-postgres";
 import type { BaseContext } from "../orpc";
 import { tediEmailContractRouter } from "./tedi-email";
 
@@ -615,47 +617,43 @@ describe("trusted email recipients", () => {
 			storage.revokeTediEmailTrustedRecipient,
 		);
 
-		const sqlite = createMigratedSqlite({ foreignKeys: false });
-		try {
-			const admin = clientFor({
-				...userContext(["settings:manage"]),
-				db: createDbClient(createD1Facade(sqlite)),
-			});
-			const input = { tediId: TEDI, address: PARTNER };
-			const { recipient } = await admin.addTrustedRecipient(input);
-			await admin.addTrustedRecipient(input);
-			await expect(
-				admin.listTrustedRecipients({ tediId: TEDI }),
-			).resolves.toEqual({
-				recipients: [recipient],
-			});
-			const revoke = { tediId: TEDI, recipientId: recipient.id };
-			await admin.revokeTrustedRecipient(revoke);
-			await rejectsWith(admin.revokeTrustedRecipient(revoke), "NOT_FOUND");
+		const core = await migratedCoreFixture();
+		await seedCoreOrganizations(core.db, ORG);
+		await seedCoreTedi(core.db, ORG, TEDI);
+		const admin = clientFor({
+			...userContext(["settings:manage"]),
+			db: core.db,
+		});
+		const input = { tediId: TEDI, address: PARTNER };
+		const { recipient } = await admin.addTrustedRecipient(input);
+		await admin.addTrustedRecipient(input);
+		await expect(
+			admin.listTrustedRecipients({ tediId: TEDI }),
+		).resolves.toEqual({
+			recipients: [recipient],
+		});
+		const revoke = { tediId: TEDI, recipientId: recipient.id };
+		await admin.revokeTrustedRecipient(revoke);
+		await rejectsWith(admin.revokeTrustedRecipient(revoke), "NOT_FOUND");
 
-			const added = {
-				organization_id: ORG,
-				actor_id: "user-1",
-				actor_type: "user",
-				action: "tedi.email_trusted_recipient.added",
-				resource_type: "tedi_email_trusted_recipient",
-				resource_id: recipient.id,
-				tedi_id: TEDI,
-			};
-			const rows = sqlite
-				.prepare(
-					`SELECT organization_id, actor_id, actor_type, action, resource_type,
-						resource_id, json_extract(metadata, '$.tediId') AS tedi_id
-					FROM audit_events ORDER BY rowid`,
-				)
-				.all();
-			expect(rows).toEqual([
-				added,
-				{ ...added, action: "tedi.email_trusted_recipient.revoked" },
-			]);
-		} finally {
-			sqlite.close();
-		}
+		const added = {
+			organization_id: ORG,
+			actor_id: "user-1",
+			actor_type: "user",
+			action: "tedi.email_trusted_recipient.added",
+			resource_type: "tedi_email_trusted_recipient",
+			resource_id: recipient.id,
+			tedi_id: TEDI,
+		};
+		const { rows } = await core.engine.query(
+			`SELECT organization_id, actor_id, actor_type, action, resource_type,
+				resource_id, metadata->>'tediId' AS tedi_id
+			FROM audit_events ORDER BY "timestamp", action`,
+		);
+		expect(rows).toEqual([
+			added,
+			{ ...added, action: "tedi.email_trusted_recipient.revoked" },
+		]);
 	});
 
 	it("refuses members without settings:manage", async () => {

@@ -11,12 +11,18 @@ import { DEFAULT_ATTENTION_LAYOUT } from "@tedix/api-contract/schemas/attention-
 import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
+import { postgresClientView } from "@tedix/db/core-store/client";
+import { withCoreStore } from "@tedix/db/core-store/scope";
 import { configureLogStore } from "@tedix/db/log-stores";
 import { workAgentSessions } from "@tedix/db/schema/work-agent-sessions";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it, vi } from "vite-plus/test";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+	seedUnchecked,
+} from "../../../test/core-postgres";
 import type { BaseContext } from "../orpc";
 import { workAgentSessionsContractRouter } from "./work-agent-sessions";
 
@@ -45,14 +51,13 @@ vi.mock("./work-items-external-agent-session", async (original) => {
 const ORG_ID = "00000000-0000-4000-8000-000000000001";
 const OTHER_ORG_ID = "00000000-0000-4000-8000-000000000002";
 
-function fixture(
+async function fixture(
 	extra: Pick<BaseContext, "waitUntil"> & { AI?: unknown } = {},
 ) {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	// Tests seed Attempts directly instead of admitting them first.
-	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
+	const core = await migratedCoreFixture();
+	const { engine } = core;
+	await seedCoreOrganizations(core.db, ORG_ID, OTHER_ORG_ID);
 	const queued: unknown[] = [];
-	const facade = createD1Facade(sqlite);
 	const objects = new Map<string, ArrayBuffer>();
 	const bodyBucket = {
 		put: async (key: string, value: ArrayBuffer) => {
@@ -64,10 +69,9 @@ function fixture(
 		},
 	};
 	const baseContext = {
-		db: createDbClient(facade),
+		db: core.db,
 		env: {
 			ENVIRONMENT: "test",
-			DB: facade,
 			TEDI_R2_BUCKET: bodyBucket,
 			AI: extra.AI,
 			// Without a gateway account the binding is own-key only and never runs.
@@ -130,7 +134,13 @@ function fixture(
 	});
 	const db = baseContext.db;
 	return {
-		sqlite,
+		engine,
+		// Helpers that read `coreDb(env)` need the request's core scope.
+		inCoreScope: <T>(fn: () => Promise<T>) =>
+			withCoreStore(
+				{ CORE_STORE: "postgres", CORE_DATABASE_URL: core.url },
+				fn,
+			),
 		ada: userClient("ada"),
 		owner: userClient("owner", "owner"),
 		queued,
@@ -141,30 +151,28 @@ function fixture(
 		operatorClient,
 		seed: {
 			org: (metadata: unknown = null) =>
-				sqlite
-					.prepare(
-						"INSERT INTO organizations (id, name, slug, metadata) VALUES (?, 'Example', 'example', ?)",
-					)
-					.run(ORG_ID, metadata === null ? null : JSON.stringify(metadata)),
+				engine.query(
+					"UPDATE organizations SET name = 'Example', slug = 'example', metadata = $2 WHERE id = $1",
+					[ORG_ID, metadata === null ? null : JSON.stringify(metadata)],
+				),
+			// Another tenant's project needs no organization row of its own.
 			project: (id: string, orgId = ORG_ID, key = id) =>
-				sqlite
-					.prepare(
-						"INSERT INTO projects (id, org_id, key, name, created_at) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)",
-					)
-					.run(id, orgId, key, key),
+				seedUnchecked(
+					engine,
+					`INSERT INTO projects (id, org_id, key, name, created_at) VALUES ('${id}', '${orgId}', '${key}', '${key}', to_char(now(), 'YYYY-MM-DD HH24:MI:SS'))`,
+				),
 			member: (userId: string, role = "member") =>
-				sqlite
-					.prepare(
-						"INSERT INTO organization_members (id, organization_id, user_id, descope_user_id, email, status, role) VALUES (?, ?, ?, ?, ?, 'active', ?)",
-					)
-					.run(
+				engine.query(
+					"INSERT INTO organization_members (id, organization_id, user_id, descope_user_id, email, status, role) VALUES ($1, $2, $3, $4, $5, 'active', $6)",
+					[
 						`member-${userId}`,
 						ORG_ID,
 						userId,
 						`${userId}-sub`,
 						`${userId}@example.test`,
 						role,
-					),
+					],
+				),
 			event: (
 				userId: string,
 				body: string,
@@ -191,7 +199,7 @@ function fixture(
 					],
 				}),
 			session: (id: string, row: string) =>
-				sqlite.exec(
+				engine.exec(
 					`INSERT INTO work_agent_sessions(id,organization_id,user_id,harness,session_key,work_item_id,state,last_event_at,state_since) VALUES('${id}','${ORG_ID}',${row})`,
 				),
 		},
@@ -217,7 +225,9 @@ const report = {
 	label: "  tedix\tmain  ",
 };
 type Telemetry = NonNullable<
-	Parameters<ReturnType<typeof fixture>["ada"]["report"]>[0]["telemetry"]
+	Parameters<
+		Awaited<ReturnType<typeof fixture>>["ada"]["report"]
+	>[0]["telemetry"]
 >;
 const telemetry = (at: string, extra: Partial<Telemetry> = {}): Telemetry => ({
 	executor: "claude-code",
@@ -246,14 +256,14 @@ const done = (at: string, finalMessage = "Done") => ({
 
 describe("workAgentSessions router", () => {
 	it("routes chats by org prefix, ignores foreign targets, and lets linked Work win", async () => {
-		const { ada, db, seed } = fixture();
+		const { ada, db, seed } = await fixture();
 		const customer = "11111111-1111-4111-8111-111111111111";
 		const engineering = "22222222-2222-4222-8222-222222222222";
 		const work = "33333333-3333-4333-8333-333333333333";
 		const foreign = "44444444-4444-4444-8444-444444444444";
-		seed.project(customer, ORG_ID, "CUSTOMER");
-		seed.project(engineering, ORG_ID, "ENG");
-		seed.project(foreign, "other-org");
+		await seed.project(customer, ORG_ID, "CUSTOMER");
+		await seed.project(engineering, ORG_ID, "ENG");
+		await seed.project(foreign, "other-org");
 		await db.insert(workItems).values(
 			workItem({
 				id: work,
@@ -265,7 +275,7 @@ describe("workAgentSessions router", () => {
 			(await ada.report({ ...report, ...extra })).session;
 		// Adding a binding remaps an existing chat without refreshing its liveness.
 		const initial = await send({ label: "ACME: research" });
-		seed.org({
+		await seed.org({
 			sessionProjectBindings: [
 				{ prefix: "ACME", projectId: customer },
 				{ prefix: "ACME: secret", projectId: foreign },
@@ -292,7 +302,7 @@ describe("workAgentSessions router", () => {
 		expect(fallback.label).toBe("Repair identity");
 	});
 	it("records a sanitized report for the calling human, lists it only to them and rejects non-humans", async () => {
-		const { ada, grace, tediClient } = fixture();
+		const { ada, grace, tediClient } = await fixture();
 		const first = await ada.report(report);
 		expect(first.changed).toBe(true);
 		expect(first.session).toMatchObject({
@@ -314,7 +324,7 @@ describe("workAgentSessions router", () => {
 	it("returns before the lesson model and never lets a late lesson overwrite a newer turn", async () => {
 		const replies: Array<(response: string) => void> = [];
 		const background: Promise<unknown>[] = [];
-		const { ada } = fixture({
+		const { ada } = await fixture({
 			AI: {
 				run: () =>
 					new Promise((resolve) =>
@@ -348,15 +358,14 @@ describe("workAgentSessions router", () => {
 
 	it("logs a content-free warning when the lesson write fails and still returns the report", async () => {
 		const background: Promise<unknown>[] = [];
-		const { ada, sqlite } = fixture({
+		const { ada, engine } = await fixture({
 			AI: { run: async () => ({ response: '{"lesson":"A lesson"}' }) },
 			waitUntil: (promise) => background.push(promise),
 		});
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		try {
-			sqlite.exec(
-				"CREATE TRIGGER lesson_write_fails BEFORE UPDATE ON work_agent_sessions BEGIN SELECT RAISE(ABORT, 'secret detail'); END",
-			);
+			await engine.exec(`CREATE FUNCTION lesson_write_fails() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'secret detail'; END $$;
+				CREATE TRIGGER lesson_write_fails BEFORE UPDATE ON work_agent_sessions FOR EACH ROW EXECUTE FUNCTION lesson_write_fails();`);
 			const result = await ada.report(done(new Date().toISOString()));
 			await Promise.allSettled(background);
 			expect(result.session.telemetry?.lessonStatus).toBe("pending");
@@ -374,14 +383,17 @@ describe("workAgentSessions router", () => {
 	});
 
 	it("returns full stored Work briefs without breaking the session board", async () => {
-		const { ada, db, sqlite } = fixture();
+		const { ada, db, engine } = await fixture();
 		const workItemId = "11111111-1111-4111-8111-111111111111";
 		const brief = "Review the fictional supplier's delivery. ".repeat(2200);
 		await db
 			.insert(workItems)
 			.values(workItem({ id: workItemId, description: brief }));
-		sqlite.exec(
-			`INSERT INTO work_attempts(id,org_id,work_item_id,executor_type,executor_id,attempt_number,started_at,heartbeat_at) VALUES('22222222-2222-4222-8222-222222222222','${ORG_ID}','${workItemId}','tedi','supplier-reviewer',1,strftime('%Y-%m-%dT%H:%M:%fZ'),strftime('%Y-%m-%dT%H:%M:%fZ'))`,
+		const startedAt = new Date().toISOString();
+		// Tests seed Attempts directly instead of admitting them first.
+		await seedUnchecked(
+			engine,
+			`INSERT INTO work_attempts(id,org_id,work_item_id,executor_type,executor_id,attempt_number,started_at,heartbeat_at) VALUES('22222222-2222-4222-8222-222222222222','${ORG_ID}','${workItemId}','tedi','supplier-reviewer',1,'${startedAt}','${startedAt}')`,
 		);
 		await ada.report(report);
 		const board = await ada.list({});
@@ -398,8 +410,8 @@ describe("workAgentSessions router", () => {
 describe("stored session event owner read", () => {
 	it("returns exact owner events, pagination and explicit missing UTC dates", async () => {
 		const { ada, grace, otherTenant, db, tediClient, operatorClient, seed } =
-			fixture();
-		seed.org();
+			await fixture();
+		await seed.org();
 		const day = (date: number) => `2026-10-${date}T12:00:00.000Z`;
 		await seed.event("ada", "ada-old", day(25));
 		await seed.event("ada", "ada-new", day(26), {
@@ -440,7 +452,7 @@ describe("stored session event owner read", () => {
 			sessionKey: "session-1",
 			before: first.coverage.through,
 		};
-		seed.session(
+		await seed.session(
 			"ended-session",
 			`'ada','opencode','session-1',NULL,'done','${scope.before}','${scope.before}'`,
 		);
@@ -453,11 +465,16 @@ describe("stored session event owner read", () => {
 			.set({ status: "processed", processedAt: first.data[0]!.sourceAt })
 			.where(ownerEvents);
 		const copy = operatorClient(ORG_ID).copyCompletedSessionEvents;
-		configureLogStore(db, { LOGS_DB_1: logsBinding });
+		configureLogStore(
+			db,
+			{ LOGS_DB_1: logsBinding },
+			[],
+			postgresClientView(db),
+		);
 		await expect(copy(scope)).rejects.toMatchObject({
 			code: "SERVICE_UNAVAILABLE",
 		});
-		configureLogStore(db, { LOGS_DB: logsBinding });
+		configureLogStore(db, { LOGS_DB: logsBinding }, [], postgresClientView(db));
 		await expect(copy(scope)).rejects.toMatchObject({ code: "CONFLICT" });
 		await db
 			.update(workAgentSessions)
@@ -514,8 +531,8 @@ describe("stored session event owner read", () => {
 	});
 
 	it("lets a Check runner read only sessions linked to the Work it checks", async () => {
-		const { db, sqlite, tediClient, seed } = fixture();
-		seed.org();
+		const { db, engine, tediClient, seed } = await fixture();
+		await seed.org();
 		const now = new Date().toISOString();
 		const checked = "33333333-3333-4333-8333-333333333331";
 		const check = "33333333-3333-4333-8333-333333333332";
@@ -531,11 +548,14 @@ describe("stored session event owner read", () => {
 		const unadmittedId = "44444444-4444-4444-8444-444444444445";
 		const expires = new Date(Date.now() + 600_000).toISOString();
 		const checker = `'external_agent','checker','checker-session','claude-code:checker-host','running',NULL`;
-		sqlite.exec(`INSERT INTO work_attempts(id,org_id,work_item_id,executor_type,executor_id,executor_session_id,external_session_key,runtime_state,outcome,admission_id,attempt_number,started_at,heartbeat_at,finished_at,expires_at) VALUES
+		await seedUnchecked(
+			engine,
+			`INSERT INTO work_attempts(id,org_id,work_item_id,executor_type,executor_id,executor_session_id,external_session_key,runtime_state,outcome,admission_id,attempt_number,started_at,heartbeat_at,finished_at,expires_at) VALUES
 			('44444444-4444-4444-8444-444444444442','${ORG_ID}','${checked}','external_agent','coder','coder-session','claude-code:coder-host','finished','succeeded',NULL,1,'${now}','${now}','${now}',NULL),
 			('44444444-4444-4444-8444-444444444443','${ORG_ID}','${checked}','external_agent','second-coder','second-coder-session','codex:grace-host','finished','succeeded',NULL,2,'${now}','${now}','${now}',NULL),
 			('${attemptId}','${ORG_ID}','${check}',${checker},'admission-check',1,'${now}','${now}',NULL,'${expires}'),
-			('${unadmittedId}','${ORG_ID}','${unrelated}',${checker},NULL,1,'${now}','${now}',NULL,'${expires}');`);
+			('${unadmittedId}','${ORG_ID}','${unrelated}',${checker},NULL,1,'${now}','${now}',NULL,'${expires}');`,
+		);
 		// Linked: sessions that held an Attempt on the checked Work. Not linked:
 		// a session that only selected it, the same key under another harness,
 		// and events with no session report.
@@ -547,7 +567,7 @@ describe("stored session event owner read", () => {
 			["ada", "claude-code", "unreported", unrelated],
 		] as const) {
 			if (sessionKey !== "unreported")
-				seed.session(
+				await seed.session(
 					`session-${harness}-${sessionKey}`,
 					`'${userId}','${harness}','${sessionKey}',${workItemId ? `'${workItemId}'` : "NULL"},'done','${now}','${now}'`,
 				);
@@ -610,7 +630,7 @@ describe("stored session event owner read", () => {
 
 describe("Attention composition", () => {
 	it("keeps layouts private and rejects stale concurrent edits", async () => {
-		const { ada, grace, tediClient } = fixture();
+		const { ada, grace, tediClient } = await fixture();
 		expect((await ada.getAttentionLayout({})).revision).toBe(0);
 		const layout = {
 			...DEFAULT_ATTENTION_LAYOUT,
@@ -632,18 +652,21 @@ describe("Attention composition", () => {
 		).rejects.toThrow();
 	});
 	it("remembers visits across clients without changing another person's visit", async () => {
-		const { ada, grace } = fixture();
+		const { ada, grace } = await fixture();
 		expect((await ada.visitAttention({})).previousVisitAt).toBeNull();
 		expect((await ada.visitAttention({})).previousVisitAt).toMatch(/^20/);
 		expect((await grace.visitAttention({})).previousVisitAt).toBeNull();
 	});
 
 	it("scopes the embedded view to linked projects and checks workspace visibility", async () => {
-		const { ada, grace, db, sqlite, seed } = fixture();
-		sqlite.exec(`INSERT INTO os_workspaces(id,organization_id,name,visibility,owner_user_id,created_by_kind,created_by_id) VALUES('workspace-example','${ORG_ID}','Supply','private','ada-sub','user','ada-sub');
-			INSERT INTO os_workspace_projects(id,organization_id,workspace_id,project_id,created_by_kind,created_by_id) VALUES('link-example','${ORG_ID}','workspace-example','supply','user','ada-sub');`);
+		const { ada, grace, db, engine, inCoreScope, seed } = await fixture();
+		await seedUnchecked(
+			engine,
+			`INSERT INTO os_workspaces(id,organization_id,name,visibility,owner_user_id,created_by_kind,created_by_id) VALUES('workspace-example','${ORG_ID}','Supply','private','ada-sub','user','ada-sub');
+			INSERT INTO os_workspace_projects(id,organization_id,workspace_id,project_id,created_by_kind,created_by_id) VALUES('link-example','${ORG_ID}','workspace-example','supply','user','ada-sub');`,
+		);
 		for (const id of ["supply", "other"]) {
-			seed.project(id);
+			await seed.project(id);
 			await db.insert(workItems).values(
 				workItem({
 					id: `item-${id}`,
@@ -667,28 +690,28 @@ describe("Attention composition", () => {
 			next: null,
 		});
 		const view = { workspaceId: "workspace-example", utcOffsetMinutes: 0 };
-		const result = await ada.attention(view);
+		const result = await inCoreScope(() => ada.attention(view));
 		expect(result.projects.map((p) => p.id)).toEqual(["supply"]);
 		expect(result.cards.map((c) => c.title)).toEqual(["supply"]);
 		expect(result.unfiled).toEqual([]);
 		expect(result.stalls?.map((s) => s.scopeId)).toEqual(["supply"]);
-		await expect(grace.attention(view)).rejects.toThrow();
+		await expect(inCoreScope(() => grace.attention(view))).rejects.toThrow();
 	});
 
 	it("lets an active personal tedi edit only its owner's layout and rejects a revoked owner", async () => {
-		const { ada, tediClient, sqlite, seed } = fixture();
-		seed.org();
-		sqlite.exec(
+		const { ada, tediClient, engine, seed } = await fixture();
+		await seed.org();
+		await engine.exec(
 			`INSERT INTO tedis(id,organization_id,name,slug,scope,owner_user_id,status) VALUES('55555555-5555-4555-8555-555555555555','${ORG_ID}','Personal helper','personal-helper','personal','ada-sub','active')`,
 		);
-		seed.member("ada", "member");
+		await seed.member("ada", "member");
 		expect((await tediClient.getAttentionLayout({})).revision).toBe(0);
 		await tediClient.updateAttentionLayout({
 			expectedRevision: 0,
 			layout: { ...DEFAULT_ATTENTION_LAYOUT, focusToday: "Supply" },
 		});
 		expect((await ada.getAttentionLayout({})).layout.focusToday).toBe("Supply");
-		sqlite.exec("DELETE FROM organization_members");
+		await engine.exec("DELETE FROM organization_members");
 		await expect(tediClient.getAttentionLayout({})).rejects.toThrow(
 			/active membership/,
 		);
@@ -703,7 +726,7 @@ describe("Attention composition", () => {
 
 describe("session liveness", () => {
 	it("backfilling an old unfinished lane does not claim fresh activity", async () => {
-		const { ada } = fixture();
+		const { ada } = await fixture();
 		const observedAt = new Date(Date.now() - 60 * 60 * 1000).toISOString();
 		const result = await ada.report({
 			...report,
@@ -725,16 +748,16 @@ describe("session liveness", () => {
 	});
 
 	it("uses the saved Attention timeout for rows and counts, then expires a silent session", async () => {
-		const { ada, sqlite } = fixture();
+		const { ada, engine } = await fixture();
 		await ada.updateAttentionLayout({
 			expectedRevision: 0,
 			layout: { ...DEFAULT_ATTENTION_LAYOUT, sessionInactiveAfterMinutes: 10 },
 		});
 		await ada.report({ ...report, state: "working" });
 		const silentFor = async (minutes: number) => {
-			sqlite
-				.prepare("UPDATE work_agent_sessions SET last_event_at = ?")
-				.run(new Date(Date.now() - minutes * 60_000).toISOString());
+			await engine.query("UPDATE work_agent_sessions SET last_event_at = $1", [
+				new Date(Date.now() - minutes * 60_000).toISOString(),
+			]);
 			const board = await ada.list({});
 			return { counts: board.counts, row: board.sessions[0] };
 		};
@@ -751,7 +774,7 @@ describe("session liveness", () => {
 
 describe("automatic request filing", () => {
 	it("keeps automatic container creation behind existing project permission and explicit owner opt-in", async () => {
-		const { ada, owner, queued, tediClient } = fixture();
+		const { ada, owner, queued, tediClient } = await fixture();
 		const forbidden = { code: "FORBIDDEN" };
 		await expect(ada.classifyRequests({ enabled: true })).rejects.toMatchObject(
 			forbidden,
@@ -777,7 +800,7 @@ describe("automatic request filing", () => {
 	});
 
 	it("validates intake ownership and prevents viewers changing it while disabling", async () => {
-		const { owner, ada, db, seed } = fixture();
+		const { owner, ada, db, seed } = await fixture();
 		const id = "00000000-0000-4000-8000-000000000099";
 		await expect(
 			ada.classifyRequests({ enabled: false, intakeProjectId: id }),
@@ -786,7 +809,7 @@ describe("automatic request filing", () => {
 		await expect(
 			owner.classifyRequests({ intakeProjectId: id }),
 		).rejects.toMatchObject(notFound);
-		seed.project(id, "other-org", "INTAKE");
+		await seed.project(id, "other-org", "INTAKE");
 		await expect(
 			owner.classifyRequests({ intakeProjectId: id }),
 		).rejects.toMatchObject(notFound);
@@ -797,26 +820,27 @@ describe("automatic request filing", () => {
 	});
 
 	it("runs an immediate filing pass behind fresh membership and surfaces storage failures without queueing", async () => {
-		const { owner, queued, sqlite, seed } = fixture();
-		expect(
-			await owner.classifyRequests({ enabled: true, runNow: true }),
-		).toEqual({ queued: false, pass: { state: "inactive_owner" } });
-		seed.member("owner", "viewer");
-		expect(await owner.classifyRequests({ runNow: true })).toEqual({
+		const { owner, queued, engine, inCoreScope, seed } = await fixture();
+		const runNow = (input: Parameters<typeof owner.classifyRequests>[0]) =>
+			inCoreScope(() => owner.classifyRequests(input));
+		expect(await runNow({ enabled: true, runNow: true })).toEqual({
+			queued: false,
+			pass: { state: "inactive_owner" },
+		});
+		await seed.member("owner", "viewer");
+		expect(await runNow({ runNow: true })).toEqual({
 			queued: false,
 			pass: { state: "permission_denied" },
 		});
-		sqlite.exec("UPDATE organization_members SET role = 'owner'");
-		expect(await owner.classifyRequests({ runNow: true })).toEqual({
+		await engine.exec("UPDATE organization_members SET role = 'owner'");
+		expect(await runNow({ runNow: true })).toEqual({
 			queued: false,
 			pass: { state: "processed", pending: 0 },
 		});
-		sqlite.exec("DROP TABLE projects");
-		await expect(
-			owner.classifyRequests({ runNow: true }),
-		).rejects.toMatchObject({
+		await engine.exec("DROP TABLE projects CASCADE");
+		await expect(runNow({ runNow: true })).rejects.toMatchObject({
 			code: "SERVICE_UNAVAILABLE",
-			message: "no such table: projects",
+			message: 'relation "projects" does not exist',
 		});
 		expect(queued).toHaveLength(0);
 	});
@@ -835,7 +859,7 @@ describe("Office operational history", () => {
 		reporterVersion: "0.19.3",
 	});
 	it("requires its owner and exact reported session, rejects content fields and preserves same-time pagination", async () => {
-		const { ada, grace, otherTenant, tediClient } = fixture();
+		const { ada, grace, otherTenant, tediClient } = await fixture();
 		const first = observation();
 		await ada.report({ ...report, observation: first });
 		const second = { ...first, id: crypto.randomUUID() };
@@ -869,21 +893,19 @@ describe("Office operational history", () => {
 		expect(JSON.stringify(page)).not.toContain("Waiting");
 	});
 	it("keeps offline history out of the retained window and never promotes status done to Work completion", async () => {
-		const { ada, sqlite } = fixture();
+		const { ada, engine } = await fixture();
 		await ada.report({ ...report, state: "done", observation: observation() });
 		let page = await ada.listOperations({});
 		expect(page.rows).toHaveLength(1);
 		expect(page.canonical).toEqual([]);
-		sqlite
-			.prepare(
-				"UPDATE user_configs SET value=json_set(value, '$.rows[0].at', '2000-01-01T00:00:00.000Z') WHERE namespace='office.operations.v1'",
-			)
-			.run();
+		await engine.exec(
+			`UPDATE user_configs SET value=jsonb_set(value, '{rows,0,at}', '"2000-01-01T00:00:00.000Z"') WHERE namespace='office.operations.v1'`,
+		);
 		page = await ada.listOperations({});
 		expect(page.rows).toEqual([]);
 	});
 	it("projects only canonical receipt metadata, isolates recipients, and preserves automatic Work closure provenance", async () => {
-		const { ada, grace, db, sqlite, seed } = fixture();
+		const { ada, grace, db, engine, seed } = await fixture();
 		const now = new Date().toISOString();
 		const workItemId = "33333333-3333-4333-8333-333333333333";
 		const requestId = "44444444-4444-4444-8444-444444444444";
@@ -899,18 +921,21 @@ describe("Office operational history", () => {
 			}),
 		);
 		await ada.report({ ...report, workItemId });
-		seed.member("ada");
+		await seed.member("ada");
 		const meta = JSON.stringify({
 			sessionId: report.sessionKey,
 			host: report.harness,
 		});
-		sqlite.exec(`INSERT INTO work_attempts(id,org_id,work_item_id,executor_type,executor_id,executor_session_id,external_session_key,runtime_state,outcome,attempt_number,started_at,heartbeat_at,finished_at,summary) VALUES('${attemptId}','${ORG_ID}','${workItemId}','external_agent','agent','agent-session','${report.harness}:${report.sessionKey}','finished','succeeded',1,'${now}','${now}','${now}','secret-result-note');
+		await seedUnchecked(
+			engine,
+			`INSERT INTO work_attempts(id,org_id,work_item_id,executor_type,executor_id,executor_session_id,external_session_key,runtime_state,outcome,attempt_number,started_at,heartbeat_at,finished_at,summary) VALUES('${attemptId}','${ORG_ID}','${workItemId}','external_agent','agent','agent-session','${report.harness}:${report.sessionKey}','finished','succeeded',1,'${now}','${now}','${now}','secret-result-note');
 			INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,occurred_at) VALUES('closure','${ORG_ID}','${workItemId}','work.completed','system','tedix','${now}');
 			INSERT INTO external_agent_principals(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id) VALUES('agent','${ORG_ID}','agent','Agent','oauth_client','client-1','user','ada');
 			INSERT INTO external_agent_sessions(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,started_at,last_seen_at) VALUES('agent-session','${ORG_ID}','agent','${report.harness}:${report.sessionKey}','${report.harness}','fixture','fixture','fixture','fixture','explicit','${now}','${now}');
 			INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,creator_session_id,creator_external_session_key,target_type,target_id,created_at,metadata) VALUES('${requestId}','${ORG_ID}','${workItemId}','question','secret-subject','secret-prompt','external_agent','agent','agent-session','${report.harness}:${report.sessionKey}','user','ada','${now}','${meta}');
-			INSERT INTO work_interaction_responses(id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,resolves_request,responded_at) VALUES('${responseId}','${ORG_ID}','${requestId}',2,'fence','user','ada','secret-answer','answer',1,'${now}');
-			INSERT INTO work_interaction_deliveries(org_id,response_id,interaction_id,delivered_at,delivered_via,updated_at) VALUES('${ORG_ID}','${responseId}','${requestId}','${now}','hook','${now}');`);
+			INSERT INTO work_interaction_responses(id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,resolves_request,responded_at) VALUES('${responseId}','${ORG_ID}','${requestId}',2,'fence','user','ada','secret-answer','answer',true,'${now}');
+			INSERT INTO work_interaction_deliveries(org_id,response_id,interaction_id,delivered_at,delivered_via,updated_at) VALUES('${ORG_ID}','${responseId}','${requestId}','${now}','hook','${now}');`,
+		);
 		const page = await ada.listOperations({});
 		expect(page.canonical.map((row) => row.stage).sort()).toEqual([
 			"queued",

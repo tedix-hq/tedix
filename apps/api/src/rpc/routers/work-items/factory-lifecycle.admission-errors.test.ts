@@ -13,9 +13,10 @@ import {
 } from "@tedix/db/queries/work-items/admissions";
 import type { BaseContext } from "../../orpc";
 import { WorkFactoryError } from "@tedix/db/queries/work-items/factory-state";
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import {
+	migratedCoreFixture,
+	seedUnchecked,
+} from "../../../../test/core-postgres";
 
 /** Neither error leaf is an exported subpath; both mappers key on name + code. */
 function namedError(name: string, code: string, message: string) {
@@ -220,16 +221,11 @@ describe("pauseAttempt", () => {
 	])(
 		"returns $code when no Attempt matches $input",
 		async ({ input, code, message }) => {
-			const sqlite = createMigratedSqlite();
-			try {
-				const db = createDbClient(createD1Facade(sqlite));
-				await rejectsAsClientError(
-					call(pauseAttemptProcedure, input, { db, env: {} }),
-					{ code, message },
-				);
-			} finally {
-				sqlite.close();
-			}
+			const { db } = await migratedCoreFixture();
+			await rejectsAsClientError(
+				call(pauseAttemptProcedure, input, { db, env: {} }),
+				{ code, message },
+			);
 		},
 	);
 });
@@ -506,7 +502,7 @@ describe("startAttempt repository forks", () => {
 	it.each(["org-2", workItem.orgId])(
 		"scopes the source owned by %s",
 		async (sourceOrgId) => {
-			const sqlite = createMigratedSqlite({ foreignKeys: false });
+			const core = await migratedCoreFixture();
 			const sourceWorkId = "33333333-3333-4333-8333-333333333333";
 			const sourceAttemptId = "44444444-4444-4444-8444-444444444444";
 			const sourceAdmissionId = "55555555-5555-4555-8555-555555555555";
@@ -541,85 +537,73 @@ describe("startAttempt repository forks", () => {
 				observedAt: now,
 				reason: null,
 			};
-			try {
-				// Seed historical provenance; admission is mocked in this suite.
-				sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
-				sqlite
-					.prepare(`
-						INSERT INTO work_attempts
-							(id, admission_id, work_item_id, org_id, executor_type, executor_id,
-							 runtime_state, outcome, attempt_number, started_at, heartbeat_at, finished_at, metadata)
-						VALUES (?, ?, ?, ?, 'tedi', 'tedi-1', 'finished', 'succeeded', 1, ?, ?, ?, ?)
-					`)
-					.run(
-						sourceAttemptId,
-						sourceAdmissionId,
-						sourceWorkId,
-						sourceOrgId,
-						now,
-						now,
-						now,
-						JSON.stringify({ repository: receipt }),
-					);
-				mocks.admit.mockResolvedValue({ id: admissionId, expiresAt });
-				mocks.start.mockResolvedValue({ attempt: { id: attemptId } });
-				mocks.recordRepository.mockResolvedValue({ id: attemptId });
-				const hash = "a".repeat(40);
-				const fork = vi.fn().mockImplementation((name: string) => ({
-					id: "destination-repo",
-					name,
-					remote: "https://example.test/destination.git",
-					defaultBranch: "main",
-				}));
-				const get = vi.fn().mockImplementation(async (name: string) => {
-					if (name !== sourceName)
-						throw Object.assign(new Error("Missing"), { code: "NOT_FOUND" });
-					return {
-						info: async () => sourceInfo,
-						log: async () => [{ hash }],
-						fork,
-					};
+			// Seed historical provenance without its Work or admission; admission
+			// is mocked in this suite.
+			await seedUnchecked(
+				core.engine,
+				`INSERT INTO work_attempts
+					(id, admission_id, work_item_id, org_id, executor_type, executor_id,
+					 runtime_state, outcome, attempt_number, started_at, heartbeat_at, finished_at, metadata)
+				VALUES ('${sourceAttemptId}', '${sourceAdmissionId}', '${sourceWorkId}', '${sourceOrgId}',
+					'tedi', 'tedi-1', 'finished', 'succeeded', 1, '${now}', '${now}', '${now}',
+					'${JSON.stringify({ repository: receipt })}')`,
+			);
+			mocks.admit.mockResolvedValue({ id: admissionId, expiresAt });
+			mocks.start.mockResolvedValue({ attempt: { id: attemptId } });
+			mocks.recordRepository.mockResolvedValue({ id: attemptId });
+			const hash = "a".repeat(40);
+			const fork = vi.fn().mockImplementation((name: string) => ({
+				id: "destination-repo",
+				name,
+				remote: "https://example.test/destination.git",
+				defaultBranch: "main",
+			}));
+			const get = vi.fn().mockImplementation(async (name: string) => {
+				if (name !== sourceName)
+					throw Object.assign(new Error("Missing"), { code: "NOT_FOUND" });
+				return {
+					info: async () => sourceInfo,
+					log: async () => [{ hash }],
+					fork,
+				};
+			});
+			const create = vi.fn();
+			const result = await call(
+				startAttemptProcedure,
+				{
+					repository: {
+						mode: "fork",
+						sourceRepositoryName: sourceName,
+						sourceRef: "HEAD",
+					},
+				},
+				{
+					db: core.db,
+					env: { ARTIFACTS: { get, create } },
+					tediId: "tedi-1",
+				},
+			);
+			if (sourceOrgId === workItem.orgId) {
+				expect(result.repository).toMatchObject({
+					status: "ready",
+					repositoryId: "destination-repo",
+					baseRevision: hash,
 				});
-				const create = vi.fn();
-				const result = await call(
-					startAttemptProcedure,
-					{
-						repository: {
-							mode: "fork",
-							sourceRepositoryName: sourceName,
-							sourceRef: "HEAD",
-						},
-					},
-					{
-						db: createDbClient(createD1Facade(sqlite)),
-						env: { ARTIFACTS: { get, create } },
-						tediId: "tedi-1",
-					},
-				);
-				if (sourceOrgId === workItem.orgId) {
-					expect(result.repository).toMatchObject({
-						status: "ready",
-						repositoryId: "destination-repo",
-						baseRevision: hash,
-					});
-					expect(fork).toHaveBeenCalledOnce();
-				} else {
-					expect(result.repository).toMatchObject({
-						status: "unavailable",
-						repositoryId: null,
-						reason: "Source Work Attempt repository is unavailable",
-					});
-					expect(get).not.toHaveBeenCalled();
-					expect(fork).not.toHaveBeenCalled();
-				}
-				expect(create).not.toHaveBeenCalled();
-				expect(mocks.recordRepository).toHaveBeenCalledWith(
-					expect.anything(),
-					expect.objectContaining({ repository: result.repository }),
-				);
-			} finally {
-				sqlite.close();
+				expect(fork).toHaveBeenCalledOnce();
+			} else {
+				expect(result.repository).toMatchObject({
+					status: "unavailable",
+					repositoryId: null,
+					reason: "Source Work Attempt repository is unavailable",
+				});
+				expect(get).not.toHaveBeenCalled();
+				expect(fork).not.toHaveBeenCalled();
 			}
+			expect(create).not.toHaveBeenCalled();
+			expect(mocks.recordRepository).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.objectContaining({ repository: result.repository }),
+			);
 		},
 	);
 });
@@ -667,20 +651,19 @@ describe("grantLaneAttempt", () => {
 	});
 
 	it("grants only the active organization's designated LEAD and uses its verified session", async () => {
-		const sqlite = createMigratedSqlite();
+		const core = await migratedCoreFixture();
 		const lead = "33333333-3333-4333-8333-333333333333";
 		const metadata = {
 			delegatedApprovals: { enabled: true, leadAgents: { owner: lead } },
 		};
-		sqlite
-			.prepare(
-				"INSERT INTO organizations (id, name, slug, metadata) VALUES ('org-1', 'Example', 'example', ?)",
-			)
-			.run(JSON.stringify(metadata));
-		sqlite.exec(
+		await core.engine.query(
+			"INSERT INTO organizations (id, name, slug, metadata) VALUES ('org-1', 'Example', 'example', $1)",
+			[JSON.stringify(metadata)],
+		);
+		await core.engine.exec(
 			"INSERT INTO organization_members (id, organization_id, user_id, descope_user_id, email, role, status) VALUES ('membership', 'org-1', 'owner', 'owner-subject', 'owner@example.test', 'owner', 'active')",
 		);
-		const db = createDbClient(createD1Facade(sqlite));
+		const db = core.db;
 		mocks.access.mockResolvedValue({
 			...workItem,
 			disposition: "accepted",
@@ -704,7 +687,7 @@ describe("grantLaneAttempt", () => {
 				expectedWorkItemVersion: workItem.version,
 			}),
 		);
-		sqlite.exec("UPDATE organization_members SET role='member'");
+		await core.engine.exec("UPDATE organization_members SET role='member'");
 		await refused({ db });
 		expect(mocks.grant).toHaveBeenCalledTimes(1);
 	});

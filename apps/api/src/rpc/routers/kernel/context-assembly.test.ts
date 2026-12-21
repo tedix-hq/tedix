@@ -1,4 +1,4 @@
-import { createApiSqliteFixture } from "../__tests__/api-sqlite";
+import { createApiPostgresFixture } from "../__tests__/api-postgres";
 import * as todayQueries from "./today-context";
 import * as openRequestQueries from "./open-work-requests";
 import * as conversationIndexQueries from "./conversation-index-reads";
@@ -12,13 +12,16 @@ import * as tediQueries from "@tedix/db/queries/tedi-roster";
 import * as workItemQueries from "@tedix/db/queries/work-items/work-item-lists";
 import * as memberQueries from "@tedix/db/queries/member-reads";
 import * as rationaleQueries from "@tedix/db/queries/rationale-records/list";
+import type { kernelRuntimeEvents } from "@tedix/db/schema";
 import {
 	kernelConversationCapabilities,
-	kernelRuntimeEvents,
+	kernelRuntimeEvents as kernelRuntimeEventsTable,
 	memoryFacts,
+	orgCapabilities,
+	organizations,
+	tedis,
 	workItems,
-} from "@tedix/db/schema";
-import { orgCapabilities } from "@tedix/db/schema/capabilities";
+} from "@tedix/db/schema-pg/core";
 import type { MemoryFact } from "@tedix/db/schema/memory-facts";
 import { generateText } from "ai";
 import { MockLanguageModelV3 } from "ai/test";
@@ -53,11 +56,27 @@ const ORG_ID = "org-1";
 
 afterEach(() => vi.restoreAllMocks());
 
-function assemble(
+async function assemble(
 	options: Parameters<typeof assembleHomeContext>[2] = {},
-	db = createEventsDb([]),
+	db?: DbClient,
 ) {
-	return assembleHomeContext(db, ORG_ID, options);
+	return assembleHomeContext(db ?? (await createEventsDb([])), ORG_ID, options);
+}
+
+/** Migrated Postgres with the organizations these cases seed rows under. */
+async function contextFixture(
+	onQuery?: (query: string, params: unknown[]) => void,
+) {
+	const fixture = await createApiPostgresFixture({ onQuery });
+	await fixture.seed(
+		organizations,
+		[ORG_ID, "org-other", "foreign-org"].map((id) => ({
+			id,
+			name: id,
+			slug: id,
+		})),
+	);
+	return fixture;
 }
 
 it.each([
@@ -79,10 +98,8 @@ it.each([
 
 it("loads 20 conversation capability references with one capability read", async () => {
 	let capabilityReads = 0;
-	const { db, seed } = createApiSqliteFixture({
-		onPrepare(query) {
-			if (/\bfrom "org_capabilities"/i.test(query)) capabilityReads++;
-		},
+	const { db, engine, seed } = await contextFixture((query) => {
+		if (/\bfrom "org_capabilities"/i.test(query)) capabilityReads++;
 	});
 	const conversationId = "home:capabilities";
 	const createdAt = "2026-09-03T12:00:00.000Z";
@@ -96,20 +113,7 @@ it("loads 20 conversation capability references with one capability read", async
 		{ capabilityId: "cap-foreign", replayName: "foreign_process" },
 		{ capabilityId: "cap-missing", replayName: "missing_process" },
 	];
-	seed(
-		kernelConversationCapabilities,
-		references.toReversed().map(({ capabilityId, replayName }) => ({
-			id: `ref-${capabilityId}`,
-			organizationId: ORG_ID,
-			conversationId,
-			capabilityId,
-			replayName,
-			attachedByType: "user",
-			attachedById: "operator-1",
-			createdAt,
-		})),
-	);
-	seed(
+	await seed(
 		orgCapabilities,
 		references
 			.filter(({ capabilityId }) => capabilityId !== "cap-missing")
@@ -123,6 +127,23 @@ it("loads 20 conversation capability references with one capability read", async
 				createdAt,
 			})),
 	);
+
+	// The dangling `cap-missing` reference is a row the foreign key refuses.
+	await engine.exec("SET session_replication_role = replica");
+	await seed(
+		kernelConversationCapabilities,
+		references.toReversed().map(({ capabilityId, replayName }) => ({
+			id: `ref-${capabilityId}`,
+			organizationId: ORG_ID,
+			conversationId,
+			capabilityId,
+			replayName,
+			attachedByType: "user",
+			attachedById: "operator-1",
+			createdAt,
+		})),
+	);
+	await engine.exec("SET session_replication_role = origin");
 
 	const context = await assemble({ conversationId }, db);
 
@@ -155,7 +176,8 @@ it("starts independent reads before the tedi roster resolves", async () => {
 	const workItemsRead = vi
 		.spyOn(workItemQueries, "listWorkItems")
 		.mockResolvedValue([]);
-	const assembly = assemble({ operatorMessage: "what changed?" });
+	const db = await createEventsDb([]);
+	const assembly = assemble({ operatorMessage: "what changed?" }, db);
 	// A roster barrier before these reads added 4.2 s per production turn.
 	await Promise.resolve();
 	await Promise.resolve();
@@ -165,8 +187,8 @@ it("starts independent reads before the tedi roster resolves", async () => {
 });
 
 it("includes only active Work Items within the caller organization", async () => {
-	const { db, seed } = createApiSqliteFixture();
-	seed(
+	const { db, seed } = await contextFixture();
+	await seed(
 		workItems,
 		[
 			{ id: "draft", disposition: "proposed", orgId: ORG_ID },
@@ -343,10 +365,14 @@ it("sends the stored image once as a native part on each follow-up, without cros
 			createdAt: at(index + 2),
 		});
 		rows.push(current);
-		const context = await assembleHomeContext(createEventsDb(rows), ORG_ID, {
-			conversationId: "home:a",
-			excludeMessageId: current.messageId!,
-		});
+		const context = await assembleHomeContext(
+			await createEventsDb(rows),
+			ORG_ID,
+			{
+				conversationId: "home:a",
+				excludeMessageId: current.messageId!,
+			},
+		);
 		const history = await hydrateHomeHistory(context.history, (attachments) =>
 			resolveHomeAttachments(bucket, ORG_ID, attachments),
 		);
@@ -380,7 +406,7 @@ it("sends the stored image once as a native part on each follow-up, without cros
 		[ORG_ID, "home:b"],
 		["org-other", "home:a"],
 	] as const) {
-		const context = await assembleHomeContext(createEventsDb(rows), org, {
+		const context = await assembleHomeContext(await createEventsDb(rows), org, {
 			conversationId,
 		});
 		expect(context.history).toEqual([]);
@@ -389,23 +415,21 @@ it("sends the stored image once as a native part on each follow-up, without cros
 
 type KernelRuntimeEventRow = typeof kernelRuntimeEvents.$inferSelect;
 
-function createEventsDb(
+async function createEventsDb(
 	events: KernelRuntimeEventRow[],
 	opts?: { failKernelRuntimeEvents?: boolean; failedReadMessage?: string },
-): DbClient {
-	const fixture = createApiSqliteFixture({
-		onPrepare(query) {
-			if (!/^select/i.test(query)) return;
-			if (query.includes('"harness_subject_eval_results"')) return;
-			if (!query.includes('"kernel_runtime_events"'))
-				throw new Error(
-					opts?.failedReadMessage ?? "Unexpected table in context test",
-				);
-			if (opts?.failKernelRuntimeEvents)
-				throw new Error("D1_ERROR: private transcript and token");
-		},
+): Promise<DbClient> {
+	const fixture = await contextFixture((query) => {
+		if (!/^select/i.test(query)) return;
+		if (query.includes('"harness_subject_eval_results"')) return;
+		if (!query.includes('"kernel_runtime_events"'))
+			throw new Error(
+				opts?.failedReadMessage ?? "Unexpected table in context test",
+			);
+		if (opts?.failKernelRuntimeEvents)
+			throw new Error("D1_ERROR: private transcript and token");
 	});
-	fixture.seed(kernelRuntimeEvents, events);
+	await fixture.seed(kernelRuntimeEventsTable, events);
 	return fixture.db;
 }
 
@@ -446,7 +470,7 @@ function at(second: number): string {
 describe("assembleHomeContext — conversation history", () => {
 	it("replays only valid earlier messages in order, within the requested conversation and organization", async () => {
 		const completed = "message.completed" as const;
-		const db = createEventsDb([
+		const db = await createEventsDb([
 			messageEvent({
 				kind: completed,
 				content: "previous answer",
@@ -491,7 +515,7 @@ describe("assembleHomeContext — conversation history", () => {
 	});
 
 	it("degrades to an empty history when the transcript read fails (fail-soft, turn never fails)", async () => {
-		const db = createEventsDb([], {
+		const db = await createEventsDb([], {
 			failKernelRuntimeEvents: true,
 			failedReadMessage: "provider failed with private transcript and token",
 		});
@@ -590,15 +614,13 @@ function makeFact(overrides: {
 	} as MemoryFact;
 }
 
-function createFactsDb(opts: {
+async function createFactsDb(opts: {
 	topFacts?: MemoryFact[];
 	factsById?: MemoryFact[];
-}): DbClient {
-	const fixture = createApiSqliteFixture({
-		onPrepare(query) {
-			if (/^select/i.test(query) && query.includes('"kernel_runtime_events"'))
-				throw new Error("kernelRuntimeEvents not available in facts test");
-		},
+}): Promise<DbClient> {
+	const fixture = await contextFixture((query) => {
+		if (/^select/i.test(query) && query.includes('"kernel_runtime_events"'))
+			throw new Error("kernelRuntimeEvents not available in facts test");
 	});
 	// Explicit rank keys keep source order independent of SQLite's tie-breaking index.
 	const topFacts = (opts.topFacts ?? []).map((fact, index) => ({
@@ -606,7 +628,15 @@ function createFactsDb(opts: {
 		lastAccessedAt: new Date(Date.UTC(2026, 5, 1) - index).toISOString(),
 	}));
 	const topIds = new Set(topFacts.map((fact) => fact.id));
-	fixture.seed(memoryFacts, [
+	await fixture.seed(tedis, [
+		{
+			id: "tedi-other",
+			organizationId: ORG_ID,
+			name: "tedi-other",
+			slug: "tedi-other",
+		},
+	]);
+	await fixture.seed(memoryFacts, [
 		...topFacts,
 		...(opts.factsById ?? [])
 			.filter((fact) => !topIds.has(fact.id))
@@ -628,7 +658,7 @@ it("ranks canonical memory against this turn's message, ahead of the static top 
 	});
 	const context = await assemble(
 		{ operatorMessage: "Where is PO-4471 shipping from?" },
-		createFactsDb({ topFacts: houseRules, factsById: [asked] }),
+		await createFactsDb({ topFacts: houseRules, factsById: [asked] }),
 	);
 	expect(context.facts[0]?.text).toBe(asked.content);
 });
@@ -690,9 +720,13 @@ describe("assembleHomeContext — per-step measured pressure", () => {
 
 	it("keeps all messages verbatim while the transcript fits", async () => {
 		const events = steps(30, 600);
-		const ctx = await assembleHomeContext(createEventsDb(events), ORG_ID, {
-			conversationId: "home:step",
-		});
+		const ctx = await assembleHomeContext(
+			await createEventsDb(events),
+			ORG_ID,
+			{
+				conversationId: "home:step",
+			},
+		);
 
 		expect(ctx.historyCheckpoint).toBeUndefined();
 		expect(ctx.history.map((entry) => entry.content)).toEqual(
@@ -704,7 +738,7 @@ describe("assembleHomeContext — per-step measured pressure", () => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		const context = await assemble(
 			{ ...budget, maxPromptTokens: 100 },
-			createEventsDb(steps(8, 400)),
+			await createEventsDb(steps(8, 400)),
 		);
 		const diagnostic = warn.mock.calls.find(
 			([entry]) => entry?.event === "history_dropped",
@@ -720,12 +754,15 @@ describe("assembleHomeContext — per-step measured pressure", () => {
 			conversationId: "home:step",
 			summarizeHistory: summarize,
 		};
-		const first = await assemble(options, createEventsDb(steps(28, 1800)));
+		const first = await assemble(
+			options,
+			await createEventsDb(steps(28, 1800)),
+		);
 		expect(first.historyCheckpoint?.source).toBe("model");
 		expect(first.history[1]?.role).toBe("user");
 		expect(first.history.at(-1)?.content).toBe(`a27:${"r".repeat(1800)}`);
 
-		const db = createEventsDb(steps(56, 1800));
+		const db = await createEventsDb(steps(56, 1800));
 		const second = await assemble(
 			{ ...options, previousHistoryCheckpoint: first.historyCheckpoint },
 			db,
@@ -745,7 +782,7 @@ describe("assembleHomeContext — per-step measured pressure", () => {
 		// The provider charged 9 900 tokens (39 600 chars) for the last step — far
 		// more than the short rows this pass read suggest. Adding this turn's
 		// 1 300-char operator message projects 40 900 ≥ the 40 800 trigger.
-		const db = createEventsDb(steps(10, 300, { inputTokens: 9_900 }));
+		const db = await createEventsDb(steps(10, 300, { inputTokens: 9_900 }));
 		const summarize = vi.fn(async () => "## Goal\nfold before prompting");
 
 		const ctx = await assemble(
@@ -775,7 +812,7 @@ describe("assembleHomeContext — per-step measured pressure", () => {
 			const ledger = usage === undefined ? undefined : { inputTokens: usage };
 			const ctx = await assemble(
 				{ ...budget, operatorMessage: "o".repeat(1_300) },
-				createEventsDb(steps(10, 300, ledger)),
+				await createEventsDb(steps(10, 300, ledger)),
 			);
 
 			expect(ctx.lastStepPromptTokens).toBeNull();
@@ -788,7 +825,7 @@ describe("assembleHomeContext — per-step measured pressure", () => {
 		// `runKernel` hydrates attachment bodies INTO the replay after assembly
 		// measured it. Declaring them keeps the trigger measuring the whole
 		// request instead of the part assembly happens to own.
-		const db = createEventsDb(steps(10, 300));
+		const db = await createEventsDb(steps(10, 300));
 
 		const withoutHydration = await assemble(budget, db);
 		expect(withoutHydration.historyCheckpoint).toBeUndefined();
@@ -802,7 +839,7 @@ describe("assembleHomeContext — per-step measured pressure", () => {
 	});
 
 	it("forceCompaction folds a prompt the estimator alone would have cleared", async () => {
-		const db = createEventsDb(steps(10, 300));
+		const db = await createEventsDb(steps(10, 300));
 
 		const ctx = await assemble({ ...budget, forceCompaction: true }, db);
 
@@ -813,7 +850,7 @@ describe("assembleHomeContext — per-step measured pressure", () => {
 	});
 
 	it("an explicit measuredPromptTokens override beats the ledger read", async () => {
-		const db = createEventsDb(steps(10, 300, { inputTokens: 100 }));
+		const db = await createEventsDb(steps(10, 300, { inputTokens: 100 }));
 
 		const ctx = await assemble(
 			{
@@ -891,7 +928,7 @@ it("passes a resolvable reference and names an unresolvable one", async () => {
 		);
 	expect(
 		await unresolvedSkillReferences(
-			createEventsDb([]),
+			await createEventsDb([]),
 			ORG_ID,
 			"/skill deploy-runbook\n/skill ghost\n\nship it",
 		),
@@ -949,7 +986,7 @@ describe("optional context judgments", () => {
 				candidateRanker: ranker,
 				rankingBudgetMs: 3_000,
 			},
-			createFactsDb({ topFacts }),
+			await createFactsDb({ topFacts }),
 		);
 		expect(ranker).toHaveBeenCalledOnce();
 		expect(ranker).toHaveBeenCalledWith({
@@ -964,7 +1001,11 @@ describe("optional context judgments", () => {
 		expect(context.rationale[0]?.action).toBe("prior action 9");
 	});
 	it("withholds private and blocked facts before judging and keeps source order on invalid judgment", async () => {
-		const visible = factList(15, "visible fact");
+		// Every fact matches the message equally; recall breaks that tie by id.
+		const visible = factList(15, "visible fact").map((fact, index) => ({
+			...fact,
+			id: `visible-fact-${String(index).padStart(2, "0")}`,
+		}));
 		const privateFact = {
 			...makeFact({ id: "private", content: "private tedi memory" }),
 			visibility: "private" as const,
@@ -986,7 +1027,7 @@ describe("optional context judgments", () => {
 				candidateRanker: ranker,
 				rankingBudgetMs: 3_000,
 			},
-			createFactsDb({ topFacts: [privateFact, blockedFact, ...visible] }),
+			await createFactsDb({ topFacts: [privateFact, blockedFact, ...visible] }),
 		);
 		expect(ranker).toHaveBeenCalledOnce();
 		const sent = ranker.mock.calls[0]![0].candidates;

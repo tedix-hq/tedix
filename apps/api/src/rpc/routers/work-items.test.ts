@@ -1,18 +1,11 @@
-import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { lifecycleEventInsert } from "@tedix/db/queries/work-items/work-item-lifecycle-statements";
 import { listWorkItemVersionChanges } from "@tedix/db/queries/work-items/events";
-import {
-	gitCommitAliases,
-	workEvents,
-	workItems,
-} from "@tedix/db/schema-pg/core";
-import { pgTableDdl } from "@tedix/db/test/pg-schema-ddl";
-import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
-import type { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
-import { createDbClient } from "@tedix/db/client";
+import {
+	migratedCoreFixture,
+	seedUnchecked,
+} from "../../../test/core-postgres";
 import { WorkItemListRowSchema } from "@tedix/api-contract/schemas/work-item-list-result";
 import { WORK_ITEM_COMMENT_PAGE_SIZE } from "@tedix/api-contract/schemas/work-item-comments";
 import { WorkItemRelationEdgeSchema } from "@tedix/api-contract/schemas/work-item-graph";
@@ -41,12 +34,14 @@ const ITEM = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const PARENT = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const inDays = (days: number) =>
 	new Date(Date.now() + days * 86_400_000).toISOString();
-let sqlite: DatabaseSync;
-const sql = (query: string) => sqlite.prepare(query);
+let core: Awaited<ReturnType<typeof migratedCoreFixture>>;
+const sql = async (query: string, params: unknown[] = []) =>
+	(await core.engine.query(query, params)).rows;
+const exec = (query: string) => core.engine.exec(query);
 function context(kind: "api" | "owner" | "tedi" = "api"): BaseContext {
 	const base = {
-		db: createDbClient(createD1Facade(sqlite)),
-		env: { DB: createD1Facade(sqlite) } as CloudflareEnv,
+		db: core.db,
+		env: {} as CloudflareEnv,
 		organizationId: ORG_ID,
 		headers: new Headers(),
 		url: new URL("https://api.test/rpc"),
@@ -77,7 +72,7 @@ const clientFor = (ctx: BaseContext) =>
 	createRouterClient(workItemsContractRouter, { context: ctx });
 const client = (kind: "api" | "owner" | "tedi" = "api") =>
 	clientFor(context(kind));
-function seed(row: {
+async function seed(row: {
 	id: string;
 	orgId?: string;
 	title?: string;
@@ -88,37 +83,39 @@ function seed(row: {
 	projectId?: string;
 	createdAt?: string;
 }) {
-	sql(
-		`INSERT INTO work_items (id,org_id,title,disposition,work_kind,risk_level,required_capabilities,required_authorities,priority_level,work_class,objective_id,project_id,provenance,metadata,created_at,version,admission_spec_revision) VALUES (?,?,?,?,?,'medium','[]','[]','normal',?,?,?,'{}','{}',?,1,'test')`,
-	).run(
-		row.id,
-		row.orgId ?? ORG_ID,
-		row.title ?? "Seed",
-		row.disposition ?? "proposed",
-		row.workKind ?? "other",
-		row.workClass ?? null,
-		row.objectiveId ?? null,
-		row.projectId ?? null,
-		row.createdAt ?? AT,
+	await sql(
+		`INSERT INTO work_items (id,org_id,title,disposition,work_kind,risk_level,required_capabilities,required_authorities,priority_level,work_class,objective_id,project_id,provenance,metadata,created_at,version,admission_spec_revision) VALUES ($1,$2,$3,$4,$5,'medium','[]','[]','normal',$6,$7,$8,'{}','{}',$9,1,'test')`,
+		[
+			row.id,
+			row.orgId ?? ORG_ID,
+			row.title ?? "Seed",
+			row.disposition ?? "proposed",
+			row.workKind ?? "other",
+			row.workClass ?? null,
+			row.objectiveId ?? null,
+			row.projectId ?? null,
+			row.createdAt ?? AT,
+		],
 	);
 }
 
-beforeEach(() => {
-	sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite.exec(`INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role,status) VALUES ('m1','${ORG_ID}','owner-1','owner-1','owner@test','owner','active');
+beforeEach(async () => {
+	core = await migratedCoreFixture();
+	await exec(`INSERT INTO organizations(id,name,slug) VALUES ('${ORG_ID}','Example','example'), ('${OTHER_ORG_ID}','Other','other');
+		INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role,status) VALUES ('m1','${ORG_ID}','owner-1','owner-1','owner@test','owner','active');
 		INSERT INTO tedis(id,organization_id,name,slug,status,mcp_capability_profile) VALUES ('tedi-nova','${ORG_ID}','Nova','nova','active','standard');
 		INSERT INTO tedi_objectives(id,org_id,tedi_id,title,created_at,accountable_owner_type,accountable_owner_id) VALUES ('${OBJECTIVE_ID}','${ORG_ID}','tedi-nova','Objective','${AT}','tedi','tedi-nova')`);
 });
 
-const pauseObjective = () =>
-	sqlite.exec("UPDATE tedi_objectives SET status='paused'");
+const pauseObjective = () => exec("UPDATE tedi_objectives SET status='paused'");
 
 /** Lets a case seed Attempts directly instead of replaying each admission. */
-function allowDirectAttemptSeeds() {
-	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
-}
+const allowDirectAttemptSeeds = () =>
+	exec(
+		"ALTER TABLE work_attempts DISABLE TRIGGER work_attempt_admission_insert_guard",
+	);
 
-function seedProject({
+async function seedProject({
 	id = PROJECT_ID,
 	org = ORG_ID,
 	objective = null,
@@ -131,14 +128,15 @@ function seedProject({
 	lead?: string | null;
 	key?: string;
 } = {}) {
-	sql(
-		"INSERT INTO projects(id,org_id,key,name,objective_id,lead_tedi_id,created_at) VALUES (?,?,?,'Project',?,?,?)",
-	).run(id, org, key, objective, lead, AT);
+	await sql(
+		"INSERT INTO projects(id,org_id,key,name,objective_id,lead_tedi_id,created_at) VALUES ($1,$2,$3,'Project',$4,$5,$6)",
+		[id, org, key, objective, lead, AT],
+	);
 }
 
 /** What acceptance needs besides a done-when: a project and a named owner. */
-function fileable() {
-	seedProject({ objective: OBJECTIVE_ID });
+async function fileable() {
+	await seedProject({ objective: OBJECTIVE_ID });
 	return {
 		projectId: PROJECT_ID,
 		accountableOwnerType: "user" as const,
@@ -186,9 +184,10 @@ describe("Work Item router canonical specification reads and writes", () => {
 	);
 
 	it("refuses to re-enable a disabled resource pool through put", async () => {
-		sql(
-			"INSERT INTO work_resource_pools (id,org_id,resource_key,allocation_mode,capacity,enabled,created_at) VALUES (?,?,'disabled','exclusive',1,0,?)",
-		).run(ITEM, ORG_ID, AT);
+		await sql(
+			"INSERT INTO work_resource_pools (id,org_id,resource_key,allocation_mode,capacity,enabled,created_at) VALUES ($1,$2,'disabled','exclusive',1,false,$3)",
+			[ITEM, ORG_ID, AT],
+		);
 		await expect(
 			client("owner").putResourcePool({
 				resourceKey: "disabled",
@@ -197,14 +196,16 @@ describe("Work Item router canonical specification reads and writes", () => {
 			}),
 		).rejects.toMatchObject({ code: "CONFLICT" });
 		expect(
-			sql(
-				"SELECT enabled FROM work_resource_pools WHERE resource_key='disabled'",
-			).get(),
-		).toMatchObject({ enabled: 0 });
+			(
+				await sql(
+					"SELECT enabled FROM work_resource_pools WHERE resource_key='disabled'",
+				)
+			)[0],
+		).toMatchObject({ enabled: false });
 	});
 
 	it("requires bounded purpose and rejects an inactive objective", async () => {
-		seedProject({ objective: OBJECTIVE_ID });
+		await seedProject({ objective: OBJECTIVE_ID });
 		const c = client();
 		await expect(c.create({ title: "Unlinked work" })).rejects.toThrow(
 			/PURPOSE_REQUIRED/,
@@ -216,7 +217,7 @@ describe("Work Item router canonical specification reads and writes", () => {
 			objectiveId: OBJECTIVE_ID,
 			workClass: "objective",
 		});
-		pauseObjective();
+		await pauseObjective();
 		await expect(
 			c.create({ ...PURPOSE, title: "Objective work" }),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
@@ -227,7 +228,7 @@ describe("Work Item router canonical specification reads and writes", () => {
 		const projectInput = { title: "Project work", projectId: PROJECT_ID };
 		const projectError = { code: "NOT_FOUND", message: "Project not found" };
 		await expect(c.create(projectInput)).rejects.toMatchObject(projectError);
-		seedProject({ org: OTHER_ORG_ID });
+		await seedProject({ org: OTHER_ORG_ID });
 		await expect(c.create(projectInput)).rejects.toMatchObject(projectError);
 
 		const objectiveInput = { title: "Objective work", objectiveId: ITEM };
@@ -238,21 +239,21 @@ describe("Work Item router canonical specification reads and writes", () => {
 		await expect(c.create(objectiveInput)).rejects.toMatchObject(
 			objectiveError,
 		);
-		sql("UPDATE tedi_objectives SET id=?, org_id=? WHERE id=?").run(
+		await sql("UPDATE tedi_objectives SET id=$1, org_id=$2 WHERE id=$3", [
 			ITEM,
 			OTHER_ORG_ID,
 			OBJECTIVE_ID,
-		);
+		]);
 		await expect(c.create(objectiveInput)).rejects.toMatchObject(
 			objectiveError,
 		);
 	});
 
 	it("maps a refused child delegation on create to a client error, not a 500", async () => {
-		seed({ id: ITEM, disposition: "accepted" });
+		await seed({ id: ITEM, disposition: "accepted" });
 		// The running Attempt lacks an admission.
-		allowDirectAttemptSeeds();
-		sqlite.exec(`UPDATE work_items SET accountable_owner_type='user', accountable_owner_id='owner-1',
+		await allowDirectAttemptSeeds();
+		await exec(`UPDATE work_items SET accountable_owner_type='user', accountable_owner_id='owner-1',
 			acceptance_contract='${JSON.stringify(ACCEPTANCE)}', accepted_at='${AT}' WHERE id='${ITEM}';
 			INSERT INTO work_attempts (id,work_item_id,org_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at,expires_at,metadata)
 			VALUES ('attempt-1','${ITEM}','${ORG_ID}','tedi','tedi-nova','running',1,'${AT}','${AT}','2099-01-01T00:00:00.000Z','{}')`);
@@ -265,7 +266,9 @@ describe("Work Item router canonical specification reads and writes", () => {
 	it.each(["external_agent", "browser_agent"])(
 		"does not treat a %s seat as a human Work owner",
 		async (kind) => {
-			sql("UPDATE organization_members SET kind=? WHERE id='m1'").run(kind);
+			await sql("UPDATE organization_members SET kind=$1 WHERE id='m1'", [
+				kind,
+			]);
 			await expect(
 				verifiedActiveWorkActor(context("owner"), ORG_ID),
 			).rejects.toMatchObject({ code: "FORBIDDEN" });
@@ -312,8 +315,8 @@ describe("Work Item router canonical specification reads and writes", () => {
 	it("resolves Work prefixes within the caller organization and returns ambiguity candidates", async () => {
 		const first = "abcdef01-0000-4000-8000-000000000001";
 		const second = "abcdef01-0000-4000-8000-000000000002";
-		seed({ id: first, orgId: ORG_ID });
-		seed({ id: second, orgId: OTHER_ORG_ID });
+		await seed({ id: first, orgId: ORG_ID });
+		await seed({ id: second, orgId: OTHER_ORG_ID });
 		const c = client();
 		await expect(c.getById({ id: second })).rejects.toMatchObject({
 			code: "NOT_FOUND",
@@ -322,7 +325,10 @@ describe("Work Item router canonical specification reads and writes", () => {
 		await expect(c.getById({ id: "ffffffff" })).rejects.toMatchObject({
 			code: "NOT_FOUND",
 		});
-		sql("UPDATE work_items SET org_id = ? WHERE id = ?").run(ORG_ID, second);
+		await sql("UPDATE work_items SET org_id = $1 WHERE id = $2", [
+			ORG_ID,
+			second,
+		]);
 		for (const procedure of [
 			"getById",
 			"listAttempts",
@@ -339,14 +345,16 @@ describe("Work Item router canonical specification reads and writes", () => {
 		const ownAttempt = "a1000000-0000-4000-8000-000000000001";
 		const foreignAttempt = "a1000000-0000-4000-8000-000000000002";
 		const unknown = "a1000000-0000-4000-8000-000000000003";
-		seed({ id: ITEM });
-		seed({ id: PARENT, orgId: OTHER_ORG_ID });
-		allowDirectAttemptSeeds();
-		const insertAttempt = sql(
-			"INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,attempt_number,started_at,heartbeat_at) VALUES (?,?,?,'tedi','tedi-nova',1,?,?)",
-		);
-		insertAttempt.run(ownAttempt, ITEM, ORG_ID, AT, AT);
-		insertAttempt.run(foreignAttempt, PARENT, OTHER_ORG_ID, AT, AT);
+		await seed({ id: ITEM });
+		await seed({ id: PARENT, orgId: OTHER_ORG_ID });
+		await allowDirectAttemptSeeds();
+		const insertAttempt = (id: string, workItemId: string, orgId: string) =>
+			sql(
+				"INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,attempt_number,started_at,heartbeat_at) VALUES ($1,$2,$3,'tedi','tedi-nova',1,$4,$5)",
+				[id, workItemId, orgId, AT, AT],
+			);
+		await insertAttempt(ownAttempt, ITEM, ORG_ID);
+		await insertAttempt(foreignAttempt, PARENT, OTHER_ORG_ID);
 
 		const handler = new RPCHandler(workItemsContractRouter);
 		const ctx = context();
@@ -376,9 +384,10 @@ describe("Work Item router canonical specification reads and writes", () => {
 	});
 
 	it("files unassigned proposals in the same organization Inbox on acceptance", async () => {
-		sql(
-			"INSERT INTO projects(id,org_id,key,name,created_at) VALUES (?,?,'INBOX','Inbox',?)",
-		).run(PROJECT_ID, OTHER_ORG_ID, "2026-08-20T00:00:00.000Z");
+		await sql(
+			"INSERT INTO projects(id,org_id,key,name,created_at) VALUES ($1,$2,'INBOX','Inbox',$3)",
+			[PROJECT_ID, OTHER_ORG_ID, "2026-08-20T00:00:00.000Z"],
+		);
 		const unassigned = await client().create({ ...PURPOSE, title: "Unfiled" });
 		const assigned = await client().create({
 			...PURPOSE,
@@ -405,15 +414,19 @@ describe("Work Item router canonical specification reads and writes", () => {
 			accountableOwnerId: "tedi-nova",
 		});
 		expect(
-			sql("SELECT id, name FROM projects WHERE org_id=?").all(ORG_ID),
+			await sql("SELECT id, name FROM projects WHERE org_id=$1", [ORG_ID]),
 		).toEqual([{ id: accepted.projectId, name: "Inbox" }]);
 	});
 	// Org keys are not accountable principals. Scoped tedi and external-agent
 	// acceptance is covered separately by work-acceptance-scope.test.ts.
 	it("lets an owner decline a proposal but not an organization key accept or decline it", async () => {
 		const waiting = "00000000-0000-4000-8000-000000000004";
-		seed({ id: ITEM });
-		seed({ id: waiting, objectiveId: OBJECTIVE_ID, workClass: "objective" });
+		await seed({ id: ITEM });
+		await seed({
+			id: waiting,
+			objectiveId: OBJECTIVE_ID,
+			workClass: "objective",
+		});
 		const c = client();
 		await expect(
 			c.accept({ id: waiting, acceptanceContract: ACCEPTANCE }),
@@ -430,16 +443,16 @@ describe("Work Item router canonical specification reads and writes", () => {
 		const reviewProjectId = "55555555-5555-4555-8555-555555555555";
 		const privateProposal = "00000000-0000-4000-8000-000000000004";
 		const privateSnoozed = "00000000-0000-4000-8000-000000000005";
-		seedProject();
-		seedProject({ id: reviewProjectId, key: "REVIEW" });
-		seed({ id: ITEM });
-		seed({ id: PARENT, projectId: PROJECT_ID });
-		seed({ id: privateProposal, projectId: reviewProjectId });
-		seed({ id: privateSnoozed, projectId: reviewProjectId });
-		sql("UPDATE work_items SET metadata=? WHERE id=?").run(
+		await seedProject();
+		await seedProject({ id: reviewProjectId, key: "REVIEW" });
+		await seed({ id: ITEM });
+		await seed({ id: PARENT, projectId: PROJECT_ID });
+		await seed({ id: privateProposal, projectId: reviewProjectId });
+		await seed({ id: privateSnoozed, projectId: reviewProjectId });
+		await sql("UPDATE work_items SET metadata=$1 WHERE id=$2", [
 			JSON.stringify({ triageSnoozedUntil: inDays(1) }),
 			privateSnoozed,
-		);
+		]);
 
 		const member = context("owner");
 		member.user = { sub: "member-1" };
@@ -482,34 +495,37 @@ describe("Work Item router canonical specification reads and writes", () => {
 });
 
 describe("tedi Work stewardship", () => {
-	function ownedItem(
+	async function ownedItem(
 		role: "accountableOwner" | "steward" = "accountableOwner",
-		file = fileable(),
+		file?: Awaited<ReturnType<typeof fileable>>,
 		workKind?: "stewardship",
 	) {
 		return client("owner").create({
-			...file,
+			...(file ?? (await fileable())),
 			title: "Nova",
 			workKind,
 			[`${role}Type`]: "tedi",
 			[`${role}Id`]: "tedi-nova",
 		});
 	}
-	const actorOf = (id: string, eventType: string) =>
-		sql(
-			"SELECT actor_type, actor_id FROM work_events WHERE work_item_id=? AND event_type=?",
-		).get(id, eventType);
+	const actorOf = async (id: string, eventType: string) =>
+		(
+			await sql(
+				"SELECT actor_type, actor_id FROM work_events WHERE work_item_id=$1 AND event_type=$2",
+				[id, eventType],
+			)
+		)[0];
 	const NOVA = { actor_type: "tedi", actor_id: "tedi-nova" };
 	it.each(["accountableOwner", "steward"] as const)(
 		"lets the tedi %s cancel its proposal, and edit and complete accepted Work, under its own identity",
 		async (role) => {
-			const file = fileable();
+			const file = await fileable();
 			const tedi = client("tedi");
 			const proposal = await ownedItem(role, file);
 			await expect(tedi.cancel({ id: proposal.id })).resolves.toMatchObject({
 				disposition: "cancelled",
 			});
-			expect(actorOf(proposal.id, "work.cancelled")).toEqual(NOVA);
+			expect(await actorOf(proposal.id, "work.cancelled")).toEqual(NOVA);
 
 			const item = await ownedItem(role, file);
 			await client("owner").accept({
@@ -526,11 +542,11 @@ describe("tedi Work stewardship", () => {
 			await expect(tedi.complete({ id: item.id })).resolves.toMatchObject({
 				disposition: "completed",
 			});
-			expect(actorOf(item.id, "work.completed")).toEqual(NOVA);
+			expect(await actorOf(item.id, "work.completed")).toEqual(NOVA);
 		},
 	);
 	it("lets a verified steward accept routine stewardship Work without a separate acceptance scope", async () => {
-		const item = await ownedItem("steward", fileable(), "stewardship");
+		const item = await ownedItem("steward", await fileable(), "stewardship");
 		await expect(
 			client("tedi").accept({ id: item.id, acceptanceContract: ACCEPTANCE }),
 		).resolves.toMatchObject({
@@ -558,21 +574,28 @@ describe("tedi Work stewardship", () => {
 			).rejects.toMatchObject({ code: "FORBIDDEN" });
 		}
 	});
-	function staleItem(org = ORG_ID, lead = "tedi-nova") {
-		seedProject({ org, lead });
-		seed({ id: ITEM, projectId: PROJECT_ID, disposition: "accepted" });
+	async function staleItem(org = ORG_ID, lead = "tedi-nova") {
+		if (lead !== "tedi-nova")
+			await exec(
+				`INSERT INTO tedis(id,organization_id,name,slug,status) VALUES ('${lead}','${ORG_ID}','${lead}','${lead}','active')`,
+			);
+		await seedProject({ org, lead });
+		await seed({ id: ITEM, projectId: PROJECT_ID, disposition: "accepted" });
 		return ITEM;
 	}
 	it("lets a project lead cancel stale work with an attributed reason", async () => {
-		const id = staleItem();
+		const id = await staleItem();
 		await expect(
 			client("tedi").cancel({ id, reason: "Superseded by the Nova report" }),
 		).resolves.toMatchObject({ disposition: "cancelled" });
-		const event = sql(
-			"SELECT actor_type,actor_id,payload FROM work_events WHERE work_item_id=?",
-		).get(id);
+		const [event] = await sql(
+			"SELECT actor_type,actor_id,payload FROM work_events WHERE work_item_id=$1",
+			[id],
+		);
 		expect(event).toMatchObject({ actor_type: "tedi", actor_id: "tedi-nova" });
-		expect(String(event?.payload)).toContain("Superseded by the Nova report");
+		expect(JSON.stringify(event?.payload)).toContain(
+			"Superseded by the Nova report",
+		);
 	});
 	it.each([
 		"reason",
@@ -582,20 +605,23 @@ describe("tedi Work stewardship", () => {
 		"no project",
 		"live attempt",
 	])("rejects cancellation with %s boundary", async (boundary) => {
-		const id = staleItem(
+		const id = await staleItem(
 			boundary === "other organization" ? OTHER_ORG_ID : ORG_ID,
 			boundary === "other lead" ? "tedi-orbit" : "tedi-nova",
 		);
-		if (boundary === "fresh") setItem("updated_at", new Date().toISOString());
+		if (boundary === "fresh")
+			await setItem("updated_at", new Date().toISOString());
 		if (boundary === "no project")
-			sql(
-				"UPDATE work_items SET project_id=NULL,version=version+1,admission_spec_revision='unscoped' WHERE id=?",
-			).run(id);
+			await sql(
+				"UPDATE work_items SET project_id=NULL,version=version+1,admission_spec_revision='unscoped' WHERE id=$1",
+				[id],
+			);
 		if (boundary === "live attempt") {
-			allowDirectAttemptSeeds();
-			sql(
-				"INSERT INTO work_attempts(id,org_id,work_item_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at) VALUES ('busy',?,?,'tedi','tedi-orbit','running',1,?,?)",
-			).run(ORG_ID, id, new Date().toISOString(), new Date().toISOString());
+			await allowDirectAttemptSeeds();
+			await sql(
+				"INSERT INTO work_attempts(id,org_id,work_item_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at) VALUES ('busy',$1,$2,'tedi','tedi-orbit','running',1,$3,$4)",
+				[ORG_ID, id, new Date().toISOString(), new Date().toISOString()],
+			);
 		}
 		await expect(
 			client("tedi").cancel({
@@ -608,14 +634,14 @@ describe("tedi Work stewardship", () => {
 		);
 	});
 	it("links operational Work to its project objective once and clears expiry", async () => {
-		seedProject({ objective: OBJECTIVE_ID });
-		seed({
+		await seedProject({ objective: OBJECTIVE_ID });
+		await seed({
 			id: ITEM,
 			disposition: "accepted",
 			workClass: "maintenance",
 			projectId: PROJECT_ID,
 		});
-		setItem("purpose_exception_expires_at", AT);
+		await setItem("purpose_exception_expires_at", AT);
 		const owner = client("owner");
 		const repair = {
 			id: ITEM,
@@ -634,20 +660,23 @@ describe("tedi Work stewardship", () => {
 			code: "CONFLICT",
 		});
 		expect(
-			sql(
-				"SELECT count(*) AS n FROM work_events WHERE work_item_id=? AND event_type='work.specification_updated'",
-			).get(ITEM)?.n,
+			(
+				await sql(
+					"SELECT count(*)::int AS n FROM work_events WHERE work_item_id=$1 AND event_type='work.specification_updated'",
+					[ITEM],
+				)
+			)[0]?.n,
 		).toBe(1);
 	});
 
 	const setItem = (column: string, value: string) =>
-		sql(`UPDATE work_items SET ${column}=? WHERE id=?`).run(value, ITEM);
+		sql(`UPDATE work_items SET ${column}=$1 WHERE id=$2`, [value, ITEM]);
 	const expiresInAWeek = () =>
 		setItem("purpose_exception_expires_at", inDays(7));
 	it.each<{
 		label: string;
 		project?: "objective" | "bare";
-		arrange?: () => void;
+		arrange?: () => Promise<unknown>;
 		change: {
 			workClass?: "objective" | "incident";
 			purposeExceptionExpiresAt?: string;
@@ -657,7 +686,11 @@ describe("tedi Work stewardship", () => {
 		{
 			label: "an objective it already serves",
 			project: "objective",
-			arrange: () => setItem("objective_id", "other-objective"),
+			arrange: () =>
+				seedUnchecked(
+					core.engine,
+					`UPDATE work_items SET objective_id='other-objective' WHERE id='${ITEM}'`,
+				),
 			change: { workClass: "objective" },
 			message: "cannot replace an objective",
 		},
@@ -676,9 +709,9 @@ describe("tedi Work stewardship", () => {
 		{
 			label: "a parent of another purpose",
 			project: "objective",
-			arrange: () => {
-				seed({ id: PARENT, workClass: "maintenance" });
-				setItem("parent_work_item_id", PARENT);
+			arrange: async () => {
+				await seed({ id: PARENT, workClass: "maintenance" });
+				await setItem("parent_work_item_id", PARENT);
 			},
 			change: { workClass: "objective" },
 			message: "PURPOSE_CONFLICT",
@@ -708,13 +741,15 @@ describe("tedi Work stewardship", () => {
 		"rejects purpose repair with $label and leaves the item unchanged",
 		async ({ project, arrange, change, message }) => {
 			if (project)
-				seedProject({ objective: project === "bare" ? null : OBJECTIVE_ID });
-			seed({
+				await seedProject({
+					objective: project === "bare" ? null : OBJECTIVE_ID,
+				});
+			await seed({
 				id: ITEM,
 				workClass: "maintenance",
 				projectId: project && PROJECT_ID,
 			});
-			arrange?.();
+			await arrange?.();
 			await expect(
 				client("owner").updateSpecification({ id: ITEM, ...change }),
 			).rejects.toMatchObject({
@@ -729,7 +764,7 @@ describe("tedi Work stewardship", () => {
 	);
 
 	it("repairs an undeclared purpose without changing acceptance", async () => {
-		seed({ id: ITEM, disposition: "accepted" });
+		await seed({ id: ITEM, disposition: "accepted" });
 		const expiry = inDays(7);
 		const result = await client("owner").updateSpecification({
 			id: ITEM,
@@ -746,12 +781,15 @@ describe("tedi Work stewardship", () => {
 });
 
 describe("Work Item router collaboration ledgers", () => {
-	function confirmations(id: string): { id: string; [key: string]: unknown }[] {
-		return sql(
-			"SELECT payload FROM work_events WHERE org_id=? AND work_item_id=? AND event_type='work.observation_recorded' ORDER BY sequence",
-		)
-			.all(ORG_ID, id)
-			.map((row) => JSON.parse(row.payload as string).record);
+	async function confirmations(
+		id: string,
+	): Promise<{ id: string; [key: string]: unknown }[]> {
+		return (
+			await sql(
+				"SELECT payload FROM work_events WHERE org_id=$1 AND work_item_id=$2 AND event_type='work.observation_recorded' ORDER BY sequence",
+				[ORG_ID, id],
+			)
+		).map((row) => (row.payload as { record: { id: string } }).record);
 	}
 	async function observe(
 		c: ReturnType<typeof client>,
@@ -770,15 +808,15 @@ describe("Work Item router collaboration ledgers", () => {
 				stance: input.stance ?? "corroborates",
 			},
 		});
-		return confirmations(input.id).findLast(
+		return (await confirmations(input.id)).findLast(
 			(row) => row.id === comment.metadata?.observationId,
 		)!;
 	}
 
 	it("wakes picked and typed tedis without matching picked text by name", async () => {
 		const id = "5e313537-f308-4839-8699-6cf78d255619";
-		seed({ id });
-		sqlite.exec(`UPDATE tedis SET name='Harbor Ops', scope='organization' WHERE id='tedi-nova';
+		await seed({ id });
+		await exec(`UPDATE tedis SET name='Harbor Ops', scope='organization' WHERE id='tedi-nova';
 			INSERT INTO tedis(id,organization_id,name,slug,status,scope,owner_user_id,retired_at) VALUES
 			('scout','${ORG_ID}','Scout','scout','active','organization',NULL,NULL),
 			('quinn','${ORG_ID}','Quinn','quinn','active','organization',NULL,NULL),
@@ -839,20 +877,22 @@ describe("Work Item router collaboration ledgers", () => {
 	});
 
 	it("saves progress and ordinary owner tool comments without steering the active Attempt", async () => {
-		seed({ id: ITEM, disposition: "accepted" });
-		allowDirectAttemptSeeds();
-		sql(
-			"UPDATE work_items SET accountable_owner_type='user', accountable_owner_id='owner-1' WHERE id=?",
-		).run(ITEM);
-		sqlite.exec(`
+		await seed({ id: ITEM, disposition: "accepted" });
+		await allowDirectAttemptSeeds();
+		await sql(
+			"UPDATE work_items SET accountable_owner_type='user', accountable_owner_id='owner-1' WHERE id=$1",
+			[ITEM],
+		);
+		await exec(`
 			INSERT INTO external_agent_principals(id,organization_id,key,display_name,status,credential_binding_type,credential_binding_id,created_by_type,created_by_id,metadata,created_at,updated_at)
 			VALUES ('agent','${ORG_ID}','fixture','Fixture','active','api_key','fixture-key','user','owner-1','{}','${AT}','${AT}');
 			INSERT INTO external_agent_sessions(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,started_at,last_seen_at)
 			VALUES ('session','${ORG_ID}','agent','codex:fixture','codex','fixture','fixture','fixture','fixture','explicit','${AT}','${AT}');
 		`);
-		sql(
-			"INSERT INTO work_attempts (id, work_item_id, org_id, executor_type, executor_id, executor_session_id, external_session_key, runtime_state, attempt_number, started_at, heartbeat_at, expires_at) VALUES ('attempt', ?, ?, 'external_agent', 'agent', 'session', 'codex:fixture', 'running', 1, ?, ?, ?)",
-		).run(ITEM, ORG_ID, AT, AT, inDays(1));
+		await sql(
+			"INSERT INTO work_attempts (id, work_item_id, org_id, executor_type, executor_id, executor_session_id, external_session_key, runtime_state, attempt_number, started_at, heartbeat_at, expires_at) VALUES ('attempt', $1, $2, 'external_agent', 'agent', 'session', 'codex:fixture', 'running', 1, $3, $4, $5)",
+			[ITEM, ORG_ID, AT, AT, inDays(1)],
+		);
 		const owner = context("owner");
 		owner.headers.set("X-Tedix-Mcp-Tool-Id", "add_work_item_comment");
 		const ownerTool = clientFor(owner);
@@ -885,32 +925,35 @@ describe("Work Item router collaboration ledgers", () => {
 			[note.id, progress.id, agent.id, update.id].sort(),
 		);
 		expect(
-			sql("SELECT id FROM work_interactions WHERE work_item_id=?").all(ITEM),
+			await sql("SELECT id FROM work_interactions WHERE work_item_id=$1", [
+				ITEM,
+			]),
 		).toEqual([{ id: update.id }]);
 		expect(
-			sql(
+			await sql(
 				"SELECT id, kind FROM work_attempt_messages WHERE attempt_id='attempt'",
-			).all(),
+			),
 		).toEqual([{ id: update.id, kind: "follow_up" }]);
 	});
 
 	it("keeps lifecycle events server-authored and comment identity credential-derived", async () => {
-		seed({ id: ITEM });
+		await seed({ id: ITEM });
 		await client().addComment({
 			id: ITEM,
 			body: "Caller cannot forge a lifecycle event",
 			metadata: { eventType: "work.completed", actorId: "owner-1" },
 		});
-		const rows = sql(
-			"SELECT event_type, actor_type, actor_id FROM work_events WHERE work_item_id=?",
-		).all(ITEM);
+		const rows = await sql(
+			"SELECT event_type, actor_type, actor_id FROM work_events WHERE work_item_id=$1",
+			[ITEM],
+		);
 		expect(rows).toEqual([
 			{ event_type: "comment", actor_type: "system", actor_id: "apikey:key-1" },
 		]);
 	});
 	it("rejects a bound external-agent API key without immutable gateway session identity", async () => {
-		seed({ id: ITEM });
-		sqlite.exec(`INSERT INTO external_agent_principals(id,organization_id,key,display_name,status,credential_binding_type,credential_binding_id,created_by_type,created_by_id,metadata,created_at,updated_at)
+		await seed({ id: ITEM });
+		await exec(`INSERT INTO external_agent_principals(id,organization_id,key,display_name,status,credential_binding_type,credential_binding_id,created_by_type,created_by_id,metadata,created_at,updated_at)
 			VALUES ('66666666-6666-4666-8666-666666666666','${ORG_ID}','codex','Codex','active','api_key','key-1','user','owner-1','{}','${AT}','${AT}')`);
 		await expect(
 			observe(client(), {
@@ -919,25 +962,31 @@ describe("Work Item router collaboration ledgers", () => {
 				body: "Attempted direct corroboration",
 			}),
 		).rejects.toThrow(/active immutable MCP session/);
-		expect(confirmations(ITEM)).toEqual([]);
+		expect(await confirmations(ITEM)).toEqual([]);
 	});
 	it("treats an owner and their owner-host agent as one party for corroboration", async () => {
 		const ownerHost = "77777777-7777-4777-8777-777777777777";
 		const codex = "88888888-8888-4888-8888-888888888888";
-		sqlite.exec(`INSERT INTO external_agent_principals(id,organization_id,key,display_name,status,credential_binding_type,credential_binding_id,created_by_type,created_by_id,metadata,created_at,updated_at) VALUES
+		await exec(`INSERT INTO external_agent_principals(id,organization_id,key,display_name,status,credential_binding_type,credential_binding_id,created_by_type,created_by_id,metadata,created_at,updated_at) VALUES
 			('${ownerHost}','${ORG_ID}','owner-host-0123456789ab','Plugin hosts of owner','active','owner_user','owner-1','user','owner-1','{}','${AT}','${AT}'),
 			('${codex}','${ORG_ID}','codex','Codex','active','api_key','key-other','user','owner-1','{}','${AT}','${AT}')`);
-		allowDirectAttemptSeeds();
+		await allowDirectAttemptSeeds();
 		// A finished Attempt records its outcome and finish time.
-		const attempt = sql(
-			`INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,executor_session_id,runtime_state,outcome,finished_at,attempt_number,started_at,heartbeat_at) VALUES (lower(hex(randomblob(16))),?1,'${ORG_ID}','external_agent',?2,'99999999-9999-4999-8999-999999999999',?3,CASE ?3 WHEN 'finished' THEN 'succeeded' END,CASE ?3 WHEN 'finished' THEN '2026-08-20T00:30:00.000Z' END,1,'${AT}','${AT}')`,
-		);
+		const attempt = (
+			workItemId: string,
+			executorId: string,
+			runtimeState: string,
+		) =>
+			sql(
+				`INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,executor_session_id,external_session_key,runtime_state,outcome,finished_at,attempt_number,started_at,heartbeat_at) VALUES (gen_random_uuid()::text,$1,'${ORG_ID}','external_agent',$2,'99999999-9999-4999-8999-999999999999','codex:fixture',$3::text,CASE $3::text WHEN 'finished' THEN 'succeeded' END,CASE $3::text WHEN 'finished' THEN '2026-08-20T00:30:00.000Z'::timestamptz END,1,'${AT}','${AT}')`,
+				[workItemId, executorId, runtimeState],
+			);
 		for (const runtimeState of ["running", "finished"]) {
 			const created = await client().create({
 				...PURPOSE,
 				title: `Owner-host ${runtimeState}`,
 			});
-			attempt.run(created.id, ownerHost, runtimeState);
+			await attempt(created.id, ownerHost, runtimeState);
 			const own = (stance: "corroborates" | "contradicts") =>
 				observe(client("owner"), {
 					id: created.id,
@@ -953,7 +1002,7 @@ describe("Work Item router collaboration ledgers", () => {
 			});
 		}
 		const independent = await client().create({ ...PURPOSE, title: "Other" });
-		attempt.run(independent.id, codex, "running");
+		await attempt(independent.id, codex, "running");
 		await expect(
 			observe(client("owner"), {
 				id: independent.id,
@@ -972,15 +1021,16 @@ describe("Work Item router collaboration ledgers", () => {
 		});
 		const insert = (commentId: string, metadata = {}, at = AT) =>
 			sql(
-				`INSERT INTO work_item_comments (id, work_item_id, org_id, author_type, author_id, body, metadata, created_at) VALUES (?, '${id}', '${ORG_ID}', 'user', 'owner-1', 'Note', ?, ?)`,
-			).run(commentId, JSON.stringify(metadata), at);
+				`INSERT INTO work_item_comments (id, work_item_id, org_id, author_type, author_id, body, metadata, created_at) VALUES ($1, '${id}', '${ORG_ID}', 'user', 'owner-1', 'Note', $2, $3)`,
+				[commentId, JSON.stringify(metadata), at],
+			);
 		const ids = Array.from(
 			{ length: WORK_ITEM_COMMENT_PAGE_SIZE + 2 },
 			(_, index) => `comment-${String(index).padStart(3, "0")}`,
 		);
 		const key = `0:${description}`;
 		for (const [index, commentId] of ids.entries())
-			insert(
+			await insert(
 				commentId,
 				index < 2 ? { workChecklist: { key, checked: index === 1 } } : {},
 			);
@@ -1005,7 +1055,7 @@ describe("Work Item router collaboration ledgers", () => {
 			commentsNextCursor: null,
 		});
 
-		insert("later-comment", {}, inDays(1));
+		await insert("later-comment", {}, inDays(1));
 		const older = await c.listComments({
 			id,
 			cursor: detail.commentsNextCursor!,
@@ -1033,14 +1083,14 @@ describe("Work Item router collaboration ledgers", () => {
 		]);
 		expect(next.commentsNextCursor).toBeNull();
 
-		seed({ id: ITEM, orgId: OTHER_ORG_ID });
+		await seed({ id: ITEM, orgId: OTHER_ORG_ID });
 		await expect(c.listComments({ id: ITEM })).rejects.toMatchObject({
 			code: "NOT_FOUND",
 		});
 	});
 
 	it("keeps one comment per idempotency key when writers race", async () => {
-		seed({ id: ITEM });
+		await seed({ id: ITEM });
 		const note = {
 			id: ITEM,
 			body: "Routing hold",
@@ -1064,14 +1114,15 @@ describe("Work Item router collaboration ledgers", () => {
 			}),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 		expect(
-			sql("SELECT count(*) AS n FROM work_events WHERE work_item_id = ?").get(
-				ITEM,
+			await sql(
+				"SELECT count(*)::int AS n FROM work_events WHERE work_item_id = $1",
+				[ITEM],
 			),
-		).toEqual({ n: 1 });
+		).toEqual([{ n: 1 }]);
 	});
 	it("uses the canonical user identity to filter personal activity", async () => {
-		seed({ id: "personal-work", title: "Personal finding" });
-		sqlite.exec(`UPDATE work_items SET accountable_owner_type='user', accountable_owner_id='owner-1' WHERE id='personal-work';
+		await seed({ id: "personal-work", title: "Personal finding" });
+		await exec(`UPDATE work_items SET accountable_owner_type='user', accountable_owner_id='owner-1' WHERE id='personal-work';
 			INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,payload,occurred_at)
 			VALUES ('personal-event','${ORG_ID}','personal-work','personal_agent.finding_received','system','personal-agent:test','{}','2026-08-20T00:01:00.000Z')`);
 		const ownerContext = context("owner");
@@ -1085,10 +1136,11 @@ describe("Work Item router collaboration ledgers", () => {
 	it("polls activity forward only within the requested project and organization", async () => {
 		const foreign = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 		const otherProject = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
-		seed({ id: ITEM, projectId: PROJECT_ID, disposition: "accepted" });
-		seed({ id: foreign, orgId: OTHER_ORG_ID, projectId: PROJECT_ID });
-		seed({ id: otherProject });
-		sqlite.exec(`INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,payload,occurred_at,project_id) VALUES
+		await seedProject();
+		await seed({ id: ITEM, projectId: PROJECT_ID, disposition: "accepted" });
+		await seed({ id: foreign, orgId: OTHER_ORG_ID, projectId: PROJECT_ID });
+		await seed({ id: otherProject });
+		await exec(`INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,payload,occurred_at,project_id) VALUES
 			('checkpoint','${ORG_ID}','${ITEM}','comment','external_agent','agent','{}','${AT}','${PROJECT_ID}'),
 			('foreign','${OTHER_ORG_ID}','${foreign}','comment','external_agent','agent','{}','${AT}','${PROJECT_ID}'),
 			('other-project','${ORG_ID}','${otherProject}','comment','external_agent','agent','{}','${AT}',NULL),
@@ -1106,12 +1158,13 @@ describe("Work Item router collaboration ledgers", () => {
 	it("leaves the private review project out of a non-admin tedi's activity feed", async () => {
 		const REVIEW = "55555555-5555-4555-8555-555555555555";
 		const reviewItem = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
-		sqlite.exec(
+		await exec(
 			`INSERT INTO projects (id,org_id,key,name,created_at) VALUES ('${REVIEW}','${ORG_ID}','REVIEWS','Private reviews','${AT}')`,
 		);
-		seed({ id: ITEM, projectId: PROJECT_ID });
-		seed({ id: reviewItem, projectId: REVIEW });
-		sqlite.exec(`INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,payload,occurred_at,project_id) VALUES
+		await seedProject();
+		await seed({ id: ITEM, projectId: PROJECT_ID });
+		await seed({ id: reviewItem, projectId: REVIEW });
+		await exec(`INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,payload,occurred_at,project_id) VALUES
 			('public-event','${ORG_ID}','${ITEM}','comment','external_agent','agent','{}','${AT}','${PROJECT_ID}'),
 			('review-event','${ORG_ID}','${reviewItem}','comment','external_agent','agent','{}','2026-08-20T00:01:00.000Z','${REVIEW}'),
 			('unscoped-event','${ORG_ID}','${ITEM}','comment','external_agent','agent','{}','${AT}',NULL)`);
@@ -1133,7 +1186,10 @@ describe("Work Item router collaboration ledgers", () => {
 		);
 	});
 	it("assigns the executor an owner delegates to in a comment, but not one an organization key requests", async () => {
-		const created = await client().create({ ...fileable(), title: "Guide" });
+		const created = await client().create({
+			...(await fileable()),
+			title: "Guide",
+		});
 		await client("owner").addComment({
 			id: created.id,
 			body: "Delegated to the Mac Lead",
@@ -1149,7 +1205,7 @@ describe("Work Item router collaboration ledgers", () => {
 			executorId: "codex",
 			dispatchState: "ready",
 		});
-		seed({ id: ITEM, objectiveId: OBJECTIVE_ID });
+		await seed({ id: ITEM, objectiveId: OBJECTIVE_ID });
 		const delegate = { id: ITEM, body: "Delegated to Codex" };
 		await expect(
 			client().addComment({ ...delegate, requestDelegation: true }),
@@ -1158,8 +1214,8 @@ describe("Work Item router collaboration ledgers", () => {
 	});
 	it("adds one typed dependency edge on repeated writes and reads it from the source", async () => {
 		const to = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
-		seed({ id: ITEM });
-		seed({ id: to });
+		await seed({ id: ITEM });
+		await seed({ id: to });
 		const c = client("owner");
 		const input = {
 			id: ITEM,
@@ -1185,16 +1241,14 @@ describe("Work Item router collaboration ledgers", () => {
 		expect((await c.getById({ id: to })).relationPage.relations).toEqual([]);
 	});
 	it("reports relation truncation only when more relations exist, up to the 500 cap, and pages by Work Item", async () => {
-		seed({ id: ITEM });
-		seed({ id: PARENT });
-		sql(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<502)
-			INSERT INTO work_item_relations (id, org_id, from_work_item_id, to_work_item_id, relation_type, created_at)
-			SELECT printf('00000000-0000-4000-8000-%012d', i), ?, CASE WHEN i=502 THEN ? ELSE ? END,
-				printf('dddddddd-dddd-4ddd-8ddd-%012d', i), 'references', ? FROM n`).run(
-			ORG_ID,
-			PARENT,
-			ITEM,
-			AT,
+		await seed({ id: ITEM });
+		await seed({ id: PARENT });
+		// The targets are irrelevant to truncation, so they are left unseeded.
+		await seedUnchecked(
+			core.engine,
+			`INSERT INTO work_item_relations (id, org_id, from_work_item_id, to_work_item_id, relation_type, created_at)
+			SELECT '00000000-0000-4000-8000-' || lpad(i::text, 12, '0'), '${ORG_ID}', CASE WHEN i=502 THEN '${PARENT}' ELSE '${ITEM}' END,
+				'dddddddd-dddd-4ddd-8ddd-' || lpad(i::text, 12, '0'), 'references', '${AT}' FROM generate_series(1, 502) AS n(i)`,
 		);
 		const c = client("owner");
 		const capped = await c.listRelations({ workItemId: ITEM, limit: 501 });
@@ -1220,11 +1274,11 @@ describe("Work Item router collaboration ledgers", () => {
 	it("filters relation pages by the source Work Item's project", async () => {
 		const otherProject = "55555555-5555-4555-8555-555555555555";
 		const unassigned = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
-		seedProject();
-		seedProject({ id: otherProject, key: "OTHER" });
-		seed({ id: ITEM, projectId: PROJECT_ID });
-		seed({ id: PARENT, projectId: otherProject });
-		seed({ id: unassigned });
+		await seedProject();
+		await seedProject({ id: otherProject, key: "OTHER" });
+		await seed({ id: ITEM, projectId: PROJECT_ID });
+		await seed({ id: PARENT, projectId: otherProject });
+		await seed({ id: unassigned });
 		const c = client("owner");
 		await c.addRelation({
 			id: PARENT,
@@ -1250,7 +1304,7 @@ describe("Work Item router collaboration ledgers", () => {
 		).toEqual({ relations: [], truncated: false });
 	});
 	it("deduplicates organization corroboration across API key rotations", async () => {
-		seed({ id: ITEM });
+		await seed({ id: ITEM });
 		const post = (evidenceRef: string, c = client()) =>
 			observe(c, { id: ITEM, evidenceRef, body: "Reproduced" });
 		const first = await post("artifact://repro-1");
@@ -1267,7 +1321,10 @@ describe("Work Item router collaboration ledgers", () => {
 			evidenceRef: "artifact://repro-2",
 		});
 		expect(
-			confirmations(ITEM).map(({ id, evidenceRef }) => ({ id, evidenceRef })),
+			(await confirmations(ITEM)).map(({ id, evidenceRef }) => ({
+				id,
+				evidenceRef,
+			})),
 		).toEqual([
 			{ id: first.id, evidenceRef: "artifact://repro-1" },
 			{ id: first.id, evidenceRef: "artifact://repro-2" },
@@ -1286,8 +1343,8 @@ describe("bounded CLI projections", () => {
 		const localId = "00000000-0000-4000-8000-000000000001";
 		const cloudId = "00000000-0000-4000-8000-000000000002";
 		const codexId = "00000000-0000-4000-8000-000000000004";
-		for (const id of [localId, cloudId, codexId]) seed({ id });
-		sqlite.exec(`UPDATE work_items SET executor_type='external_agent', executor_id='tedi' WHERE id='${localId}';
+		for (const id of [localId, cloudId, codexId]) await seed({ id });
+		await exec(`UPDATE work_items SET executor_type='external_agent', executor_id='tedi' WHERE id='${localId}';
 			UPDATE work_items SET executor_type='tedi', executor_id='cloud-agent' WHERE id='${cloudId}';
 			UPDATE work_items SET executor_type='external_agent', executor_id='codex' WHERE id='${codexId}'`);
 
@@ -1309,8 +1366,8 @@ describe("bounded CLI projections", () => {
 		const id = (n: number) => `00000000-0000-4000-8000-00000000004${n}`;
 		const [parent, first, second, grandchild, other] = [1, 2, 3, 4, 5].map(id);
 		for (const row of [parent, first, second, grandchild, other])
-			seed({ id: row });
-		sqlite.exec(`UPDATE work_items SET parent_work_item_id='${parent}' WHERE id IN ('${first}','${second}');
+			await seed({ id: row });
+		await exec(`UPDATE work_items SET parent_work_item_id='${parent}' WHERE id IN ('${first}','${second}');
 			UPDATE work_items SET parent_work_item_id='${first}' WHERE id='${grandchild}'`);
 		const page = (offset: number) =>
 			projectionClient().listCliProjection({
@@ -1329,27 +1386,33 @@ describe("bounded CLI projections", () => {
 		]);
 	});
 	it("filters board rows by readiness in an area, goal or work group", async () => {
-		fileable();
+		await fileable();
 		const id = (n: number) => `00000000-0000-4000-8000-00000000003${n}`;
 		const [inArea, inGoal, outside, deferred, older] = [1, 2, 3, 4, 5].map(id);
 		const [caseId, otherGoal] = [id(6), id(7)];
-		for (const [id, objectiveId, projectId, createdAt] of [
-			[inArea, otherGoal, PROJECT_ID, AT],
-			[inGoal, OBJECTIVE_ID, undefined, AT],
-			[outside, otherGoal, undefined, AT],
-			[deferred, OBJECTIVE_ID, PROJECT_ID, "2026-08-20T00:00:02.000Z"],
-			[older, otherGoal, undefined, "2026-08-20T00:00:01.000Z"],
-		] as const)
-			seed({
-				id,
-				disposition: "accepted",
-				workClass: "objective",
-				objectiveId,
-				projectId,
-				createdAt,
-			});
-		seed({ id: ITEM });
-		sqlite.exec(`UPDATE work_items SET start_at='2999-01-01T00:00:00.000Z' WHERE id IN ('${deferred}','${older}');
+		// The other goal stays unseeded, as before.
+		await exec("SET session_replication_role = replica");
+		try {
+			for (const [id, objectiveId, projectId, createdAt] of [
+				[inArea, otherGoal, PROJECT_ID, AT],
+				[inGoal, OBJECTIVE_ID, undefined, AT],
+				[outside, otherGoal, undefined, AT],
+				[deferred, OBJECTIVE_ID, PROJECT_ID, "2026-08-20T00:00:02.000Z"],
+				[older, otherGoal, undefined, "2026-08-20T00:00:01.000Z"],
+			] as const)
+				await seed({
+					id,
+					disposition: "accepted",
+					workClass: "objective",
+					objectiveId,
+					projectId,
+					createdAt,
+				});
+		} finally {
+			await exec("SET session_replication_role = origin");
+		}
+		await seed({ id: ITEM });
+		await exec(`UPDATE work_items SET start_at='2999-01-01T00:00:00.000Z' WHERE id IN ('${deferred}','${older}');
 			INSERT INTO work_cases(id,org_id,title,kind,stage,accountable_owner_type,accountable_owner_id,opened_at,created_at) VALUES ('${caseId}','${ORG_ID}','Orchard delivery','delivery','executing','user','owner-1','${AT}','${AT}');
 			INSERT INTO work_case_items(id,org_id,case_id,work_item_id,discovered_at) VALUES
 			('${inGoal}','${ORG_ID}','${caseId}','${inGoal}','${AT}'),
@@ -1406,9 +1469,12 @@ describe("bounded CLI projections", () => {
 		const group = await c.list({ ...filters, epicId: caseId });
 		expect(group.data.map((item) => item.id)).toEqual([inGoal]);
 		// Both deferred rows now wait for a capability instead.
-		sql(`UPDATE work_items SET start_at=NULL, work_kind='coding',
-			metadata=json_object('runBlock',json_object('kind','capability','version',version,'reroute',json('false'),'detail','Waiting for an executor with inventory access'))
-			WHERE id IN (?,?)`).run(deferred, older);
+		await sql(
+			`UPDATE work_items SET start_at=NULL, work_kind='coding',
+			metadata=jsonb_build_object('runBlock',jsonb_build_object('kind','capability','version',version,'reroute',false,'detail','Waiting for an executor with inventory access'))
+			WHERE id IN ($1,$2)`,
+			[deferred, older],
+		);
 		const capabilities = await c.list({
 			waitingFor: "capability",
 			offset: 1,
@@ -1424,10 +1490,11 @@ describe("bounded CLI projections", () => {
 		});
 		// Backward compatibility: the older row has a structured blocker and
 		// a recorded wait; the other still has only the legacy reason.
-		sqlite.exec(`UPDATE work_items SET metadata=json_set(metadata,
-				'$.runBlock.capability', 'inventory access',
-				'$.runBlock.firstBlockedAt', '2026-08-21T00:00:00.000Z',
-				'$.runBlock.settledAt', '2026-08-22T00:00:00.000Z') WHERE id='${older}'`);
+		await exec(`UPDATE work_items SET metadata=jsonb_set(metadata, '{runBlock}',
+				metadata->'runBlock' || jsonb_build_object(
+				'capability', 'inventory access',
+				'firstBlockedAt', '2026-08-21T00:00:00.000Z',
+				'settledAt', '2026-08-22T00:00:00.000Z')) WHERE id='${older}'`);
 		await expect(
 			c.listCliProjection({
 				view: "board",
@@ -1452,7 +1519,10 @@ describe("bounded CLI projections", () => {
 	});
 	it("retains org and scope refusals instead of returning empty data", async () => {
 		const id = "00000000-0000-4000-8000-000000000009";
-		seed({ id, orgId: "00000000-0000-4000-8000-000000000099" });
+		await seedUnchecked(
+			core.engine,
+			`INSERT INTO work_items (id,org_id,title,created_at) VALUES ('${id}','00000000-0000-4000-8000-000000000099','Seed','${AT}')`,
+		);
 		await expect(
 			projectionClient().getCheckpointProjection({ id }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
@@ -1464,7 +1534,7 @@ describe("bounded CLI projections", () => {
 	});
 	it("pages compact Attempts and preserves full rows in batch reads", async () => {
 		const id = "00000000-0000-4000-8000-000000000010";
-		seed({ id });
+		await seed({ id });
 		const at = "2026-10-07T00:00:00.000Z";
 		const route = {
 			executor: "opencode",
@@ -1476,11 +1546,11 @@ describe("bounded CLI projections", () => {
 			checkoutRepository: "example/web",
 			routing: { ...route, rule: "fixture" },
 		};
-		allowDirectAttemptSeeds();
+		await allowDirectAttemptSeeds();
 		// Only the latest Attempt may still be active.
 		const failed = "00000000-0000-4000-8000-000000000011";
 		const paused = "00000000-0000-4000-8000-000000000012";
-		sqlite.exec(`INSERT INTO work_attempts (id,work_item_id,org_id,executor_type,executor_id,runtime_state,outcome,finished_at,attempt_number,started_at,heartbeat_at,metadata) VALUES
+		await exec(`INSERT INTO work_attempts (id,work_item_id,org_id,executor_type,executor_id,runtime_state,outcome,finished_at,attempt_number,started_at,heartbeat_at,metadata) VALUES
 			('${failed}','${id}','${ORG_ID}','tedi','actor','failed','failed','${at}',1,'${at}','${at}','{"detail":"internal"}'),
 			('${paused}','${id}','${ORG_ID}','tedi','actor','waiting',NULL,NULL,2,'${at}','${at}','${JSON.stringify(metadata)}')`);
 		const c = projectionClient();
@@ -1490,7 +1560,7 @@ describe("bounded CLI projections", () => {
 		expect(a.data[0]?.route).toEqual(route);
 		expect(a.data[0]?.checkoutRepository).toBe("example/web");
 		const other = "00000000-0000-4000-8000-000000000022";
-		seed({ id: other });
+		await seed({ id: other });
 		const batch = await c.listAttemptCliProjection({
 			workItemIds: [id, other],
 			limit: 1,
@@ -1509,22 +1579,24 @@ describe("bounded CLI projections", () => {
 		).resolves.toMatchObject({ data: [{ id: failed }], nextCursor: null });
 	});
 	it("filters the evidence ledger by claim key and disposition before paging", async () => {
-		seed({ id: ITEM });
-		const insert = sql(
-			`INSERT INTO work_evidence(id,work_item_id,org_id,claim_key,kind,uri,submitted_by_type,submitted_by_id,submitted_at)
-			VALUES (?,'${ITEM}','${ORG_ID}',?,'citation',?,'user','owner','${AT}')`,
-		);
+		await seed({ id: ITEM });
+		const insert = (id: string, claimKey: string, uri: string) =>
+			sql(
+				`INSERT INTO work_evidence(id,work_item_id,org_id,claim_key,kind,uri,submitted_by_type,submitted_by_id,submitted_at)
+			VALUES ($1,'${ITEM}','${ORG_ID}',$2,'citation',$3,'user','owner','${AT}')`,
+				[id, claimKey, uri],
+			);
 		const evidenceId = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
 		for (const n of [1, 2, 3, 4])
-			insert.run(
+			await insert(
 				evidenceId(n),
 				n === 4 ? "other" : "wanted",
 				`https://evidence.test/${n}`,
 			);
-		sql(`UPDATE work_evidence SET disposition='accepted', reviewed_at=?,
-			reviewed_by_type='user', reviewed_by_id='owner-1' WHERE id=?`).run(
-			AT,
-			evidenceId(3),
+		await sql(
+			`UPDATE work_evidence SET disposition='accepted', reviewed_at=$1,
+			reviewed_by_type='user', reviewed_by_id='owner-1' WHERE id=$2`,
+			[AT, evidenceId(3)],
 		);
 		const c = projectionClient();
 		const filter = {
@@ -1544,122 +1616,106 @@ describe("bounded CLI projections", () => {
 		});
 	});
 	it("validates CLI and API event projections for non-UUID event ids on Postgres", async () => {
-		const pg = await createPGliteFacade();
-		try {
-			await pg.engine.exec(`
-				CREATE EXTENSION pg_trgm;
-				CREATE TABLE organizations (id TEXT PRIMARY KEY);
-				CREATE TABLE projects (id TEXT PRIMARY KEY);
-				CREATE TABLE tedi_objectives (id TEXT PRIMARY KEY);
-				CREATE TABLE work_attempts (id TEXT PRIMARY KEY);
-				INSERT INTO organizations VALUES ('${ORG_ID}');
-			`);
-			for (const table of [workItems, workEvents, gitCommitAliases])
-				for (const ddl of pgTableDdl(table)) await pg.engine.exec(ddl);
-			const workItemId = "00000000-0000-4000-8000-000000000091";
-			const uuidEventId = "00000000-0000-4000-8000-000000000092";
-			const observationEventId =
-				"work-observation:verification:00000000-0000-4000-8000-000000000093";
-			const outboundEventId = "00000000-0000-4000-8000-000000000094:email";
-			await pg.engine.query(
-				`INSERT INTO work_items (id, org_id, title, disposition, work_kind, created_at)
-				 VALUES ($1, $2, 'Postgres event item', 'accepted', 'coding', '2026-11-26T15:00:00.000Z')`,
-				[workItemId, ORG_ID],
-			);
-			await pg.engine.query(
-				`INSERT INTO work_events (id, org_id, work_item_id, event_type, actor_type, actor_id, payload, occurred_at)
-				 VALUES
-				 ($1, $4, $5, 'work.accepted', 'user', 'owner', '{"note":"accepted"}'::jsonb, '2026-11-26T15:10:00.000Z'),
-				 ($2, $4, $5, 'work.observation_recorded', 'system', 'work-observation-migration', '{"schema":"tedix.work-observation.v1","kind":"verification"}'::jsonb, '2026-11-26T15:39:06.000Z'),
-				 ($3, $4, $5, 'personal_agent.outcome_email', 'system', 'personal-agent-outbound', '{"status":"sent"}'::jsonb, '2026-11-26T15:40:00.000Z')`,
-				[uuidEventId, observationEventId, outboundEventId, ORG_ID, workItemId],
-			);
-			const pgClient = clientFor({
-				...context("api"),
-				db: pg.db,
-				env: { CORE_STORE: "postgres" } as CloudflareEnv,
-				scopes: ["mcp:work.read"],
-			} as BaseContext);
+		const workItemId = "00000000-0000-4000-8000-000000000091";
+		const uuidEventId = "00000000-0000-4000-8000-000000000092";
+		const observationEventId =
+			"work-observation:verification:00000000-0000-4000-8000-000000000093";
+		const outboundEventId = "00000000-0000-4000-8000-000000000094:email";
+		await core.engine.query(
+			`INSERT INTO work_items (id, org_id, title, disposition, work_kind, created_at)
+			 VALUES ($1, $2, 'Postgres event item', 'accepted', 'coding', '2026-11-26T15:00:00.000Z')`,
+			[workItemId, ORG_ID],
+		);
+		await core.engine.query(
+			`INSERT INTO work_events (id, org_id, work_item_id, event_type, actor_type, actor_id, payload, occurred_at)
+			 VALUES
+			 ($1, $4, $5, 'work.accepted', 'user', 'owner', '{"note":"accepted"}'::jsonb, '2026-11-26T15:10:00.000Z'),
+			 ($2, $4, $5, 'work.observation_recorded', 'system', 'work-observation-migration', '{"schema":"tedix.work-observation.v1","kind":"verification"}'::jsonb, '2026-11-26T15:39:06.000Z'),
+			 ($3, $4, $5, 'personal_agent.outcome_email', 'system', 'personal-agent-outbound', '{"status":"sent"}'::jsonb, '2026-11-26T15:40:00.000Z')`,
+			[uuidEventId, observationEventId, outboundEventId, ORG_ID, workItemId],
+		);
+		const pgClient = clientFor({
+			...context("api"),
+			db: core.db,
+			scopes: ["mcp:work.read"],
+		} as BaseContext);
 
-			const cliPage = await pgClient.listEventCliProjection({
-				id: workItemId,
-				limit: 2,
-			});
-			expect(cliPage.events.map(({ id }) => id)).toEqual([
-				uuidEventId,
-				observationEventId,
-			]);
-			expect(cliPage.events[1]).not.toHaveProperty("payload");
-			expect(cliPage.nextSequence).toBe(2);
+		const cliPage = await pgClient.listEventCliProjection({
+			id: workItemId,
+			limit: 2,
+		});
+		expect(cliPage.events.map(({ id }) => id)).toEqual([
+			uuidEventId,
+			observationEventId,
+		]);
+		expect(cliPage.events[1]).not.toHaveProperty("payload");
+		expect(cliPage.nextSequence).toBe(2);
 
-			await expect(
-				pgClient.listEvents({ id: workItemId }),
-			).resolves.toMatchObject({
-				events: [
-					{ id: uuidEventId },
-					{ id: observationEventId, payload: { kind: "verification" } },
-					{ id: outboundEventId },
-				],
-			});
+		await expect(
+			pgClient.listEvents({ id: workItemId }),
+		).resolves.toMatchObject({
+			events: [
+				{ id: uuidEventId },
+				{ id: observationEventId, payload: { kind: "verification" } },
+				{ id: outboundEventId },
+			],
+		});
 
-			const activityFirst = await pgClient.listActivity({
+		const activityFirst = await pgClient.listActivity({
+			workItemId,
+			limit: 2,
+		});
+		expect(activityFirst.events.map((e) => e.id)).toEqual([
+			outboundEventId,
+			observationEventId,
+		]);
+		expect(activityFirst.nextCursor).toEqual({
+			at: "2026-11-26T15:39:06.000Z",
+			id: observationEventId,
+		});
+		await expect(
+			pgClient.listActivity({
 				workItemId,
-				limit: 2,
-			});
-			expect(activityFirst.events.map((e) => e.id)).toEqual([
-				outboundEventId,
-				observationEventId,
-			]);
-			expect(activityFirst.nextCursor).toEqual({
-				at: "2026-11-26T15:39:06.000Z",
-				id: observationEventId,
-			});
-			await expect(
-				pgClient.listActivity({
-					workItemId,
-					cursor: activityFirst.nextCursor!,
-				}),
-			).resolves.toMatchObject({
-				events: [{ id: uuidEventId }],
-			});
-			await pg.db.batch([
-				lifecycleEventInsert(pg.db, {
-					orgId: ORG_ID,
-					workItemId,
-					disposition: "accepted",
-					expectedVersion: 1,
+				cursor: activityFirst.nextCursor!,
+			}),
+		).resolves.toMatchObject({
+			events: [{ id: uuidEventId }],
+		});
+		await core.db.batch([
+			lifecycleEventInsert(core.db, {
+				orgId: ORG_ID,
+				workItemId,
+				disposition: "accepted",
+				expectedVersion: 1,
+				eventType: "work.specification_updated",
+				actor: { type: "system", id: "test" },
+				occurredAt: "2026-11-26T15:50:00.000Z",
+				payload: { changedFields: ["title"] },
+			}),
+		]);
+		await expect(
+			listWorkItemVersionChanges(core.db, {
+				orgId: ORG_ID,
+				workItemId,
+				afterVersion: 0,
+				throughVersion: 1,
+			}),
+		).resolves.toMatchObject({
+			changes: [
+				{
+					workItemVersion: 1,
 					eventType: "work.specification_updated",
-					actor: { type: "system", id: "test" },
-					occurredAt: "2026-11-26T15:50:00.000Z",
-					payload: { changedFields: ["title"] },
-				}),
-			]);
-			await expect(
-				listWorkItemVersionChanges(pg.db, {
-					orgId: ORG_ID,
-					workItemId,
-					afterVersion: 0,
-					throughVersion: 1,
-				}),
-			).resolves.toMatchObject({
-				changes: [
-					{
-						workItemVersion: 1,
-						eventType: "work.specification_updated",
-						changedFields: ["title"],
-					},
-				],
-				truncated: false,
-			});
-		} finally {
-			await pg.close();
-		}
+					changedFields: ["title"],
+				},
+			],
+			truncated: false,
+		});
 	});
 });
 
 it("persists the full executor reference even when IDs collide", async () => {
 	const owner = client("owner");
-	const file = fileable();
+	const file = await fileable();
 	const unassigned = await owner.create({
 		...file,
 		title: "Legacy metadata",
@@ -1704,21 +1760,23 @@ describe("epic owner controls", () => {
 	const move = { caseId: CASE_ID, projectId: TARGET, expectedVersion: 1 };
 	const closeCase = (closedAt: string) =>
 		sql(
-			"UPDATE work_cases SET stage='closed', closed_at=?, version=version+1 WHERE id=?",
-		).run(closedAt, CASE_ID);
-	beforeEach(() => {
-		fileable();
-		seedProject({ id: TARGET, key: "DEST" });
-		sqlite.exec(`INSERT INTO organizations(id,name,slug) VALUES ('${ORG_ID}','Example','example');
-			INSERT INTO work_cases(id,org_id,project_id,objective_id,title,kind,stage,accountable_owner_type,accountable_owner_id,opened_at,created_at) VALUES ('${CASE_ID}','${ORG_ID}','${PROJECT_ID}','${OBJECTIVE_ID}','Orchard delivery','delivery','executing','user','owner-1','${AT}','${AT}')`);
+			"UPDATE work_cases SET stage='closed', closed_at=$1, version=version+1 WHERE id=$2",
+			[closedAt, CASE_ID],
+		);
+	beforeEach(async () => {
+		await fileable();
+		await seedProject({ id: TARGET, key: "DEST" });
+		await exec(
+			`INSERT INTO work_cases(id,org_id,project_id,objective_id,title,kind,stage,accountable_owner_type,accountable_owner_id,opened_at,created_at) VALUES ('${CASE_ID}','${ORG_ID}','${PROJECT_ID}','${OBJECTIVE_ID}','Orchard delivery','delivery','executing','user','owner-1','${AT}','${AT}')`,
+		);
 	});
 
 	it.each(["api", "member"] as const)(
 		"refuses epic reopen and move from an organization %s",
 		async (caller) => {
-			closeCase(inDays(-1));
+			await closeCase(inDays(-1));
 			if (caller === "member")
-				sqlite.exec(
+				await exec(
 					"UPDATE organization_members SET role='member' WHERE id='m1'",
 				);
 			const c = client(caller === "api" ? "api" : "owner");
@@ -1732,7 +1790,7 @@ describe("epic owner controls", () => {
 	);
 
 	it("reopens a recently closed epic only at its version and within 30 days", async () => {
-		closeCase(inDays(-1));
+		await closeCase(inDays(-1));
 		const owner = client("owner");
 		await expect(
 			owner.reopenCase({ ...reopen, expectedVersion: 1 }),
@@ -1742,7 +1800,7 @@ describe("epic owner controls", () => {
 			closedAt: null,
 			version: 3,
 		});
-		closeCase(inDays(-31));
+		await closeCase(inDays(-31));
 		await expect(
 			owner.reopenCase({ ...reopen, expectedVersion: 4 }),
 		).rejects.toMatchObject({ code: "CONFLICT" });
@@ -1750,11 +1808,12 @@ describe("epic owner controls", () => {
 
 	it("moves an epic to a project in its organization without moving linked Work", async () => {
 		const foreignId = "77777777-7777-4777-8777-777777777777";
-		seedProject({ id: foreignId, org: OTHER_ORG_ID });
-		seed({ id: ITEM, projectId: PROJECT_ID, objectiveId: OBJECTIVE_ID });
-		sql(
-			"INSERT INTO work_case_items(id,org_id,case_id,work_item_id,discovered_at) VALUES ('link',?,?,?,?)",
-		).run(ORG_ID, CASE_ID, ITEM, AT);
+		await seedProject({ id: foreignId, org: OTHER_ORG_ID });
+		await seed({ id: ITEM, projectId: PROJECT_ID, objectiveId: OBJECTIVE_ID });
+		await sql(
+			"INSERT INTO work_case_items(id,org_id,case_id,work_item_id,discovered_at) VALUES ('link',$1,$2,$3,$4)",
+			[ORG_ID, CASE_ID, ITEM, AT],
+		);
 		const owner = client("owner");
 		await expect(
 			owner.moveCase({ ...move, projectId: foreignId }),
@@ -1768,10 +1827,11 @@ describe("epic owner controls", () => {
 			version: 2,
 		});
 		expect(
-			sql(
-				"SELECT i.project_id, l.work_item_id FROM work_case_items l JOIN work_items i ON i.id=l.work_item_id WHERE l.case_id=?",
-			).get(CASE_ID),
-		).toEqual({ project_id: PROJECT_ID, work_item_id: ITEM });
+			await sql(
+				"SELECT i.project_id, l.work_item_id FROM work_case_items l JOIN work_items i ON i.id=l.work_item_id WHERE l.case_id=$1",
+				[CASE_ID],
+			),
+		).toEqual([{ project_id: PROJECT_ID, work_item_id: ITEM }]);
 	});
 });
 
@@ -1780,8 +1840,8 @@ it("preserves request order and keeps other organizations private in batch reads
 	const second = "66666666-6666-4666-8666-666666666666";
 	const foreign = "77777777-7777-4777-8777-777777777777";
 	const missing = "88888888-8888-4888-8888-888888888888";
-	for (const id of [first, second]) seed({ id });
-	seed({ id: foreign, orgId: OTHER_ORG_ID });
+	for (const id of [first, second]) await seed({ id });
+	await seed({ id: foreign, orgId: OTHER_ORG_ID });
 	const result = await projectionClient().getMany({
 		ids: [second, foreign, first, missing, second],
 	});

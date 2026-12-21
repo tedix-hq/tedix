@@ -18,8 +18,8 @@ import {
 } from "@tedix/db/queries/tedi-memory-owner";
 import { tenantStoreMigrations } from "@tedix/db/tenant-store/migrations";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { describe, expect, it } from "vite-plus/test";
+import { migratedCoreFixture } from "../../../test/core-postgres";
 import { installOrganizationLogFixture } from "../../../test/organization-log-fixture";
 import { TEDI_RUNTIME_SERVICE_BINDING_SCOPES } from "../../../../tedi-runtime/src/platform-client-factory";
 import { getChangeRecord } from "../../services/organization-log";
@@ -30,18 +30,18 @@ const ORG = "00000000-0000-4000-8000-000000000401";
 const OTHER_ORG = "00000000-0000-4000-8000-000000000402";
 const core = { tediId: "mine" };
 
-function fixture(env: Partial<CloudflareEnv> = {}) {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite.exec(`INSERT INTO organizations(id,name,slug) VALUES('${ORG}','Example','example'),('${OTHER_ORG}','Other','other');
+async function fixture(env: Partial<CloudflareEnv> = {}) {
+	const core = await migratedCoreFixture();
+	await core.engine
+		.exec(`INSERT INTO organizations(id,name,slug) VALUES('${ORG}','Example','example'),('${OTHER_ORG}','Other','other');
 		INSERT INTO tedis(id,organization_id,name,slug,status,mcp_capability_profile) VALUES
 			('mine','${ORG}','Mine','my-tedi','active','standard'),
 			('colleague','${ORG}','Colleague','colleague','active','standard'),
 			('elsewhere','${OTHER_ORG}','Elsewhere','elsewhere','active','standard');`);
-	const facade = createD1Facade(sqlite);
 	installOrganizationLogFixture();
 	const base = {
-		db: createDbClient(facade),
-		env: { ENVIRONMENT: "test", DB: facade, ...env } as CloudflareEnv,
+		db: core.db,
+		env: { ENVIRONMENT: "test", ...env } as CloudflareEnv,
 		url: new URL("https://api.tedix.test/rpc/tediMemory"),
 	};
 	const runtime = (
@@ -75,7 +75,7 @@ function fixture(env: Partial<CloudflareEnv> = {}) {
 			} as BaseContext,
 		});
 	return {
-		sqlite,
+		engine: core.engine,
 		db: base.db,
 		runtime,
 		person,
@@ -93,7 +93,7 @@ const edit = (text: string, mode: "replace" | "append" = "replace") => ({
 
 describe("tedi memory", () => {
 	it("lets a tedi read, replace and add to its own memory, one version per change", async () => {
-		const { mine, owner } = fixture();
+		const { mine, owner } = await fixture();
 
 		await mine.editCore(edit("Ships on Fridays."));
 		await mine.editCore({
@@ -118,7 +118,7 @@ describe("tedi memory", () => {
 	});
 
 	it("refuses an edit over the limit, a secret and pasted output, and changes nothing", async () => {
-		const { mine } = fixture();
+		const { mine } = await fixture();
 		const text = "a".repeat(TEDI_CORE_MEMORY_LIMIT - 10);
 		await mine.editCore(edit(text));
 		const before = await mine.readCore(core);
@@ -136,7 +136,7 @@ describe("tedi memory", () => {
 	});
 
 	it("limits core reads and writes to the calling tedi and organization", async () => {
-		const { mine, runtime } = fixture();
+		const { mine, runtime } = await fixture();
 		const colleague = { tediId: "colleague" };
 		await expect(mine.readCore(colleague)).rejects.toMatchObject({
 			code: "FORBIDDEN",
@@ -157,7 +157,7 @@ describe("tedi memory", () => {
 	});
 
 	it("requires a memory scope for runtime reads and writes", async () => {
-		const { runtime } = fixture();
+		const { runtime } = await fixture();
 		const readOnly = runtime(
 			"mine",
 			ORG,
@@ -176,7 +176,7 @@ describe("tedi memory", () => {
 	});
 
 	it("allows history and restore only for an authorized caller in the same organization", async () => {
-		const { mine, owner, person } = fixture();
+		const { mine, owner, person } = await fixture();
 		await mine.editCore(edit("First."));
 		await mine.editCore(edit("Second."));
 		const first = { ...core, version: 1 };
@@ -211,7 +211,7 @@ describe("tedi memory", () => {
 	});
 
 	it("exports both retained note revisions by slug for an authorized caller", async () => {
-		const { mine, owner, person } = fixture();
+		const { mine, owner, person } = await fixture();
 		const target = { ...core, name: "export" };
 		const note = { ...target, description: "Notes" };
 		await mine.writeNote({ ...note, content: "First." });
@@ -237,7 +237,7 @@ describe("tedi memory", () => {
 	});
 
 	it("keeps distinct change records for writing, reviewing and rolling back a note", async () => {
-		const { mine, owner, person } = fixture();
+		const { mine, owner, person } = await fixture();
 		const target = { ...core, name: "receipt" };
 		const note = { ...target, description: "Disposable note" };
 		await mine.writeNote({ ...note, content: "Prior content." });
@@ -296,7 +296,7 @@ describe("tedi memory", () => {
 	});
 
 	it("lists and opens only the caller's notes and removes them on request", async () => {
-		const { mine, runtime } = fixture();
+		const { mine, runtime } = await fixture();
 		const target = { ...core, name: "deploy-steps" };
 		const note = {
 			...target,
@@ -352,7 +352,7 @@ describe("tedi memory", () => {
 					query,
 				),
 		};
-		const { sqlite, db, mine } = fixture({
+		const { engine, db, mine } = await fixture({
 			WORKSPACE_RUNTIME: workspaceRuntime as never,
 		});
 		await mine.editCore(edit("Ships on Fridays."));
@@ -365,7 +365,7 @@ describe("tedi memory", () => {
 		const sharedRows = () =>
 			listTediMemoryDocumentPage(db, { organizationId: ORG, limit: 100 });
 		const rows = await sharedRows();
-		sqlite.exec(
+		await engine.exec(
 			`INSERT INTO tedi_memory_store_routes VALUES('${ORG}','importing',NULL,'operator:test','${claim}')`,
 		);
 		await expect(project()).resolves.toBe("Ships on Fridays.");
@@ -385,7 +385,7 @@ describe("tedi memory", () => {
 			state: "owner",
 			claim,
 		});
-		sqlite.exec(
+		await engine.exec(
 			`UPDATE tedi_memory_store_routes SET plane='owner' WHERE organization_id='${ORG}'`,
 		);
 		await expect(project()).resolves.toBe("Ships on Fridays.");

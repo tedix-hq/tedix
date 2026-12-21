@@ -1,5 +1,5 @@
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
+import type { DbClient } from "@tedix/db/client";
 import { saveRoutingProfile } from "@tedix/db/queries/routing-mode";
 import { routingDecisions } from "@tedix/db/schema/routing-mode";
 import {
@@ -7,9 +7,11 @@ import {
 	workAttempts,
 } from "@tedix/db/schema/work-attempts";
 import { workItems } from "@tedix/db/schema/work-items";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../../test/core-postgres";
 import type { BaseContext } from "../orpc";
 import { routingModeRouter } from "./routing-mode";
 import { resolveRoutingProfileFor } from "./routing-profile-resolver";
@@ -20,8 +22,8 @@ vi.mock("@tedix/db/queries/member-reads", () => ({
 	getMemberByUserId: member,
 }));
 
-let sqlite: ReturnType<typeof createMigratedSqlite>;
-let db: ReturnType<typeof createDbClient>;
+let core: Awaited<ReturnType<typeof migratedCoreFixture>>;
+let db: DbClient;
 const createClient = () =>
 	createRouterClient(routingModeRouter, {
 		context: {
@@ -41,11 +43,21 @@ const createClient = () =>
 		} as BaseContext,
 	});
 let api: ReturnType<typeof createClient>;
+// Seed rows whose parent Attempts and admissions this read test does not need.
+async function unchecked(seed: () => Promise<unknown>) {
+	await core.engine.exec("SET session_replication_role = replica");
+	try {
+		await seed();
+	} finally {
+		await core.engine.exec("SET session_replication_role = origin");
+	}
+}
 
 beforeEach(async () => {
 	member.mockReset().mockResolvedValue({ status: "active", role: "admin" });
-	sqlite = createMigratedSqlite({ foreignKeys: false });
-	db = createDbClient(createD1Facade(sqlite));
+	core = await migratedCoreFixture();
+	db = core.db;
+	await seedCoreOrganizations(db, "org-a", "org-b");
 	api = createClient();
 	const createdAt = "2026-01-01T00:00:00.000Z";
 	await db.insert(workItems).values(
@@ -145,21 +157,22 @@ it("pages tenant history by decision group and keeps individual Work picks", asy
 		},
 	]);
 	// Seed a settled Attempt directly; this test exercises reads.
-	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
-	await db.insert(workAttempts).values({
-		id: "attempt",
-		orgId: "org-a",
-		workItemId: "work-a",
-		executorType: "tedi",
-		executorId: "runner",
-		attemptNumber: 1,
-		startedAt: lastAt,
-		heartbeatAt: lastAt,
-		finishedAt: lastAt,
-		runtimeState: "finished",
-		outcome: "succeeded",
-		metadata: { routing: { decisionId: "repeat-a" } },
-	});
+	await unchecked(() =>
+		db.insert(workAttempts).values({
+			id: "attempt",
+			orgId: "org-a",
+			workItemId: "work-a",
+			executorType: "tedi",
+			executorId: "runner",
+			attemptNumber: 1,
+			startedAt: lastAt,
+			heartbeatAt: lastAt,
+			finishedAt: lastAt,
+			runtimeState: "finished",
+			outcome: "succeeded",
+			metadata: { routing: { decisionId: "repeat-a" } },
+		}),
+	);
 	const grouped = await api.history({ limit: 1 });
 	// The Attempt linked to the older repeat stays on the grouped row.
 	expect(grouped.data).toMatchObject([
@@ -272,15 +285,17 @@ it("reports tenant-scoped outcomes for the last 7 and 30 days", async () => {
 		outcome,
 		costMicros: 2_000_000,
 	});
-	await db
-		.insert(workAttemptOutcomes)
-		.values([
-			row("recent-win", "work-a", 1),
-			row("recent-loss", "work-a", 2, "failed"),
-			row("older-win", "work-c", 20),
-			row("too-old", "work-a", 40),
-			row("other-org", "work-b", 1, "succeeded", "org-b"),
-		]);
+	await unchecked(() =>
+		db
+			.insert(workAttemptOutcomes)
+			.values([
+				row("recent-win", "work-a", 1),
+				row("recent-loss", "work-a", 2, "failed"),
+				row("older-win", "work-c", 20),
+				row("too-old", "work-a", 40),
+				row("other-org", "work-b", 1, "succeeded", "org-b"),
+			]),
+	);
 	const { outcomes } = await api.get({});
 	expect(outcomes.windows).toMatchObject([
 		{ days: 7, attempts: 2, successRate: 0.5, costPerSuccessUsd: 4 },

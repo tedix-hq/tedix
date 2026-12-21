@@ -45,13 +45,12 @@ vi.mock("../../services/organization-runner-pricing", async (original) => {
 });
 /**
  * Agent-turn triage router: urgency scoring, route choice and the policy row's
- * revision compare-and-swap over a mocked Clef binding and a real D1 facade.
+ * revision compare-and-swap over a mocked Clef binding and migrated Postgres.
  */
 
-import type { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import type { AgentTurnTriagePolicyInput } from "@tedix/api-contract/schemas/agent-turn-triage-policy";
-import { createDbClient } from "@tedix/db/client";
+import type { DbClient } from "@tedix/db/client";
 import { saveRoutingProfile } from "@tedix/db/queries/routing-mode";
 import { publishProviderModelRate } from "@tedix/db/queries/billing/provider-model-rates";
 import {
@@ -59,13 +58,15 @@ import {
 	workAttempts,
 } from "@tedix/db/schema/work-attempts";
 import { workItems } from "@tedix/db/schema/work-items";
-import { organizations } from "@tedix/db/schema/organizations";
 import { routingDecisions } from "@tedix/db/schema/routing-mode";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import type { PostgresTestEngine } from "@tedix/db/test/test-postgres";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { eq } from "drizzle-orm";
 import type { BaseContext } from "../orpc";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../../test/core-postgres";
 import { executeJevJudgment } from "../../services/jev-judgment";
 import { extractWorkTaskFeatures } from "../../services/work-task-features";
 import { summarizeRoutingOutcomes } from "@tedix/db/queries/work-items/routing-outcome-summaries";
@@ -87,20 +88,21 @@ type AiRun = (
 	options?: Record<string, unknown>,
 ) => Promise<unknown>;
 
-function createEnv(run: AiRun = async () => noulAnswers({})): {
+const coreDatabases = new WeakMap<CloudflareEnv, DbClient>();
+
+async function createEnv(run: AiRun = async () => noulAnswers({})): Promise<{
 	env: CloudflareEnv;
-	sqlite: DatabaseSync;
-} {
-	const sqlite = createMigratedSqlite();
-	return {
-		sqlite,
-		env: {
-			ENVIRONMENT: "test",
-			DB: createD1Facade(sqlite),
-			AI: { run: vi.fn(run) },
-			AI_GATEWAY_LLM_ID: "",
-		} as unknown as CloudflareEnv,
-	};
+	engine: PostgresTestEngine;
+}> {
+	const core = await migratedCoreFixture();
+	await seedCoreOrganizations(core.db, ORG_1, ORG_2);
+	const env = {
+		ENVIRONMENT: "test",
+		AI: { run: vi.fn(run) },
+		AI_GATEWAY_LLM_ID: "",
+	} as unknown as CloudflareEnv;
+	coreDatabases.set(env, core.db);
+	return { env, engine: core.engine };
 }
 
 function userContext(
@@ -110,7 +112,7 @@ function userContext(
 ): BaseContext {
 	return {
 		authType: "user",
-		db: createDbClient(env.DB) as BaseContext["db"],
+		db: coreDatabases.get(env)!,
 		env,
 		headers: new Headers(),
 		organizationId,
@@ -133,7 +135,7 @@ function apiKeyContext(env: CloudflareEnv, scopes: string[]): BaseContext {
 	return {
 		apiKey: { id: "key-1", name: "test", organizationId: ORG_1, scopes },
 		authType: "apikey",
-		db: createDbClient(env.DB) as BaseContext["db"],
+		db: coreDatabases.get(env)!,
 		env,
 		headers: new Headers(),
 		organizationId: ORG_1,
@@ -146,11 +148,19 @@ function client(context: BaseContext) {
 }
 
 /** A routing caller whose Workers AI binding must stay unused. */
-function routingSetup() {
-	const { env, sqlite } = createEnv(async () => {
+async function routingSetup() {
+	const { env, engine } = await createEnv(async () => {
 		throw new Error("chooseTool uses governed model execution");
 	});
-	sqlite.exec("PRAGMA foreign_keys=OFF");
+	/** Seed settled history without its parent Work or Attempt rows. */
+	const unchecked = async <T>(write: () => PromiseLike<T>) => {
+		await engine.exec("SET session_replication_role = replica");
+		try {
+			return await write();
+		} finally {
+			await engine.exec("SET session_replication_role = origin");
+		}
+	};
 	const context = apiKeyContext(env, ["mcp:messaging.read"]);
 	const router = client(context);
 	const choose = (
@@ -162,7 +172,7 @@ function routingSetup() {
 			tools: [threadTool([cheap, frontier])],
 			...input,
 		});
-	return { env, sqlite, context, choose };
+	return { env, unchecked, context, choose };
 }
 
 type RoutingTool = Parameters<
@@ -199,14 +209,6 @@ function routingWork(
 		createdAt: new Date().toISOString(),
 		...fields,
 	};
-}
-
-function seedRoutingOrg(context: BaseContext) {
-	return context.db.insert(organizations).values({
-		id: ORG_1,
-		name: "Fictional routing tenant",
-		slug: "example-routing",
-	});
 }
 
 type RoutingLoad = NonNullable<RoutingTool["load"]>;
@@ -260,8 +262,8 @@ function noulAnswers(probabilities: Record<string, number>) {
 	};
 }
 
-function triageWith(probabilities: Record<string, number>, text: string) {
-	const { env } = createEnv(async () => noulAnswers(probabilities));
+async function triageWith(probabilities: Record<string, number>, text: string) {
+	const { env } = await createEnv(async () => noulAnswers(probabilities));
 	return client(userContext(env)).triage({ text });
 }
 
@@ -303,16 +305,18 @@ describe("triage", () => {
 	});
 
 	it("degrades to unavailable on a malformed answer", async () => {
-		const { env } = createEnv(async () => ({ answers: { other: 1 } }));
+		const { env } = await createEnv(async () => ({ answers: { other: 1 } }));
 		const result = await client(userContext(env)).triage({ text: "hi" });
 		expect(result.status).toBe("unavailable");
 	});
 
 	it("degrades to unavailable after the 2.5s timeout", async () => {
+		const { env } = await createEnv(() => new Promise(() => undefined));
 		vi.useFakeTimers();
 		try {
-			const { env } = createEnv(() => new Promise(() => undefined));
 			const pending = client(userContext(env)).triage({ text: "hi" });
+			// The policy read is real I/O; start the clock once the model call is out.
+			await vi.waitFor(() => expect(env.AI.run).toHaveBeenCalled());
 			await vi.advanceTimersByTimeAsync(2_600);
 			await expect(pending).resolves.toMatchObject({
 				status: "unavailable",
@@ -324,7 +328,7 @@ describe("triage", () => {
 	});
 
 	it("skips the model call when the stored policy is disabled", async () => {
-		const { env } = createEnv();
+		const { env } = await createEnv();
 		const c = client(userContext(env));
 		const { version: _version, ...defaults } = DEFAULT_AGENT_TURN_TRIAGE_POLICY;
 		await c.updatePolicy({
@@ -337,7 +341,9 @@ describe("triage", () => {
 	});
 
 	it("uses stored questions and thresholds", async () => {
-		const { env } = createEnv(async () => noulAnswers({ cost_spike: 0.3 }));
+		const { env } = await createEnv(async () =>
+			noulAnswers({ cost_spike: 0.3 }),
+		);
 		const c = client(userContext(env));
 		const instructions = "Does the agent report unexpected spend?";
 		await c.updatePolicy({
@@ -359,7 +365,7 @@ describe("triage", () => {
 	});
 
 	it("requires mcp:messaging.read for machine principals", async () => {
-		const { env } = createEnv();
+		const { env } = await createEnv();
 		await expect(
 			client(apiKeyContext(env, ["apps:read"])).triage({ text: "hi" }),
 		).rejects.toMatchObject({
@@ -372,7 +378,7 @@ describe("triage", () => {
 	});
 
 	it("does not answer or classify when installation configuration is unavailable", async () => {
-		const { env } = createEnv();
+		const { env } = await createEnv();
 		vi.mocked(getAgentTurnDefaults).mockRejectedValueOnce(
 			new Error("Installation configuration unavailable"),
 		);
@@ -385,7 +391,7 @@ describe("triage", () => {
 
 describe("labelReply", () => {
 	it("does not return an invented reply class", async () => {
-		const { env } = createEnv(async () => ({
+		const { env } = await createEnv(async () => ({
 			answers: {
 				reply_class: {
 					type: "choice",
@@ -406,8 +412,8 @@ describe("labelReply", () => {
 
 describe("policy", () => {
 	let env: CloudflareEnv;
-	beforeEach(() => {
-		({ env } = createEnv());
+	beforeEach(async () => {
+		({ env } = await createEnv());
 	});
 
 	const CUSTOM: AgentTurnTriagePolicyInput = {
@@ -507,9 +513,8 @@ const outcome = (
 });
 
 it("asks Clef only on a cold start and records the decision and its evidence", async () => {
-	const { env, sqlite, context, choose } = routingSetup();
+	const { env, unchecked, context, choose } = await routingSetup();
 	env.OS_URL = "https://console.example.test";
-	await seedRoutingOrg(context);
 	const finished = new Date(Date.now() - 60_000).toISOString();
 	await context.db.insert(workItems).values([
 		routingWork({
@@ -597,9 +602,11 @@ it("asks Clef only on a cold start and records the decision and its evidence", a
 	});
 
 	// A single result is enough to use the measured picker.
-	await context.db
-		.insert(workAttemptOutcomes)
-		.values(outcome("cheap", "codex/example", "low", "succeeded"));
+	await unchecked(() =>
+		context.db
+			.insert(workAttemptOutcomes)
+			.values(outcome("cheap", "codex/example", "low", "succeeded")),
+	);
 	await refreshRoutingOutcomeSnapshots(context.db);
 	const measured = await chooseCoding();
 	expect(judge).toHaveBeenCalledTimes(2);
@@ -675,27 +682,28 @@ it("asks Clef only on a cold start and records the decision and its evidence", a
 		scoring: { choices: [{ model: "codex/example", attempts: 0 }] },
 	});
 	// Seed settled history directly; routing does not admit Attempts.
-	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
-	await context.db.insert(workAttempts).values({
-		id: "cancelled-attempt",
-		orgId: ORG_1,
-		workItemId: "check-work",
-		executorType: "tedi",
-		executorId: "example",
-		attemptNumber: 1,
-		runtimeState: "cancelled",
-		outcome: "cancelled",
-		startedAt: finished,
-		heartbeatAt: finished,
-		finishedAt: finished,
-		metadata: {
-			routing: {
-				executor: "t3",
-				configuredModel: "claudeAgent/frontier",
-				effort: "high",
+	await unchecked(() =>
+		context.db.insert(workAttempts).values({
+			id: "cancelled-attempt",
+			orgId: ORG_1,
+			workItemId: "check-work",
+			executorType: "tedi",
+			executorId: "example",
+			attemptNumber: 1,
+			runtimeState: "cancelled",
+			outcome: "cancelled",
+			startedAt: finished,
+			heartbeatAt: finished,
+			finishedAt: finished,
+			metadata: {
+				routing: {
+					executor: "t3",
+					configuredModel: "claudeAgent/frontier",
+					effort: "high",
+				},
 			},
-		},
-	});
+		}),
+	);
 	expect((await chooseCheck()).selectedModel).toBe(frontier.model);
 	judge.mockResolvedValueOnce(
 		clefAnswer(0.8, {
@@ -792,7 +800,7 @@ it("asks Clef only on a cold start and records the decision and its evidence", a
 });
 
 it("keeps routes without computer use out of the draw, even on the same tool", async () => {
-	const { context, choose } = routingSetup();
+	const { context, choose } = await routingSetup();
 	await context.db.insert(workItems).values(
 		routingWork({
 			id: "desktop-task",
@@ -835,8 +843,7 @@ it.each([
 ] as const)(
 	"returns a bounded result when the %s judgment is refused or never answers",
 	async (decider, model, status, refusalReason, timeoutReason) => {
-		const { context, choose } = routingSetup();
-		await seedRoutingOrg(context);
+		const { context, choose } = await routingSetup();
 		const judge = vi.mocked(executeJevJudgment).mockClear();
 		judge.mockImplementationOnce(async (input) => {
 			input.onUnavailable?.("billing_monthly_credit_limit_reached");
@@ -871,7 +878,7 @@ it.each([
 );
 
 it("uses the executor quota when direct Codex reports provider failures but no provider quota", async () => {
-	const { choose } = routingSetup();
+	const { choose } = await routingSetup();
 	const result = await choose({
 		workItemId: "weekly-task",
 		tools: [
@@ -906,7 +913,7 @@ it("seeds a new route from its family and paces its shared subscription", async 
 	const now = Date.parse("2026-10-15T12:00:00Z");
 	const clock = vi.spyOn(Date, "now").mockReturnValue(now);
 	onTestFinished(() => clock.mockRestore());
-	const { context, choose } = routingSetup();
+	const { context, unchecked, choose } = await routingSetup();
 	const judge = vi.mocked(executeJevJudgment).mockClear();
 	const astra = "codex/gpt-6.3-astra";
 	const chooseAstra = (allowanceLeftPercent: number) =>
@@ -934,18 +941,20 @@ it("seeds a new route from its family and paces its shared subscription", async 
 	expect((await chooseAstra(0)).selectedModel).toBe(frontier.model);
 	for (let n = 0; n < 3; n++) {
 		const finishedAt = new Date(now - n * 7 * 86_400_000).toISOString();
-		await context.db.insert(workAttemptOutcomes).values([
-			{
-				...outcome(`astra-${n}`, "azure/gpt-6.2-astra", "low", "succeeded"),
-				tool: "opencode",
-				startedAt: finishedAt,
-				finishedAt,
-			},
-			{
-				...outcome(`other-${n}`, "other", "low", "rejected"),
-				finishedAt: new Date(now).toISOString(),
-			},
-		]);
+		await unchecked(() =>
+			context.db.insert(workAttemptOutcomes).values([
+				{
+					...outcome(`astra-${n}`, "azure/gpt-6.2-astra", "low", "succeeded"),
+					tool: "opencode",
+					startedAt: finishedAt,
+					finishedAt,
+				},
+				{
+					...outcome(`other-${n}`, "other", "low", "rejected"),
+					finishedAt: new Date(now).toISOString(),
+				},
+			]),
+		);
 	}
 	await refreshRoutingOutcomeSnapshots(context.db);
 	expect(await chooseAstra(100)).toMatchObject({
@@ -968,7 +977,7 @@ it("seeds a new route from its family and paces its shared subscription", async 
 });
 
 it("reserves the hard route for hard Work and prices it on Clef's cold menu", async () => {
-	const { context, choose } = routingSetup();
+	const { context, choose } = await routingSetup();
 	const workItemId = "tiered-work";
 	await context.db.insert(workItems).values(
 		routingWork({
@@ -1025,7 +1034,7 @@ it("reserves the hard route for hard Work and prices it on Clef's cold menu", as
 });
 
 it("starts at the cheaper ladder route and only advances after an agent failure on this Work version", async () => {
-	const { context, sqlite, choose } = routingSetup();
+	const { context, unchecked, choose } = await routingSetup();
 	const workItemId = "ladder-work";
 	const at = new Date().toISOString();
 	await context.db.insert(workItems).values(
@@ -1080,32 +1089,37 @@ it("starts at the cheaper ladder route and only advances after an agent failure 
 			],
 		});
 	expect((await chooseLadder()).selectedModel).toBe(cheap.model);
-	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
 	const failed = (
 		attemptNumber: number,
 		dispatchVersion: number,
 		failureSource: string,
 	) =>
-		context.db.insert(workAttempts).values({
-			id: `ladder-attempt-${attemptNumber}`,
-			orgId: ORG_1,
-			workItemId,
-			executorType: "external_agent",
-			executorId: "example",
-			executorSessionId: "example-session",
-			externalSessionKey: `example-${attemptNumber}`,
-			attemptNumber,
-			runtimeState: "finished",
-			outcome: "failed",
-			startedAt: at,
-			heartbeatAt: at,
-			finishedAt: at,
-			metadata: {
-				dispatchVersion,
-				failureSource,
-				routing: { executor: "t3", configuredModel: cheap.model, effort: null },
-			},
-		});
+		unchecked(() =>
+			context.db.insert(workAttempts).values({
+				id: `ladder-attempt-${attemptNumber}`,
+				orgId: ORG_1,
+				workItemId,
+				executorType: "external_agent",
+				executorId: "example",
+				executorSessionId: "example-session",
+				externalSessionKey: `example-${attemptNumber}`,
+				attemptNumber,
+				runtimeState: "finished",
+				outcome: "failed",
+				startedAt: at,
+				heartbeatAt: at,
+				finishedAt: at,
+				metadata: {
+					dispatchVersion,
+					failureSource,
+					routing: {
+						executor: "t3",
+						configuredModel: cheap.model,
+						effort: null,
+					},
+				},
+			}),
+		);
 	await failed(1, 2, "agent");
 	expect((await chooseLadder()).selectedModel).toBe(cheap.model);
 	await failed(2, 3, "runner");
@@ -1130,23 +1144,25 @@ it("starts at the cheaper ladder route and only advances after an agent failure 
 });
 
 it("prices a Bedrock route with no results of its own at Bedrock rates", async () => {
-	const { env, context, choose } = routingSetup();
+	const { env, unchecked, context, choose } = await routingSetup();
 	Object.assign(env, {
 		TEDIX_FLEET_AUTHORITY_MODE: "co-located",
 		AWS_BEDROCK_ACCOUNT_ID: "111111111111",
 	});
 	// Two Claude plan Haiku runs used 3,000 input and 400 output tokens in all.
-	await context.db.insert(workAttemptOutcomes).values(
-		[1, 2].map((n) => ({
-			...outcome(
-				`haiku-${n}`,
-				"claudeAgent/claude-haiku-5-5",
-				null,
-				"succeeded",
-			),
-			tokensIn: 1_500,
-			tokensOut: 200,
-		})),
+	await unchecked(() =>
+		context.db.insert(workAttemptOutcomes).values(
+			[1, 2].map((n) => ({
+				...outcome(
+					`haiku-${n}`,
+					"claudeAgent/claude-haiku-5-5",
+					null,
+					"succeeded",
+				),
+				tokensIn: 1_500,
+				tokensOut: 200,
+			})),
+		),
 	);
 	await publishProviderModelRate(context.db, {
 		id: "bedrock-haiku",
@@ -1189,7 +1205,7 @@ it("prices a Bedrock route with no results of its own at Bedrock rates", async (
 });
 
 it("records the task features on the routing decision", async () => {
-	const { context, choose } = routingSetup();
+	const { context, choose } = await routingSetup();
 	const features = { difficulty: "hard", area: "api", size: "large" } as const;
 	vi.mocked(extractWorkTaskFeatures).mockResolvedValueOnce(features);
 	const result = await choose({
@@ -1209,10 +1225,12 @@ it("records the task features on the routing decision", async () => {
 it("refreshes outcome summaries off the choice and keeps the stored one when a refresh fails", async () => {
 	// Production: the 20 s refresh during chooseTool stopped at its Postgres
 	// budget (57014), so routing ran without fresh outcomes.
-	const { context, choose } = routingSetup();
-	await context.db
-		.insert(workAttemptOutcomes)
-		.values(outcome("stored", "codex/example", "low", "succeeded"));
+	const { context, unchecked, choose } = await routingSetup();
+	await unchecked(() =>
+		context.db
+			.insert(workAttemptOutcomes)
+			.values(outcome("stored", "codex/example", "low", "succeeded")),
+	);
 	const chooseStored = () => choose({ tools: [threadTool([cheap])] });
 	const summarize = vi.mocked(summarizeRoutingOutcomes).mockClear();
 	expect((await chooseStored()).scoring?.choices[0]?.attempts).toBe(0);
@@ -1222,10 +1240,12 @@ it("refreshes outcome summaries off the choice and keeps the stored one when a r
 		failed: 0,
 	});
 	const finishedAt = new Date(Date.now() - 30_000).toISOString();
-	await context.db.insert(workAttemptOutcomes).values({
-		...outcome("later", "codex/example", "low", "succeeded"),
-		finishedAt,
-	});
+	await unchecked(() =>
+		context.db.insert(workAttemptOutcomes).values({
+			...outcome("later", "codex/example", "low", "succeeded"),
+			finishedAt,
+		}),
+	);
 	// Reading the stale snapshot queues the refresh and still returns the old count.
 	expect((await chooseStored()).scoring?.choices[0]?.attempts).toBe(1);
 	summarize.mockRejectedValueOnce(

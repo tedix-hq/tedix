@@ -1,8 +1,6 @@
-import { readFileSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { providerDeploymentScope } from "@tedix/api-contract/schemas/provider-execution";
-import { createDbClient, type DbClient } from "@tedix/db/client";
+import type { DbClient } from "@tedix/db/client";
 import {
 	buildProviderExecutionInsertStatement,
 	getProviderExecutionsByIds,
@@ -24,8 +22,7 @@ import {
 	it,
 	vi,
 } from "vite-plus/test";
-import { createD1Facade } from "../../../../../packages/db/src/test/d1-facade";
-import { schemaDdl } from "../../../../../packages/db/src/test/schema-ddl";
+import { migratedCoreFixture } from "../../../test/core-postgres";
 import { rebuildClosedCostRollups } from "../../jobs/daily-billing-and-catalog-maintenance";
 import { mapRowToCallCost } from "../../jobs/gateway-provider-call-cost";
 import type { BaseContext } from "../orpc";
@@ -61,7 +58,7 @@ function clientFor(db: DbClient, scopes = ["billing:read"]) {
 			userRole: "owner",
 			apiKey: { id: "key", name: "fictional", organizationId: ORG, scopes },
 			db,
-			env: { ENVIRONMENT: "test", DB: {} },
+			env: { ENVIRONMENT: "test" },
 			headers: new Headers(),
 			url: new URL("https://api.example.test/rpc/org-usage"),
 		} as unknown as BaseContext,
@@ -69,25 +66,7 @@ function clientFor(db: DbClient, scopes = ["billing:read"]) {
 }
 
 async function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	function migrate(name: string) {
-		sqlite.exec(
-			readFileSync(
-				new URL(
-					`../../../../../packages/db/drizzle/${name}/migration.sql`,
-					import.meta.url,
-				),
-				"utf8",
-			),
-		);
-	}
-	migrate("20261007112224_provider_cost_evidence");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		schemaDdl(organizations, tedis, tediCallCosts, providerExecutionAttempts),
-	);
-	migrate("20261022003703_billing_cost_rollups");
-	const db = createDbClient(createD1Facade(sqlite));
+	const { db } = await migratedCoreFixture();
 	await db.insert(organizations).values([
 		{ id: ORG, name: "Rollup Org", slug: "rollup-org" },
 		{ id: OTHER_ORG, name: "Other Org", slug: "other-org" },

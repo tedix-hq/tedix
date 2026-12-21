@@ -1,19 +1,8 @@
-import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
+import type { DbClient } from "@tedix/db/client";
 import { resolveOrganizationHostname } from "@tedix/db/queries/organization-domains";
-import { cmsDomainClaims, organizations } from "@tedix/db/schema";
-import { auditEvents } from "@tedix/db/schema/audit-events";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import {
-	afterEach,
-	beforeEach,
-	describe,
-	expect,
-	it,
-	vi,
-} from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { migratedCoreFixture } from "../../../test/core-postgres";
 import type { BaseContext } from "../orpc";
 const mocks = vi.hoisted(() => ({
 	member: vi.fn(),
@@ -52,8 +41,8 @@ const provider = {
 	custom_origin_server: "os-origin.tedix.dev",
 	ssl: { status: "active" },
 };
-let sqlite: DatabaseSync;
-let db: ReturnType<typeof createDbClient>;
+let core: Awaited<ReturnType<typeof migratedCoreFixture>>;
+let db: DbClient;
 
 function context(organizationId = "org-a") {
 	return {
@@ -96,20 +85,19 @@ async function beginClaim() {
 	return { api, claim: { claimId } };
 }
 
-beforeEach(() => {
+beforeEach(async () => {
 	vi.resetAllMocks();
-	sqlite = new DatabaseSync(":memory:");
-	db = createDbClient(createD1Facade(sqlite));
-	sqlite.exec(schemaDdl(organizations, cmsDomainClaims, auditEvents));
-	sqlite.exec(`CREATE TABLE cms_sites (id TEXT PRIMARY KEY, custom_domain TEXT);
-	INSERT INTO organizations (id,name,slug,features) VALUES ('org-a','Alpha','alpha','{"os":true}'),('org-b','Beta','beta','{"os":true}');`);
+	core = await migratedCoreFixture();
+	db = core.db;
+	await core.engine.exec(
+		`INSERT INTO organizations (id,name,slug,features) VALUES ('org-a','Alpha','alpha','{"os":true}'),('org-b','Beta','beta','{"os":true}');`,
+	);
 	mocks.member.mockResolvedValue({ status: "active", role: "owner" });
 	mocks.challenge.mockResolvedValue(true);
 	mocks.target.mockResolvedValue(true);
 	mocks.find.mockResolvedValue(null);
 	mocks.create.mockResolvedValue(provider);
 });
-afterEach(() => sqlite.close());
 
 describe("owner organization domains", () => {
 	it("routes only after ownership, certificate and CNAME checks pass", async () => {
@@ -119,11 +107,14 @@ describe("owner organization domains", () => {
 		});
 		const claim = { claimId: begun.claimId };
 		expect(
-			sqlite.prepare("SELECT action, resource_id FROM audit_events").get(),
-		).toEqual({
-			action: "organization.domain.begun",
-			resource_id: claim.claimId,
-		});
+			(await core.engine.query("SELECT action, resource_id FROM audit_events"))
+				.rows,
+		).toEqual([
+			{
+				action: "organization.domain.begun",
+				resource_id: claim.claimId,
+			},
+		]);
 		expect(begun).toMatchObject({
 			hostname: domain.hostname,
 			txtName: "_tedix-os.share.example.com",
@@ -266,9 +257,10 @@ it("retains a timed-out provider reservation until verified recovery, and retrie
 	await expect(api.removeCustomDomain(claim)).rejects.toMatchObject({
 		code: "CONFLICT",
 	});
-	sqlite
-		.prepare("UPDATE cms_domain_claims SET updated_at=? WHERE id=?")
-		.run("2000-01-01T00:00:00.000Z", claim.claimId);
+	await core.engine.query(
+		"UPDATE cms_domain_claims SET updated_at=$1 WHERE id=$2",
+		["2000-01-01T00:00:00.000Z", claim.claimId],
+	);
 	mocks.find.mockResolvedValueOnce(provider);
 	expect(await api.verifyCustomDomain(claim)).toMatchObject({
 		status: "active",

@@ -1,14 +1,10 @@
 import { createRouterClient } from "@orpc/server";
-import { DatabaseSync } from "node:sqlite";
 import { eq } from "drizzle-orm";
-import { createDbClient } from "@tedix/db/client";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { organizations } from "@tedix/db/schema/organizations";
 import { tedis } from "@tedix/db/schema/tedis";
-import { auditEvents } from "@tedix/db/schema/audit-events";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { migratedCoreFixture } from "../../../test/core-postgres";
 import type { BaseContext } from "../orpc";
 import { membersContractRouter } from "./members";
 
@@ -37,13 +33,7 @@ const tediId = "00000000-0000-4000-8000-000000000006";
 const TEDI_AVATAR = "https://images.fictional.example/cmo.png";
 
 async function fixture(role = "owner") {
-	const sqlite = new DatabaseSync(":memory:");
-	// The tedi row's optional runtime-profile references are not under test.
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(
-		schemaDdl(organizations, organizationMembers, auditEvents, tedis),
-	);
-	const db = createDbClient(createD1Facade(sqlite));
+	const { db, engine } = await migratedCoreFixture();
 	await db.insert(organizations).values([
 		{ id: org, name: "Fictional team", slug: "fictional-team" },
 		{ id: otherOrg, name: "Other team", slug: "other-team" },
@@ -105,7 +95,7 @@ async function fixture(role = "owner") {
 	} as BaseContext;
 	return {
 		db,
-		sqlite,
+		engine,
 		client: createRouterClient(membersContractRouter, { context }),
 		updateMember: (
 			id: string,
@@ -115,18 +105,20 @@ async function fixture(role = "owner") {
 				.update(organizationMembers)
 				.set(values)
 				.where(eq(organizationMembers.id, id)),
-		agentRow: () =>
-			sqlite
-				.prepare(
-					"SELECT kind, role, status, user_id AS userId FROM organization_members WHERE id = ?",
+		agentRow: async () =>
+			(
+				await engine.query<Record<string, unknown>>(
+					`SELECT kind, role, status, user_id AS "userId" FROM organization_members WHERE id = $1`,
+					[agent],
 				)
-				.get(agent),
-		auditEvent: (action: string) =>
-			sqlite
-				.prepare(
-					"SELECT actor_id, resource_id FROM audit_events WHERE action = ?",
+			).rows[0],
+		auditEvent: async (action: string) =>
+			(
+				await engine.query<Record<string, unknown>>(
+					"SELECT actor_id, resource_id FROM audit_events WHERE action = $1",
+					[action],
 				)
-				.get(action),
+			).rows[0],
 	};
 }
 
@@ -186,7 +178,7 @@ describe("member avatars resolve from identity data", () => {
 
 describe("member invitations", () => {
 	it("retains the inviter and distinguishes requested from a saved invitation without a provider", async () => {
-		const { client, sqlite } = await fixture();
+		const { client, engine } = await fixture();
 		const result = await client.inviteMember({
 			organizationId: org,
 			email: "cedar@example.test",
@@ -196,12 +188,13 @@ describe("member invitations", () => {
 			invitedBy: "river",
 			status: "invited",
 		});
-		const events = sqlite
-			.prepare("SELECT actor_id, action FROM audit_events ORDER BY rowid")
-			.all();
+		// One batch can stamp both rows with the same time.
+		const { rows: events } = await engine.query(
+			"SELECT actor_id, action FROM audit_events ORDER BY action",
+		);
 		expect(events).toEqual([
-			{ actor_id: "river", action: "member.invite_requested" },
 			{ actor_id: "river", action: "member.invitation_created" },
+			{ actor_id: "river", action: "member.invite_requested" },
 		]);
 	});
 
@@ -243,7 +236,7 @@ describe("member identity", () => {
 			role: "member",
 			customPermissions: null,
 		});
-		expect(auditEvent("member.identity_set")).toMatchObject({
+		expect(await auditEvent("member.identity_set")).toMatchObject({
 			actor_id: "river",
 			resource_id: agent,
 		});
@@ -264,7 +257,7 @@ describe("member identity", () => {
 		await expect(client.setMemberIdentity(input)).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
-		expect(agentRow()).toMatchObject({ kind: "human" });
+		expect(await agentRow()).toMatchObject({ kind: "human" });
 	});
 
 	it.each([
@@ -276,7 +269,7 @@ describe("member identity", () => {
 		await expect(client.setMemberIdentity(browserInput)).rejects.toMatchObject({
 			code: "CONFLICT",
 		});
-		expect(agentRow()).toMatchObject({ kind: "human", ...values });
+		expect(await agentRow()).toMatchObject({ kind: "human", ...values });
 	});
 
 	it("requires an active, distinct human in the same organization", async () => {
@@ -302,7 +295,7 @@ describe("member identity", () => {
 		).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
-		expect(agentRow()).toMatchObject({ kind: "human" });
+		expect(await agentRow()).toMatchObject({ kind: "human" });
 	});
 });
 
@@ -313,7 +306,7 @@ describe("browser agent suspension", () => {
 		await updateMember(person, { role: "member" });
 		let statusAtLogout: unknown;
 		provider.logout.mockImplementationOnce(async () => {
-			statusAtLogout = agentRow()?.status;
+			statusAtLogout = (await agentRow())?.status;
 			return {
 				ok: false,
 				code: 503,
@@ -322,11 +315,11 @@ describe("browser agent suspension", () => {
 		});
 		await expect(client.suspendAgentSeat(seat)).rejects.toThrow();
 		expect(statusAtLogout).toBe("deactivated");
-		expect(agentRow()?.status).toBe("deactivated");
-		expect(auditEvent("member.agent_suspended")).toMatchObject({
+		expect((await agentRow())?.status).toBe("deactivated");
+		expect(await auditEvent("member.agent_suspended")).toMatchObject({
 			actor_id: "river",
 		});
-		expect(auditEvent("member.agent_sessions_revoked")).toBeUndefined();
+		expect(await auditEvent("member.agent_sessions_revoked")).toBeUndefined();
 		const retry = await client.suspendAgentSeat(seat);
 		expect(retry.data).toMatchObject({
 			id: agent,
@@ -337,7 +330,7 @@ describe("browser agent suspension", () => {
 			["juniper-provider"],
 			["juniper-provider"],
 		]);
-		expect(auditEvent("member.agent_sessions_revoked")).toMatchObject({
+		expect(await auditEvent("member.agent_sessions_revoked")).toMatchObject({
 			actor_id: "river",
 		});
 	});
@@ -349,7 +342,7 @@ describe("browser agent suspension", () => {
 		await expect(client.suspendAgentSeat(seat)).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
-		expect(agentRow()).toMatchObject({ role: "owner", status: "active" });
+		expect(await agentRow()).toMatchObject({ role: "owner", status: "active" });
 		expect(provider.logout).not.toHaveBeenCalled();
 	});
 
@@ -380,7 +373,7 @@ describe("browser agent suspension", () => {
 		await expect(
 			client.suspendAgentSeat({ ...seat, organizationId: otherOrg }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(agentRow()?.status).toBe("active");
+		expect((await agentRow())?.status).toBe("active");
 		expect(provider.logout).not.toHaveBeenCalled();
 	});
 });
@@ -402,15 +395,19 @@ it.each([
 ])(
 	"leaves memberships unchanged if audit storage fails while $name",
 	async ({ mutate }) => {
-		const { client, sqlite } = await fixture();
-		const members = () =>
-			sqlite.prepare("SELECT * FROM organization_members ORDER BY id").all();
-		const before = members();
-		sqlite.exec(
-			"CREATE TRIGGER fail_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END",
-		);
+		const { client, engine } = await fixture();
+		const members = async () =>
+			(await engine.query("SELECT * FROM organization_members ORDER BY id"))
+				.rows;
+		const before = await members();
+		await engine.exec(`
+			CREATE FUNCTION fail_audit() RETURNS trigger LANGUAGE plpgsql AS $$
+			BEGIN RAISE EXCEPTION 'audit unavailable'; END $$;
+			CREATE TRIGGER fail_audit BEFORE INSERT ON audit_events
+			FOR EACH ROW EXECUTE FUNCTION fail_audit();
+		`);
 		await expect(mutate(client)).rejects.toThrow();
-		expect(members()).toEqual(before);
+		expect(await members()).toEqual(before);
 	},
 );
 

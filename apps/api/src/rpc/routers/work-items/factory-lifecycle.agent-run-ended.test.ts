@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+	seedUnchecked,
+} from "../../../../test/core-postgres";
 import { externalAgentPrincipals } from "@tedix/db/schema/external-agent-identity";
-import { workAttempts } from "@tedix/db/schema/work-attempts";
 import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import type { BaseContext } from "../../orpc";
 import { settleAttemptProcedure } from "./attempt-heartbeat-settle";
@@ -40,11 +41,9 @@ async function fixture(
 	sourceSessionKey?: string,
 	provenance?: { source: string; sessionKey: string },
 ) {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite.exec(
-		"INSERT INTO organizations(id,name,slug) VALUES('org','Org','org')",
-	);
-	const db = createDbClient(createD1Facade(sqlite));
+	const core = await migratedCoreFixture();
+	const db = core.db;
+	await seedCoreOrganizations(db, "org");
 	const now = Date.now();
 	await db.insert(externalAgentPrincipals).values({
 		id: "bot",
@@ -69,27 +68,20 @@ async function fixture(
 		stewardId: "tedi-1",
 		createdAt: new Date(now).toISOString(),
 	});
-	sqlite
-		.prepare(
-			"UPDATE work_items SET disposition='accepted', work_kind='coding', acceptance_contract=? WHERE id=?",
-		)
-		.run(JSON.stringify({ version: 1, doneLooksLike: "Renamed." }), id);
+	await core.engine.query(
+		"UPDATE work_items SET disposition='accepted', work_kind='coding', acceptance_contract=$1 WHERE id=$2",
+		[JSON.stringify({ version: 1, doneLooksLike: "Renamed." }), id],
+	);
 	// Seed the running Attempt directly; admission is outside this suite.
-	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
-	await db.insert(workAttempts).values({
-		id: "attempt-1",
-		admissionId: "admission-1",
-		orgId: "org",
-		workItemId: id,
-		executorType: "external_agent",
-		executorId: "bot",
-		executorSessionId: "session",
-		externalSessionKey: "codex:run",
-		attemptNumber: 1,
-		startedAt: new Date(now).toISOString(),
-		heartbeatAt: new Date(now).toISOString(),
-		expiresAt: new Date(now + 300000).toISOString(),
-	});
+	const at = (ms: number) => `'${new Date(ms).toISOString()}'`;
+	await seedUnchecked(
+		core.engine,
+		`INSERT INTO work_attempts (id, admission_id, org_id, work_item_id, executor_type,
+			executor_id, executor_session_id, external_session_key, attempt_number,
+			started_at, heartbeat_at, expires_at)
+		VALUES ('attempt-1', 'admission-1', 'org', '${id}', 'external_agent', 'bot',
+			'session', 'codex:run', 1, ${at(now)}, ${at(now)}, ${at(now + 300000)})`,
+	);
 	session.mockResolvedValue({
 		session: {
 			externalSessionKey: "codex:run",
