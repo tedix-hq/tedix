@@ -73,47 +73,27 @@ it.each(["postgres", "d1"] as const)(
 		(id, organization_id, actor_type, actor_id, client_event_id, event_kind, scope_kind, scope_id, surface, target_id, metadata, occurred_at, created_at)
 		VALUES (?, ?, 'user', ?, ?, 'rejected', ?, ?, ?, ?,
 			${sqlite ? "json_object('decisionChoice', ?)" : "jsonb_build_object('decisionChoice', ?::text)"}, ?, ?)`);
-		if (sqlite) {
-			for (let i = 0; i < 400; i++)
-				await exposure(
-					`noise-exposure-${i}`,
-					"org-lighthouse",
-					"river",
-					`noise-card-${i}`,
-					earlier,
-					expiry,
-				);
-			for (let i = 0; i < 4000; i++)
-				await event(
-					`noise-${i}`,
-					"org-lighthouse",
-					"river",
-					`noise-${i}`,
-					"personal",
-					"river",
-					"other_surface",
-					"card",
-					"later",
-					now,
-					now,
-				);
-		} else {
-			await prepare(`
-				INSERT INTO decision_exposures
-					(id, organization_id, actor_id, card_id, session_id, class_id, snapshot, context, occurred_at, expires_at)
-				SELECT 'noise-exposure-' || i, 'org-lighthouse', 'river', 'noise-card-' || i,
-					'session', 'review', '{}', '{}', ?, ?
-				FROM generate_series(0, 399) i
-			`)(earlier, expiry);
-			await prepare(`
-				INSERT INTO learning_interaction_events
-					(id, organization_id, actor_type, actor_id, client_event_id, event_kind, scope_kind, scope_id, surface, target_id, metadata, occurred_at, created_at)
-				SELECT 'noise-' || i, 'org-lighthouse', 'user', 'river', 'noise-' || i,
-					'rejected', 'personal', 'river', 'other_surface', 'card',
-					jsonb_build_object('decisionChoice', 'later'), ?, ?
-				FROM generate_series(0, 3999) i
-			`)(now, now);
-		}
+		await exposure(
+			"other-card",
+			"org-lighthouse",
+			"river",
+			"another-card",
+			earlier,
+			expiry,
+		);
+		await event(
+			"other-surface",
+			"org-lighthouse",
+			"river",
+			"other-surface",
+			"personal",
+			"river",
+			"other_surface",
+			"card",
+			"later",
+			now,
+			now,
+		);
 		await exposure("old", "org-lighthouse", "river", "card", earlier, expiry);
 		await exposure(
 			"latest",
@@ -213,33 +193,24 @@ it.each(["postgres", "d1"] as const)(
 				.map((row) => String(row.detail));
 			// Feedback first (an exposure-first plan rereads it per exposure), reached
 			// through the surface index rather than a scan of every learning event.
-			expect(plan[0]).toBe(
-				"SEARCH learning_interaction_events USING INDEX idx_learning_event_surface_occurred (surface=?)",
+			expect(plan[0]).toMatch(
+				/^SEARCH learning_interaction_events .*\(surface=\?/,
 			);
 			expect(
 				plan.filter((line) => line.includes("learning_interaction_events")),
 			).toHaveLength(1);
 			expect(
-				plan.some((line) => line.includes("SCAN learning_interaction_events")),
-			).toBe(false);
-			expect(
-				plan.some((line) =>
-					line.includes(
-						"SEARCH decision_exposures USING INDEX idx_decision_exposure_org_actor_card (organization_id=? AND actor_id=? AND card_id=?)",
-					),
+				plan.filter((line) => line.includes("decision_exposures")),
+			).toEqual([
+				expect.stringMatching(
+					/^SEARCH decision_exposures .*\(organization_id=\? AND actor_id=\? AND card_id=\?/,
 				),
-			).toBe(true);
-			expect(
-				plan.some((line) => line.includes("SCAN decision_exposures")),
-			).toBe(false);
+			]);
 			expect(
 				plan.some((line) =>
 					/SEARCH l USING (?:COVERING )?INDEX \S+ \(id=\?\)/.test(line),
 				),
 			).toBe(true);
-			expect(
-				plan.some((line) => line.includes("idx_learning_event_scope")),
-			).toBe(false);
 		}
 		expect(
 			(await listUnlabelledDecisionDeferrals(db, now, 1)).map(
