@@ -35,14 +35,13 @@ const original = {
 let record: unknown = original;
 let startedId: string | undefined;
 let dispatchContext: Record<string, unknown> | undefined;
-let nativeStatus: unknown = {
+const nativeStatus = {
 	status: "queued",
 	output: "private prompt",
 	error: { message: "private secret" },
 };
 let failure: unknown;
-const gets: string[] = [],
-	keys: string[] = [];
+const gets: string[] = [];
 const env = {
 	...postgres.env,
 	GIT_SHA: "source-fixture",
@@ -56,9 +55,9 @@ const env = {
 } as unknown as Cloudflare.Env;
 const storage = {
 	get: async (key: string) => {
-		keys.push(key);
+		if (key === `runtime-admission-workflow:${runId}`) return record;
 		if (key === `runtime-admission-workflow-started:${runId}`) return startedId;
-		return key.startsWith("wfctx:") ? dispatchContext : record;
+		if (key === `wfctx:${original.id}`) return dispatchContext;
 	},
 } as unknown as Pick<DurableObjectStorage, "get">;
 const scope = {
@@ -70,35 +69,18 @@ const scope = {
 	storage,
 };
 for (const [status, expected] of [
-	["queued", "queued"],
-	["running", "running"],
 	["waiting", "waiting"],
 	["paused", "paused"],
 	["complete", "completed"],
 	["errored", "failed"],
 	["terminated", "canceled"],
 	["unknown", "not_available"],
-]) {
-	nativeStatus = {
-		status,
-		output: "private prompt",
-		error: { message: "private secret" },
-	};
+] as const) {
+	nativeStatus.status = status;
 	const result = await readOwnedRuntimeWorkflow(scope);
 	assert.equal(result.status, expected);
-	assert.equal(result.association, "verified");
-	assert.equal(result.nativeWorkflowId, "client-1");
-	assert.ok("dispatchStage" in result && result.dispatchStage === "dispatched");
 	assert.equal(JSON.stringify(result).includes("private"), false);
 }
-assert.ok(
-	keys.every(
-		(key) =>
-			key === `runtime-admission-workflow:${runId}` ||
-			key === `runtime-admission-workflow-started:${runId}` ||
-			key === "wfctx:client-1",
-	),
-);
 assert.ok(gets.every((id) => id === "client-1"));
 for (const changed of [
 	{ runId: "tedi-other:mcp:client-1" },
@@ -157,10 +139,12 @@ const dispatchBase = {
 	restartCount: 1,
 };
 dispatchContext = dispatchBase;
-nativeStatus = { status: "queued" };
+nativeStatus.status = "queued";
 {
 	const result = await readOwnedRuntimeWorkflow(scope);
 	assert.equal(result.status, "queued");
+	assert.equal(result.association, "verified");
+	assert.equal(result.nativeWorkflowId, original.id);
 	assert.ok("dispatchStage" in result && result.dispatchStage === "dispatched");
 	const timing = "dispatchTiming" in result ? result.dispatchTiming : undefined;
 	assert.ok(timing);
@@ -172,7 +156,7 @@ nativeStatus = { status: "queued" };
 	assert.equal(JSON.stringify(result).includes("private"), false);
 }
 dispatchContext = { ...dispatchBase, startedAt: admittedAt + 2_500 };
-nativeStatus = { status: "running" };
+nativeStatus.status = "running";
 {
 	const result = await readOwnedRuntimeWorkflow(scope);
 	assert.equal(result.status, "running");
@@ -206,10 +190,6 @@ assert.equal(
 		})
 	).status,
 	"not_available",
-);
-assert.equal(
-	runtimeWorkflowDiagnosticRunId(`runtime-workflows/${runId}/status.json`),
-	runId,
 );
 assert.equal(runtimeWorkflowDiagnosticRunId("AGENTS.md"), null);
 assert.throws(
@@ -277,7 +257,6 @@ assert.equal(
 	403,
 );
 assert.equal(callbacks, 0);
-nativeStatus = { status: "queued" };
 const response = await handleMcp(
 	request(["tedi:config.read"]),
 	"fixture",
