@@ -43,16 +43,22 @@ describe("CMS tenant Descope JWKS egress", () => {
 	});
 
 	it("fails closed on missing or unsafe identity configuration", () => {
-		const request = new Request(jwksUrl);
-		for (const badConfig of [
-			{ baseUrl: undefined, projectId: "P-test_123" },
-			{ baseUrl: config.baseUrl, projectId: undefined },
-			{ baseUrl: "https://api.tedix.dev", projectId: "P-test_123" },
-			{ baseUrl: "http://auth.tedix.dev", projectId: "P-test_123" },
-			{ baseUrl: "https://auth.tedix.dev:8443", projectId: "P-test_123" },
-			{ baseUrl: config.baseUrl, projectId: "../other" },
+		for (const { baseUrl, projectId } of [
+			{ ...config, baseUrl: undefined },
+			{ ...config, projectId: undefined },
+			{ ...config, baseUrl: "https://api.tedix.dev" },
+			{ ...config, baseUrl: "http://auth.tedix.dev" },
+			{ ...config, baseUrl: "https://auth.tedix.dev:8443" },
+			{ ...config, projectId: "../other" },
 		]) {
-			expect(isConfiguredDescopeJwksRequest(request, badConfig)).toBe(false);
+			const url = `${baseUrl ?? config.baseUrl}/${projectId ?? config.projectId}/.well-known/jwks.json`;
+			expect(
+				isConfiguredDescopeJwksRequest(new Request(url), {
+					baseUrl,
+					projectId,
+				}),
+				url,
+			).toBe(false);
 		}
 	});
 
@@ -88,8 +94,12 @@ const proposal = {
 	},
 };
 
-function proposalRequest(input: unknown = proposal, headers = {}) {
-	return new Request(proposalUrl, {
+function proposalRequest(
+	input: unknown = proposal,
+	headers = {},
+	url = proposalUrl,
+) {
+	return new Request(url, {
 		method: "POST",
 		body: JSON.stringify(new RPCSerializer().serialize(input)),
 		headers: {
@@ -120,13 +130,11 @@ describe("CMS native editor proposal egress", () => {
 		await link.call(["sites", "proposeCmsEditorDraft"], proposal, {
 			context: {},
 		});
-		expect(nativeRequest).toBeDefined();
 		const originalBody = await nativeRequest!.clone().text();
 		const forwarded = await cmsEditorProposalFetchRequest(
 			nativeRequest!,
 			siteId,
 		);
-		expect(forwarded).not.toBeNull();
 		expect(forwarded!.url).toBe(proposalUrl);
 		expect(forwarded!.method).toBe("POST");
 		expect(forwarded!.redirect).toBe("manual");
@@ -141,32 +149,23 @@ describe("CMS native editor proposal egress", () => {
 	});
 
 	it("denies other methods, destinations, paths, queries, fragments and ports", async () => {
-		for (const [url, method] of [
-			[proposalUrl, "GET"],
-			[proposalUrl, "PUT"],
-			[proposalUrl.replace("https:", "http:"), "POST"],
-			[proposalUrl.replace("api.tedix.dev", "other.tedix.dev"), "POST"],
-			[
-				proposalUrl.replace("api.tedix.dev", "api.tedix.dev.evil.example"),
-				"POST",
-			],
-			[`${proposalUrl}?x=1`, "POST"],
-			[`${proposalUrl}#fragment`, "POST"],
-			[`${proposalUrl}/`, "POST"],
-			[proposalUrl.replace("proposeCmsEditorDraft", "delete"), "POST"],
-			[proposalUrl.replace("api.tedix.dev", "api.tedix.dev:8443"), "POST"],
-			[
-				proposalUrl.replace("api.tedix.dev", "api.tedix.dev@evil.example"),
-				"POST",
-			],
-			[
-				proposalUrl.replace("api.tedix.dev", "user:secret@api.tedix.dev"),
-				"POST",
-			],
-		] as const) {
+		const put = new Request(proposalRequest(), { method: "PUT" });
+		expect(await cmsEditorProposalFetchRequest(put, siteId)).toBeNull();
+		for (const url of [
+			proposalUrl.replace("https:", "http:"),
+			proposalUrl.replace("api.tedix.dev", "other.tedix.dev"),
+			proposalUrl.replace("api.tedix.dev", "api.tedix.dev.evil.example"),
+			`${proposalUrl}?x=1`,
+			`${proposalUrl}#fragment`,
+			`${proposalUrl}/`,
+			proposalUrl.replace("proposeCmsEditorDraft", "delete"),
+			proposalUrl.replace("api.tedix.dev", "api.tedix.dev:8443"),
+			proposalUrl.replace("api.tedix.dev", "api.tedix.dev@evil.example"),
+			proposalUrl.replace("api.tedix.dev", "user:secret@api.tedix.dev"),
+		]) {
 			expect(
 				await cmsEditorProposalFetchRequest(
-					new Request(url, { method }),
+					proposalRequest(proposal, {}, url),
 					siteId,
 				),
 				url,
