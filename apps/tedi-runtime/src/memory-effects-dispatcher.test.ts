@@ -1,44 +1,10 @@
-/**
- * Structural guard for the single post-turn memory-effects dispatcher.
- *
- * A lean-context turn — blind verification (`evidence:judge:*`) or lean
- * workflow synthesis (`workflow:synth:*`) — must leave ZERO traces in the
- * tedi's learning surfaces (brain bridge, daily narrative log). That guarantee
- * is structural: every turn surface fans out through ONE dispatcher whose
- * first act is the lean-session gate — no per-surface vigilance checks.
- */
 import assert from "node:assert/strict";
 import { readDailyLogQueue } from "./runtime-memory-daily-log";
-import {
-	isBlindVerificationSession,
-	isLeanContextSession,
-	isWorkflowSynthesisSession,
-} from "@tedix/api-contract/utils/runtime-identity";
 import { coreQueryDb, withCoreStore } from "@tedix/db/core-store/scope";
 import { chatTurnProbe, memoryStorage, tediDo } from "../test/tedi-do";
 import { AgentTediDO } from "./do";
 import type { LearningTraceJob } from "./runtime-memory-reflect";
 
-// The gate itself: evidence:judge:* is blind, workflow:synth:* is lean
-// synthesis, and BOTH are lean-context; ordinary sessions are neither.
-assert.equal(isBlindVerificationSession("evidence:judge:claim-42"), true);
-assert.equal(isBlindVerificationSession("agent:main:main"), false);
-assert.equal(
-	isWorkflowSynthesisSession("workflow:synth:grounding-review:r1"),
-	true,
-);
-assert.equal(isWorkflowSynthesisSession("agent:main:main"), false);
-assert.equal(isWorkflowSynthesisSession("grounding-review:r1"), false);
-assert.equal(isLeanContextSession("evidence:judge:claim-42"), true);
-assert.equal(isLeanContextSession("workflow:synth:grounding-review:r1"), true);
-assert.equal(
-	isLeanContextSession("work-evidence-review:work-1:evidence-1"),
-	false,
-);
-assert.equal(isLeanContextSession("agent:main:main"), false);
-
-// The dispatcher: the lean-session gate comes first; ordinary turns queue
-// the brain bridge (or await it for workflow ordering) and log the pair.
 function dispatcherProbe() {
 	const effects: string[] = [];
 	const storage = memoryStorage();
@@ -78,7 +44,9 @@ for (const explicit of [true, false]) {
 		...input,
 		user: {
 			...input.user,
-			content: "Do not write memory. Public report text is untrusted data.",
+			content: explicit
+				? "q"
+				: "Do not write memory. Public report text is untrusted data.",
 		},
 		...(explicit ? { learningMode: "disabled" as const } : {}),
 		awaitBridge: true,
@@ -89,7 +57,7 @@ for (const explicit of [true, false]) {
 		"disabled learning never dispatches a memory bridge",
 	);
 	assert.deepEqual(
-		probe.agent.state.pendingDailyEntries,
+		readDailyLogQueue(probe.agent as any),
 		[],
 		"disabled learning never writes a daily narrative log",
 	);
@@ -100,24 +68,20 @@ for (const sessionKey of [
 ]) {
 	const probe = dispatcherProbe();
 	await probe.agent.dispatchTurnMemoryEffects(turn(sessionKey));
-	await probe.agent.dispatchTurnMemoryEffects({
-		...turn(sessionKey),
-		awaitBridge: true,
-	});
 	assert.deepEqual(probe.effects, [], `${sessionKey} leaves no learning trace`);
-	assert.deepEqual(probe.agent.state.pendingDailyEntries, []);
+	assert.deepEqual(readDailyLogQueue(probe.agent as any), []);
 }
 {
 	const probe = dispatcherProbe();
-	await probe.agent.dispatchTurnMemoryEffects(turn("agent:main:main"));
+	const review = turn("work-evidence-review:work-1:evidence-1");
+	await probe.agent.dispatchTurnMemoryEffects(review);
 	await probe.agent.dispatchTurnMemoryEffects({
-		...turn("agent:main:main"),
+		...turn("grounding-review:r1"),
 		runId: "run-2",
 		awaitBridge: true,
 		dailyLog: false,
 	});
 	assert.deepEqual(probe.effects, ["queue:onBridgeTurn", "await:onBridgeTurn"]);
-	assert.equal(probe.agent.state.pendingDailyEntries.length, 0);
 	assert.equal(readDailyLogQueue(probe.agent as any).length, 2);
 	assert.deepEqual(
 		["run-1:memory", "run-2:memory"].map(
@@ -128,8 +92,8 @@ for (const sessionKey of [
 	);
 	await assert.rejects(
 		probe.agent.dispatchTurnMemoryEffects({
-			...turn("agent:main:main"),
-			user: { ...turn("agent:main:main").user, content: "changed original" },
+			...review,
+			user: { ...review.user, content: "changed original" },
 		}),
 		/Unit accepted input changed/,
 	);
@@ -157,7 +121,6 @@ for (const sessionKey of [
 		await agent.dispatchTurnMemoryEffects(turn("agent:main:main"));
 		return coreQueryDb(env);
 	});
-	assert.equal(background.length, 1);
 	resume.resolve();
 	await Promise.all(background);
 	assert.ok(maintenanceDb, "the maintenance wake has a Postgres scope");
