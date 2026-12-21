@@ -13,7 +13,6 @@ import {
 import {
 	TEDIX_CLI_OAUTH_CLIENT_ID,
 	TEDIX_CLI_OAUTH_REDIRECT_URI,
-	encodeTedixCliOAuthRelayState,
 } from "@tedix/auth/oauth-client-registration";
 import { buildPlatformOrigin } from "@tedix/tenant-directory";
 import { scopesBeyondGrant, validatedLoginTenant } from "./oauth-tenant";
@@ -23,7 +22,11 @@ import {
 	writeWorkspaceCredentials,
 } from "./credential-store";
 import { runLoopbackCapture } from "./oauth-loopback";
-import { openWithSystem } from "./open";
+import {
+	accessTokenExpiresAtSeconds,
+	openBrowser,
+	prepareTedixCliAuthorization,
+} from "./oauth-authorization";
 import { DEFAULT_OS_ORIGIN } from "./os-config";
 import {
 	isMultiOrganizationMcpUrl,
@@ -53,24 +56,7 @@ export const TEDIX_OAUTH_LOGO_URI =
 	process.env.TEDIX_OAUTH_LOGO_URI?.trim() ||
 	`${DEFAULT_OS_ORIGIN}/images/tedi-astronaut-waving.png`;
 
-export function openBrowser(
-	url: string,
-	platform?: NodeJS.Platform,
-	exec?: Parameters<typeof openWithSystem>[2],
-): void {
-	// The desktop app shows the address to copy in case no browser opens.
-	if (process.env.TEDIX_DESKTOP_APP === "1") console.error(url);
-	if (!openWithSystem(url, platform, exec))
-		console.error(`Open this URL to log in:\n${url}`);
-}
-
-function expiry(
-	token: string | undefined,
-	fallback?: number,
-): number | undefined {
-	const exp = token ? decodeJwtPayload(token)?.exp : undefined;
-	return typeof exp === "number" && Number.isFinite(exp) ? exp : fallback;
-}
+export { openBrowser, prepareTedixCliAuthorization };
 
 export interface WorkspaceOAuthProviderOptions {
 	workspace?: string;
@@ -97,24 +83,6 @@ export interface WorkspaceOAuthProviderOptions {
 		authorizationUrl: URL,
 		expectedState: string,
 	) => Promise<URLSearchParams>;
-}
-
-export function prepareTedixCliAuthorization(input: {
-	authorizationUrl: URL;
-	expectedState: string;
-	loopbackPort: number;
-}): { authorizationUrl: URL; expectedState: string } {
-	const authorizationUrl = new URL(input.authorizationUrl);
-	const expectedState = encodeTedixCliOAuthRelayState(
-		input.expectedState,
-		input.loopbackPort,
-	);
-	authorizationUrl.searchParams.set("state", expectedState);
-	authorizationUrl.searchParams.set(
-		"redirect_uri",
-		TEDIX_CLI_OAUTH_REDIRECT_URI,
-	);
-	return { authorizationUrl, expectedState };
 }
 
 /** Workspace-scoped persistence and browser UX for the SDK OAuth engine. */
@@ -428,12 +396,7 @@ export class WorkspaceOAuthProvider implements OAuthClientProvider {
 		workspace?: string,
 	): Promise<void> {
 		this.#tokens = tokens;
-		const duration = tokens.expires_in;
-		const fallback =
-			typeof duration === "number" && Number.isFinite(duration) && duration >= 0
-				? Math.floor(Date.now() / 1000) + duration
-				: undefined;
-		this.#accessTokenExpiresAtSeconds = expiry(tokens.access_token, fallback);
+		this.#accessTokenExpiresAtSeconds = accessTokenExpiresAtSeconds(tokens);
 		if (workspace) {
 			// A stored refresh must save the rotation even for a read-only provider.
 			const credential = {
