@@ -1,5 +1,6 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { WorkEvidenceSchema } from "@tedix/api-contract/schemas/work-evidence";
+import { coreTable } from "../../core-store/client";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedPostgres } from "../../test/test-postgres";
@@ -342,10 +343,17 @@ describe("server-derived historical publication facts", () => {
 });
 
 it("filters the evidence ledger before paging across tied and older timestamps", async () => {
-	// Allow a foreign-org decoy with the same Work ID so the org predicate is exercised.
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	onTestFinished(() => sqlite.close());
-	const db = createDbQueryClient(createD1Facade(sqlite));
+	const { db, engine } = await fixture();
+	const foreignWorkId = "66666666-6666-4666-8666-666666666666";
+	await engine.query(
+		"INSERT INTO organizations (id,name,slug) VALUES ($1,'Other','other')",
+		[otherId],
+	);
+	await engine.query(
+		`INSERT INTO work_items (id,org_id,title,disposition,admission_spec_revision,created_at)
+		VALUES ($1,$2,'Other work','accepted','test',$4), ($3,$1,'Foreign work','accepted','test',$4)`,
+		[otherId, orgId, foreignWorkId, now],
+	);
 	const filters = {
 		orgId,
 		workItemId: id,
@@ -364,8 +372,8 @@ it("filters the evidence ledger before paging across tied and older timestamps",
 		{ id: "a" },
 		{ id: "b" },
 		{ id: "c", submittedAt: "2026-09-30T00:00:00.000Z" },
-		{ id: "d", orgId: otherId },
-		{ id: "e", workItemId: otherId },
+		{ id: "d", orgId: otherId, workItemId: foreignWorkId, attemptId: null },
+		{ id: "e", workItemId: otherId, attemptId: null },
 		{ id: "f", attemptId: null },
 		{ id: "g", claimKey: "other" },
 		{
@@ -378,9 +386,24 @@ it("filters the evidence ledger before paging across tied and older timestamps",
 	] as const;
 	for (const row of rows) {
 		await db
-			.insert(workEvidence)
+			.insert(coreTable(db, workEvidence))
 			.values({ ...evidence, ...row, uri: `artifacts:${row.id}` });
 	}
+	const foreign = await listWorkItemEvidence(db, {
+		orgId,
+		workItemId: foreignWorkId,
+	});
+	expect(foreign.data).toEqual([]);
+	expect(foreign.nextCursor).toBeNull();
+	const allAttempts = await listWorkItemEvidence(db, { orgId, workItemId: id });
+	expect(allAttempts.data.map((row) => row.id)).toEqual([
+		"h",
+		"g",
+		"f",
+		"b",
+		"a",
+		"c",
+	]);
 	const first = await listWorkItemEvidence(db, { ...filters, limit: 1 });
 	expect(first.data.map((row) => row.id)).toEqual(["b"]);
 	expect(first.nextCursor).not.toBeNull();
