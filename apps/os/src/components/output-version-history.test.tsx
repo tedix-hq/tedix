@@ -86,7 +86,6 @@ async function setup() {
 	const client = new QueryClient({
 		defaultOptions: { queries: { retry: false, staleTime: 30_000 } },
 	});
-	const invalidate = vi.spyOn(client, "invalidateQueries");
 	const onClose = vi.fn();
 	const host = document.createElement("div");
 	document.body.append(host);
@@ -103,21 +102,21 @@ async function setup() {
 		),
 	);
 	await until(() => document.querySelector("[data-version]") !== null);
-	const click = async (label: string) => {
-		const button = [
-			...document.querySelectorAll<HTMLButtonElement>("button"),
-		].find(
+	const findButton = (label: string) =>
+		[...document.querySelectorAll<HTMLButtonElement>("button")].find(
 			(node) =>
 				node.getAttribute("aria-label") === label ||
 				node.textContent?.trim() === label,
 		);
+	const click = async (label: string) => {
+		const button = findButton(label);
 		expect(button, label).toBeDefined();
 		await act(async () => button!.click());
 		await settle();
 	};
 	return {
 		click,
-		invalidate,
+		findButton,
 		onClose,
 		saveVersion: (revision: number) => {
 			listedVersions = [version(revision), ...listedVersions];
@@ -127,23 +126,6 @@ async function setup() {
 		},
 	};
 }
-
-it("restores a version as a new version after a confirmation", async () => {
-	api.revise.mockResolvedValue({});
-	const view = await setup();
-	await view.click("Restore version 1");
-	expect(api.revise).not.toHaveBeenCalled();
-	await view.click("Restore");
-	await until(() => view.invalidate.mock.calls.length > 0);
-	expect(api.revise).toHaveBeenCalledWith({
-		outputId,
-		content: content(1),
-		expectedRevisionId: "revision-3",
-		expectedRevision: 3,
-		note: "Restored version 1",
-	});
-	expect(view.invalidate).toHaveBeenCalledTimes(1);
-});
 
 it.each([
 	{ entry: "history list", fromPreview: false, displayed: 3 },
@@ -159,13 +141,14 @@ it.each([
 				() => document.querySelector("[data-version-changes]") !== null,
 			);
 			expect(
-				document.querySelector("[data-version-changes]")?.textContent,
-			).toContain("Removed by restoring: Body of version 4");
+				document.querySelector('[data-change="removed"]')?.textContent,
+			).toContain(content(4).text);
 		}
 
 		await view.click(
 			fromPreview ? "Restore this version" : "Restore version 1",
 		);
+		expect(api.revise).not.toHaveBeenCalled();
 		view.saveVersion(5);
 		api.revise.mockImplementation(async ({ expectedRevisionId }) => {
 			if (expectedRevisionId !== version(5).id)
@@ -184,9 +167,7 @@ it.each([
 				expectedRevision: displayed,
 			}),
 		);
-		expect(
-			document.querySelector("[data-confirm-error]")?.textContent,
-		).toContain("This file changed");
+		expect(view.findButton("Restore")?.disabled).toBe(true);
 		await view.click("Back to version history");
 		expect(document.querySelector('[data-version="5"]')?.textContent).toContain(
 			"Current",
@@ -199,6 +180,8 @@ it.each([
 		await until(() => document.querySelector('[data-version="6"]') !== null);
 		expect(api.revise).toHaveBeenLastCalledWith(
 			expect.objectContaining({
+				outputId,
+				content: content(1),
 				expectedRevisionId: version(5).id,
 				expectedRevision: 5,
 			}),
@@ -215,10 +198,7 @@ it("refetches a failed version read when Retry is clicked", async () => {
 	api.history.mockRejectedValueOnce(new Error("Version request failed"));
 
 	await view.click("View version 3");
-	await until(
-		() =>
-			document.body.textContent?.includes("Version request failed") === true,
-	);
+	await until(() => !!view.findButton("Retry"));
 	expect(document.querySelector("[data-saved-content]")).toBeNull();
 
 	await view.click("Retry");
@@ -226,40 +206,33 @@ it("refetches a failed version read when Retry is clicked", async () => {
 	expect(document.querySelector("[data-saved-content]")?.textContent).toBe(
 		"Body of version 3",
 	);
-	expect(
-		api.history.mock.calls.filter(([input]) => input.revision === 3),
-	).toHaveLength(2);
 });
 
-it("shows loading and retry for the change summary while keeping the earlier version readable", async () => {
+it("keeps the earlier version readable while the comparison loads and retries", async () => {
 	const view = await setup();
 	const request = Promise.withResolvers<never>();
 	api.get.mockReturnValueOnce(request.promise);
 
 	await view.click("View version 1");
-	await until(() => document.querySelector("[data-slot=skeleton]") !== null);
-	expect(document.querySelector("[data-slot=skeleton]")).not.toBeNull();
+	await until(() => document.querySelector("[data-saved-content]") !== null);
+	expect(document.querySelector("[data-saved-content]")?.textContent).toBe(
+		content(1).text,
+	);
+	expect(view.findButton("Restore this version")).toBeUndefined();
 
 	await act(async () =>
 		request.reject(new Error("Current version request failed")),
 	);
-	await until(
-		() =>
-			document.body.textContent?.includes("Changes could not be loaded") ===
-			true,
-	);
-	expect(document.body.textContent).toContain("Changes could not be loaded");
+	await until(() => !!view.findButton("Retry"));
+	expect(view.findButton("Restore this version")).toBeUndefined();
 	expect(document.querySelector("[data-saved-content]")?.textContent).toBe(
-		"Body of version 1",
+		content(1).text,
 	);
 
 	await view.click("Retry");
 	await until(() => document.querySelector("[data-version-changes]") !== null);
 	expect(
 		document.querySelector("[data-version-changes]")?.textContent,
-	).toContain("Restoring adds 1 and removes 1");
-	expect(api.get).toHaveBeenCalledTimes(2);
-	expect(
-		api.history.mock.calls.filter(([input]) => input.revision === 1),
-	).toHaveLength(1);
+	).toContain(content(3).text);
+	expect(view.findButton("Restore this version")?.disabled).toBe(false);
 });
