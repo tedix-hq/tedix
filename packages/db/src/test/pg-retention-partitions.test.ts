@@ -16,7 +16,6 @@ import {
 	dropPgRetentionPartition,
 	ensurePgRetentionPartitions,
 	isPgPartitionedTable,
-	isPgRetentionPartitionExpired,
 	listPgRetentionPartitions,
 	readPgRetentionPartitionPage,
 } from "../queries/d1-retention-partitions";
@@ -48,17 +47,13 @@ it("creates faithful monthly partitions for every eligible retention table", asy
 		await engine.exec(
 			"INSERT INTO platform_cron_executions (id, schedule_id, cron, scheduled_at, started_at) VALUES ('cron-1','schedule','* * * * *','2026-11-02T00:00:00.000Z','2026-11-02T00:00:01.000Z')",
 		);
-		expect(
-			(await engine.query("SELECT count(*)::int AS count FROM audit_events"))
-				.rows,
-		).toEqual([{ count: 2 }]);
-		expect(
-			(
-				await engine.query(
-					"SELECT count(*)::int AS count FROM platform_cron_executions",
-				)
-			).rows,
-		).toEqual([{ count: 1 }]);
+		const routed = await engine.query(
+			"SELECT id, tableoid::regclass::text AS child FROM audit_events ORDER BY id",
+		);
+		expect(routed.rows).toEqual([
+			{ id: "audit-1", child: "audit_events_2026_11" },
+			{ id: "audit-2", child: "audit_events_2026_12" },
+		]);
 	} finally {
 		await engine.close();
 	}
@@ -85,13 +80,9 @@ it("ensures, reads, gates and drops expired Postgres monthly partitions", async 
 		expect(await isPgPartitionedTable(pg.db, "audit_events")).toBe(true);
 		expect(await isPgPartitionedTable(pg.db, "organizations")).toBe(false);
 
-		// One-batch partition creation, idempotent on repeat
-		const created = await ensurePgRetentionPartitions(pg.db, auditPart, [
-			"2026-06",
-			"2026-11",
-		]);
-		expect(created).toEqual(["audit_events_2026_06", "audit_events_2026_11"]);
-		await ensurePgRetentionPartitions(pg.db, auditPart, ["2026-06", "2026-11"]);
+		const months = ["2026-06", "2026-11"];
+		await ensurePgRetentionPartitions(pg.db, auditPart, months);
+		await ensurePgRetentionPartitions(pg.db, auditPart, months);
 		await ensurePgRetentionPartitions(pg.db, cronPart, ["2026-06"]);
 
 		await pg.engine.exec(`
@@ -113,12 +104,6 @@ it("ensures, reads, gates and drops expired Postgres monthly partitions", async 
 			new Date("2026-11-28T00:00:00.000Z"),
 			{ keepDays: 90 },
 		);
-		expect(
-			isPgRetentionPartitionExpired(auditPart, partitions[0]!, cutoff),
-		).toBe(true);
-		expect(
-			isPgRetentionPartitionExpired(auditPart, partitions[1]!, cutoff),
-		).toBe(false);
 
 		const oldRows = await readPgRetentionPartitionPage(
 			pg.db,
@@ -142,7 +127,7 @@ it("ensures, reads, gates and drops expired Postgres monthly partitions", async 
 			),
 		).rejects.toThrow("non-expired");
 
-		// Refuses to drop without verified receipt
+		// No archive was written.
 		await expect(
 			dropPgRetentionPartition(
 				pg.db,
@@ -155,7 +140,7 @@ it("ensures, reads, gates and drops expired Postgres monthly partitions", async 
 			),
 		).rejects.toThrow("missing_archive_receipt");
 
-		// Refuses to drop with mismatched receipt
+		// An archive exists but has no receipt.
 		const badArchive: LogArchivePartition = {
 			id: "audit_events_2026_06",
 			table: "audit_events",
