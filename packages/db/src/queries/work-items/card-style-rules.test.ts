@@ -134,12 +134,6 @@ beforeEach(async () => {
 });
 
 describe("resolveCardStyleOwner", () => {
-	it("resolves a person by user id or subject to their stable subject", async () => {
-		await member("m-ada", { userId: "user-ada", subject: OWNER });
-		expect(await resolveCardStyleOwner(db, ORG, "user-ada")).toBe(OWNER);
-		expect(await resolveCardStyleOwner(db, ORG, OWNER)).toBe(OWNER);
-	});
-
 	it("resolves the person a tedi acts for, never the tedi's own membership", async () => {
 		await member("m-ada", { userId: "user-ada", subject: OWNER });
 		await member("m-agent", {
@@ -149,6 +143,7 @@ describe("resolveCardStyleOwner", () => {
 			representedUserId: "user-ada",
 		});
 		expect(await resolveCardStyleOwner(db, ORG, "user-ada")).toBe(OWNER);
+		expect(await resolveCardStyleOwner(db, ORG, OWNER)).toBe(OWNER);
 	});
 
 	it("ignores inactive members and other organizations", async () => {
@@ -176,8 +171,8 @@ describe("resolveCardStyleOwner", () => {
 });
 
 describe("personal card style rules", () => {
-	it("lists only the owner's accepted, current rules in the organization", async () => {
-		await rule("kept-old", { updatedAt: "2026-10-01T00:00:00.000Z" });
+	it("scopes reads to the owner and organization and lists only current, accepted rules", async () => {
+		await rule("kept-old");
 		await rule("kept-new", { updatedAt: "2026-10-02T00:00:00.000Z" });
 		await rule("pending", { reviewStatus: "unreviewed" });
 		await rule("evidence-only", { usePolicy: "can_use_as_evidence" });
@@ -189,22 +184,15 @@ describe("personal card style rules", () => {
 
 		const rows = await listPersonalCardStyleRules(db, ORG, OWNER);
 		expect(rows.map((row) => row.id)).toEqual(["kept-new", "kept-old"]);
-	});
 
-	it("gets a rule only within the owner and organization scope", async () => {
-		await rule("mine");
-		await rule("theirs", { owner: "subject-grace" });
-		await rule("elsewhere", { org: OTHER_ORG });
-
-		expect((await getPersonalCardStyleRule(db, ORG, OWNER, "mine"))?.id).toBe(
-			"mine",
-		);
-		expect(await getPersonalCardStyleRule(db, ORG, OWNER, "theirs")).toBeNull();
 		expect(
-			await getPersonalCardStyleRule(db, ORG, OWNER, "elsewhere"),
+			(await getPersonalCardStyleRule(db, ORG, OWNER, "pending"))?.id,
+		).toBe("pending");
+		expect(
+			await getPersonalCardStyleRule(db, ORG, OWNER, "someone-else"),
 		).toBeNull();
 		expect(
-			await getPersonalCardStyleRule(db, OTHER_ORG, OWNER, "mine"),
+			await getPersonalCardStyleRule(db, ORG, OWNER, "other-org"),
 		).toBeNull();
 	});
 
