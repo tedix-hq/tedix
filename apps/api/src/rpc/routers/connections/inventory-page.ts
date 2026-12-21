@@ -14,7 +14,7 @@ import {
 	addPersonalOrganizationUsage,
 	personalAccountUsage,
 } from "./personal-account-usage";
-import type { ReferencedProviders } from "./provider-references";
+import type { ReferencedProviders } from "./provider-credential-profiles";
 
 export async function assembleInventoryPage(
 	context: BaseContext,

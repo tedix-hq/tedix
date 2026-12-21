@@ -1,8 +1,3 @@
-import type { ConnectionCredentialProfile } from "@tedix/api-contract/schemas/connection-provider-templates";
-import {
-	ConnectionCredentialProfileSchema,
-	type ConnectionToolCapability,
-} from "@tedix/api-contract/schemas/connections";
 import { parseToolPolicyMetadata } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import {
 	listAppReferenceMetadataByOrganization,
@@ -13,62 +8,10 @@ import { getAggregateAllowedSourceOrganizationIds } from "@tedix/db/queries/app-
 import { listConnectionToolPoliciesByAppIds } from "@tedix/db/queries/tools/discovery";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import type { BaseContext } from "../../orpc";
-import { normalizeRequestedScopes } from "./url-and-scopes";
-
-export type ReferencedProviders = {
-	references: Map<
-		string,
-		Array<{
-			appId: string;
-			appSlug: string;
-			appName: string;
-			source: "app" | "tool" | "aggregate";
-		}>
-	>;
-	complete: boolean;
-	personalAccountReferences: Map<string, Set<string | null>>;
-	ids: Set<string>;
-	credentialProfiles: Map<string, ConnectionCredentialProfile>;
-	connectionScopes: Map<string, string[]>;
-	toolCapabilities: Map<string, ConnectionToolCapability[]>;
-	toolCapabilitiesComplete: Map<string, boolean>;
-};
-
-function readCredentialProfile(
-	value: unknown,
-): ConnectionCredentialProfile | null {
-	const parsed = ConnectionCredentialProfileSchema.safeParse(value);
-	return parsed.success ? parsed.data : null;
-}
-
-function rememberReferencedProvider(
-	referenced: ReferencedProviders,
-	providerId: unknown,
-	profileValue?: unknown,
-	scopesValue?: unknown,
-): void {
-	if (typeof providerId !== "string" || providerId.length === 0) return;
-	referenced.ids.add(providerId);
-	if (!referenced.credentialProfiles.has(providerId)) {
-		const profile = readCredentialProfile(profileValue);
-		if (profile) referenced.credentialProfiles.set(providerId, profile);
-	}
-	const scopes = Array.isArray(scopesValue)
-		? normalizeRequestedScopes(
-				scopesValue.filter(
-					(scope): scope is string => typeof scope === "string",
-				),
-			)
-		: undefined;
-	if (scopes) {
-		referenced.connectionScopes.set(providerId, [
-			...new Set([
-				...(referenced.connectionScopes.get(providerId) ?? []),
-				...scopes,
-			]),
-		]);
-	}
-}
+import {
+	type ReferencedProviders,
+	rememberReferencedProvider,
+} from "./provider-credential-profiles";
 
 /**
  * Walk the org's apps + their tools (recursively through `aggregateApps`),
@@ -94,11 +37,11 @@ export async function collectReferencedProviders(
 		references: new Map(),
 		complete: true,
 		personalAccountReferences: new Map(),
-		ids: new Set<string>(),
-		credentialProfiles: new Map<string, ConnectionCredentialProfile>(),
-		connectionScopes: new Map<string, string[]>(),
-		toolCapabilities: new Map<string, ConnectionToolCapability[]>(),
-		toolCapabilitiesComplete: new Map<string, boolean>(),
+		ids: new Set(),
+		credentialProfiles: new Map(),
+		connectionScopes: new Map(),
+		toolCapabilities: new Map(),
+		toolCapabilitiesComplete: new Map(),
 	};
 	const recordPersonalReference = (
 		providerId: unknown,

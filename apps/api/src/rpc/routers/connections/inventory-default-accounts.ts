@@ -11,7 +11,7 @@ import {
 	type InventoryAccount,
 } from "./inventory-accounts";
 import { readGoogleAccountEmail } from "./personal-account-usage";
-import type { ReferencedProviders } from "./provider-references";
+import type { ReferencedProviders } from "./provider-credential-profiles";
 import { mapConnectionRecord } from "./url-and-scopes";
 
 /**
