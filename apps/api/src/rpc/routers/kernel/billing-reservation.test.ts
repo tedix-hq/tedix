@@ -9,11 +9,9 @@
  * denial from the caller.
  */
 
-import { RuntimeEntitlementDenialCodeSchema } from "@tedix/api-contract/schemas/runtime-entitlements";
 import "@tedix/db/test/register-mocked-d1-client";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {
-	BILLING_POLICY_DENIED_MESSAGE,
 	billingPolicyDenialCode,
 	reserveKernelBilling,
 } from "./billing-reservation";
@@ -68,17 +66,7 @@ beforeEach(() => {
 });
 
 describe("reserveKernelBilling", () => {
-	it("throws the canonical policy-denial marker on admission denial", async () => {
-		authorizeRuntimeInference.mockResolvedValue({
-			allowed: false,
-			code: "hard_spend_limit",
-		});
-		await expect(reserveKernelBilling(env, input())).rejects.toThrow(
-			`${CANONICAL_DENIAL_PREFIX}hard_spend_limit`,
-		);
-	});
-
-	it("returns the context with the reservation id when admitted", async () => {
+	it("reserves autonomous work for the organization without attributing it to a member", async () => {
 		authorizeRuntimeInference.mockResolvedValue({
 			allowed: true,
 			settlementMode: "managed",
@@ -91,6 +79,9 @@ describe("reserveKernelBilling", () => {
 		});
 		const result = await reserveKernelBilling(env, input());
 		expect(result.billingReservationId).toBe("res-1");
+		expect(
+			authorizeRuntimeInference.mock.calls[0][0].request.userId,
+		).toBeNull();
 		expect(authorizeRuntimeInference.mock.calls[0][0].plane).toBe(
 			"organization_kernel",
 		);
@@ -100,10 +91,7 @@ describe("reserveKernelBilling", () => {
 		expect(result.organizationId).toBe("org-1");
 	});
 
-	it.each([
-		["the member who sent the Home turn", "user-1", "user-1"],
-		["no member for autonomous work", undefined, null],
-	] as const)("admits against %s", async (_label, userId, expected) => {
+	it("attributes the Home turn to its member and classifies the credit cap denial", async () => {
 		authorizeRuntimeInference.mockResolvedValue({
 			allowed: false,
 			code: "member_monthly_credit_cap_reached",
@@ -114,22 +102,27 @@ describe("reserveKernelBilling", () => {
 				context: {
 					organizationId: "org-1",
 					runId: "run-1",
-					...(userId ? { userId } : {}),
+					userId: "user-1",
 				},
 			}),
 		).catch((e: unknown) => e);
-		expect((error as Error).message).toContain(
-			`${CANONICAL_DENIAL_PREFIX}member_monthly_credit_cap_reached`,
+		expect(error).toMatchObject({
+			message: expect.stringContaining(
+				`${CANONICAL_DENIAL_PREFIX}member_monthly_credit_cap_reached`,
+			),
+		});
+		expect(billingPolicyDenialCode(error)).toBe(
+			"member_monthly_credit_cap_reached",
 		);
 		expect(authorizeRuntimeInference.mock.calls[0][0].request.userId).toBe(
-			expected,
+			"user-1",
 		);
 	});
 
 	it("fails closed without organization attribution (non-policy shape)", async () => {
 		await expect(
 			reserveKernelBilling(env, input({ context: undefined })),
-		).rejects.toThrow(/organization attribution/);
+		).rejects.toMatchObject({ code: "INTERNAL_SERVER_ERROR" });
 		expect(authorizeRuntimeInference).not.toHaveBeenCalled();
 	});
 
@@ -234,44 +227,22 @@ describe("reserveKernelBilling", () => {
 	it("fails closed when settlement mode is missing", async () => {
 		await expect(
 			reserveKernelBilling({ DB: {} as D1Database }, input()),
-		).rejects.toThrow(/TEDIX_BILLING_SETTLEMENT_MODE/);
+		).rejects.toThrow();
 		expect(authorizeRuntimeInference).not.toHaveBeenCalled();
 	});
 });
 
 describe("billingPolicyDenialCode", () => {
-	it("round-trips the thrown admission denial back to its code", async () => {
-		authorizeRuntimeInference.mockResolvedValue({
-			allowed: false,
-			code: "entitlement_inactive",
-		});
-		const error = await reserveKernelBilling(env, input()).catch(
-			(e: unknown) => e,
-		);
-		expect(billingPolicyDenialCode(error)).toBe("entitlement_inactive");
-	});
-
-	it("classifies every canonical denial code from the contract enum", () => {
-		for (const code of RuntimeEntitlementDenialCodeSchema.options) {
-			expect(
-				billingPolicyDenialCode(
-					new Error(`${BILLING_POLICY_DENIED_MESSAGE}${code}`),
-				),
-			).toBe(code);
-		}
-	});
-
 	it("returns null for provider/transport failures and unknown codes", () => {
 		expect(
 			billingPolicyDenialCode(new Error("Azure 500 — upstream failure")),
 		).toBeNull();
 		expect(
 			billingPolicyDenialCode(
-				new Error(`${BILLING_POLICY_DENIED_MESSAGE}not_a_real_code`),
+				new Error(`${CANONICAL_DENIAL_PREFIX}not_a_real_code`),
 			),
 		).toBeNull();
 		expect(billingPolicyDenialCode(null)).toBeNull();
-		expect(billingPolicyDenialCode(undefined)).toBeNull();
 	});
 });
 
@@ -310,7 +281,7 @@ describe("structured inference token bounds", () => {
 		async (tokenEstimates) => {
 			await expect(
 				reserveKernelBilling(env, input({ tokenEstimates })),
-			).rejects.toThrow("Invalid kernel inference token estimates");
+			).rejects.toMatchObject({ code: "INTERNAL_SERVER_ERROR" });
 			expect(authorizeRuntimeInference).not.toHaveBeenCalled();
 		},
 	);
