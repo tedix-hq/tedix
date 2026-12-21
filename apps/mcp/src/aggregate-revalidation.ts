@@ -17,40 +17,14 @@ import {
 	serializeAggregateSnapshot,
 } from "./aggregate-surface-snapshot";
 import { aggregateAndPrefixToolsUncached } from "./aggregate-tools-uncached";
+import { foregroundResponseReady } from "./foreground-response";
 import { contentFreeMcpException, createMcpLogger } from "./log";
 
 const log = createMcpLogger("mcp.router");
 
 export const aggregateRevalidateInFlight = new Set<string>();
 const requestRevalidations = new WeakMap<object, Set<string>>();
-const foregroundResponses = new WeakMap<
-	ExecutionContext,
-	{ ready: Promise<void>; revalidationScheduled: boolean }
->();
-
-export function aggregateForegroundReady(
-	ctx: ExecutionContext,
-): Promise<void> | undefined {
-	return foregroundResponses.get(ctx)?.ready;
-}
-
-/** Give the response's tool hydration and cache reads priority over stale refreshes. */
-export async function deferAggregateRevalidation(
-	ctx: ExecutionContext,
-	respond: () => Promise<Response>,
-): Promise<Response> {
-	const ready = Promise.withResolvers<void>();
-	foregroundResponses.set(ctx, {
-		ready: ready.promise,
-		revalidationScheduled: false,
-	});
-	try {
-		return await respond();
-	} finally {
-		foregroundResponses.delete(ctx);
-		ready.resolve();
-	}
-}
+const scheduledRevalidations = new WeakSet<Promise<void>>();
 
 // Background rebuild after a stale L2/L3 serve; refreshes L1 + L2 + L3. Single-
 // flight per key; failures are swallowed (the stale entry remains until hard TTL).
@@ -73,11 +47,11 @@ export async function revalidateAggregate(
 		if (seen.has(cacheKey)) return;
 		seen.add(cacheKey);
 		requestRevalidations.set(ctx, seen);
-		const foreground = foregroundResponses.get(ctx);
+		const foreground = foregroundResponseReady(ctx);
 		if (foreground) {
-			if (foreground.revalidationScheduled) return;
-			foreground.revalidationScheduled = true;
-			await foreground.ready;
+			if (scheduledRevalidations.has(foreground)) return;
+			scheduledRevalidations.add(foreground);
+			await foreground;
 		}
 	}
 	// One background rebuild per isolate at a time. Each rebuild holds a fresh

@@ -1,9 +1,9 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
+import { deferRefreshUntilResponse } from "./foreground-response";
 import { resolveAppFromHostname } from "./resolution";
 import { purgeAppResolutionCacheKeys } from "./resolution-cache";
 import {
 	PRE_TOOL_DEADLINE_MS,
-	PRE_TOOL_LIVE_GRANT_DEADLINE_MS,
 	requestPhaseTimings,
 	withPreToolDeadline,
 } from "./mcp/phase-timings";
@@ -192,16 +192,18 @@ it("serves a stale snapshot to a cold isolate and stops using it once a purge ro
 	});
 	getBySlugWithTools.mockResolvedValue({ app: { id: "live" } });
 
-	const timings = requestPhaseTimings(ctx);
-	timings.armPreToolDeadline(PRE_TOOL_DEADLINE_MS);
-	const cold = resolve();
+	// tools/list waits for a live grant but has no pre-tool deadline.
+	const authorization = Promise.withResolvers<void>();
+	const foreground = deferRefreshUntilResponse(ctx, async () => {
+		expect(await resolve()).toMatchObject({ app: { id: "snapshot" } });
+		await authorization.promise;
+		return new Response();
+	});
 	await vi.advanceTimersByTimeAsync(0);
-	await expect(cold).resolves.toMatchObject({ app: { id: "snapshot" } });
-	await vi.advanceTimersByTimeAsync(1_718);
-	timings.extendDeadline(PRE_TOOL_LIVE_GRANT_DEADLINE_MS);
-	await vi.advanceTimersByTimeAsync(7_642);
+	await vi.advanceTimersByTimeAsync(29_000);
 	expect(getBySlugWithTools).not.toHaveBeenCalled();
-	await vi.advanceTimersToNextTimerAsync();
+	authorization.resolve();
+	await foreground;
 	await ctx.drain();
 	expect(getBySlugWithTools).toHaveBeenCalledOnce();
 	await expect(resolve()).resolves.toMatchObject({ app: { id: "live" } });

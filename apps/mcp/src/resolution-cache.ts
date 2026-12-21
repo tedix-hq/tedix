@@ -1,4 +1,5 @@
 import { setBoundedCacheEntry } from "./lib/bounded-cache";
+import { foregroundResponseReady } from "./foreground-response";
 import {
 	PRE_TOOL_DEADLINE_MS,
 	PRE_TOOL_LIVE_GRANT_DEADLINE_MS,
@@ -388,16 +389,20 @@ export async function resolveCachedApp(
 			appResolutionInFlight.has(refreshKey)
 		)
 			return;
-		const refresh = new Promise((resolve) =>
-			setTimeout(resolve, PRE_TOOL_DEADLINE_MS),
-		)
-			.then(() => {
-				// A live grant can extend the deadline after we served the stale
-				// app. Its check and this refresh can share one cold API isolate.
-				const remaining = requestPhaseTimings(ctx).preToolBudgetMs();
-				if (remaining !== undefined && remaining > 1)
-					return new Promise<void>((resolve) => setTimeout(resolve, remaining));
-			})
+		// tools/list has no pre-tool deadline. Wait for its response too,
+		// so the refresh cannot occupy the API isolate during authorization.
+		const ready =
+			foregroundResponseReady(ctx) ??
+			new Promise((resolve) => setTimeout(resolve, PRE_TOOL_DEADLINE_MS)).then(
+				() => {
+					const remaining = requestPhaseTimings(ctx).preToolBudgetMs();
+					if (remaining !== undefined && remaining > 1)
+						return new Promise<void>((resolve) =>
+							setTimeout(resolve, remaining),
+						);
+				},
+			);
+		const refresh = ready
 			.then(() =>
 				runLive({
 					timeoutMs: APP_RESOLUTION_REFRESH_TIMEOUT_MS,

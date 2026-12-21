@@ -188,44 +188,66 @@ describe("multi-organization MCP consent", () => {
 		}
 	});
 
-	it("answers a stalled cold check from a second, uncoalesced API request", async () => {
-		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-		try {
-			const fetch = vi
-				.fn(() => new Promise<Response>(() => {}))
-				.mockImplementationOnce(() => new Promise<Response>(() => {}))
-				.mockResolvedValueOnce(
+	it.each([true, false])(
+		"uses a live hedge after a cold API check returns unavailable (allowed=%s)",
+		async (allowed) => {
+			vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+			try {
+				const primary = Promise.withResolvers<Response>();
+				const hedge = Promise.withResolvers<Response>();
+				const fetch = vi
+					.fn()
+					.mockReturnValueOnce(primary.promise)
+					.mockReturnValueOnce(hedge.promise);
+				const outcome = resolveHumanMcpSelection(
+					{ ...payload, scope: "platform:admin" },
+					apiEnv(fetch),
+					{ ...config, waitUntil: vi.fn(), liveCheckBudgetMs: () => 20_000 },
+				);
+				// The read cache hashes the request before it reaches the binding.
+				while (fetch.mock.calls.length === 0)
+					await new Promise((resolve) => setImmediate(resolve));
+				await vi.advanceTimersByTimeAsync(2_999);
+				expect(fetch).toHaveBeenCalledTimes(1);
+				await vi.advanceTimersByTimeAsync(1);
+				expect(fetch).toHaveBeenCalledTimes(2);
+				primary.resolve(
 					Response.json({
 						json: {
-							allowed: true,
-							effectiveScopes: ["mcp:apps.read", "mcp:work.read"],
-							organizations: [
-								{
-									organizationId: "id-1",
-									descopeTenantId: "org_tedix",
-									gatewaySlug: "tedix",
-								},
-							],
+							allowed: false,
+							reason: "provider_unavailable",
+							organizations: [],
 						},
 					}),
 				);
-			const outcome = resolveHumanMcpSelection(
-				{ ...payload, dci: "fixture-hedge" },
-				apiEnv(fetch),
-				{ ...config, waitUntil: vi.fn(), liveCheckBudgetMs: () => 20_000 },
-			);
-			// The read cache hashes the request before it reaches the binding.
-			while (fetch.mock.calls.length === 0)
-				await new Promise((resolve) => setImmediate(resolve));
-			await vi.advanceTimersByTimeAsync(2_999);
-			expect(fetch).toHaveBeenCalledTimes(1);
-			await vi.advanceTimersByTimeAsync(1);
-			await expect(outcome).resolves.toMatchObject({ ok: true });
-			expect(fetch).toHaveBeenCalledTimes(2);
-		} finally {
-			vi.useRealTimers();
-		}
-	});
+				await vi.advanceTimersByTimeAsync(1_000);
+				hedge.resolve(
+					Response.json({
+						json: allowed
+							? {
+									allowed: true,
+									effectiveScopes: ["platform:admin"],
+									organizations: [
+										{
+											organizationId: "id-1",
+											descopeTenantId: "org_tedix",
+											gatewaySlug: "tedix",
+										},
+									],
+								}
+							: { allowed: false, reason: "scope_missing", organizations: [] },
+					}),
+				);
+				await expect(outcome).resolves.toMatchObject(
+					allowed
+						? { ok: true }
+						: { ok: false, unavailable: false, reason: "scope_missing" },
+				);
+			} finally {
+				vi.useRealTimers();
+			}
+		},
+	);
 
 	it.each([
 		[

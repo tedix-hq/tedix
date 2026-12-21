@@ -413,12 +413,17 @@ export async function resolveHumanMcpSelection(
 		// A cold check can finish after the gateway answers. Keep its I/O in
 		// the originating request so the retry can use the verified result.
 		waitUntil?.(first.catch(() => {}));
-		const pending = hedgeSlowCheck(first, deadline, () => {
-			attempts += 1;
-			const second = verify(true);
-			waitUntil?.(second.catch(() => {}));
-			return second;
-		});
+		const pending = hedgeSlowCheck(
+			first,
+			deadline,
+			() => {
+				attempts += 1;
+				const second = verify(true);
+				waitUntil?.(second.catch(() => {}));
+				return second;
+			},
+			(result) => result.ok || !result.unavailable,
+		);
 		try {
 			const result = await withStepBudget(
 				"human_mcp_grant",

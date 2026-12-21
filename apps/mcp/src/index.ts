@@ -79,7 +79,7 @@ import {
 	unexpectedGatewayErrorResponse,
 } from "./upstream";
 import { handleInternalSubscriptionPublish } from "./mcp-subscription-publish-route";
-import { deferAggregateRevalidation } from "./aggregate-revalidation";
+import { deferRefreshUntilResponse } from "./foreground-response";
 import { routeByHostname } from "./hostname-routing";
 import { handleInternalRoutes } from "./internal-routes";
 import { handlePublicProbe, handlePublicRoutes } from "./public-routes";
@@ -176,22 +176,22 @@ const worker = {
 			toolCallName = await extractMcpToolCallName(request);
 			phaseTimings.mark("body_read_done");
 		}
-		const serve = async () => {
-			const auth = await authenticateRequest(
-				request,
-				url,
-				hostname,
-				env,
-				ctx,
-				phaseTimings,
-				authPhaseStartedAt,
-				toolCallName !== undefined && toolCallName !== "code",
-			);
-			if (auth instanceof Response) return auth;
-			phaseTimings.mark("auth_done");
+		const serve = () =>
+			deferRefreshUntilResponse(ctx, async () => {
+				const auth = await authenticateRequest(
+					request,
+					url,
+					hostname,
+					env,
+					ctx,
+					phaseTimings,
+					authPhaseStartedAt,
+					toolCallName !== undefined && toolCallName !== "code",
+				);
+				if (auth instanceof Response) return auth;
+				phaseTimings.mark("auth_done");
 
-			return deferAggregateRevalidation(ctx, () =>
-				routeByHostname({
+				return routeByHostname({
 					auth,
 					url,
 					hostname,
@@ -201,9 +201,8 @@ const worker = {
 					ctx,
 					phaseTimings,
 					traffic,
-				}),
-			);
-		};
+				});
+			});
 		if (toolCallName !== undefined)
 			return withPreToolDeadline(ctx, serve, (report) => {
 				log.warn("Tool call refused before its tool started", {

@@ -1,9 +1,7 @@
 import { readAggregateActivationEpoch } from "./aggregate-activation-epoch";
 import { emitAggregateCacheMetric } from "./aggregate-cache-metrics";
-import {
-	aggregateForegroundReady,
-	revalidateAggregate,
-} from "./aggregate-revalidation";
+import { revalidateAggregate } from "./aggregate-revalidation";
+import { foregroundResponseReady } from "./foreground-response";
 import {
 	aggregateSurfaceCache,
 	aggregateSurfaceInFlight,
@@ -50,7 +48,7 @@ function refreshExpiredAggregateSurface(
 	ctx.waitUntil(
 		(async () => {
 			try {
-				await aggregateForegroundReady(ctx);
+				await foregroundResponseReady(ctx);
 				await load();
 			} catch (error) {
 				log.warn("Aggregate surface refresh failed", {

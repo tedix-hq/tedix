@@ -9,28 +9,38 @@ export const HEDGE_MIN_REMAINING_MS = 2_000;
  * a new API isolate that started it 18 s late and answered after the 26 s
  * budget, while the same API answered other grant checks in 150 ms; on 21 Dec
  * a session check reached the API 5.8 s late and missed its 10 s budget. A
- * failure waits for the other request; only when both fail does the check fail.
+ * failure or an inconclusive answer waits for the other request if it has
+ * already started. An inconclusive answer is kept if neither decides.
  */
 export function hedgeSlowCheck<T>(
 	first: Promise<T>,
 	deadline: number,
 	startSecond: () => Promise<T>,
+	isConclusive: (result: T) => boolean = () => true,
 ): Promise<T> {
 	return new Promise<T>((resolve, reject) => {
 		let outstanding = 1;
+		let fallback: { result: T } | undefined;
 		const fail = (error: unknown) => {
 			if (--outstanding > 0) return;
 			clearTimeout(timer);
-			reject(error);
+			if (fallback) resolve(fallback.result);
+			else reject(error);
+		};
+		const answer = (result: T) => {
+			outstanding -= 1;
+			if (outstanding > 0 && !isConclusive(result)) {
+				fallback = { result };
+				return;
+			}
+			clearTimeout(timer);
+			resolve(fallback && !isConclusive(result) ? fallback.result : result);
 		};
 		const timer = setTimeout(() => {
 			if (deadline - Date.now() < HEDGE_MIN_REMAINING_MS) return;
 			outstanding += 1;
-			startSecond().then(resolve, fail);
+			startSecond().then(answer, fail);
 		}, HEDGE_AFTER_MS);
-		first.then((result) => {
-			clearTimeout(timer);
-			resolve(result);
-		}, fail);
+		first.then(answer, fail);
 	});
 }

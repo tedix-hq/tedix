@@ -29,10 +29,8 @@ import { internalToolCache } from "./aggregate-internal-tool-cache";
 import { toInternalResolveResult } from "./aggregate-internal-tool-hydration";
 import { discoverAggregateEntry } from "./aggregate-discover";
 import { loadGatewayToolDefinition } from "./aggregate-gateway-index";
-import {
-	aggregateRevalidateInFlight,
-	deferAggregateRevalidation,
-} from "./aggregate-revalidation";
+import { aggregateRevalidateInFlight } from "./aggregate-revalidation";
+import { deferRefreshUntilResponse } from "./foreground-response";
 import { aggregateAndPrefixTools } from "./aggregate-surface";
 import {
 	aggregateSurfaceCache,
@@ -397,7 +395,7 @@ describe("aggregate snapshot memory", () => {
 			publishedAtProbe = published;
 			return head(key);
 		});
-		await deferAggregateRevalidation(ctx, async () => {
+		await deferRefreshUntilResponse(ctx, async () => {
 			expect(await loadRoot(mount)).toBe(first);
 			expect(colo.cache.match).not.toHaveBeenCalled();
 			return new Response();

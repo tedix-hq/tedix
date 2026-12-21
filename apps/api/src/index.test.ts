@@ -484,34 +484,36 @@ describe("Postgres schema readiness", () => {
 	});
 
 	it.each([true, false])(
-		"bounds verifyMultiOrgMcpGrant's stalled schema cache and requires a current ledger (current=%s)",
+		"loads the grant app while checking schema but dispatches only after a current ledger (current=%s)",
 		async (current) => {
-			const ledgerFinished = vi.fn();
-			const loadGrantApp = vi.fn(() => ({
-				default: { fetch: () => new Response("grant handler") },
-			}));
-			vi.doMock("./http/mcp-grant-app", loadGrantApp);
+			const ledger = Promise.withResolvers<string[]>();
+			const loaded = Promise.withResolvers<void>();
+			const handleGrant = vi.fn(() => new Response("grant handler"));
+			vi.doMock("./http/mcp-grant-app", () => {
+				loaded.resolve();
+				return { default: { fetch: handleGrant } };
+			});
 			const match = vi.fn(() => new Promise<Response>(() => {}));
 			vi.stubGlobal("caches", { default: { match, put: async () => {} } });
 			try {
 				const { gateway, background } = await freshPostgresWorker();
-				h.readAppliedPostgresMigrations.mockImplementationOnce(async () => {
-					await Promise.resolve();
-					ledgerFinished();
-					return current ? [...REQUIRED_CORE_MIGRATIONS] : [];
-				});
-				const response = await gateway.fetch(
+				h.readAppliedPostgresMigrations.mockReturnValueOnce(ledger.promise);
+				const pending = gateway.fetch(
 					new Request("https://api/rpc/organizations/verifyMultiOrgMcpGrant", {
 						method: "POST",
 					}),
 				);
+				await loaded.promise;
+				expect(handleGrant).not.toHaveBeenCalled();
+				ledger.resolve(current ? [...REQUIRED_CORE_MIGRATIONS] : []);
+				const response = await pending;
 				expect(match).toHaveBeenCalledOnce();
 				expect(h.readAppliedPostgresMigrations).toHaveBeenCalledOnce();
 				if (current) {
 					expect(await response.text()).toBe("grant handler");
-					expect(loadGrantApp).toHaveBeenCalledAfter(ledgerFinished);
+					expect(handleGrant).toHaveBeenCalledOnce();
 				} else {
-					expect(loadGrantApp).not.toHaveBeenCalled();
+					expect(handleGrant).not.toHaveBeenCalled();
 					expect(response.status).toBe(503);
 					expect(await response.json()).toMatchObject({
 						error: "schema_behind",

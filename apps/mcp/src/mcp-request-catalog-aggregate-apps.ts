@@ -8,7 +8,7 @@ import {
 	withAggregateHostOrganization,
 	withMountToolScopes,
 } from "./aggregate-host-defaults";
-import { aggregateForegroundReady } from "./aggregate-revalidation";
+import { foregroundResponseReady } from "./foreground-response";
 import { aggregateAndPrefixTools } from "./aggregate-surface";
 import {
 	aggregateSurfaceRetainedRows,
@@ -209,7 +209,7 @@ export async function hydrateRequestAggregateApps({
 					activation,
 					false,
 				),
-			aggregateForegroundReady(ctx),
+			foregroundResponseReady(ctx),
 		);
 	if (
 		useDiscoveryIndex &&

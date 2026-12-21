@@ -124,8 +124,7 @@ export async function serveFetch(
 		getServiceBindingPrincipal(request) === "mcp-edge"
 			? mcpAppLoader(pathname)
 			: undefined;
-	const loadAfterSchemaCheck =
-		loadRequestApp === loadMcpGrantApp || loadRequestApp === loadSessionAuthApp;
+	const loadAfterSchemaCheck = loadRequestApp === loadSessionAuthApp;
 	if (!loadRequestApp) {
 		const appReady = loadApp();
 		appReady.catch(() => {});
@@ -144,12 +143,13 @@ export async function serveFetch(
 			withCoreStore(
 				env,
 				async () => {
-					// Let the schema cache answer before cold auth imports occupy the
-					// isolate. On a miss, the auth query can reuse the ledger connection.
-					const [issue, app] = await Promise.all([
-						postgresSchemaIssue(env, ctx),
-						loadAfterSchemaCheck ? undefined : loadRequestApp(),
-					]);
+					// Overlap the grant app's cold evaluation with the schema lookup.
+					// Only dispatch after readiness, so the grant can reuse the ledger
+					// connection and a missing migration still refuses the request.
+					const schemaReady = postgresSchemaIssue(env, ctx);
+					const appReady = loadAfterSchemaCheck ? undefined : loadRequestApp();
+					appReady?.catch(() => {});
+					const issue = await schemaReady;
 					if (
 						issue &&
 						!(
@@ -159,7 +159,7 @@ export async function serveFetch(
 						)
 					)
 						return Response.json(issue, { status: 503 });
-					const { default: handlers } = app ?? (await loadRequestApp());
+					const { default: handlers } = await (appReady ?? loadRequestApp());
 					return handlers.fetch(request, env, tracked(ctx, trackCoreStoreWork));
 				},
 				(promise) => ctx.waitUntil(promise),

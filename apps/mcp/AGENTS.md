@@ -179,8 +179,9 @@ apps/api when its epoch is confirmed. A request with no confirmed epoch waits
 up to 250 ms for the marker before resolving live without using the cache.
 The marker read can still finish in the background for later requests.
 A copy past its one-minute TTL but under ten minutes old, on the
-current epoch, is served while one shared live lookup replaces it; that
-background lookup makes one 25-second attempt instead of two 12-second ones. A purge rolls
+current epoch, is served while one shared live lookup replaces it. That lookup
+waits for the foreground MCP response, including `tools/list`, then makes one
+25-second attempt. A purge rolls
 the epoch and ends use of the old copy at once. Only a host with no usable copy
 resolves live. A live refresh updates the isolate copy. It also renews the R2
 snapshot once it reaches half of its ten-minute lifetime, even if the content
@@ -234,9 +235,7 @@ new API isolate 8.5 s after a new MCP isolate started its check. A check that ou
 still finishes and fills the cache, so the agent's retry succeeds; on 17 Dec
 the API took 2 to 4 s for this check from a cold isolate. Most of that wait
 was a stale app snapshot's background `apps.getBySlugWithTools` refresh, started
-by the same request, holding the cold API isolate's CPU for 1.5 to 2.8 s; that
-refresh waits four seconds, then waits out any remaining pre-tool budget if
-the request still needs the API (`src/resolution-cache.ts`).
+by the same request, holding the cold API isolate's CPU for 1.5 to 2.8 s.
 
 The native policy candidate (`src/mcp/tenant-native-candidate.ts`) reuses the
 resolved mount for ten seconds (100 entries, concurrent reads coalesced, nothing
@@ -321,9 +320,9 @@ call and 4 to 8 s to answer it, so allows landed 13.1 to 16.2 s after request
 start (18 and 19 Dec), and 21 to 23 s minutes after an API deploy (20 Dec).
 A grant check with no kept snapshot starts its provider reads alongside the
 ledger read. A live grant check still unanswered after three seconds sends one
-more API request outside the coalesced read cache and uses whichever answers
-first: one check on 20 Dec reached a new API isolate 18 s late while other grant
-checks answered in 150 ms. Size any new auth-stage wait the same way.
+more API request outside the coalesced read cache. The first allow or definitive
+refusal wins; an unavailable result waits for the other request if it already
+started. Both use the original budget. Size any new auth-stage wait the same way.
 
 ## Sensitive-data latch
 
