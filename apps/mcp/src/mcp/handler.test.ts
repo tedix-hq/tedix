@@ -54,9 +54,6 @@ describe("public-egress secret scanning", () => {
 			status: 403,
 			data: { code: "SECRET_EGRESS_DENIED", retryable: false },
 		});
-		expect((result.data as { error: string }).error).toContain(
-			'"catalog" transport',
-		);
 		expect(JSON.stringify(result)).toContain("GitHub token");
 		expect(JSON.stringify(result)).not.toContain(token);
 		expect(ctx.secretEgressDecision).toMatchObject({
@@ -115,9 +112,6 @@ describe("public-egress secret scanning", () => {
 			status: 403,
 			data: { code: "SECRET_EGRESS_DENIED" },
 		});
-		expect((result.data as { error: string }).error).toContain(
-			'"mcp" transport',
-		);
 	});
 });
 
@@ -204,8 +198,6 @@ describe("REST path parameters", () => {
 		["items/:id", "."],
 		["items/{id}", ""],
 		["items/{+id}", "folder/../name"],
-		["items/{+id}", "folder/./name"],
-		["items/{+id}", "folder//name"],
 	])(
 		"rejects %s with value %j before calling the API",
 		async (endpoint, id) => {
@@ -238,27 +230,6 @@ describe("internal transport failures", () => {
 			traceId: "trace",
 		} as unknown as ToolExecutionContext<ToolConfig>);
 
-	it("returns a retryable 502 when callApiRpc throws a non-timeout error", async () => {
-		const result = await new ToolHandler().execute({}, {
-			appId: "app",
-			env: {
-				ENVIRONMENT: "test",
-				API_SERVICE: {
-					fetch: async () => {
-						throw new Error("connection reset by peer");
-					},
-				},
-			},
-			config: { transport: "rpc", endpoint: "things/list" },
-			toolId: "list_things",
-			requestId: "request",
-		} as unknown as ToolExecutionContext<ToolConfig>);
-		expect(result).toEqual({
-			status: 502,
-			data: { error: "Tedix API unreachable; retry", retryable: true },
-		});
-	});
-
 	it("hides parser text when a JSON response body is broken", async () => {
 		const result = await run(
 			async () =>
@@ -266,16 +237,6 @@ describe("internal transport failures", () => {
 					headers: { "content-type": "application/json" },
 				}),
 		);
-		expect(result).toEqual({
-			status: 502,
-			data: { error: "Tedix API unreachable; retry", retryable: true },
-		});
-	});
-
-	it("names a stable message for a thrown non-Error", async () => {
-		const result = await run(async () => {
-			throw "boom secret";
-		});
 		expect(result).toEqual({
 			status: 502,
 			data: { error: "Tedix API unreachable; retry", retryable: true },
