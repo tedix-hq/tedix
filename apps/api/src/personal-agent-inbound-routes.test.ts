@@ -2,12 +2,14 @@ import { workInteractions } from "@tedix/db/schema/work-interactions";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { createRouterClient } from "@orpc/server";
 import { PersonalAgentReceiptSchema } from "@tedix/api-contract/schemas/personal-agent-inbound";
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { withCoreStore } from "@tedix/db/core-store/scope";
 import { listWorkActivity } from "@tedix/db/queries/work-items/activity";
 import { capturePersonalAgentFinding } from "@tedix/db/queries/personal-agent-inbound";
-import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../test/core-postgres";
 import { personalAgentInboundRoutes } from "./personal-agent-inbound-routes";
 import { personalAgentInboundContractRouter } from "./rpc/routers/personal-agent-inbound";
 import type { BaseContext } from "./rpc/orpc";
@@ -28,19 +30,27 @@ const finding = {
 	kind: "fyi" as const,
 };
 
-function setup() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	onTestFinished(() => sqlite.close());
-	sqlite
-		.prepare(
-			"INSERT INTO projects(id,org_id,key,name,objective_id,created_at) VALUES(?,?,?,'Fictional research','fictional-objective',?)",
-		)
-		.run(project, org, "RESEARCH", new Date().toISOString());
+async function setup() {
+	const { db, engine, url } = await migratedCoreFixture();
+	await seedCoreOrganizations(db, org, foreignOrg);
+	const createdAt = new Date().toISOString();
+	await engine.exec(
+		`INSERT INTO tedi_objectives(id,org_id,title,created_at,accountable_owner_type,accountable_owner_id) VALUES('fictional-objective','${org}','Fictional objective','${createdAt}','user','${user}');
+		 INSERT INTO projects(id,org_id,key,name,objective_id,created_at) VALUES('${project}','${org}','RESEARCH','Fictional research','fictional-objective','${createdAt}')`,
+	);
 	const env = {
-		DB: createD1Facade(sqlite),
+		CORE_STORE: "postgres",
+		CORE_DATABASE_URL: url,
 		SECRETS_MASTER_KEY: masterKey,
 	} as unknown as CloudflareEnv;
-	const db = createDbClient(env.DB);
+	// Each request opens its own core scope, so concurrent deliveries race on
+	// separate connections.
+	const request = (target: string, init: RequestInit = {}) =>
+		withCoreStore(env, () =>
+			personalAgentInboundRoutes.request(target, init, env),
+		);
+	const count = async (table: string) =>
+		(await engine.query(`SELECT 1 FROM ${table}`)).rows.length;
 	function client(
 		userId = user,
 		organizationId = org,
@@ -72,29 +82,25 @@ function setup() {
 		data: Record<string, string> = finding,
 		{ form = false, orgId = org, userId = user, token = e.token } = {},
 	) {
-		return personalAgentInboundRoutes.request(
-			intakeUrl(e.enrollment.id, orgId, userId),
-			{
-				method: "POST",
-				headers: form
-					? { "Content-Type": "application/x-www-form-urlencoded" }
-					: {
-							"Content-Type": "application/json",
-							Authorization: `Bearer ${token}`,
-						},
-				body: form
-					? new URLSearchParams({ ...data, token })
-					: JSON.stringify(data),
-			},
-			env,
-		);
+		return request(intakeUrl(e.enrollment.id, orgId, userId), {
+			method: "POST",
+			headers: form
+				? { "Content-Type": "application/x-www-form-urlencoded" }
+				: {
+						"Content-Type": "application/json",
+						Authorization: `Bearer ${token}`,
+					},
+			body: form
+				? new URLSearchParams({ ...data, token })
+				: JSON.stringify(data),
+		});
 	}
-	return { sqlite, env, db, client, enroll, intakeUrl, send };
+	return { engine, db, client, enroll, intakeUrl, send, request, count };
 }
 
 describe("personal-agent intake", () => {
 	it("captures form and webhook findings once and shows them only to the owner", async () => {
-		const h = setup();
+		const h = await setup();
 		await h.db.insert(organizationMembers).values({
 			id: "member",
 			organizationId: org,
@@ -105,11 +111,7 @@ describe("personal-agent intake", () => {
 			status: "active",
 		});
 		const e = await h.enroll();
-		const page = await personalAgentInboundRoutes.request(
-			h.intakeUrl(e.enrollment.id),
-			{},
-			h.env,
-		);
+		const page = await h.request(h.intakeUrl(e.enrollment.id));
 		expect(page.status).toBe(200);
 		expect(page.headers.get("Content-Security-Policy")).toContain(
 			"form-action 'self'",
@@ -174,15 +176,13 @@ describe("personal-agent intake", () => {
 			expect((await listWorkActivity(h.db, viewer)).events).toEqual([]);
 		}
 		expect(
-			h.sqlite.prepare("SELECT disposition FROM work_items").all(),
+			(await h.engine.query("SELECT disposition FROM work_items")).rows,
 		).toEqual([{ disposition: "proposed" }, { disposition: "proposed" }]);
-		expect(
-			h.sqlite.prepare("SELECT count(*) AS n FROM work_attempts").get(),
-		).toEqual({ n: 0 });
+		expect(await h.count("work_attempts")).toBe(0);
 	});
 
 	it("rejects unauthorized enrollment, revocation, and finding submissions", async () => {
-		const h = setup();
+		const h = await setup();
 		const e = await h.enroll();
 		for (const options of [
 			{ token: "x".repeat(64) },
@@ -210,21 +210,21 @@ describe("personal-agent intake", () => {
 			});
 		}
 		expect(JSON.stringify(await h.client().list({}))).not.toContain(e.token);
-		const secret = h.sqlite
-			.prepare("SELECT encrypted_value FROM organization_secrets")
-			.get();
+		const [secret] = (
+			await h.engine.query<{ encrypted_value: string }>(
+				"SELECT encrypted_value FROM organization_secrets",
+			)
+		).rows;
 		expect(secret?.encrypted_value).toEqual(expect.any(String));
 		expect(secret?.encrypted_value).not.toContain(e.token);
 
 		await h.client().revoke({ id: e.enrollment.id });
 		expect((await h.send(e)).status).toBe(401);
-		expect(
-			h.sqlite.prepare("SELECT count(*) AS n FROM work_items").get(),
-		).toEqual({ n: 0 });
+		expect(await h.count("work_items")).toBe(0);
 	});
 
 	it("blocks capture if the enrollment is revoked after credential verification", async () => {
-		const h = setup();
+		const h = await setup();
 		const e = await h.enroll();
 		const verified = await authenticatePersonalAgent(h.db, masterKey, {
 			orgId: org,
@@ -250,13 +250,11 @@ describe("personal-agent intake", () => {
 				},
 			}),
 		).toBeNull();
-		expect(
-			h.sqlite.prepare("SELECT count(*) AS n FROM work_events").get(),
-		).toEqual({ n: 0 });
+		expect(await h.count("work_events")).toBe(0);
 	});
 
 	it("bounds untrusted submissions and rejects identity or action fields without writing", async () => {
-		const h = setup();
+		const h = await setup();
 		const e = await h.enroll();
 		expect(
 			(await h.send(e, { ...finding, representedUserId: otherUser })).status,
@@ -267,14 +265,10 @@ describe("personal-agent intake", () => {
 		expect(
 			(await h.send(e, { ...finding, body: "x".repeat(17000) })).status,
 		).toBe(413);
-		const insecure = await personalAgentInboundRoutes.request(
+		const insecure = await h.request(
 			h.intakeUrl(e.enrollment.id).replace("https:", "http:"),
-			{},
-			h.env,
 		);
 		expect(insecure.status).toBe(400);
-		expect(
-			h.sqlite.prepare("SELECT count(*) AS n FROM work_items").get(),
-		).toEqual({ n: 0 });
+		expect(await h.count("work_items")).toBe(0);
 	});
 });

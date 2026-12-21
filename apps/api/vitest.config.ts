@@ -4,7 +4,9 @@ import { sharedTestConfig } from "../../scripts/vite/task-config";
 
 const postgresTests = [
 	"src/http/core-store-routing.test.ts",
+	"src/http/poppy-issuer-routes.test.ts",
 	"src/jobs/agent-run-supervision.test.ts",
+	"src/jobs/commitment-wakes.test.ts",
 	"src/jobs/credit-notice-delivery.test.ts",
 	"src/jobs/deck-pipeline-sweep.test.ts",
 	"src/jobs/interaction-follow-through.test.ts",
@@ -30,6 +32,7 @@ const postgresTests = [
 	"src/lib/os-share-app-runtime.test.ts",
 	"src/lib/os-share-files.test.ts",
 	"src/lib/os-share-redemption.test.ts",
+	"src/personal-agent-inbound-routes.test.ts",
 	"src/rpc/browser-agent-seat.test.ts",
 	"src/rpc/personal-agent-session-audit.test.ts",
 	"src/rpc/routers/adapter-bindings.authz.test.ts",
@@ -158,6 +161,7 @@ const postgresTests = [
 	"src/services/agent-session-decision-import.integration.test.ts",
 	"src/services/agent-session-request-ledger.test.ts",
 	"src/services/cms-generation.test.ts",
+	"src/services/commitment-wake-queue.test.ts",
 	"src/services/core-store-access.test.ts",
 	"src/services/d1-retention-archive.test.ts",
 	"src/services/deadline-decisions.test.ts",
@@ -181,6 +185,7 @@ const postgresTests = [
 	"src/services/os-default-workspace.test.ts",
 	"src/services/os-workspace-output-writers.test.ts",
 	"src/services/os-workspace-outputs.test.ts",
+	"src/services/personal-agent-outbound.test.ts",
 	"src/services/provisional-outcome-promotion.test.ts",
 	"src/services/request-auto-filing.test.ts",
 	"src/services/request-filing-settings.test.ts",

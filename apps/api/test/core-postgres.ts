@@ -5,6 +5,7 @@ import {
 	createIsolatedDatabase,
 	createMigratedPostgres,
 	migratedTemplate,
+	type PostgresTestEngine,
 	testPostgresUrl,
 } from "@tedix/db/test/test-postgres";
 import { onTestFinished } from "vite-plus/test";
@@ -27,6 +28,21 @@ export async function migratedCoreFixture(
 	const fixture = await createMigratedPostgres(...args);
 	onTestFinished(fixture.close);
 	return fixture;
+}
+
+/**
+ * Insert fixture rows without their parents or writer guards, for cases that
+ * need rows the schema refuses (another tenant's row on this tenant's Work, a
+ * child whose parent is irrelevant). Checks are back on when it returns, so
+ * the code under test still meets every constraint and trigger.
+ */
+export async function seedUnchecked(engine: PostgresTestEngine, sql: string) {
+	await engine.exec("SET session_replication_role = replica");
+	try {
+		await engine.exec(sql);
+	} finally {
+		await engine.exec("SET session_replication_role = origin");
+	}
 }
 
 export async function seedCoreOrganizations(db: DbClient, ...ids: string[]) {

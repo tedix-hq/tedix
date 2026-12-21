@@ -1,8 +1,6 @@
 import { createRouterClient } from "@orpc/server";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { workInteractionResponses } from "@tedix/db/schema/work-interactions";
 import { tediEmailAddresses } from "@tedix/db/schema/tedi-email";
@@ -16,6 +14,11 @@ import { PersonalAgentOutcomeSchema } from "@tedix/api-contract/schemas/personal
 import { personalAgentInboundContractRouter } from "../rpc/routers/personal-agent-inbound";
 import { personalAgentInboundRoutes } from "../personal-agent-inbound-routes";
 import type { BaseContext } from "../rpc/orpc";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+	seedCoreTedi,
+} from "../../test/core-postgres";
 import { receivePersonalAgentFinding } from "./personal-agent-inbound";
 import { reconcilePersonalAgentOutcomes } from "./personal-agent-outbound";
 
@@ -26,20 +29,21 @@ const senderAddress = "44444444-4444-4444-8444-444444444444";
 const user = "fictional-luz";
 
 async function setup() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	onTestFinished(() => sqlite.close());
-	sqlite
-		.prepare(
-			"INSERT INTO projects(id,org_id,key,name,objective_id,created_at) VALUES(?,?,?,'Fictional research','fictional-objective',?)",
-		)
-		.run(project, org, "RESEARCH", new Date().toISOString());
+	const { db, engine, url: databaseUrl } = await migratedCoreFixture();
+	await seedCoreOrganizations(db, org);
+	await seedCoreTedi(db, org, "fictional-tedi");
+	const createdAt = new Date().toISOString();
+	await engine.exec(
+		`INSERT INTO tedi_objectives(id,org_id,title,created_at,accountable_owner_type,accountable_owner_id) VALUES('fictional-objective','${org}','Fictional objective','${createdAt}','user','${user}');
+		 INSERT INTO projects(id,org_id,key,name,objective_id,created_at) VALUES('${project}','${org}','RESEARCH','Fictional research','fictional-objective','${createdAt}')`,
+	);
 	const send = vi.fn().mockResolvedValue({ messageId: "fictional-message" });
 	const env = {
-		DB: createD1Facade(sqlite),
+		CORE_STORE: "postgres",
+		CORE_DATABASE_URL: databaseUrl,
 		SECRETS_MASTER_KEY: btoa("a".repeat(32)),
 		EMAIL: { send },
 	} as unknown as CloudflareEnv;
-	const db = createDbClient(env.DB);
 	await db.insert(organizationMembers).values([
 		{
 			id: crypto.randomUUID(),
@@ -90,16 +94,18 @@ async function setup() {
 	});
 	const url = `https://intake.example/${org}/${user}/${enrollment.id}/outcomes`;
 	function request(target = url, init: RequestInit = {}) {
-		return personalAgentInboundRoutes.request(
-			target,
-			{
-				...init,
-				headers: {
-					Authorization: `Bearer ${token}`,
-					"Content-Type": "application/json",
+		return withCoreStore(env, () =>
+			personalAgentInboundRoutes.request(
+				target,
+				{
+					...init,
+					headers: {
+						Authorization: `Bearer ${token}`,
+						"Content-Type": "application/json",
+					},
 				},
-			},
-			env,
+				env,
+			),
 		);
 	}
 	function configureEmail(memberId = agentMember) {
@@ -149,9 +155,14 @@ async function setup() {
 			respondedAt: new Date().toISOString(),
 		});
 	}
-	const reconcile = () => reconcilePersonalAgentOutcomes(db, env);
+	// Its own core scope per run, so two reconcilers race on separate connections.
+	const reconcile = () =>
+		withCoreStore(env, () => reconcilePersonalAgentOutcomes(coreDb(env), env));
+	const comments = async () =>
+		(await engine.query("SELECT 1 FROM work_item_comments")).rows.length;
 	return {
-		sqlite,
+		engine,
+		comments,
 		db,
 		send,
 		client,
@@ -197,24 +208,21 @@ describe("personal-agent outbound", () => {
 		const late = { ...outcome, id: `${outcome.id}:late` };
 		await recordPersonalAgentOutcome(h.db, org, late);
 		expect(await claimPersonalAgentEmail(h.db, enrollment, late)).toBe(false);
-		expect(
-			h.sqlite.prepare("SELECT count(*) AS n FROM work_item_comments").get(),
-		).toEqual({ n: 1 });
+		expect(await h.comments()).toBe(1);
 	});
 	it("skips a stored outcome that fails the schema and still advances the cursor past it", async () => {
 		const h = await setup();
 		for (const n of [1, 2]) await h.decideFinding(n);
 		await h.reconcile();
-		const { sequence: last } = h.sqlite
-			.prepare(
-				"SELECT max(sequence) AS sequence FROM work_events WHERE event_type='personal_agent.outcome_recorded'",
+		const last = (
+			await h.engine.query<{ sequence: number }>(
+				"SELECT max(sequence)::int AS sequence FROM work_events WHERE event_type='personal_agent.outcome_recorded'",
 			)
-			.get() as { sequence: number };
-		h.sqlite
-			.prepare(
-				"UPDATE work_events SET payload=json_set(payload,'$.decidedAt','not a date') WHERE sequence=?",
-			)
-			.run(last);
+		).rows[0]!.sequence;
+		await h.engine.query(
+			`UPDATE work_events SET payload=jsonb_set(payload,'{decidedAt}','"not a date"') WHERE sequence=$1`,
+			[last],
+		);
 		const res = await h.request();
 		const body = (await res.json()) as {
 			outcomes: { sequence: number }[];
@@ -273,8 +281,6 @@ describe("personal-agent outbound", () => {
 				},
 			],
 		});
-		expect(
-			h.sqlite.prepare("SELECT count(*) AS n FROM work_item_comments").get(),
-		).toEqual({ n: 1 });
+		expect(await h.comments()).toBe(1);
 	});
 });
