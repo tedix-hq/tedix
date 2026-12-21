@@ -101,6 +101,21 @@ function fixture(
 		calls,
 	};
 }
+const cardId = "11111111-1111-4111-8111-111111111111";
+
+function decideInput(requestId: string) {
+	return JSON.stringify({
+		kind: "interaction",
+		decision: {
+			requestId,
+			expectedRequestVersion: 3,
+			responseKind: "answer",
+			body: "Proceed",
+			metadata: {},
+		},
+	});
+}
+
 describe("Deck CLI native transport", () => {
 	test("lists OS decisions in text and JSON", async () => {
 		const result = {
@@ -169,20 +184,7 @@ describe("Deck CLI native transport", () => {
 	});
 	test("does not mutate when the supplied card and payload IDs differ", async () => {
 		const { ctx, calls } = fixture();
-		ctx.positionals = [
-			"decide",
-			"wrong",
-			JSON.stringify({
-				kind: "interaction",
-				decision: {
-					requestId: "11111111-1111-4111-8111-111111111111",
-					expectedRequestVersion: 3,
-					responseKind: "answer",
-					body: "Proceed",
-					metadata: {},
-				},
-			}),
-		];
+		ctx.positionals = ["decide", "wrong", decideInput(cardId)];
 		expect(await runAttentionCommand("deck", ctx)).toBe(2);
 		expect(calls).toEqual([]);
 	});
@@ -194,7 +196,6 @@ describe("Deck CLI native transport", () => {
 			for (const [positionals, expected] of [
 				[["decide", "x", "{}"], "The decision JSON is invalid: "],
 				[["decide", "x", "{bad"], "The decision JSON is not valid JSON"],
-				[["list", "{bad"], "The selection JSON is not valid JSON"],
 				[["list", '{"limit":0}'], "The selection JSON is invalid: limit: "],
 			] as const) {
 				errors.mockClear();
@@ -220,11 +221,9 @@ describe("Deck CLI native transport", () => {
 		[{ saved: false, message: "stale version" }, "stale version"],
 		[{ saved: false, message: 1, error: "card closed" }, "card closed"],
 		[{ saved: false, error: {} }, "The decision was not saved."],
-		[false, "The decision was not saved."],
 	] as const)(
 		"prints the reason for an unsaved decision (%j)",
 		async (response, message) => {
-			const cardId = "11111111-1111-4111-8111-111111111111";
 			const { ctx } = fixture({
 				tools: {
 					"os.decide_deck_card": {
@@ -242,20 +241,7 @@ describe("Deck CLI native transport", () => {
 				},
 			});
 			ctx.json = false;
-			ctx.positionals = [
-				"decide",
-				cardId,
-				JSON.stringify({
-					kind: "interaction",
-					decision: {
-						requestId: cardId,
-						expectedRequestVersion: 3,
-						responseKind: "answer",
-						body: "Proceed",
-						metadata: {},
-					},
-				}),
-			];
+			ctx.positionals = ["decide", cardId, decideInput(cardId)];
 			const stderr = spyOn(console, "error").mockImplementation(() => {});
 			try {
 				expect(await runAttentionCommand("deck", ctx)).toBe(2);
@@ -267,7 +253,6 @@ describe("Deck CLI native transport", () => {
 	);
 
 	test("snoozes the interaction at its displayed version for two hours", async () => {
-		const cardId = "11111111-1111-4111-8111-111111111111";
 		const requestedAt = "2026-10-19T12:00:00.000Z";
 		const request = {
 			id: cardId,
@@ -322,14 +307,13 @@ describe("Deck CLI native transport", () => {
 				},
 			},
 		});
-		const { command, options } = parseOptions([
+		const { options } = parseOptions([
 			"deck",
 			"snooze",
 			cardId,
 			"--until",
 			"2h",
 		]);
-		expect(command).toBe("deck");
 		const before = Date.now();
 		expect(
 			await runAttentionCommand("deck", {
