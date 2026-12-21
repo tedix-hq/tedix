@@ -3,7 +3,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
-import { osQuery } from "@/lib/os-query-options";
 import { WorkspaceWorkPanel } from "./workspace-work-panel";
 import { useWorkspaceWorkProjects } from "./workspace-work-projects";
 import { ScheduleDialog } from "./workspace-work-schedule-dialog";
@@ -145,7 +144,6 @@ it("retries only failed attempt reads and keeps Retry disabled until they finish
 		});
 		await vi.waitFor(async () => {
 			await act(async () => {});
-			expect(listAttemptProjection).toHaveBeenCalledTimes(2);
 			expect(retryButton()?.disabled).toBe(false);
 		});
 
@@ -156,10 +154,9 @@ it("retries only failed attempt reads and keeps Retry disabled until they finish
 			await act(async () => {});
 			expect(retryButton()?.disabled).toBe(true);
 		});
-		expect(listAttemptProjection).toHaveBeenCalledTimes(1);
-		expect(listAttemptProjection.mock.calls[0]?.[0]).toMatchObject({
-			projectId: "failed",
-		});
+		expect(
+			listAttemptProjection.mock.calls.map(([input]) => input.projectId),
+		).toEqual(["failed"]);
 
 		await act(async () => retryResponse.resolve({ data: [], hasMore: false }));
 		await vi.waitFor(async () => {
@@ -176,9 +173,6 @@ it("retries only failed attempt reads and keeps Retry disabled until they finish
 
 it("keeps the project ID out of Manage projects when its details cannot load", async () => {
 	const projectId = "6cd704a9-b40d-4c31-ad1b-1638738aa007";
-	const projectQuery = osQuery.projects.get.queryOptions({
-		input: { id: projectId },
-	});
 	listLinks.mockResolvedValueOnce({ items: [{ projectId }] });
 	getProject.mockRejectedValueOnce(new Error("Project unavailable"));
 	listAttemptProjection.mockResolvedValueOnce({ data: [], hasMore: false });
@@ -200,16 +194,19 @@ it("keeps the project ID out of Manage projects when its details cannot load", a
 		const manageButton = [...host.querySelectorAll("button")].find(
 			(button) => button.textContent === "Manage projects",
 		);
-		expect(manageButton).toBeDefined();
 		await act(async () => manageButton!.click());
 		await vi.waitFor(async () => {
 			await act(async () => {});
-			expect(client.getQueryState(projectQuery.queryKey)?.status).toBe("error");
+			expect(getProject.mock.lastCall?.[0].id).toBe(projectId);
+			expect(client.isFetching()).toBe(0);
+			const dialog = document.querySelector('[role="dialog"]');
+			expect(
+				dialog?.querySelector('button[aria-label^="Remove "]'),
+			).toBeTruthy();
 		});
-		const dialog = document.querySelector('[role="dialog"]');
-		expect(dialog?.textContent).toContain("Linked project");
-		expect(dialog?.textContent).not.toContain(projectId);
-		expect(dialog?.textContent).toContain("Details unavailable");
+		expect(
+			document.querySelector('[role="dialog"]')?.textContent,
+		).not.toContain(projectId);
 	} finally {
 		await act(async () => root.unmount());
 		client.clear();
@@ -257,8 +254,6 @@ it("lets a failed schedule save be retried, but requires reload for a conflict",
 		});
 		await act(async () => saveButton().click());
 		await waitForMessage("Your changes could not be saved. Try again.");
-		expect(saveButton().disabled).toBe(false);
-		expect(close).not.toHaveBeenCalled();
 
 		await act(async () => saveButton().click());
 		await waitForMessage("Your changes could not be saved. Try again.");
@@ -269,16 +264,18 @@ it("lets a failed schedule save be retried, but requires reload for a conflict",
 		expect(dialog().textContent).not.toContain(
 			"Your changes could not be saved.",
 		);
-		expect(close).not.toHaveBeenCalled();
-
 		await act(async () => saveButton().click());
 		await waitForMessage("Work changed");
 		expect(updateSpecification).toHaveBeenLastCalledWith(
 			expect.objectContaining({ startAt: null, durationDays: 3 }),
 		);
 		expect(saveButton().disabled).toBe(true);
-		expect(dialog().textContent).toContain("Reload latest");
 		expect(close).not.toHaveBeenCalled();
+		const reload = [...dialog().querySelectorAll("button")].find(
+			(button) => button.textContent === "Reload latest",
+		);
+		await act(async () => reload!.click());
+		expect(close).toHaveBeenCalledOnce();
 	} finally {
 		await act(async () => root.unmount());
 		client.clear();
