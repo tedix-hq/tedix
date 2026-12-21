@@ -1,4 +1,5 @@
-import { afterAll, mock, test } from "bun:test";
+import { afterAll, mock, spyOn, test } from "bun:test";
+import { withCoreStore } from "@tedix/db/core-store/scope";
 import { apps } from "@tedix/db/schema/apps";
 import { tedis } from "@tedix/db/schema/tedis";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
@@ -91,6 +92,12 @@ function createTestDatabase(...tables: Parameters<typeof tableDdl>[0][]) {
 let postgresServer: ReturnType<typeof setupTestPostgres> | undefined;
 afterAll(async () => (await postgresServer)?.());
 
+const unusedD1 = {
+	prepare() {
+		assert.fail("Postgres workflow fixture used D1");
+	},
+} as unknown as D1Database;
+
 async function workflowCoreFixture(runId?: string, status = "completed") {
 	await (postgresServer ??= setupTestPostgres());
 	const fixture = await createMigratedPostgres();
@@ -107,61 +114,48 @@ async function workflowCoreFixture(runId?: string, status = "completed") {
 				 runtime_environment, status) VALUES ($1, $1, 'org-1', 'skill-1', 'tedi-1', 'production', $2)`,
 				[runId, status],
 			);
-		return { ...fixture, [Symbol.asyncDispose]: fixture.close };
+		return {
+			...fixture,
+			env: {
+				CORE_STORE: "postgres" as const,
+				CORE_DATABASE_URL: fixture.url,
+				DB: unusedD1,
+			},
+			[Symbol.asyncDispose]: fixture.close,
+		};
 	} catch (error) {
 		await fixture.close();
 		throw error;
 	}
 }
 
-function createArtifactDb(runId?: string, status = "completed") {
+// The lost-response test injects failures in D1PreparedStatement.raw(), including
+// a committed insert whose response was lost. Keep its run and pointer on D1.
+function createD1ArtifactFaultFixture(runId: string) {
 	const sqlite = createTestDatabase(skillRuns, skillRunArtifacts);
-	if (runId) {
-		sqlite
-			.prepare(
-				`INSERT INTO skill_runs (id, workflow_instance_id, organization_id, skill_id, tedi_id,
+	sqlite
+		.prepare(
+			`INSERT INTO skill_runs (id, workflow_instance_id, organization_id, skill_id, tedi_id,
 				runtime_environment, status)
-			 VALUES (?, ?, 'org-1', 'skill-1', 'tedi-1', 'production', ?)`,
-			)
-			.run(runId, runId, status);
-	}
+			 VALUES (?, ?, 'org-1', 'skill-1', 'tedi-1', 'production', 'completed')`,
+		)
+		.run(runId, runId);
 	return { sqlite, db: createD1Facade(sqlite) };
 }
 
-const countArtifacts = (sqlite: Database, runId: string) =>
-	(
-		sqlite
-			.prepare(
-				"SELECT COUNT(*) AS count FROM skill_run_artifacts WHERE run_id = ?",
-			)
-			.get(runId) as { count: number }
-	).count;
-
-/** Receipt fences against a real D1 facade holding one active run. */
-function createRestartReceiptDb(restartId: string) {
-	const runId = "00000000-0000-4000-8000-000000000001";
-	const { sqlite } = createArtifactDb(runId, "running");
-	let beforeNextUpdate: (() => void) | null = null;
-	const db = createD1Facade(sqlite, {
-		onPrepare(query) {
-			if (!/^\s*UPDATE\s+"?skill_run_artifacts/i.test(query)) return;
-			const callback = beforeNextUpdate;
-			beforeNextUpdate = null;
-			callback?.();
-		},
-	});
+async function createRestartReceiptFixture(restartId: string) {
+	const runId = "restart-run";
+	const fixture = await workflowCoreFixture(runId, "running");
+	const { db, engine } = fixture;
 	return {
-		sqlite,
+		...fixture,
 		request: { db, runId, restartId },
-		readReceipt(path: string) {
-			return sqlite
-				.query<{ contentInline: string }, [string, string]>(
-					"SELECT content_inline AS contentInline FROM skill_run_artifacts WHERE run_id = ? AND path = ?",
-				)
-				.get(runId, path);
-		},
-		beforeNextUpdate(callback: () => void) {
-			beforeNextUpdate = callback;
+		async readReceipt(path: string) {
+			const { rows } = await engine.query<{ content_inline: string }>(
+				"SELECT content_inline FROM skill_run_artifacts WHERE run_id = $1 AND path = $2",
+				[runId, path],
+			);
+			return rows[0]?.content_inline;
 		},
 	};
 }
@@ -203,7 +197,7 @@ const isRestartConflict = (message?: RegExp) => (error: unknown) => {
 };
 
 // Stub Cloudflare's runtime classes so Bun can exercise the Worker routes and
-// the registered workflow factory against SQLite.
+// the registered workflow factory.
 mock.module("cloudflare:workers", () => ({
 	WorkerEntrypoint: class {},
 }));
@@ -792,31 +786,30 @@ const factoryContext = {
 };
 
 test("a resumed factory run keeps its pinned context instead of resolving a newer blueprint", async () => {
-	const { db } = createArtifactDb();
+	await using fixture = await workflowCoreFixture("run-factory");
+	await fixture.engine.exec(`
+		INSERT INTO skill_runs (id, workflow_instance_id, organization_id, skill_id, tedi_id, runtime_environment, status)
+		VALUES ('unbound-factory-run', 'unbound-factory-run', 'org-1', 'skill-1', 'tedi-1', 'production', 'completed')
+	`);
+	const { env } = fixture;
+	const load = (
+		runId: string,
+		resolve: Parameters<typeof loadPinnedFactoryContext>[2],
+	) =>
+		withCoreStore(env, () => loadPinnedFactoryContext(env.DB, runId, resolve));
 	assert.deepEqual(
-		await loadPinnedFactoryContext(
-			db,
-			"run-factory",
-			async () => factoryContext,
-		),
+		await load("run-factory", async () => factoryContext),
 		factoryContext,
 	);
 	assert.deepEqual(
-		await loadPinnedFactoryContext(db, "run-factory", async () => {
+		await load("run-factory", async () => {
 			throw new Error("must not resolve on resume");
 		}),
 		factoryContext,
 	);
+	assert.equal(await load("unbound-factory-run", async () => null), null);
 	assert.equal(
-		await loadPinnedFactoryContext(db, "unbound-factory-run", async () => null),
-		null,
-	);
-	assert.equal(
-		await loadPinnedFactoryContext(
-			db,
-			"unbound-factory-run",
-			async () => factoryContext,
-		),
+		await load("unbound-factory-run", async () => factoryContext),
 		null,
 	);
 });
@@ -875,12 +868,20 @@ test("factory work defaults fill only missing cycle fields and never mutate or o
 });
 
 test("sealed run evidence cannot be rewritten by a divergent replay, inline or in R2", async () => {
-	const { sqlite, db } = createArtifactDb("run-1");
-	const sealed = await recordArtifactOnceForRun(db, "run-1", {
+	await using fixture = await workflowCoreFixture("run-1");
+	const { engine, env } = fixture;
+	const record = (
+		input: Parameters<typeof recordArtifactOnceForRun>[2],
+		bucket?: R2Bucket,
+	) =>
+		withCoreStore(env, () =>
+			recordArtifactOnceForRun(env.DB, "run-1", input, bucket),
+		);
+	const sealed = await record({
 		path: "inputs.json",
 		value: { version: 1 },
 	});
-	const replayed = await recordArtifactOnceForRun(db, "run-1", {
+	const replayed = await record({
 		path: "inputs.json",
 		value: { version: 1 },
 	});
@@ -890,7 +891,7 @@ test("sealed run evidence cannot be rewritten by a divergent replay, inline or i
 	console.warn = (...values: unknown[]) => warnings.push(...values);
 	let diverged: Awaited<ReturnType<typeof recordArtifactOnceForRun>>;
 	try {
-		diverged = await recordArtifactOnceForRun(db, "run-1", {
+		diverged = await record({
 			path: "inputs.json",
 			value: { version: 2 },
 		});
@@ -909,11 +910,12 @@ test("sealed run evidence cannot be rewritten by a divergent replay, inline or i
 			message: "Skill runtime diagnostic",
 		},
 	]);
-	const sealedRow = sqlite
-		.prepare(
+	const [sealedRow] = (
+		await engine.query<{ content_inline: string; sha256: string }>(
 			"SELECT content_inline, sha256 FROM skill_run_artifacts WHERE run_id = 'run-1' AND path = 'inputs.json'",
 		)
-		.get() as { content_inline: string; sha256: string };
+	).rows;
+	assert.ok(sealedRow);
 	assert.equal(sealedRow.content_inline, '{"version":1}');
 	assert.equal(sealedRow.sha256, await sha256Hex(sealedRow.content_inline));
 
@@ -926,29 +928,29 @@ test("sealed run evidence cannot be rewritten by a divergent replay, inline or i
 			objects.delete(key);
 		},
 	} as unknown as R2Bucket;
-	await recordArtifactOnceForRun(
-		db,
-		"run-1",
+	await record(
 		{ path: "inputs-large.json", value: "x".repeat(17_000) },
 		bucket,
 	);
-	await recordArtifactOnceForRun(
-		db,
-		"run-1",
+	await record(
 		{ path: "inputs-large.json", value: "y".repeat(17_000) },
 		bucket,
 	);
 	assert.equal(objects.size, 1);
-	const { content_r2_key } = sqlite
-		.prepare(
+	const [row] = (
+		await engine.query<{ content_r2_key: string }>(
 			"SELECT content_r2_key FROM skill_run_artifacts WHERE run_id = 'run-1' AND path = 'inputs-large.json'",
 		)
-		.get() as { content_r2_key: string };
-	assert.equal(objects.get(content_r2_key), JSON.stringify("x".repeat(17_000)));
+	).rows;
+	assert.ok(row);
+	assert.equal(
+		objects.get(row.content_r2_key),
+		JSON.stringify("x".repeat(17_000)),
+	);
 });
 
 test("a failed or lost evidence insert never deletes R2 bytes a committed row still references", async () => {
-	const { sqlite, db } = createArtifactDb("run-1");
+	const { sqlite, db } = createD1ArtifactFaultFixture("run-1");
 	for (const [scenario, storedBytes, survivingBytes] of [
 		["delayed-commit", '"incoming"', ['"incoming"']],
 		["commit-then-throw", '"incoming"', ['"incoming"']],
@@ -1735,7 +1737,8 @@ test("restart projection replays keep the start time and cannot regress a comple
 });
 
 test("an approval decision cannot be replayed with a different payload, and a new epoch gets a fresh decision", async () => {
-	const { sqlite, db } = createArtifactDb("approval-run", "running");
+	await using fixture = await workflowCoreFixture("approval-run", "running");
+	const { db, engine } = fixture;
 	const request = {
 		db,
 		runId: "approval-run",
@@ -1770,7 +1773,7 @@ test("an approval decision cannot be replayed with a different payload, and a ne
 		).deduplicated,
 		true,
 	);
-	sqlite.exec("UPDATE skill_runs SET execution_epoch = 1");
+	await engine.exec("UPDATE skill_runs SET execution_epoch = 1");
 	assert.equal(
 		(await claimWorkflowApprovalDecision({ ...request, executionEpoch: 1 }))
 			.deduplicated,
@@ -1779,7 +1782,7 @@ test("an approval decision cannot be replayed with a different payload, and a ne
 });
 
 test("a restart id cannot be reused for a different start point, and an accepted restart cannot be rejected", async () => {
-	const fixture = createRestartReceiptDb("operator/restart 1");
+	await using fixture = await createRestartReceiptFixture("operator/restart 1");
 	const request = {
 		...fixture.request,
 		from: { name: "publish", count: 2, type: "do" as const },
@@ -1800,7 +1803,8 @@ test("a restart id cannot be reused for a different start point, and an accepted
 });
 
 test("the restart barrier holds until the restarted epoch's own terminal outcome matches the engine", async () => {
-	const { request } = createRestartReceiptDb("accepted");
+	await using fixture = await createRestartReceiptFixture("accepted");
+	const { request } = fixture;
 	await recordRestartReceipt(request, "accepted", 4);
 	const restartBarrier = {
 		restartRequestedAt: "2026-07-11T10:00:00.000Z",
@@ -1847,7 +1851,8 @@ test("the restart barrier holds until the restarted epoch's own terminal outcome
 });
 
 test("an ambiguous restart blocks reuse until start evidence proves it was accepted", async () => {
-	const { request } = createRestartReceiptDb("restart-unknown");
+	await using fixture = await createRestartReceiptFixture("restart-unknown");
+	const { request } = fixture;
 	await recordRestartReceipt(request, "unknown", 5);
 	await assert.rejects(claimWorkflowRestart(request), (error: unknown) => {
 		assert.ok(error instanceof WorkflowRestartConflictError);
@@ -1866,9 +1871,11 @@ test("an ambiguous restart blocks reuse until start evidence proves it was accep
 });
 
 test("an operator abort must match the ambiguous restart and cannot be replayed with a different reason", async () => {
-	const { request: restart } = createRestartReceiptDb("restart-operator-abort");
+	await using fixture = await createRestartReceiptFixture(
+		"restart-operator-abort",
+	);
 	const request = {
-		...restart,
+		...fixture.request,
 		from: { name: "publish", count: 2, type: "do" as const },
 	};
 	await recordRestartReceipt(request, "unknown", 6);
@@ -1898,9 +1905,10 @@ test("an operator abort must match the ambiguous restart and cannot be replayed 
 });
 
 test("a dedupe-only abort never mutates a pending restart receipt", async () => {
-	const { request, readReceipt } = createRestartReceiptDb(
+	await using fixture = await createRestartReceiptFixture(
 		"restart-inactive-pending",
 	);
+	const { request, readReceipt } = fixture;
 	const claim = await claimBoundRestart(request, 7);
 	await assert.rejects(
 		abortAmbiguousWorkflowRestart({
@@ -1911,32 +1919,44 @@ test("a dedupe-only abort never mutates a pending restart receipt", async () => 
 		}),
 		isRestartConflict(/no matching completed operator abort/),
 	);
-	assert.equal(readReceipt(claim.path)?.contentInline, claim.pendingContent);
+	assert.equal(await readReceipt(claim.path), claim.pendingContent);
 });
 
 test("an operator abort loses to a restart accepted between its read and its write", async () => {
-	const { request, sqlite, beforeNextUpdate, readReceipt } =
-		createRestartReceiptDb("restart-abort-cas");
+	await using fixture = await createRestartReceiptFixture("restart-abort-cas");
+	const { request, engine, readReceipt } = fixture;
 	const { path } = await recordRestartReceipt(request, "unknown", 7);
-	beforeNextUpdate(() => {
-		sqlite
-			.query(
+	const update = request.db.update.bind(request.db);
+	let acceptance: ReturnType<typeof engine.query> | undefined;
+	// Both clients use the fixture's serial session. Queue acceptance after
+	// abort reads the old receipt and before it dispatches the guarded update.
+	const updateSpy = spyOn(request.db, "update").mockImplementationOnce(
+		(table) => {
+			acceptance = engine.query(
 				`UPDATE skill_run_artifacts
-			 SET content_inline = json_set(content_inline, '$.status', 'accepted'), outcome = 'success'
-			 WHERE run_id = ? AND path = ?`,
-			)
-			.run(request.runId, path);
-	});
-	await assert.rejects(
-		abortAmbiguousWorkflowRestart({
-			...request,
-			executionEpoch: 7,
-			reason: "operator attempted abort during acceptance race",
-		}),
-		isRestartConflict(/receipt changed/),
+			 SET content_inline = jsonb_set(content_inline::jsonb, '{status}', '"accepted"')::text,
+			     outcome = 'success'
+			 WHERE run_id = $1 AND path = $2`,
+				[request.runId, path],
+			);
+			return update(table);
+		},
 	);
+	try {
+		await assert.rejects(
+			abortAmbiguousWorkflowRestart({
+				...request,
+				executionEpoch: 7,
+				reason: "operator attempted abort during acceptance race",
+			}),
+			isRestartConflict(/receipt changed/),
+		);
+	} finally {
+		updateSpy.mockRestore();
+	}
+	assert.equal((await acceptance)?.affectedRows, 1);
 	assert.equal(
-		JSON.parse(readReceipt(path)?.contentInline ?? "null").status,
+		JSON.parse((await readReceipt(path)) ?? "null").status,
 		"accepted",
 	);
 });
@@ -2278,5 +2298,8 @@ test("call receipt listing pages past its limit without loss and ignores other r
 test("an accepted restart that never started is retired instead of being admitted twice", async () => {
 	const { checkUnstartedRestartRetirement } =
 		await import("./workflow-restart-retirement.test");
-	await checkUnstartedRestartRetirement(skillWorkflowFactory);
-});
+	await checkUnstartedRestartRetirement(
+		skillWorkflowFactory,
+		workflowCoreFixture,
+	);
+}, 120_000);
