@@ -1,6 +1,6 @@
 import { decodeAiGatewayAttribution } from "@tedix/api-contract/schemas/ai-gateway-attribution";
 import { normalizeBedrockModel } from "@tedix/api-contract/schemas/bedrock-normalization";
-import type { ProviderExecutionAttemptRow } from "@tedix/db/schema/provider-executions";
+import type { GatewayCostExecutionResult } from "@tedix/db/queries/provider-executions";
 import type { NewTediCallCost } from "@tedix/db/schema/tedi-usage";
 import { estimateProviderUnitCostMicros } from "@tedix/db/utils/provider-pricing";
 import type { AiGatewayLogRow } from "./gateway-log-client";
@@ -22,7 +22,7 @@ export function mapRowToCallCost(
 	row: AiGatewayLogRow,
 	gatewayId: string,
 	priced: {
-		execution: ProviderExecutionAttemptRow | null;
+		execution: GatewayCostExecutionResult | null;
 		costUsd: number | null;
 		rateVersionId: string | null;
 		reason: string | null;

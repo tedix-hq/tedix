@@ -10,6 +10,8 @@ import {
 } from "./provider-execution-policy";
 
 const identifier = z.string().min(1).max(300);
+/** Maximum gap between execution authorization and its send deadline. */
+export const MAX_PROVIDER_EXECUTION_SEND_WINDOW_MS = 10 * 60 * 1000;
 const bedrockRegion = /^[a-z]{2}(?:-[a-z]+)+-\d+$/;
 /** A Bedrock model or inference profile id, e.g. `us.amazon.nova-micro-v1:0`. */
 const bedrockModel =

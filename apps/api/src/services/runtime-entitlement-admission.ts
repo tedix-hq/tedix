@@ -11,6 +11,7 @@ import type {
 } from "@tedix/api-contract/schemas/runtime-entitlements";
 import {
 	freezeProviderExecutionIdentity,
+	MAX_PROVIDER_EXECUTION_SEND_WINDOW_MS,
 	providerDeploymentScope,
 } from "@tedix/api-contract/schemas/provider-execution";
 import {
@@ -243,12 +244,12 @@ export async function authorizeRuntimeInference(
 		context.hasFiniteAuthorization = authorization !== null;
 		const sendBefore = authorization
 			? Math.min(
-					now + 600_000,
+					now + MAX_PROVIDER_EXECUTION_SEND_WINDOW_MS,
 					now + authorization.input.maxSendDurationSeconds * 1000,
 					Date.parse(authorization.input.expiresAt),
 					Date.parse(authorization.input.funding.periodEnd),
 				)
-			: now + 600_000;
+			: now + MAX_PROVIDER_EXECUTION_SEND_WINDOW_MS;
 		const candidate: NewProviderExecutionAttemptRow = {
 			...identity,
 			id: crypto.randomUUID(),

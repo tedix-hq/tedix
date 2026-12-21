@@ -44,7 +44,7 @@ const lookupRates = vi.hoisted(() =>
 	>(async () => []),
 );
 vi.mock("@tedix/db/queries/provider-executions", () => ({
-	getProviderExecutionsByIds: lookupExecutions,
+	getGatewayCostExecutionsByIds: lookupExecutions,
 }));
 vi.mock("@tedix/db/queries/billing/provider-usage-prices", () => ({
 	createProviderModelRateLookup: () => lookupRates,
@@ -99,6 +99,10 @@ const execution = {
 	deploymentScope: "scope",
 	authorizedAt: "2026-09-20T00:00:00.000Z",
 	sendBefore: "2026-09-20T00:10:00.000Z",
+	policy: null,
+	policyHash: null,
+	providerKeyId: null,
+	embeddedAttribution: null,
 } as const;
 const validLog = (overrides: Partial<AiGatewayLogRow> = {}) =>
 	row({
@@ -576,6 +580,14 @@ describe("ingestGatewayLogCosts", () => {
 
 		await ingest();
 
+		expect(lookupExecutions).toHaveBeenCalledExactlyOnceWith(
+			expect.anything(),
+			[execution.id],
+			{
+				from: "2026-09-19T23:51:00.000Z",
+				to: "2026-09-20T00:01:00.000Z",
+			},
+		);
 		expect(await ledger()).toMatchObject([
 			{
 				orgId: execution.organizationId,

@@ -30,6 +30,7 @@ import {
 } from "@tedix/api-contract/schemas/bedrock-normalization";
 import {
 	autoRoutedPricingIdentity,
+	MAX_PROVIDER_EXECUTION_SEND_WINDOW_MS,
 	readProviderExecutionIdentity,
 } from "@tedix/api-contract/schemas/provider-execution";
 import { modelsDevModelIdForApiKey } from "@tedix/api-contract/utils/models-dev";
@@ -47,7 +48,7 @@ import {
 	insertCallCosts,
 } from "@tedix/db/queries/tedi-usage";
 import type { NewTediCallCost } from "@tedix/db/schema/tedi-usage";
-import { getProviderExecutionsByIds } from "@tedix/db/queries/provider-executions";
+import { getGatewayCostExecutionsByIds } from "@tedix/db/queries/provider-executions";
 import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
 import { listVoiceProviderUsageByGatewayLogIds } from "@tedix/db/queries/billing/provider-usage";
 import { getBillingReservationTokenEstimates } from "@tedix/db/queries/billing/reservation-reads";
@@ -208,22 +209,35 @@ async function ingestGateway(
 		pages.push(body);
 		if ((body.result?.length ?? 0) < PER_PAGE) break;
 	}
-	const executions = await getProviderExecutionsByIds(
-		db,
-		pages.flatMap((body) =>
-			(body.result ?? []).flatMap((row) => {
-				if (
-					row.model === "typesafe/jev" ||
-					["web-search", "ceramic", "exa", "linkup"].includes(row.provider)
-				)
-					return [];
-				const id = decodeAiGatewayAttribution(
-					row.metadata?.attribution,
-				)?.executionId;
-				return id ? [id] : [];
-			}),
-		),
-	);
+	const executionIds: string[] = [];
+	let earliestLog = Infinity;
+	let latestLog = -Infinity;
+	for (const { result } of pages) {
+		for (const row of result ?? []) {
+			if (
+				row.model === "typesafe/jev" ||
+				["web-search", "ceramic", "exa", "linkup"].includes(row.provider)
+			)
+				continue;
+			const id = decodeAiGatewayAttribution(
+				row.metadata?.attribution,
+			)?.executionId;
+			const time = Date.parse(row.created_at);
+			if (!id || !Number.isFinite(time)) continue;
+			executionIds.push(id);
+			earliestLog = Math.min(earliestLog, time);
+			latestLog = Math.max(latestLog, time);
+		}
+	}
+	// Partitions track authorizedAt, which can precede the log by the full send window.
+	const executions = executionIds.length
+		? await getGatewayCostExecutionsByIds(db, executionIds, {
+				from: new Date(
+					earliestLog - MAX_PROVIDER_EXECUTION_SEND_WINDOW_MS,
+				).toISOString(),
+				to: new Date(latestLog).toISOString(),
+			})
+		: [];
 	const executionMap = new Map(
 		executions.map((execution) => [execution.id, execution]),
 	);

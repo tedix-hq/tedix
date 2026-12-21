@@ -13,11 +13,16 @@ import {
 } from "@tedix/api-contract/schemas/billing-historical-exposure";
 import { nativeExecutionEligibilityPredicate } from "./billing/historical-exposure";
 import { and, eq, inArray, sql, SQL, Param } from "drizzle-orm";
+import type { RunnableQuery } from "drizzle-orm/runnable-query";
 import type { DbQueryClient } from "../query-client";
 import { coreTable } from "../core-store/client";
 import { anyIds, coreStore } from "../core-store/dialect";
 import { batchNonEmpty, chunkForBoundParams } from "../utils/batch";
-import { mergeLogStoreRows, readLogStores } from "../utils/log-store";
+import {
+	mergeLogStoreRows,
+	readLogStores,
+	type ReadLogStoresOptions,
+} from "../utils/log-store";
 import {
 	providerExecutionAttempts as schemaProviderExecutionAttempts,
 	type NewProviderExecutionAttemptRow,
@@ -70,38 +75,91 @@ export function assertProviderExecutionMatches(
 	assertAdmissionMatch(row, expected);
 }
 
-/** Trusted gateway ingestion owns this bounded cross-tenant correlation lookup. */
 export async function getProviderExecutionsByIds(
 	db: DbQueryClient,
 	ids: string[],
 ): Promise<ProviderExecutionAttemptRow[]> {
-	if (!ids.length) return [];
-	const pages = await readLogStores(db, (store) =>
-		getProviderExecutionsByIds(store, ids),
+	return selectProviderExecutionsByIds(db, ids, (store, table, predicate) =>
+		store.select().from(table).where(predicate),
 	);
-	if (pages) return mergeLogStoreRows(pages);
-	const providerExecutionAttempts = coreTable(
+}
+
+/** Trusted cross-tenant lookup for Gateway log authentication and cost attribution. */
+export function getGatewayCostExecutionsByIds(
+	db: DbQueryClient,
+	ids: string[],
+	authorizedRange: { from: string; to: string },
+) {
+	return selectProviderExecutionsByIds(
 		db,
-		schemaProviderExecutionAttempts,
+		ids,
+		(store, table, predicate) =>
+			store
+				.select({
+					id: table.id,
+					organizationId: table.organizationId,
+					tediId: table.tediId,
+					source: table.source,
+					runId: table.runId,
+					workItemId: table.workItemId,
+					settlementMode: table.settlementMode,
+					billingReservationId: table.billingReservationId,
+					provider: table.provider,
+					requestModel: table.requestModel,
+					gatewayAccountId: table.gatewayAccountId,
+					gatewayId: table.gatewayId,
+					transportKind: table.transportKind,
+					apiKind: table.apiKind,
+					providerResource: table.providerResource,
+					providerOrigin: table.providerOrigin,
+					deployment: table.deployment,
+					deploymentScope: table.deploymentScope,
+					authorizedAt: table.authorizedAt,
+					sendBefore: table.sendBefore,
+					policy: table.policy,
+					policyHash: table.policyHash,
+					providerKeyId: table.providerKeyId,
+					embeddedAttribution: table.embeddedAttribution,
+				})
+				.from(table)
+				.where(predicate),
+		// Look up cold sealed ranges before issuing any execution queries there.
+		{ ...authorizedRange, searchWriter: true },
 	);
+}
+
+export type GatewayCostExecutionResult = Awaited<
+	ReturnType<typeof getGatewayCostExecutionsByIds>
+>[number];
+
+async function selectProviderExecutionsByIds<T extends { id: string }>(
+	db: DbQueryClient,
+	ids: string[],
+	select: (
+		store: DbQueryClient,
+		table: typeof schemaProviderExecutionAttempts,
+		predicate: SQL,
+	) => RunnableQuery<T[], "sqlite"> & PromiseLike<T[]>,
+	options?: ReadLogStoresOptions,
+): Promise<T[]> {
+	if (!ids.length) return [];
 	const uniqueIds = [...new Set(ids)];
-	if (coreStore(db) === "postgres") {
-		return db
-			.select()
-			.from(providerExecutionAttempts)
-			.where(anyIds(db, providerExecutionAttempts.id, uniqueIds));
+	async function read(store: DbQueryClient): Promise<T[]> {
+		const table = coreTable(store, schemaProviderExecutionAttempts);
+		if (coreStore(store) === "postgres") {
+			return select(store, table, anyIds(store, table.id, uniqueIds));
+		}
+		// Use primary-key IN lookups and keep each statement within D1's bind limit.
+		const lookups = batchNonEmpty(
+			chunkForBoundParams(uniqueIds, 100).map((chunk) =>
+				select(store, table, inArray(table.id, chunk)),
+			),
+		);
+		if (lookups.length === 1) return lookups[0];
+		return (await store.batch(lookups)).flat();
 	}
-	// Use primary-key IN lookups and keep each statement within D1's bind limit.
-	const lookups = batchNonEmpty(
-		chunkForBoundParams(uniqueIds, 100).map((chunk) =>
-			db
-				.select()
-				.from(providerExecutionAttempts)
-				.where(inArray(providerExecutionAttempts.id, chunk)),
-		),
-	);
-	if (lookups.length === 1) return lookups[0];
-	return (await db.batch(lookups)).flat();
+	const pages = await readLogStores(db, read, options);
+	return pages ? mergeLogStoreRows(pages) : read(db);
 }
 
 /** Private typed preparation; never serialized or supplied as arbitrary request SQL. */

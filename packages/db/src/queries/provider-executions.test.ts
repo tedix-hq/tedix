@@ -13,9 +13,15 @@ import { historicalRequestHash } from "./billing/historical-request-hash";
 import { Param, sql } from "drizzle-orm";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
-import type { NewProviderExecutionAttemptRow } from "../schema/provider-executions";
+import {
+	providerExecutionAttempts,
+	type NewProviderExecutionAttemptRow,
+} from "../schema/provider-executions";
+import { configureLogStore } from "../log-stores";
+import { logPartition } from "../schema/logs-db";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
+import { schemaDdl } from "../test/schema-ddl";
 import {
 	providerDeploymentScope,
 	workersAiKeyExecutionIdentity,
@@ -25,6 +31,7 @@ import {
 	buildProviderExecutionInsertStatement,
 	compactAdmissionPredicate,
 	findProviderExecutionAdmission,
+	getGatewayCostExecutionsByIds,
 	getProviderExecutionsByIds,
 	prepareProviderExecutionAdmission,
 	prepareKernelAutoRoutingAdmission,
@@ -93,6 +100,57 @@ describe("immutable provider execution admission", () => {
 		expect(select).toHaveBeenCalledTimes(1);
 		expect(await getProviderExecutionsByIds(db, [])).toEqual([]);
 		expect(select).toHaveBeenCalledTimes(1);
+		expect(
+			await getGatewayCostExecutionsByIds(db, [ids[0]!], {
+				from: now,
+				to: now,
+			}),
+		).toMatchObject([{ id: ids[0], authorizedAt: now }]);
+	});
+
+	it("prunes a cold sealed partition before querying execution data", async () => {
+		using main = new DatabaseSync(":memory:");
+		using writer = new DatabaseSync(":memory:");
+		using overlapping = new DatabaseSync(":memory:");
+		using old = new DatabaseSync(":memory:");
+		for (const sqlite of [main, writer, overlapping])
+			sqlite.exec(schemaDdl(providerExecutionAttempts));
+		// No execution table in the old binding: it must only read the directory.
+		for (const [sqlite, to] of [
+			[overlapping, now],
+			[old, "2026-09-19T23:59:59Z"],
+		] as const) {
+			sqlite.exec(schemaDdl(logPartition));
+			sqlite
+				.prepare("INSERT INTO log_partition VALUES (?, ?, ?, ?, ?)")
+				.run("sealed", "sealed", "2026-09-01T00:00:00Z", to, now);
+		}
+		const mainDb = createDbClient(createD1Facade(main));
+		const writerBinding = createD1Facade(writer);
+		const overlappingBinding = createD1Facade(overlapping);
+		await buildProviderExecutionInsertStatement(
+			createDbClient(writerBinding),
+			receipt({ id: "writer", idempotencyKey: "writer" }),
+		);
+		await buildProviderExecutionInsertStatement(
+			createDbClient(overlappingBinding),
+			receipt({ id: "sealed" }),
+		);
+		configureLogStore(mainDb, {
+			LOGS_DB: writerBinding,
+			LOGS_DB_1: overlappingBinding,
+			LOGS_DB_2: createD1Facade(old),
+		});
+
+		const rows = await getGatewayCostExecutionsByIds(
+			mainDb,
+			["writer", "sealed", "sealed"],
+			{ from: now, to: "2026-09-20T07:10:00Z" },
+		);
+		expect(rows.map((row) => row.id)).toEqual(["writer", "sealed"]);
+		expect(rows[1]).toMatchObject({ authorizedAt: now, policy: null });
+		expect(rows[1]).not.toHaveProperty("origin");
+		expect(rows[1]).not.toHaveProperty("idempotencyKey");
 	});
 
 	it("uses primary-key seeks within the D1 bind limit for large execution lookups", async () => {

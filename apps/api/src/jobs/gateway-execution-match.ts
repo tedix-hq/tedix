@@ -5,7 +5,7 @@ import {
 } from "@tedix/api-contract/schemas/bedrock-normalization";
 import { readProviderExecutionIdentity } from "@tedix/api-contract/schemas/provider-execution";
 import { AutoRouterExecutionPolicySchema } from "@tedix/api-contract/schemas/provider-execution-policy";
-import type { ProviderExecutionAttemptRow } from "@tedix/db/schema/provider-executions";
+import type { GatewayCostExecutionResult } from "@tedix/db/queries/provider-executions";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import type { AiGatewayLogRow } from "./gateway-log-client";
 
@@ -13,7 +13,7 @@ export function matchesGatewayExecution(
 	row: AiGatewayLogRow,
 	gatewayId: string,
 	accountId: string,
-	execution: ProviderExecutionAttemptRow | null,
+	execution: GatewayCostExecutionResult | null,
 ): boolean {
 	if (
 		!execution ||
@@ -94,7 +94,7 @@ export async function matchesAuthenticatedGatewayExecution(
 	row: AiGatewayLogRow,
 	gatewayId: string,
 	accountId: string,
-	execution: ProviderExecutionAttemptRow | null,
+	execution: GatewayCostExecutionResult | null,
 ): Promise<boolean> {
 	if (execution?.requestModel !== "cloudflare/auto")
 		return matchesGatewayExecution(row, gatewayId, accountId, execution);
