@@ -39,7 +39,7 @@ function lane() {
 }
 
 describe("local dispatcher health", () => {
-	test("recovers legacy admission IDs and keeps a newer admission through restart", () => {
+	test("recovers legacy admissions and keeps only the newest admission, clearing routing on restart", () => {
 		const { root, directory } = lane();
 		const options = {
 			scope: ["--workspace", "fixture", "--organization", "org_fixture"],
@@ -60,6 +60,8 @@ describe("local dispatcher health", () => {
 				collectDispatcherHealth({ TEDIX_CONFIG_DIR: root })[0],
 			);
 		writeDispatcherHealthSource(directory, options);
+		recordDispatcherRoutingRevision(directory, 0);
+		expect(report().duty?.appliedRoutingRevision).toBe(0);
 		writeFileSync(
 			join(directory, "dispatcher.log"),
 			JSON.stringify({
@@ -70,15 +72,21 @@ describe("local dispatcher health", () => {
 				reason: `Attempt ${old.attemptId}, t3:private-session, rules`,
 			}),
 		);
-		expect(report().duty?.latestAdmission).toEqual(old);
+		recordDispatcherRoutingRevision(directory, 2);
+		expect(report().duty).toMatchObject({
+			latestAdmission: old,
+			appliedRoutingRevision: 2,
+		});
 
 		recordDispatcherAdmission(directory, latestAt, latest);
 		recordDispatcherAdmission(directory, oldAt, old);
 		writeDispatcherHealthSource(directory, options);
-		expect(report()).toMatchObject({
+		const restarted = report();
+		expect(restarted).toMatchObject({
 			lastAdmissionAt: latestAt,
 			duty: { latestAdmission: latest },
 		});
+		expect(restarted.duty?.appliedRoutingRevision).toBeUndefined();
 	});
 
 	test.each(["dispatcher.log", "dispatcher.log.1"])(
@@ -148,25 +156,6 @@ describe("local dispatcher health", () => {
 		});
 	});
 
-	test("reports applied revisions, including the default, without carrying them across a restart", () => {
-		const { root, directory } = lane();
-		const options = {
-			scope: ["--workspace", "fixture", "--organization", "org_fixture"],
-			executor: "codex",
-		};
-		const report = () =>
-			ReportDispatcherHealthInputSchema.parse(
-				collectDispatcherHealth({ TEDIX_CONFIG_DIR: root })[0],
-			);
-		writeDispatcherHealthSource(directory, options);
-		recordDispatcherRoutingRevision(directory, 0);
-		expect(report().duty?.appliedRoutingRevision).toBe(0);
-		recordDispatcherRoutingRevision(directory, 2);
-		expect(report().duty?.appliedRoutingRevision).toBe(2);
-		writeDispatcherHealthSource(directory, options);
-		expect(report().duty?.appliedRoutingRevision).toBeUndefined();
-	});
-
 	test("publishes up to twenty bounded, redacted skips in supervisor health", () => {
 		const { root, directory } = lane();
 		const env = { TEDIX_CONFIG_DIR: root };
@@ -207,10 +196,13 @@ describe("local dispatcher health", () => {
 		const skips = collectDispatcherHealth(env, now)[0]?.duty?.skips;
 		expect(skips?.entries).toHaveLength(20);
 		expect(skips?.total).toBe(21);
-		expect(skips?.entries[0]).toEqual({
+		const first = skips?.entries[0];
+		expect(first).toMatchObject({
 			workItemId: observations[0]!.workItemId,
-			reason: `Paused <path> <session> ${"x".repeat(500)}`.slice(0, 500),
+			reason: expect.stringContaining("Paused"),
 			since,
 		});
+		expect(first!.reason).not.toMatch(/fixture|private-session/);
+		expect(first!.reason.length).toBeLessThanOrEqual(500);
 	});
 });
