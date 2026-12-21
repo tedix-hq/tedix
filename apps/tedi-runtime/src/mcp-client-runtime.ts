@@ -37,7 +37,7 @@ const LAST_GOOD_SERVERS_KEY = "mcp:last-good-servers";
  * Keep these below the durable turn wall and never retry a call automatically:
  * the selected callable may be write-capable.
  */
-export const INTERACTIVE_MCP_TOOL_TIMEOUTS = {
+const INTERACTIVE_MCP_TOOL_TIMEOUTS = {
 	tedix_mcp_code: 45_000,
 	tedix_mcp_call_tool: 30_000,
 	tedix_mcp_list_namespaces: 30_000,

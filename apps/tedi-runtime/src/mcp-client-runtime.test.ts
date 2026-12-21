@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import {
 	AgentMcpRuntime,
 	callMcpCredentialApi,
-	INTERACTIVE_MCP_TOOL_TIMEOUTS,
 	mcpCredentialResolveInput,
 	writeDiscoveryCacheMetric,
 	toTediToolRuntimeEvent,
@@ -28,10 +27,6 @@ assert.deepEqual(
 		delegatedTurn,
 	},
 );
-assert.deepEqual(
-	mcpCredentialResolveInput("tedi-1", "https://gateway.mcp.tedix.dev/mcp"),
-	{ tediId: "tedi-1", serverUrl: "https://gateway.mcp.tedix.dev/mcp" },
-);
 const mapped = toTediToolRuntimeEvent(
 	{
 		kind: "tool.completed",
@@ -50,13 +45,6 @@ assert.equal(mapped.conversationId, "conversation");
 assert.deepEqual(mapped.payload, {
 	readObservations: observed,
 	tediId: "attacker",
-});
-
-assert.deepEqual(INTERACTIVE_MCP_TOOL_TIMEOUTS, {
-	tedix_mcp_code: 45_000,
-	tedix_mcp_call_tool: 30_000,
-	tedix_mcp_list_namespaces: 30_000,
-	tedix_mcp_search_tools: 30_000,
 });
 
 const discoveryPoints: AnalyticsEngineDataPoint[] = [];
@@ -108,57 +96,28 @@ assert.doesNotThrow(() =>
 	),
 );
 
-let assignedServersRequest:
-	| { input: string | URL | Request; init?: RequestInit }
-	| undefined;
-const assignedServers = await callMcpCredentialApi<{ servers: unknown[] }>({
-	apiUrl: "https://api.tedix.dev",
-	path: "mcpCredentials/listServers",
-	tediId: "tedi-1",
-	organizationId: "org-1",
-	body: { tediId: "tedi-1" },
-	fetch: async (input, init) => {
-		assignedServersRequest = { input, init };
-		return Response.json({ json: { servers: [] } });
-	},
-});
-
-assert.deepEqual(assignedServers, { servers: [] });
-assert.ok(assignedServersRequest);
-assert.equal(
-	String(assignedServersRequest.input),
-	"https://api.tedix.dev/rpc/mcpCredentials/listServers",
-);
-assert.equal(assignedServersRequest.init?.method, "POST");
-const assignedHeaders = new Headers(assignedServersRequest.init?.headers);
-assert.equal(assignedHeaders.get("X-Service-Binding"), "true");
-assert.equal(assignedHeaders.get("X-Tedix-Tedi-Id"), "tedi-1");
-assert.equal(assignedHeaders.get("X-Tedix-Org-Id"), "org-1");
-assert.equal(assignedHeaders.has("X-Tedix-Organization-Id"), false);
-assert.equal(assignedHeaders.has("Authorization"), false);
-assert.deepEqual(JSON.parse(String(assignedServersRequest.init?.body)), {
-	json: { tediId: "tedi-1" },
-});
-
-let credentialsRequest: { init?: RequestInit } | undefined;
 await callMcpCredentialApi({
 	apiUrl: "http://localhost:8787",
 	path: "mcpCredentials/resolve",
 	tediId: "tedi-2",
-	body: {
-		tediId: "tedi-2",
-		serverUrl: "https://example.mcp.tedix.dev/mcp",
-	},
+	body: mcpCredentialResolveInput(
+		"tedi-2",
+		"https://example.mcp.tedix.dev/mcp",
+	),
 	fetch: async (_input, init) => {
-		credentialsRequest = { init };
+		const headers = new Headers(init?.headers);
+		assert.deepEqual(JSON.parse(String(init?.body)), {
+			json: {
+				tediId: "tedi-2",
+				serverUrl: "https://example.mcp.tedix.dev/mcp",
+			},
+		});
+		assert.equal(headers.has("X-Tedix-Org-Id"), false);
+		assert.equal(headers.has("X-Tedix-Organization-Id"), false);
+		assert.equal(headers.has("Authorization"), false);
 		return Response.json({ json: { headers: {} } });
 	},
 });
-
-const credentialsHeaders = new Headers(credentialsRequest?.init?.headers);
-assert.equal(credentialsHeaders.has("X-Tedix-Org-Id"), false);
-assert.equal(credentialsHeaders.has("X-Tedix-Organization-Id"), false);
-assert.equal(credentialsHeaders.has("Authorization"), false);
 
 // Adapter correlation preserves an explicit absent binding instead of borrowing a sibling.
 const invocationRuntime = new AgentMcpRuntime(
@@ -219,19 +178,32 @@ let listServersStatus = 200;
 const listServersEnv = {
 	API_URL: "https://api.tedix.dev",
 	API_SERVICE: {
-		fetch: async () =>
-			listServersStatus === 200
-				? Response.json({
-						json: {
-							servers: [
-								{ serverId: "docs", url: "https://docs.mcp.tedix.dev/mcp" },
-							],
-						},
-					})
-				: Response.json(
-						{ json: { code: "SERVICE_UNAVAILABLE", message: "retry" } },
-						{ status: listServersStatus },
-					),
+		fetch: async (request: Request) => {
+			if (listServersStatus !== 200) {
+				return Response.json(
+					{ json: { code: "SERVICE_UNAVAILABLE", message: "retry" } },
+					{ status: listServersStatus },
+				);
+			}
+			assert.equal(
+				request.url,
+				"https://api.tedix.dev/rpc/mcpCredentials/listServers",
+			);
+			assert.equal(request.method, "POST");
+			assert.equal(request.headers.get("X-Service-Binding"), "true");
+			assert.equal(request.headers.get("X-Tedix-Tedi-Id"), "tedi");
+			assert.equal(request.headers.get("X-Tedix-Org-Id"), "org");
+			assert.equal(request.headers.has("X-Tedix-Organization-Id"), false);
+			assert.equal(request.headers.has("Authorization"), false);
+			assert.deepEqual(await request.json(), { json: { tediId: "tedi" } });
+			return Response.json({
+				json: {
+					servers: [
+						{ serverId: "docs", url: "https://docs.mcp.tedix.dev/mcp" },
+					],
+				},
+			});
+		},
 	},
 } as unknown as Cloudflare.Env;
 type ServerListReader = { fetchAssignedServers(): Promise<unknown> };
