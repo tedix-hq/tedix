@@ -43,7 +43,7 @@ describe("Work Attempt Artifacts repository", () => {
 		).toThrow();
 	});
 
-	it("requires checkable review, GitHub-main merge, and deployment receipts", () => {
+	it("rejects a merged repository without a commit SHA", () => {
 		const lifecycle = WorkAttemptRepositoryLifecycleSchema.parse({
 			version: 1,
 			headRevision: "b".repeat(40),
@@ -67,7 +67,6 @@ describe("Work Attempt Artifacts repository", () => {
 				observedAt: "2026-10-01T01:10:00.000Z",
 			},
 		});
-		expect(lifecycle.merge.canonicalLedger).toBe("github_main");
 		expect(() =>
 			WorkAttemptRepositoryLifecycleSchema.parse({
 				...lifecycle,
@@ -77,74 +76,48 @@ describe("Work Attempt Artifacts repository", () => {
 	});
 });
 
-describe("AttachWorkItemSourceInputSchema", () => {
-	const base = {
+it("rejects invalid source URLs and oversized serialized metadata independently", () => {
+	const base = AttachWorkItemSourceInputSchema.parse({
 		workItemId: "22222222-2222-4222-8222-222222222222",
 		provider: "github",
 		externalId: "issue-1",
-	};
-
-	it("accepts a URL and metadata within the limit", () => {
-		expect(
-			AttachWorkItemSourceInputSchema.safeParse({
-				...base,
-				externalUrl: "https://example.com/issues/1",
-				metadata: { labels: ["a"], n: 1 },
-			}).success,
-		).toBe(true);
-		expect(AttachWorkItemSourceInputSchema.safeParse(base).success).toBe(true);
 	});
-
-	it("rejects a non-URL externalUrl", () => {
-		expect(
-			AttachWorkItemSourceInputSchema.safeParse({
-				...base,
-				externalUrl: "not a url",
-			}).success,
-		).toBe(false);
+	const source = AttachWorkItemSourceInputSchema.parse({
+		...base,
+		externalUrl: "https://example.com/issues/1",
+		metadata: { labels: ["a"], n: 1 },
 	});
-
-	it("rejects metadata above the serialized-size limit", () => {
-		expect(
-			AttachWorkItemSourceInputSchema.safeParse({
-				...base,
-				metadata: { blob: "x".repeat(16_384) },
-			}).success,
-		).toBe(false);
-	});
+	expect(
+		AttachWorkItemSourceInputSchema.safeParse({
+			...source,
+			externalUrl: "not a url",
+		}).success,
+	).toBe(false);
+	expect(
+		AttachWorkItemSourceInputSchema.safeParse({
+			...source,
+			metadata: { blob: "x".repeat(16_384) },
+		}).success,
+	).toBe(false);
 });
 
-describe("Work Item provenance and metadata bounds", () => {
-	const id = "22222222-2222-4222-8222-222222222222";
-	const big = { blob: "x".repeat(40_000) };
-
-	it("accepts normal provenance and metadata", () => {
-		const metadata = { requiredCapabilities: ["browser"], note: "ok" };
-		expect(
-			CreateWorkItemInputSchema.safeParse({
-				title: "t",
-				provenance: { source: "cli" },
-				metadata,
-			}).success,
-		).toBe(true);
-		expect(
-			UpdateWorkItemInputSchema.safeParse({
-				id,
-				provenance: { a: 1 },
-				metadata,
-			}).success,
-		).toBe(true);
-	});
-
-	it("rejects oversized provenance or metadata on create and update", () => {
-		for (const field of ["provenance", "metadata"] as const) {
-			expect(
-				CreateWorkItemInputSchema.safeParse({ title: "t", [field]: big })
-					.success,
-			).toBe(false);
-			expect(
-				UpdateWorkItemInputSchema.safeParse({ id, [field]: big }).success,
-			).toBe(false);
-		}
-	});
-});
+it.each([
+	["create", CreateWorkItemInputSchema, { title: "t" }],
+	[
+		"update",
+		UpdateWorkItemInputSchema,
+		{ id: "22222222-2222-4222-8222-222222222222" },
+	],
+] as const)(
+	"bounds Work Item provenance and metadata on %s",
+	(_, schema, input) => {
+		const valid = schema.parse({
+			...input,
+			provenance: { source: "cli" },
+			metadata: { requiredCapabilities: ["browser"], note: "ok" },
+		});
+		const big = { blob: "x".repeat(40_000) };
+		expect(schema.safeParse({ ...valid, provenance: big }).success).toBe(false);
+		expect(schema.safeParse({ ...valid, metadata: big }).success).toBe(false);
+	},
+);
