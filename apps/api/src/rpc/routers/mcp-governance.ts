@@ -15,10 +15,12 @@ import {
 import {
 	prepareProviderIdentityProfile,
 	createProviderIdentityProfile,
+} from "./provider-identity-profile-create";
+import {
 	revokeProviderIdentityProfile,
 	resolveProviderIdentityProfile,
 	redeemProviderIdentityProbe,
-} from "./mcp-governance-profile-mount";
+} from "./provider-identity-profile-resolve";
 import {
 	listProviderIdentityProfiles,
 	probeProviderIdentityProfile,

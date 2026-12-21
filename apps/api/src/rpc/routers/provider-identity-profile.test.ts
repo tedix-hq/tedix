@@ -39,7 +39,7 @@ vi.mock(
 import {
 	createProviderIdentityProfile,
 	prepareProviderIdentityProfile,
-} from "./mcp-governance-profile-mount";
+} from "./provider-identity-profile-create";
 
 const procedures = {
 	createProviderIdentityProfile,

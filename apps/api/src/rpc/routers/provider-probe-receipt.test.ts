@@ -57,7 +57,7 @@ import {
 	recordMachineProviderProbe,
 	redeemMachineIdentityProbe,
 } from "./machine-identity-probes";
-import { redeemProviderIdentityProbe } from "./mcp-governance-profile-mount";
+import { redeemProviderIdentityProbe } from "./provider-identity-profile-resolve";
 
 const procedures = {
 	listMachineProviderProbes,
