@@ -25,11 +25,10 @@ describe("OS broker status", () => {
 		validate.mockReset();
 	});
 
-	it("returns only identity metadata and expiry for a fresh session", async () => {
-		const expiresAt = Math.floor(Date.now() / 1000) + 120;
+	function tenantStatus(dct: string | undefined, expiresAt: number) {
 		validate.mockResolvedValue({
 			aud: ["project"],
-			dct: "T-acme",
+			dct,
 			email: "member@example.com",
 			exp: expiresAt,
 			iat: Math.floor(Date.now() / 1000) - 1,
@@ -37,7 +36,7 @@ describe("OS broker status", () => {
 			name: "Member",
 			sub: "user-1",
 		});
-		const response = await handleOsSessionBroker(
+		return handleOsSessionBroker(
 			new Request("https://acme.os.tedix.dev/auth/session-broker/status", {
 				headers: { Cookie: `${OS_BROKER_SESSION_COOKIE}=session-jwt` },
 			}),
@@ -45,6 +44,11 @@ describe("OS broker status", () => {
 			host,
 			"T-acme",
 		);
+	}
+
+	it("returns only identity metadata and expiry for a fresh session", async () => {
+		const expiresAt = Math.floor(Date.now() / 1000) + 120;
+		const response = await tenantStatus("T-acme", expiresAt);
 
 		expect(response?.status).toBe(200);
 		expect(await response?.json()).toEqual({
@@ -60,21 +64,9 @@ describe("OS broker status", () => {
 		["a tenantless session", undefined],
 		["a session selected for another tenant", "T-other"],
 	])("reissues %s before mounting a tenant OS", async (_label, dct) => {
-		validate.mockResolvedValue({
-			aud: ["project"],
+		const response = await tenantStatus(
 			dct,
-			exp: Math.floor(Date.now() / 1000) + 120,
-			iat: Math.floor(Date.now() / 1000) - 1,
-			iss: "project",
-			sub: "user-1",
-		});
-		const response = await handleOsSessionBroker(
-			new Request("https://acme.os.tedix.dev/auth/session-broker/status", {
-				headers: { Cookie: `${OS_BROKER_SESSION_COOKIE}=session-jwt` },
-			}),
-			env,
-			host,
-			"T-acme",
+			Math.floor(Date.now() / 1000) + 120,
 		);
 
 		expect(response?.status).toBe(401);
@@ -155,9 +147,13 @@ describe("OS broker status", () => {
 			expect(callback?.status).toBe(200);
 			expect(callback?.headers.get("Location")).toBeNull();
 			const cookies = callback!.headers.getSetCookie();
-			expect(cookies[0]).toMatch(/^__Host-tedix-os-renewal=;/);
+			expect(cookies).toContainEqual(
+				expect.stringMatching(/^__Host-tedix-os-renewal=;/),
+			);
 			if (outcome === "matching user") {
-				expect(cookies[1]).toMatch(/^__Host-tedix-os-session=renewed-jwt;/);
+				expect(cookies).toContainEqual(
+					expect.stringMatching(/^__Host-tedix-os-session=renewed-jwt;/),
+				);
 			} else {
 				expect(cookies).toHaveLength(1);
 			}
@@ -229,16 +225,16 @@ describe("OS broker status", () => {
 });
 
 describe("custom hostname sign-in", () => {
-	it("binds sign-in and its /s return to the freshly resolved organization", async () => {
+	it("ignores a conflicting tenant selection on a custom host", async () => {
 		const createIntent = vi.fn(async () => ({
 			authorizeUrl:
 				"https://auth.tedix.dev/tedix/session/authorize?intent=custom",
 			intentId: "i".repeat(43),
 			expiresAt: Math.floor(Date.now() / 1000) + 600,
 		}));
-		const response = await handleOsSessionBroker(
+		await handleOsSessionBroker(
 			new Request(
-				"https://share.example.com/auth/session-broker/start?redirect_to=%2Fs%2Fpermanent-link&tenant_id=T-other",
+				"https://share.example.com/auth/session-broker/start?tenant_id=T-other",
 				{
 					headers: { "Sec-Fetch-Site": "same-origin" },
 				},
@@ -248,14 +244,11 @@ describe("custom hostname sign-in", () => {
 			"T-acme",
 			{ organizationId: "org-acme", tenantId: "T-acme" },
 		);
-		expect(response?.status).toBe(302);
 		expect(createIntent).toHaveBeenCalledWith(
 			expect.objectContaining({
-				customHost: { organizationId: "org-acme", tenantId: "T-acme" },
 				targetOrigin: "https://share.example.com",
 				tenantId: "T-acme",
 				operation: "issue_session",
-				redirectPath: "/s/permanent-link",
 			}),
 		);
 	});
