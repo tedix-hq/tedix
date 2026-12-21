@@ -24,7 +24,12 @@ import {
 	useWidgetUser,
 } from "../../lib/widget-host-hooks";
 import type { UtmParams } from "../../lib/utm";
-import { ItemDetailContent } from "../components/ItemDetailContent";
+import {
+	buildComparePrompt,
+	resolveComparisonDisplayMode,
+	resolveComparisonResults,
+} from "./comparison-layout-options";
+import { ItemDetailContent } from "./ItemDetailContent";
 
 export interface ComparisonLayoutComponentProps {
 	results?: LayoutItem[] | null;
@@ -56,24 +61,6 @@ export interface ComparisonLayoutComponentProps {
 	emit?: (event: string) => void;
 	/** json-render event handle getter */
 	on?: (event: string) => EventHandle;
-}
-
-function buildComparePrompt(
-	template: string | null | undefined,
-	query: string | null | undefined,
-	items: LayoutItem[],
-): string {
-	const titles = items.map((item) => item.title).filter(Boolean);
-	const fallback = query
-		? `Compare these results for ${query}: ${titles.join(", ")}`
-		: `Compare these results: ${titles.join(", ")}`;
-
-	if (!template) return fallback;
-
-	return template
-		.replaceAll("{query}", query ?? "")
-		.replaceAll("{count}", String(items.length))
-		.replaceAll("{items}", titles.join(", "));
 }
 
 export function ComparisonLayoutComponent({
@@ -226,12 +213,9 @@ export function ComparisonLayoutComponent({
 		[displayModeChangeEvent?.bound, emit, setState, requestDisplayMode],
 	);
 
-	const effectiveResults = results ?? items ?? [];
+	const effectiveResults = resolveComparisonResults(results, items);
 	const effectiveWidgetState = boundWidgetState ?? localWidgetState;
-	const comparisonDisplayMode =
-		displayMode === "fullscreen" || displayMode === "modal"
-			? "fullscreen"
-			: "inline";
+	const comparisonDisplayMode = resolveComparisonDisplayMode(displayMode);
 
 	// Surface "Open in App" URL in ChatGPT when results are available
 	const openInAppUrlSet = useRef(false);
