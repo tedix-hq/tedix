@@ -2,7 +2,7 @@ import type {
 	RunnerProviderApiKey,
 	RunnerProviders,
 } from "@tedix/api-contract/schemas/runner-policy";
-import { and, eq, gte, lt, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
 import { withinStatementBudget } from "../../core-store/statement-budget";
@@ -207,24 +207,24 @@ export async function sumProviderKeySpend(
  */
 export async function hasRelayedAttemptCalls(
 	db: DbClient,
-	params: { organizationId: string; attemptId: string },
+	params: { organizationId: string; workItemId: string; attemptId: string },
 ): Promise<boolean> {
 	const cost = coreTable(db, schemaTediCallCosts);
-	// A range on the unique log id: relayed rows are `<gateway>:<attempt>:<call>`.
-	// The organization is checked on the row: filtering on it makes SQLite
-	// walk the organization's index instead.
+	// Narrow by indexed Work Item, then match the literal relay prefix.
+	// The trailing colon excludes the direct settlement row.
 	const prefix = `${OWN_KEY_ATTEMPT_GATEWAY_ID}:${params.attemptId}:`;
 	const rows = await db
-		.select({ orgId: cost.orgId })
+		.select({ id: cost.id })
 		.from(cost)
 		.where(
 			and(
-				gte(cost.gatewayLogId, prefix),
-				lt(cost.gatewayLogId, `${prefix.slice(0, -1)};`),
+				eq(cost.orgId, params.organizationId),
+				eq(cost.workItemId, params.workItemId),
+				sql`substr(${cost.gatewayLogId}, 1, ${prefix.length}) = ${prefix}`,
 			),
 		)
 		.limit(1);
-	return rows[0]?.orgId === params.organizationId;
+	return rows.length > 0;
 }
 
 /** First instant of the current UTC month: monthly spend limits reset then. */

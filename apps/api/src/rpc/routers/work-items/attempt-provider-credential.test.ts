@@ -1,12 +1,23 @@
 import { DatabaseSync } from "node:sqlite";
 import { createDbClient } from "@tedix/db/client";
-import { listProviderKeyUsage } from "@tedix/db/queries/billing/provider-key-spend";
+import {
+	hasRelayedAttemptCalls,
+	listProviderKeyUsage,
+} from "@tedix/db/queries/billing/provider-key-spend";
 import { publishResidencyProvider } from "@tedix/db/queries/data-residency";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { recordOwnKeyAttemptUsage } from "../../../services/own-key-attempt-usage";
 import type { BaseContext } from "../../orpc";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+	afterEach,
+	describe,
+	expect,
+	it,
+	onTestFinished,
+	vi,
+} from "vite-plus/test";
 import { issueAttemptProviderCredentialProcedure } from "./attempt-provider-credential";
 import { handleAttemptGatewayRequest } from "../../../services/attempt-gateway-relay";
 
@@ -106,16 +117,15 @@ const gatewayAt = (baseUrl: string, extra: object = {}) => ({
 });
 const lastHour = () => new Date(Date.now() - 3_600_000).toISOString();
 
-function fixture(routing: Record<string, string>) {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	databases.push(sqlite);
-	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
+function seedAttempt(routing: Record<string, string>) {
 	const expiresAt = new Date(Date.now() + 300_000).toISOString();
-	sqlite.exec(`INSERT INTO organizations(id,name,slug) VALUES('${org}','Example','example');
+	return `INSERT INTO organizations(id,name,slug) VALUES('${org}','Example','example');
 		INSERT INTO tedis(id,organization_id,name,slug) VALUES('runner','${org}','Runner','runner'),('other','${org}','Other','other');
 		INSERT INTO work_items(id,org_id,title,disposition,created_at,admission_spec_revision) VALUES('${work}','${org}','Coding task','accepted','2026-12-10T00:00:00.000Z','test');
-		INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at,expires_at,metadata) VALUES('${attempt}','${work}','${org}','tedi','runner','running',1,'2026-12-10T00:00:00.000Z','2026-12-10T00:00:00.000Z','${expiresAt}','${JSON.stringify({ routing })}');`);
-	const db = createDbClient(createD1Facade(sqlite));
+		INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at,expires_at,metadata) VALUES('${attempt}','${work}','${org}','tedi','runner','running',1,'2026-12-10T00:00:00.000Z','2026-12-10T00:00:00.000Z','${expiresAt}','${JSON.stringify({ routing })}');`;
+}
+
+function contexts(db: BaseContext["db"]) {
 	mocks.providers.mockResolvedValue({ "key/aws-bedrock": key });
 	mocks.secret.mockResolvedValue({ encryptedValue: "sealed" });
 	mocks.session.mockResolvedValue({
@@ -124,7 +134,7 @@ function fixture(routing: Record<string, string>) {
 		sessionToken: "temporary-token",
 		expiresAt: "2026-12-10T04:00:00.000Z",
 	});
-	const as = (tediId: string) =>
+	return (tediId: string) =>
 		({
 			db,
 			organizationId: org,
@@ -137,6 +147,14 @@ function fixture(routing: Record<string, string>) {
 				API_URL: "https://api.example.com",
 			},
 		}) as unknown as BaseContext;
+}
+
+function fixture(routing: Record<string, string>) {
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	databases.push(sqlite);
+	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
+	sqlite.exec(seedAttempt(routing));
+	const as = contexts(createDbClient(createD1Facade(sqlite)));
 	const euOnly = () =>
 		sqlite.exec(
 			`INSERT INTO organization_residency_policies(organization_id,mode,revision,updated_at,updated_by) VALUES('${org}','eu',1,'2026-12-10T00:00:00.000Z','owner')`,
@@ -653,76 +671,99 @@ describe("own-key credentials for an Attempt", () => {
 		expect(JSON.stringify(logged.mock.calls)).not.toContain("secret-material");
 	});
 
-	it("holds one Bedrock key's chat, relayed and direct coding calls to its monthly limit", async () => {
-		const claude = "anthropic.claude-sonnet-4-6";
-		const nova = "us.amazon.nova-micro-v1:0";
-		const as = fixture({ modelProvider: "key/aws-bedrock", model: claude });
-		const context = as("runner");
-		const limited = {
-			...key,
-			monthlySpendLimitUsd: 1,
-			models: { [claude]: {}, [nova]: {} },
-		};
-		mocks.providers.mockResolvedValue({ "key/aws-bedrock": limited });
-		// Direct AWS credentials would run unseen past the limit; the relay is required.
-		await expect(call(context)).rejects.toThrow("Update the Tedix CLI");
-		expect(mocks.session).not.toHaveBeenCalled();
-		const credential = await relayCredential(context, undefined, "relay");
-		expect(credential).toMatchObject({
-			provider: "key/aws-bedrock",
-			vendor: "anthropic",
-			model: claude,
-		});
-		const stream = sse([
-			{
-				type: "message_start",
-				message: { usage: { input_tokens: 100, output_tokens: 1 } },
-			},
-			{ type: "message_delta", usage: { output_tokens: 20 } },
-		]);
-		const upstream = stubStream(stream);
-		const relay = relayer(context, credential, "/messages", {
-			"x-api-key": credential.apiKey,
-		});
-		const send = () => relay({ model: claude, stream: true });
-		expect(await (await send()).text()).toBe(stream);
-		await relay.settled();
-		expect(upstream.firstUrl()).toBe(
-			"https://bedrock-mantle.us-east-1.api.aws/anthropic/v1/messages",
+	async function spendFixture(store: string, routing: Record<string, string>) {
+		if (store === "d1") {
+			const as = fixture(routing);
+			return { context: as("runner"), engine: as.sqlite };
+		}
+		const { db, engine, close } = await createMigratedPostgres();
+		onTestFinished(close);
+		await engine.exec(
+			"DROP TRIGGER work_attempt_admission_insert_guard ON work_attempts",
 		);
-		const sent = upstream.firstHeaders();
-		expect(sent.get("authorization")).toMatch(
-			/^AWS4-HMAC-SHA256 Credential=FICTIONALKEYID0001\/\d{8}\/us-east-1\/bedrock-mantle\//,
-		);
-		expect(sent.get("x-api-key")).toBeNull();
-		// The relay wrote a row per call; settlement adds none for this Attempt.
-		const east = bedrockRoute.modelProvider;
-		await expect(settle(context, east, claude)).resolves.toEqual({
-			recorded: false,
-		});
-		as.sqlite.exec("UPDATE tedi_call_costs SET estimated_cost_usd = 0.25");
-		// A direct runner on the same key reports its usage at settlement.
-		const direct = "55555555-5555-4555-8555-555555555555";
-		await expect(settle(context, east, nova, direct)).resolves.toEqual({
-			recorded: true,
-		});
-		// Chat on the same key, recorded from its AI Gateway log.
-		as.sqlite
-			.exec(`INSERT INTO provider_execution_attempts(id,organization_id,source,idempotency_key,settlement_mode,provider,request_model,gateway_account_id,gateway_id,transport_kind,api_kind,provider_resource,provider_origin,deployment,deployment_scope,authorized_at,send_before,provider_key_id)
+		await engine.exec(seedAttempt(routing));
+		return { context: contexts(db)("runner"), engine };
+	}
+
+	it.each(["d1", "postgres"])(
+		"holds one Bedrock key's chat, relayed and direct coding calls to its monthly limit on %s",
+		async (store) => {
+			const claude = "anthropic.claude-sonnet-4-6";
+			const nova = "us.amazon.nova-micro-v1:0";
+			const routing = { modelProvider: "key/aws-bedrock", model: claude };
+			const { context, engine } = await spendFixture(store, routing);
+			const limited = {
+				...key,
+				monthlySpendLimitUsd: 1,
+				models: { [claude]: {}, [nova]: {} },
+			};
+			mocks.providers.mockResolvedValue({ "key/aws-bedrock": limited });
+			// Direct AWS credentials would run unseen past the limit; the relay is required.
+			await expect(call(context)).rejects.toThrow("Update the Tedix CLI");
+			expect(mocks.session).not.toHaveBeenCalled();
+			const credential = await relayCredential(context, undefined, "relay");
+			expect(credential).toMatchObject({
+				provider: "key/aws-bedrock",
+				vendor: "anthropic",
+				model: claude,
+			});
+			const stream = sse([
+				{
+					type: "message_start",
+					message: { usage: { input_tokens: 100, output_tokens: 1 } },
+				},
+				{ type: "message_delta", usage: { output_tokens: 20 } },
+			]);
+			const upstream = stubStream(stream);
+			const relay = relayer(context, credential, "/messages", {
+				"x-api-key": credential.apiKey,
+			});
+			const send = () => relay({ model: claude, stream: true });
+			expect(await (await send()).text()).toBe(stream);
+			await relay.settled();
+			expect(upstream.firstUrl()).toBe(
+				"https://bedrock-mantle.us-east-1.api.aws/anthropic/v1/messages",
+			);
+			const sent = upstream.firstHeaders();
+			expect(sent.get("authorization")).toMatch(
+				/^AWS4-HMAC-SHA256 Credential=FICTIONALKEYID0001\/\d{8}\/us-east-1\/bedrock-mantle\//,
+			);
+			expect(sent.get("x-api-key")).toBeNull();
+			// The relay wrote a row per call; settlement adds none for this Attempt.
+			const east = bedrockRoute.modelProvider;
+			await expect(settle(context, east, claude)).resolves.toEqual({
+				recorded: false,
+			});
+			await expect(
+				hasRelayedAttemptCalls(context.db, {
+					organizationId: "another-org",
+					workItemId: work,
+					attemptId: attempt,
+				}),
+			).resolves.toBe(false);
+			await engine.exec("UPDATE tedi_call_costs SET estimated_cost_usd = 0.25");
+			// A direct runner on the same key reports its usage at settlement.
+			const direct = "55555555-5555-4555-8555-555555555555";
+			await expect(settle(context, east, nova, direct)).resolves.toEqual({
+				recorded: true,
+			});
+			// Chat on the same key, recorded from its AI Gateway log.
+			await engine.exec(`INSERT INTO provider_execution_attempts(id,organization_id,source,idempotency_key,settlement_mode,provider,request_model,gateway_account_id,gateway_id,transport_kind,api_kind,provider_resource,provider_origin,deployment,deployment_scope,authorized_at,send_before,provider_key_id)
 			VALUES('chat-execution','${org}','chat','chat-call','external','aws-bedrock','${claude}','gateway-account','gateway','gateway-https','bedrock-messages','123456789012','https://bedrock-mantle.us-east-1.api.aws','${claude}','regional','2026-12-01T00:00:00.000Z','2026-12-01T00:05:00.000Z','key/aws-bedrock');
 			INSERT INTO tedi_call_costs(id,org_id,gateway_id,gateway_log_id,provider,provider_resource,snapshot_at,model,estimated_cost_usd,provider_execution_id)
 			VALUES('chat-row','${org}','gateway','chat-row','aws-bedrock','123456789012','${new Date().toISOString()}','${claude}',0.25,'chat-execution')`);
-		// Relay, direct and chat total 0.75: one more call is still allowed.
-		expect(await (await send()).text()).toBe(stream);
-		await relay.settled();
-		as.sqlite.exec("UPDATE tedi_call_costs SET estimated_cost_usd = 0.25");
-		// The fourth call reached the limit: the next call and credential are refused.
-		expect((await send()).status).toBe(429);
-		await expect(call(context, undefined, "relay")).rejects.toThrow(
-			"reached its monthly spend limit",
-		);
-		expect(upstream).toHaveBeenCalledTimes(2);
-	});
+			// Relay, direct and chat total 0.75: one more call is still allowed.
+			expect(await (await send()).text()).toBe(stream);
+			await relay.settled();
+			await engine.exec("UPDATE tedi_call_costs SET estimated_cost_usd = 0.25");
+			// The fourth call reached the limit: the next call and credential are refused.
+			expect((await send()).status).toBe(429);
+			await expect(call(context, undefined, "relay")).rejects.toThrow(
+				"reached its monthly spend limit",
+			);
+			expect(upstream).toHaveBeenCalledTimes(2);
+		},
+	);
 
 	it("gives direct AWS credentials for a model the relay cannot run only without a spend limit", async () => {
 		const context = fixture(bedrockRoute)("runner");

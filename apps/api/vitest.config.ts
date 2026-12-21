@@ -159,6 +159,7 @@ const postgresTests = [
 	"src/rpc/routers/tenant-policy-mount-real-db.integration.test.ts",
 	"src/rpc/routers/web-push.test.ts",
 	"src/rpc/routers/work-items/approved-dispatch.test.ts",
+	"src/rpc/routers/work-items/attempt-provider-credential.test.ts",
 	"src/rpc/routers/work-items/default-accountable-owner.test.ts",
 	"src/rpc/routers/work-items/factory-projections.test.ts",
 	"src/rpc/routers/work-items/home-creation-authority.test.ts",

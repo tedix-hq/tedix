@@ -66,6 +66,7 @@ export async function recordOwnKeyAttemptUsage(
 	if (
 		await hasRelayedAttemptCalls(context.db, {
 			organizationId: input.orgId,
+			workItemId: input.workItemId,
 			attemptId: input.attemptId,
 		})
 	)
