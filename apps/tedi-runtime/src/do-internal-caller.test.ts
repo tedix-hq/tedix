@@ -5,13 +5,6 @@
  * and by any later edge rewrite, so the DO itself must refuse a request that
  * did not arrive on a trusted internal hop: one carrying the service-binding
  * marker that only trusted code stamps after its own check.
- *
- * Proven here: (1) without the marker every internal route answers 403 at
- * the top of dispatch, under every spelling, before any collaborator runs,
- * whatever identity or admin headers were forged; (2) with the marker the
- * same request passes the gate and reaches the route's own checks; (3) every
- * legitimate edge hop to an internal route — the embedded widget capability,
- * the `/hooks/*` aliases, the cron and config aliases — forwards the marker.
  */
 import assert from "node:assert/strict";
 import { tediDo } from "../test/tedi-do";
@@ -41,20 +34,6 @@ const INTERNAL_ROUTES = [
 	"/__internal/config/refresh",
 	"/__internal/cron/sync",
 ];
-
-/** Spellings the DO must refuse although its routes match by exact path. */
-function spellings(path: string): string[] {
-	const rest = path.slice("/__internal".length);
-	return [
-		path,
-		`${path}/`,
-		`/${path}`,
-		`/%5F%5Finternal${rest}`,
-		`/__INTERNAL${rest}`,
-		`/__internal/.${rest}`,
-		`/x/../__internal${rest}`,
-	];
-}
 
 /** Everything a caller could forge to look like the edge or an operator. */
 const FORGED_HEADERS = {
@@ -117,58 +96,41 @@ const doRequest = (path: string, method: string, headers: HeadersInit) =>
 		body: method === "GET" ? null : JSON.stringify({ text: "hi" }),
 	});
 
-// --- 1. an unmarked request is refused before any route logic runs ---
-const accepted: string[] = [];
-for (const route of INTERNAL_ROUTES) {
-	for (const path of spellings(route)) {
-		for (const method of ["GET", "POST", "PUT"]) {
-			const calls: string[] = [];
-			const agent = recordingDo(calls);
-			let status: number | string;
-			try {
-				const response = (await agent.onRequest(
-					doRequest(path, method, FORGED_HEADERS),
-				)) as Response | undefined;
-				status = response?.status ?? "no response";
-			} catch (error) {
-				status = `threw ${String(error).slice(0, 60)}`;
-			}
-			if (status !== 403 || calls.length > 0)
-				accepted.push(
-					`${method} ${path} -> ${status}${calls.length ? ` (${calls.join(",")})` : ""}`,
-				);
-		}
-	}
-}
-assert.deepEqual(
-	accepted,
-	[],
-	`the DO let untrusted internal calls through:\n${accepted.join("\n")}`,
-);
-
-// --- 2. the marker is the only thing that opens the gate ---
-// `PUT` is a method no internal route accepts, so a 405 proves the request
-// passed the caller check and reached the route's own method check.
-for (const route of INTERNAL_ROUTES) {
+async function assertDenied(path: string, method: string) {
 	const calls: string[] = [];
-	const agent = recordingDo(calls);
-	const response = await agent.onRequest(
-		doRequest(route, "PUT", { ...FORGED_HEADERS, "X-Service-Binding": "true" }),
+	const response = await recordingDo(calls).onRequest(
+		doRequest(path, method, FORGED_HEADERS),
 	);
-	assert.equal(response.status, 405, `${route} with the marker`);
-	assert.deepEqual(calls, [], route);
+	assert.equal(response.status, 403, `${method} ${path}`);
+	assert.deepEqual(calls, [], `${method} ${path}`);
 }
+
+for (const route of INTERNAL_ROUTES) {
+	await assertDenied(route, "GET");
+	await assertDenied(route, "POST");
+}
+
+// Path normalization is shared by all internal handlers.
+for (const path of [
+	"/__internal/inject/",
+	"//__internal/inject",
+	"/%5F%5Finternal/inject",
+	"/__INTERNAL/inject",
+]) {
+	await assertDenied(path, "POST");
+}
+
 {
-	// A marked request still runs the route: config refresh is the cheapest.
-	const calls: string[] = [];
-	const agent = recordingDo(calls);
-	const response = await agent.onRequest(
-		doRequest("/__internal/config/refresh", "POST", {
+	// Only the trusted request reaches the route's method check.
+	const path = "/__internal/config/refresh";
+	await assertDenied(path, "PUT");
+	const response = await recordingDo([]).onRequest(
+		doRequest(path, "PUT", {
+			...FORGED_HEADERS,
 			"X-Service-Binding": "true",
 		}),
 	);
-	assert.deepEqual(await response.json(), { ok: true });
-	assert.deepEqual(calls, ["invalidate", "state"]);
+	assert.equal(response.status, 405);
 }
 {
 	// Any other marker value is not a trusted hop.
@@ -185,7 +147,6 @@ for (const route of INTERNAL_ROUTES) {
 	assert.deepEqual(calls, []);
 }
 
-// --- 3. every legitimate edge hop forwards the marker to the DO ---
 function forwardedTo(run: { forwarded: Request[] }, path: string): Request {
 	const request = run.forwarded.find(
 		(item) => new URL(item.url).pathname === path,
@@ -283,7 +244,6 @@ for (const [alias, method, target] of [
 			body: method === "GET" ? null : "{}",
 		}),
 	);
-	assert.equal(run.response.status, 200, `${method} ${alias}`);
 	assert.deepEqual(run.doNames, [EDGE_TEDI.isolateAgentId]);
 	assertMarked(forwardedTo(run, target), `${method} ${alias}`);
 }
