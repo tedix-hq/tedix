@@ -2,6 +2,7 @@ import { publishBillingPlans } from "./billing-plans.ts";
 import { syncIdentitySequences } from "./identities.ts";
 import { repairJsonStrings } from "./repair-json.ts";
 import { inspectPendingMigrations } from "./inspect-migrations.ts";
+import { commitmentPreflight } from "./commitment-preflight.ts";
 import {
 	readRestoreUniquesReceipt,
 	recordRestoreUniquesNotice,
@@ -551,6 +552,33 @@ export default {
 				return jsonError(error);
 			} finally {
 				await end();
+			}
+		}
+		if (
+			url.pathname === "/inspect-migrations/commitment-wakes" &&
+			request.method === "GET"
+		) {
+			const denied = await requireAdmin(request, env);
+			if (denied) return denied;
+			if (url.search)
+				return Response.json(
+					{ error: "No parameters accepted" },
+					{ status: 400 },
+				);
+			try {
+				const { query, end } = hyperdriveQuery(env.HYPERDRIVE.connectionString);
+				try {
+					return Response.json(await commitmentPreflight(query), {
+						headers: { "Cache-Control": "no-store" },
+					});
+				} finally {
+					await end();
+				}
+			} catch {
+				return Response.json(
+					{ error: "Preflight unavailable" },
+					{ status: 503 },
+				);
 			}
 		}
 		if (url.pathname === "/inspect-migrations" && request.method === "GET") {
