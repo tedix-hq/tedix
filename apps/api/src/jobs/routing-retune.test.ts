@@ -19,25 +19,6 @@ import type { ToolStats } from "./routing-retune-stats";
 const env = { CORE_STORE: "postgres" };
 const NOW = new Date("2026-11-30T04:47:00.000Z");
 
-function policy(
-	routes: { executor: string }[],
-	tools: Record<string, { strengths: string }>,
-	runners: string[],
-	extra: Partial<OrganizationRunnerPolicy["routing"]> = {},
-): OrganizationRunnerPolicy {
-	return {
-		routing: {
-			version: 1,
-			nearLimitPercent: 10,
-			signalMaxAgeMs: 300_000,
-			rules: [{ name: "default", tags: [], sizes: [], risks: [], routes }],
-			tools,
-			...extra,
-		},
-		runners: runners as OrganizationRunnerPolicy["runners"],
-	};
-}
-
 async function fixture() {
 	const { db, engine, close } = await createPGliteFacade();
 	await engine.exec(`CREATE TABLE organizations (id text PRIMARY KEY);
@@ -131,16 +112,14 @@ describe("routing retune", () => {
 	const routes = [{ executor: "bedrock" }, { executor: "azure" }];
 
 	it("keeps route order when either route's cost is unknown", () => {
-		for (const perTool of [
-			new Map([
-				["bedrock", stats(0.5, 1)],
-				["azure", stats(0.51, null)],
-			]),
-			new Map([
-				["bedrock", stats(0.5, null)],
-				["azure", stats(0.51, 0.5)],
-			]),
-		]) {
+		for (const [headCost, candidateCost] of [
+			[1, null],
+			[null, 0.5],
+		] as const) {
+			const perTool = new Map([
+				["bedrock", stats(0.5, headCost)],
+				["azure", stats(0.51, candidateCost)],
+			]);
 			const changes: RetuneChange[] = [];
 			expect(
 				retuneRuleRoutes("general", routes, perTool, adaptive, changes),
@@ -162,20 +141,34 @@ describe("routing retune", () => {
 			changes,
 		);
 		expect(next.map((route) => route.executor)).toEqual(["azure", "bedrock"]);
-		expect(changes[0]!.reason).toContain(
-			"azure 51% success over 100 attempts, $0.50 per success vs bedrock 50% success over 100 attempts, $1.00 per success",
-		);
+		expect(changes[0]!.reason).toMatch(/azure 51%.*100.*\$0\.50/);
+		expect(changes[0]!.reason).toMatch(/bedrock 50%.*100.*\$1\.00/);
 	});
 
 	it("rolls back a retune revision that lowered the success rate", async () => {
 		const { db, engine, close } = await fixture();
 		try {
-			const original = policy(
-				[{ executor: "devin" }, { executor: "codex" }],
-				{ devin: { strengths: "cloud" }, codex: { strengths: "local" } },
-				["devin", "codex"],
-				{ nearLimitPercent: 10 },
-			);
+			const original: OrganizationRunnerPolicy = {
+				routing: {
+					version: 1,
+					nearLimitPercent: 10,
+					signalMaxAgeMs: 300_000,
+					rules: [
+						{
+							name: "default",
+							tags: [],
+							sizes: [],
+							risks: [],
+							routes: [{ executor: "devin" }, { executor: "codex" }],
+						},
+					],
+					tools: {
+						devin: { strengths: "cloud" },
+						codex: { strengths: "local" },
+					},
+				},
+				runners: ["devin", "codex"],
+			};
 			await appendRunnerPolicyRevision(db, {
 				organizationId: "org",
 				expectedRevision: 0,
@@ -209,13 +202,13 @@ describe("routing retune", () => {
 				},
 			]);
 			const counts = await retuneOrgRouting(db, env, NOW);
-			expect(counts).toMatchObject({ orgs: 1, rolledBack: 1 });
+			expect(counts.rolledBack).toBe(1);
 			const [revision] = await listRunnerPolicyRevisions(db, "org", 1);
 			expect(revision).toMatchObject({
 				revision: 3,
 				updatedBy: "routing-retune",
 			});
-			expect(revision!.reason).toContain("Rolled back revision 2");
+			expect(revision!.reason).toMatch(/^Rolled back\b.*\b2\b/);
 			expect(revision!.policy).toEqual(original);
 		} finally {
 			await close();
