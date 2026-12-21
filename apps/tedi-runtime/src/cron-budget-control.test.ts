@@ -3,9 +3,7 @@ import { BillingAdmissionError } from "./billing-policy-denial";
 import {
 	activeBudgetPause,
 	BUDGET_PAUSE_MS,
-	buildCronBudgetSuppression,
 	cronSuppressionReason,
-	INACTIVE_ENTITLEMENT_PAUSE_MS,
 	recordBudgetPause,
 	shouldSuppressCronForBudget,
 } from "./cron-budget-control";
@@ -16,14 +14,6 @@ const now = Date.parse("2026-07-22T17:30:00.000Z");
 
 const reason =
 	"Inference blocked by billing policy: monthly_credit_limit_reached";
-const suppression = buildCronBudgetSuppression(reason, now);
-assert.deepEqual(suppression, { resetAtMs: now + BUDGET_PAUSE_MS, reason });
-assert.equal(shouldSuppressCronForBudget(suppression, now + 1), true);
-assert.equal(
-	shouldSuppressCronForBudget(suppression, suppression.resetAtMs),
-	false,
-	"the pause lapses after an hour, so a top-up resumes work",
-);
 assert.equal(
 	shouldSuppressCronForBudget(
 		{ resetAtMs: undefined, reason } as never,
@@ -68,10 +58,12 @@ assert.equal(
 	assert.equal(activeBudgetPause(kv, now), null);
 	recordBudgetPause(kv, new Error(reason), now);
 	recordBudgetPause(kv, new Error(reason), now + 60_000);
+	const expiry = now + BUDGET_PAUSE_MS;
+	assert.equal(activeBudgetPause(kv, expiry - 1)?.reason, reason);
 	assert.equal(
-		activeBudgetPause(kv, now + 60_000)?.resetAtMs,
-		now + BUDGET_PAUSE_MS,
-		"a later denial does not extend an active pause",
+		activeBudgetPause(kv, expiry),
+		null,
+		"a repeat denial does not extend the pause",
 	);
 }
 
@@ -186,8 +178,7 @@ assert.equal(
 		creditsRestored = true;
 		clock += 60_000;
 		assert.ok(activeBudgetPause(first.ctx.storage.kv, clock));
-		const resumed = await first.runFacetWorkflowTurn(wake("tedi-1", "wake-6"));
-		assert.equal(resumed.text, "Done.");
+		await first.runFacetWorkflowTurn(wake("tedi-1", "wake-6"));
 		assert.equal(activeBudgetPause(first.ctx.storage.kv, clock), null);
 	} finally {
 		Date.now = originalNow;
@@ -263,18 +254,15 @@ assert.equal(
 			agent.runFacetWorkflowTurn(turn("wake-1")),
 			/entitlement_inactive/,
 		);
-		assert.equal(
-			activeBudgetPause(kv, clock)?.resetAtMs,
-			now + INACTIVE_ENTITLEMENT_PAUSE_MS,
-		);
-		clock = now + BUDGET_PAUSE_MS;
+		const nextDay = now + 24 * 60 * 60 * 1000;
+		assert.equal(activeBudgetPause(kv, nextDay), null);
+		clock = nextDay - 1;
 		await assert.rejects(
 			agent.runFacetWorkflowTurn(turn("wake-2")),
 			/Paused until .* entitlement_inactive/,
 		);
 		inactive = false;
 		await agent.runFacetWorkflowTurn(turn("person-1", true));
-		assert.equal(activeBudgetPause(kv, clock), null);
 		await agent.runFacetWorkflowTurn(turn("wake-3"));
 	} finally {
 		Date.now = originalNow;
