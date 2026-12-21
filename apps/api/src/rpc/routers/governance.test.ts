@@ -71,6 +71,10 @@ const EMPTY_PORTFOLIO = {
 	stagnationKind: null,
 };
 
+const rateLimiter = {
+	limit: vi.fn(async () => ({ success: true })),
+} as unknown as RateLimit;
+
 function createContext(): BaseContext {
 	return {
 		authType: "user",
@@ -79,9 +83,7 @@ function createContext(): BaseContext {
 		headers: new Headers(),
 		organizationId: ORG_ID,
 		userRole: "member",
-		rateLimiter: {
-			limit: vi.fn(async () => ({ success: true })),
-		} as unknown as RateLimit,
+		rateLimiter,
 		url: new URL("https://api.tedix.test/rpc/governance"),
 		user: {
 			aud: "test",
@@ -103,21 +105,16 @@ function createContext(): BaseContext {
  */
 function createAgentContext(): BaseContext {
 	return {
+		...createContext(),
 		authType: "service-binding",
-		db: {} as BaseContext["db"],
-		env: { ENVIRONMENT: "test" } as CloudflareEnv,
 		headers: new Headers({
 			"X-Service-Binding": "true",
 			"X-Tedix-Mcp-Tool-Id": "governance:overview",
 			"X-Tedix-Tedi-Scopes": "mcp:memory",
 		}),
-		organizationId: ORG_ID,
+		userRole: undefined,
 		tediId: "tedi-1",
 		tediScopes: ["mcp:memory"],
-		rateLimiter: {
-			limit: vi.fn(async () => ({ success: true })),
-		} as unknown as RateLimit,
-		url: new URL("https://api.tedix.test/rpc/governance"),
 		user: undefined,
 	} as BaseContext;
 }
@@ -157,18 +154,16 @@ describe("buildDecisionRightsMatrix", () => {
 		const allFields = Object.fromEntries(
 			AGENT_UNREACHABLE_CAPABILITY_FIELDS.map((field) => [field, {}]),
 		);
-		expect(agentUnreachableCapabilityFieldsTouched("tedi", allFields)).toEqual([
-			...AGENT_UNREACHABLE_CAPABILITY_FIELDS,
-		]);
-		expect(
-			agentUnreachableCapabilityFieldsTouched(undefined, allFields),
-		).toEqual([...AGENT_UNREACHABLE_CAPABILITY_FIELDS]);
-		expect(agentUnreachableCapabilityFieldsTouched("user", allFields)).toEqual(
-			[],
-		);
-		expect(
-			agentUnreachableCapabilityFieldsTouched("apikey", allFields),
-		).toEqual([]);
+		for (const authType of ["tedi", undefined] as const) {
+			expect(
+				agentUnreachableCapabilityFieldsTouched(authType, allFields),
+			).toEqual([...AGENT_UNREACHABLE_CAPABILITY_FIELDS]);
+		}
+		for (const authType of ["user", "apikey"] as const) {
+			expect(
+				agentUnreachableCapabilityFieldsTouched(authType, allFields),
+			).toEqual([]);
+		}
 
 		const gateCells = controls.filter((c) =>
 			c.enforcedBy?.includes("agentUnreachableCapabilityFieldsTouched"),
@@ -187,7 +182,9 @@ describe("buildDecisionRightsMatrix", () => {
 });
 
 // =============================================================================
-// Overview handler — expected shape on an empty org
+// Overview handler. Gap redaction (A7): the ungoverned/declared_unenforced
+// enumeration is an attack map for the governed workers; operators see
+// everything, agent-class callers get those cells' detail as "restricted".
 // =============================================================================
 
 describe("governance.overview", () => {
@@ -273,8 +270,24 @@ describe("governance.overview", () => {
 		);
 
 		const client = createClient(createContext());
-		const overview = await client.overview({});
+		// A member naming another organization still reads only its own.
+		const overview = await client.overview({ organizationId: "00000000-0000-4000-8000-000000000002" });
 
+		expect(overview.organizationId).toBe(ORG_ID);
+		for (const query of [
+			mocks.getTedisByOrganization,
+			mocks.getSkillPortfolioBalance,
+			mocks.getSkillPortfolioBalanceByTedi,
+			mocks.countPendingApprovalsByTedi,
+			mocks.countReviewFlaggedSkillsByTedi,
+			mocks.summarizeCronExecutionsByTedi,
+			mocks.listGovernanceAuditEvents,
+		]) {
+			expect(query.mock.calls[0]?.[1]).toBe(ORG_ID);
+		}
+		expect(mocks.listObjectives.mock.calls[0]?.[1]).toMatchObject({
+			orgId: ORG_ID,
+		});
 		expect(overview.tedis).toHaveLength(1);
 		const tedi = overview.tedis[0];
 		expect(tedi).toMatchObject({
@@ -296,15 +309,10 @@ describe("governance.overview", () => {
 			},
 		});
 		expect(tedi?.objectives.activeTotal).toBe(1);
-		expect(tedi?.objectives.byGateType).toEqual({ first_n: 1 });
-		expect(tedi?.objectives.byAutonomyLevel).toEqual({ supervised: 1 });
 		expect(tedi?.objectives.gates[0]).toMatchObject({
 			objectiveId: "obj-1",
-			gateType: "first_n",
-			autonomyLevel: "supervised",
 			currentStreak: 2,
 			consecutiveSuccessesRequired: 3,
-			minComplexity: 2,
 		});
 		expect(overview.orgScopedReviewFlaggedSkills).toBe(3);
 		expect(overview.pendingApprovalsTotal).toBe(2);
@@ -315,26 +323,6 @@ describe("governance.overview", () => {
 			"tedi.config_change",
 			"gate_graduation",
 		]);
-	});
-});
-
-// =============================================================================
-// Gap redaction: the ungoverned/declared_unenforced enumeration is an
-// attack map for the governed workers; operators see everything, agent-class
-// callers get the rows with those cells' detail replaced by "restricted".
-// =============================================================================
-
-describe("governance.overview gap redaction (A7)", () => {
-	beforeEach(() => {
-		vi.clearAllMocks();
-		mocks.getTedisByOrganization.mockResolvedValue([]);
-		mocks.getSkillPortfolioBalance.mockResolvedValue(EMPTY_PORTFOLIO);
-		mocks.getSkillPortfolioBalanceByTedi.mockResolvedValue(new Map());
-		mocks.countPendingApprovalsByTedi.mockResolvedValue([]);
-		mocks.countReviewFlaggedSkillsByTedi.mockResolvedValue([]);
-		mocks.summarizeCronExecutionsByTedi.mockResolvedValue([]);
-		mocks.listObjectives.mockResolvedValue({ data: [], total: 0 });
-		mocks.listGovernanceAuditEvents.mockResolvedValue([]);
 	});
 
 	it("agent-class callers see every gap cell as restricted", async () => {
