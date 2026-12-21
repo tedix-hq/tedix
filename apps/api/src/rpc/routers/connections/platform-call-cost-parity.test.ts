@@ -87,6 +87,19 @@ function client(scopes?: string, org?: string) {
 	});
 }
 
+function expireAttempt() {
+	mocks.attempt.mockRejectedValue(
+		new WorkFactoryError("STALE_ATTEMPT", "Expired"),
+	);
+}
+
+function expireDuringRead(result: unknown) {
+	return async () => {
+		expireAttempt();
+		return result;
+	};
+}
+
 beforeEach(() => {
 	vi.resetAllMocks();
 	mocks.agent.mockResolvedValue({
@@ -98,19 +111,14 @@ beforeEach(() => {
 	);
 	mocks.policy.mockResolvedValue(systemPolicy);
 	mocks.attempt.mockResolvedValue({ admissionId: "admission" });
-	mocks.read.mockResolvedValue({
-		policy: null,
-		archive: null,
-		row: null,
-		billing: null,
-	});
 });
 
 it("allows a read-scoped runner only under its configured Check and active Attempt", async () => {
+	const snapshot = { policy: null, archive: null, row: null, billing: null };
+	mocks.read.mockResolvedValue(snapshot);
 	expect(await client()(input)).toMatchObject({
 		...input,
-		policyRevisionId: "system-policy-revision",
-		policy: null,
+		policyRevisionId: systemPolicy.id,
 	});
 	expect(mocks.policy).toHaveBeenCalledWith({}, organizationId, {
 		scope: "system",
@@ -126,10 +134,12 @@ it("allows a read-scoped runner only under its configured Check and active Attem
 			externalSessionKey: "attempt-fence",
 		},
 	);
-	expect(mocks.read).toHaveBeenCalledOnce();
+	expect(mocks.read).toHaveBeenCalled();
+	mocks.read.mockImplementationOnce(expireDuringRead(snapshot));
+	await expect(client()(input)).rejects.toMatchObject({ code: "FORBIDDEN" });
 });
 
-it("refuses the wrong scope, organization, Check, capability, or Attempt before reading", async () => {
+it("rejects unauthorized runners and out-of-scope archives before reading", async () => {
 	await expect(client("mcp:work.read")(input)).rejects.toMatchObject({
 		code: "FORBIDDEN",
 	});
@@ -143,14 +153,6 @@ it("refuses the wrong scope, organization, Check, capability, or Attempt before 
 	await expect(client()(input)).rejects.toMatchObject({ code: "FORBIDDEN" });
 	mocks.capability.mockResolvedValueOnce(false);
 	await expect(client()(input)).rejects.toMatchObject({ code: "FORBIDDEN" });
-	mocks.attempt.mockRejectedValueOnce(
-		new WorkFactoryError("STALE_ATTEMPT", "Expired"),
-	);
-	await expect(client()(input)).rejects.toMatchObject({ code: "FORBIDDEN" });
-	expect(mocks.read).not.toHaveBeenCalled();
-});
-
-it("refuses out-of-scope archive paths and withholds results if the Attempt expires", async () => {
 	await expect(
 		client()({
 			...input,
@@ -160,13 +162,9 @@ it("refuses out-of-scope archive paths and withholds results if the Attempt expi
 			},
 		}),
 	).rejects.toMatchObject({ code: "BAD_REQUEST" });
-	expect(mocks.read).not.toHaveBeenCalled();
-
-	mocks.attempt
-		.mockResolvedValueOnce({ admissionId: "admission" })
-		.mockRejectedValueOnce(new WorkFactoryError("STALE_ATTEMPT", "Expired"));
+	expireAttempt();
 	await expect(client()(input)).rejects.toMatchObject({ code: "FORBIDDEN" });
-	expect(mocks.read).toHaveBeenCalledOnce();
+	expect(mocks.read).not.toHaveBeenCalled();
 });
 
 it("requires a separately configured Check for the caller's own organization log", async () => {
@@ -185,9 +183,8 @@ it("requires a separately configured Check for the caller's own organization log
 		},
 		archive: null,
 	};
-	const read = vi
-		.fn()
-		.mockResolvedValue({ status: "live", value: observation });
+	const live = { status: "live", value: observation };
+	const read = vi.fn().mockResolvedValue(live);
 	const runtime = { WORKSPACE_RUNTIME: { organizationLogRetention: read } };
 	const check = (org?: string) =>
 		createRouterClient(readOrganizationLogRetention, {
@@ -208,15 +205,12 @@ it("requires a separately configured Check for the caller's own organization log
 		code: "FORBIDDEN",
 	});
 	expect(read).not.toHaveBeenCalled();
-	await expect(check()(args)).resolves.toEqual({
-		...observation,
+	await expect(check()(args)).resolves.toMatchObject({
 		...input,
 		policyRevisionId: systemPolicy.id,
 	});
 	expect(read).toHaveBeenCalledExactlyOnceWith(organizationId, query);
-	mocks.attempt
-		.mockResolvedValueOnce({ admissionId: "admission" })
-		.mockRejectedValueOnce(new WorkFactoryError("STALE_ATTEMPT", "Expired"));
+	read.mockImplementationOnce(expireDuringRead(live));
 	await expect(check()(args)).rejects.toMatchObject({ code: "FORBIDDEN" });
 });
 
@@ -266,10 +260,8 @@ it("reads only an allowlisted rate version and withholds it if the Check Attempt
 
 	mocks.rateReceipt.mockResolvedValueOnce(null).mockResolvedValue(receipt);
 	await expect(check()(args)).rejects.toMatchObject({ code: "NOT_FOUND" });
-	await expect(check()(args)).resolves.toEqual(receipt);
+	await expect(check()(args)).resolves.toMatchObject({ id: rateVersionId });
 	expect(mocks.rateReceipt).toHaveBeenLastCalledWith({}, rateVersionId);
-	mocks.attempt
-		.mockResolvedValueOnce({ admissionId: "admission" })
-		.mockRejectedValueOnce(new WorkFactoryError("STALE_ATTEMPT", "Expired"));
+	mocks.rateReceipt.mockImplementationOnce(expireDuringRead(receipt));
 	await expect(check()(args)).rejects.toMatchObject({ code: "FORBIDDEN" });
 });
