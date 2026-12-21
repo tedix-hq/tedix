@@ -1,0 +1,32 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "dab78c10-56e6-4070-9f80-dbf3dbdb8860",
+	"prevIds": ["ec340881-5d1f-4570-ada1-5e32fd28717c"],
+	"footprints": [
+		{
+			"statementType": "alter_check",
+			"statementTarget": ["table", "public", "provider_model_rate_versions"],
+			"writes": [
+				"s|ck|public.provider_model_rate_versions.chk_provider_model_rate_interval"
+			],
+			"reads": [
+				"n|tbl|public.provider_model_rate_versions",
+				"n|sch|public",
+				"n|col|public.provider_model_rate_versions.effective_from",
+				"e|col|public.provider_model_rate_versions.effective_from"
+			],
+			"sqlHash": "02f4989d2128e3b6"
+		}
+	],
+	"deltas": [
+		{
+			"op": "alter",
+			"key": "checks\u0000[\"public\",\"provider_model_rate_versions\",\"chk_provider_model_rate_interval\"]",
+			"set": {
+				"value": "effective_from ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}([T ][0-9]{2}:[0-5][0-9](:[0-5][0-9]([.][0-9]+)?)?([Zz]|[+-](0[0-9]|1[0-4]):[0-5][0-9])?)?$' AND pg_input_is_valid(effective_from, 'timestamp with time zone'::text)"
+			}
+		}
+	]
+}

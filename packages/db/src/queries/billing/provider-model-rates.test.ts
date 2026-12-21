@@ -41,10 +41,15 @@ const invalidStoredValues = [
 	["effective_from", "invalid"],
 	["effective_from", "infinity"],
 	["effective_from", "tomorrow"],
+	["effective_from", "2026-12-21T12:00:00+15:00"],
+	["effective_from", "2026-12-21T12:00:00-15:00"],
 	["deployment_scope", ""],
 	["deployment_scope", "   "],
 	["deployment_scope", "\t\n"],
 ] as const;
+
+// SQLite's julianday() accepts offsets up to ±14:59; Postgres allows ±15:59.
+const acceptedOffsetStart = "2026-12-21T12:00:00+14:59";
 
 function d1Fixture(migrate = true) {
 	const sqlite = new DatabaseSync(":memory:");
@@ -489,6 +494,11 @@ describe("immutable provider rates", () => {
 				),
 			).rejects.toThrow();
 		expect(await listProviderModelRates(db)).toEqual([original]);
+		await current.write(
+			"UPDATE provider_model_rate_versions SET effective_from = $1 WHERE id = $2",
+			acceptedOffsetStart,
+			original.id,
+		);
 	});
 
 	it("resolves an open-ended rate only for its exact key and rejects empty scopes", async () => {
@@ -596,6 +606,11 @@ it("rejects malformed starts and empty scopes in stored D1 rows", async () => {
 					.run(value, original.id),
 			).toThrow();
 		expect(await listProviderModelRates(db)).toEqual([original]);
+		sqlite
+			.prepare(
+				"UPDATE provider_model_rate_versions SET effective_from = ? WHERE id = ?",
+			)
+			.run(acceptedOffsetStart, original.id);
 	} finally {
 		sqlite.close();
 	}

@@ -164,4 +164,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261220233642_billing-lane4-checks-indexes",
 	"20261221032201_kernel_assistant_reply_lookup",
 	"20261221051703_billing-rate-start-eur-index",
+	"20261221054950_billing-rate-start-offset",
 ];

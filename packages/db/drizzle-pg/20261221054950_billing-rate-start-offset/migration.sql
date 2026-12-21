@@ -1,0 +1,1 @@
+ALTER TABLE "provider_model_rate_versions" DROP CONSTRAINT "chk_provider_model_rate_interval", ADD CONSTRAINT "chk_provider_model_rate_interval" CHECK (effective_from ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}([T ][0-9]{2}:[0-5][0-9](:[0-5][0-9]([.][0-9]+)?)?([Zz]|[+-](0[0-9]|1[0-4]):[0-5][0-9])?)?$' AND pg_input_is_valid(effective_from, 'timestamp with time zone'::text));
