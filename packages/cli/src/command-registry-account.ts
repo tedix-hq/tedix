@@ -1,4 +1,4 @@
-import { attentionUsage } from "./attention";
+import { attentionUsage } from "./attention-input";
 import { capabilitiesUsage } from "./capabilities";
 import { memoryUsage } from "./memory";
 import { machinesUsage } from "./machines";
