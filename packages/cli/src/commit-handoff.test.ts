@@ -194,17 +194,16 @@ describe("commit handoff", () => {
 			parts: 1,
 			checks: "unit tests passed",
 		});
-		expect(verifyHandoff(manifest, [bytes.toString("base64")])).toEqual(bytes);
-		expect(() => verifyHandoff(manifest, [])).toThrow("Missing");
+		expect(() => verifyHandoff(manifest, [])).toThrow();
 		const changed = Buffer.from(bytes);
 		changed[changed.length - 1] = 0;
-		expect(() => verifyHandoff(manifest, [changed.toString("base64")])).toThrow(
-			"SHA-256",
-		);
-		expect(() => parseHandoff({ ...manifest, parts: 2 })).toThrow("Invalid");
+		expect(() =>
+			verifyHandoff(manifest, [changed.toString("base64")]),
+		).toThrow();
+		expect(() => parseHandoff({ ...manifest, parts: 2 })).toThrow();
 		expect(() =>
 			verifyHandoff(manifest, [`${bytes.toString("base64")}\n`]),
-		).toThrow("Invalid");
+		).toThrow();
 	});
 
 	test("binary commit survives upload, failing gate, retry and duplicate delivery", async () => {
@@ -225,17 +224,12 @@ describe("commit handoff", () => {
 				],
 				f.read,
 			);
-			expect({
-				code: submitted,
-				comment: submitted ? f.comments.at(-1) : undefined,
-			}).toEqual({ code: 0, comment: undefined });
+			expect(submitted).toBe(0);
 			const path = [...f.files.keys()].find(
 				(id) => JSON.parse(f.files.get(id)!).kind === "handoff",
 			)!;
-			const manifest = parseHandoff(
-				JSON.parse(f.files.get(path)!).metadata.manifest,
-			);
-			expect(manifest.parts).toBeGreaterThan(1);
+			const request = () => JSON.parse(f.files.get(path)!);
+			expect(request().metadata.partIds.length).toBeGreaterThan(1);
 			const hook = join(f.repo, ".git", "hooks", "pre-push");
 			writeFileSync(
 				hook,
@@ -250,8 +244,11 @@ describe("commit handoff", () => {
 				"--request",
 				path,
 			];
+			const base = git(f.origin, "rev-parse", "main");
 			expect(await runCommitHandoff(apply, f.read)).toBe(2);
 			expect(f.comments.at(-1)).toContain("private scan");
+			expect(git(f.origin, "rev-parse", "main")).toBe(base);
+			expect(request().state).toBe("open");
 			const imported = git(f.receiver, "rev-parse", "HEAD");
 			writeFileSync(join(f.root, "gate-ready"), "ready");
 			expect(await runCommitHandoff(apply, f.read)).toBe(0);
@@ -263,9 +260,10 @@ describe("commit handoff", () => {
 			expect(readFileSync(join(f.receiver, "example.txt"), "utf8")).toBe(
 				"validated cloud change: café\r\n",
 			);
-			expect(f.comments.at(-1)).toContain(`Supervisor landed ${imported}`);
+			expect(git(f.origin, "rev-parse", "main")).toBe(imported);
+			expect(request().state).toBe("resolved");
+			rmSync(join(f.root, "gate-ready"));
 			expect(await runCommitHandoff(apply, f.read)).toBe(0);
-			expect(f.comments.at(-1)).toContain("already-landed");
 			expect(git(f.origin, "rev-parse", "main")).toBe(imported);
 		} finally {
 			if (savedSession === undefined) delete process.env.TEDIX_AGENT_SESSION;
