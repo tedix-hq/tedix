@@ -115,7 +115,8 @@ export async function buildCoreCopyPlan(
 		if (
 			!file.endsWith(".ts") ||
 			file.includes(".test.") ||
-			file === "logs-db.ts"
+			file === "logs-db.ts" ||
+			file.startsWith("logs-db-")
 		)
 			continue;
 		const module = (await import(
