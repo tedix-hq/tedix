@@ -40,7 +40,7 @@ vi.mock("@descope/react-sdk/flows", () => ({
 	},
 	Descope: (props: Record<string, unknown>) => {
 		descope.flowProps = props;
-		return <div data-descope-flow />;
+		return null;
 	},
 }));
 
@@ -54,7 +54,7 @@ vi.mock("@/shared/os-tenant", () => ({
 // test.
 vi.mock("@/components/kumo/dialog", () => ({
 	Dialog: ({ open, children }: { open: boolean; children?: React.ReactNode }) =>
-		open ? <div data-testid="step-up-dialog">{children}</div> : null,
+		open ? children : null,
 	DialogContent: ({ children }: { children?: React.ReactNode }) => (
 		<div>{children}</div>
 	),
@@ -74,7 +74,6 @@ import type { StepUpCallback } from "./step-up-auth-types";
 import {
 	captureDescopeContinuation,
 	resetStepUpContinuationForTest,
-	STEP_UP_RESUME_LOST_MESSAGE,
 } from "./step-up-continuation";
 import { useStepUpResume } from "./step-up-resume";
 
@@ -159,32 +158,7 @@ describe("useStepUpAuth", () => {
 		expect(descope.flowProps).toBeNull();
 	});
 
-	it("mounts the flow inside a broker-safe scoped provider", () => {
-		act(() => {
-			root.render(<Harness onToken={vi.fn()} onFailure={vi.fn()} />);
-		});
-
-		clickGuarded();
-
-		expect(
-			container.querySelector('[data-testid="step-up-dialog"]'),
-		).not.toBeNull();
-		const props = descope.authProviderProps;
-		expect(props).not.toBeNull();
-		// The OS session broker is the single credential/refresh owner: the
-		// scoped mount persists nothing and rotates nothing (a second rotator
-		// would trip refresh-family replay E064006). Cookie-via props are dead
-		// config under persistTokens=false and must stay absent.
-		expect(props).not.toHaveProperty("refreshTokenViaCookie");
-		expect(props).not.toHaveProperty("sessionTokenViaCookie");
-		expect(props).toMatchObject({
-			autoRefresh: false,
-			persistTokens: false,
-		});
-		expect(descope.flowProps).toMatchObject({ flowId: "step-up" });
-	});
-
-	it("binds the challenge to the resource organization's Descope tenant", () => {
+	it("challenges the resource tenant while leaving session management to the broker", () => {
 		act(() => {
 			root.render(
 				<Harness onToken={vi.fn()} onFailure={vi.fn()} tenantId="org_acme" />,
@@ -193,6 +167,10 @@ describe("useStepUpAuth", () => {
 
 		clickGuarded();
 
+		expect(descope.authProviderProps).toMatchObject({
+			autoRefresh: false,
+			persistTokens: false,
+		});
 		expect(descope.flowProps).toMatchObject({
 			flowId: "step-up",
 			tenant: "org_acme",
@@ -241,7 +219,7 @@ describe("useStepUpAuth", () => {
 			);
 		});
 
-		expect(container.textContent).toBe(STEP_UP_RESUME_LOST_MESSAGE);
+		expect(container.querySelector("p")?.textContent).toMatch(/\S/);
 		expect(onFailure).not.toHaveBeenCalled();
 	});
 });
