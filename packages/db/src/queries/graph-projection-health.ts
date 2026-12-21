@@ -45,7 +45,10 @@ import {
 } from "../schema/memory-edges";
 import { tediExpertise as d1TediExpertise } from "../schema/tedi-expertise";
 import { platformCronCheckpoints as d1PlatformCronCheckpoints } from "../schema/platform-cron-executions";
-import { rationaleOrgCounts as d1RationaleOrgCounts } from "../schema/rationale-records";
+import {
+	rationaleOrgCounts as d1RationaleOrgCounts,
+	tediRationaleRecords as d1TediRationaleRecords,
+} from "../schema/rationale-records";
 import { tedis as d1Tedis } from "../schema/tedis";
 
 export const GRAPH_PROJECTION_SAMPLE_LIMIT = 25;
@@ -82,7 +85,7 @@ function selectedCount(rows: Array<{ value: number }>): number {
 	return Number(rows[0]?.value ?? 0);
 }
 
-/** Exact D1 inventory used to detect both missing projection rows and ghosts. */
+/** Exact inventory used to detect both missing projection rows and ghosts. */
 export async function getGraphProjectionCanonicalManagedCounts(
 	db: DbClient,
 	orgId: string,
@@ -92,6 +95,7 @@ export async function getGraphProjectionCanonicalManagedCounts(
 	const memoryDomains = coreTable(db, d1MemoryDomains);
 	const tedis = coreTable(db, d1Tedis);
 	const rationaleOrgCounts = coreTable(db, d1RationaleOrgCounts);
+	const records = coreTable(db, d1TediRationaleRecords);
 	const knowledgeEntries = coreTable(db, d1KnowledgeEntries);
 	const skillEntries = coreTable(db, d1SkillEntries);
 	const tediExpertise = coreTable(db, d1TediExpertise);
@@ -135,13 +139,14 @@ export async function getGraphProjectionCanonicalManagedCounts(
 			.select({ value: count() })
 			.from(tedis)
 			.where(eq(tedis.organizationId, orgId)),
-		// Database triggers keep this total equal to the organization's
-		// rationale records on every insert and delete, so one row replaces a
-		// count over all of them (36k rows per call on 16 Nov 2026).
-		db
-			.select({ value: rationaleOrgCounts.total })
-			.from(rationaleOrgCounts)
-			.where(eq(rationaleOrgCounts.orgId, orgId)),
+		// Only D1 has triggers that maintain rationale totals.
+		coreStore(db) === "d1"
+			? db
+					.select({ value: rationaleOrgCounts.total })
+					.from(rationaleOrgCounts)
+					.where(eq(rationaleOrgCounts.orgId, orgId))
+					.then(selectedCount)
+			: db.$count(records, eq(records.orgId, orgId)),
 		db
 			.select({ value: count() })
 			.from(knowledgeEntries)
@@ -189,12 +194,12 @@ export async function getGraphProjectionCanonicalManagedCounts(
 		edges: selectedCount(edges),
 		domains: selectedCount(domains),
 		tedis: selectedCount(tediRows),
-		decisions: selectedCount(decisions),
+		decisions,
 		// Every canonical decision deterministically materializes one Outcome,
 		// one DECIDED_BY edge, and one COMPLETED_AS edge.
-		decisionOutcomes: selectedCount(decisions),
-		decisionOwners: selectedCount(decisions),
-		decisionCompletions: selectedCount(decisions),
+		decisionOutcomes: decisions,
+		decisionOwners: decisions,
+		decisionCompletions: decisions,
 		knowledgeEntries: selectedCount(entries),
 		skills: selectedCount(skills),
 		tediExpertise: selectedCount(expertise),

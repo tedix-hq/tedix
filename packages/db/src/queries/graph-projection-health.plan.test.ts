@@ -1,7 +1,8 @@
+import { eq, inArray, like } from "drizzle-orm";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { createDbClient } from "../client";
-import { createD1Facade } from "../test/d1-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
+import { coreTable } from "../core-store/client";
+import { platformCronCheckpoints } from "../schema/platform-cron-executions";
+import { tediRationaleRecords } from "../schema/rationale-records";
 import { createMigratedStore } from "../test/migrated-stores";
 import {
 	type GraphProjectionManagedCountAttempt,
@@ -12,107 +13,126 @@ import {
 	recordGraphProjectionManagedCountAttempt,
 } from "./graph-projection-health";
 
-function fixture() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	const db = createDbClient(createD1Facade(sqlite));
-	return { sqlite, db };
-}
+describe.each(["d1", "postgres"] as const)(
+	"exact projection inventory on %s",
+	(store) => {
+		it("keeps each organization's decision counts current after inserts and deletes", async () => {
+			const { close, db, engine, sqlite } = await createMigratedStore(store);
+			onTestFinished(close);
+			const seed = `
+				INSERT INTO organizations (id, name, slug) VALUES
+					('org-example', 'Example', 'example'), ('org-other', 'Other', 'other');
+				INSERT INTO tedis (id, organization_id, name, slug) VALUES
+					('tedi-example', 'org-example', 'Example', 'example'),
+					('tedi-other', 'org-other', 'Other', 'other');
+			`;
+			if (engine) await engine.exec(seed);
+			else sqlite.exec(seed);
+			const records = coreTable(db, tediRationaleRecords);
+			const decisions = async (orgId: string) => {
+				const counts = await getGraphProjectionCanonicalManagedCounts(
+					db,
+					orgId,
+				);
+				// Outcome, owner and completion are one per decision.
+				expect(counts.decisionOutcomes).toBe(counts.decisions);
+				expect(counts.decisionOwners).toBe(counts.decisions);
+				expect(counts.decisionCompletions).toBe(counts.decisions);
+				return counts.decisions;
+			};
+			expect(await decisions("org-example")).toBe(0);
+			for (const [tenant, length] of [
+				["example", 7],
+				["other", 3],
+			] as const) {
+				await db.insert(records).values(
+					Array.from({ length }, (_, i) => ({
+						id: `${tenant}-${i}`,
+						orgId: `org-${tenant}`,
+						tediId: `tedi-${tenant}`,
+						action: "action",
+						rationale: "why",
+						createdAt: "2026-11-16",
+					})),
+				);
+			}
+			expect(await decisions("org-example")).toBe(7);
+			expect(await decisions("org-other")).toBe(3);
+			await db
+				.update(records)
+				.set({ outcome: "done" })
+				.where(eq(records.id, "example-1"));
+			await db
+				.delete(records)
+				.where(inArray(records.id, ["example-0", "other-0"]));
+			expect(await decisions("org-example")).toBe(6);
+			expect(await decisions("org-other")).toBe(2);
+			expect(await decisions("org-none")).toBe(0);
+		});
 
-describe("exact projection inventory", () => {
-	it("keeps each organization's decision counts current after inserts and deletes", async () => {
-		const { sqlite, db } = fixture();
-		const insert = sqlite.prepare(
-			"INSERT INTO tedi_rationale_records (id, tedi_id, org_id, action, rationale, category, created_at) VALUES (?, 'tedi', ?, 'action', 'why', 'custom', '2026-11-16')",
-		);
-		const counted = (orgId: string) =>
-			Number(
-				sqlite
-					.prepare(
-						"SELECT count(*) AS total FROM tedi_rationale_records WHERE org_id = ?",
-					)
-					.get(orgId)?.total,
+		it("keeps one organization's last uncertified inventory until it is cleared", async () => {
+			const { close, db } = await createMigratedStore(store);
+			onTestFinished(close);
+			const checkpoints = coreTable(db, platformCronCheckpoints);
+			const counts = await getGraphProjectionCanonicalManagedCounts(
+				db,
+				"org-example",
 			);
-		const decisions = async (orgId: string) => {
-			const counts = await getGraphProjectionCanonicalManagedCounts(db, orgId);
-			// Outcome, owner and completion are one per decision.
-			expect(counts.decisionOutcomes).toBe(counts.decisions);
-			expect(counts.decisionOwners).toBe(counts.decisions);
-			expect(counts.decisionCompletions).toBe(counts.decisions);
-			return counts.decisions;
-		};
-		expect(await decisions("org-example")).toBe(0);
-		for (let i = 0; i < 7; i++) insert.run(`decision-${i}`, "org-example");
-		for (let i = 0; i < 3; i++) insert.run(`other-${i}`, "org-other");
-		expect(await decisions("org-example")).toBe(7);
-		expect(await decisions("org-other")).toBe(3);
-		sqlite.exec(
-			"UPDATE tedi_rationale_records SET outcome = 'done' WHERE id = 'decision-1'",
-		);
-		sqlite.exec(
-			"DELETE FROM tedi_rationale_records WHERE id IN ('decision-0', 'other-0')",
-		);
-		for (const orgId of ["org-example", "org-other", "org-none"])
-			expect(await decisions(orgId)).toBe(counted(orgId));
-		expect(await decisions("org-example")).toBe(6);
-	});
-
-	it("keeps one organization's last uncertified inventory until it is cleared", async () => {
-		const { sqlite, db } = fixture();
-		const counts = await getGraphProjectionCanonicalManagedCounts(
-			db,
-			"org-example",
-		);
-		const attempt: GraphProjectionManagedCountAttempt = {
-			checkedAt: "2026-11-17T06:00:00.000Z",
-			attempts: 1,
-			canonical: { ...counts, facts: 12 },
-			projected: { ...counts, facts: 11 },
-			compared: true,
-		};
-		expect(
-			await getGraphProjectionManagedCountAttempt(db, "org-example"),
-		).toBeNull();
-		await recordGraphProjectionManagedCountAttempt(db, "org-example", attempt);
-		await recordGraphProjectionManagedCountAttempt(db, "org-example", {
-			...attempt,
-			attempts: 2,
-		});
-		await recordGraphProjectionManagedCountAttempt(db, "org-other", {
-			...attempt,
-			compared: false,
-		});
-		expect(
-			await getGraphProjectionManagedCountAttempt(db, "org-example"),
-		).toEqual({ ...attempt, attempts: 2 });
-		expect(
-			await getGraphProjectionManagedCountAttempt(db, "org-other"),
-		).toEqual({ ...attempt, compared: false });
-		await clearGraphProjectionManagedCountAttempt(db, "org-example");
-		expect(
-			await getGraphProjectionManagedCountAttempt(db, "org-example"),
-		).toBeNull();
-		expect(
-			await getGraphProjectionManagedCountAttempt(db, "org-other"),
-		).not.toBeNull();
-
-		// A value that cannot be read back whole counts as nothing stored.
-		for (const through of [
-			"not json",
-			"null",
-			JSON.stringify({ ...attempt, canonical: { facts: 1 } }),
-			JSON.stringify({ ...attempt, attempts: "2" }),
-		]) {
-			sqlite
-				.prepare(
-					"UPDATE platform_cron_checkpoints SET through = ? WHERE schedule_id LIKE '%org-other'",
-				)
-				.run(through);
+			const attempt: GraphProjectionManagedCountAttempt = {
+				checkedAt: "2026-11-17T06:00:00.000Z",
+				attempts: 1,
+				canonical: { ...counts, facts: 12 },
+				projected: { ...counts, facts: 11 },
+				compared: true,
+			};
+			expect(
+				await getGraphProjectionManagedCountAttempt(db, "org-example"),
+			).toBeNull();
+			await recordGraphProjectionManagedCountAttempt(
+				db,
+				"org-example",
+				attempt,
+			);
+			await recordGraphProjectionManagedCountAttempt(db, "org-example", {
+				...attempt,
+				attempts: 2,
+			});
+			await recordGraphProjectionManagedCountAttempt(db, "org-other", {
+				...attempt,
+				compared: false,
+			});
+			expect(
+				await getGraphProjectionManagedCountAttempt(db, "org-example"),
+			).toEqual({ ...attempt, attempts: 2 });
 			expect(
 				await getGraphProjectionManagedCountAttempt(db, "org-other"),
+			).toEqual({ ...attempt, compared: false });
+			await clearGraphProjectionManagedCountAttempt(db, "org-example");
+			expect(
+				await getGraphProjectionManagedCountAttempt(db, "org-example"),
 			).toBeNull();
-		}
-	});
-});
+			expect(
+				await getGraphProjectionManagedCountAttempt(db, "org-other"),
+			).not.toBeNull();
+
+			// A value that cannot be read back whole counts as nothing stored.
+			for (const through of [
+				"not json",
+				"null",
+				JSON.stringify({ ...attempt, canonical: { facts: 1 } }),
+				JSON.stringify({ ...attempt, attempts: "2" }),
+			]) {
+				await db
+					.update(checkpoints)
+					.set({ through })
+					.where(like(checkpoints.scheduleId, "%org-other"));
+				expect(
+					await getGraphProjectionManagedCountAttempt(db, "org-other"),
+				).toBeNull();
+			}
+		});
+	},
+);
 
 describe("current fact sample", () => {
 	it.each(["d1", "postgres"] as const)(
