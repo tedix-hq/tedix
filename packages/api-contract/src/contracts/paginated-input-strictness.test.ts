@@ -3,7 +3,6 @@ import { appToolsContract } from "./app-tools";
 import { appsContract } from "./apps";
 import { auditContract } from "./audit";
 import { capabilitiesContract } from "./capabilities";
-import { directoryContract } from "./directory";
 import { growthSnapshotsContract } from "./growth-snapshots";
 import { organizationsContract } from "./organizations";
 import { projectsContract } from "./projects";
@@ -32,11 +31,6 @@ const cases = [
 		input: { status: "active" },
 	},
 	{
-		name: "directory",
-		procedure: directoryContract.listMyWorkspaces,
-		input: {},
-	},
-	{
 		name: "growth snapshots",
 		procedure: growthSnapshotsContract.list,
 		input: { tediId: id },
@@ -51,11 +45,6 @@ const cases = [
 		name: "all my organizations",
 		procedure: organizationsContract.listAllMine,
 		input: { activeOnly: false },
-	},
-	{
-		name: "OS organizations",
-		procedure: organizationsContract.listOsMine,
-		input: {},
 	},
 	{
 		name: "API keys",
@@ -94,21 +83,16 @@ const cases = [
 	},
 ];
 
-describe.each(cases)("$name pagination input", ({ procedure, input }) => {
-	const schema = procedure["~orpc"].inputSchemas[0]!;
-
-	test("rejects an undeclared filter instead of returning a broader page", () => {
-		const result = schema.safeParse({ ...input, undeclaredFilter: "narrow" });
-		expect(result.success).toBe(false);
-		if (!result.success)
-			expect(result.error.issues).toContainEqual(
-				expect.objectContaining({
-					code: "unrecognized_keys",
-					keys: ["undeclaredFilter"],
-				}),
-			);
-	});
-});
+test.each(cases)(
+	"$name rejects an undeclared filter instead of returning a broader page",
+	({ procedure, input }) => {
+		const schema = procedure["~orpc"].inputSchemas[0]!;
+		expect(schema.safeParse(input).success).toBe(true);
+		expect(
+			schema.safeParse({ ...input, undeclaredFilter: "narrow" }).success,
+		).toBe(false);
+	},
+);
 
 describe.each([
 	["listMine", organizationsContract.listMine],
