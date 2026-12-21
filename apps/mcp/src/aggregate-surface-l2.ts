@@ -54,6 +54,13 @@ const AGGREGATE_L2_READ_MAX_MS = 2 * CACHE_TIER_BUDGET_MS;
  * parsed the same snapshot in 0.4 s right after it (20 Dec 2026).
  */
 const AGGREGATE_L2_FALLBACK_RESERVE_MS = 1_000;
+/**
+ * Shortest L2 read worth starting. Below it the request goes straight to R2:
+ * a read left 1 ms before the reserve tripped its budget at once and logged an
+ * error-level `step_budget.exceeded` (trace 0cc107092e0d3f258c5c040aa7ba5ea5,
+ * 21 Dec 2026).
+ */
+const AGGREGATE_L2_MIN_READ_MS = 250;
 
 function aggregateL2Request(cacheKey: string): Request {
 	return aggregateL2RequestFromHash(hashAggregateCacheKey(cacheKey));
@@ -103,6 +110,16 @@ export async function readAggregateL2(
 	);
 	try {
 		if (typeof caches === "undefined" || !caches.default) return null;
+		if (maxMs < AGGREGATE_L2_MIN_READ_MS) {
+			log.info("Aggregate Cache API read skipped near the pre-tool deadline", {
+				event: "aggregate.l2_read_skipped",
+				step: "l2",
+				reason: "pre_tool_deadline",
+				budgetMs: maxMs,
+				outcome: "unavailable",
+			});
+			return null;
+		}
 		// Budgeted (match, body and decode together): an unbudgeted Cache API
 		// hang here sits at the top of the shared aggregate load — the
 		// silent-hang class in `docs/engineering/mcp/runtime.md`. A trip emits
@@ -141,7 +158,9 @@ export async function readAggregateL2(
 				);
 			},
 			cacheKey,
-			undefined,
+			// A read capped by the pre-tool deadline is expected to trip
+			// sometimes; it fails open to R2, so it is not an error.
+			maxMs < AGGREGATE_L2_READ_MAX_MS ? "warn" : undefined,
 			options.ctx,
 			"read",
 			{ lastProgressAt: () => lastProgressAt, maxMs },

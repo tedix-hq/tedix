@@ -538,6 +538,38 @@ describe("aggregate snapshot memory", () => {
 		await settleBackground();
 	});
 
+	it("goes straight to R2 without an error line when the pre-tool deadline leaves no time for L2", async () => {
+		await loadRoot();
+		await settleBackground();
+		aggregateSurfaceCache.clear();
+		const now = Date.now();
+		vi.useRealTimers();
+		vi.useFakeTimers({
+			toFake: ["setTimeout", "clearTimeout", "Date", "performance"],
+		});
+		vi.setSystemTime(now);
+		const error = vi.spyOn(console, "error").mockImplementation(() => {});
+		ctx = { waitUntil: ctx.waitUntil } as ExecutionContext;
+		requestPhaseTimings(ctx).armPreToolDeadline(PRE_TOOL_DEADLINE_MS);
+		// 21 Dec 2026: earlier work had used all but the R2 reserve.
+		vi.advanceTimersByTime(PRE_TOOL_DEADLINE_MS - 1_000);
+		colo.cache.match.mockClear();
+		r2.bucket.get.mockClear();
+
+		const load = loadRoot();
+		await vi.advanceTimersByTimeAsync(100);
+		expect((await load).tools.length).toBeGreaterThan(0);
+		expect(
+			colo.cache.match.mock.calls.filter(
+				([request]) => !request.url.includes("/revalidation-lease/"),
+			),
+		).toHaveLength(0);
+		expect(r2.bucket.get).toHaveBeenCalledTimes(1);
+		expect(error).not.toHaveBeenCalled();
+		await vi.runAllTimersAsync();
+		await settleBackground();
+	});
+
 	it("loads only the requested definition after a cold gateway reads its contract snapshot", async () => {
 		const mount = {
 			slug: "source",
