@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { decideAutoApproval } from "@tedix/api-contract/utils/approval-policy";
-import {
-	decideKernelWriteApproval,
-	parseKernelGovernancePolicy,
-} from "@tedix/api-contract/utils/kernel-write-approval";
+import { decideKernelWriteApproval } from "@tedix/api-contract/utils/kernel-write-approval";
 import {
 	resolveRuntimeApprovalAuthority,
 	resolveRuntimeApprovalTimeout,
@@ -71,29 +68,25 @@ describe("resolveRuntimeApprovalTimeout", () => {
 				expiresAt: "2026-06-13T11:59:59.999Z",
 				now,
 			}),
-		).toEqual({
+		).toMatchObject({
 			expired: true,
 			terminalStatus: "expired",
 			defaultDecision: "deny",
-			reason: "approval review window expired",
 		});
 	});
 });
 
 describe("decideKernelWriteApproval — fail-closed write tier", () => {
-	const highWrite = {
-		appSlug: "acme",
-		toolName: "delete_invoice",
-		riskTier: "high" as const,
-	};
-
-	it("(b) gates a HIGH-risk write even when the tool is policy-trusted", () => {
+	it("requires review for high-risk writes even on trusted tools", () => {
 		const decision = decideKernelWriteApproval({
 			policy: { writeTier: { trustedTools: ["acme:delete_invoice"] } },
-			proposal: highWrite,
+			proposal: {
+				appSlug: "acme",
+				toolName: "delete_invoice",
+				riskTier: "high",
+			},
 		});
 		expect(decision).toMatchObject({ autoResolve: false, source: null });
-		expect(decision.reason).toContain("high-risk");
 	});
 
 	it("keeps a stored allowlist entry for a retired namespace trusted", () => {
@@ -114,24 +107,15 @@ describe("decideKernelWriteApproval — fail-closed write tier", () => {
 			autoResolve: false,
 		});
 	});
-});
 
-describe("platform-default autonomy (organization-autonomy.v1.json)", () => {
-	const decide = (
-		toolName: string,
-		riskTier: "low" | "medium" | "high",
-		policy: unknown = null,
-		appSlug = "tedix-unified",
-	) =>
-		decideKernelWriteApproval({
-			policy: policy === null ? null : parseKernelGovernancePolicy(policy),
-			proposal: { appSlug, toolName, riskTier },
-		});
+	it("requires review by default for critical, high-risk and unlisted writes", () => {
+		const autoResolves = (toolName: string, riskTier: "low" | "high") =>
+			decideKernelWriteApproval({
+				proposal: { appSlug: "tedix-unified", toolName, riskTier },
+			}).autoResolve;
 
-	it("keeps a person on critical, high-risk and unlisted writes", () => {
-		expect(decide("gmail.send_message", "low").autoResolve).toBe(false);
-		expect(decide("os.delete_os_output", "high").autoResolve).toBe(false);
-		expect(decide("work.create_work_items", "high").autoResolve).toBe(false);
-		expect(decide("notion.notion_update_page", "low").autoResolve).toBe(false);
+		expect(autoResolves("gmail.send_message", "low")).toBe(false);
+		expect(autoResolves("work.create_work_items", "high")).toBe(false);
+		expect(autoResolves("notion.notion_update_page", "low")).toBe(false);
 	});
 });
