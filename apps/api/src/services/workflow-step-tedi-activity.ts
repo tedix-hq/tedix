@@ -1,5 +1,4 @@
 import {
-	SkillWorkflowStepTediActivitySchema,
 	SkillWorkflowTediTaskReferenceSchema,
 	SkillWorkflowTediTaskSigningPayloadSchema,
 	WORKFLOW_TEDI_TASK_SIGNATURE_CONTEXT,
@@ -13,11 +12,15 @@ import {
 	hmacSha256,
 	timingSafeEqual,
 } from "@tedix/worker-kit/crypto";
-import type { z } from "zod";
 import type { BaseContext } from "../rpc/orpc";
 import { requireTediAccess } from "../rpc/tedi-access";
+import {
+	type Activity,
+	boundedId,
+	redacted,
+	unavailableTediActivity,
+} from "./workflow-step-tedi-activity-helpers";
 
-type Activity = z.infer<typeof SkillWorkflowStepTediActivitySchema>;
 const EVENT_LIMIT = 200;
 const RESULT_LIMIT = 16_000;
 const ACTION_KINDS = new Set([
@@ -28,40 +31,6 @@ const ACTION_KINDS = new Set([
 	"subagent.completed",
 	"subagent.failed",
 ]);
-
-export function unavailableTediActivity(
-	reason: string,
-	redacted = false,
-): Activity {
-	return {
-		status: redacted ? "redacted" : "unavailable",
-		reason,
-		actions: [],
-		finalResult: { status: redacted ? "redacted" : "unavailable" },
-		truncated: false,
-	};
-}
-
-function redacted(value: unknown, depth = 0): boolean {
-	if (depth > 20) return true;
-	if (!value || typeof value !== "object") return false;
-	if (Array.isArray(value))
-		return value.some((item) => redacted(item, depth + 1));
-	const record = value as Record<string, unknown>;
-	if (
-		record.redacted === true ||
-		record.sensitiveOutput === true ||
-		record.sensitive === "output"
-	)
-		return true;
-	return Object.values(record).some((item) => redacted(item, depth + 1));
-}
-
-function boundedId(value: unknown): string | undefined {
-	return typeof value === "string" && value.length > 0 && value.length <= 512
-		? value
-		: undefined;
-}
 
 export async function readWorkflowStepTediActivity(
 	context: BaseContext,
