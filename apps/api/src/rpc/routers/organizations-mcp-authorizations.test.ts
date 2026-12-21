@@ -2,11 +2,13 @@ import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { McpRevocationProofError } from "@tedix/auth/mcp-installation-revocation";
 import { createDbClient } from "@tedix/db/client";
+import { coreTable } from "@tedix/db/core-store/client";
+import { withCoreStore } from "@tedix/db/core-store/scope";
 import { apps } from "@tedix/db/schema/apps";
 import { appCatalog } from "@tedix/db/schema/catalog";
 import { organizations } from "@tedix/db/schema/organizations";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { auditEvents } from "@tedix/db/schema/audit-events";
+import { auditDeliveryOutbox } from "@tedix/db/schema/audit-events";
 import { getMcpConsentGrant } from "@tedix/db/queries/mcp-consent/grants";
 import { replaceMcpConsentSelection } from "@tedix/db/queries/mcp-consent/selections";
 import {
@@ -29,6 +31,7 @@ import {
 	vi,
 } from "vite-plus/test";
 import mcpGrantApp from "../../http/mcp-grant-app";
+import { migratedCoreFixture } from "../../../test/core-postgres";
 import { forgetHumanMcpProviderFacts } from "../../lib/mcp-grant";
 import { createContext } from "../context";
 import { revokeMcpInstallationContract } from "./organizations-mcp-authorizations";
@@ -40,7 +43,6 @@ const mocks = vi.hoisted(() => ({
 	loadUser: vi.fn(),
 	searchConsents: vi.fn(),
 	deleteConsents: vi.fn(),
-	resource: vi.fn(),
 	revocationProof: vi.fn(),
 }));
 
@@ -67,22 +69,6 @@ vi.mock("@tedix/auth/client", () => ({
 			},
 		},
 	}),
-}));
-vi.mock(
-	"@tedix/db/queries/mcp-consent/verification",
-	async (importOriginal) => ({
-		...(await importOriginal<
-			typeof import("@tedix/db/queries/mcp-consent/verification")
-		>()),
-		getMcpConsentResource: mocks.resource,
-	}),
-);
-vi.mock("@tedix/db/queries/member-memberships", async (importOriginal) => ({
-	...(await importOriginal<
-		typeof import("@tedix/db/queries/member-memberships")
-	>()),
-	getOrganizationAggregatorGateways: async () =>
-		new Map([["00000000-0000-4000-8000-000000000001", { slug: "example" }]]),
 }));
 
 const input = {
@@ -135,17 +121,6 @@ const revokeRequest = {
 beforeEach(() => {
 	vi.resetAllMocks();
 	forgetHumanMcpProviderFacts();
-	mocks.resource.mockResolvedValue({
-		appId: "resource-example",
-		organizationId: "00000000-0000-4000-8000-000000000001",
-		slug: "example",
-		metadata: {
-			mcpConfig: {
-				multiOrgConsent: true,
-				descopeResourceId: input.mcpServerId,
-			},
-		},
-	});
 	providerScopes(input.tokenScopes);
 	mocks.searchClients.mockResolvedValue([
 		{
@@ -179,7 +154,11 @@ const overloaded: D1Database = (() => {
 	} as unknown as D1Database;
 })();
 
-function fixture({ primaryDown = false } = {}) {
+const seedResource = `INSERT INTO organizations (id, name, slug, descope_tenant_id) VALUES ('00000000-0000-4000-8000-000000000001', 'Example', 'example', 'tenant-example');
+	INSERT INTO organization_members (id, organization_id, descope_user_id, email, status) VALUES ('member', '00000000-0000-4000-8000-000000000001', 'user-example', 'person@example.test', 'active');
+	INSERT INTO apps (id, organization_id, name, slug, metadata) VALUES ('resource-example', '00000000-0000-4000-8000-000000000001', 'Example', 'example-unified', '{"mcpConfig":{"multiOrgConsent":true,"descopeResourceId":"server-example","expectedAudience":"https://example.test/mcp","authMode":"authenticated","codeMode":true}}');`;
+
+function d1Fixture({ primaryDown = false } = {}) {
 	const views = [new DatabaseSync(":memory:"), new DatabaseSync(":memory:")];
 	onTestFinished(() => views.forEach((view) => view.close()));
 	for (const view of views) {
@@ -188,15 +167,12 @@ function fixture({ primaryDown = false } = {}) {
 			organizationMembers,
 			appCatalog,
 			apps,
-			auditEvents,
 			mcpConsentGrants,
 			mcpConsentSelections,
 			mcpConsentPending,
 		])
 			view.exec(schemaDdl(table));
-		view.exec(`INSERT INTO organizations (id, name, slug, descope_tenant_id) VALUES ('00000000-0000-4000-8000-000000000001', 'Example', 'example', 'tenant-example');
-		INSERT INTO organization_members (id, organization_id, descope_user_id, email, status) VALUES ('member', '00000000-0000-4000-8000-000000000001', 'user-example', 'person@example.test', 'active');
-		INSERT INTO apps (id, organization_id, name, slug, metadata) VALUES ('resource-example', '00000000-0000-4000-8000-000000000001', 'Example', 'example-unified', '{"mcpConfig":{"multiOrgConsent":true,"descopeResourceId":"server-example","expectedAudience":"https://example.test/mcp","authMode":"authenticated","codeMode":true}}');`);
+		view.exec(seedResource);
 	}
 	const [replica, primary] = views.map((view) => createD1Facade(view));
 	const writer = primaryDown ? overloaded : primary!;
@@ -215,6 +191,20 @@ function fixture({ primaryDown = false } = {}) {
 		};
 	});
 	const binding = { ...primary!, withSession } as D1Database;
+	return {
+		client: grantClient({ ...providerEnv, DB: binding } as CloudflareEnv),
+		withSession,
+		primary: createDbClient(primary!),
+		replica: createDbClient(replica!),
+	};
+}
+
+const providerEnv = {
+	DESCOPE_PROJECT_ID: "project-example",
+	DESCOPE_MANAGEMENT_KEY: "key-example",
+};
+
+function grantClient(env: CloudflareEnv) {
 	const context = createContext(
 		new Request(
 			"https://api.internal/rpc/organizations/verifyMultiOrgMcpGrant",
@@ -222,62 +212,65 @@ function fixture({ primaryDown = false } = {}) {
 				headers: { "X-Service-Binding": "true" },
 			},
 		),
-		{
-			DB: binding,
-			DESCOPE_PROJECT_ID: "project-example",
-			DESCOPE_MANAGEMENT_KEY: "key-example",
-		} as CloudflareEnv,
+		env,
 	);
-	const client = createRouterClient(
+	return createRouterClient(
 		{
 			verify: verifyHumanMcpGrantContract,
 			revokeMcpInstallation: revokeMcpInstallationContract,
 		},
-		{ context },
+		{ context, interceptors: [({ next }) => withCoreStore(env, () => next())] },
 	);
-	return {
-		client,
-		env: context.env,
-		withSession,
-		primary: createDbClient(primary!),
-		replica: createDbClient(replica!),
-	};
 }
 
-describe("grant verification across D1 replica lag", () => {
+async function postgresFixture() {
+	const { engine, db, url } = await migratedCoreFixture();
+	await engine.exec(seedResource);
+	const env = {
+		CORE_STORE: "postgres",
+		CORE_DATABASE_URL: url,
+		API_URL: "https://api.example.test",
+		...providerEnv,
+	} as CloudflareEnv;
+	return { db, env, client: grantClient(env) };
+}
+
+describe("MCP authorization on Postgres", () => {
 	it("accepts both the step-up union and the earlier revision of a shared client", async () => {
-		const { client, env, primary } = fixture();
-		await replaceMcpConsentSelection(primary, selection);
+		const { client, env, db } = await postgresFixture();
+		await replaceMcpConsentSelection(db, selection);
 		const scopes = ["mcp:apps.read", "mcp:work.read"];
 		providerScopes(scopes);
-		const staged = await stageMcpConsentPending(primary, {
+		const staged = await stageMcpConsentPending(db, {
 			...selection,
 			revision: "00000000-0000-4000-8000-000000000003",
 			expectedActiveRevision: selection.revision,
 			approvedScopes: ["mcp:work.read"],
 			expiresAt: "2099-01-01T00:00:00.000Z",
 		});
-		const response = await mcpGrantApp.fetch(
-			new Request(
-				"https://api.internal/rpc/organizations/verifyMultiOrgMcpGrant",
-				{
-					method: "POST",
-					headers: {
-						"Content-Type": "application/json",
-						"X-Service-Binding": "true",
-					},
-					body: JSON.stringify({
-						json: {
-							...input,
-							consentRevision: staged.revision,
-							tokenScopes: scopes,
-							supportsConsentScopeCeiling: true,
+		const response = await withCoreStore(env, () =>
+			mcpGrantApp.fetch(
+				new Request(
+					"https://api.internal/rpc/organizations/verifyMultiOrgMcpGrant",
+					{
+						method: "POST",
+						headers: {
+							"Content-Type": "application/json",
+							"X-Service-Binding": "true",
 						},
-					}),
-				},
+						body: JSON.stringify({
+							json: {
+								...input,
+								consentRevision: staged.revision,
+								tokenScopes: scopes,
+								supportsConsentScopeCeiling: true,
+							},
+						}),
+					},
+				),
+				env,
+				{ waitUntil() {}, passThroughOnException() {}, props: {} },
 			),
-			{ ...env, API_URL: "https://api.example.test" },
-			{ waitUntil() {}, passThroughOnException() {}, props: {} },
 		);
 		expect(response.status).toBe(200);
 		expect(await response.json()).toMatchObject({
@@ -296,14 +289,13 @@ describe("grant verification across D1 replica lag", () => {
 	});
 
 	it("revokes one install and its refresh token while another install sharing the same consent keeps working, then releases the consent with the last install", async () => {
-		const { client, primary, replica } = fixture();
-		await replaceMcpConsentSelection(primary, selection);
-		await replaceMcpConsentSelection(replica, selection);
+		const { client, db } = await postgresFixture();
+		await replaceMcpConsentSelection(db, selection);
 		const second = {
 			...input,
 			consentRevision: "00000000-0000-4000-8000-000000000003",
 		};
-		await primary.insert(mcpConsentGrants).values([
+		await db.insert(coreTable(db, mcpConsentGrants)).values([
 			{ ...selection, revision: second.consentRevision },
 			{
 				...selection,
@@ -317,7 +309,7 @@ describe("grant verification across D1 replica lag", () => {
 				revision: "other-user-install",
 			},
 		]);
-		await stageMcpConsentPending(primary, {
+		await stageMcpConsentPending(db, {
 			...selection,
 			expectedActiveRevision: selection.revision,
 			expiresAt: "2099-01-01T00:00:00.000Z",
@@ -341,9 +333,10 @@ describe("grant verification across D1 replica lag", () => {
 			revoked: true,
 			consentRevision: input.consentRevision,
 		});
-		const audit = await primary.select().from(auditEvents);
+		const audit = await db.select().from(coreTable(db, auditDeliveryOutbox));
 		expect(audit).toHaveLength(1);
 		expect(audit[0]).toMatchObject({
+			organizationId: "00000000-0000-4000-8000-000000000001",
 			resourceType: "mcp_installation",
 			resourceId: input.consentRevision,
 		});
@@ -368,20 +361,20 @@ describe("grant verification across D1 replica lag", () => {
 			allowed: true,
 		});
 		expect(
-			await getMcpConsentGrant(primary, {
+			await getMcpConsentGrant(db, {
 				...selection,
 				revision: "cli-install",
 				clientId: "cli-client",
 			}),
 		).not.toBeNull();
 		expect(
-			await getMcpConsentGrant(primary, {
+			await getMcpConsentGrant(db, {
 				...selection,
 				revision: "other-user-install",
 				descopeUserId: "another-user",
 			}),
 		).not.toBeNull();
-		expect(await getMcpConsentPending(primary, selection)).toBeNull();
+		expect(await getMcpConsentPending(db, selection)).toBeNull();
 		expect(mocks.deleteConsents).not.toHaveBeenCalled();
 
 		// Ending the last install of this app deletes the person's provider
@@ -418,10 +411,12 @@ describe("grant verification across D1 replica lag", () => {
 	});
 
 	it("answers 404 for an unknown resource, 401 for an unverifiable token and 503 for a metadata outage when ending an installation", async () => {
-		const { client } = fixture();
-		mocks.resource.mockResolvedValueOnce(null);
+		const { client } = await postgresFixture();
 		await expect(
-			client.revokeMcpInstallation(revokeRequest),
+			client.revokeMcpInstallation({
+				...revokeRequest,
+				resourceUrl: "https://unknown.test/mcp",
+			}),
 		).rejects.toMatchObject({
 			code: "NOT_FOUND",
 		});
@@ -441,10 +436,40 @@ describe("grant verification across D1 replica lag", () => {
 		});
 	});
 
+	it.each([
+		{ change: { status: "revoked" as const }, reason: "consent_obsolete" },
+		{
+			change: { selectedTenantIds: ["tenant-other"] },
+			reason: "selection_mismatch",
+		},
+	])(
+		"does not authorize an unusable grant: $change",
+		async ({ change, reason }) => {
+			const { client, db } = await postgresFixture();
+			await replaceMcpConsentSelection(db, { ...selection, ...change });
+			await expect(client.verify(input)).resolves.toMatchObject({
+				allowed: false,
+				reason,
+			});
+		},
+	);
+
+	it("keeps provider failure retryable instead of declaring consent invalid", async () => {
+		const { client, db } = await postgresFixture();
+		await replaceMcpConsentSelection(db, selection);
+		mocks.loadUser.mockRejectedValue(new Error("Provider unavailable"));
+		await expect(client.verify(input)).resolves.toMatchObject({
+			allowed: false,
+			reason: "provider_unavailable",
+		});
+	});
+});
+
+describe("grant verification across D1 replica lag", () => {
 	it.each(["missing", "expired pending"])(
 		"verifies a fresh primary grant when the replica has %s consent",
 		async (state) => {
-			const { client, primary, replica, withSession } = fixture();
+			const { client, primary, replica, withSession } = d1Fixture();
 			await replaceMcpConsentSelection(primary, selection);
 			if (state === "expired pending") {
 				await stageMcpConsentPending(replica, {
@@ -465,7 +490,7 @@ describe("grant verification across D1 replica lag", () => {
 	);
 
 	it("refuses a removed grant the replica still allows after only one primary retry", async () => {
-		const { client, replica, withSession } = fixture();
+		const { client, replica, withSession } = d1Fixture();
 		await replaceMcpConsentSelection(replica, selection);
 		await expect(client.verify(input)).resolves.toMatchObject({
 			allowed: false,
@@ -478,7 +503,7 @@ describe("grant verification across D1 replica lag", () => {
 	});
 
 	it("keeps an existing installation working on the replica while the primary is overloaded, without writing", async () => {
-		const { client, replica } = fixture({ primaryDown: true });
+		const { client, replica } = d1Fixture({ primaryDown: true });
 		await replaceMcpConsentSelection(replica, selection);
 		// The touch and any pending activation would write to the primary and fail.
 		await expect(client.verify(input)).resolves.toMatchObject({
@@ -488,35 +513,7 @@ describe("grant verification across D1 replica lag", () => {
 	});
 
 	it("answers retryable unavailable, never a refusal, when only the replica can answer", async () => {
-		const { client } = fixture({ primaryDown: true });
-		await expect(client.verify(input)).resolves.toMatchObject({
-			allowed: false,
-			reason: "provider_unavailable",
-		});
-	});
-
-	it.each([
-		{ change: { status: "revoked" as const }, reason: "consent_obsolete" },
-		{
-			change: { selectedTenantIds: ["tenant-other"] },
-			reason: "selection_mismatch",
-		},
-	])(
-		"does not authorize an unusable primary grant: $change",
-		async ({ change, reason }) => {
-			const { client, primary } = fixture();
-			await replaceMcpConsentSelection(primary, { ...selection, ...change });
-			await expect(client.verify(input)).resolves.toMatchObject({
-				allowed: false,
-				reason,
-			});
-		},
-	);
-
-	it("keeps provider failure retryable instead of declaring consent invalid", async () => {
-		const { client, primary } = fixture();
-		await replaceMcpConsentSelection(primary, selection);
-		mocks.loadUser.mockRejectedValue(new Error("Provider unavailable"));
+		const { client } = d1Fixture({ primaryDown: true });
 		await expect(client.verify(input)).resolves.toMatchObject({
 			allowed: false,
 			reason: "provider_unavailable",
