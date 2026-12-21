@@ -1,8 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import {
-	findDuplicateOutputColumns,
-	findUnboundedInArrays,
-} from "./lint-d1.ts";
+import { findUnboundedInArrays } from "./lint-d1-bound-params.ts";
+import { findDuplicateOutputColumns } from "./lint-d1-columns.ts";
 
 describe("findDuplicateOutputColumns", () => {
 	test("flags two entries reaching for the same column across a join", () => {

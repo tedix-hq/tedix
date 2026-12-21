@@ -95,6 +95,8 @@
 		"lint-db-access.ts",
 		"lint-db-access.test.ts",
 		"descope/**/*.ts",
+		"lint-d1-bound-params.ts",
+		"lint-d1-columns.ts",
 		"lint-d1.ts",
 		"lint-d1.test.ts",
 		"lint-import-cycles.ts",
