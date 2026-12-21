@@ -290,6 +290,114 @@ describe("server lane lifecycle", () => {
 		await recordStaleLanes(db, "2026-10-17T12:05:30.000Z");
 		expect(await notifyStoppedLanes(db, "2026-10-17T12:05:30.000Z")).toBe(1);
 	});
+	it("retries a failed notice and drains 150 stops in event sequence order", async () => {
+		const { db, engine } = await historyFixture();
+		await recordStaleLanes(db, stale);
+		expect(await notifyStoppedLanes(db, stale)).toBe(1);
+		await engine.exec(`
+			INSERT INTO work_items (id,org_id,title,disposition,admission_spec_revision,created_at)
+			SELECT 'item-'||n,'org-example','Burst','accepted','test','${start}' FROM generate_series(1,150) n;
+			INSERT INTO work_attempts (id,org_id,work_item_id,attempt_number,executor_type,executor_id,executor_session_id,external_session_key,runtime_state,outcome,started_at,heartbeat_at,expires_at,finished_at,metadata)
+			SELECT 'attempt-'||n,'org-example','item-'||n,1,'external_agent','agent','session-'||n,'codex:'||n,'expired','expired','${start}','${start}','${expiry}','${expiry}','{"lane":true}'
+			FROM generate_series(1,150) n;
+			INSERT INTO work_events (id,org_id,work_item_id,attempt_id,event_type,actor_type,actor_id,occurred_at)
+			SELECT 'stop-'||n,'org-example','item-'||n,'attempt-'||n,'attempt.expired','system','tedix','${expiry}'
+			FROM generate_series(1,150) n ORDER BY n;
+			ALTER TABLE work_interactions ADD COLUMN notice_order bigint GENERATED ALWAYS AS IDENTITY,
+				ADD CONSTRAINT reject_first_notice CHECK (id <> 'stop-1');
+		`);
+		const notices = async () =>
+			(
+				await engine.query(
+					"SELECT id FROM work_interactions WHERE id LIKE 'stop-%' ORDER BY notice_order",
+				)
+			).rows.map((row) => row.id);
+		await expect(notifyStoppedLanes(db, expiry)).rejects.toMatchObject({
+			cause: { constraint: "reject_first_notice" },
+		});
+		expect(await notices()).toEqual([]);
+		await engine.exec(
+			"ALTER TABLE work_interactions DROP CONSTRAINT reject_first_notice",
+		);
+		const expected = Array.from({ length: 150 }, (_, i) => `stop-${i + 1}`);
+		expect(await notifyStoppedLanes(db, expiry)).toBe(100);
+		expect(await notices()).toEqual(expected.slice(0, 100));
+		expect(await notifyStoppedLanes(db, expiry)).toBe(50);
+		expect(await notices()).toEqual(expected);
+		expect(await notifyStoppedLanes(db, expiry)).toBe(0);
+	});
+
+	it("replays reopened and reactivated lanes for their own organizations without rewinding", async () => {
+		const { db, engine } = await historyFixture();
+		await engine.exec(`
+			INSERT INTO external_agent_principals
+				(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id)
+			VALUES ('foreign-agent','foreign-org','agent','Worker','owner_user','other-user','user','other-user');
+			INSERT INTO work_items (id,org_id,title,disposition,admission_spec_revision,created_at)
+			VALUES ('foreign-item','foreign-org','Foreign','accepted','test','${start}');
+		`);
+		await db.insert(coreTable(db, workAttempts)).values({
+			...initialAttempt,
+			id: "foreign-attempt",
+			orgId: "foreign-org",
+			workItemId: "foreign-item",
+			executorId: "foreign-agent",
+			executorSessionId: "foreign-session",
+			externalSessionKey: "codex:foreign",
+		});
+		expect(await recordStaleLanes(db, stale)).toBe(2);
+		await engine.exec(`
+			UPDATE work_items SET disposition='cancelled' WHERE id='item';
+			UPDATE external_agent_principals SET status='suspended' WHERE id='foreign-agent';
+		`);
+		expect(await notifyStoppedLanes(db, stale)).toBe(0);
+		await engine.exec(`
+			UPDATE work_items SET disposition='accepted' WHERE id='item';
+			UPDATE external_agent_principals SET status='active' WHERE id='foreign-agent';
+			INSERT INTO work_items (id,org_id,title,disposition,admission_spec_revision,created_at)
+			VALUES ('new','org-example','New','accepted','test','${start}');
+		`);
+		await db.insert(coreTable(db, workAttempts)).values({
+			...initialAttempt,
+			id: "new-attempt",
+			workItemId: "new",
+			executorSessionId: "new-session",
+			externalSessionKey: "codex:new",
+		});
+		expect(await recordStaleLanes(db, stale)).toBe(1);
+		expect(await notifyStoppedLanes(db, stale)).toBe(1);
+		const checkpoint = async () =>
+			(
+				await engine.query(
+					"SELECT through FROM platform_cron_checkpoints WHERE schedule_id='stopped-lane-notices'",
+				)
+			).rows[0]?.through;
+		const advanced = await checkpoint();
+		expect(advanced).toBe(
+			(
+				await engine.query(
+					"SELECT sequence::text FROM work_events WHERE attempt_id='new-attempt' AND event_type='lane.stale'",
+				)
+			).rows[0]!.sequence,
+		);
+		expect(await notifyStoppedLanes(db, stale, { wholeLedger: true })).toBe(2);
+		expect(await checkpoint()).toBe(advanced);
+		expect(
+			(
+				await engine.query(
+					"SELECT work_item_id,org_id,target_id FROM work_interactions ORDER BY work_item_id",
+				)
+			).rows,
+		).toEqual([
+			{
+				work_item_id: "foreign-item",
+				org_id: "foreign-org",
+				target_id: "foreign-agent",
+			},
+			{ work_item_id: "item", org_id: "org-example", target_id: "agent" },
+			{ work_item_id: "new", org_id: "org-example", target_id: "agent" },
+		]);
+	});
 	it("does not route a foreign principal or a superseded lane to the owner", async () => {
 		const { db, engine } = await historyFixture();
 		await recordStaleLanes(db, stale);
