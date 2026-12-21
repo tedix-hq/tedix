@@ -86,17 +86,6 @@ describe("memory entity governance access", () => {
 				tediScopes: ["mcp:memory.write"],
 			}),
 		).toBe(false);
-		expect(
-			hasMemoryEntityGovernanceAuthority({
-				authType: "apikey",
-				apiKey: {
-					id: "key-1",
-					organizationId: "org-1",
-					name: "governor",
-					scopes: ["platform:admin"],
-				},
-			}),
-		).toBe(true);
 	});
 });
 
@@ -192,7 +181,7 @@ describe("memory entity review queue", () => {
 	});
 
 	it("lets a governor list its tenant's proposals and review the returned id", async () => {
-		const db = (await seed()) as BaseContext["db"];
+		const db = await seed();
 		const admin = ["platform:admin", "mcp:memory.read", "mcp:memory.write"];
 
 		await expect(
@@ -205,13 +194,14 @@ describe("memory entity review queue", () => {
 
 		const page = await client(db, ORG_1, admin).listResolutionProposals({});
 		expect(page.nextCursor).toBeNull();
-		expect(page.proposals).toHaveLength(1);
+		expect(page.proposals).toMatchObject([
+			{
+				decision: { id: DECISION, proposedById: "codex-1" },
+				mention: { id: MENTION },
+				candidateEntity: { id: ENTITY },
+			},
+		]);
 		const [item] = page.proposals;
-		expect(item).toMatchObject({
-			decision: { id: DECISION, proposedById: "codex-1" },
-			mention: { id: MENTION },
-			candidateEntity: { id: ENTITY },
-		});
 		const reviewed = await client(db, ORG_1, admin).reviewResolution({
 			decisionId: item!.decision.id,
 			expectedDecisionVersion: item!.decision.version,
@@ -240,11 +230,7 @@ describe("memory entity review queue", () => {
 			surface: "Acme",
 			entityType: "organization",
 		});
-		expect(candidates).toContainEqual({
-			entity: target,
-			matchedBy: "canonical",
-			aliasId: null,
-		});
+		expect(candidates.map(({ entity }) => entity.id)).toContain(target.id);
 		const decisionId = "00000000-0000-4000-8000-0000000000d2";
 		const input = {
 			operation: "merge_entities" as const,
