@@ -30,6 +30,8 @@ export interface CallerIdentity {
 	 */
 	allowedTools?: string[] | null;
 	tediId?: string;
+	/** Set by live tedi authentication only for an active, unarchived tedi. */
+	selfSkillTediSlug?: string;
 	externalAgentPrincipalId?: string;
 	externalAgentSessionId?: string;
 	externalAgentClientRecordId?: string;

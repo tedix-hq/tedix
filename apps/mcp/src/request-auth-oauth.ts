@@ -155,6 +155,11 @@ export async function authenticateRequestOAuth({
 			headers.set("x-tedix-auth-org-id", directTediAuth.orgId);
 		}
 		headers.set("x-tedix-auth-scopes", directTediAuth.scopes.join(" "));
+		if (directTediAuth.selfSkillTediSlug)
+			headers.set(
+				"x-tedix-auth-self-skill-tedi-slug",
+				encodeURIComponent(directTediAuth.selfSkillTediSlug),
+			);
 		if (directTediAuth.mcpEndpoints !== undefined)
 			headers.set(
 				"x-tedix-auth-mcp-endpoints",

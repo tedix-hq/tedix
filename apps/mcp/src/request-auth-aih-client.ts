@@ -232,6 +232,11 @@ export async function applyRequestAihClient({
 			headers.delete("x-tedix-auth-org-id");
 		}
 		headers.set("x-tedix-auth-tedi-id", m2mTediId);
+		if (liveM2mTediAuth.selfSkillTediSlug)
+			headers.set(
+				"x-tedix-auth-self-skill-tedi-slug",
+				encodeURIComponent(liveM2mTediAuth.selfSkillTediSlug),
+			);
 		if (liveM2mTediAuth.mcpEndpoints !== undefined)
 			headers.set(
 				"x-tedix-auth-mcp-endpoints",

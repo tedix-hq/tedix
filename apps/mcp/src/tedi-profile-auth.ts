@@ -16,6 +16,7 @@ export type TediProfileAuth =
 			scopes: string[];
 			orgId: string | null;
 			mcpEndpoints?: string[];
+			selfSkillTediSlug?: string;
 	  }
 	| { status: "missing" }
 	| { status: "denied"; errorCode: string }
@@ -80,6 +81,13 @@ export async function resolveTediProfileAuth(
 					tedi.toolPolicy.mcpScopes.includes(scope),
 			),
 			orgId: tedi.organizationId ?? null,
+			...(tedi.id === tediId &&
+			tedi.organizationId &&
+			tedi.status === "active" &&
+			tedi.runtimeState !== "archived" &&
+			tedi.slug
+				? { selfSkillTediSlug: tedi.slug }
+				: {}),
 			...(tedi.toolPolicy?.mcpEndpoints === undefined
 				? {}
 				: { mcpEndpoints: tedi.toolPolicy.mcpEndpoints }),

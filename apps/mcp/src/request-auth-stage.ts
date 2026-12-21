@@ -286,6 +286,11 @@ export async function authenticateRequest(
 				headers.set("x-tedix-auth-user-id", authResult.claims.tediId);
 				headers.set("x-tedix-auth-org-id", authResult.claims.organizationId);
 				headers.set("x-tedix-auth-scopes", authResult.claims.scopes.join(" "));
+				if (liveTedi.selfSkillTediSlug)
+					headers.set(
+						"x-tedix-auth-self-skill-tedi-slug",
+						encodeURIComponent(liveTedi.selfSkillTediSlug),
+					);
 			} else if (authResult.type === "service-binding") {
 				// Internal service-binding caller (skill-runtime, internal Workers).
 				// Propagate identity from the X-Tedix-* headers the caller set,
