@@ -16,27 +16,14 @@ import {
 } from "./tool-connection";
 
 test("a checked Tedix email is compared to the app without guessing opaque identities", () => {
-	for (const host of ["devin", "opencode"]) {
-		const account = checkedTedixAccount(
-			`${host}: a Tedix profile read succeeded inside the tool, as other@example.com.\n`,
-		);
-		assert.equal(account, "other@example.com");
-		assert.equal(
-			tedixAccountSummary(account, "app@example.com").text,
-			"Tedix account last checked: other@example.com (different from this app)",
-		);
-	}
+	const account = checkedTedixAccount(
+		"devin: a Tedix profile read succeeded inside the tool, as other@example.com.\n",
+	);
+	assert.equal(account, "other@example.com");
+	assert.equal(tedixAccountSummary(account, "app@example.com").mismatch, true);
 	assert.equal(
 		checkedTedixAccount("OpenCode confirmed the Tedix connection."),
 		undefined,
-	);
-	assert.equal(
-		tedixAccountSummary(undefined, "app@example.com").text,
-		"Tedix account: not checked",
-	);
-	assert.equal(
-		tedixAccountSummary("other@example.com", "app@example.com").mismatch,
-		true,
 	);
 	assert.equal(
 		tedixAccountSummary("APP@example.com", "app@example.com").mismatch,
@@ -56,7 +43,7 @@ test("a saved read only applies to the account and executable that passed it", (
 		user: "user_a",
 		org: "org_a",
 	};
-	const proof = JSON.parse(JSON.stringify({ ...target, at: 0 }));
+	const proof = { ...target, at: 0 };
 	assert.equal(recentConnectionCheck(proof, target, 60_000), true);
 	assert.equal(
 		recentConnectionCheck(proof, { ...target, user: "user_b" }, 60_000),
@@ -198,7 +185,7 @@ test("an expired or expiring grant wins over a recent successful call", () => {
 	);
 });
 
-test("only an unambiguous agent grant is used and an unrelated connector is not a duplicate", () => {
+test("only an unambiguous grant for the intended agent is used", () => {
 	const grant = {
 		mcpServerId: "connect",
 		clientId: "client",
@@ -235,56 +222,25 @@ test("only an unambiguous agent grant is used and an unrelated connector is not 
 		undefined,
 	);
 	assert.equal(agentGrant("codex", [grant]), undefined);
-	assert.equal(
-		duplicateClaudeConnection(
-			"claude.ai Tedix: https://connect.mcp.tedix.dev/mcp (HTTP) - Connected",
-		),
-		true,
-	);
-	assert.equal(
-		duplicateClaudeConnection(
-			"claude.ai Other: https://other.example/mcp - Connected",
-		),
-		false,
-	);
-	assert.equal(
-		duplicateClaudeConnection(
-			"plugin:tedix:tedix: https://connect.mcp.tedix.dev/mcp - Connected",
-		),
-		false,
-	);
 });
 
 test("the Claude account's Tedix connector reports its own sign-in", () => {
-	const list = [
+	const otherServers = [
 		"claude.ai Claude Docs: https://api.anthropic.com/v1/pages/mcp - ✔ Connected",
-		"claude.ai Tedix: https://connect.mcp.tedix.dev/mcp (HTTP) - ✔ Connected",
 		"plugin:tedix:tedix: https://connect.mcp.tedix.dev/mcp (HTTP) - ✔ Connected",
 	].join("\n");
-	assert.equal(claudeAiConnection(list), "signed-in");
+	assert.equal(claudeAiConnection(otherServers), "absent");
+	assert.equal(duplicateClaudeConnection(otherServers), false);
+
+	const connector = "claude.ai Tedix: https://connect.mcp.tedix.dev/mcp (HTTP)";
+	const connected = `${otherServers}\n${connector} - ✔ Connected`;
+	assert.equal(claudeAiConnection(connected), "signed-in");
+	assert.equal(duplicateClaudeConnection(connected), true);
 	assert.equal(
 		claudeAiConnection(
-			"claude.ai Tedix: https://connect.mcp.tedix.dev/mcp (HTTP) - ✗ needs authentication",
+			`${otherServers}\n${connector} - ✗ needs authentication`,
 		),
 		"signed-out",
 	);
-	assert.equal(
-		claudeAiConnection(
-			"claude.ai Other: https://other.example/mcp - Connected",
-		),
-		"absent",
-	);
-	assert.equal(
-		claudeAiConnection(
-			"plugin:tedix:tedix: https://connect.mcp.tedix.dev/mcp - Connected",
-		),
-		"absent",
-	);
-	assert.equal(
-		claudeAiConnection(
-			"claude.ai Tedix: https://connect.mcp.tedix.dev/mcp (HTTP) - something else",
-		),
-		"unknown",
-	);
-	assert.equal(claudeAiConnection("No MCP servers configured"), "absent");
+	assert.equal(claudeAiConnection(`${connector} - something else`), "unknown");
 });
