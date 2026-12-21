@@ -8,11 +8,14 @@ import {
 import { SIMULATED_PERSONAL_AGENT_IDENTITIES } from "@tedix/auth/personal-agent-client-identity";
 import { derivePkceS256Challenge } from "@tedix/auth/oauth-cimd-state";
 import { verifyPersonalAgentAccessToken } from "@tedix/auth/personal-agent-issuer";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { coreDb } from "@tedix/db/core-store/scope";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { withCoreStore } from "@tedix/db/core-store/scope";
+import {
+	createIsolatedDatabase,
+	testPostgresUrl,
+} from "@tedix/db/test/test-postgres";
 import { Hono } from "hono";
-import { expect, it, vi } from "vite-plus/test";
+import { expect, it, onTestFinished, vi } from "vite-plus/test";
+import { migratedCoreFixture } from "../../test/core-postgres";
 import { apiKeyContext, userContext } from "../rpc/test-context";
 import { poppyAgentContractRouter } from "../rpc/routers/poppy-agent";
 import { registerPoppyIssuerRoutes } from "./poppy-issuer-routes";
@@ -40,16 +43,18 @@ function base64Url(input: Uint8Array): string {
 		.replace(/=+$/, "");
 }
 
-function issuerFixture(sqlite: ReturnType<typeof createMigratedSqlite>) {
-	const DB = createD1Facade(sqlite);
+function issuerFixture(databaseUrl: string) {
 	const env = {
 		API_URL: origin,
 		OS_URL: osOrigin,
 		API_RATE_LIMITER: { limit: async () => ({ success: true }) },
-		DB,
+		CORE_STORE: "postgres",
+		CORE_DATABASE_URL: databaseUrl,
 		SECRETS_MASTER_KEY: secret,
 	} as unknown as CloudflareEnv;
 	const app = new Hono<{ Bindings: CloudflareEnv }>();
+	// As the Worker does: each request opens its own core scope.
+	app.use("*", (context, next) => withCoreStore(context.env, next));
 	registerPoppyIssuerRoutes(app);
 	const request = (url: string) => app.request(url, {}, env);
 	const post = (
@@ -70,40 +75,36 @@ function issuerFixture(sqlite: ReturnType<typeof createMigratedSqlite>) {
 			},
 			env,
 		);
-	return { DB, env, request, post };
+	return { env, request, post };
 }
 
 it("returns a non-cacheable OAuth server_error when the issuer database fails", async () => {
-	const sqlite = createMigratedSqlite();
-	try {
-		const { DB, post } = issuerFixture(sqlite);
-		vi.spyOn(DB, "prepare").mockImplementation(() => {
-			throw new Error("Database unavailable");
-		});
-		const response = await post(`${issuer}/token`, "test-assertion");
-		expect(response.status).toBe(500);
-		expect(response.headers.get("cache-control")).toBe("no-store");
-		expect(await response.json()).toEqual({ error: "server_error" });
-	} finally {
-		sqlite.close();
-	}
+	// A database without the core schema: every issuer read fails in Postgres.
+	const empty = await createIsolatedDatabase(testPostgresUrl());
+	onTestFinished(empty.drop);
+	const { post } = issuerFixture(empty.url);
+	const response = await post(`${issuer}/token`, "test-assertion");
+	expect(response.status).toBe(500);
+	expect(response.headers.get("cache-control")).toBe("no-store");
+	expect(await response.json()).toEqual({ error: "server_error" });
 });
 
 it("returns a typed 503 when enabling a Poppy identity without an encryption key", async () => {
 	const tediId = "00000000-0000-4000-8000-000000000001";
-	const sqlite = createMigratedSqlite();
-	try {
-		sqlite.exec(`
-			INSERT INTO organizations (id, name, slug) VALUES ('org-company', 'Company', 'company');
-			INSERT INTO tedis (id, organization_id, name, slug)
-			VALUES ('${tediId}', 'org-company', 'Example', 'example-agent');
-		`);
-		const env = {
-			API_URL: origin,
-			DB: createD1Facade(sqlite),
-		} as CloudflareEnv;
-		const handler = new RPCHandler({ poppyAgent: poppyAgentContractRouter });
-		const { response } = await handler.handle(
+	const core = await migratedCoreFixture();
+	await core.engine.exec(`
+		INSERT INTO organizations (id, name, slug) VALUES ('org-company', 'Company', 'company');
+		INSERT INTO tedis (id, organization_id, name, slug)
+		VALUES ('${tediId}', 'org-company', 'Example', 'example-agent');
+	`);
+	const env = {
+		API_URL: origin,
+		CORE_STORE: "postgres",
+		CORE_DATABASE_URL: core.url,
+	} as CloudflareEnv;
+	const handler = new RPCHandler({ poppyAgent: poppyAgentContractRouter });
+	const { response } = await withCoreStore(env, () =>
+		handler.handle(
 			new Request(`${origin}/rpc/poppyAgent/setEnabled`, {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
@@ -117,59 +118,64 @@ it("returns a typed 503 when enabling a Poppy identity without an encryption key
 					scopes: ["tedis:write"],
 				}),
 			},
-		);
-		expect(response?.status).toBe(503);
-		expect(await response?.json()).toMatchObject({
-			json: {
-				code: "SERVICE_UNAVAILABLE",
-				defined: true,
-				message:
-					"Poppy identity can't be enabled because the server is missing its encryption key.",
-			},
-		});
-	} finally {
-		sqlite.close();
-	}
+		),
+	);
+	expect(response?.status).toBe(503);
+	expect(await response?.json()).toMatchObject({
+		json: {
+			code: "SERVICE_UNAVAILABLE",
+			defined: true,
+			message:
+				"Poppy identity can't be enabled because the server is missing its encryption key.",
+		},
+	});
 });
 
 it("exchanges a code once, enforces resource, tenant and scope boundaries, and rotates and revokes refresh grants", async () => {
-	const sqlite = createMigratedSqlite();
+	const core = await migratedCoreFixture();
+	const { env, request: get, post } = issuerFixture(core.url);
+	const sql = (text: string, params?: unknown[]) =>
+		core.engine.query(text, params);
+	const db = core.db;
+	// Router calls get a core scope each, as an RPC request does.
+	const interceptors = [
+		({ next }: { next: () => Promise<unknown> }) => withCoreStore(env, next),
+	];
 	vi.useFakeTimers({ toFake: ["Date"] });
 	try {
-		const { env, request: get, post } = issuerFixture(sqlite);
-		const insert = sqlite.prepare(
-			"INSERT INTO organizations (id, name, slug, features, metadata) VALUES (?, ?, ?, ?, ?)",
-		);
 		for (const [name, domain, mcpUrl] of [
 			["company", "Company.Example", resource],
 			["other", "other.example", "https://services.other.example/mcp"],
 		]) {
-			insert.run(
-				`org-${name}`,
-				name,
-				name,
-				JSON.stringify({ os: true }),
-				JSON.stringify({
-					personalAgentProtocol: {
-						domain,
-						mcpUrl,
-						description: "Test services",
-						interfaces: { excludedTasks: [], feedback: true },
-						...(name === "company" && {
-							companyAgent: {
-								tediId: "00000000-0000-4000-8000-000000000001",
-								description: "Example agent",
-								publicInstructions: "Help visitors.",
-							},
-							directSignIn: {
-								scopes: {
-									[POPPY_SCOPES.mcp]: "Use public tools",
-									"orders:read": "Read your orders",
+			await sql(
+				"INSERT INTO organizations (id, name, slug, features, metadata) VALUES ($1, $2, $3, $4, $5)",
+				[
+					`org-${name}`,
+					name,
+					name,
+					JSON.stringify({ os: true }),
+					JSON.stringify({
+						personalAgentProtocol: {
+							domain,
+							mcpUrl,
+							description: "Test services",
+							interfaces: { excludedTasks: [], feedback: true },
+							...(name === "company" && {
+								companyAgent: {
+									tediId: "00000000-0000-4000-8000-000000000001",
+									description: "Example agent",
+									publicInstructions: "Help visitors.",
 								},
-							},
-						}),
-					},
-				}),
+								directSignIn: {
+									scopes: {
+										[POPPY_SCOPES.mcp]: "Use public tools",
+										"orders:read": "Read your orders",
+									},
+								},
+							}),
+						},
+					}),
+				],
 			);
 		}
 		const metadata = `${origin}/.well-known/oauth-authorization-server/poppy/issuer`;
@@ -239,7 +245,7 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 		vi.stubGlobal("fetch", fetch);
 
 		const config = { issuer, resources: [company, resource] } as const;
-		sqlite.exec(`
+		await core.engine.exec(`
 			INSERT INTO users (id, email) VALUES
 				('fictional-member', 'member@example.test'),
 				('other-member', 'other@example.test');
@@ -253,8 +259,10 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 			browserOrigin = osOrigin,
 		) =>
 			createRouterClient(poppyAgentContractRouter, {
+				interceptors,
 				context: userContext({
 					env,
+					db,
 					organizationId: null,
 					userId,
 					sub,
@@ -294,8 +302,10 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 		}
 		const request = await openConsent();
 		const machine = createRouterClient(poppyAgentContractRouter, {
+			interceptors,
 			context: apiKeyContext({
 				env,
+				db,
 				scopes: ["*"],
 				headers: { Origin: osOrigin },
 			}),
@@ -645,7 +655,7 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 			poll("device-denied", declinedDevice.device_code),
 			"access_denied",
 		);
-		sqlite.exec("UPDATE personal_agent_device_grants SET expires_at = 0");
+		await sql("UPDATE personal_agent_device_grants SET expires_at = 0");
 		await expectOAuthError(
 			poll("device-expired", declinedDevice.device_code),
 			"expired_token",
@@ -653,23 +663,21 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 
 		// Configure the same resource in both tenants so only the issuer boundary
 		// can reject the second call. The same client is valid in both tenants.
-		sqlite
-			.prepare(
-				"UPDATE organizations SET metadata = json_set(metadata, '$.personalAgentProtocol.mcpUrl', ?) WHERE id = 'org-other'",
-			)
-			.run(resource);
-		const insertApp = sqlite.prepare(
-			"INSERT INTO apps (id, organization_id, name, slug, visibility, metadata) VALUES (?, ?, ?, ?, 'public', ?)",
+		await sql(
+			"UPDATE organizations SET metadata = jsonb_set(metadata, '{personalAgentProtocol,mcpUrl}', to_jsonb($1::text)) WHERE id = 'org-other'",
+			[resource],
 		);
 		for (const organization of ["company", "other"])
-			insertApp.run(
-				`app-${organization}`,
-				`org-${organization}`,
-				organization,
-				organization,
-				JSON.stringify({ mcpConfig: { authMode: "public" } }),
+			await sql(
+				"INSERT INTO apps (id, organization_id, name, slug, visibility, metadata) VALUES ($1, $2, $3, $4, 'public', $5)",
+				[
+					`app-${organization}`,
+					`org-${organization}`,
+					organization,
+					organization,
+					JSON.stringify({ mcpConfig: { authMode: "public" } }),
+				],
 			);
-		const db = coreDb(env);
 		async function signedRequest(
 			path: string,
 			method: "GET" | "POST",
@@ -727,6 +735,5 @@ it("exchanges a code once, enforces resource, tenant and scope boundaries, and r
 	} finally {
 		vi.unstubAllGlobals();
 		vi.useRealTimers();
-		sqlite.close();
 	}
 });

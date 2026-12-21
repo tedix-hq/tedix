@@ -183,7 +183,8 @@ export async function rotatePersonalAgentRefreshGrant(
 		.update(grants)
 		.set({
 			generation: sql`case when ${grants.generation} = ${input.generation} then ${grants.generation} + 1 else ${grants.generation} end`,
-			revokedAt: sql`case when ${grants.generation} > ${input.generation} then ${input.now} else null end`,
+			// Postgres reads a bare parameter in CASE as text; the column is a bigint.
+			revokedAt: sql`case when ${grants.generation} > ${input.generation} then cast(${input.now} as bigint) else null end`,
 		})
 		.where(activeRefreshGrant(grants, input))
 		.returning({ revokedAt: grants.revokedAt });
