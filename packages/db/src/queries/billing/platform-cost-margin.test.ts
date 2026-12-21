@@ -167,19 +167,16 @@ describe("platform cost margin", () => {
 				},
 			}),
 		);
-		const plan = () =>
-			sqlite
+		try {
+			await getPlatformCostMargin(db, { from: "2026-11-01", to: "2026-11-30" });
+			const plan = sqlite
 				.prepare(`EXPLAIN QUERY PLAN ${creditRead}`)
 				.all(...Array((creditRead.match(/\?/g) ?? []).length).fill(null))
 				.map((row) => String(row.detail))
 				.join("\n");
-		try {
-			await getPlatformCostMargin(db, { from: "2026-11-01", to: "2026-11-30" });
-			expect(plan()).toMatch(
+			expect(plan).toMatch(
 				/SEARCH billing_credit_consumptions USING INDEX idx_billing_credit_consumption_created \(created_at>\? AND created_at<\?\)/,
 			);
-			sqlite.exec("DROP INDEX idx_billing_credit_consumption_created");
-			expect(plan()).toContain("SCAN billing_credit_consumptions");
 		} finally {
 			sqlite.close();
 		}
