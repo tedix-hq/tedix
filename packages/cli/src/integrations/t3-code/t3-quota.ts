@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { windowAppliesToModel } from "../../allowance-forecast";
+import { windowAppliesToModel } from "../../allowance-window-forecast";
 import { quotaSnapshot } from "../../native-plan-limits";
 import { withPreviousUsage } from "../../scheduler-usage";
 import type { BudgetSnapshot } from "../../scheduler-budget";

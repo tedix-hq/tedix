@@ -6,12 +6,11 @@ import {
 	creditUseWithHeadroom,
 	recordCreditUseWithHeadroom,
 } from "./allowance-credit-use";
+import { planForecast, routeAllowance } from "./allowance-forecast";
 import {
 	forecastWindows,
-	planForecast,
-	routeAllowance,
 	windowAppliesToModel,
-} from "./allowance-forecast";
+} from "./allowance-window-forecast";
 import type { BudgetSnapshot } from "./scheduler-budget";
 import { routingPolicyForOwner, weeklyPace } from "./scheduler-pacing";
 import { startupCreditKey } from "./scheduler-startup-credits";
