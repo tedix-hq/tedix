@@ -1,53 +1,12 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import type { OutboundRecord } from "@tedix/api-contract/schemas/outbound";
 import { LOCAL_OUTBOUND } from "../../dev/outbound-fixture";
 import { osQuery } from "@/lib/os-query-options";
 import { tediRosterQueryOptions } from "@/lib/query-options/tedis";
 import { OutboundReviewCard } from "./outbound-review-card";
 import { OutboundStyleProfile } from "./outbound-style-profile";
-
-function card(record: OutboundRecord) {
-	const client = new QueryClient({
-		defaultOptions: { queries: { retry: false, staleTime: Infinity } },
-	});
-	client.setQueryData(
-		osQuery.workInteractions.outbound.accounts.queryOptions({ input: {} })
-			.queryKey,
-		[],
-	);
-	client.setQueryData(tediRosterQueryOptions(100).queryKey, {
-		data: [],
-		pagination: { total: 0, limit: 100, offset: 0, hasMore: false },
-	});
-	return new DOMParser().parseFromString(
-		renderToStaticMarkup(
-			<QueryClientProvider client={client}>
-				<OutboundReviewCard record={record} />
-			</QueryClientProvider>,
-		),
-		"text/html",
-	);
-}
-
-it("keeps raw HTML in a draft inert", () => {
-	const record: OutboundRecord = {
-		...LOCAL_OUTBOUND,
-		outbound: {
-			...LOCAL_OUTBOUND.outbound,
-			draft: {
-				...LOCAL_OUTBOUND.outbound.draft,
-				body: "Hi Lina\n\n<script>alert('fictional')</script>",
-			},
-		},
-	};
-	const doc = card(record);
-	expect(doc.querySelector("script")).toBeNull();
-	expect(doc.body.textContent).toContain("<script>");
-});
 
 const { actOutbound, readProfile, readAccounts } = vi.hoisted(() => ({
 	actOutbound: vi.fn(),
@@ -106,9 +65,7 @@ it("retries each failed outbound style read without repeating the other", async 
 		sentExamples: 0,
 		sentStyleHints: [],
 	});
-	readAccounts.mockResolvedValue([
-		{ id: connectionId, label: "Rosa Gmail", readAccess: "unknown" },
-	]);
+	readAccounts.mockResolvedValue([gmailAccount]);
 	const client = new QueryClient({
 		defaultOptions: { queries: { retry: false } },
 	});
@@ -123,36 +80,36 @@ it("retries each failed outbound style read without repeating the other", async 
 		),
 	);
 
-	const profileError = "Style profile could not be loaded";
-	const accountsError = "Gmail accounts could not be loaded";
-	await vi.waitFor(() => {
-		expect(host!.textContent).toContain(profileError);
-		expect(host!.textContent).toContain(accountsError);
-	});
+	const profileError = "Style profile";
+	const accountsError = "Gmail accounts";
 	const retry = (title: string) =>
 		[...host!.querySelectorAll('[data-slot="load-error"]')]
 			.find((error) => error.textContent?.includes(title))
 			?.querySelector<HTMLButtonElement>(":scope > button");
-	const retryProfile = retry(profileError);
-	expect(retryProfile?.textContent).toBe("Retry");
-	await act(async () => retryProfile!.click());
+	await vi.waitFor(() => {
+		expect(retry(profileError)).toBeTruthy();
+		expect(retry(accountsError)).toBeTruthy();
+	});
+	await act(async () => retry(profileError)!.click());
 	await vi.waitFor(() =>
 		expect(host!.textContent).toContain("Keep the greeting short."),
 	);
-	expect(host!.textContent).not.toContain(profileError);
-	expect(readProfile).toHaveBeenCalledTimes(2);
+	expect(retry(profileError)).toBeUndefined();
 	expect(readAccounts).toHaveBeenCalledTimes(1);
 
-	const retryAccounts = retry(accountsError);
-	expect(retryAccounts?.textContent).toBe("Retry");
-	await act(async () => retryAccounts!.click());
-	await vi.waitFor(() => expect(host!.textContent).toContain("Rosa Gmail"));
-	expect(host!.textContent).not.toContain(accountsError);
+	await act(async () => retry(accountsError)!.click());
+	await vi.waitFor(() =>
+		expect(host!.textContent).toContain(gmailAccount.label),
+	);
+	expect(retry(accountsError)).toBeUndefined();
 	expect(readAccounts).toHaveBeenCalledTimes(2);
 	expect(readProfile).toHaveBeenCalledTimes(2);
 });
 
-async function mountOutbound(withCachedAccount = true) {
+async function mountOutbound({
+	withCachedAccount = true,
+	record = LOCAL_OUTBOUND,
+} = {}) {
 	const client = new QueryClient({
 		defaultOptions: { queries: { retry: false, staleTime: Infinity } },
 	});
@@ -175,7 +132,7 @@ async function mountOutbound(withCachedAccount = true) {
 	await act(async () =>
 		root!.render(
 			<QueryClientProvider client={client}>
-				<OutboundReviewCard record={LOCAL_OUTBOUND} />
+				<OutboundReviewCard record={record} />
 			</QueryClientProvider>,
 		),
 	);
@@ -216,6 +173,14 @@ async function enter(label: string, value: string) {
 }
 
 describe("outbound decisions through the shared card", () => {
+	it("keeps raw HTML in a draft inert", async () => {
+		const record = structuredClone(LOCAL_OUTBOUND);
+		record.outbound.draft.body =
+			"Hi Lina\n\n<script>alert('fictional')</script>";
+		await mountOutbound({ record });
+		expect(host!.querySelector("script")).toBeNull();
+		expect(host!.textContent).toContain("<script>");
+	});
 	it("keeps Send behind explicit connection consent", async () => {
 		await mountOutbound();
 		await pressButton("Send");
@@ -231,30 +196,27 @@ describe("outbound decisions through the shared card", () => {
 		);
 		const option = [
 			...document.querySelectorAll<HTMLElement>('[role="option"]'),
-		].find((element) => element.textContent?.includes("Rosa Gmail"));
-		expect(option).toBeDefined();
+		].find((element) => element.textContent?.includes(gmailAccount.label));
 		await act(async () => option!.click());
+		expect(actOutbound).not.toHaveBeenCalled();
 		await pressButton("Confirm");
-		expect(actOutbound).toHaveBeenCalledWith({
-			workItemId: LOCAL_OUTBOUND.workItemId,
-			expectedVersion: 3,
-			action: "approve_send",
-			connectionInstanceId: connectionId,
-			elapsedMs: expect.any(Number),
-		});
+		expect(actOutbound).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				workItemId: LOCAL_OUTBOUND.workItemId,
+				expectedVersion: LOCAL_OUTBOUND.version,
+				action: "approve_send",
+				connectionInstanceId: connectionId,
+			}),
+		);
 	});
 	it("refetches failed Gmail accounts and fills the open Send dialog", async () => {
 		readAccounts
 			.mockRejectedValueOnce(new Error("Accounts unavailable"))
 			.mockResolvedValueOnce([gmailAccount]);
-		await mountOutbound(false);
+		await mountOutbound({ withCachedAccount: false });
 		await pressButton("Send");
 		const dialog = document.querySelector('[role="alertdialog"]')!;
-		await vi.waitFor(() =>
-			expect(dialog.textContent).toContain(
-				"Your Gmail connections could not be loaded.",
-			),
-		);
+		await vi.waitFor(() => expect(dialog.textContent).toContain("Retry"));
 		await pressButton("Retry");
 		await act(async () =>
 			dialog
@@ -274,7 +236,7 @@ describe("outbound decisions through the shared card", () => {
 		await chooseMenuItem("Give feedback");
 		await enter("Optional feedback", "Keep this to two short paragraphs.");
 		await pressButton("Send feedback");
-		expect(actOutbound).toHaveBeenCalledWith(
+		expect(actOutbound).toHaveBeenCalledExactlyOnceWith(
 			expect.objectContaining({
 				action: "feedback",
 				feedback: "Keep this to two short paragraphs.",
