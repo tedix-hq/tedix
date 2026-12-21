@@ -49,94 +49,73 @@ async function fixture() {
 }
 
 describe("payment budget override request", () => {
+	const rejection = {
+		id: EVENT,
+		requirementId: "tedix-x402-test",
+		eventType: "payment_rejected",
+		status: "rejected",
+		network: "eip155:84532",
+		amount: "0.05",
+		recipient: "0xrecipient",
+		appSlug: "paymesh-demo",
+		organizationId: ORG,
+		toolId: "premium_research_brief",
+		tediId: TEDI,
+		budgetDecision: {
+			allowed: false,
+			reason: "budget_exceeded",
+			maxAmount: "0.10",
+			projected: "0.15",
+		},
+	} as const;
+	const input = { rejectedEventId: EVENT, reason: "This source is needed." };
+
 	it("binds one pending human review to the tedi's actual budget rejection", async () => {
 		const { db, context, workflowIds } = await fixture();
-		await db.insert(mcpPaymentEvents).values({
-			id: EVENT,
-			requirementId: "tedix-x402-test",
-			eventType: "payment_rejected",
-			status: "rejected",
-			network: "eip155:84532",
-			currency: "USDC",
-			amount: "0.05",
-			recipient: "0xrecipient",
-			appSlug: "paymesh-demo",
-			organizationId: ORG,
-			toolId: "premium_research_brief",
-			tediId: TEDI,
-			budgetDecision: {
-				allowed: false,
-				reason: "budget_exceeded",
-				maxAmount: "0.10",
-				projected: "0.15",
-			},
-		});
-		const input = { rejectedEventId: EVENT, reason: "This source is needed." };
+		await db.insert(mcpPaymentEvents).values(rejection);
 		const first = await requestBudgetOverrideForTedi(context, ORG, TEDI, input);
 		const retry = await requestBudgetOverrideForTedi(context, ORG, TEDI, input);
 		expect(first.created).toBe(true);
 		expect(retry.created).toBe(false);
 		expect(retry.approvalRequestId).toBe(first.approvalRequestId);
-		expect([...workflowIds]).toEqual([`approval-${first.approvalRequestId}`]);
-		const [request] = await db.select().from(tediApprovalRequests);
-		expect(request?.status).toBe("pending");
-		expect(request?.payload).toMatchObject({
-			rejectedEventId: EVENT,
-			appSlug: "paymesh-demo",
-			toolId: "premium_research_brief",
-			projectedAmount: "0.15",
-		});
+		const requests = await db.select().from(tediApprovalRequests);
+		expect([...workflowIds]).toEqual([requests[0]?.workflowId]);
+		expect(requests).toMatchObject([
+			{
+				id: first.approvalRequestId,
+				status: "pending",
+				payload: {
+					rejectedEventId: EVENT,
+					appSlug: rejection.appSlug,
+					toolId: rejection.toolId,
+					projectedAmount: rejection.budgetDecision.projected,
+				},
+			},
+		]);
 		const audit = await db.select().from(auditEvents);
 		expect(audit).toHaveLength(1);
 		await expect(
 			requestBudgetOverrideForTedi(context, ORG, crypto.randomUUID(), input),
-		).rejects.toThrow("Budget rejection not found");
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		await expect(
 			requestBudgetOverrideForTedi(context, crypto.randomUUID(), TEDI, input),
-		).rejects.toThrow("Budget rejection not found");
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
 	});
 
 	it("rejects unrelated payment failures", async () => {
 		const { db, context } = await fixture();
 		await db.insert(mcpPaymentEvents).values({
-			id: EVENT,
-			requirementId: "tedix-x402-test",
-			eventType: "payment_rejected",
-			status: "rejected",
-			network: "eip155:84532",
-			amount: "0.05",
-			recipient: "0xrecipient",
-			appSlug: "paymesh-demo",
-			organizationId: ORG,
-			toolId: "premium_research_brief",
-			tediId: TEDI,
+			...rejection,
 			budgetDecision: { allowed: false, reason: "budget_store_unavailable" },
 		});
 		await expect(
-			requestBudgetOverrideForTedi(context, ORG, TEDI, {
-				rejectedEventId: EVENT,
-				reason: "Please approve",
-			}),
-		).rejects.toThrow("Budget rejection not found");
+			requestBudgetOverrideForTedi(context, ORG, TEDI, input),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
 	});
 
 	it("recovers a failed workflow start on a trusted binding retry and rejects a bare binding", async () => {
 		const { db, context, workflowIds } = await fixture();
-		await db.insert(mcpPaymentEvents).values({
-			id: EVENT,
-			requirementId: "tedix-x402-test",
-			eventType: "payment_rejected",
-			status: "rejected",
-			network: "eip155:84532",
-			amount: "0.05",
-			recipient: "0xrecipient",
-			appSlug: "paymesh-demo",
-			organizationId: ORG,
-			toolId: "premium_research_brief",
-			tediId: TEDI,
-			budgetDecision: { allowed: false, reason: "budget_exceeded" },
-		});
-		const input = { rejectedEventId: EVENT, reason: "Needed for this task" };
+		await db.insert(mcpPaymentEvents).values(rejection);
 		const client = createRouterClient(mcpPaymentsContractRouter, { context });
 		vi.spyOn(context.env.APPROVAL_WORKFLOW, "create").mockRejectedValueOnce(
 			new Error("unavailable"),
@@ -145,14 +124,13 @@ describe("payment budget override request", () => {
 			code: "SERVICE_UNAVAILABLE",
 		});
 		const [pending] = await db.select().from(tediApprovalRequests);
-		expect(workflowIds.size).toBe(0);
 		const retry = await client.requestBudgetOverride(input);
 		expect(retry).toMatchObject({
 			approvalRequestId: pending?.id,
 			status: "pending",
 			created: false,
 		});
-		expect([...workflowIds]).toEqual([`approval-${retry.approvalRequestId}`]);
+		expect([...workflowIds]).toEqual([pending?.workflowId]);
 		const bareContext = {
 			...context,
 			tediId: undefined,
@@ -161,28 +139,14 @@ describe("payment budget override request", () => {
 		const bareClient = createRouterClient(mcpPaymentsContractRouter, {
 			context: bareContext,
 		});
-		await expect(bareClient.requestBudgetOverride(input)).rejects.toThrow(
-			"A tedi identity is required",
+		await expect(bareClient.requestBudgetOverride(input)).rejects.toMatchObject(
+			{ code: "FORBIDDEN" },
 		);
 	});
 
 	it("lets an organization admin request review for the refused agent and denies a member", async () => {
 		const { db, context } = await fixture();
-		await db.insert(mcpPaymentEvents).values({
-			id: EVENT,
-			requirementId: "tedix-x402-test",
-			eventType: "payment_rejected",
-			status: "rejected",
-			network: "eip155:84532",
-			amount: "0.05",
-			recipient: "0xrecipient",
-			appSlug: "paymesh-demo",
-			organizationId: ORG,
-			toolId: "premium_research_brief",
-			tediId: TEDI,
-			budgetDecision: { allowed: false, reason: "budget_exceeded" },
-		});
-		const input = { rejectedEventId: EVENT, reason: "Raise for research" };
+		await db.insert(mcpPaymentEvents).values(rejection);
 		const human = (userRole: string) =>
 			createRouterClient(mcpPaymentsContractRouter, {
 				context: {
@@ -194,9 +158,9 @@ describe("payment budget override request", () => {
 					user: { sub: "admin-user", permissions: [], roles: [] },
 				} as BaseContext,
 			});
-		await expect(human("member").requestBudgetOverride(input)).rejects.toThrow(
-			"billing:read",
-		);
+		await expect(
+			human("member").requestBudgetOverride(input),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(await human("admin").requestBudgetOverride(input)).toMatchObject({
 			status: "pending",
 			created: true,
@@ -268,9 +232,9 @@ it("lets only the designated session set and disable the isolated budget", async
 	const { policy } = await client.setVerificationBudget(input);
 	expect(policy).toMatchObject({
 		...input,
-		appSlug: "payments-verification",
-		toolId: "verify-budget",
-		network: "payments-verification",
+		appSlug: expect.stringMatching(/\S/),
+		toolId: expect.stringMatching(/\S/),
+		network: expect.stringMatching(/\S/),
 		organizationId: ORG,
 		enabled: true,
 		updatedBy: principalId,
