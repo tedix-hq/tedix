@@ -1,12 +1,11 @@
 import type { Hono } from "hono";
+import {
+	exportResponse,
+	parseExportFilename,
+	renderRangeNotSatisfiable,
+	renderResponse,
+} from "./exports-and-renders-response";
 import { readMediaSession, resolveMediaRouteOrgId } from "./shared";
-
-function renderRangeNotSatisfiable(size: number) {
-	return new Response(null, {
-		status: 416,
-		headers: { "Content-Range": `bytes */${size}` },
-	});
-}
 
 export function registerExportsAndRenders(
 	app: Hono<{ Bindings: CloudflareEnv }>,
@@ -52,30 +51,8 @@ export function registerExportsAndRenders(
 				: c.text("Not found", 404);
 		}
 		if (!object) return c.text("Not found", 404);
-		const headers = new Headers({
-			"Accept-Ranges": "bytes",
-			"Cache-Control": "private, max-age=300",
-			"Content-Disposition": "inline",
-			"Content-Type": "video/mp4",
-		});
 		const range = c.req.header("Range") ? object.range : undefined;
-		if (!range) {
-			headers.set("Content-Length", String(object.size));
-			return new Response(object.body, { headers });
-		}
-		const offset =
-			"suffix" in range
-				? object.size - Math.min(range.suffix, object.size)
-				: (range.offset ?? 0);
-		if (offset >= object.size) return renderRangeNotSatisfiable(object.size);
-		const length =
-			("length" in range ? range.length : undefined) ?? object.size - offset;
-		headers.set("Content-Length", String(length));
-		headers.set(
-			"Content-Range",
-			`bytes ${offset}-${offset + length - 1}/${object.size}`,
-		);
-		return new Response(object.body, { status: 206, headers });
+		return renderResponse(object, range);
 	});
 
 	// Bulk portable snapshots use a scoped bearer minted by the governed oRPC
@@ -224,12 +201,8 @@ export function registerExportsAndRenders(
 	 */
 	app.get("/os-exports/:outputId/:file", async (c) => {
 		const outputId = c.req.param("outputId");
-		const file = c.req.param("file");
-		const match =
-			/^rev-(\d+)(?:-tab-\d+)?(?:-header)?\.(pdf|png|xlsx|docx|pptx|md|html|csv|zip)$/.exec(
-				file,
-			);
-		if (!match) return c.text("Not found", 404);
+		const file = parseExportFilename(c.req.param("file"));
+		if (!file) return c.text("Not found", 404);
 
 		const payload = await readMediaSession(c.req.raw, c.env, "api:os-exports");
 		if (!payload) return c.text("Unauthorized", 401);
@@ -270,7 +243,7 @@ export function registerExportsAndRenders(
 		const revision = await getOsOutputRevisionByNumber(db, {
 			organizationId: orgId,
 			outputId,
-			revision: Number(match[1]),
+			revision: Number(file.revision),
 		});
 		if (!revision) return c.text("Export not found", 404);
 		const { parseDerivedAccessEnvelope } =
@@ -289,67 +262,9 @@ export function registerExportsAndRenders(
 		}
 
 		const object = await c.env.R2_BUCKET.get(
-			`os-exports/${orgId}/${outputId}/${file}`,
+			`os-exports/${orgId}/${outputId}/${file.name}`,
 		);
 		if (!object) return c.text("Export not found", 404);
-		const extension = match[2] as
-			| "pdf"
-			| "png"
-			| "xlsx"
-			| "docx"
-			| "pptx"
-			| "md"
-			| "html"
-			| "csv"
-			| "zip";
-		const fallbackTypes = {
-			pdf: "application/pdf",
-			png: "image/png",
-			md: "text/markdown; charset=utf-8",
-			html: "text/html; charset=utf-8",
-			csv: "text/csv; charset=utf-8",
-			zip: "application/zip",
-			xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-			docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-			pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-		} as const;
-		// A PDF or an image is viewable in place. An Office file is not, and
-		// serving it as an attachment is also what keeps this route inert on the
-		// trusted origin — see isAgentAuthoredBytePath in lib/untrusted-origin.ts.
-		// The regex above constrains every character in `file`, so it is the safe
-		// ASCII fallback. The saved name a person sees is the output's title,
-		// RFC 5987-encoded, so "rev-6.xlsx" lands as "Budget (rev 6).xlsx".
-		const title = output.title
-			.replace(/[\p{Cc}\\/:*?"<>|]+/gu, " ")
-			.replace(/\s+/g, " ")
-			.trim()
-			.slice(0, 120);
-		const named = title
-			? `; filename*=UTF-8''${encodeURIComponent(
-					`${title} (rev ${match[1]})${file.slice(`rev-${match[1]}`.length)}`,
-				).replace(
-					/['()*]/g,
-					(char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
-				)}`
-			: "";
-		const disposition = `${
-			extension === "pdf" || extension === "png" ? "inline" : "attachment"
-		}; filename="${file}"${named}`;
-		return new Response(object.body, {
-			headers: {
-				"X-Content-Type-Options": "nosniff",
-				...(extension !== "pdf" && extension !== "png"
-					? {
-							"Content-Security-Policy":
-								"sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'",
-						}
-					: {}),
-				"Content-Type":
-					object.httpMetadata?.contentType ?? fallbackTypes[extension],
-				"Content-Length": String(object.size),
-				"Cache-Control": "private, no-store",
-				"Content-Disposition": disposition,
-			},
-		});
+		return exportResponse(object, file, output.title);
 	});
 }

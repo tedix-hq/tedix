@@ -11,6 +11,7 @@
  *     cookie cannot cross the boundary by design.
  */
 
+import "@tedix/db/test/register-mocked-d1-client";
 import {
 	afterEach,
 	beforeEach,
