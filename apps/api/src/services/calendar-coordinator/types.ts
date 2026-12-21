@@ -130,6 +130,16 @@ export interface CalendarAdapter {
 	update(route: CalendarRoute, action: Action): Promise<CalendarEvent>;
 	remove(route: CalendarRoute, action: Action): Promise<void>;
 }
+
+export function requireAdapter(
+	adapters: Map<string, CalendarAdapter>,
+	key: string,
+): CalendarAdapter {
+	const adapter = adapters.get(key);
+	if (!adapter) throw new Error(`Calendar ${key} has no connected adapter`);
+	return adapter;
+}
+
 export async function digest(value: string): Promise<string> {
 	const bytes = await crypto.subtle.digest(
 		"SHA-256",

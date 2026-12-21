@@ -1,10 +1,11 @@
 import { describe, it, expect, vi } from "vite-plus/test";
+import { applyPlan, type ApplyStore } from "./apply";
 import {
-	applyPlan,
+	applyCompensation,
 	collectSnapshots,
 	compensateBlocker,
-	type ApplyStore,
-} from "./apply";
+	previewCompensation,
+} from "./compensation";
 import { buildPlan } from "./plan";
 import type {
 	CalendarAdapter,
@@ -236,7 +237,6 @@ describe("calendar snapshot collection", () => {
 
 describe("observable compensation and recovery", () => {
 	it("previews immutable undo, then conditionally deletes only the exact owned blocker", async () => {
-		const { previewCompensation, applyCompensation } = await import("./apply");
 		const f = fixture();
 		f.adapter.remove = vi.fn(async (r, a) => {
 			f.events.set(

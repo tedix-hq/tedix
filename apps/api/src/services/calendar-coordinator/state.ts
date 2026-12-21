@@ -11,7 +11,8 @@ import { effectiveCalendarConfiguration } from "./types";
 import type { BaseContext } from "../../rpc/orpc";
 import { requireWorkspace } from "../../rpc/routers/workspace-guards";
 import { calendarOwnerUser, resolveCalendarAdapter } from "./credentials";
-import { collectSnapshots, type ApplyStore } from "./apply";
+import type { ApplyStore } from "./apply";
+import { collectSnapshots } from "./compensation";
 import { buildPlan } from "./plan";
 import type {
 	CalendarAdapter,

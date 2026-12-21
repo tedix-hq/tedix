@@ -91,7 +91,7 @@ export async function previewCalendarCompensation({
 	const { loadCalendarConfig, resolveCalendarRoutes } =
 		await import("../../services/calendar-coordinator/state");
 	const { previewCompensation } =
-		await import("../../services/calendar-coordinator/apply");
+		await import("../../services/calendar-coordinator/compensation");
 	const { configuration, db } = await loadCalendarConfig(
 		context,
 		requireOrgId(context),
@@ -151,7 +151,7 @@ export async function compensateCalendarPlan({
 		disableCalendarMonitoring,
 	} = await import("../../services/calendar-coordinator/state");
 	const { applyCompensation } =
-		await import("../../services/calendar-coordinator/apply");
+		await import("../../services/calendar-coordinator/compensation");
 	const { configuration, db } = await loadCalendarConfig(
 		context,
 		requireOrgId(context),
