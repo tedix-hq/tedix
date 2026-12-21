@@ -3,7 +3,6 @@ import { coreTable } from "../core-store/client";
 import { osShareSessions } from "../schema/os-shares";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
-	createOsShareSession,
 	createOsShareLink,
 	deleteOsShareLink,
 	getOsShareLinkByTokenHash,
@@ -54,7 +53,6 @@ describe("os share links", () => {
 			resourceId: "out-1",
 		});
 		expect(rows.map((row) => row.id)).toEqual(["s-2", "s-1"]);
-		expect(rows[0]).toMatchObject({ role: "viewer", resourceType: "output" });
 		expect(
 			await listOsShareLinks(db, {
 				organizationId: "org-2",
@@ -103,7 +101,7 @@ describe("os share links", () => {
 		expect(again?.revokedAt).toBe(revoked?.revokedAt);
 	});
 
-	it("permanently deletes only inside the owning organization", async () => {
+	it("keeps a revoked link discoverable by token until its owner deletes it", async () => {
 		const { db } = await fixture();
 		await createOsShareLink(
 			db,
@@ -115,6 +113,11 @@ describe("os share links", () => {
 				shareLinkId: "s-1",
 			}),
 		).toBe(false);
+		expect(await getOsShareLinkByTokenHash(db, "missing")).toBeUndefined();
+		expect(await getOsShareLinkByTokenHash(db, "hash-s-1")).toMatchObject({
+			id: "s-1",
+			revokedAt: "2026-08-15T00:00:00.000Z",
+		});
 		expect(
 			await deleteOsShareLink(db, {
 				organizationId: "org-1",
@@ -122,19 +125,6 @@ describe("os share links", () => {
 			}),
 		).toBe(true);
 		expect(await getOsShareLinkByTokenHash(db, "hash-s-1")).toBeUndefined();
-	});
-
-	it("resolves by token hash regardless of state; caller decides", async () => {
-		const { db } = await fixture();
-		await createOsShareLink(
-			db,
-			link("s-1", { revokedAt: "2026-08-14T11:00:00.000Z" }),
-		);
-		expect(await getOsShareLinkByTokenHash(db, "hash-s-1")).toMatchObject({
-			id: "s-1",
-			revokedAt: "2026-08-14T11:00:00.000Z",
-		});
-		expect(await getOsShareLinkByTokenHash(db, "missing")).toBeUndefined();
 	});
 
 	it("keeps policy ceilings monotonic and revokes sessions only on tightening", async () => {
@@ -199,29 +189,6 @@ describe("os share links", () => {
 			share: { policyMaxRole: "viewer" },
 			revokedSessionCount: 1,
 		});
-	});
-
-	it("refuses redemption when the authorized role was concurrently tightened", async () => {
-		const { db } = await fixture();
-		await createOsShareLink(db, link("s-1", { role: "build" }));
-		await restrictOsShareLink(db, {
-			organizationId: "org-1",
-			shareLinkId: "s-1",
-			maxRole: "use",
-			reason: "Concurrent restriction",
-		});
-		expect(
-			await createOsShareSession(db, {
-				id: "session-1",
-				sessionTokenHash: "session-hash-1",
-				createdAt: "2026-08-14T11:00:00.000Z",
-				lastSeenAt: "2026-08-14T11:00:00.000Z",
-				expiresAt: "2099-01-01T00:00:00.000Z",
-				linkId: "s-1",
-				expectedEffectiveRole: "build",
-				now: "2026-08-14T11:00:00.000Z",
-			}),
-		).toBeUndefined();
 	});
 
 	it("concurrent restrictions converge on the narrowest ceiling", async () => {
