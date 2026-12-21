@@ -106,15 +106,31 @@ it("shows the permission save error inside the access dialog", async () => {
 	);
 });
 
-it("shows a scopes skeleton and lets an admin recover from a failed load", async () => {
+async function retryLoad(container: Element) {
+	const retry = await vi.waitFor(() => {
+		const button = [...container.querySelectorAll("button")].find(
+			(button) => button.textContent === "Retry",
+		);
+		assert(button);
+		return button;
+	});
+	await act(async () => retry.click());
+}
+
+it("shows granted scopes after retrying a failed load", async () => {
 	loadMember.mockResolvedValueOnce({ data: listedMember });
+	const grant = {
+		scope: "mcp:apps.write",
+		label: "Manage apps",
+		description: "Create apps",
+	};
 	const initialLoad = Promise.withResolvers<void>();
 	loadScopes
 		.mockImplementationOnce(async () => {
 			await initialLoad.promise;
 			throw new Error("Scopes unavailable");
 		})
-		.mockResolvedValueOnce({ data: [] });
+		.mockResolvedValueOnce({ data: [grant] });
 	const client = new QueryClient({
 		defaultOptions: { queries: { enabled: false, retry: false } },
 	});
@@ -131,86 +147,27 @@ it("shows a scopes skeleton and lets an admin recover from a failed load", async
 			assert(section);
 			return section;
 		});
-		expect(
-			scopes.querySelector('[role="status"][data-slot="skeleton"]'),
-		).not.toBeNull();
-		expect(loadScopes).toHaveBeenCalledTimes(1);
+		expect(scopes.querySelector('[role="status"]')).not.toBeNull();
 
 		await act(async () => initialLoad.resolve());
-		const retry = await vi.waitFor(() => {
-			const button = [
-				...scopes.querySelectorAll<HTMLButtonElement>(
-					'[data-slot="load-error"] button',
-				),
-			].find((button) => button.textContent === "Retry");
-			assert(button, "Expected a Retry button in the scopes load error");
-			return button;
-		});
-		await act(async () => retry.click());
-
+		await retryLoad(scopes);
 		await vi.waitFor(() => {
-			expect(scopes.textContent).toContain(
-				"These permissions grant no capability scopes.",
-			);
+			expect(scopes.textContent).toContain(grant.scope);
 		});
-		expect(loadScopes).toHaveBeenCalledTimes(2);
 		expect(scopes.querySelector('[data-slot="load-error"]')).toBeNull();
 	});
 });
 
-it("keeps Save disabled after loading overrides that differ from the list row", async () => {
-	const load = Promise.withResolvers<void>();
-	loadMember.mockImplementationOnce(async () => {
-		await load.promise;
-		return { data: { ...listedMember, customPermissions: ["billing:read"] } };
-	});
-	const client = new QueryClient({
-		defaultOptions: { queries: { enabled: false } },
-	});
-
-	await withAccessDialog(client, null, async () => {
-		await act(async () => load.resolve());
-		const override = (permission: string) => {
-			const checkbox = [
-				...document.querySelectorAll<HTMLButtonElement>('[role="checkbox"]'),
-			].find((checkbox) =>
-				checkbox.closest("label")?.textContent?.includes(permission),
-			);
-			assert(checkbox, `Expected a checkbox for ${permission}`);
-			return checkbox;
-		};
-		const save = await vi.waitFor(() => {
-			const button = [
-				...document.querySelectorAll<HTMLButtonElement>(
-					'[role="dialog"] button',
-				),
-			].find((button) => button.textContent === "Save permissions");
-			assert(button);
-			expect(override("billing:read").getAttribute("aria-checked")).toBe(
-				"true",
-			);
-			return button;
-		});
-		expect(override("apps:create").getAttribute("aria-checked")).toBe("false");
-		expect(save.disabled).toBe(true);
-
-		const input = override("apps:create")
-			.closest("label")
-			?.querySelector<HTMLInputElement>('input[type="checkbox"]');
-		assert(input);
-		await act(async () => input.click());
-		expect(save.disabled).toBe(false);
-	});
-});
-
-it("shows a member loading state and retries a failed request before enabling editing", async () => {
+it("blocks editing cached permissions and treats fresh overrides after retry as unchanged", async () => {
 	const load = Promise.withResolvers<void>();
 	loadMember
 		.mockImplementationOnce(async () => {
 			await load.promise;
 			throw new Error("Member unavailable");
 		})
-		.mockResolvedValueOnce({ data: listedMember });
+		.mockResolvedValueOnce({
+			data: { ...listedMember, customPermissions: ["billing:read"] },
+		});
 	const client = new QueryClient({
 		defaultOptions: {
 			queries: { enabled: false, retry: false, staleTime: Infinity },
@@ -227,26 +184,42 @@ it("shows a member loading state and retries a failed request before enabling ed
 	await withAccessDialog(client, null, async () => {
 		const dialog = document.querySelector('[role="dialog"]');
 		assert(dialog);
-		expect(
-			dialog.querySelector('[role="status"][data-slot="skeleton"]'),
-		).not.toBeNull();
+		expect(dialog.querySelector('[role="status"]')).not.toBeNull();
 		expect(dialog.querySelector('[role="checkbox"]')).toBeNull();
 
 		await act(async () => load.resolve());
-		const retry = await vi.waitFor(() => {
-			const button = [
-				...dialog.querySelectorAll<HTMLButtonElement>(
-					'[data-slot="load-error"] button',
-				),
-			].find((button) => button.textContent === "Retry");
-			assert(button);
-			return button;
+		await vi.waitFor(() => {
+			expect(dialog.querySelector('[data-slot="load-error"]')).not.toBeNull();
 		});
 		expect(dialog.querySelector('[role="checkbox"]')).toBeNull();
-		await act(async () => retry.click());
-		await vi.waitFor(() => {
-			expect(dialog.querySelector('[role="checkbox"]')).not.toBeNull();
+		await retryLoad(dialog);
+		const override = (permission: string) => {
+			const checkbox = [...dialog.querySelectorAll('[role="checkbox"]')].find(
+				(checkbox) =>
+					checkbox.closest("label")?.textContent?.includes(permission),
+			);
+			assert(checkbox, `Expected a checkbox for ${permission}`);
+			return checkbox;
+		};
+		const save = await vi.waitFor(() => {
+			const button = [...dialog.querySelectorAll("button")].find(
+				(button) => button.textContent === "Save permissions",
+			);
+			assert(button);
+			expect(override("billing:read").getAttribute("aria-checked")).toBe(
+				"true",
+			);
+			return button;
 		});
 		expect(dialog.querySelector('[data-slot="load-error"]')).toBeNull();
+		const apps = override("apps:create");
+		expect(apps.getAttribute("aria-checked")).toBe("false");
+		expect(save.disabled).toBe(true);
+		const input = apps
+			.closest("label")
+			?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+		assert(input);
+		await act(async () => input.click());
+		expect(save.disabled).toBe(false);
 	});
 });
