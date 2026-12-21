@@ -118,7 +118,8 @@ function row(
 		...overrides,
 	};
 }
-function fixture() {
+/** D1 keeps its own copy of the evidence CHECKs and the D1 retention sweep. */
+function d1Fixture() {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	onTestFinished(() => sqlite.close());
 	return { sqlite, db: createDbClient(createD1Facade(sqlite)) };
@@ -180,32 +181,35 @@ it("counts retired provider receipts in scheduled workflow spend on Postgres", a
 });
 
 describe("generated immutable evidence constraints", () => {
-	it("enforces the D1 CHECKs for exclusive report/rate facts, known usage and safe inclusive counters", async () => {
-		const { db } = fixture();
-		await db.insert(evidence).values(row());
-		for (const override of [
-			{ id: "missing", reportedReporter: null },
-			{ id: "mixed", inputPriceMicrosPerMillion: 1 },
-			{ id: "unknown", nativeUsageKnown: false },
-			{ id: "unsafe", cacheWriteTokens: 101 },
-			{
-				id: "rate",
-				pricingBasis: "rate_estimated" as const,
-				reportedReporter: null,
-				reportedCostDecimal: null,
-				reportedEstimateSnapshot: null,
-			},
-		])
-			await expect(
-				db.insert(evidence).values(
-					row({
-						...override,
-						idempotencyDigest: override.id,
-						sourceCallId: override.id,
-					}),
-				),
-			).rejects.toThrow();
-	});
+	it.each(["d1", "postgres"] as const)(
+		"enforces the %s CHECKs for exclusive report/rate facts, known usage and safe inclusive counters",
+		async (store) => {
+			const { db } = store === "d1" ? d1Fixture() : await postgresFixture();
+			await db.insert(coreTable(db, evidence)).values(row());
+			for (const override of [
+				{ id: "missing", reportedReporter: null },
+				{ id: "mixed", inputPriceMicrosPerMillion: 1 },
+				{ id: "unknown", nativeUsageKnown: false },
+				{ id: "unsafe", cacheWriteTokens: 101 },
+				{
+					id: "rate",
+					pricingBasis: "rate_estimated" as const,
+					reportedReporter: null,
+					reportedCostDecimal: null,
+					reportedEstimateSnapshot: null,
+				},
+			])
+				await expect(
+					db.insert(coreTable(db, evidence)).values(
+						row({
+							...override,
+							idempotencyDigest: override.id,
+							sourceCallId: override.id,
+						}),
+					),
+				).rejects.toThrow();
+		},
+	);
 	it("rejects second roots, branches, cross-identity parents, updates and deletion", async () => {
 		const { db, engine } = await postgresFixture();
 		const original = row();
@@ -262,7 +266,7 @@ describe("generated immutable evidence constraints", () => {
 		).toBeNull();
 	});
 	it("keeps a tenant source in primary storage before and after evidence is recorded", async () => {
-		const { db } = fixture();
+		const { db } = d1Fixture();
 		await db.insert(tediCallCosts).values({
 			id: "call",
 			orgId: "org",

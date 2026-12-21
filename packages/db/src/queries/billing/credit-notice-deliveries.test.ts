@@ -1,7 +1,7 @@
 import { interactionDeckRoute } from "@tedix/api-contract/utils/deck-routing";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../../client";
+import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
 import { byteOrderedText } from "../../core-store/dialect";
 import { billingAccounts, billingPlanVersions } from "../../schema/billing";
@@ -14,8 +14,6 @@ import { organizationMembers } from "../../schema/organization-members";
 import { organizations } from "../../schema/organizations";
 import { projects } from "../../schema/projects";
 import { workInteractions } from "../../schema/work-interactions";
-import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	CREDIT_NOTICE_CARD_SCHEMA,
@@ -38,22 +36,13 @@ const FX = {
 	asOf: "2026-11-01",
 };
 
-async function setupStore(store: "d1" | "postgres") {
-	let db: DbClient;
-	let close: () => void | Promise<void>;
-	/** Postgres round trips; D1 has no per-batch hook in the facade. */
+async function setupStore() {
+	/** Postgres round trips. */
 	const rounds = { count: 0 };
-	if (store === "postgres") {
-		const fixture = await createMigratedPostgres({
-			onBatch: () => rounds.count++,
-		});
-		db = fixture.db;
-		close = fixture.close;
-	} else {
-		const sqlite = createMigratedSqlite({ foreignKeys: false });
-		db = createDbClient(createD1Facade(sqlite));
-		close = () => sqlite.close();
-	}
+	const fixture = await createMigratedPostgres({
+		onBatch: () => rounds.count++,
+	});
+	const { db, close } = fixture;
 	await db.insert(coreTable(db, organizations)).values([
 		{ id: "org", name: "Willowbrook", slug: "willowbrook" },
 		{ id: "other", name: "Other", slug: "other" },
@@ -189,239 +178,232 @@ const lease = (now: string) => ({
 	limit: 100,
 });
 
-for (const store of ["d1", "postgres"] as const)
-	describe(`credit notice deliveries on ${store}`, () => {
-		let db: DbClient;
-		let rounds: { count: number };
-		let close: () => void | Promise<void>;
-		let h: ReturnType<typeof helpers>;
-		// Work interactions cannot be deleted, so every case gets its own store.
-		beforeEach(async () => {
-			({ db, rounds, close } = await setupStore(store));
-			h = helpers(db);
-		}, 60_000);
-		afterEach(() => close?.());
+describe("credit notice deliveries", () => {
+	let db: DbClient;
+	let rounds: { count: number };
+	let close: () => void | Promise<void>;
+	let h: ReturnType<typeof helpers>;
+	// Work interactions cannot be deleted, so every case gets its own store.
+	beforeEach(async () => {
+		({ db, rounds, close } = await setupStore());
+		h = helpers(db);
+	}, 60_000);
+	afterEach(() => close?.());
 
-		it("queues one Deck card and one email per active owner and admin, once", async () => {
-			const { notice, deliveries } = h;
-			await notice(80);
-			rounds.count = 0;
-			expect(await planCreditNoticeDeliveries(db, { now: NOW })).toEqual({
-				notices: 1,
-				queued: 4,
-				stale: 0,
-			});
-			// Notices, recipients, then every row and stamp in one write.
-			if (store === "postgres") expect(rounds.count).toBe(3);
-			expect(
-				(await deliveries()).map((row) => [row.channel, row.recipientUserId]),
-			).toEqual([
-				["deck", "u-admin"],
-				["deck", "u-owner"],
-				["email", "u-admin"],
-				["email", "u-owner"],
-			]);
-
-			// Planning again, or a new admin later, adds nothing for this notice.
-			await member(db, "m7 org d-new u-new new@example.com admin active human");
-			expect(await planCreditNoticeDeliveries(db, { now: LATER })).toEqual({
-				notices: 0,
-				queued: 0,
-				stale: 0,
-			});
-			expect(await deliveries()).toHaveLength(4);
-
-			// The 100% notice in the same period is its own delivery.
-			await notice(100);
-			expect(
-				(await planCreditNoticeDeliveries(db, { now: LATER })).queued,
-			).toBe(6);
-			expect(await deliveries()).toHaveLength(10);
+	it("queues one Deck card and one email per active owner and admin, once", async () => {
+		const { notice, deliveries } = h;
+		await notice(80);
+		rounds.count = 0;
+		expect(await planCreditNoticeDeliveries(db, { now: NOW })).toEqual({
+			notices: 1,
+			queued: 4,
+			stale: 0,
 		});
+		// Notices, recipients, then every row and stamp in one write.
+		expect(rounds.count).toBe(3);
+		expect(
+			(await deliveries()).map((row) => [row.channel, row.recipientUserId]),
+		).toEqual([
+			["deck", "u-admin"],
+			["deck", "u-owner"],
+			["email", "u-admin"],
+			["email", "u-owner"],
+		]);
 
-		it("puts one Deck card per admin, and a retried card is not repeated", async () => {
-			const { notice, cards } = h;
-			await notice(100);
-			await planCreditNoticeDeliveries(db, { now: NOW });
-			const { claimed } = await claimCreditNoticeDeliveries(db, lease(NOW));
-			const deck = claimed.filter((row) => row.channel === "deck");
-			expect(deck).toHaveLength(2);
-			expect(deck[0]).toMatchObject({
-				threshold: 100,
-				organizationName: "Willowbrook",
-				periodEnd: PERIOD_END,
-			});
-
-			const first = await deliverCreditNoticeDeckCard(db, {
-				delivery: deck[0]!,
-				now: NOW,
-			});
-			// A worker that lost its "sent" mark retries the same row.
-			const again = await deliverCreditNoticeDeckCard(db, {
-				delivery: deck[0]!,
-				now: LATER,
-			});
-			expect(again).toBe(first);
-			await deliverCreditNoticeDeckCard(db, { delivery: deck[1]!, now: NOW });
-
-			const rows = await cards();
-			expect(rows.map((row) => row.targetId).sort()).toEqual([
-				"u-admin",
-				"u-owner",
-			]);
-			const card = rows[0]!;
-			expect(card).toMatchObject({
-				projectId: "p-old",
-				subject: "Willowbrook has used 100% of this month's credits",
-				expiresAt: PERIOD_END,
-			});
-			const route = interactionDeckRoute(
-				{
-					kind: "question",
-					subject: card.subject,
-					prompt: card.prompt,
-					dueAt: null,
-					targetType: "user",
-					metadata: card.metadata,
-				},
-				undefined,
-				undefined,
-				new Date(NOW),
-			);
-			expect(route.route.destination).toBe("deck");
-			expect(route.kind).toBe("decision");
+		// Planning again, or a new admin later, adds nothing for this notice.
+		await member(db, "m7 org d-new u-new new@example.com admin active human");
+		expect(await planCreditNoticeDeliveries(db, { now: LATER })).toEqual({
+			notices: 0,
+			queued: 0,
+			stale: 0,
 		});
+		expect(await deliveries()).toHaveLength(4);
 
-		it("leases rows once, never reclaims a sent row, and retries a failed one until dead", async () => {
-			const { notice, deliveries } = h;
-			await notice(80);
-			await planCreditNoticeDeliveries(db, { now: NOW });
-			rounds.count = 0;
-			expect(
-				(await claimCreditNoticeDeliveries(db, lease(NOW))).claimed,
-			).toHaveLength(4);
-			// Expiry and lease in one write, then the display context.
-			if (store === "postgres") expect(rounds.count).toBe(2);
-			// A held lease keeps a parallel worker away; a lapsed one does not.
-			expect(
-				(await claimCreditNoticeDeliveries(db, lease(NOW))).claimed,
-			).toHaveLength(0);
-			const lapsed = new Date(Date.parse(NOW) + 6 * 60_000).toISOString();
-			const { claimed } = await claimCreditNoticeDeliveries(db, lease(lapsed));
-			expect(claimed).toHaveLength(4);
-
-			const [failedRow, ...rest] = claimed;
-			for (const row of rest)
-				await markCreditNoticeDeliverySent(db, {
-					id: row.id,
-					deliveryRef: "ref",
-					now: lapsed,
-				});
-			const fail = () =>
-				markCreditNoticeDeliveryFailed(db, {
-					id: failedRow!.id,
-					error: "smtp unavailable",
-					nextAttemptAt: LATER,
-					now: lapsed,
-					maxAttempts: 2,
-				});
-			await fail();
-			expect(
-				(await claimCreditNoticeDeliveries(db, lease(lapsed))).claimed,
-			).toHaveLength(0);
-			const retry = await claimCreditNoticeDeliveries(db, lease(LATER));
-			expect(retry.claimed.map((row) => row.id)).toEqual([failedRow!.id]);
-
-			// The second failure reaches the ceiling and the row is dead.
-			await fail();
-			expect(
-				(await deliveries())
-					.map((row) => `${row.status}:${row.attemptCount}`)
-					.sort(),
-			).toEqual(["dead:2", "sent:0", "sent:0", "sent:0"]);
-			expect(
-				(
-					await claimCreditNoticeDeliveries(
-						db,
-						lease("2026-11-20T00:00:00.000Z"),
-					)
-				).claimed,
-			).toHaveLength(0);
-		});
-
-		it("sends nothing for a notice from an ended period", async () => {
-			const { notice, deliveries } = h;
-			await notice(80, "2026-10-01T00:00:00.000Z");
-			expect(await planCreditNoticeDeliveries(db, { now: NOW })).toEqual({
-				notices: 1,
-				queued: 0,
-				stale: 1,
-			});
-			expect(await deliveries()).toHaveLength(0);
-
-			// Rows queued this period expire once the month resets.
-			await notice(100);
-			await planCreditNoticeDeliveries(db, { now: NOW });
-			const accounts = coreTable(db, billingAccounts);
-			await db
-				.update(accounts)
-				.set({ periodStart: PERIOD_END, periodEnd: "2027-01-01T00:00:00.000Z" })
-				.where(eq(accounts.organizationId, "org"));
-			const result = await claimCreditNoticeDeliveries(
-				db,
-				lease("2026-12-01T00:05:00.000Z"),
-			);
-			expect(result).toEqual({ claimed: [], expired: 4 });
-			expect(new Set((await deliveries()).map((row) => row.status))).toEqual(
-				new Set(["expired"]),
-			);
-		});
-
-		it("queues a member-cap notice to the capped member and the billing admins", async () => {
-			const { memberNotice, deliveries, cards } = h;
-			await memberNotice(80);
-			expect(await planCreditNoticeDeliveries(db, { now: NOW })).toEqual({
-				notices: 1,
-				queued: 6,
-				stale: 0,
-			});
-			expect(
-				(await deliveries()).map((row) => [
-					row.channel,
-					row.subjectKey,
-					row.recipientUserId,
-				]),
-			).toEqual([
-				["deck", "d-pat", "u-admin"],
-				["deck", "d-pat", "u-owner"],
-				["deck", "d-pat", "u-pat"],
-				["email", "d-pat", "u-admin"],
-				["email", "d-pat", "u-owner"],
-				["email", "d-pat", "u-pat"],
-			]);
-
-			const { claimed } = await claimCreditNoticeDeliveries(db, lease(NOW));
-			const mine = claimed.find((row) => row.recipientUserId === "u-pat")!;
-			const admins = claimed.find(
-				(row) => row.recipientUserId === "u-owner" && row.channel === "deck",
-			)!;
-			expect(mine).toMatchObject({
-				recipientIsSubject: true,
-				memberLabel: "pat@example.com",
-			});
-			expect(admins).toMatchObject({
-				recipientIsSubject: false,
-				memberLabel: "pat@example.com",
-			});
-
-			await deliverCreditNoticeDeckCard(db, { delivery: mine, now: NOW });
-			await deliverCreditNoticeDeckCard(db, { delivery: admins, now: NOW });
-			const subjects = (await cards()).map((row) => row.subject);
-			expect(subjects).toContain(
-				"You have used 80% of your monthly member cap",
-			);
-			expect(subjects).toContain(
-				"pat@example.com has used 80% of their monthly member cap",
-			);
-		});
+		// The 100% notice in the same period is its own delivery.
+		await notice(100);
+		expect((await planCreditNoticeDeliveries(db, { now: LATER })).queued).toBe(
+			6,
+		);
+		expect(await deliveries()).toHaveLength(10);
 	});
+
+	it("puts one Deck card per admin, and a retried card is not repeated", async () => {
+		const { notice, cards } = h;
+		await notice(100);
+		await planCreditNoticeDeliveries(db, { now: NOW });
+		const { claimed } = await claimCreditNoticeDeliveries(db, lease(NOW));
+		const deck = claimed.filter((row) => row.channel === "deck");
+		expect(deck).toHaveLength(2);
+		expect(deck[0]).toMatchObject({
+			threshold: 100,
+			organizationName: "Willowbrook",
+			periodEnd: PERIOD_END,
+		});
+
+		const first = await deliverCreditNoticeDeckCard(db, {
+			delivery: deck[0]!,
+			now: NOW,
+		});
+		// A worker that lost its "sent" mark retries the same row.
+		const again = await deliverCreditNoticeDeckCard(db, {
+			delivery: deck[0]!,
+			now: LATER,
+		});
+		expect(again).toBe(first);
+		await deliverCreditNoticeDeckCard(db, { delivery: deck[1]!, now: NOW });
+
+		const rows = await cards();
+		expect(rows.map((row) => row.targetId).sort()).toEqual([
+			"u-admin",
+			"u-owner",
+		]);
+		const card = rows[0]!;
+		expect(card).toMatchObject({
+			projectId: "p-old",
+			subject: "Willowbrook has used 100% of this month's credits",
+			expiresAt: PERIOD_END,
+		});
+		const route = interactionDeckRoute(
+			{
+				kind: "question",
+				subject: card.subject,
+				prompt: card.prompt,
+				dueAt: null,
+				targetType: "user",
+				metadata: card.metadata,
+			},
+			undefined,
+			undefined,
+			new Date(NOW),
+		);
+		expect(route.route.destination).toBe("deck");
+		expect(route.kind).toBe("decision");
+	});
+
+	it("leases rows once, never reclaims a sent row, and retries a failed one until dead", async () => {
+		const { notice, deliveries } = h;
+		await notice(80);
+		await planCreditNoticeDeliveries(db, { now: NOW });
+		rounds.count = 0;
+		expect(
+			(await claimCreditNoticeDeliveries(db, lease(NOW))).claimed,
+		).toHaveLength(4);
+		// Expiry and lease in one write, then the display context.
+		expect(rounds.count).toBe(2);
+		// A held lease keeps a parallel worker away; a lapsed one does not.
+		expect(
+			(await claimCreditNoticeDeliveries(db, lease(NOW))).claimed,
+		).toHaveLength(0);
+		const lapsed = new Date(Date.parse(NOW) + 6 * 60_000).toISOString();
+		const { claimed } = await claimCreditNoticeDeliveries(db, lease(lapsed));
+		expect(claimed).toHaveLength(4);
+
+		const [failedRow, ...rest] = claimed;
+		for (const row of rest)
+			await markCreditNoticeDeliverySent(db, {
+				id: row.id,
+				deliveryRef: "ref",
+				now: lapsed,
+			});
+		const fail = () =>
+			markCreditNoticeDeliveryFailed(db, {
+				id: failedRow!.id,
+				error: "smtp unavailable",
+				nextAttemptAt: LATER,
+				now: lapsed,
+				maxAttempts: 2,
+			});
+		await fail();
+		expect(
+			(await claimCreditNoticeDeliveries(db, lease(lapsed))).claimed,
+		).toHaveLength(0);
+		const retry = await claimCreditNoticeDeliveries(db, lease(LATER));
+		expect(retry.claimed.map((row) => row.id)).toEqual([failedRow!.id]);
+
+		// The second failure reaches the ceiling and the row is dead.
+		await fail();
+		expect(
+			(await deliveries())
+				.map((row) => `${row.status}:${row.attemptCount}`)
+				.sort(),
+		).toEqual(["dead:2", "sent:0", "sent:0", "sent:0"]);
+		expect(
+			(await claimCreditNoticeDeliveries(db, lease("2026-11-20T00:00:00.000Z")))
+				.claimed,
+		).toHaveLength(0);
+	});
+
+	it("sends nothing for a notice from an ended period", async () => {
+		const { notice, deliveries } = h;
+		await notice(80, "2026-10-01T00:00:00.000Z");
+		expect(await planCreditNoticeDeliveries(db, { now: NOW })).toEqual({
+			notices: 1,
+			queued: 0,
+			stale: 1,
+		});
+		expect(await deliveries()).toHaveLength(0);
+
+		// Rows queued this period expire once the month resets.
+		await notice(100);
+		await planCreditNoticeDeliveries(db, { now: NOW });
+		const accounts = coreTable(db, billingAccounts);
+		await db
+			.update(accounts)
+			.set({ periodStart: PERIOD_END, periodEnd: "2027-01-01T00:00:00.000Z" })
+			.where(eq(accounts.organizationId, "org"));
+		const result = await claimCreditNoticeDeliveries(
+			db,
+			lease("2026-12-01T00:05:00.000Z"),
+		);
+		expect(result).toEqual({ claimed: [], expired: 4 });
+		expect(new Set((await deliveries()).map((row) => row.status))).toEqual(
+			new Set(["expired"]),
+		);
+	});
+
+	it("queues a member-cap notice to the capped member and the billing admins", async () => {
+		const { memberNotice, deliveries, cards } = h;
+		await memberNotice(80);
+		expect(await planCreditNoticeDeliveries(db, { now: NOW })).toEqual({
+			notices: 1,
+			queued: 6,
+			stale: 0,
+		});
+		expect(
+			(await deliveries()).map((row) => [
+				row.channel,
+				row.subjectKey,
+				row.recipientUserId,
+			]),
+		).toEqual([
+			["deck", "d-pat", "u-admin"],
+			["deck", "d-pat", "u-owner"],
+			["deck", "d-pat", "u-pat"],
+			["email", "d-pat", "u-admin"],
+			["email", "d-pat", "u-owner"],
+			["email", "d-pat", "u-pat"],
+		]);
+
+		const { claimed } = await claimCreditNoticeDeliveries(db, lease(NOW));
+		const mine = claimed.find((row) => row.recipientUserId === "u-pat")!;
+		const admins = claimed.find(
+			(row) => row.recipientUserId === "u-owner" && row.channel === "deck",
+		)!;
+		expect(mine).toMatchObject({
+			recipientIsSubject: true,
+			memberLabel: "pat@example.com",
+		});
+		expect(admins).toMatchObject({
+			recipientIsSubject: false,
+			memberLabel: "pat@example.com",
+		});
+
+		await deliverCreditNoticeDeckCard(db, { delivery: mine, now: NOW });
+		await deliverCreditNoticeDeckCard(db, { delivery: admins, now: NOW });
+		const subjects = (await cards()).map((row) => row.subject);
+		expect(subjects).toContain("You have used 80% of your monthly member cap");
+		expect(subjects).toContain(
+			"pat@example.com has used 80% of their monthly member cap",
+		);
+	});
+});

@@ -16,35 +16,7 @@ import { getInferenceAdmissionReads } from "./inference-admission";
 
 const AT = "2026-01-01T00:00:00.000Z";
 
-/**
- * The D1 facade rejects explicit transactions and duplicate batch column names.
- * `rounds` counts Postgres round trips; the D1 facade counts statements instead.
- */
-async function setup(store: "d1" | "postgres") {
-	const rounds = { count: 0 };
-	let db: DbClient;
-	let close: () => void | Promise<void>;
-	if (store === "postgres") {
-		const fixture = await createMigratedPostgres({
-			onBatch: () => rounds.count++,
-		});
-		db = fixture.db;
-		close = fixture.close;
-	} else {
-		const sqlite = new DatabaseSync(":memory:");
-		sqlite.exec("PRAGMA foreign_keys = OFF;");
-		sqlite.exec(
-			schemaDdl(
-				organizations,
-				tedis,
-				billingPlanVersions,
-				billingAccounts,
-				billingInferencePolicies,
-			),
-		);
-		db = createDbClient(createD1Facade(sqlite));
-		close = () => sqlite.close();
-	}
+async function seed(db: DbClient) {
 	await db
 		.insert(coreTable(db, organizations))
 		.values({ id: "org-1", name: "Org", slug: "org" });
@@ -85,36 +57,69 @@ async function setup(store: "d1" | "postgres") {
 		tediId: "tedi-1",
 		allowedModelTiers: ["economy"],
 	});
-	return { db, rounds, close };
 }
 
-for (const store of ["d1", "postgres"] as const)
-	describe(`batched inference admission reads on ${store}`, () => {
-		let fixture: Awaited<ReturnType<typeof setup>>;
-		beforeAll(async () => {
-			fixture = await setup(store);
-		}, 60_000);
-		afterAll(() => fixture?.close());
-
-		it("includes scoped tedi policy and plan reads in one batch", async () => {
-			fixture.rounds.count = 0;
-			const reads = await getInferenceAdmissionReads(
-				fixture.db,
-				"org-1",
-				"tedi-1",
-				{ billingPlan: true },
-			);
-			expect(reads.policies).toMatchObject({
-				tediFound: true,
-				tedi: { allowedModelTiers: ["economy"] },
-			});
-			expect(reads.billingPlan?.id).toBe("plan-1");
-			if (store === "postgres") expect(fixture.rounds.count).toBe(1);
-		});
-
-		it("reports an organization with no billing account as unentitled", async () => {
-			await expect(
-				getInferenceAdmissionReads(fixture.db, "org-missing", "tedi-1"),
-			).resolves.toEqual({ entitlement: null, policies: null });
-		});
+async function setup() {
+	const rounds = { count: 0 };
+	const fixture = await createMigratedPostgres({
+		onBatch: () => rounds.count++,
 	});
+	await seed(fixture.db);
+	return { db: fixture.db, rounds, close: fixture.close };
+}
+
+describe("batched inference admission reads", () => {
+	let fixture: Awaited<ReturnType<typeof setup>>;
+	beforeAll(async () => {
+		fixture = await setup();
+	}, 60_000);
+	afterAll(() => fixture?.close());
+
+	it("includes scoped tedi policy and plan reads in one batch", async () => {
+		fixture.rounds.count = 0;
+		const reads = await getInferenceAdmissionReads(
+			fixture.db,
+			"org-1",
+			"tedi-1",
+			{ billingPlan: true },
+		);
+		expect(reads.policies).toMatchObject({
+			tediFound: true,
+			tedi: { allowedModelTiers: ["economy"] },
+		});
+		expect(reads.billingPlan?.id).toBe("plan-1");
+		expect(fixture.rounds.count).toBe(1);
+	});
+
+	it("reports an organization with no billing account as unentitled", async () => {
+		await expect(
+			getInferenceAdmissionReads(fixture.db, "org-missing", "tedi-1"),
+		).resolves.toEqual({ entitlement: null, policies: null });
+	});
+});
+
+// The D1 facade rejects explicit transactions and duplicate batch column names.
+it("builds the same admission batch as a valid D1 batch", async () => {
+	const sqlite = new DatabaseSync(":memory:");
+	try {
+		sqlite.exec("PRAGMA foreign_keys = OFF;");
+		sqlite.exec(
+			schemaDdl(
+				organizations,
+				tedis,
+				billingPlanVersions,
+				billingAccounts,
+				billingInferencePolicies,
+			),
+		);
+		const db = createDbClient(createD1Facade(sqlite));
+		await seed(db);
+		const reads = await getInferenceAdmissionReads(db, "org-1", "tedi-1", {
+			billingPlan: true,
+		});
+		expect(reads.policies?.tediFound).toBe(true);
+		expect(reads.billingPlan?.id).toBe("plan-1");
+	} finally {
+		sqlite.close();
+	}
+});

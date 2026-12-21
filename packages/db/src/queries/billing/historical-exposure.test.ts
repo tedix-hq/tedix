@@ -10,13 +10,10 @@ import {
 	type ProviderExecutionOrigin,
 } from "@tedix/api-contract/schemas/provider-execution-origin";
 import { sql, type SQL } from "drizzle-orm";
-import { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, describe, it, expect } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../../client";
+import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
-import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedPostgres } from "../../test/test-postgres";
-import { schemaDdl } from "../../test/schema-ddl";
 import { organizationMembers } from "../../schema/organization-members";
 import { organizations } from "../../schema/organizations";
 import { tedis } from "../../schema/tedis";
@@ -49,107 +46,65 @@ const org = "00000000-0000-4000-8000-000000000001",
 	user = "00000000-0000-4000-8000-000000000003",
 	plan = "00000000-0000-4000-8000-000000000004";
 const iso = (n: number) => new Date(Date.now() + n).toISOString();
-type Store = "d1" | "postgres";
 type Row = Record<string, unknown>;
 const isWrite = (query: string) => /^\s*(insert|update|delete)\b/i.test(query);
-/** Write round trips since the last setup: D1 statements, Postgres batches. */
+/** Write batches since the last setup. */
 let writes = 0;
 // One migrated Postgres database per file; each setup truncates it, so fixtures never overlap.
 let pgFixture: Awaited<ReturnType<typeof createMigratedPostgres>> | undefined;
 /** historical_decision_kind as Postgres prints it, while a test has dropped it. */
 let droppedDecisionKind: string | undefined;
-async function openStore(store: Store) {
+async function openStore() {
 	writes = 0;
-	if (store === "postgres") {
-		pgFixture ??= await createMigratedPostgres({
-			onBatch: (statements) => {
-				if (statements.some((s) => isWrite(s.sql))) writes++;
-			},
-		});
-		const { engine, db } = pgFixture;
-		await engine.exec(
-			"TRUNCATE organizations, billing_plan_versions, organization_members, tedis, billing_accounts, billing_historical_exposures, billing_historical_decisions, provider_execution_attempts, billing_usage_reservations CASCADE",
-		);
-		if (droppedDecisionKind) {
-			await engine.exec(
-				`ALTER TABLE billing_historical_decisions ADD CONSTRAINT historical_decision_kind ${droppedDecisionKind}`,
-			);
-			droppedDecisionKind = undefined;
-		}
-		await db
-			.insert(coreTable(db, organizations))
-			.values({ id: org, name: "Test", slug: "test" });
-		const numbered = (query: string) => {
-			let i = 0;
-			return query.replace(/\?/g, () => `$${++i}`);
-		};
-		return {
-			db: db as DbClient,
-			run: async (query: string, ...params: unknown[]) => {
-				await engine.query(numbered(query), params);
-			},
-			all: async (query: string, ...params: unknown[]) =>
-				(await engine.query<Row>(numbered(query), params)).rows,
-			setAuthority: (id: string) =>
-				engine.query(
-					`UPDATE billing_historical_decisions SET payload=jsonb_set(payload,'{authority}','"records_only"') WHERE id=$1`,
-					[id],
-				),
-			// Postgres cannot skip CHECKs, so drop the one the drift cases break
-			// until the next setup restores it.
-			bypassChecks: async () => {
-				const { rows } = await engine.query<{ def: string }>(
-					"SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = 'historical_decision_kind'",
-				);
-				droppedDecisionKind = rows[0]!.def;
-				await engine.exec(
-					"ALTER TABLE billing_historical_decisions DROP CONSTRAINT historical_decision_kind",
-				);
-			},
-		};
-	}
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		schemaDdl(
-			organizationMembers,
-			tedis,
-			billingAccounts,
-			billingPlanVersions,
-			billingHistoricalExposures,
-			billingHistoricalDecisions,
-			providerExecutionAttempts,
-			billingUsageReservations,
-		),
+	pgFixture ??= await createMigratedPostgres({
+		onBatch: (statements) => {
+			if (statements.some((s) => isWrite(s.sql))) writes++;
+		},
+	});
+	const { engine, db } = pgFixture;
+	await engine.exec(
+		"TRUNCATE organizations, billing_plan_versions, organization_members, tedis, billing_accounts, billing_historical_exposures, billing_historical_decisions, provider_execution_attempts, billing_usage_reservations CASCADE",
 	);
+	if (droppedDecisionKind) {
+		await engine.exec(
+			`ALTER TABLE billing_historical_decisions ADD CONSTRAINT historical_decision_kind ${droppedDecisionKind}`,
+		);
+		droppedDecisionKind = undefined;
+	}
+	await db
+		.insert(coreTable(db, organizations))
+		.values({ id: org, name: "Test", slug: "test" });
+	const numbered = (query: string) => {
+		let i = 0;
+		return query.replace(/\?/g, () => `$${++i}`);
+	};
 	return {
-		db: createDbClient(
-			createD1Facade(sqlite, {
-				onPrepare: (query) => {
-					if (isWrite(query)) writes++;
-				},
-			}),
-		),
+		db: db as DbClient,
 		run: async (query: string, ...params: unknown[]) => {
-			sqlite.prepare(query).run(...(params as never[]));
+			await engine.query(numbered(query), params);
 		},
 		all: async (query: string, ...params: unknown[]) =>
-			sqlite.prepare(query).all(...(params as never[])) as Row[],
-		setAuthority: async (id: string) => {
-			sqlite
-				.prepare(
-					"UPDATE billing_historical_decisions SET payload=json_set(payload,'$.authority','records_only') WHERE id=?",
-				)
-				.run(id);
-		},
-		// Fault injection bypasses physical CHECKs to test retained damaged projections, not valid new writes.
+			(await engine.query<Row>(numbered(query), params)).rows,
+		setAuthority: (id: string) =>
+			engine.query(
+				`UPDATE billing_historical_decisions SET payload=jsonb_set(payload,'{authority}','"records_only"') WHERE id=$1`,
+				[id],
+			),
+		// Postgres cannot skip CHECKs, so drop the one the drift cases break
+		// until the next setup restores it.
 		bypassChecks: async () => {
-			sqlite.exec("PRAGMA ignore_check_constraints=ON");
+			const { rows } = await engine.query<{ def: string }>(
+				"SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = 'historical_decision_kind'",
+			);
+			droppedDecisionKind = rows[0]!.def;
+			await engine.exec(
+				"ALTER TABLE billing_historical_decisions DROP CONSTRAINT historical_decision_kind",
+			);
 		},
 	};
 }
-async function setup(store: Store) {
-	const raw = await openStore(store);
+async function setup() {
+	const raw = await openStore();
 	const db = raw.db;
 	await db.insert(coreTable(db, organizationMembers)).values({
 		id: "member",
@@ -279,7 +234,7 @@ async function setup(store: Store) {
 				await raw.all("SELECT count(*) AS n FROM billing_historical_decisions")
 			)[0]!.n,
 		);
-	return { ...raw, store, first, exposure, decision, funding, decisionCount };
+	return { ...raw, first, exposure, decision, funding, decisionCount };
 }
 type FiniteGrant = ReturnType<typeof FiniteExecutionAuthorizationSchema.parse>;
 const allowedBy = async (db: DbClient, predicate: SQL) =>
@@ -401,11 +356,10 @@ async function finiteRevocation(
 
 type SettlementMode = FiniteGrant["input"]["funding"]["settlementMode"];
 async function finiteFixture(
-	store: Store,
 	mode: SettlementMode = "managed",
 	additional: Partial<HistoricalExposure>[] = [],
 ) {
-	const f = await setup(store);
+	const f = await setup();
 	for (const [index, overrides] of additional.entries()) {
 		const operationId = `extra-${index}`;
 		const payload = await f.exposure(operationId, index + 2, overrides);
@@ -531,11 +485,8 @@ function nativeFixture(f: Awaited<ReturnType<typeof setup>>, fresh = false) {
 	return { ...f, origin, predicate, allowed };
 }
 
-async function finiteProviderFixture(
-	store: Store,
-	mode: SettlementMode = "managed",
-) {
-	const f = await finiteFixture(store, mode);
+async function finiteProviderFixture(mode: SettlementMode = "managed") {
+	const f = await finiteFixture(mode);
 	const { grant } = f;
 	expect(await recordFiniteExecutionAuthorization(f.db, grant)).not.toBeNull();
 	const prepared = await prepareProviderExecutionAdmission(
@@ -593,683 +544,674 @@ async function changeFiniteProvider(
 	).not.toBeNull();
 }
 
-for (const store of ["d1", "postgres"] as const)
-	describe(`historical exposure ledger on ${store}`, () => {
-		beforeAll(async () => {
-			if (store === "postgres") await openStore(store);
-		}, 60000);
-		afterAll(async () => {
-			if (store === "postgres") await pgFixture?.close();
-			pgFixture = undefined;
-		});
+describe("historical exposure ledger", () => {
+	beforeAll(async () => {
+		await openStore();
+	}, 60000);
+	afterAll(async () => {
+		await pgFixture?.close();
+		pgFixture = undefined;
+	});
 
-		describe("append-only UNKNOWN historical exposure and human records", () => {
-			it("fences immutable exposure retries and changed canonical membership/custody at INSERT", async () => {
-				const f = await setup(store);
-				expect(
-					(await recordHistoricalExposure(f.db, {
-						operationId: "exposure",
-						payload: { ...f.first, id: crypto.randomUUID() },
-					}))!.id,
-				).toBe(f.first.id);
-				const root = "f".repeat(64);
-				for (const payload of [
-					{ ...f.first, requestHash: "c".repeat(64) },
-					{ ...f.first, rootObjectId: root, objectId: root },
-				])
-					expect(
-						await recordHistoricalExposure(f.db, {
-							operationId: "exposure",
-							payload,
-						}),
-					).toBeNull();
-				await f.run(pinChanges.member);
+	describe("append-only UNKNOWN historical exposure and human records", () => {
+		it("fences immutable exposure retries and changed canonical membership/custody at INSERT", async () => {
+			const f = await setup();
+			expect(
+				(await recordHistoricalExposure(f.db, {
+					operationId: "exposure",
+					payload: { ...f.first, id: crypto.randomUUID() },
+				}))!.id,
+			).toBe(f.first.id);
+			const root = "f".repeat(64);
+			for (const payload of [
+				{ ...f.first, requestHash: "c".repeat(64) },
+				{ ...f.first, rootObjectId: root, objectId: root },
+			])
 				expect(
 					await recordHistoricalExposure(f.db, {
 						operationId: "exposure",
-						payload: f.first,
+						payload,
 					}),
 				).toBeNull();
-				for (const mutation of [
-					"UPDATE organization_members SET role='viewer'",
-					"UPDATE organization_members SET user_id='foreign'",
-					"UPDATE tedis SET isolate_agent_id='renamed'",
-				]) {
-					const g = await setup(store);
-					await g.run(mutation);
-					expect(
-						await recordHistoricalExposure(g.db, {
-							operationId: "new",
-							payload: await g.exposure("new", 2),
-						}),
-					).toBeNull();
-				}
-			});
-			it("atomically pins the recorded set and selected proof, membership, physical name and funding", async () => {
-				// Proof columns and payload change while row count, id and request hash stay unchanged.
-				for (const mutation of [
-					...Object.keys(pinChanges),
-					"object_id",
-					"generation",
-					"snapshot_id",
-					"payload",
-					"exposure",
-				]) {
-					const f = await setup(store),
-						{ p, set } = await f.decision();
-					if (mutation === "exposure")
-						await recordHistoricalExposure(f.db, {
-							operationId: "second",
-							payload: await f.exposure("second", 2),
-						});
-					else if (mutation in pinChanges)
-						await f.run(pinChanges[mutation as keyof typeof pinChanges]);
-					else
-						await f.run(
-							`UPDATE billing_historical_exposures SET ${mutation}=?`,
-							mutation === "payload"
-								? JSON.stringify({ ...f.first, rootObjectName: "forged" })
-								: mutation === "generation"
-									? 2
-									: "f".repeat(64),
-						);
-					expect(
-						await recordHistoricalDecision(
-							f.db,
-							p,
-							mutation === "custody" ? "changed" : "canonical",
-							set,
-						),
-					).toBeNull();
-					expect(await f.decisionCount()).toBe(0);
-				}
-			});
-			it("serializes racing revisions and exact retries cannot renew expired/revoked records", async () => {
-				const f = await setup(store),
-					a = await f.decision("a"),
-					b = await f.decision("b");
-				const results = await Promise.all([
-					recordHistoricalDecision(f.db, a.p, "canonical", a.set),
-					recordHistoricalDecision(f.db, b.p, "canonical", b.set),
-				]);
-				expect(results.filter(Boolean)).toHaveLength(1);
-				const original = results.find(Boolean)!;
-				if (original.payload.authority !== "records_only")
-					throw new Error("Expected a records-only decision");
-				const rev = await recordsOnlyRevocation(original.id, "revoke");
+			await f.run(pinChanges.member);
+			expect(
+				await recordHistoricalExposure(f.db, {
+					operationId: "exposure",
+					payload: f.first,
+				}),
+			).toBeNull();
+			for (const mutation of [
+				"UPDATE organization_members SET role='viewer'",
+				"UPDATE organization_members SET user_id='foreign'",
+				"UPDATE tedis SET isolate_agent_id='renamed'",
+			]) {
+				const g = await setup();
+				await g.run(mutation);
 				expect(
-					await recordHistoricalDecision(f.db, rev, "canonical", a.set),
-				).not.toBeNull();
-				await f.run(pinChanges.period);
-				// UNKNOWN exposure outlives the funding period it was observed in.
-				expect((await historicalExposureSet(f.db, org, tedi)).rows).toEqual(
-					a.set.rows,
-				);
-				expect(
-					(await recordHistoricalDecision(
-						f.db,
-						original.payload,
-						"canonical",
-						a.set,
-					))!.payload,
-				).toEqual(original.payload);
+					await recordHistoricalExposure(g.db, {
+						operationId: "new",
+						payload: await g.exposure("new", 2),
+					}),
+				).toBeNull();
+			}
+		});
+		it("atomically pins the recorded set and selected proof, membership, physical name and funding", async () => {
+			// Proof columns and payload change while row count, id and request hash stay unchanged.
+			for (const mutation of [
+				...Object.keys(pinChanges),
+				"object_id",
+				"generation",
+				"snapshot_id",
+				"payload",
+				"exposure",
+			]) {
+				const f = await setup(),
+					{ p, set } = await f.decision();
+				if (mutation === "exposure")
+					await recordHistoricalExposure(f.db, {
+						operationId: "second",
+						payload: await f.exposure("second", 2),
+					});
+				else if (mutation in pinChanges)
+					await f.run(pinChanges[mutation as keyof typeof pinChanges]);
+				else
+					await f.run(
+						`UPDATE billing_historical_exposures SET ${mutation}=?`,
+						mutation === "payload"
+							? JSON.stringify({ ...f.first, rootObjectName: "forged" })
+							: mutation === "generation"
+								? 2
+								: "f".repeat(64),
+					);
 				expect(
 					await recordHistoricalDecision(
 						f.db,
-						{ ...original.payload, requestHash: "f".repeat(64) },
-						"canonical",
-						a.set,
+						p,
+						mutation === "custody" ? "changed" : "canonical",
+						set,
 					),
 				).toBeNull();
-				expect(await f.decisionCount()).toBe(2);
+				expect(await f.decisionCount()).toBe(0);
+			}
+		});
+		it("serializes racing revisions and exact retries cannot renew expired/revoked records", async () => {
+			const f = await setup(),
+				a = await f.decision("a"),
+				b = await f.decision("b");
+			const results = await Promise.all([
+				recordHistoricalDecision(f.db, a.p, "canonical", a.set),
+				recordHistoricalDecision(f.db, b.p, "canonical", b.set),
+			]);
+			expect(results.filter(Boolean)).toHaveLength(1);
+			const original = results.find(Boolean)!;
+			if (original.payload.authority !== "records_only")
+				throw new Error("Expected a records-only decision");
+			const rev = await recordsOnlyRevocation(original.id, "revoke");
+			expect(
+				await recordHistoricalDecision(f.db, rev, "canonical", a.set),
+			).not.toBeNull();
+			await f.run(pinChanges.period);
+			// UNKNOWN exposure outlives the funding period it was observed in.
+			expect((await historicalExposureSet(f.db, org, tedi)).rows).toEqual(
+				a.set.rows,
+			);
+			expect(
+				(await recordHistoricalDecision(
+					f.db,
+					original.payload,
+					"canonical",
+					a.set,
+				))!.payload,
+			).toEqual(original.payload);
+			expect(
+				await recordHistoricalDecision(
+					f.db,
+					{ ...original.payload, requestHash: "f".repeat(64) },
+					"canonical",
+					a.set,
+				),
+			).toBeNull();
+			expect(await f.decisionCount()).toBe(2);
+		});
+		it("refuses new expired decisions using database time even with an old app timestamp", async () => {
+			const f = await setup(),
+				{ p, set } = await f.decision();
+			if (!("expiresAt" in p.input)) throw Error();
+			p.recordedAt = iso(-2000);
+			p.input.expiresAt = iso(-1000);
+			expect(
+				await recordHistoricalDecision(f.db, p, "canonical", set),
+			).toBeNull();
+		});
+		it("uses canonical root SQL custody while retaining a distinct selected leaf and independent epoch", async () => {
+			const f = await setup();
+			const hop = {
+				className: "Researcher",
+				name: "original",
+				identityVersion: "path-v2" as const,
+				identityName: "original-identity",
+				objectId: "d".repeat(64),
+				registryHash: "e".repeat(64),
+				parentGeneration: 1,
+			};
+			const leaf = HistoricalExposureSchema.parse({
+				...(await f.exposure("leaf")),
+				objectId: hop.objectId,
+				objectName: hop.identityName,
+				className: hop.className,
+				targetPath: [hop],
+				generation: 100,
+				snapshotId: "f".repeat(64),
 			});
-			it("refuses new expired decisions using database time even with an old app timestamp", async () => {
-				const f = await setup(store),
-					{ p, set } = await f.decision();
-				if (!("expiresAt" in p.input)) throw Error();
-				p.recordedAt = iso(-2000);
-				p.input.expiresAt = iso(-1000);
-				expect(
-					await recordHistoricalDecision(f.db, p, "canonical", set),
-				).toBeNull();
+			const row = await recordHistoricalExposure(f.db, {
+				operationId: "leaf",
+				payload: leaf,
 			});
-			it("uses canonical root SQL custody while retaining a distinct selected leaf and independent epoch", async () => {
-				const f = await setup(store);
-				const hop = {
-					className: "Researcher",
-					name: "original",
-					identityVersion: "path-v2" as const,
-					identityName: "original-identity",
-					objectId: "d".repeat(64),
-					registryHash: "e".repeat(64),
-					parentGeneration: 1,
-				};
-				const leaf = HistoricalExposureSchema.parse({
-					...(await f.exposure("leaf")),
-					objectId: hop.objectId,
-					objectName: hop.identityName,
-					className: hop.className,
-					targetPath: [hop],
-					generation: 100,
-					snapshotId: "f".repeat(64),
-				});
-				const row = await recordHistoricalExposure(f.db, {
-					operationId: "leaf",
-					payload: leaf,
-				});
-				expect(row).toMatchObject({
-					objectName: "canonical",
-					objectId: hop.objectId,
-					payload: leaf,
-				});
-				const { p, set } = await f.decision();
-				expect(
-					await recordHistoricalDecision(f.db, p, "canonical", set),
-				).not.toBeNull();
-				expect(set.rows).toHaveLength(2);
-				await f.run("DELETE FROM billing_historical_decisions");
-				await f.run(
-					"DELETE FROM billing_historical_exposures WHERE object_id=?",
-					"a".repeat(64),
-				);
-				const onlyLeaf = await f.decision("only-leaf");
-				expect(
-					await recordHistoricalDecision(
-						f.db,
-						onlyLeaf.p,
-						"canonical",
-						onlyLeaf.set,
-					),
-				).toBeNull();
+			expect(row).toMatchObject({
+				objectName: "canonical",
+				objectId: hop.objectId,
+				payload: leaf,
 			});
-			it("requires the permitted root generation to exceed every audited root epoch", async () => {
-				const f = await setup(store),
-					{ p, set } = await f.decision();
-				if (!("permittedGeneration" in p.input)) throw Error();
-				p.input.permittedGeneration = f.first.generation;
+			const { p, set } = await f.decision();
+			expect(
+				await recordHistoricalDecision(f.db, p, "canonical", set),
+			).not.toBeNull();
+			expect(set.rows).toHaveLength(2);
+			await f.run("DELETE FROM billing_historical_decisions");
+			await f.run(
+				"DELETE FROM billing_historical_exposures WHERE object_id=?",
+				"a".repeat(64),
+			);
+			const onlyLeaf = await f.decision("only-leaf");
+			expect(
+				await recordHistoricalDecision(
+					f.db,
+					onlyLeaf.p,
+					"canonical",
+					onlyLeaf.set,
+				),
+			).toBeNull();
+		});
+		it("requires the permitted root generation to exceed every audited root epoch", async () => {
+			const f = await setup(),
+				{ p, set } = await f.decision();
+			if (!("permittedGeneration" in p.input)) throw Error();
+			p.input.permittedGeneration = f.first.generation;
+			expect(
+				await recordHistoricalDecision(f.db, p, "canonical", set),
+			).toBeNull();
+			expect(await f.decisionCount()).toBe(0);
+		});
+	});
+
+	describe("explicit finite permission events", () => {
+		it("preserves old root UNKNOWN and funds while granting a distinct prepared root without precreating leaves", async () => {
+			const f = await finiteFixture();
+			const old = await f.all("SELECT * FROM billing_historical_exposures");
+			const funds = await f.all("SELECT * FROM billing_accounts");
+			writes = 0;
+			const row = await recordFiniteExecutionAuthorization(f.db, f.grant);
+			expect(row?.payload).toEqual(f.grant);
+			// The fenced append is one conditional statement: one write round trip.
+			expect(writes).toBe(1);
+			expect(await f.all("SELECT * FROM billing_historical_exposures")).toEqual(
+				old,
+			);
+			expect(await f.all("SELECT * FROM billing_accounts")).toEqual(funds);
+			expect(await f.eligible()).toBe(1);
+			expect(
+				await f.eligible(f.grant, {
+					...f.origin,
+					objectId: "e".repeat(64),
+					className: "ConversationFacet",
+					generation: 1,
+				}),
+			).toBe(1);
+			for (const patch of [
+				{ rootGeneration: 7 },
+				{ rootObjectId: "e".repeat(64) },
+				{ className: "Researcher" },
+				{ generation: 9 },
+				{ settlementMode: "external" },
+				{ sendBefore: iso(61000) },
+			])
+				expect(await f.eligible(f.grant, { ...f.origin, ...patch })).toBe(0);
+		});
+		const appendChanges: Record<string, string> = {
+			...pinChanges,
+			operation:
+				"UPDATE billing_historical_exposures SET operation_id='changed'",
+			selected: "UPDATE billing_historical_exposures SET object_id='changed'",
+		};
+		for (const mutation of [...Object.keys(appendChanges), "payload", "append"])
+			it(`denies atomic append after ${mutation} changes`, async () => {
+				const f = await finiteFixture();
+				if (mutation === "payload")
+					await f.run(
+						"UPDATE billing_historical_exposures SET payload=?",
+						JSON.stringify({ ...f.first, observedBy: "tampered" }),
+					);
+				else if (mutation === "append") {
+					await f.run("UPDATE tedis SET isolate_agent_id='canonical'");
+					await recordHistoricalExposure(f.db, {
+						operationId: "extra",
+						payload: await f.exposure("extra", 2),
+					});
+					await f.run("UPDATE tedis SET isolate_agent_id='fresh'");
+				} else await f.run(appendChanges[mutation]!);
 				expect(
-					await recordHistoricalDecision(f.db, p, "canonical", set),
+					await recordFiniteExecutionAuthorization(f.db, f.grant),
 				).toBeNull();
 				expect(await f.decisionCount()).toBe(0);
 			});
+		it("only one concurrent revision wins and newer grants invalidate old eligibility", async () => {
+			const f = await finiteFixture();
+			const second = await nextGrant(f.grant, "second", 0);
+			const results = await Promise.all([
+				recordFiniteExecutionAuthorization(f.db, f.grant),
+				recordFiniteExecutionAuthorization(f.db, second),
+			]);
+			expect(results.filter(Boolean)).toHaveLength(1);
+			const winner = results[0] ? f.grant : second;
+			expect(await f.eligible(winner)).toBe(1);
+			const next = await nextGrant(f.grant, "next", 1);
+			expect(
+				await recordFiniteExecutionAuthorization(f.db, next),
+			).not.toBeNull();
+			expect(await f.eligible(winner)).toBe(0);
+			expect(await f.eligible(next)).toBe(1);
+		});
+		it("revocation denies eligibility and exact retry never reactivates or renews", async () => {
+			const f = await finiteFixture();
+			await recordFiniteExecutionAuthorization(f.db, f.grant);
+			const event = await finiteRevocation(f.grant, "revoke-finite");
+			expect(await recordFiniteExecutionRevocation(f.db, event)).not.toBeNull();
+			expect(await f.eligible()).toBe(0);
+			// A revoked permit stays readable evidence while its human is a current member.
+			expect(
+				await readFiniteExecutionAuthorizationForHuman(f.db, f.grant),
+			).not.toBeNull();
+			const retry = await recordFiniteExecutionAuthorization(f.db, {
+				...f.grant,
+				id: crypto.randomUUID(),
+				recordedAt: iso(1000),
+			});
+			expect(retry?.payload).toEqual(f.grant);
+			expect(await f.eligible()).toBe(0);
+			expect(
+				(
+					await recordFiniteExecutionRevocation(f.db, {
+						...event,
+						id: crypto.randomUUID(),
+					})
+				)?.payload,
+			).toEqual(event);
+			expect(
+				await recordFiniteExecutionAuthorization(f.db, {
+					...f.grant,
+					requestHash: "e".repeat(64),
+				}),
+			).toBeNull();
+			await f.run(pinChanges.member);
+			expect(
+				await readFiniteExecutionAuthorizationForHuman(f.db, f.grant),
+			).toBeNull();
+		});
+		it("stored payload tampering, even with an unchanged request digest, cannot become eligibility or retry evidence", async () => {
+			const f = await finiteFixture();
+			await recordFiniteExecutionAuthorization(f.db, f.grant);
+			const corrupted = {
+				...f.grant,
+				input: { ...f.grant.input, maxSendDurationSeconds: 600 },
+			};
+			await f.run(
+				"UPDATE billing_historical_decisions SET payload=?",
+				JSON.stringify(corrupted),
+			);
+			for (const grant of [f.grant, corrupted]) {
+				expect(await f.eligible(grant)).toBe(0);
+				expect(
+					await readFiniteExecutionAuthorizationForHuman(f.db, grant),
+				).toBeNull();
+			}
+		});
+		it("records_only revocation cannot revoke a finite permit", async () => {
+			const f = await finiteFixture();
+			await recordFiniteExecutionAuthorization(f.db, f.grant);
+			const event = await recordsOnlyRevocation(
+				f.grant.id,
+				"record-only-revoke",
+			);
+			expect(
+				await recordHistoricalDecision(
+					f.db,
+					event,
+					"fresh",
+					await historicalExposureSet(f.db, org, tedi),
+				),
+			).toBeNull();
+			expect(await f.eligible()).toBe(1);
+		});
+	});
+
+	describe("immutable finite ledger scalar and payload agreement", () => {
+		it("rejects grant and revocation retries attributed to a different human", async () => {
+			const f = await finiteFixture();
+			expect(
+				await recordFiniteExecutionAuthorization(f.db, f.grant),
+			).not.toBeNull();
+			const event = await finiteRevocation(f.grant, "revoke");
+			expect(await recordFiniteExecutionRevocation(f.db, event)).not.toBeNull();
+			const changeSigner =
+				"UPDATE billing_historical_decisions SET recorded_user_id=? WHERE id=?";
+			await f.run(changeSigner, plan, event.id);
+			expect(await recordFiniteExecutionRevocation(f.db, event)).toBeNull();
+			await f.run(changeSigner, user, event.id);
+			await f.run(changeSigner, plan, f.grant.id);
+			expect(
+				await readFiniteExecutionAuthorizationForHuman(f.db, f.grant),
+			).toBeNull();
+			expect(
+				await recordFiniteExecutionAuthorization(f.db, f.grant),
+			).toBeNull();
 		});
 
-		describe("explicit finite permission events", () => {
-			it("preserves old root UNKNOWN and funds while granting a distinct prepared root without precreating leaves", async () => {
-				const f = await finiteFixture(store);
-				const old = await f.all("SELECT * FROM billing_historical_exposures");
-				const funds = await f.all("SELECT * FROM billing_accounts");
-				writes = 0;
-				const row = await recordFiniteExecutionAuthorization(f.db, f.grant);
-				expect(row?.payload).toEqual(f.grant);
-				// The fenced append is one conditional statement: one write round trip.
-				expect(writes).toBe(1);
-				expect(
-					await f.all("SELECT * FROM billing_historical_exposures"),
-				).toEqual(old);
-				expect(await f.all("SELECT * FROM billing_accounts")).toEqual(funds);
-				expect(await f.eligible()).toBe(1);
-				expect(
-					await f.eligible(f.grant, {
-						...f.origin,
-						objectId: "e".repeat(64),
-						className: "ConversationFacet",
-						generation: 1,
-					}),
-				).toBe(1);
-				for (const patch of [
-					{ rootGeneration: 7 },
-					{ rootObjectId: "e".repeat(64) },
-					{ className: "Researcher" },
-					{ generation: 9 },
-					{ settlementMode: "external" },
-					{ sendBefore: iso(61000) },
-				])
-					expect(await f.eligible(f.grant, { ...f.origin, ...patch })).toBe(0);
+		it("expired original permission remains immutable evidence and revocable, never a renewed send window", async () => {
+			const f = await finiteFixture();
+			const input = { ...f.grant.input, expiresAt: iso(-10000) };
+			const expired = FiniteExecutionAuthorizationSchema.parse({
+				...f.grant,
+				recordedAt: iso(-20000),
+				input,
+				requestHash: await humanHash(input),
 			});
-			const appendChanges: Record<string, string> = {
-				...pinChanges,
-				operation:
-					"UPDATE billing_historical_exposures SET operation_id='changed'",
-				selected: "UPDATE billing_historical_exposures SET object_id='changed'",
-			};
-			for (const mutation of [
-				...Object.keys(appendChanges),
-				"payload",
-				"append",
-			])
-				it(`denies atomic append after ${mutation} changes`, async () => {
-					const f = await finiteFixture(store);
-					if (mutation === "payload")
-						await f.run(
-							"UPDATE billing_historical_exposures SET payload=?",
-							JSON.stringify({ ...f.first, observedBy: "tampered" }),
-						);
-					else if (mutation === "append") {
-						await f.run("UPDATE tedis SET isolate_agent_id='canonical'");
-						await recordHistoricalExposure(f.db, {
-							operationId: "extra",
-							payload: await f.exposure("extra", 2),
-						});
-						await f.run("UPDATE tedis SET isolate_agent_id='fresh'");
-					} else await f.run(appendChanges[mutation]!);
-					expect(
-						await recordFiniteExecutionAuthorization(f.db, f.grant),
-					).toBeNull();
-					expect(await f.decisionCount()).toBe(0);
-				});
-			it("only one concurrent revision wins and newer grants invalidate old eligibility", async () => {
-				const f = await finiteFixture(store);
-				const second = await nextGrant(f.grant, "second", 0);
-				const results = await Promise.all([
-					recordFiniteExecutionAuthorization(f.db, f.grant),
-					recordFiniteExecutionAuthorization(f.db, second),
-				]);
-				expect(results.filter(Boolean)).toHaveLength(1);
-				const winner = results[0] ? f.grant : second;
-				expect(await f.eligible(winner)).toBe(1);
-				const next = await nextGrant(f.grant, "next", 1);
-				expect(
-					await recordFiniteExecutionAuthorization(f.db, next),
-				).not.toBeNull();
-				expect(await f.eligible(winner)).toBe(0);
-				expect(await f.eligible(next)).toBe(1);
+			// Retained event issued in the past; seed its native immutable ledger row rather than fake app time on a new INSERT.
+			await f.db.insert(coreTable(f.db, billingHistoricalDecisions)).values({
+				id: expired.id,
+				organizationId: org,
+				tediId: tedi,
+				revision: 1,
+				kind: "decision",
+				decisionId: null,
+				operationId: expired.input.operationId,
+				requestHash: expired.requestHash,
+				payload: expired,
+				recordedBy: "human",
+				recordedUserId: user,
+				recordedAt: expired.recordedAt,
 			});
-			it("revocation denies eligibility and exact retry never reactivates or renews", async () => {
-				const f = await finiteFixture(store);
-				await recordFiniteExecutionAuthorization(f.db, f.grant);
-				const event = await finiteRevocation(f.grant, "revoke-finite");
-				expect(
-					await recordFiniteExecutionRevocation(f.db, event),
-				).not.toBeNull();
-				expect(await f.eligible()).toBe(0);
-				// A revoked permit stays readable evidence while its human is a current member.
-				expect(
-					await readFiniteExecutionAuthorizationForHuman(f.db, f.grant),
-				).not.toBeNull();
-				const retry = await recordFiniteExecutionAuthorization(f.db, {
-					...f.grant,
-					id: crypto.randomUUID(),
-					recordedAt: iso(1000),
-				});
-				expect(retry?.payload).toEqual(f.grant);
-				expect(await f.eligible()).toBe(0);
-				expect(
-					(
-						await recordFiniteExecutionRevocation(f.db, {
-							...event,
-							id: crypto.randomUUID(),
-						})
-					)?.payload,
-				).toEqual(event);
-				expect(
+			expect(await f.eligible(expired)).toBe(0);
+			expect(
+				(await readFiniteExecutionAuthorizationForHuman(f.db, expired))
+					?.payload,
+			).toEqual(expired);
+			expect(
+				(
 					await recordFiniteExecutionAuthorization(f.db, {
-						...f.grant,
-						requestHash: "e".repeat(64),
-					}),
-				).toBeNull();
-				await f.run(pinChanges.member);
+						...expired,
+						id: crypto.randomUUID(),
+					})
+				)?.payload,
+			).toEqual(expired);
+			const revoke = await finiteRevocation(expired, "expired-revoke");
+			expect(
+				await recordFiniteExecutionRevocation(f.db, revoke),
+			).not.toBeNull();
+			expect(await f.eligible(expired)).toBe(0);
+			await f.run(
+				"UPDATE billing_accounts SET period_start=?,period_end=?",
+				iso(0),
+				iso(86400000),
+			);
+			expect(
+				await readFiniteExecutionAuthorizationForHuman(f.db, expired),
+			).toBeNull();
+			expect(await f.eligible(expired)).toBe(0);
+		});
+
+		it.each([
+			// Shared scalar columns use one row-kind-independent clause; kind and
+			// decision_id are checked per kind, so only revocations exercise them.
+			["revision", "grant"],
+			["authority", "grant"],
+			["organization_id", "grant"],
+			["tedi_id", "grant"],
+			["kind", "revocation"],
+			["decision_id", "revocation"],
+		])(
+			"finite history %s %s drift cannot revive an old permit or redefine append CAS",
+			async (column, source) => {
+				const f = await finiteFixture();
 				expect(
-					await readFiniteExecutionAuthorizationForHuman(f.db, f.grant),
-				).toBeNull();
-			});
-			it("stored payload tampering, even with an unchanged request digest, cannot become eligibility or retry evidence", async () => {
-				const f = await finiteFixture(store);
-				await recordFiniteExecutionAuthorization(f.db, f.grant);
-				const corrupted = {
-					...f.grant,
-					input: { ...f.grant.input, maxSendDurationSeconds: 600 },
-				};
-				await f.run(
-					"UPDATE billing_historical_decisions SET payload=?",
-					JSON.stringify(corrupted),
-				);
-				for (const grant of [f.grant, corrupted]) {
-					expect(await f.eligible(grant)).toBe(0);
+					await recordFiniteExecutionAuthorization(f.db, f.grant),
+				).not.toBeNull();
+				const next = await nextGrant(f.grant, "newer", 1);
+				const revoke = await finiteRevocation(f.grant, "revoke-new");
+				if (source === "grant")
 					expect(
-						await readFiniteExecutionAuthorizationForHuman(f.db, grant),
-					).toBeNull();
-				}
-			});
-			it("records_only revocation cannot revoke a finite permit", async () => {
-				const f = await finiteFixture(store);
-				await recordFiniteExecutionAuthorization(f.db, f.grant);
-				const event = await recordsOnlyRevocation(
-					f.grant.id,
-					"record-only-revoke",
-				);
+						await recordFiniteExecutionAuthorization(f.db, next),
+					).not.toBeNull();
+				else
+					expect(
+						await recordFiniteExecutionRevocation(f.db, revoke),
+					).not.toBeNull();
+				expect(await f.eligible()).toBe(0);
+				await f.bypassChecks();
+				const target = source === "grant" ? next.id : revoke.id;
+				const value =
+					column === "revision"
+						? 0
+						: column === "kind"
+							? "decision"
+							: crypto.randomUUID();
+				if (column === "authority") await f.setAuthority(target);
+				else
+					await f.run(
+						`UPDATE billing_historical_decisions SET ${column}=? WHERE id=?`,
+						value,
+						target,
+					);
+				expect(await f.eligible()).toBe(0);
+				const revision = column === "revision" ? 1 : 2;
 				expect(
-					await recordHistoricalDecision(
+					await recordFiniteExecutionAuthorization(
 						f.db,
-						event,
-						"fresh",
-						await historicalExposureSet(f.db, org, tedi),
+						await nextGrant(f.grant, "after-corruption", revision),
 					),
 				).toBeNull();
-				expect(await f.eligible()).toBe(1);
-			});
-		});
-
-		describe("immutable finite ledger scalar and payload agreement", () => {
-			it("rejects grant and revocation retries attributed to a different human", async () => {
-				const f = await finiteFixture(store);
-				expect(
-					await recordFiniteExecutionAuthorization(f.db, f.grant),
-				).not.toBeNull();
-				const event = await finiteRevocation(f.grant, "revoke");
-				expect(
-					await recordFiniteExecutionRevocation(f.db, event),
-				).not.toBeNull();
-				const changeSigner =
-					"UPDATE billing_historical_decisions SET recorded_user_id=? WHERE id=?";
-				await f.run(changeSigner, plan, event.id);
-				expect(await recordFiniteExecutionRevocation(f.db, event)).toBeNull();
-				await f.run(changeSigner, user, event.id);
-				await f.run(changeSigner, plan, f.grant.id);
-				expect(
-					await readFiniteExecutionAuthorizationForHuman(f.db, f.grant),
-				).toBeNull();
-				expect(
-					await recordFiniteExecutionAuthorization(f.db, f.grant),
-				).toBeNull();
-			});
-
-			it("expired original permission remains immutable evidence and revocable, never a renewed send window", async () => {
-				const f = await finiteFixture(store);
-				const input = { ...f.grant.input, expiresAt: iso(-10000) };
-				const expired = FiniteExecutionAuthorizationSchema.parse({
-					...f.grant,
-					recordedAt: iso(-20000),
-					input,
-					requestHash: await humanHash(input),
-				});
-				// Retained event issued in the past; seed its native immutable ledger row rather than fake app time on a new INSERT.
-				await f.db.insert(coreTable(f.db, billingHistoricalDecisions)).values({
-					id: expired.id,
-					organizationId: org,
-					tediId: tedi,
-					revision: 1,
-					kind: "decision",
-					decisionId: null,
-					operationId: expired.input.operationId,
-					requestHash: expired.requestHash,
-					payload: expired,
-					recordedBy: "human",
-					recordedUserId: user,
-					recordedAt: expired.recordedAt,
-				});
-				expect(await f.eligible(expired)).toBe(0);
-				expect(
-					(await readFiniteExecutionAuthorizationForHuman(f.db, expired))
-						?.payload,
-				).toEqual(expired);
-				expect(
-					(
-						await recordFiniteExecutionAuthorization(f.db, {
-							...expired,
-							id: crypto.randomUUID(),
-						})
-					)?.payload,
-				).toEqual(expired);
-				const revoke = await finiteRevocation(expired, "expired-revoke");
-				expect(
-					await recordFiniteExecutionRevocation(f.db, revoke),
-				).not.toBeNull();
-				expect(await f.eligible(expired)).toBe(0);
-				await f.run(
-					"UPDATE billing_accounts SET period_start=?,period_end=?",
-					iso(0),
-					iso(86400000),
-				);
-				expect(
-					await readFiniteExecutionAuthorizationForHuman(f.db, expired),
-				).toBeNull();
-				expect(await f.eligible(expired)).toBe(0);
-			});
-
-			it.each([
-				// Shared scalar columns use one row-kind-independent clause; kind and
-				// decision_id are checked per kind, so only revocations exercise them.
-				["revision", "grant"],
-				["authority", "grant"],
-				["organization_id", "grant"],
-				["tedi_id", "grant"],
-				["kind", "revocation"],
-				["decision_id", "revocation"],
-			])(
-				"finite history %s %s drift cannot revive an old permit or redefine append CAS",
-				async (column, source) => {
-					const f = await finiteFixture(store);
-					expect(
-						await recordFiniteExecutionAuthorization(f.db, f.grant),
-					).not.toBeNull();
-					const next = await nextGrant(f.grant, "newer", 1);
-					const revoke = await finiteRevocation(f.grant, "revoke-new");
-					if (source === "grant")
-						expect(
-							await recordFiniteExecutionAuthorization(f.db, next),
-						).not.toBeNull();
-					else
-						expect(
-							await recordFiniteExecutionRevocation(f.db, revoke),
-						).not.toBeNull();
-					expect(await f.eligible()).toBe(0);
-					await f.bypassChecks();
-					const target = source === "grant" ? next.id : revoke.id;
-					const value =
-						column === "revision"
-							? 0
-							: column === "kind"
-								? "decision"
-								: crypto.randomUUID();
-					if (column === "authority") await f.setAuthority(target);
-					else
-						await f.run(
-							`UPDATE billing_historical_decisions SET ${column}=? WHERE id=?`,
-							value,
-							target,
-						);
-					expect(await f.eligible()).toBe(0);
-					const revision = column === "revision" ? 1 : 2;
-					expect(
-						await recordFiniteExecutionAuthorization(
-							f.db,
-							await nextGrant(f.grant, "after-corruption", revision),
-						),
-					).toBeNull();
-					expect(
-						await recordFiniteExecutionRevocation(
-							f.db,
-							await finiteRevocation(
-								f.grant,
-								"after-corruption-revoke",
-								revision,
-							),
-						),
-					).toBeNull();
-					expect(await f.decisionCount()).toBe(2);
-				},
-			);
-		});
-
-		describe("audited sticky native origin selection", () => {
-			it("accepts only the fully verified original ROOT and denies a new canonical ROOT", async () => {
-				const f = nativeFixture(await setup(store));
-				expect(await f.allowed()).toBe(1);
-				await f.run("UPDATE tedis SET isolate_agent_id='replacement'");
-				const origin = ProviderExecutionOriginSchema.parse({
-					...f.origin,
-					root: { ...f.origin.root, objectName: "replacement" },
-					selected: { ...f.origin.selected, identityName: "replacement" },
-				});
-				expect(await f.allowed(origin)).toBe(0);
-			});
-			it("does not treat an audited leaf as a ROOT selection fact", async () => {
-				const f = nativeFixture(await setup(store));
-				const e = HistoricalExposureSchema.parse({
-					...f.first,
-					objectId: "b".repeat(64),
-					objectName: "leaf",
-					className: "ConversationFacet",
-					targetPath: [leafHop("leaf", "b".repeat(64))],
-				});
-				e.requestHash = await auditedExposureHash(e, "exposure");
-				await f.run(
-					"UPDATE billing_historical_exposures SET payload=?,object_id=?,request_hash=?",
-					JSON.stringify(e),
-					e.objectId,
-					e.requestHash,
-				);
-				expect(await f.allowed()).toBe(1);
-			});
-			it.each([
-				"request_hash",
-				"object_name",
-				"observed_by",
-				"organization_id",
-				"tedi_id",
-				"malformed",
-				"forged-hash",
-				"wrong-class",
-			])(
-				"denies %s exposure drift before and after preparation, even for the original root",
-				async (change) => {
-					const f = nativeFixture(await setup(store));
-					const prepared = await f.predicate();
-					if (change === "malformed")
-						await f.run("UPDATE billing_historical_exposures SET payload='{}'");
-					else if (change === "forged-hash" || change === "wrong-class") {
-						const e = {
-							...f.first,
-							...(change === "forged-hash"
-								? { requestHash: "f".repeat(64) }
-								: { className: "ConversationFacet" }),
-						};
-						await f.run(
-							"UPDATE billing_historical_exposures SET payload=?,request_hash=?",
-							JSON.stringify(e),
-							e.requestHash,
-						);
-					} else
-						await f.run(
-							`UPDATE billing_historical_exposures SET ${change}='drift'`,
-						);
-					expect(await allowedBy(f.db, prepared)).toBe(0);
-					expect(await f.allowed()).toBe(0);
-				},
-			);
-			it("multiple audited ROOT and leaf exposure facts retain grant and revocation eligibility", async () => {
-				const hop = leafHop("leaf", "6".repeat(64));
-				const fixture = await finiteFixture(store, "managed", [
-					{}, // A later generation of the same root.
-					{
-						objectId: hop.objectId,
-						objectName: hop.name,
-						targetPath: [hop],
-						className: "ConversationFacet",
-					},
-				]);
-				const { grant } = fixture;
-				const f = nativeFixture(fixture, true);
-				expect(
-					await recordFiniteExecutionAuthorization(f.db, grant),
-				).not.toBeNull();
-				const p = await f.predicate(f.origin, grant);
-				expect(await allowedBy(f.db, p)).toBe(1);
 				expect(
 					await recordFiniteExecutionRevocation(
 						f.db,
-						await finiteRevocation(grant, "multi-revoke"),
+						await finiteRevocation(
+							f.grant,
+							"after-corruption-revoke",
+							revision,
+						),
 					),
-				).not.toBeNull();
-				expect(await allowedBy(f.db, p)).toBe(0);
-			});
-		});
-
-		describe("actual finite provider SQL admission and immutable retries", () => {
-			it.each(["managed", "external", "disabled"] as const)(
-				"persists the finite grant and original authorization time for %s admission",
-				async (mode) => {
-					const f = await finiteProviderFixture(store, mode);
-					await f.insert();
-					expect(await f.guarded()).toMatchObject({
-						authorizedAt: f.prepared.execution.authorizedAt,
-						policy: { authorizationId: f.grant.id },
-					});
-				},
-			);
-			it.each([...Object.keys(pinChanges), "revocation"])(
-				"denies a %s change before admission and on retry without extra writes",
-				async (change) => {
-					const before = await finiteProviderFixture(store);
-					await changeFiniteProvider(before, change);
-					await before.insert().catch(() => null);
-					expect(await before.attempts()).toBe(0);
-					const retry = await finiteProviderFixture(store);
-					await retry.insert();
-					expect(await retry.guarded()).not.toBeNull();
-					await changeFiniteProvider(retry, change);
-					expect(await retry.guarded()).toBeNull();
-					await retry.insert().catch(() => null);
-					expect(await retry.attempts()).toBe(1);
-				},
-			);
-			it("guarded retry cannot replace its original provider, origin or deadline", async () => {
-				const f = await finiteProviderFixture(store);
-				await f.insert();
-				const [original] = await f.all(
-					"SELECT * FROM provider_execution_attempts",
-				);
-				for (const column of [
-					"provider",
-					"request_model",
-					"send_before",
-					"origin_hash",
-					"policy_hash",
-					"authorized_at",
-					"billing_reservation_id",
-				]) {
-					const update = `UPDATE provider_execution_attempts SET ${column}=?`;
-					await f.run(update, "changed");
-					expect(await f.guarded()).toBeNull();
-					await f.run(update, original![column]);
-				}
-				expect(await f.guarded()).not.toBeNull();
-			});
-			it("SQL policy single binding preserves quoted custody and does not interpolate request text", async () => {
-				const f = nativeFixture(await setup(store));
-				await f.run("DELETE FROM billing_historical_exposures");
-				const name = "canonical' OR 1=1 --";
-				await f.run("UPDATE tedis SET isolate_agent_id=?", name);
-				const origin = ProviderExecutionOriginSchema.parse({
-					...f.origin,
-					root: { ...f.origin.root, objectName: name },
-					selected: { ...f.origin.selected, identityName: name },
-				});
-				const p = await prepareProviderExecutionAdmission(
-					f.db,
-					{
-						...identity,
-						id: "quoted",
-						organizationId: org,
-						tediId: tedi,
-						source: "kernel",
-						idempotencyKey: "quoted",
-						settlementMode: "external",
-						authorizedAt: iso(0),
-						sendBefore: iso(30000),
-						deploymentScope: providerDeploymentScope(identity),
-					},
-					origin,
-				);
-				await buildProviderExecutionInsertStatement(f.db, p.execution, p.guard);
-				expect(
-					await findProviderExecutionAdmission(f.db, org, "quoted", p.guard),
-				).not.toBeNull();
-				await f.run("UPDATE tedis SET isolate_agent_id=?", "other");
-				expect(
-					await findProviderExecutionAdmission(f.db, org, "quoted", p.guard),
 				).toBeNull();
+				expect(await f.decisionCount()).toBe(2);
+			},
+		);
+	});
+
+	describe("audited sticky native origin selection", () => {
+		it("accepts only the fully verified original ROOT and denies a new canonical ROOT", async () => {
+			const f = nativeFixture(await setup());
+			expect(await f.allowed()).toBe(1);
+			await f.run("UPDATE tedis SET isolate_agent_id='replacement'");
+			const origin = ProviderExecutionOriginSchema.parse({
+				...f.origin,
+				root: { ...f.origin.root, objectName: "replacement" },
+				selected: { ...f.origin.selected, identityName: "replacement" },
 			});
+			expect(await f.allowed(origin)).toBe(0);
+		});
+		it("does not treat an audited leaf as a ROOT selection fact", async () => {
+			const f = nativeFixture(await setup());
+			const e = HistoricalExposureSchema.parse({
+				...f.first,
+				objectId: "b".repeat(64),
+				objectName: "leaf",
+				className: "ConversationFacet",
+				targetPath: [leafHop("leaf", "b".repeat(64))],
+			});
+			e.requestHash = await auditedExposureHash(e, "exposure");
+			await f.run(
+				"UPDATE billing_historical_exposures SET payload=?,object_id=?,request_hash=?",
+				JSON.stringify(e),
+				e.objectId,
+				e.requestHash,
+			);
+			expect(await f.allowed()).toBe(1);
+		});
+		it.each([
+			"request_hash",
+			"object_name",
+			"observed_by",
+			"organization_id",
+			"tedi_id",
+			"malformed",
+			"forged-hash",
+			"wrong-class",
+		])(
+			"denies %s exposure drift before and after preparation, even for the original root",
+			async (change) => {
+				const f = nativeFixture(await setup());
+				const prepared = await f.predicate();
+				if (change === "malformed")
+					await f.run("UPDATE billing_historical_exposures SET payload='{}'");
+				else if (change === "forged-hash" || change === "wrong-class") {
+					const e = {
+						...f.first,
+						...(change === "forged-hash"
+							? { requestHash: "f".repeat(64) }
+							: { className: "ConversationFacet" }),
+					};
+					await f.run(
+						"UPDATE billing_historical_exposures SET payload=?,request_hash=?",
+						JSON.stringify(e),
+						e.requestHash,
+					);
+				} else
+					await f.run(
+						`UPDATE billing_historical_exposures SET ${change}='drift'`,
+					);
+				expect(await allowedBy(f.db, prepared)).toBe(0);
+				expect(await f.allowed()).toBe(0);
+			},
+		);
+		it("multiple audited ROOT and leaf exposure facts retain grant and revocation eligibility", async () => {
+			const hop = leafHop("leaf", "6".repeat(64));
+			const fixture = await finiteFixture("managed", [
+				{}, // A later generation of the same root.
+				{
+					objectId: hop.objectId,
+					objectName: hop.name,
+					targetPath: [hop],
+					className: "ConversationFacet",
+				},
+			]);
+			const { grant } = fixture;
+			const f = nativeFixture(fixture, true);
+			expect(
+				await recordFiniteExecutionAuthorization(f.db, grant),
+			).not.toBeNull();
+			const p = await f.predicate(f.origin, grant);
+			expect(await allowedBy(f.db, p)).toBe(1);
+			expect(
+				await recordFiniteExecutionRevocation(
+					f.db,
+					await finiteRevocation(grant, "multi-revoke"),
+				),
+			).not.toBeNull();
+			expect(await allowedBy(f.db, p)).toBe(0);
 		});
 	});
+
+	describe("actual finite provider SQL admission and immutable retries", () => {
+		it.each(["managed", "external", "disabled"] as const)(
+			"persists the finite grant and original authorization time for %s admission",
+			async (mode) => {
+				const f = await finiteProviderFixture(mode);
+				await f.insert();
+				expect(await f.guarded()).toMatchObject({
+					authorizedAt: f.prepared.execution.authorizedAt,
+					policy: { authorizationId: f.grant.id },
+				});
+			},
+		);
+		it.each([...Object.keys(pinChanges), "revocation"])(
+			"denies a %s change before admission and on retry without extra writes",
+			async (change) => {
+				const before = await finiteProviderFixture();
+				await changeFiniteProvider(before, change);
+				await before.insert().catch(() => null);
+				expect(await before.attempts()).toBe(0);
+				const retry = await finiteProviderFixture();
+				await retry.insert();
+				expect(await retry.guarded()).not.toBeNull();
+				await changeFiniteProvider(retry, change);
+				expect(await retry.guarded()).toBeNull();
+				await retry.insert().catch(() => null);
+				expect(await retry.attempts()).toBe(1);
+			},
+		);
+		it("guarded retry cannot replace its original provider, origin or deadline", async () => {
+			const f = await finiteProviderFixture();
+			await f.insert();
+			const [original] = await f.all(
+				"SELECT * FROM provider_execution_attempts",
+			);
+			for (const column of [
+				"provider",
+				"request_model",
+				"send_before",
+				"origin_hash",
+				"policy_hash",
+				"authorized_at",
+				"billing_reservation_id",
+			]) {
+				const update = `UPDATE provider_execution_attempts SET ${column}=?`;
+				await f.run(update, "changed");
+				expect(await f.guarded()).toBeNull();
+				await f.run(update, original![column]);
+			}
+			expect(await f.guarded()).not.toBeNull();
+		});
+		it("SQL policy single binding preserves quoted custody and does not interpolate request text", async () => {
+			const f = nativeFixture(await setup());
+			await f.run("DELETE FROM billing_historical_exposures");
+			const name = "canonical' OR 1=1 --";
+			await f.run("UPDATE tedis SET isolate_agent_id=?", name);
+			const origin = ProviderExecutionOriginSchema.parse({
+				...f.origin,
+				root: { ...f.origin.root, objectName: name },
+				selected: { ...f.origin.selected, identityName: name },
+			});
+			const p = await prepareProviderExecutionAdmission(
+				f.db,
+				{
+					...identity,
+					id: "quoted",
+					organizationId: org,
+					tediId: tedi,
+					source: "kernel",
+					idempotencyKey: "quoted",
+					settlementMode: "external",
+					authorizedAt: iso(0),
+					sendBefore: iso(30000),
+					deploymentScope: providerDeploymentScope(identity),
+				},
+				origin,
+			);
+			await buildProviderExecutionInsertStatement(f.db, p.execution, p.guard);
+			expect(
+				await findProviderExecutionAdmission(f.db, org, "quoted", p.guard),
+			).not.toBeNull();
+			await f.run("UPDATE tedis SET isolate_agent_id=?", "other");
+			expect(
+				await findProviderExecutionAdmission(f.db, org, "quoted", p.guard),
+			).toBeNull();
+		});
+	});
+});
