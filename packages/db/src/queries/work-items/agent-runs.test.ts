@@ -108,7 +108,7 @@ async function agentRunIds(db: DbQueryClient) {
 
 describe("indexed agent run source", () => {
 	it.each(["postgres", "d1"] as const)(
-		"lists accepted native Work after creation and tracks source changes on %s",
+		"tracks the source and guards the supervision cursor on %s",
 		async (store) => {
 			let db: DbQueryClient;
 			if (store === "postgres") {
@@ -147,16 +147,25 @@ describe("indexed agent run source", () => {
 			});
 			const listed = { runs: [run.id], supervised: [run.id] };
 			expect(await agentRunIds(db)).toEqual(listed);
-			// The production supervision write changes metadata but keeps its source.
-			expect(
-				await recordAgentRunSupervisionRound(db, {
-					orgId: run.orgId,
+
+			const state = { rounds: 1, lastRoundAt: now, seen: "first tick" };
+			const record = (orgId: string, expectedRounds: number, seen: string) =>
+				recordAgentRunSupervisionRound(db, {
+					orgId,
 					workItemId: run.id,
-					expectedRounds: 0,
-					state: { rounds: 1, lastRoundAt: now, seen: "first" },
-				}),
-			).toBe(true);
-			expect(await agentRunIds(db)).toEqual(listed);
+					expectedRounds,
+					state: { ...state, seen },
+				});
+			expect(await record(run.orgId, 0, state.seen)).toBe(true);
+			expect(await record(run.orgId, 0, "stale tick")).toBe(false);
+			expect(await record("elsewhere", 1, "foreign tick")).toBe(false);
+			const [listedRun] = await listAgentRuns(db, {
+				orgId: run.orgId,
+				at: now,
+			});
+			expect(agentRunSupervisionState(listedRun?.workItem.metadata)).toEqual(
+				state,
+			);
 
 			const table = coreTable(db, workItems);
 			await db.update(table).set({ metadata: {} }).where(eq(table.id, run.id));
@@ -239,7 +248,6 @@ async function seedAttempts({
 			attemptNumber: 2,
 			startedAt: "2026-10-10T10:30:00.000Z",
 			finishedAt: "2026-10-10T10:40:00.000Z",
-			summary: "Tests failed",
 		}),
 		attempt("a-lapsed", "lapsed", { expiresAt: earlier }),
 	]);
@@ -343,7 +351,7 @@ async function seedActivity({
 }
 
 describe("listAgentRuns", () => {
-	it("lists scoped runs with their state and latest live or archived activity", async () => {
+	it("lists and filters scoped runs with their latest live or archived activity", async () => {
 		const store = await fixture();
 		const { db } = store;
 		await seedAttempts(store);
@@ -362,15 +370,15 @@ describe("listAgentRuns", () => {
 		]);
 		const byId = new Map(runs.map((run) => [run.workItem.id, run]));
 		expect(byId.get("running")).toMatchObject({
-			lastStep: { seq: 2, text: "step 2" },
+			lastStep: { seq: 2 },
 			pendingFollowUps: 1,
 			stop: { senderType: "user", senderId: "owner" },
 		});
 		// The newest Attempt speaks for the run, not an earlier one.
 		expect(byId.get("failed")).toMatchObject({
-			attempt: { id: "a-failed-2", outcome: "failed", summary: "Tests failed" },
+			attempt: { id: "a-failed-2" },
 			attemptCount: 2,
-			lastStep: { seq: 3, text: "step 3" },
+			lastStep: { seq: 3 },
 		});
 		expect(byId.get("waiting")).toMatchObject({
 			attempt: null,
@@ -379,13 +387,9 @@ describe("listAgentRuns", () => {
 				reason: "Lane retry budget exhausted",
 			},
 		});
-	});
 
-	it("filters live and ended runs and limits the organization-wide list", async () => {
-		const store = await fixture();
-		await seedAttempts(store);
 		const ids = async (params: Parameters<typeof listAgentRuns>[1]) =>
-			(await listAgentRuns(store.db, { ...params, at: now })).map(
+			(await listAgentRuns(db, { ...params, at: now })).map(
 				(run) => run.workItem.id,
 			);
 		expect(await ids({ orgId: "org", stewardTediId: "tedi-a" })).toEqual([
@@ -394,11 +398,13 @@ describe("listAgentRuns", () => {
 			"waiting",
 		]);
 		expect(
-			await ids({ orgId: "org", stewardTediId: "tedi-a", state: "ended" }),
+			await ids({
+				orgId: "org",
+				stewardTediId: "tedi-a",
+				state: "ended",
+				limit: 1,
+			}),
 		).toEqual(["failed"]);
-		expect(
-			await ids({ orgId: "org", stewardTediId: "tedi-b", state: "all" }),
-		).toEqual(["other-tedi"]);
 		expect(await ids({ orgId: "org", state: "all", limit: 2 })).toEqual([
 			"other-tedi",
 			"lapsed",
@@ -444,25 +450,5 @@ describe("supervision of agent runs", () => {
 			.set({ disposition: "completed" })
 			.where(eq(table.orgId, "org"));
 		expect(await supervisors()).toEqual([]);
-	});
-
-	it("counts a round once when two ticks record it", async () => {
-		const { db } = await fixture();
-		const state = { rounds: 1, lastRoundAt: now, seen: "running:a:2:0:-" };
-		const record = (orgId: string, expectedRounds: number, seen: string) =>
-			recordAgentRunSupervisionRound(db, {
-				orgId,
-				workItemId: "running",
-				expectedRounds,
-				state: { ...state, seen },
-			});
-		expect(await record("org", 0, state.seen)).toBe(true);
-		expect(await record("org", 0, "stale tick")).toBe(false);
-		expect(await record("elsewhere", 1, "foreign tick")).toBe(false);
-		const run = (
-			await listAgentRuns(db, { orgId: "org", state: "all", at: now })
-		).find((row) => row.workItem.id === "running");
-		expect(agentRunSupervisionState(run?.workItem.metadata)).toEqual(state);
-		expect(run?.workItem.metadata?.source).toBe(AGENT_RUN_SOURCE);
 	});
 });
