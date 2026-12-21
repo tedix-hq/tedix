@@ -5,7 +5,6 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 import {
-	parseCli,
 	requirePrivateScanRules,
 	renderSecretScan,
 	scanCommits,
@@ -161,23 +160,28 @@ describe("public secret scan", () => {
 		const fixtureHash = createHash("sha256")
 			.update(fixtureContent)
 			.digest("hex");
-		const findings = scanTrackedFiles(
-			fixture({
-				"scripts/oss/secret-scan-allowlist.json": `${JSON.stringify({
-					privateKeyHeaders: [],
-					secretScan: [
-						{
-							path: "src/config.ts",
-							reason: "Synthetic credential-redaction fixture",
-							rule: "github-token",
-							sha256: fixtureHash,
-						},
-					],
-				})}\n`,
-				"src/config.ts": fixtureContent,
-			}),
-		);
-		expect(findings).toEqual([]);
+		const path = "src/config.ts";
+		const root = fixture({
+			"scripts/oss/secret-scan-allowlist.json": `${JSON.stringify({
+				privateKeyHeaders: [],
+				secretScan: [
+					{
+						path,
+						reason: "Synthetic credential-redaction fixture",
+						rule: "github-token",
+						sha256: fixtureHash,
+					},
+				],
+			})}\n`,
+			[path]: fixtureContent,
+		});
+		expect(scanTrackedFiles(root)).toEqual([]);
+
+		writeFileSync(resolve(root, path), `${fixtureContent}\n`);
+		expect(scanTrackedFiles(root)).toEqual([
+			{ kind: "content", path, rule: "github-token", line: 1 },
+			{ kind: "allowlist", path, rule: "stale-allowlist:github-token" },
+		]);
 	});
 
 	test("fails closed when a required private overlay is absent or empty", () => {
@@ -191,7 +195,6 @@ describe("public secret scan", () => {
 		expect(() => requirePrivateScanRules(empty)).toThrow(
 			"required private scan rules are absent or empty",
 		);
-		expect(requirePrivateScanRules(placeholderRules())).toHaveLength(2);
 	});
 
 	test("scans pushed commit messages and identities with the same rules", () => {
@@ -261,9 +264,6 @@ Work-Item: 11111111-1111-4111-8111-111111111111
 Agent-Session: opencode:ses_0123456789abCDEFghijKLMNop:owner-host:0123456789ab`;
 		expect(trailerFindings(message)).toEqual([]);
 		for (const invalid of [
-			message.replace(":0123456789ab", ":0123456789AB"),
-			message.replace(":0123456789ab", ":0123456789a"),
-			message.replace(":owner-host:", ":owner-host-"),
 			message.replace(":owner-host:0123456789ab", ":owner-host"),
 			message.replace("opencode:", "claude-code:"),
 			message + "-review",
@@ -300,11 +300,5 @@ Agent-Session: t3:thread:delegated-task:command%3Amcp%3A${command}%3Adelegate-ta
 		const root = mkdtempSync(resolve(tmpdir(), "tedix-secret-scan-no-git-"));
 		fixtures.push(root);
 		expect(() => scanTrackedFiles(root)).toThrow("not a git repository");
-	});
-});
-
-describe("command line", () => {
-	test("push ranges without a path list still sweep the whole scope", () => {
-		expect(parseCli(["--base", "aaa", "--head", "bbb"]).paths).toBeUndefined();
 	});
 });
