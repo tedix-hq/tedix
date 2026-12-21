@@ -8,14 +8,16 @@ import {
 	type CheckResult,
 	checkGateway,
 	checkHealth,
-	exchangeWorkloadCredential,
 	healthProblem,
-	parseArgs,
-	runSmoke,
+} from "./postdeploy-smoke-checks";
+import {
+	exchangeWorkloadCredential,
 	sessionExchangeBody,
 	type SmokeClient,
 	WORK_LIST_CALLABLE,
-} from "./postdeploy-smoke";
+} from "./postdeploy-smoke-client";
+import { parseArgs } from "./postdeploy-smoke-options";
+import { runSmoke } from "./postdeploy-smoke";
 
 const ORG = "00000000-0000-4000-8000-000000000001";
 const PRINCIPAL = "00000000-0000-4000-8000-000000000002";
