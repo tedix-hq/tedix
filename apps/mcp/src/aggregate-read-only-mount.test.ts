@@ -1,28 +1,22 @@
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 const { getApiClient, getBySlugWithTools, mountMcp, buildMcpServer } =
 	vi.hoisted(() => {
-		const getByDomain = vi.fn();
 		const getBySlugWithTools = vi.fn();
 		return {
-			getByDomain,
 			getBySlugWithTools,
 			getApiClient: vi.fn(() => ({
-				apps: { getByDomain, getBySlugWithTools },
+				apps: { getByDomain: vi.fn(), getBySlugWithTools },
 				osTenant: {
 					personalAgentSession: vi.fn(async () => ({
 						status: "not_configured",
 					})),
 				},
 			})),
-			mountMcp: vi.fn(
-				async () =>
-					new Response(JSON.stringify({ ok: true }), {
-						status: 200,
-						headers: { "Content-Type": "application/json" },
-					}),
+			mountMcp: async () => Response.json({ ok: true }),
+			buildMcpServer: vi.fn(
+				async (_app: { tools: Array<{ toolId: string }> }) => ({}),
 			),
-			buildMcpServer: vi.fn(async () => ({}) as unknown),
 		};
 	});
 
@@ -109,7 +103,8 @@ function appResponse(
 }
 
 async function mountedToolIds(hostSlug: string, prefix = "vendor__") {
-	const response = await worker.fetch(
+	buildMcpServer.mockClear();
+	await worker.fetch(
 		new Request(`https://${hostSlug}.mcp.tedix.tech/mcp`, {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
@@ -118,19 +113,17 @@ async function mountedToolIds(hostSlug: string, prefix = "vendor__") {
 		createEnv(),
 		createExecutionContext(),
 	);
-	expect(response.status).toBe(200);
-	const cached = (buildMcpServer.mock.calls[0] as unknown[])[0] as {
-		tools: Array<{ toolId: string }>;
-	};
+	const mounted = buildMcpServer.mock.lastCall?.[0];
+	if (!mounted) throw new Error(`No server mounted for ${hostSlug}`);
 	// Platform built-ins are always present; this asserts the aggregated surface.
-	return cached.tools
+	return mounted.tools
 		.map((entry) => entry.toolId)
-		.filter((toolId) => toolId.startsWith(prefix));
+		.filter((toolId) => toolId.startsWith(prefix))
+		.sort();
 }
 
 describe("read-only aggregate mounting", () => {
-	beforeEach(() => {
-		vi.clearAllMocks();
+	it("mounts only the source's read tools when the entry declares readOnly", async () => {
 		const source = appResponse("source-app", undefined, [
 			tool("read_record", "read"),
 			tool("edit_record", "write"),
@@ -141,26 +134,20 @@ describe("read-only aggregate mounting", () => {
 		getBySlugWithTools.mockImplementation(async ({ slug }: { slug: string }) =>
 			slug === "source-app"
 				? source
-				: slug === "gateway-rule"
-					? appResponse(
-							"gateway-rule",
-							{
-								authMode: "public",
-								aggregateApps: [
-									{ slug: "source-app", prefix: "vendor", readOnly: true },
-								],
-							},
-							[],
-						)
-					: appResponse(
-							"gateway-open",
-							{
-								authMode: "public",
-								aggregateApps: [{ slug: "source-app", prefix: "vendor" }],
-							},
-							[],
-						),
+				: appResponse(
+						slug,
+						{
+							authMode: "public",
+							aggregateApps: [
+								{ slug: "source-app", prefix: "vendor", readOnly: true },
+							],
+						},
+						[],
+					),
 		);
+		expect(await mountedToolIds("gateway-rule")).toEqual([
+			"vendor__read_record",
+		]);
 	});
 
 	it("does not forward a public app caller without a workspace principal", async () => {
@@ -202,12 +189,6 @@ describe("read-only aggregate mounting", () => {
 		expect(forward).not.toHaveBeenCalled();
 	});
 
-	it("mounts only the source's read tools when the entry declares readOnly", async () => {
-		expect(await mountedToolIds("gateway-rule")).toEqual([
-			"vendor__read_record",
-		]);
-	});
-
 	it("keeps staff tools out of every gateway but the platform operator's", async () => {
 		const rpc = (toolId: string, endpoint: string) => ({
 			...tool(toolId, "write"),
@@ -225,10 +206,9 @@ describe("read-only aggregate mounting", () => {
 		expect(await mountedToolIds("acme-unified", "tedix__")).toEqual([
 			"tedix__use_usage_reset",
 		]);
-		buildMcpServer.mockClear();
 		expect(await mountedToolIds("tedix-unified", "tedix__")).toEqual([
-			"tedix__use_usage_reset",
 			"tedix__grant_usage_reset",
+			"tedix__use_usage_reset",
 		]);
 	});
 });
