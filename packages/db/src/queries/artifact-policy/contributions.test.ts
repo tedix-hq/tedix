@@ -1,26 +1,49 @@
 import { coreTable } from "../../core-store/client";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPostgres } from "../../test/test-postgres";
-import {
-	tediArtifactContributionReceipts,
-	tediArtifacts,
-} from "../../schema/tedi-artifacts";
+import { tediArtifacts } from "../../schema/tedi-artifacts";
+import { tediRuntimeEvents } from "../../schema/runtime-event-ledgers";
 import {
 	recordTediArtifactContributionReceipt,
 	TediArtifactContributionReceiptConflictError,
 } from "./contributions";
 
-async function fixture() {
+async function fixture(
+	artifact: Partial<typeof tediArtifacts.$inferInsert> = {},
+	eventPayload = producerPayload,
+) {
 	const fixture = await createMigratedPostgres();
 	onTestFinished(fixture.close);
 	await fixture.engine.exec(`
 		INSERT INTO organizations (id, name, slug) VALUES ('org-1','One','one'), ('org-2','Two','two');
 		INSERT INTO tedis (id, organization_id, name, slug) VALUES ('tedi-1','org-1','One','one'), ('tedi-2','org-2','Two','two');
-		INSERT INTO tedi_runtime_events (id, organization_id, tedi_id, kind, conversation_id, run_id, payload, runtime_backend, created_at)
-		VALUES ('event-1','org-1','tedi-1','tool.completed','conversation-1','run-1','${JSON.stringify(producerPayload).replaceAll("'", "''")}','cloudflare-agents','2026-09-23T00:00:00.000Z'),
-		('event-2','org-1','tedi-1','tool.completed','conversation-1','run-1','${JSON.stringify(producerPayload).replaceAll("'", "''")}','cloudflare-agents','2026-09-23T00:00:01.000Z');
 	`);
-	return fixture;
+	const { db } = fixture;
+	await db.insert(coreTable(db, tediRuntimeEvents)).values({
+		id: receipt.producerRuntimeEventId,
+		organizationId: receipt.organizationId,
+		tediId: receipt.tediId,
+		kind: "tool.completed",
+		conversationId: receipt.conversationId,
+		runId: receipt.runId,
+		payload: eventPayload,
+		runtimeBackend: "cloudflare-agents",
+		createdAt: receipt.createdAt,
+	});
+	await db.insert(coreTable(db, tediArtifacts)).values({
+		id: receipt.artifactId,
+		organizationId: receipt.organizationId,
+		tediId: receipt.tediId,
+		conversationId: receipt.conversationId,
+		runId: receipt.runId,
+		kind: "file",
+		name: "private.txt",
+		contentDigest: receipt.contentDigest,
+		accessClassification: "runtime_private",
+		publicationState: "ready",
+		...artifact,
+	});
+	return db;
 }
 
 const digest = "a".repeat(64);
@@ -52,18 +75,10 @@ const receipt = {
 
 describe("artifact contribution receipts", () => {
 	it("binds a null-conversation legacy claim only when the trusted caller explicitly authorizes it", async () => {
-		const { db } = await fixture();
-		await db.insert(coreTable(db, tediArtifacts)).values({
-			id: receipt.artifactId,
-			organizationId: receipt.organizationId,
-			tediId: receipt.tediId,
+		const db = await fixture({
 			conversationId: null,
-			runId: receipt.runId,
 			kind: "log",
 			name: "workstation_process/job/stdout.log",
-			contentDigest: receipt.contentDigest,
-			accessClassification: "runtime_private",
-			publicationState: "ready",
 		});
 		await expect(
 			recordTediArtifactContributionReceipt(db, receipt),
@@ -85,20 +100,14 @@ describe("artifact contribution receipts", () => {
 		).toBe(true);
 	});
 
-	it("records one append-only receipt for an exact ready runtime-private artifact and replays exactly", async () => {
-		const { db } = await fixture();
-		await db.insert(coreTable(db, tediArtifacts)).values({
-			id: receipt.artifactId,
-			organizationId: receipt.organizationId,
-			tediId: receipt.tediId,
-			conversationId: receipt.conversationId,
-			runId: receipt.runId,
-			kind: "file",
-			name: "private.txt",
-			contentDigest: receipt.contentDigest,
-			accessClassification: "runtime_private",
-			publicationState: "ready",
-		});
+	it("leaves the receipt unclaimed after a bad digest and accepts only an exact replay", async () => {
+		const db = await fixture();
+		await expect(
+			recordTediArtifactContributionReceipt(db, {
+				...receipt,
+				observationDigest: "f".repeat(64),
+			}),
+		).rejects.toBeInstanceOf(TediArtifactContributionReceiptConflictError);
 		expect(
 			(await recordTediArtifactContributionReceipt(db, receipt)).created,
 		).toBe(true);
@@ -108,34 +117,9 @@ describe("artifact contribution receipts", () => {
 		await expect(
 			recordTediArtifactContributionReceipt(db, {
 				...receipt,
-				observationDigest: "c".repeat(64),
+				createdAt: "2026-09-23T00:00:01.000Z",
 			}),
 		).rejects.toBeInstanceOf(TediArtifactContributionReceiptConflictError);
-	});
-
-	it("rejects an incorrect observation digest before the first insert", async () => {
-		const { db } = await fixture();
-		await db.insert(coreTable(db, tediArtifacts)).values({
-			id: receipt.artifactId,
-			organizationId: receipt.organizationId,
-			tediId: receipt.tediId,
-			conversationId: receipt.conversationId,
-			runId: receipt.runId,
-			kind: "file",
-			name: "private.txt",
-			contentDigest: receipt.contentDigest,
-			accessClassification: "runtime_private",
-			publicationState: "ready",
-		});
-		await expect(
-			recordTediArtifactContributionReceipt(db, {
-				...receipt,
-				observationDigest: "f".repeat(64),
-			}),
-		).rejects.toBeInstanceOf(TediArtifactContributionReceiptConflictError);
-		expect(
-			await db.select().from(tediArtifactContributionReceipts),
-		).toHaveLength(0);
 	});
 
 	it.each([
@@ -145,19 +129,7 @@ describe("artifact contribution receipts", () => {
 		["wrong run", { runId: "run-2" }],
 		["wrong digest", { contentDigest: "c".repeat(64) }],
 	])("rejects %s claims", async (_name, patch) => {
-		const { db } = await fixture();
-		await db.insert(coreTable(db, tediArtifacts)).values({
-			id: receipt.artifactId,
-			organizationId: receipt.organizationId,
-			tediId: receipt.tediId,
-			conversationId: receipt.conversationId,
-			runId: receipt.runId,
-			kind: "file",
-			name: "private.txt",
-			contentDigest: receipt.contentDigest,
-			accessClassification: "runtime_private",
-			publicationState: "ready",
-		});
+		const db = await fixture();
 		await expect(
 			recordTediArtifactContributionReceipt(db, { ...receipt, ...patch }),
 		).rejects.toBeInstanceOf(TediArtifactContributionReceiptConflictError);
@@ -169,16 +141,7 @@ describe("artifact contribution receipts", () => {
 		["explicit shareable", "explicit_shareable"],
 		["source derived", "source_derived"],
 	] as const)("rejects %s artifacts", async (state, classification) => {
-		const { db } = await fixture();
-		await db.insert(coreTable(db, tediArtifacts)).values({
-			id: receipt.artifactId,
-			organizationId: receipt.organizationId,
-			tediId: receipt.tediId,
-			conversationId: receipt.conversationId,
-			runId: receipt.runId,
-			kind: "file",
-			name: "private.txt",
-			contentDigest: receipt.contentDigest,
+		const db = await fixture({
 			accessClassification: classification,
 			publicationState: state === "pending" ? "pending" : "ready",
 		});
@@ -188,50 +151,17 @@ describe("artifact contribution receipts", () => {
 	});
 
 	it.each([
-		[
-			"missing artifact membership",
-			{
-				...producerPayload,
-				artifactContributionReceipt: {
-					...producerPayload.artifactContributionReceipt,
-					artifactIds: ["other"],
-				},
+		["missing artifact membership", { artifactIds: ["other"] }],
+		["different completeness", { completeness: "unavailable" }],
+		["different observations", { observations: [] }],
+	])("rejects canonical event payloads with %s", async (_name, patch) => {
+		const payload = {
+			artifactContributionReceipt: {
+				...producerPayload.artifactContributionReceipt,
+				...patch,
 			},
-		],
-		[
-			"different completeness",
-			{
-				...producerPayload,
-				artifactContributionReceipt: {
-					...producerPayload.artifactContributionReceipt,
-					completeness: "unavailable",
-				},
-			},
-		],
-		[
-			"different observations",
-			{
-				...producerPayload,
-				artifactContributionReceipt: {
-					...producerPayload.artifactContributionReceipt,
-					observations: [],
-				},
-			},
-		],
-	])("rejects canonical event payloads with %s", async (_name, payload) => {
-		const { db } = await fixture();
-		await db.insert(coreTable(db, tediArtifacts)).values({
-			id: receipt.artifactId,
-			organizationId: receipt.organizationId,
-			tediId: receipt.tediId,
-			conversationId: receipt.conversationId,
-			runId: receipt.runId,
-			kind: "file",
-			name: "private.txt",
-			contentDigest: receipt.contentDigest,
-			accessClassification: "runtime_private",
-			publicationState: "ready",
-		});
+		};
+		const db = await fixture({}, payload);
 		await expect(
 			recordTediArtifactContributionReceipt(db, {
 				...receipt,
