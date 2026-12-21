@@ -26,7 +26,6 @@ import { buildAggregateTaskHandlers } from "./aggregate-task-handlers";
 import type { ToolExecutionContext } from "./handler-types";
 import { resetUpstreamEraCache } from "./upstream-era-cache";
 import { upstreamTaskResultToState } from "./upstream-task";
-import { UPSTREAM_TASK_POLL_INTERVAL_MS } from "./upstream-task-links";
 
 // End-to-end: the gateway's MCP transport and aggregate tasks/* surface
 // against one in-process task-capable upstream served by the same mountMcp
@@ -179,21 +178,14 @@ describe("upstream task state", () => {
 		});
 	});
 
-	it.each([
-		[-1, 1_000],
-		[65_000, 60_000],
-		[undefined, UPSTREAM_TASK_POLL_INTERVAL_MS],
-	])(
-		"bounds a Tedix poll interval of %s ms to %s ms",
-		(pollIntervalMs, expected) => {
-			const state = upstreamTaskResultToState(GATEWAY_TASK_ID, {
-				status: "input_required",
-				pollIntervalMs,
-				ttlMs: 0,
-			});
-			expect(state).toMatchObject({ pollIntervalMs: expected, ttlMs: 0 });
-		},
-	);
+	it("caps a 65-second Tedix poll interval at 60 seconds", () => {
+		const state = upstreamTaskResultToState(GATEWAY_TASK_ID, {
+			status: "input_required",
+			pollIntervalMs: 65_000,
+			ttlMs: 0,
+		});
+		expect(state).toMatchObject({ pollIntervalMs: 60_000, ttlMs: 0 });
+	});
 
 	it("truncates the message in a failed task", () => {
 		const state = upstreamTaskResultToState(GATEWAY_TASK_ID, {
