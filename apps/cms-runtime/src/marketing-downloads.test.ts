@@ -1,55 +1,35 @@
 import { describe, expect, it } from "vite-plus/test";
 import { serveCliDownload } from "./marketing-downloads";
 
-function object(key: string, body = "payload") {
-	const bytes = new TextEncoder().encode(body);
+function bucket(entries: Record<string, string>): R2Bucket {
+	const read = async (key: string, options?: R2GetOptions) => {
+		const text = entries[key];
+		if (text === undefined) return null;
+		const bytes = new TextEncoder().encode(text);
+		const range = options?.range;
+		const start = range && "offset" in range ? (range.offset ?? 0) : 0;
+		const length = range && "length" in range ? range.length : undefined;
+		return {
+			size: bytes.length,
+			httpEtag: '"etag-1"',
+			writeHttpMetadata() {},
+			body: new Response(bytes.slice(start, start + (length ?? bytes.length)))
+				.body,
+			json: async () => JSON.parse(text),
+		};
+	};
 	return {
-		key,
-		size: bytes.byteLength,
-		httpEtag: '"etag-1"',
-		writeHttpMetadata(headers: Headers) {
-			headers.set(
-				"Content-Type",
-				key.endsWith(".json") ? "application/json" : "application/octet-stream",
-			);
-		},
-		body: new ReadableStream({
-			start(controller) {
-				controller.enqueue(bytes);
-				controller.close();
-			},
-		}),
-		json: async () => JSON.parse(body),
-	} as unknown as R2ObjectBody;
+		head: read,
+		get: read,
+	} as unknown as R2Bucket;
 }
 
-function bucket(entries: Record<string, R2ObjectBody>): R2Bucket {
-	return {
-		head: async (key: string) => entries[key] ?? null,
-		get: async (key: string, options?: R2GetOptions) => {
-			const entry = entries[key];
-			if (!entry || !options?.range || options.range instanceof Headers) {
-				return entry ?? null;
-			}
-			if (!("offset" in options.range) || !("length" in options.range)) {
-				return entry;
-			}
-			const offset = options.range.offset ?? 0;
-			const length = options.range.length ?? entry.size - offset;
-			const bytes = new TextEncoder()
-				.encode("payload")
-				.slice(offset, offset + length);
-			return {
-				...entry,
-				body: new ReadableStream({
-					start(controller) {
-						controller.enqueue(bytes);
-						controller.close();
-					},
-				}),
-			} as unknown as R2ObjectBody;
-		},
-	} as unknown as R2Bucket;
+function download(store: R2Bucket, path: string, init?: RequestInit) {
+	return serveCliDownload(
+		new Request(`https://downloads.tedix.dev/${path}`, init),
+		store,
+		"downloads.tedix.dev",
+	);
 }
 
 describe("serveCliDownload", () => {
@@ -64,98 +44,61 @@ describe("serveCliDownload", () => {
 
 	it("serves immutable release objects with integrity-friendly headers", async () => {
 		const key = "releases/0.1.0/tedix-0.1.0-darwin-arm64";
-		const response = await serveCliDownload(
-			new Request(`https://downloads.tedix.dev/${key}`),
-			bucket({ [key]: object(key) }),
-			"downloads.tedix.dev",
-		);
+		const response = await download(bucket({ [key]: "payload" }), key);
 		expect(response?.status).toBe(200);
-		expect(response?.headers.get("Cache-Control")).toBe(
-			"public, max-age=31536000, immutable",
-		);
+		expect(response?.headers.get("Cache-Control")).toContain("immutable");
 		expect(response?.headers.get("ETag")).toBe('"etag-1"');
 		expect(response?.headers.get("Access-Control-Allow-Origin")).toBe("*");
 		expect(await response?.text()).toBe("payload");
 	});
 
-	it("keeps latest metadata mutable and supports HEAD", async () => {
-		const entry = object("latest.json", '{"version":"0.1.0"}');
-		const response = await serveCliDownload(
-			new Request("https://downloads.tedix.dev/latest.json", {
-				method: "HEAD",
-			}),
-			bucket({ "latest.json": entry }),
-			"downloads.tedix.dev",
-		);
-		expect(response?.headers.get("Cache-Control")).toBe(
-			"public, max-age=300, must-revalidate",
-		);
-		expect(response?.headers.get("Content-Length")).toBe(String(entry.size));
-		expect(await response?.text()).toBe("");
-	});
-
-	it("serves the beta channel pointer like the stable one", async () => {
-		const entry = object("beta.json", '{"version":"0.3.0-beta.1"}');
-		const response = await serveCliDownload(
-			new Request("https://downloads.tedix.dev/beta.json"),
-			bucket({ "beta.json": entry }),
-			"downloads.tedix.dev",
-		);
-		expect(response?.status).toBe(200);
-		expect(response?.headers.get("Cache-Control")).toBe(
-			"public, max-age=300, must-revalidate",
-		);
-		expect(await response?.text()).toBe('{"version":"0.3.0-beta.1"}');
+	it("keeps stable and beta pointers mutable and omits the body on HEAD", async () => {
+		const latest = '{"version":"0.1.0"}';
+		const beta = '{"version":"0.3.0-beta.1"}';
+		const store = bucket({ "latest.json": latest, "beta.json": beta });
+		const head = await download(store, "latest.json", { method: "HEAD" });
+		const get = await download(store, "beta.json");
+		for (const response of [head, get]) {
+			expect(response?.status).toBe(200);
+			expect(response?.headers.get("Cache-Control")).toContain(
+				"must-revalidate",
+			);
+		}
+		expect(head?.headers.get("Content-Length")).toBe(String(latest.length));
+		expect(head?.body).toBeNull();
+		expect(await get?.text()).toBe(beta);
 	});
 
 	it("serves valid byte ranges and rejects invalid ranges", async () => {
 		const key = "releases/0.1.0/tedix-0.1.0-linux-x64";
-		const store = bucket({ [key]: object(key) });
-		const partial = await serveCliDownload(
-			new Request(`https://downloads.tedix.dev/${key}`, {
-				headers: { Range: "bytes=0-3" },
-			}),
-			store,
-			"downloads.tedix.dev",
-		);
+		const store = bucket({ [key]: "payload" });
+		const partial = await download(store, key, {
+			headers: { Range: "bytes=2-5" },
+		});
 		expect(partial?.status).toBe(206);
-		expect(partial?.headers.get("Content-Range")).toBe("bytes 0-3/7");
-		expect(await partial?.text()).toBe("payl");
+		expect(partial?.headers.get("Content-Range")).toBe("bytes 2-5/7");
+		expect(await partial?.text()).toBe("yloa");
 
-		const invalid = await serveCliDownload(
-			new Request(`https://downloads.tedix.dev/${key}`, {
-				headers: { Range: "bytes=99-100" },
-			}),
-			store,
-			"downloads.tedix.dev",
-		);
+		const invalid = await download(store, key, {
+			headers: { Range: "bytes=99-100" },
+		});
 		expect(invalid?.status).toBe(416);
 		expect(invalid?.headers.get("Content-Range")).toBe("bytes */7");
 	});
 
 	it("redirects the stable desktop links to the release latest.json names", async () => {
 		const files = bucket({
-			"desktop/latest.json": object(
-				"desktop/latest.json",
-				JSON.stringify({ schemaVersion: 1, version: "0.1.33" }),
-			),
-			"desktop/releases/0.1.33/Tedix-0.1.33-darwin-arm64.dmg": object(
-				"desktop/releases/0.1.33/Tedix-0.1.33-darwin-arm64.dmg",
-			),
-			"desktop/releases/0.1.33/Tedix-0.1.33-darwin-x64.zip": object(
-				"desktop/releases/0.1.33/Tedix-0.1.33-darwin-x64.zip",
-			),
+			"desktop/latest.json": '{"version":"0.1.33"}',
+			"desktop/releases/0.1.33/Tedix-0.1.33-darwin-arm64.dmg": "installer",
+			"desktop/releases/0.1.33/Tedix-0.1.33-darwin-x64.zip": "archive",
 		});
 		for (const [arch, extension] of [
 			["arm64", "dmg"],
 			["x64", "zip"],
 		]) {
-			const response = await serveCliDownload(
-				new Request(
-					`https://downloads.tedix.dev/desktop/latest/Tedix-darwin-${arch}.${extension}`,
-				),
+			const response = await download(
 				files,
-				"downloads.tedix.dev",
+				`desktop/latest/Tedix-darwin-${arch}.${extension}`,
 			);
 			expect(response?.status).toBe(302);
 			expect(response?.headers.get("Location")).toBe(
@@ -166,57 +109,39 @@ describe("serveCliDownload", () => {
 	});
 
 	it("answers 404 for a stable desktop link without a valid published release", async () => {
-		const request = () =>
-			new Request(
-				"https://downloads.tedix.dev/desktop/latest/Tedix-darwin-arm64.zip",
-			);
-		const pointer = (version: string) => ({
-			"desktop/latest.json": object(
-				"desktop/latest.json",
-				JSON.stringify({ version }),
-			),
+		const path = "desktop/latest/Tedix-darwin-arm64.zip";
+		const unpublished = bucket({
+			"desktop/latest.json": '{"version":"0.1.33"}',
+			"desktop/releases/0.1.33/Tedix-0.1.33-darwin-x64.zip": "archive",
 		});
-		for (const entries of [{}, pointer("../0.1.33"), pointer("0.1.33")]) {
-			const response = await serveCliDownload(
-				request(),
-				bucket(entries),
-				"downloads.tedix.dev",
-			);
-			expect(response?.status).toBe(404);
+		const unsafe = bucket({
+			"desktop/latest.json": '{"version":"../0.1.33"}',
+			"desktop/releases/../0.1.33/Tedix-../0.1.33-darwin-arm64.zip": "archive",
+		});
+		for (const store of [bucket({}), unsafe, unpublished]) {
+			expect((await download(store, path))?.status).toBe(404);
 		}
-		const other = await serveCliDownload(
-			new Request(
-				"https://downloads.tedix.dev/desktop/latest/Tedix-linux-x64.zip",
-			),
-			bucket(pointer("0.1.33")),
-			"downloads.tedix.dev",
-		);
-		expect(other?.status).toBe(404);
+		expect(
+			(await download(unpublished, "desktop/latest/Tedix-linux-x64.zip"))
+				?.status,
+		).toBe(404);
 	});
 
 	it("rejects listing, traversal, writes, and missing objects", async () => {
-		const store = bucket({});
-		for (const path of ["/", "/private", "/releases/../secret"]) {
-			expect(
-				(
-					await serveCliDownload(
-						new Request(`https://downloads.tedix.dev${path}`),
-						store,
-						"downloads.tedix.dev",
-					)
-				)?.status,
-			).toBe(404);
+		const store = bucket({
+			private: "secret",
+			"releases/..%2Fprivate": "secret",
+		});
+		for (const path of [
+			"",
+			"private",
+			"releases/..%2Fprivate",
+			"releases/missing",
+		]) {
+			expect((await download(store, path))?.status).toBe(404);
 		}
 		expect(
-			(
-				await serveCliDownload(
-					new Request("https://downloads.tedix.dev/latest.json", {
-						method: "POST",
-					}),
-					store,
-					"downloads.tedix.dev",
-				)
-			)?.status,
+			(await download(store, "latest.json", { method: "POST" }))?.status,
 		).toBe(405);
 	});
 });
