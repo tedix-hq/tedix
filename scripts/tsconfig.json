@@ -113,6 +113,8 @@
 		"lint-public-quality.ts",
 		"lint-public-quality.test.ts",
 		"lint-wrangler.ts",
+		"lint-wrangler-hazards.ts",
+		"lint-wrangler-parity.ts",
 		"mcp/sync-tool-schemas.ts",
 		"mcp/sync-tool-schemas.test.ts",
 		"mcp/tool-schema-projection-endpoints.ts",
