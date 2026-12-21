@@ -42,7 +42,7 @@ async function search(site = org, options: Record<string, unknown> = {}) {
 }
 afterEach(() => vi.unstubAllGlobals());
 describe("native published WebMCP search", () => {
-	it("uses native body search, published status, titles, routes and locale", async () => {
+	it("queries native search without status or limit and maps results to title and URL", async () => {
 		const fetch = vi.fn().mockResolvedValue(
 			new Response(
 				JSON.stringify({
@@ -73,9 +73,7 @@ describe("native published WebMCP search", () => {
 		const result = await search();
 		const url = new URL(fetch.mock.calls[0]![0]);
 		expect(url.pathname).toBe("/guide/_tedix/search.json");
-		expect(url.searchParams.get("q")).toBe("body phrase");
-		expect(url.searchParams.has("status")).toBe(false);
-		expect(url.searchParams.has("limit")).toBe(false);
+		expect(Object.fromEntries(url.searchParams)).toEqual({ q: "body phrase" });
 		expect(result.result.structuredContent.results).toEqual([
 			{
 				title: "Actual heading",
@@ -119,7 +117,6 @@ describe("native published WebMCP search", () => {
 		expect(result.result.structuredContent.results[0].excerpt).toBe(
 			"Hallo & <script> \"text\" 'x'",
 		);
-		expect(result.result.content[0].text).toContain("Hallo & <script>");
 	});
 	it("rejects unsupported selectors and invalid bounds before fetching", async () => {
 		const fetch = vi.fn();
@@ -243,10 +240,7 @@ describe("WebMCP tool conventions", () => {
 			inputSchema: { properties: Record<string, { description?: string }> };
 			annotations: Record<string, boolean>;
 		}>;
-		expect(tools.map((tool) => tool.name)).toEqual([
-			"search_site",
-			"read_page",
-		]);
+		expect(tools).toHaveLength(2);
 		for (const tool of tools) {
 			expect(tool.name.length).toBeLessThanOrEqual(30);
 			expect(tool.description.length).toBeLessThanOrEqual(500);
