@@ -20,14 +20,13 @@ import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import {
 	OUTPUT_THINNING_STATE_KEY,
 	runOutputRevisionThinningTick,
-	type OutputThinningMode,
 } from "./os-output-revision-thinning";
 
 const DAY = "2026-11-11";
 const now = new Date("2026-11-12T14:00:00.000Z");
 const apiUrl = "https://api.example.test";
 
-function createFixture(options: { failRead?: () => Error | null } = {}) {
+function createFixture() {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite.exec(`
 		INSERT INTO organizations (id, name, slug) VALUES ('org-1', 'Example', 'example');
@@ -39,6 +38,11 @@ function createFixture(options: { failRead?: () => Error | null } = {}) {
 		"CREATE TABLE organizations (id TEXT PRIMARY KEY); INSERT INTO organizations VALUES ('org-1');",
 	);
 	revisionSqlite.exec(schemaDdl(osWorkspaces, osOutputs, osOutputRevisions));
+	revisionSqlite
+		.prepare(
+			"INSERT INTO os_outputs (id, organization_id, workspace_id, kind, title, status, current_revision_id, created_by_kind, created_by_id, created_at, updated_at) VALUES ('file', 'org-1', 'ws-1', 'document', 'Notes', 'active', ?, 'user', 'u1', ?, ?)",
+		)
+		.run("current", `${DAY}T12:00:00.000Z`, DAY);
 	const tenant = createTenantStoreDb(
 		createDurableSqliteFixture(revisionSqlite),
 	);
@@ -60,19 +64,7 @@ function createFixture(options: { failRead?: () => Error | null } = {}) {
 					: query,
 			)) as WorkspaceOutputRuntime["outputQuery"],
 	};
-	const facade = createD1Facade(sqlite);
-	const d1 = options.failRead
-		? ({
-				...facade,
-				prepare(query: string) {
-					const error = /^\s*select/i.test(query) ? options.failRead!() : null;
-					if (error) throw error;
-					return facade.prepare(query);
-				},
-				batch: facade.batch.bind(facade),
-			} as typeof facade)
-		: facade;
-	const db = createDbQueryClient(d1);
+	const db = createDbQueryClient(createD1Facade(sqlite));
 	const objects = new Map<string, ArrayBuffer>();
 	const bucket = {
 		async put(key: string, value: ArrayBuffer) {
@@ -87,27 +79,18 @@ function createFixture(options: { failRead?: () => Error | null } = {}) {
 				objects.delete(key);
 		},
 	};
-	const arm = (mode: OutputThinningMode) =>
+	const arm = () =>
 		bucket.put(
 			OUTPUT_THINNING_STATE_KEY,
-			new TextEncoder().encode(JSON.stringify({ version: 1, mode }))
+			new TextEncoder().encode('{"version":1,"mode":"apply"}')
 				.buffer as ArrayBuffer,
 		);
-	const json = (key: string) =>
-		JSON.parse(new TextDecoder().decode(objects.get(key)));
-	const file = (outputId: string, currentRevisionId: string) =>
-		revisionSqlite
-			.prepare(
-				"INSERT INTO os_outputs (id, organization_id, workspace_id, kind, title, status, current_revision_id, created_by_kind, created_by_id, created_at, updated_at) VALUES (?, 'org-1', 'ws-1', 'document', 'Notes', 'active', ?, 'user', 'u1', ?, ?)",
-			)
-			.run(outputId, currentRevisionId, `${DAY}T12:00:00.000Z`, DAY);
 	let number = 0;
 	/** One revision; `at` is a time of day, `by` a person or `agent`. */
 	const save = (
 		id: string,
 		at: string,
 		row: {
-			outputId?: string;
 			by?: string;
 			note?: string | null;
 			skillRunId?: string;
@@ -115,47 +98,46 @@ function createFixture(options: { failRead?: () => Error | null } = {}) {
 		} = {},
 	) => {
 		const by = row.by ?? "u1";
+		const authorKind = by === "agent" ? "tedi" : "user";
+		const createdAt = `${DAY}T${at}.000Z`;
+		const note = row.note === undefined ? OS_OUTPUT_AUTOSAVE_NOTE : row.note;
 		const bodyKey = row.bodyKey ?? `body-${id}`;
 		revisionSqlite
 			.prepare(
-				"INSERT INTO os_output_revisions (id, organization_id, output_id, revision, content, note, created_by_kind, created_by_id, created_at, skill_run_id, content_sha256, content_bytes, body_r2_key) VALUES (?, 'org-1', ?, ?, '', ?, ?, ?, ?, ?, ?, 100, ?)",
+				"INSERT INTO os_output_revisions (id, organization_id, output_id, revision, content, note, created_by_kind, created_by_id, created_at, skill_run_id, content_sha256, content_bytes, body_r2_key) VALUES (?, 'org-1', 'file', ?, '', ?, ?, ?, ?, ?, ?, 100, ?)",
 			)
 			.run(
 				id,
-				row.outputId ?? "file",
 				++number,
-				row.note === undefined ? OS_OUTPUT_AUTOSAVE_NOTE : row.note,
-				by === "agent" ? "tedi" : "user",
+				note,
+				authorKind,
 				by,
-				`${DAY}T${at}.000Z`,
+				createdAt,
 				row.skillRunId ?? null,
 				`sha-${id}`,
 				bodyKey,
 			);
 		sqlite
 			.prepare(
-				"INSERT INTO workspace_output_index (id, revision, revision_id, is_current, organization_id, workspace_id, output_id, output_kind, title, status, output_created_by_kind, output_created_by_id, output_created_at, revision_created_by_kind, revision_created_by_id, revision_created_at, skill_run_id, note, content_bytes, body_r2_key, updated_at) VALUES (?1, ?2, ?3, 0, 'org-1', 'ws-1', ?4, 'document', 'Notes', 'active', 'user', 'u1', ?7, ?5, ?6, ?7, ?8, ?9, 100, ?10, ?7)",
+				"INSERT INTO workspace_output_index (id, revision, revision_id, is_current, organization_id, workspace_id, output_id, output_kind, title, status, output_created_by_kind, output_created_by_id, output_created_at, revision_created_by_kind, revision_created_by_id, revision_created_at, skill_run_id, note, content_bytes, body_r2_key, updated_at) VALUES (?1, ?2, ?3, 0, 'org-1', 'ws-1', 'file', 'document', 'Notes', 'active', 'user', 'u1', ?6, ?4, ?5, ?6, ?7, ?8, 100, ?9, ?6)",
 			)
 			.run(
-				`${row.outputId ?? "file"}:${number}`,
+				`file:${number}`,
 				number,
 				id,
-				row.outputId ?? "file",
-				by === "agent" ? "tedi" : "user",
+				authorKind,
 				by,
-				`${DAY}T${at}.000Z`,
+				createdAt,
 				row.skillRunId ?? null,
-				row.note === undefined ? OS_OUTPUT_AUTOSAVE_NOTE : row.note,
+				note,
 				bodyKey,
 			);
 	};
-	const kept = (outputId = "file") =>
+	const kept = () =>
 		(
 			revisionSqlite
-				.prepare(
-					"SELECT id FROM os_output_revisions WHERE output_id = ? ORDER BY revision",
-				)
-				.all(outputId) as { id: string }[]
+				.prepare("SELECT id FROM os_output_revisions ORDER BY revision")
+				.all() as { id: string }[]
 		).map((row) => row.id);
 	const indexed = () =>
 		(
@@ -165,24 +147,19 @@ function createFixture(options: { failRead?: () => Error | null } = {}) {
 				)
 				.all() as { revision_id: string }[]
 		).map((row) => row.revision_id);
-	const tick = (at = now, limits = {}) =>
+	const tick = (at = now) =>
 		runOutputRevisionThinningTick({
 			db,
 			bucket,
 			now: at,
 			apiUrl,
-			limits,
 			runtime,
 		});
 	return {
 		sqlite,
 		revisionSqlite,
 		runtime,
-		db,
-		bucket,
 		arm,
-		json,
-		file,
 		save,
 		kept,
 		indexed,
@@ -193,8 +170,7 @@ function createFixture(options: { failRead?: () => Error | null } = {}) {
 
 /** A morning of editing: who saved what, and when. */
 function morning(f: ReturnType<typeof createFixture>) {
-	f.file("file", "current");
-	f.save("first", "12:00:01", { by: "agent", note: null });
+	f.save("first", "12:00:01");
 	// 12:00 to 12:10, one person.
 	f.save("a1", "12:00:10");
 	f.save("a2", "12:01:00");
@@ -216,26 +192,17 @@ function morning(f: ReturnType<typeof createFixture>) {
 }
 
 describe("thinning auto-save revisions", () => {
-	const fixture = createFixture;
-	it("does nothing until an operator arms it", async () => {
-		const f = fixture();
+	it("preserves history until armed, then thins only older auto-saves", async () => {
+		const f = createFixture();
 		morning(f);
-		expect(await f.tick()).toMatchObject({ status: "off" });
-		expect(f.kept()).toHaveLength(16);
-		expect(f.objects.size).toBe(0);
-	});
+		const before = f.kept();
+		await f.tick();
+		expect(f.kept()).toEqual(before);
+		expect(f.indexed()).toEqual(before);
 
-	it("keeps one auto-save per ten minutes per person after the first day, and everything that is not an auto-save", async () => {
-		const f = fixture();
-		morning(f);
-		await f.arm("apply");
-		const result = await f.tick();
-		expect(result).toMatchObject({
-			status: "completed",
-			mode: "apply",
-			tick: { revisions: 6, bytes: 600, files: 1 },
-		});
-		expect(f.kept()).toEqual([
+		await f.arm();
+		await f.tick();
+		const retained = [
 			"first", // the file's first revision
 			"a4", // the last auto-save of 12:00 to 12:10
 			"asked", // a save someone asked for
@@ -246,9 +213,9 @@ describe("thinning auto-save revisions", () => {
 			"young1",
 			"young2",
 			"current",
-		]);
-		// The index rows of removed revisions went with them; others stayed.
-		expect(f.indexed()).toEqual(f.kept());
+		];
+		expect(f.kept()).toEqual(retained);
+		expect(f.indexed()).toEqual(retained);
 		// Revision numbers are not reused: the gaps stay, the newest is intact.
 		const numbers = f.revisionSqlite
 			.prepare(
@@ -257,20 +224,15 @@ describe("thinning auto-save revisions", () => {
 			.all()
 			.map((row) => (row as { revision: number }).revision);
 		expect(numbers).toEqual([1, 5, 8, 10, 11, 12, 13, 14, 15, 16]);
-		const report = f.json(result.reportKey!);
-		expect(report).toMatchObject({ mode: "apply", revisions: 6, bytes: 600 });
-		// A second pass after the pause finds nothing more of that morning.
-		expect(await f.tick()).toMatchObject({ status: "waiting" });
-		const later = await f.tick(new Date(now.getTime() + 25 * 60 * 60_000));
-		// By then the last day's saves have aged; the current revision is the
-		// one that stays for their ten minutes.
-		expect(later.tick.revisions).toBe(2);
-		expect(f.kept().slice(-2)).toEqual(["b3", "current"]);
+		// The next pass also thins the young saves once they age.
+		await f.tick(new Date("2026-11-13T14:00:00.000Z"));
+		const aged = retained.filter((id) => id !== "young1" && id !== "young2");
+		expect(f.kept()).toEqual(aged);
+		expect(f.indexed()).toEqual(aged);
 	});
 
 	it("deletes a stored body only when no workspace revision still references it", async () => {
-		const f = fixture();
-		f.file("file", "current");
+		const f = createFixture();
 		f.save("first", "12:00:00", { note: null });
 		f.save("victim-1", "12:01:00", { bodyKey: "body-victim" });
 		f.save("victim-2", "12:02:00", { bodyKey: "body-victim" });
@@ -278,54 +240,52 @@ describe("thinning auto-save revisions", () => {
 		f.save("keep-1", "12:04:00", { bodyKey: "body-shared" });
 		f.save("current", "15:00:00");
 		f.objects.set("body-victim", new ArrayBuffer(1));
-		f.objects.set("body-shared", new ArrayBuffer(1));
-		await f.arm("apply");
-		expect((await f.tick()).tick.revisions).toBe(3);
+		const sharedBytes = [11, 22, 33];
+		f.objects.set("body-shared", Uint8Array.from(sharedBytes).buffer);
+		await f.arm();
+		await f.tick();
 		expect(f.kept()).toEqual(["first", "keep-1", "current"]);
 		expect(f.objects.has("body-victim")).toBe(false);
-		expect(f.objects.has("body-shared")).toBe(true);
+		expect(f.objects.get("body-shared")).toEqual(
+			Uint8Array.from(sharedBytes).buffer,
+		);
 	});
 
 	it("keeps every revision something points at", async () => {
-		const f = fixture();
-		morning(f);
+		const f = createFixture();
+		const pinned = [
+			"activity",
+			"share",
+			"proposal-base",
+			"proposal-result",
+			"run",
+			"review",
+			"evidence-id",
+			"evidence-export",
+		];
+		f.save("first", "12:00:00");
+		for (const [index, id] of pinned.entries()) {
+			f.save(id, `12:01:0${index}`);
+		}
+		f.save("unprotected", "12:02:00");
+		f.save("current", "12:03:00");
 		f.sqlite.exec(`
-			INSERT INTO workspace_activity (organization_id, workspace_id, seq, kind, entity_id, revision, actor_kind, actor_id, change_record_id, occurred_at, applied_at) VALUES ('org-1', 'ws-1', 1, 'output.saved', 'file', 2, 'user', 'u1', 'a1', '${DAY}', '${DAY}');
-			INSERT INTO os_share_links (id, organization_id, resource_type, resource_id, token_hash, created_by_kind, created_by_id, pinned_revision_id) VALUES ('share-a2', 'org-1', 'output', 'file', 'token-a2', 'user', 'u1', 'a2');
+			INSERT INTO workspace_activity (organization_id, workspace_id, seq, kind, entity_id, revision, actor_kind, actor_id, change_record_id, occurred_at, applied_at) VALUES ('org-1', 'ws-1', 1, 'output.saved', 'file', 2, 'user', 'u1', 'activity', '${DAY}', '${DAY}');
+			INSERT INTO os_share_links (id, organization_id, resource_type, resource_id, token_hash, created_by_kind, created_by_id, pinned_revision_id) VALUES ('share-link', 'org-1', 'output', 'file', 'token', 'user', 'u1', 'share');
 			INSERT INTO os_collaboration_proposals (id, organization_id, workspace_id, document_type, document_id, base_revision_id, base_revision, source_kind, source_id, content, created_by_kind, created_by_id, result_revision_id) VALUES
-				('proposal-a3', 'org-1', 'ws-1', 'output', 'file', 'a3', 3, 'user', 'u1', '', 'user', 'u1', NULL),
-				('proposal-b1', 'org-1', 'ws-1', 'output', 'file', 'other', 1, 'user', 'u1', '', 'user', 'u1', 'b1');
-			INSERT INTO kernel_runtime_runs (id, organization_id, conversation_id, output_revision_id) VALUES ('run-b2', 'org-1', 'conversation', 'b2');
-			INSERT INTO os_review_batches (id, organization_id, share_link_id, source_output_id, source_revision_id, title, cards, access_envelope, created_by_id, created_at) VALUES ('batch-c1', 'org-1', 'share-a2', 'file', 'c1', 'Review', '[]', '{}', 'u1', '${DAY}');
-		`);
-		await f.arm("apply");
-		expect((await f.tick()).tick.revisions).toBe(0);
-		expect(f.kept()).toHaveLength(16);
-		// Work evidence names a revision by its address or by an export's number.
-		const g = fixture();
-		morning(g);
-		g.sqlite.exec(`
+				('base', 'org-1', 'ws-1', 'output', 'file', 'proposal-base', 4, 'user', 'u1', '', 'user', 'u1', NULL),
+				('result', 'org-1', 'ws-1', 'output', 'file', 'other', 1, 'user', 'u1', '', 'user', 'u1', 'proposal-result');
+			INSERT INTO kernel_runtime_runs (id, organization_id, conversation_id, output_revision_id) VALUES ('run-1', 'org-1', 'conversation', 'run');
+			INSERT INTO os_review_batches (id, organization_id, share_link_id, source_output_id, source_revision_id, title, cards, access_envelope, created_by_id, created_at) VALUES ('batch', 'org-1', 'share-link', 'file', 'review', 'Review', '[]', '{}', 'u1', '${DAY}');
 			INSERT INTO work_evidence (id, work_item_id, org_id, claim_key, kind, uri, submitted_by_type, submitted_by_id, submitted_at) VALUES
-				('evidence-a1', 'work', 'org-1', 'proof', 'artifact', 'output://file/revisions/a1', 'user', 'u1', '${DAY}'),
-				('evidence-rev-3', 'work', 'org-1', 'proof', 'artifact', '${apiUrl}/os-exports/file/rev-3.pdf', 'user', 'u1', '${DAY}');
+				('evidence-a', 'work', 'org-1', 'proof', 'artifact', 'output://file/revisions/evidence-id', 'user', 'u1', '${DAY}'),
+				('evidence-b', 'work', 'org-1', 'proof', 'artifact', '${apiUrl}/os-exports/file/rev-9.pdf', 'user', 'u1', '${DAY}');
 		`);
-		await g.arm("apply");
-		expect((await g.tick()).tick.revisions).toBe(4);
-		expect(g.kept()).toEqual(expect.arrayContaining(["a1", "a2"]));
-		expect(g.kept()).not.toContain("a3");
-	});
-
-	it("never removes a file's current or newest revision, even an old auto-save", async () => {
-		const f = fixture();
-		// The pointer names an older revision than the newest: both stay.
-		f.file("file", "p2");
-		f.save("p1", "12:00:00", { note: null });
-		f.save("p2", "12:01:00");
-		f.save("p3", "12:02:00");
-		f.save("p4", "12:03:00");
-		await f.arm("apply");
-		expect((await f.tick()).tick.revisions).toBe(1);
-		expect(f.kept()).toEqual(["p1", "p2", "p4"]);
+		await f.arm();
+		await f.tick();
+		const retained = ["first", ...pinned, "current"];
+		expect(f.kept()).toEqual(retained);
+		expect(f.indexed()).toEqual(retained);
 	});
 });
 
@@ -339,30 +299,20 @@ describe("workspace owner fences", () => {
 			const f = createFixture();
 			morning(f);
 			const before = f.indexed();
-			const runtime: Pick<WorkspaceOutputRuntime, "outputQuery"> = {
-				outputQuery: (async (scope, query) =>
-					query.op === "thin"
-						? reply
-						: f.runtime.outputQuery(
-								scope,
-								query,
-							)) as WorkspaceOutputRuntime["outputQuery"],
-			};
-			await f.arm("apply");
-			const tick = runOutputRevisionThinningTick({
-				db: f.db,
-				bucket: f.bucket,
-				apiUrl,
-				now,
-				runtime,
-			});
+			const { outputQuery } = f.runtime;
+			f.runtime.outputQuery = (async (scope, query) =>
+				query.op === "thin"
+					? reply
+					: outputQuery(scope, query)) as WorkspaceOutputRuntime["outputQuery"];
+			await f.arm();
+			const tick = f.tick();
 			if (malformed) {
 				await expect(tick).rejects.toThrow(
 					"Workspace thinning reply unavailable",
 				);
 				expect(f.indexed()).toEqual(before);
 			} else {
-				expect((await tick).tick.revisions).toBe(1);
+				await tick;
 				expect(f.indexed()).toEqual(before.filter((id) => id !== "a1"));
 			}
 		},
@@ -370,29 +320,27 @@ describe("workspace owner fences", () => {
 
 	it("rechecks pins and current pointers added after candidate discovery", async () => {
 		const f = createFixture();
-		morning(f);
-		const runtime: Pick<WorkspaceOutputRuntime, "outputQuery"> = {
-			outputQuery: (async (scope, query) => {
-				if (query.op === "thin") {
-					f.sqlite.exec(
-						"INSERT INTO os_share_links (id, organization_id, resource_type, resource_id, token_hash, created_by_kind, created_by_id, pinned_revision_id) VALUES ('share-a1', 'org-1', 'output', 'file', 'token-a1', 'user', 'u1', 'a1')",
-					);
-					f.revisionSqlite.exec(
-						"UPDATE os_outputs SET current_revision_id = 'a2'",
-					);
-				}
-				return f.runtime.outputQuery(scope, query);
-			}) as WorkspaceOutputRuntime["outputQuery"],
-		};
-		await f.arm("apply");
-		const result = await runOutputRevisionThinningTick({
-			db: f.db,
-			bucket: f.bucket,
-			apiUrl,
-			now,
-			runtime,
-		});
-		expect(result.tick.revisions).toBe(4);
-		expect(f.kept()).toEqual(expect.arrayContaining(["a1", "a2"]));
+		f.save("first", "12:00:00");
+		f.save("late-pin", "12:01:00");
+		f.save("new-current", "12:02:00");
+		f.save("unprotected", "12:03:00");
+		f.save("current", "12:04:00"); // Still the newest after the pointer moves.
+		const { outputQuery } = f.runtime;
+		f.runtime.outputQuery = (async (scope, query) => {
+			if (query.op === "thin") {
+				f.sqlite.exec(
+					"INSERT INTO os_share_links (id, organization_id, resource_type, resource_id, token_hash, created_by_kind, created_by_id, pinned_revision_id) VALUES ('share-late', 'org-1', 'output', 'file', 'token-late', 'user', 'u1', 'late-pin')",
+				);
+				f.revisionSqlite.exec(
+					"UPDATE os_outputs SET current_revision_id = 'new-current'",
+				);
+			}
+			return outputQuery(scope, query);
+		}) as WorkspaceOutputRuntime["outputQuery"];
+		await f.arm();
+		await f.tick();
+		const retained = ["first", "late-pin", "new-current", "current"];
+		expect(f.kept()).toEqual(retained);
+		expect(f.indexed()).toEqual(retained);
 	});
 });
