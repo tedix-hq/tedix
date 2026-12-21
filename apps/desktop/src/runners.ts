@@ -1,7 +1,4 @@
-import {
-	SUPERVISOR_RELOAD_EXIT_CODE,
-	SUPERVISOR_UPDATE_PID,
-} from "@tedix/api-contract/utils/desktop-shell";
+import { SUPERVISOR_RELOAD_EXIT_CODE } from "@tedix/api-contract/utils/desktop-shell";
 import { isolatedDesktop } from "./channel";
 import { type ChildProcess, spawn } from "node:child_process";
 import {
@@ -19,6 +16,13 @@ import { app } from "electron";
 import { harnessPath } from "./harness-target";
 import { log } from "./log";
 import { RUNNER_STARTUP_GRACE_MS } from "./runner-readiness";
+import {
+	notifyRunnersChange,
+	pausedFile,
+	runnerState,
+	runnersPaused,
+	runnersRunning,
+} from "./runner-state";
 import { configDir, findTedix, personEnv, type RunResult, run } from "./shell";
 
 /**
@@ -39,24 +43,11 @@ const STOP_WAIT_MS = 30_000;
 /** Quick exits in a row after which the app stops and waits for Retry. */
 const MAX_QUICK_EXITS = 5;
 
-let child: ChildProcess | undefined;
-let startedAt = 0;
 /** The runners should run: false before the first start and while quitting. */
 let wanted = false;
-let restartTimer: ReturnType<typeof setTimeout> | undefined;
 /** Quick exits in a row, for waiting longer before each next start. */
 let quickExits = 0;
 let stopping: Promise<void> | undefined;
-/** Why the runners are not running, in one sentence for the person. */
-let problem: string | undefined;
-/** Why the supervisor last ended on its own; kept while it starts again. */
-let lastFailure: string | undefined;
-
-let changed: () => void = () => {};
-/** Sets what is called when the runners start, stop or fail. */
-export function onRunnersChange(listener: () => void): void {
-	changed = listener;
-}
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -67,62 +58,6 @@ function alive(pid: number): boolean {
 	} catch {
 		return false;
 	}
-}
-
-/**
- * There while the person has paused the runners, so that opening the app
- * again leaves them stopped. It holds the time of the pause, and sits in the
- * CLI's folder because the supervisor reads it too: it keeps no runner
- * running while it is there, and the machine tools say so. Any start the
- * person asks for removes it.
- */
-const pausedFile = () => join(configDir(), "runners-paused");
-/** Where the app kept it before the supervisor read it. */
-const legacyPausedFile = () => join(app.getPath("userData"), "runners-paused");
-export function runnersPaused(): boolean {
-	if (existsSync(legacyPausedFile())) {
-		if (!existsSync(pausedFile())) {
-			mkdirSync(configDir(), { recursive: true, mode: 0o700 });
-			writeFileSync(pausedFile(), new Date().toISOString());
-		}
-		rmSync(legacyPausedFile(), { force: true });
-	}
-	return existsSync(pausedFile());
-}
-
-/** The process this app started runs now. */
-export function runnersRunning(): boolean {
-	return Boolean(child && child.exitCode === null && child.signalCode === null);
-}
-
-/** Older supervisors need the app to restart them after a CLI upgrade. */
-export function supervisorWatchesUpdates(): boolean {
-	try {
-		return (
-			runnersRunning() &&
-			child?.pid ===
-				Number(readFileSync(join(configDir(), SUPERVISOR_UPDATE_PID), "utf8"))
-		);
-	} catch {
-		return false;
-	}
-}
-
-/** One line for the menu: running, or why not. */
-export function runnersProblem(): string | undefined {
-	return runnersRunning() ? undefined : problem;
-}
-
-export function runnersRetrying(): boolean {
-	return restartTimer !== undefined;
-}
-
-export function runnersStartedAt(): number {
-	return startedAt;
-}
-
-export function runnersLastFailure(): string | undefined {
-	return lastFailure;
 }
 
 async function serviceLoaded(): Promise<boolean> {
@@ -167,7 +102,8 @@ function otherSupervisor(): number | undefined {
 	} catch {
 		return undefined;
 	}
-	if (!Number.isSafeInteger(pid) || pid <= 1 || pid === child?.pid) return;
+	if (!Number.isSafeInteger(pid) || pid <= 1 || pid === runnerState.child?.pid)
+		return;
 	return alive(pid) ? pid : undefined;
 }
 
@@ -245,9 +181,9 @@ function supervisorEnv(): NodeJS.ProcessEnv {
 }
 
 function fail(reason: string): RunResult {
-	problem = reason;
+	runnerState.problem = reason;
 	log(`runners: ${reason}`);
-	changed();
+	notifyRunnersChange();
 	return { ok: false, output: reason };
 }
 
@@ -273,8 +209,8 @@ export async function startRunners({
 	wanted = true;
 	if (!retry) quickExits = 0;
 	if (!keepPaused) rmSync(pausedFile(), { force: true });
-	clearTimeout(restartTimer);
-	restartTimer = undefined;
+	clearTimeout(runnerState.restartTimer);
+	runnerState.restartTimer = undefined;
 	if (runnersRunning()) return { ok: true, output: "" };
 	await stopping;
 	await removeLoginService();
@@ -302,33 +238,34 @@ export async function startRunners({
 	} finally {
 		closeSync(output);
 	}
-	child = started;
-	startedAt = Date.now();
-	problem = undefined;
+	runnerState.child = started;
+	runnerState.startedAt = Date.now();
+	runnerState.problem = undefined;
 	log(`runners: started tedix supervise (pid ${started.pid})`);
 	const exited = new Promise<number | null>((resolve) => {
 		started.once("error", (error) => {
-			problem = `tedix supervise did not start: ${error.message}`;
+			runnerState.problem = `tedix supervise did not start: ${error.message}`;
 			resolve(null);
 		});
 		started.once("exit", (code) => resolve(code));
 	});
 	void exited.then((code) => onExit(started, code));
-	changed();
+	notifyRunnersChange();
 	const early = await Promise.race([exited, pause(2000).then(() => "running")]);
 	if (early === "running") return { ok: true, output: "" };
 	return {
 		ok: false,
-		output: problem ?? `tedix supervise ended at once (exit ${early}).`,
+		output:
+			runnerState.problem ?? `tedix supervise ended at once (exit ${early}).`,
 	};
 }
 
 function onExit(ended: ChildProcess, code: number | null): void {
-	if (child !== ended) return;
-	child = undefined;
+	if (runnerState.child !== ended) return;
+	runnerState.child = undefined;
 	if (!wanted) {
 		log(`runners: tedix supervise stopped (exit ${code})`);
-		return changed();
+		return notifyRunnersChange();
 	}
 	if (code === SUPERVISOR_RELOAD_EXIT_CODE) {
 		// It installed a newer CLI; its runners keep running for the new one.
@@ -338,23 +275,26 @@ function onExit(ended: ChildProcess, code: number | null): void {
 		return;
 	}
 	quickExits =
-		Date.now() - startedAt < RUNNER_STARTUP_GRACE_MS ? quickExits + 1 : 0;
-	lastFailure =
-		problem ??
+		Date.now() - runnerState.startedAt < RUNNER_STARTUP_GRACE_MS
+			? quickExits + 1
+			: 0;
+	const lastFailure =
+		runnerState.problem ??
 		`tedix supervise ended (exit ${code}). Its output is in ~/.tedix/supervisor.app.log.`;
+	runnerState.lastFailure = lastFailure;
 	if (quickExits > MAX_QUICK_EXITS) {
-		problem = `${lastFailure} It ended ${quickExits} times in a row while starting, so Tedix stopped retrying. Choose Retry after fixing the cause.`;
-		log(`runners: ${problem}`);
-		return changed();
+		runnerState.problem = `${lastFailure} It ended ${quickExits} times in a row while starting, so Tedix stopped retrying. Choose Retry after fixing the cause.`;
+		log(`runners: ${runnerState.problem}`);
+		return notifyRunnersChange();
 	}
 	const delay = Math.min(5_000 * 2 ** Math.max(0, quickExits - 1), 5 * 60_000);
-	problem = `${lastFailure} It starts again in ${Math.round(delay / 1000)} seconds.`;
-	log(`runners: ${problem}`);
-	restartTimer = setTimeout(() => {
-		restartTimer = undefined;
+	runnerState.problem = `${lastFailure} It starts again in ${Math.round(delay / 1000)} seconds.`;
+	log(`runners: ${runnerState.problem}`);
+	runnerState.restartTimer = setTimeout(() => {
+		runnerState.restartTimer = undefined;
 		if (wanted) void startRunners({ keepPaused: runnersPaused(), retry: true });
 	}, delay);
-	changed();
+	notifyRunnersChange();
 }
 
 /**
@@ -363,16 +303,16 @@ function onExit(ended: ChildProcess, code: number | null): void {
  */
 export function stopRunners(): Promise<void> {
 	wanted = false;
-	lastFailure = undefined;
-	clearTimeout(restartTimer);
-	restartTimer = undefined;
-	const current = child;
+	runnerState.lastFailure = undefined;
+	clearTimeout(runnerState.restartTimer);
+	runnerState.restartTimer = undefined;
+	const current = runnerState.child;
 	if (!current || !runnersRunning()) return stopping ?? Promise.resolve();
 	stopping ??= (async () => {
 		log("runners: stopping tedix supervise");
 		const pid = current.pid;
 		if (pid) await stopPid(pid);
-		for (let waited = 0; child === current && waited < 50; waited++)
+		for (let waited = 0; runnerState.child === current && waited < 50; waited++)
 			await pause(100);
 	})().finally(() => {
 		stopping = undefined;
@@ -392,7 +332,7 @@ export async function pauseRunners(): Promise<void> {
 	await stopRunners();
 	const result = await startRunners({ keepPaused: true });
 	if (!result.ok) log(`runners: machine tools not started (${result.output})`);
-	changed();
+	notifyRunnersChange();
 }
 
 /** Stops the runners and starts them again: after a new command-line tool or a changed runner. */

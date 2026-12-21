@@ -16,9 +16,11 @@ mock.module("./cli", () => ({ restartSupervisor }));
 mock.module("./runners", () => ({
 	pauseRunners: reject,
 	removeLoginService: undefined,
+	startRunners: undefined,
+}));
+mock.module("./runner-state", () => ({
 	runnersPaused: undefined,
 	runnersRunning: undefined,
-	startRunners: undefined,
 }));
 mock.module("./setup-state", () => ({ refreshSetup: undefined }));
 mock.module("./setup-tasks", () => ({ resumeTaskEnrollments: undefined }));

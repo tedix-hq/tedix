@@ -117,7 +117,7 @@ mock.module("./setup-runtime", () => ({
 	saveSettings: (change: object) => Object.assign(preferences, change),
 }));
 mock.module("./local-mode", () => ({ reloadLocalTedix: () => false }));
-mock.module("./runners", () => ({
+mock.module("./runner-state", () => ({
 	runnersPaused: () => false,
 	runnersProblem: () => undefined,
 	runnersRunning: () => false,

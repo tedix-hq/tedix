@@ -26,7 +26,7 @@ test("migrates the legacy pause file when the CLI config directory is missing", 
 		process.env.TEDIX_CONFIG_DIR = config;
 		mkdirSync(userData);
 		writeFileSync(legacyFile, "");
-		const { runnersPaused } = await import("./runners");
+		const { runnersPaused } = await import("./runner-state");
 
 		expect(runnersPaused()).toBe(true);
 		expect(existsSync(join(config, "runners-paused"))).toBe(true);

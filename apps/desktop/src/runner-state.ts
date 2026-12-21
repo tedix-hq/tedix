@@ -1,0 +1,90 @@
+import { SUPERVISOR_UPDATE_PID } from "@tedix/api-contract/utils/desktop-shell";
+import type { ChildProcess } from "node:child_process";
+import {
+	existsSync,
+	mkdirSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+import { app } from "electron";
+import { configDir } from "./shell";
+
+/** Status written by the supervisor controls and read by the desktop. */
+export const runnerState: {
+	child?: ChildProcess;
+	startedAt: number;
+	restartTimer?: ReturnType<typeof setTimeout>;
+	problem?: string;
+	lastFailure?: string;
+} = { startedAt: 0 };
+
+let changed: () => void = () => {};
+
+/** Sets what is called when the runners start, stop or fail. */
+export function onRunnersChange(listener: () => void): void {
+	changed = listener;
+}
+
+export function notifyRunnersChange(): void {
+	changed();
+}
+
+/**
+ * There while the person has paused the runners, so that opening the app
+ * again leaves them stopped. It holds the time of the pause, and sits in the
+ * CLI's folder because the supervisor reads it too: it keeps no runner
+ * running while it is there, and the machine tools say so. Any start the
+ * person asks for removes it.
+ */
+export const pausedFile = () => join(configDir(), "runners-paused");
+/** Where the app kept it before the supervisor read it. */
+const legacyPausedFile = () => join(app.getPath("userData"), "runners-paused");
+
+export function runnersPaused(): boolean {
+	if (existsSync(legacyPausedFile())) {
+		if (!existsSync(pausedFile())) {
+			mkdirSync(configDir(), { recursive: true, mode: 0o700 });
+			writeFileSync(pausedFile(), new Date().toISOString());
+		}
+		rmSync(legacyPausedFile(), { force: true });
+	}
+	return existsSync(pausedFile());
+}
+
+/** The process this app started runs now. */
+export function runnersRunning(): boolean {
+	const { child } = runnerState;
+	return Boolean(child && child.exitCode === null && child.signalCode === null);
+}
+
+/** Older supervisors need the app to restart them after a CLI upgrade. */
+export function supervisorWatchesUpdates(): boolean {
+	try {
+		return (
+			runnersRunning() &&
+			runnerState.child?.pid ===
+				Number(readFileSync(join(configDir(), SUPERVISOR_UPDATE_PID), "utf8"))
+		);
+	} catch {
+		return false;
+	}
+}
+
+/** One line for the menu: running, or why not. */
+export function runnersProblem(): string | undefined {
+	return runnersRunning() ? undefined : runnerState.problem;
+}
+
+export function runnersRetrying(): boolean {
+	return runnerState.restartTimer !== undefined;
+}
+
+export function runnersStartedAt(): number {
+	return runnerState.startedAt;
+}
+
+export function runnersLastFailure(): string | undefined {
+	return runnerState.lastFailure;
+}

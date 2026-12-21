@@ -23,7 +23,7 @@ import { DOCK_WAITING_ID, dockMenuItems } from "./dock-menu";
 import { helpMenu } from "./help-menu";
 import { log } from "./log";
 import { isOsPage } from "./navigation";
-import { runnersPaused, runnersRunning } from "./runners";
+import { runnersPaused, runnersRunning } from "./runner-state";
 import { settings } from "./setup-runtime";
 import { type AppSignIn, refreshSetup } from "./setup-state";
 import type { Status } from "./status";

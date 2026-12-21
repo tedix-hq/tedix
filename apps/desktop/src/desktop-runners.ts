@@ -5,13 +5,8 @@ import type { DesktopPanel } from "./desktop-panel";
 import type { createDesktopUpdates } from "./desktop-updates";
 import { log } from "./log";
 import { setMachineToolsPaused } from "./machine-tools-activity";
-import {
-	pauseRunners,
-	removeLoginService,
-	runnersPaused,
-	runnersRunning,
-	startRunners,
-} from "./runners";
+import { runnersPaused, runnersRunning } from "./runner-state";
+import { pauseRunners, removeLoginService, startRunners } from "./runners";
 import { readRunners } from "./runners-file";
 import { refreshSetup } from "./setup-state";
 import { resumeTaskEnrollments } from "./setup-tasks";

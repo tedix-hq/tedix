@@ -20,7 +20,7 @@ import { openLocalTedix } from "./local-mode";
 import { removeOldRuntimes, bundledLocalAvailable } from "./local-service";
 import { openLocalModelChat } from "./local-model-window";
 import { log } from "./log";
-import { onRunnersChange } from "./runners";
+import { onRunnersChange } from "./runner-state";
 import { onSetupChange, settings } from "./setup-runtime";
 import { type AppSignIn, refreshSetup } from "./setup-state";
 import { resumeTaskEnrollments } from "./setup-tasks";

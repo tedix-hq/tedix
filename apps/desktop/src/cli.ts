@@ -26,11 +26,8 @@ import {
 	versionOf,
 } from "./cli-install";
 import { log } from "./log";
-import {
-	restartRunners,
-	runnersRunning,
-	supervisorWatchesUpdates,
-} from "./runners";
+import { runnersRunning, supervisorWatchesUpdates } from "./runner-state";
+import { restartRunners } from "./runners";
 import { configDir, run } from "./shell";
 import { newerTool } from "./version";
 
