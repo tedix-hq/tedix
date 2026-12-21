@@ -22,7 +22,7 @@ import {
 } from "./interaction-store";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { credentialCard } from "@tedix/api-contract/utils/card-secrets";
-import { and, asc, desc, eq, exists, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import {
 	workItems as d1WorkItems,
@@ -283,12 +283,12 @@ export async function sweepObsoleteWorkInteractions(
 		).map((row) => [row.scheduleId, row]),
 	);
 	const statements = [];
+	const receiptResultIndexes: number[] = [];
 	let writes = 1,
 		observed = 0,
 		candidates = 0,
 		dryRuns = 0;
 	let lastOrg = previous?.cursor?.key ?? "";
-	const fences: string[] = [];
 	const unanswered = sql`NOT EXISTS (SELECT 1 FROM ${workInteractionResponses} WHERE ${workInteractionResponses.orgId}=${workInteractions.orgId} AND ${workInteractionResponses.interactionId}=${workInteractions.id})`;
 	const passedExpiry = sql`(${workInteractions.expiresAt} IS NOT NULL AND ${workInteractions.expiresAt}<=${p.now})`;
 	const staleCoordination = sql`(${workInteractions.kind}='coordination' AND ${workInteractions.targetType}='user' AND ${workInteractions.expiresAt} IS NULL AND ${interactionDay(db, sql`coalesce(${jsonRead(db, workInteractions.metadata, ["notification", "refreshedAt"])}, ${jsonRead(db, workInteractions.metadata, ["refreshedAt"])}, ${workInteractions.createdAt})`)} <= ${interactionDay(db, sql`${p.now}`)} - ${interactionTtlHoursSql(db)} / 24.0)`;
@@ -344,7 +344,6 @@ export async function sweepObsoleteWorkInteractions(
 			)
 			.limit(100);
 		const fence = `${runId}:${org.id}`;
-		fences.push(fence);
 		const ids: string[] = [];
 		let last = cursor?.cursor ?? null;
 		writes += 2;
@@ -460,32 +459,42 @@ export async function sweepObsoleteWorkInteractions(
 			fence,
 			at: p.now,
 		};
+		// The global claim is the first result, before the per-org statements.
+		receiptResultIndexes.push(1 + statements.length);
 		statements.push(
-			db.insert(auditEvents).select(
-				db
-					.select({
-						id: sql<string>`${fence}`.as("id"),
-						organizationId: sql<string>`${org.id}`.as("organizationId"),
-						actorId: sql<string>`'interaction-expiry'`.as("actorId"),
-						actorType: sql<string>`'service'`.as("actorType"),
-						action: sql<string>`${EXPIRY_RECEIPT}`.as("action"),
-						resourceType: sql<string>`'work_interaction'`.as("resourceType"),
-						resourceId: sql<string>`${runId}`.as("resourceId"),
-						metadata:
-							// Drive exact-ID probes from this bounded page, rather than
-							// scanning all of the organization's expired request history.
-							sql`${coreStore(db) === "postgres" ? sql`jsonb_set(${jsonParameter(db, metadata)}, '{expiredIds}', (SELECT coalesce(jsonb_agg(expired.id), '[]'::jsonb) FROM work_interactions expired WHERE ${anyIds(db, sql`expired.id`, ids)} AND expired.org_id=${org.id} AND expired.resolution_fence=${fence} AND expired.status='expired'))` : sql`json_set(${JSON.stringify(metadata)},'$.expiredIds',json((SELECT json_group_array(expired.id) FROM json_each(${JSON.stringify(ids)}) candidates CROSS JOIN work_interactions expired ON expired.id=candidates.value WHERE expired.org_id=${org.id} AND expired.resolution_fence=${fence} AND expired.status='expired')))`}`.as(
-								"metadata",
+			db
+				.insert(auditEvents)
+				.select(
+					db
+						.select({
+							id: sql<string>`${fence}`.as("id"),
+							organizationId: sql<string>`${org.id}`.as("organizationId"),
+							actorId: sql<string>`'interaction-expiry'`.as("actorId"),
+							actorType: sql<string>`'service'`.as("actorType"),
+							action: sql<string>`${EXPIRY_RECEIPT}`.as("action"),
+							resourceType: sql<string>`'work_interaction'`.as("resourceType"),
+							resourceId: sql<string>`${runId}`.as("resourceId"),
+							metadata:
+								// Drive exact-ID probes from this bounded page, rather than
+								// scanning all of the organization's expired request history.
+								sql`${coreStore(db) === "postgres" ? sql`jsonb_set(${jsonParameter(db, metadata)}, '{expiredIds}', (SELECT coalesce(jsonb_agg(expired.id), '[]'::jsonb) FROM work_interactions expired WHERE ${anyIds(db, sql`expired.id`, ids)} AND expired.org_id=${org.id} AND expired.resolution_fence=${fence} AND expired.status='expired'))` : sql`json_set(${JSON.stringify(metadata)},'$.expiredIds',json((SELECT json_group_array(expired.id) FROM json_each(${JSON.stringify(ids)}) candidates CROSS JOIN work_interactions expired ON expired.id=candidates.value WHERE expired.org_id=${org.id} AND expired.resolution_fence=${fence} AND expired.status='expired')))`}`.as(
+									"metadata",
+								),
+							timestamp: sql<number>`${interactionAuditTime(db, p.now)}`.as(
+								"timestamp",
 							),
-						timestamp: sql<number>`${interactionAuditTime(db, p.now)}`.as(
-							"timestamp",
+						})
+						.from(platformCronCheckpoints)
+						.where(
+							and(eq(platformCronCheckpoints.scheduleId, EXPIRY_SCAN), gate),
 						),
-					})
-					.from(platformCronCheckpoints)
-					.where(
-						and(eq(platformCronCheckpoints.scheduleId, EXPIRY_SCAN), gate),
-					),
-			),
+				)
+				.returning({
+					expiredCount: (coreStore(db) === "postgres"
+						? sql<number>`jsonb_array_length(${auditEvents.metadata}->'expiredIds')`
+						: sql<number>`json_array_length(${auditEvents.metadata}, '$.expiredIds')`
+					).as("expired_count"),
+				}),
 		);
 		statements.push(
 			db
@@ -530,33 +539,16 @@ export async function sweepObsoleteWorkInteractions(
 				: sql`FALSE`,
 		})
 		.returning({ id: platformCronCheckpoints.scheduleId });
-	const [claimed] = await db.batch([claim, ...statements]);
-	if (!claimed.length) return empty;
-	const readReceipts = async (store: DbQueryClient) => {
-		const table = auditReadTable(store);
-		return store
-			.select({ id: table.id, metadata: table.metadata })
-			.from(table)
-			.where(
-				// bound-params: one fence per organization, and the query above visits at most ten.
-				coreStore(store) === "d1"
-					? inArray(table.id, fences)
-					: anyIds(store, table.id, fences),
-			);
-	};
-	const pages = await readAuditStores(db, readReceipts);
-	const receipts = pages ? mergeLogStoreRows(pages) : await readReceipts(db);
+	const results = await db.batch([claim, ...statements]);
+	if (!results[0].length) return empty;
+	const expired = receiptResultIndexes.reduce((count, index) => {
+		const rows = results[index] as Array<{ expiredCount: number }>;
+		return count + (rows[0]?.expiredCount ?? 0);
+	}, 0);
 	return {
 		observed,
 		candidates,
-		expired: receipts.reduce(
-			(n, r) =>
-				n +
-				(Array.isArray(r.metadata?.expiredIds)
-					? r.metadata.expiredIds.length
-					: 0),
-			0,
-		),
+		expired,
 		writes,
 		dryRun: dryRuns,
 	};
