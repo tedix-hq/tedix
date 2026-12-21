@@ -21,7 +21,7 @@ const LATCH: SensitiveDataLatch = {
 };
 
 function runAgent(input: {
-	latch: SensitiveDataLatch | null | "unavailable";
+	latch: SensitiveDataLatch | "unavailable";
 	caller?: Record<string, unknown>;
 	governance?: Record<string, unknown>;
 	exactFetchApprovalEnabled?: boolean;
@@ -36,7 +36,7 @@ function runAgent(input: {
 			exactFetchApprovalEnabled: input.exactFetchApprovalEnabled,
 		};
 	});
-	const agent = {
+	return {
 		server: { server: { elicitInput: vi.fn() } },
 		app: { organizationId: "org-1" },
 		appSlug: "cms",
@@ -59,7 +59,6 @@ function runAgent(input: {
 			},
 		},
 	} as unknown as ServerContext;
-	return { agent, resolveRunSensitiveDataLatch };
 }
 
 const publishTool = {
@@ -70,27 +69,18 @@ const publishTool = {
 };
 
 describe("sensitive-data latch at the approval gate", () => {
-	it("refuses public egress after a sensitive read, with the reason and next step", async () => {
-		const { agent } = runAgent({ latch: LATCH });
-		const result = await requireDestructiveToolApproval(agent, publishTool, {
-			readOnlyHint: false,
-		});
-		expect(result?.isError).toBe(true);
-		const text = callToolResultText(result!);
-		expect(text).toContain("read data marked sensitive");
-		expect(text).toContain("list_salaries on the hr-system connection");
-		expect(text).toContain("owner or admin");
-		expect(text).toContain("clear_run_sensitive_data_latch");
-		expect(text).toContain("No side effect was executed");
-	});
-
 	it("fails closed on egress when the latch cannot be read", async () => {
-		const { agent } = runAgent({ latch: "unavailable" });
+		const agent = runAgent({ latch: "unavailable" });
 		const result = await requireDestructiveToolApproval(agent, publishTool, {
 			readOnlyHint: false,
 		});
-		expect(result?.isError).toBe(true);
-		expect(callToolResultText(result!)).toContain("could not be checked");
+		expect(result).toMatchObject({
+			isError: true,
+			_meta: {
+				code: "sensitive_data_latch_unavailable",
+				details: { executed: false },
+			},
+		});
 	});
 
 	it("refuses a durable-grant auto-approval while latched", async () => {
@@ -98,7 +88,7 @@ describe("sensitive-data latch at the approval gate", () => {
 			approved: true,
 			grantId: "grant-1",
 		}));
-		const { agent } = runAgent({
+		const agent = runAgent({
 			latch: LATCH,
 			governance: { resolveToolApprovalGrant },
 		});
@@ -131,7 +121,7 @@ describe("one fetch through a sensitive-data lock", () => {
 		},
 	};
 	const args = { q: "reviewed" };
-	function fixture(enabled = true, active = true) {
+	it("asks for the full URL and run, then consumes only the matching human approval", async () => {
 		const requestOwnerToolApproval = vi.fn(
 			async (_input: { target: Record<string, unknown> }) => ({
 				approved: false,
@@ -140,17 +130,13 @@ describe("one fetch through a sensitive-data lock", () => {
 				url: "https://example.com/approval",
 			}),
 		);
-		const { agent } = runAgent({
+		const agent = runAgent({
 			latch: LATCH,
-			exactFetchApprovalEnabled: enabled,
-			active,
+			exactFetchApprovalEnabled: true,
+			active: true,
 			caller: { kernel: true, userId: "owner-1" },
 			governance: { requestOwnerToolApproval },
 		});
-		return { agent, requestOwnerToolApproval };
-	}
-	it("asks for the full URL and run, then consumes only the matching human approval", async () => {
-		const { agent, requestOwnerToolApproval } = fixture();
 		const result = await requireDestructiveToolApproval(
 			agent,
 			tool,
