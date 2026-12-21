@@ -407,9 +407,17 @@ it("reads Postgres Attention JSON and hides private runs and asks from other vie
 				createdAt: at,
 				deadline: since,
 				metadata: {
-					repositoryObserver: 1,
+					repositoryObserver: true,
 					report: { stillRed: true, diagnosis: "Provider outage" },
 				},
+			},
+			{
+				id: "ordinary",
+				orgId: "org-example",
+				title: "Ordinary",
+				createdAt: new Date(Date.parse(at) + 1000).toISOString(),
+				deadline: since,
+				metadata: { repositoryObserver: false },
 			},
 		]);
 		const expiresAt = new Date(Date.now() + 300_000).toISOString();
@@ -513,6 +521,7 @@ it("reads Postgres Attention JSON and hides private runs and asks from other vie
 		]);
 		expect(owner.backlog).toMatchObject([
 			{ id: "red", observer: 1, diagnosis: "Provider outage" },
+			{ id: "ordinary", observer: 0 },
 		]);
 		expect(owner.waiting.map((row) => row.id)).toEqual(["ask"]);
 		expect(owner.runs.map((row) => row.id)).toEqual(["private-run"]);

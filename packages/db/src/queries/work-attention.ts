@@ -10,6 +10,7 @@ import { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../schema/kernel-runti
 import { tedis as d1Tedis } from "../schema/tedis";
 import { tediObjectives as d1TediObjectives } from "../schema/tedi-objectives";
 import { workInteractions as d1WorkInteractions } from "../schema/work-interactions";
+import { observerFlag } from "./repository-observer";
 import {
 	listUnattendedObjectives as queryUnattendedObjectives,
 	readAttentionFactoryLinks as queryAttentionFactoryLinks,
@@ -72,10 +73,7 @@ export async function readAttentionSources(
 	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
 	const tedis = coreTable(db, d1Tedis);
 	const workInteractions = coreTable(db, d1WorkInteractions);
-	const repositoryObserver =
-		coreStore(db) === "d1"
-			? sql`${workItems.repositoryObserver}`
-			: jsonRead(db, workItems.metadata, ["repositoryObserver"], "number");
+	const repositoryObserver = observerFlag(db, workItems);
 	const laneFlag =
 		coreStore(db) === "d1"
 			? jsonRead(db, workAttempts.metadata, ["lane"])

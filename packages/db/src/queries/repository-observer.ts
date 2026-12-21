@@ -7,7 +7,15 @@ import {
 	workItems as d1WorkItems,
 } from "../schema/work-items";
 
-/** D1 generates `repository_observer` from metadata; Postgres reads metadata. */
+function postgresIntegerFlag(
+	db: object,
+	column: SQLWrapper,
+	path: readonly string[],
+) {
+	return sql`coalesce(${jsonRead(db, column, path, "number")}, CASE ${jsonRead(db, column, path, "boolean")} WHEN true THEN 1 WHEN false THEN 0 END)`;
+}
+
+/** D1's generated column already reads JSON booleans as 1 or 0. */
 export function observerFlag(
 	db: object,
 	table: { repositoryObserver: SQLWrapper; metadata: SQLWrapper } = coreTable(
@@ -17,7 +25,7 @@ export function observerFlag(
 ) {
 	return coreStore(db) === "d1"
 		? sql`${table.repositoryObserver}`
-		: jsonRead(db, table.metadata, ["repositoryObserver"], "number");
+		: postgresIntegerFlag(db, table.metadata, ["repositoryObserver"]);
 }
 export function openObservation(db: DbQueryClient) {
 	const workItems = coreTable(db, d1WorkItems);
@@ -32,7 +40,7 @@ export function reportFlag(
 ) {
 	return coreStore(db) === "d1"
 		? jsonRead(db, column, path)
-		: sql`coalesce(${jsonRead(db, column, path, "number")}, CASE ${jsonRead(db, column, path, "boolean")} WHEN true THEN 1 WHEN false THEN 0 END)`;
+		: postgresIntegerFlag(db, column, path);
 }
 export function observationTime(db: DbQueryClient, value: SQL) {
 	return coreStore(db) === "d1"

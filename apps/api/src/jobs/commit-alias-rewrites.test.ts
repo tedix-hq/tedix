@@ -17,7 +17,6 @@ const old = "a".repeat(40),
 const repository = "example/project";
 const actor = { actorId: "operator", actorType: "external_agent" };
 const input = { repository, quietHoursUtc: { start: 1, end: 5 } };
-// Observer Work stores the flag as 1; Postgres reads only that numeric form.
 const observer = { repositoryObserver: 1, event: { sha: old } };
 type Cursor = CommitAliasRewriteInput["cursor"];
 
@@ -89,6 +88,7 @@ it("previews and rewrites across pages in bounded batches, auditing each changed
 	// The observers span two pages; only one needs all the field variations.
 	await f.addWork("000", {
 		...observer,
+		repositoryObserver: true,
 		event: { sha: old, beforeSha: dropped, commitShas: [old.toUpperCase()] },
 		note: old,
 	});
@@ -133,6 +133,7 @@ it("previews and rewrites across pages in bounded batches, auditing each changed
 	expect(Number(rewritten.version)).toBe(2);
 	expect(rewritten.metadata).toEqual({
 		...observer,
+		repositoryObserver: true,
 		event: { sha: canonical, beforeSha: dropped, commitShas: [canonical] },
 		note: old,
 	});

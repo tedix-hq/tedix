@@ -625,6 +625,7 @@ it("ages reported and unreported pushes, excludes red follow-ups and other work,
 		id: "red",
 		metadata: {
 			...pushMetadata,
+			repositoryObserver: true,
 			event: { ...pushMetadata.event, kind: "ci_red", sha: "b".repeat(40) },
 		},
 	});

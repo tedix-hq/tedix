@@ -242,6 +242,10 @@ export async function settleAgedRepositoryPushObservations(
 	const cutoff = new Date(
 		Date.parse(now) - PUSH_OBSERVATION_RETENTION_HOURS * 60 * 60_000,
 	).toISOString();
+	const red = {
+		repositoryObserver: sql`red.repository_observer`,
+		metadata: sql`red.metadata`,
+	};
 	const candidates = db
 		.select({ id: workItems.id })
 		.from(workItems)
@@ -261,7 +265,7 @@ export async function settleAgedRepositoryPushObservations(
 				sql`NOT (${unappliedLesson(db)})`,
 				sql`${observationTime(db, sql`${workItems.createdAt}`)} < ${observationTime(db, sql`${cutoff}`)}`,
 				sql`coalesce(${reportFlag(db, workItems.metadata, ["latestReport", "stillRed"])}, ${reportFlag(db, workItems.metadata, ["report", "stillRed"])}, 0) = 0`,
-				sql`NOT EXISTS (SELECT 1 FROM work_items red WHERE red.org_id = ${workItems.orgId} AND red.project_id = ${workItems.projectId} AND ${coreStore(db) === "d1" ? sql`red.repository_observer` : jsonRead(db, sql`red.metadata`, ["repositoryObserver"], "number")} = 1 AND red.disposition IN ('proposed','accepted') AND ${jsonRead(db, sql`red.metadata`, ["event", "kind"])} IN ('ship_red','ci_red') AND ${jsonRead(db, sql`red.metadata`, ["event", "repository"])} = ${jsonRead(db, workItems.metadata, ["event", "repository"])} AND ${jsonRead(db, sql`red.metadata`, ["event", "branch"])} = ${jsonRead(db, workItems.metadata, ["event", "branch"])} AND ${jsonRead(db, sql`red.metadata`, ["event", "sha"])} = ${jsonRead(db, workItems.metadata, ["event", "sha"])})`,
+				sql`NOT EXISTS (SELECT 1 FROM work_items red WHERE red.org_id = ${workItems.orgId} AND red.project_id = ${workItems.projectId} AND ${observerFlag(db, red)} = 1 AND red.disposition IN ('proposed','accepted') AND ${jsonRead(db, red.metadata, ["event", "kind"])} IN ('ship_red','ci_red') AND ${jsonRead(db, red.metadata, ["event", "repository"])} = ${jsonRead(db, workItems.metadata, ["event", "repository"])} AND ${jsonRead(db, red.metadata, ["event", "branch"])} = ${jsonRead(db, workItems.metadata, ["event", "branch"])} AND ${jsonRead(db, red.metadata, ["event", "sha"])} = ${jsonRead(db, workItems.metadata, ["event", "sha"])})`,
 			),
 		)
 		.orderBy(workItems.createdAt, workItems.id)
