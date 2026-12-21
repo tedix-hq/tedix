@@ -122,7 +122,7 @@ beforeEach(async () => {
 });
 
 describe("sweepStaleFailedDelegationWorkItems", () => {
-	it("cancels an abandoned failed delegation with the recorded reason", async () => {
+	it("cancels an abandoned failed delegation and records the reason only once", async () => {
 		await seedItem({ id: "stale" });
 		await seedAttempt({ workItemId: "stale" });
 
@@ -136,31 +136,19 @@ describe("sweepStaleFailedDelegationWorkItems", () => {
 
 		expect(result).toEqual({ observed: 1, cancelled: 1, skipped: 0 });
 		expect(await disposition("stale")).toBe("cancelled");
-		const {
-			rows: [event],
-		} = await engine.query(
-			"SELECT event_type, actor_type, payload FROM work_events WHERE work_item_id='stale'",
-		);
-		expect(event?.event_type).toBe("work.cancelled");
-		expect(event?.actor_type).toBe("system");
-		expect(event?.payload).toMatchObject({
-			reason: STALE_FAILED_DELEGATION_REASON,
-			workItemVersion: 2,
-		});
-	});
-
-	it("is idempotent", async () => {
-		await seedItem({ id: "stale" });
-		await seedAttempt({ workItemId: "stale" });
-		await sweepStaleFailedDelegationWorkItems(db, { now: NOW });
 
 		const again = await sweepStaleFailedDelegationWorkItems(db, { now: NOW });
-
 		expect(again).toEqual({ observed: 0, cancelled: 0, skipped: 0 });
-		expect(
-			(await engine.query("SELECT COUNT(*)::int AS n FROM work_events"))
-				.rows[0],
-		).toEqual({ n: 1 });
+		const { rows } = await engine.query(
+			"SELECT event_type, actor_type, payload FROM work_events WHERE work_item_id='stale'",
+		);
+		expect(rows).toMatchObject([
+			{
+				event_type: "work.cancelled",
+				actor_type: "system",
+				payload: { reason: STALE_FAILED_DELEGATION_REASON, workItemVersion: 2 },
+			},
+		]);
 	});
 
 	it("leaves items that are not stale failed kernel delegations alone", async () => {
