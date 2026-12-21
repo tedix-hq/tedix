@@ -1,5 +1,5 @@
 import postgres from "postgres";
-import type { PgQuery } from "../../../scripts/db/core-copy.ts";
+import type { PgQuery } from "../../../scripts/db/core-copy-types.ts";
 
 type Row = Record<string, unknown>;
 

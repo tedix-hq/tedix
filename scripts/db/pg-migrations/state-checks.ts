@@ -1,4 +1,4 @@
-import type { PgQuery } from "../core-copy.ts";
+import type { PgQuery } from "../core-copy-types.ts";
 import { RolloutError } from "./errors.ts";
 import type {
 	ReviewedExtensionExpectation,

@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import type { PgQuery } from "../../../scripts/db/core-copy.ts";
+import type { PgQuery } from "../../../scripts/db/core-copy-types.ts";
 import {
 	copyPostgresServer,
 	type CopyPostgresFixture,

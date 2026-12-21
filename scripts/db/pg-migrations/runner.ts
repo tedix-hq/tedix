@@ -22,7 +22,7 @@
  * The `fault` option is a test seam that throws at a named point so tests can
  * prove resumption; production callers leave it unset.
  */
-import type { PgQuery } from "../core-copy.ts";
+import type { PgQuery } from "../core-copy-types.ts";
 import { RolloutError } from "./errors.ts";
 import {
 	checkHistory,

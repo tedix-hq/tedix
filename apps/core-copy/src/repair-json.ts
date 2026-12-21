@@ -3,7 +3,7 @@
  * or object (double encoding), and with apply, stores the decoded value.
  * Strings that are not valid JSON arrays or objects are left alone.
  */
-import type { PgQuery } from "../../../scripts/db/core-copy.ts";
+import type { PgQuery } from "../../../scripts/db/core-copy-types.ts";
 
 const ident = /^[a-z_][a-z0-9_]*$/;
 

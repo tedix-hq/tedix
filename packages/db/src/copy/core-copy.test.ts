@@ -14,9 +14,11 @@ import {
 	restoreDocsReleaseMarkers,
 	saveCheckpoint,
 	verifyCopy,
-	type CopyTable,
-	type PgQuery,
 } from "../../../../scripts/db/core-copy";
+import type {
+	CopyTable,
+	PgQuery,
+} from "../../../../scripts/db/core-copy-types";
 
 const table: CopyTable = {
 	table: "copy_fixture",

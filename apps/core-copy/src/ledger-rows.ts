@@ -1,4 +1,4 @@
-import type { PgQuery } from "../../../scripts/db/core-copy.ts";
+import type { PgQuery } from "../../../scripts/db/core-copy-types.ts";
 import { planTable } from "./plan.ts";
 import { replayStatement, type D1Statement } from "./replay.ts";
 

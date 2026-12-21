@@ -4,7 +4,7 @@
  * can land rows above the value Postgres had already handed out; new inserts
  * then collide on the key. A dry run reports the gaps without changing them.
  */
-import type { PgQuery } from "../../../scripts/db/core-copy.ts";
+import type { PgQuery } from "../../../scripts/db/core-copy-types.ts";
 
 export async function syncIdentitySequences(query: PgQuery, dryRun: boolean) {
 	const columns = await query(

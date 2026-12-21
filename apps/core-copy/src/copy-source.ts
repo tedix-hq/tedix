@@ -1,4 +1,7 @@
-import type { CopyTable, PgQuery } from "../../../scripts/db/core-copy.ts";
+import type {
+	CopyTable,
+	PgQuery,
+} from "../../../scripts/db/core-copy-types.ts";
 import type { CoreCopyTable } from "./plan.ts";
 import type { ProgressStore } from "./store.ts";
 

@@ -1,4 +1,4 @@
-import type { PgQuery } from "../../../scripts/db/core-copy.ts";
+import type { PgQuery } from "../../../scripts/db/core-copy-types.ts";
 import type { Env } from "./env.ts";
 import { hyperdriveQuery } from "./hyperdrive-query.ts";
 

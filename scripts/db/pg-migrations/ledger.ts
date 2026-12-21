@@ -5,7 +5,7 @@
  * migration file. Rows written before digests existed keep sha256 NULL and
  * are reported as historical and unverified, never backfilled as verified.
  */
-import type { PgQuery } from "../core-copy.ts";
+import type { PgQuery } from "../core-copy-types.ts";
 import { RolloutError } from "./errors.ts";
 import { migrationSha256 } from "./statements.ts";
 

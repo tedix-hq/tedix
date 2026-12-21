@@ -54,8 +54,8 @@ import {
 	loadCheckpoint,
 	saveCheckpoint,
 	verifyCopy,
-	type CopyTable,
 } from "./scripts/db/core-copy";
+import type { CopyTable } from "./scripts/db/core-copy-types";
 
 const table: CopyTable = {
 	table: "example_records",

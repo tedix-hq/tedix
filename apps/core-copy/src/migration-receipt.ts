@@ -1,4 +1,4 @@
-import type { PgQuery } from "../../../scripts/db/core-copy.ts";
+import type { PgQuery } from "../../../scripts/db/core-copy-types.ts";
 import {
 	DEFERRED_BUNDLED_MIGRATIONS,
 	RESTORE_TASK_AND_CATALOG_UNIQUES_MIGRATION,

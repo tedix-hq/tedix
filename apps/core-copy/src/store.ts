@@ -1,5 +1,8 @@
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
-import type { CopyReceipt, CopyState } from "../../../scripts/db/core-copy.ts";
+import type {
+	CopyReceipt,
+	CopyState,
+} from "../../../scripts/db/core-copy-types.ts";
 
 /** Minimal key-value surface so tests can run the whole Worker logic in bun. */
 export interface CheckpointStore {

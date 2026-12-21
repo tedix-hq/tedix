@@ -9,7 +9,7 @@
  * queries and stalls live traffic. One-table transactions never hold locks on
  * two relations at once, eliminating multi-table lock-order deadlocks.
  */
-import type { PgQuery } from "../../../scripts/db/core-copy.ts";
+import type { PgQuery } from "../../../scripts/db/core-copy-types.ts";
 import { isRetryableLockError } from "../../../scripts/db/pg-migrations/errors.ts";
 
 export type CaptureAction = "attach" | "detach";

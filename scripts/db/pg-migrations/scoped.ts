@@ -40,7 +40,7 @@
  *   each file, so deferred bundled migrations are never executed or written.
  *   Like the ordinary runner, it refuses when a ledgered file changed.
  */
-import type { PgQuery } from "../core-copy.ts";
+import type { PgQuery } from "../core-copy-types.ts";
 import {
 	checkHistory,
 	insertLedgerRow,

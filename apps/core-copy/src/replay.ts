@@ -8,7 +8,7 @@
  * would cascade into its children. Deletes delete by key. Columns the copy
  * blanked (secrets kept only in D1) are never overwritten from Postgres.
  */
-import type { PgQuery } from "../../../scripts/db/core-copy.ts";
+import type { PgQuery } from "../../../scripts/db/core-copy-types.ts";
 import { planTable, type CoreCopyTable } from "./plan.ts";
 import type { ProgressStore } from "./store.ts";
 

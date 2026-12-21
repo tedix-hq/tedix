@@ -3,7 +3,7 @@
  * the schema-runner ledger, the priority column, the partial unique indexes,
  * and duplicate groups that would make those indexes fail. Fixed queries only.
  */
-import type { PgQuery } from "../../../scripts/db/core-copy.ts";
+import type { PgQuery } from "../../../scripts/db/core-copy-types.ts";
 
 export async function inspectPendingMigrations(query: PgQuery) {
 	const one = async (sql: string) => (await query(sql, [])).rows;

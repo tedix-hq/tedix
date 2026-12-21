@@ -1,9 +1,11 @@
+import type {
+	CopyReceipt,
+	CopyState,
+} from "../../../scripts/db/core-copy-types.ts";
 import {
 	copyPages,
 	keysetSource,
 	verifyCopy,
-	type CopyReceipt,
-	type CopyState,
 } from "../../../scripts/db/core-copy.ts";
 import {
 	asCopyTable,

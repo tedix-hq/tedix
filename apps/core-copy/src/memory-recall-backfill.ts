@@ -1,4 +1,4 @@
-import type { PgQuery } from "../../../scripts/db/core-copy.ts";
+import type { PgQuery } from "../../../scripts/db/core-copy-types.ts";
 import { RolloutError } from "../../../scripts/db/pg-migrations/errors.ts";
 import { MEMORY_RECALL_VECTOR_MIGRATION } from "./schema-rollout.ts";
 

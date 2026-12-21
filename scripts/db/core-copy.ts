@@ -1,100 +1,27 @@
 import { createHash } from "node:crypto";
+import { canonical, copiedRowid, withoutNul } from "./core-copy-canonical.ts";
+import type {
+	CopyReceipt,
+	CopySource,
+	CopyState,
+	CopyTable,
+	PgQuery,
+	Row,
+} from "./core-copy-types.ts";
 
 // fs/zlib stay out of the module graph so the paced-copy Worker can import the
 // copy engine; only the local file/archive helpers below touch them.
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-type Row = Record<string, unknown>;
 type Scalar = string | number | null;
-export interface CopyTable {
-	table: string;
-	keys: string[];
-	columns: Record<string, "value" | "json" | "boolean" | "epoch" | "timestamp">;
-	/** Target identity column that preserves the source rowid. */
-	sourceRowid?: string;
-}
-export interface CopySource {
-	/** Identifies the installation, immutable capture/window and source table. */
-	id: string;
-	/** Source rowid upper bound when the reader knows the whole window. */
-	highWater?: number;
-	page(
-		cursor: Row | null,
-		limit: number,
-	): Promise<{
-		rows: Row[];
-		next: Row | null;
-	}>;
-}
-export type PgQuery = (
-	sql: string,
-	params: unknown[],
-) => Promise<{ rows: Row[] }>;
-export interface CopyReceipt {
-	keys: Row[];
-	sha256: string;
-	/**
-	 * Written insert-only, after the switch to Postgres: rows that already
-	 * existed kept their Postgres values, so verification checks only that
-	 * every key is present.
-	 */
-	insertOnly?: true;
-}
-export interface CopyState {
-	format: "tedix-core-copy/v1";
-	plan: string;
-	tableHash: string;
-	cursor: Row | null;
-	pages: CopyReceipt[];
-	done: boolean;
-}
 const quote = (name: string) => {
 	if (!/^[a-z_][a-z0-9_]*$/.test(name))
 		throw new Error(`Invalid identifier: ${name}`);
 	return `"${name}"`;
 };
-function canonical(value: unknown): string {
-	if (typeof value === "number" && !Number.isFinite(value))
-		throw new Error("Non-finite copy value");
-	if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
-	if (value && typeof value === "object")
-		return `{${Object.entries(value)
-			.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-			.map(([key, item]) => `${JSON.stringify(key)}:${canonical(item)}`)
-			.join(",")}}`;
-	const text = JSON.stringify(value);
-	if (text === undefined) throw new Error("Non-JSON copy value");
-	return text;
-}
 const hash = (value: unknown) =>
 	createHash("sha256").update(canonical(value)).digest("hex");
 const pageHash = (rows: Row[]) => hash(rows.map(canonical).sort());
-
-function copiedRowid(column: string, value: unknown) {
-	const numeric = typeof value === "string" ? Number(value) : value;
-	if (
-		typeof numeric !== "number" ||
-		!Number.isSafeInteger(numeric) ||
-		numeric <= 0
-	)
-		throw new Error(`Invalid copied rowid for ${column}`);
-	return numeric;
-}
-
-/**
- * Postgres text and jsonb cannot hold U+0000, which some D1 rows contain.
- * It is dropped before hashing, so the page check compares like with like.
- */
-function withoutNul(value: unknown): unknown {
-	if (typeof value === "string")
-		return value.includes("\u0000") ? value.replaceAll("\u0000", "") : value;
-	if (Array.isArray(value)) return value.map(withoutNul);
-	if (value && typeof value === "object")
-		return Object.fromEntries(
-			Object.entries(value).map(([k, v]) => [withoutNul(k), withoutNul(v)]),
-		);
-	return value;
-}
 
 function normalize(table: CopyTable, row: Row, fromPg = false): Row {
 	return Object.fromEntries(
