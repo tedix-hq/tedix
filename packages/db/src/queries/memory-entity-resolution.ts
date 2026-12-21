@@ -17,7 +17,7 @@ import {
 	MemoryEntityGovernanceError,
 	type MemoryEntityActor,
 } from "./memory-entities";
-import { getMentionAndHead } from "./memory-entity-mentions";
+import { getMentionAndHead } from "./memory-entity-mention-reads";
 
 export async function requireActiveEntity(
 	db: DbClient,
