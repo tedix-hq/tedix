@@ -1,11 +1,7 @@
-import { Desktop, Moon, SignOut, Sun } from "@phosphor-icons/react";
+import { SignOut } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import {
-	PERSONAL_AGENT_DEFAULTS,
-	PERSONAL_DEFAULT_KEYS,
-	type OsUserPreferences,
-} from "@tedix/api-contract/schemas/user-settings";
+import type { OsUserPreferences } from "@tedix/api-contract/schemas/user-settings";
 import {
 	Alert,
 	AlertDescription,
@@ -15,90 +11,19 @@ import {
 import { Button } from "@/components/kumo/button";
 import { SettingsRow, SettingsRows } from "@/components/kumo/settings-row";
 import { SettingsSection } from "@/components/kumo/page";
-import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
-import { RegionalSelect } from "@/components/regional-select";
+import {
+	AgentDefaultsSection,
+	DisplayPreferencesSection,
+	RegionalPreferencesSection,
+} from "@/components/personal-preference-sections";
 import { preferenceOrigin, saveState } from "@/components/settings-summaries";
 import { userPreferencesQueryOptions } from "@/lib/query-options/admin";
 import { errorMessage } from "@/lib/orpc-error";
 import { useOsIdentity } from "@/lib/use-os-identity";
 import { isRevisionConflict, useOsPreferences } from "@/lib/use-os-preferences";
 import { OS_LOGOUT_PATH } from "@/shared/session-status";
-
-const THEME_OPTIONS = [
-	{
-		value: "system",
-		label: (
-			<>
-				<Desktop size={14} /> System
-			</>
-		),
-	},
-	{
-		value: "light",
-		label: (
-			<>
-				<Sun size={14} /> Light
-			</>
-		),
-	},
-	{
-		value: "dark",
-		label: (
-			<>
-				<Moon size={14} /> Dark
-			</>
-		),
-	},
-] as const;
-
-const DENSITY_OPTIONS = [
-	{ value: "comfortable", label: "Comfortable" },
-	{ value: "compact", label: "Compact" },
-] as const;
-
-const MOTION_OPTIONS = [
-	{ value: "system", label: "System" },
-	{ value: "full", label: "Full" },
-	{ value: "reduced", label: "Reduced" },
-] as const;
-
-const CONTRAST_OPTIONS = [
-	{ value: "system", label: "System" },
-	{ value: "high", label: "High" },
-] as const;
-
-/**
- * Regional options kept to a short, real list rather than the full ~800-zone
- * IANA database: the contract validates any canonical tag/zone, so this is a
- * convenience menu, not the boundary.
- */
-const LOCALE_OPTIONS = [
-	{ value: "en-US", label: "English (United States)" },
-	{ value: "en-GB", label: "English (United Kingdom)" },
-	{ value: "es-MX", label: "Español (México)" },
-	{ value: "es-ES", label: "Español (España)" },
-	{ value: "pt-BR", label: "Português (Brasil)" },
-	{ value: "fr-FR", label: "Français (France)" },
-	{ value: "de-DE", label: "Deutsch (Deutschland)" },
-] as const;
-
-const TIMEZONE_OPTIONS = [
-	"America/Mexico_City",
-	"America/New_York",
-	"America/Chicago",
-	"America/Denver",
-	"America/Los_Angeles",
-	"America/Sao_Paulo",
-	"Europe/London",
-	"Europe/Madrid",
-	"Europe/Berlin",
-	"Asia/Tokyo",
-	"Asia/Singapore",
-	"Australia/Sydney",
-	"UTC",
-].map((value) => ({ value, label: value }));
 
 export function PersonalPreferences({
 	localEvaluation,
@@ -235,138 +160,9 @@ export function PersonalPreferences({
 			{query.isPending && <ListSkeleton rows={3} rowClassName="h-16" />}
 			{draft && (
 				<>
-					<SettingsSection
-						heading="Agent defaults"
-						description="For your account in this organization. A chat choice or a stricter policy takes precedence."
-					>
-						<SettingsRows>
-							{PERSONAL_DEFAULT_KEYS.map((key) => {
-								const { title, label, description } =
-									PERSONAL_AGENT_DEFAULTS[key];
-								return (
-									<SettingsRow
-										key={key}
-										title={title}
-										description={description}
-									>
-										<SegmentedControl
-											ariaLabel={title}
-											compact
-											options={[
-												{ value: "inherit", label: "Inherit" },
-												{ value: "enabled", label },
-											]}
-											value={draft.autonomy?.[key] ? "enabled" : "inherit"}
-											onValueChange={(choice) => {
-												const autonomy = { ...draft.autonomy };
-												if (choice === "enabled") autonomy[key] = true;
-												else delete autonomy[key];
-												patch({
-													autonomy: Object.keys(autonomy).length
-														? autonomy
-														: undefined,
-												});
-											}}
-										/>
-									</SettingsRow>
-								);
-							})}
-						</SettingsRows>
-					</SettingsSection>
-					<SettingsSection
-						heading="Display"
-						description="How Tedix looks and moves on your devices."
-					>
-						<SettingsRows>
-							<SettingsRow
-								title="Appearance"
-								description="Follow your device or choose light or dark."
-							>
-								<SegmentedControl<OsUserPreferences["theme"]>
-									ariaLabel="Appearance"
-									compact
-									onValueChange={(theme) => patch({ theme })}
-									options={THEME_OPTIONS}
-									value={draft.theme}
-								/>
-							</SettingsRow>
-							<SettingsRow
-								title="Density"
-								description="Choose how much space appears between items."
-							>
-								<SegmentedControl<OsUserPreferences["density"]>
-									ariaLabel="Density"
-									compact
-									onValueChange={(density) => patch({ density })}
-									options={DENSITY_OPTIONS}
-									value={draft.density}
-								/>
-							</SettingsRow>
-							<SettingsRow
-								title="Motion"
-								description="System follows your device’s motion preference."
-							>
-								<SegmentedControl<OsUserPreferences["accessibility"]["motion"]>
-									ariaLabel="Motion"
-									compact
-									onValueChange={(motion) =>
-										patch({
-											accessibility: { ...draft.accessibility, motion },
-										})
-									}
-									options={MOTION_OPTIONS}
-									value={draft.accessibility.motion}
-								/>
-							</SettingsRow>
-							<SettingsRow
-								title="Contrast"
-								description="Make borders and secondary text easier to see."
-							>
-								<SegmentedControl<
-									OsUserPreferences["accessibility"]["contrast"]
-								>
-									ariaLabel="Contrast"
-									compact
-									onValueChange={(contrast) =>
-										patch({
-											accessibility: { ...draft.accessibility, contrast },
-										})
-									}
-									options={CONTRAST_OPTIONS}
-									value={draft.accessibility.contrast}
-								/>
-							</SettingsRow>
-						</SettingsRows>
-					</SettingsSection>
-					<SettingsSection
-						heading="Language and region"
-						description="How dates, times and numbers are written."
-					>
-						<SettingsRows>
-							<SettingsRow
-								title="Language"
-								description="Used for month names and number formatting."
-							>
-								<RegionalSelect
-									label="Language"
-									value={draft.locale}
-									options={LOCALE_OPTIONS}
-									onValueChange={(locale) => patch({ locale })}
-								/>
-							</SettingsRow>
-							<SettingsRow
-								title="Time zone"
-								description="Used for times. Calendar dates stay the same."
-							>
-								<RegionalSelect
-									label="Time zone"
-									value={draft.timezone}
-									options={TIMEZONE_OPTIONS}
-									onValueChange={(timezone) => patch({ timezone })}
-								/>
-							</SettingsRow>
-						</SettingsRows>
-					</SettingsSection>
+					<AgentDefaultsSection draft={draft} onChange={patch} />
+					<DisplayPreferencesSection draft={draft} onChange={patch} />
+					<RegionalPreferencesSection draft={draft} onChange={patch} />
 					<Text aria-live="polite" as="p" role="label" tone="secondary">
 						{state === "saving"
 							? "Saving…"
