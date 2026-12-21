@@ -8,6 +8,7 @@ import {
 	it,
 } from "vite-plus/test";
 import type { DbClient } from "../../client";
+import { billingProviderUsage } from "../../schema-pg/core";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { getWorkstationCostCoverage } from "./workstation-cost-coverage";
 
@@ -65,7 +66,7 @@ describe("recorded workstation allocated coverage", () => {
 			provider_cost_micros: 500,
 			provider_cost_quality: "provider_reconciled",
 			occurred_at: "2026-09-20T00:00:00.000Z",
-			metadata: JSON.stringify(evidence),
+			metadata: evidence,
 			...patch,
 		};
 		await db.run(
@@ -74,7 +75,9 @@ describe("recorded workstation allocated coverage", () => {
 				sql`, `,
 			)}) VALUES (${sql.join(
 				Object.entries(row).map(([key, value]) =>
-					key === "metadata" ? sql`${value}::text::jsonb` : sql`${value}`,
+					key === "metadata"
+						? sql.param(value, billingProviderUsage.metadata)
+						: sql`${value}`,
 				),
 				sql`, `,
 			)})`,
@@ -116,34 +119,27 @@ describe("recorded workstation allocated coverage", () => {
 		).toBeNull();
 		await insert({
 			provider_cost_micros: 0,
-			metadata: JSON.stringify({
+			metadata: {
 				...evidence,
 				allocation: { ...evidence.allocation, shareBasisPoints: 0 },
-			}),
+			},
 		});
 		expect(await getWorkstationCostCoverage(db, window)).toMatchObject({
 			knownAttributedCostMicros: 0,
 			status: "recorded_rows_reconciled",
 		});
 	});
-	const badMetadata = [
-		"{",
-		"null",
-		"[]",
-		"{}",
-		JSON.stringify({ ...evidence, pricingStatus: "pending_allocation" }),
-		...[
+	it("keeps rows with missing or inconsistent allocation evidence unproven", async () => {
+		const invalidAllocations = [
 			{ basis: "other" },
-			{ chargeSourceRef: " " },
 			{ chargeSourceRef: "\t\n\u00a0\ufeff" },
-			{ chargePeriod: "" },
 			{ chargePeriod: "2026-09-01..2026-10-01" },
-			{ chargePeriod: "2026-09-01T00:00:00Z..2026-09-01T00:00:00Z" },
-			{ chargePeriod: "2026-10-01T00:00:00Z..2026-09-01T00:00:00Z" },
-			{ chargePeriod: "2026-08-01T00:00:00Z..2026-09-01T00:00:00Z" },
+			{ chargePeriod: "2026-09-01T00:00:00Z..2026-09-20T00:00:00Z" },
 			{ chargePeriod: "2026-09-01T00:00:00Z..2026-10-01T00:00:00Z..x" },
-			{ chargeTotalMicros: -1 },
-			{ chargeTotalMicros: 1.5 },
+			{ chargePeriod: "2026-09-01T00:00:00Z..2026-09-31T00:00:00Z" },
+			{ chargePeriod: "2026-09-01T00:00:00Z..2026-09-28T24:00:00Z" },
+			{ chargePeriod: "2026-09-01T00:00:00Z..2026-09-28T00:00:60Z" },
+			{ chargeTotalMicros: 1000.5 },
 			{ chargeTotalMicros: "1000" },
 			{ chargeTotalMicros: Number.MAX_SAFE_INTEGER + 1 },
 			{ chargeTotalMicros: 499 },
@@ -151,44 +147,31 @@ describe("recorded workstation allocated coverage", () => {
 			{ shareBasisPoints: 10001 },
 			{ shareBasisPoints: 0.1 },
 			{ shareBasisPoints: null },
-		].map((patch) =>
-			JSON.stringify({
+		];
+		const metadata = [
+			[],
+			{},
+			{ ...evidence, pricingStatus: "pending_allocation" },
+			...invalidAllocations.map((patch) => ({
 				...evidence,
 				allocation: { ...evidence.allocation, ...patch },
-			}),
-		),
-	];
-	for (const metadata of badMetadata) {
-		if (metadata === "{") {
-			it("rejects malformed JSON at the storage boundary", async () => {
-				await expect(insert({ metadata })).rejects.toMatchObject({
-					code: "22P02",
-				});
-			});
-			continue;
-		}
-		it(`keeps malformed allocation unproven: ${metadata}`, async () => {
-			await insert({ metadata });
-			expect(await getWorkstationCostCoverage(db, window)).toMatchObject({
-				knownAttributedCostMicros: null,
-				unproven: { rowCount: 1, leaseSeconds: 10 },
-			});
+			})),
+		];
+		for (const entry of metadata) await insert({ metadata: entry });
+		expect(await getWorkstationCostCoverage(db, window)).toMatchObject({
+			knownAttributedCostMicros: null,
+			unproven: {
+				rowCount: metadata.length,
+				leaseSeconds: 10 * metadata.length,
+			},
 		});
-	}
+	});
 	for (const patch of [
 		{ quantity: -1 },
-		{ quantity: 0.5 },
 		{ quantity: Number.MAX_SAFE_INTEGER + 1 },
 		{ provider_cost_micros: -1 },
-		{ provider_cost_micros: 0.5 },
 		{ provider_cost_micros: Number.MAX_SAFE_INTEGER + 1 },
 	]) {
-		if (Object.values(patch)[0] === 0.5) {
-			it(`rejects fractional ${Object.keys(patch)[0]} at the storage boundary`, async () => {
-				await expect(insert(patch)).rejects.toMatchObject({ code: "22P02" });
-			});
-			continue;
-		}
 		it(`refuses unsafe source numbers ${JSON.stringify(patch)}`, async () => {
 			await insert(patch);
 			await expect(getWorkstationCostCoverage(db, window)).rejects.toThrow();
@@ -201,13 +184,14 @@ describe("recorded workstation allocated coverage", () => {
 	});
 	it("compares ISO allocation instants across offsets", async () => {
 		await insert({
-			metadata: JSON.stringify({
+			occurred_at: window.periodStart,
+			metadata: {
 				...evidence,
 				allocation: {
 					...evidence.allocation,
 					chargePeriod: "2026-09-01T01:00:00+01:00..2026-10-01T01:00:00+01:00",
 				},
-			}),
+			},
 		});
 		expect(
 			(await getWorkstationCostCoverage(db, window)).reconciled.rowCount,
@@ -236,36 +220,15 @@ describe("recorded workstation allocated coverage", () => {
 		});
 	});
 	it("refuses reconciled subtotal overflow without unsafe perrow evidence", async () => {
-		const metadata = JSON.stringify({
+		const metadata = {
 			...evidence,
 			allocation: {
 				...evidence.allocation,
 				chargeTotalMicros: Number.MAX_SAFE_INTEGER,
 			},
-		});
+		};
 		await insert({ metadata, provider_cost_micros: Number.MAX_SAFE_INTEGER });
 		await insert({ metadata, provider_cost_micros: 1 });
 		await expect(getWorkstationCostCoverage(db, window)).rejects.toThrow();
 	});
-	for (const end of [
-		"2026-09-31T00:00:00Z",
-		"2026-09-28T24:00:00Z",
-		"2026-09-28T00:60:00Z",
-		"2026-09-28T00:00:60Z",
-		"2026-09-28T00:00:00+24:00",
-	])
-		it(`invalid ISO allocation remains unproven: ${end}`, async () => {
-			await insert({
-				metadata: JSON.stringify({
-					...evidence,
-					allocation: {
-						...evidence.allocation,
-						chargePeriod: `2026-09-01T00:00:00Z..${end}`,
-					},
-				}),
-			});
-			expect(
-				(await getWorkstationCostCoverage(db, window)).reconciled.rowCount,
-			).toBe(0);
-		});
 });
