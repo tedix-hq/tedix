@@ -15,6 +15,7 @@ import {
 	recordWorkAttemptMessageDelivery,
 	sendWorkAttemptMessage,
 } from "./attempt-messages";
+import { addWorkItemComment } from "./comments";
 
 const start = "2026-10-01T00:00:00.000Z";
 const during = "2026-10-01T00:01:00.000Z";
@@ -352,7 +353,7 @@ describe("run steps and steering messages", () => {
 		]);
 	});
 
-	it("carries unapplied messages to the same session's next Attempt after an interruption", async () => {
+	it("resumes ordinary messages without carrying owner comment updates into a replacement Attempt", async () => {
 		const { db, engine } = await fixture();
 		const send = (body: string, at: string) =>
 			sendWorkAttemptMessage(db, {
@@ -369,11 +370,35 @@ describe("run steps and steering messages", () => {
 			"2026-10-01T00:00:10.000Z",
 		);
 		const unseen = await send("Never received", "2026-10-01T00:00:50.000Z");
-		await appendWorkAttemptSteps(db, {
+		await engine.exec(`
+			INSERT INTO organization_members(id, organization_id, user_id, descope_user_id, email)
+			VALUES ('owner-member', 'org', 'owner', 'owner', 'owner@example.test');
+			INSERT INTO external_agent_principals(id, organization_id, key, display_name, credential_binding_type, credential_binding_id, created_by_type, created_by_id)
+			VALUES ('agent', 'org', 'builder', 'Builder', 'owner_user', 'owner', 'user', 'owner');
+		`);
+		await db.update(coreTable(db, workItems)).set({
+			accountableOwnerType: owner.type,
+			accountableOwnerId: owner.id,
+		});
+		const update = await addWorkItemComment(db, {
+			id: "owner-update",
+			orgId: runner.orgId,
+			workItemId: runner.workItemId,
+			authorType: owner.type,
+			authorId: owner.id,
+			body: "Review the revised brief before closeout",
+			createdAt: "2026-10-01T00:00:15.000Z",
+			opensOwnerUpdate: true,
+		});
+		const first = await appendWorkAttemptSteps(db, {
 			...runner,
 			steps: [],
 			appliedMessageIds: [applied!.id],
 			at: "2026-10-01T00:00:20.000Z",
+		});
+		expect(first.pending.find(({ id }) => id === update.id)).toMatchObject({
+			attemptId: runner.attemptId,
+			appliedAt: null,
 		});
 		const successor = (id: string, session: string, attemptNumber: number) =>
 			db.insert(coreTable(db, workAttempts)).values({
@@ -440,7 +465,7 @@ describe("run steps and steering messages", () => {
 			appendWorkAttemptSteps(db, {
 				...again,
 				steps: [],
-				appliedMessageIds: [waiting!.id, unseen!.id],
+				appliedMessageIds: [waiting!.id, unseen!.id, update.id],
 			}),
 		).resolves.toEqual({
 			accepted: 0,
@@ -452,7 +477,7 @@ describe("run steps and steering messages", () => {
 			(await db.select().from(coreTable(db, workAttemptMessages))).filter(
 				(message) => message.appliedAt === null,
 			),
-		).toEqual([]);
+		).toMatchObject([{ id: update.id, attemptId: runner.attemptId }]);
 	});
 
 	it.each(["superseded", "wrong session"])(

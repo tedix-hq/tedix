@@ -1,7 +1,7 @@
-import { and, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, notExists, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
-import { anyIds } from "../../core-store/dialect";
+import { anyIds, jsonRead } from "../../core-store/dialect";
 import {
 	type WorkAttemptInspectionRow,
 	type WorkAttemptMessageRow,
@@ -11,6 +11,7 @@ import {
 	workAttemptSteps as d1WorkAttemptSteps,
 } from "../../schema/work-attempt-activity";
 import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
+import { workInteractions as d1WorkInteractions } from "../../schema/work-interactions";
 import { workItems as d1WorkItems } from "../../schema/work-items";
 import { getAuthoritativeWorkItemAttempt } from "./attempt-authority";
 import { WorkFactoryError, type WorkExecutor } from "./factory-state";
@@ -57,7 +58,8 @@ export interface AppendWorkAttemptStepsResult {
  * restarted runner gets it again, and the runner tells them apart by id. The
  * first hand-over sets `delivered_at`. When the same agent session resumes
  * under a fresh Attempt after an interruption, the unapplied messages of its
- * expired or failed Attempts on this Work Item come along. Follow-ups sent
+ * expired or failed Attempts on this Work Item come along, except owner comment
+ * updates that only their original Attempt can acknowledge. Follow-ups sent
  * before the Work Item had an Attempt become this Attempt's messages here.
  */
 export async function appendWorkAttemptSteps(
@@ -93,6 +95,7 @@ export async function appendWorkAttemptSteps(
 	const workAttemptMessages = coreTable(db, d1WorkAttemptMessages);
 	const workAttemptInspections = coreTable(db, d1WorkAttemptInspections);
 	const workAttempts = coreTable(db, d1WorkAttempts);
+	const workInteractions = coreTable(db, d1WorkInteractions);
 	const workItems = coreTable(db, d1WorkItems);
 	const rows = params.steps.map((step) => ({
 		id: crypto.randomUUID(),
@@ -143,6 +146,30 @@ export async function appendWorkAttemptSteps(
 											params.externalSessionKey,
 										),
 										inArray(workAttempts.outcome, ["expired", "failed"]),
+										notExists(
+											db
+												.select({ id: workInteractions.id })
+												.from(workInteractions)
+												.where(
+													and(
+														eq(workInteractions.id, workAttemptMessages.id),
+														eq(
+															workInteractions.orgId,
+															workAttemptMessages.orgId,
+														),
+														eq(
+															workInteractions.workItemId,
+															workAttemptMessages.workItemId,
+														),
+														eq(
+															jsonRead(db, workInteractions.metadata, [
+																"source",
+															]),
+															"owner-comment-update",
+														),
+													),
+												),
+										),
 									),
 								),
 							),

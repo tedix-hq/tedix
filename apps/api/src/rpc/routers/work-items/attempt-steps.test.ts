@@ -449,7 +449,7 @@ describe("run log and steering", () => {
 	});
 
 	it("supports idempotent follow-up retry and rejects replaced Attempts or mismatched retries", async () => {
-		const { person, sqlite, expiresAt } = fixture();
+		const { person, sqlite, expiresAt, tedi } = fixture();
 		const owner = person("owner-subject");
 		const requestId = "00000000-0000-4000-8000-000000000301";
 		await expect(
@@ -480,6 +480,30 @@ describe("run log and steering", () => {
 			}),
 		).rejects.toMatchObject({ code: "CONFLICT" });
 
+		const reconnect = (appliedMessageIds: string[] = []) =>
+			call(appendAttemptStepsProcedure, tedi("runner"), {
+				id: work,
+				attemptId: attempt,
+				steps: [],
+				appliedMessageIds,
+			});
+		const delivered = await reconnect();
+		expect(delivered.pending).toMatchObject([{ id: requestId }]);
+		await expect(reconnect()).resolves.toEqual(delivered);
+		await expect(reconnect([requestId])).resolves.toMatchObject({
+			pending: [],
+		});
+		const receipt = () =>
+			sqlite
+				.prepare("SELECT applied_at FROM work_attempt_messages WHERE id=?")
+				.get(requestId);
+		const applied = receipt();
+		expect(applied).toMatchObject({ applied_at: expect.any(String) });
+		await expect(reconnect([requestId])).resolves.toMatchObject({
+			pending: [],
+		});
+		expect(receipt()).toEqual(applied);
+
 		// Replacing the Attempt rejects new sends targeting the old Attempt.
 		const replacement = "00000000-0000-4000-8000-000000000302";
 		sqlite
@@ -499,6 +523,9 @@ describe("run log and steering", () => {
 				body: "Stale attempt follow-up",
 			}),
 		).rejects.toMatchObject({ code: "CONFLICT" });
+		expect(
+			sqlite.prepare("SELECT id, attempt_id FROM work_attempt_messages").all(),
+		).toEqual([{ id: requestId, attempt_id: attempt }]);
 	});
 
 	it("keeps closed history and cursors identical across a paged copy and retry", async () => {
