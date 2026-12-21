@@ -9,6 +9,13 @@ import {
 	text,
 	unique,
 } from "drizzle-orm/sqlite-core";
+import {
+	FACT_PRIORITIES,
+	FACT_VISIBILITIES,
+	MEMORY_REVIEW_STATUSES,
+	MEMORY_SCOPES,
+	MEMORY_USE_POLICIES,
+} from "./memory-fact-policy";
 import { organizations } from "./organizations";
 import { tedis } from "./tedis";
 
@@ -33,58 +40,6 @@ export const memoryDomains = sqliteTable(
 		index("idx_memory_domains_parent").on(table.parentId),
 	],
 );
-
-export type FactPriority = "core" | "active" | "background";
-
-export const FACT_PRIORITIES = ["core", "active", "background"] as const;
-
-export type FactVisibility = "private" | "shared" | "org";
-
-export const FACT_VISIBILITIES = ["private", "shared", "org"] as const;
-
-export type MemoryScope = "org" | "tedi" | "kernel" | "session" | "graph";
-
-export const MEMORY_SCOPES = [
-	"org",
-	"tedi",
-	"kernel",
-	"session",
-	"graph",
-] as const;
-
-export type MemoryUsePolicy =
-	| "can_use_as_instruction"
-	| "can_use_as_evidence"
-	| "requires_user_confirmation"
-	| "do_not_inject_automatically";
-
-export const MEMORY_USE_POLICIES = [
-	"can_use_as_instruction",
-	"can_use_as_evidence",
-	"requires_user_confirmation",
-	"do_not_inject_automatically",
-] as const;
-
-export type MemoryReviewStatus =
-	| "pending"
-	| "confirmed"
-	| "evidence_only"
-	| "restricted"
-	| "stale"
-	| "disputed"
-	| "rejected"
-	| "superseded";
-
-export const MEMORY_REVIEW_STATUSES = [
-	"pending",
-	"confirmed",
-	"evidence_only",
-	"restricted",
-	"stale",
-	"disputed",
-	"rejected",
-	"superseded",
-] as const;
 
 /**
  * Fact types:
@@ -153,27 +108,13 @@ export const memoryFacts = sqliteTable(
 		// Learning governance
 		topicKey: text("topic_key"), // stable state key, e.g. org:slug.connector.firecrawl.credential_state
 		memoryScope: text("memory_scope", {
-			enum: ["org", "tedi", "kernel", "session", "graph"],
+			enum: MEMORY_SCOPES,
 		}).default("tedi"),
 		usePolicy: text("use_policy", {
-			enum: [
-				"can_use_as_instruction",
-				"can_use_as_evidence",
-				"requires_user_confirmation",
-				"do_not_inject_automatically",
-			],
+			enum: MEMORY_USE_POLICIES,
 		}).default("can_use_as_evidence"),
 		reviewStatus: text("review_status", {
-			enum: [
-				"pending",
-				"confirmed",
-				"evidence_only",
-				"restricted",
-				"stale",
-				"disputed",
-				"rejected",
-				"superseded",
-			],
+			enum: MEMORY_REVIEW_STATUSES,
 		}).default("pending"),
 
 		// Metadata (flexible JSON for domain-specific data)
@@ -183,12 +124,12 @@ export const memoryFacts = sqliteTable(
 
 		// Priority (core = protected from decay, active = default, background = deprioritized)
 		priority: text("priority", {
-			enum: ["core", "active", "background"],
+			enum: FACT_PRIORITIES,
 		}).default("active"),
 
 		// Visibility (private = tedi-only, shared = all tedis, org = org-wide baseline)
 		visibility: text("visibility", {
-			enum: ["private", "shared", "org"],
+			enum: FACT_VISIBILITIES,
 		}).default("private"),
 		promotedFrom: text("promoted_from"), // fact ID this was promoted from
 		promotedAt: text("promoted_at"),

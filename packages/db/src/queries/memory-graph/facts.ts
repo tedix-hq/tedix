@@ -16,17 +16,16 @@ import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
 import { anyIds, coreStore, sqliteIndexHint } from "../../core-store/dialect";
+import type {
+	FactVisibility,
+	MemoryScope,
+} from "../../schema/memory-fact-policy";
 import {
 	recordOwnerInstructionEdges,
 	recordOwnerInstructionEdgesForFacts,
 } from "../decision-graph-writers/owner-instructions";
 import {
-	type FactPriority,
-	type FactVisibility,
 	type MemoryFact,
-	type MemoryReviewStatus,
-	type MemoryScope,
-	type MemoryUsePolicy,
 	memoryFacts as d1MemoryFacts,
 	type NewMemoryFact,
 } from "../../schema/memory-facts";
@@ -36,13 +35,6 @@ import {
 } from "./fact-change-recorder";
 import { batchNonEmpty } from "../../utils/batch";
 
-export type {
-	FactPriority,
-	FactVisibility,
-	MemoryReviewStatus,
-	MemoryScope,
-	MemoryUsePolicy,
-};
 export type FactType = MemoryFactType;
 
 export async function findFactBySourceHash(

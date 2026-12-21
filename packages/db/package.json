@@ -172,6 +172,7 @@
 		"./schema/apps": "./src/schema/apps.ts",
 		"./schema/tools": "./src/schema/tools.ts",
 		"./schema/graph-projection": "./src/schema/graph-projection.ts",
+		"./schema/memory-fact-policy": "./src/schema/memory-fact-policy.ts",
 		"./schema/memory-facts": "./src/schema/memory-facts.ts",
 		"./schema/memory-edges": "./src/schema/memory-edges.ts",
 		"./schema/tedi-expertise": "./src/schema/tedi-expertise.ts",
