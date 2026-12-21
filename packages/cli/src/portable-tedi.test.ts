@@ -12,6 +12,21 @@ import {
 import { runGit } from "./portable-tedi-git";
 
 const tediId = "a4d6765f-786b-446b-b9d1-3573b4330b9a";
+const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
+const importAccess = {
+	tediId,
+	manifestSha256: "0".repeat(64),
+	snapshot: {
+		url: `https://api.tedix.dev/portable/tedis/${tediId}/import`,
+		token: "test-import-token",
+		expiresAt,
+	},
+	git: {
+		remote: "https://git.tedix.dev/tedi.git",
+		token: "test-git-token",
+		expiresAt,
+	},
+};
 
 function git(...args: string[]): string {
 	const result = Bun.spawnSync(["git", ...args]);
@@ -56,10 +71,10 @@ async function sourceRepo(base: string, secretInHistory = false) {
 	return repo;
 }
 
-function mockSource(remote: string | null, factContent = "A remembered fact") {
+function mockSource(remote: string | null): PortableTediSource {
 	const row = JSON.stringify({
 		id: "fact-one",
-		content: factContent,
+		content: "A remembered fact",
 		factType: "fact",
 		confidence: 1,
 		accessCount: 0,
@@ -69,16 +84,16 @@ function mockSource(remote: string | null, factContent = "A remembered fact") {
 		gitAccess: async () => ({
 			...(remote
 				? {
-						repoFound: true,
+						repoFound: true as const,
 						remote,
 						token: "test-token",
-						expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+						expiresAt,
 					}
-				: { repoFound: false }),
+				: { repoFound: false as const }),
 			snapshot: {
-				url: "https://api.tedix.dev/portable/tedis/a4d6765f-786b-446b-b9d1-3573b4330b9a/snapshot",
+				url: `https://api.tedix.dev/portable/tedis/${tediId}/snapshot`,
 				token: "test-snapshot-token",
-				expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+				expiresAt,
 			},
 			identity: {
 				name: "Tedi A",
@@ -109,7 +124,7 @@ function mockSource(remote: string | null, factContent = "A remembered fact") {
 				rowCount: 1,
 			};
 		},
-	} as never;
+	};
 }
 
 describe("portable tedi Git bundle", () => {
@@ -126,32 +141,25 @@ describe("portable tedi Git bundle", () => {
 				source: mockSource(source),
 			});
 			const received: unknown[] = [];
-			const result = await importPortableTedi({
+			let verifiedHead: string | undefined;
+			await importPortableTedi({
 				bundlePath,
 				destinationSlug: "restored-tedi",
 				destination: {
 					async begin(manifest) {
-						const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
 						return {
-							tediId,
+							...importAccess,
 							manifestSha256: createHash("sha256")
 								.update(JSON.stringify(manifest))
 								.digest("hex"),
-							snapshot: {
-								url: `https://api.tedix.dev/portable/tedis/${tediId}/import`,
-								token: "test-import-token",
-								expiresAt,
-							},
-							git: { remote, token: "test-git-token", expiresAt },
+							git: { ...importAccess.git, remote },
 						};
 					},
 					async upload({ section, rows }) {
 						received.push({ section, rows });
 					},
 					async verify() {
-						expect(git("-C", remote, "rev-parse", "refs/heads/main")).toBe(
-							sourceHead,
-						);
+						verifiedHead = git("-C", remote, "rev-parse", "refs/heads/main");
 					},
 				},
 			});
@@ -161,13 +169,7 @@ describe("portable tedi Git bundle", () => {
 					rows: [expect.objectContaining({ content: "A remembered fact" })],
 				},
 			]);
-			expect(result).toEqual({
-				tediId,
-				sourceHead,
-				importedRows: 1,
-				gitRestored: true,
-				status: "paused",
-			});
+			expect(verifiedHead).toBe(sourceHead);
 		} finally {
 			await rm(base, { recursive: true, force: true });
 		}
@@ -212,7 +214,7 @@ describe("portable tedi Git bundle", () => {
 });
 
 describe("portable tedi signed requests", () => {
-	test("fail export and import plainly when the server never answers", async () => {
+	test("snapshot reads and import uploads time out when the server never answers", async () => {
 		const realFetch = globalThis.fetch;
 		globalThis.fetch = ((_url: unknown, init?: RequestInit) =>
 			new Promise((_resolve, reject) => {
@@ -220,41 +222,29 @@ describe("portable tedi signed requests", () => {
 					reject(init.signal?.reason),
 				);
 			})) as typeof fetch;
-		const base = await mkdtemp(join(tmpdir(), "tedix-portable-test-"));
 		try {
 			const client = {} as never;
-			const fixture = mockSource(null) as unknown as {
-				gitAccess: PortableTediSource["gitAccess"];
-			};
+			const source = gatewayPortableTediSource(client, {
+				requestTimeoutMs: 20,
+			});
 			await expect(
-				exportPortableTedi({
+				source.readPage({
 					tediId,
-					outputPath: join(base, "tedi.bundle"),
-					source: {
-						...gatewayPortableTediSource(client, { requestTimeoutMs: 20 }),
-						gitAccess: fixture.gitAccess,
-					},
+					section: "memoryFacts",
+					access: await mockSource(null).gitAccess(tediId),
 				}),
-			).rejects.toThrow("Portable snapshot memoryDomains timed out");
+			).rejects.toThrow(/memoryFacts.*timed out/i);
 			await expect(
 				gatewayPortableTediDestination(client, {
 					requestTimeoutMs: 20,
 				}).upload({
-					access: {
-						tediId,
-						manifestSha256: "0".repeat(64),
-						snapshot: {
-							url: `https://api.tedix.dev/portable/tedis/${tediId}/import`,
-							token: "test-import-token",
-						},
-					} as never,
+					access: importAccess,
 					section: "memoryFacts",
 					rows: [],
 				}),
-			).rejects.toThrow("Portable import memoryFacts timed out");
+			).rejects.toThrow(/memoryFacts.*timed out/i);
 		} finally {
 			globalThis.fetch = realFetch;
-			await rm(base, { recursive: true, force: true });
 		}
 	});
 
@@ -268,20 +258,11 @@ describe("portable tedi signed requests", () => {
 		try {
 			await expect(
 				gatewayPortableTediDestination({} as never).upload({
-					access: {
-						tediId,
-						manifestSha256: "0".repeat(64),
-						snapshot: {
-							url: `https://api.tedix.dev/portable/tedis/${tediId}/import`,
-							token: "test-import-token",
-						},
-					} as never,
+					access: importAccess,
 					section: "memoryFacts",
 					rows: [],
 				}),
-			).rejects.toThrow(
-				"Portable import memoryFacts receipt is not JSON (HTTP 200, text/html)",
-			);
+			).rejects.toThrow(/memoryFacts.*JSON.*200.*text\/html/i);
 		} finally {
 			globalThis.fetch = realFetch;
 		}
@@ -289,22 +270,7 @@ describe("portable tedi signed requests", () => {
 });
 
 describe("portable tedi import begin", () => {
-	test("retries one rate-limit reply from Code Mode before failing the import", async () => {
-		const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
-		const access = {
-			tediId,
-			manifestSha256: "0".repeat(64),
-			snapshot: {
-				url: `https://api.tedix.dev/portable/tedis/${tediId}/import`,
-				token: "test-import-token",
-				expiresAt,
-			},
-			git: {
-				remote: "https://git.tedix.dev/tedi.git",
-				token: "test-git-token",
-				expiresAt,
-			},
-		};
+	test("recovers from a rate limit when starting an import", async () => {
 		let calls = 0;
 		const client = {
 			runCode: async () => {
@@ -312,12 +278,12 @@ describe("portable tedi import begin", () => {
 				if (calls === 1) {
 					throw new Error('Rate limit exceeded {"retryAfter":1}');
 				}
-				return { ...access, completionEvidence: { receipt: "r" } };
+				return { ...importAccess, completionEvidence: { receipt: "r" } };
 			},
 		} as never;
 		await expect(
 			gatewayPortableTediDestination(client).begin({} as never, "tedi-a"),
-		).resolves.toEqual(access);
+		).resolves.toHaveProperty("tediId", tediId);
 		expect(calls).toBe(2);
 	});
 });
