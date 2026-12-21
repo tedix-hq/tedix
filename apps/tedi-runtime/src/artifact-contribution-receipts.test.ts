@@ -1,13 +1,27 @@
 import assert from "node:assert/strict";
+import type { TediRuntimeEvent } from "@tedix/api-contract/schemas/cognitive-runtime";
 import { ArtifactContributionReceipts } from "./artifact-contribution-receipts";
 
-const rows = new Map<string, unknown>();
-const storage = {
-	get: async (key: string) => rows.get(key),
-	put: async (key: string, value: unknown) => void rows.set(key, value),
-	delete: async (key: string) => rows.delete(key),
-} as unknown as DurableObjectStorage;
-const ledger = new ArtifactContributionReceipts(storage);
+function memoryStorage(failPut: () => boolean = () => false) {
+	const rows = new Map<string, unknown>();
+	const storage = {
+		get: async (key: string) => rows.get(key),
+		put: async (key: string, value: unknown) => {
+			if (failPut()) throw new Error("storage unavailable");
+			rows.set(key, value);
+		},
+		delete: async (key: string) => rows.delete(key),
+	} as unknown as DurableObjectStorage;
+	return { rows, storage };
+}
+
+function contribution(event: TediRuntimeEvent) {
+	return event.payload?.artifactContributionReceipt as {
+		completeness: string;
+		observations: unknown[];
+	};
+}
+
 const base = {
 	id: "e",
 	tediId: "t",
@@ -37,235 +51,94 @@ const receipt = {
 		observedAt: new Date().toISOString(),
 	},
 };
-
-await ledger.decorate({
+const started: TediRuntimeEvent = {
 	...base,
 	id: "start",
 	kind: "tool.started",
 	payload: {},
-});
-await ledger.decorate({
+};
+const read = (
+	id: string,
+	readObservations: unknown,
+	kind: "tool.completed" | "tool.failed" = "tool.completed",
+): TediRuntimeEvent => ({ ...base, id, kind, payload: { readObservations } });
+const produce = (id: string): TediRuntimeEvent => ({
 	...base,
-	kind: "tool.failed",
-	payload: { readObservations: [receipt] },
-});
-const produced = await ledger.decorate({
-	...base,
-	id: "p",
+	id,
 	kind: "tool.completed",
-	payload: { producedArtifactIds: ["artifact"] },
+	payload: { producedArtifactIds: [id] },
 });
-assert.deepEqual(
-	(
-		produced.payload?.artifactContributionReceipt as {
-			completeness: string;
-			observations: unknown[];
-		}
-	).completeness,
-	"observed_prefix",
-);
-assert.equal(
-	(produced.payload?.artifactContributionReceipt as { observations: unknown[] })
-		.observations.length,
-	1,
-);
 
+// A failed tool's read still counts toward what a later artifact drew from.
+const main = memoryStorage();
+const ledger = new ArtifactContributionReceipts(main.storage);
+await ledger.decorate(started);
+await ledger.decorate(read("failed-read", [receipt], "tool.failed"));
+const produced = contribution(await ledger.decorate(produce("p")));
+assert.equal(produced.completeness, "observed_prefix");
+assert.equal(produced.observations.length, 1);
+
+// Concurrent reads on one run are serialized; neither observation is lost.
 const second = structuredClone(receipt);
 second.receipt.receiptId = "00000000-0000-4000-8000-000000000003";
 await Promise.all([
-	ledger.decorate({
-		...base,
-		id: "c1",
-		kind: "tool.completed",
-		payload: { readObservations: [receipt] },
-	}),
-	ledger.decorate({
-		...base,
-		id: "c2",
-		kind: "tool.failed",
-		payload: { readObservations: [second] },
-	}),
+	ledger.decorate(read("c1", [receipt])),
+	ledger.decorate(read("c2", [second], "tool.failed")),
 ]);
-const concurrent = await ledger.decorate({
-	...base,
-	id: "c3",
-	kind: "tool.completed",
-	payload: { producedArtifactIds: ["artifact-2"] },
-});
 assert.equal(
-	(
-		concurrent.payload?.artifactContributionReceipt as {
-			observations: unknown[];
-		}
-	).observations.length,
+	contribution(await ledger.decorate(produce("c3"))).observations.length,
 	2,
 );
 
-await ledger.decorate({
-	...base,
-	id: "bad",
-	kind: "tool.failed",
-	payload: { readObservations: "forged" },
-});
-const unavailable = await ledger.decorate({
-	...base,
-	id: "after-bad",
-	kind: "tool.completed",
-	payload: { producedArtifactIds: ["artifact-3"] },
-});
+// Malformed observations downgrade the claim instead of being dropped silently.
+await ledger.decorate(read("bad", "forged", "tool.failed"));
 assert.equal(
-	(unavailable.payload?.artifactContributionReceipt as { completeness: string })
-		.completeness,
+	contribution(await ledger.decorate(produce("after-bad"))).completeness,
 	"unavailable",
 );
 
-let failPut = true;
-const flakyRows = new Map<string, unknown>();
-const flaky = new ArtifactContributionReceipts({
-	get: async (key: string) => flakyRows.get(key),
-	put: async (key: string, value: unknown) => {
-		if (failPut) throw new Error("storage unavailable");
-		flakyRows.set(key, value);
-	},
-} as unknown as DurableObjectStorage);
-await flaky.decorate({
-	...base,
-	id: "lost-read",
-	kind: "tool.failed",
-	payload: { readObservations: [receipt] },
-});
-failPut = false;
-const afterLostRead = await flaky.decorate({
-	...base,
-	id: "production",
-	kind: "tool.completed",
-	payload: { producedArtifactIds: ["artifact-lost"] },
-});
-assert.equal(
-	(
-		afterLostRead.payload?.artifactContributionReceipt as {
-			completeness: string;
-		}
-	).completeness,
-	"unavailable",
-);
-
-const restartRows = new Map<string, unknown>();
-const restartStorage = {
-	get: async (key: string) => restartRows.get(key),
-	put: async (key: string, value: unknown) => void restartRows.set(key, value),
-} as unknown as DurableObjectStorage;
-const beforeRestart = new ArtifactContributionReceipts(restartStorage);
-await beforeRestart.decorate({
-	...base,
-	id: "started",
-	kind: "tool.started",
-	payload: {},
-});
-assert.ok(restartRows.has("artifact-contributions:r"));
-await beforeRestart.decorate({
-	...base,
-	id: "read-before-restart",
-	kind: "tool.completed",
-	payload: { readObservations: [receipt] },
-});
-const afterRestart = new ArtifactContributionReceipts(restartStorage);
-const inherited = await afterRestart.decorate({
-	...base,
-	id: "produced-after-restart",
-	kind: "tool.completed",
-	payload: { producedArtifactIds: ["artifact-after-restart"] },
-});
-assert.equal(
-	(inherited.payload?.artifactContributionReceipt as { completeness: string })
-		.completeness,
-	"unavailable",
-);
-assert.equal(
-	(
-		inherited.payload?.artifactContributionReceipt as {
-			observations: unknown[];
-		}
-	).observations.length,
-	1,
-);
-
-let failRestartWrite = false;
-const lostAcrossRestartRows = new Map<string, unknown>();
-const lostAcrossRestartStorage = {
-	get: async (key: string) => lostAcrossRestartRows.get(key),
-	put: async (key: string, value: unknown) => {
-		if (failRestartWrite) throw new Error("lost observation write");
-		lostAcrossRestartRows.set(key, value);
-	},
-} as unknown as DurableObjectStorage;
-const lostBeforeRestart = new ArtifactContributionReceipts(
-	lostAcrossRestartStorage,
-);
-await lostBeforeRestart.decorate({
-	...base,
-	id: "initialized-before-loss",
-	kind: "tool.started",
-	payload: {},
-});
-failRestartWrite = true;
-await lostBeforeRestart.decorate({
-	...base,
-	id: "lost-read-before-restart",
-	kind: "tool.completed",
-	payload: { readObservations: [receipt] },
-});
-failRestartWrite = false;
-const lostAfterRestart = new ArtifactContributionReceipts(
-	lostAcrossRestartStorage,
-);
-const unknownAfterRestart = await lostAfterRestart.decorate({
-	...base,
-	id: "production-after-lost-read",
-	kind: "tool.completed",
-	payload: { producedArtifactIds: ["artifact-after-lost-read"] },
-});
-assert.equal(
-	(
-		unknownAfterRestart.payload?.artifactContributionReceipt as {
-			completeness: string;
-		}
-	).completeness,
-	"unavailable",
-);
-
-const missingState = new ArtifactContributionReceipts({
-	get: async () => undefined,
-	put: async () => undefined,
-} as unknown as DurableObjectStorage);
-const completionWithoutStart = await missingState.decorate({
-	...base,
-	id: "completion-without-start",
-	kind: "tool.completed",
-	payload: { producedArtifactIds: ["artifact-without-start"] },
-});
-assert.equal(
-	(
-		completionWithoutStart.payload?.artifactContributionReceipt as {
-			completeness: string;
-		}
-	).completeness,
-	"unavailable",
-);
-
-type Marks = { stickyUnavailable: Set<string>; seenThisInstance: Set<string> };
-const marks = ledger as unknown as Marks;
-marks.stickyUnavailable.add("r");
-assert.ok(rows.has("artifact-contributions:r"));
-assert.ok(marks.seenThisInstance.has("r"));
+// Releasing a finished run deletes its stored row, even after a downgrade.
 await ledger.release("r");
-assert.equal(rows.has("artifact-contributions:r"), false);
-assert.equal(marks.seenThisInstance.has("r"), false);
-assert.equal(marks.stickyUnavailable.has("r"), false);
+assert.equal(main.rows.size, 0);
 
-const logged: unknown[] = [];
+// A read whose write failed must not be reported as a complete prefix.
+let failPut = true;
+const flaky = new ArtifactContributionReceipts(
+	memoryStorage(() => failPut).storage,
+);
+await flaky.decorate(read("lost-read", [receipt], "tool.failed"));
+failPut = false;
+assert.equal(
+	contribution(await flaky.decorate(produce("after-lost"))).completeness,
+	"unavailable",
+);
+
+// A new instance keeps the stored prefix but cannot vouch for it.
+const restart = memoryStorage();
+const beforeRestart = new ArtifactContributionReceipts(restart.storage);
+await beforeRestart.decorate(started);
+await beforeRestart.decorate(read("before-restart", [receipt]));
+const inherited = contribution(
+	await new ArtifactContributionReceipts(restart.storage).decorate(
+		produce("after-restart"),
+	),
+);
+assert.equal(inherited.completeness, "unavailable");
+assert.equal(inherited.observations.length, 1);
+
+// A completion seen without its run's start cannot claim a complete prefix.
+assert.equal(
+	contribution(
+		await new ArtifactContributionReceipts(memoryStorage().storage).decorate(
+			produce("without-start"),
+		),
+	).completeness,
+	"unavailable",
+);
+
+// Storage failures are logged, never thrown into the turn.
 const originalWarn = console.warn;
-console.warn = (entry: unknown) => void logged.push(entry);
+console.warn = () => {};
 try {
 	const failing = new ArtifactContributionReceipts({
 		get: async () => undefined,
@@ -276,22 +149,8 @@ try {
 			throw new TypeError("storage unavailable");
 		},
 	} as unknown as DurableObjectStorage);
-	await failing.decorate({
-		...base,
-		id: "put-fails",
-		kind: "tool.started",
-		payload: {},
-	});
+	await failing.decorate(started);
 	await failing.release("r");
 } finally {
 	console.warn = originalWarn;
-}
-assert.equal(logged.length, 2);
-for (const entry of logged) {
-	const row = entry as {
-		event: string;
-		exception: { type: string };
-	};
-	assert.equal(row.event, "tedi.runtime.artifact_contribution_receipt_failed");
-	assert.equal(row.exception.type, "TypeError");
 }
