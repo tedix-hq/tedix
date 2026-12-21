@@ -7,74 +7,46 @@ import {
 import * as z from "zod";
 import { agentTeamMemberSchema } from "../shared/agent-team-member";
 import type { AgentAppFixture } from "./agent-browser-documents";
+import {
+	agentBillingLedgerPath,
+	appAdaptersPath,
+	appDetailPath,
+	appSecretsPath,
+	billingOverviewPath,
+	bindingsPath,
+	capabilityScopesPath,
+	configVersionsPath,
+	disableVerificationBudgetPath,
+	memberPath,
+	membersPath,
+	principalsPath,
+	principalStatusPath,
+	setVerificationBudgetPath,
+	usagePath,
+} from "./agent-browser-read-paths";
+
+export {
+	agentBillingLedgerPath,
+	appDetailPath,
+	billingOverviewPath,
+	configVersionWritePaths,
+	fixturePaths,
+	membersPath,
+	organizationBoundPaths,
+	principalsPath,
+	principalStatusPath,
+	readPaths,
+	verificationBudgetWrites,
+	workDashboardReads,
+} from "./agent-browser-read-paths";
 
 const uuid = z.uuid();
 
-export const agentBillingLedgerPath = "/api/rpc/orgUsage/getBillingLedger";
-export const principalsPath =
-	"/api/rpc/externalAgentIdentity/listPrincipalStatusPage";
-// The Agent status controls' change. An agent's request runs as the fixture
-// change, which the API allows only on a verification fixture other than the
-// agent itself, and only between active and suspended.
-export const principalStatusPath =
-	"/api/rpc/externalAgentIdentity/setPrincipalStatus";
-export const membersPath = "/api/rpc/members/listMembers";
-const memberPath = "/api/rpc/members/getMember";
-const capabilityScopesPath = "/api/rpc/members/listCapabilityScopes";
-/** Reads and changes whose organization must be this host's organization. */
-export const organizationBoundPaths = new Set([
-	agentBillingLedgerPath,
-	principalsPath,
-	principalStatusPath,
-	membersPath,
-	memberPath,
-	capabilityScopesPath,
-]);
 const billingLedgerInput = z.strictObject({
 	organizationId: z.string(),
 	period: z.enum(["24h", "7d", "30d"]),
 	limit: z.number().int().min(1).max(50),
 });
-
-export const billingOverviewPath = "/api/rpc/billing/getOverview";
-const setVerificationBudgetPath = "/api/rpc/mcpPayments/setVerificationBudget";
-const disableVerificationBudgetPath =
-	"/api/rpc/mcpPayments/disableVerificationBudget";
-export const verificationBudgetWrites = new Set([
-	setVerificationBudgetPath,
-	disableVerificationBudgetPath,
-]);
-export const workDashboardReads = new Set([
-	"/api/rpc/projects/get",
-	"/api/rpc/workItems/listCases",
-	"/api/rpc/workItems/list",
-	"/api/rpc/workItems/listAttemptProjection",
-]);
-export const readPaths = new Set([
-	...workDashboardReads,
-	"/api/rpc/osWorkspaces/workspaces/list",
-	"/api/rpc/osWorkspaces/workspaces/get",
-	"/api/rpc/osWorkspaces/work/listProjects",
-	"/api/rpc/projects/list",
-	"/api/rpc/osWorkspaces/gadgets/workApps",
-	"/api/rpc/dispatcherHealth/list",
-	"/api/rpc/workItems/listResourcePools",
-	"/api/rpc/billing/getAgentUsage",
-	billingOverviewPath,
-	"/api/rpc/billing/getDailyUsage",
-	agentBillingLedgerPath,
-	"/api/rpc/mcpPayments/listEvents",
-	"/api/rpc/mcpPayments/spendSummary",
-	"/api/rpc/mcpPayments/listPolicies",
-	"/api/rpc/mcpPayments/getEffectivePolicy",
-	"/api/rpc/mcpPayments/getReceipt",
-	"/api/rpc/mcpPayments/listAccounts",
-	"/api/rpc/mcpPayments/listReservations",
-	principalsPath,
-	membersPath,
-	memberPath,
-	capabilityScopesPath,
-]);
 
 const keepReadProviders = `(result) => ({ ...result, data: result.data.map((row) => row.duty?.providers ? { ...row, duty: { ...row.duty, providers: row.duty.providers.map(({ id, name, connected, planUsage }) => ({ id, name, connected, planUsage })) } } : row) })`;
 // The Work panel never shows a Work Item's or project's description or
@@ -111,29 +83,6 @@ async function contractInput(schema: { validate: Validate }, raw: unknown) {
 	if (validated.issues) throw new Error("Invalid page read");
 	return (validated.value ?? {}) as Record<string, unknown>;
 }
-
-export const appDetailPath = "/api/rpc/apps/getByIdWithTools";
-const appAdaptersPath = "/api/rpc/appAdapters/list";
-const appSecretsPath = "/api/rpc/appSecrets/list";
-const usagePath = "/api/rpc/adapterBindings/listAdaptersUsingSecret";
-const bindingsPath = "/api/rpc/adapterBindings/listByAdapter";
-const configVersionsPath = "/api/rpc/apps/listConfigVersions";
-// The Config versions tab's changes. They run on the test app only, under the
-// agent's own credential, so the organization's approval rules still apply.
-export const configVersionWritePaths = new Set([
-	"/api/rpc/apps/createConfigVersion",
-	"/api/rpc/apps/publishConfigVersion",
-	"/api/rpc/apps/activateConfigVersion",
-]);
-export const fixturePaths = new Set([
-	appDetailPath,
-	appAdaptersPath,
-	appSecretsPath,
-	usagePath,
-	bindingsPath,
-	configVersionsPath,
-	...configVersionWritePaths,
-]);
 
 export const appIdentity = z.object({
 	app: z
