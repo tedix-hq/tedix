@@ -61,10 +61,8 @@ function handle(message) {
 	}
 	if (message.method === "thread/resume")
 		return reply({ thread: { id: params.threadId, path, cliVersion: "0.0.0" }, model: "test", modelProvider: "fake" });
-	if (message.method === "thread/read") {
-		const status = params.threadId === "subagent" && state.subagent === "idle" ? {type: "idle"} : {type: "active", activeFlags: []};
-		return reply({ thread: { id: params.threadId, status } });
-	}
+	if (message.method === "thread/read")
+		return reply({ thread: { id: params.threadId, status: { type: "active", activeFlags: [] } } });
 	if (message.method === "thread/turns/list")
 		return reply({ data: [...state.threads[params.threadId].turns].reverse(), nextCursor: null });
 	if (message.method === "turn/start") {
@@ -93,7 +91,6 @@ function handle(message) {
 }
 const announced = new Set();
 let requested = false;
-let collabSent = false;
 setInterval(() => {
 	const state = read();
 	for (const [turnId, threadId] of owned) {
@@ -105,15 +102,6 @@ setInterval(() => {
 		if (!state.request && requested) {
 			requested = false;
 			out({ method: "serverRequest/resolved", params: { threadId, requestId: "approval-1" } });
-		}
-		if (state.subagent === "running" && !collabSent && turn.status === "inProgress") {
-			collabSent = true;
-			const item = { id: "collab", type: "collabAgentToolCall", status: "completed", tool: "spawnAgent",
-				receiverThreadIds: ["subagent"], agentsStates: { subagent: { status: "running" } } };
-			turn.items.push(item);
-			write(state);
-			out({ method: "item/started", params: { threadId, turnId, item: { ...item, status: "inProgress" } } });
-			out({ method: "item/completed", params: { threadId, turnId, item } });
 		}
 		if (turn.status === "inProgress") continue;
 		if (announced.has(turnId)) continue;
@@ -127,7 +115,6 @@ setInterval(() => {
 `;
 
 function codexFixture(): AdapterFixture & {
-	subagent(status: "running" | "idle"): void;
 	openLane(sessionId?: string): ReturnType<typeof prepareLaneAgent>;
 	abort(): void;
 } {
@@ -147,7 +134,6 @@ function codexFixture(): AdapterFixture & {
 		slowSetup: boolean;
 		loseReply: boolean;
 		request: boolean;
-		subagent?: "running" | "idle";
 	};
 	const read = () => JSON.parse(readFileSync(statePath, "utf8")) as State;
 	const update = (change: (state: State) => void) => {
@@ -202,7 +188,6 @@ function codexFixture(): AdapterFixture & {
 						}
 			}),
 		request: (pending) => update((state) => void (state.request = pending)),
-		subagent: (status) => update((state) => void (state.subagent = status)),
 		sends: () => read().sends,
 		setups: () => Object.keys(read().threads).length,
 	};
