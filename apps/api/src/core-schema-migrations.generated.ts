@@ -162,4 +162,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261220042502_work-source-owner-uniqueness",
 	"20261220221232_provider-key-spend-indexes",
 	"20261220233642_billing-lane4-checks-indexes",
+	"20261221032201_kernel_assistant_reply_lookup",
 ];

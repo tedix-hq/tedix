@@ -5389,6 +5389,8 @@ export const kernelRuntimeEvents = pgTable(
 					"to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
 				),
 			),
+		// D1's indexed projection can arrive via core-copy; Postgres uses its own timestamp predicate.
+		assistantReplyJulian: doublePrecision("assistant_reply_julian"),
 	},
 	(t) => [
 		index("idx_kernel_runtime_events_created").on(t.createdAt),

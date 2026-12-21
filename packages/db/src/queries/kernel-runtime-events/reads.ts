@@ -16,8 +16,6 @@ import { coreStore, jsonRead, jsonType } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import {
 	KERNEL_RUNTIME_EVENT_MIN_KEEP_DAYS,
-	isD1KernelAssistantReply,
-	kernelReplyTimestamp,
 	kernelRuntimeEvents as d1KernelRuntimeEvents,
 	type KernelRuntimeEvent,
 } from "../../schema/runtime-event-ledgers";
@@ -273,51 +271,42 @@ async function readAssistantReply(
 	cutoff: string,
 ) {
 	const kernelRuntimeEvents = coreTable(db, d1KernelRuntimeEvents);
-	const content = jsonRead(db, kernelRuntimeEvents.payload, ["content"]);
-	const postgres = coreStore(db) === "postgres";
-	const createdAt = kernelRuntimeEvents.createdAt;
+	const { id, createdAt, organizationId, runId, conversationId, messageId } =
+		kernelRuntimeEvents;
+	const scope = and(
+		eq(organizationId, input.organizationId),
+		eq(runId, input.runId),
+		eq(conversationId, input.conversationId),
+		eq(messageId, input.messageId),
+	);
+	// Keep the event cursor's text ordering for legacy timestamps and ties.
+	if (coreStore(db) !== "postgres") {
+		// Use D1's object-row read so slow-query logs include the actual rows read.
+		const row = await db.get<{ id: string; createdAt: string }>(sql`
+			SELECT ${id}, ${createdAt} AS "createdAt"
+			FROM ${kernelRuntimeEvents} INDEXED BY idx_kernel_runtime_events_assistant_reply_lookup
+			WHERE ${scope}
+				AND ${kernelRuntimeEvents.assistantReplyJulian} >= julianday(${cutoff})
+			ORDER BY ${createdAt} DESC, ${id} DESC LIMIT 1
+		`);
+		return row ?? undefined;
+	}
+	const { kind, payload } = kernelRuntimeEvents;
+	const content = jsonRead(db, payload, ["content"]);
 	const [row] = await db
-		.select({
-			id: sql<string>`${kernelRuntimeEvents.id}`,
-			createdAt: sql<string>`${createdAt}`,
-		})
-		.from(
-			postgres
-				? kernelRuntimeEvents
-				: sql`${kernelRuntimeEvents} INDEXED BY idx_kernel_runtime_events_assistant_reply_time`,
-		)
+		.select({ id, createdAt })
+		.from(kernelRuntimeEvents)
 		.where(
 			and(
-				eq(kernelRuntimeEvents.organizationId, input.organizationId),
-				eq(kernelRuntimeEvents.runId, input.runId),
-				eq(kernelRuntimeEvents.conversationId, input.conversationId),
-				eq(kernelRuntimeEvents.messageId, input.messageId),
-				...(postgres
-					? [
-							sql`${kernelRuntimeEvents.kind} = 'message.completed'`,
-							sql`CASE WHEN pg_input_is_valid(${createdAt}, 'timestamptz') THEN ${createdAt}::timestamptz END >= ${cutoff}::timestamptz`,
-							sql`${jsonRead(db, kernelRuntimeEvents.payload, ["role"])} = 'assistant'`,
-							sql`${jsonType(db, kernelRuntimeEvents.payload, ["content"])} = 'string'`,
-							sql`btrim(${content}, chr(32) || chr(9) || chr(10) || chr(13)) <> ''`,
-						]
-					: [
-							isD1KernelAssistantReply(
-								kernelRuntimeEvents.kind,
-								kernelRuntimeEvents.payload,
-							),
-							sql`${kernelReplyTimestamp(createdAt)} >= julianday(${cutoff})`,
-						]),
+				scope,
+				sql`${kind} = 'message.completed'`,
+				sql`CASE WHEN pg_input_is_valid(${createdAt}, 'timestamptz') THEN ${createdAt}::timestamptz END >= ${cutoff}::timestamptz`,
+				sql`${jsonRead(db, payload, ["role"])} = 'assistant'`,
+				sql`${jsonType(db, payload, ["content"])} = 'string'`,
+				sql`btrim(${content}, chr(32) || chr(9) || chr(10) || chr(13)) <> ''`,
 			),
 		)
-		// Keep the event cursor's text ordering for legacy timestamps and ties.
-		.orderBy(
-			desc(kernelRuntimeEvents.createdAt),
-			desc(
-				postgres
-					? sql`${kernelRuntimeEvents.id} collate "C"`
-					: kernelRuntimeEvents.id,
-			),
-		)
+		.orderBy(desc(createdAt), desc(sql`${id} collate "C"`))
 		.limit(1);
 	return row;
 }

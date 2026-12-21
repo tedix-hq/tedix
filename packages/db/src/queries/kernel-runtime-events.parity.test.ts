@@ -34,15 +34,26 @@ import { listHomeRunFinishedEvents } from "./kernel-runtime-events/home-run-fini
 import { listTediArtifacts } from "./kernel-runtime-events/artifact-reads";
 import { listTediRuntimeEvents } from "./kernel-runtime-events/tedi-reads";
 
-it("seeks D1 assistant replies by timestamp without parsing row payloads", async () => {
+it("indexes existing D1 replies without reading event rows at lookup time", async () => {
 	const sqlite = new DatabaseSync(":memory:");
 	try {
-		sqlite.exec(
-			tableDdl(kernelRuntimeEvents, {
-				foreignKeys: false,
-				expressionIndexes: true,
-			}).join("\n"),
-		);
+		sqlite.exec(`
+			CREATE TABLE kernel_runtime_events (
+				id TEXT PRIMARY KEY, organization_id TEXT, run_id TEXT,
+				conversation_id TEXT, message_id TEXT, kind TEXT, payload TEXT, created_at TEXT
+			);
+			INSERT INTO kernel_runtime_events VALUES
+				('a', 'org', 'run', 'conversation', 'answer', 'message.completed',
+				 '{"role":"assistant","content":"Done"}', '2026-01-01 00:00:00'),
+				('b', 'org', 'run', 'conversation', 'answer', 'message.completed',
+				 '{"role":"assistant","content":"Done"}', '2026-01-01 00:00:00'),
+				('malformed', 'org', 'run', 'conversation', 'answer', 'message.completed',
+				 '{', '2026-01-01T01:00:00Z');
+		`);
+		for (const statement of d1MigrationStatements(
+			"20261221032212_kernel_assistant_reply_lookup",
+		))
+			sqlite.exec(statement);
 		const tableRootPage = sqlite
 			.prepare(
 				"SELECT rootpage FROM sqlite_schema WHERE name = 'kernel_runtime_events'",
@@ -77,18 +88,19 @@ it("seeks D1 assistant replies by timestamp without parsing row payloads", async
 				},
 			}),
 		);
-		await findKernelRunAssistantReply(db, {
+		const reply = await findKernelRunAssistantReply(db, {
 			organizationId: "org",
 			conversationId: "conversation",
 			runId: "run",
 			messageId: "answer",
 			notBefore: "2026-01-01",
 		});
+		expect(reply).toEqual({ id: "b", createdAt: "2026-01-01 00:00:00" });
 		// SQLite 3.53 omits COVERING even though the bytecode reads only index
 		// columns. The top-one sort preserves text ordering for legacy timestamps.
 		expect(plan).toContainEqual(
 			expect.stringMatching(
-				/^SEARCH kernel_runtime_events USING (?:COVERING )?INDEX idx_kernel_runtime_events_assistant_reply_time \(organization_id=\? AND run_id=\? AND conversation_id=\? AND message_id=\? AND <expr>>\?\)$/,
+				/^SEARCH kernel_runtime_events USING (?:COVERING )?INDEX idx_kernel_runtime_events_assistant_reply_lookup \(organization_id=\? AND run_id=\? AND conversation_id=\? AND message_id=\? AND assistant_reply_julian>\?\)$/,
 			),
 		);
 		expect(functions).toEqual(["julianday(-1)"]);

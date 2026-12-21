@@ -1,6 +1,12 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { sql, type SQLWrapper } from "drizzle-orm";
-import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import {
+	index,
+	integer,
+	real,
+	sqliteTable,
+	text,
+} from "drizzle-orm/sqlite-core";
 import {
 	TEDI_RUNTIME_BACKEND_VALUES,
 	TEDI_RUNTIME_EVENT_KIND_VALUES,
@@ -10,15 +16,12 @@ import { tedis } from "./tedis";
 
 export const KERNEL_RUNTIME_EVENT_MIN_KEEP_DAYS = 14;
 
-export function kernelReplyTimestamp(createdAt: SQLWrapper) {
+function kernelReplyTimestamp(createdAt: SQLWrapper) {
 	// SQLite accepts volatile date inputs such as 'now'. Index only stored dates.
 	return sql`CASE WHEN ${createdAt} GLOB '*[0-9]*' THEN julianday(${createdAt}) END`;
 }
 
-export function isD1KernelAssistantReply(
-	kind: SQLWrapper,
-	payload: SQLWrapper,
-) {
+function isD1KernelAssistantReply(kind: SQLWrapper, payload: SQLWrapper) {
 	return sql`${kind} = 'message.completed' AND CASE WHEN json_valid(${payload}) THEN
 		json_extract(${payload}, '$.role') = 'assistant'
 		AND json_type(${payload}, '$.content') = 'text'
@@ -180,6 +183,11 @@ export const kernelRuntimeEvents = sqliteTable(
 		createdAt: text("created_at")
 			.notNull()
 			.default(sql`(CURRENT_TIMESTAMP)`),
+		assistantReplyJulian: real("assistant_reply_julian").generatedAlwaysAs(
+			sql`CASE WHEN ${isD1KernelAssistantReply(sql`"kind"`, sql`"payload"`)}
+				THEN ${kernelReplyTimestamp(sql`"created_at"`)} END`,
+			{ mode: "virtual" },
+		),
 	},
 	(table) => [
 		// Standalone created_at index for global retention sweeps (see the
@@ -231,6 +239,17 @@ export const kernelRuntimeEvents = sqliteTable(
 				table.id,
 			)
 			.where(isD1KernelAssistantReply(table.kind, table.payload)),
+		index("idx_kernel_runtime_events_assistant_reply_lookup")
+			.on(
+				table.organizationId,
+				table.runId,
+				table.conversationId,
+				table.messageId,
+				table.assistantReplyJulian,
+				table.createdAt,
+				table.id,
+			)
+			.where(sql`${table.assistantReplyJulian} IS NOT NULL`),
 		index("idx_kernel_runtime_events_delegated_tedi").on(table.delegatedTediId),
 	],
 );

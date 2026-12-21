@@ -1,0 +1,42 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "860eaff0-ba3f-46be-a63c-15252115b026",
+	"prevIds": ["1c5bd795-c1b8-457b-b903-8d9c9b2037e1"],
+	"footprints": [
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"kernel_runtime_events",
+				"assistant_reply_julian"
+			],
+			"writes": [
+				"s|col|public.kernel_runtime_events.assistant_reply_julian",
+				"n|col|public.kernel_runtime_events.assistant_reply_julian",
+				"e|col|public.kernel_runtime_events.assistant_reply_julian"
+			],
+			"reads": ["n|tbl|public.kernel_runtime_events", "n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "kernel_runtime_events",
+				"name": "assistant_reply_julian",
+				"type": "double precision",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		}
+	]
+}

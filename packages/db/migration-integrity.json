@@ -2584,6 +2584,10 @@
 		{
 			"name": "20261220084433_kernel-assistant-reply-time/migration.sql",
 			"sha256": "39252f20c49bebff6a25152887b72eaca707354fa180c0b8793fcc8a6f1d43b1"
+		},
+		{
+			"name": "20261221032212_kernel_assistant_reply_lookup/migration.sql",
+			"sha256": "88eb34ac2bc727d5c63ea9592dac1c8518b7d4895be56ca68e80cddf2b9994ce"
 		}
 	]
 }

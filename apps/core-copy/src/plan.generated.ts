@@ -4691,7 +4691,8 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 			"runtime_external_url": "value",
 			"runtime_metadata": "json",
 			"trace_id": "value",
-			"created_at": "value"
+			"created_at": "value",
+			"assistant_reply_julian": "value"
 		}
 	},
 	{

@@ -1,0 +1,1 @@
+ALTER TABLE "kernel_runtime_events" ADD COLUMN "assistant_reply_julian" double precision;
