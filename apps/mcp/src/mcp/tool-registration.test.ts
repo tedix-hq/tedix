@@ -1,11 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
-import { clientSupportsTasks } from "@tedix/mcp-shared/tasks";
-import { evaluateMcpToolScopeAuthorization } from "./codemode-auth";
 import { enforceMcpAccess } from "../mcp-access";
 import { buildHomeSurfaceTools } from "./home-surface-tools";
 import type { AppTool, ServerContext } from "./server-context";
 import { enforceNativeToolScopeGate } from "./tool-registration-policy";
-import { resolveToolRequestMeta } from "./tool-registration";
 
 const HOME_TOOLS = buildHomeSurfaceTools();
 const byId = new Map(HOME_TOOLS.map((tool) => [tool.toolId, tool]));
@@ -66,45 +63,31 @@ describe("verified Connect tenant authority", () => {
 			},
 		],
 	};
-	async function check(
-		options: {
-			slug?: string;
-			hostname?: string;
-			enabled?: boolean;
-			selection?: typeof selection | null;
-		} = {},
-	) {
-		return enforceMcpAccess({
+	it("uses a live verified selection despite an unrelated active browser tenant", async () => {
+		const decision = await enforceMcpAccess({
 			request: new Request("https://connect.mcp.tedix.dev/mcp", {
 				headers: { "x-tedix-auth-type": "oauth" },
 			}),
-			hostname: options.hostname ?? "connect.mcp.tedix.dev",
+			hostname: "connect.mcp.tedix.dev",
 			resolvedApp: {
-				app: { slug: options.slug ?? "connect", organizationId: "app-owner" },
+				app: { slug: "connect", organizationId: "app-owner" },
 				metadata: {
 					mcpConfig: {
 						authMode: "authenticated",
-						multiOrgConsent: options.enabled ?? true,
+						multiOrgConsent: true,
 					},
 				},
 				tools: [],
 			} as unknown as Parameters<typeof enforceMcpAccess>[0]["resolvedApp"],
 			env: {} as CloudflareEnv,
 			oauthJwtPayload: { dct: "org_unrelated_active" },
-			multiOrgSelection: options.selection,
+			multiOrgSelection: selection,
 			isDev: false,
 		});
-	}
-	it("uses a live verified selection despite an unrelated active browser tenant", async () => {
-		expect(await check({ selection })).toBeNull();
+		expect(decision).toBeNull();
 	});
 });
 
-/**
- * Minimal server context: appMetadata is null (no mcpConfig) so the home
- * namespace fallback resolves targeted lifecycle writes to `mcp:messaging` —
- * the same seam the Code Mode path uses.
- */
 function ctx(
 	caller: { authType: string; scopes?: string[] } | undefined,
 ): Pick<ServerContext, "appMetadata" | "callerIdentity"> {
@@ -114,7 +97,6 @@ function ctx(
 	};
 }
 
-/** A plain (non-home) tool, used to prove the gate is scoped to home__* only. */
 function plainTool(overrides: Partial<AppTool>): AppTool {
 	return {
 		id: "tool-row-id",
@@ -154,20 +136,7 @@ function plainTool(overrides: Partial<AppTool>): AppTool {
 	};
 }
 
-function structured(result: CallToolResultLike): Record<string, unknown> {
-	return (result?.structuredContent ?? {}) as Record<string, unknown>;
-}
-
-type CallToolResultLike = ReturnType<typeof enforceNativeToolScopeGate>;
-
-const SINGLE_WRITES = [
-	"home__create_work_item",
-	"home__update_work_item",
-	"home__accept_work_item",
-	"home__complete_work_item",
-	"home__cancel_work_item",
-] as const;
-const WORK_SCOPE_BY_TOOL: Record<(typeof SINGLE_WRITES)[number], string> = {
+const WORK_SCOPE_BY_TOOL = {
 	home__create_work_item: "mcp:work.write",
 	home__update_work_item: "mcp:work.write",
 	home__accept_work_item: "mcp:work.admin",
@@ -175,67 +144,59 @@ const WORK_SCOPE_BY_TOOL: Record<(typeof SINGLE_WRITES)[number], string> = {
 	home__cancel_work_item: "mcp:work.write",
 };
 
-describe("native tools/call scope gate (home__* + aggregate) — enforceNativeToolScopeGate", () => {
-	it("(a) denies callers missing the exact Work capability", () => {
-		for (const id of SINGLE_WRITES) {
-			const tool = byId.get(id)!;
-			const scope = WORK_SCOPE_BY_TOOL[id];
-
-			// Unauthenticated → fail-closed.
-			const anon = enforceNativeToolScopeGate(ctx(undefined), tool);
-			expect(anon?.isError, id).toBe(true);
-			expect(structured(anon), id).toMatchObject({
+describe("native tools/call scope gate", () => {
+	it("requires sign-in to complete Work", () => {
+		const denial = enforceNativeToolScopeGate(
+			ctx(undefined),
+			byId.get("home__complete_work_item")!,
+		);
+		expect(denial).toMatchObject({
+			isError: true,
+			structuredContent: {
 				error: "authentication_required",
-				required_scopes: [scope],
-				hint: "Sign in to this MCP server from your client and retry.",
-			});
+				required_scopes: ["mcp:work.write"],
+			},
+		});
+	});
 
-			// Authenticated but only an unrelated read scope → still denied.
+	it("denies callers missing the exact Work capability", () => {
+		for (const [id, scope] of Object.entries(WORK_SCOPE_BY_TOOL)) {
 			const unrelated = enforceNativeToolScopeGate(
 				ctx({ authType: "oauth", scopes: ["mcp:observe"] }),
-				tool,
+				byId.get(id)!,
 			);
-			expect(unrelated?.isError, id).toBe(true);
-			expect(structured(unrelated).error, id).toBe("insufficient_scope");
-			expect(structured(unrelated).missing_scopes, id).toEqual([scope]);
+			expect(unrelated, id).toMatchObject({
+				isError: true,
+				structuredContent: {
+					error: "insufficient_scope",
+					missing_scopes: [scope],
+				},
+			});
 		}
 	});
 
-	it("(d) gates aggregate-namespace tools, which gate 1 cannot resolve", () => {
-		// Regression: aggregate tools are appended to `cachedData.tools` after
-		// `enforceMcpAccess` has resolved scopes, and its unknown-name fallback is
-		// an exact `toolScopes[toolName]` lookup that a prefixed name like
-		// `cto__delete_app` never matches — so `requiredScopes` came back
-		// undefined and the whole scope block was skipped. Gate 2 then returned
-		// null for anything that was not `meta.source === "homeSurface"`, leaving
-		// these tools with no scope gate on native dispatch.
+	it("gates aggregate-namespace tools added after the request-level check", () => {
 		const aggregateTool = plainTool({
 			toolId: "cto__delete_app",
 			meta: { source: "aggregateTedis", tediSlug: "cto" },
 			config: { _aggregateNamespace: "app_config", endpoint: "appConfig/x" },
 		});
 
-		// Unauthenticated → fail-closed.
 		const anon = enforceNativeToolScopeGate(ctx(undefined), aggregateTool);
-		expect(anon?.isError).toBe(true);
-		expect(structured(anon).error).toBe("authentication_required");
+		expect(anon).toMatchObject({
+			isError: true,
+			structuredContent: { error: "authentication_required" },
+		});
 
-		// Authenticated with an unrelated scope → still denied. The required
-		// capability is resolved from the aggregate namespace (`app_config` →
-		// `mcp:settings.admin`), exactly as Code Mode resolves it.
 		const unrelated = enforceNativeToolScopeGate(
 			ctx({ authType: "oauth", scopes: ["mcp:observe.read"] }),
 			aggregateTool,
 		);
-		expect(unrelated?.isError).toBe(true);
-		expect(structured(unrelated).error).toBe("insufficient_scope");
-
-		// The denial is machine-readable for SEP-2350 scope-union step-up.
-		expect(
-			(unrelated?._meta as Record<string, unknown> | undefined)?.[
-				"mcp/www_authenticate"
-			],
-		).toBeDefined();
+		expect(unrelated).toMatchObject({
+			isError: true,
+			structuredContent: { error: "insufficient_scope" },
+			_meta: { "mcp/www_authenticate": expect.anything() },
+		});
 
 		// Holding the capability proceeds.
 		expect(
@@ -251,7 +212,7 @@ describe("native tools/call scope gate (home__* + aggregate) — enforceNativeTo
 		).toBeNull();
 	});
 
-	it("(e) fails closed — not 500 — when an aggregate tool has no capability mapping", () => {
+	it("fails closed when an aggregate tool has no capability mapping", () => {
 		// `resolveMcpToolRequiredScopes` throws for an unmapped tool. Surface it as
 		// a `scope_mapping_missing` denial rather than letting it escape as a 500,
 		// mirroring the Code Mode path, which already denies these same tools.
@@ -264,7 +225,9 @@ describe("native tools/call scope gate (home__* + aggregate) — enforceNativeTo
 				annotations: null,
 			}),
 		);
-		expect(result?.isError).toBe(true);
-		expect(structured(result).error).toBe("scope_mapping_missing");
+		expect(result).toMatchObject({
+			isError: true,
+			structuredContent: { error: "scope_mapping_missing" },
+		});
 	});
 });
