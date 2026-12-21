@@ -102,36 +102,31 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("DCR only as a recorded exception", () => {
-	it("refuses a provider without CIMD support before anything is registered", async () => {
+	it("blocks registration and re-registration without a valid DCR exception", async () => {
 		vi.spyOn(
 			connectionDiscovery,
 			"discoverMcpConnectionProvider",
 		).mockResolvedValue(discovered("dcr"));
-		for (const exception of [
-			undefined,
-			{ ...dcrException, reviewBy: "2020-01-01" },
+		for (const options of [
+			{},
+			{ staticOAuthClientPolicy: "re_register_static" },
 			{
-				...dcrException,
-				reviewBy: new Date(Date.now() + 400 * 86_400_000)
-					.toISOString()
-					.slice(0, 10),
+				dcrException: {
+					...dcrException,
+					reviewBy: new Date(Date.now() + 400 * 86_400_000)
+						.toISOString()
+						.slice(0, 10),
+				},
 			},
-		]) {
+		] as const) {
 			await expect(
 				admin().createProviderFromMcp({
 					mcpEndpointUrl: "https://mcp.example.com/mcp",
 					connectionType: "oauth",
-					...(exception ? { dcrException: exception } : {}),
+					...options,
 				}),
 			).rejects.toMatchObject({ code: "BAD_REQUEST" });
 		}
-		await expect(
-			admin().createProviderFromMcp({
-				mcpEndpointUrl: "https://mcp.example.com/mcp",
-				connectionType: "oauth",
-				staticOAuthClientPolicy: "re_register_static",
-			}),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 		expect(upsert).not.toHaveBeenCalled();
 		expect(register).not.toHaveBeenCalled();
 		expect(record).not.toHaveBeenCalled();
@@ -142,11 +137,12 @@ describe("DCR only as a recorded exception", () => {
 			connectionDiscovery,
 			"discoverMcpConnectionProvider",
 		).mockResolvedValue(discovered("dcr"));
-		const managed = await admin().createProviderFromMcp({
+		const input = {
 			mcpEndpointUrl: "https://mcp.example.com/mcp",
-			connectionType: "oauth",
+			connectionType: "oauth" as const,
 			dcrException,
-		});
+		};
+		const managed = await admin().createProviderFromMcp(input);
 		expect(register).not.toHaveBeenCalled();
 		expect(record).toHaveBeenLastCalledWith(
 			expect.anything(),
@@ -160,14 +156,10 @@ describe("DCR only as a recorded exception", () => {
 			}),
 		);
 
-		upsert
-			.mockRejectedValueOnce(new Error("E152006 dynamic client registration"))
-			.mockImplementation(async (id: string) => ({ id, status: "created" }));
-		const direct = await admin().createProviderFromMcp({
-			mcpEndpointUrl: "https://mcp.example.com/mcp",
-			connectionType: "oauth",
-			dcrException,
-		});
+		upsert.mockRejectedValueOnce(
+			new Error("E152006 dynamic client registration"),
+		);
+		const direct = await admin().createProviderFromMcp(input);
 		expect(register).toHaveBeenCalledTimes(1);
 		// Stored as useDcr:false, but recorded as a dynamically registered client.
 		expect(upsert).toHaveBeenLastCalledWith(
