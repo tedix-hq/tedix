@@ -332,6 +332,16 @@ const widgetBundleTouched = touched(
 		f.startsWith("packages/design-tokens/src/"),
 );
 
+// The Doc, Sheet and Slides clients are committed bundles of OS gadget code and
+// shared packages. A change to code they share has to regenerate each client
+// that bundles it; CI's push gate reads them only after the commit is on main.
+const officeEditorInputsTouched = touched(
+	(f) =>
+		f === "bun.lock" ||
+		f.startsWith("apps/os/") ||
+		/^packages\/[^/]+\/src\//.test(f),
+);
+
 // cms-runtime bundles Emdash outside Astro and stubs its Astro-only imports, so
 // an Emdash update can add an import that only its production build reports.
 const cmsRuntimeBundleTouched = touched(
@@ -606,6 +616,12 @@ const gates = [
 		cmd: ["bun", "run", "--cwd", "apps/cms-runtime", "build"],
 		fix: "alias the new Astro-only import in apps/cms-runtime/vite.config.ts to src/emdash-virtual-stubs.ts, or stop importing the Emdash entry that pulls it in",
 	},
+	...["doc", "sheet", "slides"].map((editor) => ({
+		name: `office editor client matches its sources (${editor})`,
+		when: officeEditorInputsTouched,
+		cmd: ["bun", "run", "--cwd", "apps/os", `${editor}:check`],
+		fix: `bun run --cwd apps/os ${editor}:generate, then commit the generated client, office-editor-versions.ts and office-editor-client-shas.json`,
+	})),
 	{
 		// `scripts/` is not a workspace, so the per-workspace sweep below never
 		// sees it. Scoped to the tree it covers.

@@ -2,7 +2,7 @@
 export function gateInProfile(name, profile) {
 	if (profile === "full") return true;
 	if (profile === "ci-policy")
-		return !/^tests |^changed script tests$|^type-check (apps|packages)\//.test(
+		return !/^tests |^changed script tests$|^type-check (apps|packages)\/|^office editor client /.test(
 			name,
 		);
 	if (profile !== "local-fast")
@@ -10,7 +10,7 @@ export function gateInProfile(name, profile) {
 	// Seconds, not minutes: a push from a laptop shared by many agents must not
 	// hold the push queue while broad suites run. Main verify checks types;
 	// full suites run on demand.
-	return /^(node_modules matches|lint:code|lint:repo|lint:deps|OSS secret|core-copy schema bundle|migration order |procedure parity |type-check scripts\/$)/.test(
+	return /^(node_modules matches|lint:code|lint:repo|lint:deps|OSS secret|core-copy schema bundle|office editor client |migration order |procedure parity |type-check scripts\/$)/.test(
 		name,
 	);
 }

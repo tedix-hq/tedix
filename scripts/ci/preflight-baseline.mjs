@@ -30,7 +30,7 @@ export const MAX_BASE_RERUNS = 2;
  * range as arguments and mean nothing on the base.
  */
 export function gateComparableOnBase(name) {
-	return /^(lint:|actionlint$|workflow timeouts|generated Worker types|D1 schema|widget build$|cms-runtime build$|type-check|procedure parity |tests \(|license map|CMS )/.test(
+	return /^(lint:|actionlint$|workflow timeouts|generated Worker types|D1 schema|widget build$|cms-runtime build$|office editor client |type-check|procedure parity |tests \(|license map|CMS )/.test(
 		name,
 	);
 }

@@ -30,8 +30,8 @@ A self-hosted Cloudflare pool is a later optimization, not a rollout dependency.
 This workflow replaces the old scoped push CI; release and pull-request
 certification remain in `oss-public-ci.yml`.
 
-The local hook checks lint, secrets, scripts types and
-selected policy invariants. Main verify runs workspace type checks.
+The local hook checks lint, secrets, scripts types, the committed
+office editor clients and selected policy invariants. Main verify runs workspace type checks.
 `git config tedix.pushGateProfile full` retains
 complete local proof; unsetting it restores the fast default.
 The other checks stay in CI. `bun run verify` retains the complete profile;

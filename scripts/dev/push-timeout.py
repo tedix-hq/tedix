@@ -34,6 +34,11 @@ def main():
                     os.killpg(child.pid, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
+                except PermissionError:
+                    # macOS answers EPERM, not ESRCH, when every process left
+                    # in the group has exited and only awaits reaping (an
+                    # esbuild service outliving the bundler that started it).
+                    pass
                 child.wait()
         except OSError as error:
             print(f"pre-push: {error}", file=sys.stderr)
