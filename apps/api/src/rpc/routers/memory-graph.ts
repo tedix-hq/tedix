@@ -25,14 +25,12 @@ import {
 } from "./memory-graph/memory-insights";
 import { ask } from "./memory-graph/ask";
 import { healthFindings } from "./memory-graph/gaps-health";
+import { promote, reindex, review } from "./memory-graph/review-lifecycle";
 import {
-	promote,
-	reindex,
-	review,
 	listRevisions,
 	listRecentRevisions,
 	rollbackRevision,
-} from "./memory-graph/review-lifecycle";
+} from "./memory-graph/revision-rollback";
 import {
 	feedback,
 	link,

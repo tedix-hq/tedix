@@ -23,13 +23,12 @@ import {
 	learn,
 	MEMORY_LEARN_INLINE_JUDGMENT_MS,
 } from "./memory-graph/memory-learn";
+import { review, promote } from "./memory-graph/review-lifecycle";
 import {
-	review,
 	listRevisions,
 	listRecentRevisions,
 	rollbackRevision,
-	promote,
-} from "./memory-graph/review-lifecycle";
+} from "./memory-graph/revision-rollback";
 import { link, opine } from "./memory-graph/review-reasoning";
 import { gapsDetect, gapsList, gapsResolve } from "./memory-graph/gaps-health";
 import { search } from "./memory-graph/memory-search";
