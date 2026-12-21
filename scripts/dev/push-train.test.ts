@@ -25,9 +25,8 @@ import {
 	readResult,
 	recoverTrainResults,
 	runTrain,
-	type CandidateTiming,
-	type TrainTicket,
 } from "./push-train";
+import type { CandidateTiming, TrainTicket } from "./push-train-types";
 import { selectPushRangeFiles } from "../ci/push-range-selection.mjs";
 
 const roots: string[] = [];

@@ -1,4 +1,3 @@
-import { spawnSync } from "node:child_process";
 import {
 	existsSync,
 	mkdtempSync,
@@ -29,158 +28,16 @@ import {
 	WORK_AUTHORIZATION_GATE,
 	type GateVerdict,
 } from "./push-gate-failure";
-
-export type Lane = {
-	version: 1;
-	cwd: string;
-	head: string;
-	base: string;
-	/** null pins a detached HEAD, as used by dispatcher worktrees. */
-	branch: string | null;
-	dryRun: boolean;
-	agentSession?: string;
-	authSocket?: string;
-};
-export type TrainTicket = { file: string; result: string; lane: Lane };
-export type TrainResult = { code: number; sha?: string; message: string };
-export type CandidateTiming = {
-	lanes: {
-		ticket: string;
-		integrationMs: number;
-		result: "included" | Skip["reason"];
-	}[];
-	load1: number;
-	pushMs: number;
-	passed: boolean;
-	gates: { name: string; outcome: string; ms: number }[];
-};
-export type RetryHooks = {
-	/** Records the lane's failure as the verdict warrants; returns its refusal sentence. */
-	onFailure: (cwd: string, verdict: GateVerdict) => string;
-	onPass: (cwd: string) => void;
-	onCandidate?: (timing: CandidateTiming) => void;
-	onSplit?: (groups: string[][]) => void;
-};
-
-export function gateTimings(stderr: string): CandidateTiming["gates"] {
-	const timings: CandidateTiming["gates"] = [];
-	const prefix = "pre-push-timing: ";
-	for (const line of stderr.split("\n")) {
-		if (!line.startsWith(prefix)) continue;
-		try {
-			const { name, outcome, ms } = JSON.parse(line.slice(prefix.length));
-			if (
-				typeof name === "string" &&
-				typeof outcome === "string" &&
-				Number.isFinite(ms)
-			)
-				timings.push({ name, outcome, ms });
-		} catch {
-			// Diagnostics do not decide whether a push passed.
-		}
-	}
-	return timings;
-}
-
-export function gateTimedOut(
-	verdict: GateVerdict | null | undefined,
-	gates: CandidateTiming["gates"],
-): boolean {
-	return (
-		verdict?.kind === "infrastructure" &&
-		(verdict.timedOut === true ||
-			gates.some(
-				({ name, outcome }) => name === verdict.gate && outcome === "timed out",
-			))
-	);
-}
-
-function git(
-	cwd: string,
-	args: string[],
-	ranges?: string[],
-	peers?: Record<string, string>,
-	timeoutMs?: number,
-) {
-	const options = {
-		cwd,
-		env: {
-			...detachedGitEnv(),
-			TEDIX_PUSH_TRAIN_RANGES: JSON.stringify(ranges ?? []),
-			TEDIX_PUSH_TRAIN_PEERS:
-				peers && Object.keys(peers).length ? JSON.stringify(peers) : "",
-		},
-		encoding: "utf8" as const,
-		maxBuffer: 16 * 1024 * 1024,
-	};
-	if (timeoutMs !== undefined && timeoutMs <= 0)
-		return { ok: false, status: TIMED_OUT, out: "", err: "" };
-	const command = args[0] === "-c" ? args[2] : args[0];
-	const handlesChildren = ["worktree", "cherry-pick", "reset", "push"].includes(
-		command!,
-	);
-	const result =
-		timeoutMs === undefined || !handlesChildren
-			? spawnSync("git", args, {
-					...options,
-					timeout: Math.min(5000, timeoutMs ?? 5000),
-					killSignal: "SIGKILL",
-				})
-			: runBounded(["git", ...args], timeoutMs, options);
-	return {
-		ok: result.status === 0,
-		status: result.signal === "SIGKILL" ? TIMED_OUT : result.status,
-		out: result.stdout?.trim() ?? "",
-		err: result.stderr?.trim() ?? "",
-	};
-}
-
-// Git can print paths, credentials, or arbitrary text.
-// Report known causes without copying that output into the receipt.
-function worktreeFailure({ status, err }: ReturnType<typeof git>) {
-	const locked = /unable to create [^\r\n]+\.lock['"]?: file exists/i.test(err);
-	const busy = /resource temporarily unavailable|device or resource busy/i.test(
-		err,
-	);
-	const causes = [
-		[
-			/no space left on device|disk quota exceeded/i,
-			"the filesystem is out of space or quota",
-		],
-		[
-			/permission denied|operation not permitted|read-only file system/i,
-			"the filesystem denied a write",
-		],
-		[
-			/invalid reference|not a valid object name|bad object/i,
-			"the requested commit could not be resolved",
-		],
-		[
-			/already exists|already registered|already checked out/i,
-			"the worktree path is already in use",
-		],
-		[
-			/unable to checkout|could not check out|index file/i,
-			"Git could not finish the checkout",
-		],
-	] as const;
-	let cause: string =
-		causes.find(([pattern]) => pattern.test(err))?.[1] ??
-		"Git did not report a recognized cause";
-	if (status === TIMED_OUT) cause = "Git timed out";
-	else if (locked) cause = "a Git lock already exists";
-	else if (busy) cause = "a filesystem resource is temporarily busy";
-	return {
-		timedOut: status === TIMED_OUT,
-		transient: status === TIMED_OUT || locked || busy,
-		detail: `Git exit status ${status ?? "unavailable"}: ${cause}`,
-	};
-}
-
-function checkoutBranch(cwd: string) {
-	const branch = git(cwd, ["symbolic-ref", "-q", "HEAD"]);
-	return branch.ok ? branch.out : branch.status === 1 ? null : undefined;
-}
+import { gateTimedOut, gateTimings } from "./push-gate-timing";
+import { checkoutBranch, git, worktreeFailure } from "./push-train-git";
+import type {
+	CandidateTiming,
+	Lane,
+	LaneSkipReason,
+	RetryHooks,
+	TrainResult,
+	TrainTicket,
+} from "./push-train-types";
 
 function clean(cwd: string) {
 	const status = git(cwd, ["--no-optional-locks", "status", "--porcelain"]);
@@ -376,7 +233,7 @@ export function suspectLanes<T>(
 		.map(({ lane }) => lane);
 }
 
-type Skip = { ticket: TrainTicket; reason: "conflict" | "scan" | "timeout" };
+type Skip = { ticket: TrainTicket; reason: LaneSkipReason };
 type Attempt = {
 	pushed: boolean;
 	accepted: { ticket: TrainTicket; sha: string }[];

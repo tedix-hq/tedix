@@ -89,11 +89,10 @@ import {
 	type GateFailureKind,
 	type GateVerdict,
 } from "./push-gate-failure";
+import { gateTimedOut, gateTimings } from "./push-gate-timing";
 import {
 	admitTrainLanes,
 	finishLane,
-	gateTimedOut,
-	gateTimings,
 	laneUnchanged,
 	readLane,
 	readResult,
@@ -101,10 +100,8 @@ import {
 	resultFile,
 	runTrain,
 	snapshotLane,
-	type CandidateTiming,
-	type Lane,
-	type TrainResult,
 } from "./push-train";
+import type { CandidateTiming, Lane, TrainResult } from "./push-train-types";
 
 const POLL_MS = 2000;
 const REQUEUE_PAUSE_MS = 5000;
