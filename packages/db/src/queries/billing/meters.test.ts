@@ -9,11 +9,7 @@ import { billingAccounts, billingPlanVersions } from "../../schema/billing";
 import { billingProviderUsage } from "../../schema/billing-usage";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { getCreditPoolSnapshot } from "./credit-pool";
-import {
-	getOrgMeterRollup,
-	getOrgMeterUsage,
-	settleOrgBillingMeters,
-} from "./meters";
+import { getOrgMeterRollup, settleOrgBillingMeters } from "./meters";
 
 const now = "2026-07-27T12:00:00.000Z";
 const periodStart = "2026-07-01T00:00:00.000Z";
@@ -77,61 +73,33 @@ describe("on migrated Postgres", () => {
 	});
 
 	it("counts usage per meter and charges the plan's rate past the allowance", async () => {
-		// Two live agents: 4,000 tool runs, 600 background starts and
-		// 5 + 2 GB of storage are included.
 		const usage = coreTable(db, billingProviderUsage);
-		await db.insert(usage).values({
-			id: "tool-row-1",
+		const walletRow = (
+			group: string,
+			identity: "anonymous" | "named",
+			runs: number,
+			quantity: number,
+		) => ({
+			id: `${group}:${identity}`,
 			organizationId: "org-meter",
-			providerUsageId: "wallet:flush-1:g1:anonymous",
+			providerUsageId: `wallet:${group}:${identity}`,
 			provider: "cloudflare-dynamic-workers",
 			model: "dynamic-worker",
-			usageKind: "other",
-			unit: "units",
-			quantity: 2500,
+			usageKind: "other" as const,
+			unit: "units" as const,
+			quantity,
 			occurredAt: now,
 			createdAt: now,
-			metadata: {
-				surface: "gateway_model_code",
-				identity: "anonymous",
-				runs: 3000,
-			},
+			metadata: { surface: "gateway_model_code", identity, runs },
 		});
-		await db.insert(usage).values({
-			id: "tool-row-2",
-			organizationId: "org-meter",
-			providerUsageId: "wallet:flush-1:g1:named",
-			provider: "cloudflare-dynamic-workers",
-			model: "dynamic-worker",
-			usageKind: "other",
-			unit: "units",
-			quantity: 1700,
-			occurredAt: now,
-			createdAt: now,
-			metadata: {
-				surface: "gateway_model_code",
-				identity: "named",
-				runs: 3000,
-			},
-		});
-		// Same flush group: the two identity rows count its 3,000 runs once.
-		await db.insert(usage).values({
-			id: "tool-row-3",
-			organizationId: "org-meter",
-			providerUsageId: "wallet:flush-2:g2:anonymous",
-			provider: "cloudflare-dynamic-workers",
-			model: "dynamic-worker",
-			usageKind: "other",
-			unit: "units",
-			quantity: 500,
-			occurredAt: now,
-			createdAt: now,
-			metadata: {
-				surface: "gateway_model_code",
-				identity: "anonymous",
-				runs: 1500,
-			},
-		});
+		// The first flush reports the same 3,000 runs under both identities.
+		await db
+			.insert(usage)
+			.values([
+				walletRow("flush-1:g1", "anonymous", 3000, 2500),
+				walletRow("flush-1:g1", "named", 3000, 1700),
+				walletRow("flush-2:g2", "anonymous", 1500, 500),
+			]);
 
 		const submissions = coreTable(db, runtimeSubmissions);
 		for (const [i, kind] of (
@@ -159,18 +127,6 @@ describe("on migrated Postgres", () => {
 			createdAt: now,
 		});
 
-		const measured = await getOrgMeterUsage(db, {
-			organizationId: "org-meter",
-			periodStart,
-			periodEnd,
-		});
-		expect(measured).toEqual({
-			toolRuns: 4500,
-			backgroundWorkStarts: 3,
-			storageBytes: 8_000_000_000,
-			activeAgents: 2,
-		});
-
 		// Tool runs: 500 over the 4,000 allowance at 0.1 credit = 50 credits.
 		// Background work: 1 over the plan's allowance at its 2-credit rate.
 		// Storage: 1 GB over the 7 GB allowance at 50 credits per GB-month.
@@ -189,11 +145,14 @@ describe("on migrated Postgres", () => {
 				},
 			},
 		});
+		expect(rollup.activeAgents).toBe(2);
 		expect(
-			Object.fromEntries(
-				rollup.meters.map((meter) => [meter.id, meter.chargedCredits]),
-			),
-		).toEqual({ tool_runs: 50, background_work: 2, storage: 50 });
+			Object.fromEntries(rollup.meters.map((meter) => [meter.id, meter])),
+		).toMatchObject({
+			tool_runs: { used: 4500, chargedCredits: 50 },
+			background_work: { used: 3, chargedCredits: 2 },
+			storage: { used: 8_000_000_000, chargedCredits: 50 },
+		});
 		const snapshot = await getCreditPoolSnapshot(db, {
 			organizationId: "org-meter",
 			now,
@@ -214,23 +173,9 @@ describe("on migrated Postgres", () => {
 
 		// 400 more tool runs grow the cumulative charge: 4,900 - 4,000 = 900
 		// over → 90 credits owed, of which 50 already charged.
-		await db.insert(usage).values({
-			id: "tool-row-4",
-			organizationId: "org-meter",
-			providerUsageId: "wallet:flush-3:g3:anonymous",
-			provider: "cloudflare-dynamic-workers",
-			model: "dynamic-worker",
-			usageKind: "other",
-			unit: "units",
-			quantity: 400,
-			occurredAt: now,
-			createdAt: now,
-			metadata: {
-				surface: "gateway_model_code",
-				identity: "anonymous",
-				runs: 400,
-			},
-		});
+		await db
+			.insert(usage)
+			.values(walletRow("flush-3:g3", "anonymous", 400, 400));
 		const growth = await settleOrgBillingMeters(db, {
 			organizationId: "org-meter",
 			now,
