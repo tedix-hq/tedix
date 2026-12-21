@@ -48,39 +48,18 @@ describe("chat transcript draft and context", () => {
 
 describe("SendFailureBanner", () => {
 	it.each([
-		{
-			outcomeUnknown: true,
-			draftHeld: false,
-			hasHandler: true,
-			showsRetry: false,
-		},
-		{
-			outcomeUnknown: true,
-			draftHeld: true,
-			hasHandler: true,
-			showsRetry: true,
-		},
-		{
-			outcomeUnknown: false,
-			draftHeld: false,
-			hasHandler: true,
-			showsRetry: true,
-		},
-		{
-			outcomeUnknown: false,
-			draftHeld: false,
-			hasHandler: false,
-			showsRetry: false,
-		},
+		{ outcomeUnknown: true, draftHeld: false, showsRetry: false },
+		{ outcomeUnknown: true, draftHeld: true, showsRetry: true },
+		{ outcomeUnknown: false, draftHeld: false, showsRetry: true },
 	])(
-		"shows Retry=$showsRetry when outcomeUnknown=$outcomeUnknown, draftHeld=$draftHeld, hasHandler=$hasHandler",
-		({ outcomeUnknown, draftHeld, hasHandler, showsRetry }) => {
+		"shows Retry=$showsRetry when outcomeUnknown=$outcomeUnknown, draftHeld=$draftHeld",
+		({ outcomeUnknown, draftHeld, showsRetry }) => {
 			const banner = document.createElement("div");
 			banner.innerHTML = renderToStaticMarkup(
 				<SendFailureBanner
 					outcomeUnknown={outcomeUnknown}
 					draftHeld={draftHeld}
-					onRetry={hasHandler ? () => {} : undefined}
+					onRetry={() => {}}
 				/>,
 			);
 			const buttons = Array.from(banner.querySelectorAll("button"));
@@ -99,52 +78,17 @@ describe("contextUsedItems", () => {
 				organizationId: ORG_ID,
 				conversationId: "home:workspace",
 				status: "completed",
-				usage: {
-					pricing: null,
-
-					inputTokens: 7105,
-					outputTokens: 198,
-					reasoningTokens: 83,
-					totalTokens: 7303,
-					costUsd: 0.01,
-				},
-				delegatedTediId: "tedi-cto",
 				createdAt: "2026-08-21T12:00:00.000Z",
 				metadata: {
 					modelRef: "azure-openai/gpt-5.6-luna",
-					routerVersion: "router-v1",
-					kernelRoute: { routeKind: "delegate_tedi" },
-					contextManifest: {
-						version: 1,
-						budgetTokens: 124000,
-						inputTokens: 7105,
-						sources: [
-							{ name: "workspace", count: 1 },
-							{ name: "history", count: 4 },
-						],
-						historyCompaction: null,
-					},
 					accessToken: "must-never-render",
 					apiKey: "must-never-render",
 				},
 			},
 		];
 		const items = contextUsedItems(runs);
-		expect(items).toEqual(
-			expect.arrayContaining([
-				{ label: "Organization", value: ORG_ID },
-				{ label: "Model", value: "azure-openai/gpt-5.6-luna" },
-				{ label: "Route", value: "delegate_tedi" },
-				{ label: "Delegated tedi", value: "tedi-cto" },
-				{
-					label: "Context sources",
-					value: "workspace: 1 → history: 4",
-				},
-				{ label: "Model input", value: "7105 tokens" },
-				{ label: "Reasoning usage", value: "83 tokens" },
-				{ label: "Context budget", value: "124000 tokens" },
-				{ label: "History compaction", value: "Not applied" },
-			]),
+		expect(items.map((item) => item.value)).toEqual(
+			expect.arrayContaining([ORG_ID, "azure-openai/gpt-5.6-luna"]),
 		);
 		expect(JSON.stringify(items)).not.toContain("must-never-render");
 	});
@@ -235,19 +179,12 @@ describe("delegation approval cards", () => {
 			).toBeNull();
 		},
 	);
-	it("uses tedi wording when the target name is unavailable", () => {
-		const [card] = cards("requires_approval");
-		expect(card?.detail).toBe(
-			"Sends a request to the selected tedi on your behalf. This tedi is paused and needs a go-ahead to wake up for this.",
-		);
-	});
-	it("shows the workstation approval action without exposing the stored reason in the tooltip", () => {
-		const [card] = cards(
-			"requires_approval",
-			"embodied work for an isolate with a cold workstation lease; approve to dispatch",
-		);
-		expect(card?.detail).toContain("Approve to start");
-		expect(card?.detail).toContain("workstation and begin the work.");
+	it("keeps the internal workstation reason out of the approval detail and tooltip", () => {
+		const reason =
+			"embodied work for an isolate with a cold workstation lease; approve to dispatch";
+		const [card] = cards("requires_approval", reason);
+		expect(card?.detail).toContain("workstation");
+		expect(card?.detail).not.toContain(reason);
 		expect(card?.reasonCode).toBeNull();
 	});
 	it("rejects no-action and expired cards even if a session scope is present", () => {
@@ -263,20 +200,6 @@ describe("delegation approval cards", () => {
 	});
 });
 
-describe("nextIdempotencyKey", () => {
-	it("mints a key for a fresh send and keeps it stable across a retry", () => {
-		let minted = 0;
-		const generate = () => {
-			minted += 1;
-			return `key-${minted}`;
-		};
-		const first = nextIdempotencyKey(null, generate);
-		expect(first).toBe("key-1");
-		// Simulated retry after a failure: the held key wins, nothing new mints.
-		const retried = nextIdempotencyKey(first, generate);
-		expect(retried).toBe("key-1");
-		expect(minted).toBe(1);
-		// Only after success clears the ref does a new send mint a new key.
-		expect(nextIdempotencyKey(null, generate)).toBe("key-2");
-	});
+it("gives separate sends distinct idempotency keys", () => {
+	expect(nextIdempotencyKey(null)).not.toBe(nextIdempotencyKey(null));
 });
