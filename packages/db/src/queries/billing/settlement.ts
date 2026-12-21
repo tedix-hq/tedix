@@ -7,14 +7,10 @@
 
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { aiCreditsForProviderCost } from "@tedix/api-contract/utils/credit-pricing";
-import { and, eq, exists, or, sql } from "drizzle-orm";
+import { and, eq, exists, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
-import {
-	booleanValue,
-	coreStore,
-	jsonParameter,
-} from "../../core-store/dialect";
+import { booleanValue, jsonParameter } from "../../core-store/dialect";
 import {
 	billingAccounts as schemaBillingAccounts,
 	billingPlanVersions as schemaBillingPlanVersions,
@@ -30,60 +26,12 @@ import {
 	billingUsageReservations as schemaBillingUsageReservations,
 } from "../../schema/billing-usage";
 import { tediCallCosts } from "../../schema/tedi-usage";
-import { parseCreditFx } from "./credit-pool";
+import {
+	chargeKeyParameter,
+	findExistingBillingUsageCharge,
+} from "./charge-keys";
 import { buildCreditConsumptionStatements } from "./credit-consumption";
-
-/**
- * A bound dedupe key that can be SQL NULL. Postgres cannot infer the type of
- * a null parameter appearing only in `IS NOT NULL` position (42P18), so it is
- * cast to text there.
- */
-function chargeKeyParameter(db: DbClient, value: string | null | undefined) {
-	return coreStore(db) === "postgres"
-		? sql`${value ?? null}::text`
-		: sql`${value ?? null}`;
-}
-
-function usageDuplicatePredicate(
-	billingUsageCharges: typeof schemaBillingUsageCharges,
-	input: {
-		id: string;
-		reservationId?: string | null;
-		gatewayLogId?: string | null;
-		providerUsageId?: string | null;
-	},
-) {
-	const predicates = [eq(billingUsageCharges.id, input.id)];
-	if (input.reservationId)
-		predicates.push(eq(billingUsageCharges.reservationId, input.reservationId));
-	if (input.gatewayLogId) {
-		predicates.push(eq(billingUsageCharges.gatewayLogId, input.gatewayLogId));
-	}
-	if (input.providerUsageId) {
-		predicates.push(
-			eq(billingUsageCharges.providerUsageId, input.providerUsageId),
-		);
-	}
-	return or(...predicates);
-}
-
-async function findExistingBillingUsageCharge(
-	db: DbClient,
-	input: {
-		id: string;
-		reservationId?: string | null;
-		gatewayLogId?: string | null;
-		providerUsageId?: string | null;
-	},
-): Promise<BillingUsageCharge | null> {
-	const billingUsageCharges = coreTable(db, schemaBillingUsageCharges);
-	const [existing] = await db
-		.select()
-		.from(billingUsageCharges)
-		.where(usageDuplicatePredicate(billingUsageCharges, input))
-		.limit(1);
-	return existing ?? null;
-}
+import { parseCreditFx } from "./credit-pool";
 
 export async function settleBillingUsage(
 	db: DbClient,
