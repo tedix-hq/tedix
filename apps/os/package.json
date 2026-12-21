@@ -26,7 +26,7 @@
 		"lint": "vp lint .",
 		"test": "bun run test:run",
 		"test:unit": "bun scripts/test-unit.ts",
-		"test:run": "bun run test:unit && bun run test:workerd",
+		"test:run": "bun scripts/test-run.ts",
 		"test:workerd": "vp test run --config vitest.workers.config.ts",
 		"test:browser": "bun browser-tests/run-specs.ts browser-tests/app-runtime-escape.spec.ts browser-tests/sheet-concurrent-edits.spec.ts",
 		"test:browser:organization-danger": "bun browser-tests/organization-danger-zone.spec.ts",

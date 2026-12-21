@@ -4,12 +4,84 @@ import type { z } from "zod";
 import { WorkspaceListRow } from "./workspace-list-row";
 import { Button } from "@/components/kumo/button";
 import { Card, CardContent } from "@/components/kumo/card";
+import { Empty } from "@/components/kumo/empty";
 import { Collection, SectionTitle } from "@/components/kumo/page";
 import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import { WORK_PROGRESS, workProgress } from "@/lib/workspace-work-progress";
 import { ItemLink } from "./workspace-work-pickers";
-import { canSchedule, dateLabel, label } from "./workspace-work-timeline";
+import {
+	canSchedule,
+	dateLabel,
+	label,
+	TIMELINE_HISTORY_DAYS,
+} from "./workspace-work-timeline";
+import type { WorkView } from "./workspace-work-toolbar";
+
+type WorkItemListRow = z.infer<typeof WorkItemListRowSchema>;
+
+export function filterWorkspaceWork(
+	items: WorkItemListRow[],
+	attempts: Parameters<typeof workProgress>[1],
+	{
+		projectId,
+		epicId,
+		status,
+		search,
+	}: { projectId: string; epicId: string; status: string; search: string },
+) {
+	const epics = [
+		...new Map(
+			items.flatMap((item) => item.epics ?? []).map((epic) => [epic.id, epic]),
+		).values(),
+	].sort((a, b) => a.title.localeCompare(b.title));
+	const effectiveEpicId = epics.some((epic) => epic.id === epicId)
+		? epicId
+		: "all";
+	const searchTerm = search.trim().toLocaleLowerCase();
+	const hasFilters =
+		projectId !== "all" ||
+		effectiveEpicId !== "all" ||
+		status !== "all" ||
+		searchTerm !== "";
+	const work = items.filter(
+		(item) =>
+			(effectiveEpicId === "all" ||
+				item.epics?.some((epic) => epic.id === effectiveEpicId)) &&
+			(status === "all" || workProgress(item, attempts) === status) &&
+			item.title.toLocaleLowerCase().includes(searchTerm),
+	);
+	return { work, epics, effectiveEpicId, hasFilters };
+}
+
+export function WorkspaceWorkEmpty({
+	view,
+	hasFilters,
+	onClearFilters,
+}: {
+	view: WorkView;
+	hasFilters: boolean;
+	onClearFilters: () => void;
+}) {
+	return (
+		<Empty
+			appearance="quiet"
+			title={
+				hasFilters
+					? "No work matches these filters."
+					: view === "timeline"
+						? `No open work or work finished in the last ${TIMELINE_HISTORY_DAYS} days.`
+						: "No work in the linked projects yet."
+			}
+		>
+			{hasFilters && (
+				<Button size="sm" variant="outline" onClick={onClearFilters}>
+					Clear filters
+				</Button>
+			)}
+		</Empty>
+	);
+}
 
 export function WorkspaceWorkList({
 	view,
@@ -24,7 +96,7 @@ export function WorkspaceWorkList({
 	setScheduledItem,
 }: {
 	view: "list" | "board";
-	work: z.infer<typeof WorkItemListRowSchema>[];
+	work: WorkItemListRow[];
 	attempts: Parameters<typeof workProgress>[1];
 	epics: readonly { id: string; title: string }[];
 	effectiveEpicId: string;

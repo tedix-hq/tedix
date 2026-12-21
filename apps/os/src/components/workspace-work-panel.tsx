@@ -13,8 +13,11 @@ import {
 	WORKSPACE_WORK_PAGE_SIZE,
 	workspaceWorkItemsQueryOptions,
 } from "@/lib/query-options/work";
-import { workProgress } from "@/lib/workspace-work-progress";
-import { WorkspaceWorkList } from "./workspace-work-list";
+import {
+	filterWorkspaceWork,
+	WorkspaceWorkEmpty,
+	WorkspaceWorkList,
+} from "./workspace-work-list";
 import {
 	useWorkspaceWorkProjects,
 	WorkspaceWorkProjectManager,
@@ -115,35 +118,11 @@ export function WorkspaceWorkPanel({
 				.map((item) => [item.id, item]),
 		).values(),
 	];
-	const epics = [
-		...new Map(
-			allItems
-				.flatMap((item) => item.epics ?? [])
-				.map((epic) => [epic.id, epic]),
-		).values(),
-	].sort((a, b) => a.title.localeCompare(b.title));
-	const effectiveEpicId = epics.some((epic) => epic.id === epicId)
-		? epicId
-		: "all";
-	const hasFilters =
-		effectiveProjectId !== "all" ||
-		effectiveEpicId !== "all" ||
-		status !== "all" ||
-		search.trim() !== "";
 	const epicQueries = useQueries({
 		queries: visibleIds.map((id) =>
 			workCaseListQueryOptions({ projectId: id, limit: 50 }),
 		),
 	});
-	// An open epic with a target date is the dated checkpoint on the timeline.
-	const datedEpics = epicQueries
-		.flatMap((query) => query.data?.data ?? [])
-		.filter(
-			(epic) =>
-				epic.targetResolutionAt &&
-				epic.stage !== "closed" &&
-				(effectiveEpicId === "all" || epic.id === effectiveEpicId),
-		);
 	const attemptQueries = useQueries({
 		queries: visibleIds.map(projectActiveAttemptsQueryOptions),
 	});
@@ -155,14 +134,20 @@ export function WorkspaceWorkPanel({
 	const attempts = attemptQueries.flatMap(
 		(query) => query.data?.data.map((entry) => entry.attempt) ?? [],
 	);
-	const searchTerm = search.trim().toLocaleLowerCase();
-	const work = allItems.filter(
-		(item) =>
-			(effectiveEpicId === "all" ||
-				item.epics?.some((epic) => epic.id === effectiveEpicId)) &&
-			(status === "all" || workProgress(item, attempts) === status) &&
-			item.title.toLocaleLowerCase().includes(searchTerm),
+	const { work, epics, effectiveEpicId, hasFilters } = filterWorkspaceWork(
+		allItems,
+		attempts,
+		{ projectId: effectiveProjectId, epicId, status, search },
 	);
+	// An open epic with a target date is the dated checkpoint on the timeline.
+	const datedEpics = epicQueries
+		.flatMap((query) => query.data?.data ?? [])
+		.filter(
+			(epic) =>
+				epic.targetResolutionAt &&
+				epic.stage !== "closed" &&
+				(effectiveEpicId === "all" || epic.id === effectiveEpicId),
+		);
 
 	return (
 		<section
@@ -245,31 +230,16 @@ export function WorkspaceWorkPanel({
 						</Button>
 					</Empty>
 				) : !work.length && (view !== "timeline" || !datedEpics.length) ? (
-					<Empty
-						appearance="quiet"
-						title={
-							hasFilters
-								? "No work matches these filters."
-								: view === "timeline"
-									? `No open work or work finished in the last ${TIMELINE_HISTORY_DAYS} days.`
-									: "No work in the linked projects yet."
-						}
-					>
-						{hasFilters && (
-							<Button
-								size="sm"
-								variant="outline"
-								onClick={() => {
-									setProjectId("all");
-									setEpicId("all");
-									setStatus("all");
-									setSearch("");
-								}}
-							>
-								Clear filters
-							</Button>
-						)}
-					</Empty>
+					<WorkspaceWorkEmpty
+						view={view}
+						hasFilters={hasFilters}
+						onClearFilters={() => {
+							setProjectId("all");
+							setEpicId("all");
+							setStatus("all");
+							setSearch("");
+						}}
+					/>
 				) : view === "timeline" ? (
 					<WorkspaceWorkTimeline
 						work={work}
