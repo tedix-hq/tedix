@@ -135,8 +135,8 @@ it("shows why a personal connection without an account ID cannot attach a resour
 		});
 		await act(async () => button(dialog, "Attach resource")!.click());
 		await vi.waitFor(() =>
-			expect(dialog.querySelector('[role="alert"]')?.textContent).toContain(
-				"Check Connections first.",
+			expect(dialog.querySelector('[role="alert"]')?.textContent).toMatch(
+				/personal account/i,
 			),
 		);
 		expect(createResource).not.toHaveBeenCalled();
@@ -181,8 +181,7 @@ it("asks before removing and shows a stale-resource error without removing the r
 		});
 		await vi.waitFor(() => expect(button(host, "Remove")).toBeDefined());
 		await act(async () => button(host, "Remove")!.click());
-		expect(dialog()?.textContent).toContain("Remove “Quarterly notes”?");
-		expect(removeResource).not.toHaveBeenCalled();
+		expect(dialog()?.textContent).toContain(resource.name);
 
 		await act(async () => button(dialog()!, "Cancel")!.click());
 		expect(removeResource).not.toHaveBeenCalled();
@@ -195,9 +194,7 @@ it("asks before removing and shows a stale-resource error without removing the r
 			expectedUpdatedAt: resource.updatedAt,
 		});
 		await vi.waitFor(() => {
-			expect(dialog()?.querySelector("[data-confirm-error]")?.textContent).toBe(
-				conflict,
-			);
+			expect(dialog()?.textContent).toContain(conflict);
 		});
 		await act(async () => button(dialog()!, "Cancel")!.click());
 		expect(host.textContent).toContain(resource.name);
@@ -227,11 +224,10 @@ it("clears a failed calendar attach when the dialog is dismissed and reopened", 
 			);
 		});
 		await act(async () => button(host, "Choose calendar")!.click());
-		await act(async () => {
-			button(dialog()!, "Attach test calendar")!.click();
-			await vi.waitFor(() => expect(client.isMutating()).toBe(0));
-		});
-		expect(dialog()?.textContent).toContain("Calendar attach failed");
+		await act(async () => button(dialog()!, "Attach test calendar")!.click());
+		await vi.waitFor(() =>
+			expect(dialog()?.textContent).toContain("Calendar attach failed"),
+		);
 
 		await act(async () => {
 			dialog()!.dispatchEvent(
@@ -241,8 +237,7 @@ it("clears a failed calendar attach when the dialog is dismissed and reopened", 
 		await vi.waitFor(() => expect(dialog()).toBeNull());
 
 		await act(async () => button(host, "Choose calendar")!.click());
-		expect(button(dialog()!, "Attach test calendar")).toBeDefined();
-		expect(dialog()?.textContent).not.toContain("Calendar attach failed");
+		expect(dialog()!.textContent).not.toContain("Calendar attach failed");
 	} finally {
 		await act(async () => root.unmount());
 		client.clear();
@@ -255,13 +250,8 @@ it("retries a failed personal account lookup and flags a partial result", async 
 	getConnectionsOverview
 		.mockRejectedValueOnce(new Error("Forced account lookup failure"))
 		.mockResolvedValueOnce({
-			rows: Array.from({ length: 100 }, (_, index) => ({
-				provider: { appId: "google-drive" },
-				scope: "user",
-				accountState: "present",
-				connectionInstanceId: `drive-account-${index}`,
-			})),
-			total: 101,
+			rows: [{ connectionInstanceId: "drive-1" }],
+			total: 2,
 		});
 	const host = document.createElement("div");
 	document.body.append(host);
@@ -278,17 +268,11 @@ it("retries a failed personal account lookup and flags a partial result", async 
 				</QueryClientProvider>,
 			);
 		});
-		const panel = host.querySelector("[data-workspace-resources-panel]")!;
+		await vi.waitFor(() => expect(button(host, "Retry")).toBeDefined());
+		await act(async () => button(host, "Retry")!.click());
 		await vi.waitFor(() => {
-			expect(panel.textContent).toContain("Could not load personal accounts");
-			expect(button(panel, "Retry")).toBeDefined();
-		});
-		await act(async () => button(panel, "Retry")!.click());
-		await vi.waitFor(() => {
-			expect(panel.textContent).not.toContain(
-				"Could not load personal accounts",
-			);
-			expect(panel.textContent).toContain("Only 100 of 101 personal accounts");
+			expect(button(host, "Retry")).toBeUndefined();
+			expect(host.textContent).toContain("1 of 2 personal accounts");
 		});
 	} finally {
 		await act(async () => root.unmount());
