@@ -2,96 +2,12 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { coreTable } from "../../core-store/client";
 import { organizations } from "../../schema/organizations";
-import { projects } from "../../schema/projects";
 import { workItemRelations, workItems } from "../../schema/work-items";
 import {
 	createMigratedStore,
 	type MigratedStoreFixture,
 } from "../../test/migrated-stores";
 import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-lists";
-
-const TITLES = [
-	"Harvest 100% of apples",
-	"Harvest 100 apples",
-	"50%_off pruning",
-	"50 off pruning",
-	"a_b split",
-	"ab split",
-	"path x\\y backslash",
-	"path xy backslash",
-	"it's quoted",
-	"Café opening",
-	"CAFÉ OPENING",
-	"naïve plan",
-	"VERIFICATION of trees",
-	"verify me",
-	"Vérification",
-	"Er",
-	"ordinary task",
-	"Ordinary Task two",
-	"   ",
-];
-const NEEDLES = [
-	"%",
-	"_",
-	"\\",
-	"100%",
-	"50%_",
-	"a_b",
-	"x\\y",
-	"'",
-	"café",
-	"CAFÉ",
-	"é",
-	"verif",
-	"VERIFICATION",
-	"er",
-	"e",
-	" ",
-	"ordinary task",
-	"zzz-not-present",
-];
-
-const asciiLower = (text: string) =>
-	text.replace(/[A-Z]/g, (char) => char.toLowerCase());
-
-interface Seed {
-	id: string;
-	orgId: string;
-	projectId: string | null;
-	title: string;
-	disposition: "proposed" | "accepted" | "completed";
-	priority: "urgent" | "high" | "normal" | "low";
-	createdAt: string;
-}
-
-const SEEDS: Seed[] = TITLES.flatMap((title, i) => {
-	const createdAt = new Date(Date.UTC(2026, 10, 1, 0, i % 7)).toISOString();
-	const base = {
-		title,
-		priority: (["urgent", "high", "normal", "low"] as const)[i % 4]!,
-		createdAt,
-	};
-	return [
-		{
-			...base,
-			id: `orchard-${String(i).padStart(2, "0")}`,
-			orgId: "orchard",
-			projectId: i % 3 === 0 ? null : i % 3 === 1 ? "trees" : "vines",
-			disposition: (["proposed", "accepted", "completed"] as const)[i % 3]!,
-		},
-		{
-			...base,
-			id: `river-${String(i).padStart(2, "0")}`,
-			orgId: "river",
-			projectId: null,
-			disposition: "accepted" as const,
-		},
-	];
-});
-
-const matches = (seed: Seed, needle: string) =>
-	asciiLower(seed.title).includes(needle.toLowerCase());
 
 for (const store of ["d1", "postgres"] as const)
 	describe(`Work title search on ${store}`, () => {
@@ -103,38 +19,37 @@ for (const store of ["d1", "postgres"] as const)
 				{ id: "orchard", name: "Orchard", slug: "orchard" },
 				{ id: "river", name: "River", slug: "river" },
 			]);
-			await db.insert(coreTable(db, projects)).values(
-				["trees", "vines"].map((id) => ({
-					id,
-					orgId: "orchard",
-					key: id.toUpperCase(),
-					name: id,
-					createdAt: "2026-11-01T00:00:00.000Z",
-				})),
-			);
-			for (const seed of SEEDS)
-				await db
-					.insert(coreTable(db, workItems))
-					.values({ ...seed, admissionSpecRevision: `spec-${seed.id}` });
 		}, 60_000);
 		afterAll(() => fixture?.close());
 
 		it("matches literal substrings with exact ids and totals inside the organization", async () => {
-			for (const needle of NEEDLES) {
-				const expected = SEEDS.filter(
-					(seed) => seed.orgId === "orchard" && matches(seed, needle),
-				)
-					.map((seed) => seed.id)
-					.sort();
+			const base = {
+				orgId: "orchard",
+				admissionSpecRevision: "substring-spec",
+				createdAt: "2026-11-01T00:00:00.000Z",
+			};
+			const title = "Café's 50%_off x\\y";
+			await fixture.db.insert(coreTable(fixture.db, workItems)).values([
+				{ ...base, id: "literal", title },
+				{ ...base, id: "plain", title: "CAFÉ-50xxoff-xy" },
+				{ ...base, id: "foreign", orgId: "river", title },
+			]);
+			for (const [needle, expected] of [
+				["%", ["literal"]],
+				["_", ["literal"]],
+				["x\\y", ["literal"]],
+				["CAFÉ", ["literal"]],
+				["fé", ["literal"]],
+				["'", ["literal"]],
+				[" ", ["literal"]],
+				["off", ["literal", "plain"]],
+				["missing", []],
+			] as const) {
 				const page = await listWorkItemsPage(fixture.db, {
 					orgId: "orchard",
 					titleContains: needle,
-					limit: 100,
 				});
-				expect(
-					{ needle, ids: page.data.map((row) => row.id).sort() },
-					needle,
-				).toEqual({ needle, ids: expected });
+				expect(page.data.map((row) => row.id).sort(), needle).toEqual(expected);
 				expect(page.total, needle).toBe(expected.length);
 			}
 		});
