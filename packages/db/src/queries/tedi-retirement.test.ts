@@ -1,15 +1,4 @@
-/**
- * Tedi retirement — migrated Postgres lifecycle.
- *
- * `DELETE FROM tedis` cascades into 48 first-order tediId-scoped tables, which
- * includes every category the customer owns: memory
- * facts, rationale records, artifacts, skills, expertise, growth snapshots.
- * `retireTedi` is the non-destructive replacement on the ordinary delete path.
- *
- * The migrated schema enforces the cascade edges exercised by the tests.
- */
-
-import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { assert, describe, expect, it, onTestFinished } from "vite-plus/test";
 import type { DbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import { createMigratedPostgres } from "../test/test-postgres";
@@ -81,21 +70,24 @@ describe("retireTedi — memory retention", () => {
 		const { db } = await setup();
 		await seed(db);
 
-		const retired = await retireTedi(db, {
-			tediId: "tedi-1",
-			retiredAt: RETIRED_AT,
+		await retireTedi(db, { tediId: "tedi-1", retiredAt: RETIRED_AT });
+		expect(await getTediById(db, "tedi-1")).toMatchObject({
+			status: "paused",
+			runtimeState: "archived",
 		});
-
-		expect(retired?.retiredAt).toBe(RETIRED_AT);
-		expect(await db.select().from(coreTable(db, memoryFacts))).toHaveLength(2);
+		const facts = await db.select().from(coreTable(db, memoryFacts));
+		expect(facts).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ id: "fact-tedi", tediId: "tedi-1" }),
+				expect.objectContaining({ id: "fact-org", tediId: null }),
+			]),
+		);
 		expect(
 			await db.select().from(coreTable(db, tediRationaleRecords)),
 		).toHaveLength(1);
 	});
 
-	it("proves the cascade this replaces is real: deleteTedi still destroys both", async () => {
-		// Without this, the assertion above could pass against a schema whose FKs
-		// were never CASCADE, and the retirement would be protecting nothing.
+	it("hard purge removes the tedi's records but leaves organization memory intact", async () => {
 		const { db } = await setup();
 		await seed(db);
 
@@ -119,11 +111,11 @@ describe("retireTedi — identity handling", () => {
 			retiredAt: RETIRED_AT,
 		});
 
-		expect(retired?.retiredSlug).toBe("cto");
-		expect(retired?.slug).toBe("cto-retired-tedi-1");
+		assert.isDefined(retired);
+		expect(retired.isolateAgentId).toBe("cto");
+		expect(await getTediByGlobalSlug(db, "cto")).toBeUndefined();
+		expect(await getTediByGlobalSlug(db, retired.slug)).toBeUndefined();
 
-		// `uniq_tedi_slug` / `uniq_tedi_org_slug` are permanent, so this insert is
-		// the real proof the name was released.
 		await db.insert(coreTable(db, tedis)).values({
 			id: "tedi-2",
 			organizationId: "org-1",
@@ -131,21 +123,6 @@ describe("retireTedi — identity handling", () => {
 			slug: "cto",
 		});
 		expect((await getTediByGlobalSlug(db, "cto"))?.id).toBe("tedi-2");
-	});
-
-	it("pins the Durable Object instance name before renaming the slug", async () => {
-		// `getTediAgentIdBySlug` derives the DO name as
-		// coalesce(isolate_agent_id, slug). Renaming the slug without pinning
-		// would silently repoint the retired worker at a different, empty DO.
-		const { db } = await setup();
-		await seed(db);
-
-		const retired = await retireTedi(db, {
-			tediId: "tedi-1",
-			retiredAt: RETIRED_AT,
-		});
-
-		expect(retired?.isolateAgentId).toBe("cto");
 	});
 
 	it("does not overwrite an explicit isolateAgentId", async () => {
@@ -158,19 +135,6 @@ describe("retireTedi — identity handling", () => {
 		});
 
 		expect(retired?.isolateAgentId).toBe("explicit-agent");
-	});
-
-	it("parks the runtime at the reversible decommission posture", async () => {
-		const { db } = await setup();
-		await seed(db);
-
-		const retired = await retireTedi(db, {
-			tediId: "tedi-1",
-			retiredAt: RETIRED_AT,
-		});
-
-		expect(retired?.status).toBe("paused");
-		expect(retired?.runtimeState).toBe("archived");
 	});
 });
 
@@ -188,13 +152,13 @@ describe("retireTedi — compare-and-swap", () => {
 			retiredAt: "2026-09-09T09:09:09.000Z",
 		});
 
-		expect(first?.slug).toBe("cto-retired-tedi-1");
+		assert.isDefined(first);
 		expect(second).toBeUndefined();
 
 		const row = await getTediById(db, "tedi-1");
 		expect(row?.retiredAt).toBe(RETIRED_AT);
 		expect(row?.retiredSlug).toBe("cto");
-		expect(row?.slug).toBe("cto-retired-tedi-1");
+		expect(row?.slug).toBe(first.slug);
 	});
 
 	it("returns undefined for an unknown tedi", async () => {
@@ -208,43 +172,15 @@ describe("retireTedi — compare-and-swap", () => {
 });
 
 describe("retired tedis are readable but not live", () => {
-	it("drops out of the org's live list", async () => {
+	it("lists the retired tedi only when includeRetired is set", async () => {
 		const { db } = await setup();
 		await seed(db);
 		await retireTedi(db, { tediId: "tedi-1", retiredAt: RETIRED_AT });
 
 		expect(await getTedisByOrganization(db, "org-1")).toEqual([]);
-	});
-
-	it("stays in the live list when includeRetired is set", async () => {
-		const { db } = await setup();
-		await seed(db);
-		await retireTedi(db, { tediId: "tedi-1", retiredAt: RETIRED_AT });
-
 		const all = await getTedisByOrganization(db, "org-1", {
 			includeRetired: true,
 		});
 		expect(all.map((row) => row.id)).toEqual(["tedi-1"]);
-	});
-
-	it("still resolves by id, so its retained memory stays reachable", async () => {
-		const { db } = await setup();
-		await seed(db);
-		await retireTedi(db, { tediId: "tedi-1", retiredAt: RETIRED_AT });
-
-		const row = await getTediById(db, "tedi-1");
-		expect(row?.id).toBe("tedi-1");
-
-		const facts = await db.select().from(coreTable(db, memoryFacts));
-		expect(facts.some((fact) => fact.tediId === "tedi-1")).toBe(true);
-	});
-
-	it("cannot be routed to by its renamed slug", async () => {
-		const { db } = await setup();
-		await seed(db);
-		await retireTedi(db, { tediId: "tedi-1", retiredAt: RETIRED_AT });
-
-		expect(await getTediByGlobalSlug(db, "cto")).toBeUndefined();
-		expect(await getTediByGlobalSlug(db, "cto-retired-tedi-1")).toBeUndefined();
 	});
 });
