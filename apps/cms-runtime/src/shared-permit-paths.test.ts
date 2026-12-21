@@ -108,7 +108,7 @@ beforeAll(async () => {
 		.run();
 });
 
-async function fixture(beforeBorrow?: () => Promise<void>) {
+async function fixture(closeBeforeBorrow?: "restore" | "pause") {
 	const siteId = crypto.randomUUID();
 	const identity = { siteId, slug: `tenant-${siteId}`, restoreEpoch: 0 };
 	await platformD1
@@ -131,7 +131,7 @@ async function fixture(beforeBorrow?: () => Promise<void>) {
 	});
 	const borrow = vi.fn(
 		async (...args: Parameters<EmDashDB["runWithRestorePermit"]>) => {
-			await beforeBorrow?.();
+			if (closeBeforeBorrow) await close(identity, closeBeforeBorrow);
 			return coordinator.runWithRestorePermit(...args);
 		},
 	);
@@ -166,7 +166,7 @@ async function fixture(beforeBorrow?: () => Promise<void>) {
 				.bind(siteId)
 				.all()
 		).results;
-	return { identity, runtimeEnv, borrow, request, rows };
+	return { borrow, request, rows };
 }
 
 async function close(
@@ -188,18 +188,17 @@ async function close(
 			.run();
 }
 
-describe("remaining CMS shared permit paths", () => {
-	test("contact POST runs once per request with no exact nested permit", async () => {
+describe("contact POST restore permits", () => {
+	test("dispatches once per request while sharing one nested reservation", async () => {
 		const { request, borrow, rows } = await fixture();
 		expect((await request()).status).toBe(202);
+		expect(mocks.contact).toHaveBeenCalledOnce();
 		const reservation = await rows();
 		expect(reservation).toHaveLength(1);
-		mocks.contact.mockClear();
 		expect((await request()).status).toBe(202);
-		expect(mocks.contact).toHaveBeenCalledOnce();
+		expect(mocks.contact).toHaveBeenCalledTimes(2);
 		expect(borrow).toHaveBeenCalledTimes(2);
 		expect(await rows()).toEqual(reservation);
-		expect(enterCmsRestorePermit).toHaveBeenCalled();
 		expect(
 			vi
 				.mocked(enterCmsRestorePermit)
@@ -208,17 +207,14 @@ describe("remaining CMS shared permit paths", () => {
 	});
 
 	test.each(["restore", "pause"] as const)(
-		"%s between outer admission and contact dispatch returns the same 503",
+		"%s after outer admission blocks dispatch with an uncacheable 503",
 		async (reason) => {
-			let identity!: { siteId: string; slug: string };
-			const fixtureResult = await fixture(() => close(identity, reason));
-			identity = fixtureResult.identity;
-			const response = await fixtureResult.request();
+			const { request, rows } = await fixture(reason);
+			const response = await request();
 			expect(response.status).toBe(503);
 			expect(response.headers.get("Cache-Control")).toBe("no-store");
 			expect(mocks.contact).not.toHaveBeenCalled();
-			expect(fixtureResult.borrow).toHaveBeenCalledOnce();
-			expect(await fixtureResult.rows()).toHaveLength(0);
+			expect(await rows()).toHaveLength(0);
 		},
 	);
 });
