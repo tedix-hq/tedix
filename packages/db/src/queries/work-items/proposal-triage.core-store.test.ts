@@ -69,7 +69,7 @@ for (const store of ["d1", "postgres"] as const)
 			await close?.();
 		});
 
-		it("lists undelivered holds only for eligible organizations", async () => {
+		it("delivers a hold only for an eligible organization and retires its digests after acceptance", async () => {
 			const held = (await getWorkItemById(db, "held", "org"))!;
 			const hold = verdict("11111111-1111-4111-8111-111111111111", "hold");
 			expect(await recordProposalHold(db, held, hold, at)).toBe(true);
@@ -82,12 +82,7 @@ for (const store of ["d1", "postgres"] as const)
 				{ cancelledAt: at },
 				{ workProposalTriage: { enabled: false } },
 			]) {
-				const [updated] = await db
-					.update(orgs)
-					.set({ metadata })
-					.where(eq(orgs.id, "org"))
-					.returning({ metadata: orgs.metadata });
-				expect(updated?.metadata).toEqual(metadata);
+				await db.update(orgs).set({ metadata }).where(eq(orgs.id, "org"));
 				expect(
 					await listUndeliveredProposalHolds(db, later),
 					JSON.stringify(metadata),
@@ -110,11 +105,9 @@ for (const store of ["d1", "postgres"] as const)
 				},
 			});
 			expect(await listUndeliveredProposalHolds(db, later)).toEqual([]);
-		});
 
-		it("treats a held verdict as settled once a person accepts the proposal", async () => {
-			const held = (await getWorkItemById(db, "held", "org"))!;
-			expect(await readProposalVerdictState(db, held)).toMatchObject({
+			const current = (await getWorkItemById(db, "held", "org"))!;
+			expect(await readProposalVerdictState(db, current)).toMatchObject({
 				status: "current",
 				reversible: true,
 			});
@@ -194,7 +187,7 @@ for (const store of ["d1", "postgres"] as const)
 					reason: "Not worth doing now",
 					now: later,
 				}),
-			).rejects.toThrow("expected Tedix proposal verdict");
+			).rejects.toMatchObject({ code: "NOT_READY" });
 		});
 
 		it("lets the owner reverse an automatic acceptance once its Attempt ends", async () => {
@@ -239,9 +232,7 @@ for (const store of ["d1", "postgres"] as const)
 				status: "current",
 				reversible: false,
 			});
-			await expect(reverse()).rejects.toThrow(
-				"expected Tedix proposal verdict",
-			);
+			await expect(reverse()).rejects.toMatchObject({ code: "NOT_READY" });
 			await db
 				.update(attempts)
 				.set({
@@ -266,8 +257,6 @@ for (const store of ["d1", "postgres"] as const)
 				ownerReason: "Not worth doing now",
 				reversible: false,
 			});
-			await expect(reverse()).rejects.toThrow(
-				"expected Tedix proposal verdict",
-			);
+			await expect(reverse()).rejects.toMatchObject({ code: "NOT_READY" });
 		});
 	});
