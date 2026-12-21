@@ -1,6 +1,7 @@
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../test/core-postgres";
 import { createWorkInteraction } from "@tedix/db/queries/work-items/interactions";
 import {
 	respondToWorkInteraction,
@@ -69,22 +70,21 @@ async function fixture(
 		>
 	> = {},
 ) {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	const insertWork = sqlite.prepare(
-		"INSERT INTO work_items (id,org_id,title,created_at,admission_spec_revision) VALUES (?,?,?,'2026-10-17T00:00:00.000Z','test')",
+	const { db, engine } = await migratedCoreFixture();
+	await seedCoreOrganizations(db, org, "other-org");
+	const insertWork = (id: string, orgId: string, title: string) =>
+		engine.query(
+			"INSERT INTO work_items (id,org_id,title,created_at,admission_spec_revision) VALUES ($1,$2,$3,'2026-10-17T00:00:00.000Z','test')",
+			[id, orgId, title],
+		);
+	await insertWork(work, org, "Acme contract");
+	await engine.query(
+		"INSERT INTO organization_members (id,organization_id,user_id,descope_user_id,email,role,status) VALUES ('membership',$1,'person','subject','person@acme.test','owner','active')",
+		[org],
 	);
-	insertWork.run(work, org, "Acme contract");
-	sqlite
-		.prepare(
-			"INSERT INTO organization_members (id,organization_id,user_id,descope_user_id,email,role,status) VALUES (?,?,?,?,?,?,'active')",
-		)
-		.run("membership", org, "person", "subject", "person@acme.test", "owner");
-	const facade = createD1Facade(sqlite);
-	const db = createDbClient(facade);
 	const context = {
 		db,
 		env: {
-			DB: facade,
 			ENVIRONMENT: "test",
 			AUTOMATION_EVENTS: { send: async () => {} },
 		},
@@ -125,19 +125,19 @@ async function fixture(
 			feedbackSignal: "approve-as-is",
 		},
 	};
-	const comments = () =>
-		sqlite
-			.prepare(
+	const comments = async () =>
+		(
+			await engine.query<{ id: string; metadata: unknown }>(
 				"select id, author_type, author_id, body, metadata from work_item_comments",
 			)
-			.all();
+		).rows;
 	const save = (response: typeof input, now = new Date().toISOString()) =>
 		respondToWorkInteraction(db, {
 			...response,
 			id: crypto.randomUUID(),
 			now,
 		});
-	return { sqlite, context, input, comments, save, insertWork };
+	return { engine, context, input, comments, save, insertWork };
 }
 
 describe("decision card effects", () => {
@@ -157,11 +157,10 @@ describe("decision card effects", () => {
 			workVersion: 3,
 		};
 		const f = await fixture({ metadata: { decisionDeck: decision } });
-		f.sqlite
-			.prepare(
-				`update work_items set disposition='accepted', version=?, executor_type='external_agent', executor_id='codex', accountable_owner_type='user', accountable_owner_id=? where id=?`,
-			)
-			.run(version, owner, work);
+		await f.engine.query(
+			`update work_items set disposition='accepted', version=$1, executor_type='external_agent', executor_id='codex', accountable_owner_type='user', accountable_owner_id=$2 where id=$3`,
+			[version, owner, work],
+		);
 		return f;
 	}
 
@@ -175,7 +174,7 @@ describe("decision card effects", () => {
 				editedBody: "Codex may rotate only the fictional staging key.",
 			},
 		});
-		expect(f.comments()).toMatchObject([
+		expect(await f.comments()).toMatchObject([
 			{
 				author_type: "user",
 				author_id: "person",
@@ -191,7 +190,7 @@ describe("decision card effects", () => {
 		await expect(
 			executeDecisionCardEffect(f.context, f.input),
 		).rejects.toMatchObject({ code });
-		expect(f.comments()).toHaveLength(0);
+		expect(await f.comments()).toHaveLength(0);
 	});
 	it("refuses to execute an old effect after the written proposal is revised", async () => {
 		const f = await fixture({
@@ -203,24 +202,28 @@ describe("decision card effects", () => {
 		await expect(
 			executeDecisionCardEffect(f.context, f.input),
 		).rejects.toMatchObject({ code: "CONFLICT" });
-		expect(f.comments()).toHaveLength(0);
+		expect(await f.comments()).toHaveLength(0);
 	});
 	it("records an actual ADR approval and returns its server receipt before resolving", async () => {
 		const f = await fixture();
 		const result = await executeDecisionCardEffect(f.context, f.input);
-		const [comment] = f.comments();
+		const [comment] = await f.comments();
 		expect(result.metadata?.decisionEffect).toMatchObject({
 			kind: "record_adr",
 			status: "succeeded",
 			receiptId: comment?.id,
 		});
-		expect(JSON.parse(String(comment?.metadata))).toMatchObject({
+		expect(comment?.metadata).toMatchObject({
 			decision: "approved",
 			commitSha,
 		});
 		await f.save(result);
 		expect(
-			f.sqlite.prepare("select status from work_interactions").get()?.status,
+			(
+				await f.engine.query<{ status: string }>(
+					"select status from work_interactions",
+				)
+			).rows[0]?.status,
 		).toBe("resolved");
 	});
 	it.each([
@@ -236,12 +239,11 @@ describe("decision card effects", () => {
 					metadata: { ...f.input.metadata, ...metadata },
 				}),
 			).rejects.toMatchObject({ code: "CONFLICT" });
-			expect(f.comments()).toHaveLength(0);
+			expect(await f.comments()).toHaveLength(0);
 			expect(
-				f.sqlite
-					.prepare("select count(*) as n from work_interaction_responses")
-					.get()?.n,
-			).toBe(0);
+				(await f.engine.query("select id from work_interaction_responses"))
+					.rows,
+			).toEqual([]);
 		},
 	);
 	it("Later saves no effect and an invented action cannot dispatch", async () => {
@@ -262,7 +264,7 @@ describe("decision card effects", () => {
 				metadata: { cardAction: "send_anything", decisionChoice: "approve" },
 			}),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		expect(f.comments()).toHaveLength(0);
+		expect(await f.comments()).toHaveLength(0);
 	});
 	it("executes only one of two concurrent approvals", async () => {
 		const f = await fixture();
@@ -271,7 +273,7 @@ describe("decision card effects", () => {
 			executeDecisionCardEffect(f.context, f.input),
 		]);
 		expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
-		expect(f.comments()).toHaveLength(1);
+		expect(await f.comments()).toHaveLength(1);
 	});
 	it("blocks replay when 100 responses precede the saved claim and 100 follow it", async () => {
 		const f = await fixture();
@@ -302,7 +304,7 @@ describe("decision card effects", () => {
 			code: "CONFLICT",
 			message: expect.stringMatching(/^This action already started\./),
 		});
-		expect(f.comments()).toHaveLength(0);
+		expect(await f.comments()).toHaveLength(0);
 	});
 	it("keeps a failed cross-tenant effect open with an unconfirmed receipt and forbids replay", async () => {
 		const decision = structuredClone(envelope);
@@ -314,21 +316,24 @@ describe("decision card effects", () => {
 		const f = await fixture({
 			metadata: { ...adrMetadata, decisionDeck: decision },
 		});
-		f.insertWork.run(otherWork, "other-org", "Other tenant contract");
+		await f.insertWork(otherWork, "other-org", "Other tenant contract");
 		await expect(
 			executeDecisionCardEffect(f.context, f.input),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
-		const request = f.sqlite
-			.prepare("select status, version from work_interactions")
-			.get();
+		const [request] = (
+			await f.engine.query<{ status: string; version: string }>(
+				"select status, version from work_interactions",
+			)
+		).rows;
 		expect(request?.status).toBe("open");
-		expect(f.comments()).toHaveLength(0);
-		const receipts = f.sqlite
-			.prepare("select metadata from work_interaction_responses")
-			.all();
-		expect(
-			receipts.map((row) => JSON.parse(String(row.metadata)).decisionEffect),
-		).toContainEqual({ kind: "record_adr", status: "unconfirmed" });
+		expect(await f.comments()).toHaveLength(0);
+		const { rows: receipts } = await f.engine.query<{
+			metadata: { decisionEffect?: unknown };
+		}>("select metadata from work_interaction_responses");
+		expect(receipts.map((row) => row.metadata.decisionEffect)).toContainEqual({
+			kind: "record_adr",
+			status: "unconfirmed",
+		});
 		await expect(
 			executeDecisionCardEffect(f.context, {
 				...f.input,
@@ -378,30 +383,30 @@ describe("a runner's hold request", () => {
 				},
 			},
 		});
-		f.sqlite
-			.prepare(
-				`update work_items set disposition='accepted', version=?, executor_type='external_agent', executor_id='claude-code', dispatch_state='held', accountable_owner_type='user', accountable_owner_id='person' where id=?`,
-			)
-			.run(version, work);
+		await f.engine.query(
+			`update work_items set disposition='accepted', version=$1, executor_type='external_agent', executor_id='claude-code', dispatch_state='held', accountable_owner_type='user', accountable_owner_id='person' where id=$2`,
+			[version, work],
+		);
 		const answer = (cardAction: string, decisionChoice: string) => ({
 			...f.input,
 			responseKind: "input_provided" as const,
 			body: cardAction,
 			metadata: { source: "os-decision-card", cardAction, decisionChoice },
 		});
-		const task = () =>
-			f.sqlite
-				.prepare(
-					"select disposition, executor_id, dispatch_state from work_items where id=?",
+		const task = async () =>
+			(
+				await f.engine.query(
+					"select disposition, executor_id, dispatch_state from work_items where id=$1",
+					[work],
 				)
-				.get(work);
+			).rows[0];
 		return { ...f, answer, task };
 	}
 
 	it("Try again lifts the hold and queues the task for the same agent", async () => {
 		const f = await hold();
 		await executeDecisionCardEffect(f.context, f.answer("retry", "approve"));
-		expect(f.task()).toMatchObject({
+		expect(await f.task()).toMatchObject({
 			executor_id: "claude-code",
 			dispatch_state: "ready",
 		});
@@ -412,7 +417,7 @@ describe("a runner's hold request", () => {
 		await expect(
 			executeDecisionCardEffect(f.context, f.answer("close", "reject")),
 		).rejects.toMatchObject({ code: "CONFLICT" });
-		expect(f.task()).toMatchObject({
+		expect(await f.task()).toMatchObject({
 			disposition: "accepted",
 			dispatch_state: "held",
 		});

@@ -1,10 +1,12 @@
-import type { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { afterEach, expect, it, vi } from "vite-plus/test";
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { withCoreStore } from "@tedix/db/core-store/scope";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../test/core-postgres";
 import { createWorkInteraction } from "@tedix/db/queries/work-items/interactions";
+import { respondToWorkInteraction } from "@tedix/db/queries/work-items/interaction-responses";
 import {
 	listDueWorkInteractionReviews,
 	reviewWorkInteraction,
@@ -25,33 +27,27 @@ async function fixture({
 	seed,
 	ask,
 }: {
-	seed?: (sqlite: DatabaseSync) => void;
+	seed?: (
+		engine: Awaited<ReturnType<typeof migratedCoreFixture>>["engine"],
+	) => Promise<void>;
 	ask?: Partial<Parameters<typeof createWorkInteraction>[1]>;
 } = {}) {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite
-		.prepare(
-			"INSERT INTO tedis(id,organization_id,name,slug,status) VALUES (?,?,'River','river','active')",
-		)
-		.run(TEDI, ORG);
-	sqlite
-		.prepare(
-			"INSERT INTO tedis(id,organization_id,name,slug,status) VALUES ('other',?,'Brook','brook','active')",
-		)
-		.run(ORG);
-	sqlite
-		.prepare(
-			"INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role,status) VALUES ('member',?,'person','person-sub','person@example.test','owner','active')",
-		)
-		.run(ORG);
-	sqlite
-		.prepare(
-			"INSERT INTO work_items(id,org_id,title,created_at,admission_spec_revision) VALUES (?,?,'Fictional review',?,'test')",
-		)
-		.run(WORK, ORG, createdAt);
-	seed?.(sqlite);
-	const facade = createD1Facade(sqlite);
-	const db = createDbClient(facade);
+	const { db, engine, url } = await migratedCoreFixture();
+	await seedCoreOrganizations(db, ORG, "other-org");
+	await engine.query(
+		`INSERT INTO tedis(id,organization_id,name,slug,status)
+		 VALUES ($1,$2,'River','river','active'),('other',$2,'Brook','brook','active')`,
+		[TEDI, ORG],
+	);
+	await engine.query(
+		"INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role,status) VALUES ('member',$1,'person','person-sub','person@example.test','owner','active')",
+		[ORG],
+	);
+	await engine.query(
+		"INSERT INTO work_items(id,org_id,title,created_at,admission_spec_revision) VALUES ($1,$2,'Fictional review',$3,'test')",
+		[WORK, ORG, createdAt],
+	);
+	await seed?.(engine);
 	await createWorkInteraction(db, {
 		id: ASK,
 		orgId: ORG,
@@ -69,7 +65,8 @@ async function fixture({
 		Response.json({ accepted: true, run_id: "review-run" }),
 	);
 	const env = {
-		DB: facade,
+		CORE_STORE: "postgres",
+		CORE_DATABASE_URL: url,
 		ENVIRONMENT: "test",
 		TEDI_SERVICE: { fetch: wake },
 	} as CloudflareEnv;
@@ -86,14 +83,21 @@ async function fixture({
 				url: new URL("https://api.example.test/rpc"),
 			} as BaseContext,
 		});
-	const answer = () => {
-		sqlite
-			.prepare(
-				"INSERT INTO work_interaction_responses(id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,resolves_request,responded_at) VALUES (?,?,?,2,'answer-fence','user','person','Next Monday','answer',1,?)",
-			)
-			.run(ANSWER, ORG, ASK, now);
-	};
-	return { sqlite, db, env, client, answer, wake };
+	const answer = () =>
+		respondToWorkInteraction(db, {
+			id: ANSWER,
+			orgId: ORG,
+			interactionId: ASK,
+			expectedVersion: 1,
+			responder: { type: "user", id: "person" },
+			body: "Next Monday",
+			responseKind: "answer",
+			resolvesRequest: true,
+			now,
+		});
+	const dispatch = (at: number) =>
+		withCoreStore(env, () => dispatchInteractionReviews(env, at));
+	return { engine, db, dispatch, client, answer, wake };
 }
 
 afterEach(() => vi.useRealTimers());
@@ -124,11 +128,19 @@ it("lets only the original Tedi re-ask, and only once", async () => {
 });
 
 it("requires evidence for the current answer and records a continuation only once", async () => {
-	const { client, answer, sqlite } = await fixture();
-	answer();
-	const insertEvent = sqlite.prepare(
-		"INSERT INTO tedi_runtime_events(id,organization_id,tedi_id,kind,run_id,runtime_backend,created_at,payload) VALUES (?,?,?,?,'continued-run','cloudflare-agents',?,'{}')",
-	);
+	const { client, answer, engine } = await fixture();
+	await answer();
+	const insertEvent = (
+		id: string,
+		org: string,
+		tedi: string,
+		kind: string,
+		at: string,
+	) =>
+		engine.query(
+			"INSERT INTO tedi_runtime_events(id,organization_id,tedi_id,kind,run_id,runtime_backend,created_at,payload) VALUES ($1,$2,$3,$4,'continued-run','cloudflare-agents',$5,'{}')",
+			[id, org, tedi, kind, at],
+		);
 	const review = client().review;
 	const input = {
 		requestId: ASK,
@@ -144,12 +156,12 @@ it("requires evidence for the current answer and records a continuation only onc
 		["other-owner", ORG, "other", "tool.completed", now],
 		["queued", ORG, TEDI, "run.started", now],
 	] as const) {
-		insertEvent.run(...event);
+		await insertEvent(...event);
 		await expect(review({ ...input, evidenceId: event[0] })).rejects.toThrow(
 			"evidence was not found",
 		);
 	}
-	insertEvent.run("action", ORG, TEDI, "tool.completed", now);
+	await insertEvent("action", ORG, TEDI, "tool.completed", now);
 	const continued = await review(input);
 	expect((await review(input)).version).toBe(continued.version);
 	await expect(
@@ -168,29 +180,27 @@ it("keeps external-agent ownership fenced to the original session and directs it
 		sessionId: "session-one",
 		externalSessionKey: "codex:session-one",
 	} as const;
-	const { sqlite, db, env } = await fixture({
-		seed: (sqlite) => {
-			sqlite
-				.prepare(
-					"INSERT INTO external_agent_principals(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id,created_at,updated_at) VALUES ('agent',?,'fixture-agent','Fictional coding agent','api_key','fixture-key','user','person',?,?)",
-				)
-				.run(ORG, createdAt, createdAt);
+	const { engine, db, dispatch } = await fixture({
+		seed: async (engine) => {
+			await engine.query(
+				"INSERT INTO external_agent_principals(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id,created_at,updated_at) VALUES ('agent',$1,'fixture-agent','Fictional coding agent','api_key','fixture-key','user','person',$2,$2)",
+				[ORG, createdAt],
+			);
 			for (const id of ["session-one", "session-two"])
-				sqlite
-					.prepare(
-						"INSERT INTO external_agent_sessions(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,started_at,last_seen_at) VALUES (?,?,'agent',?,'codex','fixture','fixture','fixture','fixture','explicit',?,?)",
-					)
-					.run(id, ORG, `codex:${id}`, createdAt, createdAt);
+				await engine.query(
+					"INSERT INTO external_agent_sessions(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,started_at,last_seen_at) VALUES ($1,$2,'agent',$3,'codex','fixture','fixture','fixture','fixture','explicit',$4,$4)",
+					[id, ORG, `codex:${id}`, createdAt],
+				);
 		},
 		ask: { creator: owner },
 	});
-	await dispatchInteractionReviews(env, Date.parse(now));
-	const directed = sqlite
-		.prepare(
+	await dispatch(Date.parse(now));
+	const [directed] = (
+		await engine.query<{ metadata: unknown }>(
 			"SELECT metadata FROM work_interactions WHERE target_type='external_agent' AND target_id='agent'",
 		)
-		.get() as { metadata: string };
-	expect(JSON.parse(directed.metadata)).toMatchObject({
+	).rows;
+	expect(directed?.metadata).toMatchObject({
 		sessionId: "codex:session-one",
 		reviewRequestId: ASK,
 	});
@@ -220,7 +230,7 @@ it("keeps external-agent ownership fenced to the original session and directs it
 });
 
 it("does not wake the executor for an answered delete card whose Work changed since", async () => {
-	const { db, env, sqlite, answer, wake } = await fixture({
+	const { db, engine, dispatch, answer, wake } = await fixture({
 		ask: {
 			subject: "Delete the paused copy?",
 			prompt: "Delete before it resumes?",
@@ -231,24 +241,24 @@ it("does not wake the executor for an answered delete card whose Work changed si
 			},
 		},
 	});
-	answer();
-	sqlite
-		.prepare(
-			"INSERT INTO work_item_comments(id,org_id,work_item_id,author_type,body,created_at) VALUES ('credit',?,?,'user','Credits renewed; the instance is live production.',?)",
-		)
-		.run(ORG, WORK, now);
+	await answer();
+	await engine.query(
+		"INSERT INTO work_item_comments(id,org_id,work_item_id,author_type,body,created_at) VALUES ('credit',$1,$2,'user','Credits renewed; the instance is live production.',$3)",
+		[ORG, WORK, now],
+	);
 	const dueAt = Date.parse(now) + 360_000;
 	expect(
 		await listDueWorkInteractionReviews(db, new Date(dueAt).toISOString()),
 	).toMatchObject([{ id: ASK }]);
-	await dispatchInteractionReviews(env, dueAt);
-	await dispatchInteractionReviews(env, dueAt + 360_000);
+	await dispatch(dueAt);
+	await dispatch(dueAt + 360_000);
 	expect(wake).not.toHaveBeenCalled();
 	expect(
-		sqlite
-			.prepare(
-				"SELECT id FROM work_interactions WHERE json_extract(metadata,'$.replacesDecisionId')=?",
+		(
+			await engine.query(
+				"SELECT id FROM work_interactions WHERE metadata->>'replacesDecisionId'=$1",
+				[ASK],
 			)
-			.all(ASK),
+		).rows,
 	).toHaveLength(0);
 });

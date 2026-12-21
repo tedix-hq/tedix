@@ -1,9 +1,14 @@
 import { createHmac } from "node:crypto";
 import { Hono } from "hono";
 import { createRouterClient } from "@orpc/server";
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import type { DbClient } from "@tedix/db/client";
+import { withCoreStore } from "@tedix/db/core-store/scope";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+	seedCoreTedi,
+} from "../../test/core-postgres";
+import { workspaceTestRequest } from "../../test/workspace-test-core";
 import {
 	osWorkspaces,
 	osWorkspaceResources,
@@ -22,7 +27,7 @@ import { auditDeliveryOutbox } from "@tedix/db/schema/audit-events";
 import { connectionInstances } from "@tedix/db/schema/connection-instances";
 import { dispatchConnectionEvents } from "./os-connection-events";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { skillRuns } from "@tedix/db/schema/cognitive";
+import { skillEntries, skillRuns } from "@tedix/db/schema/cognitive";
 import {
 	mintWorkspaceAppSession,
 	verifyWorkspaceAppSession,
@@ -43,7 +48,7 @@ import { splitOsGadgetCodeRow } from "@tedix/db/queries/os-workspaces/gadget-cod
 
 /** Store an app revision's files the way the product does: a shared blob and a pointer row. */
 async function insertGadgetCode(
-	db: Pick<ReturnType<typeof createDbClient>, "insert">,
+	db: Pick<DbClient, "insert">,
 	row: typeof osGadgetCode.$inferInsert,
 ) {
 	const { blob, code } = await splitOsGadgetCodeRow(row);
@@ -89,9 +94,7 @@ async function fixture(
 		workGrant?: boolean;
 	} = {},
 ) {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	const facade = createD1Facade(sqlite);
-	const db = createDbClient(facade);
+	const { db, url } = await migratedCoreFixture();
 	const triggers = options.triggers ?? [schedule];
 	const choices = options.choices ?? { morning: true };
 	await db
@@ -172,7 +175,8 @@ async function fixture(
 		ENVIRONMENT: "development",
 		API_URL: "https://api.example.test",
 		OS_URL: "https://os.example.test",
-		DB: facade,
+		CORE_STORE: "postgres",
+		CORE_DATABASE_URL: url,
 		SECRETS_MASTER_KEY: key,
 		TEDI_SERVICE: { fetch: (request: Request) => fetch(request) },
 	} as unknown as CloudflareEnv;
@@ -191,13 +195,19 @@ async function fixture(
 			}),
 		);
 	const builder = createRouterClient(createOsAppRuntimeRouter(), {
+		interceptors: [workspaceTestRequest],
 		context: userContext({
 			env,
+			db,
 			permissions: ["os:read", "os:author"],
 			sub: "user-1",
 		}),
 	});
-	return { db, env, fetch, calls, builder };
+	const dispatchDue = (now: number) =>
+		withCoreStore(env, () => dispatchDueAppTriggers(env, now));
+	const dispatchConnections = (now: Date) =>
+		withCoreStore(env, () => dispatchConnectionEvents(env, now));
+	return { db, env, fetch, calls, builder, dispatchDue, dispatchConnections };
 }
 
 const interaction = {
@@ -294,7 +304,10 @@ describe("workspace app triggers", () => {
 					.where(eq(osGadgets.id, gadgetId));
 			if (kind === "workspace")
 				input.workspaceId = "44444444-4444-4444-8444-444444444444";
-			if (kind === "tenant") input.organizationId = "other-org";
+			if (kind === "tenant") {
+				await seedCoreOrganizations(f.db, "other-org");
+				input.organizationId = "other-org";
+			}
 			await runInteractiveAppCall(f.env, f.db, input);
 			expect(f.fetch).toHaveBeenCalledTimes(1);
 		},
@@ -313,7 +326,7 @@ describe("workspace app triggers", () => {
 			choices: {},
 			triggers: [schedule, { ...schedule, id: "constructor" }],
 		});
-		await dispatchDueAppTriggers(f.env, nineUtc);
+		await f.dispatchDue(nineUtc);
 		expect(f.fetch).not.toHaveBeenCalled();
 		const clock = vi.spyOn(Date, "now").mockReturnValue(nineUtc - 60_000);
 		try {
@@ -325,12 +338,12 @@ describe("workspace app triggers", () => {
 		} finally {
 			clock.mockRestore();
 		}
-		expect(await dispatchDueAppTriggers(f.env, nineUtc)).toMatchObject({
+		expect(await f.dispatchDue(nineUtc)).toMatchObject({
 			ran: 1,
 			failed: 0,
 		});
-		await dispatchDueAppTriggers(f.env, nineUtc);
-		await dispatchDueAppTriggers(f.env, nineUtc + 10 * 60_000);
+		await f.dispatchDue(nineUtc);
+		await f.dispatchDue(nineUtc + 10 * 60_000);
 		expect(await f.calls()).toMatchObject([
 			{
 				method: "sweep",
@@ -377,7 +390,8 @@ describe("workspace app triggers", () => {
 		const f = await fixture({ triggers: [interaction] });
 		const toggle = { ...scope, triggerId: "saved", enabled: false };
 		const machine = createRouterClient(createOsAppRuntimeRouter(), {
-			context: apiKeyContext({ env: f.env, scopes: ["apps:write"] }),
+			context: apiKeyContext({ db: f.db, env: f.env, scopes: ["apps:write"] }),
+			interceptors: [workspaceTestRequest],
 		});
 		await expect(machine.setTriggerEnabled(toggle)).rejects.toMatchObject({
 			code: "FORBIDDEN",
@@ -422,7 +436,7 @@ describe("workspace app triggers", () => {
 				}),
 			})
 			.where(eq(osGadgetRevisions.id, revisionId));
-		await dispatchDueAppTriggers(f.env, nineUtc);
+		await f.dispatchDue(nineUtc);
 		expect(f.fetch).not.toHaveBeenCalled();
 	});
 
@@ -436,7 +450,7 @@ describe("workspace app triggers", () => {
 				await f.db
 					.update(osWorkspaces)
 					.set({ visibility: "private", ownerUserId: "other-owner" });
-			await dispatchDueAppTriggers(f.env, nineUtc);
+			await f.dispatchDue(nineUtc);
 			const [call] = await f.calls();
 			expect(call!.session).toMatchObject({ role: "viewer", grants: [] });
 			expect(call!.session.actorUserId).toBeUndefined();
@@ -444,6 +458,7 @@ describe("workspace app triggers", () => {
 	);
 	it("runs a skill trigger once for each finished run of the slotted skill", async () => {
 		const f = await fixture({ triggers: [skillTrigger] });
+		await seedSkill(f.db, "skill-1", "tedi-1");
 		await f.db.insert(osWorkspaceResources).values({
 			id: crypto.randomUUID(),
 			organizationId: "org-1",
@@ -473,10 +488,10 @@ describe("workspace app triggers", () => {
 		await run("run-old", "2026-09-01T00:00:00.000Z");
 		const later = nineUtc + 30 * 60_000;
 		// A run finished before the trigger was saved never fires it.
-		await dispatchDueAppTriggers(f.env, later);
+		await f.dispatchDue(later);
 		await run("run-1", "2026-10-26T09:20:00.000Z");
-		await dispatchDueAppTriggers(f.env, later);
-		await dispatchDueAppTriggers(f.env, later);
+		await f.dispatchDue(later);
+		await f.dispatchDue(later);
 		expect(await f.calls()).toMatchObject([
 			{
 				method: "review",
@@ -526,7 +541,7 @@ describe("workspace app triggers", () => {
 				createdByKind: "user",
 				createdById: "user-1",
 			});
-			await dispatchDueAppTriggers(f.env, nineUtc + 30 * 60_000);
+			await f.dispatchDue(nineUtc + 30 * 60_000);
 			expect(computeWorkProgress).not.toHaveBeenCalled();
 			expect(f.fetch).not.toHaveBeenCalled();
 		},
@@ -542,6 +557,7 @@ describe("workspace app triggers", () => {
 		});
 		expect(new URL(webhook.url).origin).toBe(f.env.API_URL);
 		const app = new Hono<{ Bindings: CloudflareEnv }>();
+		app.use("*", (_context, next) => withCoreStore(f.env, next));
 		registerWebhookRoutes(app);
 		const body = JSON.stringify({ subject: "New lead" });
 		const sign = (timestamp: number, secret = webhook.secret) =>
@@ -626,7 +642,19 @@ describe("workspace app triggers", () => {
 });
 
 /** Seed a tenant connection whose completed poll run produced one event for the app. */
+async function seedSkill(db: DbClient, id: string, tediId: string) {
+	await seedCoreTedi(db, "org-1", tediId);
+	await db.insert(skillEntries).values({
+		id,
+		organizationId: "org-1",
+		tediId,
+		title: id,
+		content: "Fictional example",
+	});
+}
+
 async function seedConnectionEvent(f: Awaited<ReturnType<typeof fixture>>) {
+	await seedSkill(f.db, "poll-skill", "sample-tedi");
 	await f.db.insert(connectionInstances).values({
 		id: "connection-1",
 		organizationId: "org-1",
@@ -685,7 +713,7 @@ async function seedConnectionEvent(f: Awaited<ReturnType<typeof fixture>>) {
 it("records a denied delivery without sending data to an app missing the connection grant", async () => {
 	const f = await fixture();
 	await seedConnectionEvent(f);
-	await dispatchConnectionEvents(f.env, new Date(nineUtc + 10));
+	await f.dispatchConnections(new Date(nineUtc + 10));
 	expect(f.fetch).not.toHaveBeenCalled();
 	expect(await f.db.select().from(osGadgetExecutions)).toMatchObject([
 		{ status: "failed", grantedCapabilities: "[]" },
@@ -699,7 +727,7 @@ it("settles a delivery whose app's current revision is missing instead of retryi
 		.update(osGadgets)
 		.set({ currentRevisionId: "missing-revision" })
 		.where(eq(osGadgets.id, gadgetId));
-	await dispatchConnectionEvents(f.env, new Date(nineUtc + 10));
+	await f.dispatchConnections(new Date(nineUtc + 10));
 	expect(f.fetch).not.toHaveBeenCalled();
 	expect(await f.db.select().from(osConnectionDeliveries)).toMatchObject([
 		{ attempts: 0, nextAttemptAt: null },
