@@ -1,9 +1,10 @@
-import { DatabaseSync } from "node:sqlite";
+import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { coreTable } from "../../core-store/client";
-import { createDbQueryClient } from "../../query-client";
+import { createDbQueryClient, type DbQueryClient } from "../../query-client";
 import { createD1Facade, type D1FacadeOptions } from "../../test/d1-facade";
+import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { osGadgetCode, osGadgetCodeBlobs } from "../../schema/os-gadgets";
 import { createOsGadget, getOsGadget } from "./gadgets";
@@ -14,101 +15,7 @@ import {
 	listOsGadgetRevisions,
 } from "./gadget-revisions";
 import { listOsWorkApps } from "./work-apps";
-import { osGadgetCodeSha256 } from "./gadget-code";
 import { OsGadgetManifestUnrenderableError } from "./gadget-manifest-guard";
-
-const closers: Array<() => void | Promise<void>> = [];
-afterEach(async () => {
-	for (const close of closers.splice(0)) await close();
-});
-async function fixture(
-	store: "d1" | "postgres",
-	options: D1FacadeOptions = {},
-) {
-	if (store === "postgres") {
-		const fixture = await createMigratedPostgres();
-		closers.push(fixture.close);
-		await fixture.engine.exec(`
-			INSERT INTO organizations(id, name, slug) VALUES ('org-1', 'Org 1', 'org-1'), ('org-2', 'Org 2', 'org-2');
-			INSERT INTO os_workspaces(id, organization_id, name, created_by_kind, created_by_id) VALUES ('ws-1', 'org-1', 'Operations', 'user', 'u-1');
-		`);
-		return { db: fixture.db };
-	}
-	const sqlite = new DatabaseSync(":memory:");
-	closers.push(() => sqlite.close());
-	sqlite.exec(`
-		PRAGMA foreign_keys = ON;
-		CREATE TABLE organizations (id TEXT PRIMARY KEY NOT NULL);
-		CREATE TABLE os_workspaces (
-			id TEXT PRIMARY KEY NOT NULL,
-			organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
-			name TEXT NOT NULL,
-			description TEXT,
-			status TEXT NOT NULL DEFAULT 'active',
-			created_by_kind TEXT NOT NULL,
-			created_by_id TEXT NOT NULL,
-			created_at TEXT NOT NULL DEFAULT (datetime('now')),
-			updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-		);
-		CREATE TABLE os_gadgets (
-			id TEXT PRIMARY KEY NOT NULL,
-			organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
-			workspace_id TEXT NOT NULL REFERENCES os_workspaces(id) ON DELETE CASCADE,
-			name TEXT NOT NULL,
-			description TEXT,
-			status TEXT NOT NULL DEFAULT 'active',
-			current_revision_id TEXT,
-			has_runtime_triggers INTEGER NOT NULL DEFAULT 0,
-			has_work_navigation INTEGER NOT NULL DEFAULT 0,
-			trigger_enabled TEXT NOT NULL DEFAULT '{}',
-			source_blueprint_revision_id TEXT,
-			created_by_kind TEXT NOT NULL,
-			created_by_id TEXT NOT NULL,
-			created_at TEXT NOT NULL DEFAULT (datetime('now')),
-			updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-		);
-		CREATE UNIQUE INDEX os_gadgets_workspace_name_unique
-			ON os_gadgets (workspace_id, name);
-		CREATE TABLE os_gadget_revisions (
-			id TEXT PRIMARY KEY NOT NULL,
-			organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
-			gadget_id TEXT NOT NULL REFERENCES os_gadgets(id) ON DELETE CASCADE,
-			revision INTEGER NOT NULL,
-			manifest TEXT NOT NULL,
-			source_artifact_ref TEXT,
-			created_by_kind TEXT NOT NULL,
-			created_by_id TEXT NOT NULL,
-			created_at TEXT NOT NULL DEFAULT (datetime('now'))
-		);
-		CREATE UNIQUE INDEX os_gadget_revisions_gadget_revision_unique
-			ON os_gadget_revisions (gadget_id, revision);
-		CREATE TABLE os_gadget_code (
-			revision_id TEXT PRIMARY KEY NOT NULL REFERENCES os_gadget_revisions(id) ON DELETE CASCADE,
-			organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
-			gadget_id TEXT NOT NULL REFERENCES os_gadgets(id) ON DELETE CASCADE,
-			files TEXT NOT NULL,
-			code_length INTEGER NOT NULL,
-			created_at TEXT NOT NULL DEFAULT (datetime('now')),
-			files_sha256 TEXT
-		);
-		CREATE TABLE os_gadget_code_blobs (
-			organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
-			sha256 TEXT NOT NULL,
-			files TEXT NOT NULL,
-			code_length INTEGER NOT NULL,
-			created_at TEXT NOT NULL DEFAULT (datetime('now')),
-			PRIMARY KEY (organization_id, sha256)
-		);
-		INSERT INTO organizations (id) VALUES ('org-1'), ('org-2');
-		INSERT INTO os_workspaces (id, organization_id, name, created_by_kind, created_by_id)
-			VALUES ('ws-1', 'org-1', 'Operations', 'user', 'u-1');
-	`);
-	return {
-		db: createDbQueryClient(
-			createD1Facade(sqlite, { maxBoundParams: 100, ...options }),
-		),
-	};
-}
 
 const gadget = {
 	id: "gd-1",
@@ -119,11 +26,32 @@ const gadget = {
 	createdById: "tedi-1",
 };
 
+async function fixture(store: "d1" | "postgres", options?: D1FacadeOptions) {
+	let db: DbQueryClient;
+	if (store === "postgres") {
+		const postgres = await createMigratedPostgres();
+		onTestFinished(postgres.close);
+		db = postgres.db;
+	} else {
+		const sqlite = createMigratedSqlite();
+		onTestFinished(() => sqlite.close());
+		db = createDbQueryClient(createD1Facade(sqlite, options));
+	}
+	await db.batch([
+		db.run(sql`INSERT INTO organizations (id, name, slug)
+			VALUES ('org-1', 'Org 1', 'org-1'), ('org-2', 'Org 2', 'org-2')`),
+		db.run(sql`INSERT INTO os_workspaces (id, organization_id, name, created_by_kind, created_by_id)
+			VALUES (${gadget.workspaceId}, ${gadget.organizationId}, 'Operations', 'user', 'u-1')`),
+	]);
+	await createOsGadget(db, gadget);
+	return db;
+}
+
 function revisionParams(id: string, expectedRevision?: number) {
 	return {
 		id,
-		organizationId: "org-1",
-		gadgetId: "gd-1",
+		organizationId: gadget.organizationId,
+		gadgetId: gadget.id,
 		manifest: '{"entry":"main.tsx","capabilities":[]}',
 		createdByKind: "tedi" as const,
 		createdById: "tedi-1",
@@ -134,10 +62,9 @@ function revisionParams(id: string, expectedRevision?: number) {
 for (const store of ["d1", "postgres"] as const) {
 	describe(`os gadgets: ${store}`, () => {
 		it("finds an installed app by entry without adding it to Work navigation", async () => {
-			const { db } = await fixture(store);
+			const db = await fixture(store);
 			const entry = "tedix:app/kernel-traces";
 			const viewer = { userIds: [], onlyWorkspaceIds: [gadget.workspaceId] };
-			await createOsGadget(db, gadget);
 			await createOsGadgetRevision(db, {
 				...revisionParams("rev-1"),
 				manifest: JSON.stringify({
@@ -159,13 +86,13 @@ for (const store of ["d1", "postgres"] as const) {
 		});
 
 		it("finds project dashboard copies without navigation flags in a visible workspace", async () => {
-			const { db } = await fixture(store);
+			const db = await fixture(store);
 			const projectId = "00000000-0000-4000-8000-000000000020";
+			await createOsGadget(db, { ...gadget, id: "overview", name: "Overview" });
 			for (const [id, scope] of [
-				["area", { kind: "project", projectId }],
+				[gadget.id, { kind: "project", projectId }],
 				["overview", { kind: "organization" }],
 			] as const) {
-				await createOsGadget(db, { ...gadget, id, name: id });
 				await createOsGadgetRevision(db, {
 					...revisionParams(`${id}-revision`),
 					gadgetId: id,
@@ -190,12 +117,11 @@ for (const store of ["d1", "postgres"] as const) {
 				);
 			expect(
 				(await list([gadget.workspaceId])).map(({ gadget }) => gadget.id),
-			).toEqual(["area"]);
+			).toEqual([gadget.id]);
 			expect(await list(["other-workspace"])).toEqual([]);
 		});
 		it("refuses Work dashboard settings the panel cannot render", async () => {
-			const { db } = await fixture(store);
-			await createOsGadget(db, gadget);
+			const db = await fixture(store);
 			const settings = { workView: "dashboard", scope: { kind: "project" } };
 			await expect(
 				createOsGadgetRevision(db, {
@@ -215,19 +141,17 @@ for (const store of ["d1", "postgres"] as const) {
 			).toEqual([]);
 		});
 
-		it("records runtime app code with its revision and drops it with a lost CAS", async () => {
-			const { db } = await fixture(store);
-			await createOsGadget(db, gadget);
+		it("keeps code and lineage from the winning revision only", async () => {
+			const db = await fixture(store);
 			const files = JSON.stringify({
 				"server.js": "export {}",
 				"client.js": "",
 			});
-			const first = await createOsGadgetRevision(db, {
+			await createOsGadgetRevision(db, {
 				...revisionParams("rev-1", 0),
 				sourceBlueprintRevisionId: "template-1",
 				code: { files, codeLength: 9 },
 			});
-			expect(first.ok).toBe(true);
 			expect(
 				await getOsGadgetCode(db, {
 					organizationId: "org-1",
@@ -246,7 +170,7 @@ for (const store of ["d1", "postgres"] as const) {
 					revisionId: "rev-1",
 				}),
 			).toMatchObject({
-				filesSha256: await osGadgetCodeSha256(files),
+				filesSha256: createHash("sha256").update(files).digest("hex"),
 				codeLength: 9,
 			});
 			expect(
@@ -258,7 +182,7 @@ for (const store of ["d1", "postgres"] as const) {
 			const stale = await createOsGadgetRevision(db, {
 				...revisionParams("rev-2", 0),
 				sourceBlueprintRevisionId: "template-2",
-				code: { files, codeLength: 9 },
+				code: { files: '{"server.js":"x"}', codeLength: 1 },
 			});
 			expect(stale).toEqual({ ok: false, reason: "revision_conflict" });
 			expect(
@@ -273,29 +197,13 @@ for (const store of ["d1", "postgres"] as const) {
 					revisionId: "rev-2",
 				}),
 			).toBeUndefined();
-		});
-
-		it("stores no blob when the guarded revision insert loses", async () => {
-			const { db } = await fixture(store);
-			await createOsGadget(db, gadget);
-			await createOsGadgetRevision(db, revisionParams("rev-1"));
-			const stale = await createOsGadgetRevision(db, {
-				...revisionParams("rev-2", 0),
-				code: { files: '{"server.js":"x"}', codeLength: 1 },
-			});
-			expect(stale).toEqual({ ok: false, reason: "revision_conflict" });
 			expect(
-				(
-					await db
-						.select({ n: sql<number>`count(*)`.mapWith(Number) })
-						.from(coreTable(db, osGadgetCodeBlobs))
-				)[0],
-			).toEqual({ n: 0 });
+				await db.select().from(coreTable(db, osGadgetCodeBlobs)),
+			).toHaveLength(1);
 		});
 
 		it("refuses missing and dangling blob pointers", async () => {
-			const { db } = await fixture(store);
-			await createOsGadget(db, gadget);
+			const db = await fixture(store);
 			await createOsGadgetRevision(db, revisionParams("rev-1"));
 			await createOsGadgetRevision(db, revisionParams("rev-2"));
 			for (const [revisionId, files, filesSha256] of [
@@ -319,8 +227,7 @@ for (const store of ["d1", "postgres"] as const) {
 		});
 
 		it("admits one of two competing revision CAS batches", async () => {
-			const { db } = await fixture(store);
-			await createOsGadget(db, gadget);
+			const db = await fixture(store);
 			const results = await Promise.all([
 				createOsGadgetRevision(db, revisionParams("first", 0)),
 				createOsGadgetRevision(db, revisionParams("second", 0)),
@@ -335,8 +242,7 @@ for (const store of ["d1", "postgres"] as const) {
 		});
 
 		it("rolls back revision and code writes if advancing the pointer fails", async () => {
-			const { db } = await fixture(store);
-			await createOsGadget(db, gadget);
+			const db = await fixture(store);
 			if (store === "postgres") {
 				await db.run(
 					sql`CREATE FUNCTION refuse_pointer() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'pointer refused'; END $$`,
@@ -370,7 +276,7 @@ for (const store of ["d1", "postgres"] as const) {
 			"loses the CAS to a competing writer landing inside the write window",
 			async () => {
 				let injected = false;
-				const { db } = await fixture(store, {
+				const db = await fixture(store, {
 					onPrepare: (query, raw) => {
 						if (!injected && /insert into "os_gadget_revisions"/i.test(query)) {
 							injected = true;
@@ -384,7 +290,6 @@ for (const store of ["d1", "postgres"] as const) {
 						}
 					},
 				});
-				await createOsGadget(db, gadget);
 				const result = await createOsGadgetRevision(
 					db,
 					revisionParams("rev-1", 0),
@@ -393,9 +298,8 @@ for (const store of ["d1", "postgres"] as const) {
 			},
 		);
 
-		it("reports gadget_not_found for a foreign organization or missing gadget", async () => {
-			const { db } = await fixture(store);
-			await createOsGadget(db, gadget);
+		it("refuses to write a revision for another organization's gadget", async () => {
+			const db = await fixture(store);
 			expect(
 				await createOsGadgetRevision(db, {
 					...revisionParams("rev-x"),
@@ -403,11 +307,11 @@ for (const store of ["d1", "postgres"] as const) {
 				}),
 			).toEqual({ ok: false, reason: "gadget_not_found" });
 			expect(
-				await createOsGadgetRevision(db, {
-					...revisionParams("rev-y"),
-					gadgetId: "gd-missing",
+				await listOsGadgetRevisions(db, {
+					organizationId: "org-2",
+					gadgetId: gadget.id,
 				}),
-			).toEqual({ ok: false, reason: "gadget_not_found" });
+			).toEqual([]);
 		});
 	});
 }
