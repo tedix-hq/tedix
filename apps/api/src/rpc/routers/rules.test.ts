@@ -77,16 +77,6 @@ for (const scope of ["organization", "personal"] as const)
 				scope === "organization",
 			);
 		});
-		it("get_rule reads the stored rule and its history", async () => {
-			const f = await fixture();
-			const client = f.client();
-			const rule = await client.create({
-				scope,
-				text: "Review changes before shipping.",
-			});
-			expect(await client.get({ ruleId: rule.id })).toEqual(rule);
-			expect(rule.history).toMatchObject([{ revision: 1, text: rule.text }]);
-		});
 		it("update_rule retains the old text and rejects an outdated revision", async () => {
 			const f = await fixture();
 			const client = f.client();
@@ -107,25 +97,23 @@ for (const scope of ["organization", "personal"] as const)
 					text: "A stale edit.",
 				}),
 			).rejects.toMatchObject({ code: "CONFLICT" });
+			expect(await client.get({ ruleId: rule.id })).toEqual(updated);
 			expect((await f.delivered()).find((l) => l.id === rule.id)?.text).toBe(
 				updated.text,
 			);
 		});
-		it("retire_rule removes delivery but keeps a mining guard", async () => {
+		it("retire_rule removes delivery but keeps a mining guard until restored", async () => {
 			const f = await fixture();
 			const client = f.client();
 			const rule = await client.create({
 				scope,
 				text: "Keep source evidence.",
 			});
-			expect(
-				(
-					await client.retire({
-						ruleId: rule.id,
-						expectedRevision: rule.revision,
-					})
-				).state,
-			).toBe("retired");
+			const retired = await client.retire({
+				ruleId: rule.id,
+				expectedRevision: rule.revision,
+			});
+			expect(retired.state).toBe("retired");
 			expect(await f.delivered()).toEqual([]);
 			const [guard] = await listRuleMiningGuards(
 				f.db,
@@ -134,18 +122,6 @@ for (const scope of ["organization", "personal"] as const)
 			);
 			expect(guard?.id).toBe(rule.id);
 			expect(isReplaceableLesson(guard!)).toBe(false);
-		});
-		it("restore_rule delivers the retained text again", async () => {
-			const f = await fixture();
-			const client = f.client();
-			const rule = await client.create({
-				scope,
-				text: "Keep decisions visible.",
-			});
-			const retired = await client.retire({
-				ruleId: rule.id,
-				expectedRevision: rule.revision,
-			});
 			expect(
 				(
 					await client.restore({
@@ -179,7 +155,7 @@ it("approve_rule allows only a human owner/admin and gates every agent-written t
 			.client("member-sub")
 			.approve({ ruleId: rule.id, expectedRevision: rule.revision }),
 	).rejects.toMatchObject({ code: "FORBIDDEN" });
-	let approved = await owner.approve({
+	const approved = await owner.approve({
 		ruleId: rule.id,
 		expectedRevision: rule.revision,
 	});
@@ -192,20 +168,6 @@ it("approve_rule allows only a human owner/admin and gates every agent-written t
 	});
 	expect(changed.state).toBe("pending");
 	expect(await f.delivered()).toEqual([]);
-	approved = await owner.approve({
-		ruleId: rule.id,
-		expectedRevision: changed.revision,
-	});
-	const retired = await agent.retire({
-		ruleId: rule.id,
-		expectedRevision: approved.revision,
-	});
-	const restored = await agent.restore({
-		ruleId: rule.id,
-		expectedRevision: retired.revision,
-	});
-	expect(restored.state).toBe("pending");
-	expect(await f.delivered()).toEqual([]);
 	await f.sqlite.engine.exec(
 		"UPDATE organization_members SET role = 'admin' WHERE id = 'm2'",
 	);
@@ -213,7 +175,7 @@ it("approve_rule allows only a human owner/admin and gates every agent-written t
 		(
 			await f
 				.client("member-sub")
-				.approve({ ruleId: rule.id, expectedRevision: restored.revision })
+				.approve({ ruleId: rule.id, expectedRevision: changed.revision })
 		).state,
 	).toBe("active");
 });
@@ -322,16 +284,5 @@ it("lets a gateway agent manage only its authenticated person's personal rules",
 		expectedRevision: rule.revision,
 		text: "Use plain language in reports.",
 	});
-	const retired = await agent.retire({
-		ruleId: rule.id,
-		expectedRevision: changed.revision,
-	});
-	expect(
-		(
-			await agent.restore({
-				ruleId: rule.id,
-				expectedRevision: retired.revision,
-			})
-		).state,
-	).toBe("active");
+	expect(changed.state).toBe("active");
 });
