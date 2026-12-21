@@ -11,6 +11,7 @@ import { finalizeSuccessfulChatStream } from "./chat-stream-finalization";
 import { createChatStreamFrames } from "./chat-stream-frames";
 import { resolveChatContext } from "./chat-stream-input";
 import { computerWorkspaceScope } from "./computer-workspace-scope";
+import { coreMemoryPromptBlock } from "./core-memory-prompt";
 import { recordBudgetPause } from "./cron-budget-control";
 import type { FacetBudgetStopReason } from "./facet-turn-stop";
 import { chatStreamErrorResponse, openChatStream } from "./runtime-chat-sse";
@@ -26,7 +27,7 @@ import { logTediFacetBillingBudgetStop } from "./facet-budget-log";
 import { logTediRuntimeFailure } from "./runtime-failure-log";
 import { WORKSPACE_TOOLS_NOTE } from "./runtime-tool-guidance";
 import { type FacetTurnUsage } from "./step-telemetry";
-import { coreMemoryPromptBlock, tediMemoryTools } from "./tedi-memory-tools";
+import { tediMemoryTools } from "./tedi-memory-tools";
 import {
 	selectTrustedTurnTools,
 	trustedTurnMemoryEffects,

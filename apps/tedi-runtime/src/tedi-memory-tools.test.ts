@@ -13,9 +13,8 @@ import type { PlatformClient } from "./brain/platform-client";
 import {
 	coreMemoryPromptBlock,
 	renderCoreMemoryBlock,
-	TEDI_MEMORY_TOOL_NAMES,
-	tediMemoryTools,
-} from "./tedi-memory-tools";
+} from "./core-memory-prompt";
+import { TEDI_MEMORY_TOOL_NAMES, tediMemoryTools } from "./tedi-memory-tools";
 import {
 	selectTrustedTurnTools,
 	untrustedTurnToolAllowlist,

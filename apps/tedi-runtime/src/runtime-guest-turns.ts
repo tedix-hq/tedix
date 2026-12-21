@@ -11,7 +11,7 @@ import {
 import { guestReminderCron } from "./cron-tool";
 import { runtimeBrowserAuthority } from "./runtime-browser-authority";
 import { createPoppyAgentAiTools } from "./poppy-agent-tools";
-import { coreMemoryPromptBlock } from "./tedi-memory-tools";
+import { coreMemoryPromptBlock } from "./core-memory-prompt";
 import { type SurfaceTrust } from "./turn-trust";
 import type { AgentTediDO } from "./do";
 

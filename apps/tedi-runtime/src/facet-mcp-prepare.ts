@@ -1,4 +1,5 @@
 import { computerWorkspaceScope } from "./computer-workspace-scope";
+import { coreMemoryPromptBlock } from "./core-memory-prompt";
 import {
 	preflightDelegationTools,
 	assertNativeResearchCheckout,
@@ -19,7 +20,6 @@ import { facetTurnBudgetClass } from "./inference-guardrails";
 import { noFundsTurnTools } from "./no-funds-turn";
 import type { RuntimeFacetTurnsHost } from "./runtime-facet-turns";
 import type { ActiveTurnBinding } from "./runtime-state";
-import { coreMemoryPromptBlock } from "./tedi-memory-tools";
 import { captureWorkstationTurnContext } from "./workstation-turn-context";
 
 export const facetMcpPrepare = {
