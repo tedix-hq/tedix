@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import type { WorkBudgetScope } from "../../schema/work-budget";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
@@ -29,7 +29,10 @@ import {
 	getOrganizationApprovalPolicy,
 	setOsApprovalRuleEnabled,
 } from "../os-approval-rules";
-import { createDbClient } from "../../client";
+import {
+	createMigratedPostgres,
+	type PostgresTestEngine,
+} from "../../test/test-postgres";
 import { createApprovalRequest } from "../approvals/create";
 import { resolveApprovalRequest } from "../approvals/resolve";
 import { heartbeatWorkItemAttempt } from "./attempt-heartbeat";
@@ -62,14 +65,15 @@ function expectSqlAbort(db: DatabaseSync, statement: string, pattern: RegExp) {
 // Scheduler and admission fixtures use a live operational purpose exception.
 const LIVE_PURPOSE_EXCEPTION = "2026-09-01T00:00:00.000Z";
 
-function seedCore(db: DatabaseSync) {
-	db.exec(`
+const coreSeed = `
 		INSERT INTO organizations(id,name,slug) VALUES('org','Org','org');
 		INSERT INTO users(id,email) VALUES('user','user@example.com');
 		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,status) VALUES('member','org','user','user','user@example.com','active');
 		INSERT INTO projects(id,org_id,key,name,created_at) VALUES('project','org','project','Project','2026-08-20T00:00:00.000Z');
 		INSERT INTO work_items(id,org_id,title,disposition,work_class,purpose_exception_expires_at,admission_spec_revision,created_at) VALUES('work','org','Work','completed','hygiene','${LIVE_PURPOSE_EXCEPTION}','revision-1','2026-08-20T00:00:00.000Z');
-	`);
+	`;
+function seedCore(db: DatabaseSync) {
+	db.exec(coreSeed);
 }
 function migratedWithTedi() {
 	const db = migrated();
@@ -80,40 +84,6 @@ function migratedWithTedi() {
 	return db;
 }
 
-async function stopCreditBudget(limitMicros: number) {
-	const sqlite = migrated();
-	seedCore(sqlite);
-	sqlite.exec("UPDATE organization_members SET role='owner'");
-	const db = createDbQueryClient(createD1Facade(sqlite));
-	const now = "2026-08-20T00:00:00.000Z";
-	const envelope = await createWorkBudgetEnvelope(db, {
-		id: "00000000-0000-4000-8000-00000000b0d6",
-		orgId: "org",
-		scopeType: "project",
-		scopeId: "project",
-		limitMicros,
-		reservationMicros: 0,
-		currency: "credits",
-		mode: "stop",
-		now,
-	});
-	return { sqlite, db, envelope, now };
-}
-
-function seedCodexSession(db: DatabaseSync) {
-	db.exec(`
-		INSERT INTO external_agent_principals(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id)
-		VALUES('runner','org','runner','Runner','api_key','fixture-key','system','fixture');
-		INSERT INTO external_agent_sessions(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,started_at,last_seen_at)
-		VALUES('session','org','runner','codex:fixture','codex','1','fixture','fixture','1','verified','2026-08-20T00:00:00.000Z','2026-08-20T00:00:00.000Z');
-	`);
-	return {
-		executorType: "external_agent" as const,
-		executorId: "runner",
-		executorSessionId: "session",
-		externalSessionKey: "codex:fixture",
-	};
-}
 function admitWithCapacity(db: DatabaseSync) {
 	db.exec(
 		`UPDATE work_items SET disposition='accepted' WHERE id='work'; INSERT INTO work_resource_pools(id,org_id,resource_key,allocation_mode,capacity,created_at) VALUES('pool','org','browser','exclusive',1,'2026-08-20T00:00:00.000Z'); INSERT INTO work_resource_requirements(org_id,work_item_id,resource_key,quantity,created_at,updated_at) VALUES('org','work','browser',1,'2026-08-20T00:00:00.000Z','2026-08-20T00:00:00.000Z'); INSERT INTO work_budget_envelopes(id,org_id,scope_type,scope_id,limit_micros,reservation_micros,currency,created_at) VALUES('envelope','org','work_item','work',100,60,'USD','2026-08-20T00:00:00.000Z'); INSERT INTO work_admissions(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at) SELECT 'admission','org',id,version,admission_spec_revision,'tedi','tedi','admitted','2026-08-20T00:00:00.000Z','2026-08-20T02:00:00.000Z','2026-08-20T00:00:00.000Z' FROM work_items WHERE id='work'; INSERT INTO work_resource_reservations(id,org_id,admission_id,work_item_id,pool_id,pool_version,resource_key,quantity,state,reserved_at,expires_at) VALUES('rr-admission','org','admission','work','pool',1,'browser',1,'active','2026-08-20T00:00:00.000Z','2026-08-20T02:00:00.000Z'); INSERT INTO work_budget_reservations(id,org_id,admission_id,work_item_id,envelope_id,envelope_version,amount_micros,state,reserved_at,expires_at) VALUES('br-admission','org','admission','work','envelope',1,60,'active','2026-08-20T00:00:00.000Z','2026-08-20T02:00:00.000Z')`,
@@ -174,6 +144,28 @@ const tediQuestion = {
 	targetId: "user",
 } as const;
 
+const reviewWakeAsk = {
+	...tediQuestion,
+	id: "human-ask",
+	subject: "Review the hold",
+	prompt: "A person must change the hold.",
+	creator: userActor,
+	metadata: { reason: "Execution remains held" },
+	now: "2026-08-20T00:00:00.000Z",
+};
+const projectUpdate = {
+	id: "shared-id",
+	orgId: "org",
+	projectId: "project",
+	kind: "coordination",
+	subject: "Update",
+	prompt: "Original",
+	creator: { type: "system", id: "tedix" },
+	targetType: "user",
+	targetId: "user",
+	now: "2026-08-20T12:00:00.000Z",
+} as const;
+
 function admissionTarget(item: {
 	id: string;
 	version: number;
@@ -187,228 +179,21 @@ function admissionTarget(item: {
 	};
 }
 
+async function createItemBudget(
+	db: Parameters<typeof createWorkBudgetEnvelope>[0],
+) {
+	return createWorkBudgetEnvelope(db, {
+		id: "budget",
+		orgId: "org",
+		scopeType: "work_item",
+		scopeId: "work",
+		limitMicros: 100,
+		reservationMicros: 10,
+		now: "2026-08-20T01:00:00.000Z",
+	});
+}
+
 describe("migrated Work factory raw-D1 invariants", () => {
-	it("starts delegated Work in auto and refuses a start without current approval in strict mode", async () => {
-		for (const mode of [null, "auto", "ask_every_time"] as const) {
-			const sqlite = migratedWithTedi();
-			sqlite
-				.prepare("UPDATE organizations SET metadata=? WHERE id='org'")
-				.run(JSON.stringify(mode ? { defaultApprovalMode: mode } : {}));
-			const db = createDbQueryClient(createD1Facade(sqlite));
-			const now = "2026-08-28T01:00:00.000Z";
-			const strict = mode === "ask_every_time";
-			const sources =
-				mode === "auto"
-					? ({
-							chat: tediActor,
-							run: { type: "external_agent", id: "runner" },
-							legacy: userActor,
-						} as const)
-					: { person: userActor };
-			for (const [source, createdBy] of Object.entries(sources)) {
-				await createWorkItem(db, {
-					id: source,
-					orgId: "org",
-					title: "Review the implementation",
-					projectId: "project",
-					accountableOwnerType: "user",
-					accountableOwnerId: "user",
-					riskLevel: "high",
-					createdBy,
-					...(source === "person"
-						? {
-								workClass: "hygiene",
-								purposeExceptionExpiresAt: "2026-08-21T00:00:00.000Z",
-							}
-						: {}),
-					createdAt: "2026-08-20T00:00:00.000Z",
-				});
-				const item = await acceptWorkItem(db, {
-					orgId: "org",
-					workItemId: source,
-					actor: userActor,
-					acceptanceContract: {
-						version: 1,
-						doneLooksLike: "The review is recorded",
-					},
-					acceptedAt: "2026-08-20T01:00:00.000Z",
-				});
-				if (source === "legacy")
-					sqlite.exec(
-						"UPDATE work_items SET accountable_owner_type=NULL WHERE id='legacy'",
-					);
-				// Start directly before any readiness or scheduler read.
-				const prepared = prepareWorkAdmission(db, {
-					id: `start-${source}`,
-					...admissionTarget(item),
-					...tediAdmission,
-					now,
-				});
-				if (strict) {
-					await expect(prepared).rejects.toMatchObject({
-						rejectionCode: "approval_blocked",
-					});
-				} else {
-					const admission = await prepared;
-					const { attempt } = await startWorkItemAttempt(db, {
-						priceRunnerSample: async () => null,
-						orgId: "org",
-						workItemId: source,
-						admissionId: admission.id,
-						executor: tediActor,
-						admission,
-						expiresAt: admission.expiresAt,
-						startedAt: now,
-					});
-					expect(attempt.runtimeState).toBe("running");
-				}
-			}
-		}
-	});
-	it("admits version-bound owner delegation while keeping agent Work strict", async () => {
-		const sqlite = migratedWithTedi();
-		sqlite.exec(
-			`UPDATE organizations SET metadata='{"defaultApprovalMode":"ask_every_time"}' WHERE id='org'`,
-		);
-		const executor = seedCodexSession(sqlite);
-		const db = createDbQueryClient(createD1Facade(sqlite));
-		const now = "2026-08-20T01:00:00.000Z";
-		for (const source of ["created", "accepted", "started", "agent"] as const) {
-			const delegated = source === "accepted" || source === "started";
-			await createWorkItem(db, {
-				id: source,
-				orgId: "org",
-				title: "Review the local implementation",
-				projectId: "project",
-				accountableOwnerType: "user",
-				accountableOwnerId: "user",
-				riskLevel: "high",
-				createdBy: source === "created" ? userActor : tediActor,
-				createdAt: "2026-08-20T00:00:00.000Z",
-				metadata: { ownerStarted: true, createdOwnerDelegation: "user" },
-			});
-			let item = await acceptWorkItem(db, {
-				orgId: "org",
-				workItemId: source,
-				actor: source === "accepted" ? userActor : tediActor,
-				acceptanceContract: {
-					version: 1,
-					doneLooksLike: "The implementation is reviewed",
-				},
-				acceptedAt: now,
-			});
-			if (source === "started")
-				item = await updateWorkItemSpecification(db, {
-					orgId: "org",
-					workItemId: source,
-					actor: userActor,
-					executorReference: { type: "external_agent" as const, id: "codex" },
-					updatedAt: now,
-				});
-			const readiness = await deriveWorkItemReadiness(db, {
-				orgId: "org",
-				workItemId: source,
-				derivedAt: now,
-			});
-			expect(readiness.state, source).toBe(
-				delegated ? "ready" : "purpose_blocked",
-			);
-			const admission = await evaluateAndRecordWorkAdmission(db, {
-				id: `owner-${source}`,
-				...admissionTarget(item),
-				...executor,
-				leaseTtlMs: 60_000,
-				now,
-			});
-			expect(admission).toMatchObject(
-				delegated
-					? { decision: "admitted" }
-					: {
-							decision: "rejected",
-							rejectionCode: "approval_blocked",
-						},
-			);
-		}
-		const queued = await listReadyWork(db, {
-			orgId: "org",
-			now,
-			...executor,
-		});
-		expect(queued.data.map((row) => row.workItem.id).sort()).toEqual([
-			"accepted",
-			"started",
-		]);
-	});
-
-	it.each([false, true])(
-		"expires owner start approval across readiness, scheduling and admission (legacy receipt: %s)",
-		async (legacy) => {
-			const sqlite = migratedWithTedi();
-			sqlite.exec(
-				`UPDATE organizations SET metadata='{"defaultApprovalMode":"ask_every_time"}' WHERE id='org'`,
-			);
-			const db = createDbQueryClient(createD1Facade(sqlite));
-			const now = "2026-08-20T01:00:00.000Z";
-			await createWorkItem(db, {
-				id: "expiry",
-				orgId: "org",
-				title: "Bounded delegation",
-				projectId: "project",
-				accountableOwnerType: "user",
-				accountableOwnerId: "user",
-				riskLevel: "high",
-				createdBy: { type: "tedi", id: "tedi" },
-				createdAt: now,
-			});
-			const item = await acceptWorkItem(db, {
-				orgId: "org",
-				workItemId: "expiry",
-				actor: userActor,
-				acceptanceContract: { version: 1, doneLooksLike: "Review complete" },
-				acceptedAt: now,
-			});
-			if (legacy)
-				sqlite.exec(
-					"INSERT INTO work_approval_proposals(id,org_id,work_item_id,work_item_version,authority_key,action,proposal,requester_type,requester_id,approver_type,approver_id,rationale,expires_at,created_at) SELECT 'legacy',org_id,work_item_id,work_item_version,authority_key,action,proposal,requester_type,requester_id,approver_type,approver_id,rationale,'9999-12-31T23:59:59.999Z',created_at FROM work_approval_proposals WHERE work_item_id='expiry'; INSERT INTO work_approval_decisions(id,proposal_id,resolved_proposal_version,decision,decider_type,decider_id,rationale,decided_at) VALUES('legacy-decision','legacy',2,'approved','user','user','Owner delegated','2026-08-20T01:00:00.000Z'); UPDATE work_items SET work_class='hygiene',purpose_exception_expires_at='2026-08-25T01:00:00.000Z' WHERE id='expiry'",
-				);
-			for (const [at, ready] of [
-				["2026-08-21T00:59:59.000Z", true],
-				["2026-08-21T01:00:00.000Z", false],
-			] as const) {
-				const state = ready
-					? "ready"
-					: legacy
-						? "approval_blocked"
-						: "purpose_blocked";
-				const readiness = await deriveWorkItemReadiness(db, {
-					orgId: "org",
-					workItemId: item.id,
-					derivedAt: at,
-				});
-				expect(readiness.state).toBe(state);
-				const queue = await listReadyWork(db, { ...tediScope, now: at });
-				expect(queue.data.map((row) => row.workItem.id)).toEqual(
-					ready ? [item.id] : [],
-				);
-				const projection = await listWorkItemReadinessProjection(db, {
-					orgId: "org",
-					observedAt: at,
-				});
-				expect(
-					projection.data.find((row) => row.workItem.id === item.id)?.readiness
-						.state,
-				).toBe(state);
-				const admission = await evaluateAndRecordWorkAdmission(db, {
-					id: `expiry-${at}`,
-					...admissionTarget(item),
-					...tediAdmission,
-					now: at,
-				});
-				expect(admission.decision).toBe(ready ? "admitted" : "rejected");
-			}
-		},
-	);
-
 	it("fails admission approval evaluation closed for stale or malformed receipts", () => {
 		const item = {
 			id: "work",
@@ -640,68 +425,6 @@ describe("migrated Work factory raw-D1 invariants", () => {
 		);
 	});
 
-	it("rolls back foreign resource replacement and fences stale specification writes", async () => {
-		const sqlite = migrated();
-		seedCore(sqlite);
-		seedAdmissionFacts(sqlite, { resources: 1 });
-		sqlite.exec(`
-			INSERT INTO work_budget_envelopes(id,org_id,scope_type,scope_id,limit_micros,reservation_micros,currency,created_at)
-			VALUES('old-budget','org','work_item','work',100,20,'USD','2026-08-20T00:00:00.000Z');
-			INSERT INTO work_resource_pools(id,org_id,resource_key,allocation_mode,capacity,created_at)
-			VALUES('new-pool','org','new-valid','exclusive',1,'2026-08-20T00:00:00.000Z');
-			INSERT INTO organizations(id,name,slug) VALUES('other','Other','other');
-			INSERT INTO work_resource_pools(id,org_id,resource_key,allocation_mode,capacity,created_at)
-			VALUES('bad','other','unavailable','exclusive',1,'2026-08-20T00:00:00.000Z');
-		`);
-		const snapshot = () => ({
-			item: sqlite.prepare("SELECT * FROM work_items WHERE id='work'").get(),
-			resources: sqlite
-				.prepare(
-					"SELECT * FROM work_resource_requirements WHERE work_item_id='work' ORDER BY resource_key",
-				)
-				.all(),
-			budget: sqlite
-				.prepare("SELECT * FROM work_budget_envelopes WHERE scope_id='work'")
-				.all(),
-		});
-		const before = snapshot();
-		const db = createDbQueryClient(createD1Facade(sqlite));
-		const replace = (
-			resourceKeys: string[],
-			version: number,
-			revision: string,
-		) =>
-			replaceWorkAdmissionSpecification(db, {
-				...workScope,
-				expectedWorkItemVersion: version,
-				expectedAdmissionSpecRevision: revision,
-				specification: {
-					resources: resourceKeys.map((resourceKey) => ({
-						resourceKey,
-						quantity: 1,
-					})),
-					budget: { limitMicros: 200, reservationMicros: 40 },
-				},
-				now: "2026-08-20T01:00:00.000Z",
-			});
-		await expect(
-			replace(["new-valid", "unavailable"], 1, "revision-1"),
-		).rejects.toMatchObject({
-			code: "NOT_ELIGIBLE",
-			missingResourceKeys: ["unavailable"],
-		});
-		expect(snapshot()).toEqual(before);
-		const current = await replace(["new-valid"], 1, "revision-1");
-		expect(current.workItemVersion).toBe(2);
-		expect(current.admissionSpecRevision).not.toBe("revision-1");
-		await expect(
-			replace([], 1, current.admissionSpecRevision),
-		).rejects.toMatchObject({ code: "CONFLICT" });
-		await expect(replace([], 2, "revision-1")).rejects.toMatchObject({
-			code: "CONFLICT",
-		});
-	});
-
 	it("enforces exact reservation tuples, capacity, CAS floors, and lifecycle coupling", () => {
 		const db = migratedWithTedi();
 		admitWithCapacity(db);
@@ -774,256 +497,6 @@ describe("migrated Work factory raw-D1 invariants", () => {
 		db.exec(
 			`INSERT INTO work_admissions(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,rejection_code,rejection_reason,rejection_key,decided_at,expires_at,created_at) SELECT 'reject-2','org',id,version,admission_spec_revision,'tedi','tedi','rejected','budget_blocked','No budget','window-2','2026-08-20T00:01:00.000Z','2026-08-20T00:02:00.000Z','2026-08-20T00:01:00.000Z' FROM work_items WHERE id='work'`,
 		);
-	});
-
-	it("finds a Work Item's credit budgets through its parents, project, case and objective", async () => {
-		const sqlite = migratedWithTedi();
-		sqlite.exec(`
-			INSERT INTO tedi_objectives(id,tedi_id,org_id,title,priority,created_at,accountable_owner_type,accountable_owner_id) VALUES('objective','tedi','org','Goal',1,'2026-08-20T00:00:00.000Z','tedi','tedi');
-			INSERT INTO projects(id,org_id,key,name,created_at) VALUES('other-project','org','OTHER','Other','2026-08-20T00:00:00.000Z');
-			INSERT INTO work_items(id,org_id,title,disposition,project_id,objective_id,work_class,purpose_exception_expires_at,admission_spec_revision,created_at)
-			VALUES('parent','org','Parent','accepted','project','objective','hygiene','${LIVE_PURPOSE_EXCEPTION}','parent-revision','2026-08-20T00:00:00.000Z');
-			INSERT INTO work_items(id,org_id,title,disposition,parent_work_item_id,work_class,purpose_exception_expires_at,admission_spec_revision,created_at)
-			VALUES('child','org','Child','accepted','parent','hygiene','${LIVE_PURPOSE_EXCEPTION}','child-revision','2026-08-20T00:00:00.000Z');
-			INSERT INTO work_cases(id,org_id,project_id,title,kind,stage,accountable_owner_type,accountable_owner_id,opened_at,created_at) VALUES('case','org','project','Case','incident','investigating','system','tedix','2026-08-20T00:00:00.000Z','2026-08-20T00:00:00.000Z');
-			INSERT INTO work_case_items(id,org_id,case_id,work_item_id,discovered_at) VALUES('case-link','org','case','parent','2026-08-20T00:00:00.000Z');
-		`);
-		const db = createDbQueryClient(createD1Facade(sqlite));
-		const budget = (
-			scopeType: WorkBudgetScope,
-			scopeId: string,
-			currency = "credits",
-		) =>
-			createWorkBudgetEnvelope(db, {
-				id: `${scopeType}-${scopeId}`,
-				orgId: "org",
-				scopeType,
-				scopeId,
-				limitMicros: 1_000_000,
-				reservationMicros: 0,
-				currency,
-				now: "2026-08-20T00:00:00.000Z",
-			});
-		await budget("work_item", "child");
-		await budget("work_item", "parent");
-		await budget("project", "project");
-		await budget("case", "case");
-		await budget("objective", "objective");
-		// Not this Work: another project. Not a credit budget: USD reservations.
-		await budget("project", "other-project");
-		await budget("organization", "org", "USD");
-		const found = await getCreditBudgetsForWorkItem(db, {
-			orgId: "org",
-			workItemId: "child",
-		});
-		expect(found.map((b) => b.id).sort()).toEqual([
-			"case-case",
-			"objective-objective",
-			"project-project",
-			"work_item-child",
-			"work_item-parent",
-		]);
-		// An agent session's Work is its one active Attempt's item, never a guess.
-		// Credit budgets need no Attempt reservation; the USD budget would.
-		sqlite.exec(
-			"UPDATE work_budget_envelopes SET enabled=0, version=version+1 WHERE id='organization-org'",
-		);
-		sqlite.exec(
-			"INSERT INTO external_agent_principals(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id) VALUES('agent','org','agent','Agent','api_key','binding','system','tedix'); INSERT INTO external_agent_sessions(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,started_at,last_seen_at) VALUES('session','org','agent','claude-code:session','claude-code','1','anthropic','claude','1','verified','2026-08-20T00:00:00.000Z','2026-08-20T00:00:00.000Z')",
-		);
-		const insertAdmission = sqlite.prepare(
-			"INSERT INTO work_admissions(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,executor_session_id,external_session_key,decision,decided_at,expires_at,created_at) SELECT ?,org_id,id,version,admission_spec_revision,'external_agent','agent','session','claude-code:session','admitted','2026-08-20T00:00:00.000Z','2026-08-20T02:00:00.000Z','2026-08-20T00:00:00.000Z' FROM work_items WHERE id=?",
-		);
-		const insertAttempt = sqlite.prepare(
-			"INSERT INTO work_attempts(id,admission_id,work_item_id,org_id,attempt_number,executor_type,executor_id,executor_session_id,external_session_key,runtime_state,started_at,heartbeat_at,expires_at) VALUES(?,?,?,'org',1,'external_agent','agent','session','claude-code:session','running','2026-08-20T00:00:00.000Z','2026-08-20T00:00:00.000Z','2026-08-20T02:00:00.000Z')",
-		);
-		const sessionWork = () =>
-			findSessionWorkItem(db, { orgId: "org", sessionId: "session" });
-		expect(await sessionWork()).toBeNull();
-		for (const [item, expected] of [
-			["child", "child"],
-			["parent", null],
-		] as const) {
-			insertAdmission.run(`admission-${item}`, item);
-			insertAttempt.run(`attempt-${item}`, `admission-${item}`, item);
-			expect(await sessionWork()).toBe(expected);
-		}
-	});
-
-	it("holds new Attempts on a used-up stop credit budget until its limit is raised, telling owners once", async () => {
-		const { sqlite, db, envelope, now } = await stopCreditBudget(2_000_000);
-		sqlite.exec(`
-			INSERT INTO work_items(id,org_id,title,disposition,project_id,work_class,purpose_exception_expires_at,admission_spec_revision,created_at)
-			VALUES('spend','org','Spend','accepted','project','hygiene','${LIVE_PURPOSE_EXCEPTION}','spend-revision','2026-08-20T00:00:00.000Z');
-		`);
-		const state = async () =>
-			(
-				await deriveWorkItemReadiness(db, {
-					orgId: "org",
-					workItemId: "spend",
-					derivedAt: now,
-				})
-			).state;
-		expect(await state()).not.toBe("budget_blocked");
-		const alert = {
-			orgId: "org",
-			envelopeId: envelope.id,
-			limitMicros: 2_000_000,
-			percent: 100 as const,
-			spentMicros: 2_000_000,
-			workItemId: "spend",
-			now,
-		};
-		await deliverCreditBudgetAlert(db, alert);
-		// The wallet's retry after a lost result adds no second card.
-		await deliverCreditBudgetAlert(db, alert);
-		const cards = sqlite
-			.prepare(
-				"SELECT target_id AS target, project_id AS project, work_item_id AS work, metadata FROM work_interactions WHERE json_extract(metadata,'$.envelopeId')=?",
-			)
-			.all(envelope.id) as Array<{
-			target: string;
-			project: string;
-			work: string | null;
-			metadata: string;
-		}>;
-		expect(cards).toHaveLength(1);
-		// On the project: an ended Attempt or finished Work must not withdraw it.
-		expect(cards[0]).toMatchObject({
-			target: "user",
-			project: "project",
-			work: null,
-		});
-		const cardMetadata = JSON.parse(cards[0]!.metadata);
-		expect(await creditBudgetCardCurrent(db, "org", cardMetadata)).toBe(true);
-		expect(cardMetadata.decisionDeck.options[0].effect).toEqual({
-			kind: "raise_budget_limit",
-			envelopeId: envelope.id,
-			expectedLimitMicros: 2_000_000,
-			limitMicros: 4_000_000,
-		});
-		expect(await state()).toBe("budget_blocked");
-		// An alert measured against an older limit tells nobody.
-		const raised = await updateWorkBudgetEnvelope(db, {
-			orgId: "org",
-			envelopeId: envelope.id,
-			// Recording the alert moved the version, as the raise effect rereads.
-			expectedVersion: envelope.version + 1,
-			limitMicros: 4_000_000,
-			now,
-		});
-		expect(raised.alertedPercent).toBe(0);
-		// The card for the old limit is now stale, so the Deck retires it.
-		expect(await creditBudgetCardCurrent(db, "org", cardMetadata)).toBe(false);
-		expect(await state()).not.toBe("budget_blocked");
-		expect(await deliverCreditBudgetAlert(db, alert)).toBe(0);
-	});
-
-	it("offers a positive raise for a used-up stop credit budget with a zero limit", async () => {
-		const { sqlite, db, envelope, now } = await stopCreditBudget(0);
-		await deliverCreditBudgetAlert(db, {
-			orgId: "org",
-			envelopeId: envelope.id,
-			limitMicros: 0,
-			percent: 100,
-			spentMicros: 0,
-			workItemId: null,
-			now,
-		});
-		const card = sqlite
-			.prepare(
-				"SELECT metadata FROM work_interactions WHERE json_extract(metadata,'$.envelopeId')=?",
-			)
-			.get(envelope.id);
-		expect(
-			JSON.parse(String(card?.metadata)).decisionDeck.options[0].effect,
-		).toMatchObject({ expectedLimitMicros: 0, limitMicros: 1_000_000 });
-	});
-
-	it("filters the project before bounding scheduler candidates and rejects ended external sessions", async () => {
-		const sqlite = migratedWithTedi();
-		sqlite.exec(
-			`INSERT INTO projects(id,org_id,key,name,created_at) VALUES('night-project','org','NIGHT','Example night','2026-08-20T00:00:00.000Z'); UPDATE work_items SET disposition='accepted',priority_level='urgent' WHERE id='work'; INSERT INTO work_items(id,org_id,title,disposition,project_id,work_class,purpose_exception_expires_at,admission_spec_revision,created_at) VALUES('work2','org','Work 2','accepted','night-project','hygiene','${LIVE_PURPOSE_EXCEPTION}','revision-2','2026-08-20T00:00:00.000Z')`,
-		);
-		const db = createDbQueryClient(createD1Facade(sqlite));
-		const page = await listReadyWork(db, {
-			...tediScope,
-			now: "2026-08-20T00:00:00.000Z",
-			projectId: "night-project",
-			candidateLimit: 1,
-			limit: 1,
-		});
-		expect(page.data.map((row) => row.workItem.id)).toEqual(["work2"]);
-		for (let i = 0; i < 101; i++)
-			sqlite
-				.prepare(
-					`INSERT INTO work_items(id,org_id,title,disposition,work_class,purpose_exception_expires_at,admission_spec_revision,created_at) VALUES(?,'org',?,'accepted','hygiene','${LIVE_PURPOSE_EXCEPTION}',?,'2026-08-20T00:00:00.000Z')`,
-				)
-				.run(
-					`bulk-${i.toString().padStart(3, "0")}`,
-					`Bulk ${i}`,
-					`bulk-revision-${i}`,
-				);
-		const bulk = await listReadyWork(db, {
-			...tediScope,
-			now: "2026-08-20T00:00:00.000Z",
-			candidateLimit: 150,
-			limit: 150,
-		});
-		expect(bulk.data).toHaveLength(103);
-		const executor = seedCodexSession(sqlite);
-		sqlite.exec(
-			"UPDATE external_agent_sessions SET status='ended',ended_at='2026-08-20T00:01:00.000Z' WHERE id='session'",
-		);
-		await expect(
-			listReadyWork(db, {
-				orgId: "org",
-				...executor,
-				now: "2026-08-20T00:02:00.000Z",
-			}),
-		).rejects.toMatchObject({ code: "INVALID_PRINCIPAL" });
-	});
-
-	it("fails scheduler eligibility closed when dependency or budget facts truncate", async () => {
-		const sqlite = migratedWithTedi();
-		sqlite.exec("UPDATE work_items SET disposition='accepted' WHERE id='work'");
-		const insertItem = sqlite.prepare(
-			"INSERT INTO work_items(id,org_id,title,disposition,admission_spec_revision,created_at) VALUES(?,'org',?,'proposed',?,'2026-08-20T00:00:00.000Z')",
-		);
-		const insertBlocker = sqlite.prepare(
-			"INSERT INTO work_item_relations(id,org_id,from_work_item_id,to_work_item_id,relation_type,created_at) VALUES(?,'org',?,'work','blocks','2026-08-20T00:00:00.000Z')",
-		);
-		for (let index = 0; index < 11; index++) {
-			const id = `blocker-${index.toString().padStart(2, "0")}`;
-			insertItem.run(id, id, `revision-${index}`);
-			insertBlocker.run(`relation-${index}`, id);
-		}
-		const schedule = (source: DatabaseSync) =>
-			listReadyWork(createDbQueryClient(createD1Facade(source)), {
-				...tediScope,
-				now: "2026-08-20T01:00:00.000Z",
-				candidateLimit: 1,
-			});
-		const result = await schedule(sqlite);
-		expect(result).toMatchObject({
-			data: [],
-			factsTruncated: true,
-			truncatedFacts: ["dependencies"],
-			ineligibleByReason: { dependencies_blocked: 1 },
-			graphTruncated: false,
-		});
-		const budgetDb = migratedWithTedi();
-		budgetDb.exec(
-			"UPDATE work_items SET disposition='accepted' WHERE id='work'",
-		);
-		seedAdmissionFacts(budgetDb, { budgets: 5001 });
-		const budgets = await schedule(budgetDb);
-		expect(budgets).toMatchObject({
-			data: [],
-			factsTruncated: true,
-			truncatedFacts: ["budgets", "cases"],
-			ineligibleByReason: { evaluation_required: 1 },
-		});
 	});
 
 	it.each([
@@ -1168,153 +641,11 @@ describe("migrated Work factory raw-D1 invariants", () => {
 		).toEqual(before);
 	});
 
-	it("orders scheduler candidates by deadline and numeric priority, bounds edges, and scores actual cost", async () => {
-		const sqlite = migratedWithTedi();
-		sqlite.exec(
-			`UPDATE work_items SET disposition='accepted',priority_level='urgent' WHERE id='work'; INSERT INTO work_items(id,org_id,title,disposition,priority_level,deadline,work_class,purpose_exception_expires_at,admission_spec_revision,created_at) VALUES('dated','org','Dated','accepted','low','2026-08-21T00:00:00.000Z','hygiene','${LIVE_PURPOSE_EXCEPTION}','dated-revision','2026-08-20T00:00:00.000Z'),('high','org','High','accepted','high',NULL,'hygiene','${LIVE_PURPOSE_EXCEPTION}','high-revision','2026-08-20T00:00:00.000Z'); INSERT INTO work_budget_envelopes(id,org_id,scope_type,scope_id,limit_micros,reservation_micros,currency,created_at) VALUES('cheap','org','work_item','work',2000000,1000000,'USD','2026-08-20T00:00:00.000Z'),('expensive','org','work_item','high',3000000,2000000,'USD','2026-08-20T00:00:00.000Z')`,
-		);
-		const db = createDbQueryClient(createD1Facade(sqlite));
-		const scheduler = { ...tediScope, now: "2026-08-20T00:00:00.000Z" };
-		const bounded = await listReadyWork(db, {
-			...scheduler,
-			candidateLimit: 1,
-			limit: 1,
-		});
-		expect(bounded.data[0]?.workItem.id).toBe("work");
-		sqlite.exec("UPDATE work_items SET deadline=NULL WHERE id='dated'");
-		const ranked = await listReadyWork(db, {
-			...scheduler,
-			candidateLimit: 3,
-			limit: 3,
-		});
-		expect(ranked.data.map((row) => row.workItem.id)).toEqual([
-			"work",
-			"high",
-			"dated",
-		]);
-		const capped = await listReadyWork(db, {
-			...scheduler,
-			candidateLimit: 3,
-			maxCostMicros: 1500000,
-		});
-		expect(capped.data.some((row) => row.workItem.id === "high")).toBe(false);
-		sqlite.exec(
-			"UPDATE work_items SET disposition='completed',completed_at='2026-08-20T01:00:00.000Z' WHERE id IN ('work','dated','high')",
-		);
-		for (let i = 0; i < 12; i++)
-			sqlite
-				.prepare(
-					`INSERT INTO work_items(id,org_id,title,disposition,work_class,purpose_exception_expires_at,admission_spec_revision,created_at) VALUES(?,'org',?,'accepted','hygiene','${LIVE_PURPOSE_EXCEPTION}',?,'2026-08-20T00:00:00.000Z')`,
-				)
-				.run(
-					`node-${i.toString().padStart(2, "0")}`,
-					`Node ${i}`,
-					`revision-${i}`,
-				);
-		for (let i = 0; i < 12; i++)
-			for (let j = 0; j < 12; j++)
-				if (i !== j)
-					sqlite
-						.prepare(
-							"INSERT INTO work_item_relations(id,org_id,from_work_item_id,to_work_item_id,relation_type,created_at) VALUES(?,'org',?,?,'blocks','2026-08-20T00:00:00.000Z')",
-						)
-						.run(
-							`edge-${i}-${j}`,
-							`node-${i.toString().padStart(2, "0")}`,
-							`node-${j.toString().padStart(2, "0")}`,
-						);
-		const graph = await listReadyWork(db, {
-			...scheduler,
-			candidateLimit: 12,
-		});
-		expect(graph.graphTruncated).toBe(true);
-	});
-
-	it("rejects malformed authority keys and expires a stale pending approval before reproposal", async () => {
-		const sqlite = migrated();
-		seedCore(sqlite);
-		sqlite.exec(
-			`UPDATE work_items SET disposition='accepted', required_authorities='["deploy"]', risk_level='high', admission_spec_revision='revision-2', updated_at='2026-08-20T00:00:00.000Z', version=2 WHERE id='work'`,
-		);
-		const db = createDbQueryClient(createD1Facade(sqlite));
-		const base = {
-			...workScope,
-			workItemVersion: 2,
-			proposal: { revision: 2 },
-			requesterType: "system" as const,
-			requesterId: "tedix",
-			approverType: "user" as const,
-			approverId: "user",
-			rationale: "Review elevated-risk admission",
-			expiresAt: "2026-08-20T03:00:00.000Z",
-			now: "2026-08-20T00:00:00.000Z",
-		};
-		await proposeWorkApproval(db, {
-			...base,
-			id: "old",
-			authorityKey: "deploy",
-			proposal: { revision: 1 },
-			expiresAt: "2026-08-20T01:00:00.000Z",
-		});
-		const next = await proposeWorkApproval(db, {
-			...base,
-			id: "new",
-			authorityKey: "deploy",
-			now: "2026-08-20T02:00:00.000Z",
-		});
-		expect(next.id).toBe("new");
-		expect(
-			sqlite
-				.prepare(
-					"SELECT status,resolved_at IS NOT NULL AS resolved,resolution_fence IS NOT NULL AS fenced FROM work_approval_proposals WHERE id='old'",
-				)
-				.get(),
-		).toEqual({ status: "expired", resolved: 1, fenced: 1 });
-		await expect(
-			proposeWorkApproval(db, {
-				...base,
-				id: "malformed",
-				authorityKey: "risk.high",
-			}),
-		).rejects.toMatchObject({
-			code: "NOT_ELIGIBLE",
-			message: expect.stringContaining("is not required"),
-		});
-	});
-
-	it("atomically couples work-item budget envelope CAS to admission-spec revision", async () => {
+	it("rolls back a D1 budget update when the revision trigger aborts", async () => {
 		const sqlite = migrated();
 		seedCore(sqlite);
 		const db = createDbQueryClient(createD1Facade(sqlite));
-		const versionAndRevision = sqlite.prepare(
-			"SELECT version,admission_spec_revision AS revision FROM work_items WHERE id='work'",
-		);
-		const readVersion = () =>
-			versionAndRevision.get() as { version: number; revision: string };
-		const before = readVersion();
-		const created = await createWorkBudgetEnvelope(db, {
-			id: "budget",
-			orgId: "org",
-			scopeType: "work_item",
-			scopeId: "work",
-			limitMicros: 100,
-			reservationMicros: 10,
-			now: "2026-08-20T01:00:00.000Z",
-		});
-		const afterCreate = readVersion();
-		expect(afterCreate.version).toBe(before.version + 1);
-		expect(afterCreate.revision).not.toBe(before.revision);
-		const updated = await updateWorkBudgetEnvelope(db, {
-			orgId: "org",
-			envelopeId: created.id,
-			expectedVersion: created.version,
-			limitMicros: 120,
-			now: "2026-08-20T02:00:00.000Z",
-		});
-		expect(updated.version).toBe(2);
-		const afterUpdate = readVersion();
-		expect(afterUpdate.version).toBe(afterCreate.version + 1);
-		expect(afterUpdate.revision).not.toBe(afterCreate.revision);
+		const created = await createItemBudget(db);
 		sqlite.exec(
 			"CREATE TRIGGER reject_budget_spec_bump BEFORE UPDATE ON work_items BEGIN SELECT RAISE(ABORT,'reject bump'); END",
 		);
@@ -1322,7 +653,7 @@ describe("migrated Work factory raw-D1 invariants", () => {
 			updateWorkBudgetEnvelope(db, {
 				orgId: "org",
 				envelopeId: created.id,
-				expectedVersion: 2,
+				expectedVersion: created.version,
 				limitMicros: 130,
 				now: "2026-08-20T03:00:00.000Z",
 			}),
@@ -1333,7 +664,7 @@ describe("migrated Work factory raw-D1 invariants", () => {
 					"SELECT limit_micros,version FROM work_budget_envelopes WHERE id='budget'",
 				)
 				.get(),
-		).toEqual({ limit_micros: 120, version: 2 });
+		).toEqual({ limit_micros: 100, version: 1 });
 	});
 
 	it("revalidates expiry, resource pool, capabilities, and approvals at attempt start", () => {
@@ -1372,12 +703,792 @@ describe("migrated Work factory raw-D1 invariants", () => {
 		refusesStart(approvalDb, expiry, /approval expired/);
 	});
 
-	it("releases only the losing admission after a real two-start active-slot collision", async () => {
+	it("rejects forged changes during a review wake on D1", async () => {
 		const sqlite = migratedWithTedi();
 		sqlite.exec(
+			"UPDATE work_items SET disposition='accepted',accountable_owner_type='tedi',accountable_owner_id='tedi' WHERE id='work'",
+		);
+		sqlite.exec("UPDATE tedis SET status='active' WHERE id='tedi'");
+		const db = createDbQueryClient(createD1Facade(sqlite));
+		const ask = await createWorkInteraction(db, reviewWakeAsk);
+		const now = "2026-08-24T00:00:00.000Z";
+		await recordWorkInteractionReviewWake(db, ask, now, "owner-review-run");
+		for (const change of [
+			"target_id='other'",
+			"version=version+1",
+			"status='resolved'",
+			"prompt='changed'",
+		])
+			expectSqlAbort(
+				sqlite,
+				`UPDATE work_interactions SET ${change},metadata=json_set(metadata,'$.followThrough.reviewRunId','forged') WHERE id='human-ask'`,
+				/interaction/,
+			);
+		expectSqlAbort(
+			sqlite,
+			"UPDATE work_interactions SET metadata=json_set(metadata,'$.reason','changed','$.followThrough.reviewRunId','forged') WHERE id='human-ask'",
+			/interaction/,
+		);
+	});
+
+	it("guards owner follow-through on a human ask with migrated D1 triggers", async () => {
+		const sqlite = migratedWithTedi();
+		sqlite.exec("UPDATE work_items SET disposition='accepted' WHERE id='work'");
+		const db = createDbQueryClient(createD1Facade(sqlite));
+		await createWorkInteraction(db, {
+			id: "ask",
+			...tediQuestion,
+			subject: "Fictional review",
+			prompt: "Original question or update",
+			now: "2026-08-20T22:00:00.000Z",
+		});
+		const reviewed = await reviewWorkInteraction(db, {
+			orgId: "org",
+			interactionId: "ask",
+			expectedVersion: 1,
+			actor: tediActor,
+			action: "reask",
+			note: "The source still needs a date.",
+			now: "2026-08-24T08:00:00.000Z",
+		});
+		expect(reviewed.version).toBe(2);
+		expect(reviewed.prompt).toBe("Original question or update");
+		expectSqlAbort(
+			sqlite,
+			"UPDATE work_interactions SET creator_id='someone-else',metadata=json_set(metadata,'$.followThrough.note','forged') WHERE id='ask'",
+			/immutable/,
+		);
+		expectSqlAbort(
+			sqlite,
+			"UPDATE work_interactions SET status='resolved',version=3,resolved_at='2026-08-24T08:01:00.000Z',resolution_fence='forged',metadata=json_set(metadata,'$.followThrough.note','forged') WHERE id='ask'",
+			/maintenance transition/,
+		);
+		expectSqlAbort(
+			sqlite,
+			"UPDATE work_interactions SET metadata=json_set(metadata,'$.unrelated','forged') WHERE id='ask'",
+			/delegation/,
+		);
+	});
+
+	it("does not suppress D1 insert guards on interaction creation", async () => {
+		const sqlite = migrated();
+		seedCore(sqlite);
+		const db = createDbQueryClient(createD1Facade(sqlite));
+		await createWorkInteraction(db, projectUpdate);
+		sqlite.exec(
+			"CREATE TRIGGER reject_interaction BEFORE INSERT ON work_interactions BEGIN SELECT RAISE(ABORT,'insert rejected'); END",
+		);
+		await expect(
+			createWorkInteraction(db, { ...projectUpdate, id: "new-id" }),
+		).rejects.toThrow();
+		expect(
+			sqlite.prepare("SELECT id,org_id FROM work_interactions").all(),
+		).toEqual([{ id: "shared-id", org_id: "org" }]);
+	});
+});
+
+async function postgresFixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(coreSeed);
+	await engine.exec(
+		"INSERT INTO tedis(id,organization_id,name,slug) VALUES('tedi','org','Tedi','tedi')",
+	);
+	return { db, engine };
+}
+async function stopCreditBudget(limitMicros: number) {
+	const { db, engine } = await postgresFixture();
+	await engine.exec("UPDATE organization_members SET role='owner'");
+
+	const now = "2026-08-20T00:00:00.000Z";
+	const envelope = await createWorkBudgetEnvelope(db, {
+		id: "00000000-0000-4000-8000-00000000b0d6",
+		orgId: "org",
+		scopeType: "project",
+		scopeId: "project",
+		limitMicros,
+		reservationMicros: 0,
+		currency: "credits",
+		mode: "stop",
+		now,
+	});
+	return { engine, db, envelope, now };
+}
+
+async function seedCodexSession(db: PostgresTestEngine) {
+	await db.exec(`
+		INSERT INTO external_agent_principals(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id)
+		VALUES('runner','org','runner','Runner','api_key','fixture-key','system','fixture');
+		INSERT INTO external_agent_sessions(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,started_at,last_seen_at)
+		VALUES('session','org','runner','codex:fixture','codex','1','fixture','fixture','1','verified','2026-08-20T00:00:00.000Z','2026-08-20T00:00:00.000Z');
+	`);
+	return {
+		executorType: "external_agent" as const,
+		executorId: "runner",
+		executorSessionId: "session",
+		externalSessionKey: "codex:fixture",
+	};
+}
+describe("Work factory queries on migrated Postgres", () => {
+	it("advances the Work version and admission revision on budget creation and update", async () => {
+		const { db, engine } = await postgresFixture();
+		const readVersion = async () =>
+			(
+				await engine.query<{ version: number; revision: string }>(
+					"SELECT version,admission_spec_revision AS revision FROM work_items WHERE id='work'",
+				)
+			).rows[0]!;
+		const before = await readVersion();
+		const created = await createItemBudget(db);
+		const afterCreate = await readVersion();
+		expect(afterCreate.version).toBe(before.version + 1);
+		expect(afterCreate.revision).not.toBe(before.revision);
+		const updated = await updateWorkBudgetEnvelope(db, {
+			orgId: "org",
+			envelopeId: created.id,
+			expectedVersion: created.version,
+			limitMicros: 120,
+			now: "2026-08-20T02:00:00.000Z",
+		});
+		expect(updated.version).toBe(2);
+		const afterUpdate = await readVersion();
+		expect(afterUpdate.version).toBe(afterCreate.version + 1);
+		expect(afterUpdate.revision).not.toBe(afterCreate.revision);
+	});
+
+	it("starts delegated Work in auto and refuses a start without current approval in strict mode", async () => {
+		for (const mode of [null, "auto", "ask_every_time"] as const) {
+			const { db, engine } = await postgresFixture();
+			await engine.query(
+				"UPDATE organizations SET metadata=$1 WHERE id='org'",
+				[JSON.stringify(mode ? { defaultApprovalMode: mode } : {})],
+			);
+
+			const now = "2026-08-28T01:00:00.000Z";
+			const strict = mode === "ask_every_time";
+			const sources =
+				mode === "auto"
+					? ({
+							chat: tediActor,
+							run: { type: "external_agent", id: "runner" },
+							legacy: userActor,
+						} as const)
+					: { person: userActor };
+			for (const [source, createdBy] of Object.entries(sources)) {
+				await createWorkItem(db, {
+					id: source,
+					orgId: "org",
+					title: "Review the implementation",
+					projectId: "project",
+					accountableOwnerType: "user",
+					accountableOwnerId: "user",
+					riskLevel: "high",
+					createdBy,
+					...(source === "person"
+						? {
+								workClass: "hygiene",
+								purposeExceptionExpiresAt: "2026-08-21T00:00:00.000Z",
+							}
+						: {}),
+					createdAt: "2026-08-20T00:00:00.000Z",
+				});
+				const item = await acceptWorkItem(db, {
+					orgId: "org",
+					workItemId: source,
+					actor: userActor,
+					acceptanceContract: {
+						version: 1,
+						doneLooksLike: "The review is recorded",
+					},
+					acceptedAt: "2026-08-20T01:00:00.000Z",
+				});
+				if (source === "legacy")
+					await engine.exec(
+						"UPDATE work_items SET accountable_owner_type=NULL WHERE id='legacy'",
+					);
+				// Start directly before any readiness or scheduler read.
+				const prepared = prepareWorkAdmission(db, {
+					id: `start-${source}`,
+					...admissionTarget(item),
+					...tediAdmission,
+					now,
+				});
+				if (strict) {
+					await expect(prepared).rejects.toMatchObject({
+						rejectionCode: "approval_blocked",
+					});
+				} else {
+					const admission = await prepared;
+					const { attempt } = await startWorkItemAttempt(db, {
+						priceRunnerSample: async () => null,
+						orgId: "org",
+						workItemId: source,
+						admissionId: admission.id,
+						executor: tediActor,
+						admission,
+						expiresAt: admission.expiresAt,
+						startedAt: now,
+					});
+					expect(attempt.runtimeState).toBe("running");
+				}
+			}
+		}
+	});
+	it("admits version-bound owner delegation while keeping agent Work strict", async () => {
+		const { db, engine } = await postgresFixture();
+		await engine.exec(
+			`UPDATE organizations SET metadata='{"defaultApprovalMode":"ask_every_time"}' WHERE id='org'`,
+		);
+		const executor = await seedCodexSession(engine);
+
+		const now = "2026-08-20T01:00:00.000Z";
+		for (const source of ["created", "accepted", "started", "agent"] as const) {
+			const delegated = source === "accepted" || source === "started";
+			await createWorkItem(db, {
+				id: source,
+				orgId: "org",
+				title: "Review the local implementation",
+				projectId: "project",
+				accountableOwnerType: "user",
+				accountableOwnerId: "user",
+				riskLevel: "high",
+				createdBy: source === "created" ? userActor : tediActor,
+				createdAt: "2026-08-20T00:00:00.000Z",
+				metadata: { ownerStarted: true, createdOwnerDelegation: "user" },
+			});
+			let item = await acceptWorkItem(db, {
+				orgId: "org",
+				workItemId: source,
+				actor: source === "accepted" ? userActor : tediActor,
+				acceptanceContract: {
+					version: 1,
+					doneLooksLike: "The implementation is reviewed",
+				},
+				acceptedAt: now,
+			});
+			if (source === "started")
+				item = await updateWorkItemSpecification(db, {
+					orgId: "org",
+					workItemId: source,
+					actor: userActor,
+					executorReference: { type: "external_agent" as const, id: "codex" },
+					updatedAt: now,
+				});
+			const readiness = await deriveWorkItemReadiness(db, {
+				orgId: "org",
+				workItemId: source,
+				derivedAt: now,
+			});
+			expect(readiness.state, source).toBe(
+				delegated ? "ready" : "purpose_blocked",
+			);
+			const admission = await evaluateAndRecordWorkAdmission(db, {
+				id: `owner-${source}`,
+				...admissionTarget(item),
+				...executor,
+				leaseTtlMs: 60_000,
+				now,
+			});
+			expect(admission).toMatchObject(
+				delegated
+					? { decision: "admitted" }
+					: {
+							decision: "rejected",
+							rejectionCode: "approval_blocked",
+						},
+			);
+		}
+		const queued = await listReadyWork(db, {
+			orgId: "org",
+			now,
+			...executor,
+		});
+		expect(queued.data.map((row) => row.workItem.id).sort()).toEqual([
+			"accepted",
+			"started",
+		]);
+	});
+
+	it.each([false, true])(
+		"expires owner start approval across readiness, scheduling and admission (legacy receipt: %s)",
+		async (legacy) => {
+			const { db, engine } = await postgresFixture();
+			await engine.exec(
+				`UPDATE organizations SET metadata='{"defaultApprovalMode":"ask_every_time"}' WHERE id='org'`,
+			);
+
+			const now = "2026-08-20T01:00:00.000Z";
+			await createWorkItem(db, {
+				id: "expiry",
+				orgId: "org",
+				title: "Bounded delegation",
+				projectId: "project",
+				accountableOwnerType: "user",
+				accountableOwnerId: "user",
+				riskLevel: "high",
+				createdBy: { type: "tedi", id: "tedi" },
+				createdAt: now,
+			});
+			const item = await acceptWorkItem(db, {
+				orgId: "org",
+				workItemId: "expiry",
+				actor: userActor,
+				acceptanceContract: { version: 1, doneLooksLike: "Review complete" },
+				acceptedAt: now,
+			});
+			if (legacy)
+				await engine.exec(
+					"INSERT INTO work_approval_proposals(id,org_id,work_item_id,work_item_version,authority_key,action,proposal,requester_type,requester_id,approver_type,approver_id,rationale,expires_at,created_at) SELECT 'legacy',org_id,work_item_id,work_item_version,authority_key,action,proposal,requester_type,requester_id,approver_type,approver_id,rationale,'9999-12-31T23:59:59.999Z',created_at FROM work_approval_proposals WHERE work_item_id='expiry'; INSERT INTO work_approval_decisions(id,proposal_id,resolved_proposal_version,decision,decider_type,decider_id,rationale,decided_at) VALUES('legacy-decision','legacy',2,'approved','user','user','Owner delegated','2026-08-20T01:00:00.000Z'); UPDATE work_items SET work_class='hygiene',purpose_exception_expires_at='2026-08-25T01:00:00.000Z' WHERE id='expiry'",
+				);
+			for (const [at, ready] of [
+				["2026-08-21T00:59:59.000Z", true],
+				["2026-08-21T01:00:00.000Z", false],
+			] as const) {
+				const state = ready
+					? "ready"
+					: legacy
+						? "approval_blocked"
+						: "purpose_blocked";
+				const readiness = await deriveWorkItemReadiness(db, {
+					orgId: "org",
+					workItemId: item.id,
+					derivedAt: at,
+				});
+				expect(readiness.state).toBe(state);
+				const queue = await listReadyWork(db, { ...tediScope, now: at });
+				expect(queue.data.map((row) => row.workItem.id)).toEqual(
+					ready ? [item.id] : [],
+				);
+				const projection = await listWorkItemReadinessProjection(db, {
+					orgId: "org",
+					observedAt: at,
+				});
+				expect(
+					projection.data.find((row) => row.workItem.id === item.id)?.readiness
+						.state,
+				).toBe(state);
+				const admission = await evaluateAndRecordWorkAdmission(db, {
+					id: `expiry-${at}`,
+					...admissionTarget(item),
+					...tediAdmission,
+					now: at,
+				});
+				expect(admission.decision).toBe(ready ? "admitted" : "rejected");
+			}
+		},
+	);
+
+	it("rolls back foreign resource replacement and fences stale specification writes", async () => {
+		const { db, engine } = await postgresFixture();
+		await engine.exec(`INSERT INTO work_resource_pools(id,org_id,resource_key,allocation_mode,capacity,created_at) VALUES('pool','org','original','capacity',1,'2026-08-20T00:00:00.000Z');
+INSERT INTO work_resource_requirements(org_id,work_item_id,resource_key,quantity,created_at,updated_at) VALUES('org','work','original',1,'2026-08-20T00:00:00.000Z','2026-08-20T00:00:00.000Z')`);
+		await engine.exec(`
+			INSERT INTO work_budget_envelopes(id,org_id,scope_type,scope_id,limit_micros,reservation_micros,currency,created_at)
+			VALUES('old-budget','org','work_item','work',100,20,'USD','2026-08-20T00:00:00.000Z');
+			INSERT INTO work_resource_pools(id,org_id,resource_key,allocation_mode,capacity,created_at)
+			VALUES('new-pool','org','new-valid','exclusive',1,'2026-08-20T00:00:00.000Z');
+			INSERT INTO organizations(id,name,slug) VALUES('other','Other','other');
+			INSERT INTO work_resource_pools(id,org_id,resource_key,allocation_mode,capacity,created_at)
+			VALUES('bad','other','unavailable','exclusive',1,'2026-08-20T00:00:00.000Z');
+		`);
+		const snapshot = async () => ({
+			item: (await engine.query("SELECT * FROM work_items WHERE id='work'"))
+				.rows[0],
+			resources: (
+				await engine.query(
+					"SELECT * FROM work_resource_requirements WHERE work_item_id='work' ORDER BY resource_key",
+				)
+			).rows,
+			budget: (
+				await engine.query(
+					"SELECT * FROM work_budget_envelopes WHERE scope_id='work'",
+				)
+			).rows,
+		});
+		const before = await snapshot();
+
+		const replace = (
+			resourceKeys: string[],
+			version: number,
+			revision: string,
+		) =>
+			replaceWorkAdmissionSpecification(db, {
+				...workScope,
+				expectedWorkItemVersion: version,
+				expectedAdmissionSpecRevision: revision,
+				specification: {
+					resources: resourceKeys.map((resourceKey) => ({
+						resourceKey,
+						quantity: 1,
+					})),
+					budget: { limitMicros: 200, reservationMicros: 40 },
+				},
+				now: "2026-08-20T01:00:00.000Z",
+			});
+		await expect(
+			replace(["new-valid", "unavailable"], 1, "revision-1"),
+		).rejects.toMatchObject({
+			code: "NOT_ELIGIBLE",
+			missingResourceKeys: ["unavailable"],
+		});
+		expect(await snapshot()).toEqual(before);
+		const current = await replace(["new-valid"], 1, "revision-1");
+		expect(current.workItemVersion).toBe(2);
+		expect(current.admissionSpecRevision).not.toBe("revision-1");
+		await expect(
+			replace([], 1, current.admissionSpecRevision),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+		await expect(replace([], 2, "revision-1")).rejects.toMatchObject({
+			code: "CONFLICT",
+		});
+	});
+
+	it("finds a Work Item's credit budgets through its parents, project, case and objective", async () => {
+		const { db, engine } = await postgresFixture();
+		await engine.exec(`
+			INSERT INTO tedi_objectives(id,tedi_id,org_id,title,priority,created_at,accountable_owner_type,accountable_owner_id) VALUES('objective','tedi','org','Goal',1,'2026-08-20T00:00:00.000Z','tedi','tedi');
+			INSERT INTO projects(id,org_id,key,name,created_at) VALUES('other-project','org','OTHER','Other','2026-08-20T00:00:00.000Z');
+			INSERT INTO work_items(id,org_id,title,disposition,project_id,objective_id,work_class,purpose_exception_expires_at,admission_spec_revision,created_at)
+			VALUES('parent','org','Parent','accepted','project','objective','hygiene','${LIVE_PURPOSE_EXCEPTION}','parent-revision','2026-08-20T00:00:00.000Z');
+			INSERT INTO work_items(id,org_id,title,disposition,parent_work_item_id,work_class,purpose_exception_expires_at,admission_spec_revision,created_at)
+			VALUES('child','org','Child','accepted','parent','hygiene','${LIVE_PURPOSE_EXCEPTION}','child-revision','2026-08-20T00:00:00.000Z');
+			INSERT INTO work_cases(id,org_id,project_id,title,kind,stage,accountable_owner_type,accountable_owner_id,opened_at,created_at) VALUES('case','org','project','Case','incident','investigating','system','tedix','2026-08-20T00:00:00.000Z','2026-08-20T00:00:00.000Z');
+			INSERT INTO work_case_items(id,org_id,case_id,work_item_id,discovered_at) VALUES('case-link','org','case','parent','2026-08-20T00:00:00.000Z');
+		`);
+
+		const budget = (
+			scopeType: WorkBudgetScope,
+			scopeId: string,
+			currency = "credits",
+		) =>
+			createWorkBudgetEnvelope(db, {
+				id: `${scopeType}-${scopeId}`,
+				orgId: "org",
+				scopeType,
+				scopeId,
+				limitMicros: 1_000_000,
+				reservationMicros: 0,
+				currency,
+				now: "2026-08-20T00:00:00.000Z",
+			});
+		await budget("work_item", "child");
+		await budget("work_item", "parent");
+		await budget("project", "project");
+		await budget("case", "case");
+		await budget("objective", "objective");
+		// Not this Work: another project. Not a credit budget: USD reservations.
+		await budget("project", "other-project");
+		await budget("organization", "org", "USD");
+		const found = await getCreditBudgetsForWorkItem(db, {
+			orgId: "org",
+			workItemId: "child",
+		});
+		expect(found.map((b) => b.id).sort()).toEqual([
+			"case-case",
+			"objective-objective",
+			"project-project",
+			"work_item-child",
+			"work_item-parent",
+		]);
+		// An agent session's Work is its one active Attempt's item, never a guess.
+		// Credit budgets need no Attempt reservation; the USD budget would.
+		await engine.exec(
+			"UPDATE work_budget_envelopes SET enabled=false, version=version+1 WHERE id='organization-org'",
+		);
+		await engine.exec(
+			"INSERT INTO external_agent_principals(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id) VALUES('agent','org','agent','Agent','api_key','binding','system','tedix'); INSERT INTO external_agent_sessions(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,started_at,last_seen_at) VALUES('session','org','agent','claude-code:session','claude-code','1','anthropic','claude','1','verified','2026-08-20T00:00:00.000Z','2026-08-20T00:00:00.000Z')",
+		);
+
+		const sessionWork = () =>
+			findSessionWorkItem(db, { orgId: "org", sessionId: "session" });
+		expect(await sessionWork()).toBeNull();
+		for (const [item, expected] of [
+			["child", "child"],
+			["parent", null],
+		] as const) {
+			await engine.query(
+				"INSERT INTO work_admissions(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,executor_session_id,external_session_key,decision,decided_at,expires_at,created_at) SELECT $1,org_id,id,version,admission_spec_revision,'external_agent','agent','session','claude-code:session','admitted','2026-08-20T00:00:00.000Z','2026-08-20T02:00:00.000Z','2026-08-20T00:00:00.000Z' FROM work_items WHERE id=$2",
+				[`admission-${item}`, item],
+			);
+			await engine.query(
+				"INSERT INTO work_attempts(id,admission_id,work_item_id,org_id,attempt_number,executor_type,executor_id,executor_session_id,external_session_key,runtime_state,started_at,heartbeat_at,expires_at) VALUES($1,$2,$3,'org',1,'external_agent','agent','session','claude-code:session','running','2026-08-20T00:00:00.000Z','2026-08-20T00:00:00.000Z','2026-08-20T02:00:00.000Z')",
+				[`attempt-${item}`, `admission-${item}`, item],
+			);
+			expect(await sessionWork()).toBe(expected);
+		}
+	});
+
+	it("holds new Attempts on a used-up stop credit budget until its limit is raised, telling owners once", async () => {
+		const { engine, db, envelope, now } = await stopCreditBudget(2_000_000);
+		await engine.exec(`
+			INSERT INTO work_items(id,org_id,title,disposition,project_id,work_class,purpose_exception_expires_at,admission_spec_revision,created_at)
+			VALUES('spend','org','Spend','accepted','project','hygiene','${LIVE_PURPOSE_EXCEPTION}','spend-revision','2026-08-20T00:00:00.000Z');
+		`);
+		const state = async () =>
+			(
+				await deriveWorkItemReadiness(db, {
+					orgId: "org",
+					workItemId: "spend",
+					derivedAt: now,
+				})
+			).state;
+		expect(await state()).not.toBe("budget_blocked");
+		const alert = {
+			orgId: "org",
+			envelopeId: envelope.id,
+			limitMicros: 2_000_000,
+			percent: 100 as const,
+			spentMicros: 2_000_000,
+			workItemId: "spend",
+			now,
+		};
+		await deliverCreditBudgetAlert(db, alert);
+		// The wallet's retry after a lost result adds no second card.
+		await deliverCreditBudgetAlert(db, alert);
+		const { rows: cards } = await engine.query<{ metadata: string }>(
+			"SELECT target_id AS target, project_id AS project, work_item_id AS work, metadata::text AS metadata FROM work_interactions WHERE metadata->>'envelopeId'=$1",
+			[envelope.id],
+		);
+
+		expect(cards).toHaveLength(1);
+		// On the project: an ended Attempt or finished Work must not withdraw it.
+		expect(cards[0]).toMatchObject({
+			target: "user",
+			project: "project",
+			work: null,
+		});
+		const cardMetadata = JSON.parse(cards[0]!.metadata);
+		expect(await creditBudgetCardCurrent(db, "org", cardMetadata)).toBe(true);
+		expect(cardMetadata.decisionDeck.options[0].effect).toEqual({
+			kind: "raise_budget_limit",
+			envelopeId: envelope.id,
+			expectedLimitMicros: 2_000_000,
+			limitMicros: 4_000_000,
+		});
+		expect(await state()).toBe("budget_blocked");
+		// An alert measured against an older limit tells nobody.
+		const raised = await updateWorkBudgetEnvelope(db, {
+			orgId: "org",
+			envelopeId: envelope.id,
+			// Recording the alert moved the version, as the raise effect rereads.
+			expectedVersion: envelope.version + 1,
+			limitMicros: 4_000_000,
+			now,
+		});
+		expect(raised.alertedPercent).toBe(0);
+		// The card for the old limit is now stale, so the Deck retires it.
+		expect(await creditBudgetCardCurrent(db, "org", cardMetadata)).toBe(false);
+		expect(await state()).not.toBe("budget_blocked");
+		expect(await deliverCreditBudgetAlert(db, alert)).toBe(0);
+	});
+
+	it("offers a positive raise for a used-up stop credit budget with a zero limit", async () => {
+		const { engine, db, envelope, now } = await stopCreditBudget(0);
+		await deliverCreditBudgetAlert(db, {
+			orgId: "org",
+			envelopeId: envelope.id,
+			limitMicros: 0,
+			percent: 100,
+			spentMicros: 0,
+			workItemId: null,
+			now,
+		});
+		const [card] = (
+			await engine.query(
+				"SELECT metadata::text AS metadata FROM work_interactions WHERE metadata->>'envelopeId'=$1",
+				[envelope.id],
+			)
+		).rows;
+
+		expect(
+			JSON.parse(String(card?.metadata)).decisionDeck.options[0].effect,
+		).toMatchObject({ expectedLimitMicros: 0, limitMicros: 1_000_000 });
+	});
+
+	it("filters the project before bounding scheduler candidates and rejects ended external sessions", async () => {
+		const { db, engine } = await postgresFixture();
+		await engine.exec(
+			`INSERT INTO projects(id,org_id,key,name,created_at) VALUES('night-project','org','NIGHT','Example night','2026-08-20T00:00:00.000Z'); UPDATE work_items SET disposition='accepted',priority_level='urgent' WHERE id='work'; INSERT INTO work_items(id,org_id,title,disposition,project_id,work_class,purpose_exception_expires_at,admission_spec_revision,created_at) VALUES('work2','org','Work 2','accepted','night-project','hygiene','${LIVE_PURPOSE_EXCEPTION}','revision-2','2026-08-20T00:00:00.000Z')`,
+		);
+
+		const page = await listReadyWork(db, {
+			...tediScope,
+			now: "2026-08-20T00:00:00.000Z",
+			projectId: "night-project",
+			candidateLimit: 1,
+			limit: 1,
+		});
+		expect(page.data.map((row) => row.workItem.id)).toEqual(["work2"]);
+		await engine.exec(`INSERT INTO work_items(id,org_id,title,disposition,work_class,purpose_exception_expires_at,admission_spec_revision,created_at)
+ SELECT 'bulk-'||i,'org','Item '||i,'accepted','hygiene','${LIVE_PURPOSE_EXCEPTION}','revision-'||i,'2026-08-20T00:00:00.000Z' FROM generate_series(0,100) i`);
+
+		const bulk = await listReadyWork(db, {
+			...tediScope,
+			now: "2026-08-20T00:00:00.000Z",
+			candidateLimit: 150,
+			limit: 150,
+		});
+		expect(bulk.data).toHaveLength(103);
+		const executor = await seedCodexSession(engine);
+		await engine.exec(
+			"UPDATE external_agent_sessions SET status='ended',ended_at='2026-08-20T00:01:00.000Z' WHERE id='session'",
+		);
+		await expect(
+			listReadyWork(db, {
+				orgId: "org",
+				...executor,
+				now: "2026-08-20T00:02:00.000Z",
+			}),
+		).rejects.toMatchObject({ code: "INVALID_PRINCIPAL" });
+	});
+
+	it("fails scheduler eligibility closed when dependency or budget facts truncate", async () => {
+		const { db, engine } = await postgresFixture();
+		await engine.exec(
+			"UPDATE work_items SET disposition='accepted' WHERE id='work'",
+		);
+		await engine.exec(`
+ INSERT INTO work_items(id,org_id,title,disposition,admission_spec_revision,created_at)
+ SELECT 'blocker-'||i,'org','Blocker','proposed','revision-'||i,'2026-08-20T00:00:00.000Z' FROM generate_series(1,11) i;
+ INSERT INTO work_item_relations(id,org_id,from_work_item_id,to_work_item_id,relation_type,created_at)
+ SELECT 'relation-'||i,'org','blocker-'||i,'work','blocks','2026-08-20T00:00:00.000Z' FROM generate_series(1,11) i;
+ `);
+		const scope = {
+			...tediScope,
+			now: "2026-08-20T01:00:00.000Z",
+			candidateLimit: 1,
+		};
+		const result = await listReadyWork(db, scope);
+
+		expect(result).toMatchObject({
+			data: [],
+			factsTruncated: true,
+			truncatedFacts: ["dependencies"],
+			ineligibleByReason: { dependencies_blocked: 1 },
+			graphTruncated: false,
+		});
+		await engine.exec(`
+ DELETE FROM work_item_relations;
+ INSERT INTO work_cases(id,org_id,project_id,title,kind,stage,accountable_owner_type,accountable_owner_id,opened_at,created_at)
+ SELECT 'case-'||i,'org','project','Incident','incident','investigating','system','tedix','2026-08-20T00:00:00.000Z','2026-08-20T00:00:00.000Z' FROM generate_series(1,5001) i;
+ INSERT INTO work_case_items(id,org_id,case_id,work_item_id,discovered_at)
+ SELECT 'link-'||id,'org',id,'work','2026-08-20T00:00:00.000Z' FROM work_cases;
+ INSERT INTO work_budget_envelopes(id,org_id,scope_type,scope_id,limit_micros,reservation_micros,currency,created_at)
+ SELECT 'budget-'||id,'org','case',id,10,1,'USD','2026-08-20T00:00:00.000Z' FROM work_cases;
+ `);
+		const budgets = await listReadyWork(db, scope);
+
+		expect(budgets).toMatchObject({
+			data: [],
+			factsTruncated: true,
+			truncatedFacts: ["budgets", "cases"],
+			ineligibleByReason: { evaluation_required: 1 },
+		});
+	});
+
+	it("orders scheduler candidates by deadline and numeric priority, bounds edges, and scores actual cost", async () => {
+		const { db, engine } = await postgresFixture();
+		await engine.exec(
+			`UPDATE work_items SET disposition='accepted',priority_level='urgent' WHERE id='work'; INSERT INTO work_items(id,org_id,title,disposition,priority_level,deadline,work_class,purpose_exception_expires_at,admission_spec_revision,created_at) VALUES('dated','org','Dated','accepted','low','2026-08-21T00:00:00.000Z','hygiene','${LIVE_PURPOSE_EXCEPTION}','dated-revision','2026-08-20T00:00:00.000Z'),('high','org','High','accepted','high',NULL,'hygiene','${LIVE_PURPOSE_EXCEPTION}','high-revision','2026-08-20T00:00:00.000Z'); INSERT INTO work_budget_envelopes(id,org_id,scope_type,scope_id,limit_micros,reservation_micros,currency,created_at) VALUES('cheap','org','work_item','work',2000000,1000000,'USD','2026-08-20T00:00:00.000Z'),('expensive','org','work_item','high',3000000,2000000,'USD','2026-08-20T00:00:00.000Z')`,
+		);
+
+		const scheduler = { ...tediScope, now: "2026-08-20T00:00:00.000Z" };
+		const bounded = await listReadyWork(db, {
+			...scheduler,
+			candidateLimit: 1,
+			limit: 1,
+		});
+		expect(bounded.data[0]?.workItem.id).toBe("work");
+		await engine.exec("UPDATE work_items SET deadline=NULL WHERE id='dated'");
+		const ranked = await listReadyWork(db, {
+			...scheduler,
+			candidateLimit: 3,
+			limit: 3,
+		});
+		expect(ranked.data.map((row) => row.workItem.id)).toEqual([
+			"work",
+			"high",
+			"dated",
+		]);
+		const capped = await listReadyWork(db, {
+			...scheduler,
+			candidateLimit: 3,
+			maxCostMicros: 1500000,
+		});
+		expect(capped.data.some((row) => row.workItem.id === "high")).toBe(false);
+		await engine.exec(
+			"UPDATE work_items SET disposition='completed',completed_at='2026-08-20T01:00:00.000Z' WHERE id IN ('work','dated','high')",
+		);
+		await engine.exec(`INSERT INTO work_items(id,org_id,title,disposition,work_class,purpose_exception_expires_at,admission_spec_revision,created_at)
+ SELECT 'node-'||i,'org','Item '||i,'accepted','hygiene','${LIVE_PURPOSE_EXCEPTION}','revision-'||i,'2026-08-20T00:00:00.000Z' FROM generate_series(0,11) i`);
+		await engine.exec(`INSERT INTO work_item_relations(id,org_id,from_work_item_id,to_work_item_id,relation_type,created_at)
+ SELECT 'edge-'||i||'-'||j,'org','node-'||i,'node-'||j,'blocks','2026-08-20T00:00:00.000Z'
+ FROM generate_series(0,11) i CROSS JOIN generate_series(0,11) j WHERE i<>j`);
+
+		const graph = await listReadyWork(db, {
+			...scheduler,
+			candidateLimit: 12,
+		});
+		expect(graph.graphTruncated).toBe(true);
+	});
+
+	it("rejects malformed authority keys and expires a stale pending approval before reproposal", async () => {
+		const { db, engine } = await postgresFixture();
+		await engine.exec(
+			`UPDATE work_items SET disposition='accepted', required_authorities='["deploy"]', risk_level='high', admission_spec_revision='revision-2', updated_at='2026-08-20T00:00:00.000Z', version=2 WHERE id='work'`,
+		);
+
+		const base = {
+			...workScope,
+			workItemVersion: 2,
+			proposal: { revision: 2 },
+			requesterType: "system" as const,
+			requesterId: "tedix",
+			approverType: "user" as const,
+			approverId: "user",
+			rationale: "Review elevated-risk admission",
+			expiresAt: "2026-08-20T03:00:00.000Z",
+			now: "2026-08-20T00:00:00.000Z",
+		};
+		await proposeWorkApproval(db, {
+			...base,
+			id: "old",
+			authorityKey: "deploy",
+			proposal: { revision: 1 },
+			expiresAt: "2026-08-20T01:00:00.000Z",
+		});
+		const next = await proposeWorkApproval(db, {
+			...base,
+			id: "new",
+			authorityKey: "deploy",
+			now: "2026-08-20T02:00:00.000Z",
+		});
+		expect(next.id).toBe("new");
+		expect(
+			(
+				await engine.query(
+					"SELECT status,resolved_at IS NOT NULL AS resolved,resolution_fence IS NOT NULL AS fenced FROM work_approval_proposals WHERE id='old'",
+				)
+			).rows[0],
+		).toEqual({ status: "expired", resolved: true, fenced: true });
+		await expect(
+			proposeWorkApproval(db, {
+				...base,
+				id: "malformed",
+				authorityKey: "risk.high",
+			}),
+		).rejects.toMatchObject({
+			code: "NOT_ELIGIBLE",
+			message: expect.stringContaining("is not required"),
+		});
+	});
+
+	it("releases only the losing admission after a real two-start active-slot collision", async () => {
+		const { db, engine } = await postgresFixture();
+		await engine.exec(
 			`UPDATE work_items SET disposition='accepted' WHERE id='work'; INSERT INTO work_resource_pools(id,org_id,resource_key,allocation_mode,capacity,created_at) VALUES('pool','org','browser','capacity',2,'2026-08-20T00:00:00.000Z'); INSERT INTO work_resource_requirements(org_id,work_item_id,resource_key,quantity,created_at,updated_at) VALUES('org','work','browser',1,'2026-08-20T00:00:00.000Z','2026-08-20T00:00:00.000Z'); INSERT INTO work_budget_envelopes(id,org_id,scope_type,scope_id,limit_micros,reservation_micros,currency,created_at) VALUES('envelope','org','work_item','work',120,60,'USD','2026-08-20T00:00:00.000Z'); INSERT INTO work_admissions(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at) SELECT 'winner-admission','org',id,version,admission_spec_revision,'tedi','tedi','admitted','2026-08-20T00:00:00.000Z','2026-08-20T02:00:00.000Z','2026-08-20T00:00:00.000Z' FROM work_items WHERE id='work'; INSERT INTO work_admissions(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at) SELECT 'loser-admission','org',id,version,admission_spec_revision,'tedi','tedi','admitted','2026-08-20T00:00:00.000Z','2026-08-20T02:00:00.000Z','2026-08-20T00:00:00.000Z' FROM work_items WHERE id='work'; INSERT INTO work_resource_reservations(id,org_id,admission_id,work_item_id,pool_id,pool_version,resource_key,quantity,state,reserved_at,expires_at) VALUES('winner-resource','org','winner-admission','work','pool',1,'browser',1,'active','2026-08-20T00:00:00.000Z','2026-08-20T02:00:00.000Z'),('loser-resource','org','loser-admission','work','pool',1,'browser',1,'active','2026-08-20T00:00:00.000Z','2026-08-20T02:00:00.000Z'); INSERT INTO work_budget_reservations(id,org_id,admission_id,work_item_id,envelope_id,envelope_version,amount_micros,state,reserved_at,expires_at) VALUES('winner-budget','org','winner-admission','work','envelope',1,60,'active','2026-08-20T00:00:00.000Z','2026-08-20T02:00:00.000Z'),('loser-budget','org','loser-admission','work','envelope',1,60,'active','2026-08-20T00:00:00.000Z','2026-08-20T02:00:00.000Z')`,
 		);
-		const db = createDbQueryClient(createD1Facade(sqlite));
+
 		const start = (admissionId: string) =>
 			startWorkItemAttempt(db, {
 				priceRunnerSample: async () => null,
@@ -1392,721 +1503,659 @@ describe("migrated Work factory raw-D1 invariants", () => {
 			code: "NOT_READY",
 		});
 		expect(
-			sqlite
-				.prepare("SELECT admission_id,runtime_state FROM work_attempts")
-				.all(),
+			(
+				await engine.query(
+					"SELECT admission_id,runtime_state FROM work_attempts",
+				)
+			).rows,
 		).toEqual([{ admission_id: "winner-admission", runtime_state: "running" }]);
 		for (const table of [
 			"work_resource_reservations",
 			"work_budget_reservations",
 		]) {
-			const holds = sqlite
-				.prepare(
+			const holds = (
+				await engine.query(
 					`SELECT admission_id,state FROM ${table} ORDER BY admission_id`,
 				)
-				.all();
+			).rows;
 			expect(holds).toEqual([
 				{ admission_id: "loser-admission", state: "released" },
 				{ admission_id: "winner-admission", state: "active" },
 			]);
 		}
 	});
-});
-
-it("records a Work owner's review wake for a human ask without changing its decision", async () => {
-	const sqlite = migratedWithTedi();
-	sqlite.exec(
-		"UPDATE work_items SET disposition='accepted',accountable_owner_type='tedi',accountable_owner_id='tedi' WHERE id='work'",
-	);
-	sqlite.exec("UPDATE tedis SET status='active' WHERE id='tedi'");
-	const db = createDbQueryClient(createD1Facade(sqlite));
-	const ask = await createWorkInteraction(db, {
-		id: "human-ask",
-		...workScope,
-		kind: "question",
-		subject: "Review the hold",
-		prompt: "A person must change the hold.",
-		creator: userActor,
-		targetType: "user",
-		targetId: "user",
-		metadata: { reason: "Execution remains held" },
-		now: "2026-08-20T00:00:00.000Z",
-	});
-	const now = "2026-08-24T00:00:00.000Z";
-	expect(
-		(await listDueWorkInteractionReviews(db, now)).map((row) => row.id),
-	).toEqual([ask.id]);
-	const before = sqlite
-		.prepare("SELECT * FROM work_interactions WHERE id=?")
-		.get(ask.id)!;
-	await recordWorkInteractionReviewWake(db, ask, now, "owner-review-run");
-	expect(
-		await listDueWorkInteractionReviews(db, "2026-08-24T00:02:00.000Z"),
-	).toEqual([]);
-	const after = sqlite
-		.prepare("SELECT * FROM work_interactions WHERE id=?")
-		.get(ask.id)!;
-	expect({ ...after, metadata: before.metadata }).toEqual(before);
-	expect(JSON.parse(String(after.metadata))).toEqual({
-		...ask.metadata,
-		followThrough: { reviewWakeVersion: 1, reviewRunId: "owner-review-run" },
-	});
-	expect(
-		sqlite
-			.prepare("SELECT count(*) AS n FROM work_interaction_responses")
-			.get(),
-	).toEqual({ n: 0 });
-	for (const change of [
-		"target_id='other'",
-		"version=version+1",
-		"status='resolved'",
-		"prompt='changed'",
-	])
-		expectSqlAbort(
-			sqlite,
-			`UPDATE work_interactions SET ${change},metadata=json_set(metadata,'$.followThrough.reviewRunId','forged') WHERE id='human-ask'`,
-			/interaction/,
+	it("records a Work owner's review wake for a human ask without changing its decision", async () => {
+		const { db, engine } = await postgresFixture();
+		await engine.exec(
+			"UPDATE work_items SET disposition='accepted',accountable_owner_type='tedi',accountable_owner_id='tedi' WHERE id='work'",
 		);
-	expectSqlAbort(
-		sqlite,
-		"UPDATE work_interactions SET metadata=json_set(metadata,'$.reason','changed','$.followThrough.reviewRunId','forged') WHERE id='human-ask'",
-		/interaction/,
-	);
-});
+		await engine.exec("UPDATE tedis SET status='active' WHERE id='tedi'");
 
-it("guards owner follow-through on a human ask with migrated D1 triggers", async () => {
-	const sqlite = migratedWithTedi();
-	sqlite.exec("UPDATE work_items SET disposition='accepted' WHERE id='work'");
-	const db = createDbQueryClient(createD1Facade(sqlite));
-	await createWorkInteraction(db, {
-		id: "ask",
-		...tediQuestion,
-		subject: "Fictional review",
-		prompt: "Original question or update",
-		now: "2026-08-20T22:00:00.000Z",
-	});
-	const reviewed = await reviewWorkInteraction(db, {
-		orgId: "org",
-		interactionId: "ask",
-		expectedVersion: 1,
-		actor: tediActor,
-		action: "reask",
-		note: "The source still needs a date.",
-		now: "2026-08-24T08:00:00.000Z",
-	});
-	expect(reviewed.version).toBe(2);
-	expect(reviewed.prompt).toBe("Original question or update");
-	expectSqlAbort(
-		sqlite,
-		"UPDATE work_interactions SET creator_id='someone-else',metadata=json_set(metadata,'$.followThrough.note','forged') WHERE id='ask'",
-		/immutable/,
-	);
-	expectSqlAbort(
-		sqlite,
-		"UPDATE work_interactions SET status='resolved',version=3,resolved_at='2026-08-24T08:01:00.000Z',resolution_fence='forged',metadata=json_set(metadata,'$.followThrough.note','forged') WHERE id='ask'",
-		/maintenance transition/,
-	);
-	expectSqlAbort(
-		sqlite,
-		"UPDATE work_interactions SET metadata=json_set(metadata,'$.unrelated','forged') WHERE id='ask'",
-		/delegation/,
-	);
-	await respondToWorkInteraction(db, {
-		id: "answer",
-		orgId: "org",
-		interactionId: "ask",
-		expectedVersion: 2,
-		responder: userActor,
-		responseKind: "answer",
-		body: "Monday",
-		resolvesRequest: true,
-		now: "2026-08-24T08:02:00.000Z",
-	});
-	sqlite.exec(
-		"INSERT INTO tedi_runtime_events(id,organization_id,tedi_id,kind,run_id,runtime_backend,created_at) VALUES ('action','org','tedi','tool.completed','follow-up','cloudflare-agents','2026-08-24T08:03:00.000Z')",
-	);
-	const receipt = await reviewWorkInteraction(db, {
-		orgId: "org",
-		interactionId: "ask",
-		expectedVersion: 3,
-		actor: tediActor,
-		action: "continued",
-		responseId: "answer",
-		evidenceId: "action",
-		note: "Updated the review date and checked it.",
-		now: "2026-08-24T08:04:00.000Z",
-	});
-	expect(receipt.metadata.followThrough).toMatchObject({
-		receipt: { responseId: "answer", evidenceId: "action" },
-	});
-});
+		const ask = await createWorkInteraction(db, reviewWakeAsk);
+		const now = "2026-08-24T00:00:00.000Z";
+		expect(
+			(await listDueWorkInteractionReviews(db, now)).map((row) => row.id),
+		).toEqual([ask.id]);
+		const readAsk = async () =>
+			(
+				await engine.query("SELECT * FROM work_interactions WHERE id=$1", [
+					ask.id,
+				])
+			).rows[0]!;
+		const before = await readAsk();
 
-async function reviewableAsk() {
-	const sqlite = migratedWithTedi();
-	sqlite.exec("UPDATE work_items SET disposition='accepted' WHERE id='work'");
-	const db = createDbQueryClient(createD1Facade(sqlite));
-	const ask = await createWorkInteraction(db, {
-		id: "ask",
-		...tediQuestion,
-		subject: "Review the handoff",
-		prompt: "Is this still needed?",
-		now: "2026-08-20T22:00:00.000Z",
+		await recordWorkInteractionReviewWake(db, ask, now, "owner-review-run");
+		expect(
+			await listDueWorkInteractionReviews(db, "2026-08-24T00:02:00.000Z"),
+		).toEqual([]);
+		const after = await readAsk();
+
+		expect({ ...after, metadata: before.metadata }).toEqual(before);
+		expect(after.metadata).toEqual({
+			...ask.metadata,
+			followThrough: { reviewWakeVersion: 1, reviewRunId: "owner-review-run" },
+		});
+		expect(
+			(await engine.query("SELECT id FROM work_interaction_responses")).rows,
+		).toEqual([]);
 	});
-	return {
-		db,
-		review: {
+	async function reviewableAsk() {
+		const { db, engine } = await postgresFixture();
+		await engine.exec(
+			"UPDATE work_items SET disposition='accepted' WHERE id='work'",
+		);
+
+		const ask = await createWorkInteraction(db, {
+			id: "ask",
+			...tediQuestion,
+			subject: "Review the handoff",
+			prompt: "Is this still needed?",
+			now: "2026-08-20T22:00:00.000Z",
+		});
+		return {
+			db,
+			engine,
+			review: {
+				orgId: "org",
+				interactionId: ask.id,
+				expectedVersion: ask.version,
+				actor: tediActor,
+			},
+		};
+	}
+
+	it("links a re-asked question's answer to the owner's follow-up action", async () => {
+		const { db, engine, review } = await reviewableAsk();
+		const reviewed = await reviewWorkInteraction(db, {
+			...review,
+			action: "reask",
+			note: "The source still needs a date.",
+			now: "2026-08-24T08:00:00.000Z",
+		});
+		expect(reviewed.prompt).toBe("Is this still needed?");
+		await respondToWorkInteraction(db, {
+			id: "answer",
 			orgId: "org",
-			interactionId: ask.id,
-			expectedVersion: ask.version,
-			actor: tediActor,
-		},
-	};
-}
-
-it("reports an unknown ask as not found but refuses another caller on a real ask", async () => {
-	const { db, review: scope } = await reviewableAsk();
-	const review = {
-		...scope,
-		action: "close",
-		note: "Review decision",
-		now: "2026-08-24T08:00:00.000Z",
-	} as const;
-	await expect(
-		reviewWorkInteraction(db, {
+			interactionId: "ask",
+			expectedVersion: 2,
+			responder: userActor,
+			responseKind: "answer",
+			body: "Monday",
+			resolvesRequest: true,
+			now: "2026-08-24T08:02:00.000Z",
+		});
+		await engine.exec(
+			"INSERT INTO tedi_runtime_events(id,organization_id,tedi_id,kind,run_id,runtime_backend,created_at) VALUES ('action','org','tedi','tool.completed','follow-up','cloudflare-agents','2026-08-24T08:03:00.000Z')",
+		);
+		const receipt = await reviewWorkInteraction(db, {
 			...review,
-			interactionId: "random-request-id",
-		}),
-	).rejects.toMatchObject({ code: "NOT_FOUND" });
-	await expect(
-		reviewWorkInteraction(db, {
-			...review,
-			actor: userActor,
-		}),
-	).rejects.toMatchObject({ code: "INVALID_PRINCIPAL" });
-});
+			expectedVersion: 3,
+			action: "continued",
+			responseId: "answer",
+			evidenceId: "action",
+			note: "Updated the review date and checked it.",
+			now: "2026-08-24T08:04:00.000Z",
+		});
+		expect(receipt.metadata.followThrough).toMatchObject({
+			receipt: { responseId: "answer", evidenceId: "action" },
+		});
+	});
 
-it("replays a racing re-ask and a later close without accepting different decisions", async () => {
-	const { db, review: scope } = await reviewableAsk();
-	for (const [action, status, version, now] of [
-		["reask", "open", 1, "2026-08-24T08:00:00.000Z"],
-		["close", "cancelled", 2, "2026-08-27T08:00:00.000Z"],
-	] as const) {
+	it("reports an unknown ask as not found but refuses another caller on a real ask", async () => {
+		const { db, review: scope } = await reviewableAsk();
 		const review = {
 			...scope,
-			expectedVersion: version,
-			action,
-			note: action === "reask" ? "Still needed." : "No longer needed.",
-			now,
-		};
-		const [first, concurrentRetry] = await Promise.all([
-			reviewWorkInteraction(db, review),
-			reviewWorkInteraction(db, review),
-		]);
-		expect(first).toMatchObject({ status, version: version + 1 });
-		expect(concurrentRetry).toEqual(first);
-		if (action === "close")
-			expect(await reviewWorkInteraction(db, review)).toEqual(first);
+			action: "close",
+			note: "Review decision",
+			now: "2026-08-24T08:00:00.000Z",
+		} as const;
 		await expect(
-			reviewWorkInteraction(db, { ...review, note: "A different decision." }),
-		).rejects.toMatchObject({ code: "CONFLICT" });
-	}
-});
-
-async function historicalAsk() {
-	const sqlite = migratedWithTedi();
-	sqlite.exec(
-		"UPDATE work_items SET disposition='accepted',accountable_owner_type='user',accountable_owner_id='user',source_session_key='codex:lead' WHERE id='work'; UPDATE tedis SET status='active' WHERE id='tedi'",
-	);
-	const db = createDbQueryClient(createD1Facade(sqlite));
-	// Historical asks stay actionable after settlement stops creating them.
-	const ask = await createWorkInteraction(db, {
-		id: "historical-ask",
-		...tediQuestion,
-		subject: "Confirm the address and send the reply",
-		prompt: "Draft prepared: /docs/example-reply",
-		metadata: {
-			laneHandoff: {
-				key: "confirm",
-				nextClick: "Confirm the address and send the reply",
-				requestId: "historical-ledger",
-			},
-		},
-		reviewAfterDays: 7,
-		now: "2026-08-20T00:20:00.000Z",
+			reviewWorkInteraction(db, {
+				...review,
+				interactionId: "random-request-id",
+			}),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		await expect(
+			reviewWorkInteraction(db, {
+				...review,
+				actor: userActor,
+			}),
+		).rejects.toMatchObject({ code: "INVALID_PRINCIPAL" });
 	});
-	sqlite.exec(
-		"INSERT INTO agent_session_requests(id,organization_id,user_id,harness,session_key,kind,text,status,evidence,source_at,source_key,status_changed_at) VALUES('historical-ledger','org','user','codex','lead','ask','Review','waiting_on_user','/work/interactions/historical-ask','2026-08-20T00:20:00.000Z','historical','2026-08-20T00:20:00.000Z')",
-	);
-	return { sqlite, db, interactionId: ask.id };
-}
 
-describe("lane human handoffs with production triggers", () => {
-	it.each([
-		["close", "cancelled"],
-		["done", "done"],
-	] as const)(
-		"keeps a historical ask's session ledger in step on %s",
-		async (action, ledger) => {
-			const { db, sqlite, interactionId } = await historicalAsk();
-			const now = "2026-08-27T08:00:00.000Z";
-			const scope = { orgId: "org", interactionId, expectedVersion: 1, now };
+	it("replays a racing re-ask and a later close without accepting different decisions", async () => {
+		const { db, review: scope } = await reviewableAsk();
+		for (const [action, status, version, now] of [
+			["reask", "open", 1, "2026-08-24T08:00:00.000Z"],
+			["close", "cancelled", 2, "2026-08-27T08:00:00.000Z"],
+		] as const) {
+			const review = {
+				...scope,
+				expectedVersion: version,
+				action,
+				note: action === "reask" ? "Still needed." : "No longer needed.",
+				now,
+			};
+			const [first, concurrentRetry] = await Promise.all([
+				reviewWorkInteraction(db, review),
+				reviewWorkInteraction(db, review),
+			]);
+			expect(first).toMatchObject({ status, version: version + 1 });
+			expect(concurrentRetry).toEqual(first);
 			if (action === "close")
-				await reviewWorkInteraction(db, {
-					...scope,
-					actor: tediActor,
-					action,
-					note: "The draft is no longer relevant",
-				});
-			else
-				await respondToWorkInteraction(db, {
-					...scope,
-					id: "done",
-					responder: userActor,
-					responseKind: "answer",
-					body: "Done",
-					resolvesRequest: true,
-					metadata: { laneAction: "done" },
-				});
-			expect(
-				sqlite.prepare("SELECT status FROM agent_session_requests").get()!
-					.status,
-			).toBe(ledger);
-		},
-	);
-});
+				expect(await reviewWorkInteraction(db, review)).toEqual(first);
+			await expect(
+				reviewWorkInteraction(db, { ...review, note: "A different decision." }),
+			).rejects.toMatchObject({ code: "CONFLICT" });
+		}
+	});
 
-it("replays concurrent interaction creates without overwriting a later answer", async () => {
-	const sqlite = migratedWithTedi();
-	const db = createDbQueryClient(createD1Facade(sqlite));
-	const params = {
-		id: "deterministic-ask",
-		...tediQuestion,
-		subject: "Review the source",
-		prompt: "Original question",
-		now: "2026-08-20T12:00:00.000Z",
-	};
-	const [first, replay] = await Promise.all([
-		createWorkInteraction(db, params),
-		createWorkInteraction(db, params),
-	]);
-	expect(replay).toEqual(first);
-	await respondToWorkInteraction(db, {
-		id: "answer",
-		orgId: "org",
-		interactionId: params.id,
-		expectedVersion: 1,
-		responder: userActor,
-		responseKind: "answer",
-		body: "Reviewed",
-		resolvesRequest: true,
-		now: "2026-08-20T13:00:00.000Z",
+	async function historicalAsk() {
+		const { db, engine } = await postgresFixture();
+		await engine.exec(
+			"UPDATE work_items SET disposition='accepted',accountable_owner_type='user',accountable_owner_id='user',source_session_key='codex:lead' WHERE id='work'; UPDATE tedis SET status='active' WHERE id='tedi'",
+		);
+
+		// Historical asks stay actionable after settlement stops creating them.
+		const ask = await createWorkInteraction(db, {
+			id: "historical-ask",
+			...tediQuestion,
+			subject: "Confirm the address and send the reply",
+			prompt: "Draft prepared: /docs/example-reply",
+			metadata: {
+				laneHandoff: {
+					key: "confirm",
+					nextClick: "Confirm the address and send the reply",
+					requestId: "historical-ledger",
+				},
+			},
+			reviewAfterDays: 7,
+			now: "2026-08-20T00:20:00.000Z",
+		});
+		await engine.exec(
+			"INSERT INTO agent_session_requests(id,organization_id,user_id,harness,session_key,kind,text,status,evidence,source_at,source_key,status_changed_at) VALUES('historical-ledger','org','user','codex','lead','ask','Review','waiting_on_user','/work/interactions/historical-ask','2026-08-20T00:20:00.000Z','historical','2026-08-20T00:20:00.000Z')",
+		);
+		return { engine, db, interactionId: ask.id };
+	}
+
+	describe("lane human handoffs on Postgres", () => {
+		it.each([
+			["close", "cancelled"],
+			["done", "done"],
+		] as const)(
+			"keeps a historical ask's session ledger in step on %s",
+			async (action, ledger) => {
+				const { db, engine, interactionId } = await historicalAsk();
+				const now = "2026-08-27T08:00:00.000Z";
+				const scope = { orgId: "org", interactionId, expectedVersion: 1, now };
+				if (action === "close")
+					await reviewWorkInteraction(db, {
+						...scope,
+						actor: tediActor,
+						action,
+						note: "The draft is no longer relevant",
+					});
+				else
+					await respondToWorkInteraction(db, {
+						...scope,
+						id: "done",
+						responder: userActor,
+						responseKind: "answer",
+						body: "Done",
+						resolvesRequest: true,
+						metadata: { laneAction: "done" },
+					});
+				expect(
+					(await engine.query("SELECT status FROM agent_session_requests"))
+						.rows[0]!.status,
+				).toBe(ledger);
+			},
+		);
 	});
-	const before = sqlite.prepare("SELECT * FROM work_interactions").get();
-	const retried = await createWorkInteraction(db, {
-		...params,
-		prompt: "Stale retry must not replace the question",
-		metadata: { retry: true },
-		now: "2026-08-20T14:00:00.000Z",
-	});
-	expect(retried).toMatchObject({ status: "resolved", version: 2 });
-	expect(sqlite.prepare("SELECT * FROM work_interactions").all()).toEqual([
-		before,
-	]);
-	expect(
-		sqlite.prepare("SELECT id,body FROM work_interaction_responses").all(),
-	).toEqual([{ id: "answer", body: "Reviewed" }]);
-	await expect(
-		createWorkInteraction(db, {
+
+	it("replays concurrent interaction creates without overwriting a later answer", async () => {
+		const { db, engine } = await postgresFixture();
+
+		const params = {
+			id: "deterministic-ask",
+			...tediQuestion,
+			subject: "Review the source",
+			prompt: "Original question",
+			now: "2026-08-20T12:00:00.000Z",
+		};
+		const [first, replay] = await Promise.all([
+			createWorkInteraction(db, params),
+			createWorkInteraction(db, params),
+		]);
+		expect(replay).toEqual(first);
+		await respondToWorkInteraction(db, {
+			id: "answer",
+			orgId: "org",
+			interactionId: params.id,
+			expectedVersion: 1,
+			responder: userActor,
+			responseKind: "answer",
+			body: "Reviewed",
+			resolvesRequest: true,
+			now: "2026-08-20T13:00:00.000Z",
+		});
+		const before = (await engine.query("SELECT * FROM work_interactions"))
+			.rows[0];
+		const retried = await createWorkInteraction(db, {
 			...params,
-			creator: { type: "system", id: "tedix" },
-		}),
-	).rejects.toThrow("CONFLICT");
-});
+			prompt: "Stale retry must not replace the question",
+			metadata: { retry: true },
+			now: "2026-08-20T14:00:00.000Z",
+		});
+		expect(retried).toMatchObject({ status: "resolved", version: 2 });
+		expect(
+			(await engine.query("SELECT * FROM work_interactions")).rows,
+		).toEqual([before]);
+		expect(
+			(await engine.query("SELECT id,body FROM work_interaction_responses"))
+				.rows,
+		).toEqual([{ id: "answer", body: "Reviewed" }]);
+		await expect(
+			createWorkInteraction(db, {
+				...params,
+				creator: { type: "system", id: "tedix" },
+			}),
+		).rejects.toThrow("CONFLICT");
+	});
 
-it("does not treat another organization's interaction ID as a replay or suppress insert guards", async () => {
-	const sqlite = migrated();
-	seedCore(sqlite);
-	const db = createDbQueryClient(createD1Facade(sqlite));
-	sqlite.exec(`
+	it("does not treat another organization's interaction ID as a replay", async () => {
+		const { db, engine } = await postgresFixture();
+
+		await engine.exec(`
 		INSERT INTO organizations(id,name,slug) VALUES('foreign','Foreign','foreign');
 		INSERT INTO projects(id,org_id,key,name,created_at) VALUES('foreign-project','foreign','foreign','Foreign','2026-08-20T00:00:00.000Z');
 		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,status) VALUES('foreign-member','foreign','user','user','user@example.com','active');
 	`);
-	const params = {
-		id: "shared-id",
-		orgId: "org",
-		projectId: "project",
-		kind: "coordination" as const,
-		subject: "Update",
-		prompt: "Original",
-		creator: { type: "system" as const, id: "tedix" },
-		targetType: "user" as const,
-		targetId: "user",
-		now: "2026-08-20T12:00:00.000Z",
-	};
-	await createWorkInteraction(db, params);
-	await expect(
-		createWorkInteraction(db, {
-			...params,
-			orgId: "foreign",
-			projectId: "foreign-project",
-		}),
-	).rejects.toThrow();
-	sqlite.exec(
-		"CREATE TRIGGER reject_interaction BEFORE INSERT ON work_interactions BEGIN SELECT RAISE(ABORT,'insert rejected'); END",
-	);
-	await expect(
-		createWorkInteraction(db, { ...params, id: "new-id" }),
-	).rejects.toThrow();
-	expect(
-		sqlite.prepare("SELECT id,org_id FROM work_interactions").all(),
-	).toEqual([{ id: "shared-id", org_id: "org" }]);
-});
+		await createWorkInteraction(db, projectUpdate);
+		await expect(
+			createWorkInteraction(db, {
+				...projectUpdate,
+				orgId: "foreign",
+				projectId: "foreign-project",
+			}),
+		).rejects.toThrow();
+		expect(
+			(await engine.query("SELECT id,org_id FROM work_interactions")).rows,
+		).toEqual([{ id: "shared-id", org_id: "org" }]);
+	});
 
-describe("atomic admission and Attempt start", () => {
-	async function prepared() {
-		const sqlite = migratedWithTedi();
-		sqlite.exec(`
+	describe("atomic admission and Attempt start", () => {
+		async function prepared() {
+			const { db, engine } = await postgresFixture();
+			await engine.exec(`
 			UPDATE work_items SET disposition='accepted',max_attempts=1 WHERE id='work';
 			INSERT INTO work_resource_pools(id,org_id,resource_key,allocation_mode,capacity,created_at) VALUES('pool','org','browser','exclusive',1,'2026-08-20T00:00:00.000Z');
 			INSERT INTO work_resource_requirements(org_id,work_item_id,resource_key,quantity,created_at,updated_at) VALUES('org','work','browser',1,'2026-08-20T00:00:00.000Z','2026-08-20T00:00:00.000Z');
 			INSERT INTO work_budget_envelopes(id,org_id,scope_type,scope_id,limit_micros,reservation_micros,currency,created_at) VALUES('budget','org','work_item','work',100,60,'USD','2026-08-20T00:00:00.000Z');
 		`);
-		const db = createDbQueryClient(createD1Facade(sqlite));
-		const params = {
-			id: "start",
-			...workScope,
-			expectedWorkItemVersion: 1,
-			expectedAdmissionSpecRevision: "revision-1",
-			...tediAdmission,
-			now: "2026-08-20T01:00:00.000Z",
-		};
-		const admission = await prepareWorkAdmission(db, params);
-		const start = (plan = admission, expiresAt = plan.expiresAt) =>
-			startWorkItemAttempt(db, {
-				priceRunnerSample: async () => null,
+
+			const params = {
+				id: "start",
 				...workScope,
-				admissionId: plan.id,
-				admission: plan,
-				executor: tediActor,
-				expiresAt,
-				startedAt: params.now,
-			});
-		return { sqlite, db, params, admission, start };
-	}
+				expectedWorkItemVersion: 1,
+				expectedAdmissionSpecRevision: "revision-1",
+				...tediAdmission,
+				now: "2026-08-20T01:00:00.000Z",
+			};
+			const admission = await prepareWorkAdmission(db, params);
+			const start = (plan = admission, expiresAt = plan.expiresAt) =>
+				startWorkItemAttempt(db, {
+					priceRunnerSample: async () => null,
+					...workScope,
+					admissionId: plan.id,
+					admission: plan,
+					executor: tediActor,
+					expiresAt,
+					startedAt: params.now,
+				});
+			return { engine, db, params, admission, start };
+		}
 
-	it.each(["abandoned", "started"])(
-		"releases only unused holds (%s)",
-		async (state) => {
-			const { sqlite, db, params, admission, start } = await prepared();
-			if (state === "started") await start();
-			else await evaluateAndRecordWorkAdmission(db, params);
-			await releaseWorkAdmissionHolds(db, {
-				orgId: params.orgId,
-				admissionId: admission.id,
-				now: params.now,
-			});
+		it.each(["abandoned", "started"])(
+			"releases only unused holds (%s)",
+			async (state) => {
+				const { engine, db, params, admission, start } = await prepared();
+				if (state === "started") await start();
+				else await evaluateAndRecordWorkAdmission(db, params);
+				await releaseWorkAdmissionHolds(db, {
+					orgId: params.orgId,
+					admissionId: admission.id,
+					now: params.now,
+				});
 
-			const holds = [{ state: state === "started" ? "active" : "released" }];
-			for (const kind of ["resource", "budget"])
-				expect(
-					sqlite.prepare(`SELECT state FROM work_${kind}_reservations`).all(),
-				).toEqual(holds);
-		},
-	);
+				const holds = [{ state: state === "started" ? "active" : "released" }];
+				for (const kind of ["resource", "budget"])
+					expect(
+						(await engine.query(`SELECT state FROM work_${kind}_reservations`))
+							.rows,
+					).toEqual(holds);
+			},
+		);
 
-	it("admits and starts snake_case required capabilities through a kebab-case org slug", async () => {
-		const sqlite = migratedWithTedi();
-		sqlite.exec(`
+		it("admits and starts snake_case required capabilities through a kebab-case org slug", async () => {
+			const { db, engine } = await postgresFixture();
+			await engine.exec(`
 			UPDATE work_items SET disposition='accepted',required_capabilities='["ci_run_read"]',admission_spec_revision='revision-2',version=2 WHERE id='work';
 		`);
-		const db = createDbQueryClient(createD1Facade(sqlite));
-		const params = {
-			id: "slug",
-			...workScope,
-			expectedWorkItemVersion: 2,
-			expectedAdmissionSpecRevision: "revision-2",
-			...tediAdmission,
-			now: "2026-08-20T01:00:00.000Z",
-		};
-		expect((await previewWorkAdmission(db, params)).rejection?.code).toBe(
-			"capability_blocked",
-		);
-		sqlite.exec(
-			"INSERT INTO org_capabilities(id,organization_id,name,slug,pace_layer,status,created_at) VALUES('cap','org','CI run read','ci-run-read','record','active','2026-08-20T00:00:00.000Z'); INSERT INTO capability_links(id,capability_id,organization_id,entity_kind,entity_id,created_at) VALUES('link','cap','org','tedi','tedi','2026-08-20T00:00:00.000Z')",
-		);
-		const admission = await prepareWorkAdmission(db, params);
-		const started = await startWorkItemAttempt(db, {
-			priceRunnerSample: async () => null,
-			...workScope,
-			admissionId: admission.id,
-			admission,
-			executor: tediActor,
-			expiresAt: admission.expiresAt,
-			startedAt: params.now,
-		});
-		expect(started.attempt.runtimeState).toBe("running");
-	});
 
-	it("shared approval policy keeps runtime and Work receipts separate and fences a changed policy", async () => {
-		const f = await prepared();
-		await createOsApprovalRule(f.db, {
-			id: "named",
-			organizationId: "org",
-			subject: "both",
-			actionKind: "*",
-			riskLevel: null,
-			decision: "require_approval",
-			authorityKey: "safety",
-			approverType: "user",
-			approverId: "user",
-			createdByKind: "user",
-			createdById: "user",
-		});
-		const policy = await getOrganizationApprovalPolicy(f.db, "org");
-		const authorityKey = requiredWorkAdmissionAuthorities(
-			{ requiredAuthorities: [], riskLevel: "low" },
-			policy,
-		)[0]!;
-		const runtimeDb = createDbClient(createD1Facade(f.sqlite));
-		await createApprovalRequest(runtimeDb, {
-			id: "runtime",
-			orgId: "org",
-			tediId: "tedi",
-			actionType: "test",
-			description: "A fictional action",
-			payload: { riskTier: "low" },
-			createdAt: "2026-08-20T01:00:00.000Z",
-			expiresAt: "2099-01-01T00:00:00.000Z",
-		});
-		expect(
-			await resolveApprovalRequest(runtimeDb, "runtime", {
-				status: "approved",
-				resolvedBy: "policy",
-			}),
-		).toBeUndefined();
-		expect(
-			(
-				await resolveApprovalRequest(runtimeDb, "runtime", {
-					status: "approved",
-					resolvedBy: "user:user",
-					policyDecider: userActor,
-				})
-			)?.status,
-		).toBe("approved");
-		expect((await previewWorkAdmission(f.db, f.params)).rejection?.code).toBe(
-			"approval_blocked",
-		);
-		const propose = (
-			id: string,
-			key: string,
-			approver: { type: "user" | "tedi"; id: string } = userActor,
-		) =>
-			proposeWorkApproval(f.db, {
+			const params = {
+				id: "slug",
 				...workScope,
-				id,
-				workItemVersion: 1,
-				authorityKey: key,
-				proposal: {},
-				requesterType: "tedi",
-				requesterId: "tedi",
-				approverType: approver.type,
-				approverId: approver.id,
-				rationale: "review",
-				expiresAt: "2026-08-20T02:00:00.000Z",
-				now: f.params.now,
+				expectedWorkItemVersion: 2,
+				expectedAdmissionSpecRevision: "revision-2",
+				...tediAdmission,
+				now: "2026-08-20T01:00:00.000Z",
+			};
+			expect((await previewWorkAdmission(db, params)).rejection?.code).toBe(
+				"capability_blocked",
+			);
+			await engine.exec(
+				"INSERT INTO org_capabilities(id,organization_id,name,slug,pace_layer,status,created_at) VALUES('cap','org','CI run read','ci-run-read','record','active','2026-08-20T00:00:00.000Z'); INSERT INTO capability_links(id,capability_id,organization_id,entity_kind,entity_id,created_at) VALUES('link','cap','org','tedi','tedi','2026-08-20T00:00:00.000Z')",
+			);
+			const admission = await prepareWorkAdmission(db, params);
+			const started = await startWorkItemAttempt(db, {
+				priceRunnerSample: async () => null,
+				...workScope,
+				admissionId: admission.id,
+				admission,
+				executor: tediActor,
+				expiresAt: admission.expiresAt,
+				startedAt: params.now,
 			});
-		const approve = (proposal: { id: string; version: number }) =>
-			decideWorkApproval(f.db, {
-				id: `${proposal.id}-decision`,
-				orgId: "org",
-				proposalId: proposal.id,
-				expectedVersion: proposal.version,
-				decision: "approved",
-				deciderType: "user",
-				deciderId: "user",
-				rationale: "reviewed",
-				now: f.params.now,
-			});
-		await expect(
-			propose("wrong", authorityKey, { type: "tedi", id: "tedi" }),
-		).rejects.toThrow(/named approver/);
-		await approve(await propose("named-proposal", authorityKey));
-		const admission = await prepareWorkAdmission(f.db, f.params);
-		await setOsApprovalRuleEnabled(
-			f.db,
-			{ organizationId: "org", ruleId: "named" },
-			false,
-		);
-		await setOsApprovalRuleEnabled(
-			f.db,
-			{ organizationId: "org", ruleId: "named" },
-			true,
-		);
-		await expect(f.start(admission)).rejects.toThrow();
-		expect((await previewWorkAdmission(f.db, f.params)).rejection?.code).toBe(
-			"approval_blocked",
-		);
-		const currentKey = requiredWorkAdmissionAuthorities(
-			{ requiredAuthorities: [], riskLevel: "medium" },
-			await getOrganizationApprovalPolicy(f.db, "org"),
-		)[0]!;
-		await approve(await propose("current-proposal", currentKey));
-		const ready = await prepareWorkAdmission(f.db, f.params);
-		expect((await f.start(ready)).attempt.runtimeState).toBe("running");
-	});
+			expect(started.attempt.runtimeState).toBe("running");
+		});
 
-	it("runtime named votes are independent, conjunctive and invalidated by a new policy revision", async () => {
-		const f = await prepared();
-		f.sqlite.exec(
-			"INSERT INTO users(id,email) VALUES('second','second@example.com'); INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,status) VALUES('second-member','org','second','second','second@example.com','active')",
-		);
-		for (const approverId of ["user", "second"])
+		it("shared approval policy keeps runtime and Work receipts separate and fences a changed policy", async () => {
+			const f = await prepared();
 			await createOsApprovalRule(f.db, {
-				id: approverId,
+				id: "named",
 				organizationId: "org",
 				subject: "both",
 				actionKind: "*",
+				riskLevel: null,
 				decision: "require_approval",
 				authorityKey: "safety",
 				approverType: "user",
-				approverId,
+				approverId: "user",
 				createdByKind: "user",
 				createdById: "user",
 			});
-		const db = createDbClient(createD1Facade(f.sqlite));
-		await createApprovalRequest(db, {
-			id: "votes",
-			orgId: "org",
-			tediId: "tedi",
-			actionType: "test",
-			description: "A fictional action",
-			payload: { riskTier: "low" },
-			createdAt: f.params.now,
-			expiresAt: "2099-01-01T00:00:00.000Z",
-		});
-		const decide = (id: string, type: "user" | "tedi" = "user") =>
-			resolveApprovalRequest(db, "votes", {
-				status: "approved",
-				resolvedBy: `${type}:${id}`,
-				policyDecider: { type, id },
+			const policy = await getOrganizationApprovalPolicy(f.db, "org");
+			const authorityKey = requiredWorkAdmissionAuthorities(
+				{ requiredAuthorities: [], riskLevel: "low" },
+				policy,
+			)[0]!;
+			const runtimeDb = f.db;
+			await createApprovalRequest(runtimeDb, {
+				id: "runtime",
+				orgId: "org",
+				tediId: "tedi",
+				actionType: "test",
+				description: "A fictional action",
+				payload: { riskTier: "low" },
+				createdAt: "2026-08-20T01:00:00.000Z",
+				expiresAt: "2099-01-01T00:00:00.000Z",
 			});
-		expect(await decide("tedi", "tedi")).toBeUndefined();
-		expect((await decide("user"))?.status).toBe("pending");
-		expect((await decide("user"))?.status).toBe("pending");
-		await setOsApprovalRuleEnabled(
-			f.db,
-			{ organizationId: "org", ruleId: "user" },
-			true,
-		);
-		expect((await decide("second"))?.status).toBe("pending");
-		expect((await decide("user"))?.status).toBe("approved");
-	});
-
-	it("prepares claims without writing holds, then starts with one expiry and no competing records", async () => {
-		const f = await prepared();
-		expect(f.admission.resourceClaims).toEqual([
-			{ poolId: "pool", resourceKey: "browser", quantity: 1, capacity: 1 },
-		]);
-		for (const kind of ["resource", "budget"])
 			expect(
-				f.sqlite.prepare(`SELECT id FROM work_${kind}_reservations`).all(),
-			).toEqual([]);
-		const competitor = await prepareWorkAdmission(f.db, {
-			...f.params,
-			id: "competing",
+				await resolveApprovalRequest(runtimeDb, "runtime", {
+					status: "approved",
+					resolvedBy: "policy",
+				}),
+			).toBeUndefined();
+			expect(
+				(
+					await resolveApprovalRequest(runtimeDb, "runtime", {
+						status: "approved",
+						resolvedBy: "user:user",
+						policyDecider: userActor,
+					})
+				)?.status,
+			).toBe("approved");
+			expect((await previewWorkAdmission(f.db, f.params)).rejection?.code).toBe(
+				"approval_blocked",
+			);
+			const propose = (
+				id: string,
+				key: string,
+				approver: { type: "user" | "tedi"; id: string } = userActor,
+			) =>
+				proposeWorkApproval(f.db, {
+					...workScope,
+					id,
+					workItemVersion: 1,
+					authorityKey: key,
+					proposal: {},
+					requesterType: "tedi",
+					requesterId: "tedi",
+					approverType: approver.type,
+					approverId: approver.id,
+					rationale: "review",
+					expiresAt: "2026-08-20T02:00:00.000Z",
+					now: f.params.now,
+				});
+			const approve = (proposal: { id: string; version: number }) =>
+				decideWorkApproval(f.db, {
+					id: `${proposal.id}-decision`,
+					orgId: "org",
+					proposalId: proposal.id,
+					expectedVersion: proposal.version,
+					decision: "approved",
+					deciderType: "user",
+					deciderId: "user",
+					rationale: "reviewed",
+					now: f.params.now,
+				});
+			await expect(
+				propose("wrong", authorityKey, { type: "tedi", id: "tedi" }),
+			).rejects.toThrow(/named approver/);
+			await approve(await propose("named-proposal", authorityKey));
+			const admission = await prepareWorkAdmission(f.db, f.params);
+			await setOsApprovalRuleEnabled(
+				f.db,
+				{ organizationId: "org", ruleId: "named" },
+				false,
+			);
+			await setOsApprovalRuleEnabled(
+				f.db,
+				{ organizationId: "org", ruleId: "named" },
+				true,
+			);
+			await expect(f.start(admission)).rejects.toThrow();
+			expect((await previewWorkAdmission(f.db, f.params)).rejection?.code).toBe(
+				"approval_blocked",
+			);
+			const currentKey = requiredWorkAdmissionAuthorities(
+				{ requiredAuthorities: [], riskLevel: "medium" },
+				await getOrganizationApprovalPolicy(f.db, "org"),
+			)[0]!;
+			await approve(await propose("current-proposal", currentKey));
+			const ready = await prepareWorkAdmission(f.db, f.params);
+			expect((await f.start(ready)).attempt.runtimeState).toBe("running");
 		});
-		const { attempt } = await f.start(f.admission, "2026-08-20T02:00:00.000Z");
-		expect(attempt.expiresAt).toBe(f.admission.expiresAt);
-		await expect(f.start(competitor)).rejects.toMatchObject({
-			rejectionCode: "already_running",
-		});
-		for (const [table, idColumn] of [
-			["work_admissions", "id"],
-			["work_resource_reservations", "admission_id"],
-			["work_budget_reservations", "admission_id"],
-		]) {
-			const rows = f.sqlite
-				.prepare(`SELECT ${idColumn} AS admission, expires_at FROM ${table}`)
-				.all();
-			expect(rows).toEqual([
-				{ admission: "start", expires_at: attempt.expiresAt },
-			]);
-		}
-	});
 
-	it.each([
-		[
-			"specification",
-			"stale_specification",
-			"UPDATE work_items SET version=2 WHERE id='work'",
-		],
-		[
-			"attempt cap",
-			"stale_specification",
-			"UPDATE work_items SET max_attempts=0 WHERE id='work'",
-		],
-		[
-			"resource",
-			"resource_blocked",
-			"UPDATE work_resource_pools SET enabled=0,version=version+1 WHERE id='pool'",
-		],
-		[
-			"budget",
-			"budget_blocked",
-			"UPDATE work_budget_envelopes SET limit_micros=0,reservation_micros=0,version=version+1 WHERE id='budget'",
-		],
-	])(
-		"rolls back the complete start after a changed %s",
-		async (_gate, rejectionCode, change) => {
+		it("runtime named votes are independent, conjunctive and invalidated by a new policy revision", async () => {
 			const f = await prepared();
-			f.sqlite.exec(change);
-			await expect(f.start()).rejects.toMatchObject({ rejectionCode });
-			for (const table of [
-				"work_admissions",
-				"work_attempts",
-				"work_resource_reservations",
-				"work_budget_reservations",
-				"work_events",
-			])
-				expect(
-					f.sqlite.prepare(`SELECT count(*) AS n FROM ${table}`).get(),
-				).toEqual({ n: 0 });
-		},
-	);
-});
+			await f.engine.exec(
+				"INSERT INTO users(id,email) VALUES('second','second@example.com'); INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,status) VALUES('second-member','org','second','second','second@example.com','active')",
+			);
+			for (const approverId of ["user", "second"])
+				await createOsApprovalRule(f.db, {
+					id: approverId,
+					organizationId: "org",
+					subject: "both",
+					actionKind: "*",
+					decision: "require_approval",
+					authorityKey: "safety",
+					approverType: "user",
+					approverId,
+					createdByKind: "user",
+					createdById: "user",
+				});
+			const db = f.db;
+			await createApprovalRequest(db, {
+				id: "votes",
+				orgId: "org",
+				tediId: "tedi",
+				actionType: "test",
+				description: "A fictional action",
+				payload: { riskTier: "low" },
+				createdAt: f.params.now,
+				expiresAt: "2099-01-01T00:00:00.000Z",
+			});
+			const decide = (id: string, type: "user" | "tedi" = "user") =>
+				resolveApprovalRequest(db, "votes", {
+					status: "approved",
+					resolvedBy: `${type}:${id}`,
+					policyDecider: { type, id },
+				});
+			expect(await decide("tedi", "tedi")).toBeUndefined();
+			expect((await decide("user"))?.status).toBe("pending");
+			expect((await decide("user"))?.status).toBe("pending");
+			await setOsApprovalRuleEnabled(
+				f.db,
+				{ organizationId: "org", ruleId: "user" },
+				true,
+			);
+			expect((await decide("second"))?.status).toBe("pending");
+			expect((await decide("user"))?.status).toBe("approved");
+		});
 
-it("urgent priority preserves a dispatch hold and cannot satisfy admission approval", async () => {
-	const sqlite = migrated();
-	seedCore(sqlite);
-	const executor = seedCodexSession(sqlite);
-	sqlite.exec(
-		`UPDATE work_items SET disposition='accepted', executor_type='external_agent', executor_id='codex', dispatch_state='held', metadata='{"laneDispatch":{"reason":"review_required"}}', required_authorities='["human:consent"]', admission_spec_revision='priority-test', version=2 WHERE id='work'`,
-	);
-	const db = createDbQueryClient(createD1Facade(sqlite));
-	const now = "2026-08-20T01:00:00.000Z";
-	const item = await updateWorkItemSpecification(db, {
-		...workScope,
-		actor: userActor,
-		priority: "urgent",
-		updatedAt: now,
+		it("prepares claims without writing holds, then starts with one expiry and no competing records", async () => {
+			const f = await prepared();
+			expect(f.admission.resourceClaims).toEqual([
+				{ poolId: "pool", resourceKey: "browser", quantity: 1, capacity: 1 },
+			]);
+			for (const kind of ["resource", "budget"])
+				expect(
+					(await f.engine.query(`SELECT id FROM work_${kind}_reservations`))
+						.rows,
+				).toEqual([]);
+			const competitor = await prepareWorkAdmission(f.db, {
+				...f.params,
+				id: "competing",
+			});
+			const { attempt } = await f.start(
+				f.admission,
+				"2026-08-20T02:00:00.000Z",
+			);
+			expect(attempt.expiresAt).toBe(f.admission.expiresAt);
+			await expect(f.start(competitor)).rejects.toMatchObject({
+				rejectionCode: "already_running",
+			});
+			for (const [table, idColumn] of [
+				["work_admissions", "id"],
+				["work_resource_reservations", "admission_id"],
+				["work_budget_reservations", "admission_id"],
+			]) {
+				const rows = (
+					await f.engine.query(
+						`SELECT ${idColumn} AS admission, expires_at FROM ${table}`,
+					)
+				).rows;
+				expect(rows).toEqual([
+					{ admission: "start", expires_at: attempt.expiresAt },
+				]);
+			}
+		});
+
+		it.each([
+			[
+				"specification",
+				"stale_specification",
+				"UPDATE work_items SET version=2 WHERE id='work'",
+			],
+			[
+				"attempt cap",
+				"stale_specification",
+				"UPDATE work_items SET max_attempts=0 WHERE id='work'",
+			],
+			[
+				"resource",
+				"resource_blocked",
+				"UPDATE work_resource_pools SET enabled=false,version=version+1 WHERE id='pool'",
+			],
+			[
+				"budget",
+				"budget_blocked",
+				"UPDATE work_budget_envelopes SET limit_micros=0,reservation_micros=0,version=version+1 WHERE id='budget'",
+			],
+		])(
+			"rolls back the complete start after a changed %s",
+			async (_gate, rejectionCode, change) => {
+				const f = await prepared();
+				await f.engine.exec(change);
+				await expect(f.start()).rejects.toMatchObject({ rejectionCode });
+				for (const table of [
+					"work_admissions",
+					"work_attempts",
+					"work_resource_reservations",
+					"work_budget_reservations",
+					"work_events",
+				])
+					expect(
+						(await f.engine.query(`SELECT count(*)::int AS n FROM ${table}`))
+							.rows[0],
+					).toEqual({ n: 0 });
+			},
+		);
 	});
-	expect(item.dispatchState).toBe("held");
-	expect(item.metadata?.laneDispatch).toEqual({ reason: "review_required" });
-	const queue = await listReadyWork(db, { orgId: "org", ...executor, now });
-	expect(queue.data).toEqual([]);
-	const admission = await evaluateAndRecordWorkAdmission(db, {
-		id: "urgent-admission",
-		...admissionTarget(item),
-		...executor,
-		leaseTtlMs: 60_000,
-		now,
+
+	it("urgent priority preserves a dispatch hold and cannot satisfy admission approval", async () => {
+		const { db, engine } = await postgresFixture();
+		const executor = await seedCodexSession(engine);
+		await engine.exec(
+			`UPDATE work_items SET disposition='accepted', executor_type='external_agent', executor_id='codex', dispatch_state='held', metadata='{"laneDispatch":{"reason":"review_required"}}', required_authorities='["human:consent"]', admission_spec_revision='priority-test', version=2 WHERE id='work'`,
+		);
+
+		const now = "2026-08-20T01:00:00.000Z";
+		const item = await updateWorkItemSpecification(db, {
+			...workScope,
+			actor: userActor,
+			priority: "urgent",
+			updatedAt: now,
+		});
+		expect(item.dispatchState).toBe("held");
+		expect(item.metadata?.laneDispatch).toEqual({ reason: "review_required" });
+		const queue = await listReadyWork(db, { orgId: "org", ...executor, now });
+		expect(queue.data).toEqual([]);
+		const admission = await evaluateAndRecordWorkAdmission(db, {
+			id: "urgent-admission",
+			...admissionTarget(item),
+			...executor,
+			leaseTtlMs: 60_000,
+			now,
+		});
+		expect(admission.rejectionCode).toBe("approval_blocked");
+		const event = (
+			await engine.query(
+				"SELECT actor_type, actor_id FROM work_events WHERE work_item_id='work' AND event_type='work.specification_updated'",
+			)
+		).rows[0]!;
+		expect(event).toEqual({ actor_type: "user", actor_id: "user" });
 	});
-	expect(admission.rejectionCode).toBe("approval_blocked");
-	const event = sqlite
-		.prepare(
-			"SELECT actor_type, actor_id FROM work_events WHERE work_item_id='work' AND event_type='work.specification_updated'",
-		)
-		.get()!;
-	expect(event).toEqual({ actor_type: "user", actor_id: "user" });
 });
