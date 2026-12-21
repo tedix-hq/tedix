@@ -31,7 +31,7 @@ import type { RunnerTurnPort } from "./runner-model";
 import type { TurnPlan } from "./workspace-plan-types";
 import type { TurnProgress } from "./turn-loop";
 import type { FetchFn } from "./web";
-import type { WorkspaceUsage } from "./workspace-activity";
+import type { WorkspaceUsage } from "./workspace-activity-projection";
 import type { TurnRow } from "./workspace-chat-rows";
 import type { CodeRunEffects, LoopEvent } from "./workspace-turn-loop";
 import { WorkspaceDoChatRpc } from "./workspace-do-chat-rpc";

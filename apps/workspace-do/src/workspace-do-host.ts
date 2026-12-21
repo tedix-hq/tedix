@@ -41,7 +41,7 @@ import type { RunnerTurnPort } from "./runner-model";
 import type { AddedMessage } from "./turn-loop";
 import type { FetchFn } from "./web";
 import type { WireEvent } from "./wire-events";
-import type { WorkspaceUsage } from "./workspace-activity";
+import type { WorkspaceUsage } from "./workspace-activity-projection";
 import type { TurnRow } from "./workspace-chat-rows";
 import type { CreatedApp } from "./data-port";
 import type { TurnPlan } from "./workspace-plan-types";

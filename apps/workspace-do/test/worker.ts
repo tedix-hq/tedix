@@ -16,7 +16,7 @@ import type { WorkspaceChangeInput } from "@tedix/api-contract/schemas/workspace
  */
 import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { GuestBrowserViewer } from "@tedix/api-contract/schemas/tedi-guest-turn";
-import type { WorkspaceUsage } from "../src/workspace-activity";
+import type { WorkspaceUsage } from "../src/workspace-activity-projection";
 import { DurableObject } from "cloudflare:workers";
 import {
 	createFauxCore,
