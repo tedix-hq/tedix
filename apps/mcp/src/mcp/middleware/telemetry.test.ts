@@ -1,23 +1,12 @@
-import type { McpServer } from "@modelcontextprotocol/server";
-import { createMcpServer } from "@tedix/mcp-shared/server";
-import { mountMcp } from "@tedix/mcp-shared/transport";
-import {
-	beforeEach,
-	describe,
-	expect,
-	it,
-	type MockInstance,
-	vi,
-} from "vite-plus/test";
-import * as z from "zod";
-
-const { enterSpanSpy, setSpanAttributeSpy } = vi.hoisted(() => ({
-	enterSpanSpy: vi.fn(),
-	setSpanAttributeSpy: vi.fn(),
-}));
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 vi.mock("cloudflare:workers", () => ({
-	tracing: { enterSpan: enterSpanSpy },
+	tracing: {
+		enterSpan: (
+			_name: string,
+			callback: (span: { setAttribute(): void }) => unknown,
+		) => callback({ setAttribute() {} }),
+	},
 }));
 
 vi.mock("../utils/analytics", async () => {
@@ -33,7 +22,6 @@ vi.mock("../utils/analytics", async () => {
 });
 
 import { emitMcpAuditEvent, trackMcpEvent } from "../utils/analytics";
-import { wrapPromptGetTelemetry } from "./prompts-telemetry";
 import { requestPhaseTimings } from "../phase-timings";
 import { wrapToolCallTelemetry } from "./telemetry";
 
@@ -55,28 +43,24 @@ function makeServerCtx() {
 	};
 }
 
-// Each test gets fresh mocks
-const trackSpy = trackMcpEvent as unknown as MockInstance;
-const auditSpy = emitMcpAuditEvent as unknown as MockInstance;
-
-beforeEach(() => {
-	trackSpy.mockClear();
-	auditSpy.mockClear();
-	enterSpanSpy.mockReset();
-	setSpanAttributeSpy.mockClear();
-	enterSpanSpy.mockImplementation((_name, callback) =>
-		callback({ setAttribute: setSpanAttributeSpy }),
-	);
+afterEach(() => {
+	vi.useRealTimers();
+	vi.restoreAllMocks();
+	vi.clearAllMocks();
 });
 
-// =============================================================================
-// CARDINALITY ASSERTIONS
-// =============================================================================
-
 describe("telemetry middleware — slow calls", () => {
-	it("logs the slowest gateway step of a call over three seconds", async () => {
+	function captureSlowCalls() {
 		vi.useFakeTimers();
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+		return () =>
+			warn.mock.calls
+				.map(([entry]) => entry)
+				.filter((entry) => entry?.event === "tool_call.slow");
+	}
+
+	it("logs the slowest gateway step of a call over three seconds", async () => {
+		const slowCalls = captureSlowCalls();
 		const ctx = makeServerCtx();
 		const timings = requestPhaseTimings(ctx.ctx);
 		timings.recordApi(
@@ -95,25 +79,20 @@ describe("telemetry middleware — slow calls", () => {
 			},
 		);
 		await callback({}, {} as never);
-		vi.useRealTimers();
-		const line = warn.mock.calls
-			.map(([entry]) => entry)
-			.find((entry) => entry?.event === "tool_call.slow");
-		expect(line).toMatchObject({
-			event: "tool_call.slow",
-			toolName: "tedix__choose_work_tool",
-			traceId: "trace-uuid",
-			slowestStep: "record_policy_approval",
-			phaseMs: { policy: expect.any(Number) },
-			apiPhaseMs: { "output-resolve": 15, "output-revision": 3050 },
-			stepMs: { record_policy_approval: expect.any(Number) },
-		});
-		warn.mockRestore();
+		expect(slowCalls()).toMatchObject([
+			{
+				toolName: "tedix__choose_work_tool",
+				traceId: "trace-uuid",
+				slowestStep: "record_policy_approval",
+				phaseMs: { policy: 3200 },
+				apiPhaseMs: { "output-resolve": 15, "output-revision": 3050 },
+				stepMs: { record_policy_approval: 3200 },
+			},
+		]);
 	});
 
 	async function slowLinesForWait(gatewayMs: number, handlerMs: number) {
-		vi.useFakeTimers();
-		const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+		const slowCalls = captureSlowCalls();
 		const ctx = makeServerCtx();
 		requestPhaseTimings(ctx.ctx);
 		await vi.advanceTimersByTimeAsync(gatewayMs);
@@ -126,12 +105,7 @@ describe("telemetry middleware — slow calls", () => {
 			},
 		);
 		await callback({}, {} as never);
-		vi.useRealTimers();
-		const lines = warn.mock.calls
-			.map(([entry]) => entry)
-			.filter((entry) => entry?.event === "tool_call.slow");
-		warn.mockRestore();
-		return lines;
+		return slowCalls();
 	}
 
 	it("does not warn on a wait_work_item poll that holds its 25 s window", async () => {
@@ -194,16 +168,20 @@ describe("telemetry middleware — exactly-one cardinality", () => {
 		);
 
 		await callback({}, {} as never);
-		expect(trackSpy).toHaveBeenCalledOnce();
-		expect(auditSpy).toHaveBeenCalledOnce();
-		expect(trackSpy.mock.calls[0]?.[1]).toMatchObject({
-			organizationId: "org-target",
-			success: false,
-			errorCode: "SECRET_EGRESS_DENIED",
-			metadata: {
-				gate: "secret_egress",
-				gateDecision: "deny",
-			},
-		});
+		for (const sink of [trackMcpEvent, emitMcpAuditEvent]) {
+			expect(
+				vi.mocked(sink).mock.calls.map(([, event]) => event),
+			).toMatchObject([
+				{
+					organizationId: "org-target",
+					success: false,
+					errorCode: "SECRET_EGRESS_DENIED",
+					metadata: {
+						gate: "secret_egress",
+						gateDecision: "deny",
+					},
+				},
+			]);
+		}
 	});
 });
