@@ -80,7 +80,7 @@ beforeAll(async () => {
 		.run();
 });
 
-async function fixture(native = false) {
+async function fixture() {
 	const siteId = crypto.randomUUID();
 	const identity = { siteId, slug: `plugin-${siteId}`, restoreEpoch: 0 };
 	await platformD1
@@ -99,7 +99,7 @@ async function fixture(native = false) {
 	await coordinator.query(
 		"CREATE TABLE _plugin_storage (plugin_id TEXT, collection TEXT, id TEXT, data TEXT, revision TEXT, updated_at TEXT, PRIMARY KEY (plugin_id, collection, id))",
 	);
-	const query = vi.fn().mockResolvedValue({ rows: [] });
+	const query = vi.fn();
 	const props = {
 		tenantSlug: identity.slug,
 		siteId,
@@ -125,20 +125,13 @@ async function fixture(native = false) {
 					) => coordinator.runWithRestorePermit(...args),
 					query: async (sql: string, params?: unknown[]) => {
 						await query();
-						return native ? coordinator.query(sql, params) : { rows: [] };
+						return coordinator.query(sql, params);
 					},
 					queryWithRestorePermit: async (
 						...args: Parameters<EmDashDB["queryWithRestorePermit"]>
 					) => {
-						if (native) {
-							await query();
-							return coordinator.queryWithRestorePermit(...args);
-						}
-						let result = { rows: [] };
-						await coordinator.runWithRestorePermit(args[0], async () => {
-							result = await query();
-						});
-						return result;
+						await query();
+						return coordinator.queryWithRestorePermit(...args);
 					},
 				}),
 			},
@@ -163,7 +156,7 @@ async function fixture(native = false) {
 
 describe("plugin KV shared restore permits", () => {
 	test("a delayed SQL RPC refuses an invocation admitted before the restore close", async () => {
-		const { identity, coordinator, bridge, query, end } = await fixture(true);
+		const { identity, coordinator, bridge, query, end } = await fixture();
 		let dispatch!: () => void;
 		let entered!: () => void;
 		const started = new Promise<void>((resolve) => {
@@ -207,7 +200,7 @@ describe("plugin KV shared restore permits", () => {
 	test("each write runs once while reusing the same D1 reservation", async () => {
 		const { identity, query, operations, end } = await fixture();
 		try {
-			let reservation: unknown;
+			let reservation: string | undefined;
 			for (const operation of operations) {
 				query.mockClear();
 				await operation();
@@ -215,10 +208,9 @@ describe("plugin KV shared restore permits", () => {
 				const rows = await platformD1
 					.prepare("SELECT id FROM cms_restore_permits WHERE site_id = ?")
 					.bind(identity.siteId)
-					.all();
-				expect(rows.results).toHaveLength(1);
-				if (reservation) expect(rows.results).toEqual(reservation);
-				reservation = rows.results;
+					.all<{ id: string }>();
+				reservation ??= rows.results[0]?.id;
+				expect(rows.results).toEqual([{ id: reservation }]);
 			}
 		} finally {
 			end();
