@@ -2579,6 +2579,11 @@ export const billingUsageCharges = pgTable(
 			.on(t.providerUsageId)
 			.where(sql`${t.providerUsageId} IS NOT NULL`),
 		index("idx_billing_charge_org_occurred").on(t.organizationId, t.occurredAt),
+		index("idx_billing_charge_monetary_eur")
+			.on(t.organizationId, t.occurredAt)
+			.where(
+				sql`metadata #> '{monetaryQuote,schemaVersion}' = '1'::jsonb AND metadata #>> '{monetaryQuote,rateSnapshot,customerCurrency}' = 'EUR'`,
+			),
 		index("idx_billing_charge_created").on(t.createdAt),
 		index("idx_billing_charge_reservation").on(t.reservationId),
 		index("idx_billing_charge_org_run").on(
@@ -8936,7 +8941,7 @@ export const providerModelRateVersions = pgTable(
 		),
 		check(
 			"chk_provider_model_rate_interval",
-			sql`pg_input_is_valid(effective_from, 'timestamp with time zone'::text)`,
+			sql`effective_from ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}([T ][0-9]{2}:[0-5][0-9](:[0-5][0-9]([.][0-9]+)?)?([Zz]|[+-][0-9]{2}:[0-5][0-9])?)?$' AND pg_input_is_valid(effective_from, 'timestamp with time zone'::text)`,
 		),
 		check("chk_provider_model_rate_currency", sql`(currency = 'USD'::text)`),
 		check(

@@ -37,6 +37,15 @@ const removalMigration = new URL(
 	import.meta.url,
 );
 
+const invalidStoredValues = [
+	["effective_from", "invalid"],
+	["effective_from", "infinity"],
+	["effective_from", "tomorrow"],
+	["deployment_scope", ""],
+	["deployment_scope", "   "],
+	["deployment_scope", "\t\n"],
+] as const;
+
 function d1Fixture(migrate = true) {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec("PRAGMA foreign_keys = ON");
@@ -471,16 +480,11 @@ describe("immutable provider rates", () => {
 	it("rejects malformed starts and empty scopes in stored rows", async () => {
 		const original = rate();
 		await publishProviderModelRate(db, original);
-		for (const [column, value] of [
-			["effective_from", "invalid"],
-			["deployment_scope", ""],
-			["deployment_scope", "   "],
-			["deployment_scope", "\t\n"],
-		])
+		for (const [column, value] of invalidStoredValues)
 			await expect(
 				current.write(
 					`UPDATE provider_model_rate_versions SET ${column} = $1 WHERE id = $2`,
-					value!,
+					value,
 					original.id,
 				),
 			).rejects.toThrow();
@@ -583,18 +587,13 @@ it("rejects malformed starts and empty scopes in stored D1 rows", async () => {
 	try {
 		const original = rate();
 		await publishProviderModelRate(db, original);
-		for (const [column, value] of [
-			["effective_from", "invalid"],
-			["deployment_scope", ""],
-			["deployment_scope", "   "],
-			["deployment_scope", "\t\n"],
-		])
+		for (const [column, value] of invalidStoredValues)
 			expect(() =>
 				sqlite
 					.prepare(
 						`UPDATE provider_model_rate_versions SET ${column} = ? WHERE id = ?`,
 					)
-					.run(value!, original.id),
+					.run(value, original.id),
 			).toThrow();
 		expect(await listProviderModelRates(db)).toEqual([original]);
 	} finally {

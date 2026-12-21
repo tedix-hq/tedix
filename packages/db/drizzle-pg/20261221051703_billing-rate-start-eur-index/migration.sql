@@ -1,0 +1,3 @@
+CREATE INDEX CONCURRENTLY "idx_billing_charge_monetary_eur" ON "billing_usage_charges" ("organization_id","occurred_at") WHERE metadata #> '{monetaryQuote,schemaVersion}' = '1'::jsonb AND metadata #>> '{monetaryQuote,rateSnapshot,customerCurrency}' = 'EUR';
+--> statement-breakpoint
+ALTER TABLE "provider_model_rate_versions" DROP CONSTRAINT "chk_provider_model_rate_interval", ADD CONSTRAINT "chk_provider_model_rate_interval" CHECK (effective_from ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}([T ][0-9]{2}:[0-5][0-9](:[0-5][0-9]([.][0-9]+)?)?([Zz]|[+-][0-9]{2}:[0-5][0-9])?)?$' AND pg_input_is_valid(effective_from, 'timestamp with time zone'::text));
