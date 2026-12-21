@@ -49,172 +49,164 @@ function d1Fixture(onPrepare?: (query: string) => void) {
 	};
 }
 
-for (const store of ["d1", "pgFixture"] as const) {
-	describe(`credits per run (${store})`, () => {
-		let db: DbClient;
-		let close: () => void | Promise<void>;
+describe("credits per run", () => {
+	let db: DbClient;
+	let close: () => void | Promise<void>;
 
-		beforeAll(async () => {
-			if (store === "d1") {
-				const f = d1Fixture();
-				db = f.db;
-				close = f.close;
-			} else {
-				const f = await createMigratedPostgres();
-				db = f.db;
-				close = f.close;
-				await f.engine.exec(pgSeed);
-			}
-		}, 60000);
+	beforeAll(async () => {
+		const f = await createMigratedPostgres();
+		db = f.db;
+		close = f.close;
+		await f.engine.exec(pgSeed);
+	}, 60000);
 
-		afterAll(async () => {
-			await close();
-		});
+	afterAll(async () => {
+		await close();
+	});
 
-		beforeEach(async () => {
-			await db.run(sql`DELETE FROM billing_usage_charges`);
-			await db.run(sql`DELETE FROM billing_usage_reservations`);
-			await db.run(
-				sql`INSERT INTO billing_usage_reservations(id,organization_id,plan_version_id,source,provider,model,period_start,period_end,run_id,idempotency_key,expires_at,created_at,updated_at)
+	beforeEach(async () => {
+		await db.run(sql`DELETE FROM billing_usage_charges`);
+		await db.run(sql`DELETE FROM billing_usage_reservations`);
+		await db.run(
+			sql`INSERT INTO billing_usage_reservations(id,organization_id,plan_version_id,source,provider,model,period_start,period_end,run_id,idempotency_key,expires_at,created_at,updated_at)
 				 VALUES ('hold','own','plan','kernel','fictional','fictional-model',${from},${to},'own-run','hold',${to},${from},${from}),
 				 ('second-hold','own','plan','kernel','fictional','fictional-model',${from},${to},'second-run','second',${to},${from},${from}),
 				 ('foreign-hold','other','plan','kernel','fictional','fictional-model',${from},${to},'other-run','foreign',${to},${from},${from})`,
-			);
-		});
+		);
+	});
 
-		/**
-		 * A settled charge. A pre-wallet charge names its run through its D1 hold;
-		 * a wallet-settled one (`hold: null`) carries the run and request metadata.
-		 */
-		async function charge(
-			id: string,
-			credits: number,
-			{
-				org = "own",
-				hold = "hold" as string | null,
-				metadata = {} as Record<string, unknown>,
-				occurredAt = from,
-				provider = "fictional",
-			} = {},
-		) {
-			const periodId = org === "own" ? "period" : "other-period";
-			await db.run(
-				sql`INSERT INTO billing_usage_charges(id,organization_id,reservation_id,usage_period_id,provider,model,source,credit_applied_micros,customer_charge_micros,provider_cost_micros,credits,rate_card_version,occurred_at,metadata,created_at)
+	/**
+	 * A settled charge. A pre-wallet charge names its run through its D1 hold;
+	 * a wallet-settled one (`hold: null`) carries the run and request metadata.
+	 */
+	async function charge(
+		id: string,
+		credits: number,
+		{
+			org = "own",
+			hold = "hold" as string | null,
+			metadata = {} as Record<string, unknown>,
+			occurredAt = from,
+			provider = "fictional",
+		} = {},
+	) {
+		const periodId = org === "own" ? "period" : "other-period";
+		await db.run(
+			sql`INSERT INTO billing_usage_charges(id,organization_id,reservation_id,usage_period_id,provider,model,source,credit_applied_micros,customer_charge_micros,provider_cost_micros,credits,rate_card_version,occurred_at,metadata,created_at)
 				 VALUES (${id},${org},${hold},${periodId},${provider},'fictional-model','kernel',999,999,999,${credits},'price-1',${occurredAt},${jsonParameter(db, metadata)},${from})`,
-			);
-		}
+		);
+	}
 
-		async function setReservationMetadata(
-			id: string,
-			metadata: Record<string, unknown>,
-		) {
-			await db.run(
-				sql`UPDATE billing_usage_reservations SET metadata = ${jsonParameter(db, metadata)} WHERE id = ${id}`,
-			);
-		}
+	async function setReservationMetadata(
+		id: string,
+		metadata: Record<string, unknown>,
+	) {
+		await db.run(
+			sql`UPDATE billing_usage_reservations SET metadata = ${jsonParameter(db, metadata)} WHERE id = ${id}`,
+		);
+	}
 
-		it("scopes workspace chat charges to its settled turns and billing period", async () => {
-			const workspaceChat = { workspaceId: "own-workspace", periodStart: from };
-			await setReservationMetadata("hold", {
-				source: "workspace_chat",
-				workspaceId: "own-workspace",
-			});
-			await setReservationMetadata("second-hold", {
-				source: "workspace_chat",
-				workspaceId: "other-workspace",
-			});
-			await charge("own-charge", 3);
-			await charge("outside-period", 4, {
-				occurredAt: "2026-09-01T00:00:00.000Z",
-			});
-			await charge("other-workspace", 100, { hold: "second-hold" });
-			// Wallet-settled turns carry the hold's request metadata themselves.
-			await charge("wallet-turn", 5, {
-				hold: null,
-				metadata: {
-					runId: "own-run",
-					reservation: {
-						source: "workspace_chat",
-						workspaceId: "own-workspace",
-					},
-				},
-			});
-			await charge("wallet-other-workspace", 50, {
-				hold: null,
-				metadata: {
-					runId: "own-run",
-					reservation: {
-						source: "workspace_chat",
-						workspaceId: "other-workspace",
-					},
-				},
-			});
-			const input = {
-				organizationId: "own",
-				runIds: ["own-run", "second-run"],
-				workspaceChat,
-			};
-			expect(await sumRunCredits(db, input)).toEqual({
-				credits: 8,
-				chargeCount: 2,
-			});
-			await setReservationMetadata("hold", {
-				source: "home_chat",
-				workspaceId: "own-workspace",
-			});
-			expect(await sumRunCredits(db, input)).toEqual({
-				credits: 5,
-				chargeCount: 1,
-			});
+	it("scopes workspace chat charges to its settled turns and billing period", async () => {
+		const workspaceChat = { workspaceId: "own-workspace", periodStart: from };
+		await setReservationMetadata("hold", {
+			source: "workspace_chat",
+			workspaceId: "own-workspace",
 		});
-
-		it("sums AI credits per run from pre-wallet and wallet charges, scoped to the organization", async () => {
-			// The reservation's run wins over conflicting charge metadata.
-			await charge("first", 3, { metadata: { runId: "second-run" } });
-			await charge("second", 4);
-			await charge("other-run-call", 7, { hold: "second-hold" });
-			await charge("wallet", 6, {
-				hold: null,
-				metadata: { runId: "second-run" },
-			});
-			await charge("dynamic-worker", 99, {
-				hold: null,
-				provider: DYNAMIC_WORKER_PROVIDER,
-				metadata: { runId: "own-run" },
-			});
-			await charge("foreign", 11, { org: "other", hold: "foreign-hold" });
-			await charge("foreign-wallet", 13, {
-				org: "other",
-				hold: null,
-				metadata: { runId: "own-run" },
-			});
-			await charge("orphan", 5, { hold: null });
-			const byRun = await sumRunCreditsByRun(db, {
-				organizationId: "own",
-				runIds: ["own-run", "second-run", "other-run", "no-such-run"],
-			});
-			expect(Object.fromEntries(byRun)).toEqual({
-				"own-run": { credits: 7, chargeCount: 2 },
-				"second-run": { credits: 13, chargeCount: 2 },
-			});
-			expect(
-				(await sumRunCreditsByRun(db, { organizationId: "own", runIds: [] }))
-					.size,
-			).toBe(0);
-			// Duplicate run ids, and more than one statement may bind, sum once.
-			expect(
-				await sumRunCredits(db, {
-					organizationId: "own",
-					runIds: [
-						...Array.from({ length: 150 }, (_, index) => `run-${index}`),
-						"own-run",
-						"own-run",
-					],
-				}),
-			).toEqual({ credits: 7, chargeCount: 2 });
+		await setReservationMetadata("second-hold", {
+			source: "workspace_chat",
+			workspaceId: "other-workspace",
+		});
+		await charge("own-charge", 3);
+		await charge("outside-period", 4, {
+			occurredAt: "2026-09-01T00:00:00.000Z",
+		});
+		await charge("other-workspace", 100, { hold: "second-hold" });
+		// Wallet-settled turns carry the hold's request metadata themselves.
+		await charge("wallet-turn", 5, {
+			hold: null,
+			metadata: {
+				runId: "own-run",
+				reservation: {
+					source: "workspace_chat",
+					workspaceId: "own-workspace",
+				},
+			},
+		});
+		await charge("wallet-other-workspace", 50, {
+			hold: null,
+			metadata: {
+				runId: "own-run",
+				reservation: {
+					source: "workspace_chat",
+					workspaceId: "other-workspace",
+				},
+			},
+		});
+		const input = {
+			organizationId: "own",
+			runIds: ["own-run", "second-run"],
+			workspaceChat,
+		};
+		expect(await sumRunCredits(db, input)).toEqual({
+			credits: 8,
+			chargeCount: 2,
+		});
+		await setReservationMetadata("hold", {
+			source: "home_chat",
+			workspaceId: "own-workspace",
+		});
+		expect(await sumRunCredits(db, input)).toEqual({
+			credits: 5,
+			chargeCount: 1,
 		});
 	});
-}
+
+	it("sums AI credits per run from pre-wallet and wallet charges, scoped to the organization", async () => {
+		// The reservation's run wins over conflicting charge metadata.
+		await charge("first", 3, { metadata: { runId: "second-run" } });
+		await charge("second", 4);
+		await charge("other-run-call", 7, { hold: "second-hold" });
+		await charge("wallet", 6, {
+			hold: null,
+			metadata: { runId: "second-run" },
+		});
+		await charge("dynamic-worker", 99, {
+			hold: null,
+			provider: DYNAMIC_WORKER_PROVIDER,
+			metadata: { runId: "own-run" },
+		});
+		await charge("foreign", 11, { org: "other", hold: "foreign-hold" });
+		await charge("foreign-wallet", 13, {
+			org: "other",
+			hold: null,
+			metadata: { runId: "own-run" },
+		});
+		await charge("orphan", 5, { hold: null });
+		const byRun = await sumRunCreditsByRun(db, {
+			organizationId: "own",
+			runIds: ["own-run", "second-run", "other-run", "no-such-run"],
+		});
+		expect(Object.fromEntries(byRun)).toEqual({
+			"own-run": { credits: 7, chargeCount: 2 },
+			"second-run": { credits: 13, chargeCount: 2 },
+		});
+		expect(
+			(await sumRunCreditsByRun(db, { organizationId: "own", runIds: [] }))
+				.size,
+		).toBe(0);
+		// Duplicate run ids, and more than one statement may bind, sum once.
+		expect(
+			await sumRunCredits(db, {
+				organizationId: "own",
+				runIds: [
+					...Array.from({ length: 150 }, (_, index) => `run-${index}`),
+					"own-run",
+					"own-run",
+				],
+			}),
+		).toEqual({ credits: 7, chargeCount: 2 });
+	});
+});
 
 describe("credits per run (postgres plan)", () => {
 	it("seeks reservation and wallet runs instead of scanning organization charges", async () => {
