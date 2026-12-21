@@ -131,6 +131,8 @@
 		"oss/secret-scan.test.ts",
 		"oxc-ast.ts",
 		"release/generate-release-notes.ts",
+		"release/release-commits.ts",
+		"release/release-notes-format.ts",
 		"release/postdeploy-smoke.ts",
 		"release/postdeploy-smoke-checks.ts",
 		"release/postdeploy-smoke-client.ts",
