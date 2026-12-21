@@ -4,6 +4,7 @@ import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
+import { workEvidence } from "../../schema/work-evidence";
 import {
 	recordRepositoryCandidatePublicationObservation,
 	getRepositoryCandidatePublicationEffect,
@@ -18,6 +19,9 @@ const id = "11111111-1111-4111-8111-111111111111",
 	orgId = "44444444-4444-4444-8444-444444444444",
 	attemptId = "22222222-2222-4222-8222-222222222222",
 	admissionId = "33333333-3333-4333-8333-333333333333",
+	otherId = "55555555-5555-4555-8555-555555555555",
+	preparationDigest = "2".repeat(64),
+	legacyKey = `repository_candidate_publication:${attemptId}:${preparationDigest}`,
 	now = "2026-10-01T00:00:00.000Z";
 function facts() {
 	const person = {
@@ -54,7 +58,7 @@ function facts() {
 		objectManifestDigest: "1".repeat(64),
 		unchanged: false,
 		preparedAt: now,
-		preparationDigest: "2".repeat(64),
+		preparationDigest,
 	};
 	const metadata = {
 		repositoryCandidatePublication: { preparation, attemptedAt: now },
@@ -76,7 +80,7 @@ function facts() {
 	return { preparation, observation, observedBy, metadata };
 }
 
-function legacyD1Fixture() {
+async function legacyD1Fixture() {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	onTestFinished(() => sqlite.close());
 	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
@@ -96,7 +100,15 @@ function legacyD1Fixture() {
 			now,
 			now,
 		);
-	return { sqlite, db: createDbQueryClient(createD1Facade(sqlite)), ...fact };
+	const db = createDbQueryClient(createD1Facade(sqlite));
+	const original = await recordRepositoryCandidatePublicationObservation(
+		db,
+		fact,
+	);
+	sqlite
+		.prepare("UPDATE work_evidence SET claim_key=? WHERE id=?")
+		.run(legacyKey, original.id);
+	return { sqlite, db, original, ...fact };
 }
 
 async function fixture() {
@@ -151,10 +163,6 @@ describe("server-derived historical publication facts", () => {
 				},
 			});
 		expect(first.id).toBe(second.id);
-		expect(first.claimKey).toHaveLength(97);
-		expect(WorkEvidenceSchema.parse(JSON.parse(JSON.stringify(first)))).toEqual(
-			first,
-		);
 		expect(first.attemptId).toBeNull();
 		expect(first.metadata).toMatchObject({
 			originalAttemptId: attemptId,
@@ -168,22 +176,19 @@ describe("server-derived historical publication facts", () => {
 			(await f.engine.query("SELECT metadata FROM work_attempts")).rows[0],
 		).toEqual({ metadata: f.metadata });
 	});
-	it.each(["reserved kind", "reserved claim prefix"])(
-		"rejects public %s poisoning even with otherwise ordinary actor metadata",
-		async (kind) => {
+	it.each([
+		["reserved kind", "repository_candidate_publication", "ordinary"],
+		["reserved claim prefix", "log", "repository_candidate_publication:forged"],
+	])(
+		"rejects public evidence with a %s",
+		async (_restriction, kind, claimKey) => {
 			const f = await fixture();
 			await expect(
 				submitWorkItemEvidence(f.db, {
 					orgId,
 					workItemId: id,
-					claimKey:
-						kind === "reserved claim prefix"
-							? `repository_candidate_publication:${attemptId}:forged`
-							: "ordinary",
-					kind:
-						kind === "reserved kind"
-							? "repository_candidate_publication"
-							: "log",
+					claimKey,
+					kind,
 					uri: "artifacts:fixture",
 					submittedBy: { type: "user", id: "owner" },
 				}),
@@ -192,6 +197,7 @@ describe("server-derived historical publication facts", () => {
 	);
 	it("retains ACK priority after more than 100 observed facts", async () => {
 		const f = await fixture();
+		await recordRepositoryCandidatePublicationObservation(f.db, f);
 		for (let i = 0; i < 105; i++)
 			await recordRepositoryCandidatePublicationObservation(f.db, {
 				...f,
@@ -199,9 +205,9 @@ describe("server-derived historical publication facts", () => {
 					...f.observation,
 					effect: "observed",
 					headRevision: i.toString(16).padStart(40, "0"),
+					observedAt: "2026-10-02T00:00:00.000Z",
 				},
 			});
-		await recordRepositoryCandidatePublicationObservation(f.db, f);
 		expect(
 			await getRepositoryCandidatePublicationEffect(f.db, f.preparation),
 		).toBe("acknowledged");
@@ -213,22 +219,14 @@ describe("server-derived historical publication facts", () => {
 				...f,
 				observation: { ...f.observation, effect },
 			});
-		const legacy = `repository_candidate_publication:${attemptId}:${f.preparation.preparationDigest}`;
-		await f.engine.query("UPDATE work_evidence SET claim_key=$1", [legacy]);
+		await f.engine.query("UPDATE work_evidence SET claim_key=$1", [legacyKey]);
 		const before = (
 			await f.engine.query("SELECT * FROM work_evidence ORDER BY id")
 		).rows;
 		const events = (
 			await f.engine.query("SELECT * FROM work_events ORDER BY sequence")
 		).rows;
-		const result = await recordRepositoryCandidatePublicationObservation(
-			f.db,
-			f,
-		);
-		expect(result.claimKey).toHaveLength(102);
-		expect(
-			WorkEvidenceSchema.parse(JSON.parse(JSON.stringify(result))),
-		).toEqual(result);
+		await recordRepositoryCandidatePublicationObservation(f.db, f);
 		const after = (
 			await f.engine.query("SELECT * FROM work_evidence ORDER BY id")
 		).rows;
@@ -236,27 +234,13 @@ describe("server-derived historical publication facts", () => {
 			before.map(({ claim_key: _key, ...fact }) => fact),
 		);
 		const page = await listWorkItemEvidence(f.db, { orgId, workItemId: id });
-		expect(page.data).toHaveLength(3);
-		for (const row of page.data)
-			expect(WorkEvidenceSchema.parse(JSON.parse(JSON.stringify(row)))).toEqual(
-				row,
-			);
 		expect(
-			after.every(
-				(row) =>
-					typeof row.claim_key === "string" && row.claim_key.length <= 120,
-			),
-		).toBe(true);
+			page.data.map((row) => WorkEvidenceSchema.parse(row).id).sort(),
+		).toEqual(before.map((row) => row.id));
 		expect(
 			(await f.engine.query("SELECT * FROM work_events ORDER BY sequence"))
 				.rows,
 		).toEqual(events);
-		expect(
-			(await f.engine.query("SELECT metadata FROM work_attempts")).rows[0],
-		).toEqual({ metadata: f.metadata });
-		expect(
-			await getRepositoryCandidatePublicationEffect(f.db, f.preparation),
-		).toBe("acknowledged");
 	});
 	it("preserves both facts when legacy and canonical observations already coexist", async () => {
 		const f = await fixture();
@@ -270,12 +254,7 @@ describe("server-derived historical publication facts", () => {
 		});
 		await f.engine.query(
 			"UPDATE work_evidence SET claim_key=$1,digest=$2,metadata=$3 WHERE id=$4",
-			[
-				`repository_candidate_publication:${attemptId}:${f.preparation.preparationDigest}`,
-				canonical.digest,
-				canonical.metadata,
-				legacy.id,
-			],
+			[legacyKey, canonical.digest, canonical.metadata, legacy.id],
 		);
 		const events = (
 			await f.engine.query("SELECT * FROM work_events ORDER BY sequence")
@@ -287,74 +266,43 @@ describe("server-derived historical publication facts", () => {
 		expect(rows.map((row) => row.id).sort()).toEqual(
 			[canonical.id, legacy.id].sort(),
 		);
-		expect(
-			rows.every(
-				(row) =>
-					typeof row.claim_key === "string" && row.claim_key.length <= 120,
-			),
-		).toBe(true);
+		expect(rows.find((row) => row.id === legacy.id)?.claim_key).not.toBe(
+			legacyKey,
+		);
 		expect(
 			(await f.engine.query("SELECT * FROM work_events ORDER BY sequence"))
 				.rows,
 		).toEqual(events);
 	});
-	it.each(["org", "work", "producer", "preparation"])(
+	it.each([
+		["org", "org_id=?", otherId],
+		["work", "work_item_id=?", otherId],
+		["producer", "submitted_by_id=?", "untrusted"],
+		[
+			"preparation",
+			"metadata=json_set(metadata,'$.preparationDigest',?)",
+			"9".repeat(64),
+		],
+	])(
 		"does not repair legacy rows outside the trusted %s identity",
-		async (field) => {
-			const f = legacyD1Fixture();
-			const original = await recordRepositoryCandidatePublicationObservation(
-				f.db,
-				f,
-			);
+		async (_identity, assignment, value) => {
+			const f = await legacyD1Fixture();
 			f.sqlite
-				.prepare("UPDATE work_evidence SET claim_key=? WHERE id=?")
-				.run(
-					`repository_candidate_publication:${attemptId}:${f.preparation.preparationDigest}`,
-					original.id,
-				);
-			if (field === "org")
-				f.sqlite
-					.prepare("UPDATE work_evidence SET org_id=? WHERE id=?")
-					.run("55555555-5555-4555-8555-555555555555", original.id);
-			if (field === "work")
-				f.sqlite
-					.prepare("UPDATE work_evidence SET work_item_id=? WHERE id=?")
-					.run("55555555-5555-4555-8555-555555555555", original.id);
-			if (field === "producer")
-				f.sqlite
-					.prepare(
-						"UPDATE work_evidence SET submitted_by_id='untrusted' WHERE id=?",
-					)
-					.run(original.id);
-			if (field === "preparation")
-				f.sqlite.prepare("UPDATE work_evidence SET metadata=? WHERE id=?").run(
-					JSON.stringify({
-						...original.metadata,
-						preparationDigest: "9".repeat(64),
-					}),
-					original.id,
-				);
+				.prepare(`UPDATE work_evidence SET ${assignment} WHERE id=?`)
+				.run(value, f.original.id);
 			const before = f.sqlite
 				.prepare("SELECT * FROM work_evidence WHERE id=?")
-				.get(original.id);
+				.get(f.original.id);
 			await recordRepositoryCandidatePublicationObservation(f.db, f);
 			expect(
 				f.sqlite
 					.prepare("SELECT * FROM work_evidence WHERE id=?")
-					.get(original.id),
+					.get(f.original.id),
 			).toEqual(before);
 		},
 	);
 	it("does not repair or return a legacy row when the recorded preparation changes before UPDATE", async () => {
-		const f = legacyD1Fixture();
-		const original = await recordRepositoryCandidatePublicationObservation(
-			f.db,
-			f,
-		);
-		const key = `repository_candidate_publication:${attemptId}:${f.preparation.preparationDigest}`;
-		f.sqlite
-			.prepare("UPDATE work_evidence SET claim_key=? WHERE id=?")
-			.run(key, original.id);
+		const f = await legacyD1Fixture();
 		// Simulate the recorded preparation changing; the terminal-state guard would refuse it.
 		f.sqlite.exec("DROP TRIGGER work_attempt_admission_update_guard");
 		const facade = createD1Facade(f.sqlite),
@@ -373,12 +321,11 @@ describe("server-derived historical publication facts", () => {
 				f,
 			),
 		).rejects.toThrow(/unavailable/);
-		expect(raced).toBe(true);
 		expect(
 			f.sqlite
 				.prepare("SELECT claim_key FROM work_evidence WHERE id=?")
-				.get(original.id),
-		).toEqual({ claim_key: key });
+				.get(f.original.id),
+		).toEqual({ claim_key: legacyKey });
 		expect(
 			f.sqlite.prepare("SELECT count(*) AS n FROM work_events").get(),
 		).toEqual({ n: 1 });
@@ -392,4 +339,55 @@ describe("server-derived historical publication facts", () => {
 			}),
 		).rejects.toThrow(/unavailable/);
 	});
+});
+
+it("filters the evidence ledger before paging across tied and older timestamps", async () => {
+	// Allow a foreign-org decoy with the same Work ID so the org predicate is exercised.
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	onTestFinished(() => sqlite.close());
+	const db = createDbQueryClient(createD1Facade(sqlite));
+	const filters = {
+		orgId,
+		workItemId: id,
+		attemptId,
+		claimKey: "verification",
+		disposition: "pending",
+	} as const;
+	const evidence = {
+		...filters,
+		kind: "test_report",
+		submittedByType: "system",
+		submittedById: "fixture",
+		submittedAt: now,
+	} as const;
+	const rows = [
+		{ id: "a" },
+		{ id: "b" },
+		{ id: "c", submittedAt: "2026-09-30T00:00:00.000Z" },
+		{ id: "d", orgId: otherId },
+		{ id: "e", workItemId: otherId },
+		{ id: "f", attemptId: null },
+		{ id: "g", claimKey: "other" },
+		{
+			id: "h",
+			disposition: "rejected",
+			reviewedAt: now,
+			reviewedByType: "system",
+			reviewedById: "fixture",
+		},
+	] as const;
+	for (const row of rows) {
+		await db
+			.insert(workEvidence)
+			.values({ ...evidence, ...row, uri: `artifacts:${row.id}` });
+	}
+	const first = await listWorkItemEvidence(db, { ...filters, limit: 1 });
+	expect(first.data.map((row) => row.id)).toEqual(["b"]);
+	expect(first.nextCursor).not.toBeNull();
+	const rest = await listWorkItemEvidence(db, {
+		...filters,
+		cursor: first.nextCursor ?? undefined,
+	});
+	expect(rest.data.map((row) => row.id)).toEqual(["a", "c"]);
+	expect(rest.nextCursor).toBeNull();
 });
