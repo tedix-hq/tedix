@@ -84,30 +84,6 @@ async function fixture(store: "d1" | "postgres") {
 }
 for (const store of ["d1", "postgres"] as const) {
 	describe(`durable Gadget state transaction: ${store}`, () => {
-		it("settles one CAS winner, replays its immutable result after later changes, and rejects changed intent", async () => {
-			const { db, params } = await fixture(store);
-			const first = await mutateGadgetState(db, params);
-			expect(first.status).toBe("applied");
-			expect(JSON.parse(first.result!).revision).toBe(1);
-			const rival = await mutateGadgetState(db, {
-				...params,
-				idempotencyKey: "rival",
-				digest: "rival",
-			});
-			expect(rival.status).toBe("conflict");
-			await mutateGadgetState(db, {
-				...params,
-				idempotencyKey: "second",
-				digest: "second",
-				expectedRevision: 1,
-				value: '{"cursor":2}',
-			});
-			expect((await mutateGadgetState(db, params)).result).toBe(first.result);
-			expect(
-				(await mutateGadgetState(db, { ...params, digest: "changed" })).digest,
-			).toBe(params.digest);
-			expect((await getGadgetState(db, params, params.key))?.revision).toBe(2);
-		});
 		it("admits only one new key when two writes compete for the last slot", async () => {
 			const { db, params, exec } = await fixture(store);
 			await exec(`WITH RECURSIVE keys(n) AS (
@@ -140,6 +116,8 @@ for (const store of ["d1", "postgres"] as const) {
 			await mutateGadgetState(db, expired);
 			const retained = { ...params, now: "2030-01-31T00:00:00.000Z" };
 			const original = await mutateGadgetState(db, retained);
+			expect(original.status).toBe("applied");
+			expect(JSON.parse(original.result!).revision).toBe(1);
 			await mutateGadgetState(db, {
 				...retained,
 				idempotencyKey: "second",
@@ -151,6 +129,15 @@ for (const store of ["d1", "postgres"] as const) {
 			expect(await pruneGadgetStateMutationReceipts(db, new Date(now))).toBe(1);
 			expect(await mutateGadgetState(db, { ...retained, now })).toEqual(
 				original,
+			);
+			const changed = await mutateGadgetState(db, {
+				...retained,
+				now,
+				digest: "changed",
+			});
+			expect(changed.digest).toBe(retained.digest);
+			expect((await getGadgetState(db, params, retained.key))?.revision).toBe(
+				2,
 			);
 			expect(await mutateGadgetState(db, { ...expired, now })).toMatchObject({
 				status: "conflict",
