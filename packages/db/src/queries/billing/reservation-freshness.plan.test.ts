@@ -7,7 +7,7 @@ import { organizations } from "../../schema/organizations";
 import { tedis } from "../../schema/tedis";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
-import { createMigratedPGlite } from "../../test/pglite-facade";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { getBillingReservationFreshness } from "./reservation-reads";
 
 const NEWEST = "idx_billing_reservation_newest";
@@ -217,7 +217,7 @@ it("answers the same on a database that does not have the index yet", async () =
 });
 
 describe("reservation freshness on Postgres", () => {
-	let pg: Awaited<ReturnType<typeof createMigratedPGlite>>;
+	let pg: Awaited<ReturnType<typeof createMigratedPostgres>>;
 	const legacy = async (nowMs: number) =>
 		(
 			await pg.engine.query<{ newest: string | null; total: number }>(
@@ -226,7 +226,7 @@ describe("reservation freshness on Postgres", () => {
 			)
 		).rows[0]!;
 	beforeAll(async () => {
-		pg = await createMigratedPGlite();
+		pg = await createMigratedPostgres();
 		const { db } = pg;
 		await db.insert(coreTable(db, organizations)).values(
 			Array.from({ length: 4 }, (_, i) => ({
