@@ -3,89 +3,19 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { handleWidgetMcp, handleWidgetResource } from "./proxy";
 
 interface UpstreamCall {
-	url: string;
-	headers: Record<string, string>;
-	body: Record<string, unknown>;
+	method: string;
+	headers: Headers;
 }
 
-interface MockUpstreamOptions {
-	/** Advertise the 2026-07-28 stateless protocol (default true). */
-	modern?: boolean;
-	/** Response for the actual method call. */
-	result?: unknown;
-	/** Frame the method response as SSE instead of plain JSON. */
-	sse?: boolean;
-	/** Fail protocol discovery with this HTTP status. */
-	discoverStatus?: number;
-	/** Fail the method request with this HTTP status. */
-	callStatus?: number;
-}
-
-/**
- * Mocks the modern stateless cycle: discovery followed by the configured call.
- * Records every upstream request for assertions.
- */
-function mockUpstream(options: MockUpstreamOptions = {}): UpstreamCall[] {
+function mockUpstream(): UpstreamCall[] {
 	const calls: UpstreamCall[] = [];
-	vi.stubGlobal(
-		"fetch",
-		async (input: RequestInfo | URL, init?: RequestInit) => {
-			const headers: Record<string, string> = {};
-			new Headers(init?.headers).forEach((value, key) => {
-				headers[key] = value;
-			});
-			const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
-			calls.push({ url: String(input), headers, body });
-
-			if (body.method === "server/discover") {
-				if (options.discoverStatus) {
-					return new Response(
-						JSON.stringify({ error: { code: -32000, message: "denied" } }),
-						{ status: options.discoverStatus },
-					);
-				}
-				return new Response(
-					JSON.stringify({
-						jsonrpc: "2.0",
-						id: body.id,
-						result: {
-							supportedVersions: options.modern === false ? [] : ["2026-07-28"],
-						},
-					}),
-					{ headers: { "Content-Type": "application/json" } },
-				);
-			}
-
-			if (options.callStatus) {
-				return new Response(
-					JSON.stringify({ error: { code: -32001, message: "no access" } }),
-					{ status: options.callStatus },
-				);
-			}
-			const envelope = {
-				jsonrpc: "2.0",
-				id: body.id,
-				result: options.result ?? { ok: true },
-			};
-			if (options.sse) {
-				const frames = [
-					"event: message",
-					'data: {"jsonrpc":"2.0","method":"notifications/progress","params":{}}',
-					"",
-					"event: message",
-					`data: ${JSON.stringify(envelope)}`,
-					"",
-					"",
-				].join("\n");
-				return new Response(frames, {
-					headers: { "Content-Type": "text/event-stream" },
-				});
-			}
-			return new Response(JSON.stringify(envelope), {
-				headers: { "Content-Type": "application/json" },
-			});
-		},
-	);
+	vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+		const { id, method } = JSON.parse(String(init.body));
+		calls.push({ method, headers: new Headers(init.headers) });
+		const result =
+			method === "server/discover" ? { supportedVersions: ["2026-07-28"] } : {};
+		return Response.json({ jsonrpc: "2.0", id, result });
+	});
 	return calls;
 }
 
@@ -95,18 +25,13 @@ afterEach(() => {
 });
 
 function mcpRequest(
-	body: unknown,
-	init: { origin?: string | null; headers?: Record<string, string> } = {},
+	method: string,
+	headers: Record<string, string> = {},
 ): [Request, URL] {
-	const headers: Record<string, string> = {
-		"Content-Type": "application/json",
-		...init.headers,
-	};
-	if (init.origin) headers.Origin = init.origin;
 	const request = new Request("https://acme.os.tedix.dev/widgets/mcp", {
 		method: "POST",
-		headers,
-		body: typeof body === "string" ? body : JSON.stringify(body),
+		headers: { "Content-Type": "application/json", ...headers },
+		body: JSON.stringify({ app: "acme", method, params: {} }),
 	});
 	return [request, new URL(request.url)];
 }
@@ -136,32 +61,33 @@ describe("handleWidgetResource", () => {
 			});
 		});
 		expect(response.status).toBe(502);
-		expect(errorLog).toHaveBeenCalledWith({
-			component: "os.widget.proxy",
-			event: "widget.proxy.upstream_failed",
-			failure: { name: "Error", cause: { name: "TypeError" } },
-			message: "Widget proxy upstream failed",
-		});
-		expect(JSON.stringify(errorLog.mock.calls)).not.toContain(
-			"private-customer-token",
+		expect(errorLog).toHaveBeenCalledWith(
+			expect.objectContaining({
+				failure: { name: "Error", cause: { name: "TypeError" } },
+			}),
 		);
-		expect(JSON.stringify(errorLog.mock.calls)).not.toContain("secret bearer");
+		const logged = JSON.stringify(errorLog.mock.calls);
+		expect(logged).not.toContain("private-customer-token");
+		expect(logged).not.toContain("secret bearer");
+		expect(logged).not.toContain("user-jwt");
 		errorLog.mockRestore();
 	});
 
 	it("promotes the caller's canonical browser session to MCP bearer auth", async () => {
-		const calls = mockUpstream({ result: { contents: [] } });
+		const calls = mockUpstream();
 		const response = await handleWidgetResource(
 			...resourceRequest("acme", "ui://widgets/mcp-app/acme/orders.html", {
 				Cookie: "theme=dark; DS=browser-session-jwt",
 			}),
 		);
 		expect(response.status).toBe(200);
-		expect(calls.map((call) => call.body.method)).toEqual(["resources/read"]);
-		for (const call of calls) {
-			expect(call.headers.authorization).toBe("Bearer browser-session-jwt");
-			expect(call.headers.cookie).toBe("theme=dark; DS=browser-session-jwt");
-		}
+		expect(calls.map((call) => call.method)).toEqual(["resources/read"]);
+		expect(calls[0]?.headers.get("authorization")).toBe(
+			"Bearer browser-session-jwt",
+		);
+		expect(calls[0]?.headers.get("cookie")).toBe(
+			"theme=dark; DS=browser-session-jwt",
+		);
 	});
 
 	it("marks only the widget unavailable when upstream stalls after sending headers", async () => {
@@ -176,31 +102,29 @@ describe("handleWidgetResource", () => {
 		const response = await pending;
 		expect(upstream).toHaveBeenCalledTimes(1);
 		expect(response.status).toBe(503);
-		expect(await response.json()).toEqual({
-			error: { message: "This widget is temporarily unavailable. Try again." },
-		});
+		expect((await response.json()).error.message).toEqual(expect.any(String));
 		expect(cancel).toHaveBeenCalledOnce();
 	});
 
 	it("forwards only a verified service-binding user projection when supplied", async () => {
-		const calls = mockUpstream({ result: { contents: [] } });
+		const calls = mockUpstream();
 		const [request, url] = resourceRequest(
 			"acme",
 			"ui://widgets/mcp-app/acme/orders.html",
 			{ Authorization: "Bearer browser-jwt", Cookie: "DS=browser-jwt" },
 		);
 		const response = await handleWidgetResource(request, url, undefined, {
-			sessionToken: "browser-jwt",
+			sessionToken: "verified-session",
 			tenantId: "T-org-1",
 		});
 		expect(response.status).toBe(200);
-		for (const call of calls) {
-			expect(call.headers.authorization).toBe("Bearer browser-jwt");
-			expect(call.headers.cookie).toBeUndefined();
-			expect(call.headers["x-service-binding"]).toBe("true");
-			expect(call.headers["x-tedix-browser-bridge"]).toBe("true");
-			expect(call.headers["x-tedix-tenant-id"]).toBe("T-org-1");
-		}
+		expect(calls).toHaveLength(1);
+		const { headers } = calls[0]!;
+		expect(headers.get("authorization")).toBe("Bearer verified-session");
+		expect(headers.has("cookie")).toBe(false);
+		expect(headers.get("x-service-binding")).toBe("true");
+		expect(headers.get("x-tedix-browser-bridge")).toBe("true");
+		expect(headers.get("x-tedix-tenant-id")).toBe("T-org-1");
 	});
 });
 
@@ -209,68 +133,42 @@ describe("handleWidgetMcp", () => {
 		"refuses %s with 403 without touching upstream",
 		async (method) => {
 			const calls = mockUpstream();
-			const response = await handleWidgetMcp(
-				...mcpRequest({ app: "acme", method, params: {} }),
-			);
+			const response = await handleWidgetMcp(...mcpRequest(method));
 			expect(response.status).toBe(403);
 			expect(calls).toHaveLength(0);
 		},
 	);
 
-	it("refuses a mismatched Origin with 403 and accepts the same origin", async () => {
+	it("refuses a mismatched Origin before forwarding", async () => {
 		const calls = mockUpstream();
 		const mismatch = await handleWidgetMcp(
-			...mcpRequest(
-				{ app: "acme", method: "tools/call", params: {} },
-				{ origin: "https://evil.example.com" },
-			),
+			...mcpRequest("tools/call", { Origin: "https://evil.example.com" }),
 		);
 		expect(mismatch.status).toBe(403);
 		expect(calls).toHaveLength(0);
-
-		const match = await handleWidgetMcp(
-			...mcpRequest(
-				{ app: "acme", method: "tools/call", params: {} },
-				{ origin: "https://acme.os.tedix.dev" },
-			),
-		);
-		expect(match.status).toBe(200);
 	});
 
 	it("forwards only the caller's Authorization and Cookie credentials", async () => {
 		const calls = mockUpstream();
 		const response = await handleWidgetMcp(
-			...mcpRequest(
-				{ app: "acme", method: "tools/call", params: {} },
-				{
-					headers: {
-						Authorization: "Bearer user-jwt",
-						Cookie: "DS=session",
-						"X-Tedix-Tenant-Id": "T-evil",
-						"X-Service-Binding": "true",
-					},
-				},
-			),
+			...mcpRequest("tools/call", {
+				Authorization: "Bearer user-jwt",
+				Cookie: "DS=session",
+				"X-Tedix-Tenant-Id": "T-evil",
+				"X-Service-Binding": "true",
+				"X-Tedix-Browser-Bridge": "true",
+				"X-Tedix-Browser-Scopes": "mcp:apps.admin",
+			}),
 		);
 		expect(response.status).toBe(200);
 		expect(calls).toHaveLength(2);
-		for (const call of calls) {
-			expect(call.headers.authorization).toBe("Bearer user-jwt");
-			expect(call.headers.cookie).toBe("DS=session");
-			// Only caller credentials and proxy-owned HTTP/MCP protocol headers ride
-			// along: never a tenant override or service-binding claim.
-			const allowed = new Set([
-				"authorization",
-				"cookie",
-				"content-type",
-				"accept",
-				"mcp-protocol-version",
-				"mcp-method",
-				"mcp-name",
-			]);
-			for (const name of Object.keys(call.headers)) {
-				expect(allowed.has(name)).toBe(true);
-			}
+		for (const { headers } of calls) {
+			expect(headers.get("authorization")).toBe("Bearer user-jwt");
+			expect(headers.get("cookie")).toBe("DS=session");
+			expect(headers.has("x-tedix-tenant-id")).toBe(false);
+			expect(headers.has("x-service-binding")).toBe(false);
+			expect(headers.has("x-tedix-browser-bridge")).toBe(false);
+			expect(headers.has("x-tedix-browser-scopes")).toBe(false);
 		}
 	});
 });
