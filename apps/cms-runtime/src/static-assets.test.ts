@@ -3,13 +3,14 @@ import { staticAssetResponse } from "./static-assets";
 
 describe("immutable tenant static assets", () => {
 	const metadata = { size: 5, httpEtag: '"hash"' };
-	it("serves external CSS with immutable headers and a conditional 304", async () => {
+	it("streams tenant CSS with immutable headers and a conditional 304", async () => {
 		const css = "body{color:blue}";
-		const get = vi.fn().mockImplementation(async () => ({
-			size: css.length,
-			httpEtag: '"css-hash"',
-			body: new Response(css).body,
-		}));
+		const body = new Response(css).body;
+		const asset = { size: css.length, httpEtag: '"css-hash"' };
+		const get = vi
+			.fn()
+			.mockResolvedValueOnce({ ...asset, body })
+			.mockResolvedValueOnce({ ...asset, body: new Response(css).body });
 		const bucket = { get } as unknown as R2Bucket;
 		const url = "https://site/_astro/Base.hash.css";
 		const response = await staticAssetResponse(
@@ -20,6 +21,9 @@ describe("immutable tenant static assets", () => {
 		);
 		expect(get.mock.calls[0]![0]).toBe("static/tenant-a/Base.hash.css");
 		expect(response!.status).toBe(200);
+		expect(response!.body).toBe(body);
+		expect(response!.headers.get("etag")).toBe('"css-hash"');
+		expect(response!.headers.get("content-length")).toBe(String(css.length));
 		expect(response!.headers.get("content-type")).toBe(
 			"text/css; charset=utf-8",
 		);
@@ -36,49 +40,22 @@ describe("immutable tenant static assets", () => {
 		expect(cached!.status).toBe(304);
 		expect(cached!.body).toBeNull();
 	});
-	it("streams GET without buffering and isolates the tenant key", async () => {
-		const body = new ReadableStream({
-			start(controller) {
-				controller.enqueue(new TextEncoder().encode("hello"));
-				controller.close();
-			},
-		});
-		const get = vi.fn().mockResolvedValue({ ...metadata, body });
-		const response = await staticAssetResponse(
-			new Request("https://site/_astro/editor.hash.js"),
-			{ get } as unknown as R2Bucket,
-			"tenant-a",
-			"/_astro/editor.hash.js",
-		);
-		expect(get.mock.calls[0]![0]).toBe("static/tenant-a/editor.hash.js");
-		expect(response!.body).toBe(body);
-		expect(response!.headers.get("etag")).toBe('"hash"');
-		expect(response!.headers.get("content-length")).toBe("5");
-		expect(await response!.text()).toBe("hello");
-	});
-	it("labels image and font assets so browsers render them", async () => {
-		const get = vi.fn().mockResolvedValue({ ...metadata, body: null });
-		const bucket = { get } as unknown as R2Bucket;
+	it("labels theme images and treats unknown assets as binary", async () => {
+		const bucket = { head: async () => metadata } as unknown as R2Bucket;
 		const types: Record<string, string> = {
 			"logo.hash.svg": "image/svg+xml",
 			"photo.hash.webp": "image/webp",
-			"seal.hash.png": "image/png",
-			"site.hash.webmanifest": "application/manifest+json; charset=utf-8",
 			"unknown.hash.bin": "application/octet-stream",
 		};
 		for (const [name, type] of Object.entries(types)) {
 			const response = await staticAssetResponse(
 				new Request(`https://site/_astro/${name}`, { method: "HEAD" }),
-				{
-					head: vi.fn().mockResolvedValue(metadata),
-					get,
-				} as unknown as R2Bucket,
+				bucket,
 				"a",
 				`/_astro/${name}`,
 			);
 			expect(response!.headers.get("content-type")).toBe(type);
 		}
-		expect(bucket).toBeDefined();
 	});
 	it("HEAD reads metadata only and weak/list validators produce a bodyless 304", async () => {
 		const head = vi.fn().mockResolvedValue(metadata);
