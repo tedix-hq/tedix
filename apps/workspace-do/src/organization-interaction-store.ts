@@ -27,6 +27,7 @@ import {
 import * as attempts from "./interaction-store-attempts";
 import * as machines from "./interaction-store-machines";
 import * as workRecords from "./interaction-store-work-records";
+import * as history from "./interaction-store-history";
 import * as sync from "./interaction-store-sync";
 import {
 	dispatchShadowOrganizations,
@@ -395,7 +396,7 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 						result.response.id,
 					);
 				}
-				const local = sync.readChild(
+				const local = history.readChild(
 					this.#pilotHost,
 					orgId,
 					result.response.id,
@@ -408,7 +409,7 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 					throw new Error("Interaction response lost its version check");
 				if (!published.delivery || !local.delivery)
 					throw new Error("Interaction response receipt was not saved");
-				const request = sync.readRequest(
+				const request = history.readRequest(
 					this.#store(orgId),
 					input.interactionId,
 				)!;
@@ -422,11 +423,11 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 		interactionId: string,
 		page: InteractionHistoryPage,
 	) {
-		return sync.readHistory(this.#pilotHost, orgId, interactionId, page);
+		return history.readHistory(this.#pilotHost, orgId, interactionId, page);
 	}
 
 	readInteraction(orgId: string, interactionId: string) {
-		return sync.readInteraction(this.#pilotHost, orgId, interactionId);
+		return history.readInteraction(this.#pilotHost, orgId, interactionId);
 	}
 
 	listInteractionIndex(orgId: string, afterId: string, limit: number) {
@@ -437,7 +438,7 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 	}
 
 	restoreInteraction(orgId: string, snapshot: InteractionSnapshot) {
-		return sync.restoreInteraction(this.#pilotHost, orgId, snapshot);
+		return history.restoreInteraction(this.#pilotHost, orgId, snapshot);
 	}
 
 	respond(orgId: string, input: CoordinationResponse) {
