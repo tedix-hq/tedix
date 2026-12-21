@@ -1,17 +1,11 @@
 import { afterAll, mock, spyOn, test } from "bun:test";
 import type { DbClient } from "@tedix/db/client";
 import { withCoreStore } from "@tedix/db/core-store/scope";
-import { apps } from "@tedix/db/schema/apps";
-import { tedis } from "@tedix/db/schema/tedis";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import setupTestPostgres from "../../../packages/db/src/test/postgres-global-setup";
 import { schemaDdl, type tableDdl } from "@tedix/db/test/schema-ddl";
-import {
-	skillRunArtifacts,
-	skillRuns,
-	skillWorkflowSources,
-} from "@tedix/db/schema/cognitive";
+import { skillRunArtifacts, skillRuns } from "@tedix/db/schema/cognitive";
 import { loadPinnedFactoryContext } from "../src/factory-context";
 import { Database } from "bun:sqlite";
 import "./runner-shims.test";
@@ -202,7 +196,7 @@ mock.module("cloudflare:workers", () => ({
 type CapturedSkillWorkflowFactory = (input: {
 	env: unknown;
 	metadata: unknown;
-	ctx: { exports: unknown };
+	ctx: { exports: unknown; waitUntil(promise: Promise<unknown>): void };
 }) => Promise<unknown>;
 let capturedSkillWorkflowFactory: CapturedSkillWorkflowFactory | null = null;
 mock.module("@cloudflare/dynamic-workflows", () => ({
@@ -281,50 +275,26 @@ test("abort reconciliation terminates once, skips completed runs, and survives a
 	}
 });
 
-// Driven through the Worker's real fetch against one skill_runs row.
+type WorkflowCoreFixture = Awaited<ReturnType<typeof workflowCoreFixture>>;
+
+// Drive the real fetch with read-only Postgres connections. An accidental
+// write, including a no-op UPDATE, cannot succeed on any core table.
 async function control(
+	fixture: WorkflowCoreFixture,
 	route: string,
 	body: Record<string, unknown>,
-	row: Record<string, string | number | null>,
 ) {
-	const statements: string[] = [];
 	const engine: string[] = [];
-	const sqlite = createTestDatabase(skillRuns);
-	const run = {
-		id: "run-1",
-		skill_id: "skill-1",
-		tedi_id: "tedi-1",
-		organization_id: "org-1",
-		workflow_instance_id: "wf-1",
-		execution_epoch: 1,
-		restart_requested_at: null,
-		restart_command_id: null,
-		workflow_retired_at: null,
-		runtime_environment: "production",
-		status: "running",
-		error: null,
-		started_at: "2026-09-01T00:00:00.000Z",
-		completed_at: null,
-		paused_at: null,
-		...row,
-	};
-	sqlite
-		.prepare(
-			`INSERT INTO skill_runs (${Object.keys(run).join(",")}) VALUES (${Object.keys(
-				run,
-			)
-				.map(() => "?")
-				.join(",")})`,
-		)
-		.run(...Object.values(run));
+	const readOnlyUrl = new URL(fixture.url);
+	readOnlyUrl.searchParams.set(
+		"options",
+		"-c default_transaction_read_only=on",
+	);
 	const env = {
+		...fixture.env,
+		CORE_DATABASE_URL: readOnlyUrl.href,
 		PLATFORM_SERVICE_TOKEN: "service-token",
 		ENVIRONMENT: "production",
-		DB: createD1Facade(sqlite, {
-			onPrepare: (sql) => {
-				statements.push(sql.replace(/\s+/g, " ").trim());
-			},
-		}),
 		WORKFLOWS: new Proxy(
 			{},
 			{
@@ -335,50 +305,86 @@ async function control(
 			},
 		),
 	};
-	const response = await runtimeWorker.fetch!(
-		new Request(`https://skill-runtime/${route}`, {
-			method: "POST",
-			headers: {
-				Authorization: "Bearer service-token",
-				"Content-Type": "application/json",
-			},
-			body: JSON.stringify({
-				runId: "run-1",
-				expectedExecutionEpoch: 1,
-				...body,
-			}),
-		}) as never,
-		env as never,
-		{ waitUntil() {}, passThroughOnException() {} } as never,
-	);
-	sqlite.close();
-	return {
-		status: response.status,
-		body: (await response.json().catch(() => ({}))) as { error?: string },
-		engine,
-		writes: statements.filter((sql) => !/^SELECT/i.test(sql)),
-	};
+	const background: Promise<unknown>[] = [];
+	const diagnostics = spyOn(console, "error");
+	try {
+		const response = await runtimeWorker.fetch!(
+			new Request(`https://skill-runtime/${route}`, {
+				method: "POST",
+				headers: {
+					Authorization: "Bearer service-token",
+					"Content-Type": "application/json",
+				},
+				body: JSON.stringify({
+					runId: "run-1",
+					expectedExecutionEpoch: 1,
+					...body,
+				}),
+			}) as never,
+			env as never,
+			{
+				waitUntil(promise: Promise<unknown>) {
+					background.push(promise);
+				},
+				passThroughOnException() {},
+			} as never,
+		);
+		await Promise.all(background);
+		// Catch attempted writes even if the route handles the database error.
+		assert.equal(
+			diagnostics.mock.calls.some(([entry]) => entry?.sqlState === "25006"),
+			false,
+			`/${route} must not write before the fence`,
+		);
+		return {
+			status: response.status,
+			body: (await response.json()) as { error?: string },
+			engine,
+		};
+	} finally {
+		diagnostics.mockRestore();
+	}
 }
+
+const admissionPendingFence = {
+	status: "failed",
+	error: `${WORKFLOW_ADMISSION_CREATE_FAILED}: pending`,
+};
 const fences = [
-	[
-		{
-			restart_requested_at: "2026-09-01T00:01:00.000Z",
-			restart_command_id: "r-1",
-		},
-		"workflow_restart_in_progress",
-	],
-	[
-		{ status: "failed", error: `${WORKFLOW_ADMISSION_CREATE_FAILED}: pending` },
-		"workflow_admission_pending",
-	],
-	[
-		{ workflow_retired_at: "2026-09-01T00:02:00.000Z" },
-		"workflow_instance_retired",
-	],
-	[{ error: "REVOKED: key rotated" }, "workflow_instance_retired"],
-] as const;
+	{
+		restartRequestedAt: "2026-09-01T00:01:00.000Z",
+		restartCommandId: "r-1",
+		responseError: "workflow_restart_in_progress",
+	},
+	{ ...admissionPendingFence, responseError: "workflow_admission_pending" },
+	{
+		retiredAt: "2026-09-01T00:02:00.000Z",
+		responseError: "workflow_instance_retired",
+	},
+	{ error: "REVOKED: key rotated", responseError: "workflow_instance_retired" },
+];
+
+async function seedControlFence(
+	{ engine }: WorkflowCoreFixture,
+	{
+		status = "running",
+		error,
+		restartRequestedAt,
+		restartCommandId,
+		retiredAt,
+	}: Omit<(typeof fences)[number], "responseError">,
+) {
+	await engine.query(
+		`UPDATE skill_runs
+		 SET execution_epoch = 1, status = $1, error = $2, restart_requested_at = $3,
+		     restart_command_id = $4, workflow_retired_at = $5
+		 WHERE id = 'run-1'`,
+		[status, error, restartRequestedAt, restartCommandId, retiredAt],
+	);
+}
 
 test("every control route rejects a fenced run before any engine call or database write", async () => {
+	await using fixture = await workflowCoreFixture("run-1");
 	const routeBodies: Record<string, Record<string, unknown>> = {
 		pause: {},
 		resume: {},
@@ -387,33 +393,31 @@ test("every control route rejects a fenced run before any engine call or databas
 		reject: { approvalId: "approval-1" },
 		event: { type: "content-approved" },
 	};
-	for (const [route, body] of Object.entries(routeBodies)) {
-		for (const [row, error] of fences) {
-			const result = await control(route, body, row);
-			assert.equal(result.status, 409, `/${route} fences ${error}`);
-			assert.equal(result.body.error, error);
+	for (const { responseError, ...fence } of fences) {
+		await seedControlFence(fixture, fence);
+		for (const [route, body] of Object.entries(routeBodies)) {
+			const result = await control(fixture, route, body);
+			assert.equal(result.status, 409, `/${route} fences ${responseError}`);
+			assert.equal(result.body.error, responseError);
 			assert.deepEqual(
 				result.engine,
 				[],
 				`/${route} must not touch the engine`,
 			);
-			assert.deepEqual(
-				result.writes,
-				[],
-				`/${route} must not write before the fence`,
-			);
 		}
 	}
-});
+}, 120_000);
 
 test("restart never starts an epoch while admission is ambiguous", async () => {
-	const restartBody = { restartId: "restart-2" };
-	const ambiguous = await control("restart", restartBody, fences[1][0]);
+	await using fixture = await workflowCoreFixture("run-1");
+	await seedControlFence(fixture, admissionPendingFence);
+	const ambiguous = await control(fixture, "restart", {
+		restartId: "restart-2",
+	});
 	assert.equal(ambiguous.status, 409);
 	assert.equal(ambiguous.body.error, "workflow_admission_pending");
 	assert.deepEqual(ambiguous.engine, []);
-	assert.deepEqual(ambiguous.writes, []);
-});
+}, 120_000);
 
 test("tenant code cannot reach env or the workflow call context through any import form", async () => {
 	for (const code of [
@@ -1102,13 +1106,7 @@ test("every value passed to the outbound proxy versions the Loader, so a rotated
 });
 
 test("the static factory refuses a rotated service token at the runtime pin before the Loader compiles tenant code", async () => {
-	const sqlite = createTestDatabase(
-		skillRuns,
-		skillRunArtifacts,
-		skillWorkflowSources,
-		tedis,
-		apps,
-	);
+	await using fixture = await workflowCoreFixture();
 	const pinnedManifest = {
 		mcp: {},
 		network: false,
@@ -1119,65 +1117,40 @@ test("the static factory refuses a rotated service token at the runtime pin befo
 		reliability: null,
 		reason: { enabled: false, maxCalls: null },
 	};
-	sqlite
-		.prepare(
-			`INSERT INTO skill_runs (
-				id, workflow_instance_id, skill_id, tedi_id, organization_id, params, execution_epoch,
-				runtime_environment, started_at, skill_slug, skill_revision,
-				workflow_source, skill_doc, capability_manifest
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		)
-		.run(
-			"run-factory-token-rotation",
-			"workflow-factory-token-rotation",
-			"skill-1",
-			"tedi-1",
-			"org-1",
-			"{}",
-			0,
-			"production",
-			"2026-07-12T00:00:00.000Z",
-			"factory-token-rotation",
-			1,
-			"export default { async run() { return null; } };",
-			"---",
-			JSON.stringify(pinnedManifest),
-		);
-	sqlite
-		.prepare(
-			`INSERT INTO skill_run_artifacts (
-				id, run_id, path, size_bytes, content_inline, sha256
-			) VALUES (?, ?, 'factory/context.json', 4, 'null', ?)`,
-		)
-		.run(
-			"factory-context-pin",
-			"run-factory-token-rotation",
-			await sha256Hex("null"),
-		);
-	sqlite
-		.prepare(
-			"INSERT INTO tedis (id, organization_id, slug, name) VALUES (?, ?, ?, ?)",
-		)
-		.run("tedi-1", "org-1", "operator", "Operator");
-	sqlite
-		.prepare(
-			"INSERT INTO apps (id, organization_id, slug, metadata, name) VALUES (?, ?, ?, ?, ?)",
-		)
-		.run(
-			"aggregate",
-			"org-1",
-			"org-unified",
-			JSON.stringify({
+	const runId = "run-factory-token-rotation";
+	const { engine } = fixture;
+	await engine.query(
+		`INSERT INTO skill_runs (
+			id, workflow_instance_id, skill_id, tedi_id, organization_id, params, execution_epoch,
+			runtime_environment, started_at, skill_slug, skill_revision,
+			workflow_source, skill_doc, capability_manifest
+		) VALUES ($1, 'workflow-factory-token-rotation', 'skill-1', 'tedi-1', 'org-1', '{}', 0,
+			'production', '2026-07-12T00:00:00.000Z', 'factory-token-rotation', 1,
+			$2, '---', $3)`,
+		[runId, "export default { async run() { return null; } };", pinnedManifest],
+	);
+	await engine.query(
+		`INSERT INTO skill_run_artifacts (id, run_id, path, size_bytes, content_inline, sha256)
+		 VALUES ('factory-context-pin', $1, 'factory/context.json', 4, 'null', $2)`,
+		[runId, await sha256Hex("null")],
+	);
+	await engine.exec(
+		"UPDATE tedis SET slug = 'operator', name = 'Operator' WHERE id = 'tedi-1'",
+	);
+	await engine.query(
+		`INSERT INTO apps (id, organization_id, slug, metadata, name)
+		 VALUES ('aggregate', 'org-1', 'org-unified', $1, 'Aggregate')`,
+		[
+			{
 				mcpConfig: {
 					authMode: "authenticated",
 					codeMode: true,
 					aggregateApps: [{ slug: "tedix" }],
 					aggregateTedis: [{ slug: "operator", namespace: "operator" }],
 				},
-			}),
-			"Aggregate",
-		);
-	const db = createD1Facade(sqlite);
+			},
+		],
+	);
 	let loaderCalls = 0;
 	const loader = {
 		get(_key: string, getCode: () => unknown) {
@@ -1192,10 +1165,11 @@ test("the static factory refuses a rotated service token at the runtime pin befo
 		{},
 		{ get: () => () => ({}) },
 	) as SkillRuntimeExportFactories;
+	const background: Promise<unknown>[] = [];
 	const factoryInput = (serviceToken: string, workerVersionId: string) => ({
 		env: {
+			...fixture.env,
 			LOADER: loader,
-			DB: db,
 			SKILL_ARTIFACTS: {} as R2Bucket,
 			VIDEO_BUCKET: {} as R2Bucket,
 			MCP_SERVICE: {} as Fetcher,
@@ -1211,23 +1185,31 @@ test("the static factory refuses a rotated service token at the runtime pin befo
 			skillId: "skill-1",
 			tediId: "tedi-1",
 			orgId: "org-1",
-			runId: "run-factory-token-rotation",
+			runId,
 		},
-		ctx: { exports: bridgeFactories },
+		ctx: {
+			exports: bridgeFactories,
+			waitUntil(promise: Promise<unknown>) {
+				background.push(promise);
+			},
+		},
 	});
-	await skillWorkflowFactory(
-		factoryInput("original-service-token", "worker-original"),
-	);
-	assert.equal(loaderCalls, 1);
-	await assert.rejects(
-		skillWorkflowFactory(
-			factoryInput("rotated-service-token", "worker-rotated"),
-		),
-		/WORKFLOW_RUNTIME_DRIFT_BLOCKED/,
-	);
-	assert.equal(loaderCalls, 1);
-	sqlite.close();
-});
+	try {
+		await skillWorkflowFactory(
+			factoryInput("original-service-token", "worker-original"),
+		);
+		assert.equal(loaderCalls, 1);
+		await assert.rejects(
+			skillWorkflowFactory(
+				factoryInput("rotated-service-token", "worker-rotated"),
+			),
+			/WORKFLOW_RUNTIME_DRIFT_BLOCKED/,
+		);
+		assert.equal(loaderCalls, 1);
+	} finally {
+		await Promise.all(background);
+	}
+}, 120_000);
 
 test("an epoch pinned to one execution surface refuses drift, records it, and only a restart may move surfaces", async () => {
 	await using fixture = await workflowCoreFixture("run-1");
