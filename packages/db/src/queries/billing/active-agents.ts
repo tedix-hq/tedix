@@ -13,10 +13,10 @@ import { billingPlanVersions as schemaBillingPlanVersions } from "../../schema/b
 import { externalAgentPrincipals as schemaExternalAgentPrincipals } from "../../schema/external-agent-identity";
 import { tedis as schemaTedis } from "../../schema/tedis";
 import {
-	type BillingActivityPeriod,
 	activeExternalPrincipalIds,
 	activeTediIds,
 } from "./active-agent-activity";
+import type { BillingActivityPeriod } from "./activity-period";
 
 export type ListActiveBillingAgentsParams = BillingActivityPeriod;
 
