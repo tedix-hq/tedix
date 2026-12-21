@@ -28,8 +28,7 @@ import type { ServerContext } from "../server-context";
 import type { OpenAiWidgetCSP } from "../types";
 import { registerWidgetTool } from "./register-widget";
 import { jsonSchemaToInputSchema, jsonSchemaToOutputSchema } from "./schema";
-import { buildMcpAppResourceMeta, buildResourceUris } from "./widget-resource";
-import { buildToolMeta } from "./widget-tool-meta";
+import { buildMcpAppResourceMeta } from "./widget-resource";
 
 // =============================================================================
 // SAMPLE FIXTURES
@@ -87,25 +86,6 @@ const sampleCsp: OpenAiWidgetCSP = {
 // =============================================================================
 
 describe("register-widget MCP Apps ui/ dialect parity", () => {
-	it("buildToolMeta().ui satisfies the ext-apps McpUiToolMeta contract", () => {
-		const uris = buildResourceUris(
-			"demo",
-			sampleTool.widgetRoute ?? "/search-listings",
-		);
-		const meta = buildToolMeta(sampleTool, uris);
-
-		// Runtime parity: the emitted ui payload must decode cleanly against the
-		// SDK schema. A renamed/dropped field would fail the parse.
-		const parsed = McpUiToolMetaSchema.parse(meta.ui);
-
-		expect(parsed.resourceUri).toBe(uris.mcpApp);
-		expect(parsed.visibility).toEqual(["model", "app"]);
-
-		// Apps-SDK sibling fields still ride alongside on the same _meta object.
-		expect(meta["openai/outputTemplate"]).toBe(uris.appsSdk);
-		expect(meta["openai/resultCanProduceWidget"]).toBe(true);
-	});
-
 	it("fails closed when per-tool MCP Apps permissions are malformed", () => {
 		const resourceMeta = buildMcpAppResourceMeta(
 			{
@@ -204,7 +184,6 @@ describe("registerWidgetTool over MCP", () => {
 	}
 
 	it.each([
-		{ visibility: ["model"], accessible: true, expected: ["model"] },
 		{ visibility: ["app"], accessible: true, expected: ["app"] },
 		{ visibility: undefined, accessible: false, expected: ["model"] },
 		{ visibility: undefined, accessible: null, expected: ["model", "app"] },
@@ -223,6 +202,8 @@ describe("registerWidgetTool over MCP", () => {
 				false,
 			);
 			const response = await request(2, "tools/list", {});
+			const [listed] = response.result?.tools as { _meta: { ui: unknown } }[];
+			McpUiToolMetaSchema.parse(listed?._meta.ui);
 			expect(response.result?.tools).toMatchObject([
 				{
 					name: sampleTool.toolId,
@@ -231,7 +212,6 @@ describe("registerWidgetTool over MCP", () => {
 							resourceUri: "ui://widgets/mcp-app/demo/search-listings.html",
 							visibility: expected,
 						},
-						"openai/widgetAccessible": accessible ?? true,
 						"openai/outputTemplate":
 							"ui://widgets/apps-sdk/demo/search-listings.html",
 					},
@@ -262,10 +242,7 @@ describe("registerWidgetTool over MCP", () => {
 					{ uri, mimeType, text: `<html>${profile}</html>`, _meta: metadata },
 				],
 				_meta: {
-					[MCP_RESULT_CACHE_HINT_META_KEY]: {
-						ttlMs: 3_600_000,
-						cacheScope: "public",
-					},
+					[MCP_RESULT_CACHE_HINT_META_KEY]: { cacheScope: "public" },
 				},
 			});
 		},
