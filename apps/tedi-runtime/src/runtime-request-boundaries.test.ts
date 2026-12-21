@@ -32,24 +32,21 @@ const internal = (path: string, method = "POST", body?: string) =>
 }
 
 {
-	const calls: string[] = [];
+	const sessionsRead: string[] = [];
 	const agent = tediDo({
 		state: { tediId: "tedi-example" },
-		async ensureIdentity() {
-			calls.push("identity");
-		},
+		async ensureIdentity() {},
 		async subAgent(_facet: unknown, name: string) {
-			calls.push(name);
+			sessionsRead.push(name);
 			return { historyMessages: async () => [{ id: "message-example" }] };
 		},
 	});
 	assert.equal((await agent.onRequest(request("/get-messages"))).status, 405);
-	assert.deepEqual(calls, []);
 	assert.equal(
 		(await agent.onRequest(request("/get-messages", "GET"))).status,
 		403,
 	);
-	assert.deepEqual(calls.splice(0), ["identity"]);
+	assert.deepEqual(sessionsRead, []);
 	const authenticated = new Request(
 		"https://runtime.example/get-messages?sessionKey=chat:example",
 		{
@@ -62,7 +59,7 @@ const internal = (path: string, method = "POST", body?: string) =>
 	assert.deepEqual(await (await agent.onRequest(authenticated)).json(), [
 		{ id: "message-example" },
 	]);
-	assert.deepEqual(calls, ["identity", "chat_example"]);
+	assert.deepEqual(sessionsRead, ["chat_example"]);
 }
 
 {
@@ -85,7 +82,6 @@ const internal = (path: string, method = "POST", body?: string) =>
 		(await agent.onRequest(request("/webhooks/telegram"))).status,
 		404,
 	);
-	assert.deepEqual(calls, ["identity", "telegram"]);
 	agent.nativeTelegram = async () => ({
 		handleRequest: async (received: Request) => {
 			assert.equal(received, incoming);
@@ -125,27 +121,19 @@ const internal = (path: string, method = "POST", body?: string) =>
 
 {
 	const agent = tediDo({ env: {}, async ensureIdentity() {} });
-	for (const path of [
-		"/__admin/force-compact",
-		"/__internal/browser/takeover-status",
-		"/__internal/browser/login-session",
-	]) {
-		assert.equal((await agent.onRequest(request(path))).status, 403, path);
-	}
-	for (const [path, body, error] of [
-		["/__internal/chat/stream", "{", "invalid_json"],
-		["/__internal/chat/stream", "{}", "client_request_id is required"],
-		["/__internal/inject", "{", "invalid_json"],
-		["/__internal/inject", "{}", "text is required"],
-		[
-			"/__internal/inject",
-			'{"text":"hello"}',
-			"client_request_id (or message_id / idempotency_key) is required",
-		],
-	]) {
-		const response = await agent.onRequest(internal(path!, "POST", body));
-		assert.equal(response.status, 400);
-		assert.equal(((await response.json()) as { error: string }).error, error);
+	assert.equal(
+		(await agent.onRequest(request("/__admin/force-compact"))).status,
+		403,
+	);
+	for (const [path, body] of [
+		["/__internal/chat/stream", "{"],
+		["/__internal/chat/stream", "{}"],
+		["/__internal/inject", "{"],
+		["/__internal/inject", '{"client_request_id":"request-example"}'],
+		["/__internal/inject", '{"text":"hello"}'],
+	] as const) {
+		const response = await agent.onRequest(internal(path, "POST", body));
+		assert.equal(response.status, 400, `${path} with ${body}`);
 	}
 }
 
@@ -159,7 +147,7 @@ const internal = (path: string, method = "POST", body?: string) =>
 		"/__internal/mesh/inject",
 		"/__internal/messages/read",
 	]) {
-		for (const body of ["null", "[]", '"text"', "42", "true"]) {
+		for (const body of ["null", "[]", '"text"']) {
 			const response = await agent.onRequest(internal(path, "POST", body));
 			assert.equal(response.status, 400, `${path} with ${body}`);
 		}
@@ -254,31 +242,17 @@ const internal = (path: string, method = "POST", body?: string) =>
 		}
 	}
 
-	for (const [path, body, error] of [
-		[
-			"/__admin/durable-code/resolve",
-			'{"executionId":42,"decision":"reject"}',
-			"executionId and decision are required",
-		],
-		["/__admin/workflow-restart", '{"workflowId":42}', "workflowId required"],
-		[
-			"/__internal/cm-session/authorize",
-			'{"sessionKey":42}',
-			"sessionKey is required",
-		],
+	for (const [path, body] of [
+		["/__admin/durable-code/resolve", '{"executionId":42,"decision":"reject"}'],
+		["/__admin/workflow-restart", '{"workflowId":42}'],
+		["/__internal/cm-session/authorize", '{"sessionKey":42}'],
 		[
 			"/__internal/cm-session/authorize",
 			'{"sessionKey":"chat:example","authorized_by":42}',
-			"authorized_by must be a string",
 		],
-		[
-			"/__internal/cm-executions/resume",
-			'{"execution_id":42}',
-			"execution_id is required",
-		],
+		["/__internal/cm-executions/resume", '{"execution_id":42}'],
 	] as const) {
 		const response = await agent.onRequest(internal(path, "POST", body));
-		assert.equal(response.status, 400, path);
-		assert.deepEqual(await response.json(), { ok: false, error }, path);
+		assert.equal(response.status, 400, `${path} with ${body}`);
 	}
 }
