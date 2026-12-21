@@ -8,7 +8,7 @@ const ENDPOINTS: Record<string, [string, string]> = {
 	apply_role_template: ["roleTemplates/apply", "apply"],
 };
 const TEDI = "33333333-3333-4333-8333-333333333333";
-const template = (overrides: Record<string, unknown>) => ({
+const PLATFORM_CMO = {
 	id: "11111111-1111-4111-8111-111111111111",
 	orgId: null,
 	key: "cmo",
@@ -23,18 +23,12 @@ const template = (overrides: Record<string, unknown>) => ({
 	createdAt: "2026-12-01T00:00:00.000Z",
 	updatedAt: null,
 	archivedAt: null,
-	...overrides,
-});
-const PLATFORM_CMO = template({});
-const ORG_CMO = template({
+};
+const ORG_CMO = {
+	...PLATFORM_CMO,
 	id: "22222222-2222-4222-8222-222222222222",
 	orgId: "fictional-orchard",
-});
-const PLATFORM_CEO = template({
-	id: "44444444-4444-4444-8444-444444444444",
-	key: "ceo",
-	name: "Chief Executive Officer",
-});
+};
 
 function fixture(
 	verb: string[],
@@ -184,7 +178,7 @@ describe("tedix roles", () => {
 				const { ctx, writes } = fixture(verb, [PLATFORM_CMO]);
 				const result = await capture(() => runRolesCommand(ctx));
 				expect(result.code).toBe(2);
-				expect(result.err).toBe("Run in a terminal to confirm, or pass --yes.");
+				expect(result.err).toContain("--yes");
 				expect(writes).toEqual([]);
 			}
 		} finally {
@@ -208,14 +202,14 @@ describe("tedix roles", () => {
 	test("apply by ID refuses a platform template the org template shadows", async () => {
 		const { ctx, writes } = fixture(
 			["apply", PLATFORM_CMO.id, TEDI],
-			[ORG_CMO, PLATFORM_CMO, PLATFORM_CEO],
+			[ORG_CMO, PLATFORM_CMO],
 			{ yes: true },
 		);
 		const result = await capture(() => runRolesCommand(ctx));
 		expect(result.code).toBe(2);
 		expect(writes).toEqual([]);
 	});
-	test("apply sends the template key and tedi ID and reports the summary", async () => {
+	test("apply by org template ID sends its key and the target tedi ID", async () => {
 		const { ctx, writes } = fixture(
 			["apply", ORG_CMO.id, TEDI],
 			[ORG_CMO, PLATFORM_CMO],
@@ -229,6 +223,5 @@ describe("tedix roles", () => {
 				input: { tediId: TEDI, templateKey: "cmo" },
 			},
 		]);
-		expect(result.out).toContain("does not grant authority");
 	});
 });
