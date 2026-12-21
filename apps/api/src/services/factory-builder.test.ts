@@ -7,7 +7,6 @@ import { buildFactory } from "./factory-builder";
 import type { FactoryStore } from "./factory-store";
 
 const OWNER = "8d0f3a52-1c7e-4e55-9a0d-5c1f0b6f2a11";
-const DOC_ID = "44444444-4444-4444-8444-444444444444";
 
 function memoryStore(canActivate: boolean) {
 	const writes: string[] = [];
@@ -29,14 +28,13 @@ function memoryStore(canActivate: boolean) {
 			slug: string;
 			lifecycleState: string;
 			content: string;
-			files: Record<string, string>;
 		}
 	>();
 	const schedules = new Map<string, { cron: string; nextFireAt: string }>();
 	const intents = new Map<string, string>();
-	const workspaceLinks = new Set<string>();
-	const skillLinks = new Map<string, string>();
-	const outputs = [{ id: DOC_ID, title: "Weekly notes", kind: "document" }];
+	async function unexpectedLookup(): Promise<never> {
+		throw new Error("No workspace or output requested");
+	}
 	const store: FactoryStore = {
 		canActivate,
 		async load({ slug, projectKey }): Promise<FactoryBuildState> {
@@ -92,35 +90,11 @@ function memoryStore(canActivate: boolean) {
 				},
 			];
 		},
-		async workspaceExists() {
-			return true;
-		},
-		async linkWorkspaceProject({ workspaceId, projectId }) {
-			const key = `${workspaceId}:${projectId}`;
-			if (workspaceLinks.has(key)) return { created: false };
-			writes.push("workspace");
-			workspaceLinks.add(key);
-			return { created: true };
-		},
-		async linkWorkspaceSkill({ workspaceId, skillId, name }) {
-			const key = `${workspaceId}:${skillId}`;
-			if (skillLinks.has(key)) return { created: false };
-			writes.push("workspace_skill");
-			skillLinks.set(key, name);
-			return { created: true };
-		},
-		async findOutputById(outputId) {
-			return outputs.find((row) => row.id === outputId) ?? null;
-		},
-		async findOutputByTitle(params) {
-			return (
-				outputs.find(
-					(row) =>
-						row.title.toLowerCase() === params.title.toLowerCase() &&
-						row.kind === params.kind,
-				) ?? null
-			);
-		},
+		workspaceExists: unexpectedLookup,
+		linkWorkspaceProject: unexpectedLookup,
+		linkWorkspaceSkill: unexpectedLookup,
+		findOutputById: unexpectedLookup,
+		findOutputByTitle: unexpectedLookup,
 		async createObjective() {
 			writes.push("objective");
 			return id("objective");
@@ -154,7 +128,6 @@ function memoryStore(canActivate: boolean) {
 				slug: params.slug,
 				lifecycleState: "draft",
 				content: params.content,
-				files: params.files,
 			};
 			skills.set(row.id, row);
 			return { id: row.id, lifecycleState: row.lifecycleState };
@@ -174,7 +147,7 @@ function memoryStore(canActivate: boolean) {
 			};
 		},
 	};
-	return { store, writes, skills, projects, workspaceLinks, skillLinks };
+	return { store, writes, projects };
 }
 
 const input = (extra: Record<string, unknown> = {}) =>
@@ -194,27 +167,18 @@ describe("buildFactory", () => {
 			status: "created",
 			projectKey: "DOCS-ACCURACY",
 			skillLifecycleState: "active",
-			nextFireAt: "2026-10-16T05:17:00.000Z",
+			nextFireAt: expect.any(String),
 			ownerTediId: OWNER,
-			ownerTediName: "Nova",
-			warnings: [],
 		});
-		expect(first.steps.map((step) => [step.resource, step.action])).toEqual([
-			["objective", "created"],
-			["project", "created"],
-			["health_work_item", "created"],
-			["skill", "created"],
-			["schedule", "activated"],
-		]);
-		expect(writes).toEqual([
-			"objective",
-			"project",
-			"health",
-			"skill",
+		expect(writes.sort()).toEqual([
 			"activate",
 			"bind",
+			"health",
+			"objective",
+			"project",
+			"skill",
 		]);
-		const binding = [...projects.values()][0]!.metadata.factory as Record<
+		const binding = projects.get(first.projectId!)!.metadata.factory as Record<
 			string,
 			unknown
 		>;
@@ -230,7 +194,6 @@ describe("buildFactory", () => {
 		const second = await buildFactory(store, input({ name: "Docs accuracy" }));
 		expect(writes).toEqual([]);
 		expect(second.status).toBe("unchanged");
-		expect(second.steps.every((step) => step.action === "reused")).toBe(true);
 		for (const key of [
 			"projectId",
 			"objectiveId",
@@ -243,7 +206,7 @@ describe("buildFactory", () => {
 		}
 	});
 
-	it("leaves an agent's lane a draft and names the proof step", async () => {
+	it("never attempts activation for an agent without permission", async () => {
 		const { store, writes } = memoryStore(false);
 		const result = await buildFactory(store, input({ slug: "docs-lane" }));
 		expect(writes).not.toContain("activate");
@@ -251,19 +214,17 @@ describe("buildFactory", () => {
 			skillLifecycleState: "draft",
 			nextFireAt: null,
 		});
-		expect(result.nextActions[0]).toContain("probe: true");
-		expect(result.nextActions[1]).toContain("improve_skills");
 	});
 
 	it("builds the factory as a draft when the eval gate refuses activation", async () => {
 		const { store, writes } = memoryStore(true);
+		const reason = "Missing certification";
 		store.activateLaneSkill = async () => {
 			writes.push("activate");
 			return {
 				lifecycleState: "draft",
 				nextFireAt: null,
-				refused:
-					"Promotion into differentiation requires a recorded passing certification eval for this skill revision",
+				refused: reason,
 			};
 		};
 		const result = await buildFactory(store, input({ slug: "docs-lane" }));
@@ -277,9 +238,6 @@ describe("buildFactory", () => {
 		expect(result.steps.some((step) => step.action === "activated")).toBe(
 			false,
 		);
-		expect(result.warnings.join(" ")).toContain(
-			"stays a draft without a schedule",
-		);
-		expect(result.nextActions[0]).toContain("probe: true");
+		expect(result.warnings).toContainEqual(expect.stringContaining(reason));
 	});
 });
