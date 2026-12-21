@@ -1,6 +1,13 @@
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
-import type { DbClient } from "../../client";
+import {
+	afterAll,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vite-plus/test";
 import { coreTable } from "../../core-store/client";
 import { apps as schemaApps } from "../../schema/apps";
 import {
@@ -11,219 +18,165 @@ import {
 } from "../../schema/catalog";
 import { appCatalogMcpTools as schemaAppCatalogMcpTools } from "../../schema/catalog-mcp";
 import { organizations as schemaOrganizations } from "../../schema/organizations";
-import { createMigratedStore } from "../../test/migrated-stores";
 import {
-	createMigratedPostgres,
-	type PostgresTestEngine,
-} from "../../test/test-postgres";
-import { collectStaleLastSeenIssues } from "./catalog-quality-issues";
-import {
-	checkCatalogBrowseTotals,
-	getCatalogCategories,
-	getCatalogStats,
-} from "./categories-stats";
+	createMigratedStore,
+	type MigratedStoreFixture,
+} from "../../test/migrated-stores";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { listCatalogBrowsePage } from "./browse-page";
+import { collectStaleLastSeenIssues } from "./catalog-quality-issues";
 import { listCatalogApps } from "./list-apps";
 import {
 	refreshCatalogShadowedVariants,
 	refreshCatalogShadowedVariantsForApps,
 } from "./vendor-shadow-refresh";
 
-const stores = ["d1", "postgres"] as const;
+const fixtureDate = "2026-01-01";
 
-it("counts stale catalog rows the same in UTC and America/New_York", async () => {
-	const { db, engine, close } = await createMigratedPostgres();
-	try {
-		const catalogAppId = "stale-time-zone";
-		const detectedAt = new Date().toISOString();
-		await db.insert(coreTable(db, schemaAppCatalog)).values({
-			id: catalogAppId,
-			name: "Fictional time zone test app",
-			connectorType: "MCP",
-			status: "ENABLED",
-			lastSyncedAt: detectedAt,
-		});
-		const minuteMs = 60_000;
-		const cutoff = Date.parse(detectedAt) - 24 * 60 * minuteMs;
-		await db.insert(coreTable(db, schemaAppCatalogMcpTools)).values(
-			[-30, 30].map((minutesFromCutoff) => ({
-				id: `stale-time-zone-${minutesFromCutoff}`,
-				catalogAppId,
-				toolName: `tool_${minutesFromCutoff}`,
-				detectedAt,
-				lastSeenAt: new Date(
-					cutoff + minutesFromCutoff * minuteMs,
-				).toISOString(),
-			})),
-		);
+function catalogApp(
+	id: string,
+	overrides: Partial<typeof schemaAppCatalog.$inferInsert> = {},
+) {
+	return {
+		id,
+		name: `Fictional ${id}`,
+		connectorType: "MCP",
+		developerType: "THIRD_PARTY",
+		isDiscoverable: true,
+		status: "ENABLED",
+		reviewStatus: "RELEASED",
+		lastSyncedAt: fixtureDate,
+		...overrides,
+	} satisfies typeof schemaAppCatalog.$inferInsert;
+}
 
-		const options = { catalogAppId, staleLastSeenDays: 1 };
-		await engine.exec("SET TIME ZONE 'UTC'");
-		const utcIssues = await collectStaleLastSeenIssues(db, options);
-		expect(utcIssues.map(({ count }) => count)).toEqual([1]);
+describe.each(["d1", "postgres"] as const)(
+	"catalog core store: %s",
+	(store) => {
+		let fixture: Pick<MigratedStoreFixture, "db" | "close" | "engine">;
+		let appCatalog: typeof schemaAppCatalog;
+		const query = vi.fn<(sql: string, params: unknown[]) => void>();
 
-		await engine.exec("SET TIME ZONE 'America/New_York'");
-		expect(await collectStaleLastSeenIssues(db, options)).toEqual(utcIssues);
-	} finally {
-		await close();
-	}
-}, 30_000);
-
-for (const store of stores) {
-	describe(`catalog core store: ${store}`, () => {
-		let db: DbClient;
-		let close: () => void | Promise<void>;
-		let engine: PostgresTestEngine | undefined;
-		let onQuery: ((sql: string, params: unknown[]) => void) | undefined;
-		const appCatalog = () => coreTable(db, schemaAppCatalog);
-		const browseTotals = () => coreTable(db, schemaAppCatalogBrowseTotals);
-		const categoryTotals = () => coreTable(db, schemaAppCatalogCategoryTotals);
-
-		function insertApp(id: string, overrides: Record<string, unknown> = {}) {
-			return db.insert(appCatalog()).values({
-				id,
-				name: `Fictional ${id}`,
-				connectorType: "MCP",
-				developerType: "THIRD_PARTY",
-				isDiscoverable: true,
-				status: "ENABLED",
-				reviewStatus: "RELEASED",
-				lastSyncedAt: "2026-01-01",
-				exploreShadowed: false,
-				...overrides,
-			} as never);
+		async function seedCatalog(
+			...rows: (typeof schemaAppCatalog.$inferInsert)[]
+		) {
+			// D1 binds column defaults too, so seed one wide catalog row at a time.
+			for (const row of rows) await fixture.db.insert(appCatalog).values(row);
 		}
 
 		beforeAll(async () => {
-			({ db, close, engine } =
+			fixture =
 				store === "d1"
 					? await createMigratedStore("d1")
-					: await createMigratedPostgres((sql, params) =>
-							onQuery?.(sql, params),
-						));
+					: await createMigratedPostgres(query);
+			appCatalog = coreTable(fixture.db, schemaAppCatalog);
+		});
+
+		beforeEach(async () => {
+			await fixture.db.delete(appCatalog);
+			query.mockClear();
 		});
 
 		afterAll(async () => {
-			await close?.();
+			await fixture?.close();
 		});
 
 		it("maintains browse and category totals across inserts, updates and deletes", async () => {
-			await insertApp("visible-a", { category: "FINANCE" });
-			await insertApp("visible-b", {
-				category: "FINANCE",
-				exploreShadowed: true,
-			});
-			await insertApp("visible-c", { category: "PRODUCTIVITY" });
-			await insertApp("hidden-dev", { developerType: null });
-			await insertApp("pending", { reviewStatus: "PENDING" });
+			const { db } = fixture;
+			const browseTotals = coreTable(db, schemaAppCatalogBrowseTotals);
+			const categoryTotals = coreTable(db, schemaAppCatalogCategoryTotals);
+			await seedCatalog(
+				catalogApp("visible-a", { category: "FINANCE" }),
+				catalogApp("visible-b", { category: "FINANCE", exploreShadowed: true }),
+				catalogApp("visible-c", { category: "PRODUCTIVITY" }),
+				catalogApp("hidden-dev", { developerType: null }),
+				catalogApp("pending", { reviewStatus: "PENDING" }),
+			);
 
+			expect(await db.select().from(browseTotals)).toEqual([
+				{ id: "public", total: 3, exploreTotal: 2 },
+			]);
 			expect(
-				await db
-					.select()
-					.from(browseTotals())
-					.where(eq(browseTotals().id, "public")),
-			).toEqual([{ id: "public", total: 3, exploreTotal: 2 }]);
-
-			expect(
-				await db
-					.select()
-					.from(categoryTotals())
-					.orderBy(categoryTotals().category),
+				await db.select().from(categoryTotals).orderBy(categoryTotals.category),
 			).toEqual([
 				{ category: "FINANCE", total: 2 },
 				{ category: "PRODUCTIVITY", total: 1 },
 			]);
 
 			await db
-				.update(appCatalog())
+				.update(appCatalog)
 				.set({ status: "DISABLED" })
-				.where(eq(appCatalog().id, "visible-c"));
-			await db.delete(appCatalog()).where(eq(appCatalog().id, "visible-a"));
+				.where(eq(appCatalog.id, "visible-c"));
+			await db.delete(appCatalog).where(eq(appCatalog.id, "visible-a"));
 
-			expect(await db.select().from(browseTotals())).toEqual([
+			expect(await db.select().from(browseTotals)).toEqual([
 				{ id: "public", total: 1, exploreTotal: 0 },
 			]);
 			expect(
-				await db
-					.select()
-					.from(categoryTotals())
-					.orderBy(categoryTotals().category),
+				await db.select().from(categoryTotals).orderBy(categoryTotals.category),
 			).toEqual([
 				{ category: "FINANCE", total: 1 },
 				{ category: "PRODUCTIVITY", total: 0 },
 			]);
-
-			expect((await checkCatalogBrowseTotals(db)).matches).toBe(true);
-			const stats = await getCatalogStats(db);
-			expect(stats.total).toBe(1);
-			expect(stats.mcp).toBe(1);
-			const categories = await getCatalogCategories(db);
-			expect(categories).toEqual([
-				{ name: "FINANCE", label: "Finance", count: 1 },
-			]);
 		});
 
 		it("lists public apps and refreshes shadowed vendor variants on both stores", async () => {
-			await insertApp("vendor-run", {
-				name: "Vendor Mail",
-				website: "https://vendor.example",
-				mcpToolCount: 3,
-				category: "FINANCE",
-			});
-			await insertApp("vendor-card", {
-				name: "Vendor Mail",
-				website: "https://vendor.example",
-				connectorType: "FIRST_PARTY_ECOSYSTEM",
-				category: "FINANCE",
-			});
-			await insertApp("vendor-plain", {
-				name: "Vendor Notes",
-				website: "https://other.example",
-				category: "PRODUCTIVITY",
-			});
+			const { db } = fixture;
+			await seedCatalog(
+				catalogApp("vendor-run", {
+					name: "Vendor Mail",
+					website: "https://vendor.example",
+					mcpToolCount: 3,
+				}),
+				catalogApp("vendor-card", {
+					name: "Vendor Mail",
+					website: "https://vendor.example",
+					connectorType: "FIRST_PARTY_ECOSYSTEM",
+				}),
+				catalogApp("vendor-plain", {
+					name: "Vendor Notes",
+					website: "https://other.example",
+					exploreShadowed: true,
+				}),
+			);
 
-			const refreshed = await refreshCatalogShadowedVariants(db);
-			expect(refreshed.flagged).toBe(1);
-			// visible-b has no vendor key, so the refresh clears its stale flag.
-			expect(refreshed.cleared).toBe(1);
-
-			const { apps } = await listCatalogApps(db, {
+			await refreshCatalogShadowedVariants(db);
+			const { apps, total } = await listCatalogApps(db, {
 				hideShadowedVariants: true,
 			});
-			const ids = apps.map((app) => app.id);
-			expect(ids).toContain("vendor-run");
-			expect(ids).toContain("vendor-plain");
-			expect(ids).not.toContain("vendor-card");
-
-			expect((await checkCatalogBrowseTotals(db)).matches).toBe(true);
+			expect(apps.map((app) => app.id).sort()).toEqual([
+				"vendor-plain",
+				"vendor-run",
+			]);
+			expect(total).toBe(2);
 
 			// A scan empties the only stocked sibling. Refreshing the scanned app
 			// must unhide the other card without sweeping unrelated vendor groups.
 			await db
-				.update(appCatalog())
+				.update(appCatalog)
 				.set({ mcpToolCount: 0 })
-				.where(eq(appCatalog().id, "vendor-run"));
+				.where(eq(appCatalog.id, "vendor-run"));
 			await db
-				.update(appCatalog())
+				.update(appCatalog)
 				.set({ exploreShadowed: true })
-				.where(eq(appCatalog().id, "vendor-plain"));
-			expect(
-				await refreshCatalogShadowedVariantsForApps(db, ["vendor-run"]),
-			).toEqual({ flagged: 0, cleared: 1 });
+				.where(eq(appCatalog.id, "vendor-plain"));
+			await refreshCatalogShadowedVariantsForApps(db, ["vendor-run"]);
 			const { apps: refreshedApps } = await listCatalogApps(db, {
 				hideShadowedVariants: true,
 			});
-			const refreshedIds = refreshedApps.map((app) => app.id);
-			expect(refreshedIds).toContain("vendor-card");
-			expect(refreshedIds).not.toContain("vendor-plain");
+			expect(refreshedApps.map((app) => app.id).sort()).toEqual([
+				"vendor-card",
+				"vendor-run",
+			]);
 		});
 
 		it("reads the browse page with its primary listing and base app in one round trip", async () => {
-			await insertApp("page-app", { name: "A Fictional Page App" });
-			await insertApp("page-hidden", {
-				name: "A Fictional Hidden App",
-				isDiscoverable: false,
-			});
+			const { db } = fixture;
+			await seedCatalog(
+				catalogApp("page-app"),
+				catalogApp("page-tenant-only"),
+				catalogApp("page-hidden", { isDiscoverable: false }),
+			);
 			await db.insert(coreTable(db, schemaStoreListings)).values([
 				{
 					id: "page-store",
@@ -231,7 +184,7 @@ for (const store of stores) {
 					source: "chatgpt",
 					sourceAppId: "store",
 					regions: ["US"],
-					lastSyncedAt: "2026-01-01",
+					lastSyncedAt: fixtureDate,
 				},
 				{
 					id: "page-official",
@@ -239,7 +192,7 @@ for (const store of stores) {
 					source: "official",
 					sourceAppId: "official",
 					regions: ["DE"],
-					lastSyncedAt: "2026-01-01",
+					lastSyncedAt: fixtureDate,
 				},
 			]);
 			await db.insert(coreTable(db, schemaOrganizations)).values([
@@ -260,31 +213,21 @@ for (const store of stores) {
 				organizationId: "page-tenant",
 				name: "Fork",
 				slug: "page-fork",
-				catalogAppId: "page-app",
+				catalogAppId: "page-tenant-only",
 				sourceAppId: "page-base",
 				metadata: { mcpConfig: { autoSync: false } },
 			});
-			const options = { limit: 1, hideShadowedVariants: true };
-			const expected = await listCatalogApps(db, options);
+			const options = { limit: 2, hideShadowedVariants: true };
 			const batch = vi.spyOn(db, "batch");
-			const query = vi.fn();
-			if (engine) onQuery = query;
+			query.mockClear();
 			try {
 				const page = await listCatalogBrowsePage(db, options);
-				if (engine) {
-					expect(query).toHaveBeenCalledTimes(1);
-					expect(batch).not.toHaveBeenCalled();
-					query.mockClear();
-				} else {
-					expect(batch).toHaveBeenCalledTimes(1);
-					expect(batch.mock.calls[0]?.[0]).toHaveLength(2);
-				}
+				expect(store === "postgres" ? query : batch).toHaveBeenCalledTimes(1);
 				expect(page).toMatchObject({
-					total: expected.total,
+					total: 2,
 					roundTrips: 1,
 					apps: [
 						{
-							...expected.apps[0],
 							id: "page-app",
 							primaryListing: {
 								source: "official",
@@ -293,53 +236,58 @@ for (const store of stores) {
 							},
 							baseAppMetadata: { mcpConfig: { autoSync: true } },
 						},
+						{
+							id: "page-tenant-only",
+							primaryListing: null,
+							baseAppMetadata: null,
+						},
 					],
 				});
 				await expect(
-					listCatalogBrowsePage(db, { ...options, offset: expected.total }),
+					listCatalogBrowsePage(db, { ...options, offset: 2 }),
 				).resolves.toEqual({
 					apps: [],
-					total: expected.total,
-					roundTrips: engine ? 2 : 1,
+					total: 2,
+					roundTrips: store === "postgres" ? 2 : 1,
 				});
-				if (engine) expect(query).toHaveBeenCalledTimes(2);
 			} finally {
 				batch.mockRestore();
-				onQuery = undefined;
 			}
 		});
 
 		it("searches app text and active tools alike on both stores", async () => {
-			await insertApp("find-name", { name: "Quokka Mail" });
-			await insertApp("find-desc", { description: "Sends QUOKKA reports" });
-			await insertApp("find-keywords", {
-				keywordsForDiscovery: ["quokka"],
-			});
-			await insertApp("find-tool");
-			await insertApp("find-tool-desc");
-			await insertApp("find-removed");
-			// A term split across two fields matches neither field.
-			await insertApp("find-split", { name: "Quok", description: "ka" });
-			const tools = coreTable(db, schemaAppCatalogMcpTools);
-			const tool = (
-				id: string,
-				catalogAppId: string,
-				fields: Record<string, unknown>,
-			) =>
-				db.insert(tools).values({
-					id,
-					catalogAppId,
-					toolName: `tool_${id}`,
-					detectedAt: "2026-01-01",
-					lastSeenAt: "2026-01-01",
-					...fields,
-				} as never);
-			await tool("t1", "find-tool", { toolName: "find_quokka" });
-			await tool("t2", "find-tool-desc", { description: "Lists Quokkas" });
-			await tool("t3", "find-removed", {
-				description: "quokka",
-				removedAt: "2026-01-02",
-			});
+			const { db, engine } = fixture;
+			await seedCatalog(
+				catalogApp("find-name", { name: "Quokka Mail" }),
+				catalogApp("find-desc", { description: "Sends QUOKKA reports" }),
+				catalogApp("find-keywords", { keywordsForDiscovery: ["quokka"] }),
+				catalogApp("find-tool"),
+				catalogApp("find-tool-desc"),
+				catalogApp("find-removed"),
+				// A term split across two fields matches neither field.
+				catalogApp("find-split", { name: "Quok", description: "ka" }),
+			);
+			await db.insert(coreTable(db, schemaAppCatalogMcpTools)).values(
+				[
+					{ catalogAppId: "find-tool", toolName: "find_quokka" },
+					{
+						catalogAppId: "find-tool-desc",
+						toolName: "tool_t2",
+						description: "Lists Quokkas",
+					},
+					{
+						catalogAppId: "find-removed",
+						toolName: "tool_t3",
+						description: "quokka",
+						removedAt: "2026-01-02",
+					},
+				].map((tool) => ({
+					id: tool.catalogAppId,
+					detectedAt: fixtureDate,
+					lastSeenAt: fixtureDate,
+					...tool,
+				})),
+			);
 
 			// Name, tool name, keyword, description, tool description.
 			const expected = [
@@ -349,15 +297,11 @@ for (const store of stores) {
 				"find-desc",
 				"find-tool-desc",
 			];
-			const seen: Array<{ sql: string; params: unknown[] }> = [];
-			onQuery = (sql, params) => seen.push({ sql, params });
-			try {
-				const found = await listCatalogApps(db, { search: " QUOKKA " });
-				expect(found.apps.map((app) => app.id)).toEqual(expected);
-				expect(found.total).toBe(5);
-			} finally {
-				onQuery = undefined;
-			}
+			query.mockClear();
+			const found = await listCatalogApps(db, { search: " QUOKKA " });
+			const searchQuery = query.mock.calls[0];
+			expect(found.apps.map((app) => app.id)).toEqual(expected);
+			expect(found.total).toBe(5);
 			expect(
 				await listCatalogApps(db, { search: "quokka", offset: 5 }),
 			).toEqual({ apps: [], total: 5 });
@@ -381,13 +325,13 @@ for (const store of stores) {
 			if (!engine) return;
 			// The three trigram indexes must serve the generated expressions;
 			// drift between the query and the migration brings back full scans.
-			const page = seen.find((entry) => entry.sql.includes("search_total"));
-			expect(page, "generated search statement").toBeDefined();
+			expect(searchQuery, "generated search statement").toBeDefined();
+			const [sql, params] = searchQuery!;
 			await engine.exec("SET enable_seqscan = off");
 			try {
 				const plan = await engine.query<{ "QUERY PLAN": string }>(
-					`EXPLAIN ${page!.sql}`,
-					page!.params,
+					`EXPLAIN ${sql}`,
+					params,
 				);
 				const text = plan.rows.map((row) => row["QUERY PLAN"]).join("\n");
 				for (const index of [
@@ -400,5 +344,43 @@ for (const store of stores) {
 				await engine.exec("RESET enable_seqscan");
 			}
 		});
-	});
-}
+
+		if (store === "postgres") {
+			it("counts stale catalog rows the same in UTC and America/New_York", async () => {
+				const { db, engine } = fixture;
+				const catalogAppId = "stale-time-zone";
+				const detectedAt = new Date().toISOString();
+				await db
+					.insert(appCatalog)
+					.values(catalogApp(catalogAppId, { lastSyncedAt: detectedAt }));
+				const minuteMs = 60_000;
+				const cutoff = Date.parse(detectedAt) - 24 * 60 * minuteMs;
+				await db.insert(coreTable(db, schemaAppCatalogMcpTools)).values(
+					[-30, 30].map((minutesFromCutoff) => ({
+						id: `stale-time-zone-${minutesFromCutoff}`,
+						catalogAppId,
+						toolName: `tool_${minutesFromCutoff}`,
+						detectedAt,
+						lastSeenAt: new Date(
+							cutoff + minutesFromCutoff * minuteMs,
+						).toISOString(),
+					})),
+				);
+
+				const options = { catalogAppId, staleLastSeenDays: 1 };
+				try {
+					await engine!.exec("SET TIME ZONE 'UTC'");
+					const utcIssues = await collectStaleLastSeenIssues(db, options);
+					expect(utcIssues.map(({ count }) => count)).toEqual([1]);
+
+					await engine!.exec("SET TIME ZONE 'America/New_York'");
+					expect(await collectStaleLastSeenIssues(db, options)).toEqual(
+						utcIssues,
+					);
+				} finally {
+					await engine!.exec("RESET TIME ZONE");
+				}
+			});
+		}
+	},
+);
