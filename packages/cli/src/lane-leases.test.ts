@@ -9,7 +9,14 @@ import { serveRunCalls } from "./lane-run-calls";
 import type { createLaneHeartbeat } from "./lane-heartbeat";
 import { RunStepsUnavailableError } from "./lane-steps";
 
-it("sends run steps through the lease worker and keeps one receipt per run", async () => {
+const identity = {
+	itemId: "work",
+	attemptId: "attempt",
+	session: "codex:session",
+	executorKey: "runner",
+};
+
+it("reuses the run receipt and delivers worker replies across a dispatcher stall", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "lane-worker-"));
 	const fixture = join(dir, "worker.ts");
 	writeFileSync(
@@ -17,63 +24,17 @@ it("sends run steps through the lease worker and keeps one receipt per run", asy
 		`import { CliReadError } from ${JSON.stringify(join(import.meta.dirname, "hooks/cli-json-read.ts"))};
 import { serveLeaseWatches } from ${JSON.stringify(join(import.meta.dirname, "lane-lease-server.ts"))};
 import { RunStepsUnavailableError } from ${JSON.stringify(join(import.meta.dirname, "lane-steps.ts"))};
-const seen = new Set();
+let firstReceipt;
 serveLeaseWatches(() => ({ update() {}, stop() {} }), {
 	sendSteps: async (receipt, steps, applied) => {
-		seen.add(receipt);
 		if (receipt.attemptId === "stale")
 			throw new CliReadError("CONFLICT: STALE_ATTEMPT", "CONFLICT", 409);
 		if (receipt.attemptId === "missing")
 			throw new RunStepsUnavailableError("Unknown typed Work endpoint");
-		return { receipt, steps: steps.length, applied, receipts: seen.size };
-	},
-	reportInspection: async () => {},
-});
-`,
-	);
-	const worker = childLaneWorker([], {}, () => [
-		process.versions.bun ? process.execPath : "bun",
-		[fixture],
-	]);
-	const run = {
-		itemId: "work",
-		attemptId: "attempt",
-		session: "codex:session",
-		executorKey: "runner",
-	};
-	const step = { seq: 0, at: 1, kind: "message", text: "hi" };
-	try {
-		await worker.sendSteps({ ...run, costMicros: 5 }, [step], []);
-		expect(await worker.sendSteps({ ...run }, [step, step], ["m1"])).toEqual({
-			receipt: run,
-			steps: 2,
-			applied: ["m1"],
-			receipts: 1,
-		});
-		const stale = await worker
-			.sendSteps({ ...run, attemptId: "stale" }, [step], [])
-			.catch((error) => error);
-		expect(stale).toBeInstanceOf(CliReadError);
-		expect(stale).toMatchObject({ code: "CONFLICT", status: 409 });
-		expect(String(stale)).toContain("STALE_ATTEMPT");
-		await expect(
-			worker.sendSteps({ ...run, attemptId: "missing" }, [step], []),
-		).rejects.toBeInstanceOf(RunStepsUnavailableError);
-	} finally {
-		rmSync(dir, { recursive: true, force: true });
-	}
-});
-
-it("reads a run call's answer that arrived while the dispatcher was blocked", async () => {
-	const dir = mkdtempSync(join(tmpdir(), "lane-worker-"));
-	const fixture = join(dir, "worker.ts");
-	writeFileSync(
-		fixture,
-		`import { serveLeaseWatches } from ${JSON.stringify(join(import.meta.dirname, "lane-lease-server.ts"))};
-serveLeaseWatches(() => ({ update() {}, stop() {} }), {
-	sendSteps: async (_receipt, steps) => {
+		const reused = receipt === firstReceipt;
+		firstReceipt ??= receipt;
 		await new Promise((done) => setTimeout(done, steps.length * 100));
-		return { steps: steps.length };
+		return { receipt, steps, applied, reused };
 	},
 	reportInspection: async () => {},
 });
@@ -85,27 +46,34 @@ serveLeaseWatches(() => ({ update() {}, stop() {} }), {
 		() => [process.versions.bun ? process.execPath : "bun", [fixture]],
 		{ callTimeoutMs: 400, tickMs: 50 },
 	);
-	const run = {
-		itemId: "work",
-		attemptId: "attempt",
-		session: "codex:session",
-		executorKey: "runner",
-	};
+	const watch = worker.watch({ receipt: identity }, () => {});
 	const step = { seq: 0, at: 1, kind: "message", text: "hi" };
 	try {
-		await worker.sendSteps(run, [], []);
-		const answer = worker.sendSteps(run, [step], []);
+		await worker.sendSteps({ ...identity, costMicros: 5 }, [], []);
+		const answer = worker.sendSteps(identity, [step], ["m1"]);
 		// The worker answers after 100 ms; this process cannot read it for 1 s.
 		const blockedUntil = Date.now() + 1_000;
 		while (Date.now() < blockedUntil);
-		expect(await answer).toEqual({ steps: 1 });
-		const stuck = worker
-			.sendSteps(run, Array(20).fill(step), [])
+		expect(await answer).toEqual({
+			receipt: identity,
+			steps: [step],
+			applied: ["m1"],
+			reused: true,
+		});
+		const stale = await worker
+			.sendSteps({ ...identity, attemptId: "stale" }, [step], [])
 			.catch((error) => error);
-		expect(String(await stuck)).toContain(
-			"did not answer the run call in time",
-		);
+		expect(stale).toBeInstanceOf(CliReadError);
+		expect(stale).toMatchObject({ code: "CONFLICT", status: 409 });
+		expect(String(stale)).toContain("STALE_ATTEMPT");
+		await expect(
+			worker.sendSteps({ ...identity, attemptId: "missing" }, [step], []),
+		).rejects.toBeInstanceOf(RunStepsUnavailableError);
+		await expect(
+			worker.sendSteps(identity, Array(20).fill(step), []),
+		).rejects.toThrow(/in time/);
 	} finally {
+		watch.stop();
 		rmSync(dir, { recursive: true, force: true });
 	}
 });
@@ -113,12 +81,6 @@ serveLeaseWatches(() => ({ update() {}, stop() {} }), {
 it("includes the latest runner sample on the next fenced renewal", async () => {
 	const now = Date.parse("2026-10-01T00:02:00.000Z");
 	const expiresAt = new Date(now + 300_000).toISOString();
-	const identity = {
-		itemId: "work",
-		attemptId: "attempt",
-		session: "codex:session",
-		executorKey: "runner",
-	};
 	const sample = {
 		modelId: "test-model",
 		usage: { input: 120, output: 45, cached: 30, reasoning: 15 },
@@ -139,7 +101,6 @@ it("includes the latest runner sample on the next fenced renewal", async () => {
 		{ now: () => now, wait: () => due.promise },
 	)({ receipt: { ...identity }, expiry: Date.parse(expiresAt) }, () => {});
 	try {
-		watch.update({ spawned: true });
 		watch.update({ runnerSample: sample });
 		due.resolve();
 		expect(await renewed.promise).toEqual({
@@ -152,12 +113,6 @@ it("includes the latest runner sample on the next fenced renewal", async () => {
 });
 
 it("fails inspection reports and step sends locally once a run is rejected, even after the idle window, until the lease horizon", async () => {
-	const identity = {
-		itemId: "work",
-		attemptId: "attempt",
-		session: "codex:session",
-		executorKey: "runner",
-	};
 	let reports = 0;
 	let sends = 0;
 	let clock = 0;
