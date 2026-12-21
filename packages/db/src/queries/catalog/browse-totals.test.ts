@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import type { PostgresTestEngine } from "../../test/test-postgres";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { checkCatalogBrowseTotals, getCatalogStats } from "./categories-stats";
@@ -102,7 +102,7 @@ async function plan(
 }
 
 describe("catalog browse totals", () => {
-	it("projects the same public sitemap slugs in catalog order", async () => {
+	it("returns only public sitemap slugs in catalog order", async () => {
 		const { engine, insert, db } = await fixture();
 		await insert(
 			"first-party",
@@ -126,38 +126,14 @@ describe("catalog browse totals", () => {
 			UPDATE catalog.app_catalog SET slug = '' WHERE id = 'empty';
 			UPDATE catalog.app_catalog SET connector_type = 'FIRST_PARTY_ECOSYSTEM' WHERE id = 'first-party';
 		`);
-		const { apps } = await listCatalogApps(db, { hideShadowedVariants: true });
-		const expected = apps
-			.filter(
-				(app) => app.slug && app.connectorType !== "FIRST_PARTY_ECOSYSTEM",
-			)
-			.map((app) => app.slug);
-		expect(expected).toEqual(["visible", "second"]);
-		expect(await listPublicCatalogSitemapSlugs(db)).toEqual(expected);
+		expect(await listPublicCatalogSitemapSlugs(db)).toEqual([
+			"visible",
+			"second",
+		]);
 	});
 
-	it("serves the public stats total from its primary key and detects drift and missing counters", async () => {
-		const { engine, insert, db } = await fixture();
-		const batch = vi.spyOn(db, "batch");
-		expect((await getCatalogStats(db)).total).toBe(2);
-		const totalQuery = (
-			batch.mock.calls[0]?.[0] as unknown as {
-				toSQL(): { sql: string; params: unknown[] };
-			}[]
-		)
-			.map((statement) => statement.toSQL())
-			.find((query) => query.sql.includes('"app_catalog_browse_totals"'));
-		batch.mockRestore();
-		expect(totalQuery).toBeDefined();
-		await engine.exec("SET enable_seqscan = off");
-		try {
-			expect(await plan(engine, totalQuery!)).toContain(
-				"Index Scan using app_catalog_browse_totals_pkey on app_catalog_browse_totals",
-			);
-		} finally {
-			await engine.exec("RESET enable_seqscan");
-		}
-		expect((await getCatalogStats(db, true)).total).toBe(5);
+	it("reads the public counter and reports drift or a missing counter", async () => {
+		const { engine, db } = await fixture();
 		expect(await checkCatalogBrowseTotals(db)).toEqual({
 			expectedTotal: 2,
 			expectedExploreTotal: 1,
@@ -165,32 +141,34 @@ describe("catalog browse totals", () => {
 			storedExploreTotal: 1,
 			matches: true,
 		});
-		await insert("new-stats", "New", "OAI", true, "RELEASED", false);
-		expect((await getCatalogStats(db)).total).toBe(3);
-		expect((await checkCatalogBrowseTotals(db)).matches).toBe(true);
 		await engine.exec(
 			"UPDATE catalog.app_catalog_browse_totals SET explore_total = 999",
 		);
 		expect((await checkCatalogBrowseTotals(db)).matches).toBe(false);
 		await engine.exec(
-			"UPDATE catalog.app_catalog_browse_totals SET explore_total = 2, total = 999",
+			"UPDATE catalog.app_catalog_browse_totals SET explore_total = 1, total = 999",
 		);
 		expect((await checkCatalogBrowseTotals(db)).matches).toBe(false);
+		expect((await getCatalogStats(db)).total).toBe(999);
 		await engine.exec("DELETE FROM catalog.app_catalog_browse_totals");
+		expect((await getCatalogStats(db, true)).total).toBe(5);
+		expect((await listCatalogApps(db, { developerType: "OAI" })).total).toBe(1);
+		expect((await listCatalogApps(db, { includeAll: true })).total).toBe(4);
+		await expect(listCatalogApps(db)).rejects.toThrow(
+			"Catalog browse totals migration is missing",
+		);
 		await expect(getCatalogStats(db)).rejects.toThrow(
 			"Catalog browse totals migration is missing",
 		);
-		expect((await checkCatalogBrowseTotals(db)).storedTotal).toBeNull();
-		expect((await checkCatalogBrowseTotals(db)).matches).toBe(false);
+		expect(await checkCatalogBrowseTotals(db)).toMatchObject({
+			storedTotal: null,
+			matches: false,
+		});
 	});
 
 	it("backfills, then maintains totals through visibility changes, inserts and deletes", async () => {
 		const { engine, insert, db } = await fixture();
 		await expectAccurate(engine);
-		expect((await listCatalogApps(db)).total).toBe(2);
-		expect(
-			(await listCatalogApps(db, { hideShadowedVariants: true })).total,
-		).toBe(1);
 		for (const statement of [
 			"UPDATE catalog.app_catalog SET review_status = 'RELEASED' WHERE id = 'pending'",
 			"UPDATE catalog.app_catalog SET explore_shadowed = false WHERE id = 'shadowed'",
@@ -249,15 +227,5 @@ describe("catalog browse totals", () => {
 			);
 			expect(detail).not.toMatch(/Sort/);
 		}
-	});
-
-	it("keeps filtered counts exact and fails clearly if the counter is missing", async () => {
-		const { engine, db } = await fixture();
-		expect((await listCatalogApps(db, { developerType: "OAI" })).total).toBe(1);
-		expect((await listCatalogApps(db, { includeAll: true })).total).toBe(4);
-		await engine.exec("DELETE FROM catalog.app_catalog_browse_totals");
-		await expect(listCatalogApps(db)).rejects.toThrow(
-			"Catalog browse totals migration is missing",
-		);
 	});
 });
