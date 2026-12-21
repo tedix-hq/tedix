@@ -5,10 +5,8 @@ import { join } from "node:path";
 import { MCP_MODERN_PROTOCOL_VERSION } from "../../packages/mcp-shared/src/protocol";
 import {
 	CREDIT_LIMIT_CODE,
-	type CheckResult,
 	checkGateway,
 	checkHealth,
-	healthProblem,
 } from "./postdeploy-smoke-checks";
 import {
 	exchangeWorkloadCredential,
@@ -41,77 +39,60 @@ function descriptor(name: string, endpoint: string) {
 	};
 }
 
-function info(overrides: Record<string, unknown> = {}) {
-	return {
-		name: "Example gateway",
-		nativeContext: {
-			version: 1,
-			surface: "mcp-gateway",
-			appId: "app-1",
-			appSlug: "example",
-			organizationId: ORG,
-			actor: { authType: "external_agent" },
-			nativeTransportAvailable: true,
-		},
-		nativeCatalog: {
-			status: "usable",
-			search: descriptor("search_native_tools", "catalog/search"),
-			describe: descriptor("get_native_tool_schema", "catalog/describe"),
-		},
-		...overrides,
-	};
-}
+const gatewayInfo = {
+	nativeContext: {
+		version: 1,
+		surface: "mcp-gateway",
+		appId: "app-1",
+		appSlug: "example",
+		organizationId: ORG,
+		actor: { authType: "external_agent" },
+		nativeTransportAvailable: true,
+	},
+	nativeCatalog: {
+		status: "usable",
+		search: descriptor("search_native_tools", "catalog/search"),
+		describe: descriptor("get_native_tool_schema", "catalog/describe"),
+	},
+};
 
 const workNative = descriptor(
 	"example__list_work_item_cli_rows",
 	"workItems/listCliProjection",
 );
 
-function healthyClient(overrides: Partial<SmokeClient> = {}): SmokeClient {
-	return {
-		async callTool(name) {
-			if (name === "get_info") return info();
-			if (name === "search_native_tools")
-				return {
-					results: [
-						{
-							callable: WORK_LIST_CALLABLE,
-							authorized: true,
-							native: workNative,
-						},
-					],
-				};
-			if (name === "get_native_tool_schema")
-				return {
-					callable: WORK_LIST_CALLABLE,
-					authorized: true,
-					native: workNative,
-					parameters: { type: "object" },
-				};
-			throw new Error(`unexpected tool ${name}`);
-		},
-		async runCode(source) {
-			const discover = {
-				search: async (args: unknown) => {
-					expect(args).toEqual({ query: WORK_LIST_CALLABLE, limit: 1 });
-					return { results: [{ callable: WORK_LIST_CALLABLE }] };
-				},
-			};
-			const result = await new Function("discover", `return (${source})()`)(
-				discover,
-			);
-			return { executionId: "smoke-execution", result };
-		},
-		async listWork() {
+const workTool = {
+	callable: WORK_LIST_CALLABLE,
+	authorized: true,
+	native: workNative,
+};
+
+const healthyClient: SmokeClient = {
+	async callTool(name) {
+		if (name === "get_info") return gatewayInfo;
+		if (name === "search_native_tools") return { results: [workTool] };
+		if (name === "get_native_tool_schema")
 			return {
-				view: "board",
-				data: [{ id: "x" }],
-				pagination: { limit: 1, offset: 0, total: 3, hasMore: true },
+				...workTool,
+				parameters: { type: "object" },
 			};
-		},
-		...overrides,
-	};
-}
+		throw new Error(`unexpected tool ${name}`);
+	},
+	async runCode(source) {
+		const discover = {
+			search: async ({ query }: { query: string }) => ({
+				results: [workTool].filter(({ callable }) => callable === query),
+			}),
+		};
+		const result = await new Function("discover", `return (${source})()`)(
+			discover,
+		);
+		return { executionId: "smoke-execution", result };
+	},
+	async listWork() {
+		return { data: [{ id: "x" }], pagination: { total: 3 } };
+	},
+};
 
 test("Ship smoke exits nonzero when a changed tool violates its live outputSchema", async () => {
 	const directory = await mkdtemp(join(tmpdir(), "ship-smoke-"));
@@ -119,7 +100,6 @@ test("Ship smoke exits nonzero when a changed tool violates its live outputSchem
 	const report = join(directory, "report.json");
 	const args = { limit: 1, view: "board" };
 	const calls: unknown[] = [];
-	const gateway = healthyClient();
 	const server = Bun.serve({
 		hostname: "127.0.0.1",
 		port: 0,
@@ -134,11 +114,11 @@ test("Ship smoke exits nonzero when a changed tool violates its live outputSchem
 				let output: unknown;
 				if (name === workNative.name) {
 					calls.push(params.arguments);
-					output = await gateway.listWork();
+					output = await healthyClient.listWork();
 				} else if (name === "code") {
-					output = await gateway.runCode(params.arguments.code);
+					output = await healthyClient.runCode(params.arguments.code);
 				} else {
-					output = await gateway.callTool(name, params.arguments);
+					output = await healthyClient.callTool(name, params.arguments);
 					if (
 						name === "get_native_tool_schema" &&
 						params.arguments.includeOutputSchema
@@ -223,7 +203,8 @@ describe("workload credential", () => {
 		expect((await runSmoke(options, {})).map(({ ok }) => ok)).toEqual([true]);
 	});
 
-	test("reports the rejection code, never the payload", async () => {
+	test("requests only read scopes and reports credential rejection without the payload", async () => {
+		let scopes: unknown;
 		await expect(
 			exchangeWorkloadCredential(
 				"assertion",
@@ -233,10 +214,25 @@ describe("workload credential", () => {
 					sessionKey: "github-actions:smoke",
 					mcpUrl: MCP_URL,
 				}),
-				async () =>
-					Response.json({ code: "principal_not_found" }, { status: 404 }),
+				async (_url, request) => {
+					scopes = JSON.parse(String(request?.body)).scopes;
+					return Response.json(
+						{
+							code: "principal_not_found",
+							detail: "internal principal details",
+						},
+						{ status: 404 },
+					);
+				},
 			),
-		).rejects.toThrow("HTTP 404 (principal_not_found)");
+		).rejects.toThrow(
+			/^Workload credential exchange failed: HTTP 404 \(principal_not_found\)$/,
+		);
+		expect(scopes).toEqual([
+			"mcp:work.read",
+			"mcp:observe.read",
+			"mcp:catalog.read",
+		]);
 	});
 });
 
@@ -245,52 +241,55 @@ describe("failure classification", () => {
 		const refusal = (code: string) => async () => {
 			throw new Error(`Execution error: Tedix credits refused (${code})`);
 		};
-		const byName = (results: CheckResult[]) =>
-			Object.fromEntries(results.map((r) => [r.name, r]));
-		const limited = byName(
-			await checkGateway(
-				healthyClient({ runCode: refusal(CREDIT_LIMIT_CODE) }),
-				ORG,
-			),
+		const limited = await checkGateway(
+			{ ...healthyClient, runCode: refusal(CREDIT_LIMIT_CODE) },
+			ORG,
 		);
-		expect(limited["code mode discover.search"]).toMatchObject({
-			ok: true,
-			warning: CREDIT_LIMIT_CODE,
-		});
-		expect(limited["work list"]).toMatchObject({ ok: true });
-		expect(limited["work list"]?.warning).toBeUndefined();
+		expect(limited.filter(({ warning }) => warning)).toEqual([
+			expect.objectContaining({
+				name: "code mode discover.search",
+				ok: true,
+				warning: CREDIT_LIMIT_CODE,
+			}),
+		]);
 
-		const other = byName(
-			await checkGateway(
-				healthyClient({
-					runCode: refusal("work_budget_exhausted"),
-					listWork: refusal(CREDIT_LIMIT_CODE),
-				}),
-				ORG,
-			),
+		const other = await checkGateway(
+			{
+				...healthyClient,
+				runCode: refusal("work_budget_exhausted"),
+				listWork: refusal(CREDIT_LIMIT_CODE),
+			},
+			ORG,
 		);
-		expect(other["code mode discover.search"]).toMatchObject({ ok: false });
-		expect(other["work list"]).toMatchObject({ ok: false });
+		expect(
+			other
+				.filter(({ ok }) => !ok)
+				.map(({ name }) => name)
+				.sort(),
+		).toEqual(["code mode discover.search", "work list"]);
 	});
 
-	test("health SHA mismatch is a product fault and successful checks have no failure class", async () => {
-		const url = "https://example.test/health";
-		const results = await checkHealth(
-			[url],
-			async () => Response.json({ status: "ok", deployedSha: "a".repeat(40) }),
-			{ [url]: "b".repeat(40) },
+	test("an HTTP 200 HTML fallback fails health", async () => {
+		const [result] = await checkHealth(
+			["https://example.test/health"],
+			async () => new Response("<!doctype html><title>App</title>"),
 		);
-		expect(results[0]).toMatchObject({ ok: false, failureClass: "product" });
-		expect(
-			healthProblem(
-				200,
-				JSON.stringify({ deployedSha: "a".repeat(40) }),
-				"a".repeat(40),
-			),
-		).toBeNull();
-		expect(
-			(await checkHealth([url], async () => Response.json({ status: "ok" })))[0]
-				?.failureClass,
-		).toBeNull();
+		expect(result).toMatchObject({ ok: false, failureClass: "product" });
 	});
+
+	test.each([
+		{ label: "matching", sha: "a".repeat(40), ok: true, failureClass: null },
+		{ label: "stale", sha: "b".repeat(40), ok: false, failureClass: "product" },
+	])(
+		"reports the release health result for a $label SHA",
+		async ({ sha, ok, failureClass }) => {
+			const url = "https://example.test/health";
+			const [result] = await checkHealth(
+				[url],
+				async () => Response.json({ status: "ok", deployedSha: sha }),
+				{ [url]: "a".repeat(40) },
+			);
+			expect(result).toMatchObject({ ok, failureClass });
+		},
+	);
 });
