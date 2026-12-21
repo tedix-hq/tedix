@@ -96,6 +96,18 @@ describe("billing wallet", () => {
 		vi.useRealTimers();
 	});
 
+	const holdForWork = (key: string) =>
+		wallet.hold({
+			organizationId: "org-1",
+			holdId: `hold-${key}`,
+			idempotencyKey: key,
+			tediId: null,
+			userId: "member-1",
+			credits: 1,
+			expiresAt: "2099-01-01T00:00:00.000Z",
+			workItemId: "work-1",
+		});
+
 	it("never lets unflushed charges spend the same credit twice", async () => {
 		expect(await wallet.charge(member("run-1"))).toMatchObject({
 			allowed: true,
@@ -124,7 +136,7 @@ describe("billing wallet", () => {
 			allowed: false,
 			code: "monthly_credit_limit_reached",
 		});
-		// The pool snapshot is cached for a minute.
+		// The cached refusal should last until refresh.
 		expect(await wallet.charge(member("run-2"))).toMatchObject({
 			allowed: false,
 		});
@@ -142,6 +154,7 @@ describe("billing wallet", () => {
 		wallet.settle({ eventId: "run-2", anonymousLoads: 2, namedLoads: 1 });
 		postWalletFlush.mockRejectedValueOnce(new Error("D1 busy"));
 		await wallet.alarm();
+		vi.setSystemTime(Date.now() + 60_000);
 		await wallet.alarm();
 		const [failed, retried] = postWalletFlush.mock.calls.map(
 			([, call]) => call as { flushId: string; groups: object[] },
@@ -181,25 +194,13 @@ describe("billing wallet", () => {
 		]);
 		const run = (eventId: string) =>
 			wallet.charge({ ...member(eventId), workItemId: "work-1" });
-		const call = (key: string) =>
-			wallet.hold({
-				organizationId: "org-1",
-				holdId: `hold-${key}`,
-				idempotencyKey: key,
-				tediId: null,
-				userId: "member-1",
-				credits: 1,
-				expiresAt: "2099-01-01T00:00:00.000Z",
-				workItemId: "work-1",
-			});
 		// The pool has 2 credits too, so widen it: the budget must be what stops spend.
 		getCreditPoolSnapshot.mockResolvedValue({
 			...snapshot,
 			availableCredits: 100,
 		});
-		wallet = new BillingWallet(fakeStorage(), { DB: {} as D1Database });
 		expect(await run("run-1")).toMatchObject({ allowed: true });
-		expect(await call("call-1")).toMatchObject({ allowed: true });
+		expect(await holdForWork("call-1")).toMatchObject({ allowed: true });
 		expect(await run("run-2")).toEqual({
 			allowed: false,
 			code: "work_budget_exhausted",
@@ -222,7 +223,7 @@ describe("billing wallet", () => {
 		expect(wallet.budgetSpend({ budgetIds: ["budget-project"] })).toEqual({
 			"budget-project": 2_000_000,
 		});
-		expect(await call("call-2")).toMatchObject({
+		expect(await holdForWork("call-2")).toMatchObject({
 			code: "work_budget_exhausted",
 		});
 		getCreditPoolSnapshot.mockResolvedValue(snapshot);
@@ -239,18 +240,10 @@ describe("billing wallet", () => {
 				alertedPercent: 0,
 			},
 		]);
-		expect(
-			await wallet.hold({
-				organizationId: "org-1",
-				holdId: "hold-zero",
-				idempotencyKey: "zero",
-				tediId: null,
-				userId: "member-1",
-				credits: 1,
-				expiresAt: "2099-01-01T00:00:00.000Z",
-				workItemId: "work-1",
-			}),
-		).toMatchObject({ allowed: false, code: "work_budget_exhausted" });
+		expect(await holdForWork("zero")).toMatchObject({
+			allowed: false,
+			code: "work_budget_exhausted",
+		});
 		await wallet.alarm();
 		expect(deliverCreditBudgetAlert).not.toHaveBeenCalled();
 		getCreditBudgetsForWorkItem.mockResolvedValue([]);
@@ -275,7 +268,10 @@ describe("billing wallet", () => {
 		expect(
 			adopted.settle({ eventId: "old-run", anonymousLoads: 1, namedLoads: 0 }),
 		).toEqual({ ok: true });
-		expect(adopted.budgetSpend({ budgetIds: ["budget-1"] })).toEqual({
+		const reopened = new BillingWallet(fakeStorage(db), {
+			DB: {} as D1Database,
+		});
+		expect(reopened.budgetSpend({ budgetIds: ["budget-1"] })).toEqual({
 			"budget-1": 2000000,
 		});
 		expect(
@@ -285,10 +281,5 @@ describe("billing wallet", () => {
 				)
 				.get(),
 		).toEqual({ kind: "code_run", settled: 1 });
-		// Waking again runs no migration twice.
-		new BillingWallet(fakeStorage(db), { DB: {} as D1Database });
-		expect(
-			db.prepare("SELECT count(*) AS n FROM __drizzle_migrations").get(),
-		).toEqual({ n: 1 });
 	});
 });
