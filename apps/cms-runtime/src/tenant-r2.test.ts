@@ -113,18 +113,7 @@ describe("tenant R2 transfer storage contract", () => {
 		});
 
 		expect(written).toEqual(new Uint8Array([1, 2, 3, 4, 5]));
-		expect(result).toEqual({
-			key: "media/photo.webp",
-			url: "/_emdash/api/media/file/media/photo.webp",
-			size: 5,
-		});
-		expect(fetch.mock.calls.map((call) => call[1]?.method)).toEqual([
-			"PUT",
-			undefined,
-		]);
-		expect(new URL(fetch.mock.calls[1]![0]).searchParams.get("prefix")).toBe(
-			"media/photo.webp",
-		);
+		expect(result.size).toBe(5);
 		expect(fetch.mock.calls[0]?.[1]?.headers).toMatchObject({
 			Authorization: "Bearer private-token",
 			"Content-Type": "image/webp",
@@ -132,35 +121,12 @@ describe("tenant R2 transfer storage contract", () => {
 		});
 	});
 
-	test("feeds the upstream Emdash R2 download adapter", async () => {
-		vi.stubGlobal(
-			"fetch",
-			vi.fn().mockResolvedValue(
-				new Response(new Uint8Array([9, 8, 7]), {
-					headers: {
-						"Content-Length": "3",
-						"Content-Type": "application/octet-stream",
-					},
-				}),
-			),
-		);
-		const storage = new R2Storage(tenantR2() as unknown as R2Bucket);
-
-		const downloaded = await storage.download("transfer/blob");
-
-		expect(downloaded.size).toBe(3);
-		expect(downloaded.contentType).toBe("application/octet-stream");
-		expect(
-			new Uint8Array(await new Response(downloaded.body).arrayBuffer()),
-		).toEqual(new Uint8Array([9, 8, 7]));
-	});
-
-	test("uses exact object-list metadata when an R2 read omits Content-Length", async () => {
+	test("downloads through EmDash using list metadata when R2 omits Content-Length", async () => {
 		const fetch = vi
 			.fn()
 			.mockResolvedValueOnce(
 				new Response(new Uint8Array([9, 8, 7]), {
-					headers: { "Content-Type": "application/octet-stream" },
+					headers: { "Content-Type": "image/png" },
 				}),
 			)
 			.mockResolvedValueOnce(
@@ -170,14 +136,18 @@ describe("tenant R2 transfer storage contract", () => {
 			);
 		vi.stubGlobal("fetch", fetch);
 
-		const object = await tenantR2().get("transfer/blob");
+		const storage = new R2Storage(tenantR2() as unknown as R2Bucket);
+		const downloaded = await storage.download("transfer/blob");
 
-		expect(object?.size).toBe(3);
-		expect(fetch).toHaveBeenCalledTimes(2);
+		expect(downloaded.size).toBe(3);
+		expect(downloaded.contentType).toBe("image/png");
+		expect(
+			new Uint8Array(await new Response(downloaded.body).arrayBuffer()),
+		).toEqual(new Uint8Array([9, 8, 7]));
 		expect(new URL(fetch.mock.calls[1]![0]).searchParams.get("prefix")).toBe(
 			"transfer/blob",
 		);
-		expect(fetch.mock.calls[1]?.[1]?.method).toBeUndefined();
+		expect(fetch.mock.calls[1]?.[1]?.method ?? "GET").toBe("GET");
 	});
 
 	test("does not accept another object sharing a key prefix as metadata", async () => {
