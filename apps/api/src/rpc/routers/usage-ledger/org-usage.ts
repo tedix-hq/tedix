@@ -16,9 +16,9 @@ import {
 	type UsageContribution,
 } from "./counters";
 import { normalizeLedgerRows } from "./normalize";
+import { ledgerContribution } from "./org-usage-contributions";
 import {
 	foldUsageContributions,
-	ledgerContribution,
 	projectOrgUsageBreakdowns,
 } from "./org-usage-fold";
 import {
@@ -28,8 +28,6 @@ import {
 	usageWindow,
 } from "./shared";
 import { planUsageSources } from "./sources";
-
-export { projectOrgUsageBreakdowns };
 
 async function loadUsageContributions(
 	db: BaseContext["db"],
