@@ -4,10 +4,8 @@ import type {
 	LearningInteractionEvent,
 } from "@tedix/api-contract/schemas/learning-feedback";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { createDbClient } from "../client";
-import { organizations } from "../schema/organizations";
-import { createD1Facade } from "../test/d1-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
+import { organizations } from "../schema-pg/core";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { LearningFeedbackIdempotencyConflictError } from "./learning-feedback-errors";
 import { recordLearningInteraction } from "./learning-interactions";
 import {
@@ -227,9 +225,8 @@ describe("validateLearningMeasurementPair", () => {
 });
 
 it("allows replay across threads only by opt-in and preserves the original interaction", async () => {
-	const sqlite = createMigratedSqlite();
-	onTestFinished(() => sqlite.close());
-	const db = createDbClient(createD1Facade(sqlite, { maxBoundParams: 100 }));
+	const { db, close } = await createMigratedPostgres();
+	onTestFinished(close);
 	await db
 		.insert(organizations)
 		.values({ id: "org-1", name: "Org", slug: "org" });
