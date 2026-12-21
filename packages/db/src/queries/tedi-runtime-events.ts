@@ -139,8 +139,10 @@ export async function listTediRuntimeEventsForRouter(
 				input.kind || (input.kinds && !input.order)
 					? sql`${tediRuntimeEvents} INDEXED BY idx_tedi_runtime_events_run_kind_created`
 					: sql`${tediRuntimeEvents} INDEXED BY idx_tedi_runtime_events_run_created`;
-		} else if (input.conversationId && input.kind) {
-			source = sql`${tediRuntimeEvents} INDEXED BY idx_tedi_runtime_events_conversation_kind_cursor`;
+		} else if (input.conversationId) {
+			source = input.kind
+				? sql`${tediRuntimeEvents} INDEXED BY idx_tedi_runtime_events_conversation_kind_cursor`
+				: sql`${tediRuntimeEvents} INDEXED BY idx_tedi_runtime_events_conversation_created`;
 		}
 	}
 	const conditions = [

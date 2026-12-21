@@ -480,6 +480,41 @@ describe("run-scoped runtime event reads under production statistics", () => {
 	});
 });
 
+it.each([
+	{
+		label: "a list of kinds",
+		kinds: [
+			"run.started",
+			"run.completed",
+			"run.failed",
+			"run.canceled",
+		] satisfies Parameters<typeof listTediRuntimeEventsForRouter>[1]["kinds"],
+	},
+	{ label: "no kind filter", kinds: undefined },
+])(
+	"pins the conversation index for router reads with $label",
+	async ({ kinds }) => {
+		const { db, sqlite } = fixture();
+		seedProductionRuntimeEventStatistics(sqlite);
+		const statements = captureStatements(sqlite);
+		await listTediRuntimeEventsForRouter(db, {
+			organizationId: "org-1",
+			tediId: "tedi-1",
+			conversationId: "conversation-1",
+			kinds,
+			order: "desc",
+			limit: 25,
+		});
+		const statement = statements[0]!;
+		expect(statement).toContain(
+			"INDEXED BY idx_tedi_runtime_events_conversation_created",
+		);
+		expect(queryPlan(sqlite, statement)).toContain(
+			"USING INDEX idx_tedi_runtime_events_conversation_created (tedi_id=? AND conversation_id=?)",
+		);
+	},
+);
+
 it("finds only unambiguous completed receipts for the tenant and revision", async () => {
 	const { db } = await coreFixture();
 	const target = {
