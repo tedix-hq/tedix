@@ -15,6 +15,7 @@ export function groupThreadTurns(
 		]),
 	);
 	const reports = new Map<string, ChatTurn[]>();
+	const turnsById = new Map(turns.map((turn) => [turn.turnId, turn]));
 	const review = stagedReview(turns);
 	const visibleTurns = turns.filter((turn) => {
 		const id = turn.runReport?.workItemId;
@@ -61,6 +62,7 @@ export function groupThreadTurns(
 	return {
 		visibleTurns,
 		reports,
+		turnsById,
 		review,
 		repeatedPrompts,
 		latestTurn,
@@ -118,6 +120,7 @@ export function renderThreadTurns(
 	{
 		visibleTurns,
 		reports,
+		turnsById,
 		review,
 		repeatedPrompts,
 		latestTurn,
@@ -144,6 +147,11 @@ export function renderThreadTurns(
 		const index = firstDrawn + drawnIndex;
 		const last = index === visibleTurns.length - 1;
 		const stopped = turn.status === "cancelled" || turn.status === "error";
+		const offerId = turn.investigationBlock?.offer?.offerId;
+		// The workspace records the search reply as a separate turn for this offer.
+		const investigationReply = offerId
+			? turnsById.get(`investigation-offer-reply:${offerId}`)
+			: undefined;
 		const divider = index === unreadIndex && (
 			<div
 				className="workspace-chat-unread-divider"
@@ -156,6 +164,7 @@ export function renderThreadTurns(
 		return (
 			<TurnView
 				{...turnProps}
+				investigationReplyStatus={investigationReply?.status}
 				foldedReply={foldedReplies.has(turn.turnId)}
 				onToggleReply={
 					readingMode

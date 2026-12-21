@@ -98,6 +98,7 @@ export function TurnView({
 	showPrompt,
 	onTrackWork,
 	onSelectInvestigationOffer,
+	investigationReplyStatus,
 	reports,
 	unreadDivider,
 	unreadPart,
@@ -125,6 +126,7 @@ export function TurnView({
 	showPrompt: boolean;
 	onTrackWork?: (offerId: string, doneWhen: string, projectId?: string) => void;
 	onSelectInvestigationOffer?: (offerId: string) => boolean;
+	investigationReplyStatus?: ChatTurn["status"];
 	reports: ReadonlyMap<string, ChatTurn[]>;
 	unreadDivider: ReactNode;
 	unreadPart?: WorkspaceUnreadAnchor["part"] | "report";
@@ -412,6 +414,7 @@ export function TurnView({
 				{turn.investigationBlock ? (
 					<InvestigationBlockCard
 						block={turn.investigationBlock}
+						replyStatus={investigationReplyStatus}
 						onSelect={
 							viewerId === turn.authorId
 								? onSelectInvestigationOffer

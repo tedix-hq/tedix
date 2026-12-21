@@ -183,6 +183,86 @@ const sendTurns = (fake: ReturnType<typeof fakeClient>) =>
 	fake.calls.filter((call) => Array.isArray(call) && call[0] === "sendTurn");
 
 describe("WorkspaceChat", () => {
+	it("replaces the blocked investigation with the read-only search status and reply", () => {
+		const fake = fakeClient("c1");
+		const offerId = "file-search";
+		const replyTurnId = `investigation-offer-reply:${offerId}`;
+		const reason = "Shell access requires approval.";
+		fake.set({ state: { ...fake.getSnapshot().state, viewerId: "p" } });
+		fake.feed([
+			started,
+			{
+				seq: 2,
+				at,
+				conversationId: "c1",
+				type: "investigation.blocked",
+				turnId: "t1",
+				reasonCode: "approval_required",
+				reason,
+				offer: { offerId, machine: "Studio" },
+			},
+		]);
+		mount(fake);
+
+		const select = host.querySelector<HTMLButtonElement>(
+			'[data-testid="workspace-chat-investigation-read-only"]',
+		)!;
+		expect(host.textContent).toContain(reason);
+		expect(host.textContent).toContain("no later result will arrive");
+		act(() => select.click());
+		expect(fake.calls).toContainEqual(["selectInvestigationOffer", offerId]);
+		expect(host.textContent).toContain("Starting the read-only search");
+		expect(host.textContent).not.toContain(reason);
+
+		act(() =>
+			fake.feed([
+				{ ...started, seq: 3, turnId: replyTurnId, commandReport: true },
+				{
+					seq: 4,
+					at,
+					conversationId: "c1",
+					type: "investigation.offer_selected",
+					turnId: "t1",
+					offerId,
+					status: "started",
+				},
+			]),
+		);
+		expect(host.textContent).toContain(
+			"Search started. Its reply follows below.",
+		);
+		expect(host.textContent).not.toContain("no later result will arrive");
+
+		act(() =>
+			fake.feed([
+				{
+					seq: 5,
+					at,
+					conversationId: "c1",
+					type: "assistant.done",
+					turnId: replyTurnId,
+					messageId: "search-result",
+					text: "Found the test script in package.json.",
+				},
+				{
+					seq: 6,
+					at,
+					conversationId: "c1",
+					type: "turn.finished",
+					turnId: replyTurnId,
+					status: "done",
+					durationMs: 1000,
+				},
+			]),
+		);
+		expect(host.textContent).toContain("Reply ready.");
+		expect(host.textContent).toContain(
+			"Found the test script in package.json.",
+		);
+		expect(host.textContent).not.toContain("Background search didn't start");
+		expect(host.textContent).not.toContain("Its reply follows below");
+	});
+
 	it.each([
 		["", ""],
 		[" \n", ""],
