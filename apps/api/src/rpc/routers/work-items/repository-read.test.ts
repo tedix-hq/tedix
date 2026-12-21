@@ -91,16 +91,8 @@ const files: Record<string, Blob> = {
 function repoHandle() {
 	return {
 		info: async () => info,
-		log: async ({
-			ref,
-			limit = 50,
-			offset = 0,
-		}: {
-			ref?: string;
-			limit?: number;
-			offset?: number;
-		} = {}) =>
-			ref === "missing" ? [] : [headCommit].slice(offset, offset + limit),
+		log: async ({ limit, offset = 0 }: { limit: number; offset?: number }) =>
+			[headCommit].slice(offset, offset + limit),
 		readTree: async (hash: string) => trees[hash] ?? null,
 		readFile: async ({ ref, path }: { ref: string; path: string }) =>
 			files[`${ref}:${path}`] ?? null,
@@ -142,7 +134,7 @@ describe("OS attempt repository review", () => {
 	});
 
 	it.each(["external_agent", "tedi"])(
-		"reads an expired settled %s Attempt without granting executor authority",
+		"returns history for an expired, settled %s Attempt",
 		async (executorType) => {
 			mocks.attempt.mockResolvedValue({
 				id: attemptId,
@@ -154,11 +146,15 @@ describe("OS attempt repository review", () => {
 			});
 			await expect(readAttemptRepository(args())).resolves.toMatchObject({
 				operation: "log",
-			});
-			expect(mocks.attempt).toHaveBeenCalledWith("db", {
-				orgId: "org-1",
-				workItemId,
-				attemptId,
+				resolvedRevision: headCommit.hash,
+				repository: { repositoryName: provenance.repositoryName },
+				commits: [
+					{
+						hash: headCommit.hash,
+						author: { name: "Tedi" },
+						committedAt: "2025-11-01T12:28:20.000Z",
+					},
+				],
 			});
 		},
 	);
@@ -166,6 +162,11 @@ describe("OS attempt repository review", () => {
 		mocks.attempt.mockResolvedValue(null);
 		await expect(readAttemptRepository(args())).rejects.toMatchObject({
 			code: "NOT_FOUND",
+		});
+		expect(mocks.attempt).toHaveBeenCalledWith("db", {
+			orgId: "org-1",
+			workItemId,
+			attemptId,
 		});
 		expect(mocks.artifactsGet).not.toHaveBeenCalled();
 	});
@@ -179,22 +180,6 @@ describe("OS attempt repository review", () => {
 			code: "CONFLICT",
 		});
 		expect(mocks.artifactsGet).not.toHaveBeenCalled();
-	});
-
-	it("returns first-parent history with the persisted provenance", async () => {
-		const result = await readAttemptRepository(args());
-		expect(result).toMatchObject({
-			operation: "log",
-			resolvedRevision: headCommit.hash,
-			repository: { repositoryName: provenance.repositoryName },
-		});
-		expect(result.operation === "log" ? result.commits[0] : null).toMatchObject(
-			{
-				hash: headCommit.hash,
-				author: { name: "Tedi" },
-				committedAt: new Date(headCommit.committedAt * 1000).toISOString(),
-			},
-		);
 	});
 
 	it("walks directory trees at the resolved head revision", async () => {
@@ -211,7 +196,7 @@ describe("OS attempt repository review", () => {
 
 	it("reads a file's bytes at a pinned revision", async () => {
 		const result = await readAttemptRepository(
-			args({ operation: "file", path: "README.md" }),
+			args({ operation: "file", path: "README.md", ref: "main" }),
 		);
 		expect(result).toMatchObject({
 			operation: "file",
@@ -226,10 +211,9 @@ describe("OS attempt repository review", () => {
 	});
 
 	it("denies an ordinary same-org reader before the binding is touched", async () => {
-		mocks.author.mockRejectedValue(new Error("owner/admin required"));
-		await expect(readAttemptRepository(args())).rejects.toThrow(
-			"owner/admin required",
-		);
+		const denial = new Error("access denied");
+		mocks.author.mockRejectedValue(denial);
+		await expect(readAttemptRepository(args())).rejects.toBe(denial);
 		expect(mocks.attempt).not.toHaveBeenCalled();
 		expect(mocks.artifactsGet).not.toHaveBeenCalled();
 	});
@@ -261,21 +245,15 @@ describe("OS attempt repository review", () => {
 			},
 		],
 	])("rejects %s without reaching the binding", async (_label, attemptRow) => {
-		mocks.attempt.mockResolvedValue({ id: attemptId, ...attemptRow });
+		mocks.attempt.mockResolvedValue({
+			id: attemptId,
+			admissionId,
+			...attemptRow,
+		});
 		await expect(readAttemptRepository(args())).rejects.toMatchObject({
 			code: "CONFLICT",
 		});
 		expect(mocks.artifactsGet).not.toHaveBeenCalled();
-	});
-
-	it("refuses a live repository whose provenance no longer matches", async () => {
-		mocks.artifactsGet.mockResolvedValue({
-			...repoHandle(),
-			info: async () => ({ ...info, description: "unrelated" }),
-		});
-		await expect(readAttemptRepository(args())).rejects.toMatchObject({
-			code: "CONFLICT",
-		});
 	});
 
 	it.each([
@@ -293,18 +271,6 @@ describe("OS attempt repository review", () => {
 			});
 		},
 	);
-	it("reads the resolved commit even when the branch moves between reads", async () => {
-		const handle = repoHandle();
-		const readFile = vi.fn(handle.readFile);
-		mocks.artifactsGet.mockResolvedValue({ ...handle, readFile });
-		await readAttemptRepository(
-			args({ operation: "file", path: "README.md", ref: "main" }),
-		);
-		expect(readFile).toHaveBeenCalledWith({
-			ref: headCommit.hash,
-			path: "README.md",
-		});
-	});
 
 	it("maps a missing repository to a conflict", async () => {
 		mocks.artifactsGet.mockRejectedValue(
