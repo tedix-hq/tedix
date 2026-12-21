@@ -1,5 +1,10 @@
 import type { Hono } from "hono";
 import { guestAppStage } from "../lib/os-guest-app-stage";
+import {
+	bodyString,
+	readShareBody,
+	shareRecipient,
+} from "./os-shared-route-helpers";
 
 export function registerOsSharedRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 	// authz: public — published launcher/panel branding for one tenant slug, which
@@ -32,7 +37,7 @@ export function registerOsSharedRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 			]);
 		return handleOsShareRedemption(
 			coreQueryDb(c.env),
-			bodyString(await c.req.json().catch(() => null), "token"),
+			bodyString(await readShareBody(c.req), "token"),
 			recipient.authorize,
 			recipient.identify,
 			recipient.mayManage,
@@ -45,7 +50,7 @@ export function registerOsSharedRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 			import("../lib/os-share-email-code"),
 			import("@tedix/db/core-store/scope"),
 		]);
-		const body = await c.req.json().catch(() => null);
+		const body = await readShareBody(c.req);
 		return requestOsShareEmailCode(
 			c.env,
 			coreQueryDb(c.env),
@@ -64,7 +69,7 @@ export function registerOsSharedRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 			import("../lib/os-share-email-code"),
 			import("@tedix/db/core-store/scope"),
 		]);
-		const body = await c.req.json().catch(() => null);
+		const body = await readShareBody(c.req);
 		return verifyOsShareEmailCode(c.env, coreQueryDb(c.env), {
 			id: bodyString(body, "id"),
 			email: bodyString(body, "email"),
@@ -85,7 +90,7 @@ export function registerOsSharedRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 					shareRecipient(c.req.raw, c.env),
 				]),
 			);
-		const id = bodyString(await c.req.json().catch(() => null), "id");
+		const id = bodyString(await readShareBody(c.req), "id");
 		return guestAppStage("share_open", "redemption", () =>
 			handleOsShareOpen(
 				coreQueryDb(c.env),
@@ -108,7 +113,7 @@ export function registerOsSharedRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 		]);
 		return handleOsSharePreview(
 			coreQueryDb(c.env),
-			bodyString(await c.req.json().catch(() => null), "id"),
+			bodyString(await readShareBody(c.req), "id"),
 			c.req.header("X-Tedix-Tenant-Id") ?? null,
 		);
 	});
@@ -120,7 +125,7 @@ export function registerOsSharedRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 				import("@tedix/db/core-store/scope"),
 				shareRecipient(c.req.raw, c.env),
 			]);
-		const body = await c.req.json().catch(() => null);
+		const body = await readShareBody(c.req);
 		return handleOsShareSessionRead(
 			coreQueryDb(c.env),
 			bodyString(body, "sessionToken"),
@@ -142,7 +147,7 @@ export function registerOsSharedRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 				import("@tedix/db/core-store/scope"),
 				shareRecipient(c.req.raw, c.env),
 			]);
-		const body = await c.req.json().catch(() => null);
+		const body = await readShareBody(c.req);
 		return handleOsShareSessionOutput(
 			coreQueryDb(c.env),
 			bodyString(body, "sessionToken"),
@@ -162,7 +167,7 @@ export function registerOsSharedRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 				import("@tedix/db/core-store/scope"),
 				shareRecipient(c.req.raw, c.env),
 			]);
-		const body = await c.req.json().catch(() => null);
+		const body = await readShareBody(c.req);
 		return handleOsShareFile(
 			c.env,
 			coreQueryDb(c.env),
@@ -205,7 +210,7 @@ export function registerOsSharedRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 				Promise.all([
 					import("../lib/os-share-app-runtime"),
 					import("@tedix/db/core-store/scope"),
-					c.req.json().catch(() => null),
+					readShareBody(c.req),
 				]),
 		);
 		return handleGuestAppOpen(c.env, coreQueryDb(c.env), body);
@@ -219,7 +224,7 @@ export function registerOsSharedRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 				Promise.all([
 					import("../lib/os-share-app-runtime"),
 					import("@tedix/db/core-store/scope"),
-					c.req.json().catch(() => null),
+					readShareBody(c.req),
 				]),
 		);
 		return handleGuestAppCall(c.env, coreQueryDb(c.env), body, (work) =>
@@ -232,10 +237,7 @@ export function registerOsSharedRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 			import("../lib/os-share-app-outputs"),
 			import("@tedix/db/core-store/scope"),
 		]);
-		return handleGuestAppRead(
-			coreQueryDb(c.env),
-			await c.req.json().catch(() => null),
-		);
+		return handleGuestAppRead(coreQueryDb(c.env), await readShareBody(c.req));
 	});
 	// authz: public — same share session token; saves only for an invited,
 	// email-verified visitor of a link that lets its people edit.
@@ -244,10 +246,7 @@ export function registerOsSharedRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 			import("../lib/os-share-app-outputs"),
 			import("@tedix/db/core-store/scope"),
 		]);
-		return handleGuestAppSave(
-			coreQueryDb(c.env),
-			await c.req.json().catch(() => null),
-		);
+		return handleGuestAppSave(coreQueryDb(c.env), await readShareBody(c.req));
 	});
 	// authz: public — same share session token; reads only granted, sourceless Outputs.
 	app.post("/os-shared/app/changes", async (c) => {
@@ -257,7 +256,7 @@ export function registerOsSharedRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 		]);
 		return handleGuestAppChanges(
 			coreQueryDb(c.env),
-			await c.req.json().catch(() => null),
+			await readShareBody(c.req),
 		);
 	});
 	// authz: public — same share session token; reads only granted, sourceless Outputs.
@@ -268,7 +267,7 @@ export function registerOsSharedRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 		]);
 		return handleGuestAppRevision(
 			coreQueryDb(c.env),
-			await c.req.json().catch(() => null),
+			await readShareBody(c.req),
 		);
 	});
 	// authz: public — same share session token; reads only images stored with a granted, sourceless Output.
@@ -277,39 +276,6 @@ export function registerOsSharedRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 			import("../lib/os-share-app-outputs"),
 			import("@tedix/db/core-store/scope"),
 		]);
-		return handleGuestAppImage(
-			coreQueryDb(c.env),
-			await c.req.json().catch(() => null),
-		);
+		return handleGuestAppImage(coreQueryDb(c.env), await readShareBody(c.req));
 	});
-}
-
-function bodyString(body: unknown, key: string): string {
-	if (typeof body !== "object" || body === null) return "";
-	const value = (body as Record<string, unknown>)[key];
-	return typeof value === "string" ? value : "";
-}
-
-/** The two recipient checks a share handler runs against the caller's own credential. */
-async function shareRecipient(request: Request, env: CloudflareEnv) {
-	const {
-		authorizeOsShareRecipient,
-		identifyOsShareRecipient,
-		osShareCallerMayManage,
-	} = await import("../rpc/os-share-authorization");
-	return {
-		authorize: (
-			link: { organizationId: string },
-			role: "viewer" | "use" | "edit" | "build",
-			accessEnvelope?: import("@tedix/api-contract/schemas/os-collaboration").OsDerivedAccessEnvelope,
-		) =>
-			authorizeOsShareRecipient(request, env, {
-				organizationId: link.organizationId,
-				role,
-				accessEnvelope,
-			}),
-		identify: () => identifyOsShareRecipient(request, env),
-		mayManage: (link: { organizationId: string }) =>
-			osShareCallerMayManage(request, env, link.organizationId),
-	};
 }
