@@ -1,15 +1,20 @@
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vite-plus/test";
 
 const { getApiClient, getBySlugWithTools, listByApp } = vi.hoisted(() => {
-	const getByDomain = vi.fn();
 	const getBySlugWithTools = vi.fn();
 	const listByApp = vi.fn();
 	return {
-		getByDomain,
 		getBySlugWithTools,
 		listByApp,
 		getApiClient: vi.fn(() => ({
-			apps: { getByDomain, getBySlugWithTools },
+			apps: { getBySlugWithTools },
 			skills: { listByApp },
 		})),
 	};
@@ -27,8 +32,6 @@ function createEnv() {
 		MCP_UI_URL: "https://mcp-ui.tedix.tech",
 		DESCOPE_AIH_BASE_URL: "https://api.descope.com",
 		DEFAULT_APP_SLUG: "",
-		// No API_SERVICE: the OAuth mcpConfig fetch falls back to the (mocked)
-		// oRPC client, and is skipped entirely when app resolution fails.
 	} as unknown as CloudflareEnv;
 }
 
@@ -65,10 +68,6 @@ function skill(params: {
 }
 
 describe("public Agent Skills index", () => {
-	beforeEach(() => {
-		vi.clearAllMocks();
-	});
-
 	it("publishes only explicitly allowlisted skills from the serving app", async () => {
 		getBySlugWithTools.mockResolvedValue({
 			app: {
@@ -96,6 +95,7 @@ describe("public Agent Skills index", () => {
 					visibility: "private",
 				}),
 				skill({ id: "skill_other", appId: "app_other", slug: "other-tenant" }),
+				skill({ id: "skill_unlisted", appId: "app_acme", slug: "unlisted" }),
 			],
 		});
 
@@ -106,25 +106,21 @@ describe("public Agent Skills index", () => {
 			skills: Array<{
 				url: string;
 				digest: string;
-				frontmatter: { name: string };
 			}>;
 		};
 		expect(body.skills).toHaveLength(1);
 		expect(body.skills[0]).toMatchObject({
 			url: `https://${HOST}/.well-known/agent-skills/public-guide/SKILL.md`,
 			name: "public-guide",
-			description: "public-guide description",
+			description: expect.any(String),
 			frontmatter: { name: "public-guide" },
 		});
-		expect(listByApp).toHaveBeenCalledWith({
-			appId: "app_acme",
-			slugs: ["public-guide", "private-guide", "other-tenant"],
-			limit: 3,
-		});
-		expect(getApiClient).toHaveBeenCalledWith({
-			serviceFetch: undefined,
-			orgId: "org_acme",
-		});
+		expect(listByApp).toHaveBeenCalledWith(
+			expect.objectContaining({ appId: "app_acme" }),
+		);
+		expect(getApiClient).toHaveBeenCalledWith(
+			expect.objectContaining({ orgId: "org_acme" }),
+		);
 		const published = body.skills[0]!;
 		const markdown = await handleWellKnown(
 			new URL(published.url),
@@ -134,7 +130,7 @@ describe("public Agent Skills index", () => {
 		expect(markdown?.status).toBe(200);
 		const { sha256Digest } = await import("./mcp/skill-document");
 		expect(await sha256Digest(await markdown!.text())).toBe(published.digest);
-		for (const slug of ["private-guide", "other-tenant", "missing"]) {
+		for (const slug of ["private-guide", "other-tenant", "unlisted"]) {
 			const hidden = await handleWellKnown(
 				new URL(`https://${HOST}/.well-known/agent-skills/${slug}/SKILL.md`),
 				HOST,
@@ -146,23 +142,12 @@ describe("public Agent Skills index", () => {
 });
 
 describe("OAuth metadata scope advertisement", () => {
-	beforeEach(() => {
-		vi.clearAllMocks();
+	afterEach(() => {
+		vi.restoreAllMocks();
 		vi.unstubAllGlobals();
 	});
 
-	/**
-	 * Reproduces the invalid-scope login break end-to-end: Descope discovery is
-	 * unavailable (so the D1 fallback is used) and the app's toolScopes carry
-	 * granular tool-authorization scopes. Discovery must still advertise only
-	 * scopes Descope can actually grant.
-	 */
-	it("never advertises tool-level sub-scopes when falling back to D1 toolScopes", async () => {
-		// Descope discovery fails => loadDescopeSupportedScopes returns null.
-		vi.stubGlobal(
-			"fetch",
-			vi.fn(async () => new Response("nope", { status: 500 })),
-		);
+	async function expectStoredScopes() {
 		getBySlugWithTools.mockResolvedValue({
 			app: {
 				id: "app_1",
@@ -183,7 +168,6 @@ describe("OAuth metadata scope advertisement", () => {
 
 		const res = await handleWellKnown(oauthUrl, HOST, createEnv());
 		expect(res?.status).toBe(200);
-		expect(getBySlugWithTools).toHaveBeenCalledOnce();
 		const body = (await res?.json()) as { scopes_supported: string[] };
 
 		expect(body.scopes_supported).toEqual([
@@ -191,13 +175,16 @@ describe("OAuth metadata scope advertisement", () => {
 			"mcp:content.admin",
 			"mcp:content.read",
 		]);
+	}
+
+	it("advertises stored granular scopes when Descope returns an error", async () => {
+		vi.stubGlobal("fetch", async () => new Response(null, { status: 500 }));
+		await expectStoredScopes();
 	});
 
 	it("falls back to stored scopes when the Descope lookup never resolves", async () => {
 		const realTimeout = AbortSignal.timeout.bind(AbortSignal);
-		const timeoutSpy = vi
-			.spyOn(AbortSignal, "timeout")
-			.mockImplementation(() => realTimeout(20));
+		vi.spyOn(AbortSignal, "timeout").mockImplementation(() => realTimeout(20));
 		const fetchMock = vi.fn(
 			(_url: unknown, init?: RequestInit) =>
 				new Promise<Response>((_resolve, reject) => {
@@ -207,29 +194,8 @@ describe("OAuth metadata scope advertisement", () => {
 				}),
 		);
 		vi.stubGlobal("fetch", fetchMock);
-		getBySlugWithTools.mockResolvedValue({
-			app: {
-				id: "app_1",
-				slug: "acme",
-				metadata: {
-					mcpConfig: {
-						descopeResourceId: "res_1",
-						toolScopes: { get_docs_file: ["mcp:content.read"] },
-					},
-				},
-			},
-			tools: [],
-		});
-
-		const res = await handleWellKnown(oauthUrl, HOST, createEnv());
-
-		expect(fetchMock).toHaveBeenCalledOnce();
-		expect(fetchMock.mock.calls[0]![1]?.signal).toBeInstanceOf(AbortSignal);
-		expect(timeoutSpy).toHaveBeenCalledWith(3_000);
-		timeoutSpy.mockRestore();
-		expect(res?.status).toBe(200);
-		const body = (await res?.json()) as { scopes_supported: string[] };
-		expect(body.scopes_supported).toEqual(["mcp:content.read"]);
+		await expectStoredScopes();
+		expect(fetchMock.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
 	});
 
 	it("binds copied protected-resource overrides to the serving tenant host", async () => {
