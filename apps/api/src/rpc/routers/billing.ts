@@ -24,10 +24,12 @@ import {
 import {
 	resetCreditUsageContract,
 	setCreditCapsContract,
-	setPayAsYouGoContract,
-	setServiceCreditControlsContract,
 	topUpMemberContract,
 } from "./billing/budgets";
+import {
+	setPayAsYouGoContract,
+	setServiceCreditControlsContract,
+} from "./billing/service-credit-controls";
 import {
 	assignInternalPlanContract,
 	correctBillingPeriodContract,
