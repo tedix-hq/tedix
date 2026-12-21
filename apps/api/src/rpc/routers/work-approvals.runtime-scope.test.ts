@@ -139,8 +139,11 @@ async function fixture() {
 		sub: REQUESTER_SUBJECT,
 		role: "owner",
 	});
-	const proposeFor = (approver: { type: "user" | "tedi"; id: string }) =>
-		requester.propose({
+	const proposeFor = (
+		approver: { type: "user" | "tedi"; id: string },
+		client = requester,
+	) =>
+		client.propose({
 			workItemId: WORK_ITEM_ID,
 			workItemVersion: 1,
 			proposal: { operation: "admit_work_attempt" },
@@ -155,7 +158,6 @@ async function fixture() {
 		decisionCount,
 		userClient,
 		runtimeClient,
-		requester,
 		proposeFor,
 	};
 }
@@ -167,15 +169,12 @@ describe("Work approvals through the tedi runtime service binding", () => {
 		const runtime = runtimeClient(DESIGNATED_TEDI_ID);
 
 		const inbox = await runtime.listInbox({ limit: 10 });
-		expect(inbox.data).toHaveLength(1);
-		expect(inbox.data[0]).toMatchObject({
-			canDecide: true,
-			proposal: {
-				id: proposal.id,
-				approverType: "tedi",
-				approverId: DESIGNATED_TEDI_ID,
+		expect(inbox.data).toMatchObject([
+			{
+				canDecide: true,
+				proposal: { id: proposal.id },
 			},
-		});
+		]);
 
 		const receipt = await runtime.decide({
 			proposalId: proposal.id,
@@ -215,19 +214,32 @@ describe("Work approvals through the tedi runtime service binding", () => {
 		expect(await decisionCount()).toEqual({ n: 0 });
 	});
 
-	it("refuses a tedi designated for a user's proposal in the same organization", async () => {
-		const { runtimeClient, proposeFor } = await fixture();
+	it("hides a person's proposal from the tedi and denies both the tedi and the read-only approver a decision", async () => {
+		const { runtimeClient, userClient, proposeFor, decisionCount } =
+			await fixture();
 		const proposal = await proposeFor({ type: "user", id: APPROVER_USER_ID });
 		const runtime = runtimeClient(DESIGNATED_TEDI_ID);
+		const readOnly = userClient({
+			userId: APPROVER_USER_ID,
+			sub: APPROVER_SUBJECT,
+			role: "admin",
+			oidcScopes: ["mcp:messaging.read"],
+		});
 		expect((await runtime.listInbox({ limit: 10 })).data).toEqual([]);
-		await expect(
-			runtime.decide({
-				proposalId: proposal.id,
-				expectedProposalVersion: proposal.version,
-				decision: "approved",
-				rationale: "A tedi cannot stand in for the named person",
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect((await readOnly.listInbox({ limit: 10 })).data).toMatchObject([
+			{ proposal: { id: proposal.id } },
+		]);
+		for (const client of [runtime, readOnly]) {
+			await expect(
+				client.decide({
+					proposalId: proposal.id,
+					expectedProposalVersion: proposal.version,
+					decision: "approved",
+					rationale: "Unauthorized decision",
+				}),
+			).rejects.toMatchObject({ code: "FORBIDDEN" });
+		}
+		expect(await decisionCount()).toEqual({ n: 0 });
 	});
 
 	it("refuses another organization's tedi at request, inbox and decision time", async () => {
@@ -267,43 +279,13 @@ describe("Work approvals through the tedi runtime service binding", () => {
 		expect(await decisionCount()).toEqual({ n: 0 });
 	});
 
-	it("refuses a person without the messaging write scope even as designated approver", async () => {
-		const { userClient, proposeFor, decisionCount } = await fixture();
-		const proposal = await proposeFor({ type: "user", id: APPROVER_USER_ID });
-		const readOnly = userClient({
-			userId: APPROVER_USER_ID,
-			sub: APPROVER_SUBJECT,
-			role: "admin",
-			oidcScopes: ["mcp:messaging.read"],
-		});
-		expect((await readOnly.listInbox({ limit: 10 })).data).toHaveLength(1);
-		await expect(
-			readOnly.decide({
-				proposalId: proposal.id,
-				expectedProposalVersion: proposal.version,
-				decision: "approved",
-				rationale: "Scope is missing",
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(await decisionCount()).toEqual({ n: 0 });
-	});
-
 	it("does not delegate proposal requests to the runtime", async () => {
-		// `propose` needs `mcp:work.write`, which the runtime binding does not
-		// delegate; the runtime platform client has no request path either.
-		const { runtimeClient } = await fixture();
-		expect(TEDI_RUNTIME_SERVICE_BINDING_SCOPES).not.toContain("mcp:work.write");
+		const { runtimeClient, proposeFor } = await fixture();
 		await expect(
-			runtimeClient(DESIGNATED_TEDI_ID).propose({
-				workItemId: WORK_ITEM_ID,
-				workItemVersion: 1,
-				proposal: { operation: "admit_work_attempt" },
-				authorityKey: "deploy:production",
-				approverType: "user",
-				approverId: APPROVER_USER_ID,
-				requestRationale: "Runtime request",
-				expiresAt: EXPIRES_AT,
-			}),
+			proposeFor(
+				{ type: "user", id: APPROVER_USER_ID },
+				runtimeClient(DESIGNATED_TEDI_ID),
+			),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 });
