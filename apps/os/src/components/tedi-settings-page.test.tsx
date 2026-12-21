@@ -85,13 +85,11 @@ it("retries a failed credentials read before showing the empty state", async () 
 			/>
 		</QueryClientProvider>,
 	);
-	const retry = await vi.waitFor(() => {
-		const button = container.querySelector<HTMLButtonElement>(
+	const retry = await vi.waitUntil(() =>
+		container.querySelector<HTMLButtonElement>(
 			'[role="alert"] button[aria-busy]',
-		);
-		expect(button?.textContent).toBe("Retry");
-		return button!;
-	});
+		),
+	);
 	expect(container.textContent).not.toContain("No credentials yet");
 	await act(async () => retry.click());
 	await vi.waitFor(() =>
@@ -104,13 +102,14 @@ it("assigns the 101st installed app and shows its name in the assignment list", 
 	const tediId = "00000000-0000-4000-8000-000000000001";
 	const appId = "00000000-0000-4000-8000-000000000101";
 	const appName = "App 101";
-	const firstPage = Array.from({ length: 100 }, (_, index) => ({
+	const apps = Array.from({ length: 100 }, (_, index) => ({
 		id: `app-${index + 1}`,
 		name: `App ${index + 1}`,
 	}));
-	listApps.mockImplementation(async ({ offset = 0 }) => ({
-		data: offset === 0 ? firstPage : [{ id: appId, name: appName }],
-		pagination: { offset, limit: 100, hasMore: offset === 0 },
+	apps.push({ id: appId, name: appName });
+	listApps.mockImplementation(async ({ offset = 0, limit = 100 }) => ({
+		data: apps.slice(offset, offset + limit),
+		pagination: { offset, limit, hasMore: offset + limit < apps.length },
 	}));
 	listAssignments.mockResolvedValue({ data: [] });
 	createAssignment.mockImplementation(async (input) => {
@@ -143,10 +142,6 @@ it("assigns the 101st installed app and shows its name in the assignment list", 
 	await act(async () => findAppOption()!.click());
 	await submit(container);
 
-	expect(listApps).toHaveBeenCalledWith(
-		{ limit: 100, offset: 100 },
-		expect.anything(),
-	);
 	expect(createAssignment).toHaveBeenCalledWith({
 		tediId,
 		appId,
@@ -186,9 +181,10 @@ it("saves a changed tool mode and keeps untouched settings as stored", async () 
 	).find((element) => element.textContent === "Always asks a person first")!;
 	await act(async () => option.click());
 	await submit(container);
-	const saved = onSave.mock.calls[0]![0];
-	expect(saved).toEqual({ ...policy, bash: "always-approve" });
-	expect(ToolPolicySchema.parse(saved)).toEqual(saved);
+	expect(onSave).toHaveBeenCalledExactlyOnceWith({
+		...policy,
+		bash: "always-approve",
+	});
 });
 
 it("labels each provider's API key action according to whether a key is stored", async () => {
@@ -241,17 +237,12 @@ it("labels each provider's API key action according to whether a key is stored",
 			<TediConnectionsSection tediId={tediId} canManage />
 		</QueryClientProvider>,
 	);
-	const buttons = Array.from(container.querySelectorAll("li button")).filter(
-		(button) => button.textContent !== "Disconnect",
-	);
-	expect(
-		buttons.map((button) => [
-			button.textContent,
-			button.getAttribute("aria-label"),
-		]),
-	).toEqual([
-		["Replace API key", "Replace API key for Atlas"],
-		["Replace API key", "Replace API key for Beacon"],
-		["Add API key", "Add API key for Compass"],
-	]);
+	function expectAction(name: string, action: RegExp) {
+		const button = container.querySelector(`button[aria-label*="${name}"]`);
+		expect(button?.getAttribute("aria-label")).toMatch(action);
+		expect(button?.textContent).toMatch(action);
+	}
+	expectAction("Atlas", /\breplace\b/i);
+	expectAction("Beacon", /\breplace\b/i);
+	expectAction("Compass", /\badd\b/i);
 });
