@@ -1,4 +1,4 @@
-import { documentColorCss } from "@tedix/api-contract/utils/os-document";
+import { documentColorCss } from "@tedix/api-contract/utils/os-document-colors";
 import { duplicateDocumentBlock } from "@/lib/document-formatting";
 import { fileToStoredImage } from "../lib/image-downscale";
 import { mountDocAppearance } from "./doc-appearance";

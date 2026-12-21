@@ -1,6 +1,6 @@
 import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
 import { escapeHtml } from "./escape-html";
-import { documentColorCss } from "./os-document";
+import { documentColorCss } from "./os-document-colors";
 
 export const OS_EXPORT_IMAGE_PATTERN =
 	"^https://tedix\\.dev/_emdash/api/media/file/[A-Za-z0-9_-]+\\.(?:png|jpe?g|gif|webp)$";

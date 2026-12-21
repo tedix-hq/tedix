@@ -2,7 +2,7 @@ import type {
 	OsRichTextDocument,
 	OsRichTextNode,
 } from "@tedix/api-contract/schemas/os-output-document";
-import { migrateDocumentColors } from "@tedix/api-contract/utils/os-document";
+import { migrateDocumentColors } from "@tedix/api-contract/utils/os-document-colors";
 import type { DocumentContent } from "./doc-client-types";
 import { blocksFromRichText, type Editor } from "./doc-engine";
 

@@ -1,4 +1,4 @@
-import { documentColorCss } from "@tedix/api-contract/utils/os-document";
+import { documentColorCss } from "@tedix/api-contract/utils/os-document-colors";
 import {
 	EDITOR_SAVE_STATUS,
 	EDITOR_SAVE_STATUS_CSS,

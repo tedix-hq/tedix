@@ -1,7 +1,7 @@
 import {
 	DOCUMENT_COLOR_OPTIONS,
 	documentColorCss,
-} from "@tedix/api-contract/utils/os-document";
+} from "@tedix/api-contract/utils/os-document-colors";
 import { applyDocumentStyle, type Editor } from "./doc-engine";
 import { editorIcon, type EditorIcon } from "./editor-icons";
 import type { createDocExport } from "./doc-export";

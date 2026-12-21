@@ -1,7 +1,7 @@
 import {
 	documentColorCss,
 	documentColorName,
-} from "@tedix/api-contract/utils/os-document";
+} from "@tedix/api-contract/utils/os-document-colors";
 import { diffOutputContent } from "@tedix/api-contract/utils/output-patch";
 import {
 	Extension,

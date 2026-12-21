@@ -1,5 +1,5 @@
 import { WorkspaceFileReferenceSchema } from "@tedix/api-contract/schemas/workspace-files";
-import { documentColorCss } from "@tedix/api-contract/utils/os-document";
+import { documentColorCss } from "@tedix/api-contract/utils/os-document-colors";
 import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
 import { useEffect, useId, useState } from "react";
 import {

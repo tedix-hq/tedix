@@ -707,6 +707,7 @@
 		"./schemas/workstation-repository-inspection": "./src/schemas/workstation-repository-inspection.ts",
 		"./types": "./src/types.ts",
 		"./utils/os-document": "./src/utils/os-document.ts",
+		"./utils/os-document-colors": "./src/utils/os-document-colors.ts",
 		"./utils/os-document-html": "./src/utils/os-document-html.ts",
 		"./utils/os-output-markdown": "./src/utils/os-output-markdown.ts",
 		"./utils/workbook-number-format": "./src/utils/workbook-number-format.ts",
