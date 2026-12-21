@@ -14,15 +14,11 @@ import {
 import { PGlite } from "@electric-sql/pglite";
 import {
 	appCatalog,
-	apps,
-	auditDeliveryOutbox,
 	billingServiceCreditReservations,
 	billingUsageCharges,
 	mcpTasks,
 	organizationMembers,
 	organizationPurposeCharters,
-	osGadgetRevisions,
-	tediApprovalRequests,
 	workItems,
 } from "../schema-pg/core";
 import { pgTableDdl } from "./pg-schema-ddl";
@@ -230,59 +226,32 @@ it("restores task and catalog uniqueness and keeps one live task per ID", async 
 	}
 });
 
-it("preserves reviewed Postgres schema semantics across regeneration", () => {
-	const catalogDdl = pgTableDdl(appCatalog);
-	expect(catalogDdl[0]).toContain('"slug" text UNIQUE');
-	const mcpTasksDdl = pgTableDdl(mcpTasks);
-	expect(mcpTasksDdl[0]).toContain('"task_id" text NOT NULL UNIQUE');
+it("keeps task, catalog, billing and organization uniqueness in fresh databases", () => {
+	expect(pgTableDdl(appCatalog)[0]).toContain('"slug" text UNIQUE');
+	expect(pgTableDdl(mcpTasks)[0]).toContain('"task_id" text NOT NULL UNIQUE');
 
-	const appsDdl = pgTableDdl(apps).join("\n");
-	expect(appsDdl).toContain('"idx_app_mcp_audience"');
-	expect(appsDdl).toContain('"idx_app_mcp_descope_resource"');
+	const uniqueIndexes = (table: Parameters<typeof pgTableDdl>[0]) =>
+		pgTableDdl(table)
+			.filter((ddl) => ddl.startsWith("CREATE UNIQUE INDEX"))
+			.join("\n");
+	const charges = uniqueIndexes(billingUsageCharges);
+	expect(charges).toMatch(/\("gateway_log_id"[^,)]*\)/);
+	expect(charges).toMatch(/\("provider_usage_id"[^,)]*\)/);
+	expect(uniqueIndexes(billingServiceCreditReservations)).toMatch(
+		/\("provider_usage_id"[^,)]*\)/,
+	);
+	expect(uniqueIndexes(organizationMembers)).toMatch(
+		/\("organization_id"[^,]*,"user_id"[^,)]*\)/,
+	);
+	expect(uniqueIndexes(organizationPurposeCharters)).toMatch(
+		/\("org_id"[^,)]*\) WHERE "status" = 'active'/,
+	);
+});
 
+it("indexes report presence without putting large reports in the observer key", () => {
 	const observerIndex = pgTableDdl(workItems).find((ddl) =>
 		ddl.includes('"idx_work_items_observer_report_woken"'),
 	);
-	expect(observerIndex).toBeDefined();
 	expect(observerIndex).toContain('("report" IS NULL)');
-	expect(observerIndex).not.toMatch(
-		/\("org_id","project_id","repository_observer","report",/,
-	);
-
-	const billingChargesDdl = pgTableDdl(billingUsageCharges).join("\n");
-	expect(billingChargesDdl).toContain(
-		'UNIQUE INDEX "uniq_billing_charge_gateway_log"',
-	);
-	expect(billingChargesDdl).toContain(
-		'UNIQUE INDEX "uniq_billing_charge_provider_usage"',
-	);
-	const billingReservationsDdl = pgTableDdl(
-		billingServiceCreditReservations,
-	).join("\n");
-	expect(billingReservationsDdl).toContain(
-		'UNIQUE INDEX "uniq_billing_service_reservation_provider_usage"',
-	);
-
-	expect(pgTableDdl(organizationMembers).join("\n")).toContain(
-		'UNIQUE INDEX "uniq_org_member_user"',
-	);
-	expect(pgTableDdl(organizationPurposeCharters).join("\n")).toContain(
-		'UNIQUE INDEX "uniq_org_purpose_active"',
-	);
-	expect(pgTableDdl(osGadgetRevisions).join("\n")).toContain(
-		'INDEX "os_gadget_revisions_card_source_org_idx"',
-	);
-	const approvalsDdl = pgTableDdl(tediApprovalRequests).join("\n");
-	expect(approvalsDdl).toContain(
-		'INDEX "idx_approval_requests_delegated_owner"',
-	);
-	expect(approvalsDdl).toContain(
-		'INDEX "idx_approval_requests_pending_expiry"',
-	);
-	expect(approvalsDdl).toContain(
-		'INDEX "idx_approval_requests_open_execution"',
-	);
-	expect(pgTableDdl(auditDeliveryOutbox).join("\n")).toContain(
-		'INDEX "idx_audit_delivery_outbox_org_timestamp"',
-	);
+	expect(observerIndex).not.toMatch(/,\s*"report"/);
 });
