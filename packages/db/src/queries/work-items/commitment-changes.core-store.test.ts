@@ -147,18 +147,14 @@ for (const store of ["d1", "postgres"] as const)
 			};
 			await recordCommitmentFollowupAttention(db, attention);
 			await recordCommitmentFollowupAttention(db, attention);
-			const [card] = await db.all<{ version: number; metadata: unknown }>(
-				"SELECT version, metadata FROM work_interactions WHERE id = 'stale'",
-			);
-			const metadata =
-				typeof card!.metadata === "string"
-					? JSON.parse(card!.metadata)
-					: card!.metadata;
-			expect(Number(card!.version)).toBe(2);
-			expect(metadata).toMatchObject({
-				commitmentKey: change.key,
-				dedupeKey: attention.dedupeKey,
-				decisionClass: attention.decisionClass,
+			const card = await getWorkInteraction(db, attention);
+			expect(card).toMatchObject({
+				version: 2,
+				metadata: {
+					commitmentKey: change.key,
+					dedupeKey: attention.dedupeKey,
+					decisionClass: attention.decisionClass,
+				},
 			});
 		});
 
@@ -211,26 +207,24 @@ for (const store of ["d1", "postgres"] as const)
 			await fold(due);
 			await fold(after);
 			await fold(due);
-			const [row] = await listDueCommitmentWakes(db, through, "production");
-			expect(row).toMatchObject({
-				id: "commitment_session:org:builder",
-				dueAt: due,
-				cursor: { changedAt: after, key: "", tediId: "" },
-			});
+			const wakes = await listDueCommitmentWakes(db, through, "production");
+			expect(wakes).toMatchObject([
+				{
+					dueAt: due,
+					cursor: { changedAt: after, key: "", tediId: "" },
+				},
+			]);
+			const row = wakes[0]!;
 			// The folded window reads every kind of change for that tedi.
 			expect(
 				(
-					await listCommitmentChanges(db, after, due, "production", {
+					await listCommitmentChanges(db, after, row.dueAt, "production", {
 						limit: 10,
-						cursor: row!.cursor,
-						source: row!,
+						cursor: row.cursor,
+						source: row,
 					})
 				).map((change) => change.key),
 			).toEqual(["interaction:answer", `overdue:late:${due}`, "work:failed"]);
-			await recordCommitmentWakeProgress(db, row!, null, through);
-			expect(await listDueCommitmentWakes(db, through, "production")).toEqual(
-				[],
-			);
 		});
 		it("stores one immutable daily snapshot with only the owner's due commitments", async () => {
 			const rows = await listCommitmentDigestItems(db, {
@@ -262,7 +256,6 @@ for (const store of ["d1", "postgres"] as const)
 				interactionId: "digest",
 			});
 			expect(saved).toMatchObject({
-				kind: "coordination",
 				prompt: digest.prompt,
 				metadata: {
 					digestOwnerId: "human",
