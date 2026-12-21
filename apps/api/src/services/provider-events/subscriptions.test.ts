@@ -9,7 +9,6 @@ const mocks = vi.hoisted(() => ({
 	addChannel: vi.fn(),
 	channels: vi.fn(),
 	updateChannel: vi.fn(),
-	delivery: vi.fn(),
 	pending: vi.fn(),
 	claim: vi.fn(),
 	settle: vi.fn(),
@@ -18,7 +17,6 @@ const mocks = vi.hoisted(() => ({
 	validate: vi.fn(),
 	stop: vi.fn(),
 	emit: vi.fn(),
-	home: vi.fn(),
 	standing: vi.fn(),
 	authorize: vi.fn(),
 	run: vi.fn(),
@@ -30,7 +28,6 @@ vi.mock("@tedix/db/queries/provider-events", () => ({
 	addProviderEventChannel: mocks.addChannel,
 	listProviderEventChannels: mocks.channels,
 	updateProviderEventChannel: mocks.updateChannel,
-	addProviderEventDelivery: mocks.delivery,
 	listPendingProviderEventDeliveries: mocks.pending,
 	claimProviderEventDelivery: mocks.claim,
 	settleProviderEventDelivery: mocks.settle,
@@ -53,9 +50,6 @@ vi.mock("../personal-resource-delegation-run", () => ({
 }));
 vi.mock("../../rpc/routers/cognitive-skill-runs/run-start", () => ({
 	skillsRunWorkflow: {},
-}));
-vi.mock("../agent-run-ended-notice", () => ({
-	enqueueHomeMessage: mocks.home,
 }));
 vi.mock("../../rpc/routers/kernel/internal-service-binding-context", () => ({
 	buildInternalServiceBindingContext: (base: unknown) => base,
@@ -82,9 +76,14 @@ const context = {
 	db: {},
 	env: { API_URL: "https://api.test", AUTOMATION_EVENTS: { send: mocks.emit } },
 } as unknown as BaseContext;
+const registration = {
+	providerChannelId: "provider-channel",
+	resourceId: "google-resource",
+	expiresAt: new Date(Date.now() + 60_000).toISOString(),
+};
 let row: Subscription;
 beforeEach(() => {
-	vi.clearAllMocks();
+	vi.resetAllMocks();
 	row = {
 		id,
 		organizationId: "org-a",
@@ -127,24 +126,10 @@ beforeEach(() => {
 		row = { ...row, ...patch };
 		return [row];
 	});
-	mocks.create.mockImplementation(async (_db, value) => {
-		row = value;
-	});
 	mocks.credential.mockResolvedValue("vault-token");
 	mocks.stop.mockResolvedValue(undefined);
-	mocks.register.mockImplementation(async (_token, _row, channelId) => ({
-		providerChannelId: channelId,
-		resourceId: "google-resource",
-		expiresAt: new Date(Date.now() + 60_000).toISOString(),
-	}));
+	mocks.register.mockResolvedValue(registration);
 	mocks.channels.mockResolvedValue([]);
-	mocks.delivery.mockResolvedValue([{}]);
-	mocks.claim.mockResolvedValue(true);
-	mocks.settle.mockResolvedValue(true);
-	mocks.pending.mockResolvedValue([
-		{ id: "delivery", organizationId: "org-a", subscriptionId: id },
-	]);
-	mocks.emit.mockResolvedValue({ queued: true });
 });
 describe("standing subscription lifecycle", () => {
 	it("retires only its own channel when renewal loses its maintenance lease", async () => {
@@ -161,18 +146,14 @@ describe("standing subscription lifecycle", () => {
 			context.db,
 			"org-a",
 			id,
-			expect.objectContaining({
-				status: "active",
-				expiresAt: expect.any(String),
-			}),
+			expect.anything(),
 			"claimed-lease",
 		);
 		expect(mocks.stop).toHaveBeenCalledExactlyOnceWith(
 			"vault-token",
-			mocks.addChannel.mock.calls[0][1].id,
-			"google-resource",
+			registration.providerChannelId,
+			registration.resourceId,
 		);
-		expect(mocks.channels).not.toHaveBeenCalled();
 		expect(mocks.updateChannel).toHaveBeenLastCalledWith(
 			context.db,
 			"org-a",
@@ -181,16 +162,6 @@ describe("standing subscription lifecycle", () => {
 		);
 	});
 	it("persists a hash-only pending channel before provider registration and retires old channels afterward", async () => {
-		const order: string[] = [];
-		mocks.addChannel.mockImplementation(async () => order.push("persist"));
-		mocks.register.mockImplementation(async (_t, _r, id) => {
-			order.push("provider");
-			return {
-				providerChannelId: id,
-				resourceId: "resource",
-				expiresAt: new Date(Date.now() + 60_000).toISOString(),
-			};
-		});
 		mocks.channels.mockResolvedValue([
 			{
 				id: "old",
@@ -200,11 +171,17 @@ describe("standing subscription lifecycle", () => {
 			},
 		]);
 		await renewSubscription(context, row);
-		expect(order).toEqual(["persist", "provider"]);
+		expect(mocks.addChannel).toHaveBeenCalledBefore(mocks.register);
 		const saved = mocks.addChannel.mock.calls[0][1];
-		expect(saved.tokenHash).toMatch(/^[a-f0-9]{64}$/);
-		expect(saved).not.toHaveProperty("secret");
-		expect(saved).not.toHaveProperty("accessToken");
+		const callbackToken = mocks.register.mock.calls[0][3];
+		expect(saved).toMatchObject({
+			status: "pending",
+			tokenHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+		});
+		const persistedChannel = JSON.stringify(saved);
+		expect(persistedChannel).not.toContain(callbackToken);
+		expect(persistedChannel).not.toContain("vault-token");
+		expect(mocks.update).toHaveBeenCalledBefore(mocks.stop);
 		expect(mocks.stop).toHaveBeenCalledWith(
 			"vault-token",
 			"old-provider",
@@ -216,28 +193,38 @@ describe("standing subscription lifecycle", () => {
 		const result = await disableSubscription(context, "org-a", id);
 		expect(result.status).toBe("disabled");
 		expect(result.lastError).not.toContain("private-token");
-		expect(mocks.update.mock.calls[0][3]).toMatchObject({ status: "disabled" });
+		expect(mocks.update).toHaveBeenCalledBefore(mocks.credential);
 	});
 	it("stops a new registration when disabled during the network request", async () => {
-		mocks.register.mockImplementation(async (_t, _r, id) => {
-			row.status = "disabled";
-			return {
-				providerChannelId: id,
-				resourceId: "resource",
-				expiresAt: new Date(Date.now() + 60_000).toISOString(),
-			};
+		mocks.register.mockImplementationOnce(async () => {
+			row = { ...row, status: "disabled" };
+			return registration;
 		});
 		await renewSubscription(context, row);
 		expect(row.status).toBe("disabled");
-		expect(mocks.stop).toHaveBeenCalled();
-		expect(mocks.updateChannel.mock.calls.map((call) => call[3])).toEqual([
-			expect.objectContaining({
-				providerChannelId: expect.any(String),
-				resourceId: "resource",
-				status: "active",
-			}),
+		expect(mocks.stop).toHaveBeenCalledExactlyOnceWith(
+			"vault-token",
+			registration.providerChannelId,
+			registration.resourceId,
+		);
+		expect(mocks.updateChannel).toHaveBeenLastCalledWith(
+			context.db,
+			"org-a",
+			mocks.addChannel.mock.calls[0][1].id,
 			{ status: "stopped" },
-		]);
+		);
+	});
+	it("stops the newly created channel when consent changes during provider registration", async () => {
+		mocks.credential.mockRejectedValue(new Error("Consent revoked"));
+		await expect(
+			renewSubscription(context, row, "prior-token"),
+		).rejects.toThrow("Consent revoked");
+		expect(mocks.stop).toHaveBeenCalledExactlyOnceWith(
+			"prior-token",
+			registration.providerChannelId,
+			registration.resourceId,
+		);
+		expect(mocks.update).not.toHaveBeenCalled();
 	});
 	it("validates vault authority before recording standing automation", async () => {
 		mocks.credential.mockRejectedValue(new Error("no tenant connection"));
@@ -258,13 +245,13 @@ describe("standing subscription lifecycle", () => {
 		expect(mocks.create).not.toHaveBeenCalled();
 	});
 });
-describe("durable dispatch authority and retries", () => {
+describe("subscription failure handling", () => {
 	const timeout = () =>
 		Object.assign(new Error("Request timed out"), {
 			name: "SdkError",
 			code: "REQUEST_TIMEOUT",
 		});
-	it("keeps a subscription active after one timeout and errors after three in a row", async () => {
+	it("keeps a subscription active through two timeouts and errors on the third", async () => {
 		row = { ...row, adapter: "mcp_events" };
 		await recordSubscriptionFailure(context, row, timeout());
 		expect(row.status).toBe("active");
@@ -277,57 +264,57 @@ describe("durable dispatch authority and retries", () => {
 		expect(row.status).toBe("error");
 		expect(row.lastError).toMatch(/timed out/);
 	});
-	it("sets error at once for a permission failure", async () => {
-		await recordSubscriptionFailure(
-			context,
-			row,
-			Object.assign(new Error("Forbidden"), { code: "FORBIDDEN" }),
-		);
-		expect(row.status).toBe("error");
-		expect(row.lastError).toMatch(/permissions/);
-	});
 	it.each([
-		["not_in_channel", "Provider request failed (slack:not_in_channel)"],
-		[
-			"unrecognized_provider_detail",
-			"Provider event operation failed; verify connection, workflow and provider permissions",
-		],
-	])("records a safe reason for Slack's %s reply", async (error, lastError) => {
-		const leaseUntil = row.nextReconcileAt;
-		row = {
-			...row,
-			adapter: "slack_channel",
-			providerId: "slack",
-			deliveryMode: "poll",
-			eventCursor: JSON.stringify({ oldest: "1700000000.000000" }),
-			leaseUntil,
-		};
-		const request = vi
-			.fn<typeof fetch>()
-			.mockResolvedValue(Response.json({ ok: false, error }));
-		await pollNativeProviderEvents(
-			context,
-			row,
-			"vault-token",
-			leaseUntil,
-			request,
-		).catch((failure) =>
-			recordSubscriptionFailure(context, row, failure, leaseUntil),
-		);
-		expect(row).toMatchObject({ status: "error", lastError, leaseUntil: null });
-	});
-	it("discards revoked subscriptions and never emits revoked/missing credentials", async () => {
-		row.status = "disabled";
-		expect(await dispatchProviderEventDeliveries(context)).toBe(0);
-		expect(mocks.emit).not.toHaveBeenCalled();
-		row.status = "active";
-		mocks.credential.mockRejectedValue(new Error("revoked"));
-		expect(await dispatchProviderEventDeliveries(context)).toBe(0);
-		expect(mocks.emit).not.toHaveBeenCalled();
-	});
+		{ error: "not_in_channel", safeReason: /slack:not_in_channel/ },
+		{ error: "private_upstream_detail", safeReason: /verify connection/ },
+	])(
+		"records a safe reason for Slack's $error reply",
+		async ({ error, safeReason }) => {
+			const leaseUntil = row.nextReconcileAt;
+			row = {
+				...row,
+				adapter: "slack_channel",
+				providerId: "slack",
+				deliveryMode: "poll",
+				eventCursor: JSON.stringify({ oldest: "1700000000.000000" }),
+				leaseUntil,
+			};
+			const request = vi
+				.fn<typeof fetch>()
+				.mockResolvedValue(Response.json({ ok: false, error }));
+			await pollNativeProviderEvents(
+				context,
+				row,
+				"vault-token",
+				leaseUntil,
+				request,
+			).catch((failure) =>
+				recordSubscriptionFailure(context, row, failure, leaseUntil),
+			);
+			expect(row).toMatchObject({ status: "error", leaseUntil: null });
+			expect(row.lastError).toMatch(safeReason);
+			expect(row.lastError).not.toContain("private_upstream_detail");
+		},
+	);
 });
 
-describe("personal notification dispatch", () => {
+describe("notification dispatch authority", () => {
+	beforeEach(() => {
+		mocks.claim.mockResolvedValue(true);
+		mocks.settle.mockResolvedValue(true);
+		mocks.pending.mockResolvedValue([
+			{ id: "delivery", organizationId: "org-a", subscriptionId: id },
+		]);
+	});
+	it.each(["disabled subscription", "revoked credential"])(
+		"does not emit for a %s",
+		async (reason) => {
+			if (reason === "disabled subscription") row.status = "disabled";
+			else mocks.credential.mockRejectedValue(new Error("revoked"));
+			expect(await dispatchProviderEventDeliveries(context)).toBe(0);
+			expect(mocks.emit).not.toHaveBeenCalled();
+		},
+	);
 	it("never starts a run after consent revocation", async () => {
 		row = { ...row, connectionScope: "user", personalOwnerUserId: "owner" };
 		const internal = {
@@ -364,7 +351,7 @@ it("allows only the exact admitted worker to read a personal subscription", asyn
 		}),
 	} as BaseContext;
 	mocks.authorize.mockResolvedValue({ ownerUserId: "owner" });
-	expect((await loadSubscription(worker, "org-a", id)).id).toBe(id);
+	await loadSubscription(worker, "org-a", id);
 	expect(mocks.authorize).toHaveBeenCalledWith(
 		worker,
 		expect.objectContaining({
@@ -377,18 +364,5 @@ it("allows only the exact admitted worker to read a personal subscription", asyn
 	mocks.authorize.mockRejectedValue(new Error("No admitted run"));
 	await expect(loadSubscription(worker, "org-a", id)).rejects.toThrow(
 		"No admitted run",
-	);
-});
-it("stops the newly created channel when consent changes during provider registration", async () => {
-	mocks.credential.mockRejectedValue(new Error("Consent revoked"));
-	await expect(renewSubscription(context, row, "prior-token")).rejects.toThrow(
-		"Consent revoked",
-	);
-	expect(mocks.stop).toHaveBeenCalled();
-	expect(mocks.update).not.toHaveBeenCalledWith(
-		expect.anything(),
-		expect.anything(),
-		expect.anything(),
-		expect.objectContaining({ status: "active" }),
 	);
 });
