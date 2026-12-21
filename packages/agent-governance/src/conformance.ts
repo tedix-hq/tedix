@@ -125,11 +125,10 @@ export function describeMemoryConformance(
 	});
 }
 
-export function describeGovernanceConformance(
+export function describeLedgerConformance(
 	name: string,
-	build: () => GovernanceAdapters,
+	build: () => Pick<GovernanceAdapters, "accountability" | "compliance">,
 ) {
-	describeMemoryConformance(name, () => build().memory);
 	describe(name, () => {
 		it("records allowed, refused and uncertain calls in an immutable ordered ledger", async () => {
 			const adapters = build();
@@ -234,6 +233,16 @@ export function describeGovernanceConformance(
 				undefined,
 			]);
 		});
+	});
+}
+
+export function describeGovernanceConformance(
+	name: string,
+	build: () => GovernanceAdapters,
+) {
+	describeMemoryConformance(name, () => build().memory);
+	describeLedgerConformance(name, build);
+	describe(name, () => {
 		it("enforces tier budgets and separates actors", async () => {
 			const adapters = build();
 			const write = { ...readCall, riskTier: "high_impact_write" as const };
