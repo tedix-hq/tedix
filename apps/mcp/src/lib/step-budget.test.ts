@@ -13,22 +13,11 @@ import {
 // writes that never leave the queue leave every cache tier empty.
 it("runs a request's cache writes two at a time and finishes every one", async () => {
 	const ctx = {};
-	let active = 0;
-	let peak = 0;
 	const finishers: Array<() => void> = [];
 	const writes = Array.from({ length: 5 }, () =>
 		runCacheWrite(
 			"example_write",
-			() => {
-				active++;
-				peak = Math.max(peak, active);
-				return new Promise<void>((resolve) =>
-					finishers.push(() => {
-						active--;
-						resolve();
-					}),
-				);
-			},
+			() => new Promise<void>((resolve) => finishers.push(resolve)),
 			{ ctx },
 		),
 	);
@@ -39,14 +28,12 @@ it("runs a request's cache writes two at a time and finishes every one", async (
 	});
 	await expect(immediate).resolves.toBe("streamed");
 
-	for (let finished = 0; finished < 5; finished++) {
-		await Promise.resolve();
-		expect(active).toBeLessThanOrEqual(MAX_CONCURRENT_CACHE_WRITES);
+	expect(finishers).toHaveLength(MAX_CONCURRENT_CACHE_WRITES);
+	for (const write of writes) {
 		finishers.shift()!();
-		await new Promise((resolve) => setTimeout(resolve, 0));
+		await write;
+		expect(finishers.length).toBeLessThanOrEqual(MAX_CONCURRENT_CACHE_WRITES);
 	}
-	await Promise.all(writes);
-	expect(peak).toBe(MAX_CONCURRENT_CACHE_WRITES);
 });
 
 // A fan-out of reads used to queue inside the runtime and trip every budget at
@@ -55,58 +42,47 @@ it("runs a request's cache reads four at a time and skips one that waits too lon
 	vi.useFakeTimers();
 	try {
 		const ctx = {};
-		let active = 0;
-		let peak = 0;
 		const finishers: Array<() => void> = [];
+		const finishReads = () => finishers.splice(0).forEach((finish) => finish());
 		const read = () =>
 			withCacheReadBudget(
 				"example_read",
-				() => {
-					active++;
-					peak = Math.max(peak, active);
-					return new Promise<string>((resolve) =>
-						finishers.push(() => {
-							active--;
-							resolve("hit");
-						}),
-					);
-				},
+				() =>
+					new Promise<string>((resolve) =>
+						finishers.push(() => resolve("hit")),
+					),
 				undefined,
 				undefined,
 				ctx,
 			);
 		const reads = Array.from({ length: 6 }, read);
 		await vi.advanceTimersByTimeAsync(CACHE_TIER_BUDGET_MS - 1);
-		expect(active).toBe(MAX_CONCURRENT_CACHE_READS);
-		finishers.splice(0, MAX_CONCURRENT_CACHE_READS).forEach((f) => f());
+		expect(finishers).toHaveLength(MAX_CONCURRENT_CACHE_READS);
+		finishReads();
 		await vi.advanceTimersByTimeAsync(0);
 		// The two queued reads start now, each with a full budget of its own.
-		expect(active).toBe(2);
+		expect(finishers).toHaveLength(2);
 		await vi.advanceTimersByTimeAsync(CACHE_TIER_BUDGET_MS - 1);
-		finishers.splice(0).forEach((f) => f());
+		finishReads();
 		await expect(Promise.all(reads)).resolves.toEqual(Array(6).fill("hit"));
-		expect(peak).toBe(MAX_CONCURRENT_CACHE_READS);
 
 		// Held reads keep their slots past their own budget trip.
 		const held = Promise.allSettled(
 			Array.from({ length: MAX_CONCURRENT_CACHE_READS }, read),
 		);
-		const skipped = Promise.allSettled([read()]);
-		await vi.advanceTimersByTimeAsync(CACHE_TIER_BUDGET_MS);
-		const [outcome] = await skipped;
-		expect(outcome.status).toBe("rejected");
-		expect((outcome as PromiseRejectedResult).reason).toBeInstanceOf(
+		const skipped = expect(read()).rejects.toBeInstanceOf(
 			StepBudgetExceededError,
 		);
-		expect(active).toBe(MAX_CONCURRENT_CACHE_READS);
-		finishers.splice(0).forEach((f) => f());
+		await vi.advanceTimersByTimeAsync(CACHE_TIER_BUDGET_MS);
+		await skipped;
+		expect(finishers).toHaveLength(MAX_CONCURRENT_CACHE_READS);
+		finishReads();
 		await held;
-		expect(active).toBe(0);
-		// Every slot came back, so the next read runs at once.
+		// A later read can use a released slot immediately.
 		const next = read();
 		await vi.advanceTimersByTimeAsync(0);
-		expect(active).toBe(1);
-		finishers.splice(0).forEach((f) => f());
+		expect(finishers).toHaveLength(1);
+		finishReads();
 		await expect(next).resolves.toBe("hit");
 	} finally {
 		vi.useRealTimers();
@@ -173,14 +149,16 @@ it("keeps a streaming step alive while it progresses and trips it on a stall or 
 			return { step, finish };
 		};
 
-		lastProgressAt = undefined;
 		const progressing = streaming(500);
+		const capped = streaming(300);
 		for (let elapsed = 0; elapsed < 300; elapsed += 50) {
 			await vi.advanceTimersByTimeAsync(50);
 			lastProgressAt = Date.now();
 		}
 		progressing.finish("hit");
+		capped.finish("hit");
 		expect(await progressing.step).toBe("hit");
+		expect(await capped.step).toBeInstanceOf(StepBudgetExceededError);
 
 		lastProgressAt = undefined;
 		const stalled = streaming(500);
@@ -188,18 +166,6 @@ it("keeps a streaming step alive while it progresses and trips it on a stall or 
 		lastProgressAt = Date.now();
 		await vi.advanceTimersByTimeAsync(150);
 		expect(await stalled.step).toBeInstanceOf(StepBudgetExceededError);
-
-		lastProgressAt = undefined;
-		const capped = streaming(300);
-		let settled = false;
-		void capped.step.then(() => (settled = true));
-		for (let elapsed = 0; elapsed < 300; elapsed += 50) {
-			await vi.advanceTimersByTimeAsync(50);
-			lastProgressAt = Date.now();
-		}
-		await vi.advanceTimersByTimeAsync(0);
-		expect(settled).toBe(true);
-		expect(await capped.step).toBeInstanceOf(StepBudgetExceededError);
 	} finally {
 		vi.useRealTimers();
 		vi.restoreAllMocks();
