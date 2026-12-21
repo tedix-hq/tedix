@@ -135,18 +135,6 @@ it("rolls back a D1 policy write when its audit write fails", async () => {
 	expect(await getOrganizationResidencyPolicy(db, "org_lark")).toBeNull();
 });
 
-it("keeps catalog revisions immutable and returns the latest disabled entry", async () => {
-	using sqlite = new DatabaseSync(":memory:");
-	const db = createResidencyD1(sqlite);
-	const disabled = { ...member, revision: 2, enabled: false };
-	await publishResidencyProvider(db, member, "operator", policyUpdate.now);
-	await expect(
-		publishResidencyProvider(db, member, "operator", policyUpdate.now),
-	).rejects.toThrow();
-	await publishResidencyProvider(db, disabled, "operator", policyUpdate.now);
-	expect(await listResidencyProviders(db)).toEqual([disabled]);
-});
-
 it("preserves the original D1 execution evidence across receipt replays", async () => {
 	using sqlite = new DatabaseSync(":memory:");
 	const db = createResidencyD1(sqlite);
@@ -173,7 +161,7 @@ it("preserves the original D1 execution evidence across receipt replays", async 
 	]);
 });
 
-it("preserves policy isolation, atomic audit, catalog JSON and receipt replay on Postgres", async () => {
+it("preserves policy isolation, atomic audit, immutable catalog revisions and receipt replay on Postgres", async () => {
 	const pg = await createMigratedPostgres();
 	try {
 		const { db, engine } = pg;
@@ -199,7 +187,14 @@ it("preserves policy isolation, atomic audit, catalog JSON and receipt replay on
 		});
 
 		await publishResidencyProvider(db, member, "operator", policyUpdate.now);
+		await expect(
+			publishResidencyProvider(db, member, "operator", policyUpdate.now),
+		).rejects.toMatchObject({ cause: { code: "23505" } });
 		expect(await listResidencyProviders(db)).toEqual([member]);
+		const disabled = { ...member, revision: 2, enabled: false };
+		await publishResidencyProvider(db, disabled, "operator", policyUpdate.now);
+		expect(await listResidencyProviders(db)).toEqual([disabled]);
+
 		await recordResidencyExecution(db, receipt);
 		await recordResidencyExecution(db, receipt);
 		await expect(
