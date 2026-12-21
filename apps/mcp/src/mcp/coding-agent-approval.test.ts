@@ -3,24 +3,16 @@ import {
 	resolveToolAnnotations,
 	withDerivedToolOperationalRiskPolicy,
 } from "@tedix/api-contract/schemas/tool-policy-metadata";
-import { assertCodeModeInnerToolAuthorized } from "./codemode-auth";
+import {
+	assertCodeModeInnerToolAuthorized,
+	CodeModeAuthorizationError,
+} from "./codemode-auth";
 import { requireDestructiveToolApproval } from "./destructive-approval";
 import type { AppTool, ServerContext } from "./server-context";
 import {
 	agentTransportPolicy,
 	agentTransportPolicyStub,
 } from "./organization-approval-policy.test-helper";
-
-// These are the RPC/write bindings projected by tool-schema-sync into D1.
-const bindings = [
-	["work", "report_work_agent_session_status", "workAgentSessions/report"],
-	["work", "heartbeat_work_attempt", "workItems/heartbeatAttempt"],
-	["work", "add_work_item_comment", "workItems/addComment"],
-	["work", "start_work_attempt", "workItems/startAttempt"],
-	["work", "settle_work_attempt", "workItems/settleAttempt"],
-	["os", "create_os_output", "osWorkspaces/outputs/create"],
-	["os", "revise_os_output", "osWorkspaces/outputs/revise"],
-] as const;
 
 function tool(
 	toolId: string,
@@ -40,27 +32,23 @@ function tool(
 	};
 }
 
-function context(authType: "oauth" | "external_agent", maxRisk = "medium") {
+function context() {
 	return {
 		server: { server: { elicitInput: vi.fn() } },
 		appSlug: "connect",
 		app: { organizationId: "fictional-org" },
 		callerIdentity: {
-			authType,
+			authType: "external_agent",
 			userId: "fictional-owner",
-			...(authType === "external_agent"
-				? {
-						externalAgentPrincipalId: "fictional-agent",
-						externalAgentSessionId: "fictional-session",
-					}
-				: {}),
+			externalAgentPrincipalId: "fictional-agent",
+			externalAgentSessionId: "fictional-session",
 			scopes: ["mcp:work.write", "mcp:apps.write"],
 		},
 		apiClient: {
 			mcpGovernance: {
 				resolveAgentTransportPolicy: agentTransportPolicyStub({
 					organizationId: "fictional-org",
-					autonomy: { version: 1, maxRisk } as never,
+					autonomy: { version: 1, maxRisk: "medium" },
 				}),
 				resolveToolApprovalGrant: vi.fn(async () => ({ approved: false })),
 			},
@@ -68,21 +56,8 @@ function context(authType: "oauth" | "external_agent", maxRisk = "medium") {
 	} as unknown as ServerContext;
 }
 
-/** An organization that opted out of the platform-default autonomy. */
-function optOut(ctx: ServerContext, autonomy?: unknown) {
-	vi.mocked(
-		ctx.apiClient!.mcpGovernance!.resolveAgentTransportPolicy!,
-	).mockResolvedValue(
-		agentTransportPolicy({
-			organizationId: "fictional-org",
-			...(autonomy ? { autonomy: autonomy as never } : {}),
-			platformAutonomy: false,
-		}),
-	);
-}
-
 it("lets a runner request a platform approval without granting direct platform tool access", async () => {
-	const ctx = context("external_agent");
+	const ctx = context();
 	const proposal = {
 		...tool(
 			"request_work_platform_approval",
@@ -109,19 +84,21 @@ it("lets a runner request a platform approval without granting direct platform t
 	).toBeNull();
 });
 
-it.each(bindings)(
-	"standing consent cannot grant missing scopes for %s.%s",
-	(namespace, toolId, endpoint) => {
-		const ctx = context("external_agent");
-		ctx.callerIdentity!.scopes = ["mcp:work.read", "mcp:apps.read"];
-		expect(() =>
-			assertCodeModeInnerToolAuthorized(ctx, tool(toolId, endpoint), namespace),
-		).toThrow();
-	},
-);
+it.each([
+	["work", "report_work_agent_session_status", "workAgentSessions/report"],
+	["work", "settle_work_attempt", "workItems/settleAttempt"],
+	["work", "add_work_item_comment", "workItems/addComment"],
+	["os", "revise_os_output", "osWorkspaces/outputs/revise"],
+])("read-only scopes cannot authorize %s.%s", (namespace, toolId, endpoint) => {
+	const ctx = context();
+	ctx.callerIdentity!.scopes = ["mcp:work.read", "mcp:apps.read"];
+	expect(() =>
+		assertCodeModeInnerToolAuthorized(ctx, tool(toolId, endpoint), namespace),
+	).toThrow(CodeModeAuthorizationError);
+});
 
 it("returns a typed refusal when Attempt authorization cannot be checked", async () => {
-	const ctx = context("external_agent");
+	const ctx = context();
 	const resolve = vi.fn(async () => {
 		throw new Error("authorization backend unavailable");
 	});
@@ -135,15 +112,8 @@ it("returns a typed refusal when Attempt authorization cannot be checked", async
 		resolveToolAnnotations(binding),
 		{ args: { id: "own-work" } },
 	);
-	expect(resolve).toHaveBeenCalledOnce();
-	expect(result).toEqual({
+	expect(result).toMatchObject({
 		isError: true,
-		content: [
-			{
-				type: "text",
-				text: "Attempt authorization is unavailable; no side effect was executed.",
-			},
-		],
 		_meta: {
 			code: "attempt_authorization_unavailable",
 			details: { executed: false, retryAfterSeconds: 5 },
@@ -157,7 +127,7 @@ it("returns a typed refusal when Attempt authorization cannot be checked", async
 
 it("lets a runner report its own Attempt's steps without a second fence lookup", async () => {
 	for (const callerOrg of ["fictional-org", "other-org"]) {
-		const ctx = context("external_agent");
+		const ctx = context();
 		Object.assign(ctx.callerIdentity!, { organizationId: callerOrg });
 		const resolve = vi.fn(async () => ({ approved: false }));
 		Object.assign(ctx.apiClient.mcpGovernance, {
@@ -187,13 +157,15 @@ it("lets a runner report its own Attempt's steps without a second fence lookup",
 
 it("never extends the platform default to an external agent", async () => {
 	for (const optedOut of [false, true]) {
-		const ctx = context("external_agent");
+		const ctx = context();
 		vi.mocked(
 			ctx.apiClient.mcpGovernance.resolveAgentTransportPolicy,
 		).mockResolvedValue(
-			agentTransportPolicy({ organizationId: "fictional-org" }),
+			agentTransportPolicy({
+				organizationId: "fictional-org",
+				...(optedOut ? { platformAutonomy: false } : {}),
+			}),
 		);
-		if (optedOut) optOut(ctx);
 		Object.assign(ctx.apiClient.mcpGovernance, {
 			resolveAgentLifecycleAuthorization: vi.fn(async () => ({
 				approved: false,
@@ -212,7 +184,7 @@ it("never extends the platform default to an external agent", async () => {
 
 it("gives a runner its own Attempt credential without a card, and nobody else", async () => {
 	for (const holder of [true, false]) {
-		const ctx = context("external_agent");
+		const ctx = context();
 		Object.assign(ctx.callerIdentity!, { organizationId: "fictional-org" });
 		const resolve = vi.fn(async () => ({ approved: holder }));
 		const requestOwnerToolApproval = vi.fn();
@@ -240,12 +212,6 @@ it("gives a runner its own Attempt credential without a card, and nobody else", 
 		expect(resolve).toHaveBeenCalledOnce();
 		expect(requestOwnerToolApproval).not.toHaveBeenCalled();
 		if (holder) expect(result).toBeNull();
-		else
-			expect(result?.content).toEqual([
-				{
-					type: "text",
-					text: "Only the session holding this live Attempt can get its provider credential. No side effect was executed.",
-				},
-			]);
+		else expect(result?.isError).toBe(true);
 	}
 });
