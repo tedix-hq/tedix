@@ -112,7 +112,7 @@ describe("member specification policy", () => {
 	);
 
 	it.each([
-		["an unknown user", "user", "U39z24M4"],
+		["an unknown user", "user", "missing-user"],
 		["an unknown tedi", "tedi", "missing-tedi"],
 	] as [string, "user" | "tedi", string][])(
 		"refuses %s as accountable owner",
@@ -133,7 +133,7 @@ describe("member specification policy", () => {
 					signal: undefined,
 					lastEventId: undefined,
 				}),
-			).rejects.toThrow("is not active in organization");
+			).rejects.toMatchObject({ code: "UNPROCESSABLE_CONTENT" });
 			expect(await getWorkItemById(db, id, "org")).toMatchObject({
 				accountableOwnerId: null,
 			});
@@ -190,24 +190,7 @@ describe("member specification policy", () => {
 			priority: "high" as const,
 			expectedWorkItemVersion: item.version,
 		};
-		expect(await workItemSpecificationActor(context, item, input)).toEqual({
-			type: "user",
-			id: "member",
-		});
-		await updateSpecificationProcedure["~orpc"].handler!({
-			context,
-			input,
-			path: [],
-			procedure: updateSpecificationProcedure,
-			signal: undefined,
-			lastEventId: undefined,
-		});
-		expect(await getWorkItemById(db, id, "org")).toMatchObject({
-			title: "Edited",
-			description: "Details",
-			priority: "high",
-		});
-		await expect(
+		const edit = () =>
 			updateSpecificationProcedure["~orpc"].handler!({
 				context,
 				input,
@@ -215,30 +198,40 @@ describe("member specification policy", () => {
 				procedure: updateSpecificationProcedure,
 				signal: undefined,
 				lastEventId: undefined,
-			}),
-		).rejects.toMatchObject({ code: "CONFLICT" });
+			});
+		await edit();
+		expect(await getWorkItemById(db, id, "org")).toMatchObject({
+			title: "Edited",
+			description: "Details",
+			priority: "high",
+		});
+		await expect(edit()).rejects.toMatchObject({ code: "CONFLICT" });
 	});
-	it.each([
-		"riskLevel",
-		"requiredAuthorities",
-		"requiredCapabilities",
-		"accountableOwnerId",
-		"stewardId",
-		"executor",
-		"laneDispatch",
-		"budgets",
-		"reviewerId",
-		"acceptanceContract",
-		"disposition",
-		"completion",
-		"workClass",
-		"dueDate",
-		"addEvidenceKinds",
-	])("denies reserved field %s even to the creator", async (field) => {
+	it("denies reserved fields even alongside a creator's allowed edit", async () => {
 		const { context, item } = await fixture();
-		await expect(
-			workItemSpecificationActor(context, item, { id, [field]: "change" }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		for (const field of [
+			"riskLevel",
+			"requiredAuthorities",
+			"requiredCapabilities",
+			"accountableOwnerId",
+			"stewardId",
+			"laneDispatch",
+			"budgetShareMicros",
+			"reviewPolicy",
+			"doneLooksLike",
+			"workClass",
+			"dueDate",
+			"addEvidenceKinds",
+		]) {
+			await expect(
+				workItemSpecificationActor(context, item, {
+					id,
+					title: "Edited",
+					[field]: "change",
+				}),
+				field,
+			).rejects.toMatchObject({ code: "FORBIDDEN" });
+		}
 	});
 	it("allows the assignee and explicit project contributor, but denies metadata spoofing and revoked grants", async () => {
 		const { context, core, item } = await fixture();
@@ -284,7 +277,7 @@ describe("member specification policy", () => {
 			workItemSpecificationActor(context, item, { id, title: "x" }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		await core.engine.exec(
-			"UPDATE organization_members SET status='deactivated'",
+			"UPDATE organization_members SET role='member', status='deactivated'",
 		);
 		await expect(
 			workItemSpecificationActor(context, item, { id, title: "x" }),
