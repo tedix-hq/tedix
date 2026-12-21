@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+	mkdirSync,
+	mkdtempSync,
+	rmSync,
+	unlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ReportDispatcherHealthInputSchema } from "@tedix/api-contract/schemas/dispatcher-health";
@@ -13,8 +19,10 @@ import {
 } from "./dispatcher-health-record";
 import {
 	observeDispatcherSkip,
+	updateSource,
 	writeDispatcherHealthSource,
 } from "./dispatcher-health-source";
+import { RunnerLog } from "./runner-log";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -72,6 +80,52 @@ describe("local dispatcher health", () => {
 			duty: { latestAdmission: latest },
 		});
 	});
+
+	test.each(["dispatcher.log", "dispatcher.log.1"])(
+		"preserves a timestamp-only admission found beyond the health tail in %s",
+		(file) => {
+			const { root, directory } = lane();
+			const organization = "org_fixture";
+			const scope = ["--workspace", "fixture", "--organization", organization];
+			const lastAdmissionAt = "2026-12-17T12:00:00.000Z";
+			const workItemId = "22222222-2222-4222-8222-222222222222";
+			const attemptId = "11111111-1111-4111-8111-111111111111";
+			const admission = {
+				organization,
+				at: lastAdmissionAt,
+				event: "admitted",
+				itemId: workItemId,
+				reason: `Attempt ${attemptId}, session`,
+			};
+			const entries = [
+				admission,
+				{
+					...admission,
+					organization: "org_other",
+					reason: `Attempt ${workItemId}, session`,
+				},
+				{ reason: " ".repeat(300 * 1024) },
+			];
+			writeDispatcherHealthSource(directory, { scope, executor: "t3" });
+			updateSource(directory, { lastAdmissionAt }, process.pid);
+			const path = join(directory, file);
+			writeFileSync(
+				path,
+				entries.map((entry) => JSON.stringify(entry)).join("\n"),
+			);
+
+			writeDispatcherHealthSource(directory, { scope, executor: "t3" });
+			new RunnerLog(directory, scope);
+			unlinkSync(path);
+
+			expect(
+				collectDispatcherHealth({ TEDIX_CONFIG_DIR: root })[0],
+			).toMatchObject({
+				lastAdmissionAt,
+				duty: { latestAdmission: { workItemId, attemptId } },
+			});
+		},
+	);
 
 	test("recovers the logged admission and repeated failure reason when the saved admission is invalid", () => {
 		const { directory } = lane();

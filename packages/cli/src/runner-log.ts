@@ -4,6 +4,8 @@ import { appendFileSync, readFileSync, renameSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { RunnerThroughput, startRunnerThroughput } from "./runner-throughput";
 import { recordDispatcherAdmissionPass } from "./dispatcher-health-record";
+import { loggedAdmissionReference } from "./dispatcher-health-receipts";
+import { readSource, updateSource } from "./dispatcher-health-source";
 import { idleReason } from "./lane-idle";
 import { type RunnerDeps } from "./runner-deps";
 
@@ -38,7 +40,7 @@ export class RunnerLog {
 		private readonly directory: string,
 		private readonly scope: string[],
 	) {
-		this.restoreRecentSkipLogs();
+		this.restoreLogHistory();
 	}
 	private passAdmissions = 0;
 	readonly admissionErrors = new Map<string, string>();
@@ -79,8 +81,12 @@ export class RunnerLog {
 			this.loggedSkips.delete(this.loggedSkips.values().next().value!);
 	}
 
-	/** Carry logged revision skips through a dispatcher restart. */
-	private restoreRecentSkipLogs() {
+	private restoreLogHistory() {
+		const source = readSource(this.directory);
+		const legacyAdmissionAt = source?.latestAdmission
+			? undefined
+			: source?.lastAdmissionAt;
+		let latestAdmission: ReturnType<typeof loggedAdmissionReference>;
 		for (const file of ["dispatcher.log.1", "dispatcher.log"]) {
 			let contents: string;
 			try {
@@ -89,11 +95,23 @@ export class RunnerLog {
 				continue;
 			}
 			for (const line of contents.split("\n")) {
-				if (!line.includes('"event":"skipped"')) continue;
+				const mayMatchAdmission =
+					legacyAdmissionAt &&
+					line.includes(legacyAdmissionAt) &&
+					line.includes('"event":"admitted"');
+				if (!mayMatchAdmission && !line.includes('"event":"skipped"')) continue;
 				try {
 					const row: unknown = JSON.parse(line);
+					if (!isRecord(row)) continue;
 					if (
-						!isRecord(row) ||
+						mayMatchAdmission &&
+						row.event === "admitted" &&
+						row.at === legacyAdmissionAt &&
+						row.organization === source?.organization
+					) {
+						latestAdmission = loggedAdmissionReference(row) ?? latestAdmission;
+					}
+					if (
 						row.event !== "skipped" ||
 						typeof row.itemId !== "string" ||
 						typeof row.workVersion !== "number" ||
@@ -105,6 +123,10 @@ export class RunnerLog {
 					// A partial line must not prevent the dispatcher from starting.
 				}
 			}
+		}
+		// Save the exact legacy match before it rotates out of the logs.
+		if (latestAdmission) {
+			updateSource(this.directory, { latestAdmission }, process.pid);
 		}
 	}
 

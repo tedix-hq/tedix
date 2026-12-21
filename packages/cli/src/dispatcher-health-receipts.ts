@@ -59,6 +59,16 @@ function readTail(path: string): string {
 	}
 }
 
+export function loggedAdmissionReference(row: Record<string, unknown>) {
+	return DispatcherAdmissionReferenceSchema.safeParse({
+		workItemId: row.itemId,
+		attemptId:
+			typeof row.reason === "string"
+				? /^Attempt (\S+?),/.exec(row.reason)?.[1]
+				: undefined,
+	}).data;
+}
+
 export function logHealth(
 	directory: string,
 	now: number,
@@ -85,14 +95,7 @@ export function logHealth(
 			) {
 				lastAdmissionAt = row.at as string;
 				// Older runners saved only the timestamp; the log already has both IDs.
-				const reference = DispatcherAdmissionReferenceSchema.safeParse({
-					workItemId: row.itemId,
-					attemptId:
-						typeof row.reason === "string"
-							? /^Attempt (\S+?),/.exec(row.reason)?.[1]
-							: undefined,
-				});
-				latestAdmission = reference.data;
+				latestAdmission = loggedAdmissionReference(row);
 			}
 			if (
 				typeof row.event !== "string" ||
