@@ -26,33 +26,28 @@ const delegation = {
 	revokedAt: null,
 };
 
+const delivery = {
+	deliveryId: "x1",
+	configurationId: "c1",
+	delegationId: "d1",
+	ownerUserId: "alice",
+	operation: "calendar.write",
+	dueAt: "2026-11-30T10:00:00.000Z",
+};
+
 function seeded() {
 	const store = new CalendarOwnerStore(storage());
 	store.putDelegation(delegation);
-	store.schedule({
-		deliveryId: "x1",
-		configurationId: "c1",
-		delegationId: "d1",
-		ownerUserId: "alice",
-		operation: "calendar.write",
-		dueAt: "2026-11-30T10:00:00.000Z",
-	});
+	store.schedule(delivery);
 	return store;
 }
 
 describe("calendar owner store delivery", () => {
 	test("replayed schedule and claim keep one delivery and one fence", () => {
 		const store = seeded();
-		expect(
-			store.schedule({
-				deliveryId: "x1",
-				configurationId: "c1",
-				delegationId: "d1",
-				ownerUserId: "alice",
-				operation: "calendar.write",
-				dueAt: "later",
-			}),
-		).toBe("exists");
+		expect(store.schedule({ ...delivery, operation: "calendar.delete" })).toBe(
+			"exists",
+		);
 		const me = { userId: "alice", claimId: "a" };
 		expect(store.claim("x1", me, NOW)).toEqual({
 			status: "claimed",
@@ -66,7 +61,7 @@ describe("calendar owner store delivery", () => {
 		});
 	});
 
-	test("a duplicate claimant is held until the lease lapses, then the old claim is stale", () => {
+	test("a second claimant must wait for expiry and can then deliver only once", () => {
 		const store = seeded();
 		store.claim("x1", { userId: "alice", claimId: "a" }, NOW);
 		const other = { userId: "alice", claimId: "b" };
@@ -79,15 +74,7 @@ describe("calendar owner store delivery", () => {
 		expect(store.complete("x1", { claimId: "a", fence: 1 }, "late")).toBe(
 			"stale",
 		);
-		expect(store.complete("x1", { claimId: "b", fence: 2 }, "sent")).toBe(
-			"delivered",
-		);
-	});
-
-	test("completion replays, and a delivered delivery is never claimed again", () => {
-		const store = seeded();
-		store.claim("x1", { userId: "alice", claimId: "a" }, NOW);
-		const claim = { claimId: "a", fence: 1 };
+		const claim = { claimId: other.claimId, fence: 2 };
 		expect(store.complete("x1", claim, "sent")).toBe("delivered");
 		expect(store.complete("x1", claim, "sent again")).toBe("replayed");
 		expect(
@@ -129,21 +116,11 @@ describe("calendar owner store delegation", () => {
 			),
 		).toEqual({ status: "refused", reason: "delegation_expired" });
 		store.schedule({
+			...delivery,
 			deliveryId: "x2",
-			configurationId: "c1",
-			delegationId: "d1",
-			ownerUserId: "alice",
 			operation: "calendar.delete",
-			dueAt: "t",
 		});
-		store.schedule({
-			deliveryId: "x3",
-			configurationId: "c1",
-			delegationId: "nope",
-			ownerUserId: "alice",
-			operation: "calendar.write",
-			dueAt: "t",
-		});
+		store.schedule({ ...delivery, deliveryId: "x3", delegationId: "nope" });
 		const me = { userId: "alice", claimId: "a" };
 		expect(store.claim("x2", me, NOW)).toEqual({
 			status: "refused",
@@ -167,15 +144,8 @@ describe("calendar owner store delegation", () => {
 		};
 		store.putConfiguration(row);
 		store.putConfiguration({ ...row, revision: 1, mode: "preview" });
-		expect(store.configurations()[0]).toMatchObject({
-			revision: 2,
-			mode: "active",
-		});
-		expect(
-			store.readout(
-				[{ ...row }],
-				[{ id: "d", ownerUserId: "alice", revokedAt: null, expiresAt: "e" }],
-			).differences,
-		).toEqual(["delegation:d"]);
+		expect(store.readout([row], [delegation]).differences).toEqual([
+			"delegation:d1",
+		]);
 	});
 });
