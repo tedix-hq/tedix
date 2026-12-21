@@ -87,6 +87,29 @@ export const TriggerScanOutputSchema = z.object({
 });
 export type TriggerScanOutput = z.infer<typeof TriggerScanOutputSchema>;
 
+export const SetScanConnectionInputSchema = z.object({
+	catalogAppId: z.uuid().optional(),
+	catalogAppSlug: z.string().min(1).optional(),
+	/** Connection provider / Descope outbound app id (e.g. "planetscale"). */
+	connectionId: z.string().min(1),
+	/** Org whose Token Vault credential the scanner borrows. */
+	organizationId: z.uuid(),
+	/** Header to inject. Defaults to Authorization. */
+	connectionHeader: z.string().min(1).optional(),
+	/** Header value template; `{token}` is substituted. Defaults to `Bearer {token}`. */
+	connectionTemplate: z.string().min(1).optional(),
+});
+
+export const SetScanConnectionOutputSchema = z.object({
+	updated: z.boolean(),
+	catalogAppId: z.string(),
+	catalogAppSlug: z.string(),
+	connectionId: z.string(),
+	organizationId: z.string(),
+	connectionHeader: z.string(),
+	connectionTemplate: z.string(),
+});
+
 // ============================================================
 // Tool Testing Input/Output
 // ============================================================

@@ -264,6 +264,10 @@ export const CatalogAppDetailSchema = z.object({
 });
 export type CatalogAppDetail = z.infer<typeof CatalogAppDetailSchema>;
 
+export const GetCatalogAppBySlugInputSchema = z.object({ slug: z.string() });
+export const GetCatalogAppBySlugOutputSchema =
+	CatalogAppDetailSchema.nullable();
+
 // ============================================================
 // List Apps Input/Output
 // ============================================================

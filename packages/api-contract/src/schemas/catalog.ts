@@ -105,6 +105,8 @@ export const CatalogStoreListingSchema = z.object({
 });
 export type CatalogStoreListing = z.infer<typeof CatalogStoreListingSchema>;
 
+export const CatalogEmptyInputSchema = z.object({});
+
 // ============================================================
 // Category Counts
 // ============================================================

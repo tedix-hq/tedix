@@ -18,8 +18,8 @@ import {
 	ImportCatalogSnapshotInputSchema,
 	ImportCatalogSnapshotOutputSchema,
 } from "../schemas/catalog-snapshot";
-import * as z from "zod";
 import {
+	CatalogEmptyInputSchema,
 	CatalogStatsSchema,
 	GetAppChangelogInputSchema,
 	GetAppChangelogOutputSchema,
@@ -27,9 +27,10 @@ import {
 	GetRecentChangesInputSchema,
 	GetRecentChangesOutputSchema,
 	HealthSummarySchema,
-} from "../schemas/catalog";
+} from "@tedix/api-contract/schemas/catalog";
 import {
-	CatalogAppDetailSchema,
+	GetCatalogAppBySlugInputSchema,
+	GetCatalogAppBySlugOutputSchema,
 	ListCatalogAppsInputSchema,
 	ListCatalogAppsOutputSchema,
 } from "@tedix/api-contract/schemas/catalog-apps";
@@ -82,6 +83,8 @@ import {
 import {
 	GetToolTestsInputSchema,
 	GetToolTestsOutputSchema,
+	SetScanConnectionInputSchema,
+	SetScanConnectionOutputSchema,
 	SyncClaudeRegistryInputSchema,
 	SyncClaudeRegistryOutputSchema,
 	ToolTestStatsSchema,
@@ -155,8 +158,8 @@ export const catalogContract = oc
 				description:
 					"Get detailed information about a catalog app including store listings and MCP tools",
 			})
-			.input(z.object({ slug: z.string() }))
-			.output(CatalogAppDetailSchema.nullable()),
+			.input(GetCatalogAppBySlugInputSchema)
+			.output(GetCatalogAppBySlugOutputSchema),
 
 		/**
 		 * Get category counts
@@ -170,7 +173,7 @@ export const catalogContract = oc
 				summary: "Get category counts",
 				description: "Get all categories with app counts",
 			})
-			.input(z.object({}))
+			.input(CatalogEmptyInputSchema)
 			.output(GetCategoriesOutputSchema),
 
 		/**
@@ -186,7 +189,7 @@ export const catalogContract = oc
 				description:
 					"Get overall statistics including total apps, MCP count, and capability counts",
 			})
-			.input(z.object({}))
+			.input(CatalogEmptyInputSchema)
 			.output(CatalogStatsSchema),
 
 		/**
@@ -202,7 +205,7 @@ export const catalogContract = oc
 				description:
 					"Get catalog health, scan backlog, protocol-era inventory, and bounded 30-day successful compatibility usage",
 			})
-			.input(z.object({}))
+			.input(CatalogEmptyInputSchema)
 			.output(HealthSummarySchema),
 
 		/**
@@ -313,31 +316,8 @@ export const catalogContract = oc
 					"Point a catalog app's scanner at a connection provider and the org whose Token Vault credential it should use, so auth-gated upstreams can be scanned for real tool schemas. Platform-admin only.",
 				mcp: { audience: "platform" },
 			})
-			.input(
-				z.object({
-					catalogAppId: z.uuid().optional(),
-					catalogAppSlug: z.string().min(1).optional(),
-					/** Connection provider / Descope outbound app id (e.g. "planetscale"). */
-					connectionId: z.string().min(1),
-					/** Org whose Token Vault credential the scanner borrows. */
-					organizationId: z.uuid(),
-					/** Header to inject. Defaults to Authorization. */
-					connectionHeader: z.string().min(1).optional(),
-					/** Header value template; `{token}` is substituted. Defaults to `Bearer {token}`. */
-					connectionTemplate: z.string().min(1).optional(),
-				}),
-			)
-			.output(
-				z.object({
-					updated: z.boolean(),
-					catalogAppId: z.string(),
-					catalogAppSlug: z.string(),
-					connectionId: z.string(),
-					organizationId: z.string(),
-					connectionHeader: z.string(),
-					connectionTemplate: z.string(),
-				}),
-			),
+			.input(SetScanConnectionInputSchema)
+			.output(SetScanConnectionOutputSchema),
 
 		// ============================================================
 		// Install from Catalog
@@ -466,7 +446,7 @@ export const catalogContract = oc
 					"Get overall statistics for tool testing including success rates, latency, and AI eval metrics.",
 				mcp: { scope: "mcp:catalog.read" },
 			})
-			.input(z.object({}))
+			.input(CatalogEmptyInputSchema)
 			.output(ToolTestStatsSchema),
 
 		// ============================================================
