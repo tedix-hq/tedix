@@ -16,76 +16,29 @@ import type { DbQueryClient } from "../../query-client";
 import { kernelConversations as d1KernelConversations } from "../../schema/kernel-conversations";
 import { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../../schema/kernel-runtime-runs";
 import {
-	type OsWorkspaceProjectRow,
 	type OsWorkspaceSummaryRow,
 	osWorkspaceProjects as d1OsWorkspaceProjects,
 	osWorkspaceSummaries as d1OsWorkspaceSummaries,
 	osWorkspaces as d1OsWorkspaces,
 } from "../../schema/os-workspaces";
+import {
+	type OsWorkspaceRunStatusSummary,
+	type OsWorkspaceSummaryPayload,
+	type OsWorkspaceSummaryScopeParams,
+	type OsWorkspaceUsageSummary,
+	type OsWorkspaceWorkLink,
+	parseOsWorkspaceSummaryPayload,
+} from "./summary-payload";
 
-/** Workspace activity rollup for admin and usage views. */
-export interface OsWorkspaceUsageSummary {
-	conversationCount: number;
-	messageCount: number;
-	runCount: number;
-}
-
-/** Workspace run-status rollup for admin and search listings. */
-export interface OsWorkspaceRunStatusSummary {
-	activeRunCount: number;
-	latestRun: {
-		id: string;
-		status: string;
-		updatedAt: string;
-	} | null;
-}
-
-/** One Work project link as the Work board needs it (active rows only). */
-export type OsWorkspaceWorkLink = Pick<
-	OsWorkspaceProjectRow,
-	| "id"
-	| "organizationId"
-	| "workspaceId"
-	| "projectId"
-	| "status"
-	| "createdByKind"
-	| "createdById"
-	| "createdAt"
-	| "updatedAt"
-	| "removedAt"
->;
-
-export interface OsWorkspaceSummaryPayload {
-	usage: OsWorkspaceUsageSummary;
-	runStatus: OsWorkspaceRunStatusSummary;
-	workLinks: OsWorkspaceWorkLink[];
-}
-
-export interface OsWorkspaceSummaryScopeParams {
-	organizationId: string;
-	workspaceId: string;
-}
-
-export function parseOsWorkspaceSummaryPayload(
-	row: OsWorkspaceSummaryRow,
-): OsWorkspaceSummaryPayload {
-	const fallback: OsWorkspaceSummaryPayload = {
-		usage: { conversationCount: 0, messageCount: 0, runCount: 0 },
-		runStatus: { activeRunCount: 0, latestRun: null },
-		workLinks: [],
-	};
-	try {
-		return {
-			usage: JSON.parse(row.usage) as OsWorkspaceUsageSummary,
-			runStatus: JSON.parse(row.runStatus) as OsWorkspaceRunStatusSummary,
-			workLinks: JSON.parse(row.workLinks) as OsWorkspaceWorkLink[],
-		};
-	} catch {
-		// A payload that cannot parse is worse than an empty rollup: report the
-		// row as empty rather than failing the cross-workspace read on it.
-		return fallback;
-	}
-}
+// Keep the payload API available at the existing summaries subpath.
+export type {
+	OsWorkspaceRunStatusSummary,
+	OsWorkspaceSummaryPayload,
+	OsWorkspaceSummaryScopeParams,
+	OsWorkspaceUsageSummary,
+	OsWorkspaceWorkLink,
+};
+export { parseOsWorkspaceSummaryPayload };
 
 /** Marks a usage rollup the workspace object reported from its own chat. */
 const OBJECT_USAGE_SOURCE = '"source":"workspace_object"';
