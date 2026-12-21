@@ -651,6 +651,46 @@ start yet it names what it waits for: a capability, a person's answer, a start
 date, a Check, a failure limit or a dependency id. `--json` returns the same
 text as `waiting` on each row. Try `tedix work list --readiness not-ready`.
 
+### Read Work comments
+
+```bash
+tedix work comments <id> [--limit <n>] [--cursor <nextCursor>] [--json]
+```
+
+Read the full comments on a Work Item, oldest first, with each comment's ID,
+author and time. `--limit` accepts 1–100 and defaults to 25. For the next page,
+run the printed `More:` command or pass `nextCursor` from the `--json` output
+to `--cursor`. Use a comment ID with `tedix work comment <id> --edit` or
+`--delete` to change or remove your own comment.
+
+### Review Work outcomes, lead time, and recovery
+
+```bash
+tedix work outcomes [--project <id>] [--kind <kind>] [--since <duration|iso>] [--until <duration|iso>] [--limit <n>] [--json]
+tedix work lead-time [--project <id> [--epic <id>] | --objective <id>] [--json]
+tedix work recovery [--project <id>] [--limit <n>] [--cursor <nextCursor>] [--json]
+```
+
+- `outcomes` summarizes finished Attempts by Work kind, tool, model and
+  effort. It shows success, landing and rework rates, as well as cost and
+  time per success. Filter by `--project` or by `--kind`, such as `coding`.
+  Use `--since` and `--until` to set the start and end of the reporting
+  window. Both accept a duration ago (for example, `--since 14d --until 7d`),
+  a date at midnight UTC (`YYYY-MM-DD`), or an ISO 8601 timestamp with a time
+  zone. When you set both, `--since` must be earlier than `--until`.
+  `--limit` accepts an integer from 1 to 1,000.
+- `lead-time` compares the median time from acceptance to completion for Work
+  that finished in the last seven days with Work that finished in the seven
+  days before that. It uses the organization by default. Use `--project`
+  with an optional `--epic`, or use `--objective` alone to report on a goal.
+  These flags require full UUIDs. The JSON output gives durations in
+  milliseconds and uses `null` when there is no data.
+- `recovery` shows Work that may need attention, such as items blocked by a
+  dependency, using the same signals as Tedix OS. Use `--project` to narrow
+  the list. `--limit` accepts 1–100 and defaults to 50. For the next page,
+  run the printed `More:` command or pass `nextCursor` from the `--json` output
+  to `--cursor`.
+
 ### Create and finish Work
 
 You can file a Work Item, say what done looks like, work on it and close it
@@ -738,18 +778,20 @@ ended, apart from an answer to the question it left open. Add `--json` to
 print the stored message.
 
 To put work on hold, run `tedix work pause`. The Work Item's owner or
-steward, or the agent doing the work, can pause the run. A pause keeps the
-agent's checkout (its local copy of the files) and session.
+steward, or the agent doing the work, can pause a running Attempt. A pause
+keeps the agent's checkout (its local copy of the files) and session and
+does not count as a failure.
 
 ```bash
-tedix work pause <id> [--reason <why>] [--expected-work-item-version <n>]
-tedix work resume <id>
+tedix work pause <id> [--reason <why>] [--expected-work-item-version <n>] [--json]
+tedix work resume <id> [--json]
 ```
 
 Use `--reason` to record why you paused. Use `--expected-work-item-version`
 to pause only if the Work Item is still at the version you specify.
-Run `tedix work resume` from the same agent session to continue. Tedix
-refuses to resume if the Work Item changed after the pause.
+Run `tedix work resume` from the paused Attempt's own agent session to
+continue that Attempt. Tedix refuses to resume if the Work Item changed
+after the pause. Add `--json` to either command for a script to read the result.
 
 ## Work with a tedi
 
