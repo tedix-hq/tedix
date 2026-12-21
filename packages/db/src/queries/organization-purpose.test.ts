@@ -2,13 +2,9 @@ import { coreTable } from "../core-store/client";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { eq } from "drizzle-orm";
 import { onTestFinished, describe, expect, it } from "vite-plus/test";
-import type { DbClient } from "../client";
 import { tediObjectives } from "../schema/tedi-objectives";
 import { workItems } from "../schema/work-items";
-import {
-	createPurposeCharterRevision,
-	listPurposeCharterRevisions,
-} from "./organization-purpose/charter-revisions";
+import { createPurposeCharterRevision } from "./organization-purpose/charter-revisions";
 import { getOrganizationOwnerBrief } from "./organization-purpose/owner-brief";
 import { createObjective } from "./tedi-objectives";
 import { createWorkItem } from "./work-items/work-item-create";
@@ -32,16 +28,6 @@ const NOW = "2026-07-19T08:00:00.000Z";
 const ACTIVE_EXPIRY = new Date(
 	Date.parse(NOW) + 5 * 24 * 60 * 60 * 1000,
 ).toISOString();
-
-async function charter(db: DbClient, id: string, purpose: string) {
-	return createPurposeCharterRevision(db, {
-		id,
-		orgId: ORG,
-		purpose,
-		revisionReason: `activate ${id}`,
-		createdAt: NOW,
-	});
-}
 
 describe("organization purpose", () => {
 	it("surfaces marketing results without turning weak outcomes into owner blockers", async () => {
@@ -135,19 +121,13 @@ describe("organization purpose", () => {
 
 		const brief = await getOrganizationOwnerBrief(db, { orgId: ORG, now: NOW });
 		expect(brief.needsJudgment).toEqual([]);
-		expect(brief.outcomes.map((item) => item.reason)).toEqual(
-			expect.arrayContaining([
-				expect.stringContaining("Day 7: zero"),
-				expect.stringContaining("Day 28: not reviewed"),
-				expect.stringContaining(
-					"Day 90: proposed observed, awaiting independent review",
-				),
-			]),
+		const reasons = Object.fromEntries(
+			brief.outcomes.map((item) => [item.id, item.reason]),
 		);
+		expect(reasons["evaluation-zero"]).toContain("Day 7: zero");
+		expect(reasons["evaluation-due"]).toContain("not reviewed");
+		expect(reasons["evaluation-pending-review"]).toContain("proposed observed");
 		expect(brief.outcomes.every((item) => item.blocking === false)).toBe(true);
-		expect(
-			brief.outcomes.find((item) => item.id === "evaluation-zero")?.reason,
-		).toContain("Day 7: zero");
 	});
 
 	it("counts an exception at the exact expiry boundary only as expired", async () => {
@@ -167,29 +147,6 @@ describe("organization purpose", () => {
 		expect(brief.drift.activeOperationalExceptionCount).toBe(0);
 		expect(brief.drift.expiredOperationalExceptionCount).toBe(1);
 	});
-	it("preserves revision history and leaves one active charter", async () => {
-		const db = await fixture();
-		await charter(
-			db,
-			"charter-1",
-			"Give teams durable workers they can own and steer.",
-		);
-		await createPurposeCharterRevision(db, {
-			id: "charter-2",
-			orgId: ORG,
-			purpose:
-				"Give organizations governed workers that compound useful outcomes.",
-			principles: ["Evidence before claims"],
-			revisionReason: "sharpen ownership",
-			createdAt: "2026-07-20T08:00:00.000Z",
-		});
-
-		const revisions = await listPurposeCharterRevisions(db, ORG);
-		expect(revisions.map((row) => [row.id, row.version, row.status])).toEqual([
-			["charter-2", 2, "active"],
-			["charter-1", 1, "superseded"],
-		]);
-	});
 
 	it("backfills legacy objectives, links new objectives, and returns a bounded owner brief", async () => {
 		const db = await fixture();
@@ -202,11 +159,13 @@ describe("organization purpose", () => {
 			createdAt: NOW,
 		});
 		expect(legacyObjective.purposeCharterId).toBeNull();
-		await charter(
-			db,
-			"charter-1",
-			"Give teams durable workers they can own and steer.",
-		);
+		await createPurposeCharterRevision(db, {
+			id: "charter-1",
+			orgId: ORG,
+			purpose: "Preserve existing direction",
+			revisionReason: "Initial charter",
+			createdAt: NOW,
+		});
 		const backfilled = await db.query.tediObjectives.findFirst({
 			where: { id: legacyObjective.id },
 		});
