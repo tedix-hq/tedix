@@ -1,0 +1,139 @@
+import { PRESENTATION_BINDING_DECLARATION } from "./presentation-declarations";
+import { SHEETS_DECLARATION } from "./sheet-declarations";
+
+export const OUTPUT_AND_APP_DECLARATIONS = {
+	sheets: SHEETS_DECLARATION,
+	presentations: PRESENTATION_BINDING_DECLARATION,
+	documents: `
+/** Typed document operations on the same canonical outputs used by Doc apps. */
+interface Documents {
+  read(input: { outputId: string }): Promise<DocumentDetail>;
+  /** Replaces content. Applied at once in Auto (the person can undo it); in the asking modes it is staged and returns the staged document with a "staged" note. */
+  replace(input: { outputId: string; expectedRevision: number; content: DocumentContent }): Promise<DocumentDetail>;
+  /** Applies ordered block edits. Applied at once in Auto, staged in the asking modes; an edit with a delete op waits for the person's approval. */
+  edit(input: { outputId: string; expectedRevision: number; ops: Array<{op:"insert" | "replace"; index:number; block:DocumentBlock} | {op:"delete"; index:number}> }): Promise<DocumentDetail>;
+}`.trim(),
+	outputs: `
+/** Documents, sheets and presentations that belong to this workspace. */
+interface Outputs {
+  /** Rename a file. Its contents and revision history stay intact. */
+  rename(input: { outputId: string; title: string }): Promise<WorkspaceFileActionResult>;
+  /** Archive a file and its editor app. Restorable. */
+  archive(input: { outputId: string }): Promise<WorkspaceFileActionResult>;
+  /** Restore an archived file and its editor app. List with status "archived" to find it. */
+  restore(input: { outputId: string }): Promise<WorkspaceFileActionResult>;
+  /** Move a file to another workspace where the sender can build. */
+  move(input: { outputId: string; workspaceId: string }): Promise<WorkspaceFileActionResult>;
+  /** Copy the current file into this workspace, with its source access requirements. */
+  duplicate(input: { outputId: string; title?: string }): Promise<WorkspaceFileActionResult>;
+  /** Every output, newest first. Read-only. */
+  list(options?: { kind?: OutputKind; status?: "active" | "archived" }): Promise<OutputSummary[]>;
+  /** One output with its current body. Read-only. */
+  get(outputId: string): Promise<OutputDetail | null>;
+  /**
+   * View an active PNG, JPEG or WebP Output by ID, even if it is not attached.
+   * The picture is delivered in the tool result on models that support images.
+   * JavaScript receives only the ID and title. Images share the chat's 5-image, 8 MiB budget. Read-only.
+   */
+  viewImage(input: { outputId: string }): Promise<{ outputId: string; title: string }>;
+  /** Show a saved workspace PNG, JPEG, WebP or GIF file under your answer, at most four pictures per answer. The answer keeps showing this exact file. */
+  showImage(input: { outputId: string }): Promise<{ outputId: string; title: string; shown: true }>;
+  /**
+   * Only when the person asks: save picture bytes you have, such as a picture an app step returned, as a new workspace file, and show it under your answer.
+   * image is { data, mimeType } with base64 PNG, JPEG, WebP or GIF bytes (5 MiB at most) or a data:image base64 URL. Runs in Auto, asks in the asking modes, refused in Read only.
+   * shown:false means the file was saved but the answer already shows four pictures.
+   */
+  saveImage(input: { title: string; image: { data: string; mimeType: string } | string }): Promise<{ outputId: string; title: string; mimeType: string; size: number; shown: boolean }>;
+  /**
+   * Make a new picture from a text description with an image model on one of the organization's gateways, save it as a workspace file and show it under your answer.
+   * prompt describes the whole picture in detail; aspectRatio such as "16:9" (default "1:1"); model only when the person names one.
+   * Runs in Auto, asks in the asking modes, refused in Read only. Each call is a paid model call: make one picture per request unless asked for more.
+   */
+  generateImage(input: { prompt: string; title: string; aspectRatio?: "1:1" | "2:3" | "3:2" | "3:4" | "4:3" | "4:5" | "5:4" | "9:16" | "16:9" | "21:9" }): Promise<{ outputId: string; title: string; mimeType: string; size: number; model?: string; shown: boolean }>;
+  /**
+   * Read an uploaded file's text in parts by its output ID. Use this for text, Markdown, JSON, code, CSV, spreadsheets, Word, PowerPoint and PDFs. Read-only.
+   * Returns whole lines from startLine (default 1): at most lineCount lines and about 28,000 characters a call.
+   * Continue with startLine: nextStartLine until it is null. A sheet row is one line that starts with its row number;
+   * a PDF has a "## Page N" line before each page. readable: false comes with the reason, for example a scanned PDF.
+   * A line too long for one call comes back cut, with nextStartChar set: read the rest of that line with
+   * { startLine: endLine, startChar: nextStartChar } until nextStartChar is absent. startChar counts from 1 within startLine.
+   */
+  readFileText(input: { outputId: string; startLine?: number; lineCount?: number; startChar?: number }): Promise<
+    | { readable: true; outputId: string; title: string; text: string; startLine: number; endLine: number; totalLines: number; nextStartLine: number | null; nextStartChar?: number; note?: string }
+    | { readable: false; outputId: string; title: string; reason: string }>;
+  /**
+   * Find the lines of an uploaded file that contain some text, ignoring case, so you can read just that part. Read-only.
+   * At most 100 matching lines a call, each shown as up to 240 characters around the match; when nextStartLine is set, search again from it.
+   */
+  searchFileText(input: { outputId: string; query: string; startLine?: number }): Promise<
+    | { readable: true; outputId: string; title: string; totalLines: number; matches: Array<{ line: number; text: string }>; nextStartLine: number | null }
+    | { readable: false; outputId: string; title: string; reason: string }>;
+  /** Create a new output. Writes revision 1 at once; recorded, and the person can undo it. */
+  create(input: { title: string; content: OutputContent }): Promise<OutputDetail>;
+  /** Replace the body. expectedRevision must equal the current revision (a staged file shows its staged revision). Applied at once in Auto, staged in the asking modes. */
+  revise(input: { outputId: string; content: OutputContent; expectedRevision: number; note?: string }): Promise<OutputDetail>;
+}`.trim(),
+	apps: `
+/** Apps installed in this workspace. Code edits preserve the manifest and resource grants. */
+interface AppCode { id: string; name: string; revision: number; revisionId: string; manifest: Record<string, unknown>; files: Record<string, string>; proposalId?: string; sequence?: number; otherDraftCount?: number }
+interface Apps {
+  /** Rename an app in this workspace without editing its code. */
+  rename(input: { appId: string; name: string }): Promise<WorkspaceFileActionResult>;
+  /** Archive an app in this workspace. Restorable. */
+  archive(input: { appId: string }): Promise<WorkspaceFileActionResult>;
+  /** Restore an archived app in this workspace. List with status "archived" to find it. */
+  restore(input: { appId: string }): Promise<WorkspaceFileActionResult>;
+  /** Register a new scheduled run. It stays off until a person switches it on in chat, Activity or Connections. Tell the person it is off. */
+  registerSchedule(input: { appId: string; expectedRevisionId: string; schedule: { id: string; kind: "schedule"; cron: string; method: string; args?: unknown[] } }): Promise<{ gadgetId: string; triggerId: string; name: string; enabled: false; message: string }>;
+  /** Workspace resources the saved gadget may use. Match each slot to resources.list(). */
+  access(input: { appId: string }): Promise<Array<{ slot: string; operations: string[] }>>;
+  /** Read this chat's draft or saved source, or an earlier revision. otherDraftCount counts pending changes made elsewhere; list them with waitingChanges. */
+  getCode(input: { appId: string; revisionId?: string }): Promise<AppCode>;
+  /** Saved versions of this app, newest first. Read-only. */
+  versions(input: { appId: string }): Promise<Array<{ revision: number; revisionId: string; current: boolean; savedAt: string; savedBy: "person" | "agent" | "automation" }>>;
+  /** Read one file from this chat's pending draft, or committed code when there is no draft. */
+  readFile(input: {appId:string; path:string}): Promise<{appId:string; path:string; revisionId:string; proposalId?:string; sequence?:number; otherDraftCount?:number; content:string}>;
+  /** Case-sensitive literal search across this chat's app files. Returns up to 200 matching lines with excerpts. Pass nextOffset as offset to continue on unchanged files. */
+  grep(input: {appId:string; query:string; offset?:number}): Promise<{revisionId:string; otherDraftCount?:number; matches:Array<{path:string; line:number; text:string}>; truncated:boolean; nextOffset:number|null}>;
+  /** Stage one exact replacement; before must be nonempty and match exactly once. Does not publish. */
+  editFile(input: {appId:string; path:string; expectedRevisionId:string; proposalId?:string; expectedSequence?:number; before:string; after:string}): Promise<AppCode>;
+  /** Stage a new file or replace a file in full. Prefer editFile for small changes. Does not publish. */
+  writeFile(input: {appId:string; path:string; expectedRevisionId:string; proposalId?:string; expectedSequence?:number; content:string}): Promise<AppCode>;
+  /** Stage an earlier version's files as this chat's draft, replacing the whole file set; settings and access stay as they are now. Publishing it saves a new version; history is kept. */
+  restoreVersion(input: {appId:string; revisionId:string; expectedRevisionId:string; proposalId?:string; expectedSequence?:number}): Promise<AppCode>;
+  /** Pending app changes made elsewhere: in another chat, a skill run, a coding agent, or by hand in Code. Omit appId to list every app in this workspace. edits shows what each change does (lines removed and added, against the version it started from); overlaps names files where a newer version edited the same lines, so taking it over needs those re-applied. Empty overlaps means it combines cleanly. Read-only. */
+  waitingChanges(input?: {appId?:string}): Promise<Array<{appId:string; appName:string; proposalId:string; sequence:number; madeIn:"another chat"|"a skill run"|"a coding agent"|"Code"; status:"waiting"|"approved"; outOfDate:boolean; files:string[]; edits:Array<{path:string; removed:string[]; added:string[]}>; editsTruncated:boolean; overlaps:string[]; updatedAt:string}>>;
+  /** Only when the person asks: move one waiting change into this chat's draft on the app's current version, then edit or publish it like any draft of this chat. Needs build access and no other draft of this app in this chat. Files both the change and the current version edited keep the current text; conflicts gives the three versions of each, so re-apply the change with editFile or writeFile. Never publishes. */
+  takeOver(input: {appId:string; proposalId:string; expectedSequence:number}): Promise<AppCode & {proposalId:string; sequence:number; conflicts:Array<{path:string; original?:string; changed?:string; current?:string}>}>;
+  /** Publish only this conversation's staged draft at the exact sequence last written. Auto runs for a person's own message within the workspace's configured limit; other modes wait for Accept and publish on the draft card. Read only refuses. After success, say plainly which app and changes you published and the new version. published:false means it waits for a person on its card, for the reason given; nothing failed. */
+  publishDraft(input: {appId:string; proposalId:string; expectedSequence:number; rationale:string}): Promise<{id:string; name:string; revision:number; revisionId:string} | {published:false; reason:string}>;
+  /** Only when the person asks: discard this chat's own unpublished draft of the app. Nothing is published; the app keeps its current version. Changes made elsewhere cannot be discarded here. */
+  discardDraft(input: {appId:string; proposalId:string; expectedSequence:number}): Promise<{discarded:true}>;
+  list(options?: { status?: "active" | "archived" }): Promise<Array<{ id: string; name: string; description: string | null; status: string; updatedAt: string }>>;
+  /** The steps an app declares: name, what it does, its input shape, and whether it only reads ("read") or changes something ("write"). Call this before run. */
+  operations(input: { appId: string }): Promise<{ appId: string; revisionId: string; operations: Array<{ name: string; description?: string; input: Record<string, unknown>; effect: "read" | "write"; outputSlot?: string }> }>;
+  /**
+   * Run one declared app step as the person who sent this message, with input matching that step's input shape.
+   * When a person asks for something an app's steps do, use the step; never edit the app's files or Outputs by hand to imitate it.
+   * A read step runs at once. A write step runs at once in Auto and asks the person in the other modes. Read only refuses it.
+   * PNG, JPEG, WebP or GIF pictures in the result ({ type: "image", data, mimeType } or a data:image base64 URL, 512 KB each, four per answer) are shown to the person under your answer; do not repeat their data.
+   */
+  run(input: { appId: string; name: string; input?: Record<string, unknown> }): Promise<{ result: unknown }>;
+  /**
+   * Create a new app with its first revision. The name and files are checked first. Runs in Auto, asks in the two asking modes and is blocked in Read only.
+   * files must hold "server.js" and "client.js"; "README.md" and more lowercase one-segment .js, .json or .txt files are optional.
+   * The name must be new in this workspace.
+   * reads lets the app read files of this workspace, read only: { budget: outputId } gives the file a lower snake_case name.
+   * The person sees "May read: <file titles>" on the card. client.js then reads the file's current content each time it runs:
+   *   const { settings } = await tedix.call("context");
+   *   const sheet = await tedix.call("outputs.read", { slot: settings.reads.budget }); // { kind: "sheet", columns, rows }
+   * To show a file's content, bind it with reads; do not copy its rows into the app. server.js cannot read files.
+   */
+  create(input: { name: string; description?: string; files: Record<string, string>; reads?: Record<string, string> }): Promise<{ id: string; name: string; revision: number; revisionId: string }>;
+  /**
+   * Let an existing app read more files of this workspace, read only; same reads and client code as create.
+   * Uses the same approval rule as create. It saves a new revision, so call it before editing the app's files or after publishing the draft.
+   */
+  allowRead(input: { appId: string; expectedRevisionId: string; reads: Record<string, string> }): Promise<{ id: string; name: string; revision: number; revisionId: string }>;
+}`.trim(),
+};
