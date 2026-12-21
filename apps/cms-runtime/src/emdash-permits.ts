@@ -16,11 +16,12 @@ import type {
 } from "emdash";
 import { checkCmsRestoreWriteAdmission } from "@tedix/db/queries/cms-restore-fences/permits";
 import type { EmDashContext } from "./emdash-site-drill";
-import type {
-	EmDashDBStub,
-	DoQueryStatement,
-	DoQueryResult,
-} from "./emdash-db";
+import {
+	PLAIN_SELECT_PATTERN,
+	type EmDashDBStub,
+	type DoQueryStatement,
+	type DoQueryResult,
+} from "./emdash-db-sql";
 
 export interface PermitContext extends EmDashContext {
 	databasePermits: PublicRestorePermits;
@@ -30,8 +31,6 @@ export interface PermitContext extends EmDashContext {
 		closingRestore?: { key: string; result: Promise<boolean> };
 	};
 }
-
-export const PLAIN_SELECT_PATTERN = /^\s*select\b/i;
 
 export async function withDatabasePermit<T>(
 	object: PermitContext,

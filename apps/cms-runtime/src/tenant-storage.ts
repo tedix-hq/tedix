@@ -11,7 +11,7 @@ import {
 	tenantDbQueryFamily,
 	type DoQueryStatement,
 } from "./emdash-db";
-import { PLAIN_SELECT_PATTERN } from "./emdash-permits";
+import { PLAIN_SELECT_PATTERN } from "./emdash-db-sql";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import type {
 	CollectionDeletionGuardInput,
