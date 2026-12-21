@@ -3,7 +3,7 @@
 import { and, desc, eq, exists, gte, isNull, lt, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
-import { booleanValue, coreStore, likeText } from "../../core-store/dialect";
+import { booleanValue, likeText } from "../../core-store/dialect";
 import {
 	billingUsageCharges as schemaBillingUsageCharges,
 	billingUsageQuarantines as schemaBillingUsageQuarantines,
@@ -11,7 +11,11 @@ import {
 } from "../../schema/billing-usage";
 import { providerExecutionAttempts as schemaProviderExecutionAttempts } from "../../schema/provider-executions";
 import { tediCallCosts } from "../../schema/tedi-usage";
-import { notSame, sumFlag, wholeSum } from "./provider-health-sql";
+import {
+	attributionTotals,
+	formatAttributionHealth,
+} from "./provider-attribution-aggregates";
+import { notSame, wholeSum } from "./provider-health-sql";
 
 /** Platform-only token observations: ownership, pricing and receipt coverage are separate. */
 export async function getRecentProviderAttributionHealth(
@@ -28,7 +32,6 @@ export async function getRecentProviderAttributionHealth(
 		throw new Error("Invalid provider attribution health window");
 	const sinceInclusive = new Date(sinceMs).toISOString();
 	const untilExclusive = new Date(untilMs).toISOString();
-	const postgres = coreStore(db) === "postgres";
 	const call = coreTable(db, tediCallCosts);
 	const reservations = coreTable(db, schemaBillingUsageReservations);
 	const attempts = coreTable(db, schemaProviderExecutionAttempts);
@@ -189,62 +192,10 @@ export async function getRecentProviderAttributionHealth(
 			.from(c)
 			.groupBy(c.provider, c.ownership, c.pricing, c.disposition),
 	);
-	const totals = db.$with("totals").as(
-		db
-			.select({
-				invalidTokenRows: sql<number>`COALESCE(SUM(${
-					postgres
-						? sql`CASE WHEN pg_typeof(${c.totalTokens}) NOT IN ('smallint','integer','bigint') OR ${c.totalTokens} < 0 OR ${c.totalTokens} > 9007199254740991 THEN 1 ELSE 0 END`
-						: sql`typeof(${c.totalTokens}) <> 'integer' OR ${c.totalTokens} < 0 OR ${c.totalTokens} > 9007199254740991`
-				}),0)`.as("invalidTokenRows"),
-				totalRows: sql<number>`COUNT(*)`.as("totalRows"),
-				totalTokens: wholeSum(db, sql`COALESCE(SUM(${c.totalTokens}),0)`).as(
-					"totalTokens",
-				),
-				unattributedRows:
-					sql<number>`COALESCE(SUM(${sumFlag(db, sql`${c.ownership} = 'unproven'`)}),0)`.as(
-						"unattributedRows",
-					),
-				unattributedTokens: wholeSum(
-					db,
-					sql`COALESCE(SUM(CASE WHEN ${c.ownership} = 'unproven' THEN ${c.totalTokens} ELSE 0 END),0)`,
-				).as("unattributedTokens"),
-				expiredObservedRows: wholeSum(
-					db,
-					sql`COALESCE(SUM(${c.expiredObserved}),0)`,
-				).as("expiredObservedRows"),
-				expiredReservations:
-					sql<number>`COUNT(DISTINCT CASE WHEN ${postgres ? sql`${c.expiredObserved} <> 0` : c.expiredObserved} THEN ${c.billingReservationId} END)`.as(
-						"expiredReservations",
-					),
-				expiredUnresolvedRows:
-					sql<number>`COALESCE(SUM(${sumFlag(db, postgres ? sql`${c.expiredObserved} <> 0 AND ${c.disposition} = 'unresolved'` : sql`${c.expiredObserved} AND ${c.disposition} = 'unresolved'`)}),0)`.as(
-						"expiredUnresolvedRows",
-					),
-				expiredHeldRows:
-					sql<number>`COALESCE(SUM(${sumFlag(db, postgres ? sql`${c.expiredObserved} <> 0 AND ${c.disposition} = 'held'` : sql`${c.expiredObserved} AND ${c.disposition} = 'held'`)}),0)`.as(
-						"expiredHeldRows",
-					),
-				expiredSettledRows:
-					sql<number>`COALESCE(SUM(${sumFlag(db, postgres ? sql`${c.expiredObserved} <> 0 AND ${c.disposition} = 'settled'` : sql`${c.expiredObserved} AND ${c.disposition} = 'settled'`)}),0)`.as(
-						"expiredSettledRows",
-					),
-				relationshipUnprovenRows:
-					sql<number>`COALESCE(SUM(${sumFlag(db, sql`${c.disposition} = 'relationship_unproven'`)}),0)`.as(
-						"relationshipUnprovenRows",
-					),
-				historicalHoldRows:
-					sql<number>`COALESCE(SUM(${sumFlag(db, sql`${c.chargeMatch} AND ${c.holdMatch}`)}),0)`.as(
-						"historicalHoldRows",
-					),
-				conflictingReceiptRows:
-					sql<number>`COALESCE(SUM(${sumFlag(db, sql`${c.chargeConflict} OR ${c.holdConflict}`)}),0)`.as(
-						"conflictingReceiptRows",
-					),
-			})
-			.from(c),
-	);
-	const rows = (await db
+	const totals = db
+		.$with("totals")
+		.as(db.select(attributionTotals(db, c)).from(c));
+	const rows = await db
 		.with(observations, classified, grouped, totals)
 		.select({
 			invalidTokenRows: totals.invalidTokenRows,
@@ -277,62 +228,6 @@ export async function getRecentProviderAttributionHealth(
 			grouped.pricing,
 			grouped.disposition,
 		)
-		.limit(10)) as Array<{
-		provider: string | null;
-		ownership: string | null;
-		pricing: string | null;
-		disposition: string | null;
-		rowCount: number | null;
-		tokens: number | null;
-		totalRows: number;
-		totalTokens: number;
-		unattributedRows: number;
-		unattributedTokens: number;
-		expiredObservedRows: number;
-		expiredReservations: number;
-		expiredUnresolvedRows: number;
-		expiredHeldRows: number;
-		expiredSettledRows: number;
-		relationshipUnprovenRows: number;
-		historicalHoldRows: number;
-		conflictingReceiptRows: number;
-		totalGroups: number;
-		invalidTokenRows: number;
-	}>;
-	const row = rows[0]!;
-	if (row.invalidTokenRows !== 0)
-		throw new Error("Invalid provider attribution health source tokens");
-	const count = (value: number) => {
-		if (!Number.isSafeInteger(value) || value < 0)
-			throw new Error("Invalid provider attribution health aggregate");
-		return value;
-	};
-	return {
-		totalRows: count(row.totalRows),
-		totalTokens: count(row.totalTokens),
-		unattributedRows: count(row.unattributedRows),
-		unattributedTokens: count(row.unattributedTokens),
-		expiredObservedRows: count(row.expiredObservedRows),
-		expiredReservations: count(row.expiredReservations),
-		expiredUnresolvedRows: count(row.expiredUnresolvedRows),
-		expiredHeldRows: count(row.expiredHeldRows),
-		expiredSettledRows: count(row.expiredSettledRows),
-		relationshipUnprovenRows: count(row.relationshipUnprovenRows),
-		historicalHoldRows: count(row.historicalHoldRows),
-		conflictingReceiptRows: count(row.conflictingReceiptRows),
-		omittedGroupCount: Math.max(
-			0,
-			count(row.totalGroups) - rows.filter((r) => r.ownership !== null).length,
-		),
-		groups: rows
-			.filter((r) => r.ownership !== null)
-			.map((r) => ({
-				provider: r.provider!,
-				ownership: r.ownership!,
-				pricing: r.pricing!,
-				disposition: r.disposition!,
-				rowCount: count(r.rowCount!),
-				tokens: count(r.tokens!),
-			})),
-	};
+		.limit(10);
+	return formatAttributionHealth(rows);
 }
