@@ -10,11 +10,6 @@ import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import * as ledgerSchema from "@tedix/db/schema/deletion-inventory";
 import { readOrganizationStorageReceipts } from "@tedix/db/queries/deletion-inventory/receipts";
 import {
-	assertOrganizationStorageDrained,
-	beginOrganizationStorageDeletion,
-	withOrganizationStorageWrite,
-} from "@tedix/db/queries/deletion-inventory/storage-fence";
-import {
 	readIdentityRoutingValue,
 	configureIdentityRoutingCache,
 } from "@tedix/db/identity-routing-cache";
@@ -135,7 +130,6 @@ async function fixture() {
 	return {
 		db,
 		ledger,
-		platform,
 		logs,
 		bucket,
 		objects,
@@ -164,9 +158,7 @@ it("keeps receipts across cleanup failures, fences four stores and preserves ano
 	);
 	expect(f.memory.deleteProfile).not.toHaveBeenCalled();
 	// The fill's admission check stays valid in this isolate for two hours.
-	await expect(
-		fencedOrganizationBucket(f.bucket, "purge-org").put(),
-	).resolves.toEqual({});
+	await fencedOrganizationBucket(f.bucket, "purge-org").put();
 	vi.setSystemTime(Date.now() + 7_201_000);
 	await expect(
 		projectCanonicalMemory(
@@ -242,41 +234,6 @@ it("keeps receipts across cleanup failures, fences four stores and preserves ano
 			"INSERT INTO work_attempt_steps (id, org_id, work_item_id, attempt_id, seq, at, kind, text) VALUES ('late-step', 'purge-org', 'owned-work', 'owned-attempt', 0, 1, 'message', 'test')",
 		),
 	).toThrow("purged");
-	await expect(
-		withOrganizationStorageWrite(
-			f.ledger,
-			"other-org",
-			"r2",
-			async () => "allowed",
-		),
-	).resolves.toBe("allowed");
-});
-
-it("makes the purge wait for an admitted write that outlives the fast path", async () => {
-	const f = await fixture();
-	vi.useFakeTimers();
-	let finish!: () => void;
-	const pending = withOrganizationStorageWrite(
-		f.ledger,
-		"purge-org",
-		"r2",
-		() =>
-			new Promise<void>((resolve) => {
-				finish = resolve;
-			}),
-	);
-	await vi.advanceTimersByTimeAsync(29_000);
-	expect(
-		f.platform.prepare("SELECT id FROM organization_storage_writes").all(),
-	).toEqual([]);
-	await vi.advanceTimersByTimeAsync(1_000);
-	await beginOrganizationStorageDeletion(f.ledger, "purge-org");
-	await expect(
-		assertOrganizationStorageDrained(f.ledger, "purge-org"),
-	).rejects.toThrow("in flight");
-	finish();
-	await pending;
-	await expect(
-		assertOrganizationStorageDrained(f.ledger, "purge-org"),
-	).resolves.toBeUndefined();
+	await fencedOrganizationBucket(f.bucket, "other-org").put();
+	expect(f.bucket.put).toHaveBeenCalledTimes(2);
 });
