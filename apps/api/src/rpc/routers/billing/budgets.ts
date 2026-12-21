@@ -15,12 +15,8 @@ import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import { withAuthorization } from "../../orpc-authorization";
 import { withFleetAuthority } from "../../orpc";
 import { withAuth } from "../../orpc-forwarded-identity";
-import {
-	os,
-	requireOrganizationBillingAuthority,
-	readBillingCredits,
-	requireCreditPool,
-} from "./shared";
+import { requireOrganizationBillingAuthority } from "./authority";
+import { os, readBillingCredits, requireCreditPool } from "./shared";
 
 export const setCreditCapsContract = os.setCreditCaps
 	.use(withAuth)

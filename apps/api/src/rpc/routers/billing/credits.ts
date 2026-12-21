@@ -23,11 +23,8 @@ import { resolveBillingSettlementMode } from "../../../lib/billing-settlement-mo
 import { AUTHZ } from "../../orpc-authorization";
 import { withFleetAuthority } from "../../orpc";
 import { withAuth } from "../../orpc-forwarded-identity";
-import {
-	os,
-	requireCreditPool,
-	requirePlatformBillingAuthority,
-} from "./shared";
+import { requirePlatformBillingAuthority } from "./authority";
+import { os, requireCreditPool } from "./shared";
 
 export const setAccountCreditsContract = os.setAccountCredits
 	.use(withAuth)

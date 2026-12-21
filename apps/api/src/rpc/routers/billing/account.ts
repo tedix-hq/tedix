@@ -28,9 +28,9 @@ import {
 	readCreditAllowance,
 	unblockAction,
 } from "./account-helpers";
+import { requireManagedSettlement } from "./authority";
 import {
 	os,
-	requireManagedSettlement,
 	readBillingCredits,
 	requireCreditPool,
 	billingOrganization,

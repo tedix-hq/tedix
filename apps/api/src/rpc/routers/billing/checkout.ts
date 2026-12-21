@@ -30,10 +30,10 @@ import { withAuthorization } from "../../orpc-authorization";
 import { withFleetAuthority } from "../../orpc";
 import { withAuth } from "../../orpc-forwarded-identity";
 import {
-	os,
 	requireManagedSettlement,
 	requireOrganizationBillingAuthority,
-} from "./shared";
+} from "./authority";
+import { os } from "./shared";
 import {
 	requireStripePriceByLookupKey,
 	topUpCheckoutIdempotencyKey,

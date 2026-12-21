@@ -13,7 +13,8 @@ import { AUTHZ, withAuthorization } from "../../orpc-authorization";
 import { withFleetAuthority } from "../../orpc";
 import { withAuth } from "../../orpc-forwarded-identity";
 import { withServiceAuth } from "../../service-auth";
-import { os, requirePlatformBillingAuthority } from "./shared";
+import { requirePlatformBillingAuthority } from "./authority";
+import { os } from "./shared";
 
 export const recordVoiceProviderUsageContract = os.recordVoiceProviderUsage
 	.use(withServiceAuth)

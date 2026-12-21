@@ -12,12 +12,14 @@ import { AUTHZ, withAuthorization } from "../../orpc-authorization";
 import { type BaseContext, withFleetAuthority } from "../../orpc";
 import { withAuth } from "../../orpc-forwarded-identity";
 import {
+	requireOrganizationBillingAuthority,
+	requirePlatformBillingAuthority,
+} from "./authority";
+import {
 	os,
 	readBillingCredits,
 	refreshCreditWallet,
 	requireCreditPool,
-	requireOrganizationBillingAuthority,
-	requirePlatformBillingAuthority,
 } from "./shared";
 
 const HISTORY_DAYS = 30;
