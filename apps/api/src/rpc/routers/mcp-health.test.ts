@@ -2,12 +2,9 @@ import { createRouterClient } from "@orpc/server";
 import { describe, expect, it } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { mcpHealthContractRouter } from "./mcp-health";
-import {
-	resolveAuthToken,
-	resolveHealthProbeApp,
-	resolveProbeAuth,
-} from "./mcp-health-auth";
+import { resolveHealthProbeApp, resolveProbeAuth } from "./mcp-health-auth";
 import { runHealthChecks } from "./mcp-health-probe";
+import { resolveAuthToken } from "./mcp-health-token-lookup";
 
 const member = {
 	authType: "user",
