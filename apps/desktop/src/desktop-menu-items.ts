@@ -1,0 +1,235 @@
+import {
+	app,
+	clipboard,
+	type Menu,
+	type MenuItemConstructorOptions,
+	shell,
+} from "electron";
+import { desktopName } from "./channel";
+import { windowState } from "./desktop-window-state";
+import { reloadLocalTedix } from "./local-mode";
+import { setupState } from "./setup-state";
+import { configDir } from "./shell";
+import type { Status } from "./status";
+import { diagnosticItems } from "./tray-menu";
+import {
+	COPY_PAGE_LINK_ID,
+	OPEN_IN_BROWSER_ID,
+	pageLinkItems,
+	shareablePageUrl,
+} from "./view-menu";
+
+export function newChatItem(
+	openInputBar: () => void,
+): MenuItemConstructorOptions {
+	return {
+		label: "New Chat…",
+		accelerator: "CmdOrCtrl+N",
+		click: () => openInputBar(),
+	};
+}
+
+export function appMenu({
+	updateItems,
+	openSettings,
+	openSetup,
+	checkThisMac,
+	quitFrom,
+}: {
+	updateItems: MenuItemConstructorOptions[];
+	openSettings: () => void;
+	openSetup: () => void;
+	checkThisMac: () => void;
+	quitFrom: (source: string) => void;
+}): MenuItemConstructorOptions {
+	const mac = process.platform === "darwin";
+	return {
+		label: mac ? app.name : "Tedix",
+		// Short, like other Mac apps: everything else is in Settings.
+		submenu: [
+			...(mac ? [{ role: "about" as const }] : []),
+			...updateItems,
+			{ type: "separator" },
+			{
+				label: "Settings…",
+				accelerator: "CmdOrCtrl+,",
+				click: () => openSettings(),
+			},
+			{ label: "Set up this Mac…", click: () => openSetup() },
+			{ label: "Check this Mac…", click: checkThisMac },
+			{ type: "separator" },
+			...(mac
+				? [
+						{ role: "services" as const },
+						{ type: "separator" as const },
+						{ role: "hide" as const },
+						{ role: "hideOthers" as const },
+						{ role: "unhide" as const },
+						{ type: "separator" as const },
+					]
+				: []),
+			{
+				label: mac ? `Quit ${app.name}` : "Quit",
+				accelerator: "CmdOrCtrl+Q",
+				click: () => quitFrom("the app menu or Cmd+Q"),
+			},
+		],
+	};
+}
+
+function navigate(action: "back" | "forward" | "reload"): void {
+	const contents = windowState.os?.webContents;
+	if (action === "back") contents?.navigationHistory.goBack();
+	else if (action === "forward") contents?.navigationHistory.goForward();
+	else contents?.reload();
+}
+
+function currentPageUrl(): string | undefined {
+	const contents = windowState.os?.webContents;
+	return contents && !contents.isDestroyed() ? contents.getURL() : undefined;
+}
+
+export function viewMenu(
+	openOsPage: (path: string) => Promise<void>,
+	zoomItems: () => MenuItemConstructorOptions[],
+): MenuItemConstructorOptions {
+	return {
+		label: "View",
+		submenu: [
+			{
+				label: "Tedix Home",
+				accelerator: "CmdOrCtrl+Shift+H",
+				click: () => void openOsPage("/"),
+			},
+			{
+				label: "Back",
+				accelerator: "CmdOrCtrl+[",
+				click: () => navigate("back"),
+			},
+			{
+				label: "Forward",
+				accelerator: "CmdOrCtrl+]",
+				click: () => navigate("forward"),
+			},
+			{
+				label: "Reload",
+				accelerator: "CmdOrCtrl+R",
+				click: (_item, focused) => {
+					if (!reloadLocalTedix(focused)) navigate("reload");
+				},
+			},
+			{
+				label: "Reload Without Cache",
+				accelerator: "CmdOrCtrl+Shift+R",
+				click: (_item, focused) => {
+					if (!reloadLocalTedix(focused))
+						windowState.os?.webContents.reloadIgnoringCache();
+				},
+			},
+			{ type: "separator" },
+			...pageLinkItems(
+				currentPageUrl,
+				(url) => void shell.openExternal(url),
+				(text) => clipboard.writeText(text),
+			),
+			{ type: "separator" },
+			...zoomItems(),
+		],
+	};
+}
+
+export function bindViewMenu(menu: Menu): void {
+	// The page changes while the menu stays, so check it each time View opens.
+	menu.items
+		.find((entry) => entry.label === "View")
+		?.submenu?.on("menu-will-show", () => {
+			const shareable = shareablePageUrl(currentPageUrl()) !== undefined;
+			for (const id of [OPEN_IN_BROWSER_ID, COPY_PAGE_LINK_ID]) {
+				const entry = menu.getMenuItemById(id);
+				if (entry) entry.enabled = shareable;
+			}
+		});
+}
+
+export function trayMenuItems({
+	status,
+	menuLabel,
+	runnerMessage,
+	runnerItem,
+	updateItems,
+	machineApprovals,
+	reopenTedix,
+	openInputBar,
+	openOsPage,
+	openSettings,
+	pauseMachineTools,
+	checkThisMac,
+	quitFrom,
+}: {
+	status: Status | undefined;
+	menuLabel: string;
+	runnerMessage: string;
+	runnerItem: MenuItemConstructorOptions;
+	updateItems: MenuItemConstructorOptions[];
+	machineApprovals: number;
+	reopenTedix: () => void;
+	openInputBar: () => void;
+	openOsPage: (path: string) => Promise<void>;
+	openSettings: (section?: "this-mac") => void;
+	pauseMachineTools: (paused: boolean) => Promise<void>;
+	checkThisMac: () => void;
+	quitFrom: (source: string) => void;
+}): MenuItemConstructorOptions[] {
+	return [
+		{ label: `Open ${desktopName}`, click: reopenTedix },
+		...(menuLabel
+			? [
+					{
+						label: menuLabel,
+						click: () => void openOsPage("/work?tab=needs-you&type=decisions"),
+					},
+				]
+			: []),
+		newChatItem(openInputBar),
+		{ type: "separator" },
+		// Keep the outcome visible even if Settings cannot load.
+		...(runnerMessage ? [{ label: runnerMessage, enabled: false }] : []),
+		runnerItem,
+		...(status?.servingIndex === undefined
+			? []
+			: [
+					{
+						label: `Machine edits: ${status.machineWrite ? "on" : "off"}`,
+						click: () => openSettings("this-mac"),
+					},
+					...(machineApprovals > 0
+						? [
+								{
+									label: `${machineApprovals} machine ${machineApprovals === 1 ? "write" : "writes"} to approve`,
+									click: () =>
+										void openOsPage("/work?tab=needs-you&type=approvals"),
+								},
+							]
+						: []),
+					{
+						label: status.machineToolsPaused
+							? "Resume Machine Tools"
+							: "Pause Machine Tools",
+						click: () => void pauseMachineTools(!status.machineToolsPaused),
+					},
+				]),
+		{ type: "separator" },
+		...updateItems,
+		{ label: "Check this Mac…", click: checkThisMac },
+		{ label: "Settings…", click: () => openSettings() },
+		...diagnosticItems(
+			() => void shell.openPath(configDir()),
+			() => clipboard.writeText(setupState().report.slice(0, 20_000)),
+		),
+		{ type: "separator" },
+		{
+			label: `Quit ${desktopName}`,
+			click: () => quitFrom("the menu bar icon"),
+		},
+	];
+}

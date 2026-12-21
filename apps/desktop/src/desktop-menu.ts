@@ -1,7 +1,6 @@
 import { join } from "node:path";
 import {
 	app,
-	clipboard,
 	Menu,
 	Notification,
 	type MenuItemConstructorOptions,
@@ -10,27 +9,26 @@ import {
 	Tray,
 } from "electron";
 import { desktopChannel, desktopName, isolatedDesktop } from "./channel";
+import {
+	appMenu,
+	bindViewMenu,
+	newChatItem,
+	trayMenuItems,
+	viewMenu,
+} from "./desktop-menu-items";
 import type { DesktopRunners } from "./desktop-runners";
 import type { createDesktopUpdates } from "./desktop-updates";
 import { windowState } from "./desktop-window-state";
 import { DOCK_WAITING_ID, dockMenuItems } from "./dock-menu";
 import { helpMenu } from "./help-menu";
-import { reloadLocalTedix } from "./local-mode";
 import { log } from "./log";
 import { isOsPage } from "./navigation";
 import { runnersPaused, runnersRunning } from "./runners";
 import { settings } from "./setup-runtime";
-import { type AppSignIn, refreshSetup, setupState } from "./setup-state";
-import { configDir } from "./shell";
+import { type AppSignIn, refreshSetup } from "./setup-state";
 import type { Status } from "./status";
-import { bindTrayMenu, diagnosticItems, trayStatus } from "./tray-menu";
+import { bindTrayMenu, trayStatus } from "./tray-menu";
 import { downloadPercent, readyVersion } from "./update";
-import {
-	COPY_PAGE_LINK_ID,
-	OPEN_IN_BROWSER_ID,
-	pageLinkItems,
-	shareablePageUrl,
-} from "./view-menu";
 
 export function createDesktopMenu({
 	root,
@@ -141,102 +139,18 @@ export function createDesktopMenu({
 			: [];
 	}
 
-	function navigate(action: "back" | "forward" | "reload"): void {
-		const contents = windowState.os?.webContents;
-		if (action === "back") contents?.navigationHistory.goBack();
-		else if (action === "forward") contents?.navigationHistory.goForward();
-		else contents?.reload();
-	}
-
-	function newChatItem(): MenuItemConstructorOptions {
-		return {
-			label: "New Chat…",
-			accelerator: "CmdOrCtrl+N",
-			click: () => openInputBar(),
-		};
-	}
-
 	function setMenu(): void {
-		const settingsItem: MenuItemConstructorOptions = {
-			label: "Settings…",
-			accelerator: "CmdOrCtrl+,",
-			click: () => openSettings(),
-		};
-		const mac = process.platform === "darwin";
 		const menu = Menu.buildFromTemplate([
-			{
-				label: mac ? app.name : "Tedix",
-				// Short, like other Mac apps: everything else is in Settings.
-				submenu: [
-					...(mac ? [{ role: "about" as const }] : []),
-					...updateItems(true),
-					{ type: "separator" },
-					settingsItem,
-					{ label: "Set up this Mac…", click: () => openSetup() },
-					{ label: "Check this Mac…", click: checkThisMac },
-					{ type: "separator" },
-					...(mac
-						? [
-								{ role: "services" as const },
-								{ type: "separator" as const },
-								{ role: "hide" as const },
-								{ role: "hideOthers" as const },
-								{ role: "unhide" as const },
-								{ type: "separator" as const },
-							]
-						: []),
-					{
-						label: mac ? `Quit ${app.name}` : "Quit",
-						accelerator: "CmdOrCtrl+Q",
-						click: () => quitFrom("the app menu or Cmd+Q"),
-					},
-				],
-			},
-			{ label: "File", submenu: [newChatItem()] },
+			appMenu({
+				updateItems: updateItems(true),
+				openSettings,
+				openSetup,
+				checkThisMac,
+				quitFrom,
+			}),
+			{ label: "File", submenu: [newChatItem(openInputBar)] },
 			{ role: "editMenu" },
-			{
-				label: "View",
-				submenu: [
-					{
-						label: "Tedix Home",
-						accelerator: "CmdOrCtrl+Shift+H",
-						click: () => void openOsPage("/"),
-					},
-					{
-						label: "Back",
-						accelerator: "CmdOrCtrl+[",
-						click: () => navigate("back"),
-					},
-					{
-						label: "Forward",
-						accelerator: "CmdOrCtrl+]",
-						click: () => navigate("forward"),
-					},
-					{
-						label: "Reload",
-						accelerator: "CmdOrCtrl+R",
-						click: (_item, focused) => {
-							if (!reloadLocalTedix(focused)) navigate("reload");
-						},
-					},
-					{
-						label: "Reload Without Cache",
-						accelerator: "CmdOrCtrl+Shift+R",
-						click: (_item, focused) => {
-							if (!reloadLocalTedix(focused))
-								windowState.os?.webContents.reloadIgnoringCache();
-						},
-					},
-					{ type: "separator" },
-					...pageLinkItems(
-						currentPageUrl,
-						(url) => void shell.openExternal(url),
-						(text) => clipboard.writeText(text),
-					),
-					{ type: "separator" },
-					...zoomItems(),
-				],
-			},
+			viewMenu(openOsPage, zoomItems),
 			{ role: "windowMenu" },
 			helpMenu(
 				() => void getHelp(),
@@ -244,21 +158,7 @@ export function createDesktopMenu({
 			),
 		]);
 		Menu.setApplicationMenu(menu);
-		// The page changes while the menu stays, so check it each time View opens.
-		menu.items
-			.find((entry) => entry.label === "View")
-			?.submenu?.on("menu-will-show", () => {
-				const shareable = shareablePageUrl(currentPageUrl()) !== undefined;
-				for (const id of [OPEN_IN_BROWSER_ID, COPY_PAGE_LINK_ID]) {
-					const entry = menu.getMenuItemById(id);
-					if (entry) entry.enabled = shareable;
-				}
-			});
-	}
-
-	function currentPageUrl(): string | undefined {
-		const contents = windowState.os?.webContents;
-		return contents && !contents.isDestroyed() ? contents.getURL() : undefined;
+		bindViewMenu(menu);
 	}
 
 	/**
@@ -447,60 +347,23 @@ export function createDesktopMenu({
 	function trayMenu(): Menu {
 		const status = getStatus();
 		const { menuLabel } = trayStatus(loginBadge, waitingCount);
-		const message = runnerMessage();
-		return Menu.buildFromTemplate([
-			{ label: `Open ${desktopName}`, click: reopenTedix },
-			...(menuLabel
-				? [
-						{
-							label: menuLabel,
-							click: () =>
-								void openOsPage("/work?tab=needs-you&type=decisions"),
-						},
-					]
-				: []),
-			newChatItem(),
-			{ type: "separator" },
-			// Keep the outcome visible even if Settings cannot load.
-			...(message ? [{ label: message, enabled: false }] : []),
-			runnersItem(),
-			...(status?.servingIndex === undefined
-				? []
-				: [
-						{
-							label: `Machine edits: ${status.machineWrite ? "on" : "off"}`,
-							click: () => openSettings("this-mac"),
-						},
-						...(machineApprovals > 0
-							? [
-									{
-										label: `${machineApprovals} machine ${machineApprovals === 1 ? "write" : "writes"} to approve`,
-										click: () =>
-											void openOsPage("/work?tab=needs-you&type=approvals"),
-									},
-								]
-							: []),
-						{
-							label: status.machineToolsPaused
-								? "Resume Machine Tools"
-								: "Pause Machine Tools",
-							click: () => void pauseMachineTools(!status.machineToolsPaused),
-						},
-					]),
-			{ type: "separator" },
-			...updateItems(false),
-			{ label: "Check this Mac…", click: checkThisMac },
-			{ label: "Settings…", click: () => openSettings() },
-			...diagnosticItems(
-				() => void shell.openPath(configDir()),
-				() => clipboard.writeText(setupState().report.slice(0, 20_000)),
-			),
-			{ type: "separator" },
-			{
-				label: `Quit ${desktopName}`,
-				click: () => quitFrom("the menu bar icon"),
-			},
-		]);
+		return Menu.buildFromTemplate(
+			trayMenuItems({
+				status,
+				menuLabel,
+				runnerMessage: runnerMessage(),
+				runnerItem: runnersItem(),
+				updateItems: updateItems(false),
+				machineApprovals,
+				reopenTedix,
+				openInputBar,
+				openOsPage,
+				openSettings,
+				pauseMachineTools,
+				checkThisMac,
+				quitFrom,
+			}),
+		);
 	}
 
 	function createTray(): void {
@@ -515,7 +378,7 @@ export function createDesktopMenu({
 		app.dock?.setMenu(
 			Menu.buildFromTemplate(
 				dockMenuItems(
-					newChatItem(),
+					newChatItem(openInputBar),
 					openOsPage,
 					() => openSettings(),
 					trayStatus(loginBadge, waitingCount).menuLabel,
