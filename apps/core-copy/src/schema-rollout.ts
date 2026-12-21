@@ -166,4 +166,9 @@ export const DEFERRED_BUNDLED_MIGRATIONS: Readonly<
 			"Drops the translate() catalog search indexes; apply after a60213cbac or a descendant serves catalog search",
 		afterRelease: true,
 	}),
+	"20261221051457_commitment-wake-outbox-triggers": Object.freeze({
+		name: "20261221051457_commitment-wake-outbox-triggers",
+		sha256: "b06950f68a3f089a08315c7cced73655c7ab356f95d4c89b43f5cef4b5c4a401",
+		reason: "Review the commitment wake writer triggers before applying them",
+	}),
 });

@@ -11,7 +11,10 @@ import { withCoreStore } from "@tedix/db/core-store/scope";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { tediRuntimeEvents } from "@tedix/db/schema/runtime-event-ledgers";
-import { advanceCommitmentWakeCheckpoint } from "@tedix/db/queries/work-items/commitment-wakes";
+import {
+	advanceCommitmentWakeCheckpoint,
+	listDueCommitmentWakes,
+} from "@tedix/db/queries/work-items/commitment-wakes";
 import { migratedCoreFixture } from "../../test/core-postgres";
 import { dispatchCommitmentWakes } from "../jobs/commitment-wakes";
 import { handleAutomationEventMessage } from "../jobs/automation-event-dispatch";
@@ -107,11 +110,6 @@ async function fixture(
 		withCoreStore(env, () => handleAutomationEventMessage(env, message));
 	return {
 		seed,
-		// D1 writes a Work event's wake in the writer's own statement. Postgres has
-		// no such trigger: its catch-up scan retains the same outbox row.
-		catchUp: async () => {
-			if (store === "postgres") await handle((await publish()).at(-1));
-		},
 		db,
 		sendBatch,
 		fetch,
@@ -140,8 +138,11 @@ describe("commitment writer outbox", () => {
 			INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at)
 			VALUES ('stale-event','org-one','work','coordination','Lane stale','Check the lease','system','tedix','external_agent','runner','${changed}');
 		`);
-			await f.catchUp();
 			const [wake] = await f.publish();
+			expect(wake).toEqual({
+				kind: "commitment_wake",
+				id: `work_event:stale-event:${changed}`,
+			});
 			await f.handle(wake);
 			const [request] = f.fetch.mock.lastCall!;
 			const { text, metadata } = (await request.json()) as {
@@ -159,11 +160,13 @@ describe("commitment writer outbox", () => {
 			const f = await fixture(store);
 			await f.recordAcceptance();
 			await advanceCommitmentWakeCheckpoint(f.db, after);
-			await f.catchUp();
 			f.sendBatch.mockRejectedValueOnce(new Error("queue unavailable"));
 			await expect(f.publish()).rejects.toThrow("queue unavailable");
 			const [wake, catchup] = await f.publish();
-			expect(wake).toEqual({ kind: "commitment_wake", id: expect.any(String) });
+			expect(wake).toEqual({
+				kind: "commitment_wake",
+				id: `work_event:event:${changed}`,
+			});
 			expect(catchup?.kind).toBe("commitment_wake_catchup");
 			expect(f.fetch).not.toHaveBeenCalled();
 			if (store === "d1")
@@ -186,7 +189,6 @@ describe("commitment writer outbox", () => {
 			await f.seed(
 				`INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,payload,occurred_at) VALUES ('settled','org-one','work','attempt.settled','external_agent','runner','{"outcome":"succeeded"}','${changed}');`,
 			);
-			await f.catchUp();
 			const [wake] = await f.publish();
 			expect(wake?.kind).toBe("commitment_wake");
 			await f.seed(
@@ -195,6 +197,68 @@ describe("commitment writer outbox", () => {
 			expect(await f.handle(wake)).toBe("ack");
 			expect(f.fetch).not.toHaveBeenCalled();
 			expect(await f.publish(now + 600_000)).not.toContainEqual(wake);
+		},
+	);
+
+	it.each(stores)(
+		"retains deadline, idle, and current memory wakes on insert and update on %s",
+		async (store) => {
+			const f = await fixture(store);
+			await f.seed(`
+				INSERT INTO work_items(admission_spec_revision,id,org_id,title,disposition,accountable_owner_type,accountable_owner_id,created_at,accepted_at,due_date)
+				VALUES ('test-spec','owned','org-one','Owned work','accepted','user','human','${after}','${after}','${changed}');
+				UPDATE work_items SET deadline='${through}', updated_at='${changed}' WHERE id='owned';
+				UPDATE work_items SET title='Renamed' WHERE id='owned';
+				UPDATE work_items SET disposition='cancelled', deadline='${after}' WHERE id='owned';
+				INSERT INTO memory_facts(id,organization_id,tedi_id,content,fact_type,metadata)
+				VALUES ('promise','org-one','personal','Send the proposal','commitment','{"dueAt":"${changed}"}'),
+					('invalid','org-one','personal','Undated promise','commitment','{"dueAt":"not a date"}');
+				UPDATE memory_facts SET metadata='{"dueAt":"${through}"}' WHERE id='promise';
+				UPDATE memory_facts SET archived_at='${through}', metadata='{"dueAt":"${after}"}' WHERE id='promise';
+			`);
+			const wakes = await listDueCommitmentWakes(
+				f.db,
+				"2026-10-25T00:00:00.000Z",
+				"production",
+			);
+			expect(
+				wakes.map(({ id, dueAt, nextSendAt }) => [id, dueAt, nextSendAt]),
+			).toEqual([
+				[`memory:promise:${changed}`, changed, "2026-10-22T08:01:30.000Z"],
+				[`work_item:owned:${changed}`, changed, "2026-10-22T08:01:30.000Z"],
+				[`memory:promise:${through}`, through, "2026-10-22T08:02:30.000Z"],
+				[`work_item:owned:${through}`, through, "2026-10-22T08:02:30.000Z"],
+				[
+					"work_item:owned:2026-10-24T08:00:00.000Z",
+					"2026-10-24T08:00:00.000Z",
+					"2026-10-24T08:00:30.000Z",
+				],
+				[
+					"work_item:owned:2026-10-24T08:01:00.000Z",
+					"2026-10-24T08:01:00.000Z",
+					"2026-10-24T08:01:30.000Z",
+				],
+			]);
+		},
+	);
+
+	it.each(stores)(
+		"publishes human-resolved tedi approvals and skips policy decisions on %s",
+		async (store) => {
+			const f = await fixture(store);
+			await f.seed(`
+				INSERT INTO tedi_approval_requests(id,tedi_id,org_id,action_type,description,payload,status,created_at,expires_at,resolved_at,resolved_by)
+				VALUES ('resolved','personal','org-one','mcp.tool_call','Send email','{}','approved','${after}','${through}','${changed}','human'),
+					('pending','personal','org-one','mcp.tool_call','Send email','{}','pending','${after}','${through}',null,null),
+					('policy','personal','org-one','mcp.tool_call','Report status','{}','approved','${after}','${through}','${changed}','policy');
+				UPDATE tedi_approval_requests SET status='rejected', resolved_at='${changed}', resolved_by='human' WHERE id='pending';
+			`);
+			expect(
+				(await f.publish()).filter(({ kind }) => kind === "commitment_wake"),
+			).toEqual([
+				{ kind: "commitment_wake", id: `tedi_approval:pending:${changed}` },
+				{ kind: "commitment_wake", id: `tedi_approval:resolved:${changed}` },
+			]);
 		},
 	);
 
@@ -269,10 +333,13 @@ describe("commitment writer outbox", () => {
 				kind: "run.completed",
 			},
 		]);
-		await f.catchUp();
 		const workWakes = (await f.publish()).filter(
 			({ kind }) => kind === "commitment_wake",
 		);
+		expect(workWakes.map(({ id }) => id)).toEqual([
+			`work_event:event:${changed}`,
+			`work_event:event-2:${later}`,
+		]);
 		for (const wake of workWakes) expect(await f.handle(wake)).toBe("ack");
 
 		const agedWakes = (await f.publish(now + 1_200_000)).filter(
