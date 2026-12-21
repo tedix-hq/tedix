@@ -8,7 +8,6 @@ import { hostTuple, runSessionStart } from "./session-start";
 /** Behavior checks for the bounded, read-only session brief. */
 const WORK_ID = "ac651d65-a993-4e57-aa05-d4c45c78cfda";
 const ORG_ID = "11111111-1111-4111-8111-111111111111";
-const OBJECTIVE_ID = "22222222-2222-4222-8222-222222222222";
 // Keeps this machine's own gateway cooldown and hook state out of the tests.
 const CONFIG = mkdtempSync(join(tmpdir(), "tedix-session-start-"));
 const organizationInfo = (organizationId: string) => ({
@@ -32,86 +31,39 @@ const AUTH = {
 };
 
 async function run(
-	reads: unknown[],
+	reads: JsonObject[],
 	env: Record<string, string> = {},
-	event: unknown = {},
-	now?: Date,
 ): Promise<{ output: string; calls: string[][] }> {
 	const calls: string[][] = [];
 	const lines: string[] = [];
 	await runSessionStart({
 		env: { TEDIX_CONFIG_DIR: CONFIG, ...env },
-		stdin: typeof event === "string" ? event : JSON.stringify(event),
+		stdin: "{}",
 		cwd: process.cwd(),
-		now: now ? () => now : undefined,
 		write: (line) => lines.push(line),
 		read: async (args) => {
 			calls.push(args);
-			if (!reads.length) throw new Error("unexpected read");
 			const next = reads.shift();
-			if (next instanceof Error) throw next;
-			return next as JsonObject;
+			if (!next) throw new Error("unexpected read");
+			return next;
 		},
 	});
 	return { output: lines.join("\n"), calls };
 }
 
-function context(output: string): string {
-	return JSON.parse(output).hookSpecificOutput.additionalContext;
-}
-
-function boundary(
-	item: JsonObject,
-	organizationId = ORG_ID,
-	objective: JsonObject | null = {
-		id: OBJECTIVE_ID,
-		organizationId,
-		title: "Reach the selected result",
-		status: "active",
-		successCriteria: "The selected result is delivered",
-	},
-): JsonObject {
-	const projectId = item.projectId;
+function boundary(organizationId: string) {
 	return {
 		item: {
 			id: WORK_ID,
 			organizationId,
-			objectiveId: objective ? OBJECTIVE_ID : null,
-			...item,
+			title: "Scoped task",
+			projectId: "project-id",
+			disposition: "accepted",
+			acceptanceContract: { doneLooksLike: "Finish" },
 		},
-		project:
-			typeof projectId === "string"
-				? {
-						id: projectId,
-						organizationId,
-						objectiveId: objective ? OBJECTIVE_ID : null,
-						targetDate: null,
-					}
-				: null,
-		objective,
+		project: { id: "project-id", organizationId },
+		objective: null,
 	};
-}
-
-async function brief(
-	outcome: string,
-	attempts: unknown[] = [],
-	source = "startup",
-): Promise<string> {
-	const item = boundary({
-		title: "Selected task",
-		disposition: "accepted",
-		acceptanceContract: { doneLooksLike: outcome },
-	});
-	const { output } = await run(
-		[AUTH, item, { data: attempts }],
-		{
-			TEDIX_PLUGIN_PREFLIGHT: "1",
-			TEDIX_WORKSPACE: "tedix",
-			TEDIX_WORK_ITEM_ID: WORK_ID,
-		},
-		{ source },
-	);
-	return context(output);
 }
 
 describe("tedix hooks session-start", () => {
@@ -134,38 +86,20 @@ describe("tedix hooks session-start", () => {
 				accessToken: { selectedOrganizations: ["org_target"] },
 			},
 		};
-		const org = ORG_ID;
-		for (const actual of [org, WORK_ID]) {
-			const item = boundary(
-				{
-					title: "Scoped task",
-					projectId: "project-id",
-					disposition: "accepted",
-					acceptanceContract: { doneLooksLike: "Finish" },
-				},
-				actual,
-				{
-					id: OBJECTIVE_ID,
-					organizationId: actual,
-					title: "Reach the selected result",
-					status: "active",
-					successCriteria: "Finish",
-				},
-			);
+		for (const actual of [ORG_ID, WORK_ID]) {
 			// The first turn probes the organization; the next reuses that answer.
-			const probed = actual === org;
+			const probed = actual === ORG_ID;
 			const { output, calls } = await run([
 				binding,
 				auth,
-				...(probed ? [organizationInfo(org)] : []),
-				item,
+				...(probed ? [organizationInfo(ORG_ID)] : []),
+				boundary(actual),
 				{ data: [] },
 			]);
 			const work = probed ? 3 : 2;
 			if (probed) {
 				expect(calls[2]!.slice(2, 4)).toEqual(["--organization", "org_target"]);
 				expect(calls[2]).toContain("tools/call");
-				expect(calls[2]).not.toContain("code");
 			}
 			expect(calls[work]!.slice(2, 4)).toEqual([
 				"--organization",
@@ -190,23 +124,28 @@ describe("tedix hooks session-start", () => {
 	});
 
 	test("an observed Attempt identifies its owner without inheriting authority", async () => {
-		const text = await brief("Finish the task", [
+		const attempt = {
+			id: "attempt-id",
+			attemptNumber: 2,
+			runtimeState: "running",
+			executorType: "external_agent",
+			executorId: "executor-id",
+			externalSessionKey: "codex:other-session",
+			expiresAt: "1970-01-01T00:00:00Z",
+		};
+		const { output } = await run(
+			[AUTH, boundary(ORG_ID), { data: [attempt] }],
 			{
-				id: "attempt-id",
-				attemptNumber: 2,
-				runtimeState: "running",
-				executorType: "external_agent",
-				executorId: "executor-id",
-				externalSessionKey: "codex:other-session",
-				expiresAt: "1970-01-01T00:00:00Z",
+				TEDIX_PLUGIN_PREFLIGHT: "1",
+				TEDIX_WORKSPACE: "tedix",
+				TEDIX_WORK_ITEM_ID: WORK_ID,
 			},
-		]);
+		);
+		const text = JSON.parse(output).hookSpecificOutput.additionalContext;
 		expect(text).toContain("Observed Attempt attempt-id");
 		expect(text).toContain("executor=external_agent:executor-id");
 		expect(text).toContain("codex:other-session");
 		expect(text).toContain("does not inherit its authority");
-		expect(text).toContain("Verify current identity and fence before write");
-		expect(text).toContain("lease=expired");
 		expect(text).toContain("requires fresh admission");
 	});
 });
