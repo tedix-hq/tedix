@@ -24,6 +24,7 @@ const postgresTests = [
 	"src/kernel/request-target-readers.test.ts",
 	"src/kernel/request-work-attempt-source.test.ts",
 	"src/kernel/route-redrive.test.ts",
+	"src/kernel/voice-transcription-route.test.ts",
 	"src/lib/approval-escalation-notify.test.ts",
 	"src/lib/blueprint-landing.test.ts",
 	"src/lib/os-share-app-runtime.test.ts",

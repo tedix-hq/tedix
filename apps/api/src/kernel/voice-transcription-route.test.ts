@@ -2,23 +2,20 @@ vi.mock("@tedix/db/queries/data-residency", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/data-residency")>()),
 	getOrganizationResidencyPolicy: vi.fn().mockResolvedValue(null),
 }));
-import type { DatabaseSync } from "node:sqlite";
 import {
 	afterEach,
 	beforeEach,
 	describe,
 	expect,
 	it,
-	onTestFinished,
 	vi,
 } from "vite-plus/test";
-import { createDbClient } from "@tedix/db/client";
+import { withCoreStore } from "@tedix/db/core-store/scope";
 import { suspendBrowserAgentSeat } from "@tedix/db/queries/member-seats";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { organizations } from "@tedix/db/schema/organizations";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { Hono } from "hono";
+import { migratedCoreFixture } from "../../test/core-postgres";
 import { registerKernelRoutes } from "../http/kernel-routes";
 import { mintKernelWsToken } from "./ws-token";
 const transcribe = vi.hoisted(() => vi.fn());
@@ -42,9 +39,10 @@ vi.mock("@tedix/db/utils/secrets-encryption", async (original) => ({
 const ORG = "11111111-2222-3333-4444-555555555555",
 	KEY = "test-key";
 let env: CloudflareEnv;
-let sqlite: DatabaseSync;
+let core: Awaited<ReturnType<typeof migratedCoreFixture>>;
 const URL = "https://api.tedix.dev/kernel/voice/transcribe";
 const app = new Hono<{ Bindings: CloudflareEnv }>();
+app.use("*", (context, next) => withCoreStore(context.env, next));
 registerKernelRoutes(app);
 
 const { transcribeAudioAttachment: actualTranscribe } =
@@ -54,10 +52,10 @@ beforeEach(async () => {
 	transcribe.mockResolvedValue({ text: "dictated text" });
 	policy.mockResolvedValue({});
 	// No governed voice rate is published in this database.
-	sqlite = createMigratedSqlite({ foreignKeys: false });
-	onTestFinished(() => sqlite.close());
+	core = await migratedCoreFixture();
 	env = {
-		DB: createD1Facade(sqlite),
+		CORE_STORE: "postgres",
+		CORE_DATABASE_URL: core.url,
 		PLATFORM_SERVICE_TOKEN: KEY,
 		SECRETS_MASTER_KEY: "fictional-master-key",
 		TEDIX_BILLING_SETTLEMENT_MODE: "external",
@@ -66,7 +64,7 @@ beforeEach(async () => {
 			run: vi.fn(async () => ({ text: "from tedix", words: [{ end: 1 }] })),
 		},
 	} as unknown as CloudflareEnv;
-	const db = createDbClient(env.DB);
+	const { db } = core;
 	await db.insert(organizations).values({
 		id: ORG,
 		name: "Fictional team",
@@ -135,7 +133,7 @@ describe("voice transcription", () => {
 			reason: "a token minted before seat suspension",
 			status: 403,
 			revoke: () =>
-				suspendBrowserAgentSeat(createDbClient(env.DB), {
+				suspendBrowserAgentSeat(core.db, {
 					organizationId: ORG,
 					memberId: "seat",
 					actorUserId: "owner-user",
@@ -144,7 +142,10 @@ describe("voice transcription", () => {
 		{
 			reason: "unavailable membership authority",
 			status: 503,
-			revoke: () => sqlite.exec("DROP TABLE organization_members"),
+			revoke: () =>
+				core.engine.exec(
+					"ALTER TABLE organization_members RENAME TO unavailable_members",
+				),
 		},
 	])("denies $reason before reading audio", async ({ status, revoke }) => {
 		const request = await upload();
