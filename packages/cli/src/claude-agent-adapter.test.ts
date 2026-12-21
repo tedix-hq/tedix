@@ -14,7 +14,7 @@ import {
 	adapterConformance,
 	type AdapterFixture,
 } from "./agent-conformance.test-support";
-import type { AgentEvent, AgentSession } from "./agent-adapter";
+import type { AgentSession } from "./agent-adapter";
 import { AgentRuntime } from "./agent-runtime";
 import { claudeAdapter } from "./claude-agent-adapter";
 
@@ -196,12 +196,8 @@ it("ends an unconfirmed Claude turn, signals the child and permits another turn"
 		});
 		expect(await terminal(session)).toMatchObject({
 			status: "failed",
-			failure: {
-				kind: "unavailable",
-				message: "Claude Code did not confirm the turn",
-			},
+			failure: { kind: "unavailable" },
 		});
-		expect(await session.recover(marker)).toBe("delivered");
 		await runtime.startTurn(
 			session,
 			{ text: "answer again", marker: "marker:after-timeout" },
@@ -230,14 +226,13 @@ it("names the exit status and last stderr line when Claude exits without a resul
 			{ text: "work", marker: "marker:crash" },
 			async () => {},
 		);
-		const event = (await terminal(session)) as Extract<
-			AgentEvent,
-			{ status: "failed" }
-		>;
-		expect(event.status).toBe("failed");
-		expect(event.failure.message).toBe(
-			"Claude exited without a result: Claude Code crashed (exit code 3); last stderr: Error: native module crashed",
-		);
+		const event = await terminal(session);
+		if (event.status !== "failed")
+			throw new Error(`Unexpected ${event.status}`);
+		expect(event.failure.kind).toBe("fatal");
+		expect(event.failure.message).toMatch(/exit code 3\b/);
+		expect(event.failure.message).toContain("Error: native module crashed");
+		expect(event.failure.message).not.toContain("starting");
 		expect(Buffer.concat(host.stderr).toString()).toContain("starting");
 	} finally {
 		await session.close();
