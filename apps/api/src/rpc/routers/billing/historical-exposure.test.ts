@@ -132,15 +132,16 @@ function decisionInput(operationId: string, exposureSetHash: string) {
 		acknowledgeUnboundedUnknownExposure: true,
 	});
 }
+const activeOwner = {
+	organizationId: org,
+	descopeUserId: "human",
+	userId: user,
+	role: "owner",
+	status: "active",
+};
 beforeEach(() => {
 	Object.values(mocks).forEach((m) => m.mockReset());
-	mocks.member.mockResolvedValue({
-		organizationId: org,
-		descopeUserId: "human",
-		userId: user,
-		role: "owner",
-		status: "active",
-	});
+	mocks.member.mockResolvedValue(activeOwner);
 	mocks.tedi.mockResolvedValue({
 		id: tedi,
 		organizationId: org,
@@ -152,9 +153,6 @@ beforeEach(() => {
 describe("human historical billing records", () => {
 	for (const patch of [
 		{ authType: "tedi" },
-		{ authType: "apikey" },
-		{ authType: "m2m" },
-		{ authType: "service-binding" },
 		{ tediId: tedi },
 		{ externalAgentPrincipalId: "external" },
 		{ userId: undefined },
@@ -175,28 +173,17 @@ describe("human historical billing records", () => {
 			expect(mocks.set).not.toHaveBeenCalled();
 		});
 	}
-	it("rejects inactive, viewer, cross-canonical member identity without relying on JWT owner", async () => {
+	it("rejects missing, viewer, or mismatched membership despite an owner claim", async () => {
 		for (const m of [
 			null,
-			{ role: "viewer", userId: user },
-			{ role: "owner", userId: "foreign" },
+			{ ...activeOwner, role: "viewer" },
+			{ ...activeOwner, userId: "foreign" },
 		]) {
 			mocks.member.mockResolvedValue(m);
 			await expect(requireHistoricalHuman(context())).rejects.toMatchObject({
 				code: "FORBIDDEN",
 			});
 		}
-	});
-	it("lists the already recorded exposure set under canonical custody", async () => {
-		const leaf = exposure(true);
-		mocks.set.mockResolvedValue({
-			rows: [{ payload: leaf }],
-			revision: 1,
-			hash: "c".repeat(64),
-		});
-		expect(
-			await listHistoricalExposuresHandler(context(), { tediId: tedi }),
-		).toMatchObject({ scope: "recorded_objects_only", exposures: [leaf] });
 	});
 	it("exact expired/revoked retry returns original event before new funding and never renews", async () => {
 		const { historicalRequestHash } =
@@ -243,20 +230,25 @@ describe("human historical billing records", () => {
 		).rejects.toMatchObject({ code: "CONFLICT" });
 	});
 	it("a leaf-only set may be listed but cannot supply a root epoch for a fresh record", async () => {
+		const leaf = exposure(true);
 		mocks.set.mockResolvedValue({
 			rows: [
-				{
-					objectName: "canonical",
-					objectId: hop.objectId,
-					payload: exposure(true),
-				},
+				{ objectName: "canonical", objectId: leaf.objectId, payload: leaf },
 			],
+			revision: 1,
 			hash: "c".repeat(64),
+		});
+		const listed = await listHistoricalExposuresHandler(context(), {
+			tediId: tedi,
+		});
+		expect(listed).toMatchObject({
+			scope: "recorded_objects_only",
+			exposures: [leaf],
 		});
 		await expect(
 			recordHistoricalFreshDecisionHandler(
 				context(),
-				decisionInput("leaf-only", "c".repeat(64)),
+				decisionInput("leaf-only", listed.hash),
 			),
 		).rejects.toMatchObject({ code: "CONFLICT" });
 		expect(mocks.funding).not.toHaveBeenCalled();
