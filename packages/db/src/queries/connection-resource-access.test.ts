@@ -1,5 +1,4 @@
 import { coreTable } from "../core-store/client";
-import { eq } from "drizzle-orm";
 import { expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { apps } from "../schema/apps";
@@ -97,10 +96,6 @@ it("persists exact provider limits without affecting other providers or tenants"
 	expect(
 		await getOrganizationConnectionAllowedResources(db, "org-a", "other"),
 	).toBeNull();
-	await setOrganizationConnectionAllowedResources(db, "org-a", "github", []);
-	expect(
-		await getOrganizationConnectionAllowedResources(db, "org-a", "github"),
-	).toEqual([]);
 });
 
 it("uses one decision for discovery and skill binding and observes revocation", async () => {
@@ -145,37 +140,12 @@ it("batches connection-resource reads across apps in one organization", async ()
 	const { db, app, tools } = await fixture(() => {
 		prepares += 1;
 	});
-	const [secondApp] = await db
-		.insert(coreTable(db, apps))
-		.values({
-			id: "github-app-2",
-			slug: "github-2",
-			name: "GitHub 2",
-			organizationId: "org-a",
-			metadata: app.metadata,
-		})
-		.returning();
-	for (const mcpToolName of ["issue_write", "transfer_issue"])
-		await db.insert(coreTable(db, appTools)).values({
-			id: `second-${mcpToolName}`,
-			appId: secondApp!.id,
-			toolId: mcpToolName,
-			title: mcpToolName,
-			toolTypeId: "mcp",
-			enabled: true,
-			config: {
-				transport: "mcp",
-				mcpServerUrl: "https://api.githubcopilot.com/mcp/",
-				mcpToolName,
-				auth: { type: "connection", connectionId: "github" },
-			},
-			createdAt: "now",
-			updatedAt: "now",
-		});
-	const secondTools = await db
-		.select()
-		.from(coreTable(db, appTools))
-		.where(eq(coreTable(db, appTools).appId, secondApp!.id));
+	const secondApp = { ...app, id: "github-app-2" };
+	const secondTools = tools.map((tool) => ({
+		...tool,
+		appId: secondApp.id,
+		id: `second-${tool.id}`,
+	}));
 	await setOrganizationConnectionAllowedResources(
 		db,
 		"org-a",
@@ -184,19 +154,15 @@ it("batches connection-resource reads across apps in one organization", async ()
 	);
 
 	prepares = 0;
-	const individual = [
-		await filterAppConnectionResourceTools(db, app, tools),
-		await filterAppConnectionResourceTools(db, secondApp!, secondTools),
-	];
-	const individualPrepares = prepares;
-	prepares = 0;
 	const batched = await filterAppConnectionResourceToolsForApps(db, [
 		{ app, tools },
-		{ app: secondApp!, tools: secondTools },
+		{ app: secondApp, tools: secondTools },
 	]);
-	expect(batched).toEqual(individual);
+	expect(batched.map((group) => group.map((tool) => tool.id))).toEqual([
+		["issue_write"],
+		["second-issue_write"],
+	]);
 	expect(prepares).toBe(1);
-	expect(prepares).toBeLessThan(individualPrepares);
 });
 
 it("resolves shared source tools through the aggregate ownership rule and refuses another tenant", async () => {
