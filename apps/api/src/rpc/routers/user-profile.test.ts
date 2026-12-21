@@ -132,9 +132,17 @@ describe("self-service user profile", () => {
 		).toEqual([{ count: 1 }]);
 	});
 
-	// Member-row projection is covered on D1 in user-profile.d1.test.ts.
-	it("CAS-updates the canonical profile", async () => {
+	it("CAS-updates the profile and all member rows linked to the canonical user", async () => {
 		const f = await fixture();
+		await seedCoreOrganizations(f.db, "org-2");
+		await f.engine.query(
+			`INSERT INTO organization_members
+			 (id, organization_id, user_id, descope_user_id, email, name)
+			 VALUES
+			 ('member-2', 'org-2', $1, 'descope-1', 'owner@example.com', 'Old Name'),
+			 ('unlinked-member', 'org-2', NULL, 'legacy-descope', 'owner@example.com', 'Legacy Name')`,
+			[USER_ID],
+		);
 		const client = createRouterClient(userProfileContractRouter, {
 			context: userContext({ db: f.db, env: f.env }),
 		});
@@ -149,6 +157,14 @@ describe("self-service user profile", () => {
 			code: "CONFLICT",
 			data: { expectedRevision: 1, currentRevision: 2 },
 		});
+		const { rows } = await f.engine.query(
+			"SELECT id, name FROM organization_members ORDER BY id",
+		);
+		expect(rows).toEqual([
+			{ id: "member-1", name: "New Name" },
+			{ id: "member-2", name: "New Name" },
+			{ id: "unlinked-member", name: "Legacy Name" },
+		]);
 	});
 
 	it("binds uploads to user, nonce and revision and deletes a CAS-losing orphan", async () => {

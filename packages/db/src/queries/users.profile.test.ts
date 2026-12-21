@@ -1,6 +1,8 @@
 import { coreTable } from "../core-store/client";
 import { createMigratedPostgres } from "../test/test-postgres";
 
+import { organizationMembers } from "../schema/organization-members";
+import { organizations } from "../schema/organizations";
 import { principalIdentities } from "../schema/principal-identities";
 import { users } from "../schema/users";
 import { onTestFinished, describe, expect, it } from "vite-plus/test";
@@ -75,6 +77,34 @@ describe("canonical user profiles", () => {
 				expectedRevision: 1,
 			}),
 		).toBeUndefined();
+	});
+
+	it("copies profile fields and the user timestamp on an avatar-only upsert", async () => {
+		const { db } = await fixture();
+		const email = "owner@example.com";
+		await upsertUser(db, { id: USER_ID, email, name: "Canonical Name" });
+		await db.insert(coreTable(db, organizations)).values({
+			id: "org-1",
+			name: "Test Org",
+			slug: "test-org",
+		});
+		const members = coreTable(db, organizationMembers);
+		await db.insert(members).values({
+			id: "member-1",
+			organizationId: "org-1",
+			userId: USER_ID,
+			descopeUserId: "descope-user-1",
+			email,
+			name: "Old Name",
+			updatedAt: "2026-09-25T00:00:00.000Z",
+		});
+
+		const avatarUrl = "https://images.example.test/new";
+		const updated = await upsertUser(db, { id: USER_ID, email, avatarUrl });
+
+		expect(await db.select().from(members)).toMatchObject([
+			{ name: "Canonical Name", avatarUrl, updatedAt: updated.updatedAt },
+		]);
 	});
 });
 
