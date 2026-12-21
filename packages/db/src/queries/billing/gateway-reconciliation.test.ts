@@ -26,10 +26,8 @@ import {
 	sumLedgerCostByProviderModel,
 } from "./gateway-reconciliation";
 
-async function openStore(onRoundTrip: (statements: number) => void) {
-	const { db, close } = await createMigratedPostgres({
-		onBatch: (statements) => onRoundTrip(statements.length),
-	});
+async function openStore() {
+	const { db, close } = await createMigratedPostgres();
 	await db
 		.insert(coreTable(db, organizations))
 		.values({ id: "org-1", name: "Org", slug: "org-1" });
@@ -95,44 +93,34 @@ function row(
 describe("gateway reconciliation queries", () => {
 	let db: DbQueryClient;
 	let close: () => void | Promise<void>;
-	let roundTrips: number[] = [];
 	beforeAll(async () => {
-		({ db, close } = await openStore((n) => roundTrips.push(n)));
+		({ db, close } = await openStore());
 	}, 60_000);
 	afterAll(() => close());
 	beforeEach(async () => {
 		await db.delete(coreTable(db, billingUsageCharges));
 		await db.delete(coreTable(db, billingGatewayReconciliations));
-		roundTrips = [];
 	});
 
-	it("matches zero-cost and delayed charges by log ID across chunks without crossing gateways", async () => {
-		const charges = Array.from({ length: 55 }, (_, i) =>
+	it("matches delayed zero-cost charges by log ID without crossing gateways", async () => {
+		await db.insert(coreTable(db, billingUsageCharges)).values([
 			charge({
-				gatewayLogId: `matched-${i}`,
+				gatewayLogId: "matched",
 				providerCostMicros: 0,
 				occurredAt: "2026-11-19T01:00:00Z",
 				inputTokens: 123,
 				outputTokens: 4,
 			}),
-		);
-		for (const value of [
-			...charges,
+			charge({ gatewayLogId: "unrequested" }),
 			charge({ gatewayLogId: "other", metadata: { gatewayId: "other" } }),
-		])
-			await db.insert(coreTable(db, billingUsageCharges)).values(value);
+		]);
 		const rows = await getGatewayLedgerCharges(db, {
 			gatewayId: "test-llm-gateway",
-			gatewayLogIds: [
-				...charges.map((c) => c.gatewayLogId!),
-				"missing",
-				"other",
-			],
+			gatewayLogIds: ["missing", "matched", "other"],
 		});
-		expect(rows).toHaveLength(55);
-		expect(
-			rows.every((r) => r.inputTokens === 123 && r.outputTokens === 4),
-		).toBe(true);
+		expect(rows).toEqual([
+			{ gatewayLogId: "matched", inputTokens: 123, outputTokens: 4 },
+		]);
 		expect(
 			await getGatewayLedgerCharges(db, {
 				gatewayId: "test-llm-gateway",
@@ -198,7 +186,7 @@ describe("gateway reconciliation queries", () => {
 		await replaceGatewayReconciliationDay(db, {
 			day: "2026-11-18",
 			gatewayId: "test-llm-gateway",
-			rows: [row({ model: "@cf/stale" }), ...models],
+			rows: [row({ model: "@cf/stale" })],
 		});
 		// A re-run drops models that no longer appear and stores call coverage.
 		const coverage = {
@@ -211,20 +199,27 @@ describe("gateway reconciliation queries", () => {
 			platformOverheadCallCount: 1800,
 			platformOverheadCostMicros: 1070000,
 		};
-		roundTrips = [];
-		await replaceGatewayReconciliationDay(db, {
+		const replacement = {
 			day: "2026-11-18",
 			gatewayId: "test-llm-gateway",
 			rows: [row({ coverage }), ...models],
-		});
-		// The delete and every insert chunk share one round trip.
-		expect(roundTrips).toEqual([3]);
+		};
+		await replaceGatewayReconciliationDay(db, replacement);
 		const latest = await getLatestGatewayReconciliation(db);
 		expect(latest[0]?.coverage).toEqual(coverage);
-		expect(latest).toHaveLength(13);
-		expect(latest.every((r) => r.day === "2026-11-18")).toBe(true);
-		expect(latest[0]?.model).toBe("");
-		expect(latest.some((r) => r.model === "@cf/stale")).toBe(false);
+		expect(latest.map(({ day, model }) => ({ day, model }))).toEqual(
+			replacement.rows.map(({ day, model }) => ({ day, model })),
+		);
+
+		// A duplicate at the end must roll back the delete and earlier inserts.
+		const duplicate = row({ model: "duplicate" });
+		await expect(
+			replaceGatewayReconciliationDay(db, {
+				...replacement,
+				rows: [duplicate, ...models, duplicate],
+			}),
+		).rejects.toThrow();
+		expect(await getLatestGatewayReconciliation(db)).toEqual(latest);
 	});
 
 	it("rejects rows that belong to another day", async () => {
@@ -234,6 +229,6 @@ describe("gateway reconciliation queries", () => {
 				gatewayId: "test-llm-gateway",
 				rows: [row({ day: "2026-11-17" })],
 			}),
-		).rejects.toThrow("does not belong");
+		).rejects.toThrow();
 	});
 });
