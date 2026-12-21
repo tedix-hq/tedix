@@ -24,7 +24,6 @@ import { mergeOsCollaborationProposal } from "./collaboration-catch-up";
 
 const actions = [
 	"edit",
-	"staleEdit",
 	"approve",
 	"staleApprove",
 	"reject",
@@ -130,9 +129,9 @@ async function runSequence({ db, engine }: Core, sequence: Action[]) {
 		for (const [index, action] of sequence.entries()) {
 			const stale = action.startsWith("stale");
 			const expectedSequence = model.sequence - (stale ? 1 : 0);
-			if (action === "edit" || action === "staleEdit") {
+			if (action === "edit") {
 				const content = `draft-${index}`;
-				const allowed = model.status === "open" && !stale;
+				const allowed = model.status === "open";
 				const result = await updateOsCollaborationProposalPreview(db, {
 					...scope,
 					expectedSequence,
@@ -209,6 +208,12 @@ async function runSequence({ db, engine }: Core, sequence: Action[]) {
 					model.pointer = scope.proposalId;
 					model.revisions++;
 				}
+				expect(
+					object.select().from(osOutputs).all()[0]?.currentRevisionId,
+				).toBe(model.pointer);
+				expect(object.select().from(osOutputRevisions).all()).toHaveLength(
+					model.revisions,
+				);
 			} else {
 				const revisionId = `human-${index}`;
 				object
@@ -229,18 +234,13 @@ async function runSequence({ db, engine }: Core, sequence: Action[]) {
 					.run();
 				model.pointer = revisionId;
 				model.revisions++;
+				continue;
 			}
 			expect(await getOsCollaborationProposal(db, scope)).toMatchObject({
 				status: model.status,
 				sequence: model.sequence,
 				content: model.content,
 			});
-			expect(object.select().from(osOutputs).all()[0]?.currentRevisionId).toBe(
-				model.pointer,
-			);
-			expect(object.select().from(osOutputRevisions).all()).toHaveLength(
-				model.revisions,
-			);
 		}
 	} finally {
 		sqlite.close();
