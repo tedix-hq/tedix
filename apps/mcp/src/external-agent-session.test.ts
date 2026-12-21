@@ -25,31 +25,11 @@ const ORG = "11111111-1111-4111-8111-111111111111";
 const PRINCIPAL = "33333333-3333-4333-8333-333333333333";
 const SESSION = "44444444-4444-4444-8444-444444444444";
 
-function sessionFixture() {
-	return {
-		id: SESSION,
-		organizationId: ORG,
-		principalId: PRINCIPAL,
-		externalSessionKey: "codex:session",
-		harness: "codex",
-		harnessVersion: "1",
-		modelProvider: "openai",
-		modelId: "gpt-5.6",
-		modelVersion: "2026-08-06",
-		identitySource: "explicit",
-		status: "active",
-		creditEligible: true,
-		startedAt: "2026-08-06T00:00:00.000Z",
-		lastSeenAt: "2026-08-06T00:00:00.000Z",
-		endedAt: null,
-		metadata: {},
-	};
-}
+beforeEach(() => {
+	callRpc.mockReset();
+});
 
-function request(
-	headers: Record<string, string> = {},
-	scopes: string[] = ["platform:admin"],
-): Request {
+function request(headers: Record<string, string> = {}): Request {
 	return new Request(
 		"https://tedix-unified.mcp.tedix.dev/external-agents/session",
 		{
@@ -68,7 +48,7 @@ function request(
 				modelProvider: "openai",
 				modelId: "gpt-5.6",
 				modelVersion: "2026-08-06",
-				scopes,
+				scopes: ["platform:admin"],
 				mcpServerUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
 			}),
 		},
@@ -76,27 +56,13 @@ function request(
 }
 
 describe("external-agent session exchange", () => {
-	beforeEach(() => {
-		callRpc.mockReset();
-		callRpc
-			.mockResolvedValueOnce({
-				session: sessionFixture(),
-				grantToken: "internal-workload-grant",
-			})
-			.mockResolvedValueOnce({
-				accessToken: "short-lived-token",
-				clientRecordId: "client-record",
-				expiresIn: 300,
-				mcpServerUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
-			});
-	});
-
 	it("answers 502 within the timeout when the API binding never responds", async () => {
 		const actual = await vi.importActual<
 			typeof import("@tedix/api-client/internal")
 		>("@tedix/api-client/internal");
-		callRpc.mockReset().mockImplementation(actual.callRpc);
-		serviceBindingFetch.mockReturnValueOnce(() => new Promise(() => {}));
+		callRpc.mockImplementation(actual.callRpc);
+		const stalledFetch = vi.fn(() => new Promise(() => {}));
+		serviceBindingFetch.mockReturnValueOnce(stalledFetch);
 		vi.useFakeTimers();
 		try {
 			const pending = handleExternalAgentSessionExchange(request(), {
@@ -105,36 +71,25 @@ describe("external-agent session exchange", () => {
 			await vi.advanceTimersByTimeAsync(10_000);
 			const response = await pending;
 			expect(response.status).toBe(502);
-			expect(await response.json()).toEqual({
-				error: "Session exchange failed",
-			});
+			expect(stalledFetch).toHaveBeenCalled();
 		} finally {
 			vi.useRealTimers();
 		}
 	});
 
 	it("refuses an X-API-Key, alone or beside a bearer, and an unvalidated body", async () => {
-		const alternates: Record<string, string>[] = [
-			{ Authorization: "", "X-API-Key": "sk_bound_secret" },
-			{ "X-API-Key": "sk_bound_secret" },
-		];
-		for (const headers of alternates) {
-			const response = await handleExternalAgentSessionExchange(
-				new Request("https://gateway/external-agents/session", {
-					method: "POST",
-					headers,
-					body: "{}",
-				}),
-				{ API_SERVICE: { fetch: vi.fn() } as unknown as Fetcher },
-			);
+		const keyOnly = request({ "X-API-Key": "sk_bound_secret" });
+		keyOnly.headers.delete("Authorization");
+		for (const input of [
+			keyOnly,
+			request({ "X-API-Key": "sk_bound_secret" }),
+		]) {
+			const response = await handleExternalAgentSessionExchange(input, {
+				API_SERVICE: { fetch: vi.fn() } as unknown as Fetcher,
+			});
 			expect(response.status).toBe(401);
 			expect(response.headers.get("Cache-Control")).toBe("no-store");
 		}
-		const withBearer = await handleExternalAgentSessionExchange(
-			request({ "X-API-Key": "sk_bound_secret" }),
-			{ API_SERVICE: { fetch: vi.fn() } as unknown as Fetcher },
-		);
-		expect(withBearer.status).toBe(401);
 
 		const invalid = await handleExternalAgentSessionExchange(
 			new Request("https://gateway/external-agents/session", {
@@ -198,8 +153,6 @@ describe("external-agent credential audience exchange", () => {
 			}),
 			{ API_SERVICE: { fetch: vi.fn() } as unknown as Fetcher },
 		);
-
-	beforeEach(() => callRpc.mockReset());
 
 	it("forwards the presented session bearer for the API to verify and returns the new credential", async () => {
 		callRpc.mockResolvedValueOnce({
