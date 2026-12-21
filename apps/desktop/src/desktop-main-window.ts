@@ -1,14 +1,17 @@
 import { join } from "node:path";
 import {
 	app,
-	BrowserWindow,
 	clipboard,
 	dialog,
 	shell,
 	type WebPreferences,
 	WebContentsView,
 } from "electron";
-import { desktopName } from "./channel";
+import {
+	attachMainOsView,
+	createMainWindowShell,
+	guardLocalViewNavigation,
+} from "./desktop-main-window-helpers";
 import type { createRestartOverlay } from "./desktop-restart-overlay";
 import type { createDesktopUpdates } from "./desktop-updates";
 import type { createWindowNavigation } from "./desktop-window-navigation";
@@ -19,7 +22,6 @@ import { loginRecoveryState } from "./setup-login-recovery";
 import { saveSettings, settings } from "./setup-runtime";
 import { setupState } from "./setup-state";
 import { readyVersion } from "./update";
-import { defaultBounds, saveBounds, savedBounds } from "./window-bounds";
 
 const HANG_GRACE_MS = 10_000;
 const HANG_RETRY_INTERVAL_MS = 60_000;
@@ -82,76 +84,20 @@ export function createMainWindow({
 		publishUpdate,
 	} = updates;
 
-	const window = new BrowserWindow({
-		...(savedBounds() ?? defaultBounds()),
-		show: false,
-		minWidth: 720,
-		minHeight: 520,
-		title: desktopName,
-		titleBarStyle: "hiddenInset",
-		// Centres the buttons in the page's 56 px top bar.
-		trafficLightPosition: { x: 20, y: 20 },
-		backgroundColor:
-			windowState.restoring && !windowState.restoring.dark
-				? "#fafafa"
-				: "#0a0a0a",
-	});
-	windowState.mainWindow = window;
-	// Coming back to the window looks for an update when the last look is
-	// older than 15 minutes, like Hermes; the hourly look stays as it is.
-	window.on("focus", () => {
-		checkOnFocus();
-	});
-	// Closing the window leaves Tedix in the menu bar, with its runners;
-	// only Quit ends the app.
-	// Kept whenever it changes: an update or a quit can end the app before
-	// the window gets to close.
-	const keepBounds = () => saveBounds(window);
-	window.on("resized", keepBounds);
-	window.on("moved", keepBounds);
-	window.on("close", (event) => {
-		keepBounds();
-		if (windowState.quitting) return;
-		event.preventDefault();
-		if (window.isFullScreen()) {
-			window.once("leave-full-screen", () => window.hide());
-			window.setFullScreen(false);
-		} else window.hide();
-	});
-	window.on("hide", updateDock);
-
-	const view = new WebContentsView({
-		webPreferences: {
-			partition: "persist:tedix-os",
-			contextIsolation: true,
-			nodeIntegration: false,
-			sandbox: true,
-		},
-	});
-	windowState.os = view;
-	window.contentView.addChildView(view);
-	if (process.platform === "darwin") {
-		window.on("swipe", (_event, direction) => {
-			if (view.webContents.isDestroyed()) return;
-			const history = view.webContents.navigationHistory;
-			if (direction === "left" && history.canGoBack()) history.goBack();
-			if (direction === "right" && history.canGoForward()) history.goForward();
-		});
-	}
+	const window = createMainWindowShell(checkOnFocus, updateDock);
+	const view = attachMainOsView(window);
 	// The update entry, above the account row of the page's sidebar.
 	const button = new WebContentsView({ webPreferences: localPage });
 	setUpdateButton(button);
 	button.setBackgroundColor("#00000000");
 	button.setVisible(false);
-	button.webContents.on("will-navigate", (event) => event.preventDefault());
-	button.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+	guardLocalViewNavigation(button.webContents);
 	window.contentView.addChildView(button);
 	void button.webContents.loadFile(join(root, "update.html"));
 	const banner = new WebContentsView({ webPreferences: localPage });
 	windowState.loginBanner = banner;
 	banner.setVisible(false);
-	banner.webContents.on("will-navigate", (event) => event.preventDefault());
-	banner.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+	guardLocalViewNavigation(banner.webContents);
 	window.contentView.addChildView(banner);
 	void banner.webContents.loadFile(join(root, "login-banner.html"));
 	const layout = () => {

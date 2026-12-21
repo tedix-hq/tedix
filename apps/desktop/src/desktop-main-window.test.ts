@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test, vi } from "bun:test";
 import { EventEmitter } from "node:events";
-import type { MessageBoxOptions } from "electron";
+import type { MessageBoxOptions, WebPreferences } from "electron";
 import type { RunOptions, RunResult } from "./shell";
 
 const savedPage = "https://example.os.tedix.dev/work/items/test-job";
@@ -15,7 +15,7 @@ class Contents extends EventEmitter {
 	focus = noop;
 	getUserAgent = () => "test";
 	setUserAgent = noop;
-	setWindowOpenHandler = noop;
+	setWindowOpenHandler = mock((_handler: () => { action: string }) => {});
 }
 
 class View {
@@ -23,6 +23,8 @@ class View {
 	setBackgroundColor = noop;
 	setBounds = noop;
 	setVisible = noop;
+
+	constructor(readonly options: { webPreferences: WebPreferences }) {}
 }
 
 let window: TestWindow;
@@ -136,10 +138,10 @@ afterEach(() => {
 	vi.useRealTimers();
 });
 
-function openWindow() {
+function openWindow(localPage: WebPreferences = {}) {
 	createMainWindow({
 		root: import.meta.dir,
-		localPage: {},
+		localPage,
 		cloudWaits: () => true,
 		updateDock: noop,
 		clearTrayCount: noop,
@@ -185,6 +187,21 @@ async function choose(label: string) {
 	prompt.answer({ response: prompt.options.buttons!.indexOf(label) });
 	await Promise.resolve();
 }
+
+test("only local overlays receive the preload and both block navigation and popups", () => {
+	const preload = "/app/out/preload.cjs";
+	const { otherViews } = openWindow({ preload });
+	expect(window.views[0]!.options.webPreferences.preload).toBeUndefined();
+	expect(otherViews).toHaveLength(2);
+	for (const view of otherViews) {
+		expect(view.options.webPreferences.preload).toBe(preload);
+		const preventDefault = mock(noop);
+		view.webContents.emit("will-navigate", { preventDefault });
+		expect(preventDefault).toHaveBeenCalled();
+		const openPopup = view.webContents.setWindowOpenHandler.mock.calls[0]?.[0];
+		expect(openPopup?.()).toEqual({ action: "deny" });
+	}
+});
 
 test("a persistent OS hang offers one Retry, then stops at the browser and diagnostics choices", async () => {
 	const { contents, otherViews } = openWindow();
