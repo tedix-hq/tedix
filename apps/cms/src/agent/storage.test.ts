@@ -589,38 +589,16 @@ describe("CMS human auth activation", () => {
 		expect((await readConfig())?.blog.humanAssertionBundleEtag).toBeUndefined();
 	});
 
-	it("rejects missing or duplicate active bundles, and paused or retired sites", async () => {
-		const { db, sqlite, bucket, expected } = createD1HumanAuthFixture();
+	it("rejects ambiguous human authority for legacy duplicate active bundles", async () => {
+		const { db, sqlite, bucket } = createD1HumanAuthFixture();
 		try {
-			sqlite.exec("UPDATE tenant_bundles SET is_active = 0");
-			await expect(
-				inspectCmsHumanAuthActivation(db, bucket, "acme"),
-			).resolves.toMatchObject({
-				status: "unavailable",
-				reason: "active_bundle_missing_or_ambiguous",
-			});
-			sqlite.exec("UPDATE tenant_bundles SET is_active = 1");
 			seedBundle(sqlite, 2, true);
+			await expect(getCmsHumanSiteAuthority(db, "acme")).resolves.toBeNull();
 			await expect(
 				inspectCmsHumanAuthActivation(db, bucket, "acme"),
 			).resolves.toMatchObject({
 				status: "unavailable",
 				reason: "active_bundle_missing_or_ambiguous",
-			});
-			sqlite.exec("UPDATE tenant_bundles SET is_active = 0 WHERE version = 2");
-			sqlite.exec("UPDATE cms_sites SET status = 'paused'");
-			await expect(
-				setCmsHumanAuthActivation(db, bucket, { ...expected, enabled: true }),
-			).rejects.toThrow("site_inactive_or_retired");
-			sqlite.exec("UPDATE cms_sites SET status = 'active'");
-			sqlite.exec(
-				'UPDATE organizations SET metadata = \'{"retiredAt":"now"}\'',
-			);
-			await expect(
-				inspectCmsHumanAuthActivation(db, bucket, "acme"),
-			).resolves.toMatchObject({
-				status: "unavailable",
-				reason: "site_inactive_or_retired",
 			});
 		} finally {
 			sqlite.close();
@@ -659,43 +637,6 @@ describe("CMS human auth activation", () => {
 });
 
 describe("CMS tenant selection", () => {
-	it("uses fresh site, owner, and unique active bundle authority for human access", async () => {
-		const { db, sqlite } = createD1Fixture();
-		sqlite.exec(`CREATE TABLE organizations (id TEXT, descope_tenant_id TEXT, metadata TEXT);
-			CREATE TABLE cms_sites (id TEXT, organization_id TEXT, slug TEXT, status TEXT, config TEXT);
-			INSERT INTO organizations VALUES ('org-one', 'tenant-owner', '{}');
-			INSERT INTO cms_sites VALUES ('site-one', 'org-one', 'acme', 'active',
-			  '{"blog":{"humanAssertionBundleEtag":"etag-1"}}');`);
-		try {
-			await expect(getCmsHumanSiteAuthority(db, "ACME")).resolves.toBeNull();
-			seedBundle(sqlite, 1, true);
-			await expect(getCmsHumanSiteAuthority(db, "ACME")).resolves.toEqual({
-				siteId: "site-one",
-				tenantId: "tenant-owner",
-				activeBundleEtag: "etag-1",
-				humanAssertionBundleEtag: "etag-1",
-			});
-			sqlite.exec(`UPDATE cms_sites SET config =
-				'{"blog":{"authDescopeTenantId":"tenant-editorial","humanAssertionBundleEtag":"etag-1"}}'`);
-			await expect(getCmsHumanSiteAuthority(db, "acme")).resolves.toMatchObject(
-				{
-					tenantId: "tenant-editorial",
-				},
-			);
-			seedBundle(sqlite, 2, true);
-			await expect(getCmsHumanSiteAuthority(db, "acme")).resolves.toBeNull();
-			sqlite.exec("UPDATE tenant_bundles SET is_active = 0 WHERE version = 2");
-			sqlite.exec("UPDATE cms_sites SET status = 'paused'");
-			await expect(getCmsHumanSiteAuthority(db, "acme")).resolves.toBeNull();
-			sqlite.exec("UPDATE cms_sites SET status = 'active'");
-			sqlite.exec(
-				`UPDATE organizations SET metadata = '{"retiredAt":"2026-09-29"}'`,
-			);
-			await expect(getCmsHumanSiteAuthority(db, "acme")).resolves.toBeNull();
-		} finally {
-			sqlite.close();
-		}
-	});
 	it("resolves a second site through its owning organization and excludes paused or retired sites", async () => {
 		const { db, engine, close } = await createMigratedPostgres();
 		try {
@@ -1312,20 +1253,6 @@ it("preserves CMS publication, authority CAS and fenced rollback on Postgres", a
 				branding: { name: "Acme" },
 			},
 		});
-		await pg.db.insert(coreClient.coreTable(pg.db, tenantBundles)).values(
-			[1, 2].map((version) => ({
-				id: `bundle-${version}`,
-				slug: "acme",
-				version,
-				r2Prefix: `acme/v${version}/`,
-				mainModule: "entry.mjs",
-				etag: `etag-${version}`,
-				modulesJson: Object.keys(modules),
-				isActive: version === 2,
-				deployedAt: new Date(2026, 0, version).toISOString(),
-				deployedBy: `job-${version}`,
-			})),
-		);
 		await withCoreStore(env, async () => {
 			const db = coreQueryDb(env);
 			const bindings = { platformDb: db, bundlesBucket: bucket };
@@ -1334,12 +1261,74 @@ it("preserves CMS publication, authority CAS and fenced rollback on Postgres", a
 				organizationId: "org-acme",
 				blogTemplateSlug: "tedix",
 			});
-			expect(await getCmsHumanSiteAuthority(db, "acme")).toMatchObject({
+			expect(await getCmsHumanSiteAuthority(db, "ACME")).toBeNull();
+			await expect(
+				inspectCmsHumanAuthActivation(db, bucket, "acme"),
+			).resolves.toMatchObject({
+				status: "unavailable",
+				reason: "active_bundle_missing_or_ambiguous",
+			});
+			await pg.db.insert(coreClient.coreTable(pg.db, tenantBundles)).values(
+				[1, 2].map((version) => ({
+					id: `bundle-${version}`,
+					slug: "acme",
+					version,
+					r2Prefix: `acme/v${version}/`,
+					mainModule: "entry.mjs",
+					etag: `etag-${version}`,
+					modulesJson: Object.keys(modules),
+					isActive: version === 2,
+					deployedAt: new Date(2026, 0, version).toISOString(),
+					deployedBy: `job-${version}`,
+				})),
+			);
+			expect(await getCmsHumanSiteAuthority(db, "ACME")).toEqual({
+				siteId: site.siteId,
 				tenantId: "tenant-acme",
 				activeBundleEtag: "etag-2",
 				humanAssertionBundleEtag: "etag-2",
 			});
 			expect(await getCmsHumanSiteAuthority(db, "other")).toBeNull();
+			await exec(`UPDATE cms_sites SET config = jsonb_set(
+				config, '{blog,authDescopeTenantId}', '"tenant-editorial"'
+			) WHERE id = 'site-acme'`);
+			expect(await getCmsHumanSiteAuthority(db, "acme")).toMatchObject({
+				tenantId: "tenant-editorial",
+			});
+			const expected = {
+				slug: "acme",
+				expectedSiteId: "site-acme",
+				expectedTenantId: "tenant-acme",
+				expectedVersion: 2,
+				expectedBundleEtag: "etag-2",
+				expectedCurrentMarker: "etag-2",
+			};
+			await exec(
+				"UPDATE cms_sites SET status = 'paused' WHERE id = 'site-acme'",
+			);
+			expect(await getCmsHumanSiteAuthority(db, "acme")).toBeNull();
+			await expect(
+				setCmsHumanAuthActivation(db, bucket, {
+					...expected,
+					expectedTenantId: "tenant-editorial",
+					enabled: true,
+				}),
+			).rejects.toThrow("site_inactive_or_retired");
+			await exec(`
+				UPDATE cms_sites SET status = 'active' WHERE id = 'site-acme';
+				UPDATE organizations SET metadata = '{"retiredAt":"2026-09-29"}' WHERE id = 'org-acme';
+			`);
+			expect(await getCmsHumanSiteAuthority(db, "acme")).toBeNull();
+			await expect(
+				inspectCmsHumanAuthActivation(db, bucket, "acme"),
+			).resolves.toMatchObject({
+				status: "unavailable",
+				reason: "site_inactive_or_retired",
+			});
+			await exec(`
+				UPDATE organizations SET metadata = metadata - 'retiredAt' WHERE id = 'org-acme';
+				UPDATE cms_sites SET config = config #- '{blog,authDescopeTenantId}' WHERE id = 'site-acme';
+			`);
 			expect(await getCmsDeployAdmission(db, site)).toBeNull();
 			expect(await reserveCmsDeployAdmission(db, site, null, "job-1")).toBe(
 				true,
@@ -1356,14 +1345,6 @@ it("preserves CMS publication, authority CAS and fenced rollback on Postgres", a
 				),
 			).toBe(false);
 			expect(await getCmsDeployAdmission(db, site)).toBe("job-1");
-			const expected = {
-				slug: "acme",
-				expectedSiteId: "site-acme",
-				expectedTenantId: "tenant-acme",
-				expectedVersion: 2,
-				expectedBundleEtag: "etag-2",
-				expectedCurrentMarker: "etag-2",
-			};
 			await expect(
 				setCmsHumanAuthActivation(db, bucket, {
 					...expected,
