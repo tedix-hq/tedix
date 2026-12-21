@@ -3,41 +3,18 @@ import type {
 	LearningFeedbackMeasurement,
 	LearningInteractionEvent,
 } from "@tedix/api-contract/schemas/learning-feedback";
-import { describe, expect, it } from "vite-plus/test";
-import type { DbClient } from "../client";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { createDbClient } from "../client";
+import { organizations } from "../schema/organizations";
+import { createD1Facade } from "../test/d1-facade";
+import { createMigratedSqlite } from "../test/migrated-sqlite";
+import { LearningFeedbackIdempotencyConflictError } from "./learning-feedback-errors";
 import { recordLearningInteraction } from "./learning-interactions";
 import {
 	summarizeLearningFeedback,
 	validateLearningMeasurementPair,
 } from "./learning-measurements";
 import { summarizeRecurringLearningIssues } from "./learning-feedback";
-
-function makeDb(script: {
-	insert?: unknown[][];
-	select?: unknown[][];
-}): DbClient {
-	const queues = {
-		insert: [...(script.insert ?? [])],
-		select: [...(script.select ?? [])],
-	};
-	const node = (kind: "insert" | "select"): unknown =>
-		new Proxy(() => {}, {
-			get(_target, prop) {
-				if (prop === "then") {
-					const settled = Promise.resolve(queues[kind].shift() ?? []);
-					return settled.then.bind(settled);
-				}
-				return () => node(kind);
-			},
-			apply() {
-				return node(kind);
-			},
-		});
-	return {
-		insert: () => node("insert"),
-		select: () => node("select"),
-	} as unknown as DbClient;
-}
 
 const attribution = (
 	over: Partial<
@@ -249,93 +226,45 @@ describe("validateLearningMeasurementPair", () => {
 	});
 });
 
-describe("recordLearningInteraction", () => {
+it("allows replay across threads only by opt-in and preserves the original interaction", async () => {
+	const sqlite = createMigratedSqlite();
+	onTestFinished(() => sqlite.close());
+	const db = createDbClient(createD1Facade(sqlite, { maxBoundParams: 100 }));
+	await db
+		.insert(organizations)
+		.values({ id: "org-1", name: "Org", slug: "org" });
 	const input = {
 		organizationId: "org-1",
 		actorType: "user" as const,
 		actorId: "user-1",
-		tediId: "tedi-1",
+		threadId: "session-a",
 		clientEventId: "event-key-1",
 		eventKind: "rejected" as const,
-		scopeKind: "tedi" as const,
-		scopeId: "tedi-1",
+		scopeKind: "personal" as const,
+		scopeId: "user-1",
 		issueKey: "csv-export",
 		surface: "os",
 		occurredAt: "2026-07-16T12:00:00.000Z",
 	};
 
-	it("returns an existing semantically identical event as a duplicate", async () => {
-		const db = makeDb({
-			insert: [[]],
-			select: [
-				[
-					{
-						...input,
-						id: "event-1",
-						targetType: null,
-						targetId: null,
-						threadId: null,
-						runId: null,
-						metadata: null,
-						createdAt: "2026-07-16T12:00:01.000Z",
-						signalClass: "quality",
-					},
-				],
-			],
-		});
-		const result = await recordLearningInteraction(db, input);
-		expect(result.duplicate).toBe(true);
-		expect(result.event.id).toBe("event-1");
+	const { event } = await recordLearningInteraction(db, input);
+	await expect(
+		recordLearningInteraction(db, { ...input, eventKind: "accepted" }),
+	).rejects.toThrow(LearningFeedbackIdempotencyConflictError);
+	const later = { ...input, threadId: "session-b" };
+	await expect(recordLearningInteraction(db, later)).rejects.toThrow(
+		LearningFeedbackIdempotencyConflictError,
+	);
+	const result = await recordLearningInteraction(db, {
+		...later,
+		replayAcrossThreads: true,
 	});
-
-	it("rejects reuse of an idempotency key for a different interaction", async () => {
-		const db = makeDb({
-			insert: [[]],
-			select: [
-				[
-					{
-						...input,
-						id: "event-1",
-						eventKind: "accepted",
-						targetType: null,
-						targetId: null,
-						threadId: null,
-						runId: null,
-						metadata: null,
-						createdAt: "2026-07-16T12:00:01.000Z",
-						signalClass: "quality",
-					},
-				],
-			],
-		});
-		await expect(recordLearningInteraction(db, input)).rejects.toThrow(
-			/different interaction/,
-		);
-	});
-
-	it("treats the same event from another thread as a duplicate only when allowed", async () => {
-		const existing = {
-			...input,
-			id: "event-1",
-			targetType: null,
-			targetId: null,
-			threadId: "session-a",
-			runId: null,
-			metadata: null,
-			createdAt: "2026-07-16T12:00:01.000Z",
-			signalClass: "quality",
-		};
-		const later = { ...input, threadId: "session-b" };
-		await expect(
-			recordLearningInteraction(
-				makeDb({ insert: [[]], select: [[existing]] }),
-				later,
-			),
-		).rejects.toThrow(/different interaction/);
-		const result = await recordLearningInteraction(
-			makeDb({ insert: [[]], select: [[existing]] }),
-			{ ...later, replayAcrossThreads: true },
-		);
-		expect(result).toMatchObject({ duplicate: true, event: { id: "event-1" } });
+	expect(result).toMatchObject({
+		duplicate: true,
+		event: {
+			id: event.id,
+			threadId: input.threadId,
+			eventKind: input.eventKind,
+		},
 	});
 });
