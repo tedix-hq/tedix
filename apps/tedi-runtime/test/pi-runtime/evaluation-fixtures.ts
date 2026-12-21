@@ -4,10 +4,8 @@ import {
 	toolFreeParent,
 	toolFreeStats,
 } from "./tool-free-fixtures";
-import {
-	JudgeSessionFacet,
-	type JudgeParentPort,
-} from "../../src/judge-session-facet";
+import type { JudgeParentPort } from "../../src/judge-facet-turn";
+import { JudgeSessionFacet } from "../../src/judge-session-facet";
 import {
 	SynthesisSessionFacet,
 	type SynthesisParentPort,

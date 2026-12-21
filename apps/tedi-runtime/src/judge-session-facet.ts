@@ -1,11 +1,7 @@
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { getModelCatalogConfig } from "@tedix/db/queries/model-catalog";
-import {
-	ModelCatalogConfigSchema,
-	type ModelCatalogConfig,
-} from "@tedix/api-contract/schemas/model-catalog-config";
+import { ModelCatalogConfigSchema } from "@tedix/api-contract/schemas/model-catalog-config";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-/** Native Pi facet for structurally blind, tool-free verification. Parent retains admission and the ledger. */
 import {
 	defineExtension,
 	type AgentChange,
@@ -31,22 +27,14 @@ import type { PiApplicationProjection } from "./pi-types";
 import { PiTurnAccounting } from "./pi-turn-accounting";
 import { selectJudgeModelForTurn } from "./turn-model-selection";
 import type { AigMetadata, AzureChatEnv } from "./llm";
+import {
+	formatJudgeTurnResult,
+	readJudgeAnswer,
+	type JudgeFacetState,
+	type JudgeFacetTurnResult,
+	type JudgeParentPort,
+} from "./judge-facet-turn";
 
-export interface JudgeFacetState {
-	modelCatalog?: ModelCatalogConfig;
-	system: string | null;
-	sessionKey?: string | null;
-	runId?: string | null;
-	aigMetadata: AigMetadata | null;
-	turnCount: number;
-}
-export interface JudgeFacetTurnResult {
-	assistantText: string;
-	modelIdentity: TediSessionModelIdentity;
-	requestId: string | null;
-	turnCount: number;
-	turnMs: number;
-}
 const FALLBACK_JUDGE_SYSTEM =
 	"You are a blind verification judge. Assess ONLY the claim and evidence provided in the message. Cite exact supporting or refuting spans. Do not assume facts not present in the message.";
 const TOOL_FREE_EXTENSION = defineExtension({
@@ -54,11 +42,7 @@ const TOOL_FREE_EXTENSION = defineExtension({
 	tools: [],
 });
 
-export type JudgeParentPort = Pick<
-	import("./do").AgentTediDO,
-	"assertChatTurnActive" | "reservePiStep" | "recordPiStep"
->;
-
+/** Native Pi facet for structurally blind, tool-free verification. Parent retains admission and the ledger. */
 export class JudgeSessionFacet extends PiAgent<
 	Cloudflare.Env,
 	JudgeFacetState
@@ -258,12 +242,7 @@ export class JudgeSessionFacet extends PiAgent<
 					record.answer === undefined
 				)
 					throw new Error("Native judge receipt has no exact answer");
-				const entry = await this.entryById(record.answer);
-				const answer = entry?.model?.find(
-					(message) => message.role === "assistant",
-				);
-				if (!answer || answer.role !== "assistant")
-					throw new Error("Native judge answer is not an assistant");
+				const answer = readJudgeAnswer(await this.entryById(record.answer));
 				const selected = this.selected();
 				if (
 					answer.provider !== "tedix" ||
@@ -271,19 +250,13 @@ export class JudgeSessionFacet extends PiAgent<
 						`${selected.identity.provider}/${selected.identity.model}`
 				)
 					throw new Error("judge answer model violates admitted model pin");
-				const modelIdentity = selected.identity;
-				const assistantText = answer.content
-					.map((part) => (part.type === "text" ? part.text : ""))
-					.join("")
-					.trim();
 				const turnCount = this.state.turnCount + 1;
-				const result = {
-					assistantText,
-					modelIdentity,
-					requestId: answer.responseId ?? null,
+				const result = formatJudgeTurnResult(
+					answer,
+					selected.identity,
 					turnCount,
-					turnMs: Date.now() - startedAt,
-				};
+					startedAt,
+				);
 				saveToolFreeResult(
 					this.ctx.storage,
 					operationId,
