@@ -3,12 +3,8 @@ import {
 	UNATTRIBUTED_SESSION_TYPE,
 	USAGE_ATTRIBUTION_VERSION,
 } from "./normalize";
-import {
-	type BillingDataQuality,
-	buildDataQuality,
-	mergeDataQuality,
-	share,
-} from "./quality";
+import { buildDataQuality, mergeDataQuality } from "./quality";
+import { type BillingDataQuality, share } from "./quality-issues";
 
 export type CostPeriod = "24h" | "7d" | "30d";
 

@@ -1,5 +1,5 @@
 import type { OrgCallCostLedgerRow } from "@tedix/db/queries/usage-ledger";
-import type { BillingDataQualityIssue } from "./quality";
+import type { BillingDataQualityIssue } from "./quality-issues";
 
 /** The 3 sessionType values a direct AI-Gateway-log row can carry. */
 export type LedgerSessionType =
