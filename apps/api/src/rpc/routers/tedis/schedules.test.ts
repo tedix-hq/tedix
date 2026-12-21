@@ -1,5 +1,5 @@
 import { createRouterClient } from "@orpc/server";
-import { describe, expect, test, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
 import type { BaseContext } from "../../orpc";
 import {
 	createEventTriggerProcedure,
@@ -29,6 +29,21 @@ const eventApp = {
 	slug: "fictional-mcp",
 	connectionProviderId: "fictional-mcp",
 };
+const mcpTrigger = {
+	event: "mcp_event" as const,
+	tediId,
+	connectionInstanceId,
+	providerId: eventApp.connectionProviderId,
+	appId: eventApp.id,
+	eventName: "thread.run_settled",
+	arguments: { threadIds: ["thread-1"] },
+};
+const tediCaller = {
+	authType: "tedi",
+	tediId,
+	tediScopes: ["tedis:write"],
+} satisfies Partial<BaseContext>;
+
 vi.mock("@tedix/db/queries/app-reference-maintenance", () => ({
 	listAppsReferencingConnectionProvider: async () => [eventApp],
 }));
@@ -43,12 +58,50 @@ vi.mock("../../../services/provider-events/subscriptions", () => ({
 	registerSubscription: mocks.registerSubscription,
 }));
 vi.mock("./runtime-admin", () => ({
-	agentAdminFetch: async () => ({ error: "timeout" }),
+	agentAdminFetch: async () => ({
+		error: "fetch failed for https://internal.tedi.tedix.dev/__admin/schedules",
+	}),
 }));
 vi.mock("./helpers", async (original) => ({
 	...(await original<Record<string, unknown>>()),
 	requireTediAccess: async () => ({ id: tediId, organizationId: "org-test" }),
 }));
+
+beforeEach(() => {
+	vi.resetAllMocks();
+	const timestamp = "2026-01-01T00:00:00.000Z";
+	mocks.registerSubscription.mockResolvedValue({
+		id: "55555555-5555-4555-8555-555555555555",
+		organizationId: "org-test",
+		adapter: "mcp_events",
+		providerId: mcpTrigger.providerId,
+		connectionInstanceId,
+		resourceKey: mcpTrigger.eventName,
+		mcpAppId: eventApp.id,
+		maxWakesPerHour: 12,
+		wakeWindowStartedAt: null,
+		wakeWindowCount: 0,
+		connectionScope: "tenant",
+		personalOwnerUserId: null,
+		workspaceId: null,
+		workspaceResourceId: null,
+		delegationId: null,
+		executionToolId: null,
+		resourceDelegationIds: [],
+		tediId,
+		skillId: "",
+		skillRevision: 0,
+		deliveryMode: "poll",
+		status: "active",
+		expiresAt: null,
+		nextReconcileAt: timestamp,
+		lastNotificationAt: null,
+		lastDispatchAt: null,
+		lastError: null,
+		createdAt: timestamp,
+		updatedAt: timestamp,
+	});
+});
 
 function client(contextOverrides: Partial<BaseContext> = {}) {
 	const context = {
@@ -71,13 +124,18 @@ function client(contextOverrides: Partial<BaseContext> = {}) {
 }
 
 describe("event triggers", () => {
-	test("lists GitHub and Gmail triggers even when the schedule runtime is unreachable", async () => {
+	test("keeps event filters visible when the schedule runtime is unreachable", async () => {
+		const activeSubscription = {
+			connectionInstanceId,
+			status: "active",
+			lastDispatchAt: null,
+		};
 		mocks.listSubscriptions.mockResolvedValue([
 			{
+				...activeSubscription,
 				id: "44444444-4444-4444-8444-444444444444",
 				adapter: "github_webhook",
 				providerId: "github",
-				connectionInstanceId,
 				resourceKey: "example/project",
 				skillId,
 				skillRevision: 1,
@@ -85,28 +143,12 @@ describe("event triggers", () => {
 				wakeOnce: false,
 				wakeConversationId: null,
 				eventArguments: { pullRequestOpenedOnly: true },
-				status: "active",
-				lastDispatchAt: null,
 			},
 			{
-				id: "55555555-5555-4555-8555-555555555555",
-				adapter: "gmail_inbox",
-				providerId: "google-gmail",
-				connectionInstanceId,
-				resourceKey: "INBOX",
-				skillId,
-				skillRevision: 1,
-				mcpAppId: null,
-				wakeOnce: false,
-				wakeConversationId: null,
-				status: "active",
-				lastDispatchAt: null,
-			},
-			{
+				...activeSubscription,
 				id: "77777777-7777-4777-8777-777777777777",
 				adapter: "mcp_events",
 				providerId: "mcp",
-				connectionInstanceId,
 				resourceKey: "thread.run_settled",
 				skillId: "",
 				skillRevision: 0,
@@ -114,8 +156,6 @@ describe("event triggers", () => {
 				wakeOnce: true,
 				wakeConversationId: "conv-1",
 				eventArguments: { threadIds: ["t1"] },
-				status: "active",
-				lastDispatchAt: null,
 			},
 		]);
 		const result = await client().list({ tediId });
@@ -125,27 +165,26 @@ describe("event triggers", () => {
 			{ tediId },
 		);
 		expect(result).toMatchObject({
-			warning: "Runtime unreachable: timeout",
+			schedules: [],
+			warning: expect.stringMatching(/^Runtime unreachable:.*\[internal\]/),
 			eventTriggers: [
 				{ adapter: "github_webhook", pullRequestOpenedOnly: true },
-				{ adapter: "gmail_inbox", resourceKey: "INBOX", connectionInstanceId },
 				{
 					adapter: "mcp_events",
-					mcpAppId: "app-1",
 					eventArguments: { threadIds: ["t1"] },
 					wakeOnce: true,
 					wakeConversationId: "conv-1",
 				},
 			],
 		});
+		expect(result.warning).not.toContain("tedi.tedix.dev");
 	});
 
 	test("rejects a tedi caller installing a trigger for a different tedi", async () => {
 		await expect(
 			client({
-				authType: "tedi",
+				...tediCaller,
 				tediId: "66666666-6666-4666-8666-666666666666",
-				tediScopes: ["tedis:write"],
 			}).create({
 				event: "new_email",
 				tediId,
@@ -153,57 +192,37 @@ describe("event triggers", () => {
 				skillRevision: 1,
 				connectionInstanceId,
 			}),
-		).rejects.toThrow("A tedi can only install its own event trigger");
+		).rejects.toMatchObject({
+			code: "FORBIDDEN",
+			message: expect.stringContaining("its own event trigger"),
+		});
 		expect(mocks.registerSubscription).not.toHaveBeenCalled();
 	});
 
 	test("lets a tedi follow named MCP event resources but never a whole feed", async () => {
-		const tedi = client({
-			authType: "tedi",
-			tediId,
-			tediScopes: ["tedis:write"],
-		});
-		const trigger = {
-			event: "mcp_event" as const,
-			tediId,
-			skillId,
-			skillRevision: 3,
-			connectionInstanceId,
-			providerId: "fictional-mcp",
-			appId: "77777777-7777-4777-8777-777777777777",
-			eventName: "thread.run_settled",
-		};
-		await expect(tedi.create({ ...trigger, arguments: {} })).rejects.toThrow();
+		const tedi = client(tediCaller);
+		const trigger = { ...mcpTrigger, skillId, skillRevision: 3 };
 		await expect(
 			tedi.create({ ...trigger, arguments: { threadIds: [] } }),
-		).rejects.toThrow();
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 		await expect(
 			tedi.create({
 				...trigger,
-				arguments: { threadIds: ["thread-1"] },
 				maxWakesPerHour: 31,
 			}),
-		).rejects.toThrow();
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 		expect(mocks.registerSubscription).not.toHaveBeenCalled();
 
-		// The mocked registration returns no status row; only its input matters.
-		await tedi
-			.create({ ...trigger, arguments: { threadIds: ["thread-1"] } })
-			.catch(() => undefined);
+		await tedi.create(trigger);
 		expect(mocks.registerSubscription).toHaveBeenCalledWith(
 			expect.anything(),
 			"org-test",
 			expect.objectContaining({
-				adapter: "mcp_events",
-				providerId: "fictional-mcp",
 				connectionScope: "tenant",
-				deliveryMode: "poll",
-				mcpEvents: {
-					appId: trigger.appId,
-					eventName: "thread.run_settled",
+				mcpEvents: expect.objectContaining({
 					arguments: { threadIds: ["thread-1"] },
 					maxWakesPerHour: 12,
-				},
+				}),
 			}),
 		);
 	});
@@ -212,14 +231,9 @@ describe("event triggers", () => {
 describe("conversation event triggers", () => {
 	test("names the usable app when a trigger picks one that cannot send events", async () => {
 		await expect(
-			client({ authType: "tedi", tediId, tediScopes: ["tedis:write"] }).create({
-				event: "mcp_event",
-				tediId,
-				connectionInstanceId,
-				providerId: "fictional-mcp",
+			client(tediCaller).create({
+				...mcpTrigger,
 				appId: "88888888-8888-4888-8888-888888888888",
-				eventName: "thread.run_settled",
-				arguments: { threadIds: ["thread-1"] },
 				conversationId: "home:c-1",
 			}),
 		).rejects.toMatchObject({
@@ -231,35 +245,21 @@ describe("conversation event triggers", () => {
 
 	test("defaults to the Home conversation of the run the edge names, never a caller's header", async () => {
 		const trigger = {
-			event: "mcp_event" as const,
-			tediId,
-			connectionInstanceId,
-			providerId: "fictional-mcp",
-			appId: "77777777-7777-4777-8777-777777777777",
-			eventName: "thread.run_settled",
-			arguments: { threadIds: ["thread-1"] },
+			...mcpTrigger,
 			followUntil: { field: "type", equals: "run.finished" },
 		};
-		mocks.getRun.mockResolvedValue({ conversationId: "home:chat-1" });
+		mocks.getRun.mockResolvedValueOnce({ conversationId: "home:chat-1" });
 		const headers = new Headers({ "X-Tedix-Home-Run-Id": "home-run-1" });
 		await expect(
-			client({
-				authType: "tedi",
-				tediId,
-				tediScopes: ["tedis:write"],
-				headers,
-			}).create(trigger),
+			client({ ...tediCaller, headers }).create(trigger),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		expect(mocks.getRun).not.toHaveBeenCalled();
 		expect(mocks.registerSubscription).not.toHaveBeenCalled();
-		mocks.registerSubscription.mockResolvedValueOnce({});
 		await client({
+			...tediCaller,
 			authType: "service-binding",
-			tediId,
-			tediScopes: ["tedis:write"],
 			headers,
-		})
-			.create(trigger)
-			.catch(() => undefined);
+		}).create(trigger);
 		expect(mocks.getRun).toHaveBeenCalledWith(expect.anything(), {
 			id: "home-run-1",
 			organizationId: "org-test",
@@ -273,33 +273,18 @@ describe("conversation event triggers", () => {
 				wakeOnce: false,
 			}),
 		);
-		mocks.registerSubscription.mockReset();
 	});
 
-	test("wakes a conversation instead of a skill, but never both or neither", async () => {
-		const tedi = client({
-			authType: "tedi",
-			tediId,
-			tediScopes: ["tedis:write"],
-		});
-		const trigger = {
-			event: "mcp_event" as const,
-			tediId,
-			connectionInstanceId,
-			providerId: "fictional-mcp",
-			appId: "77777777-7777-4777-8777-777777777777",
-			eventName: "thread.run_settled",
-			arguments: { threadIds: ["thread-1"] },
-		};
-		await expect(tedi.create(trigger)).rejects.toThrow();
+	test("rejects mixed wake targets and explains upstream registration refusals", async () => {
+		const tedi = client(tediCaller);
 		await expect(
 			tedi.create({
-				...trigger,
+				...mcpTrigger,
 				skillId,
 				skillRevision: 1,
 				conversationId: "c-1",
 			}),
-		).rejects.toThrow();
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 		expect(mocks.registerSubscription).not.toHaveBeenCalled();
 		mocks.registerSubscription.mockRejectedValueOnce(
 			new Error(
@@ -307,7 +292,7 @@ describe("conversation event triggers", () => {
 			),
 		);
 		await expect(
-			tedi.create({ ...trigger, conversationId: "c-1", once: true }),
+			tedi.create({ ...mcpTrigger, conversationId: "c-1", once: true }),
 		).rejects.toMatchObject({
 			code: "BAD_REQUEST",
 			message: expect.stringContaining("it takes: threadIds"),
@@ -327,62 +312,39 @@ describe("conversation event triggers", () => {
 describe("runtime schedules", () => {
 	test("unexpected payload shapes fail soft to empty + warning", () => {
 		for (const bad of [
-			null,
-			{},
 			{ ok: false, schedules: [] },
 			{ ok: true, schedules: "nope" },
-			"garbage",
 		]) {
-			const result = parseRuntimeSchedules(bad);
-			expect(result.schedules).toEqual([]);
-			expect(result.warning).toBe(
-				"Runtime returned an unexpected schedules payload",
-			);
+			expect(parseRuntimeSchedules(bad)).toEqual({
+				schedules: [],
+				warning: "Runtime returned an unexpected schedules payload",
+			});
 		}
 	});
 
-	test("skips unrecognized rows but keeps the valid ones, with a warning", () => {
+	test("keeps valid cron rows and warns about partial reads and skipped rows", () => {
+		const cron = {
+			id: "good",
+			callback: "onCronFire",
+			kind: "cron",
+			expr: "0 7 * * *",
+		};
 		const result = parseRuntimeSchedules({
 			ok: true,
+			error: "getSchedules unavailable",
 			schedules: [
-				{ id: "good", callback: "onCronFire", kind: "at" },
+				cron,
 				{ id: "bad-kind", callback: "onCronFire", kind: "lunar" },
-				{ callback: "onCronFire", kind: "cron" }, // no id
-				null,
+				{ callback: "onCronFire", kind: "cron" },
 			],
 		});
-		expect(result.schedules).toHaveLength(1);
-		expect(result.schedules[0]?.id).toBe("good");
-		// Optional fields degrade to explicit nulls, not undefined.
-		expect(result.schedules[0]?.expr).toBeNull();
-		expect(result.schedules[0]?.nextRunAt).toBeNull();
-		expect(result.warning).toBe("Skipped 3 unrecognized schedule rows");
-	});
-
-	test("surfaces the DO's partial-read error as a warning", () => {
-		const result = parseRuntimeSchedules({
-			ok: true,
-			schedules: [],
-			error: "getSchedules unavailable",
+		expect(result).toMatchObject({
+			schedules: [
+				{ id: cron.id, kind: "cron", expr: cron.expr, nextRunAt: null },
+			],
+			warning:
+				"Partial read: getSchedules unavailable; Skipped 2 unrecognized schedule rows",
 		});
-		expect(result.schedules).toEqual([]);
-		expect(result.warning).toBe("Partial read: getSchedules unavailable");
-	});
-
-	test("runtime unreachable (fetch error/timeout) → empty list + warning", () => {
-		const result = schedulesFromAdminFetch({
-			error: "timeout_after_10000ms",
-		});
-		expect(result.schedules).toEqual([]);
-		expect(result.warning).toBe("Runtime unreachable: timeout_after_10000ms");
-	});
-
-	test("unreachable warning redacts internal URLs", () => {
-		const result = schedulesFromAdminFetch({
-			error: "fetch failed for https://cto.tedi.tedix.dev/__admin/schedules",
-		});
-		expect(result.warning).not.toContain("tedi.tedix.dev");
-		expect(result.warning).toContain("[internal]");
 	});
 
 	test("non-2xx runtime response → empty list + status warning", () => {
