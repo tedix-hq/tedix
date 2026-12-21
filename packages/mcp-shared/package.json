@@ -25,6 +25,7 @@
 		"./compact-types": "./src/compact-types.ts",
 		"./content-sanitize": "./src/content-sanitize.ts",
 		"./elicitation-fill": "./src/elicitation-fill.ts",
+		"./mcp-app-render-projection": "./src/mcp-app-render-projection.ts",
 		"./mcp-param-headers": "./src/mcp-param-headers.ts",
 		"./namespace-governance": "./src/namespace-governance.ts",
 		"./payment": "./src/payment.ts",

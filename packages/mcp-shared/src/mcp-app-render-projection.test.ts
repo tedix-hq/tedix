@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
-import { structuredUiResultProjection } from "./result-identity";
+import { structuredUiResultProjection } from "./mcp-app-render-projection";
 
-describe("structuredResultIdentity", () => {
+describe("structuredUiResultProjection", () => {
 	it("keeps bounded MCP UI state and strips credentials", () => {
 		const resourceUri = "ui://widgets/mcp-app/acme/r/comparison.html";
 		expect(

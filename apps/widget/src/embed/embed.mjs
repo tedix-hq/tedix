@@ -65,7 +65,7 @@ import {
 	isNearBottom,
 	observeScrollResize,
 } from "@tedix/chat-transport/composer-semantics";
-import { findMcpAppRenderProjections } from "@tedix/mcp-shared/result-identity";
+import { findMcpAppRenderProjections } from "@tedix/mcp-shared/mcp-app-render-projection";
 import {
 	appendVoiceTranscript,
 	createRecordedVoiceComposerController,

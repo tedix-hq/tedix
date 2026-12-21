@@ -1,4 +1,5 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { structuredUiResultProjection } from "@tedix/mcp-shared/mcp-app-render-projection";
 import { X402_PAYMENT_RESPONSE_META_KEY } from "@tedix/mcp-shared/payment";
 import {
 	READ_COLLECTION_META_KEY,
@@ -6,10 +7,7 @@ import {
 	READ_OBSERVATION_META_KEY,
 	READ_OBSERVATIONS_META_KEY,
 } from "@tedix/mcp-shared/read-observation-receipt";
-import {
-	structuredResultIdentity,
-	structuredUiResultProjection,
-} from "@tedix/mcp-shared/result-identity";
+import { structuredResultIdentity } from "@tedix/mcp-shared/result-identity";
 import { CREDENTIAL_MISSING_META_KEY } from "@tedix/mcp-shared/tool-result";
 import { boundCodeModeLogs } from "@tedix/tedi-codemode-core/bounded-result";
 import type { StatelessCodeModeRunResult } from "@tedix/tedi-codemode-core/run-stateless-code";
