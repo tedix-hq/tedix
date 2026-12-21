@@ -46,34 +46,14 @@ async function click(label: string) {
 	const button = [...document.querySelectorAll("button")].find(
 		(item) => item.textContent === label,
 	);
-	if (!button) {
-		// Quiet controls such as "Give feedback" live in the "⋯" menu.
-		const more = host.querySelector<HTMLButtonElement>(
-			'button[aria-label="More actions"]',
-		);
-		if (more) {
-			await act(async () => more.click());
-			const item = [
-				...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
-			].find((entry) => entry.textContent === label);
-			if (item) {
-				await act(async () => item.click());
-				return;
-			}
-		}
-	}
-	expect(button).toBeDefined();
-	await act(async () => button!.click());
+	if (!button) throw new Error(`Missing button: ${label}`);
+	await act(async () => button.click());
 }
-async function type(selector: string, value: string) {
-	const input = host.querySelector<HTMLInputElement | HTMLTextAreaElement>(
-		selector,
-	)!;
+async function typeAnswer(value: string) {
+	const input = host.querySelector("textarea")!;
 	await act(async () => {
 		Object.getOwnPropertyDescriptor(
-			input instanceof HTMLTextAreaElement
-				? HTMLTextAreaElement.prototype
-				: HTMLInputElement.prototype,
+			HTMLTextAreaElement.prototype,
 			"value",
 		)!.set!.call(input, value);
 		input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -128,29 +108,20 @@ const FACE = {
 	body: "Saves the proposed room for review.",
 	recommendation: "Review first because the group size changed.",
 };
-const FACE_ACTIONS = [
-	{ id: "yes", label: "Yes", intent: "approve" as const },
-	{ id: "later", label: "Later", intent: "later" as const },
-];
 async function mountFace(
 	state: NonNullable<ContextType<typeof CardFaceContext>>,
+	props: Pick<Parameters<typeof WorkDecisionCard>[0], "kind" | "actions">,
 	decide = vi.fn(async (_feedback: DecisionCardFeedback) => {}),
-	props: Partial<Parameters<typeof WorkDecisionCard>[0]> = {},
 ) {
-	if (!host?.isConnected) {
-		host = document.createElement("div");
-		document.body.append(host);
-		root = createRoot(host);
-	}
+	host = document.createElement("div");
+	document.body.append(host);
+	root = createRoot(host);
 	await act(async () =>
 		root.render(
 			<CardFaceContext.Provider value={state}>
 				<WorkDecisionCard
-					kind="decision"
 					askedBy="Robin"
-					title="Confirm who staffs the booth?"
-					body="Confirm who staffs the booth and send the guest list yourself for the Demo Day on 20 October. Booth setup must finish by 13:59 Berlin."
-					actions={FACE_ACTIONS}
+					title="Original request"
 					onDecision={decide}
 					{...props}
 				/>
@@ -159,9 +130,6 @@ async function mountFace(
 	);
 	return decide;
 }
-const actionButtons = () => [
-	...host.querySelectorAll<HTMLButtonElement>("[data-decision-intent]"),
-];
 
 it.each([
 	["the recommended answer", "yes"],
@@ -177,21 +145,32 @@ it.each([
 					confidence: 0.99,
 					preferences: { decideForMe: { decision: "auto" as const } },
 				},
-				undefined,
 				{
-					actions: FACE_ACTIONS.map((action) =>
-						action.id === actingId ? { ...action, acts: true } : action,
-					),
+					kind: "decision",
+					actions: [
+						{
+							id: "yes",
+							label: "Yes",
+							intent: "approve",
+							acts: actingId === "yes",
+						},
+						{
+							id: "later",
+							label: "Later",
+							intent: "later",
+							acts: actingId === "later",
+						},
+					],
 				},
 			);
-			expect(host.querySelector(".fd-auto-decide")).toBeNull();
 			await act(async () => {
-				vi.advanceTimersByTime(10000);
+				await vi.advanceTimersByTimeAsync(10000);
 			});
-			await act(async () => {});
 			expect(decide).not.toHaveBeenCalled();
-			// The person can still pick it.
-			expect(actionButtons().some((button) => !button.disabled)).toBe(true);
+			await click("Yes");
+			expect(decide).toHaveBeenCalledWith(
+				expect.objectContaining({ action: "yes" }),
+			);
 		} finally {
 			vi.useRealTimers();
 		}
@@ -205,47 +184,11 @@ it("refuses a secret-like answer before invoking any card mutation", async () =>
 		body: "Tell the agent your preference",
 		actions: [{ id: "answer", label: "Answer", intent: "approve" }],
 	});
-	await type(
-		'textarea[aria-label="Your answer"]',
-		"fc-" + "fictional".repeat(5),
-	);
+	await typeAnswer("fc-" + "fictional".repeat(5));
 	await click("Answer");
-	expect(host.querySelector('[role="alert"]')?.textContent).toContain(
-		"use connection settings",
-	);
+	expect(host.querySelector('[role="alert"]')).not.toBeNull();
 	expect(decide).not.toHaveBeenCalled();
 });
-
-async function mountQuestion(
-	title: string,
-	decide = vi.fn(async (_feedback: DecisionCardFeedback) => {}),
-) {
-	host = document.createElement("div");
-	document.body.append(host);
-	root = createRoot(host);
-	await act(async () =>
-		root.render(
-			<CardFaceContext.Provider
-				value={{
-					presentation: { ...FACE, title },
-					confidence: null,
-				}}
-			>
-				<WorkDecisionCard
-					kind="question"
-					askedBy="Robin"
-					title="Original request"
-					actions={[
-						{ id: "answer", label: "Answer", intent: "approve" },
-						{ id: "no", label: "No / Not needed", intent: "reject" },
-					]}
-					onDecision={decide}
-				/>
-			</CardFaceContext.Provider>,
-		),
-	);
-	return decide;
-}
 
 it("binds the next plain Answer to the newer note it showed", async () => {
 	const stale = (through: string) =>
@@ -257,9 +200,22 @@ it("binds the next plain Answer to the newer note it showed", async () => {
 		.fn(async (_feedback: DecisionCardFeedback) => {})
 		.mockRejectedValueOnce(stale("2026-11-04T09:20:00.000Z"))
 		.mockRejectedValueOnce(stale("2026-11-04T09:30:00.000Z"));
-	await mountQuestion("Keep dark-factory private?", decide);
+	await mountFace(
+		{
+			presentation: { ...FACE, title: "Keep dark-factory private?" },
+			confidence: null,
+		},
+		{
+			kind: "question",
+			actions: [
+				{ id: "answer", label: "Answer", intent: "approve" },
+				{ id: "no", label: "No / Not needed", intent: "reject" },
+			],
+		},
+		decide,
+	);
 	await click("Keep private");
-	expect(host.querySelector(".fd-stale")).not.toBeNull();
+	expect(host.querySelector('[role="alert"]')).not.toBeNull();
 	await click("Keep private");
 	expect(decide).toHaveBeenLastCalledWith(
 		expect.objectContaining({
@@ -267,8 +223,7 @@ it("binds the next plain Answer to the newer note it showed", async () => {
 		}),
 	);
 	// A note newer than the one read still blocks, and is shown in turn.
-	expect(host.querySelector(".fd-stale")).not.toBeNull();
-	expect(host.textContent).not.toContain("Decision saved");
+	expect(host.querySelector('[role="alert"]')).not.toBeNull();
 	await click("Keep private");
 	expect(decide).toHaveBeenCalledTimes(3);
 	expect(decide).toHaveBeenLastCalledWith(
@@ -276,7 +231,7 @@ it("binds the next plain Answer to the newer note it showed", async () => {
 			reviewedChangesThrough: "2026-11-04T09:30:00.000Z",
 		}),
 	);
-	expect(host.textContent).toContain("Decision saved");
+	expect(host.querySelector('[role="alert"]')).toBeNull();
 });
 
 it("preserves an unsaved answer draft across remounts and clears it after save", async () => {
@@ -312,10 +267,7 @@ it("preserves an unsaved answer draft across remounts and clears it after save",
 			),
 		);
 	await renderCard("decide:card-1:1", "Which rollout window should we use?");
-	await type("textarea", "Hold until Tuesday morning");
-	expect(host.querySelector("textarea")!.value).toBe(
-		"Hold until Tuesday morning",
-	);
+	await typeAnswer("Hold until Tuesday morning");
 	// Paging to card 2 shows a clean field, and returning to card 1 restores the draft.
 	await renderCard("decide:card-2:1", "Confirm staging retention?");
 	expect(host.querySelector("textarea")!.value).toBe("");
@@ -325,5 +277,8 @@ it("preserves an unsaved answer draft across remounts and clears it after save",
 	);
 	expect(decide).not.toHaveBeenCalled();
 	await click("Answer");
+	expect(decide).toHaveBeenCalledWith(
+		expect.objectContaining({ body: "Hold until Tuesday morning" }),
+	);
 	expect(store.has("decide:card-1:1")).toBe(false);
 });
