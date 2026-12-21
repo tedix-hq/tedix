@@ -353,6 +353,7 @@ export const skillsListRunArtifacts = authedSkills.listRunArtifacts
 			{
 				limit: input.limit + 1,
 				offset: input.offset,
+				inlineContent: "none",
 			},
 		);
 		const truncated = fetched.length > input.limit;

@@ -3,10 +3,11 @@ import { type TenantScope, normalizeTenantScope } from "../tenant-scope";
 import { chunkForBoundParams } from "../utils/batch";
 import { mergeLogStoreRows } from "../utils/log-store";
 
-import { and, asc, eq, inArray, like, or } from "drizzle-orm";
+import { and, asc, eq, getColumns, inArray, like, or, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { getLogStores } from "../log-stores";
 import { coreTable } from "../core-store/client";
+import { coreStore } from "../core-store/dialect";
 import {
 	type SkillRunArtifact,
 	skillRunArtifacts as d1SkillRunArtifacts,
@@ -71,12 +72,49 @@ export async function listRunArtifacts(
 	return mergeLogStoreRows(pages, { compare: compareArtifactOrder });
 }
 
-/** Bounded artifact page for agent/API inventory surfaces. */
+function workflowInspectionBodyPath(
+	store: object,
+	path: typeof d1SkillRunArtifacts.path,
+) {
+	// These are the paths whose bodies workflow inspection parses even when
+	// arbitrary content is disabled.
+	if (coreStore(store) === "postgres") {
+		return sql`${path} ~ '^(steps/|epochs/[0-9]+/(steps/|manifest[.]json$|manifests/[a-f0-9]{64}[.]json$)|timeline[.]json$|manifest[.]json$)'`;
+	}
+	const epochPath = sql`substr(${path}, 8)`;
+	const slash = sql`instr(${epochPath}, '/')`;
+	const epoch = sql`substr(${epochPath}, 1, ${slash} - 1)`;
+	const leaf = sql`substr(${epochPath}, ${slash} + 1)`;
+	return or(
+		eq(path, "timeline.json"),
+		eq(path, "manifest.json"),
+		sql`${path} glob 'steps/*'`,
+		and(
+			sql`${path} glob 'epochs/*/*'`,
+			sql`${epoch} glob '[0-9]*' and ${epoch} not glob '*[^0-9]*'`,
+			or(
+				sql`${leaf} glob 'steps/*'`,
+				sql`${leaf} = 'manifest.json'`,
+				and(
+					sql`${leaf} glob 'manifests/*.json'`,
+					sql`length(${leaf}) = 79`,
+					sql`substr(${leaf}, 11, 64) not glob '*[^a-f0-9]*'`,
+				),
+			),
+		),
+	);
+}
+
+/** Bounded artifact page. Bodies excluded by inlineContent are returned as null. */
 export async function listRunArtifactsPage(
 	db: DbClient,
 	tenantScope: TenantScope,
 	runId: string,
-	options?: { limit?: number; offset?: number },
+	options?: {
+		limit?: number;
+		offset?: number;
+		inlineContent?: "all" | "operational" | "none";
+	},
 ): Promise<SkillRunArtifact[]> {
 	const scope = normalizeTenantScope(tenantScope);
 	const limit = Math.min(Math.max(options?.limit ?? 201, 1), 2_001);
@@ -88,8 +126,17 @@ export async function listRunArtifactsPage(
 		runId,
 		(store, ownership) => {
 			const artifacts = coreTable(store, d1SkillRunArtifacts);
+			const inlineContent = options?.inlineContent ?? "all";
+			const contentInline =
+				inlineContent === "operational"
+					? sql<
+							string | null
+						>`case when ${workflowInspectionBodyPath(store, artifacts.path)} then ${artifacts.contentInline} end`
+					: inlineContent === "none"
+						? sql<null>`null`
+						: artifacts.contentInline;
 			return store
-				.select()
+				.select({ ...getColumns(artifacts), contentInline })
 				.from(artifacts)
 				.where(and(eq(artifacts.runId, runId), ownership))
 				.orderBy(asc(artifacts.createdAt), asc(artifacts.path))

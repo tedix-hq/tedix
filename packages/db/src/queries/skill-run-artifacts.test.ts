@@ -273,6 +273,64 @@ describe("skill run artifact writes", () => {
 });
 
 describe("skill workflow artifact pages", () => {
+	it.each(["D1", "Postgres"])(
+		"reads only requested inline bodies on %s while preserving page metadata",
+		async (dialect) => {
+			const statements: string[] = [];
+			const observe = (query: string) => statements.push(query);
+			const { db, insert } =
+				dialect === "D1"
+					? (() => {
+							const { db, insert } = d1Fixture(observe);
+							return { db, insert: insert.run.bind(insert) };
+						})()
+					: await postgresFixture(observe);
+			const operational = [
+				"steps/search.json",
+				"epochs/12/steps/search.json",
+				"epochs/12/manifest.json",
+				`epochs/12/manifests/${"a".repeat(64)}.json`,
+				"manifest.json",
+				"timeline.json",
+			];
+			const arbitrary = [
+				"report.json",
+				"epochs/12x/steps/search.json",
+				"epochs/12/output/manifest.json",
+				`epochs/12/manifests/${"A".repeat(64)}.json`,
+			];
+			for (const [index, path] of [...operational, ...arbitrary].entries()) {
+				await insert(`artifact-${index}`, path, 1, "2026-07-12T00:00:00.000Z");
+			}
+			const full = await listRunArtifactsPage(db, org, "run-1");
+			expect(full.map((row) => row.contentInline)).toEqual(
+				Array(operational.length + arbitrary.length).fill("{}"),
+			);
+			expect(
+				await listRunArtifactsPage(db, org, "run-1", {
+					inlineContent: "operational",
+				}),
+			).toEqual(
+				full.map((row) => ({
+					...row,
+					contentInline: operational.includes(row.path) ? "{}" : null,
+				})),
+			);
+			statements.length = 0;
+			expect(
+				await listRunArtifactsPage(db, org, "run-1", {
+					inlineContent: "none",
+					offset: 1,
+					limit: 3,
+				}),
+			).toEqual(
+				full.slice(1, 4).map((row) => ({ ...row, contentInline: null })),
+			);
+			expect(statements).toHaveLength(1);
+			expect(statements[0]).not.toContain("content_inline");
+		},
+	);
+
 	it("selects executed, compatible, and blocked runtime observations", async () => {
 		const { db, insert } = await postgresFixture();
 		const hash = "a".repeat(64);

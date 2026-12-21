@@ -225,6 +225,7 @@ export async function resolveSkillRunArtifacts(
 							{
 								limit: pageLimit,
 								offset,
+								inlineContent: includeArbitraryContent ? "all" : "operational",
 							},
 						);
 	let fetched: Awaited<ReturnType<typeof listRunArtifactsPage>> = [];

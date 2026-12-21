@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
 	listWorkflowRunEpochEvidence: vi.fn(),
 	listSkillWorkflowRetryCandidateRuns: vi.fn(),
 	listRunArtifacts: vi.fn(),
+	listRunArtifactsPage: vi.fn(async () => []),
 	recordTediSubmissionStarted: vi.fn(),
 	requestRunAbort: vi.fn(),
 	retireSkillRunForRevocation: vi.fn(),
@@ -77,7 +78,7 @@ vi.mock("@tedix/db/queries/artifact-reads", async (importOriginal) => ({
 		typeof import("@tedix/db/queries/artifact-reads")
 	>()),
 	listRunArtifacts: mocks.listRunArtifacts,
-	listRunArtifactsPage: vi.fn(async () => []),
+	listRunArtifactsPage: mocks.listRunArtifactsPage,
 	listRunOperationalArtifacts: vi.fn(async () => []),
 }));
 
@@ -753,6 +754,12 @@ describe("skill workflow inspection reconciliation", () => {
 			result: completed.result,
 			engine: { status: "complete" },
 		});
+		expect(mocks.listRunArtifactsPage).toHaveBeenLastCalledWith(
+			expect.anything(),
+			{ organizationId: RUN.organizationId },
+			RUN.id,
+			expect.objectContaining({ inlineContent: "operational" }),
+		);
 	});
 });
 
