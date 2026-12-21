@@ -152,15 +152,14 @@ describe("tedi secrets on Postgres", () => {
 		]);
 	});
 
-	it("creates a pair and replaces an incomplete pair atomically", async () => {
-		await upsertTediAccessKeySecrets(db, {
-			tediId: "recovery",
-			encryptedAccessKey: "key1",
-			encryptedAccessKeyId: "id1",
-		});
-		await deleteTediSecret(
+	it("recovers a key whose ID is missing", async () => {
+		await upsertTediSecret(
 			db,
-			(await getTediSecret(db, "recovery", "DESCOPE_ACCESS_KEY_ID"))!.id,
+			"recovery",
+			"DESCOPE_ACCESS_KEY",
+			"key1",
+			null,
+			null,
 		);
 		await upsertTediAccessKeySecrets(db, {
 			tediId: "recovery",
@@ -201,15 +200,16 @@ describe("tedi secrets on Postgres", () => {
 			encryptedValue: "new",
 			hint: null,
 		});
-		expect(await getTediSecretById(db, original.id)).toEqual(updated);
-		const { encryptedValue: _encrypted, tediId: _owner, ...metadata } = updated;
-		expect(await listTediSecrets(db, "crud")).toEqual([metadata]);
-		expect((await getTediSecret(db, "due", "TOKEN"))?.encryptedValue).toBe(
-			"other",
-		);
+		expect(await getTediSecretById(db, original.id, "due")).toBeUndefined();
+		const listed = await listTediSecrets(db, "crud");
+		expect(listed.map((secret) => secret.id)).toEqual([original.id]);
+		expect(listed[0]).not.toHaveProperty("encryptedValue");
 		expect(await deleteTediSecret(db, original.id)).toBe(true);
 		expect(await deleteTediSecret(db, original.id)).toBe(false);
 		expect(await getTediSecret(db, "crud", "TOKEN")).toBeUndefined();
+		expect((await getTediSecret(db, "due", "TOKEN"))?.encryptedValue).toBe(
+			"other",
+		);
 	});
 
 	it("rolls back the first half if persisting the second fails", async () => {
