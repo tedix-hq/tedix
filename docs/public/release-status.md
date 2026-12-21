@@ -51,9 +51,9 @@ security issue privately to [security@tedix.dev](mailto:security@tedix.dev).
 
 [Download Tedix](./download.md) or browse [published releases](./releases.md).
 
-The CLI ships versioned `cli-v*` releases. Each CLI change on product `main`
-that passes its tests is released on its own, usually within minutes; the
-release tag identifies the tested source used for the build. On a supervised
+The CLI ships versioned `cli-v*` releases. When `main` passes the deploy gate,
+the publisher checks for CLI source or changeset differences since the last CLI
+tag. If there are changes, it tags and publishes that commit. On a supervised
 standalone install, the host agent checks for a new version once an hour, so it
 can take up to an hour to pick up a release; `tedix update` installs a release
 right away. The CLI has no nightly, candidate, or long-term-support channel.
@@ -92,12 +92,12 @@ ids do not resolve publicly. Pull requests are currently disabled; see
 - Each tedi runs two delegated tasks at a time by default; more wait in a
   queue. Other delegation limits apply only where an organization policy turns
   them on.
-- An agent session's report of success is not verification. Coding work
-  started by a local runner needs either a commit on `main` or verified
-  versioned skill-run evidence from its held Attempt when the accepted Work
-  declares that artifact. Without either it settles as failed. After success, Work is
+- An agent session's report of success is not verification. Coding Work
+  finished by a local runner usually needs a commit on `main`. Work accepted
+  with a different deliverable needs the matching proof from its admitted
+  Attempt; see [Local runner](./agent-guide.md#local-runner). Work can be
   completed by its owner, steward or an organization admin, or by the runner
-  on their behalf once it has verified the evidence.
+  when policy permits and it has verified the evidence.
 - The source launcher makes no model calls by default. You can
   [use a local model](./getting-started.md#use-a-model-on-your-computer)
   or [pay for Workers AI](./getting-started.md#use-workers-ai) through your

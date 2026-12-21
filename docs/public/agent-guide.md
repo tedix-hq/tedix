@@ -109,7 +109,7 @@ If the organization is ambiguous, choose one first. You can change either
 selection before authorizing.
 
 **Minimal** includes only these scopes: `openid` identifies the account, `profile` reads
-the profile and lists the caller's organizations and their workspace surfaces,
+the profile and lists the caller's organizations and workspaces,
 `email` reads the email address, and `offline_access` keeps the host signed in.
 There are no Work, document, app, memory, skill, messaging, settings or connected
 provider permissions in Minimal. The resource must register `profile` and
@@ -189,7 +189,8 @@ to sign in again after admission. If an invited organization is missing,
 ask the inviter to confirm access. The CLI and plugin keep separate
 sign-ins. Never ask for a password, browser cookie or token.
 
-Run `tedix auth status` to check the selected workspace and granted scopes.
+Run `tedix -w CLI_PROFILE --organization ORG_SLUG auth status` to check the
+selected workspace and granted scopes.
 That login authenticates the **owner**, not the agent. For continuing work under
 an attributable agent identity, use `tedix agent start --help`, then start an
 external-agent session from the owner's authorized workspace. Agents use the
@@ -198,10 +199,7 @@ CLI or plugin sign-in plus a machine identity of their own: the first
 limited to the MCP tools it may use. No API key is created for an agent. The
 agent's own identity only opens its session; Work it starts, keeps alive,
 settles and completes runs under that session and under nothing wider. API keys
-remain for operations and CI jobs only. The CLI no longer signs agents in with
-an API key: it removes profiles that hold only a stored key, and the next
-`tedix agent start` on that machine registers a new identity from the owner's
-signed-in terminal. Revoke any leftover "External agent …" key in Settings.
+remain for operations and CI jobs only.
 The CLI reads the
 harness session id (`CLAUDE_CODE_SESSION_ID` or the Codex chat id); set
 `--agent-harness` to select the matching native id when a launcher supplies
@@ -223,12 +221,8 @@ unpinned (`unpinned:<model>@<harness>/<version>`) instead of failing.
 The first bootstrap names the profile's principal for the machine and user
 (`local-<user>-<machine>`) unless you pass `--agent-key`; every later Claude
 Code or Codex session on that profile gets its own Agent-Session under the same
-principal. A profile whose principal is named for one harness (for example
-`codex-…`) serves only that harness; another harness bootstraps its own
-`<harness>-local-<user>-<machine>` principal on the same workspace. A session an
-older CLI started under such a principal for another harness acts under the
-stable successor key (the same harness and a UUID derived from the old key)
-with its own principal instead. On the first bootstrap, pass `--agent-scopes` with only the MCP
+principal. A principal dedicated to one harness cannot be used by another
+harness. On the first bootstrap, pass `--agent-scopes` with only the MCP
 capabilities the task needs; omitting it requests the default broad capability
 set. `tedix work` also needs `mcp:catalog.read` to find Work tools, so include it
 with `mcp:work.read` and `mcp:work.write`. Scopes are fixed at enrollment: a
@@ -237,7 +231,7 @@ anything. If enrollments conflict or lack catalog read, the signed-in owner can
 request a replacement for new sessions in the same workspace, for example:
 
 ```sh
-tedix -w connect agent repair --organization ORG_ID --agent-harness opencode \
+tedix -w connect --organization ORG_ID agent repair --agent-harness opencode \
   --agent-scopes mcp:work.read,mcp:work.write,mcp:catalog.read
 ```
 
@@ -341,7 +335,8 @@ origin, not the truth of user-authored content or permission to execute work.
 Discover the callable in the same Connect session you will use to call it.
 Search by tool name, for example
 `discover.search({ query: "list_work_items", limit: 3 })`. To inspect its input,
-pass the full callable returned by search to `discover.describe`.
+pass the full callable returned by search to `discover.describe`, for example
+`discover.describe({ callable: "work.list_work_items" })`.
 
 If discovery returns `work.list_work_items`, as it does with an
 organization-scoped Connect CLI call, pass the Work arguments directly.
@@ -429,15 +424,16 @@ the `code` tool. The commands below use the installed `tedix` CLI when an
 operator has authorized access to an organization:
 
 ```bash
-tedix -w acme auth status
-tedix -w acme ask "Summarize the active work and cite its evidence."
+tedix -w CLI_PROFILE --organization ORG_SLUG auth status
+tedix -w CLI_PROFILE --organization ORG_SLUG ask "Summarize the active work and cite its evidence."
 ```
 
-Here and below, replace `acme` with the authenticated CLI workspace.
+Replace `CLI_PROFILE` with the authenticated CLI profile and `ORG_SLUG` with
+the organization to operate on.
 
 Choose the path deliberately:
 
-| Lane                        | Use it for                                                       |
+| Command                     | Use it for                                                       |
 | --------------------------- | ---------------------------------------------------------------- |
 | Home via `tedix ask`        | Durable work, rationale, approvals, delegation, and run evidence |
 | Code Mode via `tedix code`  | Direct, bounded discovery and stateless calls                    |
@@ -446,11 +442,11 @@ Choose the path deliberately:
 For Code Mode, discover first:
 
 ```bash
-tedix -w acme code \
+tedix -w CLI_PROFILE --organization ORG_SLUG code \
   'async () => await discover.search({ query: "work items", limit: 5 })'
 ```
 
-Request `includeParameters: true` only for the few callables you intend to use.
+Use `discover.describe` for the exact schema of the callable you intend to use.
 Never invent a callable, namespace, schema, or permission.
 
 ### Read gateway sign-in and permission errors
@@ -897,8 +893,8 @@ Connect for that one command:
 
 ```bash
 TEDIX_MCP_URL=https://connect.mcp.tedix.dev/mcp \
-  tedix --organization <org> --workspace <workspace> code \
-  'async () => await billing.list_usage_resets({})' --json
+  tedix -w CLI_PROFILE --organization ORG_SLUG code \
+  'async () => await discover.search({ query: "get_work_items_by_id", limit: 3 })' --json
 ```
 
 The CLI exchanges the session's current credential at
@@ -969,7 +965,7 @@ wait rather than retrying at once.
 ### Delegate from a lead session
 
 Work priority is `low`, `normal` (default), `high` or `urgent`. Use
-`tedix -w acme work create "<title>" --kind coding --project <project-id>
+`tedix -w CLI_PROFILE --organization ORG_SLUG work create "<title>" --kind coding --project <project-id>
 --priority high`, `work accept <id> --done-when "<outcome>" --priority urgent`,
 or `work priority <id> normal`. MCP callers use the discovered
 `create_work_items`, `accept_work_item` and `update_work_item_specification`
@@ -983,7 +979,7 @@ When one lead session talks to the user and hands work to subagents or other
 sessions, register each hand-off as a Work Item in one call:
 
 ```bash
-tedix -w acme work delegate "Rewrite the CLI reference" \
+tedix -w CLI_PROFILE --organization ORG_SLUG work delegate "Rewrite the CLI reference" \
   --done-when "docs:public:check passes on main" --via subagent --to docs-pass
 ```
 
@@ -994,7 +990,7 @@ open delegations, at most eight. Other sessions do not see them. Settle one
 with its outcome:
 
 ```bash
-tedix -w acme work delegate --done <id> --note "Merged; docs check green"
+tedix -w CLI_PROFILE --organization ORG_SLUG work delegate --done WORK_ID --note "Landed on main; public docs check passed"
 ```
 
 When a run needs a person, reuse an equivalent open Work Interaction or create
@@ -1003,8 +999,8 @@ Work ownership, and link the result they need to review. Do not settle a
 successful result to create a question.
 
 ```bash
-tedix -w acme work interaction-create --input '{"workItemId":"<work-id>","kind":"question","subject":"Send the prepared reply?","prompt":"Draft: /docs/example-reply","reason":"Only the requesting person can send this reply.","requestedFrom":{"type":"user","id":"<user-id>"}}'
-tedix -w acme work wait <work-id> --input '{"interactionId":"<request-id>","timeoutMs":0}'
+tedix -w CLI_PROFILE --organization ORG_SLUG work interaction-create --input '{"workItemId":"<work-id>","kind":"question","subject":"Send the prepared reply?","prompt":"Draft: /docs/example-reply","reason":"Only the requesting person can send this reply.","requestedFrom":{"type":"user","id":"<user-id>"}}'
+tedix -w CLI_PROFILE --organization ORG_SLUG work wait WORK_ID --input '{"interactionId":"<request-id>","timeoutMs":0}'
 ```
 
 Save the returned cursor, then read the exact Interaction. If it still needs
@@ -1110,11 +1106,15 @@ resumed turn.
 
 ### How Tedix tracks coding sessions
 
-The [Scheduler](./how-work-is-organized.md#work-run-glossary) handles admission and lifecycle. A Lead is a bound
-execution session; it does not watch local report files or decide when another
-session is ready. Register inside the executing session with `tedix session start`,
-report liveness with `tedix session heartbeat`, and report the outcome with
-`tedix session done` or `tedix session fail`.
+The [Scheduler](./how-work-is-organized.md#work-run-glossary) handles admission
+and lifecycle. The local runner manages admission, heartbeats and settlement
+for the sessions it starts. When using the CLI to manage your own session,
+register its identity with `tedix agent start`, then run
+`tedix session start "<title>" --project PROJECT_ID --work-item WORK_ID`
+inside the executing session. Report liveness with `tedix session heartbeat`
+and the outcome with `tedix session done "<note>"` or
+`tedix session fail "<note>"`. Use the same CLI profile and organization
+throughout.
 
 The server records a stale event after N without a heartbeat and retires the
 Attempt at 2N. N is half the server-issued lease (currently 2.5 minutes); the
@@ -1163,8 +1163,9 @@ Attempt. Event content carries identifiers, never instructions or credentials.
 
 ### Local runner
 
-`tedix runner serve --executor <codex|claude-code|cursor|antigravity|opencode|devin|t3|tedi|any-local>` runs on a
-person's machine and picks up Work assigned to that executor. A tedi runner
+`tedix runner serve --executor EXECUTOR --workspace CLI_PROFILE --organization ORG_SLUG`
+runs on a person's machine and picks up Work assigned to that executor. For
+the current executor names and options, run `tedix runner serve --help`. A tedi runner
 (`--executor tedi --tedi <slug>`) has a tedi do the task in the run checkout
 through the Mac's machine tools and needs the machine's write tools switched on.
 Each machine tool call the Mac answers is recorded locally in
@@ -1179,8 +1180,7 @@ own Attempt and request budget.
 
 A runner belongs to one workspace. For example, the same executor enrolled under two
 workspaces of an organization runs as two runners, each with its own
-folder, lock and run state under `~/.tedix/dispatchers/`. On upgrade the
-host agent renames a runner's folder to the new name itself.
+folder, lock and run state under `~/.tedix/dispatchers/`.
 
 To use the T3 executor for several projects in one organization, install one
 host agent duty per project with `tedix runner serve --executor t3 --project <UUID>
@@ -1332,7 +1332,6 @@ previous names.
 | `placement-escalated`        | `routing-escalated`        |
 | `placement-failover`         | `routing-failover`         |
 | `session-result-warning`     | `lane-result-warning`      |
-| `runner-directory-moved`     | `lane-moved`               |
 
 Lease, throughput and recovery events such as `admitted`, `settled` and
 `skipped` keep their names. The Work event ledger is unchanged.
@@ -1440,10 +1439,16 @@ summary document: Work completed in the last 24 hours, CI and Ship counts and
 red minutes, the queue per executor and what runs next. Counts, cadence and
 executors change through `improve_skills` on that skill, never through code.
 
-The machine only executes: one `tedix runner serve --executor <name> --project
-<project id> --coordinated --accept-proposed` per executor, each a runner the
-Tedix host agent starts and keeps running (`tedix runner serve --install`), with
-`--max` caps that fit the machine. A tedi's manifest cannot accept Work,
+Install one runner per executor and project. The Tedix host agent keeps each
+runner running:
+
+```sh
+tedix runner serve --executor EXECUTOR --project PROJECT_ID \
+  --workspace CLI_PROFILE --organization ORG_SLUG \
+  --coordinated --accept-proposed --install
+```
+
+A tedi's manifest cannot accept Work,
 so a fix or scout item the shift files stays proposed until the runner for
 its executor accepts it from the item's `## Done when` section
 (`--accept-proposed`). A local chat or script is no longer part of the loop;
