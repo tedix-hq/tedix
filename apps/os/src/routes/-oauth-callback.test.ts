@@ -10,14 +10,8 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 const callbackState = vi.hoisted(() => ({
-	connectError: undefined as string | undefined,
-	status: undefined as string | undefined,
-	reason: undefined as string | undefined,
-	provider: undefined as string | undefined,
 	cimdState: undefined as string | undefined,
 	cimdCode: undefined as string | undefined,
-	cimdIss: undefined as string | undefined,
-	cimdError: undefined as string | undefined,
 }));
 const redeem = vi.hoisted(() => vi.fn());
 const settle = vi.hoisted(() => vi.fn());
@@ -37,6 +31,7 @@ vi.mock("@/lib/api", () => ({
 import { Route } from "./_session/_chrome-free/oauth.callback";
 import {
 	CONNECT_FLOW_KEY,
+	CONNECTION_COMPLETE_MESSAGE,
 	CONNECTION_FAILED_MESSAGE,
 } from "@/lib/connections-messages";
 
@@ -49,7 +44,7 @@ await (
 	Route.options.component as { preload?: () => Promise<unknown> }
 ).preload?.();
 
-async function render(strict = true) {
+async function render() {
 	(
 		globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 	).IS_REACT_ACT_ENVIRONMENT = true;
@@ -57,13 +52,7 @@ async function render(strict = true) {
 	const root = createRoot(container);
 	await act(async () =>
 		root.render(
-			strict
-				? createElement(
-						StrictMode,
-						null,
-						createElement(Route.options.component!),
-					)
-				: createElement(Route.options.component!),
+			createElement(StrictMode, null, createElement(Route.options.component!)),
 		),
 	);
 	return { container, root };
@@ -94,12 +83,6 @@ describe("oauth callback correlation", () => {
 		settle.mockReset();
 		callbackState.cimdState = undefined;
 		callbackState.cimdCode = undefined;
-		callbackState.cimdIss = undefined;
-		callbackState.cimdError = undefined;
-		callbackState.connectError = undefined;
-		callbackState.status = undefined;
-		callbackState.reason = undefined;
-		callbackState.provider = undefined;
 		window.sessionStorage.clear();
 	});
 
@@ -131,7 +114,7 @@ describe("oauth callback correlation", () => {
 			const { container, root } = await render();
 			try {
 				await actUntil(() => postMessage.mock.calls.length === 1);
-				expect(container.textContent).toContain("Not connected");
+				expect(container.querySelector('[role="alert"]')).not.toBeNull();
 				expect(postMessage).toHaveBeenCalledWith(
 					{ type: CONNECTION_FAILED_MESSAGE, ...flow, reason: expected },
 					window.location.origin,
@@ -157,8 +140,10 @@ describe("oauth callback correlation", () => {
 		const { container, root } = await render();
 		try {
 			await actUntil(() => redeem.mock.calls.length === 1);
-			expect(container.textContent).toContain("Finishing connection");
-			expect(container.textContent).not.toContain("close this window");
+			expect(
+				container.querySelector('[role="status"][aria-busy="true"]'),
+			).not.toBeNull();
+			expect(postMessage).not.toHaveBeenCalled();
 			finish({
 				appId: "provider",
 				scope: "user",
@@ -166,18 +151,25 @@ describe("oauth callback correlation", () => {
 				recorded: true,
 			});
 			await actUntil(() => postMessage.mock.calls.length === 1);
-			expect(container.textContent).toContain("You can close this window");
+			expect(
+				container.querySelector('[role="status"]:not([aria-busy="true"])'),
+			).not.toBeNull();
+			expect(postMessage).toHaveBeenCalledWith(
+				{ type: CONNECTION_COMPLETE_MESSAGE, ...flow },
+				window.location.origin,
+			);
 		} finally {
 			act(() => root.unmount());
 		}
 	});
 
 	it("fails a popup that has no staged flow", async () => {
-		vi.stubGlobal("opener", { postMessage: vi.fn() });
+		const postMessage = vi.fn();
+		vi.stubGlobal("opener", { postMessage });
 		const { container, root } = await render();
 		try {
 			expect(container.querySelector('[role="alert"]')).not.toBeNull();
-			expect(container.textContent).not.toContain("close this window");
+			expect(postMessage).not.toHaveBeenCalled();
 		} finally {
 			act(() => root.unmount());
 		}
@@ -196,9 +188,6 @@ describe("oauth callback correlation", () => {
 			await actUntil(() => postMessage.mock.calls.length === 1);
 			expect(redeem).not.toHaveBeenCalled();
 			expect(container.querySelector('[role="alert"]')).not.toBeNull();
-			expect(container.textContent).toContain(
-				"not started from your own sign-in",
-			);
 			expect(postMessage).toHaveBeenCalledWith(
 				{ type: CONNECTION_FAILED_MESSAGE, ...flow, reason: "ticket_missing" },
 				window.location.origin,
@@ -238,11 +227,11 @@ describe("oauth callback correlation", () => {
 				ticket: "raw-ticket",
 			}),
 		);
-		const { container, root } = await render(false);
+		const { container, root } = await render();
 		try {
 			await actUntil(() => postMessage.mock.calls.length === 1);
 			expect(redeem).not.toHaveBeenCalled();
-			expect(container.textContent).toContain("Not connected");
+			expect(container.querySelector('[role="alert"]')).not.toBeNull();
 			expect(postMessage.mock.calls[0]![0]).toMatchObject({
 				type: CONNECTION_FAILED_MESSAGE,
 				nonce: "refused",
