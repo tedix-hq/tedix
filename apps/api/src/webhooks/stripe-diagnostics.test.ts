@@ -10,10 +10,12 @@ import {
 	vi,
 } from "vite-plus/test";
 import {
-	claimStripeWebhookEvent,
-	hasNewerProcessedStripeWebhookEvent,
 	markStripeWebhookEventFailed,
 	markStripeWebhookEventProcessed,
+} from "@tedix/db/queries/billing/stripe-webhook-lease";
+import {
+	claimStripeWebhookEvent,
+	hasNewerProcessedStripeWebhookEvent,
 } from "@tedix/db/queries/billing/stripe-webhooks";
 import { getStripe } from "../lib/stripe";
 import { handleStripeWebhook } from "./stripe";
@@ -23,6 +25,8 @@ vi.mock("@tedix/db/queries/billing/stripe-webhooks", () => ({
 	applyStripeBillingWebhook: vi.fn(),
 	claimStripeWebhookEvent: vi.fn(),
 	hasNewerProcessedStripeWebhookEvent: vi.fn(),
+}));
+vi.mock("@tedix/db/queries/billing/stripe-webhook-lease", () => ({
 	markStripeWebhookEventFailed: vi.fn(),
 	markStripeWebhookEventProcessed: vi.fn(),
 }));

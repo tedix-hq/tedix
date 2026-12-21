@@ -1,6 +1,6 @@
 /** Canonical billing stripe-webhooks queries. */
 
-import { and, eq, exists, gt, lte, or, type SQL, sql } from "drizzle-orm";
+import { and, eq, exists, gt, lte, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
 import { coreStore } from "../../core-store/dialect";
@@ -14,6 +14,10 @@ import {
 import { buildApplyOrganizationPlanFeaturesStatement } from "../organizations/features";
 import { buildUpdateStripeBillingAccountStatement } from "./billing-accounts";
 import { requireActiveBillingPlan } from "./plans";
+import {
+	buildMarkStripeWebhookEventProcessedStatement,
+	type StripeWebhookLease,
+} from "./stripe-webhook-lease";
 
 export async function claimStripeWebhookEvent(
 	db: DbClient,
@@ -92,62 +96,7 @@ export async function hasNewerProcessedStripeWebhookEvent(
 	return Boolean(newer);
 }
 
-type StripeWebhookLease = Pick<StripeWebhookEvent, "eventId" | "attemptCount">;
 export type StripeBillingWebhookOutcome = "applied" | "skipped_stale";
-
-function ownsStripeWebhookLease(
-	db: DbClient,
-	stripeWebhookEvents: typeof schemaStripeWebhookEvents,
-	lease: StripeWebhookLease,
-) {
-	return and(
-		eq(stripeWebhookEvents.eventId, lease.eventId),
-		eq(stripeWebhookEvents.status, "processing"),
-		eq(stripeWebhookEvents.attemptCount, lease.attemptCount),
-		gt(
-			coreStore(db) === "postgres"
-				? sql`${stripeWebhookEvents.leaseExpiresAt}::timestamptz`
-				: sql`${stripeWebhookEvents.leaseExpiresAt}`,
-			coreStore(db) === "postgres"
-				? sql`now()`
-				: sql`strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
-		),
-	);
-}
-
-function buildMarkStripeWebhookEventProcessedStatement(
-	db: DbClient,
-	input: StripeWebhookLease & {
-		outcome: string | SQL;
-		now: string;
-	},
-	guard?: SQL,
-) {
-	const stripeWebhookEvents = coreTable(db, schemaStripeWebhookEvents);
-	return db
-		.update(stripeWebhookEvents)
-		.set({
-			status: "processed",
-			outcome: input.outcome,
-			leaseExpiresAt: null,
-			lastError: null,
-			processedAt: input.now,
-			updatedAt: input.now,
-		})
-		.where(and(ownsStripeWebhookLease(db, stripeWebhookEvents, input), guard));
-}
-
-export async function markStripeWebhookEventProcessed(
-	db: DbClient,
-	input: StripeWebhookLease & { outcome: string; now: string },
-): Promise<boolean> {
-	const stripeWebhookEvents = coreTable(db, schemaStripeWebhookEvents);
-	const [processed] = await buildMarkStripeWebhookEventProcessedStatement(
-		db,
-		input,
-	).returning({ eventId: stripeWebhookEvents.eventId });
-	return Boolean(processed);
-}
 
 type StripeBillingWebhookProjection = Omit<
 	Parameters<typeof buildUpdateStripeBillingAccountStatement>[1],
@@ -266,23 +215,4 @@ export async function applyStripeBillingWebhook(
 	if (!processed[0])
 		throw new Error("Stripe webhook lease or billing account changed");
 	return processed[0].outcome === "skipped_stale" ? "skipped_stale" : "applied";
-}
-
-export async function markStripeWebhookEventFailed(
-	db: DbClient,
-	input: StripeWebhookLease & {
-		error: string;
-		now: string;
-	},
-): Promise<void> {
-	const stripeWebhookEvents = coreTable(db, schemaStripeWebhookEvents);
-	await db
-		.update(stripeWebhookEvents)
-		.set({
-			status: "failed",
-			leaseExpiresAt: null,
-			lastError: input.error.slice(0, 2_000),
-			updatedAt: input.now,
-		})
-		.where(ownsStripeWebhookLease(db, stripeWebhookEvents, input));
 }

@@ -12,10 +12,12 @@
 
 import type { StripeEnvironment } from "@tedix/api-contract/schemas/billing";
 import {
-	claimStripeWebhookEvent,
-	hasNewerProcessedStripeWebhookEvent,
 	markStripeWebhookEventFailed,
 	markStripeWebhookEventProcessed,
+} from "@tedix/db/queries/billing/stripe-webhook-lease";
+import {
+	claimStripeWebhookEvent,
+	hasNewerProcessedStripeWebhookEvent,
 	type StripeBillingWebhookOutcome,
 } from "@tedix/db/queries/billing/stripe-webhooks";
 import type { Context } from "hono";

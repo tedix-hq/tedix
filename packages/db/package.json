@@ -848,6 +848,7 @@
 		"./queries/billing/ai-credit-estimates": "./src/queries/billing/ai-credit-estimates.ts",
 		"./queries/billing/settlement": "./src/queries/billing/settlement.ts",
 		"./queries/billing/wallet-flush": "./src/queries/billing/wallet-flush.ts",
+		"./queries/billing/stripe-webhook-lease": "./src/queries/billing/stripe-webhook-lease.ts",
 		"./queries/billing/stripe-webhooks": "./src/queries/billing/stripe-webhooks.ts",
 		"./queries/billing-service-credits/controls": "./src/queries/billing-service-credits/controls.ts",
 		"./queries/billing-service-credits/reservations": "./src/queries/billing-service-credits/reservations.ts",
