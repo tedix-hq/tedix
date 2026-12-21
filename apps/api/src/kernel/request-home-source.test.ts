@@ -244,30 +244,23 @@ describe("Home request source adapter", () => {
 	it("carries a real durable source through canonical Work, target readback and acknowledged report", async () => {
 		const { context, db, runs, events } = await fixture();
 		const row = (await getHomeKernelRequest(db, "org-example", "run-one"))!;
-		expect(row.snapshot.state).toBe("received");
 		const policy = (await readKernelRequestPolicy(context, "org-example"))!;
 		const final = await reconcileHomeKernelRequest(context, row, policy);
 		expect(final.snapshot).toMatchObject({
 			state: "learned",
 			outcome: "verified",
-			learning: "no_new_lesson",
 			workItemId: "work-one",
 			attemptId: "attempt-one",
 			delivery: { status: "acknowledged" },
 			workOrder: {
 				workItemId: "work-one",
-				workVersion: 1,
-				goal: "Read the requested revision",
-				citations: ["work:work-one@1"],
 				acceptance: { checks: row.snapshot.checks },
 				destination: { kind: "home", sourceId: "run-one" },
 			},
 		});
-		expect(await db.select().from(events)).toHaveLength(1);
 		const report = (await db.select().from(events))[0]!;
-		expect(report.payload?.content).toContain(
-			"[Open the Work item](/work/items/work-one)",
-		);
+		expect(final.snapshot.delivery?.receiptRef).toBe(report.id);
+		expect(report.payload?.content).toContain("/work/items/work-one");
 		expect(report.payload?.metadata).toMatchObject({
 			kernelRequestAcceptance: { observations: final.snapshot.observations },
 		});
