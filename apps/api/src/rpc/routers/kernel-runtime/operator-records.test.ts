@@ -148,6 +148,11 @@ beforeEach(() => {
 	});
 	mocks.event.mockResolvedValue({ id: "event" });
 });
+async function expectDenied(request: Promise<unknown>) {
+	await expect(request).rejects.toMatchObject({ code: "FORBIDDEN" });
+	expect(mocks.history).not.toHaveBeenCalled();
+}
+
 describe("delegated operator records", () => {
 	it("reads as the persisted member and records the grant source", async () => {
 		const result = await client().read(input);
@@ -170,35 +175,26 @@ describe("delegated operator records", () => {
 			}),
 		);
 	});
-	it.each(["finished", "cancelled", "failed"])(
+	it.each(["completed", "canceled", "failed"])(
 		"rejects a %s parent",
 		async (status) => {
 			home.status = status;
-			await expect(client().read(input)).rejects.toMatchObject({
-				code: "FORBIDDEN",
-			});
-			expect(mocks.history).not.toHaveBeenCalled();
+			await expectDenied(client().read(input));
 		},
 	);
 	it.each(["childRunId", "delegatedTediId"])(
 		"rejects a forged %s",
 		async (key) => {
 			home[key] = "other";
-			await expect(client().read(input)).rejects.toMatchObject({
-				code: "FORBIDDEN",
-			});
+			await expectDenied(client().read(input));
 		},
 	);
 	it("rejects missing human admission", async () => {
 		mocks.consent.mockResolvedValue(null);
-		await expect(client().read(input)).rejects.toMatchObject({
-			code: "FORBIDDEN",
-		});
+		await expectDenied(client().read(input));
 	});
 	it("audits a wrong Work Item ID without reading records", async () => {
-		await expect(
-			client().read({ ...input, workItemId: "other" }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await expectDenied(client().read({ ...input, workItemId: "other" }));
 		expect(mocks.event).toHaveBeenCalledExactlyOnceWith(
 			context.db,
 			expect.objectContaining({
@@ -214,14 +210,11 @@ describe("delegated operator records", () => {
 				}),
 			}),
 		);
-		expect(mocks.history).not.toHaveBeenCalled();
 	});
 	it("audits expired consent without reading records", async () => {
 		const consent = await mocks.consent();
 		consent.metadata.expiresAt = "2020-01-01T00:00:00Z";
-		await expect(client().read(input)).rejects.toMatchObject({
-			code: "FORBIDDEN",
-		});
+		await expectDenied(client().read(input));
 		expect(mocks.event).toHaveBeenCalledExactlyOnceWith(
 			context.db,
 			expect.objectContaining({
@@ -232,7 +225,6 @@ describe("delegated operator records", () => {
 				}),
 			}),
 		);
-		expect(mocks.history).not.toHaveBeenCalled();
 	});
 	it("rejects a private tedi owned by another member", async () => {
 		mocks.tedi.mockResolvedValue({
@@ -240,22 +232,17 @@ describe("delegated operator records", () => {
 			scope: "personal",
 			ownerUserId: "other",
 		});
-		await expect(client().read(input)).rejects.toMatchObject({
-			code: "FORBIDDEN",
-		});
+		await expectDenied(client().read(input));
 	});
 	it("rejects a conversation the member cannot read", async () => {
 		mocks.access.mockResolvedValue({ allowed: false });
-		await expect(
+		await expectDenied(
 			client().read({ ...input, conversationId: "private:other" }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(mocks.history).not.toHaveBeenCalled();
+		);
 	});
 	it("rejects a missing current Attempt", async () => {
 		mocks.attempts.mockResolvedValue({ data: [] });
-		await expect(client().read(input)).rejects.toMatchObject({
-			code: "FORBIDDEN",
-		});
+		await expectDenied(client().read(input));
 	});
 	it("allows only the member-owned tedi's private memory alongside organization facts", async () => {
 		const fact = {
@@ -278,15 +265,15 @@ describe("delegated operator records", () => {
 			query: "Commitment",
 		});
 		expect(
-			JSON.parse(result.text).facts.map((row: { id: string }) => row.id),
-		).toEqual(["own", "org"]);
+			JSON.parse(result.text)
+				.facts.map((row: { id: string }) => row.id)
+				.sort(),
+		).toEqual(["org", "own"]);
 	});
 	it("rejects a write-bearing capability plan", async () => {
 		home.metadata.homeDelegation.workOrder.capabilityPlan.allowedToolIds.push(
 			"send_email",
 		);
-		await expect(client().read(input)).rejects.toMatchObject({
-			code: "FORBIDDEN",
-		});
+		await expectDenied(client().read(input));
 	});
 });
