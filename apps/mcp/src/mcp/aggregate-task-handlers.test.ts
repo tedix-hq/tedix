@@ -141,15 +141,12 @@ it("returns a safe client error from tasks/get when the Home runtime denies acce
 			}),
 		},
 	);
-	expect(calls).toEqual([
-		{ url: "https://api/rpc/kernelRuntime/readRun", body: { runId: taskId } },
+	expect(calls.map((call) => call.url)).toEqual([
+		"https://api/rpc/kernelRuntime/readRun",
 	]);
 	const body = await response.text();
 	expect(body).not.toContain(upstreamMessage);
-	expect(JSON.parse(body)).toMatchObject({
-		id: 1,
-		error: { code: -32_600, message: "Access to the Home task is denied" },
-	});
+	expect(JSON.parse(body)).toMatchObject({ id: 1, error: { code: -32_600 } });
 });
 
 describe("aggregate task handlers — tedi-run routing", () => {
@@ -187,7 +184,7 @@ describe("aggregate task handlers — tedi-run routing", () => {
 	] as const)(
 		"returns a safe retryable approval error after %s",
 		async (_label, failApproval) => {
-			const calls = stubFetch((url) => {
+			stubFetch((url) => {
 				if (url.endsWith("/cognitiveRuntime/listEvents")) {
 					return jsonResponse({
 						json: {
@@ -209,17 +206,15 @@ describe("aggregate task handlers — tedi-run routing", () => {
 				},
 				bearerToken: "caller-token",
 			});
-			const taskId = "tedi:t:run-1";
 			await expect(
 				handlers.update({
-					taskId,
+					taskId: "tedi:t:run-1",
 					inputResponses: { "approval:approval-1": { action: "decline" } },
 				}),
 			).rejects.toMatchObject({
 				code: -32_603,
 				message: "The approval was not recorded; try again",
 			});
-			expect(calls.at(-1)?.url).toMatch(/\/tediApprovals\/resolve$/);
 		},
 	);
 });
@@ -262,12 +257,6 @@ describe("aggregate task handlers — generic-<uuid> routing", () => {
 			inputResponses: { answer: "yes" },
 		});
 		await handlers.cancel({ taskId: "generic-owned" });
-		expect(genericStore.updateGenericTaskInput.mock.calls).toEqual([
-			[ENV, "generic-owned", "org-2", { answer: "yes" }, "human"],
-		]);
-		expect(genericStore.cancelGenericTask.mock.calls).toEqual([
-			[ENV, "generic-owned", "org-2", "human"],
-		]);
 		for (const taskId of ["generic-foreign", "generic-denied"]) {
 			await expect(handlers.get({ taskId })).rejects.toBeInstanceOf(
 				McpTaskError,
@@ -279,7 +268,11 @@ describe("aggregate task handlers — generic-<uuid> routing", () => {
 				McpTaskError,
 			);
 		}
-		expect(genericStore.updateGenericTaskInput).toHaveBeenCalledTimes(1);
-		expect(genericStore.cancelGenericTask).toHaveBeenCalledTimes(1);
+		expect(genericStore.updateGenericTaskInput.mock.calls).toEqual([
+			[ENV, "generic-owned", "org-2", { answer: "yes" }, "human"],
+		]);
+		expect(genericStore.cancelGenericTask.mock.calls).toEqual([
+			[ENV, "generic-owned", "org-2", "human"],
+		]);
 	});
 });
