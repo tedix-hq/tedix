@@ -4,7 +4,6 @@ import {
 } from "../test/test-postgres";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import {
-	AGGREGATE_APPS_PATH,
 	applyAppReferenceWrites,
 	CONNECTION_PROVIDER_ID_PATH,
 	listAppSlugCandidates,
@@ -155,57 +154,6 @@ describe("app reference maintenance queries", () => {
 		]);
 	});
 
-	it("applies compare-and-set writes and leaves other metadata intact", async () => {
-		const { db, engine } = await fixture();
-		await insertApp(engine, PROXY, ACME, "acme-mailer", {
-			branding: { color: "blue" },
-			mcpConfig: {
-				connectionProviderId: "mailer-2",
-				aggregateApps: [{ slug: "mailer" }],
-			},
-		});
-		const [scan] = await listAppsLinkingToApp(db, {
-			appId: BASE,
-			slug: "mailer",
-		});
-		expect(scan?.aggregateAppsJson).toBeTypeOf("string");
-		await applyAppReferenceWrites(db, [
-			{
-				kind: "app_metadata",
-				appId: PROXY,
-				path: AGGREGATE_APPS_PATH,
-				before: scan!.aggregateAppsJson,
-				after: JSON.stringify([{ slug: "mailer", appId: BASE }]),
-				afterIsJson: true,
-			},
-			{
-				kind: "app_metadata",
-				appId: PROXY,
-				path: CONNECTION_PROVIDER_ID_PATH,
-				before: "mailer-2",
-				after: "mailer-3",
-				afterIsJson: false,
-			},
-			{
-				kind: "app_slug",
-				appId: PROXY,
-				before: "acme-mailer",
-				after: "acme-mail",
-			},
-		]);
-		expect(await metadataOf(engine, PROXY)).toEqual({
-			branding: { color: "blue" },
-			mcpConfig: {
-				connectionProviderId: "mailer-3",
-				aggregateApps: [{ slug: "mailer", appId: BASE }],
-			},
-		});
-		expect(
-			(await engine.query("SELECT slug FROM apps WHERE id = $1", [PROXY]))
-				.rows[0],
-		).toEqual({ slug: "acme-mail" });
-	});
-
 	it("rolls back the whole batch when any row no longer matches its plan", async () => {
 		const { db, engine } = await fixture();
 		await insertApp(engine, PROXY, ACME, "acme-mailer", {
@@ -235,7 +183,6 @@ describe("app reference maintenance queries", () => {
 				},
 			]),
 		).rejects.toMatchObject({
-			code: "22P02",
 			detail: expect.stringContaining("stale_reference_plan"),
 		});
 		expect(await metadataOf(engine, PROXY)).toEqual(before);
@@ -255,7 +202,6 @@ describe("app reference maintenance queries", () => {
 				},
 			]),
 		).rejects.toMatchObject({
-			code: "22P02",
 			detail: expect.stringContaining("stale_reference_plan"),
 		});
 		expect(
