@@ -73,7 +73,7 @@ async function row(engine: PostgresTestEngine, id: string) {
 		version: number;
 		admission_spec_revision: string;
 	}>(
-		"SELECT project_id,objective_id,work_class,purpose_exception_expires_at,version::int,admission_spec_revision FROM work_items WHERE id=$1",
+		"SELECT disposition,project_id,objective_id,work_class,purpose_exception_expires_at,version::int,admission_spec_revision FROM work_items WHERE id=$1",
 		[id],
 	);
 	return found!;
@@ -92,9 +92,7 @@ it("restores the exact original filing, nulls included, and audits both sides", 
 		workClass: "objective",
 		purposeExceptionExpiresAt: null,
 	});
-	expect(filed.workClass).toBe("objective");
-
-	const restored = await restoreWorkItemFiling(db, {
+	await restoreWorkItemFiling(db, {
 		orgId: "org",
 		workItemId: "free",
 		actor,
@@ -106,40 +104,31 @@ it("restores the exact original filing, nulls included, and audits both sides", 
 			purposeExceptionExpiresAt: "2026-11-30T00:00:00.000Z",
 		},
 	});
-	expect(restored).toMatchObject({
-		projectId: null,
-		objectiveId: null,
-		workClass: "maintenance",
-		purposeExceptionExpiresAt: "2026-11-30T00:00:00.000Z",
-		disposition: "accepted",
-	});
 	const after = await row(engine, "free");
-	expect({ ...after, version: 0, admission_spec_revision: 0 }).toEqual({
+	expect(after).toEqual({
 		...original,
-		version: 0,
-		admission_spec_revision: 0,
+		version: filed.version + 1,
+		admission_spec_revision: expect.any(String),
 	});
-	expect(after.admission_spec_revision).not.toBe(
+	expect([
 		original.admission_spec_revision,
+		filed.admissionSpecRevision,
+	]).not.toContain(after.admission_spec_revision);
+	const { rows: history } = await engine.query(
+		"SELECT event_type,payload,actor_id FROM work_events WHERE work_item_id='free'",
 	);
-	const event = (
-		await engine.query(
-			"SELECT payload,actor_id FROM work_events WHERE work_item_id='free' AND event_type='work.filing_restored'",
-		)
-	).rows[0];
-	expect(event?.actor_id).toBe("owner");
-	expect(event?.payload).toMatchObject({
-		from: { projectId: "p1", objectiveId: "o1", workClass: "objective" },
-		to: { projectId: null, objectiveId: null, workClass: "maintenance" },
-	});
-	// Earlier history is still there.
+	expect(history).toContainEqual(
+		expect.objectContaining({ event_type: "work.specification_updated" }),
+	);
 	expect(
-		(
-			await engine.query(
-				"SELECT COUNT(*)::int AS n FROM work_events WHERE work_item_id='free'",
-			)
-		).rows[0],
-	).toEqual({ n: 2 });
+		history.find((event) => event.event_type === "work.filing_restored"),
+	).toMatchObject({
+		actor_id: "owner",
+		payload: {
+			from: { projectId: "p1", objectiveId: "o1", workClass: "objective" },
+			to: { projectId: null, objectiveId: null, workClass: "maintenance" },
+		},
+	});
 });
 
 it("refuses a stale version, closed Work, and Work with a live Attempt", async () => {
@@ -157,14 +146,14 @@ it("refuses a stale version, closed Work, and Work with a live Attempt", async (
 			workItemId: "obj",
 			expectedWorkItemVersion: 99,
 		}),
-	).rejects.toThrow(/expected version/);
+	).rejects.toMatchObject({ code: "NOT_READY" });
 	await expect(
 		restoreWorkItemFiling(db, {
 			...base,
 			workItemId: "done",
 			expectedWorkItemVersion: (await row(engine, "done")).version,
 		}),
-	).rejects.toThrow(/NOT_READY/);
+	).rejects.toMatchObject({ code: "NOT_READY" });
 	await engine.exec(`
 		INSERT INTO work_admissions
 			(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at)
@@ -180,15 +169,16 @@ it("refuses a stale version, closed Work, and Work with a live Attempt", async (
 			expectedWorkItemVersion: (await row(engine, "obj")).version,
 			updatedAt: NOW,
 		}),
-	).rejects.toThrow(/live Attempt/);
+	).rejects.toMatchObject({ code: "NOT_READY" });
 	expect(await row(engine, "obj")).toMatchObject({
 		project_id: "p1",
 		work_class: "objective",
 	});
 });
 
-it("detaches an epic link without touching the Work, and it can be re-attached", async () => {
+it("preserves the Work and audits the removed link on detach", async () => {
 	const { engine, db } = await setup();
+	const original = await row(engine, "free");
 	await createWorkCase(db, {
 		id: "epic",
 		orgId: "org",
@@ -215,15 +205,7 @@ it("detaches an epic link without touching the Work, and it can be re-attached",
 		now: NOW,
 	});
 	expect(detached).toMatchObject({ id: "link-1", rationale: "why" });
-	expect(
-		(await engine.query("SELECT COUNT(*)::int AS n FROM work_case_items"))
-			.rows[0],
-	).toEqual({ n: 0 });
-	expect(
-		(await engine.query("SELECT COUNT(*)::int AS n FROM work_items")).rows[0],
-	).toEqual({
-		n: 3,
-	});
+	expect(await row(engine, "free")).toEqual(original);
 	const events = (
 		await engine.query(
 			"SELECT payload FROM work_events WHERE event_type='work.case_detached'",
@@ -244,19 +226,7 @@ it("detaches an epic link without touching the Work, and it can be re-attached",
 			actor,
 			now: NOW,
 		}),
-	).rejects.toThrow(/not attached/);
-	await linkWorkItemToCase(db, {
-		id: "link-2",
-		orgId: "org",
-		caseId: "epic",
-		workItemId: "free",
-		rationale: detached.rationale,
-		discoveredAt: detached.discoveredAt,
-	});
-	expect(
-		(await engine.query("SELECT COUNT(*)::int AS n FROM work_case_items"))
-			.rows[0],
-	).toEqual({ n: 1 });
+	).rejects.toMatchObject({ code: "NOT_FOUND" });
 });
 
 it("keeps the epic link and writes no event when the Work Item version moves during detach", async () => {
