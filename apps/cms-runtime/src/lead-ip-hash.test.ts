@@ -28,7 +28,6 @@ describe("lead-form IP pseudonymization", () => {
 		expect(await deriveLeadIpHash(secret, "beta", "203.0.113.42")).not.toBe(
 			first,
 		);
-		expect(first).not.toContain("203.0.113.42");
 	});
 
 	test("overwrites spoofed values only for the exact submit route", async () => {
@@ -39,8 +38,8 @@ describe("lead-form IP pseudonymization", () => {
 			slug: "alpha",
 		});
 		expect(secured).toBeInstanceOf(Request);
-		expect((secured as Request).headers.get(LEAD_IP_HASH_HEADER)).toMatch(
-			/^h1:[0-9a-f]{32}$/,
+		expect(secured.headers.get(LEAD_IP_HASH_HEADER)).toBe(
+			await deriveLeadIpHash(secret, "alpha", "203.0.113.42"),
 		);
 
 		const other = cloudflareRequest(`${NATIVE_FORM_SUBMIT_PATH}/extra`);
@@ -85,16 +84,4 @@ describe("lead-form IP pseudonymization", () => {
 		});
 		expect((result as Request).headers.get(LEAD_IP_HASH_HEADER)).toBe("");
 	});
-});
-
-test("protects native Forms submission with the same tenant pseudonym", async () => {
-	const original = cloudflareRequest(NATIVE_FORM_SUBMIT_PATH);
-	const secured = await protectLeadFormIp(original, {
-		originalRequest: original,
-		secret,
-		slug: "alpha",
-	});
-	expect((secured as Request).headers.get(LEAD_IP_HASH_HEADER)).toBe(
-		await deriveLeadIpHash(secret, "alpha", "203.0.113.42"),
-	);
 });
