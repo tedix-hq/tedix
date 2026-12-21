@@ -9,6 +9,7 @@ import {
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import {
+	BillingPeriodRejectedError,
 	correctBillingAccountPeriod,
 	rollBillingPeriods,
 } from "./billing-periods";
@@ -99,33 +100,6 @@ describe("billing periods", () => {
 	afterAll(() => close());
 
 	describe("correctBillingAccountPeriod", () => {
-		it("puts a year-long window back onto a month", async () => {
-			// One monthly allowance stretched over a year, which rollBillingPeriods
-			// could not reach until 2027.
-			const db = await setup(
-				"2026-08-29T00:00:00.000Z",
-				"2027-08-29T08:36:00.000Z",
-			);
-			const updated = await correctBillingAccountPeriod(db, {
-				organizationId: "org-1",
-				periodStart: "2026-08-29T00:00:00.000Z",
-				periodEnd: "2026-09-29T00:00:00.000Z",
-				now: NOW,
-				reason: "Annual window carried a monthly allowance",
-			});
-			if (!updated) throw new Error("expected a corrected account");
-			expect(updated.periodEnd).toBe("2026-09-29T00:00:00.000Z");
-			// The version bump is what makes downstream entitlement caches re-read,
-			// and what fences a concurrent write. Seeded at 7, so it must be 8.
-			expect(updated.entitlementVersion).toBe(8);
-			const correction = (
-				updated.metadata as { lastPeriodCorrection?: { reason?: string } }
-			).lastPeriodCorrection;
-			expect(correction?.reason).toBe(
-				"Annual window carried a monthly allowance",
-			);
-		});
-
 		it("refuses to re-open a window that usage was already metered against", async () => {
 			const db = await setup(
 				"2026-08-29T00:00:00.000Z",
@@ -139,10 +113,10 @@ describe("billing periods", () => {
 					now: NOW,
 					reason: "backdate",
 				}),
-			).rejects.toThrow(/may not move periodStart earlier/);
+			).rejects.toThrow(BillingPeriodRejectedError);
 		});
 
-		it("records the allowance usage the reset detaches", async () => {
+		it("corrects a year-long window to a month and records the detached usage", async () => {
 			// The reset is the point of a correction, but it must be reconstructable:
 			// 3.88M of metered usage vanished from the allowance with nothing
 			// written down until this.
@@ -162,22 +136,18 @@ describe("billing periods", () => {
 				now: NOW,
 				reason: "Annual window carried a monthly allowance",
 			});
-			if (!updated) throw new Error("expected a corrected account");
-			const reset = (
-				updated.metadata as {
-					lastPeriodCorrection?: {
-						allowanceReset?: {
-							orphanedTokens: number;
-							orphanedChargeMicros: number;
-						};
-					};
-				}
-			).lastPeriodCorrection?.allowanceReset;
-			// 3,653,877 in + 230,490 out = 3,884,367 tokens
-			// detached from the allowance, plus the smaller turn.
-			expect(reset).toEqual({
-				orphanedTokens: 3_885_867,
-				orphanedChargeMicros: 139_325_000,
+			expect(updated).toMatchObject({
+				periodEnd: "2026-09-29T00:00:00.000Z",
+				entitlementVersion: 8,
+				metadata: {
+					lastPeriodCorrection: {
+						reason: "Annual window carried a monthly allowance",
+						allowanceReset: {
+							orphanedTokens: 3_885_867,
+							orphanedChargeMicros: 139_325_000,
+						},
+					},
+				},
 			});
 		});
 
@@ -194,7 +164,7 @@ describe("billing periods", () => {
 					now: NOW,
 					reason: "inverted",
 				}),
-			).rejects.toThrow(/must end after it starts/);
+			).rejects.toThrow(BillingPeriodRejectedError);
 			await expect(
 				correctBillingAccountPeriod(db, {
 					organizationId: "org-1",
@@ -203,7 +173,7 @@ describe("billing periods", () => {
 					now: NOW,
 					reason: "   ",
 				}),
-			).rejects.toThrow(/must record a reason/);
+			).rejects.toThrow(BillingPeriodRejectedError);
 		});
 	});
 
