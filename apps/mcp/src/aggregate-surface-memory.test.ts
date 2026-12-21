@@ -57,6 +57,7 @@ import {
 	discoveryShardLastR2Key,
 	discoveryShardR2Key,
 	MAX_DISCOVERY_SHARD_L1_ROWS,
+	readShardWithinBudget,
 } from "./aggregate-discovery-shard-storage";
 import { DiscoveryShardRebuildEntrypoint } from "./discovery-shard-rebuild";
 import { hashAggregateCacheKey } from "./lib/cache-key-hash";
@@ -107,6 +108,7 @@ function createR2() {
 					httpMetadata: object.httpMetadata,
 					body: response.body,
 					json: () => response.json(),
+					arrayBuffer: () => response.arrayBuffer(),
 				};
 			}),
 			head: vi.fn(async (key: string) => {
@@ -765,6 +767,23 @@ describe("aggregate snapshot memory", () => {
 			const shards = await loadShards(targeted);
 			expect(r2.bucket.get).toHaveBeenCalledTimes(1);
 			expect(shards?.tools.map((tool) => tool.toolId)).toEqual([acme.slug]);
+		});
+
+		it("serves no shard without an error log when the R2 read stalls", async () => {
+			fakeTimeouts();
+			const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+			const error = vi.spyOn(console, "error").mockImplementation(() => {});
+			r2.bucket.get.mockReturnValueOnce(new Promise(() => {}));
+
+			const read = readShardWithinBudget(
+				env,
+				discoveryShardR2Key(acme, "epoch-stalled"),
+			);
+			await vi.advanceTimersByTimeAsync(2_500);
+
+			await expect(read).resolves.toBeNull();
+			expect(error).not.toHaveBeenCalled();
+			expect(warn).toHaveBeenCalledTimes(1);
 		});
 
 		it("serves readable previous shards when one mount has none after an epoch roll", async () => {

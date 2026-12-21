@@ -9,6 +9,7 @@ import type { AggregateAppEntry, InternalAppTool } from "./aggregate-types";
 import { pruneExpiredCacheEntries } from "./lib/bounded-cache";
 import { hashAggregateCacheKey } from "./lib/cache-key-hash";
 import {
+	CACHE_TIER_BUDGET_MS,
 	StepBudgetExceededError,
 	withCacheReadBudget,
 } from "./lib/step-budget";
@@ -21,6 +22,12 @@ const DISCOVERY_SHARD_L1_TTL_MS = 120_000;
 /** An unchanged graph seen by another isolate does not rewrite its shard. */
 const DISCOVERY_SHARD_REFRESH_MS = 600_000;
 const MAX_DISCOVERY_SHARD_L1_ENTRIES = 64;
+/**
+ * Longest a shard read may run while each stage (get, body, decode) finishes
+ * within its own budget. A slow read only costs a rebuild, which takes far
+ * longer, so a shard that is still arriving is worth waiting for.
+ */
+const DISCOVERY_SHARD_READ_MAX_MS = 2 * CACHE_TIER_BUDGET_MS;
 /**
  * Rows the shard L1 retains across requests. A shard row serializes to about
  * 1.8 KB, so one ~21k-row Connect selection parses to tens of megabytes. An
@@ -181,16 +188,36 @@ export function compileDiscoveryShard(
 	ctx?.waitUntil(run);
 }
 
+/**
+ * Decode a shard body read in full. Piping the R2 stream through a JavaScript
+ * consumer needs the isolate for every chunk; on a busy isolate the body was
+ * still arriving after 2.5 s. Buffering and decoding run in the runtime.
+ */
+async function decodeShardBody(
+	bytes: ArrayBuffer,
+	gzip: boolean,
+	isAbandoned: () => boolean,
+): Promise<DiscoveryShard | undefined> {
+	const text = gzip
+		? await new Response(
+				new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip")),
+			).text()
+		: new TextDecoder().decode(bytes);
+	return isAbandoned() ? undefined : (JSON.parse(text) as DiscoveryShard);
+}
+
 async function readDiscoveryShard(
 	bucket: R2Bucket,
 	key: string,
 	isAbandoned: () => boolean,
+	markProgress: () => void,
 ) {
 	const now = Date.now();
 	const cached = discoveryShardCache.get(key);
 	if (cached && cached.expiresAt > now) return cached;
 	const object = await bucket.get(key);
 	if (!object) return null;
+	markProgress();
 	if (isAbandoned()) {
 		void object.body?.cancel().catch(() => {});
 		return null;
@@ -203,12 +230,14 @@ async function readDiscoveryShard(
 		retainDiscoveryShard(key, reusable);
 		return reusable;
 	}
-	const shard =
-		object.httpMetadata?.contentEncoding === "gzip"
-			? ((await new Response(
-					object.body.pipeThrough(new DecompressionStream("gzip")),
-				).json()) as DiscoveryShard)
-			: await object.json<DiscoveryShard>();
+	const bytes = await object.arrayBuffer();
+	markProgress();
+	if (isAbandoned()) return null;
+	const shard = await decodeShardBody(
+		bytes,
+		object.httpMetadata?.contentEncoding === "gzip",
+		isAbandoned,
+	);
 	if (isAbandoned()) return null;
 	if (!Array.isArray(shard?.tools)) return null;
 	// Expired entries stay reusable for one more L1 window (same builtAt skips
@@ -240,9 +269,29 @@ export async function readShardWithinBudget(
 		? "aggregate_discovery_shard_last_read"
 		: "aggregate_discovery_shard_read";
 	let abandoned = false;
+	let lastProgressAt: number | undefined;
 	try {
-		return await withCacheReadBudget(step, () =>
-			readDiscoveryShard(bucket, key, () => abandoned),
+		// A trip falls through to the previous shard or a rebuild, so it is
+		// expected degradation, not an error.
+		return await withCacheReadBudget(
+			step,
+			() =>
+				readDiscoveryShard(
+					bucket,
+					key,
+					() => abandoned,
+					() => {
+						lastProgressAt = Date.now();
+					},
+				),
+			key,
+			"warn",
+			undefined,
+			"read",
+			{
+				lastProgressAt: () => lastProgressAt,
+				maxMs: DISCOVERY_SHARD_READ_MAX_MS,
+			},
 		);
 	} catch (error) {
 		abandoned = true;

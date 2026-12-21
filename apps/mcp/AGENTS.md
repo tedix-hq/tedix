@@ -202,7 +202,9 @@ after long synchronous work gets its full budget; a budget line names the slow
 buffers its compressed body in the runtime, then decodes it; each finished
 stage (match, body, decode) gets a fresh 2.5 s budget, up to 5 s in total, and
 never past one second before the pre-tool deadline, which it leaves for the R2
-fallback. Caller authorization and tool projections stay local to
+fallback. A discovery shard read works the same way (buffered body, decoded in
+the runtime, up to 5 s while it makes progress); a trip logs at warn and falls
+back to the previous shard or a rebuild. Caller authorization and tool projections stay local to
 the request. The full-content registration snapshot remains a separate cache.
 
 Gateway grant verification, ordinary external-agent session checks and transport
