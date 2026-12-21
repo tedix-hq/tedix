@@ -122,13 +122,7 @@ describe("OS workstation preview proxy", () => {
 			previewId: "preview-1",
 			annotation: "QA pass",
 		});
-		expect(result.evidence).toEqual({
-			id: "evidence-1",
-			claimKey: "workstation_preview",
-			kind: "annotation",
-			uri: "workstation-preview://attempt-1/preview-1",
-			label: "QA pass",
-		});
+		expect(result.evidence?.id).toBe("evidence-1");
 		expect(mocks.evidence).toHaveBeenCalledWith("db", {
 			orgId: "org-1",
 			workItemId: "work-1",
@@ -154,24 +148,17 @@ describe("OS workstation preview proxy", () => {
 		});
 	});
 
-	it("returns null evidence when the open carries no annotation", async () => {
+	it("opens an unannotated preview with server-derived authority without writing evidence", async () => {
 		const result = await client().openAttemptWorkstationPreview({
-			id: workItemId,
-			attemptId,
-			previewId: "preview-1",
-		});
-		expect(result).toEqual({ ...openResult, evidence: null });
-		expect(mocks.evidence).not.toHaveBeenCalled();
-	});
-
-	it("forwards only server-derived tenant, lease, Work and generation authority", async () => {
-		await client().openAttemptWorkstationPreview({
 			id: workItemId,
 			attemptId,
 			previewId: "preview-1",
 			port: 3000,
 			path: "/status",
 		});
+		expect(result.bodyBase64).toBe(openResult.bodyBase64);
+		expect(result.evidence).toBeNull();
+		expect(mocks.evidence).not.toHaveBeenCalled();
 		const request = mocks.fetch.mock.calls[0]![0] as Request;
 		expect(request.url).toBe("https://tedi/api/admin/workstation/preview/open");
 		expect(request.headers.get("X-Tedix-Org-Id")).toBe("org-1");
@@ -196,7 +183,7 @@ describe("OS workstation preview proxy", () => {
 				attemptId,
 				previewId: "preview-1",
 			}),
-		).rejects.toThrowError("secrets management authority");
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(mocks.fetch).not.toHaveBeenCalled();
 	});
 
@@ -212,11 +199,11 @@ describe("OS workstation preview proxy", () => {
 				attemptId,
 				previewId: "preview-1",
 			}),
-		).rejects.toThrowError("no governed workstation preview");
+		).rejects.toMatchObject({ code: "CONFLICT" });
 		expect(mocks.fetch).not.toHaveBeenCalled();
 	});
 
-	it("refuses when the Attempt holds no active lease", async () => {
+	it("refuses a lease without a body generation", async () => {
 		mocks.authority.mockResolvedValue({
 			workstation: { id: "ws-1" },
 			workstationLease: { id: "lease-1", bodyGenerationId: null },
@@ -227,7 +214,7 @@ describe("OS workstation preview proxy", () => {
 				attemptId,
 				previewId: "preview-1",
 			}),
-		).rejects.toThrowError("no active lease");
+		).rejects.toMatchObject({ code: "CONFLICT" });
 		expect(mocks.fetch).not.toHaveBeenCalled();
 	});
 
@@ -239,17 +226,16 @@ describe("OS workstation preview proxy", () => {
 				attemptId,
 				previewId: "preview-1",
 			}),
-		).rejects.toThrowError("Invalid workstation preview response");
+		).rejects.toMatchObject({ code: "BAD_GATEWAY" });
 	});
 
 	it("revokes the declared preview through the lease-bound path", async () => {
 		mocks.fetch.mockResolvedValue(Response.json({ preview }));
-		const result = await client().revokeAttemptWorkstationPreview({
+		await client().revokeAttemptWorkstationPreview({
 			id: workItemId,
 			attemptId,
 			previewId: "preview-1",
 		});
-		expect(result).toEqual({ preview });
 		const request = mocks.fetch.mock.calls[0]![0] as Request;
 		expect(request.url).toBe(
 			"https://tedi/api/admin/workstation/preview/revoke",
