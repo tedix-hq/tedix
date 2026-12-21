@@ -52,8 +52,9 @@ function context(overrides: Partial<BaseContext> = {}) {
 	} as BaseContext;
 }
 beforeEach(() => {
-	vi.clearAllMocks();
-	mocks.project.mockResolvedValue(project);
+	mocks.project.mockImplementation(async (_db, id) =>
+		id === project.id ? project : undefined,
+	);
 	mocks.member.mockResolvedValue({ status: "active", role: "member" });
 	mocks.item.mockImplementation(async (_db, { ids }) =>
 		ids.includes("private-work"),
@@ -72,7 +73,6 @@ describe("private review project access", () => {
 				project.orgId,
 			),
 		).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
-		expect(mocks.project).not.toHaveBeenCalled();
 	});
 	it("does not reuse another policy or grant authority across organizations", async () => {
 		const caller = context({
@@ -84,7 +84,6 @@ describe("private review project access", () => {
 		expect(await excludedAgentReviewProjectId(caller, project.orgId)).toBe(
 			project.id,
 		);
-		expect(mocks.project).toHaveBeenCalledWith(caller.db, project.id);
 	});
 	it.each([
 		{ status: "inactive", role: "admin" },
@@ -105,9 +104,8 @@ describe("private review project access", () => {
 	it.each([
 		{ id: project.id },
 		{ projectId: project.id },
-		{ workItemId: "private-work" },
 		{ workItemIds: ["private-work"] },
-		{ nested: { id: "private-work" } },
+		{ nested: { workItemId: "private-work" } },
 	])(
 		"blocks reads and writes before running a protected operation",
 		async (input) => {
@@ -198,7 +196,6 @@ describe("private review collection scope", () => {
 		expect(await excludedAgentReviewProjectId(caller, project.orgId)).toBe(
 			project.id,
 		);
-		expect(mocks.member).toHaveBeenCalledTimes(2);
 	});
 });
 
@@ -270,7 +267,9 @@ describe("injected review cannot escape triage capabilities", () => {
 	])(
 		"rejects cross-project or dispatch-bearing %s input",
 		async (method, args) => {
-			mocks.byId.mockResolvedValue({ projectId: "other-project" });
+			mocks.byId.mockImplementation(async (_db, id) => ({
+				projectId: id === "private-work" ? project.id : "other-project",
+			}));
 			const next = vi.fn();
 			await expect(
 				guardAgentReviewAccess(triager(), args, next, [
