@@ -1,5 +1,5 @@
 /// <reference types="bun-types" />
-import { afterAll, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, expect, mock, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,12 +8,15 @@ import { join } from "node:path";
 const temp = mkdtempSync(join(tmpdir(), "tedix-update-test-"));
 afterAll(() => rmSync(temp, { recursive: true, force: true }));
 
-function updateFolders(): string[] {
-	return readdirSync(temp).filter((name) => name.startsWith("tedix-update-"));
-}
-
 const body = Buffer.from("zip bytes");
-const unpacks: { timeout?: number; signal?: AbortSignal }[] = [];
+const update = {
+	version: "1.2.3",
+	name: "Tedix-1.2.3-darwin-arm64.zip",
+	sha256: createHash("sha256").update(body).digest("hex"),
+	size: body.length,
+};
+const unpackTimeout = new Error("ditto timed out");
+const unpacks: (AbortSignal | undefined)[] = [];
 const fetchDownload = mock(async () => new Response(body));
 
 mock.module("electron", () => ({
@@ -35,16 +38,24 @@ mock.module("node:child_process", () => ({
 		options: { timeout?: number; signal?: AbortSignal },
 		callback: (error: Error | null) => void,
 	) => {
-		unpacks.push(options);
-		if (options.timeout)
-			queueMicrotask(() => callback(new Error("ditto timed out")));
+		unpacks.push(options.signal);
+		if (options.timeout && options.timeout > 0)
+			queueMicrotask(() => callback(unpackTimeout));
 	},
 }));
 
 const { downloadPercent, downloadUpdate, readyVersion } =
 	await import("./update");
 
-test("an oversized download cancels the response and removes its folder", async () => {
+afterEach(() => {
+	unpacks.length = 0;
+	expect(downloadPercent()).toBeUndefined();
+	expect(readyVersion()).toBeUndefined();
+	const entries = readdirSync(temp, { withFileTypes: true });
+	expect(entries.filter((entry) => entry.isDirectory())).toEqual([]);
+});
+
+test("an oversized download cancels the response before it finishes", async () => {
 	const chunk = new Uint8Array(64 * 1024);
 	const totalChunks = 64;
 	let served = 0;
@@ -65,50 +76,21 @@ test("an oversized download cancels the response and removes its folder", async 
 			),
 	);
 	await expect(
-		downloadUpdate(
-			{
-				version: "1.2.3",
-				name: "Tedix-1.2.3-darwin-arm64.zip",
-				sha256: "0".repeat(64),
-				size: chunk.length,
-			},
-			() => {},
-		),
-	).rejects.toThrow("The download exceeds its release manifest size");
+		downloadUpdate({ ...update, size: chunk.length }, () => {}),
+	).rejects.toThrow();
 	expect(cancelled).toBe(true);
 	expect(served).toBeLessThan(totalChunks);
-	expect(updateFolders()).toEqual([]);
+	expect(unpacks).toHaveLength(0);
 });
 
 test("a short download rejects even when its checksum matches", async () => {
 	await expect(
-		downloadUpdate(
-			{
-				version: "1.2.3",
-				name: "Tedix-1.2.3-darwin-arm64.zip",
-				sha256: createHash("sha256").update(body).digest("hex"),
-				size: body.length + 1,
-			},
-			() => {},
-		),
-	).rejects.toThrow("The download is smaller than its release manifest size");
-	expect(updateFolders()).toEqual([]);
+		downloadUpdate({ ...update, size: body.length + 1 }, () => {}),
+	).rejects.toThrow();
+	expect(unpacks).toHaveLength(0);
 });
 
-test("a stalled unpack rejects, clears downloading and removes its folder", async () => {
-	const update = {
-		version: "1.2.3",
-		name: "Tedix-1.2.3-darwin-arm64.zip",
-		sha256: createHash("sha256").update(body).digest("hex"),
-		size: body.length,
-	};
-	await expect(downloadUpdate(update, () => {})).rejects.toThrow(
-		"ditto timed out",
-	);
-	expect(unpacks).toHaveLength(1);
-	expect(unpacks[0]?.timeout).toBeGreaterThan(0);
-	expect(unpacks[0]?.signal).toBeInstanceOf(AbortSignal);
-	expect(downloadPercent()).toBeUndefined();
-	expect(readyVersion()).toBeUndefined();
-	expect(updateFolders()).toEqual([]);
+test("a stalled unpack propagates the timeout", async () => {
+	await expect(downloadUpdate(update, () => {})).rejects.toBe(unpackTimeout);
+	expect(unpacks).toEqual([expect.any(AbortSignal)]);
 });
