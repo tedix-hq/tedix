@@ -1,6 +1,4 @@
-import { decodeTokenUnsafe, validateToken } from "@tedix/auth/jwt";
 import { verifyGithubActionsWorkloadToken } from "@tedix/auth/github-actions-workload";
-import { WorkloadIdentityError } from "@tedix/auth/workload-oidc";
 import {
 	exchangeGithubActionsWorkloadToken,
 	workloadFederationConfig,
@@ -20,9 +18,8 @@ import {
 	findExternalAgentWorkloadTokenUse,
 } from "@tedix/db/queries/external-agent-identity/workload-tokens";
 import { toJsonRecord } from "@tedix/db/utils/json";
-import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { createError, ErrorCodes } from "../orpc";
 import { warmAgentSessionEntry } from "../../services/organization-interactions";
-import { sha256Hex } from "@tedix/worker-kit/crypto";
 import {
 	authOs as authed,
 	rethrowIdentityError,
@@ -30,73 +27,11 @@ import {
 	rethrowWorkloadIdentityError,
 } from "./external-agent-identity-policy";
 import { m2mBinding } from "./external-agent-principal-payloads";
-
-interface VerifiedWorkloadAssertion {
-	issuer: string;
-	audience: string;
-	subject: string;
-	jti: string;
-	issuedAt: number;
-	expiresAt: number;
-}
-
-/**
- * Accept the client-credentials token an `aih_m2m` principal minted with its
- * own binding client. Only that client's token opens this principal's
- * sessions; the token's scopes are not consulted because the principal's
- * stored ceiling bounds the session credential, and the token itself never
- * reaches the gateway as a session.
- */
-async function verifyM2mBindingToken(
-	context: BaseContext,
-	token: string,
-	binding: { clientId: string },
-): Promise<VerifiedWorkloadAssertion> {
-	let payload;
-	try {
-		payload = await validateToken(token, {
-			projectId: context.env.DESCOPE_PROJECT_ID,
-			baseUrl: context.env.DESCOPE_BASE_URL,
-			auditClaims: {
-				surface: "api:workload-binding",
-				expected: [context.env.DESCOPE_PROJECT_ID],
-			},
-		});
-	} catch (error) {
-		throw new WorkloadIdentityError(
-			"External-agent binding token is invalid",
-			"invalid_token",
-			error,
-		);
-	}
-	if (!payload.client_id || payload.email)
-		throw new WorkloadIdentityError(
-			"External-agent binding token is not a client-credentials token",
-			"invalid_token",
-		);
-	if (payload.client_id !== binding.clientId)
-		throw new WorkloadIdentityError(
-			"Workload identity subject does not match the bound principal",
-			"subject_mismatch",
-		);
-	const now = Math.floor(Date.now() / 1_000);
-	const issued = decodeTokenUnsafe(token);
-	return {
-		// The SDK rewrites a validated issuer to the bare project id; keep the
-		// issuer as emitted so replay rows and audit metadata name the resource.
-		issuer: issued?.iss || payload.iss,
-		audience: Array.isArray(payload.aud)
-			? payload.aud.join(" ")
-			: (payload.aud ?? ""),
-		subject: payload.client_id,
-		jti:
-			typeof payload.jti === "string" && payload.jti
-				? payload.jti
-				: await sha256Hex(token),
-		issuedAt: typeof payload.iat === "number" ? payload.iat : now,
-		expiresAt: payload.exp,
-	};
-}
+import {
+	routeMcpAttributionToLogs,
+	type VerifiedWorkloadAssertion,
+	verifyM2mBindingToken,
+} from "./external-agent-session-auth-helpers";
 
 export const authorizeWorkloadSession = authed.authorizeWorkloadSession.handler(
 	async ({ input, context }) => {
@@ -255,17 +190,6 @@ export const authorizeWorkloadSession = authed.authorizeWorkloadSession.handler(
 		}
 	},
 );
-
-// The private API overlay selects one organization for the guarded pilot.
-function routeMcpAttributionToLogs(
-	env: CloudflareEnv,
-	organizationId: string,
-): boolean {
-	return (
-		(env as { MCP_ATTRIBUTION_LOGS_PILOT_ORG?: string })
-			.MCP_ATTRIBUTION_LOGS_PILOT_ORG === organizationId
-	);
-}
 
 export const resolveFederatedSessionAuth =
 	authed.resolveFederatedSessionAuth.handler(async ({ input, context }) => {
