@@ -5,121 +5,67 @@ import {
 	TenantLoaderRecovery,
 } from "./tenant-loader-recovery";
 
-const cloneError = () =>
-	new Error(
-		"Unable to deserialize cloned data due to invalid or unsupported version.",
-	);
+const baseKey = "tenant@v1";
+const cloneError = new Error(
+	"Unable to deserialize cloned data due to invalid or unsupported version.",
+);
+
+function failingIsolate(error: Error) {
+	const recovery = new TenantLoaderRecovery();
+	const keys: string[] = [];
+	const onRetry = vi.fn();
+	const load = (key: string) => ({
+		async fetch() {
+			keys.push(key);
+			if (key === baseKey) throw error;
+			return new Response("ok");
+		},
+	});
+	const send = (init?: RequestInit) =>
+		fetchWithTenantLoaderRecovery(
+			new Request("https://tenant.example/", init),
+			baseKey,
+			recovery,
+			load,
+			onRetry,
+		);
+	return { recovery, keys, onRetry, send };
+}
 
 describe("tenant Worker Loader recovery", () => {
-	test("retires a poisoned isolate, replays a bodyless GET once, then uses the fresh identity", async () => {
-		const recovery = new TenantLoaderRecovery();
-		const keys: string[] = [];
-		const warn = vi.fn();
-		const load = (key: string) => ({
-			async fetch() {
-				keys.push(key);
-				if (key === "tenant@v1") throw cloneError();
-				return new Response("ok");
-			},
-		});
+	test("replays a GET once and keeps the fresh identity after a late failure", async () => {
+		const { recovery, keys, onRetry, send } = failingIsolate(cloneError);
+		const old = recovery.snapshot(baseKey);
 
-		const request = new Request("https://tenant.example/");
-		expect(
-			await (
-				await fetchWithTenantLoaderRecovery(
-					request,
-					"tenant@v1",
-					recovery,
-					load,
-					warn,
-				)
-			).text(),
-		).toBe("ok");
-		expect(
-			await (
-				await fetchWithTenantLoaderRecovery(
-					new Request("https://tenant.example/"),
-					"tenant@v1",
-					recovery,
-					load,
-					warn,
-				)
-			).text(),
-		).toBe("ok");
-		expect(keys).toEqual([
-			"tenant@v1",
-			"tenant@v1#recovery:1",
-			"tenant@v1#recovery:1",
-		]);
-		expect(warn).toHaveBeenCalledTimes(1);
+		expect(await (await send()).text()).toBe("ok");
+		expect(keys).toHaveLength(2);
+		const freshKey = keys[1];
+		expect(freshKey).not.toBe(baseKey);
+
+		recovery.retire(baseKey, old.generation);
+		await send();
+		expect(keys).toEqual([baseKey, freshKey, freshKey]);
+		expect(onRetry).toHaveBeenCalledTimes(1);
 	});
 
 	test("a POST is not replayed, but the next request uses a fresh identity", async () => {
-		const recovery = new TenantLoaderRecovery();
-		const keys: string[] = [];
-		const warn = vi.fn();
-		const load = (key: string) => ({
-			async fetch() {
-				keys.push(key);
-				if (key === "tenant@v1") throw cloneError();
-				return new Response("ok");
-			},
-		});
+		const { keys, onRetry, send } = failingIsolate(cloneError);
+		await expect(send({ method: "POST", body: "write" })).rejects.toBe(
+			cloneError,
+		);
+		expect(keys).toEqual([baseKey]);
 
-		await expect(
-			fetchWithTenantLoaderRecovery(
-				new Request("https://tenant.example/", {
-					method: "POST",
-					body: "write",
-				}),
-				"tenant@v1",
-				recovery,
-				load,
-				warn,
-			),
-		).rejects.toThrow("Unable to deserialize cloned data");
-		expect(
-			await (
-				await fetchWithTenantLoaderRecovery(
-					new Request("https://tenant.example/"),
-					"tenant@v1",
-					recovery,
-					load,
-					warn,
-				)
-			).text(),
-		).toBe("ok");
-		expect(keys).toEqual(["tenant@v1", "tenant@v1#recovery:1"]);
-		expect(warn).not.toHaveBeenCalled();
+		expect(await (await send()).text()).toBe("ok");
+		expect(keys).toHaveLength(2);
+		expect(onRetry).not.toHaveBeenCalled();
 	});
 
-	test("a late failure from an old generation cannot retire a recovered identity", () => {
-		const recovery = new TenantLoaderRecovery();
-		const old = recovery.snapshot("tenant@v1");
-		recovery.retire("tenant@v1", old.generation);
-		recovery.retire("tenant@v1", old.generation);
-		expect(recovery.snapshot("tenant@v1").key).toBe("tenant@v1#recovery:1");
-	});
-
-	test("unrelated errors remain single-shot", async () => {
-		const recovery = new TenantLoaderRecovery();
-		const warn = vi.fn();
-		const load = vi.fn(() => ({
-			async fetch(): Promise<Response> {
-				throw new Error("tenant render failed");
-			},
-		}));
-		await expect(
-			fetchWithTenantLoaderRecovery(
-				new Request("https://tenant.example/"),
-				"tenant@v1",
-				recovery,
-				load,
-				warn,
-			),
-		).rejects.toThrow("tenant render failed");
-		expect(load).toHaveBeenCalledTimes(1);
-		expect(recovery.snapshot("tenant@v1").key).toBe("tenant@v1");
-		expect(warn).not.toHaveBeenCalled();
+	test("unrelated errors neither retry nor retire the isolate", async () => {
+		const error = new Error("tenant render failed");
+		const { recovery, keys, onRetry, send } = failingIsolate(error);
+		await expect(send()).rejects.toBe(error);
+		expect(keys).toEqual([baseKey]);
+		expect(recovery.snapshot(baseKey).key).toBe(baseKey);
+		expect(onRetry).not.toHaveBeenCalled();
 	});
 });
