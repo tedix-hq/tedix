@@ -3,10 +3,8 @@ import { jsonParameter } from "../core-store/dialect";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import {
-	ELIGIBLE_BUILTIN_GRAPH_RETRIEVAL_IDENTITY,
 	ELIGIBLE_BUILTIN_GRAPH_RETRIEVAL_SEED,
 	type GraphBenchmarkAggregateMetrics,
-	type GraphRetrievalBenchmarkResult,
 	type GraphRetrievalBenchmarkRun,
 	graphRetrievalBenchmarkRuns as schemaGraphRetrievalBenchmarkRuns,
 	graphRetrievalBenchmarkSuites as schemaGraphRetrievalBenchmarkSuites,
@@ -17,8 +15,11 @@ import {
 	listGraphRetrievalBenchmarkCases,
 } from "./benchmark-suites";
 import { listGraphRetrievalBenchmarkResults } from "./benchmark-results";
-import { aggregateGraphRetrievalCases } from "./graph-retrieval-benchmark-scorer/metrics";
 import { matchesCertifiedGraphBenchmarkProjectionSnapshot } from "./graph-retrieval-benchmark-scorer/projection";
+import {
+	completedRunMetrics,
+	runMatchesEligibleHarness,
+} from "./graph-retrieval-benchmark-run-metrics";
 
 export async function completeGraphRetrievalBenchmarkRun(
 	db: DbClient,
@@ -76,26 +77,14 @@ export async function completeGraphRetrievalBenchmarkRun(
 			`Run has ${results.length} immutable results for ${suite?.caseCount ?? 0} suite cases`,
 		);
 	}
-	const aggregate = aggregateGraphRetrievalCases(results);
+	const { aggregate, ...totals } = completedRunMetrics(results);
 	const [completed] = await db
 		.update(graphRetrievalBenchmarkRuns)
 		.set({
 			status: "completed",
 			caseCount: aggregate.caseCount,
 			aggregateMetrics: aggregate,
-			totalInputTokens: results.reduce(
-				(sum, result) => sum + result.inputTokens,
-				0,
-			),
-			totalOutputTokens: results.reduce(
-				(sum, result) => sum + result.outputTokens,
-				0,
-			),
-			totalLatencyMs: results.reduce(
-				(sum, result) => sum + result.latencyMs,
-				0,
-			),
-			totalCostUsd: results.reduce((sum, result) => sum + result.costUsd, 0),
+			...totals,
 			traceArtifactUri: input.traceArtifactUri ?? run.traceArtifactUri,
 			completedAt: input.completedAt,
 		})
@@ -113,36 +102,6 @@ export async function completeGraphRetrievalBenchmarkRun(
 		);
 	}
 	return completed;
-}
-
-function runMatchesEligibleHarness(run: GraphRetrievalBenchmarkRun): boolean {
-	return (
-		run.retrievalPolicyVersion ===
-			ELIGIBLE_BUILTIN_GRAPH_RETRIEVAL_IDENTITY.retrievalPolicyVersion &&
-		run.harnessVersionId ===
-			ELIGIBLE_BUILTIN_GRAPH_RETRIEVAL_IDENTITY.harnessVersionId &&
-		run.modelProvider ===
-			ELIGIBLE_BUILTIN_GRAPH_RETRIEVAL_IDENTITY.modelProvider &&
-		run.modelId === ELIGIBLE_BUILTIN_GRAPH_RETRIEVAL_IDENTITY.modelId &&
-		run.modelVersion === ELIGIBLE_BUILTIN_GRAPH_RETRIEVAL_IDENTITY.modelVersion
-	);
-}
-
-function completedRunMetrics(results: GraphRetrievalBenchmarkResult[]) {
-	const aggregate = aggregateGraphRetrievalCases(results);
-	return {
-		aggregate,
-		totalInputTokens: results.reduce(
-			(sum, result) => sum + result.inputTokens,
-			0,
-		),
-		totalOutputTokens: results.reduce(
-			(sum, result) => sum + result.outputTokens,
-			0,
-		),
-		totalLatencyMs: results.reduce((sum, result) => sum + result.latencyMs, 0),
-		totalCostUsd: results.reduce((sum, result) => sum + result.costUsd, 0),
-	};
 }
 
 /**
