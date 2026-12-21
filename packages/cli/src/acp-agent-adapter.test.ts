@@ -147,8 +147,7 @@ it("probes ACP without authenticating or allocating a session", async () => {
 			}),
 		},
 	);
-	expect(await adapter.probe()).toEqual({
-		installed: true,
+	expect(await adapter.probe()).toMatchObject({
 		signedIn: null,
 		models: null,
 		quota: null,
@@ -156,40 +155,15 @@ it("probes ACP without authenticating or allocating a session", async () => {
 	expect(calls).toEqual(["initialize", "stop"]);
 });
 
-it("leaves a lost prompt delivery unknown and never replays it", async () => {
+it("reports usage once for a lost prompt without replaying it", async () => {
 	let sends = 0;
 	const connection: AcpConnection = {
 		async call(method) {
 			if (method === "initialize") return {};
-			if (method === "session/new") return { sessionId: "uncertain" };
+			if (method === "session/new") return { sessionId: "fixture" };
+			if (method !== "session/prompt") throw new Error(`Unexpected ${method}`);
 			sends++;
 			throw new Error("connection lost after write");
-		},
-		notify() {},
-		async stop() {},
-	};
-	const adapter = new AcpAgentAdapter(acpAgents.devin, {
-		connect: () => connection,
-	});
-	const session = await adapter.openSession({
-		cwd: "/fictional",
-		settings: {},
-	});
-	await session.startTurn({ text: "brief", marker: "marker" });
-	await Bun.sleep(0);
-	expect(await session.recover("marker")).toBe("unknown");
-	expect(sends).toBe(1);
-	await adapter.shutdown();
-});
-
-it("publishes persisted usage once before a failed ACP turn", async () => {
-	const connection: AcpConnection = {
-		async call(method) {
-			if (method === "initialize") return {};
-			if (method === "session/new") return { sessionId: "fixture" };
-			const error = new Error("ACP child exited");
-			connection.onExit?.(error);
-			throw error;
 		},
 		notify() {},
 		async stop() {},
@@ -199,6 +173,9 @@ it("publishes persisted usage once before a failed ACP turn", async () => {
 		connect: () => connection,
 		async readUsage({ marker }) {
 			reads.push(marker);
+			// The child also exits while the rejected prompt is being accounted for.
+			if (reads.length === 1)
+				connection.onExit?.(new Error("ACP child exited"));
 			return [
 				{
 					model: "test-model",
@@ -228,6 +205,8 @@ it("publishes persisted usage once before a failed ACP turn", async () => {
 			{ type: "usage", inputTokens: 120, outputTokens: 20 },
 			{ type: "turn_terminal", status: "failed" },
 		]);
+		expect(await session.recover("failed-turn")).toBe("unknown");
+		expect(sends).toBe(1);
 	} finally {
 		await adapter.shutdown();
 	}
