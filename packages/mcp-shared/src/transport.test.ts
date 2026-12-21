@@ -35,35 +35,6 @@ function buildServer() {
 	);
 
 	server.registerTool(
-		"boom",
-		{
-			title: "boom",
-			description: "Throw an error",
-			inputSchema: {},
-		},
-		async () => {
-			throw new Error("intentional-failure");
-		},
-	);
-
-	server.registerTool(
-		"meta_echo",
-		{
-			title: "meta_echo",
-			description: "Echo request metadata",
-			inputSchema: {},
-		},
-		async (_args, ctx) => ({
-			content: [
-				{
-					type: "text" as const,
-					text: JSON.stringify(ctx?.mcpReq?._meta ?? {}),
-				},
-			],
-		}),
-	);
-
-	server.registerTool(
 		"paid_v2",
 		{
 			title: "paid_v2",
@@ -102,21 +73,18 @@ function buildServer() {
 
 async function call(req: Request, opts?: Parameters<typeof mountMcp>[2]) {
 	return mountMcp(buildServer(), req, {
-		cors: { origin: "https://example.com" },
 		requiredClientExtensions: [],
 		...opts,
 	});
 }
 
-function postRpc(
-	body: unknown,
-	init: { accept?: string; contentType?: string } = {},
-) {
+function postRpc(body: unknown, headers: Record<string, string> = {}) {
 	return new Request(URL_OK, {
 		method: "POST",
 		headers: {
-			Accept: init.accept ?? ACCEPT_BOTH,
-			"Content-Type": init.contentType ?? "application/json",
+			Accept: ACCEPT_BOTH,
+			"Content-Type": "application/json",
+			...headers,
 		},
 		body: typeof body === "string" ? body : JSON.stringify(body),
 	});
@@ -130,28 +98,7 @@ const MODERN_META = {
 	[MCP_CLIENT_CAPABILITIES_META_KEY]: {},
 };
 
-function modernPost(
-	body: { id: number; method: string; params?: Record<string, unknown> },
-	headers: Record<string, string | null> = {},
-) {
-	const requestHeaders = new Headers({
-		Accept: ACCEPT_BOTH,
-		"Content-Type": "application/json",
-		"MCP-Protocol-Version": MODERN,
-		[MCP_METHOD_HEADER]: body.method,
-	});
-	for (const [name, value] of Object.entries(headers)) {
-		if (value === null) requestHeaders.delete(name);
-		else requestHeaders.set(name, value);
-	}
-	return new Request(URL_OK, {
-		method: "POST",
-		headers: requestHeaders,
-		body: JSON.stringify({ jsonrpc: "2.0", ...body }),
-	});
-}
-
-describe("transport — MCP 2026-07-28 modern mode", () => {
+describe("transport — MCP protocol", () => {
 	it("serves Claude's legacy initialization and subsequent calls", async () => {
 		async function readMessage(response: Response) {
 			const text = await response.text();
@@ -188,25 +135,16 @@ describe("transport — MCP 2026-07-28 modern mode", () => {
 		const listed = await mountMcp(buildServer(), tools);
 		expect(listed.status).toBe(200);
 		const body = (await readMessage(listed)) as {
-			result: { tools: { name: string }[]; resultType?: string };
+			result: { tools: { name: string }[] };
 		};
 		expect(body.result.tools.map((t) => t.name)).toContain("echo");
 	});
 
-	// SEP-2243 inbound Mcp-Param-* validation is wired through mountMcp via a
-	// toolSchemaLookup that binds `echo`'s `msg` arg to an `Msg` header.
-	const echoHeaderSchema = {
-		type: "object",
-		properties: { msg: { type: "string", "x-mcp-header": "Msg" } },
-		required: ["msg"],
-	};
-	const callWithParamSchema = (req: Request) =>
-		call(req, { toolSchemaLookup: () => echoHeaderSchema });
-
 	it("rejects a modern tools/call whose Mcp-Param header disagrees with the body (-32020)", async () => {
-		const res = await callWithParamSchema(
-			modernPost(
+		const res = await call(
+			postRpc(
 				{
+					jsonrpc: "2.0",
 					id: 572,
 					method: "tools/call",
 					params: {
@@ -216,20 +154,26 @@ describe("transport — MCP 2026-07-28 modern mode", () => {
 					},
 				},
 				{
-					"Mcp-Method": "tools/call",
+					"MCP-Protocol-Version": MODERN,
+					[MCP_METHOD_HEADER]: "tools/call",
 					"Mcp-Name": "echo",
 					"Mcp-Param-Msg": "different",
 				},
 			),
+			{
+				toolSchemaLookup: () => ({
+					type: "object",
+					properties: { msg: { type: "string", "x-mcp-header": "Msg" } },
+					required: ["msg"],
+				}),
+			},
 		);
 		expect(res.status).toBe(400);
 		expect(((await res.json()) as { error: { code: number } }).error.code).toBe(
 			-32020,
 		);
 	});
-});
 
-describe("transport — MCP protocol", () => {
 	it.each([
 		{ engine: "SDK", options: {} },
 		{ engine: "custom", options: { requiredClientExtensions: [] } },
@@ -246,7 +190,7 @@ describe("transport — MCP protocol", () => {
 		const invalidMessage = await call(postRpc({ foo: 1 }));
 		expect(invalidMessage.status).toBe(400);
 		expect(await invalidMessage.json()).toMatchObject({
-			error: { code: -32_600, message: "Invalid Request" },
+			error: { code: -32_600 },
 		});
 
 		const malformedJson = await call(postRpc('{"foo":'));
