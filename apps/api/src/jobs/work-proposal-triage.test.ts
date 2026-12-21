@@ -1,11 +1,10 @@
 import { expect, it, vi } from "vite-plus/test";
-import { createDbClient } from "@tedix/db/client";
+import { withCoreStore } from "@tedix/db/core-store/scope";
 import * as members from "@tedix/db/queries/member-reads";
 import * as projects from "@tedix/db/queries/projects/crud";
 import { listWorkItemEvents } from "@tedix/db/queries/work-items/events";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { migratedCoreFixture } from "../../test/core-postgres";
 import { runWorkProposalTriage } from "./work-proposal-triage";
 
 const { judge } = vi.hoisted(() => ({ judge: vi.fn() }));
@@ -14,13 +13,16 @@ vi.mock("../services/work-proposal-judgment", () => ({
 }));
 
 it("accepts routine Work, links duplicates, holds risky or malformed proposals and skips disabled organizations", async () => {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	const binding = createD1Facade(sqlite);
-	const env = { DB: binding } as unknown as CloudflareEnv;
-	const db = createDbClient(binding);
+	const { db, engine, url } = await migratedCoreFixture();
+	const env = {
+		CORE_STORE: "postgres",
+		CORE_DATABASE_URL: url,
+	} as CloudflareEnv;
+	const run = (time: number) =>
+		withCoreStore(env, () => runWorkProposalTriage(env, time));
 	const at = "2026-12-01T10:00:00.000Z";
 	const tick = Date.parse(at);
-	sqlite.exec(`
+	await engine.exec(`
 		INSERT INTO organizations (id, name, slug, metadata) VALUES
 			('org', 'Example', 'example', '{"workProposalTriage":{"digestMinutes":2}}'),
 			('off', 'Disabled', 'disabled', '{"workProposalTriage":{"enabled":false}}');
@@ -31,90 +33,30 @@ it("accepts routine Work, links duplicates, holds risky or malformed proposals a
 			('project','org','OPS','Operations','Make support faster','${at}','${at}'),
 			('project-off','off','OPS','Operations','Make support faster','${at}','${at}');
 	`);
-	const insert = sqlite.prepare(`
-		INSERT INTO work_items (id, org_id, project_id, title, description, disposition, work_kind, risk_level, accountable_owner_type, accountable_owner_id, created_at, updated_at, admission_spec_revision)
-		VALUES (?, ?, ?, ?, ?, 'proposed', 'operations', ?, 'user', 'person', ?, ?, 'test')
-	`);
 	const done =
 		"Publish an error summary.\n\n## Done when\nThe support report shows all missing fields.\nThe team can open it.";
-	insert.run(
-		"a-routine",
-		"org",
-		"project",
-		"Summarize support errors",
-		done,
-		"medium",
-		at,
-		at,
+	await engine.query(
+		`
+		INSERT INTO work_items (id, org_id, project_id, title, description, disposition, work_kind, risk_level, accountable_owner_type, accountable_owner_id, created_at, updated_at, admission_spec_revision)
+		VALUES
+			('a-routine','org','project','Summarize support errors',$1,'proposed','operations','medium','user','person',$2,$2,'test'),
+			('b-copy','org','project','Summarize support errors',$1,'proposed','operations','low','user','person',$2,$2,'test'),
+			('c-risk','org','project','Change support access',$1,'proposed','operations','high','user','person',$2,$2,'test'),
+			('d-unclear','org','project','Repair the support process',$1,'proposed','operations','medium','user','person',$2,$2,'test'),
+			('e-disabled','off','project-off','Turn on support',$1,'proposed','operations','low','user','person',$2,$2,'test'),
+			('f-invalid-cycle','org','project','Publish the billing report',$1,'proposed','operations','low','user','person',$2,$2,'test'),
+			('g-explicit-owner','org','project','Change escalation access',$1,'proposed','operations','high','user','person',$2,$2,'test')
+	`,
+		[done, at],
 	);
-	insert.run(
-		"b-copy",
-		"org",
-		"project",
-		"Summarize support errors",
-		done,
-		"low",
-		at,
-		at,
-	);
-	insert.run(
-		"c-risk",
-		"org",
-		"project",
-		"Change support access",
-		done,
-		"high",
-		at,
-		at,
-	);
-	insert.run(
-		"d-unclear",
-		"org",
-		"project",
-		"Repair the support process",
-		done,
-		"medium",
-		at,
-		at,
-	);
-	insert.run(
-		"e-disabled",
-		"off",
-		"project-off",
-		"Turn on support",
-		done,
-		"low",
-		at,
-		at,
-	);
-	insert.run(
-		"f-invalid-cycle",
-		"org",
-		"project",
-		"Publish the billing report",
-		done,
-		"low",
-		at,
-		at,
-	);
-	sqlite.exec(`
+	await engine.exec(`
 		UPDATE work_items SET metadata = '{"factoryCycle":null}'
 		WHERE id = 'f-invalid-cycle'
 	`);
-	insert.run(
-		"g-explicit-owner",
-		"org",
-		"project",
-		"Change escalation access",
-		done,
-		"high",
-		at,
-		at,
-	);
 	judge
 		.mockResolvedValueOnce({ choice: "accept", score: 0.96, decider: "Clef" })
 		.mockResolvedValueOnce({ choice: "accept", score: 0.5, decider: "Jev" });
-	await expect(runWorkProposalTriage(env, tick)).resolves.toEqual({
+	await expect(run(tick)).resolves.toEqual({
 		proposals: 6,
 		accept: 1,
 		duplicate: 1,
@@ -137,7 +79,7 @@ it("accepts routine Work, links duplicates, holds risky or malformed proposals a
 			},
 		},
 	]);
-	await expect(runWorkProposalTriage(env, tick + 60_000)).resolves.toEqual({
+	await expect(run(tick + 60_000)).resolves.toEqual({
 		proposals: 0,
 		digests: 0,
 	});
@@ -159,14 +101,14 @@ it("accepts routine Work, links duplicates, holds risky or malformed proposals a
 		disposition: "cancelled",
 	});
 	expect(
-		sqlite
-			.prepare(
+		(
+			await engine.query(
 				"SELECT to_work_item_id FROM work_item_relations WHERE from_work_item_id='b-copy'",
 			)
-			.get(),
+		).rows[0],
 	).toEqual({ to_work_item_id: "a-routine" });
 
-	sqlite.exec(`
+	await engine.exec(`
 		UPDATE projects SET owner_user_id = 'person' WHERE id = 'project';
 		UPDATE work_items SET accountable_owner_type = NULL, accountable_owner_id = NULL
 			WHERE id IN ('c-risk', 'd-unclear');
@@ -174,9 +116,7 @@ it("accepts routine Work, links duplicates, holds risky or malformed proposals a
 	`);
 	using projectRead = vi.spyOn(projects, "getProjectByIdForOrganization");
 	using ownerRead = vi.spyOn(members, "getMemberByCanonicalUserId");
-	await expect(
-		runWorkProposalTriage(env, tick + 120_000),
-	).resolves.toMatchObject({
+	await expect(run(tick + 120_000)).resolves.toMatchObject({
 		proposals: 0,
 		digests: 2,
 	});
@@ -190,16 +130,16 @@ it("accepts routine Work, links duplicates, holds risky or malformed proposals a
 		"other",
 	]);
 	expect(
-		sqlite
-			.prepare(
-				"SELECT target_id, json_extract(metadata, '$.proposalWorkItemIds') AS item_ids FROM work_interactions ORDER BY target_id",
+		(
+			await engine.query(
+				"SELECT target_id, metadata->'proposalWorkItemIds' AS item_ids FROM work_interactions ORDER BY target_id",
 			)
-			.all(),
+		).rows,
 	).toEqual([
-		{ target_id: "other", item_ids: '["g-explicit-owner"]' },
+		{ target_id: "other", item_ids: ["g-explicit-owner"] },
 		{
 			target_id: "person",
-			item_ids: '["c-risk","d-unclear","f-invalid-cycle"]',
+			item_ids: ["c-risk", "d-unclear", "f-invalid-cycle"],
 		},
 	]);
 });

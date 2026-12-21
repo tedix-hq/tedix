@@ -1,10 +1,11 @@
-import { DatabaseSync } from "node:sqlite";
 import { CreateWorkItemInputSchema } from "@tedix/api-contract/schemas/work-item-input";
-import { createDbClient } from "@tedix/db/client";
 import { osGadgetRevisions, osGadgets } from "@tedix/db/schema/os-gadgets";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
+import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../test/core-postgres";
 import type { BaseContext } from "../rpc/orpc";
 
 const outputs = vi.hoisted(() => ({ get: vi.fn() }));
@@ -44,10 +45,15 @@ const source = {
 };
 
 async function context() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(schemaDdl(osGadgets, osGadgetRevisions));
-	const db = createDbClient(createD1Facade(sqlite));
+	const { db } = await migratedCoreFixture();
+	await seedCoreOrganizations(db, ORG);
+	await db.insert(osWorkspaces).values({
+		id: WORKSPACE,
+		organizationId: ORG,
+		name: "Card workspace",
+		createdByKind: "user",
+		createdById: "owner",
+	});
 	await db.insert(osGadgets).values({
 		id: "gadget-review",
 		organizationId: ORG,

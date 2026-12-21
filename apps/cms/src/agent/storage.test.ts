@@ -133,15 +133,15 @@ function activeVersions(sqlite: DatabaseSync): number[] {
 
 describe("CMS bundle deploy generation", () => {
 	it("remembers an Artifacts source after a later workspace bundle becomes active", async () => {
-		const { db, sqlite } = createD1Fixture();
+		const { db, engine, close } = await createMigratedPostgres();
 		try {
-			seedBundle(sqlite, 1, false);
-			seedBundle(sqlite, 2, true);
-			sqlite
-				.prepare(
-					"UPDATE tenant_bundles SET source_revision = ? WHERE slug = 'acme' AND version = 1",
-				)
-				.run(`artifacts-commit:${"a".repeat(40)}`);
+			await engine.query(
+				`INSERT INTO tenant_bundles
+				 (id, slug, version, r2_prefix, main_module, etag, modules_json, is_active, source_revision, deployed_at, deployed_by)
+				 VALUES ('bundle-1','acme',1,'acme/v1/','entry.mjs','etag-1','["entry.mjs"]',false,$1,'2026-01-01T00:00:00Z','operator'),
+				        ('bundle-2','acme',2,'acme/v2/','entry.mjs','etag-2','["entry.mjs"]',true,NULL,'2026-01-02T00:00:00Z','operator')`,
+				[`artifacts-commit:${"a".repeat(40)}`],
+			);
 			await expect(getCmsBundleDeployGeneration(db, "acme")).resolves.toEqual({
 				activeVersion: 2,
 				nextVersion: 3,
@@ -153,7 +153,7 @@ describe("CMS bundle deploy generation", () => {
 				hasArtifactsHistory: false,
 			});
 		} finally {
-			sqlite.close();
+			await close();
 		}
 	});
 });
@@ -235,13 +235,25 @@ function seedCompatibleBundle(
 	emdashVersion = "1.0.1",
 	extraModules: Record<string, string> = {},
 ): void {
-	seedPack(sqlite, objects, version, {
+	seedPack(
+		sqlite,
+		objects,
+		version,
+		compatibleSources(emdashVersion, extraModules),
+	);
+}
+
+function compatibleSources(
+	emdashVersion: string,
+	extraModules: Record<string, string>,
+): Record<string, string> {
+	return {
 		"chunks/config_test.mjs": `//#region \\0virtual:emdash/config\nvar config_default = { "database": ${JSON.stringify({ type: "sqlite", entrypoint: "/app/src/lib/worker-loader-do-sql-runtime.ts", config: { binding: "DB_DO", name: "acme" }, supportsRequestScope: true })} };`,
 		"chunks/dialect_test.mjs":
 			'if (binding && typeof binding.query === "function" && typeof binding.batchQuery === "function") return binding;',
 		"chunks/version-test.mjs": `var VERSION = "${emdashVersion}";`,
 		...extraModules,
-	});
+	};
 }
 
 const bundleFiles = {
@@ -626,53 +638,58 @@ describe("CMS tenant selection", () => {
 		}
 	});
 	it("resolves a second site through its owning organization and excludes paused or retired sites", async () => {
-		const sqlite = new DatabaseSync(":memory:");
-		sqlite.exec(`CREATE TABLE organizations (id TEXT, slug TEXT, metadata TEXT);
-			CREATE TABLE cms_sites (organization_id TEXT, slug TEXT, template_slug TEXT, status TEXT);
-			INSERT INTO organizations VALUES ('org-tedix', 'tedix', '{}');
-			INSERT INTO cms_sites VALUES ('org-tedix', 'tedix-landing', 'marketing', 'active');`);
-		const db = createD1Facade(sqlite);
+		const { db, engine, close } = await createMigratedPostgres();
 		try {
+			await engine.exec(`
+				INSERT INTO organizations (id, name, slug)
+				VALUES ('org-example', 'Example', 'example');
+				INSERT INTO cms_sites (id, organization_id, slug, name, status, canonical_url, template_slug, created_at, updated_at)
+				VALUES ('site-landing', 'org-example', 'example-landing', 'Landing', 'active',
+				        'https://landing.example.test', 'marketing', '2026-01-01', '2026-01-01');
+			`);
 			await expect(
-				getCmsTemplateSelection(db, "Tedix-Landing"),
+				getCmsTemplateSelection(db, "Example-Landing"),
 			).resolves.toEqual({
-				organizationId: "org-tedix",
+				organizationId: "org-example",
 				blogTemplateSlug: "marketing",
 				metaTemplateSlug: null,
 			});
-			await expect(getCmsTemplateSelection(db, "tedix")).resolves.toBeNull();
-			sqlite.exec("UPDATE cms_sites SET status = 'paused'");
+			await expect(getCmsTemplateSelection(db, "example")).resolves.toBeNull();
+			await engine.exec("UPDATE cms_sites SET status = 'paused'");
 			await expect(
-				getCmsTemplateSelection(db, "tedix-landing"),
+				getCmsTemplateSelection(db, "example-landing"),
 			).resolves.toBeNull();
-			sqlite.exec(
+			await engine.exec(
 				`UPDATE cms_sites SET status = 'active'; UPDATE organizations SET metadata = '{"retiredAt":"2026-09-20"}'`,
 			);
 			await expect(
-				getCmsTemplateSelection(db, "tedix-landing"),
+				getCmsTemplateSelection(db, "example-landing"),
 			).resolves.toBeNull();
 		} finally {
-			sqlite.close();
+			await close();
 		}
 	});
 });
 
 describe("CMS site deployment overview", () => {
 	it("returns only the selected site's active bundle and preserves legacy null provenance", async () => {
-		const { db, sqlite } = createD1Fixture();
-		sqlite.exec(`CREATE TABLE cms_sites (slug TEXT, template_slug TEXT, canonical_url TEXT);
-			INSERT INTO cms_sites VALUES ('acme', 'marketing', 'https://acme.example');
-			INSERT INTO cms_sites VALUES ('other', 'tedix', 'https://other.example');`);
-		seedBundle(sqlite, 1, false);
-		seedBundle(sqlite, 2, true);
-		seedBundle(sqlite, 3, true, "other");
-		sqlite
-			.prepare(
-				"UPDATE tenant_bundles SET source_revision = ? WHERE slug = 'acme' AND version = 2",
-			)
-			.run(`artifacts-commit:${"a".repeat(40)}`);
+		const { db, engine, close } = await createMigratedPostgres();
 		const bucket = {} as R2Bucket;
 		try {
+			await engine.exec(`
+				INSERT INTO organizations (id, name, slug) VALUES ('org-acme', 'Acme', 'acme'), ('org-other', 'Other', 'other');
+				INSERT INTO cms_sites (id, organization_id, slug, name, status, canonical_url, template_slug, created_at, updated_at)
+				VALUES ('site-acme', 'org-acme', 'acme', 'Acme', 'active', 'https://acme.example', 'marketing', '2026-01-01', '2026-01-01'),
+				       ('site-other', 'org-other', 'other', 'Other', 'active', 'https://other.example', 'tedix', '2026-01-01', '2026-01-01');
+			`);
+			await engine.query(
+				`INSERT INTO tenant_bundles
+				 (id, slug, version, r2_prefix, main_module, etag, modules_json, is_active, source_revision, deployed_at, deployed_by)
+				 VALUES ('bundle-1','acme',1,'acme/v1/','entry.mjs','etag-1','["entry.mjs"]',false,NULL,'2026-01-01','operator'),
+				        ('bundle-2','acme',2,'acme/v2/','entry.mjs','etag-2','["entry.mjs"]',true,$1,'2026-01-02','operator'),
+				        ('bundle-3','other',3,'other/v3/','entry.mjs','etag-3','["entry.mjs"]',true,NULL,'2026-01-03','operator')`,
+				[`artifacts-commit:${"a".repeat(40)}`],
+			);
 			await expect(getCmsSiteDeployment(db, bucket, "acme")).resolves.toEqual({
 				templateSlug: "marketing",
 				publicUrl: "https://acme.example",
@@ -682,7 +699,7 @@ describe("CMS site deployment overview", () => {
 					value: "a".repeat(40),
 				},
 			});
-			sqlite.exec(
+			await engine.exec(
 				"UPDATE tenant_bundles SET source_revision = NULL WHERE slug = 'acme' AND version = 2",
 			);
 			await expect(
@@ -695,7 +712,7 @@ describe("CMS site deployment overview", () => {
 				getCmsSiteDeployment(db, bucket, "missing"),
 			).resolves.toBeNull();
 		} finally {
-			sqlite.close();
+			await close();
 		}
 	});
 });
@@ -1230,239 +1247,224 @@ it.each(["bundle-retention:tick", "lease:v1:bundle-retention:tick"])(
 	},
 );
 
-it.each(["d1", "postgres"] as const)(
-	"preserves CMS publication, authority CAS and fenced rollback on %s",
-	async (store) => {
-		const d1 = createD1Fixture(true);
-		const { bucket, objects } = createBucket();
-		d1.sqlite
-			.exec(`CREATE TABLE organizations (id TEXT PRIMARY KEY, descope_tenant_id TEXT, metadata TEXT);
-  INSERT INTO organizations VALUES ('org-acme','tenant-acme',NULL);
-  UPDATE cms_sites SET config = '{"blog":{"defaultLocale":"de","humanAssertionBundleEtag":"etag-2"},"branding":{"name":"Acme"}}';`);
-		seedBundle(d1.sqlite, 1, false);
-		seedBundle(d1.sqlite, 2, true);
-		seedCompatibleBundle(d1.sqlite, objects, 1, "1.0.1", humanAuthModules());
-		seedCompatibleBundle(d1.sqlite, objects, 2, "1.0.1", humanAuthModules());
-		const pg = store === "postgres" ? await createMigratedPostgres() : null;
-		const create = pg
-			? vi
-					.spyOn(coreClient, "createCoreStore")
-					.mockResolvedValue({ db: pg.db, close: async () => {} })
-			: null;
-		const env = {
-			CORE_STORE: store,
-			DB: pg
-				? ({
-						prepare() {
-							throw new Error("unexpected D1 access");
-						},
-					} as unknown as D1Database)
-				: createD1Facade(d1.sqlite),
+it("preserves CMS publication, authority CAS and fenced rollback on Postgres", async () => {
+	const pg = await createMigratedPostgres();
+	const { bucket, objects } = createBucket();
+	const create = vi
+		.spyOn(coreClient, "createCoreStore")
+		.mockResolvedValue({ db: pg.db, close: async () => {} });
+	const env = {
+		CORE_STORE: "postgres" as const,
+	};
+	const { exec } = pg.engine;
+	try {
+		const modules = {
+			"entry.mjs": { js: "" },
+			...Object.fromEntries(
+				Object.entries(compatibleSources("1.0.1", humanAuthModules())).map(
+					([name, js]) => [name, { js }],
+				),
+			),
 		};
-		const exec = async (sql: string) => {
-			if (pg) await pg.engine.exec(sql);
-			else d1.sqlite.exec(sql);
-		};
-		try {
-			if (pg) {
-				await pg.engine.exec(
-					"INSERT INTO organizations (id, name, slug, descope_tenant_id) VALUES ('org-acme', 'Acme', 'acme', 'tenant-acme')",
-				);
-				await pg.db.insert(coreClient.coreTable(pg.db, cmsSites)).values({
-					id: "site-acme",
-					organizationId: "org-acme",
-					slug: "acme",
-					name: "Acme",
-					canonicalUrl: "https://acme.example",
-					config: {
-						blog: { defaultLocale: "de", humanAssertionBundleEtag: "etag-2" },
-						branding: { name: "Acme" },
-					},
-				});
-				await pg.db.insert(coreClient.coreTable(pg.db, tenantBundles)).values(
-					[1, 2].map((version) => ({
-						id: `bundle-${version}`,
-						slug: "acme",
-						version,
-						r2Prefix: `acme/v${version}/`,
-						mainModule: "entry.mjs",
-						etag: `etag-${version}`,
-						modulesJson: Object.keys(
-							unpack(objects, `acme/v${version}/`).modules,
-						),
-						isActive: version === 2,
-						deployedAt: new Date(2026, 0, version).toISOString(),
-						deployedBy: `job-${version}`,
-					})),
-				);
-			}
-			await withCoreStore(env, async () => {
-				const db = coreQueryDb(env);
-				const bindings = { platformDb: db, bundlesBucket: bucket };
-				const site = { siteId: "site-acme", slug: "acme", restoreEpoch: 0 };
-				expect(await getCmsTemplateSelection(db, "ACME")).toMatchObject({
-					organizationId: "org-acme",
-					blogTemplateSlug: "tedix",
-				});
-				expect(await getCmsHumanSiteAuthority(db, "acme")).toMatchObject({
-					tenantId: "tenant-acme",
-					activeBundleEtag: "etag-2",
-					humanAssertionBundleEtag: "etag-2",
-				});
-				expect(await getCmsHumanSiteAuthority(db, "other")).toBeNull();
-				expect(await getCmsDeployAdmission(db, site)).toBeNull();
-				expect(await reserveCmsDeployAdmission(db, site, null, "job-1")).toBe(
-					true,
-				);
-				expect(await reserveCmsDeployAdmission(db, site, null, "job-2")).toBe(
-					false,
-				);
-				expect(
-					await reserveCmsDeployAdmission(
-						db,
-						{ ...site, restoreEpoch: 1 },
-						"job-1",
-						"job-2",
-					),
-				).toBe(false);
-				expect(await getCmsDeployAdmission(db, site)).toBe("job-1");
-				const expected = {
-					slug: "acme",
-					expectedSiteId: "site-acme",
-					expectedTenantId: "tenant-acme",
-					expectedVersion: 2,
-					expectedBundleEtag: "etag-2",
-					expectedCurrentMarker: "etag-2",
-				};
-				await expect(
-					setCmsHumanAuthActivation(db, bucket, {
-						...expected,
-						expectedTenantId: "other",
-						enabled: false,
-					}),
-				).rejects.toThrow("CAS conflict");
-				await setCmsHumanAuthActivation(db, bucket, {
+		for (const version of [1, 2]) {
+			writePack(objects, `acme/v${version}/`, {
+				mainModule: "entry.mjs",
+				modules,
+			});
+		}
+		await pg.engine.exec(
+			"INSERT INTO organizations (id, name, slug, descope_tenant_id) VALUES ('org-acme', 'Acme', 'acme', 'tenant-acme')",
+		);
+		await pg.db.insert(coreClient.coreTable(pg.db, cmsSites)).values({
+			id: "site-acme",
+			organizationId: "org-acme",
+			slug: "acme",
+			name: "Acme",
+			canonicalUrl: "https://acme.example",
+			config: {
+				blog: { defaultLocale: "de", humanAssertionBundleEtag: "etag-2" },
+				branding: { name: "Acme" },
+			},
+		});
+		await pg.db.insert(coreClient.coreTable(pg.db, tenantBundles)).values(
+			[1, 2].map((version) => ({
+				id: `bundle-${version}`,
+				slug: "acme",
+				version,
+				r2Prefix: `acme/v${version}/`,
+				mainModule: "entry.mjs",
+				etag: `etag-${version}`,
+				modulesJson: Object.keys(modules),
+				isActive: version === 2,
+				deployedAt: new Date(2026, 0, version).toISOString(),
+				deployedBy: `job-${version}`,
+			})),
+		);
+		await withCoreStore(env, async () => {
+			const db = coreQueryDb(env);
+			const bindings = { platformDb: db, bundlesBucket: bucket };
+			const site = { siteId: "site-acme", slug: "acme", restoreEpoch: 0 };
+			expect(await getCmsTemplateSelection(db, "ACME")).toMatchObject({
+				organizationId: "org-acme",
+				blogTemplateSlug: "tedix",
+			});
+			expect(await getCmsHumanSiteAuthority(db, "acme")).toMatchObject({
+				tenantId: "tenant-acme",
+				activeBundleEtag: "etag-2",
+				humanAssertionBundleEtag: "etag-2",
+			});
+			expect(await getCmsHumanSiteAuthority(db, "other")).toBeNull();
+			expect(await getCmsDeployAdmission(db, site)).toBeNull();
+			expect(await reserveCmsDeployAdmission(db, site, null, "job-1")).toBe(
+				true,
+			);
+			expect(await reserveCmsDeployAdmission(db, site, null, "job-2")).toBe(
+				false,
+			);
+			expect(
+				await reserveCmsDeployAdmission(
+					db,
+					{ ...site, restoreEpoch: 1 },
+					"job-1",
+					"job-2",
+				),
+			).toBe(false);
+			expect(await getCmsDeployAdmission(db, site)).toBe("job-1");
+			const expected = {
+				slug: "acme",
+				expectedSiteId: "site-acme",
+				expectedTenantId: "tenant-acme",
+				expectedVersion: 2,
+				expectedBundleEtag: "etag-2",
+				expectedCurrentMarker: "etag-2",
+			};
+			await expect(
+				setCmsHumanAuthActivation(db, bucket, {
 					...expected,
+					expectedTenantId: "other",
 					enabled: false,
-				});
-				await setCmsHumanAuthActivation(db, bucket, {
-					...expected,
-					expectedCurrentMarker: null,
-					enabled: true,
-				});
-				expect(await activateTenantBundleVersion(bindings, "acme", 1)).toEqual({
-					success: true,
-					humanAuthority: "carried",
-				});
-				expect(await getCmsHumanSiteAuthority(db, "acme")).toMatchObject({
-					activeBundleEtag: "etag-1",
-					humanAssertionBundleEtag: "etag-1",
-				});
-				expect(await getCmsAppMetadata(db, "acme")).toEqual({
-					blog: { defaultLocale: "de", humanAssertionBundleEtag: "etag-1" },
-					branding: { name: "Acme" },
-					deployAdmission: "job-1",
-				});
-				expect(
-					await rollbackCmsTenantBundle(db, bucket, {
-						site,
-						failedVersion: 1,
-						previousVersion: 2,
-					}),
-				).toEqual({ rolledBack: true, humanAuthority: "carried" });
-				await exec(
-					"INSERT INTO cms_restore_permits (id,site_id,slug,kind) VALUES ('bundle-retention:held','site-acme','acme','scheduled')",
-				);
-				expect(
-					(await activateTenantBundleVersion(bindings, "acme", 1)).success,
-				).toBe(false);
-				await exec(
-					"DELETE FROM cms_restore_permits WHERE id='bundle-retention:held'",
-				);
-				const packed = unpack(objects, "acme/v1/");
-				const files = Object.fromEntries(
-					Object.entries(packed.modules).map(([name, source]) => [
-						name,
-						new TextEncoder().encode(source.js),
-					]),
-				);
-				const published = await uploadTenantBundle(bindings, {
+				}),
+			).rejects.toThrow("CAS conflict");
+			await setCmsHumanAuthActivation(db, bucket, {
+				...expected,
+				enabled: false,
+			});
+			await setCmsHumanAuthActivation(db, bucket, {
+				...expected,
+				expectedCurrentMarker: null,
+				enabled: true,
+			});
+			expect(await activateTenantBundleVersion(bindings, "acme", 1)).toEqual({
+				success: true,
+				humanAuthority: "carried",
+			});
+			expect(await getCmsHumanSiteAuthority(db, "acme")).toMatchObject({
+				activeBundleEtag: "etag-1",
+				humanAssertionBundleEtag: "etag-1",
+			});
+			expect(await getCmsAppMetadata(db, "acme")).toEqual({
+				blog: { defaultLocale: "de", humanAssertionBundleEtag: "etag-1" },
+				branding: { name: "Acme" },
+				deployAdmission: "job-1",
+			});
+			expect(
+				await rollbackCmsTenantBundle(db, bucket, {
+					site,
+					failedVersion: 1,
+					previousVersion: 2,
+				}),
+			).toEqual({ rolledBack: true, humanAuthority: "carried" });
+			await exec(
+				"INSERT INTO cms_restore_permits (id,site_id,slug,kind) VALUES ('bundle-retention:held','site-acme','acme','scheduled')",
+			);
+			expect(
+				(await activateTenantBundleVersion(bindings, "acme", 1)).success,
+			).toBe(false);
+			await exec(
+				"DELETE FROM cms_restore_permits WHERE id='bundle-retention:held'",
+			);
+			const packed = unpack(objects, "acme/v1/");
+			const files = Object.fromEntries(
+				Object.entries(packed.modules).map(([name, source]) => [
+					name,
+					new TextEncoder().encode(source.js),
+				]),
+			);
+			const published = await uploadTenantBundle(bindings, {
+				...bundleUpload,
+				files,
+				deployedBy: "job-3",
+			});
+			expect(published).toMatchObject({
+				version: 3,
+				humanAuthority: "carried",
+			});
+			await expect(
+				uploadTenantBundle(bindings, {
 					...bundleUpload,
 					files,
-					deployedBy: "job-3",
-				});
-				expect(published).toMatchObject({
-					version: 3,
-					humanAuthority: "carried",
-				});
-				await expect(
-					uploadTenantBundle(bindings, {
-						...bundleUpload,
-						files,
-						version: 4,
-						expectedActiveVersion: 2,
-					}),
-				).rejects.toThrow("compare-and-swap");
-				const versions = await listTenantBundleVersions(bindings, "acme");
-				expect(versions.filter((row) => row.isActive)).toMatchObject([
-					{ version: 3, sourceRevision },
-				]);
-				expect(
-					versions.find((row) => row.version === 1)?.sourceRevision,
-				).toBeNull();
-				expect(await getCmsSiteDeployment(db, bucket, "acme")).toMatchObject({
-					activeBundleVersion: 3,
-					sourceRevision,
-				});
-				expect(await listCmsFleetBundles(db)).toMatchObject([
-					{
-						slug: "acme",
-						activeVersion: 3,
-						latestVersion: 4,
-						defaultLocale: "de",
-					},
-				]);
-				expect(
-					await uploadTenantBundle(bindings, {
-						...bundleUpload,
-						orgSlug: "fresh",
-						files,
-					}),
-				).toMatchObject({ version: 1 });
-				expect(
-					(await listCmsFleetBundles(db, "acme")).map((row) => row.slug),
-				).toEqual(["acme"]);
-				// Failure after releasing the predecessor must roll back activation and marker together.
-				await exec(
-					pg
-						? `CREATE FUNCTION reject_marker() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'marker unavailable'; END $$;
-    CREATE TRIGGER reject_marker BEFORE UPDATE ON cms_sites FOR EACH ROW EXECUTE FUNCTION reject_marker();`
-						: "CREATE TRIGGER reject_marker BEFORE UPDATE ON cms_sites BEGIN SELECT RAISE(ABORT,'marker unavailable'); END",
-				);
-				await expect(
-					activateTenantBundleVersion(bindings, "acme", 1),
-				).rejects.toThrow();
-				expect(
-					(await listTenantBundleVersions(bindings, "acme"))
-						.filter((row) => row.isActive)
-						.map((row) => row.version),
-				).toEqual([3]);
-				expect(await getCmsHumanSiteAuthority(db, "acme")).toMatchObject({
-					activeBundleEtag: published.etag,
-					humanAssertionBundleEtag: published.etag,
-				});
-				await expect(
-					rollbackCmsTenantBundle(db, bucket, {
-						site: { ...site, restoreEpoch: 1 },
-						failedVersion: 3,
-						previousVersion: 1,
-					}),
-				).rejects.toThrow("permit denied");
+					version: 4,
+					expectedActiveVersion: 2,
+				}),
+			).rejects.toThrow("compare-and-swap");
+			const versions = await listTenantBundleVersions(bindings, "acme");
+			expect(versions.filter((row) => row.isActive)).toMatchObject([
+				{ version: 3, sourceRevision },
+			]);
+			expect(
+				versions.find((row) => row.version === 1)?.sourceRevision,
+			).toBeNull();
+			expect(await getCmsSiteDeployment(db, bucket, "acme")).toMatchObject({
+				activeBundleVersion: 3,
+				sourceRevision,
 			});
-		} finally {
-			create?.mockRestore();
-			await pg?.close();
-			d1.sqlite.close();
-		}
-	},
-);
+			expect(await listCmsFleetBundles(db)).toMatchObject([
+				{
+					slug: "acme",
+					activeVersion: 3,
+					latestVersion: 4,
+					defaultLocale: "de",
+				},
+			]);
+			expect(
+				await uploadTenantBundle(bindings, {
+					...bundleUpload,
+					orgSlug: "fresh",
+					files,
+				}),
+			).toMatchObject({ version: 1 });
+			expect(
+				(await listCmsFleetBundles(db, "acme")).map((row) => row.slug),
+			).toEqual(["acme"]);
+			// Failure after releasing the predecessor must roll back activation and marker together.
+			await exec(
+				pg
+					? `CREATE FUNCTION reject_marker() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'marker unavailable'; END $$;
+    CREATE TRIGGER reject_marker BEFORE UPDATE ON cms_sites FOR EACH ROW EXECUTE FUNCTION reject_marker();`
+					: "CREATE TRIGGER reject_marker BEFORE UPDATE ON cms_sites BEGIN SELECT RAISE(ABORT,'marker unavailable'); END",
+			);
+			await expect(
+				activateTenantBundleVersion(bindings, "acme", 1),
+			).rejects.toThrow();
+			expect(
+				(await listTenantBundleVersions(bindings, "acme"))
+					.filter((row) => row.isActive)
+					.map((row) => row.version),
+			).toEqual([3]);
+			expect(await getCmsHumanSiteAuthority(db, "acme")).toMatchObject({
+				activeBundleEtag: published.etag,
+				humanAssertionBundleEtag: published.etag,
+			});
+			await expect(
+				rollbackCmsTenantBundle(db, bucket, {
+					site: { ...site, restoreEpoch: 1 },
+					failedVersion: 3,
+					previousVersion: 1,
+				}),
+			).rejects.toThrow("permit denied");
+		});
+	} finally {
+		create.mockRestore();
+		await pg.close();
+	}
+});

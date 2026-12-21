@@ -1,7 +1,5 @@
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vite-plus/test";
-import type { DbClient } from "@tedix/db/client";
-import { createDbClient } from "@tedix/db/client";
+import { createDbClient, type DbClient } from "@tedix/db/client";
 import { coreTable } from "@tedix/db/core-store/client";
 import {
 	coreQueryDb,
@@ -9,22 +7,15 @@ import {
 	withCoreStore,
 } from "@tedix/db/core-store/scope";
 import { providerModelRateVersions } from "@tedix/db/schema";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
 import {
 	createMigratedPostgres,
 	type PostgresTestEngine,
 } from "@tedix/db/test/test-postgres";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import {
 	osWorkspaces,
 	osWorkspaceSummaries,
 } from "@tedix/db/schema/os-workspaces";
-import {
-	workspaceActivity,
-	workspaceFeedCursors,
-	workspaceFeedLedger,
-	workspaceOutputIndex,
-} from "@tedix/db/schema/workspace-feed";
+import { workspaceActivity } from "@tedix/db/schema/workspace-feed";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import { createWorkspaceActivity } from "../src/workspace-activity";
 import { withWorkspaceCoreStore } from "../src/core-store";
@@ -72,15 +63,6 @@ const scope = {
 	workspaceId: "fixture-workspace",
 };
 const at = "2026-11-20T10:00:00.000Z";
-const projectionTables = [
-	osWorkspaces,
-	osWorkspaceSummaries,
-	workspaceActivity,
-	workspaceFeedCursors,
-	workspaceFeedLedger,
-	workspaceOutputIndex,
-	providerModelRateVersions,
-];
 const unavailableD1 = {
 	prepare() {
 		throw new Error("Postgres must not touch D1");
@@ -93,161 +75,138 @@ async function seedPostgresProjection(engine: PostgresTestEngine) {
 	);
 }
 
-for (const dialect of ["d1", "postgres"] as const) {
-	describe(dialect, () => {
-		it("publishes activity, usage and prices through the selected core and closes each scope", async () => {
-			const sqlite =
-				dialect === "d1" ? new DatabaseSync(":memory:") : undefined;
-			const pg =
-				dialect === "postgres" ? await createMigratedPostgres() : undefined;
-			try {
-				if (sqlite) {
-					sqlite.exec(
-						"CREATE TABLE organizations(id TEXT PRIMARY KEY); INSERT INTO organizations VALUES ('fixture-org');",
-					);
-					sqlite.exec(schemaDdl(...projectionTables));
-				}
-				if (pg) await seedPostgresProjection(pg.engine);
-				const d1 = sqlite ? createD1Facade(sqlite) : unavailableD1;
-				const db = pg?.db ?? createDbClient(d1);
-				const env = {
-					DB: d1,
-					CORE_STORE: dialect,
-					AI_GATEWAY_ACCOUNT_ID: "fixture-account",
-				};
-				const connection = pg && bindPostgres(env, db);
-				await db.insert(coreTable(db, osWorkspaces)).values({
-					id: scope.workspaceId,
-					organizationId: scope.organizationId,
-					name: "Fixture",
-					status: "active",
-					createdByKind: "user",
-					createdById: "fixture-user",
-				});
-				await db.insert(coreTable(db, osWorkspaceSummaries)).values({
-					workspaceId: scope.workspaceId,
-					organizationId: scope.organizationId,
-					revision: 1,
-					workLinks: "[]",
-					usage: "{}",
-					runStatus: "{}",
-					publishedAt: at,
-					appliedAt: at,
-					createdAt: at,
-					updatedAt: at,
-				});
-				const scheduled: Promise<unknown>[] = [];
-				const activity = createWorkspaceActivity({
-					env,
-					ctx: {
-						waitUntil: (promise: Promise<unknown>) => {
-							scheduled.push(promise);
-						},
-					},
-				} as unknown as Parameters<typeof createWorkspaceActivity>[0]);
-				const event = {
-					...scope,
-					kind: "run",
-					id: "turn-1",
-					revision: 1,
-					actor: { kind: "user", id: "fixture-user" },
-					changeRecordId: "action-1",
-					at,
-					summary: {
-						action: {
-							resource: "output",
-							operation: "revise",
-							outcome: "applied",
-							surface: "workspace_object",
-							traceId: "turn-1",
-						},
-					},
-				} as const;
-				await activity.projectEvent(event);
-				await activity.projectEvent(event);
-				await activity.projectUsage(scope, {
-					usage: { conversationCount: 1, messageCount: 2, runCount: 1 },
-					runStatus: {
-						activeRunCount: 0,
-						latestRun: { id: "turn-1", status: "completed", updatedAt: at },
-					},
-				});
-				expect(
-					await db.select().from(coreTable(db, workspaceActivity)),
-				).toHaveLength(1);
-				const [summary] = await db
-					.select()
-					.from(coreTable(db, osWorkspaceSummaries));
-				expect(JSON.parse(summary!.usage!)).toMatchObject({
-					conversationCount: 1,
-					messageCount: 2,
-					runCount: 1,
-				});
-				await Promise.all(scheduled);
-				if (connection) expect(connection.closed).toBe(3);
-				const modelId = "@cf/example/model";
-				await db.insert(coreTable(db, providerModelRateVersions)).values({
-					id: "fixture-rate",
-					...turnPricingIdentity(env, modelId)!,
-					effectiveFrom: at,
-					inputMicrousdPerMillion: 1_000_000,
-					outputMicrousdPerMillion: 2_000_000,
-					cacheReadMicrousdPerMillion: 500_000,
-					cacheWriteMicrousdPerMillion: 3_000_000,
-					currency: "USD",
-					evidenceUri: "https://example.com/rates",
-					evidenceDigest: "fixture-digest",
-					verifiedAt: at,
-					publishedAt: at,
-					publishedBy: "fixture-user",
-					changeReason: "fixture",
-				});
-				await withCoreStore(env, async () => {
-					const query = coreQueryDb(env);
-					const usage = {
-						input: 10,
-						output: 5,
-						cacheRead: 4,
-						cacheWrite: 2,
-						partial: false,
-					};
-					const failedRead = vi
-						.spyOn(query, "select")
-						.mockImplementation(() => {
-							throw new Error("Rate store unavailable");
-						});
-					try {
-						expect(
-							await priceTurn(
-								query,
-								env,
-								modelId,
-								{ ...usage, partial: true },
-								at,
-							),
-						).toEqual({ costUnavailable: "usage incomplete" });
-						expect(failedRead).not.toHaveBeenCalled();
-						expect(await priceTurn(query, env, modelId, usage, at)).toEqual({
-							costUnavailable: "price lookup failed",
-						});
-					} finally {
-						failedRead.mockRestore();
-					}
-					expect(await priceTurn(query, env, modelId, usage, at)).toEqual({
-						costUsd: 0.000028,
-					});
-					expect(
-						await priceTurn(query, env, "@cf/example/missing", usage, at),
-					).toEqual({ costUnavailable: "no price for this model" });
-				});
-				if (connection) expect(connection.closed).toBe(4);
-			} finally {
-				sqlite?.close();
-				await pg?.close();
-			}
+it("publishes activity, usage and prices through Postgres and closes each scope", async () => {
+	const pg = await createMigratedPostgres();
+	try {
+		await seedPostgresProjection(pg.engine);
+		const { db } = pg;
+		const env = {
+			DB: unavailableD1,
+			CORE_STORE: "postgres" as const,
+			AI_GATEWAY_ACCOUNT_ID: "fixture-account",
+		};
+		const connection = bindPostgres(env, db);
+		await db.insert(coreTable(db, osWorkspaces)).values({
+			id: scope.workspaceId,
+			organizationId: scope.organizationId,
+			name: "Fixture",
+			status: "active",
+			createdByKind: "user",
+			createdById: "fixture-user",
 		});
-	});
-}
+		await db.insert(coreTable(db, osWorkspaceSummaries)).values({
+			workspaceId: scope.workspaceId,
+			organizationId: scope.organizationId,
+			revision: 1,
+			workLinks: "[]",
+			usage: "{}",
+			runStatus: "{}",
+			publishedAt: at,
+			appliedAt: at,
+			createdAt: at,
+			updatedAt: at,
+		});
+		const scheduled: Promise<unknown>[] = [];
+		const activity = createWorkspaceActivity({
+			env,
+			ctx: {
+				waitUntil: (promise: Promise<unknown>) => {
+					scheduled.push(promise);
+				},
+			},
+		} as unknown as Parameters<typeof createWorkspaceActivity>[0]);
+		const event = {
+			...scope,
+			kind: "run",
+			id: "turn-1",
+			revision: 1,
+			actor: { kind: "user", id: "fixture-user" },
+			changeRecordId: "action-1",
+			at,
+			summary: {
+				action: {
+					resource: "output",
+					operation: "revise",
+					outcome: "applied",
+					surface: "workspace_object",
+					traceId: "turn-1",
+				},
+			},
+		} as const;
+		await activity.projectEvent(event);
+		await activity.projectEvent(event);
+		await activity.projectUsage(scope, {
+			usage: { conversationCount: 1, messageCount: 2, runCount: 1 },
+			runStatus: {
+				activeRunCount: 0,
+				latestRun: { id: "turn-1", status: "completed", updatedAt: at },
+			},
+		});
+		expect(
+			await db.select().from(coreTable(db, workspaceActivity)),
+		).toHaveLength(1);
+		const [summary] = await db
+			.select()
+			.from(coreTable(db, osWorkspaceSummaries));
+		expect(JSON.parse(summary!.usage!)).toMatchObject({
+			conversationCount: 1,
+			messageCount: 2,
+			runCount: 1,
+		});
+		await Promise.all(scheduled);
+		expect(connection.closed).toBe(3);
+		const modelId = "@cf/example/model";
+		await db.insert(coreTable(db, providerModelRateVersions)).values({
+			id: "fixture-rate",
+			...turnPricingIdentity(env, modelId)!,
+			effectiveFrom: at,
+			inputMicrousdPerMillion: 1_000_000,
+			outputMicrousdPerMillion: 2_000_000,
+			cacheReadMicrousdPerMillion: 500_000,
+			cacheWriteMicrousdPerMillion: 3_000_000,
+			currency: "USD",
+			evidenceUri: "https://example.com/rates",
+			evidenceDigest: "fixture-digest",
+			verifiedAt: at,
+			publishedAt: at,
+			publishedBy: "fixture-user",
+			changeReason: "fixture",
+		});
+		await withCoreStore(env, async () => {
+			const query = coreQueryDb(env);
+			const usage = {
+				input: 10,
+				output: 5,
+				cacheRead: 4,
+				cacheWrite: 2,
+				partial: false,
+			};
+			const failedRead = vi.spyOn(query, "select").mockImplementation(() => {
+				throw new Error("Rate store unavailable");
+			});
+			try {
+				expect(
+					await priceTurn(query, env, modelId, { ...usage, partial: true }, at),
+				).toEqual({ costUnavailable: "usage incomplete" });
+				expect(failedRead).not.toHaveBeenCalled();
+				expect(await priceTurn(query, env, modelId, usage, at)).toEqual({
+					costUnavailable: "price lookup failed",
+				});
+			} finally {
+				failedRead.mockRestore();
+			}
+			expect(await priceTurn(query, env, modelId, usage, at)).toEqual({
+				costUsd: 0.000028,
+			});
+			expect(
+				await priceTurn(query, env, "@cf/example/missing", usage, at),
+			).toEqual({ costUnavailable: "no price for this model" });
+		});
+		expect(connection.closed).toBe(4);
+	} finally {
+		await pg.close();
+	}
+});
 
 it("keeps an unavailable core access check distinct from revoked access", async () => {
 	await expect(

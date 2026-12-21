@@ -1,9 +1,9 @@
-import { DatabaseSync } from "node:sqlite";
-import { createDbClient } from "@tedix/db/client";
 import { connectionInstances } from "@tedix/db/schema/connection-instances";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { expect, it, vi } from "vite-plus/test";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../test/core-postgres";
 import { userContext } from "../rpc/test-context";
 import { discoverWorkspaceConnections } from "./workspace-available-connections";
 
@@ -75,10 +75,8 @@ vi.mock("../rpc/routers/connections/policy-resolution", () => ({
 }));
 
 it("uses the Connections page inventory, shares organization ids and keeps personal accounts bound to the sender", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(schemaDdl(connectionInstances));
-	const env = { DB: createD1Facade(sqlite) } as CloudflareEnv;
-	const db = createDbClient(env.DB);
+	const { db } = await migratedCoreFixture();
+	await seedCoreOrganizations(db, "org-1", "org-2");
 	for (const [id, ownerUserId, organizationId, label] of [
 		["a", "alice", null, "Alice account"],
 		["b", "bob", null, "Bob account"],
@@ -99,7 +97,7 @@ it("uses the Connections page inventory, shares organization ids and keeps perso
 	}
 	const read = (sub: string) =>
 		discoverWorkspaceConnections(
-			userContext({ env, organizationId: "org-1", sub }),
+			userContext({ db, organizationId: "org-1", sub }),
 		);
 	const alice = await read("alice");
 	const bob = await read("bob");
@@ -128,5 +126,4 @@ it("uses the Connections page inventory, shares organization ids and keeps perso
 	])
 		expect(json).not.toContain(secret);
 	expect((await db.select().from(connectionInstances)).length).toBe(4);
-	sqlite.close();
 });

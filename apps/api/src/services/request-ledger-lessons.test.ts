@@ -1,14 +1,9 @@
-import { DatabaseSync } from "node:sqlite";
-import { createDbClient } from "@tedix/db/client";
-import {
-	learningInteractionEvents,
-	learningImprovementProposals,
-} from "@tedix/db/schema/learning-feedback";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { memoryFacts } from "@tedix/db/schema/memory-facts";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { callJev, JevRequestError } from "@tedix/workers-ai/jev";
 import { expect, it, vi } from "vite-plus/test";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../test/core-postgres";
 import {
 	ledgerLessonNoveltyModel,
 	recordLedgerLessonCandidates,
@@ -26,20 +21,16 @@ vi.mock("./jev-memory-policy", () => ({
 }));
 
 it("compares paraphrases against approved lessons, memory and earlier personal proposals without leaking private sources", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		schemaDdl(
-			learningInteractionEvents,
-			learningImprovementProposals,
-			memoryFacts,
-		),
-	);
-	const db = createDbClient(createD1Facade(sqlite));
-	const insert = sqlite.prepare(`INSERT INTO memory_facts
+	const { db, engine } = await migratedCoreFixture();
+	await seedCoreOrganizations(db, "org-example", "org-elsewhere");
+	const insert = (...params: unknown[]) =>
+		engine.query(
+			`INSERT INTO memory_facts
 		(id,organization_id,content,fact_type,confidence,visibility,review_status,status,topic_key,metadata)
-		VALUES (?,? ,?,'observation',0.9,?,'confirmed','active',?,?)`);
-	insert.run(
+		VALUES ($1,$2,$3,'observation',0.9,$4,'confirmed','active',$5,$6)`,
+			params,
+		);
+	await insert(
 		"approved",
 		"org-example",
 		"Send large content through the native uploader",
@@ -47,7 +38,7 @@ it("compares paraphrases against approved lessons, memory and earlier personal p
 		"learning-feed:upload",
 		null,
 	);
-	insert.run(
+	await insert(
 		"memory",
 		"org-example",
 		"The inline transport caps body size",
@@ -55,8 +46,8 @@ it("compares paraphrases against approved lessons, memory and earlier personal p
 		null,
 		null,
 	);
-	insert.run("foreign", "org-elsewhere", "FOREIGN TENANT", "org", null, null);
-	insert.run(
+	await insert("foreign", "org-elsewhere", "FOREIGN TENANT", "org", null, null);
+	await insert(
 		"private",
 		"org-example",
 		"OTHER USER PRIVATE",
@@ -87,9 +78,11 @@ it("compares paraphrases against approved lessons, memory and earlier personal p
 		return '{"novel":[]}';
 	});
 	expect(
-		sqlite
-			.prepare("SELECT count(*) n FROM learning_improvement_proposals")
-			.get(),
+		(
+			await engine.query(
+				"SELECT count(*)::int n FROM learning_improvement_proposals",
+			)
+		).rows[0],
 	).toEqual({ n: 0 });
 	await expect(
 		recordLedgerLessonCandidates(db, [lesson], scope, async () => null),
@@ -110,9 +103,11 @@ it("compares paraphrases against approved lessons, memory and earlier personal p
 		},
 	);
 	expect(
-		sqlite
-			.prepare("SELECT count(*) n FROM learning_improvement_proposals")
-			.get(),
+		(
+			await engine.query(
+				"SELECT count(*)::int n FROM learning_improvement_proposals",
+			)
+		).rows[0],
 	).toEqual({ n: 1 });
 });
 

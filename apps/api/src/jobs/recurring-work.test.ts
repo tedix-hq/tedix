@@ -1,43 +1,22 @@
 import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { migratedCoreFixture } from "../../test/core-postgres";
 import { fileRecurringWork } from "./recurring-work";
 
 const ORG = "org-fictional-books";
 
-function fixture(recurringWork: unknown[]) {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite
-		.prepare("INSERT INTO organizations(id,name,slug) VALUES(?,?,?)")
-		.run(ORG, "Fictional Books", "fictional-books");
-	sqlite
-		.prepare(
-			"INSERT INTO projects(id,org_id,key,name,status,metadata,created_at) VALUES(?,?,?,?,?,?,?)",
-		)
-		.run(
-			"project-books",
-			ORG,
-			"books",
-			"Books",
-			"active",
-			JSON.stringify({ recurringWork }),
-			"2026-09-01T00:00:00.000Z",
-		);
-	sqlite
-		.prepare(
-			"INSERT INTO projects(id,org_id,key,name,status,metadata,created_at) VALUES(?,?,?,?,?,?,?)",
-		)
-		.run(
-			"project-plain",
-			ORG,
-			"plain",
-			"Plain",
-			"active",
-			"{}",
-			"2026-09-01T00:00:00.000Z",
-		);
-	return { sqlite, db: createDbClient(createD1Facade(sqlite)) };
+async function fixture(recurringWork: unknown[]) {
+	const pg = await migratedCoreFixture();
+	await pg.engine.query(
+		"INSERT INTO organizations(id,name,slug) VALUES($1,'Fictional Books','fictional-books')",
+		[ORG],
+	);
+	await pg.engine.query(
+		`INSERT INTO projects(id,org_id,key,name,status,metadata,created_at) VALUES
+		 ('project-books',$1,'books','Books','active',$2,'2026-09-01T00:00:00.000Z'),
+		 ('project-plain',$1,'plain','Plain','active','{}','2026-09-01T00:00:00.000Z')`,
+		[ORG, JSON.stringify({ recurringWork })],
+	);
+	return pg;
 }
 
 const receipts = {
@@ -52,7 +31,7 @@ const receipts = {
 
 describe("recurring work", () => {
 	it("files one item per template and month, never twice", async () => {
-		const { sqlite, db } = fixture([receipts]);
+		const { engine, db } = await fixture([receipts]);
 		const early = await fileRecurringWork(
 			db,
 			new Date("2026-11-02T10:00:00.000Z"),
@@ -70,11 +49,9 @@ describe("recurring work", () => {
 		expect(first).toEqual({ filed: 1, existing: 0, failed: 0 });
 		expect(again).toEqual({ filed: 0, existing: 1, failed: 0 });
 
-		const rows = sqlite
-			.prepare(
-				"SELECT title, description, disposition, project_id, accountable_owner_type, accountable_owner_id, source_intent_id, work_class FROM work_items",
-			)
-			.all();
+		const { rows } = await engine.query(
+			"SELECT title, description, disposition, project_id, accountable_owner_type, accountable_owner_id, source_intent_id, work_class FROM work_items",
+		);
 		expect(rows).toEqual([
 			{
 				title: "Meal receipts November 2026",
@@ -95,7 +72,7 @@ describe("recurring work", () => {
 		);
 		expect(next.filed).toBe(1);
 		expect(
-			sqlite.prepare("SELECT title FROM work_items ORDER BY title").all(),
+			(await engine.query("SELECT title FROM work_items ORDER BY title")).rows,
 		).toEqual([
 			{ title: "Meal receipts December 2026" },
 			{ title: "Meal receipts November 2026" },
@@ -103,37 +80,28 @@ describe("recurring work", () => {
 	});
 
 	it("files the last project when more than one page declare recurring work", async () => {
-		const { sqlite, db } = fixture([receipts]);
-		const insert = sqlite.prepare(
-			"INSERT INTO projects(id,org_id,key,name,status,metadata,created_at) VALUES(?,?,?,?,?,?,?)",
-		);
+		const { engine, db } = await fixture([receipts]);
 		const disabled = JSON.stringify({
 			recurringWork: [{ ...receipts, enabled: false }],
 		});
-		for (let i = 0; i < 500; i++) {
-			const n = String(i).padStart(3, "0");
-			insert.run(
-				`a-${n}`,
-				ORG,
-				`a-${n}`,
-				`A ${n}`,
-				"active",
-				disabled,
-				"2026-09-01T00:00:00.000Z",
-			);
-		}
+		await engine.query(
+			`INSERT INTO projects(id,org_id,key,name,status,metadata,created_at)
+			 SELECT 'a-' || lpad(n::text, 3, '0'),$1,'a-' || n,'A ' || n,'active',$2,'2026-09-01T00:00:00.000Z'
+			 FROM generate_series(0, 499) AS n`,
+			[ORG, disabled],
+		);
 		const result = await fileRecurringWork(
 			db,
 			new Date("2026-11-03T10:00:00.000Z"),
 		);
 		expect(result).toEqual({ filed: 1, existing: 0, failed: 0 });
-		expect(sqlite.prepare("SELECT project_id FROM work_items").all()).toEqual([
-			{ project_id: "project-books" },
-		]);
+		expect(
+			(await engine.query("SELECT project_id FROM work_items")).rows,
+		).toEqual([{ project_id: "project-books" }]);
 	});
 
 	it("files templates saved with the old priority scale and skips only a broken one", async () => {
-		const { sqlite, db } = fixture([
+		const { engine, db } = await fixture([
 			{ ...receipts, priority: "medium" },
 			{ ...receipts, key: "broken", dayOfMonth: 40 },
 		]);
@@ -143,7 +111,7 @@ describe("recurring work", () => {
 		);
 		expect(counts).toEqual({ filed: 1, existing: 0, failed: 1 });
 		expect(
-			sqlite.prepare("SELECT title, priority_level FROM work_items").all(),
+			(await engine.query("SELECT title, priority_level FROM work_items")).rows,
 		).toEqual([
 			{ title: "Meal receipts November 2026", priority_level: "normal" },
 		]);

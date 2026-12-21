@@ -1,7 +1,5 @@
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { migratedCoreFixture } from "../../test/core-postgres";
 import { deliverCreditNotices } from "./credit-notice-delivery";
 
 const markSent = vi.hoisted(() => ({ failNext: false }));
@@ -19,7 +17,7 @@ vi.mock(
 			) => {
 				if (markSent.failNext) {
 					markSent.failNext = false;
-					throw new Error("D1 write failed");
+					throw new Error("Sent mark failed");
 				}
 				return actual.markCreditNoticeDeliverySent(...args);
 			},
@@ -34,9 +32,9 @@ const FX = JSON.stringify({
 	asOf: "2026-11-01",
 });
 
-function seed() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite.exec(`
+async function seed() {
+	const { db, engine } = await migratedCoreFixture();
+	await engine.exec(`
 		INSERT INTO organizations(id,name,slug) VALUES('org','Willowbrook','willowbrook');
 		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status,kind) VALUES
 			('m1','org','d-owner','u-owner','owner@example.com','owner','active','human'),
@@ -46,22 +44,21 @@ function seed() {
 		INSERT INTO billing_credit_notices(organization_id,period_start,threshold,reached_at)
 			VALUES('org','2026-11-01T00:00:00.000Z',80,'2026-11-19T11:00:00.000Z');
 	`);
-	sqlite
-		.prepare(
-			`INSERT INTO billing_plan_versions (
+	await engine.query(
+		`INSERT INTO billing_plan_versions (
 				id, plan_key, version, status, name, currency, monthly_price_micros,
 				annual_price_micros, max_tedis, max_cron_jobs_per_tedi,
 				max_iterations_per_task, allow_overage, included_monthly_credits,
 				credit_fx, metadata, effective_at, created_at
 			) VALUES ('test-plan','growth',99,'active','Growth','eur',
-				200000000,2000000000,1,10,16,1,100,?,'{}','2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.000Z')`,
-		)
-		.run(FX);
-	sqlite.exec(`
+				200000000,2000000000,1,10,16,true,100,$1,'{}','2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.000Z')`,
+		[FX],
+	);
+	await engine.exec(`
 		INSERT INTO billing_accounts (
 			organization_id, plan_version_id, status, billing_mode, overage_enabled,
 			period_start, period_end, created_at, updated_at
-		) VALUES ('org','test-plan','active','stripe',0,
+		) VALUES ('org','test-plan','active','stripe',false,
 			'2026-11-01T00:00:00.000Z','2026-12-01T00:00:00.000Z',
 			'2026-11-01T00:00:00.000Z','2026-11-01T00:00:00.000Z');
 	`);
@@ -79,26 +76,26 @@ function seed() {
 		),
 	} as unknown as SendEmail;
 	return {
-		sqlite,
-		db: createDbClient(createD1Facade(sqlite)),
+		engine,
+		db,
 		env: {
 			EMAIL,
 			OS_URL: "https://os.example.test",
 			SHARE_EMAIL_FROM: "billing@example.test",
 		},
 		sent,
-		cards: () =>
-			sqlite
-				.prepare(
-					"SELECT target_id FROM work_interactions WHERE json_extract(metadata,'$.schema')='tedix.credit-notice.v1' ORDER BY target_id",
+		cards: async () =>
+			(
+				await engine.query<{ target_id: string }>(
+					"SELECT target_id FROM work_interactions WHERE metadata->>'schema'='tedix.credit-notice.v1' ORDER BY target_id",
 				)
-				.all() as Array<{ target_id: string }>,
+			).rows,
 	};
 }
 
 describe("credit notice delivery", () => {
 	it("tells each admin once by Deck card and email, never the members", async () => {
-		const { db, env, sent, cards } = seed();
+		const { db, env, sent, cards } = await seed();
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		try {
 			expect(await deliverCreditNotices(env, db, NOW)).toMatchObject({
@@ -108,7 +105,7 @@ describe("credit notice delivery", () => {
 				sent: 4,
 				failed: 0,
 			});
-			expect(cards().map((row) => row.target_id)).toEqual([
+			expect((await cards()).map((row) => row.target_id)).toEqual([
 				"u-admin",
 				"u-owner",
 			]);
@@ -125,14 +122,14 @@ describe("credit notice delivery", () => {
 					sent: 0,
 				});
 			expect(sent).toHaveLength(2);
-			expect(cards()).toHaveLength(2);
+			expect(await cards()).toHaveLength(2);
 		} finally {
 			warn.mockRestore();
 		}
 	});
 
 	it("does not schedule a resend when only the sent mark fails", async () => {
-		const { sqlite, db, env, sent } = seed();
+		const { engine, db, env, sent } = await seed();
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		markSent.failNext = true;
 		try {
@@ -142,11 +139,9 @@ describe("credit notice delivery", () => {
 				failed: 0,
 			});
 			expect(sent).toHaveLength(2);
-			const rows = sqlite
-				.prepare(
-					"SELECT status, attempt_count FROM billing_credit_notice_deliveries ORDER BY status",
-				)
-				.all();
+			const { rows } = await engine.query(
+				"SELECT status, attempt_count::int FROM billing_credit_notice_deliveries ORDER BY status",
+			);
 			expect(rows).toEqual([
 				{ status: "sending", attempt_count: 0 },
 				{ status: "sent", attempt_count: 0 },

@@ -1,4 +1,4 @@
-import { createDbClient, type DbClient } from "@tedix/db/client";
+import type { DbClient } from "@tedix/db/client";
 import { organizations } from "@tedix/db/schema/organizations";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import {
@@ -6,10 +6,9 @@ import {
 	workInteractions,
 } from "@tedix/db/schema/work-interactions";
 import { workItems } from "@tedix/db/schema/work-items";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { migratedCoreFixture } from "../../test/core-postgres";
 
 const models = vi.hoisted(() => ({
 	qwen: vi.fn(),
@@ -57,8 +56,7 @@ const WORK_OPEN = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const now = new Date("2026-10-21T07:00:00.000Z");
 
 async function fixture(decisionLearning: Record<string, unknown> = {}) {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	const db = createDbClient(createD1Facade(sqlite));
+	const { db, engine } = await migratedCoreFixture();
 	await db.insert(organizations).values({
 		id: ORG,
 		name: "Sample Co",
@@ -88,9 +86,9 @@ async function fixture(decisionLearning: Record<string, unknown> = {}) {
 			updatedAt: "2026-10-01T00:00:00.000Z",
 			admissionSpecRevision: "test",
 		} as never);
-	sqlite.exec(`INSERT INTO external_agent_principals(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id) VALUES('${AGENT}','${ORG}','devin','Devin','oauth_client','client-1','user','${USER}');
+	await engine.exec(`INSERT INTO external_agent_principals(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id) VALUES('${AGENT}','${ORG}','devin','Devin','oauth_client','client-1','user','${USER}');
 		INSERT INTO external_agent_sessions(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,started_at,last_seen_at) VALUES('session-1','${ORG}','${AGENT}','devin:session-1','devin','fixture','fixture','fixture','fixture','explicit','2026-10-01T00:00:00.000Z','2026-10-01T00:00:00.000Z');`);
-	return { db, sqlite };
+	return { db };
 }
 
 let seq = 0;

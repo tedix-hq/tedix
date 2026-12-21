@@ -1,7 +1,8 @@
 import { expect, it, vi } from "vite-plus/test";
-import { createDbClient } from "@tedix/db/client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../test/core-postgres";
 import type { BaseContext } from "../rpc/orpc";
 import {
 	recallDispatchBrief,
@@ -13,67 +14,50 @@ vi.mock("./lesson-distiller", () => ({ runDistillModel: model }));
 const org = "11111111-1111-4111-8111-111111111111";
 const project = "22222222-2222-4222-8222-222222222222";
 const lesson = "33333333-3333-4333-8333-333333333333";
-function fixture() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite
-		.prepare(
-			"INSERT INTO projects (id,org_id,key,name,created_at) VALUES (?,?,?,?,?)",
-		)
-		.run(project, org, "EX", "Example", "2026-01-01T00:00:00Z");
-	sqlite
-		.prepare(
-			"INSERT INTO memory_facts (id,organization_id,topic_key,content,fact_type,status,review_status,use_policy,created_at,metadata) VALUES (?,?,?,?,?,?,?,?,?,?)",
-		)
-		.run(
+async function fixture() {
+	const { db, engine } = await migratedCoreFixture();
+	await seedCoreOrganizations(db, org);
+	await engine.query(
+		"INSERT INTO projects (id,org_id,key,name,created_at) VALUES ($1,$2,'EX','Example','2026-01-01T00:00:00Z')",
+		[project, org],
+	);
+	await engine.query(
+		"INSERT INTO memory_facts (id,organization_id,topic_key,content,fact_type,status,review_status,use_policy,created_at,metadata) VALUES ($1,$2,'learning-feed:example','Check the companion configuration.','preference','active','confirmed','can_use_as_instruction','2026-01-01T00:00:00Z',$3)",
+		[
 			lesson,
 			org,
-			"learning-feed:example",
-			"Check the companion configuration.",
-			"preference",
-			"active",
-			"confirmed",
-			"can_use_as_instruction",
-			"2026-01-01T00:00:00Z",
 			JSON.stringify({
 				learningFeed: {
 					scope: { repo: "general", harness: "general", topic: "general" },
 				},
 			}),
-		);
+		],
+	);
 	const context = {
-		db: createDbClient(createD1Facade(sqlite)),
+		db,
 		authType: "user",
 		user: { sub: "example-user" },
 		env: {},
 	} as BaseContext;
-	return { sqlite, context };
+	return { engine, context };
 }
 it("prefixes a dispatched lane without hooks and never shares a sender's private lesson", async () => {
-	const { context, sqlite } = fixture();
+	const { context, engine } = await fixture();
 	await updateTriggers(context, org, lesson, {
 		pathGlobs: ["apps/*/worker.jsonc"],
 	});
-	sqlite
-		.prepare(
-			"INSERT INTO memory_facts (id,organization_id,topic_key,content,fact_type,status,review_status,use_policy,visibility,metadata) VALUES (?,?,?,?,?,?,?,?,?,?)",
-		)
-		.run(
-			"private",
+	await engine.query(
+		"INSERT INTO memory_facts (id,organization_id,topic_key,content,fact_type,status,review_status,use_policy,visibility,metadata) VALUES ('private',$1,'learning-feed:private','Private sender preference.','preference','active','confirmed','can_use_as_instruction','private',$2)",
+		[
 			org,
-			"learning-feed:private",
-			"Private sender preference.",
-			"preference",
-			"active",
-			"confirmed",
-			"can_use_as_instruction",
-			"private",
 			JSON.stringify({
 				learningFeed: {
 					ownerUserId: "example-user",
 					triggers: { keywords: ["worker"] },
 				},
 			}),
-		);
+		],
+	);
 	const result = await recallDispatchBrief(context, org, {
 		brief: "Edit apps/example/worker.jsonc",
 		harness: "codex",
@@ -85,7 +69,7 @@ it("prefixes a dispatched lane without hooks and never shares a sender's private
 });
 
 it("reuses an opaque incident's lesson link across harnesses without exposing another reporter's personal incident", async () => {
-	const { context } = fixture();
+	const { context } = await fixture();
 	const first = {
 		eventId: "opaque-first",
 		reason: "Provider plan rejected",

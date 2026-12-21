@@ -1,7 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, expect, it, vi } from "vite-plus/test";
-import { createDbQueryClient } from "@tedix/db/query-client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createDurableSqliteFixture } from "@tedix/db/test/durable-sqlite-fixture";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { createTenantStoreDb } from "@tedix/db/queries/durable-sqlite/tenant-store";
@@ -15,6 +13,10 @@ import {
 	osOutputRevisions,
 } from "@tedix/db/tenant-store/outputs-schema";
 import { workspaceOutputIndex } from "@tedix/db/schema/workspace-feed";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../test/core-postgres";
 import { transferWorkspaceDocument } from "./workspace-document-transfer";
 
 const config = vi.hoisted(() => ({
@@ -28,16 +30,15 @@ afterEach(() => {
 });
 
 async function fixture(crash = "") {
-	const sql = new DatabaseSync(":memory:"),
-		objectSql = new DatabaseSync(":memory:");
-	databases.push(sql, objectSql);
-	sql.exec("PRAGMA foreign_keys=OFF;");
-	sql.exec(schemaDdl(workspaceOutputIndex));
+	const { db } = await migratedCoreFixture();
+	const objectSql = new DatabaseSync(":memory:");
+	databases.push(objectSql);
+	// The workspace object owns the document and revisions. Core owns its index.
 	objectSql.exec("PRAGMA foreign_keys=OFF;");
 	objectSql.exec(schemaDdl(osOutputs, osOutputRevisions));
-	const db = createDbQueryClient(createD1Facade(sql));
 	const tenant = createTenantStoreDb(createDurableSqliteFixture(objectSql));
 	const source = { organizationId: "org-test", workspaceId: "source" };
+	await seedCoreOrganizations(db, source.organizationId);
 	const transfer = {
 		transferId: "transfer-1",
 		outputId: "doc",

@@ -62,29 +62,6 @@ for (const store of ["d1", "postgres"] as const) {
 		const rowsFor = (taskId: string) =>
 			db.select().from(table).where(eq(table.taskId, taskId));
 
-		it("leaves a flow watch task untouched when the run is still running", async () => {
-			await withCoreStore(env, async () => {
-				const runId = crypto.randomUUID();
-				const rowId = await createTask(flowWatchTaskId(runId), {
-					toolName: "flow.watch",
-				});
-				const readRow = () =>
-					db.select().from(table).where(eq(table.id, rowId));
-				const before = await readRow();
-				vi.mocked(publishMcpTaskNotification).mockClear();
-
-				await expect(
-					settleFlowWatchTask(env as CloudflareEnv, {
-						organizationId: "org",
-						runId,
-						status: "running",
-					}),
-				).resolves.toBe(false);
-				expect(await readRow()).toEqual(before);
-				expect(publishMcpTaskNotification).not.toHaveBeenCalled();
-			});
-		});
-
 		it("keeps cross-org task handles isolated at the store boundary", async () => {
 			await withCoreStore(env, async () => {
 				// Live D1 never enforced task_id uniqueness; the same public handle
@@ -141,6 +118,31 @@ for (const store of ["d1", "postgres"] as const) {
 					{ status: "working", inputResponses: null },
 					{ status: "working", inputResponses: null },
 				]);
+			});
+		});
+
+		if (store === "d1") return; // Only legacy duplicate-handle behavior needs D1.
+
+		it("leaves a flow watch task untouched when the run is still running", async () => {
+			await withCoreStore(env, async () => {
+				const runId = crypto.randomUUID();
+				const rowId = await createTask(flowWatchTaskId(runId), {
+					toolName: "flow.watch",
+				});
+				const readRow = () =>
+					db.select().from(table).where(eq(table.id, rowId));
+				const before = await readRow();
+				vi.mocked(publishMcpTaskNotification).mockClear();
+
+				await expect(
+					settleFlowWatchTask(env as CloudflareEnv, {
+						organizationId: "org",
+						runId,
+						status: "running",
+					}),
+				).resolves.toBe(false);
+				expect(await readRow()).toEqual(before);
+				expect(publishMcpTaskNotification).not.toHaveBeenCalled();
 			});
 		});
 

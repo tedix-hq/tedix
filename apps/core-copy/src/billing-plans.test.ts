@@ -57,6 +57,8 @@ async function withStore(
 }
 
 function approvedDefinitions() {
+	// The reviewed D1 migration is the independent reference for the rows
+	// published into the migrated Postgres database above.
 	const sqlite = new DatabaseSync(":memory:");
 	try {
 		// The DDL fixture helper omits SQL-expression defaults.

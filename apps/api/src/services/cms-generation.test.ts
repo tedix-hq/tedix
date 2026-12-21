@@ -3,22 +3,20 @@ import {
 	modelCatalogConfig,
 	modelCatalogEntry,
 } from "@tedix/api-contract/test/model-catalog";
-import { coreDb } from "@tedix/db/core-store/scope";
+import { withCoreStore } from "@tedix/db/core-store/scope";
 import { setOrganizationResidencyPolicy } from "@tedix/db/queries/data-residency";
 import { createOrgSecret } from "@tedix/db/queries/organization-secrets";
 import {
 	getOrganizationProviders,
 	getOrganizationRunnerPolicy,
 } from "@tedix/db/queries/runner-policy";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { encryptSecret } from "@tedix/db/utils/secrets-encryption";
 import { generateMasterKey } from "@tedix/db/utils/secrets-key-derivation";
 import { expect, it, vi } from "vite-plus/test";
+import { migratedCoreFixture } from "../../test/core-postgres";
 import { generateCmsModel } from "./cms-generation";
 
-// The Providers policy lives only in Postgres. Use a policy fixture while the
-// SQLite database exercises the real admission, encrypted key and usage queries.
+// Control the provider policy while exercising admission, encrypted keys, and usage.
 vi.mock("@tedix/db/queries/runner-policy", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/runner-policy")>()),
 	getOrganizationProviders: vi.fn(),
@@ -28,15 +26,17 @@ vi.mock("@tedix/db/queries/runner-policy", async (original) => ({
 vi.mock("@tedix/worker-kit/colo", () => ({ isolateColo: () => "TEST" }));
 
 it("admits and meters tenant gateway text and image, enforcing residency and spend", async () => {
-	const sqlite = createMigratedSqlite();
+	const { db, engine, url } = await migratedCoreFixture();
 	const organizationId = "org-fixture";
 	const orgSlug = "fictional-site";
 	const env = {
-		DB: createD1Facade(sqlite),
+		CORE_STORE: "postgres",
+		CORE_DATABASE_URL: url,
 		TEDIX_BILLING_SETTLEMENT_MODE: "managed",
 		SECRETS_MASTER_KEY: generateMasterKey(),
 	};
-	const db = coreDb(env);
+	const generate = (input: Parameters<typeof generateCmsModel>[1]) =>
+		withCoreStore(env, () => generateCmsModel(env, input));
 	const writeResidency = (
 		mode: "eu" | "unrestricted",
 		expectedRevision: number,
@@ -49,7 +49,7 @@ it("admits and meters tenant gateway text and image, enforcing residency and spe
 			now: new Date().toISOString(),
 		});
 	try {
-		sqlite.exec(`
+		await engine.exec(`
 			INSERT INTO organizations (id, name, slug)
 				VALUES ('org-fixture', 'Fixture', 'fictional-owner');
 			INSERT INTO cms_sites (id, organization_id, slug, name, status,
@@ -67,20 +67,21 @@ it("admits and meters tenant gateway text and image, enforcing residency and spe
 				'2026-01-01T00:00:00Z','2100-01-01T00:00:00Z',
 				'2026-01-01T00:00:00Z','2026-01-01T00:00:00Z');
 		`);
-		sqlite
-			.prepare(`
+		await engine.query(
+			`
 			INSERT INTO policy_packs (id, name, slug, scope, target, status,
 				version, published_at, published_by, definition)
 			VALUES ('registry', 'Registry', 'model-catalog', 'system', 'shared',
-				'active', 1, '2026-01-01T00:00:00Z', 'fixture-operator', ?)
-		`)
-			.run(
+				'active', 1, '2026-01-01T00:00:00Z', 'fixture-operator', $1)
+		`,
+			[
 				JSON.stringify({
 					modelCatalog: modelCatalogConfig([
 						modelCatalogEntry("openai/fixture-text"),
 					]),
 				}),
-			);
+			],
+		);
 		const secret = "fictional-gateway-credential";
 		await createOrgSecret(db, {
 			organizationId,
@@ -176,36 +177,34 @@ it("admits and meters tenant gateway text and image, enforcing residency and spe
 			prompt: "A garden",
 		};
 		await writeResidency("eu", 0);
-		await expect(generateCmsModel(env, image)).rejects.toThrow(/EU_PROVIDER_/);
+		await expect(generate(image)).rejects.toThrow(/EU_PROVIDER_/);
 		await writeResidency("unrestricted", 1);
 		await expect(
-			generateCmsModel(env, { ...text, prompt: "gardens ".repeat(100) }),
+			generate({ ...text, prompt: "gardens ".repeat(100) }),
 		).rejects.toThrow("configured model limits");
 		expect(fetch).not.toHaveBeenCalled();
-		await expect(
-			generateCmsModel(env, { ...text, prompt: "Oversized" }),
-		).rejects.toThrow("The organization gateway response is too large");
-		await expect(generateCmsModel(env, text)).resolves.toMatchObject({
+		await expect(generate({ ...text, prompt: "Oversized" })).rejects.toThrow(
+			"The organization gateway response is too large",
+		);
+		await expect(generate(text)).resolves.toMatchObject({
 			model: "tenant-writer",
 			text: '{"title":"Garden"}',
 		});
-		await expect(generateCmsModel(env, image)).resolves.toMatchObject({
+		await expect(generate(image)).resolves.toMatchObject({
 			model: "tenant-image",
 			dataBase64: "aW1hZ2U=",
 		});
-		await expect(generateCmsModel(env, text)).rejects.toThrow(
+		await expect(generate(text)).rejects.toThrow(
 			"provider_spend_limit_reached",
 		);
 		expect(fetch).toHaveBeenCalledTimes(3);
-		const ledger = sqlite
-			.prepare(`
+		const { rows: ledger } = await engine.query(`
 			SELECT costs.model, costs.usage_kind, costs.org_id, costs.estimated_cost_usd,
 			       attempts.settlement_mode, attempts.provider_key_id, attempts.billing_reservation_id
 			FROM tedi_call_costs costs
 			INNER JOIN provider_execution_attempts attempts ON attempts.id = costs.provider_execution_id
 			ORDER BY costs.usage_kind, costs.estimated_cost_usd
-		`)
-			.all();
+		`);
 		expect(ledger).toEqual([
 			{
 				model: imageRef,
@@ -238,6 +237,5 @@ it("admits and meters tenant gateway text and image, enforcing residency and spe
 		]);
 	} finally {
 		vi.unstubAllGlobals();
-		sqlite.close();
 	}
 });

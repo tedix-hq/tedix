@@ -1,13 +1,13 @@
-import { DatabaseSync } from "node:sqlite";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { eq } from "drizzle-orm";
-import { createDbQueryClient } from "@tedix/db/query-client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
 import { workspaceOutputIndex } from "@tedix/db/schema/workspace-feed";
 import { kernelConversations } from "@tedix/db/schema/kernel-conversations";
 import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../test/core-postgres";
 import { saveConversationWorkspace } from "./workspace-document-placement";
 import type { DocumentTransfer } from "@tedix/db/queries/durable-sqlite/output-rpc";
 const mocks = vi.hoisted(() => ({
@@ -21,18 +21,8 @@ vi.mock("./workspace-document-transfer", () => ({
 afterEach(() => vi.resetAllMocks());
 
 async function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF;");
-	// Deliberately no shared document or revision tables.
-	sqlite.exec(
-		schemaDdl(
-			osWorkspaces,
-			workspaceOutputIndex,
-			kernelRuntimeRuns,
-			kernelConversations,
-		),
-	);
-	const db = createDbQueryClient(createD1Facade(sqlite));
+	const { db } = await migratedCoreFixture();
+	await seedCoreOrganizations(db, "org-test");
 	await db.insert(osWorkspaces).values({
 		id: "source",
 		organizationId: "org-test",
@@ -108,7 +98,7 @@ async function fixture() {
 		conversationId: "chat",
 		fromWorkspaceIds: ["source"],
 	};
-	return { sqlite, db, params, events };
+	return { db, params, events };
 }
 
 it("initializes before transfer, keeps its plan after repointing, and leaves the chat in Home", async () => {
@@ -160,7 +150,6 @@ it("initializes before transfer, keeps its plan after repointing, and leaves the
 		"save:chat:a",
 		"save:chat:b",
 	]);
-	f.sqlite.close();
 });
 it("refuses to transfer from a private workspace owned by another member", async () => {
 	const f = await fixture();
@@ -172,5 +161,4 @@ it("refuses to transfer from a private workspace owned by another member", async
 		{ code: "FORBIDDEN" },
 	);
 	expect(mocks.transfer).not.toHaveBeenCalled();
-	f.sqlite.close();
 });

@@ -1,9 +1,8 @@
-import { DatabaseSync } from "node:sqlite";
-import { createDbClient } from "@tedix/db/client";
-import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
+import {
+	migratedCoreFixture,
+	seedCoreOrganizations,
+} from "../../test/core-postgres";
 import { readMembershipReconciliation } from "./membership-reconciliation";
 
 const ORG = "org-example";
@@ -22,15 +21,9 @@ function provider(
 	};
 }
 
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(schemaDdl(organizationMembers));
-	const db = createDbClient(createD1Facade(sqlite));
-	const insert = sqlite.prepare(
-		"INSERT INTO organization_members (id, organization_id, descope_user_id, email, role, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-	);
+async function fixture() {
+	const { db, engine } = await migratedCoreFixture();
+	await seedCoreOrganizations(db, ORG, "org-other");
 	function member(
 		userId: string,
 		role = "member",
@@ -38,14 +31,16 @@ function fixture() {
 		status = "active",
 		organizationId = ORG,
 	) {
-		insert.run(
-			`${organizationId}:${userId}`,
-			organizationId,
-			userId,
-			email,
-			role,
-			status,
-			userId,
+		return engine.query(
+			"INSERT INTO organization_members (id, organization_id, descope_user_id, email, role, status, created_at) VALUES ($1, $2, $3, $4, $5, $6, $3)",
+			[
+				`${organizationId}:${userId}`,
+				organizationId,
+				userId,
+				email,
+				role,
+				status,
+			],
 		);
 	}
 	const search = vi.fn().mockResolvedValue({ ok: true, data: { users: [] } });
@@ -54,6 +49,13 @@ function fixture() {
 	} as unknown as Management;
 	return {
 		member,
+		bulkMembers: (count: number) =>
+			engine.query(
+				`INSERT INTO organization_members (id, organization_id, descope_user_id, email, role, status, created_at)
+			 SELECT $1 || ':user-' || n, $1, 'user-' || n, 'user-' || n || '@example.com', 'member', 'active', 'user-' || n
+			 FROM generate_series(0, $2::int - 1) AS n`,
+				[ORG, count],
+			),
 		search,
 		read: () => readMembershipReconciliation(db, management, ORG, TENANT),
 	};
@@ -61,9 +63,9 @@ function fixture() {
 
 describe("membership reconciliation service", () => {
 	it("reports missing members in both directions without crossing organization boundaries", async () => {
-		const f = fixture();
-		f.member("missing-provider");
-		f.member(
+		const f = await fixture();
+		await f.member("missing-provider");
+		await f.member(
 			"provider-only",
 			"owner",
 			"provider-only@example.com",
@@ -95,8 +97,8 @@ describe("membership reconciliation service", () => {
 	});
 
 	it("reports owner role drift when the provider lacks the mapped admin role", async () => {
-		const f = fixture();
-		f.member("user-one", "owner");
+		const f = await fixture();
+		await f.member("user-one", "owner");
 		f.search.mockResolvedValue({
 			ok: true,
 			data: { users: [provider("user-one", ["owner"])] },
@@ -114,11 +116,11 @@ describe("membership reconciliation service", () => {
 	});
 
 	it("reads the second page of both inventories before classifying drift", async () => {
-		const f = fixture();
+		const f = await fixture();
 		const users = Array.from({ length: 101 }, (_, i) =>
 			provider(`user-${String(i).padStart(3, "0")}`),
 		);
-		for (const user of users) f.member(user.userId);
+		for (const user of users) await f.member(user.userId);
 		f.search
 			.mockResolvedValueOnce({
 				ok: true,
@@ -138,7 +140,7 @@ describe("membership reconciliation service", () => {
 	});
 
 	it("rejects a provider error after a full page instead of returning removable members", async () => {
-		const f = fixture();
+		const f = await fixture();
 		f.search
 			.mockResolvedValueOnce({
 				ok: true,
@@ -155,7 +157,7 @@ describe("membership reconciliation service", () => {
 	});
 
 	it("rejects a short provider page whose total proves the inventory is incomplete", async () => {
-		const f = fixture();
+		const f = await fixture();
 		f.search.mockResolvedValue({
 			ok: true,
 			data: { users: [provider("extra")], total: 2 },
@@ -163,12 +165,12 @@ describe("membership reconciliation service", () => {
 		await expect(f.read()).rejects.toThrow(/inventory is incomplete/);
 	});
 
-	it.each(["D1", "provider"])(
+	it.each(["core", "provider"])(
 		"rejects the %s page cap instead of returning any partial report",
 		async (side) => {
-			const f = fixture();
-			if (side === "D1") {
-				for (let i = 0; i < 10_000; i++) f.member(`user-${i}`);
+			const f = await fixture();
+			if (side === "core") {
+				await f.bulkMembers(10_000);
 				f.search.mockResolvedValue({
 					ok: true,
 					data: { users: [provider("extra")] },
