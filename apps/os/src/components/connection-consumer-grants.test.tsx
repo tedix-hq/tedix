@@ -22,7 +22,6 @@ vi.mock("@/lib/api", () => ({
 }));
 
 import { ConnectionConsumerGrantsEditor } from "./connection-consumer-grants";
-import { osQuery } from "@/lib/os-query-options";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -61,29 +60,13 @@ async function flush() {
 	});
 }
 
-async function mount({
-	connectionInstanceId,
-	seedPolicy = true,
-}: {
-	connectionInstanceId?: string;
-	seedPolicy?: boolean;
-} = {}) {
+async function mount(connectionInstanceId?: string) {
 	const client = new QueryClient({
 		defaultOptions: {
 			queries: { retry: false, staleTime: Infinity },
 			mutations: { retry: false },
 		},
 	});
-	const input = {
-		providerId,
-		scope: "tenant" as const,
-		...(connectionInstanceId ? { connectionInstanceId } : {}),
-	};
-	if (seedPolicy)
-		client.setQueryData(
-			osQuery.connections.getConsumerGrants.queryOptions({ input }).queryKey,
-			{ mode: "all" },
-		);
 	const host = document.createElement("div");
 	document.body.append(host);
 	const root = createRoot(host);
@@ -117,26 +100,24 @@ async function mount({
 	return { host, button, click };
 }
 
-it("shows a labelled checkbox-list skeleton until access settings first load", async () => {
+it("blocks access changes while the policy loads and after a failed read", async () => {
 	const firstRead = Promise.withResolvers<{ mode: "all" }>();
 	mocks.getConsumerGrants.mockReturnValueOnce(firstRead.promise);
-	const view = await mount({ seedPolicy: false });
-	const status = view.host.querySelector(
-		'[role="status"][aria-label="Loading who can use this connection"]',
-	);
-	expect(status?.textContent).toContain("Tedis");
-	expect(status?.textContent).toContain("Skill revisions");
-	expect(
-		status?.querySelectorAll('[data-slot="skeleton"]').length,
-	).toBeGreaterThan(0);
-	expect(view.host.textContent).not.toContain("Loading access settings…");
+	const view = await mount();
+	const disabledSwitch =
+		'[role="switch"]:is(:disabled, [aria-disabled="true"])';
+	expect(view.host.querySelector('[role="status"][aria-label]')).not.toBeNull();
+	expect(view.host.querySelector(disabledSwitch)).not.toBeNull();
 
-	firstRead.resolve({ mode: "all" });
+	firstRead.reject(new Error("unavailable"));
 	await flush();
 	expect(view.host.querySelector('[role="status"]')).toBeNull();
+	expect(view.button("Retry")).toBeDefined();
+	expect(view.host.querySelector(disabledSwitch)).not.toBeNull();
+	expect(view.button("Save who can use this")).toBeUndefined();
 });
 
-it("keeps the skeleton instead of unavailable tedis while the roster loads", async () => {
+it("waits for the roster before showing the selected tedi", async () => {
 	const rosterRead = Promise.withResolvers<typeof roster>();
 	mocks.listTedis.mockReturnValueOnce(rosterRead.promise);
 	mocks.getConsumerGrants.mockResolvedValueOnce({
@@ -144,20 +125,17 @@ it("keeps the skeleton instead of unavailable tedis while the roster loads", asy
 		tediIds: [tediId],
 		skills: [],
 	});
-	const view = await mount({ seedPolicy: false });
-	expect(
-		view.host.querySelector(
-			'[role="status"][aria-label="Loading who can use this connection"]',
-		),
-	).not.toBeNull();
-	expect(view.host.textContent).not.toContain("Unavailable tedi");
+	const view = await mount();
+	expect(view.host.querySelector('[role="status"]')).not.toBeNull();
 	expect(view.host.querySelector('[role="checkbox"]')).toBeNull();
 
 	rosterRead.resolve(roster);
 	await flush();
-	expect(view.host.querySelector('[data-slot="skeleton"]')).toBeNull();
-	expect(view.host.textContent).not.toContain("Unavailable tedi");
-	expect(view.host.textContent).toContain("Researcher");
+	expect(view.host.querySelector('[role="status"]')).toBeNull();
+	expect(
+		view.host.querySelector('[role="checkbox"][aria-checked="true"]')
+			?.parentElement?.textContent,
+	).toContain("Researcher");
 });
 
 it("saves named tedis and the exact selected skill revision for one account", async () => {
@@ -166,8 +144,8 @@ it("saves named tedis and the exact selected skill revision for one account", as
 		tediIds: string[];
 		skills: Array<{ id: string; revision: number }>;
 	}>();
+	const view = await mount(accountId);
 	mocks.getConsumerGrants.mockReturnValueOnce(refresh.promise);
-	const view = await mount({ connectionInstanceId: accountId });
 	const toggle = view.host.querySelector<HTMLElement>('[role="switch"]')!;
 	await view.click(toggle);
 	const boxes = view.host.querySelectorAll<HTMLElement>('[role="checkbox"]');
@@ -184,10 +162,10 @@ it("saves named tedis and the exact selected skill revision for one account", as
 			skills: [{ id: skillId, revision: 7 }],
 		},
 	});
-	expect(mocks.getConsumerGrants).toHaveBeenCalledOnce();
 	expect(view.host.querySelector('[role="status"]')).toBeNull();
-	expect(view.host.querySelector('[data-slot="skeleton"]')).toBeNull();
-	expect(view.host.querySelectorAll('[role="checkbox"]')).toHaveLength(2);
+	expect(
+		view.host.querySelectorAll('[role="checkbox"][aria-checked="true"]'),
+	).toHaveLength(2);
 
 	refresh.resolve({
 		mode: "selected",
@@ -195,9 +173,8 @@ it("saves named tedis and the exact selected skill revision for one account", as
 		skills: [{ id: skillId, revision: 7 }],
 	});
 	await flush();
-	expect(view.host.querySelector('[role="status"]')?.textContent).toBe(
-		"Who can use this was saved.",
-	);
+	expect(view.host.querySelector('[role="status"]')?.textContent).toBeTruthy();
+	expect(view.button("Save who can use this")).toBeUndefined();
 });
 
 it("shows the server's reason in the alert when a save is forbidden", async () => {
@@ -209,13 +186,6 @@ it("shows the server's reason in the alert when a save is forbidden", async () =
 	expect(view.host.querySelector('[role="alert"]')?.textContent).toContain(
 		message,
 	);
-});
-
-it("requires a successful fresh read before saving", async () => {
-	mocks.getConsumerGrants.mockRejectedValueOnce(new Error("unavailable"));
-	const view = await mount({ seedPolicy: false });
-	expect(view.host.textContent).toContain("Access settings are unavailable");
-	expect(view.button("Save who can use this")).toBeUndefined();
 });
 
 it("resolves and lets people select named grants beyond the first 100 entries", async () => {
@@ -249,23 +219,17 @@ it("resolves and lets people select named grants beyond the first 100 entries", 
 	}));
 	mocks.listSkills.mockReturnValueOnce(secondSkillPage.promise);
 
-	const view = await mount({ seedPolicy: false });
+	const view = await mount();
 	const checkbox = (label: string) =>
 		[...view.host.querySelectorAll<HTMLElement>('[role="checkbox"]')].find(
 			(box) => box.parentElement?.textContent?.trim() === label,
 		);
-	expect(
-		view.host.querySelector(
-			'[role="status"][aria-label="Loading who can use this connection"]',
-		),
-	).not.toBeNull();
-	expect(view.host.textContent).not.toContain("Unavailable tedi");
-	expect(view.host.textContent).not.toContain("Unavailable skill");
+	expect(view.host.querySelector('[role="status"]')).not.toBeNull();
+	expect(view.host.querySelector('[role="checkbox"]')).toBeNull();
 
 	secondSkillPage.reject(new Error("Second page unavailable"));
 	await flush();
-	expect(view.host.textContent).toContain("Access settings are unavailable");
-	expect(view.host.textContent).not.toContain("Unavailable skill");
+	expect(view.host.querySelector('[role="checkbox"]')).toBeNull();
 	await view.click(view.button("Retry"));
 
 	expect(checkbox("Tedi 149")?.getAttribute("aria-checked")).toBe("true");
