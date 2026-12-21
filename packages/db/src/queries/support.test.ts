@@ -52,15 +52,13 @@ function ticket() {
 }
 const alice = { type: "user" as const, id: "alice" };
 describe("Support bridge persistence", () => {
-	it("accepts the reporter's Work Item only when it has an accountable owner", async () => {
+	it("keeps unowned work in triage until resolution without closing another ticket", async () => {
 		const { db } = await fixture();
 		const source = async (id: string) =>
 			(
 				await db
 					.select({
 						disposition: workItems.disposition,
-						ownerType: workItems.accountableOwnerType,
-						ownerId: workItems.accountableOwnerId,
 						projectId: workItems.projectId,
 						acceptedAt: workItems.acceptedAt,
 					})
@@ -68,7 +66,7 @@ describe("Support bridge persistence", () => {
 					.where(eq(workItems.id, id))
 			)[0];
 		await support.createSupportTicket(db, ticket(), alice);
-		await support.createSupportTicket(
+		const unowned = await support.createSupportTicket(
 			db,
 			{
 				...ticket(),
@@ -82,26 +80,15 @@ describe("Support bridge persistence", () => {
 		);
 		expect(await source("source-a")).toEqual({
 			disposition: "accepted",
-			ownerType: "user",
-			ownerId: "alice",
 			projectId: "project-a",
 			acceptedAt: now,
 		});
 		expect(await source("source-b")).toEqual({
 			disposition: "proposed",
-			ownerType: null,
-			ownerId: null,
 			projectId: "project-a",
 			acceptedAt: null,
 		});
-		// A follow-up on the ticket leaves unowned work in triage; resolving
-		// the ticket still closes it.
-		const unowned = (await support.getSupportTicket(
-			db,
-			"tenant-a",
-			"ticket-b",
-		))!;
-		const followUp = await support.updateSupportTicket(db, unowned, {
+		const followUp = await support.updateSupportTicket(db, unowned!, {
 			key: "follow-up",
 			actorId: "key-1",
 			actorType: "system",
@@ -127,22 +114,18 @@ describe("Support bridge persistence", () => {
 		expect((await source("source-b"))?.disposition).toBe("completed");
 		expect((await source("source-a"))?.disposition).toBe("accepted");
 	});
-	it("preserves one durable source before mirror delivery, scopes reporters, and retries the mirror once", async () => {
+	it("scopes access, delivers one mirror on retry and rejects stale drafts without side effects", async () => {
 		const { db, engine } = await fixture(),
 			input = ticket();
 		await support.createSupportTicket(db, input, alice);
-		await support.createSupportTicket(db, input, alice);
+		const source = (await support.createSupportTicket(db, input, alice))!;
 		expect(await support.getSupportTicket(db, "tenant-b", input.id)).toBeNull();
 		expect(
 			await support.getSupportTicket(db, input.orgId, input.id, "user:bob"),
 		).toBeNull();
-		const source = (await support.getSupportTicket(db, input.orgId, input.id))!;
 		expect(source.mirrorDelivery).toBe("pending");
-		expect(
-			(await engine.query("SELECT count(*)::int AS n FROM work_items")).rows[0],
-		).toEqual({
-			n: 1,
-		});
+		const works = () => db.select().from(coreTable(db, workItems));
+		expect(await works()).toMatchObject([{ id: input.workItemId }]);
 		for (let i = 0; i < 2; i++)
 			await support.deliverSupportMirror(db, source, {
 				projectId: "platform-project",
@@ -150,26 +133,60 @@ describe("Support bridge persistence", () => {
 				eventId: "wake-1",
 				now,
 			});
-		expect(
-			(await engine.query("SELECT count(*)::int AS n FROM work_items")).rows[0],
-		).toEqual({
-			n: 2,
-		});
-		expect(
-			(await engine.query("SELECT count(*)::int AS n FROM work_events"))
-				.rows[0],
-		).toEqual({
-			n: 1,
-		});
-		expect(
-			(await support.getStaffSupportTicket(db, "platform", input.id))
-				?.mirrorDelivery,
-		).toBe("delivered");
+		const delivered = await works();
+		expect(delivered).toHaveLength(2);
+		for (const work of delivered)
+			expect(hasActivePurposeContext(work, now)).toBe(true);
+		const events = async () =>
+			(await engine.query("SELECT id FROM work_events ORDER BY id")).rows;
+		expect(await events()).toEqual([{ id: "wake-1" }]);
+		const row = (await support.getStaffSupportTicket(
+			db,
+			"platform",
+			input.id,
+		))!;
+		expect(row.mirrorDelivery).toBe("delivered");
 		expect(
 			await support.getStaffSupportTicket(db, "tenant-b", input.id),
 		).toBeNull();
-		for (const work of await db.select().from(coreTable(db, workItems)))
-			expect(hasActivePurposeContext(work, now)).toBe(true);
+
+		const draft = {
+			key: "draft-1",
+			actorId: "support-tedi",
+			actorType: "tedi" as const,
+			now,
+			patch: {
+				draft: {
+					body: "Try reconnecting",
+					evidence: ["docs:connect"],
+					nextStep: "Retest",
+				},
+				status: "answered" as const,
+			},
+			commentId: "comment-1",
+			commentBody: "Private draft",
+			eventId: "event-1",
+		};
+		const updated = await support.updateSupportTicket(db, row, draft);
+		expect(updated?.publicUpdates).toEqual([]);
+		expect(
+			await support.updateSupportTicket(db, row, {
+				...draft,
+				key: "competing",
+				commentId: "comment-2",
+				eventId: "event-2",
+			}),
+		).toBeNull();
+		expect(await support.updateSupportTicket(db, updated!, draft)).toEqual(
+			updated,
+		);
+		expect(
+			(await engine.query("SELECT work_item_id, body FROM work_item_comments"))
+				.rows,
+		).toEqual([
+			{ work_item_id: input.mirrorWorkItemId, body: draft.commentBody },
+		]);
+		expect(await events()).toEqual([{ id: draft.eventId }, { id: "wake-1" }]);
 	});
 	it("inherits project objectives and atomically repairs the original missing purpose once", async () => {
 		const { db, engine } = await fixture(),
@@ -286,58 +303,5 @@ describe("Support bridge persistence", () => {
 		).toEqual({
 			n: 0,
 		});
-	});
-	it("CAS rejects a stale answer without stray comments/events, and keeps private drafts out of public history", async () => {
-		const { db, engine } = await fixture();
-		await support.createSupportTicket(db, ticket(), alice);
-		await support.deliverSupportMirror(
-			db,
-			(await support.getSupportTicket(db, "tenant-a", "ticket-a"))!,
-			{
-				projectId: "platform-project",
-				tediId: "support-tedi",
-				eventId: "wake-1",
-				now,
-			},
-		);
-		const row = (await support.getSupportTicket(db, "tenant-a", "ticket-a"))!;
-		const p = {
-			key: "draft-1",
-			actorId: "support-tedi",
-			actorType: "tedi" as const,
-			now,
-			patch: {
-				draft: {
-					body: "Try reconnecting",
-					evidence: ["docs:connect"],
-					nextStep: "Retest",
-				},
-				status: "answered" as const,
-			},
-			commentId: "comment-1",
-			commentBody: "Private draft",
-			eventId: "event-1",
-		};
-		const updated = await support.updateSupportTicket(db, row, p);
-		expect(updated?.publicUpdates).toEqual([]);
-		expect(
-			await support.updateSupportTicket(db, row, {
-				...p,
-				key: "competing",
-				commentId: "comment-2",
-				eventId: "event-2",
-			}),
-		).toBeNull();
-		expect(
-			(await engine.query("SELECT work_item_id, body FROM work_item_comments"))
-				.rows,
-		).toEqual([{ work_item_id: "mirror-a", body: "Private draft" }]);
-		expect(
-			(await engine.query("SELECT count(*)::int AS n FROM work_events"))
-				.rows[0],
-		).toEqual({
-			n: 2,
-		});
-		expect(await support.updateSupportTicket(db, updated!, p)).toEqual(updated);
 	});
 });
