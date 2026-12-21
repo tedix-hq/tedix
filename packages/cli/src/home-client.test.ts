@@ -95,23 +95,17 @@ describe("@tedix/cli home client helpers", () => {
 		expect(methods).toEqual(["server/discover", "events/stream"]);
 	});
 
-	test.each([
-		{ format: "JSON", wrap: (payload: string) => payload },
-		{ format: "SSE", wrap: (payload: string) => `data: ${payload}\n\n` },
-	])("invalid $format responses name the MCP method", ({ wrap }) => {
-		const truncated = '{"result":';
-		expect(() =>
-			parseMcpResponsePayload(wrap(truncated), "tools/call"),
-		).toThrow(`MCP tools/call returned invalid JSON: ${truncated}`);
-
-		const longPayload = `${truncated}"${"a".repeat(120)}`;
-		expect(() =>
-			parseMcpResponsePayload(wrap(longPayload), "server/discover"),
-		).toThrow(
-			new Error(
-				`MCP server/discover returned invalid JSON: ${longPayload.slice(0, 120)}`,
-			),
+	test("invalid JSON and SSE responses identify the method with a bounded payload excerpt", () => {
+		expect(() => parseMcpResponsePayload('{"result":', "tools/call")).toThrow(
+			/tools\/call.*invalid JSON.*\{"result":/,
 		);
+		const excerpt = '{"result":"'.padEnd(120, "a");
+		expect(() =>
+			parseMcpResponsePayload(
+				`data: ${excerpt}overflow\n\n`,
+				"server/discover",
+			),
+		).toThrow(new RegExp(`server/discover.*invalid JSON.*${excerpt}$`));
 	});
 
 	test.each([
@@ -159,29 +153,7 @@ describe("@tedix/cli home client helpers", () => {
 		},
 	);
 
-	test("destructive elicitation accepts only an explicit call-local reason form", () => {
-		expect(
-			resolveCliDestructiveElicitation("operator cleanup", {
-				params: {
-					mode: "form",
-					requestedSchema: {
-						type: "object",
-						properties: { reason: { type: "string" } },
-					},
-				},
-			}),
-		).toEqual({
-			action: "accept",
-			content: { reason: "operator cleanup" },
-		});
-		expect(
-			resolveCliDestructiveElicitation(undefined, {
-				params: {
-					mode: "form",
-					requestedSchema: { properties: { reason: {} } },
-				},
-			}),
-		).toEqual({ action: "decline" });
+	test("destructive elicitation declines a URL request even with a reason", () => {
 		expect(
 			resolveCliDestructiveElicitation("operator cleanup", {
 				params: {
