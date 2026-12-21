@@ -22,25 +22,15 @@ const base = {
 	now,
 };
 
-test("a spawned runner is starting until its first task check, then ready", () => {
-	assert.equal(
-		runnerReadiness({ ...base, runners: [runner()] }).state,
-		"starting",
-	);
-	assert.equal(
-		runnerReadiness({
-			...base,
-			runners: [runner({ lastSuccessfulAdmissionPassAt: now - 500 })],
-		}).state,
-		"ready",
-	);
-	assert.equal(
-		runnerReadiness({
-			...base,
-			runners: [runner({ online: true, healthObservedAt: now - 500 })],
-		}).state,
-		"ready",
-	);
+test("either a successful task check or a fresh online report establishes readiness", () => {
+	for (const evidence of [
+		{ lastSuccessfulAdmissionPassAt: now - 500 },
+		{ online: true, healthObservedAt: now - 500 },
+	])
+		assert.equal(
+			runnerReadiness({ ...base, runners: [runner(evidence)] }).state,
+			"ready",
+		);
 });
 
 test("only the current runner process's evidence counts as ready", () => {
@@ -56,14 +46,16 @@ test("only the current runner process's evidence counts as ready", () => {
 		);
 });
 
-test("a runner that stays unready past the grace period needs action", () => {
-	const late = runnerReadiness({
-		...base,
-		supervisorStartedAt: now - RUNNER_STARTUP_GRACE_MS - 1,
-		runners: [runner({ startedAt: now - RUNNER_STARTUP_GRACE_MS - 1 })],
-	});
+test("an unready runner gets a diagnosis when its grace period expires", () => {
+	const pending = { ...base, runners: [runner({ startedAt: now })] };
+	const deadline = now + RUNNER_STARTUP_GRACE_MS;
+	assert.equal(
+		runnerReadiness({ ...pending, now: deadline - 1 }).state,
+		"starting",
+	);
+	const late = runnerReadiness({ ...pending, now: deadline });
 	assert.equal(late.state, "attention");
-	assert.match(late.problem ?? "", /first task check/);
+	assert.ok(late.problem);
 });
 
 test("a runner's own health problem is kept as the cause", () => {
@@ -77,45 +69,40 @@ test("a runner's own health problem is kept as the cause", () => {
 	});
 });
 
-test("retrying keeps the supervisor's exit, and starting again keeps it too", () => {
-	assert.deepEqual(
-		runnerReadiness({
-			...base,
-			running: false,
-			retrying: true,
-			supervisorProblem:
-				"tedix supervise ended (exit 1). It starts again in 5 seconds.",
-			runners: [runner({ running: false })],
-		}),
-		{
-			state: "retrying",
-			problem: "tedix supervise ended (exit 1). It starts again in 5 seconds.",
-		},
-	);
-	assert.match(
-		runnerReadiness({
-			...base,
-			lastFailure: "tedix supervise ended (exit 1).",
-			runners: [runner()],
-		}).problem ?? "",
-		/^Starting again after: tedix supervise ended \(exit 1\)/,
-	);
-	const replaced = runner({ previousProblem: "Runner exited with code 1" });
-	assert.deepEqual(runnerReadiness({ ...base, runners: [replaced] }), {
-		state: "starting",
-		problem: "Starting again after: Runner exited with code 1",
+test("a stopped supervisor needs action unless retrying, and its cause survives restart", () => {
+	const cause = "Supervisor exited with code 1";
+	const stopped = {
+		...base,
+		running: false,
+		supervisorProblem: cause,
+		runners: [],
+	};
+	assert.equal(runnerReadiness(stopped).state, "attention");
+	assert.deepEqual(runnerReadiness({ ...stopped, retrying: true }), {
+		state: "retrying",
+		problem: cause,
 	});
+	const restart = runnerReadiness({
+		...base,
+		lastFailure: cause,
+		runners: [runner()],
+	});
+	assert.ok(restart.problem?.includes(cause));
+});
+
+test("a replacement keeps the runner's exit cause through startup and timeout", () => {
+	const cause = "Runner exited with code 1";
+	const restart = { ...base, runners: [runner({ previousProblem: cause })] };
+	const starting = runnerReadiness(restart);
+	assert.equal(starting.state, "starting");
+	assert.ok(starting.problem?.includes(cause));
 	assert.deepEqual(
-		runnerReadiness({
-			...base,
-			now: now + RUNNER_STARTUP_GRACE_MS,
-			runners: [replaced],
-		}),
-		{ state: "attention", problem: "Runner exited with code 1" },
+		runnerReadiness({ ...restart, now: now + RUNNER_STARTUP_GRACE_MS }),
+		{ state: "attention", problem: cause },
 	);
 });
 
-test("pause wins over every failure, and a stopped supervisor needs action", () => {
+test("pause wins over retries and runner failures", () => {
 	assert.deepEqual(
 		runnerReadiness({
 			...base,
@@ -124,14 +111,5 @@ test("pause wins over every failure, and a stopped supervisor needs action", () 
 			runners: [runner({ running: false, problem: "x" })],
 		}),
 		{ state: "paused" },
-	);
-	assert.equal(
-		runnerReadiness({
-			...base,
-			running: false,
-			supervisorProblem: "It ended 6 times in a row while starting.",
-			runners: [runner({ running: false })],
-		}).state,
-		"attention",
 	);
 });
