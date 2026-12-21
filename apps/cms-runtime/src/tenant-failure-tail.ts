@@ -1,6 +1,6 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import type { Env } from "./env";
-import { cmsAuthRejectionCodes } from "./session-broker";
+import { cmsAuthRejectionCodes } from "./session-broker-diagnostics";
 
 function safeTailFrame(stack: string | undefined): string | undefined {
 	const line = stack?.split("\n").at(1);

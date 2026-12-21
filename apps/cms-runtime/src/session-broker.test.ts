@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { SessionBrokerRpc } from "@tedix/auth/session-broker";
 import {
-	cmsAuthRejectionCodes,
 	CMS_BROKER_SESSION_COOKIE,
 	CMS_FORWARDED_USER_AUTH_HEADER,
+} from "./session-broker-config";
+import {
+	cmsAuthRejectionCodes,
 	diagnoseCmsProductSession,
 	diagnoseCmsTenantRejection,
+} from "./session-broker-diagnostics";
+import {
 	handleCmsSessionBroker,
 	withCmsProductSession,
 } from "./session-broker";
@@ -251,7 +255,6 @@ describe("CMS product session diagnostic", () => {
 				cmsRequest("/_emdash/admin", {
 					Cookie: `${CMS_BROKER_SESSION_COOKIE}=${session}`,
 				}),
-				env,
 				{ projectId: "P-test", tenantId: "org_tedix" },
 			);
 			expect(diagnostic).toEqual({

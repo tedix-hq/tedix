@@ -1,7 +1,7 @@
 import type { CmsRecoveryParams } from "./cms-recovery-manifest";
 import type { MarketingEnv } from "./marketing-env";
 import type { TenantAiSearchNamespace } from "./tenant-ai-search";
-import { type CmsSessionBrokerEnv } from "./session-broker";
+import type { CmsSessionBrokerEnv } from "./session-broker-config";
 import { type CmsRuntimePlatformHostEnv } from "./platform-hosts";
 // The bindings this Worker uses, declared explicitly. `cloudflare.config.ts`
 // is their source of truth.

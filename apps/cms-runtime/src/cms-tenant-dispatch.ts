@@ -29,7 +29,7 @@ import {
 import {
 	diagnoseCmsProductSession,
 	diagnoseCmsTenantRejection,
-} from "./session-broker";
+} from "./session-broker-diagnostics";
 import { getTenantEntrypoint, tenantLoaderRecovery } from "./tenant-entrypoint";
 import { tenantRuntimeCacheKey } from "./tenant-cache-key";
 import { fetchWithTenantLoaderRecovery } from "./tenant-loader-recovery";
@@ -254,7 +254,7 @@ export async function dispatchTenantRequest(options: {
 			return new Response(`Loader error: ${loaderMsg}`, { status: 502 });
 		}
 
-		const brokerDiagnostic = diagnoseCmsProductSession(request, env, {
+		const brokerDiagnostic = diagnoseCmsProductSession(request, {
 			projectId: env.DESCOPE_PROJECT_ID,
 			tenantId: org.descopeTenantId,
 		});
