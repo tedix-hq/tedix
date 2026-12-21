@@ -1,11 +1,14 @@
-import {
-	workSourceManifest,
-	workViewRole,
-} from "@tedix/api-contract/assets/work-view-blueprint";
 import { call } from "@orpc/server";
-import type * as z from "zod";
-import { AttentionViewInputSchema } from "@tedix/api-contract/schemas/attention";
+import type { AttentionViewInputSchema } from "@tedix/api-contract/schemas/attention";
 import { DecisionDeckConfigSchema } from "@tedix/api-contract/schemas/os-decision-deck";
+import { agentDecisionReviewIds } from "@tedix/api-contract/utils/agent-decision-journal";
+import {
+	isOpen,
+	routeFactoryCard,
+} from "@tedix/api-contract/utils/card-review";
+import { factoryCardDeadline } from "@tedix/api-contract/utils/card-schedule";
+import { factoryCardDelivery } from "@tedix/api-contract/utils/decision-class-policy";
+import { deckCardStale } from "@tedix/api-contract/utils/deck-ask";
 import {
 	applyDeckPriority,
 	rankDeckCard,
@@ -16,280 +19,31 @@ import {
 	projectDeckCards,
 } from "@tedix/api-contract/utils/deck-projection";
 import type { DeckRoutingReceipt } from "@tedix/api-contract/utils/deck-routing";
-import {
-	cardIsDue,
-	factoryCardDeadline,
-} from "@tedix/api-contract/utils/card-schedule";
-import {
-	cardSheetsForSource,
-	cardsFromSheet,
-	type ReviewCard,
-} from "@tedix/api-contract/utils/card-review-sheet";
-import { factorySourcesFromManifest } from "@tedix/api-contract/utils/card-review-manifest";
-import {
-	isOpen,
-	routeFactoryCard,
-	scoredCards,
-} from "@tedix/api-contract/utils/card-review";
-import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
-import { workInteractionsContractRouter } from "../rpc/routers/work-interactions";
-import { workApprovalsContractRouter } from "../rpc/routers/work-approvals";
-import { tediApprovalsContractRouter } from "../rpc/routers/tedi-approvals";
-import { learningFeedbackContractRouter } from "../rpc/routers/learning-feedback";
-import { resolveLearningActor } from "../rpc/routers/learning-feedback-scope";
 import { stableAuditSample } from "@tedix/api-contract/utils/factory-class-autonomy";
-import { factoryCardDelivery } from "@tedix/api-contract/utils/decision-class-policy";
-import { osWorkspacesContractRouter } from "../rpc/routers/os-workspaces";
-import { readVisibleOutputRevision } from "../rpc/routers/os-output-access";
-import { listVisibleWorkspaceSheets } from "../rpc/routers/os-output-sheet-visibility";
-import { userSettingsContractRouter } from "../rpc/routers/user-settings";
-import { requireOrgId } from "../rpc/org-scope";
 import { getDecisionLearningAndSweep } from "@tedix/db/queries/decision-learning-config";
 import { getDeckDecisionContexts } from "@tedix/db/queries/deck-decision-contexts";
 import { listDeckSourceStates } from "@tedix/db/queries/work-items/deck-sweep";
-import { withDecisionLearningConfig } from "./decision-learning";
-import { agentDecisionReviewIds } from "@tedix/api-contract/utils/agent-decision-journal";
-import { deckCardStale } from "@tedix/api-contract/utils/deck-ask";
+import type * as z from "zod";
+import { requireOrgId } from "../rpc/org-scope";
+import type { BaseContext } from "../rpc/orpc";
+import { learningFeedbackContractRouter } from "../rpc/routers/learning-feedback";
+import { resolveLearningActor } from "../rpc/routers/learning-feedback-scope";
+import { tediApprovalsContractRouter } from "../rpc/routers/tedi-approvals";
+import { userSettingsContractRouter } from "../rpc/routers/user-settings";
+import { workApprovalsContractRouter } from "../rpc/routers/work-approvals";
+import { workInteractionsContractRouter } from "../rpc/routers/work-interactions";
 import {
-	listCardSourceApps,
-	listOsWorkApps,
-} from "@tedix/db/queries/os-workspaces/work-apps";
-import { mapGadgetRevision } from "../rpc/routers/workspace-mappers";
-import { safeExceptionTopology } from "../lib/safe-log-metadata";
+	appManifest,
+	deckConfigWithReviewSources,
+	workAppInventory,
+} from "./attention-deck-config";
+import {
+	factoryAutonomyHistory,
+	factoryCards,
+} from "./attention-factory-cards";
+import { withDecisionLearningConfig } from "./decision-learning";
 
 export type ViewInput = z.infer<typeof AttentionViewInputSchema>;
-
-export async function workAppInventory(context: BaseContext) {
-	const [apps, sourceApps, spaces] = await Promise.all([
-		call(
-			osWorkspacesContractRouter.gadgets.workApps,
-			{ limit: 200 },
-			{ context },
-		),
-		listCardSourceApps(context.db, {
-			organizationId: requireOrgId(context),
-			limit: 201,
-		}),
-		call(
-			osWorkspacesContractRouter.workspaces.list,
-			{ status: "active", limit: 200 },
-			{ context },
-		),
-	]);
-	if (apps.truncated || sourceApps.length > 200 || spaces.truncated)
-		throw createError(ErrorCodes.CONFLICT, "Work app inventory is incomplete");
-	const visible = new Set(spaces.items.map((space) => space.id));
-	return {
-		...apps,
-		spaces,
-		// Card review apps need no Work navigation to contribute their sources.
-		reviewSources: sourceApps.flatMap(({ gadget, revision }) => {
-			if (!visible.has(gadget.workspaceId)) return [];
-			let manifest: unknown;
-			try {
-				manifest = JSON.parse(revision.manifest);
-			} catch (error) {
-				console.warn({
-					event: "card_source_manifest_invalid_json",
-					gadgetId: gadget.id,
-					revisionId: revision.id,
-					exception: safeExceptionTopology(error),
-				});
-				return [];
-			}
-			const binding = factorySourcesFromManifest(manifest);
-			return binding?.path === "sources" ? binding.sources : [];
-		}),
-	};
-}
-
-export function deckConfigWithReviewSources(
-	config: z.infer<typeof DecisionDeckConfigSchema>,
-	apps: Awaited<ReturnType<typeof workAppInventory>>,
-) {
-	const sources = new Map(
-		config.factorySources.map((source) => [
-			`${source.workspaceId}:${source.cardSheetPrefix}`,
-			source,
-		]),
-	);
-	const discovered = [
-		...apps.reviewSources,
-		...apps.items.flatMap(({ currentRevision }) => {
-			const binding = factorySourcesFromManifest(currentRevision.manifest);
-			return binding?.path === "sources" ? binding.sources : [];
-		}),
-	];
-	for (const source of discovered) {
-		const key = `${source.workspaceId}:${source.cardSheetPrefix}`;
-		const configured = sources.get(key);
-		// The Deck's own binding wins, but a copy saved without a writing skill
-		// takes the review app's, so Ask for changes works from either app.
-		if (!configured) sources.set(key, source);
-		else if (!configured.run && source.run)
-			sources.set(key, { ...configured, run: source.run });
-	}
-	if (sources.size > 10)
-		throw createError(
-			ErrorCodes.CONFLICT,
-			"Decisions supports at most 10 card sources",
-		);
-	return { ...config, factorySources: [...sources.values()] };
-}
-
-export function appManifest(
-	apps: Pick<Awaited<ReturnType<typeof workAppInventory>>, "items">,
-	role: "deck" | "feed",
-	gadgetId?: string,
-	optional = false,
-) {
-	const candidates = apps.items.filter(
-		({ gadget, currentRevision: { manifest } }) =>
-			(!gadgetId || gadget.id === gadgetId) &&
-			manifest.navigation?.work === role,
-	);
-	const editable = candidates.filter(
-		(app) => workViewRole(app.currentRevision.manifest) === role,
-	);
-	if (editable.length === 1)
-		return workSourceManifest(editable[0]!.currentRevision.manifest);
-	if (optional && candidates.length !== 1) return null;
-	if (candidates.length !== 1)
-		throw createError(
-			candidates.length ? ErrorCodes.CONFLICT : ErrorCodes.NOT_FOUND,
-			candidates.length
-				? "Choose a Work app with gadgetId"
-				: "No visible Work app has that role",
-		);
-	return workSourceManifest(candidates[0]!.currentRevision.manifest);
-}
-
-/** Resolve a designated app as data visible to the verified recipient. */
-export async function readRecipientDeckConfig(
-	context: BaseContext,
-	recipientSubject: string,
-	gadgetId: string,
-) {
-	const rows = await listOsWorkApps(
-		context.db,
-		requireOrgId(context),
-		{ userIds: [recipientSubject] },
-		201,
-	);
-	if (rows.length > 200)
-		throw createError(ErrorCodes.CONFLICT, "Work app inventory is incomplete");
-	const items = rows
-		.filter(({ gadget }) => gadget.id === gadgetId)
-		.map(({ gadget, revision }) => ({
-			gadget,
-			currentRevision: mapGadgetRevision(revision),
-		}));
-	const manifest = appManifest({ items }, "deck", gadgetId);
-	return DecisionDeckConfigSchema.parse(manifest!.config);
-}
-
-export async function factoryAutonomyHistory(
-	context: BaseContext,
-	sources: z.infer<typeof DecisionDeckConfigSchema>["factorySources"],
-) {
-	return sources.some((source) => source.scoring?.agentDecidableClasses.length)
-		? call(
-				learningFeedbackContractRouter.listInteractions,
-				{
-					scopeKind: "personal",
-					limit: 200,
-					surfaces: ["decision_deck", "decision_learning"],
-				},
-				{ context },
-			)
-		: { events: [] };
-}
-
-export async function factoryCards(
-	context: BaseContext,
-	sources: z.infer<typeof DecisionDeckConfigSchema>["factorySources"],
-	now: Date,
-	timeZone: string,
-	spaces: Awaited<ReturnType<typeof workAppInventory>>["spaces"],
-) {
-	if (!sources.length)
-		return {
-			cards: [] as Array<{ card: ReviewCard; revision: number }>,
-			complete: true,
-		};
-	// Match useVisibleCardSources: shared apps may bind other people's workspaces.
-	// The caller's active, authorized workspace inventory defines which bindings apply.
-	const visible = new Map(spaces.items.map((space) => [space.id, space]));
-	let complete = !spaces.truncated;
-	const workspaces = [
-		...new Set(sources.map((source) => source.workspaceId)),
-	].filter((id) => visible.has(id));
-	const visibleWorkspaces = workspaces.map((id) => visible.get(id)!);
-	const inventories = await listVisibleWorkspaceSheets(
-		context,
-		visibleWorkspaces,
-		200,
-	);
-	for (const entry of inventories.values()) complete &&= !entry.truncated;
-	// Configured sources win when multiple bindings select the same sheet.
-	const selected = new Set<string>();
-	const groups = await Promise.all(
-		sources.flatMap((source, sourceIndex) =>
-			cardSheetsForSource(
-				source,
-				inventories.get(source.workspaceId)?.items ?? [],
-			)
-				.filter((sheet) => {
-					if (selected.has(sheet.id)) return false;
-					selected.add(sheet.id);
-					return true;
-				})
-				.map(async (sheet) => {
-					const entry = inventories.get(source.workspaceId)!;
-					const output = entry.items.find((row) => row.id === sheet.id)!;
-					const revision = await readVisibleOutputRevision(
-						context,
-						output,
-						entry.revisions?.get(output.id),
-					);
-					const body = revision.content;
-					if (body.kind !== "sheet")
-						throw createError(
-							ErrorCodes.CONFLICT,
-							"Configured card output is not a sheet",
-						);
-					const parsed = cardsFromSheet({
-						source,
-						sourceIndex,
-						outputId: sheet.id,
-						sheetTitle: sheet.title,
-						runCreatedAt: sheet.createdAt,
-						body,
-					});
-					if ("missing" in parsed)
-						throw createError(
-							ErrorCodes.CONFLICT,
-							"Configured card columns are missing",
-						);
-					return parsed.cards
-						.filter((card) => cardIsDue(card, now, timeZone))
-						.map((card) => ({
-							card,
-							revision: revision.revision,
-						}));
-				}),
-		),
-	);
-	const loaded = groups.flat();
-	const kept = new Set(
-		scoredCards(
-			loaded.map((entry) => entry.card),
-			sources,
-			now,
-		),
-	);
-	return { cards: loaded.filter((entry) => kept.has(entry.card)), complete };
-}
 
 export async function loadDeckProjection(
 	context: BaseContext,

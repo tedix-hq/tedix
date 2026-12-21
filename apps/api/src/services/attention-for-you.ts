@@ -26,10 +26,14 @@ import { requireOrgId } from "../rpc/org-scope";
 import {
 	appManifest,
 	deckConfigWithReviewSources,
+	workAppInventory,
+} from "./attention-deck-config";
+import {
 	factoryAutonomyHistory,
 	factoryCards,
+} from "./attention-factory-cards";
+import {
 	loadConfiguredDeckProjection,
-	workAppInventory,
 	type ViewInput,
 } from "./attention-projection";
 import {

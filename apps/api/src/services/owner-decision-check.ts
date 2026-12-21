@@ -25,7 +25,7 @@ import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
 import { readInteractionInbox } from "../rpc/routers/work-interactions-inbox-projection";
 import { verifiedExternalAgent } from "../rpc/routers/work-items-external-agent-session";
 import { verifiedActiveWorkActor } from "../rpc/routers/work-items-principal";
-import { readRecipientDeckConfig } from "./attention-projection";
+import { readRecipientDeckConfig } from "./attention-deck-config";
 import { readDecisionLearning } from "./decision-learning";
 
 type CheckInput = z.infer<typeof OwnerDecisionCheckInputSchema>;
