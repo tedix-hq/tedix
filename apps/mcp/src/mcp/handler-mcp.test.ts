@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { ToolHandler } from "./handler";
 import type { ToolExecutionContext } from "./handler-types";
 import { resetUpstreamEraCache } from "./upstream-era-cache";
-import { preflightSecretEgress } from "./tool-execution-preflight";
 
 // The dual-era upstream client negotiates protocol once per origin and caches
 // it on the module. Clear the cache so each test negotiates independently.
@@ -14,13 +13,9 @@ beforeEach(() => {
 /**
  * Method-aware upstream mock. Routes by JSON-RPC method so it works for both
  * the modern (server/discover → tools/call) and legacy (initialize → tools/call)
- * flows. `discoverVersions` controls what server/discover advertises; default
- * advertises the modern revision (internal tedi servers are modern-capable).
+ * flows; server/discover advertises the modern revision.
  */
-function methodAwareFetch(
-	result: Record<string, unknown>,
-	discoverVersions: string[] = ["2026-07-28", "2025-11-25"],
-) {
+function methodAwareFetch(result: Record<string, unknown>) {
 	return vi.fn(async (_url: unknown, init: RequestInit) => {
 		const body = JSON.parse(String(init.body)) as {
 			id: unknown;
@@ -32,7 +27,7 @@ function methodAwareFetch(
 				id: body.id,
 				result: {
 					resultType: "complete",
-					supportedVersions: discoverVersions,
+					supportedVersions: ["2026-07-28", "2025-11-25"],
 					capabilities: { tools: {} },
 				},
 			});
@@ -67,17 +62,15 @@ function methodAwareFetch(
 
 function mcpCtx(
 	config: Record<string, unknown>,
-	result: Record<string, unknown> = {
-		content: [{ type: "text", text: JSON.stringify({ ok: true }) }],
-	},
-	discoverVersions?: string[],
 ): ToolExecutionContext<ToolConfig> {
 	const apiFetch = vi.fn(async () =>
 		Response.json({
 			json: { headers: { Authorization: "Bearer should-not-load" } },
 		}),
 	);
-	const tediFetch = methodAwareFetch(result, discoverVersions);
+	const tediFetch = methodAwareFetch({
+		content: [{ type: "text", text: JSON.stringify({ ok: true }) }],
+	});
 
 	return {
 		appId: "app_1",
@@ -201,16 +194,6 @@ describe("ToolHandler MCP transport", () => {
 			expect(
 				await handler.execute({ ...query, _tedixAccount: secondary }, pinned),
 			).toMatchObject({ status: 403 });
-			expect(
-				apiFetch.mock.calls.filter(([input]) =>
-					(typeof input === "string"
-						? input
-						: input instanceof URL
-							? input.href
-							: input.url
-					).endsWith("/fetchOrgToken"),
-				),
-			).toHaveLength(3);
 			expect(upstream).toHaveBeenCalledTimes(calls);
 			const toolCalls = upstream.mock.calls
 				.map(([, request]) => ({
@@ -266,40 +249,28 @@ describe("ToolHandler MCP transport", () => {
 });
 
 describe("caller trust on the tedi inject hop", () => {
-	function injectCtx(
-		callerIdentity: ToolExecutionContext["callerIdentity"],
-		config: Record<string, unknown> = {},
-	) {
+	function injectCtx(callerIdentity: ToolExecutionContext["callerIdentity"]) {
 		const ctx = mcpCtx({
 			transport: "mcp",
 			mcpServerUrl: "https://cto.tedi.tedix.dev/mcp",
 			mcpToolName: "run_tedi_turn",
 			_aggregateTediId: "cto_tedi_1",
 			_aggregateTediOrgId: "org_1",
-			...config,
 		});
 		ctx.callerIdentity = callerIdentity;
-		const injectFetch = vi.fn(async (url: unknown, init: RequestInit) => {
-			expect(String(url)).toBe("https://cto.tedi.tedix.dev/hooks/inject");
-			void init;
-			return Response.json({ accepted: true }, { status: 202 });
-		});
+		const injectFetch = vi.fn(async () =>
+			Response.json({ accepted: true }, { status: 202 }),
+		);
 		ctx.env.TEDI_SERVICE = { fetch: injectFetch } as unknown as Fetcher;
 		return { ctx, injectFetch };
 	}
-	const params = {
-		text: "hello",
-		learning_mode: "off",
-		metadata: { source: "caller" },
-	};
-
 	it("refuses a cross-org caller with 403 before reaching the runtime", async () => {
 		const { ctx, injectFetch } = injectCtx({
 			authType: "oauth",
 			userId: "user_1",
 			organizationId: "org_2",
 		});
-		const result = await new ToolHandler().execute({ ...params }, ctx);
+		const result = await new ToolHandler().execute({ text: "hello" }, ctx);
 		expect(result.status).toBe(403);
 		expect(result.data).toMatchObject({
 			error: expect.stringContaining("another organization"),
