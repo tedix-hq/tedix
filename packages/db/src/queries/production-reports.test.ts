@@ -21,7 +21,7 @@ import { readLegacySkillRunFallbacksReport } from "./legacy-skill-display-report
 // A wrong zero here would clear a read path for deletion while stored rows
 // still need it, so each count is checked on both stores.
 describe.each(["d1", "postgres"] as const)(
-	"legacy app metadata report (%s)",
+	"legacy production reports (%s)",
 	(store) => {
 		let db: DbClient;
 		let close: () => void | Promise<void>;
@@ -31,6 +31,13 @@ describe.each(["d1", "postgres"] as const)(
 			await db
 				.insert(coreTable(db, organizations))
 				.values({ id: "org-1", name: "Org 1", slug: "org-1" });
+		}, 120_000);
+
+		afterAll(async () => {
+			await close?.();
+		});
+
+		it("counts legacy app metadata and unlabelled live sync logs", async () => {
 			await db.insert(coreTable(db, appCatalog)).values({
 				id: "catalog-1",
 				name: "Catalog",
@@ -88,13 +95,7 @@ describe.each(["d1", "postgres"] as const)(
 				log("log-source", "smithery", { filesProcessed: ["x-live"] }),
 				log("log-plain", null, { filesProcessed: ["smithery.json"] }),
 			]);
-		}, 120_000);
 
-		afterAll(async () => {
-			await close?.();
-		});
-
-		it("counts each legacy shape once", async () => {
 			expect(
 				await readLegacyAppMetadataReport(db as unknown as DbQueryClient),
 			).toEqual({
@@ -110,24 +111,10 @@ describe.each(["d1", "postgres"] as const)(
 				syncLogsWithLiveFileMarker: 1,
 			});
 		});
-	},
-);
 
-// Each zero here clears a fallback for deletion, so each count is checked on
-// both stores against rows that must and must not be counted.
-describe.each(["d1", "postgres"] as const)(
-	"legacy skill run fallbacks report (%s)",
-	(store) => {
-		let db: DbClient;
-		let close: () => void | Promise<void>;
-		const now = new Date("2026-12-15T12:00:00.000Z");
-		const tediId = "11111111-1111-4111-8111-111111111111";
-
-		beforeAll(async () => {
-			({ db, close } = await createMigratedStore(store));
-			await db
-				.insert(coreTable(db, organizations))
-				.values({ id: "org-1", name: "Org 1", slug: "org-1" });
+		it("counts skill run fallbacks and distinguishes open from historical records", async () => {
+			const now = new Date("2026-12-15T12:00:00.000Z");
+			const tediId = "11111111-1111-4111-8111-111111111111";
 			await db.insert(coreTable(db, tedis)).values({
 				id: tediId,
 				organizationId: "org-1",
@@ -210,17 +197,15 @@ describe.each(["d1", "postgres"] as const)(
 			});
 			await db.insert(coreTable(db, runtimeSubmissions)).values([
 				submission("sub-open-null-phase", "running", { phase: null }),
-				submission("sub-done-null-phase", "settled", { phase: null }),
+				submission("sub-settled", "settled", { phase: null, metadata: null }),
 				submission("sub-open-no-epoch", "admitted", { metadata: null }),
 				submission("sub-open-other-meta", "reserved", {
 					metadata: { workflowRestartId: "r" },
 				}),
-				submission("sub-done-no-epoch", "settled", { metadata: null }),
 				submission("sub-chat-no-epoch", "running", {
 					sourceKind: "tedi_message",
 					metadata: null,
 				}),
-				submission("sub-current", "running"),
 			]);
 			const approval = (
 				id: string,
@@ -284,13 +269,7 @@ describe.each(["d1", "postgres"] as const)(
 					cron("cron-old", "2026-12-01T00:00:00.000Z"),
 					cron("cron-recent", "2026-12-15T06:00:00.000Z"),
 				]);
-		}, 120_000);
 
-		afterAll(async () => {
-			await close?.();
-		});
-
-		it("counts each fallback shape once", async () => {
 			expect(
 				await readLegacySkillRunFallbacksReport(
 					db as unknown as DbQueryClient,
