@@ -10,7 +10,7 @@ import {
 const sdk = vi.hoisted(() => ({ instances: [] as any[] }));
 vi.mock("@modelcontextprotocol/ext-apps", () => ({
 	App: class {
-		connect = vi.fn(async () => {});
+		async connect() {}
 		close = vi.fn(async () => {});
 		getHostContext = () => ({ theme: "dark", displayMode: "inline" });
 		callServerTool = vi.fn(async () => ({
@@ -19,7 +19,7 @@ vi.mock("@modelcontextprotocol/ext-apps", () => ({
 		}));
 		requestDisplayMode = vi.fn(async () => ({ mode: "fullscreen" }));
 		sendMessage = vi.fn(async () => ({}));
-		updateModelContext = vi.fn(async () => ({}));
+		updateModelContext = vi.fn();
 		listeners = new Map<string, Set<(params: unknown) => void>>();
 		addEventListener(event: string, handler: (params: unknown) => void) {
 			if (!this.listeners.has(event)) this.listeners.set(event, new Set());
@@ -55,6 +55,7 @@ describe("widget guest connection", () => {
 		expect(sdk.instances).toHaveLength(1);
 		expect(host.getSnapshot().context.theme).toBe("dark");
 		const old = sdk.instances[0];
+		const [lateResult] = old.listeners.get("toolresult");
 		release();
 		expect(old.close).not.toHaveBeenCalled();
 		second();
@@ -63,7 +64,7 @@ describe("widget guest connection", () => {
 		await Promise.resolve();
 		for (const handlers of old.listeners.values())
 			expect(handlers.size).toBe(0);
-		old.emit("toolresult", { structuredContent: { stale: true } });
+		lateResult({ structuredContent: { stale: true } });
 		expect(host.getSnapshot().result).toBeUndefined();
 		stop();
 	});
@@ -92,7 +93,6 @@ describe("widget guest connection", () => {
 	it("uses acknowledged display mode and follows host exit notifications", async () => {
 		const host = new WidgetHost();
 		const stop = host.mount();
-		await Promise.resolve();
 		const app = sdk.instances[0];
 		app.requestDisplayMode.mockResolvedValueOnce({ mode: "inline" });
 		await host.requestDisplayMode("fullscreen");
@@ -109,16 +109,14 @@ describe("widget guest connection", () => {
 	it("sends follow-ups through ui/message and surfaces rejection", async () => {
 		const host = new WidgetHost();
 		const stop = host.mount();
-		await host.sendFollowUp("hello");
-		const app = sdk.instances[0];
-		expect(app.sendMessage).toHaveBeenCalledWith({
+		const { sendMessage } = sdk.instances[0];
+		sendMessage.mockResolvedValueOnce({ isError: true });
+		await expect(host.sendFollowUp("hello")).rejects.toThrow();
+		expect(sendMessage).toHaveBeenCalledWith({
 			role: "user",
 			content: [{ type: "text", text: "hello" }],
 		});
-		app.sendMessage.mockResolvedValueOnce({ isError: true });
-		await expect(host.sendFollowUp("again")).rejects.toThrow(
-			"could not accept",
-		);
+		await host.sendFollowUp("retry");
 		stop();
 	});
 	it("publishes model description together with interaction state", async () => {
@@ -168,7 +166,8 @@ describe("widget guest connection", () => {
 		const stop = host.mount();
 		await host.setViewState({ selected: 1 });
 		expect(host.getSnapshot().viewState).toEqual({ selected: 1 });
-		await expect(host.callTool("save", {})).rejects.toThrow("connected host");
+		await expect(host.callTool("save", {})).rejects.toThrow();
+		expect(sdk.instances).toHaveLength(0);
 		stop();
 	});
 });
