@@ -18,6 +18,7 @@ import { schemaDdl } from "../test/schema-ddl";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	countTediRuntimeEvents,
+	hasTediRuntimeEvent,
 	listTediRuntimeEvents,
 } from "./kernel-runtime-events/tedi-reads";
 import {
@@ -385,21 +386,36 @@ describe("run-scoped runtime event reads under production statistics", () => {
 		expect(plan).not.toContain("TEMP B-TREE");
 	});
 
-	it("keeps the context-wake receipt read on the run index", async () => {
+	it("checks context-wake receipts using only the tenant-scoped run index", async () => {
 		const { db, sqlite } = fixture();
 		seedProductionRuntimeEventStatistics(sqlite);
+		await insertTediRuntimeEvent(db, {
+			id: "receipt",
+			organizationId: "org-1",
+			tediId: "tedi-1",
+			runId: "run-1",
+			kind: "run.completed",
+			runtimeBackend: "custom",
+			createdAt: "2026-07-31T10:00:00Z",
+		});
 		const statements = captureStatements(sqlite);
-		await listTediRuntimeEvents(db, {
+		const input = {
 			organizationId: "org-1",
 			tediId: "tedi-1",
 			runId: "run-1",
 			kinds: ["run.started", "run.completed", "run.failed", "run.canceled"],
-			limit: 1,
-		});
+		} as const;
+		await expect(hasTediRuntimeEvent(db, input)).resolves.toBe(true);
 		const statement = statements.at(-1)!;
 		expect(queryPlan(sqlite, statement)).toContain(
-			"USING INDEX idx_tedi_runtime_events_run_kind_created (tedi_id=? AND run_id=? AND kind=?)",
+			"USING COVERING INDEX idx_tedi_runtime_events_org_run_kind_cursor (organization_id=? AND tedi_id=? AND run_id=? AND kind=?)",
 		);
+		await expect(
+			hasTediRuntimeEvent(db, { ...input, organizationId: "org-2" }),
+		).resolves.toBe(false);
+		await expect(
+			hasTediRuntimeEvent(db, { ...input, kinds: ["message.completed"] }),
+		).resolves.toBe(false);
 	});
 
 	it("reads a run set once and pages the combined tail on the run index", async () => {

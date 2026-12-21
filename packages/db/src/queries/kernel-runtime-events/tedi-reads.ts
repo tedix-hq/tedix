@@ -148,6 +148,43 @@ export async function listTediRuntimeEvents(
 	return query;
 }
 
+export async function hasTediRuntimeEvent(
+	db: DbQueryClient,
+	input: {
+		tediId: string;
+		runId: string;
+		kinds: readonly TediRuntimeEventKind[];
+	} & TenantScope,
+): Promise<boolean> {
+	const { organizationId } = normalizeTenantScope(input);
+	if (input.kinds.length === 0) return false;
+
+	const read = async (store: DbQueryClient) => {
+		const events = coreTable(store, d1TediRuntimeEvents);
+		// This D1 index covers the tenant predicate and the projected ID.
+		const source =
+			coreStore(store) === "d1"
+				? sql`${events} INDEXED BY idx_tedi_runtime_events_org_run_kind_cursor`
+				: events;
+		const [row] = await store
+			.select({ id: sql<string>`${events.id}` })
+			.from(source)
+			.where(
+				and(
+					eq(events.organizationId, organizationId),
+					eq(events.tediId, input.tediId),
+					eq(events.runId, input.runId),
+					// bound-params: kinds is a subset of the closed TediRuntimeEventKind enum
+					inArray(events.kind, input.kinds),
+				),
+			)
+			.limit(1);
+		return row !== undefined;
+	};
+	const matches = await readLogStores(db, read);
+	return matches?.some(Boolean) ?? read(db);
+}
+
 export async function countTediRuntimeEvents(
 	db: DbQueryClient,
 	input: {
