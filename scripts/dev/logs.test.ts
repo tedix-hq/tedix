@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { buildQuery, compactRow, filterGatewayEvents } from "./logs.ts";
+import { compactRow } from "./logs-compact.ts";
+import { buildQuery, filterGatewayEvents } from "./logs-query.ts";
 
 test("keeps safe context source failure diagnostics in compact logs", () => {
 	const source = {
