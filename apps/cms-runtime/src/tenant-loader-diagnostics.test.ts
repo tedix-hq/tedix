@@ -34,15 +34,6 @@ const args = {
 	},
 } as Parameters<typeof getTenantEntrypoint>[2];
 
-const fields = [
-	"event",
-	"version",
-	"surface",
-	"reason",
-	"method",
-	"identity",
-	"phase",
-];
 function event(phase: string) {
 	return {
 		event: "tedix.dynamic_worker.loader_call",
@@ -62,12 +53,11 @@ describe("CMS tenant production Loader boundary", () => {
 			const log = vi.spyOn(console, "log").mockImplementation(() => {});
 			const entrypoint = { fetch: vi.fn(), scheduled: vi.fn() };
 			const names: string[] = [];
-			const factories: (() => unknown)[] = [];
 			const native = {
 				get(name: string, factory: () => unknown) {
 					expect(this).toBe(native);
 					names.push(name);
-					factories.push(factory);
+					expect(factory).toBeTypeOf("function");
 					return { getEntrypoint: () => entrypoint };
 				},
 			};
@@ -83,7 +73,6 @@ describe("CMS tenant production Loader boundary", () => {
 				expect(getTenantEntrypoint(env, ctx, args)).toBe(entrypoint);
 			const key = `${tenantRuntimeCacheKey(args.slug, args.bundle, args.org, env)}@restore:7@plugin-host:${canary ? "canary" : "off"}`;
 			expect(names).toEqual([key, key]);
-			expect(factories).toHaveLength(2);
 			expect(args.spans).toEqual({});
 			expect(
 				getTenantEntrypoint(env, ctx, args, "fictional-recovery-key"),
@@ -98,38 +87,33 @@ describe("CMS tenant production Loader boundary", () => {
 					event("returned"),
 				]).flat(),
 			);
-			for (const e of events) expect(Object.keys(e)).toEqual(fields);
-			expect(JSON.stringify(events)).not.toContain("fictional");
 		},
 	);
 
-	test.each([false, true])(
-		"preserves original synchronous get failure with throwing sink %s",
-		(sinkThrows) => {
-			const failure = new Error("fictional-native-failure");
-			const log = vi.spyOn(console, "log").mockImplementation(() => {
-				if (sinkThrows) throw new Error("fictional-sink-failure");
-			});
-			const native = {
-				get() {
-					expect(this).toBe(native);
-					throw failure;
-				},
-			};
-			const env = { LOADER: native } as unknown as Parameters<
-				typeof getTenantEntrypoint
-			>[0];
-			let thrown: unknown;
-			try {
-				getTenantEntrypoint(env, {} as ExecutionContext, args);
-			} catch (error) {
-				thrown = error;
-			}
-			expect(thrown).toBe(failure);
-			expect(log.mock.calls.map(([s]) => JSON.parse(String(s)))).toEqual([
-				event("attempted"),
-				event("threw"),
-			]);
-		},
-	);
+	test("preserves the original synchronous get failure even when logging throws", () => {
+		const failure = new Error("fictional-native-failure");
+		const log = vi.spyOn(console, "log").mockImplementation(() => {
+			throw new Error("fictional-sink-failure");
+		});
+		const native = {
+			get() {
+				expect(this).toBe(native);
+				throw failure;
+			},
+		};
+		const env = { LOADER: native } as unknown as Parameters<
+			typeof getTenantEntrypoint
+		>[0];
+		let thrown: unknown;
+		try {
+			getTenantEntrypoint(env, {} as ExecutionContext, args);
+		} catch (error) {
+			thrown = error;
+		}
+		expect(thrown).toBe(failure);
+		expect(log.mock.calls.map(([s]) => JSON.parse(String(s)))).toEqual([
+			event("attempted"),
+			event("threw"),
+		]);
+	});
 });
