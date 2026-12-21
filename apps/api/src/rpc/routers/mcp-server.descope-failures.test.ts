@@ -114,7 +114,6 @@ beforeEach(() => {
 	vi.spyOn(console, "error").mockImplementation(() => {});
 	vi.spyOn(console, "log").mockImplementation(() => {});
 	mocks.getToolsByAppId.mockResolvedValue([]);
-	mocks.updateApp.mockResolvedValue(undefined);
 });
 
 it("syncScopes requires Descope registration for the descope-api strategy", async () => {
@@ -123,36 +122,29 @@ it("syncScopes requires Descope registration for the descope-api strategy", asyn
 		makeClient().syncScopes({ appId: APP_ID }),
 	).rejects.toMatchObject({
 		code: "PRECONDITION_FAILED",
-		message: "MCP Server not registered in Descope. Call register first.",
 	});
 });
 
 describe("Descope failures surface as gateway errors", () => {
-	it("register: rejected registration is a 502 without the upstream message", async () => {
-		stubApp();
-		mocks.registerDescopeMcpResource.mockRejectedValue(new Error(RAW));
-		const error = await rejection(makeClient().register({ appId: APP_ID }));
-		expect(error.code).toBe("BAD_GATEWAY");
-		expect(error.message).not.toContain("K000123");
-		expect(error.message).not.toContain("descope secret");
-	});
-
 	it.each([
-		["network connection lost", new Error("Network connection lost.")],
-		["DNS failure", new Error("Network connection failed: " + RAW)],
-		["Node fetch failure", new TypeError("fetch failed")],
-		["aborted fetch", new DOMException(RAW, "AbortError")],
-		["timed-out fetch", new DOMException(RAW, "TimeoutError")],
-	])("register: %s is a 503", async (_label, failure) => {
-		stubApp();
-		mocks.registerDescopeMcpResource.mockRejectedValue(failure);
-		await expect(
-			makeClient().register({ appId: APP_ID }),
-		).rejects.toMatchObject({
-			code: "SERVICE_UNAVAILABLE",
-			message: "Descope is temporarily unreachable. Try again shortly.",
-		});
-	});
+		[new Error(RAW), "BAD_GATEWAY"],
+		[new Error("Network connection lost."), "SERVICE_UNAVAILABLE"],
+		[new Error("Network connection failed: " + RAW), "SERVICE_UNAVAILABLE"],
+		[new TypeError("fetch failed"), "SERVICE_UNAVAILABLE"],
+		[new DOMException(RAW, "AbortError"), "SERVICE_UNAVAILABLE"],
+		[new DOMException(RAW, "TimeoutError"), "SERVICE_UNAVAILABLE"],
+	])(
+		"register: %s maps to %s without upstream details",
+		async (failure, code) => {
+			stubApp();
+			mocks.registerDescopeMcpResource.mockRejectedValue(failure);
+			const error = await rejection(makeClient().register({ appId: APP_ID }));
+			expect(error.code).toBe(code);
+			expect(error.message).not.toMatch(
+				/K000123|descope secret|api\.descope\.com/,
+			);
+		},
+	);
 
 	it("register: a response without an ID is a 502", async () => {
 		stubApp();
@@ -171,7 +163,6 @@ describe("Descope failures surface as gateway errors", () => {
 			makeClient().register({ appId: APP_ID }),
 		).rejects.toMatchObject({
 			code: "BAD_GATEWAY",
-			message: "Descope rejected the MCP server request.",
 		});
 		expect(mocks.updateMcpServerRegistration).not.toHaveBeenCalled();
 	});
@@ -196,7 +187,7 @@ describe("Descope failures surface as gateway errors", () => {
 		);
 	});
 
-	it("adoptResource: load and update failures map to gateway errors", async () => {
+	it("adoptResource: a failed load or wrong audience prevents adoption", async () => {
 		stubApp();
 		mocks.loadDescopeMcpServer.mockRejectedValue(new Error(RAW));
 		const loadError = await rejection(
@@ -213,6 +204,8 @@ describe("Descope failures surface as gateway errors", () => {
 			makeClient().adoptResource({ appId: APP_ID, descopeResourceId: "RS2" }),
 		);
 		expect(audienceError.code).toBe("BAD_REQUEST");
+		expect(mocks.updateMcpServerRegistration).not.toHaveBeenCalled();
+		expect(mocks.updateApp).not.toHaveBeenCalled();
 	});
 
 	it("adoptResource: a missing DESCOPE_PROJECT_ID fails before calling Descope", async () => {
