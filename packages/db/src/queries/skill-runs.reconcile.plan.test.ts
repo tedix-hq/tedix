@@ -1,8 +1,13 @@
+import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
-import { createD1Facade } from "../test/d1-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
+import type { DbClient } from "../client";
+import { coreTable } from "../core-store/client";
+import { skillEntries, skillRuns } from "../schema/cognitive";
+import { organizations } from "../schema/organizations";
+import { tedis } from "../schema/tedis";
+import { createMigratedStore } from "../test/migrated-stores";
 import { listSkillRunsAwaitingReconcile } from "./skill-runs/reports";
+import type { SkillRunRuntimeEnvironment } from "./skill-runs/shared";
 
 const PENDING = "idx_skill_runs_reconcile_pending";
 
@@ -20,153 +25,209 @@ const BEFORE = `SELECT id FROM skill_runs INDEXED BY idx_skill_runs_reconcile
 	ORDER BY COALESCE(last_reconciled_at, started_at) ASC, started_at ASC
 	LIMIT ?2`;
 
-function fixture(options?: { dropIndex?: boolean }) {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	const insert = sqlite.prepare(
-		"INSERT INTO skill_runs (id, organization_id, skill_id, tedi_id, workflow_instance_id, runtime_environment, status, error, restart_requested_at, workflow_retired_at, last_reconciled_at, started_at, params) VALUES (?, ?, 'skill-1', 'tedi-1', ?, ?, ?, ?, ?, ?, ?, ?, '{\"n\":1}')",
-	);
-	const at = (minute: number) =>
-		new Date(Date.UTC(2026, 10, 1) + minute * 60_000).toISOString();
-	// Finished runs must never be reconciled.
-	for (let i = 0; i < 12; i++)
-		insert.run(
-			`done-${i}`,
-			i % 4 === 0 ? "org-other" : "org-example",
-			`wf-done-${i}`,
-			i % 10 === 0 ? "staging" : "production",
-			i % 7 === 0 ? "failed" : i % 9 === 0 ? "canceled" : "completed",
-			i % 7 === 0 ? "Step failed" : null,
-			null,
-			null,
-			i % 3 === 0 ? at(i + 5) : null,
-			at(i),
-		);
-	// Runs the scan has to return or skip. Every one has its own start time,
-	// so the order is fully decided and both plans must agree on it.
-	const statuses = ["running", "queued", "paused"];
-	for (let i = 0; i < 120; i++)
-		insert.run(
-			`open-${i}`,
-			i % 4 === 0 ? "org-other" : "org-example",
-			`wf-open-${i}`,
-			i % 6 === 0 ? "staging" : "production",
-			statuses[i % 3] ?? "running",
-			i % 11 === 0 ? "REVOKED_TOKEN_REFRESH_FAILED" : null,
-			null,
-			null,
-			// Some never visited, some visited out of start order.
-			i % 2 === 0 ? null : at(9000 - i * 13),
-			at(4000 + i * 7 + 1),
-		);
-	for (const [id, status, error, restart, retired, reconciled, minute] of [
-		["restart-done", "completed", null, at(1), null, null, 5003],
-		["restart-failed", "failed", "Step failed", at(2), null, at(8000), 5011],
-		["admission-create", "failed", "WORKFLOW_ADMISSION_CREATE_FAILED: timeout"],
-		["admission-pending", "failed", "WORKFLOW_ADMISSION_PENDING: workflow"],
-		["admission-lower", "failed", "workflow_admission_pending: x"],
-		["retired-running", "running", null, null, at(3), null, 5023],
-		["retired-restart", "completed", null, at(4), at(5), null, 5027],
-		["revoked-running", "running", "REVOKED", null, null, null, 5031],
-		["revoked-reason", "queued", "REVOKED: by owner", null, null, null, 5037],
-		["revoked-restart", "completed", "REVOKED", at(6), null, null, 5041],
-	] as const)
-		insert.run(
-			id,
-			"org-example",
-			`wf-${id}`,
-			"production",
-			status,
-			error,
-			restart ?? null,
-			retired ?? null,
-			reconciled ?? null,
-			at(minute ?? 5050 + id.length * 3 + id.charCodeAt(10)),
-		);
-	if (options?.dropIndex) sqlite.exec(`DROP INDEX ${PENDING}`);
-	const db = createDbClient(createD1Facade(sqlite));
-	return { sqlite, db };
+const at = (minute: number) =>
+	new Date(Date.UTC(2026, 10, 1, 0, minute)).toISOString();
+
+function run(
+	id: string,
+	minute: number,
+	fields: Partial<typeof skillRuns.$inferInsert> = {},
+): typeof skillRuns.$inferInsert {
+	const organizationId = fields.organizationId ?? "org-example";
+	return {
+		id,
+		organizationId,
+		skillId: `skill-${organizationId}`,
+		tediId: `tedi-${organizationId}`,
+		workflowInstanceId: `wf-${id}`,
+		runtimeEnvironment: "production",
+		status: "running",
+		startedAt: at(minute),
+		...fields,
+	};
 }
 
-describe("runs awaiting the reconciler", () => {
-	it("returns the runs the walk returned, in the same order", async () => {
-		const { sqlite, db } = fixture();
-		const before = sqlite.prepare(BEFORE);
-		for (const environment of ["production", "staging", "development"] as const)
-			for (const limit of [1, 7, 50, 500]) {
-				const rows = await listSkillRunsAwaitingReconcile(
-					db,
-					environment,
-					limit,
+async function seedRuns(db: DbClient) {
+	const orgIds = ["org-example", "org-other"];
+	const runs = coreTable(db, skillRuns);
+	await db.batch([
+		db
+			.insert(coreTable(db, organizations))
+			.values(orgIds.map((id) => ({ id, name: id, slug: id }))),
+		db.insert(coreTable(db, tedis)).values(
+			orgIds.map((organizationId) => {
+				const id = `tedi-${organizationId}`;
+				return { id, organizationId, name: id, slug: id };
+			}),
+		),
+		db.insert(coreTable(db, skillEntries)).values(
+			orgIds.map((organizationId) => {
+				const id = `skill-${organizationId}`;
+				return { id, organizationId, title: id, slug: id, content: "Steps" };
+			}),
+		),
+		...[
+			run("visited-later-start", 2, { lastReconciledAt: at(15) }),
+			run("visited-earlier-start", 1, { lastReconciledAt: at(15) }),
+			run("running", 3),
+			run("queued", 4, { status: "queued", organizationId: "org-other" }),
+			run("paused", 5, {
+				status: "paused",
+				error: "REVOKED_TOKEN_REFRESH_FAILED",
+			}),
+			run("restart-done", 6, {
+				status: "completed",
+				restartRequestedAt: at(14),
+			}),
+			run("restart-failed", 7, {
+				status: "failed",
+				error: "Step failed",
+				restartRequestedAt: at(14),
+				lastReconciledAt: at(16),
+			}),
+			run("admission-create", 8, {
+				status: "failed",
+				error: "WORKFLOW_ADMISSION_CREATE_FAILED: timeout",
+				params: { n: 1 },
+			}),
+			run("admission-pending", 9, {
+				status: "failed",
+				error: "WORKFLOW_ADMISSION_PENDING: workflow",
+			}),
+			run("admission-lower", 10, {
+				status: "failed",
+				error: "workflow_admission_pending: x",
+			}),
+			run("staging-running", 1, { runtimeEnvironment: "staging" }),
+			run("staging-queued", 2, {
+				runtimeEnvironment: "staging",
+				status: "queued",
+			}),
+			run("done", 0, { status: "completed" }),
+			run("canceled", 0, { status: "canceled" }),
+			run("failed", 0, { status: "failed", error: "Step failed" }),
+			run("retired-running", 0, { workflowRetiredAt: at(12) }),
+			run("retired-restart", 0, {
+				status: "completed",
+				restartRequestedAt: at(11),
+				workflowRetiredAt: at(12),
+			}),
+			run("revoked-running", 0, { error: "REVOKED" }),
+			run("revoked-reason", 0, {
+				status: "queued",
+				error: "REVOKED: by owner",
+			}),
+			run("revoked-restart", 0, {
+				status: "completed",
+				error: "REVOKED",
+				restartRequestedAt: at(11),
+			}),
+		].map((row) => db.insert(runs).values(row)),
+	]);
+}
+
+const expectedOrder = {
+	production: [
+		"running",
+		"queued",
+		"paused",
+		"restart-done",
+		"admission-create",
+		"admission-pending",
+		"admission-lower",
+		"visited-earlier-start",
+		"visited-later-start",
+		"restart-failed",
+	],
+	staging: ["staging-running", "staging-queued"],
+	development: [],
+} satisfies Record<SkillRunRuntimeEnvironment, string[]>;
+
+for (const store of ["d1", "postgres"] as const)
+	describe(`runs awaiting the reconciler on ${store}`, () => {
+		it("returns eligible runs in reconciliation order for each environment and limit", async ({
+			onTestFinished,
+		}) => {
+			const { db, close } = await createMigratedStore(store);
+			onTestFinished(close);
+			await seedRuns(db);
+
+			for (const environment of [
+				"production",
+				"staging",
+				"development",
+			] as const)
+				for (const limit of [1, 7, 50]) {
+					const rows = await listSkillRunsAwaitingReconcile(
+						db,
+						environment,
+						limit,
+					);
+					expect(
+						rows.map((row) => row.id),
+						`${environment} ${limit}`,
+					).toEqual(expectedOrder[environment].slice(0, limit));
+				}
+			const all = await listSkillRunsAwaitingReconcile(db, "production", 50);
+			expect(all.find((row) => row.id === "admission-create")).toMatchObject({
+				organizationId: "org-example",
+				skillId: "skill-org-example",
+				tediId: "tedi-org-example",
+				workflowInstanceId: "wf-admission-create",
+				params: { n: 1 },
+				status: "failed",
+				error: "WORKFLOW_ADMISSION_CREATE_FAILED: timeout",
+				executionEpoch: 0,
+				restartRequestedAt: null,
+				restartCommandId: null,
+			});
+		});
+
+		it("moves a visited run to the back and removes a completed run", async ({
+			onTestFinished,
+		}) => {
+			const { db, close } = await createMigratedStore(store);
+			onTestFinished(close);
+			await seedRuns(db);
+			const runs = coreTable(db, skillRuns);
+			const pendingIds = async (limit: number) =>
+				(await listSkillRunsAwaitingReconcile(db, "production", limit)).map(
+					(row) => row.id,
 				);
-				expect(
-					rows.map((row) => row.id),
-					`${environment} ${limit}`,
-				).toEqual(before.all(environment, limit).map((row) => row.id));
-			}
-		const all = await listSkillRunsAwaitingReconcile(db, "production", 500);
-		const ids = all.map((row) => row.id);
-		// 100 open production runs plus the restart and admission cases; never
-		// a retired or revoked run, never ordinary finished history.
-		expect(ids).toHaveLength(105);
-		expect(ids).toEqual(
-			expect.arrayContaining([
-				"restart-done",
-				"restart-failed",
-				"admission-create",
-				"admission-pending",
-				"admission-lower",
-				"open-11",
-			]),
-		);
-		expect(ids.filter((id) => /^(done|retired|revoked)-/.test(id))).toEqual([]);
-		expect(all.find((row) => row.id === "admission-create")).toMatchObject({
-			organizationId: "org-example",
-			skillId: "skill-1",
-			tediId: "tedi-1",
-			workflowInstanceId: "wf-admission-create",
-			params: { n: 1 },
-			status: "failed",
-			error: "WORKFLOW_ADMISSION_CREATE_FAILED: timeout",
-			executionEpoch: 0,
-			restartRequestedAt: null,
-			restartCommandId: null,
+
+			expect(await pendingIds(2)).toEqual(["running", "queued"]);
+			await db
+				.update(runs)
+				.set({ lastReconciledAt: at(17) })
+				.where(eq(runs.id, "running"));
+			const rotated = [...expectedOrder.production.slice(1), "running"];
+			expect(await pendingIds(50)).toEqual(rotated);
+
+			await db
+				.update(runs)
+				.set({ status: "completed" })
+				.where(eq(runs.id, "queued"));
+			expect(await pendingIds(50)).toEqual(rotated.slice(1));
 		});
 	});
 
-	it("moves a visited run behind the ones not visited since", async () => {
-		const { sqlite, db } = fixture();
-		const [first, second] = await listSkillRunsAwaitingReconcile(
-			db,
-			"production",
-			2,
+it("matches the old SQLite walk with and without the newer index", async ({
+	onTestFinished,
+}) => {
+	const { db, sqlite, close } = await createMigratedStore("d1");
+	onTestFinished(close);
+	if (!sqlite) throw new Error("Expected a SQLite fixture");
+	await seedRuns(db);
+	const before = sqlite
+		.prepare(BEFORE)
+		.all("production", 50)
+		.map((row) => row.id);
+	const pendingIds = async () =>
+		(await listSkillRunsAwaitingReconcile(db, "production", 50)).map(
+			(row) => row.id,
 		);
-		sqlite
-			.prepare(
-				"UPDATE skill_runs SET last_reconciled_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?",
-			)
-			.run(first?.id ?? "");
-		const next = await listSkillRunsAwaitingReconcile(db, "production", 500);
-		expect(next[0]?.id).toBe(second?.id);
-		expect(next.at(-1)?.id).toBe(first?.id);
-		// A run that finishes leaves the scan.
-		sqlite
-			.prepare("UPDATE skill_runs SET status = 'completed' WHERE id = ?")
-			.run(second?.id ?? "");
-		expect(
-			(await listSkillRunsAwaitingReconcile(db, "production", 500)).map(
-				(row) => row.id,
-			),
-		).not.toContain(second?.id);
-	});
 
-	it("returns the same runs on a database without the newer index", async () => {
-		const { sqlite, db } = fixture({ dropIndex: true });
-		const rows = await listSkillRunsAwaitingReconcile(db, "production", 50);
-		expect(rows.map((row) => row.id)).toEqual(
-			sqlite
-				.prepare(BEFORE)
-				.all("production", 50)
-				.map((row) => row.id),
-		);
-	});
+	expect(await pendingIds()).toEqual(before);
+	sqlite.exec(`DROP INDEX ${PENDING}`);
+	expect(await pendingIds()).toEqual(before);
 });
