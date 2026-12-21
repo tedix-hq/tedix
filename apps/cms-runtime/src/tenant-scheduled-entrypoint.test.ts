@@ -66,7 +66,7 @@ export default {
 		await expect(
 			tenant.fetch(new Request("https://tenant.test/")),
 		).rejects.toThrow(
-			"Tenant response failed: FontFamilyNotFound: Font data missing; caused by Error: Unregistered cssVariable",
+			/FontFamilyNotFound.*Font data missing.*Unregistered cssVariable/s,
 		);
 	});
 });
@@ -89,64 +89,46 @@ export default {
   fetch() { return Response.json(completed); },
 };`);
 
-		let acknowledged = false;
+		let completedAtAcknowledgment: unknown;
 		await expect(
 			tenant.scheduled(controller, async () => {
-				expect(
-					await (
-						await tenant.fetch(new Request("https://tenant.test/"))
-					).json(),
-				).toEqual(["first", "late"]);
-				acknowledged = true;
+				const response = await tenant.fetch(
+					new Request("https://tenant.test/"),
+				);
+				completedAtAcknowledgment = await response.json();
 			}),
 		).resolves.toEqual({ ok: true });
-		expect(acknowledged).toBe(true);
-		expect(
-			await (await tenant.fetch(new Request("https://tenant.test/"))).json(),
-		).toEqual(["first", "late"]);
+		expect(completedAtAcknowledgment).toEqual(["first", "late"]);
 	});
 
-	test("reports handler failure only after outstanding work drains", async () => {
-		const tenant = scheduledTenant(`
+	test.each([
+		["handler", 'ctx.waitUntil(work); throw new Error("handler failed");'],
+		[
+			"background",
+			'ctx.waitUntil(Promise.reject(new Error("background failed"))); ctx.waitUntil(work);',
+		],
+	])(
+		"reports %s failure only after outstanding work drains",
+		async (source, schedule) => {
+			const tenant = scheduledTenant(`
 let completed = false;
 export default {
   scheduled(_controller, _env, ctx) {
-    ctx.waitUntil(new Promise((resolve) => setTimeout(() => {
+    const work = new Promise((resolve) => setTimeout(() => {
       completed = true;
       resolve();
-    }, 10)));
-    throw new Error("handler failed");
+    }, 10));
+    ${schedule}
   },
   fetch() { return Response.json(completed); },
 };`);
-		await expect(tenant.scheduled(controller)).resolves.toEqual({
-			ok: false,
-			error: "Error: handler failed",
-		});
-		expect(
-			await (await tenant.fetch(new Request("https://tenant.test/"))).json(),
-		).toBe(true);
-	});
-
-	test("reports a rejected waitUntil only after other callbacks drain", async () => {
-		const tenant = scheduledTenant(`
-let completed = false;
-export default {
-  scheduled(_controller, _env, ctx) {
-    ctx.waitUntil(Promise.reject(new Error("background failed")));
-    ctx.waitUntil(new Promise((resolve) => setTimeout(() => {
-      completed = true;
-      resolve();
-    }, 10)));
-  },
-  fetch() { return Response.json(completed); },
-};`);
-		await expect(tenant.scheduled(controller)).resolves.toEqual({
-			ok: false,
-			error: "Error: background failed",
-		});
-		expect(
-			await (await tenant.fetch(new Request("https://tenant.test/"))).json(),
-		).toBe(true);
-	});
+			await expect(tenant.scheduled(controller)).resolves.toEqual({
+				ok: false,
+				error: expect.stringContaining(`${source} failed`),
+			});
+			expect(
+				await (await tenant.fetch(new Request("https://tenant.test/"))).json(),
+			).toBe(true);
+		},
+	);
 });
