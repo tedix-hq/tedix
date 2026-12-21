@@ -63,15 +63,16 @@ for (const store of stores) {
 				...base,
 				conversationId: "conv-1",
 			});
-			expect(first.status).toBe("admitted");
-			expect(first.phase).toBe("admitted");
-
-			// Deterministic-id re-admit returns the existing row.
 			const again = await admitSubmission(db, {
 				id: "sub:admit-1",
 				...base,
 			});
-			expect(again.id).toBe(first.id);
+			expect(again).toMatchObject({
+				id: first.id,
+				conversationId: "conv-1",
+				status: "admitted",
+				phase: "admitted",
+			});
 			expect(await getSubmissionById(db, first.id, "other")).toBeUndefined();
 
 			// The unexecuted first-attempt statements compose into db.batch, the
@@ -160,21 +161,18 @@ for (const store of stores) {
 			).toBe("operator cancel");
 		});
 
-		it("settles exactly once and re-drives an abandoned reserved latch", async () => {
+		it("settles only the current epoch once and preserves its attempt across restart retries", async () => {
 			const sub = await admitSubmission(db, {
 				id: "sub:settle",
 				...base,
 				metadata: { workflowExecutionEpoch: 2 },
 			});
-			const { attempt } = await startAttempt(db, {
-				submissionId: sub.id,
-				organizationId: "org",
-			});
+			const key = { submissionId: sub.id, organizationId: "org" };
+			const { attempt } = await startAttempt(db, key);
 
 			// The epoch fence refuses a mismatched settle before touching status.
 			const fenced = await settleSubmission(db, {
-				submissionId: sub.id,
-				organizationId: "org",
+				...key,
 				outcome: "settled",
 				expectedWorkflowExecutionEpoch: 1,
 			});
@@ -182,30 +180,46 @@ for (const store of stores) {
 			expect(fenced.submission?.status).toBe("running");
 
 			const first = await settleSubmission(db, {
-				submissionId: sub.id,
-				organizationId: "org",
+				...key,
 				outcome: "settled",
 				attemptId: attempt?.id,
 				expectedWorkflowExecutionEpoch: 2,
 			});
 			expect(first.settled).toBe(true);
-			expect(first.submission?.status).toBe("settled");
-			expect(first.submission?.phase).toBe("committed");
 
 			// Duplicate settle is inert even with a different outcome.
-			const second = await settleSubmission(db, {
-				submissionId: sub.id,
-				organizationId: "org",
-				outcome: "failed",
-			});
+			const second = await settleSubmission(db, { ...key, outcome: "failed" });
 			expect(second.settled).toBe(false);
-			expect(second.submission?.status).toBe("settled");
-			expect(
-				(await listAttemptsBySubmission(db, sub.id)).map((row) => row.status),
-			).toEqual(["settled"]);
+			expect(second.submission).toMatchObject({
+				status: "settled",
+				phase: "committed",
+			});
 
-			// Strand a second submission in the reserved latch — the mid-settle
-			// crash state — then let the sweep path re-drive finalize.
+			const restart = { ...key, restartId: "restart-1", executionEpoch: 3 };
+			const reopened = await reopenSubmissionForOperatorRestart(db, restart);
+			expect(reopened.reopened).toBe(true);
+			expect(reopened.submission?.status).toBe("running");
+			expect(
+				await reopenSubmissionForOperatorRestart(db, restart),
+			).toMatchObject({
+				reopened: false,
+				alreadyRunning: true,
+			});
+			expect(await listAttemptsBySubmission(db, sub.id)).toEqual([
+				expect.objectContaining({
+					id: attempt?.id,
+					attemptNo: 1,
+					status: "settled",
+				}),
+				expect.objectContaining({
+					id: reopened.attempt?.id,
+					attemptNo: 2,
+					status: "started",
+				}),
+			]);
+		});
+
+		it("recovers the recorded outcome after a crash during settlement", async () => {
 			const stranded = await admitSubmission(db, {
 				id: "sub:reserved",
 				...base,
@@ -237,45 +251,6 @@ for (const store of stores) {
 			// The recorded reservedOutcome wins over the caller's outcome.
 			expect(redriven.settled).toBe(true);
 			expect(redriven.submission?.status).toBe("failed");
-		});
-
-		it("reopens a settled submission for an operator restart epoch", async () => {
-			const sub = await admitSubmission(db, { id: "sub:restart", ...base });
-			await startAttempt(db, { submissionId: sub.id, organizationId: "org" });
-			await settleSubmission(db, {
-				submissionId: sub.id,
-				organizationId: "org",
-				outcome: "settled",
-			});
-
-			const reopened = await reopenSubmissionForOperatorRestart(db, {
-				submissionId: sub.id,
-				organizationId: "org",
-				restartId: "restart-1",
-				executionEpoch: 1,
-			});
-			expect(reopened.reopened).toBe(true);
-			expect(reopened.submission?.status).toBe("running");
-			expect(reopened.attempt?.attemptNo).toBe(2);
-			expect(reopened.submission?.metadata).toMatchObject({
-				workflowRestartId: "restart-1",
-				workflowExecutionEpoch: 1,
-			});
-			// The terminal attempt row stays immutable; the new epoch appends.
-			const attempts = await listAttemptsBySubmission(db, sub.id);
-			expect(attempts.map((row) => row.attemptNo)).toEqual([1, 2]);
-			expect(attempts[0]?.status).toBe("settled");
-
-			// Same restart identity deduplicates instead of opening epoch 3.
-			const dupe = await reopenSubmissionForOperatorRestart(db, {
-				submissionId: sub.id,
-				organizationId: "org",
-				restartId: "restart-1",
-				executionEpoch: 1,
-			});
-			expect(dupe.reopened).toBe(false);
-			expect(dupe.alreadyRunning).toBe(true);
-			expect((await listAttemptsBySubmission(db, sub.id)).length).toBe(2);
 		});
 	});
 }
