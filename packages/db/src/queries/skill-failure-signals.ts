@@ -2,50 +2,22 @@ import { and, desc, eq, or, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import { coreStore } from "../core-store/dialect";
+import { skillUsageEvents as d1SkillUsageEvents } from "../schema/cognitive";
 import {
-	type SkillUsageOutcome,
-	skillUsageEvents as d1SkillUsageEvents,
-} from "../schema/cognitive";
+	countConsecutiveRecentFailures,
+	hasUnrecoveredFailure,
+	SKILL_FAILURE_RECOVERY_SUCCESSES,
+	SKILL_PROVEN_RECENT_WINDOW,
+	type SkillUsageSignals,
+} from "./skill-lifecycle-rules";
 
-/** Recent-event window inspected for unrecovered failures. */
-export const SKILL_PROVEN_RECENT_WINDOW = 10;
-/** Consecutive successes after a failure that mark it recovered. */
-export const SKILL_FAILURE_RECOVERY_SUCCESSES = 2;
-
-/**
- * True when any failure in the window lacks ≥SKILL_FAILURE_RECOVERY_SUCCESSES
- * consecutive successes immediately after it. `outcomes` is newest-first
- * (index 0 = most recent event), so the events after a failure at index `i`
- * are indexes `i-1 … 0`.
- */
-export function hasUnrecoveredFailure(outcomes: SkillUsageOutcome[]): boolean {
-	return outcomes.some((outcome, index) => {
-		if (outcome !== "failure") return false;
-		if (index < SKILL_FAILURE_RECOVERY_SUCCESSES) return true;
-		return !outcomes
-			.slice(index - SKILL_FAILURE_RECOVERY_SUCCESSES, index)
-			.every((later) => later === "success");
-	});
-}
-
-/** Length of the newest-first failure streak (0 when the latest event succeeded). */
-export function countConsecutiveRecentFailures(
-	outcomes: SkillUsageOutcome[],
-): number {
-	let count = 0;
-	for (const outcome of outcomes) {
-		if (outcome !== "failure") break;
-		count += 1;
-	}
-	return count;
-}
-
-export interface SkillUsageSignals {
-	/** Successful terminal workflow executions; direct reports are telemetry only. */
-	verifiedSuccessCount: number;
-	/** Newest first, capped at SKILL_PROVEN_RECENT_WINDOW. */
-	recentOutcomes: SkillUsageOutcome[];
-}
+export {
+	countConsecutiveRecentFailures,
+	hasUnrecoveredFailure,
+	SKILL_FAILURE_RECOVERY_SUCCESSES,
+	SKILL_PROVEN_RECENT_WINDOW,
+	type SkillUsageSignals,
+};
 
 /**
  * A run that failed because the platform refused a tool the skill declared
