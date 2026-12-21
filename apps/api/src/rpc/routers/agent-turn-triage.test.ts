@@ -33,9 +33,11 @@ vi.mock(
 		};
 	},
 );
-vi.mock("../../services/lane-telemetry", async (original) => {
+vi.mock("../../services/organization-runner-pricing", async (original) => {
 	const actual =
-		await original<typeof import("../../services/lane-telemetry")>();
+		await original<
+			typeof import("../../services/organization-runner-pricing")
+		>();
 	return {
 		...actual,
 		readOrganizationProviders: vi.fn(actual.readOrganizationProviders),
@@ -72,7 +74,7 @@ import {
 	EVIDENCE_DEADLINE_MS,
 	EVIDENCE_STATEMENT_GRACE_MS,
 } from "./tool-choice-deadlines";
-import { readOrganizationProviders } from "../../services/lane-telemetry";
+import { readOrganizationProviders } from "../../services/organization-runner-pricing";
 import { JevOffMenuError } from "@tedix/workers-ai/jev";
 import { agentTurnTriageContractRouter } from "./agent-turn-triage";
 
@@ -848,8 +850,8 @@ it.each([
 		// A stalled admission must time out even while provider policy is loading.
 		const providersRead = vi.mocked(readOrganizationProviders);
 		const { readOrganizationProviders: readProviders } = await vi.importActual<
-			typeof import("../../services/lane-telemetry")
-		>("../../services/lane-telemetry");
+			typeof import("../../services/organization-runner-pricing")
+		>("../../services/organization-runner-pricing");
 		providersRead.mockImplementationOnce(async (...args) => {
 			await new Promise((resolve) => setTimeout(resolve, 1_400));
 			return readProviders(...args);

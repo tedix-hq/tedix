@@ -6,7 +6,6 @@ import {
 import { organizationModelEnv } from "./unrouted-model-egress";
 import type { LaneTelemetryInputSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
 import {
-	platformRunnerPolicy,
 	resolveAttemptPricing,
 	type AttemptPricing,
 } from "@tedix/api-contract/schemas/runner-policy";
@@ -14,12 +13,13 @@ import { isMeteredT3Provider } from "@tedix/api-contract/schemas/runner-routing"
 import type { LaneTelemetry } from "@tedix/db/schema/work-agent-sessions";
 import type * as z from "zod";
 import { scrubText } from "@tedix/context-core/trace-safety";
-import { isD1CoreStore } from "@tedix/db/core-store/scope";
 import { listEffectiveProviderModelRates } from "@tedix/db/queries/billing/provider-usage-prices";
-import { listRunnerPolicyRevisions } from "@tedix/db/queries/runner-policy";
 import { computeCostMicros } from "@tedix/db/utils/model-pricing";
-import { resolveFleetAuthorityDb } from "../lib/fleet-authority";
 import { runDistillModel } from "./lesson-distiller";
+import {
+	rateAuthorityDb,
+	readOrganizationRunnerPolicy,
+} from "./organization-runner-pricing";
 import {
 	recordLedgerLessonCandidates,
 	ledgerLessonNoveltyModel,
@@ -33,54 +33,6 @@ type LaneCostSegments = {
 	output: number;
 	webSearch: number;
 };
-
-function rateAuthorityDb(context: BaseContext) {
-	if (context.env?.TEDIX_FLEET_AUTHORITY_MODE === "co-located") {
-		try {
-			return resolveFleetAuthorityDb(context.env);
-		} catch {
-			if (context.db) return context.db;
-		}
-	}
-	return resolveFleetAuthorityDb(context.env);
-}
-
-async function readOrganizationRunnerPolicy(
-	context: BaseContext,
-	organizationId: string | null | undefined,
-) {
-	if (!organizationId || !context.db || isD1CoreStore(context.env))
-		return undefined;
-	try {
-		const [current] = await listRunnerPolicyRevisions(
-			context.db,
-			organizationId,
-			1,
-		);
-		// An organization without a revision inherits the platform's pricing.
-		return current?.policy ?? platformRunnerPolicy;
-	} catch {
-		// Unreachable policy store must not block telemetry or settlement.
-	}
-	return undefined;
-}
-
-export async function readOrganizationProviders(
-	context: BaseContext,
-	organizationId: string | null | undefined,
-) {
-	return effectiveProviders(
-		await readOrganizationRunnerPolicy(context, organizationId),
-	);
-}
-
-export async function readOrganizationAttemptPricing(
-	context: BaseContext,
-	organizationId: string | null | undefined,
-) {
-	const policy = await readOrganizationRunnerPolicy(context, organizationId);
-	return policy?.routing?.attemptPricing;
-}
 
 export async function resolveOrganizationAttemptPricing(
 	context: BaseContext,

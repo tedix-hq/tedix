@@ -28,11 +28,11 @@ import {
 	type RunnerCapability,
 	type RoutingTier,
 } from "@tedix/api-contract/schemas/runner-routing";
+import { priceLaneTelemetryUsage } from "../../services/lane-telemetry";
 import {
-	priceLaneTelemetryUsage,
 	readOrganizationAttemptPricing,
 	readOrganizationProviders,
-} from "../../services/lane-telemetry";
+} from "../../services/organization-runner-pricing";
 import { readRoutingCalibrationOffsets } from "@tedix/db/queries/routing-calibration";
 import type { BaseContext } from "../orpc";
 import { extractWorkTaskFeatures } from "../../services/work-task-features";

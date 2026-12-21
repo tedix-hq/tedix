@@ -23,7 +23,7 @@ import { readProviderCreditUsage } from "../../../services/provider-credit-usage
 import {
 	readOrganizationAttemptPricing,
 	readOrganizationProviders,
-} from "../../../services/lane-telemetry";
+} from "../../../services/organization-runner-pricing";
 import { requireOrgId } from "../../org-scope";
 import { withAuthorization } from "../../orpc-authorization";
 import { withFleetAuthority } from "../../orpc";
