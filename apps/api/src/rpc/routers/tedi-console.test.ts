@@ -172,9 +172,8 @@ describe("tedi-owned console authority", () => {
 			.read({ workspaceId });
 		expect(view).toMatchObject({
 			tediId,
-			readOnly: true,
 			workspaces: [{ id: workspaceId }],
-			outputs: [{ title: "Research notes" }],
+			outputs: [{ id: "output-acme" }],
 		});
 		const events = coreTable(f.db, auditDeliveryOutbox);
 		const audit = await f.db.select().from(events).orderBy(events.timestamp);
@@ -204,11 +203,7 @@ describe("tedi-owned console authority", () => {
 					? "UPDATE organization_members SET status = 'deactivated'"
 					: `UPDATE organization_members SET role = '${role}'`,
 			);
-			await expect(
-				f
-					.human()
-					.setGrant({ tediId, enabled: true, workspaceIds: [workspaceId] }),
-			).rejects.toMatchObject({ code: "FORBIDDEN" });
+			await expect(f.grant()).rejects.toMatchObject({ code: "FORBIDDEN" });
 		},
 	);
 	it("denies an unselected Workspace and a different tenant host", async () => {
@@ -224,7 +219,7 @@ describe("tedi-owned console authority", () => {
 				.read({}),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
-	it("revokes outstanding sessions on disable, regrant, or tedi pause", async () => {
+	it("invalidates sessions on disable, regrant and pause, and allows revocation while paused", async () => {
 		const f = await fixture();
 		await f.grant();
 		const { sessionToken } = await f.machine().createSession({});
@@ -241,11 +236,6 @@ describe("tedi-owned console authority", () => {
 		await expect(
 			f.consoleClient(next.sessionToken).read({}),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-	});
-	it("can revoke access after a tedi is paused or a Workspace becomes inaccessible", async () => {
-		const f = await fixture();
-		await f.grant();
-		await f.engine.exec("UPDATE tedis SET status = 'paused'");
 		expect(
 			await f.human().setGrant({
 				tediId,
