@@ -1,4 +1,5 @@
 import { afterAll, mock, spyOn, test } from "bun:test";
+import type { DbClient } from "@tedix/db/client";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { apps } from "@tedix/db/schema/apps";
 import { tedis } from "@tedix/db/schema/tedis";
@@ -7,13 +8,10 @@ import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import setupTestPostgres from "../../../packages/db/src/test/postgres-global-setup";
 import { schemaDdl, type tableDdl } from "@tedix/db/test/schema-ddl";
 import {
-	skillEntries,
 	skillRunArtifacts,
 	skillRuns,
-	skillUsageEvents,
 	skillWorkflowSources,
 } from "@tedix/db/schema/cognitive";
-import { tediRationaleRecords } from "@tedix/db/schema/rationale-records";
 import { loadPinnedFactoryContext } from "../src/factory-context";
 import { Database } from "bun:sqlite";
 import "./runner-shims.test";
@@ -1487,15 +1485,11 @@ test("the reconciler ends runs whose engine instance vanished but not runs with 
 	assert.equal(runIsOlderThan(null, day, now), false);
 });
 
-function createLifecycleDb() {
-	const sqlite = createTestDatabase(
-		skillRuns,
-		skillRunArtifacts,
-		skillEntries,
-		skillUsageEvents,
-		tediRationaleRecords,
-	);
-	sqlite.exec(`
+async function createLifecycleDb() {
+	const fixture = await workflowCoreFixture();
+	const { engine } = fixture;
+	try {
+		await engine.exec(`
 		WITH fixtures(id, status, result, error, cost_summary, started_at, completed_at) AS (VALUES
 			('run-cas', 'completed', '{"old":true}', NULL, NULL, '2026-07-11T00:00:00.000Z', '2026-07-11T00:00:01.000Z'),
 			('run-stale-active', 'running', NULL, NULL, NULL, '2026-07-10T00:00:00.000Z', NULL),
@@ -1507,7 +1501,7 @@ function createLifecycleDb() {
 		INSERT INTO skill_runs (id, workflow_instance_id, organization_id, skill_id, tedi_id,
 			runtime_environment, status, result, error, cost_summary, started_at, completed_at)
 		SELECT id, id, 'org-1', 'skill-1', 'tedi-1', 'production',
-			status, result, error, cost_summary, started_at, completed_at
+			status, result::jsonb, error, cost_summary::jsonb, started_at, completed_at
 		FROM fixtures;
 		INSERT INTO tedi_rationale_records
 			(id, run_id, evidence, outcome, outcome_status, proof_ref, completed_at, tedi_id, org_id, action, rationale, created_at)
@@ -1529,19 +1523,25 @@ function createLifecycleDb() {
 			'epochs/0/steps/read/1/attempts/' || attempt || '/calls/main/1.json',
 			'{"kind":"workflow_mcp_call","status":"succeeded","namespace":"home","method":"read_home_run_set","idempotencyKey":"logical-read"}',
 			attempt, 'success'
-		FROM (SELECT 1 AS attempt UNION ALL SELECT 2);
+		FROM (VALUES (1), (2)) AS attempts(attempt);
 	`);
-	const startedAt = (runId: string) =>
-		(
-			sqlite
-				.prepare("SELECT started_at FROM skill_runs WHERE id = ?")
-				.get(runId) as { started_at: string }
-		).started_at;
-	return { sqlite, db: createD1Facade(sqlite), startedAt };
+	} catch (error) {
+		await fixture.close();
+		throw error;
+	}
+	const startedAt = async (runId: string) => {
+		const { rows } = await engine.query<{ started_at: string }>(
+			"SELECT started_at FROM skill_runs WHERE id = $1",
+			[runId],
+		);
+		return rows[0]?.started_at;
+	};
+	return { ...fixture, startedAt };
 }
 
 test("a failed run marks its rationales failed with one tool ref per logical call and no success proof", async () => {
-	const { sqlite, db } = createLifecycleDb();
+	await using fixture = await createLifecycleDb();
+	const { db, engine } = fixture;
 	assert.equal(
 		await reconcileSkillRun(db, "run-rationale-failure", {
 			status: "failed",
@@ -1549,20 +1549,18 @@ test("a failed run marks its rationales failed with one tool ref per logical cal
 		}),
 		true,
 	);
-	const rows = sqlite
-		.prepare(`SELECT outcome_status AS outcomeStatus, outcome, tool_call_refs AS toolCallRefs, proof_ref AS proofRef
-			FROM tedi_rationale_records WHERE run_id = 'run-rationale-failure'`)
-		.all() as {
+	const { rows } = await engine.query<{
 		outcomeStatus: string;
 		outcome: string;
-		toolCallRefs: string;
-		proofRef: string | null;
-	}[];
+		toolCallRefs: string[];
+		proofRef: unknown;
+	}>(`SELECT outcome_status AS "outcomeStatus", outcome, tool_call_refs AS "toolCallRefs", proof_ref AS "proofRef"
+		FROM tedi_rationale_records WHERE run_id = 'run-rationale-failure'`);
 	assert.equal(rows.length, 2);
 	for (const row of rows) {
 		assert.equal(row.outcomeStatus, "failure");
 		assert.match(row.outcome, /NonRetryableError/);
-		assert.deepEqual(JSON.parse(row.toolCallRefs), [
+		assert.deepEqual(row.toolCallRefs, [
 			"run-rationale-failure:step:0:0:home.read_home_run_set",
 		]);
 		assert.equal(row.proofRef, null);
@@ -1570,7 +1568,8 @@ test("a failed run marks its rationales failed with one tool ref per logical cal
 });
 
 test("admission recovery keeps the original start time and a late recovery cannot reset a completed run", async () => {
-	const { sqlite, db, startedAt } = createLifecycleDb();
+	await using fixture = await createLifecycleDb();
+	const { db, engine, startedAt } = fixture;
 	const runId = "run-admission-recovery";
 	const recover = () =>
 		updateSkillRunAfterControl(db, runId, "running", {
@@ -1578,7 +1577,7 @@ test("admission recovery keeps the original start time and a late recovery canno
 			requireAdmissionMarker: true,
 		});
 	assert.equal(await recover(), true);
-	assert.equal(startedAt(runId), "2026-07-11T00:00:02.000Z");
+	assert.equal(await startedAt(runId), "2026-07-11T00:00:02.000Z");
 	assert.equal(
 		await reconcileSkillRun(db, runId, {
 			status: "completed",
@@ -1589,17 +1588,20 @@ test("admission recovery keeps the original start time and a late recovery canno
 	);
 	assert.equal(await recover(), false);
 	assert.equal((await getSkillRun(db, runId))?.status, "completed");
-	const receipt = sqlite
-		.prepare(
-			"SELECT outcome_status AS outcomeStatus, proof_ref AS proofRef FROM tedi_rationale_records WHERE id = 'completed-workflow-receipt-rationale'",
-		)
-		.get() as { outcomeStatus: string; proofRef: string };
-	assert.equal(receipt.outcomeStatus, "partial");
-	assert.deepEqual(JSON.parse(receipt.proofRef), { kind: "run", ref: runId });
+	const {
+		rows: [receipt],
+	} = await engine.query<{
+		outcomeStatus: string;
+		proofRef: unknown;
+	}>(`SELECT outcome_status AS "outcomeStatus", proof_ref AS "proofRef"
+		FROM tedi_rationale_records WHERE id = 'completed-workflow-receipt-rationale'`);
+	assert.equal(receipt?.outcomeStatus, "partial");
+	assert.deepEqual(receipt?.proofRef, { kind: "run", ref: runId });
 });
 
 test("a token refresh failure does not prevent reserving a restart epoch", async () => {
-	const { db } = createLifecycleDb();
+	await using fixture = await createLifecycleDb();
+	const { db } = fixture;
 	assert.equal(
 		await reserveSkillRunExecutionEpoch(
 			db,
@@ -1611,7 +1613,7 @@ test("a token refresh failure does not prevent reserving a restart epoch", async
 	);
 });
 
-function projectQueuedRestart(db: D1Database, runId: string) {
+function projectQueuedRestart(db: DbClient, runId: string) {
 	return updateSkillRunAfterControl(db, runId, "queued", {
 		restart: true,
 		expectedExecutionEpoch: 1,
@@ -1620,14 +1622,8 @@ function projectQueuedRestart(db: D1Database, runId: string) {
 }
 
 test("aborting a restart clears the provisional run and the previous result and cost", async () => {
-	const { sqlite, db } = createLifecycleDb();
-	const intentTime = sqlite.query<{ at: string | null }, [string]>(
-		"SELECT restart_requested_at AS at FROM skill_runs WHERE id = ?",
-	);
-	const abortedRun = sqlite.query<Record<string, string | null>, [string]>(
-		`SELECT status, result, error, cost_summary, started_at, completed_at,
-			paused_at, restart_requested_at, restart_command_id FROM skill_runs WHERE id = ?`,
-	);
+	await using fixture = await createLifecycleDb();
+	const { db, engine } = fixture;
 	for (const [runId, restartId, projectQueued] of [
 		["run-stale-active", "restart-stale-active", true],
 		["run-abort-terminal", "restart-abort-terminal", false],
@@ -1636,7 +1632,12 @@ test("aborting a restart clears the provisional run and the previous result and 
 			await reserveSkillRunExecutionEpoch(db, runId, 0, restartId),
 			1,
 		);
-		const intent = intentTime.get(runId);
+		const {
+			rows: [intent],
+		} = await engine.query<{ at: string | null }>(
+			"SELECT restart_requested_at AS at FROM skill_runs WHERE id = $1",
+			[runId],
+		);
 		assert.ok(intent?.at);
 		if (projectQueued) {
 			assert.equal(await projectQueuedRestart(db, runId), true);
@@ -1645,7 +1646,13 @@ test("aborting a restart clears the provisional run and the previous result and 
 			await finalizeAbortedSkillRunRestart(db, runId, 1, restartId),
 			true,
 		);
-		const row = abortedRun.get(runId);
+		const {
+			rows: [row],
+		} = await engine.query(
+			`SELECT status, result, error, cost_summary, started_at, completed_at,
+				paused_at, restart_requested_at, restart_command_id FROM skill_runs WHERE id = $1`,
+			[runId],
+		);
 		assert.ok(row, runId);
 		const { completed_at, ...projection } = row;
 		assert.ok(completed_at, runId);
@@ -1671,17 +1678,19 @@ test("aborting a restart clears the provisional run and the previous result and 
 });
 
 test("restart projection replays keep the start time and cannot regress a completed epoch", async () => {
-	const { sqlite, db, startedAt } = createLifecycleDb();
+	await using fixture = await createLifecycleDb();
+	const { db, engine, startedAt } = fixture;
 	const project = () => projectQueuedRestart(db, "run-cas");
 	assert.equal(
 		await reserveSkillRunExecutionEpoch(db, "run-cas", 0, "restart-1"),
 		1,
 	);
 	assert.equal(await project(), true);
-	const firstRestartStartedAt = startedAt("run-cas");
+	const firstRestartStartedAt = await startedAt("run-cas");
+	assert.ok(firstRestartStartedAt);
 	assert.notEqual(firstRestartStartedAt, "2026-07-11T00:00:00.000Z");
 	assert.equal(await project(), true);
-	assert.equal(startedAt("run-cas"), firstRestartStartedAt);
+	assert.equal(await startedAt("run-cas"), firstRestartStartedAt);
 	assert.equal(await clearSkillRunRestartIntent(db, "run-cas", 1), true);
 	assert.equal(
 		await reconcileSkillRun(db, "run-cas", {
@@ -1718,22 +1727,18 @@ test("restart projection replays keep the start time and cannot regress a comple
 		}),
 		false,
 	);
-	const row = sqlite
-		.prepare(
-			"SELECT execution_epoch, status, result, error, restart_command_id FROM skill_runs WHERE id = 'run-cas'",
-		)
-		.get() as {
-		execution_epoch: number;
-		status: string;
-		result: string;
-		error: string | null;
-		restart_command_id: string;
-	};
-	assert.equal(row.execution_epoch, 2);
-	assert.equal(row.status, "completed");
-	assert.deepEqual(JSON.parse(row.result), { epoch: 1 });
-	assert.equal(row.error, null);
-	assert.equal(row.restart_command_id, "restart-2");
+	const {
+		rows: [row],
+	} = await engine.query(
+		"SELECT execution_epoch, status, result, error, restart_command_id FROM skill_runs WHERE id = 'run-cas'",
+	);
+	assert.deepEqual(row, {
+		execution_epoch: 2,
+		status: "completed",
+		result: { epoch: 1 },
+		error: null,
+		restart_command_id: "restart-2",
+	});
 });
 
 test("an approval decision cannot be replayed with a different payload, and a new epoch gets a fresh decision", async () => {
@@ -1971,46 +1976,29 @@ test("a rejected restart replays as rejected instead of being retried", async ()
 	assert.equal(replay.receipt.status, "rejected");
 });
 
-function createUsageStampDb() {
-	const sqlite = createTestDatabase(
-		skillEntries,
-		skillRuns,
-		skillUsageEvents,
-		skillRunArtifacts,
-		tediRationaleRecords,
+async function readUsageStamps(
+	engine: Awaited<ReturnType<typeof workflowCoreFixture>>["engine"],
+	runId: string,
+) {
+	const { rows } = await engine.query<{
+		executionEpoch: number;
+		outcome: string;
+		error: string | null;
+	}>(
+		`SELECT execution_epoch AS "executionEpoch", outcome, error
+		   FROM skill_usage_events WHERE run_id = $1 ORDER BY execution_epoch ASC`,
+		[runId],
 	);
-	sqlite.exec(`
-		INSERT INTO skill_entries (id, organization_id, tedi_id, title, slug, content)
-		VALUES ('skill-stamp', 'org-1', 'tedi-1', 'Stamped skill', 'stamped-skill', '# Skill');
-		INSERT INTO skill_runs (
-			id, organization_id, skill_id, tedi_id, workflow_instance_id,
-			runtime_environment, status, workflow_source, skill_doc, started_at,
-			completed_at
-		) VALUES
-			('run-crash', 'org-1', 'skill-stamp', 'tedi-1', 'wf-crash',
-			 'production', 'completed', 'export default {}', '# Skill',
-			 '2026-07-16T00:00:00.000Z', '2026-07-16T00:05:00.000Z'),
-			('run-race-stamp', 'org-1', 'skill-stamp', 'tedi-1', 'wf-race',
-			 'production', 'running', 'export default {}', '# Skill',
-			 '2026-07-16T01:00:00.000Z', NULL);
-	`);
-	const usageEvents = (runId: string) =>
-		sqlite
-			.prepare(
-				`SELECT execution_epoch AS executionEpoch, outcome, error
-				   FROM skill_usage_events WHERE run_id = ? ORDER BY execution_epoch ASC`,
-			)
-			.all(runId) as Array<{
-			executionEpoch: number;
-			outcome: string;
-			error: string | null;
-		}>;
-	return { sqlite, usageEvents };
+	return rows;
 }
 
 test("a reconciler that crashed after the terminal write still gets exactly one usage stamp", async () => {
-	const { sqlite, usageEvents } = createUsageStampDb();
-	const db = createD1Facade(sqlite);
+	await using fixture = await workflowCoreFixture("run-crash");
+	const { db, engine } = fixture;
+	await engine.exec(`UPDATE skill_runs
+		SET started_at = '2026-07-16T00:00:00.000Z',
+		    completed_at = '2026-07-16T00:05:00.000Z'
+		WHERE id = 'run-crash'`);
 	for (let pass = 0; pass < 2; pass++) {
 		assert.equal(
 			await reconcileSkillRun(db, "run-crash", {
@@ -2021,67 +2009,55 @@ test("a reconciler that crashed after the terminal write still gets exactly one 
 		);
 	}
 	assert.deepEqual(
-		usageEvents("run-crash").map((row) => [row.executionEpoch, row.outcome]),
+		(await readUsageStamps(engine, "run-crash")).map((row) => [
+			row.executionEpoch,
+			row.outcome,
+		]),
 		[[0, "success"]],
 	);
-	assert.equal(
-		(
-			sqlite
-				.prepare(
-					"SELECT success_count AS successCount FROM skill_entries WHERE id = 'skill-stamp'",
-				)
-				.get() as { successCount: number }
-		).successCount,
-		1,
+	const { rows } = await engine.query<{ success_count: number }>(
+		"SELECT success_count FROM skill_entries WHERE id = 'skill-1'",
 	);
+	assert.equal(rows[0]?.success_count, 1);
 });
 
 test("a restart that lands mid-stamp does not move the usage stamp onto the restarted epoch", async () => {
-	const { sqlite, usageEvents } = createUsageStampDb();
-	let raceArmed = true;
-	const racingDb: D1Database = {
-		...createD1Facade(sqlite),
-		prepare: (query: string) => {
-			if (
-				raceArmed &&
-				/^\s*select/i.test(query) &&
-				query.includes('from "skill_runs"')
-			) {
-				raceArmed = false;
-				sqlite
-					.prepare(
-						`UPDATE skill_runs
-						    SET execution_epoch = execution_epoch + 1,
-						        restart_requested_at = '2026-07-16T01:01:00.000Z',
-						        restart_command_id = 'restart-race'
-						  WHERE id = 'run-race-stamp'`,
-					)
-					.run();
-			}
-			return createD1Facade(sqlite).prepare(query);
-		},
-	} as unknown as D1Database;
-	assert.equal(
-		await reconcileSkillRun(racingDb, "run-race-stamp", {
-			status: "failed",
-			error: "step boom",
-		}),
-		true,
-	);
-	assert.deepEqual(usageEvents("run-race-stamp"), [
+	await using fixture = await workflowCoreFixture("run-race-stamp", "running");
+	const { db, engine } = fixture;
+	const select = db.select.bind(db);
+	let restart: ReturnType<typeof engine.query> | undefined;
+	// Queue the restart after the terminal CAS, before the usage stamp reads the
+	// run. The fixture serializes both calls on the same Postgres connection.
+	const selectSpy = spyOn(db, "select").mockImplementationOnce(() => {
+		restart = engine.query(`UPDATE skill_runs
+				SET execution_epoch = execution_epoch + 1,
+				    restart_requested_at = '2026-07-16T01:01:00.000Z',
+				    restart_command_id = 'restart-race'
+				WHERE id = 'run-race-stamp'`);
+		return select();
+	});
+	try {
+		assert.equal(
+			await reconcileSkillRun(db, "run-race-stamp", {
+				status: "failed",
+				error: "step boom",
+			}),
+			true,
+		);
+	} finally {
+		selectSpy.mockRestore();
+	}
+	assert.equal((await restart)?.affectedRows, 1);
+	assert.deepEqual(await readUsageStamps(engine, "run-race-stamp"), [
 		{ executionEpoch: 0, outcome: "failure", error: "step boom" },
 	]);
 	// The restarted epoch later completes and stamps its own slot.
-	sqlite
-		.prepare(
-			`UPDATE skill_runs
-			    SET status = 'running', error = NULL,
-			        restart_requested_at = NULL, restart_command_id = NULL
-			  WHERE id = 'run-race-stamp'`,
-		)
-		.run();
+	await engine.exec(`UPDATE skill_runs
+		SET status = 'running', error = NULL,
+		    restart_requested_at = NULL, restart_command_id = NULL
+		WHERE id = 'run-race-stamp'`);
 	assert.equal(
-		await reconcileSkillRun(createD1Facade(sqlite), "run-race-stamp", {
+		await reconcileSkillRun(db, "run-race-stamp", {
 			status: "completed",
 			result: { ok: true },
 			expectedExecutionEpoch: 1,
@@ -2089,7 +2065,7 @@ test("a restart that lands mid-stamp does not move the usage stamp onto the rest
 		true,
 	);
 	assert.deepEqual(
-		usageEvents("run-race-stamp").map((row) => [
+		(await readUsageStamps(engine, "run-race-stamp")).map((row) => [
 			row.executionEpoch,
 			row.outcome,
 		]),
