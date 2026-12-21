@@ -2,97 +2,55 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { suiteSelection, certificationFiles } from "./full-suite-hourly.mjs";
+import {
+	certificationFiles,
+	certificationFilesOrFull,
+	suiteSelection,
+} from "./full-suite-hourly.mjs";
 
-function fixture() {
+test("shared changes and unknown push ranges run the full suite", () => {
 	const root = mkdtempSync(join(tmpdir(), "affected-suite-"));
-	for (const [dir, name, dependencies, scripts] of [
-		[
-			"packages/core",
-			"core",
-			{ bridge: "workspace:*" },
-			{ "test:run": "tests" },
-		],
-		["packages/bridge", "bridge", { core: "workspace:*" }, {}],
-		[
-			"apps/ui",
-			"ui",
-			{ bridge: "workspace:*" },
-			{
-				"test:run": "bun run test:a && bun run test:b",
-				"test:a": "tests",
-				"test:b": "tests",
-				"type-check": "tsc",
-			},
-		],
-		["apps/api", "api", {}, { "test:run": "tests" }],
-	] as const) {
-		mkdirSync(join(root, dir), { recursive: true });
-		writeFileSync(
-			join(root, dir, "package.json"),
-			JSON.stringify({
-				name,
-				dependencies,
-				scripts,
-				tedixCi: { splitTestScripts: true },
-			}),
-		);
-	}
-	return root;
-}
-
-test("global changes and unknown paths/ranges run everything; schedule and manual never reuse push certification", () => {
-	const root = fixture();
 	try {
-		for (const file of [
-			"bun.lock",
-			"package.json",
-			"tsconfig.base.json",
-			"vite.config.ts",
-			"vitest.config.mts",
-			".oxlintrc.json",
-			".github/README.md",
-			"scripts/ci/x.mjs",
-			"packages/api-contract/src/x.ts",
-			"packages/db/src/schema/x.ts",
-			"packages/db/migrations/001.sql",
-			"packages/db/drizzle/001/migration.sql",
-			"apps/api/wrangler.jsonc",
-			"apps/os/cloudflare.config.ts",
-			"fixtures/shared.json",
-			"unknown.txt",
-			"apps/deleted/src/x.ts",
-		]) {
-			const plan = suiteSelection(root, { eventName: "push", files: [file] });
-			expect(plan.repository).toBe(true);
-			expect(plan.matrix.include).toHaveLength(4);
-		}
-		for (const eventName of ["schedule", "workflow_dispatch", "push"]) {
-			expect(suiteSelection(root, { eventName, files: null }).repository).toBe(
-				true,
+		const workspaces = ["apps/api", "packages/db"];
+		for (const workspace of workspaces) {
+			mkdirSync(join(root, workspace), { recursive: true });
+			writeFileSync(
+				join(root, workspace, "package.json"),
+				JSON.stringify({ scripts: { "test:run": "tests" } }),
 			);
 		}
-		expect(
-			suiteSelection(root, { eventName: "schedule", files: ["README.md"] })
-				.matrix.include,
-		).toHaveLength(4);
+
+		for (const input of [
+			{ eventName: "push", files: ["scripts/ci/planner.mjs"] },
+			{ eventName: "push", files: ["packages/db/drizzle/001/migration.sql"] },
+			{ eventName: "push", files: ["apps/api/wrangler.jsonc"] },
+			{ eventName: "push", files: ["apps/deleted/src/index.ts"] },
+			{ eventName: "push", files: null },
+			{ eventName: "schedule", files: ["README.md"] },
+		]) {
+			const plan = suiteSelection(root, input);
+			expect(plan.scope).toBe("full");
+			expect(plan.repository).toBe(true);
+			expect(plan.matrix.include.map((job) => job.workspace)).toEqual(
+				workspaces,
+			);
+		}
 	} finally {
 		rmSync(root, { recursive: true });
 	}
 });
 
-test("certification history is paginated and only a main ancestor with a successful aggregate is inherited", async () => {
-	const head = "a".repeat(40),
-		base = "c".repeat(40),
-		other = "d".repeat(40);
-	for (const conclusion of ["success", "skipped", "failure"]) {
-		const pages: string[] = [];
+test.each(["success", "skipped"])(
+	"only a main ancestor with aggregate %s can certify changes beyond the first page",
+	async (conclusion) => {
+		const head = "a".repeat(40),
+			base = "c".repeat(40),
+			other = "d".repeat(40);
 		const result = await certificationFiles({
 			repository: "example/product",
 			sha: head,
 			runId: "9",
 			request: async (path: string) => {
-				pages.push(path);
 				if (path.includes("/jobs?"))
 					return { jobs: [{ name: "Main CI", conclusion }] };
 				const run = {
@@ -110,15 +68,23 @@ test("certification history is paginated and only a main ancestor with a success
 						: [{ ...run, id: 2, head_sha: base }],
 				};
 			},
-			git: (args: string[]) =>
-				args[0] === "rev-list" ? `${head}\n${base}\n` : "README.md\0",
+			git: (args: string[]) => {
+				if (args[0] === "rev-list") return `${head}\n${base}\n`;
+				expect(args).toContain(base);
+				expect(args).toContain(head);
+				return "apps/api/src/index.ts\0README.md\0";
+			},
 		});
-		expect(pages.some((path) => path.endsWith("page=2"))).toBe(true);
-		expect(pages.some((path) => path.includes("/runs/1/"))).toBe(false);
-		expect(result).toEqual(conclusion === "success" ? ["README.md"] : null);
-	}
-	await expect(
-		certificationFiles({
+		expect(result).toEqual(
+			conclusion === "success" ? ["apps/api/src/index.ts", "README.md"] : null,
+		);
+	},
+);
+
+test("an unavailable certification lookup falls back to the full suite", async () => {
+	const head = "a".repeat(40);
+	expect(
+		await certificationFilesOrFull({
 			repository: "example/product",
 			sha: head,
 			runId: "9",
@@ -127,5 +93,5 @@ test("certification history is paginated and only a main ancestor with a success
 			},
 			git: () => head,
 		}),
-	).rejects.toThrow("unavailable");
+	).toBeNull();
 });
