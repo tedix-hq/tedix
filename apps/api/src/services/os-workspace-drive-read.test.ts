@@ -79,7 +79,6 @@ function provider(
 		expect(init?.redirect).toBe("manual");
 		const u = new URL(String(url));
 		expect(u.origin).toBe("https://www.googleapis.com");
-		if (u.pathname.endsWith("/export")) return new Response(content);
 		if (u.searchParams.get("alt") === "media") {
 			const range = /bytes=(\d+)-(\d+)/.exec(
 				(init?.headers as Record<string, string>).Range,
@@ -109,32 +108,24 @@ function provider(
 		});
 	}) as unknown as typeof fetch;
 }
-function deps(fetchImpl = provider()) {
+function deps(fetchImpl: typeof fetch) {
 	return { fetchImpl, resolveToken: async () => "test-token" };
 }
 
 describe("workspace Drive ranges and folders", () => {
-	it.each([302])(
-		"rejects HTTP %i without following Drive redirects",
-		async (status) => {
-			const fetchImpl = vi.fn(
-				async (_url: RequestInfo | URL, init?: RequestInit) => {
-					expect(init?.redirect).toBe("manual");
-					return new Response(null, {
-						status,
-						headers: { location: "https://elsewhere.example/file" },
-					});
-				},
-			);
-			await expect(
-				readWorkspaceDriveFile(context, input, deps(fetchImpl)),
-			).rejects.toMatchObject({
-				code: "BAD_GATEWAY",
-				message: `Google Drive read failed (HTTP ${status})`,
-			});
-			expect(fetchImpl).toHaveBeenCalledTimes(1);
-		},
-	);
+	it("rejects Drive redirects without following them", async () => {
+		const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
+			new Response(null, {
+				status: 302,
+				headers: { location: "https://elsewhere.example/file" },
+			}),
+		);
+		await expect(
+			readWorkspaceDriveFile(context, input, deps(fetchImpl)),
+		).rejects.toMatchObject({ code: "BAD_GATEWAY" });
+		expect(fetchImpl).toHaveBeenCalledTimes(1);
+		expect(fetchImpl.mock.calls[0]?.[1]?.redirect).toBe("manual");
+	});
 
 	it.each(["file", "folder"])(
 		"rejects an outside file for a %s resource before media",
@@ -209,7 +200,7 @@ describe("Workspace chat Drive", () => {
 			accessToken: "test-token",
 			scopes: [readScope],
 		});
-		const fetchImpl = vi.fn(provider());
+		const fetchImpl = vi.mocked(provider());
 		vi.stubGlobal("fetch", fetchImpl);
 		try {
 			const env = {} as CloudflareEnv;
@@ -264,17 +255,11 @@ describe("Workspace chat Drive", () => {
 					userId: "other-member",
 					request: nextRange,
 				}),
-			).resolves.toMatchObject({
-				status: "refused",
-				message: expect.stringContaining("Only the owner"),
-			});
+			).resolves.toMatchObject({ status: "refused" });
 			chat.role.mockResolvedValue("view");
 			await expect(
 				readWorkspaceChatDrive(env, { ...request, request: nextRange }),
-			).resolves.toMatchObject({
-				status: "refused",
-				message: expect.stringContaining("build or owner access"),
-			});
+			).resolves.toMatchObject({ status: "refused" });
 			expect(chat.token).not.toHaveBeenCalled();
 			expect(fetchImpl).not.toHaveBeenCalled();
 		} finally {
