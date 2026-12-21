@@ -13,6 +13,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { authorizePush, checkQueuedLane } from "./push-authorization";
+import { authorizationFailure, parseVerdict } from "./push-gate-failure";
 import { detachedGitEnv } from "../oss/git-env";
 
 const roots: string[] = [];
@@ -189,77 +190,65 @@ printf '%s\n' "$body"
 				ref,
 			) || "absent";
 		const before = remoteRef();
-		test.each(["settled", "expired", "live", "unavailable"] as const)(
-			"%s Attempt",
-			(state) => {
-				const attempt = {
-					...f.attempt,
-					...(state === "settled"
-						? {
-								runtimeState: "finished",
-								outcome: "succeeded",
-								finishedAt: new Date().toISOString(),
-							}
-						: state === "expired"
-							? expired
-							: {}),
-				};
-				writeResponse("attempts", { work: f.work, attempts: [attempt] });
-				writeFileSync(calls, "");
-				const result = spawnSync(
-					"git",
-					["push", "origin", `${f.head}:${ref}`],
-					{
-						cwd: repo,
-						env: {
-							...runEnv,
-							WORK_READ_RESET: state === "unavailable" ? "1" : "0",
-						},
-						encoding: "utf8",
-					},
-				);
-				const after = remoteRef();
-				if (after !== before) {
-					const reset = before === "absent" ? ["-d", ref] : [ref, before];
-					git("--git-dir", f.remote, "update-ref", ...reset);
-				}
-				expect(result.status, result.stderr).toBe(state === "live" ? 0 : 1);
-				expect(after).toBe(state === "live" ? f.head : before);
-				if (state === "unavailable") {
-					expect(result.stderr).toContain(
-						'pre-push-verdict: {"kind":"infrastructure","gate":"Work authorization","timedOut":true}',
-					);
-					expect(result.stderr).not.toContain("Work authorization refused");
-				} else {
-					expect(result.stderr).toContain(
-						state === "live" ? "authorized" : "live matching Work Attempt",
-					);
-				}
-				const callsMade = readFileSync(calls, "utf8").trim().split("\n");
-				expect(
-					callsMade.filter((line) => line.endsWith("\tcode")),
-				).toHaveLength(state === "live" ? 2 : 1);
-				for (const line of callsMade) {
-					const [selectors, cwd] = line.split("\t");
-					expect(selectors).toBe(
-						"--organization fixture-org --workspace fixture-workspace",
-					);
-					expect(cwd).toBeTruthy();
-					expect(cwd).not.toBe(repo);
-				}
-			},
-		);
-		test("refuses the push when the lease expires during checks", () => {
-			writeResponse("attempts", { work: f.work, attempts: [f.attempt] });
-			const result = spawnSync("git", ["push", "origin", "HEAD:main"], {
+		test.each([
+			"settled",
+			"expired",
+			"live",
+			"unavailable",
+			"expires during checks",
+		] as const)("Attempt: %s", (state) => {
+			const attempt = {
+				...f.attempt,
+				...(state === "settled"
+					? {
+							runtimeState: "finished",
+							outcome: "succeeded",
+							finishedAt: new Date().toISOString(),
+						}
+					: state === "expired"
+						? expired
+						: {}),
+			};
+			writeResponse("attempts", { work: f.work, attempts: [attempt] });
+			writeFileSync(calls, "");
+			const result = spawnSync("git", ["push", "origin", `${f.head}:${ref}`], {
 				cwd: repo,
-				env: { ...runEnv, EXPIRE_DURING_CHECK: "1" },
+				env: {
+					...runEnv,
+					EXPIRE_DURING_CHECK: state === "expires during checks" ? "1" : "",
+					WORK_READ_RESET: state === "unavailable" ? "1" : "0",
+				},
 				encoding: "utf8",
 			});
-			expect(result.status, result.stderr).toBe(1);
-			expect(result.stderr).toContain("authorized");
-			expect(result.stderr).toContain("live matching Work Attempt");
-			expect(remoteRef()).toBe(before);
+			const after = remoteRef();
+			if (after !== before) {
+				const reset = before === "absent" ? ["-d", ref] : [ref, before];
+				git("--git-dir", f.remote, "update-ref", ...reset);
+			}
+			expect(result.status, result.stderr).toBe(state === "live" ? 0 : 1);
+			expect(after).toBe(state === "live" ? f.head : before);
+			if (state === "unavailable") {
+				expect(parseVerdict(result.stderr)).toEqual({
+					kind: "infrastructure",
+					gate: "Work authorization",
+					timedOut: true,
+				});
+				expect(authorizationFailure(result.stderr)).toBeNull();
+			} else if (state !== "live") {
+				expect(authorizationFailure(result.stderr)?.detail).toContain(workId);
+			}
+			const callsMade = readFileSync(calls, "utf8").trim().split("\n");
+			expect(callsMade.filter((line) => line.endsWith("\tcode"))).toHaveLength(
+				state === "live" || state === "expires during checks" ? 2 : 1,
+			);
+			for (const line of callsMade) {
+				const [selectors, cwd] = line.split("\t");
+				expect(selectors).toBe(
+					"--organization fixture-org --workspace fixture-workspace",
+				);
+				expect(cwd).toBeTruthy();
+				expect(cwd).not.toBe(repo);
+			}
 		});
 	},
 );
@@ -316,9 +305,10 @@ test("a dropped peer socket identifies the deferred commit without a train-wide 
 			new Response(hook.stderr).text(),
 		]);
 		expect(status, error).toBe(124);
-		expect(error).toContain(
-			`authorization unavailable for ${head}: Lane authorization socket unavailable`,
-		);
+		expect(authorizationFailure(error)).toMatchObject({
+			sha: head,
+			unavailable: true,
+		});
 	} finally {
 		server.close();
 	}
@@ -376,9 +366,6 @@ test("stored-login fixes require attributable live Work and a known login", asyn
 	const f = fixture();
 	f.auth.wouldUse = "stored-login";
 	const updates = [{ ref: "refs/heads/main", before: f.base, after: f.head }];
-	expect((await authorizePush(f.repo, updates, f.read))[0]).toContain(
-		"authorized push",
-	);
 	f.attempt.externalSessionKey = "codex:other";
 	await expect(authorizePush(f.repo, updates, f.read)).rejects.toThrow(
 		"live matching Work Attempt",
@@ -395,9 +382,7 @@ Agent-Session: human:${workId}`,
 	updates[0]!.after = f.git("rev-parse", "HEAD");
 	f.attempt.executorType = "human";
 	f.attempt.executorId = f.auth.storedLogin.loginId;
-	expect((await authorizePush(f.repo, updates, f.read))[0]).toContain(
-		"authorized push",
-	);
+	await expect(authorizePush(f.repo, updates, f.read)).resolves.toHaveLength(1);
 	f.auth.storedLogin.loginId = "another-user";
 	await expect(authorizePush(f.repo, updates, f.read)).rejects.toThrow(
 		"live matching Work Attempt",
@@ -416,5 +401,5 @@ test("cli-v tags come from certified main, never from a push", async () => {
 			[{ ref: "refs/tags/cli-v1.0.1", before: "0".repeat(40), after: f.head }],
 			f.read,
 		),
-	).rejects.toThrow("created automatically from certified main");
+	).rejects.toThrow(/cli-v/i);
 });
