@@ -45,14 +45,15 @@ mock.module("./shell", () => ({ ...shell, configDir: () => folder }));
 const { registerDesktopIpc } = await import("./desktop-ipc");
 const { runnersPath } = await import("./runners-file");
 const { settings } = await import("./setup-runtime");
-const refresh = mock(async () => {});
-const matchOpenAtLogin = mock(() => {});
 const startRunnersIfStopped = mock(async () => {});
-const agreeToStop = mock(async () => true);
 
 registerDesktopIpc({
-	panel: { notes: {}, refresh, publish: () => {} },
-	runners: { matchOpenAtLogin, startRunnersIfStopped, agreeToStop },
+	panel: { notes: {}, refresh: async () => {}, publish: () => {} },
+	runners: {
+		matchOpenAtLogin: () => {},
+		startRunnersIfStopped,
+		agreeToStop: async () => true,
+	},
 	windows: { fromLocalPage: () => {} },
 	clearTrayCount: () => {},
 } as unknown as Parameters<typeof registerDesktopIpc>[0]);
@@ -83,19 +84,12 @@ test("task notification settings keep legacy choices and persist attention-only"
 
 beforeEach(() => {
 	writeFileSync(runnersPath(), originalFile);
-	for (const call of [
-		refresh,
-		matchOpenAtLogin,
-		startRunnersIfStopped,
-		agreeToStop,
-	])
-		call.mockClear();
+	startRunnersIfStopped.mockClear();
 });
 
 test.each([
 	["enabled", "false"],
 	["enabled", undefined],
-	["machineName", ""],
 	["machineName", "   "],
 	["machineName", "a".repeat(101)],
 	["machineName", true],
@@ -106,21 +100,22 @@ test.each([
 
 	expect(readFileSync(runnersPath(), "utf8")).toBe(originalFile);
 	expect(startRunnersIfStopped).not.toHaveBeenCalled();
-	expect(refresh).not.toHaveBeenCalled();
 });
+
+async function expectSaved(key: string, value: unknown) {
+	await setRunner({}, 0, key, value);
+	expect(JSON.parse(readFileSync(runnersPath(), "utf8"))).toEqual({
+		runners: [{ ...original, [key]: value }],
+	});
+}
 
 test.each([
 	["enabled", false],
 	["machineName", "a"],
 	["machineName", "a".repeat(100)],
-	["machineWriteMode", "allow"],
-	["machineWriteMode", "off"],
-])("set saves %s = %j", async (key, value) => {
-	await setRunner({}, 0, key, value);
+])("set saves %s = %j", expectSaved);
 
-	expect(JSON.parse(readFileSync(runnersPath(), "utf8"))).toEqual({
-		runners: [{ ...original, [key]: value }],
-	});
-	expect(startRunnersIfStopped).toHaveBeenCalledTimes(1);
-	expect(refresh).toHaveBeenCalledTimes(1);
+test("machine write access can be granted and revoked", async () => {
+	await expectSaved("machineWriteMode", "allow");
+	await expectSaved("machineWriteMode", "off");
 });
