@@ -128,11 +128,13 @@ describe("log partition directory", () => {
 		vi.useFakeTimers();
 		const main = store();
 		const logs = store({ from: "2026-01-01" });
-		const prepare = vi.spyOn(logs.binding, "prepare");
+		const directPrepare = vi.spyOn(logs.binding, "prepare");
+		// Both binding paths reach SQLite; exclude the observer's sampled SELECT 1.
+		const sqlitePrepare = vi.spyOn(logs.sqlite, "prepare");
+		const isDirectoryRead = ([sql]: readonly [string, ...unknown[]]) =>
+			sql.includes('from "log_partition"');
 		const directoryReads = () =>
-			prepare.mock.calls.filter(([sql]) =>
-				sql.includes('from "log_partition"'),
-			);
+			sqlitePrepare.mock.calls.filter(isDirectoryRead);
 		const otherRequest = createDbClient(main.binding);
 		configureLogStore(main.db, { LOGS_DB_1: logs.binding });
 		configureLogStore(otherRequest, { LOGS_DB_1: logs.binding });
@@ -147,15 +149,15 @@ describe("log partition directory", () => {
 		configureLogStore(otherRequest, { LOGS_DB_1: session.db.$client });
 		await vi.advanceTimersByTimeAsync(29_999);
 		await withD1Ledger("second", () => read(otherRequest));
-		expect(session.metrics.queries).toBe(0);
 		expect(directoryReads()).toHaveLength(1);
 		await vi.advanceTimersByTimeAsync(1);
 		await Promise.all([
 			withD1Ledger("third", () => read(main.db)),
 			withD1Ledger("fourth", () => read(otherRequest)),
 		]);
-		expect(directoryReads()).toHaveLength(2);
-		expect(session.metrics.queries).toBe(1);
+		// Pending reads belong to their own invocation: one per binding path.
+		expect(directPrepare.mock.calls.filter(isDirectoryRead)).toHaveLength(2);
+		expect(directoryReads()).toHaveLength(3);
 	});
 
 	it("keeps sealed ranges and lets index-guarded reads search the writer", async () => {
