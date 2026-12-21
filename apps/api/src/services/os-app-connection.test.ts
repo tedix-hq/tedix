@@ -42,7 +42,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("./workspace-document-owner", () => ({
 	workspaceDocumentRuntime: () => ({ outputQuery: mocks.outputQuery }),
 }));
-vi.mock("@tedix/db/queries/audit", async (load) => ({
+vi.mock("@tedix/db/queries/audit/write", async (load) => ({
 	...(await load<object>()),
 	insertAuditEvent: mocks.audit,
 }));

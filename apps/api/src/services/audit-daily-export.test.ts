@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { createDbClient, type DbClient } from "@tedix/db/client";
 import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
-import { insertAuditEvent } from "@tedix/db/queries/audit";
+import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import { auditEvents } from "@tedix/db/schema/audit-events";
 import { logPartition } from "@tedix/db/schema/logs-db";
 import { createD1Facade } from "@tedix/db/test/d1-facade";

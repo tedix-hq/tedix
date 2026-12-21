@@ -25,7 +25,9 @@ vi.mock("@tedix/db/queries/kernel-run-reads", () => ({
 		mocks.rows.filter((row) => row.status === "requires_approval"),
 	),
 }));
-vi.mock("@tedix/db/queries/audit", () => ({ insertAuditEvent: mocks.audit }));
+vi.mock("@tedix/db/queries/audit/write", () => ({
+	insertAuditEvent: mocks.audit,
+}));
 vi.mock("./delegation-autonomy-review", () => ({
 	reviewDelegationAutonomy: vi.fn(async (_context, run) => ({
 		allowed: run.id === "research" || run.id === "workstation",

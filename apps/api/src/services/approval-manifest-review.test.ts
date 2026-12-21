@@ -39,7 +39,7 @@ vi.mock("@tedix/db/queries/approval-simulations", async (importOriginal) => ({
 	>()),
 	listApprovalExecutionReceipts: mocks.listReceipts,
 }));
-vi.mock("@tedix/db/queries/audit", () => ({
+vi.mock("@tedix/db/queries/audit/write", () => ({
 	insertAuditEvent: mocks.insertAudit,
 }));
 vi.mock("./learning-interaction-recorder", () => ({

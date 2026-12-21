@@ -49,7 +49,7 @@ vi.mock("@tedix/auth/jwt", async (load) => {
 		},
 	};
 });
-vi.mock("@tedix/db/queries/audit", () => ({
+vi.mock("@tedix/db/queries/audit/write", () => ({
 	insertAuditEvent: mocks.insertAuditEvent,
 }));
 vi.mock("@tedix/db/queries/approval-simulations", async (load) => ({

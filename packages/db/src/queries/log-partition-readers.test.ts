@@ -21,7 +21,8 @@ import {
 	listAnalyticsTraceActivity,
 } from "./analytics-audit/drilldown";
 import { getAnalyticsAppFreshness } from "./analytics-audit/freshness";
-import { insertAuditEvent, searchAuditEvents } from "./audit";
+import { insertAuditEvent } from "./audit/write";
+import { searchAuditEvents } from "./audit/search";
 import { listTediObservabilityRows } from "./tedi-observability";
 import { findKernelRunAssistantReply } from "./kernel-runtime-events/reads";
 import {

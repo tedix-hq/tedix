@@ -25,8 +25,8 @@ vi.mock("@tedix/auth/connections", () => ({
 	fetchTenantConnectionToken: async () => ({ accessToken: "test-token" }),
 }));
 
-vi.mock("@tedix/db/queries/audit", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@tedix/db/queries/audit")>()),
+vi.mock("@tedix/db/queries/audit/write", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/db/queries/audit/write")>()),
 	insertAuditEvent: mocks.insertAuditEvent,
 }));
 

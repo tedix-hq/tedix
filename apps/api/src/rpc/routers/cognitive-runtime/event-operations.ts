@@ -24,7 +24,7 @@ import {
 	TediArtifactContributionReceiptConflictError,
 } from "@tedix/db/queries/artifact-policy/contributions";
 import { parseOwnedReadObservations } from "@tedix/mcp-shared/read-observation-receipt";
-import { insertAuditEvent } from "@tedix/db/queries/audit";
+import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import { auditActor } from "../../audit-helpers";
 import { readOptionalHomePlanFromRun } from "../kernel/home-plan";
 import { sameJsonValue, toJsonRecord } from "@tedix/db/utils/json";

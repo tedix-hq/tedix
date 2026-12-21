@@ -20,7 +20,7 @@ import {
 	decideKernelWriteApproval,
 	resolveApprovalTtlHours,
 } from "@tedix/api-contract/utils/kernel-write-approval";
-import { insertAuditEvent } from "@tedix/db/queries/audit";
+import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import {
 	readOrgGovernancePolicy,

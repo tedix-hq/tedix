@@ -2,7 +2,7 @@ import { implement } from "@orpc/server";
 import { tediApprovalsContract } from "@tedix/api-contract/contracts/tedi-approvals";
 import { STALE_OWNER_TOOL_RUN_MS } from "@tedix/api-contract/utils/owner-tool-execution";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
-import { insertAuditEvent } from "@tedix/db/queries/audit";
+import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import { dismissOwnerToolApprovalExecution } from "@tedix/db/queries/owner-tool-approvals/execution";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";

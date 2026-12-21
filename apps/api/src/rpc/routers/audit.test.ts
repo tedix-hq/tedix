@@ -8,7 +8,12 @@ const mocks = vi.hoisted(() => ({
 	searchAuditEvents: vi.fn(),
 }));
 
-vi.mock("@tedix/db/queries/audit", () => mocks);
+vi.mock("@tedix/db/queries/audit/search", () => ({
+	searchAuditEvents: mocks.searchAuditEvents,
+}));
+vi.mock("@tedix/db/queries/audit/write", () => ({
+	insertAuditEvent: mocks.insertAuditEvent,
+}));
 
 const ORG_ID = "org-1";
 

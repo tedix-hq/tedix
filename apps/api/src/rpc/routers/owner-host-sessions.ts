@@ -2,7 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { deleteDescopeMcpServerClients } from "@tedix/auth/aih-client";
 import { organizationWorkStatePilot } from "../../services/organization-interactions";
 import { forgetMcpServerClients } from "../../lib/provider-facts-cache";
-import { insertAuditEvent } from "@tedix/db/queries/audit";
+import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import {
 	endExternalAgentSession,
 	recordExternalAgentKnowledgeDisposition,

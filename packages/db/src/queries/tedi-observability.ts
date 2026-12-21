@@ -11,7 +11,7 @@ import {
 	mergeLogStoreRows,
 	readLogStores,
 } from "../utils/log-store";
-import { searchAuditEvents } from "./audit";
+import { searchAuditEvents } from "./audit/search";
 import { auditDeliveryBindings } from "./audit-delivery-context";
 import type { TediRuntimeEventRow } from "./tedi-runtime-event-writes";
 import type { DbQueryClient } from "../query-client";

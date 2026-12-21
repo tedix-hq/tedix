@@ -32,7 +32,7 @@ import { runtimeSubmissions } from "../../schema/runtime-submissions";
 import {
 	buildInsertAuditEventStatement,
 	type InsertAuditEventParams,
-} from "../audit";
+} from "../audit/write";
 import {
 	buildEvictConversationToolResultsStatement,
 	type EvictedKernelToolResult,

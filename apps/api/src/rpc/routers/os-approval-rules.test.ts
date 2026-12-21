@@ -21,7 +21,7 @@ vi.mock("./kernel/write-approval-settlement", () => ({
 	settleHomeToolWriteApproval: async () => {},
 	signalApprovalWorkflow: async () => {},
 }));
-vi.mock("@tedix/db/queries/audit", () => ({
+vi.mock("@tedix/db/queries/audit/write", () => ({
 	insertAuditEvent: async () => ({}),
 }));
 vi.mock(

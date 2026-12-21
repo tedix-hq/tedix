@@ -1,6 +1,6 @@
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { listPendingDelegationRuns } from "@tedix/db/queries/kernel-run-reads";
-import { insertAuditEvent } from "@tedix/db/queries/audit";
+import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import { createError, ErrorCodes } from "../../orpc";
 import { withAuthorization } from "../../orpc-authorization";
 import { resolveOrganizationId } from "../kernel/runtime-shared";

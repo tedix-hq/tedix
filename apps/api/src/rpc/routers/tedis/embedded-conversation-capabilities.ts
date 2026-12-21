@@ -8,7 +8,7 @@ import {
 	detachConversationCapability,
 	listConversationCapabilities,
 } from "@tedix/db/queries/conversation-capabilities";
-import { insertAuditEvent } from "@tedix/db/queries/audit";
+import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import {
 	ConversationArtifactPinConflictError,
 	detachConversationArtifactPin,

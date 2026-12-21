@@ -1,7 +1,7 @@
 import { createRouterClient } from "@orpc/server";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { createApprovalRequest } from "@tedix/db/queries/approvals/create";
-import { searchAuditEvents } from "@tedix/db/queries/audit";
+import { searchAuditEvents } from "@tedix/db/queries/audit/search";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { apiKeyContext } from "../test-context";

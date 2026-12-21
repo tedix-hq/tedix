@@ -1,7 +1,7 @@
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { configureLogStore } from "@tedix/db/log-stores";
 import { postgresClientView } from "@tedix/db/core-store/client";
-import { searchAuditEvents } from "@tedix/db/queries/audit";
+import { searchAuditEvents } from "@tedix/db/queries/audit/search";
 import { listPgRetentionPartitions } from "@tedix/db/queries/d1-retention-partitions";
 import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events/reads";
 import {

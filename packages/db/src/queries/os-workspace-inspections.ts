@@ -17,7 +17,7 @@ import { and, asc, desc, eq, gte, sql } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
-import { insertAuditEvent } from "./audit";
+import { insertAuditEvent } from "./audit/write";
 import { readAuditStores } from "./audit-delivery/read";
 import { auditReadColumns, auditReadTable } from "./audit-delivery/tables";
 import { compareTimestampId, mergeLogStoreRows } from "../utils/log-store";

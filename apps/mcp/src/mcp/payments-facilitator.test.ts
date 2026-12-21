@@ -40,7 +40,7 @@ vi.mock("@tedix/db/queries/mcp-payments", () => dbMocks);
 vi.mock("@tedix/db/queries/mcp-payments-budget-guard", () => dbMocks);
 vi.mock("@tedix/db/queries/mcp-payments-events", () => dbMocks);
 vi.mock("@tedix/db/queries/mcp-payments-policies", () => dbMocks);
-vi.mock("@tedix/db/queries/audit", () => ({
+vi.mock("@tedix/db/queries/audit/write", () => ({
 	insertAuditEvent: vi.fn(async () => null),
 }));
 vi.mock("@tedix/db/queries/rationale-records/writes", () => ({

@@ -21,7 +21,7 @@ import { tedis as d1Tedis } from "../../schema/tedis";
 import {
 	buildInsertAuditEventStatement,
 	type InsertAuditEventParams,
-} from "../audit";
+} from "../audit/write";
 import { buildProvisionBillingAccountStatement } from "../billing/billing-accounts";
 import { requireActiveBillingPlan } from "../billing/plans";
 import {

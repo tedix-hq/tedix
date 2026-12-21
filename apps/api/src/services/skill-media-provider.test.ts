@@ -59,7 +59,9 @@ vi.mock("@tedix/db/utils/secrets-encryption", () => ({
 		return value;
 	},
 }));
-vi.mock("@tedix/db/queries/audit", () => ({ insertAuditEvent: mocks.audit }));
+vi.mock("@tedix/db/queries/audit/write", () => ({
+	insertAuditEvent: mocks.audit,
+}));
 vi.mock("./models-dev-catalog", () => ({
 	estimateModelsDevCost: mocks.estimate,
 }));

@@ -3,7 +3,7 @@ import { OpenAPIHandler } from "@orpc/openapi/fetch";
 import { createRouterClient } from "@orpc/server";
 import { configureLogStore } from "@tedix/db/log-stores";
 import { postgresClientView } from "@tedix/db/core-store/client";
-import { insertAuditEvent } from "@tedix/db/queries/audit";
+import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import { auditEvents } from "@tedix/db/schema/audit-events";
 import { logPartition } from "@tedix/db/schema/logs-db";
 import { createD1Facade } from "@tedix/db/test/d1-facade";

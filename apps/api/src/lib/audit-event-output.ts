@@ -1,5 +1,5 @@
 import type { AuditActorType } from "@tedix/api-contract/schemas/audit";
-import type { searchAuditEvents } from "@tedix/db/queries/audit";
+import type { searchAuditEvents } from "@tedix/db/queries/audit/search";
 
 export type AuditEventRow = Awaited<
 	ReturnType<typeof searchAuditEvents>

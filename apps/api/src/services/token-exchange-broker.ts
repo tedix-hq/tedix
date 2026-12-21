@@ -27,7 +27,7 @@ import { TOKEN_EXCHANGE_API_AUDIENCE } from "@tedix/api-contract/schemas/token-e
 import {
 	buildInsertAuditEventStatement,
 	insertAuditEvent,
-} from "@tedix/db/queries/audit";
+} from "@tedix/db/queries/audit/write";
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import {

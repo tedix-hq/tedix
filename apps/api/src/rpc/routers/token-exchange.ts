@@ -1,7 +1,7 @@
 import { implement } from "@orpc/server";
 import { tokenExchangeContract } from "@tedix/api-contract/contracts/token-exchange";
 import { isPlatformPrincipal } from "@tedix/auth/types";
-import { insertAuditEvent } from "@tedix/db/queries/audit";
+import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import { revokeTokenExchangeLineage } from "@tedix/db/queries/token-exchange";
 import {
 	brokerInternalExchange,

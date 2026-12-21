@@ -1,7 +1,7 @@
 import { createRouterClient } from "@orpc/server";
 import type { ConnectionProviderTemplate } from "@tedix/api-contract/schemas/connection-provider-templates";
 import { TEDIX_OUTBOUND_MCP_OAUTH_CLIENT_ID } from "@tedix/auth/oauth-client-registration";
-import * as audit from "@tedix/db/queries/audit";
+import * as audit from "@tedix/db/queries/audit/write";
 import * as providers from "@tedix/db/queries/connection-providers";
 import {
 	afterEach,

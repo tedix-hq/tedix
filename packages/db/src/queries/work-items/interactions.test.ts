@@ -12,7 +12,7 @@ import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../../client";
 import { configureLogStore } from "../../log-stores";
-import { searchAuditEvents } from "../audit";
+import { searchAuditEvents } from "../audit/search";
 import { createDbQueryClient, type DbQueryClient } from "../../query-client";
 import { coreTable, postgresClientView } from "../../core-store/client";
 import { configureAuditDelivery } from "../audit-delivery-context";

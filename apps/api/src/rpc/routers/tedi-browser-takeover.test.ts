@@ -35,7 +35,9 @@ vi.mock("@tedix/db/queries/tedis", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/tedis")>()),
 	updateTedi: mocks.update,
 }));
-vi.mock("@tedix/db/queries/audit", () => ({ insertAuditEvent: mocks.audit }));
+vi.mock("@tedix/db/queries/audit/write", () => ({
+	insertAuditEvent: mocks.audit,
+}));
 vi.mock("@tedix/provisioning", async (original) => ({
 	...(await original<typeof import("@tedix/provisioning")>()),
 	getBrowserTakeoverStatus: mocks.status,

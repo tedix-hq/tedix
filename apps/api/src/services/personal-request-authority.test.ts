@@ -59,7 +59,9 @@ vi.mock("../rpc/routers/connections/connection-candidates", () => ({
 vi.mock("../lib/descope-management", () => ({
 	getDescopeManagement: () => ({ vault: true }),
 }));
-vi.mock("@tedix/db/queries/audit", () => ({ insertAuditEvent: mocks.audit }));
+vi.mock("@tedix/db/queries/audit/write", () => ({
+	insertAuditEvent: mocks.audit,
+}));
 vi.mock("@tedix/db/queries/kernel-runtime-events/writes", () => ({
 	insertKernelRuntimeEventIfAbsent: mocks.homeEvent,
 }));

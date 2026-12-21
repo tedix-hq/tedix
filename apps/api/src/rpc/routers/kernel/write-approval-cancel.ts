@@ -1,7 +1,10 @@
 import { runtimeApprovalAuditAction } from "@tedix/api-contract/utils/runtime-approval-authority";
 import { resolveApprovalRequest } from "@tedix/db/queries/approvals/resolve";
 import { listPendingApprovalRequestsForHomeRun } from "@tedix/db/queries/approval-reads";
-import { insertAuditEvent, type AuditActorType } from "@tedix/db/queries/audit";
+import {
+	insertAuditEvent,
+	type AuditActorType,
+} from "@tedix/db/queries/audit/write";
 import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import type { BaseContext } from "../../orpc";

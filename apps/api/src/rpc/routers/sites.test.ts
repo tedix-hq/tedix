@@ -1,5 +1,5 @@
 import { createRouterClient } from "@orpc/server";
-import { getAuditEventsByResource } from "@tedix/db/queries/audit";
+import { getAuditEventsByResource } from "@tedix/db/queries/audit/search";
 import { CmsDeprovisionReservationConflictError } from "@tedix/db/queries/cms-deprovision-operations";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import {

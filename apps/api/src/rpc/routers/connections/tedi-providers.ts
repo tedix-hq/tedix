@@ -7,7 +7,7 @@ import {
 	uploadTenantApiKeyToken,
 } from "@tedix/auth/connection-token-uploads";
 import { createConnectionProvider } from "@tedix/auth/connection-providers";
-import { insertAuditEvent } from "@tedix/db/queries/audit";
+import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import { createConnectionProviderOwnership } from "@tedix/db/queries/connection-providers";
 import { auditActor } from "../../audit-helpers";
 import { composeApiKeyCredential } from "./api-key-credential";

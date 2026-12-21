@@ -17,7 +17,7 @@ import {
 	entrustableActivities,
 } from "../../schema/earned-delegation-roles";
 import { chunkForBoundParams } from "../../utils/batch";
-import { buildInsertAuditEventStatement } from "../audit";
+import { buildInsertAuditEventStatement } from "../audit/write";
 import {
 	EarnedDelegationError,
 	type EntrustmentStatus,

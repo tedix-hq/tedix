@@ -2,7 +2,10 @@ import type { ApprovalFieldChange } from "@tedix/api-contract/schemas/approval-e
 import { SKILL_DRAFT_PROMOTION_ACTION } from "@tedix/api-contract/schemas/skill-lifecycle-schemas";
 import { runtimeApprovalAuditAction } from "@tedix/api-contract/utils/runtime-approval-authority";
 import { getAppByIdForOrganization } from "@tedix/db/queries/app-records";
-import { type AuditActorType, insertAuditEvent } from "@tedix/db/queries/audit";
+import {
+	type AuditActorType,
+	insertAuditEvent,
+} from "@tedix/db/queries/audit/write";
 import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { publishMcpListChangedEventsSoon } from "../../lib/mcp-subscriptions";

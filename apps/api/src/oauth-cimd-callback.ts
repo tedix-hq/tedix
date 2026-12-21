@@ -15,7 +15,7 @@ import {
 	AuthorizationResponseIssError,
 } from "@tedix/auth/oauth-iss";
 import type { DbClient } from "@tedix/db/client";
-import { insertAuditEvent } from "@tedix/db/queries/audit";
+import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import { safeExceptionTopology } from "./lib/safe-log-metadata";
 
 type CallbackEnv = Pick<

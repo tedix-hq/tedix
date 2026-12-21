@@ -19,7 +19,7 @@ import {
 	stringFromPayload,
 	withTimeout,
 } from "../kernel/runtime-shared";
-import { insertAuditEvent } from "@tedix/db/queries/audit";
+import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import { insertKernelRuntimeEvent } from "../kernel/kernel-event-writes";
 import { insertKernelRuntimeRun } from "../kernel/kernel-run-rows";
 import { recordHomeDelegationDispatchFailure } from "../kernel/run-store-dispatch-failure";

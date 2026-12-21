@@ -33,7 +33,9 @@ vi.mock("@tedix/db/queries/tools/schema-sync", () => ({
 	listToolsForSchemaSyncScoped: mocks.tools,
 }));
 vi.mock("./billing/usage-resets", () => ({ readUsageResets: mocks.resets }));
-vi.mock("@tedix/db/queries/audit", () => ({ insertAuditEvent: mocks.audit }));
+vi.mock("@tedix/db/queries/audit/write", () => ({
+	insertAuditEvent: mocks.audit,
+}));
 
 const input = {
 	checkWorkItemId: "11111111-1111-4111-8111-111111111111",

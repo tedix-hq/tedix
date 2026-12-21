@@ -13,7 +13,7 @@ import {
 	machineDevices as schemaMachineDevices,
 	type MachineDeviceRow,
 } from "../schema/machines";
-import { buildInsertAuditEventStatement } from "./audit";
+import { buildInsertAuditEventStatement } from "./audit/write";
 import { auditWriteTable } from "./audit-delivery/tables";
 
 const NAME_MAX = 100;

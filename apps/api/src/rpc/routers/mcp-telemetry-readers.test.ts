@@ -4,7 +4,7 @@ import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
 import { configureLogStore } from "@tedix/db/log-stores";
 import { postgresClientView } from "@tedix/db/core-store/client";
-import { insertAuditEvent } from "@tedix/db/queries/audit";
+import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import { auditEvents } from "@tedix/db/schema/audit-events";
 import { auditMetadataRefs } from "@tedix/db/schema/audit-metadata-refs";
 import { createD1Facade } from "@tedix/db/test/d1-facade";

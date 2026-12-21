@@ -13,7 +13,7 @@ import {
 import { buildConnectionSetupUrl } from "@tedix/api-contract/utils/connection-capabilities";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { resolveApprovalRequest } from "@tedix/db/queries/approvals/resolve";
-import { insertAuditEvent } from "@tedix/db/queries/audit";
+import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import { getMemberAccessByUserId } from "@tedix/db/queries/member-reads";
 import {
 	readWorkspaceRuntimeRole,

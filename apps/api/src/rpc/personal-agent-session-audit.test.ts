@@ -1,5 +1,5 @@
 import { createRouterClient } from "@orpc/server";
-import { getAuditEventsByResource } from "@tedix/db/queries/audit";
+import { getAuditEventsByResource } from "@tedix/db/queries/audit/search";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "./orpc";

@@ -22,7 +22,7 @@ import { withCoreStoreSteps } from "./core-store-step";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { expireStaleApprovals } from "@tedix/db/queries/approvals/expire";
 import { getTediById } from "@tedix/db/queries/tedi-reads";
-import { insertAuditEvent } from "@tedix/db/queries/audit";
+import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";
 import { browserTakeoverWakeRequest } from "../services/browser-takeover";
 import { assertWorkApprovalWakeAccepted } from "../jobs/work-approval-redrive";

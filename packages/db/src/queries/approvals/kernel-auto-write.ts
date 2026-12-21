@@ -10,7 +10,7 @@ import { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../../schema/kernel-ru
 import {
 	buildInsertAuditEventStatement,
 	type InsertAuditEventParams,
-} from "../audit";
+} from "../audit/write";
 import type { KernelRuntimeRunUpdate } from "../kernel-runtime-runs";
 import {
 	approvalPolicyRevisionFence,

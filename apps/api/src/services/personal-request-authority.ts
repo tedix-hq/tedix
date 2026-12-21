@@ -4,7 +4,7 @@ import {
 	reviewedPersonalAccountName,
 	reviewedPersonalResourceReadScopes,
 } from "@tedix/api-contract/utils/personal-resource-tool-binding";
-import { insertAuditEvent } from "@tedix/db/queries/audit";
+import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import { getPersonalRequestConsent } from "@tedix/db/queries/personal-request-consent";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { getSubmissionById } from "@tedix/db/queries/runtime-submissions/read-models";

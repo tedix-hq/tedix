@@ -3,7 +3,7 @@ import { mcpNetworkSecurityContract } from "@tedix/api-contract/contracts/mcp-ne
 import { McpNetworkControlConfigSchema } from "@tedix/api-contract/schemas/mcp-network-security";
 import { getManagementClient } from "@tedix/auth/client";
 import { fetchTenantConnectionToken } from "@tedix/auth/connections";
-import { insertAuditEvent } from "@tedix/db/queries/audit";
+import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import { getAppsByOrganization } from "@tedix/db/queries/apps";
 import { getConnectionProviderById } from "@tedix/db/queries/connection-providers";
 import {

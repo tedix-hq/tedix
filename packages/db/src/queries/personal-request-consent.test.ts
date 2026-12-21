@@ -1,6 +1,6 @@
 import { createMigratedPostgres } from "../test/test-postgres";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { insertAuditEvent } from "./audit";
+import { insertAuditEvent } from "./audit/write";
 import { getPersonalRequestConsent } from "./personal-request-consent";
 
 describe("personal request consent admission evidence", () => {

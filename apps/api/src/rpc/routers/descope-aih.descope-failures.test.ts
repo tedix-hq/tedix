@@ -1,5 +1,5 @@
 import { createRouterClient } from "@orpc/server";
-import { searchAuditEvents } from "@tedix/db/queries/audit";
+import { searchAuditEvents } from "@tedix/db/queries/audit/search";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import {
 	afterEach,

@@ -1,5 +1,5 @@
 import { isPlatformPrincipal } from "@tedix/auth/types";
-import type { AuditActorType } from "@tedix/db/queries/audit";
+import type { AuditActorType } from "@tedix/db/queries/audit/write";
 import { getTediById } from "@tedix/db/queries/tedi-reads";
 import { getRequestOrganizationMembership } from "../org-membership";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";

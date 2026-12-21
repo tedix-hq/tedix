@@ -1,6 +1,6 @@
 import { createRouterClient } from "@orpc/server";
 import { buildTedixMcpResourceUri } from "@tedix/auth/aih-audiences";
-import { getAuditEventsByResource } from "@tedix/db/queries/audit";
+import { getAuditEventsByResource } from "@tedix/db/queries/audit/search";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import {
 	beforeEach,

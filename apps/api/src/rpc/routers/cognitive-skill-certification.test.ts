@@ -18,7 +18,7 @@ vi.mock("@tedix/db/queries/tedi-reads", async (load) => ({
 	...(await load<typeof import("@tedix/db/queries/tedi-reads")>()),
 	getTediOrganizationId: mocks.getTediOrganizationId,
 }));
-vi.mock("@tedix/db/queries/audit", () => ({
+vi.mock("@tedix/db/queries/audit/write", () => ({
 	insertAuditEvent: mocks.insertAuditEvent,
 }));
 vi.mock("@tedix/db/queries/member-reads", () => ({

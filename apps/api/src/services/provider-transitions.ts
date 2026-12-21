@@ -1,7 +1,7 @@
 import type { ModelPayer } from "@tedix/api-contract/schemas/model-catalog";
 import type { AuthorizeRuntimeInferenceResponse } from "@tedix/api-contract/schemas/runtime-entitlements";
 import type { DbClient } from "@tedix/db/client";
-import { insertAuditEvent } from "@tedix/db/queries/audit";
+import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 
 type Denied = Extract<AuthorizeRuntimeInferenceResponse, { allowed: false }>;
 

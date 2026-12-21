@@ -1,5 +1,5 @@
 import type { DbClient } from "@tedix/db/client";
-import { searchAuditEvents } from "@tedix/db/queries/audit";
+import { searchAuditEvents } from "@tedix/db/queries/audit/search";
 import { tediApprovalRequests } from "@tedix/db/schema/approvals";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { migratedCoreFixture } from "../../test/core-postgres";

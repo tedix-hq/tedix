@@ -4,7 +4,7 @@ import { runtimeApprovalAuditAction } from "@tedix/api-contract/utils/runtime-ap
 import { expireStaleApprovals } from "@tedix/db/queries/approvals/expire";
 import { resolveApprovalRequest } from "@tedix/db/queries/approvals/resolve";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
-import { insertAuditEvent } from "@tedix/db/queries/audit";
+import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { recordObservedLearningInteraction } from "../../services/learning-interaction-recorder";
 import { auditActor } from "../audit-helpers";

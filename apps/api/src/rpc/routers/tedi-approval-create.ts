@@ -6,7 +6,7 @@ import {
 } from "@tedix/db/queries/approvals/create";
 import { resolveApprovalRequest } from "@tedix/db/queries/approvals/resolve";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
-import { insertAuditEvent } from "@tedix/db/queries/audit";
+import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { isSameBrowserTakeover } from "../../services/browser-takeover";

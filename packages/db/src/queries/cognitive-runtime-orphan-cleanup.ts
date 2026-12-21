@@ -5,7 +5,7 @@ import { coreTable } from "../core-store/client";
 import { coreStore, jsonRead, unixTime } from "../core-store/dialect";
 import { auditEvents as schemaAuditEvents } from "../schema/audit-events";
 import { tediRuntimeEvents as schemaTediRuntimeEvents } from "../schema/runtime-event-ledgers";
-import { buildInsertAuditEventStatement } from "./audit";
+import { buildInsertAuditEventStatement } from "./audit/write";
 import { auditWriteTable } from "./audit-delivery/tables";
 
 const ATTEMPT_ACTION = "tedi.runtime.orphan_cleanup_attempt";

@@ -1,6 +1,6 @@
 import { coreDb, coreQueryDb } from "@tedix/db/core-store/scope";
 import { configureLogStore } from "@tedix/db/log-stores";
-import { moveRoutineAuditEventsToLogs } from "@tedix/db/queries/audit";
+import { moveRoutineAuditEventsToLogs } from "@tedix/db/queries/audit/compaction";
 import { reconcileWorkInteractionConditions } from "@tedix/db/queries/work-items/interaction-conditions";
 import { sweepObsoleteWorkInteractions } from "@tedix/db/queries/work-items/interaction-expiry";
 import { flushWorkInteractionDigests } from "@tedix/db/queries/work-items/interaction-digests";

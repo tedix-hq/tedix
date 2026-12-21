@@ -23,7 +23,7 @@ vi.mock("@tedix/db/queries/approval-reads", () => ({
 vi.mock("@tedix/db/queries/tedi-reads", () => ({
 	getTediById: mocks.getTedi,
 }));
-vi.mock("@tedix/db/queries/audit", () => ({
+vi.mock("@tedix/db/queries/audit/write", () => ({
 	insertAuditEvent: mocks.audit,
 }));
 vi.mock("../services/os-gadget-approval-settlement", () => ({

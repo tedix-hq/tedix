@@ -30,7 +30,7 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DbClient } from "@tedix/db/client";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
-import { insertAuditEvent } from "@tedix/db/queries/audit";
+import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { getMembersByOrganization } from "@tedix/db/queries/member-memberships";
 import { parseHomeToolWritePayload } from "../rpc/routers/kernel/write-executor-owner-tool";

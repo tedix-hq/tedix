@@ -3,7 +3,7 @@
 import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
 import { ensureSkillDraftPromotionApprovalRequest } from "@tedix/db/queries/approvals/create";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
-import { insertAuditEvent } from "@tedix/db/queries/audit";
+import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import { listSkillRunsForSkill } from "@tedix/db/queries/skill-runs/list";
 import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
 import {

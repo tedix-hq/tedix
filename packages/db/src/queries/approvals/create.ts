@@ -11,7 +11,7 @@ import { getApprovalRequestById } from "../approval-reads";
 import {
 	buildInsertAuditEventStatement,
 	type InsertAuditEventParams,
-} from "../audit";
+} from "../audit/write";
 import { selectedStoredColumns } from "../work-items/factory-state";
 
 export interface CreateApprovalRequestParams {

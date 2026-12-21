@@ -1,4 +1,4 @@
-import { insertAuditEvent } from "@tedix/db/queries/audit";
+import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import {
 	getCmsDeprovisionOperationForOrganization,
 	updateCmsDeprovisionOperation,

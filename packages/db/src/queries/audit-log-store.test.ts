@@ -35,13 +35,15 @@ import type {
 
 import {
 	buildInsertAuditEventStatement,
-	getAuditEventsByResource,
 	insertAuditEvent,
 	insertAuditEventsBatch,
-	moveRoutineAuditEventsToLogs,
+} from "./audit/write";
+import {
+	getAuditEventsByResource,
 	readAuditDailyExportPage,
 	searchAuditEvents,
-} from "./audit";
+} from "./audit/search";
+import { moveRoutineAuditEventsToLogs } from "./audit/compaction";
 import {
 	d1RetentionPolicyCutoff,
 	getD1RetentionTableSpec,

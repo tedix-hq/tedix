@@ -1,7 +1,7 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import type { HomePlanAssignmentApprovalResult } from "@tedix/api-contract/schemas/kernel-runtime";
-import { insertAuditEvent } from "@tedix/db/queries/audit";
+import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import { resolveApprovalRequest } from "@tedix/db/queries/approvals/resolve";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { type KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";

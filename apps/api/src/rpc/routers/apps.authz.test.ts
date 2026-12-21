@@ -5,7 +5,7 @@ import {
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
 import { createAppWithId } from "@tedix/db/queries/app-records";
-import { getAuditEventsByResource } from "@tedix/db/queries/audit";
+import { getAuditEventsByResource } from "@tedix/db/queries/audit/search";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { bindTestContexts } from "../test-context";
 import { appsContractRouter } from "./apps";

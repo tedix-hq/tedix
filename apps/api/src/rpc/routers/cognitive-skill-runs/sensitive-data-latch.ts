@@ -6,7 +6,7 @@
  * only a signed-in human owner or admin may clear it, and the clear is audited.
  */
 
-import { insertAuditEvent } from "@tedix/db/queries/audit";
+import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import {
 	clearRunSensitiveDataLatch,
 	getRunSensitiveDataLatch,

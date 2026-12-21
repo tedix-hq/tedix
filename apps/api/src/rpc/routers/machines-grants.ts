@@ -3,7 +3,7 @@ import {
 	MACHINE_ISOLATED_COMMAND_GRANT,
 	machinePermissionProfiles,
 } from "@tedix/api-contract/schemas/machine-grants";
-import { insertAuditEvent } from "@tedix/db/queries/audit";
+import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import {
 	createMachineToolGrants,
 	getMachineToolGrant,

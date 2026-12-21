@@ -11,7 +11,7 @@ import {
 } from "../kernel/runtime-shared";
 import { ensureHomeConversationAccess } from "../kernel/kernel-event-rows";
 import { insertKernelRuntimeEvent } from "../kernel/kernel-event-writes";
-import { insertAuditEvent } from "@tedix/db/queries/audit";
+import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import {
 	observedLearningEventId,
 	recordObservedLearningInteraction,

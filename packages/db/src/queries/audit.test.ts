@@ -11,11 +11,10 @@ import { listRecentAnalyticsAuditActivity } from "./analytics-audit/activity";
 import { getAnalyticsAppFreshness } from "./analytics-audit/freshness";
 import {
 	buildInsertAuditEventStatement,
-	getAuditEventsByResource,
 	insertAuditEvent,
 	type InsertAuditEventParams,
-	searchAuditEvents,
-} from "./audit";
+} from "./audit/write";
+import { getAuditEventsByResource, searchAuditEvents } from "./audit/search";
 
 const tiedAt = new Date("2026-01-02T12:00:00Z");
 const olderAt = new Date("2026-01-01T12:00:00Z");

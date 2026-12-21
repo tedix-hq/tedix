@@ -1,7 +1,7 @@
 import { LOCAL_DEMO_PROJECT_ID } from "@tedix/auth/local-demo";
 import * as providerEvents from "@tedix/db/queries/provider-events";
 import * as appRecords from "@tedix/db/queries/app-records";
-import * as audit from "@tedix/db/queries/audit";
+import * as audit from "@tedix/db/queries/audit/write";
 import * as definitions from "@tedix/db/queries/control-plane/definitions";
 import * as providerSettings from "@tedix/db/queries/organizations/provider-settings";
 import * as organizations from "@tedix/db/queries/organizations/records";

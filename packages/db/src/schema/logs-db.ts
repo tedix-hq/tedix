@@ -9,7 +9,7 @@
  *
  * What lands here and how:
  * - `audit_events`: known MCP execution telemetry is written here directly
- *   when the binding is present (`queries/audit.ts`). Access denials, payments,
+ *   when the binding is present (`queries/audit/write.ts`). Access denials, payments,
  *   unknown actions and main-database batch audit stay in the main database.
  * - `tedi_runtime_events`, `kernel_runtime_events`, `skill_run_artifacts`:
  *   new rows stay in the main database, because the runtime joins, cause-bound

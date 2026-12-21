@@ -17,9 +17,9 @@ import {
 } from "@tedix/api-contract/schemas/audit";
 import {
 	getAuditEventsByResource as getAuditEventsByResourceQuery,
-	insertAuditEvent,
 	searchAuditEvents as searchAuditEventsQuery,
-} from "@tedix/db/queries/audit";
+} from "@tedix/db/queries/audit/search";
+import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import * as organizationLog from "../../services/organization-log";
 import {
 	appendChangeRecord,

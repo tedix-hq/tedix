@@ -13,7 +13,7 @@ import {
 } from "@tedix/db/queries/cognitive-runtime";
 import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-collaboration";
 import { getOsGadgetExecutionByRunId } from "@tedix/db/queries/os-workspaces/executions";
-import { insertAuditEvent } from "@tedix/db/queries/audit";
+import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import { auditActor } from "../../audit-helpers";
 import { resolveProducer } from "../workspace-request-context";
 import { guessBundleContentType } from "../../../lib/artifact-serve";

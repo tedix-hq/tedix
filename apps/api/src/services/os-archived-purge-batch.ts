@@ -8,7 +8,7 @@ import { coreQueryDb } from "@tedix/db/core-store/scope";
 import {
 	insertAuditEventsBatch,
 	type InsertAuditEventParams,
-} from "@tedix/db/queries/audit";
+} from "@tedix/db/queries/audit/write";
 import { KERNEL_CONVERSATION_PURGE_CHUNK } from "@tedix/db/queries/kernel-conversations/purge";
 import {
 	D1ReadTimeoutError,

@@ -8,7 +8,9 @@ const mocks = vi.hoisted(() => ({
 	validate: vi.fn(),
 	audit: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/audit", () => ({ insertAuditEvent: mocks.audit }));
+vi.mock("@tedix/db/queries/audit/write", () => ({
+	insertAuditEvent: mocks.audit,
+}));
 vi.mock("@tedix/db/queries/organizations/records", () => ({
 	getOrganizationById: mocks.organization,
 }));

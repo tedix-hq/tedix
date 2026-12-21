@@ -70,7 +70,7 @@ vi.mock("@tedix/db/queries/skill-retrieval-utility", () => ({
 	listSkillRetrievalUtility: mocks.listSkillRetrievalUtility,
 }));
 
-vi.mock("@tedix/db/queries/audit", () => ({
+vi.mock("@tedix/db/queries/audit/write", () => ({
 	insertAuditEvent: mocks.insertAuditEvent,
 }));
 

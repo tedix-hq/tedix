@@ -3,7 +3,7 @@ import {
 	seedCoreOrganizations,
 } from "../../../../test/core-postgres";
 import { call } from "@orpc/server";
-import { insertAuditEvent } from "@tedix/db/queries/audit";
+import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import { inferencePolicyQuery } from "@tedix/db/queries/billing/inference-policies";
 import { getTediById } from "@tedix/db/queries/tedi-reads";
 import { tedis } from "@tedix/db/schema/tedis";
@@ -46,8 +46,8 @@ vi.mock("@tedix/db/queries/apps", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/apps")>()),
 	getAppsByOrganization: async () => [],
 }));
-vi.mock("@tedix/db/queries/audit", async (original) => ({
-	...(await original<typeof import("@tedix/db/queries/audit")>()),
+vi.mock("@tedix/db/queries/audit/write", async (original) => ({
+	...(await original<typeof import("@tedix/db/queries/audit/write")>()),
 	insertAuditEvent: vi.fn(async () => undefined),
 }));
 vi.mock("../../row-dependents", async (original) => ({

@@ -69,7 +69,7 @@ vi.mock("@tedix/db/queries/approval-simulations", async (load) => ({
 	...(await load<object>()),
 	recordApprovalExecutionReceipt: mocks.receipt,
 }));
-vi.mock("@tedix/db/queries/audit", async (load) => ({
+vi.mock("@tedix/db/queries/audit/write", async (load) => ({
 	...(await load<object>()),
 	insertAuditEvent: mocks.audit,
 }));

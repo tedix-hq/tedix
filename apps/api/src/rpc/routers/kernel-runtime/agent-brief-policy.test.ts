@@ -12,7 +12,7 @@ vi.mock("@tedix/db/queries/mcp-auto-approval", () => ({
 vi.mock("../../org-membership", () => ({
 	isActiveOwnerOrAdmin: effects.ownerOrAdmin,
 }));
-vi.mock("@tedix/db/queries/audit", () => ({
+vi.mock("@tedix/db/queries/audit/write", () => ({
 	insertAuditEvent: effects.audit,
 }));
 

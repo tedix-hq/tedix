@@ -16,7 +16,7 @@ import { DatabaseSync } from "node:sqlite";
 import { createDbQueryClient } from "@tedix/db/query-client";
 import { createDbClient } from "@tedix/db/client";
 import { configureLogStore } from "@tedix/db/log-stores";
-import { searchAuditEvents } from "@tedix/db/queries/audit";
+import { searchAuditEvents } from "@tedix/db/queries/audit/search";
 import { listOrgCallCostLedger } from "@tedix/db/queries/usage-ledger";
 import {
 	deleteOrganizationLogPartition,

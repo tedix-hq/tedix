@@ -1,4 +1,4 @@
-import { insertAuditEvent } from "@tedix/db/queries/audit";
+import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import type { BaseContext } from "../orpc";
 import type { BenchmarkActor } from "./graph-retrieval-benchmark-access";
 

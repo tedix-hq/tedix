@@ -5,7 +5,7 @@ import { type KernelWriteApprovalDecision } from "@tedix/api-contract/utils/kern
 import { admitKernelAutoWrite } from "@tedix/db/queries/approvals/kernel-auto-write";
 import { type CreateApprovalRequestParams } from "@tedix/db/queries/approvals/create";
 import { resolveKernelPolicyApproval } from "@tedix/db/queries/approvals/resolve";
-import type { InsertAuditEventParams } from "@tedix/db/queries/audit";
+import type { InsertAuditEventParams } from "@tedix/db/queries/audit/write";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import type { BaseContext } from "../../orpc";

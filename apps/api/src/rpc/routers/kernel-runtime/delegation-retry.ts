@@ -18,7 +18,7 @@ import { settleWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-sett
 import { normalizeHomeRunRecord } from "../kernel/run-store-normalization";
 import { ensureHomeConversationAccess } from "../kernel/kernel-event-rows";
 import { recordHomeDelegationDispatchFailure } from "../kernel/run-store-dispatch-failure";
-import { insertAuditEvent } from "@tedix/db/queries/audit";
+import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import { insertWorkItemCommentIfAbsent } from "@tedix/db/queries/kernel-runtime-support";
 import {
 	renderDelegationWorkOrderMessage,

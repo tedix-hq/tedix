@@ -1,4 +1,4 @@
-import { insertAuditEvent } from "@tedix/db/queries/audit";
+import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import {
 	isPendingSkillWorkflowAdmission,

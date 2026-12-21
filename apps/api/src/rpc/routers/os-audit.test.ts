@@ -2,7 +2,7 @@ import { createRouterClient, implement } from "@orpc/server";
 import { osApprovalRulesContract } from "@tedix/api-contract/contracts/os-approval-rules";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
 import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
-import { getAuditEventsByResource } from "@tedix/db/queries/audit";
+import { getAuditEventsByResource } from "@tedix/db/queries/audit/search";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
 import {

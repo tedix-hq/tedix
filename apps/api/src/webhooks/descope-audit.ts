@@ -19,7 +19,7 @@
 import { DescopeAuditBatchSchema } from "@tedix/api-contract/schemas/descope-webhook";
 import type { DbClient } from "@tedix/db/client";
 import { coreDb } from "@tedix/db/core-store/scope";
-import { insertAuditEvent } from "@tedix/db/queries/audit";
+import { insertAuditEvent } from "@tedix/db/queries/audit/write";
 import { getOrganizationByDescopeId } from "@tedix/db/queries/organizations/records";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import type { Context } from "hono";

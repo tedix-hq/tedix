@@ -8,7 +8,7 @@ import {
 	vi,
 } from "vite-plus/test";
 import * as providers from "@tedix/db/queries/connection-providers";
-import * as audit from "@tedix/db/queries/audit";
+import * as audit from "@tedix/db/queries/audit/write";
 import * as auth from "@tedix/auth/connection-providers";
 import * as tediReads from "@tedix/db/queries/tedi-reads";
 import * as tokenUploads from "@tedix/auth/connection-token-uploads";

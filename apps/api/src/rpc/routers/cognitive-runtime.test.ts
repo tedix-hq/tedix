@@ -100,7 +100,7 @@ vi.mock(
 	},
 );
 
-vi.mock("@tedix/db/queries/audit", () => ({
+vi.mock("@tedix/db/queries/audit/write", () => ({
 	insertAuditEvent: mocks.insertAuditEvent,
 }));
 
@@ -2257,8 +2257,8 @@ describe("cognitive runtime router invariants", () => {
 				unbound,
 			});
 			const audit = await vi.importActual<
-				typeof import("@tedix/db/queries/audit")
-			>("@tedix/db/queries/audit");
+				typeof import("@tedix/db/queries/audit/write")
+			>("@tedix/db/queries/audit/write");
 			mocks.insertAuditEvent.mockImplementation(audit.insertAuditEvent);
 			const eventsBefore = await db.select().from(tediRuntimeEvents);
 			const artifactsBefore = await db.select().from(tediArtifacts);

@@ -6,7 +6,10 @@
 import type { JWTPayload } from "@tedix/auth/types";
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import type { DbClient } from "@tedix/db/client";
-import { type AuditActorType, insertAuditEvent } from "@tedix/db/queries/audit";
+import {
+	type AuditActorType,
+	insertAuditEvent,
+} from "@tedix/db/queries/audit/write";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { browserAgentMetadata } from "./browser-agent-seat";
 import type { BrowserAgentSeat } from "@tedix/api-contract/schemas/browser-agent-seat";
