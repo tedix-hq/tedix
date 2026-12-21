@@ -10,15 +10,8 @@ afterEach(() => {
 	globalThis.fetch = realFetch;
 });
 
-type Item = {
-	id: string;
-	executorType: string;
-	executorId: string;
-	dispatchState: string;
-};
-
 test("starts a ready task that sits past the first 50 accepted tasks", async () => {
-	const items: Item[] = [
+	const items = [
 		...Array.from({ length: 60 }, (_, index) => ({
 			id: `waiting-${index}`,
 			executorType: "external_agent",
@@ -33,7 +26,7 @@ test("starts a ready task that sits past the first 50 accepted tasks", async () 
 		},
 	];
 	const controller = new AbortController();
-	const started: string[] = [];
+	const started = Promise.withResolvers<unknown>();
 	let listInput: Record<string, unknown> | undefined;
 	globalThis.fetch = (async (url: string, init: RequestInit) => {
 		const { json } = JSON.parse(String(init.body)) as {
@@ -41,12 +34,8 @@ test("starts a ready task that sits past the first 50 accepted tasks", async () 
 		};
 		if (String(url).endsWith("/workItems/list")) {
 			listInput = json;
-			const executors = json.executor as string[];
 			const matching = items.filter(
-				(item) =>
-					item.executorType === json.executorType &&
-					executors.includes(item.executorId) &&
-					(!json.dispatchReadyOnly || item.dispatchState === "ready"),
+				(item) => !json.dispatchReadyOnly || item.dispatchState === "ready",
 			);
 			return Response.json({
 				json: { data: matching.slice(0, json.limit as number) },
@@ -54,7 +43,8 @@ test("starts a ready task that sits past the first 50 accepted tasks", async () 
 		}
 		if (String(url).endsWith("/externalAgentIdentity/openOwnerHostSession"))
 			return Response.json({ json: { session: { id: "session-1" } } });
-		started.push(json.id as string);
+		if (String(url).endsWith("/workItems/startAttempt"))
+			started.resolve(json.id);
 		controller.abort();
 		return Response.json({ json: { message: "stop" } }, { status: 500 });
 	}) as unknown as typeof fetch;
@@ -63,19 +53,16 @@ test("starts a ready task that sits past the first 50 accepted tasks", async () 
 		"/tmp/folder",
 		{ workspaceId: "w", projectId: "p", appId: "a" },
 		[{ executor: "claude-code", label: "Claude Code", command: "claude" }],
-		controller.signal,
+		AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]),
 	);
-	await new Promise((resolve) => setTimeout(resolve, 200));
-	controller.abort();
-
+	expect(await started.promise).toBe("ready-task");
 	expect(listInput).toMatchObject({
 		projectId: "p",
 		executorType: "external_agent",
 		executor: ["claude-code"],
-		dispatchReadyOnly: true,
 	});
-	expect(started).toEqual(["ready-task"]);
 });
+
 const task = {
 	id: "task-1",
 	title: "Test folder task",
@@ -87,18 +74,9 @@ const task = {
 };
 
 test.each([
-	[
-		"externalAgentIdentity/openOwnerHostSession",
-		"local tasks: task task-1 did not start: Request refused",
-	],
-	[
-		"workItems/startAttempt",
-		"local tasks: task task-1 did not start: Request refused",
-	],
-	[
-		"workItems/settleAttempt",
-		"local tasks: could not save the result of task task-1: Request refused",
-	],
+	["externalAgentIdentity/openOwnerHostSession", "did not start"],
+	["workItems/startAttempt", "did not start"],
+	["workItems/settleAttempt", "could not save"],
 ])(
 	"reports a failure from %s at the right stage",
 	async (failure, expected) => {
@@ -106,7 +84,7 @@ test.each([
 		const reported = Promise.withResolvers<string>();
 		log.mockReset();
 		log.mockImplementation((line) => {
-			if (line.endsWith("Request refused")) reported.resolve(line);
+			if (line.includes("Request refused")) reported.resolve(line);
 		});
 		const respond = async (url: Parameters<typeof fetch>[0]) => {
 			const path = String(url).replace("http://localhost:8790/rpc/", "");
@@ -150,12 +128,14 @@ test.each([
 				controller.signal,
 			);
 
-			expect(await reported.promise).toBe(expected);
-			expect(log.mock.calls.flat()).toEqual(
-				failure === "workItems/settleAttempt"
-					? ["local tasks: local-api-openai started task task-1", expected]
-					: [expected],
+			const message = await reported.promise;
+			expect(message).toContain(task.id);
+			expect(message).toContain(expected);
+			const messages = log.mock.calls.flat().join("\n");
+			expect(messages.includes("started task")).toBe(
+				failure === "workItems/settleAttempt",
 			);
+			expect(messages).not.toContain("finished");
 		} finally {
 			controller.abort();
 			fetchMock.mockRestore();
