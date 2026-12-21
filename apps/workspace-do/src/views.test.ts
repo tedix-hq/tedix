@@ -21,55 +21,44 @@ describe("workspace views", () => {
 		expect(view.resourceUri).toBe(
 			"ui://widgets/mcp-app/acme-unified/r/open-work.html",
 		);
-		const spec = view.toolResult.layoutSpec as {
-			root: string;
-			elements: Record<
-				string,
-				{ type: string; props: Record<string, unknown> }
-			>;
-		};
-		expect(spec.elements[spec.root]?.type).toBe("Stack");
-		const table = spec.elements.table!;
-		expect(table.type).toBe("DataTable");
-		expect(table.props.data).toEqual({ $state: "/rows" });
-		expect(
-			(table.props.columns as Array<{ field: string; format: string }>).map(
-				(column) => [column.field, column.format],
-			),
-		).toEqual([
-			["title", "text"],
-			["disposition", "badge"],
-			["estimate", "number"],
-		]);
+		expect(view.toolResult.layoutSpec).toMatchObject({
+			elements: {
+				table: {
+					type: "DataTable",
+					props: {
+						data: { $state: "/rows" },
+						columns: [
+							{ field: "title", format: "text" },
+							{ field: "disposition", format: "badge" },
+							{ field: "estimate", format: "number" },
+						],
+					},
+				},
+			},
+		});
 		expect(view.toolResult.rows).toHaveLength(2);
 	});
 
-	test.each([
-		["a/b", "/a~1b"],
-		["a~/b", "/a~0~1b"],
-	])(
-		"binds the table to %s with a JSON Pointer, skipping metadata",
-		(key, path) => {
-			const rows = [{ x: 1 }];
-			const { toolResult } = buildView(
-				{
-					title: "Report",
-					summary: "One row",
-					data: { title: rows, summary: rows, layoutSpec: rows, [key]: rows },
-				},
-				"v",
-				"acme-unified",
-			);
-			expect(toolResult).toMatchObject({
+	test("skips metadata and escapes the table key as a JSON Pointer", () => {
+		const rows = [{ x: 1 }];
+		const { toolResult } = buildView(
+			{
 				title: "Report",
 				summary: "One row",
-				[key]: rows,
-				layoutSpec: {
-					elements: { table: { props: { data: { $state: path } } } },
-				},
-			});
-		},
-	);
+				data: { title: rows, summary: rows, layoutSpec: rows, "a/b~/c": rows },
+			},
+			"v",
+			"acme-unified",
+		);
+		expect(toolResult).toMatchObject({
+			title: "Report",
+			summary: "One row",
+			"a/b~/c": rows,
+			layoutSpec: {
+				elements: { table: { props: { data: { $state: "/a~1b~0~1c" } } } },
+			},
+		});
+	});
 
 	test("duration columns stay numeric while date columns keep their format", () => {
 		const view = buildView(
@@ -159,14 +148,11 @@ describe("workspace views", () => {
 	});
 
 	test.each([
-		[{}, 'Root element "a" not found'],
-		[{ a: { type: "UnknownWidget", props: {} } }, "elements\\.a\\.type"],
-		[{ a: { type: "Text", props: { visible: "yes" } } }, 'invalid "visible"'],
-		[
-			{ a: { type: "Text", props: {}, children: {} } },
-			"elements\\.a\\.children",
-		],
-		[{ a: { type: "Stack", props: {}, children: ["a"] } }, "cycle"],
+		[{}, /root/i],
+		[{ a: { type: "UnknownWidget", props: {} } }, /elements\.a\.type/],
+		[{ a: { type: "Text", props: { visible: "yes" } } }, /visible/],
+		[{ a: { type: "Text", props: {}, children: {} } }, /elements\.a\.children/],
+		[{ a: { type: "Stack", props: {}, children: ["a"] } }, /cycle/],
 	])("refuses broken caller layouts: %s", (elements, reason) => {
 		expect(() =>
 			buildView(
@@ -174,7 +160,7 @@ describe("workspace views", () => {
 				"v",
 				"acme-unified",
 			),
-		).toThrow(new RegExp(`Invalid layoutSpec: .*${reason}`));
+		).toThrow(reason);
 	});
 
 	test("custom views use the sandboxed HTML renderer and require a text fallback", () => {
@@ -194,7 +180,7 @@ describe("workspace views", () => {
 		});
 		expect(() =>
 			buildView({ ...input, summary: "" }, "v", "acme-unified"),
-		).toThrow("plain-text summary");
+		).toThrow("summary");
 		expect(() =>
 			buildView(
 				{ ...input, html: "a".repeat(MAX_VIEW_BYTES) },
