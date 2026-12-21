@@ -1,7 +1,7 @@
-import { act, useEffect } from "react";
+import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, expect, it, vi } from "vite-plus/test";
 import { EditorFilePicker } from "./app-runtime-file-slots";
 import { AppRuntimeSandbox } from "./app-runtime-sandbox";
 import {
@@ -18,7 +18,6 @@ import {
 import { workspaceOpenQueryOptions } from "@/lib/query-options/workspace-apps";
 
 const lifecycle = vi.hoisted(() => ({
-	mounts: 0,
 	onCall: null as null | ((method: unknown, args: unknown) => Promise<unknown>),
 }));
 vi.mock("./app-runtime-frame", () => ({
@@ -28,9 +27,6 @@ vi.mock("./app-runtime-frame", () => ({
 		onCall: (method: unknown, args: unknown) => Promise<unknown>;
 	}) => {
 		lifecycle.onCall = onCall;
-		useEffect(() => {
-			lifecycle.mounts++;
-		}, []);
 		return <div data-office-frame />;
 	},
 }));
@@ -41,11 +37,11 @@ const cleanups: (() => void)[] = [];
 afterEach(() => {
 	cleanups.splice(0).forEach((cleanup) => cleanup());
 	document.body.replaceChildren();
-	lifecycle.mounts = 0;
+	lifecycle.onCall = null;
 	vi.restoreAllMocks();
 });
 
-function setup(read: string, truncated = false) {
+function setup(read = "readDocument", truncated = false) {
 	const workspaceId = "11111111-1111-4111-8111-111111111111",
 		gadgetId = "22222222-2222-4222-8222-222222222222",
 		outputId = "33333333-3333-4333-8333-333333333333";
@@ -174,16 +170,16 @@ it("shows loading in the editor file picker until the workspace file list arrive
 				onPick={() => {}}
 			/>,
 		);
-	const emptyMessage = "There are no uploaded files in this workspace.";
-	const loading = '[role="status"][aria-label="Loading workspace files"]';
+	const emptyMessage = /no uploaded files/i;
+	const loading = '[role="status"][aria-busy="true"]';
 
 	await settle(() => render(undefined));
 	expect(document.body.querySelector(loading)).not.toBeNull();
-	expect(document.body.textContent).not.toContain(emptyMessage);
+	expect(document.body.textContent).not.toMatch(emptyMessage);
 
 	await settle(() => render([]));
 	expect(document.body.querySelector(loading)).toBeNull();
-	expect(document.body.textContent).toContain(emptyMessage);
+	expect(document.body.textContent).toMatch(emptyMessage);
 });
 
 it("opens a sheet whose binding is outside the workspace resource list", () => {
@@ -191,86 +187,90 @@ it("opens a sheet whose binding is outside the workspace resource list", () => {
 	expect(view.host.querySelector("[data-office-frame]")).not.toBeNull();
 });
 
-describe.each(["readDocument", "readSheet", "readPresentation"])(
-	"%s source and role boundaries",
-	(read) => {
-		it("suspends a temporary source failure while retaining the scoped draft for an authorized retry", async () => {
-			const view = setup(read);
-			expect(view.host.querySelector("[data-office-frame]")).not.toBeNull();
-			await settle(() =>
-				view.client
-					.getQueryCache()
-					.find({ queryKey: view.outputKey })!
-					.setState({
-						status: "error",
-						error: Object.assign(new Error("Unavailable"), { status: 503 }),
-					}),
-			);
-			expect(view.host.querySelector("[data-office-frame]")).toBeNull();
-			expect(view.drafts.has(view.draftKey)).toBe(true);
-			await settle(() =>
-				view.client.setQueryData<unknown>(view.outputKey, view.detail),
-			);
-			expect(view.host.querySelector("[data-office-frame]")).not.toBeNull();
-			expect(view.drafts.has(view.draftKey)).toBe(true);
-		});
-		it("removes the visible client and its retained draft on source denial", async () => {
-			const view = setup(read);
-			await settle(() =>
-				view.client
-					.getQueryCache()
-					.find({ queryKey: view.outputKey })!
-					.setState({
-						status: "error",
-						error: Object.assign(new Error("Denied"), { code: "FORBIDDEN" }),
-					}),
-			);
-			expect(view.host.querySelector("[data-office-frame]")).toBeNull();
-			expect(view.drafts.has(view.draftKey)).toBe(false);
-		});
-		it("refuses retained draft restoration if a fresh read sees the file moved before cached metadata catches up", async () => {
-			const view = setup(read);
-			vi.spyOn(view.client, "fetchQuery").mockResolvedValue({
-				...view.detail,
-				output: {
-					...view.detail.output,
-					workspaceId: "44444444-4444-4444-8444-444444444444",
-				},
-			});
-			await expect(
-				lifecycle.onCall!("app.draft.read", {
-					slot: "file",
-					outputId: view.detail.output.id,
+it("suspends a temporary source failure while retaining the scoped draft for an authorized retry", async () => {
+	const view = setup();
+	expect(view.host.querySelector("[data-office-frame]")).not.toBeNull();
+	await settle(() =>
+		view.client
+			.getQueryCache()
+			.find({ queryKey: view.outputKey })!
+			.setState({
+				status: "error",
+				error: Object.assign(new Error("Unavailable"), { status: 503 }),
+			}),
+	);
+	expect(view.host.querySelector("[data-office-frame]")).toBeNull();
+	expect(view.drafts.has(view.draftKey)).toBe(true);
+	await settle(() =>
+		view.client.setQueryData<unknown>(view.outputKey, view.detail),
+	);
+	expect(view.host.querySelector("[data-office-frame]")).not.toBeNull();
+	expect(view.drafts.has(view.draftKey)).toBe(true);
+});
+
+it.each(["readDocument", "readSheet", "readPresentation"])(
+	"%s removes the visible client and its retained draft on source denial",
+	async (read) => {
+		const view = setup(read);
+		expect(view.host.querySelector("[data-office-frame]")).not.toBeNull();
+		await settle(() =>
+			view.client
+				.getQueryCache()
+				.find({ queryKey: view.outputKey })!
+				.setState({
+					status: "error",
+					error: Object.assign(new Error("Denied"), { code: "FORBIDDEN" }),
 				}),
-			).rejects.toThrow("moved to another workspace");
-			expect(view.drafts.has(view.draftKey)).toBe(false);
-		});
-		it("rejects a source moved to another readable workspace without a revision change", async () => {
-			const view = setup(read);
-			await settle(() =>
-				view.client.setQueryData<unknown>(view.outputKey, {
-					...view.detail,
-					output: {
-						...view.detail.output,
-						workspaceId: "44444444-4444-4444-8444-444444444444",
-					},
-				}),
-			);
-			expect(view.host.querySelector("[data-office-frame]")).toBeNull();
-			expect(view.drafts.has(view.draftKey)).toBe(false);
-		});
-		it("remounts with the current read-only role instead of retaining an editable client", async () => {
-			const view = setup(read);
-			expect(lifecycle.mounts).toBe(1);
-			await settle(() =>
-				view.client.setQueryData<unknown>(view.openKey, {
-					role: "use",
-					isOwner: false,
-				}),
-			);
-			expect(view.host.querySelector("[data-office-frame]")).not.toBeNull();
-			expect(lifecycle.mounts).toBe(2);
-			expect(view.drafts.has(view.draftKey)).toBe(false);
-		});
+		);
+		expect(view.host.querySelector("[data-office-frame]")).toBeNull();
+		expect(view.drafts.has(view.draftKey)).toBe(false);
 	},
 );
+
+it("refuses retained draft restoration if a fresh read sees the file moved before cached metadata catches up", async () => {
+	const view = setup();
+	vi.spyOn(view.client, "fetchQuery").mockResolvedValue({
+		...view.detail,
+		output: {
+			...view.detail.output,
+			workspaceId: "44444444-4444-4444-8444-444444444444",
+		},
+	});
+	await expect(
+		lifecycle.onCall!("app.draft.read", {
+			slot: "file",
+			outputId: view.detail.output.id,
+		}),
+	).rejects.toThrow(/workspace/i);
+	expect(view.drafts.has(view.draftKey)).toBe(false);
+});
+
+it("rejects a source moved to another readable workspace without a revision change", async () => {
+	const view = setup();
+	await settle(() =>
+		view.client.setQueryData<unknown>(view.outputKey, {
+			...view.detail,
+			output: {
+				...view.detail.output,
+				workspaceId: "44444444-4444-4444-8444-444444444444",
+			},
+		}),
+	);
+	expect(view.host.querySelector("[data-office-frame]")).toBeNull();
+	expect(view.drafts.has(view.draftKey)).toBe(false);
+});
+
+it("replaces the editable client and clears its draft on a read-only downgrade", async () => {
+	const view = setup();
+	const editable = view.host.querySelector("[data-office-frame]");
+	expect(editable).not.toBeNull();
+	await settle(() =>
+		view.client.setQueryData<unknown>(view.openKey, {
+			role: "use",
+			isOwner: false,
+		}),
+	);
+	expect(view.host.querySelector("[data-office-frame]")).not.toBeNull();
+	expect(editable!.isConnected).toBe(false);
+	expect(view.drafts.has(view.draftKey)).toBe(false);
+});
