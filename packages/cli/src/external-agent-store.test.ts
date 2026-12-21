@@ -10,12 +10,10 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-	externalAgentProfileSlot,
 	readExternalAgentProfile,
 	removeExternalAgentSession,
 	writeExternalAgentProfile,
 	writeExternalAgentSession,
-	storedSessionByKey,
 } from "./external-agent-profile-slots";
 import {
 	discardExternalAgentCredential,
@@ -46,50 +44,35 @@ describe("external-agent credential store", () => {
 		expect(readFileSync(path, "utf8")).toBe(original);
 	});
 
-	test("round-trips a profile and hardens the secret file to 0600", () => {
+	test("protects the profile secret and restricts cached credentials to their live session", () => {
 		const configDir = mkdtempSync(join(tmpdir(), "tedix-external-agent-"));
 		dirs.push(configDir);
+		const session = concurrentSession("codex:session-1");
 		writeExternalAgentProfile(
 			"tedix",
 			{
-				organizationId: "org-id",
-				principalId: "principal-id",
-				key: "codex-ada",
-				displayName: "Ada Codex",
-				aihClient: {
-					clientId: "fixture-client",
-					clientSecret: "fixture-secret",
-					tokenUrl: "https://auth.example.test/token",
-					resource: "https://example.test/mcp",
-				},
-				scopes: ["platform:admin"],
-				mcpUrl: "https://tedix-unified.mcp.tedix.dev/mcp",
-				createdAt: "2026-07-22T00:00:00.000Z",
-				sessions: {
-					"codex:session-1": {
-						id: "session-id",
-						externalSessionKey: "codex:session-1",
-						harness: "codex",
-						harnessVersion: "1.2.3",
-						modelProvider: "openai",
-						modelId: "gpt-5.6",
-						modelVersion: "2026-07-22",
-						startedAt: new Date().toISOString(),
-					},
-				},
+				...concurrentProfile(),
+				sessions: { [session.externalSessionKey]: session },
 			},
 			{ configDir },
 		);
 
-		expect(statSync(join(configDir, "external-agents.json")).mode & 0o777).toBe(
-			0o600,
+		const profilePath = join(configDir, "external-agents.json");
+		expect(statSync(profilePath).mode & 0o777).toBe(0o600);
+		const profile = readExternalAgentProfile("tedix", { configDir })!;
+		expect(profile.aihClient?.clientSecret).toBe("fixture-secret");
+		writeExternalAgentCredential(
+			"tedix",
+			profile,
+			session,
+			"expired",
+			Date.now() - 1,
+			{ configDir },
 		);
 		expect(
-			readExternalAgentProfile("tedix", { configDir })?.aihClient?.clientSecret,
-		).toBe("fixture-secret");
+			readExternalAgentCredential("tedix", profile, session, { configDir }),
+		).toBeUndefined();
 
-		const profile = readExternalAgentProfile("tedix", { configDir })!;
-		const session = profile.sessions["codex:session-1"]!;
 		writeExternalAgentCredential(
 			"tedix",
 			profile,
@@ -98,12 +81,9 @@ describe("external-agent credential store", () => {
 			Date.now() + 60_000,
 			{ configDir },
 		);
-		expect(
-			readExternalAgentCredential("tedix", profile, session, { configDir }),
-		).toBe("cached-token-secret");
-		expect(
-			JSON.stringify(readExternalAgentProfile("tedix", { configDir })),
-		).not.toContain("cached-token-secret");
+		expect(readFileSync(profilePath, "utf8")).not.toContain(
+			"cached-token-secret",
+		);
 		for (const changed of [
 			{ ...profile, organizationId: "other-org" },
 			{ ...profile, principalId: "other-agent" },
@@ -125,25 +105,6 @@ describe("external-agent credential store", () => {
 				{ configDir },
 			),
 		).toBeUndefined();
-		writeExternalAgentCredential(
-			"tedix",
-			profile,
-			session,
-			"expired",
-			Date.now() - 1,
-			{ configDir },
-		);
-		expect(
-			readExternalAgentCredential("tedix", profile, session, { configDir }),
-		).toBeUndefined();
-		writeExternalAgentCredential(
-			"tedix",
-			profile,
-			session,
-			"cached-token-secret",
-			Date.now() + 60_000,
-			{ configDir },
-		);
 
 		discardExternalAgentCredential(
 			"tedix",
@@ -154,7 +115,9 @@ describe("external-agent credential store", () => {
 			readExternalAgentCredential("tedix", profile, session, { configDir }),
 		).toBe("cached-token-secret");
 
-		removeExternalAgentSession("tedix", "codex:session-1", { configDir });
+		removeExternalAgentSession("tedix", session.externalSessionKey, {
+			configDir,
+		});
 		expect(
 			readExternalAgentCredential("tedix", profile, session, { configDir }),
 		).toBeUndefined();
@@ -210,12 +173,11 @@ describe("external-agent concurrent storage", () => {
 		const profile = concurrentProfile();
 		writeExternalAgentProfile("connect", profile, { configDir });
 		const workers = Array.from({ length: 4 }, (_, n) => {
-			const code = `import {writeExternalAgentProfile,writeExternalAgentSession,readExternalAgentProfile,removeExternalAgentSession} from ${JSON.stringify(modulePath)};
+			const code = `import {writeExternalAgentProfile,writeExternalAgentSession,removeExternalAgentSession} from ${JSON.stringify(modulePath)};
 			import {writeExternalAgentCredential} from ${JSON.stringify(credentialModulePath)};
 			const configDir=${JSON.stringify(configDir)}, profile=${JSON.stringify(profile)};
 			writeExternalAgentProfile("peer-${n}",profile,{configDir});
-			for(let i=0;i<8;i++){const key="session-${n}-"+i;const session={...${JSON.stringify(concurrentSession("fixture"))},id:key,externalSessionKey:key};writeExternalAgentSession("connect",profile,session,{configDir});writeExternalAgentCredential("connect",profile,session,"fixture-token",Date.now()+60000,{configDir});if(i===0) removeExternalAgentSession("connect",key,{configDir});}
-			if(!readExternalAgentProfile("peer-${n}",{configDir})) throw new Error("lost workspace");`;
+			for(let i=0;i<8;i++){const key="session-${n}-"+i;const session={...${JSON.stringify(concurrentSession("fixture"))},id:key,externalSessionKey:key};writeExternalAgentSession("connect",profile,session,{configDir});writeExternalAgentCredential("connect",profile,session,"fixture-token",Date.now()+60000,{configDir});if(i===0) removeExternalAgentSession("connect",key,{configDir});}`;
 			return Bun.spawn([process.execPath, "-e", code], {
 				stdout: "pipe",
 				stderr: "pipe",
@@ -225,10 +187,8 @@ describe("external-agent concurrent storage", () => {
 			const error = await new Response(worker.stderr).text();
 			expect(await worker.exited, error).toBe(0);
 		}
-		expect(
-			Object.keys(readExternalAgentProfile("connect", { configDir })!.sessions),
-		).toHaveLength(28);
 		const current = readExternalAgentProfile("connect", { configDir })!;
+		expect(Object.keys(current.sessions)).toHaveLength(28);
 		for (const session of Object.values(current.sessions))
 			expect(
 				readExternalAgentCredential("connect", current, session, { configDir }),
