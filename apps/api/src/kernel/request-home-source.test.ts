@@ -15,6 +15,8 @@ import type { BaseContext } from "../rpc/orpc";
 import { captureHomeKernelRequest } from "./request-home-capture";
 import { reconcileHomeKernelRequest } from "./request-home-reconcile";
 import { readKernelRequestPolicy } from "./request-policy";
+import * as reconcileBudget from "./request-reconcile-budget";
+import { reconcileDueHomeKernelRequests } from "./request-reconcile-due";
 const config = vi.hoisted(() => ({
 	value: {
 		version: 1,
@@ -179,6 +181,66 @@ describe("Home request source adapter", () => {
 			delivery: { status: "acknowledged", receiptRef: "reply-one" },
 		});
 	});
+	it.each([
+		{ failure: "missing pointer", outputMessageId: null },
+		{ failure: "missing reply", outputMessageId: "answer-one" },
+		{ failure: "lookup deadline", outputMessageId: "answer-one" },
+	])(
+		"stops scheduling after the grace period and reader limit: $failure",
+		async ({ failure, outputMessageId }) => {
+			vi.useFakeTimers({ toFake: ["Date"] });
+			const read = vi.spyOn(reconcileBudget, "kernelReconcileRead");
+			if (failure === "lookup deadline")
+				read.mockRejectedValue(
+					new reconcileBudget.KernelReconcileDeferred(
+						"Reconcile read deferred",
+					),
+				);
+			try {
+				vi.setSystemTime(now);
+				const { context, db, runs } = await fixture(undefined, true);
+				const orgId = "org-example";
+				const readRequest = async () =>
+					(await getHomeKernelRequest(db, orgId, "run-one"))!;
+				const row = await readRequest();
+				await reconcileHomeKernelRequest(
+					context,
+					row,
+					(await readKernelRequestPolicy(context, orgId))!,
+				);
+				await db.update(runs).set({ outputMessageId });
+
+				vi.setSystemTime(Date.parse(now) + 14 * 60_000);
+				await reconcileDueHomeKernelRequests(context, orgId);
+				const waiting = await readRequest();
+				expect(waiting.snapshot.state).toBe("running");
+				expect(waiting.snapshot.readerRecoveryAttempts).toBe(0);
+
+				vi.setSystemTime(Date.parse(now) + 15 * 60_000);
+				for (let count = 1; count <= 3; count++) {
+					await reconcileDueHomeKernelRequests(context, orgId);
+					expect((await readRequest()).snapshot.readerRecoveryAttempts).toBe(
+						count,
+					);
+					vi.setSystemTime(Date.now() + config.value.retryMs);
+				}
+				const closed = await readRequest();
+				expect(closed).toMatchObject({
+					nextDueAt: null,
+					nextAction: "reader_recovery_exhausted",
+					snapshot: { state: "cancelled" },
+				});
+				expect(await reconcileDueHomeKernelRequests(context, orgId)).toBe(0);
+				expect((await readRequest()).version).toBe(closed.version);
+				expect(await db.select().from(coreTable(db, workItemComments))).toEqual(
+					[],
+				);
+			} finally {
+				read.mockRestore();
+				vi.useRealTimers();
+			}
+		},
+	);
 	it("carries a real durable source through canonical Work, target readback and acknowledged report", async () => {
 		const { context, db, runs, events } = await fixture();
 		const row = (await getHomeKernelRequest(db, "org-example", "run-one"))!;

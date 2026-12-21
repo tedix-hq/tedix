@@ -64,7 +64,11 @@ export async function listDueKernelRequestsWithHomeRuns(
 				requiredCapabilities: work.requiredCapabilities,
 				requiredAuthorities: work.requiredAuthorities,
 			},
-			attempt: { id: attempt.id, outcome: attempt.outcome },
+			attempt: {
+				id: attempt.id,
+				outcome: attempt.outcome,
+				finishedAt: attempt.finishedAt,
+			},
 		})
 		.from(kernelRequests)
 		.leftJoin(

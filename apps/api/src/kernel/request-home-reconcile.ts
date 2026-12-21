@@ -29,6 +29,8 @@ import {
 	kernelReconcileRead,
 } from "./request-reconcile-budget";
 
+const HOME_REPLY_GRACE_MS = 15 * 60_000;
+
 /** Execution links come from canonical Work or the admitted Home submission. */
 export async function reconcileHomeKernelRequest(
 	context: BaseContext,
@@ -147,26 +149,41 @@ export async function reconcileHomeKernelRequest(
 			now(),
 		);
 	const reader = kernelAcceptanceReader(context, row, policy);
+	const replyGraceEndsAt =
+		(Date.parse(attempt.finishedAt ?? "") || 0) + HOME_REPLY_GRACE_MS;
+	// Only the scheduled path catches reader failures and records retry state.
+	const countReplyFailure = () =>
+		canonical !== undefined && Date.now() >= replyGraceEndsAt;
+	const readHomeResponse = async () => {
+		try {
+			return await kernelReconcileRead(() => reader.readHomeResponse!());
+		} catch (error) {
+			// After the grace period, even repeatedly timing out must spend the
+			// scheduler's reader-recovery budget.
+			if (error instanceof KernelReconcileDeferred && countReplyFailure())
+				throw new Error("Home reply lookup timed out", { cause: error });
+			throw error;
+		}
+	};
 	if (
 		attempt.outcome === "succeeded" &&
 		row.snapshot.checks.every((c) => c.kind === "home_response") &&
 		(row.snapshot.state === "running" || row.snapshot.state === "verifying") &&
 		!row.snapshot.delivery
 	) {
-		// Execution settlement can precede the ordinary child reply.
-		// Wait for that durable reply without spending the target-probe retry budget.
-		if (
-			run.status !== "completed" ||
-			run.conversationId !== row.conversationId ||
-			!run.outputMessageId
-		) {
-			await project();
-			return row;
-		}
+		// Work can settle before Home writes its reply. After the grace period
+		// let the scheduler count failed reads against maxReaderAttempts.
 		try {
-			await kernelReconcileRead(() => reader.readHomeResponse!());
+			if (
+				run.status !== "completed" ||
+				run.conversationId !== row.conversationId ||
+				!run.outputMessageId
+			)
+				throw new Error("Home response is not settled");
+			await readHomeResponse();
 		} catch (error) {
-			if (error instanceof KernelReconcileDeferred) throw error;
+			if (countReplyFailure() || error instanceof KernelReconcileDeferred)
+				throw error;
 			await project();
 			return row;
 		}
@@ -206,9 +223,7 @@ export async function reconcileHomeKernelRequest(
 					if (
 						current.snapshot.checks.every((c) => c.kind === "home_response")
 					) {
-						const receipt = await kernelReconcileRead(() =>
-							reader.readHomeResponse!(),
-						);
+						const receipt = await readHomeResponse();
 						if (receipt.attemptId !== current.snapshot.attemptId)
 							throw new Error("Home attempt superseded");
 						return { status: "acknowledged", receiptRef: receipt.receiptRef };
