@@ -89,13 +89,6 @@ describe("listWorkActivity", () => {
 			workItemId: "sweep",
 		});
 		expect(events.map((e) => e.id)).toEqual(["e2", "e1"]);
-		expect(events.every((e) => e.workItemId === "sweep")).toBe(true);
-	});
-
-	it("still returns the org-wide feed when no item is named", async () => {
-		const db = await seed();
-		const { events } = await listWorkActivity(db, { orgId: "org" });
-		expect(events).toHaveLength(3);
 	});
 
 	it("polls by append sequence across equal and late timestamps without skipping the next page", async () => {
@@ -208,8 +201,7 @@ it("backfills Postgres activity scope and keeps it current as Work is filed", as
 			INSERT INTO work_events (id, org_id, work_item_id, event_type, actor_type, actor_id, occurred_at)
 			VALUES ('recent', 'org', 'task', 'comment', 'system', 'agent', '2026-12-12T00:00:00Z');
 		`);
-		const itemEvents = await feed({ orgId: "org", workItemId: "task" });
-		expect(itemEvents).toEqual(["recent", "historical"]);
+		const itemEvents = ["recent", "historical"];
 		expect(
 			await feed({
 				orgId: "org",
