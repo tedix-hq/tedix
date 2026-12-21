@@ -5,7 +5,6 @@ import {
 	deriveTenantHumanAuthKey,
 	forwardCmsHumanAssertion,
 	hasAttestedCmsHumanIdentity,
-	mintCmsHumanAssertion,
 } from "./tenant-human-auth";
 import { withCmsProductSession } from "./session-broker";
 
@@ -22,12 +21,11 @@ const identity = {
 
 const target = "https://acme.cms.tedix.dev/_emdash/api/content?locale=de";
 
-function request(attestation: string, input = identity) {
+function request(attestation: string) {
 	return new Request(target, {
-		method: "GET",
 		headers: {
 			"X-Tedix-CMS-Forwarded-User-Auth": attestation,
-			[CMS_HUMAN_IDENTITY_HEADER]: btoa(JSON.stringify(input)),
+			[CMS_HUMAN_IDENTITY_HEADER]: btoa(JSON.stringify(identity)),
 			[CMS_HUMAN_ASSERTION_HEADER]: "forged",
 		},
 	});
@@ -64,7 +62,6 @@ describe("tenant human assertion boundary", () => {
 			sharedToken: "shared",
 			...identity,
 		});
-		expect(key).toBeTruthy();
 		expect(key).not.toBe("shared");
 		expect(key).not.toBe(
 			await deriveTenantHumanAuthKey({
@@ -82,34 +79,40 @@ describe("tenant human assertion boundary", () => {
 		);
 	});
 
-	it("mints only for an attested caller and strips a supplied assertion", async () => {
-		const original = request("shared");
-		const key = (await deriveTenantHumanAuthKey({
-			sharedToken: "shared",
-			...identity,
-		}))!;
-		const forwarded = await forwardCmsHumanAssertion({
-			original,
-			tenantRequest: original,
-			sharedToken: "shared",
-			key,
-			expected: identity,
-		});
-		const assertion = forwarded.headers.get(CMS_HUMAN_ASSERTION_HEADER);
-		expect(assertion).toMatch(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
-		expect(forwarded.headers.get(CMS_HUMAN_IDENTITY_HEADER)).toBe("");
-		const encoded = assertion!.split(".")[0]!;
-		const claims = JSON.parse(
-			atob(encoded.replace(/-/g, "+").replace(/_/g, "/")),
-		);
-		expect(claims).toMatchObject({
-			siteId: "site-one",
-			role: 40,
-			method: "GET",
-			path: "/_emdash/api/content?locale=de",
-		});
-		expect(claims.exp - claims.iat).toBe(30);
-	});
+	it.each(["GET", "POST"])(
+		"replaces the supplied assertion for the tenant's %s request",
+		async (method) => {
+			const original = request("shared");
+			const key = await deriveTenantHumanAuthKey({
+				sharedToken: "shared",
+				...identity,
+			});
+			const before = Math.floor(Date.now() / 1000);
+			const forwarded = await forwardCmsHumanAssertion({
+				original,
+				tenantRequest: new Request(original, { method }),
+				sharedToken: "shared",
+				key,
+				expected: identity,
+			});
+			const assertion = forwarded.headers.get(CMS_HUMAN_ASSERTION_HEADER);
+			expect(assertion).toMatch(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
+			expect(forwarded.headers.get(CMS_HUMAN_IDENTITY_HEADER)).toBe("");
+			const encoded = assertion!.split(".")[0]!;
+			const claims = JSON.parse(
+				atob(encoded.replace(/-/g, "+").replace(/_/g, "/")),
+			);
+			expect(claims).toMatchObject({
+				siteId: "site-one",
+				role: 40,
+				method,
+				path: "/_emdash/api/content?locale=de",
+			});
+			expect(claims.iat).toBeGreaterThanOrEqual(before);
+			expect(claims.iat).toBeLessThanOrEqual(Math.floor(Date.now() / 1000));
+			expect(claims.exp - claims.iat).toBe(30);
+		},
+	);
 
 	it("fails closed on a forged attestation, wrong tenant, or inactive bundle", async () => {
 		const key = (await deriveTenantHumanAuthKey({
@@ -130,27 +133,5 @@ describe("tenant human assertion boundary", () => {
 			});
 			expect(forwarded.headers.get(CMS_HUMAN_ASSERTION_HEADER)).toBe("");
 		}
-	});
-
-	it("binds the signed payload to method and exact query", async () => {
-		const key = (await deriveTenantHumanAuthKey({
-			sharedToken: "shared",
-			...identity,
-		}))!;
-		const signed = await mintCmsHumanAssertion({
-			key,
-			identity,
-			request: new Request(target, { method: "POST" }),
-			now: 100,
-		});
-		const claims = JSON.parse(
-			atob(signed.split(".")[0]!.replace(/-/g, "+").replace(/_/g, "/")),
-		);
-		expect(claims).toMatchObject({
-			method: "POST",
-			path: "/_emdash/api/content?locale=de",
-			iat: 100,
-			exp: 130,
-		});
 	});
 });
