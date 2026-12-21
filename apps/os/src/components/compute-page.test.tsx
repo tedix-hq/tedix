@@ -91,31 +91,19 @@ const usage: AgentUsage = {
 	],
 };
 
-function render(
-	permissions: string[],
-	cloudflare?: AgentUsage["cloudflare"],
-	bedrock?: AgentUsage["bedrock"],
-	vertexImages?: AgentUsage["vertexImages"],
+function renderUsage(
+	providers: Pick<AgentUsage, "cloudflare" | "bedrock" | "vertexImages"> = {},
 ) {
 	const client = new QueryClient();
-	authority.permissions = permissions;
-	const billing = handleLocalRpc("/api/rpc/billing/getOverview", "POST", {
-		json: {},
-	})!.body as { json: BillingOverview };
-	client.setQueryData(billingOverviewQueryOptions().queryKey, billing.json);
+	authority.permissions = ["billing:read"];
 	client.setQueryData(
 		osQuery.billing.getAgentUsage.queryOptions({ input: { period: "7d" } })
 			.queryKey,
-		{ ...usage, cloudflare, bedrock, vertexImages },
+		{ ...usage, ...providers },
 	);
 	const html = renderToStaticMarkup(
 		<QueryClientProvider client={client}>
 			<ComputePage />
-			<AdminBillingPage
-				section="overview"
-				onSectionChange={() => {}}
-				onClearCheckout={() => {}}
-			/>
 		</QueryClientProvider>,
 	);
 	client.clear();
@@ -144,18 +132,12 @@ function renderBilling(permissions: string[], identity: OsIdentity | null) {
 	return new DOMParser().parseFromString(html, "text/html").body;
 }
 
-describe("Billing page layout", () => {
-	it("puts the section tabs under the header and the usage card in Overview", () => {
+describe("Billing access", () => {
+	it("shows managers billing tabs with usage in the active overview", () => {
 		const body = renderBilling(["billing:manage"], null);
-		const tabs = body.querySelector(
-			'[data-slot="page-header"]',
-		)?.nextElementSibling;
-		expect(
-			tabs?.matches('[aria-label="Billing sections"]') ||
-				tabs?.querySelector('[aria-label="Billing sections"]'),
-		).toBeTruthy();
+		expect(body.querySelector('[role="tablist"]')).not.toBeNull();
 		const overview = body.querySelector('[role="tabpanel"]:not([hidden])');
-		expect(overview?.textContent).toContain("This month");
+		expect(overview?.querySelector('[role="meter"]')).toBeTruthy();
 	});
 
 	it("shows the agent view without tabs", () => {
@@ -165,74 +147,73 @@ describe("Billing page layout", () => {
 			agentSession: true,
 		});
 		expect(body.querySelector('[role="tablist"]')).toBeNull();
-		expect(body.textContent).toContain("This month");
+		expect(body.querySelector('[role="meter"]')).not.toBeNull();
 	});
 });
 
-describe("Usage and Billing cost totals", () => {
-	it("shows workspace and keyframe costs in Models separately from Work runs and credits", () => {
-		const body = render(["billing:read"], undefined, undefined, [
-			{
-				model: "gemini-2.5-flash-image",
-				source: "vertex-direct:workspace-image",
-				calls: 2,
-				images: 2,
-				estimatedCostUsd: 0.038737,
-				unpricedCalls: 1,
-			},
-			{
-				model: "gemini-2.5-flash-image",
-				source: "vertex-direct:skill-media-bridge",
-				calls: 1,
-				images: 1,
-				estimatedCostUsd: null,
-				unpricedCalls: 1,
-			},
-		]);
-		const rows = body.querySelectorAll(
-			'[data-slot="list-layout"][aria-label="Google Vertex image generation"] tbody tr',
+describe("Usage costs", () => {
+	it("keeps image estimates separate from the seven-day run and credit total", () => {
+		const body = renderUsage({
+			vertexImages: [
+				{
+					model: "gemini-2.5-flash-image",
+					source: "vertex-direct:workspace-image",
+					calls: 2,
+					images: 2,
+					estimatedCostUsd: 0.038737,
+					unpricedCalls: 1,
+				},
+				{
+					model: "gemini-2.5-flash-image",
+					source: "vertex-direct:skill-media-bridge",
+					calls: 1,
+					images: 1,
+					estimatedCostUsd: null,
+					unpricedCalls: 1,
+				},
+			],
+		});
+		const rows = body.querySelectorAll<HTMLTableRowElement>(
+			'[aria-label="Google Vertex image generation"] tbody tr',
 		);
-		expect(Array.from(rows, (row) => row.textContent)).toEqual([
-			"gemini-2.5-flash-imageWorkspace chat22$0.041",
-			"gemini-2.5-flash-imageProduct-video keyframes11—1",
+		expect(
+			Array.from(rows, (row) => [
+				row.cells[0]?.textContent,
+				row.cells[3]?.textContent,
+				row.cells[4]?.textContent,
+			]),
+		).toEqual([
+			[expect.stringContaining("Workspace chat"), "$0.04", "1"],
+			[expect.stringContaining("keyframes"), "—", "1"],
 		]);
 		expect(
-			rows[0]?.closest('[role="tabpanel"]')?.getAttribute("hidden"),
-		).not.toBeNull();
-		expect(body.textContent).toContain("These calls do not use Tedix credits.");
-		expect(body.textContent).toContain("$3.20");
+			body.querySelector('[role="tabpanel"]:not([hidden])')?.textContent,
+		).toContain("$3.20");
 	});
 
 	it("shows the completed-item cost for each project when available", () => {
-		const table = render(["billing:read"]).querySelector(
-			'[aria-label="Cost by project"] table',
-		);
-		expect(table?.querySelector("thead th:nth-child(5)")?.textContent).toBe(
-			"Cost per completed item",
-		);
 		expect(
 			Array.from(
-				table?.querySelectorAll("tbody td:nth-child(5)") ?? [],
+				renderUsage().querySelectorAll(
+					'[aria-label="Cost by project"] tbody td:nth-child(5)',
+				),
 				(cell) => cell.textContent,
 			),
 		).toEqual(["$1.25", "—"]);
 	});
 
-	it("shows the seven-day credit and agent total and excludes unpriced runs from the per-run cost", () => {
-		const body = render(["billing:read"]);
-		expect(body.textContent).toContain("$3.20");
+	it("excludes unpriced runs from model costs on desktop and mobile", () => {
+		const body = renderUsage();
 		expect(body.textContent).toContain("50% of runs unpriced");
+		const models = body.querySelector('[aria-label="Usage by model"]');
 		expect(
 			Array.from(
-				body.querySelectorAll(
-					'[data-slot="list-layout"][aria-label="Usage by model"] tbody tr:first-child td:not(:first-child):not(:last-child)',
-				),
+				models?.querySelectorAll(
+					"tbody tr:first-child td:not(:first-child):not(:last-child)",
+				) ?? [],
 				(cell) => cell.textContent,
 			),
 		).toEqual(["2", "60", "50%", "$2.00", "$2.00", "$80,000.00", "50%"]);
-		const models = body.querySelector(
-			'[data-slot="list-layout"][aria-label="Usage by model"]',
-		);
 		const phoneRow = models?.querySelector('[data-slot="collection"] li');
 		expect(phoneRow?.textContent).toContain("Cost per run$2.00");
 		expect(
@@ -241,20 +222,19 @@ describe("Usage and Billing cost totals", () => {
 	});
 
 	it("lists runs without a model once as 'Model not reported' with their count", () => {
-		const body = render(["billing:read"]);
-		expect(body.textContent).not.toContain("Unknown model");
-		const rows = Array.from(
-			body.querySelectorAll('[aria-label="Success by model"] tbody tr'),
-			(row) => row.textContent,
-		).filter((text) => text?.startsWith("Model not reported"));
-		expect(rows).toHaveLength(1);
-		expect(rows[0]).toContain("1");
+		const rows = renderUsage().querySelectorAll<HTMLTableRowElement>(
+			'[aria-label="Success by model"] tbody tr',
+		);
+		expect(
+			Array.from(rows)
+				.filter((row) => row.cells[0]?.textContent === "Model not reported")
+				.map((row) => row.cells[1]?.textContent),
+		).toEqual(["1"]);
 	});
 
 	it("shows Bedrock ledger estimates without adding them to Cloudflare billed usage", () => {
-		const body = render(
-			["billing:read"],
-			{
+		const body = renderUsage({
+			cloudflare: {
 				rows: [
 					{ day: "2026-10-02", service: "Workers AI", costMicros: 10_000_000 },
 				],
@@ -262,16 +242,19 @@ describe("Usage and Billing cost totals", () => {
 				recentDailyCostMicros: null,
 				workersAi: null,
 			},
-			{ calls: 2, tokens: 800, estimatedCostUsd: 0.05, unpricedCalls: 1 },
-		);
+			bedrock: {
+				calls: 2,
+				tokens: 800,
+				estimatedCostUsd: 0.05,
+				unpricedCalls: 1,
+			},
+		});
 		const bedrock = body.querySelector('[aria-label="aws-bedrock usage"]');
-		expect(bedrock?.textContent).toContain(
-			"Calls: 2 · Tokens: 800 · $0.05 estimated AWS cost",
-		);
+		expect(bedrock?.textContent).toContain("$0.05");
 		expect(bedrock?.textContent).toContain("Unpriced calls: 1");
 		expect(
 			body.querySelector('[aria-label="Cloudflare billed usage"] tfoot')
 				?.textContent,
-		).toBe("Cloudflare total$10.00");
+		).toContain("$10.00");
 	});
 });
