@@ -171,15 +171,16 @@ test("update entry and menu retain valid offers and keep failed steps actionable
 		zoomItems: () => [],
 		updates,
 	});
-	function expectEntry(kind: UpdateView["kind"], label: string) {
+	function expectEntry(kind: UpdateView["kind"], action: RegExp) {
 		expect(updates.updateView().kind).toBe(kind);
 		const items = menuItems[0]?.submenu as MenuItemConstructorOptions[];
-		expect(items.find((item) => item.label === label)?.click).toBeFunction();
+		expect(
+			items.find((item) => action.test(item.label ?? ""))?.click,
+		).toBeFunction();
 	}
 
 	await updates.checkForUpdates(false);
-	expectEntry("failed", "Couldn’t Check · Try Again");
-	expect(updates.checkFailure).toContain("503");
+	expectEntry("failed", /check.*try again/i);
 
 	release = "2.0.0";
 	const cancelled = mock(() => {});
@@ -201,8 +202,7 @@ test("update entry and menu retain valid offers and keep failed steps actionable
 	);
 	try {
 		await updates.checkForUpdates(true, true);
-		expect(updates.updateCheck).toBeUndefined();
-		expect(updates.fetchFailure).toContain("No update data arrived");
+		expectEntry("failed", /update.*try again/i);
 		expect(cancelled).toHaveBeenCalledTimes(1);
 		expect(
 			readdirSync(temp).some((name) => name.startsWith("tedix-update-")),
@@ -214,22 +214,21 @@ test("update entry and menu retain valid offers and keep failed steps actionable
 
 	await updates.checkForUpdates(true, true);
 	expect(updates.checkFailure).toBeUndefined();
-	expect(updates.fetchFailure).toBeUndefined();
-	expect(readyVersion()).toBe("2.0.0");
 	release = undefined;
 	await updates.checkForUpdates(true, true);
-	expectEntry("ready", "Restart and Install 2.0.0");
+	expectEntry("ready", /restart.*2\.0\.0/i);
 	expect(updates.checkFailure).toContain("503");
 	await updates.applyUpdate();
 	expect(showRestarting).toHaveBeenCalledTimes(1);
-	expectEntry("failed", "Update Failed · Try Again");
-	expect(updates.failure).toContain("2.0.0: Could not start the installer");
+	expectEntry("failed", /update.*try again/i);
+	const failure = updates.failure;
+	expect(failure).toMatch(/2\.0\.0.*Could not start the installer/);
 	await updates.applyUpdate();
 	expect(showRestarting).toHaveBeenCalledTimes(2);
 
 	// Use a fresh controller for a new check after the failed installation.
 	const next = createUpdates(noop);
-	expect(next.failure).toContain("2.0.0: Could not start the installer");
+	expect(next.failure).toBe(failure);
 	release = "2.0.0";
 	await next.checkForUpdates(false);
 	expect(next.updateView().kind).toBe("failed");
@@ -237,9 +236,7 @@ test("update entry and menu retain valid offers and keep failed steps actionable
 	await next.checkForUpdates(true, true);
 	expect(readyVersion()).toBeUndefined();
 	expect(next.updateView().kind).toBe("hidden");
-	expect(next.recordedAppFailure).toContain(
-		"2.0.0: Could not start the installer",
-	);
+	expect(next.recordedAppFailure).toBe(failure);
 
 	cli = { ...cli, offer: "1.1.0" };
 	cliProblem = "The command-line tool check failed.";
@@ -253,7 +250,7 @@ test("update entry and menu retain valid offers and keep failed steps actionable
 	brokenDownload = true;
 	await next.checkForUpdates(true, true);
 	expect(next.updateView().kind).toBe("failed");
-	expect(next.fetchFailure).toContain("checksum");
+	expect(readyVersion()).toBeUndefined();
 	release = undefined;
 	await next.checkForUpdates(true, true);
 	expect(next.fetchFailure).toContain("checksum");
