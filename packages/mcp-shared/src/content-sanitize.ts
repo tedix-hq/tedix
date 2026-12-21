@@ -1,7 +1,7 @@
 /**
- * Sanitize and label content returned by third-party tools.
+ * Sanitize content returned by third-party tools.
  *
- * Mirrors github-mcp-server's `pkg/sanitize` and `pkg/ifc`: text coming back
+ * Mirrors github-mcp-server's `pkg/sanitize`: text coming back
  * from `external` and upstream `mcp` transports can carry prompt-injection
  * payloads — invisible Unicode (zero-width, tag and bidirectional override
  * characters) and unsafe HTML (`<script>`, event handlers, `javascript:`
@@ -13,33 +13,12 @@
  * call — the module is pure.
  */
 
-/** The `_meta` key carrying the gateway's trust label on every tool result. */
-export const TOOL_TRUST_META_KEY = "com.tedix/trust";
-
-export interface ToolTrustLabel {
-	integrity: "trusted" | "untrusted";
-	confidentiality: "public" | "private";
-}
-
-/** Third-party content enters only through these transports. */
-export function isUntrustedTransport(transport: unknown): boolean {
-	return transport === "external" || transport === "mcp";
-}
-
-/**
- * The result label: integrity follows the app's transport (external and
- * upstream-MCP results are third-party content), confidentiality follows the
- * tool row's `sensitiveData` declaration.
- */
-export function resolveToolTrustLabel(input: {
-	transport?: unknown;
-	sensitiveData?: unknown;
-}): ToolTrustLabel {
-	return {
-		integrity: isUntrustedTransport(input.transport) ? "untrusted" : "trusted",
-		confidentiality: input.sensitiveData === true ? "private" : "public",
-	};
-}
+export {
+	isUntrustedTransport,
+	resolveToolTrustLabel,
+	TOOL_TRUST_META_KEY,
+	type ToolTrustLabel,
+} from "./tool-trust-label";
 
 // ---------------------------------------------------------------------------
 // Invisible and bidirectional Unicode
