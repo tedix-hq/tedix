@@ -337,7 +337,9 @@ export function createConversationWorkLinks(host: ConversationWorkLinkHost) {
 			const current = host.store.get<StoredWorkLink>(key);
 			if (!current) continue;
 			let { reconcileAt } = current;
-			if (outcome === "gone") reconcileAt = undefined;
+			// Keep a recheck requested while this one ran, such as on reconnect.
+			if (outcome === "gone" && reconcileAt === link.reconcileAt)
+				reconcileAt = undefined;
 			if (outcome === "more") reconcileAt = Date.now();
 			if (outcome === "retry" && reconcileAt === link.reconcileAt)
 				reconcileAt = Date.now() + WORK_RECONCILE_MS;

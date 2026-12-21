@@ -3818,7 +3818,24 @@ test("a structured background task starts once and recovers a missed settlement 
 	const history = frames.findLast((frame) => frame.type === "ledger.page");
 	expect(history?.events).toEqual(expect.any(Array));
 	expect(JSON.stringify(history?.events)).not.toContain('"type":"work.card"');
-	await runDurableObjectAlarm(ws);
+	// The subscribe's alarm may already be running on its own; wait for it.
+	const runReconciliation = <T>(check: () => Promise<T>) =>
+		vi.waitFor(
+			async () => {
+				await runDurableObjectAlarm(ws);
+				return check();
+			},
+			{ timeout: 5_000 },
+		);
+	await runReconciliation(async () =>
+		expect(
+			await runInDurableObject(
+				ws,
+				(_instance, { storage }) =>
+					storage.kv.get<{ reconcileAt?: number }>(linkKey)!.reconcileAt,
+			),
+		).toBeUndefined(),
+	);
 	expect(await reportTurns()).toHaveLength(0);
 	expect(
 		ofType(
@@ -3833,8 +3850,11 @@ test("a structured background task starts once and recovers a missed settlement 
 	const replay = collectFrames(resumed);
 	replay.send({ type: "subscribe", conversationId: turnId, cursor: null });
 	await replay.got({ type: "caught_up", conversationId: turnId });
-	await runDurableObjectAlarm(ws);
-	const [report] = await reportTurns();
+	const [report] = await runReconciliation(async () => {
+		const turns = await reportTurns();
+		expect(turns).toHaveLength(1);
+		return turns;
+	});
 	expect(report).toMatchObject({
 		text: expect.stringContaining(lesson),
 		runReport: { workItemId, lessonAttemptId: attemptId },
