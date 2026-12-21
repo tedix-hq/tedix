@@ -95,7 +95,7 @@ function readMigration(directory: string, suffix: string) {
 	return readFileSync(new URL(`${name}/migration.sql`, migrations), "utf8");
 }
 
-it("reads valid Work alongside rows with malformed or non-object contracts", async () => {
+it("reads valid Work alongside legacy D1 rows with malformed or non-object contracts", async () => {
 	const { sqlite, db, insert } = d1Fixture();
 	const writeContract = sqlite.prepare(
 		"UPDATE work_items SET acceptance_contract = ? WHERE id = ?",
@@ -205,7 +205,7 @@ describe("listWorkItemsPage filters and counts in SQL", () => {
 		expect(page.data.map(({ id }) => id).sort()).toEqual(["none", "other"]);
 	});
 
-	it("backfills long title matches and keeps the search index current through edits and deletion", async () => {
+	it("backfills long title matches and keeps the D1 search index current through edits and deletion", async () => {
 		const { sqlite, db, insert } = d1Fixture();
 		sqlite.exec(`DROP TRIGGER work_item_title_search_insert;
 			DROP TRIGGER work_item_title_search_update;
@@ -248,14 +248,14 @@ describe("listWorkItemsPage filters and counts in SQL", () => {
 	});
 
 	it("does not dispatch a settled result again until the Work is revised", async () => {
-		const { sqlite, db, insert } = d1Fixture();
-		insert({
+		const { db, insert, engine } = await fixture();
+		await insert({
 			id: "work",
 			disposition: "accepted",
 			executorId: "codex",
 			dispatchState: "ready",
 		});
-		sqlite.exec(`
+		await engine.exec(`
 			INSERT INTO tedis (id,organization_id,name,slug,status) VALUES ('tedi','org-1','Runner','runner','active');
 			INSERT INTO work_admissions (id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at)
 			VALUES ('admission','org-1','work',1,'test','tedi','tedi','admitted','2026-11-19T00:00:00.000Z','2026-11-21T00:00:00.000Z','2026-11-19T00:00:00.000Z');
@@ -263,7 +263,9 @@ describe("listWorkItemsPage filters and counts in SQL", () => {
 			VALUES ('attempt','org-1','work','admission','tedi','tedi','finished','succeeded',1,'2026-11-19T00:00:00.000Z','2026-11-19T00:00:00.000Z','2026-11-21T00:00:00.000Z','2026-11-20T00:00:00.000Z');
 		`);
 		// Rewrite the settled outcome in place; the terminal-state guard would refuse it.
-		sqlite.exec("DROP TRIGGER work_attempt_admission_update_guard");
+		await engine.exec(
+			"ALTER TABLE work_attempts DISABLE TRIGGER work_attempt_admission_update_guard",
+		);
 		const list = () =>
 			listWorkItemsPage(db, {
 				orgId: ORG,
@@ -272,27 +274,29 @@ describe("listWorkItemsPage filters and counts in SQL", () => {
 				now: "2026-11-24T00:00:00.000Z",
 			});
 		expect((await list()).data).toEqual([]);
-		sqlite.exec("UPDATE work_attempts SET outcome='failed' WHERE id='attempt'");
+		await engine.exec(
+			"UPDATE work_attempts SET outcome='failed' WHERE id='attempt'",
+		);
 		expect((await list()).data.map((item) => item.id)).toEqual(["work"]);
-		sqlite.exec(
+		await engine.exec(
 			"UPDATE work_attempts SET outcome='landed_unverified' WHERE id='attempt'",
 		);
 		expect((await list()).data).toEqual([]);
-		sqlite.exec(
-			`UPDATE work_items SET metadata=json_set(metadata,'$.decisionContinuation.at','2026-11-21T00:00:00.000Z') WHERE id='work'`,
+		await engine.exec(
+			`UPDATE work_items SET metadata=jsonb_set(metadata,'{decisionContinuation}','{"at":"2026-11-21T00:00:00.000Z"}') WHERE id='work'`,
 		);
 		expect((await list()).data.map((item) => item.id)).toEqual(["work"]);
-		sqlite.exec("UPDATE work_items SET metadata='{}' WHERE id='work'");
-		sqlite.exec("UPDATE work_items SET version=2 WHERE id='work'");
+		await engine.exec("UPDATE work_items SET metadata='{}' WHERE id='work'");
+		await engine.exec("UPDATE work_items SET version=2 WHERE id='work'");
 		expect((await list()).data.map((item) => item.id)).toEqual(["work"]);
 
 		// Admission still waits on main settlement across Work revisions.
-		sqlite.exec(
+		await engine.exec(
 			`UPDATE work_attempts SET metadata='{"settlement":{"mode":"commit"}}' WHERE id='attempt'`,
 		);
 		expect((await list()).total).toBe(0);
 
-		sqlite.exec(`
+		await engine.exec(`
 			UPDATE work_attempts SET metadata='{}' WHERE id='attempt';
 			INSERT INTO external_agent_principals (id,organization_id,key,display_name,status,credential_binding_type,credential_binding_id,created_by_type,created_by_id)
 			VALUES ('agent','org-1','codex','Codex','active','owner_user','owner','user','owner');
@@ -304,7 +308,7 @@ describe("listWorkItemsPage filters and counts in SQL", () => {
 			VALUES ('retry','org-1','work','retry-admission','external_agent','agent','session','session-key','finished','failed',2,'2026-11-22T00:00:00.000Z','2026-11-22T00:00:00.000Z','2026-11-23T00:00:00.000Z','2026-11-22T00:00:00.000Z','{"dispatchVersion":2,"failureSource":"agent"}');
 		`);
 		expect((await list()).data.map((item) => item.id)).toEqual(["work"]);
-		sqlite.exec("UPDATE work_items SET max_attempts=1 WHERE id='work'");
+		await engine.exec("UPDATE work_items SET max_attempts=1 WHERE id='work'");
 		expect((await list()).total).toBe(0);
 	});
 

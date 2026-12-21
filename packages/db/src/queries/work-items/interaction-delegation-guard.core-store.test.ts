@@ -1,8 +1,8 @@
-import { fileURLToPath } from "node:url";
-import { readMigrationFiles } from "drizzle-orm/migrator";
-import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
-import { createPGliteFacade } from "../../test/pglite-facade";
+import {
+	createMigratedPostgres,
+	type PostgresTestEngine,
+} from "../../test/test-postgres";
 
 const createdAt = "2026-11-01T00:00:00.000Z";
 
@@ -13,16 +13,10 @@ const createdAt = "2026-11-01T00:00:00.000Z";
 // approval undo stamp on resolved delegated interactions. Triggers stay
 // enabled; every write goes through the deployed guard chain.
 describe("work_interaction_delegation_guard on postgres", () => {
-	let engine: PGlite;
+	let engine: PostgresTestEngine;
 	let close: () => unknown;
 	beforeAll(async () => {
-		const fixture = await createPGliteFacade();
-		for (const migration of readMigrationFiles({
-			migrationsFolder: fileURLToPath(
-				new URL("../../../drizzle-pg", import.meta.url),
-			),
-		}))
-			for (const ddl of migration.sql) await fixture.engine.exec(ddl);
+		const fixture = await createMigratedPostgres();
 		engine = fixture.engine;
 		close = fixture.close;
 		await engine.exec(`

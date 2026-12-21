@@ -1,12 +1,10 @@
-import { fileURLToPath } from "node:url";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbQueryClient } from "../../query-client";
 import { createDbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import { createD1Facade } from "../../test/d1-facade";
-import { createPGliteFacade } from "../../test/pglite-facade";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { workAttempts } from "../../schema/work-attempts";
 import { workEvents } from "../../schema/work-events";
@@ -47,13 +45,7 @@ for (const store of ["d1", "postgres"] as const)
 				sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
 				db = createDbQueryClient(createD1Facade(sqlite));
 			} else {
-				const fixture = await createPGliteFacade();
-				for (const migration of readMigrationFiles({
-					migrationsFolder: fileURLToPath(
-						new URL("../../../drizzle-pg", import.meta.url),
-					),
-				}))
-					for (const ddl of migration.sql) await fixture.engine.exec(ddl);
+				const fixture = await createMigratedPostgres();
 				// Table shapes only, as on D1: no writer triggers or foreign keys.
 				await fixture.engine.exec("SET session_replication_role = replica");
 				db = fixture.db as unknown as DbQueryClient;

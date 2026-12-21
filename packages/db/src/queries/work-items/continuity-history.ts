@@ -243,7 +243,9 @@ function latestInIndex<
 		.limit(1);
 	// Aggregating the whole last day can still read hundreds of thousands of
 	// rows. Each format sorts chronologically, so seek its last row instead.
-	const latest = (separator: string, end: string) =>
+	// Postgres locale collations can ignore punctuation, so bound each hour
+	// range with digits instead of relying on '!' sorting after a space.
+	const latest = (start: string, end: string) =>
 		db
 			.select({ value: rows[column] })
 			.from(rows as SQLiteTable)
@@ -251,7 +253,7 @@ function latestInIndex<
 				and(
 					scope(rows),
 					coreStore(db) === "d1" ? indexed : undefined,
-					gte(rows[column], sql`(${lastDay}) || ${separator}`),
+					gte(rows[column], sql`(${lastDay}) || ${start}`),
 					lt(rows[column], sql`(${lastDay}) || ${end}`),
 				),
 			)
@@ -262,7 +264,7 @@ function latestInIndex<
   SELECT (${latest("T", "U")}) AS value UNION ALL SELECT (${latest(" ", "!")}) AS value
  ))`
 		: sql`(SELECT max(${continuityPgTime(sql`value`)}) FROM (
-  SELECT (${latest("T", "U")}) AS value UNION ALL SELECT (${latest(" ", "!")}) AS value
+  SELECT (${latest("T00:", "T24:")}) AS value UNION ALL SELECT (${latest(" 00:", " 24:")}) AS value
  ) history_times)`;
 }
 

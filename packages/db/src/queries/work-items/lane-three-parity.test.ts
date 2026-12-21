@@ -31,8 +31,6 @@ import {
 	type StallRecoveryCursor,
 } from "./stall-recovery-checkpoints";
 import { listStallReceipts } from "./stall-receipts";
-import { fileURLToPath } from "node:url";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { coreTable } from "../../core-store/client";
@@ -40,7 +38,11 @@ import type { DbQueryClient } from "../../query-client";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
-import { createPGliteFacade } from "../../test/pglite-facade";
+import {
+	applyMigrations,
+	corePostgresMigrations,
+	createTestPostgres,
+} from "../../test/test-postgres";
 import { organizations } from "../../schema/organizations";
 import { projects } from "../../schema/projects";
 import { tedis } from "../../schema/tedis";
@@ -192,14 +194,10 @@ for (const store of ["d1", "postgres"] as const)
 					if (sqlite.isOpen) sqlite.close();
 				};
 			} else {
-				const fixture = await createPGliteFacade();
+				const fixture = await createTestPostgres();
 				db = fixture.db;
 				close = fixture.close;
-				const migrations = readMigrationFiles({
-					migrationsFolder: fileURLToPath(
-						new URL("../../../drizzle-pg", import.meta.url),
-					),
-				});
+				const migrations = corePostgresMigrations();
 				const installation = migrations.findIndex((migration) =>
 					migration.sql.some((ddl) =>
 						ddl.includes("CREATE FUNCTION maintain_work_item_org_counts()"),
@@ -207,12 +205,9 @@ for (const store of ["d1", "postgres"] as const)
 				);
 				if (installation < 0)
 					throw new Error("Missing Work count/case migration");
-				for (const migration of migrations.slice(0, installation))
-					for (const ddl of migration.sql) await fixture.engine.exec(ddl);
-				install = async () => {
-					for (const migration of migrations.slice(installation))
-						for (const ddl of migration.sql) await fixture.engine.exec(ddl);
-				};
+				await applyMigrations(fixture.url, migrations.slice(0, installation));
+				install = () =>
+					applyMigrations(fixture.url, migrations.slice(installation));
 			}
 			await db.insert(coreTable(db, organizations)).values([
 				{ id: "orchard", name: "Orchard", slug: "orchard" },
@@ -1166,7 +1161,7 @@ for (const store of ["d1", "postgres"] as const)
 		});
 
 		it("finds a Work ID prefix ending in 9 under locale collation", async () => {
-			// PGlite's default byte ordering would hide the production failure.
+			// Byte ordering would hide the production failure.
 			if (store === "postgres") {
 				await db.run(
 					sql`ALTER TABLE work_items ALTER COLUMN id TYPE text COLLATE "und-x-icu"`,

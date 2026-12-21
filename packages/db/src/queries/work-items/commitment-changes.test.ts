@@ -1,8 +1,5 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { createDbClient } from "../../client";
-import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedPostgres } from "../../test/test-postgres";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { getCommitmentFollowupTarget } from "./commitment-digests";
 import { listCommitmentChanges } from "./commitment-change-list";
 
@@ -19,24 +16,8 @@ const seed = `
 		VALUES ('idle','org-one','Send proposal','2026-10-20T08:01:00.000Z','2026-10-20T08:01:00.000Z','accepted','user','human','test');
 	`;
 
-function legacyD1Fixture() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	onTestFinished(() => sqlite.close());
-	// Seeds write and flip Attempt and interaction states directly; their
-	// lifecycles are outside these read queries.
-	for (const trigger of [
-		"work_attempt_admission_insert_guard",
-		"work_interaction_insert_guard",
-		"work_interaction_update_guard",
-	])
-		sqlite.exec(`DROP TRIGGER ${trigger}`);
-	sqlite.exec(seed);
-	const db = createDbClient(createD1Facade(sqlite, { maxBoundParams: 100 }));
-	return { sqlite, db };
-}
-
-async function fixture() {
-	const { db, engine, close } = await createMigratedPostgres();
+async function fixture(observe?: Parameters<typeof createMigratedPostgres>[0]) {
+	const { db, engine, close } = await createMigratedPostgres(observe);
 	onTestFinished(close);
 	await engine.exec(`
 		INSERT INTO organizations (id,name,slug) VALUES ('org-one','Org','org');
@@ -88,45 +69,20 @@ describe("member commitment changes", () => {
 	});
 
 	it("sends no query after the caller gives up on a slow first statement", async () => {
-		const { sqlite } = legacyD1Fixture();
-		const facade = createD1Facade(sqlite);
-		let executed = 0;
-		let started!: () => void;
-		const firstStarted = new Promise<void>((resolve) => (started = resolve));
-		let release!: () => void;
-		const firstHeld = new Promise<void>((resolve) => (release = resolve));
-		const prepare = facade.prepare.bind(facade);
-		facade.prepare = (query) => {
-			const statement = prepare(query);
-			const raw = statement.raw.bind(statement);
-			const all = statement.all.bind(statement);
-			const hold = async () => {
-				if (executed++ > 0) return;
-				started();
-				await firstHeld;
-			};
-			return Object.assign(statement, {
-				raw: async (...args: Parameters<typeof raw>) => {
-					await hold();
-					return raw(...args);
-				},
-				all: async () => {
-					await hold();
-					return all();
-				},
-			}) as typeof statement;
-		};
 		const controller = new AbortController();
-		const read = listCommitmentChanges(
-			createDbClient(facade),
-			after,
-			through,
-			"production",
-			{ limit: 100, cursor: null, signal: controller.signal },
-		);
-		await firstStarted;
-		controller.abort();
-		release();
+		let executed = 0;
+		let counting = false;
+		const { db } = await fixture(() => {
+			if (!counting) return;
+			// The caller gives up while the first statement is in flight.
+			if (executed++ === 0) controller.abort();
+		});
+		counting = true;
+		const read = listCommitmentChanges(db, after, through, "production", {
+			limit: 100,
+			cursor: null,
+			signal: controller.signal,
+		});
 		await expect(read).rejects.toThrow();
 		expect(executed).toBe(1);
 	});
@@ -239,11 +195,18 @@ describe("existing follow-up cards", () => {
 	it.each(["question", "coordination", "approval", "handoff"])(
 		"reuses the newest open %s on the same Work regardless of recipient",
 		async (kind) => {
-			const { db, sqlite } = legacyD1Fixture();
-			sqlite
-				.prepare(`INSERT INTO work_interactions(id,org_id,work_item_id,kind,status,subject,prompt,creator_type,creator_id,target_type,target_id,created_at)
-   VALUES ('existing','org-one','idle',?,'open','Current ask','Next?','tedi','personal','tedi','other-agent','2026-10-22T08:01:59.000Z')`)
-				.run(kind);
+			const { db, engine } = await fixture();
+			// Seeds write and flip interaction states directly; their lifecycle
+			// is outside this read.
+			await engine.exec(`
+				INSERT INTO organizations (id,name,slug) VALUES ('other-org','Other','other-org');
+				ALTER TABLE work_interactions DISABLE TRIGGER work_interaction_insert_guard, DISABLE TRIGGER work_interaction_update_guard;
+			`);
+			await engine.query(
+				`INSERT INTO work_interactions(id,org_id,work_item_id,kind,status,subject,prompt,creator_type,creator_id,target_type,target_id,created_at)
+   VALUES ('existing','org-one','idle',$1,'open','Current ask','Next?','tedi','personal','tedi','other-agent','2026-10-22T08:01:59.000Z')`,
+				[kind],
+			);
 			const change = {
 				key: "idle",
 				orgId: "org-one",
@@ -257,19 +220,20 @@ describe("existing follow-up cards", () => {
 			expect(
 				await getCommitmentFollowupTarget(db, change, through),
 			).toMatchObject({ openInteractionId: "existing" });
-			sqlite.exec("UPDATE work_interactions SET status='resolved'");
+			await engine.exec("UPDATE work_interactions SET status='resolved'");
 			expect(
 				await getCommitmentFollowupTarget(db, change, through),
 			).toMatchObject({ openInteractionId: null });
-			sqlite.exec(
+			await engine.exec(
 				`UPDATE work_interactions SET status='open',expires_at='${after}'`,
 			);
 			expect(
 				await getCommitmentFollowupTarget(db, change, through),
 			).toMatchObject({ openInteractionId: null });
-			sqlite.exec(
-				"UPDATE work_interactions SET expires_at=null,org_id='other-org'",
-			);
+			// A historical cross-tenant reference must not match the lookup.
+			await engine.exec(`SET session_replication_role = replica;
+				UPDATE work_interactions SET expires_at=null,org_id='other-org';
+				SET session_replication_role = origin;`);
 			expect(
 				await getCommitmentFollowupTarget(db, change, through),
 			).toMatchObject({ openInteractionId: null });

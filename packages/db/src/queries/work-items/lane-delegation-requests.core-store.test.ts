@@ -1,8 +1,6 @@
-import { fileURLToPath } from "node:url";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../../client";
-import { createPGliteFacade } from "../../test/pglite-facade";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	retireStaleLaneDelegationRequests,
 	settleLaneDelegationRequests,
@@ -23,13 +21,7 @@ describe("lane delegation requests on Postgres", () => {
 	let db: DbClient;
 	let close: () => unknown;
 	beforeAll(async () => {
-		const fixture = await createPGliteFacade();
-		for (const migration of readMigrationFiles({
-			migrationsFolder: fileURLToPath(
-				new URL("../../../drizzle-pg", import.meta.url),
-			),
-		}))
-			for (const ddl of migration.sql) await fixture.engine.exec(ddl);
+		const fixture = await createMigratedPostgres();
 		// Table shapes only: no writer triggers or foreign keys.
 		await fixture.engine.exec("SET session_replication_role = replica");
 		db = fixture.db;

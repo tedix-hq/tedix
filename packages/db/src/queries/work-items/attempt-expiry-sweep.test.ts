@@ -26,13 +26,9 @@ const PAST = "2026-08-25T11:00:00.000Z";
 const FUTURE = "2026-08-25T13:00:00.000Z";
 
 let sqlite: DatabaseSync;
-let db: ReturnType<typeof createDbQueryClient>;
 
-function seedAttempt(
-	id: string,
-	expiresAt: string | null,
-	{ workItemId = `work-${id}`, finished = false, metadata = {} } = {},
-) {
+function seedAttempt(id: string, expiresAt: string) {
+	const workItemId = `work-${id}`;
 	sqlite
 		.prepare(
 			`INSERT OR IGNORE INTO work_items (id, org_id, title, created_at, disposition, admission_spec_revision)
@@ -45,24 +41,10 @@ function seedAttempt(
 			 (id, admission_id, work_item_id, org_id, executor_type, executor_id, executor_session_id,
 			  external_session_key, runtime_state, outcome, attempt_number, started_at, heartbeat_at,
 			  expires_at, finished_at, metadata)
-			 VALUES (?, ?, ?, ?, 'external_agent', 'agent-1', 'session-1', 'key-1', ?, ?,
-			  (SELECT count(*) + 1 FROM work_attempts WHERE org_id = ? AND work_item_id = ?), ?, ?, ?, ?, ?)`,
+			 VALUES (?, ?, ?, ?, 'external_agent', 'agent-1', 'session-1', 'key-1', 'running', null,
+			  1, ?, ?, ?, null, '{}')`,
 		)
-		.run(
-			id,
-			`admission-${id}`,
-			workItemId,
-			ORG,
-			finished ? "finished" : "running",
-			finished ? "succeeded" : null,
-			ORG,
-			workItemId,
-			PAST,
-			PAST,
-			expiresAt,
-			finished ? PAST : null,
-			JSON.stringify(metadata),
-		);
+		.run(id, `admission-${id}`, workItemId, ORG, PAST, PAST, expiresAt);
 }
 
 function seedReservations(id: string, workItemId: string) {
@@ -116,65 +98,83 @@ function expiryEvents() {
 		.all();
 }
 
-describe("sweepElapsedWorkAttempts on D1", () => {
+it("bounds each pass and drains only elapsed, active leases, including the exact expiry instant", async () => {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+			INSERT INTO organizations (id,name,slug) VALUES ('${ORG}','Org','org');
+			INSERT INTO work_items (id,org_id,title,disposition,created_at,admission_spec_revision)
+			SELECT 'work-' || id,'${ORG}',id,'accepted','${PAST}','test'
+			FROM unnest(ARRAY['past','boundary','future','no-expiry','finished']) AS id;
+			SET session_replication_role = replica;
+			INSERT INTO work_attempts (id,org_id,work_item_id,executor_type,executor_id,runtime_state,outcome,attempt_number,started_at,heartbeat_at,expires_at,finished_at)
+			SELECT id,'${ORG}','work-' || id,'tedi','worker',state,outcome,1,'${PAST}','${PAST}',expiry,finished
+			FROM (VALUES ('past','running',null,'${PAST}',null),
+				('boundary','running',null,'${NOW}',null),('future','running',null,'${FUTURE}',null),
+				('no-expiry','running',null,null,null),('finished','finished','succeeded','${PAST}','${PAST}'))
+				AS rows(id,state,outcome,expiry,finished);
+			SET session_replication_role = origin;
+		`);
+	const states = async () =>
+		(
+			await engine.query(
+				"SELECT id, runtime_state, outcome, finished_at, version FROM work_attempts ORDER BY id",
+			)
+		).rows;
+
+	expect(await sweepElapsedWorkAttempts(db, { now: NOW, limit: 1 })).toEqual({
+		observed: 1,
+		expired: 1,
+		skipped: 0,
+	});
+	expect(
+		(await states()).filter((row) => row.runtime_state === "expired"),
+	).toEqual([
+		{
+			id: "past",
+			runtime_state: "expired",
+			outcome: "expired",
+			finished_at: NOW,
+			version: 2,
+		},
+	]);
+	expect(await sweepElapsedWorkAttempts(db, { now: NOW, limit: 1 })).toEqual({
+		observed: 1,
+		expired: 1,
+		skipped: 0,
+	});
+	expect(await sweepElapsedWorkAttempts(db, { now: NOW })).toEqual({
+		observed: 0,
+		expired: 0,
+		skipped: 0,
+	});
+	expect(
+		(await states()).map(({ id, runtime_state, version }) => [
+			id,
+			runtime_state,
+			version,
+		]),
+	).toEqual([
+		["boundary", "expired", 2],
+		["finished", "finished", 1],
+		["future", "running", 1],
+		["no-expiry", "running", 1],
+		["past", "expired", 2],
+	]);
+	await engine.exec(`SET session_replication_role = replica;
+			INSERT INTO work_attempts (id,org_id,work_item_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at,expires_at)
+			VALUES ('successor','${ORG}','work-past','tedi','worker','running',2,'${NOW}','${NOW}','${FUTURE}');
+			SET session_replication_role = origin;`);
+});
+
+describe("D1 sweep plans and atomic batches", () => {
 	beforeEach(() => {
 		sqlite = createMigratedSqlite({ foreignKeys: false });
-		// Seed historical leases without going through admission.
 		sqlite.exec(`DROP TRIGGER work_attempt_admission_insert_guard;
-		DROP TRIGGER work_resource_reservation_insert_guard;
-		DROP TRIGGER work_budget_reservation_insert_guard;`);
-		db = createDbQueryClient(createD1Facade(sqlite));
+			DROP TRIGGER work_resource_reservation_insert_guard;
+			DROP TRIGGER work_budget_reservation_insert_guard;`);
 		onTestFinished(() => sqlite.close());
 	});
-	it("bounds each pass and drains only elapsed, active leases, including the exact expiry instant", async () => {
-		seedAttempt("past", PAST);
-		seedAttempt("boundary", NOW);
-		seedAttempt("future", FUTURE);
-		seedAttempt("no-expiry", null);
-		seedAttempt("finished", PAST, { finished: true });
-
-		expect(await sweepElapsedWorkAttempts(db, { now: NOW, limit: 1 })).toEqual({
-			observed: 1,
-			expired: 1,
-			skipped: 0,
-		});
-		expect(
-			attemptStates().filter((row) => row.runtime_state === "expired"),
-		).toEqual([
-			{
-				id: "past",
-				runtime_state: "expired",
-				outcome: "expired",
-				finished_at: NOW,
-				version: 2,
-			},
-		]);
-		expect(await sweepElapsedWorkAttempts(db, { now: NOW, limit: 1 })).toEqual({
-			observed: 1,
-			expired: 1,
-			skipped: 0,
-		});
-		expect(await sweepElapsedWorkAttempts(db, { now: NOW })).toEqual({
-			observed: 0,
-			expired: 0,
-			skipped: 0,
-		});
-		expect(
-			attemptStates().map(({ id, runtime_state, version }) => [
-				id,
-				runtime_state,
-				version,
-			]),
-		).toEqual([
-			["boundary", "expired", 2],
-			["finished", "finished", 1],
-			["future", "running", 1],
-			["no-expiry", "running", 1],
-			["past", "expired", 2],
-		]);
-		seedAttempt("successor", FUTURE, { workItemId: "work-past" });
-	});
-
 	it("retires reservations by admission index and records one audit event across retries", async () => {
 		seedAttempt("elapsed", PAST);
 		seedReservations("elapsed", "work-elapsed");
@@ -258,6 +258,7 @@ describe("sweepElapsedWorkAttempts on D1", () => {
 	});
 
 	it("rolls back retirement when the outcome cannot be written", async () => {
+		const db = createDbQueryClient(createD1Facade(sqlite));
 		seedAttempt("elapsed", PAST);
 		seedReservations("elapsed", "work-elapsed");
 		const attempts = attemptStates();

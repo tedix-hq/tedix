@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import { describe, expect, it } from "vite-plus/test";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
-import { createPGliteFacade } from "../../test/pglite-facade";
+import {
+	corePostgresMigrations,
+	createTestPostgres,
+} from "../../test/test-postgres";
 
 const d1Removal = "20261126153906_remove_work_verification_tables";
 const pgRemoval = "20261126154006_remove_work_verification_tables";
@@ -13,7 +14,7 @@ const quote = (value: unknown) => `'${String(value).replaceAll("'", "''")}'`;
 for (const store of ["d1", "postgres"] as const) {
 	describe(`observation table removal ${store}`, () => {
 		it("refuses missing or changed history across organizations, then removes only reconciled tables", async () => {
-			const pg = store === "postgres" ? await createPGliteFacade() : null;
+			const pg = store === "postgres" ? await createTestPostgres() : null;
 			const sqlite =
 				store === "d1"
 					? createMigratedSqlite({ beforeMigration: d1Removal })
@@ -28,11 +29,7 @@ for (const store of ["d1", "postgres"] as const) {
 					: (sqlite!.prepare(sql).all() as Record<string, unknown>[]);
 			try {
 				if (pg) {
-					for (const migration of readMigrationFiles({
-						migrationsFolder: fileURLToPath(
-							new URL("../../../drizzle-pg", import.meta.url),
-						),
-					})) {
+					for (const migration of corePostgresMigrations()) {
 						if (
 							migration.sql.some((sql) =>
 								sql.includes("Work verification history is not reconciled"),

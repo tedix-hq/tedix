@@ -1,13 +1,11 @@
-import { fileURLToPath } from "node:url";
 import { eq, inArray } from "drizzle-orm";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
-import { createPGliteFacade } from "../../test/pglite-facade";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { organizations } from "../../schema/organizations";
 import { projects } from "../../schema/projects";
 import { tedis } from "../../schema/tedis";
@@ -80,9 +78,12 @@ type Admission = Awaited<ReturnType<typeof prepareWorkAdmission>>;
 for (const store of ["d1", "postgres"] as const)
 	describe(store, () => {
 		let db: DbQueryClient;
-		let postgresEngine: Awaited<
-			ReturnType<typeof createPGliteFacade>
-		>["engine"];
+		let postgresClient: {
+			query(
+				statement: string | { text: string },
+				values?: unknown[],
+			): Promise<unknown>;
+		};
 		let close: () => void | Promise<void>;
 		let taskAttempt: string;
 
@@ -170,16 +171,10 @@ for (const store of ["d1", "postgres"] as const)
 
 		beforeAll(async () => {
 			if (store === "postgres") {
-				const fixture = await createPGliteFacade();
+				const fixture = await createMigratedPostgres();
 				db = fixture.db;
-				postgresEngine = fixture.engine;
+				postgresClient = fixture.pg.$client;
 				close = fixture.close;
-				for (const migration of readMigrationFiles({
-					migrationsFolder: fileURLToPath(
-						new URL("../../../drizzle-pg", import.meta.url),
-					),
-				}))
-					for (const ddl of migration.sql) await fixture.engine.exec(ddl);
 			} else {
 				const sqlite = createMigratedSqlite();
 				db = createDbQueryClient(
@@ -296,14 +291,15 @@ for (const store of ["d1", "postgres"] as const)
 					(_, index) => `readiness-${index}`,
 				);
 				for (const id of workItemIds) await insertWork(id);
-				const query = postgresEngine.query.bind(postgresEngine);
+				const query = postgresClient.query.bind(postgresClient);
 				let inFlight = 0;
 				let peak = 0;
 				let historyQueries = 0;
 				const spy = vi
-					.spyOn(postgresEngine, "query")
+					.spyOn(postgresClient, "query")
 					.mockImplementation(async (...args) => {
-						if (args[0].includes("readiness_attempt_history")) historyQueries++;
+						const text = typeof args[0] === "string" ? args[0] : args[0].text;
+						if (text.includes("readiness_attempt_history")) historyQueries++;
 						inFlight++;
 						peak = Math.max(peak, inFlight);
 						try {

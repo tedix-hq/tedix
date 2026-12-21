@@ -1,7 +1,14 @@
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
-import { beforeAll, describe, expect, it } from "vite-plus/test";
+import {
+	beforeAll,
+	describe,
+	expect,
+	it,
+	onTestFinished,
+} from "vite-plus/test";
 import { createDbClient } from "../../client";
 import { createD1Facade } from "../../test/d1-facade";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	advanceStallRecoveryCheckpoint,
 	getStallRecoveryCheckpoint,
@@ -12,7 +19,7 @@ import { listContinuityScopes } from "./continuity-history";
 
 const sqlite = createMigratedSqlite();
 let queries: string[] = [];
-const db = createDbClient(
+const d1 = createDbClient(
 	createD1Facade(sqlite, {
 		onPrepare(sql) {
 			queries.push(sql);
@@ -22,23 +29,28 @@ const db = createDbClient(
 /** The statement that reads the history outside Work, apart from the Work statement. */
 const isHistory = (sql: string) => sql.includes("os_gadget_executions");
 
+async function postgres() {
+	const fixture = await createMigratedPostgres();
+	onTestFinished(fixture.close);
+	return fixture;
+}
+
 it("keeps configured empty scopes and drains legacy pages without recounting Work", async () => {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	const db = createDbClient(createD1Facade(sqlite));
+	const { db, engine } = await postgres();
+	await engine.exec(`INSERT INTO organizations(id,name,slug) VALUES ('orchard','Orchard','orchard'),('forest','Forest','forest');
+		INSERT INTO tedis(id,organization_id,name,slug,status) VALUES ('owner','forest','Owner','owner','active');`);
 	for (let i = 0; i < 12; i++) {
 		const id = `p-${String(i).padStart(2, "0")}`;
-		sqlite
-			.prepare(
-				"INSERT INTO projects(id,org_id,key,name,created_at) VALUES(?,'orchard',?,?,'2026-10-01')",
-			)
-			.run(id, id, id);
-		sqlite
-			.prepare(
-				"INSERT INTO work_items(id,org_id,project_id,title,disposition,admission_spec_revision,created_at) VALUES(?,'orchard',?,?,'proposed','revision-1','2026-10-01')",
-			)
-			.run(`w-${id}`, id, "Pending");
+		await engine.query(
+			"INSERT INTO projects(id,org_id,key,name,created_at) VALUES($1,'orchard',$1,$1,'2026-10-01')",
+			[id],
+		);
+		await engine.query(
+			"INSERT INTO work_items(id,org_id,project_id,title,disposition,admission_spec_revision,created_at) VALUES($1,'orchard',$2,'Pending','proposed','revision-1','2026-10-01')",
+			[`w-${id}`, id],
+		);
 	}
-	sqlite.exec(`INSERT INTO projects(id,org_id,key,name,created_at,metadata) VALUES
+	await engine.exec(`INSERT INTO projects(id,org_id,key,name,created_at,metadata) VALUES
 		('empty','forest','EMPTY','Empty','2026-10-01','{}'),
 		('promise','forest','PROMISE','Promise','2026-10-01','{"continuity":{"cadence":{"everyHours":24,"minResults":1,"description":"Daily result"}}}');
 		INSERT INTO tedi_objectives(id,org_id,tedi_id,title,created_at,gate_config,accountable_owner_type,accountable_owner_id) VALUES
@@ -81,18 +93,15 @@ it("keeps configured empty scopes and drains legacy pages without recounting Wor
 		cursor = JSON.parse(JSON.stringify(next));
 	} while (cursor.after || cursor.pending?.length);
 	expect(legacy).toEqual(expected);
-	sqlite.close();
-});
-
-beforeAll(() => {
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(`INSERT INTO tedis(id,organization_id,name,slug,status) VALUES ('owner','fictional-orchard','Owner','owner','active');
- INSERT INTO tedi_objectives(id,org_id,tedi_id,title,created_at,accountable_owner_type,accountable_owner_id) VALUES ('a','fictional-orchard','owner','Standalone','2026-10-01','tedi','owner'),('covered','fictional-orchard','owner','Covered','2026-10-01','tedi','owner');
- INSERT INTO projects(id,org_id,key,name,objective_id,created_at) VALUES ('a','fictional-orchard','A','Project','covered','2026-10-01'),('z','fictional-forest','Z','Foreign',NULL,'2026-10-01');`);
 });
 
 describe("migrated stall recovery", () => {
 	it("keeps compound key order, skips covered objectives, and scopes tenants", async () => {
+		const { db, engine } = await postgres();
+		await engine.exec(`INSERT INTO organizations(id,name,slug) VALUES ('fictional-orchard','Orchard','orchard'),('fictional-forest','Forest','forest');
+			INSERT INTO tedis(id,organization_id,name,slug,status) VALUES ('owner','fictional-orchard','Owner','owner','active');
+			INSERT INTO tedi_objectives(id,org_id,tedi_id,title,created_at,accountable_owner_type,accountable_owner_id) VALUES ('a','fictional-orchard','owner','Standalone','2026-10-01','tedi','owner'),('covered','fictional-orchard','owner','Covered','2026-10-01','tedi','owner');
+			INSERT INTO projects(id,org_id,key,name,objective_id,created_at) VALUES ('a','fictional-orchard','A','Project','covered','2026-10-01'),('z','fictional-forest','Z','Foreign',NULL,'2026-10-01');`);
 		expect((await listContinuityScopes(db)).map((s) => s.key)).toEqual([
 			"objective:a",
 			"project:a",
@@ -112,6 +121,30 @@ describe("migrated stall recovery", () => {
 			),
 		).toEqual(["objective:a", "project:a"]);
 	});
+	it("rejects stale checkpoint writes including wraparound", async () => {
+		const { db } = await postgres();
+		await advanceStallRecoveryCheckpoint(db, "production", null, "page-a");
+		await advanceStallRecoveryCheckpoint(
+			db,
+			"production",
+			null,
+			"late-first-page",
+		);
+		expect(await getStallRecoveryCheckpoint(db, "production")).toBe("page-a");
+		await advanceStallRecoveryCheckpoint(db, "production", "page-a", "wrapped");
+		await advanceStallRecoveryCheckpoint(db, "production", "page-a", "stale");
+		expect(await getStallRecoveryCheckpoint(db, "production")).toBe("wrapped");
+		expect(await getStallRecoveryCheckpoint(db, "staging")).toBeNull();
+	});
+});
+
+describe("stall recovery plans on D1", () => {
+	beforeAll(() => {
+		sqlite.exec("PRAGMA foreign_keys=OFF");
+		sqlite.exec(`INSERT INTO tedis(id,organization_id,name,slug,status) VALUES ('owner','fictional-orchard','Owner','owner','active');
+	 INSERT INTO tedi_objectives(id,org_id,tedi_id,title,created_at,accountable_owner_type,accountable_owner_id) VALUES ('a','fictional-orchard','owner','Standalone','2026-10-01','tedi','owner'),('covered','fictional-orchard','owner','Covered','2026-10-01','tedi','owner');
+	 INSERT INTO projects(id,org_id,key,name,objective_id,created_at) VALUES ('a','fictional-orchard','A','Project','covered','2026-10-01'),('z','fictional-forest','Z','Foreign',NULL,'2026-10-01');`);
+	});
 	it.each([
 		[undefined, ""],
 		["fictional-orchard", ""],
@@ -120,13 +153,13 @@ describe("migrated stall recovery", () => {
 		[undefined, "project:a"],
 		["fictional-orchard", "project:a"],
 	])(
-		"seeks source and history indexes for org %s after %s",
+		"seeks source and history indexes on D1 for org %s after %s",
 		async (org, after) => {
 			// The history statement has one text; a page with no scopes runs none.
-			await listContinuityScopes(db);
+			await listContinuityScopes(d1);
 			const history = queries.find(isHistory)!;
 			queries = [];
-			const scopes = await listContinuityScopes(db, after, org);
+			const scopes = await listContinuityScopes(d1, after, org);
 			expect(queries.filter(isHistory)).toHaveLength(scopes.length ? 1 : 0);
 			const details = [...new Set([...queries, history])]
 				.flatMap(
@@ -156,18 +189,4 @@ describe("migrated stall recovery", () => {
 			expect(details).toContain("os_workspace_projects_org_project_status_idx");
 		},
 	);
-	it("rejects stale checkpoint writes including wraparound", async () => {
-		await advanceStallRecoveryCheckpoint(db, "production", null, "page-a");
-		await advanceStallRecoveryCheckpoint(
-			db,
-			"production",
-			null,
-			"late-first-page",
-		);
-		expect(await getStallRecoveryCheckpoint(db, "production")).toBe("page-a");
-		await advanceStallRecoveryCheckpoint(db, "production", "page-a", "wrapped");
-		await advanceStallRecoveryCheckpoint(db, "production", "page-a", "stale");
-		expect(await getStallRecoveryCheckpoint(db, "production")).toBe("wrapped");
-		expect(await getStallRecoveryCheckpoint(db, "staging")).toBeNull();
-	});
 });

@@ -25,25 +25,15 @@ const NOW = "2026-10-03T12:00:00.000Z";
 const FUTURE = "2026-10-03T12:05:00.000Z";
 const databases: DatabaseSync[] = [];
 afterEach(() => databases.splice(0).forEach((db) => db.close()));
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	databases.push(sqlite);
-	for (const table of [
-		workItems,
-		workAttempts,
-		workResourcePools,
-		workResourceReservations,
-	])
-		sqlite.exec(tableDdl(table).join(";"));
-	const db = createDbQueryClient(createD1Facade(sqlite));
+type Run = (sql: string, params: unknown[]) => unknown;
+/** Seeds cross-tenant and orphaned rows, so the store must not check them. */
+function seeders(run: Run) {
 	const pool = (id: string, org = "org-a") =>
-		sqlite
-			.prepare(
-				"INSERT INTO work_resource_pools (id,org_id,resource_key,allocation_mode,capacity,created_at) VALUES (?,?,?,'exclusive',1,?)",
-			)
-			.run(id, org, `file:${id}`, NOW);
-	const holder = (
+		run(
+			"INSERT INTO work_resource_pools (id,org_id,resource_key,allocation_mode,capacity,created_at) VALUES (?,?,?,'exclusive',1,?)",
+			[id, org, `file:${id}`, NOW],
+		);
+	const holder = async (
 		id: string,
 		options: {
 			org?: string;
@@ -60,16 +50,13 @@ function fixture() {
 		const expiresAt = options.expiresAt ?? FUTURE;
 		const attemptOrg = options.attemptOrg ?? org;
 		const itemOrg = options.itemOrg ?? org;
-		sqlite
-			.prepare(
-				"INSERT INTO work_items (id,org_id,title,created_at) VALUES (?,?,?,?)",
-			)
-			.run(`work-${id}`, itemOrg, `Work ${id}`, NOW);
-		sqlite
-			.prepare(
-				"INSERT INTO work_attempts (id,admission_id,work_item_id,org_id,executor_type,executor_id,executor_session_id,external_session_key,attempt_number,started_at,heartbeat_at,expires_at) VALUES (?,?,?,?,'external_agent','principal','session',?,1,?,?,?)",
-			)
-			.run(
+		await run(
+			"INSERT INTO work_items (id,org_id,title,created_at) VALUES (?,?,?,?)",
+			[`work-${id}`, itemOrg, `Work ${id}`, NOW],
+		);
+		await run(
+			"INSERT INTO work_attempts (id,admission_id,work_item_id,org_id,executor_type,executor_id,executor_session_id,external_session_key,attempt_number,started_at,heartbeat_at,expires_at) VALUES (?,?,?,?,'external_agent','principal','session',?,1,?,?,?)",
+			[
 				`attempt-${id}`,
 				`admission-${id}`,
 				`work-${id}`,
@@ -78,12 +65,11 @@ function fixture() {
 				NOW,
 				NOW,
 				expiresAt,
-			);
-		sqlite
-			.prepare(
-				"INSERT INTO work_resource_reservations (id,org_id,admission_id,work_item_id,pool_id,pool_version,resource_key,quantity,state,reserved_at,expires_at) VALUES (?,?,?,?,?,1,?,1,?,?,?)",
-			)
-			.run(
+			],
+		);
+		await run(
+			"INSERT INTO work_resource_reservations (id,org_id,admission_id,work_item_id,pool_id,pool_version,resource_key,quantity,state,reserved_at,expires_at) VALUES (?,?,?,?,?,1,?,1,?,?,?)",
+			[
 				id,
 				org,
 				`admission-${id}`,
@@ -93,9 +79,45 @@ function fixture() {
 				state,
 				NOW,
 				expiresAt,
-			);
+			],
+		);
 	};
-	return { sqlite, db, pool, holder };
+	return { pool, holder };
+}
+function d1Fixture() {
+	const sqlite = new DatabaseSync(":memory:");
+	sqlite.exec("PRAGMA foreign_keys = OFF");
+	databases.push(sqlite);
+	for (const table of [
+		workItems,
+		workAttempts,
+		workResourcePools,
+		workResourceReservations,
+	])
+		sqlite.exec(tableDdl(table).join(";"));
+	const db = createDbQueryClient(createD1Facade(sqlite));
+	return {
+		db,
+		...seeders((sql, params) =>
+			sqlite.prepare(sql).run(...(params as string[])),
+		),
+	};
+}
+async function unconstrainedPostgresFixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec("SET session_replication_role = replica");
+	return {
+		db,
+		engine,
+		...seeders((sql, params) => {
+			let n = 0;
+			return engine.query(
+				sql.replace(/\?/g, () => `$${++n}`),
+				params,
+			);
+		}),
+	};
 }
 async function postgresFixture() {
 	const { db, engine, close } = await createMigratedPostgres();
@@ -149,15 +171,16 @@ async function postgresFixture() {
 
 describe("current resource holder projections", () => {
 	it("links only active unexpired same-tenant reservations to their admitted Work and session", async () => {
-		const { db, pool, holder } = fixture();
-		pool("pool");
-		holder("valid");
-		holder("expired", { expiresAt: NOW });
-		holder("settled", { state: "settled" });
-		holder("foreign", { org: "org-b" });
-		holder("foreign-attempt", { attemptOrg: "org-b" });
-		holder("foreign-work", { itemOrg: "org-b" });
-		holder("other-pool", { poolId: "other" });
+		const { db, engine, pool, holder } = await unconstrainedPostgresFixture();
+		await pool("pool");
+		await holder("valid");
+		await holder("expired", { expiresAt: NOW });
+		await holder("settled", { state: "settled" });
+		await holder("foreign", { org: "org-b" });
+		await holder("foreign-attempt", { attemptOrg: "org-b" });
+		await holder("foreign-work", { itemOrg: "org-b" });
+		await holder("other-pool", { poolId: "other" });
+		await engine.exec("SET session_replication_role = origin");
 		const rows = await listActiveWorkResourceHolders(db, {
 			orgId: "org-a",
 			poolIds: ["pool"],
@@ -222,11 +245,11 @@ describe("current resource holder projections", () => {
 		).toEqual([]);
 	});
 	it("keeps holder reads inside D1's parameter limit for a full pool page", async () => {
-		const { db, pool, holder } = fixture();
+		const { db, pool, holder } = d1Fixture();
 		const ids = Array.from({ length: 101 }, (_, n) => `pool-${n}`);
 		for (const id of ids) {
-			pool(id);
-			holder(id, { poolId: id });
+			await pool(id);
+			await holder(id, { poolId: id });
 		}
 		const rows = await listActiveWorkResourceHolders(db, {
 			orgId: "org-a",

@@ -47,7 +47,7 @@ async function dispatchIds(
 	return (await dispatchPage(db, options)).data.map(({ id }) => id);
 }
 
-describe("lane dispatch indexes", () => {
+describe("D1 lane dispatch indexes", () => {
 	it("backfills missing plans and searches the ready index after state changes", async () => {
 		const sqlite = createMigratedSqlite({
 			beforeMigration: migration,

@@ -435,7 +435,7 @@ describe("dispatcher health queries", () => {
 		]);
 	});
 
-	it("reads the newest signals by index seek, never a table scan", async () => {
+	it("D1: reads the newest signals by index seek, never a table scan", async () => {
 		const sqlite = d1Fixture();
 		sqlite.exec(`
 			WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<22000)
