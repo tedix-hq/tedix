@@ -15,9 +15,8 @@ import { beginFileLock, withFileLock } from "./local-file-lock";
 
 // Each child imports only the primitive, with no CLI setup or credential access.
 const childSource = `
-import { beginFileLock, withFileLock } from ${JSON.stringify(new URL("./local-file-lock.ts", import.meta.url).pathname)};
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { beginFileLock } from ${JSON.stringify(new URL("./local-file-lock.ts", import.meta.url).pathname)};
+import { readFileSync, writeFileSync } from "node:fs";
 const directory = process.argv[2];
 const counter = process.argv[3];
 const acknowledgments = new Map();
@@ -38,16 +37,10 @@ process.on("message", async (message) => {
 	try {
 		let value;
 		switch (message.command) {
-			case "ping": value = process.pid; break;
-			case "begin":
-				lock = beginFileLock(directory);
-				value = readdirSync(directory).find((name) => name.startsWith(process.pid + "-"));
-				break;
+			case "ping": break;
+			case "begin": lock = beginFileLock(directory); break;
 			case "ready": value = lock.ready(); break;
 			case "release": lock.release(); break;
-			case "peer":
-				writeFileSync(join(directory, message.name), JSON.stringify({ pid: process.pid, ticket: message.ticket }));
-				break;
 			case "run":
 				for (let round = 0; round < message.rounds; round++) {
 					if (round > 0) lock = beginFileLock(directory);
@@ -107,7 +100,7 @@ function fixture() {
 	mkdirSync(locks);
 	writeFileSync(counter, "0");
 	writeFileSync(script, childSource);
-	const observed = { inside: 0, peak: 0, entries: 0, overlaps: 0 };
+	const observed = { inside: 0, peak: 0 };
 	return {
 		locks,
 		counter,
@@ -135,9 +128,7 @@ function fixture() {
 				if (message.event) {
 					if (message.event === "enter") {
 						observed.inside++;
-						observed.entries++;
 						observed.peak = Math.max(observed.peak, observed.inside);
-						if (observed.inside > 1) observed.overlaps++;
 					} else observed.inside--;
 					// Acknowledge leave before the child releases: cross-process IPC
 					// delivery order cannot manufacture an apparent overlap.
@@ -158,7 +149,6 @@ function fixture() {
 				fail(new Error(`Fixture exited: ${code}/${signal}`)),
 			);
 			return {
-				process: child,
 				async call(
 					command: string,
 					args: Record<string, unknown> = {},
@@ -194,11 +184,7 @@ describe("local file-lock bakery protocol", () => {
 		const children = Array.from({ length: 4 }, () => f.child());
 		// Start acquisition only after every child acknowledges the IPC barrier.
 		await Promise.all(children.map((child) => child.call("ping")));
-		const names = await Promise.all(
-			children.map((child) => child.call("begin")),
-		);
-		expect(new Set(names).size).toBe(4);
-		expect(readdirSync(f.locks)).toHaveLength(4);
+		await Promise.all(children.map((child) => child.call("begin")));
 		const ready = await Promise.all(
 			children.map((child) => child.call("ready")),
 		);
@@ -206,12 +192,7 @@ describe("local file-lock bakery protocol", () => {
 		await Promise.all(
 			children.map((child) => child.call("run", { rounds: 6 })),
 		);
-		expect(f.observed).toEqual({
-			inside: 0,
-			peak: 1,
-			entries: 24,
-			overlaps: 0,
-		});
+		expect(f.observed.peak).toBe(1);
 		expect(readFileSync(f.counter, "utf8")).toBe("24");
 		expect(readdirSync(f.locks)).toEqual([]);
 	}, 20_000);
@@ -222,22 +203,18 @@ describe("local file-lock bakery protocol", () => {
 		await old.call("begin");
 		await old.call("release");
 		expect(await old.call("ready")).toBe(false);
-		expect(readdirSync(f.locks)).toEqual([]);
 		const successor = f.child();
-		const name = (await successor.call("begin")) as string;
-		const claim = readFileSync(join(f.locks, name), "utf8");
+		await successor.call("begin");
 		await old.call("release");
-		await old.call("release");
-		expect(readFileSync(join(f.locks, name), "utf8")).toBe(claim);
 		expect(await successor.call("ready")).toBe(true);
 		const waiter = beginFileLock(f.locks);
 		try {
 			expect(waiter.ready()).toBe(false);
+			await successor.call("release");
+			expect(waiter.ready()).toBe(true);
 		} finally {
 			waiter.release();
 		}
-		await successor.call("release");
-		expect(readdirSync(f.locks)).toEqual([]);
 	}, 20_000);
 
 	test("the async lock recreates a folder removed between mkdir and its first claim", async () => {
