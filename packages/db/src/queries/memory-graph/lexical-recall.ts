@@ -106,15 +106,14 @@ export async function lexicalRecall(
 				.select({
 					entityId: rankedEntities.entityId,
 					rank: rankedEntities.rank,
+					name: rankedEntities.name,
 				})
 				.from(rankedEntities)
 				.orderBy(desc(rankedEntities.rank), rankedEntities.entityId)
 				.as("entities_by_rank");
 			const rankedMentions = db
 				.select({
-					entityId: sql<string>`${entitiesByRank.entityId}`.as(
-						"mention_entity_id",
-					),
+					name: entitiesByRank.name,
 					mentionId: sql<string>`entity_resolutions.mention_id`.as(
 						"mention_id",
 					),
@@ -134,10 +133,11 @@ export async function lexicalRecall(
 				.limit(LEXICAL_RECALL_ARM_CANDIDATES)
 				.as("ranked_mentions");
 			// Limit the resolution stream before fetching mention rows.
-			const entityArm = db
+			const entityIds = db
 				.select({
 					factId: sql<string>`matched_mention.source_fact_id`.as("fact_id"),
-					entityId: sql<string>`${rankedMentions.entityId}`.as("hit_entity_id"),
+					rank: sql<number | null>`NULL::real`.as("arm_rank"),
+					name: sql<string | null>`${rankedMentions.name}`.as("arm_name"),
 				})
 				.from(rankedMentions).crossJoin(sql`LATERAL (
 					SELECT m.source_fact_id FROM memory_entity_mentions m
@@ -145,7 +145,6 @@ export async function lexicalRecall(
 					OFFSET 0
 				) AS matched_mention`);
 			const union = pgUnionAll as unknown as typeof sqliteUnion;
-			const entityHits = db.$with("entity_hits").as(entityArm);
 			let candidates;
 			let density;
 			let dense: SQL | undefined;
@@ -219,6 +218,7 @@ export async function lexicalRecall(
 				.select({
 					factId: sql<string>`sparse_matches.fact_id`.as("fact_id"),
 					rank: sql<number | null>`sparse_matches.rank`.as("arm_rank"),
+					name: sql<string | null>`NULL::text`.as("arm_name"),
 				})
 				.from(
 					sql`(WITH sparse_hits AS MATERIALIZED (${sparseMatches})
@@ -243,41 +243,24 @@ export async function lexicalRecall(
 				.select({
 					factId: sql<string>`${parsedFacts.factId}`.as("fact_id"),
 					rank: denseRank.as("arm_rank"),
+					name: sql<string | null>`NULL::text`.as("arm_name"),
 				})
 				.from(parsedFacts)
 				.where(and(dense, sql`${parsedFacts.contentVector} @@ ${match}`))
 				.orderBy(desc(denseRank), parsedFacts.factId)
 				.limit(LEXICAL_RECALL_ARM_CANDIDATES);
-			const entityIds = db
-				.select({
-					factId: entityHits.factId,
-					rank: sql<number | null>`NULL::real`.as("arm_rank"),
-				})
-				.from(entityHits);
 			candidates =
 				sampledDense === undefined
 					? union(sparseArm, denseArm, entityIds)
 					: sampledDense
 						? union(denseArm, entityIds)
 						: union(sparseArm, entityIds);
-			// Weight in only the names the entity arm linked to the fact, one
-			// per linked mention. A name that holds no search term adds nothing
-			// to ts_rank. Walking each candidate's mentions, resolutions and
-			// entities for its other names read 18,000 of 21,000 buffers locally
-			// when long facts had about 40 mentions each, and the statement kept
-			// stopping at its budget in production (57014, 19 Dec 2026). A fact
-			// linked to a matching name past the arm's caps ranks by content.
-			// Any other fact keeps the content rank its arm already computed:
-			// scoring it again read each long fact's out-of-line vector a second
-			// time, and the statement still stopped at its budget in production
-			// (20 Dec 2026). Qualify outer references: Drizzle can leave
-			// selected columns unqualified when the query includes a CTE.
-			const score = sql<number>`CASE WHEN memory_facts.id IN (SELECT entity_hits.fact_id FROM ${entityHits})
-				THEN ts_rank(${contentVector} || setweight(to_tsvector('simple', (
-					SELECT string_agg(ranked_entities.ranked_entity_name, ' ')
-					FROM ${entityHits} JOIN ${rankedEntities} ON ranked_entities.ranked_entity_id = entity_hits.hit_entity_id
-					WHERE entity_hits.fact_id = memory_facts.id
-				)), 'A'), ${match}) ELSE lexical_candidates.arm_rank END`;
+			// Group names once with the candidate IDs instead of joining back to
+			// ranked entities for each fact. string_agg keeps repeated mentions
+			// and ignores the content arms' nulls, so content-only hits reuse rank.
+			const score = sql<number>`CASE WHEN lexical_candidates.names IS NULL
+				THEN lexical_candidates.arm_rank
+				ELSE ts_rank(${contentVector} || setweight(to_tsvector('simple', lexical_candidates.names), 'A'), ${match}) END`;
 			// Keep the bounded arms on the driver side of the join. With
 			// id = ANY(ARRAY(...)), Postgres chose the organization's live-rank
 			// index and checked candidates while walking tenant facts; distinct
@@ -288,12 +271,15 @@ export async function lexicalRecall(
 					rank: sql<number | null>`max(lexical_candidate_ids.arm_rank)`.as(
 						"arm_rank",
 					),
+					names: sql<
+						string | null
+					>`string_agg(lexical_candidate_ids.arm_name, ' ')`.as("names"),
 				})
 				.from(sql`(${candidates}) AS lexical_candidate_ids`)
 				.groupBy(sql`lexical_candidate_ids.fact_id`)
 				.as("lexical_candidates");
 			const ranked = db
-				.with(...(density ? [density] : []), rankedEntities, entityHits)
+				.with(...(density ? [density] : []), rankedEntities)
 				.select({
 					factId: candidateIds.factId,
 					score: sql<number>`ranked_fact.lexical_score`,

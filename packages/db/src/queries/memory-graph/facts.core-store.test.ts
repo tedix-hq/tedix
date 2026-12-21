@@ -371,6 +371,15 @@ for (const store of ["d1", "postgres"] as const)
 			expect(recallIds(await lexicalRecall(db, scope, "Ocean"))).toEqual([
 				"recall-current",
 			]);
+			if (store === "postgres") {
+				// A fact hit by both arms keeps its name boost and appears once.
+				const mixed = await lexicalRecall(db, scope, "Ocean Neptune", 450);
+				expect(recallIds(mixed)).toEqual(["recall-current"]);
+				const content = await lexicalRecall(db, scope, "Neptune");
+				const score = (rows: typeof mixed) =>
+					rows.find((row) => row.factId === "recall-current")!.score;
+				expect(score(mixed)).toBeGreaterThan(score(content));
+			}
 			expect(
 				recallIds(await graphRecall(db, scope, "storms near the Ocean today")),
 			).toEqual(["recall-current", "recall-ending", "recall-inbound"]);
