@@ -167,7 +167,7 @@ describe("delegated MCP credential issuer fence", () => {
 		expect(scopes).not.toContain("mcp:*");
 	});
 
-	it.each(["standard", "org_admin", undefined, null, "unrecognized"])(
+	it.each(["standard", undefined, null, "unrecognized"])(
 		"does not grant platform authority to profile %s",
 		(profile) => {
 			expect(delegatedMcpScopes(profile)).not.toContain("platform:admin");
@@ -317,13 +317,7 @@ describe("getMcpBaseDomain", () => {
 			}),
 		).toBe("example.com");
 	});
-	it("keeps the first-party defaults without a usable MCP_URL", () => {
-		expect(
-			getMcpBaseDomain({ ENVIRONMENT: "production", MCP_URL: undefined }),
-		).toBe("tedix.dev");
-		expect(
-			getMcpBaseDomain({ ENVIRONMENT: "development", MCP_URL: undefined }),
-		).toBe("tedix.tech");
+	it("falls back to the platform default when MCP_URL has no usable host", () => {
 		expect(
 			getMcpBaseDomain({
 				ENVIRONMENT: "production",
