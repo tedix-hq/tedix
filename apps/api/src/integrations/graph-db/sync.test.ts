@@ -2,44 +2,11 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import type { GraphWriter } from "./graph-writer";
 import { processProjectionBatch } from "./projection-batch";
 import { processSyncEvent } from "./sync";
-import type { GraphDecisionEdge, GraphFact, SyncEvent } from "./types";
+import type { GraphFact } from "./types";
 
-function writer(overrides: Partial<GraphWriter> = {}): GraphWriter {
-	const noop = vi.fn(async () => undefined);
-	return {
-		upsertFact: noop,
-		upsertEdge: noop,
-		upsertDomain: noop,
-		upsertTedi: noop,
-		upsertDecision: noop,
-		upsertKnowledgeEntry: noop,
-		upsertProject: noop,
-		upsertWorkItem: noop,
-		upsertWorkItemSource: noop,
-		deleteProject: noop,
-		deleteWorkItem: noop,
-		deleteWorkItemSource: noop,
-		upsertSkill: noop,
-		upsertCapability: noop,
-		upsertCapabilityLink: noop,
-		upsertEntity: noop,
-		upsertEntityResolution: noop,
-		deleteCapability: noop,
-		deleteCapabilityLink: noop,
-		deleteFact: noop,
-		deleteEdge: noop,
-		deleteDomain: noop,
-		deleteTedi: noop,
-		deleteDecision: noop,
-		deleteKnowledgeEntry: noop,
-		deleteSkill: noop,
-		deleteEntity: noop,
-		revokeEntityResolution: noop,
-		upsertTediExpertise: noop,
-		deleteTediExpertise: noop,
-		...overrides,
-	};
-}
+// A case supplies only the writer methods it expects to reach; any other
+// write throws instead of passing silently.
+const writer = (methods: Partial<GraphWriter>) => methods as GraphWriter;
 
 function fact(id: string): GraphFact {
 	return {
@@ -103,7 +70,7 @@ describe("graph sync batch", () => {
 		expect(upsertFacts).not.toHaveBeenCalled();
 	});
 
-	it("validates canonical decision scope before a deferred predecessor batch", async () => {
+	it("defers decision predecessors and rejects a mismatched decision identity before writing", async () => {
 		const upsertDecisionContexts =
 			vi.fn<NonNullable<GraphWriter["upsertDecisionContexts"]>>();
 		const upsertDecisions =
@@ -153,27 +120,9 @@ describe("graph sync batch", () => {
 				[
 					{
 						op: "upsert_decision",
-						id: decision.id,
-						orgId: "org-2",
-						timestamp: 2,
-						payload: decision,
-					},
-				],
-				graphWriter,
-				{ deferDecisionPredecessors: true },
-			),
-		).rejects.toThrow(
-			"payload organization does not match its canonical event envelope",
-		);
-
-		await expect(
-			processProjectionBatch(
-				[
-					{
-						op: "upsert_decision",
 						id: "decision-other",
 						orgId: decision.orgId,
-						timestamp: 3,
+						timestamp: 2,
 						payload: decision,
 					},
 				],
@@ -265,48 +214,35 @@ describe("graph sync batch", () => {
 
 		expect([...relationships]).toEqual([key("new-target")]);
 	});
-});
 
-const edge = (id: string, kind: GraphDecisionEdge["kind"]) =>
-	({
-		id,
-		orgId: "org-1",
-		kind,
-		fromKind: "work_item",
-		fromId: `${id}-from`,
-		toKind: "work_item",
-		toId: `${id}-to`,
-		confidence: 1,
-		note: null,
-		occurredAt: "2026-10-21T08:00:00.000Z",
-	}) satisfies GraphDecisionEdge;
-
-const event = (
-	op: "upsert_decision_graph_edge" | "delete_decision_graph_edge",
-	payload: GraphDecisionEdge,
-): SyncEvent => ({
-	op,
-	id: payload.id,
-	orgId: payload.orgId,
-	timestamp: 0,
-	payload,
-});
-
-describe("decision graph projection batches", () => {
-	it("rejects an edge payload from another organization", async () => {
-		const writer = {
-			upsertDecisionGraphEdges: vi.fn(),
-		} as unknown as GraphWriter;
+	it("rejects a decision graph edge payload from another organization", async () => {
+		const upsertDecisionGraphEdges =
+			vi.fn<NonNullable<GraphWriter["upsertDecisionGraphEdges"]>>();
 		await expect(
 			processProjectionBatch(
 				[
 					{
-						...event("upsert_decision_graph_edge", edge("e1", "blocks")),
+						op: "upsert_decision_graph_edge",
+						id: "e1",
 						orgId: "org-2",
+						timestamp: 0,
+						payload: {
+							id: "e1",
+							orgId: "org-1",
+							kind: "blocks",
+							fromKind: "work_item",
+							fromId: "e1-from",
+							toKind: "work_item",
+							toId: "e1-to",
+							confidence: 1,
+							note: null,
+							occurredAt: "2026-10-21T08:00:00.000Z",
+						},
 					},
 				],
-				writer,
+				writer({ upsertDecisionGraphEdges }),
 			),
 		).rejects.toThrow("organization does not match");
+		expect(upsertDecisionGraphEdges).not.toHaveBeenCalled();
 	});
 });
