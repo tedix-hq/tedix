@@ -21,6 +21,19 @@ import { ExternalAgentIdentityError } from "./errors";
 import { diagnoseMutableSession } from "./session-state";
 import { isPostgresUnavailable } from "../../utils/d1-retry";
 import { prefixedColumns } from "../../utils/select";
+import {
+	finishExternalAgentProviderCleanup,
+	listPendingExternalAgentProviderCleanup,
+} from "./mcp-credential-provider-cleanup";
+
+// Preserve the original credential query API for callers of this package subpath.
+export {
+	activePrincipalKey,
+	activeSessionScope,
+	finishExternalAgentProviderCleanup,
+	joinActivePrincipal,
+	listPendingExternalAgentProviderCleanup,
+};
 
 export async function recordExternalAgentMcpCredential(
 	db: DbClient,
