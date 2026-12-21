@@ -46,12 +46,16 @@ const invalidStoredValues = [
 	["effective_from", "9999-12-31T23:59:00-14:59"],
 	["effective_from", "9999-12-31T09:01:00-14:59"],
 	["effective_from", "9999-12-31T23:59:00-00:01"],
-	["effective_from", "9999-12-31T24:00:00+01:00"],
-	["effective_from", "2026-12-21T24:00:00.0000001Z"],
 	["deployment_scope", ""],
 	["deployment_scope", "   "],
 	["deployment_scope", "\t\n"],
 ] as const;
+
+// Postgres rejects both. SQLite 3.53.4 normalizes them; 3.55.0 rejects them.
+const hour24EdgeCases = [
+	"9999-12-31T24:00:00+01:00",
+	"2026-12-21T24:00:00.0000001Z",
+];
 
 // SQLite's julianday() accepts offsets up to ±14:59; Postgres allows ±15:59.
 const acceptedStarts = [
@@ -496,13 +500,17 @@ describe("immutable provider rates", () => {
 	it("rejects malformed starts and empty scopes in stored rows", async () => {
 		const original = rate();
 		await publishProviderModelRate(db, original);
-		for (const [column, value] of invalidStoredValues)
+		for (const [column, value] of [
+			...invalidStoredValues,
+			...hour24EdgeCases.map((start) => ["effective_from", start]),
+		])
 			await expect(
 				current.write(
 					`UPDATE provider_model_rate_versions SET ${column} = $1 WHERE id = $2`,
 					value,
 					original.id,
 				),
+				`${column} = ${JSON.stringify(value)}`,
 			).rejects.toThrow();
 		expect(await listProviderModelRates(db)).toEqual([original]);
 		for (const start of acceptedStarts)
@@ -610,17 +618,27 @@ it("rejects malformed starts and empty scopes in stored D1 rows", async () => {
 		const original = rate();
 		await publishProviderModelRate(db, original);
 		for (const [column, value] of invalidStoredValues)
-			expect(() =>
-				sqlite
-					.prepare(
-						`UPDATE provider_model_rate_versions SET ${column} = ? WHERE id = ?`,
-					)
-					.run(value, original.id),
+			expect(
+				() =>
+					sqlite
+						.prepare(
+							`UPDATE provider_model_rate_versions SET ${column} = ? WHERE id = ?`,
+						)
+						.run(value, original.id),
+				`${column} = ${JSON.stringify(value)}`,
 			).toThrow();
 		expect(await listProviderModelRates(db)).toEqual([original]);
 		const update = sqlite.prepare(
 			"UPDATE provider_model_rate_versions SET effective_from = ? WHERE id = ?",
 		);
+		const parseStart = sqlite.prepare("SELECT julianday(?) AS day");
+		for (const start of hour24EdgeCases) {
+			if (parseStart.get(start)!.day === null)
+				expect(() => update.run(start, original.id), start).toThrow(
+					/chk_provider_model_rate_interval/,
+				);
+			else expect(update.run(start, original.id).changes, start).toBe(1);
+		}
 		for (const start of acceptedStarts) update.run(start, original.id);
 	} finally {
 		sqlite.close();
