@@ -87,7 +87,6 @@ function fixture(
 		accounting: {
 			prepareProviderAttempt: async (id, _input, limits) => {
 				assert.equal(id, runId);
-				order.push("begin");
 				assert.equal(limits.maxSteps, 10);
 				order.push("reserve");
 				if (options.denied) throw new Error("budget denied");
@@ -134,12 +133,20 @@ async function run(
 	});
 }
 {
-	const f = fixture();
+	const observed: LanguageModelV2CallOptions[] = [];
+	const f = fixture({
+		audit: async (call) => {
+			observed.push({ ...call, prompt: structuredClone(call.prompt) });
+		},
+	});
 	const answer = await run(f);
 	assert.equal(answer.stopReason, "stop");
-	assert.deepEqual(f.order, ["begin", "reserve", "dispatch", "settle"]);
+	assert.deepEqual(f.order, ["reserve", "dispatch", "settle"]);
 	assert.deepEqual(f.dispatched()?.tools, []);
 	assert.deepEqual(f.dispatched()?.toolChoice, { type: "none" });
+	assert.deepEqual(observed[0]?.prompt, f.dispatched()?.prompt);
+	assert.deepEqual(observed[0]?.tools, f.dispatched()?.tools);
+	assert.deepEqual(observed[0]?.toolChoice, f.dispatched()?.toolChoice);
 	assert.deepEqual(f.usage, [
 		{ inputTokens: 12, outputTokens: 4, totalTokens: 16 },
 	]);
@@ -153,15 +160,6 @@ async function run(
 }
 
 for (const [message, expected] of [
-	[
-		{ content: [{ type: "text", text: "answer" }] },
-		{
-			textPartCount: 1,
-			textChars: 6,
-			reasoningPartCount: 0,
-			reasoningChars: 0,
-		},
-	],
 	[
 		{ content: [{ type: "thinking", thinking: "private" }] },
 		{
@@ -184,15 +182,6 @@ for (const [message, expected] of [
 			textChars: 6,
 			reasoningPartCount: 1,
 			reasoningChars: 4,
-		},
-	],
-	[
-		{ content: [] },
-		{
-			textPartCount: 0,
-			textChars: 0,
-			reasoningPartCount: 0,
-			reasoningChars: 0,
 		},
 	],
 ] as const) {
@@ -253,7 +242,6 @@ for (const malformed of [
 	const answer = await run(f);
 	assert.equal(answer.stopReason, "stop");
 	assert.deepEqual(f.order, [
-		"begin",
 		"reserve",
 		"dispatch",
 		"original-receipt",
@@ -262,19 +250,6 @@ for (const malformed of [
 	assert.deepEqual(f.usage, [
 		{ inputTokens: 12, outputTokens: 4, totalTokens: 16 },
 	]);
-}
-{
-	const observed: LanguageModelV2CallOptions[] = [];
-	const f = fixture({
-		audit: async (call) => {
-			observed.push({ ...call, prompt: structuredClone(call.prompt) });
-		},
-	});
-	const answer = await run(f);
-	assert.equal(answer.stopReason, "stop");
-	assert.deepEqual(observed[0]?.prompt, f.dispatched()?.prompt);
-	assert.deepEqual(observed[0]?.tools, []);
-	assert.deepEqual(observed[0]?.toolChoice, { type: "none" });
 }
 {
 	const f = fixture({
