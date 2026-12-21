@@ -61,11 +61,11 @@ export function walk(node: AstNode, visit: (node: AstNode) => void): void {
 	for (const value of Object.values(node)) {
 		if (Array.isArray(value)) {
 			for (const item of value) {
-				if (isNode(item)) walk(item, visit);
+				if (isAstNode(item)) walk(item, visit);
 			}
 			continue;
 		}
-		if (isNode(value)) walk(value, visit);
+		if (isAstNode(value)) walk(value, visit);
 	}
 }
 
@@ -80,20 +80,38 @@ export function childNodes(node: AstNode): AstNode[] {
 	const children: AstNode[] = [];
 	for (const value of Object.values(node)) {
 		if (Array.isArray(value)) {
-			for (const item of value) if (isNode(item)) children.push(item);
+			for (const item of value) if (isAstNode(item)) children.push(item);
 			continue;
 		}
-		if (isNode(value)) children.push(value);
+		if (isAstNode(value)) children.push(value);
 	}
 	return children.sort((left, right) => left.start - right.start);
 }
 
-function isNode(value: unknown): value is AstNode {
+export function isAstNode(value: unknown): value is AstNode {
 	return (
 		typeof value === "object" &&
 		value !== null &&
 		typeof (value as { type?: unknown }).type === "string"
 	);
+}
+
+const TRANSPARENT_EXPRESSIONS = new Set([
+	"TSAsExpression",
+	"TSSatisfiesExpression",
+	"ParenthesizedExpression",
+	"TSTypeAssertion",
+]);
+
+/** Strip type assertions, `satisfies`, and parentheses to reach the underlying expression. */
+export function unwrap(node: AstNode): AstNode {
+	let current = node;
+	for (;;) {
+		if (!TRANSPARENT_EXPRESSIONS.has(current.type)) return current;
+		const inner = current.expression;
+		if (!isAstNode(inner)) return current;
+		current = inner;
+	}
 }
 
 /** 1-based line number of a source offset, matching editor and tsc output. */
@@ -112,7 +130,7 @@ export function lineAt(source: string, offset: number): number {
  * template literal with no interpolation.
  */
 export function stringValue(node: unknown): string | undefined {
-	if (!isNode(node)) return undefined;
+	if (!isAstNode(node)) return undefined;
 	if (node.type === "Literal") {
 		return typeof node.value === "string" ? node.value : undefined;
 	}
@@ -137,7 +155,7 @@ export function stringValue(node: unknown): string | undefined {
 export function propertyKeyName(property: AstNode): string | undefined {
 	if (property.computed === true) return undefined;
 	const key = property.key;
-	if (!isNode(key)) return undefined;
+	if (!isAstNode(key)) return undefined;
 	if (key.type === "Identifier") {
 		return typeof key.name === "string" ? key.name : undefined;
 	}
@@ -166,7 +184,7 @@ export function isTypeOnlyImport(node: AstNode, source: string): boolean {
 	const specifiers = (node.specifiers ?? []) as AstNode[];
 	if (specifiers.length === 0) {
 		const specifierNode = node.source;
-		if (!isNode(specifierNode)) return false;
+		if (!isAstNode(specifierNode)) return false;
 		const clause = source.slice(node.start, specifierNode.start);
 		return clause.includes("from");
 	}

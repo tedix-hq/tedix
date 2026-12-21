@@ -111,6 +111,7 @@
 		"lint-worker-route-authz.ts",
 		"lint-worker-route-authz.test.ts",
 		"lint-os.ts",
+		"lint-os-query-keys.ts",
 		"lint-repo.ts",
 		"lint-demo-identities.ts",
 		"lint-demo-identities.test.ts",
