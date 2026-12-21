@@ -97,6 +97,7 @@ type LoggerDefaults<ExtraFields extends object> = Partial<
 
 export type SerializedException = Readonly<{
 	type: string;
+	code?: string;
 	message?: string;
 	stack?: string;
 	cause?: SerializedException;
@@ -125,8 +126,14 @@ function readableString(value: object, key: string): string | undefined {
 	}
 }
 
-/** Only exception identity, message, stack and nested errors reach the log. */
-export function serializeException(caught: unknown): SerializedException {
+/** Codes are omitted unless the caller explicitly selects them. */
+export function serializeException(
+	caught: unknown,
+	describeError?: (
+		error: Error,
+		type: string,
+	) => Pick<SerializedException, "type" | "code"> | undefined,
+): SerializedException {
 	const seen = new WeakSet<object>();
 	const budget = { nodes: 0, chars: 0 };
 	const clip = (value: string, maximum: number) => {
@@ -167,14 +174,14 @@ export function serializeException(caught: unknown): SerializedException {
 			const rawStack = isError
 				? readableString(value, "stack")
 				: ownValue(value, "stack");
-			const type = clip(
+			const name =
 				typeof rawType === "string" && rawType
 					? rawType
 					: isError
 						? "Error"
-						: "ObjectThrown",
-				256,
-			);
+						: "ObjectThrown";
+			const description = isError ? describeError?.(value, name) : undefined;
+			const type = clip(description?.type ?? name, 256);
 			const message =
 				typeof rawMessage === "string" ? clip(rawMessage, 1024) : undefined;
 			const stack =
@@ -188,6 +195,7 @@ export function serializeException(caught: unknown): SerializedException {
 				: undefined;
 			return {
 				type: type.value || "TruncatedCause",
+				...(description?.code && { code: description.code }),
 				...(message && { message: message.value }),
 				...(stack && { stack: stack.value }),
 				...(cause && { cause }),

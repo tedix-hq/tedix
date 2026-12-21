@@ -14,7 +14,7 @@ describe("safeExceptionTopology", () => {
 			cause: new TypeError("DSR=refresh-secret"),
 		});
 		error.name = "sk_live_custom_name";
-		Object.assign(error, { code: "sk_live_custom_code" });
+		Object.assign(error, { code: "42804" });
 
 		const topology = safeExceptionTopology(error);
 		expect(topology).toEqual({
@@ -24,6 +24,21 @@ describe("safeExceptionTopology", () => {
 		expect(JSON.stringify(topology)).not.toMatch(
 			/sk_live|DSR=|message|stack|code/,
 		);
+	});
+
+	it("retains only a valid SQLSTATE from Postgres error diagnostics", () => {
+		const error = Object.assign(new Error("private value in message"), {
+			name: "PostgresError",
+			code: "42804",
+			detail: "private value in detail",
+		});
+
+		expect(safeExceptionTopology(error)).toEqual({
+			type: "PostgresError",
+			sqlState: "42804",
+		});
+		error.code = "private value in code";
+		expect(safeExceptionTopology(error)).toEqual({ type: "PostgresError" });
 	});
 });
 

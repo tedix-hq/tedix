@@ -79,10 +79,9 @@ it("warns once with sanitized exception metadata when the memory read fails", as
 		[
 			{
 				component: "workspace_person_memory",
-				// The Postgres driver's error class is not a listed safe type.
 				exception: {
 					type: "DrizzleQueryError",
-					cause: { type: "UnknownThrown" },
+					cause: { type: "PostgresError", sqlState: "42P01" },
 				},
 			},
 		],

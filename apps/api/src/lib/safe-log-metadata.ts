@@ -14,6 +14,7 @@ import {
 
 type ExceptionTopology = {
 	type: string;
+	sqlState?: string;
 	cause?: ExceptionTopology;
 	errors?: ExceptionTopology[];
 	truncated?: true;
@@ -30,6 +31,7 @@ const SAFE_EXCEPTION_TYPES = new Set([
 	"EvalError",
 	"DOMException",
 	"DrizzleQueryError",
+	"PostgresError",
 	"CommitmentWakeTimeoutError",
 	"D1ReadTimeoutError",
 	"NullThrown",
@@ -46,11 +48,25 @@ export function safeExceptionTopology(error: unknown): ExceptionTopology {
 		type: SAFE_EXCEPTION_TYPES.has(exception.type)
 			? exception.type
 			: "UnknownThrown",
+		...(exception.code && { sqlState: exception.code }),
 		...(exception.cause && { cause: project(exception.cause) }),
 		...(exception.errors && { errors: exception.errors.map(project) }),
 		...(exception.truncated && { truncated: true }),
 	});
-	return project(serializeException(error));
+	return project(
+		serializeException(error, (value, type) => {
+			// node-postgres uses the wire message name "error" for DatabaseError.
+			if (
+				type === "PostgresError" ||
+				(type === "error" &&
+					typeof Object.getOwnPropertyDescriptor(value, "severity")?.value ===
+						"string")
+			) {
+				const code = Object.getOwnPropertyDescriptor(value, "code")?.value;
+				return { type: "PostgresError", code: sqlState(code) };
+			}
+		}),
+	);
 }
 
 const SAFE_ISSUE_SEGMENT = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
