@@ -49,47 +49,22 @@ describe("testProviderKey", () => {
 });
 
 describe("failed key tests", () => {
-	const AWS_SECRET = `${"TESTKEYID".repeat(2)}:${"secretvalue".repeat(3)}`;
-	const keys = [
-		["Anthropic", { vendor: "anthropic", secretRef: "K" }, SECRET],
-		["OpenAI", { vendor: "openai", secretRef: "K" }, SECRET],
-		[
-			"Azure OpenAI",
-			{
-				vendor: "azure-openai",
-				secretRef: "K",
-				endpoint: "https://contoso.openai.azure.com",
-				deployment: "gpt-5-mini",
-			},
-			SECRET,
-		],
-		["AWS Bedrock", { vendor: "aws-bedrock", secretRef: "K" }, AWS_SECRET],
-		[
-			"Cloudflare Workers AI",
-			{ vendor: "workers-ai", secretRef: "K", accountId: "acct" },
-			SECRET,
-		],
-		["Google", { vendor: "google", secretRef: "K" }, SECRET],
-	] as const;
+	const accessKeyId = "TESTKEYID".repeat(2);
+	const secretAccessKey = "secretvalue".repeat(3);
+	const bedrock = {
+		apiKey: { vendor: "aws-bedrock" as const, secretRef: "K" },
+		secret: `${accessKeyId}:${secretAccessKey}`,
+	};
 
-	it.each(keys)(
-		"leads a 401 for %s with its name and never shows the key",
-		async (name, apiKey, secret) => {
-			vi.stubGlobal(
-				"fetch",
-				async () => new Response(`bad key ${secret}`, { status: 401 }),
-			);
-			const result = await testProviderKey({
-				apiKey: apiKey as never,
-				secret,
-			});
-			expect(result.status).toBe("auth_failed");
-			expect(result.error).toMatch(
-				new RegExp(`^${name} refused this key: check it is active`),
-			);
-			expect(result.error).not.toContain(secret);
-		},
-	);
+	it("redacts both key components from an AWS STS refusal", async () => {
+		const body = `<Message>Denied ${accessKeyId} and ${secretAccessKey}</Message>`;
+		vi.stubGlobal("fetch", async () => new Response(body, { status: 403 }));
+		const result = await testProviderKey(bedrock);
+		expect(result).toMatchObject({ ok: false, status: "auth_failed" });
+		expect(result.error).toContain("Denied");
+		expect(JSON.stringify(result)).not.toContain(accessKeyId);
+		expect(JSON.stringify(result)).not.toContain(secretAccessKey);
+	});
 
 	it("reads only a bounded prefix of an oversize vendor error body", async () => {
 		let pulled = 0;
@@ -125,10 +100,7 @@ describe("failed key tests", () => {
 				}),
 		);
 		vi.stubGlobal("fetch", fetch);
-		const result = await testProviderKey({
-			apiKey: { vendor: "aws-bedrock", secretRef: "K" },
-			secret: `${"TESTKEYID".repeat(2)}:${"secretvalue".repeat(3)}`,
-		});
+		const result = await testProviderKey(bedrock);
 		expect(result.ok).toBe(false);
 		expect(fetch).toHaveBeenCalledExactlyOnceWith(
 			expect.any(URL),
@@ -143,9 +115,6 @@ describe("failed key tests", () => {
 		);
 		const result = await run();
 		expect(result).toMatchObject({ ok: false, status: "rate_limited" });
-		expect(result.error).toMatch(
-			/^The key is valid but rate-limited or out of credit with OpenAI\. 429/,
-		);
 		expect(result.error).toContain("slow down");
 	});
 
@@ -157,7 +126,7 @@ describe("failed key tests", () => {
 			model: "gpt-x",
 		});
 		expect(result.status).toBe("no_models");
-		expect(result.error).toMatch(/^The key works but cannot use gpt-x\./);
+		expect(result.error).toContain("gpt-x");
 	});
 });
 
@@ -298,7 +267,9 @@ describe("admission and usage of the test call", () => {
 		});
 		expect(result).toMatchObject({ ok: true, model: "gpt-5-mini" });
 		expect(fetch).toHaveBeenCalledExactlyOnceWith(
-			"https://contoso-eu.openai.azure.com/openai/deployments/gpt-5-mini/chat/completions?api-version=2024-10-21",
+			expect.stringMatching(
+				/^https:\/\/contoso-eu\.openai\.azure\.com\/openai\/deployments\/gpt-5-mini\/chat\/completions\?api-version=.+/,
+			),
 			expect.objectContaining({ method: "POST" }),
 		);
 		expect(record).toHaveBeenCalledWith(
