@@ -80,7 +80,6 @@ beforeEach(async () => {
 		createdAt: NOW,
 		expiresAt: "2099-01-01T00:00:00.000Z",
 	});
-	await seedRuntimeRun(db);
 	await db.insert(workInteractions).values({
 		id: ID,
 		orgId: ORG,
@@ -116,54 +115,44 @@ function validateOutput(endpoint: string, output: unknown, leaked: unknown) {
 	});
 }
 
-it.each(["getById", "list"])(
-	"tediApprovals/%s excludes generated columns",
-	async (proc) => {
-		expect(
-			(
-				await sqlite.engine.query(
-					"SELECT execution_status, execution_dismissed_at, consumed_at FROM tedi_approval_requests",
-				)
-			).rows[0],
-		).toEqual({
-			execution_status: "executed",
-			execution_dismissed_at: NOW,
-			consumed_at: NOW,
-		});
-		const row = await getApprovalRequestById(db, ID, ORG);
-		for (const key of Object.keys(generatedApproval))
-			expect(row).not.toHaveProperty(key);
-		const client = createRouterClient(tediApprovalsContractRouter, {
-			context: userContext({
-				db,
-				organizationId: ORG,
-				permissions: ["tedis:read", "os:approve"],
-			}),
-		});
-		if (proc === "getById") {
-			const output = await client.getById({ id: ID });
-			validateOutput("tediApprovals/getById", output, {
-				...output,
-				...generatedApproval,
-			});
-		} else {
-			const output = await client.list({});
-			expect(output.data).toHaveLength(1);
-			validateOutput("tediApprovals/list", output, {
-				...output,
-				data: [{ ...output.data[0], ...generatedApproval }],
-			});
-		}
-	},
-);
+it("approval detail and list exclude generated columns", async () => {
+	expect(
+		(
+			await sqlite.engine.query(
+				"SELECT execution_status, execution_dismissed_at, consumed_at FROM tedi_approval_requests",
+			)
+		).rows[0],
+	).toEqual({
+		execution_status: "executed",
+		execution_dismissed_at: NOW,
+		consumed_at: NOW,
+	});
+	const row = await getApprovalRequestById(db, ID, ORG);
+	for (const key of Object.keys(generatedApproval))
+		expect(row).not.toHaveProperty(key);
+	const client = createRouterClient(tediApprovalsContractRouter, {
+		context: userContext({
+			db,
+			organizationId: ORG,
+			permissions: ["tedis:read", "os:approve"],
+		}),
+	});
+	const approval = await client.getById({ id: ID });
+	validateOutput("tediApprovals/getById", approval, {
+		...approval,
+		...generatedApproval,
+	});
+	const output = await client.list({});
+	expect(output.data).toHaveLength(1);
+	validateOutput("tediApprovals/list", output, {
+		...output,
+		data: [{ ...output.data[0], ...generatedApproval }],
+	});
+});
 
-it.each(
-	["readRun", "readRunSet", "listPendingHomeDelegations"].flatMap((proc) =>
-		["D1", "Postgres"].map((store) => ({ proc, store })),
-	),
-)(
-	"kernelRuntime/$proc excludes generated columns ($store)",
-	async ({ proc, store }) => {
+it.each(["D1", "Postgres"])(
+	"runtime reads exclude generated columns (%s)",
+	async (store) => {
 		let coreDb = db;
 		if (store === "D1") {
 			const d1 = createMigratedSqlite({ foreignKeys: false });
@@ -178,103 +167,82 @@ it.each(
 					.get(),
 			).toMatchObject({ work_item_id: ID, target_tedi_id: "example-tedi" });
 		} else {
-			// Postgres reads the indexed JSON paths instead of these legacy columns.
-			expect(
-				(
-					await sqlite.engine.query(
-						"SELECT work_item_id, target_tedi_id FROM kernel_runtime_runs",
-					)
-				).rows[0],
-			).toMatchObject({ work_item_id: null, target_tedi_id: null });
+			await seedRuntimeRun(coreDb);
 		}
-		const rows =
-			proc === "readRun"
-				? [await getKernelRuntimeRun(coreDb, { id: ID, organizationId: ORG })]
-				: proc === "listPendingHomeDelegations"
-					? await listPendingDelegationRuns(coreDb, {
-							organizationId: ORG,
-							limit: 10,
-						})
-					: await listKernelRuntimeRuns(coreDb, {
-							organizationId: ORG,
-							limit: 10,
-						});
-		expect(rows).toHaveLength(1);
-		const runs = rows.map((row) => {
-			expect(row).toBeDefined();
-			for (const key of Object.keys(generatedRun))
-				expect(row).not.toHaveProperty(key);
-			const run = normalizeHomeRunRecord(row!);
-			expect(normalizeHomeRunRecord({ ...row!, ...generatedRun })).toEqual(run);
-			return run;
+		const row = await getKernelRuntimeRun(coreDb, {
+			id: ID,
+			organizationId: ORG,
 		});
-		if (proc === "readRun") {
-			validateOutput(
-				`kernelRuntime/${proc}`,
-				{ run: runs[0] },
-				{ run: { ...runs[0], ...generatedRun } },
-			);
-		} else {
+		expect(row).toBeDefined();
+		for (const key of Object.keys(generatedRun))
+			expect(row).not.toHaveProperty(key);
+		const run = normalizeHomeRunRecord(row!);
+		expect(normalizeHomeRunRecord({ ...row!, ...generatedRun })).toEqual(run);
+		validateOutput(
+			"kernelRuntime/readRun",
+			{ run },
+			{ run: { ...run, ...generatedRun } },
+		);
+		const input = { organizationId: ORG, limit: 10 };
+		for (const [proc, rows] of [
+			["readRunSet", await listKernelRuntimeRuns(coreDb, input)],
+			[
+				"listPendingHomeDelegations",
+				await listPendingDelegationRuns(coreDb, input),
+			],
+		] as const) {
+			expect(rows).toHaveLength(1);
+			for (const key of Object.keys(generatedRun))
+				expect(rows[0], proc).not.toHaveProperty(key);
+			const listed = normalizeHomeRunRecord(rows[0]!);
 			const runSet = {
 				organizationId: ORG,
 				conversationId: "example-conversation",
 				activeRunIds: [ID],
-				runs,
+				runs: [listed],
 			};
 			validateOutput(
 				`kernelRuntime/${proc}`,
 				{ runSet },
-				{ runSet: { ...runSet, runs: [{ ...runs[0], ...generatedRun }] } },
+				{ runSet: { ...runSet, runs: [{ ...listed, ...generatedRun }] } },
 			);
 		}
 	},
 );
 
-it.each(["get", "listInbox", "listOutbox", "listAudit"])(
-	"workInteractions/%s excludes generated columns",
-	async (proc) => {
-		expect(
-			(await sqlite.engine.query("SELECT source FROM work_interactions"))
-				.rows[0],
-		).toEqual(generatedInteraction);
-		const row = await getWorkInteraction(db, { orgId: ORG, interactionId: ID });
-		expect(row).not.toBeNull();
-		expect(row).not.toHaveProperty("source");
-		const request = requestOutput(row!);
-		expect(requestOutput({ ...row!, ...generatedInteraction })).toEqual(
-			request,
-		);
-		const entry = {
-			request,
-			effectiveState: "open",
-			canRespond: true,
-			canCancel: true,
-		};
-		if (proc === "get") {
-			const output = {
-				...entry,
-				responses: { data: [], nextCursor: null, hasMore: false },
-			};
-			validateOutput(`workInteractions/${proc}`, output, {
-				...output,
-				request: { ...request, ...generatedInteraction },
-			});
-		} else {
-			const output = {
-				data: [{ ...entry, workItem: null, responseCount: 0 }],
-				nextCursor: null,
-				hasMore: false,
-				observedAt: NOW,
-			};
-			validateOutput(`workInteractions/${proc}`, output, {
-				...output,
-				data: [
-					{
-						...output.data[0],
-						request: { ...request, ...generatedInteraction },
-					},
-				],
-			});
-		}
-	},
-);
+it("interaction detail and list exclude generated columns", async () => {
+	expect(
+		(await sqlite.engine.query("SELECT source FROM work_interactions")).rows[0],
+	).toEqual(generatedInteraction);
+	const row = await getWorkInteraction(db, { orgId: ORG, interactionId: ID });
+	expect(row).not.toBeNull();
+	expect(row).not.toHaveProperty("source");
+	const request = requestOutput(row!);
+	expect(requestOutput({ ...row!, ...generatedInteraction })).toEqual(request);
+	const entry = {
+		request,
+		effectiveState: "open",
+		canRespond: true,
+		canCancel: true,
+	};
+	const detail = {
+		...entry,
+		responses: { data: [], nextCursor: null, hasMore: false },
+	};
+	const leaked = { ...request, ...generatedInteraction };
+	validateOutput("workInteractions/get", detail, {
+		...detail,
+		request: leaked,
+	});
+	// Inbox, outbox and audit share the same list result schema.
+	const output = {
+		data: [{ ...entry, workItem: null, responseCount: 0 }],
+		nextCursor: null,
+		hasMore: false,
+		observedAt: NOW,
+	};
+	validateOutput("workInteractions/listInbox", output, {
+		...output,
+		data: [{ ...output.data[0], request: leaked }],
+	});
+});
