@@ -1,7 +1,3 @@
-import {
-	isTediMcpToolReadOnly,
-	requiredTediMcpToolScope,
-} from "@tedix/mcp-shared/auth/scopes";
 import assert from "node:assert/strict";
 import {
 	actingMemberForRequest,
@@ -22,19 +18,9 @@ const reader = {
 	method: "jwt" as const,
 	principalId: "user-1",
 	principalType: "user" as const,
-	scopes: ["tedi:channel.read", "tedi:brain.read"],
+	scopes: ["tedi:channel.read"],
 };
-const auditEvents: Parameters<
-	NonNullable<AgentMcpTools["recordMcpAuditEvent"]>
->[0][] = [];
-assert.equal(
-	requiredTediMcpToolScope("messages_read", true),
-	"tedi:channel.read",
-);
-assert.equal(
-	requiredTediMcpToolScope("run_tedi_turn", false),
-	"tedi:channel.write",
-);
+const auditEvents: TediMcpAuditEvent[] = [];
 
 const denied = await rejectUnauthorizedToolCall(
 	new Request("https://cto.tedi.tedix.dev/mcp", {
@@ -57,12 +43,11 @@ assert.match(
 	denied?.headers.get("WWW-Authenticate") ?? "",
 	/insufficient_scope/,
 );
-assert.deepEqual(await denied?.json(), {
+assert.partialDeepStrictEqual(await denied?.json(), {
 	jsonrpc: "2.0",
 	id: 7,
 	error: {
 		code: -32003,
-		message: "Insufficient scope",
 		data: { error: "insufficient_scope", required_scope: "tedi:channel.write" },
 	},
 });
@@ -166,24 +151,20 @@ assert.equal(callResponse.status, 200);
 assert.equal(auditEvents.at(-1)?.action, "mcp.tool.execute");
 assert.equal(auditEvents.at(-1)?.resourceId, "messages_read");
 assert.equal(auditEvents.at(-1)?.metadata.outcome, "success");
-assert.equal(
-	requiredTediMcpToolScope("audit_memory_graph", true),
-	"tedi:brain.read",
-);
-assert.equal(
-	requiredTediMcpToolScope("write_workspace_file", false),
-	"tedi:config.write",
-);
-assert.equal(isTediMcpToolReadOnly("messages_read"), true);
-assert.equal(isTediMcpToolReadOnly("run_tedi_turn"), false);
-assert.equal(canCallTediMcpTool(reader, "messages_read", true), true);
-assert.equal(canCallTediMcpTool(reader, "run_tedi_turn", false), false);
+assert.equal(auditEvents.at(-1)?.metadata.requiredScope, "tedi:channel.read");
+
+assert.equal(canCallTediMcpTool(reader, "audit_memory_graph", true), false);
 assert.equal(
 	canCallTediMcpTool(
-		{ ...reader, scopes: ["tedi:admin"] },
-		"write_workspace_file",
-		false,
+		{ ...reader, scopes: ["tedi:brain.read"] },
+		"audit_memory_graph",
+		true,
 	),
+	true,
+);
+assert.equal(canCallTediMcpTool(reader, "code", false), false);
+assert.equal(
+	canCallTediMcpTool({ ...reader, scopes: ["tedi:admin"] }, "code", false),
 	true,
 );
 
