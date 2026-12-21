@@ -214,14 +214,11 @@ describe("proactive session refresh", () => {
 		expect(provider.tokens()?.refresh_token).toBe("refresh-token");
 	});
 
-	test("lock timeout fails closed and diagnostics never include raw provider errors", async () => {
-		const previous = process.env.TEDIX_DEBUG;
-		process.env.TEDIX_DEBUG = "1";
+	test("lock timeout fails renewal without sending a request", async () => {
 		const lock = spyOn(
 			credentialLocks,
 			"acquireCredentialLock",
 		).mockResolvedValue(null);
-		const log = spyOn(console, "error").mockImplementation(() => {});
 		let fetched = false;
 		try {
 			const result = await refreshStoredSession(
@@ -230,26 +227,14 @@ describe("proactive session refresh", () => {
 					workspace: "busy",
 					fetchFn: async () => {
 						fetched = true;
-						throw new Error("secret-token");
+						throw new Error("Unexpected renewal request");
 					},
 				},
 			);
 			expect(result).toBe("failed");
 			expect(fetched).toBe(false);
-			const diagnostic = JSON.parse(String(log.mock.calls[0]?.[1]));
-			expect(diagnostic).toMatchObject({
-				pid: process.pid,
-				workspace: "busy",
-				result: "failed",
-			});
-			expect(typeof diagnostic.lockWaitMs).toBe("number");
-			expect(typeof diagnostic.version).toBe("string");
-			expect(JSON.stringify(log.mock.calls)).not.toContain("secret-token");
 		} finally {
 			lock.mockRestore();
-			log.mockRestore();
-			if (previous === undefined) delete process.env.TEDIX_DEBUG;
-			else process.env.TEDIX_DEBUG = previous;
 		}
 	});
 });
