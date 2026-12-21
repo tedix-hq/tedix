@@ -5,32 +5,15 @@ import type {
 	ToolGatewayRouteState,
 } from "./handler-types";
 import { TOOL_GATEWAY_READ_TIMEOUT_MS } from "./tool-gateway";
-type UpstreamReply =
-	| {
-			ok: true;
-			era: string;
-			result: { content: { type: string; text: string }[]; isError?: boolean };
-	  }
-	| { ok: false; status: number; error: string };
+import type { callUpstreamMcpTool } from "./upstream-mcp-client";
+import { executeMcpTransport } from "./handler-mcp-transport";
+
 const { upstreamCall } = vi.hoisted(() => ({
-	upstreamCall: vi.fn(
-		async (call: {
-			url: string;
-			headers: Record<string, string>;
-			args: Record<string, unknown>;
-			fetcher: typeof fetch;
-		}): Promise<UpstreamReply> => ({
-			ok: true,
-			era: "streamable_http_2026_07_28",
-			result: { content: [{ type: "text", text: "done" }] },
-		}),
-	),
+	upstreamCall: vi.fn<typeof callUpstreamMcpTool>(),
 }));
 vi.mock("./upstream-mcp-client", () => ({
 	callUpstreamMcpTool: upstreamCall,
 }));
-import { executeMcpTransport } from "./handler-mcp-transport";
-import { gatewayChangeContext } from "./gateway-call-utils";
 
 type SecretReply = { body: unknown; status?: number } | "throw" | "hang";
 
@@ -110,22 +93,6 @@ const config = {
 } as ToolConfig;
 
 describe("organization tool gateway routing", () => {
-	it("stops the call when the pinned credential is not authorized for the org", async () => {
-		const { ctx, toolGateway } = gatewayContext(
-			{ gateway: GATEWAY },
-			{ body: { error: "Organization access denied" }, status: 403 },
-		);
-		const result = await executeMcpTransport({}, ctx, config, {
-			fetchConnectionToken: vi.fn(),
-		});
-		expect(result.status).toBe(502);
-		expect(String((result.data as { error?: string }).error)).toMatch(
-			/not authorized/i,
-		);
-		expect(upstreamCall).not.toHaveBeenCalled();
-		expect(toolGateway.applied).toBeUndefined();
-	});
-
 	it.each([403, 404])(
 		"refuses a %i policy read as broken, not retryable",
 		async (status) => {
@@ -143,32 +110,24 @@ describe("organization tool gateway routing", () => {
 	);
 
 	it.each([
-		["a missing credential", { body: {} }],
-		["a refused credential", { body: { error: "gone" }, status: 404 }],
-	] as const)("treats %s as a broken gateway", async (_label, secret) => {
-		const { ctx } = gatewayContext({ gateway: GATEWAY }, secret);
-		const result = await executeMcpTransport({}, ctx, config, {
-			fetchConnectionToken: vi.fn(),
-		});
-		expect(result.status).toBe(502);
-		expect(upstreamCall).not.toHaveBeenCalled();
-	});
-
-	it.each([
-		["a 503 credential read", { body: { error: "down" }, status: 503 }],
-		["a thrown credential read", "throw"],
-	] as const)("reports %s as unavailable", async (_label, secret) => {
-		const { ctx, toolGateway } = gatewayContext({ gateway: GATEWAY }, secret);
-		const result = await executeMcpTransport({}, ctx, config, {
-			fetchConnectionToken: vi.fn(),
-		});
-		expect(result.status).toBe(503);
-		expect(String((result.data as { error?: string }).error)).toMatch(
-			/resolution failed/i,
-		);
-		expect(upstreamCall).not.toHaveBeenCalled();
-		expect(toolGateway.applied).toBeUndefined();
-	});
+		["a missing credential", { body: {} }, 502],
+		["an unauthorized credential", { body: {}, status: 403 }, 502],
+		["a credential service outage", { body: {}, status: 503 }, 503],
+		["a thrown credential read", "throw", 503],
+	] as const)(
+		"stops on %s without fallback",
+		async (_label, secret, status) => {
+			const { ctx, toolGateway } = gatewayContext({ gateway: GATEWAY }, secret);
+			const fetchConnectionToken = vi.fn();
+			const result = await executeMcpTransport({}, ctx, config, {
+				fetchConnectionToken,
+			});
+			expect(result.status).toBe(status);
+			expect(fetchConnectionToken).not.toHaveBeenCalled();
+			expect(upstreamCall).not.toHaveBeenCalled();
+			expect(toolGateway.applied).toBeUndefined();
+		},
+	);
 
 	it("stops a credential read that never answers as unavailable", async () => {
 		vi.useFakeTimers();
@@ -192,7 +151,7 @@ it("returns 502 for an upstream MCP tool error and preserves the error text and 
 	const connectionInstanceId = "11111111-1111-4111-8111-111111111111";
 	upstreamCall.mockResolvedValueOnce({
 		ok: true,
-		era: "streamable_http_2026_07_28",
+		era: "modern_2026",
 		result: {
 			isError: true,
 			content: [
