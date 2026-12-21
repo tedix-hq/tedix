@@ -386,6 +386,12 @@ export const workItemsContract = oc
 							.describe(
 								"Explicitly request executor assignment from this comment; requires specification authority. Ordinary comment text never changes assignment.",
 							),
+						requestOwnerUpdate: z
+							.boolean()
+							.optional()
+							.describe(
+								"Send this comment from the Work owner to the running agent and ask it to acknowledge. Leave unset for progress reports and discussion.",
+							),
 						metadata: JsonRecordSchema.optional().describe(
 							'Set decisionImpact to "progress" only for routine notes that change no decision facts. Such notes do not stale cards created by the same agent; unmarked and fact-changing comments still do.',
 						),

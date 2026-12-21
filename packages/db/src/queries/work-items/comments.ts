@@ -34,14 +34,8 @@ export interface AddWorkItemCommentParams {
 	metadata?: Record<string, JsonValue>;
 	createdAt: string;
 	recordActivity?: boolean;
-	/** False when an agent posts with the owner's grant: it is not the owner speaking to the run. */
+	/** Explicitly send an owner update to the current run. Defaults to discussion only. */
 	opensOwnerUpdate?: boolean;
-	/**
-	 * `unless_pending` opens no second owner update while the run has not
-	 * acknowledged an earlier one. A run posting with the owner's grant then
-	 * cannot loop on updates it opens for itself and fails to acknowledge.
-	 */
-	ownerUpdateMode?: "always" | "unless_pending";
 }
 
 export async function getWorkItemCommentById(
@@ -93,18 +87,18 @@ export async function addWorkItemComment(
 		throw new Error(
 			`Work Item ${params.workItemId} was not found in organization ${params.orgId}`,
 		);
-	const { recordActivity, opensOwnerUpdate, ownerUpdateMode, ...comment } =
-		params;
+	const { recordActivity, opensOwnerUpdate, ...comment } = params;
 	const insert = db
 		.insert(workItemComments)
 		.values({ ...comment, metadata: params.metadata ?? {} })
 		.returning();
 	const ownerUpdate =
-		opensOwnerUpdate !== false &&
+		opensOwnerUpdate === true &&
 		params.authorType === "user" &&
 		item.ownerType === "user" &&
 		params.authorId === item.ownerId &&
-		params.metadata?.source !== "tedix-dispatcher";
+		params.metadata?.source !== "tedix-dispatcher" &&
+		params.metadata?.decisionImpact !== "progress";
 	if (!recordActivity && !ownerUpdate) return (await insert)[0]!;
 	if (recordActivity && !params.authorId)
 		throw new Error("Comment activity requires an authenticated author");

@@ -119,12 +119,7 @@ export const addCommentProcedure = authOs.addComment.handler(
 				authorType: author.authorType,
 				authorId: author.authorId,
 				recordActivity: true,
-				// A tool call with the owner's login may be the owner steering the
-				// run or the run itself posting as the owner, which cannot answer
-				// the update. Either opens one, but no second until it is answered.
-				ownerUpdateMode: context.headers.get("X-Tedix-Mcp-Tool-Id")
-					? ("unless_pending" as const)
-					: ("always" as const),
+				opensOwnerUpdate: input.requestOwnerUpdate === true,
 				body: input.body,
 				metadata: toJsonRecord({
 					...metadata,

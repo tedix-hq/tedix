@@ -135,6 +135,7 @@ export function WorkItemCommentComposer({
 			osApi.workItems.addComment({
 				id: itemId,
 				body: text,
+				requestOwnerUpdate: true,
 				...(pickedMentions.length ? { pickedMentions } : {}),
 				...(reply ? { metadata: { activityKind: "reply" } } : {}),
 			}),

@@ -838,6 +838,62 @@ describe("Work Item router collaboration ledgers", () => {
 		);
 	});
 
+	it("saves progress and ordinary owner tool comments without steering the active Attempt", async () => {
+		seed({ id: ITEM, disposition: "accepted" });
+		allowDirectAttemptSeeds();
+		sql(
+			"UPDATE work_items SET accountable_owner_type='user', accountable_owner_id='owner-1' WHERE id=?",
+		).run(ITEM);
+		sqlite.exec(`
+			INSERT INTO external_agent_principals(id,organization_id,key,display_name,status,credential_binding_type,credential_binding_id,created_by_type,created_by_id,metadata,created_at,updated_at)
+			VALUES ('agent','${ORG_ID}','fixture','Fixture','active','api_key','fixture-key','user','owner-1','{}','${AT}','${AT}');
+			INSERT INTO external_agent_sessions(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,started_at,last_seen_at)
+			VALUES ('session','${ORG_ID}','agent','codex:fixture','codex','fixture','fixture','fixture','fixture','explicit','${AT}','${AT}');
+		`);
+		sql(
+			"INSERT INTO work_attempts (id, work_item_id, org_id, executor_type, executor_id, executor_session_id, external_session_key, runtime_state, attempt_number, started_at, heartbeat_at, expires_at) VALUES ('attempt', ?, ?, 'external_agent', 'agent', 'session', 'codex:fixture', 'running', 1, ?, ?, ?)",
+		).run(ITEM, ORG_ID, AT, AT, inDays(1));
+		const owner = context("owner");
+		owner.headers.set("X-Tedix-Mcp-Tool-Id", "add_work_item_comment");
+		const ownerTool = clientFor(owner);
+
+		const note = await ownerTool.addComment({
+			id: ITEM,
+			body: "Checks started",
+		});
+		const progress = await ownerTool.addComment({
+			id: ITEM,
+			body: "Checks passed",
+			metadata: { decisionImpact: "progress" },
+			requestOwnerUpdate: true,
+		});
+		const agent = await client("tedi").addComment({
+			id: ITEM,
+			body: "Peer review started",
+			requestOwnerUpdate: true,
+		});
+		expect(note).toMatchObject({ authorType: "user", authorId: "owner-1" });
+		expect(agent.authorType).toBe("tedi");
+
+		const update = await ownerTool.addComment({
+			id: ITEM,
+			body: "Check the second workspace too",
+			requestOwnerUpdate: true,
+		});
+		const saved = await ownerTool.listComments({ id: ITEM });
+		expect(saved.comments.map(({ id }) => id).sort()).toEqual(
+			[note.id, progress.id, agent.id, update.id].sort(),
+		);
+		expect(
+			sql("SELECT id FROM work_interactions WHERE work_item_id=?").all(ITEM),
+		).toEqual([{ id: update.id }]);
+		expect(
+			sql(
+				"SELECT id, kind FROM work_attempt_messages WHERE attempt_id='attempt'",
+			).all(),
+		).toEqual([{ id: update.id, kind: "follow_up" }]);
+	});
+
 	it("keeps lifecycle events server-authored and comment identity credential-derived", async () => {
 		seed({ id: ITEM });
 		await client().addComment({

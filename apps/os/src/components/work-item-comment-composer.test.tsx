@@ -61,6 +61,7 @@ it("preserves a denied draft and focuses the empty composer after posting with E
 		expect(add).toHaveBeenCalledExactlyOnceWith({
 			id: "task",
 			body: "Delegated to Codex yesterday.",
+			requestOwnerUpdate: true,
 		});
 		expect(textarea.value).toBe("Delegated to Codex yesterday.");
 		expect(host.querySelector('[role="alert"]')?.textContent).toContain(

@@ -480,12 +480,13 @@ it("keeps owner-update saving, native delivery and explicit current-session ackn
 		(await db.select().from(coreTable(db, workInteractions))).length,
 		(await db.select().from(coreTable(db, workAttemptMessages))).length,
 	];
-	await note("peer-note", { authorId: "peer", recordActivity: false });
+	await note("peer-note", {
+		authorId: "peer",
+		recordActivity: false,
+		opensOwnerUpdate: true,
+	});
 	expect(await opened()).toEqual([0, 0]);
-	await note("owner-update", { ownerUpdateMode: "unless_pending" });
-	// A run posting with the owner's CLI or MCP login opens no second update
-	// while it has not acknowledged the first, so refusals cannot loop.
-	await note("repeat-update", { ownerUpdateMode: "unless_pending" });
+	await note("owner-update", { opensOwnerUpdate: true });
 	const requests = await db.select().from(coreTable(db, workInteractions));
 	const [request] = requests;
 	expect(await opened()).toEqual([1, 1]);
@@ -560,7 +561,7 @@ it("keeps owner-update saving, native delivery and explicit current-session ackn
 	await respond("current-ack", 5, caller);
 	expect((await close()).attempt.outcome).toBe("cancelled");
 	// Late owner comments must not revive this terminal Attempt or enqueue more work.
-	await note("late-update", { recordActivity: false });
+	await note("late-update", { recordActivity: false, opensOwnerUpdate: true });
 	expect(await opened()).toEqual([1, 1]);
 	expect(await db.select().from(coreTable(db, workAttempts))).toHaveLength(1);
 });

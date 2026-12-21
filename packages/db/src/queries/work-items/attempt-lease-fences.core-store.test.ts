@@ -169,6 +169,7 @@ describe("Work Attempt fences and persistence on Postgres", () => {
 				authorType: "user",
 				authorId: "owner",
 				body: "Use the revised coordination horizon.",
+				opensOwnerUpdate: true,
 				createdAt: finishedAt,
 			});
 			const params = {
