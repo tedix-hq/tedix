@@ -1,7 +1,5 @@
-import { describe, expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../query-client";
-import { createD1Facade } from "../test/d1-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	createOsApprovalRule,
 	deleteOsApprovalRule,
@@ -10,12 +8,13 @@ import {
 	setOsApprovalRuleEnabled,
 } from "./os-approval-rules";
 
-function fixture() {
-	// Rules are always org-scoped in the query predicate; no organization rows
-	// are seeded for these tests.
-	return createDbQueryClient(
-		createD1Facade(createMigratedSqlite({ foreignKeys: false })),
+async function fixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(
+		"INSERT INTO organizations(id,name,slug) VALUES ('org-1','First','first'),('org-2','Second','second')",
 	);
+	return db;
 }
 
 function rule(overrides: Partial<Parameters<typeof createOsApprovalRule>[1]>) {
@@ -32,7 +31,7 @@ function rule(overrides: Partial<Parameters<typeof createOsApprovalRule>[1]>) {
 
 describe("os approval rules", () => {
 	it("creates with the approve decision and enabled defaults", async () => {
-		const db = fixture();
+		const db = await fixture();
 		const created = await createOsApprovalRule(db, rule({ id: "rule-1" }));
 		expect(created).toMatchObject({
 			id: "rule-1",
@@ -45,7 +44,7 @@ describe("os approval rules", () => {
 	});
 
 	it("lists only the owning organization's rules, newest first", async () => {
-		const db = fixture();
+		const db = await fixture();
 		await createOsApprovalRule(
 			db,
 			rule({ id: "old", createdAt: "2026-08-01T00:00:00.000Z" }),
@@ -65,7 +64,7 @@ describe("os approval rules", () => {
 	});
 
 	it("toggles enabled with disabledAt stamping, org-scoped", async () => {
-		const db = fixture();
+		const db = await fixture();
 		await createOsApprovalRule(db, rule({ id: "rule-1" }));
 
 		// Another organization cannot reach the rule.
@@ -95,7 +94,7 @@ describe("os approval rules", () => {
 	});
 
 	it("gets and permanently deletes only inside the owning organization", async () => {
-		const db = fixture();
+		const db = await fixture();
 		await createOsApprovalRule(db, rule({ id: "rule-1", enabled: false }));
 		expect(
 			await getOsApprovalRule(db, {
@@ -125,7 +124,7 @@ describe("os approval rules", () => {
 });
 
 it("keeps exact tool and verb scopes apart from kind-only rules", async () => {
-	const db = fixture();
+	const db = await fixture();
 	const { findEnabledOsApprovalRuleByScope } =
 		await import("./os-approval-rules");
 	await createOsApprovalRule(

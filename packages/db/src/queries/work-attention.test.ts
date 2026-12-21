@@ -304,14 +304,17 @@ it("bounds project activity to its own tenant and ranks red Ship work first", as
 });
 
 it("keeps factory links tenant-scoped and private-workspace names owner-only", async () => {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	const db = createDbQueryClient(createD1Facade(sqlite));
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(
+		"INSERT INTO organizations(id,name,slug) VALUES ('org-example','Example','example'),('other-org','Other','other')",
+	);
 	for (const [id, organizationId, visibility, ownerUserId] of [
 		["shared", "org-example", "org", null],
 		["private", "org-example", "private", "owner-sub"],
 		["foreign", "other-org", "org", null],
 	] as const) {
-		await db.insert(osWorkspaces).values({
+		await db.insert(coreTable(db, osWorkspaces)).values({
 			id,
 			organizationId,
 			name: id,
@@ -320,7 +323,7 @@ it("keeps factory links tenant-scoped and private-workspace names owner-only", a
 			createdByKind: "user",
 			createdById: "owner-sub",
 		});
-		await db.insert(osGadgetExecutions).values({
+		await db.insert(coreTable(db, osGadgetExecutions)).values({
 			id: `execution-${id}`,
 			organizationId,
 			workspaceId: id,

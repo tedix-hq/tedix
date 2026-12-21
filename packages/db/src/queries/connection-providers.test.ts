@@ -1,12 +1,9 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import {
 	connectionProviders,
 	type NewConnectionProviderRow,
 } from "../schema/connection-providers";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	applyConnectionCredentialTemplate,
 	buildConnectionProviderMaps,
@@ -16,14 +13,14 @@ import {
 	pinConnectionProviderIssuer,
 } from "./connection-providers";
 
-function setup(sqlite: DatabaseSync) {
-	sqlite.exec(schemaDdl(connectionProviders));
-	return createDbClient(createD1Facade(sqlite));
+async function setup() {
+	const { db, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	return db;
 }
 
 it("resolves registered app IDs and aliases without treating provider IDs as app IDs", async () => {
-	using sqlite = new DatabaseSync(":memory:");
-	const db = setup(sqlite);
+	const db = await setup();
 	const template = {
 		name: "Example",
 		description: "",
@@ -70,8 +67,7 @@ it("resolves registered app IDs and aliases without treating provider IDs as app
 });
 
 it("keeps OAuth scope defaults and does not downgrade a persisted issuer pin", async () => {
-	using sqlite = new DatabaseSync(":memory:");
-	const db = setup(sqlite);
+	const db = await setup();
 	const pin = {
 		id: "example-mcp",
 		issuer: "https://auth.example.com",
