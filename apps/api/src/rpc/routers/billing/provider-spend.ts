@@ -5,7 +5,7 @@ import {
 	listProviderModelRates,
 	publishProviderModelRate,
 } from "@tedix/db/queries/billing/provider-model-rates";
-import { recordBillingProviderReconciliation } from "@tedix/db/queries/billing/health";
+import { recordBillingProviderReconciliation } from "@tedix/db/queries/billing/provider-reconciliation";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { resolveFleetAuthorityDb } from "../../../lib/fleet-authority";
 import { recordVoiceProviderUsage } from "../../../lib/voice-provider-usage";

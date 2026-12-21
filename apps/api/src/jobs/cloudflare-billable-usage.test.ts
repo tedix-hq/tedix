@@ -10,7 +10,7 @@ import type { BillableUsageRow } from "./cloudflare-billable-usage-rows";
 const recordBillingProviderReconciliation = vi.hoisted(() =>
 	vi.fn(() => Promise.resolve({ id: "rec" })),
 );
-vi.mock("@tedix/db/queries/billing/health", () => ({
+vi.mock("@tedix/db/queries/billing/provider-reconciliation", () => ({
 	recordBillingProviderReconciliation,
 }));
 

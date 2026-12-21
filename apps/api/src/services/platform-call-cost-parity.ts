@@ -3,7 +3,7 @@ import type {
 	PlatformCallCostParityOutput,
 } from "@tedix/api-contract/schemas/platform-call-cost-parity";
 import type { DbClient } from "@tedix/db/client";
-import { readBillingProviderReconciliation } from "@tedix/db/queries/billing/health";
+import { readBillingProviderReconciliation } from "@tedix/db/queries/billing/provider-reconciliation";
 import {
 	D1_RETENTION_TABLES,
 	d1RetentionEffectiveKeepDays,

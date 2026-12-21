@@ -31,7 +31,7 @@ import { DYNAMIC_WORKER_PROVIDER } from "@tedix/api-contract/utils/credit-pricin
 import { allocateDynamicWorkerCostForPeriod } from "./dynamic-worker-cost-allocation";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import type { DbClient } from "@tedix/db/client";
-import { recordBillingProviderReconciliation } from "@tedix/db/queries/billing/health";
+import { recordBillingProviderReconciliation } from "@tedix/db/queries/billing/provider-reconciliation";
 import { sumWorkstationComputeMicros } from "@tedix/db/queries/billing/workstation-compute-allocation";
 import type { BillingSettlementBindings } from "../lib/billing-settlement-mode";
 import type { FleetAuthorityEnv } from "../lib/fleet-authority";

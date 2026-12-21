@@ -826,6 +826,7 @@
 		"./queries/billing/inference-admission": "./src/queries/billing/inference-admission.ts",
 		"./queries/billing/inference-policies": "./src/queries/billing/inference-policies.ts",
 		"./queries/billing/health": "./src/queries/billing/health.ts",
+		"./queries/billing/provider-reconciliation": "./src/queries/billing/provider-reconciliation.ts",
 		"./queries/billing/provider-attribution-health": "./src/queries/billing/provider-attribution-health.ts",
 		"./queries/billing/provider-pricing-health": "./src/queries/billing/provider-pricing-health.ts",
 		"./queries/billing/unreserved-token-calls": "./src/queries/billing/unreserved-token-calls.ts",

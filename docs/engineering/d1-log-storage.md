@@ -554,7 +554,8 @@ main-only authority in a single statement or batch:
   records. Moving pending rows would silently remove work from those queues.
   `call-cost-retention-sample.ts` checks for pending settlement before removal.
 - `billing/health.ts` joins reservations, charges and quarantines for settlement
-  and provider attribution health. `billing/provider-cost-evidence.ts` verifies
+  health. `billing/provider-reconciliation.ts` compares charges with provider
+  costs and records the result. `billing/provider-cost-evidence.ts` verifies
   source snapshots and approval/admission authority in the same database.
 - `billing/cost-rollups.ts` rebuilds a closed day's aggregates with a main D1
   delete/insert-select batch.

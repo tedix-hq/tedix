@@ -1,7 +1,7 @@
 import type { BedrockUsageMeterPolicy } from "@tedix/api-contract/schemas/bedrock-usage-meter";
 import type { DbClient } from "@tedix/db/client";
 import { sumBedrockAccountLedgerCost } from "@tedix/db/queries/billing/bedrock-usage";
-import { recordBillingProviderReconciliation } from "@tedix/db/queries/billing/health";
+import { recordBillingProviderReconciliation } from "@tedix/db/queries/billing/provider-reconciliation";
 import type { BedrockUsageReader } from "../lib/aws-bedrock-usage";
 import { loadBedrockUsageMeterPolicy } from "../lib/bedrock-meter-config";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
