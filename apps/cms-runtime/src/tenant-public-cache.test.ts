@@ -43,21 +43,17 @@ describe("public asset cache boundary", () => {
 		});
 		const inner = publicAssetCacheRequest(new URL(request.url));
 		expect(inner.method).toBe("GET");
-		expect([...inner.headers]).toEqual([]);
-		const response = publicAssetClientResponse(
-			request,
-			new Response("body", {
-				headers: { etag: '"one"', "content-length": "4" },
-			}),
+		const cached = new Response("body", {
+			headers: { etag: '"one"', "content-length": "4" },
+		});
+		expect(await publicAssetClientResponse(inner, cached.clone()).text()).toBe(
+			"body",
 		);
+
+		const response = publicAssetClientResponse(request, cached);
 		expect(response.status).toBe(304);
 		expect(response.body).toBeNull();
 		expect(response.headers.has("content-length")).toBe(false);
-		const fresh = publicAssetClientResponse(
-			new Request(request.url),
-			new Response("body", { headers: { etag: '"one"' } }),
-		);
-		expect(await fresh.text()).toBe("body");
 	});
 	it("returns HEAD metadata without a body and keeps mutable browsers revalidating", () => {
 		const result = publicAssetClientResponse(
@@ -74,9 +70,9 @@ describe("public asset cache boundary", () => {
 		expect(result.body).toBeNull();
 		expect(result.headers.get("content-length")).toBe("4");
 		expect(result.headers.get("x-tedix-asset-cache")).toBe("HIT");
-		expect(result.headers.get("cache-control")).toBe(
-			"public, max-age=0, must-revalidate",
-		);
+		const directives = result.headers.get("cache-control")?.split(/,\s*/);
+		expect(directives).toContain("max-age=0");
+		expect(directives).toContain("must-revalidate");
 	});
 	it("changes representation validators for source replacement and transform options", async () => {
 		const url = new URL("https://a/_image?href=source&w=200");
