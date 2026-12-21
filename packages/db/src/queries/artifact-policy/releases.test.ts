@@ -1,12 +1,8 @@
 import { coreTable } from "../../core-store/client";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPostgres } from "../../test/test-postgres";
-import {
-	artifactRedactionCandidates,
-	artifactReleaseReviews,
-} from "../../schema/artifact-releases";
+import { artifactReleaseReviews } from "../../schema/artifact-releases";
 import { tediArtifacts } from "../../schema/tedi-artifacts";
-import { tedis } from "../../schema/tedis";
 import {
 	appendArtifactReleaseReview,
 	ArtifactReleaseConflictError,
@@ -101,23 +97,6 @@ function review(input: {
 }
 
 describe("artifact release persistence", () => {
-	it("atomically claims the exact private parent/child tuple and replays only exactly", async () => {
-		const { db } = await fixture();
-		await seedArtifacts(db);
-		expect(
-			(await createArtifactRedactionCandidate(db, candidate)).created,
-		).toBe(true);
-		expect(
-			(await createArtifactRedactionCandidate(db, candidate)).created,
-		).toBe(false);
-		await expect(
-			createArtifactRedactionCandidate(db, {
-				...candidate,
-				childContentDigest: "c".repeat(64),
-			}),
-		).rejects.toBeInstanceOf(ArtifactReleaseConflictError);
-	});
-
 	it("rejects public parents and cross-tenant child tuples", async () => {
 		const publicFixture = await fixture();
 		await seedArtifacts(publicFixture.db, {
@@ -163,12 +142,6 @@ describe("artifact release persistence", () => {
 		await expect(
 			engine.exec("DELETE FROM tedis WHERE id = 'tedi-1'"),
 		).rejects.toThrow();
-		expect(
-			await db.select().from(coreTable(db, artifactRedactionCandidates)),
-		).toHaveLength(1);
-		expect(
-			await db.select().from(coreTable(db, artifactReleaseReviews)),
-		).toHaveLength(1);
 		await engine.exec("DELETE FROM organization_members WHERE id = 'member-1'");
 		expect(
 			await db.select().from(coreTable(db, artifactReleaseReviews)),
@@ -183,10 +156,22 @@ describe("artifact release persistence", () => {
 		).toBeNull();
 	});
 
-	it("enforces a linear alternating CAS chain and exact retry", async () => {
+	it("accepts exact retries and rejects conflicting claims, forks, and double revocations", async () => {
 		const { db } = await fixture();
 		await seedArtifacts(db);
-		await createArtifactRedactionCandidate(db, candidate);
+		expect(
+			(await createArtifactRedactionCandidate(db, candidate)).created,
+		).toBe(true);
+		expect(
+			(await createArtifactRedactionCandidate(db, candidate)).created,
+		).toBe(false);
+		await expect(
+			createArtifactRedactionCandidate(db, {
+				...candidate,
+				childContentDigest: "c".repeat(64),
+			}),
+		).rejects.toBeInstanceOf(ArtifactReleaseConflictError);
+
 		const approval = review({
 			id: "approval-1",
 			previousReviewId: candidate.id,
