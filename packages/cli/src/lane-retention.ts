@@ -178,6 +178,7 @@ export async function runRetention({
 			});
 			report.restorePointsPruned = pruned.count;
 			report.restorePointsBytes += pruned.bytes;
+			if (pruned.deferred) report.deferred++;
 		} catch (error) {
 			reportEntryError("restore points", error);
 		}

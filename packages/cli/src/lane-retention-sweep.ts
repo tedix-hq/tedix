@@ -38,6 +38,7 @@ import {
 	LANE_WORKTREE_LOCK_REASON,
 	lockLaneWorktreeArgs,
 } from "./lane-worktree-registration";
+import { FileLockBusyError } from "./local-file-lock";
 
 interface SweepOptions {
 	runners: string[];
@@ -83,8 +84,8 @@ export async function sweepRunFolders({
 }: SweepOptions) {
 	const { pressureCandidates, deferredRuns, pressureKept } =
 		inspectPressureRuns(runners, busy, endedTime);
-	/** Run folders the pressure pass already expired (planned, in a dry run). */
-	const relieved = new Set<string>();
+	/** Run folders already expired or deferred by the pressure pass. */
+	const handledUnderPressure = new Set<string>();
 	const visited = new Set<string>();
 	async function reconcilePreparation(
 		runDir: string,
@@ -227,14 +228,21 @@ export async function sweepRunFolders({
 					true,
 					now - settledAt < config.archiveMaxAgeMs,
 				);
+				if (bytes === undefined) continue;
 				if (typeof bytes !== "number") {
 					keep("protected", bytes.kept);
 					continue;
 				}
-				relieved.add(runDir);
+				handledUnderPressure.add(runDir);
 				pressure.expiredRuns++;
 				pressure.expiredBytes += bytes;
 			} catch (error) {
+				if (error instanceof FileLockBusyError) {
+					report.deferred++;
+					keep("deferred", error.message);
+					handledUnderPressure.add(runDir);
+					continue;
+				}
 				const message = (error as Error).message?.slice(0, 200);
 				report.errors.push(`${name}: ${message}`);
 				keep("error", message);
@@ -272,7 +280,7 @@ export async function sweepRunFolders({
 		for (const name of runDirectories(plan.runsDir)) {
 			const runDir = join(plan.runsDir, name);
 			let lock;
-			if (relieved.has(runDir)) continue;
+			if (handledUnderPressure.has(runDir)) continue;
 			if (outOfTime()) continue;
 			progress(`run folder ${name}`);
 			try {
@@ -333,7 +341,8 @@ export async function sweepRunFolders({
 				}
 				rotateTurnLogs(runDir, dirs);
 			} catch (error) {
-				reportEntryError(name, error);
+				if (error instanceof FileLockBusyError) report.deferred++;
+				else reportEntryError(name, error);
 			} finally {
 				lock?.release();
 			}

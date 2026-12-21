@@ -1,4 +1,10 @@
-import { existsSync, mkdirSync, readdirSync, renameSync } from "node:fs";
+import {
+	existsSync,
+	lstatSync,
+	mkdirSync,
+	readdirSync,
+	renameSync,
+} from "node:fs";
 import { rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import type { RetentionDisk } from "./lane-retention-disk";
@@ -127,7 +133,8 @@ export function createRunEntryPruner(
 
 	/**
 	 * Saves a restore point for what each checkout holds uniquely, then
-	 * removes the run folder. Returns the bytes freed, or why it was kept.
+	 * removes the run folder. Returns the bytes freed, why it was kept, or
+	 * undefined if another process already removed the folder.
 	 * Under pressure a clean checkout kept for a retry can be evicted after
 	 * saving its commits. A dirty checkout or running process keeps the run.
 	 */
@@ -139,7 +146,7 @@ export function createRunEntryPruner(
 		plannedCompaction: Set<string>,
 		pressure = false,
 		keepDiagnostics = false,
-	): Promise<number | { kept: string }> {
+	): Promise<number | { kept: string } | undefined> {
 		const unconfirmed = { kept: "run is not settled or is retained for retry" };
 		const settled = () => {
 			if (runFolderSettled(runDir, pressure, endedTime)) return true;
@@ -190,7 +197,7 @@ export function createRunEntryPruner(
 					(await dirtyCheckout(path))
 				)
 					return { kept: `${basename(path)}: run changed or is in use` };
-				if (await createRestorePoint(path, name, configDir))
+				if (await createRestorePoint(path, name, configDir, "skip-if-busy"))
 					report.restorePoints++;
 				let kept = `${basename(path)}: the checkout must be kept`;
 				if (
@@ -214,15 +221,22 @@ export function createRunEntryPruner(
 				report.restorePoints++;
 			}
 			if (!settled()) return unconfirmed;
-			if (keepDiagnostics) {
-				const archive = join(dirname(runsDir), "archive");
-				mkdirSync(archive, { recursive: true, mode: 0o700 });
-				renameSync(runDir, join(archive, `${name}-${now}`));
-			} else {
-				const expired = join(runsDir, `${name}.expired-${now}`);
-				renameSync(runDir, expired);
-				await rm(expired, { recursive: true, force: true });
+			const archive = join(dirname(runsDir), "archive");
+			const target = keepDiagnostics
+				? join(archive, `${name}-${now}`)
+				: join(runsDir, `${name}.expired-${now}`);
+			if (keepDiagnostics) mkdirSync(archive, { recursive: true, mode: 0o700 });
+			try {
+				renameSync(runDir, target);
+			} catch (error) {
+				if (
+					(error as NodeJS.ErrnoException).code === "ENOENT" &&
+					!lstatSync(runDir, { throwIfNoEntry: false })
+				)
+					return;
+				throw error;
 			}
+			if (!keepDiagnostics) await rm(target, { recursive: true, force: true });
 		}
 		const bytes = apply ? disk.freedSince(before) : estimate;
 		report.expiredRuns++;

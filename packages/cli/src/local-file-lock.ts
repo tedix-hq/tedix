@@ -216,6 +216,8 @@ async function readClaimsAsync(
 	return result;
 }
 
+export class FileLockBusyError extends Error {}
+
 /**
  * The same lock as withFileLockSync, for a process whose event loop must stay
  * responsive: file operations run off the main thread and the wait yields.
@@ -226,6 +228,7 @@ export async function withFileLock<T>(
 	directory: string,
 	operation: () => Promise<T>,
 	label = "credential storage",
+	mode: "wait" | "skip-if-busy" = "wait",
 ): Promise<T> {
 	await mkdir(directory, { recursive: true, mode: 0o700 });
 	const id = `${process.pid}-${randomUUID()}`;
@@ -266,6 +269,8 @@ export async function withFileLock<T>(
 				blocks(entry, id, ticket),
 			)
 		) {
+			if (mode === "skip-if-busy")
+				throw new FileLockBusyError(`Another process holds the ${label} lock`);
 			if (Date.now() >= deadline)
 				throw new Error(
 					`Timed out waiting for ${label} lock; retry the command.`,

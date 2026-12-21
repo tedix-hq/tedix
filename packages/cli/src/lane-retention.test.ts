@@ -29,6 +29,7 @@ import {
 import { readLaneReceipts } from "./lane-receipt-io";
 import { RunMaintenance } from "./lane-run-maintenance";
 import { tryRunFolderLock } from "./lane-run-guard";
+import { beginFileLock } from "./local-file-lock";
 import { runStorageCommand } from "./storage";
 import {
 	dependencySeedsDir,
@@ -581,6 +582,72 @@ describe("runRetention expiry", () => {
 		} finally {
 			lock.release();
 		}
+	});
+
+	test("defers restore-point pruning and checkout expiry while a writer holds the lock", async () => {
+		const f = fixture();
+		git(f.repo, ["commit", "--allow-empty", "-m", "Unpushed work"]);
+		const idleSince = new Date(Date.now() - 2 * HOUR);
+		utimesSync(f.repo, idleSince, idleSince);
+		const points = join(f.configDir, "restore-points");
+		const staging = join(f.configDir, "restore-points-staging");
+		mkdirSync(points);
+		mkdirSync(staging);
+		const options = { env: envOf(f), freeDiskBytes: lowDisk };
+		const lockDir = join(f.configDir, "restore-points-lock");
+		const lock = beginFileLock(lockDir);
+		try {
+			const report = await runRetention(options);
+			expect(report).toMatchObject({
+				deferred: 2,
+				errors: [],
+				expiredRuns: 0,
+			});
+			expect(report.pressure?.held).toContainEqual(
+				expect.objectContaining({ name: RUN, reason: "deferred" }),
+			);
+			expect(readdirSync(lockDir)).toHaveLength(1);
+			expect(existsSync(staging)).toBe(true);
+			expect(existsSync(f.repo)).toBe(true);
+		} finally {
+			lock.release();
+		}
+
+		expect(await runRetention(options)).toMatchObject({
+			deferred: 0,
+			errors: [],
+			expiredRuns: 1,
+			restorePoints: 1,
+		});
+		expect(existsSync(join(points, `${RUN}-repo.bundle`))).toBe(true);
+		expect(existsSync(f.runDir)).toBe(false);
+	});
+
+	test("does not report or count a run that vanishes before the archive rename", async () => {
+		const f = fixture({ worktree: false });
+		mkdirSync(f.runDir);
+		f.writeReceipt({ phase: "settled" });
+		let expiring = false;
+		const report = await runRetention({
+			env: envOf(f),
+			progress: (step) => {
+				if (step === `expiring ${RUN} under disk pressure`) expiring = true;
+			},
+			freeDiskBytes: () => {
+				// The expiry takes a free-space reading before renaming the run.
+				if (expiring) rmSync(f.runDir, { recursive: true, force: true });
+				expiring = false;
+				return 0;
+			},
+		});
+		expect(report).toMatchObject({
+			errors: [],
+			expiredRuns: 0,
+			expiredBytes: 0,
+			pressure: { expiredRuns: 0, held: [] },
+		});
+		expect(existsSync(f.runDir)).toBe(false);
+		expect(readdirSync(f.archive)).toEqual([]);
 	});
 
 	test("keeps retry files in normal, interrupted-expiry and archived folders", async () => {

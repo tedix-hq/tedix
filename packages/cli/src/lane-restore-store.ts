@@ -16,12 +16,14 @@ export function restorePointsDir(configDir: string): string {
 
 export function withRestoreStore<T>(
 	configDir: string,
+	mode: "wait" | "skip-if-busy",
 	operation: () => Promise<T>,
 ) {
 	return withFileLock(
 		join(configDir, "restore-points-lock"),
 		operation,
 		"restore points",
+		mode,
 	);
 }
 

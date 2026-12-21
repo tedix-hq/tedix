@@ -45,8 +45,9 @@ export async function createRestorePoint(
 	checkout: string,
 	runName: string,
 	configDir: string,
+	mode: "wait" | "skip-if-busy" = "wait",
 ): Promise<string | undefined> {
-	return withRestoreStore(configDir, async () => {
+	return withRestoreStore(configDir, mode, async () => {
 		const unpushed = await unpushedLaneCommits(checkout);
 		const status = await git(checkout, [
 			"status",
@@ -277,7 +278,7 @@ export async function stashRunFolder(
 	configDir: string,
 	now: number,
 ) {
-	await withRestoreStore(configDir, async () => {
+	await withRestoreStore(configDir, "skip-if-busy", async () => {
 		const dir = restorePointsDir(configDir);
 		mkdirSync(dir, { recursive: true, mode: 0o700 });
 		const target = join(dir, `${runName}-${basename(checkout)}`);

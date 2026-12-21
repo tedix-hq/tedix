@@ -15,6 +15,7 @@ import {
 	trimRestoreStore,
 	withRestoreStore,
 } from "./lane-restore-store";
+import { FileLockBusyError } from "./local-file-lock";
 import { readRunnerDuties, runnerKey } from "./supervise-runner-records";
 
 export async function pruneRestorePoints({
@@ -32,10 +33,11 @@ export async function pruneRestorePoints({
 }) {
 	const dir = restorePointsDir(configDir);
 	if (!lstatSync(dir, { throwIfNoEntry: false })?.isDirectory())
-		return { bytes: 0, count: 0 };
+		return { bytes: 0, count: 0, deferred: false };
 
 	let bytes = 0;
 	let count = 0;
+	let deferred = false;
 	const removed = new Set<string>();
 	const remove: typeof removeRestorePoint = async (point) => {
 		if (apply) await removeRestorePoint(point);
@@ -43,8 +45,15 @@ export async function pruneRestorePoints({
 		count++;
 		bytes += point.bytes;
 	};
-	const locked = <T>(operation: () => Promise<T>) =>
-		apply ? withRestoreStore(configDir, operation) : operation();
+	async function locked<T>(operation: () => Promise<T>) {
+		if (!apply) return operation();
+		try {
+			return await withRestoreStore(configDir, "skip-if-busy", operation);
+		} catch (error) {
+			if (!(error instanceof FileLockBusyError)) throw error;
+			deferred = true;
+		}
+	}
 	// Cut down the legacy backlog before making any remote reads.
 	const points = await locked(async () => {
 		if (apply)
@@ -60,6 +69,7 @@ export async function pruneRestorePoints({
 		await trimRestoreStore(remaining, RESTORE_MAX_BYTES, remove);
 		return remaining.filter((point) => !removed.has(point.stem));
 	});
+	if (!points) return { bytes, count, deferred };
 
 	const runners = new Map<
 		string,
@@ -162,5 +172,5 @@ export async function pruneRestorePoints({
 					await remove(point);
 			}
 		});
-	return { bytes, count };
+	return { bytes, count, deferred };
 }
