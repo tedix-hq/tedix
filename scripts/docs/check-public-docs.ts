@@ -7,6 +7,16 @@ import {
 	privateWorkspaceRoots,
 	publicWorkspaceRoots,
 } from "../oss/public-surface";
+import {
+	fieldValue,
+	frontmatter,
+	requireField,
+	requireListField,
+} from "./public-docs-frontmatter";
+import {
+	requireRepositoryTarget,
+	validateLocalLinks,
+} from "./public-docs-links";
 
 const repoRoot = resolve(import.meta.dir, "../..");
 const docsRoot = resolve(repoRoot, "docs");
@@ -118,9 +128,7 @@ const exportedFiles: Set<string> | null = exportPolicy
 			);
 		})()
 	: null;
-// docs/public/AGENTS.md is also written to the export root as AGENTS.md.
-const isExported = (path: string) =>
-	!exportedFiles || path === "AGENTS.md" || exportedFiles.has(path);
+const linkContext = { repoRoot, publicRoot, exportedFiles };
 
 async function workspaceScripts(workspace: string): Promise<Set<string>> {
 	try {
@@ -170,111 +178,6 @@ async function validateExportReferences(
 	}
 }
 
-function frontmatter(text: string, path: string): string {
-	if (!text.startsWith("---\n")) {
-		throw new Error(`${path}: missing YAML frontmatter`);
-	}
-	const end = text.indexOf("\n---\n", 4);
-	if (end === -1) throw new Error(`${path}: unterminated YAML frontmatter`);
-	return text.slice(4, end);
-}
-
-function requireField(meta: string, field: string, path: string): void {
-	if (!new RegExp(`^${field}:\\s*.+$`, "m").test(meta)) {
-		throw new Error(`${path}: missing ${field} frontmatter`);
-	}
-}
-
-function requireListField(meta: string, field: string, path: string): void {
-	const match = new RegExp(
-		`^${field}:\\s*\\n((?:[ \\t]+-[ \\t]+\\S.*(?:\\n|$))+)`,
-		"m",
-	).exec(meta);
-	if (!match?.[1]) throw new Error(`${path}: missing non-empty ${field} list`);
-}
-
-function fieldValue(meta: string, field: string): string | null {
-	const value = new RegExp(`^${field}:\\s*(.+)$`, "m").exec(meta)?.[1]?.trim();
-	return value?.replace(/^['"]|['"]$/g, "") ?? null;
-}
-
-async function validateLocalLinks(text: string, path: string): Promise<void> {
-	for (const match of text.matchAll(/\]\(([^)]+)\)/g)) {
-		const target = match[1]?.trim();
-		if (
-			!target ||
-			target.startsWith("#") ||
-			target.startsWith("/") ||
-			/^[a-z][a-z0-9+.-]*:/i.test(target)
-		) {
-			continue;
-		}
-		const withoutAnchor = target.split("#", 1)[0] ?? "";
-		// The export copies this page to the repository root, so its links are
-		// written relative to the root.
-		if (path === resolve(publicRoot, "AGENTS.md")) {
-			await requireRepositoryTarget(
-				relative(repoRoot, path),
-				target,
-				decodeURIComponent(withoutAnchor),
-			);
-			continue;
-		}
-		const resolved = resolve(dirname(path), withoutAnchor);
-		const fromPublicRoot = relative(publicRoot, resolved);
-		if (fromPublicRoot === ".." || fromPublicRoot.startsWith("../")) {
-			throw new Error(
-				`${relative(repoRoot, path)}: local link leaves docs/public: ${target}`,
-			);
-		}
-		if (
-			!(await lstat(
-				resolve(dirname(path), decodeURIComponent(withoutAnchor)),
-			).catch(() => null))
-		) {
-			throw new Error(
-				`${relative(repoRoot, path)}: local link target is missing: ${target}`,
-			);
-		}
-	}
-}
-
-async function requireRepositoryTarget(
-	path: string,
-	rawTarget: string,
-	target: string,
-): Promise<void> {
-	const resolved = resolve(repoRoot, target);
-	const fromRepoRoot = relative(repoRoot, resolved);
-	if (fromRepoRoot === ".." || fromRepoRoot.startsWith("../")) {
-		throw new Error(`${path}: local link leaves repository: ${rawTarget}`);
-	}
-	if (exportedFiles && isExported(path)) {
-		const readme = fromRepoRoot ? `${fromRepoRoot}/README.md` : "README.md";
-		if (!isExported(fromRepoRoot) && !exportedFiles.has(readme)) {
-			throw new Error(
-				`${path}: local link target is not exported: ${rawTarget}`,
-			);
-		}
-		return;
-	}
-	let stat;
-	try {
-		stat = await lstat(resolved);
-	} catch {
-		throw new Error(`${path}: local link target is missing: ${rawTarget}`);
-	}
-	if (stat.isDirectory()) {
-		try {
-			await lstat(resolve(resolved, "README.md"));
-		} catch {
-			throw new Error(
-				`${path}: linked directory has no README.md: ${rawTarget}`,
-			);
-		}
-	}
-}
-
 async function validateReadmeLinks(text: string, path: string): Promise<void> {
 	for (const match of text.matchAll(/\[[^\]]+\]\(([^)]+)\)/g)) {
 		const rawTarget = match[1]?.trim().replace(/^<|>$/g, "");
@@ -289,6 +192,7 @@ async function validateReadmeLinks(text: string, path: string): Promise<void> {
 				path,
 				rawTarget,
 				decodeURIComponent(repositoryUrl[1]),
+				linkContext,
 			);
 			continue;
 		}
@@ -301,7 +205,12 @@ async function validateReadmeLinks(text: string, path: string): Promise<void> {
 			repoRoot,
 			resolve(dirname(resolve(repoRoot, path)), target),
 		);
-		await requireRepositoryTarget(path, rawTarget, repositoryTarget);
+		await requireRepositoryTarget(
+			path,
+			rawTarget,
+			repositoryTarget,
+			linkContext,
+		);
 	}
 }
 
@@ -319,7 +228,8 @@ async function validateWorkspaceReadme(path: string): Promise<void> {
 		/\b((?:apps\/[A-Za-z0-9_.-]+\/)?docs\/[A-Za-z0-9_./-]+\.md)\b/g,
 	)) {
 		const target = match[1];
-		if (target) await requireRepositoryTarget(path, target, target);
+		if (target)
+			await requireRepositoryTarget(path, target, target, linkContext);
 	}
 }
 
@@ -365,7 +275,7 @@ for await (const relativePath of markdownGlob.scan({
 			throw new Error(`${relative(repoRoot, path)}: contains ${label}`);
 		}
 	}
-	await validateLocalLinks(text, path);
+	await validateLocalLinks(text, path, linkContext);
 	await validateExportReferences(text, relative(repoRoot, path));
 	publicMarkdownPaths.add(relativePath);
 	markdownCount += 1;
@@ -520,7 +430,7 @@ for await (const path of workspaceAgentGlob.scan({
 	await validateReadmeLinks(text, path);
 	await validateExportReferences(text, path);
 	for (const match of text.matchAll(/\b(docs\/[A-Za-z0-9_./-]+\.md)\b/g)) {
-		await requireRepositoryTarget(path, match[1]!, match[1]!);
+		await requireRepositoryTarget(path, match[1]!, match[1]!, linkContext);
 	}
 }
 // The engineering reference (docs/engineering) and the decision records
@@ -565,7 +475,7 @@ for (const path of engineeringDocs) {
 		) {
 			throw new Error(`${path}: links an unpublished doc: ${rawTarget}`);
 		}
-		await requireRepositoryTarget(path, rawTarget, target);
+		await requireRepositoryTarget(path, rawTarget, target, linkContext);
 	}
 	await validateExportReferences(text, path);
 }

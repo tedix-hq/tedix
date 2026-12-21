@@ -73,6 +73,8 @@
 		"dev-local.ts",
 		"docs/check-agents-refs.ts",
 		"docs/check-public-docs.ts",
+		"docs/public-docs-frontmatter.ts",
+		"docs/public-docs-links.ts",
 		"import-cycle-policy.ts",
 		"lib/machine-load.ts",
 		"lib/local-workers-ai-model.ts",
