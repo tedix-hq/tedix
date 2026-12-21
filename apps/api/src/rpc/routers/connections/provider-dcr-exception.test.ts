@@ -15,7 +15,7 @@ import * as templates from "./provider-template";
 import * as dcr from "./provider-dcr";
 import * as registration from "./provider-registration";
 import { userContext } from "../../test-context";
-import { createProviderFromMcp } from "./provider-management";
+import { createProviderFromMcp } from "./provider-create-mcp";
 import { createProvider } from "./provider-create-direct";
 
 const router = { createProvider, createProviderFromMcp };

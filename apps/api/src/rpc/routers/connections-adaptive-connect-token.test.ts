@@ -2,9 +2,9 @@ import { createRouterClient } from "@orpc/server";
 import * as adaptiveConnection from "@tedix/auth/connection-adaptive-connect";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { userContext } from "../test-context";
+import { adaptiveConnect } from "./connections/adaptive-connect";
 import { initiateConnection } from "./connections/connection-initiate";
 import { resolveAdaptiveConnectUserToken } from "./connections/connection-tenant-resolution";
-import { adaptiveConnect } from "./connections/provider-management";
 import * as references from "./connections/provider-references";
 import * as registration from "./connections/provider-registration";
 

@@ -38,10 +38,8 @@ import {
 	fetchOrgToken,
 	fetchToken,
 } from "./connections/connection-tokens";
-import {
-	adaptiveConnect,
-	createProviderFromMcp,
-} from "./connections/provider-management";
+import { adaptiveConnect } from "./connections/adaptive-connect";
+import { createProviderFromMcp } from "./connections/provider-create-mcp";
 import {
 	deleteProvider,
 	updateProviderMetadata,

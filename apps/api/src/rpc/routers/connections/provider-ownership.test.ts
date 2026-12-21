@@ -17,7 +17,7 @@ import * as tenantResolution from "./connection-tenant-resolution";
 import * as templates from "./provider-template";
 import * as management from "../../../lib/descope-management";
 import { apiKeyContext, userContext } from "../../test-context";
-import { createProviderFromMcp } from "./provider-management";
+import { createProviderFromMcp } from "./provider-create-mcp";
 import { deleteProvider, updateProviderMetadata } from "./provider-metadata";
 import { createTediProvider, storeTediApiKey } from "./tedi-providers";
 import { createProvider } from "./provider-create-direct";
