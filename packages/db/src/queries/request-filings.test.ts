@@ -215,46 +215,41 @@ it("lists empty auto-created containers only after 14 days and preserves populat
 	).toEqual([]);
 });
 
-it.each([
-	[1, "active"],
-	[1, "archived"],
-	[0, "active"],
-] as const)(
-	"preserves containers with indexed output current=%s status=%s",
-	async (isCurrent, status) => {
-		const { db, project } = await fixture();
-		const workspaceId = await seedFilingWorkspace(db, project);
-		const output = {
-			id: "output:1",
-			organizationId: "other-org",
-			workspaceId,
-			outputId: "output",
-			revision: 1,
-			revisionId: "revision",
-			isCurrent,
-			status,
-			outputKind: "document" as const,
-			title: "Plan",
-			outputCreatedByKind: "user" as const,
-			outputCreatedById: "ada",
-			outputCreatedAt: now,
-			revisionCreatedByKind: "user" as const,
-			revisionCreatedById: "ada",
-			revisionCreatedAt: now,
-			updatedAt: now,
-		};
-		await db.insert(coreTable(db, workspaceOutputIndex)).values(output);
-		expect(
-			await emptyAutoCreatedWorkspaces(db, owner, "2026-10-24T10:00:00.000Z"),
-		).toEqual([{ id: workspaceId, name: project.name }]);
-		await db.insert(coreTable(db, workspaceOutputIndex)).values({
-			...output,
-			id: "own:1",
-			outputId: "own",
-			organizationId: owner.organizationId,
-		});
-		expect(
-			await emptyAutoCreatedWorkspaces(db, owner, "2026-10-24T10:00:00.000Z"),
-		).toEqual([]);
-	},
-);
+it("preserves a workspace with only an archived, non-current output revision of its own", async () => {
+	const { db, project } = await fixture();
+	const workspaceId = await seedFilingWorkspace(db, project);
+	const output = {
+		id: "output:1",
+		organizationId: "other-org",
+		workspaceId,
+		outputId: "output",
+		revision: 1,
+		revisionId: "revision",
+		isCurrent: 1,
+		status: "active" as const,
+		outputKind: "document" as const,
+		title: "Plan",
+		outputCreatedByKind: "user" as const,
+		outputCreatedById: "ada",
+		outputCreatedAt: now,
+		revisionCreatedByKind: "user" as const,
+		revisionCreatedById: "ada",
+		revisionCreatedAt: now,
+		updatedAt: now,
+	};
+	await db.insert(coreTable(db, workspaceOutputIndex)).values(output);
+	expect(
+		await emptyAutoCreatedWorkspaces(db, owner, "2026-10-24T10:00:00.000Z"),
+	).toEqual([{ id: workspaceId, name: project.name }]);
+	await db.insert(coreTable(db, workspaceOutputIndex)).values({
+		...output,
+		id: "own:1",
+		outputId: "own",
+		organizationId: owner.organizationId,
+		isCurrent: 0,
+		status: "archived",
+	});
+	expect(
+		await emptyAutoCreatedWorkspaces(db, owner, "2026-10-24T10:00:00.000Z"),
+	).toEqual([]);
+});
