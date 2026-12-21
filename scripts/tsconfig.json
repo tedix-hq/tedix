@@ -87,6 +87,7 @@
 		"lint-agent-names.ts",
 		"lint-agent-names.test.ts",
 		"lint-authz.ts",
+		"lint-authz-rules.ts",
 		"lint-authz.test.ts",
 		"lint-contracts.ts",
 		"lint-db-access.ts",
