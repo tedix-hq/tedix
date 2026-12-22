@@ -7,8 +7,6 @@ import {
 	sameInterval,
 	type Action,
 	type CalendarAdapter,
-	type CalendarEvent,
-	type CalendarRoute,
 	type Configuration,
 	type Mirror,
 	type Mutation,
@@ -17,55 +15,6 @@ import {
 	type Snapshot,
 } from "./types";
 
-/** Compensation is deliberately conditional and touches only an unchanged, confirmed owned blocker. */
-export async function compensateBlocker(
-	route: CalendarRoute,
-	action: Action,
-	confirmed: Mutation,
-	adapter: CalendarAdapter,
-	guard: () => Promise<void>,
-): Promise<CalendarEvent | null> {
-	if (
-		confirmed.state !== "confirmed" ||
-		!confirmed.revision ||
-		action.kind === "delete" ||
-		!adapter.conditionalWrites
-	)
-		throw new Error("This mutation cannot be safely compensated");
-	const current = await adapter.get(route, confirmed.eventId);
-	if (
-		!current ||
-		!owned(current, action.ownership) ||
-		current.revision !== confirmed.revision ||
-		!action.after ||
-		!sameInterval(current.interval, action.after)
-	)
-		throw new Error("Owned blocker changed after confirmation");
-	await guard();
-	const reverse = {
-		...action,
-		before: current.interval,
-		destinationEventId: confirmed.eventId,
-		expectedDestinationRevision: confirmed.revision,
-	};
-	if (action.kind === "create") {
-		await adapter.remove(route, reverse);
-		const released = await adapter.get(route, confirmed.eventId);
-		if (!removalConfirmed(adapter, released, reverse))
-			throw new Error("Compensation delete readback failed");
-		return released;
-	}
-	if (!action.before) throw new Error("Compensation lacks prior interval");
-	await adapter.update(route, { ...reverse, after: action.before });
-	const result = await adapter.get(route, confirmed.eventId);
-	if (
-		!result ||
-		!owned(result, action.ownership) ||
-		!sameInterval(result.interval, action.before)
-	)
-		throw new Error("Compensation update readback failed");
-	return result;
-}
 export async function collectSnapshots(
 	config: Configuration,
 	adapters: Map<string, CalendarAdapter>,

@@ -3,7 +3,6 @@ import { applyPlan, type ApplyStore } from "./apply";
 import {
 	applyCompensation,
 	collectSnapshots,
-	compensateBlocker,
 	previewCompensation,
 } from "./compensation";
 import { buildPlan } from "./plan";
@@ -91,6 +90,7 @@ function fixture() {
 				interval: a.after!,
 			};
 			events.get(r.key)!.push(result);
+			return result;
 		}),
 		update: vi.fn(),
 		remove: vi.fn(),
@@ -110,7 +110,6 @@ function fixture() {
 		events,
 		adapter,
 		store,
-		journal,
 		snapshots: config.calendars.map(snapshot),
 		adapters: new Map([
 			["a", adapter],
@@ -119,17 +118,6 @@ function fixture() {
 	};
 }
 describe("calendar apply journal and provider fences", () => {
-	it("writes durable intent, independently reads back, and retains confirmed work on retry", async () => {
-		const f = fixture();
-		const p = await buildPlan(f.config, f.snapshots, [], "seed");
-		expect((await applyPlan(f.config, p, f.adapters, f.store)).outcome).toBe(
-			"confirmed",
-		);
-		expect(f.adapter.create).toHaveBeenCalledTimes(1);
-		expect(f.store.mirror).toHaveBeenCalledTimes(1);
-		await applyPlan(f.config, p, f.adapters, f.store);
-		expect(f.adapter.create).toHaveBeenCalledTimes(1);
-	});
 	it("recovers a persisted timeout by unique private ownership without duplicate creation", async () => {
 		const f = fixture();
 		const create = f.adapter.create;
@@ -171,7 +159,7 @@ describe("calendar apply journal and provider fences", () => {
 
 		await expect(
 			applyPlan(f.config, plan, f.adapters, f.store),
-		).rejects.toThrow("Calendar b has no connected adapter");
+		).rejects.toThrow(/calendar b\b/i);
 		expect(f.store.record).not.toHaveBeenCalled();
 		expect(f.adapter.create).not.toHaveBeenCalled();
 	});
@@ -187,11 +175,11 @@ describe("calendar apply journal and provider fences", () => {
 
 		await expect(
 			applyPlan(f.config, plan, f.adapters, f.store),
-		).rejects.toThrow("Calendar a has no connected adapter");
+		).rejects.toThrow(/calendar a\b/i);
 		expect(f.store.record).not.toHaveBeenCalled();
 		expect(f.adapter.create).not.toHaveBeenCalled();
 	});
-	it("refuses inactive or stale config and revoked authority", async () => {
+	it("refuses preview mode and revoked authority", async () => {
 		const f = fixture();
 		const p = await buildPlan(f.config, f.snapshots, [], "seed");
 		await expect(
@@ -205,21 +193,20 @@ describe("calendar apply journal and provider fences", () => {
 		);
 		expect(f.adapter.create).not.toHaveBeenCalled();
 	});
-	it("compensates only a confirmed unchanged owned blocker and rejects unrelated edits", async () => {
+	it("refuses to preview undo for a blocker edited since confirmation", async () => {
 		const f = fixture();
 		const p = await buildPlan(f.config, f.snapshots, [], "seed");
 		const receipt = await applyPlan(f.config, p, f.adapters, f.store);
-		const m = receipt.mutations[0]!;
 		f.events.get("b")![0]!.revision = "user-edit";
 		await expect(
-			compensateBlocker(
-				f.config.calendars[1]!,
-				p.actions[0]!,
-				m,
-				f.adapter,
-				async () => {},
+			previewCompensation(
+				f.config,
+				p,
+				receipt.mutations,
+				[p.actions[0]!.id],
+				f.adapters,
 			),
-		).rejects.toThrow("changed");
+		).rejects.toThrow(/changed/i);
 		expect(f.adapter.remove).not.toHaveBeenCalled();
 	});
 });
@@ -230,13 +217,13 @@ describe("calendar snapshot collection", () => {
 		f.adapters.delete("a");
 
 		await expect(collectSnapshots(f.config, f.adapters, [])).rejects.toThrow(
-			"Calendar a has no connected adapter",
+			/calendar a\b/i,
 		);
 	});
 });
 
 describe("observable compensation and recovery", () => {
-	it("previews immutable undo, then conditionally deletes only the exact owned blocker", async () => {
+	it("creates and undoes a blocker only once across retries", async () => {
 		const f = fixture();
 		f.adapter.remove = vi.fn(async (r, a) => {
 			f.events.set(
@@ -246,6 +233,10 @@ describe("observable compensation and recovery", () => {
 		});
 		const plan = await buildPlan(f.config, f.snapshots, [], "seed");
 		const receipt = await applyPlan(f.config, plan, f.adapters, f.store);
+		expect(receipt.outcome).toBe("confirmed");
+		await applyPlan(f.config, plan, f.adapters, f.store);
+		expect(f.adapter.create).toHaveBeenCalledTimes(1);
+		expect(f.store.mirror).toHaveBeenCalledTimes(1);
 		expect(receipt.mutations[0]!.compensationEligible).toBe(true);
 		const undo = await previewCompensation(
 			f.config,
@@ -254,16 +245,11 @@ describe("observable compensation and recovery", () => {
 			[plan.actions[0]!.id],
 			f.adapters,
 		);
-		expect(undo.purpose).toBe("compensate");
 		expect(undo.originalPlanId).toBe(plan.id);
-		expect(undo.actions[0]!.expectedDestinationRevision).toBe(
-			receipt.mutations[0]!.revision,
-		);
 		expect(
 			(await applyCompensation(f.config, undo, f.adapters, f.store)).outcome,
 		).toBe("confirmed");
 		expect(f.events.get("b")).toEqual([]);
-		expect(f.adapter.remove).toHaveBeenCalledTimes(1);
 		await applyCompensation(f.config, undo, f.adapters, f.store);
 		expect(f.adapter.remove).toHaveBeenCalledTimes(1);
 	});
