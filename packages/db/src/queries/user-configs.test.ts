@@ -111,28 +111,6 @@ function put(
 }
 
 describe("putUserConfig compare-and-swap", () => {
-	it("creates at revision 1 and persists the exact value", async () => {
-		const { db, engine } = await fixture();
-		const result = await put(db, "dark", 0);
-		expect(result.ok).toBe(true);
-
-		const rows = await readRows(engine);
-		expect(rows).toHaveLength(1);
-		expect(rows[0]?.revision).toBe(1);
-		expect(rows[0]?.value).toEqual({ theme: "dark" });
-	});
-
-	it("advances the revision and replaces the value on a matching swap", async () => {
-		const { db, engine } = await fixture();
-		await put(db, "dark", 0);
-		const result = await put(db, "light", 1);
-
-		expect(result).toMatchObject({ ok: true });
-		const rows = await readRows(engine);
-		expect(rows[0]?.revision).toBe(2);
-		expect(rows[0]?.value).toEqual({ theme: "light" });
-	});
-
 	it("refuses a stale expectation and leaves the stored row untouched", async () => {
 		const { db, engine } = await fixture();
 		await put(db, "dark", 0);
@@ -145,16 +123,17 @@ describe("putUserConfig compare-and-swap", () => {
 			currentRevision: 2,
 		});
 
-		const rows = await readRows(engine);
-		expect(rows[0]?.revision).toBe(2);
-		expect(rows[0]?.value).toEqual({ theme: "light" });
+		expect(await readRows(engine)).toEqual([
+			{ revision: 2, value: { theme: "light" } },
+		]);
 	});
 
 	it("refuses a second create against an existing row", async () => {
 		// The second-tab case: both tabs read nothing, both save. The loser must
 		// be told, not silently overwrite the winner.
 		const { db, engine } = await fixture();
-		await put(db, "dark", 0);
+		const first = await put(db, "dark", 0);
+		expect(first).toMatchObject({ ok: true, row: { revision: 1 } });
 
 		const second = await put(db, "light", 0);
 		expect(second).toEqual({
@@ -162,9 +141,9 @@ describe("putUserConfig compare-and-swap", () => {
 			reason: "revision_conflict",
 			currentRevision: 1,
 		});
-		expect((await readRows(engine))[0]?.value).toEqual({
-			theme: "dark",
-		});
+		expect(await readRows(engine)).toEqual([
+			{ revision: 1, value: { theme: "dark" } },
+		]);
 	});
 
 	it("never CREATES a row for a caller that expected an existing revision", async () => {
@@ -187,16 +166,15 @@ describe("putUserConfig compare-and-swap", () => {
 		const { db, engine } = await fixture();
 		await put(db, "dark", 0, ORG_A);
 		await put(db, "light", 0, ORG_B);
-		await put(db, "system", 1, ORG_A);
+		const saved = await put(db, "system", 1, ORG_A);
 
-		expect((await readRows(engine, ORG_A))[0]).toMatchObject({ revision: 2 });
-		expect((await readRows(engine, ORG_A))[0]?.value).toEqual({
-			theme: "system",
-		});
-		expect((await readRows(engine, ORG_B))[0]).toMatchObject({ revision: 1 });
-		expect((await readRows(engine, ORG_B))[0]?.value).toEqual({
-			theme: "light",
-		});
+		expect(saved).toMatchObject({ ok: true, row: { revision: 2 } });
+		expect(await readRows(engine, ORG_A)).toEqual([
+			{ revision: 2, value: { theme: "system" } },
+		]);
+		expect(await readRows(engine, ORG_B)).toEqual([
+			{ revision: 1, value: { theme: "light" } },
+		]);
 	});
 });
 
@@ -213,6 +191,9 @@ describe("getUserConfig", () => {
 		).resolves.toBeNull();
 		await expect(
 			getUserConfig(db, { userId: "other", namespace: NS, key: ORG_A }),
+		).resolves.toBeNull();
+		await expect(
+			getUserConfig(db, { userId: USER, namespace: "other", key: ORG_A }),
 		).resolves.toBeNull();
 	});
 });
