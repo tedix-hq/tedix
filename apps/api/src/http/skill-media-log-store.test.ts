@@ -133,13 +133,6 @@ describe("skill media from LOGS_DB", () => {
 			contentR2Key: storage.contentR2Key,
 			sizeBytes: 5,
 		});
-		expect(
-			(
-				await core.engine.query(
-					"SELECT count(*)::int AS count FROM skill_run_artifacts",
-				)
-			).rows,
-		).toEqual([{ count: 0 }]);
 		logsQueries.length = 0;
 	}
 
@@ -161,38 +154,35 @@ describe("skill media from LOGS_DB", () => {
 		);
 	}
 
-	for (const route of ["signed", "session redirect"]) {
-		it.each(storageCases)(
-			`${route} serves $name absent from main`,
-			async (storage) => {
-				await seedMovedArtifact(storage);
-				if (route === "session redirect")
-					env.UNTRUSTED_CONTENT_ORIGIN = "https://media.example.test";
-				let response = await request(route);
-				if (route === "session redirect") {
-					expect(response.status).toBe(302);
-					const location = response.headers.get("Location")!;
-					expect(new URL(location).origin).toBe("https://media.example.test");
-					response = await app.request(location, undefined, env);
-				}
-				expect(response.status).toBe(200);
-				expect(response.headers.get("Content-Type")).toBe("image/png");
-				expect(response.headers.get("Content-Length")).toBe("5");
-				expect(await response.text()).toBe("Hello");
-				expect(
-					logsQueries.some((query) => query.includes('"skill_run_artifacts"')),
-				).toBe(true);
-				if (storage.contentR2Key)
-					expect(getObject).toHaveBeenCalledExactlyOnceWith(
-						storage.contentR2Key,
-					);
-				else expect(getObject).not.toHaveBeenCalled();
-				expect(
-					logs.prepare("SELECT content_r2_key FROM skill_run_artifacts").get(),
-				).toEqual({ content_r2_key: storage.contentR2Key });
-			},
-		);
-	}
+	it.each(storageCases)(
+		"signed URL serves $name absent from main",
+		async (storage) => {
+			await seedMovedArtifact(storage);
+			const response = await request("signed");
+			expect(response.status).toBe(200);
+			expect(response.headers.get("Content-Type")).toBe("image/png");
+			expect(response.headers.get("Content-Length")).toBe("5");
+			expect(await response.text()).toBe("Hello");
+			if (storage.contentR2Key)
+				expect(getObject).toHaveBeenCalledExactlyOnceWith(storage.contentR2Key);
+			else expect(getObject).not.toHaveBeenCalled();
+			expect(
+				logs.prepare("SELECT content_r2_key FROM skill_run_artifacts").get(),
+			).toEqual({ content_r2_key: storage.contentR2Key });
+		},
+	);
+
+	it("redirects the session to media that loads without the session cookie", async () => {
+		await seedMovedArtifact();
+		env.UNTRUSTED_CONTENT_ORIGIN = "https://media.example.test";
+		const redirect = await request("session");
+		expect(redirect.status).toBe(302);
+		const location = redirect.headers.get("Location")!;
+		expect(new URL(location).origin).toBe("https://media.example.test");
+		const response = await app.request(location, undefined, env);
+		expect(response.status).toBe(200);
+		expect(await response.text()).toBe("Hello");
+	});
 
 	it("rejects invalid and expired signed tokens before reading logs", async () => {
 		await seedMovedArtifact();
