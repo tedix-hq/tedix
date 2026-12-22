@@ -1,7 +1,5 @@
-import {
-	buildFacetToolDispatch,
-	buildFacetToolRecovery,
-} from "./facet-tool-groups";
+import { buildFacetToolDispatch } from "./facet-tool-dispatch";
+import { buildFacetToolRecovery } from "./facet-tool-recovery";
 
 const recovery = buildFacetToolRecovery();
 
