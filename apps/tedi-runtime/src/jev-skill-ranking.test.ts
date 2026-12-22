@@ -30,7 +30,10 @@ assert.deepEqual(
 	ordered.map((m) => m.skill.id),
 	["skill-5", "skill-4"],
 );
-for (const skillIds of [["foreign"], Array(6).fill("skill-0"), null]) {
+for (const skillIds of [
+	["skill-5", "foreign", "skill-3", "skill-2", "skill-1", "skill-0"],
+	Array(6).fill("skill-0"),
+]) {
 	const result = await selectSkillsWithJev({
 		...base,
 		rank: async () => ({
@@ -57,7 +60,10 @@ const fallback = await selectSkillsWithJev({
 	},
 });
 assert(captured);
-assert.equal(fallback.length, 2);
+assert.deepEqual(
+	fallback.map((m) => m.skill.id),
+	["skill-0", "skill-1"],
+);
 const warnings: unknown[][] = [];
 const originalWarn = console.warn;
 console.warn = (...values: unknown[]) => {
@@ -76,40 +82,18 @@ try {
 		failed.map((m) => m.skill.id),
 		["skill-0", "skill-1"],
 	);
-} finally {
-	console.warn = originalWarn;
-}
-const withoutElapsed = (rows: unknown[][]) =>
-	rows.map(([row]) => {
-		const { elapsedMs, ...rest } = row as { elapsedMs: unknown };
-		assert.equal(typeof elapsedMs, "number");
-		return [rest];
-	});
-assert.deepEqual(withoutElapsed(warnings), [
-	[
-		{
-			event: "jev.skill_ranking_failed",
-			reason: "unknown",
-			exception: { type: "Error", cause: { type: "TypeError" } },
-		},
-	],
-]);
-assert(!JSON.stringify(warnings).includes("provider-token-sensitive"));
-assert(!JSON.stringify(warnings).includes("private-query-sensitive"));
-
-const counted: unknown[][] = [];
-console.warn = (...values: unknown[]) => {
-	counted.push(values);
-};
-try {
-	await selectSkillsWithJev({
+	const incomplete = await selectSkillsWithJev({
 		...base,
 		rank: async () => ({
-			skillIds: ["foreign"],
+			skillIds: ["skill-5"],
 			executionAttempts: [],
 			usagePersistence: "not_dispatched",
 		}),
 	});
+	assert.deepEqual(
+		incomplete.map((m) => m.skill.id),
+		["skill-0", "skill-1"],
+	);
 	await selectSkillsWithJev({
 		...base,
 		rank: async () => {
@@ -124,22 +108,30 @@ try {
 } finally {
 	console.warn = originalWarn;
 }
-assert.deepEqual(withoutElapsed(counted), [
-	[
-		{
-			event: "jev.skill_ranking_invalid",
-			reason: "invalid_id_list",
-			returned: 1,
-			expected: 6,
-		},
-	],
-	[
-		{
-			event: "jev.skill_ranking_failed",
-			reason: "timeout",
-			exception: { type: "Error", cause: { type: "Error" } },
-		},
-	],
+// Reject extra log arguments too: they can contain raw provider errors.
+const diagnostics = warnings.map(([row, ...extra]) => {
+	assert.equal(extra.length, 0);
+	const { elapsedMs, ...rest } = row as { elapsedMs: unknown };
+	assert.equal(typeof elapsedMs, "number");
+	return rest;
+});
+assert.deepEqual(diagnostics, [
+	{
+		event: "jev.skill_ranking_failed",
+		reason: "unknown",
+		exception: { type: "Error", cause: { type: "TypeError" } },
+	},
+	{
+		event: "jev.skill_ranking_invalid",
+		reason: "invalid_id_list",
+		returned: 1,
+		expected: 6,
+	},
+	{
+		event: "jev.skill_ranking_failed",
+		reason: "timeout",
+		exception: { type: "Error", cause: { type: "Error" } },
+	},
 ]);
 
 const hung: unknown[][] = [];
@@ -194,32 +186,24 @@ assert.equal(
 );
 
 let refusedCalls = 0;
-const refused = {
-	...base,
-	refusalKey: "tedi-refused",
-	rank: async () => {
-		refusedCalls++;
-		return {
-			skillIds: null,
-			executionAttempts: [],
-			usagePersistence: "not_dispatched" as const,
-			unavailable: "billing_refused" as const,
-		};
-	},
-};
-await selectSkillsWithJev(refused);
-const skipped = await selectSkillsWithJev(refused);
-assert.equal(refusedCalls, 1);
-assert.deepEqual(
-	skipped.map((m) => m.skill.id),
-	["skill-0", "skill-1"],
-);
+const refuse = (refusalKey: string) =>
+	selectSkillsWithJev({
+		...base,
+		refusalKey,
+		rank: async () => {
+			refusedCalls++;
+			return {
+				skillIds: null,
+				executionAttempts: [],
+				usagePersistence: "not_dispatched",
+				unavailable: "billing_refused",
+			};
+		},
+	});
 
 const realNow = Date.now;
-let now = realNow() + 10 * 60_000;
+let now = realNow();
 Date.now = () => now;
-const refuse = (refusalKey: string) =>
-	selectSkillsWithJev({ ...refused, refusalKey });
 const reachesRanker = async (refusalKey: string) => {
 	const before = refusedCalls;
 	await refuse(refusalKey);
@@ -237,7 +221,13 @@ try {
 	now -= 1;
 	assert.equal(await reachesRanker("expired-1"), true);
 	assert.equal(await reachesRanker("expired-2"), true);
-	assert.equal(await reachesRanker("still-active"), false);
+	const beforeSkip = refusedCalls;
+	const skipped = await refuse("still-active");
+	assert.equal(refusedCalls, beforeSkip);
+	assert.deepEqual(
+		skipped.map((m) => m.skill.id),
+		["skill-0", "skill-1"],
+	);
 	assert.equal(await reachesRanker("prune-trigger"), false);
 
 	now += 10 * 60_000 + 1;
