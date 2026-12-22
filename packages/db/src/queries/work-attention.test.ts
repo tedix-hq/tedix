@@ -357,7 +357,7 @@ it("reads Postgres Attention JSON and hides private runs and asks from other vie
 	const since = new Date(Date.now() - 86_400_000).toISOString();
 	try {
 		await engine.exec(
-			"INSERT INTO organizations(id,name,slug) VALUES ('org-example','Example','example'); INSERT INTO tedis(id,organization_id,name,slug) VALUES ('tedi','org-example','Tedi','tedi')",
+			"INSERT INTO organizations(id,name,slug) VALUES ('org-example','Example','example'),('other-org','Other','other'); INSERT INTO tedis(id,organization_id,name,slug) VALUES ('tedi','org-example','Tedi','tedi'),('foreign-tedi','other-org','Foreign','foreign')",
 		);
 		await db.insert(coreTable(db, tediObjectives)).values([
 			{
@@ -472,6 +472,48 @@ it("reads Postgres Attention JSON and hides private runs and asks from other vie
 			heartbeatAt: at,
 			metadata: { lane: 1 },
 		});
+		// A foreign tenant's own project with a newer heartbeat must stay its own.
+		const foreignHeartbeat = new Date(Date.parse(at) + 60_000).toISOString();
+		await db.insert(coreTable(db, projects)).values({
+			id: "foreign-project",
+			orgId: "other-org",
+			key: "EX",
+			name: "Foreign",
+			createdAt: at,
+		});
+		await db.insert(coreTable(db, workItems)).values({
+			id: "foreign-item",
+			orgId: "other-org",
+			projectId: "foreign-project",
+			title: "Foreign running",
+			disposition: "accepted",
+			admissionSpecRevision: "spec-foreign",
+			createdAt: at,
+		});
+		const foreignExecutor = {
+			orgId: "other-org",
+			workItemId: "foreign-item",
+			executorType: "tedi",
+			executorId: "foreign-tedi",
+			expiresAt,
+		} as const;
+		await db.insert(coreTable(db, workAdmissions)).values({
+			...foreignExecutor,
+			id: "foreign-admission",
+			workItemVersion: 1,
+			admissionSpecRevision: "spec-foreign",
+			decision: "admitted",
+			decidedAt: at,
+			createdAt: at,
+		});
+		await db.insert(coreTable(db, workAttempts)).values({
+			...foreignExecutor,
+			id: "foreign-attempt",
+			admissionId: "foreign-admission",
+			attemptNumber: 1,
+			startedAt: at,
+			heartbeatAt: foreignHeartbeat,
+		});
 		await db.insert(coreTable(db, kernelRuntimeRuns)).values({
 			id: "private-run",
 			organizationId: "org-example",
@@ -503,11 +545,15 @@ it("reads Postgres Attention JSON and hides private runs and asks from other vie
 			createdAt: at,
 			metadata: { followThrough: { laneHandoff: {} } },
 		});
+		const briefs = await attentionProjectBriefs(db, "org-example");
+		expect(briefs.map((row) => row.id)).toEqual(["project"]);
+		expect(JSON.parse(briefs[0]!.factory!)).toEqual({ slug: "example" });
+		expect(await attentionProjectExists(db, "other-org", "project")).toBe(
+			false,
+		);
 		expect(
-			JSON.parse(
-				(await attentionProjectBriefs(db, "org-example"))[0]!.factory!,
-			),
-		).toEqual({ slug: "example" });
+			(await attentionProjectBriefs(db, "other-org")).map((row) => row.id),
+		).toEqual(["foreign-project"]);
 		const owner = await readAttentionSources(
 			db,
 			"org-example",
@@ -515,7 +561,9 @@ it("reads Postgres Attention JSON and hides private runs and asks from other vie
 			"owner",
 			"person",
 		);
-		expect(owner.projects).toMatchObject([{ active: 1, recent: 1 }]);
+		expect(owner.projects).toMatchObject([
+			{ id: "project", lastAttentionAt: at, active: 1, recent: 1 },
+		]);
 		expect(owner.attempts).toMatchObject([
 			{ id: "attempt", registeredLane: true },
 		]);
@@ -534,6 +582,11 @@ it("reads Postgres Attention JSON and hides private runs and asks from other vie
 		);
 		expect(visitor.waiting).toEqual([]);
 		expect(visitor.runs).toEqual([]);
+		const foreign = await readAttentionSources(db, "other-org", since);
+		expect(foreign.projects).toMatchObject([
+			{ id: "foreign-project", lastAttentionAt: foreignHeartbeat, active: 1 },
+		]);
+		expect(foreign.attempts.map((row) => row.id)).toEqual(["foreign-attempt"]);
 		expect(await listUnattendedObjectives(db, "org-example", since)).toEqual([
 			{ id: "empty", title: "Empty", lastAttentionAt: null },
 		]);
