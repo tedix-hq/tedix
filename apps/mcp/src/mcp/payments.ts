@@ -24,6 +24,8 @@ import {
 	type PaymentCheckContext,
 	policyDecision,
 	rejectPayment,
+} from "./payments-rejection";
+import {
 	replayFacilitatorReceipt,
 	requestPayment,
 	settleMockPayment,
