@@ -5,7 +5,7 @@ import type { ServerContext } from "./server-context";
 import { agentTransportPolicyStub } from "./organization-approval-policy.test-helper";
 import { buildAggregateTediTools } from "./aggregate-tedis";
 
-function context(autonomy = true) {
+function context() {
 	return {
 		server: { server: { elicitInput: vi.fn() } },
 		callerIdentity: { authType: "tedi", tediId: "tedi" },
@@ -15,7 +15,7 @@ function context(autonomy = true) {
 			mcpGovernance: {
 				resolveAgentTransportPolicy: agentTransportPolicyStub({
 					organizationId: "org",
-					...(autonomy ? { autonomy: { version: 1, maxRisk: "medium" } } : {}),
+					autonomy: { version: 1, maxRisk: "medium" },
 				}),
 				resolveToolApprovalGrant: vi.fn(async () => ({
 					approved: false,
@@ -51,42 +51,28 @@ describe("tedi autonomous actions", () => {
 		}
 	});
 
-	it("lets a tedi manage its own cron jobs under standing autonomy", async () => {
-		const cron = buildAggregateTediTools(
-			[{ slug: "cto", tediId: "tedi", organizationId: "org" }],
-			{ MCP_URL: "https://mcp.example.test" } as CloudflareEnv,
-		).find((tool) => tool.toolId === "cto__manage_cron_jobs");
-		const result = await requireDestructiveToolApproval(
-			context(),
-			cron!,
-			cron!.annotations ?? undefined,
-			{ autoConfirmAgent: true, args: { action: "add" } },
-		);
-		expect(result).toBeNull();
-	});
-
-	it("lets a tedi record learning and memory writes under standing autonomy", async () => {
+	it("allows a tedi's own cron, learning and memory writes under standing autonomy", async () => {
 		const tools = buildAggregateTediTools(
 			[{ slug: "cto", tediId: "tedi", organizationId: "org" }],
 			{ MCP_URL: "https://mcp.example.test" } as CloudflareEnv,
 		);
-		for (const name of [
-			"record_learning_interaction",
-			"attribute_learning_feedback",
-			"record_learning_measurement",
-			"evaluate_learning_improvement",
-			"record_entity_mention",
-			"review_memory_fact",
-		]) {
+		for (const [name, args] of [
+			["manage_cron_jobs", { action: "add" }],
+			["record_learning_interaction", {}],
+			["attribute_learning_feedback", {}],
+			["record_learning_measurement", {}],
+			["evaluate_learning_improvement", {}],
+			["record_entity_mention", {}],
+			["review_memory_fact", {}],
+		] as const) {
 			const tool = tools.find(
 				(candidate) => candidate.toolId === `cto__${name}`,
 			);
-			expect(tool, name).toBeDefined();
 			const result = await requireDestructiveToolApproval(
 				context(),
 				tool!,
-				tool!.annotations ?? undefined,
-				{ autoConfirmAgent: true, args: {} },
+				tool!.annotations,
+				{ autoConfirmAgent: true, args },
 			);
 			expect(result, name).toBeNull();
 		}
@@ -122,7 +108,6 @@ it("preview and confirmation arguments cannot create authority under standing co
 				},
 			},
 		);
-		expect(result).not.toBeNull();
-		if (config.approvalPolicy === "always") expect(result?.isError).toBe(true);
+		expect(result?.isError, toolId).toBe(true);
 	}
 });
