@@ -14,7 +14,7 @@ import {
 } from "./codemode-skill-discovery";
 import type { buildDiscoveryDescribe } from "./codemode-discovery-describe";
 import type { Catalog, MountedCatalog } from "./codemode-mounted-catalog";
-import { recordFrom } from "./codemode-ui-normalize";
+import { recordFrom } from "./codemode-ui-records";
 
 function namespaceTools(catalog: Catalog, namespace: string) {
 	return Object.hasOwn(catalog, namespace) ? catalog[namespace] : undefined;

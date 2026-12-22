@@ -1,12 +1,14 @@
+import type {
+	InferredLayout,
+	TableCandidate,
+	UiVisualKind,
+} from "./codemode-ui-normalize";
 import {
 	humanizeSlug,
-	type InferredLayout,
 	isNumericString,
 	parseNumericString,
 	selectTableColumns,
-	type TableCandidate,
-	type UiVisualKind,
-} from "./codemode-ui-normalize";
+} from "./codemode-ui-records";
 
 interface ChartSeriesSpec {
 	key: string;

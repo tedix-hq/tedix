@@ -1,12 +1,11 @@
+import type { InferredLayout, TableCandidate } from "./codemode-ui-normalize";
+import { inferCurrency } from "./codemode-ui-offers";
 import {
 	humanizeSlug,
-	inferCurrency,
-	type InferredLayout,
 	isUiScalar,
 	selectTableColumns,
 	stringifyUiScalar,
-	type TableCandidate,
-} from "./codemode-ui-normalize";
+} from "./codemode-ui-records";
 import {
 	normalizeComparisonItem,
 	normalizeTimelineItem,

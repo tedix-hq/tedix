@@ -9,7 +9,7 @@ import {
 	CONNECT_PLATFORM_NAMESPACE,
 	connectPlatformMounts,
 } from "./codemode-connect-platform";
-import { recordFrom } from "./codemode-ui-normalize";
+import { recordFrom } from "./codemode-ui-records";
 import { hasPlatformMcpScope } from "./handler-caller-scope";
 import { hasNoFundsRestriction, isNoFundsToolDenied } from "./no-funds-policy";
 import type { createNativeDescriptorLookup } from "./registration/bootstrap";

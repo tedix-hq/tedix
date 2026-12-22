@@ -1,8 +1,5 @@
-import {
-	type InferredLayout,
-	selectTableColumns,
-	type TableCandidate,
-} from "./codemode-ui-normalize";
+import type { InferredLayout, TableCandidate } from "./codemode-ui-normalize";
+import { selectTableColumns } from "./codemode-ui-records";
 import {
 	buildSummaryLayoutSpec,
 	buildTableLayoutSpec,

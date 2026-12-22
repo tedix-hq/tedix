@@ -3,7 +3,7 @@ import {
 	WATCH_CHECK_CALLABLES,
 	normalizeFlowWatchInput,
 } from "@tedix/api-contract/schemas/flow-watch";
-import { recordFrom } from "./codemode-ui-normalize";
+import { recordFrom } from "./codemode-ui-records";
 
 export function workspaceContextFrom(value: unknown) {
 	if (value === undefined) return [];

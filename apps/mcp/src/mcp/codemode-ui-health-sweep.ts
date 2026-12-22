@@ -5,7 +5,7 @@ import {
 	recordFrom,
 	selectTableColumns,
 	statusTone,
-} from "./codemode-ui-normalize";
+} from "./codemode-ui-records";
 import type { ServerContext } from "./server-context";
 
 interface UiHealthSweepInput {

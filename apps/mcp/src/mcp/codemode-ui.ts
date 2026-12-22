@@ -10,7 +10,8 @@ import {
 	normalizeUiHealthSweepInput,
 } from "./codemode-ui-health-sweep";
 import { createCodeModeUiView } from "./codemode-ui-layout-inference";
-import { normalizeUiViewInput, recordFrom } from "./codemode-ui-normalize";
+import { normalizeUiViewInput } from "./codemode-ui-normalize";
+import { recordFrom } from "./codemode-ui-records";
 import type { ServerContext } from "./server-context";
 
 export const UI_NAMESPACE = "ui";

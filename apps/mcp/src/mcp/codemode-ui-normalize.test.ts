@@ -1,9 +1,6 @@
 import { expect, it } from "vite-plus/test";
-import {
-	normalizeOffers,
-	normalizePrice,
-	parseNumericString,
-} from "./codemode-ui-normalize";
+import { normalizeOffers, normalizePrice } from "./codemode-ui-offers";
+import { parseNumericString } from "./codemode-ui-records";
 
 it.each([
 	["1.234,56 €", 1234.56, "EUR"],

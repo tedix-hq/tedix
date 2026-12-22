@@ -1,8 +1,5 @@
-import {
-	recordArrayFrom,
-	recordFrom,
-	type TableCandidate,
-} from "./codemode-ui-normalize";
+import type { TableCandidate } from "./codemode-ui-normalize";
+import { recordArrayFrom, recordFrom } from "./codemode-ui-records";
 
 export function findPrimaryTableCandidate(
 	data: Record<string, unknown>,

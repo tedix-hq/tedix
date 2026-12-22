@@ -26,7 +26,7 @@ import {
 	type CallerCatalogEntry,
 } from "./codemode-catalog-authorization";
 import type { MountedCatalog } from "./codemode-mounted-catalog";
-import { recordFrom } from "./codemode-ui-normalize";
+import { recordFrom } from "./codemode-ui-records";
 import { withDestructiveApprovalSchema } from "./destructive-approval-schema";
 import { resolveWireAnnotations } from "./tool-registration-policy";
 

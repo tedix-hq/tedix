@@ -3,16 +3,19 @@ import {
 	findRankingMetricKey,
 	findStatusKey,
 } from "./codemode-ui-charts";
+import type { TableCandidate } from "./codemode-ui-normalize";
+import {
+	normalizeOffers,
+	normalizePrice,
+	normalizeRating,
+	normalizeSeller,
+} from "./codemode-ui-offers";
 import {
 	firstString,
 	humanizeSlug,
 	inferStatFormat,
 	inferStatTone,
 	isNumericString,
-	normalizeOffers,
-	normalizePrice,
-	normalizeRating,
-	normalizeSeller,
 	normalizeStatItem,
 	normalizeTimelineStatus,
 	parseNumericString,
@@ -20,8 +23,7 @@ import {
 	statusBadgeVariant,
 	statusTone,
 	stringifyUiScalar,
-	type TableCandidate,
-} from "./codemode-ui-normalize";
+} from "./codemode-ui-records";
 
 export function normalizeComparisonItem(
 	row: Record<string, unknown>,

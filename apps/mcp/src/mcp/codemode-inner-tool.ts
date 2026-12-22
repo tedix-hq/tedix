@@ -17,7 +17,7 @@ import {
 	type ActionReceipt,
 	ACTION_RECEIPT_META_KEY,
 } from "@tedix/api-contract/utils/action-receipt";
-import { recordFrom } from "./codemode-ui-normalize";
+import { recordFrom } from "./codemode-ui-records";
 import { type ServerContext, type AppTool } from "./server-context";
 import { codeModeAnalyticsSessionId } from "./caller-identity-resolution";
 import { resolveWireAnnotations } from "./tool-registration-policy";

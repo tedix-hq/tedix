@@ -1,4 +1,4 @@
-import { recordFrom } from "./codemode-ui-normalize";
+import { recordFrom } from "./codemode-ui-records";
 import { plainRefusal } from "./codemode-flow-errors";
 import {
 	type FlowContext,

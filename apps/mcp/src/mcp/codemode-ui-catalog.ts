@@ -12,7 +12,7 @@ import {
 	codeModeViewResultMeta,
 	normalizeUiViewApp,
 } from "./codemode-ui-layout-inference";
-import { optionalString, recordFrom } from "./codemode-ui-normalize";
+import { optionalString, recordFrom } from "./codemode-ui-records";
 import type { ServerContext } from "./server-context";
 
 const GENERATED_MCP_APP_HTML_CHAR_CAP = 4_000;

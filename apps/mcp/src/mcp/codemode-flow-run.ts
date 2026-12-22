@@ -1,6 +1,6 @@
 import { type ToolJsonSchema } from "@tedix/api-contract/schemas/tools";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { recordFrom } from "./codemode-ui-normalize";
+import { recordFrom } from "./codemode-ui-records";
 import { jsonSchemaToInputSchema } from "./utils/schema";
 import { plainRefusal } from "./codemode-flow-errors";
 import {

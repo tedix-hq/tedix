@@ -10,7 +10,7 @@ import {
 	type SkillWorkflowSurface,
 	SKILL_WORKFLOW_SURFACE_BY_TEDI_TOOL,
 } from "./codemode-flow-surfaces";
-import { recordFrom } from "./codemode-ui-normalize";
+import { recordFrom } from "./codemode-ui-records";
 import type { AppTool, ServerContext } from "./server-context";
 
 interface ProjectedToolIdentity {

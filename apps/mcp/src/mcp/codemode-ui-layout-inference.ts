@@ -1,13 +1,12 @@
 import { normalizeGeneratedReplySpec } from "@tedix/api-contract/utils/generated-reply-spec";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { buildChartLayout, findChartCandidate } from "./codemode-ui-charts";
-import {
-	humanizeSlug,
-	type InferredLayout,
-	recordFrom,
-	type UiViewInput,
-	type UiVisualKind,
+import type {
+	InferredLayout,
+	UiViewInput,
+	UiVisualKind,
 } from "./codemode-ui-normalize";
+import { humanizeSlug, recordFrom } from "./codemode-ui-records";
 import {
 	buildComparisonLayout,
 	buildDashboardLayout,

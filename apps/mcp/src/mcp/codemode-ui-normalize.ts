@@ -1,28 +1,4 @@
-import { optionalString, recordFrom } from "./codemode-ui-fields";
-
-export {
-	firstString,
-	humanizeSlug,
-	inferCurrency,
-	inferStatFormat,
-	inferStatTone,
-	isNumericString,
-	isUiScalar,
-	normalizeOffers,
-	normalizePrice,
-	normalizeRating,
-	normalizeSeller,
-	normalizeStatItem,
-	normalizeTimelineStatus,
-	optionalString,
-	parseNumericString,
-	recordArrayFrom,
-	recordFrom,
-	selectTableColumns,
-	statusBadgeVariant,
-	statusTone,
-	stringifyUiScalar,
-} from "./codemode-ui-fields";
+import { optionalString, recordFrom } from "./codemode-ui-records";
 
 export interface UiViewInput {
 	appId?: string;
