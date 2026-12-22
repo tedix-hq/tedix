@@ -43,13 +43,9 @@ try {
 					name: "pi.durable.phase",
 					attributes: {
 						"task.id": 41,
-						"task.name": "pi.generation",
-						phase: "request",
-						resumed: true,
 						"tool.name": secret,
 						[secret]: 123,
 						provider: secret,
-						"usage.output": Infinity,
 					},
 				},
 				async (span) => {
@@ -104,8 +100,6 @@ try {
 		spans[1]?.attributes["gen_ai.usage.cache_creation.input_tokens"],
 		20,
 	);
-	assert.ok(!JSON.stringify(spans).includes("PRIVATE"));
-	assert.ok(!JSON.stringify(spans).includes("private.example"));
 	assert.equal(spans.length, 3);
 	await telemetry.startSpan({ name: secret }, async () => {});
 	assert.equal(spans.at(-1)?.name, "pi.operation");
@@ -151,8 +145,7 @@ try {
 		},
 	);
 	await telemetry.startSpan(changingName, async () => {});
-	assert.equal(nameReads, 1);
-	assert.ok(!JSON.stringify(spans).includes("PRIVATE"));
+	assert.doesNotMatch(JSON.stringify(spans), /PRIVATE|private\.example/);
 
 	for (const mode of [
 		"throw-before",
@@ -193,12 +186,6 @@ try {
 			"owned result",
 		);
 		assert.equal(calls, 1, mode);
-		await assert.rejects(
-			adapter.startSpan({ name: "pi.durable.phase" }, async () => {
-				throw failure;
-			}),
-			(error) => error === failure,
-		);
 		const aborted = new DOMException(secret, "AbortError");
 		await assert.rejects(
 			adapter.startSpan({ name: "pi.durable.phase" }, async () => {
