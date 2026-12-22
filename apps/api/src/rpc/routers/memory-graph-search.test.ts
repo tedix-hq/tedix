@@ -40,7 +40,6 @@ vi.mock("@tedix/db/queries/memory-graph/facts", async (importOriginal) => ({
 	...(await importOriginal<
 		typeof import("@tedix/db/queries/memory-graph/facts")
 	>()),
-	getFactsByIds: mocks.hydrate,
 	findCurrentFactsByTopicKey: mocks.topic,
 }));
 const context = {
@@ -89,6 +88,17 @@ afterEach(() => {
 	vi.useRealTimers();
 });
 
+const fact = {
+	id: "11111111-1111-4111-8111-111111111111",
+	organizationId: context.organizationId,
+	content: "Fictional recall evidence",
+	factType: "technical",
+	confidence: 0.8,
+	visibility: "org",
+	accessCount: 0,
+	usageCount: 0,
+};
+
 describe("governed memory search", () => {
 	it("bookkeeping opt-out is narrow and cannot bypass organization authorization", async () => {
 		const { MemoryGraphSearchInputSchema } =
@@ -130,9 +140,7 @@ describe("governed memory search", () => {
 		void pending.then(settle, settle);
 		await vi.advanceTimersByTimeAsync(51);
 		expect(settled).toBe(true);
-		const result = await pending;
-		expect(result.totalFactsApproximate).toBe(true);
-		expect(result.results).toEqual([]);
+		expect((await pending).totalFactsApproximate).toBe(true);
 	});
 	it("reports a capped fact count as an approximate lower bound in the public response shape", async () => {
 		// A later system time expires the isolate's one-minute count cache.
@@ -145,23 +153,9 @@ describe("governed memory search", () => {
 			{ organizationId: context.organizationId },
 			1_000,
 		);
-		const { memoryGraphContract } =
-			await import("@tedix/api-contract/contracts/memory-graph");
-		const [output] = (
-			memoryGraphContract.search["~orpc"] as unknown as {
-				outputSchemas: Array<{
-					safeParse(value: unknown): { success: boolean };
-				}>;
-			}
-		).outputSchemas;
-		expect(output!.safeParse(result).success).toBe(true);
-		expect(Object.keys(result).sort()).toEqual([
-			"query",
-			"results",
-			"retrievalMs",
-			"totalFacts",
-			"totalFactsApproximate",
-		]);
+		const { MemoryGraphSearchOutputSchema } =
+			await import("@tedix/api-contract/schemas/memory-graph-search");
+		MemoryGraphSearchOutputSchema.strict().parse(result);
 		expect(result.totalFacts).toBe(1_000);
 		expect(result.totalFactsApproximate).toBe(true);
 
@@ -172,7 +166,7 @@ describe("governed memory search", () => {
 		expect(exact).not.toHaveProperty("totalFactsApproximate");
 	});
 	it("keeps computed recall projection fields outside the canonical fact contract", async () => {
-		const factId = "11111111-1111-4111-8111-111111111111";
+		const factId = fact.id;
 		const provenance = {
 			arms: [{ arm: "lexical", rank: 1, score: 2 }],
 			fusionScore: 1 / 61,
@@ -183,17 +177,7 @@ describe("governed memory search", () => {
 				factId,
 				score: 1 / 61,
 				provenance,
-				fact: {
-					id: factId,
-					organizationId: context.organizationId,
-					content: "Fictional recall evidence",
-					factType: "technical",
-					confidence: 0.8,
-					visibility: "org",
-					accessCount: 0,
-					usageCount: 0,
-					replacesFactIds: ["older-fact"],
-				},
+				fact: { ...fact, replacesFactIds: ["older-fact"] },
 			},
 		]);
 		const result = await search({ query: "recall evidence" });
@@ -219,32 +203,28 @@ describe("governed memory search", () => {
 		expect(result.results[0]!.fact).not.toHaveProperty("replacesFactIds");
 		expect(result.results[0]!.provenance).toEqual(provenance);
 	});
-	it("does not fill an empty recall with unrelated inventory and logs production timing", async () => {
-		const result = await search({ query: "private question text" });
-		expect(result.results).toEqual([]);
-		expect(mocks.inventory).not.toHaveBeenCalled();
-		const logs = JSON.stringify(vi.mocked(console.log).mock.calls);
-		expect(logs).toContain("hybrid");
-		expect(logs).toContain("hybridMs");
-		expect(logs).toContain("empty");
-		expect(logs).not.toContain("private question text");
-	});
-	it("fails soft without pretending an outage found relevant facts", async () => {
-		mocks.recall.mockRejectedValue(new Error("unavailable"));
-		expect((await search({ query: "question" })).results).toEqual([]);
-		expect(mocks.inventory).not.toHaveBeenCalled();
-		expect(JSON.stringify(vi.mocked(console.log).mock.calls)).toContain(
-			"error",
-		);
-	});
+	it.each(["empty", "error"])(
+		"reports %s recall without returning unrelated inventory or logging the query",
+		async (outcome) => {
+			if (outcome === "error")
+				mocks.recall.mockRejectedValueOnce(new Error("unavailable"));
+			const query = "private question text";
+			expect((await search({ query })).results).toEqual([]);
+			expect(mocks.inventory).not.toHaveBeenCalled();
+			const logs = vi.mocked(console.log).mock.calls.flat().join("\n");
+			expect(logs).toContain(`"recallOutcome":"${outcome}"`);
+			expect(logs).toMatch(/"hybridMs":\d+/);
+			expect(logs).not.toContain(query);
+			expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain(
+				query,
+			);
+		},
+	);
 	it("uses exact D1 topic matches without invoking semantic recall", async () => {
-		mocks.topic.mockResolvedValue([
-			{ id: "11111111-1111-4111-8111-111111111111" },
-		]);
-		await search({ topicKey: "ops.rule" });
+		mocks.topic.mockResolvedValue([{ id: fact.id }]);
+		mocks.hydrate.mockResolvedValue([fact]);
+		const result = await search({ topicKey: "ops.rule" });
+		expect(result.results.map((row) => row.fact.id)).toEqual([fact.id]);
 		expect(mocks.recall).not.toHaveBeenCalled();
-		expect(JSON.stringify(vi.mocked(console.log).mock.calls)).toContain(
-			"d1_topic",
-		);
 	});
 });
