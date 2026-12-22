@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { describe, expect, it } from "vite-plus/test";
+import { expect, it } from "vite-plus/test";
 import {
 	ListWorkCliProjectionInputSchema,
 	WorkAttemptCliProjectionInputSchema,
@@ -31,25 +31,16 @@ it("serves a Work list page of 50 when a caller asks for more", () => {
 	);
 });
 
-describe("zodToStructuredOutputJsonSchema", () => {
-	it("wraps root arrays in the ToolHandler structuredContent envelope", () => {
-		const schema = zodToStructuredOutputJsonSchema(
-			z.array(z.object({ id: z.uuid(), label: z.string() })),
-		);
-
-		expect(schema).toMatchObject({
-			type: "object",
-			required: ["data"],
-			additionalProperties: false,
-			properties: {
-				data: {
-					type: "array",
-					items: {
-						type: "object",
-						required: ["id", "label"],
-					},
-				},
-			},
-		});
-	});
+it("validates array results inside the ToolHandler structuredContent envelope", () => {
+	const schema = zodToStructuredOutputJsonSchema(
+		z.array(z.object({ id: z.string() })),
+	);
+	expect.assert(schema);
+	const output = z.fromJSONSchema(schema);
+	const data = [{ id: "a" }];
+	expect(output.safeParse({ data }).success).toBe(true);
+	expect(output.safeParse(data).success).toBe(false);
+	expect(output.safeParse({}).success).toBe(false);
+	expect(output.safeParse({ data, extra: true }).success).toBe(false);
+	expect(output.safeParse({ data: [{}] }).success).toBe(false);
 });
