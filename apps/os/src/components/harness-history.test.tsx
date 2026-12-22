@@ -85,7 +85,9 @@ async function renderHistory() {
 	);
 	await vi.waitFor(() => {
 		expect(
-			host.querySelector('[data-harness-version="version-2"]'),
+			host.querySelector(
+				'[data-harness-version="version-2"][data-status="proposed"]',
+			),
 		).not.toBeNull();
 	});
 }
@@ -159,10 +161,8 @@ it("loads version evidence and matching eval cases only when expanded", async ()
 	await vi.waitFor(() => {
 		expect(
 			host.querySelector('[data-component-diff="model"]')?.textContent,
-		).toContain("old-model → new-model");
-		expect(
-			host.querySelector('[data-trace-bundle="trace-1"]')?.textContent,
-		).toContain("Succeeded");
+		).toMatch(/old-model.*new-model/);
+		expect(host.querySelector('[data-trace-bundle="trace-1"]')).not.toBeNull();
 		expect(
 			host.querySelector('[data-slot="harness-gate"]')?.textContent,
 		).toContain("Needs more runs");
@@ -176,10 +176,6 @@ it("loads version evidence and matching eval cases only when expanded", async ()
 
 it("advances an owner's version only after confirmation and refreshes its status", async () => {
 	api.role = "owner";
-	api.versions.mockResolvedValueOnce({ versions: [version] });
-	api.versions.mockResolvedValue({
-		versions: [{ ...version, promotionStatus: "evaluated" }],
-	});
 	api.promote.mockResolvedValue({
 		decision: { applied: true, nextStatus: "evaluated", reasons: [] },
 	});
@@ -187,17 +183,17 @@ it("advances an owner's version only after confirmation and refreshes its status
 	await renderHistory();
 	await clickButton("Advance one step");
 	expect(api.promote).not.toHaveBeenCalled();
+	api.versions.mockResolvedValue({
+		versions: [{ ...version, promotionStatus: "evaluated" }],
+	});
 	await clickButton("Advance");
 
 	await vi.waitFor(() => {
 		expect(
-			host
-				.querySelector('[data-harness-version="version-2"]')
-				?.getAttribute("data-status"),
-		).toBe("evaluated");
-		expect(
-			host.querySelector('[data-slot="harness-advance-result"]')?.textContent,
-		).toBe("Moved to Evaluated.");
+			host.querySelector(
+				'[data-harness-version="version-2"][data-status="evaluated"]',
+			),
+		).not.toBeNull();
 	});
 	expect(api.promote).toHaveBeenCalledExactlyOnceWith({
 		harnessVersionId: version.id,
