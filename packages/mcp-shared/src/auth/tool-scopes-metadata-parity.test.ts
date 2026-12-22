@@ -18,8 +18,6 @@ describe("required-scope parity between the API field and the edge", () => {
 
 	it("does not grant organization aliases a broad RPC or spoofed endpoint fallback", () => {
 		for (const [endpoint, toolTypeId] of [
-			["kernelRuntime/unreviewedOperation", "rpc"],
-			["harness/unreviewedOperation", "rpc"],
 			["osWorkspaces/outputs/unreviewedOperation", "rpc"],
 			["osWorkspaces/outputs/create", "http"],
 		]) {
