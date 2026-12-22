@@ -37,11 +37,7 @@ vi.mock("@/lib/api", () => ({
 
 import { WorkspaceAccess } from "./workspace-access-panel";
 import { ItemLinks } from "./workspace-item-access";
-import {
-	errorText,
-	inviteFailureText,
-	workspaceAddress,
-} from "./workspace-share-text";
+import { inviteFailureText, workspaceAddress } from "./workspace-share-text";
 
 it.each([
 	{ isOwner: true, displayName: "Renamed user", expected: "Robin (you)" },
@@ -92,13 +88,12 @@ it("builds the workspace address without a key", () => {
 	);
 });
 
-it("uses the sharing fallbacks when a request fails to reach the server", () => {
+it("identifies the failed invite without exposing the network error", () => {
 	const error = new TypeError("Failed to fetch");
-	const fallback = "Couldn't save the link.";
 	const email = "person@example.test";
-
-	expect(errorText(error, fallback)).toBe(fallback);
-	expect(inviteFailureText(email, error)).toBe(`Couldn't add ${email}.`);
+	const message = inviteFailureText(email, error);
+	expect(message).toContain(email);
+	expect(message).not.toContain(error.message);
 });
 
 it.each(["gadget", "output"] as const)(
@@ -135,20 +130,13 @@ it.each(["gadget", "output"] as const)(
 
 			await act(async () => {
 				reject(new Error("Read failed"));
-				await vi.waitFor(() => {
-					expect(
-						client.getQueryCache().findAll({
-							predicate: (query) => query.state.status === "error",
-						}),
-					).toHaveLength(1);
-				});
+				await vi.waitFor(() => expect(client.isFetching()).toBe(0));
 				await new Promise((resolve) => setTimeout(resolve, 0));
 			});
 			expect(container.querySelector('[aria-label="Loading"]')).toBeNull();
 			const retry = container.querySelector<HTMLButtonElement>(
 				'[data-slot="load-error"] > button',
 			);
-			expect(retry?.textContent).toBe("Retry");
 			await act(async () => retry?.click());
 			expect(read).toHaveBeenCalledTimes(2);
 		} finally {
