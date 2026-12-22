@@ -8,10 +8,19 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { sql } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { configureLogStore } from "../log-stores";
 import { postgresClientView } from "../core-store/client";
+import {
+	kernelRuntimeEvents as pgKernelRuntimeEvents,
+	organizations,
+	skillEntries,
+	skillRunArtifacts as pgSkillRunArtifacts,
+	skillRuns,
+	tediRuntimeEvents as pgTediRuntimeEvents,
+	tedis,
+} from "../schema-pg/core";
 import { skillRunArtifacts } from "../schema/cognitive";
 import {
 	kernelRuntimeEvents,
@@ -21,6 +30,7 @@ import { logPartition } from "../schema/logs-db";
 import { createD1Facade } from "../test/d1-facade";
 import { createPGliteFacade } from "../test/pglite-facade";
 import { tableDdl } from "../test/schema-ddl";
+import { createMigratedPostgres } from "../test/test-postgres";
 import type {
 	LogArchiveReadRequest,
 	LogArchiveSource,
@@ -36,6 +46,7 @@ import { listTediRuntimeEvents } from "./kernel-runtime-events/tedi-reads";
 import { getRunArtifact, listRunArtifactsPage } from "./artifact-reads";
 
 const ORG = "org-fictional-lighthouse";
+const OTHER_ORG = "org-other";
 const TEDI = "tedi-ada";
 const scope = { organizationId: ORG, tediId: TEDI };
 
@@ -71,7 +82,6 @@ function store() {
 	);
 	return {
 		binding,
-		sqlite,
 		db: createDbClient(binding),
 		tedi: (
 			id: string,
@@ -107,26 +117,90 @@ function store() {
 	};
 }
 
-/** Older rows in the logs store, newer rows in the main store, one overlap. */
-function split() {
-	const main = store();
+async function postgresMain() {
+	const { db, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await db.insert(organizations).values([
+		{ id: ORG, name: "Lighthouse", slug: "lighthouse" },
+		{ id: OTHER_ORG, name: "Other", slug: "other" },
+	]);
+	await db.insert(tedis).values({
+		id: TEDI,
+		organizationId: ORG,
+		name: "Ada",
+		slug: "ada",
+	});
+	return { db, view: postgresClientView(db) };
+}
+
+function tediEvent(
+	id: string,
+	createdAt: string,
+	kind = "message.completed",
+	runId = "run-1",
+	organizationId = ORG,
+) {
+	return {
+		id,
+		organizationId,
+		tediId: TEDI,
+		kind,
+		conversationId: "conv-1",
+		runId,
+		runtimeBackend: "custom",
+		payload: { id },
+		createdAt,
+	};
+}
+
+/** Older rows in D1, newer rows in Postgres, one overlap. */
+async function split() {
+	const main = await postgresMain();
 	const logs = store();
-	main.sqlite.exec(`
-		CREATE TABLE skill_runs (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL);
-		CREATE TABLE os_gadget_executions (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, workspace_id TEXT NOT NULL);
-	`);
-	main.sqlite.prepare("INSERT INTO skill_runs VALUES ('run-1', ?)").run(ORG);
+	await main.db.insert(skillEntries).values({
+		id: "skill-1",
+		organizationId: ORG,
+		title: "Example skill",
+		slug: "example",
+		content: "Example procedure",
+		lifecycleState: "active",
+	});
+	await main.db.insert(skillRuns).values({
+		id: "run-1",
+		organizationId: ORG,
+		skillId: "skill-1",
+		tediId: TEDI,
+		workflowInstanceId: "run-1",
+		runtimeEnvironment: "development",
+	});
 	logs.tedi("e1", "2026-09-01T00:00:00.000Z");
 	logs.tedi("e2", "2026-09-02T00:00:00.000Z");
 	logs.tedi("e3", "2026-09-03T00:00:00.000Z"); // mid-move: in both stores
-	main.tedi("e3", "2026-09-03T00:00:00.000Z");
-	main.tedi("e4", "2026-10-01T00:00:00.000Z");
-	main.tedi("e5", "2026-10-02T00:00:00.000Z");
+	await main.db
+		.insert(pgTediRuntimeEvents)
+		.values([
+			tediEvent("e3", "2026-09-03T00:00:00.000Z"),
+			tediEvent("e4", "2026-10-01T00:00:00.000Z"),
+			tediEvent("e5", "2026-10-02T00:00:00.000Z"),
+		]);
 	logs.kernel("k1", "2026-09-01T00:00:00.000Z");
 	logs.kernel("k2", "2026-09-02T00:00:00.000Z");
-	main.kernel("k3", "2026-10-01T00:00:00.000Z");
+	await main.db.insert(pgKernelRuntimeEvents).values({
+		id: "k3",
+		organizationId: ORG,
+		kind: "message.completed",
+		conversationId: "conv-1",
+		runId: "run-1",
+		payload: { id: "k3" },
+		createdAt: "2026-10-01T00:00:00.000Z",
+	});
 	logs.artifact("a1", "old.json", "2026-09-01T00:00:00.000Z");
-	main.artifact("a2", "new.json", "2026-10-01T00:00:00.000Z");
+	await main.db.insert(pgSkillRunArtifacts).values({
+		id: "a2",
+		runId: "run-1",
+		path: "new.json",
+		createdAt: "2026-10-01T00:00:00.000Z",
+	});
 	return { main, logs };
 }
 
@@ -168,14 +242,16 @@ describe("merged runtime event reads", () => {
 	);
 
 	it("pages runtime events across main, active and rotated stores without duplicates", async () => {
-		const { main, logs } = split();
+		const { main, logs } = await split();
 		const active = store();
 		active.tedi("e5", "2026-10-02T00:00:00.000Z");
 		active.tedi("e6", "2026-10-03T00:00:00.000Z");
-		configureLogStore(main.db, {
-			LOGS_DB: active.binding,
-			LOGS_DB_3: logs.binding,
-		});
+		configureLogStore(
+			main.db,
+			{ LOGS_DB: active.binding, LOGS_DB_3: logs.binding },
+			[],
+			main.view,
+		);
 
 		const page = await listTediRuntimeEvents(main.db, {
 			...scope,
@@ -302,8 +378,8 @@ describe("merged runtime event reads", () => {
 	});
 
 	it("applies the same cursor in both stores", async () => {
-		const { main, logs } = split();
-		configureLogStore(main.db, { LOGS_DB: logs.binding });
+		const { main, logs } = await split();
+		configureLogStore(main.db, { LOGS_DB: logs.binding }, [], main.view);
 		const before = await listTediRuntimeEventsForRouter(main.db, {
 			...scope,
 			runId: "run-1",
@@ -322,11 +398,11 @@ describe("merged runtime event reads", () => {
 	});
 
 	it("pages tied transcript rows across stores in the SQL cursor order", async () => {
-		const main = store();
+		const main = await postgresMain();
 		const logs = store();
-		configureLogStore(main.db, { LOGS_DB: logs.binding });
+		configureLogStore(main.db, { LOGS_DB: logs.binding }, [], main.view);
 		const createdAt = "2026-09-03T00:00:00.000Z";
-		main.tedi("a", createdAt);
+		await main.db.insert(pgTediRuntimeEvents).values(tediEvent("a", createdAt));
 		logs.tedi("B", createdAt);
 		const input = {
 			...scope,
@@ -365,8 +441,8 @@ describe("merged runtime event reads", () => {
 	});
 
 	it("finds rotated events and artifacts by key and includes rotated artifacts in pagination", async () => {
-		const { main, logs } = split();
-		configureLogStore(main.db, { LOGS_DB_3: logs.binding });
+		const { main, logs } = await split();
+		configureLogStore(main.db, { LOGS_DB_3: logs.binding }, [], main.view);
 		expect((await getTediRuntimeEventById(main.db, scope, "e1"))?.id).toBe(
 			"e1",
 		);
@@ -381,35 +457,49 @@ describe("merged runtime event reads", () => {
 			offset: 1,
 		});
 		expect(page.map((row) => row.path)).toEqual(["new.json"]);
+		using prepare = vi.spyOn(logs.binding, "prepare");
+		await expect(
+			getRunArtifact(
+				main.db,
+				{ organizationId: OTHER_ORG },
+				"run-1",
+				"old.json",
+			),
+		).resolves.toBeNull();
+		expect(prepare).not.toHaveBeenCalled();
 	});
 
 	it("isolates delegated run evidence by tenant in both stores", async () => {
-		const main = store();
+		const main = await postgresMain();
 		const logs = store();
 		const child = `${TEDI}:mcp:child-run`;
 		logs.tedi("started", "2026-11-04T13:00:00.000Z", "run.started", child);
-		main.tedi("failed", "2026-11-04T14:00:00.000Z", "run.failed", child);
-		main.tedi(
-			"message",
-			"2026-11-04T14:00:00.000Z",
-			"message.completed",
-			child,
-		);
-		main.tedi(
-			"other-current",
-			"2026-11-04T14:00:00.000Z",
-			"run.completed",
-			child,
-			"org-other",
-		);
+		await main.db
+			.insert(pgTediRuntimeEvents)
+			.values([
+				tediEvent("failed", "2026-11-04T14:00:00.000Z", "run.failed", child),
+				tediEvent(
+					"message",
+					"2026-11-04T14:00:00.000Z",
+					"message.completed",
+					child,
+				),
+				tediEvent(
+					"other-current",
+					"2026-11-04T14:00:00.000Z",
+					"run.completed",
+					child,
+					OTHER_ORG,
+				),
+			]);
 		logs.tedi(
 			"other-retained",
 			"2026-11-04T13:00:00.000Z",
 			"run.completed",
 			child,
-			"org-other",
+			OTHER_ORG,
 		);
-		configureLogStore(main.db, { LOGS_DB: logs.binding });
+		configureLogStore(main.db, { LOGS_DB: logs.binding }, [], main.view);
 		const input = { ...scope, runIds: [child], order: "desc" as const };
 		const evidence = await listTediRuntimeEvents(main.db, input);
 		expect(evidence.map((row) => row.id)).toEqual([

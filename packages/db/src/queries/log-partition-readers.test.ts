@@ -1,7 +1,14 @@
 import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it, vi } from "vite-plus/test";
-import { createDbClient } from "../client";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { createDbClient, type DbClient } from "../client";
+import { postgresClientView } from "../core-store/client";
 import { configureLogStore } from "../log-stores";
+import {
+	kernelRuntimeEvents as pgKernelRuntimeEvents,
+	organizations,
+	tediRuntimeEvents as pgTediRuntimeEvents,
+	tedis as pgTedis,
+} from "../schema-pg/core";
 import { auditEvents } from "../schema/audit-events";
 import { auditMetadataRefs } from "../schema/audit-metadata-refs";
 import {
@@ -9,9 +16,9 @@ import {
 	tediRuntimeEvents,
 } from "../schema/runtime-event-ledgers";
 import { logPartition } from "../schema/logs-db";
-import { tedis } from "../schema/tedis";
 import { createD1Facade } from "../test/d1-facade";
 import { tableDdl } from "../test/schema-ddl";
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	listAnalyticsAuditActivityWindow,
 	listRecentAnalyticsAuditActivity,
@@ -46,7 +53,7 @@ const ACTIVE_FROM = "2026-02-01";
 function store() {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec(
-		[auditEvents, tediRuntimeEvents, tedis, logPartition]
+		[auditEvents, tediRuntimeEvents, logPartition]
 			.flatMap((table) => tableDdl(table, { foreignKeys: false }))
 			.join("\n"),
 	);
@@ -54,8 +61,7 @@ function store() {
 	return { sqlite, binding, db: createDbClient(binding) };
 }
 
-async function split() {
-	const main = store();
+async function split<T extends { db: DbClient }>(main: T, view?: DbClient) {
 	const old = store();
 	const active = store();
 	await old.db.insert(logPartition).values(SEALED);
@@ -85,6 +91,11 @@ async function split() {
 				traceId: "trace-example",
 			},
 		});
+	}
+	for (const [source, id, at] of [
+		[old, "old", SEALED.fromTs],
+		[active, "new", ACTIVE_FROM],
+	] as const) {
 		await source.db.insert(tediRuntimeEvents).values({
 			id,
 			organizationId: ORG,
@@ -99,13 +110,23 @@ async function split() {
 		LOGS_DB: active.binding,
 		LOGS_DB_1: old.binding,
 	};
-	configureLogStore(main.db, bindings);
+	configureLogStore(main.db, bindings, [], view);
 	return { main, old, active, bindings };
+}
+
+async function runtimeSplit() {
+	const main = await createMigratedPostgres();
+	onTestFinished(main.close);
+	await main.db.insert(organizations).values([
+		{ id: ORG, name: "Lighthouse", slug: "lighthouse" },
+		{ id: "org-other", name: "Other", slug: "other" },
+	]);
+	return split(main, postgresClientView(main.db));
 }
 
 describe("partition-aware query callers", () => {
 	it("reuses sealed analytics ranges across requests after the active range expires", async () => {
-		const { main, active, old, bindings } = await split();
+		const { main, active, old, bindings } = await split(store());
 		await active.db.insert(tediRuntimeEvents).values({
 			id: "start",
 			organizationId: ORG,
@@ -151,7 +172,7 @@ describe("partition-aware query callers", () => {
 	});
 
 	it("adopts saved sealed ranges without waking their partition", async () => {
-		const { main, old, bindings } = await split();
+		const { main, old, bindings } = await runtimeSplit();
 		seedSealedLogPartitions(
 			bindings,
 			[{ binding: "LOGS_DB_1", row: SEALED }],
@@ -168,14 +189,14 @@ describe("partition-aware query callers", () => {
 	});
 
 	it("reads recent replies only from main and searches logs for older attempts", async () => {
-		const { main, active, old } = await split();
+		const { main, active, old } = await runtimeSplit();
 		using clock = vi.spyOn(Date, "now");
 		clock.mockReturnValue(Date.parse("2026-01-17T00:00:00Z"));
 		const ddl = tableDdl(kernelRuntimeEvents, {
 			foreignKeys: false,
 			expressionIndexes: true,
 		}).join("\n");
-		for (const { sqlite } of [main, active, old]) sqlite.exec(ddl);
+		for (const { sqlite } of [active, old]) sqlite.exec(ddl);
 		const input = {
 			organizationId: ORG,
 			conversationId: "conversation",
@@ -197,7 +218,7 @@ describe("partition-aware query callers", () => {
 			selection?: "latest" | "prefer-main",
 		) =>
 			findKernelRunAssistantReply(main.db, { ...input, notBefore, selection });
-		await main.db.insert(kernelRuntimeEvents).values({
+		await main.db.insert(pgKernelRuntimeEvents).values({
 			...reply,
 			id: "main-receipt",
 			createdAt: SEALED.fromTs,
@@ -220,7 +241,7 @@ describe("partition-aware query callers", () => {
 		);
 		activePrepare.mockClear();
 		oldPrepare.mockClear();
-		await main.db.insert(kernelRuntimeEvents).values({
+		await main.db.insert(pgKernelRuntimeEvents).values({
 			...reply,
 			id: "recent",
 			createdAt: "2026-01-03",
@@ -245,14 +266,14 @@ describe("partition-aware query callers", () => {
 	});
 
 	it("asks a sealed partition once for a reply it does not hold", async () => {
-		const { main, active, old, bindings } = await split();
+		const { main, active, old, bindings } = await runtimeSplit();
 		using clock = vi.spyOn(Date, "now");
 		clock.mockReturnValue(Date.parse("2026-03-01T00:00:00Z"));
 		const ddl = tableDdl(kernelRuntimeEvents, {
 			foreignKeys: false,
 			expressionIndexes: true,
 		}).join("\n");
-		for (const { sqlite } of [main, active, old]) sqlite.exec(ddl);
+		for (const { sqlite } of [active, old]) sqlite.exec(ddl);
 		const input = {
 			organizationId: ORG,
 			conversationId: "conversation",
@@ -274,8 +295,8 @@ describe("partition-aware query callers", () => {
 			LOGS_DB: active.binding,
 			LOGS_DB_1: createD1Facade(old.sqlite),
 		};
-		const nextMain = createDbClient(main.binding);
-		configureLogStore(nextMain, restarted);
+		const nextMain = postgresClientView(main.db);
+		configureLogStore(nextMain, restarted, [], postgresClientView(main.db));
 		seedSealedLogPartitions(
 			restarted,
 			listCachedSealedLogPartitions(bindings),
@@ -308,7 +329,7 @@ describe("partition-aware query callers", () => {
 	});
 
 	it("fans unbounded analytics out to historical bindings with tenant filters", async () => {
-		const { main } = await split();
+		const { main } = await split(store());
 		const execution = await listAnalyticsExecutionAuditRows(main.db, {
 			organizationId: ORG,
 			executionId: "execution-example",
@@ -332,7 +353,7 @@ describe("partition-aware query callers", () => {
 	});
 
 	it("passes date windows to directory pruning for search and analytics", async () => {
-		const { main, active } = await split();
+		const { main, active } = await split(store());
 		using prepare = vi.spyOn(active.binding, "prepare");
 		const startSeconds = Date.parse("2026-01-01") / 1000;
 		const endSeconds = Date.parse("2026-01-31") / 1000;
@@ -365,7 +386,7 @@ describe("partition-aware query callers", () => {
 	});
 
 	it("merges observability across partitions after checking main ownership", async () => {
-		const { main } = await split();
+		const { main, active } = await runtimeSplit();
 		const input = {
 			organizationId: ORG,
 			tediId: TEDI,
@@ -375,17 +396,35 @@ describe("partition-aware query callers", () => {
 		};
 		const unowned = await listTediObservabilityRows(main.db, input);
 		expect(unowned.auditEvents).toEqual([]);
-		await main.db.insert(tedis).values({
+		await main.db.insert(pgTedis).values({
 			id: TEDI,
 			organizationId: ORG,
 			name: "Example",
 			slug: "example",
+		});
+		await main.db.insert(pgTediRuntimeEvents).values({
+			id: "middle",
+			organizationId: ORG,
+			tediId: TEDI,
+			kind: "message.completed",
+			runtimeBackend: "custom",
+			payload: {},
+			createdAt: "2026-01-02T00:00:00.000Z",
 		});
 		const rows = await listTediObservabilityRows(main.db, input);
 		expect(rows.runtimeEvents.map((row) => row.id)).toEqual(["new", "middle"]);
 		expect(rows.auditEvents.map((row) => row.id)).toEqual(["new", "middle"]);
 		expect(rows.runtimeTruncated).toBe(true);
 		expect(rows.auditTruncated).toBe(true);
+		await insertAuditEvent(active.db, {
+			id: "foreign-audit",
+			organizationId: "org-other",
+			actorId: TEDI,
+			actorType: "tedi",
+			action: "mcp.tool.execute",
+			resourceType: "mcp_tool",
+			occurredAt: new Date(ACTIVE_FROM),
+		});
 		const other = await listTediObservabilityRows(main.db, {
 			...input,
 			organizationId: "org-other",
@@ -395,7 +434,7 @@ describe("partition-aware query callers", () => {
 	});
 
 	it("reads historical dictionary references alongside inline identifiers across partitions", async () => {
-		const { main, old, active } = await split();
+		const { main, old, active } = await split(store());
 		// Main and one logs database are migrated; the sealed partition is not.
 		const ddl = tableDdl(auditMetadataRefs, { foreignKeys: false }).join("\n");
 		for (const { sqlite } of [main, active]) sqlite.exec(ddl);
@@ -444,7 +483,7 @@ describe("partition-aware query callers", () => {
 	});
 
 	it("still fails when a store is broken for another reason", async () => {
-		const { main, old } = await split();
+		const { main, old } = await split(store());
 		old.sqlite.exec("DROP TABLE audit_events");
 		await expect(
 			listRecentAnalyticsAuditActivity(main.db, {
