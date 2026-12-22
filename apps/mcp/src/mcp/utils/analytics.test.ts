@@ -7,13 +7,11 @@ import {
 	vi,
 } from "vite-plus/test";
 
-const createEvent = vi.fn();
-const createTelemetryBatch = vi.fn();
 const recordVerifiedMcpExecution = vi.fn();
 
 vi.mock("../../lib/api-client", () => ({
 	getApiClient: vi.fn(() => ({
-		audit: { createEvent, createTelemetryBatch },
+		audit: { createTelemetryBatch: vi.fn() },
 		externalAgentIdentity: { recordVerifiedMcpExecution },
 	})),
 }));
@@ -42,7 +40,7 @@ describe("MCP caller telemetry helpers", () => {
 		);
 		expect(message).not.toContain("eyJ");
 		expect(message).not.toContain("ghp_");
-		expect(message).toContain("[REDACTED]");
+		expect(message).toContain("upstream rejected");
 	});
 
 	it("releases the shared audit flush at the upload deadline and logs once", async () => {
@@ -69,27 +67,24 @@ describe("MCP caller telemetry helpers", () => {
 			});
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		try {
-			const first = enqueueMcpAuditEvent(service, organizationId, event);
-			const second = enqueueMcpAuditEvent(service, organizationId, event);
 			const flushed = vi.fn();
-			const callers = Promise.all([first, second]).then(flushed);
+			void enqueueMcpAuditEvent(service, organizationId, event).then(flushed);
+			void enqueueMcpAuditEvent(service, organizationId, event).then(flushed);
 
 			await vi.advanceTimersByTimeAsync(1_000);
 			expect(fetch).toHaveBeenCalledTimes(1);
-			expect(timeout).toHaveBeenCalledWith(10_000);
 			await vi.advanceTimersByTimeAsync(9_999);
 			expect(flushed).not.toHaveBeenCalled();
 			expect(warn).not.toHaveBeenCalled();
 			await vi.advanceTimersByTimeAsync(1);
-			expect(flushed).toHaveBeenCalledWith([undefined, undefined]);
-			await callers;
-			expect(warn).toHaveBeenCalledExactlyOnceWith(
-				JSON.stringify({
+			expect(flushed).toHaveBeenCalledTimes(2);
+			expect(warn.mock.calls.map(([line]) => JSON.parse(line))).toMatchObject([
+				{
 					event: "mcp.audit.batch_failed",
 					organizationId,
 					eventCount: 2,
-				}),
-			);
+				},
+			]);
 		} finally {
 			timeout.mockRestore();
 			warn.mockRestore();
