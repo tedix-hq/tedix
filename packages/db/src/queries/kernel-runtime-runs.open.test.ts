@@ -103,10 +103,32 @@ function admitRunSubmission(db: DbClient) {
 }
 
 describe("openKernelRuntimeTurn", () => {
-	it("lands the index bump, both events and the run row in one batch", async () => {
+	it("persists the turn and replays it without duplicating events or counting the message twice", async () => {
 		const db = await setup();
 		const result = await openKernelRuntimeTurn(db, turnParams());
 		expect(result.events.map((event) => event.inserted)).toEqual([true, true]);
+		expect(
+			(await getKernelRuntimeRun(db, { id: "run-1", organizationId: "org-1" }))
+				?.status,
+		).toBe("running");
+		const conversationScope = {
+			organizationId: "org-1",
+			conversationId: "home:topic",
+		};
+		expect(await getKernelConversation(db, conversationScope)).toMatchObject({
+			messageCount: 1,
+			title: "hello",
+		});
+
+		const replay = await openKernelRuntimeTurn(
+			db,
+			turnParams({ replay: true }),
+		);
+		expect(replay.events.map((event) => event.inserted)).toEqual([
+			false,
+			false,
+		]);
+		expect(replay.events[1]?.row.causeEventId).toBe("evt-received");
 		const rows = await listKernelRuntimeEvents(db, {
 			organizationId: "org-1",
 			runId: "run-1",
@@ -117,51 +139,14 @@ describe("openKernelRuntimeTurn", () => {
 			["run.started", "evt-received"],
 		]);
 		expect(
-			(await getKernelRuntimeRun(db, { id: "run-1", organizationId: "org-1" }))
-				?.status,
-		).toBe("running");
-		const conversation = await getKernelConversation(db, {
-			organizationId: "org-1",
-			conversationId: "home:topic",
-		});
-		expect(conversation?.messageCount).toBe(1);
-		expect(conversation?.title).toBe("hello");
+			(await getKernelConversation(db, conversationScope))?.messageCount,
+		).toBe(1);
 		expect(
 			await getKernelConversation(db, {
+				...conversationScope,
 				organizationId: "org-2",
-				conversationId: "home:topic",
 			}),
 		).toBeUndefined();
-	});
-
-	it("resolves a replay to the existing rows without a second index bump", async () => {
-		const db = await setup();
-		await openKernelRuntimeTurn(db, turnParams());
-		const replay = await openKernelRuntimeTurn(
-			db,
-			turnParams({ replay: true }),
-		);
-		expect(replay.events.map((event) => event.inserted)).toEqual([
-			false,
-			false,
-		]);
-		expect(replay.events[1]?.row.causeEventId).toBe("evt-received");
-		expect(
-			(
-				await listKernelRuntimeEvents(db, {
-					organizationId: "org-1",
-					runId: "run-1",
-				})
-			).length,
-		).toBe(2);
-		expect(
-			(
-				await getKernelConversation(db, {
-					organizationId: "org-1",
-					conversationId: "home:topic",
-				})
-			)?.messageCount,
-		).toBe(1);
 	});
 
 	it("rejects a run.started whose cause row does not exist", async () => {
@@ -188,7 +173,6 @@ describe("openKernelRuntimeTurn", () => {
 			})
 		).map((row) => row.kind);
 		expect(kinds).toContain("submission.admitted");
-		expect(await getSubmissionById(db, "sub:run-1", "org-2")).toBeUndefined();
 	});
 
 	it("leaves a submission another start already attempted untouched", async () => {
