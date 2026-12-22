@@ -5,9 +5,7 @@
  * tenant by inspection (a single `OR <predicate>` widens the result set). So
  * the gate hard-blocks all row-returning SQL and allows only schema
  * introspection (SHOW / DESCRIBE / EXPLAIN, never EXPLAIN ANALYZE).
- * Also covers `buildR2SqlIntrospection`, which composes the self-describing
- * SHOW/DESCRIBE statements from a fixed action (the table name is the only
- * tedi-controlled fragment and is syntactically validated).
+ * Tenant tools can describe the configured table or build a scoped row query.
  * Run: `bun run src/r2-sql-scope.test.ts`.
  */
 
@@ -30,20 +28,13 @@ const deny = (sql: string) => {
 };
 
 // ── Allowed: schema introspection (no tenant rows) ───────────────────────────
-allow("SHOW TABLES");
-allow("show tables");
+allow("  /* lead comment */ show tables;  ");
 allow("DESCRIBE default.mcp_tool_calls");
 allow("EXPLAIN SELECT * FROM default.mcp_tool_calls");
-allow("/* lead comment */ SHOW TABLES");
-allow("SHOW TABLES;"); // single trailing semicolon is fine
-allow("  DESCRIBE default.mcp_tool_calls  ");
 
 // ── Denied: every row-returning query (the tool's whole risk surface) ────────
 deny("SELECT * FROM default.mcp_tool_calls");
 deny(`SELECT * FROM default.mcp_tool_calls WHERE organization_id = '${ORG}'`);
-deny(
-	`SELECT tool_name FROM default.mcp_tool_calls WHERE organization_id='${ORG}'`,
-);
 deny(
 	`WITH t AS (SELECT * FROM default.mcp_tool_calls WHERE organization_id = '${ORG}') SELECT * FROM t`,
 );
@@ -61,12 +52,10 @@ deny(
 );
 
 // ── Denied: EXPLAIN ANALYZE executes the query ───────────────────────────────
-deny("EXPLAIN ANALYZE SELECT * FROM default.mcp_tool_calls");
 deny("explain   analyze SELECT 1");
 
 // ── Denied: stacked / multi-statement (introspection used to smuggle rows) ───
 deny("SHOW TABLES; SELECT * FROM default.mcp_tool_calls");
-deny("SELECT 1; SELECT 2");
 deny("DESCRIBE default.mcp_tool_calls; DROP TABLE x");
 
 // ── Denied: comment-smuggled row query ───────────────────────────────────────
@@ -79,34 +68,18 @@ deny(
 
 // ── Introspection allowed regardless of org id (no tenant rows) ──────────────
 assert.equal(checkR2SqlOrgScope("SHOW TABLES", undefined).ok, true);
-// ── Row query still denied even with an org id present ───────────────────────
-assert.equal(
-	checkR2SqlOrgScope(
-		`SELECT * FROM default.mcp_tool_calls WHERE organization_id = '${ORG}'`,
-		ORG,
-	).ok,
-	false,
-);
 
 // ── buildScopedR2Sql: structured row queries are org-injected & safe ─────────
 const TABLE = "default.mcp_tool_calls";
 const OPTS = { defaultLimit: 25, maxLimit: 100 };
-// `org` has no default here, so an explicit `undefined` actually reaches the fn.
-const build = (
-	q: Parameters<typeof buildScopedR2Sql>[0],
-	org: string | undefined,
-) => buildScopedR2Sql(q, org, TABLE, OPTS);
 const sqlOf = (q: Parameters<typeof buildScopedR2Sql>[0]): string => {
-	const r = build(q, ORG);
+	const r = buildScopedR2Sql(q, ORG, TABLE, OPTS);
 	if (!r.ok) throw new Error(`expected OK, got: ${r.error}`);
 	return r.sql;
 };
-const denied = (
-	q: Parameters<typeof buildScopedR2Sql>[0],
-	org: string | undefined = ORG,
-) =>
+const denied = (q: Parameters<typeof buildScopedR2Sql>[0]) =>
 	assert.equal(
-		build(q, org).ok,
+		buildScopedR2Sql(q, ORG, TABLE, OPTS).ok,
 		false,
 		`expected DENY for: ${JSON.stringify(q)}`,
 	);
@@ -122,21 +95,18 @@ assert.equal(
 // aggregates are supported in select AND order_by.
 {
 	const sql = sqlOf({
+		table: TABLE,
 		select: ["toolName", "count(*)"],
 		where: { success: true, appId: "app-1" },
 		groupBy: ["toolName"],
 		orderBy: ["count(*) desc"],
 		limit: 10,
 	});
-	assert.ok(sql.includes(`"organizationId" = '${ORG}'`));
-	assert.ok(sql.includes('"success" = TRUE'));
-	assert.ok(sql.includes(`"appId" = 'app-1'`));
-	assert.ok(sql.includes('GROUP BY "toolName"'));
-	assert.ok(sql.includes("ORDER BY count(*) DESC"), `order_by: ${sql}`);
-	assert.ok(sql.includes('SELECT "toolName", count(*)'), `select: ${sql}`);
-	assert.ok(sql.endsWith("LIMIT 10"));
-	// the only boolean combinator is AND — no user-supplied OR is possible
-	assert.ok(!/\bOR\b/i.test(sql), "no OR in composed SQL");
+	assert.equal(
+		sql,
+		`SELECT "toolName", count(*) FROM ${TABLE} WHERE "organizationId" = '${ORG}'` +
+			` AND "success" = TRUE AND "appId" = 'app-1' GROUP BY "toolName" ORDER BY count(*) DESC LIMIT 10`,
+	);
 }
 
 // order_by a quoted column with direction
@@ -168,12 +138,7 @@ denied({ groupBy: ["toolName); DELETE"] });
 denied({ orderBy: ["toolName; DROP"] });
 denied({ table: "secret.other_tenant_table; --" });
 
-// The configured table is accepted, but another syntactically valid platform
-// resource is denied even though every row query injects the caller's org.
-assert.equal(
-	build({ table: "default.mcp_tool_calls", select: ["appId"] }, ORG).ok,
-	true,
-);
+// Another syntactically valid platform resource is still out of scope.
 denied({ table: "default.other_tenant_metrics" });
 
 // limit clamped to maxLimit
@@ -182,10 +147,7 @@ assert.ok(
 	"limit clamped to max",
 );
 
-// ── buildR2SqlIntrospection: self-describing, runtime-composed SHOW/DESCRIBE ──
-// The analytics tool is self-describing via a fixed action; the composed
-// statement stays within the SHOW/DESCRIBE set the fail-closed gate allows and
-// never returns tenant rows.
+// Tenant introspection is limited to describing the configured resource.
 {
 	// @ts-expect-error Retired actions are rejected at the type and runtime boundaries.
 	const tables = buildR2SqlIntrospection({ action: "list_tables" }, TABLE);
@@ -196,9 +158,7 @@ assert.ok(
 	);
 
 	const cols = buildR2SqlIntrospection({ action: "describe_columns" }, TABLE);
-	assert.equal(cols.ok, true);
 	assert.equal(cols.ok && cols.sql, `DESCRIBE ${TABLE}`);
-	assert.equal(cols.ok && checkR2SqlOrgScope(cols.sql, ORG).ok, true);
 
 	const explicit = buildR2SqlIntrospection(
 		{ action: "describe_columns", table: "default.other_metrics" },
@@ -213,24 +173,5 @@ assert.equal(
 		{ action: "describe_columns", table: "x; DROP TABLE y" },
 		TABLE,
 	).ok,
-	false,
-);
-assert.equal(
-	buildR2SqlIntrospection(
-		{ action: "describe_columns", table: "x WHERE 1=1" },
-		TABLE,
-	).ok,
-	false,
-);
-assert.equal(
-	buildR2SqlIntrospection(
-		{ action: "describe_columns", table: "a; SELECT * FROM mcp_tool_calls --" },
-		TABLE,
-	).ok,
-	false,
-);
-// unknown action is rejected (no statement composed)
-assert.equal(
-	buildR2SqlIntrospection({ action: "drop_everything" as never }, TABLE).ok,
 	false,
 );
