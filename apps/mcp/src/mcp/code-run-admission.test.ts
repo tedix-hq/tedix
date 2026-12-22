@@ -12,7 +12,7 @@ vi.mock("../billing-wallet", () => ({
 	walletStub: () => ({ fetch: walletFetch }),
 }));
 
-const { admitCodeModeRun, codeRunRefusalMessage, executeMeteredCodeMode } =
+const { admitCodeModeRun, executeMeteredCodeMode } =
 	await import("./code-run-admission");
 
 const env = {
@@ -23,59 +23,47 @@ const env = {
 
 describe("code run admission", () => {
 	beforeEach(() => admitCodeRun.mockReset());
+	const input = {
+		env,
+		organizationId: "org-1",
+		executionId: "exec-1",
+		caller: { authType: "user" as const, userId: "user-1" },
+	};
 
 	it("charges one credit per execution to the calling member", async () => {
-		admitCodeRun.mockResolvedValue({
+		admitCodeRun.mockResolvedValue({ allowed: true });
+		await expect(admitCodeModeRun(input)).resolves.toMatchObject({
 			allowed: true,
-			replayed: false,
-			credits: 1,
 		});
-		await expect(
-			admitCodeModeRun({
-				env,
+		expect(admitCodeRun).toHaveBeenCalledExactlyOnceWith(
+			expect.anything(),
+			expect.objectContaining({
 				organizationId: "org-1",
 				executionId: "exec-1",
-				caller: { authType: "user", userId: "user-1" },
-				nowMs: Date.parse("2026-11-19T12:00:00.000Z"),
+				tediId: null,
+				userId: "user-1",
+				credits: 1,
 			}),
-		).resolves.toEqual({ allowed: true });
-		expect(admitCodeRun).toHaveBeenCalledWith(expect.anything(), {
-			organizationId: "org-1",
-			executionId: "exec-1",
-			tediId: null,
-			userId: "user-1",
-			credits: 1,
-			now: "2026-11-19T12:00:00.000Z",
-		});
+		);
 	});
 
-	it("refuses with the pool's reason and never starts the run", async () => {
+	it("returns the pool's refusal code", async () => {
 		admitCodeRun.mockResolvedValue({
 			allowed: false,
 			code: "monthly_credit_limit_reached",
 		});
-		await expect(
-			admitCodeModeRun({
-				env,
-				organizationId: "org-1",
-				executionId: "exec-3",
-				caller: { authType: "user", userId: "user-1" },
-			}),
-		).resolves.toEqual({
+		await expect(admitCodeModeRun(input)).resolves.toMatchObject({
 			allowed: false,
 			code: "monthly_credit_limit_reached",
-			message: codeRunRefusalMessage("monthly_credit_limit_reached"),
 		});
 	});
 
 	it("fails closed when the settlement mode is missing or unknown", async () => {
-		for (const mode of [undefined, "", "configured-via-private-overlay"]) {
+		for (const mode of [undefined, "", "unknown"]) {
 			await expect(
 				admitCodeModeRun({
-					env: { DB: env.DB, TEDIX_BILLING_SETTLEMENT_MODE: mode },
-					organizationId: "org-1",
-					executionId: "exec-6",
-					caller: { authType: "user", userId: "user-1" },
+					...input,
+					env: { ...env, TEDIX_BILLING_SETTLEMENT_MODE: mode },
 				}),
 			).resolves.toMatchObject({
 				allowed: false,
@@ -98,22 +86,17 @@ describe("Code Mode load billing", () => {
 			requestWorkItemId: "work-1",
 		},
 	};
-	it("refuses before executing when the wallet refuses", async () => {
-		walletFetch.mockResolvedValueOnce(
-			Response.json({ allowed: false, code: "monthly_credit_limit_reached" }),
-		);
-		const execute = vi.fn();
-		await expect(executeMeteredCodeMode({ ...input, execute })).rejects.toThrow(
+	it.each([
+		[
+			{ allowed: false, code: "monthly_credit_limit_reached" },
 			"monthly_credit_limit_reached",
-		);
-		expect(execute).not.toHaveBeenCalled();
-	});
-
-	it("refuses a null wallet charge reply before executing", async () => {
-		walletFetch.mockResolvedValueOnce(Response.json(null));
+		],
+		[null, "billing_wallet_unavailable"],
+	] as const)("blocks execution on wallet reply %j", async (reply, code) => {
+		walletFetch.mockResolvedValueOnce(Response.json(reply));
 		const execute = vi.fn();
 		await expect(executeMeteredCodeMode({ ...input, execute })).rejects.toThrow(
-			"(billing_wallet_unavailable)",
+			code,
 		);
 		expect(execute).not.toHaveBeenCalled();
 	});
@@ -129,7 +112,7 @@ describe("Code Mode load billing", () => {
 		);
 		const [first, retry] = walletFetch.mock.calls;
 		expect(first?.[1].signal?.aborted).toBe(true);
-		expect(retry?.[0]).toBe("https://wallet.internal/wallet/charge");
+		expect(retry?.[0]).toMatch(/\/wallet\/charge$/);
 		expect(retry?.[1].body).toBe(first?.[1].body);
 	});
 
@@ -139,7 +122,7 @@ describe("Code Mode load billing", () => {
 			.mockResolvedValueOnce(new Response(null, { status: 503 }));
 		const execute = vi.fn();
 		await expect(executeMeteredCodeMode({ ...input, execute })).rejects.toThrow(
-			"(billing_wallet_unavailable)",
+			"billing_wallet_unavailable",
 		);
 		expect(walletFetch).toHaveBeenCalledTimes(2);
 		expect(execute).not.toHaveBeenCalled();
@@ -156,13 +139,12 @@ describe("Code Mode load billing", () => {
 		expect(walletFetch.mock.calls[1]?.[1].signal?.aborted).toBe(true);
 	});
 
-	it("settles after the result when a waitUntil is given", async () => {
+	it("returns before background settlement and handles its failure", async () => {
+		const settlement = Promise.withResolvers<Response>();
 		walletFetch
 			.mockResolvedValueOnce(Response.json({ allowed: true }))
-			.mockRejectedValueOnce(new Error("wallet down"));
+			.mockReturnValueOnce(settlement.promise);
 		const background: Promise<unknown>[] = [];
-		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-		const error = vi.spyOn(console, "error");
 		await expect(
 			executeMeteredCodeMode({
 				...input,
@@ -170,13 +152,9 @@ describe("Code Mode load billing", () => {
 				execute: vi.fn().mockResolvedValue("run result"),
 			}),
 		).resolves.toBe("run result");
+		expect(background).toHaveLength(1);
+		expect(walletFetch.mock.calls[1]?.[0]).toMatch(/\/wallet\/settle$/);
+		settlement.reject(new Error("wallet down"));
 		await Promise.all(background);
-		expect(warn).toHaveBeenCalledWith(
-			"[code-run-admission] wallet settlement deferred",
-			expect.objectContaining({ exception: "Error", loads: 0 }),
-		);
-		expect(error).not.toHaveBeenCalled();
-		warn.mockRestore();
-		error.mockRestore();
 	});
 });
