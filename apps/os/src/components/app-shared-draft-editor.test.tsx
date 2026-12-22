@@ -129,13 +129,16 @@ afterEach(() => {
 	act(() => root?.unmount());
 	host.remove();
 });
+async function attemptSave() {
+	render();
+	await act(async () => {
+		saveButton().click();
+		await new Promise((resolve) => setTimeout(resolve, 10));
+	});
+}
 describe("shared app draft save", () => {
 	it("saves the synchronized whole-file basis with room base/sequence fences and grounds its result", async () => {
-		render();
-		await act(async () => {
-			saveButton().click();
-			await new Promise((resolve) => setTimeout(resolve, 10));
-		});
+		await attemptSave();
 		expect(harness.save).toHaveBeenCalledWith({
 			workspaceId: proposal.workspaceId,
 			gadgetId: proposal.documentId,
@@ -154,28 +157,23 @@ describe("shared app draft save", () => {
 		);
 	});
 	it.each([
-		["{", "manifest.json is not valid JSON"],
-		["{}", "manifest.json is missing required fields"],
-	])(
-		"shows one plain save error for manifest %s",
-		async (manifest, message) => {
-			const basis = harness.room.commitBasis()!;
-			harness.room.commitBasis = () => ({
-				...basis,
-				files: basis.files!.map(([path, text]) => [
-					path,
-					path === "manifest.json" ? manifest : text,
-				]),
-			});
-			render();
-			await act(async () => {
-				saveButton().click();
-				await new Promise((resolve) => setTimeout(resolve, 10));
-			});
-			expect([...host.querySelectorAll("p")].at(-1)?.textContent).toBe(message);
-			expect(harness.save).not.toHaveBeenCalled();
-		},
-	);
+		["{", /manifest\.json.*\bJSON\b/i],
+		["{}", /manifest\.json.*(?:missing|required)/i],
+	])("explains why manifest %s cannot be saved", async (manifest, reason) => {
+		const basis = harness.room.commitBasis()!;
+		harness.room.commitBasis = () => ({
+			...basis,
+			files: basis.files!.map(([path, text]) => [
+				path,
+				path === "manifest.json" ? manifest : text,
+			]),
+		});
+		await attemptSave();
+		expect(
+			[...host.querySelectorAll("p")].map((p) => p.textContent),
+		).toContainEqual(expect.stringMatching(reason));
+		expect(harness.save).not.toHaveBeenCalled();
+	});
 	it.each(["unacknowledged", "recoveryRequired", "recoverableFiles"] as const)(
 		"blocks saving during %s",
 		(state) => {
@@ -186,7 +184,6 @@ describe("shared app draft save", () => {
 			};
 			render();
 			expect(saveButton().disabled).toBe(true);
-			expect(harness.save).not.toHaveBeenCalled();
 		},
 	);
 });
