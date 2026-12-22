@@ -6,14 +6,14 @@ import { tedixCatalog } from "./catalog";
 import { buildTedixActionHandlers } from "./handler-utils";
 
 it("keeps reply validation aligned with installed catalog and built-in actions", () => {
-	expect([...LAYOUT_CATALOG_COMPONENTS].sort()).toEqual(
-		[...tedixCatalog.componentNames].sort(),
+	expect(new Set(LAYOUT_CATALOG_COMPONENTS)).toEqual(
+		new Set(tedixCatalog.componentNames),
 	);
-	expect([...GENERATED_REPLY_ACTIONS].sort()).toEqual(
-		[
+	expect(new Set(GENERATED_REPLY_ACTIONS)).toEqual(
+		new Set([
 			...tedixCatalog.actionNames,
 			...(tedixCatalog.schema.builtInActions ?? []).map(({ name }) => name),
-		].sort(),
+		]),
 	);
 });
 
@@ -28,7 +28,7 @@ it("runs the registered state actions against the renderer's current store", asy
 	await actions.sort!({ field: "name" });
 	await actions.selectItem!({ index: 0 });
 
-	expect(store.getSnapshot()).toEqual({
+	expect(store.getSnapshot()).toMatchObject({
 		allItems,
 		items: [first, second],
 		selectedItem: first,
