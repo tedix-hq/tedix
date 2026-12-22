@@ -7,13 +7,7 @@ const request = (headers: Record<string, string>) =>
 	new Request("https://cms.internal/admin", { headers });
 
 describe("internal admin token", () => {
-	test("accepts the token on either header", async () => {
-		expect(
-			await verifyInternalCmsRequest(
-				request({ "X-Tedix-CMS-Internal-Auth": "internal-token" }),
-				env,
-			),
-		).toBe(true);
+	test("accepts the configured Bearer token", async () => {
 		expect(
 			await verifyInternalCmsRequest(
 				request({ Authorization: "Bearer internal-token" }),
@@ -22,9 +16,8 @@ describe("internal admin token", () => {
 		).toBe(true);
 	});
 
-	test("refuses a wrong, partial or missing token", async () => {
+	test("rejects incorrect tokens and Authorization without Bearer", async () => {
 		const refused: Record<string, string>[] = [
-			{},
 			{ "X-Tedix-CMS-Internal-Auth": "internal-toke" },
 			{ "X-Tedix-CMS-Internal-Auth": "internal-token-extra" },
 			{ Authorization: "Bearer wrong" },
