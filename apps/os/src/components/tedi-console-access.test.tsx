@@ -169,20 +169,14 @@ it("ignores a late previous-target read when editing the next target", async () 
 	});
 });
 
-it("shows skeletons on first load and no loading text while refetching", async () => {
-	const pending = deferred<typeof initialGrant>();
-	mocks.getGrant.mockReturnValue(pending.promise);
+it("keeps the current grant visible but blocks saving during a refresh", async () => {
 	const view = await mount();
-	const text = () => document.body.textContent ?? "";
-	expect(document.querySelector('[data-slot="skeleton"]')).not.toBeNull();
-	expect(text()).not.toContain("Loading");
-	await act(async () => pending.resolve(initialGrant));
-	await flush();
-	expect(document.querySelector('[data-slot="skeleton"]')).toBeNull();
+	expect(view.save().disabled).toBe(false);
 	mocks.getGrant.mockReturnValue(deferred<typeof initialGrant>().promise);
 	await act(async () => {
 		void view.client.invalidateQueries({ queryKey: grantOptions().queryKey });
 	});
-	expect(text()).not.toContain("Loading");
-	expect(document.querySelector('[data-slot="skeleton"]')).toBeNull();
+	await flush();
+	expect(view.box().getAttribute("aria-checked")).toBe("true");
+	expect(view.save().disabled).toBe(true);
 });
