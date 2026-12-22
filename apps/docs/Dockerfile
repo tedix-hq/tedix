@@ -28,7 +28,7 @@ RUN bun x @cloudflare/create-nimbus-docs@0.10.0 \
 	--skip-install
 
 WORKDIR /opt/tedix-docs-template
-RUN bun add @cloudflare/nimbus-docs@0.21.0 --exact
+RUN bun add @cloudflare/nimbus-docs@0.21.1 --exact
 
 COPY template/astro.config.ts /opt/tedix-docs-template/astro.config.ts
 COPY template/docs-navigation.ts /opt/tedix-docs-template/docs-navigation.ts
