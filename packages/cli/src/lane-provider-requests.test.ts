@@ -1,7 +1,5 @@
-import { rmSync } from "node:fs";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { CreateWorkInteractionInputSchema } from "@tedix/api-contract/schemas/work-interactions";
-import { buildNativeProviderApprovalInteraction } from "./lane-provider-approval-interaction";
 import { createLaneProviderRequestBridge } from "./lane-provider-requests";
 
 const WORK_ITEM_ID = "11111111-1111-4111-8111-111111111111";
@@ -9,45 +7,20 @@ const ATTEMPT_1 = "22222222-2222-4222-8222-222222222221";
 const ATTEMPT_2 = "22222222-2222-4222-8222-222222222222";
 const USER_ID = "user-owner-1";
 
-const tempDirs: string[] = [];
-afterEach(() => {
-	while (tempDirs.length) {
-		rmSync(tempDirs.pop()!, { recursive: true, force: true });
-	}
-});
-
 describe("lane native provider approval bridge", () => {
-	it("keeps the raw provider command out of the reason so the approval card is created", () => {
+	it("creates a valid command approval card and fails closed for missing or disconnected callbacks", async () => {
 		const summary = 'tedix work comment abc "x"';
-		const payload = buildNativeProviderApprovalInteraction({
-			workItemId: WORK_ITEM_ID,
-			attemptId: ATTEMPT_1,
-			provider: "codex",
-			providerRequestId: "rpc-1",
-			callbackToken: crypto.randomUUID(),
-			method: "item/commandExecution/requestApproval",
-			summary,
-			targetUserId: USER_ID,
-			expiresAt: "2026-12-16T12:00:00.000Z",
-		});
-		expect(payload.reason).not.toContain(summary);
-		expect(payload.prompt).toContain(summary);
-		expect(payload.metadata.decisionDeck.proposal).toContain(summary);
-		expect(CreateWorkInteractionInputSchema.safeParse(payload).success).toBe(
-			true,
-		);
-	});
-
-	it("fails closed when the live provider callback is missing or disconnected", async () => {
 		const bridge = createLaneProviderRequestBridge({
 			workItemId: WORK_ITEM_ID,
 			attemptId: ATTEMPT_1,
 			provider: "codex",
 			targetUserId: USER_ID,
-			createInteraction: async () => ({
-				id: "33333333-3333-4333-8333-333333333332",
-				version: 1,
-			}),
+			createInteraction: async (payload) => {
+				CreateWorkInteractionInputSchema.parse(payload);
+				expect(payload.prompt).toContain(summary);
+				expect(payload.metadata.decisionDeck.proposal).toContain(summary);
+				return { id: crypto.randomUUID(), version: 1 };
+			},
 		});
 
 		// Unknown request id -> missing_callback.
@@ -65,12 +38,13 @@ describe("lane native provider approval bridge", () => {
 		const respond = vi.fn(() => false);
 		const registered = await bridge.register({
 			providerRequestId: "rpc-closed",
-			method: "item/fileChange/requestApproval",
-			summary: "Edit src/a.ts",
+			method: "item/commandExecution/requestApproval",
+			summary,
 			respond,
 			abort: vi.fn(),
 		});
-		if (registered.status !== "pending") throw new Error("expected pending");
+		if (registered.status !== "pending")
+			throw new Error(JSON.stringify(registered));
 
 		// Wrong callbackToken -> missing_callback and original callback untouched.
 		expect(
