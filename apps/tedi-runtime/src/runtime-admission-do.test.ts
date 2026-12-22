@@ -6,74 +6,6 @@ import {
 	assertStoredAgentToolDisposition,
 	assertStoredTelegramDisposition,
 } from "./runtime-admission-codec";
-import type { AcceptedRuntimeTurn } from "./runtime-admission-types";
-
-// Boundary unit proof; native SQL/recovery proof is in submissions.workerd.test.ts.
-const inputHash = Array.from(
-	new Uint8Array(
-		await crypto.subtle.digest(
-			"SHA-256",
-			new TextEncoder().encode(
-				'{"input":{"text":"original"},"kind":"telegram"}',
-			),
-		),
-	),
-	(b) => b.toString(16).padStart(2, "0"),
-).join("");
-const original: AcceptedRuntimeTurn = {
-	owner: { tediId: "tedi", orgId: "org", objectId: "object" },
-	runId: "operation",
-	sessionKey: "session",
-	principalId: "service:telegram",
-	inputHash,
-	requestHash: "a".repeat(64),
-	generation: 1,
-};
-let dispatchAssertions = 0;
-const adapter = Object.create(
-	RuntimeAdmissionDO.prototype,
-) as RuntimeAdmissionDO;
-adapter.lookupAcceptedTurn = async () => original;
-Object.defineProperty(adapter, "gate", {
-	value: {
-		assertTurn() {
-			dispatchAssertions++;
-		},
-	},
-});
-const exact = { kind: "telegram", input: { text: "original" } };
-assert.equal(
-	await adapter.assertOriginalClaim({ runId: "operation", input: exact }),
-	original,
-);
-assert.equal(dispatchAssertions, 0);
-assert.equal(
-	await adapter.assertAcceptedTurn({ runId: "operation", input: exact }),
-	original,
-);
-assert.equal(dispatchAssertions, 1);
-for (const input of [
-	{ kind: "telegram", input: { text: "recovered mutation" } },
-	{ kind: "maintenance", input: { text: "original" } },
-	{ ...exact, extra: true },
-	undefined,
-]) {
-	await assert.rejects(
-		adapter.assertOriginalClaim({ runId: "operation", input }),
-	);
-	await assert.rejects(
-		adapter.assertAcceptedTurn({ runId: "operation", input }),
-	);
-}
-assert.equal(
-	dispatchAssertions,
-	1,
-	"changed inputs never reach dispatch authorization",
-);
-assert.equal(
-	await adapter.assertOriginalClaim({ runId: "operation", inputHash }),
-	original,
-);
 
 const deliveredChild = {
 	run_id: "original-child",
@@ -189,17 +121,21 @@ new RuntimeAdmission(wireStorage, wireOwner, () => ({
 	evidence: "a".repeat(64),
 });
 const wireAdmission = new RuntimeAdmissionDO(wireStorage, wireOwner);
+const originalInput = { kind: "maintenance", nested: { text: "original" } };
 const admitted = (
 	await wireAdmission.beginAcceptedTurn({
 		runId: "observer",
 		sessionKey: "session",
 		principalId: "service:maintenance",
-		input: { kind: "maintenance", nested: { text: "original" } },
+		input: originalInput,
 		expectedGeneration: 1,
 	})
 ).accepted;
 assert.deepEqual(
-	wireAdmission.assertAcceptedTurnSync({ runId: "observer" }),
+	await wireAdmission.assertAcceptedTurn({
+		runId: "observer",
+		input: originalInput,
+	}),
 	admitted,
 );
 assert.deepEqual(
@@ -207,8 +143,21 @@ assert.deepEqual(
 		runId: "observer",
 		expected: admitted,
 	}),
-	await wireAdmission.assertAcceptedTurn({ runId: "observer" }),
+	admitted,
 );
+for (const input of [
+	{ ...originalInput, nested: { text: "changed" } },
+	{ ...originalInput, kind: "telegram" },
+	{ ...originalInput, extra: true },
+	undefined,
+]) {
+	await assert.rejects(
+		wireAdmission.assertOriginalClaim({ runId: "observer", input }),
+	);
+	await assert.rejects(
+		wireAdmission.assertAcceptedTurn({ runId: "observer", input }),
+	);
+}
 for (const field of [
 	"sessionKey",
 	"principalId",
@@ -242,6 +191,13 @@ assert.throws(
 wireDb.run(
 	"UPDATE runtime_admission_identities SET input=? WHERE run_id='observer'",
 	[saved.input],
+);
+assert.deepEqual(
+	await wireAdmission.assertOriginalClaim({
+		runId: "observer",
+		inputHash: admitted.inputHash,
+	}),
+	admitted,
 );
 wireDb.run("DELETE FROM runtime_admission_turns WHERE id='observer'");
 assert.throws(
