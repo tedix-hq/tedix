@@ -70,7 +70,7 @@ let client: QueryClient;
 beforeEach(() => {
 	api.listEvidence
 		.mockReset()
-		.mockResolvedValue({ data: [], nextCursor: null });
+		.mockResolvedValue({ data: [imageRow], nextCursor: null });
 	api.previewEvidence.mockReset().mockResolvedValue(available);
 	client = new QueryClient({
 		defaultOptions: { queries: { retry: false, staleTime: Infinity } },
@@ -117,13 +117,21 @@ async function mount(overrides = {}) {
 		),
 	);
 }
-async function shows(text: string) {
+async function waitForPreview(check: () => void) {
 	await vi.waitFor(async () => {
 		await act(async () => {
 			await new Promise((resolve) => setTimeout(resolve, 0));
 		});
-		expect(host.textContent).toContain(text);
+		check();
 	});
+}
+async function expectNoPreview() {
+	await waitForPreview(() =>
+		expect(host.querySelector('[role="status"]')?.textContent).toMatch(
+			/unavailable|no preview/i,
+		),
+	);
+	expect(host.querySelector("img")).toBeNull();
 }
 it("does not embed rejected, superseded, unavailable, legacy or external evidence", async () => {
 	api.listEvidence.mockResolvedValue({
@@ -153,26 +161,26 @@ it("does not embed rejected, superseded, unavailable, legacy or external evidenc
 		nextCursor: "more",
 	});
 	await mount();
-	await shows("Supporting record unavailable");
+	await expectNoPreview();
 	expect(api.previewEvidence).not.toHaveBeenCalled();
-	expect(host.querySelector("img")).toBeNull();
 	expect(host.innerHTML).not.toMatch(
 		/outside\.example|Rejected secret|Superseded secret/,
 	);
 });
-it.each(["external", "available"])(
-	"does not embed a %s preview without canonical image bytes",
-	async (status) => {
-		api.listEvidence.mockResolvedValue({ data: [imageRow], nextCursor: null });
-		api.previewEvidence.mockResolvedValue({
-			...available,
-			status,
-			imageDataUrl: undefined,
-			href: "https://outside.example/image.png",
-		});
+it.each([
+	{
+		status: "external",
+		href: "https://outside.example/image.png",
+		trust: "unverified_external",
+	},
+	{ ...available, imageDataUrl: undefined },
+])(
+	"does not embed a $status preview without canonical image bytes",
+	async (preview) => {
+		api.previewEvidence.mockResolvedValue(preview);
 		await mount();
-		await shows("Image preview unavailable");
-		expect(host.querySelector("img")).toBeNull();
+		await expectNoPreview();
+		expect(api.previewEvidence).toHaveBeenCalled();
 	},
 );
 it("keeps evidence from another attempt out of a result post", async () => {
@@ -181,29 +189,21 @@ it("keeps evidence from another attempt out of a result post", async () => {
 		nextCursor: null,
 	});
 	await mount({ id: "attempt:" + workId });
-	await shows("No preview in the first five supporting records");
+	await expectNoPreview();
 	expect(api.previewEvidence).not.toHaveBeenCalled();
 });
 it("keeps a loaded preview unchanged while records refetch", async () => {
-	api.listEvidence.mockResolvedValue({ data: [imageRow], nextCursor: null });
 	await mount();
-	await vi.waitFor(async () => {
-		await act(async () => {
-			await new Promise((resolve) => setTimeout(resolve, 0));
-		});
-		expect(host.querySelector("img")).not.toBeNull();
-	});
-	let finish: (value: unknown) => void = () => {};
-	api.listEvidence.mockReturnValue(
-		new Promise((resolve) => (finish = resolve)),
+	await waitForPreview(() =>
+		expect(host.querySelector("img")?.getAttribute("src")).toBe(dataUrl),
 	);
+	api.listEvidence.mockReturnValue(new Promise(() => {}));
 	api.previewEvidence.mockReturnValue(new Promise(() => {}));
 	await act(async () => {
 		void client.invalidateQueries();
 		await new Promise((resolve) => setTimeout(resolve, 0));
 	});
-	expect(api.listEvidence).toHaveBeenCalledTimes(2);
-	expect(host.textContent).not.toContain("Loading");
-	expect(host.querySelector("img")).not.toBeNull();
-	finish({ data: [imageRow], nextCursor: null });
+	expect(client.isFetching()).toBeGreaterThan(0);
+	expect(host.querySelector('[role="status"]')).toBeNull();
+	expect(host.querySelector("img")?.getAttribute("src")).toBe(dataUrl);
 });
