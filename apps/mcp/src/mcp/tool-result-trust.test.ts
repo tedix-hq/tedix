@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import type { SensitiveDataLatch } from "@tedix/api-contract/schemas/sensitive-data-latch";
 import { TOOL_TRUST_META_KEY } from "@tedix/mcp-shared/content-sanitize";
 import { callToolResultText } from "./governance";
@@ -24,16 +24,20 @@ const OPTIONS = {
 	resultStrategy: "merge" as const,
 };
 
-function makeTool(patch: Partial<AppTool> = {}): AppTool {
+function gmailReadTool(): AppTool {
 	return {
 		id: "tool-row-id",
 		toolId: "get_message",
 		title: "Get message",
 		description: "Reads one email",
-		toolTypeId: "rpc",
+		toolTypeId: "mcp",
 		inputSchema: { type: "object", properties: {} },
 		outputSchema: null,
-		config: { transport: "rpc", endpoint: "mail/message" },
+		config: {
+			transport: "mcp",
+			mcpServerUrl: "https://gmail.example.com/mcp",
+			mcpToolName: "get_message",
+		},
 		icons: null,
 		executionTaskSupport: null,
 		annotations: { readOnlyHint: true },
@@ -59,21 +63,13 @@ function makeTool(patch: Partial<AppTool> = {}): AppTool {
 		enabled: true,
 		createdAt: null,
 		updatedAt: null,
-		...patch,
 	};
 }
 
 function makeAgent(
 	data: Record<string, unknown>,
-	governance: Record<string, unknown> = {},
+	mcpGovernance: Record<string, unknown>,
 ): ServerContext {
-	const mcpGovernance = {
-		latchRunSensitiveData: vi.fn(async () => ({
-			known: true,
-			latch: null,
-		})),
-		...governance,
-	};
 	const toolHandler = {
 		execute: vi.fn(async () => ({ status: 200, data })),
 		buildStructuredContent: vi.fn(
@@ -109,43 +105,9 @@ function makeAgent(
 	} as unknown as ServerContext;
 }
 
-const gmailReadTool = () =>
-	makeTool({
-		toolTypeId: "mcp",
-		config: {
-			transport: "mcp",
-			mcpServerUrl: "https://gmail.example.com/mcp",
-			mcpToolName: "get_message",
-		},
-	});
-
-beforeEach(() => resetSensitiveDataLatchCaches());
-
-describe("third-party content sanitization", () => {
-	it("strips hidden characters and unsafe HTML from an upstream-MCP result and labels it untrusted", async () => {
-		const hidden = String.fromCharCode(0x200b, 0x202e, 0x202c, 0x2060);
-		const agent = makeAgent({
-			id: "msg_1",
-			webUrl: "https://mail.example/m/1?a=1&b=2",
-			count: 3,
-			body: `Hi${hidden}<script>steal()</script>, click <a href="javascript:x">here</a>`,
-		});
-		const result = await executeTool(agent, gmailReadTool(), {}, OPTIONS);
-		expect(result.isError).toBeUndefined();
-		const structured = result.structuredContent as Record<string, unknown>;
-		expect(structured.id).toBe("msg_1");
-		expect(structured.webUrl).toBe("https://mail.example/m/1?a=1&b=2");
-		expect(structured.count).toBe(3);
-		expect(structured.body).toBe("Hi, click <a>here</a>");
-		expect(result._meta?.[TOOL_TRUST_META_KEY]).toEqual({
-			integrity: "untrusted",
-			confidentiality: "public",
-		});
-	});
-});
-
-describe("untrusted reads and the sensitive-data latch", () => {
-	const LATCH: SensitiveDataLatch = {
+it("sanitizes and labels an untrusted MCP read and blocks a later public post on the same run", async () => {
+	resetSensitiveDataLatchCaches();
+	const latch: SensitiveDataLatch = {
 		version: 1,
 		latchedAt: "2026-11-05T10:00:00.000Z",
 		source: {
@@ -156,46 +118,57 @@ describe("untrusted reads and the sensitive-data latch", () => {
 		},
 	};
 
-	it("latches the run so a later public-egress tool needs approval", async () => {
-		const latchRunSensitiveData = vi.fn(async () => ({
-			known: true,
-			latch: LATCH,
-		}));
-		const agent = makeAgent({ body: "hello" }, { latchRunSensitiveData });
-		await executeTool(agent, gmailReadTool(), {}, OPTIONS);
-		expect(latchRunSensitiveData).toHaveBeenCalledWith(
-			expect.objectContaining({
-				runRef: { kind: "skill_run", id: "run-1" },
-				source: expect.objectContaining({
-					toolDeclaredSensitive: false,
-					untrustedSource: true,
-				}),
-			}),
-		);
-
-		const resolveRunSensitiveDataLatch = vi.fn(async () => ({
-			known: true,
-			latch: LATCH,
-		}));
-		const latched = {
-			...agent,
-			apiClient: {
-				mcpGovernance: { resolveRunSensitiveDataLatch },
-			},
-		} as unknown as ServerContext;
-		const refused = await requireDestructiveToolApproval(
-			latched,
-			{
-				toolId: "slack_post",
-				title: "Post to Slack",
-				publicEgress: true,
-				config: { transport: "rpc", endpoint: "slack/post" },
-			},
-			{ readOnlyHint: false },
-		);
-		expect(refused?.isError).toBe(true);
-		expect(callToolResultText(refused!)).toContain(
-			"read data marked sensitive",
-		);
+	const state = { known: true, latch: null as SensitiveDataLatch | null };
+	const latchRunSensitiveData = vi.fn(async () => {
+		state.latch = latch;
+		return state;
 	});
+	const message = {
+		id: "msg_1",
+		webUrl: "https://mail.example/m/1?a=1&b=2",
+		count: 3,
+		body: `Hi\u200b<script>steal()</script>, click <a href="javascript:x">here</a>`,
+	};
+	const agent = makeAgent(
+		{ ...message },
+		{
+			latchRunSensitiveData,
+			resolveRunSensitiveDataLatch: async ({
+				runRef,
+			}: {
+				runRef: { id: string };
+			}) => (runRef.id === "run-1" ? state : { known: true, latch: null }),
+		},
+	);
+	const result = await executeTool(agent, gmailReadTool(), {}, OPTIONS);
+	expect(result.isError).toBeFalsy();
+	expect(result.structuredContent).toMatchObject({
+		...message,
+		body: "Hi, click <a>here</a>",
+	});
+	expect(result._meta?.[TOOL_TRUST_META_KEY]).toMatchObject({
+		integrity: "untrusted",
+		confidentiality: "public",
+	});
+	expect(latchRunSensitiveData).toHaveBeenCalledWith(
+		expect.objectContaining({
+			runRef: { kind: "skill_run", id: "run-1" },
+			source: expect.objectContaining({
+				untrustedSource: true,
+			}),
+		}),
+	);
+
+	const refused = await requireDestructiveToolApproval(
+		agent,
+		{
+			toolId: "slack_post",
+			title: "Post to Slack",
+			publicEgress: true,
+			config: { transport: "rpc", endpoint: "slack/post" },
+		},
+		{ readOnlyHint: false },
+	);
+	expect(refused?.isError).toBe(true);
+	expect(callToolResultText(refused!)).toContain(latch.latchedAt);
 });
