@@ -1,19 +1,33 @@
-import { createDbClient } from "@tedix/db/client";
+import { coreTable, type CoreStoreEnv } from "@tedix/db/core-store/client";
+import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
 import { mcpTasks } from "@tedix/db/schema/mcp-tasks";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { expect, it, vi } from "vite-plus/test";
 import { startGenericTask } from "./generic-task-handoff";
 import type { AppTool, ServerContext } from "./server-context";
 
-vi.mock("../subscription-publisher", () => ({
-	publishMcpTaskNotification: vi.fn(),
+vi.mock("@tedix/db/core-store/client", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/db/core-store/client")>()),
+	createCoreStore: () => createMigratedPostgres(),
 }));
 
-it("persists caller identity without credentials or ingress permissions during task handoff", async () => {
+it("persists only caller identity during Postgres task handoff", async () => {
+	await checkHandoff({ CORE_STORE: "postgres" });
+}, 30000);
+
+it("persists only caller identity during D1 task handoff", async () => {
 	const sqlite = createMigratedSqlite();
 	try {
-		const env = { DB: createD1Facade(sqlite, { maxBoundParams: 100 }) };
+		await checkHandoff({ DB: createD1Facade(sqlite, { maxBoundParams: 100 }) });
+	} finally {
+		sqlite.close();
+	}
+});
+
+async function checkHandoff(env: CoreStoreEnv) {
+	await withCoreStore(env, async () => {
 		const identity = {
 			authType: "tedi",
 			tediId: "tedi-1",
@@ -26,7 +40,7 @@ it("persists caller identity without credentials or ingress permissions during t
 			scopes: ["tasks:write"],
 			credentialMode: "tedi",
 		};
-		await startGenericTask(
+		const result = await startGenericTask(
 			{
 				env,
 				appId: "app-1",
@@ -41,12 +55,13 @@ it("persists caller identity without credentials or ingress permissions during t
 			{ integrity: "trusted", confidentiality: "private" },
 		);
 
-		const [row] = await createDbClient(env.DB).select().from(mcpTasks);
+		const db = coreDb(env);
+		const [row] = await db.select().from(coreTable(db, mcpTasks));
+		const taskId = result?.structuredContent?.taskId;
+		expect(row).toMatchObject({ taskId, workflowId: taskId });
 		expect(row?.inputRequests?.caller).toEqual(identity);
 		expect(JSON.stringify(row?.inputRequests)).not.toMatch(
-			/token|bearer|authorization|test-only/i,
+			/token|bearer|authorization|test-only|scopes|tasks:write|credentialMode/i,
 		);
-	} finally {
-		sqlite.close();
-	}
-});
+	});
+}
