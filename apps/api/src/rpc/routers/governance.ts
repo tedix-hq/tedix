@@ -68,7 +68,7 @@ import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, skipOutputValidation } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { isLifecycleOverrideAuthority } from "./cognitive-shared";
-import { AGENT_UNREACHABLE_CAPABILITY_FIELDS } from "./tedis/update";
+import { AGENT_UNREACHABLE_CAPABILITY_FIELDS } from "./tedis/capability-fields";
 
 const governanceOs = implement(governanceContract).$context<BaseContext>();
 const authOs = governanceOs.use(withAuth);
@@ -137,7 +137,7 @@ export function buildDecisionRightsMatrix(): DecisionRightsRow[] {
 					decide: ["human", "apikey"],
 					propose: ["tedi:any (report-only finding → human approval)"],
 					enforcedBy:
-						"agentUnreachableCapabilityFieldsTouched() — apps/api/src/rpc/routers/tedis/crud.ts (allowlist: checked before any privilege/scope lookup; every non-human/non-apikey authType fails closed)",
+						"agentUnreachableCapabilityFieldsTouched() — apps/api/src/rpc/routers/tedis/capability-fields.ts (allowlist: every non-human/non-apikey authType fails closed)",
 					status: "enforced",
 					notes:
 						"The original capability-mutation-gate fields. A tedi's own elevated scopes cannot bypass this.",
@@ -175,7 +175,7 @@ export function buildDecisionRightsMatrix(): DecisionRightsRow[] {
 					decide: ["human", "apikey"],
 					propose: ["tedi:any (report-only finding → human approval)"],
 					enforcedBy:
-						"agentUnreachableCapabilityFieldsTouched() — apps/api/src/rpc/routers/tedis/crud.ts",
+						"agentUnreachableCapabilityFieldsTouched() — apps/api/src/rpc/routers/tedis/capability-fields.ts",
 					status: "enforced",
 					notes:
 						"A repoConfig with a repo URL marks a tedi `embodied` and changes its dispatch policy.",
@@ -297,7 +297,7 @@ export function buildDecisionRightsMatrix(): DecisionRightsRow[] {
 					decide: ["human", "apikey"],
 					propose: ["tedi:any"],
 					enforcedBy:
-						"agentUnreachableCapabilityFieldsTouched() — apps/api/src/rpc/routers/tedis/crud.ts (allowlist: user/apikey only, before privilege/scope lookup)",
+						"agentUnreachableCapabilityFieldsTouched() — apps/api/src/rpc/routers/tedis/capability-fields.ts (allowlist: user/apikey only)",
 					status: "enforced",
 					notes:
 						"Only a human or operator-issued API key can change budget values; every other authType is blocked regardless of scopes. Configured ceilings are enforced by the owning runtime paths.",

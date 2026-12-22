@@ -13,6 +13,7 @@ import { encryptTediSecret } from "@tedix/db/utils/secrets-encryption";
 import { invalidateConfig } from "@tedix/provisioning";
 import { isTediCapabilityDowngrade } from "../../../lib/tedi-aih-scopes";
 import { auditActor, emitAuditEvent } from "../../audit-helpers";
+import { agentUnreachableCapabilityFieldsTouched } from "./capability-fields";
 import {
 	AUTHZ,
 	authedTedisOs,
@@ -31,66 +32,13 @@ import {
 	withoutTelegramToken,
 } from "@tedix/db/utils/telegram-secret-pilot";
 
-/**
- * Fields that durably change what a tedi is allowed to do. Invariant: only a
- * caller whose `authType` proves a human or an operator-issued API key may
- * write them. Every other caller (`tedi`, `m2m`, `service-binding`, or an
- * unresolved identity) is refused, so the gate fails closed when identity
- * propagation is incomplete. `requireTediAccess` checks only organization
- * membership, so without this gate one tedi could raise another's tier.
- *
- * - `mcpCapabilityProfile`, `toolPolicy`: the MCP scope tier and the
- *   approve-vs-allow policy for bash/browser/github/deploy.
- * - `repoConfig`: a non-empty `repoUrl` makes a tedi `embodied`
- *   (`kernel/tedi-availability.ts`), which changes delegation dispatch and
- *   names the repository a coding tedi writes to.
- * - `budgets`, `runtimeProfileId`, `runtimeOverrides`: model and spend tier.
- */
-export const AGENT_UNREACHABLE_CAPABILITY_FIELDS = [
-	"mcpCapabilityProfile",
-	"toolPolicy",
-	"repoConfig",
-	"budgets",
-	"runtimeProfileId",
-	// `agents.defaults.model.primary` pins the model directly.
-	"runtimeOverrides",
-] as const;
-
-/** `authType` values that cannot be an LLM's own in-turn tool selection. */
-const CAPABILITY_MUTATION_TRUSTED_AUTH_TYPES = new Set(["user", "apikey"]);
-
-/**
- * Pure predicate: which capability-tier fields (if any) does this update
- * touch, given the caller's resolved `authType`? Returns an empty array only
- * when `authType` affirmatively proves a human or operator-issued API key —
- * every other value (including `undefined`) is treated as untrusted for this
- * mutation class, regardless of that caller's own granted scopes.
- */
-export function agentUnreachableCapabilityFieldsTouched(
-	authType: string | undefined,
-	data: Record<string, unknown>,
-): string[] {
-	if (authType && CAPABILITY_MUTATION_TRUSTED_AUTH_TYPES.has(authType)) {
-		return [];
-	}
-	return AGENT_UNREACHABLE_CAPABILITY_FIELDS.filter(
-		(field) => data[field] !== undefined,
-	);
-}
-
 export const updateTediProcedure = authedTedisOs.update
 	.use(AUTHZ.tedisAppsWrite)
 	.handler(async ({ input, context }) => {
 		const { tediId, ...data } = input;
 		const existingTedi = await requireTediAccess(context, tediId);
 
-		// See AGENT_UNREACHABLE_CAPABILITY_FIELDS above. Checked before any
-		// privilege/scope lookup so a tedi's own elevated scopes (platform:admin)
-		// cannot bypass this — the gate is on the mutation, not the caller.
-		// Allowlist, not denylist: only an affirmatively-verified human or
-		// operator-issued API key may pass. This does not trust "not a known
-		// tedi" as proof of safety (that signal has a demonstrated propagation
-		// gap — see the comment above AGENT_UNREACHABLE_CAPABILITY_FIELDS).
+		// Elevated scopes do not bypass the capability-field identity check.
 		const touchedCapabilityFields = agentUnreachableCapabilityFieldsTouched(
 			context.authType,
 			data,
@@ -383,98 +331,4 @@ export const updateTediProcedure = authedTedisOs.update
 		}
 
 		return toTediDto(tedi, { env: context.env });
-	});
-
-// =============================================================================
-// governance override
-// =============================================================================
-
-/**
- * Set (or clear) a per-tedi `governanceOverride` so a delegated CTO can flip
- * a tedi between gated and autonomous without mutating shared policy packs.
- *
- * Auth: a tedi administrator plus organization-scoped ownership of the target.
- * This lets a tenant operate its own delegation posture without granting it
- * cross-tenant platform authority. The target lookup remains scoped to the
- * caller's organization, and dispatch retains its independent risk gates.
- *
- * The change flows into `deriveRequiresApproval` immediately on the next
- * capability card assembly — no cache invalidation needed (the capability
- * cards are assembled per-turn from D1).
- *
- * An `audit_events` row is written and awaited so the governance change is
- * reliably persisted to the audit trail. (Fire-and-forget dropped events under
- * concurrent writes — the Worker tore down before the promise resolved.) A
- * transient write failure is logged but does not roll back the already-applied
- * governance change.
- */
-export const updateTediGovernanceProcedure = authedTedisOs.updateGovernance
-	.use(AUTHZ.tedisWrite)
-	.handler(async ({ input, context }) => {
-		const tedi = await requireTediAccess(context, input.tediId);
-
-		// Capture before-state for the audit trail.
-		const before = tedi.governanceOverride ?? null;
-
-		const override =
-			input.requiresApproval === null
-				? null
-				: { requiresApproval: input.requiresApproval };
-
-		const updated = await updateTedi(context.db, tedi.id, {
-			governanceOverride: override,
-		});
-		invalidateKernelContextCache(
-			context,
-			tedi.organizationId,
-			"tedi.governance_updated",
-		);
-
-		if (!updated) {
-			throw createError(
-				ErrorCodes.INTERNAL_SERVER_ERROR,
-				"Failed to update tedi governance override",
-			);
-		}
-
-		const newOverride = updated.governanceOverride ?? null;
-		const effectiveRequiresApproval =
-			typeof newOverride?.requiresApproval === "boolean"
-				? newOverride.requiresApproval
-				: true; // fail-safe: unknown → gated
-
-		const { actorId, actorType } = auditActor(context);
-		await emitAuditEvent(context.db, {
-			organizationId: tedi.organizationId,
-			actorId,
-			actorType,
-			action: "tedi.governance.updated",
-			resourceType: "tedi",
-			resourceId: tedi.id,
-			metadata: {
-				before,
-				after: newOverride,
-				requiresApproval: effectiveRequiresApproval,
-				autonomy: effectiveRequiresApproval ? "gated" : "autonomous",
-			},
-		}).catch((err) => {
-			console.error(
-				"[Tedis] Failed to emit audit event for tedi.governance.updated",
-				{ exception: safeExceptionTopology(err) },
-			);
-		});
-
-		console.log(
-			`[Tedis] Governance override set for ${tedi.name} (${tedi.id}): requiresApproval=${effectiveRequiresApproval}`,
-		);
-
-		return {
-			tediId: tedi.id,
-			slug: tedi.slug,
-			governanceOverride: newOverride,
-			requiresApproval: effectiveRequiresApproval,
-			autonomy: (effectiveRequiresApproval ? "gated" : "autonomous") as
-				| "gated"
-				| "autonomous",
-		};
 	});

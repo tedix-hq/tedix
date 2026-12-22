@@ -9,10 +9,8 @@ import {
 	lookupTediAccessTarget,
 	tediAccessContext,
 } from "../../tedi-access-test-cases";
-import {
-	agentUnreachableCapabilityFieldsTouched,
-	updateTediProcedure,
-} from "./update";
+import { agentUnreachableCapabilityFieldsTouched } from "./capability-fields";
+import { updateTediProcedure } from "./update";
 import { requireTediAccess } from "./helpers";
 
 const { getTediById } = vi.hoisted(() => ({ getTediById: vi.fn() }));

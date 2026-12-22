@@ -9,11 +9,9 @@ import { getTediById } from "@tedix/db/queries/tedi-reads";
 import { tedis } from "@tedix/db/schema/tedis";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { apiKeyContext, userContext } from "../../test-context";
+import { agentUnreachableCapabilityFieldsTouched } from "./capability-fields";
 import { listTedis } from "./crud";
-import {
-	agentUnreachableCapabilityFieldsTouched,
-	updateTediProcedure,
-} from "./update";
+import { updateTediProcedure } from "./update";
 import {
 	resolveNewTediCapabilityProfile,
 	resolveNewTediBudgets,

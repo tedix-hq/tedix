@@ -8,7 +8,7 @@ import {
 import {
 	AGENT_UNREACHABLE_CAPABILITY_FIELDS,
 	agentUnreachableCapabilityFieldsTouched,
-} from "./tedis/update";
+} from "./tedis/capability-fields";
 
 const mocks = vi.hoisted(() => ({
 	countPendingApprovalsByTedi: vi.fn(),
@@ -271,7 +271,9 @@ describe("governance.overview", () => {
 
 		const client = createClient(createContext());
 		// A member naming another organization still reads only its own.
-		const overview = await client.overview({ organizationId: "00000000-0000-4000-8000-000000000002" });
+		const overview = await client.overview({
+			organizationId: "00000000-0000-4000-8000-000000000002",
+		});
 
 		expect(overview.organizationId).toBe(ORG_ID);
 		for (const query of [

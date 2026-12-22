@@ -55,13 +55,11 @@ import {
 } from "./tedis/decommission";
 import { deleteTediProcedure } from "./tedis/delete";
 import { getTedi, listTedis } from "./tedis/crud";
+import { updateTediGovernanceProcedure } from "./tedis/governance";
 import { rebindProcedure } from "./tedis/rebind";
 import { repairTediProcedure } from "./tedis/repair";
 import { rotateAccessKeyProcedure } from "./tedis/access-key";
-import {
-	updateTediGovernanceProcedure,
-	updateTediProcedure,
-} from "./tedis/update";
+import { updateTediProcedure } from "./tedis/update";
 import {
 	addCustomDomainProcedure,
 	listCustomDomains,
