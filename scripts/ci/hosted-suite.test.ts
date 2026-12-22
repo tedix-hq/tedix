@@ -1,67 +1,63 @@
-import { describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import {
 	greenBase,
 	hostedObservation,
 	releaseEvidence,
+	testedPostDeploySha,
+	WATCH_TITLE,
 } from "./hosted-suite.mjs";
 
-const [a, b, c, d] = ["a", "b", "c", "d"].map((x) => x.repeat(40));
-// Linear history a <- b <- c; d is off main.
-const order = [a, b, c];
-const isAncestor = (x: string, y: string) =>
-	order.includes(x) && order.includes(y) && order.indexOf(x) < order.indexOf(y);
-
-describe("release evidence", () => {
-	// The deployment owner's post-deploy payload: Ship 46236608380 released
-	// WorkspaceDO at c while api/os/builder health still reported b.
-	const workerOnly = { sha: c, surfaces: ["workspace-do"] };
-	test("an unrelated or failed ship certifies no release", () => {
-		expect(
-			releaseEvidence({ ...workerOnly, conclusion: "failure" }),
-		).toBeNull();
-		expect(releaseEvidence({ ...workerOnly, status: "cancelled" })).toBeNull();
-	});
+test("a failed or cancelled ship cannot certify a release", () => {
+	const payload = { sha: "a".repeat(40), surfaces: ["workspace-do"] };
+	expect(releaseEvidence({ ...payload, conclusion: "failure" })).toBeNull();
+	expect(releaseEvidence({ ...payload, status: "cancelled" })).toBeNull();
 });
 
-describe("post-deploy range", () => {
-	const run = (id: number, sha: string, conclusion = "success") => ({
-		id,
-		status: "completed",
-		conclusion,
-		display_title: `Post-deploy tests @ ${sha}`,
-	});
-	test("starts after the last passing run, so a failed range is tested again", async () => {
-		expect(
-			await greenBase([run(3, b, "failure"), run(2, a)], c, { isAncestor }),
-		).toBe(a);
-	});
-});
-
-describe("hosted observation", () => {
-	const base = {
+test("only a run with passing tests advances the baseline; skipped tests cannot clear an incident", async () => {
+	const [passedSha, failedSha, skippedSha, liveSha] = ["a", "b", "c", "d"].map(
+		(hex) => hex.repeat(40),
+	);
+	const repository = "example/product";
+	const watch = {
 		path: ".github/workflows/hosted-suite.yml",
 		head_branch: "main",
-		head_repository: { full_name: "example/product" },
-		head_sha: d,
-		html_url: "https://github.com/example/product/actions/runs/1",
+		head_repository: { full_name: repository },
+		head_sha: liveSha,
+		display_title: WATCH_TITLE,
+		status: "completed",
 	};
-	test("a titled success with skipped tests cannot clear a failure", () => {
-		expect(
-			hostedObservation({
-				projectId: "p",
-				repository: "example/product",
-				run: {
-					...base,
-					conclusion: "success",
-					display_title: `Post-deploy tests @ ${b}`,
-				},
-				jobs: [
-					{
-						name: "Workspace apps/api",
-						steps: [{ name: "Test suite", conclusion: "skipped" }],
-					},
-				],
-			}),
-		).toBeNull();
+	const run = (
+		id: number,
+		sha: string,
+		conclusion: string,
+		testResult: string,
+	) => ({
+		...watch,
+		id,
+		conclusion,
+		jobs: [
+			{ name: `Hosted suite @ ${sha}` },
+			{ steps: [{ name: "Test suite", conclusion: testResult }] },
+		],
 	});
+	const skipped = run(3, skippedSha, "success", "skipped");
+	const failed = run(2, failedSha, "failure", "failure");
+	const passed = run(1, passedSha, "success", "success");
+
+	expect(
+		await greenBase([skipped, failed, passed], liveSha, {
+			isAncestor: () => true,
+			testedOf: (candidate: typeof passed) =>
+				testedPostDeploySha(candidate, candidate.jobs),
+		}),
+	).toBe(passedSha);
+	expect(
+		hostedObservation({
+			projectId: "p",
+			repository,
+			run: skipped,
+			jobs: skipped.jobs,
+			message: "",
+		}),
+	).toBeNull();
 });
