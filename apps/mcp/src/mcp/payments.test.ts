@@ -1,11 +1,10 @@
+// Register the D1 client so the outage test reaches the failing binding.
+import "@tedix/db/client";
 import { X402_PAYMENT_META_KEY } from "@tedix/mcp-shared/payment";
-import { PaymentRequiredV2Schema } from "@x402/core/schemas";
 import { describe, expect, it } from "vite-plus/test";
 import { checkToolPayment } from "./payments";
-import {
-	DEFAULT_PAYMENT_TTL_SECONDS,
-	getToolPaymentPolicy,
-} from "./payments-policy";
+import { getToolPaymentPolicy } from "./payments-policy";
+import { buildRequirementId } from "./payments-requirements";
 import type { AppTool, ServerContext } from "./server-context";
 
 const ORG_ID = "0f0f0f0f-0000-4000-8000-000000000001";
@@ -48,17 +47,12 @@ function agentWithoutDb(): ServerContext {
 	} as unknown as ServerContext;
 }
 
-/**
- * A bound D1 that throws on every access, standing in for a transient D1
- * outage during policy resolution. The binding exists — that is the point:
- * `budget_store_unavailable` already covers a missing binding, and the gap was
- * a binding that is present but failing.
- */
 function agentWithFailingDb(): ServerContext {
 	const boom = () => {
 		throw new Error("D1_ERROR: Network connection lost");
 	};
 	return {
+		...agentWithoutDb(),
 		env: {
 			DB: {
 				prepare: boom,
@@ -68,81 +62,55 @@ function agentWithFailingDb(): ServerContext {
 				withSession: boom,
 			},
 		},
-		appId: "07ed3daf-ce65-480d-846a-9e93e5843461",
-		appSlug: "paymesh-demo",
-		app: { organizationId: ORG_ID },
-		callerIdentity: undefined,
 	} as unknown as ServerContext;
 }
 
-describe("getToolPaymentPolicy ttlSeconds", () => {
-	it("falls back to the default for out-of-range TTLs", () => {
-		for (const ttlSeconds of [-5, 0, 1.5, 1e15]) {
-			expect(
-				getToolPaymentPolicy(paidTool({ ...basePayment(), ttlSeconds }))
-					?.ttlSeconds,
-			).toBe(DEFAULT_PAYMENT_TTL_SECONDS);
-		}
-		expect(
-			getToolPaymentPolicy(paidTool({ ...basePayment(), ttlSeconds: 600 }))
-				?.ttlSeconds,
-		).toBe(600);
-	});
+it("uses the default payment lifetime for invalid TTLs and honors valid overrides", () => {
+	const lifetime = (ttlSeconds?: number) =>
+		getToolPaymentPolicy(paidTool({ ...basePayment(), ttlSeconds }))
+			?.ttlSeconds;
+	const fallback = lifetime();
+	expect(fallback).toBeGreaterThan(0);
+	for (const invalid of [-5, 0, 1.5, 1e15]) {
+		expect(lifetime(invalid)).toBe(fallback);
+	}
+	expect(lifetime(600)).toBe(600);
 });
 
-describe("checkToolPayment budget gate", () => {
-	it("fails closed on a paused budget even with a valid mock proof", async () => {
-		const agent = agentWithoutDb();
-		const tool = paidTool(
-			basePayment({ enabled: false, maxAmount: "1", scope: "organization" }),
-		);
-		const args = { topic: "paused" };
-		const outcome = await checkToolPayment({
-			agent,
-			tool,
-			args,
-			extra: {
-				_meta: {
-					[X402_PAYMENT_META_KEY]: {
-						mockPaid: true,
-						requirementId: "tedix-x402-any",
-					},
+describe("checkToolPayment", () => {
+	it.each([
+		{
+			agent: agentWithoutDb(),
+			tool: paidTool(
+				basePayment({ enabled: false, maxAmount: "1", scope: "organization" }),
+			),
+			reason: "budget_paused",
+		},
+		{
+			// Only the managed budget can cap this tool if D1 is unavailable.
+			agent: agentWithFailingDb(),
+			tool: paidTool(basePayment()),
+			reason: "budget_load_failed",
+		},
+	])(
+		"rejects a matching mock proof with $reason",
+		async ({ agent, tool, reason }) => {
+			const args = {};
+			const requirementId = await buildRequirementId(agent, tool, args);
+			const outcome = await checkToolPayment({
+				agent,
+				tool,
+				args,
+				extra: {
+					_meta: { [X402_PAYMENT_META_KEY]: { mockPaid: true, requirementId } },
 				},
-			},
-		});
-		expect(outcome.paid).toBe(false);
-		if (outcome.paid) throw new Error("unreachable");
-		const rejected = (outcome.result as { _meta?: Record<string, unknown> })
-			._meta?.["x-tedix/paymentRejected"] as { reason?: string } | undefined;
-		expect(rejected?.reason).toBe("budget_paused");
-	});
-
-	it("fails closed when the budget LOOKUP throws, not just when the binding is missing", async () => {
-		// The managed-budget lookup is the only source of a cap for org- and
-		// tedi-scoped budgets, so a thrown lookup used to fall through to a
-		// policy with no budget — which evaluateBudget treats as allowed. The
-		// settlement leg was already fail-closed; this is the load leg.
-		const agent = agentWithFailingDb();
-		const tool = paidTool(basePayment());
-		const outcome = await checkToolPayment({
-			agent,
-			tool,
-			args: { topic: "d1-outage" },
-			extra: {
-				_meta: {
-					[X402_PAYMENT_META_KEY]: {
-						mockPaid: true,
-						requirementId: "tedix-x402-any",
-					},
-				},
-			},
-		});
-		expect(outcome.paid).toBe(false);
-		if (outcome.paid) throw new Error("unreachable");
-		const rejected = (outcome.result as { _meta?: Record<string, unknown> })
-			._meta?.["x-tedix/paymentRejected"] as { reason?: string } | undefined;
-		expect(rejected?.reason).toBe("budget_load_failed");
-	});
+			});
+			expect(outcome).toMatchObject({
+				paid: false,
+				result: { _meta: { "x-tedix/paymentRejected": { reason } } },
+			});
+		},
+	);
 
 	it("denies a priced tool whose network is not CAIP-2 instead of running it unpriced", async () => {
 		const tool = paidTool({ ...basePayment(), network: "solana-devnet" });
@@ -151,11 +119,14 @@ describe("checkToolPayment budget gate", () => {
 			tool,
 			args: { topic: "v1-network" },
 		});
-		expect(outcome.paid).toBe(false);
-		if (outcome.paid) throw new Error("unreachable");
-		const rejected = (outcome.result as { _meta?: Record<string, unknown> })
-			._meta?.["x-tedix/paymentRejected"] as { reason?: string } | undefined;
-		expect(rejected?.reason).toBe("invalid_payment_network");
+		expect(outcome).toMatchObject({
+			paid: false,
+			result: {
+				_meta: {
+					"x-tedix/paymentRejected": { reason: "invalid_payment_network" },
+				},
+			},
+		});
 	});
 });
 
