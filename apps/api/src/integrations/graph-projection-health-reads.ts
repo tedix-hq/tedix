@@ -1,9 +1,7 @@
 /// <reference path="../../worker-configuration.d.ts" />
 
-import type {
-	GraphProjectionCanonicalEdge,
-	GraphProjectionManagedCounts,
-} from "@tedix/db/queries/graph-projection-health";
+import type { GraphProjectionCanonicalEdge } from "@tedix/db/queries/graph-projection-health";
+import type { GraphProjectionManagedCounts } from "@tedix/db/queries/graph-projection-health-types";
 import { runCypherWithParams } from "./graph-db/client";
 import type {
 	GraphProjectionEdgeRow,

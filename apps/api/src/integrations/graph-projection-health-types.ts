@@ -1,4 +1,4 @@
-import type { GraphProjectionManagedCounts } from "@tedix/db/queries/graph-projection-health";
+import type { GraphProjectionManagedCounts } from "@tedix/db/queries/graph-projection-health-types";
 
 export type GraphProjectionRow = {
 	factId: string;

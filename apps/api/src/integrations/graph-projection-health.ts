@@ -2,8 +2,8 @@ import type {
 	GraphProjectionCanonicalEdge,
 	GraphProjectionCanonicalFact,
 	GraphProjectionCanonicalLifecycleFact,
-	GraphProjectionManagedCounts,
 } from "@tedix/db/queries/graph-projection-health";
+import type { GraphProjectionManagedCounts } from "@tedix/db/queries/graph-projection-health-types";
 import type {
 	GraphProjectionCoverageDiagnostic,
 	GraphProjectionEdgeDiagnostic,

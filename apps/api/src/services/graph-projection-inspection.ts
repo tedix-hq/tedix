@@ -11,17 +11,19 @@ import {
 	getGraphProjectionReadState,
 } from "@tedix/db/queries/graph-projection/readiness";
 import {
-	GRAPH_PROJECTION_EDGE_SAMPLE_LIMIT,
-	GRAPH_PROJECTION_LIFECYCLE_SAMPLE_LIMIT,
-	GRAPH_PROJECTION_SAMPLE_LIMIT,
 	type GraphProjectionManagedCountAttempt,
-	type GraphProjectionManagedCounts,
 	getGraphProjectionCanonicalEdgeSample,
 	getGraphProjectionCanonicalLifecycleSample,
 	getGraphProjectionCanonicalManagedCounts,
 	getGraphProjectionCanonicalSample,
 	getGraphProjectionManagedCountAttempt,
 } from "@tedix/db/queries/graph-projection-health";
+import {
+	GRAPH_PROJECTION_EDGE_SAMPLE_LIMIT,
+	GRAPH_PROJECTION_LIFECYCLE_SAMPLE_LIMIT,
+	GRAPH_PROJECTION_SAMPLE_LIMIT,
+	type GraphProjectionManagedCounts,
+} from "@tedix/db/queries/graph-projection-health-types";
 import { getGraphClient } from "../integrations/graph-db/client";
 import {
 	assessGraphProjectionCoverage,

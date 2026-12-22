@@ -238,6 +238,7 @@
 		"./queries/memory-graph/platform-facts": "./src/queries/memory-graph/platform-facts.ts",
 		"./queries/memory-graph/stats": "./src/queries/memory-graph/stats.ts",
 		"./queries/graph-projection-health": "./src/queries/graph-projection-health.ts",
+		"./queries/graph-projection-health-types": "./src/queries/graph-projection-health-types.ts",
 		"./queries/platform-cron-executions/checkpoints": "./src/queries/platform-cron-executions/checkpoints.ts",
 		"./queries/platform-cron-executions/executions": "./src/queries/platform-cron-executions/executions.ts",
 		"./queries/platform-cron-executions/types": "./src/queries/platform-cron-executions/types.ts",
