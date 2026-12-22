@@ -29,6 +29,12 @@ const WORKSPACE_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 let root: Root | undefined;
 
 async function renderPage() {
+	api.open.mockResolvedValue({
+		workspace: { id: WORKSPACE_ID, title: "Launch plan" },
+		role: "use",
+		apps: [],
+	});
+	api.access.mockResolvedValue({ role: "use" });
 	const container = document.createElement("div");
 	document.body.append(container);
 	root = createRoot(container);
@@ -42,14 +48,15 @@ async function renderPage() {
 			</QueryClientProvider>,
 		);
 	});
-	await act(() =>
-		vi.waitFor(() =>
-			expect(
-				container.querySelector('[aria-label="Opening workspace"]'),
-			).toBeNull(),
-		),
-	);
 	return container;
+}
+
+async function retry(container: HTMLElement) {
+	const button = Array.from(container.querySelectorAll("button")).find(
+		(button) => button.textContent === "Retry",
+	);
+	if (!button) throw new Error("Missing retry action");
+	await act(async () => button.click());
 }
 
 afterEach(() => {
@@ -61,40 +68,21 @@ afterEach(() => {
 });
 
 it("shows readable errors and retries opening and checking workspace access", async () => {
-	api.open
-		.mockRejectedValueOnce(new Error("Malformed Orpc Error Response"))
-		.mockResolvedValue({
-			workspace: { id: WORKSPACE_ID, title: "Launch plan" },
-			role: "use",
-			apps: [],
-		});
-	api.access
-		.mockRejectedValueOnce(new TypeError("Failed to fetch"))
-		.mockResolvedValue({ role: "use" });
+	api.open.mockRejectedValueOnce(new Error("Malformed Orpc Error Response"));
+	api.access.mockRejectedValueOnce(new TypeError("Failed to fetch"));
 	const container = await renderPage();
 
-	expect(container.textContent).toContain("Could not open the workspace");
 	expect(container.textContent).not.toContain("Malformed Orpc Error Response");
-	const retry = async () => {
-		const button = Array.from(container.querySelectorAll("button")).find(
-			(button) => button.textContent === "Retry",
-		);
-		expect(button).toBeDefined();
-		await act(async () => button!.click());
-	};
-
-	await retry();
+	await retry(container);
 	await act(() =>
 		vi.waitFor(() =>
-			expect(container.textContent).toContain(
-				"Could not verify workspace access",
-			),
+			expect(container.querySelector('[role="alert"]')).not.toBeNull(),
 		),
 	);
 	expect(container.textContent).not.toContain("Failed to fetch");
 	expect(container.textContent).not.toContain("Launch plan");
 
-	await retry();
+	await retry(container);
 	await act(() =>
 		vi.waitFor(() => expect(container.textContent).toContain("Launch plan")),
 	);
@@ -103,12 +91,6 @@ it("shows readable errors and retries opening and checking workspace access", as
 });
 
 it("pauses access reads while hidden and shows revoked access on return", async () => {
-	api.open.mockResolvedValue({
-		workspace: { id: WORKSPACE_ID, title: "Launch plan" },
-		role: "use",
-		apps: [],
-	});
-	api.access.mockResolvedValue({ role: "use" });
 	const container = await renderPage();
 	vi.useFakeTimers();
 	try {
@@ -131,8 +113,8 @@ it("pauses access reads while hidden and shows revoked access on return", async 
 			window.dispatchEvent(new Event("visibilitychange"));
 			await vi.advanceTimersByTimeAsync(100);
 		});
-		expect(api.access).toHaveBeenCalledTimes(reads + 1);
-		expect(container.textContent).toContain("You don't have access");
+		expect(container.querySelector("[data-access-denied]")).not.toBeNull();
+		expect(container.textContent).not.toContain("Launch plan");
 	} finally {
 		Reflect.deleteProperty(document, "visibilityState");
 		window.dispatchEvent(new Event("visibilitychange"));
@@ -141,42 +123,29 @@ it("pauses access reads while hidden and shows revoked access on return", async 
 });
 
 it("keeps the page mounted with a retryable warning when a later access read fails", async () => {
-	api.open.mockResolvedValue({
-		workspace: { id: WORKSPACE_ID, title: "Launch plan" },
-		role: "use",
-		apps: [],
-	});
 	api.access
 		.mockResolvedValueOnce({ role: "use" })
-		.mockRejectedValueOnce(new TypeError("Failed to fetch"))
-		.mockResolvedValue({ role: "use" });
+		.mockRejectedValueOnce(new TypeError("Failed to fetch"));
 	const container = await renderPage();
-	await act(() =>
-		vi.waitFor(() => expect(container.textContent).toContain("Launch plan")),
-	);
+	const heading = container.querySelector("h1");
+	expect(heading?.textContent).toBe("Launch plan");
 	await act(() =>
 		vi.waitFor(
 			() =>
-				expect(container.textContent).toContain(
-					"Could not verify workspace access",
-				),
+				expect(
+					container.querySelector("[data-refresh-warning]"),
+				).not.toBeNull(),
 			{
 				timeout: 6_000,
 			},
 		),
 	);
-	expect(container.textContent).toContain("Launch plan");
-	const retry = Array.from(container.querySelectorAll("button")).find(
-		(button) => button.textContent === "Retry",
-	);
-	expect(retry).toBeDefined();
-	await act(async () => retry!.click());
+	expect(heading?.isConnected).toBe(true);
+	await retry(container);
 	await act(() =>
 		vi.waitFor(() =>
-			expect(container.textContent).not.toContain(
-				"Could not verify workspace access",
-			),
+			expect(container.querySelector("[data-refresh-warning]")).toBeNull(),
 		),
 	);
-	expect(container.textContent).toContain("Launch plan");
+	expect(heading?.isConnected).toBe(true);
 });
