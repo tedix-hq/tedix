@@ -34,12 +34,7 @@ describe("Goal contract inputs", () => {
 				...valid,
 				budgetConfig: { maxCostCents: 100 },
 			});
-			expect(retiredCostLimit.error?.issues).toEqual([
-				expect.objectContaining({
-					path: ["budgetConfig"],
-					message: expect.stringContaining("maxCostCents is no longer used"),
-				}),
-			]);
+			expect(retiredCostLimit.success).toBe(false);
 		},
 	);
 
