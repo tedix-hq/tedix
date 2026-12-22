@@ -9,7 +9,7 @@ import {
 import { tool, type ToolSet } from "ai";
 import { z } from "zod";
 import { createPatch } from "diff";
-import type { DurableCodeWorkspace } from "./durable-codemode";
+import type { DurableCodeWorkspace } from "./durable-codemode-contracts";
 import { recordToolRead, refuseStaleWrite } from "./read-evidence";
 import type { ComputerEnvironmentController } from "./computer-environment";
 import type { ComputerEnvironment } from "./computer-environment-types";

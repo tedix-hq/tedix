@@ -1,4 +1,4 @@
-import type { DurableCodeWorkspace } from "./durable-codemode";
+import type { DurableCodeWorkspace } from "./durable-codemode-contracts";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 
 const INDEX_PATH = ".tedix/mcp-results/index.json";

@@ -13,7 +13,7 @@ import {
 import type { McpGuidanceInfo } from "@tedix/mcp-client-core/types";
 import type { ChatToolSpec } from "./llm";
 import { McpToolResultStore } from "./mcp-tool-results";
-import type { DurableCodeWorkspace } from "./durable-codemode";
+import type { DurableCodeWorkspace } from "./durable-codemode-contracts";
 
 /**
  * Cold-start guard: bound the credential-resolution fetches so a wedged/slow

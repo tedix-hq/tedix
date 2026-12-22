@@ -1,6 +1,6 @@
 import { posix } from "node:path";
 import { shellQuote } from "./computer-code-search";
-import type { DurableCodeWorkspace } from "./durable-codemode";
+import type { DurableCodeWorkspace } from "./durable-codemode-contracts";
 import type { ComputerEnvironmentController } from "./computer-environment";
 import type {
 	ComputerEnvironment,

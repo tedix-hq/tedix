@@ -1,7 +1,8 @@
-import { isReadTierCallable, TediWorkspaceConnector } from "./durable-codemode";
+import { TediWorkspaceConnector } from "./durable-codemode";
 import { bindModernMcpRequest } from "@tedix/mcp-shared/protocol";
 import assert from "node:assert/strict";
 import { tediDo } from "../test/tedi-do";
+import { isReadTierCallable } from "./durable-codemode-contracts";
 import { validateDurableCodeSource } from "./durable-codemode-policy";
 import {
 	encodeTediMcpCaller,
