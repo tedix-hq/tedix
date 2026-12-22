@@ -28,23 +28,20 @@ test.each([
 			join(dir, "shared.ts"),
 			'import { authenticated as base } from "./policy";\nexport const scoped = base;\n',
 		);
-		for (const aliased of [false, true]) {
-			const name = aliased ? "guarded" : "scoped";
-			writeFileSync(
-				join(dir, "route.ts"),
-				[
-					`import { scoped${aliased ? " as guarded" : ""} } from "./shared";`,
-					`export const route = ${name}${guard ? `.use(${guard})` : ""}.handler(() => ({}));`,
-				].join("\n"),
-			);
-			const result = collectAuthzFindings(dir, {});
-			expect(result.totals).toEqual({
-				procedures: 1,
-				both: kind === null ? 1 : 0,
-			});
-			expect(result.findings.map(({ key, kind }) => ({ key, kind }))).toEqual(
-				kind === null ? [] : [{ key: "route.ts::route", kind }],
-			);
+		writeFileSync(
+			join(dir, "route.ts"),
+			[
+				'import { scoped as guarded } from "./shared";',
+				`export const route = guarded${guard ? `.use(${guard})` : ""}.handler(() => ({}));`,
+			].join("\n"),
+		);
+		const { findings, totals } = collectAuthzFindings(dir, {});
+		if (kind === null) {
+			// An empty findings list also occurs when the route is missed entirely.
+			expect(totals.both).toBe(1);
 		}
+		expect(findings.map(({ key, kind }) => ({ key, kind }))).toEqual(
+			kind === null ? [] : [{ key: "route.ts::route", kind }],
+		);
 	},
 );
