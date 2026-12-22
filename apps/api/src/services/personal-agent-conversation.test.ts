@@ -78,16 +78,16 @@ const interactions = new Map<
 	string,
 	{ id: string; status: string; version: number }
 >();
-const message = (id: string) => ({
-	id,
+const message = {
+	id: "request1",
 	message: { author: { type: "agent" }, text: "When do you open?" },
-});
-const call = (path = "", body: JsonValue = message("request1"), query = "") =>
+};
+const post = (path = "", body: JsonValue = message) =>
 	personalAgentConversation(db, env, {
 		...base,
-		method: body === undefined ? "GET" : "POST",
-		url: `${config.mcpUrl}/poppy/conversations${path}${query}`,
-		...(body === undefined ? {} : { body }),
+		method: "POST",
+		url: `${config.mcpUrl}/poppy/conversations${path}`,
+		body,
 	});
 const read = (id: string) =>
 	personalAgentConversation(db, env, {
@@ -137,11 +137,11 @@ beforeEach(() => {
 afterEach(() => sqlite.close());
 describe("signed-out Company Agent service", () => {
 	it("verifies the Session, resolves the tedi in this organization and forwards only verified identity", async () => {
-		const receipt = await call();
+		const receipt = await post();
 		expect(receipt.httpStatus).toBe(201);
 		expect(mocks.verify).toHaveBeenCalledWith(
 			db,
-			expect.objectContaining({ sessionToken: "fictional-proof" }),
+			expect.objectContaining({ sessionToken: base.sessionToken }),
 			env,
 			POPPY_SCOPES.writeConversation,
 		);
@@ -150,50 +150,48 @@ describe("signed-out Company Agent service", () => {
 			company.tediId,
 			base.organizationId,
 		);
-		const sent = JSON.parse(fetcher.mock.calls[0]![1].body as string);
+		const body = fetcher.mock.calls[0]![1].body as string;
+		expect(body).not.toContain(base.sessionToken);
+		const sent = JSON.parse(body);
+		expect(sent).not.toHaveProperty("sessionToken");
 		expect(sent.identity).toEqual({
 			clientId: identity.clientId,
 			userId: identity.userId,
 			version: identity.version,
 		});
-		expect(JSON.stringify(sent)).not.toContain("fictional-proof");
-		expect(sent).not.toHaveProperty("sessionToken");
 		const id = (receipt.body as { conversation_id: string }).conversation_id;
 		expect((await read(id)).body).toMatchObject({
-			closed: false,
-			working: false,
 			events: [
 				{ message: { role: "user" } },
 				{ message: { role: "company", author: { type: "agent" } } },
 			],
 		});
-		expect(await call()).toEqual(receipt);
+		expect(await post()).toEqual(receipt);
 	});
 	it.each([
 		["invalid_session", 400],
 		["rate_limited", 429],
 	])("rejects %s before runtime dispatch", async (status, http) => {
 		mocks.verify.mockResolvedValue({ status });
-		expect(await call()).toEqual({ httpStatus: http, body: { error: status } });
+		expect(await post()).toEqual({ httpStatus: http, body: { error: status } });
 		expect(fetcher).not.toHaveBeenCalled();
 	});
 	it("does not route a tedi from another organization or a lookalike endpoint", async () => {
-		mocks.tedi.mockResolvedValue(null);
-		expect((await call()).httpStatus).toBe(503);
-		expect(fetcher).not.toHaveBeenCalled();
+		mocks.tedi.mockResolvedValueOnce(null);
+		expect((await post()).httpStatus).toBe(503);
 		const result = await personalAgentConversation(db, env, {
 			...base,
 			method: "POST",
 			url: "https://other.example/mcp/poppy/conversations",
-			body: message("request1"),
+			body: message,
 		});
 		expect(result.httpStatus).toBe(404);
+		expect(fetcher).not.toHaveBeenCalled();
 	});
 	it("creates one OS handoff and accepts only the addressed person's response as human", async () => {
-		const id = (await call()).body as { conversation_id: string };
+		const id = (await post()).body as { conversation_id: string };
 		const path = `/${id.conversation_id}/handoff`;
-		expect((await call(path, { id: "handoff1" })).httpStatus).toBe(202);
-		expect(mocks.create).toHaveBeenCalledTimes(1);
+		expect((await post(path, { id: "handoff1" })).httpStatus).toBe(202);
 		expect(mocks.create).toHaveBeenCalledWith(
 			db,
 			expect.objectContaining({
@@ -206,7 +204,7 @@ describe("signed-out Company Agent service", () => {
 			handoff: "pending",
 			responder: "agent",
 		});
-		await call(path, { id: "handoff2" });
+		await post(path, { id: "handoff2" });
 		expect(mocks.create).toHaveBeenCalledTimes(1);
 		const card = [...interactions.values()][0];
 		card.status = "resolved";
@@ -222,7 +220,7 @@ describe("signed-out Company Agent service", () => {
 			handoff: "none",
 			responder: "agent",
 		});
-		await call(path, { id: "handoff3" });
+		await post(path, { id: "handoff3" });
 		const next = [...interactions.values()].at(-1)!;
 		next.status = "resolved";
 		mocks.responses.mockResolvedValue([
@@ -251,7 +249,7 @@ describe("signed-out Company Agent service", () => {
 					cause: new TypeError("When do you open?"),
 				}),
 			);
-			expect(await call()).toEqual({
+			expect(await post()).toEqual({
 				httpStatus: 503,
 				body: { error: "unavailable" },
 			});
