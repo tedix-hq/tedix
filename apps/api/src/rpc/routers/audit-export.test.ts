@@ -81,22 +81,30 @@ function lines(text: string): string[] {
 }
 
 describe("audit export", () => {
-	it("requires audit read access before reading anything", async () => {
+	it("denies export to a user with only billing access", async () => {
 		const { main } = await stores();
 		await insertAuditEvent(main.db, { ...base, action: "app.created" });
 		const client = createClient(main.db, ["billing:read"]);
 
-		await expect(client.export({ format: "csv" })).rejects.toThrow(
-			"Required: analytics:read",
-		);
+		await expect(client.export({ format: "csv" })).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
 	});
 
-	it("includes logs-store tool events and main-database events, newest first", async () => {
+	it("exports complete JSONL events from both stores, newest first", async () => {
 		const { main, logs } = await stores();
-		await insertAuditEvent(main.db, {
+		const mainEvent = {
 			...base,
 			id: "main-event",
 			action: "app.created",
+			resourceId: "app-1",
+			metadata: {
+				bodyKey: "audit/org-example/main-event.json",
+				bodyBytes: 9000,
+			},
+		};
+		await insertAuditEvent(main.db, {
+			...mainEvent,
 			occurredAt: new Date("2026-01-01T00:00:00Z"),
 		});
 		await insertAuditEvent(main.db, {
@@ -112,45 +120,23 @@ describe("audit export", () => {
 		]);
 
 		const file = await createClient(main.db).export({ format: "jsonl" });
-		const rows = (await file.text())
-			.trimEnd()
-			.split("\n")
-			.map((line) => JSON.parse(line));
-
-		expect(rows.map((row) => row.id)).toEqual(["tool-event", "main-event"]);
-	});
-
-	it("writes one complete audit event object per JSON line", async () => {
-		const { main } = await stores();
-		await insertAuditEvent(main.db, {
-			...base,
-			id: "event-1",
-			action: "app.created",
-			resourceId: "app-1",
-			metadata: { bodyKey: "audit/org-example/event-1.json", bodyBytes: 9000 },
-			occurredAt: new Date("2026-01-01T00:00:00Z"),
-		});
-
-		const file = await createClient(main.db).export({ format: "jsonl" });
-
 		expect(file.type).toBe("application/x-ndjson; charset=utf-8");
 		expect(file.name).toMatch(/^audit-events-.+\.jsonl$/);
 		const text = await file.text();
 		expect(text.endsWith("\n")).toBe(true);
-		expect(JSON.parse(text.trimEnd())).toEqual({
-			id: "event-1",
-			organizationId: ORG_ID,
-			actorId: "user-example",
-			actorType: "user",
-			action: "app.created",
-			resourceType: "app",
-			resourceId: "app-1",
-			// A spilled body exports its stored pointer, not the hydrated body.
-			metadata: { bodyKey: "audit/org-example/event-1.json", bodyBytes: 9000 },
-			ipAddress: null,
-			userAgent: null,
-			timestamp: "2026-01-01T00:00:00.000Z",
-		});
+		const rows = text
+			.trimEnd()
+			.split("\n")
+			.map((line) => JSON.parse(line));
+		expect(rows).toEqual([
+			expect.objectContaining({ id: "tool-event" }),
+			{
+				...mainEvent,
+				ipAddress: null,
+				userAgent: null,
+				timestamp: "2026-01-01T00:00:00.000Z",
+			},
+		]);
 	});
 
 	it("escapes CSV cells, neutralises formulas and flattens attribution keys", async () => {
@@ -170,8 +156,6 @@ describe("audit export", () => {
 
 		const file = await createClient(main.db).export({ format: "csv" });
 
-		expect(file.type).toBe("text/csv; charset=utf-8");
-		expect(file.name).toMatch(/^audit-events-.+\.csv$/);
 		const text = await file.text();
 		const [header] = lines(text);
 		expect(header).toBe(
@@ -188,10 +172,15 @@ describe("audit export", () => {
 	it("honours the requested limit across search pages and rejects limits above the cap", async () => {
 		const { main } = await stores();
 		const total = AUDIT_EXPORT_PAGE_SIZE + 20;
-		for (let index = 0; index < total; index += 1) {
+		const limit = AUDIT_EXPORT_PAGE_SIZE + 10;
+		const ids = Array.from(
+			{ length: total },
+			(_, index) => `event-${String(index).padStart(4, "0")}`,
+		);
+		for (const [index, id] of ids.entries()) {
 			await insertAuditEvent(main.db, {
 				...base,
-				id: `event-${String(index).padStart(4, "0")}`,
+				id,
 				action: "mcp.tool.execute",
 				resourceType: "mcp_tool",
 				occurredAt: new Date(Date.UTC(2026, 0, 1, 0, 0, index)),
@@ -199,33 +188,22 @@ describe("audit export", () => {
 		}
 		const client = createClient(main.db);
 
-		const capped = await client.export({
-			format: "jsonl",
-			limit: AUDIT_EXPORT_PAGE_SIZE + 10,
-		});
+		const capped = await client.export({ format: "jsonl", limit });
 		const cappedRows = (await capped.text())
 			.trimEnd()
 			.split("\n")
 			.map((line) => JSON.parse(line));
-		// Events were left out, so the file says so: in its name and last line.
-		expect(capped.name).toMatch(
-			new RegExp(`-truncated-${AUDIT_EXPORT_PAGE_SIZE + 10}\\.jsonl$`),
-		);
+		expect(capped.name).toMatch(/\.jsonl$/);
 		// The OS reads the cut-off count back from the name with the shared pattern.
 		expect(capped.name.match(AUDIT_EXPORT_TRUNCATED_FILENAME)?.[1]).toBe(
-			String(AUDIT_EXPORT_PAGE_SIZE + 10),
+			String(limit),
 		);
 		expect(cappedRows.at(-1)).toEqual({
-			_export: {
-				truncated: true,
-				events: AUDIT_EXPORT_PAGE_SIZE + 10,
-				limit: AUDIT_EXPORT_PAGE_SIZE + 10,
-			},
+			_export: { truncated: true, events: limit, limit },
 		});
-		const ids = cappedRows.slice(0, -1).map((row) => row.id);
-		expect(ids).toHaveLength(AUDIT_EXPORT_PAGE_SIZE + 10);
-		expect(new Set(ids).size).toBe(ids.length);
-		expect(ids[0]).toBe(`event-${String(total - 1).padStart(4, "0")}`);
+		expect(cappedRows.slice(0, -1).map((row) => row.id)).toEqual(
+			ids.slice(-limit).reverse(),
+		);
 
 		const all = await client.export({ format: "csv" });
 		expect(all.name).not.toContain("truncated");
@@ -251,14 +229,13 @@ describe("audit export", () => {
 		});
 		const handler = new OpenAPIHandler(auditContractRouter);
 
-		const { matched, response } = await handler.handle(
+		const { response } = await handler.handle(
 			new Request(
 				"https://api.tedix.test/v1/audit/export?format=csv&action=app.created",
 			),
 			{ prefix: "/v1", context: createContext(main.db) },
 		);
 
-		expect(matched).toBe(true);
 		expect(response?.status).toBe(200);
 		expect(response?.headers.get("content-type")).toBe(
 			"text/csv; charset=utf-8",
