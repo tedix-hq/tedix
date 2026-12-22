@@ -50,16 +50,38 @@ vi.mock("@/lib/api", async (load) => {
 	};
 });
 
+it("hides organization customization from members with author access", async () => {
+	mocks.apps.mockReturnValue({
+		apps: [{ role: "feed", manifest: defaultWorkApps.feed }],
+	});
+	mocks.authority.mockReturnValue({ permissions: ["os:read", "os:author"] });
+	const host = document.createElement("div");
+	const root = createRoot(host);
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	try {
+		await act(async () => root.render(<WorkRoleApp role="feed" />));
+		expect(
+			[...host.querySelectorAll("button")].some(
+				(button) => button.textContent?.trim() === "Customize",
+			),
+		).toBe(false);
+	} finally {
+		await act(async () => root.unmount());
+		vi.unstubAllGlobals();
+	}
+});
+
 it.each([
 	{ role: "feed", setting: { pageSize: 5 } },
 	{ role: "deck", setting: { cardLayout: "compact" } },
 ] as const)(
-	"saves the organization $role settings with the existing gadget files and hides Customize from members",
+	"saves the organization $role setting without replacing the installed files or other settings",
 	async ({ role, setting }) => {
-		const { manifest, files } = buildWorkView({
+		const { manifest } = buildWorkView({
 			...defaultWorkApps[role],
 			navigation: { work: role },
 		})!;
+		const files = { "client.js": "// Organization-specific client" };
 		const creator = {
 			organizationId: "test-org",
 			createdByKind: "user",
@@ -109,7 +131,7 @@ it.each([
 					revisionId: revision.id,
 					revision: revision.revision,
 					filesSha256: "0".repeat(64),
-					codeLength: 100,
+					codeLength: files["client.js"].length,
 					createdAt: revision.createdAt,
 				},
 			},
@@ -118,27 +140,20 @@ it.each([
 		const host = document.createElement("div");
 		document.body.append(host);
 		const root = createRoot(host);
-		const render = () =>
-			act(async () =>
-				root.render(
-					<QueryClientProvider client={client}>
-						<WorkRoleApp role={role} />
-					</QueryClientProvider>,
-				),
-			);
 		const button = (label: string) =>
 			[...document.querySelectorAll("button")].find(
 				(item) => item.textContent?.trim() === label,
 			);
 		vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 		try {
-			mocks.authority.mockReturnValue({
-				permissions: ["os:read", "os:author"],
-			});
-			await render();
-			expect(button("Customize")).toBeUndefined();
 			mocks.authority.mockReturnValue({ permissions: ["settings:manage"] });
-			await render();
+			await act(async () =>
+				root.render(
+					<QueryClientProvider client={client}>
+						<WorkRoleApp role={role} />
+					</QueryClientProvider>,
+				),
+			);
 			await act(async () => button("Customize")!.click());
 			if (role === "feed") {
 				const input = document.querySelector<HTMLInputElement>(
@@ -160,17 +175,11 @@ it.each([
 				gadgetId: gadget.id,
 				expectedRevision: 3,
 				files,
-				manifest: {
-					...manifest,
-					config: {
-						...manifest.config,
-						settings: {
-							workView: role,
-							workConfig: { ...defaultWorkApps[role].config, ...setting },
-						},
-					},
-				},
+				manifest: expect.anything(),
 			});
+			const saved = mocks.revise.mock.calls[0]![0].manifest;
+			expect(saved).toMatchObject(manifest);
+			expect(workSourceManifest(saved).config).toMatchObject(setting);
 		} finally {
 			await act(async () => root.unmount());
 			host.remove();
