@@ -6,10 +6,8 @@ import {
 } from "./tool-free-fixtures";
 import type { JudgeParentPort } from "../../src/judge-facet-turn";
 import { JudgeSessionFacet } from "../../src/judge-session-facet";
-import {
-	SynthesisSessionFacet,
-	type SynthesisParentPort,
-} from "../../src/synthesis-session-facet";
+import type { SynthesisParentPort } from "../../src/synthesis-facet-turn";
+import { SynthesisSessionFacet } from "../../src/synthesis-session-facet";
 import {
 	evaluationSystem,
 	evaluationSessionKey,

@@ -1,14 +1,10 @@
 import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
 import { getModelCatalogConfig } from "@tedix/db/queries/model-catalog";
-import {
-	ModelCatalogConfigSchema,
-	type ModelCatalogConfig,
-} from "@tedix/api-contract/schemas/model-catalog-config";
+import { ModelCatalogConfigSchema } from "@tedix/api-contract/schemas/model-catalog-config";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { EvaluationAdmission } from "./evaluation-context";
 import type { ModelGenerationSettings } from "@tedix/api-contract/schemas/model-generation";
 import { resolveFacetGeneration } from "./facet-generation-settings";
-/** Native Pi facet for structurally blind, tool-free verification. Parent retains admission and the ledger. */
 import {
 	defineExtension,
 	LiveDoc,
@@ -16,7 +12,6 @@ import {
 	type Extension,
 	type HarnessSettings,
 } from "@earendil-works/pi-durable";
-import type { TediSessionModelIdentity } from "@tedix/tedi-session/session-harness";
 import { PiAgent } from "./pi-agent";
 import {
 	assertToolFreeResultNotPruned,
@@ -35,27 +30,14 @@ import type { PiApplicationProjection } from "./pi-types";
 import { PiTurnAccounting } from "./pi-turn-accounting";
 import { selectChatModelForTurn } from "./turn-model-selection";
 import type { AigMetadata, AzureChatEnv } from "./llm";
-import type { FacetTurnUsage } from "./step-telemetry";
+import {
+	formatSynthesisTurnResult,
+	readSynthesisAnswer,
+	type SynthesisFacetState,
+	type SynthesisFacetTurnResult,
+	type SynthesisParentPort,
+} from "./synthesis-facet-turn";
 
-export interface SynthesisFacetState {
-	generation?: ModelGenerationSettings;
-	evaluation?: EvaluationAdmission;
-	modelCatalog?: ModelCatalogConfig;
-	system: string | null;
-	sessionKey?: string | null;
-	modelRef: string | null;
-	runId?: string | null;
-	aigMetadata: AigMetadata | null;
-	turnCount: number;
-}
-export interface SynthesisFacetTurnResult {
-	assistantText: string;
-	modelIdentity: TediSessionModelIdentity;
-	requestId: string | null;
-	turnCount: number;
-	turnMs: number;
-	usage?: FacetTurnUsage;
-}
 const FALLBACK_SYNTHESIS_SYSTEM =
 	"You are completing one tool-free workflow synthesis turn. Use only the input in the message. Return the requested concise result without calling tools or assuming context that was not supplied.";
 const TOOL_FREE_EXTENSION = defineExtension({
@@ -63,15 +45,7 @@ const TOOL_FREE_EXTENSION = defineExtension({
 	tools: [],
 });
 
-export type SynthesisParentPort = Pick<
-	import("./do").AgentTediDO,
-	| "assertChatTurnActive"
-	| "reservePiStep"
-	| "recordPiStep"
-	| "recordEvaluationContext"
-	| "recordEvaluationModelReceipt"
->;
-
+/** Native Pi facet for tool-free synthesis. Parent retains admission and the ledger. */
 export class SynthesisSessionFacet extends PiAgent<
 	Cloudflare.Env,
 	SynthesisFacetState
@@ -321,12 +295,7 @@ export class SynthesisSessionFacet extends PiAgent<
 					record.answer === undefined
 				)
 					throw new Error("Native synthesis receipt has no exact answer");
-				const entry = await this.entryById(record.answer);
-				const answer = entry?.model?.find(
-					(message) => message.role === "assistant",
-				);
-				if (!answer || answer.role !== "assistant")
-					throw new Error("Native synthesis answer is not an assistant");
+				const answer = readSynthesisAnswer(await this.entryById(record.answer));
 				const selected = this.selected();
 				if (
 					answer.provider !== "tedix" ||
@@ -334,23 +303,15 @@ export class SynthesisSessionFacet extends PiAgent<
 						`${selected.identity.provider}/${selected.identity.model}`
 				)
 					throw new Error("synthesis answer model violates admitted model pin");
-				const modelIdentity = selected.identity;
-				const assistantText = answer.content
-					.map((part) => (part.type === "text" ? part.text : ""))
-					.join("")
-					.trim();
 				const measuredUsage = await this.accounting.usage();
 				const turnCount = this.state.turnCount + 1;
-				const result = {
-					...(measuredUsage.totalTokens !== null
-						? { usage: measuredUsage }
-						: {}),
-					assistantText,
-					modelIdentity,
-					requestId: answer.responseId ?? null,
+				const result = formatSynthesisTurnResult(
+					answer,
+					selected.identity,
 					turnCount,
-					turnMs: Date.now() - startedAt,
-				};
+					startedAt,
+					measuredUsage,
+				);
 				saveToolFreeResult(
 					this.ctx.storage,
 					operationId,

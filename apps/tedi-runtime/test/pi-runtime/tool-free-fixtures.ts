@@ -1,6 +1,6 @@
 import type { LanguageModelV3 } from "@ai-sdk/provider";
 import type { JudgeParentPort } from "../../src/judge-facet-turn";
-import { type SynthesisParentPort } from "../../src/synthesis-session-facet";
+import type { SynthesisParentPort } from "../../src/synthesis-facet-turn";
 import { type EvaluationAdmission } from "../../src/evaluation-context";
 import {
 	recordEvaluationEvidence,
