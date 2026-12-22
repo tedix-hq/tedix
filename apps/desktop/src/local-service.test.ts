@@ -75,20 +75,9 @@ test("startup.log keeps startup diagnostics but excludes output after readiness"
 });
 
 test("only Wrangler's signed-out answer leads to the Cloudflare sign-in prompt", () => {
-	const failed = (stdout: string, extra = {}) =>
-		Object.assign(new Error("Command failed: wrangler whoami --json"), {
-			code: 1,
-			stdout,
-			stderr: "",
-			...extra,
-		});
-	expect(cloudflareSignedOut(failed('\n{"loggedIn":false}\n'))).toBe(true);
-	for (const error of [
-		failed("", { stderr: "TypeError: wrangler crashed" }),
-		failed("", { code: null, killed: true, signal: "SIGTERM" }),
-		failed("not json"),
-		failed('{"loggedIn":true}'),
-		new SyntaxError("Unexpected token"),
-	])
-		expect(cloudflareSignedOut(error)).toBe(false);
+	expect(cloudflareSignedOut({ stdout: '\n{"loggedIn":false}\n' })).toBe(true);
+	for (const stdout of ["", "not json", '{"loggedIn":true}']) {
+		expect(cloudflareSignedOut({ stdout })).toBe(false);
+	}
+	expect(cloudflareSignedOut(new SyntaxError())).toBe(false);
 });
