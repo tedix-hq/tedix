@@ -1,7 +1,5 @@
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import {
 	afterEach,
 	beforeEach,
@@ -12,7 +10,7 @@ import {
 } from "vite-plus/test";
 import { createDbClient, type DbClient } from "./client";
 import { createD1Facade } from "./test/d1-facade";
-import { createMigratedPGlite, createPGliteFacade } from "./test/pglite-facade";
+import { createMigratedPostgres } from "./test/test-postgres";
 import { eq } from "drizzle-orm";
 import { coreTable } from "./core-store/client";
 import { schemaDdl } from "./test/schema-ddl";
@@ -140,27 +138,12 @@ async function fixture(store: "d1" | "postgres") {
 	let execute: (text: string) => unknown | Promise<unknown>;
 	let queries = 0;
 	if (store === "postgres") {
-		const pg = await createPGliteFacade();
+		const pg = await createMigratedPostgres(() => {
+			queries++;
+		});
 		cleanups.push(pg.close);
 		db = pg.db;
-		execute = (text) => pg.engine.exec(text);
-		const [baseline, ...migrations] = readMigrationFiles({
-			migrationsFolder: fileURLToPath(
-				new URL("../drizzle-pg", import.meta.url),
-			),
-		});
-		// Load the initial schema in one call. Later migrations may contain
-		// CONCURRENTLY statements that must execute on their own.
-		await execute(baseline!.sql.join("\n"));
-		for (const migration of migrations)
-			for (const statement of migration.sql) await execute(statement);
-		const query = pg.engine.query.bind(pg.engine);
-		vi.spyOn(pg.engine, "query").mockImplementation(
-			(...args: Parameters<typeof query>) => {
-				queries++;
-				return query(...args);
-			},
-		);
+		execute = pg.engine.exec;
 	} else {
 		const sqlite = new DatabaseSync(":memory:");
 		cleanups.push(() => sqlite.close());
@@ -228,26 +211,18 @@ async function ledgerStoreFixture(store: "d1" | "postgres") {
 			newIsolateLedger: d1.newIsolateLedger,
 		};
 	}
-	const pg = await createMigratedPGlite();
+	let writes = 0;
+	const pg = await createMigratedPostgres((sql) => {
+		if (sql.startsWith('insert into "identity_routing_cache_keys"')) writes++;
+	});
 	cleanups.push(pg.close);
-	const statements: string[] = [];
-	const query = pg.engine.query.bind(pg.engine);
-	vi.spyOn(pg.engine, "query").mockImplementation(
-		(...args: Parameters<typeof query>) => {
-			statements.push(args[0]);
-			return query(...args);
-		},
-	);
 	return {
-		ledger: pg.db as unknown as DbClient,
-		execute: (text: string) => pg.engine.exec(text),
+		ledger: pg.db,
+		execute: pg.engine.exec,
 		changes: undefined,
 		// One engine stands in for every isolate; registrars keep their own state.
-		newIsolateLedger: () => pg.db as unknown as DbClient,
-		directoryWrites: () =>
-			statements.filter((sql) =>
-				sql.startsWith('insert into "identity_routing_cache_keys"'),
-			).length,
+		newIsolateLedger: () => pg.db,
+		directoryWrites: () => writes,
 	};
 }
 

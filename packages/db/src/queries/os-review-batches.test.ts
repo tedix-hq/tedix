@@ -11,7 +11,7 @@ import { coreTable } from "../core-store/client";
 import { createDbQueryClient, type DbQueryClient } from "../query-client";
 import { schemaDdl } from "../test/schema-ddl";
 import { createD1Facade } from "../test/d1-facade";
-import { createMigratedPGlite } from "../test/pglite-facade";
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	osShareLinks,
 	osShareSessions,
@@ -84,12 +84,10 @@ for (const store of ["d1", "postgres"] as const) {
 				exec = (statement) => sqlite.exec(statement);
 				close = () => sqlite.close();
 			} else {
-				const fixture = await createMigratedPGlite();
+				const fixture = await createMigratedPostgres();
 				db = fixture.db;
 				close = fixture.close;
-				exec = async (statement) => {
-					await fixture.engine.exec(statement);
-				};
+				exec = fixture.engine.exec;
 				await fixture.engine.exec(
 					"INSERT INTO organizations(id,name,slug) VALUES ('org','Org','org')",
 				);

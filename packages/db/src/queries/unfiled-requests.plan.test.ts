@@ -1,14 +1,8 @@
 import { expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../query-client";
-import {
-	agentSessionRequests as pgAgentSessionRequests,
-	learningInteractionEvents as pgLearningInteractionEvents,
-	organizations as pgOrganizations,
-} from "../schema-pg/core";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { createPGliteFacade } from "../test/pglite-facade";
-import { pgTableDdl } from "../test/pg-schema-ddl";
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	countUnfiledRequests,
 	hasUnfiledRequests,
@@ -144,30 +138,26 @@ async function seedSqlite() {
 }
 
 async function seedPostgres() {
-	const { db, engine, close } = await createPGliteFacade();
-	await engine.exec(`CREATE TABLE "tedis" ("id" text PRIMARY KEY NOT NULL);`);
-	for (const table of [
-		pgOrganizations,
-		pgAgentSessionRequests,
-		pgLearningInteractionEvents,
-	]) {
-		for (const ddl of pgTableDdl(table)) await engine.exec(ddl);
-	}
+	const { db, engine, close } = await createMigratedPostgres();
 	await engine.query(
 		`INSERT INTO organizations (id, name, slug, created_at, updated_at) VALUES ($1, 'Example', 'example', $3, $3), ($2, 'Other', 'other', $3, $3)`,
 		[ORG, "org-other", NOW],
+	);
+	await engine.query(
+		`INSERT INTO projects (id, org_id, key, name, created_at) VALUES ('project-a', $1, 'A', 'Project A', $2)`,
+		[ORG, NOW],
 	);
 	for (const [table, columns, rows] of [
 		["agent_session_requests", REQUEST_COLUMNS, REQUESTS],
 		["learning_interaction_events", EVENT_COLUMNS, EVENTS],
 	] as const) {
-		// One literal multi-row statement: a bound bulk insert is far slower in PGlite.
+		let index = 0;
 		const values = rows.map(
-			(row) =>
-				`(${row.map((value) => (value === null ? "NULL" : `'${value}'`)).join(", ")})`,
+			(row) => `(${row.map(() => `$${++index}`).join(", ")})`,
 		);
-		await engine.exec(
+		await engine.query(
 			`INSERT INTO ${table} (${columns}) VALUES ${values.join(", ")}`,
+			rows.flat(),
 		);
 	}
 	await engine.exec(
