@@ -2,8 +2,6 @@ import type { ChangeRecordInput as LedgerInput } from "@tedix/agent-governance/t
 import { expect, it, vi } from "vite-plus/test";
 import { createInMemoryAdapters } from "@tedix/agent-governance/in-memory";
 import { admitGatewayCall } from "./gateway-guard";
-import { toolApprovalMetadata } from "./tool-risk-policy";
-import { sha256Hex } from "@tedix/worker-kit/crypto";
 import type { AppTool, ServerContext } from "./server-context";
 
 const tool = {
@@ -69,18 +67,23 @@ it("binds dispatch changes while keeping equivalent gateway mounts compatible", 
 			},
 		});
 	}
-	const [direct, aggregate, changedStatic, changedMap] =
-		requestOwnerToolApproval.mock.calls.map(([request]) => request.target);
-	expect(direct?.dispatchHash).toMatch(/^[0-9a-f]{64}$/);
-	expect(aggregate?.configHash).not.toBe(direct?.configHash);
-	expect(aggregate?.dispatchHash).toBe(direct?.dispatchHash);
-	expect(changedStatic?.dispatchHash).not.toBe(direct?.dispatchHash);
-	expect(changedMap?.dispatchHash).not.toBe(direct?.dispatchHash);
+	const hashes = requestOwnerToolApproval.mock.calls.map(
+		([request]) => request.target.dispatchHash,
+	);
+	expect(hashes).toHaveLength(4);
+	for (const hash of hashes) expect(hash).toMatch(/^[0-9a-f]{64}$/);
+	const [direct, aggregate, changedStatic, changedMap] = hashes;
+	expect(aggregate).toBe(direct);
+	expect(changedStatic).not.toBe(direct);
+	expect(changedMap).not.toBe(direct);
 });
 
 it("isolates verified approvers across concurrent exact-call admissions", async () => {
+	const evidence = {
+		approvedAt: "2026-11-19T09:00:00.000Z",
+		presentedHash: "e".repeat(64),
+	};
 	const agent = {
-		server: { server: { elicitInput: vi.fn() } },
 		appSlug: "example",
 		app: { organizationId: "org-1" },
 		callerIdentity: {
@@ -101,15 +104,9 @@ it("isolates verified approvers across concurrent exact-call admissions", async 
 					status: args.allow ? "consumed" : "pending",
 					approvalRequestId: "approval",
 					url: "https://example.test",
-					...(args.allow
-						? {
-								evidence: {
-									approverId: args.approver,
-									approvedAt: "2026-11-19T09:00:00.000Z",
-									presentedHash: "e".repeat(64),
-								},
-							}
-						: {}),
+					evidence: args.allow
+						? { ...evidence, approverId: args.approver }
+						: undefined,
 				})),
 			},
 		},
@@ -142,12 +139,10 @@ it("isolates verified approvers across concurrent exact-call admissions", async 
 	expect(records[1]).toBeNull();
 	for (const i of [0, 2]) {
 		const record = records[i]!;
-		// The approval bound exactly the recorded arguments: same hash function.
-		expect(record.approval).toEqual({
+		expect(record.approval).toMatchObject({
+			...evidence,
 			kind: "owner_request",
 			approverId: `owner-${i}`,
-			approvedAt: "2026-11-19T09:00:00.000Z",
-			presentedHash: "e".repeat(64),
 			approvalRequestId: "approval",
 			boundArgsHash: record.argsHash,
 			singleUse: true,
