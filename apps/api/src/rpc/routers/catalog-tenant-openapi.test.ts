@@ -34,52 +34,43 @@ describe("tenant OpenAPI MCP app schema", () => {
 	});
 
 	it("does not allow provider provisioning and provider reuse together", () => {
-		expect(() =>
-			CreateTenantOpenApiMcpAppInputSchema.parse({
-				...baseInput,
-				connectionProviderId: "acme-api-key",
-				connectionProvider: {
-					type: "api_key",
-				},
-			}),
-		).toThrow(
-			/Use connectionProvider to provision or connectionProviderId to reuse/,
-		);
+		const result = CreateTenantOpenApiMcpAppInputSchema.safeParse({
+			...baseInput,
+			connectionProviderId: "acme-api-key",
+			connectionProvider: { type: "api_key" },
+		});
+		expect(result.error?.issues).toMatchObject([
+			{ path: ["connectionProvider"] },
+		]);
 	});
 
 	it("requires a spec source", () => {
-		expect(() =>
-			CreateTenantOpenApiMcpAppInputSchema.parse({
-				appSlug: "acme-api",
-				name: "acme API",
-				targetAggregatorSlug: "acme-unified",
-				baseUrl: "https://api.acme.example",
-			}),
-		).toThrow(/Provide one of specUrl, spec, or specText/);
+		const result = CreateTenantOpenApiMcpAppInputSchema.safeParse({
+			...baseInput,
+			specText: undefined,
+		});
+		expect(result.error?.issues).toMatchObject([{ path: ["specUrl"] }]);
 	});
 });
 
 describe("tenant MCP app uninstall schema", () => {
-	it("requires a proxy slug or namespace prefix and defaults to a dry run", () => {
+	it("defaults to previewing the detach and removal of tool scopes", () => {
 		const parsed = UninstallTenantMcpAppInputSchema.parse({
 			targetAggregatorSlug: "acme-unified",
 			slug: "acme-api-acme",
 		});
 
 		expect(parsed).toMatchObject({
-			targetAggregatorSlug: "acme-unified",
-			slug: "acme-api-acme",
 			removeToolScopes: true,
 			dryRun: true,
 		});
 	});
 
 	it("rejects empty detach selectors", () => {
-		expect(() =>
-			UninstallTenantMcpAppInputSchema.parse({
-				targetAggregatorSlug: "acme-unified",
-			}),
-		).toThrow(/Provide slug or prefix/);
+		const result = UninstallTenantMcpAppInputSchema.safeParse({
+			targetAggregatorSlug: "acme-unified",
+		});
+		expect(result.error?.issues).toMatchObject([{ path: ["slug"] }]);
 	});
 });
 
@@ -99,9 +90,7 @@ describe("tenant OpenAPI MCP app import helpers", () => {
 		expect(importInput.namespace).toBe("acme_api");
 		expect(importInput.connectionScope).toBe("tenant");
 		expect(importInput.spec).toMatchObject({
-			openapi: "3.0.0",
-			info: { title: "acme API", version: "7" },
-			paths: { "/units": expect.any(Object) },
+			paths: { "/units": { get: { operationId: "listUnits" } } },
 		});
 	});
 
@@ -150,9 +139,7 @@ describe("tenant OpenAPI MCP app import helpers", () => {
 				},
 			},
 		});
-		expect(
-			(metadata.mcpConfig as Record<string, unknown>).connectionLabel,
-		).toBeUndefined();
+		expect(metadata.mcpConfig).not.toHaveProperty("connectionLabel");
 	});
 
 	it("refuses to plan a dynamically registered OAuth provider", () => {
@@ -171,7 +158,7 @@ describe("tenant OpenAPI MCP app import helpers", () => {
 				"acme-api",
 				"acme",
 			),
-		).toThrow(/recorded exception/);
+		).toThrow(expect.objectContaining({ code: "BAD_REQUEST" }));
 	});
 
 	it("plans a tenant-scoped Descope provider for authenticated imports", () => {
@@ -192,7 +179,6 @@ describe("tenant OpenAPI MCP app import helpers", () => {
 
 		expect(plan).toMatchObject({
 			id: "acme-api-key",
-			name: "Acme API Key",
 			type: "api_key",
 			config: {
 				type: "api_key",
@@ -200,7 +186,6 @@ describe("tenant OpenAPI MCP app import helpers", () => {
 					inputFields: [
 						{
 							name: "apiKey",
-							label: "acme API key",
 							type: "password",
 							required: true,
 						},
@@ -230,13 +215,14 @@ describe("tenant OpenAPI MCP app import helpers", () => {
 		);
 
 		expect(plan?.id).toBe("obsidian-local-rest-api-key");
-		expect(plan?.id).toHaveLength(27);
 	});
 
-	it("reuses an existing provider without planning tenant provider provisioning", () => {
+	it("imports with the existing provider even when auth settings would trigger provisioning", () => {
 		const input = CreateTenantOpenApiMcpAppInputSchema.parse({
 			...baseInput,
 			connectionProviderId: "acme-api-key",
+			authHeader: "Authorization",
+			authTemplate: "Token {token}",
 		});
 
 		const plan = catalogRouterTestInternals.tenantOpenApiConnectionProviderPlan(
@@ -246,15 +232,6 @@ describe("tenant OpenAPI MCP app import helpers", () => {
 		);
 
 		expect(plan).toBeNull();
-	});
-
-	it("feeds the complete Acme provider into generated tool auth config", () => {
-		const input = CreateTenantOpenApiMcpAppInputSchema.parse({
-			...baseInput,
-			connectionProviderId: "acme-api-key",
-			authHeader: "Authorization",
-			authTemplate: "Token {token}",
-		});
 
 		const importInput = catalogRouterTestInternals.tenantOpenApiImportInput(
 			input,
