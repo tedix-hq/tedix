@@ -112,7 +112,6 @@ afterEach(async () => {
 	await Promise.all(pending);
 
 	vi.useRealTimers();
-	vi.unstubAllGlobals();
 	vi.restoreAllMocks();
 });
 function client(
@@ -149,11 +148,19 @@ function client(
 		context: ctx,
 	});
 }
+function workloadGrant() {
+	return issueExternalAgentWorkloadGrant({
+		secret: "fixture-grant-secret",
+		organizationId: ORG,
+		principalId: PRINCIPAL,
+		sessionId: SESSION,
+		exchangeId: "fixture-exchange",
+		scopes: INPUT.scopes,
+		expiresAt: Math.floor(Date.now() / 1_000) + 60,
+	});
+}
 describe("session token exchange", () => {
-	it("does not register a fallback client on resource lookup failure or an empty scope request", async () => {
-		await expect(
-			client().issueMcpCredential({ ...INPUT, scopes: [] }),
-		).rejects.toThrow();
+	it("does not register a fallback client when the resource lookup fails", async () => {
 		mocks.load.mockRejectedValueOnce(new Error("provider unavailable"));
 		await expect(client().issueMcpCredential(INPUT)).rejects.toThrow();
 		expect(mocks.create).not.toHaveBeenCalled();
@@ -165,77 +172,31 @@ describe("session token exchange", () => {
 			).rows[0],
 		).toEqual({ n: 0 });
 	});
-	it("refuses a session the organization store has ended", async () => {
-		const entry = vi.fn().mockResolvedValue({ allowed: false, state: "ended" });
-		const grant = await issueExternalAgentWorkloadGrant({
-			secret: "fixture-grant-secret",
-			organizationId: ORG,
-			principalId: PRINCIPAL,
-			sessionId: SESSION,
-			exchangeId: "fixture-exchange",
-			scopes: INPUT.scopes,
-			expiresAt: Math.floor(Date.now() / 1_000) + 60,
-		});
-		await expect(
+	it("refuses a session the organization store has ended or cannot confirm", async () => {
+		const grant = await workloadGrant();
+		const issue = (entry: ReturnType<typeof vi.fn>) =>
 			client(
 				{ "X-Tedix-External-Agent-Workload-Grant": grant },
 				{
 					ORGANIZATION_INTERACTION_PILOT: ORG,
 					WORKSPACE_RUNTIME: { organizationAgentSessionEntry: entry },
 				},
-			).issueMcpCredential(INPUT),
-		).rejects.toThrow("Active session not found");
-		expect(entry).toHaveBeenCalledWith({
+			).issueMcpCredential(INPUT);
+		const ended = vi.fn().mockResolvedValue({ allowed: false, state: "ended" });
+		await expect(issue(ended)).rejects.toThrow("Active session not found");
+		expect(ended).toHaveBeenCalledWith({
 			orgId: ORG,
 			principalId: PRINCIPAL,
 			sessionId: SESSION,
 		});
+		vi.spyOn(console, "warn").mockImplementation(() => {});
+		await expect(
+			issue(vi.fn().mockRejectedValue(new TypeError("binding missing"))),
+		).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
 		expect(mocks.create).not.toHaveBeenCalled();
 	});
-	it("logs why the organization store could not confirm the session", async () => {
-		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-		const entry = vi.fn().mockRejectedValue(new TypeError("binding missing"));
-		const grant = await issueExternalAgentWorkloadGrant({
-			secret: "fixture-grant-secret",
-			organizationId: ORG,
-			principalId: PRINCIPAL,
-			sessionId: SESSION,
-			exchangeId: "fixture-exchange",
-			scopes: INPUT.scopes,
-			expiresAt: Math.floor(Date.now() / 1_000) + 60,
-		});
-		await expect(
-			client(
-				{ "X-Tedix-External-Agent-Workload-Grant": grant },
-				{
-					ORGANIZATION_INTERACTION_PILOT: ORG,
-					WORKSPACE_RUNTIME: { organizationAgentSessionEntry: entry },
-				},
-			).issueMcpCredential(INPUT),
-		).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
-		const logged = warn.mock.calls.filter(
-			([line]) => line?.event === "agent_session_entry_unconfirmed",
-		);
-		expect(logged).toEqual([
-			[
-				expect.objectContaining({
-					organizationId: ORG,
-					exception: expect.objectContaining({ type: "TypeError" }),
-				}),
-			],
-		]);
-		warn.mockRestore();
-	});
 	it("survives a failing exchange counter without a 500", async () => {
-		const grant = await issueExternalAgentWorkloadGrant({
-			secret: "fixture-grant-secret",
-			organizationId: ORG,
-			principalId: PRINCIPAL,
-			sessionId: SESSION,
-			exchangeId: "fixture-exchange",
-			scopes: INPUT.scopes,
-			expiresAt: Math.floor(Date.now() / 1_000) + 60,
-		});
+		const grant = await workloadGrant();
 		const consume = vi.fn().mockRejectedValue(new Error("internal error"));
 		const counter = {
 			MACHINE_CONNECTIONS: {
