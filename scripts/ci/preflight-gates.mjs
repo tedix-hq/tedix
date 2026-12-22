@@ -362,7 +362,8 @@ const workerTypesTouched = touched(
 		f === "bun.lock" ||
 		f.endsWith("/wrangler.jsonc") ||
 		f.endsWith("/worker-configuration.d.ts") ||
-		f === "scripts/generate-worker-types.ts",
+		f === "scripts/generate-worker-types.ts" ||
+		f === "scripts/worker-types-workspaces.ts",
 );
 /**
  * The tracked `wrangler.oss-example*.json` files are rendered from each

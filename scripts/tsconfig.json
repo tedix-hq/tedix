@@ -88,6 +88,7 @@
 		"generate-local-app-catalog.ts",
 		"local-restart-smoke.ts",
 		"generate-worker-types.ts",
+		"worker-types-workspaces.ts",
 		"lint-agent-names.ts",
 		"lint-agent-names.test.ts",
 		"lint-authz.ts",
