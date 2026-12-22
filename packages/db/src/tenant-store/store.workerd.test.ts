@@ -3,7 +3,8 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import type { TenantStore, TenantStoreImportRow } from "./store";
-import { routeTenantQuery, tenantStoreName, tenantStoreStub } from "./router";
+import { tenantStoreMigrations } from "./migrations";
+import { routeTenantQuery, tenantStoreStub } from "./router";
 import type { TenantStoreFixture } from "../../test/tenant-store/worker";
 
 const bindings = env as unknown as {
@@ -56,36 +57,7 @@ describe("TenantStore", () => {
 			(store, s) => store.describe(s),
 		);
 		expect(description).toMatchObject(at);
-		expect(description.migrations).toEqual([
-			"20261105190055_tenant_store_core",
-			"20261106092045_tenant_memory",
-			"20261106092201_tenant_memory_projections",
-			"20261106093101_tenant_memory_state",
-			"20261107171152_workspace_outputs",
-			"20261107194341_memory_facts_expertise_live",
-			"20261108100233_workspace_chat_tables",
-			"20261108164524_memory_owner_identity",
-			"20261109184504_os_outputs_workspace_idx",
-			"20261112161546_memory_facts_lifecycle_index",
-			"20261115091306_output_revision_agent_turn",
-			"20261117032424_memory_facts_source_hash_index",
-			"20261117144222_memory_fact_org_totals",
-			"20261118165953_memory_facts_current_sample_index",
-			"20261120154142_memory_fact_index_parity",
-			"20261120155410_memory_edge_org_totals",
-			"20261120173446_workspace_default_tedi",
-			"20261120201535_workspace_agent_access",
-			"20261121103432_drop_unused_memory_runtime_indexes",
-			"20261123072228_conversation-event-stream-index",
-			"20261126072815_drop_redundant_memory_prefix_indexes",
-			"20261126220924_happy_sandman",
-			"20261130180714_magical_menace",
-			"20261130200328_condemned_sharon_ventura",
-			"20261201185503_lush_wendigo",
-			"20261206132203_spicy_dreaming_celestial",
-			"20261209140734_drop_memory_fact_citation_backfills",
-			"20261212085020_chief_blue_shield",
-		]);
+		expect(description.migrations).toEqual(Object.keys(tenantStoreMigrations));
 		// A second call is served by the same object and keeps its identity.
 		const again = await tenantStoreStub(
 			bindings.TENANT_STORE,
@@ -96,20 +68,25 @@ describe("TenantStore", () => {
 	});
 
 	it("routes each workspace to its own object", async () => {
-		const a = scope("route");
+		const a = { organizationId: "org_route", workspaceId: "ws:route/1" };
 		const b = { ...a, workspaceId: `${a.workspaceId}-other` };
-		expect(tenantStoreName(a)).toBe(
-			`${encodeURIComponent(a.organizationId)}:${encodeURIComponent(a.workspaceId)}`,
+		// Existing data must remain reachable at its original address.
+		const first = bindings.TENANT_STORE_FIXTURE.getByName(
+			"org_route:ws%3Aroute%2F1",
 		);
-		const first = tenantStoreStub(bindings.TENANT_STORE_FIXTURE, bindings, a);
 		const second = tenantStoreStub(bindings.TENANT_STORE_FIXTURE, bindings, b);
-		expect(first.id.equals(second.id)).toBe(false);
 		await first.importRows(a, {
 			batchId: "a-1",
 			table: "fixture_notes",
 			rows: [note("n1", a)],
 		});
-		expect(await first.countNotes()).toBe(1);
+		expect(
+			await tenantStoreStub(
+				bindings.TENANT_STORE_FIXTURE,
+				bindings,
+				a,
+			).countNotes(),
+		).toBe(1);
 		expect(await second.countNotes()).toBe(0);
 	});
 
@@ -203,7 +180,6 @@ describe("TenantStore bulk import", () => {
 	it("imports 10,000 rows in 1,000-row batches", async () => {
 		const at = scope("bulk");
 		const store = tenantStoreStub(bindings.TENANT_STORE_FIXTURE, bindings, at);
-		const started = performance.now();
 		for (let batch = 0; batch < 10; batch += 1) {
 			const rows = Array.from({ length: 1000 }, (_, i) =>
 				note(`b${batch}-${i}`, at, { body: "x".repeat(200) }),
@@ -214,10 +190,6 @@ describe("TenantStore bulk import", () => {
 				rows,
 			});
 		}
-		const elapsed = performance.now() - started;
 		expect(await store.countNotes()).toBe(10_000);
-		console.log(
-			`[tenant-store] imported 10000 rows in ${elapsed.toFixed(0)} ms (local workerd)`,
-		);
 	});
 });
