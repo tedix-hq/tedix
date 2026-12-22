@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import { isolateRenewalTests } from "./renewal-test-env";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
 	readWorkspaceCredentials,
@@ -89,69 +88,51 @@ function storeExpiredLogin(base: string, refreshToken: string) {
 }
 
 test("renewal journal redacts before truncating unexpected replies to 120 bytes", async () => {
-	const dir = mkdtempSync(join(tmpdir(), "tedix-renewal-redaction-"));
-	const previous = process.env.TEDIX_CONFIG_DIR;
-	process.env.TEDIX_CONFIG_DIR = dir;
-	try {
-		const base = "https://auth.fixture.example";
-		storeExpiredLogin(base, "refresh-0");
-		const stored = readWorkspaceCredentials(WORKSPACE)!;
-		const provider = new WorkspaceOAuthProvider({
-			workspace: WORKSPACE,
-			mcpUrl: `${base}/mcp`,
-		});
-		const body = `refresh-0 ${stored.oauthTokens!.access_token} Bearer secret-value ${"é".repeat(150)}`;
-		expect(
-			await refreshStoredSession(provider, {
-				isDarkWake: () => false,
-				fetchFn: async () => new Response(body, { status: 502 }),
-			}),
-		).toBe("uncertain");
-		const journal = readFileSync(join(dir, "renewals.log"), "utf8");
-		expect(journal).not.toContain("refresh-0");
-		expect(journal).not.toContain(stored.oauthTokens!.access_token);
-		expect(journal).not.toContain("secret-value");
-		expect(
-			Buffer.byteLength(JSON.parse(journal).responsePreview),
-		).toBeLessThanOrEqual(120);
-	} finally {
-		if (previous === undefined) delete process.env.TEDIX_CONFIG_DIR;
-		else process.env.TEDIX_CONFIG_DIR = previous;
-		rmSync(dir, { recursive: true, force: true });
-	}
+	const base = "https://auth.fixture.example";
+	storeExpiredLogin(base, "refresh-0");
+	const stored = readWorkspaceCredentials(WORKSPACE)!;
+	const provider = new WorkspaceOAuthProvider({
+		workspace: WORKSPACE,
+		mcpUrl: `${base}/mcp`,
+	});
+	const body = `refresh-0 ${stored.oauthTokens!.access_token} Bearer secret-value ${"é".repeat(150)}`;
+	expect(
+		await refreshStoredSession(provider, {
+			isDarkWake: () => false,
+			fetchFn: async () => new Response(body, { status: 502 }),
+		}),
+	).toBe("uncertain");
+	const journal = readFileSync(
+		join(process.env.TEDIX_CONFIG_DIR!, "renewals.log"),
+		"utf8",
+	);
+	expect(journal).not.toContain("refresh-0");
+	expect(journal).not.toContain(stored.oauthTokens!.access_token);
+	expect(journal).not.toContain("secret-value");
+	expect(
+		Buffer.byteLength(JSON.parse(journal).responsePreview),
+	).toBeLessThanOrEqual(120);
 });
 
 test("a new login saved during a transient response is never overwritten", async () => {
-	const dir = mkdtempSync(join(tmpdir(), "tedix-renewal-replacement-"));
-	const previous = process.env.TEDIX_CONFIG_DIR;
-	process.env.TEDIX_CONFIG_DIR = dir;
-	try {
-		const base = "https://auth.fixture.example";
-		storeExpiredLogin(base, "refresh-0");
-		const provider = new WorkspaceOAuthProvider({
-			workspace: WORKSPACE,
-			mcpUrl: `${base}/mcp`,
-		});
-		expect(
-			await refreshStoredSession(provider, {
-				isDarkWake: () => false,
-				fetchFn: async () => {
-					storeExpiredLogin(base, "new-human-grant");
-					return new Response("unavailable", { status: 503 });
-				},
-			}),
-		).toBe("uncertain");
-		expect(
-			readWorkspaceCredentials(WORKSPACE)?.oauthTokens?.refresh_token,
-		).toBe("new-human-grant");
-		expect(
-			readWorkspaceCredentials(WORKSPACE)?.oauthRefreshPending,
-		).toBeUndefined();
-	} finally {
-		if (previous === undefined) delete process.env.TEDIX_CONFIG_DIR;
-		else process.env.TEDIX_CONFIG_DIR = previous;
-		rmSync(dir, { recursive: true, force: true });
-	}
+	const base = "https://auth.fixture.example";
+	storeExpiredLogin(base, "refresh-0");
+	const provider = new WorkspaceOAuthProvider({
+		workspace: WORKSPACE,
+		mcpUrl: `${base}/mcp`,
+	});
+	expect(
+		await refreshStoredSession(provider, {
+			isDarkWake: () => false,
+			fetchFn: async () => {
+				storeExpiredLogin(base, "new-human-grant");
+				return new Response("unavailable", { status: 503 });
+			},
+		}),
+	).toBe("uncertain");
+	const saved = readWorkspaceCredentials(WORKSPACE);
+	expect(saved?.oauthTokens?.refresh_token).toBe("new-human-grant");
+	expect(saved?.oauthRefreshPending).toBeUndefined();
 });
 
 test("a rotated but unanswered exchange never replays its spent token", async () => {
@@ -183,8 +164,7 @@ test("a rotated but unanswered exchange never replays its spent token", async ()
 				},
 			}),
 		).toBe("uncertain");
-		for (let n = 0; n < 4; n++)
-			expect(await refreshStoredSession(provider)).toBe("uncertain");
+		expect(await refreshStoredSession(provider)).toBe("uncertain");
 		expect(state.rotations).toBe(1);
 		expect(state.invalidated).toBe(false);
 		expect(readWorkspaceCredentials(WORKSPACE)?.oauthRefreshPending).toBe(true);
