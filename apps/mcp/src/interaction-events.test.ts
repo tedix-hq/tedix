@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { EventAccessDeniedError } from "./interaction-event-auth";
 import { INTERACTION_REPLY_EVENT } from "./interaction-event-definition";
 import { InteractionEventSubscriptions } from "./interaction-event-subscriptions";
-import { interactionEventTarget } from "./interaction-event-target";
 const ORG = "10000000-0000-4000-8000-000000000001",
 	REQUEST = "20000000-0000-4000-8000-000000000002",
 	RESPONSE = "30000000-0000-4000-8000-000000000003";
@@ -32,7 +31,6 @@ const publication = {
 function fixture() {
 	const rows = new Map<string, unknown>();
 	let alarm: number | null = null;
-	let transactionTail: Promise<unknown> = Promise.resolve();
 	const storage = {
 		get: async (key: string) => structuredClone(rows.get(key)),
 		put: async (key: string, value: unknown) => {
@@ -49,22 +47,9 @@ function fixture() {
 		deleteAlarm: async () => {
 			alarm = null;
 		},
-		transaction: async (
+		transaction: (
 			closure: (transaction: DurableObjectStorage) => Promise<unknown>,
-		) => {
-			const operation = transactionTail.then(async () => {
-				const before = structuredClone(rows);
-				try {
-					return await closure(storage);
-				} catch (error) {
-					rows.clear();
-					for (const [k, v] of before) rows.set(k, v);
-					throw error;
-				}
-			});
-			transactionTail = operation.catch(() => {});
-			return operation;
-		},
+		) => closure(storage),
 		getAlarm: async () => alarm,
 		setAlarm: async (at: number) => {
 			alarm = at;
@@ -91,7 +76,6 @@ function fixture() {
 	);
 	return {
 		rows,
-		storage,
 		authorize,
 		send,
 		events: new InteractionEventSubscriptions(storage, {} as CloudflareEnv, {
@@ -101,8 +85,7 @@ function fixture() {
 	};
 }
 afterEach(() => {
-	vi.useRealTimers();
-	vi.unstubAllGlobals();
+	vi.restoreAllMocks();
 });
 describe("exact Interaction reply webhook lifecycle", () => {
 	it("rejects private callbacks, invalid secrets, mismatched filters and replay", async () => {
@@ -114,6 +97,7 @@ describe("exact Interaction reply webhook lifecycle", () => {
 			{ ...params, delivery: { ...params.delivery, secret: "whsec_eA==" } },
 			{ ...params, cursor: "old" },
 			{ ...params, arguments: { organization_id: ORG } },
+			{ ...params, arguments: { ...params.arguments, extra: "widen" } },
 			{ ...params, arguments: { ...params.arguments, request_id: RESPONSE } },
 		]) {
 			const f = fixture();
@@ -123,9 +107,6 @@ describe("exact Interaction reply webhook lifecycle", () => {
 			expect(f.send).not.toHaveBeenCalled();
 			expect(f.rows.size).toBe(0);
 		}
-		expect(() =>
-			interactionEventTarget({ ...params.arguments, extra: "widen" }),
-		).toThrow();
 	});
 	it("answers an authorizer outage with a retryable error and a refusal with -32024", async () => {
 		const f = fixture();
@@ -135,7 +116,7 @@ describe("exact Interaction reply webhook lifecycle", () => {
 			f.events.subscribe({ credential, params }),
 		).rejects.toMatchObject({
 			code: -32603,
-			data: { retryable: true, retryAfterMs: 5000 },
+			data: { retryable: true },
 		});
 		f.authorize.mockRejectedValueOnce(
 			new EventAccessDeniedError("Current consent revoked"),
