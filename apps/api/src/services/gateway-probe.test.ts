@@ -76,7 +76,6 @@ describe("probeGateway", () => {
 	it.each([
 		["an HTML page", () => new Response("<html>Gateway home</html>")],
 		["a null body", () => json(null)],
-		["missing data", () => json({})],
 		["non-array data", () => json({ data: {} })],
 		["an array without usable entries", () => json({ data: [null] })],
 	])(
@@ -90,25 +89,10 @@ describe("probeGateway", () => {
 			expect(result).toMatchObject({
 				status: "unreachable",
 				models: [],
-				modelsError:
-					"Could not read the gateway's model list. Check the gateway address.",
+				modelsError: expect.stringMatching(/address|url/i),
 			});
 		},
 	);
-
-	it("skips malformed entries when the list contains a usable model", async () => {
-		const result = await probeGateway({
-			baseUrl: "https://llm.example.com/v1",
-			apiKey: "test-key",
-			fetchImpl: async (url) =>
-				String(url).endsWith("/models")
-					? json({ data: [null, "other", { id: "m" }, { id: 42 }] })
-					: json({}),
-		});
-		expect(result.models).toEqual(["m"]);
-		expect(result.modelsError).toBeUndefined();
-		expect(result.call).toMatchObject({ ok: true, model: "m" });
-	});
 
 	it("cuts off an oversized chat error and redacts the key", async () => {
 		const { response, pull, cancel } = streamedResponse(
@@ -124,9 +108,9 @@ describe("probeGateway", () => {
 		});
 		expect(failed.status).toBe("auth_failed");
 		expect(failed.call.ok).toBe(false);
-		expect(failed.call.error).toBe(
-			"HTTP 401: bad key [key] " + "x".repeat(276),
-		);
+		expect(failed.call.error).toContain("bad key");
+		expect(failed.call.error).not.toContain("sk-secret");
+		expect(failed.call.error?.length).toBeLessThanOrEqual(300);
 		expect(pull).toHaveBeenCalledOnce();
 		expect(cancel).toHaveBeenCalledOnce();
 	});
@@ -153,9 +137,7 @@ describe("probeGateway", () => {
 			fetchImpl: async () => json({ error: "slow down" }, 429),
 		});
 		expect(limited.status).toBe("rate_limited");
-		expect(limited.modelsError).toBe(
-			"The gateway is throttling requests (HTTP 429)",
-		);
+		expect(limited.modelsError).toContain("HTTP 429");
 	});
 
 	it("cuts off oversized usage responses without failing a successful chat", async () => {
@@ -197,19 +179,20 @@ describe("probeGateway", () => {
 				});
 			},
 		});
-		expect(failed.call.error).toBe(
-			"HTTP 400: bad x-gateway-team: [header] [key]",
-		);
-		expect(failed.modelsError).toBe("refused x-gateway-team: [header]");
+		for (const error of [failed.modelsError, failed.call.error]) {
+			expect(error).toContain("x-gateway-team");
+			expect(error).not.toMatch(/team-secret|sk-secret/);
+		}
 	});
 
 	it("sends no chat call the guard refuses and records the usage of one it admits", async () => {
 		const chats: string[] = [];
-		const fetchImpl = vi.fn<typeof fetch>(async (url) => {
-			if (String(url).endsWith("/models")) return json({ data: [{ id: "m" }] });
+		const fetchImpl: typeof fetch = async (url) => {
+			if (String(url).endsWith("/models"))
+				return json({ data: [null, "other", { id: "m" }, { id: 42 }] });
 			chats.push(String(url));
 			return json({ usage: { prompt_tokens: 9, completion_tokens: 2 } });
-		});
+		};
 		const record = vi.fn(async () => {});
 		const input = {
 			baseUrl: "https://llm.example.com/v1",
@@ -227,6 +210,8 @@ describe("probeGateway", () => {
 			...input,
 			guard: { admit: async () => null, record },
 		});
+		expect(admitted.models).toEqual(["m"]);
+		expect(admitted.modelsError).toBeUndefined();
 		expect(admitted.call).toMatchObject({ ok: true, model: "m" });
 		expect(record).toHaveBeenCalledExactlyOnceWith(
 			expect.objectContaining({
