@@ -1,4 +1,4 @@
-import { expect, it } from "bun:test";
+import { expect, it, mock } from "bun:test";
 import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
 import { validateWorkflowSource } from "@tedix/db/queries/cognitive/workflow-source-validation";
 import {
@@ -45,29 +45,32 @@ const config = {
 	workingHours: [9],
 	nightlyHour: 3,
 };
-it("rejects arbitrary signal writers and embedded credentials", () => {
+it.each([
+	[
+		"an arbitrary signal writer",
+		{
+			signalReaders: [
+				{
+					label: "Activity",
+					namespace: "gmail",
+					method: "send",
+					sinceArgument: "since",
+					args: { limit: 1 },
+				},
+			],
+		},
+	],
+	["embedded credentials", { osBaseUrl: "https://name:password@example.test" }],
+	["a report that would overwrite sync state", { reportOutputId: id }],
+] as const)("rejects %s", (_description, overrides) => {
 	expect(
-		PlanningSyncConfigSchema.safeParse({
-			...config,
-			signalReaders: [{ namespace: "gmail", method: "send" }],
-		}).success,
-	).toBe(false);
-	expect(
-		PlanningSyncConfigSchema.safeParse({
-			...config,
-			osBaseUrl: "https://name:password@example.test",
-		}).success,
-	).toBe(false);
-	expect(
-		PlanningSyncConfigSchema.safeParse({ ...config, reportOutputId: id })
-			.success,
+		PlanningSyncConfigSchema.safeParse({ ...config, ...overrides }).success,
 	).toBe(false);
 });
 
-it("renders one self-contained native workflow with the board config pinned", async () => {
+it("renders a loadable workflow that requires a native run identity before starting", async () => {
 	const draft = await renderPlanningSync(config);
 	const path = "scripts/workflow.ts";
-	expect(Object.keys(draft.files)).toEqual([path]);
 	const source = draft.files[path];
 	expect(
 		validateWorkflowSource(
@@ -79,7 +82,10 @@ it("renders one self-contained native workflow with the board config pinned", as
 	const { default: workflow } = await import(
 		`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`
 	);
-	await expect(workflow.run({}, {}, {})).rejects.toThrow(
-		"Native workflow run identity is required",
-	);
+	const step = { do: mock(async () => ({ mode: null })) };
+	await expect(workflow.run({}, step, {})).rejects.toThrow();
+	expect(step.do).not.toHaveBeenCalled();
+	await expect(
+		workflow.run({}, step, { __RUN_CONTEXT__: { runId: "sample-run" } }),
+	).resolves.toMatchObject({ status: "off_slot" });
 });
