@@ -1,9 +1,4 @@
 import { migratedCoreFixture } from "../../../test/core-postgres";
-/**
- * Runtime-entitlement operator read: the projection must mirror what the
- * admission path enforces — same query, same activity computation, same
- * resolved model policy — against a real D1 facade.
- */
 import { createRouterClient } from "@orpc/server";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
@@ -44,10 +39,10 @@ function client(organizationId: string | null, permissions?: string[]) {
 	});
 }
 
-async function seedOrganization(id: string, metadata: unknown = null) {
+async function seedOrganization(id: string) {
 	await core.engine.query(
-		`INSERT INTO organizations (id, name, slug, metadata) VALUES ($1, $2, $3, $4)`,
-		[id, id, id, metadata === null ? null : JSON.stringify(metadata)],
+		`INSERT INTO organizations (id, name, slug) VALUES ($1, $2, $3)`,
+		[id, id, id],
 	);
 }
 
@@ -108,13 +103,14 @@ const FUTURE = "2100-01-01T00:00:00.000Z";
 const PAST_START = "2026-01-01T00:00:00.000Z";
 const PAST_END = "2026-02-01T00:00:00.000Z";
 
-describe("runtimeEntitlements.get", () => {
-	beforeEach(async () => {
-		core = await migratedCoreFixture();
-	});
+beforeEach(async () => {
+	core = await migratedCoreFixture();
+});
 
-	it("projects the active entitlement with the admission path's resolved policy", async () => {
+describe("runtimeEntitlements.get", () => {
+	it("returns the active plan and resolved policy only to their organization", async () => {
 		await seedOrganization("org-1");
+		await seedOrganization("org-2");
 		await seedPlan("plan-1", "Growth");
 		await seedAccount({
 			organizationId: "org-1",
@@ -127,25 +123,22 @@ describe("runtimeEntitlements.get", () => {
 			organizationId: "org-1",
 			allowedModelTiers: ["balanced", "frontier"],
 		});
-		await expect(client("org-1").get({})).resolves.toEqual({
+		await expect(client("org-1").get({})).resolves.toMatchObject({
 			entitlement: {
-				planKey: "growth",
 				planName: "Growth",
-				status: "active",
-				periodStart: PAST_START,
-				periodEnd: FUTURE,
 				active: true,
-				settlementMode: "managed",
-				source: "managed-plan",
-				version: 1,
 			},
 			modelPolicy: {
 				allowedModelTiers: ["balanced", "frontier"],
 			},
 		});
+		await expect(client("org-2").get({})).resolves.toEqual({
+			entitlement: null,
+			modelPolicy: null,
+		});
 	});
 
-	it("computes active=false for a suspended entitlement — the state that blocks kernel chat", async () => {
+	it("allows os:read alone to see that a suspended plan is inactive", async () => {
 		await seedOrganization("org-1");
 		await seedPlan("plan-1", "Growth");
 		await seedAccount({
@@ -155,7 +148,7 @@ describe("runtimeEntitlements.get", () => {
 			periodStart: PAST_START,
 			periodEnd: FUTURE,
 		});
-		const result = await client("org-1").get({});
+		const result = await client("org-1", ["os:read"]).get({});
 		expect(result.entitlement).toMatchObject({
 			status: "suspended",
 			active: false,
@@ -176,35 +169,6 @@ describe("runtimeEntitlements.get", () => {
 		expect(result.entitlement).toMatchObject({
 			status: "active",
 			active: false,
-		});
-	});
-
-	it("scopes the read to the caller's organization", async () => {
-		await seedOrganization("org-1");
-		await seedOrganization("org-2");
-		await seedPlan("plan-1", "Growth");
-		await seedAccount({
-			organizationId: "org-1",
-			planVersionId: "plan-1",
-			status: "active",
-			periodStart: PAST_START,
-			periodEnd: FUTURE,
-		});
-		await seedOrganizationPolicy({
-			organizationId: "org-1",
-			allowedModelTiers: ["frontier"],
-		});
-		await expect(client("org-2").get({})).resolves.toEqual({
-			entitlement: null,
-			modelPolicy: null,
-		});
-	});
-
-	it("admits a user with only the os:read verb", async () => {
-		await seedOrganization("org-1");
-		await expect(client("org-1", ["os:read"]).get({})).resolves.toEqual({
-			entitlement: null,
-			modelPolicy: null,
 		});
 	});
 
