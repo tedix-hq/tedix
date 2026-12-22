@@ -351,12 +351,14 @@ describe("merged runtime event reads", () => {
 	});
 
 	it("bounds both standalone and merged event reads and the archive request", async () => {
-		const main = store();
-		const logs = store();
-		for (let index = 0; index < 1_001; index++) {
-			main.tedi(`main-${index}`, "2026-10-01T00:00:00.000Z");
-		}
-		logs.tedi("archived-event", "2026-09-01T00:00:00.000Z");
+		const main = await postgresMain();
+		await main.db
+			.insert(pgTediRuntimeEvents)
+			.values(
+				Array.from({ length: 1_001 }, (_, index) =>
+					tediEvent(`main-${index}`, "2026-10-01T00:00:00.000Z"),
+				),
+			);
 		expect(await listTediRuntimeEventsForRouter(main.db, scope)).toHaveLength(
 			500,
 		);
@@ -365,10 +367,15 @@ describe("merged runtime event reads", () => {
 			1_000,
 		);
 
+		const logs = store();
+		logs.tedi("archived-event", "2026-09-01T00:00:00.000Z");
 		const readPage = vi.fn(async () => ({ rows: [], hasMore: false }));
-		configureLogStore(main.db, { LOGS_DB: logs.binding }, [
-			archiveSource(readPage),
-		]);
+		configureLogStore(
+			main.db,
+			{ LOGS_DB: logs.binding },
+			[archiveSource(readPage)],
+			main.view,
+		);
 		const page = await listTediRuntimeEventsForRouter(main.db, input);
 		expect(page).toHaveLength(1_000);
 		expect(page[0]?.id).toBe("archived-event");
