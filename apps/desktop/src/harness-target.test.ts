@@ -27,16 +27,14 @@ mock.module("./shell", () => ({
 	// Model a PATH candidate whose target disappeared after the executable check.
 	findCommand: (name: string, accept: (path: string) => boolean) => {
 		if (name !== "agy") return undefined;
-		const candidate = join(process.env.PATH!, name);
+		const candidate = join(fixtureHome, name);
 		return accept(candidate) ? candidate : undefined;
 	},
 }));
 
 test("harnessTarget uses bundled Antigravity when agy on PATH is dangling", async () => {
 	fixtureHome = mkdtempSync(join(tmpdir(), "tedix-harness-target-"));
-	const path = process.env.PATH;
 	try {
-		const bin = join(fixtureHome, "bin");
 		const bundled = join(
 			fixtureHome,
 			"Applications",
@@ -46,19 +44,17 @@ test("harnessTarget uses bundled Antigravity when agy on PATH is dangling", asyn
 			"bin",
 			"agy",
 		);
-		mkdirSync(bin);
 		mkdirSync(dirname(bundled), { recursive: true });
 		writeFileSync(bundled, "#!/bin/sh\n", { mode: 0o755 });
-		symlinkSync(join(bin, "missing-agy"), join(bin, "agy"));
-		process.env.PATH = bin;
+		symlinkSync("missing-agy", join(fixtureHome, "agy"));
 
 		const { harnessTarget, locateDesktopApps } =
 			await import("./harness-target");
 		await locateDesktopApps();
-		expect(harnessTarget("antigravity").command).toBe(bundled);
+		const target = harnessTarget("antigravity");
+		expect(target.command).toBe(bundled);
+		expect(target.standalone).toBeUndefined();
 	} finally {
-		if (path === undefined) delete process.env.PATH;
-		else process.env.PATH = path;
 		rmSync(fixtureHome, { recursive: true, force: true });
 	}
 });
