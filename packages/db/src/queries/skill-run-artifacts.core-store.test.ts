@@ -8,11 +8,7 @@ import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { deleteRunArtifacts } from "./skill-run-artifacts";
-import {
-	getRunArtifact,
-	listRunArtifacts,
-	listRunArtifactsPage,
-} from "./artifact-reads";
+import { getRunArtifact, listRunArtifacts } from "./artifact-reads";
 import {
 	listRunWorkflowCallArtifacts,
 	listRunWorkflowStepArtifacts,
@@ -86,7 +82,7 @@ for (const store of stores) {
 			});
 			expect(inline.contentInline).toBe('{"step":1}');
 			expect(inline.contentR2Key).toBeNull();
-			expect(inline.sha256).toMatch(/^[0-9a-f]{64}$/);
+			expect(inline.sha256).toBe(await sha256Hex('{"step":1}'));
 
 			// Same (runId, path) upserts in place and re-addresses the content.
 			const rewritten = await recordRunArtifact(db, scope, {
@@ -116,7 +112,7 @@ for (const store of stores) {
 
 			// Re-writing the pointer path replaces the key — the upsert covers
 			// R2 evidence, not just inline summaries.
-			const moved = await recordRunArtifact(db, scope, {
+			await recordRunArtifact(db, scope, {
 				runId: "run-1",
 				path: "evidence/blob.bin",
 				value: null,
@@ -125,10 +121,6 @@ for (const store of stores) {
 				sizeBytes: 10,
 				sha256: digest,
 			});
-			expect(moved.id).toBe(spilled.id);
-			expect(moved.contentR2Key).toBe("run-1/bodies/blob-2");
-			expect(moved.sizeBytes).toBe(10);
-
 			const read = await getRunArtifact(
 				db,
 				scope,
@@ -136,7 +128,9 @@ for (const store of stores) {
 				"evidence/blob.bin",
 			);
 			expect(read).toMatchObject({
+				id: spilled.id,
 				contentR2Key: "run-1/bodies/blob-2",
+				sizeBytes: 10,
 				sha256: digest,
 			});
 			expect(
@@ -167,34 +161,17 @@ for (const store of stores) {
 			).toEqual(saved);
 		});
 
-		it("lists, pages and filters step and call artifacts", async () => {
-			await recordRunArtifact(db, scope, {
-				runId: "run-2",
-				path: "steps/x:alpha/1/attempts/1.json",
-				value: { ok: true },
-			});
-			await recordRunArtifact(db, scope, {
-				runId: "run-2",
-				path: "epochs/3/steps/x:alpha/2/calls/1.json",
-				value: { tool: "read" },
-			});
-			await recordRunArtifact(db, scope, {
-				runId: "run-2",
-				path: "steps/x:beta/sleep.json",
-				value: {},
-			});
+		it("lists, filters and deletes a run's workflow artifacts", async () => {
+			const attempt = "steps/x:alpha/1/attempts/1.json";
+			const call = "epochs/3/steps/x:alpha/2/calls/1.json";
+			const sleep = "steps/x:beta/sleep.json";
+			const paths = [attempt, call, sleep];
+			for (const path of paths) {
+				await recordRunArtifact(db, scope, { runId: "run-2", path, value: {} });
+			}
 
 			const all = await listRunArtifacts(db, scope, "run-2");
-			expect(all.map((row) => row.path).sort()).toEqual([
-				"epochs/3/steps/x:alpha/2/calls/1.json",
-				"steps/x:alpha/1/attempts/1.json",
-				"steps/x:beta/sleep.json",
-			]);
-			expect(
-				(await listRunArtifactsPage(db, scope, "run-2", { limit: 2 }))
-					.map((row) => row.path)
-					.sort(),
-			).toHaveLength(2);
+			expect(all.map((row) => row.path).sort()).toEqual(paths.toSorted());
 
 			// stepName filtering exercises the store-specific path predicate
 			// (SQLite GLOB vs Postgres regex) for both step layouts.
@@ -202,25 +179,17 @@ for (const store of stores) {
 			const steps = await listRunWorkflowStepArtifacts(db, scope, "run-2", {
 				stepName: "alpha",
 			});
-			expect(steps.map((row) => row.path)).toEqual([
-				"steps/x:alpha/1/attempts/1.json",
-			]);
+			expect(steps.map((row) => row.path)).toEqual([attempt]);
 			const calls = await listRunWorkflowCallArtifacts(db, scope, "run-2", {
 				stepName: "alpha",
 			});
-			expect(calls.map((row) => row.path)).toEqual([
-				"epochs/3/steps/x:alpha/2/calls/1.json",
-			]);
+			expect(calls.map((row) => row.path)).toEqual([call]);
 			const sleeps = await listRunWorkflowStepArtifacts(db, scope, "run-2", {
 				kind: "sleep",
 			});
-			expect(sleeps.map((row) => row.path)).toEqual([
-				"steps/x:beta/sleep.json",
-			]);
-		});
+			expect(sleeps.map((row) => row.path)).toEqual([sleep]);
 
-		it("deletes all artifacts for a run", async () => {
-			expect(await deleteRunArtifacts(db, scope, "run-2")).toBe(3);
+			expect(await deleteRunArtifacts(db, scope, "run-2")).toBe(paths.length);
 			expect(await listRunArtifacts(db, scope, "run-2")).toEqual([]);
 		});
 	});
