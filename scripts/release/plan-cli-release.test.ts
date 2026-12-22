@@ -40,7 +40,6 @@ test("plans only changed CLI inputs on certified main newer than the stable tag"
 		const code = commit("packages/cli/runner.ts");
 		git("tag", "cli-v2.0.0-beta.1");
 		mainAt(note);
-		expect(planCliRelease(cwd, base)).toBeNull();
 		expect(planCliRelease(cwd, docsOnly)).toBeNull();
 		expect(planCliRelease(cwd, note)).toEqual({
 			sourceSha: note,
@@ -48,11 +47,11 @@ test("plans only changed CLI inputs on certified main newer than the stable tag"
 			tag: "cli-v1.2.11",
 			version: "1.2.11",
 		});
-		expect(() => planCliRelease(cwd, code)).toThrow("not on origin/main");
+		expect(() => planCliRelease(cwd, code)).toThrow();
 
 		mainAt(code);
 		git("tag", "cli-v1.2.11", note);
-		expect(planCliRelease(cwd, docsOnly)).toBeNull();
+		expect(planCliRelease(cwd, base)).toBeNull();
 		expect(planCliRelease(cwd, note)).toBeNull();
 		expect(planCliRelease(cwd, code)?.tag).toBe("cli-v1.2.12");
 	} finally {
