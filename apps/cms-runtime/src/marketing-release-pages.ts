@@ -1,81 +1,20 @@
-import { renderDownloadLink } from "./components/kumo/download-link";
 import { renderCard, renderLink } from "./components/kumo/release-page";
 import publicStyles from "./kumo-public.css?inline";
+import {
+	desktopRelease,
+	detailLink,
+	downloadLinks,
+	downloads,
+	nightlyVersionPattern,
+	readJson,
+	releasePrefix,
+	versionFrom,
+	versionPattern,
+} from "./marketing-release-details";
 import { themeInitializationScript } from "@tedix/design-tokens/theme-preference";
 
-const downloads = "https://downloads.tedix.dev";
 const docs = "/docs";
-const releasePrefix = "desktop/releases/";
-const versionPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
-const nightlyVersionPattern = /^\d+\.\d+\.\d+-nightly\.\d{8}\.(?:0|[1-9]\d*)$/;
-const nightlyReleasePrefix = "desktop/nightly/releases/";
 const cliReleases = "https://github.com/tedix-hq/tedix/releases";
-const chips = [
-	{ arch: "arm64", label: "Apple Silicon" },
-	{ arch: "x64", label: "Intel" },
-];
-
-async function readJson(bucket: R2Bucket, key: string): Promise<unknown> {
-	try {
-		return await (await bucket.get(key))?.json();
-	} catch {
-		return null;
-	}
-}
-
-function versionFrom(value: unknown, pattern = versionPattern): string | null {
-	if (typeof value !== "object" || !value || !("version" in value)) return null;
-	const version = value.version;
-	return typeof version === "string" && pattern.test(version) ? version : null;
-}
-
-async function desktopRelease(
-	bucket: R2Bucket,
-	version: string,
-	nightly = false,
-) {
-	const prefix = nightly ? nightlyReleasePrefix : releasePrefix;
-	const manifest = await readJson(bucket, `${prefix}${version}/manifest.json`);
-	if (
-		typeof manifest !== "object" ||
-		!manifest ||
-		versionFrom(manifest, nightly ? nightlyVersionPattern : versionPattern) !==
-			version ||
-		!("assets" in manifest)
-	)
-		return null;
-	const { assets } = manifest;
-	if (!Array.isArray(assets)) return null;
-	const links = chips.flatMap(({ arch, label }) => {
-		const files = ["dmg", "zip"].map(
-			(ext) =>
-				`${nightly ? "Tedix-Nightly" : "Tedix"}-${version}-darwin-${arch}.${ext}`,
-		);
-		const filename = files.find((name) =>
-			assets.some((asset) => asset?.name === name),
-		);
-		return filename ? [{ label, filename }] : [];
-	});
-	return { version, links, prefix };
-}
-
-function detailLink(href: string, label: string) {
-	return renderLink(href, label, { className: "detail" });
-}
-
-function downloadLinks(
-	release: NonNullable<Awaited<ReturnType<typeof desktopRelease>>>,
-) {
-	return release.links
-		.map(({ label, filename }) => {
-			const extension = filename.endsWith(".dmg") ? "DMG" : "ZIP";
-			return renderDownloadLink(
-				`${downloads}/${release.prefix}${release.version}/${filename}`,
-				`${label} · ${extension} ↓`,
-			);
-		})
-		.join("");
-}
 
 async function releaseHistory(bucket: R2Bucket, latest: string | null) {
 	const versions: string[] = [];
