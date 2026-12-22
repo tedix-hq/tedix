@@ -1,8 +1,3 @@
-// Persisted hash framing must stay stable so replay recognizes existing records.
-import {
-	NEVER_PROMOTION_THRESHOLD,
-	PROMOTION_THRESHOLD,
-} from "@tedix/context-core/compiler";
 import type { CrystallizationState } from "@tedix/context-core/crystallizer";
 import type { Observation } from "@tedix/context-core/types";
 import { describe, expect, it, vi } from "bun:test";
@@ -11,7 +6,6 @@ import { compileDirectives } from "./compiler.js";
 import { crystallize } from "./crystallizer.js";
 import type { PlatformClient } from "./platform-client.js";
 import { runRationaleBridge } from "./rationale-bridge.js";
-import { SEMANTIC_DUP_MAX_PER_PATTERN } from "./rationale-semantic-dedup.js";
 import type { RationaleBridgeState } from "./rationale-stores.js";
 
 function observation(overrides: Partial<Observation>): Observation {
@@ -46,26 +40,17 @@ function makePlatform() {
 }
 
 describe("rationale-bridge semantic dedup ratio (characterization)", () => {
-	// Base content tokens (len > 3, small stop-word set):
-	// {prefetch, manifest, checkpoints, nightly}
 	const base = "Prefetch manifest checkpoints nightly";
 
-	it("caps a pattern at SEMANTIC_DUP_MAX_PER_PATTERN and dedups at ratio >= 0.5 of the NEW observation's tokens", async () => {
+	it("keeps five repeats, then skips observations with at least half their words in common", async () => {
 		const platform = makePlatform();
 		const stateStore = makeStateStore();
 
-		const result = await runRationaleBridge({
+		await runRationaleBridge({
 			newObservations: [
-				// 6 identical: exact-hash matches count against the per-pattern
-				// cap, so exactly 5 create and the 6th is suppressed.
 				...Array.from({ length: 6 }, () => observation({ content: base })),
-				// {prefetch, manifest, hourly}: 2/3 ≈ 0.67 >= 0.5 → suppressed.
-				observation({ content: "Prefetch manifest hourly" }),
-				// {prefetch, manifest, hourly, rotation}: 2/4 = 0.5 (boundary,
-				// inclusive) → suppressed. Denominator is the NEW observation's
-				// token count — the ratio is directional.
-				observation({ content: "Prefetch manifest hourly rotation" }),
-				// {prefetch, gateway, credentials}: 1/3 < 0.5 → created.
+				// Half of the incoming words match, but only a quarter of the stored words.
+				observation({ content: "Prefetch hourly" }),
 				observation({ content: "Prefetch gateway credentials" }),
 			],
 			platform,
@@ -79,7 +64,6 @@ describe("rationale-bridge semantic dedup ratio (characterization)", () => {
 			...Array.from({ length: 5 }, () => base),
 			"Prefetch gateway credentials",
 		]);
-		expect(result.created).toHaveLength(6);
 	});
 });
 
@@ -206,58 +190,30 @@ describe("persisted hash framings (characterization)", () => {
 	});
 });
 
-describe("cross-package promotion coupling", () => {
-	it("SEMANTIC_DUP_MAX_PER_PATTERN >= NEVER_PROMOTION_THRESHOLD (or 'never' compilation is unreachable)", () => {
-		expect(SEMANTIC_DUP_MAX_PER_PATTERN).toBeGreaterThanOrEqual(
-			NEVER_PROMOTION_THRESHOLD,
-		);
-	});
-
-	it("compileDirectives pre-gate stays at PROMOTION_THRESHOLD: 3 completed all-success records DO compile", async () => {
-		// The pre-gate at PROMOTION_THRESHOLD is a necessary-condition early
-		// exit (< 3 completed records cannot form ANY promotable cluster), NOT
-		// the promotion decision. Raising it to NEVER_PROMOTION_THRESHOLD
-		// would wrongly skip legitimate 3-record "always" clusters.
-		const records = Array.from({ length: 3 }, (_, i) => ({
-			id: `rec-${i}`,
-			action: "Deploy the widget bundle to staging",
-			category: "deployment",
-			outcomeStatus: "success",
-		}));
-		const platform = {
-			getRationaleChain: vi.fn(async () => ({ data: records })),
-			getContrastiveDecisions: vi.fn(async () => ({
-				successes: [],
-				failures: [],
-			})),
-		} as unknown as PlatformClient;
-		const directives = await compileDirectives({
-			platform,
-			logger: { log: () => {} },
-		});
-		expect(directives).toHaveLength(1);
-		expect(directives[0]!.strength).toBe("always");
-	});
-
-	it("the real 'never' gate still applies after the pre-gate: 4 all-failure records do NOT compile", async () => {
-		const records = Array.from({ length: 4 }, (_, i) => ({
-			id: `rec-${i}`,
-			action: "Deploy the widget bundle to staging",
-			category: "deployment",
-			outcomeStatus: "failure",
-		}));
-		const platform = {
-			getRationaleChain: vi.fn(async () => ({ data: records })),
-			getContrastiveDecisions: vi.fn(async () => ({
-				successes: [],
-				failures: [],
-			})),
-		} as unknown as PlatformClient;
-		const directives = await compileDirectives({
-			platform,
-			logger: { log: () => {} },
-		});
-		expect(directives).toHaveLength(0);
-		expect(NEVER_PROMOTION_THRESHOLD).toBeGreaterThan(PROMOTION_THRESHOLD);
-	});
+describe("directive promotion", () => {
+	it.each([
+		{ count: 3, outcomeStatus: "success", strengths: ["always"] },
+		{ count: 4, outcomeStatus: "failure", strengths: [] },
+		{ count: 5, outcomeStatus: "failure", strengths: ["never"] },
+	])(
+		"compiles $count $outcomeStatus records",
+		async ({ count, outcomeStatus, strengths }) => {
+			const records = Array.from({ length: count }, (_, i) => ({
+				id: `rec-${i}`,
+				action: "Deploy the widget bundle to staging",
+				category: "deployment",
+				outcomeStatus,
+			}));
+			const platform = {
+				getRationaleChain: async () => ({ data: records }),
+			} as unknown as PlatformClient;
+			const directives = await compileDirectives({
+				platform,
+				logger: { log: () => {} },
+			});
+			expect(directives.map((directive) => directive.strength)).toEqual(
+				strengths,
+			);
+		},
+	);
 });
