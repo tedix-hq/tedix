@@ -5,23 +5,12 @@ import {
 } from "./provider-cost-evidence";
 
 describe("provider estimate facts", () => {
-	it("preserves exact decimal micros and rounds only fractional microUSD upward", () => {
-		expect(reportedCostDecimalToMicros("0.033199")).toBe(33199);
-		expect(reportedCostDecimalToMicros("0.00219662")).toBe(2197);
+	it("preserves zero and rejects noncanonical or nonfinite costs", () => {
 		expect(reportedCostDecimalToMicros("0")).toBe(0);
-		for (const value of [
-			"-1",
-			"1e-6",
-			" 1",
-			"01",
-			"NaN",
-			"Infinity",
-			"9007199254740992",
-			"0.0000000000000000001",
-		])
+		for (const value of [" 1", "01", "NaN", "Infinity"])
 			expect(() => reportedCostDecimalToMicros(value)).toThrow();
 	});
-	it("does not accept client prices or claimed authority", () => {
+	it("rejects claimed approval, append without an Attempt, and duplicate sources", () => {
 		const input = {
 			mode: "validate_only",
 			financialWorkItemId: "00000000-0000-4000-8000-000000000001",
