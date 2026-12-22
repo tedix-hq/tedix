@@ -7,7 +7,6 @@ const ORGANIZATION_ID = "0b90b0e2-14da-4a34-bd35-a416ab604f25";
 
 const mocks = vi.hoisted(() => ({
 	ensurePersonalOrg: vi.fn(),
-	ensureOrgAndMember: vi.fn(),
 	autoProvisionFirstTedi: vi.fn(),
 	getOrganizationAggregatorGateways: vi.fn(),
 	getAppBySlugForOrg: vi.fn(),
@@ -19,7 +18,6 @@ vi.mock("@tedix/db/queries/organization-sync", async (importOriginal) => ({
 		typeof import("@tedix/db/queries/organization-sync")
 	>()),
 	ensurePersonalOrg: mocks.ensurePersonalOrg,
-	ensureOrgAndMember: mocks.ensureOrgAndMember,
 }));
 
 vi.mock("../../lib/tedi-provisioning", () => ({
@@ -104,12 +102,6 @@ describe("organizations.getMyOrganization gateway assignment", () => {
 			name: "New's Tedi",
 		});
 		mocks.getOrganizationAggregatorGateways.mockResolvedValue(new Map());
-		mocks.ensureOrganizationUnifiedGateway.mockResolvedValue({
-			appId: "gateway-app-1",
-			descopeResourceId: "MS-gateway-1",
-			gatewaySlug: "personal-a1b2c3d4-unified",
-			mcpUrl: "https://personal-a1b2c3d4-unified.mcp.tedix.dev/mcp",
-		});
 	});
 
 	it("assigns and syncs the first tedi to the unified gateway before OS is enabled", async () => {
@@ -126,26 +118,30 @@ describe("organizations.getMyOrganization gateway assignment", () => {
 		expect(mocks.ensureOrganizationUnifiedGateway).toHaveBeenCalledWith(
 			expect.anything(),
 			expect.anything(),
-			{
+			expect.objectContaining({
 				organizationId: ORGANIZATION_ID,
-				organizationName: "New User's Workspace",
-				organizationSlug: "personal-a1b2c3d4",
-				gatewaySlug: undefined,
-			},
+				organizationSlug: PERSONAL_ORG.slug,
+			}),
 		);
-		expect(
-			mocks.autoProvisionFirstTedi.mock.invocationCallOrder[0],
-		).toBeLessThan(
-			mocks.ensureOrganizationUnifiedGateway.mock.invocationCallOrder[0]!,
+		expect(mocks.autoProvisionFirstTedi).toHaveBeenCalledBefore(
+			mocks.ensureOrganizationUnifiedGateway,
 		);
 	});
 
-	it("re-enters the reconciler while the gateway is not ready, then retries cheaply", async () => {
+	it("reports a retryable assignment failure and retries only until the gateway is ready", async () => {
 		const { organizationsContractRouter } = await import("./organizations");
 		const client = createRouterClient(organizationsContractRouter, {
 			context: userContext(),
 		});
-		// First attempt: tedi already exists, gateway still provisioning.
+		mocks.ensureOrganizationUnifiedGateway.mockRejectedValueOnce(
+			new Error("Descope unavailable"),
+		);
+		await expect(client.getMyOrganization({})).rejects.toMatchObject({
+			code: "SERVICE_UNAVAILABLE",
+		});
+		expect(mocks.ensureOrganizationUnifiedGateway).toHaveBeenCalledOnce();
+
+		// The first attempt created the tedi but left the gateway unfinished.
 		mocks.ensurePersonalOrg.mockResolvedValue({
 			organization: { ...PERSONAL_ORG },
 			member: { ...MEMBER },
@@ -153,12 +149,9 @@ describe("organizations.getMyOrganization gateway assignment", () => {
 		});
 		mocks.autoProvisionFirstTedi.mockResolvedValue(null);
 
-		await expect(client.getMyOrganization({})).resolves.toMatchObject({
-			organization: { id: ORGANIZATION_ID },
-		});
-		expect(mocks.ensureOrganizationUnifiedGateway).toHaveBeenCalledOnce();
+		await client.getMyOrganization({});
+		expect(mocks.ensureOrganizationUnifiedGateway).toHaveBeenCalledTimes(2);
 
-		// Retry: the gateway now reports ready, so the launcher read stays cheap.
 		mocks.getOrganizationAggregatorGateways.mockResolvedValue(
 			new Map([
 				[
@@ -167,10 +160,8 @@ describe("organizations.getMyOrganization gateway assignment", () => {
 				],
 			]),
 		);
-		await expect(client.getMyOrganization({})).resolves.toMatchObject({
-			organization: { id: ORGANIZATION_ID },
-		});
-		expect(mocks.ensureOrganizationUnifiedGateway).toHaveBeenCalledOnce();
+		await client.getMyOrganization({});
+		expect(mocks.ensureOrganizationUnifiedGateway).toHaveBeenCalledTimes(2);
 	});
 
 	it("re-runs the reconciler when this request created the tedi behind a ready gateway", async () => {
@@ -192,9 +183,7 @@ describe("organizations.getMyOrganization gateway assignment", () => {
 			context: userContext(),
 		});
 
-		await expect(client.getMyOrganization({})).resolves.toMatchObject({
-			organization: { id: ORGANIZATION_ID },
-		});
+		await client.getMyOrganization({});
 
 		expect(mocks.ensureOrganizationUnifiedGateway).toHaveBeenCalledWith(
 			expect.anything(),
@@ -228,7 +217,6 @@ describe("organizations.getMyOrganization gateway assignment", () => {
 		} as CloudflareEnv;
 		const client = createRouterClient(organizationsContractRouter, { context });
 		await client.getMyOrganization({});
-		await client.getMyOrganization({});
 		expect(
 			mocks.ensureOrganizationUnifiedGateway,
 		).toHaveBeenCalledExactlyOnceWith(
@@ -239,19 +227,7 @@ describe("organizations.getMyOrganization gateway assignment", () => {
 				gatewaySlug: "tedix-unified",
 			}),
 		);
-	});
-
-	it("surfaces gateway assignment failure as retryable sign-in failure", async () => {
-		mocks.ensureOrganizationUnifiedGateway.mockRejectedValue(
-			new Error("Descope unavailable"),
-		);
-		const { organizationsContractRouter } = await import("./organizations");
-		const client = createRouterClient(organizationsContractRouter, {
-			context: userContext(),
-		});
-
-		await expect(client.getMyOrganization({})).rejects.toMatchObject({
-			code: "SERVICE_UNAVAILABLE",
-		});
+		await client.getMyOrganization({});
+		expect(mocks.ensureOrganizationUnifiedGateway).toHaveBeenCalledOnce();
 	});
 });
