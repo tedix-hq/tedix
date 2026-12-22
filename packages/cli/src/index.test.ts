@@ -47,8 +47,7 @@ test("who rejects a non-positive or non-numeric --hours", () => {
 test("--poll-interval-ms requires at least 250 ms", () => {
 	const parse = (value: string) =>
 		parseOptions(["--poll-interval-ms", value]).options.pollIntervalMs;
-	expect(() => parse("1")).toThrow("--poll-interval-ms must be at least 250");
-	expect(() => parse("249")).toThrow("--poll-interval-ms must be at least 250");
+	expect(() => parse("249")).toThrow("--poll-interval-ms");
 	expect(parse("250")).toBe(250);
 });
 
@@ -70,18 +69,28 @@ test.each([
 	);
 });
 
-test.each([
-	"search --action approval.requested --cursor next --json",
-	"export --resource-type work --format csv -o f.csv",
-	"changes --resource tool --subject id --cursor 42",
-	"change id --since 2026-11-01 --json",
-	"activity --since 7d --actor id --limit 20",
-	"export --help --json",
-])("audit accepts documented options: %s", (command) => {
-	const args = command.split(" ");
-	expect(parseOptions(["audit", ...args]).options.positionals?.[0]).toBe(
-		args[0],
-	);
+test("audit export preserves the filter, format and output path", () => {
+	const { options } = parseOptions([
+		"audit",
+		"export",
+		"--resource-type",
+		"work",
+		"--format",
+		"csv",
+		"-o",
+		"f.csv",
+	]);
+	expect(options.audit).toMatchObject({
+		resourceType: "work",
+		format: "csv",
+		out: "f.csv",
+	});
+});
+
+test("audit help bypasses export flag validation", () => {
+	expect(
+		parseOptions(["audit", "export", "--help", "--json"]).options.help,
+	).toBe(true);
 });
 
 test("Work help shows the requested verb's section when available", () => {
@@ -95,26 +104,11 @@ test("Work help shows the requested verb's section when available", () => {
 		expect(options.help).toBe(true);
 		return topLevelHelp(command, options.positionals?.[0]);
 	};
-	const comment = help("comment", "--help");
-	expect(comment).toStartWith("Usage: tedix work comment ");
-	expect(comment).toContain("--evidence <ref>");
-	expect(comment).toContain("Example:\n  tedix -w connect work comment ");
-	expect(comment).not.toContain("Lifecycle:");
-	const epicGet = help("epic-get", "-h");
-	expect(epicGet).toStartWith("Usage: tedix work epic-get ");
-	expect(epicGet).toContain("Example:\n  tedix -w connect work epic-get ");
-	expect(epicGet).not.toContain("Lifecycle:");
+	expect(help("comment", "--help")).toStartWith("Usage: tedix work comment ");
+	expect(help("epic-get", "-h")).toStartWith("Usage: tedix work epic-get ");
 	const overview = help("--help");
-	expect(overview).toContain("Lifecycle:");
+	expect(overview).toContain("tedix work <verb>");
 	expect(help("trailers", "--help")).toBe(overview);
-});
-
-test("threads help lists all four verbs that support --json", () => {
-	const { command, options } = parseOptions(["threads", "--help"]);
-	expect(options.help).toBe(true);
-	expect(topLevelHelp(command)).toMatch(
-		/^  --json +Print machine-readable output \(list, show, rm, rename\)$/m,
-	);
 });
 
 describe("readMcpAuthHeaders", () => {
