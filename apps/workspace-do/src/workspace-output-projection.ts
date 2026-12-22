@@ -8,7 +8,7 @@ import { executeOutputQuery } from "@tedix/db/queries/durable-sqlite/output-rpc"
 import { retireWorkspaceOutputIndex } from "@tedix/db/queries/workspace-feed/read";
 import { publishOutputProjection } from "@tedix/db/queries/workspace-feed/output-publication";
 import { continuesOutputAutosaveBurst } from "@tedix/api-contract/utils/os-output-autosave";
-import type { StagedChanges, StagedOutputState } from "./staged-change-store";
+import type { StagedChanges } from "./staged-change-store";
 import type { TenantDataPort } from "./data-port-tenant";
 import type { ActorKind, WorkspaceEnv, WorkspaceScope } from "./env";
 import type { WorkspaceSession } from "./session-access";
@@ -16,6 +16,12 @@ import { workspaceLog, type WorkspaceLogFields } from "./log";
 import type { WorkspaceStorage } from "./runtime";
 import type { ClientFrame } from "./wire-client-frames";
 import type { WireControlFrame } from "./wire-control-frames";
+import {
+	formatStagedOutputFrame,
+	formatStagedOutputPreview,
+	selectPendingOutputRow,
+	type StagedOutputPreview,
+} from "./workspace-output-projection-rows";
 
 /**
  * How long a save waits for its file to reach the workspace feed. A slow or
@@ -302,19 +308,13 @@ export function createWorkspaceOutputProjection(host: Host) {
 		if (typeof frame.approvalId !== "string") return;
 		const { scope, conversationId, actorId } = session;
 		host.bindScope(scope);
-		let preview: Extract<
-			WireControlFrame,
-			{ type: "staged.output" }
-		>["preview"] = null;
-		const pending = () => {
-			const row = host.staged.get(frame.approvalId);
-			return row?.kind === "output" &&
-				row.conversation_id === conversationId &&
-				row.status === "pending" &&
-				row.expires_at > new Date().toISOString()
-				? row
-				: null;
-		};
+		let preview: StagedOutputPreview = null;
+		const pending = () =>
+			selectPendingOutputRow(
+				host.staged.get(frame.approvalId),
+				conversationId,
+				new Date().toISOString(),
+			);
 		const staged =
 			conversationId && host.browserSocketSession(ws, actorId, conversationId)
 				? pending()
@@ -348,13 +348,7 @@ export function createWorkspaceOutputProjection(host: Host) {
 						host.browserSocketSession(ws, actorId, conversationId) &&
 						pending()?.edits === staged.edits
 					) {
-						const { output } = JSON.parse(staged.state) as StagedOutputState;
-						if (output.content && output.kind !== "video")
-							preview = {
-								output,
-								baseRevision: staged.base_revision,
-								baseContent,
-							};
+						preview = formatStagedOutputPreview(staged, baseContent);
 					}
 				} catch (error) {
 					workspaceLog.warn("Staged output preview unavailable", {
@@ -365,14 +359,10 @@ export function createWorkspaceOutputProjection(host: Host) {
 				}
 			}
 		}
-		host.control(ws, {
-			type: "staged.output",
-			approvalId: frame.approvalId,
-			...(typeof frame.requestId === "string"
-				? { requestId: frame.requestId }
-				: {}),
-			preview,
-		});
+		host.control(
+			ws,
+			formatStagedOutputFrame(frame.approvalId, frame.requestId, preview),
+		);
 	}
 	return {
 		pendingOutputProjections,
