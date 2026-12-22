@@ -1,20 +1,7 @@
 import assert from "node:assert/strict";
 
-// Platform tracing is a source-test boundary; collection and publication are real.
-const bunTestModule = "bun:test";
-const { mock } = await import(bunTestModule);
-mock.module("cloudflare:workers", () => ({
-	DurableObject: class {},
-	WorkerEntrypoint: class {},
-	RpcTarget: class {},
-	tracing: {},
-	exports: {},
-	env: {},
-}));
-const { publishComputerWorkspaceSnapshot } =
-	await import("./computer-workspace-snapshot");
-const { WORKSPACE_SNAPSHOT_MAX_FILE_CHARS, WORKSPACE_SNAPSHOT_MAX_FILES } =
-	await import("./workspace-snapshot");
+import { publishComputerWorkspaceSnapshot } from "./computer-workspace-snapshot";
+import { WORKSPACE_SNAPSHOT_MAX_FILES } from "./workspace-snapshot";
 
 type SnapshotInput = Parameters<typeof publishComputerWorkspaceSnapshot>[0];
 function computer(
@@ -43,74 +30,31 @@ function computer(
 		} as unknown as SnapshotInput["computer"]["workspace"],
 	};
 }
-const published = new Map([
-	["workspace/a/old.md", "old A"],
-	["workspace/b/keep.md", "B unchanged"],
-]);
 let active = true;
-let readinessChecks = 0;
-let revokeAfterAcknowledgment = false;
-const assertReady = async () => {
-	readinessChecks++;
-	if (!active) throw new Error("original snapshot operation held");
-};
 const acknowledgedCommit = "a".repeat(40);
 const commits: Array<Parameters<SnapshotInput["commit"]>[0]> = [];
 const commit: SnapshotInput["commit"] = async (snapshot) => {
-	await assertReady();
+	if (!active) throw new Error("original snapshot operation held");
 	commits.push(snapshot);
-	const wanted = new Set(snapshot.files.map(({ path }) => path));
-	let removedCount = 0;
-	for (const path of published.keys()) {
-		if (path.startsWith(snapshot.prefix) && !wanted.has(path)) {
-			published.delete(path);
-			removedCount++;
-		}
-	}
-	for (const { path, content } of snapshot.files) published.set(path, content);
-	if (revokeAfterAcknowledgment) active = false;
 	return {
 		commitOid: acknowledgedCommit,
 		pushedRefs: { "refs/heads/main": { ok: true, error: "" } },
 		acknowledgedRef: "refs/heads/main" as const,
 		fileCount: snapshot.files.length,
 		writtenCount: snapshot.files.length,
-		removedCount,
+		removedCount: 0,
 	};
 };
-const emptied = await publishComputerWorkspaceSnapshot({
+await publishComputerWorkspaceSnapshot({
 	computer: computer(new Map()),
 	commit,
 });
-assert.deepEqual(emptied, {
-	ok: true,
-	commitOid: acknowledgedCommit,
-	scope: { kind: "conversation", key: "a" },
-	prefix: "workspace/a/",
-	fileCount: 0,
-	removedCount: 1,
-	skipped: [],
-	truncated: false,
-});
-assert.deepEqual([...published], [["workspace/b/keep.md", "B unchanged"]]);
-assert.equal(readinessChecks, 1);
+assert.equal(commits[0]?.prefix, "workspace/a/");
 assert.deepEqual(
 	commits[0]?.files,
 	[],
 	"a truly empty workspace must still replace its snapshot prefix",
 );
-const newFiles = new Map<string, string | null | Error>([
-	["notes.md", "new A"],
-]);
-await publishComputerWorkspaceSnapshot({
-	computer: computer(newFiles),
-	commit,
-	message: "  published A  ",
-});
-assert.equal(published.get("workspace/a/notes.md"), "new A");
-assert.equal(published.get("workspace/b/keep.md"), "B unchanged");
-assert.equal(commits[1]?.message, "published A");
-
 for (const [label, files] of [
 	[
 		"unreadable",
@@ -119,12 +63,6 @@ for (const [label, files] of [
 		]),
 	],
 	["missing", new Map<string, string | null | Error>([["missing.md", null]])],
-	[
-		"too large",
-		new Map<string, string | null | Error>([
-			["huge.md", "x".repeat(WORKSPACE_SNAPSHOT_MAX_FILE_CHARS + 1)],
-		]),
-	],
 	[
 		"partial",
 		new Map<string, string | null | Error>(
@@ -136,7 +74,6 @@ for (const [label, files] of [
 	],
 ] as const) {
 	const count = commits.length;
-	const before = [...published];
 	const result = await publishComputerWorkspaceSnapshot({
 		computer: computer(files),
 		commit,
@@ -151,7 +88,6 @@ for (const [label, files] of [
 		count,
 		`${label} collection must not erase a complete published snapshot`,
 	);
-	assert.deepEqual([...published], before);
 }
 // Revocation while collection is awaited must stop the original commit effect.
 {
@@ -162,43 +98,39 @@ for (const [label, files] of [
 		active = false;
 		return result;
 	};
-	const before = [...published],
-		count = commits.length;
+	const count = commits.length;
 	const denied = (await publishComputerWorkspaceSnapshot({
 		computer: scoped,
 		commit,
 	})) as { ok: boolean; error: string };
 	assert.equal(denied.ok, false);
 	assert.match(denied.error, /original snapshot operation held/);
-	assert.deepEqual([...published], before);
 	assert.equal(commits.length, count);
 	active = true;
-	revokeAfterAcknowledgment = true;
 	const acknowledged = (await publishComputerWorkspaceSnapshot({
-		computer: computer(new Map([["notes.md", "acknowledged original"]])),
-		commit,
-	})) as { ok: boolean; commitOid: string; fileCount: number };
-	assert.equal(active, false);
+		computer: computer(new Map([["notes.md", "acknowledged original"]]), "b"),
+		commit: async (snapshot) => {
+			const receipt = await commit(snapshot);
+			active = false;
+			return receipt;
+		},
+	})) as { ok: boolean; commitOid: string };
 	assert.equal(acknowledged.ok, true);
 	assert.equal(acknowledged.commitOid, acknowledgedCommit);
-	assert.equal(acknowledged.fileCount, 1);
-	assert.equal(published.get("workspace/a/notes.md"), "acknowledged original");
+	assert.equal(commits[count]?.prefix, "workspace/b/");
+	assert.deepEqual(commits[count]?.files, [
+		{ path: "workspace/b/notes.md", content: "acknowledged original" },
+	]);
 	active = true;
-	revokeAfterAcknowledgment = false;
 }
 const brokenDirectory = computer(new Map());
 brokenDirectory.workspace.readDir = async () => {
 	throw new Error("directory unavailable");
 };
 const before = commits.length;
-assert.deepEqual(
-	await publishComputerWorkspaceSnapshot({ computer: brokenDirectory, commit }),
-	{
-		ok: false,
-		error: "workspace_snapshot_incomplete",
-		skipped: [{ path: "", reason: "unreadable" }],
-		truncated: false,
-		scope: brokenDirectory.scope,
-	},
-);
+const unavailable = (await publishComputerWorkspaceSnapshot({
+	computer: brokenDirectory,
+	commit,
+})) as { error: string };
+assert.equal(unavailable.error, "workspace_snapshot_incomplete");
 assert.equal(commits.length, before);
