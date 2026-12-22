@@ -17,7 +17,6 @@ function fixture(ask = false) {
 			slides: [{ title: "Before", bullets: ["Original"] }],
 		},
 	};
-	let writes = 0;
 	const data: WorkspaceDataPort = {
 		workspace: async () => ({
 			id: "workspace",
@@ -35,7 +34,6 @@ function fixture(ask = false) {
 		reviseOutput: async (input) => {
 			if (input.expectedRevision !== current.revision)
 				throw new Error("Revision conflict");
-			writes++;
 			current = {
 				...current,
 				revision: current.revision + 1,
@@ -92,7 +90,6 @@ function fixture(ask = false) {
 	return {
 		...adapters,
 		current: () => current,
-		writes: () => writes,
 		binding: buildPresentationBinding({
 			data,
 			...adapters,
@@ -114,10 +111,9 @@ describe("presentation binding", () => {
 				],
 			}),
 		).rejects.toThrow("Approval required");
-		expect(app.writes()).toBe(0);
 		expect(app.current().revision).toBe(3);
 	});
-	test("shares canonical revisions, records rollback and rejects stale or inaccessible writes", async () => {
+	test("records rollback, rejects stale writes and blocks inaccessible reads", async () => {
 		const app = fixture();
 		await app.binding.edit({
 			outputId: "presentation",
@@ -130,18 +126,15 @@ describe("presentation binding", () => {
 				},
 			],
 		});
-		expect(app.current()).toMatchObject({
-			revision: 4,
-			content: {
-				kind: "presentation",
-				slides: [{ title: "After", bullets: ["Updated"] }],
-			},
+		expect(app.current().content).toMatchObject({
+			kind: "presentation",
+			slides: [{ title: "After", bullets: ["Updated"] }],
 		});
 		const [record] = await app.accountability.list();
 		expect(record).toMatchObject({
 			before: { revisionId: "r3" },
 			after: { revisionId: "r4" },
-			undo: { kind: "rollback_revision" },
+			undo: { kind: "rollback_revision", toRevision: { revisionId: "r3" } },
 		});
 		await expect(
 			app.binding.replace({
@@ -153,6 +146,6 @@ describe("presentation binding", () => {
 		await expect(
 			app.binding.read({ outputId: "another-workspace" }),
 		).rejects.toThrow("Presentation not found");
-		expect(app.writes()).toBe(1);
+		expect(app.current().revision).toBe(4);
 	});
 });
