@@ -25,6 +25,7 @@ const sheet = (...values: (string | null)[]): Sheet =>
 
 function server(first: Sheet) {
 	const revisions = new Map<number, Sheet>([[1, first]]);
+	const patches: { baseRevision: number; patch: OutputPatch }[] = [];
 	let current = 1;
 	const output = { id: "file", title: "Budget" };
 	const full = (revision = current): Saved => ({
@@ -39,6 +40,7 @@ function server(first: Sheet) {
 			patch: OutputPatch;
 		};
 		if (method === "outputs.patch") {
+			patches.push(input);
 			const sent = applyOutputPatch(
 				revisions.get(input.baseRevision)!,
 				input.patch,
@@ -76,8 +78,8 @@ function server(first: Sheet) {
 	});
 	return {
 		call,
+		patches,
 		bridge: { call } as unknown as OutputSyncBridge,
-		full,
 		readFull: vi.fn(async () => full()),
 		external(next: Sheet) {
 			revisions.set(++current, next);
@@ -88,75 +90,32 @@ function server(first: Sheet) {
 }
 
 describe("editor file sync", () => {
-	it("sends only what changed and holds what is stored afterwards", async () => {
+	it("saves consecutive edits from the last revision and includes server changes", async () => {
 		const host = server(sheet("a", "b"));
 		const sync = createOutputSync<Sheet, Saved>(host.bridge, "slot");
 		sync.remember(await host.readFull());
 		const saved = await sync.save(sheet("a", "B"), 1, host.readFull);
-		expect(host.calls("outputs.patch")).toEqual([
-			[
-				"outputs.patch",
-				{
-					slot: "slot",
-					baseRevision: 1,
-					patch: {
-						kind: "sheet",
-						ops: [
-							{
-								op: "set",
-								path: [
-									"workbook",
-									"sheets",
-									{ id: "sheet-1" },
-									"rows",
-									1,
-									0,
-									"input",
-								],
-								value: "B",
-							},
-							{
-								op: "set",
-								path: [
-									"workbook",
-									"sheets",
-									{ id: "sheet-1" },
-									"rows",
-									1,
-									0,
-									"value",
-								],
-								value: "B",
-							},
-						],
-					},
-				},
-			],
-		]);
-		expect(saved.revision).toEqual({ revision: 2, content: sheet("a", "B") });
-		expect(saved.output).toEqual({ id: "file", title: "Budget" });
-		await sync.save(sheet("a", "B", "c"), 2, host.readFull);
-		expect(host.calls("outputs.patch")[1]![1]).toMatchObject({
-			baseRevision: 2,
-			patch: {
-				ops: [
-					{
-						op: "splice",
-						path: ["workbook", "sheets", { id: "sheet-1" }, "rows"],
-					},
-				],
-			},
+		const next = await sync.save(
+			sheet("a", "B", "c"),
+			saved.revision.revision,
+			host.readFull,
+		);
+		expect(next.revision).toEqual({
+			revision: 3,
+			content: sheet("a", "B", "c", "stored"),
 		});
+		expect(host.patches).toMatchObject([
+			{ slot: "slot", baseRevision: 1 },
+			{ slot: "slot", baseRevision: 2 },
+		]);
+		expect(
+			applyOutputPatch(sheet("theirs", "b"), host.patches[0]!.patch),
+		).toEqual(sheet("theirs", "B"));
+		expect(
+			applyOutputPatch(sheet("a", "theirs"), host.patches[1]!.patch),
+		).toEqual(sheet("a", "theirs", "c"));
+		expect(host.calls("outputs.readRevision")).toHaveLength(0);
 		expect(host.readFull).toHaveBeenCalledTimes(1);
-	});
-
-	it("applies what the server stored beyond what was sent", async () => {
-		const host = server(sheet("a", "b"));
-		const sync = createOutputSync<Sheet, Saved>(host.bridge, "slot");
-		sync.remember(await host.readFull());
-		const saved = await sync.save(sheet("a", "b", "c"), 1, host.readFull);
-		expect(saved.revision.content).toEqual(sheet("a", "b", "c", "stored"));
-		expect(saved.revision.content).toEqual(host.full().revision.content);
 	});
 
 	it("catches up with someone else's save by fetching only the change", async () => {
@@ -181,47 +140,17 @@ describe("editor file sync", () => {
 	it("compares unsaved changes from an earlier visit with the revision they were made from", async () => {
 		const host = server(sheet("a", "b"));
 		const sync = createOutputSync<Sheet, Saved>(host.bridge, "slot");
-		host.external(sheet("a", "b", "theirs"));
+		const theirs = sheet("a", "b", "theirs");
+		host.external(theirs);
 		sync.remember(await host.readFull());
 		await sync.save(sheet("mine", "b"), 1, host.readFull);
 		expect(host.calls("outputs.readRevision")).toEqual([
 			["outputs.readRevision", { slot: "slot", revision: 1 }],
 		]);
-		expect(host.calls("outputs.patch")[0]![1]).toEqual({
-			slot: "slot",
-			baseRevision: 1,
-			patch: {
-				kind: "sheet",
-				ops: [
-					{
-						op: "set",
-						path: [
-							"workbook",
-							"sheets",
-							{ id: "sheet-1" },
-							"rows",
-							0,
-							0,
-							"input",
-						],
-						value: "mine",
-					},
-					{
-						op: "set",
-						path: [
-							"workbook",
-							"sheets",
-							{ id: "sheet-1" },
-							"rows",
-							0,
-							0,
-							"value",
-						],
-						value: "mine",
-					},
-				],
-			},
-		});
+		expect(host.patches).toMatchObject([{ slot: "slot", baseRevision: 1 }]);
+		expect(applyOutputPatch(theirs, host.patches[0]!.patch)).toEqual(
+			sheet("mine", "b", "theirs"),
+		);
 	});
 
 	it("resolves a save when the copy is forgotten while the patch is in flight", async () => {
