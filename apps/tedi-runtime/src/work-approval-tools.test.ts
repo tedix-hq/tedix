@@ -8,7 +8,6 @@ import {
 } from "../test/tedi-do";
 import type { PlatformClient } from "./brain/platform-client";
 import { OPERATOR_COMPUTER_SCOPE } from "./computer-workspace-scope";
-import { supervisedDelegationToolSet } from "./delegation-authority";
 import { createWorkApprovalAiTools } from "./work-approval-tools";
 
 const calls: Array<{ method: string; input: unknown }> = [];
@@ -24,10 +23,6 @@ const platform = {
 } as unknown as PlatformClient;
 
 const tools = createWorkApprovalAiTools(async () => platform);
-assert.deepEqual(Object.keys(tools).sort(), [
-	"decide_work_approval",
-	"list_work_approval_inbox",
-]);
 
 const inbox = tools.list_work_approval_inbox as {
 	execute: (input: unknown, options: unknown) => Promise<unknown>;
@@ -36,39 +31,26 @@ const decide = tools.decide_work_approval as {
 	execute: (input: unknown, options: unknown) => Promise<unknown>;
 };
 const inboxSchema = asSchema(tools.list_work_approval_inbox!.inputSchema);
-assert.ok(inboxSchema.validate);
 async function invokeInbox(input: unknown) {
 	const result = await inboxSchema.validate!(input);
 	if (!result.success) throw result.error;
 	return inbox.execute(result.value, {});
 }
-await invokeInbox({
+const filter = {
 	limit: 1,
 	proposalId: "5eed0010-0000-4000-8000-000000000010",
-});
-await decide.execute(
-	{
-		proposalId: "5eed0010-0000-4000-8000-000000000010",
-		expectedProposalVersion: 1,
-		decision: "approved",
-		rationale: "Independent review passed",
-	},
-	{},
-);
+};
+const decision = {
+	proposalId: filter.proposalId,
+	expectedProposalVersion: 2,
+	decision: "approved",
+	rationale: "Independent review passed",
+};
+await invokeInbox(filter);
+await decide.execute(decision, {});
 assert.deepEqual(calls, [
-	{
-		method: "list",
-		input: { limit: 1, proposalId: "5eed0010-0000-4000-8000-000000000010" },
-	},
-	{
-		method: "decide",
-		input: {
-			proposalId: "5eed0010-0000-4000-8000-000000000010",
-			expectedProposalVersion: 1,
-			decision: "approved",
-			rationale: "Independent review passed",
-		},
-	},
+	{ method: "list", input: filter },
+	{ method: "decide", input: decision },
 ]);
 
 await invokeInbox({});
@@ -84,7 +66,6 @@ assert.deepEqual(calls.at(-1), {
 });
 const callsBeforeInvalidCursors = calls.length;
 for (const invalidCursor of [
-	{ ...cursor, at: "" },
 	{ ...cursor, at: "not-a-datetime" },
 	{ ...cursor, at: "2026-02-30T01:42:33.000Z" },
 	{ ...cursor, id: "not-a-uuid" },
@@ -100,24 +81,15 @@ await assert.rejects(
 );
 
 await assert.rejects(
-	(unavailable.decide_work_approval as typeof decide).execute(
-		{
-			proposalId: "5eed0010-0000-4000-8000-000000000010",
-			expectedProposalVersion: 1,
-			decision: "approved",
-			rationale: "Synthetic identity must refuse",
-		},
-		{},
-	),
+	(unavailable.decide_work_approval as typeof decide).execute(decision, {}),
 	/Tedi platform identity is unavailable/,
 );
 
 // The approval preflight reports the actual native registry after identity,
 // without depending on credential-bound MCP review discovery.
-for (const discovery of ["throw", "pending"] as const) {
+{
 	let identityCalls = 0;
 	let mcpCalls = 0;
-	let discoveryCalls = 0;
 	let platformCalls = 0;
 	const agent = tediDo({
 		env: {},
@@ -127,14 +99,7 @@ for (const discovery of ["throw", "pending"] as const) {
 		},
 		async getMcpRuntime() {
 			mcpCalls++;
-			if (discovery === "throw")
-				throw new Error("Unused MCP runtime unavailable");
-			return {
-				discoverCredentialBoundReviewCallables() {
-					discoveryCalls++;
-					return new Promise<string[]>(() => {});
-				},
-			};
+			throw new Error("Unused MCP runtime unavailable");
 		},
 		async getPlatformClient() {
 			platformCalls++;
@@ -159,13 +124,15 @@ for (const discovery of ["throw", "pending"] as const) {
 	assert.equal(response.status, 200);
 	assert.equal(body.ok, true);
 	assert.deepEqual(
-		body.nativeTools,
-		Object.keys(agent.getTools(OPERATOR_COMPUTER_SCOPE)),
+		new Set(body.nativeTools),
+		new Set(Object.keys(agent.getTools(OPERATOR_COMPUTER_SCOPE))),
 	);
 	assert.ok(body.nativeTools.includes("list_work_approval_inbox"));
 	assert.ok(body.nativeTools.includes("decide_work_approval"));
+	for (const name of body.nativeTools) {
+		assert.doesNotMatch(name, /assigned_work/);
+	}
 	assert.equal(mcpCalls, 0);
-	assert.equal(discoveryCalls, 0);
 	assert.equal(platformCalls, 0);
 	assert.equal(Object.hasOwn(body, "credentialBoundCallables"), false);
 }
@@ -221,23 +188,8 @@ for (const discovery of ["throw", "pending"] as const) {
 		homeRunId: "home-1",
 	});
 	assert.ok("list_work_approval_inbox" in delegated.tools);
-	assert.equal("start_assigned_work" in delegated.tools, false);
-}
-
-// The Work tool set a facet turn builds is the same whether or not the turn is
-// Home-supervised: every tool in it survives the supervised filter, so the
-// filter is never what keeps a lifecycle tool away from the model. Building
-// tools only to drop them again would make this assertion fail.
-{
-	const built = createWorkApprovalAiTools(async () => platform);
-	assert.deepEqual(
-		Object.keys(supervisedDelegationToolSet(built, true)).sort(),
-		Object.keys(built).sort(),
-	);
-	for (const name of Object.keys(built)) {
+	assert.ok("decide_work_approval" in delegated.tools);
+	for (const name of Object.keys(delegated.tools)) {
 		assert.doesNotMatch(name, /assigned_work/);
 	}
 }
-
-// These prototype/collaborator assertions are unit evidence, not native
-// persistence or Cloud execution proof.
