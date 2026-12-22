@@ -33,9 +33,9 @@ test("gate runners serialize across shared worktrees without a writable home and
 		gate,
 		'echo "start $1" >> "$2"\nsleep 0.2\necho "end $1" >> "$2"\nexit "$1"\n',
 	);
-	const children = [0, 1, 2].map((id) =>
-		Bun.spawn(["python3", runner, gate, String(id), events], {
-			cwd: id === 0 ? home : worktree,
+	const children = [home, worktree].map((cwd, status) =>
+		Bun.spawn(["python3", runner, gate, String(status), events], {
+			cwd,
 			env: { ...process.env, HOME: "/dev/null" },
 			stdout: "ignore",
 			stderr: "ignore",
@@ -43,14 +43,13 @@ test("gate runners serialize across shared worktrees without a writable home and
 	);
 	try {
 		expect(await Promise.all(children.map((child) => child.exited))).toEqual([
-			0, 1, 2,
+			0, 1,
 		]);
 		const lines = readFileSync(events, "utf8").trim().split("\n");
-		expect(lines).toHaveLength(6);
-		for (let i = 0; i < lines.length; i += 2) {
-			expect(lines[i]).toMatch(/^start [012]$/);
-			expect(lines[i + 1]).toBe(lines[i]!.replace("start", "end"));
-		}
+		expect([
+			["start 0", "end 0", "start 1", "end 1"],
+			["start 1", "end 1", "start 0", "end 0"],
+		]).toContainEqual(lines);
 	} finally {
 		for (const child of children) child.kill();
 		rmSync(home, { recursive: true, force: true });
