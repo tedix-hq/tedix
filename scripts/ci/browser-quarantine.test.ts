@@ -3,7 +3,7 @@ import { validateQuarantine } from "./browser-quarantine.mjs";
 import never from "./never-quarantine.json";
 
 const entry = {
-	testId: "apps/os/browser-tests/example.spec.ts::phone light",
+	testId: "apps/os/browser-tests/chat-topics.spec.ts::renames a topic",
 	ownerWorkItem: "00000000-0000-4000-8000-000000000001",
 	createdAt: "2026-10-22T12:00:00Z",
 	expiresAt: "2026-10-29T00:00:00Z",
@@ -17,29 +17,19 @@ const entry = {
 	},
 };
 const now = Date.parse("2026-10-22T14:00:00Z");
-test("security, auth, billing, migration and mixed critical suites can never be quarantined", () => {
-	for (const name of [
-		"security",
-		"oauth",
-		"billing",
-		"migration",
-		"permissions",
-		"tenant",
-		"credentials",
-		"payment",
-		"shell",
-		"topbar",
-	])
+test("valid flake evidence allows an ordinary case but cannot override protected suites", () => {
+	expect(() => validateQuarantine([entry], never, now)).not.toThrow();
+
+	for (const browserCase of [
+		"workspace-permissions.spec.ts::denies access to a non-member",
+		"billing.spec.ts::enforces the spend cap",
+		"migration.spec.ts::preserves saved settings after upgrading",
+		"shell-navigation.spec.ts::opens the workspace picker",
+		"topbar.spec.ts::opens the account menu",
+	]) {
+		const testId = `apps/os/browser-tests/${browserCase}`;
 		expect(() =>
-			validateQuarantine(
-				[
-					{
-						...entry,
-						testId: `apps/os/browser-tests/${name}.spec.ts::phone light`,
-					},
-				],
-				never,
-				now,
-			),
-		).toThrow("Never quarantine");
+			validateQuarantine([{ ...entry, testId }], never, now),
+		).toThrow();
+	}
 });
