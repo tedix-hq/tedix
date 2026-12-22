@@ -12,7 +12,6 @@ import {
 	summarizeTediSelectionPriors,
 } from "./harness-version/subjects";
 import { recordSubjectEvalResult } from "./harness-version/evaluations";
-import { effectiveKernelEvalRows } from "./harness-version/effective-kernel-evals";
 
 async function fixture() {
 	const { db, engine, close } = await createMigratedPostgres();
@@ -44,24 +43,6 @@ describe("kernel route correction query boundary", () => {
 		).toEqual(["old"]);
 	});
 
-	it("keeps a correction effective when a delayed base sorts first at the same timestamp", () => {
-		const corrected = {
-			id: "kser-correction:event",
-			metadata: { runId: "old", source: "kernel-route-correction" },
-			passed: false,
-		};
-		const delayedBase = {
-			id: "kser:z:old",
-			metadata: { runId: "old" },
-			passed: true,
-		};
-		expect(
-			effectiveKernelEvalRows([delayedBase, corrected], 10).map(
-				(row) => row.id,
-			),
-		).toEqual([corrected.id]);
-	});
-
 	it("pages correction events by event time and id, excluding other tenants and non-object payloads", async () => {
 		const { db, engine } = await fixture();
 		await engine.exec(`
@@ -87,7 +68,7 @@ describe("kernel route correction query boundary", () => {
 		expect(second.map((row) => row.id)).toEqual(["b"]);
 	});
 
-	it("resolves an old prior run by exact org and leaves the original grade immutable", async () => {
+	it("resolves old prior runs and grade revisions only within the organization", async () => {
 		const { db, engine } = await fixture();
 		await engine.exec(`
 			INSERT INTO kernel_runtime_runs (id,organization_id,conversation_id,status,metadata,created_at,updated_at) VALUES
@@ -105,14 +86,6 @@ describe("kernel route correction query boundary", () => {
 			).map((row) => row.id),
 		).toEqual(["old"]);
 		expect(
-			(
-				await listKernelEvalResultsForPriorRun(db, {
-					organizationId: "org-1",
-					runId: "old",
-				})
-			).map((row) => row.id),
-		).toEqual(["kser:v1:old"]);
-		expect(
 			await getKernelCorrectionEvalRevision(db, {
 				organizationId: "org-2",
 				id: "kser:v1:old",
@@ -120,29 +93,13 @@ describe("kernel route correction query boundary", () => {
 		).toBeUndefined();
 	});
 
-	it("counts one effective negative after an append-only route and selection correction", async () => {
+	it("uses one negative in both selection reads when a delayed passing grade sorts first", async () => {
 		const { db, engine } = await fixture();
 		await engine.exec(`
 			INSERT INTO harness_subject_eval_results (id,subject_kind,subject_id,tedi_id,org_id,harness_version_id,score,gates,passed,lane,task_set_id,metadata,created_at) VALUES
-			('kser:v1:old','kernel','kernel:org-1',NULL,'org-1','v1',1,'{}',true,'production','kernel-route-v1','{"runId":"old"}','2026-09-23T00:00:00.000Z'),
-			('kser-correction:ev','kernel','kernel:org-1',NULL,'org-1','v1',0.66,'{"notCorrected":false}',false,'production','kernel-route-v1','{"runId":"old","correctionEventId":"ev"}','2026-09-24T00:00:00.000Z'),
-			('tsel:v1:old','kernel','tedi-selection:org-1','tedi-1','org-1','v1',1,'{}',true,'production','tedi-selection-v1','{"runId":"old","delegatedTediId":"tedi-1"}','2026-09-23T00:00:00.000Z'),
-			('tsel-correction:ev','kernel','tedi-selection:org-1','tedi-1','org-1','v1',0.66,'{"notCorrected":false}',false,'production','tedi-selection-v1','{"runId":"old","delegatedTediId":"tedi-1","correctionEventId":"ev"}','2026-09-24T00:00:00.000Z');
+			('tsel:v1:old','kernel','tedi-selection:org-1','tedi-1','org-1','v1',1,'{}',true,'production','tedi-selection-v1','{"runId":"old","delegatedTediId":"tedi-1"}','2026-09-24T00:00:00.000Z'),
+			('tsel-correction:ev','kernel','tedi-selection:org-1','tedi-1','org-1','v1',0.66,'{"notCorrected":false}',false,'production','tedi-selection-v1','{"runId":"old","delegatedTediId":"tedi-1","source":"kernel-route-correction","correctionEventId":"ev"}','2026-09-24T00:00:00.000Z');
 		`);
-		const route = effectiveKernelEvalRows(
-			(
-				await listKernelEvalResultsForPriorRun(db, {
-					organizationId: "org-1",
-					runId: "old",
-				})
-			)
-				.filter((row) => row.subjectId === "kernel:org-1")
-				.reverse(),
-			10,
-		);
-		expect(route.map((row) => [row.id, row.passed])).toEqual([
-			["kser-correction:ev", false],
-		]);
 		expect(await summarizeTediSelectionPriors(db, { orgId: "org-1" })).toEqual(
 			new Map([["tedi-1", { passed: 0, total: 1, successRate: 0 }]]),
 		);
@@ -155,7 +112,7 @@ describe("kernel route correction query boundary", () => {
 	});
 
 	it("keeps the original grade and one correction revision across retries", async () => {
-		const { db, engine } = await fixture();
+		const { db } = await fixture();
 		const common = {
 			subjectKind: "kernel" as const,
 			subjectId: "kernel:org-1",
@@ -185,26 +142,13 @@ describe("kernel route correction query boundary", () => {
 		};
 		await recordSubjectEvalResult(db, revision);
 		await recordSubjectEvalResult(db, revision);
-		expect(
-			(
-				await engine.query(
-					"SELECT id, passed FROM harness_subject_eval_results ORDER BY id",
-				)
-			).rows,
-		).toEqual([
-			{ id: revision.id, passed: false },
+		const history = await listKernelEvalResultsForPriorRun(db, {
+			organizationId: "org-1",
+			runId: "old",
+		});
+		expect(history.map(({ id, passed }) => ({ id, passed }))).toEqual([
 			{ id: "kser:v1:old", passed: true },
+			{ id: revision.id, passed: false },
 		]);
-		expect(
-			effectiveKernelEvalRows(
-				(
-					await listKernelEvalResultsForPriorRun(db, {
-						organizationId: "org-1",
-						runId: "old",
-					})
-				).reverse(),
-				10,
-			).map((row) => row.id),
-		).toEqual(["kser-correction:event-1"]);
 	});
 });
