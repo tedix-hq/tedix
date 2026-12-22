@@ -4,9 +4,11 @@ import { savedDefaultOrganization } from "./agent-context-store";
 import {
 	type ExternalAgentStoreOptions,
 	type PendingBootstrapApproval,
+	profileSlotWorkspace,
 	resolveStoreDir,
 	type StoredExternalAgentProfile,
 	type StoredExternalAgentSession,
+	storedOrganizationId,
 } from "./external-agent-store";
 import {
 	credentialBinding,
@@ -212,27 +214,6 @@ export function externalAgentRepairTarget(
 	};
 }
 
-function storedOrganizationId(
-	entries: [string, StoredExternalAgentProfile][],
-	target?: string,
-) {
-	const ids = new Set(
-		entries
-			.filter(
-				([, p]) =>
-					!target ||
-					p.organizationId === target ||
-					p.organizationAliases?.includes(target),
-			)
-			.map(([, p]) => p.organizationId),
-	);
-	if (ids.size > 1)
-		throw new Error(
-			"Ambiguous enrollment organization; select its verified ID with --organization.",
-		);
-	return [...ids][0];
-}
-
 export function profileNamesOrganization(
 	profile: Pick<
 		StoredExternalAgentProfile,
@@ -248,11 +229,6 @@ export function profileNamesOrganization(
 			storedOrganizationId(workspaceProfiles(workspace), organization) ===
 				profile.organizationId)
 	);
-}
-
-/** The workspace a profile slot belongs to: `connect@org_x` is `connect`. */
-export function profileSlotWorkspace(slot: string): string {
-	return slot.split("@")[0]!;
 }
 
 export function readBootstrapApproval(

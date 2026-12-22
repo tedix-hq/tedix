@@ -44,6 +44,70 @@ describe("external-agent credential store", () => {
 		expect(readFileSync(path, "utf8")).toBe(original);
 	});
 
+	test("keeps the configured Lead session across an offline gap while pruning its idle peers", () => {
+		const configDir = mkdtempSync(join(tmpdir(), "tedix-external-agent-"));
+		dirs.push(configDir);
+		const options = { configDir };
+		const lead = {
+			...concurrentSession("codex:lead"),
+			startedAt: new Date(Date.now() - 13 * 60 * 60 * 1000).toISOString(),
+		};
+		const peer = {
+			...concurrentSession("codex:peer"),
+			startedAt: lead.startedAt,
+		};
+		writeFileSync(
+			join(configDir, "external-agents.json"),
+			JSON.stringify({
+				version: 2,
+				workspaces: {
+					connect: { ...concurrentProfile(), organizationAliases: ["team"] },
+					"connect@org": {
+						...concurrentProfile(),
+						sessions: {
+							[lead.externalSessionKey]: lead,
+							[peer.externalSessionKey]: peer,
+						},
+					},
+					"connect@other": {
+						...concurrentProfile(),
+						organizationId: "other",
+						sessions: { [lead.externalSessionKey]: lead },
+					},
+				},
+			}),
+		);
+		const configPath = join(configDir, "supervisor-lead.json");
+		writeFileSync(
+			configPath,
+			JSON.stringify({
+				enabled: true,
+				workspace: "connect",
+				organization: "team",
+				cwd: configDir,
+				playbook: "lead-playbook",
+				status: "lead-status",
+				executors: [{ executor: "codex", session: "lead" }],
+			}),
+		);
+
+		const triggerPruning = () =>
+			writeExternalAgentProfile("unrelated", concurrentProfile(), options);
+		triggerPruning();
+		expect(readExternalAgentProfile("connect@org", options)?.sessions).toEqual({
+			[lead.externalSessionKey]: lead,
+		});
+		expect(
+			readExternalAgentProfile("connect@other", options)?.sessions,
+		).toEqual({});
+
+		writeFileSync(configPath, JSON.stringify({ enabled: false }));
+		triggerPruning();
+		expect(readExternalAgentProfile("connect@org", options)?.sessions).toEqual(
+			{},
+		);
+	});
+
 	test("protects the profile secret and restricts cached credentials to their live session", () => {
 		const configDir = mkdtempSync(join(tmpdir(), "tedix-external-agent-"));
 		dirs.push(configDir);

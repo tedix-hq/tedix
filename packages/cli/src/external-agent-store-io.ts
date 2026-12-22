@@ -18,14 +18,17 @@ import {
 	type ExternalAgentStoreOptions,
 	LANE_AGENT_STORE_ENV,
 	type PendingBootstrapApproval,
+	profileSlotWorkspace,
 	resolveStoreDir,
 	type StoredExternalAgentProfile,
 	type StoredExternalAgentSession,
+	storedOrganizationId,
 } from "./external-agent-store";
 import {
 	credentialBinding,
 	credentialPath,
 } from "./external-agent-credentials-store";
+import { LEAD_CONFIG_FILE, leadConfigSchema } from "./supervise-lead-config";
 
 export function externalAgentStorePath(
 	options?: ExternalAgentStoreOptions,
@@ -212,13 +215,45 @@ export function mutateStore<T>(
  */
 export const SESSION_IDLE_RETENTION_MS = 12 * 60 * 60 * 1000;
 
+function leadSessionRetention(
+	entries: [string, StoredExternalAgentProfile][],
+	options?: ExternalAgentStoreOptions,
+) {
+	try {
+		const path = join(resolveStoreDir(options), LEAD_CONFIG_FILE);
+		const lead = leadConfigSchema.parse(JSON.parse(readFileSync(path, "utf8")));
+		const organizationId = storedOrganizationId(
+			entries.filter(([slot]) => profileSlotWorkspace(slot) === lead.workspace),
+			lead.organization,
+		);
+		return {
+			workspace: lead.workspace,
+			organizationId,
+			sessionKeys: new Set(
+				lead.executors.map(({ executor, session }) => `${executor}:${session}`),
+			),
+		};
+	} catch {
+		// Lead config and enrollment errors must not block store writes.
+		return undefined;
+	}
+}
+
 function pruneIdleSessions(
 	store: ExternalAgentStore,
 	options?: ExternalAgentStoreOptions,
 ): void {
 	const cutoff = Date.now() - SESSION_IDLE_RETENTION_MS;
-	for (const [slot, profile] of Object.entries(store.workspaces))
+	const profiles = Object.entries(store.workspaces);
+	const lead = leadSessionRetention(profiles, options);
+	for (const [slot, profile] of profiles) {
+		const isLeadProfile =
+			lead &&
+			profileSlotWorkspace(slot) === lead.workspace &&
+			profile.organizationId === lead.organizationId;
 		for (const [key, session] of Object.entries(profile.sessions)) {
+			// The preflight needs this registration before it can resume Lead.
+			if (isLeadProfile && lead.sessionKeys.has(key)) continue;
 			const started = Date.parse(session.startedAt);
 			// An unparseable timestamp is kept rather than guessed.
 			if (Number.isNaN(started)) continue;
@@ -237,4 +272,5 @@ function pruneIdleSessions(
 			rmSync(path, { force: true });
 			delete profile.sessions[key];
 		}
+	}
 }

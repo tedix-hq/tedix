@@ -1,6 +1,8 @@
 import { isAbsolute } from "node:path";
 import { z } from "zod";
 
+export const LEAD_CONFIG_FILE = "supervisor-lead.json";
+
 const text = z.string().trim().min(1);
 const executorSchema = z.object({
 	executor: z.enum([

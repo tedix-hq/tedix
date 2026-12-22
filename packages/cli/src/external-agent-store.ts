@@ -98,6 +98,32 @@ export interface ExternalAgentStore {
 	bootstrapApprovals?: Record<string, PendingBootstrapApproval>;
 }
 
+/** The workspace a profile slot belongs to: `connect@org_x` is `connect`. */
+export function profileSlotWorkspace(slot: string): string {
+	return slot.split("@")[0]!;
+}
+
+export function storedOrganizationId(
+	entries: [string, StoredExternalAgentProfile][],
+	target?: string,
+): string | undefined {
+	const ids = new Set(
+		entries
+			.filter(
+				([, profile]) =>
+					!target ||
+					profile.organizationId === target ||
+					profile.organizationAliases?.includes(target),
+			)
+			.map(([, profile]) => profile.organizationId),
+	);
+	if (ids.size > 1)
+		throw new Error(
+			"Ambiguous enrollment organization; select its verified ID with --organization.",
+		);
+	return [...ids][0];
+}
+
 /** A sandboxed lane reads only the store its dispatcher wrote for that lane. */
 export const LANE_AGENT_STORE_ENV = "TEDIX_LANE_AGENT_STORE";
 

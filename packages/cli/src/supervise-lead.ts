@@ -18,7 +18,11 @@ import {
 	supervisorTaskLaneId,
 } from "./dispatcher-health";
 import { alive, configDir, supervisorLog } from "./supervise-runtime";
-import { leadConfigSchema, type LeadRun } from "./supervise-lead-config";
+import {
+	LEAD_CONFIG_FILE,
+	leadConfigSchema,
+	type LeadRun,
+} from "./supervise-lead-config";
 import { leadRunner } from "./supervise-lead-runner";
 
 function readLeadJson(path: string) {
@@ -98,7 +102,7 @@ export class LeadDuty {
 
 	private async pass(): Promise<void> {
 		const root = configDir(this.deps.env);
-		const path = join(root, "supervisor-lead.json");
+		const path = join(root, LEAD_CONFIG_FILE);
 		if (!existsSync(path)) return;
 		const value = readLeadJson(path);
 		if (value.enabled === false) return;
