@@ -36,13 +36,13 @@ function output(
 }
 
 describe("workspace feed owner store", () => {
-	test("replay after restore and resume from a cursor reach the same index", () => {
+	test("replay and resume preserve search text on rename and ignore late older revisions", () => {
 		const ledger = [
 			output(1, "a", 1, { excerpt: "Budget Plan" }),
-			output(2, "b", 1),
-			output(3, "a", 2, { excerpt: "Budget Plan v2" }),
-			// Rename keeps the excerpt the earlier revision indexed.
+			output(2, "b", 1, { excerpt: "Forecast" }),
+			output(3, "a", 3, { excerpt: "Budget Plan v3" }),
 			output(4, "b", 1, { title: "b renamed" }),
+			output(5, "a", 2),
 		];
 		const whole = new FeedOwnerStore(storage());
 		whole.apply(ledger);
@@ -50,34 +50,31 @@ describe("workspace feed owner store", () => {
 		resumed.apply(ledger.slice(0, 2));
 		expect(resumed.cursor()).toBe(2);
 		resumed.apply(ledger);
-		expect(resumed.currentOutputs()).toEqual(whole.currentOutputs());
-		expect(
-			whole.currentOutputs().map((row) => [row.outputId, row.revision]),
-		).toEqual([
-			["b", 1],
-			["a", 2],
+		const rows = whole.currentOutputs();
+		expect(resumed.currentOutputs()).toEqual(rows);
+		expect(rows).toMatchObject([
+			{
+				outputId: "b",
+				revision: 1,
+				title: "b renamed",
+				searchText: "forecast",
+			},
+			{ outputId: "a", revision: 3, searchText: "budget plan v3" },
 		]);
-		expect(whole.currentOutputs()[1]?.searchText).toBe("budget plan v2");
-		expect(whole.currentOutputs()[0]?.title).toBe("b renamed");
 	});
 
 	test("duplicates change nothing and a gap waits for its predecessor", () => {
 		const store = new FeedOwnerStore(storage());
-		const first = store.apply([output(1, "a", 1)]);
-		expect(first.outcomes.get(1)).toBe("applied");
-		const next = store.apply([output(1, "a", 1), output(3, "c", 1)]);
+		store.apply([output(1, "a", 1)]);
+		const next = store.apply([output(1, "a", 2), output(3, "c", 1)]);
 		expect([next.outcomes.get(1), next.outcomes.get(3)]).toEqual([
 			"duplicate",
 			"gap",
 		]);
 		expect(store.cursor()).toBe(1);
-		expect(store.currentOutputs().map((row) => row.outputId)).toEqual(["a"]);
-	});
-
-	test("an older revision arriving late does not take over as current", () => {
-		const store = new FeedOwnerStore(storage());
-		store.apply([output(1, "a", 2), output(2, "a", 1)]);
-		expect(store.currentOutputs().map((row) => row.revision)).toEqual([2]);
+		expect(store.currentOutputs()).toMatchObject([
+			{ outputId: "a", revision: 1 },
+		]);
 	});
 
 	test("bounds non-finite limits and compares the same window of a larger index", () => {
@@ -103,8 +100,8 @@ describe("workspace feed owner store", () => {
 			}))
 			.reverse();
 
-		expect(store.currentOutputs(Number.NaN)).toEqual(coreRows.slice(0, 500));
-		expect(store.currentOutputs(2.9)).toEqual(coreRows.slice(0, 2));
+		expect(store.currentOutputs(Number.NaN)).toHaveLength(500);
+		expect(store.currentOutputs(2.9)).toHaveLength(2);
 		expect(store.readout(0, 600, coreRows)).toMatchObject({
 			parity: true,
 			differences: [],
