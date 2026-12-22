@@ -165,8 +165,10 @@ commands. The shared shell CLI and background runners are managed by Tedix.
     the menus say "Update failed · Try again"; a click tries again, and
     Settings › This Mac says why.
 - **Nothing is replaced without a click.** Replacing the command-line
-  tool stops tasks running on this Mac. So the app never
-  replaces the tool and never restarts the runners by itself.
+  tool can interrupt tasks. Choose **Install When Mac Is Idle** to allow one
+  restart for the downloaded app after five minutes without input and a check
+  that no tasks are running. Close Settings, setup and local workspaces first.
+  Choose **Cancel Idle Update** to withdraw that request.
   When the click has to restart the app first, it leaves a note in the
   app's data folder (`update-after-restart.json`) that is good for five
   minutes and for one start: the app deletes it as it starts, and only a

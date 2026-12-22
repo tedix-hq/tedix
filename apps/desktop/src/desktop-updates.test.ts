@@ -24,6 +24,7 @@ const bytes = "release archive";
 const sha256 = createHash("sha256").update(bytes).digest("hex");
 let release: string | undefined;
 let brokenDownload = false;
+let hangBeforeHeaders = false;
 let stalledDownload: ReadableStream<Uint8Array> | undefined;
 let cliProblem: string | undefined;
 let cli: SetupState["cli"] = {
@@ -37,11 +38,21 @@ const showRestarting = mock(async () => {
 	throw new Error("Could not start the installer");
 });
 
+let activeRuns = 1;
+mock.module("./status", () => ({
+	loadStatus: async () => ({
+		cliFound: true,
+		notes: [],
+		runners: [],
+		activeRuns,
+	}),
+}));
 mock.module("electron", () => ({
 	BaseWindow: class {},
 	BrowserWindow: class {},
 	ipcMain: {},
 	screen: {},
+	powerMonitor: { getSystemIdleTime: () => 301 },
 	clipboard: {},
 	Notification: class {},
 	nativeImage: {},
@@ -73,6 +84,7 @@ mock.module("electron", () => ({
 						{ name: `Tedix-${release}-darwin-${process.arch}.zip`, sha256 },
 					],
 				});
+			if (hangBeforeHeaders) return new Promise<Response>(() => {});
 			return new Response(
 				stalledDownload ?? (brokenDownload ? "broken archive" : bytes),
 			);
@@ -191,7 +203,7 @@ test("update entry and menu retain valid offers and keep failed steps actionable
 		cancel: cancelled,
 	});
 	const setTimer = globalThis.setTimeout;
-	// Shorten only the download idle timer; leave the check and retry timers alone.
+	// Shorten the header and stream deadlines without affecting retry timers.
 	const timer = spyOn(globalThis, "setTimeout").mockImplementation(
 		new Proxy(setTimer, {
 			apply(target, receiver, args) {
@@ -201,6 +213,10 @@ test("update entry and menu retain valid offers and keep failed steps actionable
 		}),
 	);
 	try {
+		hangBeforeHeaders = true;
+		await updates.checkForUpdates(true, true);
+		expect(updates.fetchFailure).toContain("did not respond");
+		hangBeforeHeaders = false;
 		await updates.checkForUpdates(true, true);
 		expectEntry("failed", /update.*try again/i);
 		expect(cancelled).toHaveBeenCalledTimes(1);
@@ -218,7 +234,34 @@ test("update entry and menu retain valid offers and keep failed steps actionable
 	await updates.checkForUpdates(true, true);
 	expectEntry("ready", /restart.*2\.0\.0/i);
 	expect(updates.checkFailure).toContain("503");
-	await updates.applyUpdate();
+	let idleCheck: (() => Promise<void>) | undefined;
+	const clock = spyOn(globalThis, "setTimeout").mockImplementation(
+		new Proxy(setTimer, {
+			apply(target, receiver, args) {
+				if (args[1] === 30_000) idleCheck = args[0];
+				return Reflect.apply(target, receiver, args);
+			},
+		}),
+	);
+	try {
+		const clickIdle = () => {
+			const items = menuItems[0]?.submenu as MenuItemConstructorOptions[];
+			const action = items.find((item) => item.label?.includes("Idle"))
+				?.click as () => void;
+			action();
+		};
+		clickIdle();
+		await idleCheck!();
+		expect(showRestarting).not.toHaveBeenCalled();
+		activeRuns = 0;
+		clickIdle();
+		await idleCheck!();
+		expect(showRestarting).not.toHaveBeenCalled();
+		clickIdle();
+		await idleCheck!();
+	} finally {
+		clock.mockRestore();
+	}
 	expect(showRestarting).toHaveBeenCalledTimes(1);
 	expectEntry("failed", /update.*try again/i);
 	const failure = updates.failure;

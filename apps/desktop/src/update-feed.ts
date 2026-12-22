@@ -33,16 +33,36 @@ async function get(
 	stop?: AbortSignal,
 ): Promise<Response> {
 	const timeout = AbortSignal.timeout(timeoutMs);
-	// The app's pages load through this same network code, so a check works
-	// whenever they do: after sleep, on a VPN or behind a proxy.
-	const response = await net.fetch(url, {
-		redirect: "error",
-		cache: "no-store",
-		signal: stop ? AbortSignal.any([timeout, stop]) : timeout,
-	});
-	if (!response.ok || !response.body)
-		throw new Error(`${url} answered ${response.status}`);
-	return response;
+	// Electron can leave net.fetch pending even after the signal aborts.
+	// Bound the wait for headers independently of the body progress timer.
+	const headers = new AbortController();
+	const timer = setTimeout(
+		() => headers.abort(new Error("The update server did not respond.")),
+		Math.min(timeoutMs, 60_000),
+	);
+	const signal = AbortSignal.any([
+		timeout,
+		headers.signal,
+		...(stop ? [stop] : []),
+	]);
+	let rejectAbort: () => void = () => {};
+	try {
+		const aborted = new Promise<never>((_, reject) => {
+			rejectAbort = () => reject(signal.reason);
+			signal.addEventListener("abort", rejectAbort, { once: true });
+		});
+		signal.throwIfAborted();
+		const response = await Promise.race([
+			net.fetch(url, { redirect: "error", cache: "no-store", signal }),
+			aborted,
+		]);
+		if (!response.ok || !response.body)
+			throw new Error(`${url} answered ${response.status}`);
+		return response;
+	} finally {
+		clearTimeout(timer);
+		signal.removeEventListener("abort", rejectAbort);
+	}
 }
 
 /** Reads which app is published. Downloads nothing. */

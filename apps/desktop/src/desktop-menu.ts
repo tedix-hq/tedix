@@ -5,6 +5,7 @@ import {
 	Notification,
 	type MenuItemConstructorOptions,
 	nativeImage,
+	powerMonitor,
 	shell,
 	Tray,
 } from "electron";
@@ -79,10 +80,68 @@ export function createDesktopMenu({
 }) {
 	const { applyUpdate, checkForUpdates, cliOffer } = updates;
 	let loginBadge = false;
+	let scheduled: { version: string; timer: NodeJS.Timeout } | undefined;
+
+	function cancelIdleInstall() {
+		clearTimeout(scheduled?.timer);
+		scheduled = undefined;
+	}
+
+	function idle() {
+		return (
+			!windowState.quitting &&
+			!windowState.localChosen &&
+			!windowState.setupWindow &&
+			!windowState.localSettings &&
+			!windowState.settingsView?.getVisible() &&
+			!getAppSignIn().waiting &&
+			!updates.updateCheck &&
+			!updates.applying &&
+			!updates.failure &&
+			!updates.fetchFailure &&
+			!restartState.pending &&
+			powerMonitor.getSystemIdleTime() >= 300
+		);
+	}
+
+	function scheduleIdleInstall(version: string) {
+		cancelIdleInstall();
+		const check = async () => {
+			if (scheduled?.version !== version || readyVersion() !== version) return;
+			const current = scheduled;
+			if (idle()) {
+				const { loadStatus } = await import("./status");
+				const snapshot = await loadStatus(true).catch(() => undefined);
+				// The user may cancel or return to the Mac during the scan.
+				if (scheduled !== current || readyVersion() !== version) return;
+				if (
+					snapshot?.cliFound &&
+					!snapshot.runnerFileProblem &&
+					!snapshot.notes.length &&
+					snapshot.runners.every((row) => !row.enabled || row.key) &&
+					snapshot.activeRuns === 0 &&
+					idle()
+				) {
+					cancelIdleInstall();
+					refreshMenu();
+					return applyUpdate();
+				}
+			}
+			current.timer = setTimeout(check, 30_000).unref();
+		};
+		scheduled = { version, timer: setTimeout(check, 30_000).unref() };
+	}
 
 	/** What the menus show that can change, so they are rebuilt only then. */
 	let menuKey: string | undefined;
 	function refreshMenu(): void {
+		if (
+			scheduled &&
+			(scheduled.version !== readyVersion() ||
+				updates.applying ||
+				updates.failure)
+		)
+			cancelIdleInstall();
 		const key = `${runnersItem().label}|${updateItems(true)
 			.map((item) => `${item.label}${item.enabled}`)
 			.join()}`;
@@ -114,6 +173,14 @@ export function createDesktopMenu({
 				{
 					label: `Restart and Install ${version}`,
 					click: () => void applyUpdate(),
+				},
+				{
+					label: scheduled ? "Cancel Idle Update" : "Install When Mac Is Idle",
+					click: () => {
+						if (scheduled) cancelIdleInstall();
+						else if (readyVersion() === version) scheduleIdleInstall(version);
+						refreshMenu();
+					},
 				},
 			];
 		if (cliOffer())
