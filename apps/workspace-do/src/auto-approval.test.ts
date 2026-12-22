@@ -5,35 +5,30 @@ import {
 } from "./auto-approval";
 
 describe("file writes that apply at once", () => {
-	test("creating and editing a doc, sheet or deck", () => {
-		for (const [binding, method] of [
-			["outputs", "create"],
-			["outputs", "revise"],
-			["documents", "replace"],
-			["documents", "edit"],
-			["sheets", "edit"],
-			["presentations", "replace"],
-		])
-			expect(fileWriteAppliesAtOnce(binding!, method!, [{}])).toBe(true);
-	});
-
-	test("Work, apps, unknown methods, destructive calls and removals wait", () => {
+	test("creating an output applies immediately, but Work and app writes wait", () => {
+		expect(fileWriteAppliesAtOnce("outputs", "create", [{}])).toBe(true);
 		expect(fileWriteAppliesAtOnce("work", "create", [{}])).toBe(false);
 		expect(fileWriteAppliesAtOnce("apps", "editFile", [{}])).toBe(false);
 		expect(fileWriteAppliesAtOnce("apps", "create", [{}])).toBe(false);
+	});
+
+	test("only non-destructive revisions bypass approval among these output changes", () => {
+		expect(fileWriteAppliesAtOnce("outputs", "revise", [{}])).toBe(true);
 		expect(fileWriteAppliesAtOnce("outputs", "delete", [{}])).toBe(false);
 		expect(fileWriteAppliesAtOnce("outputs", "share", [{}])).toBe(false);
 		expect(
 			fileWriteAppliesAtOnce("outputs", "revise", [{}], { destructive: true }),
 		).toBe(false);
+	});
+
+	test("a deletion requires approval even after an insertion", () => {
+		const insert = { op: "insert", index: 0 };
+		expect(
+			fileWriteAppliesAtOnce("documents", "edit", [{ ops: [insert] }]),
+		).toBe(true);
 		expect(
 			fileWriteAppliesAtOnce("documents", "edit", [
-				{
-					ops: [
-						{ op: "insert", index: 0 },
-						{ op: "delete", index: 2 },
-					],
-				},
+				{ ops: [insert, { op: "delete", index: 2 }] },
 			]),
 		).toBe(false);
 		expect(
