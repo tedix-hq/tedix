@@ -19,23 +19,12 @@ import {
 	pageCacheKey,
 } from "./tenant-page-cache";
 import {
-	deriveTenantInternalAuthToken,
-	rewriteTenantInternalAuthHeader,
-} from "./tenant-internal-auth";
-import {
-	deriveTenantHumanAuthKey,
-	forwardCmsHumanAssertion,
-} from "./tenant-human-auth";
-import {
 	diagnoseCmsProductSession,
 	diagnoseCmsTenantRejection,
 } from "./session-broker-diagnostics";
-import { getTenantEntrypoint, tenantLoaderRecovery } from "./tenant-entrypoint";
-import { tenantRuntimeCacheKey } from "./tenant-cache-key";
-import { fetchWithTenantLoaderRecovery } from "./tenant-loader-recovery";
-import { protectLeadFormIp } from "./lead-ip-hash";
 import { type ParentSpans, span } from "./tenant-timing";
 import { finishTenantResponse } from "./cms-site-response";
+import { prepareTenantRequest } from "./cms-tenant-routing";
 import { tenantPageCache, type WarmMarketingPage } from "./cms-warm-pages";
 
 export async function dispatchTenantRequest(options: {
@@ -91,91 +80,28 @@ export async function dispatchTenantRequest(options: {
 			}));
 		if (restoreEpoch === null) return cmsRestoreFenceResponse();
 		const publicPageEligible = pageCacheEligible(request, tenantUrl.pathname);
-		let tenantRequest = normalizedRequest;
-		const prepareTenant = async () => {
-			const internalAuthToken = await deriveTenantInternalAuthToken(
-				env.CMS_INTERNAL_AUTH_TOKEN,
-				slug,
-				bundle.version,
-				restoreEpoch,
-			);
-			const humanAuthKey =
-				org.humanAssertionBundleEtag === bundle.etag
-					? await deriveTenantHumanAuthKey({
-							sharedToken: env.CMS_INTERNAL_AUTH_TOKEN,
-							siteId: org.siteId,
-							slug,
-							bundleEtag: bundle.etag,
-						})
-					: undefined;
-			const tenantEntrypointArgs = {
-				invocation: "fetch" as const,
-				accountId,
-				r2Token,
-				bundle,
-				internalAuthToken,
-				humanAuthKey,
-				org,
-				slug,
-				restoreEpoch,
-				spans,
-			};
-			// Publication must also discard EmDash's isolate-lifetime settings cache.
-			const baseLoaderKey = `${tenantRuntimeCacheKey(slug, bundle, org, env, publicPageEligible ? pageRevision : undefined)}@restore:${restoreEpoch}`;
-			const fetchTenant = (tenantFetchRequest: Request) =>
-				fetchWithTenantLoaderRecovery(
-					tenantFetchRequest,
-					baseLoaderKey,
-					tenantLoaderRecovery,
-					(loaderKey) =>
-						getTenantEntrypoint(env, ctx, tenantEntrypointArgs, loaderKey),
-					() => {
-						console.warn("[cms-runtime] tenant loader clone version retry", {
-							tenant: slug,
-						});
-					},
-				);
-
-			// Authenticate the Studio internal-auth header here, in the parent that
-			// owns the shared secret, and hand the isolate only its own derived
-			// value. See ./tenant-internal-auth.
-			tenantRequest = rewriteTenantInternalAuthHeader(normalizedRequest, {
-				sharedToken: env.CMS_INTERNAL_AUTH_TOKEN,
-				tenantToken: internalAuthToken,
-			});
-			tenantRequest = await forwardCmsHumanAssertion({
-				original: normalizedPublicRequest,
-				tenantRequest,
-				sharedToken: env.CMS_INTERNAL_AUTH_TOKEN,
-				key: humanAuthKey,
-				expected: {
-					siteId: org.siteId,
-					slug,
-					bundleEtag: bundle.etag,
-					tenantId: org.descopeTenantId,
-				},
-			});
-			const protectedTenantRequest = await protectLeadFormIp(tenantRequest, {
-				originalRequest: request,
-				secret: env.LEAD_FORM_IP_HASH_HMAC_KEY,
-				slug,
-			});
-			if (protectedTenantRequest instanceof Response) {
-				return protectedTenantRequest;
-			}
-			tenantRequest = protectedTenantRequest;
-
-			return fetchTenant;
-		};
-		let prepared: Awaited<ReturnType<typeof prepareTenant>> | undefined;
-		// Every tenant dispatch goes through here, so the isolate only ever sees
-		// the request after internal-auth and lead-IP de-scoping.
+		let prepared: Awaited<ReturnType<typeof prepareTenantRequest>> | undefined;
+		// Cache hits can skip the loader and request preparation entirely.
 		const renderTenant = async (
 			select: (protectedRequest: Request) => Request = (r) => r,
 		): Promise<Response> => {
-			prepared ??= await prepareTenant();
-			if (prepared instanceof Response) return prepared;
-			return prepared(select(tenantRequest));
+			prepared ??= await prepareTenantRequest({
+				request,
+				normalizedPublicRequest,
+				normalizedRequest,
+				env,
+				ctx,
+				org,
+				slug,
+				bundle,
+				accountId,
+				r2Token,
+				restoreEpoch,
+				pageRevision: publicPageEligible ? pageRevision : undefined,
+				spans,
+			});
+			if (prepared.response) return prepared.response;
+			return prepared.fetchTenant(select(prepared.tenantRequest));
 		};
 
 		let loaderResponse: Response;
@@ -221,7 +147,12 @@ export async function dispatchTenantRequest(options: {
 					"request-not-eligible",
 				);
 			}
-			if (isSoftNotFound(loaderResponse, tenantRequest)) {
+			if (
+				isSoftNotFound(
+					loaderResponse,
+					prepared?.tenantRequest ?? normalizedRequest,
+				)
+			) {
 				loaderResponse = await span(spans, "loader.notFoundFetch", () =>
 					renderTenant(
 						(protectedRequest) =>
@@ -254,6 +185,7 @@ export async function dispatchTenantRequest(options: {
 			return new Response(`Loader error: ${loaderMsg}`, { status: 502 });
 		}
 
+		const tenantRequest = prepared?.tenantRequest ?? normalizedRequest;
 		const brokerDiagnostic = diagnoseCmsProductSession(request, {
 			projectId: env.DESCOPE_PROJECT_ID,
 			tenantId: org.descopeTenantId,

@@ -22,6 +22,10 @@ const runtimeSource = readFileSync(
 	join(repoRoot, "apps/cms-runtime/src/cms-tenant-dispatch.ts"),
 	"utf8",
 );
+const routingSource = readFileSync(
+	join(repoRoot, "apps/cms-runtime/src/cms-tenant-routing.ts"),
+	"utf8",
+);
 const entrypointSource = readFileSync(
 	join(repoRoot, "apps/cms-runtime/src/tenant-entrypoint.ts"),
 	"utf8",
@@ -207,38 +211,37 @@ assert.match(
 	"the isolate's CMS_INTERNAL_AUTH_TOKEN must come from the per-tenant derivation, not the shared secret",
 );
 
-// Tenant preparation is deferred (a page-cache hit never builds a loader), so
-// the ordering lives in `prepareTenant`: de-scope first, and only then hand
-// back the dispatcher. `renderTenant` is the single path to that dispatcher.
+// `renderTenant` must dispatch only the request prepared by the routing
+// helper, and return any lead-IP rejection without calling the isolate.
 assert.match(
-	runtimeSource,
-	/const prepareTenant = async \(\) => \{[\s\S]*?tenantRequest = rewriteTenantInternalAuthHeader\(normalizedRequest, \{[\s\S]{0,200}?sharedToken: env\.CMS_INTERNAL_AUTH_TOKEN[\s\S]*?protectLeadFormIp\(tenantRequest,[\s\S]*?if \(protectedTenantRequest instanceof Response\) \{\s*return protectedTenantRequest;\s*\}\s*tenantRequest = protectedTenantRequest;\s*return fetchTenant;\s*\};/,
+	routingSource,
+	/const internalRequest = rewriteTenantInternalAuthHeader\(normalizedRequest, \{[\s\S]{0,200}?sharedToken: env\.CMS_INTERNAL_AUTH_TOKEN[\s\S]*?const tenantRequest = await forwardCmsHumanAssertion\(\{[\s\S]*?tenantRequest: internalRequest,[\s\S]*?protectLeadFormIp\(tenantRequest,[\s\S]*?if \(protectedTenantRequest instanceof Response\) \{\s*return \{ tenantRequest, response: protectedTenantRequest \};\s*\}[\s\S]*?return \{ tenantRequest: protectedTenantRequest, fetchTenant \};/,
 	"the parent must apply both internal-auth and lead-IP de-scoping before tenant dispatch",
 );
 assert.match(
 	runtimeSource,
-	/prepared \?\?= await prepareTenant\(\);\s*if \(prepared instanceof Response\) return prepared;\s*return prepared\(select\(tenantRequest\)\);/,
+	/prepared \?\?= await prepareTenantRequest\(\{[\s\S]*?\}\);\s*if \(prepared\.response\) return prepared\.response;\s*return prepared\.fetchTenant\(select\(prepared\.tenantRequest\)\);/,
 	"the parent must apply both internal-auth and lead-IP de-scoping before tenant dispatch — renderTenant must prepare before it dispatches",
 );
 assert.equal(
-	runtimeSource.match(/\bprepared\(/g)?.length ?? 0,
+	runtimeSource.match(/\bfetchTenant\(/g)?.length ?? 0,
 	1,
 	"renderTenant must be the only caller of the prepared tenant dispatcher",
 );
 assert.equal(
-	runtimeSource.match(/\bfetchTenant\(/g)?.length ?? 0,
+	routingSource.match(/\bfetchTenant\(/g)?.length ?? 0,
 	0,
-	"fetchTenant must only be returned from prepareTenant, never called before de-scoping",
+	"fetchTenant must only be returned from prepareTenantRequest, never called before de-scoping",
 );
 
 assert.match(
-	runtimeSource,
+	routingSource,
 	/const fetchTenant = \(tenantFetchRequest: Request\) =>\s*fetchWithTenantLoaderRecovery\(\s*tenantFetchRequest,/,
 	"the tenant fetch helper must forward only its already-protected request",
 );
 
 assert.doesNotMatch(
-	runtimeSource,
+	`${runtimeSource}\n${routingSource}`,
 	/tenantEntrypoint\.fetch\(normalizedRequest\)/,
 	"the un-rewritten request must never reach a tenant isolate",
 );
