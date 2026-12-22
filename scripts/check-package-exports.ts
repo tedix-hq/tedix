@@ -8,55 +8,18 @@
  * Enforces Vite+ module specifiers in the same working-tree scan.
  */
 
-import { spawnSync } from "node:child_process";
-import { detachedGitEnv } from "./oss/git-env.ts";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type AstNode, lineAt, parseModule, walk } from "./oxc-ast.ts";
-
-/**
- * Every workspace that declares `exports` is checked; the list is discovered, not
- * curated. A workspace without `exports` (apps, private leaves) is skipped.
- */
-function discoverExportingPackageDirs(): string[] {
-	const root = readJson("package.json");
-	const globs = Array.isArray(root.workspaces)
-		? (root.workspaces as unknown[]).filter(
-				(entry): entry is string => typeof entry === "string",
-			)
-		: [];
-	const dirs: string[] = [];
-	for (const glob of globs) {
-		const parent = glob.endsWith("/*") ? glob.slice(0, -2) : glob;
-		if (!existsSync(parent)) continue;
-		for (const entry of readdirSync(parent, { withFileTypes: true })) {
-			if (!entry.isDirectory()) continue;
-			const dir = join(parent, entry.name);
-			const packageJsonPath = join(dir, "package.json");
-			if (!existsSync(packageJsonPath)) continue;
-			const exportsField = readJson(packageJsonPath).exports;
-			if (
-				!exportsField ||
-				typeof exportsField !== "object" ||
-				Array.isArray(exportsField)
-			) {
-				continue;
-			}
-			dirs.push(dir);
-		}
-	}
-	return dirs.sort();
-}
-
-const TEXT_SOURCE_EXTENSIONS = new Set([
-	".astro",
-	".js",
-	".jsx",
-	".mjs",
-	".mts",
-	".ts",
-	".tsx",
-]);
+import {
+	discoverExportingPackageDirs,
+	gitLsFiles,
+	readJson,
+} from "./package-export-files.ts";
+import {
+	exportKeyForSpecifier,
+	importedSpecifiers,
+} from "./package-export-specifiers.ts";
 
 // This unit test embeds intentionally invalid import statements as string
 // fixtures for the DB-access linter; they are not executable package imports.
@@ -68,71 +31,12 @@ type PackageInfo = {
 	exportKeys: Set<string>;
 };
 
-function gitLsFiles(): string[] {
-	const result = spawnSync(
-		"git",
-		["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-		{
-			encoding: "utf8",
-			env: detachedGitEnv(),
-			maxBuffer: 64 * 1024 * 1024,
-		},
-	);
-	if (result.status !== 0)
-		throw new Error(result.stderr || "git ls-files failed");
-	return result.stdout
-		.split("\0")
-		.filter((path) => isSourceTextFile(path) || /\.[cm]?[jt]sx?$/.test(path))
-		.filter((path) => existsSync(path) && statSync(path).isFile())
-		.sort();
-}
-
-function extension(path: string): string {
-	const dot = path.lastIndexOf(".");
-	return dot === -1 ? "" : path.slice(dot);
-}
-
-function isSourceTextFile(path: string): boolean {
-	return TEXT_SOURCE_EXTENSIONS.has(extension(path));
-}
-
-function readJson(path: string): Record<string, unknown> {
-	return JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
-}
-
 function collectStringTargets(value: unknown): string[] {
 	if (typeof value === "string") return [value];
 	if (!value || typeof value !== "object") return [];
 	return Object.values(value as Record<string, unknown>).flatMap((entry) =>
 		collectStringTargets(entry),
 	);
-}
-
-function exportKeyForSpecifier(packageName: string, specifier: string): string {
-	return specifier === packageName
-		? "."
-		: `.${specifier.slice(packageName.length)}`;
-}
-
-function stripComments(source: string): string {
-	return source
-		.replace(/\/\*[\s\S]*?\*\//g, "")
-		.replace(/(^|[^:])\/\/.*$/gm, "$1");
-}
-
-export function importedSpecifiers(source: string): string[] {
-	const withoutComments = stripComments(source);
-	const out = new Set<string>();
-	const staticImportExport =
-		/\b(?:import|export)\s+(?:type\s+)?(?:[^'";]*?\s+from\s+)?["']([^"']+)["']/g;
-	const dynamicImport = /\bimport\s*\(\s*["']([^"']+)["']\s*\)/g;
-	for (const match of withoutComments.matchAll(staticImportExport)) {
-		if (match[1]) out.add(match[1]);
-	}
-	for (const match of withoutComments.matchAll(dynamicImport)) {
-		if (match[1]) out.add(match[1]);
-	}
-	return [...out].sort();
 }
 
 function lineNumber(text: string, needle: string): number {

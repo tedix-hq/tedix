@@ -37,6 +37,8 @@
 		"billing-catalog.test.ts",
 		"check-package-boundaries.ts",
 		"check-package-exports.ts",
+		"package-export-files.ts",
+		"package-export-specifiers.ts",
 		"../apps/api/scripts/billing/reconcile-stripe.ts",
 		"../apps/api/scripts/billing/plan-migration.ts",
 		"../apps/api/scripts/billing/plan-migration.test.ts",
