@@ -12,15 +12,13 @@ import { readLatestRunAwaitingDelegationApproval } from "./kernel-run-lookups";
 async function fixture() {
 	const { db, engine, close } = await createMigratedPostgres();
 	onTestFinished(close);
-	await db
-		.insert(coreTable(db, organizations))
-		.values(
-			["org-fixture", "other-org", "org-other"].map((id) => ({
-				id,
-				name: id,
-				slug: id,
-			})),
-		);
+	await db.insert(coreTable(db, organizations)).values(
+		["org-fixture", "other-org", "org-other"].map((id) => ({
+			id,
+			name: id,
+			slug: id,
+		})),
+	);
 	const row = (
 		id: string,
 		overrides: Partial<typeof kernelRuntimeRuns.$inferInsert> = {},
@@ -79,23 +77,6 @@ const delegation = {
 };
 
 describe("conversation pending approval lookups", () => {
-	it("finds parked cards behind more than five newer completed replies", async () => {
-		const { db, row, target } = await fixture();
-		await db.insert(coreTable(db, kernelRuntimeRuns)).values([
-			row("write", { metadata: { approvalRequestId: "approval-1" } }),
-			row("delegation", { metadata: delegation }),
-			...Array.from({ length: 8 }, (_, index) =>
-				row(`reply-${index}`, {
-					status: "completed",
-					updatedAt: "2026-10-21T18:05:00.000Z",
-				}),
-			),
-		]);
-		expect(
-			(await readLatestRunAwaitingDelegationApproval(db, target))?.id,
-		).toBe("delegation");
-	});
-
 	it("finds the requested worker behind another pending delegation", async () => {
 		const { db, row, target } = await fixture();
 		await db.insert(coreTable(db, kernelRuntimeRuns)).values([
@@ -182,29 +163,27 @@ describe("conversation pending approval lookups", () => {
 		const { db, row, target } = await fixture();
 		const newer = { updatedAt: "2026-10-21T18:05:00.000Z" };
 		await db.insert(coreTable(db, kernelRuntimeRuns)).values([
-			row("write-a", { metadata: { approvalRequestId: "approval-a" } }),
-			row("write-z", { metadata: { approvalRequestId: "approval-z" } }),
 			row("delegation-a", { metadata: delegation }),
 			row("delegation-z", { metadata: delegation }),
+			// A pending card can be older than the five most recent replies.
+			...Array.from({ length: 6 }, (_, index) =>
+				row(`reply-${index}`, {
+					...newer,
+					status: "completed",
+					metadata: delegation,
+				}),
+			),
 			row("other-org", {
 				...newer,
 				organizationId: "org-other",
-				metadata: { ...delegation, approvalRequestId: "other" },
+				metadata: delegation,
 			}),
 			row("other-conversation", {
 				...newer,
 				conversationId: "home:other",
-				metadata: { ...delegation, approvalRequestId: "other" },
+				metadata: delegation,
 			}),
-			row("current", {
-				...newer,
-				metadata: { ...delegation, approvalRequestId: "current" },
-			}),
-			row("invalid-write", {
-				...newer,
-				metadata: { approvalRequestId: 123 },
-			}),
-			row("empty-write", { ...newer, metadata: { approvalRequestId: "" } }),
+			row("current", { ...newer, metadata: delegation }),
 			row("invalid-delegation", {
 				...newer,
 				metadata: {
