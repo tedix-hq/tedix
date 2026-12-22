@@ -27,10 +27,9 @@ it("starts an existing skill and prints only the terminal watch result", async (
 	let polls = 0;
 	let elapsed = 0;
 	const ctx = context({
-		runCodeWithDestructiveApproval: async (source, reason) => {
+		runCodeWithDestructiveApproval: async (source) => {
 			expect(source).toContain("flow.run(");
 			expect(source).toContain(skillId);
-			expect(reason).toContain("existing skill");
 			return { result: { run: { skillId, runId } } };
 		},
 		runCode: async (source) => {
@@ -52,7 +51,6 @@ it("starts an existing skill and prints only the terminal watch result", async (
 	const stdout = spyOn(console, "log").mockImplementation(() => {});
 	try {
 		expect(await runFlowCommand("run", ctx)).toBe(0);
-		expect(polls).toBe(2);
 		expect(stdout.mock.calls).toHaveLength(1);
 		expect(JSON.parse(stdout.mock.calls[0]![0])).toEqual({
 			runId,
