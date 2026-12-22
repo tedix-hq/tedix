@@ -109,16 +109,10 @@ function arrange(events: GraphProjectionOutboxEvent[]): void {
 	queryMocks.getGraphProjectionCursor.mockResolvedValue(0);
 	queryMocks.readGraphProjectionBatch.mockResolvedValue(events);
 	queryMocks.advanceGraphProjectionCursor.mockResolvedValue(true);
-	queryMocks.recordGraphProjectionFailure.mockResolvedValue({
-		attemptCount: 1,
-		poisoned: false,
-		nextAttemptAt: "2026-07-27T00:00:02.000Z",
-	});
-	queryMocks.releaseGraphProjectionLease.mockResolvedValue(undefined);
 	queryMocks.renewGraphProjectionLease.mockResolvedValue(true);
 }
 
-describe("durable graph projection drain", () => {
+describe("direct graph projection drain", () => {
 	it("does not hydrate or acknowledge after a newer repair rotates the epoch", async () => {
 		const pending = outbox(6, "fact", "delete", "fact-1");
 		arrange([pending]);
@@ -135,12 +129,9 @@ describe("durable graph projection drain", () => {
 		});
 
 		expect(result).toMatchObject({
-			acquired: true,
 			processed: 0,
 			blocked: "epoch_changed",
-			failedSequence: null,
 		});
-		expect(queryMocks.getGraphProjectionCursor).not.toHaveBeenCalled();
 		expect(queryMocks.readGraphProjectionBatch).not.toHaveBeenCalled();
 		expect(deleteFact).not.toHaveBeenCalled();
 		expect(queryMocks.recordGraphProjectionFailure).not.toHaveBeenCalled();
@@ -173,17 +164,13 @@ describe("durable graph projection drain", () => {
 			processed: 0,
 			cursorAfter: 0,
 		});
-		expect(queryMocks.recordGraphProjectionFailure).toHaveBeenCalledWith(
-			expect.anything(),
-			factDelete,
-			projectionError,
-		);
-		expect(queryMocks.recordGraphProjectionFailure).toHaveBeenCalledWith(
-			expect.anything(),
-			domainDelete,
-			projectionError,
-		);
-		expect(queryMocks.advanceGraphProjectionCursor).not.toHaveBeenCalled();
+		for (const event of [factDelete, domainDelete]) {
+			expect(queryMocks.recordGraphProjectionFailure).toHaveBeenCalledWith(
+				expect.anything(),
+				event,
+				projectionError,
+			);
+		}
 	});
 
 	it("revokes a resolution with its canonical validity cutoff", async () => {
@@ -208,12 +195,11 @@ describe("durable graph projection drain", () => {
 			projectionEpoch: PROJECTION_EPOCH,
 		});
 
-		expect(revokeEntityResolution).toHaveBeenCalledWith(
+		expect(revokeEntityResolution).toHaveBeenCalledExactlyOnceWith(
 			"resolution-1",
 			"org-1",
 			validTo,
 		);
-		expect(revokeEntityResolution).toHaveBeenCalledTimes(1);
 		expect(result).toMatchObject({
 			blocked: null,
 			processed: 1,
