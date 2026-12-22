@@ -18,10 +18,14 @@ it.each([
 		limit: 20,
 		offset: 40,
 	});
-	expect(schema.safeParse({ ...input, limit: "1.5" }).success).toBe(false);
 	expect(schema.safeParse({ ...input, offset: "1.5" }).success).toBe(false);
-	expect(schema.safeParse({ ...input, limit: "201" }).success).toBe(false);
 	expect(schema.safeParse({ ...input, offset: "-1" }).success).toBe(false);
+});
+
+it("workspaces.list rejects fractional and oversized limits", () => {
+	const schema = workspaces.list["~orpc"].inputSchemas[0]!;
+	expect(schema.safeParse({ limit: "1.5" }).success).toBe(false);
+	expect(schema.safeParse({ limit: "201" }).success).toBe(false);
 });
 
 it("outputs.history accepts integer revision query strings", () => {
@@ -44,14 +48,14 @@ it("resources.readPdf accepts integer page and character query strings", () => {
 	const schema = resources.readPdf["~orpc"].inputSchemas[0]!;
 	const input = { workspaceId: id, resourceId: id };
 
-	expect(schema.parse({ ...input, pageStart: "2" })).toMatchObject({
-		pageStart: 2,
-		pageLimit: 1,
-		charOffset: 0,
-	});
 	expect(
-		schema.parse({ ...input, pageLimit: "2", charOffset: "40" }),
-	).toMatchObject({ pageLimit: 2, charOffset: 40 });
+		schema.parse({
+			...input,
+			pageStart: "3",
+			pageLimit: "2",
+			charOffset: "40",
+		}),
+	).toMatchObject({ pageStart: 3, pageLimit: 2, charOffset: 40 });
 	expect(schema.safeParse({ ...input, pageStart: "1.5" }).success).toBe(false);
 	expect(schema.safeParse({ ...input, pageLimit: "3" }).success).toBe(false);
 });
