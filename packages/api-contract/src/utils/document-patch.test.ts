@@ -55,6 +55,7 @@ describe("document block patches over rich text", () => {
 			workspaceId: "11111111-1111-4111-8111-111111111111",
 			resourceId: "22222222-2222-4222-8222-222222222222",
 		};
+		const untouchedBlocks = content.blocks.slice(1);
 		const patched = applyDocumentBlockPatch(content, [
 			{ op: "replace", index: 0, block: { type: "paragraph", text: "Edited" } },
 		]);
@@ -66,6 +67,9 @@ describe("document block patches over rich text", () => {
 			literal,
 		]);
 		expect(patched.file).toEqual(content.file);
-		expect(patched.blocks).toEqual(blocksFromRichText(patched.richText!));
+		expect(patched.blocks).toEqual([
+			{ type: "paragraph", text: "Edited" },
+			...untouchedBlocks,
+		]);
 	});
 });
