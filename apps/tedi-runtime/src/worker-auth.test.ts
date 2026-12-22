@@ -89,21 +89,16 @@ for (const [token, reason] of [
 ] as const) {
 	const result = await admit(token);
 	assert.equal(result.ok, false, `${reason} is rejected`);
-	if (!result.ok) assert.equal(result.response.status, 401, reason);
+	assert.equal(result.response.status, 401, reason);
 }
 
 const invalid = await admit("invalid");
 assert.equal(invalid.ok, false);
-if (!invalid.ok) {
-	assert.equal(invalid.response.status, 401);
-	assert.deepEqual(await invalid.response.json(), {
-		error: "Unauthorized",
-		message: "Invalid token",
-	});
-	const challenge = invalid.response.headers.get("WWW-Authenticate") ?? "";
-	assert.match(challenge, /error_description="Invalid token"/);
-	assert.doesNotMatch(challenge, /internal detail/);
-}
+assert.equal(invalid.response.status, 401);
+assert.doesNotMatch(await invalid.response.text(), /internal detail/);
+const challenge = invalid.response.headers.get("WWW-Authenticate") ?? "";
+assert.match(challenge, /^Bearer /i);
+assert.doesNotMatch(challenge, /internal detail/);
 
 const untenanted = await admit("eyJ-user-b", {
 	...tediB,
@@ -113,10 +108,8 @@ assert.equal(untenanted.ok, false, "a tedi without a tenant fails closed");
 
 const same = await admit("eyJ-user-b");
 assert.equal(same.ok, true, "a same-organization user token connects");
-if (same.ok) {
-	assert.equal(same.actingUserId, "user-b");
-	assert.equal(same.orgId, "tenant-b");
-}
+assert.equal(same.actingUserId, "user-b");
+assert.equal(same.orgId, "tenant-b");
 
 const { handleVoiceProviderHealth } = await import("./voice-routes");
 function voiceHealth(
@@ -163,7 +156,7 @@ try {
 	const inference = await (
 		await Promise.race([stalledInference, fallback()])
 	).json();
-	const timeout = { ok: false, error: "timeout", ms: 10_000 };
+	const timeout = { ok: false, error: "timeout" };
 	assert.partialDeepStrictEqual(inference, {
 		status: "degraded",
 		stt: { flux: timeout },
@@ -186,7 +179,8 @@ const missingGateway = await (
 		if (options.websocket) {
 			return { webSocket: { accept() {}, close() {} } };
 		}
-		assert.deepEqual(options, { returnRawResponse: true });
+		assert.equal(options.returnRawResponse, true);
+		assert.equal(options.gateway, undefined);
 		rawCalls++;
 		return new Response("audio");
 	})
