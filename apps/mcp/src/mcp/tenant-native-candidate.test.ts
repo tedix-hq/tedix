@@ -80,64 +80,39 @@ describe("resolveNativePolicyCandidate mount reuse", () => {
 				defaultAsk: true,
 			},
 		});
+		prepare.mockImplementation(async () => ({
+			descriptor: {
+				sourceAppId: "src",
+				sourceToolRowId: "row-1",
+				effectiveToolDigest: "digest",
+			},
+			descriptorDigest: await tenantPolicyDescriptorDigest({ mount: "m" }),
+		}));
 	});
 
-	it("reuses the mount across calls but resolves it afresh to revalidate", async () => {
+	it("reuses the mount across calls and refreshes both mount and authority on revalidation", async () => {
 		const app = "root-reuse";
-		prepare.mockImplementation(async () => ({
-			descriptor: {
-				sourceAppId: "src",
-				sourceToolRowId: "row-1",
-				effectiveToolDigest: "digest",
-			},
-			descriptorDigest: await tenantPolicyDescriptorDigest({ mount: "m" }),
-		}));
 		const first = await resolveNativePolicyCandidate(agent(app), tool, {});
-		const second = await resolveNativePolicyCandidate(agent(app), tool, {});
-		expect(first).not.toBeNull();
-		expect(second).not.toBeNull();
+		expect(authority.mock.lastCall?.[2].fresh).toBe(false);
+		await expect(
+			resolveNativePolicyCandidate(agent(app), tool, {}),
+		).resolves.not.toBeNull();
 		expect(prepare).toHaveBeenCalledTimes(1);
-		await expect(first!.revalidate()).resolves.toBe(true);
+
+		await expect(first?.revalidate()).resolves.toBe(true);
 		expect(prepare).toHaveBeenCalledTimes(2);
+		expect(authority.mock.lastCall?.[2].fresh).toBe(true);
 	});
 
-	it("asks the provider afresh only when revalidating", async () => {
-		prepare.mockImplementation(async () => ({
-			descriptor: {
-				sourceAppId: "src",
-				sourceToolRowId: "row-1",
-				effectiveToolDigest: "digest",
-			},
-			descriptorDigest: await tenantPolicyDescriptorDigest({ mount: "m" }),
-		}));
-		const candidate = await resolveNativePolicyCandidate(
-			agent("root-fresh"),
-			tool,
-			{},
-		);
-		expect(authority).toHaveBeenLastCalledWith(
-			expect.anything(),
-			expect.anything(),
-			{
-				fresh: false,
-			},
-		);
-		await candidate!.revalidate();
-		expect(authority).toHaveBeenLastCalledWith(
-			expect.anything(),
-			expect.anything(),
-			{
-				fresh: true,
-			},
-		);
-	});
-
-	it("does not keep a mount that failed to resolve", async () => {
+	it("recovers on the next lookup after a missing mount", async () => {
 		const app = "root-failed";
-		prepare.mockResolvedValue(null);
-		await resolveNativePolicyCandidate(agent(app), tool, {});
-		await resolveNativePolicyCandidate(agent(app), tool, {});
-		expect(prepare).toHaveBeenCalledTimes(2);
+		prepare.mockResolvedValueOnce(null);
+		await expect(
+			resolveNativePolicyCandidate(agent(app), tool, {}),
+		).resolves.toBeNull();
+		await expect(
+			resolveNativePolicyCandidate(agent(app), tool, {}),
+		).resolves.not.toBeNull();
 	});
 
 	it("uses the session's negative fence result in both policy checks", async () => {
