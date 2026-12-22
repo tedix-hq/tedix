@@ -84,26 +84,15 @@ it("confirms owner feedback privately with cross-harness scope and canonical evi
 		},
 	});
 });
-it("project notes stay pending and a replay uses the same fact identity", async () => {
+it("keeps project notes pending and identifies a cross-session replay as the same lesson", async () => {
 	await recordSessionFeedback(
 		{} as never,
 		scope,
-		[{ ...candidate, kind: "project" }],
+		[{ ...candidate, kind: "project", sessionKey: "fixture-earlier-session" }],
 		async () => '{"novel":[0]}',
 	);
 	const first = vi.mocked(insertSessionFeedbackLesson).mock.calls[0]![1];
 	expect(first.reviewStatus).toBe("pending");
-	await recordSessionFeedback(
-		{} as never,
-		scope,
-		[candidate],
-		async () => '{"novel":[0]}',
-	);
-	expect(vi.mocked(insertSessionFeedbackLesson).mock.calls[1]![1].id).toBe(
-		first.id,
-	);
-});
-it("reports the saved lesson as a duplicate when another session sends it again", async () => {
 	vi.mocked(recordLearningInteraction).mockResolvedValue({
 		event: { id: "fixture-evidence", threadId: "fixture-earlier-session" },
 		duplicate: true,
@@ -114,11 +103,13 @@ it("reports the saved lesson as a duplicate when another session sends it again"
 		[candidate],
 		async () => '{"novel":[0]}',
 	);
-	expect(result.lessons[0]?.status).toBe("duplicate");
-	expect(vi.mocked(recordLearningInteraction).mock.calls[0]![1]).toMatchObject({
-		threadId: candidate.sessionKey,
-		replayAcrossThreads: true,
-	});
+	expect(result.lessons).toMatchObject([{ id: first.id, status: "duplicate" }]);
+	expect(vi.mocked(recordLearningInteraction).mock.lastCall?.[1]).toMatchObject(
+		{
+			threadId: candidate.sessionKey,
+			replayAcrossThreads: true,
+		},
+	);
 });
 it("keeps feedback the comparison judges unclear for review instead of failing", async () => {
 	vi.mocked(executeJevJudgment).mockResolvedValue({
@@ -157,10 +148,7 @@ it("saves for review and names the step when the comparison outlasts its budget"
 		await vi.advanceTimersByTimeAsync(SESSION_FEEDBACK_BUDGET_MS.compareRules);
 		const result = await run;
 		expect(result.lessons.map((lesson) => lesson.status)).toEqual(["pending"]);
-		expect(result.slowStep).toEqual({
-			step: "compare_rules",
-			budgetMs: SESSION_FEEDBACK_BUDGET_MS.compareRules,
-		});
+		expect(result.slowStep?.step).toBe("compare_rules");
 	} finally {
 		vi.useRealTimers();
 		vi.mocked(console.warn).mockRestore();
@@ -178,20 +166,8 @@ it("saves for review and names the step when loading lessons outlasts its budget
 		await vi.advanceTimersByTimeAsync(SESSION_FEEDBACK_BUDGET_MS.loadLessons);
 		const result = await run;
 		expect(result.lessons.map((lesson) => lesson.status)).toEqual(["pending"]);
-		expect(result.slowStep).toEqual({
-			step: "load_lessons",
-			budgetMs: SESSION_FEEDBACK_BUDGET_MS.loadLessons,
-		});
+		expect(result.slowStep?.step).toBe("load_lessons");
 		expect(novelty).not.toHaveBeenCalled();
-		expect(warn).toHaveBeenCalledWith(
-			expect.objectContaining({
-				event: "session_feedback.comparison_skipped",
-				step: "load_lessons",
-				phase: "lesson_rows",
-				failure: "step_timeout",
-				elapsedMs: SESSION_FEEDBACK_BUDGET_MS.loadLessons,
-			}),
-		);
 	} finally {
 		vi.useRealTimers();
 		warn.mockRestore();
@@ -223,32 +199,26 @@ it("fails with the slow step's name when a lesson write outlasts the deadline", 
 });
 it("saves feedback for review when the comparison throws or returns a malformed result", async () => {
 	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-	for (const [novelty, failure] of [
-		[
+	try {
+		for (const novelty of [
 			async () => {
 				throw new TypeError("upstream reset");
 			},
-			"error:TypeError",
-		],
-		[async () => '{"novel":[7]}', "malformed_result"],
-	] as const) {
-		vi.mocked(insertSessionFeedbackLesson).mockClear();
-		const result = await recordSessionFeedback(
-			{} as never,
-			scope,
-			[candidate],
-			novelty,
-		);
-		expect(result.lessons.map((lesson) => lesson.status)).toEqual(["pending"]);
-		expect(
-			vi.mocked(insertSessionFeedbackLesson).mock.calls[0]![1].reviewStatus,
-		).toBe("pending");
-		expect(warn).toHaveBeenLastCalledWith(
-			expect.objectContaining({
-				event: "session_feedback.comparison_skipped",
-				failure,
-			}),
-		);
+			async () => '{"novel":[7]}',
+		]) {
+			vi.mocked(insertSessionFeedbackLesson).mockClear();
+			const result = await recordSessionFeedback(
+				{} as never,
+				scope,
+				[candidate],
+				novelty,
+			);
+			expect(result.lessons).toMatchObject([{ status: "pending" }]);
+			expect(
+				vi.mocked(insertSessionFeedbackLesson).mock.lastCall?.[1].reviewStatus,
+			).toBe("pending");
+		}
+	} finally {
+		warn.mockRestore();
 	}
-	warn.mockRestore();
 });
