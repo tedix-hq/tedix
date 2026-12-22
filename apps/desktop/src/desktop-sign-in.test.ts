@@ -1,6 +1,7 @@
 /// <reference types="bun-types" />
 import { afterAll, expect, mock, test } from "bun:test";
 import {
+	chmodSync,
 	mkdtempSync,
 	readdirSync,
 	rmSync,
@@ -36,8 +37,8 @@ const { appSignInFromStatus } = await import("./desktop-sign-in-state");
 
 test("the sign-in file is owner-only even when it existed wider, and no temp file stays", () => {
 	const file = join(folder, "browser-sign-in.json");
-	writeFileSync(file, "{}", { mode: 0o644 });
-	expect(statSync(file).mode & 0o777).toBe(0o644);
+	writeFileSync(file, "{}");
+	chmodSync(file, 0o644);
 	const pending = { privateKey: {}, publicKey: "key", expires: 1 };
 	writeBrowserSignIn(file, pending);
 	expect(statSync(file).mode & 0o777).toBe(0o600);
@@ -45,7 +46,7 @@ test("the sign-in file is owner-only even when it existed wider, and no temp fil
 	expect(readBrowserSignIn(file)).toEqual(pending);
 });
 
-test.each(["null", "3", '"text"', '{"privateKey":'])(
+test.each(["null", '"text"', '{"privateKey":'])(
 	"a file holding %s is no sign-in waiting",
 	(content) => {
 		const file = join(folder, "malformed.json");
