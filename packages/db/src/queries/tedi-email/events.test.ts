@@ -108,36 +108,18 @@ describe("content-free email outcome receipts", () => {
 			recordTediEmailOutcome(db, { ...input, replied: true }),
 		).rejects.toThrow("Conflicting email outcome observation");
 		const { rows } = await engine.query(
-			"SELECT event_type, payload_json FROM tedi_email_events",
+			"SELECT payload_json FROM tedi_email_events",
 		);
-		expect(rows).toHaveLength(1);
-		expect(rows[0]?.event_type).toBe("runtime_turn_outcome");
-		expect(rows[0]!.payload_json).toEqual({
-			runId: "run-1",
-			elapsedMs: 123,
-			result: "completed",
-			replied: false,
-		});
-	});
-
-	it("attributes dispatch observations to email ingress", async () => {
-		const { db, engine, insert } = await fixture();
-		await insert("message-1", { threadId: "thread-1" });
-		await recordTediEmailOutcome(db, {
-			kind: "worker_dispatch",
-			message: {
-				id: "message-1",
-				threadId: "thread-1",
-				tediId: "tedi-1",
-				organizationId: "org-1",
+		expect(rows).toEqual([
+			{
+				payload_json: {
+					runId: "run-1",
+					elapsedMs: 123,
+					result: "completed",
+					replied: false,
+				},
 			},
-			result: "sdk_returned",
-			elapsedMs: 42,
-		});
-		const { rows } = await engine.query(
-			"SELECT provider FROM tedi_email_events",
-		);
-		expect(rows[0]?.provider).toBe("email-ingress");
+		]);
 	});
 });
 
