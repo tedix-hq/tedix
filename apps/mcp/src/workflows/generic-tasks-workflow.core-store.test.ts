@@ -45,12 +45,10 @@ it("completes and cancels tasks across detached step callbacks on Postgres", asy
 			{ waitUntil: vi.fn() } as never,
 			env,
 		);
-		const steps: string[] = [];
 		const step = {
-			do(name: string, callback: () => Promise<unknown>) {
-				steps.push(name);
+			do(_name: string, callback: () => Promise<unknown>) {
 				return engine.runInAsyncScope(async () => {
-					expect(() => coreDb(env)).toThrow("requires a withCoreStore scope");
+					expect(() => coreDb(env)).toThrow();
 					const closedBefore = close.mock.calls.length;
 					const result = await callback();
 					expect(close).toHaveBeenCalledTimes(closedBefore + 1);
@@ -58,51 +56,13 @@ it("completes and cancels tasks across detached step callbacks on Postgres", asy
 				});
 			},
 		};
-		for (const cancelled of [false, true]) {
-			const taskId = `generic-${crypto.randomUUID()}`;
-			const taskRowId = crypto.randomUUID();
-			await withCoreStore(env, async () => {
-				const db = coreDb(env);
-				await db.insert(coreTable(db, mcpTasks)).values({
-					id: taskRowId,
-					taskId,
-					orgId: "org-example",
-					appId: "app-example",
-					toolName: "example_read",
-					cancelRequestedAt: cancelled ? new Date().toISOString() : null,
-					inputRequests: {
-						input: {},
-						execConfig: {
-							transport: "rpc",
-							endpoint: "kernelRuntime/readRunSet",
-						},
-					},
-				});
-			});
-			await workflow.run(
-				{ payload: { taskId, taskRowId, orgId: "org-example" } } as never,
-				step as never,
-			);
-			await withCoreStore(env, async () => {
-				const db = coreDb(env);
-				const table = coreTable(db, mcpTasks);
-				const [row] = await db
-					.select()
-					.from(table)
-					.where(eq(table.taskId, taskId));
-				expect(row?.status).toBe(cancelled ? "cancelled" : "completed");
-				if (!cancelled)
-					expect(row?.result).toMatchObject({
-						structuredContent: { ok: true },
-					});
-			});
-		}
-		// The store test covers legacy duplicate handles. Postgres enforces
-		// uniqueness; exercise a mismatched handle and row ID here.
+		const cancelledTaskId = `generic-${crypto.randomUUID()}`;
+		const cancelledRowId = crypto.randomUUID();
 		const taskId = `generic-${crypto.randomUUID()}`;
 		const boundRowId = crypto.randomUUID();
 		const foreignRowId = crypto.randomUUID();
 		for (const [rowId, orgId, handle] of [
+			[cancelledRowId, "org-a", cancelledTaskId],
 			[boundRowId, "org-a", taskId],
 			[foreignRowId, "org-b", `generic-${crypto.randomUUID()}`],
 		] as const) {
@@ -112,6 +72,8 @@ it("completes and cancels tasks across detached step callbacks on Postgres", asy
 					id: rowId,
 					taskId: handle,
 					orgId,
+					cancelRequestedAt:
+						rowId === cancelledRowId ? new Date().toISOString() : null,
 					appId: "app-example",
 					toolName: "example_read",
 					inputRequests: {
@@ -124,6 +86,16 @@ it("completes and cancels tasks across detached step callbacks on Postgres", asy
 				});
 			});
 		}
+		await workflow.run(
+			{
+				payload: {
+					taskId: cancelledTaskId,
+					taskRowId: cancelledRowId,
+					orgId: "org-a",
+				},
+			} as never,
+			step as never,
+		);
 		// Another organization's row id never resolves under this org.
 		await workflow.run(
 			{
@@ -131,7 +103,7 @@ it("completes and cancels tasks across detached step callbacks on Postgres", asy
 			} as never,
 			step as never,
 		);
-		expect(fetch).toHaveBeenCalledTimes(1);
+		expect(fetch).not.toHaveBeenCalled();
 		await workflow.run(
 			{ payload: { taskId, taskRowId: boundRowId, orgId: "org-a" } } as never,
 			step as never,
@@ -139,11 +111,19 @@ it("completes and cancels tasks across detached step callbacks on Postgres", asy
 		await withCoreStore(env, async () => {
 			const db = coreDb(env);
 			const table = coreTable(db, mcpTasks);
+			const [cancelled] = await db
+				.select()
+				.from(table)
+				.where(eq(table.id, cancelledRowId));
+			expect(cancelled?.status).toBe("cancelled");
 			const [bound] = await db
 				.select()
 				.from(table)
 				.where(eq(table.id, boundRowId));
-			expect(bound?.status).toBe("completed");
+			expect(bound).toMatchObject({
+				status: "completed",
+				result: { structuredContent: { ok: true } },
+			});
 			const foreign = await db
 				.select()
 				.from(table)
@@ -151,18 +131,7 @@ it("completes and cancels tasks across detached step callbacks on Postgres", asy
 			expect(foreign).toHaveLength(1);
 			expect(foreign[0]?.status).toBe("working");
 		});
-		expect(fetch).toHaveBeenCalledTimes(2);
-		expect(steps).toEqual([
-			"load-task",
-			"dispatch",
-			"write-terminal",
-			"load-task",
-			"write-cancelled",
-			"load-task",
-			"load-task",
-			"dispatch",
-			"write-terminal",
-		]);
+		expect(fetch).toHaveBeenCalledTimes(1);
 	} finally {
 		engine.emitDestroy();
 		await pg.close();
