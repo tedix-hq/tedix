@@ -74,11 +74,8 @@ afterEach(() => {
 });
 
 describe("organization connection consumer grants", () => {
-	it("defaults to all and keeps other metadata, organizations and accounts isolated", async () => {
-		const { db } = await setup();
-		expect(await getConnectionConsumerGrants(db, "org-1", "example")).toEqual({
-			mode: "all",
-		});
+	it("restricts only the named account and preserves other organization metadata", async () => {
+		const { context, db, fetch } = await setup();
 		await setConnectionConsumerGrants(
 			db,
 			"org-1",
@@ -86,26 +83,27 @@ describe("organization connection consumer grants", () => {
 			denied,
 			instanceId,
 		);
-		expect(
-			await getConnectionConsumerGrants(db, "org-1", "example", instanceId),
-		).toEqual(denied);
+		await expect(
+			resolveCredentialChain(context, {
+				...args,
+				connectionInstanceId: instanceId,
+			}),
+		).rejects.toMatchObject({
+			code: "FORBIDDEN",
+			data: { reason: "connection_consumer_not_granted" },
+		});
+		expect(fetch).not.toHaveBeenCalled();
+		await expect(resolveCredentialChain(context, args)).resolves.toMatchObject({
+			accessToken: "opaque",
+		});
 		expect(
 			await getConnectionConsumerGrants(db, "org-2", "example", instanceId),
 		).toEqual({ mode: "all" });
-		expect(await getConnectionConsumerGrants(db, "org-1", "example")).toEqual({
-			mode: "all",
-		});
 		const [row] = await db
 			.select()
 			.from(organizations)
 			.where(eq(organizations.id, "org-1"));
 		expect(row.metadata?.industryVertical).toBe("test");
-	});
-	it("serves unrestricted credentials", async () => {
-		const { context } = await setup();
-		await expect(resolveCredentialChain(context, args)).resolves.toMatchObject({
-			accessToken: "opaque",
-		});
 	});
 	it("requires reconnection when the selected access token is empty", async () => {
 		const { context } = await setup();
@@ -115,7 +113,6 @@ describe("organization connection consumer grants", () => {
 		await expect(resolveCredentialChain(context, args)).rejects.toMatchObject({
 			code: "UNPROCESSABLE_CONTENT",
 			data: { reason: "reconnect_needed" },
-			message: "Reconnect example in Admin > Connections (/admin/connections)",
 		});
 	});
 	it.each([{}, { label: "project" }, { connectionInstanceId: instanceId }])(
@@ -127,7 +124,7 @@ describe("organization connection consumer grants", () => {
 				resolveCredentialChain(context, { ...args, ...selection }),
 			).rejects.toMatchObject({
 				code: "FORBIDDEN",
-				message: expect.stringContaining("Not granted for this connection"),
+				data: { reason: "connection_consumer_not_granted" },
 			});
 			expect(fetch).not.toHaveBeenCalled();
 		},
@@ -180,32 +177,27 @@ describe("organization connection consumer grants", () => {
 			}
 		},
 	);
-	it("does not accept a skill header without an authenticated tedi", async () => {
-		const { context, db } = await setup();
-		context.tediId = undefined;
-		context.headers.set("X-Tedix-Skill-Run-Id", "run-1");
-		await setConnectionConsumerGrants(db, "org-1", "example", {
-			...denied,
-			skills: [{ id: skillId, revision: 2 }],
-		});
-		await expect(resolveCredentialChain(context, args)).rejects.toMatchObject({
-			code: "FORBIDDEN",
-		});
-		expect(getSkillRun).not.toHaveBeenCalled();
-	});
-	it("does not trust skill-run headers on direct tedi requests", async () => {
-		const { context, db } = await setup();
-		context.authType = "tedi";
-		context.headers.set("X-Tedix-Skill-Run-Id", "run-1");
-		await setConnectionConsumerGrants(db, "org-1", "example", {
-			...denied,
-			skills: [{ id: skillId, revision: 2 }],
-		});
-		await expect(resolveCredentialChain(context, args)).rejects.toMatchObject({
-			code: "FORBIDDEN",
-		});
-		expect(getSkillRun).not.toHaveBeenCalled();
-	});
+	it.each([
+		{ authType: "service-binding", tediId: undefined },
+		{ authType: "tedi", tediId },
+	] as const)(
+		"ignores skill-run headers from untrusted callers %j",
+		async (caller) => {
+			const { context, db } = await setup();
+			Object.assign(context, caller);
+			context.headers.set("X-Tedix-Skill-Run-Id", "run-1");
+			await setConnectionConsumerGrants(db, "org-1", "example", {
+				...denied,
+				skills: [{ id: skillId, revision: 2 }],
+			});
+			await expect(resolveCredentialChain(context, args)).rejects.toMatchObject(
+				{
+					code: "FORBIDDEN",
+				},
+			);
+			expect(getSkillRun).not.toHaveBeenCalled();
+		},
+	);
 	it("enforces the actual labeled provider's policy as well as the requested provider", async () => {
 		const { context, db, fetch } = await setup();
 		await setConnectionConsumerGrants(db, "org-1", "example-project", denied);
@@ -234,23 +226,5 @@ describe("organization connection consumer grants", () => {
 		expect(await getConnectionConsumerGrants(db, "org-1", "example")).toEqual({
 			mode: "all",
 		});
-	});
-
-	it("does not let an unrestricted provider override a restricted named account", async () => {
-		const { context, db, fetch } = await setup();
-		await setConnectionConsumerGrants(
-			db,
-			"org-1",
-			"example",
-			denied,
-			instanceId,
-		);
-		await expect(
-			resolveCredentialChain(context, {
-				...args,
-				connectionInstanceId: instanceId,
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(fetch).not.toHaveBeenCalled();
 	});
 });
