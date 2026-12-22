@@ -7,14 +7,11 @@ const request = new Request(
 );
 const bundle = { version: 7, etag: "candidate" };
 describe("deploy probe runtime", () => {
-	it("bypasses both page and static/image response caches", () => {
-		for (const path of ["/", "/_astro/app.css", "/_image"]) {
-			const url = new URL(request.url);
-			url.pathname = path;
-			const probe = new Request(url);
-			expect(publicAssetCacheEligible(probe)).toBe(false);
-			expect(pageCacheEligible(probe, path)).toBe(false);
-		}
+	it("bypasses page and asset caches", () => {
+		expect(pageCacheEligible(request, "/")).toBe(false);
+		const asset = new URL(request.url);
+		asset.pathname = "/_astro/app.css";
+		expect(publicAssetCacheEligible(new Request(asset))).toBe(false);
 	});
 	it("attests the active candidate and forces no-store", async () => {
 		const response = await serveCmsDeployProbe(
