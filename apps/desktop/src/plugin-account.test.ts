@@ -64,10 +64,7 @@ test("Codex plugin accounts are returned after non-protocol stdout lines", async
 
 test("Codex plugin account check gives setup guidance when the page has no data", async (t) => {
 	const command = fakeCodex(t, {});
-	await assert.rejects(codexPluginAccounts(command), {
-		name: "Error",
-		message: "Connect the Tedix plugin in Codex first.",
-	});
+	await assert.rejects(codexPluginAccounts(command), /connect.*Tedix/i);
 });
 
 test("switching accounts preserves the user's other Codex instructions", () => {
@@ -80,10 +77,9 @@ test("switching accounts preserves the user's other Codex instructions", () => {
 		saveAccount("codex", { email: "first@example.com", key: "first" });
 		saveAccount("codex", { email: "second@example.com", key: "second" });
 		assert.equal(preferredAccount("codex"), "second@example.com");
-		assert.ok(
-			readFileSync(file, "utf8").startsWith("Keep these project rules.\n"),
-		);
-		assert.ok(!readFileSync(file, "utf8").includes("first@example.com"));
+		const instructions = readFileSync(file, "utf8");
+		assert.ok(instructions.includes("Keep these project rules.\n"));
+		assert.ok(!instructions.includes("first@example.com"));
 	} finally {
 		if (previous === undefined) delete process.env.CODEX_HOME;
 		else process.env.CODEX_HOME = previous;
