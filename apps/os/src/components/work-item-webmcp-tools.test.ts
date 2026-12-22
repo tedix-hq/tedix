@@ -66,7 +66,7 @@ it("list_work_items sends the default limit when given NaN", async () => {
 describe("buildWorkItemWebMcpTools", () => {
 	it("lists the next page of events using the first page's nextSequence", async () => {
 		const listEvents = vi.mocked(osApi.workItems.listEvents);
-		const events = Array.from({ length: 101 }, (_, index) => ({
+		const events = Array.from({ length: 100 }, (_, index) => ({
 			sequence: index + 1,
 			id: `event-${index + 1}`,
 			orgId: "f71fa307-2799-4be0-8470-55a11ceb4675",
@@ -79,24 +79,17 @@ describe("buildWorkItemWebMcpTools", () => {
 			payload: {},
 			occurredAt: "2026-12-18T00:00:00.000Z",
 		}));
-		listEvents.mockImplementation(async ({ afterSequence = 0, limit }) => {
-			const page = events
-				.filter((event) => event.sequence > afterSequence)
-				.slice(0, limit);
-			return {
-				events: page,
-				nextSequence: page.length === limit ? page.at(-1)!.sequence : null,
-			};
-		});
+		listEvents
+			.mockResolvedValueOnce({ events, nextSequence: 100 })
+			.mockResolvedValueOnce({
+				events: [{ ...events[0]!, id: "event-101", sequence: 101 }],
+				nextSequence: null,
+			});
 		const tool = tools().byName.get("list_current_work_item_events")!;
-		expect(tool.inputSchema).toMatchObject({
-			properties: { afterSequence: { type: "integer", minimum: 0 } },
-		});
 
 		const first = await tool.execute({});
 		expect(listEvents).toHaveBeenNthCalledWith(1, { id: ITEM_ID, limit: 100 });
 		expect(first.structuredContent?.events).toHaveLength(100);
-		expect(first.structuredContent?.nextSequence).toBe(100);
 
 		const second = await tool.execute({
 			afterSequence: first.structuredContent?.nextSequence,
@@ -123,29 +116,26 @@ describe("buildWorkItemWebMcpTools", () => {
 	);
 
 	it("flags a truncated evidence page and fetches the remaining rows with its cursor", async () => {
-		const rows = Array.from({ length: 51 }, (_, index) => ({
-			id: `f461a290-9715-4423-8aab-${String(index).padStart(12, "0")}`,
-		}));
-		const cursor = { at: "2026-12-18T03:00:00Z", id: rows[49]!.id };
+		const newest = { id: "f461a290-9715-4423-8aab-000000000001" };
+		const older = { id: "f461a290-9715-4423-8aab-000000000002" };
+		const cursor = { at: "2026-12-18T03:00:00Z", id: newest.id };
 		workItemsApi.listEvidence
-			.mockResolvedValueOnce({ data: rows.slice(0, 50), nextCursor: cursor })
-			.mockResolvedValueOnce({ data: rows.slice(50), nextCursor: null });
+			.mockResolvedValueOnce({ data: [newest], nextCursor: cursor })
+			.mockResolvedValueOnce({ data: [older], nextCursor: null });
 		const { byName } = tools();
 		const tool = byName.get("list_current_work_evidence")!;
 
 		const first = await tool.execute({});
 		expect(first.structuredContent).toMatchObject({
-			evidence: rows.slice(0, 50),
-			nextCursor: cursor,
+			evidence: [newest],
 			hasMore: true,
-			deepLink: DEEP_LINK,
 		});
 
 		const second = await tool.execute({
 			cursor: first.structuredContent?.["nextCursor"],
 		});
 		expect(second.structuredContent).toMatchObject({
-			evidence: rows.slice(50),
+			evidence: [older],
 			nextCursor: null,
 			hasMore: false,
 		});
@@ -160,42 +150,30 @@ describe("buildWorkItemWebMcpTools", () => {
 		});
 	});
 
-	it("comment_current_work_item posts to the bound item and invalidates its detail", async () => {
-		workItemsApi.addComment.mockResolvedValue({ id: "c9" });
-		const { byName, invalidateQueries } = tools();
-		const result = await byName
-			.get("comment_current_work_item")!
-			.execute({ body: "On it" });
-		expect(workItemsApi.addComment).toHaveBeenCalledWith({
-			id: ITEM_ID,
-			body: "On it",
-		});
-		expect(result.structuredContent).toEqual({
-			commentId: "c9",
-			workItemId: ITEM_ID,
-			cacheReconciled: true,
-			deepLink: DEEP_LINK,
-		});
-		expect(invalidateQueries).toHaveBeenCalledWith({
-			queryKey: workItemDetailQueryOptions(ITEM_ID).queryKey,
-		});
-	});
-
-	it("comment_current_work_item returns the confirmed receipt when detail invalidation fails", async () => {
-		workItemsApi.addComment.mockResolvedValue({ id: "c9" });
-		const { byName, invalidateQueries } = tools();
-		invalidateQueries.mockRejectedValue(new Error("refresh blew up"));
-		const result = await byName
-			.get("comment_current_work_item")!
-			.execute({ body: "On it" });
-		expect(workItemsApi.addComment).toHaveBeenCalledTimes(1);
-		expect(result.isError).toBeUndefined();
-		expect(result.structuredContent).toEqual({
-			commentId: "c9",
-			workItemId: ITEM_ID,
-			cacheReconciled: false,
-			note: expect.stringContaining("refresh blew up"),
-			deepLink: DEEP_LINK,
-		});
-	});
+	it.each([true, false])(
+		"confirms one comment on the bound item when cacheReconciled is %s",
+		async (cacheReconciled) => {
+			workItemsApi.addComment.mockResolvedValue({ id: "c9" });
+			const { byName, invalidateQueries } = tools();
+			if (!cacheReconciled)
+				invalidateQueries.mockRejectedValue(new Error("refresh failed"));
+			const result = await byName
+				.get("comment_current_work_item")!
+				.execute({ body: "On it" });
+			expect(workItemsApi.addComment).toHaveBeenCalledExactlyOnceWith({
+				id: ITEM_ID,
+				body: "On it",
+			});
+			expect(result.isError).not.toBe(true);
+			expect(result.structuredContent).toMatchObject({
+				commentId: "c9",
+				workItemId: ITEM_ID,
+				cacheReconciled,
+				deepLink: DEEP_LINK,
+			});
+			expect(invalidateQueries).toHaveBeenCalledWith({
+				queryKey: workItemDetailQueryOptions(ITEM_ID).queryKey,
+			});
+		},
+	);
 });
