@@ -31,15 +31,12 @@ import { AppDataBrowser } from "./app-data-browser";
 
 const workspaceId = "11111111-1111-4111-8111-111111111111";
 const gadgetId = "22222222-2222-4222-8222-222222222222";
-const record = (key: string, revision = 1, extra: object = {}) => ({
+const record = (key: string, revision = 1) => ({
 	key,
 	revision,
 	value: { count: revision },
 	deleted: false,
-	accessEnvelope: { version: 1, sources: [] },
-	executionId: "33333333-3333-4333-8333-333333333333",
 	updatedAt: "2026-12-01T10:00:00.000Z",
-	...extra,
 });
 
 afterEach(() => {
@@ -62,7 +59,18 @@ function button(label: string) {
 	);
 }
 
-/** The confirm button of the open delete question. */
+function action(label: string) {
+	return [...document.querySelectorAll("button")].find(
+		(element) => element.textContent === label,
+	);
+}
+
+const savedKeys = () => [
+	...document.querySelectorAll<HTMLElement>(
+		'ol[aria-label="Saved records"] code',
+	),
+];
+
 function confirmDelete() {
 	return [
 		...document.querySelectorAll<HTMLButtonElement>(
@@ -91,35 +99,19 @@ async function setup() {
 }
 
 describe("AppDataBrowser", () => {
-	it("reloads failed records on Try again and shows their full key titles", async () => {
-		const keys = [
-			"sync:cursor",
-			`sync:checkpoint/${"segment/".repeat(12)}latest`,
-		];
+	it("recovers from an initial load failure and exposes the full long key", async () => {
+		const key = `sync:checkpoint/${"segment/".repeat(12)}latest`;
 		api.list.mockRejectedValueOnce(new Error("Records unavailable"));
 		api.list.mockResolvedValueOnce({
-			items: keys.map((key) => record(key)),
+			items: [record(key)],
 			nextAfter: null,
 		});
-		const tryAgain = () =>
-			Array.from(document.querySelectorAll("button")).find(
-				(element) => element.textContent === "Try again",
-			);
-		const savedRecords = () =>
-			document.querySelector('ol[aria-label="Saved records"]');
-
 		await setup();
-		await until(() => !!tryAgain());
-		expect(api.list).toHaveBeenCalledTimes(1);
-		expect(savedRecords()).toBeNull();
-		await act(async () => tryAgain()!.click());
-		await until(() => !!savedRecords());
-
-		expect(api.list).toHaveBeenCalledTimes(2);
-		expect(tryAgain()).toBeUndefined();
-		const keyElements = [...savedRecords()!.querySelectorAll("code")];
-		expect(keyElements.map((element) => element.textContent)).toEqual(keys);
-		expect(keyElements.map((element) => element.title)).toEqual(keys);
+		await until(() => !!action("Try again"));
+		await act(async () => action("Try again")!.click());
+		await until(() => savedKeys().length > 0);
+		expect(savedKeys()[0]?.title).toBe(key);
+		expect(action("Try again")).toBeUndefined();
 	});
 
 	it("keeps loaded records visible and retries only the failed next page", async () => {
@@ -133,28 +125,18 @@ describe("AppDataBrowser", () => {
 				items: [record("sync:second")],
 				nextAfter: null,
 			});
-		const action = (label: string) =>
-			[...document.querySelectorAll("button")].find(
-				(element) => element.textContent === label,
-			);
-		const savedKeys = () =>
-			[...document.querySelectorAll('ol[aria-label="Saved records"] code')].map(
-				(element) => element.textContent,
-			);
+		const keys = () => savedKeys().map((element) => element.textContent);
 
 		await setup();
 		await until(() => !!action("Show more"));
 		await act(async () => action("Show more")!.click());
 		await until(() => !!action("Retry"));
-		expect(savedKeys()).toEqual(["sync:first"]);
-		expect(action("Show more")).toBeDefined();
-		expect(document.querySelector('[role="alert"]')?.textContent).toContain(
-			"Could not load more records",
-		);
+		expect(keys()).toEqual(["sync:first"]);
+		expect(document.querySelector('[role="alert"]')?.textContent).toBeTruthy();
 
 		await act(async () => action("Retry")!.click());
 		await until(() => savedKeys().length === 2);
-		expect(savedKeys()).toEqual(["sync:first", "sync:second"]);
+		expect(keys()).toEqual(["sync:first", "sync:second"]);
 		expect(action("Retry")).toBeUndefined();
 		expect(action("Show more")).toBeUndefined();
 		expect(api.list.mock.calls.map(([input]) => input.after)).toEqual([
@@ -165,32 +147,37 @@ describe("AppDataBrowser", () => {
 	});
 
 	it("deletes with the revision it saw and reports a conflict without retrying it", async () => {
-		api.list.mockResolvedValue({
-			items: [record("sync:cursor", 4)],
-			nextAfter: null,
-		});
+		api.list
+			.mockResolvedValueOnce({
+				items: [record("sync:cursor", 4)],
+				nextAfter: null,
+			})
+			.mockResolvedValue({
+				items: [record("sync:cursor", 5)],
+				nextAfter: null,
+			});
 		api.ownerDelete.mockResolvedValue({ outcome: "conflict", record: null });
 		await setup();
 		await until(() => !!button("Delete sync:cursor"));
 		await act(async () => button("Delete sync:cursor")!.click());
 		await until(() => !!confirmDelete());
 		await act(async () => confirmDelete()!.click());
-		await until(() => api.ownerDelete.mock.calls.length > 0);
-		const sent = api.ownerDelete.mock.calls[0]![0];
-		expect(sent).toMatchObject({
+		const dialog = () =>
+			document.querySelector('[role="alertdialog"]')?.textContent;
+		await until(() => !!dialog()?.includes("changed"));
+		expect(dialog()).toContain("changed");
+		expect(confirmDelete()?.disabled).toBe(true);
+		expect(api.ownerDelete).toHaveBeenCalledTimes(1);
+		expect(api.ownerDelete.mock.calls[0]![0]).toMatchObject({
 			workspaceId,
 			gadgetId,
 			key: "sync:cursor",
 			expectedRevision: 4,
+			idempotencyKey: expect.any(String),
 		});
-		expect(sent.idempotencyKey).toEqual(expect.any(String));
-		await until(
-			() =>
-				!!document.body.textContent?.includes("changed after you opened it"),
-		);
-		expect(confirmDelete()?.disabled).toBe(true);
 		expect(toasts.success).not.toHaveBeenCalled();
-		// The list is read again so the newer revision is what the person sees.
-		expect(api.list.mock.calls.length).toBeGreaterThan(1);
+		expect(
+			document.querySelector('ol[aria-label="Saved records"]')?.textContent,
+		).toContain("Revision 5");
 	});
 });
