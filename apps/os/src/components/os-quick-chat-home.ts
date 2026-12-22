@@ -1,13 +1,15 @@
 import { osApi, osChatMutationApi, osChatReadApi } from "@/lib/api";
 import {
 	abortableSleep,
-	QUICK_CHAT_HOME_LABEL,
-	type QuickChatHomeDeps,
 	readQuickChatHomeOpenTurn,
 	readQuickChatHomeTranscript,
 	resumeQuickChatHomeTurn,
 	runQuickChatHomeTurn,
 } from "@/lib/quick-chat-home";
+import {
+	QUICK_CHAT_HOME_LABEL,
+	type QuickChatHomeDeps,
+} from "@/lib/quick-chat-home-helpers";
 
 const quickChatHomeDeps: QuickChatHomeDeps = {
 	enqueueMessage: (input, options) =>
