@@ -13,11 +13,8 @@ const taskBase = (taskId: string) => ({
 
 describe("CLI MCP protocol certification", () => {
 	test("covers modern discovery, resources, MRTR, Tasks, and binding headers", async () => {
-		const requests: Array<{
-			body: { method: string; params: Record<string, unknown>; id: string };
-			headers: Headers;
-		}> = [];
-		let governedCalls = 0;
+		const toolCalls: unknown[] = [];
+		let discovered = false;
 		let taskPolls = 0;
 		const fetch = async (
 			_input: string | URL | Request,
@@ -28,38 +25,61 @@ describe("CLI MCP protocol certification", () => {
 				params: Record<string, unknown>;
 				id: string;
 			};
-			requests.push({ body, headers: new Headers(init?.headers) });
+			const headers = new Headers(init?.headers);
+			expect(headers.get("MCP-Protocol-Version")).toBe(MODERN);
+			expect(headers.get("Mcp-Method")).toBe(body.method);
+			expect(headers.get("Authorization")).toBe("Bearer certification");
+			expect(body.params._meta).toMatchObject({
+				"io.modelcontextprotocol/protocolVersion": MODERN,
+				"io.modelcontextprotocol/clientCapabilities": {
+					extensions: { [TASKS]: {} },
+					elicitation: { form: {} },
+				},
+			});
+			if (!discovered) expect(body.method).toBe("server/discover");
 			let result: unknown;
 			if (body.method === "server/discover") {
+				discovered = true;
 				result = {
 					supportedVersions: [MODERN],
 					capabilities: { resources: {}, extensions: { [TASKS]: {} } },
 				};
 			} else if (body.method === "resources/read") {
+				expect(headers.get("Mcp-Name")).toBe("skill://certification");
 				result = { contents: [{ uri: body.params.uri, text: "certified" }] };
 			} else if (body.method === "tools/call") {
 				const name = body.params.name;
+				toolCalls.push(name);
 				const args = body.params.arguments as
 					| Record<string, unknown>
 					| undefined;
 				if (name === "code" && args?.code === "governed") {
-					governedCalls++;
-					result =
-						governedCalls === 1
-							? {
-									resultType: "input_required",
-									requestState: "signed-state",
-									inputRequests: {
-										approval: {
-											method: "elicitation/create",
-											params: {
-												mode: "form",
-												requestedSchema: { properties: { reason: {} } },
-											},
-										},
+					if (body.params.inputResponses) {
+						expect(body.params).toMatchObject({
+							requestState: "signed-state",
+							inputResponses: {
+								approval: {
+									action: "accept",
+									content: { reason: "protocol certification" },
+								},
+							},
+						});
+						result = { structuredContent: { governed: true } };
+					} else {
+						result = {
+							resultType: "input_required",
+							requestState: "signed-state",
+							inputRequests: {
+								approval: {
+									method: "elicitation/create",
+									params: {
+										mode: "form",
+										requestedSchema: { properties: { reason: {} } },
 									},
-								}
-							: { structuredContent: { governed: true } };
+								},
+							},
+						};
+					}
 				} else {
 					result = {
 						resultType: "task",
@@ -68,6 +88,7 @@ describe("CLI MCP protocol certification", () => {
 					};
 				}
 			} else if (body.method === "tasks/get") {
+				expect(headers.get("Mcp-Name")).toBe("task-cert");
 				taskPolls++;
 				result =
 					taskPolls === 1
@@ -80,11 +101,10 @@ describe("CLI MCP protocol certification", () => {
 						: {
 								resultType: "complete",
 								...taskBase("task-cert"),
-								taskId: "task-cert",
 								status: "completed",
 								result: { structuredContent: { task: "complete" } },
 							};
-			}
+			} else throw new Error(`Unexpected method: ${body.method}`);
 			return Response.json({ jsonrpc: "2.0", id: body.id, result });
 		};
 		const client = new TedixHomeClient({
@@ -93,9 +113,6 @@ describe("CLI MCP protocol certification", () => {
 			url: "https://cert-unified.mcp.tedix.dev/mcp",
 		});
 
-		await expect(client.discoverProtocol()).resolves.toMatchObject({
-			supportedVersions: [MODERN],
-		});
 		await expect(client.readResource("skill://certification")).resolves.toEqual(
 			{
 				contents: [{ uri: "skill://certification", text: "certified" }],
@@ -112,55 +129,6 @@ describe("CLI MCP protocol certification", () => {
 		});
 		await client.close();
 
-		expect(requests.some(({ body }) => body.method === "initialize")).toBe(
-			false,
-		);
-		expect(requests.map(({ body }) => body.method)).toEqual([
-			"server/discover",
-			"server/discover",
-			"resources/read",
-			"tools/call",
-			"tools/call",
-			"tools/call",
-			"tasks/get",
-			"tasks/get",
-		]);
-		for (const { body, headers } of requests) {
-			expect(headers.get("MCP-Protocol-Version")).toBe(MODERN);
-			expect(headers.get("Mcp-Method")).toBe(body.method);
-			expect(headers.get("Authorization")).toBe("Bearer certification");
-			expect(body.params._meta).toMatchObject({
-				"io.modelcontextprotocol/protocolVersion": MODERN,
-				"io.modelcontextprotocol/clientCapabilities": {
-					extensions: { [TASKS]: {} },
-					elicitation: { form: {} },
-				},
-			});
-		}
-		expect(
-			requests
-				.find(({ body }) => body.method === "resources/read")
-				?.headers.get("Mcp-Name"),
-		).toBe("skill://certification");
-		expect(
-			requests
-				.find(({ body }) => body.method === "tasks/get")
-				?.headers.get("Mcp-Name"),
-		).toBe("task-cert");
-		const governedRetry = requests.filter(
-			({ body }) =>
-				body.method === "tools/call" &&
-				(body.params.arguments as Record<string, unknown> | undefined)?.code ===
-					"governed",
-		)[1]?.body.params;
-		expect(governedRetry).toMatchObject({
-			requestState: "signed-state",
-			inputResponses: {
-				approval: {
-					action: "accept",
-					content: { reason: "protocol certification" },
-				},
-			},
-		});
+		expect(toolCalls).toEqual(["code", "code", "async_cert"]);
 	});
 });
