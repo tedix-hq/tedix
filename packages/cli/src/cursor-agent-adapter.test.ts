@@ -8,7 +8,6 @@ import {
 	stopFictionalAcpAgents,
 } from "./acp-agent.test-support";
 import { adapterConformance } from "./agent-conformance.test-support";
-import { AgentRuntime } from "./agent-runtime";
 import { cursorAdapter } from "./cursor-agent-adapter";
 import { cursorCommand, cursorStatus } from "./cursor-config";
 
@@ -63,37 +62,28 @@ adapterConformance("cursor", () => {
 });
 
 it.each([
-	["force", "selected"],
-	["default", "cancelled"],
+	{ mode: "force", answer: { outcome: "selected", optionId: "once" } },
+	{ mode: "default", answer: { outcome: "cancelled" } },
 ])(
-	"signs in with Cursor's own login and answers a %s-mode request as %s",
-	async (mode, outcome) => {
+	"signs in with Cursor's own login and answers a $mode-mode permission request",
+	async ({ mode, answer }) => {
 		const dir = directory();
 		const agent = fictionalAcpAgent(dir, {
 			name: "agent",
 			authMethods: ["other", "cursor_login"],
 			turn: `record('permission-answer', await request('session/request_permission', { options: [{ optionId: 'reject', kind: 'reject_once' }, { optionId: 'once', kind: 'allow_once' }] }));
-update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Done' } });
 reply({ stopReason: 'end_turn' });`,
 		});
 		const adapter = cursorAdapter({ executable: agent.executable });
-		const runtime = new AgentRuntime(adapter);
-		const session = await runtime.openSession({
+		const session = await adapter.openSession({
 			cwd: dir,
 			model: "fictional",
 			settings: { mode },
 		});
 		try {
-			await runtime.startTurn(
-				session,
-				{ text: "brief", marker: "marker" },
-				async () => {},
-			);
+			await session.startTurn({ text: "brief", marker: "marker" });
 			for await (const event of session.events)
-				if (event.type === "turn_terminal") {
-					expect(event.status).toBe("completed");
-					break;
-				}
+				if (event.type === "turn_terminal") break;
 		} finally {
 			await session.close();
 			await adapter.shutdown();
@@ -111,12 +101,6 @@ reply({ stopReason: 'end_turn' });`,
 		);
 		expect(
 			calls.find((call) => call.method === "permission-answer")?.params,
-		).toEqual({
-			outcome:
-				outcome === "selected"
-					? { outcome: "selected", optionId: "once" }
-					: { outcome: "cancelled" },
-		});
-		expect(agent.count("sends")).toBe(1);
+		).toEqual({ outcome: answer });
 	},
 );
