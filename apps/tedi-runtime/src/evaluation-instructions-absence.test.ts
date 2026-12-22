@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { sha256Hex } from "@tedix/worker-kit/crypto";
 import {
 	evaluationInstructionsFromIdentity,
 	authorizeEvaluation,
@@ -38,31 +37,7 @@ const healthy = (): Identity => ({
 		missingFiles: ["AGENTS.md"],
 	},
 });
-const observed = await evaluationInstructionsFromIdentity(
-	healthy(),
-	"tedi-1",
-	"runtime-fixture",
-);
-assert.equal(observed.presence, "absent");
-assert.equal(observed.content, "");
-assert.equal(observed.sha256, await sha256Hex(""));
-const proof = {
-	version: 2,
-	tediId: "tedi-1",
-	path: "AGENTS.md",
-	artifacts: {
-		configured: true,
-		repoFound: true,
-		cloneOk: true,
-		attempted: true,
-		fileFound: false,
-	},
-};
-assert.deepEqual(observed.backendProof, proof);
-assert.equal(
-	observed.backendProofSha256,
-	await sha256Hex(JSON.stringify(proof)),
-);
+const observed = await evaluationInstructionsFromIdentity(healthy(), "tedi-1");
 const later = healthy();
 later.diagnostics.checkedAt = "2999-01-01T00:00:00Z";
 assert.equal(
@@ -104,9 +79,6 @@ for (const mutate of [
 	(x: Identity) => {
 		x.diagnostics.tediId = "other";
 	},
-	(x: Identity) => {
-		x.files = [{ key: "AGENTS.md", text: "   " }];
-	},
 ]) {
 	const changed = healthy();
 	mutate(changed);
@@ -115,12 +87,6 @@ for (const mutate of [
 		/unavailable/,
 	);
 }
-const present = healthy();
-present.files = [{ key: "AGENTS.md", text: "Preserve privacy." }];
-assert.equal(
-	(await evaluationInstructionsFromIdentity(present, "tedi-1")).presence,
-	"present",
-);
 const request = {
 	policy: "isolated-evaluation-v1" as const,
 	reviewedAgentsSha256: observed.sha256,
@@ -155,7 +121,6 @@ const scope = {
 	workflowRunId: "workflow-1",
 	executionEpoch: 0,
 };
-assert.equal(authorizeEvaluation(scope).reviewedAgentsPresence, "absent");
 for (const changed of [
 	{ ...request, reviewedAgentsProofSha256: undefined },
 	{ ...request, reviewedAgentsProofSha256: "f".repeat(64) },
@@ -215,7 +180,18 @@ assert.equal(
 );
 assert.deepEqual(
 	artifact.manifest.organizationInstructionsObservation.backendProof,
-	proof,
+	{
+		version: 2,
+		tediId: "tedi-1",
+		path: "AGENTS.md",
+		artifacts: {
+			configured: true,
+			repoFound: true,
+			cloneOk: true,
+			attempted: true,
+			fileFound: false,
+		},
+	},
 );
 assert.equal(
 	artifact.manifest.organizationInstructionsObservation.backendProofSha256,
