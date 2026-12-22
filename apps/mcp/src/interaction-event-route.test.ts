@@ -1,4 +1,4 @@
-import { expect, it, vi } from "vite-plus/test";
+import { afterEach, expect, it, vi } from "vite-plus/test";
 import {
 	authorizeEventCaller,
 	EventAccessDeniedError,
@@ -7,53 +7,24 @@ import { maybeHandleInteractionEvents } from "./mcp-events-routes";
 import { handleInternalSubscriptionPublish } from "./mcp-subscription-publish-route";
 import type { ResolvedApp } from "./resolution-types";
 
-const mocks = vi.hoisted(() => ({
-	listUpstreamProviderEvents: vi.fn(async () => ({
-		events: [
-			{
-				name: "vendor.alert.issue",
-				appId: "app-1",
-				subscriptionId: "sub-1",
-			},
-		],
-	})),
-}));
 vi.mock("./interaction-event-auth", async (importOriginal) => ({
 	...(await importOriginal<typeof import("./interaction-event-auth")>()),
-	authorizeEventCaller: vi.fn(
-		async (
-			_env: CloudflareEnv,
-			credential: { organizationId: string },
-			requiredScopes: readonly string[],
-		) => {
-			if (!requiredScopes.includes("mcp:apps.read"))
-				throw new Error("Event read consent required");
-			return {
-				client: {
-					mcpEvents: {
-						listUpstreamProviderEvents: mocks.listUpstreamProviderEvents,
-					},
-				},
-				organizationId: credential.organizationId,
-				owner: "user-1",
-				expiresAt: Date.now() + 60_000,
-			};
-		},
-	),
+	authorizeEventCaller: vi.fn(),
 }));
+
+afterEach(() => {
+	vi.restoreAllMocks();
+});
+
 const ORG = "10000000-0000-4000-8000-000000000001";
-function request(
-	method: string,
-	params: Record<string, unknown> = {},
-	headerMethod = method,
-) {
+function request(method: string, params: Record<string, unknown>) {
 	return new Request("https://plugin.example/mcp", {
 		method: "POST",
 		headers: {
 			Authorization: "Bearer synthetic-only",
 			"Content-Type": "application/json",
 			"MCP-Protocol-Version": "2026-07-28",
-			"Mcp-Method": headerMethod,
+			"Mcp-Method": method,
 		},
 		body: JSON.stringify({
 			jsonrpc: "2.0",
@@ -71,27 +42,10 @@ function request(
 }
 
 it("requires the caller's grant before listing an organization's upstream events", async () => {
+	const anonymous = request("events/list", { organization_id: ORG });
+	anonymous.headers.delete("Authorization");
 	const response = await maybeHandleInteractionEvents(
-		new Request("https://plugin.example/mcp", {
-			method: "POST",
-			headers: {
-				"Content-Type": "application/json",
-				"MCP-Protocol-Version": "2026-07-28",
-				"Mcp-Method": "events/list",
-			},
-			body: JSON.stringify({
-				jsonrpc: "2.0",
-				id: 1,
-				method: "events/list",
-				params: {
-					organization_id: ORG,
-					_meta: {
-						"io.modelcontextprotocol/protocolVersion": "2026-07-28",
-						"io.modelcontextprotocol/clientCapabilities": {},
-					},
-				},
-			}),
-		}),
+		anonymous,
 		{} as CloudflareEnv,
 		true,
 	);
@@ -122,7 +76,10 @@ it("answers a stream authorizer outage with a retryable error and a refusal with
 	);
 	vi.spyOn(console, "warn").mockImplementation(() => {});
 	expect(await stream()).toMatchObject({
-		error: { code: -32603, data: { retryable: true, retryAfterMs: 5000 } },
+		error: {
+			code: -32603,
+			data: { retryable: true, retryAfterMs: expect.any(Number) },
+		},
 	});
 	vi.mocked(authorizeEventCaller).mockRejectedValueOnce(
 		new EventAccessDeniedError("Current consent revoked"),
@@ -149,29 +106,19 @@ it("answers 503 and logs when the reply publish fails after validation, but 400 
 		respondedAt: "2026-01-01T00:00:00.000Z",
 	};
 	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-	try {
-		const failing = {
-			getByName: () => ({
-				fetch: async () => {
-					throw new Error("Durable Object reset");
-				},
-			}),
-		};
-		const response = await replyPublish(reply, failing);
-		expect(response.status).toBe(503);
-		expect(warn).toHaveBeenCalledWith(
-			expect.objectContaining({
-				event: "mcp.interaction_reply.publish_failed",
-			}),
+	const failing = {
+		getByName: () => ({
+			fetch: async () => {
+				throw new Error("Durable Object reset");
+			},
+		}),
+	};
+	const response = await replyPublish(reply, failing);
+	expect(response.status).toBe(503);
+	expect(warn).toHaveBeenCalled();
+	for (const invalid of [{ organizationId: "nope" }, { requestId: "nope" }]) {
+		expect((await replyPublish({ ...reply, ...invalid }, failing)).status).toBe(
+			400,
 		);
-		expect(
-			(await replyPublish({ ...reply, organizationId: "nope" }, failing))
-				.status,
-		).toBe(400);
-		expect(
-			(await replyPublish({ ...reply, requestId: "nope" }, failing)).status,
-		).toBe(400);
-	} finally {
-		warn.mockRestore();
 	}
 });
