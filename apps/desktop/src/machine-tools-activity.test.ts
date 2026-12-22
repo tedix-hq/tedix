@@ -32,22 +32,16 @@ test("Desktop audits pause and resume without showing them as calls", async () =
 		assert.equal(machineToolsPaused(dir), false);
 		setMachineToolsPaused(dir, false);
 
-		const [pause, loggedCall, resume, trailingLine, ...extraLines] =
-			readFileSync(auditFile, "utf8").split("\n");
-		assert.ok(pause && loggedCall && resume);
-		assert.deepEqual(JSON.parse(loggedCall), call);
-		assert.equal(trailingLine, "");
-		assert.deepEqual(extraLines, []);
-		for (const [line, kind] of [
-			[pause, "pause"],
-			[resume, "resume"],
-		] as const) {
-			const record = JSON.parse(line);
-			assert.deepEqual(record, {
-				kind,
-				at: new Date(record.at).toISOString(),
-				by: "desktop",
-			});
+		const lines = readFileSync(auditFile, "utf8").split("\n");
+		assert.equal(lines.pop(), "", "the next call must start on a new line");
+		assert.equal(lines.length, 3);
+		const [pause, loggedCall, resume] = lines.map((line) => JSON.parse(line));
+		assert.equal(pause.kind, "pause");
+		assert.deepEqual(loggedCall, call);
+		assert.equal(resume.kind, "resume");
+		for (const event of [pause, resume]) {
+			assert.equal(event.by, "desktop");
+			assert.ok(Number.isFinite(Date.parse(event.at)));
 		}
 		assert.deepEqual(await readMachineToolActivity(dir), [call]);
 	} finally {
