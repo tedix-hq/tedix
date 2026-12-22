@@ -1,5 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { runConnectionsCommand, summarizeConnections } from "./connections";
+import { runConnectionsCommand } from "./connections";
+import { summarizeConnections } from "./connections-format";
 
 const provider = { appId: "google-gmail", name: "Google Gmail OAuth" };
 
