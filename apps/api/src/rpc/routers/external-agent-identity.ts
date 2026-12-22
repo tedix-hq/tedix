@@ -8,13 +8,13 @@ import {
 	listExternalAgentPrincipalStatuses,
 } from "@tedix/db/queries/external-agent-identity/principal-reads";
 import {
+	hasExternalAgentWorkAttempt,
+	listExternalAgentSessions,
+} from "@tedix/db/queries/external-agent-identity/session-reads";
+import {
 	listExternalAgentVerificationFixtures,
 	setExternalAgentVerificationFixtureStatus,
 } from "@tedix/db/queries/external-agent-identity/verification-fixtures";
-import {
-	hasExternalAgentWorkAttempt,
-	listExternalAgentSessions,
-} from "@tedix/db/queries/external-agent-identity/sessions";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { resolveSessionAuth } from "../resolve-external-agent-session-auth";
 import {

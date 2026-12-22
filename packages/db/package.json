@@ -776,6 +776,7 @@
 		"./queries/external-agent-identity/principal-reads": "./src/queries/external-agent-identity/principal-reads.ts",
 		"./queries/external-agent-identity/principals": "./src/queries/external-agent-identity/principals.ts",
 		"./queries/external-agent-identity/review-evidence": "./src/queries/external-agent-identity/review-evidence.ts",
+		"./queries/external-agent-identity/session-reads": "./src/queries/external-agent-identity/session-reads.ts",
 		"./queries/external-agent-identity/session-state": "./src/queries/external-agent-identity/session-state.ts",
 		"./queries/external-agent-identity/sessions": "./src/queries/external-agent-identity/sessions.ts",
 		"./queries/external-agent-identity/verification-fixtures": "./src/queries/external-agent-identity/verification-fixtures.ts",

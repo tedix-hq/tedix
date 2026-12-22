@@ -4,7 +4,7 @@ import {
 	getExternalAgentPrincipalByCredential,
 	listExternalAgentPrincipalsRepresentingUser,
 } from "@tedix/db/queries/external-agent-identity/principal-reads";
-import { listExternalAgentSessionKeys } from "@tedix/db/queries/external-agent-identity/sessions";
+import { listExternalAgentSessionKeys } from "@tedix/db/queries/external-agent-identity/session-reads";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
 import { observedLearningActor } from "./learning-interaction-recorder";
 

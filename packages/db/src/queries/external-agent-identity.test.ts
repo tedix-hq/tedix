@@ -51,6 +51,8 @@ import {
 import {
 	hasExternalAgentSessionWorkAttempt,
 	hasExternalAgentWorkAttempt,
+} from "./external-agent-identity/session-reads";
+import {
 	openExternalAgentSession,
 	resolveActiveExternalAgentSession,
 } from "./external-agent-identity/sessions";

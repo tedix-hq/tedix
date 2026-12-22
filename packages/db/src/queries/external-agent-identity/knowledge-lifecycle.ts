@@ -9,11 +9,11 @@ import {
 } from "../../schema/external-agent-identity";
 import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
 import { ExternalAgentIdentityError } from "./errors";
+import { hasExternalAgentSessionWorkAttempt } from "./session-reads";
 import {
 	diagnoseMutableSession,
 	getExternalAgentSession,
 } from "./session-state";
-import { hasExternalAgentSessionWorkAttempt } from "./sessions";
 
 export type ExternalAgentKnowledgeCheckpoint = {
 	idempotencyKey: string;
