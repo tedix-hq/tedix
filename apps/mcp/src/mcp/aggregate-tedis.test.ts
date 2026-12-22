@@ -1,141 +1,50 @@
 import { validateSpec } from "@json-render/core";
-import { procedureInputSchema } from "@tedix/api-contract/utils/procedure-schemas";
-import { TurnExecutionRestrictionSchema } from "@tedix/api-contract/schemas/turn-execution-restriction";
-import { EvaluationRequestSchema } from "@tedix/api-contract/schemas/evaluation-context";
-import { zodToToolInputJsonSchema } from "@tedix/api-contract/utils/tool-json-schema";
+import { isMcpToolVisibleToCaller } from "@tedix/mcp-shared/auth/tool-scopes";
 import { describe, expect, it } from "vite-plus/test";
 import * as z from "zod";
-import { hydrateAggregateRuntimeKinds } from "../mcp-request-tedis";
 import { buildAggregateTediTools } from "./aggregate-tedis";
 import { MEMORY_SEARCH_SCHEMA } from "./aggregate-tedis-memory";
 import { SKILL_WORKFLOW_TOOLS } from "./aggregate-tedis-skill-workflows";
-import {
-	SKILL_WORKFLOW_HISTORY_LAYOUT_SPEC,
-	SKILL_WORKFLOW_STATUS_LAYOUT_SPEC,
-} from "./skill-read-schemas";
-import { resolveToolRiskPolicy } from "./tool-risk-policy";
-import {
-	isMcpToolVisibleToCaller,
-	resolveMcpToolRequiredScopes,
-} from "@tedix/mcp-shared/auth/tool-scopes";
 
-const env = {
-	MCP_URL: "https://mcp.tedix.dev",
-} as CloudflareEnv;
-
-describe("aggregate Work Item write tools are fail-closed without the write scope", () => {
+describe("aggregate tool access", () => {
 	const tools = buildAggregateTediTools(
-		[
-			{
-				slug: "cto",
-				namespace: "cto",
-				runtimeKind: "agent",
-				tediId: "cto-id",
-			},
-		],
-		env,
+		[{ slug: "cto", namespace: "cto", runtimeKind: "agent", tediId: "cto-id" }],
+		{ MCP_URL: "https://mcp.tedix.dev" } as CloudflareEnv,
 	);
 	const byId = new Map(tools.map((tool) => [tool.toolId, tool]));
-	const SINGLE_WRITES = [
+
+	function visible(id: string, ...scopes: string[]) {
+		return isMcpToolVisibleToCaller(byId.get(id)!, "cto", undefined, {
+			authType: "oauth",
+			scopes,
+		});
+	}
+
+	it.each([
 		"cto__create_work_item",
 		"cto__update_work_item",
 		"cto__cancel_work_item",
-	];
-
-	it("denies a scopeless caller and admits one holding the resolved scope (service transport bypasses)", () => {
-		for (const id of SINGLE_WRITES) {
-			const tool = byId.get(id)!;
-			const [scope] = resolveMcpToolRequiredScopes(tool, "cto", undefined);
-			// Authenticated but scopeless → fail-closed.
-			expect(
-				isMcpToolVisibleToCaller(tool, "cto", undefined, {
-					authType: "oauth",
-					scopes: [],
-				}),
-				id,
-			).toBe(false);
-			// Holds the resolved write scope → admitted.
-			expect(
-				isMcpToolVisibleToCaller(tool, "cto", undefined, {
-					authType: "oauth",
-					scopes: [scope!],
-				}),
-				id,
-			).toBe(true);
-			// Trusted service-binding transport bypasses the scope gate.
-			expect(
-				isMcpToolVisibleToCaller(tool, "cto", undefined, {
-					authType: "service",
-				}),
-				id,
-			).toBe(true);
-		}
+	])("%s requires Work write access or trusted service transport", (id) => {
+		expect(visible(id)).toBe(false);
+		expect(visible(id, "mcp:work.read")).toBe(false);
+		expect(visible(id, "mcp:work.write")).toBe(true);
+		expect(
+			isMcpToolVisibleToCaller(byId.get(id)!, "cto", undefined, {
+				authType: "service",
+			}),
+		).toBe(true);
 	});
-});
 
-describe("aggregate mailbox read tools", () => {
-	const tools = buildAggregateTediTools(
-		[
-			{
-				slug: "cto",
-				namespace: "cto",
-				runtimeKind: "agent",
-				tediId: "cto-id",
-			},
-		],
-		env,
-	);
-	const byId = new Map(tools.map((tool) => [tool.toolId, tool]));
-	const EXPECTED: Record<string, { endpoint: string; paramMap: string[] }> = {
-		cto__list_tedi_email_threads: {
-			endpoint: "tediEmail/listInbox",
-			paramMap: ["status", "unread", "query", "cursor", "limit"],
-		},
-		cto__read_tedi_email_thread: {
-			endpoint: "tediEmail/readThread",
-			paramMap: ["threadId"],
-		},
-		cto__search_tedi_email: {
-			endpoint: "tediEmail/search",
-			paramMap: ["query", "limit"],
-		},
-		cto__get_tedi_email_attachment: {
-			endpoint: "tediEmail/getAttachment",
-			paramMap: ["attachmentId", "maxBytes"],
-		},
-		cto__get_tedi_email_message_source: {
-			endpoint: "tediEmail/getMessageSource",
-			paramMap: ["messageId", "part", "maxBytes"],
-		},
-	};
-
-	it("denies callers without the messaging read scope and admits its holders only", () => {
-		for (const id of Object.keys(EXPECTED)) {
-			const tool = byId.get(id)!;
-			// Authenticated but scopeless → fail-closed.
-			expect(
-				isMcpToolVisibleToCaller(tool, "cto", undefined, {
-					authType: "oauth",
-					scopes: [],
-				}),
-				id,
-			).toBe(false);
-			// A neighbouring family grant does not substitute for messaging.read.
-			expect(
-				isMcpToolVisibleToCaller(tool, "cto", undefined, {
-					authType: "oauth",
-					scopes: ["mcp:tedis.read"],
-				}),
-				id,
-			).toBe(false);
-			expect(
-				isMcpToolVisibleToCaller(tool, "cto", undefined, {
-					authType: "oauth",
-					scopes: ["mcp:messaging.read"],
-				}),
-				id,
-			).toBe(true);
-		}
+	it.each([
+		"cto__list_tedi_email_threads",
+		"cto__read_tedi_email_thread",
+		"cto__search_tedi_email",
+		"cto__get_tedi_email_attachment",
+		"cto__get_tedi_email_message_source",
+	])("%s requires messaging read access", (id) => {
+		expect(visible(id)).toBe(false);
+		expect(visible(id, "mcp:tedis.read")).toBe(false);
+		expect(visible(id, "mcp:messaging.read")).toBe(true);
 	});
 });
 
@@ -164,17 +73,15 @@ describe("search_memory tool input schema", () => {
 it.each([
 	{
 		name: "get_skill_workflow_status",
-		layout: SKILL_WORKFLOW_STATUS_LAYOUT_SPEC,
 		validInput: { runId: "run-1" },
 		invalidInput: {},
 	},
 	{
 		name: "list_skill_workflow_history",
-		layout: SKILL_WORKFLOW_HISTORY_LAYOUT_SPEC,
 		validInput: { status: "completed" },
 		invalidInput: { status: "unknown" },
 	},
-])("$name keeps its schema and its layout export", (testCase) => {
+])("$name validates inputs and supplies a valid layout", (testCase) => {
 	const tool = SKILL_WORKFLOW_TOOLS.find(({ name }) => name === testCase.name)!;
 	const schema = z.fromJSONSchema(
 		tool.inputSchema as z.core.JSONSchema.JSONSchema,
@@ -182,6 +89,5 @@ it.each([
 
 	expect(schema.safeParse(testCase.validInput).success).toBe(true);
 	expect(schema.safeParse(testCase.invalidInput).success).toBe(false);
-	expect(tool.layoutSpec).toBe(testCase.layout);
-	expect(validateSpec(testCase.layout as never).valid).toBe(true);
+	expect(validateSpec(tool.layoutSpec as never).valid).toBe(true);
 });
