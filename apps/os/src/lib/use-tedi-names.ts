@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { osQuery } from "@/lib/os-query-options";
 import {
@@ -80,16 +80,15 @@ export function usePickableTedis(
 	);
 }
 
-/** Name and avatar of each tedi, from the same read as {@link useTediNames}. */
-export function useTediProfiles(): Record<
-	string,
-	{ name: string; avatar: string | null }
-> {
+/** Name and avatar, including requested tedis beyond the shared roster page. */
+export function useTediProfiles(
+	ids: Iterable<string>,
+): Record<string, { name: string; avatar: string | null }> {
 	const tedis = useQuery({
 		...tediNamesQueryOptions(),
 		staleTime: 60_000,
 	});
-	return useMemo(() => {
+	const listed = useMemo(() => {
 		const profiles: Record<string, { name: string; avatar: string | null }> =
 			{};
 		for (const tedi of tedis.data?.data ?? []) {
@@ -100,6 +99,25 @@ export function useTediProfiles(): Record<
 		}
 		return profiles;
 	}, [tedis.data]);
+	const details = useQueries({
+		queries: [...new Set(ids)]
+			.filter((id) => isTediId(id) && !listed[id])
+			.map((id) => ({
+				...tediDetailQueryOptions(id),
+				enabled: tedis.isSuccess,
+				staleTime: 60_000,
+			})),
+	});
+	const profiles = { ...listed };
+	for (const { data: tedi } of details) {
+		if (tedi) {
+			profiles[tedi.id] = {
+				name: tedi.displayName ?? tedi.name,
+				avatar: tedi.avatar ?? null,
+			};
+		}
+	}
+	return profiles;
 }
 
 /**

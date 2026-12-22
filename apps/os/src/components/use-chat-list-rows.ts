@@ -5,7 +5,6 @@ import {
 	tediChatListRows,
 } from "@/lib/chat-tedi-conversations";
 import { osQuery } from "@/lib/os-query-options";
-import { useTediProfiles } from "@/lib/use-tedi-names";
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
 
 /** Sidebar rows: Tedi chats in the private workspace plus recent chats elsewhere. */
@@ -15,7 +14,6 @@ export function useChatListRows(
 	const [tediConversations, setTediConversations] = useState<
 		readonly ConversationSummary[]
 	>([]);
-	const tediProfiles = useTediProfiles();
 	const tediRows = useMemo(
 		() =>
 			personalWorkspace
@@ -23,10 +21,9 @@ export function useChatListRows(
 						personalWorkspace.id,
 						personalWorkspace.organizationId,
 						tediConversations,
-						tediProfiles,
 					)
 				: [],
-		[personalWorkspace, tediConversations, tediProfiles],
+		[personalWorkspace, tediConversations],
 	);
 	// Chats the person took part in inside their other workspaces.
 	const recentWorkspaceChats = useQuery({
@@ -40,10 +37,9 @@ export function useChatListRows(
 				recentWorkspaceChats.data?.chats ?? [],
 				personalWorkspace?.organizationId ?? "",
 				personalWorkspace?.id,
-				tediProfiles,
 			),
 		],
-		[tediRows, recentWorkspaceChats.data, personalWorkspace, tediProfiles],
+		[tediRows, recentWorkspaceChats.data, personalWorkspace],
 	);
 	return { listRows, setTediConversations };
 }

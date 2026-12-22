@@ -26,15 +26,9 @@ export function parseTediChatConversationId(
 		: null;
 }
 
-/** Who a /chat list row names as answering: a tedi, or the workspace agent (id null). */
-export interface TediChatRowTedi {
-	id: string | null;
-	name: string;
-	avatar: string | null;
-}
-
 export type TediChatListRow = HomeConversation & {
-	tedi: TediChatRowTedi;
+	workspaceId: string;
+	tediId?: string | null;
 	workspaceName?: string;
 	/** A turn in it is still working. */
 	running?: boolean;
@@ -43,15 +37,13 @@ export type TediChatListRow = HomeConversation & {
 };
 
 /**
- * The private workspace's conversations as rows of the /chat list, each
- * naming the conversation's recipient. Runs an agent
+ * The private workspace's conversations as rows of the /chat list. Runs an agent
  * started are left out: they are not the person's chats.
  */
 export function tediChatListRows(
 	workspaceId: string,
 	organizationId: string,
 	conversations: readonly ConversationSummary[],
-	tedis: Readonly<Record<string, { name: string; avatar: string | null }>>,
 ): TediChatListRow[] {
 	return conversations.flatMap((conversation) =>
 		!conversation.startedBy
@@ -68,13 +60,7 @@ export function tediChatListRows(
 						lastMessageAt: conversation.lastTurnAt,
 						running: conversation.running,
 						pendingApprovals: conversation.pendingApprovals,
-						tedi: conversation.tediId
-							? {
-									id: conversation.tediId,
-									name: tedis[conversation.tediId]?.name ?? "Agent",
-									avatar: tedis[conversation.tediId]?.avatar ?? null,
-								}
-							: { id: null, name: "Workspace agent", avatar: null },
+						tediId: conversation.tediId,
 					},
 				]
 			: [],
@@ -90,7 +76,6 @@ export function recentWorkspaceChatRows(
 	chats: readonly WorkspaceRecentChat[],
 	organizationId: string,
 	liveWorkspaceId: string | null | undefined,
-	tedis: Readonly<Record<string, { name: string; avatar: string | null }>> = {},
 ): TediChatListRow[] {
 	return chats.flatMap((chat) => {
 		const id = tediChatConversationId(chat.workspaceId, chat.conversationId);
@@ -111,13 +96,7 @@ export function recentWorkspaceChatRows(
 				lastMessageAt: chat.lastMessageAt,
 				workspaceId: chat.workspaceId,
 				workspaceName: chat.workspaceName,
-				tedi: chat.tediId
-					? {
-							id: chat.tediId,
-							name: tedis[chat.tediId]?.name ?? "Agent",
-							avatar: tedis[chat.tediId]?.avatar ?? null,
-						}
-					: { id: null, name: chat.workspaceName, avatar: null },
+				tediId: chat.tediId,
 			},
 		];
 	});

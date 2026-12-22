@@ -14,7 +14,10 @@ import {
 import { ChatWorkspacePicker } from "@/components/chat-workspace-picker";
 import { WorkspaceChat } from "@/components/workspace-chat";
 import { isTediId, tediDetailQueryOptions } from "@/lib/query-options/tedis";
-import { workspacePresenceQueryOptions } from "@/lib/query-options/workspaces";
+import {
+	workspaceDetailQueryOptions,
+	workspacePresenceQueryOptions,
+} from "@/lib/query-options/workspaces";
 import { useChatTediPreference } from "@/lib/use-chat-model-preference";
 import { usePickableTedis, useTediName } from "@/lib/use-tedi-names";
 import { useWorkspaceChat } from "@/lib/use-workspace-chat";
@@ -122,10 +125,18 @@ export function ChatTediThread({
 		briefRecipient.tediId !== null &&
 		carriedRecipient === null;
 	const draftRecipient = briefRecipient ? carriedRecipient : preference.value;
-	const savedRecipient = conversationId
-		? conversations.find((row) => row.id === conversationId)?.tediId
-		: draftRecipient;
+	const conversation = conversations.find((row) => row.id === conversationId);
+	const savedRecipient = conversationId ? conversation?.tediId : draftRecipient;
 	const tediId = picked ? picked.tediId : savedRecipient;
+	const useWorkspaceDefault = !picked && !!conversation && tediId == null;
+	const workspace = useQuery({
+		...workspaceDetailQueryOptions(workspaceId),
+		enabled: useWorkspaceDefault,
+		staleTime: 60_000,
+	});
+	const displayedTediId = useWorkspaceDefault
+		? workspace.data?.workspace.defaultTediId
+		: tediId;
 	const explicitRecipient = picked
 		? picked.tediId
 		: conversationId
@@ -134,7 +145,7 @@ export function ChatTediThread({
 	const loadingRecipient =
 		!picked &&
 		(conversationId
-			? tediId === undefined
+			? !conversation || (useWorkspaceDefault && workspace.isPending)
 			: briefRecipient
 				? checkingRecipient
 				: !preference.settled);
@@ -150,8 +161,8 @@ export function ChatTediThread({
 		[onConversations],
 	);
 	const name =
-		useTediName(tediId ?? null) ??
-		(tediId
+		useTediName(displayedTediId ?? null) ??
+		(displayedTediId
 			? "Tedi"
 			: loadingRecipient
 				? "Loading recipient…"

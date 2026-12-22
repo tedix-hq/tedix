@@ -14,12 +14,16 @@ import {
 	tediChatConversationId,
 	type TediChatListRow,
 } from "@/lib/chat-tedi-conversations";
-import { activeWorkspacesQueryOptions } from "@/lib/query-options/workspaces";
+import {
+	activeWorkspacesQueryOptions,
+	workspaceDetailQueryOptions,
+} from "@/lib/query-options/workspaces";
 import { workspaceChatSearchKey } from "@/lib/query-options/home";
+import { useTediProfiles } from "@/lib/use-tedi-names";
 import { ChatCircle } from "@phosphor-icons/react";
 import { homeConversationOrigin } from "@tedix/api-contract/schemas/kernel-conversations";
 import type { HomeConversation } from "@tedix/api-contract/schemas/kernel-conversations";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueries, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import * as z from "zod";
 
@@ -144,7 +148,6 @@ export function useConversationList({
 				createdAt: hit.updatedAt,
 				updatedAt: hit.updatedAt,
 				match: hit.match,
-				tedi: row?.tedi ?? { id: null, name: "Workspace agent", avatar: null },
 			};
 			extras.set(id, found);
 			byId.set(id, found);
@@ -158,6 +161,31 @@ export function useConversationList({
 		messageSearch.data,
 		personalWorkspace,
 	]);
+	const workspaceById = new Map(
+		workspaces.data?.items.map((workspace) => [workspace.id, workspace]),
+	);
+	const missingWorkspaces = new Set<string>();
+	for (const row of merged.extras.values()) {
+		if (!row.tediId && !workspaceById.has(row.workspaceId)) {
+			missingWorkspaces.add(row.workspaceId);
+		}
+	}
+	const workspaceDetails = useQueries({
+		queries: Array.from(missingWorkspaces, (id) => ({
+			...workspaceDetailQueryOptions(id),
+			enabled: !workspaces.isFetching,
+			staleTime: 60_000,
+		})),
+	});
+	for (const { data } of workspaceDetails) {
+		if (data) workspaceById.set(data.workspace.id, data.workspace);
+	}
+	const tediIds = new Map<string, string>();
+	for (const row of merged.extras.values()) {
+		const id = row.tediId ?? workspaceById.get(row.workspaceId)?.defaultTediId;
+		if (id) tediIds.set(row.id, id);
+	}
+	const tediProfiles = useTediProfiles(tediIds.values());
 	const isAutomated = (conversation: HomeConversation) =>
 		homeConversationOrigin(conversation) === "agent";
 	const buildRows = (
@@ -173,10 +201,12 @@ export function useConversationList({
 		);
 		return visibleRows.map((conversation): ConversationListRow => {
 			const extra = merged.extras.get(conversation.id);
-			const workspace = workspaces.data?.items.find(
-				(item) => item.id === conversation.workspaceId,
-			);
+			const workspace = conversation.workspaceId
+				? workspaceById.get(conversation.workspaceId)
+				: undefined;
 			const privateWorkspace = workspace?.visibility === "private";
+			const tediId = tediIds.get(conversation.id);
+			const tedi = tediId ? tediProfiles[tediId] : undefined;
 			return {
 				id: conversation.id,
 				workspaceId: conversation.workspaceId,
@@ -185,7 +215,7 @@ export function useConversationList({
 				pinned: isPinned(conversation),
 				archived: conversation.status === "archived",
 				leading:
-					workspace && !extra?.tedi.id ? (
+					workspace && !tediId ? (
 						<EntityAvatar
 							id={workspace.id}
 							name={workspace.name}
@@ -200,11 +230,11 @@ export function useConversationList({
 							kind="workspace"
 							className="size-5 shrink-0 rounded-md"
 						/>
-					) : extra?.tedi.id ? (
+					) : tediId ? (
 						<EntityAvatar
-							id={extra.tedi.id}
-							name={extra.tedi.name}
-							image={extra.tedi.avatar}
+							id={tediId}
+							name={tedi?.name ?? "Agent"}
+							image={tedi?.avatar}
 							kind="tedi"
 							className="size-5 shrink-0"
 						/>
@@ -214,7 +244,7 @@ export function useConversationList({
 							className="size-5 shrink-0 text-kumo-subtle"
 						/>
 					),
-				answeredBy: extra?.tedi.id ? extra.tedi.name : null,
+				answeredBy: tediId ? (tedi?.name ?? "Agent") : null,
 				automated: isAutomated(conversation),
 				match: conversation.match,
 				working: extra?.running === true,

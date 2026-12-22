@@ -21,6 +21,11 @@ import {
 	tediDetailQueryOptions,
 	tediNamesQueryOptions,
 } from "@/lib/query-options/tedis";
+import {
+	activeWorkspacesQueryOptions,
+	workspaceDetailQueryOptions,
+} from "@/lib/query-options/workspaces";
+import { conversationListQueryOptions } from "./chat-conversations";
 import { ChatPage } from "./chat-page";
 import { fakeWorkspaceChatClient } from "./workspace-chat-test-client";
 
@@ -53,6 +58,13 @@ it.each([
 			scope: "organization",
 			status: "active",
 		};
+		const workspace = {
+			id: workspaceId,
+			name: "Desktop & UX",
+			visibility: "org",
+			defaultTediId: preferred.id,
+		};
+		const lastMessageAt = "2026-12-18T12:00:00Z";
 		const source = fakeWorkspaceChatClient("source");
 		source.set({
 			state: {
@@ -63,8 +75,15 @@ it.each([
 						id: "source",
 						title: "Engineering",
 						tediId: cto.id,
-						updatedAt: "2026-12-18T12:00:00Z",
+						updatedAt: lastMessageAt,
 						lastTurnAt: null,
+					},
+					{
+						id: "legacy",
+						title: "Legacy conversation",
+						tediId: null,
+						updatedAt: lastMessageAt,
+						lastTurnAt: lastMessageAt,
 					},
 				],
 			},
@@ -78,6 +97,31 @@ it.each([
 		const queryClient = new QueryClient({
 			defaultOptions: { queries: { staleTime: Infinity, retry: false } },
 		});
+		queryClient.setQueryData<unknown>(activeWorkspacesQueryOptions().queryKey, {
+			items: [workspace],
+		});
+		queryClient.setQueryData<unknown>(
+			workspaceDetailQueryOptions(workspaceId).queryKey,
+			{ workspace },
+		);
+		queryClient.setQueryData(
+			conversationListQueryOptions(undefined, false, undefined, true).queryKey,
+			{ pages: [{ conversations: [] }], pageParams: [undefined] },
+		);
+		queryClient.setQueryData(
+			osQuery.workspaceUnread.recentChats.queryKey({ input: {} }),
+			{
+				chats: [
+					{
+						workspaceId,
+						workspaceName: workspace.name,
+						conversationId: "legacy",
+						title: "Legacy conversation",
+						lastMessageAt,
+					},
+				],
+			},
+		);
 		queryClient.setQueryData<unknown>(
 			osQuery.osWorkspaces.workspaces.personal.queryKey({
 				input: { create: false, defaultChats: true },
@@ -88,11 +132,15 @@ it.each([
 			preferences: { conversationTediId: preferred.id },
 		});
 		queryClient.setQueryData<unknown>(tediNamesQueryOptions().queryKey, {
-			data: [cto, preferred],
+			data: [cto],
 		});
 		queryClient.setQueryData<unknown>(
 			tediDetailQueryOptions(cto.id).queryKey,
 			cto,
+		);
+		queryClient.setQueryData<unknown>(
+			tediDetailQueryOptions(preferred.id).queryKey,
+			preferred,
 		);
 		queryClient.setQueryData(
 			osQuery.osWorkspaces.workspaces.readBrief.queryKey({
@@ -170,6 +218,7 @@ it.each([
 			);
 		});
 
+		expect(host.querySelector('[aria-label="Send to CTO"]')).not.toBeNull();
 		await click("Brief");
 		await click("Fresh chat");
 		expect(router.state.location.search).toEqual({ workspace: workspaceId });
@@ -202,5 +251,16 @@ it.each([
 			host.querySelector('[aria-label="Send to Preferred tedi"]'),
 		).not.toBeNull();
 		if (status === "paused") expect(fallbackNotice()).toBe(false);
+
+		const legacyId = tediChatConversationId(workspaceId, "legacy");
+		const legacyRow = host.querySelector(
+			`[data-conversation-id="${legacyId}"]`,
+		);
+		expect(legacyRow?.textContent).toContain(preferred.name);
+		await act(async () => legacyRow?.querySelector("button")?.click());
+		expect(router.state.location.search.conversation).toBe(legacyId);
+		expect(
+			host.querySelector('[aria-label="Send to Preferred tedi"]'),
+		).not.toBeNull();
 	},
 );
