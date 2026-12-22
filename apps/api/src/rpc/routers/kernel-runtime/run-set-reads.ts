@@ -25,7 +25,7 @@ import { authed } from "./policy-normalization";
 import { readOrgGovernancePolicy } from "./governance-policy";
 import { resolveApprovalTtlHours } from "@tedix/api-contract/utils/kernel-write-approval";
 import { homeDelegationApprovalExpiresAt } from "../../../kernel/progress-ledger";
-import { emptyKernelRunSet } from "./kernel-conversation-index";
+import { emptyKernelRunSet } from "./kernel-conversation-filters";
 import { withDelegationResolutionRecovery } from "./delegation-resolution-recovery";
 import { summarizeRunSetReconciliation } from "./reconciliation-observability";
 

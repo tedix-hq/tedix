@@ -1,16 +1,12 @@
 import { readWorkspaceConversationProjection } from "../../../services/workspace-conversation-projection";
 import type { BaseContext } from "../../orpc";
 import type { HomeConversation } from "@tedix/api-contract/schemas/kernel-conversations";
-import type {
-	HomeRun,
-	HomeRunSet,
-} from "@tedix/api-contract/schemas/kernel-runs";
+import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import { matchingChatSentence } from "@tedix/api-contract/utils/markdown-plain-text";
 import { excludeWithdrawnSteering } from "../kernel/steering-history";
 import { readPayloadText } from "./policy-normalization";
 import { ensureHomeConversationAccess } from "../kernel/kernel-event-rows";
 import { normalizeHomeRunRecord } from "../kernel/run-store-normalization";
-import { type KernelRuntimeEvent } from "@tedix/db/schema/runtime-event-ledgers";
 import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events/reads";
 import { listKernelRuntimeRuns } from "@tedix/db/queries/kernel-run-reads";
 import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
@@ -28,6 +24,10 @@ import {
 } from "../kernel/conversation-index-reads";
 import { kernelConversationOriginOrHuman } from "@tedix/db/schema/kernel-conversations";
 import { readChildRunStatusesForRunRows } from "../kernel/home-plan";
+import {
+	isHomeMessageEvent,
+	kernelConversationMatchesInput,
+} from "./kernel-conversation-filters";
 
 export async function readKernelRunRecordsForConversation(
 	context: BaseContext,
@@ -64,84 +64,12 @@ export async function readKernelRunRecordsForConversation(
 	);
 }
 
-export function emptyKernelRunSet(input: {
-	conversationId: string;
-	organizationId: string;
-}): HomeRunSet {
-	return {
-		activeRunIds: [],
-		approvalMirrors: {},
-		conversationId: input.conversationId,
-		organizationId: input.organizationId,
-		runs: [],
-		updatedAt: null,
-		metadata: {
-			source: "kernelRuntime.readRunSet",
-		},
-	};
-}
-
-export function kernelConversationMatchesInput(
-	conversation: Pick<
-		HomeConversation,
-		"id" | "title" | "channel" | "workspaceId"
-	>,
-	input: {
-		channel?: string;
-		search?: string;
-		workspaceId?: string;
-	},
-): boolean {
-	if (input.workspaceId && conversation.workspaceId !== input.workspaceId)
-		return false;
-	if (input.channel && conversation.channel !== input.channel) return false;
-	if (input.search) {
-		const q = input.search.toLowerCase();
-		const title = conversation.title ?? "";
-		return (
-			conversation.id.toLowerCase().includes(q) ||
-			title.toLowerCase().includes(q) ||
-			(conversation.channel?.toLowerCase().includes(q) ?? false)
-		);
-	}
-	return true;
-}
-
-export function isHomeMessageEvent(row: KernelRuntimeEvent): boolean {
-	if (row.kind !== "message.received" && row.kind !== "message.completed") {
-		return false;
-	}
-	// Kernel-internal inbox-wake prompts ("[System: N delegated task(s)
-	// completed — summarize…]") are machinery, not operator conversation: the
-	// wake either delivers its update as a normal assistant message or completes
-	// as a quiet no-op. Surfacing the synthetic prompt renders a user-role
-	// message that may never receive a reply — indistinguishable from a hang.
-	if (row.kind === "message.received") {
-		const payload = nonNullRecord(row.payload);
-		const metadata = nonNullRecord(payload?.metadata);
-		if (metadata?.dispatchMode === "kernel-inbox-wake") return false;
-	}
-	if (row.kind === "message.completed") {
-		const payload = nonNullRecord(row.payload);
-		const metadata = nonNullRecord(payload?.metadata);
-		// Per-assignment completions drive the live coordination panel and event
-		// ledger. The settled plan publishes one parent synthesis; surfacing every
-		// branch as a separate chat answer makes Home look fragmented and forces
-		// the operator to ask for reconciliation manually.
-		if (metadata?.source === "kernelRuntime.planAssignmentCompletion") {
-			return false;
-		}
-	}
-	return true;
-}
-
 /**
  * Serve a listConversations page from the durable `kernel_conversations`
  * projection: ORDER BY last_message_at DESC with a stable
  * `(last_message_at, conversation_id)` keyset cursor — no event window, so
  * busy orgs can no longer age topical chats out of the list.
  */
-
 export async function listKernelConversationsFromIndex(
 	context: BaseContext,
 	input: {

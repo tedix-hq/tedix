@@ -16,10 +16,8 @@ import {
 	getKernelConversation,
 } from "@tedix/db/queries/kernel-conversations/reads";
 import { authed, normalizeHomeMessage } from "./policy-normalization";
-import {
-	isHomeMessageEvent,
-	readKernelRunRecordsForConversation,
-} from "./kernel-conversation-index";
+import { isHomeMessageEvent } from "./kernel-conversation-filters";
+import { readKernelRunRecordsForConversation } from "./kernel-conversation-index";
 import { readChildRunStatuses } from "./home-plan-relations";
 import {
 	RUN_EVENT_STREAM_PAGE,
