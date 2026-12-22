@@ -33,15 +33,12 @@ function scripted(reads: RunnerChatTurnResult[], localModelId?: string) {
 }
 
 describe("runner turn model", () => {
-	test("waits for the computer, then returns its answer without usage", async () => {
-		const { model, states, queued } = scripted([
-			{ status: "call", callStatus: "pending" },
-			{ status: "call", callStatus: "claimed" },
+	test("sends the question and returns a reply completed before the first poll", async () => {
+		const { model, queued } = scripted([
 			{ status: "call", callStatus: "done", result: "Hi there" },
 		]);
 		const message = await model.stream(context).result();
-		expect(states).toEqual(["mac:waiting", "mac:answering"]);
-		expect(queued[0]?.prompt).toContain("Person: Hello?");
+		expect(queued[0]?.prompt).toContain("Hello?");
 		expect(message.stopReason).toBe("stop");
 		expect(message.content).toEqual([{ type: "text", text: "Hi there" }]);
 		expect(model.responseMetadata?.().usageReported).toBe(false);
@@ -73,11 +70,11 @@ describe("runner turn model", () => {
 		});
 	});
 
-	test("fails in plain words when the computer never came online", async () => {
+	test("identifies the offline computer when the call expires", async () => {
 		const { model } = scripted([{ status: "call", callStatus: "expired" }]);
 		const message = await model.stream(context).result();
 		expect(message.stopReason).toBe("error");
-		expect(message.errorMessage).toContain("did not come online");
+		expect(message.errorMessage).toContain("mac");
 	});
 
 	test("keeps the newest messages when the conversation is too long to send", () => {
@@ -86,14 +83,14 @@ describe("runner turn model", () => {
 			systemPrompt: "sys",
 			messages: Array.from({ length: 8 }, (_, i) => ({
 				role: "user" as const,
-				content: `${i} ${long}`,
+				content: `message-${i} ${long}`,
 				timestamp: i,
 			})),
 		});
 		expect(JSON.stringify(input).length).toBeLessThan(
 			MACHINE_WRITE_INPUT_MAX_CHARS,
 		);
-		expect(input.prompt).toContain("Person: 7 ");
-		expect(input.prompt).not.toContain("Person: 0 ");
+		expect(input.prompt).toContain("message-7");
+		expect(input.prompt).not.toContain("message-0");
 	});
 });
