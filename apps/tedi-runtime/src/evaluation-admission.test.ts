@@ -149,34 +149,24 @@ await assert.rejects(
 	/reviewed digest/,
 );
 currentAgents = agents;
-// A lease valid before backend I/O must be checked again after that I/O.
-const expiringDuringRead = async () => {
-	await setExpiry("2000-01-01");
-	return agents;
-};
-const setExpiry = (expiresAt: string) =>
-	engine.query("UPDATE work_attempts SET expires_at=$1, version=version+1", [
-		expiresAt,
-	]);
-for (const invoke of [
-	() => admitEvaluation({ ...input, artifactsReader: expiringDuringRead }),
-	() =>
-		assertEvaluationWorkflow(
-			env,
-			"org-1",
-			"tedi-1",
-			admitted,
-			expiringDuringRead,
-		),
-]) {
-	await setExpiry("2999-01-01");
-	await assert.rejects(invoke());
-}
-await setExpiry("2999-01-01");
-for (const mutation of [
-	"UPDATE skill_runs SET status='canceled'",
-	"UPDATE skill_runs SET execution_epoch=1",
-]) {
+// Both entry points must recheck authority after reading the instructions.
+for (const [mutation, restore, expectedError] of [
+	[
+		"UPDATE work_attempts SET expires_at='2000-01-01', version=version+1",
+		"UPDATE work_attempts SET expires_at='2999-01-01', version=version+1",
+		{ code: "STALE_ATTEMPT" },
+	],
+	[
+		"UPDATE skill_runs SET status='canceled'",
+		"UPDATE skill_runs SET status='running'",
+		/certified/,
+	],
+	[
+		"UPDATE skill_runs SET execution_epoch=1",
+		"UPDATE skill_runs SET execution_epoch=0",
+		/certified/,
+	],
+] as const) {
 	const changedDuringRead = async () => {
 		await engine.exec(mutation);
 		return agents;
@@ -192,21 +182,14 @@ for (const mutation of [
 				changedDuringRead,
 			),
 	]) {
-		await engine.exec(
-			"UPDATE skill_runs SET status='running', execution_epoch=0",
-		);
-		await assert.rejects(invoke(), /certified/);
+		await assert.rejects(invoke(), expectedError);
+		await engine.exec(restore);
 	}
 }
-await engine.exec("UPDATE skill_runs SET status='running', execution_epoch=0");
 for (const [mutation, restore] of [
 	[
 		"UPDATE skill_runs SET certification=false",
 		"UPDATE skill_runs SET certification=true",
-	],
-	[
-		"UPDATE work_attempts SET expires_at='2000-01-01', version=version+1",
-		"UPDATE work_attempts SET expires_at='2999-01-01', version=version+1",
 	],
 	[
 		`UPDATE skill_runs SET params=jsonb_set(params, '{evaluationAdmission,workExternalSessionKey}', '"other"')`,
@@ -215,10 +198,6 @@ for (const [mutation, restore] of [
 	[
 		"UPDATE work_items SET disposition='cancelled', version=version+1",
 		"UPDATE work_items SET disposition='accepted', version=version+1",
-	],
-	[
-		"UPDATE skill_runs SET execution_epoch=1",
-		"UPDATE skill_runs SET execution_epoch=0",
 	],
 ] as const) {
 	await engine.exec(mutation);
