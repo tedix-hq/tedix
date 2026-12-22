@@ -1,15 +1,19 @@
 import {
 	handleAggregateCachePurge,
 	handleDiscoveryCachePurge,
-	handleEventDelivery,
-	handleFlowWatchFinished,
-	handleMachineProbe,
-	handlePolicyMountPreparation,
-	handleProfileProbe,
 	handleScopeCacheInvalidation,
 	handleSkillDiscoveryInvalidation,
 	handleToolCounts,
-} from "./internal-route-handlers";
+} from "./internal-cache-count-handlers";
+import {
+	handleEventDelivery,
+	handleFlowWatchFinished,
+} from "./internal-delivery-handlers";
+import {
+	handleMachineProbe,
+	handlePolicyMountPreparation,
+	handleProfileProbe,
+} from "./internal-probe-handlers";
 
 export async function handleInternalRoutes(
 	request: Request,
