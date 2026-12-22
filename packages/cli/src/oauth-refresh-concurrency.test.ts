@@ -1,8 +1,7 @@
 import { expect, test } from "bun:test";
 import { isolateRenewalTests } from "./renewal-test-env";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { WorkspaceOAuthProvider } from "./oauth-provider";
+import { renewStoredSession } from "./stored-session-renewal";
 import {
 	readWorkspaceCredentials,
 	writeWorkspaceCredentials,
@@ -14,12 +13,9 @@ isolateRenewalTests();
 const providerModule = new URL("./oauth-provider.ts", import.meta.url).pathname;
 const refreshModule = new URL("./stored-session-refresh.ts", import.meta.url)
 	.pathname;
-const renewalModule = new URL("./stored-session-renewal.ts", import.meta.url)
-	.pathname;
 const storeModule = new URL("./credential-store.ts", import.meta.url).pathname;
 
 test("eight processes share one rotated refresh", async () => {
-	const dir = mkdtempSync(join(tmpdir(), "tedix-refresh-processes-"));
 	let requests = 0;
 	let ready = 0;
 	let release!: () => void;
@@ -70,7 +66,7 @@ test("eight processes share one rotated refresh", async () => {
 			},
 		},
 	};
-	writeWorkspaceCredentials("fixture", credential, { configDir: dir });
+	writeWorkspaceCredentials("fixture", credential);
 	const children = Array.from({ length: 8 }, (_, lane) =>
 		Bun.spawn(
 			[
@@ -79,7 +75,6 @@ test("eight processes share one rotated refresh", async () => {
 				`
 				import { WorkspaceOAuthProvider } from ${JSON.stringify(providerModule)};
 				import { refreshStoredSession } from ${JSON.stringify(refreshModule)};
-				import { renewStoredSession } from ${JSON.stringify(renewalModule)};
 				import { readWorkspaceCredentials } from ${JSON.stringify(storeModule)};
 				const credential = readWorkspaceCredentials("fixture");
 				const provider = new WorkspaceOAuthProvider({
@@ -91,12 +86,11 @@ test("eight processes share one rotated refresh", async () => {
 					${lane % 2 ? "" : 'workspace: "fixture",'}
 					isDarkWake: () => false,
 				});
-				const cached = await renewStoredSession(provider, { workspace: "fixture", command: ["/nonexistent-renewer", []] });
-				console.log(JSON.stringify({ outcome, cached, token: provider.tokens()?.access_token }));
+				console.log(JSON.stringify({ outcome, token: provider.tokens()?.access_token }));
 			`,
 			],
 			{
-				env: { ...process.env, TEDIX_CONFIG_DIR: dir },
+				env: { ...process.env },
 				stdout: "pipe",
 				stderr: "pipe",
 			},
@@ -110,8 +104,8 @@ test("eight processes share one rotated refresh", async () => {
 				stderr: await new Response(child.stderr).text(),
 			})),
 		);
+		for (const result of results) expect(result.code, result.stderr).toBe(0);
 		expect(requests).toBe(1);
-		for (const result of results) expect(result.code).toBe(0);
 		const outcomes = results.map((result) => JSON.parse(result.stdout));
 		expect(
 			outcomes.filter((result) => result.outcome === "refreshed"),
@@ -119,27 +113,25 @@ test("eight processes share one rotated refresh", async () => {
 		expect(
 			outcomes.filter((result) => result.outcome === "not-needed"),
 		).toHaveLength(7);
+		for (const result of outcomes) expect(result.token).toBe("cached-access");
+		const saved = readWorkspaceCredentials("fixture");
+		expect(saved?.oauthTokens?.refresh_token).toBe("rotated-refresh");
+		expect(saved?.oauthRefreshPending).toBeUndefined();
+		expect(saved?.org).toBe("org_fixture");
+
+		const provider = new WorkspaceOAuthProvider({
+			workspace: "fixture",
+			mcpUrl: credential.mcpUrl!,
+			credential,
+		});
 		expect(
-			outcomes.every(
-				(result) =>
-					result.token === "cached-access" && result.cached === "not-needed",
-			),
-		).toBe(true);
-		expect(
-			readWorkspaceCredentials("fixture", { configDir: dir })?.oauthTokens
-				?.refresh_token,
-		).toBe("rotated-refresh");
-		expect(
-			readWorkspaceCredentials("fixture", { configDir: dir })
-				?.oauthRefreshPending,
-		).toBeUndefined();
-		expect(readWorkspaceCredentials("fixture", { configDir: dir })?.org).toBe(
-			"org_fixture",
-		);
+			await renewStoredSession(provider, {
+				command: ["/nonexistent-renewer", []],
+			}),
+		).toBe("not-needed");
 	} finally {
 		for (const child of children) child.kill();
 		await Promise.all(children.map((child) => child.exited));
 		server.stop(true);
-		rmSync(dir, { recursive: true, force: true });
 	}
 }, 20_000);
