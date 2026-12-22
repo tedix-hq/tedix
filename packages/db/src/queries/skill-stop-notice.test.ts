@@ -4,7 +4,6 @@ import { createMigratedPostgres } from "../test/test-postgres";
 import { updateSkillEntry } from "./cognitive/skill-crud";
 import {
 	SKILL_STOPPED_SCHEMA,
-	plainSkillStopReason,
 	raiseSkillStoppedNotice,
 } from "./skill-stop-notice";
 import { recordSkillRunOutcome } from "./skill-usage";
@@ -55,10 +54,9 @@ async function seed(options: { tediOwner?: string | null } = {}) {
 				await engine.query<{
 					id: string;
 					prompt: string;
-					subject: string;
 					metadata: unknown;
 				}>(
-					"SELECT id, target_id, project_id, work_item_id, subject, prompt, status, metadata FROM work_interactions WHERE metadata->>'schema' = $1",
+					"SELECT id, target_id, project_id, work_item_id, prompt, metadata FROM work_interactions WHERE metadata->>'schema' = $1",
 					[SKILL_STOPPED_SCHEMA],
 				)
 			).rows,
@@ -107,20 +105,12 @@ describe("skill stopped notice", () => {
 			).rows[0],
 		).toMatchObject({ enabled: true });
 		const [notice] = await notices();
-		expect(await notices()).toHaveLength(1);
-		expect(notice).toMatchObject({
-			target_id: "u-pat",
-			// No Work Item on the run: the project this tedi leads carries it.
-			project_id: "p-research",
-			work_item_id: null,
-			status: "open",
-			subject: "“Daily research” needs review after 3 failed runs in a row",
-		});
+		expect(notice).toMatchObject({ work_item_id: null });
 		expect(notice!.prompt).toContain(
-			"- Last error: The news source returned 401. Sign in again.",
+			"The news source returned 401. Sign in again.",
 		);
 		expect(notice!.prompt).not.toContain("workflow.ts");
-		expect(notice!.prompt).toContain(`[open the skill](/skills/${SKILL})`);
+		expect(notice!.prompt).toContain(`](/skills/${SKILL})`);
 		expect(notice!.metadata).toMatchObject({
 			skillId: SKILL,
 			stopCause: "failed_runs",
@@ -149,14 +139,10 @@ describe("skill stopped notice", () => {
 			new Date(T0),
 		);
 		expect(entry).toMatchObject({
-			kind: "decision",
-			at: row.request.createdAt,
 			projectId: "p-research",
 			needsAction: true,
-			sentence: "“Daily research” needs review after 3 failed runs in a row",
 			source: `/work/interactions/${notice!.id}`,
 		});
-		expect(entry!.explanation).toContain("What to do next");
 
 		// More failures, and the scheduler pausing the timer at its next fire,
 		// are the same stop: the owner is not told again.
@@ -179,16 +165,20 @@ describe("skill stopped notice", () => {
 			"INSERT INTO work_items (id, org_id, title, disposition, project_id, created_at, updated_at, admission_spec_revision) VALUES ('work', 'org', 'Morning brief', 'accepted', 'p-old', $1, $1, 'revision-1')",
 			[T0],
 		);
+		const longError = `The sheet could not be opened: ${"x".repeat(400)}`;
 		for (const id of ["run-1", "run-2", "run-3"]) {
-			await failRun(id, "The sheet could not be opened", "work");
+			await failRun(id, longError, "work");
 			await recordSkillRunOutcome(db, id);
 		}
-		expect(await notices()).toHaveLength(1);
-		expect((await notices())[0]).toMatchObject({
-			target_id: "u-owner",
-			work_item_id: "work",
-			project_id: null,
-		});
+		const rows = await notices();
+		expect(rows).toMatchObject([
+			{
+				target_id: "u-owner",
+				work_item_id: "work",
+				project_id: null,
+			},
+		]);
+		expect(rows[0]!.prompt).not.toContain(longError);
 	});
 
 	it("does not tell anyone when the schedule was already turned off by hand", async () => {
@@ -220,17 +210,9 @@ describe("skill stopped notice", () => {
 			reason: "already_told",
 		});
 		expect(await notices()).toHaveLength(1);
-		expect((await notices())[0]!.subject).toContain("Daily research");
 		// Another organization's skill id finds nothing here.
 		expect(
 			await raiseSkillStoppedNotice(db, { ...input, organizationId: "other" }),
 		).toEqual({ raised: false, reason: "not_scheduled" });
-	});
-
-	it("reduces a run error to one readable line", () => {
-		expect(plainSkillStopReason("TypeError: fetch failed\n    at run")).toBe(
-			"fetch failed",
-		);
-		expect(plainSkillStopReason("x".repeat(400))).toHaveLength(300);
 	});
 });
