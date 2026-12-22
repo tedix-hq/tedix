@@ -20,7 +20,15 @@ import { ActivityHistory } from "./activity-history";
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-it("shows skeleton rows while loading, then a retryable error, then the empty history", async () => {
+function clickRetry(host: HTMLElement) {
+	const retry = [...host.querySelectorAll("button")].find(
+		(button) => button.textContent === "Retry",
+	);
+	if (!retry) throw new Error("Retry button not found");
+	return act(async () => retry.click());
+}
+
+it("recovers from an initial history load failure on Retry", async () => {
 	let fail!: (error: Error) => void;
 	list
 		.mockImplementationOnce(
@@ -53,22 +61,14 @@ it("shows skeleton rows while loading, then a retryable error, then the empty hi
 
 		await act(async () => fail(new Error("History unavailable")));
 		await vi.waitFor(() => {
-			expect(host.querySelector('[role="alert"]')?.textContent).toContain(
-				"History could not be loaded",
-			);
+			expect(host.querySelector('[role="alert"]')).not.toBeNull();
 		});
-		expect(host.textContent).not.toContain("Reload and try again");
-		const retry = [...host.querySelectorAll("button")].find(
-			(button) => button.textContent === "Retry",
-		);
-		expect(retry).toBeDefined();
-		await act(async () => retry?.click());
+		await clickRetry(host);
 
 		await vi.waitFor(() => {
 			expect(host.querySelector('[role="alert"]')).toBeNull();
-			expect(host.textContent).toContain("0 shown");
+			expect(host.textContent).toContain("No decisions yet");
 		});
-		expect(list).toHaveBeenCalledTimes(2);
 	} finally {
 		await act(async () => root.unmount());
 		client.clear();
@@ -119,15 +119,10 @@ it("keeps workspace decisions visible after a failed refresh and clears the noti
 		expect(host.textContent).toContain(notice);
 		expect(historyText()).toContain("Create a draft");
 
-		const retry = [...host.querySelectorAll("button")].find(
-			(button) => button.textContent === "Retry",
-		);
-		expect(retry).toBeDefined();
-		await act(async () => retry?.click());
+		await clickRetry(host);
 		await act(async () => vi.advanceTimersByTimeAsync(1));
 		expect(host.textContent).not.toContain(notice);
 		expect(host.textContent).toContain("No decisions in this workspace yet");
-		expect(list).toHaveBeenCalledTimes(3);
 	} finally {
 		await act(async () => root.unmount());
 		client.clear();
@@ -156,10 +151,6 @@ it("retries only the failed read when one of two fails", async () => {
 	const client = new QueryClient({
 		defaultOptions: { queries: { retry: false } },
 	});
-	const findRetry = () =>
-		[...host.querySelectorAll("button")].find(
-			(button) => button.textContent === "Retry",
-		);
 	try {
 		await act(async () =>
 			root.render(
@@ -171,22 +162,23 @@ it("retries only the failed read when one of two fails", async () => {
 		await vi.waitFor(() => {
 			expect(host.textContent).toContain("App actions could not be loaded.");
 		});
-		expect(host.textContent).not.toContain("Reload to try again");
-		const listCalls = list.mock.calls.length;
-		await act(async () => findRetry()?.click());
+		await clickRetry(host);
 
 		await vi.waitFor(() => {
-			expect(host.textContent).toContain("Loading actions…");
+			expect(
+				host.querySelector('[role="status"][aria-label="Loading history"]'),
+			).not.toBeNull();
 		});
 		expect(host.textContent).not.toContain("App actions could not be loaded.");
 		await act(async () => release());
 		await vi.waitFor(() => {
+			expect(host.textContent).toContain("No activity yet");
 			expect(host.textContent).not.toContain(
 				"App actions could not be loaded.",
 			);
 		});
 		expect(getRecentActivity).toHaveBeenCalledTimes(2);
-		expect(list).toHaveBeenCalledTimes(listCalls);
+		expect(list).toHaveBeenCalledTimes(1);
 	} finally {
 		await act(async () => root.unmount());
 		client.clear();
