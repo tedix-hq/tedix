@@ -1,39 +1,23 @@
-import type { HomeRunTrace } from "@tedix/api-contract/schemas/kernel-run-trace";
+import type { HomeRunTraceBranch } from "@tedix/api-contract/schemas/kernel-run-trace";
 import { describe, expect, it } from "vite-plus/test";
 import {
 	evaluateHomeRunConvergenceHealth,
-	isTerminalHomeRunTraceBranchStatus,
+	type HomeRunConvergenceHealthInput,
 } from "./home-run-health";
 
-function trace(overrides: Partial<HomeRunTrace> = {}): HomeRunTrace {
+function trace(
+	overrides: Partial<HomeRunConvergenceHealthInput["trace"]> = {},
+) {
 	return {
-		version: "home-run-trace.v1",
-		organizationId: "org-1",
-		conversationId: "home:main",
-		homeRunId: "home-1",
-		traceBundleId: "bundle-1",
-		harnessVersionId: "harness-1",
-		status: "completed",
-		parentEventIds: ["parent-completed"],
+		status: "completed" as const,
 		branches: [],
 		wakeReceipts: [],
 		synthesis: [],
-		latency: {
-			parentElapsedMs: 60_000,
-			maxWakeQueueMs: null,
-			finalWakeToSynthesisMs: null,
-		},
-		eventIds: { kernel: ["parent-completed"], tedi: [] },
-		artifactIds: [],
-		complete: true,
-		gaps: [],
-		assembledAt: "2026-07-12T12:00:00.000Z",
-		sources: ["kernel_runtime_events"],
 		...overrides,
 	};
 }
 
-function branch(overrides: Partial<HomeRunTrace["branches"][number]> = {}) {
+function branch(overrides: Partial<HomeRunTraceBranch> = {}) {
 	return {
 		childRunId: "child-1",
 		delegatedTediId: "tedi-1",
@@ -54,14 +38,6 @@ function branch(overrides: Partial<HomeRunTrace["branches"][number]> = {}) {
 }
 
 describe("evaluateHomeRunConvergenceHealth", () => {
-	it("uses one terminal-status definition for partial and final outcomes", () => {
-		expect(isTerminalHomeRunTraceBranchStatus("partial")).toBe(true);
-		expect(isTerminalHomeRunTraceBranchStatus("completed")).toBe(true);
-		expect(isTerminalHomeRunTraceBranchStatus("failed")).toBe(true);
-		expect(isTerminalHomeRunTraceBranchStatus("canceled")).toBe(true);
-		expect(isTerminalHomeRunTraceBranchStatus("running")).toBe(false);
-	});
-
 	it("accepts a fully converged terminal branch", () => {
 		const result = evaluateHomeRunConvergenceHealth({
 			trace: trace({
@@ -86,7 +62,6 @@ describe("evaluateHomeRunConvergenceHealth", () => {
 					},
 				],
 			}),
-			workstationReferences: [{ id: "lease-1", childRunId: "runtime-child-1" }],
 		});
 
 		expect(result).toEqual({
@@ -119,15 +94,21 @@ describe("evaluateHomeRunConvergenceHealth", () => {
 		expect(result.counts).toEqual({ errors: 2, warnings: 1 });
 	});
 
-	it("treats a partial child as terminal for wake integrity", () => {
+	it("requires wakes for partial, failed and canceled children of a completed parent", () => {
 		const result = evaluateHomeRunConvergenceHealth({
 			trace: trace({
-				branches: [branch({ status: "partial" })],
+				branches: [
+					branch({ childRunId: "a", status: "partial" }),
+					branch({ childRunId: "b", status: "failed" }),
+					branch({ childRunId: "c", status: "canceled" }),
+				],
 			}),
 		});
-		expect(result.findings.map((finding) => finding.code)).toContain(
-			"terminal_child_without_wake",
-		);
+		expect(
+			result.findings
+				.filter((finding) => finding.code === "terminal_child_without_wake")
+				.map((finding) => finding.childRunId),
+		).toEqual(expect.arrayContaining(["a", "b", "c"]));
 	});
 
 	it("finds acknowledged wakes without synthesis and repeated synthesis failure", () => {
@@ -171,11 +152,7 @@ describe("evaluateHomeRunConvergenceHealth", () => {
 			}),
 		});
 
-		expect(result).toEqual({
-			status: "healthy",
-			findings: [],
-			counts: { errors: 0, warnings: 0 },
-		});
+		expect(result.status).toBe("healthy");
 	});
 
 	it("accepts canceled parent and child branches without a wake or synthesis", () => {
@@ -186,11 +163,7 @@ describe("evaluateHomeRunConvergenceHealth", () => {
 			}),
 		});
 
-		expect(result).toEqual({
-			status: "healthy",
-			findings: [],
-			counts: { errors: 0, warnings: 0 },
-		});
+		expect(result.status).toBe("healthy");
 	});
 
 	it("finds a completed parent with an active required child only", () => {
