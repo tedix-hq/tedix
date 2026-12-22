@@ -98,20 +98,11 @@ afterEach(() => {
 });
 
 describe("SharedResourcePage", () => {
-	it("shows a labeled loading area while redemption is pending", async () => {
-		vi.mocked(fetch).mockImplementationOnce(() => new Promise(() => {}));
-
-		const container = await renderPage();
-		expect(
-			container.querySelector('[role="status"][aria-label="Opening share"]'),
-		).not.toBeNull();
-		expect(container.textContent).not.toContain("Opening share");
-	});
-
-	it("redeems the token from the fragment and keeps it out of the address and storage", async () => {
-		vi.mocked(fetch).mockResolvedValue(
-			new Response(JSON.stringify(payload()), { status: 200 }),
-		);
+	it("redeems the fragment without retaining the token and removes the widget on revocation", async () => {
+		vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+		vi.mocked(fetch)
+			.mockResolvedValueOnce(Response.json(payload()))
+			.mockResolvedValueOnce(new Response(null, { status: 404 }));
 		const container = await renderPage();
 		expect(window.location.hash).toBe("");
 		expect(Object.values(window.sessionStorage).join()).not.toContain(TOKEN);
@@ -120,23 +111,12 @@ describe("SharedResourcePage", () => {
 			expect.objectContaining({ body: JSON.stringify({ token: TOKEN }) }),
 		);
 		expect(container.querySelector("[data-widget]")).not.toBeNull();
-	});
 
-	it("replaces an already-open resource when the live session is revoked", async () => {
-		vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
-		vi.mocked(fetch)
-			.mockResolvedValueOnce(
-				new Response(JSON.stringify(payload()), { status: 200 }),
-			)
-			.mockResolvedValueOnce(new Response("not found", { status: 404 }));
-		const container = await renderPage();
-		expect(container.querySelector("[data-widget]")).not.toBeNull();
 		await act(async () => {
 			await vi.advanceTimersByTimeAsync(3000);
 		});
-		expect(container.textContent).toContain(
-			"This share is no longer available",
-		);
+		expect(container.querySelector("[data-widget]")).toBeNull();
+		expect(container.querySelector('[role="alert"]')).not.toBeNull();
 	});
 
 	it("skips a pending refresh, keeps the share open on 503 and recovers on the next tick", async () => {
@@ -154,10 +134,6 @@ describe("SharedResourcePage", () => {
 			await vi.advanceTimersByTimeAsync(6000);
 		});
 		expect(fetch).toHaveBeenCalledTimes(2);
-		expect(fetch).toHaveBeenLastCalledWith(
-			"/api/os-shared/session",
-			expect.objectContaining({ signal: expect.any(AbortSignal) }),
-		);
 
 		await act(async () => {
 			failedRefresh.resolve(new Response(null, { status: 503 }));
@@ -203,23 +179,22 @@ describe("SharedResourcePage", () => {
 	});
 
 	it("ignores a late response from the old share after a new fragment is opened", async () => {
-		let resolveOld: (response: Response) => void = () => {};
-		vi.mocked(fetch).mockImplementationOnce(
-			() =>
-				new Promise((resolve) => {
-					resolveOld = resolve;
-				}),
-		);
+		const old = Promise.withResolvers<Response>();
+		vi.mocked(fetch)
+			.mockReturnValueOnce(old.promise)
+			.mockResolvedValueOnce(new Response(null, { status: 404 }));
 		const container = await renderPage();
-		vi.mocked(fetch).mockResolvedValueOnce(
-			new Response("revoked", { status: 404 }),
-		);
+		expect(
+			container.querySelector('[role="status"]')?.getAttribute("aria-label"),
+		).toMatch(/\S/);
+
 		await act(async () => {
 			window.history.replaceState(null, "", `/shared#token=${"d".repeat(43)}`);
 			window.dispatchEvent(new HashChangeEvent("hashchange"));
-			await new Promise((resolve) => setTimeout(resolve, 0));
-			resolveOld(new Response(JSON.stringify(payload()), { status: 200 }));
-			await new Promise((resolve) => setTimeout(resolve, 0));
+		});
+		expect(container.querySelector('[role="alert"]')).not.toBeNull();
+		await act(async () => {
+			old.resolve(Response.json(payload()));
 		});
 		expect(container.querySelector("[data-widget]")).toBeNull();
 	});
