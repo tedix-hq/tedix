@@ -9,11 +9,8 @@ import {
 	it,
 	onTestFinished,
 } from "vite-plus/test";
-import { describeGovernanceConformance } from "@tedix/agent-governance/conformance";
-import {
-	createInMemoryAdapters,
-	InMemoryMemoryAdapter,
-} from "@tedix/agent-governance/in-memory";
+import { describeMemoryConformance } from "@tedix/agent-governance/conformance";
+import { InMemoryMemoryAdapter } from "@tedix/agent-governance/in-memory";
 import {
 	exportMemory,
 	importMemory,
@@ -21,7 +18,7 @@ import {
 import type { MemoryRevision } from "@tedix/agent-governance/types";
 import { hashValue } from "@tedix/agent-governance/hash";
 import { memoryFacts, memoryEdges } from "../../schema-pg/core";
-import { OrganizationMemoryAdapter, factReviewState } from "./memory-adapter";
+import { OrganizationMemoryAdapter } from "./memory-adapter";
 import { getFactById } from "./facts";
 import { searchFacts } from "./fact-search";
 const scope = { organizationId: "org-test" };
@@ -49,10 +46,10 @@ describe("Organization fact memory", () => {
 	beforeEach(async () => {
 		fixtures = [await fixture(), await fixture()];
 	});
-	describeGovernanceConformance("Organization fact memory conformance", () => ({
-		...createInMemoryAdapters(),
-		memory: fixtures.shift()!.memory,
-	}));
+	describeMemoryConformance(
+		"Organization fact memory conformance",
+		() => fixtures.shift()!.memory,
+	);
 });
 describe("organization fact memory", () => {
 	it("round-trips imported history with timestamps, reviews and rollback links", async () => {
@@ -111,17 +108,17 @@ describe("organization fact memory", () => {
 	it("maps fact review statuses without changing reader, search or edge results", async () => {
 		const { db, pg, memory } = await fixture();
 		const statuses = [
-			"pending",
-			"confirmed",
-			"evidence_only",
-			"restricted",
-			"stale",
-			"disputed",
-			"rejected",
-			"superseded",
-			null,
+			["pending", "pending"],
+			["confirmed", "approved"],
+			["evidence_only", "approved"],
+			["restricted", "rejected"],
+			["stale", "rejected"],
+			["disputed", "rejected"],
+			["rejected", "rejected"],
+			["superseded", "rejected"],
+			[null, "pending"],
 		] as const;
-		for (const [index, reviewStatus] of statuses.entries())
+		for (const [index, [reviewStatus]] of statuses.entries())
 			await pg.insert(memoryFacts).values({
 				id: `fact-${index}`,
 				...scope,
@@ -143,30 +140,19 @@ describe("organization fact memory", () => {
 		const edgesBefore = await pg.select().from(memoryEdges);
 		const before = await searchFacts(db, scope);
 		const factBefore = await getFactById(db, scope, "fact-1");
-		for (const [index, status] of statuses.entries()) {
+		for (const [index, [, expectedReview]] of statuses.entries()) {
 			const entry = await memory.read(`fact-${index}`);
 			expect(entry?.current).toMatchObject({
 				key: `fact-${index}`,
 				value: `Fact ${index}`,
 				hash: await hashValue(`Fact ${index}`),
-				review: factReviewState(status),
+				review: expectedReview,
 				provenance: {
 					actor: { id: "memory-graph", kind: "system" },
 					source: { surface: "doc://guide", traceId: "session-1" },
 				},
 			});
 		}
-		expect(statuses.map(factReviewState)).toEqual([
-			"pending",
-			"approved",
-			"approved",
-			"rejected",
-			"rejected",
-			"rejected",
-			"rejected",
-			"rejected",
-			"pending",
-		]);
 		await memory.list();
 		expect(await searchFacts(db, scope)).toEqual(before);
 		expect(await getFactById(db, scope, "fact-1")).toEqual(factBefore);
