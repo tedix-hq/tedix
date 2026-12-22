@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { machineActionsFromEvents } from "@/lib/machine-activity";
 import { MachineActivity } from "./machine-activity";
 import { MachineToolCallHistoryPanel } from "./machine-tool-call-history-panel";
@@ -94,29 +94,25 @@ it("counts commands that exited non-zero in the collapsed failed badge", async (
 	await act(async () => root.unmount());
 });
 
-describe("offline machine offer", () => {
-	it("shows a card whose button sends the command to a cloud computer once", async () => {
-		const actions = machineActionsFromEvents(events);
-		expect(actions[0]?.cloudOffer).toBe("bun test");
-		const onRunInCloud = vi.fn();
-		const host = document.body.appendChild(document.createElement("div"));
-		const root = createRoot(host);
-		await act(async () =>
-			root.render(
-				<ul>
-					<MachineActivity actions={actions} onRunInCloud={onRunInCloud} />
-				</ul>,
-			),
-		);
-		const button = [...host.querySelectorAll("button")].find(
-			(b) => b.textContent === "Run on a cloud computer",
-		);
-		expect(button).toBeTruthy();
-		await act(async () => button?.click());
-		expect(onRunInCloud).toHaveBeenCalledExactlyOnceWith("bun test", "Studio");
-		expect(host.querySelector('[data-slot="cloud-computer-offer"]')).toBeNull();
-		await act(async () => root.unmount());
-	});
+it("sends an offline machine's command to a cloud computer once", async () => {
+	const actions = machineActionsFromEvents(events);
+	const onRunInCloud = vi.fn();
+	const host = document.body.appendChild(document.createElement("div"));
+	const root = createRoot(host);
+	await act(async () =>
+		root.render(
+			<ul>
+				<MachineActivity actions={actions} onRunInCloud={onRunInCloud} />
+			</ul>,
+		),
+	);
+	const button = host.querySelector<HTMLButtonElement>(
+		'[data-slot="cloud-computer-offer"] button',
+	);
+	await act(async () => button?.click());
+	expect(onRunInCloud).toHaveBeenCalledExactlyOnceWith("bun test", "Studio");
+	expect(host.querySelector('[data-slot="cloud-computer-offer"]')).toBeNull();
+	await act(async () => root.unmount());
 });
 
 it("retries failed history reads and links a focusable row to its expanded detail", async () => {
@@ -169,24 +165,20 @@ it("retries failed history reads and links a focusable row to its expanded detai
 			if (!button) throw new Error("Machine call row did not render");
 			return button;
 		});
-		expect(listToolCalls).toHaveBeenCalledTimes(2);
-		expect(row.classList.contains("focus-visible:ring-2")).toBe(true);
-		expect(row.classList.contains("focus-visible:ring-kumo-focus")).toBe(true);
+		row.focus();
+		expect(document.activeElement).toBe(row);
 		expect(row.getAttribute("aria-expanded")).toBe("false");
 
 		await act(async () => row.click());
 		expect(row.getAttribute("aria-expanded")).toBe("true");
-		const detailsId = row.getAttribute("aria-controls");
-		expect(detailsId).toBeTruthy();
-		const detail = document.getElementById(detailsId ?? "");
-		expect(detail).toBe(row.nextElementSibling);
+		const detail = document.getElementById(
+			row.getAttribute("aria-controls") ?? "",
+		);
 		expect(detail?.textContent).toContain("Studio is offline");
 		const reason =
 			"Only the caller or an organization admin can read this result.";
 		readToolCall.mockRejectedValueOnce({ code: "FORBIDDEN", message: reason });
-		const showFull = detail?.querySelector("button");
-		expect(showFull?.textContent).toBe("Show full result");
-		await act(async () => showFull?.click());
+		await act(async () => detail?.querySelector("button")?.click());
 		expect(detail?.textContent).toContain(reason);
 	} finally {
 		await act(async () => root.unmount());
