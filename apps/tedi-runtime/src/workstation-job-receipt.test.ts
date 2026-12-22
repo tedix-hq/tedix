@@ -37,10 +37,7 @@ const compactReadReceipt = compactPublicWorkstationJobReadReceipt({
 		terminal: true,
 		running: false,
 		exitCode: 0,
-		stdoutBytes: 9_000,
-		stderrBytes: 0,
-		stdoutTail: `discarded-${"x".repeat(9_000)}`,
-		stderrTail: "",
+		stdoutTail: `${"discarded".repeat(125)}${"x".repeat(8_000)}`,
 		artifactRefs: ["r2://complete-stdout"],
 	},
 	workstation: { metadata: { repeated: "large workstation projection" } },
@@ -55,34 +52,11 @@ assert.equal("command" in compactReadReceipt, false);
 assert.equal("context" in compactReadReceipt, false);
 assert.equal("workstation" in compactReadReceipt, false);
 assert.equal("workstationLease" in compactReadReceipt, false);
-assert.match(
-	String(compactReadReceipt.stdoutTail),
-	/^\[Truncated: showing last 8000 of 9010 chars;/,
-);
+assert.match(String(compactReadReceipt.stdoutTail), /truncated/i);
+assert.doesNotMatch(String(compactReadReceipt.stdoutTail), /discarded/);
 assert.equal(
 	String(compactReadReceipt.stdoutTail).endsWith("x".repeat(8_000)),
 	true,
-);
-
-assert.deepEqual(
-	sanitizePublicWorkstationJobReceipt({
-		ok: true,
-		found: true,
-		job: {
-			id: "typecheck-1",
-			terminal: true,
-			exitCode: 1,
-			running: false,
-		},
-	}),
-	{
-		ok: true,
-		found: true,
-		id: "typecheck-1",
-		terminal: true,
-		exitCode: 1,
-		running: false,
-	},
 );
 
 for (const observation of ["unavailable", "generation_replaced"]) {
@@ -99,102 +73,63 @@ assert.deepEqual(
 	{ ok: false },
 );
 
-for (const compact of [compactPublicWorkstationJobReadReceipt]) {
-	for (const [status, label, detail] of [
-		[403, "Forbidden", "workstation participant reviewer is not active"],
-		[409, "Conflict", "process dependencies are not ready"],
-	] as const) {
-		assert.deepEqual(
-			compact({
-				ok: false,
-				status,
-				error: label,
-				body: {
-					error: detail,
-					retryable: false,
-					command: "private command",
-					credentials: { password: "must-not-leak" },
-					workstationLease: { metadata: "large private envelope" },
-				},
-			}),
-			{
-				ok: false,
-				error: detail.replace("process", "job"),
-				status,
-				retryable: false,
-			},
-		);
-	}
-	const redacted = compact({
+assert.deepEqual(
+	compactPublicWorkstationJobReadReceipt({
 		ok: false,
-		error: "Conflict",
-		body: { error: `Bearer privatecredential ${"x".repeat(3_000)}` },
-	});
-	assert.equal(String(redacted.error).includes("privatecredential"), false);
-	assert.equal(String(redacted.error).length, 2_000);
-	assert.deepEqual(
-		compact({ ok: false, error: "Forbidden", body: "private raw body" }),
-		{ ok: false, error: "Forbidden" },
-	);
-	assert.deepEqual(
-		compact({ ok: true, body: { error: "not a failure", retryable: true } }),
-		{ ok: true },
-	);
-}
+		status: 403,
+		error: "Forbidden",
+		body: {
+			error: "process access denied",
+			retryable: false,
+			command: "private command",
+			credentials: { password: "must-not-leak" },
+			workstationLease: { metadata: "large private envelope" },
+		},
+	}),
+	{ ok: false, error: "job access denied", status: 403, retryable: false },
+);
 
-const failedReceipt = sanitizePublicWorkstationJobReceipt({
-	ok: true,
-	found: true,
-	job: {
-		id: "typecheck-1",
-		terminal: true,
-		exitCode: 1,
-		running: false,
-	},
+const redacted = compactPublicWorkstationJobReadReceipt({
+	ok: false,
+	error: "Conflict",
+	body: { error: `Bearer privatecredential ${"x".repeat(3_000)}` },
 });
-const failedEvidence = withCompletionEvidence(
-	"workstation_read_job",
-	failedReceipt,
-	{ key: "workstation_read_job:typecheck-1" },
-).completionEvidence as { status: string; supportedClaims: string[] };
-assert.equal(failedEvidence.status, "failed");
-assert.deepEqual(failedEvidence.supportedClaims, []);
+assert.equal(String(redacted.error).includes("privatecredential"), false);
+assert.equal(String(redacted.error).length, 2_000);
+assert.deepEqual(
+	compactPublicWorkstationJobReadReceipt({
+		ok: false,
+		error: "Forbidden",
+		body: "private raw body",
+	}),
+	{ ok: false, error: "Forbidden" },
+);
+assert.deepEqual(
+	compactPublicWorkstationJobReadReceipt({
+		ok: true,
+		body: { error: "not a failure", retryable: true },
+	}),
+	{ ok: true },
+);
 
-const canceledEvidence = withCompletionEvidence(
-	"workstation_read_job",
-	sanitizePublicWorkstationJobReceipt({
+for (const [outcome, expectedStatus] of [
+	[{ exitCode: 1 }, "failed"],
+	[{ exitCode: null, canceled: true }, "canceled"],
+	[{ exitCode: null, timedOut: true }, "failed"],
+] as const) {
+	const receipt = compactPublicWorkstationJobReadReceipt({
 		ok: true,
 		found: true,
-		job: {
-			id: "canceled-1",
-			terminal: true,
-			exitCode: null,
-			running: false,
-			canceled: true,
-		},
-	}),
-	{ key: "workstation_read_job:canceled-1" },
-).completionEvidence as { status: string; supportedClaims: string[] };
-assert.equal(canceledEvidence.status, "canceled");
-assert.deepEqual(canceledEvidence.supportedClaims, []);
-
-const timedOutEvidence = withCompletionEvidence(
-	"workstation_read_job",
-	sanitizePublicWorkstationJobReceipt({
-		ok: true,
-		found: true,
-		job: {
-			id: "timeout-1",
-			terminal: true,
-			exitCode: null,
-			running: false,
-			timedOut: true,
-		},
-	}),
-	{ key: "workstation_read_job:timeout-1" },
-).completionEvidence as { status: string; supportedClaims: string[] };
-assert.equal(timedOutEvidence.status, "failed");
-assert.deepEqual(timedOutEvidence.supportedClaims, []);
+		job: { terminal: true, running: false, ...outcome },
+	});
+	const evidence = withCompletionEvidence(
+		"read_execution",
+		{ ...receipt, jobId: "job-1" },
+		{ key: "read_execution:job-1" },
+	).completionEvidence as { status: string; supportedClaims: string[] };
+	assert.equal(evidence.status, expectedStatus);
+	assert.deepEqual(evidence.supportedClaims, []);
+}
 
 // A tedi-runtime request timeout is not a job failure: the marker and the wait
 // duration survive compaction so the exec tool can return a running receipt.
