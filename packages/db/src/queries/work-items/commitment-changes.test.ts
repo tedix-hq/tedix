@@ -74,11 +74,12 @@ describe("member commitment changes", () => {
 		expect(executed).toBe(1);
 	});
 
-	it("returns an overdue member interaction and deadline, excluding resolved interactions", async () => {
+	it("returns overdue Work and open overdue or idle interactions linked to it", async () => {
 		const { engine, db } = await fixture();
 		await engine.exec(`UPDATE work_items SET accepted_at='${after}', deadline='${due}';
 		INSERT INTO work_interactions(id,org_id,work_item_id,kind,status,subject,prompt,creator_type,creator_id,target_type,target_id,due_at,created_at)
-		VALUES ('ask','org-one','idle','question','open','Proposal','Ready?','user','human','user','human','${due}','${after}');`);
+		VALUES ('ask','org-one','idle','question','open','Proposal','Ready?','user','human','user','human','${due}','${after}'),
+			('idle-ask','org-one','idle','question','open','Review','Any feedback?','tedi','personal','user','human',NULL,'2026-10-20T08:01:00.000Z');`);
 		const changes = await listCommitmentChanges(
 			db,
 			after,
@@ -90,6 +91,7 @@ describe("member commitment changes", () => {
 		).toEqual([
 			["ask", "overdue"],
 			["idle", "overdue"],
+			["idle-ask", "idle"],
 		]);
 		await engine.exec(`
 			INSERT INTO work_interaction_responses
@@ -97,10 +99,10 @@ describe("member commitment changes", () => {
 			VALUES ('answer','org-one','ask',2,'answer','user','human','Ready','answer',true,'${through}');
 		`);
 		expect(
-			(await listCommitmentChanges(db, after, through, "production")).map(
-				(x) => x.objectId,
-			),
-		).toEqual(["idle"]);
+			(await listCommitmentChanges(db, after, through, "production"))
+				.map((x) => x.objectId)
+				.sort(),
+		).toEqual(["idle", "idle-ask"]);
 	});
 
 	it("reads every kind of change for one tedi through its session wake", async () => {
