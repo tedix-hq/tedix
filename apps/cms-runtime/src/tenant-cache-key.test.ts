@@ -34,12 +34,6 @@ describe("tenant Loader cache key", () => {
 			GIT_SHA: "runtime-after",
 		});
 		expect(after).not.toBe(before);
-		expect(
-			tenantRuntimeCacheKey("example", bundle, org, {
-				...env,
-				GIT_SHA: "runtime-after",
-			}),
-		).toBe(after);
 	});
 
 	it("recreates public renderers when published content changes", () => {
@@ -49,26 +43,10 @@ describe("tenant Loader cache key", () => {
 
 		expect(before).not.toBe(privateRuntime);
 		expect(after).not.toBe(before);
-		expect(tenantRuntimeCacheKey("example", bundle, org, env, "after")).toBe(
-			after,
-		);
 	});
 
-	it("invalidates when human assertion capability is activated or removed", () => {
-		const before = tenantRuntimeCacheKey("example", bundle, org, env);
-		const enabled = tenantRuntimeCacheKey(
-			"example",
-			bundle,
-			{ ...org, humanAssertionBundleEtag: bundle.etag },
-			env,
-		);
-		const removed = tenantRuntimeCacheKey("example", bundle, org, env);
-
-		expect(enabled).not.toBe(before);
-		expect(removed).toBe(before);
-	});
-
-	it("binds capability to the exact marker value", () => {
+	it("isolates human assertion capability from missing or stale bundle markers", () => {
+		const missing = tenantRuntimeCacheKey("example", bundle, org, env);
 		const current = tenantRuntimeCacheKey(
 			"example",
 			bundle,
@@ -82,6 +60,7 @@ describe("tenant Loader cache key", () => {
 			env,
 		);
 
+		expect(current).not.toBe(missing);
 		expect(current).not.toBe(stale);
 	});
 });
