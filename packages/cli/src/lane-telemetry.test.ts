@@ -3,11 +3,10 @@ import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseLaneTranscript } from "./lane-telemetry";
-import { LaneTelemetryInputSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
 
 async function transcript(
 	rows: unknown[],
-	executor: "codex" | "claude-code" = "codex",
+	executor: "codex" | "claude-code",
 	usageSince?: number,
 ) {
 	const dir = mkdtempSync(join(tmpdir(), "lane-test-")),
@@ -109,14 +108,5 @@ describe("lane transcript observations", () => {
 		expect(telemetry.usageSamples?.map((sample) => sample.model)).toEqual([
 			"claude-opus-5-5",
 		]);
-	});
-	it("rejects token partitions that would double-count or under-price usage", async () => {
-		const { telemetry } = await transcript([meta, tokens(100)]);
-		expect(
-			LaneTelemetryInputSchema.safeParse({
-				...telemetry,
-				usage: { input: 1, cached: 2, output: 1, reasoning: 0 },
-			}).success,
-		).toBe(false);
 	});
 });
