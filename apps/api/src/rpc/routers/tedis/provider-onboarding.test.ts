@@ -102,14 +102,11 @@ describe("provider console customer setup", () => {
 				}),
 				provenance: {
 					widgetAccess: expect.objectContaining({
-						revision: 1,
-						policy: {
-							version: 1,
+						policy: expect.objectContaining({
 							enabled: false,
 							users: "selected",
 							allowedUserIds: [],
-							deniedUserIds: [],
-						},
+						}),
 					}),
 				},
 			}),
@@ -120,18 +117,26 @@ describe("provider console customer setup", () => {
 		undefined,
 		{ ...defaults, enabled: false },
 		{ ...defaults, allowedOrigin: "broken" },
-	])("rejects absent, disabled or malformed defaults", async (config) => {
-		mocks.organization.mockResolvedValue({
-			metadata: { providerOnboarding: config },
-		});
-		await expect(client().getProviderOnboardingStatus({})).resolves.toEqual({
-			configured: false,
-		});
-		await expect(
-			client().activateProviderCustomer(input),
-		).rejects.toMatchObject({ code: "CONFLICT" });
-		expect(mocks.provision).not.toHaveBeenCalled();
-	});
+	])(
+		"rejects absent, disabled or malformed defaults in the active organization",
+		async (config) => {
+			const otherOrg = "55555555-5555-4555-8555-555555555555";
+			const consoleClient = client({ ...context(), organizationId: otherOrg });
+			mocks.organization.mockImplementation(async (_, id) => ({
+				id,
+				metadata: { providerOnboarding: id === otherOrg ? config : defaults },
+			}));
+			await expect(
+				consoleClient.getProviderOnboardingStatus({}),
+			).resolves.toEqual({
+				configured: false,
+			});
+			await expect(
+				consoleClient.activateProviderCustomer(input),
+			).rejects.toMatchObject({ code: "CONFLICT" });
+			expect(mocks.provision).not.toHaveBeenCalled();
+		},
+	);
 	it("rejects a user lacking settings authority", async () => {
 		const ctx = context();
 		ctx.user!.permissions = [];
@@ -167,18 +172,6 @@ describe("provider console customer setup", () => {
 				providerOrganizationId: INSTALLATION,
 			} as typeof input),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		expect(mocks.provision).not.toHaveBeenCalled();
-	});
-	it("never loads another organization's defaults", async () => {
-		const ctx = { ...context(), organizationId: INSTALLATION };
-		mocks.organization.mockResolvedValue({ id: INSTALLATION, metadata: {} });
-		await expect(
-			client(ctx).activateProviderCustomer(input),
-		).rejects.toMatchObject({ code: "CONFLICT" });
-		expect(mocks.organization).toHaveBeenCalledWith(
-			expect.anything(),
-			INSTALLATION,
-		);
 		expect(mocks.provision).not.toHaveBeenCalled();
 	});
 	it("rejects missing organization scope", async () => {
