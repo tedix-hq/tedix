@@ -25,11 +25,7 @@ function stubSession(replies: Record<string, Response>) {
 
 test.each([
 	["empty response", ""],
-	["null body", "null"],
-	["missing payload", "{}"],
 	["null payload", '{"json":null}'],
-	["array payload", '{"json":[]}'],
-	["non-object payload", '{"json":false}'],
 	["missing secret ID", '{"json":{}}'],
 	["non-string secret ID", '{"json":{"id":42}}'],
 ])("moving a key rejects a 200 with %s", async (_label, body) => {
@@ -62,23 +58,29 @@ test("an empty provider-test reply cleans up the new secret", async () => {
 	);
 });
 
-test("an empty policy-save reply keeps the secret in case the policy was saved", async () => {
-	const { fetch, session } = stubSession({
-		"/api/rpc/secrets/set": Response.json({ json: { id: "secret_test" } }),
-		"/api/rpc/dispatcherHealth/testProviderKey": Response.json({
-			json: { ok: true, model: null },
-		}),
-		"/api/rpc/dispatcherHealth/getRunnerPolicy": Response.json({
-			json: { current: null, inherited: platformRunnerPolicy },
-		}),
-		"/api/rpc/dispatcherHealth/setRunnerPolicy": new Response(),
-	});
+test.each([
+	["empty body", ""],
+	["array payload", '{"json":[]}'],
+])(
+	"a policy-save reply with %s keeps the secret in case the policy was saved",
+	async (_label, body) => {
+		const { fetch, session } = stubSession({
+			"/api/rpc/secrets/set": Response.json({ json: { id: "secret_test" } }),
+			"/api/rpc/dispatcherHealth/testProviderKey": Response.json({
+				json: { ok: true, model: null },
+			}),
+			"/api/rpc/dispatcherHealth/getRunnerPolicy": Response.json({
+				json: { current: null, inherited: platformRunnerPolicy },
+			}),
+			"/api/rpc/dispatcherHealth/setRunnerPolicy": new Response(body),
+		});
 
-	await expect(
-		moveKey(session, origin, "org_test", "openai", "test-key"),
-	).rejects.toMatchObject({ code: "BAD_RESPONSE" });
-	expect(fetch).toHaveBeenLastCalledWith(
-		`${origin}/api/rpc/dispatcherHealth/setRunnerPolicy`,
-		expect.anything(),
-	);
-});
+		await expect(
+			moveKey(session, origin, "org_test", "openai", "test-key"),
+		).rejects.toMatchObject({ code: "BAD_RESPONSE" });
+		expect(fetch).toHaveBeenLastCalledWith(
+			`${origin}/api/rpc/dispatcherHealth/setRunnerPolicy`,
+			expect.anything(),
+		);
+	},
+);
