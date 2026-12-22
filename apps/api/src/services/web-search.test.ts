@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { WEB_SEARCH_COST_SOURCE } from "@tedix/api-contract/schemas/web-search";
 import type { NewTediCallCost } from "@tedix/db/schema/tedi-usage";
 import { receiptCostsFromConflicts } from "../jobs/gateway-receipt-costs";
-import { normalizeWebSearchItems, runWebSearch } from "./web-search";
+import { runWebSearch } from "./web-search";
+import { normalizeWebSearchItems } from "./web-search-results";
 
 function loggedText(spy: { mock: { calls: unknown[][] } }) {
 	return JSON.stringify(spy.mock.calls, (_key, value) =>
