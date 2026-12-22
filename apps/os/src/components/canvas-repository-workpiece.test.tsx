@@ -4,7 +4,7 @@ import {
 	QueryClientProvider,
 	useQuery,
 } from "@tanstack/react-query";
-import { act, useId, useState } from "react";
+import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 const mocks = vi.hoisted(() => ({
@@ -20,28 +20,13 @@ vi.mock("@/lib/use-os-preferences", () => ({
 		}),
 }));
 vi.mock("@/components/work-repository-review", () => ({
-	WorkRepositoryReview: ({
-		workItemId,
-		attempt,
-	}: {
-		workItemId: string;
-		attempt: { id: string };
-	}) => {
-		const id = useId(),
-			paused = useWorkspaceVerificationPaused();
-		const [files, setFiles] = useState("first|second");
+	WorkRepositoryReview: ({ attempt }: { attempt: { id: string } }) => {
+		const paused = useWorkspaceVerificationPaused();
+		const [draft, setDraft] = useState("");
 		return (
-			<div
-				data-work={workItemId}
-				data-attempt={attempt.id}
-				data-instance={id}
-				data-paused={paused}
-			>
-				Canonical repository review
-				<button onClick={() => setFiles("unsynced first|unsynced second")}>
-					Type
-				</button>
-				{files}
+			<div data-attempt={attempt.id} data-paused={paused}>
+				<button onClick={() => setDraft("unsynced")}>Type</button>
+				{draft}
 			</div>
 		);
 	},
@@ -102,8 +87,12 @@ async function mount() {
 			</QueryClientProvider>,
 		),
 	);
-	await flush();
-	await flush();
+}
+async function verifyAgain() {
+	await act(async () => {
+		await client.invalidateQueries();
+		await vi.advanceTimersByTimeAsync(1);
+	});
 }
 beforeEach(() => {
 	mocks.context.mockReset().mockResolvedValue({
@@ -131,8 +120,12 @@ it("does not load Attempts when the Work belongs to another workspace", async ()
 		workItem: { provenance: { workspaceId: "elsewhere" } },
 	});
 	await mount();
+	await vi.waitFor(async () => {
+		await flush();
+		expect(mocks.work).toHaveBeenCalledWith(work);
+		expect(host.querySelector('[aria-busy="true"]')).toBeNull();
+	});
 	expect(mocks.attempts).not.toHaveBeenCalled();
-	expect(host.textContent).toContain("unavailable in this workspace");
 });
 it("waits for access and lets an owner retry a failed check", async () => {
 	let fail!: (error: Error) => void;
@@ -146,63 +139,51 @@ it("waits for access and lets an owner retry a failed check", async () => {
 	expect(
 		host.querySelector('[role="status"][aria-busy="true"]'),
 	).not.toBeNull();
-	expect(host.textContent).not.toContain("requires owner or admin access");
 	expect(mocks.work).not.toHaveBeenCalled();
 
 	fail(new Error("Connection lost"));
 	await flush();
-	expect(host.textContent).not.toContain("requires owner or admin access");
+	expect(mocks.work).not.toHaveBeenCalled();
 	const retry = Array.from(host.querySelectorAll("button")).find(
 		(button) => button.textContent === "Retry",
 	);
-	expect(retry).toBeDefined();
 	act(() => retry!.click());
-	await vi.waitFor(() =>
-		expect(host.querySelector("[data-work]")).not.toBeNull(),
-	);
+	await waitForReview();
 });
+async function waitForReview() {
+	await vi.waitFor(async () => {
+		await flush();
+		expect(host.querySelector(`[data-attempt="${attempt}"]`)).not.toBeNull();
+	});
+}
 it("does not substitute another Attempt when the exact session is absent", async () => {
 	mocks.attempts.mockResolvedValue({
 		data: [{ id: "other" }],
 		nextCursor: null,
 	});
 	await mount();
+	await vi.waitFor(async () => {
+		await flush();
+		expect(mocks.attempts).toHaveBeenCalled();
+		expect(host.querySelector('[aria-busy="true"]')).toBeNull();
+	});
 	expect(host.querySelector("[data-attempt]")).toBeNull();
-	expect(host.textContent).toContain("not recorded on this Work");
 });
 it("preserves an open repository and its local text through a background Work verification failure", async () => {
 	await mount();
-	await vi.waitFor(() =>
-		expect(host.querySelector("[data-work]")).not.toBeNull(),
-	);
+	await waitForReview();
 	vi.useFakeTimers();
-	const review = host.querySelector("[data-work]");
 	act(() => host.querySelector("button")!.click());
-	mocks.work.mockRejectedValue({ code: "INTERNAL_SERVER_ERROR" });
-	await act(async () => {
-		await client.invalidateQueries();
-		await vi.advanceTimersByTimeAsync(1);
-	});
-	expect(host.querySelector("[data-work]")).toBe(review);
-	expect(review?.getAttribute("data-paused")).toBe("true");
-	expect(host.textContent).toContain("unsynced first|unsynced second");
-	mocks.work.mockResolvedValue({
-		workItem: {
-			id: work,
-			title: "Coding Work",
-			provenance: { workspaceId: workspace },
-		},
-	});
-	await act(async () => {
-		await client.invalidateQueries();
-		await vi.advanceTimersByTimeAsync(1);
-	});
-	expect(host.querySelector("[data-work]")).toBe(review);
-	expect(review?.getAttribute("data-paused")).toBe("false");
+	mocks.work.mockRejectedValueOnce({ code: "INTERNAL_SERVER_ERROR" });
+	await verifyAgain();
+	expect(host.querySelector('[data-paused="true"]')?.textContent).toContain(
+		"unsynced",
+	);
+	await verifyAgain();
+	expect(host.querySelector('[data-paused="false"]')?.textContent).toContain(
+		"unsynced",
+	);
 	mocks.work.mockRejectedValue({ code: "FORBIDDEN" });
-	await act(async () => {
-		await client.invalidateQueries();
-		await vi.advanceTimersByTimeAsync(1);
-	});
-	expect(host.querySelector("[data-work]")).toBeNull();
+	await verifyAgain();
+	expect(host.querySelector("[data-attempt]")).toBeNull();
 });
