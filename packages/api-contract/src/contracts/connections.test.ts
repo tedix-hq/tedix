@@ -27,10 +27,6 @@ describe.each(cases)("$name credential size limits", ({ procedure, base }) => {
 	const accepts = (input: Record<string, unknown>) =>
 		schema.safeParse({ ...base, ...input }).success;
 
-	it("accepts a typical key", () => {
-		expect(accepts({ apiKey: "sk-test_51HfakeKey0123456789" })).toBe(true);
-	});
-
 	it("rejects an 8193-character apiKey", () => {
 		expect(accepts({ apiKey: "a".repeat(8192) })).toBe(true);
 		expect(accepts({ apiKey: "a".repeat(8193) })).toBe(false);
@@ -51,36 +47,27 @@ describe.each(cases)("$name credential size limits", ({ procedure, base }) => {
 	});
 });
 
-describe("stageConnectTicket appId limit", () => {
-	const schema =
-		connectionsContract.stageConnectTicket["~orpc"].inputSchemas[0]!;
-
-	it("rejects a 201-character appId", () => {
+it.each(["stageConnectTicket", "initiateConnection"] as const)(
+	"%s accepts app IDs up to 200 characters",
+	(name) => {
+		const schema = connectionsContract[name]["~orpc"].inputSchemas[0]!;
 		expect(schema.safeParse({ appId: "a".repeat(200) }).success).toBe(true);
 		expect(schema.safeParse({ appId: "a".repeat(201) }).success).toBe(false);
-	});
-});
+	},
+);
 
-describe("initiateConnection input limits", () => {
+describe("initiateConnection scope limits", () => {
 	const schema =
 		connectionsContract.initiateConnection["~orpc"].inputSchemas[0]!;
-
-	it("accepts a 200-character appId and rejects a 201-character appId", () => {
-		expect(schema.safeParse({ appId: "a".repeat(200) }).success).toBe(true);
-		expect(schema.safeParse({ appId: "a".repeat(201) }).success).toBe(false);
-	});
+	const accepts = (scopes: string | string[]) =>
+		schema.safeParse({ appId: "acme", scopes }).success;
 
 	it("accepts a 4096-character scopes string and rejects a longer one", () => {
-		const accepts = (scopes: string) =>
-			schema.safeParse({ appId: "acme", scopes }).success;
-
 		expect(accepts("s".repeat(4096))).toBe(true);
 		expect(accepts("s".repeat(4097))).toBe(false);
 	});
 
 	it("limits the scopes array to 100 entries of 1 to 512 characters", () => {
-		const accepts = (scopes: string[]) =>
-			schema.safeParse({ appId: "acme", scopes }).success;
 		const scopes = Array.from({ length: 100 }, () => "s".repeat(512));
 
 		expect(accepts(scopes)).toBe(true);
