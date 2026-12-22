@@ -109,6 +109,8 @@
 		"lint-do-jurisdiction.ts",
 		"lint-do-jurisdiction.test.ts",
 		"lint-kumo.ts",
+		"lint-kumo-scan-config.ts",
+		"lint-kumo-theme-tokens.ts",
 		"lint-tool-class.ts",
 		"lint-tool-class.test.ts",
 		"lint-worker-route-authz.ts",

@@ -22,73 +22,23 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, extname, join, relative } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 import { parseSync } from "oxc-parser";
+import {
+	type Finding,
+	REPO_ROOT,
+	SCAN_ROOTS,
+	type ScanRoot,
+	TAILWIND_COLOR_FAMILIES,
+} from "./lint-kumo-scan-config.ts";
+import {
+	extractThemeTokens,
+	isValidSemanticToken,
+	type ThemeColorTokens,
+} from "./lint-kumo-theme-tokens.ts";
 import { type AstNode, lineAt, parseModule, walk } from "./oxc-ast.ts";
 
-const REPO_ROOT = join(fileURLToPath(new URL(".", import.meta.url)), "..");
-
 // ── 1. Colors ───────────────────────────────────────────────────────────────
-
-export type ScanRoot = {
-	readonly key: string;
-	readonly dir: string;
-	readonly extensions: readonly string[];
-	readonly excludes: readonly RegExp[];
-};
-
-const COMMON_EXCLUDES = [
-	/\/node_modules\//,
-	/\/dist\//,
-	/\.d\.ts$/,
-	/\.stories\.[jt]sx?$/,
-	/\.test\.(?:browser\.)?[jt]sx?$/,
-] as const;
-
-export const SCAN_ROOTS: readonly ScanRoot[] = [
-	{
-		key: "os",
-		dir: join(REPO_ROOT, "apps/os/src"),
-		extensions: [".ts", ".tsx"],
-		excludes: COMMON_EXCLUDES,
-	},
-	{
-		key: "cms-runtime",
-		dir: join(REPO_ROOT, "apps/cms-runtime/src"),
-		extensions: [".ts", ".tsx"],
-		excludes: COMMON_EXCLUDES,
-	},
-];
-
-/*
- * The Tailwind v4 palette family names. `black`, `white`, and `transparent` are
- * deliberately absent — they carry no palette step and `bg-white`, `text-black`,
- * and `ring-transparent` stay legal under Kumo's rule 1.
- */
-export const TAILWIND_COLOR_FAMILIES = new Set([
-	"amber",
-	"blue",
-	"cyan",
-	"emerald",
-	"fuchsia",
-	"gray",
-	"green",
-	"indigo",
-	"lime",
-	"neutral",
-	"orange",
-	"pink",
-	"purple",
-	"red",
-	"rose",
-	"sky",
-	"slate",
-	"stone",
-	"teal",
-	"violet",
-	"yellow",
-	"zinc",
-]);
 
 const COLOR_UTILITY_PREFIXES = [
 	"accent",
@@ -130,74 +80,6 @@ const SEMANTIC_TOKEN_UTILITY_RE = new RegExp(
 	)})-((?:kumo|tedix)-[a-z0-9]+(?:-[a-z0-9]+)*)(?:/(?:\\d{1,3}|\\[[^\\]]+\\]))?(?![a-zA-Z0-9_-])`,
 	"g",
 );
-
-export type ThemeColorTokens = {
-	/** Token names from `--color-<name>` in `@theme` (valid on every color utility prefix). */
-	readonly color: ReadonlySet<string>;
-	/** Token names from `--text-color-<name>` in `@theme` (valid on `text-*` only). */
-	readonly textColor: ReadonlySet<string>;
-	/** Token names from `--text-<name>` in `@theme` (font-size utilities valid on `text-*` only). */
-	readonly textSize: ReadonlySet<string>;
-};
-
-export type Finding =
-	| { kind: "palette"; line: number; text: string }
-	| { kind: "invalid-token"; line: number; text: string };
-
-function extractThemeBlocks(css: string): string[] {
-	const stripped = css.replace(/\/\*[\s\S]*?\*\//g, "");
-	const blocks: string[] = [];
-	const headerRe = /@theme(?:\s+inline)?\s*\{/g;
-	for (let m = headerRe.exec(stripped); m; m = headerRe.exec(stripped)) {
-		let depth = 1;
-		let i = m.index + m[0].length;
-		const start = i;
-		while (i < stripped.length && depth > 0) {
-			if (stripped[i] === "{") depth++;
-			else if (stripped[i] === "}") depth--;
-			i++;
-		}
-		blocks.push(stripped.slice(start, i - 1));
-		headerRe.lastIndex = i;
-	}
-	return blocks;
-}
-
-export function extractThemeTokens(
-	cssSources: readonly string[],
-): ThemeColorTokens {
-	const color = new Set<string>();
-	const textColor = new Set<string>();
-	const textSize = new Set<string>();
-
-	for (const css of cssSources) {
-		for (const block of extractThemeBlocks(css)) {
-			for (const m of block.matchAll(
-				/(?:^|[\s;])--(color|text-color|text)-((?:kumo|tedix)-[a-z0-9-]+)\s*:/g,
-			)) {
-				const [, namespace, token] = m;
-				if (!token || token.includes("--")) continue;
-				if (namespace === "color") color.add(token);
-				else if (namespace === "text-color") textColor.add(token);
-				else if (namespace === "text") textSize.add(token);
-			}
-		}
-	}
-
-	return { color, textColor, textSize };
-}
-
-function isValidSemanticToken(
-	prefix: string,
-	token: string,
-	validTokens: ThemeColorTokens,
-): boolean {
-	if (validTokens.color.has(token)) return true;
-	if (prefix === "text") {
-		return validTokens.textColor.has(token) || validTokens.textSize.has(token);
-	}
-	return false;
-}
 
 function listSourceFiles(dir: string, root: ScanRoot): string[] {
 	return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
