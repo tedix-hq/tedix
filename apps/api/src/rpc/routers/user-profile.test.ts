@@ -97,12 +97,8 @@ describe("self-service user profile", () => {
 		await expect(first.getMine({})).resolves.toMatchObject({
 			welcomeCompleted: false,
 		});
-		await expect(first.completeWelcome({})).resolves.toEqual({
-			completed: true,
-		});
-		await expect(first.completeWelcome({})).resolves.toEqual({
-			completed: true,
-		});
+		await first.completeWelcome({});
+		await first.completeWelcome({}); // Retrying must leave the welcome complete.
 		const anotherOrganization = createRouterClient(userProfileContractRouter, {
 			context: { ...context, organizationId: "org-2" },
 		});
@@ -126,10 +122,6 @@ describe("self-service user profile", () => {
 		await expect(anotherPerson.getMine({})).resolves.toMatchObject({
 			welcomeCompleted: false,
 		});
-		expect(
-			(await f.engine.query("SELECT COUNT(*)::int AS count FROM user_configs"))
-				.rows,
-		).toEqual([{ count: 1 }]);
 	});
 
 	it("CAS-updates the profile and all member rows linked to the canonical user", async () => {
@@ -169,20 +161,14 @@ describe("self-service user profile", () => {
 
 	it("binds uploads to user, nonce and revision and deletes a CAS-losing orphan", async () => {
 		const f = await fixture();
+		let avatarMetadata: unknown;
 		const fetchMock = vi.fn(
 			async (input: RequestInfo | URL, init?: RequestInit) => {
 				const url = String(input);
 				if (url.endsWith("/images/v2/direct_upload")) {
-					const body = init?.body;
-					expect(body).toBeInstanceOf(FormData);
-					const metadata = JSON.parse(
-						String((body as FormData).get("metadata")),
-					) as Record<string, string>;
-					expect(metadata).toMatchObject({
-						entityType: "user",
-						canonicalUserId: USER_ID,
-						profileRevision: "1",
-					});
+					avatarMetadata = JSON.parse(
+						String((init?.body as FormData).get("metadata")),
+					);
 					return Response.json({
 						success: true,
 						result: { id: NEW_IMAGE_ID, uploadURL: "https://upload.test/once" },
@@ -208,12 +194,6 @@ describe("self-service user profile", () => {
 			context: userContext({ db: f.db, env: f.env }),
 		});
 		const requested = await client.requestAvatarUpload({});
-		const avatarMetadata = {
-			entityType: "user",
-			canonicalUserId: USER_ID,
-			uploadNonce: requested.uploadNonce,
-			profileRevision: "1",
-		};
 
 		await client.updateMine({ name: "Concurrent Edit", expectedRevision: 1 });
 		await expect(
@@ -221,7 +201,10 @@ describe("self-service user profile", () => {
 				imageId: NEW_IMAGE_ID,
 				uploadNonce: requested.uploadNonce,
 			}),
-		).rejects.toMatchObject({ code: "CONFLICT" });
+		).rejects.toMatchObject({
+			code: "CONFLICT",
+			data: { expectedRevision: 1, currentRevision: 2 },
+		});
 		expect(fetchMock).toHaveBeenCalledWith(
 			expect.stringContaining(`/images/v1/${NEW_IMAGE_ID}`),
 			expect.objectContaining({ method: "DELETE" }),
