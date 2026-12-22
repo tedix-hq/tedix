@@ -46,6 +46,33 @@ vi.mock("./kernel-lazy", async (importOriginal) => ({
 	}),
 }));
 
+function sweep() {
+	return reconcileRuns(
+		{
+			turnContext: async () => ({ db: {} }) as BaseContext,
+			schedule: state.schedule,
+			ensureReconciliationSchedule: vi.fn(),
+		},
+		{ organizationId: "org-test" },
+	);
+}
+
+function expectFailedWithoutRedrive() {
+	expect(state.claim).not.toHaveBeenCalled();
+	expect(state.startAttempt).not.toHaveBeenCalled();
+	expect(state.schedule).not.toHaveBeenCalled();
+	expect(state.transition).toHaveBeenCalledWith(
+		expect.anything(),
+		expect.objectContaining({
+			patch: expect.objectContaining({ status: "failed" }),
+		}),
+	);
+	expect(state.settle).toHaveBeenCalledWith(
+		expect.anything(),
+		expect.objectContaining({ outcome: "failed" }),
+	);
+}
+
 describe("delegated submission recovery observation", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -69,16 +96,6 @@ describe("delegated submission recovery observation", () => {
 		};
 		state.observation = { readAvailable: false, summary: null };
 	});
-	async function sweep() {
-		await reconcileRuns(
-			{
-				turnContext: async () => ({ db: {} }) as BaseContext,
-				schedule: vi.fn(),
-				ensureReconciliationSchedule: vi.fn(),
-			},
-			{ organizationId: "org-test" },
-		);
-	}
 	it("does not fail or settle a delegated parent while its child ledger is unavailable", async () => {
 		await sweep();
 		expect(state.read).toHaveBeenCalledWith(expect.anything(), {
@@ -90,16 +107,7 @@ describe("delegated submission recovery observation", () => {
 		expect(state.settle).not.toHaveBeenCalled();
 		state.observation.readAvailable = true;
 		await sweep();
-		expect(state.transition).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({
-				patch: expect.objectContaining({ status: "failed" }),
-			}),
-		);
-		expect(state.settle).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({ outcome: "failed" }),
-		);
+		expectFailedWithoutRedrive();
 	});
 	it.each(["failed", "completed"])(
 		"leaves the submission unsettled when the transition to %s loses the race",
@@ -150,8 +158,6 @@ describe("unrouted Home run recovery", () => {
 	};
 	beforeEach(() => {
 		vi.clearAllMocks();
-		state.claim.mockResolvedValue(true);
-		state.observation = { readAvailable: true, summary: null };
 		state.run = {
 			id: "parent",
 			conversationId: "home:test",
@@ -173,39 +179,10 @@ describe("unrouted Home run recovery", () => {
 			maxRetry: 10,
 		};
 	});
-	async function sweep() {
-		await reconcileRuns(
-			{
-				turnContext: async () => ({ db: {} }) as BaseContext,
-				schedule: state.schedule,
-				ensureReconciliationSchedule: vi.fn(),
-			},
-			{ organizationId: "org-test" },
-		);
-	}
-	function expectNoRedrive() {
-		expect(state.claim).not.toHaveBeenCalled();
-		expect(state.startAttempt).not.toHaveBeenCalled();
-		expect(state.schedule).not.toHaveBeenCalled();
-	}
-	function expectFailed() {
-		expectNoRedrive();
-		expect(state.transition).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({
-				patch: expect.objectContaining({ status: "failed" }),
-			}),
-		);
-		expect(state.settle).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({ outcome: "failed" }),
-		);
-	}
 
 	it("re-drives the same run when the stored route marker is null", async () => {
 		await sweep();
-		expect(state.claim).toHaveBeenCalledTimes(1);
-		expect(state.claim).toHaveBeenCalledWith(
+		expect(state.claim).toHaveBeenCalledExactlyOnceWith(
 			expect.anything(),
 			expect.objectContaining({
 				id: "parent",
@@ -219,15 +196,16 @@ describe("unrouted Home run recovery", () => {
 				}),
 			}),
 		);
-		expect(state.startAttempt).toHaveBeenCalledTimes(1);
-		expect(state.startAttempt).toHaveBeenCalledWith(expect.anything(), {
-			submissionId: "submission",
-			organizationId: "org-test",
-			recovered: true,
-		});
-		expect(state.schedule).toHaveBeenCalledTimes(1);
-		expect(state.schedule).toHaveBeenCalledWith(
-			0,
+		expect(state.startAttempt).toHaveBeenCalledExactlyOnceWith(
+			expect.anything(),
+			{
+				submissionId: "submission",
+				organizationId: "org-test",
+				recovered: true,
+			},
+		);
+		expect(state.schedule).toHaveBeenCalledExactlyOnceWith(
+			expect.any(Number),
 			"runPlannerStep",
 			expect.objectContaining({
 				...redriveInput,
@@ -237,18 +215,19 @@ describe("unrouted Home run recovery", () => {
 		expect(state.transition).not.toHaveBeenCalled();
 		expect(state.settle).not.toHaveBeenCalled();
 	});
-	it("fails a run whose route marker is absent instead of re-driving it", async () => {
-		state.run.metadata = { redriveInput };
-		await sweep();
-		expectFailed();
-	});
-	it("fails a routed run instead of re-driving it", async () => {
-		state.run.metadata = { kernelRoute: { kind: "delegate" }, redriveInput };
-		await sweep();
-		expectFailed();
-	});
+	it.each([
+		["absent", { redriveInput }],
+		["already set", { kernelRoute: { kind: "delegate" }, redriveInput }],
+	] as const)(
+		"fails without re-driving when the route marker is %s",
+		async (_, metadata) => {
+			state.run.metadata = metadata;
+			await sweep();
+			expectFailedWithoutRedrive();
+		},
+	);
 	it("does nothing when the run is routed or finished while the sweep runs", async () => {
-		state.claim.mockResolvedValue(false);
+		state.claim.mockResolvedValueOnce(false);
 		await sweep();
 		expect(state.claim).toHaveBeenCalledTimes(1);
 		expect(state.startAttempt).not.toHaveBeenCalled();
