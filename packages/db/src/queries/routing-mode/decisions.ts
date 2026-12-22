@@ -1,7 +1,3 @@
-import type {
-	RoutingProfilePatch,
-	RoutingProfileScope,
-} from "@tedix/api-contract/schemas/routing-profile";
 import {
 	and,
 	desc,
@@ -11,128 +7,19 @@ import {
 	isNotNull,
 	isNull,
 	lt,
-	lte,
 	or,
 	sql,
 	type SQLWrapper,
 } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
-import { anyIds, jsonRead } from "../core-store/dialect";
-import { withinStatementBudget } from "../core-store/statement-budget";
-import { workAttempts as d1WorkAttempts } from "../schema/work-attempts";
-import type { DbQueryClient } from "../query-client";
+import { coreTable } from "../../core-store/client";
+import { anyIds, jsonRead } from "../../core-store/dialect";
+import { withinStatementBudget } from "../../core-store/statement-budget";
+import type { DbQueryClient } from "../../query-client";
 import {
 	routingDecisions as d1RoutingDecisions,
-	routingModeSettings,
-	routingProfiles,
 	type RoutingDecisionRow,
-	type RoutingModeSettingRow,
-} from "../schema/routing-mode";
-
-type Scope = RoutingModeSettingRow["scope"];
-type Mode = RoutingModeSettingRow["mode"];
-
-export async function listRoutingModeSettings(
-	db: DbQueryClient,
-	organizationId: string,
-): Promise<RoutingModeSettingRow[]> {
-	return db
-		.select()
-		.from(routingModeSettings)
-		.where(eq(routingModeSettings.organizationId, organizationId))
-		.orderBy(desc(routingModeSettings.updatedAt))
-		.limit(500);
-}
-
-/** The organization row and any pins on the given project and Work Item. */
-export async function readRoutingModeScopes(
-	db: DbQueryClient,
-	params: {
-		organizationId: string;
-		projectId?: string | null;
-		workItemId?: string | null;
-	},
-): Promise<RoutingModeSettingRow[]> {
-	const scopes = [
-		and(
-			eq(routingModeSettings.scope, "organization"),
-			eq(routingModeSettings.scopeId, params.organizationId),
-		),
-		params.projectId
-			? and(
-					eq(routingModeSettings.scope, "project"),
-					eq(routingModeSettings.scopeId, params.projectId),
-				)
-			: undefined,
-		params.workItemId
-			? and(
-					eq(routingModeSettings.scope, "work_item"),
-					eq(routingModeSettings.scopeId, params.workItemId),
-				)
-			: undefined,
-	].filter(Boolean);
-	return db
-		.select()
-		.from(routingModeSettings)
-		.where(
-			and(
-				eq(routingModeSettings.organizationId, params.organizationId),
-				or(...scopes),
-			),
-		);
-}
-
-export async function upsertRoutingModeSetting(
-	db: DbQueryClient,
-	params: {
-		organizationId: string;
-		scope: Scope;
-		scopeId: string;
-		mode: Mode;
-		economySuccessFloor?: number | null;
-		label?: string | null;
-		updatedBy: string | null;
-		now: string;
-	},
-): Promise<void> {
-	const values = {
-		mode: params.mode,
-		label: params.label ?? null,
-		updatedBy: params.updatedBy,
-		updatedAt: params.now,
-		...(params.economySuccessFloor !== undefined
-			? { economySuccessFloor: params.economySuccessFloor }
-			: {}),
-	};
-	const settings = coreTable(db, routingModeSettings);
-	await db
-		.insert(settings)
-		.values({
-			organizationId: params.organizationId,
-			scope: params.scope,
-			scopeId: params.scopeId,
-			...values,
-		})
-		.onConflictDoUpdate({
-			target: [settings.organizationId, settings.scope, settings.scopeId],
-			set: values,
-		});
-}
-
-export async function deleteRoutingModeSetting(
-	db: DbQueryClient,
-	params: { organizationId: string; scope: Scope; scopeId: string },
-): Promise<void> {
-	await db
-		.delete(routingModeSettings)
-		.where(
-			and(
-				eq(routingModeSettings.organizationId, params.organizationId),
-				eq(routingModeSettings.scope, params.scope),
-				eq(routingModeSettings.scopeId, params.scopeId),
-			),
-		);
-}
+} from "../../schema/routing-mode";
+import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
 
 export async function insertRoutingDecision(
 	db: DbQueryClient,
@@ -415,60 +302,4 @@ export async function listRoutingDecisionAttempts(
 			),
 		)
 		.orderBy(desc(attempts.attemptNumber));
-}
-
-type ProfileScope = { scope: RoutingProfileScope; scopeId: string };
-
-export function routingProfileScopes(
-	organizationId: string,
-	projectId?: string | null,
-	ownerId?: string | null,
-): ProfileScope[] {
-	return [
-		{ scope: "organization", scopeId: organizationId },
-		...(projectId ? [{ scope: "project" as const, scopeId: projectId }] : []),
-		...(ownerId ? [{ scope: "owner" as const, scopeId: ownerId }] : []),
-	];
-}
-
-/** Each scope's stored profile patch, widest first. */
-export async function readRoutingProfileLayers(
-	db: DbQueryClient,
-	organizationId: string,
-	scopes: ProfileScope[],
-) {
-	const settings = coreTable(db, routingProfiles);
-	return Promise.all(
-		scopes.map(async (scope) => {
-			const [setting] = await db
-				.select({ patch: settings.patch })
-				.from(settings)
-				.where(
-					and(
-						eq(settings.organizationId, organizationId),
-						eq(settings.scope, scope.scope),
-						eq(settings.scopeId, scope.scopeId),
-					),
-				);
-			return { patch: setting?.patch ?? null };
-		}),
-	);
-}
-
-export async function saveRoutingProfile(
-	db: DbQueryClient,
-	organizationId: string,
-	scope: ProfileScope,
-	patch: RoutingProfilePatch | null,
-	updatedAt: string,
-) {
-	const settings = coreTable(db, routingProfiles);
-	await db
-		.insert(settings)
-		.values({ organizationId, ...scope, patch, updatedAt })
-		.onConflictDoUpdate({
-			target: [settings.organizationId, settings.scope, settings.scopeId],
-			set: { patch, updatedAt },
-			setWhere: lte(settings.updatedAt, updatedAt),
-		});
 }

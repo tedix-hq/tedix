@@ -1,6 +1,6 @@
 import { createRouterClient } from "@orpc/server";
 import type { DbClient } from "@tedix/db/client";
-import { saveRoutingProfile } from "@tedix/db/queries/routing-mode";
+import { saveRoutingProfile } from "@tedix/db/queries/routing-mode/profiles";
 import { routingDecisions } from "@tedix/db/schema/routing-mode";
 import {
 	workAttemptOutcomes,

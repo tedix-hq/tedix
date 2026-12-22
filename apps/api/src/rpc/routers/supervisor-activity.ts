@@ -1,5 +1,5 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
-import { listRecentRoutingDecisions } from "@tedix/db/queries/routing-mode";
+import { listRecentRoutingDecisions } from "@tedix/db/queries/routing-mode/decisions";
 import { listLiveWorkDeployments } from "@tedix/db/queries/work-items/events";
 import { subscribeToChangeSignal } from "../../services/work-change-signal";
 import { requireOrgId } from "../org-scope";

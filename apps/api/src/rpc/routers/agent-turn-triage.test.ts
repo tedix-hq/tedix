@@ -51,7 +51,7 @@ vi.mock("../../services/organization-runner-pricing", async (original) => {
 import { createRouterClient } from "@orpc/server";
 import type { AgentTurnTriagePolicyInput } from "@tedix/api-contract/schemas/agent-turn-triage-policy";
 import type { DbClient } from "@tedix/db/client";
-import { saveRoutingProfile } from "@tedix/db/queries/routing-mode";
+import { saveRoutingProfile } from "@tedix/db/queries/routing-mode/profiles";
 import { publishProviderModelRate } from "@tedix/db/queries/billing/provider-model-rates";
 import {
 	workAttemptOutcomes,

@@ -3,7 +3,7 @@ import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
-import { insertRoutingDecision } from "@tedix/db/queries/routing-mode";
+import { insertRoutingDecision } from "@tedix/db/queries/routing-mode/decisions";
 import type { RoutingDecisionDetail } from "@tedix/api-contract/schemas/routing-mode";
 import { LaneExecutionPolicySchema } from "@tedix/api-contract/schemas/lane-execution";
 import { resolveRoutingModeFor } from "./routing-mode-resolver";

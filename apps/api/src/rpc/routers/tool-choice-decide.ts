@@ -3,7 +3,7 @@ import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { WorkAttempt } from "@tedix/db/schema/work-attempts";
 import type { WorkItemKind } from "@tedix/db/schema/work-item-enums";
-import { countRoutingPicksByRoute } from "@tedix/db/queries/routing-mode";
+import { countRoutingPicksByRoute } from "@tedix/db/queries/routing-mode/decisions";
 import { countModelPicks } from "@tedix/api-contract/utils/route-picks";
 import type { RoutingProfile } from "@tedix/api-contract/schemas/routing-profile";
 import type { RoutingDecisionDetail } from "@tedix/api-contract/schemas/routing-mode";

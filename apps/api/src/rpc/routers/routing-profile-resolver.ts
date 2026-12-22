@@ -10,7 +10,7 @@ import {
 import {
 	readRoutingProfileLayers,
 	routingProfileScopes,
-} from "@tedix/db/queries/routing-mode";
+} from "@tedix/db/queries/routing-mode/profiles";
 import type { BaseContext } from "../orpc";
 
 type ProfileLayer = Awaited<

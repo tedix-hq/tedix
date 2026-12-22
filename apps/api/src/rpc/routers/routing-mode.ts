@@ -28,14 +28,16 @@ import {
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects/crud";
 import { listRunnerPolicyRevisionsInEffect } from "@tedix/db/queries/runner-policy";
 import {
-	deleteRoutingModeSetting,
 	listRecentRoutingDecisions,
 	listRoutingDecisionAttempts,
 	listRoutingHistory,
+} from "@tedix/db/queries/routing-mode/decisions";
+import { saveRoutingProfile } from "@tedix/db/queries/routing-mode/profiles";
+import {
+	deleteRoutingModeSetting,
 	listRoutingModeSettings,
-	saveRoutingProfile,
 	upsertRoutingModeSetting,
-} from "@tedix/db/queries/routing-mode";
+} from "@tedix/db/queries/routing-mode/settings";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext } from "../orpc";

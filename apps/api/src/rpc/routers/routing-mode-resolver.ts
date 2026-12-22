@@ -1,6 +1,6 @@
 import type { ResolvedRoutingMode } from "@tedix/api-contract/schemas/routing-mode";
 import { resolveRoutingMode } from "@tedix/api-contract/utils/routing-mode";
-import { readRoutingModeScopes } from "@tedix/db/queries/routing-mode";
+import { readRoutingModeScopes } from "@tedix/db/queries/routing-mode/settings";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import type { BaseContext } from "../orpc";
 

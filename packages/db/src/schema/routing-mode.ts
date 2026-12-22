@@ -9,7 +9,7 @@
  * the mode that applied and the evidence or failure reason, so owners can see
  * what was picked and why and the nightly retune can learn from it.
  *
- * Consumer: packages/db/src/queries/routing-mode.ts.
+ * Query owners: packages/db/src/queries/routing-mode/.
  */
 
 import type { RoutingDecisionDetail } from "@tedix/api-contract/schemas/routing-mode";

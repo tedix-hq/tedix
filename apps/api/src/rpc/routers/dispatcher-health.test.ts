@@ -5,7 +5,7 @@ import {
 import { createRouterClient } from "@orpc/server";
 import { EMPTY_RUNNER_AWAKE_MASK } from "@tedix/api-contract/schemas/runner-throughput";
 import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
-import { insertRoutingDecision } from "@tedix/db/queries/routing-mode";
+import { insertRoutingDecision } from "@tedix/db/queries/routing-mode/decisions";
 import * as workEvents from "@tedix/db/queries/work-items/events";
 import { saveRunnerThroughput } from "@tedix/db/queries/runner-throughput";
 import {

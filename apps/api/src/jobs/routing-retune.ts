@@ -10,7 +10,7 @@ import {
 	listRunnerPolicyOrgs,
 	listRunnerPolicyRevisions,
 } from "@tedix/db/queries/runner-policy";
-import { readRoutingModeScopes } from "@tedix/db/queries/routing-mode";
+import { readRoutingModeScopes } from "@tedix/db/queries/routing-mode/settings";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { percent, type RetuneChange } from "./routing-retune-change";
 import { MENU_MIN_TOOLS, pruneMenu } from "./routing-retune-menu";

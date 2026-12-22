@@ -11,7 +11,7 @@ import {
 } from "@tedix/db/queries/runner-throughput";
 import type { z } from "zod";
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
-import { listRoutingPicksSince } from "@tedix/db/queries/routing-mode";
+import { listRoutingPicksSince } from "@tedix/db/queries/routing-mode/decisions";
 import { reportRoutePicks } from "@tedix/api-contract/utils/route-picks";
 import { requireOrgId } from "../org-scope";
 import { withAuthorization } from "../orpc-authorization";

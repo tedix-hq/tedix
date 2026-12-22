@@ -8,9 +8,11 @@ import {
 	countRoutingPicksByRoute,
 	insertRoutingDecision,
 	listRoutingHistory,
+} from "../queries/routing-mode/decisions";
+import {
 	readRoutingModeScopes,
 	upsertRoutingModeSetting,
-} from "../queries/routing-mode";
+} from "../queries/routing-mode/settings";
 import { coreTable } from "../core-store/client";
 import { listAutomationInventory } from "../queries/automation-inventory";
 import {
