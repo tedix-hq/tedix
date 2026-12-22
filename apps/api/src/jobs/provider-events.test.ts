@@ -81,6 +81,7 @@ beforeEach(() => {
 });
 describe("provider notification maintenance", () => {
 	it.each([
+		{ status: 405, delayMs: 60 * 60_000, errorLogs: 0 },
 		{ status: 501, delayMs: 60 * 60_000, errorLogs: 0 },
 		{ status: 503, delayMs: 5 * 60_000, errorLogs: 1 },
 	])(
@@ -95,17 +96,16 @@ describe("provider notification maintenance", () => {
 				adapter: "mcp_events",
 				deliveryMode: "poll",
 				expiresAt: null,
+				lastError: null,
 			};
 			mocks.due.mockResolvedValue([poll]);
-			mocks.pollMcp.mockRejectedValueOnce(
-				new SdkHttpError(
-					SdkErrorCode.ClientHttpNotImplemented,
-					"private response",
-					{
-						status,
-					},
-				),
+			mocks.update.mockResolvedValue([poll]);
+			const httpError = new SdkHttpError(
+				SdkErrorCode.ClientHttpNotImplemented,
+				"private response",
+				{ status },
 			);
+			mocks.pollMcp.mockRejectedValue(httpError);
 
 			try {
 				await maintainProviderEvents({} as CloudflareEnv);
@@ -116,18 +116,36 @@ describe("provider notification maintenance", () => {
 					poll.id,
 					{
 						status: "error",
-						lastError: expect.stringMatching(
-							status === 501
-								? /does not implement event polling/
-								: /operation failed/,
-						),
+						lastError: expect.stringContaining(`HTTP ${status}`),
 						nextReconcileAt: new Date(now + delayMs).toISOString(),
 						leaseUntil: null,
 					},
 					leaseUntil,
 				);
 				expect(log).toHaveBeenCalledTimes(errorLogs);
+				if (errorLogs)
+					expect(log).toHaveBeenCalledWith(
+						expect.stringContaining(`httpStatus=${status}`),
+					);
+
+				const patch = mocks.update.mock.calls[0]![3];
+				mocks.due.mockResolvedValue([{ ...poll, ...patch }]);
+				clock.mockReturnValue(now + delayMs);
+				await maintainProviderEvents({} as CloudflareEnv);
+
+				expect(mocks.update).toHaveBeenLastCalledWith(
+					expect.anything(),
+					poll.organizationId,
+					poll.id,
+					{
+						...patch,
+						nextReconcileAt: new Date(now + 2 * delayMs).toISOString(),
+					},
+					new Date(now + delayMs + 60_000).toISOString(),
+				);
+				expect(log).toHaveBeenCalledTimes(errorLogs);
 			} finally {
+				mocks.pollMcp.mockReset();
 				log.mockRestore();
 				clock.mockRestore();
 			}

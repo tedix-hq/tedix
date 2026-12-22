@@ -25,7 +25,7 @@ export async function recordSubscriptionFailure(
 		error instanceof Error && "code" in error && typeof error.code === "string"
 			? error.code
 			: "none";
-	// The MCP SDK also uses this code for other HTTP statuses.
+	// The MCP SDK uses this code for failed POSTs, not just HTTP 501.
 	if (
 		expectedLeaseUntil !== undefined &&
 		row.adapter === "mcp_events" &&
@@ -33,21 +33,32 @@ export async function recordSubscriptionFailure(
 		code === "CLIENT_HTTP_NOT_IMPLEMENTED" &&
 		error instanceof Error &&
 		"status" in error &&
-		error.status === 501
+		typeof error.status === "number"
 	) {
-		await updateProviderEventSubscription(
+		const status = error.status;
+		const unsupported = status === 405 || status === 501;
+		const retryMs = unsupported ? 60 * 60_000 : RECONCILE_INTERVAL_MS;
+		const lastError = unsupported
+			? `Upstream MCP endpoint does not support event polling (HTTP ${status}); retrying in one hour`
+			: `Upstream MCP poll request failed (HTTP ${status}); retrying`;
+		const updated = await updateProviderEventSubscription(
 			context.db,
 			row.organizationId,
 			row.id,
 			{
 				status: "error",
-				lastError:
-					"Upstream MCP server does not implement event polling; retrying in one hour",
-				nextReconcileAt: new Date(Date.now() + 60 * 60_000).toISOString(),
+				lastError,
+				nextReconcileAt: new Date(Date.now() + retryMs).toISOString(),
 				leaseUntil: null,
 			},
 			expectedLeaseUntil,
 		);
+		// Log a new unexpected status once; the stored error survives cron ticks.
+		if (updated.length && !unsupported && row.lastError !== lastError) {
+			console.error(
+				`[provider-events] operation failed subscription=${row.id} adapter=${row.adapter} errorName=${errorName} code=${code} httpStatus=${status}`,
+			);
+		}
 		return;
 	}
 	const messageChars = error instanceof Error ? error.message.length : 0;
