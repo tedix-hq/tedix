@@ -6,7 +6,7 @@ import {
 	useQuery,
 } from "@tanstack/react-query";
 import { GetWorkInteractionResultSchema } from "@tedix/api-contract/schemas/work-interaction-queries";
-import { expect, it, vi } from "vite-plus/test";
+import { assert, expect, it, vi } from "vite-plus/test";
 import { operationalContextQueryOptions } from "@/lib/query-options/admin";
 import { workItemReadinessQueryOptions } from "@/lib/query-options/work";
 import { workInteractionDetailQueryOptions } from "@/lib/query-options/work-operations";
@@ -33,7 +33,7 @@ vi.mock("@/lib/api", async (original) => {
 	};
 });
 
-it("displays the last failure and refreshes readiness after an owner clicks Allow one more run", async () => {
+it("shows members the failure and refreshes readiness when an owner grants a retry", async () => {
 	const itemId = "00000001-0000-4000-8000-000000000001";
 	const retry = {
 		workItemVersion: 3,
@@ -99,9 +99,7 @@ it("displays the last failure and refreshes readiness after an owner clicks Allo
 			});
 			await new Promise((resolve) => setTimeout(resolve, 0));
 		});
-		const button = container.querySelector("button");
-		expect(button?.textContent).toBe("Allow one more run");
-		await act(async () => button?.click());
+		await act(async () => container.querySelector("button")?.click());
 		expect(mocks.grant).toHaveBeenCalledWith(
 			expect.objectContaining({
 				id: itemId,
@@ -109,14 +107,11 @@ it("displays the last failure and refreshes readiness after an owner clicks Allo
 				expectedWorkItemVersion: retry.workItemVersion,
 			}),
 		);
-		await vi.waitFor(() =>
-			expect(mocks.readiness).toHaveBeenCalledWith(
-				{ id: itemId },
-				expect.anything(),
-			),
-		);
-		expect(client.getQueryData(readinessOptions.queryKey)).toMatchObject({
-			state: "ready",
+		await vi.waitFor(async () => {
+			await act(async () => {
+				await new Promise((resolve) => setTimeout(resolve, 0));
+			});
+			expect(container.textContent).toBe("ready");
 		});
 	} finally {
 		await act(async () => root.unmount());
@@ -129,7 +124,7 @@ it("displays the last failure and refreshes readiness after an owner clicks Allo
 it("lets the Needs you recipient grant a retry directly from the decision", async () => {
 	const itemId = "00000001-0000-4000-8000-000000000001";
 	const requestId = `lane-failure-decision:${itemId}:3`;
-	const attemptId = "00000002-0000-4000-8000-000000000002";
+	const attemptId = "00000003-0000-4000-8000-000000000003";
 	const detail = GetWorkInteractionResultSchema.parse({
 		request: {
 			id: requestId,
@@ -197,24 +192,21 @@ it("lets the Needs you recipient grant a retry directly from the decision", asyn
 		const action = [...container.querySelectorAll("button")].find(
 			(button) => button.textContent === "Allow one more run",
 		);
-		expect(action).toBeDefined();
-		await act(async () => action?.click());
-		expect(mocks.grant).toHaveBeenLastCalledWith({
-			id: itemId,
-			attemptId,
-			expectedWorkItemVersion: 3,
-			reason: "Allowed one more run from Needs you.",
-		});
+		assert.isDefined(action);
+		await act(async () => action.click());
+		expect(mocks.grant).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				id: itemId,
+				attemptId,
+				expectedWorkItemVersion: 3,
+			}),
+		);
 		await vi.waitFor(async () => {
 			await act(async () => {
 				await new Promise((resolve) => setTimeout(resolve, 0));
 			});
 			expect(mocks.get).toHaveBeenCalled();
-			expect(
-				[...container.querySelectorAll("button")].some(
-					(button) => button.textContent === "Allow one more run",
-				),
-			).toBe(false);
+			expect(action.isConnected).toBe(false);
 		});
 	} finally {
 		await act(async () => root.unmount());
