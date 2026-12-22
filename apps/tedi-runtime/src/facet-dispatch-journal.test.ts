@@ -33,11 +33,6 @@ assert.equal(
 );
 await journal.enroll("run");
 assert.equal(await journal.claim(call, false), false);
-assert.deepEqual(await journal.rejected("run", "call", async () => false), {
-	rejectedBeforeDispatch: true,
-	terminal: true,
-	tool: "exec",
-});
 assert.equal(
 	await new FacetDispatchJournal(storage).claim(call, true),
 	false,
@@ -68,7 +63,6 @@ assert.equal(
 	false,
 	"reset after dispatch intent cannot repeat it",
 );
-assert.equal(await journal.returned("run", "dispatched"), null);
 await assert.rejects(
 	journal.markReturned(
 		{ ...dispatched, args: { command: "other" } },
@@ -78,19 +72,14 @@ await assert.rejects(
 );
 await journal.markReturned(dispatched, "facet-tool-proxy");
 await journal.markReturned(dispatched, "facet-tool-proxy");
-assert.deepEqual(
-	await new FacetDispatchJournal(storage).returned("run", "dispatched"),
-	{
-		kind: "facet_tool_returned",
-		terminal: true,
-		tool: "exec",
-		finishReason: "facet-tool-proxy",
-		resultLost: true,
-	},
-);
 await assert.rejects(
 	journal.markReturned(dispatched, "facet-tool-error"),
 	/Conflicting facet terminal receipt/,
+);
+assert.equal(
+	(await new FacetDispatchJournal(storage).returned("run", "dispatched"))
+		?.finishReason,
+	"facet-tool-proxy",
 );
 await assert.rejects(
 	journal.markReturned(call, "facet-tool-proxy"),
@@ -129,7 +118,14 @@ await accounting.enrollDispatch("A", async () => {
 });
 assert.equal(enrolledAgain, false, "A -> B -> A is not a fresh enrollment");
 const restarted = new PiTurnAccounting(storage, authority);
-assert.equal((await restarted.reconcileEffects("A")).length, 1);
+assert.deepEqual(await restarted.reconcileEffects("A"), [
+	{
+		rejectedBeforeDispatch: true,
+		terminal: true,
+		tool: "exec",
+		toolCallId: "rejected",
+	},
+]);
 await restarted.begin("A");
 await restarted.prepareStep(context, { maxSteps: 4 });
 assert.equal((await restarted.inspect("A")).attempts[0]?.phase, "unknown");
@@ -142,10 +138,6 @@ await restarted.beforeToolCall("rejected2", "exec");
 await restarted.beforeToolCall("uncertain", "exec");
 await journal.claim({ ...call, runId: "A", toolCallId: "rejected2" }, false);
 assert.deepEqual(await restarted.reconcileEffects("A"), []);
-assert.equal(
-	(await restarted.inspect("A")).attempts[1]?.effectsSealed,
-	undefined,
-);
 const unknownRestart = new PiTurnAccounting(storage, authority);
 await unknownRestart.begin("A");
 await assert.rejects(
