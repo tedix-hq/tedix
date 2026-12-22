@@ -1,4 +1,4 @@
-import type { AdmissionOwner } from "./runtime-admission";
+import type { AdmissionOwner } from "./runtime-admission-types";
 
 export function fail(message: string): never {
 	throw new Error(`Runtime admission: ${message}`);

@@ -9,8 +9,10 @@ import {
 	RuntimeAdmissionDO,
 	readStoredRuntimeAdmission,
 } from "./runtime-admission-do";
-import type { FacetAdmissionCustody } from "./runtime-admission-types";
-import type { AdmissionOwner } from "./runtime-admission";
+import type {
+	AdmissionOwner,
+	FacetAdmissionCustody,
+} from "./runtime-admission-types";
 import { Agent } from "agents";
 
 export type FacetAdmissionResponse =

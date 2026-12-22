@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { Database } from "bun:sqlite";
-import { RuntimeAdmission, type AdmissionEvidence } from "./runtime-admission";
+import { RuntimeAdmission } from "./runtime-admission";
+import type { AdmissionEvidence } from "./runtime-admission-types";
 const db = new Database(":memory:");
 let depth = 0;
 const storage = {

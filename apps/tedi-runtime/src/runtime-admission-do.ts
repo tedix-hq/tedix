@@ -31,19 +31,17 @@ import {
 	receiptSnapshot,
 } from "./runtime-admission-custody";
 import { nativeSnapshot } from "./runtime-admission-snapshot";
+import { RuntimeAdmission } from "./runtime-admission";
 import type {
 	AcceptedRuntimeTurn,
 	AdmissionCtx,
+	AdmissionEvidence,
+	AdmissionOwner,
+	AdmissionSnapshot,
 	FacetAdmissionCustody,
+	TurnClaim,
+	VerificationAction,
 } from "./runtime-admission-types";
-import {
-	RuntimeAdmission,
-	type AdmissionOwner,
-	type AdmissionEvidence,
-	type VerificationAction,
-	type TurnClaim,
-	type AdmissionSnapshot,
-} from "./runtime-admission";
 /** Read-only constructor guard. Existence/state is not proof of tenant activation authority. */
 export function readStoredRuntimeAdmission(
 	storage: Pick<DurableObjectStorage, "sql" | "transactionSync">,

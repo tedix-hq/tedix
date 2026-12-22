@@ -4,8 +4,10 @@ import {
 	assertProviderDispatchReady,
 	type ProviderBeforeDispatch,
 } from "@tedix/workers-ai/gateway-transport";
-import type { AdmissionOwner } from "./runtime-admission";
-import type { AcceptedRuntimeTurn } from "./runtime-admission-types";
+import type {
+	AcceptedRuntimeTurn,
+	AdmissionOwner,
+} from "./runtime-admission-types";
 
 export interface NativeOriginPathHop {
 	className: string;
