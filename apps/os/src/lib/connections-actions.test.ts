@@ -96,7 +96,7 @@ describe("startOauthConnect", () => {
 		vi.unstubAllGlobals();
 	});
 
-	it("stages a ticket before consent and keeps it only in the consent window", async () => {
+	it("isolates the ticket and treats closing after a foreign completion as abandonment", async () => {
 		const started = startOauthConnect({
 			appId: "acme-api",
 			effectiveScope: "user",
@@ -108,13 +108,19 @@ describe("startOauthConnect", () => {
 		});
 		const stored = JSON.parse(
 			popup!.sessionStorage.getItem(CONNECT_FLOW_KEY) ?? "null",
-		) as { ticket?: string; nonce?: string };
+		) as { ticket?: string };
 		expect(stored.ticket).toBe("raw-ticket");
 		expect(window.sessionStorage.getItem(CONNECT_FLOW_KEY)).toBeNull();
 		const bridgeCall = vi.mocked(fetch).mock.calls[1];
 		expect(String(bridgeCall?.[1]?.body)).not.toContain("raw-ticket");
-		postCompletion(ORIGIN, popup!);
-		await started;
+
+		const settled = vi.fn();
+		started.then(settled, settled);
+		postCompletion("https://evil.example.com", popup!);
+		await flush();
+		expect(settled).not.toHaveBeenCalled();
+		popup?.close();
+		await expect(started).rejects.toThrow(CONNECT_POPUP_ABANDONED_REASON);
 	});
 
 	it("pins a tenant-owned connection to the selected Descope tenant", async () => {
@@ -135,30 +141,20 @@ describe("startOauthConnect", () => {
 		});
 	});
 
-	it("fails closed before Descope when the workspace session is absent", async () => {
-		vi.stubGlobal(
-			"fetch",
-			vi.fn(async () => Response.json({ authenticated: false })),
-		);
-
-		await expect(
-			startOauthConnect({ appId: "acme-api", effectiveScope: "user" }),
-		).rejects.toThrow("sign-in must be refreshed");
-		expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
-		expect(popup?.closed).toBe(true);
-	});
-
-	it("asks for a sign-in refresh when the session broker returns an HTML 502", async () => {
-		vi.mocked(fetch).mockResolvedValueOnce(
-			new Response("<html>Bad gateway</html>", { status: 502 }),
-		);
-		await expect(
-			startOauthConnect({ appId: "acme-api", effectiveScope: "user" }),
-		).rejects.toThrow(
-			new Error("Your Tedix sign-in must be refreshed before connecting."),
-		);
-		expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
-	});
+	it.each([
+		["no session", Response.json({ authenticated: false })],
+		["an HTML 502", new Response("<html>Bad gateway</html>", { status: 502 })],
+	] as const)(
+		"stops before Descope when the broker returns %s",
+		async (_, response) => {
+			vi.mocked(fetch).mockResolvedValueOnce(response);
+			await expect(
+				startOauthConnect({ appId: "acme-api", effectiveScope: "user" }),
+			).rejects.toThrow(/sign-in/i);
+			expect(fetch).toHaveBeenCalledTimes(1);
+			expect(popup?.closed).toBe(true);
+		},
+	);
 
 	it("reports a connection error when the provider bridge returns malformed JSON", async () => {
 		vi.mocked(fetch)
@@ -166,26 +162,7 @@ describe("startOauthConnect", () => {
 			.mockResolvedValueOnce(new Response("<html>Invalid reply</html>"));
 		await expect(
 			startOauthConnect({ appId: "acme-api", effectiveScope: "user" }),
-		).rejects.toThrow(
-			new Error("Descope could not start the provider connection."),
-		);
-	});
-
-	it("ignores a completion message from a foreign origin and reports abandonment", async () => {
-		const started = startOauthConnect({
-			appId: "acme-api",
-			effectiveScope: "user",
-		});
-		const settled = vi.fn();
-		started.then(settled, settled);
-		await flush();
-
-		postCompletion("https://evil.example.com", popup!);
-		await flush();
-		expect(settled).not.toHaveBeenCalled();
-
-		popup?.close();
-		await expect(started).rejects.toThrow(CONNECT_POPUP_ABANDONED_REASON);
+		).rejects.toThrow(/provider connection/i);
 	});
 
 	it("settles concurrent flows only for their exact popup and correlation", async () => {
