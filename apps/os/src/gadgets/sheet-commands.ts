@@ -24,7 +24,8 @@ import type { createSheetFormulaEditor } from "./sheet-formula-editor";
 import { HEAD, ROW } from "./sheet-grid-metrics";
 import type { createSheetMenus } from "./sheet-menus";
 import type { SheetState } from "./sheet-state";
-import type { createSheetSync, SheetClientBridge } from "./sheet-sync";
+import type { createSheetSync } from "./sheet-sync";
+import type { SheetClientBridge } from "./sheet-sync-types";
 
 type Sync = ReturnType<typeof createSheetSync>;
 type Editor = ReturnType<typeof createSheetFormulaEditor>;

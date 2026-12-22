@@ -6,7 +6,7 @@ import {
 } from "@tedix/api-contract/utils/output-merge";
 import { savedByAgent } from "../lib/landed-changes";
 import type { Content } from "./sheet-state";
-import type { SheetSync } from "./sheet-sync";
+import type { SheetSync } from "./sheet-sync-types";
 
 /** How long this tab remembers cells it saved, to say when someone replaces them. */
 const RACE_WINDOW_MS = 3000;

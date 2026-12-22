@@ -17,7 +17,8 @@ import { HEAD, INDEX, ROW } from "./sheet-grid-metrics";
 import { createSheetGridPaint } from "./sheet-grid-paint";
 import { createSheetGridSelection } from "./sheet-grid-selection";
 import { createSheetState } from "./sheet-state";
-import { createSheetSync, type SheetClientBridge } from "./sheet-sync";
+import { createSheetSync } from "./sheet-sync";
+import type { SheetClientBridge } from "./sheet-sync-types";
 
 /** Icons only the Sheet toolbar uses, drawn like the shared editor icons. */
 const ICONS = {

@@ -5,7 +5,7 @@ import type {
 } from "@tedix/api-contract/schemas/os-output-workbook";
 import type { Bounds } from "../lib/sheet-grid";
 import type { SheetState } from "./sheet-state";
-import type { SheetClientBridge } from "./sheet-sync";
+import type { SheetClientBridge } from "./sheet-sync-types";
 
 export interface MenusContext {
 	state: Pick<

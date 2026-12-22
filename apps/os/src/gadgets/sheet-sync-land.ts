@@ -10,7 +10,7 @@ import {
 	LANDED_UNDO_MS,
 } from "../lib/landed-changes";
 import type { Content } from "./sheet-state";
-import type { SheetSync } from "./sheet-sync";
+import type { SheetSync } from "./sheet-sync-types";
 
 /** How long an agent's change marks a tab out of view. */
 const TOUCH_MS = 1500;

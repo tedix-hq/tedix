@@ -15,7 +15,7 @@ import {
 } from "@tedix/api-contract/utils/os-output-content";
 import { evaluateWorkbook } from "./workbook-formulas";
 import { mountSheetClient } from "../gadgets/sheet-client";
-import type { SheetClientBridge } from "../gadgets/sheet-sync";
+import type { SheetClientBridge } from "../gadgets/sheet-sync-types";
 
 type Sheet = Extract<OsOutputContent, { kind: "sheet" }>;
 const cleanups: Array<() => unknown> = [];

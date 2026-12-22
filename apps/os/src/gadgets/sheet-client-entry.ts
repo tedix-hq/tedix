@@ -1,5 +1,5 @@
 import { mountSheetClient } from "./sheet-client";
-import type { SheetClientBridge } from "./sheet-sync";
+import type { SheetClientBridge } from "./sheet-sync-types";
 const root = document.getElementById("app")!;
 void mountSheetClient(
 	root,
