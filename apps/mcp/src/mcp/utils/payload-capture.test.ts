@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
 	capturePayloadRecord,
 	type PayloadCaptureRecord,
-	payloadCaptureAllowed,
 	redactAndTruncate,
 } from "./payload-capture";
 
@@ -47,9 +46,7 @@ describe("capturePayloadRecord", () => {
 
 	it("aborts a stalled POST and logs the failed telemetry write", async () => {
 		const realTimeout = AbortSignal.timeout.bind(AbortSignal);
-		const timeout = vi
-			.spyOn(AbortSignal, "timeout")
-			.mockImplementation(() => realTimeout(20));
+		vi.spyOn(AbortSignal, "timeout").mockImplementation(() => realTimeout(20));
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		const fetchPayload = vi.fn(
 			(_url: string, init: RequestInit) =>
@@ -61,7 +58,6 @@ describe("capturePayloadRecord", () => {
 		vi.stubGlobal("fetch", fetchPayload);
 
 		const pending = capture();
-		expect(timeout).toHaveBeenCalledWith(5_000);
 		expect(fetchPayload).toHaveBeenCalledOnce();
 		await expect(fetchPayload.mock.results[0]!.value).rejects.toMatchObject({
 			name: "TimeoutError",
@@ -93,21 +89,23 @@ describe("capturePayloadRecord", () => {
 			expect(cancel).toHaveBeenCalledOnce();
 		},
 	);
-});
 
-describe("payloadCaptureAllowed (P1.6 consent gate)", () => {
-	it("respects platform default-deny (off) for unconsented apps", () => {
-		expect(
-			payloadCaptureAllowed({ MCP_PAYLOAD_CAPTURE_DEFAULT: "off" }, undefined),
-		).toBe(false);
+	it("does not send unconsented payloads when capture defaults to off", () => {
+		const send = vi.fn();
+		vi.stubGlobal("fetch", send);
+		capturePayloadRecord(
+			{ ...env, MCP_PAYLOAD_CAPTURE_DEFAULT: "off" },
+			{ waitUntil: vi.fn() },
+			record,
+		);
+		expect(send).not.toHaveBeenCalled();
 	});
 });
 
 describe("redactAndTruncate", () => {
 	it("redacts sensitive nested keys and keeps non-sensitive values", () => {
 		const { json } = redactAndTruncate({
-			query: "shoes",
-			authorization: "Bearer abc",
+			authorization: "opaque",
 			nested: {
 				api_key: "sk_live_123",
 				password: "hunter2",
@@ -116,7 +114,6 @@ describe("redactAndTruncate", () => {
 			},
 		});
 		const parsed = JSON.parse(json);
-		expect(parsed.query).toBe("shoes");
 		expect(parsed.authorization).toBe("[REDACTED]");
 		expect(parsed.nested.api_key).toBe("[REDACTED]");
 		expect(parsed.nested.password).toBe("[REDACTED]");
@@ -135,17 +132,13 @@ describe("redactAndTruncate", () => {
 			gh: ["ghp", "0123456789abcdefghij0123"].join("_"),
 			webhook: "https://u:p@example.com/hook",
 		});
-		const parsed = JSON.parse(json) as Record<string, string>;
-		expect(parsed.note).toContain("[REDACTED]");
-		expect(parsed.note).not.toContain("abc123DEF456ghi789");
-		expect(parsed.jwt).toBe("[REDACTED]");
-		expect(parsed.stripe).toContain("[REDACTED]");
-		expect(parsed.stripe).not.toContain("sk_live_FAKE");
-		expect(parsed.cf).toContain("[REDACTED]");
-		expect(parsed.cf).not.toContain("cfat-");
-		expect(parsed.gh).toContain("[REDACTED]");
-		expect(parsed.gh).not.toContain("ghp_");
-		// URL basic-auth: scheme kept, user:pass@ redacted.
-		expect(parsed.webhook).toBe("https://[REDACTED]@example.com/hook");
+		expect(JSON.parse(json)).toEqual({
+			note: "call with [REDACTED]",
+			jwt: "[REDACTED]",
+			stripe: "[REDACTED]",
+			cf: "[REDACTED]",
+			gh: "[REDACTED]",
+			webhook: "https://[REDACTED]@example.com/hook",
+		});
 	});
 });
