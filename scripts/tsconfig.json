@@ -110,6 +110,8 @@
 		"lint-tool-class.test.ts",
 		"lint-worker-route-authz.ts",
 		"lint-worker-route-authz.test.ts",
+		"worker-ingress-policy.ts",
+		"worker-route-authz-types.ts",
 		"lint-os.ts",
 		"lint-os-query-keys.ts",
 		"lint-repo.ts",

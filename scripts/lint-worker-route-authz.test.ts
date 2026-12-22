@@ -2,8 +2,8 @@ import { expect, test } from "bun:test";
 import {
 	analyzeWorkerRoutes,
 	type SourceFile,
-	validateWorkerIngressInventory,
 } from "./lint-worker-route-authz.ts";
+import { validateWorkerIngressInventory } from "./worker-ingress-policy.ts";
 
 function file(path: string, lines: string[]): SourceFile {
 	return { path, text: lines.join("\n") };

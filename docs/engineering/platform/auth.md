@@ -177,8 +177,8 @@ Coding agents open an immutable Agent-Session at the MCP gateway's no-store
 
 ### Worker ingress
 
-`WORKER_INGRESS_POLICY` in `scripts/lint-worker-route-authz.ts` classifies every
-Worker as public, app-authenticated, Cloudflare Access-protected, or
+`WORKER_INGRESS_POLICY` in `scripts/worker-ingress-policy.ts` classifies every
+Worker as public, app-authenticated, or
 service-binding-only and pins `workers_dev` / `preview_urls`;
 the gate (`--strict` in `lint:repo`) compares it with every app's
 `wrangler.jsonc` or `cloudflare.config.ts`.
