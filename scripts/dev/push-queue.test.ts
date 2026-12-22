@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { detachedGitEnv } from "../oss/git-env";
 import { pushRejection } from "./push-gate-failure";
+import { sharesHistoryWithMain, tryAcquire } from "./push-queue";
 import {
 	chargeRejection,
 	readHistory,
@@ -20,9 +21,7 @@ import {
 	recordTrain,
 	resumeTrain,
 	selectTrain,
-	sharesHistoryWithMain,
-	tryAcquire,
-} from "./push-queue";
+} from "./push-queue-history";
 import { GATE_TIMEOUT_MS, pushLoadBudget } from "./push-timeout";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "push-queue-"));
@@ -90,6 +89,7 @@ test.each([
 				"dev/push-fetch.ts",
 				"dev/push-gate-failure.ts",
 				"dev/push-gate-timing.ts",
+				"dev/push-queue-history.ts",
 				"dev/push-queue.ts",
 				"dev/push-ticket.ts",
 				"dev/push-timeout.py",
