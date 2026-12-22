@@ -1126,6 +1126,7 @@
 		"./queries/calendar-coordinator": "./src/queries/calendar-coordinator.ts",
 		"./queries/decision-instrumentation": "./src/queries/decision-instrumentation.ts",
 		"./queries/decision-learning": "./src/queries/decision-learning.ts",
+		"./queries/decision-label-checkpoints": "./src/queries/decision-label-checkpoints.ts",
 		"./queries/decision-label-sweep": "./src/queries/decision-label-sweep.ts",
 		"./queries/decision-learning-config": "./src/queries/decision-learning-config.ts",
 		"./queries/model-catalog": "./src/queries/model-catalog.ts",

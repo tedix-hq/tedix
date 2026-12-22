@@ -1,4 +1,3 @@
-import { advancePlatformCronCheckpoint } from "./platform-cron-executions/checkpoints";
 import { and, asc, desc, eq, gt, gte, inArray, sql } from "drizzle-orm";
 import { coreTable } from "../core-store/client";
 import { coreStore, jsonRead } from "../core-store/dialect";
@@ -10,43 +9,12 @@ import {
 } from "../schema/work-approvals";
 import { tediApprovalRequests } from "../schema/approvals";
 import type { DbQueryClient } from "../query-client";
-import { platformCronCheckpoints } from "../schema/platform-cron-executions";
-
-const LABEL_SCAN_CHECKPOINT = "decision-outcome-labeller:";
-export type DecisionLabelScanSource = "responses" | "approvals";
-
-/** Latest scheduled time through which this source's receipts were all examined. */
-export async function getDecisionLabelScanCheckpoint(
-	db: DbQueryClient,
-	source: DecisionLabelScanSource | `${DecisionLabelScanSource}:sweep`,
-) {
-	const checkpoints = coreTable(db, platformCronCheckpoints);
-	const [row] = await db
-		.select({ through: checkpoints.through })
-		.from(checkpoints)
-		.where(eq(checkpoints.scheduleId, LABEL_SCAN_CHECKPOINT + source))
-		.limit(1);
-	return row?.through ?? null;
-}
-/** Compare-and-set progress; a delayed duplicate tick cannot rewind a newer checkpoint. */
-export async function advanceDecisionLabelScanCheckpoint(
-	db: DbQueryClient,
-	source: DecisionLabelScanSource | `${DecisionLabelScanSource}:sweep`,
-	previous: string | null,
-	next: string,
-) {
-	await advancePlatformCronCheckpoint(db, {
-		scheduleId: LABEL_SCAN_CHECKPOINT + source,
-		through: next,
-		mode: "cas",
-		previous,
-	});
-}
-
-export interface DecisionReceiptRange {
-	afterRowid: number;
-	throughRowid: number;
-}
+import {
+	advanceDecisionLabelScanCheckpoint,
+	getDecisionLabelScanCheckpoint,
+	type DecisionLabelScanSource,
+	type DecisionReceiptRange,
+} from "./decision-label-checkpoints";
 
 /** A backstop page bounds input receipts, including already-labelled history. */
 export async function beginDecisionLabelSweep(

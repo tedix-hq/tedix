@@ -39,8 +39,8 @@ import {
 	listDecisionInstrumentation,
 	listDecisionInstrumentationSources,
 } from "./decision-instrumentation";
+import { advanceDecisionLabelScanCheckpoint } from "./decision-label-checkpoints";
 import {
-	advanceDecisionLabelScanCheckpoint,
 	beginDecisionLabelSweep,
 	finishDecisionLabelSweep,
 	listUnlabelledDecisionApprovals,

@@ -11,10 +11,12 @@ import {
 	finishDecisionLabelSweep,
 	listUnlabelledDecisionResponses,
 	listUnlabelledDecisionApprovals,
-	getDecisionLabelScanCheckpoint,
-	advanceDecisionLabelScanCheckpoint,
-	type DecisionLabelScanSource,
 } from "@tedix/db/queries/decision-label-sweep";
+import {
+	advanceDecisionLabelScanCheckpoint,
+	getDecisionLabelScanCheckpoint,
+	type DecisionLabelScanSource,
+} from "@tedix/db/queries/decision-label-checkpoints";
 import {
 	getDecisionExposure,
 	insertDecisionOutcomeLabel,
