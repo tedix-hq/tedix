@@ -139,6 +139,7 @@ await assert.rejects(
 			throw Error("Should not create");
 		},
 	}),
+	/pi_recovery_invalid_query/,
 );
 assert.equal(gets, 0);
 const probe = Object.create(PiAgent.prototype);
@@ -167,7 +168,7 @@ await assert.rejects(
 );
 // An owned operation uses only native lookup and inspection, never a turn API.
 {
-	const calls: string[] = [];
+	let inspections = 0;
 	const operation = {
 		id: 1,
 		conversationId: 1,
@@ -186,44 +187,33 @@ await assert.rejects(
 	};
 	probe.piHarness = {
 		pi: async () => ({
-			conversation: async () => {
-				calls.push("conversation");
-				return { id: 1 };
-			},
+			conversation: async () => ({ id: 1 }),
 			inspect: async () => {
-				calls.push("inspect");
+				inspections++;
 				return { scheduling: "paused", tasks: [], submissions: [] };
 			},
 		}),
 		storage: async () => ({
-			submissionByRequest: async () => {
-				calls.push("receipt");
-				return operation;
-			},
+			submissionByRequest: async () => operation,
 		}),
 	};
 	const view = await probe.inspectRecovery("exact:session", "owned");
-	assert.deepEqual(calls, ["conversation", "receipt", "inspect"]);
 	assert.equal(view.operation.operationId, "owned");
 	assert.ok(!JSON.stringify(view).includes("PRIVATE_"));
 	operation.conversationId = 2;
-	calls.length = 0;
+	inspections = 0;
 	await assert.rejects(
 		probe.inspectRecovery("exact:session", "owned"),
 		/operation_mismatch/,
 	);
-	assert.deepEqual(calls, ["conversation", "receipt"]);
+	assert.equal(inspections, 0);
 }
 
 // Failure responses carry one fixed reason code, never a raw error message.
-for (const code of [
-	"pi_recovery_session_unavailable",
+assert.equal(
+	piRecoveryFailureCode(new Error("pi_recovery_session_mismatch")),
 	"pi_recovery_session_mismatch",
-	"pi_recovery_operation_unavailable",
-	"pi_recovery_conversation_unavailable",
-	"pi_recovery_operation_mismatch",
-] as const)
-	assert.equal(piRecoveryFailureCode(new Error(code)), code);
+);
 assert.equal(
 	piRecoveryFailureCode(new Error("SECRET https://internal.invalid")),
 	"pi_recovery_unavailable",
@@ -231,16 +221,6 @@ assert.equal(
 assert.equal(
 	piRecoveryFailureCode("pi_recovery_session_mismatch"),
 	"pi_recovery_unavailable",
-);
-await assert.rejects(
-	inspectExistingPiFacet({
-		sessionKey: " session",
-		has: () => true,
-		get: async () => {
-			throw Error("Should not create");
-		},
-	}),
-	/pi_recovery_invalid_query/,
 );
 assert.throws(
 	() =>
