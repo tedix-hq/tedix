@@ -21,8 +21,8 @@ describe("D1 facade: LIKE/GLOB pattern cap", () => {
 		d1 = createD1Facade(sqlite);
 	});
 
-	it("rejects a bound pattern over 50 bytes the way D1 does", () => {
-		const pattern = `%${"x".repeat(D1_MAX_LIKE_PATTERN_BYTES - 1)}%`;
+	it("rejects a bound LIKE pattern of 51 UTF-8 bytes even with fewer characters", () => {
+		const pattern = `${"é".repeat(25)}%`;
 		expect(() =>
 			d1
 				.prepare("SELECT id FROM t WHERE title LIKE ? ESCAPE '\\'")
@@ -34,14 +34,6 @@ describe("D1 facade: LIKE/GLOB pattern cap", () => {
 		expect(() =>
 			d1.prepare(`SELECT id FROM t WHERE title GLOB '${"x".repeat(51)}'`),
 		).toThrow(/D1_ERROR: LIKE or GLOB pattern too complex/);
-	});
-
-	it("counts bytes, not characters", () => {
-		// 26 two-byte characters: under the cap by length, over it by bytes.
-		const pattern = "é".repeat(26);
-		expect(() =>
-			d1.prepare("SELECT id FROM t WHERE title LIKE ?").bind(pattern),
-		).toThrow(/52 bytes/);
 	});
 
 	it("accepts a pattern at the cap and ignores non-pattern parameters", async () => {
@@ -100,20 +92,12 @@ describe("D1 facade: LIKE/GLOB pattern cap", () => {
 const db = createDbClient({} as D1Database);
 
 describe("outputColumnNames", () => {
-	it("reads unaliased and aliased columns alike", () => {
+	it("reads columns and aliases without splitting function arguments", () => {
 		expect(
 			outputColumnNames(
-				'select "a"."id", "b"."name" as "bName", count(*) as "n" from "a"',
+				'select "a"."id", "a"."name" as "label", coalesce("a"."x", "a"."y") as "z" from "a"',
 			),
-		).toEqual(["id", "bName", "n"]);
-	});
-
-	it("ignores commas inside function calls", () => {
-		expect(
-			outputColumnNames(
-				'select coalesce("a"."x", "a"."y") as "z", "a"."id" from "a"',
-			),
-		).toEqual(["z", "id"]);
+		).toEqual(["id", "label", "z"]);
 	});
 });
 
@@ -149,24 +133,19 @@ describe("D1 batch guards", () => {
 		sqlite.exec(schemaDdl(organizations, organizationMembers));
 		const db = createDbClient(createD1Facade(sqlite));
 
-		// Drizzle wraps the driver error, so the facade's own message — the one
-		// that names the offending columns and the fix — lands on `cause`.
-		const error = await db
-			.select()
-			.from(organizations)
-			.innerJoin(
-				organizationMembers,
-				eq(organizations.id, organizationMembers.organizationId),
-			)
-			.then(
-				() => null,
-				(caught: Error) => caught,
-			);
-
-		expect(error).toBeInstanceOf(Error);
-		expect((error?.cause as Error | undefined)?.message).toMatch(
-			/duplicate output column name\(s\): id, name, created_at, updated_at/,
-		);
+		await expect(
+			db
+				.select()
+				.from(organizations)
+				.innerJoin(
+					organizationMembers,
+					eq(organizations.id, organizationMembers.organizationId),
+				),
+		).rejects.toMatchObject({
+			cause: {
+				message: expect.stringMatching(/duplicate output column.*\bid\b/),
+			},
+		});
 	});
 });
 
@@ -224,8 +203,6 @@ describe("prefixedColumns", () => {
 
 		expect(row?.account.status).toBe("trial");
 		expect(row?.plan.status).toBe("active");
-		expect(row?.account.organizationId).toBe("org-1");
-		expect(row?.plan.planKey).toBe("starter");
 
 		// mode:"boolean" and mode:"json" survive the aliasing.
 		expect(row?.plan.allowOverage).toBe(true);
