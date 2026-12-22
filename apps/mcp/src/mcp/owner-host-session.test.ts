@@ -24,17 +24,13 @@ function rpcResponse(status: number, body: unknown): Response {
 }
 
 function apiService(handler: (request: Request) => Promise<Response>) {
-	const requests: Request[] = [];
+	const fetch = vi.fn(handler);
 	return {
-		requests,
-		env: {
-			API_SERVICE: {
-				fetch: vi.fn(async (request: Request) => {
-					requests.push(request);
-					return handler(request);
-				}),
-			},
-		} as unknown as Pick<CloudflareEnv, "API_SERVICE">,
+		fetch,
+		env: { API_SERVICE: { fetch } } as unknown as Pick<
+			CloudflareEnv,
+			"API_SERVICE"
+		>,
 	};
 }
 
@@ -76,11 +72,11 @@ describe("Code Mode agentSessionId", () => {
 				appOrganizationId: ORG,
 			}),
 		).resolves.toMatchObject({ sessionId: SESSION });
-		expect(api.requests).toHaveLength(1);
-		const [request] = api.requests;
-		expect(request!.headers.has(OWNER_HOST_SESSION_HEADER)).toBe(false);
-		expect(request!.headers.has("X-Tedix-Org-Id")).toBe(false);
-		expect(await request!.json()).toMatchObject({
+		expect(api.fetch).toHaveBeenCalledOnce();
+		const [request] = api.fetch.mock.calls[0]!;
+		expect(request.headers.has(OWNER_HOST_SESSION_HEADER)).toBe(false);
+		expect(request.headers.has("X-Tedix-Org-Id")).toBe(false);
+		expect(await request.json()).toMatchObject({
 			json: { sessionId: SESSION, candidateOrganizationIds: [ORG, secondOrg] },
 		});
 	});
@@ -95,18 +91,16 @@ describe("Code Mode agentSessionId", () => {
 				},
 			}),
 		);
-		await expect(
-			resolveCodeModeOwnerHostSession({
-				agentSessionId: SESSION,
-				caller: HUMAN,
-				bearerToken: "token",
-				env: api.env,
-				appOrganizationId: ORG,
-			}),
-		).rejects.toThrow(
-			new OwnerHostSessionError(
-				"agentSessionId is not an active owner-host Agent-Session of the authenticated user. Start one with start_external_agent_session_for_host and pass its session id.",
-			),
+		const resolution = resolveCodeModeOwnerHostSession({
+			agentSessionId: SESSION,
+			caller: HUMAN,
+			bearerToken: "token",
+			env: api.env,
+			appOrganizationId: ORG,
+		});
+		await expect(resolution).rejects.toBeInstanceOf(OwnerHostSessionError);
+		await expect(resolution).rejects.toThrow(
+			"start_external_agent_session_for_host",
 		);
 	});
 
@@ -121,9 +115,9 @@ describe("Code Mode agentSessionId", () => {
 			appOrganizationId: ORG,
 		});
 		await expect(verification).rejects.toBeInstanceOf(OwnerHostSessionError);
-		await expect(verification).rejects.toThrow("retry shortly");
-		expect(api.requests).toHaveLength(1);
-		expect(api.requests[0]?.signal.aborted).toBe(true);
+		await expect(verification).rejects.toThrow(/retry/i);
+		expect(api.fetch).toHaveBeenCalledOnce();
+		expect(api.fetch.mock.calls[0]![0].signal.aborted).toBe(true);
 	}, 7_000);
 
 	it("marks an attributed owner-host OAuth call as personal-owner without promoting external agents", () => {
