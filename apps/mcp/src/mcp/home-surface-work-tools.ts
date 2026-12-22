@@ -1,9 +1,3 @@
-import { workItemsContract } from "@tedix/api-contract/contracts/work-items";
-import { RetryHomeRunInputSchema } from "@tedix/api-contract/schemas/kernel-run-control";
-import { HOME_RUN_EVENTS_PAGE_MAX } from "@tedix/api-contract/schemas/kernel-run-trace";
-import type { ToolInputJsonSchema } from "@tedix/api-contract/schemas/tools";
-import { procedureInputSchema } from "@tedix/api-contract/utils/procedure-schemas";
-import { zodToToolInputJsonSchema } from "@tedix/api-contract/utils/tool-json-schema";
 import {
 	DESTRUCTIVE,
 	MUTATING,
@@ -11,197 +5,24 @@ import {
 	withCompactView,
 	type HomeSurfaceToolSpec,
 } from "./home-surface-tool-spec";
-
-const READ_HOME_RUN_SET_SCHEMA: ToolInputJsonSchema = {
-	type: "object",
-	properties: {
-		conversationId: { type: "string", default: "home:main" },
-		limit: { type: "integer", minimum: 1, maximum: 100 },
-	},
-	additionalProperties: false,
-};
-
-const READ_HOME_RUN_SCHEMA: ToolInputJsonSchema = {
-	type: "object",
-	properties: {
-		runId: { type: "string", minLength: 1 },
-	},
-	required: ["runId"],
-	additionalProperties: false,
-};
-
-const READ_HOME_RUN_EVENTS_SCHEMA: ToolInputJsonSchema = {
-	type: "object",
-	properties: {
-		runId: {
-			type: "string",
-			minLength: 1,
-			description: "Home run id to stream events for.",
-		},
-		offset: {
-			type: "integer",
-			minimum: 0,
-			description:
-				"Resume from this run-local event index. Pass the stream.nextOffset returned by the previous call. Omit or pass 0 to read from the start.",
-		},
-		tail: {
-			type: "integer",
-			minimum: 1,
-			description:
-				"Read the last N events instead of paginating from offset. Mutually exclusive with offset.",
-		},
-		limit: {
-			type: "integer",
-			minimum: 1,
-			maximum: HOME_RUN_EVENTS_PAGE_MAX,
-			description:
-				"Maximum events in one offset page (default: the server page size). A run's events carry full payloads and a whole stream routinely exceeds the Code Mode result cap — page with a small limit and resume from stream.nextOffset rather than reading the stream in one call.",
-		},
-		childRunId: {
-			type: "string",
-			minLength: 1,
-			description:
-				"Optional. Scope the stream to a delegated child run's events instead of the parent Home run's own events. The parent runId still gates access.",
-		},
-		delegatedTediId: {
-			type: "string",
-			minLength: 1,
-			description:
-				"Optional. With childRunId, narrows child events to a specific delegated tedi when one child run id is reused across delegates.",
-		},
-		waitMs: {
-			type: "integer",
-			minimum: 0,
-			maximum: 30000,
-			description:
-				"Long-poll budget. The read holds open for up to this many ms while the page is EMPTY and the stream is open, and returns as soon as an event lands. It never delays a page that already has events, so a client that is not caught up must still pace its own polls.",
-		},
-	},
-	required: ["runId"],
-	additionalProperties: false,
-};
-
-const READ_CHILD_RUN_EVIDENCE_SCHEMA: ToolInputJsonSchema = {
-	type: "object",
-	properties: {
-		delegatedTediId: {
-			type: "string",
-			minLength: 1,
-			description: "Tedi id that owns the delegated child run.",
-		},
-		childRunId: {
-			type: "string",
-			minLength: 1,
-			description: "Delegated child run id recorded on the Home parent run.",
-		},
-		limit: { type: "integer", minimum: 1, maximum: 500 },
-		artifactLimit: { type: "integer", minimum: 1, maximum: 100 },
-	},
-	required: ["delegatedTediId", "childRunId"],
-	additionalProperties: false,
-};
-
-const READ_CHILD_RUN_TREE_SCHEMA: ToolInputJsonSchema = {
-	type: "object",
-	properties: {
-		conversationId: { type: "string", default: "home:main" },
-		limit: { type: "integer", minimum: 1, maximum: 100 },
-	},
-	additionalProperties: false,
-};
-
-const APPROVE_HOME_PLAN_SCHEMA: ToolInputJsonSchema = {
-	type: "object",
-	properties: {
-		runId: { type: "string", minLength: 1 },
-		assignmentIds: {
-			type: "array",
-			items: { type: "string" },
-		},
-		dispatch: { type: "boolean" },
-		approvalNote: { type: "string", maxLength: 2000 },
-	},
-	required: ["runId"],
-	additionalProperties: false,
-};
-
-const RESPOND_HOME_APPROVAL_SCHEMA: ToolInputJsonSchema = {
-	type: "object",
-	properties: {
-		runId: { type: "string", minLength: 1 },
-		decision: {
-			type: "string",
-			enum: ["approve", "reject"],
-			description:
-				"approve executes/dispatches what the run is waiting on; reject cancels it without executing.",
-		},
-		assignmentIds: {
-			type: "array",
-			items: { type: "string" },
-			description:
-				"Plan proposals only: optional subset of plan assignment ids. Omit to act on all proposed assignments.",
-		},
-		note: { type: "string", maxLength: 2000 },
-	},
-	required: ["runId", "decision"],
-	additionalProperties: false,
-};
-
-const CANCEL_HOME_RUN_SCHEMA: ToolInputJsonSchema = {
-	type: "object",
-	properties: {
-		runId: { type: "string", minLength: 1 },
-		reason: { type: "string", minLength: 1, maxLength: 2000 },
-		confirmDestructive: {
-			type: "boolean",
-			description:
-				"Set true only when the operator explicitly requested this cancellation. Enables an auditable one-round confirmation for stateless MCP clients.",
-		},
-	},
-	required: ["runId", "reason", "confirmDestructive"],
-	additionalProperties: false,
-};
-
-const STEER_HOME_RUN_SCHEMA: ToolInputJsonSchema = {
-	type: "object",
-	properties: {
-		runId: { type: "string", minLength: 1 },
-		instruction: {
-			type: "string",
-			minLength: 1,
-			maxLength: 4000,
-			description:
-				"Operator steering instruction to attach to the active Home run/work card.",
-		},
-	},
-	required: ["runId", "instruction"],
-	additionalProperties: false,
-};
-
-const RETRY_DELEGATION_SCHEMA: ToolInputJsonSchema = {
-	type: "object",
-	properties: {
-		workItemId: { type: "string", minLength: 1 },
-	},
-	required: ["workItemId"],
-	additionalProperties: false,
-};
-
-const CREATE_WORK_ITEM_SCHEMA = zodToToolInputJsonSchema(
-	procedureInputSchema(workItemsContract.create),
-);
-const UPDATE_WORK_ITEM_SCHEMA = zodToToolInputJsonSchema(
-	procedureInputSchema(workItemsContract.updateSpecification),
-);
-const CANCEL_WORK_ITEM_SCHEMA = zodToToolInputJsonSchema(
-	procedureInputSchema(workItemsContract.cancel),
-);
-const ACCEPT_WORK_ITEM_SCHEMA = zodToToolInputJsonSchema(
-	procedureInputSchema(workItemsContract.accept),
-);
-const COMPLETE_WORK_ITEM_SCHEMA = zodToToolInputJsonSchema(
-	procedureInputSchema(workItemsContract.complete),
-);
+import {
+	ACCEPT_WORK_ITEM_SCHEMA,
+	APPROVE_HOME_PLAN_SCHEMA,
+	CANCEL_HOME_RUN_SCHEMA,
+	CANCEL_WORK_ITEM_SCHEMA,
+	COMPLETE_WORK_ITEM_SCHEMA,
+	CREATE_WORK_ITEM_SCHEMA,
+	READ_CHILD_RUN_EVIDENCE_SCHEMA,
+	READ_CHILD_RUN_TREE_SCHEMA,
+	READ_HOME_RUN_EVENTS_SCHEMA,
+	READ_HOME_RUN_SCHEMA,
+	READ_HOME_RUN_SET_SCHEMA,
+	RESPOND_HOME_APPROVAL_SCHEMA,
+	RETRY_DELEGATION_SCHEMA,
+	RETRY_HOME_RUN_SCHEMA,
+	STEER_HOME_RUN_SCHEMA,
+	UPDATE_WORK_ITEM_SCHEMA,
+} from "./home-surface-work-tool-schemas";
 
 export const HOME_SURFACE_WORK_TOOL_SPECS: HomeSurfaceToolSpec[] = [
 	{
@@ -318,9 +139,7 @@ export const HOME_SURFACE_WORK_TOOL_SPECS: HomeSurfaceToolSpec[] = [
 		name: "retry_home_run",
 		description:
 			"Retry a failed Home routing or delegated run. When run.metadata.routeFailure.code is HOME_ROUTE_UNAVAILABLE and retryable is true, pass retryRunId as runId. Replays the saved message under current permissions; repeated calls for the same routing failure share one retry run. Poll read_home_run for its result.",
-		inputSchema: zodToToolInputJsonSchema(
-			RetryHomeRunInputSchema.omit({ organizationId: true }),
-		),
+		inputSchema: RETRY_HOME_RUN_SCHEMA,
 		annotations: MUTATING,
 		rpcEndpoint: "kernelRuntime/retryRun",
 	},
