@@ -1,266 +1,27 @@
 import { Plus, UploadSimple } from "@phosphor-icons/react";
-import type { OsBlueprintWithVisibility } from "@tedix/api-contract/schemas/os-blueprint-gallery";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getOsSurface } from "@/lib/os-surfaces";
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import * as z from "zod";
-import { FormInput } from "@/components/forms/form-input";
-import { FormTextarea } from "@/components/forms/form-textarea";
-import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
-import {
-	DataTable,
-	RowActionsMenu,
-	type TableColumn,
-} from "@/components/kumo/data-table";
-import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
 import { ListLayout, PageShell } from "@/components/kumo/page-shell";
-import { errorMessage } from "@/lib/orpc-error";
-import { IconFrame } from "@/components/kumo/icon-frame";
-import { FormField } from "@/components/kumo/forms/form-field";
-import { useZodForm } from "@/components/kumo/forms/use-zod-form";
 import { SearchInput } from "@/components/kumo/search-input";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
-import { Surface } from "@/components/kumo/surface";
 import { Switch } from "@/components/kumo/switch";
 import { Text } from "@/components/kumo/text";
 import { ListEmpty, ListState } from "@/components/list-state";
-import { osApi } from "@/lib/api";
+import { formatCount, useOsFormattingPreferences } from "@/lib/format";
+import { getOsSurface } from "@/lib/os-surfaces";
 import {
 	BLUEPRINTS_LIST_LIMIT,
 	blueprintListQueryOptions,
 } from "@/lib/query-options/workspaces";
-import { osQueryKeys } from "@/lib/os-query-options";
-import { useOsFormattingPreferences, formatCount } from "@/lib/format";
-import { SURFACE_ICONS } from "@/lib/surface-icons";
-import { absoluteTime, relativeTime } from "@/lib/time";
-import { EditorLabel } from "./blueprint-definition-editor";
-import { BlueprintStatus, BlueprintDetail } from "./blueprint-detail";
+import { CreateBlueprintForm } from "./blueprint-create-form";
+import { BlueprintDetail } from "./blueprint-detail";
 import { GalleryExplore } from "./blueprint-gallery";
 import { BlueprintImportForm } from "./blueprint-import-form";
+import { BlueprintTable, BlueprintsEmpty } from "./blueprint-table";
 
 /** Initial owned-library window; expands in the same calm rhythm as Apps. */
 const BLUEPRINTS_VISIBLE_PAGE_SIZE = 15;
-
-function revisionIndicator(currentRevisionId: string | null): string {
-	return currentRevisionId ? "Version saved" : "No version yet";
-}
-
-const BlueprintIcon = SURFACE_ICONS.blueprints;
-
-function BlueprintsEmpty() {
-	return (
-		<ListEmpty
-			icon={<BlueprintIcon size={20} />}
-			title="No templates yet"
-			description="Save a workspace setup once, then reuse its apps, skills and connections for new workspaces. Choose New template to start, or browse Explore."
-		/>
-	);
-}
-
-function BlueprintName({
-	blueprint,
-	onOpen,
-}: {
-	blueprint: OsBlueprintWithVisibility;
-	onOpen: () => void;
-}) {
-	return (
-		<Button
-			variant="ghost"
-			multiline
-			onClick={onOpen}
-			className="w-auto min-w-0 max-w-full justify-start gap-3 text-left"
-		>
-			<IconFrame aria-hidden size="sm">
-				<BlueprintIcon size={16} />
-			</IconFrame>
-			<span className="grid min-w-0 gap-0.5">
-				<Text as="strong" role="body" weight="medium" truncate>
-					{blueprint.name}
-				</Text>
-				{blueprint.description && (
-					<Text as="span" role="label" tone="secondary" truncate>
-						{blueprint.description}
-					</Text>
-				)}
-			</span>
-		</Button>
-	);
-}
-
-function BlueprintUpdated({
-	blueprint,
-}: {
-	blueprint: OsBlueprintWithVisibility;
-}) {
-	return (
-		<time
-			dateTime={blueprint.updatedAt}
-			title={absoluteTime(blueprint.updatedAt)}
-		>
-			{relativeTime(blueprint.updatedAt)}
-		</time>
-	);
-}
-
-function BlueprintTable({
-	items,
-	onSelect,
-}: {
-	items: OsBlueprintWithVisibility[];
-	onSelect: (id: string) => void;
-}) {
-	const name = (blueprint: OsBlueprintWithVisibility) => (
-		<BlueprintName
-			blueprint={blueprint}
-			onOpen={() => onSelect(blueprint.id)}
-		/>
-	);
-	const actions = (blueprint: OsBlueprintWithVisibility) => (
-		<DropdownMenuItem onClick={() => onSelect(blueprint.id)}>
-			Open template
-		</DropdownMenuItem>
-	);
-	const actionsLabel = (blueprint: OsBlueprintWithVisibility) =>
-		`Actions for ${blueprint.name}`;
-	const columns: TableColumn<OsBlueprintWithVisibility>[] = [
-		{ header: "Name", accessor: name, width: "46%", cellClassName: "min-w-0" },
-		{
-			header: "Status",
-			accessor: (blueprint) => <BlueprintStatus blueprint={blueprint} />,
-		},
-		{
-			header: "Visibility",
-			accessor: (blueprint) =>
-				blueprint.visibility === "catalog" ? "In gallery" : "Organization",
-		},
-		{
-			header: "Definition",
-			accessor: (blueprint) => revisionIndicator(blueprint.currentRevisionId),
-		},
-		{
-			header: "Updated",
-			accessor: (blueprint) => <BlueprintUpdated blueprint={blueprint} />,
-		},
-	];
-
-	return (
-		<DataTable
-			data={items}
-			columns={columns}
-			rowKey="id"
-			scrollLabel="Owned templates"
-			collectionLabel="Owned templates"
-			tableClassName="table-fixed"
-			rowActions={actions}
-			rowActionsLabel={actionsLabel}
-			collectionItem={(blueprint) => (
-				<li className="flex min-w-0 items-start gap-2 p-2">
-					<div className="grid min-w-0 flex-1 justify-items-start gap-1">
-						{name(blueprint)}
-						<div className="flex min-w-0 flex-wrap items-center gap-2 px-2 text-kumo-subtle type-tedix-label">
-							<BlueprintStatus blueprint={blueprint} />
-							{blueprint.visibility === "catalog" && <span>In gallery</span>}
-							<BlueprintUpdated blueprint={blueprint} />
-						</div>
-					</div>
-					<RowActionsMenu label={actionsLabel(blueprint)}>
-						{actions(blueprint)}
-					</RowActionsMenu>
-				</li>
-			)}
-		/>
-	);
-}
-
-const createBlueprintSchema = z.object({
-	name: z.string().trim().min(1, "Enter a Template name.").max(120),
-	description: z.string().trim().max(2_000),
-});
-
-function CreateBlueprintForm({
-	onCreated,
-	onCancel,
-}: {
-	onCreated: (blueprint: OsBlueprintWithVisibility) => void;
-	onCancel: () => void;
-}) {
-	const queryClient = useQueryClient();
-
-	const create = useMutation({
-		mutationFn: (value: z.output<typeof createBlueprintSchema>) =>
-			osApi.osWorkspaces.blueprints.create({
-				name: value.name,
-				description: value.description || undefined,
-			}),
-		onSuccess: ({ blueprint }) => {
-			queryClient.invalidateQueries({ queryKey: osQueryKeys.blueprints() });
-			onCreated(blueprint);
-		},
-	});
-	const form = useZodForm({
-		schema: createBlueprintSchema,
-		defaultValues: { name: "", description: "" },
-		validateOn: "submit",
-		onSubmit: ({ value }) => {
-			create.mutate(value);
-		},
-	});
-
-	return (
-		<Surface
-			render={<form />}
-			className="grid w-full max-w-2xl min-w-0 gap-4 p-4"
-			onSubmit={(event) => {
-				event.preventDefault();
-				event.stopPropagation();
-				void form.handleSubmit();
-			}}
-		>
-			<EditorLabel>New template</EditorLabel>
-			<FormField form={form} name="name" label="Name">
-				{(field, meta) => (
-					<FormInput
-						field={field}
-						{...meta}
-						aria-label="Template name"
-						maxLength={120}
-					/>
-				)}
-			</FormField>
-			<FormField form={form} name="description" label="Description" optional>
-				{(field, meta) => (
-					<FormTextarea
-						field={field}
-						{...meta}
-						aria-label="Template description"
-						maxLength={2_000}
-					/>
-				)}
-			</FormField>
-			<div className="flex flex-wrap items-center justify-end gap-2">
-				<Button type="button" variant="outline" onClick={onCancel}>
-					Cancel
-				</Button>
-				<Button disabled={create.isPending} type="submit">
-					{create.isPending ? "Creating…" : "Create template"}
-				</Button>
-			</div>
-			{create.isError && (
-				<Alert variant="destructive">
-					<AlertTitle>Creating the template failed</AlertTitle>
-					<AlertDescription>
-						{errorMessage(create.error, "Could not create a draft template.")}
-					</AlertDescription>
-				</Alert>
-			)}
-		</Surface>
-	);
-}
-
-// The list caps at 200 server-side; 100 keeps one page honest and `truncated`
-// tells us when more exist.
 
 type BlueprintsTab = "mine" | "explore";
 
