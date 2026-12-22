@@ -1,67 +1,69 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import {
-	discoverWorkspaceCandidates,
+	type PublicSurfaceManifest,
+	type WorkspaceCandidate,
+	publicWorkspaceRoots,
 	validatePublicSurface,
 } from "./public-surface";
 
-const repositoryRoot = resolve(import.meta.dirname, "../..");
+const manifest: PublicSurfaceManifest = JSON.parse(
+	readFileSync(new URL("./public-surface.json", import.meta.url), "utf8"),
+);
+const library: WorkspaceCandidate = {
+	declaredLicense: "AGPL-3.0-only",
+	localDependencies: [],
+	name: "@example/library",
+	path: "packages/example-library",
+};
 
-describe("positive public workspace surface", () => {
+describe("public workspace surface", () => {
 	test("fails closed when a new workspace has no explicit classification", () => {
-		const candidates = discoverWorkspaceCandidates(repositoryRoot);
-		const manifest = JSON.parse(
-			readFileSync(
-				resolve(repositoryRoot, "scripts/oss/public-surface.json"),
-				"utf8",
-			),
-		);
-		const addedWorkspace = {
-			...candidates[0]!,
-			manifestPath: "apps/new-workspace/package.json",
-			name: "@tedix/new-workspace",
-			path: "apps/new-workspace",
-		};
-		const result = validatePublicSurface(manifest, [
-			...candidates,
-			addedWorkspace,
+		const result = validatePublicSurface({ ...manifest, overrides: [] }, [
+			library,
 		]);
-		expect(result.errors).toContain(
-			"workspace requires explicit classification: apps/new-workspace",
-		);
-		expect(
-			result.resolved.find((entry) => entry.path === addedWorkspace.path)
-				?.decision,
-		).toBe("private");
+		expect(result.errors).toHaveLength(1);
+		expect(publicWorkspaceRoots(result)).toEqual([]);
 	});
 
 	test("rejects a published workspace that depends on a withheld one", () => {
-		const candidates = discoverWorkspaceCandidates(repositoryRoot);
-		const manifest = JSON.parse(
-			readFileSync(
-				resolve(repositoryRoot, "scripts/oss/public-surface.json"),
-				"utf8",
-			),
+		const app: WorkspaceCandidate = {
+			declaredLicense: "AGPL-3.0-only",
+			localDependencies: [
+				{
+					group: "dependencies",
+					name: "@example/library",
+					specifier: "workspace:*",
+					targets: [library.path],
+				},
+			],
+			name: "@example/app",
+			path: "apps/example-app",
+		};
+		const classification = {
+			decision: "public-product",
+			licenseClass: "agpl-product",
+		} as const;
+		const appClassification = { ...classification, path: app.path };
+		const libraryClassification = { ...classification, path: library.path };
+		const candidates = [app, library];
+
+		const published = validatePublicSurface(
+			{ ...manifest, overrides: [appClassification, libraryClassification] },
+			candidates,
 		);
-		// apps/api depends on packages/db; withholding the target alone would
-		// export a lockfile that cannot install.
-		const result = validatePublicSurface(
+		const withheld = validatePublicSurface(
 			{
 				...manifest,
-				overrides: manifest.overrides.map(
-					(override: { path: string; decision: string }) =>
-						override.path === "packages/db"
-							? { ...override, decision: "private" }
-							: override,
-				),
+				overrides: [
+					appClassification,
+					{ ...libraryClassification, decision: "private" },
+				],
 			},
 			candidates,
 		);
-		expect(
-			result.errors.some((error) =>
-				error.includes("may not depend on a withheld one"),
-			),
-		).toBe(true);
+
+		expect(published.errors).toEqual([]);
+		expect(withheld.errors).toHaveLength(1);
 	});
 });
