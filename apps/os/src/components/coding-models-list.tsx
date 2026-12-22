@@ -1,42 +1,31 @@
 import { ListLayout } from "@/components/kumo/page-shell";
-import {
-	platformRunnerPolicy,
-	type RunnerProviders,
-} from "@tedix/api-contract/schemas/runner-policy";
 import type { RunnerProvider } from "@tedix/api-contract/schemas/runner-providers";
 import {
 	addCustomModel,
 	canListProviderKeyModels,
 } from "@tedix/api-contract/utils/runner-providers";
-import { orderedProviders } from "@tedix/api-contract/utils/runner-provider-order";
 import { type ReactNode, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Sheet, SheetContent } from "@/components/kumo/sheet";
-import { Surface } from "@/components/kumo/surface";
 import { TabsContent } from "@/components/kumo/tabs";
 import { ListEmpty, ListState } from "@/components/list-state";
-import { moveSource } from "@/lib/runner-policy";
 import {
 	providerRemovalUses,
 	setModelGoodAt,
 	setModelLimitsAndPrices,
 	setModelHidden,
 	setProviderEfforts,
-	setProviderEnabled,
 	setProviderSpendLimit,
 	setProviderUseForCodingWork,
 } from "@/lib/runner-policy-provider-edits";
-import { ProviderRow } from "./coding-models-provider-row";
 import { ProviderDetails, type DetailsTab } from "./coding-models-details";
-import { type ProviderActions } from "./coding-models-actions";
-import { providerStatus } from "./coding-models-status";
 import {
-	catalogForProvider,
-	errorText,
-	hasOwnCredential,
-	offersCodingWork,
-} from "./coding-models-shared";
+	buildProviderRows,
+	canRemove,
+	ProviderRows,
+} from "./coding-models-provider-rows";
+import { catalogForProvider, errorText } from "./coding-models-shared";
 import { SpendLimitDialog } from "./coding-models-usage-tab";
 import { CodingWorkDialog } from "./coding-models-coding-work-dialog";
 import { RemoveProviderDialog } from "./coding-models-remove-dialog";
@@ -64,15 +53,11 @@ export function CodingModelsList({
 		message,
 		setMessage,
 		test,
-		runTest,
 		listed,
 		providers,
 		summaries,
 		commit,
 		save,
-		spendFor,
-		checkFor,
-		spendQuery,
 		keyFor,
 		remove,
 		removalPreview,
@@ -103,75 +88,18 @@ export function CodingModelsList({
 		id: string | null;
 		open: boolean;
 	}>({ id: null, open: false });
-	const ordered = orderedProviders(providers, policy.sourceOrder);
-	const openDetails = (id: string, tab: DetailsTab = "overview") =>
-		setDetails({ id, open: true, tab });
-	const actionsFor = (
-		id: string,
-		provider: RunnerProvider,
-		index: number,
-	): ProviderActions => ({
-		onDetails: () => openDetails(id),
-		onTest: hasOwnCredential(provider)
-			? () => {
-					openDetails(id);
-					runTest(id);
-				}
-			: undefined,
-		onReplace: hasOwnCredential(provider)
-			? () => onReplace(id, provider)
-			: undefined,
-		onLimit: hasOwnCredential(provider)
-			? () => setLimitFor({ id, open: true })
-			: undefined,
-		onCodingWork: offersCodingWork(provider)
-			? () =>
-					provider.useForCodingWork
-						? commit(() => setProviderUseForCodingWork(policy, id, false))
-						: setCodingWorkFor({ id, open: true })
-			: undefined,
-		onMove:
-			listed[id] !== undefined
-				? (direction) =>
-						commit(() => moveSource(policy, providers, id, direction))
-				: undefined,
-		canMoveUp: index > 0,
-		canMoveDown: index < ordered.length - 1,
-		onRemove: canRemove(id, provider, listed)
-			? () => {
-					setConfirmedUses(new Set());
-					setRemoving({ id, open: true });
-					removalPreview.mutate(id);
-				}
-			: undefined,
-	});
-
-	// The details sheet uses the same controls and status as the corresponding row.
-	const rows = ordered.map(([id, provider], index) => {
-		const spend = spendFor(id);
-		const incomplete = spendQuery.data?.continuation?.some(
-			(part) =>
-				part.section === "providers" &&
-				(!part.providerId || part.providerId === id),
-		);
-		return {
-			id,
-			provider,
-			status: providerStatus(provider, summaries.get(id), spend, checkFor(id)),
-			spend,
-			spendState: incomplete
-				? {
-						...spendQuery,
-						isError: true,
-						error: new Error("Provider spend did not finish in time."),
-					}
-				: spendQuery,
-			canEdit,
-			busy: save.isPending,
-			onToggle: (enabled: boolean) =>
-				commit(() => setProviderEnabled(policy, id, enabled, provider)),
-			actions: actionsFor(id, provider, index),
-		};
+	const openDetails = (id: string) =>
+		setDetails({ id, open: true, tab: "overview" });
+	const rows = buildProviderRows(models, {
+		onDetails: openDetails,
+		onReplace,
+		onLimit: (id) => setLimitFor({ id, open: true }),
+		onEnableCodingWork: (id) => setCodingWorkFor({ id, open: true }),
+		onRemove: (id) => {
+			setConfirmedUses(new Set());
+			setRemoving({ id, open: true });
+			removalPreview.mutate(id);
+		},
 	});
 	const selected = rows.find(({ id }) => id === details.id);
 	// Runner-reported model servers arrive with the health read, so wait for it.
@@ -249,13 +177,13 @@ export function CodingModelsList({
 							name: provider.name,
 							status,
 						}))}
-						onReview={(id) => openDetails(id)}
+						onReview={openDetails}
 					/>
 					<ListState
 						query={policyQuery}
 						label="providers"
 						rowClassName="h-14"
-						isEmpty={ordered.length === 0}
+						isEmpty={rows.length === 0}
 						empty={
 							<ListEmpty
 								title="No providers yet"
@@ -267,18 +195,7 @@ export function CodingModelsList({
 							/>
 						}
 					>
-						<Surface className="overflow-hidden p-0">
-							<ul aria-label="Providers, in the order they are tried">
-								{rows.map(({ id, ...props }, index) => (
-									<ProviderRow
-										key={id}
-										{...props}
-										position={index + 1}
-										testing={test?.id === id && test.running}
-									/>
-								))}
-							</ul>
-						</Surface>
+						<ProviderRows rows={rows} test={test} />
 					</ListState>
 					<CodingModelRouting
 						policy={policy}
@@ -410,18 +327,4 @@ export function CodingModelsList({
 			/>
 		</>
 	);
-}
-
-/**
- * Your own keys and gateways, and providers the organization added itself.
- * Tedix's built-in sources and model servers runners report are turned off
- * instead.
- */
-function canRemove(
-	id: string,
-	provider: RunnerProvider,
-	listed: RunnerProviders,
-) {
-	if (!listed[id] || provider.kind === "tedix_included") return false;
-	return hasOwnCredential(provider) || !platformRunnerPolicy.providers?.[id];
 }
