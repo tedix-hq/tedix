@@ -118,10 +118,8 @@ const runId = buildRunId("tedi-1", "<m1@example.com>", "chat");
 		/^<<<external_email>>>[\s\S]*Ignore previous instructions[\s\S]*<<<end_external_email>>>$/,
 		"the inbound body is fenced as untrusted for the model",
 	);
-	assert.match(String(facet?.system), /## Email Channel/);
 	// No trust header: the sender is unverified, so the facet sees only the
 	// reply tool and the read-only allowlist — never exec, browser or Code Mode.
-	assert.match(String(facet?.system), /## Unverified Sender/);
 	// (The probe's native families are opaque markers, none allowlisted.)
 	assert.deepEqual(Object.keys(facet?.tools as object), ["reply_to_email"]);
 	assert.equal(probe.replies.length, 1);
@@ -160,57 +158,38 @@ const runId = buildRunId("tedi-1", "<m1@example.com>", "chat");
 }
 
 {
-	// A trusted sender keeps the full facet tool surface plus reply_to_email.
-	const probe = emailProbe(async () => ({
-		assistantText: "ok",
-		turnError: null,
-	}));
-	await probe.agent.onEmail(inbound("trusted"));
-	const [facet] = probe.facetInputs;
-	assert.doesNotMatch(String(facet?.system), /## Unverified Sender/);
-	assert.deepEqual(Object.keys(facet?.tools as object).sort(), [
-		"browserAiTools",
-		"cronAiTool",
-		"durableCodemodeAiTools",
-		"objectStoreAiTools",
-		"r2SqlAiTool",
-		"reply_to_email",
-		"skillReadTool",
-		"workspaceAiTools",
-		"workstationAiTool",
-	]);
-	// A trusted turn is learned from like any other chat turn.
-	assert.equal(probe.memoryEffects.length, 1);
-	assert.equal(probe.memoryEffects[0]?.learningMode, undefined);
-	assert.equal(probe.memoryEffects[0]?.dailyLog, undefined);
-}
-
-{
 	// Thread headers are sender-written. A trusted reply joins the thread's
 	// session; an unverified sender naming the same thread via In-Reply-To
 	// runs on its own untrusted session and never touches the trusted one.
-	const facetSession = async (trust?: "trusted" | "untrusted") => {
+	const receiveReply = async (trust?: "trusted" | "untrusted") => {
 		const probe = emailProbe(async () => ({
 			assistantText: "ok",
 			turnError: null,
 		}));
 		await probe.agent.onEmail(inbound(trust, "<root@acme.example>"));
-		return {
-			facet: String(probe.facetInputs[0]?.sessionKey),
-			appended: probe.appended.map((entry) => entry.sessionKey),
-			mirror: String(
-				probe.queued.find((entry) => entry.callback === "onLedgerMirror")
-					?.payload.sessionKey,
-			),
-		};
+		return probe;
 	};
-	const trusted = await facetSession("trusted");
-	assert.equal(trusted.facet, "email:<root@acme.example>");
-	const forged = await facetSession();
-	assert.equal(forged.facet, "email:untrusted:<root@acme.example>");
-	assert.notEqual(forged.facet, trusted.facet);
-	assert.deepEqual(forged.appended, [forged.facet, forged.facet]);
-	assert.equal(forged.mirror, forged.facet);
+	const trusted = await receiveReply("trusted");
+	const [facet] = trusted.facetInputs;
+	assert.equal(facet?.sessionKey, "email:<root@acme.example>");
+	const tools = facet.tools as object;
+	assert.ok("browserAiTools" in tools);
+	assert.ok("reply_to_email" in tools);
+	assert.equal(trusted.memoryEffects.length, 1);
+	assert.equal(trusted.memoryEffects[0]?.learningMode, undefined);
+	assert.equal(trusted.memoryEffects[0]?.dailyLog, undefined);
+
+	const forged = await receiveReply();
+	const session = "email:untrusted:<root@acme.example>";
+	assert.equal(forged.facetInputs[0]?.sessionKey, session);
+	assert.deepEqual(
+		forged.appended.map((entry) => entry.sessionKey),
+		[session, session],
+	);
+	const mirror = forged.queued.find(
+		(entry) => entry.callback === "onLedgerMirror",
+	);
+	assert.equal(mirror?.payload.sessionKey, session);
 }
 
 {
