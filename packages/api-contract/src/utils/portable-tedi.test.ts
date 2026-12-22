@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vite-plus/test";
 import { verifyPortableTediSnapshotFiles } from "./portable-tedi";
 
@@ -9,23 +10,19 @@ const paths = {
 	rationale: "snapshot/rationale.ndjson",
 } as const;
 
-async function fixture() {
+function fixture(skill: Record<string, string> = { id: "one" }) {
 	const files: Record<string, Uint8Array> = {};
 	const sections: Record<
 		string,
 		{ path: string; sha256: string; count: number }
 	> = {};
 	for (const [section, path] of Object.entries(paths)) {
-		const bytes = new TextEncoder().encode('{"id":"one"}\n');
+		const row = section === "skills" ? skill : { id: "one" };
+		const bytes = new TextEncoder().encode(`${JSON.stringify(row)}\n`);
 		files[path] = bytes;
-		const digest = new Uint8Array(
-			await crypto.subtle.digest("SHA-256", Uint8Array.from(bytes)),
-		);
 		sections[section] = {
 			path,
-			sha256: Array.from(digest, (part) =>
-				part.toString(16).padStart(2, "0"),
-			).join(""),
+			sha256: createHash("sha256").update(bytes).digest("hex"),
 			count: 1,
 		};
 	}
@@ -60,27 +57,18 @@ async function fixture() {
 
 describe("portable tedi snapshot bytes", () => {
 	it("rejects changed bytes even when the NDJSON row count is unchanged", async () => {
-		const { files, manifest } = await fixture();
+		const { files, manifest } = fixture();
 		files[paths.memoryFacts] = new TextEncoder().encode('{"id":"two"}\n');
 		await expect(
 			verifyPortableTediSnapshotFiles(manifest, files),
-		).rejects.toThrow("digest mismatch: memoryFacts");
+		).rejects.toThrow(/digest.*memoryFacts/i);
 	});
 
 	it("rejects credential fields without echoing their values", async () => {
-		const { files, manifest } = await fixture();
-		const bytes = new TextEncoder().encode(
-			'{"id":"one","apiKey":"do-not-export"}\n',
-		);
-		files[paths.skills] = bytes;
-		const digest = new Uint8Array(
-			await crypto.subtle.digest("SHA-256", Uint8Array.from(bytes)),
-		);
-		manifest.files.skills.sha256 = Array.from(digest, (part) =>
-			part.toString(16).padStart(2, "0"),
-		).join("");
-		await expect(
-			verifyPortableTediSnapshotFiles(manifest, files),
-		).rejects.toThrow("Credential field in portable tedi: skills[1].apiKey");
+		const apiKey = "do-not-export";
+		const { files, manifest } = fixture({ id: "one", apiKey });
+		const verification = verifyPortableTediSnapshotFiles(manifest, files);
+		await expect(verification).rejects.toThrow("skills[1].apiKey");
+		await expect(verification).rejects.not.toThrow(apiKey);
 	});
 });
