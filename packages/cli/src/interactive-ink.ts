@@ -9,10 +9,8 @@ import type { RenderOptions } from "ink";
 import { INTERACTIVE_KEY_HINTS, renderBanner } from "./banner";
 import type { CommandContext } from "./command-types";
 import { interactiveSlashCommands } from "./commands";
-import {
-	ConversationPoller,
-	parseHomeMessagesPayload,
-} from "./conversation-poller";
+import { parseHomeMessagesPayload } from "./conversation-poll-page";
+import { ConversationPoller } from "./conversation-poller";
 import type { TerminalOutput } from "./format";
 import { errorText } from "./format-trace-inspect";
 import { InFlightRegistry } from "./inflight";

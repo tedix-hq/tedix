@@ -1,5 +1,5 @@
 import { StatusSpinner } from "./activity";
-import { parseHomeMessagesPayload } from "./conversation-poller";
+import { parseHomeMessagesPayload } from "./conversation-poll-page";
 import { errorText } from "./format-trace-inspect";
 import { askHomeOnce } from "./home-submission";
 import {
