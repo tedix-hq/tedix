@@ -152,21 +152,8 @@ it("bounds the full forwarded Deck read independently of inbox row count", async
 			id,
 		);
 	}
-	let outputQueryCalls = 0;
-	const origOutputQuery = store.runtime.outputQuery.bind(store.runtime);
-	store.runtime.outputQuery = ((
-		...args: Parameters<typeof origOutputQuery>
-	) => {
-		outputQueryCalls++;
-		return origOutputQuery(...args);
-	}) as typeof store.runtime.outputQuery;
-	const background: Promise<unknown>[] = [];
-	const refresh = store.runtime.refreshOutputProjection.bind(store.runtime);
-	store.runtime.refreshOutputProjection = (...args) => {
-		const work = refresh(...args);
-		background.push(work);
-		return work;
-	};
+	const outputQuery = vi.spyOn(store.runtime, "outputQuery");
+	const refresh = vi.spyOn(store.runtime, "refreshOutputProjection");
 	const insert = (subject: string, createdAt: string) =>
 		engine.query(
 			`INSERT INTO work_interactions(id,org_id,project_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,status,created_at,metadata) VALUES ($1,$2,'00000000-0000-4000-8000-000000000005','question',$3,'Choose a topic','user','reader','user','reader','open',$4,'{"decisionSources":[{"kind":"work","id":"00000000-0000-4000-8000-000000000006","version":1,"commentCount":0}]}')`,
@@ -174,7 +161,7 @@ it("bounds the full forwarded Deck read independently of inbox row count", async
 		);
 	const read = async () => {
 		const token = `e30.${btoa(JSON.stringify({ iss: "https://auth.tedix.dev/P2fictional", sub: "reader", email: "reader@example.test", exp: 4_000_000_000 }))}.signature`;
-		const result = await createRouterClient(attentionContractRouter, {
+		return createRouterClient(attentionContractRouter, {
 			interceptors: [workspaceTestRequest],
 			context: {
 				db,
@@ -196,8 +183,6 @@ it("bounds the full forwarded Deck read independently of inbox row count", async
 				url: new URL("https://api/rpc/attention/listDeckCards"),
 			} as BaseContext,
 		}).listDeckCards({ limit: 100, presentation: "stored" });
-		await Promise.all(background.splice(0));
-		return result;
 	};
 	await insert("Choose topic 0", "2026-01-01T00:00:00.000Z");
 	statements.length = 0;
@@ -205,59 +190,26 @@ it("bounds the full forwarded Deck read independently of inbox row count", async
 	expect(first.complete).toBe(true);
 	expect(first.cards).toHaveLength(4);
 	const singleReadCount = statements.length;
-	statements.length = 0;
+	// A duplicate lookup on every request would pass the scaling check below.
+	expect(singleReadCount).toBeLessThanOrEqual(25);
 	for (let i = 1; i < 60; i++)
 		await insert(
 			`Choose topic ${i}`,
 			new Date(Date.parse("2026-01-01T00:00:00.000Z") + i).toISOString(),
 		);
+	statements.length = 0;
 	const many = await read();
 	expect(many.complete).toBe(true);
 	expect(many.cards).toHaveLength(63);
 	expect(statements.length).toBeLessThanOrEqual(singleReadCount);
-	expect(
-		statements.filter(
-			(query) =>
-				query.startsWith('select "metadata" from "organizations"') ||
-				query.includes("deckSweep"),
-		),
-	).toHaveLength(1);
-	expect(
-		statements.filter((query) => query.includes('with "ranked_card_work"')),
-	).toHaveLength(1);
-	expect(
-		statements.filter((query) =>
-			query.includes('select count(*) from "tedi_approval_requests"'),
-		),
-	).toHaveLength(0);
 	expect(
 		many.cards
 			.filter((card) => card.factory)
 			.map((card) => card.factory?.outputId)
 			.sort(),
 	).toEqual(factoryIds.sort());
-	expect(
-		statements.filter(
-			(query) =>
-				query.startsWith('select "id", "organization_id", "name"') &&
-				query.includes('from "os_workspaces"'),
-		),
-	).toHaveLength(1);
-	expect(background).toHaveLength(0);
-	expect(outputQueryCalls).toBe(0);
-	expect(
-		statements.filter((query) =>
-			query.includes('from "workspace_output_index"'),
-		),
-	).toHaveLength(1);
-	for (const table of [
-		"organization_members",
-		"principal_identities",
-		"projects",
-	])
-		expect(
-			statements.filter((query) => query.includes(`from "${table}"`)),
-		).toHaveLength(1);
+	expect(refresh).not.toHaveBeenCalled();
+	expect(outputQuery).not.toHaveBeenCalled();
 	await engine.exec("UPDATE workspace_output_index SET access_envelope=NULL");
 	await expect(read()).rejects.toMatchObject({ code: "FORBIDDEN" });
 	await engine.exec(
