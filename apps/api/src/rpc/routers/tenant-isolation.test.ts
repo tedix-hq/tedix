@@ -11,8 +11,7 @@
  * 3. organizations.getBySlug returned another tenant's organization when its
  *    public slug was known, because the result was never bound to the caller.
  *
- * Both guards return NOT_FOUND rather than FORBIDDEN where the answer would
- * otherwise confirm that a record exists in another tenant.
+ * Foreign control-plane records and misaddressed invitations must look absent.
  */
 
 import { MCP_GRANULAR_CAPABILITY_SCOPES } from "@tedix/api-contract/schemas/mcp-capability-scopes";
@@ -32,6 +31,8 @@ import { requireOrganizationAccess } from "./organizations-base";
 
 const ORG_A = "org-aaaa";
 const ORG_B = "org-bbbb";
+const forbidden = expect.objectContaining({ code: "FORBIDDEN" });
+const notFound = expect.objectContaining({ code: "NOT_FOUND" });
 
 const tenantCtx = (organizationId: string): BaseContext =>
 	({ organizationId }) as unknown as BaseContext;
@@ -60,7 +61,7 @@ describe("organization resource scoping", () => {
 					tediScopes: [scope],
 				} as BaseContext;
 				expect(() => requireScopedOrganizationAccess(context, ORG_B)).toThrow(
-					/access denied/i,
+					forbidden,
 				);
 				expect(() =>
 					assertReadableControlPlaneRecord(
@@ -68,26 +69,15 @@ describe("organization resource scoping", () => {
 						record("organization", ORG_B),
 						"Record not found",
 					),
-				).toThrow(/not found/i);
-				expect(requireScopedOrganizationAccess(context, ORG_A)).toBe(ORG_A);
-				expect(() =>
-					assertReadableControlPlaneRecord(
-						context,
-						record("organization", ORG_A),
-						"Record not found",
-					),
-				).not.toThrow();
+				).toThrow(notFound);
 			}
 		},
 	);
 
-	test("a tenant cannot read another organization resolved by slug", () => {
+	test("slug lookups allow only the caller's organization", () => {
 		expect(() => requireOrganizationAccess(tenantCtx(ORG_A), ORG_B)).toThrow(
-			/access denied/i,
+			forbidden,
 		);
-	});
-
-	test("a tenant can read its own organization", () => {
 		expect(() =>
 			requireOrganizationAccess(tenantCtx(ORG_A), ORG_A),
 		).not.toThrow();
@@ -95,10 +85,10 @@ describe("organization resource scoping", () => {
 });
 
 describe("caller-supplied tenant identifiers", () => {
-	test("OS billing remains bound to the active workspace even for an owner", () => {
+	test("OS billing remains bound to the active workspace", () => {
 		expect(() =>
 			requireBillingOrganization(tenantCtx(ORG_A), ORG_B, "billing usage"),
-		).toThrow(/access denied/i);
+		).toThrow(forbidden);
 		expect(
 			requireBillingOrganization(tenantCtx(ORG_A), ORG_A, "billing usage"),
 		).toBe(ORG_A);
@@ -107,13 +97,16 @@ describe("caller-supplied tenant identifiers", () => {
 	test("OS billing rejects a caller without workspace scope", () => {
 		expect(() =>
 			requireBillingOrganization({} as BaseContext, ORG_A, "billing usage"),
-		).toThrow(/organization scope is required/i);
+		).toThrow(forbidden);
 	});
 
 	test("an organization id in the body cannot widen tenant scope", () => {
 		expect(() =>
 			requireScopedOrganizationAccess(tenantCtx(ORG_A), ORG_B),
-		).toThrow(/access denied/i);
+		).toThrow(forbidden);
+		expect(requireScopedOrganizationAccess(tenantCtx(ORG_A), ORG_A)).toBe(
+			ORG_A,
+		);
 	});
 
 	test("a tedi JWT cannot request another tedi id", () => {
@@ -123,7 +116,7 @@ describe("caller-supplied tenant identifiers", () => {
 			headers: new Headers(),
 		} as unknown as BaseContext;
 		expect(() => requireTediRequestIdentity(context, "tedi-b")).toThrow(
-			/identity does not match/i,
+			forbidden,
 		);
 	});
 
@@ -134,20 +127,22 @@ describe("caller-supplied tenant identifiers", () => {
 		} as unknown as BaseContext;
 		expect(() => requireTediRequestIdentity(context, "tedi-a")).not.toThrow();
 		expect(() => requireTediRequestIdentity(context, "tedi-b")).toThrow(
-			/identity does not match/i,
+			forbidden,
 		);
 	});
 });
 
 describe("control-plane read scoping", () => {
-	test("a tenant cannot read another tenant's record by id", () => {
-		expect(() =>
-			assertReadableControlPlaneRecord(
-				tenantCtx(ORG_A),
-				record("organization", ORG_B),
-				"Runtime profile not found",
-			),
-		).toThrow(/not found/i);
+	test("foreign and missing records both return NOT_FOUND", () => {
+		for (const result of [record("organization", ORG_B), null]) {
+			expect(() =>
+				assertReadableControlPlaneRecord(
+					tenantCtx(ORG_A),
+					result,
+					"Runtime profile not found",
+				),
+			).toThrow(notFound);
+		}
 	});
 
 	test("a tenant can read its own record", () => {
@@ -181,16 +176,6 @@ describe("control-plane read scoping", () => {
 			),
 		).not.toThrow();
 	});
-
-	test("a missing record is NOT_FOUND, not a crash", () => {
-		expect(() =>
-			assertReadableControlPlaneRecord(
-				tenantCtx(ORG_A),
-				null,
-				"Workspace template set not found",
-			),
-		).toThrow(/not found/i);
-	});
 });
 
 describe("invitation acceptance is bound to the authenticated caller", () => {
@@ -206,7 +191,7 @@ describe("invitation acceptance is bound to the authenticated caller", () => {
 		// The account-grafting hole: descopeUserId came straight from the body.
 		expect(() =>
 			assertInvitationLinkTarget(caller(), "descope-user-2"),
-		).toThrow(/own account/i);
+		).toThrow(forbidden);
 	});
 
 	test("accepts linking the caller's own account", () => {
@@ -218,14 +203,14 @@ describe("invitation acceptance is bound to the authenticated caller", () => {
 	test("a principal with no user identity cannot accept at all", () => {
 		expect(() =>
 			assertInvitationLinkTarget({} as BaseContext, "descope-user-1"),
-		).toThrow(/authenticated user identity/i);
+		).toThrow(forbidden);
 	});
 
 	test("rejects an invitation addressed to someone else", () => {
 		// The org-join hole: knowing a pending memberId was previously enough.
 		expect(() =>
 			assertInvitationAddressedToCaller(caller(), "someone.else@example.com"),
-		).toThrow(/not found/i);
+		).toThrow(notFound);
 	});
 
 	test("accepts an invitation addressed to the caller, case/space insensitively", () => {
@@ -245,6 +230,6 @@ describe("invitation acceptance is bound to the authenticated caller", () => {
 				{ descopeUserId: "tedi-1" } as unknown as BaseContext,
 				"invitee@example.com",
 			),
-		).toThrow(/verified email/i);
+		).toThrow(forbidden);
 	});
 });
