@@ -1,7 +1,7 @@
 import { RPCHandler } from "@orpc/server/fetch";
 import { expect, it, vi } from "vite-plus/test";
 import { bindTestContexts } from "../test-context";
-import { refreshBrandingProcedure } from "./apps";
+import { refreshBrandingProcedure } from "./apps-slug-branding";
 
 const appId = "0b90b0e2-14da-4a34-bd35-a416ab604f25";
 const organizationId = "org-caller";

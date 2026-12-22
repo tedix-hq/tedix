@@ -12,7 +12,7 @@ vi.mock("@tedix/db/queries/app-records", async (original) => ({
 import {
 	getBySlugWithToolsProcedure,
 	getBySlugsWithToolsProcedure,
-} from "./apps";
+} from "./apps-mcp-discovery";
 
 function client(
 	privileged?: "service-binding" | "platform",
