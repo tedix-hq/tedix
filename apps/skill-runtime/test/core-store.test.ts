@@ -7,9 +7,8 @@ import {
 	spyOn,
 	test,
 } from "bun:test";
-import { Database } from "bun:sqlite";
 import { AsyncResource } from "node:async_hooks";
-import { createDbClient, type DbClient } from "@tedix/db/client";
+import type { DbClient } from "@tedix/db/client";
 import { coreTable } from "@tedix/db/core-store/client";
 import * as coreStoreClient from "@tedix/db/core-store/client";
 import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
@@ -18,19 +17,15 @@ import { listRuntimeGatewayApps } from "@tedix/db/queries/skill-runtime-store/ga
 import { listSkillRunsForOrg } from "@tedix/db/queries/skill-runs/list";
 import { and, eq } from "drizzle-orm";
 import { apps } from "@tedix/db/schema/apps";
-import { osGadgetExecutions } from "@tedix/db/schema/os-gadget-executions";
 import { tedis } from "@tedix/db/schema/tedis";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
 import {
 	createMigratedPostgres,
 	type PostgresTestEngine,
 } from "@tedix/db/test/test-postgres";
 import setupTestPostgres from "../../../packages/db/src/test/postgres-global-setup";
-import { tableDdl } from "@tedix/db/test/schema-ddl";
 import {
 	skillEntries,
 	skillRuns,
-	skillWorkflowSources,
 	skillRunArtifacts,
 } from "@tedix/db/schema/cognitive";
 import {
@@ -101,31 +96,19 @@ const { snapshotMatchesAdmission } = await import("../src/control-admission");
 
 describe("skill runtime core store: PostgreSQL", () => {
 	let db: DbClient;
-	let binding: D1Database;
-	let legacySqlite: Database | undefined;
+	const binding = {
+		prepare(): never {
+			throw new Error("Postgres workflow fixture used D1");
+		},
+	} as D1Database;
 	let postgresEngine: PostgresTestEngine;
 	let close: () => void | Promise<void>;
 	let stopPostgres: (() => void) | undefined;
-	const runtimeTables = [
-		skillRuns,
-		skillRunArtifacts,
-		osGadgetExecutions,
-		skillWorkflowSources,
-	];
-	const sqliteWith = (tables: readonly Parameters<typeof tableDdl>[0][]) => {
-		const sqlite = new Database(":memory:");
-		for (const table of tables)
-			for (const ddl of tableDdl(table)) sqlite.exec(ddl);
-		return sqlite;
-	};
 	beforeAll(async () => {
 		stopPostgres = await setupTestPostgres();
 		const fixture = await createMigratedPostgres();
 		db = fixture.db;
 		postgresEngine = fixture.engine;
-		// The separately owned epoch and runtime-pin helpers still use D1.
-		legacySqlite = sqliteWith(runtimeTables);
-		binding = createD1Facade(legacySqlite);
 		close = fixture.close;
 		await fixture.engine.exec(
 			"INSERT INTO organizations(id,name,slug) VALUES ('org','Org','org'),('other','Other','other');",
@@ -163,7 +146,6 @@ describe("skill runtime core store: PostgreSQL", () => {
 		try {
 			await close?.();
 		} finally {
-			legacySqlite?.close();
 			stopPostgres?.();
 		}
 	});
@@ -325,7 +307,6 @@ describe("skill runtime core store: PostgreSQL", () => {
 					},
 				});
 				await createSkillRun(db, input);
-				await createSkillRun(createDbClient(binding), input);
 				await putArtifact(runId, "factory/context.json", "null");
 				const workflow = await workflowFactory({
 					env,
@@ -597,11 +578,7 @@ describe("skill runtime core store: PostgreSQL", () => {
 			name: slug,
 			slug,
 		}));
-		const table = coreTable(db, apps);
-		const batchSize = 10; // Keep inserts, including bound defaults, under D1's limit.
-		for (let start = 0; start < fixtures.length; start += batchSize) {
-			await db.insert(table).values(fixtures.slice(start, start + batchSize));
-		}
+		await db.insert(coreTable(db, apps)).values(fixtures);
 
 		const rows = await listRuntimeGatewayApps(db, "other");
 		expect(rows.map((row) => row.slug)).toEqual(slugs.slice(0, 500));
