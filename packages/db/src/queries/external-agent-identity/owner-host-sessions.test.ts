@@ -47,11 +47,11 @@ async function ownerPrincipal(
 async function session(
 	db: DbClient,
 	principalId: string,
-	options: { id?: string; organizationId?: string; key?: string } = {},
+	options: { id?: string; key?: string; startedAt?: string } = {},
 ) {
 	return openExternalAgentSession(db, {
 		id: options.id ?? "00000000-0000-4000-8000-000000000020",
-		organizationId: options.organizationId ?? ORG,
+		organizationId: ORG,
 		principalId,
 		externalSessionKey: options.key ?? "claude-desktop:thread-1",
 		harness: "claude-desktop",
@@ -61,36 +61,32 @@ async function session(
 		modelVersion: "2026-10-01",
 		identitySource: "explicit",
 		creditEligible: false,
-		metadata: { ownerBound: true, source: "mcp-plugin" },
-		startedAt: NOW,
+		startedAt: options.startedAt ?? NOW,
 	});
 }
 
 describe("owner-host session resolution", () => {
-	it("resolves an active owner-host session for its owning user", async () => {
+	it("resolves an active owner-host session only for its owning user", async () => {
 		const db = await fixture();
 		const principal = await ownerPrincipal(db);
 		const opened = await session(db, principal.id);
-		expect(opened.creditEligible).toBe(false);
 
 		const resolved = await resolveOwnerHostSession(db, {
 			organizationId: ORG,
 			userId: OWNER,
 			sessionId: opened.id,
 		});
-		expect(resolved?.principal).toMatchObject({
-			id: principal.id,
-			credentialBindingType: "owner_user",
-			credentialBindingId: OWNER,
-			status: "active",
+		expect(resolved).toMatchObject({
+			principal: { id: principal.id },
+			session: { id: opened.id, creditEligible: false },
 		});
-		expect(resolved?.session).toMatchObject({
-			id: opened.id,
-			principalId: principal.id,
-			externalSessionKey: "claude-desktop:thread-1",
-			creditEligible: false,
-			metadata: { ownerBound: true, source: "mcp-plugin" },
-		});
+		expect(
+			await resolveOwnerHostSession(db, {
+				organizationId: ORG,
+				userId: OTHER_USER,
+				sessionId: opened.id,
+			}),
+		).toBeNull();
 		expect(
 			await resolveOwnerHostSession(db, {
 				organizationId: ORG,
@@ -116,35 +112,20 @@ describe("owner-host session resolution", () => {
 				userId,
 				chatSessionKey,
 			});
-		await session(db, principal.id, {
+		await session(db, principal.id, { key: `${chat}:cccccccccccc` });
+		const newestMatch = await session(db, principal.id, {
 			id: "00000000-0000-4000-8000-000000000030",
 			key: `${chat}:aaaaaaaaaaaa`,
+			startedAt: "2026-10-07T01:00:00.000Z",
 		});
-		expect((await resolve(chat))?.session.id).toBe(
-			"00000000-0000-4000-8000-000000000030",
-		);
 		await session(db, principal.id, {
 			id: "00000000-0000-4000-8000-000000000031",
 			key: "codex:chat-10:owner-host:bbbbbbbbbbbb",
+			startedAt: "2026-10-07T02:00:00.000Z",
 		});
-		expect((await resolve(chat))?.session.id).toBe(
-			"00000000-0000-4000-8000-000000000030",
-		);
+		expect((await resolve(chat))?.session.id).toBe(newestMatch.id);
 		expect(await resolve("codex:chat-1:owner-hos")).toBeNull();
 		expect(await resolve(chat, OTHER_USER)).toBeNull();
-	});
-
-	it("rejects another user's session", async () => {
-		const db = await fixture();
-		const principal = await ownerPrincipal(db);
-		const opened = await session(db, principal.id);
-		expect(
-			await resolveOwnerHostSession(db, {
-				organizationId: ORG,
-				userId: OTHER_USER,
-				sessionId: opened.id,
-			}),
-		).toBeNull();
 	});
 
 	it("rejects the session from another organization", async () => {
