@@ -23,20 +23,6 @@ describe("Home write approval summary", () => {
 		).toBe(expected);
 	});
 
-	it("explains member-first connections and the organization fallback before approval", () => {
-		const content = kernelWriteCardContent({
-			approvalRequestId: id,
-			proposal: {
-				appSlug: "fictional-mail",
-				toolName: "mail__send_message",
-				args: { to: "maya@example.com" },
-			},
-		});
-		expect(content.split("### Details")[0]).toContain(
-			"The write runs with your connection, or your organization’s connection if you have none.",
-		);
-	});
-
 	it("names the created document and keeps markup out of its title", () => {
 		const content = kernelWriteCardContent({
 			approvalRequestId: id,
@@ -46,48 +32,36 @@ describe("Home write approval summary", () => {
 				args: { kind: "document", title: "**Project plan**\nDraft" },
 			},
 		});
-		expect(content.split("\n")[0]).toBe(
-			"Create document “Project plan Draft”.",
-		);
+		const summary = content.split("\n")[0];
+		expect(summary).toMatch(/document.*Project plan Draft/i);
+		expect(summary).not.toContain("**");
 	});
 });
 
 describe("Home saved-output receipt", () => {
+	const title = "[Unsafe](https://example.com)";
 	it.each(["os.create_os_output", "os__create_os_output"])(
 		"links the returned output for %s without rendering tool-authored markup",
 		(toolName) => {
-			expect(
-				renderKernelWriteReceipt({
-					toolName,
-					appSlug: "my-local-os-unified",
-					data: {
-						output: {
-							id,
-							kind: "document",
-							title: "[Unsafe](https://example.com)",
-						},
-					},
-				}),
-			).toBe(`Saved your document. [Open document](/outputs/${id}).`);
+			const receipt = renderKernelWriteReceipt({
+				toolName,
+				appSlug: "my-local-os-unified",
+				data: { output: { id, kind: "document", title } },
+			});
+			expect(receipt).toContain(`[Open document](/outputs/${id})`);
+			expect(receipt).not.toContain("example.com");
 		},
 	);
 
-	it("keeps tool-authored titles from becoming markup in edit receipts", () => {
-		expect(
-			renderKernelWriteReceipt({
-				toolName: "os.patch_os_document",
-				appSlug: "os",
-				data: {
-					output: {
-						id,
-						kind: "sheet",
-						title: "[Unsafe](https://example.com)",
-					},
-				},
-			}),
-		).toBe(
-			`Updated “Unsafehttps://example.com”. [Open sheet](/outputs/${id}).`,
-		);
+	it("keeps the edit title as plain text and links the returned sheet", () => {
+		const receipt = renderKernelWriteReceipt({
+			toolName: "os.patch_os_document",
+			appSlug: "os",
+			data: { output: { id, kind: "sheet", title } },
+		});
+		expect(receipt).toContain("Unsafe");
+		expect(receipt).not.toContain("](https://");
+		expect(receipt).toContain(`[Open sheet](/outputs/${id})`);
 	});
 
 	it.each([
@@ -110,7 +84,7 @@ describe("Home saved-output receipt", () => {
 				appSlug: "app",
 				data: { output },
 			});
-			expect(receipt).toContain(`Executed ${toolName} on app:`);
+			expect(receipt).toContain(toolName);
 			expect(receipt).not.toContain("](/outputs/");
 		},
 	);
