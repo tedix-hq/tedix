@@ -50,7 +50,6 @@ describe("durable kernel turn lifecycle", () => {
 				this.state = state as typeof this.state;
 				states.push(state);
 			},
-			abortIfStaleCode: vi.fn(),
 			armTurnWatchdog: vi.fn(() => watchdogArmed),
 			readPersistedHistoryCheckpoint: async () => null,
 			storePersistedHistoryCheckpoint: async () => undefined,

@@ -1,4 +1,6 @@
 import {
+	abortIfStaleCode,
+	KERNEL_ASYNC_DISPATCH_MARKER,
 	KERNEL_TURN_WATCHDOG_SECONDS,
 	kernelErrorMessage,
 	withStore,
@@ -49,14 +51,6 @@ function kernelAsyncPlannerEnabled(env: CloudflareEnv): boolean {
 		(env as unknown as Record<string, string>).KERNEL_ASYNC_PLANNER === "true"
 	);
 }
-
-/**
- * Marker property set on `processTurn`'s return value when the planner was scheduled async (not run inline).
- * `enqueueMessage` reads it to return the ack path. Kept as a bare string literal (mirrored verbatim in
- * kernel-runtime.ts) so neither module has to import it from the other — kernel-do already imports from kernel-runtime,
- * and a value import back would be a cycle.
- */
-const KERNEL_ASYNC_DISPATCH_MARKER = "kernelAsyncDispatched";
 
 /**
  * Steady-state batch interval for durable answer-delta persistence. The first delta flushes immediately; later deltas
@@ -219,9 +213,7 @@ export const kernelTurn = {
 	): Promise<KernelTurnWorkResult> {
 		return withStore(this["env"], this["ctx"], async () => {
 			const enteredAtMs = Date.now();
-			// Self-restart onto current code if a newer deployment is live (retires the DO-rename tax — see abortIfStaleCode).
-			// Must run before any work/persist so the reset is clean; the edge re-drives the turn on the fresh instance.
-			this["abortIfStaleCode"](input.callerVersionId);
+			abortIfStaleCode(this["env"], this["ctx"], input.callerVersionId);
 			this["setState"]({ ...this.state, organizationId: input.organizationId });
 			// Persist recovery before any context read or planner handoff can strand the
 			// already-admitted run. The scheduled planner carries this exact watchdog so

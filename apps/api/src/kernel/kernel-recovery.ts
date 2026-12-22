@@ -1,14 +1,115 @@
-/** Kernel DO recovery methods: route redrive and reconciliation scheduling. */
+/** Kernel DO activation, watchdog, route redrive and reconciliation. */
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import type { KernelTurnWorkInput } from "../rpc/routers/kernel/turn-work-contracts";
+import { recoverPendingInboxWake } from "./inbox-wake-recovery";
 import type { KernelDO } from "./kernel-do";
-import { withStore } from "./kernel-execution";
+import { kernelErrorMessage, withStore } from "./kernel-execution";
+import { loadRuntimeSubmissionBridge } from "./kernel-lazy";
 import {
 	ensureReconciliationSchedule,
 	reconcileRuns,
 } from "./kernel-run-reconcile";
 
+const KERNEL_TURN_STUCK_DETAIL =
+	"Home could not continue this turn before the timeout. Your message is saved; please try again shortly.";
+
 export const kernelRecovery = {
+	/**
+	 * Re-arm persisted child-completion delivery on cold activation. The child
+	 * writes the wake queue before notifying this DO, so activation can recover a
+	 * missed alarm without waiting for the reconciliation sweep.
+	 */
+	async onStart(this: KernelDO): Promise<void> {
+		const { storage, id } = this["ctx"];
+		return withStore(this["env"], this["ctx"], async () => {
+			void this["turnContextModule"]().catch(() => {});
+			// Remove rows left by the retired Agent Memory hand-off in batches.
+			try {
+				while (true) {
+					const entries = await storage.list({
+						prefix: "relevance-recall:",
+						limit: 128,
+					});
+					if (entries.size === 0) break;
+					await storage.delete([...entries.keys()]);
+				}
+			} catch (error) {
+				console.warn(
+					"[kernel] legacy relevance recall cleanup failed",
+					kernelErrorMessage(error),
+				);
+			}
+			const organizationId = this.state.organizationId ?? id.name ?? null;
+			if (!organizationId) return;
+			try {
+				const context = await this["turnContext"]();
+				await recoverPendingInboxWake({
+					delayMs: this["inboxWakeDelayMs"](),
+					hasPendingWake: async () =>
+						(
+							await import("@tedix/db/queries/kernel-do-storage")
+						).hasPendingKernelWake(context.db, organizationId),
+					ensureAlarm: (targetMs) => this["ensureStorageAlarm"](targetMs),
+				});
+			} catch (error) {
+				console.warn(
+					"[inboxWake] cold-start recovery failed",
+					kernelErrorMessage(error),
+				);
+			}
+		});
+	},
+
+	/**
+	 * Durable alarm callback for turns stranded past the watchdog interval.
+	 * The status guard leaves settled runs and parked approvals alone.
+	 */
+	async failStuckTurn(
+		this: KernelDO,
+		payload: {
+			runId?: string;
+			organizationId?: string;
+			conversationId?: string;
+		},
+	): Promise<void> {
+		return withStore(this["env"], this["ctx"], async () => {
+			const runId = payload?.runId;
+			const organizationId = payload?.organizationId;
+			if (!runId || !organizationId) return;
+			const context = await this["turnContext"]();
+			try {
+				const submissionBridge = await loadRuntimeSubmissionBridge();
+				const now = new Date().toISOString();
+				const updated = await (
+					await import("@tedix/db/queries/kernel-do-storage")
+				).failActiveKernelRun(context.db, {
+					id: runId,
+					organizationId,
+					progressDetail: KERNEL_TURN_STUCK_DETAIL,
+					now,
+				});
+				if (!updated) return;
+				this["runSteering"].release(runId);
+				await submissionBridge.settleKernelSubmission(context.db, {
+					runId,
+					organizationId,
+					conversationId: payload?.conversationId ?? "",
+					outcome: "failed",
+					error: KERNEL_TURN_STUCK_DETAIL,
+				});
+				console.warn(
+					`[kernel] stall-watchdog failed a stuck turn run=${runId}`,
+				);
+			} catch (error) {
+				console.warn(
+					"[kernel] failStuckTurn error",
+					runId,
+					kernelErrorMessage(error),
+				);
+			}
+		});
+	},
+
 	/** A durable, once-only retry of the original saved turn, with no new ingress. */
 	async scheduleRouteRedrive(
 		this: KernelDO,
@@ -123,6 +224,62 @@ export const kernelRecovery = {
 			},
 			organizationId,
 		);
+	},
+
+	/** Debounce repository hints without delaying them behind the recovery tick. */
+	async ensureRequestReconciliation(
+		this: KernelDO,
+		payload: { organizationId: string },
+	): Promise<void> {
+		return withStore(this["env"], this["ctx"], async () => {
+			const now = Math.floor(Date.now() / 1000);
+			if (
+				(await this.listSchedules()).some(
+					(schedule) =>
+						schedule.callback === "reconcileRequests" &&
+						schedule.time > now &&
+						schedule.time <= now + 1,
+				)
+			)
+				return;
+			await this.schedule(1, "reconcileRequests", payload);
+		});
+	},
+
+	/** Existing maintenance invokes this independently of turn and execution settlement. */
+	async reconcileRequests(
+		this: KernelDO,
+		payload: { organizationId: string; deadline?: number },
+	): Promise<number> {
+		const env = this["env"];
+		const ctx = this["ctx"];
+		return withStore(env, ctx, async () => {
+			const { reconcileDueHomeKernelRequests } =
+				await import("./request-reconcile-due");
+			const { withD1Ledger } = await import("@tedix/db/d1-ledger");
+			const { withSavedSealedLogPartitions } =
+				await import("./sealed-log-partitions");
+			// The caller's ledger does not cross the Durable Object RPC boundary.
+			return withSavedSealedLogPartitions(env, ctx.storage.kv, () =>
+				withD1Ledger(
+					"kernel-request-reconcile",
+					async () =>
+						reconcileDueHomeKernelRequests(
+							await this["turnContext"](),
+							payload.organizationId,
+							payload.deadline,
+						),
+					{
+						alwaysLog: true,
+						analytics: {
+							sink: env.D1_REQUESTS,
+							worker: "tedix-api",
+							organizationId: payload.organizationId,
+						},
+					},
+				),
+			);
+		});
 	},
 
 	/** Scheduled callback; reconciliation retains the same durable schedule name. */

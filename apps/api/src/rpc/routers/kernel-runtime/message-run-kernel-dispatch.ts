@@ -1,5 +1,6 @@
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { callerCanReadWorkItems } from "../../orpc-authorization";
+import { KERNEL_ASYNC_DISPATCH_MARKER } from "../../../kernel/kernel-execution";
 import { KERNEL_RUNTIME_BACKEND } from "../../../kernel/kernel-runtime-backend";
 import { recordDetachedKernelFailure } from "../kernel/detached-turn-failure";
 import {
@@ -173,16 +174,13 @@ export async function dispatchMessageKernelTurn(
 		});
 		const outcome = await Promise.race([settled, deadline]);
 		clearTimeout(deadlineTimer);
-		// Non-blocking planner (kernel-do.ts KERNEL_ASYNC_DISPATCH_MARKER,
-		// flag-gated default OFF): the async planner makes `processTurn` resolve
-		// FAST with a sentinel meaning it scheduled the planner off the DO thread
-		// instead of running it inline. Treat it exactly like the soft-deadline
-		// ack — the run row is durable persist-first and the answer is polled via
-		// task.id. The literal mirrors kernel-do's marker.
+		// A scheduled planner uses the soft-deadline ack: the run row is already
+		// durable and the caller polls for the answer via task.id.
 		const asyncDispatched =
 			outcome.kind === "result" &&
-			(outcome.result as Record<string, unknown>).kernelAsyncDispatched ===
-				true;
+			(outcome.result as Record<string, unknown>)[
+				KERNEL_ASYNC_DISPATCH_MARKER
+			] === true;
 		if (outcome.kind === "result" && !asyncDispatched) {
 			return await ensureKernelHarnessStampOnResult(context, outcome.result);
 		}

@@ -24,6 +24,18 @@ type RuntimeSubmissionBridgeModule =
 type KernelStaleSubmissionReconcileModule =
 	typeof import("./kernel-stale-submission-reconcile");
 
+/** Warm the context on activation and let the first turn join it. Retry a failed import on the next call. */
+export function createTurnContextLoader() {
+	let contextModule: Promise<typeof import("../rpc/context")> | undefined;
+	return () => {
+		contextModule ??= import("../rpc/context").catch((error: unknown) => {
+			contextModule = undefined;
+			throw error;
+		});
+		return contextModule;
+	};
+}
+
 let kernelTurnDelegation: Promise<KernelTurnDelegationModule> | undefined;
 let kernelRunReads: Promise<KernelRunReadsModule> | undefined;
 let kernelChildRunSummary: Promise<KernelChildRunSummaryModule> | undefined;

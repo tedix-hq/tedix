@@ -8,6 +8,29 @@
  */
 export const KERNEL_TURN_WATCHDOG_SECONDS = 240;
 
+/** A `processTurn` reply indicating the planner was scheduled instead of run inline. */
+export const KERNEL_ASYNC_DISPATCH_MARKER = "kernelAsyncDispatched";
+
+/**
+ * A continuously active kernel may keep running old code after a deploy.
+ * When the edge caller reports a different version, reset the object before
+ * starting the turn. The saved run and submission let the caller re-drive it.
+ */
+export function abortIfStaleCode(
+	env: CloudflareEnv,
+	ctx: Pick<DurableObjectState, "abort">,
+	callerVersionId?: string | null,
+): void {
+	if (!callerVersionId) return;
+	const ownVersionId = (env as { CF_VERSION_METADATA?: { id?: string } })
+		.CF_VERSION_METADATA?.id;
+	if (!ownVersionId || ownVersionId === callerVersionId) return;
+	console.warn(
+		`[kernel-do] code-update detected (own ${ownVersionId} → deployed ${callerVersionId}); aborting to reload`,
+	);
+	ctx.abort(`kernel code-update: ${ownVersionId} -> ${callerVersionId}`);
+}
+
 export function kernelErrorMessage(value: unknown): string {
 	return value instanceof Error ? value.message : String(value);
 }
