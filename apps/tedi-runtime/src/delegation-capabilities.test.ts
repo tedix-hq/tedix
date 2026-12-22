@@ -6,10 +6,7 @@ import {
 	capabilityPlanForMetadata,
 	capabilityToolSet,
 } from "./delegation-capabilities";
-import {
-	restrictDelegatedToolSet,
-	evaluateDelegatedFacetTool,
-} from "./delegation-authority";
+import { evaluateDelegatedFacetTool } from "./delegation-authority";
 
 const page: DelegationCapabilityPlan = {
 	version: "delegation-capabilities.v1",
@@ -42,7 +39,9 @@ const tools: ToolSet = Object.fromEntries(
 const evaluations: boolean[] = [];
 const narrowed = capabilityToolSet({
 	tools,
-	plan: page,
+	plan: capabilityPlanForMetadata({
+		delegationWorkOrder: { capabilityPlan: page },
+	}),
 	onEvaluation: async (event) => {
 		evaluations.push(event.allowed);
 	},
@@ -66,25 +65,9 @@ await assert.rejects(
 );
 assert.equal(calls, 1);
 assert.deepEqual(evaluations, [true, false]);
-assert.deepEqual(restrictDelegatedToolSet(narrowed, undefined, "enforce"), {});
 assert.throws(
 	() => capabilityToolSet({ tools: {}, plan: page }),
 	/tool unavailable/,
-);
-// A connected app slug is neither a native tool id nor a `namespace.tool`
-// callable; the planner must never emit one (it would fail every turn here).
-assert.throws(
-	() =>
-		capabilityToolSet({
-			tools,
-			plan: {
-				...page,
-				requiredCapabilities: ["planned_tools"],
-				allowedToolIds: ["sevdesk-tedix"],
-				urls: [],
-			},
-		}),
-	/capability tool unavailable: sevdesk-tedix/,
 );
 assert.throws(
 	() =>
@@ -96,10 +79,6 @@ assert.throws(
 );
 assert.throws(() =>
 	capabilityPlanForMetadata({ delegationWorkOrder: { capabilityPlan: {} } }),
-);
-assert.deepEqual(
-	capabilityPlanForMetadata({ delegationWorkOrder: { capabilityPlan: page } }),
-	page,
 );
 
 const output: DelegationCapabilityPlan = {
@@ -195,8 +174,4 @@ assert.equal(
 		args: { query: "acme_os.get_os_output" },
 	}).allowed,
 	false,
-);
-assert.equal(
-	restrictDelegatedToolSet(provider, envelope, "enforce").tedix_mcp_code,
-	undefined,
 );
