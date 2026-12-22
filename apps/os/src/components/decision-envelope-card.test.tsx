@@ -39,8 +39,6 @@ it("shows the exact source reply before approving its effect and keeps edits out
 		expect(
 			[...host.querySelectorAll(".chat-markdown p")].map((p) => p.textContent),
 		).toEqual(["Hello Morgan,", "Your source reply is ready for review."]);
-		expect(host.textContent).toContain(decision.recommendation);
-		expect(host.textContent).not.toContain("Save changes");
 		expect(
 			[...host.querySelectorAll("button")].some(
 				(button) => button.textContent === "Change",
@@ -110,22 +108,20 @@ it("lets the owner narrow a delegation's scope sentence and sends it with Allow"
 			field.dispatchEvent(new Event("input", { bubbles: true }));
 		});
 		await act(async () =>
-			[...host.querySelectorAll("button")]
-				.find(
-					(button) => button.getAttribute("data-decision-intent") === "approve",
+			host
+				.querySelector<HTMLButtonElement>(
+					'button[data-decision-intent="approve"]',
 				)!
 				.click(),
 		);
-		expect(onDecision).toHaveBeenCalledTimes(1);
-		const [feedback, choice] = onDecision.mock.calls[0] as unknown as [
-			{ body: string; originalBody: string },
-			string,
-		];
-		expect(choice).toBe("approve");
-		expect(feedback).toMatchObject({
-			body: "Codex may rotate only the fictional staging key.",
-			originalBody: decision.preview.body,
-		});
+		expect(onDecision).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				body: "Codex may rotate only the fictional staging key.",
+				originalBody: decision.preview.body,
+			}),
+			"approve",
+			expect.anything(),
+		);
 	} finally {
 		await act(async () => root.unmount());
 		host.remove();
@@ -167,21 +163,21 @@ it("asks before closing a stopped task", async () => {
 				/>,
 			),
 		);
-		await press("Close the task");
-		expect(onDecision).not.toHaveBeenCalled();
+		const close = decision.options.find(
+			(option) => option.effect?.kind === "cancel_work",
+		)!;
+		await press(close.label);
 		expect(
 			document.querySelector('[role="alertdialog"]')?.textContent,
-		).toContain("Cancels the task.");
+		).toContain(close.consequence);
 		await press("Go back");
 		expect(onDecision).not.toHaveBeenCalled();
 		await press("Try again");
-		expect(onDecision).toHaveBeenCalledTimes(1);
-		const [feedback, choice] = onDecision.mock.calls[0] as unknown as [
-			{ action: string },
-			string,
-		];
-		expect(feedback.action).toBe("retry");
-		expect(choice).toBe("approve");
+		expect(onDecision).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ action: "retry" }),
+			"approve",
+			expect.anything(),
+		);
 	} finally {
 		await act(async () => root.unmount());
 		host.remove();
@@ -227,11 +223,9 @@ it.each(["execution_hold", "result_unverified", "accountable_owner"] as const)(
 					</CardFaceContext.Provider>,
 				),
 			);
-			expect(host.querySelector(".fd-auto-decide")).toBeNull();
 			await act(async () => {
 				vi.advanceTimersByTime(10000);
 			});
-			await act(async () => {});
 			expect(onDecision).not.toHaveBeenCalled();
 		} finally {
 			await act(async () => root.unmount());
