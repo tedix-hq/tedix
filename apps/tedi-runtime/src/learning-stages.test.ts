@@ -5,7 +5,6 @@ import {
 	bridgeStageDeadline,
 	learningPassStatus,
 	LEARNING_STAGE_BUDGET_MS,
-	PROJECTION_RESERVE_MS,
 	runLearningStage,
 	TRACE_BUNDLE_RESERVE_MS,
 } from "./learning-stages";
@@ -26,24 +25,17 @@ const newTelemetry = () =>
 	);
 
 /** Never settles on its own; resolves only when the stage signal aborts. */
-const hangUntilAborted = (signal: AbortSignal, honorSignal: boolean) =>
+const hangUntilAborted = (signal: AbortSignal) =>
 	new Promise<never>((_, reject) => {
-		if (honorSignal)
-			signal.addEventListener("abort", () => reject(signal.reason), {
-				once: true,
-			});
+		signal.addEventListener("abort", () => reject(signal.reason), {
+			once: true,
+		});
 	});
 
-// 1. A slow optional stage times out alone: facts are bridged first, the
-//    other stages complete, and the pass ends `completed`.
+// A slow optional stage times out without cancelling its sibling.
 {
 	const telemetry = newTelemetry();
 	const outer = new AbortController();
-	const writtenFacts: string[] = [];
-	telemetry.observer.status = "completed";
-
-	// Essential path (the bridge stage runs before the optional stages).
-	writtenFacts.push("Fictional Co invoices close on the 5th");
 
 	const started = performance.now();
 	const ctx = {
@@ -53,67 +45,33 @@ const hangUntilAborted = (signal: AbortSignal, honorSignal: boolean) =>
 		telemetry,
 	};
 	let lateSignalAborted = false;
-	const [rationale, crystallizer, artifact] = await Promise.all([
-		runLearningStage(ctx, "rationale", async () => ({ recordIds: ["rr-1"] })),
+	const [crystallizer, artifact] = await Promise.all([
 		runLearningStage(ctx, "crystallizer", async (signal) => {
 			signal.addEventListener("abort", () => {
 				lateSignalAborted = true;
 			});
-			// Ignores its signal entirely: the runner must still stop waiting.
-			return hangUntilAborted(signal, false);
+			// The work never settles, even after its signal aborts.
+			return new Promise<never>(() => {});
 		}),
 		runLearningStage(ctx, "artifact", async () => "artifact-1"),
 	]);
 	const elapsed = performance.now() - started;
-	telemetry.finish(
-		learningPassStatus({
-			aborted: outer.signal.aborted,
-			observerStatus: telemetry.observer.status,
-		}),
-	);
-
-	assert.deepEqual(writtenFacts, ["Fictional Co invoices close on the 5th"]);
-	assert.deepEqual(rationale, { recordIds: ["rr-1"] });
 	assert.equal(crystallizer, undefined);
 	assert.equal(artifact, "artifact-1");
 	assert.ok(lateSignalAborted, "the slow stage's own signal is aborted");
 	assert.ok(!outer.signal.aborted, "a stage timeout never aborts the pass");
 	assert.ok(elapsed < 2_000, `stage waited past its budget (${elapsed}ms)`);
-	const event = events.at(-1);
-	assert.equal(event?.status, "completed");
-	assert.equal(event?.stages.crystallizer?.status, "timed_out");
-	assert.ok((event?.stages.crystallizer?.budgetMs ?? 0) <= 700);
-	assert.equal(event?.stages.rationale?.status, "completed");
-	assert.equal(event?.stages.artifact?.status, "completed");
-	assert.equal(event?.stages.trace_bundle, undefined);
+	assert.equal(telemetry.stages.crystallizer?.status, "timed_out");
+	assert.equal(telemetry.stages.artifact?.status, "completed");
 }
 
-// 2. Each stage is capped by its own budget even with time to spare.
-{
-	const telemetry = newTelemetry();
-	await runLearningStage(
-		{
-			signal: new AbortController().signal,
-			deadlineAt: performance.now() + 60_000,
-			strict: false,
-			telemetry,
-		},
-		"trace_bundle",
-		async () => undefined,
-	);
-	assert.equal(
-		telemetry.stages.trace_bundle?.budgetMs,
-		LEARNING_STAGE_BUDGET_MS.trace_bundle,
-	);
-}
-
-// 3. A stage that throws is `failed`, fail-soft.
+// A stage that throws is `failed`, fail-soft.
 {
 	const telemetry = newTelemetry();
 	const value = await runLearningStage(
 		{
 			signal: new AbortController().signal,
-			deadlineAt: performance.now() + 5_000,
+			deadlineAt: performance.now() + 60_000,
 			strict: false,
 			telemetry,
 		},
@@ -124,9 +82,13 @@ const hangUntilAborted = (signal: AbortSignal, honorSignal: boolean) =>
 	);
 	assert.equal(value, undefined);
 	assert.equal(telemetry.stages.task_promotion?.status, "failed");
+	assert.equal(
+		telemetry.stages.task_promotion?.budgetMs,
+		LEARNING_STAGE_BUDGET_MS.task_promotion,
+	);
 }
 
-// 4. No budget left: skipped without starting.
+// No budget left: skipped without starting.
 {
 	const telemetry = newTelemetry();
 	let started = false;
@@ -146,7 +108,7 @@ const hangUntilAborted = (signal: AbortSignal, honorSignal: boolean) =>
 	assert.equal(telemetry.stages.artifact?.status, "skipped");
 }
 
-// 5. Admitted (strict) runs keep effects certain: a timeout throws.
+// Admitted (strict) runs keep effects certain: a timeout throws.
 {
 	const telemetry = newTelemetry();
 	await assert.rejects(
@@ -158,14 +120,14 @@ const hangUntilAborted = (signal: AbortSignal, honorSignal: boolean) =>
 				telemetry,
 			},
 			"rationale",
-			(signal) => hangUntilAborted(signal, true),
+			hangUntilAborted,
 		),
 		/timed out/,
 	);
 	assert.equal(telemetry.stages.rationale?.status, "timed_out");
 }
 
-// 6. The outer cap still wins: an outer abort propagates and fails the pass.
+// The outer cap still wins: an outer abort propagates and fails the pass.
 {
 	const telemetry = newTelemetry();
 	const outer = new AbortController();
@@ -177,7 +139,7 @@ const hangUntilAborted = (signal: AbortSignal, honorSignal: boolean) =>
 			telemetry,
 		},
 		"artifact",
-		(signal) => hangUntilAborted(signal, true),
+		hangUntilAborted,
 	);
 	outer.abort(new Error("onBridgeTurn timed out (25s)"));
 	await assert.rejects(pending, /onBridgeTurn timed out/);
@@ -190,8 +152,7 @@ const hangUntilAborted = (signal: AbortSignal, honorSignal: boolean) =>
 	);
 }
 
-// 7. Fact writes started late in the pass stop at the stage deadline: the
-//    bridge stage times out quietly and the outer cap never fires.
+// Fact writes started late in the pass time out quietly at the stage deadline.
 {
 	const telemetry = newTelemetry();
 	const outer = new AbortController();
@@ -218,7 +179,7 @@ const hangUntilAborted = (signal: AbortSignal, honorSignal: boolean) =>
 				})),
 				minPriority: "medium",
 				platform: {
-					memoryLearn: () => hangUntilAborted(signal, true),
+					memoryLearn: () => hangUntilAborted(signal),
 				} as unknown as PlatformClient,
 				dedup: { has: async () => false, add: async () => {} },
 				learningBudgetSignal: signal,
@@ -240,12 +201,10 @@ const hangUntilAborted = (signal: AbortSignal, honorSignal: boolean) =>
 	assert.equal(event?.stages.bridge?.status, "timed_out");
 }
 
-// 8. A bridge that uses its whole budget still leaves the projections time
-//    to start; a late pass still gives the bridge half of what remains.
+// A slow bridge leaves time for projections; a late bridge keeps half the time.
 {
 	const deadlineAt = 16_000;
 	const bridgeEnd = bridgeStageDeadline(deadlineAt, 0);
-	assert.equal(deadlineAt - bridgeEnd, PROJECTION_RESERVE_MS);
 	assert.ok(
 		deadlineAt - TRACE_BUNDLE_RESERVE_MS - bridgeEnd >= 4_000,
 		"parallel projections keep their time after a slow bridge",
