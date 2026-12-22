@@ -23,11 +23,11 @@ import {
 	getLearningMeasurementsByIds as getLearningMeasurementRowsByIds,
 	recordLearningMeasurement as recordLearningMeasurementRow,
 } from "@tedix/db/queries/learning-measurements";
+import type { LearningInteractionEventRow } from "@tedix/db/schema/learning-feedback";
 import type {
 	LearningFeedbackAttributionRow,
 	LearningFeedbackMeasurementRow,
-	LearningInteractionEventRow,
-} from "@tedix/db/schema/learning-feedback";
+} from "@tedix/db/schema/learning-feedback-measurements";
 
 function learningInteractionRowToContract(
 	row: LearningInteractionEventRow,

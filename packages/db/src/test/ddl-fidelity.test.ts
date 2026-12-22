@@ -25,6 +25,7 @@ import { expect, it } from "vite-plus/test";
 // drizzle.config.ts), so they are imported explicitly rather than missed.
 import * as graphRetrievalBenchmarks from "../schema/graph-retrieval-benchmarks";
 import * as schema from "../schema/index";
+import * as learningFeedbackMeasurements from "../schema/learning-feedback-measurements";
 import * as memoryEntities from "../schema/memory-entities";
 import * as gadgetState from "../schema/os-gadget-state";
 import * as osCollaborators from "../schema/os-collaborators";
@@ -44,6 +45,7 @@ function realColumnsByTable(): Map<string, Set<string>> {
 	const tables = new Map<string, Set<string>>();
 	for (const value of [
 		...Object.values(schema),
+		...Object.values(learningFeedbackMeasurements),
 		...Object.values(memoryEntities),
 		...Object.values(graphRetrievalBenchmarks),
 		...Object.values(gadgetState),

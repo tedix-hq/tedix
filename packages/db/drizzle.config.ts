@@ -35,6 +35,7 @@ export default defineConfig({
 		"./src/schema/routing-mode.ts",
 		"./src/schema/kernel-requests.ts",
 		"./src/schema/index.ts",
+		"./src/schema/learning-feedback-measurements.ts",
 		"./src/schema/graph-retrieval-benchmarks.ts",
 		"./src/schema/memory-entities.ts",
 		"./src/schema/os-gadget-state.ts",
@@ -59,8 +60,7 @@ export default defineConfig({
 		// these inert placeholders; every command that does reach the live
 		// database (`db:migrate`, `db:drift:check`, `db:studio`) reads the real
 		// account, database, and token from the shell environment.
-		accountId:
-			process.env.CLOUDFLARE_ACCOUNT_ID ?? "generation-only",
+		accountId: process.env.CLOUDFLARE_ACCOUNT_ID ?? "generation-only",
 		databaseId: process.env.CLOUDFLARE_D1_DATABASE_ID ?? "generation-only",
 		token: process.env.CLOUDFLARE_D1_API_TOKEN ?? "generation-only",
 	},

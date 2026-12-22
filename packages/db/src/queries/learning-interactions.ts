@@ -5,11 +5,13 @@ import { coreTable } from "../core-store/client";
 import { anyIds, coreStore } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import {
+	decisionHistoryEvent,
+	personalDecisionHistory,
+	sharedDecisionHistory,
+} from "../schema/decision-history-predicates";
+import {
 	type LearningInteractionEventRow,
 	learningInteractionEvents as d1LearningInteractionEvents,
-	personalDecisionHistory,
-	decisionHistoryEvent,
-	sharedDecisionHistory,
 } from "../schema/learning-feedback";
 import { batchNonEmpty, chunkForBoundParams } from "../utils/batch";
 import { prefixedColumns } from "../utils/select";

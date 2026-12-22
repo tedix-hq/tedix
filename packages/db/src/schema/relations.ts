@@ -12,6 +12,7 @@ import {
 	type RelationsBuilder,
 } from "drizzle-orm";
 import * as schema from "./index";
+import * as learningMeasurementSchema from "./learning-feedback-measurements";
 import { appRelations } from "./relations/apps";
 import { billingRelations } from "./relations/billing";
 import { catalogRelations } from "./relations/catalog";
@@ -29,7 +30,10 @@ import { workItemRelations } from "./relations/work-items";
 
 // tedi_tasks stays in the D1 schema for the historical work_items foreign key
 // but has no Postgres core table, so it stays out of the relations graph.
-const { tediTasks: _tediTasks, ...relationsSchema } = schema;
+const { tediTasks: _tediTasks, ...relationsSchema } = {
+	...schema,
+	...learningMeasurementSchema,
+};
 
 export type D1RelationsBuilder = RelationsBuilder<
 	ExtractTablesFromSchema<typeof relationsSchema>

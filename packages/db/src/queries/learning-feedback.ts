@@ -1,12 +1,12 @@
 import { and, desc, eq, inArray, ne, or } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { coreTable } from "../core-store/client";
+import type { LearningInteractionEventRow } from "../schema/learning-feedback";
 import {
 	type LearningFeedbackAttributionRow,
 	type LearningImprovementProposalRow,
-	type LearningInteractionEventRow,
 	learningImprovementProposals as d1LearningImprovementProposals,
-} from "../schema/learning-feedback";
+} from "../schema/learning-feedback-measurements";
 import { LearningFeedbackIdempotencyConflictError } from "./learning-feedback-errors";
 import { listLearningInteractions } from "./learning-interactions";
 

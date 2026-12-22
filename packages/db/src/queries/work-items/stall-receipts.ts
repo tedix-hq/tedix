@@ -2,10 +2,8 @@ import { and, desc, eq, gt, gte, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import { anyIds, coreStore, jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import {
-	learningImprovementProposals as d1LearningImprovementProposals,
-	learningInteractionEvents as d1LearningInteractionEvents,
-} from "../../schema/learning-feedback";
+import { learningInteractionEvents as d1LearningInteractionEvents } from "../../schema/learning-feedback";
+import { learningImprovementProposals as d1LearningImprovementProposals } from "../../schema/learning-feedback-measurements";
 import {
 	workInteractionAttention as d1WorkInteractionAttention,
 	workInteractions as d1WorkInteractions,

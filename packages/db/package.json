@@ -184,6 +184,7 @@
 		"./schema/memory-fact-citations": "./src/schema/memory-fact-citations.ts",
 		"./schema/graph-retrieval-benchmarks": "./src/schema/graph-retrieval-benchmarks.ts",
 		"./schema/learning-feedback": "./src/schema/learning-feedback.ts",
+		"./schema/learning-feedback-measurements": "./src/schema/learning-feedback-measurements.ts",
 		"./schema/mcp-tasks": "./src/schema/mcp-tasks.ts",
 		"./schema/mcp-payments": "./src/schema/mcp-payments.ts",
 		"./schema/mcp-consent": "./src/schema/mcp-consent.ts",

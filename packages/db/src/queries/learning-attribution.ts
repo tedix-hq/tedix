@@ -6,7 +6,7 @@ import { anyIds, coreStore } from "../core-store/dialect";
 import {
 	type LearningFeedbackAttributionRow,
 	learningFeedbackAttributions as d1LearningFeedbackAttributions,
-} from "../schema/learning-feedback";
+} from "../schema/learning-feedback-measurements";
 import { batchNonEmpty, chunkForBoundParams } from "../utils/batch";
 import { LearningFeedbackIdempotencyConflictError } from "./learning-feedback-errors";
 
