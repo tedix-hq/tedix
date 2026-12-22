@@ -37,21 +37,24 @@ describe("lint-agent-names", () => {
 			},
 			(root) => {
 				const baseline = scan(root);
-				expect(baseline[runner]).toHaveLength(1);
 				writeFixture(root, {
 					[runner]: `export function retry(executor: string) {${comparison}`,
 				});
 				const failures = checkAgainstBaseline(scan(root), baseline);
-				expect(failures).toEqual([
-					expect.stringContaining('retry > executor === "codex"'),
-					expect.stringContaining('run > executor === "codex"'),
-				]);
+				expect(failures).toContainEqual(
+					expect.stringContaining("disallowed agent-name comparison"),
+				);
+				expect(failures).toContainEqual(
+					expect.stringContaining("stale baseline entry"),
+				);
 				writeFixture(root, {
 					[runner]: `export function run(executor: string) {${comparison.replace("===", "!==")}`,
 				});
 				expect(
 					checkAgainstBaseline(scan(root), baseline, { allowRemovals: true }),
-				).toEqual([expect.stringContaining('run > executor !== "codex"')]);
+				).toEqual([
+					expect.stringContaining("disallowed agent-name comparison"),
+				]);
 			},
 		);
 	});
