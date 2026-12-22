@@ -15,12 +15,8 @@ import {
 	steerRun,
 } from "./request-internal-chat";
 import { injectTurn, injectMeshTurn } from "./request-inject";
-import {
-	reviewCapabilities,
-	cancelDelegatedTurn,
-	manageFanoutSlots,
-	dispatchFanoutBatch,
-} from "./request-fanout";
+import { reviewCapabilities, cancelDelegatedTurn } from "./request-delegation";
+import { manageFanoutSlots, dispatchFanoutBatch } from "./request-fanout";
 import {
 	authorizeCodeSession,
 	drainRepoCommit,

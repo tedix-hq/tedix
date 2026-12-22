@@ -2,11 +2,8 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { expect, it, vi } from "vite-plus/test";
 import { buildWorkflowInstanceId } from "../src/ledger-turn-identity";
-import {
-	cancelDelegatedTurn,
-	dispatchFanoutBatch,
-	manageFanoutSlots,
-} from "../src/request-fanout";
+import { cancelDelegatedTurn } from "../src/request-delegation";
+import { dispatchFanoutBatch, manageFanoutSlots } from "../src/request-fanout";
 import { runtimeParentTurns } from "../src/runtime-parent-turns";
 import { runtimeWorkflowFanout } from "../src/runtime-workflow-fanout";
 
