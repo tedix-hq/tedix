@@ -13,10 +13,6 @@ import {
 
 const reads = vi.hoisted(() => ({ artifact: vi.fn(), activity: vi.fn() }));
 vi.mock("@/lib/query-options/runs", () => ({
-	workflowRunTimelineQueryOptions: (runId: string) => ({
-		queryKey: ["timeline", runId],
-		queryFn: async () => ({}),
-	}),
 	workflowRunArtifactQueryOptions: (runId: string, path: string) => ({
 		queryKey: ["artifact", runId, path],
 		queryFn: () => reads.artifact(path),
@@ -32,7 +28,6 @@ vi.mock("@/components/run-step-result", () => ({
 	RunStepResult: ({ value }: { value: unknown }) => (
 		<div>{typeof value === "string" ? value : JSON.stringify(value)}</div>
 	),
-	RunStepConversation: () => <p>conversation</p>,
 }));
 import { RunTimelineStep } from "./run-timeline-step";
 
@@ -162,14 +157,12 @@ describe("parent step receipt access", () => {
 			const detailsButton = buttons.find((button) =>
 				button.textContent?.includes("Technical details"),
 			);
-			expect(inputButton).toBeDefined();
-			expect(detailsButton).toBeDefined();
 			await act(async () => {
 				inputButton!.click();
 				detailsButton!.click();
 			});
 			expect(host.textContent).toContain("private child input");
-			const activityCalls = reads.activity.mock.calls.length;
+			reads.activity.mockClear();
 			deny = true;
 			await act(async () => {
 				await client.invalidateQueries({
@@ -185,7 +178,7 @@ describe("parent step receipt access", () => {
 			expect(host.textContent).not.toContain("private child input");
 			expect(host.textContent).not.toContain("private child result");
 			expect(host.textContent).not.toContain("linked activity");
-			expect(reads.activity.mock.calls.length).toBe(activityCalls);
+			expect(reads.activity).not.toHaveBeenCalled();
 		},
 	);
 });
