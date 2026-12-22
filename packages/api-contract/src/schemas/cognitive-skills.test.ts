@@ -1,57 +1,51 @@
 import { describe, expect, it } from "vite-plus/test";
 import { ProposeWorkflowImprovementInputSchema } from "@tedix/api-contract/schemas/cognitive-skills";
 
-const valid = {
+const workflow = "scripts/workflow.ts";
+const path = "p".repeat(300);
+const files = {
+	[workflow]: "x".repeat(500_000),
+	[path]: "",
+	...Object.fromEntries(Array.from({ length: 48 }, (_, i) => [`f${i}`, ""])),
+};
+const tag = "x".repeat(64);
+const proposal = {
 	baselineRunId: "run-1",
 	reason: "Faster",
-	content: "# Skill",
-	files: { "scripts/workflow.ts": "export {};" },
+	content: "x".repeat(200_000),
+	files,
+	description: "x".repeat(2000),
+	summary: "x".repeat(2000),
+	tags: Array<string>(20).fill(tag),
 };
 
 describe("ProposeWorkflowImprovementInputSchema", () => {
-	it("accepts a proposal at every limit", () => {
-		const files: Record<string, string> = {
-			"scripts/workflow.ts": "x".repeat(500_000),
-		};
-		for (let i = 1; i < 50; i++) files[`f${i}`] = "";
-		expect(
-			ProposeWorkflowImprovementInputSchema.safeParse({
-				...valid,
-				content: "x".repeat(200_000),
-				files,
-				description: "x".repeat(2000),
-				summary: "x".repeat(2000),
-				tags: Array.from({ length: 20 }, () => "x".repeat(64)),
-			}).success,
-		).toBe(true);
+	it("preserves the proposal at the payload limits", () => {
+		expect(ProposeWorkflowImprovementInputSchema.parse(proposal)).toEqual(
+			proposal,
+		);
+	});
+
+	it("rejects each oversized text field independently", () => {
+		for (const field of ["content", "description", "summary"] as const) {
+			const result = ProposeWorkflowImprovementInputSchema.safeParse({
+				...proposal,
+				[field]: proposal[field] + "x",
+			});
+			expect(result.success, field).toBe(false);
+		}
 	});
 
 	it.each([
-		["content", { content: "x".repeat(200_001) }],
-		[
-			"file size",
-			{ files: { ...valid.files, "scripts/workflow.ts": "x".repeat(500_001) } },
-		],
-		[
-			"file count",
-			{
-				files: {
-					...valid.files,
-					...Object.fromEntries(
-						Array.from({ length: 50 }, (_, i) => [`f${i}`, ""]),
-					),
-				},
-			},
-		],
-		["file path", { files: { ...valid.files, ["p".repeat(301)]: "" } }],
-		["description", { description: "x".repeat(2001) }],
-		["summary", { summary: "x".repeat(2001) }],
-		["tag count", { tags: Array.from({ length: 21 }, () => "t") }],
-		["tag length", { tags: ["x".repeat(65)] }],
+		["file size", { files: { ...files, [workflow]: files[workflow] + "x" } }],
+		["file count", { files: { ...files, extra: "" } }],
+		["file path", { files: { [workflow]: files[workflow], [path + "x"]: "" } }],
+		["tag count", { tags: [...proposal.tags, "t"] }],
+		["tag length", { tags: [tag + "x"] }],
 	])("rejects an oversized %s", (_name, override) => {
 		expect(
 			ProposeWorkflowImprovementInputSchema.safeParse({
-				...valid,
+				...proposal,
 				...override,
 			}).success,
 		).toBe(false);
