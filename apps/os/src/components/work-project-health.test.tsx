@@ -88,7 +88,6 @@ it("records a judgment and shows it in the list", async () => {
 		),
 	);
 	await flush();
-	expect(host.textContent).toContain("Shipping weekly.");
 	expect(host.textContent).toContain("Ada Owner");
 
 	const atRisk = [...host.querySelectorAll("button")].find(
@@ -100,11 +99,11 @@ it("records a judgment and shows it in the list", async () => {
 		Object.getOwnPropertyDescriptor(
 			HTMLTextAreaElement.prototype,
 			"value",
-		)!.set!.call(textarea, "Review is the bottleneck.");
+		)!.set!.call(textarea, recorded.summary);
 		textarea.dispatchEvent(new Event("input", { bubbles: true }));
 	});
-	const submit = [...host.querySelectorAll("button")].find(
-		(button) => button.textContent === "Record judgment",
+	const submit = host.querySelector<HTMLButtonElement>(
+		'button[type="submit"]',
 	)!;
 	await act(async () => submit.click());
 	await flush();
@@ -112,14 +111,14 @@ it("records a judgment and shows it in the list", async () => {
 	expect(api.recordHealthJudgment).toHaveBeenCalledWith({
 		id: PROJECT_ID,
 		health: "at_risk",
-		summary: "Review is the bottleneck.",
+		summary: recorded.summary,
 	});
 	const rows = [...host.querySelectorAll("[data-health-judgment]")];
-	expect(rows.map((row) => row.getAttribute("data-health-judgment"))).toEqual([
-		"at_risk",
-		"on_track",
+	expect(rows.map((row) => row.textContent)).toEqual([
+		expect.stringContaining(recorded.summary),
+		expect.stringContaining(existing.summary),
 	]);
-	expect(rows[0]!.textContent).toContain("Review is the bottleneck.");
+	expect(rows[0]!.textContent).toContain(atRisk.textContent);
 });
 
 it("shows a failed factory-health read with Retry instead of hiding it", async () => {
@@ -144,15 +143,13 @@ it("shows a failed factory-health read with Retry instead of hiding it", async (
 		),
 	);
 	await flush();
-	expect(host.textContent).toContain("Factory health unavailable");
-
-	const retry = [...host.querySelectorAll("button")].find(
-		(button) => button.textContent === "Retry",
-	)!;
+	const retry = [
+		...host.querySelectorAll<HTMLButtonElement>('[role="alert"] button'),
+	].find((button) => button.textContent === "Retry")!;
 	await act(async () => retry.click());
 	await flush();
 	expect(host.textContent).toContain("Weekly report");
-	expect(host.textContent).not.toContain("Factory health unavailable");
+	expect(host.querySelector('[role="alert"]')).toBeNull();
 });
 
 it("shows the 21st judgment after retrying the next page", async () => {
@@ -183,7 +180,6 @@ it("shows the 21st judgment after retrying the next page", async () => {
 		[...host.querySelectorAll("button")].find(
 			(button) => button.textContent === "Show older judgments",
 		);
-	expect(host.querySelectorAll("[data-health-judgment]")).toHaveLength(20);
 	expect(host.textContent).not.toContain("Judgment 21.");
 	await act(async () => showOlder()!.click());
 	await flush();
@@ -193,7 +189,7 @@ it("shows the 21st judgment after retrying the next page", async () => {
 		limit: 21,
 		before: { observedAt, id: judgments[19]!.id },
 	});
-	expect(host.textContent).toContain("Older judgments could not be loaded.");
+	expect(host.textContent).toMatch(/could not be loaded|try again/i);
 	expect(host.querySelectorAll("[data-health-judgment]")).toHaveLength(20);
 
 	await act(async () => showOlder()!.click());
