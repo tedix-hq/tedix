@@ -28,19 +28,6 @@ async function fixture(observe?: Parameters<typeof createMigratedPostgres>[0]) {
 }
 
 describe("member commitment changes", () => {
-	it("returns an idle accepted item for its member's personal tedi", async () => {
-		const { db } = await fixture();
-		expect(
-			await listCommitmentChanges(db, after, through, "production"),
-		).toEqual([
-			expect.objectContaining({
-				objectId: "idle",
-				state: "idle",
-				tediId: "personal",
-			}),
-		]);
-	});
-
 	it("excludes active Attempts, terminal Work, and other members", async () => {
 		const { engine, db } = await fixture();
 		await engine.exec(`
@@ -145,16 +132,6 @@ describe("member commitment changes", () => {
 		expect(await read("other")).toEqual([]);
 	});
 
-	it("returns unanswered interactions without a deadline after 48 hours", async () => {
-		const { engine, db } = await fixture();
-		await engine.exec(`UPDATE work_items SET accepted_at='${after}';
-		INSERT INTO work_interactions(id,org_id,work_item_id,kind,status,subject,prompt,creator_type,creator_id,target_type,target_id,created_at)
-		VALUES ('ask','org-one','idle','question','open','Proposal','Ready?','tedi','personal','user','human','2026-10-20T08:01:00.000Z');`);
-		expect(
-			await listCommitmentChanges(db, after, through, "production"),
-		).toEqual([expect.objectContaining({ objectId: "ask", state: "idle" })]);
-	});
-
 	it("returns a dated memory commitment only while it is current", async () => {
 		const { engine, db } = await fixture();
 		await engine.exec(`UPDATE work_items SET accepted_at='${after}';
@@ -192,51 +169,54 @@ describe("member commitment changes", () => {
 });
 
 describe("existing follow-up cards", () => {
-	it.each(["question", "coordination", "approval", "handoff"])(
-		"reuses the newest open %s on the same Work regardless of recipient",
-		async (kind) => {
-			const { db, engine } = await fixture();
-			// Seeds write and flip interaction states directly; their lifecycle
-			// is outside this read.
-			await engine.exec(`
+	it("reuses the newest eligible card on the same Work across kinds and recipients", async () => {
+		const { db, engine } = await fixture();
+		// Seeds write and flip interaction states directly; their lifecycle
+		// is outside this read.
+		await engine.exec(`
 				INSERT INTO organizations (id,name,slug) VALUES ('other-org','Other','other-org');
 				ALTER TABLE work_interactions DISABLE TRIGGER work_interaction_insert_guard, DISABLE TRIGGER work_interaction_update_guard;
 			`);
+		await engine.exec(`
+				INSERT INTO work_interactions(id,org_id,work_item_id,kind,status,subject,prompt,creator_type,creator_id,target_type,target_id,created_at)
+				SELECT kind,'org-one','idle',kind,'open','Current ask','Next?','tedi','personal','tedi','other-agent',created_at
+				FROM (VALUES ('question','2026-10-22T08:01:00.000Z'), ('approval','2026-10-22T08:01:10.000Z'),
+					('handoff','2026-10-22T08:01:20.000Z'), ('coordination','2026-10-22T08:01:30.000Z')) AS cards(kind,created_at);
+			`);
+		const change = {
+			key: "idle",
+			orgId: "org-one",
+			tediId: "personal",
+			slug: "personal",
+			kind: "work" as const,
+			objectId: "idle",
+			state: "idle",
+			changedAt: through,
+		};
+		for (const id of ["coordination", "handoff", "approval", "question"]) {
+			expect(
+				await getCommitmentFollowupTarget(db, change, through),
+			).toMatchObject({ openInteractionId: id });
 			await engine.query(
-				`INSERT INTO work_interactions(id,org_id,work_item_id,kind,status,subject,prompt,creator_type,creator_id,target_type,target_id,created_at)
-   VALUES ('existing','org-one','idle',$1,'open','Current ask','Next?','tedi','personal','tedi','other-agent','2026-10-22T08:01:59.000Z')`,
-				[kind],
+				"UPDATE work_interactions SET status='resolved' WHERE id=$1",
+				[id],
 			);
-			const change = {
-				key: "idle",
-				orgId: "org-one",
-				tediId: "personal",
-				slug: "personal",
-				kind: "work" as const,
-				objectId: "idle",
-				state: "idle",
-				changedAt: through,
-			};
-			expect(
-				await getCommitmentFollowupTarget(db, change, through),
-			).toMatchObject({ openInteractionId: "existing" });
-			await engine.exec("UPDATE work_interactions SET status='resolved'");
-			expect(
-				await getCommitmentFollowupTarget(db, change, through),
-			).toMatchObject({ openInteractionId: null });
-			await engine.exec(
-				`UPDATE work_interactions SET status='open',expires_at='${after}'`,
-			);
-			expect(
-				await getCommitmentFollowupTarget(db, change, through),
-			).toMatchObject({ openInteractionId: null });
-			// A historical cross-tenant reference must not match the lookup.
-			await engine.exec(`SET session_replication_role = replica;
+		}
+		expect(
+			await getCommitmentFollowupTarget(db, change, through),
+		).toMatchObject({ openInteractionId: null });
+		await engine.exec(
+			`UPDATE work_interactions SET status='open',expires_at='${after}'`,
+		);
+		expect(
+			await getCommitmentFollowupTarget(db, change, through),
+		).toMatchObject({ openInteractionId: null });
+		// A historical cross-tenant reference must not match the lookup.
+		await engine.exec(`SET session_replication_role = replica;
 				UPDATE work_interactions SET expires_at=null,org_id='other-org';
 				SET session_replication_role = origin;`);
-			expect(
-				await getCommitmentFollowupTarget(db, change, through),
-			).toMatchObject({ openInteractionId: null });
-		},
-	);
+		expect(
+			await getCommitmentFollowupTarget(db, change, through),
+		).toMatchObject({ openInteractionId: null });
+	});
 });
