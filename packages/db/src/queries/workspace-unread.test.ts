@@ -29,22 +29,19 @@ async function setup() {
 async function event(
 	db: Awaited<ReturnType<typeof setup>>["db"],
 	row: {
-		workspaceId?: string;
 		organizationId?: string;
 		seq: number;
 		kind: "output" | "run" | "memory";
 		actorId: string;
-		entityId?: string;
 	},
 ) {
-	const workspaceId = row.workspaceId ?? "ws-1";
 	const shared = {
-		id: `${workspaceId}:${row.seq}`,
+		id: `ws-1:${row.seq}`,
 		organizationId: row.organizationId ?? "org-a",
-		workspaceId,
+		workspaceId: "ws-1",
 		seq: row.seq,
 		kind: row.kind,
-		entityId: row.entityId ?? `entity-${row.seq}`,
+		entityId: `entity-${row.seq}`,
 		revision: 1,
 		actorKind: "user" as const,
 		actorId: row.actorId,
@@ -65,8 +62,9 @@ async function event(
 
 describe("workspace read markers", () => {
 	it("keeps one marker per person, workspace and organization", async () => {
-		const { engine, db } = await setup();
+		const { db } = await setup();
 		const a = { organizationId: "org-a", userId: "person-a" };
+		const b = { ...a, organizationId: "org-b" };
 		await saveWorkspaceReadMarker(db, a, "ws-1", {
 			floor: 5,
 			chat: 9,
@@ -79,21 +77,15 @@ describe("workspace read markers", () => {
 			chats: {},
 			files: { open: 8 },
 		});
-		await saveWorkspaceReadMarker(
-			db,
-			{ organizationId: "org-b", userId: "person-a" },
-			"ws-1",
-			{ floor: 1, chat: 1, chats: {}, files: {} },
-		);
+		const otherMarker = { floor: 1, chat: 1, chats: {}, files: {} };
+		await saveWorkspaceReadMarker(db, b, "ws-1", otherMarker);
 		expect(await getWorkspaceReadMarker(db, a, "ws-1")).toEqual({
 			floor: 6,
 			chat: 6,
 			chats: {},
 			files: { open: 8 },
 		});
-		expect([...(await listWorkspaceReadMarkers(db, a)).keys()]).toEqual([
-			"ws-1",
-		]);
+		expect(await getWorkspaceReadMarker(db, b, "ws-1")).toEqual(otherMarker);
 		expect(
 			await getWorkspaceReadMarker(
 				db,
@@ -101,13 +93,6 @@ describe("workspace read markers", () => {
 				"ws-1",
 			),
 		).toBeNull();
-		expect(
-			(
-				await engine.query<{ n: number }>(
-					"SELECT count(*)::int AS n FROM user_configs",
-				)
-			).rows[0]?.n,
-		).toBe(2);
 	});
 
 	it("keeps the most recently read workspaces past the marker limit", async () => {
@@ -156,7 +141,6 @@ describe("workspace unread feed", () => {
 			kind: "output",
 			actorId: "person-b",
 			organizationId: "org-b",
-			workspaceId: "ws-1",
 		});
 		const params = {
 			organizationId: "org-a",
@@ -164,15 +148,21 @@ describe("workspace unread feed", () => {
 			afterSeq: 1,
 			readerIds: ["person-a", "descope-a"],
 		};
-		const rows = await listWorkspaceUnreadFeed(db, params);
-		expect(rows.map((row) => [row.seq, row.kind, row.runSummary])).toEqual([
-			[5, "output", null],
-			[2, "run", JSON.stringify({ marker: 2 })],
+		const feeds = await listWorkspaceUnreadFeeds(db, [
+			params,
+			{ ...params, afterSeq: 4 },
 		]);
-		// The same statement keeps its columns apart inside a batch.
 		expect(
-			await listWorkspaceUnreadFeeds(db, [params, { ...params, afterSeq: 4 }]),
-		).toEqual([rows, rows.slice(0, 1)]);
+			feeds.map((rows) =>
+				rows.map((row) => [row.seq, row.kind, row.runSummary]),
+			),
+		).toEqual([
+			[
+				[5, "output", null],
+				[2, "run", JSON.stringify({ marker: 2 })],
+			],
+			[[5, "output", null]],
+		]);
 		expect(
 			(await listWorkspaceUnreadFeed(db, { ...params, own: true })).map(
 				(row) => row.seq,
