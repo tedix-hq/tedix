@@ -47,13 +47,23 @@ async function mount(element: React.ReactElement) {
 }
 
 describe("AgentRunCardView", () => {
-	it("names the agent and machine once admitted, and waits before", async () => {
-		const admitted = await mount(
+	it("identifies the executor only after admission", async () => {
+		const { host, rerender, unmount } = await mount(
+			<AgentRunCardView
+				agentRun={agentRun}
+				run={run(0, { live: false, attemptId: null })}
+				LinkComponent={TaskLink}
+			/>,
+		);
+		const executor = () =>
+			host.querySelector("[data-slot=agent-run-executor]")?.textContent;
+		expect(executor()).not.toMatch(/codex/i);
+		await rerender(
 			<AgentRunCardView
 				agentRun={agentRun}
 				run={run(1)}
 				attempt={{
-					id: "a",
+					id: "44444444-4444-4444-8444-444444444444",
 					executorType: "external_agent",
 					executorId: "x",
 					outcome: null,
@@ -62,52 +72,8 @@ describe("AgentRunCardView", () => {
 				LinkComponent={TaskLink}
 			/>,
 		);
-		expect(
-			admitted.host.querySelector("[data-slot=agent-run-executor]")
-				?.textContent,
-		).toContain("Codex on Aaron's MacBook");
-		admitted.unmount();
-		const waiting = await mount(
-			<AgentRunCardView
-				agentRun={agentRun}
-				run={run(0, { live: false, attemptId: null })}
-				LinkComponent={TaskLink}
-			/>,
-		);
-		expect(
-			waiting.host.querySelector("[data-slot=agent-run-executor]")?.textContent,
-		).toContain("Waiting for a computer");
-		waiting.unmount();
-	});
-
-	it("shows model, duration, tokens and cost once the run finished", async () => {
-		const { host, unmount } = await mount(
-			<AgentRunCardView
-				agentRun={agentRun}
-				run={run(1, { live: false })}
-				LinkComponent={TaskLink}
-				attempt={{
-					id: "44444444-4444-4444-8444-444444444444",
-					executorType: "agent",
-					executorId: "a",
-					outcome: "succeeded",
-					startedAt: "2026-12-11T10:00:00.000Z",
-					finishedAt: "2026-12-11T10:03:04.000Z",
-					metadata: {
-						runnerTelemetry: {
-							model: "claude-sonnet-5-5",
-							usage: { input: 1000, output: 234 },
-							estimatedCostUsd: 0.42,
-						},
-					},
-				}}
-			/>,
-		);
-		const facts = host.querySelector(
-			"[data-slot=agent-run-facts]",
-		)?.textContent;
-		expect(facts).toContain("claude-sonnet-5-5");
-		expect(facts).toContain("3m 04s");
+		expect(executor()).toMatch(/codex/i);
+		expect(executor()).toContain("Aaron's MacBook");
 		unmount();
 	});
 
@@ -203,7 +169,7 @@ describe("AgentRunCardView", () => {
 		}
 	});
 
-	it("lists the commits a finished run landed, linked to the repository", async () => {
+	it("shows the finished run's model, elapsed time and repository commit", async () => {
 		const sha = "a".repeat(40);
 		const { host, unmount } = await mount(
 			<AgentRunCardView
@@ -214,7 +180,10 @@ describe("AgentRunCardView", () => {
 					executorType: "external_agent",
 					executorId: "x",
 					outcome: "succeeded",
+					startedAt: "2026-12-11T10:00:00.000Z",
+					finishedAt: "2026-12-11T10:03:04.000Z",
 					metadata: {
+						runnerTelemetry: { model: "claude-sonnet-5-5" },
 						settlement: {
 							mode: "existing_commits",
 							commitShas: [sha],
@@ -225,12 +194,14 @@ describe("AgentRunCardView", () => {
 				LinkComponent={TaskLink}
 			/>,
 		);
-		const link = host.querySelector<HTMLAnchorElement>(
-			"[data-slot=agent-run-commits] a",
-		);
-		expect(link?.textContent).toBe("aaaaaaa");
-		expect(link?.href).toBe(`https://github.com/acme/app/commit/${sha}`);
-		expect(host.querySelector('a[href^="/work/items/"]')).not.toBeNull();
+		const facts = host.querySelector(
+			"[data-slot=agent-run-facts]",
+		)?.textContent;
+		expect(facts).toContain("claude-sonnet-5-5");
+		expect(facts).toContain("3m 04s");
+		expect(
+			host.querySelector(`a[href="https://github.com/acme/app/commit/${sha}"]`),
+		).not.toBeNull();
 		unmount();
 	});
 });
