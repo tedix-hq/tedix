@@ -9,15 +9,7 @@ import {
 	it,
 	vi,
 } from "vite-plus/test";
-import {
-	brokerStatusQueryOptions,
-	OS_SILENT_RESUME_GUARD_KEY,
-} from "@/shared/session-status";
-
-vi.mock("@descope/react-sdk/flows", () => ({
-	AuthProvider: (props: { children?: React.ReactNode }) => props.children,
-	SignUpOrInFlow: () => <div data-descope-flow />,
-}));
+import { brokerStatusQueryOptions } from "@/shared/session-status";
 
 // The capability lifecycle owns module-level realtime singletons; this suite
 // exercises only the broker boundary, so keep the lifecycle inert.
@@ -125,15 +117,14 @@ it.each(["recovers", "fails again"] as const)(
 			).not.toBeNull();
 			expect(container.querySelector('[role="alert"]')).toBeNull();
 		} else {
-			expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-				"We couldn't verify your Tedix session.",
-			);
+			expect(container.querySelector('[role="alert"] button')).not.toBeNull();
+			expect(container.querySelector("[data-authenticated-child]")).toBeNull();
 		}
 	},
 );
 
 describe("SessionBoundary silent session resume", () => {
-	it("attempts one silent broker pass instead of rendering the login form", async () => {
+	it("tries the broker once and shows login if the tab returns signed out", async () => {
 		stubBrokerStatus({ authenticated: false });
 		await renderBoundary();
 
@@ -146,19 +137,14 @@ describe("SessionBoundary silent session resume", () => {
 		expect(target.searchParams.get("redirect_to")).toBe(
 			"/workspace/workspace-1?tab=docs",
 		);
-		// The guard is committed BEFORE navigating, so a broker that bounces us
-		// straight back cannot earn a second unattended attempt.
-		expect(window.sessionStorage.getItem(OS_SILENT_RESUME_GUARD_KEY)).not.toBe(
-			null,
-		);
-	});
+		expect(container.querySelector("[data-descope-flow]")).toBeNull();
 
-	it("renders the login form when the tab already spent its silent attempt", async () => {
-		window.sessionStorage.setItem(OS_SILENT_RESUME_GUARD_KEY, "1");
-		stubBrokerStatus({ authenticated: false });
+		// A broker round trip keeps the tab's storage but loses React and query state.
+		act(() => root.render(null));
+		queryClient.clear();
 		await renderBoundary();
 
-		expect(replaceSpy).not.toHaveBeenCalled();
+		expect(replaceSpy).toHaveBeenCalledTimes(1);
 		expect(container.querySelector("[data-descope-flow]")).not.toBeNull();
 	});
 
@@ -180,10 +166,8 @@ describe("SessionBoundary silent session resume", () => {
 			await renderBoundary();
 			const chat = container.querySelector("[data-authenticated-child]");
 			expect(chat).not.toBeNull();
-			await vi.waitFor(() =>
-				expect(
-					frames.querySelector('iframe[src="/auth/session-broker/renew"]'),
-				).not.toBeNull(),
+			const frame = await vi.waitUntil(() =>
+				frames.querySelector('iframe[src="/auth/session-broker/renew"]'),
 			);
 			const status =
 				outcome === "renewed"
@@ -191,11 +175,11 @@ describe("SessionBoundary silent session resume", () => {
 					: { authenticated: false };
 			fetchStatus.mockResolvedValueOnce(Response.json(status));
 			await act(async () => {
-				frames
-					.querySelector('iframe[src="/auth/session-broker/renew"]')
-					?.dispatchEvent(new Event("load"));
+				frame.dispatchEvent(new Event("load"));
 			});
 			await vi.waitFor(() => {
+				const { queryKey } = brokerStatusQueryOptions("/auth/session-broker");
+				expect(queryClient.getQueryData(queryKey)).toMatchObject(status);
 				expect(container.querySelector("[data-authenticated-child]")).toBe(
 					chat,
 				);
@@ -203,7 +187,6 @@ describe("SessionBoundary silent session resume", () => {
 					outcome !== "renewed",
 				);
 			});
-			expect(fetchStatus).toHaveBeenCalledTimes(3);
 			expect(replaceSpy).not.toHaveBeenCalled();
 		},
 	);
