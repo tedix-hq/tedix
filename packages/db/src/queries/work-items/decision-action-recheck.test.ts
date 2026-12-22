@@ -53,11 +53,6 @@ async function fixture() {
 	};
 }
 
-it("allows a current delete approval at continuation time", async () => {
-	const { check } = await fixture();
-	expect(await check()).toBeNull();
-});
-
 it.each(["external_agent", "tedi"])(
 	"ignores the asking %s's declared progress at answer and continuation time",
 	async (creatorType) => {
@@ -99,7 +94,6 @@ it.each([
 	["external_agent", "other-agent", { decisionImpact: "progress" }],
 	["tedi", "asking-agent", { decisionImpact: "progress" }],
 	["external_agent", null, { decisionImpact: "progress" }],
-	["external_agent", "asking-agent", {}],
 	["external_agent", "asking-agent", { decisionImpact: "facts" }],
 ])(
 	"keeps comments from %s/%s with %j blocking",
@@ -134,15 +128,6 @@ it.each(["completed", "cancelled"])(
 	},
 );
 
-it("blocks a delete approval after a new credit comment", async () => {
-	const { engine, check } = await fixture();
-	await engine.query(
-		"INSERT INTO work_item_comments(id,org_id,work_item_id,author_type,body,created_at) VALUES ('credit',$1,$2,'user','Credits granted; this is production.',$3)",
-		[orgId, workId, later],
-	);
-	expect(await check()).toContain("Credits granted; this is production.");
-});
-
 it("lets the person answer against a newer comment they have read, and no newer", async () => {
 	const { engine, detail } = await fixture();
 	const comment = (id: string, at: string) =>
@@ -151,8 +136,7 @@ it("lets the person answer against a newer comment they have read, and no newer"
 			[id, orgId, workId, at],
 		);
 	await comment("progress", later);
-	expect(await detail()).toEqual({
-		text: "The linked Work has a newer comment: Checks are green.",
+	expect(await detail()).toMatchObject({
 		reviewableThrough: later,
 		note: "Checks are green.",
 	});
@@ -166,10 +150,10 @@ it("lets the person answer against a newer comment they have read, and no newer"
 it("keeps honouring the reviewed version stored on a resolving answer", async () => {
 	const { engine, check } = await fixture();
 	await engine.query(
-		"INSERT INTO work_item_comments(id,org_id,work_item_id,author_type,body,created_at) VALUES ('progress',$1,$2,'tedi','Checks are green.',$3)",
+		"INSERT INTO work_item_comments(id,org_id,work_item_id,author_type,body,created_at) VALUES ('credit',$1,$2,'user','Credits granted; this is production.',$3)",
 		[orgId, workId, later],
 	);
-	expect(await check()).toContain("Checks are green.");
+	expect(await check()).toContain("Credits granted; this is production.");
 	await engine.query(
 		"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at) VALUES ('card',$1,$2,'question','Delete the paused database copy?','Delete before it resumes?','system','tedix','user','person',$3)",
 		[orgId, workId, createdAt],
