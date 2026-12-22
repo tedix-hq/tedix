@@ -5,10 +5,8 @@ import {
 	WEBMCP_MCP_PATH,
 	webMcpBridgeScriptResponse,
 } from "../src/webmcp-bridge";
-import {
-	handleWebMcpRequest,
-	WEBMCP_PROTOCOL_VERSION,
-} from "../src/webmcp-request";
+import { WEBMCP_PROTOCOL_VERSION } from "../src/webmcp-json-rpc";
+import { handleWebMcpRequest } from "../src/webmcp-request";
 import {
 	normalizeWebMcpToolPacks,
 	type WebMcpOrgInfo,

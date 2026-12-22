@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { WEBMCP_MCP_PATH } from "./webmcp-bridge";
-import { handleWebMcpRequest, WEBMCP_PROTOCOL_VERSION } from "./webmcp-request";
+import { WEBMCP_PROTOCOL_VERSION } from "./webmcp-json-rpc";
+import { handleWebMcpRequest } from "./webmcp-request";
 import type { WebMcpOrgInfo } from "./webmcp-tool-packs";
 
 const org: WebMcpOrgInfo = {
