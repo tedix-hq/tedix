@@ -2,6 +2,7 @@ import { AgentTediDOCognitionMethods } from "./do-host-cognition";
 import { runtimeComputerExecution } from "./runtime-computer-execution";
 import { runtimeWorkstation } from "./runtime-workstation";
 import { runtimeWorkstationLease } from "./runtime-workstation-lease";
+import { runtimeWorkstationSession } from "./runtime-workstation-session";
 import type { FiberInspection } from "agents";
 import type { ToolSet } from "ai";
 import type { HttpPlatformClient } from "./brain/platform-client";
@@ -116,7 +117,7 @@ export abstract class AgentTediDOWorkstationMethods extends AgentTediDOCognition
 		input: import("./repo-commit-snapshot").RepoSnapshotInput,
 		turnContext: WorkstationTurnContext | null,
 	): Promise<import("./repo-commit-gate").RepoCommitGateVerdict> {
-		return runtimeWorkstation.runRepoCommitGate.call(
+		return runtimeWorkstationSession.runRepoCommitGate.call(
 			this.workstationHost(),
 			input,
 			turnContext,
@@ -194,7 +195,7 @@ export abstract class AgentTediDOWorkstationMethods extends AgentTediDOCognition
 			| (WorkstationTurnContext & { platform?: HttpPlatformClient })
 			| null,
 	): Promise<ActiveTurnBinding | null> {
-		return runtimeWorkstation.resolveWorkstationTurnBinding.call(
+		return runtimeWorkstationSession.resolveWorkstationTurnBinding.call(
 			this.workstationHost(),
 			turnContext,
 		);
@@ -206,7 +207,7 @@ export abstract class AgentTediDOWorkstationMethods extends AgentTediDOCognition
 		binding: ActiveTurnBinding | null,
 		turnContext?: WorkstationTurnContext | null,
 	): Promise<unknown> {
-		return runtimeWorkstation.recordWorkstationProcessArtifactRows.call(
+		return runtimeWorkstationSession.recordWorkstationProcessArtifactRows.call(
 			this.workstationHost(),
 			input,
 			result,
