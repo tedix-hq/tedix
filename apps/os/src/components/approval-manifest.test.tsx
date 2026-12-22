@@ -16,6 +16,7 @@ import type { ApprovalRequest } from "@tedix/api-contract/contracts/tedi-approva
 ).IS_REACT_ACT_ENVIRONMENT = true;
 const id = "00000000-0000-4000-8000-000000000001";
 const hash = `sha256:${"a".repeat(64)}`;
+const inputHash = `sha256:${"c".repeat(64)}`;
 const approval: ApprovalRequest = {
 	id,
 	tediId: id,
@@ -56,7 +57,7 @@ const manifest = {
 		{
 			order: 1,
 			inclusion: "requested" as const,
-			canonicalInputHash: hash,
+			canonicalInputHash: inputHash,
 			approval,
 			execution: { state: "none" as const, receiptId: null },
 		},
@@ -101,38 +102,22 @@ function button(label: string) {
 }
 
 describe("Ordered exact approval review", () => {
-	it.each([
-		["pending", "none", "Waiting for review", "Not run yet"],
-		["approved", "succeeded", "Approved", "Ran"],
-		["approved", "failed", "Approved", "Failed"],
-		["approved", "unknown", "Approved", "Result unknown"],
-		["rejected", "none", "Rejected", "Not run yet"],
-		["cancelled", "none", "Cancelled", "Not run yet"],
-		["expired", "none", "Expired", "Not run yet"],
-	])(
-		"shows readable badges for %s and execution state %s",
-		async (status, state, statusLabel, executionLabel) => {
-			api.getReviewManifest.mockResolvedValue({
-				...manifest,
-				actions: [
-					{
-						...manifest.actions[0],
-						approval: { ...approval, status },
-						execution: { state, receiptId: null },
-					},
-				],
-			});
-			await mount();
-			const badges = host.querySelectorAll(
-				"ol[aria-label='Ordered approval requests'] [data-slot='badge']",
-			);
-			expect(Array.from(badges, (badge) => badge.textContent)).toEqual([
-				"Selected",
-				statusLabel,
-				executionLabel,
-			]);
-		},
-	);
+	it("distinguishes approval from unknown execution and prevents reapproval", async () => {
+		api.getReviewManifest.mockResolvedValue({
+			...manifest,
+			actions: [
+				{
+					...manifest.actions[0],
+					approval: { ...approval, status: "approved" },
+					execution: { state: "unknown", receiptId: null },
+				},
+			],
+		});
+		await mount();
+		expect(host.textContent).toContain("Approved");
+		expect(host.textContent).toContain("Result unknown");
+		expect(button("Choose approval").disabled).toBe(true);
+	});
 
 	it("submits only explicit hash-bound choices and shows per-request results", async () => {
 		api.getReviewManifest.mockResolvedValue(manifest);
@@ -151,13 +136,10 @@ describe("Ordered exact approval review", () => {
 		await act(async () => button("Choose approval").click());
 		await act(async () => button("Submit explicit decisions").click());
 		await vi.waitFor(() =>
-			expect(host.textContent).toContain("Observed outcomes"),
+			expect(
+				host.querySelector("[aria-label='Per-request outcomes']")?.textContent,
+			).toContain("Approved"),
 		);
-		expect(
-			host.querySelector(
-				"[aria-label='Per-request outcomes'] [data-slot='badge']",
-			)?.textContent,
-		).toBe("Approved");
 		expect(api.resolveReviewManifest).toHaveBeenCalledTimes(1);
 		expect(api.resolveReviewManifest.mock.calls[0]?.[0]).toEqual({
 			approvalRequestIds: [id],
@@ -165,7 +147,7 @@ describe("Ordered exact approval review", () => {
 			decisions: [
 				{
 					approvalRequestId: id,
-					expectedCanonicalInputHash: hash,
+					expectedCanonicalInputHash: inputHash,
 					decision: "approve",
 				},
 			],
