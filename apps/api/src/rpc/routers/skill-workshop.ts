@@ -33,13 +33,13 @@ import {
 	sha256Digest,
 	skillProposalApplyAuthority,
 } from "./cognitive-shared";
+import { updateSkillEntryGated } from "./skill-governance-checks";
 import {
 	WORKFLOW_IMPROVEMENT_TAG,
 	BASELINE_RUN_TAG_PREFIX,
 	BASELINE_WORKFLOW_TAG_PREFIX,
 	CANDIDATE_WORKFLOW_TAG_PREFIX,
-	updateSkillEntryGated,
-} from "./skill-governance-checks";
+} from "./skill-workflow-improvement-checks";
 import {
 	getSkillWorkshopProposal,
 	validateWorkshopProposal,

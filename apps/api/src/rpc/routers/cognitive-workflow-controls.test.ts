@@ -152,7 +152,7 @@ vi.mock("@tedix/db/queries/organizations/records", async (importOriginal) => ({
 	getOrganizationById: mocks.getOrganizationById,
 }));
 
-import { workflowCertificationPassed } from "./skill-governance-checks";
+import { workflowCertificationPassed } from "./skill-workflow-improvement-checks";
 import { skillsContractRouter } from "./cognitive";
 
 const RUN: SkillRun = {

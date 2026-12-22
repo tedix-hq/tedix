@@ -21,18 +21,18 @@ import {
 	authedSkills,
 	sha256Digest,
 } from "./cognitive-shared";
+import { isHumanSkillActivator } from "./skill-activator-checks";
 import {
 	WORKFLOW_IMPROVEMENT_TAG,
 	BASELINE_RUN_TAG_PREFIX,
 	BASELINE_WORKFLOW_TAG_PREFIX,
 	CANDIDATE_WORKFLOW_TAG_PREFIX,
 	assertWorkflowImprovementProposal,
-	isHumanSkillActivator,
 	isWorkflowImprovementBaselineTerminal,
 	workflowCertificationPassed,
 	validateWorkflowImprovementEntry,
 	workflowImprovementGovernance,
-} from "./skill-governance-checks";
+} from "./skill-workflow-improvement-checks";
 import { getSkillWorkshopProposal } from "./skill-workshop-shared";
 
 export const skillsProposeWorkflowImprovement =

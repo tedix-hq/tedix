@@ -13,12 +13,12 @@ import { assertSkillPromotionPremortem } from "../../services/decision-hygiene";
 import { AUTHZ } from "../orpc-authorization";
 import { createError, createErrorWithData, ErrorCodes } from "../orpc";
 import { withOrg } from "../org-scope";
+import { requireHumanSkillActivation } from "./skill-activator-checks";
 import {
-	requireHumanSkillActivation,
 	requireLifecycleOverrideAuthority,
 	updateSkillEntryGated,
-	WORKFLOW_IMPROVEMENT_TAG,
 } from "./skill-governance-checks";
+import { WORKFLOW_IMPROVEMENT_TAG } from "./skill-workflow-improvement-checks";
 import {
 	scheduledSkillPromotionBlocker,
 	validatedSkillSchedule,
