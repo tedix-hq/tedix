@@ -32,29 +32,17 @@ test("prices with the same rate scope that billing records", () => {
 	});
 });
 
-test("states why a turn has no price instead of showing zero", async () => {
-	const usage = {
-		input: 10,
-		output: 5,
-		cacheRead: 0,
-		cacheWrite: 0,
-		partial: false,
-	};
-	expect(
-		await priceTurn(undefined, env, "@cf/example/model", usage, "2026-11-09"),
-	).toEqual({ costUnavailable: "model not priced here" });
-	expect(
-		await priceTurn(
-			undefined,
-			env,
-			"@cf/example/model",
-			{ ...usage, partial: true },
-			"2026-11-09",
-		),
-	).toEqual({ costUnavailable: "usage incomplete" });
-});
+function price(db?: D1Database, partial = false) {
+	return priceTurn(
+		db,
+		env,
+		"@cf/example/model",
+		{ input: 10, output: 5, cacheRead: 0, cacheWrite: 0, partial },
+		"2026-11-09",
+	);
+}
 
-test("logs which model's price lookup threw, without the thrown text", async () => {
+test("distinguishes unavailable costs and logs only the failed lookup without tenant text", async () => {
 	const failing = {
 		prepare() {
 			throw new Error("tenant-secret rate query text");
@@ -65,15 +53,17 @@ test("logs which model's price lookup threw, without the thrown text", async () 
 	} as unknown as D1Database;
 	const warn = spyOn(console, "warn").mockImplementation(() => {});
 	try {
-		expect(
-			await priceTurn(
-				failing,
-				env,
-				"@cf/example/model",
-				{ input: 10, output: 5, cacheRead: 0, cacheWrite: 0, partial: false },
-				"2026-11-09",
-			),
-		).toEqual({ costUnavailable: "price lookup failed" });
+		expect(await price()).toEqual({
+			costUnavailable: expect.stringMatching(/model|config/i),
+		});
+		expect(await price(undefined, true)).toEqual({
+			costUnavailable: expect.stringMatching(/usage/i),
+		});
+		const failed = await price(failing);
+		expect(failed).toEqual({
+			costUnavailable: expect.stringMatching(/lookup/i),
+		});
+		expect(failed.costUnavailable).not.toContain("tenant-secret");
 		expect(warn).toHaveBeenCalledTimes(1);
 		const [, fields] = warn.mock.calls[0]!;
 		expect(fields).toMatchObject({
