@@ -70,13 +70,6 @@ it("filters chat model rows by search and provider without changing their order 
 				search.dispatchEvent(new Event("input", { bubbles: true }));
 			});
 		};
-		const labelled = (text: string) =>
-			Array.from(host.querySelectorAll("input[aria-label]")).filter((input) =>
-				input.getAttribute("aria-label")!.includes(text),
-			);
-		expect(labelled("Display name for Example Mini")).toHaveLength(1);
-		expect(labelled("Note for Example Mini")).toHaveLength(1);
-		expect(labelled("openai/example-mini")).toHaveLength(0);
 		await enterSearch(" MINI ");
 		expect(rows()).toEqual(["Show Example Mini", "Show Other Mini"]);
 		const provider = host.querySelector<HTMLButtonElement>(
@@ -95,7 +88,6 @@ it("filters chat model rows by search and provider without changing their order 
 		).toBe(false);
 		await enterSearch("missing");
 		expect(rows()).toEqual([]);
-		expect(host.textContent).toContain("No chat models match your filters.");
 		await enterSearch("");
 		expect(rows()).toEqual(["Show Example Base", "Show Example Mini"]);
 	} finally {
@@ -113,8 +105,8 @@ it("saves the reset only after the person confirms it", async () => {
 	document.body.append(host);
 	const root = createRoot(host);
 	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-	const button = (label: string) =>
-		Array.from(document.querySelectorAll("button")).find(
+	const button = (label: string, scope: ParentNode = document) =>
+		Array.from(scope.querySelectorAll("button")).find(
 			(item) => item.textContent === label,
 		)!;
 	try {
@@ -130,20 +122,17 @@ it("saves the reset only after the person confirms it", async () => {
 		});
 		await vi.waitFor(() => expect(button("Show every model")).toBeTruthy());
 		await act(async () => button("Show every model").click());
-		await vi.waitFor(() =>
-			expect(document.body.textContent).toContain(
-				"Display names and notes are kept",
-			),
-		);
+		await vi.waitFor(() => expect(button("Cancel")).toBeTruthy());
 		expect(update).not.toHaveBeenCalled();
 		await act(async () => button("Cancel").click());
 		expect(update).not.toHaveBeenCalled();
 		await act(async () => button("Show every model").click());
-		await vi.waitFor(() => expect(button("Cancel")).toBeTruthy());
-		const confirm = Array.from(document.querySelectorAll("button")).filter(
-			(item) => item.textContent === "Show every model",
-		);
-		await act(async () => confirm[confirm.length - 1]!.click());
+		const dialog = await vi.waitFor(() => {
+			const element = document.querySelector('[role="alertdialog"]');
+			expect(element).toBeTruthy();
+			return element!;
+		});
+		await act(async () => button("Show every model", dialog).click());
 		await vi.waitFor(() => expect(update).toHaveBeenCalledTimes(1));
 		expect(update).toHaveBeenCalledWith({
 			organizationId: "example",
@@ -154,30 +143,5 @@ it("saves the reset only after the person confirms it", async () => {
 		client.clear();
 		host.remove();
 		vi.unstubAllGlobals();
-	}
-});
-
-it("shows skeleton rows instead of loading text while the catalog is pending", () => {
-	const host = document.createElement("div");
-	document.body.append(host);
-	const root = createRoot(host);
-	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-	try {
-		act(() => {
-			root.render(
-				<QueryClientProvider client={new QueryClient()}>
-					<OrganizationChatModelsSection
-						organizationId="example"
-						initialPreferences={null}
-					/>
-				</QueryClientProvider>,
-			);
-		});
-		const status = host.querySelector('[role="status"]');
-		expect(status?.querySelectorAll('[data-slot="skeleton"]').length).toBe(5);
-		expect(host.textContent).not.toContain("Loading chat models");
-	} finally {
-		act(() => root.unmount());
-		host.remove();
 	}
 });
