@@ -3,12 +3,13 @@ import { createMigratedPostgres } from "../test/test-postgres";
 import { closeTerminalLeaseBundles } from "@tedix/db/queries/workstation-readiness";
 
 const NOW = "2026-08-05T12:00:00.000Z";
+const LEASE_UPDATED = "2026-07-31T07:00:00.000Z";
 const LEASE_ENDED = "2026-08-01T09:00:00.000Z";
 
 async function seed(options: {
 	leaseStatus: string;
 	workstationStatus?: string;
-	participantStatuses?: string[];
+	participantCount?: number;
 	sessions?: { status: string; endedAt?: string }[];
 	expiresAt?: string | null;
 	releasedAt?: string | null;
@@ -22,7 +23,7 @@ async function seed(options: {
 	await engine.query(
 		`INSERT INTO workstations (id, org_id, profile_id, status, created_at, updated_at)
 		 VALUES ('ws-1', 'org-1', 'general', $1, $2, $2)`,
-		[options.workstationStatus ?? "ready", LEASE_ENDED],
+		[options.workstationStatus ?? "ready", LEASE_UPDATED],
 	);
 	await engine.query(
 		`INSERT INTO workstation_leases
@@ -30,14 +31,12 @@ async function seed(options: {
 		 VALUES ('lease-1', 'ws-1', 'org-1', 'general', $1, '2026-07-30T00:00:00.000Z', $2, $3, $4)`,
 		[
 			options.leaseStatus,
-			LEASE_ENDED,
+			LEASE_UPDATED,
 			options.expiresAt === undefined ? LEASE_ENDED : options.expiresAt,
 			options.releasedAt ?? null,
 		],
 	);
-	for (const [index, status] of (
-		options.participantStatuses ?? ["active"]
-	).entries()) {
+	for (let index = 0; index < (options.participantCount ?? 1); index++) {
 		const tediId = `tedi-${index}`;
 		await engine.query(
 			"INSERT INTO tedis (id, organization_id, name, slug) VALUES ($1, 'org-1', $1, $1)",
@@ -46,8 +45,8 @@ async function seed(options: {
 		await engine.query(
 			`INSERT INTO workstation_participants
 			   (id, lease_id, org_id, tedi_id, role, status, joined_at)
-			 VALUES ($1, 'lease-1', 'org-1', $2, 'lead', $3, $4)`,
-			[`p-${index}`, tediId, status, LEASE_ENDED],
+			 VALUES ($1, 'lease-1', 'org-1', $2, 'lead', 'active', $3)`,
+			[`p-${index}`, tediId, LEASE_UPDATED],
 		);
 	}
 	for (const [index, session] of (
@@ -56,7 +55,7 @@ async function seed(options: {
 		await engine.query(
 			`INSERT INTO workstation_sessions (id, lease_id, org_id, kind, adapter, status, started_at, ended_at)
 			 VALUES ($1, 'lease-1', 'org-1', 'exec', 'sandbox', $2, $3, $4)`,
-			[`s-${index}`, session.status, LEASE_ENDED, session.endedAt ?? null],
+			[`s-${index}`, session.status, LEASE_UPDATED, session.endedAt ?? null],
 		);
 	}
 	return fixture;
@@ -67,135 +66,89 @@ const rows = async (engine: Engine, query: string) =>
 	(await engine.query<Record<string, unknown>>(query)).rows;
 
 describe("closeTerminalLeaseBundles", () => {
-	it("closes participants, sessions, and the workstation of an expired lease", async () => {
-		// The production shape the reaper left behind: the lease reached a
-		// terminal state and every child it owned stayed open.
+	it("closes an expired bundle once and keeps the recorded session end", async () => {
+		const recordedEnd = "2026-07-31T08:00:00.000Z";
 		const { db, engine } = await seed({
 			leaseStatus: "expired",
-			participantStatuses: ["active", "active"],
-			sessions: [{ status: "ready" }, { status: "blocked" }],
+			participantCount: 2,
+			sessions: [
+				{ status: "ready" },
+				{ status: "blocked", endedAt: recordedEnd },
+			],
 		});
 
 		const closed = await closeTerminalLeaseBundles(db, { limit: 10, now: NOW });
 
-		expect(closed).toHaveLength(1);
-		expect(closed[0]).toMatchObject({
-			leaseId: "lease-1",
-			participants: 2,
-			sessions: 2,
-			workstationArchived: true,
-		});
+		expect(closed).toMatchObject([
+			{ participants: 2, sessions: 2, workstationArchived: true },
+		]);
 		expect(
-			(await rows(engine, "SELECT status FROM workstation_participants")).every(
-				(row) => row.status === "left",
+			await rows(
+				engine,
+				"SELECT status, left_at FROM workstation_participants",
 			),
-		).toBe(true);
+		).toEqual([
+			{ status: "left", left_at: LEASE_ENDED },
+			{ status: "left", left_at: LEASE_ENDED },
+		]);
 		expect(
-			(await rows(engine, "SELECT status FROM workstation_sessions")).every(
-				(row) => row.status === "archived",
+			await rows(
+				engine,
+				"SELECT status, ended_at FROM workstation_sessions ORDER BY id",
 			),
-		).toBe(true);
-		expect(
-			(await rows(engine, "SELECT status FROM workstations"))[0]?.status,
-		).toBe("archived");
-	});
-
-	it("stamps the LEASE's terminal time, not the time the sweep happened to run", async () => {
-		// Dating a session that stopped days ago to today would inflate every
-		// duration derived from it — the wall-clock mistake that already made
-		// container cost unusable once.
-		const { db, engine } = await seed({ leaseStatus: "expired" });
-
-		await closeTerminalLeaseBundles(db, { limit: 10, now: NOW });
-
-		expect(
-			(await rows(engine, "SELECT ended_at FROM workstation_sessions"))[0],
-		).toEqual({ ended_at: LEASE_ENDED });
-		expect(
-			(await rows(engine, "SELECT left_at FROM workstation_participants"))[0],
-		).toEqual({ left_at: LEASE_ENDED });
-	});
-
-	it("prefers released_at over expires_at when a lease was released properly", async () => {
-		const releasedAt = "2026-08-02T15:30:00.000Z";
-		const { db, engine } = await seed({ leaseStatus: "released", releasedAt });
-
-		await closeTerminalLeaseBundles(db, { limit: 10, now: NOW });
-
-		expect(
-			(await rows(engine, "SELECT ended_at FROM workstation_sessions"))[0],
-		).toEqual({ ended_at: releasedAt });
-	});
-
-	it("keeps an end time a session already recorded", async () => {
-		const realEnd = "2026-07-31T08:00:00.000Z";
-		const { db, engine } = await seed({
-			leaseStatus: "expired",
-			sessions: [{ endedAt: realEnd, status: "ready" }],
-		});
-
-		await closeTerminalLeaseBundles(db, { limit: 10, now: NOW });
-
-		expect(
-			(await rows(engine, "SELECT ended_at FROM workstation_sessions"))[0],
-		).toEqual({ ended_at: realEnd });
-	});
-
-	it("never touches a lease that is still live", async () => {
-		// A running workstation's participants and sessions are legitimately
-		// open. Closing them would evict an active coding session.
-		const { db, engine } = await seed({ leaseStatus: "active" });
-
-		const closed = await closeTerminalLeaseBundles(db, { limit: 10, now: NOW });
-
-		expect(closed).toEqual([]);
-		expect(
-			(await rows(engine, "SELECT status FROM workstation_participants"))[0],
-		).toEqual({ status: "active" });
-		expect((await rows(engine, "SELECT status FROM workstations"))[0]).toEqual({
-			status: "ready",
-		});
-	});
-
-	it("is a no-op once the bundle is already closed", async () => {
-		// Re-running must not re-report work or move an end time. The sweep runs
-		// every 15 minutes against a table where most bundles are settled.
-		const { db } = await seed({
-			leaseStatus: "released",
-			participantStatuses: ["left"],
-			releasedAt: LEASE_ENDED,
-			sessions: [{ endedAt: LEASE_ENDED, status: "archived" }],
-			workstationStatus: "archived",
-		});
+		).toEqual([
+			{ status: "archived", ended_at: LEASE_ENDED },
+			{ status: "archived", ended_at: recordedEnd },
+		]);
+		expect(await rows(engine, "SELECT status FROM workstations")).toEqual([
+			{ status: "archived" },
+		]);
 
 		expect(
 			await closeTerminalLeaseBundles(db, { limit: 10, now: NOW }),
 		).toEqual([]);
 	});
 
-	it("still closes children when only the workstation is already archived", async () => {
-		// Partial closure is the state a half-finished release leaves. The sweep
-		// has to converge from it, not skip it because one predicate is clean.
+	it("finishes a partially closed release using the actual release time", async () => {
+		const releasedAt = "2026-08-02T15:30:00.000Z";
 		const { db, engine } = await seed({
-			leaseStatus: "expired",
+			leaseStatus: "released",
+			releasedAt,
 			workstationStatus: "archived",
 		});
 
 		const closed = await closeTerminalLeaseBundles(db, { limit: 10, now: NOW });
 
-		expect(closed[0]).toMatchObject({
-			participants: 1,
-			sessions: 1,
-			workstationArchived: false,
-		});
+		expect(closed).toMatchObject([{ workstationArchived: false }]);
 		expect(
-			(await rows(engine, "SELECT status FROM workstation_sessions"))[0],
-		).toEqual({
-			status: "archived",
-		});
+			await rows(engine, "SELECT status, ended_at FROM workstation_sessions"),
+		).toEqual([{ status: "archived", ended_at: releasedAt }]);
+		expect(
+			await rows(
+				engine,
+				"SELECT status, left_at FROM workstation_participants",
+			),
+		).toEqual([{ status: "left", left_at: releasedAt }]);
 	});
 
-	it("falls back to updated_at when a terminal lease carries neither timestamp", async () => {
+	it("leaves a live bundle open even when its expiry time has passed", async () => {
+		const { db, engine } = await seed({ leaseStatus: "active" });
+
+		expect(
+			await closeTerminalLeaseBundles(db, { limit: 10, now: NOW }),
+		).toEqual([]);
+		expect(
+			await rows(engine, "SELECT status FROM workstation_participants"),
+		).toEqual([{ status: "active" }]);
+		expect(
+			await rows(engine, "SELECT status FROM workstation_sessions"),
+		).toEqual([{ status: "ready" }]);
+		expect(await rows(engine, "SELECT status FROM workstations")).toEqual([
+			{ status: "ready" },
+		]);
+	});
+
+	it("uses the last lease update for a terminal lease missing both end timestamps", async () => {
 		const { db, engine } = await seed({
 			expiresAt: null,
 			leaseStatus: "expired",
@@ -204,7 +157,7 @@ describe("closeTerminalLeaseBundles", () => {
 		await closeTerminalLeaseBundles(db, { limit: 10, now: NOW });
 
 		expect(
-			(await rows(engine, "SELECT ended_at FROM workstation_sessions"))[0],
-		).toEqual({ ended_at: LEASE_ENDED });
+			await rows(engine, "SELECT ended_at FROM workstation_sessions"),
+		).toEqual([{ ended_at: LEASE_UPDATED }]);
 	});
 });
