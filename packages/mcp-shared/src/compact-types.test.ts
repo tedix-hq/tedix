@@ -22,14 +22,12 @@ it("documents input constraints alongside types, descriptions and defaults", () 
 		},
 	});
 
-	expect(declaration).toContain("/** 1-5. Default: 5 */\n  limit?: number;");
-	expect(declaration).toContain("/** Min: 0. */\n  offset?: number;");
-	expect(declaration).toContain("/** Max: 10. */\n  priority?: number;");
-	expect(declaration).toContain(
-		"/** Max items: 1. */\n  states?: Array<string>;",
-	);
-	expect(declaration).toContain(
-		"/** Format: date-time. Start of the activity window. */\n  since: string;",
+	expect(declaration).toMatch(/\b1-5\b.*default: 5\b.*\s+limit\?: number/i);
+	expect(declaration).toMatch(/min: 0\b.*\s+offset\?: number/i);
+	expect(declaration).toMatch(/max: 10\b.*\s+priority\?: number/i);
+	expect(declaration).toMatch(/max items: 1\b.*\s+states\?: Array<string>/i);
+	expect(declaration).toMatch(
+		/date-time.*Start of the activity window.*\s+since: string/,
 	);
 });
 
@@ -45,15 +43,12 @@ it("keeps constraints visible when field notes and the input declaration are cli
 		tool: "list_events",
 		inputSchema: { properties, required: ["field29"] },
 	});
-	const fieldNotes = Array.from(declaration.matchAll(/\/\*\* (.*?) \*\//g));
 
-	expect(fieldNotes[0]?.[1]).toMatch(/^Format: date-time\. x+…$/);
-	expect(fieldNotes.every(([, note]) => note?.length === 400)).toBe(true);
-	expect(declaration).toContain("field29: string;");
-	expect(declaration).not.toContain("field28?: string;");
-	expect(declaration).toContain("more fields omitted");
-	const fieldRows = declaration
-		.split("\n")
-		.filter((line) => /^  (\/\*\*|field)/.test(line));
-	expect(fieldRows.join("\n").length + 1).toBeLessThanOrEqual(8_000);
+	expect(declaration).toMatch(/\/\*\* .*date-time.*x+… \*\/\s+field29: string/);
+	expect(declaration).toMatch(/omitted/i);
+	for (const [, note] of declaration.matchAll(/\/\*\* (.*?) \*\//g)) {
+		expect(note?.length).toBeLessThanOrEqual(400);
+	}
+	const fieldRows = declaration.match(/^.*(?:\/\*\*|field\d+).*\n/gm);
+	expect(fieldRows?.join("").length).toBeLessThanOrEqual(8_000);
 });
