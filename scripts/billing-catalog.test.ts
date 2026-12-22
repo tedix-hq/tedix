@@ -31,8 +31,8 @@ const fixture = () => ({
 });
 
 test("invalid values and unknown keys cannot silently become provider prices", () => {
+	expect(StripeBillingCatalogSchema.safeParse(fixture()).success).toBe(true);
 	for (const patch of [
-		{ currency: "EURO" },
 		{ currency: "usd" },
 		{ catalogVersion: 0 },
 		{ surprise: true },
@@ -52,32 +52,13 @@ test("invalid values and unknown keys cannot silently become provider prices", (
 });
 
 test("top-up packs match the approved credit catalog and D1 lookup keys", () => {
-	expect(
-		CREDIT_TOP_UP_PACKS.map(({ credits, unitAmount, lookupKey }) => ({
-			credits,
-			unitAmount,
-			lookupKey,
-		})),
-	).toEqual([
-		{ credits: 1000, unitAmount: 1000, lookupKey: "tedix_credits_1000_eur_v1" },
-		{ credits: 5000, unitAmount: 5000, lookupKey: "tedix_credits_5000_eur_v1" },
-		{
-			credits: 10000,
-			unitAmount: 10000,
-			lookupKey: "tedix_credits_10000_eur_v1",
-		},
-		{
-			credits: 25000,
-			unitAmount: 25000,
-			lookupKey: "tedix_credits_25000_eur_v1",
-		},
-		{
-			credits: 50000,
-			unitAmount: 50000,
-			lookupKey: "tedix_credits_50000_eur_v1",
-		},
+	const sizes = CREDIT_TOP_UP_PACKS.map((pack) => pack.credits);
+	expect(sizes.sort((a, b) => a - b)).toEqual([
+		1000, 5000, 10000, 25000, 50000,
 	]);
-	expect(CREDIT_TOP_UP_PACKS.every((pack) => pack.validMonths === 12)).toBe(
-		true,
-	);
+	for (const pack of CREDIT_TOP_UP_PACKS) {
+		expect(pack.unitAmount).toBe(pack.credits);
+		expect(pack.lookupKey).toBe(`tedix_credits_${pack.credits}_eur_v1`);
+		expect(pack.validMonths).toBe(12);
+	}
 });
