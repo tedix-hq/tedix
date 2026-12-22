@@ -2,15 +2,17 @@ import type { Env } from "./env";
 import type { OrgInfo } from "./cms-org-info";
 import { applyEdgeResponseHeaders } from "./public-proxy";
 import {
+	dropRetiredHotThemeLink,
+	patchReverseProxyHtml,
+} from "./public-proxy-html";
+import {
+	patchReverseProxyLocation,
+	withLeadAttribution,
+} from "./public-proxy-response-rewrite";
+import {
 	canonicalizeSitemapUrls,
 	sitemapUsesTrailingSlash,
 } from "./public-proxy-sitemap";
-import {
-	dropRetiredHotThemeLink,
-	patchReverseProxyHtml,
-	patchReverseProxyLocation,
-	withLeadAttribution,
-} from "./public-proxy-rewrite";
 import {
 	applyContentSignal,
 	applyEdgeCacheHeaders,

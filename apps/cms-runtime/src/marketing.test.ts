@@ -20,7 +20,7 @@ vi.mock("@tedix/db/queries/site-routing", () => ({
 vi.mock("@tedix/db/client", () => ({ createDbClient: vi.fn(() => ({})) }));
 import { marketingResponse } from "./marketing";
 import type { MarketingEnv } from "./marketing-env";
-import { patchReverseProxyHtml } from "./public-proxy-rewrite";
+import { patchReverseProxyHtml } from "./public-proxy-html";
 import { tenantMediaKeyFromHref } from "./tenant-media";
 const landingOrigin = "https://landing.tedix.dev";
 const tenantOrigin = "https://tedix-landing.cms.tedix.dev";
