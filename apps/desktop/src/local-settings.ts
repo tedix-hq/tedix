@@ -91,11 +91,7 @@ function draw(): void {
 				"div",
 				"panel-progress",
 				"No matching settings.",
-				button("Clear search", "plain", () => {
-					search.value = "";
-					draw();
-					search.focus();
-				}),
+				button("Clear search", "plain", clearSearch),
 			),
 		);
 	for (const [id, name] of SECTIONS) {
@@ -120,6 +116,12 @@ function draw(): void {
 	main.replaceChildren(header, ...body);
 }
 
+function clearSearch() {
+	search.value = "";
+	draw();
+	search.focus();
+}
+
 search.oninput = draw;
 document.addEventListener("keydown", (event) => {
 	if (
@@ -134,9 +136,11 @@ document.addEventListener("keydown", (event) => {
 		search.select();
 		return;
 	}
-	if (event.key !== "Escape") return;
+	if (event.key !== "Escape" || event.isComposing || event.defaultPrevented)
+		return;
 	event.preventDefault();
-	close();
+	if (search.value) clearSearch();
+	else close();
 });
 onButtonsChange(draw);
 draw();

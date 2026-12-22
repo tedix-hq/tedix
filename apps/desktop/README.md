@@ -52,8 +52,8 @@ commands. The shared shell CLI and background runners are managed by Tedix.
   window instead: appearance, Open at login and task notifications under
   General, your folder and models under Tedix on this Mac, the pages that
   need an account under Account, and diagnostics folded under Advanced.
-  Search finds any of them. Escape or **Close** returns to the window you
-  were using.
+  Press / to search. Escape clears a search. Press Escape again or choose
+  **Close** to return to the window you were using.
 - **See and pause machine tools.** On a Mac that serves machine tools, the
   menu bar menu has **Pause Machine Tools** (or **Resume Machine Tools**) and
   a line for machine writes waiting for your approval. **Settings → This
