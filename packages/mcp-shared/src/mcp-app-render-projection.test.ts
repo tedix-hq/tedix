@@ -2,18 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { structuredUiResultProjection } from "./mcp-app-render-projection";
 
 describe("structuredUiResultProjection", () => {
-	it("keeps bounded MCP UI state and strips credentials", () => {
-		const resourceUri = "ui://widgets/mcp-app/acme/r/comparison.html";
-		expect(
-			structuredUiResultProjection({
-				items: [{ name: "Alpha", price: 42 }],
-				secret: "do-not-copy",
-				_meta: { ui: { resourceUri } },
-			}),
-		).toEqual({
-			items: [{ name: "Alpha", price: 42 }],
-			_meta: { ui: { resourceUri } },
-		});
+	it("rejects non-MCP resource URLs", () => {
 		expect(
 			structuredUiResultProjection({
 				_meta: { ui: { resourceUri: "https://example.com/not-an-mcp-app" } },
@@ -21,7 +10,7 @@ describe("structuredUiResultProjection", () => {
 		).toBeNull();
 	});
 
-	it("preserves conditional operands in a persisted catalog calculation", () => {
+	it("strips credentials while preserving items and nested conditional operands", () => {
 		const layoutSpec = {
 			root: "total",
 			elements: {
@@ -44,13 +33,15 @@ describe("structuredUiResultProjection", () => {
 				},
 			},
 		};
+		const uiState = {
+			items: [{ name: "Alpha", price: 42 }],
+			layoutSpec,
+			_meta: {
+				ui: { resourceUri: "ui://widgets/mcp-app/acme/r/packing.html" },
+			},
+		};
 		expect(
-			structuredUiResultProjection({
-				layoutSpec,
-				_meta: {
-					ui: { resourceUri: "ui://widgets/mcp-app/acme/r/packing.html" },
-				},
-			})?.layoutSpec,
-		).toEqual(layoutSpec);
+			structuredUiResultProjection({ ...uiState, secret: "do-not-copy" }),
+		).toEqual(uiState);
 	});
 });
