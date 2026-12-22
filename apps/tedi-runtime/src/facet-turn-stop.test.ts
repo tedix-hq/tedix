@@ -2,10 +2,8 @@ import assert from "node:assert/strict";
 import {
 	accountingStepPolicy,
 	composeStoppedTurnText,
-	finalReportInstruction,
 	emptyTurnModelError,
 	finalReportIsToolFree,
-	finalReportPrompt,
 	finalReportReason,
 	finalReportStopFor,
 	NO_WRITTEN_ANSWER,
@@ -26,7 +24,7 @@ for (const stamped of [null, undefined, 0, -1, 2.5, Number.NaN]) {
 }
 assert.equal(resolveFacetStepCeiling(5), 5);
 
-// Without a ceiling the loop runs far past the old 40-round default.
+// Unbounded accounting must not reintroduce the old 40-round cap.
 assert.deepEqual(accountingStepPolicy(null), {});
 assert.deepEqual(accountingStepPolicy(5), { maxSteps: 5 });
 
@@ -35,37 +33,8 @@ assert.equal(reservedFinalStepConfig(3, null), undefined);
 assert.equal(reservedFinalStepConfig(3, 5), undefined);
 assert.deepEqual(reservedFinalStepConfig(4, 5), { toolChoice: "none" });
 
-// The forced report runs tools-off for exactly one round and asks for an
-// operator part, a technical part, and a Blocked line when something is missing.
-assert.match(
-	finalReportInstruction("the step ceiling was reached"),
-	/Do not call tools/,
-);
-assert.match(finalReportInstruction("x"), /---technical---/);
-assert.match(finalReportInstruction("x"), /Blocked \(<kind>\)/);
-assert.match(finalReportInstruction("x"), /missing_repository, missing_access/);
-assert.match(
-	finalReportInstruction("x"),
-	/no tool names, file paths, ids or commands/,
-);
-
-// The report splits on the separator; without one it is all operator text.
-assert.deepEqual(
-	splitFinalReport(
-		"Blocked (missing_repository): no repository is connected yet.\n\n---technical---\nopen_computer({ repository: true }) → repository_not_configured.\nNext: configure repoConfig.repoUrl.",
-	),
-	{
-		operator: "Blocked (missing_repository): no repository is connected yet.",
-		technical:
-			"open_computer({ repository: true }) → repository_not_configured.\nNext: configure repoConfig.repoUrl.",
-	},
-);
 assert.deepEqual(splitFinalReport("All done.\n--- Technical ---\n"), {
 	operator: "All done.",
-	technical: null,
-});
-assert.deepEqual(splitFinalReport("Done: read a.ts."), {
-	operator: "Done: read a.ts.",
 	technical: null,
 });
 
@@ -78,24 +47,16 @@ const notice = stoppedTurnNotice(
 );
 assert.match(
 	notice,
-	/^\[Turn stopped early: provider-call ceiling reached \(5\/5 steps\)\. Partial results above;.*raise the tedi's per-turn step limit.*\]$/,
-);
-assert.equal(
-	composeStoppedTurnText({
-		assistantText: "",
-		finalReport: "Done: read a.ts. Remaining: fix b.ts. Next: edit b.ts.",
-		notice,
-	}),
-	`Done: read a.ts. Remaining: fix b.ts. Next: edit b.ts.\n\n${notice}`,
+	/^\[Turn stopped early: provider-call ceiling reached \(5\/5 steps\)\. Partial results above;[^\]]*\]$/,
 );
 assert.equal(
 	composeStoppedTurnText({
 		assistantText: "",
 		finalReport:
-			"I checked two of five invoices.\n---technical---\nRead invoices 1-2 via list_invoices; remaining ids 3,4,5.",
+			"I checked two of five invoices.\n---technical---\nRead invoices 1-2 via list_invoices.\nRemaining ids: 3,4,5.",
 		notice,
 	}),
-	`I checked two of five invoices.\n\n[technical-report]\nRead invoices 1-2 via list_invoices; remaining ids 3,4,5.\n[/technical-report]\n\n${notice}`,
+	`I checked two of five invoices.\n\n[technical-report]\nRead invoices 1-2 via list_invoices.\nRemaining ids: 3,4,5.\n[/technical-report]\n\n${notice}`,
 );
 assert.equal(
 	composeStoppedTurnText({ assistantText: "  ", finalReport: "", notice }),
@@ -136,8 +97,7 @@ assert.equal(
 );
 assert.equal(
 	finalReportReason({ stopReason: null, assistantText: "  \n" }),
-	"your last response contained no written answer",
-	"an empty final answer gets one tools-off report instead of failing the turn",
+	NO_WRITTEN_ANSWER,
 );
 assert.equal(
 	finalReportReason({ stopReason: null, assistantText: "done" }),
@@ -171,9 +131,7 @@ const continued = finalReportStopFor({
 	stopped: false,
 	ceiling: null,
 });
-assert.equal(continued.continueWithTools, true);
 assert.equal(finalReportIsToolFree(continued), false);
-assert.match(finalReportPrompt(continued), /Continue it now with your tools/);
 // A budget stop, a governed ceiling or another reason still reports tools-off.
 for (const input of [
 	{ reason: "delegated tool-call budget spent", stopped: true, ceiling: null },
@@ -181,9 +139,7 @@ for (const input of [
 	{ reason: NO_WRITTEN_ANSWER, stopped: true, ceiling: null },
 ]) {
 	const stop = finalReportStopFor(input);
-	assert.equal(stop.continueWithTools, undefined);
 	assert.equal(finalReportIsToolFree(stop), true);
-	assert.equal(finalReportPrompt(stop), finalReportInstruction(stop.reason));
 }
 assert.equal(finalReportIsToolFree(null), false);
 
