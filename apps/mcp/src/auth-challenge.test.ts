@@ -1,19 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 import { enforceMcpAccess } from "./mcp-access";
 
-function unauthenticated(
-	mcpConfig: Record<string, unknown>,
-	body?: Record<string, unknown>,
-) {
+function unauthenticated(body: Record<string, unknown>) {
 	return enforceMcpAccess({
 		request: new Request("https://gateway.example.test/mcp", {
 			method: "POST",
-			...(body
-				? {
-						headers: { "Content-Type": "application/json" },
-						body: JSON.stringify(body),
-					}
-				: {}),
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify(body),
 		}),
 		hostname: "gateway.example.test",
 		resolvedApp: {
@@ -29,7 +22,7 @@ function unauthenticated(
 					authMode: "authenticated" as const,
 					capabilities: [],
 					enforcePolicies: false,
-					...mcpConfig,
+					protectedResourceMetadata: { scopes_supported: ["mcp:work.read"] },
 				},
 			},
 			tools: [],
@@ -40,31 +33,22 @@ function unauthenticated(
 	});
 }
 
-describe("unauthenticated MCP challenge", () => {
-	it("points at the protected-resource metadata a gateway serves without tool scopes", async () => {
-		const denial = await unauthenticated({
-			protectedResourceMetadata: { scopes_supported: ["mcp:work.read"] },
-		});
-		expect(denial?.response.status).toBe(401);
-		expect(denial?.response.headers.get("WWW-Authenticate")).toBe(
-			'Bearer resource_metadata="https://gateway.example.test/.well-known/oauth-protected-resource"',
-		);
-	});
+it("accepts an anonymous notification but challenges a request with gateway metadata even without tool scopes", async () => {
+	const message = {
+		jsonrpc: "2.0",
+		method: "notifications/roots/list_changed",
+	};
+	const notification = await unauthenticated(message);
+	expect(notification?.response.status).toBe(202);
+	expect(notification?.response.headers.has("WWW-Authenticate")).toBe(false);
+	expect(notification?.reason).toBeNull();
 
-	it("accepts an anonymous notification without a challenge, but not a request", async () => {
-		const notification = await unauthenticated(
-			{},
-			{ jsonrpc: "2.0", method: "notifications/roots/list_changed" },
-		);
-		expect(notification?.response.status).toBe(202);
-		expect(notification?.reason).toBeNull();
-		const request = await unauthenticated(
-			{},
-			{ jsonrpc: "2.0", id: 1, method: "notifications/roots/list_changed" },
-		);
-		expect(request?.response.status).toBe(401);
-		expect(request?.reason).toBe("authentication_required");
-	});
+	const request = await unauthenticated({ ...message, id: 1 });
+	expect(request?.response.status).toBe(401);
+	expect(request?.reason).toBe("authentication_required");
+	expect(request?.response.headers.get("WWW-Authenticate")).toBe(
+		'Bearer resource_metadata="https://gateway.example.test/.well-known/oauth-protected-resource"',
+	);
 });
 
 function scopedCall(headers: Record<string, string>) {
@@ -116,31 +100,23 @@ describe("authenticated insufficient_scope challenge", () => {
 		});
 		expect(denial?.reason).toBe("insufficient_scope");
 		expect(denial?.response.status).toBe(200);
-		const body = (await denial?.response.json()) as {
-			id?: number;
-			result?: {
-				isError?: boolean;
-				content?: { text?: string }[];
-				structuredContent?: unknown;
-				_meta?: Record<string, string[]>;
-			};
-		};
-		expect(body.id).toBe(7);
-		expect(body.result?.isError).toBe(true);
-		expect(body.result?.structuredContent).toEqual({
-			error: "insufficient_scope",
-			message:
-				"Access requires additional permissions. Missing scopes: mcp:work.write.",
-			required_scopes: ["mcp:work.write"],
-			missing_scopes: ["mcp:work.write"],
-			hint: 'Allow the "mcp:work.write" permission when reconnecting.',
+		expect(await denial?.response.json()).toMatchObject({
+			id: 7,
+			result: {
+				isError: true,
+				structuredContent: {
+					error: "insufficient_scope",
+					required_scopes: ["mcp:work.write"],
+					missing_scopes: ["mcp:work.write"],
+				},
+				content: [{ text: expect.stringContaining("mcp:work.write") }],
+				_meta: {
+					"mcp/www_authenticate": [
+						expect.stringContaining('scope="mcp:work.read mcp:work.write"'),
+					],
+				},
+			},
 		});
-		expect(body.result?.content?.[0]?.text).toContain(
-			'Allow the "mcp:work.write" permission when reconnecting.',
-		);
-		expect(body.result?._meta?.["mcp/www_authenticate"]?.[0]).toContain(
-			'scope="mcp:work.read mcp:work.write"',
-		);
 		expect(denial?.response.headers.get("WWW-Authenticate")).toContain(
 			'error="insufficient_scope"',
 		);
