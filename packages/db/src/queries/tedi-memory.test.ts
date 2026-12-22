@@ -76,13 +76,15 @@ async function fixture(store: "d1" | "postgres") {
 
 for (const store of ["d1", "postgres"] as const)
 	describe(`tedi memory documents (${store})`, () => {
-		it("stores one change per base version and keeps other tedis and organizations apart", async () => {
+		it("rejects competing writes and prunes only the changed document's history", async () => {
 			const { db, append } = await fixture(store);
-			expect(await append({})).toBe(true);
-			// A second change made from the same base loses and stores nothing.
+			await append({});
 			expect(await append({ sections: { project: "late" } })).toBe(false);
-			expect(await append({ tediId: "other-tedi" })).toBe(true);
-			expect(await append({ organizationId: "other-org" })).toBe(true);
+			const neighbors = [
+				{ tediId: "other-tedi" },
+				{ organizationId: "other-org" },
+			];
+			for (const neighbor of neighbors) await append(neighbor);
 
 			const scope = {
 				organizationId: "org",
@@ -100,6 +102,18 @@ for (const store of ["d1", "postgres"] as const)
 			expect(
 				await listTediMemoryDocumentVersions(db, { ...scope, limit: 10 }),
 			).toHaveLength(1);
+
+			for (let baseVersion = 1; baseVersion < 5; baseVersion++)
+				await append({ baseVersion });
+			const versions = await listTediMemoryDocumentVersions(db, {
+				...scope,
+				limit: 10,
+			});
+			expect(versions.map((row) => row.version)).toEqual([5, 4, 3]);
+			for (const neighbor of neighbors)
+				expect(
+					await getCurrentTediMemoryDocument(db, { ...scope, ...neighbor }),
+				).toMatchObject({ version: 1 });
 		});
 
 		it("refuses and undoes a shared write once the organization's memory moves", async () => {
@@ -166,20 +180,6 @@ for (const store of ["d1", "postgres"] as const)
 				}),
 			).toBe(true);
 			expect(await append({ baseVersion: 1 }, fenced)).toBe(true);
-		});
-
-		it("drops versions older than the number it keeps", async () => {
-			const { db, append } = await fixture(store);
-			for (let base = 0; base < 5; base++)
-				expect(await append({ baseVersion: base })).toBe(true);
-			const versions = await listTediMemoryDocumentVersions(db, {
-				organizationId: "org",
-				tediId: "tedi",
-				kind: "core",
-				name: "core",
-				limit: 10,
-			});
-			expect(versions.map((row) => row.version)).toEqual([5, 4, 3]);
 		});
 
 		it("lists each note once at its newest version and leaves removed notes out", async () => {
