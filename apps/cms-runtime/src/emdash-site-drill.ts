@@ -1,90 +1,20 @@
-import { durableObjectIdFromName } from "@tedix/worker-kit/durable-objects";
 import { createHash } from "node:crypto";
 import { readSiteDrillCapture } from "./cms-site-drill-capture";
-import {
-	insertSiteDrillSentinel,
-	type CmsSiteDrillProof,
-} from "./cms-site-drill-database";
-import {
-	readSiteDrillIdentity,
-	type CmsSiteDrillIdentity,
-} from "./cms-site-drill-identity";
+import { insertSiteDrillSentinel } from "./cms-site-drill-database";
 import {
 	readSiteDrillReceipt,
 	writeSiteDrillReceipt,
 } from "./cms-site-drill-receipt";
 import { readRecoveryAuthority } from "./cms-recovery-authority";
-import { type Env } from "./env";
-import type { EmDashDB } from "./emdash-db";
 import { digestCmsSiteSqlite } from "./emdash-digest";
-
-export interface EmDashContext {
-	ctx: DurableObjectState;
-	env: Pick<
-		Env,
-		| "DB_DO"
-		| "RECOVERY_STORAGE"
-		| "CORE_STORE"
-		| "CORE_HYPERDRIVE"
-		| "PLATFORM_DB"
-		| "TENANT_BUNDLES"
-	>;
-}
-
-export interface CmsSiteDrillDigestProof extends CmsSiteDrillProof {
-	databaseDigest: string;
-	schedulerHeartbeatValue: string | null;
-	schedulerHeartbeatRevision: string | null;
-}
-
-export function siteDrillEnv(env: unknown): EmDashContext["env"] {
-	return env as EmDashContext["env"];
-}
-
-async function siteDrill(object: EmDashContext): Promise<CmsSiteDrillIdentity> {
-	const drill = await readSiteDrillIdentity(object.env.RECOVERY_STORAGE);
-	if (!drill) throw new Error("CMS site restore drill is not configured");
-	if (
-		object.ctx.id.toString() !==
-		durableObjectIdFromName(object.env.DB_DO, object.env, drill.slug).toString()
-	)
-		throw new Error("CMS site restore drill object identity mismatch");
-	return drill;
-}
-
-function siteDrillPrimary(
-	object: EmDashContext,
-):
-	| Pick<
-			EmDashDB,
-			| "readSiteDrillProof"
-			| "prepareSiteDrillMutation"
-			| "scheduleSiteDrillRestore"
-			| "restartSiteDrill"
-			| "scheduleSiteDrillUndo"
-			| "scheduleSiteDrillFinalRestore"
-	  >
-	| undefined {
-	return (object.ctx.storage as DurableObjectStorage & { primary?: EmDashDB })
-		.primary;
-}
-
-function siteDrillSentinel(object: EmDashContext): "absent" | "after" {
-	const found = object.ctx.storage.sql
-		.exec<{ name: string }>(
-			"SELECT name FROM sqlite_master WHERE type = 'table' AND name = '_tedix_cms_restore_drill'",
-		)
-		.toArray();
-	if (!found.length) return "absent";
-	const row = object.ctx.storage.sql
-		.exec<{ state: string }>(
-			"SELECT state FROM _tedix_cms_restore_drill WHERE id = 1",
-		)
-		.toArray()[0];
-	if (row?.state !== "after")
-		throw new Error("CMS site restore drill sentinel invalid");
-	return "after";
-}
+import {
+	siteDrill,
+	siteDrillPrimary,
+	siteDrillSentinel,
+	type CmsSiteDrillDigestProof,
+	type EmDashContext,
+} from "./emdash-site-drill-identity";
+import type { Env } from "./env";
 
 /** Fixed-site SQL proof; every RPC checks the actual Durable Object id. */
 export async function readSiteDrillProof(

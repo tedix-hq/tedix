@@ -32,7 +32,11 @@ import {
 	type DoQueryStatement,
 } from "./emdash-db-sql";
 import * as siteDrill from "./emdash-site-drill";
-import type { CmsSiteDrillDigestProof } from "./emdash-site-drill";
+import {
+	siteDrillEnv,
+	type CmsSiteDrillDigestProof,
+	type EmDashContext,
+} from "./emdash-site-drill-identity";
 import * as pitr from "./emdash-pitr-self-test";
 import * as restore from "./emdash-site-restore";
 import { digestCmsRecoverySqlite } from "./emdash-digest";
@@ -44,11 +48,8 @@ export type {
 	EmDashDBStub,
 } from "./emdash-db-sql";
 
-function databaseObject(
-	ctx: DurableObjectState,
-	env: unknown,
-): siteDrill.EmDashContext {
-	return { ctx, env: siteDrill.siteDrillEnv(env) };
+function databaseObject(ctx: DurableObjectState, env: unknown): EmDashContext {
+	return { ctx, env: siteDrillEnv(env) };
 }
 
 /** Tenant data is the whole slug-named object. Delete its storage atomically
@@ -61,7 +62,7 @@ export class EmDashDB extends EmdashSqlDB {
 		if (
 			this.ctx.id.toString() !==
 			durableObjectIdFromName(
-				siteDrill.siteDrillEnv(this.env).DB_DO,
+				siteDrillEnv(this.env).DB_DO,
 				this.env,
 				`published-fallback:${slug}`,
 			).toString()
@@ -81,7 +82,7 @@ export class EmDashDB extends EmdashSqlDB {
 		run: () => Promise<T>,
 	): Promise<T> {
 		const token = crypto.randomUUID();
-		const fallback = publishedFallback(siteDrill.siteDrillEnv(this.env), slug);
+		const fallback = publishedFallback(siteDrillEnv(this.env), slug);
 		await fallback.publishedFallback(slug, { action: "block", token });
 		try {
 			return await run();
@@ -248,7 +249,7 @@ export class EmDashDB extends EmdashSqlDB {
 				this.pageCacheLastTarget = entryBucket;
 				try {
 					await rotateCmsSitePageCacheRevision(
-						cmsQueryDb(siteDrill.siteDrillEnv(this.env)),
+						cmsQueryDb(siteDrillEnv(this.env)),
 						{ ...identity, revision: crypto.randomUUID(), entryBucket },
 					);
 				} catch (error) {

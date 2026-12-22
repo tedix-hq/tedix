@@ -23,7 +23,7 @@ import {
 } from "./cms-recovery-manifest";
 import { cmsRecoveryPrefix } from "./cms-recovery-storage";
 import { type Env } from "./env";
-import type { EmDashContext } from "./emdash-site-drill";
+import type { EmDashContext } from "./emdash-site-drill-identity";
 import type { EmDashDB } from "./emdash-db";
 import type { PermitContext } from "./emdash-permits";
 import { digestCmsRecoverySqlite } from "./emdash-digest";

@@ -4,7 +4,7 @@ import {
 	THEME_PREVIEW_DATABASE_NAME,
 } from "./theme-preview-sqlite";
 import type { CmsRestoreFenceIdentity } from "./tenant-restore-permit-queries";
-import type { EmDashContext } from "./emdash-site-drill";
+import type { EmDashContext } from "./emdash-site-drill-identity";
 import type { DoQueryStatement, EmDashDBStub } from "./emdash-db";
 
 /** A preview copy lives this long after its last request, capped by the candidate's expiry. */

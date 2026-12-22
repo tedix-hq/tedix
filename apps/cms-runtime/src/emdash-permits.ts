@@ -15,7 +15,7 @@ import type {
 	CollectionDeletionGuardResult,
 } from "emdash";
 import { checkCmsRestoreWriteAdmission } from "@tedix/db/queries/cms-restore-fences/permits";
-import type { EmDashContext } from "./emdash-site-drill";
+import type { EmDashContext } from "./emdash-site-drill-identity";
 import {
 	PLAIN_SELECT_PATTERN,
 	type EmDashDBStub,

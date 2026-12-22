@@ -5,7 +5,7 @@ import {
 	type CmsPitrSelfTestReceipt,
 } from "./cms-pitr-self-test-workflow";
 import { type Env } from "./env";
-import type { EmDashContext } from "./emdash-site-drill";
+import type { EmDashContext } from "./emdash-site-drill-identity";
 import type { EmDashDB } from "./emdash-db";
 
 function pitrSelfTestEnv(
