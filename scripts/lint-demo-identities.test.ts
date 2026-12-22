@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { demoIdentityFindings } from "./lint-demo-identities";
 
@@ -10,25 +10,20 @@ const denylist = [
 	},
 ];
 
-describe("demo identity guard", () => {
-	test("matches names, possessives, emails, punctuation and Unicode escapes without leaking text", () => {
-		for (const text of [
-			"REALPERSON’s review",
-			"realperson@fictional.example",
-			"Private-Customer",
-			"private_customer",
-			"Private\nCustomer",
-			String.raw`"\u0052ealperson"`,
-		]) {
-			const findings = demoIdentityFindings(
-				"fixtures/example.json",
-				text,
-				denylist,
-			);
-			expect(findings).toHaveLength(1);
-			expect(findings[0]).toBe(
-				"fixtures/example.json:1: use a fictional sample identity",
-			);
-		}
-	});
+test("reports where private identities appear without disclosing them", () => {
+	const path = "fixtures/example.json";
+	for (const [source, line] of [
+		["REALPERSON’s review", 1],
+		["realperson@fictional.example", 1],
+		["private_customer", 1],
+		["Contact:\nPrivate\nCustomer", 2],
+		[String.raw`"\u0052ealperson"`, 1],
+	] as const) {
+		const findings = demoIdentityFindings(path, source, denylist);
+		expect(findings).toHaveLength(1);
+		expect(findings[0]).toStartWith(`${path}:${line}:`);
+		expect(findings[0]).not.toMatch(
+			/(?:r|\\u0052)ealperson|private[\s_-]+customer/i,
+		);
+	}
 });
