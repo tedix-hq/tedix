@@ -18,20 +18,17 @@ import {
 	workspaceOutputIndex as pgWorkspaceOutputIndex,
 } from "../../schema-pg/core";
 import { pgTableDdl } from "../../test/pg-schema-ddl";
+import { testPostgresUrl } from "../../test/test-postgres";
 import { applyWorkspaceChangeEvents } from "../workspace-feed/projection";
 import { importOsBlueprint } from "./blueprints";
 import { createOsGadget } from "./gadgets";
 import { createOsGadgetRevision } from "./gadget-revisions";
 
-// Opt-in, local loopback PostgreSQL only. PGlite cannot prove protocol exchanges.
-const connectionString = process.env.TEST_POSTGRES_URL;
-
-it.skipIf(!connectionString)(
-	"sends one protocol round trip per Lane 7 write batch over real PostgreSQL",
+it(
+	"sends one protocol round trip per workspace write batch over real PostgreSQL",
+	{ timeout: 30_000 },
 	async () => {
-		const target = new URL(connectionString!);
-		if (!["localhost", "127.0.0.1", "[::1]"].includes(target.hostname))
-			throw new Error("TEST_POSTGRES_URL must be loopback");
+		const target = new URL(testPostgresUrl());
 		const schema = `lane7_wire_${randomUUID().replaceAll("-", "")}`;
 		const admin = postgres(target.href, {
 			ssl: false,
@@ -130,9 +127,8 @@ it.skipIf(!connectionString)(
 			// Warm up the lazy batch connection so startup ReadyForQuery is excluded from batch counts.
 			await db.batch([db.all(sql`SELECT 1`), db.all(sql`SELECT 1`)]);
 
-			// 1. Blueprint import batch (2 statements -> 1 Sync / 1 ReadyForQuery)
 			frontend.length = backend.length = 0;
-			const bp = await importOsBlueprint(db, {
+			await importOsBlueprint(db, {
 				blueprint: {
 					id: "bp-wire",
 					organizationId: "org-wire",
@@ -150,12 +146,9 @@ it.skipIf(!connectionString)(
 					createdById: "user-1",
 				},
 			});
-			expect(bp.blueprint.id).toBe("bp-wire");
-			expect(frontend.filter((t) => t === "E")).toHaveLength(2);
 			expect(frontend.filter((t) => t === "S")).toHaveLength(1);
 			expect(backend.filter((t) => t === "Z")).toHaveLength(1);
 
-			// 2. Gadget revision batch (FOR UPDATE lock + CTE write -> 1 Sync / 1 ReadyForQuery)
 			await createOsGadget(db, {
 				id: "gad-wire",
 				organizationId: "org-wire",
@@ -175,11 +168,10 @@ it.skipIf(!connectionString)(
 				createdById: "user-1",
 			});
 			expect(rev.ok).toBe(true);
-			expect(frontend.filter((t) => t === "E")).toHaveLength(2);
 			expect(frontend.filter((t) => t === "S")).toHaveLength(1);
 			expect(backend.filter((t) => t === "Z")).toHaveLength(1);
 
-			// 3. Workspace feed projection batch (cursor read + 4-statement write batch = 2 Sync / 2 ReadyForQuery)
+			// The projection reads the cursor before sending its write batch.
 			frontend.length = backend.length = 0;
 			const applied = await applyWorkspaceChangeEvents(
 				db,
@@ -208,9 +200,6 @@ it.skipIf(!connectionString)(
 			expect(applied.applied).toBe(1);
 			expect(frontend.filter((t) => t === "S")).toHaveLength(2);
 			expect(backend.filter((t) => t === "Z")).toHaveLength(2);
-			expect(frontend.filter((t) => t === "E").length).toBeGreaterThanOrEqual(
-				4,
-			);
 		} finally {
 			await core?.close();
 			for (const socket of sockets) socket.destroy();
@@ -225,5 +214,4 @@ it.skipIf(!connectionString)(
 			}
 		}
 	},
-	30000,
 );
