@@ -1,12 +1,12 @@
 import { DatabaseSync } from "node:sqlite";
-import { eq, sql } from "drizzle-orm";
-import { describe, expect, it } from "vite-plus/test";
+import { eq } from "drizzle-orm";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import { skillUsageEvents } from "../schema/cognitive";
 import { tediCronExecutions } from "../schema/cron-executions";
 import { createD1Facade } from "../test/d1-facade";
-import { createMigratedPGlite } from "../test/pglite-facade";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { tableDdl } from "../test/schema-ddl";
 import { eventLedgerCutoffProblem } from "./event-ledger-archive/policy";
 import {
@@ -17,8 +17,22 @@ import {
 	restoreEventLedgerPage,
 } from "./event-ledger-archive/staging";
 
-function store() {
+async function coreStore() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations(id,name,slug) VALUES ('org_a','A','a'), ('org_b','B','b');
+		INSERT INTO tedis(id,organization_id,name,slug,status) VALUES
+			('tedi_1','org_a','T','t','active'), ('tedi_2','org_b','U','u','active');
+		INSERT INTO skill_entries(id,organization_id,title,content) VALUES
+			('skill_1','org_a','One','one'), ('skill_2','org_b','Two','two');
+	`);
+	return db;
+}
+
+function logStore() {
 	const sqlite = new DatabaseSync(":memory:");
+	onTestFinished(() => sqlite.close());
 	sqlite.exec(
 		[skillUsageEvents, tediCronExecutions]
 			.flatMap((t) => tableDdl(t, { foreignKeys: false }))
@@ -46,8 +60,8 @@ const scope: EventLedgerScope = {
 };
 
 async function parity(
-	core: ReturnType<typeof store>,
-	logs: ReturnType<typeof store>,
+	core: Awaited<ReturnType<typeof coreStore>>,
+	logs: ReturnType<typeof logStore>,
 ) {
 	let carry;
 	let after: { at: string; id: string } | undefined;
@@ -77,8 +91,9 @@ const cronRun = (id: string, status: "running" | "success" | "failure") => ({
 
 describe("event ledger staging", () => {
 	it("copies one organization's rows before the cutoff, across pages, and keeps core", async () => {
-		const core = store();
-		const logs = store();
+		const core = await coreStore();
+		const events = coreTable(core, skillUsageEvents);
+		const logs = logStore();
 		const rows = Array.from({ length: 130 }, (_, i) =>
 			usage(`u${String(i).padStart(3, "0")}`, "2026-01-15 10:00:00"),
 		);
@@ -86,12 +101,13 @@ describe("event ledger staging", () => {
 			...rows,
 			usage("other_org", "2026-01-15 10:00:00", {
 				organizationId: "org_b",
+				tediId: "tedi_2",
+				skillId: "skill_2",
 			}),
 			// Same day as the cutoff in SQL timestamp form stays in core.
 			usage("cutoff_day", "2026-03-01 00:00:01"),
 		];
-		for (let i = 0; i < all.length; i += 5)
-			await core.insert(skillUsageEvents).values(all.slice(i, i + 5));
+		await core.insert(events).values(all);
 		const before = await parity(core, logs);
 		expect(before.missingInLogs).toBe(rows.length);
 
@@ -108,7 +124,7 @@ describe("event ledger staging", () => {
 		expect(archived.map(({ id }) => id).sort()).toEqual(
 			rows.map(({ id }) => id),
 		);
-		expect(await core.select().from(skillUsageEvents)).toHaveLength(all.length);
+		expect(await core.select().from(events)).toHaveLength(all.length);
 		expect(await parity(core, logs)).toMatchObject({
 			coreRows: rows.length,
 			logsRows: rows.length,
@@ -120,40 +136,48 @@ describe("event ledger staging", () => {
 		});
 	});
 
-	it("verifies ids held by a historical partition and stops on a divergent copy", async () => {
-		const core = store();
-		const writer = store();
-		const old = store();
-		const archived = usage("a", "2026-01-01T00:00:00.000Z");
-		await core
-			.insert(skillUsageEvents)
-			.values([archived, usage("b", "2026-01-02T00:00:00.000Z")]);
-		await old.insert(skillUsageEvents).values(archived);
-		await copyEventLedgerPage(core, writer, [old], scope);
-		expect(
-			await writer.select({ id: skillUsageEvents.id }).from(skillUsageEvents),
-		).toEqual([{ id: "b" }]);
+	it.each(["writer", "sealed"])(
+		"skips archived ids and refuses a divergent %s copy",
+		async (partition) => {
+			const core = await coreStore();
+			const writer = logStore();
+			const old = logStore();
+			const archived = usage("a", "2026-01-01T00:00:00.000Z");
+			await core
+				.insert(coreTable(core, skillUsageEvents))
+				.values([archived, usage("b", "2026-01-02T00:00:00.000Z")]);
+			await old.insert(skillUsageEvents).values(archived);
+			await copyEventLedgerPage(core, writer, [old], scope);
+			expect(
+				await writer.select({ id: skillUsageEvents.id }).from(skillUsageEvents),
+			).toEqual([{ id: "b" }]);
 
-		await writer
-			.update(skillUsageEvents)
-			.set({ outcome: "failure" })
-			.where(eq(skillUsageEvents.id, "b"));
-		await expect(
-			copyEventLedgerPage(core, writer, [old], scope),
-		).rejects.toThrow(EventLedgerArchiveError);
-		const { totals } = await readEventLedgerParity(core, [writer, old], scope);
-		expect(totals).toMatchObject({ logsRows: 2, divergentRows: 1 });
-	});
+			await (partition === "sealed" ? old : writer)
+				.update(skillUsageEvents)
+				.set({ outcome: "failure" })
+				.where(eq(skillUsageEvents.id, partition === "sealed" ? "a" : "b"));
+			await expect(
+				copyEventLedgerPage(core, writer, [old], scope),
+			).rejects.toThrow(EventLedgerArchiveError);
+			const { totals } = await readEventLedgerParity(
+				core,
+				[writer, old],
+				scope,
+			);
+			expect(totals).toMatchObject({ logsRows: 2, divergentRows: 1 });
+		},
+	);
 
 	it("copies only finished cron runs keyed by org_id", async () => {
-		const core = store();
-		const logs = store();
+		const core = await coreStore();
+		const logs = logStore();
 		await core
-			.insert(tediCronExecutions)
+			.insert(coreTable(core, tediCronExecutions))
 			.values([
 				cronRun("done", "success"),
 				cronRun("failed", "failure"),
 				cronRun("open", "running"),
+				{ ...cronRun("foreign", "success"), orgId: "org_b", tediId: "tedi_2" },
 			]);
 		await copyEventLedgerPage(core, logs, [], cronScope);
 		const archived = await logs
@@ -163,8 +187,9 @@ describe("event ledger staging", () => {
 	});
 
 	it("restores missing rows into core without overwriting or bypassing replay guards", async () => {
-		const core = store();
-		const logs = store();
+		const core = await coreStore();
+		const events = coreTable(core, skillUsageEvents);
+		const logs = logStore();
 		const kept = usage("kept", "2026-01-01T00:00:00.000Z");
 		const lost = usage("lost", "2026-01-02T00:00:00.000Z");
 		await logs
@@ -178,9 +203,8 @@ describe("event ledger staging", () => {
 		const replay = usage("replay", "2026-04-01T00:00:00.000Z", {
 			runId: "run_guarded",
 		});
-		await core.insert(skillUsageEvents).values([kept, replay]);
-		const readCore = () =>
-			core.select().from(skillUsageEvents).orderBy(skillUsageEvents.id);
+		await core.insert(events).values([kept, replay]);
+		const readCore = () => core.select().from(events).orderBy(events.id);
 		const before = await readCore();
 		const [keptInCore, replayInCore] = before;
 
@@ -215,42 +239,44 @@ describe("event ledger staging", () => {
 	});
 
 	it("copies from core Postgres to LOGS_DB with equal digests and restores with core foreign keys", async () => {
-		const fixture = await createMigratedPGlite();
-		try {
-			const core = fixture.db;
-			await core.run(
-				sql`INSERT INTO organizations(id,name,slug) VALUES ('org_a','A','a')`,
-			);
-			await core.run(
-				sql`INSERT INTO tedis(id,organization_id,name,slug,status) VALUES ('tedi_1','org_a','T','t','active')`,
-			);
-			const crons = coreTable(core, tediCronExecutions);
-			await core.insert(crons).values({
-				...cronRun("finished", "success"),
-				finishedAt: "2026-01-01T00:01:00.000Z",
-				transitions: { z: 1, a: [2, { y: null, b: "x" }] },
-			});
-			const original = await core.select().from(crons);
-			const logs = store();
-			await copyEventLedgerPage(core, logs, [], cronScope);
-			const { totals } = await readEventLedgerParity(core, [logs], cronScope);
-			expect(totals.logsDigest).toBe(totals.coreDigest);
+		const core = await coreStore();
+		const crons = coreTable(core, tediCronExecutions);
+		await core.insert(crons).values({
+			...cronRun("finished", "success"),
+			finishedAt: "2026-01-01T00:01:00.000Z",
+			transitions: { z: 1, a: [2, { y: null, b: "x" }] },
+		});
+		const original = await core.select().from(crons);
+		const logs = logStore();
+		await copyEventLedgerPage(core, logs, [], cronScope);
+		const { totals } = await readEventLedgerParity(core, [logs], cronScope);
+		expect(totals.logsDigest).toBe(totals.coreDigest);
 
-			await core.delete(crons).where(eq(crons.id, "finished"));
-			expect(
-				await restoreEventLedgerPage(core, [logs], cronScope, false),
-			).toMatchObject({
-				restoredRows: 1,
-			});
-			expect(await core.select().from(crons)).toEqual(original);
-			expect(
-				await restoreEventLedgerPage(core, [logs], cronScope, false),
-			).toMatchObject({
-				alreadyInCore: 1,
-				restoredRows: 0,
-			});
-		} finally {
-			await fixture.close();
-		}
-	}, 60000);
+		await core.delete(crons).where(eq(crons.id, "finished"));
+		expect(
+			await restoreEventLedgerPage(core, [logs], cronScope, false),
+		).toMatchObject({
+			restoredRows: 1,
+		});
+		expect(await core.select().from(crons)).toEqual(original);
+		expect(
+			await restoreEventLedgerPage(core, [logs], cronScope, false),
+		).toMatchObject({
+			alreadyInCore: 1,
+			restoredRows: 0,
+		});
+		await logs.insert(tediCronExecutions).values({
+			...cronRun("orphan", "success"),
+			tediId: "missing",
+		});
+		await expect(
+			restoreEventLedgerPage(core, [logs], cronScope, false),
+		).rejects.toMatchObject({
+			cause: {
+				code: "23503",
+				constraint: "tedi_cron_executions_tedi_id_tedis_id_fk",
+			},
+		});
+		expect(await core.select().from(crons)).toEqual(original);
+	});
 });
