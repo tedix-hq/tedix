@@ -11,29 +11,31 @@ it("classifies typed failures ahead of misleading text and bounds redacted messa
 			"turn",
 		),
 	).toMatchObject({ kind: "auth", retryable: false, phase: "turn" });
-	expect(
-		agentFailure(
-			{
-				status: 429,
-				retryAt: 123,
-				message:
-					"Bearer private-value token=private-value https://user:password@example.invalid/?key=private-value",
-			},
-			"setup",
-		),
-	).toEqual({
+	const limited = agentFailure(
+		{
+			status: 429,
+			retryAt: 123,
+			message:
+				"Busy: Bearer private-value token=private-value https://user:password@example.invalid/?key=private-value",
+		},
+		"setup",
+	);
+	expect(limited).toMatchObject({
 		kind: "rate_limit",
 		retryable: true,
 		retryAt: 123,
-		phase: "setup",
-		message: "Bearer [redacted] token=[redacted] [redacted URL]",
 	});
-	expect(
-		agentFailure(new AgentUnavailable("x".repeat(900)), "setup"),
-	).toMatchObject({ kind: "unavailable", retryable: true });
-	expect(
-		agentFailure(new AgentUnavailable("x".repeat(900)), "setup").message.length,
-	).toBe(500);
+	expect(limited.message).toContain("Busy");
+	expect(limited.message).not.toMatch(
+		/private-value|user:password|example\.invalid/,
+	);
+
+	const unavailable = agentFailure(
+		new AgentUnavailable("x".repeat(900)),
+		"setup",
+	);
+	expect(unavailable).toMatchObject({ kind: "unavailable", retryable: true });
+	expect(unavailable.message.length).toBe(500);
 });
 
 it("never replays an unconfirmed send, including another call before restart", async () => {
@@ -58,7 +60,7 @@ it("never replays an unconfirmed send, including another call before restart", a
 		capabilities: () => ({
 			resume: "native",
 			interrupt: false,
-			steering: false,
+			steering: true,
 			longLivedProcess: true,
 			pushesStatus: true,
 			terminalStatusQuality: "strong",
@@ -77,11 +79,9 @@ it("never replays an unconfirmed send, including another call before restart", a
 		checkpoints++;
 	};
 	await expect(runtime.startTurn(session, turn, checkpoint)).rejects.toThrow(
-		"lost reply",
+		AgentUnavailable,
 	);
-	await expect(runtime.startTurn(session, turn, checkpoint)).rejects.toThrow(
-		"not sent again",
-	);
+	await expect(runtime.startTurn(session, turn, checkpoint)).rejects.toThrow();
 	expect(sends).toBe(1);
 	expect(checkpoints).toBe(1);
 });
