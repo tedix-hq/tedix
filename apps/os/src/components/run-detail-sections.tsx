@@ -19,23 +19,51 @@ import {
 import { Empty } from "@/components/kumo/empty";
 import { MetricGrid, MetricItem } from "@/components/kumo/metric-grid";
 import { PageSection } from "@/components/kumo/page";
+import { DetailFact, DetailFacts } from "@/components/kumo/page-shell";
 import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import { findSkillDefinitionHealth } from "@/components/run-definition-health";
 import {
 	RunDetailSectionHeader,
+	RunWorkItemLink,
 	type QueryState,
 } from "@/components/run-detail-supporting-records";
 import { RunReconciliationPanel } from "@/components/run-trace";
 import type { osApi } from "@/lib/api";
 import { callCostRunReading, queryReading } from "@/lib/cost-reading";
 import { formatCount } from "@/lib/format";
-import { formatDurationMs } from "@/lib/time";
+import { absoluteTime, formatDurationMs } from "@/lib/time";
 
-export {
-	RunSupportingRecords,
-	RunWorkItemLink,
-} from "@/components/run-detail-supporting-records";
+export function RunSummary({
+	run,
+	assistantName,
+}: {
+	run: Pick<SkillRun, "startedAt" | "completedAt" | "workItemId">;
+	assistantName: string;
+}) {
+	return (
+		<DetailFacts>
+			<DetailFact label="Assistant">{assistantName}</DetailFact>
+			{run.startedAt && (
+				<DetailFact label="Started">
+					<time dateTime={run.startedAt}>{absoluteTime(run.startedAt)}</time>
+				</DetailFact>
+			)}
+			{run.completedAt && (
+				<DetailFact label="Finished">
+					<time dateTime={run.completedAt}>
+						{absoluteTime(run.completedAt)}
+					</time>
+				</DetailFact>
+			)}
+			{run.workItemId && (
+				<DetailFact label="Work Item">
+					<RunWorkItemLink workItemId={run.workItemId} />
+				</DetailFact>
+			)}
+		</DetailFacts>
+	);
+}
 
 export function RunErrorAlert({ error }: { error: string }) {
 	// One line on the page; the full stored text stays in Details.

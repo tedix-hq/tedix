@@ -1,38 +1,27 @@
-import { ArrowCounterClockwise, Prohibit } from "@phosphor-icons/react";
+import { Prohibit } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { RunStatusChip } from "@/components/activity-runs";
 import { DetailUnavailable } from "@/components/detail-unavailable";
 import { Alert, AlertDescription } from "@/components/kumo/alert";
-import {
-	AlertDialog,
-	AlertDialogAction,
-	AlertDialogCancel,
-	AlertDialogContent,
-	AlertDialogDescription,
-	AlertDialogFooter,
-	AlertDialogHeader,
-	AlertDialogTitle,
-	AlertDialogTrigger,
-} from "@/components/kumo/alert-dialog";
 import { Button } from "@/components/kumo/button";
 import { DropdownMenuItem } from "@/components/kumo/dropdown-menu";
 import { Empty } from "@/components/kumo/empty";
 import { PageBack } from "@/components/kumo/page";
+import { DetailLayout } from "@/components/kumo/page-shell";
 import {
-	DetailFact,
-	DetailFacts,
-	DetailLayout,
-} from "@/components/kumo/page-shell";
+	RunCancelDialog,
+	RunRetryDialog,
+} from "@/components/run-detail-actions";
 import {
 	RunCostsSection,
 	RunErrorAlert,
-	RunSupportingRecords,
+	RunSummary,
 	RunTechnicalSection,
-	RunWorkItemLink,
 	runCostReading,
 } from "@/components/run-detail-sections";
+import { RunSupportingRecords } from "@/components/run-detail-supporting-records";
 import { RunStepGates } from "@/components/run-step-gates";
 import {
 	SkillRunStepsSection,
@@ -63,7 +52,6 @@ import {
 import { osQueryKeys } from "@/lib/os-query-options";
 import { tediCallCostsQueryOptions } from "@/lib/query-options/billing";
 import { errorMessage, isNotFoundError } from "@/lib/orpc-error";
-import { absoluteTime } from "@/lib/time";
 import { useDocumentTitle } from "@/lib/use-document-title";
 import { useTediNames } from "@/lib/use-tedi-names";
 
@@ -317,43 +305,11 @@ function RunDetail({ runId }: { runId: string }) {
 			}
 			actions={
 				run.status === "failed" ? (
-					<AlertDialog>
-						<AlertDialogTrigger
-							render={
-								<Button
-									variant="outline"
-									icon={<ArrowCounterClockwise size={15} />}
-									disabled={!retryCandidate || retryRun.isPending}
-									title={
-										retryCandidate
-											? "Retry in a new run"
-											: "No engine-verified retry candidate"
-									}
-								/>
-							}
-						>
-							Retry
-						</AlertDialogTrigger>
-						<AlertDialogContent>
-							<AlertDialogHeader>
-								<AlertDialogTitle>Retry this failed run?</AlertDialogTitle>
-								<AlertDialogDescription>
-									This uses the engine-verified retry token and starts a new
-									run. It does not generically restart an arbitrary run.
-								</AlertDialogDescription>
-							</AlertDialogHeader>
-							<AlertDialogFooter>
-								<AlertDialogCancel>Keep failed</AlertDialogCancel>
-								<AlertDialogAction
-									onClick={() =>
-										retryCandidate && retryRun.mutate(retryCandidate.restartId)
-									}
-								>
-									Retry run
-								</AlertDialogAction>
-							</AlertDialogFooter>
-						</AlertDialogContent>
-					</AlertDialog>
+					<RunRetryDialog
+						restartId={retryCandidate?.restartId}
+						pending={retryRun.isPending}
+						onRetry={retryRun.mutate}
+					/>
 				) : run.status === "running" || run.status === "paused" ? (
 					<SkillRunPauseResume
 						status={run.status}
@@ -377,53 +333,18 @@ function RunDetail({ runId }: { runId: string }) {
 				) : null
 			}
 			summary={
-				<DetailFacts>
-					<DetailFact label="Assistant">
-						{tediNames[run.tediId] ?? "Assistant"}
-					</DetailFact>
-					{run.startedAt && (
-						<DetailFact label="Started">
-							<time dateTime={run.startedAt}>
-								{absoluteTime(run.startedAt)}
-							</time>
-						</DetailFact>
-					)}
-					{run.completedAt && (
-						<DetailFact label="Finished">
-							<time dateTime={run.completedAt}>
-								{absoluteTime(run.completedAt)}
-							</time>
-						</DetailFact>
-					)}
-					{run.workItemId && (
-						<DetailFact label="Work Item">
-							<RunWorkItemLink workItemId={run.workItemId} />
-						</DetailFact>
-					)}
-				</DetailFacts>
+				<RunSummary
+					run={run}
+					assistantName={tediNames[run.tediId] ?? "Assistant"}
+				/>
 			}
 			summaryLabel="Run summary"
 		>
-			<AlertDialog open={cancelable && cancelOpen} onOpenChange={setCancelOpen}>
-				<AlertDialogContent>
-					<AlertDialogHeader>
-						<AlertDialogTitle>Cancel this run?</AlertDialogTitle>
-						<AlertDialogDescription>
-							The automation will be asked to stop. Its final terminal status
-							may take a moment to arrive.
-						</AlertDialogDescription>
-					</AlertDialogHeader>
-					<AlertDialogFooter>
-						<AlertDialogCancel>Keep running</AlertDialogCancel>
-						<AlertDialogAction
-							variant="destructive"
-							onClick={() => cancelRun.mutate()}
-						>
-							Cancel run
-						</AlertDialogAction>
-					</AlertDialogFooter>
-				</AlertDialogContent>
-			</AlertDialog>
+			<RunCancelDialog
+				open={cancelable && cancelOpen}
+				onOpenChange={setCancelOpen}
+				onCancelRun={() => cancelRun.mutate()}
+			/>
 			{readError}
 
 			{actionError != null && (
