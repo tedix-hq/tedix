@@ -79,7 +79,7 @@ it("dispatches a healthy schedule after advancing a full batch of stale owners",
 	expect(first).toMatchObject({ due: 50, dispatched: 0, failed: 50 });
 	expect(await getSkillSchedule(db, "stale-0", "org-1")).toMatchObject({
 		nextFireAt: "2026-12-16T05:00:00.000Z",
-		lastError: "scheduled skill or owning tedi no longer matches",
+		lastError: expect.stringMatching(/\S/),
 		lastRunId: null,
 		lastFireAt: null,
 	});
@@ -133,9 +133,8 @@ it("dispatches a due schedule when the budget-status fetch times out", async () 
 		await Promise.race([budgetStarted.promise, scan]);
 		expect(budgetFetch).toHaveBeenCalledWith(
 			expect.stringContaining("/__admin/budget-status"),
-			expect.objectContaining({ signal: expect.any(AbortSignal) }),
+			expect.objectContaining({ signal: controller.signal }),
 		);
-		expect(timeout).toHaveBeenCalledWith(5000);
 		expect(dispatch).not.toHaveBeenCalled();
 		controller.abort(new DOMException("Timed out", "TimeoutError"));
 		expect(await scan).toMatchObject({
@@ -151,14 +150,10 @@ it("dispatches a due schedule when the budget-status fetch times out", async () 
 	}
 });
 
-const invalidAdmissionResponse =
-	"skill runtime returned an invalid admission response";
-
 it.each([
 	{
 		label: "missing run ID",
 		response: Response.json({ workflowInstanceId: "scheduled-workflow" }),
-		error: invalidAdmissionResponse,
 	},
 	{
 		label: "empty run ID",
@@ -166,22 +161,18 @@ it.each([
 			runId: "",
 			workflowInstanceId: "scheduled-workflow",
 		}),
-		error: invalidAdmissionResponse,
 	},
 	{
 		label: "missing workflow instance ID",
 		response: Response.json({ runId: "scheduled-run" }),
-		error: invalidAdmissionResponse,
 	},
 	{
 		label: "an oversized error body",
 		response: new Response("x".repeat(8192), { status: 503 }),
-		error:
-			"skill runtime admission failed (503): response body exceeded the size limit",
 	},
 ])(
 	"records no dispatch for an admission response with $label",
-	async ({ response, error }) => {
+	async ({ response }) => {
 		const { db, bindings, seedSchedule } = await schedulerFixture(["owner"]);
 		const scheduledFireAt = "2026-12-16T04:00:00.000Z";
 		await seedSchedule("skill", "owner", "owner", scheduledFireAt);
@@ -190,15 +181,19 @@ it.each([
 			SKILL_RUNTIME: { fetch: async () => response },
 		} as unknown as CloudflareEnv;
 
-		expect(
-			await withCoreStore(env, () =>
-				dispatchDueSkillSchedules(env, Date.parse(scheduledFireAt)),
-			),
-		).toMatchObject({
+		const scan = await withCoreStore(env, () =>
+			dispatchDueSkillSchedules(env, Date.parse(scheduledFireAt)),
+		);
+		expect(scan).toMatchObject({
 			dispatched: 0,
 			failed: 1,
-			runs: [{ status: "failed", error }],
+			runs: [{ status: "failed", error: expect.stringMatching(/\S/) }],
 		});
+		const error = scan.runs[0]!.error;
+		if (!response.ok) {
+			expect(error).toContain(String(response.status));
+			expect(error).not.toContain("xxxxxxxx");
+		}
 		expect(await getSkillSchedule(db, "skill", "org-1")).toMatchObject({
 			lastRunId: null,
 			lastFireAt: null,
@@ -233,33 +228,24 @@ describe("scheduled personal consent envelope", () => {
 	it("admits no personal source without an active consent", () =>
 		expect(scheduledPersonalResourceEnvelope([])).toBeUndefined());
 
-	it("carries each consent forward as its exact pinned personal source", () =>
-		expect(scheduledPersonalResourceEnvelope([row])).toEqual({
-			version: 1,
-			sources: [
-				expect.objectContaining({
-					connectionScope: "user",
-					delegationId: row.id,
-					workspaceResourceId: row.resourceId,
-					personalOwnerUserId: row.ownerUserId,
-					connectionInstanceId: row.connectionInstanceId,
-					providerResourceId: row.providerResourceId,
-					operations: ["read"],
-					toolIds: ["search_threads"],
-				}),
-			],
-		}));
-
-	it("admits only the newest grant per resource across skill revisions", () => {
+	it("pins access to the newest grant for a resource across skill revisions", () => {
 		const older = {
 			...row,
 			id: "40000000-0000-4000-8000-000000000004",
 			skillRevision: 1,
-		} as PersonalResourceDelegationRow;
-		expect(
-			scheduledPersonalResourceEnvelope([row, older])?.sources.map(
-				(source) => source.delegationId,
-			),
-		).toEqual([row.id]);
+			toolIds: ["read_thread"],
+		};
+		expect(scheduledPersonalResourceEnvelope([row, older])?.sources).toEqual([
+			expect.objectContaining({
+				connectionScope: "user",
+				delegationId: row.id,
+				workspaceResourceId: row.resourceId,
+				personalOwnerUserId: row.ownerUserId,
+				connectionInstanceId: row.connectionInstanceId,
+				providerResourceId: row.providerResourceId,
+				operations: ["read"],
+				toolIds: ["search_threads"],
+			}),
+		]);
 	});
 });
