@@ -1,10 +1,7 @@
 import { describe, expect, it, mock } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
-import {
-	notifyObserver,
-	observerSecrets,
-} from "./notify-repository-observer.mjs";
+import { notifyObserver } from "./notify-repository-observer.mjs";
 const webhookId = "11111111-2222-4333-8444-555555555555";
 const projectId = "66666666-7777-4888-8999-000000000000";
 const observerUrl = `https://api.example/webhooks/repository-observer/${webhookId}/${projectId}`;
@@ -27,10 +24,7 @@ function runScript(url: string) {
 }
 describe("observer URL in public logs", () => {
 	it("masks the URL and both ids before any other output", () => {
-		expect(observerSecrets(` ${observerUrl}\n`)).toEqual(
-			expect.arrayContaining([observerUrl, webhookId, projectId]),
-		);
-		const { stdout, status, unmasked } = runScript(observerUrl);
+		const { stdout, status, unmasked } = runScript(` ${observerUrl}\n`);
 		expect(status).toBe(1);
 		const lines = stdout.split("\n");
 		const firstOther = lines.findIndex(
