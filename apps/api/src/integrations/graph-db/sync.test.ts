@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { GraphWriter } from "./graph-writer";
 import { processProjectionBatch } from "./projection-batch";
+import type { GraphFact } from "./projection-records";
 import { processSyncEvent } from "./sync";
-import type { GraphFact } from "./types";
 
 // A case supplies only the writer methods it expects to reach; any other
 // write throws instead of passing silently.

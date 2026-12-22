@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import type { GraphFact, GraphSyncEdge } from "./types";
 import { createNeo4jGraphClient } from "./neo4j";
 import { createHttpClient, runCypherWithParams } from "./neo4j-http";
+import type { GraphFact } from "./projection-records";
+import type { GraphSyncEdge } from "./types";
 
 const config = {
 	uri: "neo4j+s://example.neo4j.io",

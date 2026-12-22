@@ -6,6 +6,14 @@
  */
 
 import { type GraphWriter, requireDecisionGraphWriter } from "./graph-writer";
+import type {
+	GraphDecision,
+	GraphDomain,
+	GraphFact,
+	GraphKnowledgeEntry,
+	GraphTedi,
+	GraphTediExpertise,
+} from "./projection-records";
 import {
 	assertCanonicalEnvelope,
 	assertCanonicalScope,
@@ -16,20 +24,14 @@ import {
 import type {
 	GraphCapability,
 	GraphCapabilityLink,
-	GraphDecision,
-	GraphDomain,
 	GraphEntity,
 	GraphEntityResolution,
-	GraphProject,
-	GraphWorkItem,
-	GraphWorkItemSource,
 	GraphEntityResolutionRevocation,
-	GraphFact,
-	GraphKnowledgeEntry,
+	GraphProject,
 	GraphSkill,
 	GraphSyncEdge,
-	GraphTedi,
-	GraphTediExpertise,
+	GraphWorkItem,
+	GraphWorkItemSource,
 	SyncEvent,
 } from "./types";
 

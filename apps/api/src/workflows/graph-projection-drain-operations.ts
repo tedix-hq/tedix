@@ -1,16 +1,18 @@
 import type { GraphProjectionOutboxEvent } from "@tedix/db/schema/graph-projection";
 import type {
-	GraphCapability,
-	GraphCapabilityLink,
 	GraphDecision,
 	GraphDomain,
-	GraphEdge,
 	GraphFact,
 	GraphKnowledgeEntry,
-	GraphDecisionEdge,
-	GraphSkill,
 	GraphTedi,
 	GraphTediExpertise,
+} from "../integrations/graph-db/projection-records";
+import type {
+	GraphCapability,
+	GraphCapabilityLink,
+	GraphDecisionEdge,
+	GraphEdge,
+	GraphSkill,
 	SyncEvent,
 	SyncOperation,
 } from "../integrations/graph-db/types";

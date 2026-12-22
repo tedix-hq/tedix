@@ -1,9 +1,5 @@
-import type {
-	GraphCapabilityLink,
-	GraphFact,
-	GraphSyncEdge,
-	GraphDecision,
-} from "./types";
+import type { GraphDecision, GraphFact } from "./projection-records";
+import type { GraphCapabilityLink, GraphSyncEdge } from "./types";
 
 const FACT_RELATION_TYPES = new Set([
 	"caused_by",

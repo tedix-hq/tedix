@@ -11,7 +11,7 @@ import type {
 } from "@tedix/db/schema/graph-projection";
 import type { GraphWriter } from "../integrations/graph-db/graph-writer";
 import { processProjectionBatch } from "../integrations/graph-db/projection-batch";
-import type { GraphDecision } from "../integrations/graph-db/types";
+import type { GraphDecision } from "../integrations/graph-db/projection-records";
 import {
 	attachProjectionEpochs,
 	DEFAULT_REPAIR_PAGE_SIZE,

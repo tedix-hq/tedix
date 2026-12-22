@@ -1,17 +1,19 @@
 import type {
-	GraphCapability,
-	GraphCapabilityLink,
 	GraphDecision,
-	GraphDecisionEdge,
 	GraphDomain,
-	GraphEntity,
-	GraphEntityResolution,
 	GraphFact,
 	GraphKnowledgeEntry,
+	GraphTedi,
+} from "./projection-records";
+import type {
+	GraphCapability,
+	GraphCapabilityLink,
+	GraphDecisionEdge,
+	GraphEntity,
+	GraphEntityResolution,
 	GraphProject,
 	GraphSkill,
 	GraphSyncEdge,
-	GraphTedi,
 	GraphWorkItem,
 	GraphWorkItemSource,
 } from "./types";

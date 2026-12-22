@@ -1,4 +1,5 @@
 import { type GraphWriter, requireDecisionGraphWriter } from "./graph-writer";
+import type { GraphDecision, GraphFact } from "./projection-records";
 import { processSyncEvent } from "./sync";
 import {
 	assertCanonicalEnvelope,
@@ -7,7 +8,7 @@ import {
 	normalizedEdge,
 	payloadRecord,
 } from "./sync-event-payload";
-import type { GraphDecision, GraphFact, SyncEvent } from "./types";
+import type { SyncEvent } from "./types";
 
 type ProjectionBatchPhase =
 	| "node_upsert"

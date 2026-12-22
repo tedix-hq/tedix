@@ -2,9 +2,11 @@ import type { GraphProjectionOutboxEvent } from "@tedix/db/schema/graph-projecti
 import type { memoryDomains, memoryFacts } from "@tedix/db/schema/memory-facts";
 import type { memoryEdges } from "@tedix/db/schema/memory-edges";
 import type {
-	GraphDecisionEdge,
 	GraphDomain,
 	GraphFact,
+} from "../integrations/graph-db/projection-records";
+import type {
+	GraphDecisionEdge,
 	GraphSyncEdge,
 	SyncEvent,
 } from "../integrations/graph-db/types";

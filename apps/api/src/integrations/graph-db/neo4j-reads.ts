@@ -1,6 +1,7 @@
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { createQueryRunner, type HttpClient } from "./neo4j-http";
 import { toNumber } from "./neo4j-params";
+import type { GraphFact } from "./projection-records";
 import * as decisionQueries from "./queries/decisions";
 import * as factQueries from "./queries/facts";
 import { MIN_EXPLANATION_FACT_CONFIDENCE } from "./queries/quality";
@@ -10,7 +11,6 @@ import type {
 	CausalChain,
 	Community,
 	GraphEdge,
-	GraphFact,
 	GraphPath,
 	GraphVisualizationData,
 	InfluenceScore,
