@@ -5,8 +5,8 @@ import {
 	assertBulkFactAdmission,
 	BULK_FACT_ADMISSION_THRESHOLD,
 	BulkFactAdmissionError,
-	createFacts,
-} from "./memory-graph/facts";
+} from "./memory-graph/bulk-fact-admission";
+import { createFacts } from "./memory-graph/facts";
 
 /**
  * Bulk memory admission gate (agent-capability-mutation-gate ADR):

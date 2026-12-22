@@ -220,6 +220,7 @@
 		"./queries/memory-graph/agent-lesson-triggers": "./src/queries/memory-graph/agent-lesson-triggers.ts",
 		"./queries/memory-graph/agent-lessons": "./src/queries/memory-graph/agent-lessons.ts",
 		"./queries/memory-graph/auto-linking": "./src/queries/memory-graph/auto-linking.ts",
+		"./queries/memory-graph/bulk-fact-admission": "./src/queries/memory-graph/bulk-fact-admission.ts",
 		"./queries/memory-graph/curiosity": "./src/queries/memory-graph/curiosity.ts",
 		"./queries/memory-graph/domains": "./src/queries/memory-graph/domains.ts",
 		"./queries/memory-graph/edges": "./src/queries/memory-graph/edges.ts",

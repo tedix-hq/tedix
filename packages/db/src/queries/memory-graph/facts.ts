@@ -1,8 +1,3 @@
-/**
- * Memory Graph Query Helpers
- * CRUD operations for the knowledge graph — facts, edges, and domains.
- */
-
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 
 import { refreshConsolidatedForFact } from "./consolidation";
@@ -34,6 +29,10 @@ import {
 	type FactChangeRecorder,
 } from "./fact-change-recorder";
 import { batchNonEmpty } from "../../utils/batch";
+import {
+	assertBulkFactAdmission,
+	type BulkFactAdmissionOptions,
+} from "./bulk-fact-admission";
 
 export type FactType = MemoryFactType;
 
@@ -133,54 +132,8 @@ export async function createFact(
 }
 
 /**
- * Bulk memory admission gate (agent-capability-mutation-gate ADR).
- *
- * Single-fact learning (`createFact`, the normal loop) is deliberately
- * ungated. Mass admission is a misevolution pathway (memory accumulation
- * degrades safety alignment — Shao et al., ICLR 2026), so any write of more
- * than BULK_FACT_ADMISSION_THRESHOLD facts in one call requires non-agent
- * authority: the handler layer must positively prove a signed-in human or an
- * operator-issued API key (the allowlist doctrine) before setting
- * `operatorAuthority`. No bulk-import endpoint exists today (`createFact` is
- * the only `memory_facts` insert path, every caller single-fact) — this assert gates the query layer any future bulk path must
- * cross, so the door is closed before it is built.
- */
-export const BULK_FACT_ADMISSION_THRESHOLD = 20;
-
-export class BulkFactAdmissionError extends Error {
-	readonly code = "BULK_FACT_ADMISSION_BLOCKED";
-	constructor(readonly factCount: number) {
-		super(
-			`bulk admission of ${factCount} facts exceeds the agent ceiling of ${BULK_FACT_ADMISSION_THRESHOLD} per call; a signed-in human or an operator-issued API key must authorize mass memory writes (capability-mutation-gate allowlist) — agent callers admit facts through the normal single-fact learning loop`,
-		);
-		this.name = "BulkFactAdmissionError";
-	}
-}
-
-export interface BulkFactAdmissionOptions {
-	/**
-	 * Set ONLY after the handler layer positively proved a human or an
-	 * operator-issued API key (see `isLifecycleOverrideAuthority` /
-	 * `agentUnreachableCapabilityFieldsTouched` in apps/api). Every other
-	 * caller identity — tedi, m2m, service, service-binding, unresolved —
-	 * stays capped. Fails closed when omitted.
-	 */
-	operatorAuthority?: boolean;
-}
-
-export function assertBulkFactAdmission(
-	factCount: number,
-	options?: BulkFactAdmissionOptions,
-): void {
-	if (factCount <= BULK_FACT_ADMISSION_THRESHOLD) return;
-	if (options?.operatorAuthority) return;
-	throw new BulkFactAdmissionError(factCount);
-}
-
-/**
- * The gated multi-fact insert path. Any future bulk import / batch
- * memory_learn endpoint MUST route through this (not loop `createFact`) so
- * the admission ceiling applies mechanically.
+ * Inserts a batch under the bulk admission ceiling. Bulk paths with their
+ * own insert logic must call the same guard before writing.
  */
 export async function createFacts(
 	db: DbClient,

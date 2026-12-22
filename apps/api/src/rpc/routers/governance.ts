@@ -54,7 +54,7 @@ import {
 	listGovernanceAuditEvents,
 	summarizeCronExecutionsByTedi,
 } from "@tedix/db/queries/governance-overview";
-import { BULK_FACT_ADMISSION_THRESHOLD } from "@tedix/db/queries/memory-graph/facts";
+import { BULK_FACT_ADMISSION_THRESHOLD } from "@tedix/db/queries/memory-graph/bulk-fact-admission";
 import {
 	getSkillPortfolioBalance,
 	getSkillPortfolioBalanceByTedi,
@@ -265,11 +265,11 @@ export function buildDecisionRightsMatrix(): DecisionRightsRow[] {
 						"Promotion and layer moves require completed passing certification for the current skill revision when evalRequired is set, including force and automatic promotion. Drafts expire using the owning policy pack's layer TTL, with platform/global defaults when unset.",
 				},
 				{
-					surface: `Bulk memory admission (createFacts > ${BULK_FACT_ADMISSION_THRESHOLD} facts/call)`,
+					surface: `Bulk memory admission (> ${BULK_FACT_ADMISSION_THRESHOLD} facts/call)`,
 					decide: ["human", "apikey"],
 					propose: ["tedi:any (single-fact learning loop, ungated by design)"],
 					enforcedBy:
-						"assertBulkFactAdmission() — packages/db/src/queries/memory-graph/facts.ts (fail-closed when handler authority is omitted; gate placed before any bulk path exists)",
+						"assertBulkFactAdmission() — packages/db/src/queries/memory-graph/bulk-fact-admission.ts (fails closed when handler authority is omitted)",
 					status: "enforced",
 					notes: null,
 				},

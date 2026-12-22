@@ -65,11 +65,11 @@ The same doctrine covers the other self-modification paths:
   `apps/api/src/rpc/routers/cognitive-shared.ts`). The query layer asserts the
   same rule for forced promotions (`assertForcedSkillPromotionAuthority`,
   `packages/db/src/queries/skill-lifecycle.ts`).
-- **Bulk memory admission** — `createFacts()`
-  (`packages/db/src/queries/memory-graph/facts.ts`) rejects more than
-  `BULK_FACT_ADMISSION_THRESHOLD` facts per call without operator authority.
-  Single-fact learning stays ungated. Any bulk import must go through
-  `createFacts()`.
+- **Bulk memory admission** — `assertBulkFactAdmission()`
+  (`packages/db/src/queries/memory-graph/bulk-fact-admission.ts`) rejects more
+  than `BULK_FACT_ADMISSION_THRESHOLD` facts per call without operator
+  authority. Both `createFacts()` and portable tedi import use this guard.
+  Single-fact learning stays ungated.
 - **Self-scheduling** — bounded, not gated. Scheduling follow-ups is a core
   runtime capability; the risk is runaway frequency. `cronScheduleCeilingError`
   and `resolveCronExpiry` (`apps/tedi-runtime/src/cron-schedule-policy.ts`)
