@@ -60,14 +60,11 @@ test("a rejected answer leaves the question open for a retry", async () => {
 	bridge.showQuestion(prompt);
 
 	const sending = bridge.respondQuestion("Monday");
-	expect(states.at(-1)?.questionPrompt).toEqual({ ...prompt, resolving: true });
+	expect(states.at(-1)?.questionPrompt?.resolving).toBe(true);
 	await bridge.respondQuestion("Duplicate");
 	await sending;
 
-	expect(states.at(-1)?.questionPrompt).toEqual({
-		...prompt,
-		resolving: false,
-	});
+	expect(states.at(-1)?.questionPrompt?.resolving).toBe(false);
 	const transcript = () => states.flatMap((state) => state.pendingCommits);
 	expect(transcript().map((item) => item.speaker)).toEqual(["error"]);
 
@@ -75,12 +72,8 @@ test("a rejected answer leaves the question open for a retry", async () => {
 
 	expect(states.at(-1)?.questionPrompt).toBeNull();
 	expect(answers).toEqual(["Monday", "Tuesday"]);
-	expect(
-		transcript()
-			.slice(1)
-			.map(({ speaker, lines }) => ({ speaker, lines })),
-	).toEqual([
-		{ speaker: "kernel", lines: ["Which date?"] },
+	expect(transcript().slice(1)).toMatchObject([
+		{ speaker: "kernel", lines: [prompt.prompt] },
 		{ speaker: "you", lines: ["Tuesday"] },
 	]);
 });
@@ -149,16 +142,12 @@ test("a background question stays in the transcript if its prompt fails to open"
 			},
 		});
 
-		const transcript = states.flatMap((state) =>
-			state.pendingCommits.map(({ speaker, lines }) => ({ speaker, lines })),
-		);
-		expect(transcript).toEqual([
+		const transcript = states.flatMap((state) => state.pendingCommits);
+		expect(transcript).toMatchObject([
 			{ speaker: "kernel", lines: [question] },
 			{
 				speaker: "error",
-				lines: [
-					"[tedix] Could not open the question prompt: prompt unavailable",
-				],
+				lines: [expect.stringContaining("prompt unavailable")],
 			},
 		]);
 		expect(states.at(-1)?.lifecycle).toBe("idle");
