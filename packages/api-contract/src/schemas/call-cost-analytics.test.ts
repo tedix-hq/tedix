@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
 	buildCallCostAnalyticsDataPoint,
-	CALL_COST_ANALYTICS_BLOB_ORDER,
 	CALL_COST_ANALYTICS_DOUBLE,
 	CALL_COST_ANALYTICS_DOUBLE_ORDER,
 	callCostAnalyticsEvent,
@@ -10,18 +9,6 @@ import {
 
 describe("Call-cost Analytics Engine data point contract", () => {
 	it("preserves original double1..double8 positions and appends the call weight", () => {
-		expect(CALL_COST_ANALYTICS_DOUBLE).toEqual({
-			costUsd: "double1",
-			priced: "double2",
-			inputTokens: "double3",
-			outputTokens: "double4",
-			totalTokens: "double5",
-			cacheReadTokens: "double6",
-			cacheWriteTokens: "double7",
-			reasoningTokens: "double8",
-			calls: "double9",
-		});
-
 		const event = callCostAnalyticsEvent({
 			provider: "openai",
 			model: "gpt-5.4",
@@ -39,8 +26,11 @@ describe("Call-cost Analytics Engine data point contract", () => {
 		});
 
 		const point = buildCallCostAnalyticsDataPoint(event);
-		expect(point.blobs).toHaveLength(CALL_COST_ANALYTICS_BLOB_ORDER.length);
-		expect(point.doubles).toHaveLength(CALL_COST_ANALYTICS_DOUBLE_ORDER.length);
+		expect(
+			CALL_COST_ANALYTICS_DOUBLE_ORDER.map(
+				(key) => CALL_COST_ANALYTICS_DOUBLE[key],
+			),
+		).toEqual(point.doubles.map((_, index) => `double${index + 1}`));
 		expect(point).toEqual({
 			blobs: ["call_cost", "openai", "gpt-5.4", "", "ok", "kernel"],
 			doubles: [0.0125, 1, 1200, 350, 1550, 800, 100, 220, 1],
@@ -68,13 +58,12 @@ describe("Call-cost Analytics Engine data point contract", () => {
 			callCostAnalyticsEvent({ ...row, estimatedCostUsd: null }),
 		];
 
-		const merged = mergeCallCostAnalyticsEvents(events);
-		expect(merged).toHaveLength(2);
-		expect(buildCallCostAnalyticsDataPoint(merged[0]!).doubles).toEqual([
-			150, 1, 3000, 1500, 4500, 0, 0, 0, 300,
-		]);
-		expect(buildCallCostAnalyticsDataPoint(merged[1]!).doubles).toEqual([
-			0, 0, 10, 5, 15, 0, 0, 0, 1,
+		const points = mergeCallCostAnalyticsEvents(events).map(
+			buildCallCostAnalyticsDataPoint,
+		);
+		expect(points.map((point) => point.doubles)).toEqual([
+			[150, 1, 3000, 1500, 4500, 0, 0, 0, 300],
+			[0, 0, 10, 5, 15, 0, 0, 0, 1],
 		]);
 	});
 });
