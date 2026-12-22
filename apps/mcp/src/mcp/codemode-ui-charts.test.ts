@@ -1,39 +1,38 @@
 import { expect, it } from "vite-plus/test";
 import { buildUiProvider } from "./codemode-ui";
-import { findChartCandidate } from "./codemode-ui-charts";
 import { createCodeModeUiView } from "./codemode-ui-layout-inference";
 import type { ServerContext } from "./server-context";
 
 const serverCtx = { appSlug: "example", appId: "example" } as ServerContext;
 
 it("sums explicit counts for repeated categorical chart labels", () => {
-	const chart = findChartCandidate(
-		{
-			path: "/rows",
-			rows: [
-				{ status: "ok", count: 2 },
-				{ status: "ok", count: 3 },
-				{ status: "failed", count: 1 },
-			],
-		},
-		"categoricalCounts",
-	);
+	const view = createCodeModeUiView(serverCtx, {
+		visualKind: "categoricalCounts",
+		data: [
+			{ status: "ok", count: 2 },
+			{ status: "ok", count: 3 },
+			{ status: "failed", count: 1 },
+		],
+	});
 
-	expect(chart?.variant).toBe("bar");
-	expect(chart?.data).toEqual([
-		{ label: "ok", value: 5 },
-		{ label: "failed", value: 1 },
-	]);
+	expect(view._view).toMatchObject({
+		chartData: [
+			{ label: "ok", value: 5 },
+			{ label: "failed", value: 1 },
+		],
+	});
 });
 
-it("charts the most recent 120 of 200 daily rows in chronological order", () => {
-	const rows = Array.from({ length: 200 }, (_, index) => ({
+it("charts the most recent 120 daily rows in chronological order", () => {
+	const recent = Array.from({ length: 120 }, (_, index) => ({
 		date: new Date(Date.UTC(2026, 0, index + 1)).toISOString().slice(0, 10),
 		calls: index,
 	}));
-	const view = createCodeModeUiView(serverCtx, { data: rows.toReversed() });
+	const data = recent.toReversed();
+	data.splice(60, 0, { date: "2025-12-31", calls: 999 });
+	const view = createCodeModeUiView(serverCtx, { data });
 
-	expect(view._view).toMatchObject({ chartData: rows.slice(-120) });
+	expect(view._view).toMatchObject({ chartData: recent });
 });
 
 it("sorts unparseable dates after chronological points", () => {
@@ -77,17 +76,8 @@ it("validates generated layouts with runtime state and falls back for unknown ac
 		valid: true,
 		layoutSpec,
 	});
-	const invalid = {
-		...layoutSpec,
-		elements: {
-			...layoutSpec.elements,
-			row: {
-				type: "Button",
-				props: { label: "Try" },
-				on: { press: { action: "unknown" } },
-			},
-		},
-	};
+	const invalid = structuredClone(layoutSpec);
+	invalid.elements.row.on.press.action = "unknown";
 	expect(
 		await tools.validate_layout!.execute({ layoutSpec: invalid, data }),
 	).toMatchObject({
