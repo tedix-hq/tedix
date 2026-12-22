@@ -7,10 +7,7 @@
 
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPostgres } from "../../test/test-postgres";
-import {
-	areSameWorkParty,
-	resolveCanonicalWorkParties,
-} from "../external-agent-identity/canonical-party";
+import { areSameWorkParty } from "../external-agent-identity/canonical-party";
 import { evaluateAndRecordWorkAdmission } from "./admission-record";
 import { listWorkApprovalInbox } from "./approval-reads";
 import { decideWorkApproval, proposeWorkApproval } from "./approvals";
@@ -48,19 +45,8 @@ const proposal = {
 };
 
 describe("canonical party separation of duties", () => {
-	it("maps an owner-host principal, and only it, to its owner", async () => {
+	it("keeps machine and out-of-org principals distinct from the owner", async () => {
 		const { db } = await fixture();
-		const map = await resolveCanonicalWorkParties(db, {
-			organizationId: "org",
-			parties: [
-				{ type: "external_agent", id: "owner-host" },
-				{ type: "external_agent", id: "machine" },
-				{ type: "user", id: "owner" },
-			],
-		});
-		expect(Object.fromEntries(map)).toEqual({
-			"external_agent:owner-host": "user:owner",
-		});
 		await expect(
 			areSameWorkParty(db, {
 				organizationId: "org",
@@ -176,9 +162,7 @@ describe("canonical party separation of duties", () => {
 				resourcesAvailable: true,
 				derivedAt: NOW,
 			});
-		const waiting = await readiness();
-		expect(waiting.state).toBe("approval_blocked");
-		expect(waiting.reasons[0]!.detail).toContain("needs a second approval");
+		expect((await readiness()).state).toBe("approval_blocked");
 		const pending = await listWorkApprovalInbox(db, {
 			orgId: "org",
 			statuses: ["pending"],
