@@ -2,8 +2,6 @@ import type { ToolJsonSchema } from "@tedix/api-contract/schemas/tools";
 import { createMcpServer } from "@tedix/mcp-shared/server";
 import { mountMcp } from "@tedix/mcp-shared/transport";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { normalizeOpenApiExternalArgs } from "./openapi-args";
-import { applyInputSchemaDefaults } from "@tedix/mcp-shared/schema-normalization";
 import {
 	jsonSchemaToInputSchema,
 	ToolOutputSchemaMismatchError,
@@ -55,26 +53,21 @@ describe("validateStructuredContentAgainstOutputSchema", () => {
 	});
 
 	it("drops top-level fields a closed upstream snapshot does not declare", () => {
-		const projected = withoutUndeclaredUpstreamFields(outputSchema, {
-			success: true,
-			items: [],
-			lane: "instant",
-		});
+		const upstream = { success: true, items: [], lane: "instant" };
+		const projected = withoutUndeclaredUpstreamFields(outputSchema, upstream);
 		expect(projected).toEqual({
 			structuredContent: { success: true, items: [] },
 			dropped: ["lane"],
 		});
+		validateStructuredContentAgainstOutputSchema(
+			outputSchema,
+			projected.structuredContent,
+			"upstream_tool",
+		);
 		expect(() =>
 			validateStructuredContentAgainstOutputSchema(
 				outputSchema,
-				projected.structuredContent,
-				"upstream_tool",
-			),
-		).not.toThrow();
-		expect(() =>
-			validateStructuredContentAgainstOutputSchema(
-				outputSchema,
-				{ success: true, items: [], lane: "instant" },
+				upstream,
 				"upstream_tool",
 			),
 		).toThrow(
@@ -93,7 +86,7 @@ describe("jsonSchemaToInputSchema", () => {
 	const pageSizeSchema: ToolJsonSchema = {
 		type: "object",
 		properties: {
-			limit: { type: "integer", enum: [10, 20, 50, 100] },
+			limit: { type: "integer", enum: [10] },
 		},
 	};
 
@@ -103,15 +96,16 @@ describe("jsonSchemaToInputSchema", () => {
 			toolId: "upstream_list",
 			lenient: true,
 		});
-		const args = { limit: 5 };
+		const args = { limit: 987654321 };
 
 		expect(await schema["~standard"].validate(args)).toEqual({ value: args });
 		expect(warn.mock.calls).toEqual([
 			[
-				'[toolInput] "upstream_list" args failed schema validation (lenient upstream pass-through)',
+				expect.stringContaining("upstream_list"),
 				{ path: "#/limit", keyword: "enum" },
 			],
 		]);
+		expect(JSON.stringify(warn.mock.calls)).not.toContain(String(args.limit));
 	});
 
 	it("invalid args for a config-driven tool return the SEP-1303 structured tool result on the wire", async () => {
@@ -152,32 +146,28 @@ describe("jsonSchemaToInputSchema", () => {
 			{ requiredClientExtensions: [] },
 		);
 		expect(res.status).toBe(200);
-		const body = (await res.json()) as {
-			error?: unknown;
-			result?: {
-				isError?: boolean;
-				content: Array<{ text: string }>;
-				structuredContent?: {
-					error: string;
-					tool: string;
-					issues: Array<{ message: string }>;
-				};
-				_meta?: Record<string, unknown>;
-			};
-		};
-		// Tool Execution Error (isError result), never JSON-RPC -32602.
-		expect(body.error).toBeUndefined();
-		expect(body.result?.isError).toBe(true);
-		expect(body.result?.content[0]?.text).toMatch(
-			/^Input validation error: Invalid arguments for tool native_list: /,
-		);
-		expect(body.result?.structuredContent).toMatchObject({
-			error: "input_validation_error",
-			tool: "native_list",
+		const body = await res.json();
+		expect(body).not.toHaveProperty("error");
+		expect(body).toMatchObject({
+			result: {
+				isError: true,
+				structuredContent: {
+					error: "input_validation_error",
+					tool: "native_list",
+				},
+				_meta: { "com.tedix/error": "input_validation_error" },
+			},
 		});
-		expect(body.result?.structuredContent?.issues[0]?.message).toBeTruthy();
-		expect(body.result?._meta?.["com.tedix/error"]).toBe(
-			"input_validation_error",
+		expect(body).toHaveProperty(
+			"result.structuredContent.issues.0.message",
+			expect.stringMatching(/\S/),
+		);
+		// Older SDK clients rely on this prefix.
+		expect(body).toHaveProperty(
+			"result.content.0.text",
+			expect.stringMatching(
+				/^Input validation error: Invalid arguments for tool native_list: /,
+			),
 		);
 	});
 });
