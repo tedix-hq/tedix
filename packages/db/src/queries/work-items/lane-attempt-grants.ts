@@ -3,7 +3,6 @@ import {
 	eq,
 	exists,
 	inArray,
-	isNotNull,
 	ne,
 	notExists,
 	notInArray,
@@ -11,190 +10,24 @@ import {
 	sql,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
-import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
-import { coreStore, jsonRead, jsonType } from "../../core-store/dialect";
-import { workInteractions as d1WorkInteractions } from "../../schema/work-interactions";
+import { coreStore } from "../../core-store/dialect";
+import { noteWorkItemChange } from "../../core-store/work-change";
+import type { DbQueryClient } from "../../query-client";
 import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
 import { workEvents as d1WorkEvents } from "../../schema/work-events";
+import { workInteractions as d1WorkInteractions } from "../../schema/work-interactions";
 import { workItems as d1WorkItems } from "../../schema/work-items";
 import { WorkControlError } from "./factory-validation";
-import { noteWorkItemChange } from "../../core-store/work-change";
 import {
-	laneDispatchHasNoSettledResult,
-	laneLatestTaskFailure,
-	workAttemptLimitAvailable,
-} from "./attempt-limit";
-
-/** Admission adds one Attempt to the lane budget for each of these events. */
-export const LANE_ATTEMPT_GRANTED = "lane.attempt_granted";
-
-export const CHECK_VERDICT_HOLD_REASON =
-	"The Check ended twice without a verdict. Requeue it, or let the review deadline complete low and medium risk Work.";
-
-export function grantedCheckVerdictHold(
-	db: DbQueryClient,
-	newGrant?: { id: string; occurredAt: string },
-) {
-	const items = coreTable(db, d1WorkItems);
-	return and(
-		eq(items.disposition, "accepted"),
-		eq(items.dispatchState, "held"),
-		eq(jsonRead(db, items.metadata, ["reviewStep"]), "check"),
-		eq(
-			jsonRead(db, items.metadata, ["laneDispatch", "reason"]),
-			CHECK_VERDICT_HOLD_REASON,
-		),
-		sql`EXISTS (
-			SELECT 1 FROM work_events AS grant_event
-			WHERE grant_event.org_id = ${items.orgId} AND grant_event.work_item_id = ${items.id}
-			AND grant_event.event_type = ${LANE_ATTEMPT_GRANTED}
-			AND grant_event.actor_type IN ('user', 'external_agent')
-			${newGrant ? sql`AND grant_event.id = ${newGrant.id} AND grant_event.occurred_at = ${newGrant.occurredAt}` : sql.empty()}
-			AND ${jsonRead(db, sql`grant_event.payload`, ["workItemVersion"], "number")} = ${items.version}
-			AND grant_event.attempt_id = (
-				SELECT latest.id FROM work_attempts AS latest
-				WHERE latest.org_id = ${items.orgId} AND latest.work_item_id = ${items.id}
-				ORDER BY latest.attempt_number DESC LIMIT 1
-			)
-		)`,
-	);
-}
-
-export function buildReleaseGrantedCheckVerdictHold(
-	db: DbQueryClient,
-	orgId: string,
-	workItemId: string,
-	now: string,
-	newGrantId?: string,
-) {
-	const items = coreTable(db, d1WorkItems);
-	// A grant belongs to this Work version. Releasing the dispatch hold
-	// preserves that version, just as a task failure grant does. The reason is
-	// removed, not nulled: runners reject a plan whose reason is null and skip it.
-	return db
-		.update(items)
-		.set({
-			dispatchState: "ready",
-			metadata:
-				coreStore(db) === "postgres"
-					? sql`coalesce(${items.metadata}, '{}'::jsonb) #- '{laneDispatch,reason}'`
-					: sql`json_remove(coalesce(${items.metadata}, '{}'), '$.laneDispatch.reason')`,
-			updatedAt: now,
-		})
-		.where(
-			and(
-				eq(items.orgId, orgId),
-				eq(items.id, workItemId),
-				grantedCheckVerdictHold(
-					db,
-					newGrantId ? { id: newGrantId, occurredAt: now } : undefined,
-				),
-			),
-		)
-		.returning({ id: items.id });
-}
-
-export const LANE_FAILURE_DECISION_SOURCE = "lane-failure-limit";
-
-export const laneFailureDecisionId = (id: string, version: number) =>
-	`lane-failure-decision:${id}:${version}`;
-
-export function laneFailureRetry(db: DbQueryClient, now: string) {
-	const items = coreTable(db, d1WorkItems);
-	const attempts = coreTable(db, d1WorkAttempts);
-	return and(
-		eq(items.disposition, "accepted"),
-		eq(items.executorType, "external_agent"),
-		eq(items.dispatchState, "ready"),
-		eq(attempts.id, laneLatestTaskFailure(db)),
-		inArray(attempts.outcome, ["failed", "rejected"]).inlineParams(),
-		sql`${jsonType(db, items.metadata, ["factoryCycle"])} IS NULL`,
-		sql`(${items.maxAttempts} IS NULL OR ${items.maxAttempts} BETWEEN 1 AND 20)`,
-		sql`NOT ${workAttemptLimitAvailable(db)}`,
-		laneDispatchHasNoSettledResult(db),
-		sql`NOT EXISTS (
-			SELECT 1 FROM work_attempts AS live
-			WHERE live.org_id = ${items.orgId} AND live.work_item_id = ${items.id}
-			AND live.outcome IS NULL AND live.expires_at > ${now}
-		)`,
-		sql`NOT EXISTS (
-			SELECT 1 FROM work_events AS prior_grant
-			WHERE prior_grant.org_id = ${items.orgId} AND prior_grant.attempt_id = ${attempts.id}
-			AND prior_grant.event_type = ${LANE_ATTEMPT_GRANTED}
-		)`,
-	);
-}
-
-/** The inbox hides stale decisions immediately, even before the recovery job closes them. */
-export function staleLaneFailureDecision(db: DbQueryClient, now: string) {
-	const requests = coreTable(db, d1WorkInteractions);
-	const items = coreTable(db, d1WorkItems);
-	const attempts = coreTable(db, d1WorkAttempts);
-	return and(
-		isNotNull(requests.source),
-		eq(requests.source, LANE_FAILURE_DECISION_SOURCE).inlineParams(),
-		eq(requests.creatorType, "system").inlineParams(),
-		notExists(
-			db
-				.select({ one: sql`1` })
-				.from(items)
-				.innerJoin(
-					attempts,
-					and(
-						eq(attempts.orgId, items.orgId),
-						eq(attempts.workItemId, items.id),
-					),
-				)
-				.where(
-					and(
-						eq(items.orgId, requests.orgId),
-						eq(items.id, requests.workItemId),
-						eq(items.accountableOwnerType, requests.targetType),
-						eq(items.accountableOwnerId, requests.targetId),
-						eq(
-							requests.id,
-							sql`'lane-failure-decision:' || ${items.id} || ':' || ${items.version}`,
-						),
-						laneFailureRetry(db, now),
-					),
-				),
-		),
-	)!;
-}
-
-export async function readLaneFailureRetry(
-	db: DbQueryClient,
-	p: {
-		orgId: string;
-		workItemId: string;
-		workItemVersion: number;
-		now: string;
-	},
-) {
-	const items = coreTable(db, d1WorkItems);
-	const attempts = coreTable(db, d1WorkAttempts);
-	const [retry] = await db
-		.select({
-			workItemVersion: items.version,
-			attemptId: attempts.id,
-			summary: attempts.summary,
-		})
-		.from(items)
-		.innerJoin(
-			attempts,
-			and(eq(attempts.orgId, items.orgId), eq(attempts.workItemId, items.id)),
-		)
-		.where(
-			and(
-				eq(items.orgId, p.orgId),
-				eq(items.id, p.workItemId),
-				eq(items.version, p.workItemVersion),
-				laneFailureRetry(db, p.now),
-			),
-		);
-	return retry;
-}
+	laneFailureDecisionId,
+	laneFailureRetry,
+	staleLaneFailureDecision,
+} from "./lane-failure-decisions";
+import {
+	buildReleaseGrantedCheckVerdictHold,
+	LANE_ATTEMPT_GRANTED,
+} from "./lane-verdict-hold-grants";
 
 /**
  * Record a grant of one extra lane Attempt, replacing one failed, rejected or

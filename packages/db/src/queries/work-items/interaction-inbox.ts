@@ -52,7 +52,7 @@ import {
 import { prefixedColumns } from "../../utils/select";
 import { type InteractionActor } from "@tedix/db/queries/work-items/interactions";
 import { type WorkInteractionAttentionRow } from "@tedix/db/queries/work-items/interaction-attention";
-import { staleLaneFailureDecision } from "./lane-attempt-grants";
+import { staleLaneFailureDecision } from "./lane-failure-decisions";
 import { staleLaneReminder } from "@tedix/db/queries/work-items/interaction-expiry";
 
 export type WorkInteractionUrgency = "now" | "later";

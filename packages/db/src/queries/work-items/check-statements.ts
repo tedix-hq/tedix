@@ -19,7 +19,7 @@ import {
 	workItemComments as d1WorkItemComments,
 } from "../../schema/work-items";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
-import { CHECK_VERDICT_HOLD_REASON } from "./lane-attempt-grants";
+import { CHECK_VERDICT_HOLD_REASON } from "./lane-verdict-hold-grants";
 import { reviewDue } from "@tedix/db/queries/work-items/review-findings";
 import { OWNER_EVIDENCE_RULE } from "./review-check-brief";
 import { reviewEvent } from "./review-event";

@@ -4,10 +4,6 @@ import { noteWorkItemChange } from "../../core-store/work-change";
 import type { DbQueryClient } from "../../query-client";
 import { workItems as d1WorkItems } from "../../schema/work-items";
 import {
-	buildReleaseGrantedCheckVerdictHold,
-	grantedCheckVerdictHold,
-} from "./lane-attempt-grants";
-import {
 	askLaneFailureDecision,
 	closeStaleLaneFailureDecisions,
 	rerouteAfterFailureLimit,
@@ -17,6 +13,10 @@ import {
 	releaseOrphanedPlanHolds,
 	releaseReasonlessPlanHolds,
 } from "./lane-plan-hold-recovery";
+import {
+	buildReleaseGrantedCheckVerdictHold,
+	grantedCheckVerdictHold,
+} from "./lane-verdict-hold-grants";
 
 const PER_TICK = 25;
 

@@ -2,12 +2,10 @@ import { expect, it, onTestFinished } from "vite-plus/test";
 import { coreTable } from "../../core-store/client";
 import { workItems } from "../../schema/work-items";
 import { createMigratedPostgres } from "../../test/test-postgres";
-import {
-	CHECK_VERDICT_HOLD_REASON,
-	grantLaneAttempt,
-} from "./lane-attempt-grants";
 import { listWorkInteractionInbox } from "./interaction-inbox";
+import { grantLaneAttempt } from "./lane-attempt-grants";
 import { recoverStuckLaneWork } from "./lane-recovery";
+import { CHECK_VERDICT_HOLD_REASON } from "./lane-verdict-hold-grants";
 import { readWorkItemReadiness } from "./readiness";
 import { listWorkItemReadinessProjection } from "./readiness-projection";
 

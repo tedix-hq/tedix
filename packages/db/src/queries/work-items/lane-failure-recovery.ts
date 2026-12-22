@@ -28,12 +28,12 @@ import {
 	workAttemptLimitAvailable,
 } from "./attempt-limit";
 import {
-	LANE_ATTEMPT_GRANTED,
+	LANE_FAILURE_DECISION_SOURCE,
 	laneFailureDecisionId,
 	laneFailureRetry,
 	staleLaneFailureDecision,
-	LANE_FAILURE_DECISION_SOURCE,
-} from "./lane-attempt-grants";
+} from "./lane-failure-decisions";
+import { LANE_ATTEMPT_GRANTED } from "./lane-verdict-hold-grants";
 
 /** Source written on the grant and on the question, so each can be told apart. */
 const LANE_REROUTE_SOURCE = "lane-failure-reroute";

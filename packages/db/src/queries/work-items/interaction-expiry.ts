@@ -1,4 +1,4 @@
-import { LANE_FAILURE_DECISION_SOURCE } from "./lane-attempt-grants";
+import { LANE_FAILURE_DECISION_SOURCE } from "./lane-failure-decisions";
 import { buildExpiredRunQuestionReview } from "./run-question-routing";
 import {
 	auditWriteTable,

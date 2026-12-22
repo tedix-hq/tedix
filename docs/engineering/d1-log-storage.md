@@ -79,11 +79,13 @@ complete safe subset:
   receipts. `work-items/specification-access.ts` derives creator authority
   from `work.created`, and `mcp-governance.ts` joins authorization receipts
   and revocations in the same database. These rows must remain in main.
-- `work-items/lane-attempt-grants.ts`, `work-items/lane-lifecycle.ts`,
-  `support.ts` and `personal-agent-outbound.ts` use event existence to prevent
-  duplicate actions. Moving a guard receipt can make an old action eligible
-  again. The stopped-lane notifier also has a whole-ledger pass for later
-  agent reactivation or reopened Work; terminal age alone is insufficient.
+- `work-items/lane-attempt-grants.ts`, `work-items/lane-failure-decisions.ts`,
+  `work-items/lane-verdict-hold-grants.ts`, `work-items/lane-lifecycle.ts`,
+  `support.ts` and `personal-agent-outbound.ts` use event existence to guard
+  actions. Moving a guard receipt can make an old action eligible again or
+  hide an existing grant. The stopped-lane notifier also has a whole-ledger
+  pass for later agent reactivation or reopened Work; terminal age alone is
+  insufficient.
 - Event rows can change after insertion, including personal-agent delivery
   state and project/objective scope maintained by database triggers. A move
   must account for later mutations as well as compare copied contents before

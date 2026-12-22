@@ -1,5 +1,5 @@
 /** Record answers to Work interaction requests. */
-import { LANE_FAILURE_DECISION_SOURCE } from "./lane-attempt-grants";
+import { LANE_FAILURE_DECISION_SOURCE } from "./lane-failure-decisions";
 import { answersAsTarget } from "./approval-actors";
 import { isFactsChangedReview } from "@tedix/api-contract/utils/deck-action-boundary";
 import { auditWriteTable } from "../audit-delivery/tables";

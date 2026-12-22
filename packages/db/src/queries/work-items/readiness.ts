@@ -4,7 +4,7 @@ import type {
 	WorkItemReadiness,
 } from "../../schema/work-item-enums";
 import type { WorkItem } from "../../schema/work-items";
-import { readLaneFailureRetry } from "./lane-attempt-grants";
+import { readLaneFailureRetry } from "./lane-failure-decisions";
 import {
 	loadReadinessCapacities,
 	type ReadinessParams,

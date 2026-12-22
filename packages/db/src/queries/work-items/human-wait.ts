@@ -19,7 +19,7 @@ import {
 	workItems as d1WorkItems,
 } from "../../schema/work-items";
 import { dependencyBlocks } from "./dependency-readiness";
-import { LANE_FAILURE_DECISION_SOURCE } from "./lane-attempt-grants";
+import { LANE_FAILURE_DECISION_SOURCE } from "./lane-failure-decisions";
 import { workInteractions as d1WorkInteractions } from "../../schema/work-interactions";
 
 export function isReviewWork(db: object) {
