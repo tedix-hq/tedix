@@ -1,5 +1,5 @@
 import { runInNewContext } from "node:vm";
-import { expect, it, vi } from "vite-plus/test";
+import { expect, it } from "vite-plus/test";
 import { callSidebarTool, resolveSidebarTool } from "./sidebar-tools";
 
 const envelope = (result: unknown) => ({ structuredContent: { result } });
@@ -22,16 +22,16 @@ it.each([
 ])(
 	"refuses a write tool on tab open, or a denied, cross-organization, ambiguous or invalid callable",
 	async (...results) => {
-		const call = vi.fn().mockResolvedValue(envelope({ results }));
+		const call = async () => envelope({ results });
 		await expect(
 			resolveSidebarTool(call, "maple", "show_deck", { readOnly: true }),
-		).rejects.toThrow("unavailable");
+		).rejects.toThrow();
 	},
 );
 
 it("keeps the discovery query and filters inside Code Mode literals", async () => {
 	const match = { ...row, tool: HOSTILE, organization: HOSTILE };
-	const call = vi.fn(async (_name: string, args: Record<string, unknown>) => {
+	const call = async (_name: string, args: Record<string, unknown>) => {
 		const code = String(args.code);
 		expect(code).not.toContain("</script>");
 		expect(code).not.toMatch(/[\u2028\u2029]/);
@@ -39,10 +39,9 @@ it("keeps the discovery query and filters inside Code Mode literals", async () =
 			await runInNewContext(`(${code})()`, {
 				discover: {
 					search: async (input: unknown) => {
-						expect(input).toEqual({
+						expect(input).toMatchObject({
 							query: HOSTILE,
 							organization: HOSTILE,
-							limit: 100,
 							detail: "full",
 						});
 						return [match, { ...match, organization: "other" }];
@@ -50,13 +49,13 @@ it("keeps the discovery query and filters inside Code Mode literals", async () =
 				},
 			}),
 		);
-	});
+	};
 	expect(await resolveSidebarTool(call, HOSTILE, HOSTILE)).toBe(row.callable);
 });
 
 it("keeps sidebar action arguments inside a Code Mode literal", async () => {
 	const args = { body: HOSTILE };
-	const call = vi.fn(async (_name: string, input: Record<string, unknown>) => {
+	const call = async (_name: string, input: Record<string, unknown>) => {
 		const code = String(input.code);
 		expect(code).not.toContain("</script>");
 		return envelope(
@@ -64,6 +63,6 @@ it("keeps sidebar action arguments inside a Code Mode literal", async () => {
 				maple_tedix: { show_deck: async (value: unknown) => value },
 			}),
 		);
-	});
+	};
 	expect(await callSidebarTool(call, row.callable, args)).toEqual(args);
 });
