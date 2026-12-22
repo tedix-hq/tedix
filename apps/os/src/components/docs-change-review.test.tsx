@@ -113,7 +113,7 @@ it.each(["success", "failure"])(
 	},
 );
 
-it.each([2_000, 50_000])(
+it.each([2_000, 2_001, 50_000])(
 	"opens a %i-line docs diff with at most 2,000 rows",
 	async (lineCount) => {
 		vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -157,9 +157,17 @@ it.each([2_000, 50_000])(
 				).toBeNull();
 				return;
 			}
-			await act(async () => button("Show all 50,000 lines")!.click());
-			expect(diff?.childElementCount).toBe(50_000);
-			expect(diff?.lastElementChild?.textContent).toBe("+Line 50000");
+			const expand = button(
+				lineCount === 50_000 ? "Show all 50,000 lines" : "Show all 2,001 lines",
+			);
+			expect(expand).toBeDefined();
+			// The large fixture checks the initial cap; expand just past the cap
+			// to exercise the toggle without mounting 50,000 rows in jsdom.
+			if (lineCount === 50_000) return;
+
+			await act(async () => expand!.click());
+			expect(diff?.childElementCount).toBe(2_001);
+			expect(diff?.lastElementChild?.textContent).toBe("+Line 2001");
 
 			await act(async () => button("Show fewer lines")!.click());
 			expect(diff?.childElementCount).toBe(2_000);
