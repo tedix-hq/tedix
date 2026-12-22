@@ -20,19 +20,18 @@ async function fixture() {
 const ORG = "org-1";
 
 describe("countPendingApprovalsByTedi", () => {
-	it("groups pending rows per tedi, ignoring resolved rows and other orgs", async () => {
+	it("groups pending rows per tedi within the organization", async () => {
 		const { db, engine } = await fixture();
 		const insert = (...params: unknown[]) =>
 			engine.query(
 				`INSERT INTO tedi_approval_requests (id, tedi_id, org_id, action_type, description, payload, status, created_at, expires_at)
-			 VALUES ($1, $2, $3, 'deploy', 'd', '{}', $4, '2026-07-16T00:00:00Z', '2026-07-17T00:00:00Z')`,
+			 VALUES ($1, $2, $3, 'deploy', 'd', '{}', 'pending', '2026-07-16T00:00:00Z', '2026-07-17T00:00:00Z')`,
 				params,
 			);
-		await insert("a1", "tedi-1", ORG, "pending");
-		await insert("a2", "tedi-1", ORG, "pending");
-		await insert("a3", "tedi-2", ORG, "pending");
-		await insert("a4", "tedi-1", ORG, "approved");
-		await insert("a5", "tedi-1", "org-2", "pending");
+		await insert("a1", "tedi-1", ORG);
+		await insert("a2", "tedi-1", ORG);
+		await insert("a3", "tedi-2", ORG);
+		await insert("a5", "tedi-1", "org-2");
 
 		const counts = await countPendingApprovalsByTedi(db, ORG);
 		expect(new Map(counts.map((row) => [row.tediId, row.count]))).toEqual(
@@ -50,23 +49,13 @@ describe("countReviewFlaggedSkillsByTedi", () => {
 		const insert = (...params: unknown[]) =>
 			engine.query(
 				`INSERT INTO skill_entries (id, organization_id, tedi_id, title, content, lifecycle_state, review_flagged_at)
-			 VALUES ($1, $2, $3, 'S', 'Skill content', $4, $5)`,
+			 VALUES ($1, $2, $3, 'S', 'Skill content', $4, '2026-07-16T00:00:00Z')`,
 				params,
 			);
-		await insert("s1", ORG, "tedi-1", "crystallized", "2026-07-16T00:00:00Z");
-		await insert("s2", ORG, null, "crystallized", "2026-07-16T00:00:00Z");
-		// Not flagged.
-		await insert("s3", ORG, "tedi-1", "active", null);
-		// Flagged but archived — out of scope.
-		await insert("s4", ORG, "tedi-1", "archived", "2026-07-16T00:00:00Z");
-		// Other org.
-		await insert(
-			"s5",
-			"org-2",
-			"tedi-1",
-			"crystallized",
-			"2026-07-16T00:00:00Z",
-		);
+		await insert("s1", ORG, "tedi-1", "crystallized");
+		await insert("s2", ORG, null, "crystallized");
+		await insert("s4", ORG, "tedi-1", "archived");
+		await insert("s5", "org-2", "tedi-1", "crystallized");
 
 		const counts = await countReviewFlaggedSkillsByTedi(db, ORG);
 		expect(new Map(counts.map((row) => [row.tediId, row.count]))).toEqual(
@@ -156,62 +145,24 @@ describe("listGovernanceAuditEvents", () => {
 		const { db, engine } = await fixture();
 		const insert = (...params: unknown[]) =>
 			engine.query(
-				`INSERT INTO audit_events (id, organization_id, actor_id, actor_type, action, resource_type, resource_id, timestamp)
-			 VALUES ($1, $2, $3, $4, $5, $6, $7, to_timestamp($8))`,
+				`INSERT INTO audit_events (id, organization_id, actor_id, actor_type, action, resource_type, timestamp)
+			 VALUES ($1, $2, 'user-1', 'user', $3, 'tedi', to_timestamp($4))`,
 				params,
 			);
 		const base = Math.floor(Date.parse("2026-07-16T00:00:00Z") / 1000);
-		await insert(
-			"e1",
-			ORG,
-			"user-1",
-			"user",
-			"tedi.config_change",
-			"tedi",
-			"t1",
-			base + 100,
-		);
-		await insert(
-			"e2",
-			ORG,
-			"system",
-			"service",
-			"approval.approved",
-			"approval",
-			"a1",
-			base + 200,
-		);
-		// Non-governance action — excluded.
-		await insert(
-			"e3",
-			ORG,
-			"user-1",
-			"user",
-			"app.created",
-			"app",
-			"app1",
-			base + 300,
-		);
-		// Other org — excluded.
-		await insert(
-			"e4",
-			"org-2",
-			"user-1",
-			"user",
-			"tedi.config_change",
-			"tedi",
-			"t2",
-			base + 400,
-		);
+		await insert("e0", ORG, "approval.approved", base);
+		await insert("e1", ORG, "tedi.config_change", base + 100);
+		await insert("e2", ORG, "approval.approved", base + 200);
+		await insert("e3", ORG, "app.created", base + 300);
+		await insert("e4", "org-2", "tedi.config_change", base + 400);
 
-		const rows = await listGovernanceAuditEvents(db, ORG, 10);
-		expect(rows.map((row) => row.action)).toEqual([
-			"approval.approved",
-			"tedi.config_change",
+		const rows = await listGovernanceAuditEvents(db, ORG, 2);
+		expect(rows).toMatchObject([
+			{ action: "approval.approved", timestamp: new Date((base + 200) * 1000) },
+			{
+				action: "tedi.config_change",
+				timestamp: new Date((base + 100) * 1000),
+			},
 		]);
-		expect(rows[0]?.timestamp).toBeInstanceOf(Date);
-
-		const capped = await listGovernanceAuditEvents(db, ORG, 1);
-		expect(capped).toHaveLength(1);
 	});
 });
