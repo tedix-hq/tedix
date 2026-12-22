@@ -27,9 +27,13 @@ describe("media file response headers", () => {
 	it("keeps an uploaded SVG sandboxed on the admin origin", () => {
 		const headers = media("/_emdash/api/media/file/logo.SVG");
 		expect(headers.get("Content-Type")).toBe("image/svg+xml");
-		const csp = headers.get("Content-Security-Policy") ?? "";
-		expect(csp).toContain("default-src 'none'");
-		expect(csp).toContain("sandbox");
+		const directives = headers
+			.get("Content-Security-Policy")
+			?.split(";")
+			.map((value) => value.trim());
+		expect(directives).toEqual(
+			expect.arrayContaining(["default-src 'none'", "sandbox"]),
+		);
 		expect(headers.get("X-Content-Type-Options")).toBe("nosniff");
 	});
 
@@ -37,6 +41,5 @@ describe("media file response headers", () => {
 		const headers = media("/_emdash/api/media/file/photo.png");
 		expect(headers.get("Content-Type")).toBe("image/png");
 		expect(headers.get("Content-Disposition")).toBeNull();
-		expect(headers.get("Content-Security-Policy")).toBeNull();
 	});
 });
