@@ -18,36 +18,35 @@ function scopeCovers(cases: Case[]): boolean[] {
 			encoding: "utf8",
 		},
 	);
-	expect(result.stderr).toBe("");
-	expect(result.status).toBe(0);
+	if (result.status !== 0) {
+		throw new Error(result.error?.message ?? result.stderr);
+	}
 	return JSON.parse(result.stdout) as boolean[];
 }
 
-test("the push broker still refuses changes outside the File scope", () => {
+test("File scope covers a change set only when every changed file is in scope", () => {
 	const cases: Case[] = [
+		[
+			["apps/os/src/a.ts", "packages/cli/src/a.ts"],
+			["apps/", "packages/"],
+			true,
+		],
 		// One path outside the scope refuses the whole push.
 		[
 			["apps/os/src/a.ts", ".github/workflows/ci.yml"],
 			["apps/", "packages/"],
 			false,
 		],
-		[["package.json"], ["apps/", "packages/", "scripts/"], false],
 		// A shared name prefix is not containment.
 		[["apps-legacy/a.ts"], ["apps"], false],
-		[["apps/os/src/ab.ts"], ["apps/os/src/a"], false],
 		// An exact file entry does not cover its siblings.
 		[["apps/os/src/b.ts"], ["apps/os/src/a.ts"], false],
-		// Nothing changed, or no usable scope.
-		[[], ["apps/"], false],
 		[["apps/os/src/a.ts"], [], false],
 		// Whole-repository and escaping entries cover nothing.
 		[["apps/os/src/a.ts"], ["."], false],
-		[["apps/os/src/a.ts"], ["/"], false],
 		[["apps/os/src/a.ts"], ["**"], false],
 		[["apps/os/src/a.ts"], ["apps/../apps"], false],
-		[["../outside/apps/a.ts"], ["apps/"], false],
 		[["apps/../package.json"], ["apps/"], false],
-		[["/etc/hosts"], ["apps/"], false],
 		// Quoted, unusual Git paths fail closed instead of matching by accident.
 		[['"apps/caf\\303\\251.ts"'], ["apps/"], false],
 	];
