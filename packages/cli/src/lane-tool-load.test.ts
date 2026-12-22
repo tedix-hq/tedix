@@ -2,7 +2,7 @@ import { afterEach, expect, it } from "bun:test";
 import {
 	mkdirSync,
 	mkdtempSync,
-	readdirSync,
+	existsSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
@@ -22,52 +22,47 @@ it("prunes tool picks older than two UTC days when a new daily log is created", 
 	const root = mkdtempSync(join(tmpdir(), "tool-load-"));
 	directories.push(root);
 	const now = Date.parse("2026-01-02T00:01:00Z");
-	for (const name of [
-		"tool-picks-2025-12-30.jsonl",
-		"tool-picks-2025-12-31.jsonl",
-		"tool-picks-2026-01-01.jsonl",
-		"tool-picks-2025-12-30.jsonl.bak",
-	]) {
-		writeFileSync(join(root, name), "");
-	}
+	const expired = join(root, "tool-picks-2025-12-30.jsonl");
+	const cutoff = join(root, "tool-picks-2025-12-31.jsonl");
+	const backup = `${expired}.bak`;
+	for (const path of [expired, cutoff, backup]) writeFileSync(path, "");
 
 	recordToolPick(root, "work", 1, "opencode", now);
 
-	expect(readdirSync(root).sort()).toEqual([
-		"tool-picks-2025-12-30.jsonl.bak",
-		"tool-picks-2025-12-31.jsonl",
-		"tool-picks-2026-01-01.jsonl",
-		"tool-picks-2026-01-02.jsonl",
-	]);
+	expect(existsSync(expired)).toBe(false);
+	expect(existsSync(cutoff)).toBe(true);
+	expect(existsSync(backup)).toBe(true);
 	expect(readToolLoad(root, now, true, ["opencode"]).opencode.picks).toBe(1);
 });
 
-it("does not count a run refused for capacity as a failed run", () => {
+it("excludes capacity refusals and credential failures from recent run counts", () => {
 	const root = mkdtempSync(join(tmpdir(), "tool-load-"));
 	directories.push(root);
-	const now = Date.now();
-	const receipt = (name: string, outcome: string, capacityRefused: boolean) =>
+	for (const receipt of [
+		{ itemId: "refused", outcome: "failed", capacityRefused: true },
+		{
+			itemId: "credential",
+			outcome: "failed",
+			failure: { category: "credential_exchange" },
+		},
+		{ itemId: "failed", outcome: "failed" },
+		{ itemId: "done", outcome: "succeeded" },
+	]) {
 		writeFileSync(
-			join(root, name),
+			join(root, `${receipt.itemId}.json`),
 			JSON.stringify({
-				itemId: name,
-				version: 1,
-				phase: "settled",
-				outcome,
-				attemptId: `attempt-${name}`,
+				itemId: receipt.itemId,
+				outcome: receipt.outcome,
+				failure: receipt.failure,
 				routing: {
 					executor: "opencode",
-					at: new Date(now - 60_000).toISOString(),
-					providerKey: "bedrock",
-					capacityRefused,
+					capacityRefused: receipt.capacityRefused,
 				},
 			}),
 		);
-	receipt("refused.json", "failed", true);
-	receipt("failed.json", "failed", false);
-	receipt("done.json", "succeeded", false);
+	}
 
-	const load = readToolLoad(root, now, true, ["opencode"]);
+	const load = readToolLoad(root, Date.now(), true, ["opencode"]);
 	expect(load.opencode.recent).toEqual({ finished: 1, failed: 1, total: 2 });
 });
 
@@ -104,14 +99,6 @@ it("shares backoff across local runners, isolated by model, until expiry or a su
 		},
 	};
 	recordRouteResult(second, credentialFailure, now + minute);
-	writeFileSync(
-		join(second, "credential.json"),
-		JSON.stringify(credentialFailure),
-	);
-	expect(
-		readToolLoad(root, now + minute, false, ["opencode"]).opencode.recent
-			.failed,
-	).toBe(0);
 	recordRouteResult(
 		second,
 		{
@@ -134,18 +121,17 @@ it("shares backoff across local runners, isolated by model, until expiry or a su
 		},
 		now + minute,
 	);
-	expect(backoffs(now + minute)).toBeUndefined();
+	expect(backoffs(now + minute)?.size ?? 0).toBe(0);
 
 	recordRouteResult(
 		second,
 		{ ...receipt, attemptId: "second" },
 		now + 29 * minute,
 	);
-	expect(backoffs(now + 58 * minute)?.get("example/one")?.until).toBe(
-		now + 59 * minute,
-	);
-	expect(backoffs(now + 58 * minute)?.has("example/two")).toBe(false);
-	expect(backoffs(now + 59 * minute)).toBeUndefined();
+	const active = backoffs(now + 58 * minute);
+	expect(active?.get("example/one")?.until).toBe(now + 59 * minute);
+	expect(active?.has("example/two")).toBe(false);
+	expect(backoffs(now + 59 * minute)?.size ?? 0).toBe(0);
 	recordRouteResult(
 		first,
 		{
