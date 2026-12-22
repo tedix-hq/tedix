@@ -1,4 +1,10 @@
-import { shellQuote } from "./computer-code-search";
+import {
+	commandWithEnvironment,
+	formatExecutionResult,
+	hashExecutionInput,
+	type ComputerExecInput,
+	type DetachedExecutionWatch,
+} from "./computer-environment-execution-support";
 import {
 	computerEffectKey,
 	record,
@@ -12,39 +18,6 @@ import type {
 	ComputerEnvironmentActions,
 	ComputerEnvironmentStore,
 } from "./computer-environment-types";
-
-export interface ComputerExecInput {
-	command: string;
-	env?: Record<string, string>;
-	cwd?: string;
-	timeoutMs?: number;
-}
-
-/**
- * The runtime retains ownership before dispatch, schedules a notification only
- * after detachment, and acknowledges terminal collection.
- *
- * The controller deliberately knows nothing about turns, schedules or
- * workflows: the Durable Object owns retention and the durable watcher
- * that turns a completion into a wake
- * (`computer-execution-wake.ts`). `collected` fires whenever the model already
- * holds the terminal receipt, so the watcher never delivers a notification for
- * something the model has just read.
- */
-export interface DetachedExecutionWatch {
-	/** Persist cleanup protection before native dispatch; do not notify yet. */
-	retained?(execution: {
-		executionId: string;
-		command: string;
-		environment: ComputerEnvironment;
-	}): Promise<unknown>;
-	detached(execution: {
-		executionId: string;
-		command: string;
-		environment: ComputerEnvironment;
-	}): Promise<unknown>;
-	collected(executionId: string): Promise<unknown>;
-}
 
 const executions = new WeakMap<
 	ComputerEnvironmentStore,
@@ -98,26 +71,7 @@ export class ComputerEnvironmentExecution {
 		input: ComputerExecInput,
 		effectKey: string,
 	): Promise<unknown> {
-		const digest = await crypto.subtle.digest(
-			"SHA-256",
-			new TextEncoder().encode(
-				JSON.stringify({
-					command: input.command,
-					cwd: input.cwd,
-					timeoutMs: input.timeoutMs,
-					env: input.env
-						? Object.fromEntries(
-								Object.entries(input.env).sort(([a], [b]) =>
-									a.localeCompare(b),
-								),
-							)
-						: undefined,
-				}),
-			),
-		);
-		const inputHash = Array.from(new Uint8Array(digest), (byte) =>
-			byte.toString(16).padStart(2, "0"),
-		).join("");
+		const inputHash = await hashExecutionInput(input);
 		const effect = await this.store.get<ComputerEffect>(effectKey);
 		if (effect) {
 			if (effect.scopeKey !== this.key || effect.inputHash !== inputHash)
@@ -150,12 +104,7 @@ export class ComputerEnvironmentExecution {
 			const started = record(
 				await this.actions.start(environment, {
 					...input,
-					command:
-						input.env && Object.keys(input.env).length
-							? `env ${Object.entries(input.env)
-									.map(([key, value]) => shellQuote(`${key}=${value}`))
-									.join(" ")} sh -c ${shellQuote(input.command)}`
-							: input.command,
+					command: commandWithEnvironment(input),
 					cwd: input.cwd ?? environment.cwd,
 					processId: id,
 				}),
@@ -211,7 +160,7 @@ export class ComputerEnvironmentExecution {
 				});
 			// The model holds the terminal receipt, so no wake is owed for it.
 			await this.watch?.collected(id);
-			return this.result(id, result, {
+			return formatExecutionResult(id, result, {
 				segments: {
 					containerWaitedMs: result.waitedMs,
 					dispatchMs,
@@ -253,70 +202,6 @@ export class ComputerEnvironmentExecution {
 		return runningExecutionReceipt(executionId, detail);
 	}
 
-	/**
-	 * Turn a workstation result into the receipt the model reads, and stamp what
-	 * the trip cost onto EVERY shape it can produce.
-	 *
-	 * `segments.startedAt` is when receipt assembly began, so `readMs` is
-	 * measured here rather than guessed by the caller.
-	 */
-	private result(
-		executionId: string,
-		result: Record<string, unknown>,
-		options: {
-			cancel?: boolean;
-			segments: {
-				dispatchMs: number;
-				waitMs: number;
-				startedAt: number;
-				containerWaitedMs?: unknown;
-				workstation?: unknown;
-			};
-		},
-	): unknown {
-		const trip = roundTrip({
-			containerWaitedMs: options.segments.containerWaitedMs,
-			dispatchMs: options.segments.dispatchMs,
-			readMs: Date.now() - options.segments.startedAt,
-			waitMs: options.segments.waitMs,
-			workstation: options.segments.workstation,
-		});
-		if (result.found === false)
-			return {
-				ok: false,
-				executionId,
-				outcome: "unknown",
-				roundTrip: trip,
-				instruction: "Read this execution ID; do not repeat the command.",
-			};
-		// A status read that hit the transport deadline says nothing about the
-		// command, which is still running on the computer. A cancel that timed
-		// out is different: the cancel is unconfirmed, so keep the failure.
-		if (
-			!options.cancel &&
-			result.ok === false &&
-			result.requestTimedOut === true
-		)
-			return runningExecutionReceipt(executionId, { roundTrip: trip });
-		const { stdoutTail, stderrTail, ...receipt } = result;
-		const running =
-			result.running === true &&
-			result.terminal !== true &&
-			result.ok !== false;
-		return {
-			...receipt,
-			...(running
-				? runningExecutionReceipt(executionId, {
-						roundTrip: trip,
-						startedAt: result.startedAt,
-					})
-				: {}),
-			executionId,
-			roundTrip: trip,
-			stdout: stdoutTail ?? result.stdout ?? "",
-			stderr: stderrTail ?? result.stderr ?? "",
-		};
-	}
 	async execution(id: string, cancel: boolean): Promise<unknown> {
 		const environment = await this.store.get<ComputerEnvironment>(
 			`${this.key}:execution:${id}`,
@@ -354,7 +239,7 @@ export class ComputerEnvironmentExecution {
 		// promised notification here: the model already has the answer.
 		if (result.terminal === true || (cancel && result.ok !== false))
 			await this.watch?.collected(id);
-		return this.result(id, result, {
+		return formatExecutionResult(id, result, {
 			cancel,
 			segments: {
 				containerWaitedMs:

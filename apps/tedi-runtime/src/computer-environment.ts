@@ -25,11 +25,11 @@ import {
 	type CodeSearchInput,
 } from "./computer-code-search";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
-import {
-	ComputerEnvironmentExecution,
-	type ComputerExecInput,
-	type DetachedExecutionWatch,
-} from "./computer-environment-execution";
+import { ComputerEnvironmentExecution } from "./computer-environment-execution";
+import type {
+	ComputerExecInput,
+	DetachedExecutionWatch,
+} from "./computer-environment-execution-support";
 import type {
 	AcquisitionWorkAuthority,
 	ComputerEnvironment,
