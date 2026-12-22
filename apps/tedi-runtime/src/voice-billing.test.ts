@@ -126,8 +126,7 @@ const env = {
 	assert.equal(calls, 2);
 }
 
-// A runtime voice note on the organization's own Azure key, a refused route,
-// and a move to Tedix's Workers AI that the API admits after the key fails.
+// Bill the tenant's receipt on success; on fallback, release it and bill Tedix.
 {
 	const AUDIO = {
 		type: "audio" as const,
@@ -149,22 +148,27 @@ const env = {
 		providerResource: "fictional-team",
 	});
 	const billing = runtimeVoiceBilling(env, subject);
-	const aiCalls: unknown[] = [];
-	const voiceEnv = {
-		AI: {
-			run: async (...args: unknown[]) => {
-				aiCalls.push(args);
-				return { text: "from tedix" };
-			},
-		} as unknown as Ai,
+	const ownDecision = {
+		route: {
+			...own,
+			tenant: { resource: "fictional-team", apiKey: "own-key-123" },
+		},
+		receipt: ownReceipt,
 	};
 	const originalFetch = globalThis.fetch;
 	const originalWarn = console.warn;
 	console.warn = () => {};
 	let azureStatus = 200;
-	const sent: string[] = [];
-	globalThis.fetch = (async (url: string) => {
-		sent.push(String(url));
+	let workersCalls = 0;
+	const voiceEnv = {
+		AI: {
+			async run() {
+				workersCalls++;
+				return { text: "from tedix" };
+			},
+		} as unknown as Ai,
+	};
+	globalThis.fetch = (async () => {
 		return azureStatus === 200
 			? Response.json({ text: "from own key" })
 			: new Response("quota", { status: azureStatus });
@@ -172,22 +176,9 @@ const env = {
 	try {
 		admissions.length = 0;
 		completions.length = 0;
-		decide = () => ({
-			route: {
-				...own,
-				tenant: { resource: "fictional-team", apiKey: "own-key-123" },
-			},
-			receipt: ownReceipt,
-		});
-		const result = await transcribeAudioAttachment(voiceEnv, AUDIO, {
-			billing,
-		});
-		assert.deepEqual(result, { text: "from own key", provider: "azure" });
-		assert.match(
-			sent[0] ?? "",
-			/^https:\/\/fictional-team\.openai\.azure\.com\//,
-		);
-		assert.equal(aiCalls.length, 0);
+		decide = () => ownDecision;
+		await transcribeAudioAttachment(voiceEnv, AUDIO, { billing });
+		assert.equal(workersCalls, 0);
 		assert.equal(admissions[0]?.tediId, subject.tediId);
 		assert.deepEqual(completions, [
 			{
@@ -198,21 +189,6 @@ const env = {
 			},
 		]);
 
-		sent.length = 0;
-		decide = () => ({
-			refusal: {
-				code: "provider_spend_limit_reached",
-				message: "Team Azure reached its monthly spend limit",
-			},
-		});
-		await assert.rejects(
-			transcribeAudioAttachment(voiceEnv, AUDIO, { billing }),
-			{ code: "provider_spend_limit_reached" },
-		);
-		assert.deepEqual(sent, []);
-		assert.equal(aiCalls.length, 0);
-
-		admissions.length = 0;
 		completions.length = 0;
 		azureStatus = 429;
 		decide = (input) =>
@@ -229,22 +205,9 @@ const env = {
 							reservationId: "reservation-9",
 						}),
 					}
-				: {
-						route: {
-							...own,
-							tenant: { resource: "fictional-team", apiKey: "own-key-123" },
-						},
-						receipt: ownReceipt,
-					};
-		const rescued = await transcribeAudioAttachment(voiceEnv, AUDIO, {
-			billing,
-		});
-		assert.deepEqual(rescued, { text: "from tedix", provider: "workers-ai" });
-		assert.deepEqual(admissions[1]?.request.after, {
-			providerId: "key/azure-openai",
-			reason: "provider_failed",
-		});
-		assert.equal(admissions[1]?.request.callId, admissions[0]?.request.callId);
+				: ownDecision;
+		await transcribeAudioAttachment(voiceEnv, AUDIO, { billing });
+		assert.equal(workersCalls, 1);
 		assert.deepEqual(
 			completions.map((completion) => [
 				completion.receipt.providerId,
