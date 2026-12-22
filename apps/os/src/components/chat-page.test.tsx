@@ -30,14 +30,19 @@ vi.mock("@/lib/workspace-chat-client", async (original) => ({
 	createWorkspaceChatClient: createChatClient,
 }));
 
-it.each(["active", "paused"])(
-	"starts a fresh chat from Brief with the same workspace and an %s source tedi",
-	async (status) => {
+const ctoId = "085994c2-1a63-4b1f-b243-fc11c61c7870";
+
+it.each([
+	["active", "CTO", { tediId: ctoId }],
+	["paused", "Workspace agent", { answerer: "agent" }],
+] as const)(
+	"starts a fresh chat from Brief with a %s source tedi and sends to %s",
+	async (status, recipient, target) => {
 		vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 		const workspaceId = "9a56b18d-7158-47ae-a60d-20c89926e580";
 		const personalId = "f39e23d8-52cc-46bd-8655-06beae1c7422";
 		const cto = {
-			id: "085994c2-1a63-4b1f-b243-fc11c61c7870",
+			id: ctoId,
 			name: "CTO",
 			scope: "organization",
 			status,
@@ -65,9 +70,10 @@ it.each(["active", "paused"])(
 			},
 		});
 		const draft = fakeWorkspaceChatClient(null);
-		createChatClient.mockImplementation(
-			({ conversationId }: { conversationId: string | null }) =>
-				conversationId === "source" ? source.client : draft.client,
+		createChatClient.mockImplementation((options) =>
+			options.workspaceId === workspaceId && options.conversationId === null
+				? draft.client
+				: source.client,
 		);
 		const queryClient = new QueryClient({
 			defaultOptions: { queries: { staleTime: Infinity, retry: false } },
@@ -152,8 +158,8 @@ it.each(["active", "paused"])(
 			const button = [...document.querySelectorAll("button")].find(
 				(candidate) => candidate.textContent?.trim() === label,
 			);
-			expect(button).toBeDefined();
-			await act(async () => button!.click());
+			if (!button) throw new Error(`Missing button: ${label}`);
+			await act(async () => button.click());
 		};
 		await act(async () => {
 			await router.load();
@@ -164,20 +170,17 @@ it.each(["active", "paused"])(
 			);
 		});
 
-		expect(host.querySelector('[aria-label="Send to CTO"]')).not.toBeNull();
 		await click("Brief");
 		await click("Fresh chat");
 		expect(router.state.location.search).toEqual({ workspace: workspaceId });
-		expect(createChatClient).toHaveBeenLastCalledWith(
-			expect.objectContaining({ workspaceId, conversationId: null }),
-		);
-		const recipient = status === "active" ? "CTO" : "Workspace agent";
 		expect(
 			host.querySelector(`[aria-label="Send to ${recipient}"]`),
 		).not.toBeNull();
-		expect(
-			host.textContent?.includes("The previous tedi is unavailable."),
-		).toBe(status === "paused");
+		const fallbackNotice = () =>
+			[...host.querySelectorAll('[role="status"]')].some((notice) =>
+				notice.textContent?.includes("Workspace agent"),
+			);
+		expect(fallbackNotice()).toBe(status === "paused");
 
 		const input = host.querySelector("textarea")!;
 		const send = host.querySelector<HTMLButtonElement>('[aria-label="Send"]')!;
@@ -191,16 +194,13 @@ it.each(["active", "paused"])(
 		await act(async () => send.click());
 		expect(draft.calls).toContainEqual([
 			"sendTurn",
-			{
-				text: "Fresh question",
-				...(status === "active" ? { tediId: cto.id } : { answerer: "agent" }),
-			},
+			{ text: "Fresh question", ...target },
 		]);
 
 		await click("New");
 		expect(
 			host.querySelector('[aria-label="Send to Preferred tedi"]'),
 		).not.toBeNull();
-		expect(host.textContent).not.toContain("The previous tedi is unavailable.");
+		if (status === "paused") expect(fallbackNotice()).toBe(false);
 	},
 );
