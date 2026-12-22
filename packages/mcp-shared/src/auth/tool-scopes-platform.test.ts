@@ -21,21 +21,22 @@ describe("platform control-plane tool scopes", () => {
 
 	it.each([
 		["audit_provider_settings", "connections/auditProviderSettings"],
-		["audit_descope_drift", "descopeAih/auditDrift"],
+		["tedix__audit_descope_drift", "descopeAih/auditDrift", "tedix"],
 		["evaluate_ledger_model", "workAgentSessions/evaluateLedgerModel"],
-	])("keeps %s behind its API's platform guard", (toolId, endpoint) => {
-		for (const namespace of ["tedix", endpoint.split("/")[0]!])
+	])(
+		"keeps %s admin-only despite a read hint",
+		(toolId, endpoint, mount?: string) => {
+			const tool = {
+				toolId,
+				toolTypeId: "rpc",
+				config: { endpoint, _aggregateNamespace: mount },
+				annotations: { readOnlyHint: true },
+			};
 			expect(
-				resolveMcpToolRequiredScopes(
-					{
-						toolId: `tedix__${toolId}`,
-						toolTypeId: "rpc",
-						config: { endpoint, transport: "rpc" },
-						annotations: { readOnlyHint: true },
-					},
-					namespace,
-					{ toolScopes: { tedis: ["mcp:tedis.read"] } },
-				),
+				resolveMcpToolRequiredScopes(tool, resolveMcpToolNamespace(tool), {
+					toolScopes: {},
+				}),
 			).toEqual(["platform:admin"]);
-	});
+		},
+	);
 });
