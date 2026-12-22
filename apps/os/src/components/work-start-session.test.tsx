@@ -106,15 +106,11 @@ const button = (container: HTMLElement, label: string) =>
 		(row) => row.textContent === label,
 	);
 
-async function open(container: HTMLElement) {
-	await act(async () => button(container, "Start session")?.click());
-}
-
 describe("Start session", () => {
-	it("queues the chosen host with the edited brief on the current version", async () => {
+	it("queues the assigned host with the edited brief on the current version", async () => {
 		mocks.updateSpecification.mockResolvedValue({});
 		const container = await render();
-		await open(container);
+		await act(async () => button(container, "Start session")?.click());
 		const brief = container.querySelector<HTMLTextAreaElement>(
 			"textarea[aria-label='Brief']",
 		);
@@ -149,41 +145,29 @@ describe("Start session", () => {
 			.mockReturnValueOnce(readinessRequest.promise)
 			.mockResolvedValueOnce(ready);
 		const container = await render({ seedStatus: false });
-		const sessionError = "Session status is unavailable.";
-		const waitingError = "Waiting reason is unavailable.";
-		const waitingSkeleton =
-			'[data-slot="skeleton"][aria-label="Loading waiting reason"]';
+		const start = () => button(container, "Start session");
+		const retry = () => button(container, "Retry");
+		const loading = () => container.querySelector('[role="status"]');
 
-		expect(
-			container.querySelector(
-				'[data-slot="skeleton"][aria-label="Checking session status"]',
-			),
-		).not.toBeNull();
-		expect(container.textContent).not.toContain(sessionError);
+		expect(start()?.disabled).toBe(true);
+		expect(loading()).not.toBeNull();
+		expect(mocks.getReadiness).not.toHaveBeenCalled();
 
 		await act(async () => attemptsRequest.reject(new Error("Attempts failed")));
-		await vi.waitFor(() =>
-			expect(container.textContent).toContain(sessionError),
-		);
-		await act(async () => button(container, "Retry")?.click());
-		await vi.waitFor(() =>
-			expect(container.querySelector(waitingSkeleton)).not.toBeNull(),
-		);
-		expect(mocks.listAttempts).toHaveBeenCalledTimes(2);
-		expect(container.textContent).not.toContain(sessionError);
-		expect(container.textContent).not.toContain(waitingError);
+		await vi.waitFor(() => expect(retry()).toBeDefined());
+		expect(start()?.disabled).toBe(true);
+		await act(async () => retry()?.click());
+		await vi.waitFor(() => expect(start()?.disabled).toBe(false));
+		expect(loading()).not.toBeNull();
+		expect(retry()).toBeUndefined();
 
 		await act(async () =>
 			readinessRequest.reject(new Error("Readiness failed")),
 		);
-		await vi.waitFor(() =>
-			expect(container.textContent).toContain(waitingError),
-		);
-		expect(container.querySelector(waitingSkeleton)).toBeNull();
-		await act(async () => button(container, "Retry")?.click());
-		await vi.waitFor(() =>
-			expect(container.textContent).not.toContain(waitingError),
-		);
+		await vi.waitFor(() => expect(retry()).toBeDefined());
+		expect(loading()).toBeNull();
+		await act(async () => retry()?.click());
+		await vi.waitFor(() => expect(retry()).toBeUndefined());
 		expect(mocks.getReadiness).toHaveBeenCalledTimes(2);
 		expect(mocks.listAttempts).toHaveBeenCalledTimes(2);
 	});
