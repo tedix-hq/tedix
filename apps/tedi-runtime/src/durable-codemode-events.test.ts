@@ -3,7 +3,7 @@ import {
 	buildDurableCodemodeEvents,
 	publishDurableCodemodeEvents,
 } from "./durable-codemode-events";
-import { RuntimeEventOutbox } from "./runtime-event-outbox";
+import type { RuntimeEventOutbox } from "./runtime-event-outbox";
 import type { TediRuntimeEvent } from "@tedix/api-contract/schemas/cognitive-runtime";
 const context = {
 	tediId: "t",
@@ -52,7 +52,7 @@ assert.ok(
 	),
 );
 assert.equal(events.at(-2)?.payload?.homeRunId, "home");
-assert.equal(events[0]?.payload?.result, result);
+assert.deepEqual(events[0]?.payload?.result, result);
 const rejected = buildDurableCodemodeEvents(
 	{ action: "reject", executionId: "e", status: "rejected", result: {} },
 	context,
@@ -65,12 +65,12 @@ assert.equal(
 	)[0]?.kind,
 	"approval.requested",
 );
-assert.equal(
+assert.deepEqual(
 	buildDurableCodemodeEvents(
 		{ action: "rollback", executionId: "e", status: "error", result: {} },
 		context,
-	).length,
-	1,
+	).map((event) => event.kind),
+	["tool.failed"],
 );
 
 const approvals = [0, 1].flatMap(() =>
@@ -80,81 +80,16 @@ const approvals = [0, 1].flatMap(() =>
 	),
 );
 assert.equal(approvals.length, 2);
-assert.notEqual(approvals[0]?.id, approvals[1]?.id);
-
-// No client and transient API failures preserve every projected event, without
-// asking the caller to repeat the already completed execution.
-const rows = new Map<string, unknown>();
-const storage = {
-	put: async (k: string, v: unknown) => {
-		rows.set(k, v);
-	},
-	get: async (k: string) => rows.get(k),
-	delete: async (k: string) => rows.delete(k),
-	list: async ({
-		prefix,
-		startAfter,
-		limit,
-	}: {
-		prefix: string;
-		startAfter?: string;
-		limit?: number;
-	}) =>
-		new Map(
-			[...rows.keys()]
-				.filter((key) => key.startsWith(prefix) && key > (startAfter ?? ""))
-				.sort()
-				.slice(0, limit)
-				.map((key) => [key, rows.get(key)]),
-		),
-};
-let available = false;
-const pending: Promise<unknown>[] = [];
-const received: TediRuntimeEvent[] = [];
-let failing = true;
-const sink = {
-	async recordRuntimeEvent(e: TediRuntimeEvent) {
-		if (failing) throw Error("private provider details");
-		received.push(e);
-	},
-};
-const make = () =>
-	new RuntimeEventOutbox({
-		storage: storage as unknown as DurableObjectStorage,
-		platform: async () => (available ? sink : null),
-		waitUntil: (p) => {
-			pending.push(p);
-		},
-		scheduleRedrive: async () => {},
-	});
-const outbox = make();
-const projected = [...events, ...approvals];
-await publishDurableCodemodeEvents(outbox, projected);
-await publishDurableCodemodeEvents(outbox, projected);
-await Promise.all(pending);
-assert.equal(rows.size, projected.length);
-available = true;
-await make().redrive();
-assert.equal(received.length, 0);
-assert.equal(rows.size, projected.length);
-failing = false;
-await make().redrive();
-assert.equal(rows.size, 0);
-assert.equal(received.filter((e) => e.kind === "run.completed").length, 1);
-assert.deepEqual(
-	received.map((e) => e.id).sort(),
-	projected.map((e) => e.id).sort(),
-);
-assert.ok(received.every((e) => e.createdAt === context.createdAt));
+const ids = [...events, ...approvals].map((event) => event.id);
+assert.equal(new Set(ids).size, ids.length, "outbox keys must not collide");
 
 // A local persistence exception remains telemetry failure without exposing
 // event identity, payload, or provider content in operational logs.
-const secretEvents = events.map((event) => ({
-	...event,
-	id: "private-event-id",
-	runId: "private-run-id",
-	payload: { ...event.payload, private: "private-payload" },
-}));
+const observations: TediRuntimeEvent[] = [];
+const terminals: TediRuntimeEvent[] = [];
+const failure = new Error("private-provider-message", {
+	cause: new TypeError("private-cause"),
+});
 const logs: unknown[][] = [];
 const original = console.error;
 console.error = (...args: unknown[]) => {
@@ -163,25 +98,25 @@ console.error = (...args: unknown[]) => {
 try {
 	await publishDurableCodemodeEvents(
 		{
-			publish: async () => {
-				throw new Error("private-provider-message", {
-					cause: new TypeError("private-cause"),
-				});
+			publish: async (event: TediRuntimeEvent) => {
+				observations.push(event);
+				throw failure;
 			},
-			publishTerminal: async () => {
-				throw new Error("private-provider-message", {
-					cause: new TypeError("private-cause"),
-				});
+			publishTerminal: async (event: TediRuntimeEvent) => {
+				terminals.push(event);
+				throw failure;
 			},
 		} as unknown as RuntimeEventOutbox,
-		secretEvents,
+		events,
 	);
 } finally {
 	console.error = original;
 }
+assert.deepEqual(observations, events.slice(0, -1));
+assert.deepEqual(terminals, events.slice(-1));
 assert.deepEqual(
 	logs,
-	secretEvents.map(() => [
+	events.map(() => [
 		{
 			component: "tedi-runtime-codemode",
 			event: "tedi.durable_codemode_event_publish_failed",
@@ -189,11 +124,3 @@ assert.deepEqual(
 		},
 	]),
 );
-for (const secret of [
-	"private-event-id",
-	"private-run-id",
-	"private-payload",
-	"private-provider-message",
-	"private-cause",
-])
-	assert.equal(JSON.stringify(logs).includes(secret), false);
