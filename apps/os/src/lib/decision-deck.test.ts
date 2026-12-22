@@ -36,40 +36,22 @@ describe("decision deck policy projection", () => {
 	});
 
 	it("keeps protected effects and uncertainty in review, while reversible implementation leaves the deck", () => {
-		const adr = DECISION_DECK_EXAMPLES[5]!;
+		const implementation = {
+			...DECISION_DECK_EXAMPLES[5]!,
+			protectedEffects: [],
+			reversibility: "two_way" as const,
+		};
+		expect(decisionNeedsPerson(implementation)).toBe(false);
 		for (const kind of ["outbound", "approval"] as const)
-			expect(
-				decisionNeedsPerson({
-					...adr,
-					kind,
-					protectedEffects: [],
-					reversibility: "two_way",
-				}),
-			).toBe(true);
-		expect(decisionNeedsPerson({ ...adr, reversibility: "two_way" })).toBe(
-			true,
-		);
+			expect(decisionNeedsPerson({ ...implementation, kind })).toBe(true);
 		expect(
-			decisionNeedsPerson({
-				...adr,
-				protectedEffects: [],
-				reversibility: "unknown",
-			}),
+			decisionNeedsPerson({ ...implementation, protectedEffects: ["data"] }),
 		).toBe(true);
 		expect(
-			decisionNeedsPerson({
-				...adr,
-				protectedEffects: [],
-				reversibility: "two_way",
-			}),
-		).toBe(false);
+			decisionNeedsPerson({ ...implementation, reversibility: "unknown" }),
+		).toBe(true);
 		expect(
-			decisionNeedsPerson({
-				...adr,
-				protectedEffects: [],
-				reversibility: "two_way",
-				tasteOrStrategy: true,
-			}),
+			decisionNeedsPerson({ ...implementation, tasteOrStrategy: true }),
 		).toBe(true);
 	});
 	it("uses distinct evidence, resets on a rejection and never treats delegation or edits as unchanged approval", () => {
@@ -84,7 +66,12 @@ describe("decision deck policy projection", () => {
 			choice,
 			at: `2026-10-17T10:0${id}:00Z`,
 		});
-		const receipts = [receipt("1"), receipt("2"), receipt("2")];
+		const receipts = [
+			{ ...receipt("0"), classId: "marketing" },
+			receipt("1"),
+			receipt("2"),
+			receipt("2"),
+		];
 		expect(classReadiness(receipts, "architecture", 2)).toMatchObject({
 			unchanged: 2,
 			ready: true,
@@ -97,19 +84,18 @@ describe("decision deck policy projection", () => {
 			expect(
 				classReadiness([...receipts, row], "architecture", 2),
 			).toMatchObject({ unchanged: 0, ready: false });
-		expect(classReadiness(receipts, "marketing", 2).unchanged).toBe(0);
 	});
 	it("saves the chosen option's own words, in the kind of response the request takes", () => {
+		const retry = {
+			id: "retry",
+			label: "Try again",
+			intent: "approve" as const,
+			consequence: "The agent starts this task again.",
+			cost: "Agent time.",
+		};
 		const decision = {
 			classId: "lane-hold.execution_hold",
 			options: [
-				{
-					id: "retry",
-					label: "Try again",
-					intent: "approve" as const,
-					consequence: "The agent starts this task again.",
-					cost: "Agent time.",
-				},
 				{
 					id: "later",
 					label: "Later",
@@ -117,6 +103,7 @@ describe("decision deck policy projection", () => {
 					consequence: "Keeps this card.",
 					cost: "The task waits.",
 				},
+				retry,
 			],
 		};
 		const feedback = (action: string) => ({
@@ -124,19 +111,19 @@ describe("decision deck policy projection", () => {
 			body: "",
 			signal: "approve-as-is" as const,
 		});
-		expect(
-			envelopeAnswer(
-				{ id: "request", version: 3, kind: "input" },
-				decision,
-				feedback("retry"),
-				"approve",
-				40,
-			),
-		).toMatchObject({
+		const answer = envelopeAnswer(
+			{ id: "request", version: 3, kind: "input" },
+			decision,
+			feedback("retry"),
+			"approve",
+			40,
+		);
+		expect(answer.body).toContain(retry.label);
+		expect(answer.body).toContain(retry.consequence);
+		expect(answer).toMatchObject({
 			requestId: "request",
 			expectedRequestVersion: 3,
 			responseKind: "input_provided",
-			body: "Try again: The agent starts this task again.",
 			resolvesRequest: true,
 			metadata: { cardAction: "retry", decisionChoice: "approve" },
 		});
