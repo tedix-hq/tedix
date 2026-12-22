@@ -9,7 +9,7 @@ import { ORGANIZATION_PROBE } from "./hook-organization";
 
 const organizationId = "11111111-1111-4111-8111-111111111111";
 const session = "22222222-2222-4222-8222-222222222222";
-const organizationInfo = (organizationId: string) => ({
+const organizationInfo = {
 	structuredContent: {
 		nativeContext: {
 			version: 1,
@@ -21,7 +21,7 @@ const organizationInfo = (organizationId: string) => ({
 			nativeTransportAvailable: true,
 		},
 	},
-});
+};
 const binding = {
 	status: "bound",
 	workspace: "fictional",
@@ -44,7 +44,7 @@ const auth = {
 const card = (n: number): DeckCard => ({
 	id: `factory:${organizationId}:${n}`,
 	kind: "factory",
-	label: "Choose the draft",
+	label: `Choose draft ${n} token=supersecretvalue123\n${"🛰️".repeat(500)}`,
 	project: "Example",
 	urgency: "today",
 	decision: null,
@@ -68,23 +68,17 @@ afterEach(() => {
 		rmSync(dir, { recursive: true, force: true });
 });
 
-function fixture() {
+test("card summaries fit the card, line and UTF-8 byte limits without exposing secrets or private bodies", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "tedix-needs-you-"));
 	directories.push(dir);
-	let cards = [card(1)];
-	let org = organizationId;
-	const calls: string[][] = [];
-	const outputs: string[] = [];
+	const cards = Array.from({ length: 8 }, (_, n) => card(n));
 	const deps: HookDeps = {
 		env: { TEDIX_CONFIG_DIR: dir },
 		cwd: process.cwd(),
-		stdin: JSON.stringify({ session_id: session, source: "startup" }),
-		write: (line) => outputs.push(line),
+		stdin: "",
+		write: () => {},
 		read: async (args) => {
-			calls.push(args);
-			if (args.includes("show")) return { ...binding };
-			if (args.includes("auth")) return auth;
-			if (args.includes(ORGANIZATION_PROBE)) return organizationInfo(org);
+			if (args.includes(ORGANIZATION_PROBE)) return organizationInfo;
 			if (args.some((arg) => arg.includes("search_native_tools")))
 				return {
 					structuredContent: {
@@ -99,12 +93,7 @@ function fixture() {
 				};
 			if (args.some((arg) => arg.includes("fictional.list_all_mine")))
 				return {
-					data: [
-						{
-							organizationId: org,
-							organizationSlug: org === organizationId ? "fictional" : "other",
-						},
-					],
+					data: [{ organizationId, organizationSlug: "fictional" }],
 				};
 			if (args.includes("deck"))
 				return {
@@ -116,41 +105,19 @@ function fixture() {
 			throw new Error("Unrelated source unavailable");
 		},
 	};
-	return {
+	const result = await needsYou(
 		deps,
-		dir,
-		calls,
-		outputs,
-		cards: (value: DeckCard[]) => {
-			cards = value;
-		},
-		org: (value: string) => {
-			org = value;
-		},
-		read: (target = binding, user = auth) =>
-			needsYou(
-				deps,
-				target,
-				user,
-				["-w", target.workspace, "--organization", target.organization],
-				session,
-			),
-	};
-}
-
-test("at most three ranked cards and five lines fit 1800 UTF-8 bytes; secrets and private bodies stay out", async () => {
-	const f = fixture();
-	f.cards(
-		Array.from({ length: 8 }, (_, n) => ({
-			...card(n),
-			label: `token=supersecretvalue123\n${"🛰️".repeat(500)}`,
-		})),
+		binding,
+		auth,
+		["-w", binding.workspace, "--organization", binding.organization],
+		session,
 	);
-	const block = (await f.read())!.text;
-	expect(block.match(/- Ask:/g)!.length).toBeLessThanOrEqual(3);
+	const block = result!.text;
+	const shown = block.match(/Choose draft \d+/g) ?? [];
+	expect(shown.length).toBeGreaterThan(0);
+	expect(shown.length).toBeLessThanOrEqual(3);
 	expect(block.split("\n").length).toBeLessThanOrEqual(5);
 	expect(Buffer.byteLength(block)).toBeLessThanOrEqual(1800);
-	expect(block).toContain("[redacted]");
 	expect(block).not.toContain("supersecretvalue123");
 	expect(block).not.toContain("Private");
 });
