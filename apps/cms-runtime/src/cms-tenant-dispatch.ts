@@ -8,10 +8,10 @@ import { getCmsSiteBySlug } from "@tedix/db/queries/cms-sites/records";
 import { getCmsRestoreEpoch } from "@tedix/db/queries/cms-restore-fences/fences";
 import { cmsQueryDb } from "./core-store";
 import {
-	CmsRestoreFenceUnavailableError,
 	cmsRestoreFenceResponse,
 	cmsTemporarilyUnavailableResponse,
 } from "./tenant-restore-fence";
+import { CmsRestoreFenceUnavailableError } from "./tenant-restore-permit-queries";
 import {
 	anonymousPageRequest,
 	cachedTenantPage,

@@ -4,7 +4,7 @@ import type {
 } from "emdash";
 import type { CmsSiteRestoreIdentity } from "./cms-site-restore-receipt";
 import type { CmsSiteDrillDigestProof } from "./emdash-site-drill";
-import type { CmsRestoreFenceIdentity } from "./tenant-restore-fence";
+import type { CmsRestoreFenceIdentity } from "./tenant-restore-permit-queries";
 
 export interface DoQueryResult {
 	rows: Record<string, unknown>[];

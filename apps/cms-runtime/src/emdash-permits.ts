@@ -5,11 +5,11 @@ import {
 } from "./core-store";
 import { durableObjectIdFromName } from "@tedix/worker-kit/durable-objects";
 import type { PublicRestorePermits } from "./public-restore-permits";
+import { withCmsRestorePermit } from "./tenant-restore-fence";
 import {
 	CmsRestoreFenceUnavailableError,
 	type CmsRestoreFenceIdentity,
-	withCmsRestorePermit,
-} from "./tenant-restore-fence";
+} from "./tenant-restore-permit-queries";
 import type {
 	CollectionDeletionGuardInput,
 	CollectionDeletionGuardResult,

@@ -22,7 +22,7 @@ import {
 	type TenantAiSearchNamespace,
 } from "./tenant-ai-search";
 import { TENANT_AI_SEARCH_LOGICAL_NAME } from "./tenant-ai-search-policy";
-import { CmsRestoreFenceUnavailableError } from "./tenant-restore-fence";
+import { CmsRestoreFenceUnavailableError } from "./tenant-restore-permit-queries";
 import type { EmDashDB } from "./emdash-db";
 // Load the Worker exports before the test pool resolves DB_DO.
 import "./index";

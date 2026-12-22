@@ -13,7 +13,7 @@ import { createDbQueryClient } from "@tedix/db/query-client";
 import { closeCmsRestoreFence } from "@tedix/db/queries/cms-restore-fences/fences";
 import { TenantPluginKvBridge } from "./tenant-plugin-kv-bridge";
 import type { EmDashDB, EmDashDBStub } from "./emdash-db";
-import { CmsRestoreFenceUnavailableError } from "./tenant-restore-fence";
+import { CmsRestoreFenceUnavailableError } from "./tenant-restore-permit-queries";
 
 const platformD1 = (env as unknown as { PLATFORM_DB: D1Database }).PLATFORM_DB;
 const db = createDbQueryClient(platformD1);

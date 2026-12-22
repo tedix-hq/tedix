@@ -10,7 +10,7 @@ import {
 import { EmDashDB as EmdashSqlDB } from "@emdash-cms/cloudflare/db/do-sql";
 import { type CmsPitrSelfTestReceipt } from "./cms-pitr-self-test-workflow";
 import { type CmsSiteRestoreIdentity } from "./cms-site-restore-receipt";
-import { type CmsRestoreFenceIdentity } from "./tenant-restore-fence";
+import type { CmsRestoreFenceIdentity } from "./tenant-restore-permit-queries";
 import type {
 	CollectionDeletionGuardInput,
 	CollectionDeletionGuardResult,

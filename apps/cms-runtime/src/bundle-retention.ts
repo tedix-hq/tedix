@@ -5,10 +5,8 @@ import {
 	listTenantBundles,
 } from "@tedix/db/queries/tenant-bundles";
 import { withScheduledCmsRestorePermit } from "./scheduled-restore-permits";
-import {
-	withSharedCmsRestorePermit,
-	type CmsRestoreFenceIdentity,
-} from "./tenant-restore-fence";
+import { withSharedCmsRestorePermit } from "./tenant-restore-fence";
+import type { CmsRestoreFenceIdentity } from "./tenant-restore-permit-queries";
 import type { WithCmsQueryDb } from "./core-store";
 import type { RestoreLeaseContext } from "./restore-permit-lease";
 

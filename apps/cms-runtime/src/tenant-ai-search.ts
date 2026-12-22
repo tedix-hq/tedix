@@ -4,10 +4,8 @@ import type {
 	CmsAiSearchAdmissionInput,
 	RecordCmsAiSearchUsageInput,
 } from "@tedix/api-contract/schemas/retrieval-admission";
-import {
-	CmsRestoreFenceUnavailableError,
-	withSharedCmsRestorePermit,
-} from "./tenant-restore-fence";
+import { withSharedCmsRestorePermit } from "./tenant-restore-fence";
+import { CmsRestoreFenceUnavailableError } from "./tenant-restore-permit-queries";
 import {
 	assertTenantAiSearchLogicalName,
 	tenantAiSearchCreateConfig,

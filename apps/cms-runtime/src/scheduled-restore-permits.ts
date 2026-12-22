@@ -10,7 +10,7 @@ import {
 	cmsRestoreLeasePermit,
 	renewCmsRestorePermitLease,
 } from "@tedix/db/queries/cms-restore-fences/leases";
-import type { CmsRestoreFenceIdentity } from "./tenant-restore-fence";
+import type { CmsRestoreFenceIdentity } from "./tenant-restore-permit-queries";
 import { runtimePermitId } from "./runtime-permit-owner";
 import {
 	startRestorePermitLease,

@@ -20,11 +20,11 @@ import {
 import { EmDashDB, type EmDashDBStub } from "./emdash-db";
 import { publishedFallback } from "./published-fallback";
 import { TenantEmDashDB, TenantR2, TenantSession } from "./tenant-storage";
+import { withCmsRestoreResponsePermit } from "./tenant-restore-fence";
 import {
 	CmsRestoreFenceUnavailableError,
 	leasedCmsRestorePermitQueries,
-	withCmsRestoreResponsePermit,
-} from "./tenant-restore-fence";
+} from "./tenant-restore-permit-queries";
 import { PublicRestorePermits } from "./public-restore-permits";
 import { sweepCmsRestorePermitLeases } from "./cms-restore-permit-leases";
 import { cachedTenantPage, pageCacheEntry } from "./tenant-page-cache";

@@ -2,10 +2,10 @@ import type { WithCmsQueryDb } from "./core-store";
 import { describe, expect, test, vi } from "vite-plus/test";
 
 import {
-	CmsRestoreFenceUnavailableError,
 	withCmsRestorePermit,
 	withCmsRestoreResponsePermit,
 } from "./tenant-restore-fence";
+import { CmsRestoreFenceUnavailableError } from "./tenant-restore-permit-queries";
 
 const identity = { siteId: "site-1", slug: "tenant", restoreEpoch: 7 };
 const db = {} as never;

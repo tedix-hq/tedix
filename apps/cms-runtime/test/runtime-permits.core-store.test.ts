@@ -34,11 +34,11 @@ import {
 	type PermitContext,
 } from "../src/emdash-permits";
 import { PublicRestorePermits } from "../src/public-restore-permits";
+import { withCmsRestoreResponsePermit } from "../src/tenant-restore-fence";
 import {
 	CmsRestoreFenceUnavailableError,
 	leasedCmsRestorePermitQueries,
-	withCmsRestoreResponsePermit,
-} from "../src/tenant-restore-fence";
+} from "../src/tenant-restore-permit-queries";
 import { sweepCmsRestorePermitLeases } from "../src/cms-restore-permit-leases";
 import { cmsRecoveryAdminResponse } from "../src/recovery-admin";
 import { mediaBucketAdminResponse } from "../src/media-bucket-admin";

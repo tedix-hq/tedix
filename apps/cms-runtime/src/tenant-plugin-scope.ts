@@ -1,4 +1,4 @@
-import type { CmsRestoreFenceIdentity } from "./tenant-restore-fence";
+import type { CmsRestoreFenceIdentity } from "./tenant-restore-permit-queries";
 
 /** The parent owns this binding; it is never forwarded to a tenant or plugin Worker. */
 export interface PluginDatabaseEnv {

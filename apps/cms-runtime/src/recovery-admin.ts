@@ -1,4 +1,4 @@
-import { CmsRestoreFenceUnavailableError } from "./tenant-restore-fence";
+import { CmsRestoreFenceUnavailableError } from "./tenant-restore-permit-queries";
 import { cmsQueryDb } from "./core-store";
 import { getCmsDeprovisionOperation } from "@tedix/db/queries/cms-deprovision-operations";
 import { abortCmsCaptureCronPause } from "@tedix/db/queries/cms-restore-fences/capture-cron-pauses";

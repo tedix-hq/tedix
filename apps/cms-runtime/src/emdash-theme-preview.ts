@@ -3,7 +3,7 @@ import {
 	themePreviewSnapshot,
 	THEME_PREVIEW_DATABASE_NAME,
 } from "./theme-preview-sqlite";
-import { type CmsRestoreFenceIdentity } from "./tenant-restore-fence";
+import type { CmsRestoreFenceIdentity } from "./tenant-restore-permit-queries";
 import type { EmDashContext } from "./emdash-site-drill";
 import type { DoQueryStatement, EmDashDBStub } from "./emdash-db";
 

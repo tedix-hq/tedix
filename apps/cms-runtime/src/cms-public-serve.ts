@@ -1,6 +1,6 @@
 import type { Env } from "./env";
 import { verifyInternalCmsRequest } from "./internal-admin-http";
-import { CmsRestoreFenceUnavailableError } from "./tenant-restore-fence";
+import { CmsRestoreFenceUnavailableError } from "./tenant-restore-permit-queries";
 import {
 	publishedFallback,
 	publishedFallbackSlug,

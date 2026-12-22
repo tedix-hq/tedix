@@ -21,10 +21,8 @@ import {
 	jsonResponse,
 	verifyInternalCmsRequest,
 } from "./internal-admin-http";
-import {
-	CmsRestoreFenceUnavailableError,
-	cmsRestoreFenceResponse,
-} from "./tenant-restore-fence";
+import { cmsRestoreFenceResponse } from "./tenant-restore-fence";
+import { CmsRestoreFenceUnavailableError } from "./tenant-restore-permit-queries";
 
 /** An uncertain provider create keeps its exact-site claim for reconciliation. */
 async function withCmsMediaBucketPermit<T>(

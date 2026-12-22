@@ -10,7 +10,7 @@ import {
 	readCmsSiteRestoreReceipt,
 	type CmsSiteRestoreIdentity,
 } from "./cms-site-restore-receipt";
-import { CmsRestoreFenceUnavailableError } from "./tenant-restore-fence";
+import { CmsRestoreFenceUnavailableError } from "./tenant-restore-permit-queries";
 import {
 	closeCmsRestoreFence,
 	countCmsRestoreAdministrativePermitsForSite,

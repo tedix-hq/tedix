@@ -48,8 +48,8 @@ import {
 	cmsTemporarilyUnavailableResponse,
 	withCmsRestoreResponsePermit,
 	withSharedCmsRestorePermit,
-	leasedCmsRestorePermitQueries,
 } from "./tenant-restore-fence";
+import { leasedCmsRestorePermitQueries } from "./tenant-restore-permit-queries";
 import { pageCacheEligible, publicPageRequestKey } from "./tenant-page-cache";
 import {
 	publicRestorePermitQueries,
