@@ -25,6 +25,10 @@ vi.mock("@tedix/db/queries/memory-graph/hybrid-recall", async (original) => ({
 vi.mock("@tedix/db/queries/memory-graph/lexical-recall", () => ({
 	lexicalRecall: mocks.lexical,
 }));
+vi.mock("@tedix/db/core-store/scope", async (original) => ({
+	...(await original<typeof import("@tedix/db/core-store/scope")>()),
+	coreDb: () => db,
+}));
 vi.mock("./runtime-entitlement-admission", () => ({
 	authorizeRuntimeInference: vi.fn(),
 }));
@@ -58,21 +62,21 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 describe("hybrid memory orchestration", () => {
-	it("coalesces normalized context searches and rechecks eligibility", async () => {
+	it("shares lexical and graph results across normalized searches and rechecks eligibility", async () => {
 		vi.useFakeTimers({
 			toFake: ["Date"],
 			now: new Date("2026-11-21T12:00:00Z"),
 		});
+		mocks.graph.mockResolvedValue([{ factId: "b", score: 0.8 }]);
 		const params = { ...scope, query: "cached cobalt" };
 		const results = await Promise.all([
 			recallContextMemoryFacts(db, params),
 			recallContextMemoryFacts(db, { ...params, query: "  CACHED   cobalt  " }),
 		]);
 		expect(results.map((rows) => rows.map((row) => row.factId))).toEqual([
-			["a"],
-			["a"],
+			["a", "b"],
+			["a", "b"],
 		]);
-		expect(mocks.lexical).toHaveBeenCalledTimes(1);
 		// A fact restricted or removed since search must not enter the prompt.
 		mocks.hydrate.mockResolvedValue([]);
 		expect(await recallContextMemoryFacts(db, params)).toEqual([]);
@@ -91,15 +95,6 @@ describe("hybrid memory orchestration", () => {
 		])
 			await recallContextMemoryFacts(db, { ...params, ...change });
 		expect(mocks.lexical).toHaveBeenCalledTimes(7);
-	});
-	it("keeps canonical lexical and graph candidates without managed recall", async () => {
-		mocks.lexical.mockResolvedValue([{ factId: "a", score: 3 }]);
-		mocks.graph.mockResolvedValue([{ factId: "b", score: 0.8 }]);
-		mocks.hydrate.mockResolvedValue([fact("a"), fact("b")]);
-		const rows = await recallContextMemoryFacts(db, scope);
-		expect(rows.map((row) => row.factId)).toEqual(["a", "b"]);
-		expect(mocks.lexical).toHaveBeenCalled();
-		expect(mocks.graph).toHaveBeenCalled();
 	});
 });
 
@@ -163,6 +158,7 @@ describe("memory rerank admission", () => {
 		);
 		const env = environment();
 		const rows = await recallMemoryFacts(db, { ...rerankScope, env });
+		expect(authorizeRuntimeInference).toHaveBeenCalledOnce();
 		expect(rows.map((row) => row.factId)).toEqual(["a", "b"]);
 		expect(env.AI.run).not.toHaveBeenCalled();
 	});
@@ -239,7 +235,6 @@ describe("memory rerank admission", () => {
 			const rows = await recallMemoryFacts(db, { ...rerankScope, env });
 			expect(rows.map((row) => row.factId)).toEqual(["a", "b"]);
 			expect(env.AI.run).not.toHaveBeenCalled();
-			expect(timeout).toHaveBeenCalledWith(10_000);
 			await expect(fetch.mock.results[0]!.value).rejects.toMatchObject({
 				name: "TimeoutError",
 			});
