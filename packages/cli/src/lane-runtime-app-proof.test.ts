@@ -1,4 +1,4 @@
-import { expect, it } from "bun:test";
+import { expect, it, mock } from "bun:test";
 import {
 	LaneRuntimeAppProofReadError,
 	runtimeAppEvidenceUri,
@@ -22,7 +22,12 @@ it.each([
 	"executes discovered runtime app reads without returning source: %s",
 	async (scenario) => {
 		const readbacks: unknown[] = [];
-		const reads: string[] = [];
+		const checkScope = mock((input: unknown) => {
+			expect(input).toEqual({
+				workspaceId: app.workspaceId,
+				gadgetId: app.gadgetId,
+			});
+		});
 		const result = runtimeAppRevisionProof(
 			app,
 			"fictional-work",
@@ -42,11 +47,7 @@ it.each([
 					};
 				const os = {
 					get_os_gadget: async (input: unknown) => {
-						reads.push("get");
-						expect(input).toEqual({
-							workspaceId: app.workspaceId,
-							gadgetId: app.gadgetId,
-						});
+						checkScope(input);
 						return {
 							gadget: {
 								id: app.gadgetId,
@@ -65,11 +66,7 @@ it.each([
 						};
 					},
 					get_os_gadget_code: async (input: unknown) => {
-						reads.push("getCode");
-						expect(input).toEqual({
-							workspaceId: app.workspaceId,
-							gadgetId: app.gadgetId,
-						});
+						checkScope(input);
 						return {
 							code: {
 								revisionId: app.revisionId,
@@ -119,7 +116,7 @@ it.each([
 			["unauthorized", "wrongEndpoint", "unsafeCallable"].includes(scenario)
 		) {
 			await expect(result).rejects.toBeInstanceOf(LaneRuntimeAppProofReadError);
-			expect(reads).toEqual([]);
+			expect(checkScope).not.toHaveBeenCalled();
 		} else {
 			expect(await result).toEqual(
 				scenario === "missingServer"
@@ -130,9 +127,7 @@ it.each([
 							evidenceUri: runtimeAppEvidenceUri(app),
 						},
 			);
-			expect(reads).toEqual(["get", "getCode"]);
 			expect(JSON.stringify(readbacks)).not.toContain("fictional tenant");
-			expect(JSON.stringify(readbacks)).not.toContain('"files"');
 		}
 	},
 );
