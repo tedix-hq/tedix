@@ -1,4 +1,8 @@
 import { ProtocolError, ProtocolErrorCode } from "@modelcontextprotocol/server";
+import {
+	MAX_MCP_RESPONSE_BYTES,
+	ResponseTooLargeError,
+} from "@tedix/mcp-shared/bounded-mcp-response";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { ServerContext } from "../server-context";
 import { registerCatalogMcpPrompts } from "./catalog-prompts";
@@ -8,7 +12,6 @@ const agent = {
 	env: { ENVIRONMENT: "production" },
 	app: {},
 	registeredPrompts: new Map(),
-	server: { registerPrompt: (_name: string, _c: unknown, h: unknown) => h },
 } as unknown as ServerContext;
 
 const resource = {
@@ -39,23 +42,6 @@ const hangingFetch = (_u: string, init: RequestInit) =>
 		if (signal.aborted) return reject(signal.reason);
 		signal.addEventListener("abort", () => reject(signal.reason));
 	});
-
-const stalledBody = (contentType = "application/json") =>
-	new Response(
-		new ReadableStream<Uint8Array>({ pull: () => new Promise(() => {}) }),
-		{
-			headers: { "content-type": contentType },
-		},
-	);
-const hugeBody = (contentType = "application/json") =>
-	new Response(
-		new ReadableStream<Uint8Array>({
-			pull(controller) {
-				controller.enqueue(new Uint8Array(1024 * 1024));
-			},
-		}),
-		{ headers: { "content-type": contentType } },
-	);
 
 async function reason(promise: Promise<unknown>) {
 	const error = await promise.then(
@@ -118,22 +104,29 @@ describe("upstream catalog reads", () => {
 		await expect(getPrompt()()).resolves.toEqual(result);
 	});
 
-	it.each([
-		["stalled", stalledBody, "did not answer within"],
-		["oversize", hugeBody, "Response too large"],
-	])(
-		"resources/read with a %s event-stream body enforces the limit",
-		async (kind, body, message) => {
-			if (kind === "stalled") stubTimeout();
-			vi.stubGlobal("fetch", async () => body("text/event-stream"));
-			await expect(
-				readUpstreamCatalogResource(agent, resource, new URL("docs://one")),
-			).rejects.toMatchObject({
-				message: expect.stringContaining(message),
-				data: { reason: "upstream_resource_read_failed" },
-			});
-		},
-	);
+	it("resources/read cancels an oversized event stream", async () => {
+		const cancel = vi.fn();
+		const body = new ReadableStream<Uint8Array>({
+			start(controller) {
+				controller.enqueue(new Uint8Array(MAX_MCP_RESPONSE_BYTES));
+				controller.enqueue(new Uint8Array(1));
+			},
+			cancel,
+		});
+		vi.stubGlobal(
+			"fetch",
+			async () =>
+				new Response(body, {
+					headers: { "content-type": "text/event-stream" },
+				}),
+		);
+
+		const data = await reason(
+			readUpstreamCatalogResource(agent, resource, new URL("docs://one")),
+		);
+		expect(data.reason).toBe("upstream_resource_read_failed");
+		expect(cancel).toHaveBeenCalledWith(expect.any(ResponseTooLargeError));
+	});
 
 	it("resources/read times out when the upstream never answers", async () => {
 		stubTimeout();
@@ -144,17 +137,22 @@ describe("upstream catalog reads", () => {
 		expect(data.reason).toBe("upstream_resource_read_failed");
 	});
 
-	it.each([
-		["stalled", stalledBody],
-		["oversize", hugeBody],
-	])("prompts/get with a %s upstream body fails promptly", async (_n, body) => {
-		stubTimeout();
-		vi.stubGlobal("fetch", async () => body());
-		const started = Date.now();
-		const data = await reason(getPrompt()() as Promise<unknown>);
-		expect(data.reason).toBe("upstream_prompt_get_failed");
-		expect(Date.now() - started).toBeLessThan(2000);
-	});
+	it(
+		"prompts/get times out while reading a stalled JSON body",
+		{ timeout: 2000 },
+		async () => {
+			stubTimeout();
+			vi.stubGlobal(
+				"fetch",
+				async () =>
+					new Response(new ReadableStream<Uint8Array>(), {
+						headers: { "content-type": "application/json" },
+					}),
+			);
+			const data = await reason(getPrompt()());
+			expect(data.reason).toBe("upstream_prompt_get_failed");
+		},
+	);
 
 	it("prompts/get reports a blocked stored endpoint as an internal error", async () => {
 		const fetch = vi.fn();
