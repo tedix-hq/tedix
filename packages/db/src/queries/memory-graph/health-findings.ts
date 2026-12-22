@@ -1,4 +1,3 @@
-import { coreTable } from "../../core-store/client";
 /**
  * Memory health findings: plain-English, bounded checks over one
  * organization's facts and edges. Every statement is org-scoped, ends in a
@@ -9,99 +8,26 @@ import { coreTable } from "../../core-store/client";
  * The findings cover orphans, stale-but-load-bearing entries and duplicates.
  */
 
-import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
-
 import { aliasedTable, and, desc, eq, gte, isNull, lt, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
+import { coreTable } from "../../core-store/client";
 import { memoryEdges as d1MemoryEdges } from "../../schema/memory-edges";
 import { memoryFacts as d1MemoryFacts } from "../../schema/memory-facts";
+import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 import { freshReadMarkExists, unusedReportNote } from "../read-marks";
+import {
+	FINDING_COUNT_CAP,
+	FINDING_SAMPLE_LIMIT,
+	type MemoryHealthFindingsOptions,
+	type MemoryHealthFindingsResult,
+	finish,
+	toSample,
+} from "./health-finding-samples";
 
-/** Counts stop here; callers show "N+" when `capped`. */
-const FINDING_COUNT_CAP = 500;
-const FINDING_SAMPLE_LIMIT = 5;
 /** Orphans are measured over this many most recently updated active facts. */
 const ORPHAN_WINDOW = 2000;
 const TEXT_LIMIT = 160;
 const DAY_MS = 24 * 60 * 60 * 1000;
-
-export type MemoryFindingKind =
-	| "unused"
-	| "stale_in_use"
-	| "duplicate"
-	| "contradiction"
-	| "orphan";
-
-export interface MemoryFindingSample {
-	factId: string;
-	tediId: string | null;
-	text: string;
-	detail: string;
-	confidence: number;
-	source: string | null;
-	sourceUrl: string | null;
-	sourceSessionId: string | null;
-	reviewStatus: string | null;
-	createdAt: string | null;
-	lastVerifiedAt: string | null;
-	lastAccessedAt: string | null;
-}
-
-export interface MemoryFinding {
-	kind: MemoryFindingKind;
-	count: number;
-	capped: boolean;
-	samples: MemoryFindingSample[];
-}
-
-export interface MemoryHealthFindingsResult {
-	checkedAt: string;
-	unusedDays: number;
-	staleDays: number;
-	orphanWindow: number;
-	findings: MemoryFinding[];
-	/** What "unused" meant here, including the read-tracking caveat. */
-	note: string;
-}
-
-export interface MemoryHealthFindingsOptions {
-	now?: Date;
-	unusedDays?: number;
-	staleDays?: number;
-}
-
-type SampleRow = Omit<MemoryFindingSample, "detail">;
-
-function toSample(row: SampleRow, detail: string): MemoryFindingSample {
-	return {
-		factId: row.factId,
-		tediId: row.tediId,
-		text: row.text,
-		detail,
-		confidence: row.confidence,
-		source: row.source,
-		sourceUrl: row.sourceUrl,
-		sourceSessionId: row.sourceSessionId,
-		reviewStatus: row.reviewStatus,
-		createdAt: row.createdAt,
-		lastVerifiedAt: row.lastVerifiedAt,
-		lastAccessedAt: row.lastAccessedAt,
-	};
-}
-
-function finish(
-	kind: MemoryFindingKind,
-	counts: number[],
-	samples: MemoryFindingSample[],
-): MemoryFinding {
-	const total = counts.reduce((sum, n) => sum + n, 0);
-	return {
-		kind,
-		count: Math.min(total, FINDING_COUNT_CAP),
-		capped: total > FINDING_COUNT_CAP,
-		samples: samples.slice(0, FINDING_SAMPLE_LIMIT),
-	};
-}
 
 export async function getMemoryHealthFindings(
 	db: DbClient,
