@@ -1,43 +1,45 @@
 import { expect, test } from "vite-plus/test";
 import { guestMayUseMemory } from "./guest-memory";
 
-const personal = { id: "tedi-1", scope: "personal", ownerUserId: "ana" };
-const own = { visibility: "private", ownerUserId: "ana" };
-
 test("a personal tedi brings its memory only where nobody but its owner can read", () => {
-	const base = { tedi: personal, workspace: own, edges: [], links: [] };
+	const base = {
+		tedi: { id: "tedi-1", scope: "personal", ownerUserId: "ana" },
+		workspace: { visibility: "private", ownerUserId: "ana" },
+		edges: [{ targetUserId: "ana" }, { targetUserId: "tedi-1" }],
+		links: [],
+	};
 	expect(guestMayUseMemory(base)).toBe(true);
 	expect(
 		guestMayUseMemory({
 			...base,
-			edges: [{ targetUserId: "ana" }, { targetUserId: "tedi-1" }],
+			edges: [...base.edges, { targetUserId: "ben" }],
 		}),
-	).toBe(true);
-	// Someone else added, an open link, a shared workspace, another owner.
-	expect(guestMayUseMemory({ ...base, edges: [{ targetUserId: "ben" }] })).toBe(
-		false,
-	);
+	).toBe(false);
 	expect(guestMayUseMemory({ ...base, links: [{ revokedAt: null }] })).toBe(
 		false,
 	);
 	expect(
 		guestMayUseMemory({
 			...base,
-			workspace: { visibility: "org", ownerUserId: "ana" },
+			workspace: { ...base.workspace, visibility: "org" },
 		}),
 	).toBe(false);
 	expect(
 		guestMayUseMemory({
 			...base,
-			workspace: { visibility: "private", ownerUserId: "ben" },
+			workspace: { ...base.workspace, ownerUserId: "ben" },
+			edges: [],
 		}),
 	).toBe(false);
-	// An organization tedi's memory is the organization's.
+});
+
+test("an organization tedi keeps its memory in an organization workspace", () => {
 	expect(
 		guestMayUseMemory({
-			...base,
 			tedi: { id: "tedi-2", scope: "organization", ownerUserId: null },
 			workspace: { visibility: "org", ownerUserId: null },
+			edges: [],
+			links: [],
 		}),
 	).toBe(true);
 });
