@@ -199,9 +199,9 @@ describe("local dispatcher health", () => {
 		const first = skips?.entries[0];
 		expect(first).toMatchObject({
 			workItemId: observations[0]!.workItemId,
-			reason: expect.stringContaining("Paused"),
 			since,
 		});
+		expect(first!.reason).toContain("Paused");
 		expect(first!.reason).not.toMatch(/fixture|private-session/);
 		expect(first!.reason.length).toBeLessThanOrEqual(500);
 	});
