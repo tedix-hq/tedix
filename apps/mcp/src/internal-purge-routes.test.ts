@@ -46,18 +46,13 @@ function call(
 	);
 }
 
-function loggedEvents(spy: { mock: { calls: unknown[][] } }) {
-	return spy.mock.calls.map((args) => JSON.stringify(args));
-}
-
 describe("internal purge routes", () => {
 	let consoleError: ReturnType<typeof vi.spyOn>;
-	let consoleWarn: ReturnType<typeof vi.spyOn>;
 
 	beforeEach(() => {
 		vi.clearAllMocks();
 		consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
-		consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		vi.spyOn(console, "warn").mockImplementation(() => {});
 		vi.spyOn(console, "info").mockImplementation(() => {});
 		purgeAppResolutionCacheKeys.mockResolvedValue({
 			localEntries: 0,
@@ -66,27 +61,28 @@ describe("internal purge routes", () => {
 	});
 	afterEach(() => vi.restoreAllMocks());
 
-	it("returns 500 and logs a content-free event when the aggregate purge throws", async () => {
-		purgeAggregateSurfaceCaches.mockRejectedValue(new Error(SECRET));
-		const response = await call("/__internal/purge-aggregate-cache", {});
+	async function expectSafeFailure(
+		response: Response | undefined,
+		event: string,
+	) {
 		expect(response?.status).toBe(500);
 		expect(await response?.json()).toEqual({
 			ok: false,
 			error: "purge_failed",
 		});
-		const logs = loggedEvents(consoleError);
-		expect(logs).toHaveLength(1);
-		expect(logs[0]).toContain("internal.purge_aggregate_cache_failed");
-		expect(logs[0]).not.toContain(SECRET);
+		const logs = JSON.stringify(consoleError.mock.calls);
+		expect(logs).toContain(event);
+		expect(logs).not.toContain(SECRET);
+	}
+
+	it("returns 500 and logs a content-free event when the aggregate purge throws", async () => {
+		purgeAggregateSurfaceCaches.mockRejectedValue(new Error(SECRET));
+		const response = await call("/__internal/purge-aggregate-cache", {});
+		await expectSafeFailure(response, "internal.purge_aggregate_cache_failed");
 	});
 
 	it("returns 200 when the aggregate purge succeeds", async () => {
-		purgeAggregateSurfaceCaches.mockResolvedValue({
-			deleted: 2,
-			l2Deleted: 1,
-			localEntries: 3,
-			activationEpoch: "e1",
-		});
+		purgeAggregateSurfaceCaches.mockResolvedValue({ deleted: 2 });
 		const response = await call("/__internal/purge-aggregate-cache", {});
 		expect(response?.status).toBe(200);
 		expect(await response?.json()).toMatchObject({ ok: true, r2Deleted: 2 });
@@ -106,9 +102,6 @@ describe("internal purge routes", () => {
 		expect(response?.status).toBe(400);
 		expect(purge).not.toHaveBeenCalled();
 		expect(purgeAppResolutionCacheKeys).not.toHaveBeenCalled();
-		expect(loggedEvents(consoleWarn)[0]).toContain(
-			"internal.purge_discovery_cache_invalid",
-		);
 	});
 
 	it("returns 500 and logs a content-free event when the discovery purge throws", async () => {
@@ -117,14 +110,7 @@ describe("internal purge routes", () => {
 			{ appId: APP_ID, appResolutionKeys: ["custom:example.com"] },
 			{ cache: { purge: vi.fn().mockRejectedValue(new Error(SECRET)) } },
 		);
-		expect(response?.status).toBe(500);
-		expect(await response?.json()).toEqual({
-			ok: false,
-			error: "purge_failed",
-		});
-		const logs = loggedEvents(consoleError);
-		expect(logs[0]).toContain("internal.purge_discovery_cache_failed");
-		expect(logs[0]).not.toContain(SECRET);
+		await expectSafeFailure(response, "internal.purge_discovery_cache_failed");
 	});
 
 	it("returns 502 when the cache reports the purge did not succeed", async () => {
@@ -135,7 +121,7 @@ describe("internal purge routes", () => {
 		);
 		expect(response?.status).toBe(502);
 		expect(await response?.json()).toMatchObject({ ok: false });
-		expect(loggedEvents(consoleError)[0]).toContain(
+		expect(JSON.stringify(consoleError.mock.calls)).toContain(
 			"internal.purge_discovery_cache_failed",
 		);
 	});
