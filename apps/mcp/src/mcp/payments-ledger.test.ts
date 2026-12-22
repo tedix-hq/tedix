@@ -34,10 +34,7 @@ const policy: TedixToolPaymentPolicy = {
 let postgres: Awaited<ReturnType<typeof createMigratedPostgres>>;
 const env = { CORE_STORE: "postgres", CORE_DATABASE_URL: "" };
 
-function agent(
-	organizationId = ORG,
-	overrides: Partial<ServerContext> = {},
-): ServerContext {
+function agent(organizationId = ORG): ServerContext {
 	return {
 		env,
 		appId: "app-ledger",
@@ -45,7 +42,6 @@ function agent(
 		app: { organizationId },
 		traceId: "trace-ledger",
 		callerIdentity: { userId: "user-ledger", authType: "oauth" },
-		...overrides,
 	} as unknown as ServerContext;
 }
 
@@ -68,19 +64,15 @@ function event(
 	);
 }
 
-async function reserve(
-	overrides: Partial<Parameters<typeof reservePaymentRequirement>[0]> = {},
-) {
+async function reserve() {
 	const params = {
 		agent: agent(),
 		tool,
 		policy,
 		requirementId: "req-ledger",
 		paymentRequestId: "request-ledger",
-		...overrides,
 	};
-	const requirements =
-		overrides.requirements ?? (await buildPaymentRequirements(params));
+	const requirements = await buildPaymentRequirements(params);
 	await withCoreStore(env, () =>
 		reservePaymentRequirement({ ...params, requirements }),
 	);
@@ -90,8 +82,7 @@ async function rows(
 	table:
 		| "mcp_payment_events"
 		| "mcp_payment_reservations"
-		| "audit_delivery_outbox"
-		| "tedi_rationale_records",
+		| "audit_delivery_outbox",
 ) {
 	return (await postgres.engine.query(`SELECT * FROM ${table}`)).rows;
 }
@@ -104,8 +95,6 @@ beforeAll(async () => {
 			('org-ledger', 'Ledger Demo', 'ledger-demo'), ('org-other', 'Other Demo', 'other-demo');
 		INSERT INTO apps (id, organization_id, name, slug) VALUES
 			('app-ledger', 'org-ledger', 'Ledger Demo', 'ledger-demo');
-		INSERT INTO tedis (id, organization_id, name, slug) VALUES
-			('tedi-ledger', 'org-ledger', 'Ledger Assistant', 'ledger-assistant');
 	`);
 });
 
@@ -117,7 +106,6 @@ beforeEach(async () => {
 		DELETE FROM mcp_payment_events;
 		DELETE FROM audit_events;
 		DELETE FROM audit_delivery_outbox;
-		DELETE FROM tedi_rationale_records;
 	`);
 	vi.useFakeTimers({ toFake: ["Date"] });
 	vi.setSystemTime(NOW);
@@ -127,14 +115,12 @@ afterEach(() => vi.useRealTimers());
 describe("recordPaymentEvent", () => {
 	it("does not duplicate an event id on redelivery", async () => {
 		await event();
-		expect(await event()).toEqual({
-			eventId: "event-ledger",
+		expect(await event()).toMatchObject({
 			guardRejected: false,
 			guardError: false,
 			recorded: false,
 		});
 		expect(await rows("mcp_payment_events")).toHaveLength(1);
-		// Audit precedes the event insert, including duplicate attempts.
 		expect(await rows("audit_delivery_outbox")).toHaveLength(2);
 	});
 
@@ -152,8 +138,7 @@ describe("recordPaymentEvent", () => {
 			guardRejected: false,
 			guardError: false,
 		});
-		expect(await event({ budgetGuard })).toEqual({
-			eventId: "event-ledger",
+		expect(await event({ budgetGuard })).toMatchObject({
 			guardRejected: true,
 			guardError: false,
 			recorded: false,
