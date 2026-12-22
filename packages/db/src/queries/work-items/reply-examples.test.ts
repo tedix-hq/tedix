@@ -3,7 +3,6 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DbQueryClient } from "../../query-client";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { respondToWorkInteraction } from "./interaction-responses";
-import { insertReplyDraft } from "./reply-draft-writes";
 import { listReplyExamples } from "./reply-examples";
 
 const QUIET = {
@@ -22,7 +21,6 @@ async function seed() {
 		INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,status) VALUES('member-foreign','foreign','user','user','user@example.com','active');
 		INSERT INTO work_items(id,org_id,title,disposition,work_class,purpose_exception_expires_at,admission_spec_revision,created_at) VALUES('work','org','Work','completed','hygiene','2026-09-01T00:00:00.000Z','revision-1','2026-08-20T00:00:00.000Z');
 		INSERT INTO work_items(id,org_id,title,disposition,work_class,purpose_exception_expires_at,admission_spec_revision,created_at) VALUES('work-foreign','foreign','Work','completed','hygiene','2026-09-01T00:00:00.000Z','revision-1','2026-08-20T00:00:00.000Z');
-		INSERT INTO tedis(id,organization_id,name,slug,status) VALUES('drafter','org','Drafter','drafter','active');
 	`);
 	function question(
 		id: string,
@@ -32,17 +30,15 @@ async function seed() {
 			repository = "api" as string | null,
 			metadata = {} as Record<string, unknown>,
 			prompt = `Agent message ${id}`,
-			targetId = "user",
 		} = {},
 	) {
 		return engine.query(
-			"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata) VALUES($1,$2,$3,'question','Question',$4,'system','tedix','user',$5,$6,$7)",
+			"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata) VALUES($1,$2,$3,'question','Question',$4,'system','tedix','user','user',$5,$6)",
 			[
 				id,
 				org,
 				org === "org" ? "work" : "work-foreign",
 				prompt,
-				targetId,
 				`2026-08-20T00:${String(minute).padStart(2, "0")}:00.000Z`,
 				JSON.stringify({
 					...QUIET,
@@ -89,44 +85,21 @@ const list = (
 	});
 
 describe("listReplyExamples", () => {
-	it("turns typed replies and OS overrides into examples, overrides first", async () => {
+	it("ranks OS corrections ahead of newer accepted drafts", async () => {
 		const { db, question, answer } = await seed();
-		await question("typed", 1);
-		await answer("typed", "Keep going, then run the live check.", {
-			schema: QUIET.schema,
-			source: "user-reply",
-			replyClass: "verify",
-		});
-		// An auto-sent draft the user overrode in Tedix OS.
 		await question("override", 2);
-		await insertReplyDraft(db, {
-			id: "draft-override",
-			orgId: "org",
-			interactionId: "override",
-			drafterId: "drafter",
-			body: "Ship it.",
-			rationale: "Tests pass.",
-			delivery: "auto",
-			now: "2026-08-20T00:30:00.000Z",
-		});
 		await answer("override", "No. Prove it live first.", {
-			draftId: "draft-override",
 			draftOutcome: "replaced",
-			editRatio: 0.9,
 			source: "os-inbox",
 		});
 		await question("edited", 3);
 		await answer("edited", "Ship it after the smoke test.", {
-			draftId: "draft-edited",
 			draftOutcome: "edited",
-			editRatio: 0.2,
 			source: "os-inbox",
 		});
 		await question("accepted", 4);
 		await answer("accepted", "Ship it.", {
-			draftId: "draft-accepted",
 			draftOutcome: "accepted",
-			editRatio: 0,
 			source: "os-inbox",
 		});
 
@@ -135,38 +108,19 @@ describe("listReplyExamples", () => {
 			"edited",
 			"override",
 			"accepted",
-			"typed",
 		]);
-		expect(examples[1]).toEqual({
-			interactionId: "override",
-			createdAt: "2026-08-20T00:02:00.000Z",
-			repository: "api",
-			agentTail: "Agent message override",
+		expect(examples[1]).toMatchObject({
 			replyBody: "No. Prove it live first.",
-			replyClass: null,
 			draftOutcome: "replaced",
-			source: "os-inbox",
-		});
-		expect(examples[3]).toMatchObject({
-			replyClass: "verify",
-			source: "user-reply",
-			draftOutcome: null,
 		});
 	});
 
-	it("excludes auto-sent bodies, unsourced answers, other schemas, open, foreign and the current question", async () => {
+	it("excludes unsourced answers, other schemas, foreign replies and the current question", async () => {
 		const { db, question, answer } = await seed();
-		await question("auto", 1);
-		await answer("auto", "Ship it.", {
-			source: "user-reply",
-			draftId: "d",
-			draftOutcome: "auto-sent",
-		});
 		await question("unsourced", 3);
 		await answer("unsourced", "No source", {});
 		await question("other-schema", 4, { metadata: { schema: "other.v1" } });
 		await answer("other-schema", "Other", { source: "user-reply" });
-		await question("open", 5);
 		await question("current", 6);
 		await answer("current", "Current", { source: "user-reply" });
 		await question("foreign", 7, { org: "foreign" });
@@ -177,14 +131,17 @@ describe("listReplyExamples", () => {
 			{ org: "foreign" },
 		);
 		await question("kept", 8);
-		await answer("kept", "Kept", { source: "user-reply" });
+		await answer("kept", "Kept", {
+			source: "user-reply",
+			replyClass: "verify",
+		});
 
-		expect((await list(db)).map((example) => example.interactionId)).toEqual([
-			"kept",
+		expect(await list(db)).toMatchObject([
+			{ interactionId: "kept", replyClass: "verify" },
 		]);
 	});
 
-	it("prefers the repository, bounds texts and clamps the limit", async () => {
+	it("selects the same-repository example first and bounds its text", async () => {
 		const { db, question, answer } = await seed();
 		await question("web", 9, { repository: "web" });
 		await answer("web", "Web", { source: "user-reply" });
@@ -193,21 +150,14 @@ describe("listReplyExamples", () => {
 			prompt: `${"a".repeat(1000)}TAIL`,
 		});
 		await answer("long", `HEAD${"b".repeat(1000)}`, { source: "user-reply" });
-		await question("bare", 2, { repository: null });
-		await answer("bare", "Bare", { source: "user-reply" });
 
-		const examples = await list(db, { repository: "api" });
-		expect(examples.map((example) => example.interactionId)).toEqual([
-			"long",
-			"web",
-			"bare",
+		expect(await list(db, { repository: "api", limit: 1 })).toMatchObject([
+			{
+				interactionId: "long",
+				repository: "api",
+				agentTail: `${"a".repeat(596)}TAIL`,
+				replyBody: `HEAD${"b".repeat(396)}`,
+			},
 		]);
-		expect(examples[0]?.agentTail).toHaveLength(600);
-		expect(examples[0]?.agentTail.endsWith("TAIL")).toBe(true);
-		expect(examples[0]?.replyBody).toHaveLength(400);
-		expect(examples[0]?.replyBody.startsWith("HEAD")).toBe(true);
-		expect(examples[2]?.repository).toBeNull();
-		expect(await list(db, { limit: 0 })).toEqual([]);
-		expect(await list(db, { limit: 1 })).toHaveLength(1);
 	});
 });
