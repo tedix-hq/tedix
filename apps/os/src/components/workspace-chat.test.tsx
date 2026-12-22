@@ -45,6 +45,7 @@ vi.mock("@/lib/use-chat-model-preference", async (original) => ({
 	}),
 }));
 import { WorkspaceChat, type WorkspaceChatProps } from "./workspace-chat";
+import { LinkedWorkCard } from "./workspace-chat-linked-work";
 import { WorkspaceChatMessageFiles } from "./workspace-chat-message-files";
 import { modelCatalogQueryOptions } from "@/lib/query-options/tedis";
 import { operationalContextQueryOptions } from "@/lib/query-options/admin";
@@ -181,6 +182,38 @@ function mount(
 
 const sendTurns = (fake: ReturnType<typeof fakeClient>) =>
 	fake.calls.filter((call) => Array.isArray(call) && call[0] === "sendTurn");
+
+describe("LinkedWorkCard", () => {
+	it("distinguishes a closed Work Item with an unverified landing from one with a passed Check", () => {
+		const card = {
+			workItemId: "desktop-task",
+			title: "Review desktop menus",
+			disposition: "completed",
+			attempt: {
+				id: "attempt-one",
+				state: "finished",
+				outcome: "landed_unverified",
+			},
+			landed: true,
+			check: null,
+			waiting: null,
+		};
+
+		act(() => root.render(<LinkedWorkCard card={card} />));
+		expect(host.textContent).toContain("Work closed");
+		expect(host.querySelector('[role="status"]')?.textContent).toBe(
+			"Landed, not verified yet",
+		);
+		expect(host.textContent).not.toContain("Done");
+
+		act(() =>
+			root.render(<LinkedWorkCard card={{ ...card, check: "pass" }} />),
+		);
+		expect(host.textContent).toContain("Done");
+		expect(host.querySelector('[role="status"]')?.textContent).toBe("Landed");
+		expect(host.textContent).toContain("Check · Passed");
+	});
+});
 
 describe("WorkspaceChat", () => {
 	it("replaces the blocked investigation with the read-only search status and reply", () => {

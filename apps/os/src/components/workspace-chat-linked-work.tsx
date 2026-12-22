@@ -15,6 +15,7 @@ import { absoluteTime } from "@/lib/time";
 import { AgentRunCard } from "@/components/agent-run-card";
 import { workspaceWorkOfferProjectsQueryOptions } from "@/lib/query-options/workspaces";
 import { OperationPicker } from "@/components/work-operations-shared";
+import { workRunStateLabel } from "@/components/work-executor-labels";
 import { type ChatTurn } from "@/lib/workspace-chat-state";
 
 export function launchedRuns(turn: ChatTurn) {
@@ -54,9 +55,16 @@ export function LinkedWorkCard({
 	card: ConversationWorkCard;
 	children?: React.ReactNode;
 }) {
+	const status =
+		card.status?.workItemId === card.workItemId ? card.status : undefined;
+	const outcome = status ? status.outcome : card.attempt?.outcome;
+	const landedUnverified = outcome === "landed_unverified";
+	const checkPassed = card.check === "pass";
 	const state =
 		card.disposition === "completed"
-			? "Done"
+			? landedUnverified && !checkPassed
+				? "Work closed"
+				: "Done"
 			: card.disposition === "cancelled"
 				? "Cancelled"
 				: card.disposition === "accepted"
@@ -68,15 +76,16 @@ export function LinkedWorkCard({
 		fail: "Failed",
 		cannot_judge: "Could not judge",
 	};
-	const status =
-		card.status?.workItemId === card.workItemId ? card.status : undefined;
 	const attemptId = status ? status.attemptId : card.attempt?.id;
 	const [selectedRun, setSelectedRun] = useState<string>();
 	const runOpen = Boolean(attemptId && selectedRun === attemptId);
-	const outcome = status ? status.outcome : card.attempt?.outcome;
-	const runLabel =
-		outcome?.replaceAll("_", " ") ??
-		(status ? RUN_STATUS_LABELS[status.state] : "Run status unknown");
+	const runLabel = outcome
+		? landedUnverified && checkPassed
+			? "Landed"
+			: workRunStateLabel({ outcome, runtimeState: "terminal" })
+		: status
+			? RUN_STATUS_LABELS[status.state]
+			: "Run status unknown";
 	const reason = status ? status.explanation : card.waiting?.prompt;
 	const showWaitReason =
 		(!status && card.waiting) ||
@@ -114,7 +123,9 @@ export function LinkedWorkCard({
 						</time>
 					</Text>
 				) : null}
-				{card.landed ? <Text role="caption">Landed</Text> : null}
+				{card.landed && !landedUnverified ? (
+					<Text role="caption">Landed</Text>
+				) : null}
 				{card.check ? (
 					<Text role="caption">
 						Check · {checkLabels[card.check] ?? card.check}

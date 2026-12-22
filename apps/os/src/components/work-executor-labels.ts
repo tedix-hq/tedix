@@ -31,6 +31,8 @@ export function workRunStateLabel(run: {
 			return "Waiting on your answer";
 		case "failed":
 			return "Failed";
+		case "rejected":
+			return "Rejected";
 		case "cancelled":
 			return "Stopped";
 		case "expired":
