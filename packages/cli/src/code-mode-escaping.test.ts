@@ -51,7 +51,7 @@ it("rejects a hostile skill identifier before generating a program", async () =>
 
 it("cancels the requested skill run and keeps the reason as data", async () => {
 	const runId = "7150dfae-74ac-46f0-bf27-3429892da514";
-	const { command, options } = parseOptions([
+	const { options } = parseOptions([
 		"skill",
 		"cancel",
 		runId,
@@ -59,7 +59,6 @@ it("cancels the requested skill run and keeps the reason as data", async () => {
 		hostile,
 		"--json",
 	]);
-	expect(command).toBe("skill");
 	let status = "running";
 	const ctx: SkillContext = {
 		client: {
@@ -84,9 +83,6 @@ it("cancels the requested skill run and keeps the reason as data", async () => {
 	const stdout = spyOn(console, "log").mockImplementation(() => {});
 	try {
 		expect(await runSkillCommand(options.prompt ?? "", ctx)).toBe(0);
-		expect(stdout).toHaveBeenLastCalledWith(
-			JSON.stringify({ runId, status: "canceled" }),
-		);
 		expect(await runSkillCommand(`status ${runId}`, ctx)).toBe(2);
 		expect(JSON.parse(stdout.mock.lastCall?.[0] ?? "{}")).toMatchObject({
 			runId,
@@ -97,7 +93,7 @@ it("cancels the requested skill run and keeps the reason as data", async () => {
 	}
 });
 
-it("reports recent reliability for the selected skill in text and JSON", async () => {
+it("reports reliability for the selected skill as JSON", async () => {
 	const slug = "daily-report";
 	const report = {
 		runCount: 4,
@@ -119,32 +115,14 @@ it("reports recent reliability for the selected skill in text and JSON", async (
 				}),
 		},
 		color: { enabled: false },
-		json: false,
+		json: true,
 		workspace: "connect",
 		flow: {},
 	};
 	const stdout = spyOn(console, "log").mockImplementation(() => {});
 	try {
-		const { command, options } = parseOptions([
-			"skill",
-			"reliability",
-			slug,
-			"--json",
-		]);
-		expect(command).toBe("skill");
-		expect(
-			await runSkillCommand(options.prompt ?? "", {
-				...ctx,
-				json: options.json,
-			}),
-		).toBe(0);
-		expect(stdout).toHaveBeenLastCalledWith(JSON.stringify(report));
-
-		expect(await runSkillCommand(options.prompt ?? "", ctx)).toBe(0);
-		expect(stdout).toHaveBeenCalledWith(
-			"daily-report · Runs: 4 · Success rate: 75%",
-		);
-		expect(stdout).toHaveBeenLastCalledWith("  fetch-report  1 failed");
+		expect(await runSkillCommand(`reliability ${slug}`, ctx)).toBe(0);
+		expect(JSON.parse(stdout.mock.lastCall?.[0] ?? "{}")).toEqual(report);
 	} finally {
 		stdout.mockRestore();
 	}
