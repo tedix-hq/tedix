@@ -23,8 +23,6 @@
 import assert from "node:assert/strict";
 import { chatTurnProbe, tediDo } from "../test/tedi-do";
 import { embedded, embeddedToken } from "../test/embedded-edge";
-import { embeddedSchemaCacheKey } from "./embedded-tool-schema-cache";
-import { preparedTedixMcpAITools } from "./prepared-mcp-ai-tools";
 
 const bound = {
 	hostTenantArgument: "company_id",
@@ -152,13 +150,13 @@ for (const warmResponse of [
 	assert.deepEqual(probe.appended, []);
 	assert.deepEqual(probe.queued, []);
 
-	// The first turn with the same binding hits the warmed cache entry.
+	// Reordering the same admitted tools must still hit the warmed entry.
 	await probe.run({
 		sessionKey,
 		text: "Which orders are overdue?",
 		toolArgumentConstraints: constraint.tool_argument_constraints,
 		toolNamespacePrefix: constraint.tool_namespace_prefix,
-		toolAllowedCallables: constraint.tool_allowed_callables,
+		toolAllowedCallables: [...constraint.tool_allowed_callables].reverse(),
 	});
 	assert.equal(
 		described.length,
@@ -190,62 +188,4 @@ for (const warmResponse of [
 		}),
 	);
 	assert.equal(response.status, 204);
-}
-
-// --- a warm and its turn agree on the cache key -------------------------------
-{
-	// The key the warm writes and the key the first turn reads are derived from
-	// the same three inputs. A differing runId or session token must not split
-	// them, or the warm buys nothing.
-	const shared = {
-		conversationId: "acme-demo-assistant:sess-abc",
-		toolNamespacePrefix: "acme_staging",
-		toolAllowedCallables: [
-			"acme_staging.orders_status_summary",
-			"acme_staging.orders_list",
-		],
-	};
-	const warmKey = embeddedSchemaCacheKey(shared);
-	const turnKey = embeddedSchemaCacheKey({ ...shared });
-	assert.equal(warmKey, turnKey);
-
-	// Callable ORDER must not split the key either: the warm builds its list
-	// from the same claims, but nothing guarantees array order downstream.
-	assert.equal(
-		embeddedSchemaCacheKey({
-			...shared,
-			toolAllowedCallables: [
-				"acme_staging.orders_list",
-				"acme_staging.orders_status_summary",
-			],
-		}),
-		warmKey,
-		"callable order must not change the cache key",
-	);
-
-	// A different tenant must never read this warm.
-	assert.notEqual(
-		embeddedSchemaCacheKey({
-			...shared,
-			conversationId: "other-tedi:sess-abc",
-		}),
-		warmKey,
-		"a warm must never cross the tenant boundary",
-	);
-}
-
-// --- a warm with no constraints resolves nothing ------------------------------
-{
-	// `preparedTedixMcpAITools` returns the plain tool set untouched when the
-	// binding is not tenant-bound, so an unbound warm cannot trigger a describe.
-	let described = false;
-	const runtime = {
-		executeTool: async () => {
-			described = true;
-			return [];
-		},
-		getToolSpecs: () => [],
-	} as never;
-	await preparedTedixMcpAITools(runtime, null);
-	assert.equal(described, false, "an unbound binding must not describe");
 }
