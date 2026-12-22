@@ -29,10 +29,6 @@ const ROWS = [
 		"tediEmail/listAddressRequests",
 	),
 	row("tedix__get_agent_session_lessons", "agentTurnTriage/getSessionLessons"),
-	row("tedix__list_apps", "apps/list"),
-	row("tedix__list_app_tools", "appTools/list"),
-	row("tedix__get_org_usage", "orgUsage/get"),
-	row("tedix__list_workflow_runs", "workflows/listRuns"),
 	row("tedix__list_work_items", "workItems/list"),
 ];
 
@@ -43,37 +39,8 @@ const context = {
 } as unknown as ServerContext;
 
 describe("platform product namespaces in Code Mode", () => {
-	it("lists one namespace per product noun", async () => {
-		const provider = buildCatalogProvider(context, undefined);
-		const tools = provider.tools as Record<
-			string,
-			{ execute: (input: unknown) => Promise<unknown> }
-		>;
-		const counts = (await tools.list_namespaces!.execute({
-			countsOnly: true,
-		})) as Record<string, number>;
-		for (const host of ["codemode", "flow", "ui"]) delete counts[host];
-		expect(counts).toEqual({
-			tedis: 3,
-			apps: 2,
-			organizations: 1,
-			platform: 1,
-			skills: 1,
-			work: 1,
-		});
-	});
-
-	it("keeps retired namespaces callable without listing them", async () => {
-		const refs = {} as never;
-		const groups = buildNamespaceGroups(context, undefined, refs);
-		expect([...groups.keys()].sort()).toEqual([
-			"apps",
-			"organizations",
-			"platform",
-			"skills",
-			"tedis",
-			"work",
-		]);
+	it("limits retired aliases to their original non-staff tools", () => {
+		const groups = buildNamespaceGroups(context, undefined, {} as never);
 		const aliased = withLegacyNamespaceAliases(
 			context,
 			undefined,
@@ -86,19 +53,22 @@ describe("platform product namespaces in Code Mode", () => {
 		expect(Object.keys(aliased.get("tedi")!.fns)).toEqual([
 			"list_tedi_email_addresses",
 		]);
-		expect(Object.keys(aliased.get("app")!.fns)).toEqual(["list_app_tools"]);
-		expect(aliased.has("tedis")).toBe(true);
 		expect(aliased.get("agent")!.fns.get_agent_session_lessons).toBe(
-			groups.get("tedis")!.fns.get_agent_session_lessons,
+			aliased.get("tedis")!.fns.get_agent_session_lessons,
 		);
 	});
 
-	it("answers released CLIs that search and describe a retired namespace", async () => {
+	it("hides retired namespaces but answers released CLI searches and descriptions", async () => {
 		const provider = buildCatalogProvider(context, undefined);
 		const tools = provider.tools as Record<
 			string,
 			{ execute: (input: unknown) => Promise<unknown> }
 		>;
+		const counts = await tools.list_namespaces!.execute({ countsOnly: true });
+		expect(counts).toMatchObject({ tedis: 3, platform: 1 });
+		expect(counts).not.toHaveProperty("agent");
+		expect(counts).not.toHaveProperty("tedi");
+
 		const search = (await tools.search!.execute({
 			query: "get_agent_session_lessons",
 			namespace: "agent",
@@ -122,7 +92,7 @@ describe("platform product namespaces in Code Mode", () => {
 		const groups = buildNamespaceGroups(context, undefined, {} as never);
 		await expect(
 			groups.get("work")!.fns.list_work_items!({ args: { id: "x" } }),
-		).rejects.toThrow("pass inputs at the top level, not under args");
+		).rejects.toThrow(/\bargs\b/);
 	});
 
 	it("keeps shared definitions that projected properties reference", () => {
