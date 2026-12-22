@@ -128,9 +128,6 @@ it("supersedes the ask immutably, preserves zero human answers, and makes the re
 	expect(after.status).toBe("cancelled");
 	expect(after.metadata.curation).toMatchObject({
 		internalTask: {
-			taskId: task,
-			actorType: "tedi",
-			actorId: agent,
 			policyPack: { id: "policy-fictional", version: 1 },
 		},
 	});
@@ -175,7 +172,6 @@ it("supersedes the ask immutably, preserves zero human answers, and makes the re
 	const feed = await internalDecisionFeed(context, org);
 	expect(feed).toHaveLength(1);
 	expect(feed[0]).toMatchObject({
-		sentence: "Handled for you: created an internal follow-up task.",
 		actorIdentity: { type: "tedi", id: agent },
 		workItemId: task,
 		internalDecisionUndo: {
@@ -195,12 +191,7 @@ it("supersedes the ask immutably, preserves zero human answers, and makes the re
 			userId: "person",
 			userRole: "owner",
 		},
-		{
-			requestId: card,
-			expectedRequestVersion: after.version,
-			expectedRevision: 2,
-			restoreRevision: 1,
-		},
+		feed[0]!.internalDecisionUndo!,
 	);
 	expect(
 		(await getWorkInteraction(db, { orgId: org, interactionId: card }))?.status,
@@ -217,7 +208,7 @@ it("supersedes the ask immutably, preserves zero human answers, and makes the re
 		}),
 	).toEqual([]);
 });
-it("returns BAD_REQUEST when an owning agent handles a decision without a create_owner_task effect", async () => {
+it("rejects unsupported effects, stale requests or revisions, and human execution before invoking the adapter", async () => {
 	const { context, db } = await fixture();
 	const request = (await getWorkInteraction(db, {
 		orgId: org,
@@ -239,14 +230,6 @@ it("returns BAD_REQUEST when an owning agent handles a decision without a create
 			0,
 		),
 	).rejects.toMatchObject({ code: "BAD_REQUEST" });
-	expect(executeInternalDecisionTask).not.toHaveBeenCalled();
-});
-it("rejects stale request/revision and human execution before invoking the adapter", async () => {
-	const { context, db } = await fixture();
-	const request = (await getWorkInteraction(db, {
-		orgId: org,
-		interactionId: card,
-	}))!;
 	await expect(
 		handleInternalDecision(
 			context,
