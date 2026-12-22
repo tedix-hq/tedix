@@ -26,9 +26,12 @@ test("stages only setup against an explicit logs target and refuses reuse", () =
 		readFileSync(path.join(out, "wrangler.json"), "utf8"),
 	);
 	expect(config.d1_databases[0].migrations_table).toBe("tedix_logs_migrations");
-	expect(readdirSync(path.join(out, "migrations")).sort()).toHaveLength(6);
-	expect(readdirSync(path.join(out, "migrations"))).toContain(
-		"0006_audit_events_lookup_indexes.sql",
+	const setupMigration = "0006_audit_events_lookup_indexes.sql";
+	const migrations = readdirSync(
+		path.join(root, "packages/db/logs-db/migrations"),
+	).filter((file) => file.endsWith(".sql") && file < setupMigration);
+	expect(readdirSync(path.join(out, "migrations")).sort()).toEqual(
+		[...migrations, setupMigration].sort(),
 	);
 	expect(Bun.spawnSync(args, { cwd: root }).exitCode).not.toBe(0);
 	args[3] = "some-other-database";
