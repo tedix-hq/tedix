@@ -1,24 +1,5 @@
-/**
- * Deterministic MRTR input-request resolver — pure-function unit tests.
- * Used by the apps/mcp upstream proxy to answer an upstream's input_required.
- */
 import { describe, expect, it } from "vite-plus/test";
-import {
-	deterministicElicitationContent,
-	resolveInputRequestsDeterministic,
-} from "./elicitation-fill";
-
-describe("deterministicElicitationContent", () => {
-	it("fails closed: a required boolean confirm with no default → false", () => {
-		expect(
-			deterministicElicitationContent({
-				type: "object",
-				properties: { confirm: { type: "boolean" } },
-				required: ["confirm"],
-			}),
-		).toEqual({ confirm: false });
-	});
-});
+import { resolveInputRequestsDeterministic } from "./elicitation-fill";
 
 describe("resolveInputRequestsDeterministic", () => {
 	it.each([
@@ -37,22 +18,32 @@ describe("resolveInputRequestsDeterministic", () => {
 		).toBeNull();
 	});
 
-	it.each([{ mode: "form" }, {}])(
-		"fills form input with params %j",
-		(params) => {
-			expect(
-				resolveInputRequestsDeterministic({
-					form: {
-						method: "elicitation/create",
-						params: {
-							...params,
-							requestedSchema: {
-								properties: { name: { type: "string", default: "Tedix" } },
-							},
+	it("fills explicit and implicit forms without granting confirmation", () => {
+		expect(
+			resolveInputRequestsDeterministic({
+				profile: {
+					method: "elicitation/create",
+					params: {
+						mode: "form",
+						requestedSchema: {
+							properties: { name: { type: "string", default: "Tedix" } },
 						},
 					},
-				}),
-			).toEqual({ form: { action: "accept", content: { name: "Tedix" } } });
-		},
-	);
+				},
+				deletion: {
+					method: "elicitation/create",
+					params: {
+						requestedSchema: {
+							type: "object",
+							properties: { confirm: { type: "boolean" } },
+							required: ["confirm"],
+						},
+					},
+				},
+			}),
+		).toEqual({
+			profile: { action: "accept", content: { name: "Tedix" } },
+			deletion: { action: "accept", content: { confirm: false } },
+		});
+	});
 });
