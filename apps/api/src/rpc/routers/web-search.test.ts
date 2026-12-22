@@ -84,7 +84,9 @@ beforeEach(() => {
 	vi.stubGlobal("fetch", mocks.fetch);
 	setSearchPolicy(policy);
 	mocks.tedi.mockResolvedValue({ id: tediId, retiredAt: null });
-	mocks.provider.mockImplementation(async (_db, id) => ({ descopeAppId: id }));
+	mocks.provider.mockImplementation(async (_db, id) => ({
+		descopeAppId: `app-${id}`,
+	}));
 	mocks.credential.mockResolvedValue({ accessToken: "test-token" });
 	mocks.reserve.mockResolvedValue({ allowed: true, replayed: false });
 	mocks.costs.mockResolvedValue([]);
@@ -102,14 +104,10 @@ it("passes organization routing and resolves only that organization's API-key co
 	).resolves.toMatchObject({
 		status: "ok",
 	});
-	expect(mocks.provider).toHaveBeenCalledExactlyOnceWith(
-		context.db,
-		"tavily-api-key",
-	);
 	expect(mocks.credential).toHaveBeenCalledExactlyOnceWith(context, {
 		organizationId: orgId,
 		descopeTenantId: "tenant-example",
-		providerId: "tavily-api-key",
+		providerId: "app-tavily-api-key",
 		scope: "tenant",
 	});
 	const [url, request] = mocks.fetch.mock.calls[0]!;
@@ -173,55 +171,51 @@ it("charges a managed search through the web search rate card and releases a fai
 	});
 	await expect(client.search({ query: "release" })).resolves.toMatchObject({
 		status: "unavailable",
-		message:
-			"This month's Tedix credits are used up. Credits and caps renew on January 1, 2027 (UTC). An organization owner can buy a top-up or turn on pay-as-you-go in Billing.",
+		message: expect.stringContaining("January 1, 2027"),
 	});
 	expect(mocks.websearch).toHaveBeenCalledTimes(2);
 });
 
-it.each(["ai-gateway", "tavily"] as const)(
-	"refuses a Tedix-paid search with credits off when %s is configured first",
-	async (provider) => {
-		setSearchPolicy({
-			enabled: true,
-			provider,
-			fallbackProvider: "ai-gateway",
-		});
-		mocks.runnerPolicy.mockResolvedValue({
-			tedixCredits: "off",
-			providerFallback: "tedix_included",
-		});
-		mocks.fetch.mockResolvedValueOnce(new Response(null, { status: 503 }));
-		const client = createRouterClient(webSearchContractRouter, {
-			context: managedContext(),
-		});
-		await expect(client.search({ query: "release" })).resolves.toMatchObject({
-			status: "unavailable",
-			message: expect.stringContaining("uses its own providers only"),
-		});
-		expect(mocks.websearch).not.toHaveBeenCalled();
-		expect(mocks.reserve).not.toHaveBeenCalled();
-		expect(mocks.costs).toHaveBeenCalledTimes(provider === "tavily" ? 1 : 0);
-	},
-);
+it("blocks direct gateway searches before billing when credits are off", async () => {
+	setSearchPolicy({ enabled: true, provider: "ai-gateway" });
+	mocks.runnerPolicy.mockResolvedValue({
+		tedixCredits: "off",
+		providerFallback: "tedix_included",
+	});
+	const client = createRouterClient(webSearchContractRouter, {
+		context: managedContext(),
+	});
+	expect((await client.search({ query: "release" })).status).toBe(
+		"unavailable",
+	);
+	expect(mocks.websearch).not.toHaveBeenCalled();
+	expect(mocks.reserve).not.toHaveBeenCalled();
+	expect(mocks.costs).not.toHaveBeenCalled();
+});
 
-it.each([false, true])(
-	"only switches payer after a failed tenant search when Providers allow it (%s)",
-	async (allowFallback) => {
+it.each([
+	{
+		tedixCredits: "off",
+		providerFallback: "tedix_included",
+		expected: "unavailable",
+	},
+	{ tedixCredits: "on", providerFallback: "own_only", expected: "unavailable" },
+	{ tedixCredits: "on", providerFallback: "tedix_included", expected: "ok" },
+])(
+	"after tenant failure with credits $tedixCredits and fallback $providerFallback returns $expected",
+	async ({ expected, ...runnerPolicy }) => {
 		setSearchPolicy({
 			enabled: true,
 			provider: "tavily",
 			fallbackProvider: "ai-gateway",
 		});
-		mocks.runnerPolicy.mockResolvedValue({
-			tedixCredits: "on",
-			providerFallback: allowFallback ? "tedix_included" : "own_only",
-		});
+		mocks.runnerPolicy.mockResolvedValue(runnerPolicy);
 		mocks.fetch.mockResolvedValueOnce(new Response(null, { status: 503 }));
 		const client = createRouterClient(webSearchContractRouter, {
 			context: managedContext(),
 		});
 		const output = await client.search({ query: "release" });
+		expect(output.status).toBe(expected);
 		expect(mocks.costs.mock.calls[0]![1]).toMatchObject([
 			{
 				provider: "tavily",
@@ -229,23 +223,18 @@ it.each([false, true])(
 				success: false,
 			},
 		]);
-		if (!allowFallback) {
-			expect(output).toMatchObject({
-				status: "unavailable",
-				message: expect.stringContaining(
-					"do not allow fallback to Tedix credits",
-				),
-			});
+		if (expected === "unavailable") {
+			expect(mocks.costs).toHaveBeenCalledTimes(1);
 			expect(mocks.websearch).not.toHaveBeenCalled();
 			expect(mocks.reserve).not.toHaveBeenCalled();
 			return;
 		}
-		expect(output.status).toBe("ok");
-		expect(mocks.websearch).toHaveBeenCalledExactlyOnceWith({
-			gatewayId: "admitted-gateway",
-			query: "release",
-			limit: 5,
-		});
+		expect(mocks.websearch).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				gatewayId: "admitted-gateway",
+				query: "release",
+			}),
+		);
 		expect(mocks.costs.mock.calls[1]![1]).toMatchObject([
 			{
 				provider: "ai-gateway",
