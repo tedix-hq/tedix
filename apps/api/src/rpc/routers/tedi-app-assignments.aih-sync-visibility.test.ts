@@ -67,12 +67,20 @@ vi.mock("../audit-helpers", async (importOriginal) => {
 
 vi.mock("@tedix/db/queries/app-records", async (importOriginal) => {
 	const actual = await importOriginal<Record<string, unknown>>();
-	return { ...actual, getAppById: mocks.getAppById };
+	return {
+		...actual,
+		getAppById: mocks.getAppById,
+		getAppByIdForOrganization: mocks.getAppById,
+	};
 });
 
 vi.mock("@tedix/db/queries/tedi-reads", async (importOriginal) => {
 	const actual = await importOriginal<Record<string, unknown>>();
-	return { ...actual, getTediById: mocks.getTediById };
+	return {
+		...actual,
+		getTediById: mocks.getTediById,
+		getTediByIdForOrganization: mocks.getTediById,
+	};
 });
 
 import { tediAppAssignmentsContractRouter } from "./tedi-app-assignments";
