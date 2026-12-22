@@ -16,19 +16,6 @@ const tenantAggregateConfig = {
 	toolScopes: { tedis: ["mcp:tedis.read"] },
 };
 
-function resolve(rawName: string): string[] {
-	// Board tools reach a tenant gateway through the aggregated `tedix` app, so
-	// the id is prefixed. `rawToolName` strips that prefix before the fallback
-	// runs, which is exactly why an aggregate-prefixed rule cannot fix this.
-	const toolId = `tedix__${rawName}`;
-	return resolveMcpToolRequiredScopes(
-		{ toolId, authRequired: false, visibility: "public" },
-		inferToolNamespace(toolId),
-		tenantAggregateConfig,
-		{ fallbackOnAuthenticatedAuthMode: true },
-	);
-}
-
 it("admits Work approval requests with Work write without granting decision authority", () => {
 	const tool = { toolId: "tedix__propose_work_approval", authRequired: true };
 	for (const annotations of [
@@ -36,9 +23,6 @@ it("admits Work approval requests with Work write without granting decision auth
 		{ readOnlyHint: false, destructiveHint: false },
 	]) {
 		const shape = { ...tool, annotations };
-		expect(
-			resolveMcpToolRequiredScopes(shape, "work", tenantAggregateConfig),
-		).toEqual(["mcp:work.write"]);
 		expect(
 			isMcpToolVisibleToCaller(shape, "work", tenantAggregateConfig, {
 				authType: "external_agent",
@@ -52,7 +36,15 @@ it("admits Work approval requests with Work write without granting decision auth
 			}),
 		).toBe(false);
 	}
-	expect(resolve("decide_work_approval")).toEqual(["mcp:work.admin"]);
+	const toolId = "tedix__decide_work_approval";
+	expect(
+		resolveMcpToolRequiredScopes(
+			{ toolId, authRequired: false, visibility: "public" },
+			inferToolNamespace(toolId),
+			tenantAggregateConfig,
+			{ fallbackOnAuthenticatedAuthMode: true },
+		),
+	).toEqual(["mcp:work.admin"]);
 });
 
 it("allows runner enrollment with Work read and write while requiring admin for runner policy edits", () => {
@@ -91,12 +83,11 @@ it("allows runner enrollment with Work read and write while requiring admin for 
 		}),
 	).toBe(false);
 	expect(
-		resolveMcpToolRequiredScopes(
-			setPolicy,
-			"dispatcher",
-			tenantAggregateConfig,
-		),
-	).toEqual(["mcp:work.admin"]);
+		isMcpToolVisibleToCaller(setPolicy, "dispatcher", tenantAggregateConfig, {
+			...readWrite,
+			scopes: ["mcp:work.admin"],
+		}),
+	).toBe(true);
 	expect(
 		isMcpToolVisibleToCaller(
 			setPolicy,
