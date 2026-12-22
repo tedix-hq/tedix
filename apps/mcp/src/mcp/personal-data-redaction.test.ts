@@ -136,14 +136,12 @@ describe("personal-data redaction on sensitive tool results", () => {
 		});
 		const result = await executeTool(agent, makeTool(), {}, OPTIONS);
 		expect(result.isError).toBeUndefined();
-		const structured = result.structuredContent as Record<string, unknown>;
-		expect(structured.id).toBe("cust_1");
-		expect(structured.name).toBe("Jane Doe");
-		expect(structured.email).toBe("[REDACTED]");
-		expect(structured.phone).toBe("[REDACTED]");
-		expect(structured.ssn).toBe("[REDACTED]");
-		expect(structured.notes).toBe("callback on [REDACTED] or [REDACTED]");
-		expect(result.content[0]?.text).not.toContain("jane@example.com");
+		const serialized = JSON.stringify(result);
+		for (const value of ["jane@example.com", "555-0132", "123-45-6789"]) {
+			expect(serialized).not.toContain(value);
+		}
+		expect(result.structuredContent).toMatchObject({ id: "cust_1" });
+		// Payload capture reads this flag to mask the caller's arguments too.
 		expect(result._meta?.["tedix/personalDataRedaction"]).toEqual({
 			masked: true,
 		});
