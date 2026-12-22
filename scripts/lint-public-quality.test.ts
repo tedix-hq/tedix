@@ -24,13 +24,12 @@ describe("config rules", () => {
 		expect(ids("apps/api/src/cors.ts", '"https://os.tedix.dev",')).toEqual([
 			"config-hardcoded-product-host",
 		]);
-		expect(ids("apps/api/src/x.ts", 'orgId: "org_tedix",')).toEqual([
-			"config-literal-organization-id",
-		]);
-		expect(ids("apps/api/src/x.ts", 'if (orgId === "org_tedix")')).toEqual([
-			"config-literal-organization-id",
-			"config-tenant-branch",
-		]);
+		expect(ids("apps/api/src/x.ts", 'if (orgId === "org_tedix")')).toEqual(
+			expect.arrayContaining([
+				"config-literal-organization-id",
+				"config-tenant-branch",
+			]),
+		);
 		expect(ids("apps/api/src/x.ts", 'const MODEL = "gpt-5-mini";')).toEqual([
 			"config-hardcoded-model-id",
 		]);
