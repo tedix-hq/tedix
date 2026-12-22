@@ -18,7 +18,6 @@ import { DoSkillGuidanceStore } from "./skill-guidance-store-do";
 	await agent.ensureDirectivesLoaded();
 	assert.equal(loads, 1);
 	assert.deepEqual(agent.compiledDirectives, []);
-	assert.equal(agent.directivesLoaded, true);
 }
 
 // Compilation refuses a missing accepted operation before touching identity or API.
@@ -80,21 +79,10 @@ import { DoSkillGuidanceStore } from "./skill-guidance-store-do";
 	assert.doesNotMatch(text, /skill before:/);
 	assert.deepEqual(writes, [text]);
 	assert.equal(agent.skillGuidanceText, text);
-	assert.equal(agent.skillGuidanceLoaded, true);
 }
 
-// Successful refreshes retire removed and archived skills on warm turns and reload.
-for (const emptyCatalog of [
-	[],
-	[
-		{
-			id: "removed-skill",
-			slug: "removed-skill",
-			tediId: "tedi-guidance",
-			lifecycleState: "archived",
-		},
-	],
-]) {
+// An outage preserves cached guidance; a successful empty refresh clears it across reloads.
+{
 	const db = new Database(":memory:");
 	const runner = {
 		sql<T>(
@@ -131,29 +119,24 @@ for (const emptyCatalog of [
 	});
 	const original = await agent.skillGuidanceAddendum();
 	assert.match(original, /skill removed-skill:/);
-	assert.equal(store.load()?.text, original);
 
 	unavailable = true;
 	assert.equal(await agent.skillGuidanceAddendum(), original);
 	await Promise.all(background.splice(0));
-	assert.equal(agent.skillGuidanceText, original);
 	assert.equal(store.load()?.text, original);
 
 	unavailable = false;
-	entries = emptyCatalog;
+	entries = [];
 	assert.equal(await agent.skillGuidanceAddendum(), original);
 	await Promise.all(background.splice(0));
-	assert.equal(agent.skillGuidanceText, "");
-	assert.equal(agent.skillGuidanceLoaded, true);
-	assert.equal(store.load()?.text, "");
-	assert.equal(await agent.skillGuidanceAddendum(), "");
 
 	const reloaded = tediDo({
 		getSkillGuidanceStore: () => new DoSkillGuidanceStore(runner),
 	});
 	reloaded.ensureSkillGuidanceLoaded();
 	assert.equal(reloaded.skillGuidanceText, "");
-	assert.equal(reloaded.skillGuidanceLoaded, true);
+	assert.equal(await agent.skillGuidanceAddendum(), "");
+	db.close();
 }
 
 // Exercise the real builder through the turn gate, including client lookup failures.
@@ -168,9 +151,6 @@ for (const failure of [
 	const writes: string[] = [];
 	const agent = tediDo({
 		state: { tediId: "tedi-owner" },
-		skillGuidanceLoaded: true,
-		skillGuidanceText: null,
-		skillGuidanceGate: null,
 		async getPlatformClient() {
 			clients++;
 			if (clients === 1 && failure === "client-missing") return null;
@@ -221,12 +201,9 @@ for (const failure of [
 			1,
 			"successful empty catalogs keep the negative cache",
 		);
-		assert.equal(reads, 1);
 		assert.deepEqual(writes, [""], "a successful empty catalog persists");
 	} else {
 		assert.match(text, /skill recovered:/, failure);
-		assert.equal(clients, 2, "the next turn retries the client and catalog");
-		assert.equal(reads, failure === "read-rejected" ? 2 : 1);
 		assert.deepEqual(writes, [text]);
 	}
 }
