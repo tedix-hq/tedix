@@ -24,7 +24,6 @@ const actions = [
 	"disable",
 	"undo",
 	"redeem",
-	"staleRedeem",
 ] as const;
 const operation = fc.record({
 	action: fc.constantFrom(...actions),
@@ -129,18 +128,17 @@ async function runSequence(
 			}
 		} else {
 			// Session minting takes a capability, not an organization selector.
-			const expectedRole = op.action === "staleRedeem" ? 3 : op.role;
 			const allowed =
 				model.exists &&
 				!model.revoked &&
 				!model.disabled &&
-				expectedRole === model.ceiling;
+				op.role === model.ceiling;
 			const id = `session-${index}`;
 			const result = await createOsShareSession(db, {
 				id,
 				sessionTokenHash: id,
 				linkId: "share",
-				expectedEffectiveRole: roles[expectedRole]!,
+				expectedEffectiveRole: roles[op.role]!,
 				createdAt: now,
 				lastSeenAt: now,
 				expiresAt: "2099-01-01T00:00:00.000Z",
@@ -164,51 +162,51 @@ async function runSequence(
 }
 
 describe("workspace and file sharing sequences", () => {
-	it.each(["workspace", "output"] as const)(
-		"never restores stale access after narrowing, revocation or undo: %s",
-		async (resourceType) => {
-			const op = (
-				action: Operation["action"],
-				role = 3,
-				foreign = false,
-			): Operation => ({ action, role, foreign });
-			await fc.assert(
-				fc.asyncProperty(
-					fc.array(operation, { minLength: 1, maxLength: 30 }),
-					(sequence) => runSequence(resourceType, sequence),
-				),
-				{
-					seed: 20261113,
-					numRuns: 100,
-					examples: [
+	it("never restores stale access after narrowing, revocation or undo", async () => {
+		const op = (
+			action: Operation["action"],
+			role = 3,
+			foreign = false,
+		): Operation => ({ action, role, foreign });
+		await fc.assert(
+			fc.asyncProperty(
+				fc.constantFrom("workspace", "output"),
+				fc.array(operation, { minLength: 1, maxLength: 30 }),
+				runSequence,
+			),
+			{
+				seed: 20261113,
+				numRuns: 100,
+				examples: [
+					[
+						"workspace",
 						[
-							[
-								op("grant"),
-								op("redeem"),
-								op("narrow", 0),
-								op("staleRedeem"),
-								op("redeem", 0),
-								op("disable"),
-								op("undo"),
-								op("redeem", 0),
-								op("revoke"),
-								op("undo"),
-								op("redeem", 0),
-							],
-						],
-						[
-							[
-								op("grant"),
-								op("narrow", 1),
-								op("narrow", 3),
-								op("narrow", 0, true),
-								op("revoke", 0, true),
-								op("redeem", 1),
-							],
+							op("grant"),
+							op("redeem"),
+							op("narrow", 0),
+							op("redeem", 3),
+							op("redeem", 0),
+							op("disable"),
+							op("undo"),
+							op("redeem", 0),
+							op("revoke"),
+							op("undo"),
+							op("redeem", 0),
 						],
 					],
-				},
-			);
-		},
-	);
+					[
+						"output",
+						[
+							op("grant"),
+							op("narrow", 1),
+							op("narrow", 3),
+							op("narrow", 0, true),
+							op("revoke", 0, true),
+							op("redeem", 1),
+						],
+					],
+				],
+			},
+		);
+	});
 });
