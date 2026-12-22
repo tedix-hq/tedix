@@ -23,7 +23,7 @@ function reviewSource(db: DbQueryClient) {
 	};
 }
 
-/** One conditional insert makes the D1 daily cap atomic across callers and colos. */
+/** Admit a review only while the destination has room in its UTC-day cap. */
 export async function createAgentReviewWithinDailyCap(
 	db: DbQueryClient,
 	p: {
@@ -64,7 +64,7 @@ export async function createAgentReviewWithinDailyCap(
 			),
 		)
 		.as("today");
-	const rows = await db
+	const insert = db
 		.insert(workItems)
 		.select(
 			db
@@ -101,6 +101,21 @@ export async function createAgentReviewWithinDailyCap(
 				.where(and(lt(today.total, p.dailyCap), lt(today.caller, p.dailyCap))),
 		)
 		.returning({ id: workItems.id });
+	if (coreStore(db) === "postgres") {
+		// Acquire the lock before the insert takes its READ COMMITTED snapshot.
+		const capKey = JSON.stringify([
+			"agent-review-daily-cap",
+			p.orgId,
+			p.projectId,
+			p.dayStart,
+		]);
+		const lock = db.run(
+			sql`SELECT pg_advisory_xact_lock(hashtextextended(${capKey}, 0))`,
+		);
+		const [, rows] = await db.batch([lock, insert]);
+		return rows.length === 1;
+	}
+	const rows = await insert;
 	return rows.length === 1;
 }
 
