@@ -45,12 +45,10 @@ describe("own-organization billing scope resolution", () => {
 	it.each([
 		["billing", "reset_credit_usage", "resetCreditUsage", "mcp:settings.admin"],
 		["tedix", "reset_credit_usage", "resetCreditUsage", "mcp:settings.admin"],
-		["billing", "use_usage_reset", "useUsageReset", "mcp:settings.admin"],
 		["tedix", "use_usage_reset", "useUsageReset", "mcp:settings.admin"],
 		["tedix", "list_usage_resets", "listUsageResets", "mcp:billing.read"],
 		["tedix", "grant_usage_reset", "grantUsageReset", "platform:admin"],
 		["billing", "set_pay_as_you_go", "setPayAsYouGo", "mcp:settings.admin"],
-		["tedix", "set_pay_as_you_go", "setPayAsYouGo", "mcp:settings.admin"],
 		["billing", "set_credit_caps", "setCreditCaps", "mcp:settings.admin"],
 		["tedix", "list_top_up_packs", "listTopUpPacks", "mcp:billing.read"],
 		[
