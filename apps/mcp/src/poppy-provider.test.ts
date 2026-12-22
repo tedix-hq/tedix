@@ -1,11 +1,4 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
-import {
-	calculateJwkThumbprint,
-	exportJWK,
-	generateKeyPair,
-	SignJWT,
-} from "jose";
-import { createPersonalAgentSessionVerifier } from "@tedix/auth/personal-agent-session";
 import { checkSignedOutPersonalAgentSession } from "./personal-agent-session";
 import { extractCallerIdentity } from "./mcp/caller-identity-headers";
 import { ToolHandler } from "./mcp/handler";
@@ -19,76 +12,33 @@ it("checks each Poppy request before a signed-out agent receives connected provi
 	const organizationId = "10000000-0000-4000-8000-000000000001";
 	const clientId = "https://agent.example/agent.json";
 	const url = "https://store.example/mcp";
-	const now = Math.floor(Date.now() / 1000);
-	const root = await generateKeyPair("ES256");
-	const delegated = await generateKeyPair("ES256", { extractable: true });
-	const jwk = await exportJWK(delegated.publicKey);
-	const rootJwk = {
-		...(await exportJWK(root.publicKey)),
-		kid: "root",
-		alg: "ES256",
+	const token = "valid-token";
+	const identity = {
+		clientId,
+		sessionId: "session-example",
+		userId: "visitor-example",
+		version: "1.0",
 	};
-	const delegation = await new SignJWT({
-		iss: clientId,
-		iat: now,
-		exp: now + 3600,
-		jti: "delegation",
-		cnf: { jwk },
-	})
-		.setProtectedHeader({
-			alg: "ES256",
-			typ: "poppy-delegation+jwt",
-			kid: "root",
-		})
-		.sign(root.privateKey);
-	const token = await new SignJWT({
-		iss: clientId,
-		aud: "https://store.example",
-		sid: "session-example",
-		sub: "visitor-example",
-		htm: "POST",
-		htu: url,
-		iat: now,
-		jti: "request-example",
-	})
-		.setProtectedHeader({
-			alg: "ES256",
-			typ: "poppy-session+jwt",
-			kid: await calculateJwkThumbprint(jwk),
-			poppy_dlg: delegation,
-		})
-		.sign(delegated.privateKey);
-	const verify = createPersonalAgentSessionVerifier({
-		fetchFn: async (target) =>
-			Response.json(
-				target === clientId
-					? { client_id: clientId, jwks_uri: "https://agent.example/jwks.json" }
-					: { keys: [rootJwk] },
-			),
-	});
 	let credentialCalls = 0;
-	let sessionChecks = 0;
+	const checkedTokens: unknown[] = [];
 	const binding = {
 		fetch: async (request: Request) => {
 			const body = (await request.json()) as { json: Record<string, unknown> };
 			if (request.url.includes("osTenant/personalAgentSession")) {
-				sessionChecks++;
-				try {
-					const identity = await verify({
-						request: new Request(String(body.json.url), {
-							method: String(body.json.method),
-							headers: {
-								"Poppy-Session": String(body.json.sessionToken),
-								"Poppy-Version": "1.0",
-							},
-						}),
-						audience: "https://store.example",
-						policy: { allowedClientIds: [clientId] },
-					});
-					return Response.json({ json: { status: "accepted", identity } });
-				} catch {
-					return Response.json({ json: { status: "invalid_session" } });
-				}
+				expect(body.json).toMatchObject({
+					appId,
+					organizationId,
+					url,
+					method: "POST",
+					version: "1.0",
+				});
+				checkedTokens.push(body.json.sessionToken);
+				return Response.json({
+					json:
+						body.json.sessionToken === token
+							? { status: "accepted", identity }
+							: { status: "invalid_session" },
+				});
 			}
 			if (request.url.includes("resolveToolGateway"))
 				return Response.json({ json: { gateway: null } });
@@ -179,7 +129,7 @@ it("checks each Poppy request before a signed-out agent receives connected provi
 	});
 	const callsAfterSuccess = upstream.mock.calls.length;
 	await expect(dispatch("invalid-token")).resolves.toEqual({ status: 400 });
-	expect(sessionChecks).toBe(2);
+	expect(checkedTokens).toEqual([token, "invalid-token"]);
 	expect(credentialCalls).toBe(1);
 	expect(upstream).toHaveBeenCalledTimes(callsAfterSuccess);
 });
