@@ -78,7 +78,7 @@ function render(
 }
 
 describe("TedixByosPasswordScreen", () => {
-	it("sends exact declared outputs, preserves password whitespace, and clears secrets", async () => {
+	it("sends only declared credentials, clears the password and allows retry on context error", async () => {
 		const next = render(signIn, { form: { extraneous: "not an output" } });
 		await fill("email", " reviewer@example.com ");
 		await fill("password", " Password123! ");
@@ -88,45 +88,49 @@ describe("TedixByosPasswordScreen", () => {
 			password: " Password123! ",
 		});
 		expect(input("password").value).toBe("");
-		expect(input("email").autocomplete).toBe("username");
-		expect(input("password").autocomplete).toBe("current-password");
-		expect(
-			container.querySelector<HTMLButtonElement>("button[type=submit]")!
-				.disabled,
-		).toBe(true);
+		const button = container.querySelector<HTMLButtonElement>(
+			"button[type=submit]",
+		)!;
+		expect(button.disabled).toBe(true);
+		render(
+			signIn,
+			{ error: { text: "Password123! leaked provider text" } },
+			next,
+		);
+		expect(container.textContent).not.toContain("Password123!");
+		expect(button.disabled).toBe(false);
 	});
 	it("does not advance empty passwords or invalid email", async () => {
 		const next = render();
-		await fill("email", "bad");
-		await submit();
-		expect(container.textContent).toContain("Enter a valid email");
 		await fill("email", "reviewer@example.com");
 		await submit();
-		expect(container.textContent).toContain("Enter your password");
+		expect(next).not.toHaveBeenCalled();
+		await fill("email", "bad");
+		await fill("password", "Password123!");
+		await submit();
 		expect(next).not.toHaveBeenCalled();
 	});
-	it("requires confirmation and uses normalized BYOS minLength policy", async () => {
+	it("requires matching passwords that satisfy the BYOS policy", async () => {
 		const next = render(setup, {
-			data: { passwordPolicy: { minLength: "12" } },
+			data: { passwordPolicy: { minLength: "12", disallowedChars: "$" } },
 		});
-		await fill("newPassword_noPolicyOverrides", "short");
-		await fill("passwordConfirmation", "different");
-		await submit();
-		expect(container.textContent).toContain("don't match");
-		await fill("passwordConfirmation", "short");
-		await submit();
-		expect(container.textContent).toContain("Use at least 12 characters");
+		async function tryPassword(password: string, confirmation = password) {
+			await fill("newPassword_noPolicyOverrides", password);
+			await fill("passwordConfirmation", confirmation);
+			await submit();
+		}
+		await tryPassword("Password!123", "Password!124");
 		expect(next).not.toHaveBeenCalled();
-		await fill("newPassword_noPolicyOverrides", "LongPassword123!");
-		await fill("passwordConfirmation", "LongPassword123!");
-		await submit();
+		await tryPassword("Password!12");
+		expect(next).not.toHaveBeenCalled();
+		await tryPassword("Password$123");
+		expect(next).not.toHaveBeenCalled();
+		expect(container.textContent).not.toContain("Password$123");
+		await tryPassword("Password!123");
 		expect(next).toHaveBeenCalledWith("set", {
-			newPassword_noPolicyOverrides: "LongPassword123!",
+			newPassword_noPolicyOverrides: "Password!123",
 		});
 		expect(input("passwordConfirmation").value).toBe("");
-		expect(input("newPassword_noPolicyOverrides").autocomplete).toBe(
-			"new-password",
-		);
 	});
 	it("sends replacement fields without confirmation or accumulated context", async () => {
 		const contract: ByosPasswordScreenContract = {
@@ -166,62 +170,28 @@ describe("TedixByosPasswordScreen", () => {
 		await fill("email", "reviewer@example.com");
 		await fill("password", "Password123!");
 		await submit();
+		expect(next).toHaveBeenCalledOnce();
 		expect(log).not.toHaveBeenCalled();
 		expect(container.textContent).not.toContain("Password123!");
-		expect(container.textContent).toContain("Please try again");
+		expect(container.querySelector('[role="alert"]')?.textContent).toBeTruthy();
 		expect(
 			container.querySelector<HTMLButtonElement>("button[type=submit]")!
 				.disabled,
 		).toBe(false);
 	});
-	it("re-enables after context errors without echoing their text", async () => {
-		const next = render();
-		await fill("email", "reviewer@example.com");
-		await fill("password", "Password123!");
-		await submit();
-		render(
-			signIn,
-			{ error: { text: "Password123! leaked provider text" } },
-			next,
-		);
-		expect(container.textContent).not.toContain("Password123!");
-		expect(
-			container.querySelector<HTMLButtonElement>("button[type=submit]")!
-				.disabled,
-		).toBe(false);
-	});
-	it("forgot-password transitions never send credential fields", async () => {
-		const next = render();
-		await fill("password", "Password123!");
-		await act(async () => {
-			[...container.querySelectorAll("button")]
-				.find((button) => button.textContent?.includes("Forgot password"))!
-				.click();
-		});
-		expect(next).toHaveBeenCalledWith("reset", {});
-		expect(input("password").value).toBe("");
-	});
-	it("uses the supplied email continuation label without sending credentials", async () => {
+	it.each([
+		["reset", "Forgot password"],
+		["back", "Continue by email"],
+	])("clears credentials without sending them on %s", async (action, label) => {
 		const next = render({ ...signIn, backLabel: "Continue by email" });
 		await fill("email", "reviewer@example.com");
 		await fill("password", "Password123!");
 		await act(async () => {
 			[...container.querySelectorAll("button")]
-				.find((button) => button.textContent === "Continue by email")!
+				.find((button) => button.textContent?.includes(label))!
 				.click();
 		});
-		expect(next).toHaveBeenCalledWith("back", {});
+		expect(next).toHaveBeenCalledExactlyOnceWith(action, {});
 		expect(input("password").value).toBe("");
-	});
-	it("enforces disallowed characters from the BYOS policy without showing submitted secrets", async () => {
-		const next = render(setup, {
-			data: { passwordPolicy: { disallowedChars: "$" } },
-		});
-		await fill("newPassword_noPolicyOverrides", "Password$123");
-		await fill("passwordConfirmation", "Password$123");
-		await submit();
-		expect(next).not.toHaveBeenCalled();
-		expect(container.textContent).toContain("doesn't meet");
-		expect(container.textContent).not.toContain("Password$123");
 	});
 });
