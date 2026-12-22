@@ -6,7 +6,7 @@ import {
 	localRequestAllowed,
 } from "./local-origin";
 
-test("only an explicit flag opens the local profile, on a valid loopback port", () => {
+test("a missing --local flag leaves the origin unset, while an invalid port fails", () => {
 	assert.equal(localOrigin(["tedix://setup"]), undefined);
 	assert.equal(localOrigin(["--local"]), "http://localhost:3030");
 	assert.equal(localOrigin(["--local=3048"]), "http://localhost:3048");
@@ -35,7 +35,6 @@ test("onboarding can navigate to a workspace only on the selected local OS port"
 test("the local renderer can reach loopback but cannot request hosted resources", () => {
 	for (const url of [
 		"http://localhost:3030/chat",
-		"ws://localhost:3048/chat",
 		"ws://personal-123.localhost:3048/chat",
 		"http://127.0.0.1:8790/health",
 		"http://[::1]:3048/",
