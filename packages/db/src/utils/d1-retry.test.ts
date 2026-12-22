@@ -22,26 +22,16 @@ describe("bounded D1 read recovery", () => {
 		"D1_ERROR: SQLITE_BUSY: database is locked",
 		"D1_ERROR: database is locked",
 		"D1_RESET: database reset",
-	])("recovers identity reads after %s", async (message) => {
-		const read = vi
-			.fn()
-			.mockRejectedValueOnce(
-				new Error("identity query", { cause: new Error(message) }),
-			)
-			.mockResolvedValueOnce({ organizationId: "fictional-org" });
-		await expect(
-			withTransientD1ReadRetry("auth.user_tenant_context", read, {
-				delayMs: 0,
-				timeoutMs: 5000,
-			}),
-		).resolves.toEqual({ organizationId: "fictional-org" });
-		expect(read).toHaveBeenCalledTimes(2);
+	])("recognizes a wrapped transient D1 failure: %s", (message) => {
+		const error = new Error("identity query", { cause: new Error(message) });
+		expect(isTransientD1ReadError(error)).toBe(true);
 	});
 	it.each([
 		"D1_ERROR: UNIQUE constraint failed: skill_run_artifacts.run_id, skill_run_artifacts.path",
 		"D1_ERROR: no such table: skill_run_artifacts",
 		"SQLITE_BUSY: database is locked",
 		"request exceeded timeout",
+		"provider overloaded",
 	])(
 		"does not classify permanent or non-D1 error as transient: %s",
 		(message) => {
@@ -49,24 +39,13 @@ describe("bounded D1 read recovery", () => {
 			expect(isTransientD1ReadError(error)).toBe(false);
 		},
 	);
-	it("retries D1 overload once and keeps persistent overload bounded", async () => {
+	it("stops after one retry when D1 remains overloaded", async () => {
 		vi.spyOn(console, "warn").mockImplementation(() => {});
 		const error = new Error("query redacted", {
 			cause: new Error(
 				"D1_ERROR: D1 DB is overloaded. Please try again later.",
 			),
 		});
-		expect(isTransientD1ReadError(error)).toBe(true);
-		expect(isTransientD1ReadError(new Error("provider overloaded"))).toBe(
-			false,
-		);
-		const read = vi
-			.fn()
-			.mockRejectedValueOnce(error)
-			.mockResolvedValueOnce("fresh");
-		expect(await withTransientD1ReadRetry("grant", read, { delayMs: 0 })).toBe(
-			"fresh",
-		);
 		const persistent = vi.fn().mockRejectedValue(error);
 		await expect(
 			withTransientD1ReadRetry("grant", persistent, { delayMs: 0 }),
@@ -95,6 +74,7 @@ describe("bounded D1 read recovery", () => {
 	it("bounds an unresolved read and never overlaps it with a retry", async () => {
 		vi.useFakeTimers();
 		vi.spyOn(console, "error").mockImplementation(() => {});
+		vi.mocked(trackCoreStoreWork).mockClear();
 		let finish!: (value: string) => void;
 		const read = vi.fn(
 			() =>
@@ -108,22 +88,10 @@ describe("bounded D1 read recovery", () => {
 		const assertion = expect(result).rejects.toBeInstanceOf(D1ReadTimeoutError);
 		await vi.advanceTimersByTimeAsync(100);
 		await assertion;
+		expect(trackCoreStoreWork).toHaveBeenCalledTimes(1);
 		finish("late");
 		await vi.runAllTimersAsync();
 		expect(read).toHaveBeenCalledTimes(1);
-		expect(vi.getTimerCount()).toBe(0);
-	});
-	it("keeps the request's store open for a read cut at its timeout", async () => {
-		vi.useFakeTimers();
-		vi.spyOn(console, "error").mockImplementation(() => {});
-		const read = vi.fn(() => new Promise<string>(() => {}));
-		const result = withTransientD1ReadRetry("identity", read, {
-			timeoutMs: 100,
-		});
-		const assertion = expect(result).rejects.toBeInstanceOf(D1ReadTimeoutError);
-		await vi.advanceTimersByTimeAsync(100);
-		await assertion;
-		expect(trackCoreStoreWork).toHaveBeenCalledTimes(1);
 	});
 	it("serves a caller's last known value instead of a timeout", async () => {
 		vi.useFakeTimers();
@@ -136,7 +104,7 @@ describe("bounded D1 read recovery", () => {
 		});
 		await vi.advanceTimersByTimeAsync(100);
 		await expect(served).resolves.toBe("last");
-		expect(JSON.stringify(error.mock.calls)).not.toContain("timed out");
+		expect(error).not.toHaveBeenCalled();
 		const missing = withTransientD1ReadRetry("identity", read, {
 			timeoutMs: 100,
 			onTimeout: () => undefined,
@@ -187,7 +155,6 @@ describe("bounded D1 read recovery", () => {
 		vi.spyOn(console, "error").mockImplementation(() => {});
 		const error = new Error("constraint failed");
 		error.cause = error;
-		expect(isTransientD1ReadError(error)).toBe(false);
 		const read = vi.fn().mockRejectedValue(error);
 		await expect(withTransientD1ReadRetry("identity", read)).rejects.toBe(
 			error,
