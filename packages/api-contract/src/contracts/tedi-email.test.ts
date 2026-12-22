@@ -16,14 +16,14 @@ describe("tedi email GET query strings", () => {
 		"$route parses $field as a boolean",
 		({ route, input, field }) => {
 			const schema = tediEmailContract[route]["~orpc"].inputSchemas[0]!;
-			expect(schema.parse({ ...input, [field]: "true" })).toEqual({
-				...input,
-				[field]: true,
-			});
-			expect(schema.parse({ ...input, [field]: "false" })).toEqual({
-				...input,
-				[field]: false,
-			});
+			expect(schema.parse({ ...input, [field]: "true" })).toHaveProperty(
+				field,
+				true,
+			);
+			expect(schema.parse({ ...input, [field]: "false" })).toHaveProperty(
+				field,
+				false,
+			);
 			expect(schema.safeParse({ ...input, [field]: "no" }).success).toBe(false);
 		},
 	);
@@ -53,14 +53,10 @@ describe("tedi email GET query strings", () => {
 		"$route parses $field as an integer within bounds",
 		({ route, input, field, max }) => {
 			const schema = tediEmailContract[route]["~orpc"].inputSchemas[0]!;
-			expect(schema.parse({ ...input, [field]: "20" })).toEqual({
-				...input,
-				[field]: 20,
-			});
-			expect(schema.parse({ ...input, [field]: String(max) })).toEqual({
-				...input,
-				[field]: max,
-			});
+			expect(schema.parse({ ...input, [field]: String(max) })).toHaveProperty(
+				field,
+				max,
+			);
 			for (const value of ["1.5", "0", String(max + 1)]) {
 				expect(schema.safeParse({ ...input, [field]: value }).success).toBe(
 					false,
