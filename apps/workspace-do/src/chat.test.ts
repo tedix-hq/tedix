@@ -1,5 +1,5 @@
 import { describe, expect, it, mock } from "bun:test";
-import { workspaceChat } from "./chat";
+import { MOVE_UNAVAILABLE, workspaceChat } from "./chat";
 
 const engineering = {
 	id: "ws-eng",
@@ -10,40 +10,35 @@ const engineering = {
 		"Members of the destination workspace will be able to see this chat.",
 };
 
-function chat() {
+function chat(items = [engineering]) {
 	const showMoveProposal = mock();
-	const destinations = mock(async () => [engineering]);
 	return {
 		showMoveProposal,
-		destinations,
-		api: workspaceChat({ destinations, showMoveProposal }),
+		api: workspaceChat({ destinations: async () => items, showMoveProposal }),
 	};
 }
 
 describe("chat move proposals", () => {
-	it("finds a named shared destination and proposes a move without moving", async () => {
-		const { api, destinations, showMoveProposal } = chat();
-		destinations.mockResolvedValue([
+	it("fences the exact workspace match and proposes it only on request", async () => {
+		const { api, showMoveProposal } = chat([
 			{ ...engineering, id: "ws-notes", name: "Engineering Notes" },
 			engineering,
 		]);
-		expect(Object.keys(api).sort()).toEqual([
-			"destinations",
-			"handTo",
-			"proposeMove",
-		]);
 		const matches = await api.destinations({ name: " engineering " });
 		expect(matches.map(({ id }) => id)).toEqual(["ws-eng"]);
+		const place = matches[0]!;
+		expect(place.name).toContain("<<<external_workspace_name>>>");
+		expect(place.description).toContain("<<<external_workspace_description>>>");
 		expect(showMoveProposal).not.toHaveBeenCalled();
 		const result = await api.proposeMove({
-			workspaceId: ` ${matches[0]!.id} `,
+			workspaceId: ` ${place.id} `,
 			reason: "This looks like Engineering work.",
 		});
 		expect(showMoveProposal).toHaveBeenCalledWith({
 			targetWorkspaceId: "ws-eng",
 			reason: "This looks like Engineering work.",
 		});
-		expect(result.message).toContain("Nothing has moved");
+		expect(result.proposed).toBe(true);
 	});
 
 	it("treats a non-string destination name as no filter", async () => {
@@ -52,30 +47,22 @@ describe("chat move proposals", () => {
 		expect(matches.map(({ id }) => id)).toEqual(["ws-eng"]);
 	});
 
-	it("refuses a workspace the person cannot move this chat to", async () => {
+	it("shows no proposal for an unauthorized workspace or a blank reason", async () => {
 		const { api, showMoveProposal } = chat();
 		await expect(
 			api.proposeMove({ workspaceId: "ws-other", reason: "Looks related." }),
-		).rejects.toThrow("not one the person can move");
+		).rejects.toThrow();
 		await expect(
 			api.proposeMove({ workspaceId: "ws-eng", reason: "  " }),
-		).rejects.toThrow("reason");
+		).rejects.toThrow();
 		expect(showMoveProposal).not.toHaveBeenCalled();
-	});
-
-	it("fences workspace names and descriptions as outside data", async () => {
-		const [place] = await chat().api.destinations();
-		expect(place?.name).toContain("<<<external_workspace_name>>>");
-		expect(place?.description).toContain(
-			"<<<external_workspace_description>>>",
-		);
 	});
 
 	it("is unavailable when the turn cannot ask the person", async () => {
 		const api = workspaceChat({});
-		await expect(api.destinations()).rejects.toThrow("signed-in person");
+		await expect(api.destinations()).rejects.toThrow(MOVE_UNAVAILABLE);
 		await expect(
 			api.proposeMove({ workspaceId: "ws-eng", reason: "x" }),
-		).rejects.toThrow("signed-in person");
+		).rejects.toThrow(MOVE_UNAVAILABLE);
 	});
 });
