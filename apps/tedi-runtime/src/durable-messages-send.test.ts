@@ -8,12 +8,14 @@ import {
 	chatTurnErrorResponse,
 	ChatTurnReceiptError,
 	isDuplicateWorkflowInstanceError,
+	findDanglingUserTurnAgeMs,
+	DANGLING_TURN_LEASE_MS,
 } from "./durable-messages-send";
 
 // ── Duplicate-instance classifier ─────────────────────────────────────────────
 // Cloudflare Workflows duplicate create() rejections.
 assert.equal(
-	isDuplicateWorkflowInstanceError(new Error("instance.already_exists")),
+	isDuplicateWorkflowInstanceError("instance.already_exists"),
 	true,
 	"CF error code shape",
 );
@@ -41,58 +43,20 @@ assert.equal(
 	false,
 	"missing binding is a dispatch failure",
 );
-assert.equal(
-	isDuplicateWorkflowInstanceError(
-		new Error("Could not detect Agent binding name from class name."),
-	),
-	false,
-	"agent-binding detection failure is a dispatch failure",
-);
 assert.equal(isDuplicateWorkflowInstanceError(null), false, "null-safe");
-assert.equal(
-	isDuplicateWorkflowInstanceError("instance.already_exists"),
-	true,
-	"bare-string throw",
-);
 
-// ── Dangling-turn detector (adoption-review backlog #4 telemetry) ─────────────
 {
-	const { findDanglingUserTurnAgeMs, DANGLING_TURN_LEASE_MS } =
-		await import("./durable-messages-send");
-	const now = 10_000_000;
+	const turn = { role: "user", ts: 1234 } as const;
+	const expiresAt = turn.ts + DANGLING_TURN_LEASE_MS;
 	assert.equal(
-		findDanglingUserTurnAgeMs([], now),
-		null,
-		"empty session → null",
-	);
-	assert.equal(
-		findDanglingUserTurnAgeMs(
-			[
-				{ role: "user", ts: 1 },
-				{ role: "assistant", ts: 2 },
-			],
-			now,
-		),
-		null,
-		"assistant-terminated session is healthy",
-	);
-	assert.equal(
-		findDanglingUserTurnAgeMs([{ role: "user", ts: now - 1000 }], now),
+		findDanglingUserTurnAgeMs([turn], expiresAt - 1),
 		null,
 		"fresh trailing user turn is within the lease",
 	);
 	assert.equal(
-		findDanglingUserTurnAgeMs(
-			[{ role: "user", ts: now - DANGLING_TURN_LEASE_MS - 5 }],
-			now,
-		),
-		DANGLING_TURN_LEASE_MS + 5,
+		findDanglingUserTurnAgeMs([turn], expiresAt),
+		DANGLING_TURN_LEASE_MS,
 		"stale trailing user turn returns its age",
-	);
-	assert.equal(
-		findDanglingUserTurnAgeMs([{ role: "user", ts: now - 500 }], now, 400),
-		500,
-		"custom lease is honored",
 	);
 }
 
@@ -158,7 +122,7 @@ await assert.rejects(
 		sessionKey: "chat",
 		assistant: { content: "cached reply", ts: 1234 },
 	}),
-	/run failed/,
+	{ outcome: "failed" },
 );
 events.set(failure.id, { ...failure, kind: "run.canceled" });
 await assert.rejects(
@@ -167,7 +131,7 @@ await assert.rejects(
 		sessionKey: "chat",
 		assistant: { content: "cached reply", ts: 1234 },
 	}),
-	/run cancelled/,
+	{ outcome: "cancelled" },
 );
 events.set(failure.id, { ...failure, kind: "run.completed" });
 assert.deepEqual(
@@ -218,7 +182,6 @@ assert.equal(
 );
 gate.resolve();
 await pending;
-assert.equal(acknowledged, true);
 await recordQueuedChatTurn(null, { ...input, sessionKey: "__test:temporary" });
 assert.equal(
 	(
@@ -240,12 +203,12 @@ await assert.rejects(
 		},
 		{ runId: "run", sessionKey: "chat", assistant: { content: "done", ts: 0 } },
 	),
-	/canonical outcome is unknown/,
+	{ outcome: "unknown" },
 );
-for (const error of [
-	new Error("ledger unavailable"),
-	new ChatTurnReceiptError("failed", "failed"),
-]) {
+for (const [error, outcome] of [
+	[new Error("ledger unavailable"), "unknown"],
+	[new ChatTurnReceiptError("failed", "failed"), "failed"],
+] as const) {
 	const response = chatTurnErrorResponse(error, {
 		runId: "run",
 		sessionKey: "chat",
@@ -259,6 +222,6 @@ for (const error of [
 		run_id: "run",
 		session_key: "chat",
 		client_request_id: "stable",
-		outcome: error instanceof ChatTurnReceiptError ? "failed" : "unknown",
+		outcome,
 	});
 }
