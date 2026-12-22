@@ -36,52 +36,44 @@ describe("readExternalAgentSessionAuth", () => {
 		expect(load).toHaveBeenCalledTimes(1);
 		expect(onLive).toHaveBeenCalledTimes(2);
 
+		await expect(
+			readExternalAgentSessionAuth("other", async () => "other", waitUntil),
+		).resolves.toBe("other");
+
 		vi.advanceTimersByTime(EXTERNAL_AGENT_SESSION_REVALIDATE_MS);
-		load.mockRejectedValueOnce(
-			Object.assign(new Error("not found"), { status: 404 }),
-		);
+		load.mockRejectedValue({ status: 404 });
 		await expect(
 			readExternalAgentSessionAuth("k", load, waitUntil, onLive),
 		).resolves.toEqual({ session: "s1" });
 		expect(onLive).toHaveBeenCalledTimes(2);
 		await settleBackground();
 		expect(load).toHaveBeenCalledTimes(2);
-
-		load.mockRejectedValueOnce(
-			Object.assign(new Error("not found"), { status: 404 }),
-		);
 		await expect(
 			readExternalAgentSessionAuth("k", load, waitUntil),
-		).rejects.toThrow("not found");
-		expect(
-			await readExternalAgentSessionAuth(
-				"other",
-				async () => "other",
-				waitUntil,
-			),
-		).toBe("other");
+		).rejects.toMatchObject({ status: 404 });
 	});
 
 	it("keeps a checked session through an unavailable API only up to its maximum age", async () => {
-		const load = vi.fn().mockResolvedValueOnce("ok");
-		await readExternalAgentSessionAuth("k", load, waitUntil);
+		const load = vi
+			.fn()
+			.mockResolvedValueOnce("ok")
+			.mockRejectedValue({ status: 503 });
+		const read = () => readExternalAgentSessionAuth("k", load, waitUntil);
+		await read();
 
 		vi.advanceTimersByTime(EXTERNAL_AGENT_SESSION_REVALIDATE_MS);
-		load.mockRejectedValueOnce(
-			Object.assign(new Error("busy"), { status: 503 }),
-		);
-		await expect(
-			readExternalAgentSessionAuth("k", load, waitUntil),
-		).resolves.toBe("ok");
-		await settleBackground().catch(() => {});
+		await expect(read()).resolves.toBe("ok");
+		await settleBackground();
 
-		vi.advanceTimersByTime(EXTERNAL_AGENT_SESSION_MAX_AGE_MS);
-		load.mockRejectedValueOnce(
-			Object.assign(new Error("busy"), { status: 503 }),
+		vi.advanceTimersByTime(
+			EXTERNAL_AGENT_SESSION_MAX_AGE_MS -
+				EXTERNAL_AGENT_SESSION_REVALIDATE_MS -
+				1,
 		);
-		await expect(
-			readExternalAgentSessionAuth("k", load, waitUntil),
-		).rejects.toThrow("busy");
+		await expect(read()).resolves.toBe("ok");
+		await settleBackground();
+		vi.advanceTimersByTime(1);
+		await expect(read()).rejects.toMatchObject({ status: 503 });
 	});
 
 	it("answers a new isolate from the colo's last check, rechecks it, and drops it once refused", async () => {
@@ -94,29 +86,22 @@ describe("readExternalAgentSessionAuth", () => {
 			) => void stored.set(key, checked),
 			remove: async (key: string) => void stored.delete(key),
 		};
-		const load = vi.fn().mockResolvedValueOnce("ok");
-		await readExternalAgentSessionAuth("k", load, waitUntil, undefined, shared);
+		const load = vi
+			.fn()
+			.mockResolvedValueOnce("ok")
+			.mockRejectedValue({ status: 404 });
+		const read = () =>
+			readExternalAgentSessionAuth("k", load, waitUntil, undefined, shared);
+		await read();
 		await settleBackground();
-		expect(stored.get("k")?.value).toBe("ok");
 
 		clearExternalAgentSessionCacheForTest();
 		vi.advanceTimersByTime(EXTERNAL_AGENT_SESSION_REVALIDATE_MS);
-		load.mockRejectedValueOnce(
-			Object.assign(new Error("not found"), { status: 404 }),
-		);
-		await expect(
-			readExternalAgentSessionAuth("k", load, waitUntil, undefined, shared),
-		).resolves.toBe("ok");
+		await expect(read()).resolves.toBe("ok");
 		await settleBackground();
 		expect(load).toHaveBeenCalledTimes(2);
-		expect(stored.has("k")).toBe(false);
 
 		clearExternalAgentSessionCacheForTest();
-		load.mockRejectedValueOnce(
-			Object.assign(new Error("not found"), { status: 404 }),
-		);
-		await expect(
-			readExternalAgentSessionAuth("k", load, waitUntil, undefined, shared),
-		).rejects.toThrow("not found");
+		await expect(read()).rejects.toMatchObject({ status: 404 });
 	});
 });
