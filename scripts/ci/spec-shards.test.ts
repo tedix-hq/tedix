@@ -16,11 +16,12 @@ test("each sharded run-specs suite assigns every spec to exactly one shard", () 
 			.filter((part) => part.endsWith(".spec.ts"));
 		// A spec listed twice would run twice even without sharding.
 		expect(new Set(specs).size).toBe(specs.length);
-		expect(specs.length).toBeGreaterThanOrEqual(count);
 		const run: string[] = [];
-		for (let shard = 1; shard <= count; shard++)
-			run.push(...shardSpecs(specs, `${shard}/${count}`));
-		expect(run.length).toBe(specs.length);
-		expect(new Set(run).size).toBe(run.length);
+		for (let shard = 1; shard <= count; shard++) {
+			const selected = shardSpecs(specs, `${shard}/${count}`);
+			expect(selected.length).toBeGreaterThan(0);
+			run.push(...selected);
+		}
+		expect(run.sort()).toEqual(specs.sort());
 	}
 });
