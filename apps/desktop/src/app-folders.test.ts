@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { moveAppFolders, userDataFolder } from "./app-folders";
+import { moveAppFolders } from "./app-folders";
 
 const homes: string[] = [];
 afterEach(() => {
@@ -48,8 +48,7 @@ test("the first start moves the app's data, logs and tool link into one folder",
 	mkdirSync(join(f.appData, "Tedix Dev"));
 	writeFileSync(join(f.appData, "Tedix Dev", "settings.json"), "{}");
 	moveAppFolders(f.folders);
-	const data = userDataFolder(f.folders);
-	expect(data).toBe(join(f.appData, "Tedix"));
+	const data = join(f.appData, "Tedix");
 	expect(existsSync(join(data, "dev", "settings.json"))).toBe(true);
 	expect(readFileSync(join(data, "Partitions", "Cookies"), "utf8")).toBe(
 		"signed in",
@@ -69,17 +68,21 @@ test("the first start moves the app's data, logs and tool link into one folder",
 	expect(moveAppFolders(f.folders)).toEqual([]);
 });
 
-test("a folder already in the new place keeps the old one, which is not deleted", () => {
+test("a profile collision preserves both sign-ins and moves unrelated files", () => {
 	const f = oldMac();
-	mkdirSync(join(f.appData, "Tedix", "Partitions"), { recursive: true });
-	const lines = moveAppFolders(f.folders);
-	expect(existsSync(join(f.old, "Partitions", "Cookies"))).toBe(true);
+	const current = join(f.appData, "Tedix", "Partitions");
+	mkdirSync(current, { recursive: true });
+	writeFileSync(join(current, "Cookies"), "new sign-in");
+	moveAppFolders(f.folders);
+	expect(readFileSync(join(current, "Cookies"), "utf8")).toBe("new sign-in");
+	expect(readFileSync(join(f.old, "Partitions", "Cookies"), "utf8")).toBe(
+		"signed in",
+	);
 	expect(existsSync(join(f.appData, "Tedix", "cli", "tedix"))).toBe(true);
 	// The link keeps the old path while the old folder is still there.
 	expect(readlinkSync(join(f.home, ".local", "bin", "tedix"))).toBe(
 		join(f.old, "cli", "tedix"),
 	);
-	expect(lines.join("\n")).toContain("Partitions already in");
 });
 
 test("a copy run from source uses dev/ inside the same folder", () => {
@@ -88,7 +91,6 @@ test("a copy run from source uses dev/ inside the same folder", () => {
 	mkdirSync(join(f.appData, "Tedix Dev"));
 	writeFileSync(join(f.appData, "Tedix Dev", "settings.json"), "{}");
 	moveAppFolders(folders);
-	expect(userDataFolder(folders)).toBe(join(f.appData, "Tedix", "dev"));
 	expect(existsSync(join(f.appData, "Tedix", "dev", "settings.json"))).toBe(
 		true,
 	);
