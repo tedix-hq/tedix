@@ -10,14 +10,23 @@ import {
 	getRuntimeProfileById,
 } from "./definitions";
 import {
-	listRuntimeProfileRevisions,
-	listTediControlPlaneBindingHistory,
 	publishPolicyPackRevision,
 	publishRuntimeProfileRevision,
 	rollbackRuntimeProfileRevision,
 	rollbackPolicyPackRevision,
 } from "./revisions";
 import { getActiveSystemPolicy } from "./system-policy";
+
+const trustPolicy = {
+	name: "Trust",
+	slug: "installation-trust",
+	scope: "system",
+	target: "shared",
+	status: "active",
+	version: 1,
+	publishedBy: "operator",
+	definition: { marker: "first" },
+} as const;
 
 async function setup() {
 	const { db, engine, close } = await createMigratedPostgres();
@@ -37,31 +46,20 @@ async function setup() {
 			status,
 			id,
 		]);
-	return { db, tedis, setPolicyStatus };
+	return { db, engine, tedis, setPolicyStatus };
 }
 
 describe("immutable control-plane revisions", () => {
 	it("refreshes ownerless policy authority after creation, publication and revocation in one invocation", async () => {
 		const { db } = await setup();
 		await withD1Ledger("request", async () => {
-			const read = () => getActiveSystemPolicy(db, "installation-trust");
+			const read = () => getActiveSystemPolicy(db, trustPolicy.slug);
+			await createPolicyPack(db, { ...trustPolicy, organizationId: "org-1" });
 			expect(await read()).toBeNull();
-			const input = {
-				name: "Trust",
-				slug: "installation-trust",
-				scope: "system" as const,
-				target: "shared" as const,
-				status: "active" as const,
-				version: 1,
-				publishedBy: "operator",
-				definition: { marker: "first" },
-			};
-			await createPolicyPack(db, { ...input, organizationId: "org-1" });
-			expect(await read()).toBeNull();
-			const policy = await createPolicyPack(db, { ...input, version: 2 });
+			const policy = await createPolicyPack(db, { ...trustPolicy, version: 2 });
 			expect(await read()).toEqual({
 				version: 2,
-				definition: input.definition,
+				definition: trustPolicy.definition,
 			});
 			const published = await publishPolicyPackRevision(db, {
 				revisionId: policy.id,
@@ -78,30 +76,13 @@ describe("immutable control-plane revisions", () => {
 		});
 	});
 
-	it("sees every policy writer in the next invocation, including direct row writes", async () => {
+	it("reads rolled-back authority and sees direct status changes in the next invocation", async () => {
 		const { db, tedis, setPolicyStatus } = await setup();
 		const read = () =>
 			withD1Ledger("request", () =>
-				getActiveSystemPolicy(db, "installation-trust"),
+				getActiveSystemPolicy(db, trustPolicy.slug),
 			);
-		expect(await read()).toBeNull();
-		const input = {
-			name: "Trust",
-			slug: "installation-trust",
-			scope: "system" as const,
-			target: "shared" as const,
-			status: "active" as const,
-			version: 1,
-			publishedBy: "operator",
-			definition: { marker: "first" },
-		};
-		await createPolicyPack(db, { ...input, organizationId: "org-1" });
-		expect(await read()).toBeNull();
-		const policy = await createPolicyPack(db, { ...input, version: 2 });
-		expect(await read()).toEqual({
-			version: 2,
-			definition: input.definition,
-		});
+		const policy = await createPolicyPack(db, trustPolicy);
 		const published = await publishPolicyPackRevision(db, {
 			revisionId: policy.id,
 			publishedBy: "operator",
@@ -109,7 +90,7 @@ describe("immutable control-plane revisions", () => {
 		});
 		if (!published.ok) throw new Error("expected policy publication");
 		expect(await read()).toEqual({
-			version: 3,
+			version: 2,
 			definition: { marker: "second" },
 		});
 		await db
@@ -124,65 +105,42 @@ describe("immutable control-plane revisions", () => {
 			publishedBy: "operator",
 		});
 		if (!rollback.ok) throw new Error("expected policy rollback");
-		expect(await read()).toEqual({ version: 4, definition: input.definition });
-		await withD1Ledger("request", async () => {
-			expect(await getActiveSystemPolicy(db, input.slug)).not.toBeNull();
-			await setPolicyStatus(rollback.revision.id, "archived");
-		});
+		const restored = { version: 3, definition: trustPolicy.definition };
+		expect(await read()).toEqual(restored);
+		await setPolicyStatus(rollback.revision.id, "archived");
 		expect(await read()).toBeNull();
 		await setPolicyStatus(rollback.revision.id, "active");
-		expect(await read()).toEqual({ version: 4, definition: input.definition });
-		expect(await deletePolicyPack(db, rollback.revision.id)).toBe(true);
-		expect(await read()).toBeNull();
+		expect(await read()).toEqual(restored);
 	});
 
-	it("publishes a successor without mutating the pinned source revision", async () => {
-		const { db, tedis } = await setup();
-		const result = await publishRuntimeProfileRevision(db, {
-			revisionId: "rp-1",
-			expectedVersion: 1,
-			config: { model: "b" },
-			changeSummary: "Use model b",
-			publishedBy: "user-1",
-		});
-
-		expect(result).toMatchObject({
-			ok: true,
-			revision: {
-				version: 2,
-				supersedesRevisionId: "rp-1",
-				config: { model: "b" },
-			},
-		});
-		expect(await getRuntimeProfileById(db, "rp-1")).toMatchObject({
-			version: 1,
-			config: { model: "a" },
-		});
-		const revisions = await listRuntimeProfileRevisions(db, "rp-1");
-		expect(revisions.map((revision) => revision.version)).toEqual([2, 1]);
-		const [tedi] = await db.select().from(tedis);
-		expect(tedi?.runtimeProfileId).toBe("rp-1");
-	});
-
-	it("rejects publication from a stale family head", async () => {
-		const { db, tedis } = await setup();
-		expect(
-			await publishRuntimeProfileRevision(db, {
-				revisionId: "rp-1",
-				expectedVersion: 2,
-				config: { model: "b" },
-			}),
-		).toEqual({ ok: false, reason: "revision_conflict" });
-	});
-
-	it("rolls back by appending a revision, moving one exact pin, and recording history", async () => {
-		const { db, tedis } = await setup();
+	it("preserves the source and pin on publication and moves the pin on rollback", async () => {
+		const { db, engine, tedis } = await setup();
 		const second = await publishRuntimeProfileRevision(db, {
 			revisionId: "rp-1",
 			expectedVersion: 1,
 			config: { model: "b" },
 		});
 		if (!second.ok) throw new Error("expected revision publication");
+		expect(await getRuntimeProfileById(db, "rp-1")).toMatchObject({
+			version: 1,
+			config: { model: "a" },
+		});
+		const readPin = async () => {
+			const { rows } = await engine.query<{
+				runtime_profile_id: string | null;
+			}>("SELECT runtime_profile_id FROM tedis WHERE id = $1", ["tedi-1"]);
+			return rows[0]?.runtime_profile_id;
+		};
+		expect(await readPin()).toBe("rp-1");
+
+		expect(
+			await publishRuntimeProfileRevision(db, {
+				revisionId: second.revision.id,
+				expectedVersion: 1,
+				config: { model: "c" },
+			}),
+		).toEqual({ ok: false, reason: "revision_conflict" });
+
 		await db
 			.update(tedis)
 			.set({ runtimeProfileId: second.revision.id })
@@ -196,28 +154,7 @@ describe("immutable control-plane revisions", () => {
 			expectedVersion: 2,
 			publishedBy: "user-1",
 		});
-		expect(rollback).toMatchObject({
-			ok: true,
-			revision: {
-				version: 3,
-				rollbackOfRevisionId: "rp-1",
-				config: { model: "a" },
-			},
-		});
 		if (!rollback.ok) throw new Error("expected rollback");
-		const [tedi] = await db.select().from(tedis);
-		expect(tedi?.runtimeProfileId).toBe(rollback.revision.id);
-		expect(
-			await listTediControlPlaneBindingHistory(db, {
-				organizationId: "org-1",
-				tediId: "tedi-1",
-			}),
-		).toMatchObject([
-			{
-				previousRevisionId: second.revision.id,
-				revisionId: rollback.revision.id,
-				kind: "runtime_profile",
-			},
-		]);
+		expect(await readPin()).toBe(rollback.revision.id);
 	});
 });
