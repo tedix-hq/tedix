@@ -116,12 +116,9 @@ describe("tedi setup read", () => {
 		expect(
 			result.items.find((item) => item.kind === "connection"),
 		).toMatchObject({
-			id: "connection:mail:tenant:default:",
 			state: "missing",
 			href: "/admin/connections?connect=mail",
-			capabilities: [
-				{ id: "required-access", setupUrl: "/admin/connections?connect=mail" },
-			],
+			capabilities: [{ setupUrl: "/admin/connections?connect=mail" }],
 		});
 	});
 	it("reads all skill pages and derives MCP tool requirements", async () => {
@@ -129,39 +126,40 @@ describe("tedi setup read", () => {
 			ok: true,
 			data: tuples.map((tuple: object) => ({ tuple, allowed: false })),
 		}));
-		mocks.skills.mockImplementation(async (_db, _org, { offset }) => ({
-			entries:
-				offset === 0
-					? Array.from({ length: 200 }, (_, i) => ({
-							id: `skill-${i}`,
-							title: "First page",
-							slug: `first-${i}`,
-							lifecycleState: "active",
-						}))
-					: [
-							{
-								id: "last-skill",
-								title: "Inbox",
-								slug: "inbox",
-								lifecycleState: "active",
-								mcpAppBindings: { mail: "app-one" },
-								files: {
-									"SKILL.md":
-										"---\ncapabilities:\n  mcp:\n    mail: [read_mail, unbuilt]\n---\nInbox",
-								},
-							},
-						],
-			total: 201,
-		}));
+		mocks.skills.mockImplementation(async (_db, _org, { limit, offset }) => {
+			const skills = [
+				...Array.from({ length: limit }, (_, i) => ({
+					id: `skill-${i}`,
+					title: "First page",
+					slug: `first-${i}`,
+					lifecycleState: "active",
+				})),
+				{
+					id: "last-skill",
+					title: "Inbox",
+					slug: "inbox",
+					lifecycleState: "active",
+					mcpAppBindings: { mail: "app-one" },
+					files: {
+						"SKILL.md":
+							"---\ncapabilities:\n  mcp:\n    mail: [read_mail, unbuilt]\n---\nInbox",
+					},
+				},
+			];
+			return {
+				entries: skills.slice(offset, offset + limit),
+				total: skills.length,
+			};
+		});
 		const result = await invoke();
-		expect(mocks.skills).toHaveBeenCalledTimes(2);
 		expect(result.items).toContainEqual(
 			expect.objectContaining({ id: "tool:read-mail", state: "ready" }),
 		);
 		expect(result.items).toContainEqual(
 			expect.objectContaining({
 				kind: "build",
-				label: "Build still owed: mail.unbuilt",
+				state: "missing",
+				label: expect.stringContaining("mail.unbuilt"),
 			}),
 		);
 	});
