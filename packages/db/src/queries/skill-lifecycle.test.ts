@@ -5,7 +5,7 @@ import { sweepExpiredDraftSkills } from "./skill-draft-sweep";
 import {
 	clampLifecycleToTediForceCeiling,
 	nextSkillLifecycleState,
-} from "./skill-lifecycle";
+} from "./skill-lifecycle-rules";
 import { SkillPaceLayerOverrideError } from "./skill-pace-layer";
 
 const operatorForce = {

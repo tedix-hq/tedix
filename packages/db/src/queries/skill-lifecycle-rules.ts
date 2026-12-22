@@ -26,11 +26,15 @@
  */
 
 import type { SkillEntry, SkillUsageOutcome } from "../schema/cognitive";
-
-/** Recent-event window inspected for unrecovered failures. */
-export const SKILL_PROVEN_RECENT_WINDOW = 10;
-/** Consecutive successes after a failure that mark it recovered. */
-export const SKILL_FAILURE_RECOVERY_SUCCESSES = 2;
+import {
+	LIFECYCLE_RANK,
+	SKILL_DEMOTION_CONSECUTIVE_FAILURES,
+	SKILL_FAILURE_RECOVERY_SUCCESSES,
+	SKILL_PROVEN_MIN_SUCCESSES,
+	SKILL_PROVEN_RECENT_WINDOW,
+	type SkillLifecycleState,
+	type SkillUsageSignals,
+} from "./skill-lifecycle-types";
 
 /**
  * True when any failure in the window lacks ≥SKILL_FAILURE_RECOVERY_SUCCESSES
@@ -60,36 +64,10 @@ export function countConsecutiveRecentFailures(
 	return count;
 }
 
-export interface SkillUsageSignals {
-	/** Successful terminal workflow executions; direct reports are telemetry only. */
-	verifiedSuccessCount: number;
-	/** Newest first, capped at SKILL_PROVEN_RECENT_WINDOW. */
-	recentOutcomes: SkillUsageOutcome[];
-}
-
-export type SkillLifecycleState = NonNullable<SkillEntry["lifecycleState"]>;
-
 /** Ledger successes required for draft → active. */
 const SKILL_ACTIVE_MIN_SUCCESSES = 1;
-/** Ledger successes required for active → proven. */
-export const SKILL_PROVEN_MIN_SUCCESSES = 5;
-/** Consecutive failures that demote a skill one state. */
-export const SKILL_DEMOTION_CONSECUTIVE_FAILURES = 3;
 
-/**
- * Promotion ordering. `stale`/`archived` rank with `draft` so reviving one
- * upward re-enters through the same execution gates.
- */
-export const LIFECYCLE_RANK: Record<SkillLifecycleState, number> = {
-	archived: 0,
-	stale: 0,
-	draft: 0,
-	active: 1,
-	proven: 2,
-	crystallized: 3,
-};
-
-export interface SkillLifecycleAdvanceInput {
+interface SkillLifecycleAdvanceInput {
 	current?: SkillEntry["lifecycleState"];
 	/** Outcome of the usage event that triggered this evaluation. */
 	success: boolean;
@@ -104,7 +82,7 @@ export interface SkillLifecycleAdvanceInput {
 	recentOutcomes: SkillUsageOutcome[];
 }
 
-export interface SkillLifecycleAdvance {
+interface SkillLifecycleAdvance {
 	state: SkillLifecycleState;
 	/** Crystallized skill recorded a failure — flag for human review. */
 	flagForReview: boolean;
@@ -220,7 +198,7 @@ export type ForcedSkillPromotionAuthority =
 const TEDI_FORCE_PROMOTION_CEILING: SkillLifecycleState = "active";
 
 /** True when `target` sits above the tedi force-promotion ceiling. */
-export function exceedsTediForcePromotionCeiling(
+function exceedsTediForcePromotionCeiling(
 	target: SkillLifecycleState,
 ): boolean {
 	return LIFECYCLE_RANK[target] > LIFECYCLE_RANK[TEDI_FORCE_PROMOTION_CEILING];
@@ -242,7 +220,7 @@ export function clampLifecycleToTediForceCeiling(
 		: TEDI_FORCE_PROMOTION_CEILING;
 }
 
-export interface AssertForcedSkillPromotionAuthorityOptions {
+interface AssertForcedSkillPromotionAuthorityOptions {
 	/**
 	 * Set ONLY by `crystallizeMuscleFromSkill()` after it has verified the
 	 * proven muscle bar against the skill_usage_events ledger — the one path

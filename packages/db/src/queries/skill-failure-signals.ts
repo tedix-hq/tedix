@@ -4,20 +4,9 @@ import { coreTable } from "../core-store/client";
 import { coreStore } from "../core-store/dialect";
 import { skillUsageEvents as d1SkillUsageEvents } from "../schema/cognitive";
 import {
-	countConsecutiveRecentFailures,
-	hasUnrecoveredFailure,
-	SKILL_FAILURE_RECOVERY_SUCCESSES,
 	SKILL_PROVEN_RECENT_WINDOW,
 	type SkillUsageSignals,
-} from "./skill-lifecycle-rules";
-
-export {
-	countConsecutiveRecentFailures,
-	hasUnrecoveredFailure,
-	SKILL_FAILURE_RECOVERY_SUCCESSES,
-	SKILL_PROVEN_RECENT_WINDOW,
-	type SkillUsageSignals,
-};
+} from "./skill-lifecycle-types";
 
 /**
  * A run that failed because the platform refused a tool the skill declared

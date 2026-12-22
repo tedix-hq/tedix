@@ -9,7 +9,7 @@ import { knowledgeContract } from "@tedix/api-contract/contracts/cognitive-knowl
 import { muscleContract } from "@tedix/api-contract/contracts/cognitive-muscle";
 import { skillsContract } from "@tedix/api-contract/contracts/cognitive-skills";
 import { validateSkillSchedulePolicy } from "@tedix/api-contract/utils/skill-schedule";
-import type { ForcedSkillPromotionAuthority } from "@tedix/db/queries/skill-lifecycle";
+import type { ForcedSkillPromotionAuthority } from "@tedix/db/queries/skill-lifecycle-rules";
 import type { SkillEntry } from "@tedix/db/schema/cognitive";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";

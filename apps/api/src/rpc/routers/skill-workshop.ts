@@ -11,7 +11,7 @@ import {
 } from "@tedix/db/queries/cognitive/skill-promotion";
 import { resolveToolSlugsForApp } from "@tedix/db/queries/cognitive/skill-tool-metadata";
 import { getOrCreateDomain } from "@tedix/db/queries/memory-graph/domains";
-import { clampLifecycleToTediForceCeiling } from "@tedix/db/queries/skill-lifecycle";
+import { clampLifecycleToTediForceCeiling } from "@tedix/db/queries/skill-lifecycle-rules";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { assertSkillPromotionPremortem } from "../../services/decision-hygiene";
 import { AUTHZ } from "../orpc-authorization";

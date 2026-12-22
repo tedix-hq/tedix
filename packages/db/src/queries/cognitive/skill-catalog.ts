@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray, ne } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { type SkillEntry, skillEntries } from "../../schema/cognitive";
-import type { SkillLifecycleState } from "../skill-lifecycle";
+import type { SkillLifecycleState } from "../skill-lifecycle-types";
 import { chunkForBoundParams } from "../../utils/batch";
 import { applySupersedes, readableSkillCondition } from "./skill-lookups";
 

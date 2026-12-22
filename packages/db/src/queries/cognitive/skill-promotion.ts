@@ -5,7 +5,7 @@ import {
 	type SkillEntry,
 	skillEntries,
 } from "../../schema/cognitive";
-import type { SkillLifecycleState } from "../skill-lifecycle";
+import type { SkillLifecycleState } from "../skill-lifecycle-types";
 import {
 	extractMcpToolMetadataSlugs,
 	resolveToolSlugsForApp,

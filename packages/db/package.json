@@ -379,6 +379,8 @@
 		"./queries/skill-run-effects": "./src/queries/skill-run-effects.ts",
 		"./queries/read-marks": "./src/queries/read-marks.ts",
 		"./queries/skill-lifecycle": "./src/queries/skill-lifecycle.ts",
+		"./queries/skill-lifecycle-rules": "./src/queries/skill-lifecycle-rules.ts",
+		"./queries/skill-lifecycle-types": "./src/queries/skill-lifecycle-types.ts",
 		"./queries/skill-pace-layer": "./src/queries/skill-pace-layer.ts",
 		"./queries/skill-eval-gates": "./src/queries/skill-eval-gates.ts",
 		"./queries/skill-failure-signals": "./src/queries/skill-failure-signals.ts",

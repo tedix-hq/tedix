@@ -9,11 +9,11 @@ import {
 	isSkillLifecyclePromotion,
 	skillEvalGateCondition,
 } from "./skill-eval-gates";
+import { loadSkillUsageSignals } from "./skill-failure-signals";
 import {
 	countConsecutiveRecentFailures,
-	loadSkillUsageSignals,
-} from "./skill-failure-signals";
-import { nextSkillLifecycleState } from "./skill-lifecycle";
+	nextSkillLifecycleState,
+} from "./skill-lifecycle-rules";
 import { paceLayerForLifecycle } from "./skill-pace-layer";
 import { insertActivatedSkillSchedule } from "./skill-schedules/lifecycle";
 import type { RecordSkillUsageEventInput } from "./skill-usage";

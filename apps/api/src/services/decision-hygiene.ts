@@ -21,7 +21,7 @@
  */
 
 import { defaultPromotedLifecycleState } from "@tedix/db/queries/cognitive/skill-promotion";
-import type { SkillLifecycleState } from "@tedix/db/queries/skill-lifecycle";
+import type { SkillLifecycleState } from "@tedix/db/queries/skill-lifecycle-types";
 import { paceLayerForLifecycle } from "@tedix/db/queries/skill-pace-layer";
 import type { SkillEntry } from "@tedix/db/schema/cognitive";
 import { createError, ErrorCodes } from "../rpc/orpc";

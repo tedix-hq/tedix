@@ -2,7 +2,7 @@ import { and, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { type SkillEntry, skillEntries } from "../../schema/cognitive";
 import { getReadMarkDates } from "../read-marks";
-import type { SkillLifecycleState } from "../skill-lifecycle";
+import type { SkillLifecycleState } from "../skill-lifecycle-types";
 
 const LOW_QUALITY_SKILL_REASON_CODES = [
 	"LONG_SENTENCE_SLUG",

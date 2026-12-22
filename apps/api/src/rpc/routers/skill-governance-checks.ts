@@ -3,7 +3,7 @@
 import { updateSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
 import { invalidateSkillCaches } from "../../services/skill-cache-invalidation";
 import { getPolicyPackById } from "@tedix/db/queries/control-plane/definitions";
-import { SkillLifecycleTransitionError } from "@tedix/db/queries/skill-lifecycle";
+import { SkillLifecycleTransitionError } from "@tedix/db/queries/skill-lifecycle-rules";
 import { SkillPaceLayerOverrideError } from "@tedix/db/queries/skill-pace-layer";
 import { getTediById } from "@tedix/db/queries/tedi-reads";
 import type { SkillEntry, SkillPaceLayer } from "@tedix/db/schema/cognitive";

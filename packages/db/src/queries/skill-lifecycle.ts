@@ -2,42 +2,11 @@ import type { DbClient } from "../client";
 import type { SkillEntry } from "../schema/cognitive";
 import { loadSkillUsageSignals } from "./skill-failure-signals";
 import {
-	assertForcedSkillPromotionAuthority,
-	assertInitialSkillLifecycleState,
 	assertSkillLifecycleEvidence,
-	type AssertForcedSkillPromotionAuthorityOptions,
 	type AssertSkillLifecycleTransitionOptions,
-	clampLifecycleToTediForceCeiling,
-	exceedsTediForcePromotionCeiling,
-	type ForcedSkillPromotionAuthority,
-	LIFECYCLE_RANK,
-	nextSkillLifecycleState,
 	requiresSkillLifecycleEvidence,
-	SKILL_DEMOTION_CONSECUTIVE_FAILURES,
-	SKILL_PROVEN_MIN_SUCCESSES,
-	type SkillLifecycleAdvance,
-	type SkillLifecycleAdvanceInput,
-	type SkillLifecycleState,
-	SkillLifecycleTransitionError,
 } from "./skill-lifecycle-rules";
-
-export {
-	assertForcedSkillPromotionAuthority,
-	assertInitialSkillLifecycleState,
-	type AssertForcedSkillPromotionAuthorityOptions,
-	type AssertSkillLifecycleTransitionOptions,
-	clampLifecycleToTediForceCeiling,
-	exceedsTediForcePromotionCeiling,
-	type ForcedSkillPromotionAuthority,
-	LIFECYCLE_RANK,
-	nextSkillLifecycleState,
-	SKILL_DEMOTION_CONSECUTIVE_FAILURES,
-	SKILL_PROVEN_MIN_SUCCESSES,
-	type SkillLifecycleAdvance,
-	type SkillLifecycleAdvanceInput,
-	type SkillLifecycleState,
-	SkillLifecycleTransitionError,
-};
+import type { SkillLifecycleState } from "./skill-lifecycle-types";
 
 /** Gate lifecycle writes using verified usage events when the transition requires them. */
 export async function assertSkillLifecycleTransition(

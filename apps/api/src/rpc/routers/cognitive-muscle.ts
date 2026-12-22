@@ -12,15 +12,15 @@ import {
 } from "@tedix/db/queries/cognitive/muscle-memory";
 import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
 import { crystallizeMuscleFromSkill } from "@tedix/db/queries/cognitive/skill-crystallization";
+import { loadSkillUsageSignals } from "@tedix/db/queries/skill-failure-signals";
 import {
 	hasUnrecoveredFailure,
-	loadSkillUsageSignals,
-	SKILL_PROVEN_RECENT_WINDOW,
-} from "@tedix/db/queries/skill-failure-signals";
+	SkillLifecycleTransitionError,
+} from "@tedix/db/queries/skill-lifecycle-rules";
 import {
 	SKILL_PROVEN_MIN_SUCCESSES,
-	SkillLifecycleTransitionError,
-} from "@tedix/db/queries/skill-lifecycle";
+	SKILL_PROVEN_RECENT_WINDOW,
+} from "@tedix/db/queries/skill-lifecycle-types";
 import { recordSkillUsageEvent } from "@tedix/db/queries/skill-usage";
 import { assertSkillPromotionPremortem } from "../../services/decision-hygiene";
 import { AUTHZ } from "../orpc-authorization";

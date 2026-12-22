@@ -11,11 +11,11 @@ import {
 	skillRuns as d1SkillRuns,
 } from "../schema/cognitive";
 import { DEFAULT_PACE_LAYER_POLICY } from "../schema/control-plane";
+import { SkillLifecycleTransitionError } from "./skill-lifecycle-rules";
 import {
 	LIFECYCLE_RANK,
-	SkillLifecycleTransitionError,
 	type SkillLifecycleState,
-} from "./skill-lifecycle";
+} from "./skill-lifecycle-types";
 import { skillPolicyKnob } from "./skill-pace-layer";
 
 export function isSkillLifecyclePromotion(

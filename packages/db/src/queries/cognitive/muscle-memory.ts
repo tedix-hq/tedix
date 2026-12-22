@@ -8,7 +8,7 @@ import {
 	type TediMuscleMemoryItem,
 	tediMuscleMemory as d1MuscleMemory,
 } from "../../schema/cognitive";
-import { SKILL_PROVEN_MIN_SUCCESSES } from "../skill-lifecycle";
+import { SKILL_PROVEN_MIN_SUCCESSES } from "../skill-lifecycle-types";
 
 export type { MuscleMemoryKind, MuscleMemoryOrigin };
 

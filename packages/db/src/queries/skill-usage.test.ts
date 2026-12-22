@@ -1,7 +1,7 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { countSkillUsagesLast24h } from "./flywheel/pulse";
-import { SKILL_DEMOTION_CONSECUTIVE_FAILURES } from "./skill-lifecycle";
+import { SKILL_DEMOTION_CONSECUTIVE_FAILURES } from "./skill-lifecycle-types";
 import {
 	recordSkillRunOutcome,
 	recordSkillUsageEvent,

@@ -17,10 +17,10 @@ import {
 import {
 	assertForcedSkillPromotionAuthority,
 	assertInitialSkillLifecycleState,
-	assertSkillLifecycleTransition,
 	type ForcedSkillPromotionAuthority,
 	SkillLifecycleTransitionError,
-} from "../skill-lifecycle";
+} from "../skill-lifecycle-rules";
+import { assertSkillLifecycleTransition } from "../skill-lifecycle";
 import {
 	paceLayerForLifecycle,
 	SkillPaceLayerOverrideError,

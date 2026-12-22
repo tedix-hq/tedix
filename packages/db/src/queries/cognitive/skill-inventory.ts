@@ -22,7 +22,7 @@ import {
 	type SkillEntry,
 	skillEntries,
 } from "../../schema/cognitive";
-import type { SkillLifecycleState } from "../skill-lifecycle";
+import type { SkillLifecycleState } from "../skill-lifecycle-types";
 import { readableSkillCondition } from "./skill-lookups";
 
 // Summary listings retain frontmatter for tool links, never procedure bodies or files.
