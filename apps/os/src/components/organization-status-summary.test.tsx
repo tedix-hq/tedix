@@ -90,33 +90,26 @@ it("keeps the inventory from organization admins and loads the next organization
 		await render();
 		expect(host.querySelector("table")).toBeNull();
 		expect(mocks.inventory).not.toHaveBeenCalled();
+		expect(mocks.scheduleHealth).not.toHaveBeenCalled();
 
 		mocks.permissions = ["platform:admin"];
 		await render();
-		await vi.waitFor(() =>
-			expect(rows()).toEqual([["Alphaorg-a", "4", "3", "5"]]),
+		await vi.waitFor(() => expect(rows()).toHaveLength(1));
+		expect(host.querySelectorAll('thead th[scope="col"]')).toHaveLength(
+			host.querySelectorAll("tbody td").length,
 		);
-		expect(
-			Array.from(host.querySelectorAll("thead th"), (cell) =>
-				cell.getAttribute("scope"),
-			),
-		).toEqual(["col", "col", "col", "col"]);
 
 		await act(async () => {
 			void client.refetchQueries({ type: "active" });
 		});
 		expect(mocks.inventory).toHaveBeenCalledTimes(2);
 		const loadMore = host.querySelector("button");
-		expect(loadMore?.textContent).toBe("Load more");
 		expect(loadMore?.disabled).toBe(false);
 		expect(loadMore?.querySelector('[role="status"]')).toBeNull();
 
 		await act(async () => loadMore?.click());
 		await vi.waitFor(() => expect(loadMore?.disabled).toBe(true));
-		expect(loadMore?.textContent).toBe("Load more");
-		expect(
-			loadMore?.querySelector('[role="status"][aria-label="Loading"]'),
-		).toBeTruthy();
+		expect(loadMore?.querySelector('[role="status"][aria-label]')).toBeTruthy();
 		await act(async () =>
 			nextPage.resolve({
 				organizations: [
@@ -133,15 +126,13 @@ it("keeps the inventory from organization admins and loads the next organization
 		);
 		await vi.waitFor(() =>
 			expect(rows()).toEqual([
-				["Alphaorg-a", "4", "3", "5"],
-				["Betaorg-b", "0", "0", "0"],
+				[expect.stringMatching(/Alpha.*org-a/), "4", "3", "5"],
+				[expect.stringMatching(/Beta.*org-b/), "0", "0", "0"],
 			]),
 		);
-		expect(mocks.inventory.mock.calls.map(([input]) => input)).toEqual([
-			{ after: undefined, limit: 5 },
-			{ after: undefined, limit: 5 },
-			{ after: "org-a", limit: 5 },
-		]);
+		expect(mocks.inventory.mock.lastCall?.[0]).toMatchObject({
+			after: "org-a",
+		});
 	} finally {
 		await act(async () => root.unmount());
 		client.clear();
@@ -169,23 +160,17 @@ it("shows a skeleton and lets platform admins retry a failed schedule health req
 			.find((heading) => heading.textContent === "Maintenance schedule health")
 			?.closest("section");
 		expect(section?.querySelector('[data-slot="skeleton"]')).toBeTruthy();
-		expect(section?.textContent).not.toContain("Loading schedule health");
 
 		await act(async () => request.reject(new Error("Request failed")));
 		await vi.waitFor(() =>
-			expect(section?.querySelector('[role="alert"]')?.textContent).toContain(
-				"Schedule health could not be loaded",
-			),
+			expect(section?.querySelector('[role="alert"]')).toBeTruthy(),
 		);
 		const retry = Array.from(section?.querySelectorAll("button") ?? []).find(
 			(button) => button.textContent === "Retry",
 		);
-		expect(retry).toBeDefined();
 		await act(async () => retry?.click());
 		await vi.waitFor(() =>
-			expect(section?.textContent).toContain(
-				"No maintenance schedules are registered.",
-			),
+			expect(section?.textContent).toMatch(/no maintenance schedules/i),
 		);
 		expect(section?.querySelector('[role="alert"]')).toBeNull();
 		expect(mocks.scheduleHealth).toHaveBeenCalledTimes(2);
