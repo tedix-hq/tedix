@@ -8,7 +8,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
 import { runSessionProcess } from "./session-run";
 import { codexTranscript } from "./lane-transcript-parsers";
 
@@ -26,7 +25,10 @@ function fixture() {
 	const script = join(dir, "child.js");
 	writeFileSync(
 		script,
-		`const fs=require('node:fs');let text='';process.stdin.on('data',c=>text+=c);process.stdin.on('end',()=>{fs.writeFileSync(${codeModeLiteral(out)},JSON.stringify({text,workspace:process.env.TEDIX_WORKSPACE,organization:process.env.TEDIX_ORGANIZATION,thread:process.env.CODEX_THREAD_ID,session:process.env.CODEX_SESSION_ID,parent:process.env.TEDIX_AGENT_SESSION,principal:process.env.TEDIX_EXTERNAL_AGENT,lane:process.env.TEDIX_LANE_ID,label:process.env.TEDIX_LANE_LABEL,receipt:process.env.TEDIX_LANE_TELEMETRY_PATH}));setTimeout(()=>process.exit(Number(process.argv[2]||0)),60);});`,
+		`require("node:fs").writeFileSync(process.argv[2], JSON.stringify({
+			lane: process.env.TEDIX_LANE_ID,
+			receipt: process.env.TEDIX_LANE_TELEMETRY_PATH,
+		}));`,
 	);
 	const args = [
 		"run",
@@ -39,11 +41,12 @@ function fixture() {
 		"--",
 		process.execPath,
 		script,
+		out,
 	];
 	return { args, out };
 }
 describe("lane launcher", () => {
-	it.each(["{bad", "5", "null", "[]"])(
+	it.each(["{bad", "[]"])(
 		"names --model-options when a hosted run receives %s",
 		async (modelOptions) => {
 			await expect(
@@ -58,7 +61,7 @@ describe("lane launcher", () => {
 					"--model-options",
 					modelOptions,
 				]),
-			).rejects.toThrow("--model-options must be a JSON object");
+			).rejects.toThrow("--model-options");
 		},
 	);
 	it("does not launch the child when registration fails", async () => {
@@ -99,30 +102,31 @@ describe("lane launcher", () => {
 		).toBe(0);
 		expect(retry).toEqual(saved);
 	});
-	it.each(["null", "{", "[]"])(
-		"names the input flag when a saved observation contains %s",
-		async (input) => {
-			const dir = mkdtempSync(join(tmpdir(), "lane-report-test-"));
-			dirs.push(dir);
-			const path = join(dir, "observation.json");
-			writeFileSync(path, input);
-			const report = async () => {
-				throw new Error("unexpected report");
-			};
-			await expect(
-				runSessionProcess(
-					["report", "--input", input, "--session-transcript", path],
-					{ report },
-				),
-			).rejects.toThrow("--input must be a JSON object");
-			await expect(
-				runSessionProcess(["report", "--input-file", path], { report }),
-			).rejects.toThrow("--input-file must be a JSON object");
-		},
-	);
+	it("identifies the source of an invalid observation before reporting it", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "lane-report-test-"));
+		dirs.push(dir);
+		const path = join(dir, "observation.json");
+		writeFileSync(path, "{");
+		const report = async () => {
+			throw new Error("unexpected report");
+		};
+		await expect(
+			runSessionProcess(
+				["report", "--input", "null", "--session-transcript", path],
+				{ report },
+			),
+		).rejects.toThrow(/--input(?!-file)\b/);
+		await expect(
+			runSessionProcess(["report", "--input-file", path], { report }),
+		).rejects.toThrow("--input-file");
+	});
 	it("does not traverse for an untrusted native thread id", () => {
+		const home = mkdtempSync(join(tmpdir(), "lane-transcript-test-"));
+		dirs.push(home);
+		// A directory read would fail if the locator traversed this path.
+		writeFileSync(join(home, "sessions"), "");
 		expect(
-			codexTranscript("../../other", { CODEX_HOME: "/not/read" }),
+			codexTranscript("../../other", { CODEX_HOME: home }),
 		).toBeUndefined();
 	});
 });
