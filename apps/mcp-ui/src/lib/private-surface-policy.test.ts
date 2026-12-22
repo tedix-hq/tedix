@@ -1,16 +1,17 @@
-import { describe, expect, it } from "vite-plus/test";
-import {
-	applyPrivateSurfaceRobotsPolicy,
-	PRIVATE_SURFACE_ROBOTS_POLICY,
-} from "./private-surface-policy";
+import { expect, it } from "vite-plus/test";
+import { applyPrivateSurfaceRobotsPolicy } from "./private-surface-policy";
 
-describe("Widget private-surface robots policy", () => {
-	it("adds crawler policy without changing resource metadata", () => {
-		const headers = new Headers({ "Content-Type": "text/html" });
+it("restricts crawlers without losing the widget's HTML content type", () => {
+	const headers = new Headers({ "Content-Type": "text/html" });
 
-		applyPrivateSurfaceRobotsPolicy(headers);
+	applyPrivateSurfaceRobotsPolicy(headers);
 
-		expect(headers.get("X-Robots-Tag")).toBe(PRIVATE_SURFACE_ROBOTS_POLICY);
-		expect(headers.get("Content-Type")).toBe("text/html");
-	});
+	const directives = headers
+		.get("X-Robots-Tag")
+		?.toLowerCase()
+		.split(/\s*,\s*/);
+	expect(directives).toEqual(
+		expect.arrayContaining(["noindex", "nofollow", "noarchive"]),
+	);
+	expect(headers.get("Content-Type")).toBe("text/html");
 });
