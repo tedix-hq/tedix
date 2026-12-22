@@ -6,7 +6,7 @@ import type {
 	ReviewedIndexExpectation,
 	ReviewedTableColumnExpectation,
 	ReviewedTableExpectation,
-} from "./statements.ts";
+} from "./expectations.ts";
 
 export interface ExtensionState {
 	name: string;

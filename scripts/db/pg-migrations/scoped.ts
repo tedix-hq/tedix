@@ -50,6 +50,10 @@ import {
 } from "./ledger.ts";
 import { withSchemaRolloutLock, type SchemaLockHandle } from "./lock.ts";
 import { isRetryableLockError, RolloutError } from "./errors.ts";
+import type {
+	ReviewedForeignKeyExpectation,
+	ReviewedTableExpectation,
+} from "./expectations.ts";
 import {
 	assertExtensionMatches,
 	assertForeignKeyMatches,
@@ -70,9 +74,7 @@ import {
 	migrationSha256,
 	splitStatements,
 	type ReviewedAdditiveMigration,
-	type ReviewedForeignKeyExpectation,
 	type ReviewedStatementExpectation,
-	type ReviewedTableExpectation,
 	type StatementReceipt,
 } from "./statements.ts";
 
