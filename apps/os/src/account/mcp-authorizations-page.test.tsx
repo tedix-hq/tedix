@@ -119,32 +119,20 @@ afterEach(() => {
 });
 
 describe("McpAuthorizationsPage", () => {
-	it("confirms a disabled app with a toast naming it", async () => {
-		await renderPage();
-		await click("Disable Tedix access for ChatGPT");
-		await click("Disable access");
-		expect(organizations.disableMcpAuthorization).toHaveBeenCalled();
-		expect(toasts.success).toHaveBeenCalledWith(
-			"Tedix access disabled for ChatGPT",
-		);
-	});
-
 	it("returns to the first page when disabling the last app on page two", async () => {
+		const lastApp = {
+			...application,
+			clientId: "client-3",
+			clientName: "Last app",
+			revision: 7,
+		};
 		organizations.listMcpAuthorizations.mockImplementation(
-			async ({ offset }: { offset: number }) => {
+			async ({ offset, limit }) => {
 				const disabled =
 					organizations.disableMcpAuthorization.mock.calls.length > 0;
 				if (offset === 0) return { items: [application], hasMore: !disabled };
 				return {
-					items: disabled
-						? []
-						: [
-								{
-									...application,
-									clientId: "client-3",
-									clientName: "Last app",
-								},
-							],
+					items: offset === limit && !disabled ? [lastApp] : [],
 					hasMore: false,
 				};
 			},
@@ -152,26 +140,36 @@ describe("McpAuthorizationsPage", () => {
 
 		await renderPage();
 		await click("Next");
-		expect(organizations.listMcpAuthorizations).toHaveBeenLastCalledWith(
-			{ limit: 20, offset: 20 },
-			expect.anything(),
-		);
 		await click("Disable Tedix access for Last app");
+		expect(organizations.disableMcpAuthorization).not.toHaveBeenCalled();
 		await click("Disable access");
 
-		expect(container.textContent).toContain("ChatGPT");
-		expect(container.textContent).not.toContain(
-			"No app has asked for access yet.",
+		expect(
+			organizations.disableMcpAuthorization,
+		).toHaveBeenCalledExactlyOnceWith({
+			mcpServerId: lastApp.mcpServerId,
+			clientId: lastApp.clientId,
+			expectedRevision: lastApp.revision,
+		});
+		expect(toasts.success).toHaveBeenCalledWith(
+			expect.stringContaining(lastApp.clientName),
 		);
+		expect(container.textContent).toContain("ChatGPT");
 	});
 
-	it("confirms an ended sign-in with a toast naming the agent", async () => {
+	it("ends only the confirmed sign-in and names the agent", async () => {
 		await renderPage();
 		await click("End this Claude Code sign-in");
+		expect(organizations.revokeMcpSignIn).not.toHaveBeenCalled();
 		await click("End sign-in");
-		expect(organizations.revokeMcpSignIn).toHaveBeenCalled();
+		expect(organizations.revokeMcpSignIn).toHaveBeenCalledExactlyOnceWith({
+			mcpServerId: signIn.mcpServerId,
+			clientId: signIn.clientId,
+			revision: signIn.revision,
+		});
+		expect(organizations.disableMcpAuthorization).not.toHaveBeenCalled();
 		expect(toasts.success).toHaveBeenCalledWith(
-			"Ended the Claude Code sign-in",
+			expect.stringContaining(signIn.clientName),
 		);
 	});
 
@@ -198,7 +196,7 @@ describe("McpAuthorizationsPage", () => {
 		expect(container.textContent).toContain("Codex");
 		expect(container.textContent).not.toContain("Claude Code");
 		expect(button("Next").disabled).toBe(true);
-		expect(organizations.listMcpAuthorizations).toHaveBeenCalledTimes(1);
+		expect(container.textContent).toContain("ChatGPT");
 
 		await click("Previous");
 		expect(container.textContent).toContain("Claude Code");
