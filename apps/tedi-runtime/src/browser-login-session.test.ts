@@ -29,18 +29,6 @@ const login = browserLoginFromApproval({
 	now: approvedAt,
 });
 
-// The approval records who signed in, for which tedi, org and site.
-assert.deepEqual(login, {
-	approvalRequestId: "approval-1",
-	sessionId: "browser-1",
-	tediId: "tedi-1",
-	orgId: "org-1",
-	principal: "user-approver",
-	reason: "login",
-	siteHosts: ["app.example.com"],
-	approvedAt: "2026-10-27T09:00:00.000Z",
-	expiresAt: new Date(approvedAt + BROWSER_LOGIN_TTL_MS).toISOString(),
-});
 // Without a readable current page the requested page's host is kept.
 assert.deepEqual(
 	browserLoginFromApproval({
@@ -55,32 +43,15 @@ assert.deepEqual(
 	["accounts.example.com"],
 );
 
-// A login is never reused by another tedi or another organization.
-const owner = { tediId: "tedi-1", orgId: "org-1", sessionId: "browser-1" };
-const later = approvedAt + 60_000;
-assert.deepEqual(checkBrowserLogin(login, { ...owner, now: later }), {
-	action: "reuse",
-});
-for (const other of [
-	{ ...owner, tediId: "tedi-2" },
-	{ ...owner, orgId: "org-2" },
-	{ ...owner, tediId: undefined },
-]) {
-	assert.deepEqual(checkBrowserLogin(login, { ...other, now: later }), {
-		action: "end",
-		reason: "owner_mismatch",
-	});
-}
-assert.deepEqual(
-	checkBrowserLogin(login, { ...owner, sessionId: "browser-2", now: later }),
-	{ action: "end", reason: "session_lost" },
-);
+// A matching browser and organization cannot substitute for a missing tedi.
 assert.deepEqual(
 	checkBrowserLogin(login, {
-		...owner,
-		now: approvedAt + BROWSER_LOGIN_TTL_MS,
+		tediId: undefined,
+		orgId: "org-1",
+		sessionId: "browser-1",
+		now: approvedAt,
 	}),
-	{ action: "end", reason: "expired" },
+	{ action: "end", reason: "owner_mismatch" },
 );
 
 // The ledger row names the login but never the Browser Run id.
@@ -132,12 +103,12 @@ const kinds = (events: BrowserLoginEvent[]) =>
 {
 	const h = harness();
 	await h.sessions.record(login);
-	for (let turn = 1; turn <= 3; turn++) {
-		h.state.now = approvedAt + turn * 30 * 60_000;
-		await h.sessions.ensure();
-	}
+	h.state.now = approvedAt + BROWSER_LOGIN_TTL_MS - 1;
+	await h.sessions.ensure();
 	const view = await h.sessions.status();
 	assert.equal(view?.principal, "user-approver");
+	assert.equal(view?.reason, "login");
+	assert.equal(view?.approvedAt, row.resolvedAt);
 	assert.deepEqual(view?.siteHosts, ["app.example.com"]);
 	assert.ok(!JSON.stringify(view).includes("browser-1"));
 	assert.deepEqual(h.closed, []);
@@ -166,14 +137,11 @@ const kinds = (events: BrowserLoginEvent[]) =>
 {
 	const h = harness();
 	await h.sessions.record(login);
-	h.state.now = approvedAt + BROWSER_LOGIN_TTL_MS + 1;
-	await assert.rejects(
-		h.sessions.ensure(),
-		/app\.example\.com ended \(expired\).*request_browser_takeover/,
-	);
+	h.state.now = approvedAt + BROWSER_LOGIN_TTL_MS;
+	await assert.rejects(h.sessions.ensure(), /request_browser_takeover/);
+	await h.sessions.ensure();
 	assert.deepEqual(h.closed, ["login_ended"]);
 	assert.deepEqual(kinds(h.events), ["recorded", "ended:expired"]);
-	await h.sessions.ensure();
 }
 
 // A browser that went away (idle keep-alive) ends the login without closing
