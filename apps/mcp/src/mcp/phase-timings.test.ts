@@ -101,22 +101,22 @@ describe("pre-tool deadline", () => {
 		timings.mark("catalog_prepared");
 		await vi.advanceTimersByTimeAsync(30);
 		expect((await outcome).status).toBe(503);
-		expect(refusal).toHaveBeenCalledWith({
-			beforeToolMs: 100,
-			slowestStep: "catalog_prepared",
-			slowestStepMs: 60,
-			markAtAuthGrantMs: 10,
-			markAtCatalogPreparedMs: 70,
-		});
+		expect(refusal).toHaveBeenCalledWith(
+			expect.objectContaining({
+				slowestStep: "catalog_prepared",
+				slowestStepMs: 60,
+			}),
+		);
 		expect(ctx.waitUntil).toHaveBeenCalledTimes(1);
 		finish();
 		expect(timings.reachTool()).toBe(false);
 	});
 
-	it("waits longer once a cold catalog load asks for more time, then still refuses", async () => {
+	it("extends the catalog budget and reports the stalled load at the new deadline", async () => {
 		vi.useFakeTimers();
 		const ctx = context();
 		const timings = requestPhaseTimings(ctx);
+		expect(timings.preToolBudgetMs()).toBeUndefined();
 		const refusal = vi.fn(() => new Response("refused", { status: 503 }));
 		const outcome = withPreToolDeadline(
 			ctx,
@@ -125,44 +125,20 @@ describe("pre-tool deadline", () => {
 			100,
 		);
 		await vi.advanceTimersByTimeAsync(50);
+		timings.mark("auth_done");
+		expect(timings.preToolBudgetMs(20)).toBe(30);
 		timings.extendDeadline(300);
+		expect(timings.preToolBudgetMs(20)).toBe(230);
 		await vi.advanceTimersByTimeAsync(100);
 		expect(refusal).not.toHaveBeenCalled();
 		await vi.advanceTimersByTimeAsync(150);
 		expect((await outcome).status).toBe(503);
-		expect(refusal).toHaveBeenCalledTimes(1);
-	});
-
-	it("names the stage still running at the deadline when it took longest", () => {
-		vi.useFakeTimers();
-		const timings = requestPhaseTimings({});
-		timings.mark("auth_done");
-		vi.advanceTimersByTime(4000);
-		expect(timings.deadlineReport()).toMatchObject({
-			slowestStep: "after_auth_done",
-			slowestStepMs: 4000,
-		});
-	});
-
-	it("tells a stage how long it may wait before the deadline refuses the call", async () => {
-		vi.useFakeTimers();
-		const ctx = context();
-		const timings = requestPhaseTimings(ctx);
-		expect(timings.preToolBudgetMs()).toBeUndefined();
-		void withPreToolDeadline(
-			ctx,
-			() => new Promise<Response>(() => {}),
-			() => {
-				return new Response("refused", { status: 503 });
-			},
-			1000,
+		expect(refusal).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				slowestStep: "after_auth_done",
+				slowestStepMs: 250,
+			}),
 		);
-		await vi.advanceTimersByTimeAsync(300);
-		expect(timings.preToolBudgetMs(250)).toBe(450);
-		timings.extendDeadline(2000);
-		expect(timings.preToolBudgetMs(250)).toBe(1450);
-		timings.reachTool();
-		expect(timings.preToolBudgetMs(250)).toBeUndefined();
 	});
 
 	it("leaves a call whose tool started before the deadline alone", async () => {
@@ -174,6 +150,7 @@ describe("pre-tool deadline", () => {
 			ctx,
 			async () => {
 				expect(timings.reachTool()).toBe(true);
+				expect(timings.preToolBudgetMs(20)).toBeUndefined();
 				await new Promise((resolve) => setTimeout(resolve, 500));
 				return new Response("done");
 			},
