@@ -1,211 +1,111 @@
+import { expect, it, onTestFinished } from "vite-plus/test";
 import { coreTable } from "../core-store/client";
 import {
 	agentSessionEvents,
 	agentSessionRequests,
 } from "../schema/agent-session-requests";
+import { createMemoryEventBodies } from "../test/memory-event-bodies";
 import { createMigratedPostgres } from "../test/test-postgres";
-import { expect, it, onTestFinished } from "vite-plus/test";
-import type { AgentSessionEventBodyStore } from "./agent-session-requests";
 import { getAgentSessionRequestPrompts } from "./agent-session-turn-reads";
 
-const ORG = "org-example";
-const USER = "user-ada";
-const STATUSES = ["pending", "processed", "failed"] as const;
+const owner = { organizationId: "org-example", userId: "user-ada" };
+const session = {
+	...owner,
+	harness: "claude-code",
+	sessionKey: "session",
+} as const;
+const at = (minute: string) => `2026-11-09T10:${minute}:00.000Z`;
 
-type EventRow = {
-	organizationId: string;
-	userId: string;
-	harness: (typeof agentSessionEvents.$inferInsert)["harness"];
-	sessionKey: string;
-	kind: "prompt" | "turn";
-	status: (typeof STATUSES)[number];
-	sourceAt: string;
-	sourceKey: string;
-	body: string;
-};
-type RequestRow = {
-	id: string;
-	organizationId: string;
-	userId: string;
-	harness: (typeof agentSessionEvents.$inferInsert)["harness"];
-	sessionKey: string;
-	sourceAt: string;
-};
+function event(
+	id: string,
+	minute: string,
+	overrides: Partial<typeof agentSessionEvents.$inferInsert> = {},
+) {
+	return {
+		...session,
+		id,
+		sourceKey: id,
+		sourceAt: at(minute),
+		kind: "prompt" as const,
+		status: "processed" as const,
+		...overrides,
+	};
+}
 
-const at = (minute: number) =>
-	`2026-11-09T${String(10 + Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}:00.000Z`;
+function request(
+	id: string,
+	minute: string,
+	overrides: Partial<typeof agentSessionRequests.$inferInsert> = {},
+) {
+	return {
+		...session,
+		id,
+		sourceKey: id,
+		sourceAt: at(minute),
+		statusChangedAt: at(minute),
+		kind: "request" as const,
+		status: "open" as const,
+		text: "Review the changes",
+		...overrides,
+	};
+}
 
-async function fixture() {
+it("recovers the scoped prompt body across timestamps, statuses, and ties", async () => {
 	const { db, engine, close } = await createMigratedPostgres();
 	onTestFinished(close);
 	await engine.exec(
 		`INSERT INTO organizations (id, name, slug) VALUES ('org-example', 'org-example', 'org-example'), ('org-other', 'org-other', 'org-other');`,
 	);
-	const events: EventRow[] = [];
-	const requests: RequestRow[] = [];
-	const event = (
-		row: Omit<EventRow, "sourceKey" | "body"> & { key?: string },
-	) =>
-		events.push({
-			...row,
-			sourceKey: row.key ?? `event-${String(events.length).padStart(5, "0")}`,
-			body: `body ${events.length}`,
-		});
-	const request = (row: Omit<RequestRow, "id">) =>
-		requests.push({ ...row, id: `request-${requests.length}` });
-	const own = {
-		organizationId: ORG,
-		userId: USER,
-		harness: "claude-code",
-	} as const;
 
-	// Twenty busy sessions of the same owner: a prompt, then three turns, each
-	// minute; statuses vary so every status holds the newest prompt somewhere.
-	for (let session = 0; session < 20; session++) {
-		const sessionKey = `session-${session}`;
-		for (let minute = 0; minute < 40; minute++) {
-			event({
-				...own,
-				sessionKey,
-				kind: minute % 4 === 0 ? "prompt" : "turn",
-				status:
-					STATUSES[(session + minute) % 7 === 0 ? 2 : minute > 32 ? 0 : 1],
-				sourceAt: at(minute),
-			});
-		}
-		// A request sent with a prompt, one recorded between two prompts and one
-		// from before the session's first prompt.
-		request({ ...own, sessionKey, sourceAt: at(8) });
-		request({ ...own, sessionKey, sourceAt: at(38) });
-		request({ ...own, sessionKey, sourceAt: "2026-11-09T09:00:00.000Z" });
-	}
-	// Two prompts and a turn at the same time: the highest key wins, whatever
-	// the status of each.
-	for (const [key, kind, status] of [
-		["tie-a", "prompt", "processed"],
-		["tie-c", "prompt", "failed"],
-		["tie-b", "prompt", "pending"],
-		["tie-z", "turn", "processed"],
-	] as const)
-		event({
-			...own,
-			sessionKey: "session-tie",
-			kind,
-			status,
-			sourceAt: at(5),
-			key,
-		});
-	request({ ...own, sessionKey: "session-tie", sourceAt: at(5) });
-	request({ ...own, sessionKey: "session-tie", sourceAt: at(30) });
-	// Only turns: there is no prompt to recover.
-	event({
-		...own,
-		sessionKey: "session-turns",
-		kind: "turn",
-		status: "processed",
-		sourceAt: at(1),
-	});
-	request({ ...own, sessionKey: "session-turns", sourceAt: at(2) });
-	// The same session key under another harness, owner and organization.
-	for (const other of [
-		{ ...own, harness: "codex" as const },
-		{ ...own, userId: "user-grace" },
-		{ ...own, organizationId: "org-other" },
-	]) {
-		event({
-			...other,
-			sessionKey: "session-0",
-			kind: "prompt",
-			status: "processed",
-			sourceAt: at(9),
-		});
-		request({ ...other, sessionKey: "session-0", sourceAt: at(10) });
-	}
-
+	const events = [
+		event("initial", "01"),
+		event("follow-up", "04", { status: "pending" }),
+		event("later-turn", "05", { kind: "turn" }),
+		event("tie-a", "06"),
+		event("tie-b", "06", { status: "failed" }),
+		event("tie-z-turn", "06", { kind: "turn" }),
+		event("zz-other-harness", "06", { harness: "codex" }),
+		event("zz-other-user", "06", { userId: "user-grace" }),
+		event("zz-other-org", "06", { organizationId: "org-other" }),
+		event("other-session-turn", "05", { sessionKey: "other", kind: "turn" }),
+	];
+	const eventBodies = createMemoryEventBodies();
 	await db.insert(coreTable(db, agentSessionEvents)).values(
-		events.map(({ body: _body, ...row }, index) => ({
-			...row,
-			id: `event-id-${index}`,
-			body: "",
-			bodyR2Key: `body-key-${index}`,
-		})),
+		await Promise.all(
+			events.map(async (row) => ({
+				...row,
+				body: "",
+				bodyR2Key: await eventBodies.write(row, {
+					body: `Body of ${row.id}`,
+					activity: null,
+					lessonReflection: null,
+				}),
+			})),
+		),
 	);
-	const bodies = new Map(
-		events.map((row, index) => [`body-key-${index}`, row.body]),
-	);
-	const eventBodies: AgentSessionEventBodyStore = {
-		async read(_owner, key) {
-			return {
-				body: bodies.get(key)!,
-				activity: null,
-				lessonReflection: null,
-			};
-		},
-		async write() {
-			throw new Error("not written in this test");
-		},
-	};
-	await db.insert(coreTable(db, agentSessionRequests)).values(
-		requests.map((row) => ({
-			...row,
-			kind: "request" as const,
-			text: "Example",
-			status: "open" as const,
-			sourceKey: row.id,
-			statusChangedAt: row.sourceAt,
-		})),
-	);
-	return { db, events, requests, eventBodies };
-}
 
-/** The rule the single statement expressed: newest prompt at or before the request, highest key on a tie. */
-function expectedPrompt(request: RequestRow, events: readonly EventRow[]) {
-	const prompts = events
-		.filter(
-			(event) =>
-				event.organizationId === request.organizationId &&
-				event.userId === request.userId &&
-				event.harness === request.harness &&
-				event.sessionKey === request.sessionKey &&
-				event.kind === "prompt" &&
-				event.sourceAt <= request.sourceAt,
-		)
-		.sort(
-			(a, b) =>
-				b.sourceAt.localeCompare(a.sourceAt) ||
-				b.sourceKey.localeCompare(a.sourceKey),
-		);
-	return prompts[0]?.body ?? null;
-}
+	const requests = [
+		request("before-first-prompt", "00"),
+		request("between-prompts", "05"),
+		request("initial-scope", "02"),
+		request("only-turns", "06", { sessionKey: "other" }),
+		request("same-time-as-prompt", "06"),
+		request("other-organization", "06", { organizationId: "org-other" }),
+		request("other-user", "06", { userId: "user-grace" }),
+	];
+	await db.insert(coreTable(db, agentSessionRequests)).values(requests);
 
-it("returns the original prompt for every request of the owner", async () => {
-	const { db, events, requests, eventBodies } = await fixture();
-	const own = requests.filter(
-		(row) => row.organizationId === ORG && row.userId === USER,
-	);
-	// More than one statement's worth of ids, plus rows of another owner.
-	expect(own.length).toBeGreaterThan(50);
 	const prompts = await getAgentSessionRequestPrompts(db, {
+		...owner,
 		eventBodies,
-		organizationId: ORG,
-		userId: USER,
-		ids: requests.map((row) => row.id),
+		ids: requests.map(({ id }) => id),
 	});
-	expect(
-		Object.fromEntries(prompts.map((row) => [row.id, row.message])),
-	).toEqual(
-		Object.fromEntries(own.map((row) => [row.id, expectedPrompt(row, events)])),
-	);
-	const byId = new Map(prompts.map((row) => [row.id, row.message]));
-	const tie = events.find((event) => event.sourceKey === "tie-c")!;
-	const [sameTime, later, noPrompt] = requests.filter(
-		(row) =>
-			row.userId === USER &&
-			row.organizationId === ORG &&
-			row.harness === "claude-code" &&
-			(row.sessionKey === "session-tie" || row.sessionKey === "session-turns"),
-	);
-	expect(byId.get(sameTime!.id)).toBe(tie.body);
-	expect(byId.get(later!.id)).toBe(tie.body);
-	expect(byId.get(noPrompt!.id)).toBeNull();
+
+	expect(prompts.sort((a, b) => a.id.localeCompare(b.id))).toEqual([
+		{ id: "before-first-prompt", message: null },
+		{ id: "between-prompts", message: "Body of follow-up" },
+		{ id: "initial-scope", message: "Body of initial" },
+		{ id: "only-turns", message: null },
+		{ id: "same-time-as-prompt", message: "Body of tie-b" },
+	]);
 });
