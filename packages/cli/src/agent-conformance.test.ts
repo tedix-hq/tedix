@@ -1,144 +1,39 @@
-import type {
-	AgentAdapter,
-	AgentSession,
-	AgentSessionSnapshot,
-} from "./agent-adapter";
-import {
-	adapterConformance,
-	type AdapterFixture,
-} from "./agent-conformance.test-support";
-import { AgentEvents } from "./agent-runtime";
-import { AgentUnavailable } from "./agent-unavailable";
+import { expect, it } from "bun:test";
+import { AgentRuntime } from "./agent-runtime";
+import { createTediAgentAdapter } from "./tedi-agent-adapter";
 
-function fakeFixture(): AdapterFixture {
-	const rows = new Map<
-		string,
-		{ snapshot: AgentSessionSnapshot; events?: AgentEvents; running: boolean }
-	>();
-	let timeout = false;
-	let lostReply = false;
+it("allows a retry without duplicate delivery when saving the send intent fails", async () => {
 	let sends = 0;
-	const adapter: AgentAdapter = {
-		capabilities: () => ({
-			resume: "native",
-			interrupt: true,
-			steering: false,
-			longLivedProcess: true,
-			pushesStatus: true,
-			terminalStatusQuality: "strong",
-			approvals: true,
-		}),
-		probe: async () => ({
-			installed: true,
-			signedIn: true,
-			models: ["test"],
-			quota: null,
-		}),
-		async openSession(options) {
-			const sessionId = options.resume?.sessionId ?? options.setupId!;
-			let row = rows.get(sessionId);
-			if (!row) {
-				row = {
-					snapshot: {
-						version: 1,
-						sessionId,
-						cwd: options.cwd,
-						model: options.model,
-						settings: options.settings,
-					},
-					running: false,
-				};
-				rows.set(sessionId, row);
-			}
-			if (timeout) {
-				timeout = false;
-				throw new AgentUnavailable("Setup timed out after allocation");
-			}
-			const record = row;
-			const events = new AgentEvents();
-			record.events = events;
-			const snapshot = structuredClone(options.resume ?? record.snapshot);
-			const session: AgentSession = {
-				events,
-				async startTurn({ marker }) {
-					if (record.running) throw new Error("Steering unsupported");
-					sends++;
-					snapshot.pending = { marker, turnId: `turn-${sends}` };
-					record.snapshot = structuredClone(snapshot);
-					record.running = true;
-					events.push({
-						type: "turn_started",
-						marker,
-						turnId: snapshot.pending.turnId!,
-					});
-					if (lostReply) {
-						lostReply = false;
-						throw new AgentUnavailable("Send reply lost");
-					}
-				},
-				async recover(marker) {
-					if (record.snapshot.pending?.marker !== marker) return "unknown";
-					snapshot.pending = { ...record.snapshot.pending };
-					return "delivered";
-				},
-				snapshot: () => structuredClone(snapshot),
-				async interrupt() {
-					record.running = false;
-					events.push({
-						type: "turn_terminal",
-						turnId: snapshot.pending!.turnId!,
-						status: "interrupted",
-					});
-				},
-				async close() {
-					events.end();
-					record.events = undefined;
-				},
-			};
-			return session;
+	const adapter = createTediAgentAdapter({
+		sessionKey: "test",
+		deadline: new AbortController().signal,
+		async call(method, input) {
+			if (method === "messages_read") return { messages: [] };
+			sends++;
+			const { client_request_id } = input as { client_request_id: string };
+			return { accepted: true, run_id: `test:mcp:${client_request_id}` };
 		},
-	};
-	return {
-		adapter,
-		cwd: "/fictional",
-		model: "test",
-		timeoutSetup: () => {
-			timeout = true;
+		wait: async (_, signal) => {
+			await new Promise<void>((resolve) =>
+				signal.addEventListener("abort", () => resolve(), { once: true }),
+			);
 		},
-		loseSendReply: () => {
-			lostReply = true;
-		},
-		complete() {
-			for (const row of rows.values())
-				if (row.running) {
-					row.running = false;
-					const turnId = row.snapshot.pending!.turnId!;
-					row.events?.push({
-						type: "message",
-						turnId,
-						role: "assistant",
-						text: "Answer",
-					});
-					row.events?.push({
-						type: "turn_terminal",
-						turnId,
-						status: "completed",
-					});
-				}
-		},
-		request(pending) {
-			for (const row of rows.values())
-				if (row.running)
-					row.events?.push({
-						type: "request",
-						turnId: row.snapshot.pending!.turnId!,
-						id: "provider-request",
-						status: pending ? "pending" : "resolved",
-					});
-		},
-		sends: () => sends,
-		setups: () => rows.size,
-	};
-}
+	});
+	const runtime = new AgentRuntime(adapter);
+	const session = await runtime.openSession({ cwd: "/test", settings: {} });
+	const turn = { marker: "retry", text: "brief" };
+	try {
+		const failure = new Error("Disk full");
+		await expect(
+			runtime.startTurn(session, turn, async () => {
+				throw failure;
+			}),
+		).rejects.toBe(failure);
+		expect(sends).toBe(0);
 
-adapterConformance("fake", fakeFixture);
+		await runtime.startTurn(session, turn, async () => {});
+		expect(sends).toBe(1);
+	} finally {
+		await session.close();
+	}
+});
