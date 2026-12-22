@@ -7,9 +7,9 @@ import {
 	releaseSkillSnapshotRevalidate,
 	reserveSkillSnapshotRevalidate,
 	type SkillSnapshotRead,
-	skillSnapshotCacheKey,
 	writeSkillSnapshot,
 } from "./skill-snapshot-cache";
+import { skillSnapshotCacheKey } from "./skill-snapshot-cache-key";
 
 /**
  * Skill entry from D1 cognitive skill_entries table.
