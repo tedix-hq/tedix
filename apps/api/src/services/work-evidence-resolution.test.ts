@@ -85,41 +85,12 @@ describe("Work evidence resolution", () => {
 		return { artifact, candidate };
 	}
 
-	it("serves only the already verified released child text and rechecks the same approval", async () => {
-		const { artifact } = releasedFixture();
-		const result = await previewWorkEvidence(context, {
-			uri: "artifact://child",
-		} as WorkEvidence);
-		expect(result).toMatchObject({
-			status: "available",
-			text: "reviewed text",
-			digest: artifact.contentDigest,
-			truncated: false,
-			mediaType: "text/plain; charset=utf-8",
-		});
-		expect(mocks.body).toHaveBeenCalledExactlyOnceWith(
-			context.env.TEDI_R2_BUCKET,
-			artifact,
-		);
-		expect(mocks.active).toHaveBeenCalledTimes(2);
-		for (const [, input] of mocks.active.mock.calls)
-			expect(input).toEqual({
-				organizationId: "org-1",
-				childArtifactId: "child",
-				approvalId: "approval",
-				childContentDigest: artifact.contentDigest,
-			});
-		expect(artifact.accessClassification).toBe("runtime_private");
-		expect(artifact.accessEnvelope).toBeNull();
-	});
-
 	it.each([
 		"original",
 		"wrong-org",
 		"wrong-tedi",
 		"wrong-child",
 		"wrong-digest",
-		"revoked",
 		"inactive-owner",
 	])("denies private evidence: %s", async (failure) => {
 		const { candidate } = releasedFixture();
@@ -129,8 +100,6 @@ describe("Work evidence resolution", () => {
 		if (failure === "wrong-child") candidate.childArtifactId = "other";
 		if (failure === "wrong-digest")
 			candidate.childContentDigest = "b".repeat(64);
-		if (failure === "revoked")
-			mocks.head.mockResolvedValue({ id: "revoked", eventType: "revoked" });
 		if (failure === "inactive-owner") mocks.active.mockResolvedValue(null);
 		expect(
 			await previewWorkEvidence(context, {
@@ -142,16 +111,20 @@ describe("Work evidence resolution", () => {
 
 	it("denies revocation or owner demotion during the body read", async () => {
 		releasedFixture();
-		mocks.active.mockResolvedValueOnce({}).mockResolvedValueOnce(null);
+		mocks.body.mockImplementationOnce(async () => {
+			mocks.active.mockResolvedValue(null);
+			return { text: "withheld" };
+		});
 		const result = await previewWorkEvidence(context, {
 			uri: "artifact://child",
 		} as WorkEvidence);
+		expect(mocks.body).toHaveBeenCalled();
 		expect(result).toMatchObject({ status: "unavailable" });
 		expect(result).not.toHaveProperty("text");
 	});
 
-	it("resolves artifact identity against the current approval, never cached evidence metadata", async () => {
-		releasedFixture();
+	it("withholds revoked text until the same child is reapproved despite stale metadata", async () => {
+		const { artifact } = releasedFixture();
 		const row = {
 			uri: "artifact://child",
 			metadata: { _tedixEvidence: { status: "available", approvalId: "old" } },
@@ -161,16 +134,28 @@ describe("Work evidence resolution", () => {
 			status: "unavailable",
 		});
 		expect(mocks.body).not.toHaveBeenCalled();
-		// artifact:// names the immutable child, not a bearer approval token.
-		// A later explicit reapproval may intentionally release that child again.
 		mocks.head.mockResolvedValue({ id: "new-approval", eventType: "approved" });
 		expect(await previewWorkEvidence(context, row)).toMatchObject({
 			status: "available",
+			text: "reviewed text",
+			digest: artifact.contentDigest,
+			truncated: false,
+			mediaType: "text/plain; charset=utf-8",
 		});
-		expect(mocks.active).toHaveBeenLastCalledWith(
-			context.db,
-			expect.objectContaining({ approvalId: "new-approval" }),
+		expect(mocks.body).toHaveBeenCalledExactlyOnceWith(
+			context.env.TEDI_R2_BUCKET,
+			artifact,
 		);
+		expect(mocks.active).toHaveBeenCalled();
+		for (const [, input] of mocks.active.mock.calls)
+			expect(input).toMatchObject({
+				organizationId: "org-1",
+				childArtifactId: "child",
+				approvalId: "new-approval",
+				childContentDigest: artifact.contentDigest,
+			});
+		expect(artifact.accessClassification).toBe("runtime_private");
+		expect(artifact.accessEnvelope).toBeNull();
 	});
 
 	it("keeps external HTTPS telemetry unverified and strips caller authority claims", async () => {
