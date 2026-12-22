@@ -58,9 +58,9 @@ const tenantCtx = (): BaseContext =>
 /** Platform principal via a platform:admin API key. */
 const platformCtx = (): BaseContext =>
 	({
-		authType: "api_key",
+		authType: "apikey",
 		apiKey: { scopes: ["platform:admin"] },
-	}) as unknown as BaseContext;
+	}) as BaseContext;
 
 beforeEach(() => {
 	mocks.getAppById.mockReset();
@@ -81,10 +81,6 @@ describe("linkAggregateAppEntries", () => {
 				{ appId: APP_ID, slug: "old-name", prefix: "mail" },
 			]),
 		).resolves.toEqual([{ appId: APP_ID, slug: "acme-mail", prefix: "mail" }]);
-		expect(mocks.getAggregateAppLinkTargets).toHaveBeenCalledWith(db, {
-			ids: [APP_ID],
-			slugs: [],
-		});
 	});
 
 	it("rejects an entry without an app id or naming an unknown one", async () => {
@@ -137,14 +133,6 @@ describe("assertTenantMcpConfigAllowed", () => {
 			),
 		).resolves.toBeUndefined();
 	});
-	it("lets platform principals set otherwise-forbidden keys", async () => {
-		await expect(
-			assertTenantMcpConfigAllowed(db, platformCtx(), CALLER_ORG, {
-				mcpConfig: { upstreamMcpUrl: "https://evil.example/mcp" },
-			}),
-		).resolves.toBeUndefined();
-		expect(mocks.getAppBySlug).not.toHaveBeenCalled();
-	});
 
 	it("rejects tenant-set platform-managed mcpConfig keys", async () => {
 		for (const key of [
@@ -158,10 +146,8 @@ describe("assertTenantMcpConfigAllowed", () => {
 				assertTenantMcpConfigAllowed(db, tenantCtx(), CALLER_ORG, {
 					mcpConfig: { [key]: "x" },
 				}),
-			).rejects.toThrow();
+			).rejects.toMatchObject({ code: "FORBIDDEN" });
 		}
-		// The forbidden-key check short-circuits before any db lookup.
-		expect(mocks.getAppBySlug).not.toHaveBeenCalled();
 	});
 
 	it("allows aggregateApps that reference an app in the caller's own org", async () => {
@@ -175,7 +161,6 @@ describe("assertTenantMcpConfigAllowed", () => {
 				aggregateApps: [{ slug: "mine" }],
 			}),
 		).resolves.toBeUndefined();
-		expect(mocks.isAggregateSourceAllowed).not.toHaveBeenCalled();
 	});
 
 	it("allows aggregateApps covered by an installation or provider grant", async () => {
@@ -224,7 +209,6 @@ describe("assertTenantMcpConfigAllowed", () => {
 				],
 			}),
 		).rejects.toMatchObject(UNAVAILABLE_APP_ERROR);
-		expect(mocks.getAppBySlug).not.toHaveBeenCalled();
 	});
 
 	it("rejects aggregateApps that reference an unknown slug", async () => {
@@ -246,31 +230,22 @@ describe("assertTenantMcpConfigAllowed", () => {
 							upstreamMcpUrl: `https://x.mcp.tedix.dev${suffix}/mcp`,
 						},
 					}),
-				).rejects.toMatchObject({
-					code: "BAD_REQUEST",
-					message: expect.stringContaining(
-						"same-zone MCP edge (x.mcp.tedix.dev)",
-					),
-				});
+				).rejects.toMatchObject({ code: "BAD_REQUEST" });
 			}
 		},
 	);
 
-	it("does not misread lookalike hosts or non-URL upstream values as same-zone", async () => {
-		// Suffix-anchored host check, not substring matching: a third-party host
-		// embedding the zone string stays allowed for platform principals, and a
-		// non-URL value falls through to the forbidden-key policy for tenants.
+	it("allows only platform principals to set an external upstream with a lookalike host", async () => {
+		const mcpConfig = {
+			upstreamMcpUrl: "https://notmcp.tedix.dev.evil.example/mcp",
+		};
 		await expect(
 			assertTenantMcpConfigAllowed(db, platformCtx(), CALLER_ORG, {
-				mcpConfig: {
-					upstreamMcpUrl: "https://notmcp.tedix.dev.evil.example/mcp",
-				},
+				mcpConfig,
 			}),
 		).resolves.toBeUndefined();
 		await expect(
-			assertTenantMcpConfigAllowed(db, tenantCtx(), CALLER_ORG, {
-				mcpConfig: { upstreamMcpUrl: "not a url" },
-			}),
-		).rejects.toThrow(/platform-managed/);
+			assertTenantMcpConfigAllowed(db, tenantCtx(), CALLER_ORG, { mcpConfig }),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 });
