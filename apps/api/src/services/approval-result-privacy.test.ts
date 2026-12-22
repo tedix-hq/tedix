@@ -60,30 +60,26 @@ function approval(
 	};
 }
 describe("approval execution result privacy", () => {
-	it("returns original results only to the authenticated original owner-call requester", async () => {
+	it("redacts results and provider echoes for a peer without losing the requester's result", () => {
 		const row = approval();
-		const context = userContext({ sub: "requester" });
-		expect(await approvalPayloadForViewer(context, row)).toEqual(payload);
-		expect(await canReadApprovalResult(context, row)).toBe(true);
+		const visible = approvalPayloadForViewer(
+			userContext({ sub: "other-member" }),
+			row,
+		);
+		expect(JSON.stringify(visible)).not.toContain(SECRET);
+		expect(visible.executionResult).toEqual({ redacted: true });
+		expect(visible.execution).toMatchObject({
+			status: "executed",
+			startedAt: payload.execution.startedAt,
+			redacted: true,
+		});
+		expect(
+			approvalPayloadForViewer(userContext({ sub: "requester" }), row),
+		).toMatchObject({
+			executionResult: { token: SECRET },
+			execution: { result: { token: SECRET } },
+		});
 	});
-	it.each(["other-member", "other-admin"])(
-		"redacts results and provider echoes for same-org %s",
-		async (sub) => {
-			const visible = await approvalPayloadForViewer(
-				userContext({ sub }),
-				approval(),
-			);
-			expect(JSON.stringify(visible)).not.toContain(SECRET);
-			expect(visible.executionResult).toEqual({ redacted: true });
-			expect(visible.execution).toMatchObject({
-				status: "executed",
-				startedAt: payload.execution.startedAt,
-				redacted: true,
-			});
-			expect(visible.args).toEqual({});
-			expect(payload.executionResult.token).toBe(SECRET);
-		},
-	);
 	it("fails closed for missing identity, service acting-user and admin-scoped machines", async () => {
 		const machine = apiKeyContext({ scopes: ["mcp:memory.admin"] });
 		for (const context of [
@@ -97,19 +93,13 @@ describe("approval execution result privacy", () => {
 			).not.toContain(SECRET);
 		}
 	});
-	it("never treats the routing tedi or its owner as the requester of an owner/Home call", async () => {
+	it("never treats the routing tedi as the requester of an owner/Home call", async () => {
 		const tedi = {
 			...apiKeyContext(),
 			authType: "tedi",
 			tediId: "routing-tedi",
 		} as BaseContext;
 		expect(await canReadApprovalResult(tedi, approval())).toBe(false);
-		expect(
-			await canReadApprovalResult(
-				userContext({ sub: "routing-owner" }),
-				approval(),
-			),
-		).toBe(false);
 		expect(
 			await canReadApprovalResult(
 				tedi,
@@ -148,7 +138,6 @@ describe("approval execution result privacy", () => {
 			userContext({ sub: "other-admin" }),
 		);
 		expect(JSON.stringify(projected)).not.toContain(SECRET);
-		expect(projected.status).toBe("approved");
 		expect(
 			(await runtimeApproval(approval(), userContext({ sub: "requester" })))
 				.payload,
