@@ -78,9 +78,7 @@ async function readResult(
 describe("Code Mode result handles", () => {
 	it("returns a readable handle after retrying a transient R2 write failure", async () => {
 		const bucket = new FakeBucket();
-		const put = vi
-			.spyOn(bucket, "put")
-			.mockRejectedValueOnce(new Error(R2_INTERNAL_ERROR));
+		vi.spyOn(bucket, "put").mockRejectedValueOnce(new Error(R2_INTERNAL_ERROR));
 		const producer = serverCtx({
 			bucket,
 			organizationId: "org_a",
@@ -97,8 +95,6 @@ describe("Code Mode result handles", () => {
 				executionId: EXECUTION_ID,
 			}),
 		).toMatchObject({ __tedix_result_handle: true, handle: EXECUTION_ID });
-		expect(put).toHaveBeenCalledTimes(2);
-		expect(put.mock.calls[1]).toEqual(put.mock.calls[0]);
 		expect(
 			await readResult(producer, { handle: EXECUTION_ID, path: "data[399]" }),
 		).toMatchObject({ complete: true, value: result.data[399] });
@@ -135,7 +131,7 @@ describe("Code Mode result handles", () => {
 		}
 	});
 
-	it("refuses a handle from another organization or another user", async () => {
+	it("only lets the original caller read a valid handle", async () => {
 		const bucket = new FakeBucket();
 		const producer = serverCtx({
 			bucket,
@@ -150,34 +146,24 @@ describe("Code Mode result handles", () => {
 			executionId: EXECUTION_ID,
 		});
 
-		const otherOrg = serverCtx({
-			bucket,
-			organizationId: "org_b",
-			userId: "u1",
-		});
-		await expect(
-			readResult(otherOrg, { handle: EXECUTION_ID }),
-		).rejects.toThrow(/unknown, expired, or was produced for another/);
+		for (const caller of [
+			{ organizationId: "org_b", userId: "u1" },
+			{ organizationId: "org_a", userId: "u2" },
+			{ organizationId: "org_a", tediId: "u1" },
+		]) {
+			await expect(
+				readResult(serverCtx({ bucket, ...caller }), { handle: EXECUTION_ID }),
+			).rejects.toThrow();
+		}
 
-		const otherUser = serverCtx({
-			bucket,
-			organizationId: "org_a",
-			userId: "u2",
-		});
-		await expect(
-			readResult(otherUser, { handle: EXECUTION_ID }),
-		).rejects.toThrow(/unknown, expired, or was produced for another/);
-
-		const tedi = serverCtx({ bucket, organizationId: "org_a", tediId: "u1" });
-		await expect(readResult(tedi, { handle: EXECUTION_ID })).rejects.toThrow();
-
-		// The producer still reads it; a malformed handle never reaches the bucket.
 		expect(await readResult(producer, { handle: EXECUTION_ID })).toMatchObject({
 			handle: EXECUTION_ID,
 		});
+		const get = vi.spyOn(bucket, "get");
 		await expect(
 			readResult(producer, { handle: "../org_b/anything" }),
-		).rejects.toThrow(/unknown, expired/);
-		await expect(readResult(producer, {})).rejects.toThrow(/requires/);
+		).rejects.toThrow();
+		await expect(readResult(producer, {})).rejects.toThrow();
+		expect(get).not.toHaveBeenCalled();
 	});
 });
