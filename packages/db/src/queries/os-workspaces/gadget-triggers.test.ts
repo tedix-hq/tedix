@@ -115,6 +115,37 @@ describe("runtime trigger candidates", () => {
 		},
 	);
 
+	it("lists trigger apps across organizations but excludes archived apps and workspaces on Postgres", async () => {
+		const { db, engine } = await postgresFixture();
+		await engine.exec(`INSERT INTO organizations (id, name, slug)
+			VALUES ('other', 'Other', 'other');
+			INSERT INTO os_workspaces (id, organization_id, name, status, created_by_kind, created_by_id)
+			VALUES ('ws-other', 'other', 'Apps', 'active', 'user', 'grace'),
+				('ws-archived', 'org', 'Old apps', 'archived', 'user', 'ada');
+			INSERT INTO os_gadgets
+				(id, organization_id, workspace_id, name, status, current_revision_id, has_runtime_triggers, created_by_kind, created_by_id)
+			SELECT id, organization_id, workspace_id, id, status, id || '-r1', true, 'user', created_by_id
+			FROM (VALUES
+				('trigger-a', 'org', 'ws', 'active', 'ada'),
+				('trigger-b', 'other', 'ws-other', 'active', 'grace'),
+				('archived-app', 'org', 'ws', 'archived', 'ada'),
+				('app-in-archived-workspace', 'org', 'ws-archived', 'active', 'ada')
+			) AS apps(id, organization_id, workspace_id, status, created_by_id);`);
+		await engine.query(
+			`INSERT INTO os_gadget_revisions
+				(id, organization_id, gadget_id, revision, manifest, created_by_kind, created_by_id)
+			SELECT current_revision_id, organization_id, id, 1, $1, created_by_kind, created_by_id
+			FROM os_gadgets WHERE has_runtime_triggers`,
+			[TRIGGERED],
+		);
+
+		const rows = await listTriggeredRuntimeApps(db, { limit: 500 });
+		expect(rows.map(({ gadget }) => gadget.id)).toEqual([
+			"trigger-a",
+			"trigger-b",
+		]);
+	});
+
 	it("moves trigger membership with the current revision and leaves it intact on a stale save", async () => {
 		const { db, engine } = await postgresFixture();
 		const revision = {
