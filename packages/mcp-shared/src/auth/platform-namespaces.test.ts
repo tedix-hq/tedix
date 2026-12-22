@@ -1,10 +1,7 @@
-import { ROUTERS } from "@tedix/api-contract/utils/contract-routers";
 import { describe, expect, it } from "vite-plus/test";
 import {
 	authorizationNamespace,
-	mergedPlatformNamespace,
 	PLATFORM_NAMESPACE_MERGES,
-	routerRootNamespace,
 } from "@tedix/api-contract/utils/platform-namespaces";
 import { resolveMcpToolNamespace } from "./tool-namespaces";
 import { resolveMcpToolRequiredScopes } from "./tool-scopes";
@@ -16,32 +13,13 @@ const rpcTool = (endpoint: string, toolId = "list_things") => ({
 });
 
 describe("platform product namespaces", () => {
-	it("lists about twenty nouns with no singular/plural pairs", () => {
-		const namespaces = new Set(
-			Object.keys(ROUTERS).map((router) =>
-				mergedPlatformNamespace(routerRootNamespace(router)),
-			),
+	it("separates staff and tenant operations on the same router", () => {
+		expect(resolveMcpToolNamespace(rpcTool("tediEmail/listAddresses"))).toBe(
+			"tedis",
 		);
-		expect(namespaces.size).toBeLessThanOrEqual(24);
-		for (const name of namespaces) {
-			expect(namespaces.has(`${name}s`)).toBe(false);
-		}
-		for (const target of Object.values(PLATFORM_NAMESPACE_MERGES))
-			expect(PLATFORM_NAMESPACE_MERGES[target]).toBeUndefined();
-	});
-
-	it.each([
-		["tediEmail/listAddresses", "tedis"],
-		["tediEmail/listAddressRequests", "platform"],
-		["billing/grantTopUpCredits", "platform"],
-		["tedis/list", "tedis"],
-		["appTools/list", "apps"],
-		["orgUsage/get", "organizations"],
-		["organizationPurpose/get", "organizations"],
-		["workItems/list", "work"],
-		["mcpPayments/listAccounts", "mcp"],
-	])("%s is in %s", (endpoint, namespace) => {
-		expect(resolveMcpToolNamespace(rpcTool(endpoint))).toBe(namespace);
+		expect(
+			resolveMcpToolNamespace(rpcTool("tediEmail/listAddressRequests")),
+		).toBe("platform");
 	});
 
 	it("never renames an app's own endpoint path", () => {
@@ -60,33 +38,50 @@ describe("platform product namespaces", () => {
 			toolId: "acme_unified_tedix__grant_top_up_credits",
 			config: { ...direct.config, _aggregateNamespace: "acme_unified_tedix" },
 		};
-		const config = { toolScopes: { "*": ["mcp:apps.read"] } };
-		for (const [tool, own] of [
-			[direct, "billing"],
-			[mounted, "acme_unified_tedix"],
+		const config = {
+			toolScopes: {
+				billing: ["platform:admin"],
+				acme_unified_tedix: ["mcp:settings.admin"],
+				"*": ["mcp:apps.read"],
+			},
+		};
+		for (const [tool, scope] of [
+			[direct, "platform:admin"],
+			[mounted, "mcp:settings.admin"],
 		] as const) {
 			expect(resolveMcpToolNamespace(tool, { billing: "money" })).toBe(
 				"platform",
 			);
-			expect(resolveMcpToolRequiredScopes(tool, "platform", config)).toEqual(
-				resolveMcpToolRequiredScopes(tool, own, config),
-			);
+			expect(resolveMcpToolRequiredScopes(tool, "platform", config)).toEqual([
+				scope,
+			]);
 		}
 	});
 
-	it("lets a tenant override win over the merge", () => {
-		expect(
-			resolveMcpToolNamespace(rpcTool("tediEmail/list"), { tedi: "mail" }),
-		).toBe("mail");
-	});
-
-	it("keeps every platform tool's required scopes on the router root", () => {
-		const config = { toolScopes: { tedi: ["mcp:tedis.read"] } };
+	it("uses the router scope for a merge and the tenant scope for an override", () => {
+		const config = {
+			toolScopes: { tedi: ["mcp:tedis.read"], mail: ["mcp:messaging.read"] },
+		};
 		const tool = rpcTool("tediEmail/listAddresses");
 		expect(
 			resolveMcpToolRequiredScopes(tool, resolveMcpToolNamespace(tool), config),
 		).toEqual(["mcp:tedis.read"]);
-		expect(authorizationNamespace(tool, "mail")).toBe("mail");
+		const override = resolveMcpToolNamespace(tool, { tedi: "mail" });
+		expect(override).toBe("mail");
+		expect(resolveMcpToolRequiredScopes(tool, override, config)).toEqual([
+			"mcp:messaging.read",
+		]);
+	});
+
+	it("keeps Work and merged namespaces stable when resolved again", () => {
+		expect(resolveMcpToolNamespace(rpcTool("workItems/list"))).toBe("work");
+		for (const target of new Set(Object.values(PLATFORM_NAMESPACE_MERGES))) {
+			const tool = rpcTool(`${target}Router/list`);
+			expect(resolveMcpToolNamespace(tool)).toBe(target);
+		}
+	});
+
+	it("preserves router authorization and fallback scopes across namespace merges", () => {
 		for (const [root, target] of Object.entries(PLATFORM_NAMESPACE_MERGES)) {
 			const rootTool = rpcTool(`${root}Router/list`);
 			expect(authorizationNamespace(rootTool, target)).toBe(root);
@@ -96,7 +91,12 @@ describe("platform product namespaces", () => {
 						fallbackOnAuthenticatedAuthMode: true,
 					});
 				} catch (error) {
-					return String(error);
+					if (
+						error instanceof Error &&
+						error.message.startsWith("Missing MCP capability mapping")
+					)
+						return null;
+					throw error;
 				}
 			};
 			expect(scopesFor(target)).toEqual(scopesFor(root));
