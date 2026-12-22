@@ -89,28 +89,36 @@ export type NewCatalogHealthHistory =
 /**
  * Sync logs for tracking directory updates
  */
-export const appCatalogSyncLogs = sqliteTable("app_catalog_sync_logs", {
-	id: text("id").primaryKey(),
+export const appCatalogSyncLogs = sqliteTable(
+	"app_catalog_sync_logs",
+	{
+		id: text("id").primaryKey(),
 
-	// Sync metadata
-	syncType: text("sync_type").notNull(), // 'full' | 'incremental' | 'single_app'
-	source: text("source").$type<Source>(), // Which platform was synced
-	startedAt: text("started_at").notNull(),
-	completedAt: text("completed_at"),
+		// Sync metadata
+		syncType: text("sync_type").notNull(), // 'full' | 'incremental' | 'single_app'
+		source: text("source").$type<Source>(), // Which platform was synced
+		startedAt: text("started_at").notNull(),
+		completedAt: text("completed_at"),
 
-	// Results
-	appsDiscovered: integer("apps_discovered").default(0),
-	appsUpdated: integer("apps_updated").default(0),
-	appsRemoved: integer("apps_removed").default(0),
-	appsFailed: integer("apps_failed").default(0),
+		// Results
+		appsDiscovered: integer("apps_discovered").default(0),
+		appsUpdated: integer("apps_updated").default(0),
+		appsRemoved: integer("apps_removed").default(0),
+		appsFailed: integer("apps_failed").default(0),
 
-	// Status
-	status: text("status").default("running"), // running | completed | failed
-	error: text("error"),
+		// Status
+		status: text("status").default("running"), // running | completed | failed
+		error: text("error"),
 
-	// Details
-	details: text("details", { mode: "json" }).$type<Record<string, JsonValue>>(),
-});
+		// Details
+		details: text("details", { mode: "json" }).$type<
+			Record<string, JsonValue>
+		>(),
+	},
+	(table) => [
+		index("idx_app_catalog_sync_logs_started").on(table.startedAt, table.id),
+	],
+);
 
 export type AppCatalogSyncLog = typeof appCatalogSyncLogs.$inferSelect;
 export type NewAppCatalogSyncLog = typeof appCatalogSyncLogs.$inferInsert;

@@ -2588,6 +2588,10 @@
 		{
 			"name": "20261221032212_kernel_assistant_reply_lookup/migration.sql",
 			"sha256": "88eb34ac2bc727d5c63ea9592dac1c8518b7d4895be56ca68e80cddf2b9994ce"
+		},
+		{
+			"name": "20261222032313_app_catalog_sync_logs_started/migration.sql",
+			"sha256": "f1f8dedc01d94867ef71951a64cd8ea32a7e074874d44dbe500c8f3acba1004f"
 		}
 	]
 }

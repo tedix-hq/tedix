@@ -1,0 +1,62 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "048591c9-11fe-4cab-8038-e765c43453f6",
+	"prevIds": ["fb8ab306-fd85-4f9c-bc42-6630a8de32cd"],
+	"footprints": [
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"catalog",
+				"app_catalog_sync_logs",
+				"idx_app_catalog_sync_logs_started"
+			],
+			"writes": [
+				"s|idx|catalog.idx_app_catalog_sync_logs_started",
+				"n|idx|catalog.idx_app_catalog_sync_logs_started",
+				"e|idx|catalog.idx_app_catalog_sync_logs_started",
+				"n|rel|catalog.idx_app_catalog_sync_logs_started"
+			],
+			"reads": [
+				"n|tbl|catalog.app_catalog_sync_logs",
+				"n|sch|catalog",
+				"n|col|catalog.app_catalog_sync_logs.started_at",
+				"n|col|catalog.app_catalog_sync_logs.id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "catalog",
+				"table": "app_catalog_sync_logs",
+				"name": "idx_app_catalog_sync_logs_started",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "started_at",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		}
+	]
+}

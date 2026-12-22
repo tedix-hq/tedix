@@ -1,0 +1,1 @@
+CREATE INDEX `idx_app_catalog_sync_logs_started` ON `app_catalog_sync_logs` (`started_at`,`id`);

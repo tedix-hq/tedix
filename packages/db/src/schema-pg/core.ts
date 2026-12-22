@@ -789,7 +789,7 @@ export const appCatalogSyncLogs = catalogSchema.table(
 		error: text("error"),
 		details: jsonb("details"),
 	},
-	(t) => [],
+	(t) => [index("idx_app_catalog_sync_logs_started").on(t.startedAt, t.id)],
 );
 export const appCatalogToolTests = catalogSchema.table(
 	"app_catalog_tool_tests",
