@@ -1,33 +1,27 @@
-/** Scope-extraction regression tests for single-message tools/call requests. */
-
 import { describe, expect, it } from "vite-plus/test";
 import { extractRequiredScopes } from "./mcp-tool-scopes";
 import type { AppTool } from "./mcp/server-context";
 
-const URL_OK = "https://test.local/mcp";
-
 function postRpc(body: unknown): Request {
-	return new Request(URL_OK, {
+	return new Request("https://test.local/mcp", {
 		method: "POST",
-		headers: {
-			Accept: "application/json, text/event-stream",
-			"Content-Type": "application/json",
-		},
+		headers: { "Content-Type": "application/json" },
 		body: JSON.stringify(body),
 	});
 }
 
-const TOOL_SCOPES = {
-	read_listings: ["mcp:read"],
-	create_app: ["mcp:write", "platform:admin"],
-	delete_app: ["platform:admin"],
-};
+function callTool(name: string, id = 1) {
+	return { jsonrpc: "2.0", id, method: "tools/call", params: { name } };
+}
 
-function tool(overrides: Partial<AppTool>): AppTool {
+function privateTool(
+	toolId: string,
+	annotations: AppTool["annotations"] = null,
+): AppTool {
 	return {
 		id: "tool-row-id",
-		toolId: "apps_list",
-		title: "Apps list",
+		toolId,
+		title: toolId,
 		description: null,
 		toolTypeId: "rpc",
 		inputSchema: { type: "object", properties: {} },
@@ -35,7 +29,7 @@ function tool(overrides: Partial<AppTool>): AppTool {
 		config: null,
 		icons: null,
 		executionTaskSupport: null,
-		annotations: null,
+		annotations,
 		meta: null,
 		invocationStatus: null,
 		fileParams: null,
@@ -45,7 +39,7 @@ function tool(overrides: Partial<AppTool>): AppTool {
 		widgetKey: null,
 		widgetRoute: null,
 		widgetAccessible: null,
-		visibility: null,
+		visibility: "private",
 		widgetDescription: null,
 		widgetPrefersBorder: null,
 		widgetDomain: null,
@@ -58,73 +52,42 @@ function tool(overrides: Partial<AppTool>): AppTool {
 		enabled: true,
 		createdAt: null,
 		updatedAt: null,
-		...overrides,
 	};
 }
 
-describe("extractRequiredScopes — D1 toolScopes mode", () => {
-	// Previously asserted `undefined` on the reasoning that the transport rejects
-	// arrays before dispatch. That made the gate fail closed by ORDERING rather
-	// than by design: `extractRequiredScopes` itself resolved no scopes for an
-	// array, so a single-item batch that ever reached it would skip the gate
-	// entirely. Resolve the union across entries instead, matching the sibling
-	// policy-mode path (`readJsonRpcEnvelope`), which already unwraps batches.
-	it("resolves the scope union across a JSON-RPC batch (fail-closed)", async () => {
-		const got = await extractRequiredScopes(
-			postRpc([
-				{
-					jsonrpc: "2.0",
-					id: 1,
-					method: "tools/call",
-					params: { name: "delete_app" },
-				},
-			]),
-			TOOL_SCOPES,
+describe("extractRequiredScopes", () => {
+	it("keeps every call's required scope when given a batch", async () => {
+		const scopes = await extractRequiredScopes(
+			postRpc([callTool("read_listings"), callTool("delete_app", 2)]),
+			{ read_listings: ["mcp:apps.read"], delete_app: ["platform:admin"] },
 		);
-		expect(got).toEqual(["platform:admin"]);
+		expect(scopes?.toSorted()).toEqual(["mcp:apps.read", "platform:admin"]);
 	});
 
-	it("requires auth for private direct tools even without explicit toolScopes", async () => {
-		const got = await extractRequiredScopes(
-			postRpc({
-				jsonrpc: "2.0",
-				id: 1,
-				method: "tools/call",
-				params: { name: "memory_search", arguments: {} },
-			}),
+	it("requires the memory scope for a private read without a scope map", async () => {
+		const name = "memory_search";
+		const scopes = await extractRequiredScopes(
+			postRpc(callTool(name)),
 			undefined,
-			[tool({ toolId: "memory_search", visibility: "private" })],
+			[privateTool(name)],
 			{ authMode: "hybrid" },
 		);
-		expect(got).toEqual(["mcp:memory.read"]);
+		expect(scopes).toEqual(["mcp:memory.read"]);
 	});
 
-	it("gates destructive external-agent governance to mcp:settings, not the broad mcp:observe", async () => {
+	it("requires settings admin for destructive external-agent tools", async () => {
+		// Each stored tool name has its own override of the observe scope.
 		for (const name of [
 			"end_external_agent_session",
 			"retire_abandoned_external_agent_session",
 			"revoke_external_agent_mcp_credential",
 		]) {
-			const got = await extractRequiredScopes(
-				postRpc({
-					jsonrpc: "2.0",
-					id: 1,
-					method: "tools/call",
-					params: { name, arguments: {} },
-				}),
+			const scopes = await extractRequiredScopes(
+				postRpc(callTool(name)),
 				undefined,
-				[
-					tool({
-						toolId: name,
-						visibility: "private",
-						annotations: { destructiveHint: true },
-					}),
-				],
-				{ authMode: "authenticated" },
+				[privateTool(name, { destructiveHint: true })],
 			);
-			// A tedi holding only the broad mcp:observe (every profile does) can no
-			// longer terminate another agent's session or credential.
-			expect(got, name).toEqual(["mcp:settings.admin"]);
+			expect(scopes, name).toEqual(["mcp:settings.admin"]);
 		}
 	});
 });
