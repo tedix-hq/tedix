@@ -46,9 +46,8 @@ vi.mock("@tanstack/react-router", () => ({
 		select: (state: { location: { pathname: string } }) => unknown;
 	}) => select({ location: { pathname: route.pathname } }),
 }));
-vi.mock("@/lib/use-os-identity", () => ({
-	useOsIdentity: () => ({ email: "ada@example.com", name: "Ada" }),
-}));
+const identity = vi.hoisted(() => ({ email: "", name: "Ada" }));
+vi.mock("@/lib/use-os-identity", () => ({ useOsIdentity: () => identity }));
 vi.mock("@/lib/error-reporting/install", () => ({
 	reportOsIssue: () => {},
 }));
@@ -57,7 +56,6 @@ vi.mock("@/shared/os-tenant", () => ({
 }));
 
 import { OsQuickChat } from "./os-quick-chat";
-import { quickChatPreferenceKey } from "./os-quick-chat-preferences";
 
 describe("OsQuickChat mount", () => {
 	type Listener = (detail: Record<string, unknown>) => void;
@@ -65,17 +63,23 @@ describe("OsQuickChat mount", () => {
 	afterEach(async () => {
 		for (const cleanup of cleanups.splice(0)) await cleanup();
 		calls.length = 0;
+		portableFetch.requests.length = 0;
 		api.handlers = {};
 		vi.unstubAllEnvs();
 		vi.unstubAllGlobals();
 	});
 
-	async function mount(analyticsEnabled = false) {
+	async function mount({
+		analyticsEnabled = false,
+		org = "org-1",
+		email = "ada@example.com",
+	} = {}) {
+		identity.email = email;
 		vi.stubEnv("MODE", "development");
 		vi.stubGlobal("__LOCAL_DEMO_ENABLED__", false);
 		api.handlers = {
 			"userSettings.getContext": () => ({
-				organization: { id: "org-1", slug: "acme", name: "Acme" },
+				organization: { id: org, slug: "acme", name: "Acme" },
 				authority: { permissions: ["os:run"] },
 			}),
 			"organizations.get": () => ({
@@ -96,20 +100,15 @@ describe("OsQuickChat mount", () => {
 			"tedis.list": () => ({ data: [] }),
 		};
 		const listeners = new Map<string, Listener>();
-		const disposed: string[] = [];
-		const order: string[] = [];
+		const shutdown = vi.fn(() => script.isConnected);
 		const widget = {
 			init: vi.fn(),
 			context: vi.fn(),
 			on: (event: string, listener: Listener) => {
 				listeners.set(event, listener);
-				return () => disposed.push(event);
+				return () => listeners.delete(event);
 			},
-			shutdown: vi.fn(() => {
-				order.push(
-					`shutdown:${document.querySelector("script[data-tedix-os-quick-chat]") ? "script-present" : "script-gone"}`,
-				);
-			}),
+			shutdown,
 		};
 		const host = document.createElement("div");
 		document.body.append(host);
@@ -132,16 +131,17 @@ describe("OsQuickChat mount", () => {
 			script.dispatchEvent(new Event("load"));
 			await vi.waitFor(() => expect(widget.init).toHaveBeenCalledTimes(1));
 		});
-		const initOptions = () =>
-			widget.init.mock.calls[0]![0] as Record<string, unknown> & {
-				session: (input: Record<string, unknown>) => Promise<unknown>;
-			};
-		return { disposed, order, unmount, initOptions, listeners };
+		const options = widget.init.mock.calls[0]![0] as {
+			session: (input: Record<string, unknown>) => Promise<unknown>;
+			preferenceKey?: string;
+			portableTool: (input: unknown) => Promise<unknown>;
+		};
+		return { shutdown, script, unmount, options, listeners };
 	}
 
 	it("mints an OS-authenticated embedded session for the configured tedi", async () => {
-		const { initOptions } = await mount();
-		await initOptions().session({ conversationId: "c-1", pathname: "/work" });
+		const { options } = await mount();
+		await options.session({ conversationId: "c-1", pathname: "/work" });
 		const minted = calls.find(
 			(call) => call.path === "tedis.createEmbeddedSession",
 		)!.input as Record<string, unknown>;
@@ -154,7 +154,7 @@ describe("OsQuickChat mount", () => {
 	});
 
 	it("keeps a failed widget event when SDK metadata exceeds contract bounds", async () => {
-		const { listeners } = await mount(true);
+		const { listeners } = await mount({ analyticsEnabled: true });
 		listeners.get("answer-failed")!({
 			durationMs: 312_500,
 			code: "rate_limited",
@@ -176,50 +176,41 @@ describe("OsQuickChat mount", () => {
 	});
 
 	it("uses a signed one-route capability for first-party portable tools", async () => {
-		const { initOptions } = await mount();
-		const portableTool = initOptions().portableTool as (
-			input: unknown,
-		) => Promise<unknown>;
+		const {
+			options: { portableTool },
+		} = await mount();
 		await expect(
 			portableTool({ callable: "work.list_items", args: {} }),
-		).rejects.toThrow(/Signed portable route is required/);
+		).rejects.toThrow();
+		expect(portableFetch.requests).toHaveLength(0);
 		await portableTool({
 			callable: "work.list_items",
 			args: {},
 			routeCapability: { token: "signed", routeId: "route-1" },
-		}).catch(() => undefined);
+		});
 		expect(portableFetch.requests).toContain("/_tedix/webmcp/portable-call");
 	});
 
 	it("remembers the choice under an opaque per-organization, per-person key", async () => {
-		const { initOptions } = await mount();
-		const key = initOptions().preferenceKey as string;
-		expect(key).toMatch(/^[0-9a-f]{32}$/);
-		expect(key).not.toContain("ada");
-		expect(key).toBe(await quickChatPreferenceKey("org-1", "ada@example.com"));
-		expect(key).not.toBe(
-			await quickChatPreferenceKey("org-2", "ada@example.com"),
-		);
-		expect(key).not.toBe(
-			await quickChatPreferenceKey("org-1", "bo@example.com"),
-		);
+		async function keyFor(org: string, email: string) {
+			const { options, unmount } = await mount({ org, email });
+			await unmount();
+			expect(options.preferenceKey).toBeTruthy();
+			expect(options.preferenceKey).not.toMatch(/@|example|alice|robin|org-/i);
+			return options.preferenceKey;
+		}
+		const key = await keyFor("org-1", "alice@example.com");
+		expect(key).toBe(await keyFor("org-1", "alice@example.com"));
+		expect(key).not.toBe(await keyFor("org-2", "alice@example.com"));
+		expect(key).not.toBe(await keyFor("org-1", "robin@example.com"));
 	});
 
 	it("shuts down actor-scoped widget state before removing the loader", async () => {
-		const { unmount, order, disposed } = await mount();
+		const { unmount, shutdown, script, listeners } = await mount();
 		await unmount();
-		expect(order).toEqual(["shutdown:script-present"]);
-		expect(
-			document.querySelector("script[data-tedix-os-quick-chat]"),
-		).toBeNull();
-		expect(disposed).toEqual(
-			expect.arrayContaining([
-				"error",
-				"performance",
-				"ready",
-				"opened",
-				"closed",
-			]),
-		);
+		expect(shutdown).toHaveBeenCalledOnce();
+		expect(shutdown).toHaveReturnedWith(true);
+		expect(script.isConnected).toBe(false);
+		expect(listeners.size).toBe(0);
 	});
 });
