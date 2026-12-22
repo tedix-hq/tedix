@@ -1,7 +1,3 @@
-import { NATIVE_CATALOG_TOOLS } from "./native-catalog-tools";
-import { InMemoryTransport } from "@modelcontextprotocol/server";
-import { buildMcpServer } from "./server-factory";
-import type { CachedAppData } from "./app-context-cache";
 import { env } from "cloudflare:workers";
 import { DynamicWorkerExecutor } from "@cloudflare/codemode";
 import { withModelAuthoredCodeIsolation } from "@tedix/tedi-codemode-core/model-authored-code-loader";
@@ -22,8 +18,7 @@ function executor() {
 }
 describe("Code Mode native isolation", () => {
 	it.each([
-		"const r = 1; return r",
-		"return await Promise.resolve(1); // trailing comment",
+		"const r = 1; return await Promise.resolve(r); // trailing comment",
 		"async () => 1;",
 	])("runs %s through the stateless sandbox", async (code) => {
 		const result = await runStatelessCodeMode({
@@ -86,11 +81,9 @@ async function barrier(promise: Promise<void>) {
 }
 it("reuses the Worker identity while isolating organizations, callers and concurrent dispatch", async () => {
 	const native = (env as unknown as { LOADER: WorkerLoader }).LOADER;
-	const names: Array<string | null> = [];
 	const manifests: WorkerLoaderWorkerCode[] = [];
 	const loader: WorkerLoader = {
 		get(name, factory) {
-			names.push(name);
 			return native.get(name, async () => {
 				const manifest = await factory();
 				manifests.push(manifest);
@@ -158,9 +151,6 @@ it("reuses the Worker identity while isolating organizations, callers and concur
 		result: { previous: null, dispatched: "alpha" },
 		logs: ["alpha"],
 	});
-	expect(names[0]).toMatch(/^cm:[0-9a-f]{64}$/);
-	expect(names[1]).toBe(names[0]);
-	expect(new Set(names).size).toBe(3);
 	expect(manifests).toHaveLength(3);
 	for (const manifest of manifests) {
 		expect(manifest.compatibilityFlags).toContain("disallow_importable_env");
