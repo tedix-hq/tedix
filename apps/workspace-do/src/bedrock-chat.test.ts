@@ -33,13 +33,14 @@ test("a chat with a tool call becomes alternating Converse turns", () => {
 	expect(request.toolConfig?.tools[0]?.toolSpec.name).toBe("search");
 });
 
-test("a Converse reply becomes one chat chunk with its usage", async () => {
-	const { response, inputTokens, outputTokens } = chatStreamFromConverse(
+test("a Converse tool reply preserves literal answer text and usage", async () => {
+	const answer = "  Here is a literal <thinking> tag.";
+	const { response } = chatStreamFromConverse(
 		{
 			output: {
 				message: {
 					content: [
-						{ text: "Hi" },
+						{ text: answer },
 						{ toolUse: { toolUseId: "t1", name: "search", input: { q: 1 } } },
 					],
 				},
@@ -49,23 +50,22 @@ test("a Converse reply becomes one chat chunk with its usage", async () => {
 		},
 		"us.amazon.nova-micro-v1:0",
 	);
-	expect([inputTokens, outputTokens]).toEqual([12, 5]);
 	const text = await response.text();
 	const chunk = JSON.parse(text.split("\n")[0]!.slice(6));
+	expect(chunk.choices[0].delta.content).toBe(answer);
 	expect(chunk.choices[0].finish_reason).toBe("tool_calls");
 	expect(chunk.choices[0].delta.tool_calls[0].function.arguments).toBe(
 		'{"q":1}',
 	);
-	expect(chunk.usage.prompt_tokens).toBe(12);
+	expect(chunk.usage).toMatchObject({
+		prompt_tokens: 12,
+		completion_tokens: 5,
+	});
 });
 
 test.each([
 	[[" \n<think", "ing>first\nstep</thinking>\n\nnova ok"], "nova ok"],
 	[["<thinking>unfinished"], ""],
-	[
-		["  Here is a literal <thinking> tag."],
-		"  Here is a literal <thinking> tag.",
-	],
 ] as const)(
 	"keeps only answer text in the Converse chat delta: %j",
 	async (parts, answer) => {
