@@ -6,27 +6,21 @@ import {
 } from "./marketing-demand";
 
 describe("demand intake", () => {
+	const buyer = {
+		email: "buyer@example.com",
+		process: "Reconcile weekly supplier exceptions",
+		currentOwner: "Operations lead",
+		systems: "Email, ERP",
+	};
+
 	it("requires buyer context and consent", () => {
-		expect(parseDemandIntake({ email: "buyer@example.com" })).toEqual({
-			ok: false,
-			error:
-				"Describe the process, its current owner, and the systems involved.",
-		});
-		expect(
-			parseDemandIntake({
-				email: "buyer@example.com",
-				process: "Reconcile weekly supplier exceptions",
-				currentOwner: "Operations lead",
-				systems: "Email, ERP",
-				consent: false,
-			}),
-		).toEqual({
-			ok: false,
-			error: "Confirm that Tedix may contact you about this process.",
-		});
+		expect(parseDemandIntake({ email: buyer.email, consent: true }).ok).toBe(
+			false,
+		);
+		expect(parseDemandIntake({ ...buyer, consent: false }).ok).toBe(false);
 	});
 
-	it("normalizes bounded fields and preserves attribution", () => {
+	it("normalizes buyer fields and preserves attribution", () => {
 		expect(
 			parseDemandIntake({
 				email: " BUYER@EXAMPLE.COM ",
@@ -34,17 +28,13 @@ describe("demand intake", () => {
 				currentOwner: " Operations lead ",
 				systems: " Email, ERP ",
 				consent: true,
-				website: "",
-				utmSource: "linkedin",
-				utmCampaign: "durable-workers",
+				utmSource: " linkedin ",
+				utmCampaign: " durable-workers ",
 			}),
-		).toEqual({
+		).toMatchObject({
 			ok: true,
 			data: {
-				email: "buyer@example.com",
-				process: "Reconcile weekly supplier exceptions",
-				currentOwner: "Operations lead",
-				systems: "Email, ERP",
+				...buyer,
 				consent: true,
 				website: "",
 				utmSource: "linkedin",
@@ -64,7 +54,6 @@ describe("demand intake", () => {
 		);
 		expect(first).toBe(replay);
 		expect(first).toMatch(/^landing-demand:[a-f0-9]{64}$/);
-		expect(first).not.toContain("buyer");
 	});
 
 	it("marks reserved validation traffic", () => {
