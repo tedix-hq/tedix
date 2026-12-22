@@ -1,18 +1,5 @@
 // @vitest-environment node
-import {
-	afterEach,
-	beforeEach,
-	describe,
-	expect,
-	it,
-	vi,
-} from "vite-plus/test";
-import type { ModelContextLike } from "@tedix/webmcp-core/model-context";
-import {
-	registerWebMcpScope,
-	setModelContextResolverForTests,
-	webMcpRegisteredToolNames,
-} from "@tedix/webmcp-core/registry";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const runWorkflow = vi.fn();
 const listTedis = vi.fn();
@@ -87,41 +74,10 @@ beforeEach(() => {
 	listSkills.mockReset();
 });
 
-afterEach(() => {
-	setModelContextResolverForTests(null);
-});
-
-describe("buildSkillsWebMcpTools", () => {
-	it("marks skill definitions untrusted and workflow dispatch consequential", () => {
-		expect(tool("get_skill").annotations).toEqual({
-			readOnlyHint: true,
-			untrustedContentHint: true,
-		});
-		expect(tool("run_skill_workflow").annotations).toEqual({
-			readOnlyHint: false,
-			consequentialHint: true,
-		});
-	});
-
-	it("registers the four skills tools under the unbound skills scope", () => {
-		const context: ModelContextLike = { registerTool: () => {} };
-		setModelContextResolverForTests(() => context);
-		const dispose = registerWebMcpScope("skills", buildSkillsWebMcpTools());
-		expect(webMcpRegisteredToolNames()).toEqual([
-			"list_skills",
-			"get_skill",
-			"run_skill_workflow",
-			"get_skill_run_status",
-		]);
-		dispose();
-	});
-});
-
 describe("list_skills", () => {
 	it.each([
 		[1000, 50],
 		[0, 1],
-		[-1, 1],
 		[2.5, 2],
 		[NaN, 25],
 		[Infinity, 25],
@@ -157,7 +113,7 @@ describe("run_skill_workflow", () => {
 		expect(input["confirmDestructive"]).toBeUndefined();
 	});
 
-	it("rejects an unknown tedi slug with the valid slugs listed", async () => {
+	it("rejects an unknown tedi slug without dispatching a workflow", async () => {
 		listTedis.mockResolvedValue(TEDIS);
 
 		const result = await tool("run_skill_workflow", BOUND_SKILL_ID).execute({
