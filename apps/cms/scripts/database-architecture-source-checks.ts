@@ -42,7 +42,8 @@ export async function checkDatabaseArchitectureSource() {
 		runtimeSource,
 		tenantEntrypointSource,
 		siteFetchSource,
-		runtimeAdminSource,
+		internalAdminHttpSource,
+		databaseRuntimeAdminSource,
 		cmsProxySource,
 		cmsDoc,
 	] = await Promise.all([
@@ -57,6 +58,7 @@ export async function checkDatabaseArchitectureSource() {
 		read("apps/cms-runtime/src/tenant-entrypoint.ts"),
 		read("apps/cms-runtime/src/cms-site-fetch.ts"),
 		read("apps/cms-runtime/src/internal-admin-http.ts"),
+		read("apps/cms-runtime/src/database-runtime-admin.ts"),
 		read("apps/cms/src/agent/cms-proxy-site-overview.ts"),
 		read("docs/engineering/emdash/cms.md"),
 	]);
@@ -86,9 +88,9 @@ export async function checkDatabaseArchitectureSource() {
 		/"durable_objects"\s*:/.test(starterWrangler) &&
 		/"new_sqlite_classes"\s*:/.test(starterWrangler);
 	const runtimeExposesDiagnostic =
-		runtimeAdminSource.includes("/_tedix/internal/database-runtime") &&
+		internalAdminHttpSource.includes("/_tedix/internal/database-runtime") &&
 		siteFetchSource.includes("databaseRuntimeAdminResponse") &&
-		tenantEntrypointSource.includes("detectBundleDatabaseAdapter");
+		databaseRuntimeAdminSource.includes("detectBundleDatabaseAdapter");
 	const runtimeSupportsDurableObjects =
 		runtimeSource.includes("EmDashDB") &&
 		runtimeSource.includes("TenantEmDashDB") &&

@@ -29,7 +29,7 @@ import {
 import {
 	databaseRuntimeAdminResponse,
 	type DatabaseRuntimeAdminDependencies,
-} from "./tenant-entrypoint";
+} from "./database-runtime-admin";
 import { databaseDeprovisionAdminResponse } from "./database-deprovision-admin";
 import {
 	databaseContentRowsAdminResponse,

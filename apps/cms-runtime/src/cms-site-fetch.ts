@@ -38,7 +38,7 @@ import {
 	handleCmsSessionBroker,
 	withCmsProductSession,
 } from "./session-broker";
-import { databaseRuntimeAdminResponse } from "./tenant-entrypoint";
+import { databaseRuntimeAdminResponse } from "./database-runtime-admin";
 import { isWebMcpRequestPath } from "./webmcp-bridge";
 import { handleWebMcpRequest } from "./webmcp-request";
 import { isCmsDeployProbe, serveCmsDeployProbe } from "./deploy-probe";

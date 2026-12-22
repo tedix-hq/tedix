@@ -1,10 +1,7 @@
 import {
-	type BundleDatabaseAdapterReport,
 	loadBundleModules,
 	TENANT_RUNTIME_ENTRYPOINT_MODULE,
 	tenantRuntimeEntrypointModule,
-	lookupActiveBundle,
-	detectBundleDatabaseAdapter,
 } from "./tenant-bundles";
 import { TenantLoaderRecovery } from "./tenant-loader-recovery";
 import type { Env } from "./env";
@@ -22,11 +19,6 @@ import {
 } from "./tenant-cache-key";
 import { tenantAiSearchInstanceId } from "./tenant-ai-search-policy";
 import { deriveTenantEmdashEncryptionKeys } from "./tenant-emdash-encryption";
-import {
-	DATABASE_RUNTIME_ADMIN_PATH,
-	verifyInternalCmsRequest,
-	jsonResponse,
-} from "./internal-admin-http";
 
 export const tenantLoaderRecovery = new TenantLoaderRecovery();
 
@@ -293,85 +285,4 @@ export function getTenantEntrypoint(
 	);
 
 	return handle.getEntrypoint();
-}
-
-type ActiveBundleRuntimeReport = BundleDatabaseAdapterReport & {
-	mainModule: string;
-	moduleCount: number;
-};
-
-export interface DatabaseRuntimeAdminDependencies {
-	lookupActiveBundle: typeof lookupActiveBundle;
-	loadBundleModules: typeof loadBundleModules;
-}
-
-const DATABASE_RUNTIME_ADMIN_DEPENDENCIES: DatabaseRuntimeAdminDependencies = {
-	lookupActiveBundle,
-	loadBundleModules,
-};
-
-export async function databaseRuntimeAdminResponse(
-	args: {
-		env: Env;
-		request: Request;
-		slug: string;
-		url: URL;
-	},
-	dependencies: DatabaseRuntimeAdminDependencies = DATABASE_RUNTIME_ADMIN_DEPENDENCIES,
-): Promise<Response | null> {
-	const { env, request, slug, url } = args;
-	if (url.pathname !== DATABASE_RUNTIME_ADMIN_PATH) return null;
-
-	if (!(await verifyInternalCmsRequest(request, env))) {
-		return jsonResponse(
-			{
-				ok: false,
-				error: env.CMS_INTERNAL_AUTH_TOKEN
-					? "unauthorized"
-					: "cms-runtime missing CMS_INTERNAL_AUTH_TOKEN",
-			},
-			{ status: 401 },
-		);
-	}
-
-	if (!["GET", "HEAD"].includes(request.method)) {
-		return jsonResponse(
-			{ ok: false, error: "method not allowed" },
-			{ status: 405, headers: { Allow: "GET, HEAD" } },
-		);
-	}
-
-	const bundle = await dependencies.lookupActiveBundle(env, slug);
-	let activeBundleReport: ActiveBundleRuntimeReport | null = null;
-	if (bundle) {
-		const { mainModule, modules } = await dependencies.loadBundleModules(
-			env,
-			bundle.r2Prefix,
-		);
-		activeBundleReport = {
-			...detectBundleDatabaseAdapter(modules),
-			mainModule,
-			moduleCount: Object.keys(modules).length,
-		};
-	}
-
-	return jsonResponse({
-		ok: true,
-		slug,
-		databaseRuntime: {
-			currentBackend: "durableObjects",
-			durableObjectName: slug,
-		},
-		activeBundle: bundle
-			? {
-					version: bundle.version,
-					r2Prefix: bundle.r2Prefix,
-					etag: bundle.etag,
-					mainModule: activeBundleReport?.mainModule ?? bundle.mainModule,
-					moduleCount: activeBundleReport?.moduleCount ?? null,
-					databaseAdapter: activeBundleReport?.adapter ?? "unknown",
-					databaseAdapterEvidence: activeBundleReport?.evidence ?? [],
-				}
-			: null,
-	});
 }
