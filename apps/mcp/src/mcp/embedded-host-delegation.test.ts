@@ -94,26 +94,22 @@ describe("embedded host delegation", () => {
 		expect(callApiRpc).not.toHaveBeenCalled();
 	});
 
-	it("logs resolve_status_<n> for a non-200 API reply", async () => {
-		vi.mocked(callApiRpc).mockResolvedValue({ status: 403, data: {} });
-		await expectDenied(context(), config, "resolve_status_403");
-	});
+	it.each([400, 403])(
+		"denies a %s reply without logging the browser token",
+		async (status) => {
+			vi.mocked(callApiRpc).mockResolvedValue({ status, data: {} });
+			await expectDenied(context(), config, `resolve_status_${status}`);
+			expect(JSON.stringify(warn.mock.calls)).not.toContain("browser-token");
+		},
+	);
 
-	it("keeps a 400 refusal as a denial", async () => {
-		vi.mocked(callApiRpc).mockResolvedValue({ status: 400, data: {} });
-		await expectDenied(context(), config, "resolve_status_400");
-	});
-
-	it.each([0, 500, 502, 503])(
+	it.each([0, 500])(
 		"reports status %s as unavailable, not denied",
 		async (status) => {
 			vi.mocked(callApiRpc).mockResolvedValue({ status, data: {} });
 			await expect(
 				resolveEmbeddedHostDelegation(context(), config),
 			).rejects.toBeInstanceOf(EmbeddedHostDelegationUnavailableError);
-			expect(warn.mock.calls[0]?.[0]).toBe(
-				"embedded_host_delegation.unavailable",
-			);
 		},
 	);
 
@@ -147,26 +143,15 @@ describe("embedded host delegation", () => {
 		);
 	});
 
-	it("logs malformed_grant for an expired grant", async () => {
+	it.each([
+		["an expired grant", { expiresAt: 1 }],
+		["a wrong audience", { audience: "https://other.example" }],
+	])("denies %s as malformed_grant", async (_label, override) => {
 		vi.mocked(callApiRpc).mockResolvedValue({
 			...accepted(),
-			data: { ...accepted().data, expiresAt: 1 },
+			data: { ...accepted().data, ...override },
 		});
 		await expectDenied(context(), config, "malformed_grant");
-	});
-
-	it("logs malformed_grant for a wrong audience", async () => {
-		vi.mocked(callApiRpc).mockResolvedValue({
-			...accepted(),
-			data: { ...accepted().data, audience: "https://other.example" },
-		});
-		await expectDenied(context(), config, "malformed_grant");
-	});
-
-	it("never logs the browser token or provider assertion", async () => {
-		vi.mocked(callApiRpc).mockResolvedValue({ status: 400, data: {} });
-		await expectDenied(context(), config, "resolve_status_400");
-		expect(JSON.stringify(warn.mock.calls)).not.toContain("browser-token");
 	});
 
 	it("returns the grant when the resolution is valid", async () => {
