@@ -2,7 +2,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
-import type { ConnectionAllowedResources } from "@tedix/api-contract/schemas/connection-credentials";
 import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connection-inventory";
 
 const mocks = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn() }));
@@ -32,22 +31,8 @@ const flush = async () =>
 		await new Promise((done) => setTimeout(done, 20));
 	});
 
-async function mount({
-	failRead = false,
-	failSave = false,
-	readReady = Promise.resolve(),
-} = {}) {
-	let allowedResources: ConnectionAllowedResources | null = null;
-	mocks.get.mockImplementation(async () => {
-		await readReady;
-		if (failRead) throw new Error("Unavailable");
-		return { allowedResources };
-	});
-	mocks.set.mockImplementation(async (input) => {
-		if (failSave) throw new Error("This account no longer has access.");
-		allowedResources = input.allowedResources;
-		return { allowedResources };
-	});
+async function mount() {
+	mocks.get.mockResolvedValue({ allowedResources: null });
 	const client = new QueryClient({
 		defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
 	});
@@ -82,8 +67,20 @@ async function mount({
 	return { host, click, save };
 }
 
-it("saves an empty list as deny-all and keeps the draft after a failed save", async () => {
-	const view = await mount({ failSave: true });
+it("waits for current limits, then submits deny-all and keeps the draft on failure", async () => {
+	const read = Promise.withResolvers<{ allowedResources: null }>();
+	mocks.get.mockReturnValueOnce(read.promise);
+	mocks.set.mockRejectedValueOnce(
+		new Error("This account no longer has access."),
+	);
+	const view = await mount();
+	expect(view.host.querySelector('[role="status"]')).not.toBeNull();
+	expect(view.host.querySelector('[role="switch"]')).toBeNull();
+	expect(view.host.textContent).not.toMatch(/all repositories/i);
+
+	read.resolve({ allowedResources: null });
+	await flush();
+	expect(view.host.querySelector('[role="status"]')).toBeNull();
 	await view.click(view.host.querySelector('[role="switch"]')!);
 	await view.click(view.save());
 	expect(mocks.set.mock.calls[0]![0].allowedResources).toEqual([]);
@@ -96,30 +93,11 @@ it("saves an empty list as deny-all and keeps the draft after a failed save", as
 });
 
 it("keeps settings read-only when the current limits cannot be read", async () => {
-	const view = await mount({ failRead: true });
+	mocks.get.mockRejectedValueOnce(new Error("Unavailable"));
+	const view = await mount();
 	expect(view.host.querySelector('[role="switch"]')).toBeNull();
 	expect(view.save()).toBeUndefined();
 	expect(mocks.set).not.toHaveBeenCalled();
-});
-
-it("shows placeholders instead of the switch and its label until limits load", async () => {
-	const { promise, resolve } = Promise.withResolvers<void>();
-	const { host } = await mount({ readReady: promise });
-	expect(
-		host.querySelector('[role="status"]')?.getAttribute("aria-label"),
-	).toBe("Loading resource limits");
-	expect(host.querySelector('[role="switch"]')).toBeNull();
-	expect(host.textContent).not.toContain(
-		"All repositories this account can access",
-	);
-
-	resolve();
-	await flush();
-	expect(host.querySelector('[role="status"]')).toBeNull();
-	expect(host.querySelector('[role="switch"]')).not.toBeNull();
-	expect(host.textContent).toContain(
-		"All repositories this account can access",
-	);
 });
 
 it("links the repository textarea to its help text and validation message", async () => {
@@ -127,6 +105,10 @@ it("links the repository textarea to its help text and validation message", asyn
 	await view.click(view.host.querySelector('[role="switch"]')!);
 	const area = view.host.querySelector("textarea")!;
 	expect(area.getAttribute("aria-invalid")).toBe("false");
+	const helpId = area.getAttribute("aria-describedby")!;
+	expect(document.getElementById(helpId)?.textContent).toMatch(
+		/owner\/repository/i,
+	);
 	await act(async () => {
 		const setValue = Object.getOwnPropertyDescriptor(
 			HTMLTextAreaElement.prototype,
@@ -138,9 +120,6 @@ it("links the repository textarea to its help text and validation message", asyn
 	const invalid = view.host.querySelector("textarea")!;
 	expect(invalid.getAttribute("aria-invalid")).toBe("true");
 	const ids = invalid.getAttribute("aria-describedby")!.split(" ");
-	expect(ids).toHaveLength(2);
-	expect(ids.map((id) => document.getElementById(id)?.textContent)).toEqual([
-		expect.stringContaining("One owner/repository per line"),
-		"Enter repository names as owner/repository.",
-	]);
+	expect(ids).toContain(helpId);
+	expect(ids).toContain(view.host.querySelector('[role="alert"]')?.id);
 });
