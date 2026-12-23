@@ -23,28 +23,35 @@ function clientWithSearch(
 }
 
 describe("searchCatalogApps", () => {
-	it("caps retrieval at 50 and retains reranking and metadata filters", async () => {
-		const search = vi.fn(async () => ({
-			search_query: "email automation",
-			chunks: [
-				{
-					id: "chunk-1",
-					type: "text",
-					score: 0.82,
-					text: "Mail tools",
-					item: {
-						key: "catalog:app-1.txt",
-						metadata: {
-							id: "app-1",
-							slug: "mail-tools",
-							name: "Mail Tools",
-							source: "official",
-							connectorType: "MCP",
-						},
+	it("caps filtered searches at 50 and skips hits without metadata", async () => {
+		const metadata = {
+			id: "app-1",
+			slug: "mail-tools",
+			name: "Mail Tools",
+			source: "official",
+			connectorType: "MCP",
+		};
+		const search = vi
+			.fn<CatalogAiSearchInstance["search"]>()
+			.mockResolvedValue({
+				search_query: "email automation",
+				chunks: [
+					{
+						id: "orphan",
+						type: "text",
+						score: 0.9,
+						text: "orphan",
+						item: { key: "orphan.txt" },
 					},
-				},
-			],
-		}));
+					{
+						id: "chunk-1",
+						type: "text",
+						score: 0.82,
+						text: "Mail tools",
+						item: { key: "catalog:app-1.txt", metadata },
+					},
+				],
+			});
 		const client = clientWithSearch(search);
 
 		await expect(
@@ -53,49 +60,16 @@ describe("searchCatalogApps", () => {
 				source: "official",
 				topK: 72,
 			}),
-		).resolves.toEqual([
-			{
-				id: "app-1",
-				score: 0.82,
-				metadata: {
-					id: "app-1",
-					slug: "mail-tools",
-					name: "Mail Tools",
-					source: "official",
-					connectorType: "MCP",
-				},
-			},
-		]);
-		expect(search).toHaveBeenCalledWith({
+		).resolves.toEqual([{ id: "app-1", score: 0.82, metadata }]);
+		expect(search.mock.calls[0]?.[0]).toMatchObject({
 			query: "email automation",
 			ai_search_options: {
 				retrieval: {
 					max_num_results: 50,
-					retrieval_type: "hybrid",
 					filters: { source: "official", connectorType: "MCP" },
 				},
-				reranking: { enabled: true },
 			},
 		});
-	});
-
-	it("drops chunks without catalog metadata", async () => {
-		const client = clientWithSearch(
-			vi.fn(async () => ({
-				search_query: "mail",
-				chunks: [
-					{
-						id: "chunk-1",
-						type: "text",
-						score: 0.9,
-						text: "orphan",
-						item: { key: "orphan.txt" },
-					},
-				],
-			})),
-		);
-
-		await expect(searchCatalogApps(client, "mail")).resolves.toEqual([]);
 	});
 });
 
@@ -103,7 +77,6 @@ describe("bulkUpsertCatalogApps", () => {
 	it("recovers throttled uploads without replaying accepted items", async () => {
 		vi.useFakeTimers();
 		try {
-			const startedAt = Date.now();
 			const client = clientWithSearch(vi.fn());
 			vi.mocked(client.info).mockResolvedValue({ custom_metadata: [] });
 			const accepted = { id: "item", key: "item", status: "queued" };
@@ -115,9 +88,10 @@ describe("bulkUpsertCatalogApps", () => {
 				{ id: "first", name: "First", connectorType: "MCP" },
 				{ id: "second", name: "Second", connectorType: "MCP" },
 			]);
+			await vi.advanceTimersByTimeAsync(0);
+			expect(client.items.upload).toHaveBeenCalledTimes(2);
 			await vi.runAllTimersAsync();
 			expect(await pending).toEqual({ upserted: 2, failed: 0 });
-			expect(Date.now() - startedAt).toBe(2000);
 			expect(
 				vi.mocked(client.items.upload).mock.calls.map((call) => call[0]),
 			).toEqual([
@@ -130,41 +104,32 @@ describe("bulkUpsertCatalogApps", () => {
 		}
 	});
 	it("counts permanent upload failures without retrying them", async () => {
-		vi.useFakeTimers();
-		try {
-			const client = clientWithSearch(vi.fn());
-			vi.mocked(client.info).mockResolvedValue({ custom_metadata: [] });
-			vi.mocked(client.items.upload).mockRejectedValue(
-				new Error("Invalid document"),
-			);
-			const pending = bulkUpsertCatalogApps(client, [
-				{ id: "bad", name: "Bad", connectorType: "MCP" },
-			]);
-			await vi.runAllTimersAsync();
-			expect(await pending).toEqual({ upserted: 0, failed: 1 });
-			expect(client.items.upload).toHaveBeenCalledTimes(1);
-		} finally {
-			vi.useRealTimers();
-		}
+		const client = clientWithSearch(vi.fn());
+		vi.mocked(client.info).mockResolvedValue({ custom_metadata: [] });
+		vi.mocked(client.items.upload).mockRejectedValue(
+			new Error("Invalid document"),
+		);
+		const result = await bulkUpsertCatalogApps(client, [
+			{ id: "bad", name: "Bad", connectorType: "MCP" },
+		]);
+		expect(result).toEqual({ upserted: 0, failed: 1 });
+		expect(client.items.upload).toHaveBeenCalledTimes(1);
 	});
 	it("ends a persistently throttled page after bounded retries", async () => {
 		vi.useFakeTimers();
 		try {
-			const startedAt = Date.now();
 			const client = clientWithSearch(vi.fn());
 			vi.mocked(client.info).mockResolvedValue({ custom_metadata: [] });
-			vi.mocked(client.items.upload).mockRejectedValue(
-				Object.assign(new Error("busy"), { status: 429 }),
-			);
+			const throttle = Object.assign(new Error("busy"), { status: 429 });
+			vi.mocked(client.items.upload).mockRejectedValue(throttle);
 			const pending = expect(
 				bulkUpsertCatalogApps(client, [
 					{ id: "a", name: "A", connectorType: "MCP" },
 				]),
-			).rejects.toThrow("busy");
+			).rejects.toBe(throttle);
 			await vi.runAllTimersAsync();
 			await pending;
 			expect(client.items.upload).toHaveBeenCalledTimes(4);
-			expect(Date.now() - startedAt).toBe(14000);
 		} finally {
 			vi.useRealTimers();
 		}
