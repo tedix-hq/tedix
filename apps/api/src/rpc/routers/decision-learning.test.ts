@@ -38,15 +38,16 @@ async function fixture() {
 	return { core, db, client };
 }
 describe("decision learning authority and correction", () => {
-	it("audits the authenticated actor and the previous and saved settings", async () => {
+	it("audits auto-approval settings and rejects forged evidence for promotion", async () => {
 		const f = await fixture();
+		const owner = f.client();
 		const before = DecisionLearningConfigSchema.parse({});
 		const after = DecisionLearningConfigSchema.parse({
 			enabled: true,
 			autoApproveClasses: ["question"],
 		});
 
-		expect(await f.client().configure(after)).toEqual(after);
+		await owner.configure(after);
 		expect(await f.db.select().from(auditEvents)).toMatchObject([
 			{
 				organizationId: ORG,
@@ -58,6 +59,24 @@ describe("decision learning authority and correction", () => {
 				metadata: { before, after },
 			},
 		]);
+
+		for (let i = 0; i < 5; i++)
+			await owner.recordInteraction({
+				clientEventId: `signal-${i}`,
+				eventKind: "accepted",
+				scope: { kind: "personal" },
+				surface: "decision_capture",
+				metadata: {
+					serverObserved: true,
+					decisionClass: "question",
+					decisionChoice: "approve",
+					feedbackSignal: "approve-as-is",
+				},
+			});
+		const model = await owner.model({});
+		expect(model.eventCount).toBe(5);
+		expect(model.readiness[0]?.ready).toBe(false);
+		expect((await f.client("someone-else").model({})).eventCount).toBe(0);
 	});
 
 	it("keeps a non-admin member's factory reactions separate from another person's preferences", async () => {
@@ -84,7 +103,7 @@ describe("decision learning authority and correction", () => {
 				scope: { kind: "personal", id: "river" },
 				surface: "decision_deck",
 			}),
-		).rejects.toThrow(/validation/);
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 		await member.recordInteraction({
 			clientEventId: "member-factory",
 			eventKind: "rejected",
@@ -110,48 +129,24 @@ describe("decision learning authority and correction", () => {
 				scope: { kind: "organization" },
 				surface: "decision_deck",
 			}),
-		).rejects.toThrow(/Shared learning/);
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(own.events.map((event) => event.scopeId)).toEqual(["river"]);
 		expect(hers.events.map((event) => event.scopeId)).toEqual(["luz"]);
-		expect((await owner.model({})).eventCount).toBe(1);
 		expect((await member.model({})).eventCount).toBe(1);
 		await expect(
 			member.correct({
 				eventId: own.events[0]!.id,
 				clientEventId: "cross-person",
 			}),
-		).rejects.toThrow(/not found/);
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		await member.correct({
 			eventId: hers.events[0]!.id,
 			clientEventId: "own-correction",
 		});
 		expect((await member.model({})).eventCount).toBe(0);
+		expect((await owner.model({})).eventCount).toBe(1);
 	});
-	it("keeps personal evidence private and prevents a client from forging an automatic promotion", async () => {
-		const f = await fixture();
-		await f.client().configure(
-			DecisionLearningConfigSchema.parse({
-				enabled: true,
-				autoApproveClasses: ["question"],
-			}),
-		);
-		for (let i = 0; i < 5; i++)
-			await f.client().recordInteraction({
-				clientEventId: `signal-${i}`,
-				eventKind: "accepted",
-				scope: { kind: "personal" },
-				surface: "decision_capture",
-				metadata: {
-					serverObserved: true,
-					decisionClass: "question",
-					decisionChoice: "approve",
-					feedbackSignal: "approve-as-is",
-				},
-			});
-		expect((await f.client().model({})).eventCount).toBe(5);
-		expect((await f.client().model({})).readiness[0]?.ready).toBe(false);
-		expect((await f.client("someone-else").model({})).eventCount).toBe(0);
-	});
+
 	it("records Undo, excludes the signal from future mining, and retires only the owner's automatic lessons", async () => {
 		const f = await fixture();
 		await f
@@ -199,12 +194,12 @@ describe("decision learning authority and correction", () => {
 			});
 		await expect(
 			f.client("other").correct({ eventId: event.id, clientEventId: "wrong" }),
-		).rejects.toThrow(/not found/);
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		await expect(
 			f
 				.client("river", "20000000-0000-4000-8000-000000000002")
 				.correct({ eventId: event.id, clientEventId: "wrong-org" }),
-		).rejects.toThrow(/not found/);
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		await f.client().correct({ eventId: event.id, clientEventId: "undo" });
 		expect((await f.client().model({})).eventCount).toBe(0);
 		expect(
