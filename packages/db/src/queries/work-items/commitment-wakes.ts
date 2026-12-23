@@ -7,149 +7,21 @@ import {
 	isNotNull,
 	lt,
 	lte,
-	or,
 	sql,
-	type SQL,
-	type SQLWrapper,
 } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
 import { jsonParameter, jsonRead } from "../../core-store/dialect";
 import { chunkForBoundParams } from "../../utils/batch";
 import {
-	platformCronCheckpoints,
-	platformCronExecutions,
-} from "../../schema/platform-cron-executions";
-import {
 	commitmentWakeOutbox,
 	type CommitmentWakeSource,
 } from "../../schema/commitment-wake-outbox";
 import { type CommitmentChange, binary } from "./commitment-changes";
-
-export type CommitmentWakeCursor = NonNullable<
-	typeof platformCronCheckpoints.$inferSelect.cursor
->;
-
-const RETRY_PREFIX = "commitment-wakes:retry:";
-
-/** A stored page cursor that is absent or strictly before the next one. */
-function cursorBefore(
-	db: object,
-	column: SQLWrapper,
-	cursor: CommitmentWakeCursor,
-): SQL {
-	const field = (name: string) => binary(db, jsonRead(db, column, [name]));
-	return sql`(${column} IS NULL OR (${field("changedAt")}, ${field("key")}, ${field("tediId")}) < (${cursor.changedAt}, ${cursor.key}, ${cursor.tediId}))`;
-}
-
-/** Retry pointers reuse the scan checkpoint store; the events remain canonical. */
-export async function retainCommitmentWakePage(
-	db: DbClient,
-	through: string,
-	cursor: CommitmentWakeCursor | null,
-): Promise<void> {
-	await db
-		.insert(coreTable(db, platformCronCheckpoints))
-		.values({
-			scheduleId: `${RETRY_PREFIX}${through}:${JSON.stringify(cursor)}`,
-			through,
-			cursor,
-		})
-		.onConflictDoNothing();
-}
-
-export async function listCommitmentWakeRetryPages(db: DbClient) {
-	const checkpoints = coreTable(db, platformCronCheckpoints);
-	return db
-		.select()
-		.from(checkpoints)
-		.where(
-			sql`${binary(db, checkpoints.scheduleId)} >= ${RETRY_PREFIX} AND ${binary(db, checkpoints.scheduleId)} < ${RETRY_PREFIX + "~"}`,
-		)
-		.orderBy(binary(db, checkpoints.scheduleId))
-		.limit(10);
-}
-
-export async function removeCommitmentWakeRetryPage(
-	db: DbClient,
-	scheduleId: string,
-) {
-	const checkpoints = coreTable(db, platformCronCheckpoints);
-	await db.delete(checkpoints).where(eq(checkpoints.scheduleId, scheduleId));
-}
-
-export async function getCommitmentWakeCursor(
-	db: DbClient,
-	after: string,
-): Promise<CommitmentWakeCursor | null> {
-	const checkpoints = coreTable(db, platformCronCheckpoints);
-	const [row] = await db
-		.select({ cursor: checkpoints.cursor })
-		.from(checkpoints)
-		.where(
-			sql`${checkpoints.scheduleId} = 'commitment-wakes' AND ${checkpoints.through} = ${after}`,
-		)
-		.limit(1);
-	return row?.cursor ?? null;
-}
-
-export async function advanceCommitmentWakeCursor(
-	db: DbClient,
-	after: string,
-	cursor: CommitmentWakeCursor,
-): Promise<void> {
-	const checkpoints = coreTable(db, platformCronCheckpoints);
-	await db.update(checkpoints).set({ cursor }).where(sql`
-		${checkpoints.scheduleId} = 'commitment-wakes' AND ${checkpoints.through} = ${after}
-		AND ${cursorBefore(db, checkpoints.cursor, cursor)}`);
-}
-
-export async function lastCommitmentWakeCheckpoint(
-	db: DbClient,
-): Promise<string | null> {
-	const checkpoints = coreTable(db, platformCronCheckpoints);
-	const executions = coreTable(db, platformCronExecutions);
-	const [cursor] = await db
-		.select()
-		.from(checkpoints)
-		.where(eq(checkpoints.scheduleId, "commitment-wakes"))
-		.limit(1);
-	if (cursor) return cursor.through;
-	const [row] = await db
-		.select({
-			successful: sql<
-				string | null
-			>`max(CASE WHEN ${executions.status} = 'success' THEN ${executions.scheduledAt} END)`.as(
-				"successful",
-			),
-			firstFire: sql<string | null>`min(${executions.scheduledAt})`.as(
-				"firstFire",
-			),
-		})
-		.from(executions)
-		.where(eq(executions.scheduleId, "commitment-wakes"));
-	const legacy = row?.successful ?? row?.firstFire;
-	if (!legacy) return null;
-	// Success covered the eligible boundary; a first failed fire also owes its initial window.
-	const eligible =
-		Math.floor((Date.parse(legacy) - 30_000) / 120_000) * 120_000;
-	return new Date(eligible - (row?.successful ? 0 : 120_000)).toISOString();
-}
-
-export async function advanceCommitmentWakeCheckpoint(
-	db: DbClient,
-	through: string,
-): Promise<void> {
-	const checkpoints = coreTable(db, platformCronCheckpoints);
-	await db
-		.insert(checkpoints)
-		.values({ scheduleId: "commitment-wakes", through })
-		.onConflictDoUpdate({
-			target: checkpoints.scheduleId,
-			set: { through, cursor: null },
-			setWhere: sql`${checkpoints.through} < ${through}`,
-		});
-}
+import {
+	type CommitmentWakeCursor,
+	commitmentWakeCursorBefore,
+} from "./commitment-wake-cursor";
 
 export type CommitmentWakeDueRow = typeof commitmentWakeOutbox.$inferSelect;
 
@@ -289,7 +161,7 @@ export async function recordCommitmentWakeProgress(
 				eq(outbox.dueAt, row.dueAt),
 				// A duplicate queue delivery cannot move the page cursor backwards.
 				cursor
-					? cursorBefore(db, outbox.cursor, cursor)
+					? commitmentWakeCursorBefore(db, outbox.cursor, cursor)
 					: row.cursor
 						? sql`${outbox.cursor} = ${jsonParameter(db, row.cursor)}`
 						: isNull(outbox.cursor),

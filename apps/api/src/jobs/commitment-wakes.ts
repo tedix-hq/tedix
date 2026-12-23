@@ -27,11 +27,15 @@ import {
 	advanceCommitmentWakeCheckpoint,
 	advanceCommitmentWakeCursor,
 	getCommitmentWakeCursor,
-	retainCommitmentWakePage,
-	listCommitmentWakeRetryPages,
-	removeCommitmentWakeRetryPage,
 	lastCommitmentWakeCheckpoint,
 	type CommitmentWakeCursor,
+} from "@tedix/db/queries/work-items/commitment-wake-cursor";
+import {
+	listCommitmentWakeRetryPages,
+	removeCommitmentWakeRetryPage,
+	retainCommitmentWakePage,
+} from "@tedix/db/queries/work-items/commitment-wake-retry-pages";
+import {
 	type CommitmentWakeDueRow,
 	isCommitmentSessionWake,
 	recordCommitmentWakeProgress,

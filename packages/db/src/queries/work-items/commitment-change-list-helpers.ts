@@ -2,9 +2,9 @@ import { and, eq, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import type { CommitmentWakeSource } from "../../schema/commitment-wake-outbox";
 import { binary, type CommitmentChange } from "./commitment-changes";
+import type { CommitmentWakeCursor } from "./commitment-wake-cursor";
 import {
 	isCommitmentSessionWake,
-	type CommitmentWakeCursor,
 	type CommitmentWakeDueRow,
 } from "./commitment-wakes";
 

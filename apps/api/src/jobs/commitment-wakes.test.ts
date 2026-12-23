@@ -16,9 +16,9 @@ import { listCommitmentChanges } from "@tedix/db/queries/work-items/commitment-c
 import {
 	advanceCommitmentWakeCheckpoint,
 	getCommitmentWakeCursor,
-	listCommitmentWakeRetryPages,
 	lastCommitmentWakeCheckpoint,
-} from "@tedix/db/queries/work-items/commitment-wakes";
+} from "@tedix/db/queries/work-items/commitment-wake-cursor";
+import { listCommitmentWakeRetryPages } from "@tedix/db/queries/work-items/commitment-wake-retry-pages";
 import { migratedCoreFixture, seedUnchecked } from "../../test/core-postgres";
 import {
 	MIN_COMMITMENT_WAKE_INTERVAL_MS,

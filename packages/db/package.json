@@ -1029,6 +1029,8 @@
 		"./queries/work-items/commitment-changes": "./src/queries/work-items/commitment-changes.ts",
 		"./queries/work-items/commitment-digests": "./src/queries/work-items/commitment-digests.ts",
 		"./queries/work-items/commitment-change-list": "./src/queries/work-items/commitment-change-list.ts",
+		"./queries/work-items/commitment-wake-cursor": "./src/queries/work-items/commitment-wake-cursor.ts",
+		"./queries/work-items/commitment-wake-retry-pages": "./src/queries/work-items/commitment-wake-retry-pages.ts",
 		"./queries/work-items/commitment-wakes": "./src/queries/work-items/commitment-wakes.ts",
 		"./queries/work-items/stall-recovery": "./src/queries/work-items/stall-recovery.ts",
 		"./queries/work-items/continuity-history": "./src/queries/work-items/continuity-history.ts",

@@ -33,7 +33,7 @@ import {
 	compareCommitmentChanges,
 	type CommitmentChangeSource,
 } from "./commitment-change-list-helpers";
-import type { CommitmentWakeCursor } from "./commitment-wakes";
+import type { CommitmentWakeCursor } from "./commitment-wake-cursor";
 
 /** Queue reads seek one canonical source; catch-up reads indexed time windows. */
 export async function listCommitmentChanges(
