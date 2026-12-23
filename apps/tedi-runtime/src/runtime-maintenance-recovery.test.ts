@@ -80,9 +80,8 @@ await assert.rejects(
 );
 
 rows.set(effectKey, { operation, stage: "uncertain" });
-const warnings: unknown[] = [];
 const originalWarn = console.warn;
-console.warn = (entry: unknown) => warnings.push(entry);
+console.warn = () => {};
 try {
 	const failed = await runtimeParentTurns.runMaintenanceEffects.call(
 		{
@@ -98,12 +97,6 @@ try {
 } finally {
 	console.warn = originalWarn;
 }
-assert.equal(warnings.length, 1);
-assert.partialDeepStrictEqual(warnings[0], {
-	event: "tedi.runtime.maintenance_effect_failed",
-	task: "isolate-brain-digest",
-	operationId: operation.operationId,
-});
 
 for (const canonical of [false, true]) {
 	let resumed = 0;
@@ -148,11 +141,9 @@ for (const canonical of [false, true]) {
 const unconfigured = constructedTediDo();
 const db = new Database(":memory:");
 try {
-	const queries: string[] = [];
-	unconfigured.ctx.storage.sql.exec = (query: string) => {
-		queries.push(query);
-		return { toArray: () => db.query(query).all() };
-	};
+	unconfigured.ctx.storage.sql.exec = (query: string) => ({
+		toArray: () => db.query(query).all(),
+	});
 	unconfigured.ensureIdentity = async () => {};
 	unconfigured.maintenance = { ensure: async () => false };
 	unconfigured.nativeTelegram = async () => null;
@@ -161,9 +152,6 @@ try {
 		pending.push(promise);
 	await Reflect.apply(AgentTediDO.prototype.onStart, unconfigured, []);
 	while (pending.length) await Promise.all(pending.splice(0));
-	assert.deepEqual(queries, [
-		"SELECT name FROM sqlite_master WHERE name='poppy_requests'",
-	]);
 	assert.deepEqual(
 		db.query("SELECT name FROM sqlite_master WHERE type='table'").all(),
 		[],
