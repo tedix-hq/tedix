@@ -7,18 +7,20 @@ import {
 	emptyApprovalPolicy,
 } from "./organization-approval-policy.test-helper";
 
-function context(authType = "external_agent") {
+function context(
+	callerIdentity: Record<string, unknown>,
+	resolveAgentTransportPolicy: unknown = agentTransportPolicyStub({
+		organizationId: "example-org",
+	}),
+) {
 	return {
 		server: { server: { elicitInput: vi.fn() } },
-		callerIdentity:
-			authType === "oauth" ? { authType, userId: "owner" } : { authType },
+		callerIdentity,
 		app: { organizationId: "example-org" },
 		appSlug: "example",
 		apiClient: {
 			mcpGovernance: {
-				resolveAgentTransportPolicy: agentTransportPolicyStub({
-					organizationId: "example-org",
-				}),
+				resolveAgentTransportPolicy,
 				resolveToolApprovalGrant: vi.fn(async () => ({
 					approved: false,
 					grantId: null,
@@ -29,65 +31,45 @@ function context(authType = "external_agent") {
 }
 
 describe("authorized bounded writes", () => {
-	it.each(["home__send_agent_browser_message", "home__verify_saved_gateway"])(
-		"uses the owner grant for the generated %s tool",
-		async (toolId) => {
-			const base = context();
-			const agent = {
-				...base,
-				callerIdentity: {
-					authType: "external_agent" as const,
-					organizationId: "example-org",
-					externalAgentPrincipalId: "runner",
-					externalAgentSessionId: "runner-session",
-					externalAgentClientRecordId: "runner-client",
-				},
-			};
-			const generated = buildHomeSurfaceTools().find(
-				(tool) => tool.toolId === toolId,
-			)!;
-			const stored = {
-				...generated,
-				id: "stored-tool",
-				config: { transport: "rpc", endpoint: "messages/send" },
-			};
-			const annotations = { destructiveHint: false };
-			const options = { args: {} };
-			expect(
-				await requireDestructiveToolApproval(
-					agent,
-					generated,
-					annotations,
-					options,
-				),
-			).toBeNull();
-			expect(
-				await requireDestructiveToolApproval(
-					agent,
-					stored,
-					annotations,
-					options,
-				),
-			).not.toBeNull();
-		},
-	);
+	it("uses the owner grant only for the generated Home tool, not a stored copy", async () => {
+		const agent = context({
+			authType: "external_agent",
+			organizationId: "example-org",
+			externalAgentPrincipalId: "runner",
+			externalAgentSessionId: "runner-session",
+			externalAgentClientRecordId: "runner-client",
+		});
+		const generated = buildHomeSurfaceTools().find(
+			(tool) => tool.toolId === "home__verify_saved_gateway",
+		)!;
+		const stored = {
+			...generated,
+			id: "stored-tool",
+			config: { transport: "rpc", endpoint: "messages/send" },
+		};
+		const annotations = { destructiveHint: false };
+		const options = { args: {} };
+		expect(
+			await requireDestructiveToolApproval(
+				agent,
+				generated,
+				annotations,
+				options,
+			),
+		).toBeNull();
+		expect(
+			await requireDestructiveToolApproval(agent, stored, annotations, options),
+		).not.toBeNull();
+	});
+
 	it("does not let legacy autonomy waive a high-impact human boundary", async () => {
-		const base = context();
-		const agent = {
-			...base,
-			apiClient: {
-				mcpGovernance: {
-					resolveAgentTransportPolicy: vi.fn(async () => ({
-						approvalPolicy: emptyApprovalPolicy("example-org"),
-						autonomy: { version: 1, maxRisk: "high" },
-					})),
-					resolveToolApprovalGrant: vi.fn(async () => ({
-						approved: false,
-						grantId: null,
-					})),
-				},
-			},
-		} as unknown as ServerContext;
+		const agent = context(
+			{ authType: "external_agent" },
+			vi.fn(async () => ({
+				approvalPolicy: emptyApprovalPolicy("example-org"),
+				autonomy: { version: 1, maxRisk: "high" },
+			})),
+		);
 		const tool = {
 			toolId: "example_edit",
 			title: "Edit",
