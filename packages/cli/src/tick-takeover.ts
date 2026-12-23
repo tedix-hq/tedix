@@ -1,5 +1,5 @@
 import { basename, dirname } from "node:path";
-import { toolAvailability } from "./scheduler-placement-command";
+import { toolAvailability } from "./scheduler-placement-routing";
 import { reapLaneProcess } from "./lane-process-recovery";
 import { type LocalExecutor } from "./lane-routing";
 import {
