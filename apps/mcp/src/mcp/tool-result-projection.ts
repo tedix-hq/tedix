@@ -13,7 +13,7 @@ import type { RpcToolResult, ToolExecutionContext } from "./handler-types";
 import {
 	OS_GADGET_RUN_ENDPOINT,
 	OS_GADGET_TASK_PREFIX,
-} from "./os-gadget-task";
+} from "./os-gadget-task-identity";
 import type { AppTool, ServerContext } from "./server-context";
 import { buildWidgetUiMeta } from "./tool-execution-preflight";
 import { maskResultText, maskResultValue } from "./tool-result-masking";

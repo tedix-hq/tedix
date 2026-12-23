@@ -7,11 +7,8 @@ import { resolveInternalTransportTimeout } from "./handler-transport-timeouts";
 import type { RpcToolResult, ToolExecutionContext } from "./handler-types";
 import { getByPath } from "./handlers/path-utils";
 import { projectHomeRead } from "./home-read-projection";
-import {
-	linkOsGadgetTask,
-	OS_GADGET_RUN_ENDPOINT,
-	type OsGadgetTaskMarker,
-} from "./os-gadget-task";
+import { linkOsGadgetTask, type OsGadgetTaskMarker } from "./os-gadget-task";
+import { OS_GADGET_RUN_ENDPOINT } from "./os-gadget-task-identity";
 import { readToolConfigExtension } from "./tool-config-extensions";
 import { buildQueryString } from "./utils/query-params";
 import { materializeRestRoute, RestRouteInputError } from "./utils/rest-route";

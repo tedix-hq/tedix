@@ -57,11 +57,11 @@ import {
 	type BuildHomeTaskHandlersInput,
 	buildHomeTaskHandlers,
 } from "./home-task-handlers";
+import { getOsGadgetTaskState } from "./os-gadget-task";
 import {
-	getOsGadgetTaskState,
 	isOsGadgetTaskId,
 	OS_GADGET_RUN_ENDPOINT,
-} from "./os-gadget-task";
+} from "./os-gadget-task-identity";
 import {
 	requireTaskApprovalAnswer,
 	submitTaskApprovalAnswer,
