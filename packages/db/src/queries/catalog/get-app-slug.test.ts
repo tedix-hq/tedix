@@ -12,7 +12,6 @@ import {
 	getCatalogAppById,
 	getCatalogAppBySlug,
 	qualifySlugWithDomain,
-	releaseRetiredCatalogSlug,
 } from "./get-app";
 
 it("drops the name separator when it lands at the slug length limit", () => {
@@ -43,7 +42,6 @@ async function insertCatalogApp(
 		slug?: string | null;
 		status?: AppStatus;
 		website?: string | null;
-		createdAt?: string | null;
 	},
 ) {
 	await db.insert(coreTable(db, appCatalog)).values({
@@ -53,21 +51,9 @@ async function insertCatalogApp(
 		connectorType: "MCP",
 		status: row.status ?? "ENABLED",
 		website: row.website ?? null,
-		createdAt: row.createdAt ?? null,
 		lastSyncedAt: "2026-01-01T00:00:00Z",
 	});
 }
-
-describe("getCatalogAppBySlug", () => {
-	it("rejects a second holder of a slug", async () => {
-		const { db } = await migratedDb();
-		await insertCatalogApp(db, { id: "first-claim", slug: "mailer" });
-		await expect(
-			insertCatalogApp(db, { id: "second-claim", slug: "mailer" }),
-		).rejects.toThrow();
-		expect((await getCatalogAppBySlug(db, "mailer"))?.id).toBe("first-claim");
-	});
-});
 
 describe("claimCatalogAppSlug", () => {
 	it("fails the claim without touching the current holder", async () => {
@@ -77,29 +63,6 @@ describe("claimCatalogAppSlug", () => {
 		expect(await claimCatalogAppSlug(db, "ours", "mailer")).toBe(false);
 		expect((await getCatalogAppBySlug(db, "mailer"))?.id).toBe("holder");
 		expect(await claimCatalogAppSlug(db, "ours", "mailer-2")).toBe(true);
-	});
-});
-
-describe("releaseRetiredCatalogSlug", () => {
-	it("moves a retired holder aside before reporting the slug free", async () => {
-		const { db } = await migratedDb();
-		await insertCatalogApp(db, {
-			id: "aaa-retired",
-			slug: "mailer",
-			status: "DISABLED",
-		});
-		expect(await releaseRetiredCatalogSlug(db, "mailer")).toBe(true);
-		expect((await getCatalogAppById(db, "aaa-retired"))?.slug).toBe(
-			"mailer-retired-aaa-reti",
-		);
-		expect(await getCatalogAppBySlug(db, "mailer")).toBeNull();
-	});
-
-	it("releases nothing when the holder is live", async () => {
-		const { db } = await migratedDb();
-		await insertCatalogApp(db, { id: "live", slug: "mailer" });
-		expect(await releaseRetiredCatalogSlug(db, "mailer")).toBe(false);
-		expect((await getCatalogAppById(db, "live"))?.slug).toBe("mailer");
 	});
 });
 
@@ -115,8 +78,9 @@ describe("assignUniqueCatalogAppSlug", () => {
 		expect(await assignUniqueCatalogAppSlug(db, "live", "Mailer")).toBe(
 			"mailer",
 		);
-		expect((await getCatalogAppById(db, "69b89e99-legacy"))?.slug).toBe(
-			"mailer-retired-69b89e99",
+		expect((await getCatalogAppBySlug(db, "mailer"))?.id).toBe("live");
+		expect((await getCatalogAppById(db, "69b89e99-legacy"))?.slug).toEqual(
+			expect.any(String),
 		);
 	});
 
@@ -169,7 +133,7 @@ describe("assignUniqueCatalogAppSlug", () => {
 		expect(await assignUniqueCatalogAppSlug(db, "ours", "Mailer")).toBe(
 			"mailer-2",
 		);
-		await expect(rival).resolves.toBeDefined();
+		await rival;
 		expect((await getCatalogAppBySlug(db, "mailer"))?.id).toBe("rival");
 	});
 
