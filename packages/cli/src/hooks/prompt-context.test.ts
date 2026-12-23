@@ -12,6 +12,8 @@ const OUTPUT = "22222222-2222-4222-8222-222222222222";
 const REVISION = "33333333-3333-4333-8333-333333333333";
 const ORG = "44444444-4444-4444-8444-444444444444";
 const PROJECT = "66666666-6666-4666-8666-666666666666";
+const OTHER_PROJECT = "77777777-7777-4777-8777-777777777777";
+const WORK = "88888888-8888-4888-8888-888888888888";
 const BINDING: JsonObject = {
 	status: "bound",
 	workspace: "fixture",
@@ -63,6 +65,7 @@ const LESSON = {
 async function run(
 	data: JsonObject,
 	onCatalogRead?: (configDir: string) => void,
+	binding: JsonObject = BINDING,
 ) {
 	const configDir = mkdtempSync(join(tmpdir(), "tedix-prompt-cache-"));
 	const calls: string[][] = [];
@@ -75,7 +78,7 @@ async function run(
 			write: (line) => lines.push(line),
 			read: async (args) => {
 				calls.push(args);
-				if (args.includes("setup")) return structuredClone(BINDING);
+				if (args.includes("setup")) return structuredClone(binding);
 				if (args.includes("auth")) return AUTH;
 				if (args.some((arg) => arg.includes('"catalog":true'))) {
 					onCatalogRead?.(configDir);
@@ -123,6 +126,29 @@ describe("tedix hooks prompt-context", () => {
 			expect(out).toContain("unavailable");
 			expect(out).not.toContain(DATA.shared.text);
 		}
+	});
+
+	test("selected Work may be in another project but not another organization", async () => {
+		const work = (organizationId: string) => ({
+			...DATA,
+			work: {
+				item: {
+					id: WORK,
+					projectId: OTHER_PROJECT,
+					organizationId,
+					disposition: "accepted",
+				},
+				comments: [{ id: "c", workItemId: WORK, body: "Latest update." }],
+				commentCount: 1,
+			},
+		});
+		const binding = { ...BINDING, workItemId: WORK };
+		const same = await run(work(ORG), undefined, binding);
+		expect(same.out).toContain("Latest update.");
+		expect(same.out).toContain(DATA.shared.text);
+		const other = await run(work(WORKSPACE), undefined, binding);
+		expect(other.out).toContain("unavailable");
+		expect(other.out).not.toContain("Latest update.");
 	});
 
 	test.each(["cooldown", "near deadline"] as const)(

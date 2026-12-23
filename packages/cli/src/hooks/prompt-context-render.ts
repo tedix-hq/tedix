@@ -214,8 +214,8 @@ function compose(
 	} else if (binding.workItemId) {
 		const work = data.work;
 		const item = work.item;
-		if (item.id !== binding.workItemId || item.projectId !== binding.projectId)
-			throw new Error("Work project mismatch");
+		// The Work's project may differ from the bound one; its organization may not.
+		if (item.id !== binding.workItemId) throw new Error("Work id mismatch");
 		if (
 			binding.credentialOrganizationId &&
 			item.organizationId !== binding.credentialOrganizationId
