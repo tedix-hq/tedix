@@ -4,11 +4,8 @@ import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import type { WorkspaceEnv, WorkspaceScope } from "./env";
 import { workspaceLog } from "./log";
 import type { ModelPort } from "./model";
-import {
-	COMPATIBILITY_DATE,
-	createLoaderSandbox,
-	SANDBOX_TIMEOUT_MS,
-} from "./sandbox";
+import { SANDBOX_TIMEOUT_MS } from "./sandbox";
+import { createRunnerSandbox } from "./workspace-sandbox-runner";
 import type { AddedMessage, TurnProgress, TurnResult } from "./turn-loop";
 import { turnFailure } from "./turn-failure";
 import { loopbackEnv } from "./workspace-binding-loopback";
@@ -29,7 +26,7 @@ type FacetResult = TurnResult | { stopReason: "failed"; error: string };
  */
 export class TurnFacet extends DurableObject<WorkspaceEnv> {
 	readonly #stop = new AbortController();
-	readonly #sandbox = createLoaderSandbox(this.env.LOADER, COMPATIBILITY_DATE);
+	readonly #sandbox = createRunnerSandbox(this.env);
 
 	/** The parent's Stop: abort the model call and run no further code. */
 	cancel() {

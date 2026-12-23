@@ -36,6 +36,11 @@ export const workspaceInstallationManifest: InstallationManifest = {
 				},
 				{
 					kind: "durable-object",
+					name: "SANDBOX_RUNNER",
+					resource: "workspace-sandbox-runner",
+				},
+				{
+					kind: "durable-object",
 					name: "TEDI_AGENT",
 					resource: "tedi-agent-state",
 				},
@@ -148,6 +153,15 @@ export const workspaceInstallationManifest: InstallationManifest = {
 			provisioning: "create",
 			requirement: "required",
 			className: "WorkspaceDO",
+			scriptName: resolved("acme-workspace-storage"),
+			storage: "sqlite",
+		},
+		{
+			id: "workspace-sandbox-runner",
+			kind: "durable-object",
+			provisioning: "create",
+			requirement: "required",
+			className: "WorkspaceSandboxRunner",
 			scriptName: resolved("acme-workspace-storage"),
 			storage: "sqlite",
 		},

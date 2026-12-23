@@ -14,6 +14,7 @@ installCoreChangeSink((changes) =>
 );
 
 export { WorkspaceDO } from "./do";
+export { WorkspaceSandboxRunner } from "./workspace-sandbox-runner";
 export { TurnFacet } from "./workspace-turn-facet";
 export { WorkspaceBindingLoopback } from "./workspace-binding-loopback";
 export { OrganizationLogStore } from "./organization-log";

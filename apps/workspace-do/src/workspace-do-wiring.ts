@@ -41,7 +41,7 @@ import { type WorkspaceImageAttachment } from "./attachments";
 import { SqlActivityRecords } from "./activity-records";
 import type { TurnRequest, WorkspaceEnv, WorkspaceScope } from "./env";
 import { workspaceLog, type WorkspaceLogFields } from "./log";
-import { COMPATIBILITY_DATE, createLoaderSandbox } from "./sandbox";
+import { createRunnerSandbox } from "./workspace-sandbox-runner";
 import type { WaitingApproval, WireControlFrame } from "./wire-control-frames";
 import { createWorkspaceSocket } from "./workspace-socket";
 import { createWorkspaceTurnPolicy } from "./workspace-turn-policy";
@@ -69,7 +69,7 @@ export function wireWorkspaceDo(
 		onlyOpenableBy,
 	);
 	const activityRecords = new SqlActivityRecords(store);
-	const sandbox = createLoaderSandbox(env.LOADER, COMPATIBILITY_DATE);
+	const sandbox = createRunnerSandbox(env);
 	const running = new Map<string, AbortController>();
 	const deciding = new Map<string, Promise<void>>();
 	const turnPolicies = new Map<string, TurnPolicy>();

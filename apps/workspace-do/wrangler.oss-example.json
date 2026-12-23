@@ -38,6 +38,10 @@
 		{
 			"tag": "v3",
 			"new_sqlite_classes": ["OrganizationInteractionStore"]
+		},
+		{
+			"tag": "v4",
+			"new_sqlite_classes": ["WorkspaceSandboxRunner"]
 		}
 	],
 	"account_id": "example-cloudflare-account",
@@ -76,6 +80,10 @@
 	],
 	"durable_objects": {
 		"bindings": [
+			{
+				"name": "SANDBOX_RUNNER",
+				"class_name": "WorkspaceSandboxRunner"
+			},
 			{
 				"name": "TEDI_AGENT",
 				"class_name": "AgentTediDO",

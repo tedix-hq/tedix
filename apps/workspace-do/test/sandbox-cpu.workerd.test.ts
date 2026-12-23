@@ -2,8 +2,7 @@ import { env } from "cloudflare:test";
 import { expect, test } from "vite-plus/test";
 import type { WorkspaceEnv } from "../src/env";
 import {
-	COMPATIBILITY_DATE,
-	createLoaderSandbox,
+	runLoadedSandbox,
 	SANDBOX_CPU_MS,
 	sandboxCpuError,
 } from "../src/sandbox";
@@ -30,21 +29,20 @@ function loaderThat(
 
 test("the sandbox asks the loader for a CPU limit and still runs normal code", async () => {
 	const manifests: WorkerLoaderWorkerCode[] = [];
-	const sandbox = createLoaderSandbox(
+	const result = await runLoadedSandbox(
 		loaderThat(manifests, (code) => testEnv.LOADER.load(code)),
-		COMPATIBILITY_DATE,
+		{
+			code: "export default async () => 6 * 7",
+			env: {},
+		},
 	);
-	const result = await sandbox.run({
-		code: "export default async () => 6 * 7",
-		env: {},
-	});
 	expect(result).toMatchObject({ ok: true, result: 42 });
 	expect(manifests).toHaveLength(1);
 	expect(manifests[0]?.limits).toEqual({ cpuMs: SANDBOX_CPU_MS });
 });
 
 test("code that exceeds the CPU limit comes back as a readable error, not a throw", async () => {
-	const sandbox = createLoaderSandbox(
+	const result = await runLoadedSandbox(
 		loaderThat([], () => ({
 			getEntrypoint: () => ({
 				run: async () => {
@@ -52,12 +50,11 @@ test("code that exceeds the CPU limit comes back as a readable error, not a thro
 				},
 			}),
 		})),
-		COMPATIBILITY_DATE,
+		{
+			code: "export default async () => { for (;;) {} }",
+			env: {},
+		},
 	);
-	const result = await sandbox.run({
-		code: "export default async () => { for (;;) {} }",
-		env: {},
-	});
 	expect(result).toMatchObject({
 		ok: false,
 		error: sandboxCpuError(SANDBOX_CPU_MS),

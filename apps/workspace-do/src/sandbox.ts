@@ -17,12 +17,12 @@ import type {
 	WorkspaceSandbox,
 } from "./runtime";
 
-export const COMPATIBILITY_DATE = "2026-05-14";
+const COMPATIBILITY_DATE = "2026-05-14";
 export const SANDBOX_TIMEOUT_MS = 60_000;
 // CPU time, not waiting: a run spends little on calls it awaits, so this
 // leaves room for real data work while a tight loop is cut off.
 export const SANDBOX_CPU_MS = 10_000;
-// Keep room under the Durable Object's ten-worker limit for other Loader calls.
+// Bound concurrent runs at the caller, before allocating a runner per run.
 const MAX_ACTIVE_SANDBOXES = 8;
 const SANDBOX_WAIT_MS = 2_000;
 const CPU_LIMIT_ERROR_PATTERN = /CPU (?:time )?limit|exceeded[^.]*\bCPU\b/i;
@@ -119,14 +119,56 @@ function disposable(handle: object): Disposable | undefined {
 		return handle as Disposable;
 }
 
-export function createLoaderSandbox(
+export async function runLoadedSandbox(
 	loader: WorkerLoader,
-	compatibilityDate: string,
-): WorkspaceSandbox {
+	input: SandboxRunInput,
+): Promise<Omit<SandboxRunResult, "durationMs">> {
 	const isolated = withModelAuthoredCodeIsolation(loader, {
 		surface: "workspace_object_code",
 		reason: "workspace_turn_code",
 	});
+	const timeoutMs = input.timeoutMs ?? SANDBOX_TIMEOUT_MS;
+	try {
+		const worker = isolated.load({
+			compatibilityDate: COMPATIBILITY_DATE,
+			compatibilityFlags: ["disallow_importable_env"],
+			mainModule: "harness.js",
+			modules: { "harness.js": SANDBOX_HARNESS, "agent.js": input.code },
+			env: {},
+			globalOutbound: null,
+			limits: { cpuMs: SANDBOX_CPU_MS },
+		});
+		using workerHandle = disposable(worker);
+		const entrypoint = worker.getEntrypoint() as unknown as SandboxEntrypoint;
+		using entrypointHandle = disposable(entrypoint);
+		const pending = entrypoint.run(
+			input.env,
+			timeoutMs,
+			sandboxTimeoutError(timeoutMs),
+		);
+		using pendingHandle = disposable(pending);
+		const outcome = await pending;
+		using outcomeHandle = disposable(outcome);
+		return { ...outcome };
+	} catch (error) {
+		const message = callFailureText(error);
+		if (/^Dynamic worker concurrency limit exceeded\b/i.test(message))
+			return { ok: false, logs: [], error: SANDBOX_BUSY };
+		return {
+			ok: false,
+			logs: [],
+			error: CPU_LIMIT_ERROR_PATTERN.test(message)
+				? sandboxCpuError(SANDBOX_CPU_MS)
+				: message,
+		};
+	}
+}
+
+export function createLimitedSandbox(
+	run: (
+		input: SandboxRunInput,
+	) => Promise<Omit<SandboxRunResult, "durationMs">>,
+): WorkspaceSandbox {
 	let active = 0;
 	const waiters = new Set<() => void>();
 
@@ -153,7 +195,6 @@ export function createLoaderSandbox(
 	return {
 		async run(input: SandboxRunInput): Promise<SandboxRunResult> {
 			const started = Date.now();
-			const timeoutMs = input.timeoutMs ?? SANDBOX_TIMEOUT_MS;
 			const failed = (error: string): SandboxRunResult => ({
 				ok: false,
 				logs: [],
@@ -164,39 +205,11 @@ export function createLoaderSandbox(
 			// Whatever goes wrong with the model's code, loading it included, is
 			// this run's result and never a throw: the turn goes on.
 			try {
-				const worker = isolated.load({
-					compatibilityDate,
-					compatibilityFlags: ["disallow_importable_env"],
-					mainModule: "harness.js",
-					modules: { "harness.js": SANDBOX_HARNESS, "agent.js": input.code },
-					// Stubs travel on the run() call; the manifest env stays empty.
-					env: {},
-					// No network: the sandbox reaches the workspace only through env stubs.
-					globalOutbound: null,
-					limits: { cpuMs: SANDBOX_CPU_MS },
-				});
-				using workerHandle = disposable(worker);
-				const entrypoint =
-					worker.getEntrypoint() as unknown as SandboxEntrypoint;
-				using entrypointHandle = disposable(entrypoint);
-				const pending = entrypoint.run(
-					input.env,
-					timeoutMs,
-					sandboxTimeoutError(timeoutMs),
-				);
-				using pendingHandle = disposable(pending);
-				const outcome = await pending;
+				const outcome = await run(input);
 				using outcomeHandle = disposable(outcome);
 				return { ...outcome, durationMs: Date.now() - started };
 			} catch (error) {
-				const message = callFailureText(error);
-				if (/^Dynamic worker concurrency limit exceeded\b/i.test(message))
-					return failed(SANDBOX_BUSY);
-				return failed(
-					CPU_LIMIT_ERROR_PATTERN.test(message)
-						? sandboxCpuError(SANDBOX_CPU_MS)
-						: message,
-				);
+				return failed(callFailureText(error));
 			} finally {
 				const next = waiters.values().next().value;
 				if (next) {

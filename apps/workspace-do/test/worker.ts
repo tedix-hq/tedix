@@ -51,6 +51,7 @@ import type {
 } from "@tedix/api-contract/schemas/workspace-connection-read";
 
 export { WorkspaceBindingLoopback } from "../src/workspace-binding-loopback";
+export { WorkspaceSandboxRunner } from "../src/workspace-sandbox-runner";
 export { OrganizationLogStore } from "../src/organization-log";
 export { OrganizationInteractionStore } from "../src/organization-interaction-store";
 export {

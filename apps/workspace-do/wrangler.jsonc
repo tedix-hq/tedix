@@ -77,6 +77,10 @@
 				"class_name": "OrganizationInteractionStore",
 				"name": "ORGANIZATION_INTERACTIONS",
 			},
+			{
+				"class_name": "WorkspaceSandboxRunner",
+				"name": "SANDBOX_RUNNER",
+			},
 		],
 	},
 	"migrations": [
@@ -91,6 +95,10 @@
 		{
 			"tag": "v3",
 			"new_sqlite_classes": ["OrganizationInteractionStore"],
+		},
+		{
+			"tag": "v4",
+			"new_sqlite_classes": ["WorkspaceSandboxRunner"],
 		},
 	],
 	"r2_buckets": [
@@ -173,6 +181,10 @@
 						"class_name": "OrganizationInteractionStore",
 						"name": "ORGANIZATION_INTERACTIONS",
 					},
+					{
+						"class_name": "WorkspaceSandboxRunner",
+						"name": "SANDBOX_RUNNER",
+					},
 				],
 			},
 			"migrations": [
@@ -187,6 +199,10 @@
 				{
 					"tag": "v3",
 					"new_sqlite_classes": ["OrganizationInteractionStore"],
+				},
+				{
+					"tag": "v4",
+					"new_sqlite_classes": ["WorkspaceSandboxRunner"],
 				},
 			],
 			"r2_buckets": [

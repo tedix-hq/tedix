@@ -2,8 +2,7 @@
 
 One object per workspace. It holds the workspace's documents, sheets and
 presentations, its conversation, and the record of every change, and it
-answers questions and carries out tasks itself: the model streams here and
-its code runs beside the data.
+streams the model's answer.
 
 ## What a turn does
 
@@ -13,7 +12,8 @@ its code runs beside the data.
    workspace (rules plus the TypeScript declarations of the sandbox `env`),
    so the provider caches it, and a short second part (workspace name, time,
    the guest tedi's persona when one runs).
-3. The model writes JavaScript. It runs in a fresh Worker with no network;
+3. The model writes JavaScript. A separate Durable Object for each run
+   loads and runs it in a fresh Worker with no network;
    its `env.outputs`, `env.apps`, `env.resources` and `env.work` are stubs
    that call back into this object. Every call is checked and recorded by the
    shared adapters (`@tedix/agent-governance`): reads pass, and the agent's
