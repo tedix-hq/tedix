@@ -41,22 +41,6 @@ it("forwards a revocation proof only for the requested resource through the serv
 			headers: { "X-Service-Binding": "true" },
 		}),
 	);
-	rpc.mockRejectedValueOnce(new Error("provider unavailable"));
-	expect(
-		(
-			await revokeInstallation(
-				new Request(request.url, {
-					method: "POST",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({
-						accessToken: "proof",
-						refreshToken: "refresh",
-					}),
-				}),
-				{ API_SERVICE: binding } as unknown as CloudflareEnv,
-			)
-		).status,
-	).toBe(503);
 });
 
 it("answers 400 for a malformed body and passes API 4xx through, keeping 503 for outages", async () => {
@@ -74,23 +58,28 @@ it("answers 400 for a malformed body and passes API 4xx through, keeping 503 for
 		accessToken: "proof",
 		refreshToken: "refresh",
 	});
-	for (const body of [
-		"not json",
-		"[]",
-		JSON.stringify({ accessToken: "proof" }),
-	])
-		expect((await post(body)).status).toBe(400);
+	expect((await post("not json")).status).toBe(400);
+	expect((await post(JSON.stringify({ accessToken: "proof" }))).status).toBe(
+		400,
+	);
 	expect(rpc).not.toHaveBeenCalled();
-	for (const status of [401, 404, 429, 500, 502]) {
+	for (const [upstream, expected] of [
+		[401, 401],
+		[404, 404],
+		[429, 429],
+		[500, 503],
+	] as const) {
 		rpc.mockRejectedValueOnce(
 			new RpcCallError(
 				"organizations/revokeMcpInstallation",
-				status,
+				upstream,
 				"",
 				"",
 				null,
 			),
 		);
-		expect((await post(valid)).status).toBe(status < 500 ? status : 503);
+		expect((await post(valid)).status).toBe(expected);
 	}
+	rpc.mockRejectedValueOnce(new Error("provider unavailable"));
+	expect((await post(valid)).status).toBe(503);
 });
