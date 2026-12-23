@@ -37,15 +37,12 @@ async function run(
 			assert.equal(capturedContext, context);
 			selectedScope = scope;
 			return {
-				selected: async () =>
-					native
-						? {
-								preparation: "repository",
-								cwd: "/repos/fictional",
-								leaseId: "lease-one",
-								workstationId: "workstation-one",
-							}
-						: null,
+				selected: async () => ({
+					preparation: native ? "repository" : "shell",
+					cwd: native ? "/repos/fictional" : "/scratch",
+					leaseId: "lease-one",
+					workstationId: "workstation-one",
+				}),
 			};
 		},
 		startWorkstationProcessTool: async (
