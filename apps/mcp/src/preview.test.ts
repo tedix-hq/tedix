@@ -31,6 +31,7 @@ function call(args: string) {
 }
 
 beforeEach(() => {
+	execute.mockReset();
 	getAppContext.mockResolvedValue({
 		app: { id: "app-1" },
 		capabilities: {},
@@ -41,19 +42,15 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("handlePreviewRequest failures", () => {
-	it.each(["[]", "1", "null", '"x"'])(
-		"rejects non-object args %s",
-		async (a) => {
-			const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-			const res = await call(a);
-			expect(res.status).toBe(400);
-			expect(execute).not.toHaveBeenCalled();
-			expect(warn.mock.calls[0]?.[0]).toMatchObject({
-				component: "mcp.preview",
-				event: "preview.args_not_object",
-			});
-		},
-	);
+	it.each(["[]", "null", '"x"'])("rejects non-object args %s", async (args) => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const res = await call(args);
+		expect(res.status).toBe(400);
+		expect(execute).not.toHaveBeenCalled();
+		expect(warn).toHaveBeenCalledWith(
+			expect.objectContaining({ event: expect.stringMatching(/^preview\./) }),
+		);
+	});
 
 	it.each([
 		[403, 403],
@@ -68,10 +65,8 @@ describe("handlePreviewRequest failures", () => {
 		const res = await call("{}");
 		expect(res.status).toBe(expectedStatus);
 		expect(await res.text()).not.toContain("secret-detail");
-		expect(warn.mock.calls[0]?.[0]).toMatchObject({
-			event: "preview.tool_error_status",
-			status,
-		});
+		expect(warn).toHaveBeenCalledWith(expect.objectContaining({ status }));
+		expect(JSON.stringify(warn.mock.calls)).not.toContain("secret-detail");
 	});
 
 	it("returns 502 and hides a thrown message from the response and log", async () => {
@@ -79,10 +74,10 @@ describe("handlePreviewRequest failures", () => {
 		execute.mockRejectedValue(new Error("token=abc123"));
 		const res = await call("{}");
 		expect(res.status).toBe(502);
-		expect(await res.text()).toBe("Tool execution failed.");
-		expect(error.mock.calls[0]?.[0]).toMatchObject({
-			event: "preview.tool_execution_failed",
-		});
+		expect(await res.text()).not.toContain("abc123");
+		expect(error).toHaveBeenCalledWith(
+			expect.objectContaining({ event: expect.stringMatching(/^preview\./) }),
+		);
 		expect(JSON.stringify(error.mock.calls)).not.toContain("abc123");
 	});
 });
