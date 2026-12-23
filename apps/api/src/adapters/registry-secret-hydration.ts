@@ -5,13 +5,13 @@ import {
 } from "@tedix/api-contract/schemas/adapter-bindings";
 import type { AdapterType } from "@tedix/api-contract/schemas/adapters";
 import type { DbClient } from "@tedix/db/client";
-import { getAppById } from "@tedix/db/queries/app-records";
+import { getUniqueSecretIds } from "@tedix/db/queries/app-adapter-secret-bindings/mutations";
 import {
 	fetchAppSecretsForHydration,
 	fetchOrgSecretsForHydration,
 	getBindingsBatch,
-	getUniqueSecretIds,
-} from "@tedix/db/queries/app-adapter-secret-bindings";
+} from "@tedix/db/queries/app-adapter-secret-bindings/reads";
+import { getAppById } from "@tedix/db/queries/app-records";
 import type { AppAdapter } from "@tedix/db/schema/adapters";
 import type { AppAdapterSecretBinding } from "@tedix/db/schema/app-adapter-secret-bindings";
 import {

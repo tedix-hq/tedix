@@ -15,11 +15,11 @@ import {
 import type { DbClient } from "../client";
 import { appSecrets } from "../schema/app-secrets";
 import { organizationSecrets } from "../schema/organization-secrets";
+import { setBinding } from "./app-adapter-secret-bindings/mutations";
 import {
 	getBindingsBatch,
 	listBindingsForApp,
-	setBinding,
-} from "./app-adapter-secret-bindings";
+} from "./app-adapter-secret-bindings/reads";
 
 const CREATED_AT = "2026-01-01T00:00:00.000Z";
 const UPDATED_AT = "2026-01-02T00:00:00.000Z";

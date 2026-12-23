@@ -5,7 +5,7 @@ import {
 	toggleAdapterEnabled,
 	updateAdapterPriority,
 } from "@tedix/db/queries/adapters";
-import { listBindingsForApp } from "@tedix/db/queries/app-adapter-secret-bindings";
+import { listBindingsForApp } from "@tedix/db/queries/app-adapter-secret-bindings/reads";
 import { requireAppForOrg } from "../app-scope";
 import { withOrg } from "../org-scope";
 import { createError, ErrorCodes } from "../orpc";

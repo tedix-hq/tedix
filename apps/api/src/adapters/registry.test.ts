@@ -27,7 +27,7 @@ vi.mock("@tedix/db/queries/adapters", async (importOriginal) => ({
 	getEnabledAdapters: mocks.getEnabledAdapters,
 }));
 vi.mock(
-	"@tedix/db/queries/app-adapter-secret-bindings",
+	"@tedix/db/queries/app-adapter-secret-bindings/reads",
 	async (importOriginal) => ({
 		...(await importOriginal<Record<string, unknown>>()),
 		getBindingsBatch: mocks.getBindingsBatch,

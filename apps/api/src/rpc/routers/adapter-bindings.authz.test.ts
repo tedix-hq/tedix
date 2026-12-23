@@ -1,6 +1,6 @@
 import { createRouterClient } from "@orpc/server";
 import { upsertAdapter } from "@tedix/db/queries/adapters";
-import { setBinding } from "@tedix/db/queries/app-adapter-secret-bindings";
+import { setBinding } from "@tedix/db/queries/app-adapter-secret-bindings/mutations";
 import { createApp } from "@tedix/db/queries/app-records";
 import { createOrgSecret } from "@tedix/db/queries/organization-secrets";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";

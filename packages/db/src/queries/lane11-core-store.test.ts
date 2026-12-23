@@ -40,12 +40,12 @@ import {
 	activateAppConfigVersion,
 	listAppConfigVersions,
 } from "./app-config-versions";
+import { setBinding } from "./app-adapter-secret-bindings/mutations";
 import {
-	setBinding,
-	getBindingsBatch,
 	fetchAppSecretsForHydration,
 	fetchOrgSecretsForHydration,
-} from "./app-adapter-secret-bindings";
+	getBindingsBatch,
+} from "./app-adapter-secret-bindings/reads";
 import {
 	AGGREGATE_APPS_PATH,
 	CONNECTION_PROVIDER_ID_PATH,

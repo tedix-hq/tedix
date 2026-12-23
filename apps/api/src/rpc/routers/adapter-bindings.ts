@@ -18,11 +18,13 @@ import { adapterBindingsContract } from "@tedix/api-contract/contracts/adapter-b
 import type { AdapterType } from "@tedix/api-contract/schemas/adapters";
 import {
 	deleteBinding,
-	getBindingScope,
 	listAdaptersUsingSecret,
-	listBindingsForApp,
 	setBinding,
-} from "@tedix/db/queries/app-adapter-secret-bindings";
+} from "@tedix/db/queries/app-adapter-secret-bindings/mutations";
+import {
+	getBindingScope,
+	listBindingsForApp,
+} from "@tedix/db/queries/app-adapter-secret-bindings/reads";
 import { getAppSecretById } from "@tedix/db/queries/app-secrets";
 import { getOrgSecretById } from "@tedix/db/queries/organization-secrets";
 import { AUTHZ } from "../orpc-authorization";
