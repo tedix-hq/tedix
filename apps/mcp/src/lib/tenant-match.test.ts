@@ -77,15 +77,4 @@ describe("tenant-match", () => {
 			reason: "tenant_mismatch",
 		});
 	});
-
-	it("rejects mismatched tenants", async () => {
-		orgTenants.set("org_acme_mismatch", "tenant_acme");
-
-		await expect(
-			jwtTenantMatchesApp({ dct: "tenant_tedix" }, "org_acme_mismatch", env),
-		).resolves.toEqual({
-			ok: false,
-			reason: "tenant_mismatch",
-		});
-	});
 });
