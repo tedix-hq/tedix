@@ -1307,6 +1307,7 @@ describe("active billing agents", () => {
 		logs.exec(`
 			WITH activity(id, org, principal, at) AS (VALUES
 				('attr-1','org-1','ext-1','2026-07-15T12:00:00.000Z'),
+				('historical','org-1','ext-old','2026-06-30T23:59:59.999Z'),
 				('logs-only','org-1','ext-2','${PERIOD_START}'),
 				('logs-latest','org-1','ext-1','2026-07-17T12:00:00.000Z'),
 				('logs-end','org-1','ext-1','${PERIOD_END}'),
@@ -1337,17 +1338,15 @@ describe("active billing agents", () => {
 		const agents = await listActiveBillingAgents(db, ORG_PERIOD);
 		const ids = agents.map((agent) => agent.id);
 		expect(ids).toEqual(["ext-2", "ext-1", "tedi-2", "tedi-1"]);
+		expect(agents[0]?.lastActivityAt).toBe(PERIOD_START);
 		expect(agents[1]?.lastActivityAt).toBe("2026-07-17T12:00:00.000Z");
 		expect(agents[2]?.lastActivityAt).toBe("2026-07-20T09:00:00.000Z");
-		const plan = plans.join("\n");
-		const receiptIndex =
-			"SEARCH receipt USING COVERING INDEX idx_external_agent_attribution_org_principal_occurred";
-		for (const search of [
-			"idx_external_agent_attribution_org_occurred (organization_id=? AND occurred_at>? AND occurred_at<?)",
-			`${receiptIndex} (organization_id=? AND principal_id>?)`,
-			`${receiptIndex} (organization_id=? AND principal_id=? AND occurred_at>? AND occurred_at<?)`,
-		])
-			expect(plan).toContain(search);
+		const receiptReads = plans.flatMap((plan) =>
+			plan.split("\n").filter((step) => /^(SEARCH|SCAN)\b/.test(step)),
+		);
+		expect(receiptReads).toEqual([
+			"SEARCH external_agent_attributions USING COVERING INDEX idx_external_agent_attribution_org_occurred (organization_id=? AND occurred_at>? AND occurred_at<?)",
+		]);
 	});
 
 	it("charges nothing for an unpriced plan and applies volume pricing above its threshold", async () => {

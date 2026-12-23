@@ -68,23 +68,20 @@ export function readLatestAgentActivity(
 	const org = sql.identifier(orgColumn.name);
 	const agent = sql.identifier(agentColumn.name);
 	const time = sql.identifier(timeColumn.name);
-	// A logs partition can overlap the period but contain only older receipts
-	// for this tenant. One org/time index seek then avoids walking its agents.
-	const hasPeriodReceipts =
-		coreStore(store) === "postgres"
-			? sql``
-			: sql`
-		WHERE EXISTS (
-			SELECT 1 FROM ${table}
+	if (coreStore(store) === "d1") {
+		return store.all<ActivityRow>(sql`
+			SELECT ${agent} AS "agentId", MAX(${time}) AS "lastAt"
+			FROM ${table}
 			WHERE ${org} = ${organizationId}
 				AND ${time} >= ${periodStart} AND ${time} < ${periodEnd}
-		)`;
+			GROUP BY ${agent}
+		`);
+	}
 	// Seek to each distinct agent and its last receipt in the period. Reading
 	// the IDs from receipts also preserves historical IDs absent from the directory.
 	return store.all<ActivityRow>(sql`
 		WITH RECURSIVE agents(agent_id) AS (
 			SELECT (SELECT MIN(${agent}) FROM ${table} WHERE ${org} = ${organizationId})
-			${hasPeriodReceipts}
 			UNION ALL
 			SELECT (
 				SELECT MIN(receipt.${agent})
