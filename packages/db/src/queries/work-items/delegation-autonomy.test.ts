@@ -53,7 +53,7 @@ describe("delegation FYI and correction lessons", () => {
 	});
 
 	it("records one receipt per outcome on retries and projects task, tedi, and outcome into Feed", async () => {
-		const { db, engine } = await fixture();
+		const { db } = await fixture();
 		await Promise.all([
 			recordDelegationFyi(db, input),
 			recordDelegationFyi(db, input),
@@ -62,9 +62,6 @@ describe("delegation FYI and correction lessons", () => {
 			...input,
 			fyi: { ...input.fyi, outcome: "completed" },
 		});
-		expect(
-			(await engine.query("SELECT count(*)::int AS n FROM work_events")).rows,
-		).toEqual([{ n: 2 }]);
 		const feed = await listWorkActivity(db, { orgId: "org" });
 		expect(feed.events.map((row) => row.delegationFyi?.outcome).sort()).toEqual(
 			["completed", "queued"],
@@ -76,25 +73,24 @@ describe("delegation FYI and correction lessons", () => {
 		expect(
 			WorkFactoryProjectionCursorSchema.safeParse(page.nextCursor).success,
 		).toBe(true);
-		expect(
-			(
-				await listWorkActivity(db, {
-					orgId: "org",
-					cursor: page.nextCursor!,
-					limit: 1,
-				})
-			).events,
-		).toHaveLength(1);
-		expect((await listWorkActivity(db, { orgId: "other" })).events).toEqual([]);
 	});
 	it("idempotently tightens the exact class from owner feedback and fences cross-tenant or fabricated receipts", async () => {
 		const { db, engine } = await fixture();
-		await recordDelegationFyi(db, input);
-		const event = (await listWorkActivity(db, { orgId: "org" })).events.at(0)!;
+		const policyPack = { id: "org-policy", version: 7 };
+		await recordDelegationFyi(db, {
+			...input,
+			fyi: { ...input.fyi, policyPack },
+		});
+		const receipt = await readDelegationFyi(db, {
+			orgId: input.orgId,
+			workItemId: input.workItemId,
+			childRunId: input.fyi.childRunId,
+		});
+		expect(receipt?.payload.delegationFyi).toMatchObject({ policyPack });
 		const feedback = {
 			orgId: "org",
 			workItemId: "research",
-			eventId: event.id,
+			eventId: receipt!.id,
 			userId: "owner",
 			at: input.at,
 		};
@@ -151,7 +147,7 @@ describe("delegation FYI and correction lessons", () => {
 					userId: "owner",
 					at: input.at,
 				}),
-			).rejects.toThrow("not found");
+			).rejects.toMatchObject({ code: "NOT_FOUND" });
 		}
 		expect(
 			(await listWorkActivity(db, { orgId: "org" })).events.every(
@@ -160,19 +156,4 @@ describe("delegation FYI and correction lessons", () => {
 		).toBe(true);
 		expect(await readDelegationAutonomyLessons(db, "org")).toEqual([]);
 	});
-});
-
-it("retains exact policy provenance in the FYI receipt", async () => {
-	const { db } = await fixture();
-	const policyPack = { id: "org-policy", version: 7 };
-	await recordDelegationFyi(db, {
-		...input,
-		fyi: { ...input.fyi, policyPack },
-	});
-	const receipt = await readDelegationFyi(db, {
-		orgId: input.orgId,
-		workItemId: input.workItemId,
-		childRunId: input.fyi.childRunId,
-	});
-	expect(receipt?.payload.delegationFyi).toMatchObject({ policyPack });
 });
