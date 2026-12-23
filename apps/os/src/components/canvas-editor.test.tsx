@@ -1,5 +1,4 @@
 import { undo } from "@codemirror/commands";
-import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -87,19 +86,18 @@ function typeAtEnd(view: EditorView, insert: string) {
 }
 
 describe("CanvasCodeEditor", () => {
-	it("pushes a local edit as a CodeChange whose edit replays to the same text", () => {
-		const before = '{"a":1}';
+	it("replays a local newline at the correct offset after CRLF", () => {
+		const before = "a\r\nb";
 		const session = new FakeSession(before);
 		const rendered = render({ session, path: PATH });
 		typeAtEnd(rendered.view, "\n");
 
 		expect(session.localChanges).toHaveLength(1);
 		const pushed = session.localChanges[0]!;
+		expect(pushed.newText).toBe("a\r\nb\n");
 		expect(pushed.newText).toBe(rendered.view.state.doc.toString());
 
-		// The assumption this whole binding rests on: `update.changes.toJSON()` IS a TextChange, so
-		// the OT module's own application of the pushed change reproduces the editor's document
-		// exactly. `toJSON()` is typed `any`, so nothing but this test pins it.
+		// Replay against the stored text: dropping the carriage return shifts the edit.
 		const content: CodeContent = new Map([[PATH, before]]);
 		expect(applyCodeChange(content, pushed.change).get(PATH)).toBe(
 			pushed.newText,
@@ -107,45 +105,16 @@ describe("CanvasCodeEditor", () => {
 		rendered.unmount();
 	});
 
-	it("splits lines on \\n only, so CRLF offsets survive the round trip", () => {
-		const session = new FakeSession("a\r\nb");
-		const rendered = render({ session, path: PATH });
-		// The "\n"-only splitter breaks after the "\r" and KEEPS it, so the document is still the
-		// exact 4 code units it was stored as. CodeMirror's default splitter treats "\r\n" as one
-		// break and drops the "\r", leaving 3 — every OT offset past it off by one, forever. This
-		// matches `code-change.ts`'s own `text.split("\n")`.
-		expect(rendered.view.state.doc.length).toBe(4);
-		expect(rendered.view.state.doc.toString()).toBe("a\r\nb");
-		expect(rendered.view.state.doc.line(1).text).toBe("a\r");
-		// Control: the same text through CodeMirror's default splitter loses a code unit.
-		expect(EditorState.create({ doc: "a\r\nb" }).doc.length).toBe(3);
-
-		typeAtEnd(rendered.view, "c");
-		const pushed = session.localChanges[0]!;
-		const content: CodeContent = new Map([[PATH, "a\r\nb"]]);
-		expect(applyCodeChange(content, pushed.change).get(PATH)).toBe("a\r\nbc");
-		rendered.unmount();
-	});
-
-	it("applies a remote edit without echoing it back as a local change", () => {
-		const session = new FakeSession("ab");
-		const rendered = render({ session, path: PATH });
-		act(() => {
-			session.emit([[PATH, { edit: [1, [0, "X"], 1] }]]);
-		});
-		expect(rendered.view.state.doc.toString()).toBe("aXb");
-		expect(session.localChanges).toHaveLength(0);
-		rendered.unmount();
-	});
-
-	it("keeps remote changes out of the undo history", () => {
+	it("applies a remote edit without echoing it or undoing it with the local edit", () => {
 		const session = new FakeSession("ab");
 		const rendered = render({ session, path: PATH });
 		typeAtEnd(rendered.view, "c");
+		expect(session.localChanges).toHaveLength(1);
 		act(() => {
 			session.emit([[PATH, { edit: [1, [0, "X"], 2] }]]);
 		});
 		expect(rendered.view.state.doc.toString()).toBe("aXbc");
+		expect(session.localChanges).toHaveLength(1);
 
 		// One undo removes this user's own "c" and nothing else — the collaborator's "X" survives.
 		act(() => {
