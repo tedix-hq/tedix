@@ -37,6 +37,7 @@ import type {
 } from "./scheduler-budget";
 import { routingPolicyForOwner } from "./scheduler-pacing";
 import { routeLocalWork } from "./scheduler-placement";
+import { policyForWork } from "./runner-model-upgrades";
 import {
 	missingSharedAccountOrganization,
 	sharedAccountCapReason,
@@ -133,6 +134,8 @@ export class RunnerOffers {
 			resuming?: boolean;
 		},
 	) {
+		if (options?.modelChoice && !options.resuming)
+			policy = policyForWork(policy, item);
 		const work = offerWork(item, executor, {
 			offer: options?.offer,
 			ownerEnv: this.host.ownerEnv,

@@ -18,6 +18,7 @@ import { getRequestOrganizationMembership } from "../org-membership";
 import { requireOrgId } from "../org-scope";
 import { withAuthorization } from "../orpc-authorization";
 import { os } from "./dispatcher-health-os";
+import { runnerModelUpgrades } from "./runner-model-upgrades";
 
 const MAX_CACHED_RUNNER_POLICIES = 64;
 const runnerPolicies = new Map<
@@ -27,7 +28,7 @@ const runnerPolicies = new Map<
 
 export const getRunnerPolicy = os.getRunnerPolicy
 	.use(withAuthorization("tedis:read", "work:read"))
-	.handler(async ({ context }) => {
+	.handler(async ({ context, input }) => {
 		const organizationId = requireOrgId(context);
 		if (isD1CoreStore(context.env))
 			return { current: null, inherited: platformRunnerPolicy };
@@ -37,12 +38,22 @@ export const getRunnerPolicy = os.getRunnerPolicy
 			runnerPolicies.get(organizationId),
 		);
 		runnerPolicies.delete(organizationId);
-		if (!current) return { current: null, inherited: platformRunnerPolicy };
+		const modelUpgrades = input?.availableModels?.length
+			? await runnerModelUpgrades(
+					context,
+					organizationId,
+					current?.policy ?? platformRunnerPolicy,
+					!current,
+					input.availableModels,
+				).catch(() => [])
+			: undefined;
+		if (!current)
+			return { current: null, inherited: platformRunnerPolicy, modelUpgrades };
 		if (runnerPolicies.size >= MAX_CACHED_RUNNER_POLICIES) {
 			runnerPolicies.delete(runnerPolicies.keys().next().value!);
 		}
 		runnerPolicies.set(organizationId, current);
-		return { current };
+		return { current, modelUpgrades };
 	});
 
 export const policyHistory = os.listRunnerPolicyRevisions

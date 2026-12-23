@@ -10,6 +10,7 @@ import {
 	verifySavedGatewayInputSchema,
 } from "../schemas/dispatcher-health";
 import {
+	getRunnerPolicyInputSchema,
 	getRunnerPolicyResultSchema,
 	listRunnerPolicyRevisionsInputSchema,
 	listRunnerPolicyRevisionsResultSchema,
@@ -137,6 +138,7 @@ export const dispatcherHealthContract = oc
 				path: "/runner-policy",
 				summary: "Read the organization's current runner policy",
 			})
+			.input(getRunnerPolicyInputSchema)
 			.output(getRunnerPolicyResultSchema),
 		listRunnerPolicyRevisions: oc
 			.route({

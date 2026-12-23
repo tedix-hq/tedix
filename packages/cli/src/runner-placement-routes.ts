@@ -6,6 +6,7 @@ import {
 import { agentTraits } from "./agent-traits";
 import type { DispatchItem } from "./lane-dispatch-projection";
 import { routePool, ruleFor } from "./lane-route-pool";
+import { policyForWork } from "./runner-model-upgrades";
 import type { LocalExecutor, RoutingPolicy } from "./lane-routing";
 import {
 	placementWorkLabels,
@@ -31,6 +32,7 @@ export function placementMenu(
 	executor: LocalExecutor,
 	offer: PlacementOffer,
 ) {
+	policy = policyForWork(policy, item);
 	return (
 		policy.tools?.[executor]?.menu ??
 		placementRoutes(item, policy, offer).flatMap((route): RunnerModelChoice[] =>

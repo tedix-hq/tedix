@@ -108,6 +108,16 @@ const runnerChecksSchema = z.strictObject({
 export type RunnerChecks = Required<z.infer<typeof runnerChecksSchema>>;
 
 export const organizationRunnerPolicySchema = z.strictObject({
+	modelUpgrades: z
+		.strictObject({
+			mode: z.enum(["automatic", "approval", "pinned"]),
+			pinned: z.array(z.string().min(1)).optional(),
+			approved: z.record(z.string(), z.string()).optional(),
+		})
+		.optional()
+		.describe(
+			"Inherited routes follow validated successors. Saved policies stay pinned unless enabled. Use full T3 model IDs for pins and exact old-to-new approvals.",
+		),
 	checks: runnerChecksSchema.optional(),
 	// Executable commands are installed by the machine owner in a local routing file.
 	routing: organizationRoutingPolicySchema.describe(
@@ -187,7 +197,7 @@ const frontierRoutes: OrganizationRunnerPolicy["routing"]["rules"][number]["rout
 		},
 		{
 			executor: "t3",
-			model: "claudeAgent/claude-opus-5-5",
+			model: "claudeAgent/claude-opus-5-6",
 			options: { effort: "high" },
 		},
 		{ executor: "codex", model: "gpt-6.1-sol", effort: "high" },
@@ -421,7 +431,7 @@ export const platformRunnerPolicy: OrganizationRunnerPolicy = {
 					},
 					{
 						executor: "t3",
-						model: "claudeAgent/claude-sonnet-5-5",
+						model: "claudeAgent/claude-sonnet-5-6",
 						options: { effort: "medium" },
 					},
 					{ executor: "codex", model: "gpt-6.1-sol" },
@@ -441,7 +451,19 @@ export const runnerPolicyRevisionSchema = z.object({
 	policy: organizationRunnerPolicySchema,
 });
 export type RunnerPolicyRevision = z.infer<typeof runnerPolicyRevisionSchema>;
+export const getRunnerPolicyInputSchema = z
+	.object({
+		availableModels: z.array(z.string().min(1).max(160)).max(48).optional(),
+	})
+	.optional();
+const modelUpgradeSchema = z.object({
+	from: z.string(),
+	to: z.string(),
+	stage: z.enum(["approval", "trial", "limited", "promoted", "held"]),
+});
+export type ModelUpgrade = z.infer<typeof modelUpgradeSchema>;
 export const getRunnerPolicyResultSchema = z.object({
+	modelUpgrades: z.array(modelUpgradeSchema).optional(),
 	current: runnerPolicyRevisionSchema.nullable(),
 	inherited: organizationRunnerPolicySchema.optional(),
 });

@@ -353,7 +353,14 @@ export class WorkRunner {
 			directory,
 			options,
 			this.log,
-			() => this.call(["work", "runner-policy-get"]),
+			(availableModels) =>
+				this.call([
+					"work",
+					"runner-policy-get",
+					...(availableModels.length
+						? ["--input", JSON.stringify({ availableModels })]
+						: []),
+				]),
 			this.deps,
 			this.availability,
 			() => this.offers.tediStatus(),

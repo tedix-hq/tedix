@@ -5,6 +5,7 @@ import {
 import { createRouterClient } from "@orpc/server";
 import { EMPTY_RUNNER_AWAKE_MASK } from "@tedix/api-contract/schemas/runner-throughput";
 import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
+import { upgradeStage } from "./runner-model-upgrades";
 import { insertRoutingDecision } from "@tedix/db/queries/routing-mode/decisions";
 import * as workEvents from "@tedix/db/queries/work-items/events";
 import { saveRunnerThroughput } from "@tedix/db/queries/runner-throughput";
@@ -575,6 +576,56 @@ describe("dispatcher health router", () => {
 				},
 			],
 		});
+	});
+
+	it("requires verified outcomes on the successor and holds regressions", () => {
+		const from = "claudeAgent/claude-sonnet-5-6",
+			to = "claudeAgent/claude-sonnet-5-7";
+		const baseline = {
+			tool: "t3",
+			model: from,
+			attempts: 20,
+			verifiedSuccesses: 20,
+			successes: 20,
+		};
+		const next = { ...baseline, model: to };
+		expect(upgradeStage([baseline], from, to)).toBe("trial");
+		expect(upgradeStage([{ ...next, verifiedSuccesses: 3 }], from, to)).toBe(
+			"limited",
+		);
+		expect(upgradeStage([baseline, next], from, to)).toBe("promoted");
+		expect(
+			upgradeStage([baseline, { ...next, rawAttempts: 22 }], from, to),
+		).toBe("held");
+	});
+
+	it("only proposes a newer minor version on the same provider when the owner opts in", async () => {
+		const owner = settingsClient(postgres);
+		const from = "claudeAgent/claude-opus-5-6",
+			to = "claudeAgent/claude-opus-5-10";
+		const availableModels = [
+			from,
+			to,
+			"claudeAgent/claude-opus-6-0",
+			"claudeAgent/claude-opus-5-11-preview",
+			"other/claude-opus-5-12",
+		];
+		asRole("owner");
+		const saved = await owner.setRunnerPolicy({
+			expectedRevision: 0,
+			policy: { ...platformRunnerPolicy, modelUpgrades: { mode: "approval" } },
+		});
+		runnerPolicy.readCurrentRunnerPolicy.mockResolvedValue(saved);
+		expect(
+			(await owner.getRunnerPolicy({ availableModels })).modelUpgrades,
+		).toEqual([{ from, to, stage: "approval" }]);
+		runnerPolicy.readCurrentRunnerPolicy.mockResolvedValue({
+			...saved,
+			policy: platformRunnerPolicy,
+		});
+		expect(
+			(await owner.getRunnerPolicy({ availableModels })).modelUpgrades,
+		).toEqual([]);
 	});
 
 	it("inherits policy until an owner saves it and limits administrator changes", async () => {

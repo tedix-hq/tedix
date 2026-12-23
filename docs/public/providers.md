@@ -278,6 +278,31 @@ The row shows this month's spend against the limit. The
 provider's **Usage** tab breaks it down by day and by model. Tedix estimates
 the cost from public prices, so your vendor's bill is the final figure.
 
+## Try newer Claude versions on coding runners
+
+Inherited runner policies automatically try newer minor versions of Opus,
+Sonnet, Haiku and Fable. Saved policies keep their versions unless an owner
+sets `modelUpgrades` at the top level of the runner policy. Keep the rest of
+the policy when saving with `tedix work runner-policy-set`.
+
+- `{"mode":"automatic"}` tries the latest stable minor version on the same
+  provider. Both versions must appear on the runner. Bedrock also needs a
+  budgeted credit pool and matching account and region prices with no increase
+  for input, output, cache reads or cache writes.
+- `{"mode":"approval"}` lists candidates in the runner's `model-upgrades`
+  log. To allow a trial, add an `approved` map to this setting, for example
+  `{"mode":"approval","approved":{"claudeAgent/claude-sonnet-5-5":"claudeAgent/claude-sonnet-5-6"}}`.
+- `{"mode":"pinned"}` keeps every configured model. To exclude individual
+  models in automatic mode, add their full IDs to the `pinned` array.
+
+Clef can offer the new version on about 10% of low-risk Work. After three
+verified successes that share rises to 50%. Ten verified successes open it
+to all risk levels. Clef checks the last 30 days of results. A failure in
+the first nine attempts, a success rate below 90%, or a drop of more than
+five percentage points from the configured model stops the trial. The runner
+also returns to the configured version if evidence expires. Work with an
+explicit model requirement keeps it throughout.
+
 ## Pace vendor credits for coding Work
 
 An organization owner can set `creditPool` on each provider entry in the

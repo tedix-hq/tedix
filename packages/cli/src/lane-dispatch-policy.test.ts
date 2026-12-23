@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RunnerPlacement } from "./lane-dispatch-policy";
+import { policyForWork, setUpgrades } from "./runner-model-upgrades";
 import {
 	localExecutors,
 	parseRoutingPolicy,
@@ -10,6 +11,73 @@ import {
 	type LocalExecutor,
 	type RoutingPolicy,
 } from "./lane-routing";
+
+test("a trial changes matching rules and menu together, never pins or the offline baseline", () => {
+	const from = "claudeAgent/claude-opus-5-6",
+		to = "claudeAgent/claude-opus-5-7";
+	const policy = parseRoutingPolicy(
+		JSON.stringify({
+			version: 1,
+			nearLimitPercent: 10,
+			signalMaxAgeMs: 60000,
+			budgetFiles: {},
+			tools: {
+				t3: {
+					strengths: "Coding",
+					menu: [
+						{ model: from, difficulty: "hard", options: { effort: "high" } },
+					],
+				},
+			},
+			rules: [
+				{
+					name: "default",
+					tags: [],
+					sizes: [],
+					risks: [],
+					routes: [
+						{
+							executor: "t3",
+							model: from,
+							tier: "hard",
+							options: { effort: "high" },
+						},
+					],
+				},
+			],
+		}),
+	);
+	const item = {
+		id: "00000001-1111-4111-8111-111111111111",
+		riskLevel: "low",
+		metadata: {},
+	} as const;
+	const until = Date.now() + 60000;
+	setUpgrades(policy, [{ from, to, stage: "trial" }], [from, to], until);
+	const trial = policyForWork(policy, item);
+	expect(trial.rules[0]?.routes[0]).toMatchObject({
+		model: to,
+		tier: "hard",
+		options: { effort: "high" },
+	});
+	expect(trial.tools?.t3?.menu?.[0]).toMatchObject({
+		model: to,
+		difficulty: "hard",
+		options: { effort: "high" },
+	});
+	expect(policyForWork(policy, { ...item, riskLevel: "high" })).toBe(policy);
+	expect(
+		policyForWork(policy, {
+			...item,
+			metadata: { laneDispatch: { executor: "t3", model: from } },
+		}),
+	).toBe(policy);
+	expect(policy.rules[0]?.routes[0]?.model).toBe(from);
+	setUpgrades(policy, [{ from, to, stage: "promoted" }], [to], until);
+	expect(policyForWork(policy, item)).toBe(policy);
+	setUpgrades(policy, [{ from, to, stage: "held" }], [from, to], until);
+	expect(policyForWork(policy, item)).toBe(policy);
+});
 
 test.each(["organization revision", "routing file"] as const)(
 	"keeps discovered routes after a new %s without probing again",

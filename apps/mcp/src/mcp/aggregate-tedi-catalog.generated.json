@@ -9037,8 +9037,17 @@
 			"description": "Read the organization's current runner policy.",
 			"inputSchema": {
 				"type": "object",
-				"properties": {},
-				"additionalProperties": false
+				"properties": {
+					"availableModels": {
+						"maxItems": 48,
+						"type": "array",
+						"items": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 160
+						}
+					}
+				}
 			},
 			"annotations": {
 				"readOnlyHint": true
@@ -9088,6 +9097,34 @@
 					"policy": {
 						"type": "object",
 						"properties": {
+							"modelUpgrades": {
+								"description": "Inherited routes follow validated successors. Saved policies stay pinned unless enabled. Use full T3 model IDs for pins and exact old-to-new approvals.",
+								"type": "object",
+								"properties": {
+									"mode": {
+										"type": "string",
+										"enum": ["automatic", "approval", "pinned"]
+									},
+									"pinned": {
+										"type": "array",
+										"items": {
+											"type": "string",
+											"minLength": 1
+										}
+									},
+									"approved": {
+										"type": "object",
+										"propertyNames": {
+											"type": "string"
+										},
+										"additionalProperties": {
+											"type": "string"
+										}
+									}
+								},
+								"required": ["mode"],
+								"additionalProperties": false
+							},
 							"checks": {
 								"type": "object",
 								"properties": {

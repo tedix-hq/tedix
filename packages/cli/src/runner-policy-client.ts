@@ -1,5 +1,6 @@
 import {
 	getRunnerPolicyResultSchema,
+	type ModelUpgrade,
 	type OrganizationRunnerPolicy,
 	type RunnerPolicyRevision,
 } from "@tedix/api-contract/schemas/runner-policy";
@@ -27,19 +28,21 @@ type InheritedRunnerPolicy = {
 	updatedAt?: never;
 	updatedBy?: never;
 };
-export type EffectiveRunnerPolicy =
+export type EffectiveRunnerPolicy = (
 	| RunnerPolicyRevision
-	| InheritedRunnerPolicy;
+	| InheritedRunnerPolicy
+) & { modelUpgrades?: ModelUpgrade[] };
 
 export function parseRunnerPolicyResult(
 	value: unknown,
 ): EffectiveRunnerPolicy | null {
-	const { current, inherited } = getRunnerPolicyResultSchema.parse(value);
+	const { current, inherited, modelUpgrades } =
+		getRunnerPolicyResultSchema.parse(value);
 	const revision =
 		current ?? (inherited ? { revision: 0 as const, policy: inherited } : null);
 	if (revision)
 		revision.policy.routing = migrateHostedCredits(revision.policy.routing);
-	return revision;
+	return revision && modelUpgrades ? { ...revision, modelUpgrades } : revision;
 }
 
 const scopeKey = ({ workspace, organization }: RunnerPolicyScope) =>

@@ -1,4 +1,5 @@
 import type { RunnerLog } from "./runner-log";
+import { availableVersions, setUpgrades } from "./runner-model-upgrades";
 import { type ServeOptions } from "./lane-serve-options";
 import { configuredExecutor } from "@tedix/api-contract/schemas/runner-routing";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -35,7 +36,7 @@ export class RunnerPlacement {
 		private readonly directory: string,
 		private readonly options: ServeOptions,
 		private readonly log: RunnerLog["log"],
-		private readonly loadPolicy: () => Promise<unknown>,
+		private readonly loadPolicy: (available: string[]) => Promise<unknown>,
 		private readonly deps: Pick<RunnerDeps, "modelCatalog">,
 		private readonly availability: Record<LocalExecutor, ExecutorAvailability>,
 		private readonly tediStatus: () => ExecutorAvailability,
@@ -70,9 +71,14 @@ export class RunnerPlacement {
 		this.t3Providers = providers;
 		this.addDiscoveredRoutes();
 	}
+	private upgradesUntil = 0;
 	async refresh() {
 		try {
-			const current = parseRunnerPolicyResult(await this.loadPolicy());
+			const current = parseRunnerPolicyResult(
+				await this.loadPolicy(
+					this.options.routingConfig ? [] : availableVersions(this.t3Providers),
+				),
+			);
 			const previous = this.organizationPolicy;
 			const inherits = current?.revision === 0;
 			if (
@@ -100,8 +106,29 @@ export class RunnerPlacement {
 					`Runner menu: ${menu}; routing: ${source} (cached ${this.routingCachePath()})`,
 				);
 			}
+			if (
+				current &&
+				current.revision === this.organizationPolicy?.revision &&
+				!this.options.routingConfig
+			) {
+				const upgrades = current.modelUpgrades ?? [];
+				if (
+					JSON.stringify(upgrades) !==
+					JSON.stringify(previous?.modelUpgrades ?? [])
+				)
+					this.log("model-upgrades", undefined, JSON.stringify(upgrades));
+				this.organizationPolicy.modelUpgrades = upgrades;
+				this.upgradesUntil = Date.now() + 300_000;
+				setUpgrades(
+					this.policy,
+					upgrades,
+					availableVersions(this.t3Providers),
+					this.upgradesUntil,
+				);
+			} else this.clearUpgrades();
 			this.organizationPolicyError = undefined;
 		} catch (error) {
+			this.clearUpgrades();
 			const detail = String(error);
 			if (this.organizationPolicyError !== detail)
 				this.log(
@@ -112,6 +139,11 @@ export class RunnerPlacement {
 			this.organizationPolicyError = detail;
 		}
 		this.reload();
+	}
+
+	private clearUpgrades() {
+		this.upgradesUntil = 0;
+		setUpgrades(this.policy, [], [], 0);
 	}
 
 	/** The routing file: an explicit --routing-config path or the lane's cache. */
@@ -275,6 +307,12 @@ export class RunnerPlacement {
 					: "No other provider serves a configured model",
 			);
 		this.policy = to;
+		setUpgrades(
+			to,
+			this.organizationPolicy?.modelUpgrades ?? [],
+			availableVersions(this.t3Providers),
+			this.upgradesUntil,
+		);
 		this.discoveredRoutes = { from: base, to, added };
 	}
 	private discoveredRoutes?: {

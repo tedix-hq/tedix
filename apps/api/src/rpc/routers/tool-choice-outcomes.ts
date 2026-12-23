@@ -102,7 +102,11 @@ function scopeOf(orgId: string, scopeKey: string): RoutingOutcomeScope | null {
 export async function readRoutingOutcomes(
 	context: Pick<BaseContext, "db">,
 	scope: RoutingOutcomeScope,
-	{ now, budgetMs }: { now: number; budgetMs: number },
+	{
+		now,
+		budgetMs,
+		requireRecent,
+	}: { now: number; budgetMs: number; requireRecent?: boolean },
 ): Promise<RoutingOutcomeSummary[] | null> {
 	const { db } = context;
 	const key = { orgId: scope.orgId, scopeKey: scopeKeyOf(scope) };
@@ -111,9 +115,10 @@ export async function readRoutingOutcomes(
 		budgetMs,
 	});
 	const stored = snapshot?.summary ?? null;
+	const recent =
+		snapshot?.computedAt && now - Date.parse(snapshot.computedAt) < MAX_AGE_MS;
 	const fresh =
-		snapshot?.computedAt &&
-		now - Date.parse(snapshot.computedAt) < MAX_AGE_MS &&
+		recent &&
 		!(
 			latestFinishedAt !== null &&
 			(!snapshot.sourceFinishedAt ||
@@ -126,6 +131,7 @@ export async function readRoutingOutcomes(
 				safeExceptionTopology(error),
 			);
 		});
+	if (requireRecent && !recent) return null;
 	return stored;
 }
 
