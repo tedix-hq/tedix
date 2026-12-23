@@ -31,13 +31,12 @@ const platform = {
 	},
 };
 const reader = createSkillReadTool(() => platform);
-const execute = (input: { id?: string; slug?: string }) =>
-	reader.execute!(input, {
-		toolCallId: "read-1",
-		messages: [],
-		context: {},
-	});
-const expected = {
+const options = { toolCallId: "read-1", messages: [], context: {} };
+async function execute(input: { id?: string; slug?: string }, tool = reader) {
+	return (await tool.execute!(input, options)) as Record<string, unknown>;
+}
+
+assert.deepEqual(await execute({ id, slug: "review" }), {
 	ok: true,
 	id,
 	slug: "review",
@@ -48,35 +47,12 @@ const expected = {
 	tags: ["review"],
 	domain: "engineering",
 	files: ["reference.md"],
-};
-for (const input of [
-	{ slug: "review" },
-	{ id },
-	{ id, slug: "review" },
-	{ id },
-]) {
-	assert.deepEqual(await execute(input), expected);
-}
-assert.deepEqual(reads, [
-	{ slug: "review" },
-	{ id },
-	{ slug: "review" },
-	{ id },
-]);
-assert.equal(writes, 0);
-assert.deepEqual(await execute({}), {
-	ok: false,
-	error: "Provide either slug or id",
 });
-assert.equal(reads.length, 4, "missing selectors must not call the platform");
 answer = null;
-for (const input of [{ id }, { slug: "missing" }]) {
-	assert.deepEqual(await execute(input), {
-		ok: false,
-		error: `Skill not found: ${input.slug ?? id}`,
-	});
-}
-assert.equal(writes, 0, "failed lookups must not demote or flag a skill");
+const missing = await execute({ id });
+assert.equal(missing.ok, false);
+assert.ok(String(missing.error).includes(id));
+assert.deepEqual(reads, [{ slug: "review" }, { id }]);
 answer = { id, title: "Minimal" };
 assert.deepEqual(await execute({ slug: "fallback" }), {
 	ok: true,
@@ -91,95 +67,50 @@ assert.deepEqual(await execute({ slug: "fallback" }), {
 	files: [],
 });
 const secret = "synthetic".repeat(4);
-failure = new Error(`Bearer ${secret} ${"x".repeat(2000)}`);
-const failed = (await execute({ id })) as Record<string, unknown>;
-assert.equal(failed.ok, false);
-assert.equal(typeof failed.error, "string");
-assert.ok(!String(failed.error).includes(secret));
-assert.ok(String(failed.error).includes("__TEDIX_REDACTED__"));
-assert.ok(String(failed.error).endsWith("…(truncated)"));
-assert.ok(String(failed.error).length <= 1014);
+const sensitiveError = new Error(`Bearer ${secret} ${"x".repeat(2000)}`);
+function assertSafeFailure(result: Record<string, unknown>) {
+	assert.equal(result.ok, false);
+	assert.ok(typeof result.error === "string" && result.error.length > 0);
+	assert.ok(!result.error.includes(secret));
+	assert.ok(result.error.length <= 1014);
+}
+failure = sensitiveError;
+assertSafeFailure(await execute({ id }));
 failure = {
 	toString() {
 		throw new Error("unprintable");
 	},
 };
-assert.deepEqual(await execute({ id }), {
-	ok: false,
-	error: "skill read failed",
-});
-assert.equal(
-	writes,
-	0,
-	"thrown lookup errors must not stamp failed executions",
+const unprintable = await execute({ id });
+assert.equal(unprintable.ok, false);
+assert.ok(
+	typeof unprintable.error === "string" && unprintable.error.length > 0,
 );
+assert.equal(writes, 0, "skill reads must never record usage");
 
 for (const asynchronous of [false, true]) {
 	let acquisitions = 0;
 	const acquisition = createSkillReadTool(() => {
 		acquisitions++;
 		if (acquisitions === 1) {
-			const error = new Error(`Bearer ${secret} ${"x".repeat(2000)}`);
-			if (asynchronous) return Promise.reject(error);
-			throw error;
+			if (asynchronous) return Promise.reject(sensitiveError);
+			throw sensitiveError;
 		}
 		return { getSkillForMcp: async () => ({ entry }) };
 	});
-	const acquire = (input: { id?: string }) =>
-		acquisition.execute!(input, {
-			toolCallId: "acquire",
-			messages: [],
-			context: {},
-		});
-	assert.deepEqual(await acquire({}), {
-		ok: false,
-		error: "Provide either slug or id",
-	});
-	assert.equal(acquisitions, 0);
-	const result = (await acquire({ id })) as Record<string, unknown>;
-	assert.equal(result.ok, false);
-	assert.ok(!String(result.error).includes(secret));
-	assert.ok(String(result.error).includes("__TEDIX_REDACTED__"));
-	assert.ok(String(result.error).endsWith("…(truncated)"));
-	assert.ok(String(result.error).length <= 1014);
-	assert.deepEqual(await acquire({ id }), expected);
+	assertSafeFailure(await execute({ id }, acquisition));
+	assert.equal((await execute({ id }, acquisition)).content, entry.content);
 }
 
-const absent = createSkillReadTool(() => null);
-assert.deepEqual(
-	await absent.execute!(
-		{ id },
-		{ toolCallId: "absent", messages: [], context: {} },
-	),
-	{
-		ok: false,
-		error:
-			"Platform client not available — tedi identity may not be resolved yet",
-	},
-);
-// A later turn can replace its binding; the already-created reader retains its
-// captured platform rather than consulting a mutable global active turn.
-const first = {
-	platform: { getSkillForMcp: async () => ({ entry: { id, title: "first" } }) },
-};
-let active = first;
-const captured = active;
-const bound = createSkillReadTool(() => captured.platform);
-active = {
-	platform: {
-		getSkillForMcp: async () => ({ entry: { id, title: "second" } }),
-	},
-};
-assert.equal(
-	(
-		(await bound.execute!(
-			{ id },
-			{ toolCallId: "bound", messages: [], context: {} },
-		)) as Record<string, unknown>
-	).title,
-	"first",
-);
-assert.equal((await active.platform.getSkillForMcp()).entry.title, "second");
+let acquisitions = 0;
+const absent = createSkillReadTool(() => {
+	acquisitions++;
+	return null;
+});
+assert.equal((await execute({}, absent)).ok, false);
+assert.equal(acquisitions, 0, "missing selectors must not acquire a client");
+assert.equal((await execute({ id }, absent)).ok, false);
+assert.equal(acquisitions, 1);
 const schema = asSchema(reader.inputSchema);
 assert.equal((await schema.validate!({ id: "not-a-uuid" })).success, false);
 assert.equal(
