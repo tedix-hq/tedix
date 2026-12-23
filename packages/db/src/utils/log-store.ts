@@ -23,8 +23,11 @@ import type { LogArchiveReadRequest, LogArchiveSource } from "./log-archive";
 export interface ReadLogStoresOptions {
 	from?: string;
 	to?: string;
-	/** For indexed point lookups, search unknown ranges instead of waiting for their directory. */
-	cachedRangesOnly?: boolean;
+	/**
+	 * Search unknown ranges without waiting for their directory. `true` also
+	 * learns historical ranges in parallel; `"no-refresh"` does no directory I/O.
+	 */
+	cachedRangesOnly?: boolean | "no-refresh";
 	/**
 	 * For index-guarded reads, search the `LOGS_DB` writer unless its range is
 	 * cached. Its open active range rarely prunes, so its directory read only adds latency.
@@ -74,10 +77,13 @@ export async function overlappingLogPartitions(
 				(options.searchWriter && binding === "LOGS_DB")
 					? getCachedLogPartition(db)
 					: await readLogPartition(db);
-			if (row === undefined) {
+			if (
+				row === undefined ||
+				(row === null && options.cachedRangesOnly === "no-refresh")
+			) {
 				// Learn the range beside this search, so later point lookups stop
 				// waking a sealed partition that cannot hold their rows.
-				if (options.cachedRangesOnly && binding !== "LOGS_DB")
+				if (options.cachedRangesOnly === true && binding !== "LOGS_DB")
 					void readLogPartition(db).catch(() => {});
 				return db;
 			}

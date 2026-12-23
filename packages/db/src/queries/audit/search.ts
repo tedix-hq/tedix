@@ -1,6 +1,17 @@
 import { Buffer } from "node:buffer";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { and, desc, eq, gte, inArray, lte, lt, or, sql } from "drizzle-orm";
+import {
+	and,
+	count,
+	desc,
+	eq,
+	gte,
+	inArray,
+	lte,
+	lt,
+	or,
+	sql,
+} from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { coreStore } from "../../core-store/dialect";
 import { getLogStores } from "../../log-stores";
@@ -153,6 +164,8 @@ async function queryAuditEvents(
 	dailyExport: boolean,
 ): Promise<{ data: (typeof auditEvents.$inferSelect)[]; total: number }> {
 	const { organizationId, limit = 50, offset = 0 } = options;
+	const startMs = options.startDate ? Date.parse(options.startDate) : NaN;
+	const endMs = options.endDate ? Date.parse(options.endDate) : NaN;
 	const pages = await readAuditStores(
 		db,
 		(store) =>
@@ -165,7 +178,18 @@ async function queryAuditEvents(
 				},
 				dailyExport,
 			),
-		{ from: options.startDate, to: options.endDate },
+		{
+			// D1 stores whole seconds, so the directory must include both partial seconds.
+			from:
+				!dailyExport && Number.isFinite(startMs)
+					? new Date(Math.floor(startMs / 1000) * 1000).toISOString()
+					: options.startDate,
+			to:
+				!dailyExport && Number.isFinite(endMs)
+					? new Date(Math.floor(endMs / 1000) * 1000 + 999).toISOString()
+					: options.endDate,
+			cachedRangesOnly: dailyExport ? undefined : "no-refresh",
+		},
 	);
 	const archives = dailyExport ? [] : (getLogStores(db)?.archives ?? []);
 	if (pages) {
@@ -261,7 +285,7 @@ async function queryAuditEvents(
 			)
 		: whereClause;
 
-	const data = await db
+	const page = db
 		.select(auditReadColumns(db))
 		.from(auditEvents)
 		.where(pageWhere)
@@ -272,6 +296,21 @@ async function queryAuditEvents(
 		.limit(limit)
 		.offset(offset);
 
+	if (!dailyExport && coreStore(db) === "d1") {
+		// Keep the page and its unpaginated count in one D1 call per store.
+		const [data, totals] = await db.batch([
+			page,
+			db
+				.select({ total: count().as("total") })
+				.from(auditEvents)
+				.where(whereClause),
+		]);
+		return {
+			data: await expandAuditMetadataRefs(db, data),
+			total: totals[0]!.total,
+		};
+	}
+	const data = await page;
 	const total = dailyExport ? 0 : await db.$count(auditEvents, whereClause);
 
 	return { data: await expandAuditMetadataRefs(db, data), total };

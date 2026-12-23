@@ -371,6 +371,7 @@ describe("partition-aware query callers", () => {
 			windowEndSeconds: endSeconds,
 		});
 		expect(freshness.countsRow?.totalEvents).toBe(2);
+		prepare.mockClear();
 		const page = await searchAuditEvents(main.db, {
 			organizationId: ORG,
 			startDate: "2026-01-01",
@@ -380,10 +381,57 @@ describe("partition-aware query callers", () => {
 		});
 		expect(page.data.map((row) => row.id)).toEqual(["old"]);
 		expect(page.total).toBe(2);
-		expect(prepare).not.toHaveBeenCalledWith(
-			expect.stringContaining('"audit_events"'),
-		);
+		expect(prepare).not.toHaveBeenCalled();
 	});
+
+	it("queries cold audit partitions in one batch each without reading their directories", async () => {
+		const { main, old, active } = await split(store());
+		const logStores = [old, active];
+		const prepares = logStores.map(({ binding }) =>
+			vi.spyOn(binding, "prepare"),
+		);
+		const batches = logStores.map(({ binding }) => vi.spyOn(binding, "batch"));
+		const page = await searchAuditEvents(main.db, {
+			organizationId: ORG,
+			startDate: "2026-01-01",
+			limit: 1,
+			cursor: { timestamp: ACTIVE_FROM, id: "new" },
+		});
+		expect(page.data.map((row) => row.id)).toEqual(["middle"]);
+		expect(page.total).toBe(3);
+		for (const prepare of prepares)
+			expect(prepare).not.toHaveBeenCalledWith(
+				expect.stringContaining('"log_partition"'),
+			);
+		for (const batch of batches) expect(batch).toHaveBeenCalledTimes(1);
+	});
+
+	it.each([
+		["final", "2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00.999Z"],
+		["first", "2026-01-01T00:00:00.999Z", "2026-01-01T00:00:00.000Z"],
+	])(
+		"keeps a cached sealed partition whose %s audit second overlaps",
+		async (_edge, partitionTime, searchTime) => {
+			const { main, bindings } = await split(store());
+			seedSealedLogPartitions(
+				bindings,
+				[
+					{
+						binding: "LOGS_DB_1",
+						row: { ...SEALED, fromTs: partitionTime, toTs: partitionTime },
+					},
+				],
+				Date.now() + 60_000,
+			);
+			const page = await searchAuditEvents(main.db, {
+				organizationId: ORG,
+				startDate: searchTime,
+				endDate: searchTime,
+			});
+			expect(page.data.map((row) => row.id)).toEqual(["old"]);
+			expect(page.total).toBe(1);
+		},
+	);
 
 	it("merges observability across partitions after checking main ownership", async () => {
 		const { main, active } = await runtimeSplit();
