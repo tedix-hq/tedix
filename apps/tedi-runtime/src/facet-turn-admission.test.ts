@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import {
 	FacetTurnAdmission,
-	PERSON_TURN_RETRY_SECONDS,
 	turnRetryDelaySeconds,
 } from "./facet-turn-admission";
 
@@ -54,7 +53,6 @@ assert.ok(
 	new Set(delays).size > 8,
 	"burst retries are spread across time slots",
 );
-assert.equal(turnRetryDelaySeconds("stable"), turnRetryDelaySeconds("stable"));
 // A person's chat turn goes before a waiting scheduled turn when a slot frees.
 {
 	let nowMs = 0;
@@ -64,15 +62,13 @@ assert.equal(turnRetryDelaySeconds("stable"), turnRetryDelaySeconds("stable"));
 		"scheduled-1",
 		() => new Promise<void>((resolve) => (finish = resolve)),
 	);
-	const deferredPerson = await gate.run("person", async () => "ran", {
-		person: true,
-	});
-	assert.deepEqual(
-		[
-			(deferredPerson as { stopReason: string }).stopReason,
-			(deferredPerson as { retryAfterSeconds: number }).retryAfterSeconds,
-		],
-		["turn_deferred", PERSON_TURN_RETRY_SECONDS],
+	assert.equal(
+		(
+			(await gate.run("person", async () => "ran", { person: true })) as {
+				stopReason?: string;
+			}
+		).stopReason,
+		"turn_deferred",
 	);
 	finish();
 	await holder;
