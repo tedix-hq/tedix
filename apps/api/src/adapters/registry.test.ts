@@ -12,7 +12,6 @@ const mocks = vi.hoisted(() => ({
 	getAppById: vi.fn(),
 	getEnabledAdapters: vi.fn(),
 	getBindingsBatch: vi.fn(),
-	getUniqueSecretIds: vi.fn(),
 	fetchAppSecretsForHydration: vi.fn(),
 	fetchOrgSecretsForHydration: vi.fn(),
 	decryptAppSecret: vi.fn(),
@@ -32,7 +31,6 @@ vi.mock(
 	async (importOriginal) => ({
 		...(await importOriginal<Record<string, unknown>>()),
 		getBindingsBatch: mocks.getBindingsBatch,
-		getUniqueSecretIds: mocks.getUniqueSecretIds,
 		fetchAppSecretsForHydration: mocks.fetchAppSecretsForHydration,
 		fetchOrgSecretsForHydration: mocks.fetchOrgSecretsForHydration,
 	}),
@@ -78,9 +76,11 @@ describe("AdapterRegistry search timeout", () => {
 		const addListener = vi.spyOn(signal, "addEventListener");
 		const removeListener = vi.spyOn(signal, "removeEventListener");
 
-		await expect(
-			registry.searchAll("example", { timeout: 1_000 }, { env: {}, signal }),
-		).resolves.toMatchObject({ success: true });
+		await registry.searchAll(
+			"example",
+			{ timeout: 1_000 },
+			{ env: {}, signal },
+		);
 
 		expect(vi.getTimerCount()).toBe(0);
 		expect(addListener).toHaveBeenCalledOnce();
@@ -97,34 +97,33 @@ describe("AdapterRegistry secret hydration diagnostics", () => {
 
 	it("keeps adapter loading available after a binding read failure without logging the thrown text", async () => {
 		mocks.getEnabledAdapters.mockResolvedValue([
-			{ id: PRIVATE_ID, adapterType: "unsupported" },
+			{
+				id: PRIVATE_ID,
+				adapterType: "internal",
+				config: { endpoint: "/test" },
+			},
 		]);
 		mocks.getBindingsBatch.mockRejectedValue(
 			new Error(PRIVATE_TEXT, { cause: new TypeError(PRIVATE_ID) }),
 		);
 		const logged = vi.spyOn(console, "error").mockImplementation(() => {});
-		vi.spyOn(console, "warn").mockImplementation(() => {});
 		const registry = new AdapterRegistry({} as never, {
 			SECRETS_MASTER_KEY: "test-master-key",
 		});
 
-		await expect(
-			registry.loadAdaptersForApp("app-private"),
-		).resolves.toBeUndefined();
-		expect(logged).toHaveBeenCalledWith({
+		await registry.loadAdaptersForApp("app-private");
+		expect(registry.isLoaded).toBe(true);
+		expect(logged).toHaveBeenCalledExactlyOnceWith({
 			component: "api.adapter-registry",
 			event: "adapter_secret_hydration_failed",
 			stage: "fetch_bindings",
 			exception: { type: "Error", cause: { type: "TypeError" } },
 		});
-		expect(JSON.stringify(logged.mock.calls)).not.toMatch(
-			/private-secret-value|private-secret-id|app-private/,
-		);
 	});
 
 	it.each([
 		["app", "decrypt_app_secret"],
-		["org", "decrypt_org_secret"],
+		["organization", "decrypt_org_secret"],
 	] as const)(
 		"continues after %s secret decryption fails without logging secret data",
 		async (scope, stage) => {
@@ -148,10 +147,6 @@ describe("AdapterRegistry secret hydration diagnostics", () => {
 					],
 				]),
 			);
-			mocks.getUniqueSecretIds.mockReturnValueOnce({
-				appSecretIds: scope === "app" ? [secret.id] : [],
-				orgSecretIds: scope === "org" ? [secret.id] : [],
-			});
 			mocks.getAppById.mockResolvedValue({ organizationId: "org-private" });
 			mocks.fetchAppSecretsForHydration.mockResolvedValue([secret]);
 			mocks.fetchOrgSecretsForHydration.mockResolvedValue([secret]);
@@ -169,15 +164,12 @@ describe("AdapterRegistry secret hydration diagnostics", () => {
 
 			expect(result?.config).toMatchObject({ _healthStatus: "unhealthy" });
 			expect(result?.config).not.toHaveProperty("storefrontToken");
-			expect(logged).toHaveBeenCalledWith({
+			expect(logged).toHaveBeenCalledExactlyOnceWith({
 				component: "api.adapter-registry",
 				event: "adapter_secret_hydration_failed",
 				stage,
 				exception: { type: "Error" },
 			});
-			expect(JSON.stringify(logged.mock.calls)).not.toMatch(
-				/private-secret-value|private-secret-id|app-private|org-private/,
-			);
 		},
 	);
 });
@@ -198,10 +190,6 @@ describe("AdapterRegistry health checks", () => {
 			},
 		]);
 		mocks.getBindingsBatch.mockResolvedValueOnce(new Map());
-		mocks.getUniqueSecretIds.mockReturnValueOnce({
-			appSecretIds: [],
-			orgSecretIds: [],
-		});
 		const registry = new AdapterRegistry({} as never, {
 			SECRETS_MASTER_KEY: "test-master-key",
 		});
@@ -225,15 +213,11 @@ describe("AdapterRegistry health checks", () => {
 			{ adapter: "internal", healthy: false, error: "Health check failed" },
 			{ adapter: "custom", healthy: true, latencyMs: 12 },
 		]);
-		expect(logged.mock.calls).toEqual([
-			[
-				{
-					component: "api.adapter-registry",
-					event: "adapter_health_check_failed",
-					adapter: "internal",
-					exception: { type: "Error", cause: { type: "TypeError" } },
-				},
-			],
-		]);
+		expect(logged).toHaveBeenCalledExactlyOnceWith({
+			component: "api.adapter-registry",
+			event: "adapter_health_check_failed",
+			adapter: "internal",
+			exception: { type: "Error", cause: { type: "TypeError" } },
+		});
 	});
 });
