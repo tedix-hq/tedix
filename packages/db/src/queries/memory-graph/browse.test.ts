@@ -120,30 +120,4 @@ describe("memory browser reads", () => {
 			(await read({ view: "observations", factId: "expired" })).facts,
 		).toEqual([]);
 	});
-
-	it("filters proof facts and their summaries before paginating", async () => {
-		const { insert, read } = await setup();
-		const key = "fictional:orchard-memory-proof-20261018";
-		await insert("a-proof", { topicKey: key });
-		await insert("b-proof-summary", {
-			metadata: { consolidation: { entityKey: key, isHistory: false } },
-		});
-		await insert("c-proof-hours", { topicKey: `${key}:hours` });
-		await insert("d-proof-notebooks", { topicKey: `${key}:notebooks` });
-		await insert("e-proof-summary-hours", {
-			metadata: {
-				consolidation: { entityKey: `${key}:hours`, isHistory: false },
-			},
-		});
-		await insert("real", { topicKey: `${key}-notes` });
-		for (const filters of [
-			{ view: "observations" },
-			{ view: "observations", search: "Full text" },
-			{ view: "stale" },
-		] as const) {
-			const { facts, nextOffset } = await read({ ...filters, limit: 1 });
-			expect(facts.map((f) => f.id)).toEqual(["real"]);
-			expect(nextOffset).toBeNull();
-		}
-	});
 });

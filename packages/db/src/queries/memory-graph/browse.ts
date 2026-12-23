@@ -17,8 +17,6 @@ interface BrowseMemoryParams extends TenantScope {
 	offset: number;
 }
 
-const LEGACY_PROOF_KEY_PREFIX = "fictional:orchard-memory-proof-20261018:";
-
 export async function browseMemory(
 	db: DbQueryClient,
 	input: BrowseMemoryParams,
@@ -29,12 +27,9 @@ export async function browseMemory(
 	const visible = input.tediId
 		? sql`(${memoryFacts.visibility} IN ('org', 'shared') OR ${memoryFacts.tediId} = ${input.tediId})`
 		: sql`${memoryFacts.visibility} IN ('org', 'shared')`;
-	// Appending the separator also matches unsuffixed keys from the live smoke test.
 	const filters = [
 		eq(memoryFacts.organizationId, input.organizationId),
 		visible,
-		sql`${position}(coalesce(${memoryFacts.topicKey}, '') || ':', ${LEGACY_PROOF_KEY_PREFIX}) <> 1`,
-		sql`${position}(coalesce(${jsonRead(db, memoryFacts.metadata, ["consolidation", "entityKey"])}, '') || ':', ${LEGACY_PROOF_KEY_PREFIX}) <> 1`,
 	];
 	if (input.factId) {
 		filters.push(
