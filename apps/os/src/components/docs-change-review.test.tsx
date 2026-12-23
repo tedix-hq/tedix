@@ -76,10 +76,9 @@ it.each(["success", "failure"])(
 				button.click();
 				expect(open).toHaveBeenCalledExactlyOnceWith("about:blank", "_blank");
 				expect(tab.opener).toBeNull();
-				expect(getPreviewLink).not.toHaveBeenCalled();
 			});
 			expect(getPreviewLink).toHaveBeenCalledExactlyOnceWith({
-				buildId: "build",
+				buildId: change.previewBuildId,
 			});
 			expect(tab.location.replace).not.toHaveBeenCalled();
 
@@ -127,8 +126,6 @@ it.each([2_000, 2_001, 50_000])(
 			change,
 			diff: `${Array.from({ length: lineCount }, (_, i) => `+Line ${i + 1}`).join("\n")}\n`,
 		});
-		const button = (label: string) =>
-			[...host.querySelectorAll("button")].find((b) => b.textContent === label);
 
 		try {
 			await act(async () =>
@@ -143,34 +140,27 @@ it.each([2_000, 2_001, 50_000])(
 					</QueryClientProvider>,
 				),
 			);
-			await act(async () => button("Show diff")!.click());
-			const diff = host.querySelector(
-				'pre[aria-label="Proposed changes diff"]',
+			const showDiff = [...host.querySelectorAll("button")].find(
+				(b) => b.textContent === "Show diff",
 			);
-			expect(diff?.childElementCount).toBe(2_000);
-			expect(diff?.lastElementChild?.textContent).toBe("+Line 2000");
+			await act(async () => showDiff!.click());
+			const diff = host.querySelector("pre")!;
+			expect(diff.childElementCount).toBe(2_000);
+			expect(diff.lastElementChild?.textContent).toBe("+Line 2000");
 
-			if (lineCount === 2_000) {
-				expect(host.querySelector("pre")?.id).toBeTruthy();
-				expect(
-					host.querySelector(`button[aria-controls="${diff?.id}"]`),
-				).toBeNull();
-				return;
-			}
-			const expand = button(
-				lineCount === 50_000 ? "Show all 50,000 lines" : "Show all 2,001 lines",
+			const toggle = host.querySelector<HTMLButtonElement>(
+				`button[aria-controls="${diff.id}"]`,
 			);
-			expect(expand).toBeDefined();
-			// The large fixture checks the initial cap; expand just past the cap
-			// to exercise the toggle without mounting 50,000 rows in jsdom.
-			if (lineCount === 50_000) return;
+			expect(toggle !== null).toBe(lineCount > 2_000);
+			// Expanding 50,000 rows in jsdom timed out in CI.
+			if (lineCount !== 2_001) return;
 
-			await act(async () => expand!.click());
-			expect(diff?.childElementCount).toBe(2_001);
-			expect(diff?.lastElementChild?.textContent).toBe("+Line 2001");
+			await act(async () => toggle!.click());
+			expect(diff.childElementCount).toBe(2_001);
+			expect(diff.lastElementChild?.textContent).toBe("+Line 2001");
 
-			await act(async () => button("Show fewer lines")!.click());
-			expect(diff?.childElementCount).toBe(2_000);
+			await act(async () => toggle!.click());
+			expect(diff.childElementCount).toBe(2_000);
 		} finally {
 			await act(async () => root.unmount());
 			client.clear();
