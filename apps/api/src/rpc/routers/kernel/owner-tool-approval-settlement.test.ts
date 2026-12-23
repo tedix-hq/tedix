@@ -6,12 +6,18 @@ import {
 	it,
 	vi,
 } from "vite-plus/test";
+import { call } from "@orpc/server";
+import { canonicalDigest } from "../../../lib/blueprint-digest";
 import type { BaseContext } from "../../orpc";
 import type { tediApprovalRequests } from "@tedix/db/schema/approvals";
 import type { WorkItem } from "@tedix/db/schema/work-items";
 import { PLATFORM_APPROVAL_TRANSPORT } from "@tedix/api-contract/schemas/work-platform-approval";
 import { workApprovalScopeDigest } from "../owner-tool-call-identity";
 import { resolveApprovalPrincipal } from "../tedi-approval-decision";
+import {
+	executeWorkGmailDraftApproval,
+	requestWorkGmailDraftProcedure,
+} from "../work-items/gmail-draft-approval";
 
 const mocks = vi.hoisted(() => ({
 	claim: vi.fn(),
@@ -33,6 +39,51 @@ const mocks = vi.hoisted(() => ({
 	work: vi.fn(),
 	previewSync: vi.fn(),
 	queueSync: vi.fn(),
+	attempt: vi.fn(),
+	readApproval: vi.fn(),
+	createApproval: vi.fn(),
+	token: vi.fn(),
+}));
+vi.mock("@tedix/db/queries/work-items/work-item-reads", async (load) => ({
+	...(await load<object>()),
+	getWorkItemById: mocks.work,
+}));
+vi.mock("@tedix/db/queries/work-items/attempt-reads", async (load) => ({
+	...(await load<object>()),
+	getRecordedWorkItemAttempt: mocks.attempt,
+}));
+vi.mock("@tedix/db/queries/tedi-reads", async (load) => ({
+	...(await load<object>()),
+	getTediById: vi.fn(async () => ({
+		organizationId: "org-1",
+		retiredAt: null,
+	})),
+}));
+vi.mock("@tedix/db/queries/approval-reads", async (load) => ({
+	...(await load<object>()),
+	getApprovalRequestById: mocks.readApproval,
+}));
+vi.mock("@tedix/db/queries/approvals/create", async (load) => ({
+	...(await load<object>()),
+	createApprovalRequestWithAudit: mocks.createApproval,
+}));
+vi.mock("@tedix/db/queries/connection-instances", async (load) => ({
+	...(await load<object>()),
+	getConnectionInstance: vi.fn(async (_db, _owner, id) => ({
+		id,
+		tokenSub: "test-mailbox",
+		tokenIds: ["pinned-grant"],
+	})),
+}));
+vi.mock("@tedix/db/queries/connection-providers", async (load) => ({
+	...(await load<object>()),
+	getConnectionProviderByDescopeAppId: vi.fn(async () => ({
+		id: "google-gmail",
+	})),
+}));
+vi.mock("@tedix/auth/named-connection-tokens", async (load) => ({
+	...(await load<object>()),
+	fetchNamedTenantConnectionToken: mocks.token,
 }));
 vi.mock("@tedix/db/queries/work-items/factory-state", async (load) => ({
 	...(await load<object>()),
@@ -155,9 +206,184 @@ beforeEach(() => {
 	mocks.executor.mockResolvedValue({ ok: true, data: { success: true } });
 	setOwnerToolExecutorForTest(mocks.executor);
 });
-afterEach(() => setOwnerToolExecutorForTest(null));
+afterEach(() => {
+	setOwnerToolExecutorForTest(null);
+	vi.unstubAllGlobals();
+});
 
 describe("owner tool approval settlement", () => {
+	it("requires the admitted tedi, independent approval, exact content and mailbox, and consumes a draft call once", async () => {
+		const work = {
+			id: "4171348c-7a2a-4bbb-a2b4-3540c322cbf2",
+			orgId: "org-1",
+			disposition: "accepted",
+			version: 3,
+			title: "Test one unsent draft",
+			accountableOwnerType: "user",
+			accountableOwnerId: "owner-1",
+		};
+		const tediId = "tedi-1";
+		const attemptId = "6d70b640-de5d-4384-b56a-1f9c4b1405aa";
+		const content = { subject: "Draft test", body: "Synthetic test body." };
+		const input = { id: work.id, attemptId, content };
+		const owner = { ...context, organizationId: work.orgId };
+		const tedi: BaseContext = {
+			...owner,
+			user: undefined,
+			authType: "service-binding",
+			serviceBindingPrincipal: "mcp-edge",
+			tediId,
+			headers: new Headers({ "X-Service-Binding": "true" }),
+			tediScopes: ["mcp:work.write"],
+		};
+		mocks.work.mockResolvedValue(work);
+		mocks.member.mockResolvedValue({
+			userId: "owner-1",
+			role: "owner",
+			status: "active",
+			kind: "human",
+		});
+		mocks.organization.mockResolvedValue({
+			slug: "example",
+			descopeTenantId: "fixture-tenant",
+			metadata: {
+				workGmailDraft: {
+					workItemId: work.id,
+					tediId,
+					providerAppId: "fixture-gmail",
+					connectionInstanceId: "fa5205c0-dde7-42aa-9a7b-5c7ed10380d3",
+					contentDigest: await canonicalDigest(content),
+				},
+			},
+		});
+		const attempt = {
+			id: attemptId,
+			executorType: "tedi",
+			executorId: tediId,
+			runtimeState: "running",
+			expiresAt: "2099-01-01T00:00:00.000Z",
+			admissionId: "fixture-admission",
+		};
+		mocks.attempt
+			.mockResolvedValueOnce({ ...attempt, executorId: "other-tedi" })
+			.mockResolvedValue(attempt);
+		const token = {
+			id: "pinned-grant",
+			accessToken: "fixture-token",
+			tokenSub: "test-mailbox",
+		};
+		mocks.token
+			.mockResolvedValueOnce({ ...token, scopes: [] })
+			.mockResolvedValue({
+				...token,
+				scopes: ["https://www.googleapis.com/auth/gmail.compose"],
+			});
+		let mailbox = "test@example.test";
+		const gmail = vi.fn(async (url: string, init: RequestInit) => {
+			const path = new URL(url).pathname;
+			if (path.endsWith("/profile"))
+				return Response.json({ emailAddress: mailbox });
+			if (path.endsWith("/drafts") && init.method === "POST")
+				return Response.json({ id: "draft-test" });
+			if (path.endsWith("/drafts/draft-test") && init.method === "GET")
+				return Response.json({
+					id: "draft-test",
+					message: { labelIds: ["DRAFT"] },
+				});
+			throw new Error("Unexpected Gmail operation");
+		});
+		vi.stubGlobal("fetch", gmail);
+		let pending: ApprovalRow | undefined;
+		mocks.createApproval.mockImplementation(async (_db, data) => {
+			pending = approval({
+				...data,
+				status: "pending",
+				resolvedAt: null,
+				resolvedBy: null,
+			});
+			return pending;
+		});
+		mocks.readApproval.mockImplementation(async () => pending);
+
+		const request = () =>
+			call(requestWorkGmailDraftProcedure, input, { context: tedi });
+		await expect(request()).rejects.toThrow("live admitted Work Attempt");
+		await expect(request()).rejects.toThrow("compose consent");
+		expect(gmail).not.toHaveBeenCalled();
+		const receipt = await request();
+		expect(receipt).toMatchObject({
+			approvalRequestId: pending!.id,
+			status: "pending",
+			sent: false,
+			broadGrantAdded: false,
+		});
+		expect(await request()).toEqual(receipt);
+		expect(mocks.createApproval).toHaveBeenCalledTimes(1);
+		expect(() => resolveApprovalPrincipal(tedi, pending!)).toThrow(
+			"designated signed-in human",
+		);
+		await expect(
+			executeWorkGmailDraftApproval(owner, pending!),
+		).rejects.toThrow("changed");
+
+		const approved = {
+			...pending!,
+			status: "approved" as const,
+			resolvedBy: "user:owner-1",
+		};
+		const altered = {
+			...approved,
+			payload: {
+				...approved.payload,
+				args: { ...content, body: "Different body" },
+			},
+		};
+		await expect(executeWorkGmailDraftApproval(owner, altered)).rejects.toThrow(
+			"changed",
+		);
+		mailbox = "changed@example.test";
+		await expect(
+			executeWorkGmailDraftApproval(owner, approved),
+		).rejects.toThrow("changed");
+		expect(mocks.consume).not.toHaveBeenCalled();
+		expect(gmail.mock.calls.every(([, init]) => init.method === "GET")).toBe(
+			true,
+		);
+
+		mailbox = "test@example.test";
+		mocks.consume.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+		expect(
+			await settleOwnerToolCallApproval(owner, {
+				approval: approved,
+				status: "approved",
+			}),
+		).toBe("succeeded");
+		await expect(
+			executeWorkGmailDraftApproval(owner, approved),
+		).rejects.toThrow("already used");
+		const posts = gmail.mock.calls.filter(([, init]) => init.method === "POST");
+		expect(posts).toHaveLength(1);
+		expect(
+			Buffer.from(
+				JSON.parse(String(posts[0]![1].body)).message.raw,
+				"base64url",
+			).toString(),
+		).toMatch(/^To: test@example\.test\r\n/);
+		expect(mocks.executor).not.toHaveBeenCalled();
+		expect(mocks.receipt).toHaveBeenCalledWith(
+			context.db,
+			expect.objectContaining({
+				observedResult: expect.objectContaining({
+					result: {
+						draftId: "draft-test",
+						sent: false,
+						broadGrantAdded: false,
+					},
+				}),
+			}),
+		);
+	});
+
 	it("requires a human platform administrator before consuming a Work call and queues only its stored arguments", async () => {
 		const work = {
 			id: "work-1",

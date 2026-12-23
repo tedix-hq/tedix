@@ -28,8 +28,10 @@ import { PersonalAgentDiscoveryConfigSchema } from "./organization-discovery";
 import { PortfolioBucketsSchema } from "./organization-portfolio";
 import { ProviderOnboardingSchema } from "./provider-onboarding";
 import { TediWidgetExperienceSchema } from "./tedi-widget-experience";
+import { WorkGmailDraftSettingSchema } from "./work-gmail-draft";
 
 export const OrganizationMetadataSchema = z.object({
+	workGmailDraft: WorkGmailDraftSettingSchema.nullable().optional(),
 	workProposalTriage: WorkProposalTriageOverrideSchema.optional(),
 	agentBrowserChat: AgentBrowserChatGrantSchema.nullable().optional(),
 	gatewayVerification: GatewayVerificationGrantSchema.nullable().optional(),

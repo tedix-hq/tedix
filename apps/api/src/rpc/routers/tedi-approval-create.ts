@@ -16,6 +16,7 @@ import { withServiceAuth } from "../service-auth";
 import { signalApprovalWorkflow } from "./kernel/write-approval-settlement";
 import { normalizeApprovalRequest } from "./tedi-approval-payload";
 import { isWorkPlatformApproval } from "./work-items/platform-approval";
+import { isWorkGmailDraftApproval } from "./work-items/gmail-draft-approval";
 
 const approvalsOs = implement(tediApprovalsContract).$context<BaseContext>();
 
@@ -25,10 +26,11 @@ const approvalsOs = implement(tediApprovalsContract).$context<BaseContext>();
 export const createApprovalProcedure = approvalsOs.create
 	.use(withServiceAuth)
 	.handler(async ({ input, context }) => {
-		if (isWorkPlatformApproval(toJsonRecord(input.payload)))
+		const payload = toJsonRecord(input.payload);
+		if (isWorkPlatformApproval(payload) || isWorkGmailDraftApproval(payload))
 			throw createError(
 				ErrorCodes.FORBIDDEN,
-				"Platform calls use the Work approval route",
+				"Exact Work calls use their dedicated approval route",
 			);
 		const now = new Date();
 		const expiresAt = new Date(now.getTime() + input.ttlHours * 60 * 60 * 1000);
@@ -76,7 +78,7 @@ export const createApprovalProcedure = approvalsOs.create
 			orgId: input.orgId,
 			actionType: input.actionType,
 			description: input.description,
-			payload: toJsonRecord(input.payload),
+			payload,
 			createdAt: now.toISOString(),
 			expiresAt: expiresAt.toISOString(),
 			workflowId,

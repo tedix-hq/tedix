@@ -83,7 +83,9 @@ export async function checkSentMailReadAccess(
 			: "unknown";
 }
 
-export function outboundMime(draft: OutboundDraft): string {
+export function outboundMime(
+	draft: Pick<OutboundDraft, "recipient" | "subject" | "body">,
+): string {
 	if (
 		!/^[^\s<>@,;\r\n]+@[^\s<>@,;\r\n]+\.[^\s<>@,;\r\n]+$/.test(
 			draft.recipient,

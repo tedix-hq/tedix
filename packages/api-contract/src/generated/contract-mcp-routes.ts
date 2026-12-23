@@ -3514,6 +3514,12 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		endpointScope: true,
 		scope: "mcp:work.write",
 	},
+	"workItems/requestGmailDraft": {
+		tool: "request_work_gmail_draft",
+		kind: "write",
+		endpointScope: true,
+		scope: "mcp:work.write",
+	},
 	"workItems/addComment": {
 		tool: "add_work_item_comment",
 		renameFrom: "add_comment",

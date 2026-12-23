@@ -82,6 +82,11 @@ async function createOrganizationResources(
 	input: CreateOrganizationInput,
 	providerAuthorized = false,
 ) {
+	if (input.metadata?.workGmailDraft !== undefined)
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			"Designate a Gmail test draft after creating the organization.",
+		);
 	if (input.metadata?.agentBrowserChat !== undefined)
 		throw createError(
 			ErrorCodes.BAD_REQUEST,

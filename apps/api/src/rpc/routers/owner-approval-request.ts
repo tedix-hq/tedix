@@ -33,11 +33,17 @@ import {
 	type StageResult,
 } from "./owner-approval-types";
 import { workApprovalScopeDigest } from "./owner-tool-call-identity";
+import { WORK_GMAIL_DRAFT_TRANSPORT } from "@tedix/api-contract/schemas/work-gmail-draft";
 
 export async function handleOwnerToolApprovalRequest(
 	context: BaseContext,
 	input: OwnerApprovalInput,
 ): Promise<OwnerApprovalResponse> {
+	if (input.target.transport === WORK_GMAIL_DRAFT_TRANSPORT)
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"Gmail test drafts use the Work approval route",
+		);
 	if (input.target.transport === PLATFORM_APPROVAL_TRANSPORT)
 		throw createError(
 			ErrorCodes.FORBIDDEN,

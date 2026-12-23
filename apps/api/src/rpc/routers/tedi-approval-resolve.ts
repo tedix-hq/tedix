@@ -16,6 +16,7 @@ import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { requireOrgId } from "../org-scope";
 import { isWorkPlatformApproval } from "./work-items/platform-approval";
+import { isWorkGmailDraftApproval } from "./work-items/gmail-draft-approval";
 import {
 	isPilotTediApprovalProposal,
 	organizationInteractionPilotEnabled,
@@ -135,14 +136,17 @@ export const resolveApprovalProcedure = authedOs.resolve
 		const resolvedBy = delegated
 			? `${delegated.actorType}:${delegated.actorId}`
 			: resolveApprovalPrincipal(context, existing);
+		const exactWorkCall =
+			isWorkPlatformApproval(existing.payload) ||
+			isWorkGmailDraftApproval(existing.payload);
 		if (
-			isWorkPlatformApproval(existing.payload) &&
+			exactWorkCall &&
 			(input.delegateRecommendation ||
 				(input.edits && Object.keys(input.edits).length))
 		)
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
-				"Decide this exact platform call without editing or delegation",
+				"Decide this exact Work call without editing or delegation",
 			);
 		const edited =
 			existing.actionType === HOME_MACHINE_WRITE_ACTION
@@ -168,7 +172,7 @@ export const resolveApprovalProcedure = authedOs.resolve
 							: undefined
 					: undefined,
 			resolution: input.resolution,
-			...(usesPilotProposal || isWorkPlatformApproval(existing.payload)
+			...(usesPilotProposal || exactWorkCall
 				? {
 						expectedProposal: {
 							orgId: observed.orgId,

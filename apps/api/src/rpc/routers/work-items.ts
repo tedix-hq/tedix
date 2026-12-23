@@ -56,6 +56,7 @@ import {
 } from "./work-items/attempt-steps";
 import { issueAttemptProviderCredentialProcedure } from "./work-items/attempt-provider-credential";
 import { requestWorkPlatformApprovalProcedure } from "./work-items/platform-approval";
+import { requestWorkGmailDraftProcedure } from "./work-items/gmail-draft-approval";
 import { readAttemptResourceProcedure } from "./work-items/resource-read-grants";
 import { acceptProcedure } from "./work-items/work-item-accept";
 import {
@@ -228,6 +229,7 @@ export const workItemsContractRouter = workItemsOs.router({
 	resumeAttempt: resumeAttemptProcedure,
 	issueAttemptProviderCredential: issueAttemptProviderCredentialProcedure,
 	requestPlatformApproval: requestWorkPlatformApprovalProcedure,
+	requestGmailDraft: requestWorkGmailDraftProcedure,
 	appendAttemptSteps: appendAttemptStepsProcedure,
 	listAttemptSteps: listAttemptStepsProcedure,
 	copySettledAttemptSteps: copySettledAttemptStepsProcedure,

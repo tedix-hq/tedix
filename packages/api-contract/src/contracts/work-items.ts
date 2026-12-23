@@ -17,6 +17,10 @@ import {
 	WorkPlatformApprovalResultSchema,
 } from "../schemas/work-platform-approval";
 import {
+	RequestWorkGmailDraftSchema,
+	WorkGmailDraftResultSchema,
+} from "../schemas/work-gmail-draft";
+import {
 	AuthorizeOwnedChannelInputSchema,
 	RevokeOwnedChannelInputSchema,
 } from "../schemas/work-item-marketing";
@@ -343,6 +347,23 @@ export const workItemsContract = oc
 			})
 			.input(RequestWorkPlatformApprovalSchema)
 			.output(WorkPlatformApprovalResultSchema),
+
+		requestGmailDraft: oc
+			.route({
+				method: "POST",
+				path: "/{id}/gmail-draft-approval",
+				summary: "Request approval to save one unsent Gmail test draft",
+				description:
+					"Only the tedi holding the configured Work Attempt may request this approval. Uses the exact connected test mailbox as the sole recipient. Does not create or send email.",
+				mcp: {
+					tool: "request_work_gmail_draft",
+					kind: "write",
+					endpointScope: true,
+					scope: "mcp:work.write",
+				},
+			})
+			.input(RequestWorkGmailDraftSchema)
+			.output(WorkGmailDraftResultSchema),
 
 		addComment: oc
 			.route({

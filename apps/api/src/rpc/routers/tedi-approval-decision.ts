@@ -9,6 +9,10 @@ import {
 	isWorkPlatformApproval,
 	requirePlatformApprovalHuman,
 } from "./work-items/platform-approval";
+import {
+	isWorkGmailDraftApproval,
+	requireWorkGmailDraftReviewer,
+} from "./work-items/gmail-draft-approval";
 
 /**
  * Get org ID from context (user auth) or return null (service binding).
@@ -36,6 +40,8 @@ export async function assertApprovalReviewAuthority(
 ) {
 	if (isWorkPlatformApproval(request.payload))
 		requirePlatformApprovalHuman(context, request.orgId);
+	if (isWorkGmailDraftApproval(request.payload))
+		requireWorkGmailDraftReviewer(context, request);
 	if (request.actionType === HOME_MACHINE_WRITE_ACTION)
 		await assertHomeMachineWriteOwner(context, request);
 	else assertOsApprovalAuthorization(context);
@@ -68,6 +74,8 @@ export function resolveApprovalPrincipal(
 ): string {
 	if (isWorkPlatformApproval(request.payload))
 		return `user:${requirePlatformApprovalHuman(context, request.orgId)}`;
+	if (isWorkGmailDraftApproval(request.payload) && request.orgId)
+		return `user:${requireWorkGmailDraftReviewer(context, { orgId: request.orgId, payload: request.payload })}`;
 	if (request.actionType === HOME_MACHINE_WRITE_ACTION) {
 		if (
 			context.authType !== "user" ||

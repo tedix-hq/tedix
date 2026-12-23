@@ -26,6 +26,10 @@ import {
 	executeWorkPlatformApproval,
 	isWorkPlatformApproval,
 } from "../work-items/platform-approval";
+import {
+	executeWorkGmailDraftApproval,
+	isWorkGmailDraftApproval,
+} from "../work-items/gmail-draft-approval";
 import type { OwnerToolCallPayload } from "./owner-tool-approval-settlement";
 import {
 	isContinuableCall,
@@ -381,6 +385,14 @@ export async function runOwnerToolCall(
 			return fail(
 				"The approval expired before the call could run. Request a new approval.",
 			);
+		if (isWorkGmailDraftApproval(approval.payload)) {
+			const result = await executeWorkGmailDraftApproval(context, approval);
+			const summary = `Verified unsent Gmail draft ${result.draftId}. No message was sent and no grant was added.`;
+			return finish(
+				{ status: "executed", summary },
+				{ outcome: "succeeded", data: result },
+			);
+		}
 		if (isWorkPlatformApproval(approval.payload)) {
 			const result = await executeWorkPlatformApproval(context, approval);
 			const approver = approvingUserId(approval.resolvedBy)!;
@@ -548,6 +560,9 @@ export async function runOwnerToolCall(
 			approvalRequestId: approval.id,
 			error: message,
 		});
-		return fail(message.slice(0, 500), true);
+		return fail(
+			message.slice(0, 500),
+			!isWorkGmailDraftApproval(approval.payload),
+		);
 	}
 }

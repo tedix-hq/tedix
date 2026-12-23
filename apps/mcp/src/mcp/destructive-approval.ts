@@ -53,6 +53,7 @@ import {
 import { classifyApproval } from "./approval-classify";
 import { boundedStep, GatewayStepDeadlineError } from "./phase-timings";
 import { REQUEST_WORK_PLATFORM_APPROVAL } from "@tedix/api-contract/schemas/work-platform-approval";
+import { REQUEST_WORK_GMAIL_DRAFT } from "@tedix/api-contract/schemas/work-gmail-draft";
 import { checkPlatformAuthorization } from "./approval-platform-authorization";
 import {
 	requestDestructiveConfirmation,
@@ -213,8 +214,10 @@ export async function requireDestructiveToolApproval(
 	// the API. Requiring a card to create that card would deadlock the flow.
 	if (
 		tool.config?.transport === "rpc" &&
-		tool.config.endpoint === REQUEST_WORK_PLATFORM_APPROVAL &&
-		agent.callerIdentity?.authType === "external_agent"
+		((tool.config.endpoint === REQUEST_WORK_PLATFORM_APPROVAL &&
+			agent.callerIdentity?.authType === "external_agent") ||
+			(tool.config.endpoint === REQUEST_WORK_GMAIL_DRAFT &&
+				agent.callerIdentity?.authType === "tedi"))
 	)
 		return null;
 	const platformDecision = await checkPlatformAuthorization(

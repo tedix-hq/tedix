@@ -4,6 +4,7 @@ import { getRequestOrganizationMembership } from "../org-membership";
 import { auditActor } from "../audit-helpers";
 import { requireProposalTriageOwner } from "./work-items/triage-policy";
 import { assertDescopeOk } from "@tedix/auth/descope";
+import { isOAuthClientToken } from "@tedix/auth/jwt";
 import { getDescopeManagement } from "../../lib/descope-management";
 import { validateEmbeddedTediSelection } from "../../services/embedded-tedi-selection";
 import { isPlatformPrincipal } from "@tedix/auth/types";
@@ -52,15 +53,19 @@ export const updateOrganizationContract = authedOrganizationsOs.update
 		requireAdminOrOwner(context);
 		const updatingGatewayGrant =
 			updates.metadata?.gatewayVerification !== undefined;
+		const updatingGmailDraft = updates.metadata?.workGmailDraft !== undefined;
 		if (
 			updates.metadata?.agentBrowserChat !== undefined ||
-			updatingGatewayGrant
+			updatingGatewayGrant ||
+			updatingGmailDraft
 		) {
 			const member =
 				context.authType === "user" &&
 				!context.externalAgentPrincipalId &&
 				!context.ownerHostSessionId &&
 				!context.browserAgentSeat &&
+				(!updatingGmailDraft ||
+					(context.user && !isOAuthClientToken(context.user))) &&
 				!context.tediId
 					? await getRequestOrganizationMembership(
 							context,
@@ -72,13 +77,17 @@ export const updateOrganizationContract = authedOrganizationsOs.update
 				member?.status !== "active" ||
 				member.kind !== "human" ||
 				(member.role !== "owner" &&
-					(updatingGatewayGrant || member.role !== "admin"))
+					(updatingGatewayGrant ||
+						updatingGmailDraft ||
+						member.role !== "admin"))
 			)
 				throw createError(
 					ErrorCodes.FORBIDDEN,
-					updatingGatewayGrant
-						? "Gateway verification grants require an active human organization owner"
-						: "Test Chat grants require an active human organization owner or admin",
+					updatingGmailDraft
+						? "Gmail test draft settings require an active human organization owner"
+						: updatingGatewayGrant
+							? "Gateway verification grants require an active human organization owner"
+							: "Test Chat grants require an active human organization owner or admin",
 				);
 		}
 		if (
@@ -223,6 +232,7 @@ export const updateOrganizationContract = authedOrganizationsOs.update
 			["workProposalTriage", "organization.work_proposal_triage_changed"],
 			["agentBrowserChat", "organization.agent_browser_chat_changed"],
 			["gatewayVerification", "organization.gateway_verification_changed"],
+			["workGmailDraft", "organization.work_gmail_draft_changed"],
 		] as const;
 		const policyAuditEvents = policyAuditActions.flatMap(([key, action]) => {
 			const value = updates.metadata?.[key];

@@ -688,6 +688,7 @@
 		"./schemas/token-exchange": "./src/schemas/token-exchange.ts",
 		"./schemas/work-run-block": "./src/schemas/work-run-block.ts",
 		"./schemas/work-approvals": "./src/schemas/work-approvals.ts",
+		"./schemas/work-gmail-draft": "./src/schemas/work-gmail-draft.ts",
 		"./schemas/work-platform-approval": "./src/schemas/work-platform-approval.ts",
 		"./schemas/work-agent-sessions": "./src/schemas/work-agent-sessions.ts",
 		"./schemas/ledger-model-evaluation": "./src/schemas/ledger-model-evaluation.ts",

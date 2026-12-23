@@ -85,6 +85,7 @@ it("lets a runner request a platform approval without granting direct platform t
 });
 
 it.each([
+	["work", "request_work_gmail_draft", "workItems/requestGmailDraft"],
 	["work", "report_work_agent_session_status", "workAgentSessions/report"],
 	["work", "settle_work_attempt", "workItems/settleAttempt"],
 	["work", "add_work_item_comment", "workItems/addComment"],
@@ -95,6 +96,31 @@ it.each([
 	expect(() =>
 		assertCodeModeInnerToolAuthorized(ctx, tool(toolId, endpoint), namespace),
 	).toThrow(CodeModeAuthorizationError);
+});
+
+it("allows a tedi with Work write scope to request the exact Gmail approval", async () => {
+	const ctx: ServerContext = {
+		...context(),
+		callerIdentity: {
+			authType: "tedi",
+			tediId: "fictional-tedi",
+			scopes: ["mcp:work.write"],
+		},
+	};
+	const proposal = tool(
+		"request_work_gmail_draft",
+		"workItems/requestGmailDraft",
+	);
+	expect(() =>
+		assertCodeModeInnerToolAuthorized(ctx, proposal, "work"),
+	).not.toThrow();
+	expect(
+		await requireDestructiveToolApproval(
+			ctx,
+			proposal,
+			resolveToolAnnotations(proposal),
+		),
+	).toBeNull();
 });
 
 it("returns a typed refusal when Attempt authorization cannot be checked", async () => {

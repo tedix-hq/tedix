@@ -121,6 +121,7 @@ export interface OrganizationMetadata {
 	memoryRetained?: OrganizationContractMetadata["memoryRetained"];
 
 	personalAgentProtocol?: OrganizationContractMetadata["personalAgentProtocol"];
+	workGmailDraft?: OrganizationContractMetadata["workGmailDraft"];
 	sensitiveDataEgressApproval?: boolean;
 	/** Public-egress argument scanning policy; absent defaults to block. */
 	secretEgressMode?: "block" | "warn";
