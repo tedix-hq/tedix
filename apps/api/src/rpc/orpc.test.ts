@@ -3,8 +3,10 @@ import { call, os, ValidationError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import { TokenValidationError } from "@tedix/auth/jwt-errors";
 import { extractJwtScopes, isPlatformPrincipal } from "@tedix/auth/types";
+import { loadD1ClientFactory } from "@tedix/db/d1-client-factory";
 import {
 	afterEach,
+	beforeAll,
 	beforeEach,
 	describe,
 	expect,
@@ -115,6 +117,8 @@ vi.mock(
 );
 
 describe("OS share recipient authorization", () => {
+	beforeAll(() => loadD1ClientFactory());
+
 	const source = {
 		workspaceResourceId: "00000000-0000-4000-8000-000000000001",
 		workspaceId: "00000000-0000-4000-8000-000000000002",
@@ -178,11 +182,17 @@ describe("OS share recipient authorization", () => {
 		await expect(
 			authorizeOsShareRecipient(new Request(request.url), env, share),
 		).resolves.toBe(false);
+		expect(
+			shareAuthMocks.resolveUserTenantIdentityContext,
+		).not.toHaveBeenCalled();
 		shareAuthMocks.resolveUserTenantIdentityContext.mockResolvedValueOnce({
 			...member,
 			organizationId: "org-2",
 		});
 		await expect(authorizeDerivedShare()).resolves.toBe(false);
+		expect(
+			shareAuthMocks.resolveUserTenantIdentityContext,
+		).toHaveBeenCalledOnce();
 		expect(shareAuthMocks.getWorkspaceResource).not.toHaveBeenCalled();
 	});
 
@@ -192,6 +202,7 @@ describe("OS share recipient authorization", () => {
 		);
 		expect(shareAuthMocks.getWorkspaceResource).not.toHaveBeenCalled();
 		await expect(authorizeDerivedShare()).resolves.toBe(true);
+		expect(shareAuthMocks.resolveAvailability).toHaveBeenCalledOnce();
 	});
 
 	it("denies inactive members on both share and output-export paths", async () => {
@@ -203,12 +214,19 @@ describe("OS share recipient authorization", () => {
 		await expect(authorizeOsShareRecipient(request, env, share)).resolves.toBe(
 			false,
 		);
+		expect(
+			shareAuthMocks.resolveUserTenantIdentityContext,
+		).toHaveBeenCalledOnce();
 		await expect(
 			authorizeOsOutputExportRecipient(request, env, {
 				organizationId: "org-1",
 				accessEnvelope: envelope,
 			}),
 		).resolves.toBe(false);
+		expect(
+			shareAuthMocks.resolveUserTenantIdentityContext,
+		).toHaveBeenCalledTimes(2);
+		expect(shareAuthMocks.getWorkspaceResource).not.toHaveBeenCalled();
 	});
 
 	it.each([
@@ -219,6 +237,8 @@ describe("OS share recipient authorization", () => {
 	])("fails closed for a %s live source", async (_label, liveResource) => {
 		shareAuthMocks.getWorkspaceResource.mockResolvedValue(liveResource);
 		await expect(authorizeDerivedShare()).resolves.toBe(false);
+		expect(shareAuthMocks.getWorkspaceResource).toHaveBeenCalledOnce();
+		expect(shareAuthMocks.resolveAvailability).not.toHaveBeenCalled();
 	});
 
 	it("fails closed when the provider cannot verify an otherwise matching source", async () => {
@@ -226,6 +246,7 @@ describe("OS share recipient authorization", () => {
 			status: "check_failed",
 		});
 		await expect(authorizeDerivedShare()).resolves.toBe(false);
+		expect(shareAuthMocks.resolveAvailability).toHaveBeenCalledOnce();
 	});
 });
 
