@@ -75,7 +75,11 @@ export interface TurnRequest {
 		workspace?: string;
 	};
 	/** Internal candidates from a successful, scoped background discovery. */
-	commandInvestigation?: CommandLocation & { machine: string; paths: string[] };
+	commandInvestigation?: CommandLocation & {
+		machine: string;
+		paths: string[];
+		multiFile?: true;
+	};
 	/** Internal: the read-only file search a person chose after a blocked start. */
 	readOnlyInvestigation?: CommandLocation & { machine: string };
 }

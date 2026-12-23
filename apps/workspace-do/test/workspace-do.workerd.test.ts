@@ -9516,6 +9516,22 @@ describe("approval modes and computer access", () => {
 			read: "packages/agent-governance/vitest.config.ts",
 			alternative: "packages/agent-governance/README.md",
 		},
+		{
+			selection: "1",
+			read: "packages/agent-governance/package.json",
+			second: "1",
+		},
+		{
+			selection: "1",
+			read: "packages/agent-governance/package.json",
+			second: "0",
+		},
+		{
+			selection: "1",
+			read: "packages/agent-governance/package.json",
+			second: "1",
+			missing: true,
+		},
 		{ selection: "0", stop: "No clearly relevant file" },
 		{ selection: "3", stop: "No clearly relevant file" },
 		{ selection: "2", refused: true, stop: "File read failed or was refused" },
@@ -9526,7 +9542,7 @@ describe("approval modes and computer access", () => {
 		{ shared: true, notice: "requires approval in this workspace" },
 		{ decision: "deny" as const },
 	])(
-		"investigation selects one scoped read or stops ($read $stop $notice)",
+		"investigation chooses scoped reads or stops ($read $second $missing $stop $notice)",
 		async (scenario) => {
 			const { own, ws } = await setup("private");
 			await seedWorkspaceApprovalPreference(
@@ -9565,6 +9581,7 @@ describe("approval modes and computer access", () => {
 				own,
 				`export default async env => env.machine.call({
 			machine: "Studio", tool: "run_command", investigate: true,
+			multiFile: ${Boolean(scenario.second || scenario.refused)},
 			input: { command: "git ls-files -- 'packages/agent-governance/package.json' 'packages/agent-governance/vitest.config.ts'", folder: "hotel", background: true }
 		})`,
 				"Queued discovery.",
@@ -9671,8 +9688,10 @@ describe("approval modes and computer access", () => {
 					: "export default defineConfig(vitestNodeConfig());";
 			await ws.scriptModel(own, [
 				{ text: scenario.selection ?? "1" },
+				...(scenario.second ? [{ text: scenario.second }] : []),
 				{ text: reply },
 			]);
+			const configId = crypto.randomUUID();
 			await ws.scriptMachine(own, [
 				terminal,
 				...(scenario.read
@@ -9684,9 +9703,16 @@ describe("approval modes and computer access", () => {
 									callId: fileId,
 									machine: "Studio",
 									tool: "read_file",
-									status: "done",
 									createdAt: at,
-									result: `${scenario.read} in folder hotel, lines 1-2\n2\t${fileEvidence}`,
+									...(scenario.missing
+										? {
+												status: "failed" as const,
+												error: `No such file: ${manifest}`,
+											}
+										: {
+												status: "done" as const,
+												result: `${scenario.read} in folder hotel, lines 1-2\n2\t${fileEvidence}`,
+											}),
 								},
 							},
 						] as const)
@@ -9695,6 +9721,22 @@ describe("approval modes and computer access", () => {
 								{ status: "refused", message: "Folder access is off." },
 							] as const)
 						: []),
+				...(scenario.second === "1"
+					? ([
+							{ status: "queued", callId: configId, callStatus: "claimed" },
+							{
+								status: "call",
+								call: {
+									callId: configId,
+									machine: "Studio",
+									tool: "read_file",
+									status: "done",
+									createdAt: at,
+									result: `${config} in folder hotel, lines 1-2\n2\tisolate: true`,
+								},
+							},
+						] as const)
+					: []),
 			]);
 			await alarm(origin.conversationId);
 			const turnId = `command-investigation-reply:${origin.turnId}`;
@@ -9702,12 +9744,23 @@ describe("approval modes and computer access", () => {
 				const finished = await ws.awaitTurn(own, turnId, 20_000);
 				expect(finished.status, finished.error).toBe("finished");
 				const modelCalls = await ws.readModelCalls(own);
-				expect(modelCalls.at(-2)?.join("\n")).toContain(
+				expect(modelCalls.at(scenario.second ? -3 : -2)?.join("\n")).toContain(
 					`1. ${candidates[0]}\n2. ${config}`,
 				);
-				expect(modelCalls.at(-1)?.join("\n")).toContain(
-					scenario.read ? `2\t${fileEvidence}` : scenario.stop,
-				);
+				const first = scenario.missing
+					? "No such file"
+					: scenario.read
+						? `2\t${fileEvidence}`
+						: scenario.stop;
+				if (scenario.second) {
+					const next = modelCalls.at(-2)?.join("\n");
+					expect(next).toContain(first);
+					expect(next).toContain(`1. ${config}`);
+					expect(next).not.toContain(`1. ${manifest}`);
+				}
+				expect(modelCalls.at(-1)?.join("\n")).toContain(first);
+				if (scenario.second === "1")
+					expect(modelCalls.at(-1)?.join("\n")).toContain("isolate: true");
 			}
 			await alarm(origin.conversationId);
 			const events = await ws.readEvents(own, {
@@ -9767,6 +9820,18 @@ describe("approval modes and computer access", () => {
 									tool: "read_file",
 									machine: "Studio",
 									input: { folder: "hotel", path: scenario.read ?? config },
+								},
+							}),
+						]
+					: []),
+				...(scenario.second === "1"
+					? [
+							expect.objectContaining({
+								privateRead: true,
+								call: {
+									tool: "read_file",
+									machine: "Studio",
+									input: { folder: "hotel", path: config },
 								},
 							}),
 						]

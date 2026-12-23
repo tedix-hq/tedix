@@ -14,7 +14,7 @@ export type CommandLocation = {
 export type CommandFileRead = CommandLocation & { pathPattern: string };
 export type CommandFollowup =
 	| CommandFileRead
-	| (CommandLocation & { investigate: true });
+	| (CommandLocation & { investigate: true; multiFile?: true });
 
 export function investigationEvidence(
 	call: MachineToolCall,

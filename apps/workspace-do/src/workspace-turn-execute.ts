@@ -118,7 +118,7 @@ interface WorkspaceTurnExecutionHost {
 		conversationId: string,
 		input: TurnRequest,
 		signal: AbortSignal,
-	) => Promise<string>;
+	) => Promise<{ text: string; canContinue?: boolean }>;
 	readonly canInvestigate: (
 		scope: WorkspaceScope,
 		conversationId: string,
@@ -330,7 +330,7 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 						if (!stillRunning()) return;
 						input = {
 							...input,
-							text: `${input.text}\n\nSaved file read:\n${result}`,
+							text: `${input.text}\n\nSaved file read:\n${result.text}`,
 						};
 					}
 					let plan = await host.plan(
@@ -400,45 +400,64 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 							if ("stop" in found) evidence = found.stop;
 							else paths = found.paths;
 						}
-						if (paths && (await allowed())) {
+						const reads: string[] = [];
+						const limit = commandInvestigation?.multiFile ? 3 : 1;
+						while (paths?.length && reads.length < limit) {
+							if (!(await allowed())) {
+								reads.length = 0;
+								break;
+							}
+							if (!stillRunning()) return;
 							const selection = await chooseInvestigationFile(
 								investigationModel,
 								plan.userText,
 								paths,
 								controller.signal,
+								reads,
 							);
 							selectionUsage =
 								selectionUsage === undefined
 									? selection.usage
 									: investigationUsage(selectionUsage, selection.usage);
 							if (!stillRunning()) return;
-							if (await allowed()) {
-								const { path } = selection;
-								if (path) {
-									const { machine, folder, workspace } = investigation;
-									const read = await host.readCommandFile(
-										scope,
-										conversationId,
-										{
-											...input,
-											commandFileRead: { machine, folder, workspace, path },
-										},
-										controller.signal,
-									);
-									if (await allowed()) {
-										evidence = `${readOnlyInvestigation ? "A read-only file search" : "Background discovery"} identified ${wrapUntrustedInput(path, "file_path")} as an available candidate. The chosen file read returned:\n${read}`;
-										reportIncludesRead = true;
-									}
-								} else {
+							const { path } = selection;
+							if (!path) {
+								if (!reads.length)
 									evidence =
 										"No clearly relevant file could be chosen from the discovery. No file read ran.";
-								}
+								break;
 							}
+							if (!(await allowed())) {
+								reads.length = 0;
+								break;
+							}
+							if (!stillRunning()) return;
+							paths = paths.filter((candidate) => candidate !== path);
+							const { machine, folder, workspace } = investigation;
+							const read = await host.readCommandFile(
+								scope,
+								conversationId,
+								{
+									...input,
+									commandFileRead: { machine, folder, workspace, path },
+								},
+								controller.signal,
+							);
+							if (!(await allowed())) {
+								reads.length = 0;
+								break;
+							}
+							reads.push(read.text);
+							if (!read.canContinue) break;
+						}
+						if (reads.length && (await allowed())) {
+							evidence = reads.join("\n\n");
+							reportIncludesRead = true;
 						}
 						if (!stillRunning()) return;
 						plan = {
 							...plan,
-							systemPrompt: `${plan.systemPrompt} For an investigation, cite the selected file path and line numbers when the saved read supports them. State any stop or read failure plainly and do not infer unread contents. Also cover any later messages included with the request. Never run a discovered command or script.`,
+							systemPrompt: `${plan.systemPrompt} Give one answer citing each supporting file path and line numbers where available. Explain any conflicting evidence, missing evidence or read failure without inferring unread contents. Also cover any later messages included with the request. Never run a discovered command or script.`,
 							userText: `${plan.userText}\n\nInvestigation outcome:\n${evidence}`,
 						};
 					}

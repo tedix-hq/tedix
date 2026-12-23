@@ -458,6 +458,7 @@ export function createWorkspaceRunReports(host: Host) {
 							commandInvestigation: {
 								machine: call.machine,
 								paths: evidence.paths,
+								multiFile: investigation.multiFile,
 								folder,
 								workspace,
 							},
@@ -539,14 +540,18 @@ export function createWorkspaceRunReports(host: Host) {
 		conversationId: string,
 		input: TurnRequest,
 		signal: AbortSignal,
-	): Promise<string> {
+	): Promise<{ text: string; canContinue?: boolean }> {
 		const { machine, path, folder, workspace } = input.commandFileRead!;
 		try {
 			// In a shared workspace, even Auto needs approval for computer reads.
 			if (!(await host.onlyOpenableBy(scope, input.actorId)))
-				return "File read did not run: reading a computer from this workspace requires approval.";
+				return {
+					text: "File read did not run: reading a computer from this workspace requires approval.",
+				};
 			if (!host.hasConversation(scope, conversationId))
-				return "File read refused: the original conversation is no longer available.";
+				return {
+					text: "File read refused: the original conversation is no longer available.",
+				};
 			host.assertConversationWritable(conversationId);
 			const result = await workspaceMachine({
 				scope,
@@ -568,26 +573,47 @@ export function createWorkspaceRunReports(host: Host) {
 				},
 			});
 			if (!(await host.onlyOpenableBy(scope, input.actorId)))
-				return "The file result is unavailable because the workspace's access changed.";
+				return {
+					text: "The file result is unavailable because the workspace's access changed.",
+				};
 			if (
 				(input.commandInvestigation || input.readOnlyInvestigation) &&
 				result.status !== "done"
 			)
-				return [
-					`File read did not return contents (status: ${result.status}).`,
-					"error" in result ? result.error : undefined,
-				]
-					.filter(Boolean)
-					.join("\n");
-			return [
-				`Path: ${wrapUntrustedInput(path, "file_path")}`,
-				`File read status: ${result.status}`,
-				"error" in result && result.error
-					? result.error
-					: "result" in result && result.result
-						? result.result
-						: "No file contents were returned.",
-			].join("\n");
+				return {
+					canContinue:
+						result.status === "failed" &&
+						"error" in result &&
+						[
+							"No such file",
+							"No such file in the workspace",
+							"No such file on main",
+						].some(
+							(reason) =>
+								result.error ===
+								wrapUntrustedInput(`${reason}: ${path}`, "machine_tool"),
+						),
+					text: [
+						`Path: ${wrapUntrustedInput(path, "file_path")}`,
+						`File read did not return contents (status: ${result.status}).`,
+						"error" in result ? result.error : undefined,
+					]
+						.filter(Boolean)
+						.join("\n"),
+				};
+			return {
+				canContinue:
+					result.status === "done" && !("error" in result && result.error),
+				text: [
+					`Path: ${wrapUntrustedInput(path, "file_path")}`,
+					`File read status: ${result.status}`,
+					"error" in result && result.error
+						? result.error
+						: "result" in result && result.result
+							? result.result
+							: "No file contents were returned.",
+				].join("\n"),
+			};
 		} catch {
 			signal.throwIfAborted();
 			workspaceLog.warn(
@@ -597,7 +623,9 @@ export function createWorkspaceRunReports(host: Host) {
 					...host.diagnostics(),
 				},
 			);
-			return "File read failed or was refused by the computer. No file contents were returned.";
+			return {
+				text: "File read failed or was refused by the computer. No file contents were returned.",
+			};
 		}
 	}
 

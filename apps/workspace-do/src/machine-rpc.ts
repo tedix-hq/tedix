@@ -12,6 +12,7 @@ export type MachineCallInput = {
 	summaryLabel?: unknown;
 	readAfter?: unknown;
 	investigate?: unknown;
+	multiFile?: unknown;
 	retryOnReconnect?: unknown;
 };
 
@@ -141,6 +142,7 @@ export function buildCommandFollowup(
 		const { folder, workspace } = command.input;
 		return {
 			investigate: true,
+			...(input.multiFile === true ? { multiFile: true as const } : {}),
 			...(typeof folder === "string" ? { folder } : {}),
 			...(typeof workspace === "string" ? { workspace } : {}),
 		};

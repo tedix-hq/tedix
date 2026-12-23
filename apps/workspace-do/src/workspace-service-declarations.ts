@@ -286,11 +286,13 @@ interface Machine {
    * For an explicit investigation that leaves the next file up to you, use investigate: true
    * on one background command in a named folder or checkout. Print up to 12 candidate relative
    * file paths, one per line and no other output. The original tedi chooses one or stops.
+   * Add multiFile: true for a question requiring multiple sources. Each read informs the
+   * next choice from the remaining candidates, up to three files in total.
    * An investigation that cannot start returns status "not_started" with reason and nothing
    * queued; readOnlyOffer means the chat shows the person a read-only file search to choose.
    * For other calls, status "pending" or "claimed" means the machine has not answered: read it later.
    */
-  call(input: { machine: string; tool: string; summaryLabel?: string; readAfter?: string; investigate?: true; retryOnReconnect?: true; input?: Record<string, string | number | boolean> }): Promise<MachineCall | NotStartedInvestigation>;
+  call(input: { machine: string; tool: string; summaryLabel?: string; readAfter?: string; investigate?: true; multiFile?: true; retryOnReconnect?: true; input?: Record<string, string | number | boolean> }): Promise<MachineCall | NotStartedInvestigation>;
   read(input: { callId: string }): Promise<MachineCall>;
 }
 interface MachineCall { callId: string; machine: string; tool: string; status: "pending" | "claimed" | "done" | "failed" | "expired"; result?: string; error?: string; next?: string }
