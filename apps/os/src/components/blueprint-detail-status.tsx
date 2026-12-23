@@ -9,7 +9,7 @@ import {
 	useOsFormattingPreferences,
 } from "@/lib/format";
 import { errorMessage, isAuthorizationError } from "@/lib/orpc-error";
-import { requirementsSummaryText } from "./blueprint-definition-editor";
+import { requirementsSummaryText } from "./blueprint-definition-draft";
 
 const STATUS_VARIANTS: Record<OsBlueprintStatus, BadgeVariant> = {
 	draft: "info",
