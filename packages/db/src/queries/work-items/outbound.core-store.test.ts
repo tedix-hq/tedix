@@ -248,7 +248,7 @@ for (const store of ["d1", "postgres"] as const)
 					orgId: "org",
 					targetUserId: "rosa",
 					since: NOW,
-					todaySince: NOW,
+					todaySince: LATER,
 				}),
 			).toEqual([
 				expect.objectContaining({
@@ -258,6 +258,10 @@ for (const store of ["d1", "postgres"] as const)
 						answered: 1,
 						autoSent: 1,
 						avgReplySeconds: 60,
+					}),
+					today: expect.objectContaining({
+						answered: 0,
+						avgReplySeconds: null,
 					}),
 				}),
 			]);
