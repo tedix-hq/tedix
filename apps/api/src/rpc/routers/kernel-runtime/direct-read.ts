@@ -14,7 +14,7 @@ import type {
 import { homeRuntimeEventId } from "@tedix/api-contract/utils/runtime-events";
 import { getAppsBySlugsWithTools } from "@tedix/db/queries/app-records";
 import { getAppsByOrganization } from "@tedix/db/queries/apps";
-import { getKernelRuntimeEventById } from "@tedix/db/queries/kernel-runtime-events/reads";
+import { getKernelRuntimeEventById } from "@tedix/db/queries/kernel-runtime-events/single-run-reads";
 import type { BoundedMcpList } from "@tedix/mcp-shared/bounded-list";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { auditActor } from "../../audit-helpers";

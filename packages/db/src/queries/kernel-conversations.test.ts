@@ -16,7 +16,7 @@ import {
 } from "./kernel-conversations/reads";
 import { kernelConversationRowId } from "./kernel-conversations/row-id";
 import { recordKernelConversationMessage } from "./kernel-conversations/writes";
-import { countKernelConversationTitleGuardEvents } from "./kernel-runtime-events/reads";
+import { countKernelConversationTitleGuardEvents } from "./kernel-runtime-events/single-run-reads";
 
 const ORG = "org-1";
 const OTHER_ORG = "org-2";
@@ -102,16 +102,14 @@ describe("Home conversation list", () => {
 	it("lists the organization's Home chats and scopes to a Workspace when asked", async () => {
 		const db = await realDb();
 		const workspaceId = "workspace-1";
-		await db
-			.insert(kernelConversations)
-			.values([
-				homeConversation("home:workspace", { workspaceId }),
-				homeConversation("home:global", { lastMessageAt: NEXT_MESSAGE }),
-				homeConversation("home:foreign", {
-					organizationId: OTHER_ORG,
-					workspaceId,
-				}),
-			]);
+		await db.insert(kernelConversations).values([
+			homeConversation("home:workspace", { workspaceId }),
+			homeConversation("home:global", { lastMessageAt: NEXT_MESSAGE }),
+			homeConversation("home:foreign", {
+				organizationId: OTHER_ORG,
+				workspaceId,
+			}),
+		]);
 		const page = { organizationId: ORG, cursor: null, limit: 10 };
 		const home = await listKernelConversationPage(db, page);
 		expect(home.map((row) => row.conversationId)).toEqual([

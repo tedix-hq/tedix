@@ -584,7 +584,7 @@ describe("interrupted delegation resolution", () => {
 		// The cut-off resolver's receipt lands between the read and the takeover.
 		const lookup = vi
 			.spyOn(
-				await import("@tedix/db/queries/kernel-runtime-events/reads"),
+				await import("@tedix/db/queries/kernel-runtime-events/single-run-reads"),
 				"getKernelRuntimeEventById",
 			)
 			.mockImplementationOnce(async () => {

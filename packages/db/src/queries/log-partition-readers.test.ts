@@ -31,7 +31,7 @@ import { getAnalyticsAppFreshness } from "./analytics-audit/freshness";
 import { insertAuditEvent } from "./audit/write";
 import { searchAuditEvents } from "./audit/search";
 import { listTediObservabilityRows } from "./tedi-observability";
-import { findKernelRunAssistantReply } from "./kernel-runtime-events/reads";
+import { findKernelRunAssistantReply } from "./kernel-runtime-events/single-run-reads";
 import {
 	getCachedLogPartition,
 	listCachedSealedLogPartitions,

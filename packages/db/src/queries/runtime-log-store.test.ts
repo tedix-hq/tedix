@@ -38,10 +38,8 @@ import type {
 import { getTediRuntimeEventById } from "./tedi-runtime-event-writes";
 import { listTediRuntimeEventsForRouter } from "./tedi-runtime-events";
 import { listTediConversationTranscriptRows } from "./tedi-conversations";
-import {
-	getKernelRuntimeEventById,
-	listKernelRuntimeEvents,
-} from "./kernel-runtime-events/reads";
+import { listKernelRuntimeEvents } from "./kernel-runtime-events/reads";
+import { getKernelRuntimeEventById } from "./kernel-runtime-events/single-run-reads";
 import { listTediRuntimeEvents } from "./kernel-runtime-events/tedi-reads";
 import { getRunArtifact, listRunArtifactsPage } from "./artifact-reads";
 
