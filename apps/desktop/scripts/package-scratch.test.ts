@@ -9,7 +9,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { packageScratch } from "./package-scratch";
 
 test("a later build reaps only old, owned scratch after SIGKILL and SIGTERM cleans up directly", async () => {
@@ -32,7 +32,7 @@ test("a later build reaps only old, owned scratch after SIGKILL and SIGTERM clea
 	async function ready(child: ReturnType<typeof spawn>) {
 		const { value } = await child.stdout.getReader().read();
 		const path = new TextDecoder().decode(value).trim();
-		expect(path.startsWith(root + "/tedix-local-package-")).toBe(true);
+		expect(dirname(path)).toBe(root);
 		return path;
 	}
 	try {
