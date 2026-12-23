@@ -1,3 +1,4 @@
+import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
 import { normalizeCodeResult, truncationErrorMessage } from "./code-result";
 import type { SkillContext } from "./skill-context";
 
@@ -16,6 +17,19 @@ export function skillSelector(
 	if (UUID_RE.test(id)) return { skillId: id };
 	if (SLUG_RE.test(id)) return { slug: id };
 	throw new Error(`skill ${verb} requires a UUID or canonical slug`);
+}
+
+/**
+ * Sandbox statements that leave the skill in `e` and its files in `files`.
+ * A slug resolves through get_skills_for_mcp (standing rules) and otherwise
+ * through an exact-slug catalog match.
+ */
+export function skillReadStatements(id: string, verb: string): string {
+	const read =
+		"skillId" in skillSelector(id, verb)
+			? `const g = await skills.get_skills(${codeModeLiteral({ id })}); let e = g?.entry ?? g; let usedBy = g?.usedBy ?? [];`
+			: `const m = await skills.get_skills_for_mcp(${codeModeLiteral({ slug: id })}); let e = m?.entry ?? null; let usedBy = m?.usedBy ?? []; if (!e) { const hit = (await skills.list_skills_by_org(${codeModeLiteral({ query: id, limit: 20, offset: 0, summary: true })})).entries?.find((x) => x.slug === ${codeModeLiteral(id)}); if (hit) { const g = await skills.get_skills({ id: hit.id }); e = g?.entry ?? g; usedBy = g?.usedBy ?? []; } }`;
+	return `${read} if (!e) return { missing: true }; const files = e.files ?? {};`;
 }
 
 export async function runSkillProjection(

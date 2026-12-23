@@ -2,13 +2,7 @@ import { cancelSkillRun, runFlowCommand } from "./flow";
 import { FLOW_EXIT_FAIL } from "./flow-context";
 import { errorText } from "./format-trace-inspect";
 import { runSkillArtifacts } from "./skill-artifacts";
-import {
-	controlSchedule,
-	listSkills,
-	showRevisions,
-	showSchedule,
-	showSkill,
-} from "./skill-catalog";
+import { listSkills, showRevisions, showSkill } from "./skill-catalog";
 import type { SkillContext } from "./skill-context";
 import { editSkill } from "./skill-edit";
 import { requireUuid } from "./skill-gateway";
@@ -18,6 +12,7 @@ import {
 	listRuns,
 	showReliability,
 } from "./skill-runs";
+import { controlSchedule, showSchedule } from "./skill-schedule";
 import { skillUsage } from "./skill-usage";
 
 export async function runSkillCommand(

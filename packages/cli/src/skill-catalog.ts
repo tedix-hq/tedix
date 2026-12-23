@@ -1,22 +1,17 @@
 import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
-import { cyan, dim, green, red } from "./format-colors";
+import { cyan, dim, green } from "./format-colors";
 import { readGatewayProjection, rowsFrom } from "./gateway-projection";
 import type { SkillContext } from "./skill-context";
-import { runSkillProjection, skillSelector } from "./skill-gateway";
+import {
+	runSkillProjection,
+	skillReadStatements,
+	skillSelector,
+} from "./skill-gateway";
 import { REVISIONS_USAGE } from "./skill-usage";
 import { stripControlChars } from "./terminal";
 
 /** Fields kept per listed skill, so a long list fits the gateway result cap. */
 const SKILL_ROW_FIELDS = ["id", "slug", "title", "lifecycleState"] as const;
-const SCHEDULE_ROW_FIELDS = [
-	"id",
-	"cron",
-	"enabled",
-	"nextFireAt",
-	"lastFireAt",
-	"lastRunId",
-	"lastError",
-] as const;
 
 /** Rows per gateway call; a larger --limit is read page by page. */
 const SKILL_PAGE = 50;
@@ -73,19 +68,6 @@ export async function listSkills(
 
 /** Characters of one file per gateway call, well under the result cap. */
 const FILE_CHUNK = 12_000;
-
-/**
- * Sandbox statements that leave the skill in `e` and its files in `files`.
- * A slug resolves through get_skills_for_mcp (standing rules) and otherwise
- * through an exact-slug catalog match.
- */
-function skillReadStatements(id: string, verb: string): string {
-	const read =
-		"skillId" in skillSelector(id, verb)
-			? `const g = await skills.get_skills(${codeModeLiteral({ id })}); let e = g?.entry ?? g; let usedBy = g?.usedBy ?? [];`
-			: `const m = await skills.get_skills_for_mcp(${codeModeLiteral({ slug: id })}); let e = m?.entry ?? null; let usedBy = m?.usedBy ?? []; if (!e) { const hit = (await skills.list_skills_by_org(${codeModeLiteral({ query: id, limit: 20, offset: 0, summary: true })})).entries?.find((x) => x.slug === ${codeModeLiteral(id)}); if (hit) { const g = await skills.get_skills({ id: hit.id }); e = g?.entry ?? g; usedBy = g?.usedBy ?? []; } }`;
-	return `${read} if (!e) return { missing: true }; const files = e.files ?? {};`;
-}
 
 /**
  * A bounded summary (metadata, a SKILL.md preview, file names and sizes), or
@@ -291,71 +273,5 @@ export async function showRevisions(
 				: "No pinned files changed.",
 		);
 	}
-	return 0;
-}
-
-export async function showSchedule(
-	ctx: SkillContext,
-	id: string,
-): Promise<number> {
-	const value = await readGatewayProjection(
-		ctx.client,
-		"skills.list_skill_workflow_schedules",
-		{ ...skillSelector(id, "schedule"), limit: 20 },
-		SCHEDULE_ROW_FIELDS,
-		"schedules",
-	);
-	if (ctx.json) {
-		console.log(JSON.stringify(value));
-		return 0;
-	}
-	const rows = rowsFrom(value, "schedules");
-	if (rows.length === 0) {
-		console.log(dim("no schedule for this skill", ctx.color));
-		return 0;
-	}
-	for (const row of rows) {
-		const state = row.enabled
-			? green("enabled".padEnd(10), ctx.color)
-			: dim("paused".padEnd(10), ctx.color);
-		const cron = stripControlChars(String(row.cron ?? "?"));
-		const next = stripControlChars(String(row.nextFireAt ?? "—"));
-		const last = stripControlChars(String(row.lastFireAt ?? "—"));
-		const lastError = row.lastError
-			? red(
-					`  last error: ${stripControlChars(String(row.lastError)).slice(0, 200)}`,
-					ctx.color,
-				)
-			: "";
-		console.log(`${state} ${cron}  next ${next}  last ${last}${lastError}`);
-	}
-	return 0;
-}
-
-/** Pause or resume one skill's schedule; both are idempotent on the server. */
-export async function controlSchedule(
-	ctx: SkillContext,
-	id: string,
-	verb: "pause" | "resume",
-): Promise<number> {
-	const read = skillReadStatements(id, verb);
-	const tool =
-		verb === "pause" ? "pause_skill_schedule" : "resume_skill_schedule";
-	const result = await runSkillProjection(
-		ctx,
-		`async () => { ${read} const r = await skills.${tool}({ id: e.id }); return { skillId: r.skillId, slug: r.slug, action: r.action, changed: r.changed, scheduleEnabled: r.scheduleEnabled, nextFireAt: r.nextFireAt ?? null }; }`,
-	);
-	if (result.missing) throw new Error(`no skill ${id} in this organization`);
-	if (ctx.json) {
-		console.log(JSON.stringify(result));
-		return 0;
-	}
-	const state = result.scheduleEnabled ? "enabled" : "paused";
-	const note = result.changed ? "" : `already ${state}, nothing changed; `;
-	const slug = stripControlChars(String(result.slug ?? id));
-	const next = stripControlChars(String(result.nextFireAt ?? "—"));
-	console.log(
-		`${note}${slug} schedule ${state}${result.scheduleEnabled ? `, next fire ${next}` : ""}`,
-	);
 	return 0;
 }
