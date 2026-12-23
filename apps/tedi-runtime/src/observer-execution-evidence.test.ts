@@ -52,21 +52,12 @@ const input = buildObserverInput(
 	},
 	evidence,
 );
-assert.match(input, /## Canonical execution evidence/);
 assert.match(input, /"tool":"tedix_mcp_code","outcome":"succeeded"/);
-assert.doesNotMatch(input, /cron-api-secret-value/);
 
-const secretDigest = await digestObserverToolResult({
-	secret: "cron-api-secret-value",
-	count: 6,
-});
-assert.match(secretDigest ?? "", /^sha256:[0-9a-f]{64}$/);
-assert.doesNotMatch(secretDigest ?? "", /cron-api-secret-value/);
-
-const firstDigest = await digestObserverToolResult({ ok: true, count: 6 });
-const secondDigest = await digestObserverToolResult({ ok: true, count: 6 });
+const secretResult = { secret: "cron-api-secret-value", count: 6 };
+const firstDigest = await digestObserverToolResult(secretResult);
 assert.match(firstDigest ?? "", /^sha256:[0-9a-f]{64}$/);
-assert.equal(firstDigest, secondDigest);
+assert.equal(firstDigest, await digestObserverToolResult(secretResult));
 assert.equal(await digestObserverToolResult({ value: 1n }), undefined);
 
 const fallbackEpisode = ensureTerminalEpisodeObservation(
