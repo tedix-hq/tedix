@@ -415,6 +415,7 @@ export function wireWorkspaceDo(
 		running,
 		followFile,
 		subscribeCommand: runReports.subscribeCommand,
+		subscribeCheckout: runReports.subscribeCheckout,
 		combineBackgroundResults: runReports.combineBackgroundResults,
 		blockInvestigation: investigationOffers.blockInvestigation,
 		memory,

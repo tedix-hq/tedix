@@ -58,6 +58,12 @@ export const WorkspaceMachineInputSchema = z.discriminatedUnion("op", [
 	}),
 	z.strictObject({
 		...WorkspaceMachineRequestBase,
+		...WorkspaceCommandOriginSchema.shape,
+		op: z.literal("readCheckout"),
+		callId: z.uuid(),
+	}),
+	z.strictObject({
+		...WorkspaceMachineRequestBase,
 		op: z.literal("read"),
 		callId: z.uuid(),
 		privateRead: z.literal(true).optional(),

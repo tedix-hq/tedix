@@ -54,6 +54,7 @@ export type WireEventBody =
 			/** The run this turn reports on; the run started it, not the person. */
 			runReport?: AgentRunRef;
 			commandReport?: true;
+			checkoutContinuation?: true;
 			requestedModelId?: string;
 			backgroundTask?: true;
 	  }

@@ -25,6 +25,7 @@ export function workspaceMachineBinding(
 				onCommandPreflight,
 				subscribeCommand: (callId, label, followup) =>
 					host.subscribeCommand(turn, callId, label, followup),
+				subscribeCheckout: (callId) => host.subscribeCheckout(turn, callId),
 				combineBackgroundResults: (input) =>
 					host.combineBackgroundResults(turn, input),
 				waitUntil: (promise) => host.ctx.waitUntil(promise),

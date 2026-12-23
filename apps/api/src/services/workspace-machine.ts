@@ -202,8 +202,9 @@ export async function useWorkspaceMachine(
 								])
 							: undefined,
 					workspaceCommandOrigin:
-						request.call.tool === "run_command" &&
-						request.call.input.background === true &&
+						(request.call.tool === "open_workspace" ||
+							(request.call.tool === "run_command" &&
+								request.call.input.background === true)) &&
 						request.conversationId &&
 						request.sourceTurnId
 							? await commandOrigin({
@@ -224,18 +225,26 @@ export async function useWorkspaceMachine(
 					callStatus: queued.status,
 				};
 			}
+			case "readCheckout":
 			case "pollCommandEnded": {
 				const lookup = { orgId, id: request.callId };
+				const checkout = request.op === "readCheckout";
 				let row = await readQueuedMachineCall(deps, lookup);
 				if (
-					row?.tool !== "run_command" ||
+					row?.tool !== (checkout ? "open_workspace" : "run_command") ||
 					row.requestedByType !== requester.type ||
 					row.requestedById !== requester.id ||
 					readStoredMachineToolInput(row.input).workspaceCommandOrigin !==
 						(await commandOrigin(request)) ||
 					(shared && !yours(row.machineName))
 				)
-					return refused(MACHINE_COMMAND_NOT_FOUND);
+					return refused(
+						checkout
+							? "Checkout not found for this conversation."
+							: MACHINE_COMMAND_NOT_FOUND,
+					);
+				if (request.op === "readCheckout")
+					return { status: "call", call: toMachineToolCall(row) };
 				const recovery =
 					request.allowRecovery && !shared ? commandRecoveryWindow(row) : null;
 				if (recovery) {

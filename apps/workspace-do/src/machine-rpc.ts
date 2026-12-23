@@ -67,10 +67,11 @@ export function machineRpc(
 				op: "call",
 				...(deps.privateRead ? { privateRead: deps.privateRead } : {}),
 				...(input.investigate === true ? { discovery: true as const } : {}),
-				...(tool === "run_command" && deps.conversationId
+				...((tool === "run_command" || tool === "open_workspace") &&
+				deps.conversationId
 					? { conversationId: deps.conversationId }
 					: {}),
-				...(background && deps.sourceTurnId
+				...((background || tool === "open_workspace") && deps.sourceTurnId
 					? { sourceTurnId: deps.sourceTurnId }
 					: {}),
 				...(input.retryOnReconnect === true

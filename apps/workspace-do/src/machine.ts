@@ -134,6 +134,7 @@ export function workspaceMachine(deps: {
 		summaryLabel?: string,
 		followup?: CommandFollowup,
 	) => Promise<void>;
+	subscribeCheckout?: (callId: string) => Promise<void>;
 	combineBackgroundResults?: (input: { jobs?: unknown }) => Promise<unknown>;
 	waitForFile?: boolean;
 	privateRead?: true;
@@ -402,8 +403,20 @@ export function workspaceMachine(deps: {
 					current.status === "pending"
 						? MACHINE_TOOL_CALL_CLAIM_WINDOW_MS
 						: WAIT_MS;
-				if (Date.now() >= (fileDeadline ?? started + waitMs))
+				if (Date.now() >= (fileDeadline ?? started + waitMs)) {
+					if (tool === "open_workspace" && deps.subscribeCheckout) {
+						await deps.subscribeCheckout(queued.callId);
+						return {
+							callId: queued.callId,
+							machine,
+							tool,
+							status: current.status,
+							checkoutContinuation: true as const,
+							next: "This chat will continue when the checkout is ready, or report that it failed. End this turn without polling or opening another checkout.",
+						};
+					}
 					return showMachineCall(current);
+				}
 			}
 		},
 		read: async (input: { callId?: unknown }) =>

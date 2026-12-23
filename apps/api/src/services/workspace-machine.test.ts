@@ -234,6 +234,47 @@ it("projects a background command event only for its exact Workspace chat origin
 		expect(await poll(override)).toMatchObject({ status: "refused" });
 });
 
+it("reads a checkout only from the chat and turn that queued it and while computer access is enabled", async () => {
+	const { sql, use, origin } = await commandSetup("ws-private");
+	await sql(
+		`UPDATE dispatcher_health_reports SET machine_tools = '["open_workspace"]' WHERE reporter_id = 'reporter-1'`,
+	);
+	const queued = await use({
+		...origin,
+		op: "call",
+		call: {
+			machine: "Studio",
+			tool: "open_workspace",
+			input: { name: "review" },
+		},
+	});
+	if (queued.status !== "queued") throw new Error(JSON.stringify(queued));
+	const read = (overrides: Partial<typeof origin> = {}) =>
+		use({ ...origin, ...overrides, op: "readCheckout", callId: queued.callId });
+	expect(await read()).toMatchObject({
+		status: "call",
+		call: { tool: "open_workspace", status: "pending" },
+	});
+	expect(await read({ conversationId: "chat-b" })).toMatchObject({
+		status: "refused",
+	});
+	expect(await read({ sourceTurnId: "turn-b" })).toMatchObject({
+		status: "refused",
+	});
+	expect(
+		await use({ ...origin, op: "pollCommandEnded", callId: queued.callId }),
+	).toMatchObject({
+		status: "refused",
+	});
+	await sql("UPDATE os_workspaces SET machine_access = false WHERE id = $1", [
+		origin.workspaceId,
+	]);
+	expect(await read()).toEqual({
+		status: "refused",
+		message: COMPUTER_ACCESS_OFF,
+	});
+});
+
 async function recoverySetup() {
 	const { engine, sql, env, use, origin } = await commandSetup("ws-private");
 	await engine.exec(`

@@ -279,9 +279,17 @@ export function createWorkspaceApprovals(host: Host) {
 					? approvals.waitingTurn(approvalId)
 					: undefined;
 				if (waitingTurnId) approvals.clearWaitingTurn(approvalId);
+				const value = outcome.outcome?.ok ? outcome.outcome.value : null;
+				const checkoutWillContinue =
+					approval.binding === "machine" &&
+					typeof value === "object" &&
+					value !== null &&
+					"checkoutContinuation" in value &&
+					value.checkoutContinuation === true;
 				if (
 					outcome.unknown ||
 					((!staged || (waitingTurnId && outcome.applied)) &&
+						!checkoutWillContinue &&
 						!commandFollowupOwnsApproval(host.store, approval))
 				) {
 					const conversation = decided.get(approval.conversation_id) ?? {

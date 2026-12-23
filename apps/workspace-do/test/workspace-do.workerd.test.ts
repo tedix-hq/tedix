@@ -9327,6 +9327,157 @@ describe("approval modes and computer access", () => {
 		]);
 	});
 
+	test.each(["ready", "failed", "access revoked", "deleted"] as const)(
+		"a slow approved checkout resolves once in its original chat (%s)",
+		async (outcome) => {
+			const { own, ws } = await setup("private");
+			await seedWorkspaceApprovalPreference(ws, "ask_every_time");
+			const at = new Date().toISOString();
+			const callId = crypto.randomUUID();
+			const studio = studioMachine("open_workspace", at);
+			const answer = (
+				status: "claimed" | "done" | "failed",
+			): WorkspaceMachineResult => ({
+				status: "call",
+				call: {
+					callId,
+					machine: "Studio",
+					tool: "open_workspace",
+					status,
+					createdAt: at,
+					...(status === "done"
+						? { result: "workspace: test-review-123" }
+						: {}),
+				},
+			});
+			await ws.scriptMachine(own, [
+				studio,
+				studio,
+				{ status: "queued", callId, callStatus: "pending" },
+				...Array.from({ length: 16 }, () => answer("claimed")),
+			]);
+			await scriptTool(
+				ws,
+				own,
+				`export default async env => env.machine.call({
+					machine: "Studio", tool: "open_workspace", input: { name: "test-review" }
+				})`,
+				"Approve the checkout to start the review.",
+			);
+			const request =
+				"Open a separate checkout and review its test configuration.";
+			const origin = await sendUserTurn(ws, own, request);
+			await ws.awaitTurn(own, origin.turnId, 20_000);
+			const chat = () =>
+				ws.readEvents(own, { conversationId: origin.conversationId });
+			const [approval] = ofType(await chat(), "approval.requested");
+			expect(approval).toBeDefined();
+			const now = Date.now.bind(Date);
+			const start = now();
+			// Advance the deadline without making each scenario wait 20 real seconds.
+			const clock = vi.spyOn(Date, "now").mockImplementation(() => {
+				const elapsed = now() - start;
+				return start + elapsed * 20;
+			});
+			try {
+				expect(
+					await ws.decideApproval(own, {
+						approvalId: approval!.approvalId,
+						decision: "approve",
+						by: "u1",
+					}),
+				).toEqual({ applied: true });
+			} finally {
+				clock.mockRestore();
+			}
+
+			const key = `command-subscription:${callId}`;
+			const saved = await runInDurableObject(ws, (_instance, state) =>
+				state.storage.kv.get<Record<string, unknown>>(key),
+			);
+			expect(saved).toMatchObject({
+				callId,
+				conversationId: origin.conversationId,
+				sourceTurnId: origin.turnId,
+			});
+			const alarm = async (replay?: Record<string, unknown>) => {
+				await runInDurableObject(ws, async (_instance, state) => {
+					const current =
+						replay ?? state.storage.kv.get<Record<string, unknown>>(key);
+					if (current) state.storage.kv.put(key, { ...current, due: 0 });
+					await state.storage.setAlarm(Date.now() + 1_000);
+				});
+				expect(await runDurableObjectAlarm(ws)).toBe(true);
+			};
+			await ws.scriptMachine(own, [answer("claimed")]);
+			await alarm();
+			expect(ofType(await chat(), "turn.started")).toHaveLength(1);
+			expect(ofType(await chat(), "agent_run.ended")).toEqual([]);
+
+			if (outcome === "deleted") {
+				await runInDurableObject(ws, (instance: WorkspaceDO) =>
+					instance.deleteConversation(own, origin.conversationId),
+				);
+			}
+			await ws.scriptMachine(own, [
+				outcome === "access revoked"
+					? { status: "refused", message: "Computer access was revoked." }
+					: answer(outcome === "failed" ? "failed" : "done"),
+			]);
+			await ws.scriptModel(own, [{ text: "I continued the review." }]);
+			await alarm();
+			const replyId = `checkout-reply:${callId}`;
+			if (outcome === "ready") {
+				const finished = await ws.awaitTurn(own, replyId, 20_000);
+				expect(finished.status, finished.error).toBe("finished");
+				const modelCalls = await ws.readModelCalls(own);
+				expect(modelCalls.at(-1)?.join("\n")).toContain(request);
+				expect(modelCalls.at(-1)?.join("\n")).toContain(
+					"workspace: test-review-123",
+				);
+			}
+			if (outcome === "ready" || outcome === "failed") await alarm(saved);
+			const events = await chat();
+			expect(
+				ofType(events, "turn.started").map(({ turnId }) => turnId),
+			).toEqual(
+				outcome === "deleted"
+					? []
+					: outcome === "ready"
+						? [origin.turnId, replyId]
+						: [origin.turnId],
+			);
+			expect(ofType(events, "agent_run.ended")).toEqual(
+				outcome === "failed"
+					? [
+							expect.objectContaining({
+								turnId: replyId,
+								text: "The computer could not open the checkout.",
+							}),
+						]
+					: [],
+			);
+			const calls = await ws.readMachineCalls(own);
+			expect(calls.filter(({ op }) => op === "call")).toEqual([
+				expect.objectContaining({
+					sourceTurnId: origin.turnId,
+					conversationId: origin.conversationId,
+				}),
+			]);
+			expect(calls.filter(({ op }) => op === "readCheckout")).toEqual(
+				Array.from({ length: outcome === "deleted" ? 1 : 2 }, () =>
+					expect.objectContaining({
+						callId,
+						sourceTurnId: origin.turnId,
+						conversationId: origin.conversationId,
+						userId: "u1",
+					}),
+				),
+			);
+		},
+		50_000,
+	);
+
 	test("an opted-in background read ends its turn and reports once in its own conversation", async () => {
 		const { own, ws } = await setup("private");
 		await seedWorkspaceApprovalPreference(ws, "auto");

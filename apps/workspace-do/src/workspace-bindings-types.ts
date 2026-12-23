@@ -83,6 +83,10 @@ export interface WorkspaceBindingHost {
 		summaryLabel?: string,
 		followup?: CommandFollowup,
 	): Promise<void>;
+	subscribeCheckout(
+		turn: { turnId: string; conversationId: string },
+		callId: string,
+	): Promise<void>;
 	combineBackgroundResults(
 		turn: { turnId: string; conversationId: string },
 		input: { jobs?: unknown },

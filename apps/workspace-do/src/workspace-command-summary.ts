@@ -188,6 +188,7 @@ export function personMessages(
 		const [started] = host.events.ofTurn(turn_id, "turn.started");
 		return started?.type === "turn.started" &&
 			!started.commandReport &&
+			!started.checkoutContinuation &&
 			!started.runReport &&
 			!started.fromAppId
 			? [started.text]

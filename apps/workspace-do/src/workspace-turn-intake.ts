@@ -227,7 +227,12 @@ export function createWorkspaceTurnIntake(host: Host) {
 			if (working) {
 				if (continuation) throw new Error("A reply is already in progress");
 				// A run's report never joins a working turn, which may run code.
-				if (input.runReport || input.commandReport || input.scheduledTask)
+				if (
+					input.runReport ||
+					input.commandReport ||
+					input.checkoutContinuation ||
+					input.scheduledTask
+				)
 					throw new Error("A turn is already working in this conversation");
 				const shown: QueuedRequest["shown"] = {
 					text,
@@ -272,7 +277,9 @@ export function createWorkspaceTurnIntake(host: Host) {
 			if (input.conversationId)
 				host.conversations.assertConversationWritable(input.conversationId);
 			if (
-				(input.commandInvestigation || input.readOnlyInvestigation) &&
+				(input.commandInvestigation ||
+					input.readOnlyInvestigation ||
+					input.checkoutContinuation) &&
 				(!input.conversationId ||
 					!host.conversations.hasConversation(scope, input.conversationId))
 			)
@@ -311,6 +318,9 @@ export function createWorkspaceTurnIntake(host: Host) {
 				...(input.handedFrom ? { handedFrom: input.handedFrom } : {}),
 				...(input.runReport ? { runReport: input.runReport } : {}),
 				...(input.commandReport ? { commandReport: input.commandReport } : {}),
+				...(input.checkoutContinuation
+					? { checkoutContinuation: true as const }
+					: {}),
 				...(input.modelId ? { requestedModelId: input.modelId } : {}),
 			};
 			const started = host.events.append(conversationId, startEvent);

@@ -231,7 +231,7 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 				let handOff: HandOff | undefined;
 				const report = Boolean(input.runReport || input.commandReport);
 				try {
-					if (resumeStep !== undefined) {
+					if (resumeStep !== undefined || input.checkoutContinuation) {
 						const session = {
 							scope,
 							actorId: input.actorId,
