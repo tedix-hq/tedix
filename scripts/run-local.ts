@@ -684,7 +684,15 @@ async function main(): Promise<void> {
 		);
 	}
 	console.log("→ Building the Tedix OS Worker and assets");
-	// build:local selects the isolated bindings; the default build is production.
+	// Build the gateway before starting the services. On a clean Mac, Vite's
+	// dev dependency scan can consume the whole readiness window. Both builds
+	// use isolated development bindings, including the selected core store.
+	await run(
+		"bunx",
+		["vp", "run", "--filter", "@tedix/mcp", "build:local"],
+		false,
+		localEnvironment,
+	);
 	await run(
 		"bunx",
 		["vp", "run", "--filter", "@tedix/os", "build:local"],

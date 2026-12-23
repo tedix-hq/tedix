@@ -295,11 +295,15 @@ if (process.env.TEDIX_LOCAL_INFERENCE_ENABLED === "true") {
 	const backend =
 		process.env.TEDIX_LOCAL_INFERENCE_BACKEND?.trim() || "gateway";
 	assert(
-		backend === "gateway" || backend === "workers-ai",
-		"TEDIX_LOCAL_INFERENCE_BACKEND must be gateway or workers-ai",
+		backend === "gateway" || backend === "workers-ai" || backend === "local",
+		"TEDIX_LOCAL_INFERENCE_BACKEND must be gateway, workers-ai or local",
 	);
 	const backendLabel =
-		backend === "gateway" ? "Tedix AI Gateway" : "Workers AI";
+		backend === "local"
+			? "local model"
+			: backend === "gateway"
+				? "Tedix AI Gateway"
+				: "Workers AI";
 	const marker = `TEDIX_LOCAL_INFERENCE_${crypto.randomUUID()}`;
 	const enqueue = await osClient.kernelRuntime.enqueueMessage({
 		conversationId: "home:main",
