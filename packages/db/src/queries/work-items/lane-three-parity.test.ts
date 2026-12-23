@@ -206,6 +206,10 @@ for (const store of ["d1", "postgres"] as const)
 				if (installation < 0)
 					throw new Error("Missing Work count/case migration");
 				await applyMigrations(fixture.url, migrations.slice(0, installation));
+				// Use locale ordering for the prefix regression before a later view depends on id.
+				await db.run(
+					sql`ALTER TABLE work_items ALTER COLUMN id TYPE text COLLATE "und-x-icu"`,
+				);
 				install = () =>
 					applyMigrations(fixture.url, migrations.slice(installation));
 			}
@@ -1161,12 +1165,6 @@ for (const store of ["d1", "postgres"] as const)
 		});
 
 		it("finds a Work ID prefix ending in 9 under locale collation", async () => {
-			// Byte ordering would hide the production failure.
-			if (store === "postgres") {
-				await db.run(
-					sql`ALTER TABLE work_items ALTER COLUMN id TYPE text COLLATE "und-x-icu"`,
-				);
-			}
 			const shortId = "abc12349";
 			const id = `${shortId}-0000-4000-8000-000000000001`;
 			const title = "Prefix lookup fixture";
