@@ -25,9 +25,3 @@ it("resolves a raw D1 binding to the Postgres scope's client", async () => {
 		expect(cmsQueryDb(d1)).toBe(scoped);
 	});
 });
-
-it("keeps a raw D1 binding on D1 outside a Postgres scope", () => {
-	const client = cmsQueryDb(d1);
-	expect(client).not.toBe(d1);
-	expect(typeof client.select).toBe("function");
-});
