@@ -2,6 +2,8 @@ import type { SiteRoutingPolicy } from "@tedix/api-contract/schemas/site-routing
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import type { MarketingEnv } from "./marketing-env";
 
+const LEGACY_POST_PATH = /^\/posts\/([^/]+)\/?$/;
+
 export function isMarketingHost(
 	host: string,
 	env: Pick<MarketingEnv, "MARKETING_DOMAINS">,
@@ -25,15 +27,15 @@ export function redirectLegacyMarketingBlog(
 
 	const { pathname, search } = url;
 	let targetPath = `/blog${pathname}`;
-	const post = pathname.match(/^\/posts\/([^/]+)\/?$/)?.[1];
+	const post = pathname.match(LEGACY_POST_PATH)?.[1];
 	if (pathname === "/posts" || pathname === "/posts/" || pathname === "/blog") {
 		targetPath = "/blog/";
 	} else if (post) {
 		targetPath = `/blog/${post}`;
 	} else if (pathname.startsWith("/blog/")) {
 		targetPath = pathname.replace(/^(\/blog\/[^/]+)\/$/, "$1");
-	} else if (pathname === "/rss.xml") {
-		targetPath = "/rss.xml";
+	} else if (pathname === "/rss.xml" || pathname === "/robots.txt") {
+		targetPath = pathname;
 	} else if (pathname === "/sitemap.xml" || pathname === "/sitemap-posts.xml") {
 		targetPath = "/sitemap-posts.xml";
 	}
@@ -108,7 +110,7 @@ function legacyBlogRedirect(
 		(entry) => entry.sourceHost === url.hostname,
 	);
 	if (!route || url.pathname.startsWith("/_emdash/")) return null;
-	const slug = url.pathname.match(/^\/posts\/([^/]+)\/?$/)?.[1];
+	const slug = url.pathname.match(LEGACY_POST_PATH)?.[1];
 	const target =
 		url.pathname === "/rss.xml"
 			? route.feedPath

@@ -89,6 +89,7 @@ describe("legacy marketing blog hostname", () => {
 		["GET", "/blog/example-post/", "/blog/example-post"],
 		["GET", "/tag/ai/", "/blog/tag/ai/"],
 		["GET", "/rss.xml", "/rss.xml"],
+		["GET", "/robots.txt?ref=a%2Fb", "/robots.txt?ref=a%2Fb"],
 		["GET", "/sitemap.xml", "/sitemap-posts.xml"],
 	])(
 		"redirects %s %s to %s before tenant lookup",
