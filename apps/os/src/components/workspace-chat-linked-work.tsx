@@ -48,6 +48,17 @@ const RUN_STATUS_LABELS = {
 	terminal: "Run ended",
 };
 
+/** A Work update written before the run's current state no longer describes it. */
+export function reportPredatesStatus(
+	card: ConversationWorkCard,
+	reportedAt: string,
+) {
+	const status =
+		card.status?.workItemId === card.workItemId ? card.status : undefined;
+	if (!status?.progressAt || status.state === "running") return false;
+	return Date.parse(reportedAt) < Date.parse(status.progressAt);
+}
+
 export function LinkedWorkCard({
 	card,
 	children,

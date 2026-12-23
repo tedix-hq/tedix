@@ -45,7 +45,10 @@ vi.mock("@/lib/use-chat-model-preference", async (original) => ({
 	}),
 }));
 import { WorkspaceChat, type WorkspaceChatProps } from "./workspace-chat";
-import { LinkedWorkCard } from "./workspace-chat-linked-work";
+import {
+	LinkedWorkCard,
+	reportPredatesStatus,
+} from "./workspace-chat-linked-work";
 import { WorkspaceChatMessageFiles } from "./workspace-chat-message-files";
 import {
 	modelCatalogQueryOptions,
@@ -215,6 +218,42 @@ describe("LinkedWorkCard", () => {
 		expect(host.textContent).toContain("Done");
 		expect(host.querySelector('[role="status"]')?.textContent).toBe("Landed");
 		expect(host.textContent).toContain("Check · Passed");
+	});
+
+	it("marks Work updates written before a lease expired as earlier", () => {
+		const status = {
+			workItemId: "desktop-task",
+			attemptId: "attempt-one",
+			state: "blocked" as const,
+			outcome: null,
+			progress: "The lease expired",
+			progressAt: "2026-12-23T11:00:00.000Z",
+			observedAt: "2026-12-23T11:05:00.000Z",
+			reason: "lease_expired" as const,
+			explanation: "The runner’s lease expired.",
+			nextAction:
+				"Check Work for a result or a newer run before starting again.",
+			delivery: null,
+			availableSlots: null,
+		};
+		const card = {
+			workItemId: "desktop-task",
+			title: "Review desktop menus",
+			disposition: "accepted",
+			attempt: { id: "attempt-one", state: "expired", outcome: null },
+			landed: false,
+			check: null,
+			waiting: null,
+			status,
+		};
+		expect(reportPredatesStatus(card, "2026-12-23T10:50:00.000Z")).toBe(true);
+		expect(reportPredatesStatus(card, "2026-12-23T11:01:00.000Z")).toBe(false);
+		expect(
+			reportPredatesStatus(
+				{ ...card, status: { ...status, state: "running", reason: null } },
+				"2026-12-23T10:50:00.000Z",
+			),
+		).toBe(false);
 	});
 });
 

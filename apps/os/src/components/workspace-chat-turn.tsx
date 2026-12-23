@@ -39,6 +39,7 @@ import { type DecideApproval, ApprovalCard } from "./workspace-chat-approval";
 import {
 	launchedRuns,
 	LinkedWorkCard,
+	reportPredatesStatus,
 	WorkOfferCard,
 } from "./workspace-chat-linked-work";
 
@@ -385,6 +386,9 @@ export function TurnView({
 							<div key={report.turnId}>
 								{report.turnId === unreadReportTurnId ? unreadDivider : null}
 								<Text as="span" role="caption" tone="secondary">
+									{reportPredatesStatus(card, report.startedAt)
+										? "Earlier update · "
+										: null}
 									<time dateTime={report.startedAt}>
 										{formatDayAwareTimestamp(Date.parse(report.startedAt))}
 									</time>
