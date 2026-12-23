@@ -1,10 +1,7 @@
 /**
- * Write capability is a declared column. These classifiers must read it rather
- * than `annotations` alone: a tool declared destructive with no upstream
- * annotations must not look harmless to them. Neither is an approval bypass;
- * they are wrong-answer surfaces. One picks the required scope tier, the other
- * decides whether a destructive call may be deferred to run asynchronously
- * under replayed authority.
+ * Write capability is a declared column. The scope-tier classifier must read it
+ * rather than `annotations` alone: a tool declared destructive with no upstream
+ * annotations must not look harmless and fall through to a permissive wildcard.
  */
 
 import { describe, expect, it } from "vite-plus/test";
@@ -30,7 +27,6 @@ describe("required scope tier follows the declaration", () => {
 			"cms",
 			permissiveConfig,
 		);
-		// Dangerous tools must not fall through to the permissive wildcard.
 		expect(scopes).not.toEqual([]);
 	});
 });
