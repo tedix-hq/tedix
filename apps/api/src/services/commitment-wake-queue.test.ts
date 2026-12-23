@@ -11,10 +11,8 @@ import { withCoreStore } from "@tedix/db/core-store/scope";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { tediRuntimeEvents } from "@tedix/db/schema/runtime-event-ledgers";
-import {
-	advanceCommitmentWakeCheckpoint,
-	listDueCommitmentWakes,
-} from "@tedix/db/queries/work-items/commitment-wakes";
+import { advanceCommitmentWakeCheckpoint } from "@tedix/db/queries/work-items/commitment-wake-cursor";
+import { listDueCommitmentWakes } from "@tedix/db/queries/work-items/commitment-wakes";
 import { migratedCoreFixture } from "../../test/core-postgres";
 import { dispatchCommitmentWakes } from "../jobs/commitment-wakes";
 import { handleAutomationEventMessage } from "../jobs/automation-event-dispatch";
