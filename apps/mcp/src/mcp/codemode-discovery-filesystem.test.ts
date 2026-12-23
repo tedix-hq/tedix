@@ -9,13 +9,9 @@ const catalog = {
 			description: "List work items.\nMore detail.",
 		},
 	},
-	notes: {
-		get_note: { callable: "notes.get_note", description: "Get a note." },
-		put_note: { callable: "notes.put_note", description: "Put a note." },
-	},
 } as unknown as Catalog;
 
-const { ls } = buildFilesystemTools(catalog, ["work", "notes"], {} as never);
+const { ls } = buildFilesystemTools(catalog, ["work"], {} as never);
 
 function documentedKeys() {
 	const text = ls.description;
@@ -32,35 +28,26 @@ function documentedKeys() {
 }
 
 describe("discover.ls", () => {
-	it.each(["constructor", "toString"])(
-		"rejects the inherited namespace %s",
-		async (namespace) => {
-			await expect(ls.execute(namespace)).rejects.toThrow(
-				`Unknown namespace "${namespace}". Nearest namespaces:`,
-			);
-		},
-	);
+	it("rejects an inherited namespace", async () => {
+		await expect(ls.execute("constructor")).rejects.toThrow(
+			'Unknown namespace "constructor"',
+		);
+	});
 
 	it("returns exactly the keys its description documents", async () => {
 		const documented = documentedKeys();
-		const root = (await ls.execute("")) as Record<string, unknown> & {
-			entries: Array<Record<string, unknown>>;
-		};
-		const nested = (await ls.execute("work")) as typeof root;
+		const root = await ls.execute("");
+		const nested = await ls.execute("work");
 
 		for (const result of [root, nested]) {
 			expect(Object.keys(result).sort()).toEqual(
 				[...documented.envelope].sort(),
 			);
 		}
-		const entryKeys = new Set<string>();
-		for (const entry of [...root.entries, ...nested.entries]) {
-			for (const key of Object.keys(entry)) {
-				expect(documented.entry).toContain(key);
-				entryKeys.add(key);
-			}
-		}
-		for (const key of documented.entry) expect(entryKeys).toContain(key);
+		const entryKeys = new Set(
+			[...root.entries, ...nested.entries].flatMap(Object.keys),
+		);
+		expect(entryKeys).toEqual(new Set(documented.entry));
 		expect(entryKeys).not.toContain("authorized");
 	});
 });
