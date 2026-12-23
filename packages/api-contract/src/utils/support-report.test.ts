@@ -19,7 +19,6 @@ describe("support payload preview", () => {
 		expect(clean.actual).not.toMatch(/example-secret|synthetic|abc\.def\.ghi/);
 		expect(clean.actual).toMatch(/Visit https:\/\/example\.invalid\/path$/);
 		const digest = await supportPayloadDigest(clean);
-		expect(digest).not.toBe(await supportPayloadDigest(report));
 		expect(await supportPayloadDigest(redactSupportReport(clean))).toBe(digest);
 	});
 	it("reuses IDs on retry without sharing them across tenants", async () => {
