@@ -1521,7 +1521,7 @@ describe("bounded CLI projections", () => {
 		const id = "00000000-0000-4000-8000-000000000009";
 		await seedUnchecked(
 			core.engine,
-			`INSERT INTO work_items (id,org_id,title,created_at) VALUES ('${id}','00000000-0000-4000-8000-000000000099','Seed','${AT}')`,
+			`INSERT INTO work_items (id,org_id,title,created_at,admission_spec_revision) VALUES ('${id}','00000000-0000-4000-8000-000000000099','Seed','${AT}','test')`,
 		);
 		await expect(
 			projectionClient().getCheckpointProjection({ id }),
