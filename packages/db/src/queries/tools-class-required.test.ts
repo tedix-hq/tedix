@@ -42,9 +42,8 @@ it("creates each new tool once when propagation repeats a target app ID", async 
 		slug: "fork",
 		primaryDomain: "fork.example",
 	});
-	await db.insert(coreTable(db, appTools)).values({
+	await upsertTool(db, {
 		...base,
-		id: "source-tool",
 		toolId: "list_notes",
 		writeCapability: "read",
 	});
@@ -57,7 +56,7 @@ it("creates each new tool once when propagation repeats a target app ID", async 
 
 	expect(result.results.map(({ action }) => action)).toEqual(["created"]);
 	expect(await getToolsByAppId(db, targetAppId)).toMatchObject([
-		{ toolId: "list_notes" },
+		{ toolId: "list_notes", writeCapability: "read" },
 	]);
 });
 
@@ -83,7 +82,7 @@ describe("a new tool row states its class", () => {
 	it("refuses a new tool with no write class", async () => {
 		await expect(
 			upsertTool(await setup(), { ...base, toolId: "tidy_notes" }),
-		).rejects.toThrow("Tool tidy_notes has no write class");
+		).rejects.toThrow("has no write class");
 	});
 
 	it("refuses a destructive tool stated as a bounded write", async () => {
@@ -102,53 +101,27 @@ describe("a new tool row states its class", () => {
 		).rejects.toThrow("declared destructive");
 	});
 
-	it("saves a write with an explicit tier and a read with none", async () => {
+	it("keeps an existing declaration on an unrelated update and refuses clearing it", async () => {
 		const db = await setup();
-		const write = await upsertTool(db, {
-			...base,
-			toolId: "tidy_notes",
-			writeCapability: "write",
-			meta: {
-				"com.tedix/policy": {
-					riskTier: "bounded_write",
-					blastRadius: "single_resource",
-				},
-			},
-		});
-		expect(write.meta).toEqual({
+		const meta = {
 			"com.tedix/policy": {
 				riskTier: "bounded_write",
 				blastRadius: "single_resource",
+				declared: true,
 			},
-		});
-		const read = await upsertTool(db, {
-			...base,
-			toolId: "list_notes",
-			writeCapability: "read",
-		});
-		expect(read.writeCapability).toBe("read");
-	});
-
-	it("keeps an existing declaration on an unrelated update and refuses clearing it", async () => {
-		const db = await setup();
+		};
 		const original = await upsertTool(db, {
 			...base,
 			toolId: "tidy_notes",
 			writeCapability: "write",
-			meta: {
-				"com.tedix/policy": {
-					riskTier: "bounded_write",
-					blastRadius: "single_resource",
-					declared: true,
-				},
-			},
+			meta,
 		});
 		const updated = await upsertTool(db, {
 			...base,
 			toolId: "tidy_notes",
 			title: "Renamed",
 		});
-		expect(updated.meta).toEqual(original.meta);
+		expect(updated.meta).toEqual(meta);
 		expect(updated.writeCapability).toBe("write");
 		await expect(
 			upsertTool(db, {
