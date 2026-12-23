@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { SERVING_REVISION_SURFACES } from "./work-run-block";
 
 const CountSchema = z.number().int().nonnegative();
 const CountMapSchema = z.record(z.string(), CountSchema);
@@ -103,7 +104,7 @@ export const TedixDeploymentSchema = z.strictObject({
 	readAt: z.iso.datetime(),
 	surfaces: z.array(
 		z.strictObject({
-			surface: z.enum(["api", "os", "mcp", "tedi", "tedi-runtime"]),
+			surface: z.enum(SERVING_REVISION_SURFACES),
 			url: z.string().nullable(),
 			/** The commit the surface serves; null when it did not answer. */
 			sha: z

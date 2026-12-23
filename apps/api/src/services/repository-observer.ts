@@ -30,6 +30,7 @@ import { deployedBlockerCommits } from "./repository-observer-deploy";
 import {
 	releaseCoreCopyWaits,
 	releasePublishedAppWaits,
+	releaseServingRevisionWaits,
 	releaseShipWorkflowWaits,
 } from "./repository-observer-release-waits";
 
@@ -197,7 +198,8 @@ async function recordRepositoryEvent(
 				: undefined,
 			now,
 		});
-		if (event.kind === "ship_green")
+		if (event.kind === "ship_green") {
+			await releaseServingRevisionWaits(context, orgId, event, now);
 			await releaseShipWorkflowWaits(
 				context,
 				orgId,
@@ -206,6 +208,7 @@ async function recordRepositoryEvent(
 				receiptSummary,
 				now,
 			);
+		}
 		// Advisory: an unreadable release must not fail the Ship bookkeeping.
 		if (event.kind === "ship_green")
 			await releasePublishedAppWaits(

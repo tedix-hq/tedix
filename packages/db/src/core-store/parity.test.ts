@@ -487,7 +487,7 @@ INSERT INTO projects(id,org_id,key,name,created_at) VALUES ('project','org','TES
 					.where(likeText(db, comments.body, "QUOTE%")),
 			).toHaveLength(1);
 		});
-		it("releases a Check's Worker deploy wait from an all-surface Ship receipt", async () => {
+		it("keeps a Worker's Check parked until its serving revision is confirmed", async () => {
 			// The stored shape of a Check that returned cannot_judge for one Worker.
 			const commitSha = "6".repeat(40);
 			await db.insert(coreTable(db, workItems)).values({
@@ -514,20 +514,25 @@ INSERT INTO projects(id,org_id,key,name,created_at) VALUES ('project','org','TES
 				updatedAt: at,
 			});
 			const release = { orgId: "org", liveCommits: [commitSha], now: at };
-			expect(await listOpenWorkDeployBlockCommits(db, "org", "all")).toEqual([
-				commitSha,
-			]);
-			await releaseWorkDeployBlocks(db, { ...release, surface: "core-copy" });
+			await releaseWorkDeployBlocks(db, { ...release, surface: "all" });
+			await releaseWorkDeployBlocks(db, { ...release, surface: "api" });
 			expect(await getWorkRunBlockWait(db, "org", "deploy-check", at)).toBe(
 				"Waiting for Ship",
 			);
-			await releaseWorkDeployBlocks(db, { ...release, surface: "all" });
+			expect(
+				await listOpenWorkDeployBlockCommits(db, "org", "api", true),
+			).toEqual([commitSha]);
+			await releaseWorkDeployBlocks(db, {
+				...release,
+				surface: "api",
+				servingRevision: true,
+			});
 			expect(
 				await getWorkRunBlockWait(db, "org", "deploy-check", at),
 			).toBeNull();
-			expect(await listOpenWorkDeployBlockCommits(db, "org", "all")).toEqual(
-				[],
-			);
+			expect(
+				await listOpenWorkDeployBlockCommits(db, "org", "api", true),
+			).toEqual([]);
 		});
 		it("lets due timer kinds take turns so one kind's backlog cannot starve another", async () => {
 			const due = coreTable(db, workDue);

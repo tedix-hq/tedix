@@ -5,6 +5,7 @@ import type {
 import {
 	CORE_COPY_DEPLOY_SURFACE,
 	RELEASE_DEPLOY_SURFACES,
+	SERVING_REVISION_SURFACES,
 	SHIP_WORKFLOW_DEPLOY_SURFACE,
 } from "@tedix/api-contract/schemas/work-run-block";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
@@ -13,8 +14,46 @@ import {
 	releaseWorkDeployBlocks,
 } from "@tedix/db/queries/work-items/deploy-blocks";
 import type { BaseContext } from "../rpc/orpc";
+import { readTedixDeployment } from "./deployed-revisions";
 import { containedBlockerCommits } from "./repository-observer-deploy";
 import { githubCompareHeaders } from "./repository-observer-github";
+
+export async function releaseServingRevisionWaits(
+	context: BaseContext,
+	orgId: string,
+	event: RepositoryEvent,
+	now: string,
+) {
+	let deployment: Awaited<ReturnType<typeof readTedixDeployment>> | undefined;
+	for (const surface of SERVING_REVISION_SURFACES) {
+		if (event.surface !== "all" && event.surface !== surface) continue;
+		const waiting = await listOpenWorkDeployBlockCommits(
+			context.db,
+			orgId,
+			surface,
+			true,
+		);
+		if (!waiting.length) continue;
+		deployment ??= await readTedixDeployment(context.env);
+		const sha = deployment.surfaces.find((row) => row.surface === surface)?.sha;
+		if (!sha) continue;
+		const liveCommits = await containedBlockerCommits(
+			context,
+			orgId,
+			event,
+			sha,
+			waiting,
+		);
+		if (liveCommits.length)
+			await releaseWorkDeployBlocks(context.db, {
+				orgId,
+				surface,
+				servingRevision: true,
+				now,
+				liveCommits,
+			});
+	}
+}
 
 async function releaseJson(
 	url: string,

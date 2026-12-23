@@ -2,6 +2,7 @@ import { and, eq, sql, type SQL } from "drizzle-orm";
 import {
 	CORE_COPY_DEPLOY_SURFACE,
 	RELEASE_DEPLOY_SURFACES,
+	SERVING_REVISION_SURFACES,
 	SHIP_WORKFLOW_DEPLOY_SURFACE,
 } from "@tedix/api-contract/schemas/work-run-block";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
@@ -18,16 +19,26 @@ const independentSurfaces = [
 	SHIP_WORKFLOW_DEPLOY_SURFACE,
 ];
 const releaseSurfaceList = sql.join(
-	independentSurfaces.map((surface) => sql`${surface}`),
+	[...independentSurfaces, ...SERVING_REVISION_SURFACES].map(
+		(surface) => sql`${surface}`,
+	),
 	sql`, `,
 );
 
 /**
  * Which deploy blockers a deploy of `surface` can end. A Ship deploy ends a
- * wait for any deploy (null), for its own surface, or, as "all", for every
- * Ship surface. A released app (desktop, cli) ends only a wait naming it.
+ * wait for any deploy (null). A wait naming a versioned Worker needs proof
+ * from its own serving revision; that proof only applies to the named wait.
  */
-function deployWaitMatches(blockSurface: SQL, surface: string): SQL {
+function deployWaitMatches(
+	blockSurface: SQL,
+	surface: string,
+	servingRevision = false,
+): SQL {
+	if (SERVING_REVISION_SURFACES.some((name) => name === surface))
+		return servingRevision
+			? sql`${blockSurface} = ${surface}`
+			: sql`${blockSurface} IS NULL`;
 	// An opt-in to nightly also accepts the stable build, never the reverse.
 	if (surface === "desktop")
 		return sql`${blockSurface} IN ('desktop', 'desktop-nightly')`;
@@ -54,6 +65,7 @@ export async function listOpenWorkDeployBlockCommits(
 	db: DbQueryClient,
 	orgId: string,
 	surface = "all",
+	servingRevision = false,
 ) {
 	const items = coreTable(db, workItems);
 	const block = (name: string) =>
@@ -71,7 +83,7 @@ export async function listOpenWorkDeployBlockCommits(
 					eq(items.orgId, orgId),
 					eq(items.disposition, "accepted"),
 					sql`${block("kind")} = 'deploy' AND ${block("liveAt")} IS NULL
-						AND ${deployWaitMatches(block("surface"), surface)}
+						AND ${deployWaitMatches(block("surface"), surface, servingRevision)}
 						AND ${jsonRead(db, items.metadata, ["runBlock", "version"], "number")} = ${items.version}
 						AND ${block("commitSha")} > ${after}`,
 				),
@@ -100,6 +112,7 @@ export async function releaseWorkDeployBlocks(
 		orgId: string;
 		liveCommits: readonly string[];
 		surface: string;
+		servingRevision?: boolean;
 		now: string;
 	},
 ) {
@@ -115,7 +128,7 @@ export async function releaseWorkDeployBlocks(
 		eq(items.disposition, "accepted"),
 		sql`${block("kind")} = 'deploy'
 			AND ${anyIds(db, block("commitSha"), commits)}
-			AND ${deployWaitMatches(block("surface"), event.surface)}
+			AND ${deployWaitMatches(block("surface"), event.surface, event.servingRevision)}
 			AND ${block("liveAt")} IS NULL
 			AND ${jsonRead(db, metadata, ["runBlock", "version"], "number")} = ${items.version}`,
 	);

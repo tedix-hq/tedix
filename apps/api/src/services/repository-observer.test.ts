@@ -35,6 +35,7 @@ const recoveryDeps = vi.hoisted(() => ({
 			_db: unknown,
 			_orgId: string,
 			_surface: string,
+			_servingRevision?: boolean,
 		): Promise<string[]> => [],
 	),
 	releaseBlocks: vi.fn(async (..._args: unknown[]) => {}),
@@ -101,9 +102,16 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
-const observerContext = { db: {} } as Parameters<
-	typeof observeRepositoryEvent
->[0];
+const observerContext = {
+	db: {},
+	env: {
+		GIT_SHA: "1".repeat(40),
+		OS_URL: "https://os.example",
+		TEDI_SERVICE: {
+			fetch: async () => Response.json({ deployedSha: "a".repeat(40) }),
+		},
+	},
+} as unknown as Parameters<typeof observeRepositoryEvent>[0];
 const sha = (n: number) => n.toString(16).padStart(40, "0");
 
 function observe(
@@ -129,6 +137,39 @@ function observe(
 		{ verifiedGithubWorkflow },
 	);
 }
+
+it("checks each named wait against its own serving revision after a green Ship", async () => {
+	const target = "a".repeat(40);
+	const osHead = "b".repeat(40);
+	recoveryDeps.deployBlocks.mockImplementation(
+		async (_db, _org, _surface, servingRevision) =>
+			servingRevision ? [target] : [],
+	);
+	vi.stubGlobal("fetch", async (url: string) => {
+		if (url === "https://os.example/version.json")
+			return Response.json({ sha: osHead });
+		return Response.json(
+			url.includes(`/compare/${target}...${osHead}?`)
+				? { status: "ahead", merge_base_commit: { sha: target } }
+				: { status: "behind" },
+		);
+	});
+	await observe({ surface: "all", sha: target });
+	expect(
+		recoveryDeps.releaseBlocks.mock.calls.map(([, release]) => release),
+	).toEqual([
+		expect.objectContaining({
+			surface: "os",
+			servingRevision: true,
+			liveCommits: [target],
+		}),
+		expect.objectContaining({
+			surface: "tedi",
+			servingRevision: true,
+			liveCommits: [target],
+		}),
+	]);
+});
 
 it("releases every deploy blocker the green deploy contains, past any page or comparison cap", async () => {
 	const open = Array.from({ length: 30 }, (_, n) => sha(n + 1));

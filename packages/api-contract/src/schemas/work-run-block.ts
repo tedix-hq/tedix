@@ -81,6 +81,13 @@ export const RELEASE_DEPLOY_SURFACES = [
 
 export const CORE_COPY_DEPLOY_SURFACE = "core-copy";
 export const SHIP_WORKFLOW_DEPLOY_SURFACE = "ship-workflow";
+export const SERVING_REVISION_SURFACES = [
+	"api",
+	"os",
+	"mcp",
+	"tedi",
+	"tedi-runtime",
+] as const;
 
 export const WorkRunBlockSchema = z.union([
 	z.strictObject({ kind: z.literal("person"), question: reason }),
