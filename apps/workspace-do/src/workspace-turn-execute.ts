@@ -42,7 +42,7 @@ import type { TurnRow } from "./workspace-chat-rows";
 import type { createWorkspaceMessageQueue } from "./workspace-message-queue";
 import type { TurnPlan } from "./workspace-plan-types";
 import { isAgentBrowserTurn } from "./workspace-turn-input";
-import { runIsolated } from "./workspace-turn-facet";
+import { hasTurnFacet, runIsolated } from "./workspace-turn-facet";
 import { executeTurn } from "./workspace-turn-loop";
 import type { createWorkspaceTurnModels } from "./workspace-turn-models";
 import { GuestProfileError } from "./workspace-guest-profile";
@@ -498,7 +498,13 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 						})),
 					});
 					const result = isolate
-						? await runIsolated(host.ctx, plan, controller.signal)
+						? await runIsolated(
+								host.ctx,
+								plan,
+								controller.signal,
+								(progress, sequence) =>
+									saveProgress(conversationId, turnId, progress, sequence),
+							)
 						: await executeTurn(plan, {
 								env: host.env,
 								sandbox: host.sandbox,
@@ -651,6 +657,12 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 				} catch (error) {
 					const turn = host.turn(turnId);
 					if (turn?.status !== "running") return;
+					if (hasTurnFacet(host.ctx, turnId)) {
+						// The sender could not be reached. Keep this turn open until
+						// the workspace alarm has recovered its last message batch.
+						await host.scheduleAlarm(Date.now());
+						return;
+					}
 					const cancelled = controller.signal.aborted;
 					const message = cancelled
 						? "cancelled by user"

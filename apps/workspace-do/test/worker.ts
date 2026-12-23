@@ -99,6 +99,21 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 	#nextModelError: string | undefined;
 	#projectionFailures = 0;
 	#loseTransferReply = false;
+	override saveTurnProgress(
+		...args: Parameters<ProductionWorkspaceDO["saveTurnProgress"]>
+	) {
+		const interrupt = this.ctx.storage.kv.get<string>(
+			"test:interruptTranscript",
+		);
+		const toolResult = args[2].messages.some(
+			(message) => message.role === "toolResult",
+		);
+		if (toolResult && interrupt === "before")
+			this.ctx.abort("Interrupted before saving tool result");
+		super.saveTurnProgress(...args);
+		if (toolResult && interrupt === "after")
+			throw new Error("Lost transcript acknowledgement");
+	}
 	failTransferReply(scope: WorkspaceScope) {
 		this.bindScope(scope);
 		this.#loseTransferReply = true;

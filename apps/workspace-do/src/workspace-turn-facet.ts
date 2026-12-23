@@ -6,7 +6,7 @@ import { workspaceLog } from "./log";
 import type { ModelPort } from "./model";
 import { SANDBOX_TIMEOUT_MS } from "./sandbox";
 import { createRunnerSandbox } from "./workspace-sandbox-runner";
-import type { TurnResult } from "./turn-loop";
+import type { TurnProgress, TurnResult } from "./turn-loop";
 import { turnFailure } from "./turn-failure";
 import { loopbackEnv } from "./workspace-binding-loopback";
 import type { TurnPlan } from "./workspace-plan-types";
@@ -14,6 +14,7 @@ import { executeTurn } from "./workspace-turn-loop";
 import { admittedTurnModel } from "./workspace-turn-models";
 
 type FacetResult = TurnResult | { stopReason: "failed"; error: string };
+type ProgressBatch = { sequence: number; progress: TurnProgress };
 
 /**
  * Runs one turn beside the workspace object, so a long model exchange or a
@@ -23,6 +24,25 @@ type FacetResult = TurnResult | { stopReason: "failed"; error: string };
 export class TurnFacet extends DurableObject<WorkspaceEnv> {
 	readonly #stop = new AbortController();
 	readonly #sandbox = createRunnerSandbox(this.env);
+
+	constructor(ctx: DurableObjectState, env: WorkspaceEnv) {
+		super(ctx, env);
+		ctx.storage.sql.exec(
+			"CREATE TABLE IF NOT EXISTS transcript_outbox (sequence INTEGER PRIMARY KEY, progress TEXT NOT NULL)",
+		);
+	}
+
+	/** The parent can recover the last send without starting the model or any tool. */
+	stopAndReadPending(): ProgressBatch | null {
+		this.cancel();
+		const [row] = this.ctx.storage.sql.exec<{
+			sequence: number;
+			progress: string;
+		}>("SELECT sequence, progress FROM transcript_outbox LIMIT 1");
+		return row
+			? { sequence: row.sequence, progress: JSON.parse(row.progress) }
+			: null;
+	}
 
 	/** The parent's Stop: abort the model call and run no further code. */
 	cancel() {
@@ -65,7 +85,13 @@ export class TurnFacet extends DurableObject<WorkspaceEnv> {
 				},
 				emit: (event) => parent.appendTurnEvent(plan.scope, plan.turnId, event),
 				save: async (progress) => {
+					this.#stop.signal.throwIfAborted();
 					const sequence = ++progressSequence;
+					this.ctx.storage.sql.exec(
+						"INSERT INTO transcript_outbox (sequence, progress) VALUES (?, ?)",
+						sequence,
+						JSON.stringify(progress),
+					);
 					const save = () =>
 						parent.saveTurnProgress(
 							plan.scope,
@@ -85,6 +111,10 @@ export class TurnFacet extends DurableObject<WorkspaceEnv> {
 						parent = connect();
 						await save();
 					}
+					this.ctx.storage.sql.exec(
+						"DELETE FROM transcript_outbox WHERE sequence = ?",
+						sequence,
+					);
 				},
 				takeAdded: () => parent.takeQueuedMessages(plan.scope, plan.turnId),
 				signal: this.#stop.signal,
@@ -105,18 +135,46 @@ export class TurnFacet extends DurableObject<WorkspaceEnv> {
 	}
 }
 
-export async function runIsolated(
-	ctx: DurableObjectState,
-	plan: TurnPlan,
-	signal: AbortSignal,
-): Promise<TurnResult> {
-	const facet = ctx.facets.get(`turn:${plan.turnId}`, () => ({
+function turnFacet(ctx: DurableObjectState, turnId: string) {
+	return ctx.facets.get(`turn:${turnId}`, () => ({
 		class: ctx.exports.TurnFacet,
 	})) as unknown as {
 		run: TurnFacet["run"];
 		cancel(): Promise<void>;
+		stopAndReadPending(): Promise<ProgressBatch | null>;
 	};
+}
+
+const outboxKey = (turnId: string) => `turn-facet-outbox:${turnId}`;
+
+export function hasTurnFacet(ctx: DurableObjectState, turnId: string) {
+	return ctx.storage.kv.get(outboxKey(turnId)) === true;
+}
+
+export function releaseTurnFacet(ctx: DurableObjectState, turnId: string) {
+	ctx.facets.delete(`turn:${turnId}`);
+	ctx.storage.kv.delete(outboxKey(turnId));
+}
+
+export async function recoverFacetProgress(
+	ctx: DurableObjectState,
+	turnId: string,
+	save: (progress: TurnProgress, sequence: number) => void,
+) {
+	const batch = await turnFacet(ctx, turnId).stopAndReadPending();
+	if (batch) save(batch.progress, batch.sequence);
+	releaseTurnFacet(ctx, turnId);
+}
+
+export async function runIsolated(
+	ctx: DurableObjectState,
+	plan: TurnPlan,
+	signal: AbortSignal,
+	save: (progress: TurnProgress, sequence: number) => void,
+): Promise<TurnResult> {
 	signal.throwIfAborted();
+	ctx.storage.kv.put(outboxKey(plan.turnId), true);
+	const facet = turnFacet(ctx, plan.turnId);
 	// An AbortSignal cannot cross RPC; Stop reaches the facet as a call.
 	const stop = () => {
 		facet.cancel().catch(() => {});
@@ -125,9 +183,13 @@ export async function runIsolated(
 	try {
 		const result = await facet.run(plan, tenantStoreName(plan.scope));
 		if (result.stopReason === "failed") throw new Error(result.error);
+		releaseTurnFacet(ctx, plan.turnId);
 		return result;
+	} catch (error) {
+		if (hasTurnFacet(ctx, plan.turnId))
+			await recoverFacetProgress(ctx, plan.turnId, save);
+		throw error;
 	} finally {
 		signal.removeEventListener("abort", stop);
-		ctx.facets.delete(`turn:${plan.turnId}`);
 	}
 }

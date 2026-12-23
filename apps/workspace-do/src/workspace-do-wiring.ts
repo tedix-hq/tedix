@@ -614,6 +614,7 @@ export function wireWorkspaceDo(
 		forgetBrowserView,
 		forgetTurnConnections: dataPorts.forgetTurnConnections,
 		resumeInterruptedTurn: turnExecution.resumeInterruptedTurn,
+		saveProgress: turnRecords.saveProgress,
 		showOpenAppDrafts: dataPorts.showOpenAppDrafts,
 		scheduleAlarm,
 		turn: host.turn,

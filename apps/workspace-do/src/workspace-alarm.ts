@@ -15,6 +15,12 @@ import type { createWorkspaceMessageQueue } from "./workspace-message-queue";
 import type { createWorkspaceOutputProjection } from "./workspace-output-projection";
 import type { createWorkspaceOutputTransfers } from "./workspace-output-transfers";
 import type { createWorkspaceRunReports } from "./workspace-run-reports";
+import {
+	hasTurnFacet,
+	recoverFacetProgress,
+	releaseTurnFacet,
+} from "./workspace-turn-facet";
+import type { createWorkspaceTurnRecords } from "./workspace-turn-records";
 
 const TURN_IDLE_TIMEOUT_MS = 15 * 60_000;
 
@@ -65,6 +71,7 @@ interface Host {
 	forgetBrowserView(conversationId: string, turnId: string): void;
 	forgetTurnConnections(turnId: string): void;
 	resumeInterruptedTurn(scope: WorkspaceScope, row: TurnRow): boolean;
+	saveProgress: ReturnType<typeof createWorkspaceTurnRecords>["saveProgress"];
 	showOpenAppDrafts(conversationId: string, turnId: string): void;
 	scheduleAlarm(due: number): Promise<void>;
 	turn(turnId: string): TurnRow | undefined;
@@ -79,6 +86,10 @@ export function createWorkspaceAlarm(host: Host) {
 			"SELECT * FROM turns WHERE status = 'running'",
 		)) {
 			interrupted += 1;
+			if (hasTurnFacet(host.ctx, row.turn_id)) {
+				host.ctx.waitUntil(host.scheduleAlarm(Date.now()));
+				continue;
+			}
 			if (!scope || !host.resumeInterruptedTurn(scope, row))
 				stopTurn(row, "interrupted", "failed");
 		}
@@ -122,6 +133,20 @@ export function createWorkspaceAlarm(host: Host) {
 					? "idle"
 					: null;
 			if (!reason) continue;
+			if (hasTurnFacet(host.ctx, turn.turn_id) && reason === "no_executor") {
+				await recoverFacetProgress(
+					host.ctx,
+					turn.turn_id,
+					(progress, sequence) =>
+						host.saveProgress(
+							turn.conversation_id,
+							turn.turn_id,
+							progress,
+							sequence,
+						),
+				);
+				if (host.turn(turn.turn_id)?.status !== "running") continue;
+			}
 			workspaceLog.warn("Workspace alarm stopped a turn", {
 				event: "workspace.turn_stopped",
 				reason,
@@ -228,6 +253,8 @@ export function createWorkspaceAlarm(host: Host) {
 		replyThroughSeq?: number,
 	) {
 		host.running.get(turn.turn_id)?.abort(new Error(reason));
+		if (hasTurnFacet(host.ctx, turn.turn_id))
+			releaseTurnFacet(host.ctx, turn.turn_id);
 		const now = new Date().toISOString();
 		host.store.run(
 			"UPDATE turns SET status = ?, error = ?, finished_at = ? WHERE turn_id = ? AND status = 'running'",

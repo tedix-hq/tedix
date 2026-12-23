@@ -6413,6 +6413,43 @@ describe("stopped, failed and interrupted turns", () => {
 		},
 	);
 
+	test.each(["before", "after"])(
+		"an interrupted facet transcript send (%s save) keeps the tool result once",
+		async (when) => {
+			const own = await newWorkspaceScope();
+			const ws = workspace(own);
+			await runInDurableObject(ws, (_instance, state) =>
+				state.storage.kv.put("test:interruptTranscript", when),
+			);
+			await ws.scriptModel(own, [
+				{ code: "export default async () => 'result from facet'" },
+			]);
+			const turn = await sendUserTurn(ws, own, "Run the check.", {
+				isolate: true,
+				modelId: "faux",
+			});
+			const restarted = () => workspace(own);
+			await expect
+				.poll(
+					async () => {
+						const stub = restarted();
+						const status = await stub.readTurn(own, turn.turnId);
+						if (status?.status === "running") await runDurableObjectAlarm(stub);
+						return (await stub.readTurn(own, turn.turnId))?.status;
+					},
+					{ timeout: 10_000 },
+				)
+				.toBe("failed");
+			const messages = await restarted().readMessages(own, turn.conversationId);
+			expect(messages.map((message) => message.role)).toEqual([
+				"user",
+				"assistant",
+				"toolResult",
+			]);
+			expect(JSON.stringify(messages[2])).toContain("result from facet");
+		},
+	);
+
 	test("a fresh guest reply resumes after a restart during model planning", async () => {
 		await privateTo(scope, "u1");
 		await testEnv.DB.prepare(
