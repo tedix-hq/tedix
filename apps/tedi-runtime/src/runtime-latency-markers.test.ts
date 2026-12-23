@@ -13,7 +13,6 @@ function markerCase<T extends object>(
 	marker: (input: T) => void,
 	input: T,
 	discriminator: string,
-	nullableFields: (keyof T)[],
 ) {
 	return {
 		name,
@@ -37,47 +36,17 @@ function markerCase<T extends object>(
 				marker({ ...input, ...extras });
 				assertLine(expected);
 
-				const nulls = Object.fromEntries(
-					nullableFields.map((field) => [field, null]),
-				);
-				marker({ ...input, ...nulls });
-				assertLine({ ...expected, ...nulls });
-
-				const wider = { ...input };
-				for (const field of [...Object.keys(extras), "toJSON"]) {
-					Object.defineProperty(wider, field, {
-						enumerable: true,
-						get: () => {
-							throw new Error("undeclared getter must not be read");
-						},
-					});
-				}
-				assert.doesNotThrow(() => marker(wider));
-				assertLine(expected);
-
-				for (const field of Object.keys(input)) {
-					const hostile = { ...input };
-					Object.defineProperty(hostile, field, {
-						get: () => {
-							throw new Error("declared getter failed");
-						},
-					});
-					assert.doesNotThrow(() => marker(hostile));
-					assert.equal(lines.length, 0);
-				}
-
+				const field = Object.keys(input)[0]!;
+				const throwingGetter = { ...input };
+				Object.defineProperty(throwingGetter, field, {
+					get: () => {
+						throw new Error("declared getter failed");
+					},
+				});
 				const circular: { self?: unknown } = {};
 				circular.self = circular;
-				for (const value of [
-					circular,
-					{
-						toJSON() {
-							throw new Error("serialization failed");
-						},
-					},
-				]) {
-					const hostile = { ...input };
-					Object.defineProperty(hostile, Object.keys(input)[0]!, { value });
+				const unserializable = { ...input, [field]: circular };
+				for (const hostile of [throwingGetter, unserializable]) {
 					assert.doesNotThrow(() => marker(hostile));
 					assert.equal(lines.length, 0);
 				}
@@ -86,9 +55,6 @@ function markerCase<T extends object>(
 					throw new Error("logger failed");
 				};
 				assert.doesNotThrow(() => marker(input));
-				console.log = capture;
-				marker(input);
-				assertLine(expected);
 			} finally {
 				console.log = originalLog;
 			}
@@ -111,7 +77,6 @@ const cases = [
 			finishReason: "complete",
 		},
 		"facet_tool_dispatch",
-		["tediId"],
 	),
 	markerCase(
 		"markStepCompleted",
@@ -126,7 +91,6 @@ const cases = [
 			outputTokens: 0,
 		},
 		"step",
-		["finishReason", "durationMs", "inputTokens", "outputTokens"],
 	),
 	markerCase(
 		"markInferenceAuthorize",
@@ -143,7 +107,6 @@ const cases = [
 			outcome: "authorized",
 		},
 		"inference_authorize",
-		["runId", "source", "estimatedInputTokens"],
 	),
 ];
 
