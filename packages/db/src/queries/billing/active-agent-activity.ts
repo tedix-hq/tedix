@@ -121,12 +121,15 @@ export async function activeExternalPrincipalIds(
 				)
 			: await db
 					.select({
-						agentId: attributions.principalId,
+						agentId: sql<string>`${attributions.principalId}`.as("agent_id"),
 						lastAt: sql<string | null>`MAX(${attributions.occurredAt})`.as(
 							"last_at",
 						),
 					})
-					.from(attributions)
+					// Seek the period instead of reading the tenant's entire history.
+					.from(
+						sql`${attributions} INDEXED BY idx_external_agent_attribution_occurred`,
+					)
 					.where(
 						and(
 							eq(attributions.organizationId, params.organizationId),
