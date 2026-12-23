@@ -326,11 +326,21 @@ export function createWorkspaceMemoryCuration(
 		const mode = memory.memoryMode(privateLearning);
 		if (mode === "off") return "Workspace memory learning is off.";
 		if (mode === "manual" || policy.reviewOwnerChat) {
-			const pending = await memory.writeFirstProposal({
-				key: `${AREA_LESSON_PREFIX}chat.${turnId}`,
-				value: { lesson: request.text },
-				provenance: origin,
-			});
+			const pending = await memory.writeFirstProposal(
+				{
+					key: `${AREA_LESSON_PREFIX}chat.${turnId}`,
+					value: { lesson: request.text },
+					provenance: origin,
+				},
+				() =>
+					stillRunning() &&
+					!duplicates(
+						ownerId,
+						curatedMemoryKey(candidate.topic),
+						candidate,
+						policy,
+					),
+			);
 			return pending
 				? policy.reviewOwnerChat
 					? "Workspace policy requires review of lessons from chat. The lesson is waiting for your review in Brief."

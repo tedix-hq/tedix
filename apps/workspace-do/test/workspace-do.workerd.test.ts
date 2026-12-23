@@ -8300,8 +8300,10 @@ test("private workspace memory honors modes, scope, expiry and reversible histor
 	await privateTo(other, "u1");
 	const ws = workspace(own);
 	const brief = () => ws.readBrief(own, "u1");
+	let commandChat = "";
 	const command = async (text: string) => {
-		const { turnId } = await sendUserTurn(ws, own, text);
+		const { turnId, conversationId } = await sendUserTurn(ws, own, text);
+		commandChat = conversationId;
 		const result = await ws.awaitTurn(own, turnId, 20_000);
 		expect(result.status).toBe("finished");
 		return result.text;
@@ -8325,10 +8327,15 @@ test("private workspace memory honors modes, scope, expiry and reversible histor
 	await command(
 		"Remember for this workspace: glossary: Use plain language in product copy.",
 	);
+	const glossaryChat = commandChat;
 	const pending = (await brief()).pending[0]!;
 	expect(pending.value).toEqual({
 		lesson: "glossary: Use plain language in product copy.",
 	});
+	await command(
+		"Remember for this workspace: glossary: Use plain language in product copy.",
+	);
+	expect((await brief()).pendingCount).toBe(1);
 	expect(await recalled()).not.toContain("Use plain language in product copy.");
 
 	// Approval mode governs tools separately from explicit owner memory decisions.
@@ -8342,7 +8349,13 @@ test("private workspace memory honors modes, scope, expiry and reversible histor
 	).toContain("Saved to workspace memory.");
 	const first = (await brief()).memoryLessons[0]!;
 	expect(first).toMatchObject({ lesson, active: true, author: "u1" });
-	expect(await recalled()).toContain(lesson);
+	const crossChat = await recalled();
+	expect(crossChat).toContain(lesson);
+	expect(crossChat).toContain(
+		`[Source chat](/workspace/${own.workspaceId}?pane=chat&conversation=${commandChat})`,
+	);
+	for (const detail of [first.revisionId, first.reason, first.writtenAt])
+		expect(crossChat).toContain(detail);
 	expect(await recalled(other)).not.toContain(lesson);
 	expect(await workspace(other).readBrief(other, "u1")).toMatchObject({
 		memoryMode: "manual",
@@ -8435,10 +8448,17 @@ test("private workspace memory honors modes, scope, expiry and reversible histor
 		memoryDigest: [],
 		memoryLessons: [],
 	});
-	expect(await recalled()).not.toContain(
-		"Use numbered lists for release notes.",
-	);
+	const shared = await recalled();
+	expect(shared).not.toContain("Use numbered lists for release notes.");
+	expect(shared).not.toContain("Use plain language in product copy.");
 	expect(await ws.setMemoryMode(own, "u1", "automatic")).toBeNull();
+	await privateTo(own, "u1");
+	await runInDurableObject(ws, (instance: WorkspaceDO) =>
+		instance.deleteConversation(own, glossaryChat),
+	);
+	const afterDeletion = await recalled();
+	expect(afterDeletion).not.toContain("Use plain language in product copy.");
+	expect(afterDeletion).toContain("Use numbered lists for release notes.");
 });
 
 test("automatic workspace lessons require a supported sentence from a successful Work attempt", async () => {

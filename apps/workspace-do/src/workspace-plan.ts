@@ -1,4 +1,5 @@
 import { readWorkspaceMemoryPolicy } from "./workspace-memory-policy";
+import { withLessonSources } from "./workspace-lesson-recall";
 import type { TurnPolicy } from "./workspace-binding-call";
 import type { TurnRow } from "./workspace-chat-rows";
 import { coreDb } from "@tedix/db/core-store/scope";
@@ -385,7 +386,15 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 						computer: policy.personSent && policy.machineAccess,
 						tedi: Boolean(tediCatalog),
 					},
-					workspaceMemory: [...workspaceMemory, ...curatedMemory],
+					workspaceMemory: withLessonSources(
+						[...workspaceMemory, ...curatedMemory],
+						host.store,
+						scope.workspaceId,
+						conversationId,
+						policy.shared || input.fromAppId || input.scheduledTask
+							? null
+							: input.actorId,
+					),
 					workspaceMemoryQuery: input.text,
 				});
 		const actorKind: ActorKind = input.tediId ? "tedi" : input.actorKind;

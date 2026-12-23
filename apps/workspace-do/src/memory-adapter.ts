@@ -131,11 +131,14 @@ export class SqlMemoryAdapter implements MemoryAdapter {
 		return revision;
 	}
 
-	writeFirstProposal(input: Omit<MemoryWriteInput, "review">) {
+	writeFirstProposal(
+		input: Omit<MemoryWriteInput, "review">,
+		allow: () => boolean = () => true,
+	) {
 		return this.append(
 			{ ...input, review: "pending" },
 			// Automatic mode also proposes when memory policy requires review.
-			(head) => head === 0 && this.memoryMode() !== "off",
+			(head) => head === 0 && this.memoryMode() !== "off" && allow(),
 		);
 	}
 
