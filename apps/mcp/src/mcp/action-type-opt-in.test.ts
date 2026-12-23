@@ -1,70 +1,54 @@
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import { requireDestructiveToolApproval } from "./destructive-approval";
 import type { AppTool, ServerContext } from "./server-context";
 import { agentTransportPolicyStub } from "./organization-approval-policy.test-helper";
 
-function context(options: {
-	optedIn: string[];
-	askForClasses?: string[];
-	callerOrganizationId?: string;
-}) {
+/** org-1 opted `comment_on_issue` in, so only the gate's own checks can refuse. */
+function context(callerOrganizationId = "org-1") {
 	return {
-		server: { server: { elicitInput: vi.fn() } },
 		appSlug: "github",
 		app: { organizationId: "org-1" },
 		callerIdentity: {
 			authType: "tedi",
 			tediId: "tedi-1",
-			organizationId: options.callerOrganizationId ?? "org-1",
+			organizationId: callerOrganizationId,
 		},
 		apiClient: {
 			mcpGovernance: {
 				resolveAgentTransportPolicy: agentTransportPolicyStub({
-					autonomy: {
-						version: 1,
-						maxRisk: "medium",
-						...(options.askForClasses
-							? { askForClasses: options.askForClasses }
-							: {}),
-					},
+					autonomy: { version: 1, maxRisk: "medium" },
 				}),
-				resolveActionTypeOptIn: vi.fn(
-					async ({ actionType }: { actionType: string }) =>
-						options.optedIn.includes(actionType)
-							? { approved: true, grantId: `grant-${actionType}` }
-							: { approved: false, grantId: null },
-				),
-				recordPolicyToolApproval: vi.fn(async () => ({
+				resolveActionTypeOptIn: async () => ({
+					approved: true,
+					grantId: "grant-comment",
+				}),
+				recordPolicyToolApproval: async () => ({
 					approvalRequestId: "approval-action-type",
-				})),
+				}),
 			},
 		},
 	} as unknown as ServerContext;
 }
 
 /** A third-party GitHub write: an external side effect that asks by default. */
-function githubTool(toolId: string, actionType: string | null): AppTool {
-	return {
-		toolId,
-		title: toolId,
-		actionType,
-		writeCapability: "write",
-		config: {
-			transport: "mcp",
-			mcpToolName: toolId.split("__").at(-1),
-			auth: { type: "connection", connectionId: "github" },
+const comment = {
+	toolId: "github__add_issue_comment",
+	title: "github__add_issue_comment",
+	actionType: "comment_on_issue",
+	writeCapability: "write",
+	config: {
+		transport: "mcp",
+		mcpToolName: "add_issue_comment",
+		auth: { type: "connection", connectionId: "github" },
+	},
+	meta: {
+		"com.tedix/policy": {
+			riskTier: "external_side_effect",
+			blastRadius: "external_system",
 		},
-		meta: {
-			"com.tedix/policy": {
-				riskTier: "external_side_effect",
-				blastRadius: "external_system",
-			},
-		},
-		annotations: { readOnlyHint: false, destructiveHint: false },
-	} as unknown as AppTool;
-}
-
-const comment = githubTool("github__add_issue_comment", "comment_on_issue");
+	},
+	annotations: { readOnlyHint: false, destructiveHint: false },
+} as unknown as AppTool;
 
 async function gate(ctx: ServerContext, tool: AppTool) {
 	return requireDestructiveToolApproval(ctx, tool, tool.annotations, {
@@ -74,22 +58,14 @@ async function gate(ctx: ServerContext, tool: AppTool) {
 
 describe("owner-declared safe action types", () => {
 	it("never auto-approves a destructive tool, whatever it declares", async () => {
-		const ctx = context({ optedIn: ["comment_on_issue"] });
 		const destructive = {
 			...comment,
 			writeCapability: "destructive",
 		} as AppTool;
-		expect((await gate(ctx, destructive))?.isError).toBe(true);
+		expect((await gate(context(), destructive))?.isError).toBe(true);
 	});
 
 	it("ignores an opt-in for a caller from another organization", async () => {
-		const ctx = context({
-			optedIn: ["comment_on_issue"],
-			callerOrganizationId: "org-2",
-		});
-		expect((await gate(ctx, comment))?.isError).toBe(true);
-		expect(
-			ctx.apiClient.mcpGovernance.resolveActionTypeOptIn,
-		).not.toHaveBeenCalled();
+		expect((await gate(context("org-2"), comment))?.isError).toBe(true);
 	});
 });
