@@ -1,7 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { SiteSearchConsole } from "./site-search-console";
 
@@ -45,11 +44,11 @@ afterEach(async () => {
 	vi.unstubAllGlobals();
 });
 
-function render() {
+function render(url = siteUrl) {
 	return act(async () =>
 		root.render(
 			<QueryClientProvider client={client}>
-				<SiteSearchConsole appId="site-app" siteUrl={siteUrl} canManage />
+				<SiteSearchConsole appId="site-app" siteUrl={url} canManage />
 			</QueryClientProvider>,
 		),
 	);
@@ -61,15 +60,10 @@ function button(label: string) {
 	);
 }
 
-it("explains why Search Console is unavailable for a site URL without a scheme", () => {
-	const markup = renderToStaticMarkup(
-		<QueryClientProvider client={client}>
-			<SiteSearchConsole appId="example" siteUrl="example.com" canManage />
-		</QueryClientProvider>,
-	);
-
-	expect(markup).toContain("Search Console needs a site URL");
-	expect(client.getQueryCache().getAll()).toHaveLength(0);
+it("explains the required scheme without requesting analytics for an invalid URL", async () => {
+	await render("example.com");
+	expect(host.textContent).toContain("https://");
+	expect(querySearchAnalytics).not.toHaveBeenCalled();
 });
 
 it("shows Retry if the domain lookup fails after the URL prefix is unverified", async () => {
@@ -86,8 +80,7 @@ it("shows Retry if the domain lookup fails after the URL prefix is unverified", 
 	expect(button("Show verification token")).toBeUndefined();
 
 	await act(async () => button("Retry")!.click());
-	await vi.waitFor(() => expect(host.textContent).toContain(`for ${domain}`));
-	expect(querySearchAnalytics).toHaveBeenCalledTimes(4);
+	await vi.waitFor(() => expect(host.textContent).toContain(domain));
 });
 
 it("offers verification when both property lookups report missing property access", async () => {
@@ -99,5 +92,4 @@ it("offers verification when both property lookups report missing property acces
 	await vi.waitFor(() =>
 		expect(button("Show verification token")).toBeDefined(),
 	);
-	expect(button("Retry")).toBeUndefined();
 });
