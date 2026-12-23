@@ -3,13 +3,11 @@ import { deleteDescopeMcpServerClients } from "@tedix/auth/aih-client";
 import { organizationWorkStatePilot } from "../../services/organization-interactions";
 import { forgetMcpServerClients } from "../../lib/provider-facts-cache";
 import { insertAuditEvent } from "@tedix/db/queries/audit/write";
-import {
-	endExternalAgentSession,
-	recordExternalAgentKnowledgeDisposition,
-} from "@tedix/db/queries/external-agent-identity/knowledge-lifecycle";
+import { recordExternalAgentKnowledgeDisposition } from "@tedix/db/queries/external-agent-identity/knowledge-checkpoints";
 import { listActiveExternalAgentMcpCredentialsForSession } from "@tedix/db/queries/external-agent-identity/mcp-credential-reads";
 import { revokeExternalAgentMcpCredential } from "@tedix/db/queries/external-agent-identity/mcp-credentials";
 import { ExternalAgentIdentityError } from "@tedix/db/queries/external-agent-identity/errors";
+import { endExternalAgentSession } from "@tedix/db/queries/external-agent-identity/session-closeout";
 import { openExternalAgentSession } from "@tedix/db/queries/external-agent-identity/sessions";
 import { getExternalAgentSession } from "@tedix/db/queries/external-agent-identity/session-state";
 import { createError, ErrorCodes } from "../orpc";

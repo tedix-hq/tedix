@@ -1,7 +1,6 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import type { DbClient } from "../../client";
 import { createMigratedPostgres } from "../../test/test-postgres";
-import { endExternalAgentSession } from "./knowledge-lifecycle";
 import {
 	getOwnerUserExternalAgentPrincipal,
 	resolveOwnerHostSession,
@@ -11,6 +10,7 @@ import {
 	setExternalAgentPrincipalStatus,
 } from "./principals";
 import { getExternalAgentPrincipalByCredential } from "./principal-reads";
+import { endExternalAgentSession } from "./session-closeout";
 import { openExternalAgentSession } from "./sessions";
 
 const ORG = "00000000-0000-4000-8000-000000000001";

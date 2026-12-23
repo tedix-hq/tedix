@@ -17,10 +17,10 @@ import { createD1Facade } from "../test/d1-facade";
 import { readExternalAgentAttributionById } from "./external-agent-identity/attribution";
 import { getExternalAgentContextualReputation } from "./external-agent-identity/contextual-reputation";
 import {
-	endExternalAgentSession,
 	recordExternalAgentKnowledgeCheckpoint,
 	recordExternalAgentKnowledgeDisposition,
-} from "./external-agent-identity/knowledge-lifecycle";
+} from "./external-agent-identity/knowledge-checkpoints";
+import { endExternalAgentSession } from "./external-agent-identity/session-closeout";
 import {
 	acquireExternalAgentMcpIssuanceLease,
 	refreshExternalAgentMcpCredentialUnderLease,

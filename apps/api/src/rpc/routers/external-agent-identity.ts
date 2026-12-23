@@ -1,12 +1,12 @@
 import {
-	listStaleExternalAgentKnowledgeSessions,
 	recordExternalAgentKnowledgeCheckpoint,
 	recordExternalAgentKnowledgeDisposition,
-} from "@tedix/db/queries/external-agent-identity/knowledge-lifecycle";
+} from "@tedix/db/queries/external-agent-identity/knowledge-checkpoints";
 import {
 	listExternalAgentPrincipals,
 	listExternalAgentPrincipalStatuses,
 } from "@tedix/db/queries/external-agent-identity/principal-reads";
+import { listStaleExternalAgentKnowledgeSessions } from "@tedix/db/queries/external-agent-identity/session-closeout";
 import {
 	hasExternalAgentWorkAttempt,
 	listExternalAgentSessions,
