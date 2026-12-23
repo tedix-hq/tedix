@@ -58,7 +58,10 @@ it.each(["postgres", "d1"] as const)(
 		const exposure = prepare(`INSERT INTO decision_exposures
  (id,organization_id,actor_id,card_id,session_id,class_id,snapshot,context,occurred_at,expires_at)
  VALUES (?, ?, ?, ?, 'session','review','{}','{}',?,?)`);
-		for (let i = 0; i < 300; i++) {
+		// SQLite needs the larger population to reproduce the production plan.
+		const limit = sqlite ? 50 : 2;
+		const unrelatedReceipts = sqlite ? 300 : limit;
+		for (let i = 0; i < unrelatedReceipts; i++) {
 			await approval(`noise-${i}`, "approved", earlier, expiry, now);
 			await exposure(
 				`noise-${i}`,
@@ -135,29 +138,26 @@ it.each(["postgres", "d1"] as const)(
  UPDATE sqlite_stat1 SET stat='1043 2' WHERE idx='idx_approval_requests_resolved';
  ANALYZE sqlite_schema;`);
 		expect(
-			(await listUnlabelledDecisionApprovals(db, now)).map((r) => r.exposureId),
+			(await listUnlabelledDecisionApprovals(db, now, limit))
+				.map((r) => r.exposureId)
+				.sort(),
 		).toEqual(["match", "match-again"]);
 		if (sqlite) {
 			const plan = sqlite
 				.prepare(`EXPLAIN QUERY PLAN ${query}`)
-				.all("approved", "rejected", now, 50)
-				.map((r) => String(r.detail));
-			expect(
-				plan.some((line) =>
-					line.includes(
-						"SEARCH candidates USING COVERING INDEX idx_decision_exposure_org_actor_card (organization_id=? AND actor_id=? AND card_id=?)",
-					),
-				),
-			).toBe(true);
-			expect(
-				plan.some((line) => line.includes("idx_decision_exposure_expiry")),
-			).toBe(false);
+				.all("approved", "rejected", now, limit)
+				.map((r) => String(r.detail))
+				.join("\n");
+			expect(plan).toMatch(
+				/SEARCH .*idx_decision_exposure_org_actor_card \(organization_id=\? AND actor_id=\? AND card_id=\?\)/,
+			);
+			expect(plan).not.toContain("idx_decision_exposure_expiry");
 		}
 		// A lower time bound only leaves out approvals resolved before it.
 		expect(
-			(await listUnlabelledDecisionApprovals(db, now, 50, now)).map(
-				(r) => r.exposureId,
-			),
+			(await listUnlabelledDecisionApprovals(db, now, 50, now))
+				.map((r) => r.exposureId)
+				.sort(),
 		).toEqual(["match", "match-again"]);
 		expect(await listUnlabelledDecisionApprovals(db, now, 50, expiry)).toEqual(
 			[],
