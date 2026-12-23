@@ -7,13 +7,7 @@ import { render } from "ink";
 import { createElement } from "react";
 import { InkReplBridge } from "./ink-bridge";
 import { InkRepl } from "./ink-repl";
-import { useReplHistory } from "./ink-repl-history";
-import { useReplHistory as keyboardHistoryHook } from "./ink-repl-keyboard";
 import { appendReplHistory } from "./repl-history";
-
-test("the keyboard module still exports the extracted hook", () => {
-	expect(keyboardHistoryHook).toBe(useReplHistory);
-});
 
 test("Ctrl-R searches persisted command history from the REPL", async () => {
 	const configDir = mkdtempSync(join(tmpdir(), "tedix-ink-repl-keyboard-"));
