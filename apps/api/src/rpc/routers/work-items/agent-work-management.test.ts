@@ -137,6 +137,7 @@ async function fixture({
 	prefixes = ["repair:"],
 	actions = ["specification", "assignment", "cancellation"],
 	principalOrg = "org",
+	requiredAuthorities = [] as string[],
 	status = "active" as "active" | "retired",
 } = {}) {
 	const core = await migratedCoreFixture();
@@ -173,6 +174,7 @@ async function fixture({
 		id,
 		orgId: "org",
 		title: "Repair test failure",
+		requiredAuthorities,
 		sourceIntentId: "repair:example",
 		createdAt: now,
 	});
@@ -204,15 +206,10 @@ async function fixture({
 		]);
 	const query = async (statement: string) => (await sql.query(statement)).rows;
 	// Accepted coding Work with no review, ready for an admitted Attempt.
-	const codingWork = (metadata = {}, authorities: string[] = []) =>
+	const codingWork = (metadata = {}) =>
 		sql.query(
-			"UPDATE work_items SET disposition='accepted',review_policy='none',work_kind='coding',acceptance_contract=$1,metadata=$2,required_authorities=$3 WHERE id=$4",
-			[
-				...[contract, metadata, authorities].map((value) =>
-					JSON.stringify(value),
-				),
-				id,
-			],
+			"UPDATE work_items SET disposition='accepted',review_policy='none',work_kind='coding',acceptance_contract=$1,metadata=$2 WHERE id=$3",
+			[JSON.stringify(contract), JSON.stringify(metadata), id],
 		);
 	return { db, core, sql, context, item, update, grant, codingWork, query };
 }
@@ -548,7 +545,10 @@ describe("owner-granted external-agent Work management", () => {
 	])(
 		"checks recovered commit custody and owner-only authorization at settlement and completion: %s",
 		async (state) => {
-			const { db, core, sql, context, codingWork, query } = await fixture();
+			const ownerOnly = state === "owner-only closeout retry";
+			const { db, core, sql, context, codingWork, query } = await fixture({
+				requiredAuthorities: ownerOnly ? ["billing"] : [],
+			});
 			const now = Date.now();
 			const sha = "a".repeat(40);
 			const aliased = state.startsWith("aliased");
@@ -559,8 +559,7 @@ describe("owner-granted external-agent Work management", () => {
 					newSha: settlementSha,
 					repository: "example/repo",
 				});
-			const ownerOnly = state === "owner-only closeout retry";
-			await codingWork({}, ownerOnly ? ["billing"] : []);
+			await codingWork();
 			// Foreign Work and organizations are seeded past their parent keys.
 			const foreign = state === "other Work" || state === "other org";
 			if (foreign) await sql.exec("SET session_replication_role = replica");
