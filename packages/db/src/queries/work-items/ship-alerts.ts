@@ -2,7 +2,12 @@ import { and, desc, eq, getColumns, sql, type SQL } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
-import { coreStore, jsonRead, jsonWrite } from "../../core-store/dialect";
+import {
+	coreStore,
+	jsonRead,
+	jsonType,
+	jsonWrite,
+} from "../../core-store/dialect";
 import { workAttempts } from "../../schema/work-attempts";
 import {
 	workItems,
@@ -153,7 +158,8 @@ export async function settleShipStepAlerts(
 	if (!repository || (!p.all && !p.steps?.length)) return;
 	const items = coreTable(db, workItems);
 	const attempts = coreTable(db, workAttempts);
-	const step = jsonRead(db, items.metadata, ["failedJob"]);
+	const failedJob = ["failedJob"];
+	const step = jsonRead(db, items.metadata, failedJob);
 	const recovered = p.all
 		? sql`1 = 1`
 		: sql`(${sql.join(
@@ -178,6 +184,7 @@ export async function settleShipStepAlerts(
 			and(
 				eq(items.orgId, p.orgId),
 				shipStepScope(db, repository),
+				sql`${jsonType(db, items.metadata, failedJob)} = 'string' AND trim(${step}) <> ''`,
 				recovered,
 				sql`${items.disposition} IN ('proposed','accepted')`,
 				notAfter(

@@ -382,14 +382,36 @@ it("reuses Ship surface and step alerts across commits and closes them on recove
 			)
 		).rows,
 	).toEqual([{ id: "contracts-1" }]);
+	for (const [id, disposition, source] of [
+		["legacy-decision", "accepted", "cloud-ops-ship"],
+		["after-release-decision", "proposed", "cloud-ops-schema-after-release"],
+	] as const)
+		await db.insert(coreTable(db, workItems)).values({
+			id,
+			orgId: event.orgId,
+			projectId: event.projectId,
+			title: id,
+			workKind: "incident",
+			disposition,
+			admissionSpecRevision: crypto.randomUUID(),
+			metadata: {
+				source,
+				kind: "postgres-schema-after-release",
+				runUrl: runUrl(2),
+			},
+			createdAt: red(2).now,
+		});
 	await settleRecoveredRepositoryShipObservations(db, green);
 	expect(
 		(
 			await engine.query(
-				"SELECT count(*)::int AS n FROM work_items WHERE disposition = 'proposed'",
+				"SELECT id, disposition FROM work_items WHERE disposition IN ('proposed', 'accepted') ORDER BY id",
 			)
-		).rows[0],
-	).toEqual({ n: 0 });
+		).rows,
+	).toEqual([
+		{ id: "after-release-decision", disposition: "proposed" },
+		{ id: "legacy-decision", disposition: "accepted" },
+	]);
 	await createRepositoryObservation(db, red(4));
 	expect((await step(4, "deploy:api")).id).toBe("deploy:api-4");
 });
