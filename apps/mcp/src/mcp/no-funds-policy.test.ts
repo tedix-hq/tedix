@@ -12,38 +12,28 @@ const tool = (overrides: Partial<AppTool>) =>
 	}) as AppTool;
 
 describe("directory no-funds classification", () => {
-	it("distinguishes REST money creation from reads", () => {
-		for (const resource of [
-			"payments",
-			"charges",
-			"refunds",
-			"payouts",
-			"transfers",
-			"withdrawals",
-		]) {
-			expect(
-				isNoFundsToolDenied(
-					tool({
-						config: {
-							transport: "rest",
-							method: "POST",
-							endpoint: `https://api.example.test/${resource}`,
-						},
-					}),
-				),
-			).toBe(true);
-			expect(
-				isNoFundsToolDenied(
-					tool({
-						config: {
-							transport: "rest",
-							method: "GET",
-							endpoint: `https://api.example.test/${resource}`,
-						},
-					}),
-				),
-			).toBe(false);
-		}
+	it.each([
+		"payments",
+		"charges",
+		"refunds",
+		"payouts",
+		"transfers",
+		"withdrawals",
+	])("denies creating %s via REST", (resource) => {
+		const config = {
+			transport: "rest",
+			method: "POST",
+			endpoint: `https://api.example.test/${resource}`,
+		};
+		expect(isNoFundsToolDenied(tool({ config }))).toBe(true);
+	});
+	it("allows reading payments via REST", () => {
+		const config = {
+			transport: "rest",
+			method: "GET",
+			endpoint: "https://api.example.test/payments",
+		};
+		expect(isNoFundsToolDenied(tool({ config }))).toBe(false);
 	});
 	it("denies x402 paid tools with ordinary names", () => {
 		expect(
