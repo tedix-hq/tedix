@@ -165,16 +165,71 @@ describe("immutable provider execution admission", () => {
 		);
 		const first = ids[0]!;
 		const last = ids.at(-1)!;
-		for (const id of [first, last, "unrequested"]) {
-			await buildProviderExecutionInsertStatement(
-				db,
-				receipt({ id, idempotencyKey: id }),
-			);
-		}
+		const embeddedAttribution = {
+			appId: "e67a23ec-17f0-4593-b708-982f4186938a",
+			appName: "Example app",
+			userId: "user-1",
+			conversationId: "conversation-1",
+		};
+		const fixedPolicy = {
+			authorizationId: "c180c665-e3ca-49cd-a385-78dc10f1a4ea",
+			authorizationRequestHash: "a".repeat(64),
+			revision: 1,
+			exposureSetHash: "b".repeat(64),
+			authorizedAt: now,
+			sendBefore: "2026-09-20T07:10:00.000Z",
+		};
+		const autoIdentity = {
+			provider: "workers-ai",
+			requestModel: "cloudflare/auto",
+			transportKind: "gateway-https",
+			apiKind: "workers-ai-chat",
+			gatewayAccountId: "account",
+			gatewayId: "gateway",
+			providerResource: null,
+			providerOrigin: null,
+			deployment: null,
+			autoRouting: {
+				version: 1,
+				modality: "text",
+				mode: "unrestricted",
+				allowedProviders: null,
+				allowedModels: null,
+			},
+		} as const;
+		const autoPolicy = {
+			kind: "auto_router_v1",
+			routing: autoIdentity.autoRouting,
+			finite: null,
+		} as const;
+		const policyHash = "c".repeat(64);
+		await db.insert(providerExecutionAttempts).values([
+			receipt({
+				id: first,
+				idempotencyKey: first,
+				policy: fixedPolicy,
+				embeddedAttribution,
+			}),
+			receipt({
+				...autoIdentity,
+				id: last,
+				idempotencyKey: last,
+				deploymentScope: providerDeploymentScope(autoIdentity),
+				policy: autoPolicy,
+				policyHash,
+			}),
+			receipt({ id: "unrequested", idempotencyKey: "unrequested" }),
+		]);
 		statements.length = 0;
 
-		const rows = await getProviderExecutionsByIds(db, [...ids, first]);
-		expect(rows.map((row) => row.id).sort()).toEqual([first, last].sort());
+		const rows = await getGatewayCostExecutionsByIds(db, [...ids, first], {
+			from: now,
+			to: now,
+		});
+		expect(rows).toMatchObject([
+			{ id: first, policy: null, embeddedAttribution },
+			{ id: last, policy: autoPolicy, policyHash },
+		]);
 		expect(statements).toHaveLength(2);
 		for (const statement of statements) {
 			const params = Array.from(statement.matchAll(/\?/g), () => first);

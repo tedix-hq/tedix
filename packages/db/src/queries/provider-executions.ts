@@ -116,7 +116,11 @@ export function getGatewayCostExecutionsByIds(
 					deploymentScope: table.deploymentScope,
 					authorizedAt: table.authorizedAt,
 					sendBefore: table.sendBefore,
-					policy: table.policy,
+					// Only Cloudflare Auto authenticates Gateway logs against its stored policy.
+					policy:
+						sql`case when ${table.requestModel} = 'cloudflare/auto' then ${table.policy} end`
+							.mapWith(table.policy)
+							.as("policy"),
 					policyHash: table.policyHash,
 					providerKeyId: table.providerKeyId,
 					embeddedAttribution: table.embeddedAttribution,
