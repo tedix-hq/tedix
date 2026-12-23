@@ -125,6 +125,7 @@
 		"lint-os.ts",
 		"lint-os-query-keys.ts",
 		"lint-repo.ts",
+		"demo-identity-cache.ts",
 		"lint-demo-identities.ts",
 		"lint-demo-identities.test.ts",
 		"lint-public-quality.ts",

@@ -10,15 +10,14 @@
  * blocks and their incoming token context share verdicts across snapshots.
  */
 import { execFileSync } from "node:child_process";
-import {
-	existsSync,
-	mkdirSync,
-	readFileSync,
-	renameSync,
-	writeFileSync,
-} from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+	demoIdentityCacheFile,
+	readCache,
+	writeCache,
+} from "./demo-identity-cache";
 import denylist from "./demo-identity-hashes.json";
 
 type IdentityHash = { words: number; sha256: string };
@@ -60,52 +59,6 @@ export function scanDemoIdentities(
 			return found;
 		});
 	return { findings, clean: seen };
-}
-
-/** Cache file for this exact scanner and denylist, or null outside a git checkout. */
-export function demoIdentityCacheFile(root: string): string | null {
-	try {
-		const common = execFileSync("git", ["rev-parse", "--git-common-dir"], {
-			cwd: root,
-			encoding: "utf8",
-		}).trim();
-		const key = sha256(
-			readFileSync(fileURLToPath(import.meta.url), "utf8") +
-				JSON.stringify(denylist),
-		).slice(0, 16);
-		return join(
-			isAbsolute(common) ? common : join(root, common),
-			"lint-cache",
-			`demo-identities-${key}.txt`,
-		);
-	} catch {
-		return null;
-	}
-}
-
-function readCache(file: string | null): Set<string> {
-	if (!file) return new Set();
-	try {
-		return new Set(
-			readFileSync(file, "utf8")
-				.split("\n")
-				.filter((line) => /^[a-f0-9]{64}$/.test(line)),
-		);
-	} catch {
-		return new Set();
-	}
-}
-
-function writeCache(file: string | null, clean: Set<string>) {
-	if (!file) return;
-	try {
-		mkdirSync(join(file, ".."), { recursive: true });
-		const tmp = `${file}.${process.pid}.tmp`;
-		writeFileSync(tmp, [...clean].join("\n") + "\n");
-		renameSync(tmp, file);
-	} catch {
-		// The cache only saves time; a read-only common dir scans in full.
-	}
 }
 
 export function isDemoIdentityPath(path: string): boolean {
