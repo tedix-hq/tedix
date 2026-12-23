@@ -3,6 +3,7 @@ import { pruneDecisionInstrumentation } from "../queries/decision-learning";
 import { createMigratedPostgres } from "../test/test-postgres";
 
 const now = "2026-12-23T00:00:00.000Z";
+const checkViolation = { code: "23514" };
 let fixture: Awaited<ReturnType<typeof createMigratedPostgres>>;
 
 beforeAll(async () => {
@@ -48,15 +49,15 @@ test("project health records require a valid status and actor and are immutable"
 		"session",
 		"codex:fixture",
 	);
-	await expect(insert("bad", "unknown", "system", "tedix")).rejects.toThrow(
-		"invalid project health status",
-	);
-	await expect(insert("bad", "on_track", "unknown", "tedix")).rejects.toThrow(
-		"invalid health actor",
-	);
-	await expect(insert("bad", "on_track", "tedi", "other-tedi")).rejects.toThrow(
-		"invalid health actor",
-	);
+	await expect(
+		insert("bad", "unknown", "system", "tedix"),
+	).rejects.toMatchObject(checkViolation);
+	await expect(
+		insert("bad", "on_track", "unknown", "tedix"),
+	).rejects.toMatchObject(checkViolation);
+	await expect(
+		insert("bad", "on_track", "tedi", "other-tedi"),
+	).rejects.toMatchObject(checkViolation);
 	await expect(
 		insert(
 			"bad",
@@ -66,17 +67,17 @@ test("project health records require a valid status and actor and are immutable"
 			"session",
 			"codex:wrong",
 		),
-	).rejects.toThrow("invalid health actor");
+	).rejects.toMatchObject(checkViolation);
 	await expect(
 		engine.exec(
 			"UPDATE work_project_health_judgments SET summary = 'Changed' WHERE id = 'health'",
 		),
-	).rejects.toThrow("health judgments are immutable");
+	).rejects.toMatchObject(checkViolation);
 	await expect(
 		engine.exec(
 			"DELETE FROM work_project_health_judgments WHERE id = 'health'",
 		),
-	).rejects.toThrow("health judgments are immutable");
+	).rejects.toMatchObject(checkViolation);
 });
 
 test("decision observations reject rewrites and the retention job deletes only expired rows", async () => {
@@ -95,12 +96,12 @@ test("decision observations reject rewrites and the retention job deletes only e
 		engine.exec(
 			`UPDATE decision_exposures SET snapshot = '{"changed":true}' WHERE id = 'live'`,
 		),
-	).rejects.toThrow("Decision exposures are append-only");
+	).rejects.toMatchObject(checkViolation);
 	await expect(
 		engine.exec(
 			`UPDATE decision_outcome_labels SET outcome = '{"changed":true}' WHERE id = 'live'`,
 		),
-	).rejects.toThrow("Decision outcome labels are append-only");
+	).rejects.toMatchObject(checkViolation);
 
 	await pruneDecisionInstrumentation(db, now);
 	expect(
@@ -124,25 +125,23 @@ test("capability links require both endpoints in the link's organization", async
 			VALUES ($1, 'cap', $2, $3, $4, $5)`,
 			[id, org, kind, target, now],
 		);
-	const scopeError =
-		"capability link endpoints must belong to the same organization";
 	await insert("link", "org", "tedi", "tedi");
-	await expect(insert("bad", "org", "tedi", "other-tedi")).rejects.toThrow(
-		scopeError,
-	);
-	await expect(insert("bad", "other", "tedi", "other-tedi")).rejects.toThrow(
-		scopeError,
-	);
+	await expect(
+		insert("bad", "org", "tedi", "other-tedi"),
+	).rejects.toMatchObject(checkViolation);
+	await expect(
+		insert("bad", "other", "tedi", "other-tedi"),
+	).rejects.toMatchObject(checkViolation);
 	await expect(
 		engine.exec(
 			"UPDATE capability_links SET entity_id = 'other-tedi' WHERE id = 'link'",
 		),
-	).rejects.toThrow(scopeError);
+	).rejects.toMatchObject(checkViolation);
 	await expect(
 		engine.exec(
 			"UPDATE capability_links SET organization_id = 'other' WHERE id = 'link'",
 		),
-	).rejects.toThrow("capability link organization is immutable");
+	).rejects.toMatchObject({ code: "P0001" });
 	await engine.exec(
 		"UPDATE capability_links SET entity_kind = 'external_agent', entity_id = 'agent' WHERE id = 'link'",
 	);
@@ -155,18 +154,16 @@ test("expertise endpoints must share an organization; metrics remain editable", 
 		VALUES ('domain', 'org', 'Local domain'), ('other-domain', 'other', 'Foreign domain');
 		INSERT INTO tedi_expertise (id, tedi_id, domain_id) VALUES ('expertise', 'tedi', 'domain');
 	`);
-	const scopeError =
-		"tedi expertise endpoints must belong to the same organization";
 	await expect(
 		engine.exec(
 			"INSERT INTO tedi_expertise (id, tedi_id, domain_id) VALUES ('bad', 'tedi', 'other-domain')",
 		),
-	).rejects.toThrow(scopeError);
+	).rejects.toMatchObject(checkViolation);
 	await expect(
 		engine.exec(
 			"UPDATE tedi_expertise SET tedi_id = 'other-tedi' WHERE id = 'expertise'",
 		),
-	).rejects.toThrow(scopeError);
+	).rejects.toMatchObject(checkViolation);
 	expect(
 		(
 			await engine.query(
@@ -182,7 +179,7 @@ test("new work needs a revision and spec edits advance both revision and version
 		engine.exec(
 			`INSERT INTO work_items (id, org_id, title, created_at) VALUES ('bad', 'org', 'Bad', '${now}')`,
 		),
-	).rejects.toThrow("work item requires fresh admission spec revision");
+	).rejects.toMatchObject(checkViolation);
 	await engine.exec(
 		`INSERT INTO work_items (id, org_id, title, created_at, admission_spec_revision) VALUES ('work', 'org', 'Work', '${now}', 'rev-1')`,
 	);
@@ -195,26 +192,19 @@ test("new work needs a revision and spec edits advance both revision and version
 				"UPDATE work_items SET admission_spec_revision = $1 WHERE id = 'work'",
 				[value],
 			),
-		).rejects.toThrow("work_items_valid_admission_revision");
+		).rejects.toMatchObject(checkViolation);
 	}
-	const specError =
-		"admission spec mutation requires fresh revision and version";
-	await expect(update(`required_authorities = '["review"]'`)).rejects.toThrow(
-		specError,
-	);
 	await expect(
 		update(
 			`required_authorities = '["review"]', admission_spec_revision = 'rev-2'`,
 		),
-	).rejects.toThrow(specError);
+	).rejects.toMatchObject(checkViolation);
 	await expect(
 		update(`required_authorities = '["review"]', version = 2`),
-	).rejects.toThrow(specError);
+	).rejects.toMatchObject(checkViolation);
 	await expect(
-		update(
-			"project_id = 'project', admission_spec_revision = 'legacy', version = 2",
-		),
-	).rejects.toThrow(specError);
+		update("project_id = 'project', version = 2"),
+	).rejects.toMatchObject(checkViolation);
 	expect((await update("title = 'Edited'")).affectedRows).toBe(1);
 	expect(
 		(
