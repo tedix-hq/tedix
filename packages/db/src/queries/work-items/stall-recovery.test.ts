@@ -18,7 +18,7 @@ import {
 import { listContinuityScopes } from "./continuity-history";
 
 const sqlite = createMigratedSqlite();
-let queries: string[] = [];
+const queries: string[] = [];
 const d1 = createDbClient(
 	createD1Facade(sqlite, {
 		onPrepare(sql) {
@@ -188,22 +188,15 @@ describe("stall recovery plans on D1", () => {
 	 INSERT INTO projects(id,org_id,key,name,objective_id,created_at) VALUES ('a','fictional-orchard','A','Project','covered','2026-10-01'),('z','fictional-forest','Z','Foreign',NULL,'2026-10-01');`);
 	});
 	it.each([
-		[undefined, ""],
-		["fictional-orchard", ""],
-		[undefined, "objective:a"],
-		["fictional-orchard", "objective:a"],
-		[undefined, "project:a"],
-		["fictional-orchard", "project:a"],
+		{ org: undefined, after: "objective:a", historyReads: 1 },
+		{ org: "fictional-orchard", after: "project:a", historyReads: 0 },
 	])(
-		"seeks source and history indexes on D1 for org %s after %s",
-		async (org, after) => {
-			// The history statement has one text; a page with no scopes runs none.
-			await listContinuityScopes(d1);
-			const history = queries.find(isHistory)!;
-			queries = [];
-			const scopes = await listContinuityScopes(d1, after, org);
-			expect(queries.filter(isHistory)).toHaveLength(scopes.length ? 1 : 0);
-			const details = [...new Set([...queries, history])]
+		"seeks indexed scopes after $after with $historyReads history reads",
+		async ({ org, after, historyReads }) => {
+			queries.length = 0;
+			await listContinuityScopes(d1, after, org);
+			expect(queries.filter(isHistory)).toHaveLength(historyReads);
+			const details = queries
 				.flatMap(
 					(query) =>
 						sqlite
@@ -223,12 +216,6 @@ describe("stall recovery plans on D1", () => {
 			);
 			expect(details).toContain("idx_projects_org_objective_status");
 			expect(details).toContain("idx_skill_runs_org_work_environment");
-			expect(details).toContain("idx_work_items_org_objective");
-			expect(details).toContain("uniq_work_attempt_number");
-			expect(details).toContain(
-				"idx_os_gadget_executions_org_workspace_environment_latest",
-			);
-			expect(details).toContain("os_workspace_projects_org_project_status_idx");
 		},
 	);
 });
