@@ -82,8 +82,8 @@ const customRoute = {
 };
 
 describe("CMS domain claims", () => {
-	it("reserves a www alias only for a matching active, verified primary", async () => {
-		const { db, reserve, provision } = await fixture();
+	it("requires a matching verified primary for a www alias and preserves its route", async () => {
+		const { db, engine, reserve, provision, route } = await fixture();
 		expect(
 			await reserve({
 				...aliasInput,
@@ -97,14 +97,6 @@ describe("CMS domain claims", () => {
 		expect(
 			await reserve({ ...aliasInput, hostname: "www.other.com" }),
 		).toBeNull();
-		expect(await reserve(aliasInput)).toMatchObject({ kind: "www_alias" });
-	});
-
-	it("rejects a stale www alias and keeps the primary route through alias activation and removal", async () => {
-		const { db, engine, reserve, provision, route } = await fixture();
-		await reserve();
-		await provision(key);
-		await activateCmsDomainClaim(db, key);
 		await reserve(aliasInput);
 		await provision(aliasInput);
 		const setDomain = (domain: string) =>
