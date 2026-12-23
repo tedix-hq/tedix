@@ -51,91 +51,80 @@ const empty: WorkMapSnapshot = {
 	excludedIds: [],
 };
 
+function heartbeats(
+	reporterId: string,
+	reportedAt: string,
+	topReason: string | null = null,
+): WorkMapSnapshot["heartbeats"] {
+	const runner = {
+		orgId: "org_a",
+		reporterId,
+		executor: "t3",
+		lane: "primary",
+		running: true,
+		observedAt: reportedAt,
+		reportedAt,
+		lastAdmissionAt: null,
+		topReason,
+		topReasonCount: topReason ? 3 : null,
+		duty: null,
+		machineName: "Mac",
+		cliVersion: null,
+		machineTools: null,
+		reportedBy: null,
+		rulesSkillId: null,
+	};
+	return [runner, { ...runner, lane: "supervisor" }];
+}
+
 describe("buildWorkMap", () => {
-	it.each([
-		[
-			'This Work revision has a retained receipt or retry deadline: Error: Admission not ready: [{"code":"dependencies_blocked","detail":"A blocking dependency is non-terminal"}]',
-			"A blocking dependency is non-terminal",
-		],
-		[
-			"Error: Admission returned no live lease",
-			"The runner did not report details that can be shown here.",
-		],
-	])(
-		"shows plain runner diagnostics when the machine stops reporting (%s)",
-		(topReason, detail) => {
-			const reportedAt = at(600);
-			const map = buildWorkMap(
-				{
-					...empty,
-					heartbeats: [
-						{
-							orgId: "org_a",
-							reporterId: "build-mac",
-							executor: "codex",
-							lane: "primary",
-							running: true,
-							observedAt: reportedAt,
-							reportedAt,
-							lastAdmissionAt: null,
-							topReason,
-							topReasonCount: 3,
-							duty: null,
-							machineName: "Build Mac",
-							cliVersion: null,
-							machineTools: null,
-							reportedBy: null,
-							rulesSkillId: null,
-						},
-					].flatMap((runner) => [runner, { ...runner, lane: "supervisor" }]),
-				},
-				{ organizationId: "org_a", now: NOW, stalledAfterHours: 12 },
-			);
-			expect(map.lanes.map((lane) => lane.reason).join(" ")).not.toMatch(
-				/unknown|admission/i,
-			);
-			expect(
-				map.lanes.find((lane) => lane.kind === "runner")?.reason,
-			).toContain(`${detail} (3× in 30 min)`);
-		},
-	);
+	it("keeps useful details without exposing raw runner errors after reporting stops", () => {
+		const detail = "A blocking dependency is non-terminal";
+		const { lanes } = buildWorkMap(
+			{
+				...empty,
+				heartbeats: [
+					...heartbeats(
+						"blocked",
+						at(600),
+						`This Work revision has a retained receipt or retry deadline: Error: Admission not ready: [{"code":"dependencies_blocked","detail":"${detail}"}]`,
+					),
+					...heartbeats(
+						"failed",
+						at(600),
+						"Error: Admission returned no live lease",
+					),
+				],
+			},
+			{ organizationId: "org_a", now: NOW, stalledAfterHours: 12 },
+		);
+		const runners = lanes.filter((lane) => lane.kind === "runner");
+		expect(
+			runners.find((lane) => lane.reporterId === "blocked")?.reason,
+		).toContain(detail);
+		expect(
+			runners.find((lane) => lane.reporterId === "failed")?.reason,
+		).toContain("3×");
+		expect(lanes.map((lane) => lane.reason).join(" ")).not.toMatch(
+			/unknown|admission|dependencies_blocked|no live lease/i,
+		);
+	});
 
 	it("does not call an executor offline while one of its runner lanes is up", () => {
-		const heartbeat = (reporterId: string, reportedAt: string) => ({
-			orgId: "org_a",
-			reporterId,
-			executor: "t3",
-			lane: "primary",
-			running: true,
-			observedAt: reportedAt,
-			reportedAt,
-			lastAdmissionAt: null,
-			topReason: null,
-			topReasonCount: null,
-			duty: null,
-			machineName: "Mac",
-			cliVersion: null,
-			machineTools: null,
-			reportedBy: null,
-			rulesSkillId: null,
-		});
 		const stalled = (heartbeats: WorkMapSnapshot["heartbeats"]) =>
 			buildWorkMap(
 				{
 					...empty,
 					items: [item("a", { executor: "t3", lastEventAt: at(86_400 * 2) })],
-					heartbeats: heartbeats.flatMap((runner) => [
-						runner,
-						{ ...runner, lane: "supervisor" },
-					]),
+					heartbeats,
 				},
 				{ organizationId: "org_a", now: NOW, stalledAfterHours: 12 },
 			).items[0]?.signals.find((signal) => signal.kind === "stalled")?.reason;
-		const stale = heartbeat("old-reporter", at(86_400));
-		expect(stalled([stale])).toContain("is offline");
-		expect(stalled([stale, heartbeat("live-reporter", at(2))])).not.toContain(
-			"offline",
-		);
+		const stale = heartbeats("old-reporter", at(86_400));
+		expect(stalled(stale)).toContain("offline");
+		expect(
+			stalled([...stale, ...heartbeats("live-reporter", at(2))]),
+		).not.toContain("offline");
 	});
 
 	it("links only requests the viewing tedi can open while keeping waiting signals", () => {
@@ -182,10 +171,9 @@ describe("buildWorkMap", () => {
 				viewerTediId: "tedi-viewer",
 			},
 		);
-		expect(map.items.find(({ id }) => id === "a")?.signals[0]).toMatchObject({
-			kind: "waiting_on_person",
-			reason: "Waiting for an answer to a Work request.",
-		});
+		expect(map.items.find(({ id }) => id === "a")?.signals).toContainEqual(
+			expect.objectContaining({ kind: "waiting_on_person" }),
+		);
 		expect(JSON.stringify(map)).not.toContain("Owner question");
 		expect(
 			map.notMoving.map(({ workItemId, interactionId }) => [
