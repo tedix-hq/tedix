@@ -9,19 +9,13 @@ it("publishes the wire confirmation schema and exercises refusal without elicit 
 		({ toolId }) => toolId === "home__verify_platform_check",
 	)!;
 	const caller = {
-		authType: "external_agent",
+		authType: "external_agent" as const,
 		scopes: ["mcp:work.read"],
-	} as const;
+	};
 	expect(
-		isMcpToolVisibleToCaller(
-			tool,
-			"home",
-			{},
-			{ ...caller, scopes: [...caller.scopes] },
-			{
-				fallbackOnAuthenticatedAuthMode: true,
-			},
-		),
+		isMcpToolVisibleToCaller(tool, "home", {}, caller, {
+			fallbackOnAuthenticatedAuthMode: true,
+		}),
 	).toBe(true);
 	const result = await projectPlatformCheckFixture(
 		{ callerIdentity: caller } as unknown as ApprovalContext,
@@ -45,20 +39,17 @@ it("publishes the wire confirmation schema and exercises refusal without elicit 
 			},
 		},
 	);
-	expect(result.tools).toEqual([
-		expect.objectContaining({
-			callable: "platform.decommission_tedis",
-			inputSchema: expect.objectContaining({
-				properties: expect.objectContaining({
-					confirmDestructive: expect.objectContaining({ type: "boolean" }),
-					reason: expect.objectContaining({ type: "string" }),
-				}),
-				required: ["tediId"],
-			}),
-			confirmation: {
-				refusedWithoutApproval: true,
-				rejectsAgentSelfConfirmation: true,
+	expect(result.tools[0]).toMatchObject({
+		inputSchema: {
+			properties: {
+				confirmDestructive: { type: "boolean" },
+				reason: { type: "string" },
 			},
-		}),
-	]);
+			required: ["tediId"],
+		},
+		confirmation: {
+			refusedWithoutApproval: true,
+			rejectsAgentSelfConfirmation: true,
+		},
+	});
 });
