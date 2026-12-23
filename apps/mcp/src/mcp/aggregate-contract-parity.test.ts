@@ -1,5 +1,5 @@
 import { resolveContractEndpoint } from "@tedix/api-contract/utils/contract-routers";
-import { describe, expect, it } from "vite-plus/test";
+import { expect, it } from "vite-plus/test";
 import { buildAggregateTediTools } from "./aggregate-tedis";
 import { buildHomeSurfaceTools } from "./home-surface-tools";
 
@@ -12,7 +12,6 @@ function nativeRpcTools() {
 					slug: "cedar",
 					tediId: "10000000-0000-4000-8000-000000000001",
 					organizationId: "20000000-0000-4000-8000-000000000001",
-					runtimeKind: "agent",
 				},
 				{
 					slug: "birch",
@@ -43,36 +42,22 @@ function strictObjectKeys(schema: unknown): Set<string> | null {
 }
 
 // API's contract-parity test separately proves every resolved contract is served.
-describe("native MCP RPC endpoint parity", () => {
-	it("maps every Home and aggregate RPC tool to a contract procedure", () => {
-		const rpcTools = nativeRpcTools();
-		expect(rpcTools.length).toBeGreaterThan(0);
-		const missing = rpcTools.flatMap((tool) => {
-			const endpoint = tool.config?.endpoint;
-			return typeof endpoint === "string" && resolveContractEndpoint(endpoint)
-				? []
-				: [`${tool.toolId} -> ${String(endpoint)}`];
-		});
-		expect(missing).toEqual([]);
-	});
+it("matches Home and aggregate RPC endpoints and static parameters to their contracts", () => {
+	const rpcTools = nativeRpcTools();
+	expect(rpcTools.length).toBeGreaterThan(0);
+	const violations = rpcTools.flatMap(({ toolId, config }) => {
+		const endpoint = config?.endpoint;
+		const target = `${toolId} -> ${String(endpoint)}`;
+		const resolved =
+			typeof endpoint === "string" ? resolveContractEndpoint(endpoint) : null;
+		if (!resolved) return [`${target}: missing procedure`];
 
-	// Strict inputs reject unknown keys with a 400 (cro__add_work_item_comment
-	// once sent authorType/authorId to workItems/addComment).
-	it("sends only contract-declared static params to strict RPC inputs", () => {
-		const unknown = nativeRpcTools().flatMap((tool) => {
-			const endpoint = tool.config?.endpoint;
-			const resolved =
-				typeof endpoint === "string" ? resolveContractEndpoint(endpoint) : null;
-			const keys = strictObjectKeys(resolved?.inputSchema);
-			if (!keys) return [];
-			const staticParams = (tool.config?.staticParams ?? {}) as Record<
-				string,
-				unknown
-			>;
-			return Object.keys(staticParams)
-				.filter((key) => !HANDLER_OWNED_STATIC_KEYS.has(key) && !keys.has(key))
-				.map((key) => `${tool.toolId} -> ${String(endpoint)}: ${key}`);
-		});
-		expect(unknown).toEqual([]);
+		// workItems/addComment once returned 400 for extra authorType/authorId keys.
+		const keys = strictObjectKeys(resolved.inputSchema);
+		if (!keys) return [];
+		return Object.keys(config?.staticParams ?? {})
+			.filter((key) => !HANDLER_OWNED_STATIC_KEYS.has(key) && !keys.has(key))
+			.map((key) => `${target}: unknown static parameter ${key}`);
 	});
+	expect(violations).toEqual([]);
 });
