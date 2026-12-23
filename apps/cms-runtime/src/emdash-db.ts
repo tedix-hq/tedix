@@ -38,7 +38,11 @@ import {
 	type EmDashContext,
 } from "./emdash-site-drill-identity";
 import * as pitr from "./emdash-pitr-self-test";
-import * as restore from "./emdash-site-restore";
+import { closeCmsSiteRestoreFence } from "./emdash-site-restore-fence";
+import {
+	restartCmsSiteRestore,
+	scheduleCmsSiteRestore,
+} from "./emdash-site-restore-scheduling";
 import { digestCmsRecoverySqlite } from "./emdash-digest";
 
 export { tenantDbQueryFamily } from "./emdash-db-sql";
@@ -495,7 +499,7 @@ export class EmDashDB extends EmdashSqlDB {
 	}
 
 	closeCmsSiteRestoreFence(input: CmsSiteRestoreIdentity): Promise<boolean> {
-		return restore.closeCmsSiteRestoreFence(this.#permitContext, input);
+		return closeCmsSiteRestoreFence(this.#permitContext, input);
 	}
 
 	scheduleCmsSiteRestore(
@@ -505,18 +509,12 @@ export class EmDashDB extends EmdashSqlDB {
 			direction: "target" | "undo";
 		},
 	): Promise<{ undoBookmark: string }> {
-		return restore.scheduleCmsSiteRestore(
-			databaseObject(this.ctx, this.env),
-			input,
-		);
+		return scheduleCmsSiteRestore(databaseObject(this.ctx, this.env), input);
 	}
 
 	restartCmsSiteRestore(
 		input: CmsSiteRestoreIdentity & { direction: "target" | "undo" },
 	): Promise<void> {
-		return restore.restartCmsSiteRestore(
-			databaseObject(this.ctx, this.env),
-			input,
-		);
+		return restartCmsSiteRestore(databaseObject(this.ctx, this.env), input);
 	}
 }
