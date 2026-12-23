@@ -730,6 +730,45 @@ describe("configured route fallback", () => {
 			]);
 		},
 	);
+	it("re-asks the selected model after invalid streamed output with no eligible alternate", async () => {
+		const decision = objectModel({
+			...FALLBACK_DECISION,
+			routeKind: "delegate_tedi",
+			answer: null,
+			targetTediId: "tedi-cto",
+			targetTediLabel: "CTO",
+		});
+		const model = new MockLanguageModelV3({
+			doStream: async () => ({ stream: routeStream([]) }),
+			doGenerate: (options) => decision.doGenerate(options),
+		});
+		const onRouteAttempts = vi.fn();
+		const result = await runPlanKernelRoute({
+			model: {
+				...selected(model),
+				forOperation: () => ({
+					...selected(model),
+					retryModel: async () => null,
+				}),
+			},
+			context: EMPTY_CONTEXT,
+			content: "Ask the CTO to inspect the repository.",
+			onAnswerDelta: vi.fn(),
+			onRouteAttempts,
+		});
+		expect(result).toMatchObject({
+			routeKind: "delegate_tedi",
+			targetTediId: "tedi-cto",
+			modelRef: "azure-openai/primary",
+		});
+		expect(model.doStreamCalls).toHaveLength(1);
+		expect(model.doGenerateCalls).toHaveLength(1);
+		expect(onRouteAttempts).toHaveBeenCalledWith([
+			expect.objectContaining({ outcome: "invalid" }),
+			expect.objectContaining({ outcome: "succeeded" }),
+		]);
+	});
+
 	it("keeps the successful fallback model for an empty route's answer pass", async () => {
 		const route = objectModel({ ...FALLBACK_DECISION, answer: null });
 		const fallback = new MockLanguageModelV3({

@@ -206,9 +206,16 @@ async function planKernelRouteWithRecovery(
 				const remainingMs = () =>
 					(args.generationTimeoutMs ?? KERNEL_LLM_FLAT_TIMEOUT_MS) -
 					(Date.now() - startedAt);
-				const retryModel = model.retryModel
+				const fallbackModel = model.retryModel
 					? await model.retryModel()
-					: model.forOperation();
+					: null;
+				// An invalid decision still warrants one structured re-ask when
+				// no other provider is eligible. An outage does not.
+				const retryModel =
+					fallbackModel ??
+					(!model.retryModel || NoObjectGeneratedError.isInstance(error)
+						? model.forOperation()
+						: null);
 				// Reasoning models can take longer than 10s to produce a valid route.
 				// Spend the remaining deadline on the re-ask, reserving a quarter
 				// for the tool-free answer rather than clipping every retry at 10s.
