@@ -189,7 +189,7 @@ export async function respondToWorkInteraction(
 		resolvesRequest &&
 		p.responseKind === "handoff_accepted"
 			? await (
-					await import("../connection-access-requests")
+					await import("../connection-access/grant-statements")
 				).buildConnectionAccessGrantStatements(db, request, p.id, p.responder)
 			: undefined;
 	const resolutionFence = p.resolutionFence ?? crypto.randomUUID();

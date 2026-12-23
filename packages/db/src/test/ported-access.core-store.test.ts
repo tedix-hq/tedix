@@ -33,11 +33,11 @@ import {
 	pruneApiKeyUsageReceipts,
 } from "../queries/api-keys/usage";
 import { apiKeys, hashApiKey } from "../schema/api-keys";
+import { buildConnectionAccessGrantStatements } from "../queries/connection-access/grant-statements";
 import {
 	getConnectionAccessOwner,
 	createConnectionAccessRequest,
-	buildConnectionAccessGrantStatements,
-} from "../queries/connection-access-requests";
+} from "../queries/connection-access/requests";
 import {
 	getEmbeddedContactCompany,
 	getEmbeddedContactUser,

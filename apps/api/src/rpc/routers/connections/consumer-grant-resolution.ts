@@ -6,7 +6,7 @@ import {
 import {
 	createConnectionAccessRequest,
 	getConnectionAccessOwner,
-} from "@tedix/db/queries/connection-access-requests";
+} from "@tedix/db/queries/connection-access/requests";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import {

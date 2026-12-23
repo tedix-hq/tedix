@@ -25,7 +25,7 @@ vi.mock("@tedix/db/queries/organizations/provider-settings", () => ({
 vi.mock("@tedix/db/queries/connection-instances", () => ({
 	getOrganizationConnectionAllowedResources: mocks.resources,
 }));
-vi.mock("@tedix/db/queries/connection-access-requests", () => ({
+vi.mock("@tedix/db/queries/connection-access/requests", () => ({
 	getConnectionAccessOwner: vi.fn(async () => null),
 	createConnectionAccessRequest: mocks.request,
 }));
