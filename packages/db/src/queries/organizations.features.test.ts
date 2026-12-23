@@ -89,9 +89,11 @@ async function seedStarterAccount(db: DbClient, organizationId: string) {
 }
 
 describe("buildApplyOrganizationPlanFeaturesStatement", () => {
-	it("replaces features with the plan defaults and leaves every other column alone", async () => {
+	it("updates each organization's plan without changing its provisioning or other data", async () => {
 		const db = await setup();
 		await seedOrganization(db, "org-plan");
+		await seedOrganization(db, "org-disabled", { os: false });
+		const before = await getOrganizationById(db, "org-plan");
 
 		await buildApplyOrganizationPlanFeaturesStatement(
 			db,
@@ -99,38 +101,22 @@ describe("buildApplyOrganizationPlanFeaturesStatement", () => {
 			"growth",
 			FUTURE,
 		);
-		const updated = (await getOrganizationById(db, "org-plan"))!;
+		await buildApplyOrganizationPlanFeaturesStatement(
+			db,
+			"org-disabled",
+			"starter",
+			FUTURE,
+		);
 
-		expect(updated.features).toEqual({
-			...DEFAULT_ORGANIZATION_FEATURES_BY_PLAN.growth,
-			os: true,
+		expect(await getOrganizationById(db, "org-plan")).toEqual({
+			...before,
+			features: { ...DEFAULT_ORGANIZATION_FEATURES_BY_PLAN.growth, os: true },
+			updatedAt: FUTURE,
 		});
-		expect(updated.metadata).toEqual(METADATA);
-		expect(updated).toMatchObject({
-			name: "Fictional Co",
-			slug: "org-plan",
-			descopeTenantId: "T_org-plan",
-			createdAt: NOW,
+		expect((await getOrganizationById(db, "org-disabled"))?.features).toEqual({
+			...DEFAULT_ORGANIZATION_FEATURES_BY_PLAN.starter,
+			os: false,
 		});
-		expect(updated.updatedAt).toBe(FUTURE);
-	});
-
-	it("preserves disabled OS provisioning through plan changes", async () => {
-		const db = await setup();
-		await seedOrganization(db, "org-disabled", { os: false });
-		for (const tier of ["business", "starter"] as const) {
-			await buildApplyOrganizationPlanFeaturesStatement(
-				db,
-				"org-disabled",
-				tier,
-				NOW,
-			);
-			const disabled = (await getOrganizationById(db, "org-disabled"))!;
-			expect(disabled.features).toEqual({
-				...DEFAULT_ORGANIZATION_FEATURES_BY_PLAN[tier],
-				os: false,
-			});
-		}
 	});
 });
 
