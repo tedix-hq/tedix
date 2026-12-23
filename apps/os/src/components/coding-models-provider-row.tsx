@@ -15,12 +15,6 @@ import { type ProviderStatus, StatusBadge } from "./coding-models-status";
 import { KIND_LABELS, ProviderLogo } from "./coding-models-identity";
 import { type ProviderActions, ProviderMenu } from "./coding-models-actions";
 
-/**
- * The organization's switch for AI Tedix pays for. Off, Tedix runs no AI it
- * bills to the organization's credits: chat answers through Claude Code on
- * the sender's own computer, and anything else needs the organization's own
- * key or gateway.
- */
 export function TedixCreditsRow({
 	off,
 	canEdit,
@@ -37,7 +31,7 @@ export function TedixCreditsRow({
 			title="Tedix credits"
 			description={
 				off
-					? "Off. Nothing is billed to your credits. Chat uses Claude Code on each person's own computer and waits while it is offline; other AI features need your own key or gateway."
+					? "Off. In Chat settings, choose a model that uses your own key, gateway or connected computer. Tedix won’t charge your credits."
 					: "On. Tedix may run AI for this organization and bill it to your credits. Turn off to use only your own subscriptions, keys and gateways."
 			}
 		>

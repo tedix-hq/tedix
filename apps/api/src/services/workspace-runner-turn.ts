@@ -41,7 +41,7 @@ const refused = (message: string): RunnerChatTurnResult => ({
 });
 
 export const NO_RUNNER_FOR_CHAT =
-	"Tedix credits are off, so chat answers through Claude Code signed in on your own computer, and none of your computers offers that yet. Start the Tedix runner on your Mac with Claude Code signed in (tedix supervise), or switch Tedix credits back on under Providers.";
+	"Tedix credits are off and none of your computers can run Claude Code right now. In Chat settings, choose a model connected to your own key or gateway, or connect Claude Code in Tedix Desktop.";
 
 export const CLAUDE_SUBSCRIPTION_OFF =
 	"Claude is turned off for this organization under Providers, so chat cannot answer through Claude Code on your computer. Turn Claude on under Providers.";
