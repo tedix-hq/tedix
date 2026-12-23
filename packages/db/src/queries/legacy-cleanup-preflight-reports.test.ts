@@ -39,6 +39,11 @@ describe("legacy clean-up preflight reports", () => {
 	// renamed column would otherwise surface only as read_failed in production.
 	it("plans and counts every check on the migrated Postgres schema", async () => {
 		const db = await fixture();
+		await db.run(sql`INSERT INTO tenant_tool_policy_mount_revisions
+			(organization_id, root_app_id, mounted_tool_id, policy_id, subject_key, retired_unknown_sequence)
+			VALUES ('org-a', 'app', 'tool', 'p', NULL, 1),
+				('org-a', 'app', 'tool', 'p', 'a', 1),
+				('org-a', 'app', 'tool', 'p', 'b', NULL)`);
 		const deadline = Date.now() + 20_000;
 		const now = new Date("2026-12-18T12:00:00Z");
 		const reports = {
@@ -53,6 +58,25 @@ describe("legacy clean-up preflight reports", () => {
 		}
 
 		const { settings, columns, identity, memory } = reports;
+		expect(
+			byCheck(
+				settings.rows,
+				"tenant_tool_policy_mount_revisions with subject_key IS NOT NULL",
+			),
+		).toMatchObject({ fences: 2, withRetiredSequence: 1 });
+		expect(
+			byCheck(
+				settings.rows,
+				"tenant_tool_policy_mount_revisions with subject_key IS NULL",
+			),
+		).toMatchObject({ fences: 1 });
+		expect(
+			settings.rows.find((row) => row.network === "solana:devnet"),
+		).toMatchObject({
+			enabledWithEnforcedWindowCap: 1,
+			enabledWithEnforcedTransactionCap: 1,
+			unparsedTransactionCaps: 0,
+		});
 		expect(
 			byCheck(settings.rows, "short-name mcp_payment_policies with a CAIP-2"),
 		).toMatchObject({

@@ -156,7 +156,7 @@ export const PRODUCTION_REPORTS: Readonly<
 	legacy_settings_policy_preflight: {
 		title: "Legacy settings and policy rows before their clean-up",
 		description:
-			"For Work 5f4c9376: payment policies and accounts by network, short-name rows with a CAIP-2 twin and which side of each policy pair has the stricter cap; tenant tool policies missing a policy set or mount kind or with a legacy autoApprove effect; null-subject mount fences and the policies linked to them; revision-zero user configs; gate and role-template objectives without minComplexity; enabled broad Home-write approvals; and gadget, blueprint and policy-pack board flags. Reads the core store replica when the installation has one. Each count is planned with EXPLAIN first and runs only under a fixed planner-cost bound; rows name the earlier figure to compare with where the Work gives one. Counts only.",
+			"Count payment policies, configured spending limits and accounts by network. Compare old and new network names to see which policy has the stricter limit. Count keyed policy markers with a retired sequence separately from markers without a subject key and their linked policies. Also checks missing policy sets or mount kinds, legacy autoApprove effects, revision-zero user configs, objectives without minComplexity, broad Home-write approvals and board flags. Uses a replica when available and skips counts above the query cost limit. Counts only.",
 		scope: "platform",
 		source: "core_store",
 		timeLimitMs: 25_000,

@@ -50,7 +50,13 @@ export function settingsPolicyPreflightChecks(): PreflightCheck[] {
 			statement: sql`SELECT p.network AS network,
 				(m.legacy IS NOT NULL) AS "shortName",
 				count(*)::int AS policies,
-				count(*) FILTER (WHERE p.enabled)::int AS enabled
+				count(*) FILTER (WHERE p.enabled)::int AS enabled,
+				count(*) FILTER (WHERE p.enabled AND p.mode = 'enforce'
+					AND p.window_seconds > 0 AND ${legacyMax} IS NOT NULL)::int AS "enabledWithEnforcedWindowCap",
+				count(*) FILTER (WHERE p.enabled AND p.mode = 'enforce'
+					AND ${legacyTx} IS NOT NULL)::int AS "enabledWithEnforcedTransactionCap",
+				count(*) FILTER (WHERE p.max_transaction_amount IS NOT NULL
+					AND ${legacyTx} IS NULL)::int AS "unparsedTransactionCaps"
 				FROM mcp_payment_policies AS p
 				LEFT JOIN ${X402_SHORT_NETWORKS} ON m.legacy = p.network
 				GROUP BY p.network, m.legacy ORDER BY p.network`,
@@ -114,6 +120,13 @@ export function settingsPolicyPreflightChecks(): PreflightCheck[] {
 				count(DISTINCT f.policy_id)::int AS "distinctPolicyIds"
 				FROM tenant_tool_policy_mount_revisions AS f
 				WHERE f.subject_key IS NULL`,
+		},
+		{
+			check: "tenant_tool_policy_mount_revisions with subject_key IS NOT NULL",
+			statement: sql`SELECT count(*)::int AS fences,
+				count(*) FILTER (WHERE f.retired_unknown_sequence IS NOT NULL)::int AS "withRetiredSequence"
+				FROM tenant_tool_policy_mount_revisions AS f
+				WHERE f.subject_key IS NOT NULL`,
 		},
 		{
 			check: "tenant_tool_policies linked to null-subject fences",
