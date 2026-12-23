@@ -76,41 +76,15 @@ describe("kernel tool-result retention", () => {
 			.from(results)
 			.where(isNull(results.evictedAt));
 		expect(active).toHaveLength(20);
-		expect(active.some((item) => item.id === "r00")).toBe(false);
 		expect(
 			await db
-				.select({ reason: results.evictionReason })
+				.select({ id: results.id, reason: results.evictionReason })
 				.from(results)
 				.where(isNotNull(results.evictedAt)),
-		).toEqual([{ reason: "count" }]);
+		).toEqual([{ id: "r00", reason: "count" }]);
 	});
 
-	it("records byte-budget eviction when three results exceed 2 MiB", async () => {
-		const { db, conversations, results } = await fixture();
-		await db.insert(conversations).values({
-			id: "org:home:one",
-			organizationId: "org",
-			conversationId: "home:one",
-			lastMessageAt: "2026-09-22T00:00:00.000Z",
-		});
-		for (const id of ["r01", "r02", "r03"]) {
-			await insertKernelToolResultWithRetention(db, {
-				...row(id),
-				byteSize: KERNEL_TOOL_RESULT_MAX_BYTES,
-			});
-		}
-		expect(
-			await db
-				.select({
-					id: results.id,
-					reason: results.evictionReason,
-				})
-				.from(results)
-				.where(isNotNull(results.evictedAt)),
-		).toEqual([{ id: "r01", reason: "bytes" }]);
-	});
-
-	it("excludes expired results from the byte budget", async () => {
+	it("evicts the oldest result over 2 MiB and excludes expired rows from the budget", async () => {
 		const { db, conversations, results } = await fixture();
 		await db.insert(conversations).values({
 			id: "org:home:one",
@@ -119,17 +93,20 @@ describe("kernel tool-result retention", () => {
 			lastMessageAt: "2026-09-22T00:00:00.000Z",
 		});
 		const now = "2026-09-22T01:00:00.000Z";
-		await insertKernelToolResultWithRetention(db, {
-			...row("r01"),
-			byteSize: KERNEL_TOOL_RESULT_MAX_BYTES,
-		});
-		await insertKernelToolResultWithRetention(db, {
-			...row("r02"),
+		for (const id of ["r01", "r02"]) {
+			await insertKernelToolResultWithRetention(db, {
+				...row(id),
+				byteSize: KERNEL_TOOL_RESULT_MAX_BYTES,
+			});
+		}
+		const { evicted } = await insertKernelToolResultWithRetention(db, {
+			...row("r03"),
 			byteSize: KERNEL_TOOL_RESULT_MAX_BYTES,
 			expiresAt: now,
 		});
+		expect(evicted.map((result) => result.id)).toEqual(["r01"]);
 		await insertKernelToolResultWithRetention(db, {
-			...row("r03"),
+			...row("r04", now),
 			byteSize: KERNEL_TOOL_RESULT_MAX_BYTES,
 			now,
 		});
@@ -142,7 +119,10 @@ describe("kernel tool-result retention", () => {
 				.from(results)
 				.where(isNotNull(results.evictedAt))
 				.orderBy(asc(results.id)),
-		).toEqual([{ id: "r02", reason: "expired" }]);
+		).toEqual([
+			{ id: "r01", reason: "bytes" },
+			{ id: "r03", reason: "expired" },
+		]);
 	});
 
 	it("resolves a source only inside its exact organization and conversation", async () => {
