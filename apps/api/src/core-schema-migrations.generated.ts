@@ -169,4 +169,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261221064621_billing-rate-instant-range",
 	"20261222032305_app_catalog_sync_logs_started",
 	"20261223103022_catalog_health_uptime_index",
+	"20261223143357_work_due_writer_triggers",
 ];
