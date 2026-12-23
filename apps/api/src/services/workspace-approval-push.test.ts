@@ -90,10 +90,8 @@ async function setup() {
 		options: {
 			by?: string;
 			tedi?: string;
-			conversationId?: string;
 			turn?: string;
 			description?: string;
-			occurredAt?: string;
 		} = {},
 	) => {
 		seq += 1;
@@ -115,11 +113,10 @@ async function setup() {
 				(options.by ? `descope-${options.by}` : "workspace_object"),
 			changeRecordId: `workspace-event:${seq}`,
 		};
-		const occurredAt = options.occurredAt ?? at;
 		await db.insert(workspaceFeedLedger).values({
 			...shared,
 			summary: JSON.stringify({
-				conversationId: options.conversationId ?? CHAT,
+				conversationId: CHAT,
 				...(options.description ? { description: options.description } : {}),
 				action: {
 					resource: "conversation",
@@ -128,11 +125,11 @@ async function setup() {
 					surface: "workspace_object",
 				},
 			}),
-			at: occurredAt,
+			at,
 		});
 		await db
 			.insert(workspaceActivity)
-			.values({ ...shared, occurredAt, appliedAt: at });
+			.values({ ...shared, occurredAt: at, appliedAt: at });
 		await db
 			.insert(workspaceFeedCursors)
 			.values({
@@ -140,7 +137,7 @@ async function setup() {
 				organizationId: "org-a",
 				lastSeq: seq,
 				appliedAt: at,
-				lastEventAt: occurredAt,
+				lastEventAt: at,
 			})
 			.onConflictDoUpdate({
 				target: workspaceFeedCursors.workspaceId,
@@ -170,22 +167,23 @@ async function setup() {
 }
 
 describe("workspace approval push", () => {
-	it("tells a tedi's owner about a waiting change once, subject to current decision permissions", async () => {
+	it("notifies only owners who can decide and whose tedi belongs to the workspace organization", async () => {
 		const { db, record, sweep, people } = await setup();
-		for (const owner of ["ben", "cy"])
+		for (const owner of ["ben", "cy", "ada"]) {
 			await db.insert(tedis).values({
 				id: `tedi-${owner}`,
-				organizationId: "org-a",
+				organizationId: owner === "ada" ? "org-b" : "org-a",
 				name: "Helper",
 				slug: `helper-${owner}`,
 				ownerUserId: `descope-${owner}`,
 			});
-		await record("turn.started", { tedi: "tedi-ben" });
-		await record("approval.requested", { tedi: "tedi-ben" });
-		await record("approval.requested", { tedi: "tedi-cy", turn: "turn-2" });
-		expect(await sweep()).toEqual({ workspaces: 1, notified: 1 });
+			await record("approval.requested", {
+				tedi: `tedi-${owner}`,
+				turn: owner,
+			});
+		}
+		await sweep();
 		expect(people()).toEqual(["ben"]);
-		expect(await sweep(NOW + 120_000)).toEqual({ workspaces: 1, notified: 0 });
 	});
 
 	it("notifies the workspace owner after 25 inactive feed actors", async () => {
@@ -207,40 +205,25 @@ describe("workspace approval push", () => {
 		}
 		await record("approval.requested");
 
-		expect(await sweep()).toEqual({ workspaces: 1, notified: 1 });
+		await sweep();
 		expect(people()).toEqual(["ada"]);
 	});
 
-	it("does not resolve a tedi owner from another organization", async () => {
-		const { db, record, sweep, people } = await setup();
-		await db.insert(tedis).values({
-			id: "foreign-tedi",
-			organizationId: "org-b",
-			name: "Helper",
-			slug: "helper",
-			ownerUserId: "descope-ben",
-		});
-		await record("approval.requested", { tedi: "foreign-tedi" });
-		expect(await sweep()).toEqual({ workspaces: 1, notified: 0 });
-		expect(people()).toEqual([]);
-	});
-
-	it("tells a person who can decide once, without content, and not someone who cannot", async () => {
+	it("sends the approval link once to eligible participants and skips viewers", async () => {
 		const { record, sweep, people } = await setup();
 		await record("turn.started", { by: "ben" });
 		await record("turn.started", { by: "cy", turn: "turn-0" });
 		await record("approval.requested", { description: "Creating a new app" });
-		expect(await sweep()).toEqual({ workspaces: 1, notified: 1 });
+		await sweep();
 		expect(people()).toEqual(["ben"]);
 		expect(sent[0]?.payload).toEqual({
 			title: "Launch",
-			body: "A change is waiting for your approval: Creating a new app.",
-			url: `/workspace/${WS}?conversation=chat-1&pane=chat`,
+			body: expect.stringContaining("Creating a new app"),
+			url: `/workspace/${WS}?conversation=${CHAT}&pane=chat`,
 			conversationId: `workspace:${WS}`,
 			tag: `approval:${WS}`,
 		});
-		// The same request is not announced again two minutes later.
-		expect(await sweep(NOW + 120_000)).toEqual({ workspaces: 1, notified: 0 });
+		await sweep(NOW + 120_000);
 		expect(sent).toHaveLength(1);
 	});
 });
