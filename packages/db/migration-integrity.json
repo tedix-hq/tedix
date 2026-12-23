@@ -2592,6 +2592,10 @@
 		{
 			"name": "20261222032313_app_catalog_sync_logs_started/migration.sql",
 			"sha256": "f1f8dedc01d94867ef71951a64cd8ea32a7e074874d44dbe500c8f3acba1004f"
+		},
+		{
+			"name": "20261223103044_catalog_health_uptime_index/migration.sql",
+			"sha256": "8067e42cfb28c6b45b51df0eb38f07fb931dbdfec6a8ce82b799bf2dcd1e9e6f"
 		}
 	]
 }

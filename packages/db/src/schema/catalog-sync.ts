@@ -74,6 +74,7 @@ export const appCatalogHealthHistory = sqliteTable(
 		index("health_history_app_checked_idx").on(
 			table.catalogAppId,
 			table.checkedAt,
+			table.status,
 		),
 	],
 );

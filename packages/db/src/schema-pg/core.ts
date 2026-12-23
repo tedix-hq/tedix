@@ -557,7 +557,11 @@ export const appCatalogHealthHistory = catalogSchema.table(
 	},
 	(t) => [
 		index("health_history_checked_idx").on(t.checkedAt),
-		index("health_history_app_checked_idx").on(t.catalogAppId, t.checkedAt),
+		index("health_history_app_checked_idx").on(
+			t.catalogAppId,
+			t.checkedAt,
+			t.status,
+		),
 		foreignKey({
 			name: "app_catalog_health_history_catalog_app_id_app_catalog_id_fk",
 			columns: [t.catalogAppId],

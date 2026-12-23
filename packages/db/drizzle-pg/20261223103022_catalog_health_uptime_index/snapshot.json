@@ -1,0 +1,64 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "e9276c3f-4715-4f6c-b28c-4691947943dc",
+	"prevIds": ["048591c9-11fe-4cab-8038-e765c43453f6"],
+	"footprints": [
+		{
+			"statementType": "recreate_index",
+			"statementTarget": [
+				"index",
+				"catalog",
+				"app_catalog_health_history",
+				"health_history_app_checked_idx"
+			],
+			"writes": [
+				"s|idx|catalog.health_history_app_checked_idx",
+				"n|idx|catalog.health_history_app_checked_idx",
+				"e|idx|catalog.health_history_app_checked_idx",
+				"n|rel|catalog.health_history_app_checked_idx"
+			],
+			"reads": [
+				"n|tbl|catalog.app_catalog_health_history",
+				"n|sch|catalog",
+				"n|col|catalog.app_catalog_health_history.catalog_app_id",
+				"n|col|catalog.app_catalog_health_history.checked_at",
+				"n|col|catalog.app_catalog_health_history.status"
+			],
+			"sharedWrites": [],
+			"sqlHash": "15a43c400f864d1c"
+		}
+	],
+	"deltas": [
+		{
+			"op": "alter",
+			"key": "indexes\u0000[\"catalog\",\"health_history_app_checked_idx\"]",
+			"set": {
+				"columns": [
+					{
+						"value": "catalog_app_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "checked_at",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "status",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				]
+			}
+		}
+	]
+}
