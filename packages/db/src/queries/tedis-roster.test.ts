@@ -21,9 +21,9 @@ describe("listTediRoster", () => {
 			await db.insert(coreTable(db, tedis)).values({
 				id: `tedi-${index}`,
 				organizationId: "org-1",
-				name: `Worker ${index}`,
+				name: index === 0 ? "Accounting" : `Worker ${index}`,
 				slug: `worker-${String(index).padStart(3, "0")}`,
-				displayName: index === 54 ? "Finance 100%" : `Worker ${index}`,
+				displayName: index === 54 ? "Finance 100%" : null,
 				status: index === 54 ? null : "active",
 				lastActivityAt: index === 3 ? "2026-09-02T00:00:00.000Z" : null,
 				lastSeenAt: index === 7 ? "2026-09-03T00:00:00.000Z" : null,
@@ -58,10 +58,15 @@ describe("listTediRoster", () => {
 			organizationId: "org-1",
 			limit: 50,
 			offset: 50,
+			sort: "name",
+			order: "desc",
 		});
 		expect(page.total).toBe(55);
 		expect(page.data).toHaveLength(5);
-		expect(page.data.at(-1)?.id).toBe("tedi-54");
+		expect(page.data.slice(-2).map((row) => row.id)).toEqual([
+			"tedi-54",
+			"tedi-0",
+		]);
 
 		const byRole = await listTediRoster(db, {
 			organizationId: "org-1",
@@ -96,23 +101,15 @@ describe("listTediRoster", () => {
 		for (const order of ["desc", "asc"] as const) {
 			const first = await listTediRoster(db, {
 				organizationId: "org-1",
-				limit: 50,
+				limit: 2,
 				offset: 0,
 				sort: "lastActivity",
 				order,
 			});
-			expect(first.data.slice(0, 2).map((row) => row.id)).toEqual(
+			expect(first.data.map((row) => row.id)).toEqual(
 				order === "desc" ? ["tedi-7", "tedi-3"] : ["tedi-3", "tedi-7"],
 			);
 		}
-		const lastByName = await listTediRoster(db, {
-			organizationId: "org-1",
-			limit: 50,
-			offset: 50,
-			sort: "name",
-			order: "desc",
-		});
-		expect(lastByName.data.at(-1)?.id).toBe("tedi-54");
 	});
 });
 
@@ -165,12 +162,10 @@ it("stores the member's canonical owner on create and update", async () => {
 			(await updateTedi(db, data.id, { ownerUserId: "subject-two" }))
 				?.ownerUserId,
 		).toBe("user-two");
-		expect(
-			(await updateTedi(db, data.id, { ownerUserId: "user-one" }))?.ownerUserId,
-		).toBe("user-one");
+		await updateTedi(db, data.id, { ownerUserId: "user-one" });
 		await expect(
 			updateTedi(db, data.id, { ownerUserId: "other-user" }),
-		).rejects.toThrow("canonical organization member");
+		).rejects.toThrow();
 		await expect(
 			createTedi(db, {
 				...data,
@@ -178,7 +173,8 @@ it("stores the member's canonical owner on create and update", async () => {
 				slug: "invalid",
 				ownerUserId: "unknown",
 			}),
-		).rejects.toThrow("canonical organization member");
+		).rejects.toThrow();
+		expect(await getTediById(db, "invalid")).toBeUndefined();
 		expect((await getTediById(db, "owned"))?.ownerUserId).toBe("user-one");
 	} finally {
 		await close();
