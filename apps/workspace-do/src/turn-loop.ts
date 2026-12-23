@@ -313,18 +313,23 @@ export async function runTurn(
 		const modelMessages = ports.prepareMessages
 			? await ports.prepareMessages(context)
 			: context;
+		// Some OpenAI-compatible gateways return an empty completion after a
+		// tool result. Recover in text-only mode without replaying side effects.
+		const answerOnly = recovering && ports.model.id.startsWith("gateway/");
 		const stream = ports.model.stream(
 			{
 				systemPrompt:
 					(withoutSummary ? input.systemPrompt : systemPrompt) +
-					(recovering
-						? "\n\nKeep reasoning brief and give a visible answer, including anything that is waiting for approval. Do not repeat a tool action that already ran or is waiting."
-						: "") +
+					(answerOnly
+						? "\n\nReply in plain text using the available results. Follow the user's requested answer format. Do not call tools. If work is incomplete or waiting for approval, say so."
+						: recovering
+							? "\n\nKeep reasoning brief and give a visible answer, including anything that is waiting for approval. Do not repeat a tool action that already ran or is waiting."
+							: "") +
 					(withoutSummary
 						? " Earlier chat context is unavailable for this reply. If it is needed, tell the person what context to provide before taking action."
 						: ""),
 				messages: modelMessages,
-				tools: TURN_TOOLS,
+				...(answerOnly ? {} : { tools: TURN_TOOLS }),
 			},
 			{ signal: ports.signal, maxTokens: ports.model.maxOutputTokens },
 		);
@@ -365,6 +370,7 @@ export async function runTurn(
 		const calls = message.content.filter(
 			(block): block is ToolCall => block.type === "toolCall",
 		);
+		if (answerOnly && calls.length) throw new Error(noAnswerReason(message));
 		const text = assistantText(message);
 		if (calls.length === 0 && !text.trim() && !streamedText.trim()) {
 			if (recovering) throw new Error(noAnswerReason(message));

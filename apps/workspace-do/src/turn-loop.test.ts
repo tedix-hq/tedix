@@ -485,6 +485,30 @@ describe("a model reply that cannot finish the turn", () => {
 		expect(savedMessages(saved)).toHaveLength(1);
 	});
 
+	test("gateway recovery cannot repeat a tool call even if the server ignores the missing tools", async () => {
+		const model = measuredModel([
+			measuredRunCall(10, 2, 0),
+			reasoningOnly(),
+			measuredRunCall(10, 2, 0),
+		]);
+		const prompts = recordPrompts(model);
+		const code = mock(async () => ({
+			ok: false as const,
+			error: "Approval required",
+			logs: [],
+			durationMs: 0,
+		}));
+		await expect(
+			runTurn(
+				ports({ ...model, id: "gateway/fixture/model" }, { runCode: code }),
+				input("Please make the change."),
+			),
+		).rejects.toThrow(/^model returned no answer/);
+		expect(code).toHaveBeenCalledTimes(1);
+		expect(prompts[2]!.tools).toBeUndefined();
+		expect(prompts[2]!.messages.at(-1)?.role).toBe("toolResult");
+	});
+
 	test("an empty answer after compaction retries without the summary and keeps the held tool call", async () => {
 		const model = measuredModel([
 			measuredRunCall(10, 2, 0),
