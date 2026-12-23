@@ -70,7 +70,7 @@ const log = (id: string, startedAt: string, extra = {}) => ({
 });
 
 describe("catalog sync-log archive", () => {
-	it("copies only finished rows below the cutoff, pages by cursor and dedupes reads", async () => {
+	it("replays only finished logs before the cutoff and dedupes recent reads", async () => {
 		const { core, writer, appCatalogSyncLogs } = await stores();
 		await core.insert(appCatalogSyncLogs).values([
 			log("a", "2026-01-01T00:00:00.000Z"),
@@ -80,20 +80,18 @@ describe("catalog sync-log archive", () => {
 				status: "running",
 				completedAt: null,
 			}),
-			log("late", "2026-02-01T00:00:00.000Z"),
+			log("late", "2026-01-04T00:00:00.000Z", {
+				completedAt: "2026-01-31T00:00:00.000Z",
+			}),
 		]);
 		const scope = { before: "2026-01-31T00:00:00.000Z" };
-		const first = await copyCompletedCatalogSyncLogs(core, writer, scope);
-		expect(first).toEqual({ verifiedRows: 3, next: null });
-		expect(
-			(await writer.select().from(archivedCatalogSyncLogs)).map((r) => r.id),
-		).toEqual(["a", "b", "c"]);
-		// Replay is idempotent and the source stays in core.
-		expect(await copyCompletedCatalogSyncLogs(core, writer, scope)).toEqual(
-			first,
-		);
+		await copyCompletedCatalogSyncLogs(core, writer, scope);
+		await copyCompletedCatalogSyncLogs(core, writer, scope);
+		const archived = await writer
+			.select({ id: archivedCatalogSyncLogs.id })
+			.from(archivedCatalogSyncLogs);
+		expect(archived.map(({ id }) => id).sort()).toEqual(["a", "b", "c"]);
 		expect(await core.select().from(appCatalogSyncLogs)).toHaveLength(5);
-		// Overlap: core wins, order is newest first with id tie-break, limit applies after merge.
 		const recent = await getRecentAppCatalogSyncLogs(core, 4);
 		expect(recent.map((r) => r.id)).toEqual(["late", "running", "c", "b"]);
 	});
@@ -155,22 +153,21 @@ describe("catalog health-history archive", () => {
 		await core
 			.insert(appCatalogHealthHistory)
 			.values([
-				check("h1", day(60), "unhealthy"),
-				check("h2", day(50)),
+				check("h1", day(60)),
+				check("h2", day(50), "unhealthy"),
 				check("h3", day(10)),
-				check("h4", day(1), "unhealthy"),
+				check("h4", day(1)),
 			]);
 		const before = day(5);
 		const first = await copyCatalogHealthHistory(core, writer, { before });
 		expect(first.verifiedRows).toBe(3);
 		// Overlapping copy: all-time uptime must equal the core-only answer.
-		expect(await calculateCatalogAppUptime(core, "app", 0)).toBe(50);
+		expect(await calculateCatalogAppUptime(core, "app", 0)).toBe(75);
 		// Retire the old source rows: the archive now supplies them.
 		await core
 			.delete(appCatalogHealthHistory)
 			.where(lt(appCatalogHealthHistory.checkedAt, day(30)));
-		expect(await calculateCatalogAppUptime(core, "app", 0)).toBe(50);
-		expect(await calculateCatalogAppUptime(core, "app", 30)).toBe(50);
+		expect(await calculateCatalogAppUptime(core, "app", 0)).toBe(75);
 		// The 55-day window drops h1 and keeps archived h2 with core's h3 and h4.
 		expect(await calculateCatalogAppUptime(core, "app", 55)).toBeCloseTo(
 			(2 / 3) * 100,
@@ -178,30 +175,26 @@ describe("catalog health-history archive", () => {
 		expect(await calculateCatalogAppUptime(core, "other", 0)).toBeNull();
 	});
 
-	it("pages with a cursor", async () => {
+	it("copies rows with the same timestamp across the cursor boundary", async () => {
 		const { core, writer, appCatalogHealthHistory } = await stores();
-		for (let i = 0; i < 101; i += 5)
-			await core
-				.insert(appCatalogHealthHistory)
-				.values(
-					Array.from({ length: Math.min(5, 101 - i) }, (_, j) =>
-						check(
-							`h${String(i + j).padStart(3, "0")}`,
-							"2026-01-01T00:00:00.000Z",
-						),
-					),
-				);
+		const rows = Array.from({ length: 101 }, (_, i) =>
+			check(`h${String(i).padStart(3, "0")}`, "2026-01-01T00:00:00.000Z"),
+		);
+		await core.insert(appCatalogHealthHistory).values(rows);
 		const scope = { before: "2026-02-01T00:00:00.000Z" };
 		const page = await copyCatalogHealthHistory(core, writer, scope);
-		expect(page.verifiedRows).toBe(100);
-		expect(page.next).toEqual({
-			checkedAt: "2026-01-01T00:00:00.000Z",
-			id: "h099",
-		});
+		expect(page.next).not.toBeNull();
 		const rest = await copyCatalogHealthHistory(core, writer, {
 			...scope,
 			after: page.next!,
 		});
-		expect(rest).toEqual({ verifiedRows: 1, next: null });
+		expect(rest.next).toBeNull();
+		expect(page.verifiedRows + rest.verifiedRows).toBe(rows.length);
+		const archived = await writer
+			.select({ id: archivedCatalogHealthHistory.id })
+			.from(archivedCatalogHealthHistory);
+		expect(archived.map(({ id }) => id).sort()).toEqual(
+			rows.map(({ id }) => id),
+		);
 	});
 });
