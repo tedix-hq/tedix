@@ -75,6 +75,8 @@ export type McpLogFields = {
 	errorClass: string;
 	/** Fixed phrase a failure message matched (`mcpFailureClass`), never the message. */
 	messageClass: string;
+	/** Innermost stack frames of an unhandled error as `function@file:line:col` (`mcpThrowSite`). */
+	throwSite: string[];
 	/** Wall-clock duration of the operation. */
 	durationMs: number;
 	/** Configured deadline for the operation, to tell a deadline hit from an early drop. */
@@ -265,6 +267,13 @@ const MCP_FAILURE_PHRASES = [
 	"Unexpected token",
 	"Cannot read properties of",
 	"is not a function",
+	// Runtime refusals a plain `Error` carries; on 22 Dec 2026 about 5% of
+	// gateway calls failed for four hours as an unclassified `Error`.
+	"on behalf of a different request",
+	"will never generate a response",
+	"Durable Object",
+	"overloaded",
+	"Subrequest depth",
 ] as const;
 
 function* mcpErrorMessages(error: unknown, depth = 0): Generator<string> {
@@ -296,6 +305,46 @@ export function mcpFailureClass(error: unknown): {
 				haystack.includes(phrase.toLowerCase()),
 			) ?? "unclassified",
 	};
+}
+
+/** Stack frames kept for an unhandled error: enough to name the failing stage. */
+const THROW_SITE_FRAMES = 6;
+const THROW_SITE_PART = /^[\w$.<>-]{1,120}$/;
+
+/**
+ * Where an unhandled error was thrown, as `function@file:line:col` for its
+ * innermost stack frames. Frames name code, never values; the message line is
+ * skipped and any frame part outside a code-identifier alphabet is dropped.
+ */
+export function mcpThrowSite(error: unknown): string[] | undefined {
+	let stack: unknown;
+	let header = "";
+	try {
+		if (!(error instanceof Error)) return undefined;
+		stack = error.stack;
+		header = error.message ? `${error.name}: ${error.message}` : error.name;
+	} catch {
+		return undefined;
+	}
+	if (typeof stack !== "string") return undefined;
+	// The message may itself contain lines shaped like frames.
+	if (!stack.startsWith(header)) return undefined;
+	const frames: string[] = [];
+	for (const line of stack.slice(header.length).split("\n")) {
+		const frame = /^\s*at\s+(?:async\s+)?(?:(\S+)\s+\()?(.*?)\)?\s*$/.exec(
+			line,
+		);
+		if (!frame) continue;
+		const name = frame[1] && THROW_SITE_PART.test(frame[1]) ? frame[1] : "?";
+		const location = /([^/\\\s()]+):(\d+):(\d+)$/.exec(frame[2] ?? "");
+		const file =
+			location && THROW_SITE_PART.test(location[1]!)
+				? `${location[1]}:${location[2]}:${location[3]}`
+				: "?";
+		frames.push(`${name}@${file}`);
+		if (frames.length >= THROW_SITE_FRAMES) break;
+	}
+	return frames.length ? frames : undefined;
 }
 
 /**

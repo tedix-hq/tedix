@@ -190,6 +190,8 @@ it("logs the host and a content-free 503 reason while a rejected upload is still
 		expect(exception).toMatchObject({
 			errorClass: "Error",
 			error: "Content omitted",
+			throwSite: expect.arrayContaining([expect.stringMatching(/@/)]),
+			slowestStep: expect.any(String),
 		});
 		expect(exception).not.toHaveProperty("errorStack");
 	} finally {

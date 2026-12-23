@@ -66,6 +66,7 @@ import {
 	createMcpLogger,
 	mcpFailureClass,
 	mcpRouteLabel,
+	mcpThrowSite,
 } from "./log";
 import { safeOperationId } from "./mcp/security-decision";
 import { scrubSensitiveLogText } from "./mcp/handler-log-redaction";
@@ -312,6 +313,7 @@ async function fetchWithCorrelation(
 			? request.clone()
 			: undefined;
 	// The MCP handler owns SEP-414 body metadata; don't override it with a generated header.
+	let requestCtx: ExecutionContext | undefined;
 	const response = await correlatedErrorResponse(
 		await withD1Ledger(
 			route,
@@ -327,16 +329,11 @@ async function fetchWithCorrelation(
 					trackedExecutionContext,
 					TRACKED_CLOSE_DELAY_MS,
 				} = await import("@tedix/db/core-store/scope");
+				requestCtx = trackedExecutionContext(ctx);
 				return withCoreStore(
 					env,
 					() =>
-						worker.fetch(
-							request,
-							env,
-							trackedExecutionContext(ctx),
-							traffic,
-							requestStartedAt,
-						),
+						worker.fetch(request, env, requestCtx!, traffic, requestStartedAt),
 					(promise) => ctx.waitUntil(promise),
 					TRACKED_CLOSE_DELAY_MS,
 					route,
@@ -357,6 +354,9 @@ async function fetchWithCorrelation(
 					event: "router.unhandled_exception",
 					outcome: "unavailable",
 					...mcpFailureClass(error),
+					throwSite: mcpThrowSite(error),
+					// The last gateway mark names the stage that threw (`after_auth_done`).
+					...(requestCtx && requestPhaseTimings(requestCtx).deadlineReport()),
 					error: contentFreeMcpException(error),
 				});
 				return unexpectedGatewayErrorResponse();

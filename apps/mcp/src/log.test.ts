@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
-import { contentFreeMcpException, mcpErrorCode, mcpFailureClass } from "./log";
+import {
+	contentFreeMcpException,
+	mcpErrorCode,
+	mcpFailureClass,
+	mcpThrowSite,
+} from "./log";
 
 describe("contentFreeMcpException", () => {
 	it("keeps standard cause types without caught messages", () => {
@@ -38,5 +43,16 @@ describe("MCP failure classification", () => {
 		]);
 		expect(mcpFailureClass(error).messageClass).toBe("unclassified");
 		expect(mcpErrorCode(error)).toBeUndefined();
+	});
+});
+
+describe("mcpThrowSite", () => {
+	it("names the throwing function without frame-shaped message lines", () => {
+		function resolveGatewayStage() {
+			return new Error("bearer secret\n    at leakedSecret (secret.js:1:1)");
+		}
+		const site = mcpThrowSite(resolveGatewayStage());
+		expect(site?.[0]).toMatch(/^resolveGatewayStage@[\w.-]+:\d+:\d+$/);
+		expect(JSON.stringify(site)).not.toMatch(/secret/i);
 	});
 });
