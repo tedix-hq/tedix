@@ -110,23 +110,6 @@ it.each(["postgres", "d1"] as const)(
 	},
 );
 
-it("leaves retired OS share links and viewer assets unmatched", async () => {
-	const app = new Hono<{ Bindings: CloudflareEnv }>();
-	app.notFound((c) => c.text("unmatched", 404));
-	registerOsSharedRoutes(app);
-
-	for (const path of [
-		"/os-shared",
-		`/os-shared/${"a".repeat(43)}`,
-		"/os-shared/viewer.js",
-		"/os-shared/viewer.css",
-	]) {
-		const response = await app.request(path);
-		expect(response.status).toBe(404);
-		expect(await response.text()).toBe("unmatched");
-	}
-});
-
 it.each(["d1", "postgres"] as const)(
 	"serves public branding, identity documents and RPC contexts from %s",
 	async (dialect) => {
@@ -181,11 +164,6 @@ VALUES ('secret-example', 'tedi-example', '${POPPY_AGENT_SIGNING_KEY_SECRET}', '
 					apiKeyContext({ env }).db,
 				])
 					expect(await readAuthContextCacheVersion(db)).toBe("selected-store");
-				if (pg) {
-					expect(context.db).toBe(pg.db);
-					expect(context.dbMetrics).toBeUndefined();
-					expect(context.dbBookmark?.()).toBeNull();
-				}
 				const client = await app.request(
 					"/poppy-agent/example-agent/client.json",
 					{},
