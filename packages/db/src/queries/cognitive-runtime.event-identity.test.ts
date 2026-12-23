@@ -55,86 +55,53 @@ function toolEvent(
 }
 
 describe("tedi runtime event identity", () => {
-	it("scopes exact retry lookup to both organization and tedi", async () => {
+	it("drops a re-issued id and returns the original event only to its organization and tedi", async () => {
 		const db = await fixture();
-		await insertTediRuntimeEvent(db, toolEvent("owned-event"));
-		expect(
-			await getTediRuntimeEventById(
-				db,
-				{
-					organizationId: "org-1",
-					tediId: TEDI_ID,
-				},
-				"owned-event",
-			),
-		).not.toBeNull();
-		expect(
-			await getTediRuntimeEventById(
-				db,
-				{
-					organizationId: "org-other",
-					tediId: TEDI_ID,
-				},
-				"owned-event",
-			),
-		).toBeNull();
-		expect(
-			await getTediRuntimeEventById(
-				db,
-				{
-					organizationId: "org-1",
-					tediId: "tedi-other",
-				},
-				"owned-event",
-			),
-		).toBeNull();
-	});
-	it("drops a re-issued event id and keeps the row already written", async () => {
-		const db = await fixture();
-		const first = await insertTediRuntimeEvent(
+		const id = `${RUN_ID}:native-tool.0.started`;
+		const scope = { organizationId: "org-1", tediId: TEDI_ID };
+		await insertTediRuntimeEvent(
 			db,
-			toolEvent(`${RUN_ID}:native-tool.0.started`, {
-				payload: { name: "open_computer" },
-			}),
+			toolEvent(id, { payload: { name: "open_computer" } }),
 		);
-		expect(first?.payload).toMatchObject({ name: "open_computer" });
 
 		// What a restarted per-run counter did: the same id, a different call.
 		const second = await insertTediRuntimeEvent(
 			db,
-			toolEvent(`${RUN_ID}:native-tool.0.started`, {
+			toolEvent(id, {
 				payload: { name: "exec" },
 				createdAt: "2026-09-17T09:40:50.000Z",
 			}),
 		);
 		expect(second).toBeNull();
 
-		const rows = await listTediRuntimeEventsForRouter(db, {
-			organizationId: "org-1",
-			tediId: TEDI_ID,
-			runId: RUN_ID,
-			limit: 100,
-		});
-		expect(rows).toHaveLength(1);
-		expect(rows[0]?.payload).toMatchObject({ name: "open_computer" });
+		expect(
+			(await getTediRuntimeEventById(db, scope, id))?.payload,
+		).toMatchObject({ name: "open_computer" });
+		expect(
+			await getTediRuntimeEventById(
+				db,
+				{ ...scope, organizationId: "org-other" },
+				id,
+			),
+		).toBeNull();
+		expect(
+			await getTediRuntimeEventById(db, { ...scope, tediId: "tedi-2" }, id),
+		).toBeNull();
 	});
 
 	it("enumerates and pages distinct event IDs from a long turn", async () => {
 		const db = await fixture();
 		const calls = 60;
+		const startedIds: string[] = [];
 		for (let call = 0; call < calls; call += 1) {
 			const key = `toolu_${call.toString().padStart(4, "0")}`;
-			await insertTediRuntimeEvent(
-				db,
-				toolEvent(`${RUN_ID}:native-tool.${key}.started`, {
-					payload: { name: "exec" },
-				}),
-			);
+			const startedId = `${RUN_ID}:native-tool.${key}.started`;
+			startedIds.push(startedId);
+			await insertTediRuntimeEvent(db, toolEvent(startedId));
 			await insertTediRuntimeEvent(
 				db,
 				toolEvent(`${RUN_ID}:native-tool.${key}.completed`, {
 					kind: "tool.completed",
-					payload: { name: "exec" },
 				}),
 			);
 		}
@@ -146,9 +113,6 @@ describe("tedi runtime event identity", () => {
 			limit: 500,
 		});
 		expect(rows).toHaveLength(calls * 2);
-		expect(rows.filter((row) => row.kind === "tool.started")).toHaveLength(
-			calls,
-		);
 
 		for (const [id, other] of [
 			["other-tedi", { tediId: "tedi-2" }],
@@ -168,17 +132,17 @@ describe("tedi runtime event identity", () => {
 			limit: calls / 2,
 		} as const;
 		const first = await listTediRuntimeEventsForRouter(db, filters);
+		const descendingIds = startedIds.reverse();
+		expect(first.map((row) => row.id)).toEqual(
+			descendingIds.slice(0, filters.limit),
+		);
 		const last = first.at(-1)!;
 		const second = await listTediRuntimeEventsForRouter(db, {
 			...filters,
 			before: { createdAt: last.createdAt, id: last.id },
 		});
-		expect([...first, ...second].map((row) => row.id)).toEqual(
-			rows
-				.filter((row) => row.kind === "tool.started")
-				.map((row) => row.id)
-				.sort()
-				.reverse(),
+		expect(second.map((row) => row.id)).toEqual(
+			descendingIds.slice(filters.limit),
 		);
 	});
 });
