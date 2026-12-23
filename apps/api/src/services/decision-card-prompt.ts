@@ -1,11 +1,10 @@
 import copySpec from "@tedix/api-contract/assets/decision-card-copy.v2.json";
 import { copyTermPattern } from "@tedix/api-contract/utils/decision-card-copy-validation";
+import { absoluteFaceDates, plainFaceLine } from "./decision-card-face-trim";
 import {
-	absoluteFaceDates,
 	COMPACT_FACE_SYSTEM,
 	FACE_WORDING,
-	plainFaceLine,
-} from "./decision-card-face-trim";
+} from "./decision-card-face-wording";
 import {
 	COMPACT_DECISION_TEXT_CHARS,
 	compactDecision,

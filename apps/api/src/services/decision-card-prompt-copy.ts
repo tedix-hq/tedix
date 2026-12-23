@@ -4,7 +4,7 @@ import type { FaceFactGap } from "./decision-card-face-facts";
 import {
 	DISTINCT_FACE_FACTS,
 	FACE_WORD_TARGET,
-} from "./decision-card-face-trim";
+} from "./decision-card-face-wording";
 
 export const COMPACT_DECISION_TEXT_CHARS = 200;
 const MAX_WRITING_CONTEXT_CHARS = 3000;

@@ -13,13 +13,13 @@ import { DecisionCardPresentationSchema } from "@tedix/api-contract/schemas/deci
 import { missingDecisionFaceFacts } from "./decision-card-face-facts";
 import {
 	absoluteFaceDates,
-	shorterFields,
 	sourceFaceDates,
 	faceWordingCandidates,
 	plainFaceLine,
 	compactFaceLine,
 	trimFaceCopy,
 } from "./decision-card-face-trim";
+import { shorterFields } from "./decision-card-face-wording";
 import {
 	copyRepairFeedback,
 	type buildDecisionCardContext,
