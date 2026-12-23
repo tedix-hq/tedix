@@ -5,7 +5,6 @@ import { createApp } from "@tedix/db/queries/app-records";
 import { createOrgSecret } from "@tedix/db/queries/organization-secrets";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import { describe, expect, it } from "vite-plus/test";
-import type { BaseContext } from "../orpc";
 import { bindTestContexts } from "../test-context";
 import { adapterBindingsContractRouter } from "./adapter-bindings";
 
@@ -17,14 +16,7 @@ const { userContext, apiKeyContext } = bindTestContexts({
 	url: "https://api.tedix.test/rpc/adapter-bindings",
 });
 
-function notFoundDb(): BaseContext["db"] {
-	return {
-		query: {
-			appAdapters: { findFirst: async () => undefined },
-			apps: { findFirst: async () => undefined },
-		},
-	} as unknown as BaseContext["db"];
-}
+const missingPath = { adapterId: "adapter-1", configPath: "apiKey" };
 
 describe("adapter-bindings authorization-plane composition", () => {
 	it("requires apps:read permission for human reads", async () => {
@@ -52,12 +44,10 @@ describe("adapter-bindings authorization-plane composition", () => {
 			context: userContext({ permissions: ["apps:read"] }),
 		});
 
-		await expect(
-			client.deleteByPath({
-				adapterId: "adapter-1",
-				configPath: "apiKey",
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await expect(client.deleteByPath(missingPath)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+			data: { reason: "permission_missing" },
+		});
 	});
 
 	it("requires apps:write scope for machine writes", async () => {
@@ -65,43 +55,21 @@ describe("adapter-bindings authorization-plane composition", () => {
 			context: apiKeyContext({ scopes: ["apps:read"] }),
 		});
 
-		await expect(
-			client.deleteByPath({
-				adapterId: "adapter-1",
-				configPath: "apiKey",
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-	});
-
-	it("keeps the human admin-or-owner requirement ahead of storage reads", async () => {
-		const client = createRouterClient(adapterBindingsContractRouter, {
-			context: userContext({
-				permissions: ["apps:update"],
-				userRole: "member",
-			}),
+		await expect(client.deleteByPath(missingPath)).rejects.toMatchObject({
+			code: "FORBIDDEN",
 		});
-
-		await expect(
-			client.deleteByPath({
-				adapterId: "adapter-1",
-				configPath: "apiKey",
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 
-	it("lets a scoped machine principal reach tenant-scoped storage checks", async () => {
-		const context = apiKeyContext({ scopes: ["apps:write"] });
-		context.db = notFoundDb();
+	it("denies members even with an explicit apps:update grant", async () => {
+		const context = userContext({ userRole: "member" });
+		context.userPermissionOverrides = ["apps:update"];
 		const client = createRouterClient(adapterBindingsContractRouter, {
 			context,
 		});
 
-		await expect(
-			client.deleteByPath({
-				adapterId: "adapter-1",
-				configPath: "apiKey",
-			}),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		await expect(client.deleteByPath(missingPath)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
 	});
 
 	it("lists adapter usage only for organization secrets in the caller's organization", async () => {
@@ -181,12 +149,6 @@ describe("adapter binding audit trail", () => {
 				secretScope: "organization" as const,
 				secretId: secret.id,
 			};
-			const auditRows = async () =>
-				(
-					await engine.query(
-						"SELECT organization_id, action, resource_type, resource_id, metadata FROM audit_events",
-					)
-				).rows;
 			const auditRow = (action: string, id: string) => ({
 				organization_id: ORGANIZATION_ID,
 				action,
@@ -195,17 +157,14 @@ describe("adapter binding audit trail", () => {
 				metadata,
 			});
 
+			await expect(client.deleteByPath(missingPath)).rejects.toMatchObject({
+				code: "NOT_FOUND",
+			});
 			const binding = await client.set({ ...metadata, appId: app.id });
-			const setRow = auditRow("adapter_binding.set", binding.id);
-			expect(await auditRows()).toEqual([setRow]);
 
 			await expect(client.delete({ bindingId: binding.id })).resolves.toEqual({
 				success: true,
 			});
-			const deleteRow = auditRow("adapter_binding.deleted", binding.id);
-			expect(await auditRows()).toEqual(
-				expect.arrayContaining([setRow, deleteRow]),
-			);
 
 			const next = await setBinding(
 				db,
@@ -222,12 +181,14 @@ describe("adapter binding audit trail", () => {
 			await expect(client.deleteByPath(path)).resolves.toEqual({
 				success: false,
 			});
-			const rows = await auditRows();
+			const { rows } = await engine.query(
+				"SELECT organization_id, action, resource_type, resource_id, metadata FROM audit_events",
+			);
 			expect(rows).toHaveLength(3);
 			expect(rows).toEqual(
 				expect.arrayContaining([
-					setRow,
-					deleteRow,
+					auditRow("adapter_binding.set", binding.id),
+					auditRow("adapter_binding.deleted", binding.id),
 					auditRow("adapter_binding.deleted", next.id),
 				]),
 			);
