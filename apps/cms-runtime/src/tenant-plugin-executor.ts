@@ -12,7 +12,7 @@ import {
 import type {
 	PluginInvocationScope,
 	PluginKvBridgeStub,
-} from "./tenant-plugin-kv-bridge";
+} from "./tenant-plugin-kv-validation";
 import {
 	assertSupportedManifest,
 	isContentNotification,
