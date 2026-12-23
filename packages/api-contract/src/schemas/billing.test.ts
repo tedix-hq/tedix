@@ -2,18 +2,12 @@ import { describe, expect, test } from "vite-plus/test";
 import { SetPayAsYouGoInputSchema } from "./billing-credits";
 import { HistoricalExposureInputSchema } from "./billing-historical-exposure";
 
-describe("Tedix credit schemas", () => {
-	test("requires a monthly cap to turn on pay-as-you-go", () => {
-		expect(() =>
-			SetPayAsYouGoInputSchema.parse({ enabled: true, monthlyCapMicros: null }),
-		).toThrow();
-		expect(
-			SetPayAsYouGoInputSchema.parse({
-				enabled: false,
-				monthlyCapMicros: null,
-			}),
-		).toEqual({ enabled: false, monthlyCapMicros: null });
-	});
+test("requires a monthly cap only when enabling pay-as-you-go", () => {
+	const withoutCap = (enabled: boolean) =>
+		SetPayAsYouGoInputSchema.safeParse({ enabled, monthlyCapMicros: null });
+
+	expect(withoutCap(true).success).toBe(false);
+	expect(withoutCap(false).success).toBe(true);
 });
 
 describe("historical record strict inputs", () => {
