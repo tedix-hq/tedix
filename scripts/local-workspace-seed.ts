@@ -1,4 +1,4 @@
-import { demoPackWorkspaceFiles } from "./local-demo-pack-seed";
+import { demoPackWorkspaceFiles } from "./local-demo-pack-workspace-files";
 
 type Row = Record<string, string | number | null>;
 const ORG = "00000000-0000-4000-8000-000000000001";
