@@ -305,7 +305,7 @@ async function sessionStart(deps: HookDeps): Promise<void> {
 		);
 		if (!workId)
 			lines.push(
-				`No selected Work. Before you change files for a user-authorized repo task, find its matching Work Item in project ${binding.projectId ?? "<project>"} and obtain an admitted Attempt under your verified executor identity. Use scoped MCP tools or a compatible CLI workflow; a checkout does not require CLI. Follow tedix-session-guide for acceptance, admission and commit attribution. Do not mix MCP/CLI Attempt state without verified session and fence compatibility. Every commit carries Work-Item: <id>; the pre-push gate rejects a commit without it. This hook only reads; do not re-ask permission for that task. Ask only for an ambiguous target or reserved decision.`,
+				`No selected Work. Before you change files for a user-authorized repo task, use the Work Item you were given, or find the matching one, and obtain an admitted Attempt under your verified executor identity. Use scoped MCP tools or a compatible CLI workflow; a checkout does not require CLI. Follow tedix-session-guide for acceptance, admission and commit attribution. Do not mix MCP/CLI Attempt state without verified session and fence compatibility. Every commit carries Work-Item: <id>; the pre-push gate rejects a commit without it. This hook only reads; do not re-ask permission for that task. Ask only for an ambiguous target or reserved decision. Project ${binding.projectId ?? "<project>"} is only where to search or file Work when you were given none. It does not restrict this checkout: Work you were given is valid in any project of this organization.`,
 			);
 	}
 
@@ -323,12 +323,11 @@ async function sessionStart(deps: HookDeps): Promise<void> {
 				if (!isObject(item)) throw new Error("Unexpected Work boundary shape");
 				if (
 					bound &&
-					(item.projectId !== binding.projectId ||
-						(binding.credentialOrganizationId &&
-							item.organizationId !== binding.credentialOrganizationId))
+					binding.credentialOrganizationId &&
+					item.organizationId !== binding.credentialOrganizationId
 				) {
 					lines.push(
-						"Selected Work does not match the bound project; verify the target before proceeding.",
+						"Selected Work belongs to another organization; verify the target before proceeding.",
 					);
 					send(lines.join("\n"));
 					return;

@@ -74,7 +74,8 @@ describe("tedix hooks session-start", () => {
 			org: "org_target",
 			organization: "org_target",
 			mcpUrl: "https://connect.mcp.tedix.dev/mcp",
-			projectId: "project-id",
+			// Not the Work's project: only its organization decides.
+			projectId: "bound-project-id",
 			workItemId: WORK_ID,
 		};
 		const auth = {
