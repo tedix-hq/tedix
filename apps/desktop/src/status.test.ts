@@ -167,6 +167,20 @@ test("active runs use live receipts, including T3 turns observed by the dispatch
 	assert.equal(settling?.receipt, "task-2.json");
 });
 
+test("a deferred receipt reused for a retry becomes visible and liveness stays current", async (t) => {
+	const dir = statusDirectory(t);
+	const path = join(dir, "retry-1.json");
+	writeFileSync(path, JSON.stringify({ phase: "deferred", pid: 42 }));
+	assert.deepEqual(await readActiveRuns(dir, () => true), []);
+	assert.deepEqual(await readActiveRuns(dir, () => true), []);
+	const replacement = join(dir, "next");
+	writeFileSync(replacement, JSON.stringify({ phase: "admitted", pid: 42 }));
+	fs.renameSync(replacement, path);
+	assert.equal((await readActiveRuns(dir, () => true))[0]?.phase, "admitted");
+	assert.deepEqual(await readActiveRuns(dir, () => false), []);
+	assert.equal((await readActiveRuns(dir, () => true)).length, 1);
+});
+
 test("runner health shows admission activity and gives standing rules problems priority", async (t) => {
 	const dir = statusDirectory(t);
 	const path = join(dir, "health-source.json");

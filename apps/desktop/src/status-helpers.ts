@@ -148,6 +148,10 @@ export function runnerProblems(
 	return { problem: dutyProblem };
 }
 
+// The panel polls every five seconds. Keep only file identities for inactive
+// receipts: a dispatcher can reuse a filename when it retries deferred work.
+const inactiveByFolder = new Map<string, Map<string, string>>();
+
 /**
  * Run records in a runner's folder, counted while their agent process is
  * alive and their phase is one of a run in progress. T3 runs are observed by
@@ -157,19 +161,32 @@ export async function readActiveRuns(
 	folder: string,
 	isAlive: (pid: unknown) => boolean = alive,
 ): Promise<RunningTask[]> {
-	const names = await readdir(folder).catch(() => []);
+	const names = (await readdir(folder).catch(() => [])).filter(
+		(name) => name.endsWith(".json") && name !== "health-source.json",
+	);
+	const previous = inactiveByFolder.get(folder);
+	const inactive = new Map<string, string>();
 	const tasks: RunningTask[] = [];
 	const dispatcher = await readJson(join(folder, "health-source.json"));
-	for (const name of names) {
-		if (!name.endsWith(".json") || name === "health-source.json") continue;
+	async function readTask(name: string) {
 		const filePath = join(folder, name);
+		const info = await stat(filePath, { bigint: true }).catch(() => undefined);
+		const identity =
+			info && `${info.ino}:${info.ctimeNs}:${info.mtimeNs}:${info.size}`;
+		if (identity && previous?.get(name) === identity) {
+			inactive.set(name, identity);
+			return;
+		}
 		const text = await readFile(filePath, "utf8").catch(() => "");
-		if (!text) continue;
+		if (!text) return;
 		try {
 			const parsed: unknown = JSON.parse(text);
-			if (!isRecord(parsed)) continue;
+			if (!isRecord(parsed)) return;
+			if (!isLivePhase(parsed.phase)) {
+				if (identity) inactive.set(name, identity);
+				return;
+			}
 			const record: {
-				phase?: unknown;
 				pid?: unknown;
 				itemId?: unknown;
 				session?: unknown;
@@ -184,25 +201,31 @@ export async function readActiveRuns(
 				record.session.startsWith("t3:") &&
 				typeof record.t3Turn?.runId === "string" &&
 				isAlive(dispatcher?.pid);
-			if (isLivePhase(record.phase) && (isAlive(record.pid) || observedT3)) {
+			if (isAlive(record.pid) || observedT3) {
 				const startedAt =
 					parseTimestamp(record.limitState?.startedAt) ??
 					parseTimestamp(record.telemetry?.startedAt) ??
 					parseTimestamp(record.routing?.at) ??
 					(await fileStartedAt(filePath));
-				tasks.push({
+				return {
 					itemId: String(record.itemId ?? name.replace(/-\d+\.json$/, "")),
 					title: typeof record.title === "string" ? record.title : undefined,
-					phase: record.phase,
+					phase: parsed.phase,
 					receipt: name,
 					...(observedT3 ? { executor: "t3" } : {}),
 					startedAt,
-				});
+				} satisfies RunningTask;
 			}
 		} catch {
 			/* A record being written. */
 		}
 	}
+	// Bound open files on the first scan and preserve directory order.
+	for (let i = 0; i < names.length; i += 32) {
+		const batch = await Promise.all(names.slice(i, i + 32).map(readTask));
+		for (const task of batch) if (task) tasks.push(task);
+	}
+	inactiveByFolder.set(folder, inactive);
 	return tasks;
 }
 
