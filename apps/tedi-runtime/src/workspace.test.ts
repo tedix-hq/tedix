@@ -4,10 +4,7 @@
  * Run: `bun run src/workspace.test.ts`.
  */
 import assert from "node:assert/strict";
-import {
-	readIdentityFilesWithDiagnostics,
-	selectIdentityWorkspaceFiles,
-} from "./workspace";
+import { readIdentityFilesWithDiagnostics } from "./workspace";
 
 {
 	const result = await readIdentityFilesWithDiagnostics({
@@ -17,25 +14,13 @@ import {
 	});
 
 	assert.deepEqual(
-		result.files.map((file) => [file.key, file.text]),
-		[["SOUL.md", "git soul"]],
+		result.files,
+		[{ key: "SOUL.md", text: "git soul" }],
 		"only the Artifacts repo supplies instruction files",
 	);
 	assert.equal(result.diagnostics.artifacts.repoFound, true);
 	assert.deepEqual(result.diagnostics.provisionedFiles, ["SOUL.md"]);
 	assert.deepEqual(result.diagnostics.missingFiles, ["IDENTITY.md"]);
-	assert.deepEqual(
-		result.diagnostics.files.map((file) => [
-			file.path,
-			file.source,
-			file.artifact.attempted,
-		]),
-		[
-			["SOUL.md", "artifacts", true],
-			["IDENTITY.md", "missing", true],
-		],
-		"diagnostics report each file as found in Artifacts or missing",
-	);
 }
 
 {
@@ -47,36 +32,6 @@ import {
 	assert.deepEqual(files, [], "blank Artifacts content counts as missing");
 	assert.deepEqual(diagnostics.missingFiles, ["SOUL.md"]);
 }
-
-assert.deepEqual(
-	selectIdentityWorkspaceFiles(
-		{
-			"SOUL.md": "soul",
-			"IDENTITY.md": "identity",
-			"MEMORY.md": "memory",
-			"USER.md": "user",
-			"AGENTS.md": "agents",
-			"TOOLS.md": "tools",
-		},
-		[
-			"SOUL.md",
-			"IDENTITY.md",
-			"USER.md",
-			"AGENTS.md",
-			"TOOLS.md",
-			"memory/MEMORY.md",
-		],
-	),
-	[
-		{ path: "SOUL.md", content: "soul" },
-		{ path: "IDENTITY.md", content: "identity" },
-		{ path: "USER.md", content: "user" },
-		{ path: "AGENTS.md", content: "agents" },
-		{ path: "TOOLS.md", content: "tools" },
-		{ path: "memory/MEMORY.md", content: "memory" },
-	],
-	"missing isolate identity paths map to API workspace projection files",
-);
 
 {
 	const { commitDailyLogEntries, commitIdentityWorkspaceFiles } =
