@@ -1,4 +1,7 @@
-import { readWorkspaceMemoryPolicy } from "./workspace-memory-policy";
+import {
+	CHAT_LESSON_PREFIX,
+	readWorkspaceMemoryPolicy,
+} from "./workspace-memory-policy";
 import { withLessonSources } from "./workspace-lesson-recall";
 import type { TurnPolicy } from "./workspace-binding-call";
 import type { TurnRow } from "./workspace-chat-rows";
@@ -60,7 +63,7 @@ async function recallCandidates(
 		const brief = await memory.read(AREA_BRIEF_KEY).catch(() => null);
 		if (brief?.approved) entries.push(brief);
 	}
-	return entries;
+	return entries.filter((entry) => !entry.key.startsWith(CHAT_LESSON_PREFIX));
 }
 
 interface WorkspacePlanHost {

@@ -18,6 +18,7 @@ import type {
 } from "@tedix/agent-governance/types";
 import type { MemoryPolicy } from "@tedix/api-contract/schemas/memory-policy";
 import {
+	CHAT_LESSON_PREFIX,
 	CURATED_MEMORY_PREFIX,
 	curatedValue,
 	DAY_MS,
@@ -120,7 +121,8 @@ export class SqlMemoryAdapter implements MemoryAdapter {
 	async write(input: MemoryWriteInput): Promise<MemoryRevision> {
 		if (
 			typeof input.key === "string" &&
-			input.key.startsWith(CURATED_MEMORY_PREFIX)
+			(input.key.startsWith(CURATED_MEMORY_PREFIX) ||
+				input.key.startsWith(CHAT_LESSON_PREFIX))
 		)
 			throw new Error("Personal workspace memory is managed by its owner.");
 		const revision = await this.append(
@@ -382,7 +384,10 @@ export class SqlMemoryAdapter implements MemoryAdapter {
 		toRevisionId: string,
 		provenance: MemoryProvenance,
 	): Promise<MemoryRevision> {
-		if (key.startsWith(CURATED_MEMORY_PREFIX))
+		if (
+			key.startsWith(CURATED_MEMORY_PREFIX) ||
+			key.startsWith(CHAT_LESSON_PREFIX)
+		)
 			throw new Error("Personal workspace memory is managed by its owner.");
 		const target = readKeyRevision(this.storage, key, toRevisionId);
 		if (!target)

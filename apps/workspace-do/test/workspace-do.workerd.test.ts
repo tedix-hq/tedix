@@ -8495,6 +8495,33 @@ test("private workspace memory honors modes, scope, expiry and reversible histor
 		await ws.reviewBriefMemory(own, pending.revisionId, "approve", "u1"),
 	).toEqual({ reviewed: true });
 	expect(await recalled()).toContain("Use plain language in product copy.");
+	const reviewed = (await brief()).memoryLessons.find(
+		(item) => item.revisionId === pending.revisionId,
+	)!;
+	expect(reviewed).toMatchObject({ active: true, topic: "glossary" });
+	expect(
+		await command(`Show workspace memory from ${reviewed.sourceId}`),
+	).toContain(pending.revisionId);
+	await command(
+		`Undo workspace memory ${pending.revisionId} from ${reviewed.sourceId}`,
+	);
+	expect(await recalled()).not.toContain("Use plain language in product copy.");
+	expect(await brief()).toMatchObject({
+		activeLessonCount: 1,
+		approvedKeys: 1,
+	});
+	const retiredManual = (await brief()).memoryLessons.find(
+		(item) => item.topic === "glossary",
+	)!;
+	expect(
+		await command(
+			`Undo workspace memory ${pending.revisionId} from ${reviewed.sourceId}`,
+		),
+	).toContain("revision has changed");
+	await command(
+		`Restore workspace memory ${retiredManual.revisionId} from ${retiredManual.sourceId}`,
+	);
+	expect(await recalled()).toContain("Use plain language in product copy.");
 
 	await fixtureSql(
 		"UPDATE os_workspaces SET visibility = 'org' WHERE id = ?",

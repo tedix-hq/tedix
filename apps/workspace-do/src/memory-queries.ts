@@ -6,6 +6,7 @@ import {
 	AREA_BRIEF_KEY,
 	AREA_LESSON_PREFIX,
 } from "@tedix/api-contract/schemas/memory-revision";
+import { CHAT_LESSON_PREFIX } from "./workspace-memory-policy";
 import { CURATED_KEYS } from "./memory-schema";
 import type { WorkspaceStorage } from "./runtime";
 
@@ -167,7 +168,7 @@ export function listRecentReviewedLessons(storage: WorkspaceStorage) {
 export function countApprovedKeys(storage: WorkspaceStorage) {
 	const [counts] = storage.exec<{ approvedKeys: number }>(
 		`SELECT COUNT(DISTINCT key) AS approvedKeys FROM workspace_memory_revisions
-		WHERE review = 'approved' AND key NOT GLOB '${CURATED_KEYS}'`,
+		WHERE review = 'approved' AND key NOT GLOB '${CURATED_KEYS}' AND key NOT GLOB '${CHAT_LESSON_PREFIX}*'`,
 	);
 	return counts?.approvedKeys ?? 0;
 }

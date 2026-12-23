@@ -1,3 +1,4 @@
+import { AREA_LESSON_PREFIX } from "@tedix/api-contract/schemas/memory-revision";
 import type { MemoryRevision } from "@tedix/agent-governance/types";
 import type {
 	MemoryPolicy,
@@ -48,7 +49,23 @@ export async function readWorkspaceMemoryPolicy(
 	).policy;
 }
 
+export const CHAT_LESSON_PREFIX = `${AREA_LESSON_PREFIX}chat.`;
+
 export function curatedValue(revision: MemoryRevision): CuratedMemoryValue {
+	// Original owner proposals store only "topic: lesson". Project them without
+	// rewriting the reviewed value, hash, revision id or approval timestamp.
+	if (revision.key.startsWith(CHAT_LESSON_PREFIX) && revision.revision === 1) {
+		const { actor, source } = revision.provenance;
+		const { lesson } = revision.value as { lesson: string };
+		return {
+			ownerId: actor.id,
+			...(splitLesson(lesson) ?? { topic: "Workspace lesson", lesson }),
+			sourceId: source.traceId!,
+			reason: "Approved by the workspace owner.",
+			// Reviewed notes have no automatic expiry.
+			expiresAt: "9999-12-31T23:59:59.999Z",
+		};
+	}
 	return revision.value as CuratedMemoryValue;
 }
 

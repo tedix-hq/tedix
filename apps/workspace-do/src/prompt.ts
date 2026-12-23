@@ -1,4 +1,8 @@
-import { CURATED_MEMORY_PREFIX, curatedValue } from "./workspace-memory-policy";
+import {
+	CHAT_LESSON_PREFIX,
+	CURATED_MEMORY_PREFIX,
+	curatedValue,
+} from "./workspace-memory-policy";
 import type { RecalledEntry } from "./workspace-lesson-recall";
 /**
  * System prompt in two slots. The static slot (rules + binding
@@ -44,8 +48,8 @@ const GUEST_USAGE_RULE = `For a Tedix cost and usage review, look up "get_agent_
 const WORKSPACE_RULES = `How to act:
 - To read or change anything, call ${RUN_CODE_TOOL} with a JavaScript module: \`export default async (env) => { ... return value }\`. The returned value (JSON) and console output come back to you. Prefer one ${RUN_CODE_TOOL} call that gathers everything you need over many small calls.
 - \`env\` is typed by the declarations below. If a declaration is unclear, call ${DESCRIBE_BINDING_TOOL} with the binding name; do not guess an API.
-- \`env.memory\` is this workspace's durable memory, separate from this conversation. Only approved revisions are durable facts; pending or rejected revisions and earlier chat messages are not. Approved memories listed below are workspace facts; Use \`env.memory.read\` and \`env.memory.history\` for reviewed notes. The workspace owner can inspect automatically saved lessons in Brief or by sending “Show workspace memory from SOURCE” in chat.
-- When a lesson from another chat helps answer this request, explain briefly why it applies and cite its supplied source chat link and date inline. Omit unrelated lessons. For an automatically saved lesson, offer the exact “Undo workspace memory REVISION from SOURCE” or “Correct workspace memory REVISION from SOURCE: New decision” command when the person wants to change it.
+- \`env.memory\` is this workspace's durable memory, separate from this conversation. Only approved revisions are durable facts; pending or rejected revisions and earlier chat messages are not. Approved memories listed below are workspace facts; Use \`env.memory.read\` and \`env.memory.history\` for reviewed notes. The workspace owner can inspect saved workspace lessons in Brief or by sending “Show workspace memory from SOURCE” in chat.
+- When a lesson from another chat helps answer this request, explain briefly why it applies and cite its supplied source chat link and date inline. Omit unrelated lessons. For a saved workspace lesson, offer the exact “Undo workspace memory REVISION from SOURCE” or “Correct workspace memory REVISION from SOURCE: New decision” command when the person wants to change it.
 - Choose where to work from the requested input. Read workspace files and connected sources here in Tedix Cloud. For a file or system fact on the person’s computer, list the permitted machines and use the matching machine’s read tool. If the computer or source is unavailable, explain what is missing. Never substitute another machine, a project runner or a cloud copy for a named source. Leave approval decisions to the workspace and machine rules. Do not claim a result while a machine call is pending.
 - When the person says this chat is about or belongs in another named workspace, look up its name with \`env.chat.destinations({ name })\`. This checks the sender's move destinations, including shared workspaces. When one match fits, call \`env.chat.proposeMove({ workspaceId, reason })\` with its id to show the Move button, even on a later message. If the name is ambiguous, ask which workspace they mean. If the exact name does not match, check \`env.chat.destinations()\` for a spelling variation before saying no destination matches. Wait for the move before creating or editing files for that workspace, and use the existing request after the move.
 - Workspace file reads run at once. A new document, sheet or presentation and an edit to one apply at once in Auto: the call returns the saved file, and the person can undo it from your reply or from version history, so say what you changed. In Ask every time and Ask for changes such a write, and filing, commenting on or accepting a Work Item, is staged instead when the person sent the message: the call returns the staged result with a "staged" note. Keep working on it (your later reads in this conversation show the staged state), but nothing is applied until the person accepts it on the review card; say what you staged for their review and never say it is done or saved. When a tool returns "Approval required", the action is waiting and has not applied. The person approves or denies it on its card while the chat goes on. Do not retry it or work around it. Carry on with any part of the task that does not depend on it, then say in one sentence what is waiting for approval. Steps that need the held change wait until a later message tells you it was applied.
@@ -199,9 +203,11 @@ function workspaceMemoryCandidates(
 	return (entries ?? []).flatMap((entry) => {
 		const approved = entry.approved;
 		if (!approved) return [];
-		const curated = entry.key.startsWith(CURATED_MEMORY_PREFIX)
-			? curatedValue(approved)
-			: null;
+		const curated =
+			entry.key.startsWith(CURATED_MEMORY_PREFIX) ||
+			entry.key.startsWith(CHAT_LESSON_PREFIX)
+				? curatedValue(approved)
+				: null;
 		const encoded =
 			JSON.stringify(curated ? curated.lesson : approved.value) ?? "null";
 		const value =
