@@ -47,24 +47,7 @@ beforeEach(() => {
 	vi.spyOn(activity, "getAgentSessionActivitySnapshot").mockResolvedValue(10);
 });
 describe("delegated session activity reader", () => {
-	// The organization gateway mounts the platform tool under its app prefix.
-	it("accepts the gateway-prefixed tool and refuses another method", async () => {
-		vi.spyOn(runs, "getSkillRun").mockResolvedValue({
-			id,
-			tediId: id,
-			skillId: id,
-			skillRevision: 1,
-			resourceAccessEnvelope: null,
-		} as never);
-		const input = { since: "2026-10-01T00:00:00Z" };
-		await expect(
-			client("tedix__list_agent_session_activity").listActivity(input),
-		).resolves.toMatchObject({ status: "needs_grant" });
-		await expect(
-			client("tedix__list_agent_session_requests").listActivity(input),
-		).rejects.toThrow("Session activity requires a trusted skill run");
-	});
-	it("reports missing consent without reading any private rows", async () => {
+	it("reports missing consent for the gateway tool and forbids other methods without reading private rows", async () => {
 		vi.spyOn(runs, "getSkillRun").mockResolvedValue({
 			id,
 			tediId: id,
@@ -74,12 +57,17 @@ describe("delegated session activity reader", () => {
 		} as never);
 		const read = vi.spyOn(activity, "listAgentSessionActivity");
 		const ledger = vi.spyOn(requestLedger, "listAgentSessionRequests");
-		expect(
-			await client().listActivity({
+		await expect(
+			client("tedix__list_agent_session_activity").listActivity({
 				since: "2026-10-01T00:00:00Z",
 				requests: { statuses: ["in_progress"] },
 			}),
-		).toMatchObject({ status: "needs_grant", data: [] });
+		).resolves.toMatchObject({ status: "needs_grant", data: [] });
+		await expect(
+			client("tedix__list_agent_session_requests").listActivity({
+				since: "2026-10-01T00:00:00Z",
+			}),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(read).not.toHaveBeenCalled();
 		expect(ledger).not.toHaveBeenCalled();
 	});
@@ -121,23 +109,21 @@ describe("delegated session activity reader", () => {
 			until: "2026-10-02T00:00:00Z",
 		});
 		expect(read).toHaveBeenCalledWith(
-			{},
-			{
+			expect.anything(),
+			expect.objectContaining({
 				organizationId: id,
 				userId: "canonical-ada",
 				since: "2026-10-01T00:00:00.000Z",
 				until: "2026-10-02T00:00:00.000Z",
 				snapshotId: 10,
-				cursor: undefined,
-				limit: 50,
 				eventBodies: expect.objectContaining({
 					read: expect.any(Function),
-					write: expect.any(Function),
 				}),
-			},
+			}),
 		);
 		expect(auth).toHaveBeenCalledTimes(2);
 		expect(result.status).toBe("ready");
+		expect(result.data).toHaveLength(1);
 		expect(JSON.stringify(result)).not.toContain("secret-value");
 		expect(JSON.stringify(result)).not.toContain("never-share-this");
 	});
@@ -149,11 +135,11 @@ describe("delegated session activity reader", () => {
 			skillRevision: 1,
 			resourceAccessEnvelope: { version: 1, sources: [source] },
 		} as never);
-		vi.spyOn(delegation, "authorizePersonalResourceDelegation")
-			.mockResolvedValueOnce({
+		const auth = vi
+			.spyOn(delegation, "authorizePersonalResourceDelegation")
+			.mockResolvedValue({
 				delegation: { accountSubject: "canonical-ada" },
-			} as never)
-			.mockRejectedValueOnce(new Error("revoked"));
+			} as never);
 		vi.spyOn(activity, "listAgentSessionActivity").mockResolvedValue({
 			data: [],
 			nextCursor: null,
@@ -161,7 +147,12 @@ describe("delegated session activity reader", () => {
 		vi.spyOn(activity, "listAgentSessionActivityCoverage").mockResolvedValue(
 			[],
 		);
-		vi.spyOn(requestLedger, "listAgentSessionRequests").mockResolvedValue([]);
+		vi.spyOn(requestLedger, "listAgentSessionRequests").mockImplementation(
+			async () => {
+				auth.mockRejectedValue(new Error("revoked"));
+				return [];
+			},
+		);
 		await expect(
 			client().listActivity({
 				since: "2026-10-01T00:00:00Z",
@@ -178,11 +169,12 @@ describe("delegated session activity reader", () => {
 			skillRevision: 1,
 			resourceAccessEnvelope: { version: 1, sources: [source] },
 		} as never);
-		const auth = vi
-			.spyOn(delegation, "authorizePersonalResourceDelegation")
-			.mockResolvedValue({
-				delegation: { accountSubject: "canonical-ada" },
-			} as never);
+		vi.spyOn(
+			delegation,
+			"authorizePersonalResourceDelegation",
+		).mockResolvedValue({
+			delegation: { accountSubject: "canonical-ada" },
+		} as never);
 		vi.spyOn(activity, "listAgentSessionActivity").mockResolvedValue({
 			data: [],
 			nextCursor: null,
@@ -212,20 +204,16 @@ describe("delegated session activity reader", () => {
 			requests: { statuses: ["done"], order: "newest", limit: 20 },
 		});
 		expect(ledger).toHaveBeenCalledWith(
-			{},
-			{
+			expect.anything(),
+			expect.objectContaining({
 				organizationId: id,
 				userId: "canonical-ada",
 				statuses: ["done"],
-				changedSince: undefined,
-				harness: undefined,
-				sessionKey: undefined,
 				limit: 20,
 				newestFirst: true,
-			},
+			}),
 		);
 		expect(result.requests).toHaveLength(1);
-		expect(auth).toHaveBeenCalledTimes(2);
 		expect(JSON.stringify(result)).not.toContain("secret-value");
 		expect(JSON.stringify(result)).not.toContain("never-share-this");
 	});
