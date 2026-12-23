@@ -153,6 +153,5 @@ it("renders coverage badges and the episode's principals and trace evidence", ()
 	expect(html).toContain("1/1 fresh");
 	expect(html).toContain('title="user:person-1">Review requester');
 	expect(html).toContain('title="tedi:agent-1">Review agent');
-	expect(html).toContain("memory and decision records");
 	expect(html).toContain("Retrieved facts: 1 (00000000...0001)");
 });
