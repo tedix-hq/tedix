@@ -98,57 +98,81 @@ export function ChatTediThread({
 	const [conversations, setConversations] = useState<
 		readonly ConversationSummary[]
 	>([]);
-	const carriedTediId = picked ? null : briefRecipient?.tediId;
-	const checkTedi = isTediId(carriedTediId);
-	const carriedTedi = useQuery({
-		...tediDetailQueryOptions(carriedTediId ?? ""),
-		enabled: checkTedi,
+	const conversation = conversations.find((row) => row.id === conversationId);
+	const useDraftDefault =
+		!picked &&
+		conversationId === null &&
+		!briefRecipient &&
+		preference.settled &&
+		preference.value === undefined;
+	const useSavedDefault =
+		!picked && !!conversation && conversation.tediId == null;
+	const workspace = useQuery({
+		...workspaceDetailQueryOptions(workspaceId),
+		enabled: useDraftDefault || useSavedDefault,
+		staleTime: 60_000,
 	});
-	const checkOwner = checkTedi && carriedTedi.data?.scope === "personal";
+	const defaultTediId = workspace.data?.workspace.defaultTediId;
+	const candidateId = picked
+		? null
+		: useDraftDefault
+			? defaultTediId
+			: briefRecipient?.tediId;
+	const checkTedi = isTediId(candidateId);
+	const candidate = useQuery({
+		...tediDetailQueryOptions(candidateId ?? ""),
+		enabled: checkTedi,
+		...(useDraftDefault ? { staleTime: 60_000 } : {}),
+	});
+	const checkOwner = checkTedi && candidate.data?.scope === "personal";
 	const presence = useQuery({
 		...workspacePresenceQueryOptions(workspaceId),
 		enabled: checkOwner,
 	});
 	const checkingRecipient =
-		(checkTedi && (carriedTedi.isPending || carriedTedi.isFetching)) ||
-		(checkOwner && (presence.isPending || presence.isFetching));
-	const carriedRecipient = checkingRecipient
+		(checkTedi &&
+			(candidate.isPending || (!!briefRecipient && candidate.isFetching))) ||
+		(checkOwner &&
+			(presence.isPending || (!!briefRecipient && presence.isFetching)));
+	const checkedRecipient = checkingRecipient
 		? undefined
 		: checkTedi &&
-			  carriedTedi.isSuccess &&
-			  mayPickWorkspaceTedi(carriedTedi.data, presence.data?.userId)
-			? carriedTediId
+			  candidate.isSuccess &&
+			  (!useDraftDefault || !!candidate.data.isolateAgentId) &&
+			  mayPickWorkspaceTedi(candidate.data, presence.data?.userId)
+			? candidateId
 			: null;
 	const recipientUnavailable =
 		!picked &&
 		briefRecipient !== undefined &&
 		briefRecipient.tediId !== null &&
-		carriedRecipient === null;
-	const draftRecipient = briefRecipient ? carriedRecipient : preference.value;
-	const conversation = conversations.find((row) => row.id === conversationId);
+		checkedRecipient === null;
+	const draftRecipient = briefRecipient ? checkedRecipient : preference.value;
 	const savedRecipient = conversationId ? conversation?.tediId : draftRecipient;
 	const tediId = picked ? picked.tediId : savedRecipient;
-	const useWorkspaceDefault = !picked && !!conversation && tediId == null;
-	const workspace = useQuery({
-		...workspaceDetailQueryOptions(workspaceId),
-		enabled: useWorkspaceDefault,
-		staleTime: 60_000,
-	});
-	const displayedTediId = useWorkspaceDefault
-		? workspace.data?.workspace.defaultTediId
-		: tediId;
+	const displayedTediId = useSavedDefault
+		? defaultTediId
+		: useDraftDefault
+			? checkedRecipient
+			: tediId;
 	const explicitRecipient = picked
 		? picked.tediId
 		: conversationId
 			? undefined
 			: draftRecipient;
+	// With no explicit answerer the server applies the current workspace default
+	// and can fall back if it becomes unavailable before the turn starts.
+	const useWorkspaceAgent =
+		explicitRecipient === null ||
+		(useDraftDefault && checkedRecipient === null);
 	const loadingRecipient =
 		!picked &&
 		(conversationId
-			? !conversation || (useWorkspaceDefault && workspace.isPending)
+			? !conversation || (useSavedDefault && workspace.isPending)
 			: briefRecipient
 				? checkingRecipient
-				: !preference.settled);
+				: !preference.settled ||
+					(useDraftDefault && (workspace.isPending || checkingRecipient)));
 	const pick = (id: string | null) => {
 		setSelection({ conversationId, tediId: id });
 		preference.save(id);
@@ -162,6 +186,9 @@ export function ChatTediThread({
 	);
 	const name =
 		useTediName(displayedTediId ?? null) ??
+		(displayedTediId === candidate.data?.id
+			? (candidate.data?.displayName ?? candidate.data?.name)
+			: undefined) ??
 		(displayedTediId
 			? "Tedi"
 			: loadingRecipient
@@ -199,7 +226,7 @@ export function ChatTediThread({
 				onCaughtUp={setCaughtUp}
 				embedded
 				tediId={explicitRecipient ?? null}
-				useWorkspaceAgent={explicitRecipient === null}
+				useWorkspaceAgent={useWorkspaceAgent}
 				loadingRecipient={!conversationId && loadingRecipient}
 				modelDefault="personChat"
 				placeholder={chatComposerPlaceholder(conversationId !== null)}

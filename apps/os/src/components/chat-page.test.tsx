@@ -1,4 +1,8 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+	onlineManager,
+	QueryClient,
+	QueryClientProvider,
+} from "@tanstack/react-query";
 import {
 	createMemoryHistory,
 	createRootRoute,
@@ -24,6 +28,7 @@ import {
 import {
 	activeWorkspacesQueryOptions,
 	workspaceDetailQueryOptions,
+	workspacePreferencesQueryOptions,
 } from "@/lib/query-options/workspaces";
 import { conversationListQueryOptions } from "./chat-conversations";
 import { ChatPage } from "./chat-page";
@@ -37,13 +42,79 @@ vi.mock("@/lib/workspace-chat-client", async (original) => ({
 
 const ctoId = "085994c2-1a63-4b1f-b243-fc11c61c7870";
 
+async function mountChat(queryClient: QueryClient, path: string) {
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	const rootRoute = createRootRoute();
+	const sessionRoute = createRoute({
+		getParentRoute: () => rootRoute,
+		id: "_session",
+	});
+	const tenantRoute = createRoute({
+		getParentRoute: () => sessionRoute,
+		id: "_tenant",
+	});
+	const chatRoute = createRoute({
+		getParentRoute: () => tenantRoute,
+		path: "/chat",
+		validateSearch: validateChatSearch,
+		component: ChatPage,
+	});
+	const router = createRouter({
+		routeTree: rootRoute.addChildren([
+			sessionRoute.addChildren([tenantRoute.addChildren([chatRoute])]),
+		]),
+		history: createMemoryHistory({
+			initialEntries: [path],
+		}),
+	});
+	const host = document.body.appendChild(document.createElement("div"));
+	const root = createRoot(host);
+	onTestFinished(() => {
+		act(() => root.unmount());
+		host.remove();
+		queryClient.clear();
+		createChatClient.mockReset();
+		sessionStorage.clear();
+		vi.unstubAllGlobals();
+	});
+	const click = async (label: string) => {
+		const button = [...document.querySelectorAll("button")].find(
+			(candidate) => candidate.textContent?.trim() === label,
+		);
+		if (!button) throw new Error(`Missing button: ${label}`);
+		await act(async () => button.click());
+	};
+	await act(async () => {
+		await router.load();
+		root.render(
+			<QueryClientProvider client={queryClient}>
+				<RouterProvider router={router} />
+			</QueryClientProvider>,
+		);
+	});
+	return { host, router, click };
+}
+
+const sendButton = (host: HTMLElement) =>
+	host.querySelector<HTMLButtonElement>('[aria-label="Send"]')!;
+
+async function fillDraft(host: HTMLElement) {
+	const input = host.querySelector("textarea")!;
+	await act(async () => {
+		Object.getOwnPropertyDescriptor(
+			HTMLTextAreaElement.prototype,
+			"value",
+		)!.set!.call(input, "Fresh question");
+		input.dispatchEvent(new Event("input", { bubbles: true }));
+	});
+}
+
 it.each([
 	["active", "CTO", { tediId: ctoId }],
 	["paused", "Workspace agent", { answerer: "agent" }],
 ] as const)(
 	"starts a fresh chat from Brief with a %s source tedi and sends to %s",
 	async (status, recipient, target) => {
-		vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 		const workspaceId = "9a56b18d-7158-47ae-a60d-20c89926e580";
 		const personalId = "f39e23d8-52cc-46bd-8655-06beae1c7422";
 		const cto = {
@@ -167,56 +238,10 @@ it.each([
 		);
 		queryClient.setQueryData<unknown>(modelCatalogQueryOptions().queryKey, {});
 
-		const rootRoute = createRootRoute();
-		const sessionRoute = createRoute({
-			getParentRoute: () => rootRoute,
-			id: "_session",
-		});
-		const tenantRoute = createRoute({
-			getParentRoute: () => sessionRoute,
-			id: "_tenant",
-		});
-		const chatRoute = createRoute({
-			getParentRoute: () => tenantRoute,
-			path: "/chat",
-			validateSearch: validateChatSearch,
-			component: ChatPage,
-		});
-		const router = createRouter({
-			routeTree: rootRoute.addChildren([
-				sessionRoute.addChildren([tenantRoute.addChildren([chatRoute])]),
-			]),
-			history: createMemoryHistory({
-				initialEntries: [
-					`/chat?conversation=${encodeURIComponent(tediChatConversationId(workspaceId, "source"))}`,
-				],
-			}),
-		});
-		const host = document.body.appendChild(document.createElement("div"));
-		const root = createRoot(host);
-		onTestFinished(() => {
-			act(() => root.unmount());
-			host.remove();
-			queryClient.clear();
-			createChatClient.mockReset();
-			sessionStorage.clear();
-			vi.unstubAllGlobals();
-		});
-		const click = async (label: string) => {
-			const button = [...document.querySelectorAll("button")].find(
-				(candidate) => candidate.textContent?.trim() === label,
-			);
-			if (!button) throw new Error(`Missing button: ${label}`);
-			await act(async () => button.click());
-		};
-		await act(async () => {
-			await router.load();
-			root.render(
-				<QueryClientProvider client={queryClient}>
-					<RouterProvider router={router} />
-				</QueryClientProvider>,
-			);
-		});
+		const { host, router, click } = await mountChat(
+			queryClient,
+			`/chat?conversation=${encodeURIComponent(tediChatConversationId(workspaceId, "source"))}`,
+		);
 
 		expect(host.querySelector('[aria-label="Send to CTO"]')).not.toBeNull();
 		await click("Brief");
@@ -231,16 +256,8 @@ it.each([
 			);
 		expect(fallbackNotice()).toBe(status === "paused");
 
-		const input = host.querySelector("textarea")!;
-		const send = host.querySelector<HTMLButtonElement>('[aria-label="Send"]')!;
-		await act(async () => {
-			Object.getOwnPropertyDescriptor(
-				HTMLTextAreaElement.prototype,
-				"value",
-			)!.set!.call(input, "Fresh question");
-			input.dispatchEvent(new Event("input", { bubbles: true }));
-		});
-		await act(async () => send.click());
+		await fillDraft(host);
+		await act(async () => sendButton(host).click());
 		expect(draft.calls).toContainEqual([
 			"sendTurn",
 			{ text: "Fresh question", ...target },
@@ -262,5 +279,195 @@ it.each([
 		expect(
 			host.querySelector('[aria-label="Send to Preferred tedi"]'),
 		).not.toBeNull();
+	},
+);
+
+const lead = {
+	id: ctoId,
+	name: "CTO",
+	scope: "organization",
+	status: "active",
+	isolateAgentId: "cto-runtime",
+};
+const helper = {
+	...lead,
+	id: "3be7e920-f2a8-4975-8749-a13cb83cbcd8",
+	name: "Support lead",
+};
+const desktop = {
+	id: "9a56b18d-7158-47ae-a60d-20c89926e580",
+	name: "Desktop & UX",
+	visibility: "org",
+	defaultTediId: lead.id,
+};
+const support = {
+	...desktop,
+	id: "f39e23d8-52cc-46bd-8655-06beae1c7422",
+	name: "Support",
+	defaultTediId: helper.id,
+};
+
+async function mountTopics(path: string, preference?: string | null) {
+	// The test controls when the reads settle by setting their query data.
+	onlineManager.setOnline(false);
+	const desktopDraft = fakeWorkspaceChatClient(null);
+	const supportDraft = fakeWorkspaceChatClient(null);
+	createChatClient.mockImplementation(({ workspaceId }) =>
+		workspaceId === desktop.id ? desktopDraft.client : supportDraft.client,
+	);
+	const cache = new QueryClient({
+		defaultOptions: { queries: { staleTime: Infinity, retry: false } },
+	});
+	cache.setQueryData<unknown>(activeWorkspacesQueryOptions().queryKey, {
+		items: [desktop, support],
+	});
+	cache.setQueryData<unknown>(workspacePreferencesQueryOptions().queryKey, {
+		items: [desktop, support].map(({ id }) => ({
+			workspaceId: id,
+			favorite: true,
+		})),
+	});
+	cache.setQueryData<unknown>(tediNamesQueryOptions().queryKey, {
+		data: [lead, helper],
+	});
+	const setPreference = (tediId?: string | null) =>
+		cache.setQueryData<unknown>(userPreferencesQueryOptions().queryKey, {
+			preferences: { conversationTediId: tediId },
+		});
+	if (preference !== undefined) setPreference(preference);
+	const { host, router } = await mountChat(cache, path);
+	onTestFinished(() => onlineManager.setOnline(true));
+	const recipient = (label: string) =>
+		host.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`);
+	const setWorkspace = (workspace: typeof desktop) =>
+		cache.setQueryData<unknown>(
+			workspaceDetailQueryOptions(workspace.id).queryKey,
+			{ workspace },
+		);
+	const setTedi = (tedi: typeof lead) =>
+		cache.setQueryData<unknown>(tediDetailQueryOptions(tedi.id).queryKey, tedi);
+	return {
+		host,
+		router,
+		recipient,
+		setPreference,
+		setWorkspace,
+		setTedi,
+		desktopDraft,
+		supportDraft,
+	};
+}
+
+it.each(["topic click", "direct reload"])(
+	"uses the workspace default on first send after a %s",
+	async (entry) => {
+		const click = entry === "topic click";
+		const chat = await mountTopics(
+			`/chat?workspace=${click ? support.id : desktop.id}`,
+		);
+		const { host, desktopDraft, supportDraft, recipient } = chat;
+		expect(recipient("Loading recipient…")).not.toBeNull();
+		await act(async () => chat.setPreference());
+		if (click) {
+			const topic = [
+				...host.querySelectorAll<HTMLButtonElement>("[data-chat-topic]"),
+			].find((button) => button.textContent?.includes(desktop.name))!;
+			await act(async () => topic.click());
+			expect(chat.router.state.location.search).toEqual({
+				workspace: desktop.id,
+			});
+			await act(async () => {
+				chat.setWorkspace(support);
+				chat.setTedi(helper);
+			});
+		}
+
+		await fillDraft(host);
+		expect(recipient("Loading recipient…")).not.toBeNull();
+		expect(sendButton(host).disabled).toBe(true);
+		await act(async () => sendButton(host).click());
+		expect(desktopDraft.calls.filter(([name]) => name === "sendTurn")).toEqual(
+			[],
+		);
+
+		await act(async () => chat.setWorkspace(desktop));
+		expect(recipient("Loading recipient…")).not.toBeNull();
+		await act(async () => chat.setTedi(lead));
+		await vi.waitFor(async () => {
+			await act(async () => {});
+			expect(recipient("Send to CTO")).not.toBeNull();
+		});
+		await act(async () => sendButton(host).click());
+		// With neither answerer field set, a first turn uses this workspace's default.
+		expect(desktopDraft.calls.filter(([name]) => name === "sendTurn")).toEqual([
+			["sendTurn", { text: "Fresh question" }],
+		]);
+		expect(supportDraft.calls.filter(([name]) => name === "sendTurn")).toEqual(
+			[],
+		);
+	},
+);
+
+it.each([
+	{
+		mode: "picked tedi",
+		preference: null,
+		pick: helper.name,
+		target: { tediId: helper.id },
+	},
+	{
+		mode: "picked Workspace agent",
+		preference: helper.id,
+		pick: "Workspace agent",
+		target: { answerer: "agent" },
+	},
+	{
+		mode: "remembered tedi",
+		preference: helper.id,
+		target: { tediId: helper.id },
+	},
+	{
+		mode: "remembered Workspace agent",
+		preference: null,
+		target: { answerer: "agent" },
+	},
+	{
+		mode: "unavailable default",
+		preference: undefined,
+		target: { answerer: "agent" },
+	},
+])(
+	"sends a fresh topic draft to the $mode recipient",
+	async ({ mode, preference, pick, target }) => {
+		const chat = await mountTopics(`/chat?workspace=${desktop.id}`, preference);
+		const { host, recipient, desktopDraft } = chat;
+		await act(async () => {
+			chat.setWorkspace(desktop);
+			if (mode === "unavailable default") {
+				chat.setPreference();
+				chat.setTedi({ ...lead, status: "paused" });
+			}
+		});
+		if (pick) {
+			const trigger = recipient(
+				`Send to ${preference === null ? "Workspace agent" : helper.name}`,
+			)!;
+			await act(async () => trigger.click());
+			const option = [
+				...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+			].find((item) => item.textContent?.trim() === pick)!;
+			await act(async () => option.click());
+		}
+		await vi.waitFor(async () => {
+			await act(async () => {});
+			expect(
+				recipient(`Send to ${target.tediId ? helper.name : "Workspace agent"}`),
+			).not.toBeNull();
+		});
+		await fillDraft(host);
+		await act(async () => sendButton(host).click());
+		expect(desktopDraft.calls.filter(([name]) => name === "sendTurn")).toEqual([
+			["sendTurn", { text: "Fresh question", ...target }],
+		]);
 	},
 );
