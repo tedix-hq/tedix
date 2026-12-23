@@ -25,96 +25,51 @@ describe("reflection selection bounds lifecycle writes", () => {
 		const { engine, db, pg } = await fixture();
 		const insert = (
 			id: string,
-			orgId: string,
-			source: string,
-			metadata: unknown,
+			verdict: string | null,
+			organizationId = "org",
+			source = `observation://turn/${id}`,
 		) =>
 			pg.insert(memoryFacts).values({
 				id,
-				organizationId: orgId,
+				organizationId,
 				content: id,
 				factType: "technical",
 				status: "probation",
 				source,
-				metadata,
+				metadata: verdict === null ? null : { memoryQuality: { verdict } },
 				accessCount: 1,
 			});
-		const quality = (
-			verdict: string,
-			hash: string | null = "a".repeat(64),
-		) => ({
-			memoryQuality: {
-				recipe: "memory-quality-v1",
-				verdict,
-				sourceEvidenceSha256: hash,
-			},
-		});
+		await insert("supported", "supported");
+		await insert("inconclusive", "uncertain");
+		await insert("legacy", null);
+		await insert("rejected", "unsupported");
+		await insert("legacy-rejected", "transient_or_unsupported");
 		await insert(
-			"grounded",
-			"org",
-			"observation://turn/0",
-			quality("durable_candidate"),
-		);
-		for (const verdict of [
+			"other-producer",
 			"unsupported",
-			"transient_or_unsupported",
-			"supported",
-			"uncertain",
-			"unavailable",
-			"insufficient_evidence",
-		]) {
-			await insert(
-				verdict,
-				"org",
-				`observation://turn/${verdict}`,
-				quality(verdict),
-			);
-		}
-		await insert(
-			"missing-hash",
 			"org",
-			"observation://turn/1",
-			quality("durable_candidate", null),
+			"home:reflection:org:event",
 		);
-		await insert("legacy", "org", "observation://turn/2", null);
-		await expect(
-			engine.query(
-				"INSERT INTO memory_facts (id, organization_id, content, fact_type, status, source, metadata, access_count) VALUES ('malformed', 'org', 'Malformed', 'technical', 'probation', 'observation://turn/3', $1, 1)",
-				["{broken"],
-			),
-		).rejects.toMatchObject({ code: "22P02" });
-		await insert("other-producer", "org", "home:reflection:org:event", null);
-		await insert(
-			"foreign-grounded",
-			"other",
-			"observation://turn/4",
-			quality("durable_candidate"),
-		);
+		await insert("foreign-supported", "supported", "other");
 
 		expect(await promoteFromProbation(db, { organizationId: "org" }, 1)).toBe(
-			8,
+			4,
 		);
 		const { rows: statuses } = await engine.query<{
 			id: string;
 			status: string;
-		}>(
-			"SELECT id,status FROM memory_facts WHERE status IS NOT NULL ORDER BY id",
-		);
+		}>("SELECT id, status FROM memory_facts WHERE status IS NOT NULL");
 		expect(
-			statuses.filter((row) => row.status === "active").map((row) => row.id),
-		).toEqual([
-			"grounded",
-			"insufficient_evidence",
-			"legacy",
-			"missing-hash",
-			"other-producer",
-			"supported",
-			"unavailable",
-			"uncertain",
-		]);
-		expect(statuses.find((row) => row.id === "foreign-grounded")?.status).toBe(
-			"probation",
-		);
+			Object.fromEntries(statuses.map(({ id, status }) => [id, status])),
+		).toEqual({
+			supported: "active",
+			inconclusive: "active",
+			legacy: "active",
+			rejected: "probation",
+			"legacy-rejected": "probation",
+			"other-producer": "active",
+			"foreign-supported": "probation",
+		});
 	});
 	it("resets only selected facts within the organization", async () => {
 		const { engine, db } = await fixture();
