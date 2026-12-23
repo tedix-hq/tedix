@@ -1,4 +1,4 @@
-import { expect, test } from "vite-plus/test";
+import { expect, test } from "bun:test";
 import { guestMayUseMemory } from "./guest-memory";
 
 test("a personal tedi brings its memory only where nobody but its owner can read", () => {
