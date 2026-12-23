@@ -9,7 +9,7 @@ import {
 	type BrowserEgressDecision,
 	browserToolEgressDecision,
 } from "./browser-egress-policy";
-import { isBrowserInteractionTool } from "./browser-interaction-tools";
+import { isBrowserInteractionTool } from "./browser-interaction-program";
 import {
 	readReleaseManifest,
 	releasePointerUrls,

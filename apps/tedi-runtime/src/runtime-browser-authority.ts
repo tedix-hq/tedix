@@ -6,7 +6,7 @@ import {
 import { type ToolSet } from "ai";
 import type { BrowserBudgetUsage } from "./browser-budget-store-do";
 import { observeChatBrowser } from "./browser-chat-view";
-import { isBrowserInteractionTool } from "./browser-interaction-tools";
+import { isBrowserInteractionTool } from "./browser-interaction-program";
 import { BROWSER_LOGIN_SESSION_KEY } from "./browser-login-session";
 import { createTediBrowserSession } from "./browser-session";
 import { BROWSER_TAKEOVER_GATE_KEY } from "./browser-takeover-gate";

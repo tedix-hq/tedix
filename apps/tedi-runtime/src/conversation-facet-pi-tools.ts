@@ -13,7 +13,7 @@ import { assertFacetToolRegistryAvailable } from "./facet-turn-guard";
 import { codeModeToolModelOutput } from "./codemode-model-output";
 import { computerReadToolModelOutput } from "./computer-read-model-output";
 import { computerExecutionModelOutput } from "./computer-execution-model-output";
-import { browserScreenshotModelOutput } from "./browser-interaction-tools";
+import { browserScreenshotModelOutput } from "./browser-interaction-program";
 import { DelegationBudgetGate } from "./delegation-budget";
 import type { ConversationFacet } from "./conversation-facet";
 

@@ -3,7 +3,7 @@ import { computerExecutionModelOutput } from "./computer-execution-model-output"
 import { asSchema, type ToolSet } from "ai";
 import { codeModeToolModelOutput } from "./codemode-model-output";
 import { computerReadToolModelOutput } from "./computer-read-model-output";
-import { browserScreenshotModelOutput } from "./browser-interaction-tools";
+import { browserScreenshotModelOutput } from "./browser-interaction-program";
 
 export interface FacetToolDescriptor {
 	name: string;

@@ -3,7 +3,7 @@ import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { callRpc, serviceBindingFetch } from "@tedix/api-client/internal";
 import { traceBundleId } from "@tedix/context-core/harness-version";
 import { getTediRuntimeApproval } from "@tedix/db/queries/tedi-runtime-bootstrap";
-import { isBrowserInteractionTool } from "./browser-interaction-tools";
+import { isBrowserInteractionTool } from "./browser-interaction-program";
 import { browserLoginFromApproval } from "./browser-login-session";
 import {
 	BROWSER_TAKEOVER_GATE_KEY,
