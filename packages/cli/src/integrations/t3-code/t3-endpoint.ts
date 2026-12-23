@@ -6,7 +6,8 @@ import { laneChildEnv } from "../../lane-child-env";
 import { sessionStatementFailure } from "../../agent-failure";
 import { agentProcess } from "../../agent-process";
 import { answerDeadline } from "../../answer-deadline";
-import { T3Connection, T3Slow, T3Unavailable } from "./t3-connection";
+import { T3Connection } from "./t3-connection";
+import { T3Slow, T3Unavailable } from "./t3-connection-types";
 import { sessionSchema } from "./t3-schemas";
 
 export const minimumT3Version = "0.1.13";

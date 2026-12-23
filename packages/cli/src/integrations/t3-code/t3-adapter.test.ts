@@ -10,7 +10,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { t3AgentIdentity } from "./t3-adapter";
 import { answerDeadline } from "../../answer-deadline";
-import { T3Connection, T3Unavailable } from "./t3-connection";
+import { T3Connection } from "./t3-connection";
+import { T3Unavailable } from "./t3-connection-types";
 import {
 	isCompatibleT3Version,
 	isT3StatementFailure,

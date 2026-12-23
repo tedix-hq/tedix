@@ -8,7 +8,7 @@ import { agentFailure } from "../../agent-failure";
 import { AgentEvents } from "../../agent-runtime";
 import type { T3Adapter } from "../../t3";
 import { stopRetainedT3Turn } from "./t3-retained-turn";
-import { T3Unavailable } from "./t3-connection";
+import { T3Unavailable } from "./t3-connection-types";
 import {
 	endpointCache,
 	minimumT3Version,

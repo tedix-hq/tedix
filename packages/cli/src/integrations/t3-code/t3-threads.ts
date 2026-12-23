@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { z } from "zod";
 import type { T3TurnReceipt } from "../../t3";
-import { T3Unavailable } from "./t3-connection";
+import { T3Unavailable } from "./t3-connection-types";
 import {
 	connection,
 	isT3StatementFailure,

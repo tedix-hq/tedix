@@ -2,7 +2,7 @@ import { readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { z } from "zod";
 import type { T3TurnReceipt } from "../../t3";
-import { T3Slow, T3Unavailable } from "./t3-connection";
+import { T3Slow, T3Unavailable } from "./t3-connection-types";
 import { connection, t3Cli, t3Endpoint, t3Rpc } from "./t3-endpoint";
 import { id, projectionSchema, threadSchema } from "./t3-schemas";
 

@@ -2,7 +2,7 @@ import { LaneTelemetryInputSchema } from "@tedix/api-contract/schemas/work-agent
 import type { AgentFailure, AgentTurnTelemetry } from "../../agent-adapter";
 import { agentFailure, sessionStatementFailure } from "../../agent-failure";
 import type { T3TurnReceipt } from "../../t3";
-import { T3Unavailable } from "./t3-connection";
+import { T3Unavailable } from "./t3-connection-types";
 import { connection } from "./t3-endpoint";
 import { t3Idle } from "./t3-quota";
 import type { T3ThreadState } from "./t3-schemas";

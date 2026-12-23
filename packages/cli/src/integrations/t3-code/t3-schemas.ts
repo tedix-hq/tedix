@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { pendingBackgroundTasksSchema } from "./t3-connection";
+import { pendingBackgroundTasksSchema } from "./t3-connection-types";
 import { usageWindow } from "./t3-quota";
 
 const providerId = z
