@@ -3502,6 +3502,7 @@ test("linked Work status distinguishes holds, lease progress, and delivery", () 
 		disposition: "accepted" as const,
 		dispatchState: "ready" as const,
 		executorType: "external_agent" as const,
+		executorId: "codex",
 		acceptedAt: startedAt,
 		completedAt: null,
 		cancelledAt: null,
@@ -3514,6 +3515,7 @@ test("linked Work status distinguishes holds, lease progress, and delivery", () 
 		wait: false,
 		delivery: null,
 		reports: [],
+		describeRunners: true,
 		attempt: undefined,
 	};
 	const lane: DispatcherHealthReportRow = {
@@ -3596,6 +3598,48 @@ test("linked Work status distinguishes holds, lease progress, and delivery", () 
 			}).state,
 		).toBe("queued");
 	}
+	const queuedWith = (patch: Partial<DispatcherHealthReportRow>) =>
+		projectConversationWorkStatus({ ...base, reports: [{ ...lane, ...patch }] })
+			.explanation;
+	expect(queuedWith({})).toContain("A matching runner is online");
+	// A stale report and another tool's runner both leave this runner unknown.
+	for (const patch of [
+		{ observedAt: "2026-12-19T00:00:00.000Z" },
+		{ executor: "opencode" },
+	])
+		expect(queuedWith(patch)).toContain("No matching runner has reported");
+	const troubled = queuedWith({
+		topReason: "network.provider_reachability failed for private-host",
+		topReasonCount: 1,
+	});
+	expect(troubled).toContain("not confirmed as the reason");
+	expect(troubled).not.toContain("private-host");
+	const skipped = (reason: string) =>
+		projectConversationWorkStatus({
+			...base,
+			reports: [
+				{
+					...lane,
+					duty: {
+						...lane.duty!,
+						skips: {
+							observedAt: sampleAt,
+							entries: [{ workItemId, reason, since: startedAt }],
+						},
+					},
+				},
+			],
+		});
+	expect(
+		skipped("network.provider_reachability failed for private-host"),
+	).toMatchObject({
+		state: "blocked",
+		explanation: expect.stringContaining("cannot reach its AI provider"),
+	});
+	expect(
+		skipped("Work outside the runner project must name a matching repository")
+			.state,
+	).toBe("queued");
 	const report = {
 		...lane,
 		duty: {

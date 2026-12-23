@@ -36,6 +36,9 @@ export function workLinkKey(conversationId: string, workItemId: string) {
 	return `work-link:${conversationId}:${workItemId}`;
 }
 
+/** After a day in the queue, a card stops describing runners it no longer samples. */
+const QUEUE_SAMPLING_MS = 24 * 60 * 60 * 1000;
+
 function diagnosticUnavailable(error: unknown) {
 	workspaceLog.warn("Linked Work diagnostics are unavailable", {
 		event: "workspace.work_diagnostics_unavailable",
@@ -108,10 +111,16 @@ export async function readConversationWorkCard(
 			: null,
 	]);
 	const question = ask || checkAsk;
+	const queuedMs =
+		!attempt && item.acceptedAt
+			? Date.parse(now) - Date.parse(item.acceptedAt)
+			: NaN;
+	const sampleQueue = Boolean(settings && queuedMs < QUEUE_SAMPLING_MS);
 	const status = projectConversationWorkStatus({
 		item,
 		attempt,
 		reports: reports ?? [],
+		describeRunners: Boolean(reports && sampleQueue),
 		wait: question
 			? "person"
 			: runBlock &&
@@ -128,13 +137,16 @@ export async function readConversationWorkCard(
 		freshAfter,
 	});
 	const leaseEnd = Date.parse(attempt?.expiresAt ?? "");
-	// Runner diagnostics can change without a Work event. Only sample during a known lease.
+	// Runner diagnostics can change without a Work event. Only sample during a
+	// known lease, or while a new task is queued, so its runner text can expire.
 	const reconcileAt =
 		!attempt?.outcome && leaseEnd > Date.parse(now)
 			? settings && attempt?.runtimeState === "running"
 				? Math.min(leaseEnd, Date.parse(now) + 60_000)
 				: leaseEnd
-			: undefined;
+			: settings && sampleQueue
+				? Date.parse(now) + settings.reportStaleAfterSeconds * 1000
+				: undefined;
 	const reviewMetadata = review ? review.metadata : null;
 	const verdict =
 		reviewMetadata?.reviewVerdict ??

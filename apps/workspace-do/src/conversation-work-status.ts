@@ -70,12 +70,86 @@ function runnerHold(detail: string): State {
 			explanation: "The runner reports a usage or budget hold.",
 			nextAction: openWork,
 		};
+	if (/network\.provider_reachability/i.test(detail))
+		return {
+			state,
+			reason: "runner_hold",
+			explanation:
+				"The runner cannot reach its AI provider, so it has not started this task.",
+			nextAction: "The runner checks again by itself. Do not start it twice.",
+		};
+	if (/^Waiting for an eligible routing decision/i.test(detail))
+		return {
+			state,
+			reason: "runner_hold",
+			explanation: "The runner has no AI model it may use for this task yet.",
+			nextAction:
+				"The runner tries again by itself. Open Work to see why or choose another runner.",
+		};
 	return {
 		state,
 		reason: "runner_hold",
 		explanation: "A runner reported a hold for this Work.",
 		nextAction: openWork,
 	};
+}
+
+/** A runner that this task is not meant for says nothing about its wait. */
+const NOT_THIS_RUNNER =
+	/^Work (?:outside the runner project|is not assigned to|requires the \S+ repository)/i;
+
+/**
+ * What the runners that could take a queued task last reported. This is their
+ * general state; only a skip that names the task confirms why it waits.
+ */
+function queuedForRunner(
+	executor: string | null,
+	reports: readonly DispatcherHealthReportRow[],
+	observedAt: string,
+): Pick<State, "explanation" | "nextAction"> {
+	const lanes = reports.filter(
+		(report) =>
+			report.duty?.kind === "service" &&
+			(executor === "any-local"
+				? report.executor !== "supervisor"
+				: report.executor === executor),
+	);
+	const queued = "Queued for a runner. No run has started yet.";
+	if (!lanes.length)
+		return {
+			explanation: `${queued} No matching runner has reported recently.`,
+			nextAction:
+				"Check that the runner’s computer is awake and Tedix is open. The task stays queued.",
+		};
+	const running = lanes.filter((report) => report.running);
+	if (!running.length)
+		return {
+			explanation: `${queued} The matching runner is turned off.`,
+			nextAction:
+				"Turn the runner on, or open Work to choose another. The task stays queued.",
+		};
+	const troubled = (report: DispatcherHealthReportRow) =>
+		Boolean(
+			report.duty?.dispatcherHoldReason ||
+			report.duty?.admission?.holdReason ||
+			/network\.provider_reachability/i.test(report.topReason ?? "") ||
+			report.duty?.providers?.some(
+				(provider) =>
+					provider.id === report.executor &&
+					(!provider.connected ||
+						(provider.backoffUntil && provider.backoffUntil > observedAt)),
+			),
+		);
+	return running.every(troubled)
+		? {
+				explanation: `${queued} The matching runner is online but reports a problem. It is not confirmed as the reason this task waits.`,
+				nextAction:
+					"Open Computers to check the runner. The task stays queued.",
+			}
+		: {
+				explanation: `${queued} A matching runner is online.`,
+				nextAction: "The runner picks it up by itself. Do not start it twice.",
+			};
 }
 
 const readinessExplanation = {
@@ -100,6 +174,7 @@ export function projectConversationWorkStatus({
 	item,
 	attempt,
 	reports,
+	describeRunners,
 	wait,
 	readiness,
 	delivery,
@@ -112,6 +187,7 @@ export function projectConversationWorkStatus({
 		| "disposition"
 		| "dispatchState"
 		| "executorType"
+		| "executorId"
 		| "acceptedAt"
 		| "completedAt"
 		| "cancelledAt"
@@ -130,6 +206,8 @@ export function projectConversationWorkStatus({
 		  >
 		| undefined;
 	reports: readonly DispatcherHealthReportRow[];
+	/** False when reports could not be read or are no longer sampled. */
+	describeRunners: boolean;
 	wait: boolean | "approval" | "person";
 	readiness?: string;
 	delivery: ConversationWorkStatus["delivery"];
@@ -148,7 +226,10 @@ export function projectConversationWorkStatus({
 				skips.observedAt >= freshAfter &&
 				(!updatedAt || skips.observedAt >= updatedAt) &&
 				skips.observedAt <= observedAt
-					? skips.entries.find(({ workItemId }) => workItemId === item.id)
+					? skips.entries.find(
+							({ workItemId, reason }) =>
+								workItemId === item.id && !NOT_THIS_RUNNER.test(reason),
+						)
 					: undefined;
 			return report.observedAt >= freshAfter &&
 				report.observedAt <= observedAt &&
@@ -354,17 +435,31 @@ export function projectConversationWorkStatus({
 			nextAction: openWork,
 		};
 	} else {
+		const queued =
+			item.disposition === "accepted" &&
+			item.executorType === "external_agent" &&
+			item.dispatchState === "ready" &&
+			!attempt;
 		status = {
 			state: "queued",
 			explanation:
 				item.disposition !== "accepted"
 					? "Work is waiting to be accepted."
-					: item.executorType === "external_agent" &&
-						  item.dispatchState === "ready" &&
-						  !attempt
+					: queued
 						? "Queued for a runner. No run has started yet."
 						: "Waiting for a runner. The wait reason is unknown.",
 			nextAction: openWork,
+			...(queued &&
+				describeRunners &&
+				queuedForRunner(
+					item.executorId,
+					reports.filter(
+						(report) =>
+							report.observedAt >= freshAfter &&
+							report.observedAt <= observedAt,
+					),
+					observedAt,
+				)),
 		};
 		progressAt = utc(item.acceptedAt);
 		progress = progressAt ? "Work was accepted" : null;
