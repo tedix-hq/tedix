@@ -78,7 +78,7 @@ async function fixture(observe?: (query: string) => void): Promise<DbClient> {
 	await engine.exec(`
   DROP TRIGGER work_attempt_admission_insert_guard ON work_attempts;
   INSERT INTO organizations (id, name, slug) VALUES ('${ORG}', 'Example', 'example'), ('${OTHER_ORG}', 'Other', 'other');
-  INSERT INTO work_items (id, org_id, title, disposition, created_at, updated_at) VALUES ('${WORK_ITEM}', '${ORG}', 'Example', 'proposed', '${NOW}', '${NOW}');
+  INSERT INTO work_items (id, org_id, title, disposition, created_at, updated_at, admission_spec_revision) VALUES ('${WORK_ITEM}', '${ORG}', 'Example', 'proposed', '${NOW}', '${NOW}', 'fixture-revision');
  `);
 	for (const id of ["key-1", "key-derived-reviewer", "key-reviewer"])
 		await engine.query(

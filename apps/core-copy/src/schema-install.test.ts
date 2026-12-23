@@ -71,14 +71,21 @@ test("upgrades a populated database from an older release without losing rows", 
 		await sql`INSERT INTO organizations (id, name, slug) VALUES ('org_upgrade', 'Upgrade Cooperative', 'upgrade-cooperative')`;
 		await sql`INSERT INTO projects (id, org_id, key, name, created_at)
 			VALUES ('project_upgrade', 'org_upgrade', 'UP', 'Upgrade', '2026-12-01T00:00:00.000Z')`;
+		await sql`INSERT INTO work_items (id, org_id, project_id, title, created_at)
+			VALUES ('old_work', 'org_upgrade', 'project_upgrade', 'Imported', '2026-12-01T00:00:00.000Z')`;
 
 		// The production upgrade order: regular migrations, then held ones by name.
 		const regular = await applySchema(query, { regularOnly: true });
 		const held = deferredIn(CORE_COPY_MIGRATIONS.slice(-15));
 		expect(regular.applied).toHaveLength(15 - held.length);
+		await sql`INSERT INTO work_items (id, org_id, title, created_at)
+			VALUES ('pre_enforcement', 'org_upgrade', 'Before enforcement', '2026-12-01T00:00:00.000Z')`;
 		if (held.length) await applySchema(query, { deferredOnly: held });
 		expect((await applySchema(query, {})).applied).toEqual([]);
 
+		expect(
+			await sql`UPDATE work_items SET title = 'Edited' WHERE id = 'old_work' RETURNING admission_spec_revision`,
+		).toEqual([{ admission_spec_revision: "legacy" }]);
 		expect(
 			await sql`SELECT p.key, o.slug FROM projects p JOIN organizations o ON o.id = p.org_id`,
 		).toEqual([{ key: "UP", slug: "upgrade-cooperative" }]);

@@ -171,4 +171,10 @@ export const DEFERRED_BUNDLED_MIGRATIONS: Readonly<
 		sha256: "b06950f68a3f089a08315c7cced73655c7ab356f95d4c89b43f5cef4b5c4a401",
 		reason: "Review the commitment wake writer triggers before applying them",
 	}),
+	"20261223161450_restore_core_integrity_guards": Object.freeze({
+		name: "20261223161450_restore_core_integrity_guards",
+		sha256: "a17bb72c49e28c25a04cfb49eab028d11fef3469081e46a6da0809bf33ef4978",
+		reason:
+			"Validate existing records and obtain database owner approval before enforcement",
+	}),
 });

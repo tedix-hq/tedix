@@ -34,8 +34,8 @@ async function fixture() {
 		[RUN, ORG],
 	);
 	await engine.query(
-		`INSERT INTO work_items (id, org_id, title, created_at, updated_at)
-		 VALUES ($1, $2, 'Work', '2026-09-24', '2026-09-24')`,
+		`INSERT INTO work_items (id, org_id, title, created_at, updated_at, admission_spec_revision)
+		 VALUES ($1, $2, 'Work', '2026-09-24', '2026-09-24', 'fixture-revision')`,
 		[WORK, ORG],
 	);
 	return db;

@@ -14,8 +14,8 @@ it("carries an organization's alarm checkpoint across Postgres dispatcher ticks"
 				'{"dispatcherHealth":{"alarmIntervalMinutes":30}}');
 			INSERT INTO policy_packs(id,organization_id,name,slug,status,version,definition,published_at)
 			VALUES ('pack','org','Pack','pack','active',1,'{"kernelRequestCoordinator":{"enabled":true}}','2026-01-01T00:00:00.000Z');
-			INSERT INTO work_items(id,org_id,title,created_at,accepted_at,disposition,accountable_owner_type,accountable_owner_id,executor_id,dispatch_state)
-			VALUES ('ready','org','Ready','${now}','${now}','accepted','user','owner','codex','ready');
+			INSERT INTO work_items(id,org_id,title,created_at,accepted_at,disposition,accountable_owner_type,accountable_owner_id,executor_id,dispatch_state,admission_spec_revision)
+			VALUES ('ready','org','Ready','${now}','${now}','accepted','user','owner','codex','ready','fixture-revision');
 		`);
 		const scheduledTime = Date.parse(now);
 		const page = await readDispatcherHealthPage(db, "test", scheduledTime);

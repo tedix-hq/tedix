@@ -31,8 +31,8 @@ async function fkFixture() {
 		VALUES ('tedi-cto', 'org_tedix', 'CTO', 'cto'),
 		       ('tedi-devops', 'org_tedix', 'DevOps', 'devops'),
 		       ('new-participant', 'org_tedix', 'Participant', 'participant');
-		INSERT INTO work_items (id, org_id, title, created_at, updated_at)
-		VALUES ('work-1', 'org_tedix', 'Work', '2026-06-14', '2026-06-14');
+		INSERT INTO work_items (id, org_id, title, created_at, updated_at, admission_spec_revision)
+		VALUES ('work-1', 'org_tedix', 'Work', '2026-06-14', '2026-06-14', 'fixture-revision');
 	`);
 	return fixture;
 }
@@ -475,7 +475,6 @@ describe("appendParticipantsToLeaseBundle", () => {
 			),
 		).resolves.toMatchObject({ ok: false, reason: "not_lease_lead" });
 	});
-
 });
 
 describe("releaseWorkstationLeaseBundle", () => {

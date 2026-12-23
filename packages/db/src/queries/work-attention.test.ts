@@ -404,6 +404,7 @@ it("reads Postgres Attention JSON and hides private runs and asks from other vie
 				orgId: "org-example",
 				projectId: "project",
 				title: "Red Ship",
+				admissionSpecRevision: "spec-red",
 				createdAt: at,
 				deadline: since,
 				metadata: {
@@ -415,6 +416,7 @@ it("reads Postgres Attention JSON and hides private runs and asks from other vie
 				id: "ordinary",
 				orgId: "org-example",
 				title: "Ordinary",
+				admissionSpecRevision: "spec-ordinary",
 				createdAt: new Date(Date.parse(at) + 1000).toISOString(),
 				deadline: since,
 				metadata: { repositoryObserver: false },

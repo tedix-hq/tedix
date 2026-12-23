@@ -609,6 +609,7 @@ it("resolves factory bindings and credits delivery separately from probes on fai
 				projectId: "p-docs",
 				title: "Health",
 				sourceIntentId: "factory:docs:health",
+				admissionSpecRevision: "spec-health",
 				createdAt: "2026-10-01",
 			},
 			{
@@ -616,6 +617,7 @@ it("resolves factory bindings and credits delivery separately from probes on fai
 				orgId: ORG,
 				projectId: "p-docs",
 				title: "Delivery",
+				admissionSpecRevision: "spec-delivered",
 				createdAt: "2026-10-15T06:20:00.000Z",
 			},
 		]);
