@@ -32,31 +32,12 @@ import {
 	workItemRelations,
 	workItems,
 } from "../../schema/work-items";
-
-const NULL_SOURCE_FIELD = sql`NULL`;
-
-/** Every phase projects the same raw, uniquely named Source columns. */
-function sourceFields(fields: {
-	id: SQLWrapper;
-	at: SQLWrapper;
-	subjectId: SQLWrapper;
-	targetId?: SQLWrapper;
-	extraId?: SQLWrapper;
-	data?: SQLWrapper;
-}) {
-	return {
-		id: sql<string>`${fields.id}`.as("id"),
-		at: sql<string>`${fields.at}`.as("at"),
-		subjectId: sql<string | null>`${fields.subjectId}`.as("subjectId"),
-		targetId: sql<string | null>`${fields.targetId ?? NULL_SOURCE_FIELD}`.as(
-			"targetId",
-		),
-		extraId: sql<string | null>`${fields.extraId ?? NULL_SOURCE_FIELD}`.as(
-			"extraId",
-		),
-		data: sql<string | null>`${fields.data ?? NULL_SOURCE_FIELD}`.as("data"),
-	};
-}
+import {
+	cancelledCardMetadataField,
+	evidenceTargetKindField,
+	sourceFields,
+	userIdField,
+} from "./source-fields";
 
 /** These scans use the existing tenant indexes and a stable primary-key cursor. */
 export async function readBackfillSources(
@@ -82,8 +63,8 @@ export async function readBackfillSources(
 						at: c.createdAt,
 						subjectId: c.id,
 						targetId: w.id,
-						extraId: sql`CASE WHEN ${c.targetType}='user' THEN ${c.targetId} END`,
-						data: sql`CASE WHEN ${c.status}='cancelled' THEN ${coreStore(db) === "postgres" ? sql`${c.metadata}::text` : c.metadata} END`,
+						extraId: userIdField(c.targetType, c.targetId),
+						data: cancelledCardMetadataField(db, c.status, c.metadata),
 					}),
 				)
 				.from(c)
@@ -196,7 +177,7 @@ export async function readBackfillSources(
 						id: w.id,
 						at: w.createdAt,
 						subjectId: w.id,
-						targetId: sql`CASE WHEN ${w.accountableOwnerType}='user' THEN ${w.accountableOwnerId} END`,
+						targetId: userIdField(w.accountableOwnerType, w.accountableOwnerId),
 					}),
 				)
 				.from(w)
@@ -233,7 +214,7 @@ export async function readBackfillSources(
 						id: comment.id,
 						at: comment.createdAt,
 						subjectId: w.id,
-						targetId: sql`CASE WHEN ${comment.authorType}='user' THEN ${comment.authorId} END`,
+						targetId: userIdField(comment.authorType, comment.authorId),
 					}),
 				)
 				.from(comment)
@@ -307,7 +288,7 @@ export async function readBackfillSources(
 						at: e.submittedAt,
 						subjectId: w.id,
 						targetId,
-						extraId: sql`CASE WHEN ${target.id} IS NULL THEN 'output' ELSE 'work_item' END`,
+						extraId: evidenceTargetKindField(target.id),
 					}),
 				)
 				.from(e)
