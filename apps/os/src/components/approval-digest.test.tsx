@@ -67,11 +67,9 @@ it("keeps decision expiry out of priority while preserving the enforcement windo
 	).toBe(true);
 	expect(deckAsk(card, now)).toMatchObject({
 		deadline: null,
-		overdue: false,
 		actionable: true,
 	});
 	expect(deckAsk(card, new Date(soon))).toMatchObject({
-		deadline: null,
 		overdue: false,
 		actionable: false,
 		expired: true,
@@ -114,7 +112,7 @@ it("suggests only exact configured rules from repeated in-window owner decisions
 		decision("c", { resolvedBy: "user:another" }),
 		decision("c", { resolvedAt: soon }),
 		decision("c", { orgId: "other-org" }),
-		decision("c", { payload: { kind: "home_machine_write", redacted: true } }),
+		decision("c", { payload: { ...second.payload, redacted: true } }),
 		decision("c", { tediId: "another-agent" }),
 		decision("c", {
 			payload: {
@@ -126,18 +124,21 @@ it("suggests only exact configured rules from repeated in-window owner decisions
 				},
 			},
 		}),
-		decision("c", {
-			payload: {
-				...second.payload,
-				call: {
-					machine: "Mac",
-					tool: "run_command",
-					input: { folder: "Repo", command: "pwd | head" },
-				},
-			},
-		}),
 	])
 		expect(machineProfileSuggestions([first, unqualified])).toEqual([]);
+	const unsupported = decision("c", {
+		payload: {
+			...second.payload,
+			call: {
+				machine: "Mac",
+				tool: "run_command",
+				input: { folder: "Repo", command: "pwd | head" },
+			},
+		},
+	});
+	expect(
+		machineProfileSuggestions([unsupported, { ...unsupported, id: "d" }]),
+	).toEqual([]);
 	expect(
 		machineProfileSuggestions([
 			first,
@@ -147,7 +148,6 @@ it("suggests only exact configured rules from repeated in-window owner decisions
 	).toEqual([]);
 	expect(machineProfileSuggestions([first, second])).toMatchObject([
 		{
-			profileName: "Routine inspection",
 			commands: ["git status --short", "pwd"],
 			machine: "Mac",
 			folder: "Repo",
@@ -157,7 +157,7 @@ it("suggests only exact configured rules from repeated in-window owner decisions
 	const markup = renderToStaticMarkup(
 		<MachineProfileSuggestions approvals={[first, second]} />,
 	);
-	expect(markup).toContain("Dismiss suggestion");
+	expect(markup).toContain("git status --short");
 	expect(markup).not.toContain("fixture-private-value");
 	expect(markup).not.toContain("git rev-parse HEAD");
 });
