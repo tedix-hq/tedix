@@ -3,30 +3,29 @@ import { expect, it } from "vite-plus/test";
 import { isReadOnlyToolCall } from "./read-only-tool-call";
 import type { ResolvedApp } from "./resolution-types";
 
-const readCall = JSON.stringify({
-	jsonrpc: "2.0",
-	id: 1,
-	method: "tools/call",
-	params: { name: "example__read_messages" },
-});
-
-it("recognizes a read-only tool call within the body limit", async () => {
-	const request = new Request("https://example.com/mcp", {
+function toolCall(name: string) {
+	return new Request("https://example.com/mcp", {
 		method: "POST",
-		body: readCall,
+		body: JSON.stringify({
+			jsonrpc: "2.0",
+			id: 1,
+			method: "tools/call",
+			params: { name },
+		}),
 	});
+}
 
+it("recognizes a read but stops early when the same call exceeds the body limit", async () => {
+	const request = toolCall("example__read_messages");
 	expect(await isReadOnlyToolCall(request, null)).toBe(true);
-	expect(await request.text()).toBe(readCall);
-});
 
-it("rejects an oversized streamed tool call before reading its whole body", async () => {
+	const prefix = new Uint8Array(await request.arrayBuffer());
 	const padding = new Uint8Array(MCP_REQUEST_BODY_MAX_BYTES / 4).fill(0x20);
 	const totalPaddingChunks = 12;
 	let paddingChunksRead = 0;
 	const body = new ReadableStream<Uint8Array>({
 		start(controller) {
-			controller.enqueue(new TextEncoder().encode(readCall));
+			controller.enqueue(prefix);
 		},
 		pull(controller) {
 			controller.enqueue(padding);
@@ -38,17 +37,14 @@ it("rejects an oversized streamed tool call before reading its whole body", asyn
 		body,
 		duplex: "half",
 	};
-	const request = new Request("https://example.com/mcp", init);
+	const oversized = new Request(request.url, init);
 
-	expect(await isReadOnlyToolCall(request, null)).toBe(false);
+	expect(await isReadOnlyToolCall(oversized, null)).toBe(false);
 	expect(paddingChunksRead).toBeLessThan(totalPaddingChunks);
 });
 
 it("recognizes the built-in catalog only on a gateway that serves it", async () => {
-	const request = new Request("https://example.com/mcp", {
-		method: "POST",
-		body: readCall.replace("example__read_messages", "get_native_tool_schema"),
-	});
+	const request = toolCall("get_native_tool_schema");
 	const mcpConfig = {
 		codeMode: true,
 		authMode: "authenticated",
@@ -63,7 +59,6 @@ it("recognizes the built-in catalog only on a gateway that serves it", async () 
 		tools: [],
 	};
 
-	expect(await isReadOnlyToolCall(request, gateway)).toBe(true);
 	expect(
 		await isReadOnlyToolCall(request, {
 			...gateway,
@@ -73,4 +68,5 @@ it("recognizes the built-in catalog only on a gateway that serves it", async () 
 			},
 		}),
 	).toBe(false);
+	expect(await isReadOnlyToolCall(request, gateway)).toBe(true);
 });
