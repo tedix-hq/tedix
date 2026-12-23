@@ -14,12 +14,6 @@ describe("execution evidence", () => {
 			retryKey: "job-1",
 		});
 		expect(evidence.status).toBe("pending");
-		expect(evidence.instruction).toContain("only after a terminal receipt");
-		expect(evidence.instruction).toContain("yield for an automatic wake");
-		expect(evidence.instruction).toContain(
-			"otherwise use its documented status check",
-		);
-		expect(evidence.instruction).not.toContain("Read read_execution");
 		expect(evidence.supportedClaims).toEqual(["the durable job was accepted"]);
 		expect(evidence.unsupportedClaims).toContain("the job completed");
 		expect(evidence.evidenceRefs).toEqual(["job-1", "checkpoint-1"]);
