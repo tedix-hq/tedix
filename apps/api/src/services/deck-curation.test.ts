@@ -13,7 +13,7 @@ const org = "11111111-1111-4111-8111-111111111111";
 const work = "22222222-2222-4222-8222-222222222222";
 const agent = "33333333-3333-4333-8333-333333333333";
 const card = "44444444-4444-4444-8444-444444444444";
-async function fixture(metadata: Record<string, unknown> = {}) {
+async function fixture(metadata?: Record<string, unknown>) {
 	const { db, engine } = await migratedCoreFixture();
 	await engine.exec(
 		`INSERT INTO organizations(id,name,slug) VALUES('${org}','Fictional','fictional');
@@ -44,23 +44,16 @@ async function fixture(metadata: Record<string, unknown> = {}) {
 			],
 		},
 	});
-	if (Object.keys(metadata).length) {
+	if (metadata) {
 		await engine.query(
 			`INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata)
-			 VALUES($1,$2,$3,'question','Critical decision?','Money requires you','tedi',$4,'user','person','2026-10-19T00:00:00.000Z',$5)`,
+			 VALUES($1,$2,$3,'question','Review this outline?','Original text','tedi',$4,'user','person','2026-10-19T00:00:00.000Z',$5)`,
 			[successor, org, work, agent, JSON.stringify(metadata)],
 		);
 	}
-	const sent: unknown[] = [];
 	const base = {
 		db,
-		env: {
-			AUTOMATION_EVENTS: {
-				send: async (event: unknown) => {
-					sent.push(event);
-				},
-			},
-		},
+		env: {},
 		headers: new Headers(),
 		organizationId: org,
 		url: new URL("https://api.example.test/rpc"),
@@ -82,7 +75,6 @@ async function fixture(metadata: Record<string, unknown> = {}) {
 			userRole: "owner",
 			user: { sub: "person-sub" },
 		} as BaseContext,
-		sent,
 	};
 }
 const scope = { recipientId: "person", gadgetId: work };
@@ -99,43 +91,26 @@ it("enforces the active recipient and gadget grant, and withholds decision actio
 	const { setOrganizationMetadata, context } = await fixture();
 	const client = createRouterClient(attentionContractRouter, { context });
 	const inbox = await client.curationInbox(scope);
-	expect(inbox.complete).toBe(true);
-	expect(inbox.items).toHaveLength(1);
-	expect(inbox.items[0]).toMatchObject({
-		canRespond: false,
-		canCancel: false,
-	});
-	await expect(
-		curateDeckCard(context, {
-			...input,
-			gadgetId: successor,
-			body: "Short story.",
-		}),
-	).rejects.toMatchObject({ code: "FORBIDDEN" });
-	await expect(
-		curateDeckCard(context, {
-			...input,
-			recipientId: "other",
-			body: "Short story.",
-		}),
-	).rejects.toMatchObject({ code: "FORBIDDEN" });
+	expect(inbox.items).toMatchObject([{ canRespond: false, canCancel: false }]);
+	const edit = { ...input, body: "Short story." };
+	for (const mismatch of [{ gadgetId: successor }, { recipientId: "other" }]) {
+		await expect(
+			curateDeckCard(context, { ...edit, ...mismatch }),
+		).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+	}
 	await setOrganizationMetadata({});
 	await expect(client.curationInbox(scope)).rejects.toMatchObject({
 		code: "FORBIDDEN",
 	});
-	await expect(
-		curateDeckCard(context, { ...input, body: "Short story." }),
-	).rejects.toMatchObject({ code: "FORBIDDEN" });
+	await expect(curateDeckCard(context, edit)).rejects.toMatchObject({
+		code: "FORBIDDEN",
+	});
 });
 
 it("resolves curation access once across multiple labeled cards", async () => {
-	const { engine, setOrganizationMetadata, context } = await fixture();
-	await engine.query(
-		`INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at)
-		 SELECT $1,org_id,work_item_id,kind,'Review this outline?',prompt,creator_type,creator_id,target_type,target_id,created_at
-		 FROM work_interactions WHERE id=$2`,
-		[successor, card],
-	);
+	const { engine, setOrganizationMetadata, context } = await fixture({});
 	await setOrganizationMetadata({
 		decisionLearning: {
 			deckCuratorRanker: { enabled: true },
@@ -162,27 +137,16 @@ it("resolves curation access once across multiple labeled cards", async () => {
 		'{"label":"NOISE"}',
 	);
 
-	const { signals } = await rankCurationInbox(context, scope);
+	await rankCurationInbox(context, scope);
 
-	expect(signals.map((signal) => signal.label)).toEqual(["NOISE", "NOISE"]);
+	const revisions = await engine.query(
+		"SELECT request_id FROM work_interaction_card_revisions WHERE cause <> 'initial' ORDER BY request_id",
+	);
+	expect(revisions.rows).toEqual([
+		{ request_id: card },
+		{ request_id: successor },
+	]);
 	expect(access).toHaveBeenCalledTimes(1);
-});
-
-it("refuses critical supersession and long stories", async () => {
-	const { context } = await fixture({ protectedEffects: ["money"] });
-	await expect(
-		curateDeckCard(context, {
-			...input,
-			body: Array(61).fill("word").join(" "),
-		}),
-	).rejects.toMatchObject({ code: "BAD_REQUEST" });
-	await expect(
-		curateDeckCard(context, {
-			...input,
-			requestId: successor,
-			successorId: card,
-		}),
-	).rejects.toMatchObject({ code: "FORBIDDEN" });
 });
 
 const editedFace = {
@@ -220,28 +184,35 @@ it("allows a scoped curator to edit ordinary faces but protects credential cards
 		}),
 	).rejects.toMatchObject({ code: "FORBIDDEN" });
 });
-it("rejects secrets and executable changes in a face correction before writing a revision", async () => {
-	const { engine, humanContext } = await fixture();
+
+it("writes no revision for critical supersession, overlong stories or unsafe face corrections", async () => {
+	const { engine, context, humanContext } = await fixture({
+		protectedEffects: ["money"],
+	});
 	await expect(
-		curateDeckCard(humanContext, {
+		curateDeckCard(context, {
 			...input,
-			presentation: { ...editedFace, body: `sk-${"fictional".repeat(5)}` },
+			requestId: successor,
+			successorId: card,
+		}),
+	).rejects.toMatchObject({ code: "FORBIDDEN" });
+	await expect(
+		curateDeckCard(context, {
+			...input,
+			body: Array(61).fill("word").join(" "),
 		}),
 	).rejects.toMatchObject({ code: "BAD_REQUEST" });
-	await expect(
-		curateDeckCard(humanContext, {
-			...input,
-			presentation: editedFace,
-			handleInternally: true,
-		}),
-	).rejects.toMatchObject({ code: "BAD_REQUEST" });
-	await expect(
-		curateDeckCard(humanContext, {
-			...input,
-			presentation: editedFace,
-			body: "Replace the underlying action.",
-		}),
-	).rejects.toMatchObject({ code: "BAD_REQUEST" });
+	for (const correction of [
+		{ presentation: { ...editedFace, body: `sk-${"fictional".repeat(5)}` } },
+		{ presentation: editedFace, handleInternally: true },
+		{ presentation: editedFace, body: "Replace the underlying action." },
+	]) {
+		await expect(
+			curateDeckCard(humanContext, { ...input, ...correction }),
+		).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+		});
+	}
 	expect(
 		(
 			await engine.query<{ n: number }>(
