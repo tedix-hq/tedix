@@ -157,28 +157,23 @@ async function loadVisit(
 	};
 }
 
-export function WorkspaceChatReturn({
-	workspaceId,
-	viewerId,
-	state,
-	select,
-}: {
-	workspaceId: string;
-	viewerId: string;
-	state: WorkspaceChatState;
-	select: (id: string) => void;
-}) {
-	const key = `tedix.chat.visit.v1:${JSON.stringify([viewerId, workspaceId])}`;
+export function useWorkspaceChatReturn(
+	workspaceId: string,
+	state: WorkspaceChatState,
+	ready: boolean,
+) {
+	const key =
+		ready && state.conversationsLoaded && state.viewerId
+			? `tedix.chat.visit.v1:${JSON.stringify([state.viewerId, workspaceId])}`
+			: null;
 	const [summary, setChanges] = useState<Change[]>([]);
-	const [expanded, setExpanded] = useState(false);
 	const currentState = useEffectEvent(() => state);
 	useEffect(() => {
 		let generation = 0;
 		function visit() {
 			const token = ++generation;
 			setChanges([]);
-			setExpanded(false);
-			if (document.hidden) return;
+			if (!key || document.hidden) return;
 			const previous = readVisit(key);
 			void loadVisit(workspaceId, currentState(), previous)
 				.then(({ visit, changes }) => {
@@ -197,7 +192,7 @@ export function WorkspaceChatReturn({
 			document.removeEventListener("visibilitychange", visit);
 		};
 	}, [key, workspaceId]);
-	const changes = summary.filter(
+	return summary.filter(
 		(change) =>
 			"href" in change ||
 			(state.conversations.some(
@@ -208,18 +203,20 @@ export function WorkspaceChatReturn({
 						(request) => request.conversationId === change.chat,
 					))),
 	);
+}
+
+export function BriefChanges({
+	changes,
+	select,
+}: {
+	changes: Change[];
+	select: (id: string) => void;
+}) {
+	const [expanded, setExpanded] = useState(false);
 	if (!changes.length) return null;
 	return (
-		<section
-			aria-label="Since your last visit"
-			className="max-h-[30%] shrink-0 overflow-auto px-3 py-1 type-tedix-body"
-		>
-			<div className="flex items-center justify-between">
-				<strong>Since your last visit</strong>
-				<Button size="sm" variant="ghost" onClick={() => setChanges([])}>
-					Dismiss
-				</Button>
-			</div>
+		<section aria-label="Since your last visit" className="grid gap-1">
+			<h3 className="type-tedix-label">Since your last visit</h3>
 			<ul>
 				{changes.slice(0, expanded ? undefined : 3).map((change) => (
 					<li
@@ -234,10 +231,7 @@ export function WorkspaceChatReturn({
 							<Button
 								size="sm"
 								variant="ghost"
-								onClick={() => {
-									setChanges([]);
-									select(change.chat);
-								}}
+								onClick={() => select(change.chat)}
 							>
 								{sanitizeUntrustedText(change.label)}
 							</Button>

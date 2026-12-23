@@ -4,6 +4,7 @@ import type { WorkspaceMemoryMode } from "@tedix/api-contract/schemas/memory-rev
 import type { WorkspaceChatState } from "@/lib/workspace-chat-state";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
+import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { Button } from "./kumo/button";
 import {
 	Dialog,
@@ -16,6 +17,7 @@ import { Text } from "./kumo/text";
 import { WorkspaceChatBriefActivity } from "./workspace-chat-brief-activity";
 import { WorkspaceChatBriefLearning } from "./workspace-chat-brief-learning";
 import { WorkspaceChatBriefRevisions } from "./workspace-chat-brief-revisions";
+import { BriefChanges, useWorkspaceChatReturn } from "./workspace-chat-return";
 import { WorkspaceMemoryPolicy } from "./workspace-memory-policy";
 
 function proposeBrief(change: string) {
@@ -23,6 +25,7 @@ function proposeBrief(change: string) {
 }
 
 export function WorkspaceChatBrief({
+	connected,
 	workspaceId,
 	state,
 	conversationId,
@@ -35,6 +38,7 @@ export function WorkspaceChatBrief({
 	ask,
 	canWrite,
 }: {
+	connected: boolean;
 	workspaceId: string;
 	state: WorkspaceChatState;
 	conversationId: string | null;
@@ -48,6 +52,16 @@ export function WorkspaceChatBrief({
 	canWrite: boolean;
 }) {
 	const [open, setOpen] = useState(false);
+	const changes = useWorkspaceChatReturn(
+		workspaceId,
+		state,
+		connected && !catchingUp && state.conversationId === conversationId,
+	);
+	const [seen, setSeen] = useState<typeof changes>([]);
+	const preview =
+		changes[0] &&
+		!seen.includes(changes[0]) &&
+		sanitizeUntrustedText(changes[0].label);
 	const [policyOpen, setPolicyOpen] = useState(false);
 	const memoryHeading = useRef<HTMLHeadingElement>(null);
 	const queryClient = useQueryClient();
@@ -104,10 +118,26 @@ export function WorkspaceChatBrief({
 			<Button
 				variant="ghost"
 				size="sm"
-				title="Catch up on this workspace"
-				onClick={() => setOpen(true)}
+				title={
+					preview
+						? `Catch up on this workspace · Since your last visit: ${preview}`
+						: "Catch up on this workspace"
+				}
+				onClick={() => {
+					setSeen(changes);
+					setOpen(true);
+				}}
 			>
-				Brief{reviewCount ? ` · ${reviewCount}` : ""}
+				{preview ? (
+					<>
+						Catch up · {changes.length}
+						<span className="hidden max-w-36 truncate lg:inline">
+							{preview}
+						</span>
+					</>
+				) : (
+					<>Brief{reviewCount ? ` · ${reviewCount}` : ""}</>
+				)}
 			</Button>
 			<Dialog open={open} onOpenChange={setOpen}>
 				<DialogContent size="lg">
@@ -115,6 +145,7 @@ export function WorkspaceChatBrief({
 						<DialogTitle>Workspace brief</DialogTitle>
 					</DialogHeader>
 					<div className="grid max-h-[65vh] gap-4 overflow-y-auto type-tedix-body">
+						<BriefChanges changes={changes} select={navigate} />
 						<div className="flex flex-wrap items-center gap-x-4 gap-y-2">
 							{conversationId && (
 								<Button
