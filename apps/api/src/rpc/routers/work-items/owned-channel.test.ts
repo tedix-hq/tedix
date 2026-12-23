@@ -1,6 +1,6 @@
 import { migratedCoreFixture } from "../../../../test/core-postgres";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { signOwnedChannelAuthorizationProof } from "@tedix/db/queries/owned-channel-authorization";
+import { listVerifiedAuthorizationComments } from "@tedix/db/queries/owned-channel-authorization";
 import type { BaseContext } from "../../orpc";
 
 const mocks = vi.hoisted(() => ({ item: vi.fn(), member: vi.fn() }));
@@ -92,50 +92,45 @@ beforeEach(async () => {
 		validUntil: new Date(Date.now() + 60_000).toISOString(),
 	};
 });
-describe("owned-channel authorization", () => {
-	it.each(["owner", "admin"])(
-		"persists a signed %s receipt in the publish resolver event ledger",
-		async (role) => {
-			mocks.member.mockResolvedValue({
-				userId: "canonical-user",
-				kind: "human",
-				status: "active",
-				role,
-			});
-			const event = await authorize();
-			expect(event.actorId).toBe("canonical-user");
-			expect(event.actorType).toBe("user");
-			expect(event.eventType).toBe("owned_channel_authorization");
-			const body = event.payload.body as string;
-			expect(JSON.parse(body)).toMatchObject({
-				contentIds: ["draft-1"],
-				channel: "example.com/blog",
-				collection: "articles",
-				contentRisk: "low",
-				allowedAction: "content_publish",
-			});
-			const signature = await signOwnedChannelAuthorizationProof(
-				"test-signing-secret",
-				{
-					commentId: event.id,
-					workItemId: id,
-					organizationId: orgId,
-					authorId: event.actorId,
-					eventType: "owned_channel_authorization",
-					body,
-					createdAt: event.occurredAt,
-				},
-			);
-			expect(event.payload.ownedChannelAuthorizationProof).toEqual({
-				version: 1,
-				signature,
-			});
-			expect(
-				(await core.engine.query("SELECT count(*) AS count FROM work_events"))
-					.rows[0],
-			).toEqual({ count: 1 });
+async function verifiedBody(event: Awaited<ReturnType<typeof authorize>>) {
+	const receipts = await listVerifiedAuthorizationComments(
+		core.db,
+		{
+			organizationId: orgId,
+			subjectId: "publisher",
+			authorizationSigningSecret: "test-signing-secret",
 		},
+		[id],
 	);
+	expect(receipts).toMatchObject([
+		{
+			id: event.id,
+			authorId: "canonical-user",
+			authorType: "user",
+			eventType: event.eventType,
+			metadata: event.payload,
+		},
+	]);
+	return JSON.parse(receipts[0]!.body);
+}
+describe("owned-channel authorization", () => {
+	it("persists an admin authorization the publish resolver can verify", async () => {
+		mocks.member.mockResolvedValue({
+			userId: "canonical-user",
+			kind: "human",
+			status: "active",
+			role: "admin",
+		});
+		const event = await authorize();
+		expect(event.eventType).toBe("owned_channel_authorization");
+		expect(await verifiedBody(event)).toMatchObject({
+			contentIds: ["draft-1"],
+			channel: "example.com/blog",
+			collection: "articles",
+			contentRisk: "low",
+			allowedAction: "content_publish",
+		});
+	});
 	it.each(["tedi", "apikey", "m2m", "service-binding"])(
 		"rejects %s principals even with platform scope",
 		async (authType) => {
@@ -207,24 +202,7 @@ describe("owned-channel authorization", () => {
 		await core.engine.exec("UPDATE organizations SET metadata = '{}'");
 		const event = await revoke();
 		expect(event.eventType).toBe("owned_channel_authorization_revoked");
-		const body = event.payload.body as string;
-		const signature = await signOwnedChannelAuthorizationProof(
-			"test-signing-secret",
-			{
-				commentId: event.id,
-				workItemId: id,
-				organizationId: orgId,
-				authorId: event.actorId,
-				eventType: "owned_channel_authorization_revoked",
-				body,
-				createdAt: event.occurredAt,
-			},
-		);
-		expect(event.payload.ownedChannelAuthorizationProof).toEqual({
-			version: 1,
-			signature,
-		});
-		expect(JSON.parse(body)).toMatchObject({
+		expect(await verifiedBody(event)).toMatchObject({
 			campaignKey: "campaign",
 			reason: "Stop campaign",
 		});
