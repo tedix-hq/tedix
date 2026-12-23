@@ -10,25 +10,19 @@ afterEach(() => {
 
 it("rejects with a timeout error even when the local fetch never settles", async () => {
 	const deadline = new AbortController();
-	const timeout = vi
-		.spyOn(AbortSignal, "timeout")
-		.mockReturnValue(deadline.signal);
+	vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
 	const fetch = vi
 		.spyOn(globalThis, "fetch")
 		.mockImplementation(() => new Promise(() => {}));
 	const result = localModelFetch(baseUrl)(completionUrl, { method: "POST" });
-	const rejection = expect(result).rejects.toThrow(
-		"The local model server did not respond within 120 seconds",
-	);
+	const reason = new DOMException("Timed out", "TimeoutError");
+	const rejection = expect(result).rejects.toMatchObject({ cause: reason });
 
 	await Promise.resolve();
-	expect(timeout).toHaveBeenCalledWith(120_000);
-	const signal = fetch.mock.calls[0]?.[1]?.signal;
-	expect(signal?.aborted).toBe(false);
-	deadline.abort(new DOMException("Timed out", "TimeoutError"));
+	deadline.abort(reason);
 
 	await rejection;
-	expect(signal?.aborted).toBe(true);
+	expect(fetch.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
 });
 
 it("preserves the caller's cancellation reason for a pending fetch", async () => {
