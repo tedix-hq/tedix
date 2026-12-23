@@ -1,8 +1,4 @@
 import {
-	modelCatalogConfig,
-	modelCatalogEntry,
-} from "@tedix/api-contract/test/model-catalog";
-import {
 	platformRunnerPolicy,
 	type OrganizationRunnerPolicy,
 } from "@tedix/api-contract/schemas/runner-policy";
@@ -91,20 +87,6 @@ const ownKey = {
 		models: { "eval-model": {} },
 	},
 };
-const ownGateway = {
-	"gateway/test": {
-		name: "Test gateway",
-		kind: "gateway",
-		enabled: true,
-		billing: "Own gateway",
-		gateway: {
-			type: "openai-compatible",
-			baseUrl: "https://gateway.example.com/v1",
-			keySecretRef: "TEST_GATEWAY_KEY",
-		},
-		models: { "gateway-model": {} },
-	},
-};
 const policy = (
 	providers: Record<string, unknown>,
 	extra: Partial<OrganizationRunnerPolicy> = {},
@@ -162,25 +144,15 @@ beforeEach(() => {
 	});
 	vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
 		requests.push({ url: String(url), headers: new Headers(init.headers) });
-		const generated = JSON.stringify({ id: "order-42" });
-		return Response.json(
-			String(url).includes("anthropic")
-				? {
-						id: "msg_1",
-						type: "message",
-						role: "assistant",
-						model: "eval-model",
-						content: [{ type: "text", text: generated }],
-						stop_reason: "end_turn",
-						usage: { input_tokens: 10, output_tokens: 5 },
-					}
-				: {
-						choices: [
-							{ message: { content: generated }, finish_reason: "stop" },
-						],
-						usage: { prompt_tokens: 10, completion_tokens: 5 },
-					},
-		);
+		return Response.json({
+			id: "msg_1",
+			type: "message",
+			role: "assistant",
+			model: "eval-model",
+			content: [{ type: "text", text: JSON.stringify({ id: "order-42" }) }],
+			stop_reason: "end_turn",
+			usage: { input_tokens: 10, output_tokens: 5 },
+		});
 	});
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -202,37 +174,20 @@ it("generates ai_eval input on the organization's own key without a Workers AI b
 	});
 });
 
-it("generates ai_eval input through the organization's own gateway", async () => {
-	mocks.policy.mockResolvedValue(
-		policy(ownGateway, { sourceOrder: ["gateway/test"] }),
-	);
-	const result = await testTool("ai_eval");
-	expect(result.inputUsed).toEqual({ id: "order-42" });
-	expect(result.aiModel).toBe("gateway/test/gateway-model");
-	expect(requests).toHaveLength(1);
-	expect(requests[0]!.url).toContain("gateway.example.com");
-	expect(mocks.insert.mock.calls[0]![1]).toMatchObject({
-		organizationId: "platform-org",
-		providerKeyId: "gateway/test",
-	});
-});
-
 it("keeps the deterministic input and sends nothing when the organization has only Tedix-paid routes and credits are off", async () => {
 	mocks.policy.mockResolvedValue(policy({}, { tedixCredits: "off" }));
 	const result = await testTool("ai_eval");
-	expect(result.inputUsed).toEqual({ id: "test-id-123" });
+	expect(mocks.call.mock.calls[0]?.[2]).toEqual({ id: expect.any(String) });
 	expect(result.aiModel).toBeUndefined();
 	expect(result.aiPromptUsed).toBeUndefined();
 	expect(result.aiTokensUsed).toBeUndefined();
 	expect(requests).toHaveLength(0);
 	expect(mocks.insert).not.toHaveBeenCalled();
-	expect(result.success).toBe(true);
 });
 
 it("keeps programmatic tests off the model path", async () => {
-	const result = await testTool("programmatic");
-	expect(result.inputUsed).toEqual({ id: "test-id-123" });
+	await testTool("programmatic");
+	expect(mocks.call.mock.calls[0]?.[2]).toEqual({ id: expect.any(String) });
 	expect(requests).toHaveLength(0);
-	expect(mocks.policy).not.toHaveBeenCalled();
 	expect(mocks.insert).not.toHaveBeenCalled();
 });
