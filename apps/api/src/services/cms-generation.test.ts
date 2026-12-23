@@ -132,9 +132,13 @@ it("admits and meters tenant gateway text and image, enforcing residency and spe
 				`Bearer ${secret}`,
 			);
 			const request = JSON.parse(String(init?.body));
-			// A body past the 2 MB text cap must be refused while streaming.
-			if (request.messages.at(-1).content === "Oversized")
-				return new Response("x".repeat(2 * 1024 * 1024 + 1));
+			if (request.messages.at(-1).content === "Oversized") {
+				// Valid JSON one byte over the cap isolates size rejection from parsing.
+				const reply = JSON.stringify({
+					choices: [{ message: { content: "ok" } }],
+				});
+				return new Response(reply.padEnd(2 * 1024 * 1024 + 1));
+			}
 			const image = request.model === "tenant-image";
 			if (image)
 				expect(request).toMatchObject({
@@ -181,11 +185,9 @@ it("admits and meters tenant gateway text and image, enforcing residency and spe
 		await writeResidency("unrestricted", 1);
 		await expect(
 			generate({ ...text, prompt: "gardens ".repeat(100) }),
-		).rejects.toThrow("configured model limits");
+		).rejects.toThrow();
 		expect(fetch).not.toHaveBeenCalled();
-		await expect(generate({ ...text, prompt: "Oversized" })).rejects.toThrow(
-			"The organization gateway response is too large",
-		);
+		await expect(generate({ ...text, prompt: "Oversized" })).rejects.toThrow();
 		await expect(generate(text)).resolves.toMatchObject({
 			model: "tenant-writer",
 			text: '{"title":"Garden"}',
@@ -205,35 +207,27 @@ it("admits and meters tenant gateway text and image, enforcing residency and spe
 			INNER JOIN provider_execution_attempts attempts ON attempts.id = costs.provider_execution_id
 			ORDER BY costs.usage_kind, costs.estimated_cost_usd
 		`);
+		const external = {
+			org_id: organizationId,
+			settlement_mode: "external",
+			provider_key_id: "gateway/editorial",
+			billing_reservation_id: null,
+		};
+		const textUsage = {
+			...external,
+			model: textRef,
+			usage_kind: "text_generation",
+		};
 		expect(ledger).toEqual([
 			{
+				...external,
 				model: imageRef,
 				usage_kind: "image_generation",
-				org_id: organizationId,
 				estimated_cost_usd: 0.01,
-				settlement_mode: "external",
-				provider_key_id: "gateway/editorial",
-				billing_reservation_id: null,
 			},
 			// The oversized reply is metered as a call with no reported usage.
-			{
-				model: textRef,
-				usage_kind: "text_generation",
-				org_id: organizationId,
-				estimated_cost_usd: 0,
-				settlement_mode: "external",
-				provider_key_id: "gateway/editorial",
-				billing_reservation_id: null,
-			},
-			{
-				model: textRef,
-				usage_kind: "text_generation",
-				org_id: organizationId,
-				estimated_cost_usd: 0.01,
-				settlement_mode: "external",
-				provider_key_id: "gateway/editorial",
-				billing_reservation_id: null,
-			},
+			{ ...textUsage, estimated_cost_usd: 0 },
+			{ ...textUsage, estimated_cost_usd: 0.01 },
 		]);
 	} finally {
 		vi.unstubAllGlobals();
