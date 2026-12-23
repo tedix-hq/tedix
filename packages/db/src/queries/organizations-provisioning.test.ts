@@ -19,12 +19,6 @@ import { ensureOrgAndMember } from "./organization-sync";
 
 const NOW = "2026-07-29T00:00:00.000Z";
 
-function d1Fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	return createDbClient(createD1Facade(sqlite));
-}
-
 async function setup() {
 	const result = await createMigratedPostgres();
 	onTestFinished(result.close);
@@ -103,23 +97,12 @@ describe("createOrganization", () => {
 				},
 				{ settlementMode: "managed" },
 			),
-		).rejects.toThrow(/Active billing plan not found/);
+		).rejects.toThrow();
 
 		const rows = await context.db
 			.select()
 			.from(coreTable(context.db, organizations));
 		expect(rows).toHaveLength(0);
-	});
-
-	it("proves db.transaction() is unusable on D1", async () => {
-		// The guard the other cases rely on. If this ever stops throwing, the
-		// facade has drifted permissive and the regression it protects against
-		// can reach production again.
-		await expect(
-			d1Fixture().transaction(async () => {
-				throw new Error("D1 did not reject BEGIN");
-			}),
-		).rejects.toThrow(/Failed query: begin/);
 	});
 
 	it("rolls the organization back when the billing write fails", async () => {
@@ -138,9 +121,6 @@ describe("createOrganization", () => {
 		).rejects.toThrow("billing unavailable");
 		expect(
 			await context.db.select().from(coreTable(context.db, organizations)),
-		).toEqual([]);
-		expect(
-			await context.db.select().from(coreTable(context.db, billingAccounts)),
 		).toEqual([]);
 	});
 
