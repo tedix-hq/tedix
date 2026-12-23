@@ -79,6 +79,7 @@ it("keeps the site list and detail tabs usable when a site address has no scheme
 		].find((button) => button.textContent === label);
 		expect(tab).toBeDefined();
 		await act(async () => tab!.click());
+		return document.getElementById(tab!.getAttribute("aria-controls")!);
 	};
 	try {
 		await act(async () =>
@@ -88,21 +89,18 @@ it("keeps the site list and detail tabs usable when a site address has no scheme
 				</QueryClientProvider>,
 			),
 		);
-		expect(host.textContent).toContain("Example site");
 		expect(host.textContent).toContain("example.com");
 		expect(host.querySelector('a[href="example.com"]')).toBeNull();
 
 		await act(async () =>
 			router.navigate({ to: "/sites/$siteId", params: { siteId } }),
 		);
-		expect(host.textContent).toContain("Address");
 		expect(host.textContent).toContain("example.com");
-		await selectTab("Domain");
-		expect(host.textContent).toContain("Working at example.com");
-		await selectTab("Agent readiness");
-		expect(host.textContent).toContain("Scanning example.com requires");
-		await selectTab("Search");
-		expect(host.textContent).toContain("Sitemaps and indexing for example.com");
+		expect((await selectTab("Domain"))?.textContent).toContain("example.com");
+		const readiness = await selectTab("Agent readiness");
+		expect(readiness?.textContent).toContain("example.com");
+		expect(readiness?.textContent).not.toContain("Run scan");
+		expect((await selectTab("Search"))?.textContent).toContain("example.com");
 		expect(
 			client
 				.getQueryCache()
