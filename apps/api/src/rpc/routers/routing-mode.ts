@@ -194,26 +194,36 @@ const history = authed.history
 			: [];
 		return {
 			nextCursor: page.nextCursor,
-			data: page.data.map(({ decisionIds, ...row }) => ({
-				...routingPick(row),
-				decider: row.decider,
-				workVersion: row.workVersion,
-				detail: row.detail,
-				...(explain && {
-					diagnostic: explainRoutingDecision({
-						at: row.createdAt,
-						reason: row.reason,
-						detail: row.detail,
-						revision: policyRevisionAt(revisions, row.createdAt),
+			data: page.data.map(({ decisionIds, ...row }) => {
+				const { detail } = row;
+				const menuIndex =
+					detail?.scoring?.choices.findIndex(
+						(choice) => choice.key === detail.chosenKey,
+					) ?? -1;
+				return {
+					...routingPick(row),
+					decider: row.decider,
+					workVersion: row.workVersion,
+					detail: detail && {
+						...detail,
+						selectedRank: menuIndex < 0 ? null : menuIndex,
+					},
+					...(explain && {
+						diagnostic: explainRoutingDecision({
+							at: row.createdAt,
+							reason: row.reason,
+							detail,
+							revision: policyRevisionAt(revisions, row.createdAt),
+						}),
 					}),
-				}),
-				repeatCount: row.repeatCount,
-				attempts: attempts.flatMap(({ decisionId, workItemId, ...attempt }) =>
-					decisionIds.includes(decisionId) && workItemId === row.workItemId
-						? [attempt]
-						: [],
-				),
-			})),
+					repeatCount: row.repeatCount,
+					attempts: attempts.flatMap(({ decisionId, workItemId, ...attempt }) =>
+						decisionIds.includes(decisionId) && workItemId === row.workItemId
+							? [attempt]
+							: [],
+					),
+				};
+			}),
 		};
 	});
 

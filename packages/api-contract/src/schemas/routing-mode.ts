@@ -463,7 +463,17 @@ export const RoutingHistoryResultSchema = z.object({
 		RoutingPickSchema.extend({
 			decider: z.enum(["Clef", "Jev"]).nullable(),
 			workVersion: z.number().int().positive().nullable(),
-			detail: RoutingDecisionDetailSchema.nullable(),
+			detail: RoutingDecisionDetailSchema.extend({
+				selectedRank: z
+					.number()
+					.int()
+					.nonnegative()
+					.nullable()
+					.optional()
+					.describe(
+						"Zero-based position of the final pick in the offered route order, or null if it is unknown.",
+					),
+			}).nullable(),
 			/** Present when the request set `explain`. */
 			diagnostic: RoutingDecisionDiagnosticSchema.nullable().optional(),
 			repeatCount: z.number().int().positive(),

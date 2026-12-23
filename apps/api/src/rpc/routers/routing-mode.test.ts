@@ -122,17 +122,31 @@ it("pages tenant history by decision group and keeps individual Work picks", asy
 		latencyMs: 1,
 		createdAt: firstAt,
 	};
+	const choices = ["first", "sample-model"].map((model) => ({
+		key: model,
+		tool: "codex",
+		model,
+		effort: null,
+		attempts: 0,
+		expectedCostUsd: null,
+		measured: false,
+	}));
 	const repeated = {
 		...common,
 		fingerprint: "repeat",
 		detail: {
 			selectedModel: "sample-model",
 			effort: null,
-			chosenKey: null,
+			chosenKey: "sample-model",
 			afterAttemptId: null,
-			scoring: null,
+			scoring: { chosen: "first", fallback: null, choices, summary: "" },
 			probabilities: null,
-			menu: [],
+			menu: [
+				{
+					executor: "codex",
+					routes: choices.map(({ model, effort }) => ({ model, effort })),
+				},
+			],
 		},
 		workVersion: 1,
 		decider: "Clef" as const,
@@ -141,7 +155,24 @@ it("pages tenant history by decision group and keeps individual Work picks", asy
 		{ ...common, id: "legacy" },
 		{ ...repeated, id: "repeat-a", createdAt: lastAt },
 		{ ...repeated, id: "repeat-b", createdAt: lastAt },
-		{ ...repeated, id: "revision-two", workVersion: 2 },
+		{
+			...repeated,
+			id: "revision-two",
+			workVersion: 2,
+			detail: {
+				...repeated.detail,
+				chosenKey: "first",
+				selectedModel: "first",
+			},
+		},
+		{
+			...repeated,
+			id: "no-pick",
+			status: "unavailable",
+			executor: null,
+			fingerprint: null,
+			detail: { ...repeated.detail, chosenKey: null, selectedModel: null },
+		},
 		{
 			...common,
 			id: "jev",
@@ -179,15 +210,17 @@ it("pages tenant history by decision group and keeps individual Work picks", asy
 		{
 			id: "repeat-b",
 			repeatCount: 2,
+			detail: { selectedRank: 1, chosenKey: "sample-model" },
 			attempts: [{ id: "attempt", outcome: "succeeded" }],
 		},
 	]);
 	expect(grouped.nextCursor).not.toBeNull();
 	const older = await api.history({ cursor: grouped.nextCursor! });
-	expect(older.data.map((row) => row.id)).toEqual([
-		"revision-two",
-		"legacy",
-		"jev",
+	expect(older.data).toMatchObject([
+		{ id: "revision-two", detail: { selectedRank: 0 } },
+		{ id: "no-pick", detail: { selectedRank: null } },
+		{ id: "legacy", detail: null },
+		{ id: "jev", detail: null },
 	]);
 	const raw = await api.history({ workItemId: "work-a", limit: 2 });
 	expect(raw.data).toMatchObject([
