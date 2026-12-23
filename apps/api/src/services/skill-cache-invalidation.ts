@@ -1,5 +1,5 @@
 import { invalidateKernelContextCache } from "../kernel/context-cache";
-import { invalidateMcpSkillDiscovery } from "../lib/mcp-subscriptions";
+import { invalidateMcpSkillDiscovery } from "../lib/mcp-cache-invalidation";
 
 export function invalidateSkillCaches(
 	context: {

@@ -7,7 +7,7 @@ import {
 	getWorkInteractions,
 } from "@tedix/db/queries/work-items/interactions";
 import { recordAutoReplyDelivery } from "@tedix/db/queries/work-items/reply-draft-writes";
-import { publishMcpInteractionResponse } from "../../lib/mcp-subscriptions";
+import { publishMcpInteractionResponse } from "../../lib/mcp-subscription-events";
 import { recheckDecisionAction } from "../../services/decision-action-recheck";
 import { requireOrgId } from "../org-scope";
 import { createError, ErrorCodes } from "../orpc";

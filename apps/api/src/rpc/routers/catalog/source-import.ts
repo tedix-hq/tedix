@@ -7,7 +7,7 @@ import {
 	syncCatalogMcpResources,
 } from "@tedix/db/queries/catalog/catalog-surface-sync";
 import { syncCatalogMcpTools } from "@tedix/db/queries/catalog/catalog-tool-sync";
-import { publishMcpCatalogInventoryEvents } from "../../../lib/mcp-subscriptions";
+import { publishMcpCatalogInventoryEvents } from "../../../lib/mcp-subscription-events";
 import { requireCatalogOperatorAccess } from "../catalog-operator-access";
 import { syncCatalogAppFromStore } from "@tedix/db/queries/catalog/upsert-sync";
 import { toJsonRecord } from "@tedix/db/utils/json";

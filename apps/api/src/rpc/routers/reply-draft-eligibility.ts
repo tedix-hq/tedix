@@ -6,7 +6,7 @@ import type { AgentTurnDefaults } from "@tedix/api-contract/schemas/agent-turn-d
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { respondToWorkInteraction } from "@tedix/db/queries/work-items/interaction-responses";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
-import { publishMcpInteractionResponse } from "../../lib/mcp-subscriptions";
+import { publishMcpInteractionResponse } from "../../lib/mcp-subscription-events";
 import type { BaseContext } from "../orpc";
 import {
 	DECISION_CAPTURE_SCHEMA,

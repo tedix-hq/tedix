@@ -12,7 +12,7 @@ import {
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { getTrustedMcpHostAppContext } from "../../mcp-host-context";
 import { installFromCatalog } from "@tedix/db/queries/catalog/install";
-import { purgeMcpAggregateCache } from "../../../lib/mcp-subscriptions";
+import { purgeMcpAggregateCache } from "../../../lib/mcp-cache-invalidation";
 import { updateApp } from "@tedix/db/queries/app-records";
 import {
 	mergeNamespaceToolScopes,

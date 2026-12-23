@@ -83,7 +83,7 @@ vi.mock("../../services/cms-recovery-resources", () => mocks);
 vi.mock("../../services/cms-custom-hostnames", partial);
 vi.mock("../../services/cms-provider-resources", () => mocks);
 vi.mock("../../services/cms-editor-proposals", () => mocks);
-vi.mock("../../lib/mcp-subscriptions", () => mocks);
+vi.mock("../../lib/mcp-cache-invalidation", () => mocks);
 vi.mock("../audit-helpers", partial);
 vi.mock("./app-discovery-cache", () => mocks);
 vi.mock("@tedix/auth/descope", partial);

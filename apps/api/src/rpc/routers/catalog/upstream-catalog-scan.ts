@@ -1,7 +1,7 @@
 import type { FirstPartyRelease } from "@tedix/db/queries/catalog/catalog-mcp-auth";
 import { verifyFirstPartyToolRelease } from "../../../services/first-party-tool-release";
 import type { BaseContext } from "../../orpc";
-import { publishMcpCatalogInventoryEvents } from "../../../lib/mcp-subscriptions";
+import { publishMcpCatalogInventoryEvents } from "../../../lib/mcp-subscription-events";
 import {
 	resolveDriftReport,
 	saveDriftReport,

@@ -6,7 +6,7 @@ import { CatalogProxyAppToolMutationError } from "@tedix/db/queries/catalog/tool
 import { getLatestDriftReports } from "@tedix/db/queries/catalog/drift-reports";
 import { previewOpenApiToolImport } from "../../../services/openapi-tool-import";
 import { propagateTools } from "@tedix/db/queries/catalog/fork-propagation";
-import { publishMcpListChangedEventsSoon } from "../../../lib/mcp-subscriptions";
+import { publishMcpListChangedEventsSoon } from "../../../lib/mcp-cache-invalidation";
 import { requireCatalogOperatorAccess } from "../catalog-operator-access";
 import { runCatalogIntegrityMaintenance } from "@tedix/db/queries/catalog/maintenance-reports";
 import { syncCatalogToolsToApp } from "@tedix/db/queries/catalog/sync-tools-to-app";

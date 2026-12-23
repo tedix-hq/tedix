@@ -16,7 +16,7 @@ import { claimDelegatedApproval } from "@tedix/db/queries/work-items/delegated-a
 import { expireWorkInteraction } from "@tedix/db/queries/work-items/interaction-expiry";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
 import type * as z from "zod";
-import { publishMcpInteractionResponse } from "../../lib/mcp-subscriptions";
+import { publishMcpInteractionResponse } from "../../lib/mcp-subscription-events";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import {
 	recheckDecisionAction,

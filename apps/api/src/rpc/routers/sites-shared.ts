@@ -12,7 +12,7 @@ import { getAppBySlug } from "@tedix/db/queries/apps";
 import { getCmsSiteByIdForOrganization } from "@tedix/db/queries/cms-sites/records";
 import { getDocsSiteById } from "@tedix/db/queries/docs-sites/sites";
 import { getOrganizationAggregatorGateways } from "@tedix/db/queries/member-memberships";
-import { purgeMcpAggregateCache } from "../../lib/mcp-subscriptions";
+import { purgeMcpAggregateCache } from "../../lib/mcp-cache-invalidation";
 import { purgeMcpDiscoveryCache } from "./app-discovery-cache";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import type { AppMetadata } from "@tedix/db/schema/apps";

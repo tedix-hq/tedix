@@ -72,8 +72,10 @@ vi.mock("@tedix/db/vector/catalog", () => ({
 vi.mock("@tedix/db/queries/mcp-subscription-targets", () => ({
 	listMcpInventoryApps: async () => [],
 }));
-vi.mock("../lib/mcp-subscriptions", () => ({
+vi.mock("../lib/mcp-subscription-events", () => ({
 	publishMcpCatalogInventoryEvents: mocks.inventoryEvents,
+}));
+vi.mock("../lib/mcp-cache-invalidation", () => ({
 	purgeMcpAggregateCache: vi.fn(),
 }));
 vi.mock("../services/tool-review-approvals", () => ({

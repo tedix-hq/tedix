@@ -8,7 +8,7 @@ import type { DbClient } from "@tedix/db/client";
 import { getToolByAppAndToolId } from "@tedix/db/queries/tools/app-tools";
 import type { AppTool } from "@tedix/db/schema/tools";
 import { toJsonRecord } from "@tedix/db/utils/json";
-import { publishMcpListChangedEventsSoon } from "../../lib/mcp-subscriptions";
+import { publishMcpListChangedEventsSoon } from "../../lib/mcp-cache-invalidation";
 import {
 	mergeValidationResults,
 	validateAdapterScopeString,

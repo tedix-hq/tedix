@@ -50,7 +50,7 @@ vi.mock("@tedix/db/queries/aggregate-app-links", async (original) => ({
 	...(await original<Record<string, unknown>>()),
 	getAggregateAppLinkTargets: gatewayMocks.aggregateLinkTargets,
 }));
-vi.mock("../../lib/mcp-subscriptions", () => ({
+vi.mock("../../lib/mcp-cache-invalidation", () => ({
 	purgeMcpAggregateCache: gatewayMocks.purgeAggregate,
 }));
 

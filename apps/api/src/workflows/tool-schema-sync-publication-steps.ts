@@ -91,7 +91,7 @@ export async function publishToolSchemaSyncSteps(
 			{ retries: { limit: 2, delay: "5 seconds" }, timeout: "30 seconds" },
 			async () => {
 				const { publishMcpListChangedEvents } =
-					await import("../lib/mcp-subscriptions");
+					await import("../lib/mcp-cache-invalidation");
 				await publishMcpListChangedEvents(
 					env,
 					{ apps: await listMcpInventoryApps(coreDb(env), [appId]) },

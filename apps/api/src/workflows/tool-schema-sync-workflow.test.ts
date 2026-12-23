@@ -55,7 +55,7 @@ vi.mock("@tedix/db/queries/mcp-subscription-targets", () => ({
 			customMcpDomain: null,
 		})),
 }));
-vi.mock("../lib/mcp-subscriptions", () => ({
+vi.mock("../lib/mcp-cache-invalidation", () => ({
 	publishMcpListChangedEvents: mocks.publish,
 }));
 

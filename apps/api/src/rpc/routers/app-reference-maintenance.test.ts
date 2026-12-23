@@ -17,7 +17,7 @@ vi.mock("../../lib/descope-management", () => ({
 	}),
 }));
 const purge = vi.hoisted(() => vi.fn(async () => undefined));
-vi.mock("../../lib/mcp-subscriptions", () => ({
+vi.mock("../../lib/mcp-cache-invalidation", () => ({
 	purgeMcpAggregateCache: purge,
 }));
 

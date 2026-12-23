@@ -15,7 +15,7 @@ import {
 	isCmsAuthoringProxy,
 	linkCmsAuthoringGateway,
 } from "./sites-shared";
-import { purgeMcpAggregateCache } from "../../lib/mcp-subscriptions";
+import { purgeMcpAggregateCache } from "../../lib/mcp-cache-invalidation";
 import { purgeMcpDiscoveryCache } from "./app-discovery-cache";
 
 const authedAppsOs = implement(appsContract)

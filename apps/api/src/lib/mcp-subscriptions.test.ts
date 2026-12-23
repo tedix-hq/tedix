@@ -2,9 +2,9 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import {
 	purgeMcpAggregateCache,
 	invalidateMcpSkillDiscovery,
-	publishMcpInteractionResponse,
 	publishMcpListChangedEvents,
-} from "./mcp-subscriptions";
+} from "./mcp-cache-invalidation";
+import { publishMcpInteractionResponse } from "./mcp-subscription-events";
 
 describe("publishMcpInteractionResponse", () => {
 	const input = {

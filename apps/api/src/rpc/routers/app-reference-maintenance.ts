@@ -25,7 +25,7 @@ import {
 	listCatalogAppsByScanConnection,
 	MAX_APP_REFERENCE_WRITES,
 } from "@tedix/db/queries/app-reference-maintenance";
-import { purgeMcpAggregateCache } from "../../lib/mcp-subscriptions";
+import { purgeMcpAggregateCache } from "../../lib/mcp-cache-invalidation";
 import {
 	planAppSlugRename,
 	planConnectionProviderRelink,

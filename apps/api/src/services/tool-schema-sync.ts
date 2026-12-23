@@ -9,7 +9,7 @@ import {
 	listToolsForSchemaSync,
 	listToolsForSchemaSyncScoped,
 } from "@tedix/db/queries/tools/schema-sync";
-import { publishMcpListChangedEvents } from "../lib/mcp-subscriptions";
+import { publishMcpListChangedEvents } from "../lib/mcp-cache-invalidation";
 import {
 	resolveTedixAdminAppId,
 	runToolProjectionSync,

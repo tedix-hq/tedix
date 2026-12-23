@@ -54,7 +54,7 @@ vi.mock("@tedix/db/queries/organizations/features", () => ({
 vi.mock("@tedix/db/queries/member-memberships", () => ({
 	getOrganizationAggregatorGateways: mocks.getGateways,
 }));
-vi.mock("../../lib/mcp-subscriptions", () => ({
+vi.mock("../../lib/mcp-cache-invalidation", () => ({
 	purgeMcpAggregateCache: mocks.purgeAggregate,
 }));
 vi.mock("../audit-helpers", async (importOriginal) => ({

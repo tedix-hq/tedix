@@ -32,10 +32,10 @@ import {
 	resolveCatalogBuilderSite,
 } from "../lib/catalog-internal-scan";
 import {
-	publishMcpCatalogInventoryEvents,
 	publishMcpListChangedEvents,
 	purgeMcpAggregateCache,
-} from "../lib/mcp-subscriptions";
+} from "../lib/mcp-cache-invalidation";
+import { publishMcpCatalogInventoryEvents } from "../lib/mcp-subscription-events";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { verifyFirstPartyToolRelease } from "../services/first-party-tool-release";
 import { ensurePendingToolReviewApprovals } from "../services/tool-review-approvals";

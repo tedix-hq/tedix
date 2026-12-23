@@ -4,7 +4,7 @@ import type {
 } from "@tedix/api-contract/schemas/catalog-install";
 import { updateApp } from "@tedix/db/queries/app-records";
 import { getAppBySlugForOrg } from "@tedix/db/queries/apps";
-import { purgeMcpAggregateCache } from "../../../lib/mcp-subscriptions";
+import { purgeMcpAggregateCache } from "../../../lib/mcp-cache-invalidation";
 import { auditActor, emitAuditEvent } from "../../audit-helpers";
 import { episodeTraceId } from "../../episode-trace";
 import type { BaseContext } from "../../orpc";

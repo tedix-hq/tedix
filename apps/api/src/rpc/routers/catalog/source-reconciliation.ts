@@ -2,7 +2,7 @@ import { listMcpInventoryApps } from "@tedix/db/queries/mcp-subscription-targets
 import {
 	publishMcpListChangedEventsSoon,
 	purgeMcpAggregateCache,
-} from "../../../lib/mcp-subscriptions";
+} from "../../../lib/mcp-cache-invalidation";
 import { ensurePendingToolReviewApprovals } from "../../../services/tool-review-approvals";
 import { AUTHZ, withAuthorization } from "../../orpc-authorization";
 import { ErrorCodes, createError } from "../../orpc";

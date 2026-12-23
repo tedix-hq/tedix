@@ -8,7 +8,7 @@ import {
 } from "@tedix/db/queries/audit/write";
 import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
 import { toJsonRecord } from "@tedix/db/utils/json";
-import { publishMcpListChangedEventsSoon } from "../../lib/mcp-subscriptions";
+import { publishMcpListChangedEventsSoon } from "../../lib/mcp-cache-invalidation";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import {
 	observedLearningActor,

@@ -33,7 +33,7 @@ vi.mock("@tedix/db/queries/catalog/catalog-surface-sync", () => ({
 vi.mock("@tedix/db/queries/catalog/write-capability", () => ({
 	reportUnclassifiedWriteCapability: mocks.writeCapabilityReport,
 }));
-vi.mock("../lib/mcp-subscriptions", () => ({
+vi.mock("../lib/mcp-cache-invalidation", () => ({
 	publishMcpListChangedEvents: mocks.publish,
 }));
 vi.mock("../services/openapi-tool-import", () => ({
