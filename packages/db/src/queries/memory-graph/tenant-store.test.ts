@@ -1,9 +1,16 @@
 import type { SQLInputValue } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import {
+	afterEach,
+	describe,
+	expect,
+	it,
+	onTestFinished,
+} from "vite-plus/test";
 import { eq, sql } from "drizzle-orm";
 import { createDbClient } from "../../client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { memoryFacts } from "../../schema/memory-facts";
 import { auditMemoryGraph } from "../memory-audit";
 import { findCitationDependents } from "./fact-citations";
@@ -219,3 +226,61 @@ describe.each(["platform-d1", "do-local-sqlite"] as const)(
 		});
 	},
 );
+
+it("scopes Postgres memory audit prefixes and fact lookups to the tenant", async () => {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.query(
+		`INSERT INTO organizations(id,name,slug) VALUES ($1,'Grove',$1),($2,'Other',$2)`,
+		[orgScope.organizationId, otherOrg.organizationId],
+	);
+	const prefix = "skill://fictional-run";
+	const topicKey = "storage/cobalt";
+	const sourceHash = "hash-cobalt";
+	await createFact(db, {
+		...orgScope,
+		id: "match",
+		content: "Cobalt migration uses workspace stores",
+		factType: "technical",
+		visibility: "org",
+		memoryScope: "org",
+		source: `${prefix}/result`,
+		topicKey,
+		sourceHash,
+	});
+	await createFact(db, {
+		...orgScope,
+		id: "longer-topic",
+		content: "A different topic about storage",
+		factType: "technical",
+		visibility: "org",
+		memoryScope: "org",
+		source: `other://${prefix}`,
+		topicKey: `${topicKey}-extra`,
+	});
+	await createFact(db, {
+		...otherOrg,
+		id: "foreign",
+		content: "Another tenant's result",
+		factType: "technical",
+		visibility: "org",
+		memoryScope: "org",
+		source: `${prefix}/foreign`,
+		topicKey,
+	});
+
+	const audit = await auditMemoryGraph(
+		{ db, ...orgScope, tediId: scope.tediId },
+		{ scope: "org", source_prefix: prefix },
+	);
+	expect(audit.facts.map((row) => row.id)).toEqual(["match"]);
+	expect(
+		(await findCurrentFactsByTopicKey(db, orgScope, topicKey)).map(
+			(row) => row.id,
+		),
+	).toEqual(["match"]);
+	expect((await findFactBySourceHash(db, orgScope, sourceHash))?.id).toBe(
+		"match",
+	);
+	expect(await findFactBySourceHash(db, otherOrg, sourceHash)).toBeUndefined();
+});

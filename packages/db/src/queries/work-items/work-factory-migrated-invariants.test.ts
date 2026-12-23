@@ -901,36 +901,46 @@ async function seedGuardBudget(engine: PostgresTestEngine) {
 function reserveGuardBudget(
 	engine: PostgresTestEngine,
 	admissionId = "admission",
+	state = "active",
 ) {
 	return engine.query(
 		`INSERT INTO work_budget_reservations(
 			id,org_id,admission_id,work_item_id,envelope_id,envelope_version,
 			amount_micros,state,reserved_at,expires_at
 		)
-		SELECT 'budget-' || id,org_id,id,work_item_id,'envelope',1,60,'active',decided_at,expires_at
+		SELECT 'budget-' || id,org_id,id,work_item_id,'envelope',1,60,$2,decided_at,expires_at
 		FROM work_admissions WHERE id=$1`,
-		[admissionId],
+		[admissionId, state],
 	);
 }
 
-function seedGuardResource(engine: PostgresTestEngine) {
-	return engine.exec(`
+async function seedGuardResource(engine: PostgresTestEngine, quantity = 1) {
+	await engine.query(
+		`
 		INSERT INTO work_resource_pools(id,org_id,resource_key,allocation_mode,capacity,created_at)
-		VALUES ('pool','org','browser','exclusive',1,'${guardCreatedAt}');
-		INSERT INTO work_resource_requirements(org_id,work_item_id,resource_key,quantity,created_at,updated_at)
-		VALUES ('org','work','browser',1,'${guardCreatedAt}','${guardCreatedAt}');
-	`);
+		VALUES ('pool','org','browser',$1,$2,$3)`,
+		[quantity === 1 ? "exclusive" : "capacity", quantity, guardCreatedAt],
+	);
+	await engine.query(
+		`INSERT INTO work_resource_requirements(org_id,work_item_id,resource_key,quantity,created_at,updated_at)
+		VALUES ('org','work','browser',$1,$2,$2)`,
+		[quantity, guardCreatedAt],
+	);
 }
 
-function reserveGuardResource(engine: PostgresTestEngine) {
-	return engine.exec(`
+function reserveGuardResource(engine: PostgresTestEngine, state = "active") {
+	return engine.query(
+		`
 		INSERT INTO work_resource_reservations(
 			id,org_id,admission_id,work_item_id,pool_id,pool_version,
 			resource_key,quantity,state,reserved_at,expires_at
 		)
-		SELECT 'resource',org_id,id,work_item_id,'pool',1,'browser',1,'active',decided_at,expires_at
-		FROM work_admissions WHERE id='admission'
-	`);
+		SELECT 'resource',a.org_id,a.id,a.work_item_id,'pool',1,'browser',req.quantity,$1,a.decided_at,a.expires_at
+		FROM work_admissions a JOIN work_resource_requirements req
+			ON req.org_id=a.org_id AND req.work_item_id=a.work_item_id AND req.resource_key='browser'
+		WHERE a.id='admission'`,
+		[state],
+	);
 }
 
 function insertGuardProposal(
@@ -970,6 +980,195 @@ describe("Work lifecycle guards on migrated Postgres", () => {
 		);
 		return engine;
 	}
+
+	it("keeps existing Work links and refuses new links after a case closes", async () => {
+		const { engine } = await postgresFixture();
+		await engine.exec(`
+			INSERT INTO work_items(id,org_id,title,disposition,admission_spec_revision,created_at)
+			VALUES ('work2','org','Work 2','accepted','revision-2','${guardCreatedAt}');
+			INSERT INTO work_cases(id,org_id,project_id,title,kind,stage,accountable_owner_type,accountable_owner_id,opened_at,created_at)
+			VALUES ('case','org','project','Case','incident','investigating','system','tedix','${guardCreatedAt}','${guardCreatedAt}');
+			INSERT INTO work_case_items(id,org_id,case_id,work_item_id,discovered_at)
+			VALUES ('existing','org','case','work','${guardCreatedAt}');
+			UPDATE work_cases SET stage='closed',closed_at='${guardStartedAt}',updated_at='${guardStartedAt}',version=2 WHERE id='case';
+		`);
+		await expect(
+			engine.exec(`INSERT INTO work_case_items(id,org_id,case_id,work_item_id,discovered_at)
+				VALUES ('new','org','case','work2','${guardStartedAt}')`),
+		).rejects.toThrow("closed case cannot accept work");
+		await expect(
+			engine.exec("DELETE FROM work_case_items WHERE id='existing'"),
+		).rejects.toThrow("closed case work links are retained");
+		expect(
+			(
+				await engine.query(
+					"SELECT work_item_id FROM work_case_items WHERE case_id='case'",
+				)
+			).rows,
+		).toEqual([{ work_item_id: "work" }]);
+	});
+
+	it("ignores same-day expired reservations when shrinking a pool and budget envelope", async () => {
+		const engine = await acceptedWork();
+		const { rows } = await engine.query<{
+			decided_at: string;
+			expires_at: string;
+		}>(`
+			SELECT to_char(utc_midnight - interval '1 hour','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS decided_at,
+				to_char(utc_midnight,'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS expires_at
+			FROM (SELECT date_trunc('day', now() AT TIME ZONE 'UTC') AS utc_midnight) AS clock
+		`);
+		const { decided_at: decidedAt, expires_at: expiresAt } = rows[0]!;
+		await seedGuardResource(engine, 2);
+		await seedGuardBudget(engine);
+		await insertGuardAdmission(engine, { decidedAt, expiresAt });
+		await insertGuardAdmission(engine, { id: "second", decidedAt, expiresAt });
+		expect((await reserveGuardResource(engine)).affectedRows).toBe(1);
+		expect((await reserveGuardBudget(engine)).affectedRows).toBe(1);
+		expect((await reserveGuardBudget(engine, "second")).affectedRows).toBe(1);
+
+		expect(
+			(
+				await engine.query(
+					"UPDATE work_resource_pools SET capacity=1,version=2 WHERE id='pool' RETURNING capacity::int,version::int",
+				)
+			).rows,
+		).toEqual([{ capacity: 1, version: 2 }]);
+		expect(
+			(
+				await engine.query(
+					"UPDATE work_budget_envelopes SET limit_micros=60,version=2 WHERE id='envelope' RETURNING limit_micros::int,version::int",
+				)
+			).rows,
+		).toEqual([{ limit_micros: 60, version: 2 }]);
+	});
+
+	it("rejects a duplicate rejection key and accepts the next window", async () => {
+		const engine = await acceptedWork();
+		const reject = (
+			id: string,
+			key: string,
+			decidedAt: string,
+			expiresAt: string,
+		) =>
+			engine.query(
+				`INSERT INTO work_admissions(
+					id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,
+					decision,rejection_code,rejection_reason,rejection_key,decided_at,expires_at,created_at
+				)
+				SELECT $1,org_id,id,version,admission_spec_revision,'tedi','tedi',
+					'rejected','budget_blocked','No budget',$2,$3,$4,$3
+				FROM work_items WHERE id='work'`,
+				[id, key, decidedAt, expiresAt],
+			);
+		expect(
+			(await reject("first", "window-1", guardCreatedAt, guardStartedAt))
+				.affectedRows,
+		).toBe(1);
+		await expect(
+			reject(
+				"duplicate",
+				"window-1",
+				"2026-08-20T00:15:00.000Z",
+				guardStartedAt,
+			),
+		).rejects.toMatchObject({
+			code: "23505",
+			constraint: "uniq_work_admission_rejection_key",
+		});
+		expect(
+			(await reject("second", "window-2", guardStartedAt, guardExpiry))
+				.affectedRows,
+		).toBe(1);
+	});
+
+	it("rejects forged field changes disguised as owner follow-through or a review wake", async () => {
+		const { db, engine } = await postgresFixture();
+		await engine.exec(`
+			UPDATE work_items SET disposition='accepted',accountable_owner_type='tedi',accountable_owner_id='tedi' WHERE id='work';
+			UPDATE tedis SET status='active' WHERE id='tedi';
+		`);
+		await createWorkInteraction(db, {
+			...reviewWakeAsk,
+			id: "ask",
+			creator: tediActor,
+		});
+		await reviewWorkInteraction(db, {
+			orgId: "org",
+			interactionId: "ask",
+			expectedVersion: 1,
+			actor: tediActor,
+			action: "reask",
+			note: "The source still needs a date.",
+			now: "2026-08-24T00:00:00.000Z",
+		});
+		const ask = await createWorkInteraction(db, reviewWakeAsk);
+		await recordWorkInteractionReviewWake(
+			db,
+			ask,
+			"2026-08-24T00:00:00.000Z",
+			"owner-review-run",
+		);
+
+		const forged = "'\"forged\"'::jsonb";
+		for (const [change, message] of [
+			["creator_id='someone-else'", "interaction immutable fields changed"],
+			[
+				"status='resolved',version=3,resolved_at='2026-08-24T00:01:00.000Z',resolution_fence='forged'",
+				"invalid interaction maintenance transition",
+			],
+		]) {
+			await expect(
+				engine.exec(`UPDATE work_interactions SET ${change},
+				metadata=jsonb_set(metadata,'{followThrough,note}',${forged}) WHERE id='ask'`),
+			).rejects.toThrow(message);
+		}
+		const wake = `jsonb_set(metadata,'{followThrough,reviewRunId}',${forged})`;
+		for (const change of [
+			`target_id='other', metadata=${wake}`,
+			`version=version+1, metadata=${wake}`,
+			`status='resolved', metadata=${wake}`,
+			`prompt='changed', metadata=${wake}`,
+			`metadata=jsonb_set(${wake},'{reason}',${forged})`,
+		]) {
+			await expect(
+				engine.exec(
+					`UPDATE work_interactions SET ${change} WHERE id='human-ask'`,
+				),
+			).rejects.toThrow(/interaction/);
+		}
+	});
+
+	it("requires active reservation inserts and versioned pool edits that preserve live capacity", async () => {
+		const engine = await acceptedWork();
+		await seedGuardResource(engine, 2);
+		await seedGuardBudget(engine);
+		const { rows } = await engine.query<{ expires_at: string }>(`
+			SELECT to_char((now() AT TIME ZONE 'UTC') + interval '1 day','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS expires_at
+		`);
+		await insertGuardAdmission(engine, { expiresAt: rows[0]!.expires_at });
+		await expect(reserveGuardResource(engine, "released")).rejects.toThrow(
+			"invalid resource reservation initial state",
+		);
+		await expect(
+			reserveGuardBudget(engine, "admission", "consumed"),
+		).rejects.toThrow("invalid budget reservation initial state");
+		expect((await reserveGuardResource(engine)).affectedRows).toBe(1);
+		expect((await reserveGuardBudget(engine)).affectedRows).toBe(1);
+		await expect(
+			engine.exec("UPDATE work_resource_pools SET capacity=3 WHERE id='pool'"),
+		).rejects.toThrow("resource pool scope/version is immutable");
+		await expect(
+			engine.exec(
+				"UPDATE work_resource_pools SET capacity=1,version=2 WHERE id='pool'",
+			),
+		).rejects.toThrow("resource capacity below active reservations");
+		await expect(
+			engine.exec(
+				"DELETE FROM work_budget_reservations WHERE admission_id='admission'",
+			),
+		).rejects.toThrow("budget reservations are retained");
+	});
 
 	it("fences approval resolution and retains the original decision and scope", async () => {
 		const engine = await acceptedWork();

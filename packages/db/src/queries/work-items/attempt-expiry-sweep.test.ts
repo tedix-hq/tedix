@@ -275,7 +275,10 @@ describe("D1 sweep plans and atomic batches", () => {
 	});
 });
 
-async function postgresFixture(metadata: Record<string, unknown> = {}) {
+async function postgresFixture(
+	metadata: Record<string, unknown> = {},
+	{ reserve = false } = {},
+) {
 	const { db, engine, url, close } = await createMigratedPostgres();
 	onTestFinished(close);
 	await engine.exec(`
@@ -287,6 +290,24 @@ async function postgresFixture(metadata: Record<string, unknown> = {}) {
 			(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at)
 		VALUES ('admission-billable','${ORG}','work-billable',1,'test','tedi','worker','admitted','2026-08-25T10:00:00.000Z','${PAST}','2026-08-25T10:00:00.000Z');
 	`);
+	if (reserve) {
+		await engine.exec(`
+			INSERT INTO work_resource_pools (id,org_id,resource_key,allocation_mode,capacity,created_at)
+			VALUES ('pool','${ORG}','runner','exclusive',1,'${PAST}');
+			INSERT INTO work_resource_requirements (org_id,work_item_id,resource_key,quantity,created_at,updated_at)
+			VALUES ('${ORG}','work-billable','runner',1,'${PAST}','${PAST}');
+			INSERT INTO work_budget_envelopes (id,org_id,scope_type,scope_id,limit_micros,reservation_micros,currency,created_at)
+			VALUES ('envelope','${ORG}','work_item','work-billable',5000,5000,'USD','${PAST}');
+			INSERT INTO work_resource_reservations
+				(id,org_id,admission_id,work_item_id,pool_id,pool_version,resource_key,quantity,state,reserved_at,expires_at)
+			SELECT 'resource',org_id,id,work_item_id,'pool',1,'runner',1,'active',decided_at,expires_at
+			FROM work_admissions WHERE id='admission-billable';
+			INSERT INTO work_budget_reservations
+				(id,org_id,admission_id,work_item_id,envelope_id,envelope_version,amount_micros,state,reserved_at,expires_at)
+			SELECT 'budget',org_id,id,work_item_id,'envelope',1,5000,'active',decided_at,expires_at
+			FROM work_admissions WHERE id='admission-billable';
+		`);
+	}
 	await engine.query(
 		`INSERT INTO work_attempts
 			(id,admission_id,work_item_id,org_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at,expires_at,metadata)
@@ -295,6 +316,53 @@ async function postgresFixture(metadata: Record<string, unknown> = {}) {
 	);
 	return { db, engine, url };
 }
+
+it("rolls back the Postgres Attempt, reservations and audit event when the outcome write fails", async () => {
+	const { db, engine } = await postgresFixture({}, { reserve: true });
+	const snapshot = async () => ({
+		attempt: (
+			await engine.query("SELECT * FROM work_attempts WHERE id='billable'")
+		).rows,
+		resource: (
+			await engine.query(
+				"SELECT * FROM work_resource_reservations WHERE admission_id='admission-billable'",
+			)
+		).rows,
+		budget: (
+			await engine.query(
+				"SELECT * FROM work_budget_reservations WHERE admission_id='admission-billable'",
+			)
+		).rows,
+		audit: (
+			await engine.query(
+				"SELECT * FROM work_events WHERE work_item_id='work-billable' ORDER BY id",
+			)
+		).rows,
+		outcome: (
+			await engine.query(
+				"SELECT * FROM work_attempt_outcomes WHERE attempt_id='billable'",
+			)
+		).rows,
+	});
+	const before = await snapshot();
+	expect(before.attempt).toMatchObject([{ runtime_state: "running" }]);
+	expect(before.resource).toMatchObject([{ state: "active" }]);
+	expect(before.budget).toMatchObject([{ state: "active" }]);
+	expect(before.outcome).toEqual([]);
+	await engine.exec(`
+		CREATE FUNCTION reject_sweep_outcome() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			RAISE EXCEPTION 'outcome write failed';
+		END;
+		$$;
+		CREATE TRIGGER reject_outcome BEFORE INSERT ON work_attempt_outcomes
+			FOR EACH ROW EXECUTE FUNCTION reject_sweep_outcome();
+	`);
+	await expect(sweepElapsedWorkAttempts(db, { now: NOW })).rejects.toThrow(
+		"outcome write failed",
+	);
+	expect(await snapshot()).toEqual(before);
+});
 
 it("does not write a second Postgres expiry outcome after a peer wins the fence", async () => {
 	const { db, engine, url } = await postgresFixture();
