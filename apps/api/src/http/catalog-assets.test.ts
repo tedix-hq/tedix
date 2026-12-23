@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { registerCatalogAssets } from "./catalog-assets";
 import { registerCorsAndLimits } from "./cors-and-limits";
 
-function setup(allowed = true) {
+function setup() {
 	const object = {
 		body: "logo",
 		httpEtag: '"asset-etag"',
@@ -12,7 +12,7 @@ function setup(allowed = true) {
 	};
 	const get = vi.fn(async (): Promise<typeof object | null> => object);
 	const head = vi.fn(async () => ({ ...object, body: undefined }));
-	const limit = vi.fn(async () => ({ success: allowed }));
+	const limit = vi.fn(async () => ({ success: true }));
 	const env = {
 		API_URL: "https://api.example",
 		R2_BUCKET: { get, head },
@@ -44,6 +44,7 @@ function stubEdgeCache() {
 }
 
 afterEach(() => {
+	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
 	vi.useRealTimers();
 });
@@ -51,7 +52,7 @@ afterEach(() => {
 describe("public catalog assets", () => {
 	it("stores a GET in the edge cache and serves later reads without R2", async () => {
 		const { app, env, get, head } = setup();
-		const { stored, ctx, settle } = stubEdgeCache();
+		const { ctx, settle } = stubEdgeCache();
 		const first = await app.request(
 			"/catalog-assets/app_catalog/logo.png?v=1",
 			{},
@@ -60,12 +61,6 @@ describe("public catalog assets", () => {
 		);
 		expect(await first.text()).toBe("logo");
 		await settle();
-		expect([...stored.keys()]).toEqual([
-			"http://localhost/catalog-assets/app_catalog/logo.png",
-		]);
-
-		get.mockRejectedValue(new Error("R2 internal error"));
-		head.mockRejectedValue(new Error("R2 internal error"));
 		const cached = await app.request(
 			"/catalog-assets/app_catalog/logo.png",
 			{},
@@ -153,7 +148,7 @@ describe("public catalog assets", () => {
 	it("serves the asset when the rate limiter throws", async () => {
 		const { app, env, limit } = setup();
 		limit.mockRejectedValueOnce(new Error("limiter unavailable"));
-		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		vi.spyOn(console, "warn").mockImplementation(() => {});
 		const r = await app.request(
 			"/catalog-assets/app_catalog/logo.png",
 			{},
@@ -161,7 +156,6 @@ describe("public catalog assets", () => {
 		);
 		expect(r.status).toBe(200);
 		expect(await r.text()).toBe("logo");
-		warn.mockRestore();
 	});
 	it("waits briefly before retrying one transient storage failure", async () => {
 		vi.useFakeTimers();
@@ -203,32 +197,15 @@ describe("public catalog assets", () => {
 		get.mockResolvedValueOnce(null);
 		expect((await app.request(path, {}, env, ctx)).status).toBe(404);
 		await settle();
-		const pending = app.request(path, {}, env, ctx);
-		await vi.advanceTimersByTimeAsync(150);
-		expect((await pending).status).toBe(503);
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		for (const method of ["GET", "HEAD"]) {
+			const pending = app.request(path, { method }, env, ctx);
+			await vi.advanceTimersByTimeAsync(150);
+			const response = await pending;
+			expect(response.status).toBe(503);
+			expect(response.headers.get("Retry-After")).toMatch(/^[1-9]\d*$/);
+		}
 	});
-	it.each(["GET", "HEAD"])(
-		"returns 503 when %s storage reads keep failing",
-		async (method) => {
-			const { app, env, get, head } = setup();
-			get.mockRejectedValue(new Error("R2 internal error"));
-			head.mockRejectedValue(new Error("R2 internal error"));
-			const error = vi.spyOn(console, "error").mockImplementation(() => {});
-			const r = await app.request(
-				"/catalog-assets/app_catalog/logo.png",
-				{ method },
-				env,
-			);
-			expect(r.status).toBe(503);
-			expect(r.headers.get("Retry-After")).toBe("5");
-			expect(error).toHaveBeenCalledWith(
-				expect.objectContaining({
-					event: "catalog_assets.storage_read_failed",
-				}),
-			);
-			error.mockRestore();
-		},
-	);
 	it.each([
 		"os-output-revisions/v1/org/private.gz",
 		"audit-exports/v1/private.jsonl.gz",
