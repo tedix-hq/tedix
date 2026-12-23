@@ -12,60 +12,6 @@ import type { WorkspaceStorage } from "../src/runtime";
 
 const testEnv = env as unknown as WorkspaceEnv;
 
-test.each([true, false])(
-	"versions a store and runs legacy repairs only once (legacy: %s)",
-	async (legacy) => {
-		const scope = {
-			organizationId: "org_test",
-			workspaceId: crypto.randomUUID(),
-		};
-		const ws = tenantStoreStub(testEnv.WORKSPACE, testEnv, scope);
-		const before = await runInDurableObject(ws, async (_instance, state) => {
-			await state.storage.put({
-				"output-authority": "object",
-				"output-import-generation": 3,
-				"moved-chat-visible-archives": true,
-				"moved-chat-event:e1": { kept: false },
-				"unrelated-setting": { enabled: false, values: [1, "kept"] },
-			});
-			if (legacy) {
-				state.storage.sql.exec("DELETE FROM workspace_schema_version");
-				state.storage.sql.exec(
-					"ALTER TABLE change_records DROP COLUMN record_digest",
-				);
-			}
-			return state.storage.list();
-		});
-		const expected = new Map(before);
-		// Only a store below v2 still has these retired keys to drop.
-		if (legacy) {
-			expected.delete("moved-chat-visible-archives");
-			expected.delete("moved-chat-event:e1");
-		}
-		await evictDurableObject(ws);
-		const rpc = ws as unknown as WorkspaceRpc;
-		const version = await rpc.readOwnSchemaVersion();
-		expect(version.version).toBe(WORKSPACE_SCHEMA_VERSION);
-		expect(version.appliedAt).toEqual(expect.any(String));
-		await runInDurableObject(ws, async (_instance, state) => {
-			expect(await state.storage.list()).toEqual(expected);
-			if (legacy) {
-				expect(
-					state.storage.sql
-						.exec("SELECT record_digest FROM change_records")
-						.toArray(),
-				).toEqual([]);
-			}
-			await state.storage.put("moved-chat-visible-archives", true);
-		});
-		await evictDurableObject(ws);
-		expect(await rpc.readOwnSchemaVersion()).toEqual(version);
-		await runInDurableObject(ws, async (_instance, state) => {
-			expect(await state.storage.get("moved-chat-visible-archives")).toBe(true);
-		});
-	},
-);
-
 test("creates command rules on reopen of a pre-command-rule v5 store", async () => {
 	const ws = tenantStoreStub(testEnv.WORKSPACE, testEnv, {
 		organizationId: "org_test",
@@ -166,17 +112,14 @@ test("sweeps new and existing object IDs and reports an unreadable ID", async ()
 	]);
 });
 
-test("a failed version write rolls back the schema upgrade and retired-key deletion", async () => {
+test("a failed version write rolls back the schema upgrade", async () => {
 	const ws = tenantStoreStub(testEnv.WORKSPACE, testEnv, {
 		organizationId: "org_test",
 		workspaceId: crypto.randomUUID(),
 	});
 	await runInDurableObject(ws, async (_instance, state) => {
-		state.storage.sql.exec("DELETE FROM workspace_schema_version");
-		state.storage.sql.exec(
-			"ALTER TABLE change_records DROP COLUMN record_digest",
-		);
-		await state.storage.put("moved-chat-visible-archives", true);
+		state.storage.sql.exec("UPDATE workspace_schema_version SET version = 6");
+		state.storage.sql.exec("ALTER TABLE turns DROP COLUMN progress_seq");
 		const storage: WorkspaceStorage = {
 			exec<T>(sql: string, ...params: unknown[]) {
 				return state.storage.sql
@@ -201,13 +144,12 @@ test("a failed version write rolls back the schema upgrade and retired-key delet
 			state.storage.sql
 				.exec("SELECT version FROM workspace_schema_version")
 				.toArray(),
-		).toEqual([]);
+		).toEqual([{ version: 6 }]);
 		expect(
 			state.storage.sql
-				.exec("PRAGMA table_info(change_records)")
+				.exec("PRAGMA table_info(turns)")
 				.toArray()
-				.some((column) => column.name === "record_digest"),
+				.some((column) => column.name === "progress_seq"),
 		).toBe(false);
-		expect(await state.storage.get("moved-chat-visible-archives")).toBe(true);
 	});
 });

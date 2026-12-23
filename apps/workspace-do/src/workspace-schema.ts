@@ -17,7 +17,8 @@ CREATE TABLE IF NOT EXISTS conversations (
 	created_at TEXT NOT NULL,
 	updated_at TEXT NOT NULL,
 	last_turn_at TEXT,
-	archived_at TEXT
+	archived_at TEXT,
+	pinned_at TEXT
 );
 CREATE TABLE IF NOT EXISTS messages (
 	seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -124,40 +125,6 @@ export function migrateWorkspaceSchema(storage: WorkspaceStorage): void {
 	storage.run(STAGED_SCHEMA);
 	storage.run(MEMORY_SCHEMA);
 	storage.run(ACTIVITY_SCHEMA);
-	if (version < 1) {
-		for (const column of ["record_digest", "chain_hash"]) {
-			if (
-				!storage
-					.exec<{ name: string }>("PRAGMA table_info(change_records)")
-					.some((entry) => entry.name === column)
-			)
-				storage.run(`ALTER TABLE change_records ADD COLUMN ${column} TEXT`);
-		}
-	}
-	if (version < 2) {
-		// Keys the November chat move left beside the dropped kernel_* tables.
-		// The tables themselves go in the TenantStore migration chain.
-		storage.deleteKeysWithPrefix?.("moved-chat-event:");
-		storage.delete("moved-chat-visible-archives");
-	}
-	if (version < 3) {
-		for (const table of ["conversations", "person_chats"]) {
-			if (
-				!storage
-					.exec<{ name: string }>(`PRAGMA table_info(${table})`)
-					.some((entry) => entry.name === "pinned_at")
-			)
-				storage.run(`ALTER TABLE ${table} ADD COLUMN pinned_at TEXT`);
-		}
-	}
-	if (version < 4) {
-		if (
-			!storage
-				.exec<{ name: string }>("PRAGMA table_info(person_chats)")
-				.some((entry) => entry.name === "tedi_id")
-		)
-			storage.run("ALTER TABLE person_chats ADD COLUMN tedi_id TEXT");
-	}
 	if (
 		version < 7 &&
 		!storage

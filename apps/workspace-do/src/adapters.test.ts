@@ -44,10 +44,9 @@ const input: ChangeRecordInput = {
 
 test("a workspace ledger export verifies with the gateway's verifyChain, rows from before chaining included", async () => {
 	const storage = memoryStorage();
-	// A store created before chaining: no seal columns, one record in it.
-	storage.run(
-		"CREATE TABLE change_records (sequence INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, recorded_at TEXT NOT NULL, resource TEXT NOT NULL, operation TEXT NOT NULL, actor_id TEXT NOT NULL, outcome TEXT NOT NULL, record TEXT NOT NULL)",
-	);
+	const ledger = new SqlAccountabilityAdapter(storage, {
+		productSha: "abc123",
+	});
 	const old = {
 		...input,
 		id: "old",
@@ -59,9 +58,6 @@ test("a workspace ledger export verifies with the gateway's verifyChain, rows fr
 		old.recordedAt,
 		JSON.stringify(old),
 	);
-	const ledger = new SqlAccountabilityAdapter(storage, {
-		productSha: "abc123",
-	});
 	await Promise.all([ledger.append(input), ledger.append(input)]);
 
 	const { records, truncated } = await ledger.export();

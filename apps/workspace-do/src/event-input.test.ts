@@ -104,14 +104,13 @@ describe("usageByConversation", () => {
 				costUnavailable: "no price for this model",
 			}),
 		);
-		// Progress receipts, imported replies and old zero rows are not counted.
+		// Progress receipts and imported replies without usage are not counted.
 		ledger.append("b", {
 			type: "turn.usage",
 			turnId: "t4",
 			usage: { inputTokens: 9, outputTokens: 9 },
 		});
-		ledger.append("b", done("t5"));
-		ledger.append("c", done("t6", { inputTokens: 0, outputTokens: 0 }));
+		ledger.append("c", done("t5"));
 
 		const usage = ledger.usageByConversation();
 		expect(usage.get("a")?.inputTokens).toBe(1500);

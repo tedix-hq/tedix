@@ -284,8 +284,6 @@ export class SqlEventLedger {
 				FROM events
 				WHERE type = 'assistant.done' AND json_type(body, '$.usage') = 'object'
 			)
-			-- Older runtimes wrote zero usage when the provider reported none.
-			WHERE input + output > 0 OR cost IS NOT NULL
 			GROUP BY conversation_id`,
 		);
 		return new Map(

@@ -18,7 +18,9 @@ CREATE TABLE IF NOT EXISTS change_records (
 	operation TEXT NOT NULL,
 	actor_id TEXT NOT NULL,
 	outcome TEXT NOT NULL,
-	record TEXT NOT NULL
+	record TEXT NOT NULL,
+	record_digest TEXT,
+	chain_hash TEXT
 );
 CREATE INDEX IF NOT EXISTS change_records_resource ON change_records(resource, sequence);
 CREATE TABLE IF NOT EXISTS approval_receipts (
@@ -82,15 +84,6 @@ export class SqlAccountabilityAdapter implements AccountabilityAdapter {
 		private readonly environment: ChangeEnvironment = {},
 	) {
 		storage.run(LEDGER_SCHEMA);
-		const columns = new Set(
-			storage
-				.exec<{ name: string }>("PRAGMA table_info(change_records)")
-				.map((column) => column.name),
-		);
-		if (!columns.has("record_digest"))
-			storage.run("ALTER TABLE change_records ADD COLUMN record_digest TEXT");
-		if (!columns.has("chain_hash"))
-			storage.run("ALTER TABLE change_records ADD COLUMN chain_hash TEXT");
 	}
 
 	/** Appends run one at a time: each record chains to the one before it. */

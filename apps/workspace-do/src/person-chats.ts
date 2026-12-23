@@ -48,6 +48,8 @@ CREATE TABLE IF NOT EXISTS person_chats (
 	conversation_id TEXT NOT NULL,
 	title TEXT,
 	last_message_at TEXT NOT NULL,
+	pinned_at TEXT,
+	tedi_id TEXT,
 	PRIMARY KEY (workspace_id, conversation_id)
 );
 CREATE INDEX IF NOT EXISTS person_chats_recent ON person_chats(last_message_at);
