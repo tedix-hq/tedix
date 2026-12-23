@@ -9,15 +9,24 @@ import {
 	parseLauncherNextPath,
 } from "./launcher-routing";
 
+it.each(["https://os.tedix.dev/", "https://evil.example/"])(
+	"rejects non-tenant host %s for OS self-links",
+	(target) => {
+		expect(parseAuthorizedTenantReturnTarget(target)).toBeNull();
+	},
+);
+
 it.each([
-	"https://os.tedix.dev/",
-	"https://evil.example/",
 	"http://acme.os.tedix.dev/",
 	"https://user:pass@acme.os.tedix.dev/",
 	"https://acme.os.tedix.dev:8443/",
+	"javascript:alert(1)",
+	"data:text/html,<script>1</script>",
 	"not a url",
 ])("rejects unsafe return target %s", (target) => {
-	expect(parseAuthorizedTenantReturnTarget(target)).toBeNull();
+	expect(
+		getLauncherReturnTarget(`?returnTo=${encodeURIComponent(target)}`),
+	).toBeNull();
 });
 
 it.each([
@@ -38,11 +47,6 @@ it.each([
 });
 
 describe("directory-backed returnTo authorization", () => {
-	// The directory is the trust root: acme is fully provisioned (OS
-	// route-out, plus an MCP copy endpoint); beta is a
-	// provisioned org whose surfaces are all still un-provisioned; ghost has no
-	// minted tenant at all. Only currently-provisioned member route-out origins
-	// may ever receive a browser redirect.
 	const workspaces: DirectoryWorkspaceRecord[] = [
 		{
 			org: {
@@ -80,13 +84,7 @@ describe("directory-backed returnTo authorization", () => {
 				{
 					surface: "os",
 					provisioned: false,
-					canonicalUrl: null,
-					handoffUrl: null,
-				},
-				{
-					surface: "mcp",
-					provisioned: false,
-					canonicalUrl: null,
+					canonicalUrl: "https://beta.os.tedix.dev/",
 					handoffUrl: null,
 				},
 			],
@@ -102,8 +100,8 @@ describe("directory-backed returnTo authorization", () => {
 			surfaces: [
 				{
 					surface: "os",
-					provisioned: false,
-					canonicalUrl: null,
+					provisioned: true,
+					canonicalUrl: "https://ghost.os.tedix.dev/",
 					handoffUrl: null,
 				},
 			],
@@ -125,13 +123,7 @@ describe("directory-backed returnTo authorization", () => {
 	});
 
 	it.each([
-		["off-host redirect", "https://evil.example/"],
 		["look-alike host", "https://acme.os.tedix.dev.evil.example/"],
-		["non-https scheme", "http://acme.os.tedix.dev/"],
-		["userinfo credentials", "https://user:pass@acme.os.tedix.dev/"],
-		["explicit port", "https://acme.os.tedix.dev:8443/"],
-		["javascript scheme", "javascript:alert(1)"],
-		["data scheme", "data:text/html,<script>1</script>"],
 		[
 			"MCP endpoint (copy-only, not a route-out)",
 			"https://acme.mcp.tedix.dev/mcp",
@@ -141,7 +133,6 @@ describe("directory-backed returnTo authorization", () => {
 			"https://beta.os.tedix.dev/",
 		],
 		["stale host of an unprovisioned org", "https://ghost.os.tedix.dev/"],
-		["not a url", "not a url"],
 	])("rejects %s", (_label, value) => {
 		expect(authorize(value)).toBe(false);
 	});
