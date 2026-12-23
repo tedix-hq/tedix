@@ -66,7 +66,15 @@ import {
 	updateSignalStatus,
 	getCompiledPatterns,
 } from "./optimization-signals";
-import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import {
+	afterAll,
+	beforeAll,
+	describe,
+	expect,
+	it,
+	onTestFinished,
+	vi,
+} from "vite-plus/test";
 import type { DbClient } from "../../client";
 import { createDbClient } from "../../client";
 import { createD1Facade } from "../../test/d1-facade";
@@ -416,13 +424,30 @@ for (const store of ["d1", "postgres"] as const)
 					hydrateRecall(db, scope, ["recall-current"], budget),
 			])
 				expect(await read(5_000)).toEqual(await read());
+			vi.useFakeTimers({ toFake: ["Date"] });
+			onTestFinished(() => {
+				vi.useRealTimers();
+			});
+			const firstAccess = "2026-11-26T12:00:00.000Z";
+			vi.setSystemTime(new Date(firstAccess));
 			await recordRecallAccess(db, scope, [
 				"recall-current",
 				"recall-current",
 				"recall-foreign",
 			]);
+			vi.setSystemTime(new Date("2026-11-26T12:04:59.999Z"));
 			await recordRecallAccess(db, scope, ["recall-current"]);
-			expect((await factOf(scope, "recall-current"))?.accessCount).toBe(1);
+			expect(await factOf(scope, "recall-current")).toMatchObject({
+				accessCount: 1,
+				lastAccessedAt: firstAccess,
+			});
+			const nextAccess = "2026-11-26T12:05:00.000Z";
+			vi.setSystemTime(new Date(nextAccess));
+			await recordRecallAccess(db, scope, ["recall-current"]);
+			expect(await factOf(scope, "recall-current")).toMatchObject({
+				accessCount: 2,
+				lastAccessedAt: nextAccess,
+			});
 			expect((await factOf(other, "recall-foreign"))?.accessCount).toBe(0);
 		});
 		it("bounds live lexical recall to the best candidates past common terms and archived matches", async () => {

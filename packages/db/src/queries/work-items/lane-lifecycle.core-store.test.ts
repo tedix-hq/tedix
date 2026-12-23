@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbQueryClient } from "../../query-client";
 import { createDbQueryClient } from "../../query-client";
@@ -138,5 +138,62 @@ for (const store of ["d1", "postgres"] as const)
 				.from(coreTable(db, workItems));
 			expect(Boolean(row?.available)).toBe(true);
 			expect(row?.wait).toContain("lease_expired");
+		});
+
+		it("records only stale external lanes with leases, oldest heartbeat first", async () => {
+			const orgId = "org-example";
+			const oldestHeartbeat = "2026-10-17T11:50:00.000Z";
+			const lane = {
+				orgId,
+				executorType: "external_agent" as const,
+				executorId: "agent",
+				attemptNumber: 1,
+				startedAt: oldestHeartbeat,
+				heartbeatAt: "2026-10-17T11:55:00.000Z",
+				expiresAt: "2026-10-17T12:01:00.000Z",
+				metadata: { lane: true },
+			};
+			const candidates = [
+				{ ...lane, id: "tie-b" },
+				{ ...lane, id: "oldest", heartbeatAt: oldestHeartbeat },
+				{ ...lane, id: "tie-a" },
+				{ ...lane, id: "no-lease", expiresAt: null },
+				{ ...lane, id: "not-a-lane", metadata: { lane: false } },
+				{ ...lane, id: "tedi-lane", executorType: "tedi" as const },
+			];
+			for (const attempt of candidates) {
+				const workItemId = `item-${attempt.id}`;
+				await db.insert(coreTable(db, workItems)).values({
+					id: workItemId,
+					orgId,
+					title: attempt.id,
+					disposition: "accepted",
+					admissionSpecRevision: "test",
+					createdAt: oldestHeartbeat,
+				});
+				await db.insert(coreTable(db, workAttempts)).values({
+					...attempt,
+					workItemId,
+					executorSessionId:
+						attempt.executorType === "tedi" ? null : `session-${attempt.id}`,
+					externalSessionKey:
+						attempt.executorType === "tedi" ? null : `codex:${attempt.id}`,
+				});
+			}
+
+			expect(await recordStaleLanes(db, start)).toBe(3);
+			const events = coreTable(db, workEvents);
+			const recorded = await db
+				.select({ attemptId: events.attemptId })
+				.from(events)
+				.where(
+					and(eq(events.eventType, "lane.stale"), eq(events.occurredAt, start)),
+				)
+				.orderBy(events.sequence);
+			expect(recorded.map(({ attemptId }) => attemptId)).toEqual([
+				"oldest",
+				"tie-a",
+				"tie-b",
+			]);
 		});
 	});

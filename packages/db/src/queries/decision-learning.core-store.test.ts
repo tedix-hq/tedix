@@ -69,7 +69,7 @@ for (const store of ["d1", "postgres"] as const)
 		const due = "2026-11-19T00:00:00.000Z";
 		const t1 = "2026-11-20T11:00:00.000Z";
 		const t2 = "2026-11-20T12:00:00.000Z";
-		const t3 = "2026-11-20T12:30:00.000Z";
+		const laterAt = "2026-11-20T12:30:00.000Z";
 		const t4 = "2026-11-20T13:00:00.000Z";
 		const until = "2026-11-20T14:00:00.000Z";
 		const expiry = "2026-12-20T00:00:00.000Z";
@@ -204,7 +204,7 @@ for (const store of ["d1", "postgres"] as const)
 				...exposure,
 				id: "exp-2",
 				cardId: "other-card",
-				occurredAt: t3,
+				occurredAt: laterAt,
 			});
 			const input = {
 				organizationId: "org",
@@ -340,7 +340,11 @@ for (const store of ["d1", "postgres"] as const)
 				return row!;
 			};
 			const defer = await insertEvent("defer", { decisionChoice: "later" }, t1);
-			const signal = await insertEvent("signal", { serverObserved: true }, t3);
+			const signal = await insertEvent(
+				"signal",
+				{ serverObserved: true },
+				laterAt,
+			);
 			await db.insert(coreTable(db, memoryFacts)).values({
 				id: "lesson",
 				organizationId: "org",
@@ -456,5 +460,41 @@ for (const store of ["d1", "postgres"] as const)
 				null,
 				"{}",
 			);
+		});
+
+		it("filters live exposures by card and class before taking the newest rows", async () => {
+			const actorId = "filter-reader";
+			const matching = { ...exposure, actorId, cardId: "card", occurredAt: t2 };
+			await db.insert(coreTable(db, decisionExposures)).values([
+				{ ...matching, id: "tie-b" },
+				{ ...matching, id: "older", occurredAt: t1 },
+				{ ...matching, id: "tie-a" },
+				{
+					...matching,
+					id: "wrong-card",
+					cardId: "other-card",
+					occurredAt: laterAt,
+				},
+				{
+					...matching,
+					id: "wrong-class",
+					classId: "other-class",
+					occurredAt: laterAt,
+				},
+				{ ...matching, id: "expired", expiresAt: t4, occurredAt: laterAt },
+			]);
+			const input = {
+				organizationId: "org",
+				actorId,
+				cardId: "card",
+				classId: "cls",
+				now: t4,
+			};
+			const ids = async (limit: number) =>
+				(
+					await listDecisionInstrumentation(db, { ...input, limit })
+				).exposures.map((row) => row.id);
+			expect(await ids(10)).toEqual(["tie-a", "tie-b", "older"]);
+			expect(await ids(1)).toEqual(["tie-a"]);
 		});
 	});

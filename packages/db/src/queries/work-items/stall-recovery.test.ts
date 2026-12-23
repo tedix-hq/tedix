@@ -121,6 +121,48 @@ describe("migrated stall recovery", () => {
 			),
 		).toEqual(["objective:a", "project:a"]);
 	});
+	it("takes the latest session and gadget activity across projects sharing a workspace", async () => {
+		const { db, engine } = await postgres();
+		await engine.exec(`
+			INSERT INTO organizations(id,name,slug) VALUES ('orchard','Orchard','orchard');
+			INSERT INTO projects(id,org_id,key,name,created_at) VALUES
+				('session','orchard','SESSION','Session','2026-10-01'),
+				('shared-a','orchard','A','Shared A','2026-10-01'),
+				('shared-b','orchard','B','Shared B','2026-10-01'),
+				('unlinked','orchard','UNLINKED','Unlinked','2026-10-01');
+			INSERT INTO work_agent_sessions(id,organization_id,user_id,harness,session_key,project_id,state,state_since,last_event_at) VALUES
+				('early','orchard','ada','codex','early','session','working','2026-10-01','2026-11-13T12:00:00.000Z'),
+				('late','orchard','ada','codex','late','session','working','2026-10-01','2026-11-13 23:30:00');
+			INSERT INTO os_workspaces(id,organization_id,name,created_by_kind,created_by_id) VALUES
+				('workspace','orchard','Shared workspace','user','ada');
+			INSERT INTO os_workspace_projects(id,organization_id,workspace_id,project_id,status,created_by_kind,created_by_id) VALUES
+				('a','orchard','workspace','shared-a','active','user','ada'),
+				('b','orchard','workspace','shared-b','active','user','ada'),
+				('removed','orchard','workspace','unlinked','removed','user','ada');
+			INSERT INTO os_gadget_executions(id,organization_id,workspace_id,gadget_id,status,granted_capabilities,policy_decision,created_by_kind,created_by_id,runtime_environment,created_at,completed_at) VALUES
+				('completed','orchard','workspace','gadget','completed','[]','{}','user','ada','production','2026-11-10','2026-11-12 12:30:00'),
+				('running','orchard','workspace','gadget','running','[]','{}','user','ada','production','2026-11-11T12:00:00.000Z',NULL),
+				('staging','orchard','workspace','gadget','running','[]','{}','user','ada','staging','2026-11-15T12:00:00.000Z',NULL);`);
+
+		const activity = async () =>
+			(await listContinuityScopes(db)).map(({ key, lastActivityAt }) => [
+				key,
+				lastActivityAt,
+			]);
+		expect(await activity()).toEqual([
+			["project:session", "2026-11-13T23:30:00.000Z"],
+			["project:shared-a", "2026-11-12T12:30:00.000Z"],
+			["project:shared-b", "2026-11-12T12:30:00.000Z"],
+			["project:unlinked", "2026-10-01T00:00:00.000Z"],
+		]);
+
+		await engine.exec(`UPDATE os_gadget_executions
+			SET created_at = '2026-11-14 08:00:00' WHERE id = 'running'`);
+		expect((await activity()).slice(1, 3)).toEqual([
+			["project:shared-a", "2026-11-14T08:00:00.000Z"],
+			["project:shared-b", "2026-11-14T08:00:00.000Z"],
+		]);
+	});
 	it("rejects stale checkpoint writes including wraparound", async () => {
 		const { db } = await postgres();
 		await advanceStallRecoveryCheckpoint(db, "production", null, "page-a");
