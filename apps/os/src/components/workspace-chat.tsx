@@ -27,6 +27,7 @@ import type { FillComposer } from "./composer-input";
 import { Composer } from "./workspace-chat-composer";
 import { WorkspaceChatHeader } from "./workspace-chat-header";
 import { WorkspaceChatBrief } from "./workspace-chat-brief";
+import { WorkspaceChatReturn } from "./workspace-chat-return";
 import { WorkspaceModelPicker } from "./workspace-chat-meta";
 import { Thread, type Starter } from "./workspace-chat-thread";
 import type { CaughtUpChat } from "./use-workspace-chat-scroll";
@@ -342,6 +343,19 @@ export function WorkspaceChat({
 					onDelete={() => setConfirmingDelete(true)}
 				/>
 			)}
+			{connected &&
+				!catchingUp &&
+				state.conversationsLoaded &&
+				state.viewerId &&
+				state.conversationId === conversationId && (
+					<WorkspaceChatReturn
+						key={JSON.stringify([workspaceId, state.viewerId, conversationId])}
+						workspaceId={workspaceId}
+						viewerId={state.viewerId}
+						state={state}
+						select={onSelectConversation}
+					/>
+				)}
 			{embedded && conversationId ? (
 				<ChatDetails>
 					<WorkspaceChatDetails turns={catchingUp ? [] : state.turns} />
