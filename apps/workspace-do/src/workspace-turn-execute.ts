@@ -50,6 +50,7 @@ import type { createWorkspaceTurnRecords } from "./workspace-turn-records";
 import {
 	chooseFileSearch,
 	chooseInvestigationFile,
+	type InvestigationRead,
 	investigationUsage,
 } from "./workspace-investigation";
 
@@ -118,7 +119,7 @@ interface WorkspaceTurnExecutionHost {
 		conversationId: string,
 		input: TurnRequest,
 		signal: AbortSignal,
-	) => Promise<{ text: string; canContinue?: boolean }>;
+	) => Promise<InvestigationRead>;
 	readonly canInvestigate: (
 		scope: WorkspaceScope,
 		conversationId: string,
@@ -376,7 +377,7 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 							host.canInvestigate(scope, conversationId, input);
 						let evidence =
 							"The investigation stopped because access could not be verified. No file contents are available.";
-						let paths = commandInvestigation?.paths;
+						let paths = commandInvestigation?.paths ?? [];
 						if (readOnlyInvestigation && (await allowed())) {
 							const chosen = await chooseFileSearch(
 								investigationModel,
@@ -400,9 +401,13 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 							if ("stop" in found) evidence = found.stop;
 							else paths = found.paths;
 						}
-						const reads: string[] = [];
+						const reads: InvestigationRead[] = [];
+						const attempted = new Set<string>();
 						const limit = commandInvestigation?.multiFile ? 3 : 1;
-						while (paths?.length && reads.length < limit) {
+						while (
+							reads.length < limit &&
+							(paths.length || reads.some(({ fileResult }) => fileResult))
+						) {
 							if (!(await allowed())) {
 								reads.length = 0;
 								break;
@@ -421,7 +426,7 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 									: investigationUsage(selectionUsage, selection.usage);
 							if (!stillRunning()) return;
 							const { path } = selection;
-							if (!path) {
+							if (!path || attempted.has(path)) {
 								if (!reads.length)
 									evidence =
 										"No clearly relevant file could be chosen from the discovery. No file read ran.";
@@ -432,6 +437,7 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 								break;
 							}
 							if (!stillRunning()) return;
+							attempted.add(path);
 							paths = paths.filter((candidate) => candidate !== path);
 							const { machine, folder, workspace } = investigation;
 							const read = await host.readCommandFile(
@@ -447,11 +453,11 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 								reads.length = 0;
 								break;
 							}
-							reads.push(read.text);
+							reads.push(read);
 							if (!read.canContinue) break;
 						}
 						if (reads.length && (await allowed())) {
-							evidence = reads.join("\n\n");
+							evidence = reads.map(({ text }) => text).join("\n\n");
 							reportIncludesRead = true;
 						}
 						if (!stillRunning()) return;

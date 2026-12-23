@@ -9798,6 +9798,12 @@ describe("approval modes and computer access", () => {
 		},
 		{
 			selection: "1",
+			read: "scripts/run-tests.ts",
+			second: "1",
+			reference: "apps/tedi-runtime/vitest.workers.config.ts",
+		},
+		{
+			selection: "1",
 			read: "packages/agent-governance/package.json",
 			second: "0",
 		},
@@ -9817,7 +9823,7 @@ describe("approval modes and computer access", () => {
 		{ shared: true, notice: "requires approval in this workspace" },
 		{ decision: "deny" as const },
 	])(
-		"investigation chooses scoped reads or stops ($read $second $missing $stop $notice)",
+		"investigation chooses scoped reads or stops ($read $second $reference $missing $stop $notice)",
 		async (scenario) => {
 			const { own, ws } = await setup("private");
 			await seedWorkspaceApprovalPreference(
@@ -9844,8 +9850,12 @@ describe("approval modes and computer access", () => {
 					? "the test configuration"
 					: "the test command";
 			const manifest = "packages/agent-governance/package.json";
-			const config = "packages/agent-governance/vitest.config.ts";
-			const candidates = [scenario.alternative ?? manifest, config];
+			const config =
+				scenario.reference ?? "packages/agent-governance/vitest.config.ts";
+			const candidates = scenario.reference
+				? [scenario.read!]
+				: [scenario.alternative ?? manifest, config];
+			const readsConfig = scenario.second === "1";
 			await ws.scriptMachine(own, [
 				studioMachine("run_command", at),
 				studioMachine("run_command", at),
@@ -9860,7 +9870,7 @@ describe("approval modes and computer access", () => {
 				`export default async env => env.machine.call({
 			machine: "Studio", tool: "run_command", investigate: true,
 			multiFile: ${Boolean(scenario.second || scenario.refused)},
-			input: { command: "git ls-files -- 'packages/agent-governance/package.json' 'packages/agent-governance/vitest.config.ts'", folder: "hotel", background: true }
+			input: { command: "git ls-files -- ${candidates.map((path) => `'${path}'`).join(" ")}", folder: "hotel", background: true }
 		})`,
 				"Queued discovery.",
 			);
@@ -9955,18 +9965,26 @@ describe("approval modes and computer access", () => {
 							},
 						},
 					};
-			const reply = scenario.read
-				? scenario.read === manifest
+			const reply = scenario.reference
+				? `The config enables isolation (${config}:2).`
+				: scenario.read === manifest
 					? `The test script runs \`vp test run\` (${manifest}:2).`
-					: `The config delegates to \`vitestNodeConfig\` (${config}:2).`
-				: (scenario.stop ?? "Must not answer.");
-			const fileEvidence =
-				scenario.read === manifest
+					: scenario.read
+						? `The config delegates to \`vitestNodeConfig\` (${config}:2).`
+						: (scenario.stop ?? "Must not answer.");
+			const fileEvidence = scenario.reference
+				? `const config = "${config}";`
+				: scenario.read === manifest
 					? '"test": "vp test run"'
 					: "export default defineConfig(vitestNodeConfig());";
 			await ws.scriptModel(own, [
 				{ text: scenario.selection ?? "1" },
-				...(scenario.second ? [{ text: scenario.second }] : []),
+				...(scenario.second
+					? [{ text: scenario.reference ? `path: ${config}` : scenario.second }]
+					: []),
+				...(readsConfig
+					? [{ text: scenario.reference ? `path: ${config}` : "0" }]
+					: []),
 				{ text: reply },
 			]);
 			const configId = crypto.randomUUID();
@@ -9999,7 +10017,7 @@ describe("approval modes and computer access", () => {
 								{ status: "refused", message: "Folder access is off." },
 							] as const)
 						: []),
-				...(scenario.second === "1"
+				...(readsConfig
 					? ([
 							{ status: "queued", callId: configId, callStatus: "claimed" },
 							{
@@ -10022,26 +10040,31 @@ describe("approval modes and computer access", () => {
 				const finished = await ws.awaitTurn(own, turnId, 20_000);
 				expect(finished.status, finished.error).toBe("finished");
 				const modelCalls = await ws.readModelCalls(own);
-				expect(modelCalls.at(scenario.second ? -3 : -2)?.join("\n")).toContain(
-					`1. ${candidates[0]}\n2. ${config}`,
+				const firstChoice = modelCalls.at(
+					readsConfig ? -4 : scenario.second ? -3 : -2,
 				);
+				expect(firstChoice?.join("\n")).toContain(
+					candidates.map((path, index) => `${index + 1}. ${path}`).join("\n"),
+				);
+				if (scenario.reference)
+					expect(firstChoice?.join("\n")).not.toContain(config);
 				const first = scenario.missing
 					? "No such file"
 					: scenario.read
 						? `2\t${fileEvidence}`
 						: scenario.stop;
 				if (scenario.second) {
-					const next = modelCalls.at(-2)?.join("\n");
+					const next = modelCalls.at(readsConfig ? -3 : -2)?.join("\n");
 					expect(next).toContain(first);
-					expect(next).toContain(`1. ${config}`);
+					if (!scenario.reference) expect(next).toContain(`1. ${config}`);
 					expect(next).not.toContain(`1. ${manifest}`);
 				}
 				expect(modelCalls.at(-1)?.join("\n")).toContain(first);
-				if (scenario.second === "1")
+				if (readsConfig)
 					expect(modelCalls.at(-1)?.join("\n")).toContain("isolate: true");
 				// Both the first file choice and the answer see the earlier question.
 				if (scenario.asked)
-					for (const call of [modelCalls.at(-3), modelCalls.at(-1)]) {
+					for (const call of [firstChoice, modelCalls.at(-1)]) {
 						expect(call?.join("\n")).toContain(scenario.asked);
 						expect(call?.join("\n")).not.toContain("Other chat");
 					}
@@ -10108,7 +10131,7 @@ describe("approval modes and computer access", () => {
 							}),
 						]
 					: []),
-				...(scenario.second === "1"
+				...(readsConfig
 					? [
 							expect.objectContaining({
 								privateRead: true,

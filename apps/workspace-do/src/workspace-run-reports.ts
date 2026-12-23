@@ -34,6 +34,7 @@ import {
 	type CommandFollowup,
 	type CommandSummary,
 } from "./workspace-command-summary";
+import type { InvestigationRead } from "./workspace-investigation";
 
 import {
 	COMMAND_POLL_MS,
@@ -654,7 +655,7 @@ export function createWorkspaceRunReports(host: Host) {
 		conversationId: string,
 		input: TurnRequest,
 		signal: AbortSignal,
-	): Promise<{ text: string; canContinue?: boolean }> {
+	): Promise<InvestigationRead> {
 		const { machine, path, folder, workspace } = input.commandFileRead!;
 		try {
 			// In a shared workspace, even Auto needs approval for computer reads.
@@ -715,17 +716,16 @@ export function createWorkspaceRunReports(host: Host) {
 						.filter(Boolean)
 						.join("\n"),
 				};
+			const error = "error" in result ? result.error : undefined;
+			const canContinue = result.status === "done" && !error;
+			const fileResult = "result" in result ? result.result : undefined;
 			return {
-				canContinue:
-					result.status === "done" && !("error" in result && result.error),
+				canContinue,
+				fileResult: canContinue ? fileResult : undefined,
 				text: [
 					`Path: ${wrapUntrustedInput(path, "file_path")}`,
 					`File read status: ${result.status}`,
-					"error" in result && result.error
-						? result.error
-						: "result" in result && result.result
-							? result.result
-							: "No file contents were returned.",
+					error || fileResult || "No file contents were returned.",
 				].join("\n"),
 			};
 		} catch {

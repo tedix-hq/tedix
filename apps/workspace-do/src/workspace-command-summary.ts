@@ -55,20 +55,18 @@ function candidatePaths(
 	lines: string[],
 	source: string,
 ): { stop: string } | { paths: string[] } {
-	if (
-		lines.length > 12 ||
-		lines.some(
-			(path) =>
-				path.length > 1_000 ||
-				!path
-					.split("/")
-					.every((part) => /^[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(part)),
-		)
-	)
+	if (lines.length > 12 || lines.some((path) => !isInvestigationPath(path)))
 		return {
 			stop: `${source} returned unsafe or unexpected file evidence.`,
 		};
 	return { paths: [...new Set(lines)] };
+}
+
+export function isInvestigationPath(path: string): boolean {
+	return (
+		path.length <= 1_000 &&
+		path.split("/").every((part) => /^[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(part))
+	);
 }
 
 export function commandResultPath(

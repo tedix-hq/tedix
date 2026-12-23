@@ -285,9 +285,10 @@ interface Machine {
    * print only that path. Subject to current access, the chat reads it once on the same machine.
    * For an explicit investigation that leaves the next file up to you, use investigate: true
    * on one background command in a named folder or checkout. Print up to 12 candidate relative
-   * file paths, one per line and no other output. The original tedi chooses one or stops.
+   * file paths, most relevant first, one per line and no other output. The original tedi chooses one or stops.
    * Add multiFile: true for a question requiring multiple sources. Each read informs the
-   * next choice from the remaining candidates, up to three files in total.
+   * next choice from the remaining candidates or relative paths named in earlier reads,
+   * up to three files in the same folder or checkout. Access is checked before every read.
    * An investigation that cannot start returns status "not_started" with reason and nothing
    * queued; readOnlyOffer means the chat shows the person a read-only file search to choose.
    * For other calls, status "pending" or "claimed" means the machine has not answered: read it later.
