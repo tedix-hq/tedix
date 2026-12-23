@@ -254,6 +254,81 @@ process.send("ready");
 	});
 });
 
+it("serializes state saves even when a runner misses an incumbent claim", async () => {
+	const { directory, options, guard } = fixture(1);
+	const source = join(directory, "contender.ts");
+	writeFileSync(
+		source,
+		`
+import { spyOn } from "bun:test";
+import * as fs from "node:fs";
+import { join } from "node:path";
+${admissionImport}
+const [, configRoot, role] = process.argv.slice(2);
+const directory = fs.realpathSync(process.argv[2]);
+const guard = machineAdmission({ directory, configRoot, ${childProbes} });
+if (role === "first") {
+	const write = fs.writeFileSync;
+	spyOn(fs, "writeFileSync").mockImplementation((path, ...args) => {
+		write(path, ...args);
+		if (path !== join(directory, "state.json.tmp")) return;
+		process.send("staged");
+		fs.readSync(0, Buffer.alloc(1), 0, 1);
+	});
+} else {
+	const list = fs.readdirSync;
+	// Simulate a lock directory scan that did not return the incumbent.
+	spyOn(fs, "readdirSync").mockImplementation((path, ...args) =>
+		path === join(directory, "lock") && args.length === 0 ? [] : list(path, ...args)
+	);
+	const wait = Atomics.wait;
+	spyOn(Atomics, "wait").mockImplementationOnce((...args) => {
+		process.send("waiting");
+		return wait(...args);
+	});
+}
+const { token, status } = guard.reserve(join(directory, role + ".json"));
+process.send({ admitted: Boolean(token), holdReason: status.holdReason });
+process.on("message", () => {});
+`,
+	);
+	const start = (role: string) =>
+		fork(source, [directory, options.configRoot, role], {
+			execPath: process.execPath,
+			stdio: ["pipe", "ignore", "inherit", "ipc"],
+		});
+	const first = start("first");
+	const children = [first];
+	try {
+		const [staged] = await once(first, "message");
+		expect(staged).toBe("staged");
+		const second = start("second");
+		children.push(second);
+		const [secondEvent] = await once(second, "message");
+		const firstResult = once(first, "message");
+		const secondResult =
+			secondEvent === "waiting" ? once(second, "message") : [secondEvent];
+		first.stdin!.end("x");
+		const [firstReply] = await firstResult;
+		const [secondReply] = await secondResult;
+		expect(firstReply).toEqual({ admitted: true, holdReason: null });
+		expect(secondReply).toEqual({
+			admitted: false,
+			holdReason: expect.stringContaining("Machine run cap reached"),
+		});
+		expect(guard.status().count).toBe(1);
+	} finally {
+		await Promise.all(
+			children.map(async (child) => {
+				if (child.exitCode !== null || child.signalCode !== null) return;
+				const exited = once(child, "exit");
+				child.kill("SIGKILL");
+				await exited;
+			}),
+		);
+	}
+}, 15_000);
+
 it("pauses the lowest-priority run for urgent Work and keeps its slot until it resumes", () => {
 	const { directory, guard, receipt } = fixture();
 	const normal = receipt();

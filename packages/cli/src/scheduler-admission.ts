@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
+	closeSync,
 	mkdirSync,
+	openSync,
 	readdirSync,
 	readlinkSync,
 	realpathSync,
@@ -17,6 +19,7 @@ import {
 	resolve,
 	sep,
 } from "node:path";
+import { dlopen, FFIType } from "bun:ffi";
 import * as z from "zod";
 import { withFileLockSync } from "./local-file-lock";
 import { type MachineMemory, readMachineMemory } from "./machine-memory";
@@ -35,6 +38,14 @@ import {
 	preemptionHolds,
 	requestPause,
 } from "./scheduler-preemption";
+
+const LOCK_EXCLUSIVE_NONBLOCKING = 2 | 4; // LOCK_EX | LOCK_NB on macOS and Linux
+const lockSymbols = {
+	flock: { args: [FFIType.i32, FFIType.i32], returns: FFIType.i32 },
+} as const;
+let machineLockLibrary:
+	| ReturnType<typeof dlopen<typeof lockSymbols>>
+	| undefined;
 
 const State = z.object({
 	roots: z.array(z.string()),
@@ -174,8 +185,33 @@ export function machineAdmission(
 	};
 	checkStore();
 	mkdirSync(directory, { recursive: true, mode: 0o700 });
-	const lock = <T>(operation: () => T) =>
-		withFileLockSync(lockPath, operation, "machine admission");
+	const lock = <T>(operation: () => T): T => {
+		machineLockLibrary ??= dlopen(
+			process.platform === "darwin" ? "libSystem.B.dylib" : "libc.so.6",
+			lockSymbols,
+		);
+		// Lock the store directory itself: its inode stays put when state.json
+		// is replaced. A directory scan can miss claims, so it cannot enforce
+		// mutual exclusion between upgraded runners.
+		const fd = openSync(directory, "r");
+		try {
+			const deadline = performance.now() + 10_000;
+			const sleeper = new Int32Array(new SharedArrayBuffer(4));
+			while (
+				machineLockLibrary.symbols.flock(fd, LOCK_EXCLUSIVE_NONBLOCKING) !== 0
+			) {
+				if (performance.now() >= deadline)
+					throw new Error(
+						"Timed out waiting for machine admission lock; retry the command.",
+					);
+				Atomics.wait(sleeper, 0, 0, 0.1);
+			}
+			// Still advertise a claim to runners that have not upgraded yet.
+			return withFileLockSync(lockPath, operation, "machine admission");
+		} finally {
+			closeSync(fd);
+		}
+	};
 	/** Reservations this process released but could not yet remove from the store. */
 	const letGo = new Set<string>();
 	const save = (state: z.infer<typeof State>) => {
