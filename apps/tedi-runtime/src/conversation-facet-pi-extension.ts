@@ -18,7 +18,11 @@ import {
 import { invalidateReadEvidence } from "./read-evidence";
 import { finalReportIsToolFree } from "./facet-turn-stop";
 import type { ConversationFacet } from "./conversation-facet";
-import type { ToolApproval } from "./conversation-facet-approvals";
+import {
+	TOOL_APPROVAL_DECISION_KEY,
+	ToolApprovalDecided,
+	type ToolApproval,
+} from "./conversation-facet-approvals";
 import { createConversationPiTools } from "./conversation-facet-pi-tools";
 
 export const conversationPiExtension = {
@@ -85,9 +89,17 @@ export const conversationPiExtension = {
 						);
 						return;
 					}
-					await runtime.sleepUntil(
-						Math.min(Date.now() + 1000, task.input.expiresAt),
-						{ phase: "wait", revision: task.state.checkpoint.revision + 1 },
+					// A decision signals this task; otherwise it wakes once at expiry.
+					await runtime.commit(
+						() => ({
+							status: "sleeping",
+							signals: [ToolApprovalDecided.key(TOOL_APPROVAL_DECISION_KEY)],
+							until: task.input.expiresAt,
+							checkpoint: {
+								phase: "wait",
+								revision: task.state.checkpoint.revision + 1,
+							},
+						}),
 						context,
 					);
 				},

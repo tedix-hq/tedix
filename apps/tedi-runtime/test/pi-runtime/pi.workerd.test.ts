@@ -331,6 +331,70 @@ describe("Production ConversationFacet on native Pi", () => {
 		await running;
 		expect((await inspect(agent)).stats.effects).toBe(0);
 	});
+	it("a pending approval makes no periodic core store reads and a decision wakes it", async () => {
+		const agent = await fixture(crypto.randomUUID());
+		await agent.setup("tool");
+		const running = agent.turn("quiet-approval", { approval: true });
+		const approval = await waitForApproval(agent);
+		await expect
+			.poll(async () =>
+				(
+					await agent.inspectRecovery("fixture-session", "quiet-approval")
+				).tasks.some(
+					(task) =>
+						task.kind === "tedix.tool-approval" && task.view === "sleeping",
+				),
+			)
+			.toBe(true);
+		const reads = await runInDurableObject(agent, async (instance) => {
+			const db = (instance as unknown as { env: { DB: D1Database } }).env.DB;
+			const prepare = db.prepare.bind(db);
+			let count = 0;
+			db.prepare = (query: string) => {
+				count++;
+				return prepare(query);
+			};
+			await new Promise((resolve) => setTimeout(resolve, 2500));
+			db.prepare = prepare;
+			return count;
+		});
+		expect(reads).toBe(0);
+		await agent.resolveToolApproval({
+			userId: "fixture-user",
+			approvalId: approval.approvalId,
+			approved: true,
+		});
+		expect((await running).result.assistantText).toContain("owned answer");
+		expect((await inspect(agent)).stats.effects).toBe(1);
+	});
+	it("an unanswered approval expires without dispatching the effect", async () => {
+		const agent = await fixture(crypto.randomUUID());
+		await agent.setup("tool");
+		const runId = "expiring-approval";
+		const approvalId = `${runId}:fixture-call:${runId}`;
+		await runInDurableObject(agent, (_instance, state) =>
+			state.storage.put(`pi-tool-approval:${approvalId}`, {
+				approvalId,
+				runId,
+				toolCallId: `fixture-call:${runId}`,
+				toolName: "fixture_effect",
+				status: "pending",
+				expiresAt: Date.now() + 1500,
+			}),
+		);
+		await agent.turn(runId, { approval: true });
+		expect((await inspect(agent)).stats.effects).toBe(0);
+	});
+	it("stopping the turn cancels a pending approval", async () => {
+		const agent = await fixture(crypto.randomUUID());
+		await agent.setup("tool");
+		const runId = "cancelled-approval";
+		const running = agent.turn(runId, { approval: true }).catch(String);
+		await waitForApproval(agent);
+		await agent.stopConversationTurn(runId);
+		expect(await running).toMatch(/aborted/);
+		expect((await inspect(agent)).stats.effects).toBe(0);
+	});
 	it("steers the next model request and stops that running turn", async () => {
 		const agent = await fixture(crypto.randomUUID());
 		await agent.setup("tool");
