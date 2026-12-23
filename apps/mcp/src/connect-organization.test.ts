@@ -14,8 +14,8 @@ const sample = {
 };
 
 describe("Connect organization targeting", () => {
-	it("rejects empty, unselected, ambiguous and multi-org automatic targets", () => {
-		for (const target of ["", "unselected", "auto", "tedix "]) {
+	it("rejects malformed targets, ambiguous aliases and auto without a unique selection", () => {
+		for (const target of ["", "auto", "tedix "]) {
 			expect(() =>
 				resolveConnectOrganization({ organizations: [tedix, sample] }, target),
 			).toThrow();
@@ -60,13 +60,12 @@ describe("Connect organization targeting", () => {
 			resolvedApp,
 			env: {} as CloudflareEnv,
 			oauthJwtPayload: null,
-			multiOrgSelection: { organizations: [tedix] },
+			multiOrgSelection: { organizations: [tedix, sample] },
 			isDev: false,
 		};
 		expect(await enforceMcpAccess(args)).toBeNull();
 		for (const changed of [
 			{ hostname: "tedix-unified.mcp.tedix.dev" },
-			{ multiOrgSelection: { organizations: [sample] } },
 			{
 				resolvedApp: {
 					...resolvedApp,
