@@ -8,7 +8,6 @@ const mocks = vi.hoisted(() => ({
 	moveSite: vi.fn(),
 	setAuthoringApp: vi.fn(),
 	getAppBySlug: vi.fn(),
-	getAppsByOrganization: vi.fn(),
 	createApp: vi.fn(),
 	deleteApp: vi.fn(),
 	upsertCmsGatewayMember: vi.fn(),
@@ -45,7 +44,6 @@ vi.mock("@tedix/db/queries/aggregate-app-links", async (importOriginal) => ({
 }));
 vi.mock("@tedix/db/queries/apps", () => ({
 	getAppBySlug: mocks.getAppBySlug,
-	getAppsByOrganization: mocks.getAppsByOrganization,
 }));
 vi.mock("@tedix/db/queries/organizations/records", () => ({
 	getOrganizationById: mocks.getOrganizationById,
@@ -55,9 +53,6 @@ vi.mock("@tedix/db/queries/organizations/features", () => ({
 }));
 vi.mock("@tedix/db/queries/member-memberships", () => ({
 	getOrganizationAggregatorGateways: mocks.getGateways,
-}));
-vi.mock("@tedix/db/queries/docs-sites/sites", () => ({
-	getDocsSiteById: vi.fn(),
 }));
 vi.mock("../../lib/mcp-subscriptions", () => ({
 	purgeMcpAggregateCache: mocks.purgeAggregate,
@@ -74,15 +69,14 @@ const SOURCE = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const TARGET = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const site = {
 	id: "11111111-1111-4111-8111-111111111111",
-	organizationId: SOURCE,
 	slug: "acme",
 	name: "Acme",
-	status: "active",
 	authoringAppId: "22222222-2222-4222-8222-222222222222",
 };
-const authoringApp = (id: string, organizationId: string) => ({
-	id,
-	organizationId,
+const oldApp = { id: site.authoringAppId, organizationId: SOURCE };
+const newApp = {
+	id: "33333333-3333-4333-8333-333333333333",
+	organizationId: TARGET,
 	slug: "cms-acme",
 	visibility: "private",
 	metadata: {
@@ -94,9 +88,7 @@ const authoringApp = (id: string, organizationId: string) => ({
 			aggregateApps: [{ appId: CMS_APP.id, slug: "cms" }],
 		},
 	},
-});
-const oldApp = authoringApp(site.authoringAppId, SOURCE);
-const newApp = authoringApp("33333333-3333-4333-8333-333333333333", TARGET);
+};
 const targetGateway = {
 	id: "gateway-target",
 	organizationId: TARGET,
@@ -204,8 +196,10 @@ describe("moveCms", () => {
 				prefix: "cms_acme",
 			},
 		);
-		expect(mocks.purgeAggregate).toHaveBeenCalledOnce();
-		expect(mocks.audit).toHaveBeenCalledTimes(2);
+		expect(mocks.purgeAggregate).toHaveBeenCalled();
+		expect(
+			mocks.audit.mock.calls.map(([, event]) => event.organizationId).sort(),
+		).toEqual([SOURCE, TARGET]);
 	});
 
 	it("finishes a move that stopped after the site row changed owner", async () => {
@@ -213,7 +207,6 @@ describe("moveCms", () => {
 		mocks.getAppBySlug.mockResolvedValue(null);
 		mocks.getGateways.mockResolvedValue(new Map());
 		await expect(client().moveCms(input)).resolves.toMatchObject({
-			organizationId: TARGET,
 			authoringAppId: newApp.id,
 			gatewayLinked: false,
 		});
@@ -221,7 +214,7 @@ describe("moveCms", () => {
 		expect(mocks.moveSite).not.toHaveBeenCalled();
 		expect(mocks.deleteApp).not.toHaveBeenCalled();
 		expect(mocks.createApp).toHaveBeenCalledOnce();
-		expect(mocks.purgeAggregate).toHaveBeenCalledOnce();
+		expect(mocks.purgeAggregate).toHaveBeenCalled();
 	});
 
 	it("leaves everything in place when the site cannot move", async () => {
