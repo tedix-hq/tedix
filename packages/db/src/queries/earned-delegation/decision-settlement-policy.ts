@@ -14,7 +14,7 @@ import { earnedDelegationEvidenceRevisions } from "../../schema/competency-obser
 import {
 	type PromotionDecisionRow,
 	promotionDecisionObservations,
-} from "../../schema/earned-delegation-authority";
+} from "../../schema/earned-delegation-promotions";
 import {
 	entrustableActivities,
 	type EntrustableActivityRow,

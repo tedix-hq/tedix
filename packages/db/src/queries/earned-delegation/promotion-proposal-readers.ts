@@ -1,9 +1,7 @@
 import { and, eq, isNull, or } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import {
-	promotionDecisions,
-	tediEntrustmentGrants,
-} from "../../schema/earned-delegation-authority";
+import { tediEntrustmentGrants } from "../../schema/earned-delegation-entrustments";
+import { promotionDecisions } from "../../schema/earned-delegation-promotions";
 import {
 	entrustableActivities,
 	tediRoleAssignments,

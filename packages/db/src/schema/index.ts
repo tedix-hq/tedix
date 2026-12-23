@@ -184,7 +184,8 @@ export * from "./machines";
 // Earned Delegation tables (also discovered by Drizzle Kit from this input)
 export * from "./competency-observations";
 export * from "./delegation-value-claims";
-export * from "./earned-delegation-authority";
+export * from "./earned-delegation-entrustments";
+export * from "./earned-delegation-promotions";
 export * from "./earned-delegation-roles";
 export * from "./harness-enums";
 export * from "./harness-evaluations";

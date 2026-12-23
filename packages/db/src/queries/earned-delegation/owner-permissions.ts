@@ -11,7 +11,7 @@ import {
 	type TediOwnerPermissionRow,
 	tediEntrustmentGrants,
 	tediOwnerPermissions,
-} from "../../schema/earned-delegation-authority";
+} from "../../schema/earned-delegation-entrustments";
 import {
 	type EntrustableActivityRow,
 	entrustableActivities,

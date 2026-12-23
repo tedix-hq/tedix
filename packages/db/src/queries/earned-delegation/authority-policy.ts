@@ -7,7 +7,7 @@ import type { TediCareerStage } from "@tedix/api-contract/schemas/tedi-career-st
 import { and, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { earnedDelegationEvidenceRevisions } from "../../schema/competency-observations";
-import type { tediEntrustmentGrants } from "../../schema/earned-delegation-authority";
+import type { tediEntrustmentGrants } from "../../schema/earned-delegation-entrustments";
 import type { entrustableActivities } from "../../schema/earned-delegation-roles";
 import { tedis } from "../../schema/tedis";
 import { sha256Hex } from "@tedix/worker-kit/crypto";

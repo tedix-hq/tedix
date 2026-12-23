@@ -5,7 +5,7 @@ import {
 } from "@tedix/api-contract/schemas/earned-delegation";
 import { TEDI_CAREER_STAGES } from "@tedix/api-contract/schemas/tedi-career-stage";
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
-import type { TediEntrustmentRow } from "@tedix/db/schema/earned-delegation-authority";
+import type { TediEntrustmentRow } from "@tedix/db/schema/earned-delegation-entrustments";
 import type { TediRoleAssignmentRow } from "@tedix/db/schema/earned-delegation-roles";
 import type { SessionObjectiveAccess } from "./session-objective-store-do";
 

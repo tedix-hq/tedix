@@ -1,7 +1,7 @@
 import type { DelegationAuthorityEnvelope } from "@tedix/api-contract/schemas/kernel-delegation";
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 import type { ActiveDelegationEntrustmentProjection } from "@tedix/db/queries/earned-delegation/entrustment-projections";
-import type { TediEntrustmentRow } from "@tedix/db/schema/earned-delegation-authority";
+import type { TediEntrustmentRow } from "@tedix/db/schema/earned-delegation-entrustments";
 import type { TediRoleAssignmentRow } from "@tedix/db/schema/earned-delegation-roles";
 import type { DoSqlRunner } from "./brain-bridge-do";
 import {

@@ -751,7 +751,7 @@
 		"./queries/role-templates/types": "./src/queries/role-templates/types.ts",
 		"./schema/competency-observations": "./src/schema/competency-observations.ts",
 		"./schema/delegation-value-claims": "./src/schema/delegation-value-claims.ts",
-		"./schema/earned-delegation-authority": "./src/schema/earned-delegation-authority.ts",
+		"./schema/earned-delegation-entrustments": "./src/schema/earned-delegation-entrustments.ts",
 		"./schema/earned-delegation-roles": "./src/schema/earned-delegation-roles.ts",
 		"./queries/earned-delegation/activities": "./src/queries/earned-delegation/activities.ts",
 		"./queries/earned-delegation/attestations": "./src/queries/earned-delegation/attestations.ts",

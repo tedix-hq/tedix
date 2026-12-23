@@ -1,8 +1,6 @@
 import { and, eq, gt, isNull, lte, or } from "drizzle-orm";
-import {
-	type PromotionDecisionRow,
-	tediEntrustmentGrants,
-} from "../../schema/earned-delegation-authority";
+import { tediEntrustmentGrants } from "../../schema/earned-delegation-entrustments";
+import type { PromotionDecisionRow } from "../../schema/earned-delegation-promotions";
 import type { EntrustableActivityRow } from "../../schema/earned-delegation-roles";
 import { EarnedDelegationError } from "./authority-policy";
 import { isPositiveDecision } from "./decision-settlement-policy";

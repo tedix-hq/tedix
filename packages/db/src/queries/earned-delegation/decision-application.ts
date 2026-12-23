@@ -12,11 +12,11 @@ import {
 	sql,
 } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
+import { tediEntrustmentGrants } from "../../schema/earned-delegation-entrustments";
 import {
 	type PromotionDecisionRow,
 	promotionDecisions,
-	tediEntrustmentGrants,
-} from "../../schema/earned-delegation-authority";
+} from "../../schema/earned-delegation-promotions";
 import {
 	type EntrustableActivityRow,
 	tediRoleAssignments,
