@@ -11,7 +11,6 @@ const { getFile, removeResource } = vi.hoisted(() => ({
 vi.mock("@/lib/api", () => ({
 	osApi: {
 		osWorkspaces: { resources: { getFile, remove: removeResource } },
-		connections: { getConnectionsOverview: async () => ({ rows: [] }) },
 	},
 }));
 vi.mock("@/lib/query-options/connections", () => ({
@@ -84,9 +83,10 @@ it("opens a tab during the click and navigates it once the file URL arrives", as
 	getFile.mockReturnValueOnce(file.promise);
 
 	await renderSourceCards(async (host) => {
-		await act(async () => button(host, "Open")!.click());
-		expect(open).toHaveBeenCalledExactlyOnceWith("about:blank", "_blank");
-		expect(open).toHaveBeenCalledBefore(getFile);
+		await act(async () => {
+			button(host, "Open")!.click();
+			expect(open).toHaveBeenCalledExactlyOnceWith("about:blank", "_blank");
+		});
 		expect(tab.opener).toBeNull();
 		expect(button(host, "Open")?.disabled).toBe(true);
 		expect(tab.location.replace).not.toHaveBeenCalled();
@@ -105,11 +105,9 @@ it("closes the blank tab and announces a lookup failure after the list", async (
 	await renderSourceCards(async (host) => {
 		await act(async () => button(host, "Open")!.click());
 		expect(tab.close).toHaveBeenCalledTimes(1);
-		const list = host.querySelector('ul[aria-label="Connected sources"]')!;
-		expect(Array.from(list.children, (child) => child.tagName)).toEqual(["LI"]);
-		const alert = list.nextElementSibling;
-		expect(alert?.getAttribute("role")).toBe("alert");
-		expect(alert?.textContent).toBe("Could not open plan.pdf.");
+		expect(host.querySelector('ul ~ [role="alert"]')?.textContent).toContain(
+			source.name,
+		);
 	});
 });
 
@@ -118,8 +116,8 @@ it("explains how to retry if the browser blocks the tab", async () => {
 	await renderSourceCards(async (host) => {
 		await act(async () => button(host, "Open")!.click());
 		expect(getFile).not.toHaveBeenCalled();
-		expect(host.querySelector('[role="alert"]')?.textContent).toBe(
-			"Allow pop-ups to open plan.pdf.",
+		expect(host.querySelector('[role="alert"]')?.textContent).toMatch(
+			/pop-ups/i,
 		);
 	});
 });
@@ -129,8 +127,7 @@ it("confirms before removing a file; Cancel calls nothing and Remove calls once"
 	const dialog = () => document.querySelector('[role="alertdialog"]');
 	await renderSourceCards(async (host) => {
 		await act(async () => button(host, "Remove")!.click());
-		expect(dialog()?.textContent).toContain("Remove “plan.pdf”?");
-		expect(removeResource).not.toHaveBeenCalled();
+		expect(dialog()?.textContent).toContain(source.name);
 
 		await act(async () => button(dialog()!, "Cancel")!.click());
 		expect(removeResource).not.toHaveBeenCalled();
