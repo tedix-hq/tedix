@@ -13902,9 +13902,7 @@ export const workItems = pgTable(
 		acceptanceContract: jsonb("acceptance_contract"),
 		requiredCapabilities: jsonb("required_capabilities").notNull().default([]),
 		requiredAuthorities: jsonb("required_authorities").notNull().default([]),
-		admissionSpecRevision: text("admission_spec_revision")
-			.notNull()
-			.default("legacy"),
+		admissionSpecRevision: text("admission_spec_revision").notNull(),
 		resourceReadGrants: jsonb("resource_read_grants"),
 		legacyPriority: text("priority").notNull().default("medium"),
 		priority: text("priority_level").notNull().default("normal"),
@@ -13951,6 +13949,10 @@ export const workItems = pgTable(
 		version: bigint("version", { mode: "number" }).notNull().default(1),
 	},
 	(t) => [
+		check(
+			"work_items_valid_admission_revision",
+			sql`${t.admissionSpecRevision} !~* '^[[:space:]]*(legacy)?[[:space:]]*$'`,
+		),
 		uniqueIndex("uniq_work_items_org_id").on(t.orgId, t.id),
 		index("idx_work_items_metadata_executor").on(
 			t.orgId,

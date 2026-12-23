@@ -1,0 +1,2 @@
+ALTER TABLE "work_items" ALTER COLUMN "admission_spec_revision" DROP DEFAULT;--> statement-breakpoint
+ALTER TABLE "work_items" ADD CONSTRAINT "work_items_valid_admission_revision" CHECK ("admission_spec_revision" !~* '^[[:space:]]*(legacy)?[[:space:]]*$');

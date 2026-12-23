@@ -1,0 +1,59 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "c183f9ed-473d-418c-8cda-5ed36b43838a",
+	"prevIds": ["d5190079-c3ee-42de-9943-fd43a40a86c4"],
+	"footprints": [
+		{
+			"statementType": "alter_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"work_items",
+				"admission_spec_revision"
+			],
+			"writes": ["s|colprop|public.work_items.admission_spec_revision.default"],
+			"reads": [
+				"n|tbl|public.work_items",
+				"n|sch|public",
+				"n|col|public.work_items.admission_spec_revision"
+			],
+			"sqlHash": "774f1a5aecf50538"
+		},
+		{
+			"statementType": "add_check",
+			"statementTarget": ["table", "public", "work_items"],
+			"writes": [
+				"s|ck|public.work_items.work_items_valid_admission_revision",
+				"n|ck|public.work_items.work_items_valid_admission_revision",
+				"e|ck|public.work_items.work_items_valid_admission_revision",
+				"n|con|public.work_items.work_items_valid_admission_revision"
+			],
+			"reads": [
+				"n|tbl|public.work_items",
+				"n|sch|public",
+				"n|col|public.work_items.admission_spec_revision"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_items",
+				"name": "work_items_valid_admission_revision",
+				"value": "\"admission_spec_revision\" !~* '^[[:space:]]*(legacy)?[[:space:]]*$'",
+				"entityType": "checks"
+			}
+		},
+		{
+			"op": "alter",
+			"key": "columns\u0000[\"public\",\"work_items\",\"admission_spec_revision\"]",
+			"set": {
+				"default": null
+			}
+		}
+	]
+}

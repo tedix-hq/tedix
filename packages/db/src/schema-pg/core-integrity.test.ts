@@ -189,6 +189,14 @@ test("new work needs a revision and spec edits advance both revision and version
 
 	const update = (changes: string) =>
 		engine.query(`UPDATE work_items SET ${changes} WHERE id = 'work'`);
+	for (const value of ["legacy", " LEGACY ", "\tlegacy\n", "", " \t "]) {
+		await expect(
+			engine.query(
+				"UPDATE work_items SET admission_spec_revision = $1 WHERE id = 'work'",
+				[value],
+			),
+		).rejects.toThrow("work_items_valid_admission_revision");
+	}
 	const specError =
 		"admission spec mutation requires fresh revision and version";
 	await expect(update(`required_authorities = '["review"]'`)).rejects.toThrow(
