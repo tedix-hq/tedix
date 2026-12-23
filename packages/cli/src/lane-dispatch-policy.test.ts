@@ -79,31 +79,26 @@ test.each(["organization revision", "routing file"] as const)(
 				},
 			]);
 			await placement.readModelCatalog("opencode");
-			const routes = placement.policy.rules[0]!.routes;
-			expect(routes).toContainEqual({
-				executor: "t3",
-				model: "opencode/alternate/example-model",
-			});
-			expect(routes).toContainEqual({
-				executor: "opencode",
-				model: "alternate/example-model",
-			});
-
 			routing.nearLimitPercent = 20;
 			if (source === "organization revision") {
 				revision++;
 				await placement.refresh();
+				const cached = parseRoutingPolicy(readFileSync(path, "utf8"));
+				expect(cached.nearLimitPercent).toBe(20);
+				expect(cached.rules[0]!.routes).toEqual(routing.rules[0]!.routes);
 			} else {
 				writeFileSync(path, JSON.stringify({ ...routing, budgetFiles: {} }));
 				placement.reload();
 			}
 
 			expect(placement.policy.nearLimitPercent).toBe(20);
-			expect(placement.policy.rules[0]!.routes).toEqual(routes);
+			expect(placement.policy.rules[0]!.routes).toEqual([
+				{ executor: "t3", model: "opencode/primary/example-model" },
+				{ executor: "t3", model: "opencode/alternate/example-model" },
+				{ executor: "opencode", model: "primary/example-model" },
+				{ executor: "opencode", model: "alternate/example-model" },
+			]);
 			expect(modelCatalog).toHaveBeenCalledTimes(1);
-			expect(
-				parseRoutingPolicy(readFileSync(path, "utf8")).rules[0]!.routes,
-			).toEqual(routing.rules[0]!.routes);
 		} finally {
 			rmSync(directory, { recursive: true, force: true });
 		}
