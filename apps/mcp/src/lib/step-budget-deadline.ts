@@ -2,6 +2,29 @@ import { createMcpLogger } from "../log";
 
 const log = createMcpLogger("mcp.step_budget");
 
+export const TIMED_OUT = Symbol("timed out");
+
+/** Limit the caller's wait without cancelling the pending operation. */
+export async function waitWithin<T>(
+	pending: Promise<T>,
+	ms: number,
+	start: "now" | "after_yield" = "now",
+): Promise<T | typeof TIMED_OUT> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const deadline = new Promise<typeof TIMED_OUT>((resolve) => {
+		const arm = () => {
+			timer = setTimeout(() => resolve(TIMED_OUT), ms);
+		};
+		if (start === "after_yield") timer = setTimeout(arm, 0);
+		else arm();
+	});
+	try {
+		return await Promise.race([pending, deadline]);
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
 export class StepBudgetExceededError extends Error {
 	readonly code = "STEP_BUDGET_EXCEEDED";
 	readonly step: string;
