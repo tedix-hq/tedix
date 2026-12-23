@@ -153,6 +153,7 @@ export function normalizeWorkItemInsert(input: WorkItemInsert) {
 		acceptanceContract: input.acceptanceContract ?? null,
 		requiredCapabilities: input.requiredCapabilities ?? [],
 		requiredAuthorities: input.requiredAuthorities ?? [],
+		admissionSpecRevision: input.admissionSpecRevision ?? "fixture-spec",
 		priority: input.priority ?? "normal",
 		accountableOwnerType: input.accountableOwnerType ?? null,
 		accountableOwnerId: input.accountableOwnerId ?? null,

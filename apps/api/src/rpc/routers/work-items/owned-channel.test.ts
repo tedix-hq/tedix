@@ -63,7 +63,7 @@ beforeEach(async () => {
 		],
 	);
 	await core.engine.query(
-		"INSERT INTO work_items(id, org_id, title, created_at) VALUES ($1, $2, 'Example Work', '2026-01-01')",
+		"INSERT INTO work_items(id, org_id, title, created_at, admission_spec_revision) VALUES ($1, $2, 'Example Work', '2026-01-01', 'test')",
 		[id, orgId],
 	);
 	context = {

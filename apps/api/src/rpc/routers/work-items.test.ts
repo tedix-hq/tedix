@@ -1622,8 +1622,8 @@ describe("bounded CLI projections", () => {
 			"work-observation:verification:00000000-0000-4000-8000-000000000093";
 		const outboundEventId = "00000000-0000-4000-8000-000000000094:email";
 		await core.engine.query(
-			`INSERT INTO work_items (id, org_id, title, disposition, work_kind, created_at)
-			 VALUES ($1, $2, 'Postgres event item', 'accepted', 'coding', '2026-11-26T15:00:00.000Z')`,
+			`INSERT INTO work_items (id, org_id, title, disposition, work_kind, created_at, admission_spec_revision)
+			 VALUES ($1, $2, 'Postgres event item', 'accepted', 'coding', '2026-11-26T15:00:00.000Z', 'test')`,
 			[workItemId, ORG_ID],
 		);
 		await core.engine.query(

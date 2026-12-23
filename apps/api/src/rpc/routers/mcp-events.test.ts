@@ -24,12 +24,14 @@ async function fixture(reviewProjectId?: string) {
 		{
 			id: "work-cedar",
 			orgId: "org-maple",
+			admissionSpecRevision: "test",
 			title: "Fictional work",
 			createdAt: "2026-10-17T00:00:00.000Z",
 		},
 		{
 			id: "work-birch",
 			orgId: "org-birch",
+			admissionSpecRevision: "test",
 			title: "Fictional work",
 			createdAt: "2026-10-17T00:00:00.000Z",
 		},
