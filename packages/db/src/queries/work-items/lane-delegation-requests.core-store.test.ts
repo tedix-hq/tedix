@@ -27,10 +27,10 @@ describe("lane delegation requests on Postgres", () => {
 		db = fixture.db;
 		close = fixture.close;
 		await fixture.engine.exec(`
-			INSERT INTO work_items(id,org_id,title,disposition,version,created_at,accountable_owner_type,accountable_owner_id,executor_type,executor_id)
-			VALUES ('work','org','Task','accepted',3,'${NOW}','user','owner','external_agent','codex'),
-				('handed','org','Handed','accepted',1,'${NOW}','user','owner','external_agent','codex'),
-				('released','org','Released','accepted',4,'${NOW}','user','owner','external_agent','codex');
+			INSERT INTO work_items(id,org_id,title,disposition,version,created_at,accountable_owner_type,accountable_owner_id,executor_type,executor_id,admission_spec_revision)
+			VALUES ('work','org','Task','accepted',3,'${NOW}','user','owner','external_agent','codex','test'),
+				('handed','org','Handed','accepted',1,'${NOW}','user','owner','external_agent','codex','test'),
+				('released','org','Released','accepted',4,'${NOW}','user','owner','external_agent','codex','test');
 			UPDATE work_items SET metadata='{"retryHoldReleasedAtVersion":4}' WHERE id='released';
 			INSERT INTO work_item_comments(id,org_id,work_item_id,author_type,author_id,body,created_at)
 			VALUES ('note','org','handed','user','owner',E'Looks fine.\\nDelegation: codex work-version=1 Rotate the staging key.','${NOW}');

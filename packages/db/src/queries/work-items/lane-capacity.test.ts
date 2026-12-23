@@ -676,8 +676,8 @@ it("repairs stored delegation roots on upgrade and keeps the indexed key in sync
 	await applyMigrations(url, migrations.slice(0, migration));
 	await engine.exec(`
 		INSERT INTO organizations(id,name,slug) VALUES('org','Example','example');
-		INSERT INTO work_items(id,org_id,title,metadata,delegation_root_id,created_at)
-		SELECT id,'org',id,metadata::jsonb,root_id,'${now}'
+		INSERT INTO work_items(id,org_id,title,metadata,delegation_root_id,created_at,admission_spec_revision)
+		SELECT id,'org',id,metadata::jsonb,root_id,'${now}','test'
 		FROM (VALUES
 			('native','{"childDelegation":{"rootId":"root"}}',NULL),
 			('copied','{"childDelegation":{"rootId":"root"}}','root'),

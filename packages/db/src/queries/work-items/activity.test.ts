@@ -179,8 +179,8 @@ it("backfills Postgres activity scope and keeps it current as Work is filed", as
 			INSERT INTO tedis (id, organization_id, name, slug) VALUES ('agent', 'org', 'Agent', 'agent');
 			INSERT INTO tedi_objectives (id, org_id, tedi_id, title, created_at)
 			VALUES ('goal', 'org', 'agent', 'Goal', '2026-12-01T00:00:00Z');
-			INSERT INTO work_items (id, org_id, project_id, objective_id, title, created_at)
-			VALUES ('task', 'org', 'old-project', 'goal', 'Task', '2026-12-01T00:00:00Z');
+			INSERT INTO work_items (id, org_id, project_id, objective_id, title, created_at, admission_spec_revision)
+			VALUES ('task', 'org', 'old-project', 'goal', 'Task', '2026-12-01T00:00:00Z', 'test');
 			INSERT INTO work_events (id, org_id, work_item_id, event_type, actor_type, actor_id, occurred_at)
 			VALUES ('historical', 'org', 'task', 'comment', 'system', 'agent', '2026-12-11T00:00:00Z');
 		`);

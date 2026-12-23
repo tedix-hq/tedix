@@ -30,10 +30,10 @@ describe("stale delegation sweeps on postgres", () => {
 			VALUES ('org','Org','org','{"workStewardship":{"enabled":true,"defaultTediId":"00000000-0000-4000-8000-000000000001","projectStewards":{},"workKindStewards":{},"useProjectLead":false}}');
 			INSERT INTO tedis(id,organization_id,name,slug,status)
 			VALUES ('00000000-0000-4000-8000-000000000001','org','Steward','steward','active');
-			INSERT INTO work_items(id,org_id,title,disposition,provenance,metadata,delegation_root_id,created_at,updated_at)
-			VALUES ('failed','org','Failed child','accepted','{"source":"kernelRuntime.directDelegation"}','{}',NULL,'${old}','${old}'),
-				('contracted','org','Contracted child','accepted','{}','{}','root','${old}','${old}'),
-				('uncontracted','org','Uncontracted child','accepted','{}','{}','root','${old}','${old}');
+			INSERT INTO work_items(id,org_id,title,disposition,provenance,metadata,delegation_root_id,created_at,updated_at,admission_spec_revision)
+			VALUES ('failed','org','Failed child','accepted','{"source":"kernelRuntime.directDelegation"}','{}',NULL,'${old}','${old}','test'),
+				('contracted','org','Contracted child','accepted','{}','{}','root','${old}','${old}','test'),
+				('uncontracted','org','Uncontracted child','accepted','{}','{}','root','${old}','${old}','test');
 			INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,runtime_state,outcome,attempt_number,started_at,heartbeat_at,finished_at)
 			VALUES ('attempt','failed','org','tedi','steward','failed','failed',1,'${old}','${old}','${old}');
 			INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,payload,occurred_at)

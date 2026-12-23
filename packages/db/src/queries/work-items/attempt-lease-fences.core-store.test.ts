@@ -60,6 +60,7 @@ describe("Work Attempt fences and persistence on Postgres", () => {
 			workKind: "coding",
 			createdAt: at,
 			acceptedAt: at,
+			admissionSpecRevision: "test",
 			...overrides,
 		});
 	};

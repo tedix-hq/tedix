@@ -51,7 +51,7 @@ function seeders(run: Run) {
 		const attemptOrg = options.attemptOrg ?? org;
 		const itemOrg = options.itemOrg ?? org;
 		await run(
-			"INSERT INTO work_items (id,org_id,title,created_at) VALUES (?,?,?,?)",
+			"INSERT INTO work_items (id,org_id,title,created_at,admission_spec_revision) VALUES (?,?,?,?,'test')",
 			[`work-${id}`, itemOrg, `Work ${id}`, NOW],
 		);
 		await run(
