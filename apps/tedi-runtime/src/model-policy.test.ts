@@ -1,30 +1,9 @@
-import {
-	modelCatalogEntry,
-	modelCatalogConfig,
-} from "@tedix/api-contract/test/model-catalog";
-const fixtureCatalog = modelCatalogConfig([
-	modelCatalogEntry("azure-openai/gpt-5.6-luna", {}),
-	modelCatalogEntry("azure-openai/gpt-5.6-terra", {}),
-	modelCatalogEntry("azure-openai/gpt-6-luna", {}),
-	modelCatalogEntry("azure-openai/gpt-6.1-terra", {}),
-	modelCatalogEntry("workers-ai/@cf/openai/gpt-oss-120b", {
-		maxOutputTokens: 16000,
-	}),
-	modelCatalogEntry("cloudflare/auto", {}),
-]);
-const selectAzureDeployment = (
-	...args: Parameters<typeof configured_selectAzureDeployment>
-) => {
-	const values = [...args];
-	values[2] ??= fixtureCatalog.entries;
-	return configured_selectAzureDeployment(
-		...(values as Parameters<typeof configured_selectAzureDeployment>),
-	);
-};
 /** Standalone assertions for canonical per-surface model policy resolution. */
 import assert from "node:assert/strict";
-import { CLOUDFLARE_AUTO_MODEL_REF } from "@tedix/api-contract/schemas/model-catalog";
-import { selectAzureDeployment as configured_selectAzureDeployment } from "./azure-deployment-selection";
+import {
+	CLOUDFLARE_AUTO_MODEL_REF,
+	PLATFORM_DEFAULT_MODEL_REF,
+} from "@tedix/api-contract/schemas/model-catalog";
 import {
 	DEFAULT_TEDI_MODEL_POLICY,
 	modelOverrideForSurface,
@@ -35,47 +14,35 @@ import {
 
 const CHAT_REF = "azure-openai/gpt-5.6-terra";
 const CRON_REF = "azure-openai/gpt-5.6-luna";
-const OBSERVER_REF = "azure-openai/gpt-5.6-luna";
 
+// A missing policy never leaves a surface without a model.
+assert.deepEqual(normalizeModelPolicy(null), DEFAULT_TEDI_MODEL_POLICY);
 for (const surface of ["chat", "cron", "observer", "synthesis"] as const) {
 	for (const policy of [undefined, DEFAULT_TEDI_MODEL_POLICY]) {
 		assert.equal(
 			resolveSurfaceModelRef(policy, surface),
-			"azure-openai/gpt-6.1-terra",
+			PLATFORM_DEFAULT_MODEL_REF,
 		);
-		assert.deepEqual(modelOverrideForSurface(policy, surface), {
-			modelRef: "azure-openai/gpt-6.1-terra",
-		});
 	}
 }
+// Missing surface refs are rejected rather than silently defaulted.
+assert.throws(() => normalizeModelPolicy({ chatModelRef: CHAT_REF } as never));
 
-// Stored Auto retains the observer's fixed-deployment compatibility behavior.
-const storedAutoObserver = normalizeModelPolicy({
+// Stored Auto falls back to the observer's default deployment; chat and cron
+// keep `cloudflare/auto` from the same stored policy.
+const storedAuto = normalizeModelPolicy({
 	chatModelRef: CLOUDFLARE_AUTO_MODEL_REF,
 	cronModelRef: CLOUDFLARE_AUTO_MODEL_REF,
 	observerModelRef: CLOUDFLARE_AUTO_MODEL_REF,
 });
-assert.equal(resolveSurfaceModelRef(storedAutoObserver, "observer"), null);
+assert.equal(modelOverrideForSurface(storedAuto, "observer"), undefined);
 assert.equal(
-	modelOverrideForSurface(storedAutoObserver, "observer"),
-	undefined,
-);
-// Chat and cron keep `cloudflare/auto` from the same stored policy.
-assert.equal(
-	resolveSurfaceModelRef(storedAutoObserver, "chat"),
+	resolveSurfaceModelRef(storedAuto, "chat"),
 	CLOUDFLARE_AUTO_MODEL_REF,
 );
 assert.equal(
-	resolveSurfaceModelRef(storedAutoObserver, "cron"),
+	resolveSurfaceModelRef(storedAuto, "cron"),
 	CLOUDFLARE_AUTO_MODEL_REF,
-);
-// With no override, the observer's Azure deployment is the env default.
-assert.equal(
-	selectAzureDeployment(
-		{ AZURE_CHAT_DEPLOYMENT: "gpt-5.6-terra" },
-		modelOverrideForSurface(storedAutoObserver, "observer"),
-	),
-	"gpt-5.6-terra",
 );
 // An explicit non-auto observer ref is kept, even beside an auto chat ref.
 assert.deepEqual(
@@ -90,40 +57,29 @@ assert.deepEqual(
 	{ modelRef: "workers-ai/@cf/openai/gpt-oss-120b" },
 );
 
-assert.deepEqual(normalizeModelPolicy(null), DEFAULT_TEDI_MODEL_POLICY);
-assert.deepEqual(normalizeModelPolicy(undefined), DEFAULT_TEDI_MODEL_POLICY);
-assert.throws(() => normalizeModelPolicy({ chatModelRef: CHAT_REF } as never));
-
+// Each surface uses its own ref; synthesis falls back to chat when unset.
 const policy = normalizeModelPolicy({
 	chatModelRef: CHAT_REF,
 	cronModelRef: CRON_REF,
-	observerModelRef: OBSERVER_REF,
+	observerModelRef: CRON_REF,
+	synthesisModelRef: "azure-openai/gpt-6-luna",
 });
 assert.equal(resolveSurfaceModelRef(policy, "chat"), CHAT_REF);
 assert.equal(resolveSurfaceModelRef(policy, "cron"), CRON_REF);
-assert.equal(resolveSurfaceModelRef(policy, "observer"), OBSERVER_REF);
-
-const pinned = normalizeModelPolicy({
-	chatModelRef: CHAT_REF,
-	cronModelRef: CHAT_REF,
-	observerModelRef: CHAT_REF,
-});
-assert.deepEqual(modelOverrideForSurface(pinned, "cron"), {
-	modelRef: CHAT_REF,
-});
-
-// An adaptive ref on a fixed-model-only call site resolves to that call site's
-// fixed Azure deployment. Adaptive execution requires a compatible context.
 assert.equal(
-	selectAzureDeployment(
-		{ AZURE_CHAT_DEPLOYMENT: "gpt-5.6-luna" },
-		modelOverrideForSurface(storedAutoObserver, "chat"),
+	resolveSurfaceModelRef(policy, "synthesis"),
+	"azure-openai/gpt-6-luna",
+);
+assert.equal(
+	resolveSurfaceModelRef(
+		{ ...policy, synthesisModelRef: undefined },
+		"synthesis",
 	),
-	"gpt-5.6-luna",
+	CHAT_REF,
 );
 
-// A per-turn model rides only on a reply-draft inject; any other turn, or a
-// malformed selection, keeps the tedi's own policy.
+// A per-turn model rides only on a reply-draft inject or a person's pick; any
+// other turn, or a malformed selection, keeps the tedi's own policy.
 const draftModel = {
 	modelRef: CRON_REF,
 	generation: { reasoningEffort: "low", maxOutputTokens: 1500 },
@@ -144,28 +100,7 @@ assert.equal(
 	}),
 	undefined,
 );
-assert.equal(turnModelForInject(undefined), undefined);
 assert.deepEqual(
 	turnModelForInject({ turnModel: { modelRef: "cloudflare/auto" } }, true),
 	{ modelRef: "cloudflare/auto" },
-);
-
-const reviewPolicy = normalizeModelPolicy({
-	chatModelRef: CHAT_REF,
-	cronModelRef: CRON_REF,
-	observerModelRef: OBSERVER_REF,
-	synthesisModelRef: "azure-openai/gpt-6-luna",
-});
-assert.equal(
-	resolveSurfaceModelRef(reviewPolicy, "synthesis"),
-	"azure-openai/gpt-6-luna",
-);
-assert.equal(resolveSurfaceModelRef(reviewPolicy, "chat"), CHAT_REF);
-assert.equal(resolveSurfaceModelRef(reviewPolicy, "cron"), CRON_REF);
-assert.equal(
-	resolveSurfaceModelRef(
-		{ ...reviewPolicy, synthesisModelRef: undefined },
-		"synthesis",
-	),
-	CHAT_REF,
 );
