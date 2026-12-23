@@ -257,7 +257,22 @@ export function createR2ParquetLogArchiveSource(
 				if (
 					parsed &&
 					parsed.table === scope.table &&
-					parsed.ownerId === scope.ownerId
+					parsed.ownerId === scope.ownerId &&
+					/^\d{4}-(0[1-9]|1[0-2])$/.test(parsed.month) &&
+					obj.key ===
+						pgArchiveReceiptKey(
+							scope.table,
+							scope.ownerId,
+							parsed.month,
+							parsed.id,
+						) &&
+					parsed.objectKey ===
+						pgArchiveObjectKey(
+							scope.table,
+							scope.ownerId,
+							parsed.month,
+							parsed.id,
+						)
 				) {
 					if (range.to && parsed.from >= range.to) continue;
 					if (range.from && parsed.to <= range.from) continue;
@@ -342,7 +357,15 @@ export function createR2ParquetLogArchiveSource(
 				if (part.receipt?.checksum !== actualDigest) continue;
 
 				const decoded = decodeParquet(bytes);
+				if (decoded.rows.length !== part.rowCount)
+					throw new Error("Archive row count does not match its receipt");
 				for (const raw of decoded.rows) {
+					if (
+						partSpec.tenantScope === "organization" &&
+						partSpec.ownerColumn &&
+						raw[partSpec.ownerColumn] !== request.ownerId
+					)
+						throw new Error("Archive row does not match its organization");
 					const ts = rowTimestampComparable(tableSpec, raw);
 					const id = String(raw.id ?? "");
 					if (fromBound && ts < fromBound) continue;

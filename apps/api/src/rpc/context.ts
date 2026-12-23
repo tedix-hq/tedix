@@ -50,7 +50,11 @@ import {
 	D1_BOOKMARK_HEADER,
 	d1ClientFactory,
 } from "@tedix/db/d1-client-factory";
-import { configureLogStore, getLogStores } from "@tedix/db/log-stores";
+import {
+	configureLogArchives,
+	configureLogStore,
+	getLogStores,
+} from "@tedix/db/log-stores";
 import { createDbQueryClient } from "@tedix/db/query-client";
 
 /**
@@ -330,11 +334,12 @@ export function createContext(
 					directory && identityRoutingDirectoryWriter(directory, env),
 				);
 			}
-			if (!getLogStores(db)) {
-				const archives = env.TEDI_R2_BUCKET
-					? [createR2ParquetLogArchiveSource(env.TEDI_R2_BUCKET)]
-					: [];
-				configureLogStore(db, env, archives, postgresClientView(db));
+			const stores = getLogStores(db);
+			if (env.TEDI_R2_BUCKET && !stores?.archives?.length) {
+				const archives = [createR2ParquetLogArchiveSource(env.TEDI_R2_BUCKET)];
+				// withCoreStore already registered the D1 partitions for this request.
+				if (stores) configureLogArchives(db, archives);
+				else configureLogStore(db, env, archives, postgresClientView(db));
 			}
 			return db;
 		},

@@ -103,11 +103,13 @@ describe("R2 Parquet archive pagination", () => {
 				objectKeys.set(month, objectKey);
 				const rows = ["07", "05", "06"].map((day) => ({
 					id: `${month}-${day}`,
+					organization_id: ownerId,
 					created_at: `${month}-${day}T00:00:00.000Z`,
 				}));
 				const bytes = encodeParquet(
 					[
 						{ name: "id", type: "string" },
+						{ name: "organization_id", type: "string" },
 						{ name: "created_at", type: "string" },
 					],
 					rows,
