@@ -2,7 +2,7 @@ import type { EntryRecord } from "@earendil-works/pi-durable";
 import type { ModelCatalogConfig } from "@tedix/api-contract/schemas/model-catalog-config";
 import type { ModelGenerationSettings } from "@tedix/api-contract/schemas/model-generation";
 import type { TediSessionModelIdentity } from "@tedix/tedi-session/session-harness";
-import type { EvaluationAdmission } from "./evaluation-context";
+import type { EvaluationAdmission } from "./evaluation-prompts";
 import type { AigMetadata } from "./llm";
 import type { FacetTurnUsage } from "./step-telemetry";
 

@@ -21,7 +21,7 @@ import type { OperatorConsentAttestation } from "./operator-consent";
 export interface ChatTurnParams {
 	executionRestriction?: import("@tedix/api-contract/schemas/turn-execution-restriction").TurnExecutionRestriction;
 	/** Internal, canonical certified workflow admission; never a session-prefix grant. */
-	evaluation?: import("./evaluation-context").EvaluationAdmission;
+	evaluation?: import("./evaluation-prompts").EvaluationAdmission;
 	/** Durable Object name of the originating Agent. Persisted so each retry can
 	 * reacquire a fresh RPC stub after a Worker/DO code update. */
 	agentName?: string;

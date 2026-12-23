@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import {
 	evaluationInstructionsFromIdentity,
 	authorizeEvaluation,
-	evaluationNativeSystem,
 } from "./evaluation-context";
+import { evaluationNativeSystem } from "./evaluation-prompts";
 import {
 	recordEvaluationEvidence,
 	type EvaluationDispatchEvidence,

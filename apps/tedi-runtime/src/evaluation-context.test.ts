@@ -1,11 +1,8 @@
 import assert from "node:assert/strict";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
-import {
-	authorizeEvaluation,
-	admitEvaluation,
-	evaluationNativeSystem,
-} from "./evaluation-context";
+import { authorizeEvaluation, admitEvaluation } from "./evaluation-context";
+import { evaluationNativeSystem } from "./evaluation-prompts";
 import {
 	evaluationOutputShape,
 	recordEvaluationEvidence,

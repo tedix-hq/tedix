@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { facetRunnerProbe, facetWorkflowTurnProbe } from "../test/tedi-do";
 import * as runtimeWorker from "./index";
-import type { EvaluationAdmission } from "./evaluation-context";
+import type { EvaluationAdmission } from "./evaluation-prompts";
 import { AGENT_RUNTIME_PROMPT } from "./runtime-tool-guidance";
 
 // Synthesis routes BEFORE general MCP/tool preparation in the workflow.

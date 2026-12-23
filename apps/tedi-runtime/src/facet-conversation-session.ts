@@ -22,7 +22,7 @@ import {
 import {
 	evaluationSessionKey,
 	type EvaluationAdmission,
-} from "./evaluation-context";
+} from "./evaluation-prompts";
 import { buildRunId, buildWorkflowInstanceId } from "./ledger-turn-identity";
 import type { RuntimeFacetTurnsHost } from "./runtime-facet-turns";
 import { logTediRuntimeFailure } from "./runtime-failure-log";

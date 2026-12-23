@@ -12,7 +12,7 @@ import {
 	evaluationSystem,
 	evaluationSessionKey,
 	type EvaluationAdmission,
-} from "../../src/evaluation-context";
+} from "../../src/evaluation-prompts";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 export class PiJudgeFixture extends JudgeSessionFacet {

@@ -2,7 +2,7 @@ import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
 import { getModelCatalogConfig } from "@tedix/db/queries/model-catalog";
 import { ModelCatalogConfigSchema } from "@tedix/api-contract/schemas/model-catalog-config";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import type { EvaluationAdmission } from "./evaluation-context";
+import type { EvaluationAdmission } from "./evaluation-prompts";
 import type { ModelGenerationSettings } from "@tedix/api-contract/schemas/model-generation";
 import { resolveFacetGeneration } from "./facet-generation-settings";
 import {

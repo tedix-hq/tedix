@@ -13,11 +13,11 @@ import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import { admittedTediDo } from "../tedi-do";
+import { authorizeEvaluation } from "../../src/evaluation-context";
 import {
-	authorizeEvaluation,
 	evaluationSessionKey,
 	evaluationSystem,
-} from "../../src/evaluation-context";
+} from "../../src/evaluation-prompts";
 import type { ChatTurnParams } from "../../src/chat-turn-input";
 import { toolFreeParent, toolFreeStats } from "./tool-free-fixtures";
 import type { PiSynthesisFixture } from "./worker";

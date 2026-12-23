@@ -4,13 +4,13 @@ import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
 import type { PlatformClient } from "./brain/platform-client";
 import type { PiProviderAttempt } from "./pi-provider-accounting";
+import type { readEvaluationInstructions } from "./evaluation-context";
 import {
 	EVALUATION_SYSTEM,
 	evaluationNativeSystem,
 	evaluationSessionKey,
 	type EvaluationAdmission,
-	type readEvaluationInstructions,
-} from "./evaluation-context";
+} from "./evaluation-prompts";
 import {
 	AGENT_PROMPT_VERSION,
 	AGENT_RUNTIME_PROMPT,
