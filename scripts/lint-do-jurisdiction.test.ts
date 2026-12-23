@@ -1,5 +1,5 @@
 import { expect, it } from "bun:test";
-import { findBypasses } from "./lint-do-jurisdiction.ts";
+import { findBypasses } from "./lint-do-jurisdiction-scanner.ts";
 
 it("reports executable namespace bypasses on their source lines", () => {
 	const source = [

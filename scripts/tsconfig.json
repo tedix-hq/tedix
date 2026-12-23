@@ -111,6 +111,8 @@
 		"lint-remote-d1.ts",
 		"lint-remote-d1.test.ts",
 		"lint-loader-sandbox.ts",
+		"lint-do-jurisdiction-scanner.ts",
+		"lint-do-jurisdiction-source.ts",
 		"lint-do-jurisdiction.ts",
 		"lint-do-jurisdiction.test.ts",
 		"lint-kumo.ts",
