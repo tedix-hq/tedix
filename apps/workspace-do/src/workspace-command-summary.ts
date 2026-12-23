@@ -1,6 +1,8 @@
 import type { MachineToolCall } from "@tedix/api-contract/schemas/machine-tool-calls";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
+import type { SqlEventLedger } from "./event-ledger";
 import type { WorkspaceStorage } from "./runtime";
+import type { TurnRow } from "./workspace-chat-rows";
 
 export const COMMAND_SUMMARY_PREFIX = "command-summary:";
 
@@ -164,13 +166,70 @@ export function commandOutcome(call: MachineToolCall): CommandOutcome {
 	return { status, ...(output ? { output } : {}) };
 }
 
+/** The person's own messages in this chat nearest before or after a turn, oldest first. */
+export function personMessages(
+	host: { store: WorkspaceStorage; events: SqlEventLedger },
+	source: TurnRow,
+	side: "earlier" | "later",
+): string[] {
+	if (source.first_seq === null) return [];
+	const turns = host.store.exec<{ turn_id: string }>(
+		`SELECT turn_id FROM turns WHERE conversation_id = ? AND actor_id = ? AND actor_kind = 'user' AND first_seq ${
+			side === "earlier"
+				? "< ? ORDER BY first_seq DESC"
+				: "> ? ORDER BY first_seq"
+		} LIMIT 10`,
+		source.conversation_id,
+		source.actor_id,
+		source.first_seq,
+	);
+	if (side === "earlier") turns.reverse();
+	return turns.flatMap(({ turn_id }) => {
+		const [started] = host.events.ofTurn(turn_id, "turn.started");
+		return started?.type === "turn.started" &&
+			!started.commandReport &&
+			!started.runReport &&
+			!started.fromAppId
+			? [started.text]
+			: [];
+	});
+}
+
+/**
+ * The request a background reply answers. That turn has no chat history, and
+ * the turn that queued it may only say "start it now", so the person's earlier
+ * messages come along to say what was asked.
+ */
+export function quotedRequest(
+	host: { store: WorkspaceStorage; events: SqlEventLedger },
+	source: TurnRow,
+	text: string,
+): string {
+	const earlier = personMessages(host, source, "earlier");
+	return [
+		...(earlier.length
+			? [
+					`Earlier messages from the person in this chat, oldest first. When the original request refers back to a question asked here, answer that question:\n${earlier
+						.map((message) =>
+							wrapUntrustedInput(
+								message.slice(0, 2_000).toWellFormed(),
+								"earlier_message",
+							),
+						)
+						.join("\n")}`,
+				]
+			: []),
+		`Original request: ${wrapUntrustedInput(text, "original_request")}`,
+	].join("\n\n");
+}
+
 export function commandSummaryPrompt(
-	request: string,
+	quoted: string,
 	jobs: { label: string; outcome: CommandOutcome }[],
 ) {
 	return [
 		"Give one combined answer to the original request using the job results below. If the person asked for a recommendation, give one grounded recommendation if the available results support it. State which jobs succeeded, failed, or did not run, and what could not be verified. Never treat a missing result, pending approval, or a failed job as evidence of success. Do not retry, ask for approval, or take any action.",
-		`Original request: ${wrapUntrustedInput(request, "original_request")}`,
+		quoted,
 		...jobs.map(({ label, outcome }, index) =>
 			[
 				`Job ${index + 1}: ${wrapUntrustedInput(label, "job_label")}`,

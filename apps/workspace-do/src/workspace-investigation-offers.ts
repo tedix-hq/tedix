@@ -13,7 +13,11 @@ import type { WorkspaceStorage } from "./runtime";
 import type { ClientFrame } from "./wire-client-frames";
 import type { TurnPolicy } from "./workspace-binding-call";
 import type { TurnRow } from "./workspace-chat-rows";
-import { fileSearchEvidence } from "./workspace-command-summary";
+import {
+	fileSearchEvidence,
+	personMessages,
+	quotedRequest,
+} from "./workspace-command-summary";
 import type { WorkspaceDoHost } from "./workspace-do-host";
 
 const POLL_MS = 1_500;
@@ -102,25 +106,6 @@ export function createInvestigationOffers(host: Host) {
 		return offerId ? { offerId } : {};
 	}
 
-	/** Messages the person sent in this chat after the blocked request. */
-	function laterMessages(source: TurnRow, conversationId: string) {
-		const turns = host.store.exec<{ turn_id: string }>(
-			"SELECT turn_id FROM turns WHERE conversation_id = ? AND actor_id = ? AND actor_kind = 'user' AND first_seq > ? ORDER BY first_seq LIMIT 10",
-			conversationId,
-			source.actor_id,
-			source.first_seq ?? 0,
-		);
-		return turns.flatMap(({ turn_id }) => {
-			const [started] = host.events.ofTurn(turn_id, "turn.started");
-			return started?.type === "turn.started" &&
-				!started.commandReport &&
-				!started.runReport &&
-				!started.fromAppId
-				? [started.text]
-				: [];
-		});
-	}
-
 	async function selectInvestigationOffer(
 		scope: WorkspaceScope,
 		frame: Extract<ClientFrame, { type: "select_investigation_offer" }>,
@@ -203,7 +188,7 @@ export function createInvestigationOffers(host: Host) {
 				"refused",
 				"The original request is no longer available. Nothing ran.",
 			);
-		const later = laterMessages(source, frame.conversationId);
+		const later = personMessages(host, source, "later");
 		try {
 			await host.sendTurn(
 				scope,
@@ -215,7 +200,7 @@ export function createInvestigationOffers(host: Host) {
 					tediId: offer.tediId ?? undefined,
 					modelId: request.requestedModelId,
 					text: [
-						`Original request: ${wrapUntrustedInput(request.text, "original_request")}`,
+						quotedRequest(host, source, request.text),
 						...(later.length
 							? [
 									`Later messages from the person, which the answer must also cover:\n${later

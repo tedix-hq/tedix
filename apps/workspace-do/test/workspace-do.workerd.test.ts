@@ -9564,6 +9564,7 @@ describe("approval modes and computer access", () => {
 			selection: "1",
 			read: "packages/agent-governance/package.json",
 			second: "1",
+			asked: "Why must some tests run one file at a time?",
 		},
 		{
 			selection: "1",
@@ -9602,6 +9603,9 @@ describe("approval modes and computer access", () => {
 			const sibling = await runScriptedTurn(ws, own, "Other chat", [
 				{ text: "Ready." },
 			]);
+			const asked = scenario.asked
+				? await runScriptedTurn(ws, own, scenario.asked, [{ text: "Noted." }])
+				: undefined;
 			const at = new Date().toISOString();
 			const callId = crypto.randomUUID();
 			const fileId = crypto.randomUUID();
@@ -9634,7 +9638,7 @@ describe("approval modes and computer access", () => {
 				ws,
 				own,
 				`Investigate ${preferredEvidence} in Hotel. Discover candidates in the background, then choose a relevant read.`,
-				{ tediId: "tedi1" },
+				{ tediId: "tedi1", conversationId: asked?.conversationId },
 			);
 			await ws.awaitTurn(own, origin.turnId, 20_000);
 			const key = `command-subscription:${callId}`;
@@ -9805,6 +9809,12 @@ describe("approval modes and computer access", () => {
 				expect(modelCalls.at(-1)?.join("\n")).toContain(first);
 				if (scenario.second === "1")
 					expect(modelCalls.at(-1)?.join("\n")).toContain("isolate: true");
+				// Both the first file choice and the answer see the earlier question.
+				if (scenario.asked)
+					for (const call of [modelCalls.at(-3), modelCalls.at(-1)]) {
+						expect(call?.join("\n")).toContain(scenario.asked);
+						expect(call?.join("\n")).not.toContain("Other chat");
+					}
 			}
 			await alarm(origin.conversationId);
 			const events = await ws.readEvents(own, {

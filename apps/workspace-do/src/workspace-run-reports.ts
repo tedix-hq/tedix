@@ -30,6 +30,7 @@ import {
 	commandSummaryKey,
 	commandSummaryPrompt,
 	investigationEvidence,
+	quotedRequest,
 	type CommandFollowup,
 	type CommandSummary,
 } from "./workspace-command-summary";
@@ -279,7 +280,10 @@ export function createWorkspaceRunReports(host: Host) {
 						actorKind: "user",
 						tediId: source.tedi_id ?? undefined,
 						modelId: request.requestedModelId,
-						text: commandSummaryPrompt(request.text, jobs),
+						text: commandSummaryPrompt(
+							quotedRequest(host, source, request.text),
+							jobs,
+						),
 						commandReport: true,
 					},
 					"Background job results",
@@ -453,7 +457,7 @@ export function createWorkspaceRunReports(host: Host) {
 							actorKind: "user",
 							tediId: source.tedi_id ?? undefined,
 							modelId: request.requestedModelId,
-							text: `Original request: ${wrapUntrustedInput(request.text, "original_request")}`,
+							text: quotedRequest(host, source, request.text),
 							commandReport: true,
 							commandInvestigation: {
 								machine: call.machine,
@@ -492,7 +496,7 @@ export function createWorkspaceRunReports(host: Host) {
 							actorKind: "user",
 							tediId: source.tedi_id ?? undefined,
 							modelId: request.requestedModelId,
-							text: `Answer the original request from the saved file read below. If the file could not be read, say so.\n\nOriginal request: ${wrapUntrustedInput(request.text, "original_request")}`,
+							text: `Answer the original request from the saved file read below. If the file could not be read, say so.\n\n${quotedRequest(host, source, request.text)}`,
 							commandReport: true,
 							commandFileRead: { machine: call.machine, path, ...location },
 						},
