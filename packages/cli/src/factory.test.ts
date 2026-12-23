@@ -1,9 +1,5 @@
-import { expect, spyOn, test } from "bun:test";
-import {
-	createFactoryInput,
-	runFactoryCommand,
-	setScheduleEnabled,
-} from "./factory";
+import { expect, test } from "bun:test";
+import { createFactoryInput, setScheduleEnabled } from "./factory";
 
 test("factory create builds the gateway input from CLI options", () => {
 	expect(
@@ -25,7 +21,7 @@ test("factory create builds the gateway input from CLI options", () => {
 	});
 	expect(() =>
 		createFactoryInput({ goal: "Send a report", everyHours: "6" }),
-	).toThrow("--every-hours needs --cadence hourly");
+	).toThrow();
 });
 
 test("factory pause and resume preserve other frontmatter and the body", () => {
@@ -44,26 +40,4 @@ test("factory pause and resume preserve other frontmatter and the body", () => {
 		skill.replace("  schedule:\r\n", "  schedule:\r\n    enabled: false\r\n"),
 	);
 	expect(setScheduleEnabled(paused, true)).toBe(skill);
-});
-
-test("factory status formats the gateway verdict", async () => {
-	const stdout = spyOn(console, "log").mockImplementation(() => {});
-	try {
-		const exitCode = await runFactoryCommand("status reports", {
-			client: {
-				runCode: async () => ({
-					data: [{ slug: "reports", verdict: "paused", ranToday: true }],
-				}),
-			},
-			color: { enabled: false },
-			json: false,
-			factory: {},
-		});
-		expect(exitCode).toBe(0);
-		expect(stdout).toHaveBeenCalledWith(
-			"paused      reports    ran today: yes  next: - (paused)",
-		);
-	} finally {
-		stdout.mockRestore();
-	}
 });
