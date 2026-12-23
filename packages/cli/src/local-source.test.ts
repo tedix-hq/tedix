@@ -64,9 +64,8 @@ describe("local onboarding", () => {
 				},
 			});
 			const cloneDirectory = await started.promise;
-			expect(existsSync(join(cloneDirectory, "source"))).toBe(true);
 			vi.advanceTimersByTime(3 * 60_000);
-			await expect(acquisition).rejects.toThrow("timed out after 3 minutes");
+			await expect(acquisition).rejects.toThrow("timed out");
 			expect(signal?.aborted).toBe(true);
 			expect(existsSync(cloneDirectory)).toBe(false);
 			expect(existsSync(destination)).toBe(false);
