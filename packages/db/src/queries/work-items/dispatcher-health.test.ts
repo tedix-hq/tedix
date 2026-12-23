@@ -176,34 +176,28 @@ async function fixture() {
 }
 
 describe("dispatcher health queries", () => {
-	it("resolves a settled admission by Attempt ID without reading another tenant or scanning history", async () => {
-		const sqlite = d1Fixture();
-		sqlite.exec(`
-			INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,runtime_state,
-				attempt_number,started_at,heartbeat_at,finished_at,outcome,metadata)
-			VALUES ('failed','ready','busy','tedi','x','failed',1,'${T0}','${T1}','${T1}',
-				'failed','{"machineReporterId":"mac","dispatcherLane":"lane"}');
-			INSERT INTO work_items(id,org_id,title,created_at,admission_spec_revision)
-			VALUES ('foreign','idle','Foreign','${T0}','revision-1');
-			INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at)
-			VALUES ('a2','foreign','idle','tedi','x','running',1,'${T1}','${T1}');
+	it("resolves settled Attempts by ID within the organization, project and viewer scope", async () => {
+		const { db, engine } = await fixture();
+		await engine.exec(`
+			INSERT INTO projects(id,org_id,key,name,created_at) VALUES ('project','busy','P','Project','${T0}');
+			INSERT INTO work_items(id,org_id,title,disposition,created_at,admission_spec_revision,project_id,accountable_owner_type,accountable_owner_id)
+			VALUES ('private','busy','Private','accepted','${T0}','revision-1','project','user','owner'),
+				('foreign','idle','Foreign','accepted','${T0}','revision-1',NULL,NULL,NULL);
+			INSERT INTO tedis(id,organization_id,name,slug) VALUES ('foreign-tedi','idle','Foreign worker','foreign-worker');
+			INSERT INTO work_admissions
+				(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at)
+			VALUES ('private-admission','busy','private',1,'revision-1','tedi','x','admitted','${T0}','2099-01-01','${T0}'),
+				('foreign-admission','idle','foreign',1,'revision-1','tedi','foreign-tedi','admitted','${T0}','2099-01-01','${T0}');
+			INSERT INTO work_attempts
+				(id,admission_id,work_item_id,org_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at,expires_at,finished_at,outcome,metadata)
+			VALUES ('failed','private-admission','private','busy','tedi','x','failed',1,'${T0}','${T1}','2099-01-01','${T1}','failed','{"machineReporterId":"mac","dispatcherLane":"lane"}'),
+				('a2','foreign-admission','foreign','idle','tedi','foreign-tedi','running',1,'${T1}','${T1}','2099-01-01',NULL,NULL,'{}');
 		`);
-		const statements: string[] = [];
-		const prepare = sqlite.prepare.bind(sqlite);
-		sqlite.prepare = ((text: string) => {
-			statements.push(text);
-			return prepare(text);
-		}) as typeof sqlite.prepare;
-		const db = createDbQueryClient(createD1Facade(sqlite));
-		expect(
-			await listDispatcherAdmissionReferences(db, {
-				orgId: "busy",
-				attemptIds: new Set(["failed", "a2"]),
-			}),
-		).toEqual([
+		const lookup = { orgId: "busy", attemptIds: new Set(["failed", "a2"]) };
+		expect(await listDispatcherAdmissionReferences(db, lookup)).toEqual([
 			{
 				attemptId: "failed",
-				workItemId: "ready",
+				workItemId: "private",
 				runtimeState: "failed",
 				outcome: "failed",
 				startedAt: T0,
@@ -212,10 +206,39 @@ describe("dispatcher health queries", () => {
 				lane: "lane",
 			},
 		]);
-		const plan = prepare(`EXPLAIN QUERY PLAN ${statements[0]}`).all(
-			"busy",
-			'["failed","a2"]',
+		expect(
+			await listDispatcherAdmissionReferences(db, {
+				...lookup,
+				excludeProjectId: "project",
+			}),
+		).toEqual([]);
+		expect(
+			await listDispatcherAdmissionReferences(db, {
+				...lookup,
+				viewerUserId: "other-user",
+			}),
+		).toEqual([]);
+		expect(
+			await listDispatcherAdmissionReferences(db, {
+				...lookup,
+				viewerUserId: "owner",
+			}),
+		).toMatchObject([{ attemptId: "failed" }]);
+	});
+
+	it("D1: looks up dispatcher admissions using the Attempt ID index", async () => {
+		const sqlite = d1Fixture();
+		const statements: string[] = [];
+		const db = createDbQueryClient(
+			createD1Facade(sqlite, { onPrepare: (query) => statements.push(query) }),
 		);
+		await listDispatcherAdmissionReferences(db, {
+			orgId: "busy",
+			attemptIds: new Set(["a1"]),
+		});
+		const plan = sqlite
+			.prepare(`EXPLAIN QUERY PLAN ${statements[0]}`)
+			.all("busy", '["a1"]');
 		expect(plan.map((row) => String(row.detail)).join("\n")).toMatch(
 			/SEARCH work_attempts USING INDEX \S+ \(id=\?\)/,
 		);
