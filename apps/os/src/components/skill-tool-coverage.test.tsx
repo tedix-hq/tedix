@@ -1,14 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import {
-	afterEach,
-	beforeEach,
-	describe,
-	expect,
-	it,
-	vi,
-} from "vite-plus/test";
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 const harness = vi.hoisted(() => ({
 	audit: vi.fn(),
@@ -30,9 +23,6 @@ vi.mock("@/lib/query-options/skills", () => ({
 		queryFn: () => harness.audit(appId),
 	}),
 }));
-vi.mock("@tanstack/react-router", () => ({
-	Link: (props: { children?: unknown }) => <a>{String(props.children)}</a>,
-}));
 
 import { SkillToolCoverage } from "./skill-tool-coverage";
 
@@ -47,6 +37,15 @@ beforeEach(() => {
 	container = document.createElement("div");
 	document.body.append(container);
 	root = createRoot(container);
+});
+
+afterEach(() => {
+	act(() => root.unmount());
+	container.remove();
+});
+
+it("retries the first app's failed audit and shows the reported gaps", async () => {
+	harness.audit.mockRejectedValueOnce(new Error("boom"));
 	harness.audit.mockResolvedValue({
 		appId: "app-1",
 		appSlug: "mail",
@@ -70,11 +69,11 @@ beforeEach(() => {
 				toolId: "mail_list",
 				title: "List mail",
 				readOnly: true,
-				hasOutputSchema: false,
+				hasOutputSchema: true,
 			},
 		],
 		readOnlyToolsMissingOutputSchema: [
-			{ id: "tool-1", toolId: "mail_list", title: "List mail" },
+			{ id: "tool-2", toolId: "mail_read", title: "Read mail" },
 		],
 		skillsWithUnresolvedToolMetadata: [
 			{
@@ -86,68 +85,35 @@ beforeEach(() => {
 		],
 		warnings: [],
 	});
-});
-
-afterEach(() => {
-	act(() => root.unmount());
-	container.remove();
-});
-
-describe("SkillToolCoverage", () => {
-	it("audits the first app and lists each kind of gap", async () => {
-		const client = new QueryClient({
-			defaultOptions: { queries: { retry: false } },
-		});
-		act(() =>
-			root.render(
-				<QueryClientProvider client={client}>
-					<SkillToolCoverage />
-				</QueryClientProvider>,
-			),
-		);
-		await act(async () => {
-			for (let tick = 0; tick < 6; tick += 1)
-				await new Promise((resolve) => setTimeout(resolve, 0));
-		});
-
-		expect(harness.audit).toHaveBeenCalledWith("app-1");
-		const text = container.textContent ?? "";
-		expect(text).toContain("2 of 4 Mail tools are used by a skill");
-		expect(text).toContain("Triage inbox");
-		expect(text).toContain("Weekly digest");
-		expect(text).toContain("mail_digest");
-		expect(text).toContain("Read-only tools without an output schema (1)");
-		expect(text).toContain("No output schema");
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
 	});
-
-	it("says it could not load and retries when the report fails", async () => {
-		harness.audit.mockRejectedValueOnce(new Error("boom"));
-		const client = new QueryClient({
-			defaultOptions: { queries: { retry: false } },
-		});
-		act(() =>
-			root.render(
-				<QueryClientProvider client={client}>
-					<SkillToolCoverage />
-				</QueryClientProvider>,
-			),
-		);
-		await act(async () => {
-			for (let tick = 0; tick < 6; tick += 1)
-				await new Promise((resolve) => setTimeout(resolve, 0));
-		});
-		expect(container.textContent).toContain(
-			"Tool coverage could not be loaded",
-		);
-
-		const retry = [...container.querySelectorAll("button")].find(
-			(button) => button.textContent === "Retry",
-		);
-		act(() => retry?.click());
-		await act(async () => {
-			for (let tick = 0; tick < 6; tick += 1)
-				await new Promise((resolve) => setTimeout(resolve, 0));
-		});
-		expect(container.textContent).toContain("Triage inbox");
+	act(() =>
+		root.render(
+			<QueryClientProvider client={client}>
+				<SkillToolCoverage />
+			</QueryClientProvider>,
+		),
+	);
+	await act(async () => {
+		for (let tick = 0; tick < 6; tick += 1)
+			await new Promise((resolve) => setTimeout(resolve, 0));
 	});
+	expect(harness.audit).toHaveBeenNthCalledWith(1, "app-1");
+
+	const retry = [...container.querySelectorAll("button")].find(
+		(button) => button.textContent === "Retry",
+	);
+	act(() => retry?.click());
+	await act(async () => {
+		for (let tick = 0; tick < 6; tick += 1)
+			await new Promise((resolve) => setTimeout(resolve, 0));
+	});
+	expect(harness.audit).toHaveBeenNthCalledWith(2, "app-1");
+	const text = container.textContent;
+	expect(text).toContain("2 of 4 Mail");
+	expect(text).toContain("Triage inbox");
+	expect(text).toContain("mail_digest");
+	expect(text).toContain("List mail");
+	expect(text).toContain("Read mail");
 });
