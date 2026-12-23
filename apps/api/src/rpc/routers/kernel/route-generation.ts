@@ -78,13 +78,45 @@ const DIRECT_ANSWER_DETAILS: z.infer<typeof DetailsSchema> = {
 	evidenceExpectation: null,
 };
 
+type RouteGenerationCandidate = KernelRouteDecision & {
+	details?: Partial<z.infer<typeof DetailsSchema>> | null;
+};
+
 /** Direct answers omit dispatch metadata from the model response. */
-export const kernelRouteGenerationSchema = jsonSchema<
-	KernelRouteDecision & {
-		details?: Partial<z.infer<typeof DetailsSchema>> | null;
-	}
->(zodSchema(KernelRouteGenerationObjectSchema).jsonSchema, {
-	validate: (value) => {
+export const kernelRouteGenerationSchema = jsonSchema<RouteGenerationCandidate>(
+	zodSchema(KernelRouteGenerationObjectSchema).jsonSchema,
+	{ validate: validateRouteGeneration },
+);
+
+/**
+ * The route schema for a small local model: the choice only, with no reply.
+ * The reply comes from the plain-text answer pass, which these models follow
+ * more reliably than a reply written inside JSON.
+ */
+export const localRouteGenerationSchema = jsonSchema<RouteGenerationCandidate>(
+	(() => {
+		const raw = zodSchema(KernelRouteGenerationObjectSchema).jsonSchema;
+		const full = raw as Exclude<typeof raw, PromiseLike<unknown>>;
+		const { answer: _answer, ...properties } = full.properties ?? {};
+		return {
+			...full,
+			properties,
+			required: full.required?.filter((key) => key !== "answer"),
+		};
+	})(),
+	{ validate: validateRouteGeneration },
+);
+
+function validateRouteGeneration(
+	value: unknown,
+): ReturnType<
+	NonNullable<
+		NonNullable<
+			Parameters<typeof jsonSchema<RouteGenerationCandidate>>[1]
+		>["validate"]
+	>
+> {
+	{
 		const normalized = normalizeRouteDecisionCandidate(value);
 		// Unusable self-reported confidence means no confidence. It must not
 		// invalidate an otherwise typed route or increase action authority.
@@ -130,8 +162,8 @@ export const kernelRouteGenerationSchema = jsonSchema<
 		return parsed.success
 			? { success: true, value: parsed.data }
 			: { success: false, error: parsed.error };
-	},
-});
+	}
+}
 
 type RouteGeneration = KernelRouteDecision & {
 	details?: Partial<KernelRouteDecision> | null;
@@ -144,10 +176,13 @@ type RouteGeneration = KernelRouteDecision & {
  */
 export function routeOutput(
 	routeChoice?: RouteChoice,
+	local = false,
 ): OutputInterface<RouteGeneration, DeepPartial<RouteGeneration>, never> {
 	const schema: Schema<RouteGeneration> = routeChoice
 		? routeDetailsSchema(routeChoice)
-		: kernelRouteGenerationSchema;
+		: local
+			? localRouteGenerationSchema
+			: kernelRouteGenerationSchema;
 	const output = Output.object({ schema });
 	return {
 		...output,

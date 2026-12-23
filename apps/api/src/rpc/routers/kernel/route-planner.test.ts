@@ -6,7 +6,9 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import type { KernelContext } from "./context-types";
 import { planKernelRoute as runPlanKernelRoute } from "./route-planner";
 import { shapeRouteUsage as actualShapeRouteUsage } from "./route-usage";
+import { LOCAL_SYSTEM_PROMPT } from "./route-prompt";
 import {
+	HOME_ROUTE_KINDS,
 	type KernelRouteDecision,
 	normalizeRouteDecisionCandidate,
 } from "./route-schema";
@@ -852,6 +854,52 @@ function answerStream(...deltas: string[]) {
 		chunkDelayInMs: null,
 	});
 }
+
+describe("small local model", () => {
+	it("chooses the route in a compact JSON pass and writes the reply, marker included, as plain text", async () => {
+		const marker = "TEDIX_LOCAL_INFERENCE_0b1c2d3e";
+		const model = new MockLanguageModelV3({
+			modelId: "qwen2.5:0.5b",
+			doStream: async (call) =>
+				call.responseFormat?.type === "json"
+					? {
+							stream: routeStream([
+								'{"routeKind":"answer_in_home","confidence":0.8,"details":null}',
+							]),
+						}
+					: { stream: answerStream("2 + 2 = 4. ", marker) },
+		});
+		const deltas: string[] = [];
+		const result = await runPlanKernelRoute({
+			model: selected(model, "local-openai/qwen2.5:0.5b"),
+			context: EMPTY_CONTEXT,
+			content: `What is 2 + 2? Include this marker verbatim in the answer: ${marker}`,
+			onAnswerDelta: (text) => deltas.push(text),
+		});
+		expect(result?.routeKind).toBe("answer_in_home");
+		expect(result?.answer).toBe(`2 + 2 = 4. ${marker}`);
+		expect(deltas.join("")).toBe(result?.answer);
+		expect(model.doStreamCalls).toHaveLength(2);
+		const [route, answer] = model.doStreamCalls;
+		expect(route?.temperature).toBe(0);
+		expect(answer?.temperature).toBe(0);
+		expect(
+			(route?.responseFormat as { schema?: { properties?: object } })?.schema
+				?.properties,
+		).not.toHaveProperty("answer");
+		expect(JSON.stringify(route?.prompt)).toContain(
+			LOCAL_SYSTEM_PROMPT.slice(0, 80),
+		);
+		expect(JSON.stringify(answer?.prompt)).toContain(marker);
+		expect(JSON.stringify(answer?.prompt)).not.toContain("single JSON object");
+	});
+
+	it("keeps every route kind in a prompt a fraction of the standard size", () => {
+		for (const kind of HOME_ROUTE_KINDS.filter((k) => k !== "answer_in_home"))
+			expect(LOCAL_SYSTEM_PROMPT).toContain(kind);
+		expect(LOCAL_SYSTEM_PROMPT.length).toBeLessThan(2_500);
+	});
+});
 
 describe("Auto Router Home answer", () => {
 	it("validates a prose-wrapped streamed route without another inference pass", async () => {

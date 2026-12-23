@@ -185,6 +185,8 @@ export function kernelLocalModel(
 	const provider = createOpenAICompatible({
 		name: "local-openai",
 		baseURL: local.baseUrl,
+		// Send the route schema, so the server constrains small models to valid JSON.
+		supportsStructuredOutputs: true,
 		fetch: localModelFetch(local.baseUrl, local.apiKey, async (request) => {
 			await reserveKernelBilling(env, {
 				context: gatewayContext,

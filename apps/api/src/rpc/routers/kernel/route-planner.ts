@@ -34,12 +34,14 @@ import type {
 	PlanKernelRouteResult,
 } from "./route-planner-types";
 import {
-	ANSWER_INSTRUCTION,
+	answerInstruction,
 	buildRouteModelPrompt,
 	buildUserPrompt,
+	isLocalRouteModel,
 	routeOutputShape,
+	routeSampling,
+	routeSystemPrompt,
 	routeVersionPrompt,
-	SYSTEM_PROMPT,
 } from "./route-prompt";
 import { EmptyRouteStreamError, streamHomeAnswer } from "./route-streams";
 import {
@@ -326,7 +328,11 @@ async function planKernelRouteWithRecovery(
 					traceInput: azureTraceInput(
 						model,
 						homeModelPrompt(
-							buildUserPrompt(args.content, args.context, ANSWER_INSTRUCTION),
+							buildUserPrompt(
+								args.content,
+								args.context,
+								answerInstruction(model),
+							),
 							args.images,
 							args.context.history,
 						),
@@ -377,7 +383,10 @@ async function planKernelRouteWithRecovery(
 		planned.usage.attemptCount = attempts.length;
 		const guarded = guardKernelRouteDecision(planned);
 		if (
-			(autoRouter || retried || args.routeChoice) &&
+			(autoRouter ||
+				retried ||
+				args.routeChoice ||
+				isLocalRouteModel(routeModel)) &&
 			guarded.routeKind === "answer_in_home" &&
 			routeModel
 		) {
@@ -487,16 +496,17 @@ async function planKernelRouteUnguarded(
 	try {
 		const modelPrompt = buildRouteModelPrompt(args, retry);
 		const requestTrace = azureTraceInput(model, modelPrompt);
-		const output = routeOutput(args.routeChoice);
+		const output = routeOutput(args.routeChoice, isLocalRouteModel(model));
 		const result = await tracedAi.generateText({
 			model: model.model,
 			output,
-			instructions: SYSTEM_PROMPT,
+			instructions: routeSystemPrompt(model),
 			runtimeContext: span,
 			telemetry: { functionId: "kernel.route_plan" },
 			...modelPrompt,
 			maxOutputTokens: MAX_OUTPUT_TOKENS,
 			providerOptions: ROUTE_PROVIDER_OPTIONS,
+			...routeSampling(model),
 			// Flat abort: a stalled request never settles and never throws;
 			// the timeout rejects while preserving the selected route.
 			// Combined with the operator abort signal so a mid-turn cancel actually
@@ -505,7 +515,7 @@ async function planKernelRouteUnguarded(
 			// The planner owns the single fallback and shared deadline.
 			maxRetries: 0,
 			// GPT-5 reasoning models do not support temperature (ignored
-			// with a warning), so we omit it.
+			// with a warning), so only local models get one.
 		});
 		return {
 			...(await generatedOutput(result, output)),

@@ -134,6 +134,11 @@ Use commas to list several model IDs for the same server. The first is the
 default. Set `TEDIX_LOCAL_MODEL_API_KEY` in your environment if the server
 requires a bearer key. This mode needs no Tedix or Cloudflare account.
 
+Models on your computer get a short prompt. Home first picks what to do, then
+writes the reply in a second request. This lets small models such as Qwen2.5
+0.5B and 1.5B answer simple questions and repeat exact text you ask for.
+Requests that need tools work better with a larger model.
+
 In Tedix Desktop, **Try on this Mac** uses a chat model it finds on a
 running local server. If you chose a model in **Chat on this Mac**, Desktop
 prefers it when it is available.

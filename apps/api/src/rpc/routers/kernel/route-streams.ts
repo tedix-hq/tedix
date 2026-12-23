@@ -21,11 +21,14 @@ import type {
 	PlanKernelRouteResult,
 } from "./route-planner-types";
 import {
-	ANSWER_INSTRUCTION,
+	answerInstruction,
+	answerSystemPrompt,
 	buildRouteModelPrompt,
+	isLocalRouteModel,
 	buildUserPrompt,
+	routeSampling,
+	routeSystemPrompt,
 	routeVersionPrompt,
-	SYSTEM_PROMPT,
 } from "./route-prompt";
 import { azureTraceInput, shapeRouteUsage } from "./route-usage";
 import { getRouterVersion } from "./router-version";
@@ -134,13 +137,14 @@ export async function streamRoutePlan(args: {
 	const streamFailure: { error?: unknown } = {};
 	const result = tracedAi.streamText({
 		model: model.model,
-		output: routeOutput(args.routeChoice),
-		instructions: SYSTEM_PROMPT,
+		output: routeOutput(args.routeChoice, isLocalRouteModel(model)),
+		instructions: routeSystemPrompt(model),
 		runtimeContext: args.span,
 		telemetry: { functionId: "kernel.route_plan.stream" },
 		...modelPrompt,
 		maxOutputTokens: MAX_OUTPUT_TOKENS,
 		providerOptions: ROUTE_PROVIDER_OPTIONS,
+		...routeSampling(model),
 		abortSignal: signal ?? idle.signal,
 		maxRetries: 0,
 		// The SDK default logs every stream error; a request aborted because it
@@ -271,14 +275,15 @@ export async function streamHomeAnswer(
 		signal.throwIfAborted();
 		const result = tracedAi.streamText({
 			model: model.model,
-			instructions: SYSTEM_PROMPT,
+			instructions: answerSystemPrompt(model),
 			...homeModelPrompt(
-				buildUserPrompt(args.content, args.context, ANSWER_INSTRUCTION),
+				buildUserPrompt(args.content, args.context, answerInstruction(model)),
 				args.images,
 				args.context.history,
 			),
 			maxOutputTokens: MAX_OUTPUT_TOKENS,
 			providerOptions: ROUTE_PROVIDER_OPTIONS,
+			...routeSampling(model),
 			maxRetries: 0,
 			abortSignal: signal,
 			runtimeContext: kernelSpanContext({
