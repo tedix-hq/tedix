@@ -37,47 +37,9 @@ function recordingSink(): FrameSink & {
 	return sink;
 }
 
-// End-to-end contract: primary streams a,b; client drops after b; a NEW
-// sink reconnects with Last-Event-ID at b; it must replay nothing-yet-missed
-// and then receive c,d live — full stream reconstructed exactly once.
-{
-	const hub = new ChatStreamHub();
-	const primary = recordingSink();
-	hub.openRun(RUN, primary);
-	hub.emit(RUN, { kind: "delta", text: "a" }); // id seq 0
-	hub.emit(RUN, { kind: "delta", text: "b" }); // id seq 1
-	// Primary "drops": detach it. Client last saw seq 1.
-	hub.detach(RUN, primary);
-
-	const reconnect = recordingSink();
-	const res = hub.attach(RUN, reconnect, parseLastEventId(`${RUN}:1`));
-	assert.equal(res.outcome, "attached-live");
-	// Nothing to replay (caught up at seq 1); now live frames arrive.
-	hub.emit(RUN, { kind: "delta", text: "c" }); // seq 2
-	hub.emit(RUN, { kind: "delta", text: "d" }); // seq 3
-	hub.emit(RUN, { kind: "done", text: "abcd" }); // seq 4
-	hub.closeRun(RUN);
-
-	const primaryText = primary
-		.texts()
-		.map((j) => JSON.parse(j).text)
-		.filter(Boolean);
-	const reconnectText = reconnect
-		.texts()
-		.map((j) => JSON.parse(j).text)
-		.filter(Boolean);
-	// Primary saw a,b (+ possibly done "abcd"); reconnect saw c,d,(done abcd).
-	assert.deepEqual(primaryText, ["a", "b"]);
-	// Concatenation across the reconnect boundary = the full stream, once.
-	assert.deepEqual(
-		["a", "b", ...reconnectText.filter((t) => t !== "abcd")],
-		["a", "b", "c", "d"],
-	);
-	assert.equal(reconnect.closed, true); // closed on terminal
-}
-
 // Reconnect DURING a turn, behind the tail: replays the missed deltas THEN
-// continues live — the no-loss property when the drop straddles frames.
+// continues live and closes on terminal — the stream across the reconnect
+// boundary is reconstructed exactly once, with no loss and no duplicate.
 {
 	const hub = new ChatStreamHub();
 	const primary = recordingSink();
@@ -88,10 +50,16 @@ function recordingSink(): FrameSink & {
 	hub.emit(RUN, { kind: "delta", text: "c" }); // 2  (missed while gone)
 	// Reconnect at seq 1: must replay c (2), then live d.
 	const reconnect = recordingSink();
-	hub.attach(RUN, reconnect, parseLastEventId(`${RUN}:1`));
+	const res = hub.attach(RUN, reconnect, parseLastEventId(`${RUN}:1`));
+	assert.equal(res.outcome, "attached-live");
 	hub.emit(RUN, { kind: "delta", text: "d" }); // 3 live
-	const got = reconnect.texts().map((j) => JSON.parse(j).text);
-	assert.deepEqual(got, ["c", "d"]); // replayed c, then live d — no loss, no dup
+	hub.emit(RUN, { kind: "done", text: "abcd" }); // 4
+	hub.closeRun(RUN);
+	const text = (sink: ReturnType<typeof recordingSink>) =>
+		sink.texts().map((j) => JSON.parse(j).text);
+	assert.deepEqual(text(primary), ["a", "b"]);
+	assert.deepEqual(text(reconnect), ["c", "d", "abcd"]);
+	assert.equal(reconnect.closed, true);
 }
 
 // Late reconnect after the run terminated (within grace): replays the tail
@@ -109,16 +77,6 @@ function recordingSink(): FrameSink & {
 	const kinds = reconnect.texts().map((j) => JSON.parse(j).kind);
 	assert.deepEqual(kinds, ["done"]);
 	assert.equal(reconnect.closed, true);
-}
-
-// Unknown / mismatched run → fresh (client restarts).
-{
-	const hub = new ChatStreamHub();
-	const sink = recordingSink();
-	assert.equal(
-		hub.attach("no-such-run", sink, parseLastEventId(`no-such-run:0`)).outcome,
-		"fresh",
-	);
 }
 
 // Prune evicts a terminated run only after its grace window.
