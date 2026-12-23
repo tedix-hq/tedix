@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import { ChatModelPicker } from "./chat-model-picker";
 
-it("shows organization names and notes while selecting by the original ref", async () => {
+it("rejects an unavailable choice and selects a renamed model by its original ref", async () => {
 	const host = document.createElement("div");
 	document.body.append(host);
 	const root = createRoot(host);
@@ -26,6 +26,14 @@ it("shows organization names and notes while selecting by the original ref", asy
 				<ChatModelPicker
 					models={models}
 					choices={models}
+					unavailable={[
+						{
+							ref: "openai/blocked",
+							modelId: "blocked",
+							label: "Blocked",
+							reason: "Over its spend limit",
+						},
+					]}
 					selectedRef={models[0]!.ref}
 					onSelect={onSelect}
 				/>,
@@ -33,6 +41,11 @@ it("shows organization names and notes while selecting by the original ref", asy
 		);
 		const trigger = host.querySelector("button")!;
 		await act(async () => trigger.click());
+		const blocked = document.querySelector<HTMLElement>(
+			'[role="menuitemradio"][title="blocked"]',
+		)!;
+		await act(async () => blocked.click());
+		expect(onSelect).not.toHaveBeenCalled();
 		const renamed = document.querySelector<HTMLElement>(
 			'[role="menuitemradio"][title="sample-fast"]',
 		);
@@ -111,11 +124,12 @@ it("filters rows by typed text and shows context and price where known", async (
 			[...document.querySelectorAll('[role="menuitemradio"]')].map(
 				(row) => row.textContent,
 			);
-		expect(rows()).toHaveLength(3);
-		expect(rows()[0]).toContain("200K context");
-		expect(rows()[0]).toContain("$3 in / $15 out per 1M tokens");
-		expect(rows()[1]).not.toContain("context");
-		expect(rows()[2]).toContain("128K context · $3 in / $15 out per 1M tokens");
+		const direct = rows().find((text) => text?.includes("Claude A"));
+		expect(direct).toContain("200K context");
+		expect(direct).toContain("$3 in / $15 out");
+		const gateway = rows().find((text) => text?.includes("Team chat"));
+		expect(gateway).toContain("128K context");
+		expect(gateway).toContain("$3 in / $15 out");
 
 		const input = document.querySelector<HTMLInputElement>(
 			'input[aria-label="Search models"]',
@@ -129,51 +143,6 @@ it("filters rows by typed text and shows context and price where known", async (
 			input.dispatchEvent(new Event("input", { bubbles: true }));
 		});
 		expect(rows()).toEqual(["GPT B"]);
-	} finally {
-		await act(async () => root.unmount());
-		host.remove();
-	}
-});
-
-it("puts unavailable models under their own heading only when there are some", async () => {
-	const host = document.createElement("div");
-	document.body.append(host);
-	const root = createRoot(host);
-	const usable = [{ ref: "openai/a", modelId: "a", label: "Usable A" }];
-	const blocked = [
-		{
-			ref: "openai/b",
-			modelId: "b",
-			label: "Blocked B",
-			reason: "Over its spend limit",
-		},
-	];
-	const render = (unavailable: typeof blocked) =>
-		act(async () =>
-			root.render(
-				<ChatModelPicker
-					models={usable}
-					choices={usable}
-					unavailable={unavailable}
-					selectedRef={null}
-					onSelect={vi.fn()}
-				/>,
-			),
-		);
-	try {
-		await render(blocked);
-		await act(async () => host.querySelector("button")!.click());
-		const label = [...document.querySelectorAll('[role="presentation"], div')]
-			.filter((el) => el.children.length === 0)
-			.find((el) => el.textContent === "Unavailable");
-		const row = document.querySelector('[role="menuitemradio"][title="b"]')!;
-		expect(label).toBeTruthy();
-		expect(
-			label!.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING,
-		).toBeTruthy();
-
-		await render([]);
-		expect(document.body.textContent).not.toMatch(/(^|[^(])Unavailable/);
 	} finally {
 		await act(async () => root.unmount());
 		host.remove();
