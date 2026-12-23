@@ -79,7 +79,7 @@ const AGG_TASK_RPC_TIMEOUT_MS = 10_000;
 const AGG_TASK_EVENT_LIMIT = 200;
 
 /** Minimal oRPC client against apps/api `cognitiveRuntime` (mirrors the
- * service-binding mechanics in home-task-handlers.ts::callKernelRuntime). */
+ * service-binding mechanics in home-task-runtime.ts::callKernelRuntime). */
 async function callCognitiveRuntime(
 	env: CloudflareEnv,
 	organizationId: string,
