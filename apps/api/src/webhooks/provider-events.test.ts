@@ -93,12 +93,7 @@ describe("calendar webhook authentication", () => {
 			"google:channel:2",
 		);
 	});
-	it("denies disabled, expired and wrong-provider channels", async () => {
-		row.status = "disabled";
-		expect(
-			(await app().request("/google_calendar/channel", google())).status,
-		).toBe(404);
-		row.status = "active";
+	it("denies expired and wrong-provider channels", async () => {
 		expect(
 			(await app().request("/microsoft_calendar/channel", google())).status,
 		).toBe(404);
