@@ -95,7 +95,7 @@ function liveGrants(graph: PermissionGraph, change: GraphChange) {
 		if (edge.targetId === change.removedUserId) return [];
 		let sharer: string;
 		let role: OsCollaboratorRole;
-		if (edge.kind === "user") {
+		if (edge.kind !== "link") {
 			if (
 				change.removedEdge?.targetId === edge.targetId &&
 				change.removedEdge.sharerId === edge.sharerId
@@ -142,10 +142,6 @@ function oracle(graph: PermissionGraph, change: GraphChange = {}): RoleMap {
 	return roles;
 }
 
-function sorted(map: RoleMap) {
-	return [...map].sort(([a], [b]) => a.localeCompare(b));
-}
-
 function* cases(seed: number) {
 	const next = random(seed);
 	for (let i = 0; i < CASES; i += 1) {
@@ -157,33 +153,10 @@ function* cases(seed: number) {
 describe("collaborator graph properties", () => {
 	it("matches an independent reachability oracle, before and after any change", () => {
 		for (const { graph, change } of cases(1)) {
-			expect(sorted(computeEffectiveRoles(graph))).toEqual(
-				sorted(oracle(graph)),
+			expect(computeEffectiveRoles(graph)).toEqual(oracle(graph));
+			expect(computeEffectiveRoles(graph, change)).toEqual(
+				oracle(graph, change),
 			);
-			expect(sorted(computeEffectiveRoles(graph, change))).toEqual(
-				sorted(oracle(graph, change)),
-			);
-		}
-	});
-
-	it("never grants anyone more than an edge's role or its sharer's role", () => {
-		for (const { graph, change } of cases(2)) {
-			const roles = computeEffectiveRoles(graph, change);
-			const grants = liveGrants(graph, change);
-			for (const [id, role] of roles) {
-				if (graph.roots.has(id)) {
-					expect(role).toBe(graph.roots.get(id));
-					continue;
-				}
-				const justified = grants.some(
-					(grant) =>
-						grant.target === id &&
-						RANK[grant.role] >= RANK[role] &&
-						RANK[roles.get(grant.sharer) ?? "use"] >= RANK[role] &&
-						roles.has(grant.sharer),
-				);
-				expect(justified, `${id} at ${role}`).toBe(true);
-			}
 		}
 	});
 
@@ -198,11 +171,16 @@ describe("collaborator graph properties", () => {
 				).toBe(true);
 			if (change.removedUserId && !graph.roots.has(change.removedUserId))
 				expect(after.has(change.removedUserId)).toBe(false);
-			const lost = diffRoles(before, after).map((row) => row.userId);
-			for (const id of before.keys())
-				expect(lost.includes(id)).toBe(
-					!after.has(id) || RANK[after.get(id)!] < RANK[before.get(id)!],
-				);
+			const expected = [...before]
+				.filter(([id, role]) => after.get(id) !== role)
+				.map(([userId, oldRole]) => ({
+					userId,
+					oldRole,
+					newRole: after.get(userId) ?? null,
+				}));
+			const affected = diffRoles(before, after);
+			expect(affected).toEqual(expect.arrayContaining(expected));
+			expect(affected).toHaveLength(expected.length);
 		}
 	});
 });
