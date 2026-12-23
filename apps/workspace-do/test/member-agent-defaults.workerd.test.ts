@@ -71,7 +71,11 @@ test("only the opted-in member and organization can use personal chat, backgroun
 			),
 		]);
 	}
-	async function exercise(pair: typeof first, enabled: boolean) {
+	async function exercise(
+		pair: typeof first,
+		enabled: boolean,
+		lesson: string,
+	) {
 		const { scope, actorId } = pair;
 		const ws = workspace(scope);
 		await fixtureSql(
@@ -133,7 +137,7 @@ test("only the opted-in member and organization can use personal chat, backgroun
 			client.send({
 				type: "send_turn",
 				clientTurnId: memoryTurn,
-				text: "Remember for this workspace: release notes: Use bullet lists for release notes.",
+				text: `Remember for this workspace: ${lesson}`,
 			});
 			await client.got({ type: "turn.accepted", turnId: memoryTurn });
 			const result = await ws.awaitTurn(scope, memoryTurn, 20_000);
@@ -213,10 +217,16 @@ test("only the opted-in member and organization can use personal chat, backgroun
 			socket.close();
 		}
 	}
-	for (const pair of pairs) await exercise(pair, pair === first);
+	for (const pair of pairs)
+		await exercise(
+			pair,
+			pair === first,
+			"release notes: Use bullet lists for release notes.",
+		);
 	await fixtureSql(
 		"UPDATE user_configs SET value=?, revision=2 WHERE id='prefs'",
 		JSON.stringify(DEFAULT_OS_USER_PREFERENCES),
 	).run();
-	await exercise(first, false);
+	// The first workspace already remembers the release notes lesson.
+	await exercise(first, false, "meeting notes: Group action items by owner.");
 }, 90_000);
