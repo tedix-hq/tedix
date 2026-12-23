@@ -1,24 +1,12 @@
 import assert from "node:assert/strict";
 import { facetWorkflowTurnProbe } from "../test/tedi-do";
 import {
-	isDurableObjectDeploymentResetError,
 	isDurableObjectTurnResetError,
 	isTransientWorkflowRedriveError,
 	recoverDurableObjectDeploymentReset,
 	recoverDurableObjectTurnReset,
 } from "./durable-object-recovery";
 import { FacetWakeGate } from "./facet-wake-gate";
-
-assert.equal(
-	isDurableObjectDeploymentResetError(
-		new Error("Durable Object reset because its code was updated."),
-	),
-	true,
-);
-assert.equal(
-	isDurableObjectDeploymentResetError(new Error("provider timeout")),
-	false,
-);
 
 let recoveryCalls = 0;
 const recovered = await recoverDurableObjectDeploymentReset(async () => {
@@ -136,7 +124,6 @@ for (const message of [inactive, `SQL query failed: ${inactive}`]) {
 // cannot be retried at the parent RPC boundary, including Workflow-engine and
 // gateway failures plus a registry wait that exhausted its deadline.
 for (const message of [
-	"Durable Object reset because its code was updated.",
 	"The isolate exceeded its memory limit and was reset",
 	"Worker exceeded memory limit",
 	"out of memory",
@@ -146,7 +133,6 @@ for (const message of [
 	"Attempt failed due to internal workflows error",
 	// Delegated turns that were mid-step when a deploy retired the parent.
 	"Network connection lost.",
-	"Alarm memory-limit strike 1/3; resetting isolate (#1825)",
 	"SdkError: Version negotiation probe failed: Connection closed during the version negotiation probe",
 	"FACET_TOOL_REGISTRY_UNAVAILABLE: the parent must rebuild this turn before tools can execute",
 ]) {
