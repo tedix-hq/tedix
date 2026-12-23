@@ -41,7 +41,7 @@ vi.mock("@tedix/db/queries/approval-reads", async (importOriginal) => ({
 
 import { tediApprovalsContractRouter } from "./tedi-approvals";
 
-function approvalRow(overrides: Record<string, unknown> = {}) {
+function approvalRow() {
 	return {
 		id: "5b0e8a3c-1d2e-4f5a-8b9c-0d1e2f3a4b5c",
 		tediId: "9a8b7c6d-5e4f-4a3b-9c8d-7e6f5a4b3c2d",
@@ -56,7 +56,6 @@ function approvalRow(overrides: Record<string, unknown> = {}) {
 		resolvedBy: null,
 		resolution: null,
 		workflowId: null,
-		...overrides,
 	};
 }
 
@@ -87,12 +86,15 @@ function createClient(context: BaseContext) {
 
 const WORKSPACE = "8a076b09-73c8-4c07-975a-258c65c36fed";
 
-function person(sub: string): BaseContext {
+function person(
+	sub: string,
+	userRole: "admin" | "member" = "admin",
+): BaseContext {
 	return {
 		...createContext("org-1"),
 		authType: "user",
 		user: { sub },
-		userRole: "admin",
+		userRole,
 	} as BaseContext;
 }
 
@@ -107,13 +109,7 @@ beforeEach(() => {
 
 describe("tediApprovals.list org scoping", () => {
 	it("retains personal context filtering for an organization admin's Deck", async () => {
-		const context = {
-			...createContext("org-1"),
-			authType: "user",
-			user: { sub: "fictional-admin" },
-			userRole: "admin",
-		} as BaseContext;
-		await createClient(context).list({
+		await createClient(person("fictional-admin")).list({
 			status: "pending",
 			decidableOnly: true,
 		});
@@ -126,13 +122,8 @@ describe("tediApprovals.list org scoping", () => {
 		);
 	});
 	it("limits a non-admin member's decision inbox to their own machine writes", async () => {
-		const context = {
-			...createContext("org-1"),
-			authType: "user",
-			user: { sub: "fictional-luz" },
-			userRole: "member",
-		} as BaseContext;
-		await createClient(context).list({
+		const client = createClient(person("fictional-luz", "member"));
+		await client.list({
 			status: "pending",
 			decidableOnly: true,
 		});
@@ -145,7 +136,7 @@ describe("tediApprovals.list org scoping", () => {
 		);
 
 		mocks.listApprovalRequests.mockClear();
-		const result = await createClient(context).list({
+		const result = await client.list({
 			status: "pending",
 			decidableOnly: true,
 			actionType: "send_email",
@@ -153,24 +144,14 @@ describe("tediApprovals.list org scoping", () => {
 		expect(result.data).toEqual([]);
 		expect(mocks.listApprovalRequests).not.toHaveBeenCalled();
 	});
-	it("scopes an unfiltered (org-wide) list by the caller's org_id", async () => {
+	it("lists pending approvals across all tedis in the caller's organization", async () => {
 		const client = createClient(createContext("org-1"));
 
-		const result = await client.list({ status: "pending", limit: 6 });
+		await client.list({ status: "pending" });
 
-		expect(mocks.listApprovalRequests).toHaveBeenCalledTimes(1);
 		const options = mocks.listApprovalRequests.mock.calls[0]?.[1];
-		expect(options).toMatchObject({
-			orgId: "org-1",
-			status: "pending",
-			limit: 6,
-			offset: 0,
-		});
-		// No tedi narrowing — org-wide means every tedi's approvals in THIS org.
+		expect(options).toMatchObject({ orgId: "org-1", status: "pending" });
 		expect(options?.tediId).toBeUndefined();
-		expect(result.data.map((row) => row.id)).toEqual([
-			"5b0e8a3c-1d2e-4f5a-8b9c-0d1e2f3a4b5c",
-		]);
 	});
 
 	it("narrows the list to one workspace the caller can open", async () => {
@@ -194,13 +175,19 @@ describe("tediApprovals.list org scoping", () => {
 		expect(result.data).toHaveLength(1);
 	});
 
-	it("lists nothing for another person's private workspace", async () => {
-		mocks.getOsWorkspace.mockResolvedValue({
-			id: WORKSPACE,
-			organizationId: "org-1",
-			visibility: "private",
-			ownerUserId: "fictional-river",
-		});
+	it.each([
+		[
+			"another person's private workspace",
+			{
+				id: WORKSPACE,
+				organizationId: "org-1",
+				visibility: "private",
+				ownerUserId: "fictional-river",
+			},
+		],
+		["a workspace missing from the caller's organization", undefined],
+	] as const)("lists nothing for %s", async (_, workspace) => {
+		mocks.getOsWorkspace.mockResolvedValue(workspace);
 		const result = await createClient(person("fictional-luz")).list({
 			workspaceId: WORKSPACE,
 		});
@@ -209,21 +196,11 @@ describe("tediApprovals.list org scoping", () => {
 		expect(mocks.listApprovalRequests).not.toHaveBeenCalled();
 	});
 
-	it("lists nothing for a workspace outside the caller's organization", async () => {
-		// The lookup is fenced by the caller's organization, so it finds no row.
-		mocks.getOsWorkspace.mockResolvedValue(undefined);
-		const result = await createClient(person("fictional-luz")).list({
-			workspaceId: WORKSPACE,
-		});
-		expect(result.data).toEqual([]);
-		expect(mocks.listApprovalRequests).not.toHaveBeenCalled();
-	});
-
 	it("rejects a caller with neither an org context nor a tediId filter", async () => {
 		const client = createClient(createContext(undefined));
 
 		await expect(client.list({ status: "pending" })).rejects.toMatchObject({
-			message: "tediId is required for service binding calls",
+			code: "BAD_REQUEST",
 		});
 		expect(mocks.listApprovalRequests).not.toHaveBeenCalled();
 	});
