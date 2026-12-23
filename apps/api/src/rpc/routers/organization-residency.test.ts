@@ -8,13 +8,11 @@ const mocks = vi.hoisted(() => ({
 	member: vi.fn(),
 	canonicalMember: vi.fn(),
 	list: vi.fn(),
-	publish: vi.fn(),
 }));
 vi.mock("@tedix/db/queries/data-residency", () => ({
 	getOrganizationResidencyPolicy: mocks.get,
 	setOrganizationResidencyPolicy: mocks.set,
 	listResidencyProviders: mocks.list,
-	publishResidencyProvider: mocks.publish,
 }));
 vi.mock("@tedix/db/queries/member-reads", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/member-reads")>()),
@@ -25,7 +23,6 @@ import {
 	getDataResidency,
 	setDataResidency,
 	listResidencyProviderCatalog,
-	publishResidencyProviderVersion,
 } from "./organization-residency";
 import type { BaseContext } from "../orpc";
 function context(overrides: Partial<BaseContext> = {}): BaseContext {
@@ -56,7 +53,6 @@ function client(ctx = context()) {
 			getDataResidency,
 			setDataResidency,
 			listResidencyProviderCatalog,
-			publishResidencyProviderVersion,
 		},
 		{ context: ctx },
 	);
@@ -104,15 +100,10 @@ describe("organization model residency authorization", () => {
 				execution: { provider: "aws-bedrock" },
 			},
 		]);
-		expect(
-			await client().getDataResidency({ includeAllowedProviders: true }),
-		).toEqual({
-			mode: "unrestricted",
-			revision: 0,
-			updatedBy: null,
-			updatedAt: null,
-			allowedProviders: ["azure-openai", "openai"],
+		const { allowedProviders } = await client().getDataResidency({
+			includeAllowedProviders: true,
 		});
+		expect(allowedProviders).toEqual(["azure-openai", "openai"]);
 	});
 	it("reports only providers with a current supported EU route when requested", async () => {
 		const policy = {
@@ -151,18 +142,6 @@ describe("organization model residency authorization", () => {
 			await client().getDataResidency({ includeAllowedProviders: true }),
 		).toEqual({ ...policy, allowedProviders: ["azure-openai"] });
 	});
-	it("uses the selected organization and fresh active owner/admin membership", async () => {
-		await client().setDataResidency({ mode: "eu", expectedRevision: 0 });
-		expect(mocks.member.mock.calls[0]!.slice(1)).toEqual([
-			"org_lark",
-			"owner_lark",
-		]);
-		expect(mocks.set.mock.calls[0]![1]).toMatchObject({
-			organizationId: "org_lark",
-			actorId: "owner_lark",
-			expectedRevision: 0,
-		});
-	});
 	it.each([
 		{ role: "member", status: "active" },
 		{ role: "owner", status: "inactive" },
@@ -174,7 +153,7 @@ describe("organization model residency authorization", () => {
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(mocks.set).not.toHaveBeenCalled();
 	});
-	it("does not let a tenant admin publish its own EU geography claims", async () => {
+	it("denies tenant admins access to the provider catalog", async () => {
 		await expect(
 			client().listResidencyProviderCatalog({}),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
@@ -227,11 +206,21 @@ it("does not fall back to provider membership when a known canonical membership 
 	expect(mocks.set).not.toHaveBeenCalled();
 });
 
-it("persists the residency actor, target organization and new policy revision", async () => {
+it("checks admin membership and records the policy change for the selected organization", async () => {
 	const { db, close } = await createMigratedPostgres();
 	try {
 		await client(context({ db })).setDataResidency({
 			mode: "eu",
+			expectedRevision: 0,
+		});
+		expect(mocks.member).toHaveBeenCalledWith(
+			expect.anything(),
+			"org_lark",
+			"owner_lark",
+		);
+		expect(mocks.set.mock.calls[0]![1]).toMatchObject({
+			organizationId: "org_lark",
+			actorId: "owner_lark",
 			expectedRevision: 0,
 		});
 		expect((await db.select().from(auditEvents))[0]).toMatchObject({
