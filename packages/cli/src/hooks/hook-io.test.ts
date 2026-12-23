@@ -63,7 +63,7 @@ test("shutdown cancels a pending CLI read without waiting for its deadline", asy
 	await expect(read).rejects.toThrow(/cancel/i);
 });
 
-test("a read cut short after the budget is spent gets one more slice", async () => {
+test("a read that overruns the budget gets one full slice after backoff", async () => {
 	let clock = 0;
 	const options = {
 		operation: "work.get",
@@ -71,7 +71,9 @@ test("a read cut short after the budget is spent gets one more slice", async () 
 		attemptMs: 300,
 		log: () => {},
 		now: () => clock,
-		wait: async () => {},
+		wait: async (delayMs: number) => {
+			clock += delayMs;
+		},
 		random: () => 0.5,
 	};
 	const slices: number[] = [];
@@ -82,6 +84,5 @@ test("a read cut short after the budget is spent gets one more slice", async () 
 			throw new Error("Tedix CLI read deadline elapsed");
 		}, options),
 	).rejects.toThrow("read deadline elapsed");
-	expect(slices).toHaveLength(2);
-	expect(slices[1]).toBeGreaterThanOrEqual(options.attemptMs);
+	expect(slices).toEqual([300, 300]);
 });

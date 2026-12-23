@@ -76,8 +76,7 @@ export async function retryRead<T>(
 	const random = options.random ?? Math.random;
 	const started = now();
 	let extraMs = 0;
-	const remaining = () =>
-		Math.max(0, options.budgetMs + extraMs - (now() - started));
+	const remaining = () => options.budgetMs + extraMs - (now() - started);
 	const id = crypto.randomUUID();
 	const log = (event: string, attempt: number, extra = {}) =>
 		(options.log ?? ((line) => console.error(line)))(
@@ -87,7 +86,7 @@ export async function retryRead<T>(
 				budgetId: id,
 				budgetMs: options.budgetMs,
 				elapsedMs: Math.round(now() - started),
-				remainingMs: Math.floor(remaining()),
+				remainingMs: Math.max(0, Math.floor(remaining())),
 				attempt,
 				...extra,
 			}),
