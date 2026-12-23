@@ -2,24 +2,24 @@ import { execFileSync } from "node:child_process";
 import {
 	cpSync,
 	mkdirSync,
-	mkdtempSync,
 	readFileSync,
 	renameSync,
-	rmSync,
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { createHash } from "node:crypto";
-import { homedir, tmpdir } from "node:os";
+import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { downloadBun } from "./download-bun";
+import { packageScratch } from "./package-scratch";
 
 const arch = process.argv[2];
 if (arch !== "arm64" && arch !== "x64") throw new Error("Choose arm64 or x64.");
 const desktop = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const root = resolve(desktop, "../..");
-const work = mkdtempSync(join(tmpdir(), "tedix-local-package-"));
+const scratch = packageScratch("local");
+const work = scratch.path;
 const runtime = join(work, "runtime");
 const bin = join(runtime, "bin");
 const output = join(desktop, "local-workspace", arch);
@@ -138,13 +138,15 @@ try {
 	);
 	mkdirSync(output, { recursive: true });
 	const archive = join(output, "local-workspace.tar.gz");
-	const partial = `${archive}.partial`;
+	// Stage on the output volume so the final rename is atomic even with external TMPDIR.
+	const stage = packageScratch("local", output);
 	try {
+		const partial = join(stage.path, "local-workspace.tar.gz");
 		run("/usr/bin/tar", ["-czf", partial, "-C", runtime, "."]);
 		renameSync(partial, archive);
 	} finally {
-		rmSync(partial, { force: true });
+		stage.cleanup();
 	}
 } finally {
-	rmSync(work, { recursive: true, force: true });
+	scratch.cleanup();
 }

@@ -7,10 +7,11 @@ import {
 	rmSync,
 	writeFileSync,
 } from "node:fs";
-import { homedir, machine, tmpdir } from "node:os";
+import { homedir, machine } from "node:os";
 import { join } from "node:path";
 import pkg from "../package.json";
 import { nightlyVersionPattern } from "../src/version";
+import { packageScratch } from "./package-scratch";
 
 const [channel, version, ...args] = process.argv.slice(2);
 const dir = args.includes("--dir");
@@ -75,9 +76,9 @@ const config = {
 	extraMetadata: { version: version ?? pkg.version },
 	dmg: { ...pkg.build.dmg, artifactName },
 };
-const configDir = mkdtempSync(join(tmpdir(), "tedix-desktop-package-"));
+const scratch = packageScratch("desktop");
 try {
-	const configPath = join(configDir, "electron-builder.json");
+	const configPath = join(scratch.path, "electron-builder.json");
 	writeFileSync(configPath, JSON.stringify(config));
 	execFileSync(
 		"node",
@@ -94,7 +95,7 @@ try {
 		{ stdio: "inherit" },
 	);
 } finally {
-	rmSync(configDir, { recursive: true, force: true });
+	scratch.cleanup();
 }
 
 if (local) {
