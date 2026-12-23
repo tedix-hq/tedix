@@ -21,7 +21,8 @@ import {
 	type CmsThemeCandidate,
 } from "@tedix/provisioning/cms-theme-candidate";
 import { COMPRESSED_CMS_BUNDLE_KEY } from "@tedix/provisioning/cms-bundle";
-import { serveThemePreview, cleanupThemeCandidates } from "./theme-preview";
+import { serveThemePreview } from "./theme-preview-response";
+import { cleanupThemeCandidates } from "./theme-candidate-cleanup";
 import { themePreviewEntrypoint } from "./theme-preview-entrypoint";
 import { lookupOrg, type OrgInfo } from "./cms-org-info";
 import { getCmsRestoreEpoch } from "@tedix/db/queries/cms-restore-fences/fences";

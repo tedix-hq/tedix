@@ -57,7 +57,7 @@ import {
 } from "./public-restore-permits";
 import { PUBLISHED_FALLBACK_ADMIN_PATH } from "./published-fallback";
 import { THEME_PREVIEW_PATH } from "@tedix/provisioning/cms-theme-candidate";
-import { serveThemePreview } from "./theme-preview";
+import { serveThemePreview } from "./theme-preview-response";
 import { themePreviewEntrypoint } from "./theme-preview-entrypoint";
 import { sweepCmsRestorePermitLeases } from "./cms-restore-permit-leases";
 import {

@@ -1,5 +1,5 @@
 import type { Env } from "./env";
-import { cleanupThemeCandidates } from "./theme-preview";
+import { cleanupThemeCandidates } from "./theme-candidate-cleanup";
 import { handleCmsRequest } from "./cms-site-fetch";
 import { sweepCmsRestorePermitLeases } from "./cms-restore-permit-leases";
 import {
