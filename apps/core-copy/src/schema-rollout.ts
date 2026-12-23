@@ -181,6 +181,7 @@ export const DEFERRED_BUNDLED_MIGRATIONS: Readonly<
 		name: "20261223195811_require_work_admission_revision",
 		sha256: "fba59eb63fd14d298e5662aa1a19037c76c0e6375aa043143564d17392d169ba",
 		reason:
-			"Validate all Work revisions and writers and obtain database owner approval before removing the default",
+			"Tightens Work revisions; released code sets every revision explicitly, so apply it with database owner approval once the Workers are live",
+		afterRelease: true,
 	}),
 });
