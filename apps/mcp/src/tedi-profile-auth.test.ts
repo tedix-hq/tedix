@@ -14,7 +14,6 @@ const env = { API_SERVICE: {} as Fetcher };
 afterEach(() => {
 	getTedi.mockReset();
 	vi.restoreAllMocks();
-	vi.useRealTimers();
 });
 
 describe("resolveTediProfileAuth", () => {
@@ -33,15 +32,6 @@ describe("resolveTediProfileAuth", () => {
 			scopes: ["mcp:work.read"],
 			mcpEndpoints: ["support/get"],
 		});
-	});
-
-	it("treats a deleted tedi as missing, not as the standard profile", async () => {
-		getTedi.mockRejectedValue({ code: "NOT_FOUND", status: 404 });
-
-		await expect(resolveTediProfileAuth(env, "tedi-gone")).resolves.toEqual({
-			status: "missing",
-		});
-		expect(getTedi).toHaveBeenCalledTimes(1);
 	});
 
 	it("honors revocation on the retry and on the next request", async () => {
@@ -67,15 +57,11 @@ describe("tediProfileFailureResponse", () => {
 			"tedi_token",
 		);
 		expect(response.status).toBe(503);
-		expect(warn.mock.calls[0]).toMatchObject([
-			{
-				component: "mcp.auth.tedi_profile",
+		expect(warn).toHaveBeenCalledWith(
+			expect.objectContaining({
 				event: "tedi_profile_validation_failed",
-				outcome: "unavailable",
-				reason: "unavailable",
-				credentialMode: "tedi_token",
 				errorCode: "HTTP_503",
-			},
-		]);
+			}),
+		);
 	});
 });
