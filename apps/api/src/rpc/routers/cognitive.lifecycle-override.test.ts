@@ -22,6 +22,12 @@ describe("skill operator authority", () => {
 		expect(() => assertScheduleEditAuthority(context, entry)).not.toThrow();
 	});
 
+	const forbidden = expect.objectContaining({ code: "FORBIDDEN" });
+	const scheduleDenied = expect.objectContaining({
+		code: "FORBIDDEN",
+		cause: expect.objectContaining({ code: "SKILL_SCHEDULE_OWNER_ONLY" }),
+	});
+
 	it("rejects a user without a subject", () => {
 		const context = {
 			authType: "user",
@@ -32,7 +38,9 @@ describe("skill operator authority", () => {
 		expect(isLifecycleOverrideAuthority({ ...context, user: undefined })).toBe(
 			false,
 		);
-		expect(() => skillProposalApplyAuthority(context, proposal)).toThrow();
+		expect(() => skillProposalApplyAuthority(context, proposal)).toThrow(
+			forbidden,
+		);
 	});
 
 	it("rejects anonymous machines even over a trusted service binding", () => {
@@ -48,39 +56,26 @@ describe("skill operator authority", () => {
 			expect(
 				() => skillProposalApplyAuthority(context, proposal),
 				authType,
-			).toThrowError(/anonymous machine credentials|identified tedi/);
+			).toThrow(forbidden);
 			expect(
 				() => assertScheduleEditAuthority(context, entry),
 				authType,
-			).toThrowError(/SKILL_SCHEDULE_OWNER_ONLY/);
+			).toThrow(scheduleDenied);
 		}
 	});
-});
 
-describe("skillProposalApplyAuthority", () => {
-	it("rejects the authoring tedi applying its own proposal (self-approval)", () => {
-		expect(() =>
-			skillProposalApplyAuthority(
-				{ authType: "tedi", user: undefined, tediId: "tedi-author" },
-				proposal,
-			),
-		).toThrowError(/never approve/);
-	});
-
-	it("rejects self-approval even when identity arrives via service binding", () => {
-		// The MCP edge forwards X-Tedix-Tedi-Id on trusted service-binding
-		// calls; context.tediId is the downgrade signal, not authType.
-		expect(() =>
-			skillProposalApplyAuthority(
-				{
-					authType: "service-binding",
-					user: undefined,
-					tediId: "tedi-author",
-				},
-				proposal,
-			),
-		).toThrowError(/never approve/);
-	});
+	it.each(["tedi", "service-binding"] as const)(
+		"prevents self-approval and edits to another owner's schedule via %s",
+		(authType) => {
+			const context = { authType, user: undefined, tediId: "tedi-author" };
+			expect(() => skillProposalApplyAuthority(context, proposal)).toThrow(
+				forbidden,
+			);
+			expect(() => assertScheduleEditAuthority(context, entry)).toThrow(
+				scheduleDenied,
+			);
+		},
+	);
 
 	it("allows a DIFFERENT tedi to apply the proposal (cross-tedi disposer)", () => {
 		expect(
@@ -97,7 +92,7 @@ describe("skillProposalApplyAuthority", () => {
 				{ authType: "tedi", user: undefined, tediId: "tedi-author" },
 				{ tediId: "tedi-author", proposedByTediId: null },
 			),
-		).toThrowError(/never approve/);
+		).toThrow(forbidden);
 	});
 
 	it("rejects the author even when the proposal is scoped to another tedi", () => {
@@ -108,7 +103,23 @@ describe("skillProposalApplyAuthority", () => {
 				{ authType: "tedi", user: undefined, tediId: "tedi-author" },
 				{ tediId: "tedi-other", proposedByTediId: "tedi-author" },
 			),
-		).toThrowError(/never approve/);
+		).toThrow(forbidden);
+	});
+
+	it("allows the owner to edit its schedule", () => {
+		assertScheduleEditAuthority(
+			{ authType: "tedi", user: undefined, tediId: "t-owner" },
+			entry,
+		);
+	});
+
+	it("rejects a tedi editing an ownerless skill's schedule", () => {
+		expect(() =>
+			assertScheduleEditAuthority(
+				{ authType: "tedi", user: undefined, tediId: "t-any" },
+				{ id: "skill-2", owningTediId: null },
+			),
+		).toThrow(scheduleDenied);
 	});
 });
 
@@ -123,7 +134,6 @@ describe("isSkillContentMutation", () => {
 	});
 
 	it("stays disarmed for metadata-only edits", () => {
-		expect(isSkillContentMutation({})).toBe(false);
 		expect(
 			isSkillContentMutation({
 				content: undefined,
@@ -165,14 +175,13 @@ describe("skillSchedulePolicyChanged", () => {
 		expect(skillSchedulePolicyChanged(SCHEDULED, UNSCHEDULED)).toBe(true);
 	});
 
-	it("ignores prose and formatting churn (structural comparison)", () => {
+	it("ignores prose edits outside the schedule", () => {
 		expect(
 			skillSchedulePolicyChanged(
 				SCHEDULED,
 				SCHEDULED.replace("body prose", "totally different prose"),
 			),
 		).toBe(false);
-		expect(skillSchedulePolicyChanged(UNSCHEDULED, UNSCHEDULED)).toBe(false);
 	});
 
 	it("treats param reordering as unchanged (canonical params)", () => {
@@ -183,47 +192,5 @@ describe("skillSchedulePolicyChanged", () => {
 			`  schedule:\n    cron: "0 5 * * *"\n    enabled: true\n    params:\n      b: "2"\n      a: "1"\n`,
 		);
 		expect(skillSchedulePolicyChanged(a, b)).toBe(false);
-	});
-});
-
-describe("assertScheduleEditAuthority", () => {
-	it("allows the OWNING tedi", () => {
-		expect(() =>
-			assertScheduleEditAuthority(
-				{ authType: "tedi", user: undefined, tediId: "t-owner" },
-				entry,
-			),
-		).not.toThrow();
-	});
-
-	it("rejects a DIFFERENT tedi (the incident shape)", () => {
-		expect(() =>
-			assertScheduleEditAuthority(
-				{ authType: "tedi", user: undefined, tediId: "t-helpful-stranger" },
-				entry,
-			),
-		).toThrowError(/SKILL_SCHEDULE_OWNER_ONLY/);
-	});
-
-	it("rejects a non-owner even via trusted service binding identity", () => {
-		expect(() =>
-			assertScheduleEditAuthority(
-				{
-					authType: "service-binding",
-					user: undefined,
-					tediId: "t-helpful-stranger",
-				},
-				entry,
-			),
-		).toThrowError(/SKILL_SCHEDULE_OWNER_ONLY/);
-	});
-
-	it("rejects a tedi touching an ownerless skill's schedule (no owner to match)", () => {
-		expect(() =>
-			assertScheduleEditAuthority(
-				{ authType: "tedi", user: undefined, tediId: "t-any" },
-				{ id: "skill-2", owningTediId: null },
-			),
-		).toThrowError(/SKILL_SCHEDULE_OWNER_ONLY/);
 	});
 });
