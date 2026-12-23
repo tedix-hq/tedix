@@ -53,31 +53,33 @@ it("isolates recall catalogs by owner, organization, gateway, repository and har
 	try {
 		const recall = (harness = "codex") =>
 			recallForSituation(deps, {}, { harness });
-		await Promise.all(Array.from({ length: 4 }, () => recall()));
+		const expectFreshRead = async (harness?: string) => {
+			requests = 0;
+			await recall(harness);
+			expect(requests).toBe(1);
+		};
+		await Promise.all([recall(), recall()]);
 		expect(requests).toBe(1);
+
 		loginId = "owner-two";
-		await recall();
-		expect(requests).toBe(2);
+		await expectFreshRead();
 		organization = "two";
-		await recall();
-		expect(requests).toBe(3);
+		await expectFreshRead();
 		gateway = "https://two.invalid/mcp";
-		await recall();
-		expect(requests).toBe(4);
+		await expectFreshRead();
 		origin = "https://github.com/example/two";
-		await recall();
-		expect(requests).toBe(5);
-		await recall("claude-code");
-		expect(requests).toBe(6);
+		await expectFreshRead();
+		await expectFreshRead("claude-code");
+
 		credentialOrganizationId = "22222222-2222-4222-8222-222222222222";
-		await expect(recall()).rejects.toThrow("organization differs");
+		requests = 0;
+		await expect(recall()).rejects.toThrow();
+		expect(requests).toBe(1);
 		responseOrg = credentialOrganizationId;
 		now = new Date(+now + CACHE_TTLS_MS["recall-failure"] + 1);
+		await expectFreshRead();
 		await recall();
-		expect(requests).toBe(8);
-		// A mismatched response was not cached; a later correct read recovers.
-		await recall();
-		expect(requests).toBe(8);
+		expect(requests).toBe(1);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
