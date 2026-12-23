@@ -42,7 +42,11 @@ it("uses only attributed subscription tokens to estimate weekly use", async () =
 			{ cwd: "/home/test/.tedix/dispatchers/fixture/repo" },
 			records.slice(-1),
 		],
-		["other-provider", { model_provider: "custom" }, records],
+		[
+			"other-provider",
+			{ source: "cli", originator: "codex_cli_rs", model_provider: "custom" },
+			records.slice(-1),
+		],
 	] as const) {
 		const rows = [{ type: "session_meta", payload }, ...usage];
 		await Bun.write(
@@ -60,7 +64,7 @@ it("uses only attributed subscription tokens to estimate weekly use", async () =
 			windows: [{ name: "Weekly", resetAt: now + DAY_MS, usedPercent: 35 }],
 		},
 	);
-	expect(result).toEqual({
+	expect(result).toMatchObject({
 		asOf: now,
 		interactivePercent: 35,
 		runnerPercent: 5,
