@@ -6,7 +6,7 @@ import {
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { asSchema, type ToolSet } from "ai";
 import * as z from "zod";
-import { discoveryRows } from "./delegation-preflight";
+import { discoveryRows } from "./code-mode-preflight-results";
 import { guestNativeTools } from "./guest-native-tools";
 import type { GuestTurnHost } from "./guest-turn-host";
 import {
