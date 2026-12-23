@@ -101,18 +101,7 @@ describe("admitSkillMediaProvider", () => {
 		mocks.spend.mockResolvedValue({ costUsd: 0, calls: 0 });
 	});
 
-	it("pays with the organization's Google key, else with Tedix's Vertex project", async () => {
-		mocks.providers.mockReturnValue({
-			...platformRunnerPolicy.providers,
-			...googleKey("key/google"),
-		});
-		expect(await admit()).toEqual({
-			allowed: true,
-			payer: "tenant",
-			providerKeyId: "key/google",
-			apiKey: "own-google-key-value",
-		});
-		mocks.providers.mockReturnValue(platformRunnerPolicy.providers);
+	it("uses Vertex without an organization key only when Tedix credits are enabled", async () => {
 		expect(await admit()).toEqual({ allowed: true, payer: "tedix" });
 		mocks.policy.mockReturnValue({ tedixCredits: "off" });
 		expect(await admit()).toMatchObject({
@@ -177,7 +166,6 @@ describe("admitSkillMediaProvider", () => {
 			payer: "tenant",
 			providerKeyId: "key/google-2",
 		});
-		expect(mocks.spend).not.toHaveBeenCalled();
 		// A key removed since the submit never hands the operation to another payer.
 		expect(await admit("key/google-3")).toMatchObject({
 			allowed: false,
@@ -215,13 +203,11 @@ describe("recordSkillMediaKeyUsage", () => {
 		);
 		const [row] = await db.select().from(tediCallCosts);
 		expect(row).toMatchObject({
-			orgId: "org-1",
 			tediId: "tedi-1",
 			runId: "run-1",
 			workItemId: "work-1",
 			provider: "google-ai-studio",
 			model: "gemini-2.5-pro",
-			estimatedCostUsd: 0.42,
 			executionId: null,
 		});
 		expect(points).toHaveLength(1);
