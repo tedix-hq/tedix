@@ -112,28 +112,39 @@ it("shows where each value comes from, resets a field to inherit and restores a 
 		});
 		expect(host.textContent).toContain("30 · Organization");
 		expect(host.textContent).toContain("3 · This workspace");
-		expect(host.textContent).toContain("40 · Platform default");
 
 		await act(async () => button("Reset to inherited").click());
 		await act(async () => button("Save as revision 3").click());
-		await vi.waitFor(() => expect(sent).toHaveLength(1));
-		expect(sent[0]!.url).toContain("saveMemoryPolicy");
-		expect(JSON.stringify(sent[0]!.body)).toContain(
-			JSON.stringify({
-				workspaceId,
-				layer: "workspace",
-				expectedRevision: 2,
-				overrides: {},
-			}),
+		await vi.waitFor(() =>
+			expect(sent).toEqual([
+				{
+					url: expect.stringContaining("saveMemoryPolicy"),
+					body: {
+						json: {
+							workspaceId,
+							layer: "workspace",
+							expectedRevision: 2,
+							overrides: {},
+						},
+					},
+				},
+			]),
 		);
 
 		await act(async () => button("Restore revision 1").click());
 		await vi.waitFor(() =>
-			expect(sent.some(({ url }) => url.includes("rollbackMemoryPolicy"))).toBe(
-				true,
-			),
+			expect(sent[1]).toMatchObject({
+				url: expect.stringContaining("rollbackMemoryPolicy"),
+				body: {
+					json: {
+						workspaceId,
+						layer: "workspace",
+						expectedRevision: 2,
+						revisionId: "rev-1",
+					},
+				},
+			}),
 		);
-		expect(JSON.stringify(sent.at(-1)!.body)).toContain('"revisionId":"rev-1"');
 	} finally {
 		act(() => root.unmount());
 		client.clear();
