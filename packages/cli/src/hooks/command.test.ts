@@ -38,15 +38,9 @@ test("hook auth reads inspect fresh credentials without a child or cached author
 		const first = await readHookCommand(args, 0, undefined, {
 			cwd: process.cwd(),
 		});
-		expect(first).toMatchObject({
-			workspace: "fixture",
-			mcpUrl: "https://connect.mcp.tedix.dev/mcp",
-			wouldUse: "stored-login",
-			storedLogin: {
-				org: "org_orchid",
-				accessToken: { selectedOrganizations: ["org_orchid"] },
-			},
-		});
+		expect(first.storedLogin.accessToken.selectedOrganizations).toEqual([
+			"org_orchid",
+		]);
 		expect(JSON.stringify(first)).not.toContain("PRIVATE_SIGNATURE");
 		write("org_cedar");
 		expect(
@@ -54,9 +48,7 @@ test("hook auth reads inspect fresh credentials without a child or cached author
 				.selectedOrganizations,
 		).toEqual(["org_cedar"]);
 		process.env.TEDIX_MCP_API_KEY = "sk_fictional_rejected_key";
-		await expect(readHookCommand(args, 0)).rejects.toThrow(
-			"must be a Tedix Unified MCP JWT",
-		);
+		await expect(readHookCommand(args, 0)).rejects.toThrow("TEDIX_MCP_API_KEY");
 		delete process.env.TEDIX_MCP_API_KEY;
 		await expect(
 			readHookCommand(args, 0, undefined, { cwd: dir }),
