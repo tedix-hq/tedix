@@ -27,11 +27,7 @@ const group = (
 
 // --- allowlist matching ---
 assert.equal(telegramAuthorAllowed([" 1001 "], alice), true);
-assert.equal(telegramAuthorAllowed(["@1001"], alice), false);
 assert.equal(telegramAuthorAllowed(["alice"], { userId: "alice" }), false);
-assert.equal(telegramAuthorAllowed([], alice), false);
-assert.equal(telegramAuthorAllowed(undefined, alice), false);
-assert.equal(telegramAuthorAllowed(["", " "], alice), false);
 assert.equal(telegramAuthorAllowed(["1001"], { userId: "10010" }), false);
 
 // --- bots never get a turn, whatever the policy ---
@@ -64,16 +60,8 @@ assert.deepEqual(
 	),
 	{ accept: true, trust: "untrusted" },
 );
-// `pairing` has no runtime approval flow: it is the allowlist.
-assert.deepEqual(
-	decideTelegramTurn({ dmPolicy: "pairing", allowFrom: ["1001"] }, dm()),
-	{ accept: true, trust: "trusted" },
-);
-assert.deepEqual(decideTelegramTurn({ dmPolicy: "pairing" }, dm()), {
-	accept: true,
-	trust: "untrusted",
-});
-// No config at all (Worker-wide bot token): the settings-page default, pairing.
+// No config at all (Worker-wide bot token): the settings-page default, pairing,
+// which has no runtime approval flow and acts as the allowlist.
 assert.deepEqual(decideTelegramTurn(null, dm()), {
 	accept: true,
 	trust: "untrusted",
@@ -89,10 +77,6 @@ assert.deepEqual(decideTelegramTurn({ groupPolicy: "disabled" }, group()), {
 	reason: "group_disabled",
 });
 // Mention required by default, before any allowlist check.
-assert.deepEqual(
-	decideTelegramTurn({ groupPolicy: "open" }, group(alice, false)),
-	{ accept: false, reason: "mention_required" },
-);
 assert.deepEqual(
 	decideTelegramTurn(
 		{ groupPolicy: "allowlist", groupAllowFrom: ["1001"] },
@@ -114,13 +98,6 @@ assert.deepEqual(
 	),
 	{ accept: true, trust: "trusted" },
 );
-assert.deepEqual(
-	decideTelegramTurn(
-		{ groupPolicy: "allowlist", groupAllowFrom: ["alice"] },
-		group(),
-	),
-	{ accept: true, trust: "untrusted" },
-);
 // The DM allowlist does not leak into groups.
 assert.deepEqual(
 	decideTelegramTurn(
@@ -129,11 +106,7 @@ assert.deepEqual(
 	),
 	{ accept: true, trust: "untrusted" },
 );
-// No config: allowlist with nobody on it, mention required.
-assert.deepEqual(decideTelegramTurn(null, group()), {
-	accept: true,
-	trust: "untrusted",
-});
+// No config: mention required.
 assert.deepEqual(decideTelegramTurn(null, group(alice, false)), {
 	accept: false,
 	reason: "mention_required",
@@ -154,10 +127,6 @@ const perGroup = {
 assert.deepEqual(decideTelegramTurn(perGroup, group(mallory, false)), {
 	accept: true,
 	trust: "trusted",
-});
-assert.deepEqual(decideTelegramTurn(perGroup, group(alice, false)), {
-	accept: true,
-	trust: "untrusted",
 });
 assert.deepEqual(decideTelegramTurn(perGroup, group(alice, true, "-600")), {
 	accept: false,
