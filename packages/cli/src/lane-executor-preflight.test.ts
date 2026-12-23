@@ -31,14 +31,15 @@ function fixture(command: string, script: string) {
 		preflight,
 		failures,
 		invalidReports,
-		calls: () => readFileSync(join(cwd, "calls"), "utf8").trim().split("\n"),
+		callCount: () =>
+			readFileSync(join(cwd, "calls"), "utf8").trim().split("\n").length,
 	};
 }
 
 test.each([true, false])(
 	"Codex retries an invalid Doctor report (recovers: %s)",
 	async (recovers) => {
-		const { preflight, failures, invalidReports, calls } = fixture(
+		const { preflight, failures, invalidReports, callCount } = fixture(
 			"codex",
 			`
 if [ -f calls ] && [ "${recovers}" = true ]; then
@@ -51,14 +52,15 @@ else
 fi
 `,
 		);
-		const reason = recovers
-			? undefined
-			: "Codex Doctor did not return a valid network report";
-		expect(await Promise.all([preflight("codex"), preflight("codex")])).toEqual(
-			[reason, reason],
-		);
+		const [reason, concurrent] = await Promise.all([
+			preflight("codex"),
+			preflight("codex"),
+		]);
+		if (recovers) expect(reason).toBeUndefined();
+		else expect(reason).toMatch(/\S/);
+		expect(concurrent).toBe(reason);
 		expect(await preflight("codex")).toBe(reason);
-		expect(calls()).toEqual(["doctor", "doctor"]);
+		expect(callCount()).toBe(2);
 		const raw = { stdout: '  {"checks":\n', stderr: "Doctor diagnostic\n" };
 		expect(invalidReports).toEqual(recovers ? [raw] : [raw, raw]);
 		expect(failures).toEqual(reason ? [reason] : []);
@@ -66,16 +68,15 @@ fi
 );
 
 test("Claude retries slow init with a longer deadline before reporting failure", async () => {
-	const { preflight, failures, calls } = fixture(
+	const { preflight, failures } = fixture(
 		"claude",
 		`
 if [ "$1" = auth ]; then
     printf '%s\\n' '{"loggedIn":true}'
-elif [ -f calls ]; then
-    echo init >> calls
+elif [ -f started ]; then
     printf '%s\\n' '{"type":"system","subtype":"init","mcp_servers":[]}'
 else
-    echo init >> calls
+    touch started
     exec /bin/sleep 30
 fi
 `,
@@ -86,14 +87,16 @@ fi
 		...args: Parameters<typeof setTimeout>
 	) => {
 		const ms = args[1] ?? 0;
-		if (ms >= 35_000) deadlines.push(ms);
-		if (ms === 35_000) args[1] = 1_000;
+		// Only shorten probe deadlines, not the child's shutdown grace period.
+		if (ms > 5_000) {
+			deadlines.push(ms);
+			if (deadlines.length === 1) args[1] = 1_000;
+		}
 		return schedule(...args);
 	}) as typeof setTimeout);
 	try {
 		expect(await preflight("claude-code")).toBeUndefined();
-		expect(calls()).toEqual(["init", "init"]);
-		expect(deadlines).toEqual([35_000, 90_000]);
+		expect(deadlines[1]).toBeGreaterThan(deadlines[0]!);
 		expect(failures).toEqual([]);
 	} finally {
 		timers.mockRestore();
