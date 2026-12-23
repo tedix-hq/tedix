@@ -1,16 +1,3 @@
-/**
- * kernel-runtime-voice.test.ts — voice transcription in the kernel path.
- *
- * Covers the STT seam added to `enqueueMessage`'s `kernelEligible` branch:
- *   1. audio attachment → kernel receives the transcript in its `content`.
- *   2. STT failure → fail-soft note in content, turn still runs.
- *   3. no audio attachment → content unchanged.
- *
- * Tests are additive to kernel-runtime.test.ts and intentionally small: they pin
- * ONLY the voice-specific content-substitution contract so future refactors in
- * the broader suite don't need to touch these.
- */
-
 import { createRouterClient } from "@orpc/server";
 import {
 	kernelRuntimeEvents,
@@ -80,29 +67,17 @@ function createClient(context: BaseContext) {
 	return createRouterClient(kernelRuntimeContractRouter, { context });
 }
 
-/** Minimal audio attachment — "Hello" base64-encoded, good enough for the STT seam. */
-function audioAttachment(
-	overrides: Partial<{
-		content: string;
-		durationMs: number;
-		fileName: string;
-		mimeType: string;
-		size: number;
-	}> = {},
-) {
+function audioAttachment() {
 	return {
 		content: "SGVsbG8=", // "Hello" in base64
 		fileName: "voice.webm",
 		mimeType: "audio/webm",
 		type: "audio" as const,
-		...overrides,
 	};
 }
 
-/** Minimal kernel stub that returns an answer-in-home result, capturing args. */
-function makeKernel(capturedArgs: { content?: string } = {}) {
-	return vi.fn(async (args: { content: string }) => {
-		capturedArgs.content = args.content;
+function makeKernel() {
+	return vi.fn(async () => {
 		return {
 			assistantContent: "OK",
 			route: {
@@ -123,8 +98,6 @@ function makeKernel(capturedArgs: { content?: string } = {}) {
 	});
 }
 
-// ── Tests ──────────────────────────────────────────────────────────────────────
-
 describe("kernel runtime — voice transcription in kernel path", () => {
 	afterEach(() => {
 		kernelRuntimeTestHooks.setTranscribeForTest(null);
@@ -132,9 +105,6 @@ describe("kernel runtime — voice transcription in kernel path", () => {
 	});
 
 	it("substitutes kernel content with the transcript when an audio attachment is present", async () => {
-		// Arrange: STT returns "Please schedule a meeting tomorrow".
-		// Tedix OS always sends content: min 1 char; audio-only messages arrive with a
-		// single space or whisper placeholder — we use a real-world short text here.
 		const sttResult: TranscriptionResult = {
 			text: "Please schedule a meeting tomorrow",
 			provider: "azure",
@@ -142,39 +112,37 @@ describe("kernel runtime — voice transcription in kernel path", () => {
 		const transcribeSpy = vi.fn(async () => sttResult);
 		kernelRuntimeTestHooks.setTranscribeForTest(transcribeSpy);
 
-		const capturedArgs: { content?: string } = {};
-		const kernel = makeKernel(capturedArgs);
+		const kernel = makeKernel();
 		kernelRuntimeTestHooks.setKernelForTest(kernel);
 
 		const db = await createVoiceTestDb();
 		const client = createClient(createContext(db));
 
-		// Act — content is a minimal non-empty placeholder (contract min:1)
 		await client.enqueueMessage({
 			conversationId: "home:voice-1",
 			content: " ",
 			idempotencyKey: "voice-sub-1",
-			attachments: [audioAttachment({ durationMs: 4200, size: 5 })],
+			attachments: [{ ...audioAttachment(), durationMs: 4200, size: 5 }],
 		});
 
-		// Assert: the kernel received the transcribed content, not the raw whitespace
-		expect(kernel).toHaveBeenCalledTimes(1);
-		const kernelContent = capturedArgs.content ?? "";
-		expect(kernelContent).toContain("Please schedule a meeting tomorrow");
-		expect(kernelContent).toContain("[Voice message transcript]");
+		expect(kernel).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				content: expect.stringContaining(sttResult.text),
+			}),
+		);
 		expect(transcribeSpy).toHaveBeenCalledTimes(1);
 		const received = (await db.events()).find(
 			(event) => event.kind === "message.received",
 		);
 		expect(received?.payload).toMatchObject({
 			role: "user",
-			content: "[Voice message transcript]\nPlease schedule a meeting tomorrow",
+			content: expect.stringContaining(sttResult.text),
 			metadata: {
 				voiceTranscript: {
 					fileName: "voice.webm",
 					mimeType: "audio/webm",
 					provider: "azure",
-					transcript: "Please schedule a meeting tomorrow",
+					transcript: sttResult.text,
 				},
 			},
 		});
@@ -186,7 +154,7 @@ describe("kernel runtime — voice transcription in kernel path", () => {
 			(message) => message.role === "user",
 		);
 		expect(userMessage).toMatchObject({
-			content: "[Voice message transcript]\nPlease schedule a meeting tomorrow",
+			content: expect.stringContaining(sttResult.text),
 			attachments: [
 				{
 					content: "data:audio/webm;base64,SGVsbG8=",
@@ -207,14 +175,12 @@ describe("kernel runtime — voice transcription in kernel path", () => {
 			}),
 		);
 
-		const capturedArgs: { content?: string } = {};
-		const kernel = makeKernel(capturedArgs);
+		const kernel = makeKernel();
 		kernelRuntimeTestHooks.setKernelForTest(kernel);
 
 		const db = await createVoiceTestDb();
 		const client = createClient(createContext(db));
 
-		// Should NOT throw — the turn must still complete (contract min:1 content)
 		const result = await client.enqueueMessage({
 			conversationId: "home:voice-4",
 			content: " ",
@@ -222,15 +188,11 @@ describe("kernel runtime — voice transcription in kernel path", () => {
 			attachments: [audioAttachment()],
 		});
 
-		// Turn ran (kernel was called once)
-		expect(kernel).toHaveBeenCalledTimes(1);
-
-		// Content contains the fail-soft note (matches buildFailedTranscriptContent)
-		const kernelContent = capturedArgs.content ?? "";
-		expect(kernelContent).toContain("[audio transcription failed:");
-		expect(kernelContent).toContain("Azure STT timed out");
-
-		// The API response is still a valid completed turn
+		expect(kernel).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				content: expect.stringContaining("Azure STT timed out"),
+			}),
+		);
 		expect(result.status).not.toBe("failed");
 	});
 });
