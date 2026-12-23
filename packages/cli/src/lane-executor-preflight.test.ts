@@ -73,11 +73,8 @@ test("Claude retries slow init with a longer deadline before reporting failure",
 		`
 if [ "$1" = auth ]; then
     printf '%s\\n' '{"loggedIn":true}'
-elif [ -f started ]; then
-    printf '%s\\n' '{"type":"system","subtype":"init","mcp_servers":[]}'
 else
-    touch started
-    exec /bin/sleep 30
+    printf '%s\\n' '{"type":"system","subtype":"init","mcp_servers":[]}'
 fi
 `,
 	);
@@ -87,15 +84,16 @@ fi
 		...args: Parameters<typeof setTimeout>
 	) => {
 		const ms = args[1] ?? 0;
-		// Only shorten probe deadlines, not the child's shutdown grace period.
 		if (ms > 5_000) {
 			deadlines.push(ms);
-			if (deadlines.length === 1) args[1] = 1_000;
+			// Expire the first probe before its stdout can be delivered.
+			if (deadlines.length === 1) queueMicrotask(() => args[0]());
 		}
 		return schedule(...args);
 	}) as typeof setTimeout);
 	try {
 		expect(await preflight("claude-code")).toBeUndefined();
+		expect(deadlines).toHaveLength(2);
 		expect(deadlines[1]).toBeGreaterThan(deadlines[0]!);
 		expect(failures).toEqual([]);
 	} finally {
