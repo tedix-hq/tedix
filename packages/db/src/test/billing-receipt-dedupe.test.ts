@@ -105,11 +105,15 @@ for (const store of ["d1", "postgres"] as const)
 				source: "operator" as const,
 				occurredAt: now,
 			};
-			await db.insert(charges).values({
-				...input,
-				id: "provider-first",
-				providerUsageId: "example-provider-receipt",
-			});
+			await db.insert(charges).values([
+				{
+					...input,
+					id: "provider-first",
+					providerUsageId: "example-provider-receipt",
+				},
+				{ ...input, id: "charge-null-one" },
+				{ ...input, id: "charge-null-two" },
+			]);
 			expect(
 				await db
 					.insert(charges)
@@ -121,15 +125,6 @@ for (const store of ["d1", "postgres"] as const)
 					.onConflictDoNothing()
 					.returning({ id: charges.id }),
 			).toEqual([]);
-			expect(
-				await db
-					.insert(charges)
-					.values([
-						{ ...input, id: "charge-null-one" },
-						{ ...input, id: "charge-null-two" },
-					])
-					.returning({ id: charges.id }),
-			).toHaveLength(2);
 		});
 
 		it("deduplicates service provider receipts across different reservation ids and allows nulls", async () => {
@@ -147,12 +142,24 @@ for (const store of ["d1", "postgres"] as const)
 				periodEnd,
 				expiresAt: periodEnd,
 			};
-			await db.insert(reservations).values({
-				...input,
-				id: "service-first",
-				idempotencyKey: "service-first",
-				providerUsageId: "example-service-receipt",
-			});
+			await db.insert(reservations).values([
+				{
+					...input,
+					id: "service-first",
+					idempotencyKey: "service-first",
+					providerUsageId: "example-service-receipt",
+				},
+				{
+					...input,
+					id: "service-null-one",
+					idempotencyKey: "service-null-one",
+				},
+				{
+					...input,
+					id: "service-null-two",
+					idempotencyKey: "service-null-two",
+				},
+			]);
 			expect(
 				await db
 					.insert(reservations)
@@ -165,22 +172,5 @@ for (const store of ["d1", "postgres"] as const)
 					.onConflictDoNothing()
 					.returning({ id: reservations.id }),
 			).toEqual([]);
-			expect(
-				await db
-					.insert(reservations)
-					.values([
-						{
-							...input,
-							id: "service-null-one",
-							idempotencyKey: "service-null-one",
-						},
-						{
-							...input,
-							id: "service-null-two",
-							idempotencyKey: "service-null-two",
-						},
-					])
-					.returning({ id: reservations.id }),
-			).toHaveLength(2);
 		});
 	});
