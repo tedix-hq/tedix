@@ -18,6 +18,10 @@ const CLAUDE_INIT_TIMEOUT = "Claude init timed out";
 
 type PreflightExecutor = LocalExecutor;
 type DoctorOutput = { stdout: string; stderr: string };
+export type ScheduleInitDeadline = (
+	expire: () => void,
+	timeoutMs: number,
+) => ReturnType<typeof setTimeout>;
 type Probe = (
 	executor: PreflightExecutor,
 	cwd: string,
@@ -133,6 +137,7 @@ async function claudeSignedIn(cwd: string): Promise<string | undefined> {
 function claudePreflight(
 	cwd: string,
 	timeoutMs: number,
+	scheduleInitDeadline: ScheduleInitDeadline,
 ): Promise<string | undefined> {
 	return new Promise((resolve) => {
 		// Claude emits system/init at the start of a turn. Use a loopback model
@@ -173,7 +178,10 @@ function claudePreflight(
 			child.kill();
 			kill = setTimeout(() => child.kill("SIGKILL"), 2_000);
 		};
-		const timeout = setTimeout(() => finish(CLAUDE_INIT_TIMEOUT), timeoutMs);
+		const timeout = scheduleInitDeadline(
+			() => finish(CLAUDE_INIT_TIMEOUT),
+			timeoutMs,
+		);
 		lines.on("line", (line) => {
 			let event: unknown;
 			try {
@@ -248,6 +256,7 @@ export function cachedExecutorPreflight(
 	onFailure: (executor: PreflightExecutor, reason: string) => void,
 	probe?: Probe,
 	onInvalidDoctorReport: (output: DoctorOutput) => void = () => {},
+	scheduleInitDeadline: ScheduleInitDeadline = setTimeout,
 ) {
 	const check: Probe =
 		probe ??
@@ -272,9 +281,17 @@ export function cachedExecutorPreflight(
 				return openCodePreflight(process.env, openCodeLaneEnv, model);
 			const signedOut = await claudeSignedIn(cwd);
 			if (signedOut) return signedOut;
-			const reason = await claudePreflight(cwd, PREFLIGHT_TIMEOUT_MS);
+			const reason = await claudePreflight(
+				cwd,
+				PREFLIGHT_TIMEOUT_MS,
+				scheduleInitDeadline,
+			);
 			return reason === CLAUDE_INIT_TIMEOUT
-				? claudePreflight(cwd, PREFLIGHT_SECOND_TIMEOUT_MS)
+				? claudePreflight(
+						cwd,
+						PREFLIGHT_SECOND_TIMEOUT_MS,
+						scheduleInitDeadline,
+					)
 				: reason;
 		});
 	const cache = new Map<

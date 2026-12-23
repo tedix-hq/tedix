@@ -1,8 +1,11 @@
-import { afterEach, expect, spyOn, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { cachedExecutorPreflight } from "./lane-executor-preflight";
+import {
+	cachedExecutorPreflight,
+	type ScheduleInitDeadline,
+} from "./lane-executor-preflight";
 
 let directory: string | undefined;
 const originalPath = process.env.PATH;
@@ -14,7 +17,11 @@ afterEach(() => {
 	directory = undefined;
 });
 
-function fixture(command: string, script: string) {
+function fixture(
+	command: string,
+	script: string,
+	scheduleInitDeadline?: ScheduleInitDeadline,
+) {
 	const cwd = mkdtempSync(join(tmpdir(), "tedix-preflight-test-"));
 	directory = cwd;
 	process.env.PATH = [cwd, originalPath].filter(Boolean).join(delimiter);
@@ -26,6 +33,7 @@ function fixture(command: string, script: string) {
 		(_executor, reason) => failures.push(reason),
 		undefined,
 		(output) => invalidReports.push(output),
+		scheduleInitDeadline,
 	);
 	return {
 		preflight,
@@ -68,6 +76,7 @@ fi
 );
 
 test("Claude retries slow init with a longer deadline before reporting failure", async () => {
+	const deadlines: number[] = [];
 	const { preflight, failures } = fixture(
 		"claude",
 		`
@@ -77,26 +86,15 @@ else
     printf '%s\\n' '{"type":"system","subtype":"init","mcp_servers":[]}'
 fi
 `,
-	);
-	const schedule = globalThis.setTimeout;
-	const deadlines: number[] = [];
-	const timers = spyOn(globalThis, "setTimeout").mockImplementation(((
-		...args: Parameters<typeof setTimeout>
-	) => {
-		const ms = args[1] ?? 0;
-		if (ms > 5_000) {
+		(expire, ms) => {
 			deadlines.push(ms);
 			// Expire the first probe before its stdout can be delivered.
-			if (deadlines.length === 1) queueMicrotask(() => args[0]());
-		}
-		return schedule(...args);
-	}) as typeof setTimeout);
-	try {
-		expect(await preflight("claude-code")).toBeUndefined();
-		expect(deadlines).toHaveLength(2);
-		expect(deadlines[1]).toBeGreaterThan(deadlines[0]!);
-		expect(failures).toEqual([]);
-	} finally {
-		timers.mockRestore();
-	}
+			if (deadlines.length === 1) queueMicrotask(expire);
+			return setTimeout(expire, ms);
+		},
+	);
+	expect(await preflight("claude-code")).toBeUndefined();
+	expect(deadlines).toHaveLength(2);
+	expect(deadlines[1]).toBeGreaterThan(deadlines[0]!);
+	expect(failures).toEqual([]);
 });
