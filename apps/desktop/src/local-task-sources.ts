@@ -25,8 +25,13 @@ export type TaskSource =
 			model: string;
 	  };
 
-export async function findModelServer(preferred: string | undefined) {
-	const servers = (await discoverLocalModels()).filter(({ ids }) => ids.length);
+export async function findModelServer(
+	preferred: string | undefined,
+	discovered?: Awaited<ReturnType<typeof discoverLocalModels>>,
+) {
+	const servers = (discovered ?? (await discoverLocalModels())).filter(
+		({ ids }) => ids.length,
+	);
 	const preferredServer = servers.find(({ provider, port, ids }) =>
 		ids.some((id) => `${provider}:${port}:${id}` === preferred),
 	);

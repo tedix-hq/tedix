@@ -4,6 +4,7 @@ import type { StartSideChat } from "./start-side-chat-button";
 import { WorkspaceChatDetails } from "./workspace-chat-details";
 import { isLocalChatModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
 import type { WorkspaceUnreadAnchor } from "@tedix/api-contract/schemas/workspace-unread";
+import { isLocalSession } from "@/lib/local-inference";
 import { ConversationUsageRing } from "@/components/chat-usage-line";
 import "./workspace-chat.css";
 import { WarningCircle } from "@phosphor-icons/react";
@@ -561,6 +562,7 @@ export function WorkspaceChat({
 						: null
 				}
 				usage={
+					!isLocalSession() &&
 					state.conversationId && (
 						<ConversationUsageRing
 							key={state.conversationId}

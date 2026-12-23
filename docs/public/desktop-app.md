@@ -85,8 +85,8 @@ folder to see the new choices.
 
 ### Other ways to use the folder
 
-- **Chat on this Mac** opens a separate chat with a model running in Ollama
-  or LM Studio.
+- **Chat on this Mac** opens Chat in Tedix OS. In **Options**, choose a local
+  model or change the server ports, then select **Open Chat**.
 - In **AI options for this Mac** on the welcome screen, choose **Connect**
   next to **Claude Code** to give
   your own Claude Code sessions access to local workspace tools, including

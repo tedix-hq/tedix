@@ -1,6 +1,6 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { app, BrowserWindow, dialog, Menu, powerMonitor } from "electron";
+import { app, BrowserWindow, dialog, powerMonitor } from "electron";
 import { moveAppFolders, userDataFolder } from "./app-folders";
 import { desktopName, desktopProtocol, isolatedDesktop } from "./channel";
 import { onCliChange, takeUpdateClick } from "./cli";
@@ -18,7 +18,6 @@ import { windowState } from "./desktop-window-state";
 import { createDesktopWindows } from "./desktop-windows";
 import { openLocalTedix } from "./local-mode";
 import { removeOldRuntimes, bundledLocalAvailable } from "./local-service";
-import { openLocalModelChat } from "./local-model-window";
 import { log } from "./log";
 import { onRunnersChange } from "./runner-state";
 import { onSetupChange, settings } from "./setup-runtime";
@@ -207,22 +206,7 @@ const {
 } = desktopMenu;
 
 if (!app.requestSingleInstanceLock()) app.quit();
-else if (process.argv.includes("--local-model")) {
-	void app.whenReady().then(() => {
-		Menu.setApplicationMenu(
-			Menu.buildFromTemplate([
-				{ role: "appMenu" },
-				{ role: "editMenu" },
-				{ label: "View", submenu: zoomItems() },
-				{ role: "windowMenu" },
-			]),
-		);
-		app.on("activate", openLocalModelChat);
-		app.on("second-instance", openLocalModelChat);
-		app.on("window-all-closed", () => app.quit());
-		openLocalModelChat();
-	});
-} else {
+else {
 	if (app.isPackaged) app.setAsDefaultProtocolClient(desktopProtocol);
 	// macOS hands a clicked link over here; other systems pass it as an argument.
 	app.on("open-url", (event, url) => {
@@ -260,8 +244,12 @@ else if (process.argv.includes("--local-model")) {
 	void app.whenReady().then(async () => {
 		log(`start: version ${app.getVersion()}`);
 		applyAppearance(settings().appearance ?? "system");
-		if (process.argv.some((arg) => arg.startsWith("--local")))
-			openLocalTedix(process.argv);
+		const localLaunch = process.argv.some(
+			(arg) =>
+				arg === "--local-model" ||
+				arg === "--local" ||
+				arg.startsWith("--local="),
+		);
 		// Read and deleted before anything else: only a start that follows a
 		// click on the update button may replace the command-line tool.
 		const clicked = takeUpdateClick();
@@ -277,7 +265,8 @@ else if (process.argv.includes("--local-model")) {
 		const first = firstRun();
 		createMainWindow();
 		if (!isolatedDesktop) void removeOldRuntimes();
-		if (first) {
+		if (localLaunch) openLocalTedix(process.argv);
+		else if (first) {
 			log("start: first run; the setup opens first");
 			openSetup();
 		} else if (atLogin) app.dock?.hide();
@@ -312,7 +301,6 @@ else if (process.argv.includes("--local-model")) {
 		desktopUpdates.registerUpdateHandlers();
 
 		app.on("second-instance", (_event, args) => {
-			if (args.includes("--local-model")) return openLocalModelChat();
 			// `open -na Tedix.app --args --local`: the Local Tedix window of this app.
 			if (args.some((arg) => arg.startsWith("--local")))
 				return openLocalTedix(args);

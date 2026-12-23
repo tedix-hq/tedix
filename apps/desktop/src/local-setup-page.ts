@@ -1,3 +1,4 @@
+import type { discoverLocalModels } from "./local-model-scan";
 import { basename } from "node:path";
 import { type ApiKeyProvider, apiKeyLabel } from "./local-api-keys";
 import type { CloudflareAccount } from "./local-service";
@@ -46,24 +47,24 @@ export function setupPageUrl(body: string) {
 	return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }
 
-/** While the folder opens: what is happening, and a first task to try. */
+/** The same startup screen serves Chat and folder workspaces. */
 export function progressPage(
 	message: string,
 	detail = "The first start can take a few minutes.",
 ) {
-	return `<main><h1>Opening your folder</h1><div role="status"><p>${escape(message)}…</p><div class="track" aria-hidden="true"></div><p>${escape(detail)}</p></div><p>When it opens, try a first task in <strong>Tasks</strong>, such as “Draft a checklist for my next trip”. Keep <strong>Run with</strong> set to <strong>Me</strong> to save it for yourself. No AI is needed.</p>${action("back", "Cancel")}</main>`;
+	return `<main><h1>Opening Tedix OS</h1><div role="status"><p>${escape(message)}…</p><div class="track" aria-hidden="true"></div><p>${escape(detail)}</p></div>${action("back", "Cancel")}</main>`;
 }
 
 /** A short reason, with the technical part folded away. */
 export function errorPage(
 	message: string,
-	retry: "start" | "reload" | "folder" | "cloudflare",
+	retry: "start" | "reload" | "folder" | "cloudflare" | "chat",
 	details?: string,
 ) {
 	const more = details
 		? `<details><summary>Details</summary><p>${escape(details)}</p></details>`
 		: "";
-	return `<main><h1>Couldn’t open your folder</h1><p>${escape(message)}</p>${more}<div class="actions">${action(retry, "Try again", true)}${action("choose", "Options")}${action("back", "Back to setup")}</div></main>`;
+	return `<main><h1>Couldn’t open Tedix OS</h1><p>${escape(message)}</p>${more}<div class="actions">${action(retry, "Try again", true)}${action("choose", "Options")}${action("back", "Back to setup")}</div></main>`;
 }
 
 /**
@@ -74,17 +75,31 @@ export function folderOptionsPage(
 	folder: string | undefined,
 	message: string,
 	keychainAvailable: boolean,
+	servers: Awaited<ReturnType<typeof discoverLocalModels>> = [],
+	selected = "",
 ) {
+	const choices = servers.flatMap(({ provider, label, port, ids }) =>
+		ids.map((id) => {
+			const key = `${provider}:${port}:${id}`;
+			return `<option value="${escape(key)}" ${selected === key ? "selected" : ""}>${escape(label)} · ${escape(id)}</option>`;
+		}),
+	);
+	const models = choices.length
+		? `<form action="${actionOrigin}//models"><label>Local model<select name="model">${choices.join("")}</select></label><button class="primary">Open Chat</button></form>`
+		: "";
+	const ports = servers.length
+		? `<details><summary>Local server ports</summary><form action="${actionOrigin}//ports">${servers.map(({ provider, label, port }) => `<label>${escape(label)}<input name="${provider}" type="number" min="1" max="65535" required value="${Number(port)}"></label>`).join("")}<button>Save and check models</button></form></details>`
+		: "";
 	const open = folder
 		? action("start", `Open ${escape(basename(folder) || folder)}`, true)
 		: "";
-	return `<main><h1>${folder ? "Options" : "Choose a folder"}</h1>
+	return `<main><h1>${folder ? "Options" : "On this Mac"}</h1>
 		<p>Each folder has its own workspace and tasks, kept on this Mac.${folder ? ` Folder: <strong>${escape(folder)}</strong>` : ""}</p>
 		<div class="actions">${open}${action("folder", folder ? "Choose another folder" : "Choose a folder", !folder)}</div>
 		<h2>AI (optional)</h2>
 		<p>Tasks for Me need no AI. To let AI work on tasks, use a model on this Mac or your own API key. Agents can edit files in the folder and send their contents to a provider, which may charge you.</p>
 		<p role="status">${escape(message)}</p>
-		<div class="actions">${action("models", "Chat on this Mac")}${keychainAvailable ? action("keys", "API keys") : ""}${action("cloudflare", "Connect Cloudflare")}</div>
+		${models}${ports}<div class="actions">${action("choose", "Check models")}${keychainAvailable ? action("keys", "API keys") : ""}${action("cloudflare", "Connect Cloudflare")}</div>
 		<h2>Setup</h2>
 		<div class="actions">${action("back", "Back to setup")}</div></main>`;
 }
@@ -132,5 +147,5 @@ export function cloudflarePage(
 
 export function workspaceToolbar(folder: string | undefined, chat: string) {
 	const name = folder ? escape(basename(folder) || folder) : "";
-	return `<nav><span>On this Mac${name ? ` · ${name}` : ""} · ${chat}</span>${action("folder", "Change folder")}${action("models", "Chat on this Mac")}${action("choose", "Options")}${action("back", "Back to setup")}</nav>`;
+	return `<nav><span>On this Mac${name ? ` · ${name}` : ""} · ${chat}</span>${action("folder", "Change folder")}${action("choose", "Options")}${action("back", "Back to setup")}</nav>`;
 }

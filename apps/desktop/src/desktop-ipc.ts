@@ -13,7 +13,6 @@ import type { createDesktopWindows } from "./desktop-windows";
 import { desktopAppPath } from "./harness-target";
 import { openLocalTedix, pickLocalFolder } from "./local-mode";
 import { scanLocalModels } from "./local-model-scan";
-import { openLocalModelChat } from "./local-model-window";
 import { bundledLocalAvailable } from "./local-service";
 import { log } from "./log";
 import { setRunnerField } from "./runners-file";
@@ -198,7 +197,10 @@ export function registerDesktopIpc({
 			windowState.setupWindow.close();
 			return;
 		}
-		if (name === "local-model") return openLocalModelChat();
+		if (name === "local-model") {
+			closeSettings();
+			return openLocalTedix([], backToSetup, "chat");
+		}
 		if (name === "open-logs") return void shell.openPath(configDir());
 		if (name === "open-runners") return void openOsPage("/computers");
 		if (name === "close-settings") return closeSettings(true);
@@ -300,7 +302,7 @@ export function registerDesktopIpc({
 	ipcMain.handle("open-local-chat", (event) => {
 		if (!fromInputBar(event)) throw new Error("Not allowed");
 		inputBar.window?.hide();
-		openLocalModelChat();
+		openLocalTedix([], undefined, "chat");
 	});
 	ipcMain.handle("input-close", (event) => {
 		if (!fromInputBar(event)) throw new Error("Not allowed");

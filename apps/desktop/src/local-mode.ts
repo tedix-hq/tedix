@@ -6,7 +6,6 @@ import {
 	session,
 	WebContentsView,
 } from "electron";
-import { openLocalModelChat } from "./local-model-window";
 import {
 	defaultLocalOrigin,
 	localOrigin,
@@ -20,6 +19,7 @@ import {
 	type CloudflareAccount,
 	cloudflareSignedOut,
 	demoInference,
+	startBundledLocal,
 	type DemoCloudflare,
 	signInToCloudflare,
 	LocalStartError,
@@ -45,6 +45,8 @@ import {
 	removeKeychainKey,
 	saveKeychainKey,
 } from "./local-api-keys";
+import { discoverLocalModels } from "./local-model-scan";
+import { validModelPort, localModelProviders } from "./local-model-client";
 import { findModelServer, taskSources } from "./local-task-sources";
 import { startLocalWorkspace, stopFolderTasks } from "./local-workspace";
 import { log } from "./log";
@@ -76,7 +78,7 @@ function showProgress(message: string, detail?: string) {
 
 function showError(
 	message: string,
-	retry: "start" | "reload" | "folder" | "cloudflare",
+	retry: "start" | "reload" | "folder" | "cloudflare" | "chat",
 	details?: string,
 ) {
 	hideWorkspace();
@@ -95,21 +97,37 @@ async function showHome() {
 	accounts = [];
 	const owner = window;
 	const folder = settings().localFolder;
-	const render = (message: string) =>
-		showPage(folderOptionsPage(folder, message, keychainAvailable));
+	const render = (
+		message: string,
+		servers?: Awaited<ReturnType<typeof discoverLocalModels>>,
+	) =>
+		showPage(
+			folderOptionsPage(
+				folder,
+				message,
+				keychainAvailable,
+				servers,
+				settings().localModels?.modelKey,
+			),
+		);
 	render("Looking for agents and models on this Mac…");
 	const page = setupPage;
-	const server = await findModelServer(settings().localModels?.modelKey);
+	const servers = await discoverLocalModels();
+	const server = await findModelServer(
+		settings().localModels?.modelKey,
+		servers,
+	);
 	const sources = await taskSources(server);
 	if (window !== owner || setupPage !== page) return;
 	const unavailable = !server && settings().localModels?.modelKey;
 	render(
 		(unavailable
-			? "Your last model is unavailable. Choose a model in Chat on this Mac, then check again. "
+			? "Your last model is unavailable. Choose an available model below. "
 			: "") +
 			(sources.length
 				? `Also found on this Mac: ${sources.map(({ label }) => label).join(", ")}.`
 				: "Choose Me to save a task for yourself. To see more choices, open an agent app and sign in or start a local model."),
+		servers,
 	);
 }
 
@@ -242,10 +260,10 @@ async function loadCloudflare(signIn = false) {
 	}
 }
 
-async function openWorkspace(cloudflare: DemoCloudflare | null) {
+async function openWorkspace(cloudflare: DemoCloudflare | null, chat = false) {
 	if (busy) return;
 	const folder = settings().localFolder;
-	if (!folder) {
+	if (!chat && !folder) {
 		if (!cloudflare) return void showHome();
 		if (await chooseFolder()) void openWorkspace(cloudflare);
 		return;
@@ -262,7 +280,14 @@ async function openWorkspace(cloudflare: DemoCloudflare | null) {
 		if (window && bundled) showProgress(message, detail);
 	};
 	try {
-		workspacePath = await startLocalWorkspace(folder, cloudflare, progress);
+		if (chat) {
+			const server = await findModelServer(settings().localModels?.modelKey);
+			if (!server) return void showHome();
+			await startBundledLocal(progress, { port: server.port, ids: server.ids });
+			workspacePath = "/chat";
+		} else if (folder) {
+			workspacePath = await startLocalWorkspace(folder, cloudflare, progress);
+		}
 		if (window && bundled) loadWorkspace();
 	} catch (error) {
 		if (window && bundled)
@@ -271,8 +296,10 @@ async function openWorkspace(cloudflare: DemoCloudflare | null) {
 					? error.message
 					: cloudflare
 						? "Check that your Cloudflare account has Workers AI access and the gateway name is correct, then try again."
-						: "Check that the folder is still available, or choose another folder in Options.",
-				cloudflare ? "cloudflare" : "start",
+						: chat
+							? "Check that your local model server is running, then try again."
+							: "Check that the folder is still available, or choose another folder in Options.",
+				cloudflare ? "cloudflare" : chat ? "chat" : "start",
 				error instanceof LocalStartError
 					? error.details
 					: error instanceof Error
@@ -292,6 +319,9 @@ function handleAction(url: URL) {
 		case "choose":
 			void showHome();
 			break;
+		case "chat":
+			void openWorkspace(null, true);
+			break;
 		case "start":
 			void openWorkspace(null);
 			break;
@@ -304,9 +334,35 @@ function handleAction(url: URL) {
 				if (chosen) void openWorkspace(null);
 			});
 			break;
-		case "models":
-			openLocalModelChat();
+		case "ports":
+		case "models": {
+			const ports = {
+				ollama: localModelProviders.ollama.port,
+				lmstudio: localModelProviders.lmstudio.port,
+				compatible: localModelProviders.compatible.port,
+			} as Record<keyof typeof localModelProviders, number>;
+			const modelKey = url.searchParams.get("model") ?? "";
+			for (const name of Object.keys(ports) as (keyof typeof ports)[]) {
+				const port =
+					url.host === "ports"
+						? Number(url.searchParams.get(name))
+						: (settings().localModels?.ports?.[name] ?? ports[name]);
+				if (!validModelPort(port)) return;
+				ports[name] = port;
+			}
+			try {
+				saveSettings({ localModels: { ports, modelKey } });
+			} catch {
+				showError(
+					"Couldn’t save your model settings. Check the available space on this Mac.",
+					"reload",
+				);
+				return;
+			}
+			if (url.host === "ports") void showHome();
+			else void openWorkspace(null, true);
 			break;
+		}
 		case "keys":
 			void showKeys();
 			break;
@@ -365,7 +421,12 @@ function loadWorkspace() {
 			: "port" in inference
 				? "Chat uses a model on this Mac"
 				: "Cloudflare chat is on";
-		showPage(workspaceToolbar(settings().localFolder, chat));
+		showPage(
+			workspaceToolbar(
+				workspacePath === "/chat" ? undefined : settings().localFolder,
+				chat,
+			),
+		);
 	}
 	hideWorkspace();
 	const view = new WebContentsView({
@@ -425,8 +486,9 @@ export function reloadLocalTedix(focused: BaseWindow | undefined): boolean {
 export function openLocalTedix(
 	args: readonly string[] = [],
 	onReturn?: () => void,
-	start?: "workspace" | "cloudflare",
+	start?: "workspace" | "cloudflare" | "chat",
 ): void {
+	const chat = start === "chat" || args.includes("--local-model");
 	const requested = localOrigin(args);
 	if (requested === null) {
 		dialog.showErrorBox(
@@ -438,6 +500,12 @@ export function openLocalTedix(
 	const next = requested ?? defaultLocalOrigin;
 	const useBundle = requested === undefined && bundledLocalAvailable();
 	const redraw = next !== origin || useBundle !== bundled;
+	const inference = demoInference();
+	const alreadyInChat =
+		chat &&
+		workspace &&
+		(!useBundle || (inference && "port" in inference)) &&
+		URL.parse(workspace.webContents.getURL())?.pathname === "/chat";
 	origin = next;
 	bundled = useBundle;
 	if (onReturn) returnToSetup = onReturn;
@@ -482,13 +550,14 @@ export function openLocalTedix(
 			returnToSetup = undefined;
 			if (bundled) back?.();
 		});
-	} else if (!redraw && !onReturn) {
+	} else if (!redraw && ((!onReturn && !chat) || alreadyInChat)) {
 		window.show();
 		window.focus();
 		return;
 	}
 	void app.dock?.show();
 	if (bundled && busy) showProgress(startupMessage, startupDetail);
+	else if (bundled && chat) void openWorkspace(null, true);
 	else if (bundled && start === "cloudflare") void loadCloudflare();
 	else if (bundled && start === "workspace")
 		if (bundledLocalRunning() && workspacePath) loadWorkspace();

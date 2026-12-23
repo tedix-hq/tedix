@@ -155,7 +155,7 @@ export function settingsFor(now: PanelState, tedixShell: PanelApi): Setting[] {
 				button(
 					"Choose model",
 					"plain",
-					() => tedixShell.action("local-model"),
+					() => tedixShell.action("local-workspace"),
 					!local,
 				),
 			],

@@ -140,8 +140,8 @@ writes the reply in a second request. This lets small models such as Qwen2.5
 Requests that need tools work better with a larger model.
 
 In Tedix Desktop, **Try on this Mac** uses a chat model it finds on a
-running local server. If you chose a model in **Chat on this Mac**, Desktop
-prefers it when it is available.
+running local server. In **Options**, choose a local model and select
+**Open Chat** to use it in Tedix OS.
 
 #### Use Workers AI
 
