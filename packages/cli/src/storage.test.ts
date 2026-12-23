@@ -1,16 +1,15 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
-	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
 	rmSync,
-	statSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runStorageCommand } from "./storage";
+import { diskUsage } from "./storage-blocks";
 
 const directories: string[] = [];
 const saved = process.env.TEDIX_CONFIG_DIR;
@@ -33,10 +32,10 @@ describe("tedix storage", () => {
 	test("clean --dry-run reports expiry and rotation without changing files", async () => {
 		const dir = configDir();
 		const runs = join(dir, "dispatchers", "runner", "runs");
-		mkdirSync(runs, { recursive: true });
 		const stale = join(runs, "stale-run.expired-1700000000000");
 		mkdirSync(stale, { recursive: true });
-		writeFileSync(join(stale, "junk"), "x".repeat(4096));
+		const payload = join(stale, "junk");
+		writeFileSync(payload, "expired run data");
 		writeFileSync(
 			join(dir, "retention.json"),
 			JSON.stringify({ logMaxMB: 0.001, logKeepFiles: 1 }),
@@ -53,9 +52,12 @@ describe("tedix storage", () => {
 		);
 		mkdirSync(attempt, { recursive: true });
 		const logs = [join(dir, "supervisor.log"), join(attempt, "stdout-0.log")];
+		const contents = "x".repeat(4096);
+		let backupBytes = 0;
 		for (const log of logs) {
-			writeFileSync(log, "x".repeat(4096));
+			writeFileSync(log, contents);
 			writeFileSync(`${log}.1`, "old");
+			backupBytes += diskUsage(`${log}.1`, undefined, undefined, true).bytes;
 		}
 		const lines: string[] = [];
 		const original = console.log;
@@ -68,15 +70,12 @@ describe("tedix storage", () => {
 		expect(JSON.parse(lines.join("\n"))).toMatchObject({
 			dryRun: true,
 			expiredRuns: 1,
-			rotatedFiles: 2,
-			rotatedBytes: logs.reduce(
-				(bytes, log) => bytes + statSync(`${log}.1`).blocks * 512,
-				0,
-			),
+			rotatedFiles: logs.length,
+			rotatedBytes: backupBytes,
 		});
-		expect(existsSync(stale)).toBe(true);
+		expect(readFileSync(payload, "utf8")).toBe("expired run data");
 		for (const log of logs) {
-			expect(existsSync(log)).toBe(true);
+			expect(readFileSync(log, "utf8")).toBe(contents);
 			expect(readFileSync(`${log}.1`, "utf8")).toBe("old");
 		}
 	});
