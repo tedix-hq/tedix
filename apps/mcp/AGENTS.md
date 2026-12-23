@@ -181,7 +181,8 @@ The marker read can still finish in the background for later requests.
 A copy past its one-minute TTL but under ten minutes old, on the
 current epoch, is served while one shared live lookup replaces it. That lookup
 waits for the foreground MCP response, including `tools/list`, then makes one
-25-second attempt. A purge rolls
+25-second attempt. Its 30-second wedge timer starts after that wait, so a slow
+foreground turn cannot trip `step_budget.exceeded`. A purge rolls
 the epoch and ends use of the old copy at once. Only a host with no usable copy
 resolves live. A live refresh updates the isolate copy. It also renews the R2
 snapshot once it reaches half of its ten-minute lifetime, even if the content

@@ -1,10 +1,6 @@
 import { setBoundedCacheEntry } from "./lib/bounded-cache";
 import { foregroundResponseReady } from "./foreground-response";
-import {
-	PRE_TOOL_DEADLINE_MS,
-	PRE_TOOL_LIVE_GRANT_DEADLINE_MS,
-	requestPhaseTimings,
-} from "./mcp/phase-timings";
+import { PRE_TOOL_DEADLINE_MS, requestPhaseTimings } from "./mcp/phase-timings";
 import {
 	CACHE_TIER_BUDGET_MS,
 	joinInFlightLoad,
@@ -431,9 +427,9 @@ export async function resolveCachedApp(
 			);
 		trackInFlightLoad(appResolutionInFlight, refreshKey, refresh, {
 			step: "app_resolution_refresh",
-			wedgeEvictMs:
-				PRE_TOOL_LIVE_GRANT_DEADLINE_MS + APP_RESOLUTION_WEDGE_EVICT_MS,
+			wedgeEvictMs: APP_RESOLUTION_WEDGE_EVICT_MS,
 			resource: cacheKey,
+			startAfter: ready,
 		});
 		ctx.waitUntil(refresh);
 	};

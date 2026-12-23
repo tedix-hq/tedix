@@ -29,27 +29,44 @@ export {
  * evicted (next request builds fresh) and the eviction is reported with the
  * same structured diagnosis line. Settlement (either way) clears the timer and
  * evicts normally, so callers must not delete the entry themselves.
+ *
+ * `startAfter` holds back the wedge timer until that promise settles, for a
+ * load that first waits on something else (such as a foreground response). The
+ * entry is still shared from the start; only the work after the wait is timed.
  */
 export function trackInFlightLoad<K, V>(
 	map: Map<K, Promise<V>>,
 	key: K,
 	load: Promise<V>,
-	options: { step: string; wedgeEvictMs: number; resource?: string },
+	options: {
+		step: string;
+		wedgeEvictMs: number;
+		resource?: string;
+		startAfter?: Promise<unknown>;
+	},
 ): void {
 	map.set(key, load);
-	const timer = setTimeout(() => {
-		if (map.get(key) === load) {
-			map.delete(key);
-			reportStepBudgetExceeded(
-				options.step,
-				options.wedgeEvictMs,
-				options.resource,
-			);
-		}
-	}, options.wedgeEvictMs);
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	let settled = false;
+	const arm = () => {
+		if (settled) return;
+		timer = setTimeout(() => {
+			if (map.get(key) === load) {
+				map.delete(key);
+				reportStepBudgetExceeded(
+					options.step,
+					options.wedgeEvictMs,
+					options.resource,
+				);
+			}
+		}, options.wedgeEvictMs);
+	};
+	if (options.startAfter) options.startAfter.then(arm, arm);
+	else arm();
 	load
 		.catch(() => {})
 		.finally(() => {
+			settled = true;
 			clearTimeout(timer);
 			if (map.get(key) === load) {
 				map.delete(key);

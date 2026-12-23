@@ -215,6 +215,34 @@ it("serves a stale snapshot to a cold isolate and stops using it once a purge ro
 	await expect(next).resolves.toMatchObject({ app: { id: "after-purge" } });
 });
 
+it("times the refresh from when it starts, not from the foreground wait", async () => {
+	vi.useFakeTimers();
+	const error = vi.spyOn(console, "error").mockImplementation(() => {});
+	const { ctx, resolve } = subdomainResolver("slow-foreground", {
+		cachedAt: Date.now() - 300_000,
+	});
+	const refresh = Promise.withResolvers<{ app: { id: string } }>();
+	getBySlugWithTools.mockReturnValueOnce(refresh.promise);
+
+	const authorization = Promise.withResolvers<void>();
+	const foreground = deferRefreshUntilResponse(ctx, async () => {
+		await resolve();
+		await authorization.promise;
+		return new Response();
+	});
+	await vi.advanceTimersByTimeAsync(40_000);
+	authorization.resolve();
+	await foreground;
+	await vi.advanceTimersByTimeAsync(25_000);
+	refresh.resolve({ app: { id: "live" } });
+	await ctx.drain();
+	await vi.advanceTimersByTimeAsync(60_000);
+
+	expect(JSON.stringify(error.mock.calls)).not.toContain(
+		"step_budget.exceeded",
+	);
+});
+
 it("resolves live before the pre-tool deadline while a cold epoch read stays pending", async () => {
 	vi.useFakeTimers();
 	const error = vi.spyOn(console, "error").mockImplementation(() => {});
