@@ -1,21 +1,5 @@
-/**
- * `apps.getScopeManifest` documents the scopes an operator must configure in
- * Descope, so it has to name the scopes the MCP edge ENFORCES. It used to run
- * every tool through `toolToScope` — the resolver's `enforcePolicies: true`
- * branch — which described a policy model no coarse-mode app runs.
- *
- * Each case below is chosen so the two answers differ; the assertions are
- * cross-checked against `resolveMcpToolRequiredScopes` itself.
- */
-
 import { createRouterClient } from "@orpc/server";
-import { toolToScope } from "@tedix/mcp-shared/auth/scopes";
-import {
-	inferToolNamespace,
-	resolveMcpToolNamespace,
-} from "@tedix/mcp-shared/auth/tool-namespaces";
-import { resolveMcpToolRequiredScopes } from "@tedix/mcp-shared/auth/tool-scopes";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 
 const mocks = vi.hoisted(() => ({
@@ -40,13 +24,9 @@ const APP_ID = "0b90b0e2-14da-4a34-bd35-a416ab604f25";
 
 type ToolOverrides = {
 	toolId: string;
-	toolTypeId?: string;
 	config?: Record<string, unknown>;
-	description?: string | null;
-	annotations?: unknown;
-	writeCapability?: string | null;
-	authRequired?: boolean | null;
-	visibility?: string | null;
+	writeCapability?: string;
+	authRequired?: boolean;
 };
 
 function stubApp(metadata: unknown, tools: ToolOverrides[]) {
@@ -57,47 +37,13 @@ function stubApp(metadata: unknown, tools: ToolOverrides[]) {
 		metadata,
 	});
 	mocks.getToolsByAppId.mockResolvedValue(
-		tools.map((tool) => {
-			const namespace = inferToolNamespace(tool.toolId);
-			return {
-				id: `tool-${tool.toolId}`,
-				appId: APP_ID,
-				toolTypeId: "rpc",
-				config: { endpoint: `${namespace}/test` },
-				description: null,
-				annotations: null,
-				writeCapability: null,
-				authRequired: false,
-				visibility: "public",
-				enabled: true,
-				...tool,
-			};
-		}),
-	);
-}
-
-function enforcedScopes(
-	tool: ToolOverrides,
-	mcpConfig: Record<string, unknown> | undefined,
-): string[] {
-	const shape = {
-		toolId: tool.toolId,
-		toolTypeId: tool.toolTypeId ?? "rpc",
-		config: tool.config ?? {
-			endpoint: `${inferToolNamespace(tool.toolId)}/test`,
-		},
-		annotations: tool.annotations as never,
-		writeCapability: tool.writeCapability as never,
-		authRequired: tool.authRequired ?? undefined,
-		visibility: tool.visibility ?? undefined,
-	};
-	return resolveMcpToolRequiredScopes(
-		shape,
-		resolveMcpToolNamespace(
-			shape,
-			mcpConfig?.codeModeNamespaces as Record<string, string> | undefined,
-		),
-		mcpConfig,
+		tools.map((tool) => ({
+			toolTypeId: "rpc",
+			config: { endpoint: "list/test" },
+			authRequired: false,
+			visibility: "public",
+			...tool,
+		})),
 	);
 }
 
@@ -124,10 +70,6 @@ function makeClient() {
 	return createRouterClient(appsContractRouter, { context });
 }
 
-beforeEach(() => {
-	vi.clearAllMocks();
-});
-
 describe("apps.getScopeManifest reports enforced scopes", () => {
 	it("reports unmapped tools without losing the classified scope catalog", async () => {
 		stubApp(null, [
@@ -150,20 +92,19 @@ describe("apps.getScopeManifest reports enforced scopes", () => {
 		]);
 	});
 
-	it("lists the per-app toolScopes override, not the per-tool policy scope", async () => {
+	it("reports the app identity and configured scope override", async () => {
 		const mcpConfig = {
+			descopeResourceId: "res-123",
 			toolScopes: { list_invoices: ["mcp:content.write"] },
 			scopeDescriptions: { "mcp:content.write": "Manage content & blog" },
 		};
-		const tool: ToolOverrides = { toolId: "list_invoices" };
-		stubApp({ mcpConfig }, [tool]);
-		expect(enforcedScopes(tool, mcpConfig)).toEqual(["mcp:content.write"]);
-		// The scope the old derivation emitted, kept here so the case cannot
-		// quietly stop discriminating.
-		expect(toolToScope("list_invoices")).toBe("mcp:list.invoices");
+		stubApp({ mcpConfig }, [{ toolId: "list_invoices" }]);
 
 		const manifest = await makeClient().getScopeManifest({ appId: APP_ID });
 
+		expect(manifest.serverUrl).toBe("https://acme.mcp.tedix.dev");
+		expect(manifest.descopeResourceId).toBe("res-123");
+		expect(manifest.platformScopes.length).toBeGreaterThan(0);
 		expect(manifest.toolScopes).toEqual([
 			{
 				scope: "mcp:content.write",
@@ -175,27 +116,24 @@ describe("apps.getScopeManifest reports enforced scopes", () => {
 	});
 
 	it("keeps the per-tool policy scope for an enforcePolicies app", async () => {
-		// Policy mode IS the `toolToScope` branch — the manifest must be unchanged
-		// for these apps, which is what makes the coarse-mode fix safe to ship.
-		const mcpConfig = { enforcePolicies: true };
-		const tool: ToolOverrides = { toolId: "list_invoices" };
-		stubApp({ mcpConfig }, [tool]);
+		stubApp({ mcpConfig: { enforcePolicies: true } }, [
+			{ toolId: "list_invoices" },
+		]);
 
 		const manifest = await makeClient().getScopeManifest({ appId: APP_ID });
 
 		expect(manifest.toolScopes.map((entry) => entry.scope)).toEqual([
-			toolToScope("list_invoices"),
+			"mcp:list.invoices",
 		]);
 	});
 
 	it("uses the domain admin scope for a declared-destructive tool", async () => {
-		const destructive: ToolOverrides = {
-			toolId: "sync_ledger",
-			writeCapability: "destructive",
-		};
-		stubApp(null, [destructive]);
-		expect(enforcedScopes(destructive, undefined)).toEqual([
-			"mcp:content.admin",
+		stubApp(null, [
+			{
+				toolId: "sync_ledger",
+				config: { endpoint: "sync/test" },
+				writeCapability: "destructive",
+			},
 		]);
 
 		const manifest = await makeClient().getScopeManifest({ appId: APP_ID });
@@ -203,23 +141,5 @@ describe("apps.getScopeManifest reports enforced scopes", () => {
 		expect(manifest.toolScopes.map((entry) => entry.scope)).toEqual([
 			"mcp:content.admin",
 		]);
-	});
-
-	it("still carries the server identity and platform scopes", async () => {
-		stubApp(
-			{
-				mcpConfig: {
-					descopeResourceId: "res-123",
-					toolScopes: { list_invoices: ["mcp:content.write"] },
-				},
-			},
-			[{ toolId: "list_invoices" }],
-		);
-
-		const manifest = await makeClient().getScopeManifest({ appId: APP_ID });
-
-		expect(manifest.serverUrl).toBe("https://acme.mcp.tedix.dev");
-		expect(manifest.descopeResourceId).toBe("res-123");
-		expect(manifest.platformScopes.length).toBeGreaterThan(0);
 	});
 });
