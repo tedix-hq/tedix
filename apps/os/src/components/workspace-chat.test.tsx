@@ -47,7 +47,10 @@ vi.mock("@/lib/use-chat-model-preference", async (original) => ({
 import { WorkspaceChat, type WorkspaceChatProps } from "./workspace-chat";
 import { LinkedWorkCard } from "./workspace-chat-linked-work";
 import { WorkspaceChatMessageFiles } from "./workspace-chat-message-files";
-import { modelCatalogQueryOptions } from "@/lib/query-options/tedis";
+import {
+	modelCatalogQueryOptions,
+	runtimeEntitlementsQueryOptions,
+} from "@/lib/query-options/tedis";
 import { operationalContextQueryOptions } from "@/lib/query-options/admin";
 import { workspaceWorkOfferProjectsQueryOptions } from "@/lib/query-options/workspaces";
 import { osQuery } from "@/lib/os-query-options";
@@ -561,6 +564,35 @@ describe("WorkspaceChat", () => {
 				},
 			],
 		]);
+	});
+
+	it("blocks the composer before send when the plan has lapsed, and says what to do", () => {
+		queryClient.setQueryData<unknown>(
+			runtimeEntitlementsQueryOptions().queryKey,
+			{
+				entitlement: {
+					planKey: "growth",
+					planName: "Growth",
+					status: "active",
+					periodStart: "2026-11-01T00:00:00.000Z",
+					periodEnd: "2026-12-01T00:00:00.000Z",
+					active: false,
+					settlementMode: "managed",
+					source: "managed-plan",
+					version: 1,
+				},
+				modelPolicy: null,
+			},
+		);
+		const fake = fakeClient("c1");
+		mount(fake);
+		const input = host.querySelector("textarea")!;
+		expect(input.placeholder).toContain("billing period has ended");
+		expect(input.placeholder).toContain(
+			"connected provider does not change this",
+		);
+		expect(input.disabled).toBe(true);
+		expect(sendTurns(fake)).toEqual([]);
 	});
 
 	it.each(["Send", "Enter"])(

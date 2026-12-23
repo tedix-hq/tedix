@@ -2,9 +2,13 @@ import { useCallback, useEffect, useRef } from "react";
 import type { WorkspaceChatAttachmentInput } from "@tedix/api-contract/schemas/workspace-files";
 import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
 import type { StartWorkspaceRun } from "@tedix/api-contract/schemas/workspace-work-chat";
+import { useQuery } from "@tanstack/react-query";
+import { chatPlanBlockReason } from "@/lib/chat-plan-gate";
+import { runtimeEntitlementsQueryOptions } from "@/lib/query-options/tedis";
 import {
 	desktopDemoChatOff,
 	isLocalAiUnavailable,
+	isLocalSession,
 	LOCAL_AI_UNAVAILABLE,
 } from "@/lib/local-inference";
 import { ATTACHMENT_ONLY_TEXT } from "@/lib/workspace-chat-caption";
@@ -63,11 +67,17 @@ export function useWorkspaceChatSend({
 	onSelectConversation: (conversationId: string | null) => void;
 	onSendMessageReady?: (send: (content: string) => void) => void;
 }) {
+	const plan = useQuery({
+		...runtimeEntitlementsQueryOptions(),
+		staleTime: 60_000,
+		enabled: !isLocalSession(),
+	});
+	const planOff = isLocalSession() ? null : chatPlanBlockReason(plan.data);
 	const chatOff = isLocalAiUnavailable()
 		? (desktopDemoChatOff() ?? LOCAL_AI_UNAVAILABLE)
 		: loadingRecipient
 			? "Loading recipient…"
-			: null;
+			: planOff;
 	const send = useCallback(
 		(
 			text: string,
