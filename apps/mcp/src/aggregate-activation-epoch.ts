@@ -26,6 +26,10 @@ type MarkerRead = ActivationEpoch & { stale?: true };
  * retries. A purge in this isolate discards that marker; other isolates follow
  * within the TTL, or within the stale window while the marker store is slow.
  * Without a recent marker a failed or slow read still fails closed.
+ *
+ * Isolates share only the confirmed marker, never an unfinished read. A read
+ * belongs to the request that started it: once that request ends, workerd
+ * rejects every later request that awaits it, until the isolate is recycled.
  */
 const AGGREGATE_ACTIVATION_EPOCH_TTL_MS = 5_000;
 const AGGREGATE_ACTIVATION_EPOCH_STALE_MS = 60_000;
@@ -35,7 +39,6 @@ interface ActivationEpochState {
 	expiresAt: number;
 	refreshAt: number;
 	generation: number;
-	pending?: Promise<ActivationEpoch>;
 }
 const activationEpochStates = new WeakMap<object, ActivationEpochState>();
 
@@ -51,11 +54,10 @@ function activationEpochState(env: CloudflareEnv): ActivationEpochState | null {
 	return state;
 }
 
-function loadActivationEpoch(
+async function loadActivationEpoch(
 	env: CloudflareEnv,
 	state: ActivationEpochState,
 ): Promise<ActivationEpoch> {
-	if (state.pending) return state.pending;
 	const startedAt = Date.now();
 	const generation = state.generation;
 	const fallback =
@@ -63,21 +65,21 @@ function loadActivationEpoch(
 		startedAt - state.confirmedAt < AGGREGATE_ACTIVATION_EPOCH_STALE_MS
 			? state.value
 			: undefined;
-	const pending = readAggregateActivationEpochUncached(env, fallback)
-		.then(({ value, cacheable, stale }) => {
-			if (cacheable && !stale && state.generation === generation) {
-				state.value = value;
-				state.confirmedAt = startedAt;
-				state.expiresAt = startedAt + AGGREGATE_ACTIVATION_EPOCH_TTL_MS;
-				state.refreshAt = startedAt + AGGREGATE_ACTIVATION_EPOCH_TTL_MS / 2;
-			}
-			return { value, cacheable };
-		})
-		.finally(() => {
-			if (state.pending === pending) state.pending = undefined;
-		});
-	state.pending = pending;
-	return pending;
+	const { value, cacheable, stale } =
+		await readAggregateActivationEpochUncached(env, fallback);
+	if (
+		cacheable &&
+		!stale &&
+		state.generation === generation &&
+		// Reads overlap; an older one must not replace a newer confirmation.
+		startedAt >= state.confirmedAt
+	) {
+		state.value = value;
+		state.confirmedAt = startedAt;
+		state.expiresAt = startedAt + AGGREGATE_ACTIVATION_EPOCH_TTL_MS;
+		state.refreshAt = startedAt + AGGREGATE_ACTIVATION_EPOCH_TTL_MS / 2;
+	}
+	return { value, cacheable };
 }
 
 export async function readAggregateActivationEpoch(
@@ -88,16 +90,14 @@ export async function readAggregateActivationEpoch(
 	if (!state) return readAggregateActivationEpochUncached(env);
 	const now = Date.now();
 	if (state.value !== undefined && now < state.expiresAt) {
-		if (ctx && now >= state.refreshAt && !state.pending) {
+		if (ctx && now >= state.refreshAt) {
+			// One background refresh per confirmed marker.
+			state.refreshAt = state.expiresAt;
 			ctx.waitUntil(loadActivationEpoch(env, state).catch(() => {}));
 		}
 		return { value: state.value, cacheable: true };
 	}
-	const result = await loadActivationEpoch(env, state);
-	// Callers that joined a failed read must not share its fallback generation.
-	return result.cacheable
-		? result
-		: { value: `unavailable:${crypto.randomUUID()}`, cacheable: false };
+	return loadActivationEpoch(env, state);
 }
 
 const MARKER_READ_SLOW = Symbol("marker-read-slow");
@@ -225,7 +225,6 @@ export async function writeAggregateActivationEpoch(
 		if (state) {
 			state.generation += 1;
 			state.value = undefined;
-			state.pending = undefined;
 		}
 	}
 }

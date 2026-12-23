@@ -59,9 +59,38 @@ it("continues with the last confirmed marker for one minute when a read is slow"
 	expect(get).toHaveBeenCalledTimes(3);
 });
 
-it("never caches or shares the generation of a failed read", async () => {
+it("does not wait on a read that another request started", async () => {
 	vi.useFakeTimers();
 	const { get, env } = bucketWith("first");
+	// workerd rejects a promise whose request has ended; it must reach nobody else.
+	get.mockReturnValueOnce(new Promise(() => {}));
+	const abandoned = readAggregateActivationEpoch(env);
+
+	await expect(readAggregateActivationEpoch(env)).resolves.toEqual({
+		value: "first",
+		cacheable: true,
+	});
+	await vi.advanceTimersByTimeAsync(2_500);
+	await expect(abandoned).resolves.toMatchObject({ cacheable: false });
+});
+
+it("starts one background refresh per confirmed marker", async () => {
+	vi.useFakeTimers();
+	const { get, env } = bucketWith("first");
+	const ctx = { waitUntil: vi.fn() };
+	await readAggregateActivationEpoch(env, ctx);
+
+	await vi.advanceTimersByTimeAsync(3_000);
+	get.mockReturnValueOnce(new Promise(() => {}));
+	await readAggregateActivationEpoch(env, ctx);
+	await readAggregateActivationEpoch(env, ctx);
+	expect(ctx.waitUntil).toHaveBeenCalledOnce();
+});
+
+it("never caches the generation of a failed read", async () => {
+	vi.useFakeTimers();
+	const { get, env } = bucketWith("first");
+	get.mockReturnValueOnce(new Promise(() => {}));
 	get.mockReturnValueOnce(new Promise(() => {}));
 
 	const reads = Promise.all([
@@ -72,7 +101,6 @@ it("never caches or shares the generation of a failed read", async () => {
 	const [a, b] = await reads;
 	expect(a.cacheable || b.cacheable).toBe(false);
 	expect(a.value).not.toBe(b.value);
-	expect(get).toHaveBeenCalledOnce();
 
 	await expect(readAggregateActivationEpoch(env)).resolves.toEqual({
 		value: "first",
