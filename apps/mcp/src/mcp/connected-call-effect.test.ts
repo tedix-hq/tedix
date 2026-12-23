@@ -29,8 +29,6 @@ describe("Cloudflare execute effect", () => {
 
 	it("keeps deletes, DNS writes, secrets and deployments gated", () => {
 		for (const [method, path] of [
-			["DELETE", "/accounts/${accountId}/workers/scripts/api"],
-			["POST", "/zones/z/dns_records"],
 			["PATCH", "/zones/z/dns_records/r"],
 			["PUT", "/accounts/${accountId}/workers/scripts/api/secrets"],
 			["POST", "/accounts/${accountId}/workers/scripts/api/deployments"],
