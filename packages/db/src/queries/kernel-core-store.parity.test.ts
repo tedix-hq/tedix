@@ -408,12 +408,22 @@ for (const store of ["d1", "postgres"] as const) {
 				access: "owner",
 			});
 			expect(await publishKernelRequestReport(db, home)).toBeUndefined();
+			const events = coreTable(db, kernelRuntimeEvents);
+			const reportEvents = () =>
+				db
+					.select()
+					.from(events)
+					.where(eq(events.conversationId, home.conversationId));
+			expect(await reportEvents()).toHaveLength(0);
 			await db.delete(grants).where(eq(grants.id, "grant"));
 			for (let replay = 0; replay < 2; replay++)
 				expect(await publishKernelRequestReport(db, home)).toMatchObject({
 					id: "intent",
 					payload: home.payload,
 				});
+			expect(await reportEvents()).toMatchObject([
+				{ organizationId: home.organizationId, payload: home.payload },
+			]);
 			expect(await publishLocalKernelRequestReport(db, local)).toMatchObject({
 				status: "done",
 				evidence: "Verified",
