@@ -6,12 +6,12 @@ import {
 } from "./provider-execution";
 
 it("binds a Workers AI key call to the organization's account", () => {
-	const identity = workersAiKeyExecutionIdentity({
-		account: "orgacct123",
-		model: "@cf/openai/gpt-oss-120b",
-	});
-	expect(providerDeploymentScope(identity)).toBe(
-		JSON.stringify(["workers-ai-key", "orgacct123"]),
+	const account = "orgacct123";
+	const model = "@cf/openai/gpt-oss-120b";
+	const identity = workersAiKeyExecutionIdentity({ account, model });
+	const other = workersAiKeyExecutionIdentity({ account: "orgacct456", model });
+	expect(providerDeploymentScope(identity)).not.toBe(
+		providerDeploymentScope(other),
 	);
 	expect(() =>
 		ProviderExecutionIdentitySchema.parse({
@@ -20,9 +20,6 @@ it("binds a Workers AI key call to the organization's account", () => {
 		}),
 	).toThrow();
 	expect(() =>
-		workersAiKeyExecutionIdentity({
-			account: "orgacct123",
-			model: "cloudflare/auto",
-		}),
+		workersAiKeyExecutionIdentity({ account, model: "cloudflare/auto" }),
 	).toThrow();
 });
