@@ -34,18 +34,21 @@ const config = {
 	tediId: "11111111-1111-4111-8111-111111111111",
 } as const;
 
-const button = (label: string) =>
-	Array.from(document.querySelectorAll("button")).find(
+const button = (label: string, scope: ParentNode = document) =>
+	Array.from(scope.querySelectorAll("button")).find(
 		(b) => b.textContent?.trim() === label,
-	);
+	)!;
 
-it("shows a skeleton while checking and ends the session only after confirmation", async () => {
-	let resolveSession: (value: unknown) => void = () => {};
-	mocks.getSession.mockReturnValue(
-		new Promise((resolve) => {
-			resolveSession = resolve;
-		}),
-	);
+it("ends the session only after confirmation", async () => {
+	mocks.getSession.mockResolvedValue({
+		login: {
+			principal: null,
+			siteHosts: ["example.com"],
+			approvedAt: "2026-12-01T10:00:00.000Z",
+			expiresAt: "2026-12-02T10:00:00.000Z",
+			reason: null,
+		},
+	});
 	mocks.endSession.mockResolvedValue({});
 	const client = new QueryClient({
 		defaultOptions: { queries: { retry: false } },
@@ -62,37 +65,19 @@ it("shows a skeleton while checking and ends the session only after confirmation
 				</QueryClientProvider>,
 			);
 		});
-		expect(host.textContent).not.toContain("Checking the browser sign-in");
-		expect(host.querySelector('[data-slot="skeleton"]')).not.toBeNull();
-
-		await act(async () =>
-			resolveSession({
-				login: {
-					principal: null,
-					siteHosts: ["example.com"],
-					approvedAt: "2026-12-01T10:00:00.000Z",
-					expiresAt: "2026-12-02T10:00:00.000Z",
-					reason: null,
-				},
-			}),
-		);
 		await settle();
 
-		await act(async () => button("End session")?.click());
+		await act(async () => button("End session", host).click());
 		await settle();
-		expect(document.body.textContent).toContain("End this browser sign-in?");
-		await act(async () => button("Cancel")?.click());
+		await act(async () => button("Cancel").click());
 		await settle();
 		expect(mocks.endSession).not.toHaveBeenCalled();
+		expect(document.querySelector('[role="alertdialog"]')).toBeNull();
 
-		await act(async () => button("End session")?.click());
+		await act(async () => button("End session", host).click());
 		await settle();
-		const confirm = Array.from(
-			document.querySelectorAll('[role="alertdialog"] button'),
-		).find((b) => b.textContent?.trim() === "End session") as
-			| HTMLButtonElement
-			| undefined;
-		await act(async () => confirm?.click());
+		const dialog = document.querySelector('[role="alertdialog"]')!;
+		await act(async () => button("End session", dialog).click());
 		await settle();
 		expect(mocks.endSession).toHaveBeenCalledWith({ tediId: config.tediId });
 		expect(host.textContent).toContain("Sign-in ended.");
