@@ -18,6 +18,7 @@ vi.mock("@/lib/use-os-preferences", () => ({
 
 it("shows usage and renewal in chat for a member without a credit cap or billing access", async () => {
 	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-19T00:00:00Z"));
 	const allowance: CreditAllowance = {
 		periodStart: "2026-11-18T00:00:00.000Z",
 		periodEnd: "2026-12-18T00:00:00.000Z",
@@ -45,12 +46,13 @@ it("shows usage and renewal in chat for a member without a credit cap or billing
 		await act(async () => trigger?.click());
 		const panel = document.querySelector('[role="dialog"]');
 		expect(panel?.textContent).toContain("42 credits used, no monthly cap");
-		expect(panel?.textContent).toContain("Renews December 18, 2026");
+		expect(panel?.textContent).toContain("Period ended December 18, 2026");
 		expect(panel?.querySelector('[role="meter"]')).toBeNull();
 	} finally {
 		act(() => root.unmount());
 		host.remove();
 		client.clear();
+		vi.restoreAllMocks();
 		vi.unstubAllGlobals();
 	}
 });

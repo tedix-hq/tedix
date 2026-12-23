@@ -36,6 +36,7 @@ export function buildProviderRows(
 		policy,
 		providers,
 		listed,
+		planBlock,
 		summaries,
 		spendFor,
 		checkFor,
@@ -98,7 +99,14 @@ export function buildProviderRows(
 		return {
 			id,
 			provider,
-			status: providerStatus(provider, summaries.get(id), spend, checkFor(id)),
+			status:
+				provider.enabled && provider.kind === "tedix_included" && planBlock
+					? {
+							label: "Plan inactive",
+							variant: "warning" as const,
+							detail: planBlock,
+						}
+					: providerStatus(provider, summaries.get(id), spend, checkFor(id)),
 			spend,
 			spendState: incomplete
 				? {

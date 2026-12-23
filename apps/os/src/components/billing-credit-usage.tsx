@@ -21,6 +21,7 @@ import { formatCount, formatCredits } from "@/lib/format";
 function CreditNoticeAlert({ credits }: { credits: CreditUsage }) {
 	const notice = latestCreditNotice(credits);
 	const paused = creditsPaused(credits);
+	if (Date.parse(credits.periodEnd) <= Date.now()) return null;
 	if (paused) {
 		return (
 			<Alert variant="destructive" data-credit-notice="paused">
@@ -65,6 +66,12 @@ export function formatResetDate(periodEnd: string, year = false): string {
 	});
 }
 
+export function creditPeriodLabel(end: string): string {
+	return Date.parse(end) <= Date.now()
+		? `Period ended ${formatResetDate(end, true)}`
+		: `Renews ${formatResetDate(end, true)}`;
+}
+
 const BILLING_STATUS = {
 	trial: "Trial",
 	active: null,
@@ -106,7 +113,7 @@ export function BillingCreditUsage({
 					emphasis="dialog"
 					label="Left from plan"
 					value={formatCredits(credits.remainingIncludedCredits)}
-					description={`Renews ${formatResetDate(credits.periodEnd)}`}
+					description={creditPeriodLabel(credits.periodEnd)}
 				/>
 				<MetricItem
 					emphasis="dialog"

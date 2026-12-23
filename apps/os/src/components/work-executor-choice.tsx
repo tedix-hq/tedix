@@ -232,7 +232,9 @@ export function WorkExecutorChoice({
 					{latest ? (
 						<>
 							<Text tone="secondary">
-								Latest run: {workRunStateLabel(latest)}
+								{executor === "local-model" && latest.outcome === "succeeded"
+									? "Local model replied. Check the answer before using it."
+									: `Latest run: ${workRunStateLabel(latest)}`}
 								{latest.heartbeatAt
 									? ` · Last update ${absoluteTime(latest.heartbeatAt)}`
 									: ""}
@@ -244,7 +246,11 @@ export function WorkExecutorChoice({
 					) : queued && executor ? (
 						<div className="grid gap-2">
 							<Text tone="secondary">
-								Queued for {workExecutorLabel(executor)}.
+								Queued for{" "}
+								{executor === "local-model"
+									? "the local model"
+									: workExecutorLabel(executor)}
+								.
 							</Text>
 							{!starting && readiness.data && !readiness.isError
 								? readiness.data.reasons.map((reason, index) => (

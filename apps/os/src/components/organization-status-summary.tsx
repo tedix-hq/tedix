@@ -132,7 +132,13 @@ export function OrganizationStatusSummary() {
 			: {
 					label: "Action needed",
 					variant: "warning",
-					detail: `${plan} plan · No Tedix credits left this month.`,
+					detail:
+						billing.data.admission.blockingReason === "billing_period_inactive"
+							? `${plan} plan · Billing period ended. Review Billing to resume AI.`
+							: billing.data.admission.blockingReason ===
+								  "monthly_credit_limit_reached"
+								? `${plan} plan · Monthly credit limit reached.`
+								: `${plan} plan · AI is unavailable. Review Billing for details.`,
 				};
 
 	const rows = [

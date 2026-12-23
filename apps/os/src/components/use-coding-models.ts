@@ -1,3 +1,6 @@
+import { runtimeEntitlementsQueryOptions } from "@/lib/query-options/tedis";
+import { isLocalSession } from "@/lib/local-inference";
+import { chatPlanBlockReason } from "@/lib/chat-plan-gate";
 import type { OpenCodeGatewayImport } from "@/lib/opencode-gateway-import";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
@@ -39,6 +42,12 @@ const CONFLICT_MESSAGE =
 
 export function useCodingModels(onSaved: () => void) {
 	const queryClient = useQueryClient();
+	const local = isLocalSession();
+	const plan = useQuery({
+		...runtimeEntitlementsQueryOptions(),
+		enabled: !local,
+		staleTime: 60_000,
+	});
 	const policyQuery = useQuery(
 		osQuery.dispatcherHealth.getRunnerPolicy.queryOptions(),
 	);
@@ -280,6 +289,7 @@ export function useCodingModels(onSaved: () => void) {
 	return {
 		policyQuery,
 		data: {
+			planBlock: local ? null : chatPlanBlockReason(plan.data),
 			policy,
 			current,
 			policyQuery,

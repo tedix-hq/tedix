@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import type { CreditAllowance } from "@tedix/api-contract/schemas/billing-credits";
-import { formatResetDate } from "@/components/billing-credit-usage";
+import { creditPeriodLabel } from "@/components/billing-credit-usage";
 import { LoadError } from "@/components/kumo/alert";
 import { Meter } from "@/components/kumo/meter";
 import {
@@ -28,7 +28,7 @@ export function creditAllowanceSummary(allowance: CreditAllowance): string {
 }
 
 export function creditAllowanceRenewal(allowance: CreditAllowance): string {
-	return `Renews ${formatResetDate(allowance.periodEnd, true)}`;
+	return creditPeriodLabel(allowance.periodEnd);
 }
 
 /** Share of the cap used; null without a cap. */
