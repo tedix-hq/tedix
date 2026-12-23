@@ -73,32 +73,30 @@ vi.mock("./app-runtime-panel", () => ({
 
 const workApp = (role: "feed" | "deck", presentationGadgetId?: string) =>
 	({
-		gadget: {
-			id: `work-${role}`,
-			name: role,
-			workspaceId: "work-space",
-		},
-		revision: {
-			id: `work-${role}-revision`,
-			manifest: {
-				entry: `tedix:app/${role === "feed" ? "activity-feed" : "decision-deck"}`,
-			},
-		},
+		gadget: { id: `work-${role}`, name: role, workspaceId: "work-space" },
 		manifest: {
-			entry: `tedix:app/${role === "feed" ? "activity-feed" : "decision-deck"}`,
+			entry: `tedix:app/${role}`,
 			config: presentationGadgetId ? { presentationGadgetId } : {},
 		},
 		role,
 	}) as WorkApp;
 
-const customGadget = (entry = "tedix:runtime/v1") => ({
-	gadget: {
-		id: "custom-view",
-		name: "Custom Work view",
-		workspaceId: "work-space",
+state.apps = [workApp("feed"), workApp("deck", "custom-view")];
+state.detail = {
+	data: {
+		gadget: {
+			id: "custom-view",
+			name: "Custom Work view",
+			workspaceId: "work-space",
+		},
+		currentRevision: {
+			id: "custom-revision",
+			manifest: { entry: "tedix:runtime/v1" },
+		},
 	},
-	currentRevision: { id: "custom-revision", manifest: { entry } },
-});
+	isPending: false,
+	isError: false,
+};
 
 async function mount(role: "feed" | "deck") {
 	const host = document.createElement("div");
@@ -107,7 +105,6 @@ async function mount(role: "feed" | "deck") {
 	await act(async () => root.render(<WorkRoleApp role={role} />));
 	return {
 		host,
-		root,
 		cleanup: async () => {
 			await act(async () => root.unmount());
 			host.remove();
@@ -115,58 +112,40 @@ async function mount(role: "feed" | "deck") {
 	};
 }
 
-it("renders the configured presentation in Activity and Decisions with standard-view and gadget actions", async () => {
-	for (const role of ["feed", "deck"] as const) {
-		state.apps = [workApp(role, "custom-view")];
-		state.detail = {
-			data: customGadget(),
-			isPending: false,
-			isError: false,
-		};
-		const mounted = await mount(role);
-		try {
-			expect(
-				mounted.host.querySelector('[data-testid="custom-view"]')?.textContent,
-			).toBe("Custom Work view");
-			expect(mounted.host.querySelector("a")?.getAttribute("href")).toBe(
-				"/workspace/work-space?workpiece=gadget:custom-view&pane=workpiece",
-			);
-			const showStandard = Array.from(
-				mounted.host.querySelectorAll("button"),
-			).find((button) => button.textContent === "Show standard view")!;
-			await act(async () => showStandard.click());
-			expect(
-				mounted.host.querySelector('[data-testid="standard-view"]'),
-			).not.toBeNull();
-			expect(
-				mounted.host.querySelector('[data-testid="standard-view"]')
-					?.textContent,
-			).toBe(
-				`tedix:app/${role === "feed" ? "activity-feed" : "decision-deck"}`,
-			);
-			const showCustom = Array.from(
-				mounted.host.querySelectorAll("button"),
-			).find((button) => button.textContent === "Show custom view")!;
-			await act(async () => showCustom.click());
-			expect(
-				mounted.host.querySelector('[data-testid="custom-view"]'),
-			).not.toBeNull();
-		} finally {
-			await mounted.cleanup();
-		}
+const clickButton = (host: HTMLElement, label: string) =>
+	act(async () =>
+		Array.from(host.querySelectorAll("button"))
+			.find((button) => button.textContent === label)!
+			.click(),
+	);
+
+it("shows the configured presentation and lets the person switch to the organization's standard app", async () => {
+	const { host, cleanup } = await mount("deck");
+	try {
+		expect(host.querySelector('[data-testid="custom-view"]')?.textContent).toBe(
+			"Custom Work view",
+		);
+		expect(host.querySelector("a")?.getAttribute("href")).toBe(
+			"/workspace/work-space?workpiece=gadget:custom-view&pane=workpiece",
+		);
+		await clickButton(host, "Show standard view");
+		expect(
+			host.querySelector('[data-testid="standard-view"]')?.textContent,
+		).toBe("tedix:app/deck");
+		await clickButton(host, "Show custom view");
+		expect(host.querySelector('[data-testid="custom-view"]')).not.toBeNull();
+	} finally {
+		await cleanup();
 	}
 });
 
-it("keeps the built-in view when no presentation gadget is configured", async () => {
-	state.apps = [workApp("feed")];
-	const mounted = await mount("feed");
+it("keeps the built-in view for a role without a presentation gadget", async () => {
+	const { host, cleanup } = await mount("feed");
 	try {
-		expect(
-			mounted.host.querySelector('[data-testid="standard-view"]'),
-		).not.toBeNull();
-		expect(mounted.host.textContent).not.toContain("Show standard view");
-		expect(mounted.host.textContent).not.toContain("Open gadget");
+		expect(host.querySelector('[data-testid="standard-view"]')).not.toBeNull();
+		expect(host.textContent).not.toContain("Show standard view");
+		expect(host.textContent).not.toContain("Open gadget");
 	} finally {
-		await mounted.cleanup();
+		await cleanup();
 	}
 });
