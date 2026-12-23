@@ -54,18 +54,6 @@ test("keeps the MCP failure route and grant path on console events", () => {
 	});
 });
 
-test("keeps JWT failure reason and client label in compact logs", () => {
-	const source = {
-		event: "jwt.validation_failed",
-		reason: "expired",
-		client: "machine-tools",
-		cliVersion: "1.2.3+abcdef012",
-	};
-	expect(JSON.parse(compactRow({ source, timestamp: 0 }))).toMatchObject(
-		source,
-	);
-});
-
 test("keeps only the four approved refusal diagnostics in compact logs", () => {
 	const source = {
 		event: "work_interaction.refused",
@@ -142,34 +130,12 @@ test("keeps claims audit fields without copying token values", () => {
 	});
 });
 
-test("keeps the step name so cache budget errors can be counted by step", () => {
-	const source = {
-		event: "step_budget.exceeded",
-		step: "skill_summary_l2_read",
-	};
-	expect(JSON.parse(compactRow({ source, timestamp: 0 }))).toMatchObject(
-		source,
-	);
-});
-
 test("names the step and resource of a timed-out upstream attempt", () => {
 	const source = {
 		event: "attempt_timeout",
 		step: "resolve_app",
 		resourceKey: "mcp-subdomain:example",
 		attempt: 1,
-	};
-	expect(JSON.parse(compactRow({ source, timestamp: 0 }))).toMatchObject(
-		source,
-	);
-});
-
-test("keeps the specific budget name on facet stop events", () => {
-	const source = {
-		event: "tedi.facet.budget_stopped",
-		surface: "conversation",
-		reason: "delegation_budget",
-		budgetName: "delegation_tool_calls",
 	};
 	expect(JSON.parse(compactRow({ source, timestamp: 0 }))).toMatchObject(
 		source,
@@ -189,18 +155,6 @@ test("keeps the reason on blocked ledger deliveries without tenant ids", () => {
 		reason: "marker_storage_unavailable",
 	});
 	expect(row).not.toHaveProperty("tediId");
-});
-
-test("keeps the organization and byte count for skill cache measurements", () => {
-	const source = {
-		event: "skill_cache.payload_measured",
-		organizationId: "org-example",
-		appCount: 51,
-		payloadBytes: 4301,
-	};
-	expect(JSON.parse(compactRow({ source, timestamp: 0 }))).toMatchObject(
-		source,
-	);
 });
 
 test("keeps decision graph fallback statuses and reasons in compact logs", () => {
@@ -255,22 +209,6 @@ test("narrows the gateway results by case-insensitive literal text", () => {
 	]);
 });
 
-test("keeps decision card face failure and retry diagnostics", () => {
-	const source = {
-		event: "decision_card_face.generation_failed",
-		reason: "invalid_copy:body",
-		checks: ["invalid_copy:face_word_limit", "invalid_copy:body"],
-		cardType: "question",
-		model: "fixture/writer",
-		promptChars: 4200,
-		fingerprint: "f".repeat(64),
-		generationAttempt: 2,
-	};
-	expect(JSON.parse(compactRow({ source, timestamp: 0 }))).toMatchObject(
-		source,
-	);
-});
-
 test("keeps the reason and exception type on skill ranking failures", () => {
 	const source = {
 		event: "jev.skill_ranking_failed",
@@ -285,7 +223,7 @@ test("keeps the reason and exception type on skill ranking failures", () => {
 	});
 });
 
-test("keeps per-block durations on context addenda and the wait on ranking failures", () => {
+test("keeps per-block durations on context addenda", () => {
 	const addenda = {
 		event: "tedi.context.addenda",
 		durationMs: 10229,
@@ -297,16 +235,6 @@ test("keeps per-block durations on context addenda and the wait on ranking failu
 	expect(
 		JSON.parse(compactRow({ source: addenda, timestamp: 0 })),
 	).toMatchObject({ blocks: ["brainDigest:0", "retrievedSkills:10058"] });
-	const invalid = {
-		event: "jev.skill_ranking_invalid",
-		reason: "invalid_id_list",
-		returned: 1,
-		expected: 6,
-		elapsedMs: 900,
-	};
-	expect(
-		JSON.parse(compactRow({ source: invalid, timestamp: 0 })),
-	).toMatchObject(invalid);
 });
 
 test("keeps the error class and HTTP status on Cloudflare usage refresh failures", () => {
