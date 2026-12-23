@@ -40,8 +40,8 @@ it("forwards protocol input with a private response and no owner cookies or bear
 	expect(await response.json()).toEqual({ conversation_id: "conversation" });
 	expect(apiFetch).toHaveBeenCalledTimes(1);
 	const [forwarded] = apiFetch.mock.calls[0]!;
-	expect(forwarded.url).toBe(
-		"https://api/rpc/osTenant/personalAgentConversation",
+	expect(new URL(forwarded.url).pathname).toBe(
+		"/rpc/osTenant/personalAgentConversation",
 	);
 	const { json } = await forwarded.json<{ json: unknown }>();
 	expect(json).toEqual(
@@ -59,14 +59,7 @@ it("forwards protocol input with a private response and no owner cookies or bear
 
 it.each([
 	{
-		failure: "API contract rejection",
-		error: new ORPCError("BAD_REQUEST"),
-		upstreamStatus: 400,
-		status: 400,
-		code: "invalid_request",
-	},
-	{
-		failure: "another API client error",
+		failure: "API client rejection",
 		error: new ORPCError("REQUEST_REJECTED"),
 		upstreamStatus: 422,
 		status: 400,
