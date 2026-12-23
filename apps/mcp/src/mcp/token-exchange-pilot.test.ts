@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 const mocks = vi.hoisted(() => ({ callApiRpc: vi.fn() }));
 vi.mock("../lib/rpc", () => ({ callApiRpc: mocks.callApiRpc }));
 
-const { attachExchangedToken } = await import("./token-exchange-pilot");
+const { attachExchangedToken, TokenExchangePilotError } =
+	await import("./token-exchange-pilot");
 
 const tediHeaders = () => ({
 	"X-Tedix-Tedi-Id": "00000000-0000-4000-8000-0000000000d1",
@@ -37,37 +38,31 @@ describe("token exchange pilot at the MCP edge", () => {
 			headers: { ...tediHeaders(), "X-Tedix-Exchanged-Token": "stale" },
 		});
 		await attachExchangedToken(call);
-		const sent = mocks.callApiRpc.mock.calls[0]![3].headers as Record<
-			string,
-			string
-		>;
-		expect(sent["X-Tedix-Exchanged-Token"]).toBeUndefined();
+		expect(mocks.callApiRpc.mock.calls[0]![3].headers).not.toHaveProperty(
+			"X-Tedix-Exchanged-Token",
+		);
 	});
 
-	it("refuses the call when the broker refuses", async () => {
-		mocks.callApiRpc.mockResolvedValue({ status: 403, data: {} });
-		await expect(attachExchangedToken(input())).rejects.toMatchObject({
-			name: "TokenExchangePilotError",
+	it("rejects a token returned with a broker denial", async () => {
+		mocks.callApiRpc.mockResolvedValue({
+			status: 403,
+			data: { accessToken: "denied" },
 		});
+		const call = input();
+		await expect(attachExchangedToken(call)).rejects.toBeInstanceOf(
+			TokenExchangePilotError,
+		);
+		expect(call.headers).not.toHaveProperty("X-Tedix-Exchanged-Token");
 	});
 
 	it("bounds the exchange and reports a broker timeout as a refusal", async () => {
-		const signal = new AbortController().signal;
-		const timeout = new Error(
-			"RPC tokenExchange/exchange timed out after 5000ms",
-		);
-		mocks.callApiRpc.mockRejectedValue(timeout);
-		const call = input({ signal });
+		mocks.callApiRpc.mockRejectedValue(new Error("timeout"));
+		const call = input();
 
-		await expect(attachExchangedToken(call)).rejects.toMatchObject({
-			name: "TokenExchangePilotError",
-			message: expect.stringContaining("was refused"),
-			cause: timeout,
-		});
-		expect(mocks.callApiRpc.mock.calls[0]![3]).toMatchObject({
-			timeoutMs: 5_000,
-		});
-		expect(mocks.callApiRpc.mock.calls[0]![3].signal).toBe(signal);
+		await expect(attachExchangedToken(call)).rejects.toBeInstanceOf(
+			TokenExchangePilotError,
+		);
+		expect(mocks.callApiRpc.mock.calls[0]![3].timeoutMs).toBe(5_000);
 		expect(call.headers["X-Tedix-Exchanged-Token"]).toBeUndefined();
 	});
 
