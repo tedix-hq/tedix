@@ -254,6 +254,7 @@ export async function authorizeRuntimeInference(
 			...identity,
 			id: crypto.randomUUID(),
 			organizationId: input.request.organizationId,
+			userId: input.request.userId ?? null,
 			tediId: input.request.tediId ?? null,
 			source: input.request.source,
 			runId: input.request.runId ?? null,

@@ -849,6 +849,7 @@ describe("native admission owning database guard", () => {
 				plane: "organization_kernel",
 				request: {
 					...request("managed"),
+					userId: "member-azure",
 					execution,
 					idempotencyKey: crypto.randomUUID(),
 				},
@@ -874,6 +875,11 @@ describe("native admission owning database guard", () => {
 			providerKeyId: providerId,
 		});
 		if (!decision.allowed) throw new Error("Expected tenant Azure admission");
+		expect(
+			await f.row("SELECT user_id FROM provider_execution_attempts"),
+		).toEqual({
+			user_id: "member-azure",
+		});
 		await expect(
 			recordProviderKeyUsage({
 				db: f.db,

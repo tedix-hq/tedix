@@ -2596,6 +2596,10 @@
 		{
 			"name": "20261223103044_catalog_health_uptime_index/migration.sql",
 			"sha256": "8067e42cfb28c6b45b51df0eb38f07fb931dbdfec6a8ce82b799bf2dcd1e9e6f"
+		},
+		{
+			"name": "20261223224059_provider_execution_member/migration.sql",
+			"sha256": "db6871d71688b41d584bd56594092ff203a195dbbf5b73be70ce271b557d7daf"
 		}
 	]
 }

@@ -327,6 +327,7 @@ export function providerExecutionRetryPredicate(
 		sql`organization_id=${e.organizationId}`,
 		sql`idempotency_key=${e.idempotencyKey}`,
 		same("tedi_id", e.tediId),
+		same("user_id", e.userId),
 		sql`id=${e.id}`,
 		same("billing_reservation_id", e.billingReservationId),
 		sql`source=${e.source}`,

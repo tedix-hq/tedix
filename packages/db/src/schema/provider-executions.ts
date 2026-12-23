@@ -16,6 +16,7 @@ export const providerExecutionAttempts = sqliteTable(
 	{
 		id: text("id").primaryKey(),
 		organizationId: text("organization_id").notNull(),
+		userId: text("user_id"),
 		tediId: text("tedi_id"),
 		source: text("source").notNull(),
 		runId: text("run_id"),

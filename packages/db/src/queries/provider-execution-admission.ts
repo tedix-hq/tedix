@@ -31,8 +31,8 @@ export function buildProviderExecutionInsertStatement(
 		: capturedPredicate;
 	// Managed credits are held by the organization wallet before this insert;
 	// the fence only proves the dispatch identity and policy guard.
-	return db.run(sql`${eligibility} INSERT INTO provider_execution_attempts (id, organization_id, tedi_id, source, run_id, work_item_id, trace_id, idempotency_key, settlement_mode, billing_reservation_id, provider, request_model, gateway_account_id, gateway_id, transport_kind, api_kind, provider_resource, provider_origin, deployment, deployment_scope, authorized_at, send_before, origin, origin_hash, policy, policy_hash, model_route_revision_id, provider_key_id, embedded_attribution)
- SELECT ${input.id}, ${input.organizationId}, ${input.tediId ?? null}, ${input.source}, ${input.runId ?? null}, ${input.workItemId ?? null}, ${input.traceId ?? null}, ${input.idempotencyKey}, ${input.settlementMode}, ${input.billingReservationId ?? null}, ${identity.provider}, ${identity.requestModel}, ${identity.gatewayAccountId}, ${identity.gatewayId}, ${identity.transportKind}, ${identity.apiKind}, ${identity.providerResource}, ${identity.providerOrigin}, ${identity.deployment}, ${input.deploymentScope}, ${input.authorizedAt}, ${input.sendBefore}, ${input.origin ? jsonParameter(db, input.origin) : null}, ${input.originHash ?? null}, ${input.policy ? jsonParameter(db, input.policy) : null}, ${input.policyHash ?? null}, ${input.modelRouteRevisionId ?? null}, ${input.providerKeyId ?? null}, ${input.embeddedAttribution ? jsonParameter(db, input.embeddedAttribution) : null}
+	return db.run(sql`${eligibility} INSERT INTO provider_execution_attempts (id, organization_id, user_id, tedi_id, source, run_id, work_item_id, trace_id, idempotency_key, settlement_mode, billing_reservation_id, provider, request_model, gateway_account_id, gateway_id, transport_kind, api_kind, provider_resource, provider_origin, deployment, deployment_scope, authorized_at, send_before, origin, origin_hash, policy, policy_hash, model_route_revision_id, provider_key_id, embedded_attribution)
+ SELECT ${input.id}, ${input.organizationId}, ${input.userId ?? null}, ${input.tediId ?? null}, ${input.source}, ${input.runId ?? null}, ${input.workItemId ?? null}, ${input.traceId ?? null}, ${input.idempotencyKey}, ${input.settlementMode}, ${input.billingReservationId ?? null}, ${identity.provider}, ${identity.requestModel}, ${identity.gatewayAccountId}, ${identity.gatewayId}, ${identity.transportKind}, ${identity.apiKind}, ${identity.providerResource}, ${identity.providerOrigin}, ${identity.deployment}, ${input.deploymentScope}, ${input.authorizedAt}, ${input.sendBefore}, ${input.origin ? jsonParameter(db, input.origin) : null}, ${input.originHash ?? null}, ${input.policy ? jsonParameter(db, input.policy) : null}, ${input.policyHash ?? null}, ${input.modelRouteRevisionId ?? null}, ${input.providerKeyId ?? null}, ${input.embeddedAttribution ? jsonParameter(db, input.embeddedAttribution) : null}
  WHERE ${predicate}`);
 }
 
@@ -53,6 +53,7 @@ export function assertProviderExecutionMatches(
 ) {
 	for (const key of [
 		"organizationId",
+		"userId",
 		"tediId",
 		"source",
 		"runId",
