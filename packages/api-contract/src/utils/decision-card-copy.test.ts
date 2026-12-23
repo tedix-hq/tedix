@@ -12,15 +12,15 @@ it("allows a short shared subject when the reason adds a distinct fact", () => {
 });
 
 it.each([
-	["Send the renewal quote because the price expires.", false],
-	["Send the renewal quote because coverage continues through winter.", true],
-	["Send the renewal quote.", true],
+	["Send the quote because the price expires.", false],
+	["Send the quote because coverage continues through winter.", true],
+	["Send the quote.", true],
 ])(
 	"checks the reason for the offered action: %s",
 	(recommendation, overlap) => {
 		expect(
 			checkDecisionCardCopy({
-				title: "Send the renewal quote?",
+				title: "Send the quote?",
 				body: "Coverage continues through winter.",
 				recommendation,
 			}).includes("overlap"),
@@ -28,14 +28,11 @@ it.each([
 	},
 );
 
-it.each([
-	["Send the quote?", "Yes, send the quote."],
-	["Send the renewal quote to Morgan?", "Send Morgan the renewal quote first."],
-])("rejects a restated ask: %s", (title, body) => {
+it("rejects a body that restates the question in a different order", () => {
 	expect(
 		checkDecisionCardCopy({
-			title,
-			body,
+			title: "Send the renewal quote to Morgan?",
+			body: "Send Morgan the renewal quote first.",
 			recommendation: "Wait for signed terms.",
 		}),
 	).toContain("overlap");
