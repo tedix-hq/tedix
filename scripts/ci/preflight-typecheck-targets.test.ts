@@ -1,20 +1,21 @@
-import { describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { typeCheckTargets } from "./preflight-typecheck-targets.mjs";
 
-const allWorkspacesExist = () => true;
+test("selects database tests and nested CMS inputs while skipping root prose and deleted workspaces", () => {
+	const targets = typeCheckTargets(
+		[
+			"packages/db/src/queries/items.test.ts",
+			"apps/cms/templates/tedix/README.md",
+			"apps/os/README.md",
+			"packages/removed/src/gone.ts",
+			"scripts/ci/preflight-gates.mjs",
+		],
+		(dir) => dir !== "packages/removed",
+	);
 
-describe("typeCheckTargets", () => {
-	test("covers both roots at once, sorted and de-duplicated", () => {
-		expect(
-			typeCheckTargets(
-				[
-					"packages/db/src/schema/a.ts",
-					"apps/os/src/main.tsx",
-					"packages/cli/src/work.ts",
-					"packages/cli/src/auth-resolve.ts",
-				],
-				allWorkspacesExist,
-			),
-		).toEqual(["apps/os", "packages/cli", "packages/db"]);
-	});
+	expect(new Set(targets)).toEqual(new Set(["apps/cms", "packages/db"]));
+});
+
+test("leaves workspace selection to full preflight when there is no changed-file list", () => {
+	expect(typeCheckTargets(null, () => true)).toEqual([]);
 });
