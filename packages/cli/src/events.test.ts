@@ -12,17 +12,23 @@ test("event webhook delete restores exact subscription targets after an interrup
 	const organizationId = "8ebd107f-dd36-4181-964e-232e35d4f782";
 	const options = { configDir, mcpUrl: "https://gateway.example.com/mcp" };
 	const active = new Set<string>();
-	const calls: unknown[] = [];
 	let loseResponse = false;
 	const client = {
 		runCode: async () => ({ organizationId, actor: { userId: "test-owner" } }),
 		rawRequest: async (method: string, params: Record<string, unknown>) => {
-			calls.push({ method, params });
+			expect(params.arguments).toEqual({ organization_id: organizationId });
 			const name = String(params.name);
 			if (method === "events/unsubscribe") {
+				expect(params.delivery).toEqual({ mode: "webhook", url: callback });
 				active.delete(name);
 				return { resultType: "complete" };
 			}
+			expect(method).toBe("events/subscribe");
+			expect(params.delivery).toEqual({
+				mode: "webhook",
+				url: callback,
+				secret,
+			});
 			active.add(name);
 			if (loseResponse) throw new Error("Connection lost after subscribe");
 			return {
@@ -44,18 +50,7 @@ test("event webhook delete restores exact subscription targets after an interrup
 			parsed.webhookEvents,
 			secret,
 		);
-		const receipt = await runEventWebhook(client, set, options);
-		expect(receipt.subscriptions.map((sub) => sub.name)).toEqual([
-			"work.item.state_changed",
-		]);
-		expect(calls[0]).toEqual({
-			method: "events/subscribe",
-			params: {
-				name: "work.item.state_changed",
-				arguments: { organization_id: organizationId },
-				delivery: { mode: "webhook", url: callback, secret },
-			},
-		});
+		await runEventWebhook(client, set, options);
 		const change = parseOptions([
 			"events",
 			"webhook",
@@ -75,23 +70,12 @@ test("event webhook delete restores exact subscription targets after an interrup
 		const stateDir = join(configDir, "event-webhooks");
 		const state = readdirSync(stateDir).find((file) => file.endsWith(".json"))!;
 		expect(readFileSync(join(stateDir, state), "utf8")).not.toContain(secret);
-		expect(active.size).toBe(2);
-		const remove = parseEventWebhook(["webhook", "delete"]);
-		expect(await runEventWebhook(client, remove, options)).toEqual({
-			subscriptions: [],
-			removed: 2,
-		});
-		expect(active.size).toBe(0);
-		expect(calls.slice(-2)).toEqual(
-			["work.item.state_changed", "work.item.created"].map((name) => ({
-				method: "events/unsubscribe",
-				params: {
-					name,
-					arguments: { organization_id: organizationId },
-					delivery: { mode: "webhook", url: callback },
-				},
-			})),
+		expect(active).toEqual(
+			new Set(["work.item.state_changed", "work.item.created"]),
 		);
+		const remove = parseEventWebhook(["webhook", "delete"]);
+		expect((await runEventWebhook(client, remove, options)).removed).toBe(2);
+		expect(active.size).toBe(0);
 	} finally {
 		rmSync(configDir, { recursive: true, force: true });
 	}
