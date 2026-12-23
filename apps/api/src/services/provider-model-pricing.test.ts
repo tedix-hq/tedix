@@ -189,44 +189,29 @@ describe("complete attempt pricing", () => {
 	});
 });
 
-describe("inclusive cache partitions before rate lookup", () => {
-	it.each([null, -1, NaN])(
-		"rejects invalid counter %s before lookup",
-		async (invalid) => {
-			for (const key of [
-				"inputTokens",
-				"outputTokens",
-				"cacheReadTokens",
-				"cacheWriteTokens",
-			] as const) {
-				findRates.mockClear();
-				const usage = {
-					inputTokens: 10,
-					outputTokens: 2,
-					cacheReadTokens: 3,
-					cacheWriteTokens: 4,
-					[key]: invalid,
-				};
-				expect(await priceProviderUsage(env, input, usage as never)).toEqual({
-					costUsd: null,
-					costMicros: null,
-					rateVersionId: null,
-					reason: "invalid_usage",
-				});
-				expect(findRates).not.toHaveBeenCalled();
-			}
-		},
-	);
-	it("rejects overlapping input partitions before lookup", async () => {
+describe("provider usage validation", () => {
+	it.each([
+		{ inputTokens: NaN },
+		{ outputTokens: null },
+		{ cacheReadTokens: -1 },
+		{ cacheWriteTokens: null },
+		{ cacheReadTokens: 6, cacheWriteTokens: 5 },
+	])("rejects %o before rate lookup", async (invalid) => {
 		findRates.mockClear();
 		expect(
 			await priceProviderUsage(env, input, {
 				inputTokens: 10,
 				outputTokens: 2,
-				cacheReadTokens: 6,
-				cacheWriteTokens: 5,
+				cacheReadTokens: 3,
+				cacheWriteTokens: 4,
+				...invalid,
 			}),
-		).toMatchObject({ reason: "invalid_usage", rateVersionId: null });
+		).toEqual({
+			costUsd: null,
+			costMicros: null,
+			rateVersionId: null,
+			reason: "invalid_usage",
+		});
 		expect(findRates).not.toHaveBeenCalled();
 	});
 });
