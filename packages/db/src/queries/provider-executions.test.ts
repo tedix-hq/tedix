@@ -89,23 +89,33 @@ describe("immutable provider execution admission", () => {
 			{ length: 105 },
 			(_, index) => `execution-'${index}`,
 		);
-		for (const id of [...ids, "unrequested"])
-			await buildProviderExecutionInsertStatement(
-				db,
-				receipt({ id, idempotencyKey: id }),
-			);
+		const [fixed, auto] = gatewayCostReceipts(ids[0]!, ids[1]!);
+		await db
+			.insert(providerExecutionAttempts)
+			.values([
+				fixed,
+				auto,
+				...[...ids.slice(2), "unrequested"].map((id) =>
+					receipt({ id, idempotencyKey: id }),
+				),
+			]);
 		const select = vi.spyOn(db, "select");
 		const rows = await getProviderExecutionsByIds(db, [...ids, ids[0]!]);
 		expect(new Set(rows.map((row) => row.id))).toEqual(new Set(ids));
 		expect(select).toHaveBeenCalledTimes(1);
 		expect(await getProviderExecutionsByIds(db, [])).toEqual([]);
 		expect(select).toHaveBeenCalledTimes(1);
-		expect(
-			await getGatewayCostExecutionsByIds(db, [ids[0]!], {
-				from: now,
-				to: now,
-			}),
-		).toMatchObject([{ id: ids[0], authorizedAt: now }]);
+		const costs = await getGatewayCostExecutionsByIds(db, [fixed.id, auto.id], {
+			from: now,
+			to: now,
+		});
+		const fixedCost = costs.find((row) => row.id === fixed.id);
+		const autoCost = costs.find((row) => row.id === auto.id);
+		expect(fixedCost?.authorizedAt).toBe(now);
+		expect(fixedCost?.policy).toBeNull();
+		expect(fixedCost?.embeddedAttribution).toEqual(fixed.embeddedAttribution);
+		expect(autoCost?.policy).toEqual(auto.policy);
+		expect(autoCost?.policyHash).toBe(auto.policyHash);
 	});
 
 	it("prunes a cold sealed partition before querying execution data", async () => {
@@ -153,18 +163,7 @@ describe("immutable provider execution admission", () => {
 		expect(rows[1]).not.toHaveProperty("idempotencyKey");
 	});
 
-	it("uses primary-key seeks within the D1 bind limit for large execution lookups", async () => {
-		using sqlite = createMigratedSqlite();
-		const statements: string[] = [];
-		const db = createDbClient(
-			createD1Facade(sqlite, { onPrepare: (query) => statements.push(query) }),
-		);
-		const ids = Array.from(
-			{ length: 105 },
-			(_, index) => `execution-'${index}`,
-		);
-		const first = ids[0]!;
-		const last = ids.at(-1)!;
+	function gatewayCostReceipts(fixedId: string, autoId: string) {
 		const embeddedAttribution = {
 			appId: "e67a23ec-17f0-4593-b708-982f4186938a",
 			appName: "Example app",
@@ -203,23 +202,44 @@ describe("immutable provider execution admission", () => {
 			finite: null,
 		} as const;
 		const policyHash = "c".repeat(64);
-		await db.insert(providerExecutionAttempts).values([
+		return [
 			receipt({
-				id: first,
-				idempotencyKey: first,
+				id: fixedId,
+				idempotencyKey: fixedId,
 				policy: fixedPolicy,
 				embeddedAttribution,
 			}),
 			receipt({
 				...autoIdentity,
-				id: last,
-				idempotencyKey: last,
+				id: autoId,
+				idempotencyKey: autoId,
 				deploymentScope: providerDeploymentScope(autoIdentity),
 				policy: autoPolicy,
 				policyHash,
 			}),
-			receipt({ id: "unrequested", idempotencyKey: "unrequested" }),
-		]);
+		] as const;
+	}
+
+	it("uses primary-key seeks within the D1 bind limit for large execution lookups", async () => {
+		using sqlite = createMigratedSqlite();
+		const statements: string[] = [];
+		const db = createDbClient(
+			createD1Facade(sqlite, { onPrepare: (query) => statements.push(query) }),
+		);
+		const ids = Array.from(
+			{ length: 105 },
+			(_, index) => `execution-'${index}`,
+		);
+		const first = ids[0]!;
+		const last = ids.at(-1)!;
+		const [fixed, auto] = gatewayCostReceipts(first, last);
+		await db
+			.insert(providerExecutionAttempts)
+			.values([
+				fixed,
+				auto,
+				receipt({ id: "unrequested", idempotencyKey: "unrequested" }),
+			]);
 		statements.length = 0;
 
 		const rows = await getGatewayCostExecutionsByIds(db, [...ids, first], {
@@ -227,8 +247,12 @@ describe("immutable provider execution admission", () => {
 			to: now,
 		});
 		expect(rows).toMatchObject([
-			{ id: first, policy: null, embeddedAttribution },
-			{ id: last, policy: autoPolicy, policyHash },
+			{
+				id: first,
+				policy: null,
+				embeddedAttribution: fixed.embeddedAttribution,
+			},
+			{ id: last, policy: auto.policy, policyHash: auto.policyHash },
 		]);
 		expect(statements).toHaveLength(2);
 		for (const statement of statements) {
