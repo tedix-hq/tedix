@@ -10,6 +10,11 @@ const RUN = "55555555-5555-4555-8555-555555555555";
 const INJECTION = "66666666-6666-4666-8666-666666666666";
 const FROM = "2026-09-24T00:00:00.000Z";
 const TO = "2026-09-24T01:00:00.000Z";
+const retrieval = {
+	source: "skill-retrieval",
+	phase: "pre-turn-injection",
+	skills: [{ skillId: SKILL }],
+};
 
 async function fixture() {
 	const { db, engine, close } = await createMigratedPostgres();
@@ -40,11 +45,7 @@ async function fixture() {
 		`,
 			[id, orgId, tediId, runId, kind, payload],
 		);
-	await insertEvent(INJECTION, TURN, "context.injected", {
-		source: "skill-retrieval",
-		phase: "pre-turn-injection",
-		skills: [{ skillId: SKILL }],
-	});
+	await insertEvent(INJECTION, TURN, "context.injected", retrieval);
 	return { engine, db, insertEvent };
 }
 
@@ -52,11 +53,6 @@ describe("skill retrieval utility", () => {
 	it("selects one skill across agents before applying the limit and keeps evidence agent- and tenant-scoped", async () => {
 		const { engine, db, insertEvent } = await fixture();
 		const otherTedi = "another-tedi";
-		const retrieval = {
-			source: "skill-retrieval",
-			phase: "pre-turn-injection",
-			skills: [{ skillId: SKILL }],
-		};
 		await insertEvent(
 			"other-agent",
 			TURN,
@@ -122,16 +118,25 @@ describe("skill retrieval utility", () => {
 		]);
 	});
 
-	it("requires same-turn completion, canonical origin, skill, and terminal usage", async () => {
+	it("credits a successful workflow only to its origin turn when two turns report the same run", async () => {
 		const { engine, db, insertEvent } = await fixture();
+		const otherTurn = "99999999-9999-4999-8999-999999999999";
+		const completion = {
+			name: "tedix_mcp_code",
+			resultIdentity: { skillWorkflowRuns: [RUN] },
+		};
 		await insertEvent(
-			"77777777-7777-4777-8777-777777777777",
-			TURN,
+			"other-injection",
+			otherTurn,
+			"context.injected",
+			retrieval,
+		);
+		await insertEvent("completion", TURN, "tool.completed", completion);
+		await insertEvent(
+			"other-completion",
+			otherTurn,
 			"tool.completed",
-			{
-				name: "tedix_mcp_code",
-				resultIdentity: { skillWorkflowRuns: [RUN] },
-			},
+			completion,
 		);
 		await engine.query(
 			`INSERT INTO skill_runs (id, organization_id, tedi_id, skill_id, origin_tedi_run_id, workflow_instance_id, runtime_environment) VALUES ($1, $2, $3, $4, $5, $1, 'production')`,
@@ -155,45 +160,9 @@ describe("skill retrieval utility", () => {
 			from: FROM,
 			to: TO,
 		});
-		expect(result.rows).toMatchObject([{ status: "success", skillRunId: RUN }]);
-		expect(result.truncated).toBe(false);
-	});
-
-	it("keeps injection unknown when a completed workflow belongs to another turn", async () => {
-		const { engine, db, insertEvent } = await fixture();
-		await insertEvent(
-			"77777777-7777-4777-8777-777777777777",
-			TURN,
-			"tool.completed",
-			{
-				name: "tedix_mcp_code",
-				resultIdentity: { skillWorkflowRuns: [RUN] },
-			},
-		);
-		await engine.query(
-			`INSERT INTO skill_runs (id, organization_id, tedi_id, skill_id, origin_tedi_run_id, workflow_instance_id, runtime_environment) VALUES ($1, $2, $3, $4, $5, $1, 'production')`,
-			[RUN, ORG, TEDI, SKILL, "99999999-9999-4999-8999-999999999999"],
-		);
-		await engine.query(
-			`INSERT INTO skill_usage_events (id, organization_id, tedi_id, skill_id, run_id, source, outcome) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-			[
-				"88888888-8888-4888-8888-888888888888",
-				ORG,
-				TEDI,
-				SKILL,
-				RUN,
-				"workflow_run",
-				"success",
-			],
-		);
-		const result = await listSkillRetrievalUtility(db, {
-			organizationId: ORG,
-			tediId: TEDI,
-			from: FROM,
-			to: TO,
-		});
 		expect(result.rows).toMatchObject([
-			{ status: "unknown", skillRunId: null },
+			{ turnRunId: otherTurn, status: "unknown", skillRunId: null },
+			{ turnRunId: TURN, status: "success", skillRunId: RUN },
 		]);
 	});
 });
