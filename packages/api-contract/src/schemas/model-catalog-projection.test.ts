@@ -1,34 +1,29 @@
-import { describe, expect, it } from "vite-plus/test";
+import { expect, it } from "vite-plus/test";
 import { modelCatalogEntry } from "../test/model-catalog";
 import { evaluateModelCatalog } from "./model-catalog-projection";
 
-describe("evaluateModelCatalog spend limit", () => {
-	it("denies only the models whose provider is over its limit, with the reason", () => {
-		const entries = [
-			modelCatalogEntry("azure-openai/sample-economy"),
-			modelCatalogEntry("azure-openai/sample-frontier"),
-		];
-		const models = evaluateModelCatalog(entries, {
-			wiredProviders: new Set(["azure-openai"]),
-			entitlement: {
-				configured: true,
-				active: true,
-				status: "active",
-				code: null,
-			},
-			tedi: null,
-			callerAuthorityModelRefs: null,
-			spendLimitReached: new Map([
-				[entries[0]!.ref, { detail: "Azure reached its monthly spend limit." }],
-			]),
-		});
-		expect(models[0]).toMatchObject({
-			allowed: false,
-			deniedBy: {
-				filter: "provider_spend_limit",
-				detail: "Azure reached its monthly spend limit.",
-			},
-		});
-		expect(models[1]?.allowed).toBe(true);
+it("denies only the model ref marked over its spend limit", () => {
+	const economy = modelCatalogEntry("azure-openai/sample-economy");
+	const frontier = modelCatalogEntry("azure-openai/sample-frontier");
+	const detail = "Monthly budget exhausted";
+	const models = evaluateModelCatalog([economy, frontier], {
+		wiredProviders: new Set(["azure-openai"]),
+		entitlement: {
+			configured: true,
+			active: true,
+			status: "active",
+			code: null,
+		},
+		tedi: null,
+		callerAuthorityModelRefs: null,
+		spendLimitReached: new Map([[economy.ref, { detail }]]),
 	});
+	expect(models).toMatchObject([
+		{
+			ref: economy.ref,
+			allowed: false,
+			deniedBy: { filter: "provider_spend_limit", detail },
+		},
+		{ ref: frontier.ref, allowed: true },
+	]);
 });
