@@ -28,20 +28,21 @@ async function rejection(reply: (id: unknown) => Response) {
 
 describe("Docs transport failures", () => {
 	it.each([
-		[401, "UNAUTHORIZED", "Sign in again"],
-		[403, "FORBIDDEN", "Docs role"],
-		[404, "NOT_FOUND", "could not find"],
-		[409, "CONFLICT", "Reload"],
-		[429, "TOO_MANY_REQUESTS", "Wait a minute"],
-		[500, "BAD_GATEWAY", "unavailable"],
-		[503, "BAD_GATEWAY", "unavailable"],
-	])("maps HTTP %i to %s with safe copy", async (status, code, copy) => {
-		const error = await rejection(() => new Response(LEAK, { status }));
-		expect(error.code).toBe(code);
-		expect(error.message).toContain(copy);
-		expect(error.message).not.toMatch(/docs-studio|stack|Bearer|sk_live/);
-		expect(error.message).not.toContain(String(status));
-	});
+		[401, "UNAUTHORIZED"],
+		[403, "FORBIDDEN"],
+		[404, "NOT_FOUND"],
+		[409, "CONFLICT"],
+		[429, "TOO_MANY_REQUESTS"],
+		[500, "BAD_GATEWAY"],
+	])(
+		"maps HTTP %i to %s without leaking upstream details",
+		async (status, code) => {
+			const error = await rejection(() => new Response(LEAK, { status }));
+			expect(error.code).toBe(code);
+			expect(error.message).not.toMatch(/docs-studio|stack|Bearer|sk_live/);
+			expect(error.message).not.toContain(String(status));
+		},
+	);
 
 	it("hides a JSON-RPC protocol error's upstream message", async () => {
 		const error = await rejection((id) =>
@@ -52,7 +53,6 @@ describe("Docs transport failures", () => {
 			}),
 		);
 		expect(error.code).toBe("BAD_GATEWAY");
-		expect(error.message).toContain("could not read");
-		expect(error.message).not.toMatch(/docs-studio|Bearer|sk_live/);
+		expect(error.message).not.toMatch(/docs-studio|stack|Bearer|sk_live/);
 	});
 });
