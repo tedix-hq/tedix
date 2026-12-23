@@ -22,11 +22,13 @@ import {
 import { tediCallCosts } from "../schema/tedi-usage";
 import { workflowRunLedger } from "../schema/workflow-runs";
 import {
-	D1_RETENTION_PAGE_ROWS,
-	D1RetentionPolicyCutoff,
-	D1RetentionTableSpec,
+	type D1RetentionPolicyCutoff,
 	retentionExpiredPredicate,
 } from "./d1-retention";
+import {
+	D1_RETENTION_PAGE_ROWS,
+	type D1RetentionTableSpec,
+} from "./d1-retention-tables";
 import { movableArtifactIds } from "./d1-retention-artifact-pins";
 import { d1RetentionRowId } from "./d1-retention-copy";
 import { D1RetentionRow, rowFingerprint } from "./d1-retention-rows";

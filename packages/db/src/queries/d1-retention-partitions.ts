@@ -15,11 +15,11 @@ import {
 	type LogArchivePartition,
 } from "../utils/log-archive";
 import type { ParquetColumnSpec } from "../utils/parquet-schema";
+import type { D1RetentionPolicyCutoff } from "./d1-retention";
 import {
 	D1_RETENTION_PAGE_ROWS,
-	D1RetentionPolicyCutoff,
-	D1RetentionTableSpec,
-} from "./d1-retention";
+	type D1RetentionTableSpec,
+} from "./d1-retention-tables";
 import * as retentionArchive from "./d1-retention-archive";
 import { D1RetentionCursor, D1RetentionRow } from "./d1-retention-rows";
 

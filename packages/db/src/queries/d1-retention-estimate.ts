@@ -6,12 +6,14 @@ import { coreStore } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import { d1RetentionPolicies } from "../schema/d1-retention";
 import {
-	D1_RETENTION_SAMPLE_ROWS,
-	D1RetentionCutoff,
-	D1RetentionPolicyCutoff,
-	D1RetentionTableSpec,
+	type D1RetentionCutoff,
+	type D1RetentionPolicyCutoff,
 	isD1RetentionExpired,
 } from "./d1-retention";
+import {
+	D1_RETENTION_SAMPLE_ROWS,
+	type D1RetentionTableSpec,
+} from "./d1-retention-tables";
 import { hasD1RetentionExpiredRows } from "./d1-retention-rows";
 
 export interface D1RetentionBacklogEstimate {

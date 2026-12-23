@@ -30,7 +30,7 @@ import {
 import { getCallCosts } from "../tedi-usage";
 import { getDailySpendRate } from "../tedi-usage-spend";
 import { listScheduledWorkflowUsageBySkill } from "../skill-runs/reports";
-import { getD1RetentionTableSpec } from "../d1-retention";
+import { getD1RetentionTableSpec } from "../d1-retention-tables";
 import { readD1RetentionPage } from "../d1-retention-rows";
 import {
 	deleteD1RetentionRows,

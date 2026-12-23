@@ -20,7 +20,8 @@ import {
 	readFilteredArchiveRows,
 	readLogStoresAndArchives,
 } from "../utils/log-store";
-import { D1_RETENTION_TABLES, d1RetentionCutoff } from "./d1-retention";
+import { d1RetentionCutoff } from "./d1-retention";
+import { D1_RETENTION_TABLES } from "./d1-retention-tables";
 import type { DbQueryClient } from "../query-client";
 
 import {

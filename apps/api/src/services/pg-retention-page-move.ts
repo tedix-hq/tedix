@@ -3,8 +3,8 @@ import {
 	d1RetentionEffectiveKeepDays,
 	type D1RetentionPolicyCutoff,
 	d1RetentionPolicyCutoff,
-	getD1RetentionTableSpec,
 } from "@tedix/db/queries/d1-retention";
+import { getD1RetentionTableSpec } from "@tedix/db/queries/d1-retention-tables";
 import {
 	d1RetentionRowId,
 	expandD1RetentionAuditRefs,

@@ -4,11 +4,11 @@ import { coreTable } from "../core-store/client";
 import { coreStore } from "../core-store/dialect";
 import { tedis as schemaTedis } from "../schema/tedis";
 import {
-	D1_RETENTION_TABLES,
 	d1RetentionEffectiveKeepDays,
 	d1RetentionPolicyCutoff,
 	listActiveD1RetentionPolicies,
 } from "./d1-retention";
+import { D1_RETENTION_TABLES } from "./d1-retention-tables";
 import {
 	D1RetentionEstimateDeadlineError,
 	estimateD1RetentionBacklog,

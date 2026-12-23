@@ -27,15 +27,17 @@ import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { schemaDdl } from "../test/schema-ddl";
 import {
-	D1_RETENTION_TABLES,
 	d1RetentionCutoff,
 	d1RetentionEffectiveKeepDays,
 	d1RetentionPolicyCutoff,
 	d1RetentionPolicyProblem,
-	getD1RetentionTableSpec,
 	isD1RetentionExpired,
 	listActiveD1RetentionPolicies,
 } from "./d1-retention";
+import {
+	D1_RETENTION_TABLES,
+	getD1RetentionTableSpec,
+} from "./d1-retention-tables";
 import {
 	d1RetentionCursor,
 	hasD1RetentionExpiredRows,

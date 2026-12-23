@@ -5,7 +5,7 @@ import { coreTable } from "../core-store/client";
 import { anyIds, indexedIdPredicates } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import { auditMetadataRefs as schemaAuditMetadataRefs } from "../schema/audit-metadata-refs";
-import { D1RetentionTableSpec } from "./d1-retention";
+import type { D1RetentionTableSpec } from "./d1-retention-tables";
 import { D1RetentionRow, tableColumnNames } from "./d1-retention-rows";
 
 // ============================================================================

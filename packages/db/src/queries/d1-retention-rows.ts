@@ -12,13 +12,15 @@ import { tediCallCosts } from "../schema/tedi-usage";
 import { MCP_TELEMETRY_ACTIONS } from "../utils/audit-telemetry";
 import {
 	auditRetentionRanges,
-	D1_RETENTION_PAGE_ROWS,
-	D1_RETENTION_TABLES,
-	D1RetentionPolicyCutoff,
-	D1RetentionTableSpec,
+	type D1RetentionPolicyCutoff,
 	retentionExpiredPredicate,
 	retentionTimestamp,
 } from "./d1-retention";
+import {
+	D1_RETENTION_PAGE_ROWS,
+	D1_RETENTION_TABLES,
+	type D1RetentionTableSpec,
+} from "./d1-retention-tables";
 export function tableColumnNames(tableSpec: D1RetentionTableSpec): string[] {
 	return Object.values(getColumns(tableSpec.table))
 		.filter((column) => !(column as AnySQLiteColumn).generated)

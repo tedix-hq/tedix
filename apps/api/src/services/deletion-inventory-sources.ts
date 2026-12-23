@@ -4,7 +4,7 @@ import type {
 	DeletionInventoryTarget,
 } from "@tedix/api-contract/schemas/deletion-inventory";
 import { agentMemoryProfileName } from "@tedix/api-contract/utils/agent-memory";
-import { D1_RETENTION_TABLES } from "@tedix/db/queries/d1-retention";
+import { D1_RETENTION_TABLES } from "@tedix/db/queries/d1-retention-tables";
 import { D1_ARCHIVE_RECEIPT_FAMILY } from "./d1-retention-archive-receipts";
 import { agentMemoryOrgProfileName } from "../integrations/cloudflare/agent-memory";
 import { getLogStores } from "@tedix/db/log-stores";

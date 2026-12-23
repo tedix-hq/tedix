@@ -3,9 +3,11 @@ import {
 	type D1RetentionPolicyCutoff,
 	d1RetentionPolicyCutoff,
 	d1RetentionPolicyProblem,
+} from "@tedix/db/queries/d1-retention";
+import {
 	type D1RetentionTableSpec,
 	getD1RetentionTableSpec,
-} from "@tedix/db/queries/d1-retention";
+} from "@tedix/db/queries/d1-retention-tables";
 import {
 	type D1RetentionCursor,
 	hasD1RetentionExpiredRows,

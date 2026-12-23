@@ -27,10 +27,10 @@ import {
 	d1RetentionEffectiveKeepDays,
 	d1RetentionPolicyCutoff,
 	d1RetentionPolicyProblem,
-	getD1RetentionTableSpec,
 	isD1RetentionExpired,
 	listActiveD1RetentionPolicies,
 } from "@tedix/db/queries/d1-retention";
+import { getD1RetentionTableSpec } from "@tedix/db/queries/d1-retention-tables";
 import {
 	hasD1RetentionTenantColumn,
 	readD1RetentionRow,

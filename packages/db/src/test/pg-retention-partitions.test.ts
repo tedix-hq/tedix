@@ -8,10 +8,8 @@ import {
 	retentionPartitionDdlOptions,
 	retentionPartitionOfStatement,
 } from "../schema-pg/retention-partitions";
-import {
-	d1RetentionPolicyCutoff,
-	getD1RetentionTableSpec,
-} from "../queries/d1-retention";
+import { d1RetentionPolicyCutoff } from "../queries/d1-retention";
+import { getD1RetentionTableSpec } from "../queries/d1-retention-tables";
 import {
 	dropPgRetentionPartition,
 	ensurePgRetentionPartitions,

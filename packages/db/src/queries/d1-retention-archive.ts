@@ -2,7 +2,7 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { getColumns } from "drizzle-orm";
 import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import type { ParquetColumnSpec } from "../utils/parquet-schema";
-import type { D1RetentionTableSpec } from "./d1-retention";
+import type { D1RetentionTableSpec } from "./d1-retention-tables";
 
 /** Return `[currentMonth, ...next monthsAhead]` in UTC `YYYY-MM` form. */
 export function upcomingRetentionMonths(now: Date, monthsAhead = 2): string[] {

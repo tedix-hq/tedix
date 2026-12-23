@@ -7,7 +7,7 @@ import {
 } from "./organization-domains";
 /** oRPC organizations router: CRUD, provisioning, features and the router assembly. */
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
-import { getD1RetentionTableSpec } from "@tedix/db/queries/d1-retention";
+import { getD1RetentionTableSpec } from "@tedix/db/queries/d1-retention-tables";
 import { withOrg } from "../org-scope";
 import {
 	getDataResidency,

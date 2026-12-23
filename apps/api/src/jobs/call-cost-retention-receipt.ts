@@ -2,8 +2,8 @@ import type { DbClient } from "@tedix/db/client";
 import {
 	d1RetentionPolicyCutoff,
 	d1RetentionPolicyProblem,
-	getD1RetentionTableSpec,
 } from "@tedix/db/queries/d1-retention";
+import { getD1RetentionTableSpec } from "@tedix/db/queries/d1-retention-tables";
 import {
 	CALL_COST_RETENTION_SAMPLE_LIMIT,
 	type CallCostRetentionSampleCursor,

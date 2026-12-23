@@ -8,7 +8,7 @@ import { memoryFacts as schemaMemoryFacts } from "../schema/memory-facts";
 import { osGadgetExecutions as schemaOsGadgetExecutions } from "../schema/os-gadget-executions";
 import { tediArtifacts as schemaTediArtifacts } from "../schema/tedi-artifacts";
 import { workEvidence as schemaWorkEvidence } from "../schema/work-evidence";
-import { D1_RETENTION_PAGE_ROWS } from "./d1-retention";
+import { D1_RETENTION_PAGE_ROWS } from "./d1-retention-tables";
 
 /** `/runs/<id>/` segments of a `skill://` URI; the trailing slash is implied. */
 function skillUriRunIds(uri: unknown): string[] {

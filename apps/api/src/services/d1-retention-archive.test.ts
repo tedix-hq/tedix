@@ -3,10 +3,8 @@ import { readFileSync, readdirSync } from "node:fs";
 import { sql } from "drizzle-orm";
 import { postgresClientView } from "@tedix/db/core-store/client";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
-import {
-	D1_RETENTION_TABLES,
-	d1RetentionPolicyCutoff,
-} from "@tedix/db/queries/d1-retention";
+import { d1RetentionPolicyCutoff } from "@tedix/db/queries/d1-retention";
+import { D1_RETENTION_TABLES } from "@tedix/db/queries/d1-retention-tables";
 import {
 	listSettledCallCostsToArchive,
 	readD1RetentionPage,

@@ -8,7 +8,8 @@ import { tediRuntimeEvents as schemaTediRuntimeEvents } from "../schema/runtime-
 import { type TenantScope, normalizeTenantScope } from "../tenant-scope";
 import { findLogArchiveRow } from "../utils/log-archive";
 import { overlappingLogPartitions } from "../utils/log-store";
-import { D1_RETENTION_TABLES, d1RetentionCutoff } from "./d1-retention";
+import { d1RetentionCutoff } from "./d1-retention";
+import { D1_RETENTION_TABLES } from "./d1-retention-tables";
 
 export type TediRuntimeEventRow = typeof schemaTediRuntimeEvents.$inferSelect;
 export type TediRuntimeEventInsert =

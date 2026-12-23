@@ -1,11 +1,13 @@
 import type { D1RetentionArchiveReceipt } from "@tedix/api-contract/schemas/d1-retention-archive";
 import {
-	D1_RETENTION_PAGE_ROWS,
-	D1_RETENTION_TABLES,
 	type D1RetentionPolicyCutoff,
-	type D1RetentionTableSpec,
 	isD1RetentionExpired,
 } from "@tedix/db/queries/d1-retention";
+import {
+	D1_RETENTION_PAGE_ROWS,
+	D1_RETENTION_TABLES,
+	type D1RetentionTableSpec,
+} from "@tedix/db/queries/d1-retention-tables";
 import {
 	acknowledgeSettledCallCostArchive,
 	D1_RETENTION_PLATFORM_ARCHIVE_OWNER,

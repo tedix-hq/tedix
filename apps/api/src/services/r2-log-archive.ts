@@ -15,7 +15,7 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import {
 	type D1RetentionTableSpec,
 	getD1RetentionTableSpec,
-} from "@tedix/db/queries/d1-retention";
+} from "@tedix/db/queries/d1-retention-tables";
 import { type D1RetentionRow } from "@tedix/db/queries/d1-retention-rows";
 import {
 	hydrateRetentionArchiveRow,

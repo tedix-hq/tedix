@@ -47,11 +47,8 @@ import {
 	searchAuditEvents,
 } from "./audit/search";
 import { moveRoutineAuditEventsToLogs } from "./audit/compaction";
-import {
-	d1RetentionPolicyCutoff,
-	getD1RetentionTableSpec,
-	isD1RetentionExpired,
-} from "./d1-retention";
+import { d1RetentionPolicyCutoff, isD1RetentionExpired } from "./d1-retention";
+import { getD1RetentionTableSpec } from "./d1-retention-tables";
 import { readD1RetentionPage } from "./d1-retention-rows";
 import { deleteD1RetentionRows } from "./d1-retention-guards";
 import {

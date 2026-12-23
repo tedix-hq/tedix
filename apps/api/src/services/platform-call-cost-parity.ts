@@ -5,11 +5,11 @@ import type {
 import type { DbClient } from "@tedix/db/client";
 import { readBillingProviderReconciliation } from "@tedix/db/queries/billing/provider-reconciliation";
 import {
-	D1_RETENTION_TABLES,
 	d1RetentionEffectiveKeepDays,
 	d1RetentionPolicyProblem,
 	readCallCostRetentionPolicy,
 } from "@tedix/db/queries/d1-retention";
+import { D1_RETENTION_TABLES } from "@tedix/db/queries/d1-retention-tables";
 import {
 	D1_RETENTION_PLATFORM_ARCHIVE_OWNER,
 	type D1RetentionRow,

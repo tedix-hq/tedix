@@ -1,7 +1,5 @@
-import {
-	d1RetentionPolicyCutoff,
-	getD1RetentionTableSpec,
-} from "@tedix/db/queries/d1-retention";
+import { d1RetentionPolicyCutoff } from "@tedix/db/queries/d1-retention";
+import { getD1RetentionTableSpec } from "@tedix/db/queries/d1-retention-tables";
 import { expandD1RetentionAuditRefs } from "@tedix/db/queries/d1-retention-copy";
 import {
 	countPgRetentionPartitionRows,
