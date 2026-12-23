@@ -223,6 +223,71 @@ describe("getAppsBySlugsWithTools", () => {
 		});
 	});
 
+	it("isolates and orders visible catalog entries for each app and its alias", async () => {
+		const { client, engine } = await fixture();
+		await engine.exec(`
+			INSERT INTO organizations (id, name, slug) VALUES ('org-catalog', 'Catalog', 'catalog');
+			INSERT INTO catalog.app_catalog (id, name, connector_type, last_synced_at) VALUES
+				('catalog-one', 'One', 'mcp', '2026-10-21'),
+				('catalog-two', 'Two', 'mcp', '2026-10-21');
+			INSERT INTO apps (id, organization_id, slug, name, catalog_app_id) VALUES
+				('app-one', 'org-catalog', 'one', 'One', 'catalog-one'),
+				('app-two', 'org-catalog', 'two', 'Two', 'catalog-two'),
+				('app-alias', 'org-catalog', 'alias', 'Alias', 'catalog-two');
+		`);
+		// Both catalogs reuse the same natural keys and insert them out of order.
+		for (const catalogId of ["catalog-one", "catalog-two"]) {
+			await engine.exec(`
+				INSERT INTO catalog.app_catalog_mcp_resources (id, catalog_app_id, uri, removed_at, detected_at, last_seen_at) VALUES
+					('${catalogId}-resource-zeta', '${catalogId}', 'fictional://zeta', NULL, '2026-10-21', '2026-10-21'),
+					('${catalogId}-resource-removed', '${catalogId}', 'fictional://removed', '2026-10-22', '2026-10-21', '2026-10-21'),
+					('${catalogId}-resource-alpha', '${catalogId}', 'fictional://alpha', NULL, '2026-10-21', '2026-10-21');
+				INSERT INTO catalog.app_catalog_mcp_resource_templates (id, catalog_app_id, name, uri_template, removed_at, detected_at, last_seen_at) VALUES
+					('${catalogId}-template-zeta', '${catalogId}', 'zeta', 'fictional://first/{id}', NULL, '2026-10-21', '2026-10-21'),
+					('${catalogId}-template-removed', '${catalogId}', 'removed', 'fictional://removed/{id}', '2026-10-22', '2026-10-21', '2026-10-21'),
+					('${catalogId}-template-alpha', '${catalogId}', 'alpha', 'fictional://last/{id}', NULL, '2026-10-21', '2026-10-21');
+				INSERT INTO catalog.app_catalog_mcp_prompts (id, catalog_app_id, prompt_name, removed_at, detected_at, last_seen_at) VALUES
+					('${catalogId}-prompt-zeta', '${catalogId}', 'zeta', NULL, '2026-10-21', '2026-10-21'),
+					('${catalogId}-prompt-removed', '${catalogId}', 'removed', '2026-10-22', '2026-10-21', '2026-10-21'),
+					('${catalogId}-prompt-alpha', '${catalogId}', 'alpha', NULL, '2026-10-21', '2026-10-21');
+			`);
+		}
+
+		const requests = [
+			["two", "catalog-two"],
+			["one", "catalog-one"],
+			["alias", "catalog-two"],
+		] as const;
+		const results = await getAppsBySlugsWithTools(
+			client,
+			requests.map(([slug]) => ({ slug, includeTools: false })),
+		);
+		expect(results).toMatchObject(
+			requests.map(([slug, catalogId]) => ({
+				app: { slug },
+				catalogMcp: { id: catalogId },
+				catalogResources: [
+					{ id: `${catalogId}-resource-alpha`, uri: "fictional://alpha" },
+					{ id: `${catalogId}-resource-zeta`, uri: "fictional://zeta" },
+				],
+				catalogResourceTemplates: [
+					{
+						id: `${catalogId}-template-alpha`,
+						uriTemplate: "fictional://last/{id}",
+					},
+					{
+						id: `${catalogId}-template-zeta`,
+						uriTemplate: "fictional://first/{id}",
+					},
+				],
+				catalogPrompts: [
+					{ id: `${catalogId}-prompt-alpha`, promptName: "alpha" },
+					{ id: `${catalogId}-prompt-zeta`, promptName: "zeta" },
+				],
+			})),
+		);
+	});
+
 	it("returns an empty batch without touching the database", async () => {
 		const { client } = await fixture(() => {
 			throw new Error("An empty batch must not query the database");
