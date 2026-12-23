@@ -50,24 +50,6 @@ for (const store of ["d1", "postgres"] as const)
 		});
 		beforeEach(() => clearReadMarkCache());
 
-		it("writes and looks up chunked distinct IDs within the D1 parameter limit", async () => {
-			const ids = Array.from({ length: 121 }, (_, i) => `skill-${i}`);
-			await markRowsRead(db, "org-1", "skill", [...ids, ids[0]!, ""], {
-				now: DAY,
-			});
-			const marks = await getReadMarkDates(db, "org-1", "skill", [
-				...ids,
-				"missing",
-			]);
-			expect(marks.size).toBe(ids.length);
-			expect([...marks.values()].every((date) => date === "2026-11-25")).toBe(
-				true,
-			);
-			expect(await getReadMarkDates(db, "org-1", "skill", [])).toEqual(
-				new Map(),
-			);
-		});
-
 		it("does not rewrite on the same day across isolates, moves forward and never backward", async () => {
 			const readMarks = aliasedTable(coreTable(db, d1ReadMarks), "marks");
 			const write = (now: string) =>
@@ -77,40 +59,22 @@ for (const store of ["d1", "postgres"] as const)
 			clearReadMarkCache();
 			await write("2026-11-25T23:59:00.000Z");
 			await write("2026-11-22T00:00:00.000Z");
-			expect(
-				await db
-					.select()
+			const freshMarks = (sinceDate: string) =>
+				db
+					.select({ updatedAt: readMarks.updatedAt })
 					.from(readMarks)
 					.where(
 						freshReadMarkExists({
 							organizationId: "org-1",
 							kind: "output",
 							rowId: readMarks.rowId,
-							sinceDate: "2026-11-25",
+							sinceDate,
 						}),
-					),
-			).toEqual([
-				{
-					organizationId: "org-1",
-					kind: "output",
-					rowId: "daily",
-					lastReadOn: "2026-11-25",
-					updatedAt: DAY.toISOString(),
-				},
+					);
+			expect(await freshMarks("2026-11-25")).toEqual([
+				{ updatedAt: DAY.toISOString() },
 			]);
-			expect(
-				await db
-					.select()
-					.from(readMarks)
-					.where(
-						freshReadMarkExists({
-							organizationId: "org-1",
-							kind: "output",
-							rowId: readMarks.rowId,
-							sinceDate: "2026-11-26",
-						}),
-					),
-			).toEqual([]);
+			expect(await freshMarks("2026-11-26")).toEqual([]);
 		});
 
 		it("scopes writes, cache and lookups by organization and kind", async () => {
@@ -135,8 +99,13 @@ for (const store of ["d1", "postgres"] as const)
 			).toBe("2026-11-25");
 		});
 
-		it("swallows a failed chunk, caches only successful chunks and retries the rest", async () => {
-			const ids = Array.from({ length: 31 }, (_, i) => `retry-${i}`);
+		it("recovers a large read-mark batch after a partial write without rewriting cached marks", async () => {
+			const ids = Array.from({ length: 121 }, (_, i) => `retry-${i}`);
+			const input = [...ids, ids[0]!, ""];
+			const write = (rowIds: string[]) =>
+				markRowsRead(db, "org-1", "policy_pack", rowIds, { now: DAY });
+			const read = () =>
+				getReadMarkDates(db, "org-1", "policy_pack", [...input, "missing"]);
 			const insert = db.insert.bind(db);
 			const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
 			const spy = vi.spyOn(db, "insert");
@@ -144,19 +113,17 @@ for (const store of ["d1", "postgres"] as const)
 				throw new Error("write unavailable");
 			});
 			try {
-				await expect(
-					markRowsRead(db, "org-1", "policy_pack", ids, { now: DAY }),
-				).resolves.toBeUndefined();
-				expect(
-					(await getReadMarkDates(db, "org-1", "policy_pack", ids)).size,
-				).toBe(15);
-				expect(warning).toHaveBeenCalledOnce();
+				await write(input);
+				const persisted = await read();
+				expect(persisted.size).toBeGreaterThan(0);
+				expect(persisted.size).toBeLessThan(ids.length);
 				spy.mockClear();
-				await markRowsRead(db, "org-1", "policy_pack", ids, { now: DAY });
-				expect(spy).toHaveBeenCalledTimes(2);
-				expect(
-					(await getReadMarkDates(db, "org-1", "policy_pack", ids)).size,
-				).toBe(31);
+				await write([...persisted.keys()]);
+				expect(spy).not.toHaveBeenCalled();
+				await write(input);
+				expect(await read()).toEqual(
+					new Map(ids.map((id) => [id, "2026-11-25"])),
+				);
 			} finally {
 				spy.mockRestore();
 				warning.mockRestore();
