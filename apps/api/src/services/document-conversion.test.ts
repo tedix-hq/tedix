@@ -14,8 +14,6 @@ const mocks = vi.hoisted(() => ({ policy: vi.fn() }));
 vi.mock("@tedix/db/queries/runner-policy", async (original) => ({
 	...(await original<Record<string, unknown>>()),
 	getOrganizationRunnerPolicy: mocks.policy,
-	getTedixCreditsOff: async (_db: unknown, organizationId: string) =>
-		(await mocks.policy(_db, organizationId))?.tedixCredits === "off",
 }));
 vi.mock("@tedix/db/queries/organization-secrets", async (original) => ({
 	...(await original<Record<string, unknown>>()),
@@ -95,10 +93,7 @@ describe("document conversion admission", () => {
 		const { convert, ai, receipts } = await setup({
 			providers: ownWorkersAi(),
 		});
-		const fetchImpl = vi.fn(async (url: string | URL | Request) => {
-			expect(String(url)).toBe(
-				"https://api.cloudflare.com/client/v4/accounts/fictional-account/ai/tomarkdown",
-			);
+		const fetchImpl = vi.fn<typeof fetch>(async () => {
 			return Response.json({
 				success: true,
 				result: [
@@ -109,7 +104,7 @@ describe("document conversion admission", () => {
 					},
 				],
 			});
-		}) as unknown as typeof fetch;
+		});
 
 		const converted = await convert("workspace-file", {
 			fetchImpl,
@@ -122,11 +117,12 @@ describe("document conversion admission", () => {
 			payer: "tenant",
 		});
 		expect(ai.toMarkdown).not.toHaveBeenCalled();
-		expect(
-			(fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls[0]![1],
-		).toMatchObject({
-			headers: { Authorization: "Bearer fictional-workers-key" },
-		});
+		expect(fetchImpl).toHaveBeenCalledExactlyOnceWith(
+			"https://api.cloudflare.com/client/v4/accounts/fictional-account/ai/tomarkdown",
+			expect.objectContaining({
+				headers: { Authorization: "Bearer fictional-workers-key" },
+			}),
+		);
 		expect(await receipts()).toEqual([
 			{
 				gateway_id: "provider-document",
@@ -156,13 +152,11 @@ describe("document conversion admission", () => {
 		await expect(
 			convert("workspace-file", { fetchImpl, nowMs: () => NOW }),
 		).resolves.toMatchObject({ providerId: "tedix/workers-ai" });
-		expect(warn).toHaveBeenCalledWith(
-			"Document conversion provider call failed",
-			{
-				providerId: "key/workers-ai",
-				exception: { type: "TypeError", cause: { type: "Error" } },
-			},
-		);
+		expect(warn).toHaveBeenCalledExactlyOnceWith(expect.any(String), {
+			providerId: "key/workers-ai",
+			exception: { type: "TypeError", cause: { type: "Error" } },
+		});
+		expect(warn.mock.calls[0]![0]).not.toContain("Private");
 	});
 
 	it("aborts the REST fetch without sending the PDF to a fallback provider", async () => {
@@ -188,8 +182,9 @@ describe("document conversion admission", () => {
 			nowMs: () => NOW,
 		});
 
-		expect(await started.promise).toBe(controller.signal);
+		const requestSignal = await started.promise;
 		controller.abort(new DOMException("Timed out", "TimeoutError"));
+		expect(requestSignal?.aborted).toBe(true);
 		await expect(conversion).rejects.toBe(controller.signal.reason);
 		expect(ai.toMarkdown).not.toHaveBeenCalled();
 		expect(await receipts()).toEqual([]);
@@ -205,7 +200,7 @@ describe("document conversion admission", () => {
 				VALUES ('spent', $1, 'provider-test:spent', 'provider-test', $2, '@cf/meta/llama', 'workers-ai', 'kernel', 'key/workers-ai:test', 1.5, 1)`,
 			[ORG, new Date(NOW - 60_000).toISOString()],
 		);
-		const fetchImpl = vi.fn() as unknown as typeof fetch;
+		const fetchImpl = vi.fn<typeof fetch>();
 
 		const refused = await convert("drive-pdf", {
 			fetchImpl,
