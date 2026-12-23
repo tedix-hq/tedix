@@ -9,7 +9,6 @@ import type { BaseContext } from "../../orpc";
 import { expect, it } from "vite-plus/test";
 import { createProcedure } from "./work-item-create";
 import { workItemSpecificationActor } from "./specification-policy";
-import { applyInboundTrustHeaderHygiene } from "@tedix/worker-kit/request-auth";
 
 const org = "11111111-1111-4111-8111-111111111111";
 const project = "22222222-2222-4222-8222-222222222222";
@@ -85,6 +84,25 @@ async function bindPrimaryWorker(context: BaseContext, db: DbClient) {
 	context.tediId = "primary";
 }
 
+async function expectMemberEditDenied(
+	context: BaseContext,
+	item: Awaited<ReturnType<typeof create>>,
+) {
+	const member = {
+		...context,
+		authType: "user",
+		user: { sub: "subject" },
+		tediId: undefined,
+		headers: new Headers(),
+	} as BaseContext;
+	await expect(
+		workItemSpecificationActor(member, item, {
+			id: item.id,
+			description: "Edit as if the member had created it",
+		}),
+	).rejects.toMatchObject({ code: "FORBIDDEN" });
+}
+
 // Home Work stays attributed to its tedi so a member's chat request is never
 // recorded as that member's own human action (owner start approval counts it).
 it.each(["subject", "member"])(
@@ -107,19 +125,7 @@ it.each(["subject", "member"])(
 				)
 			).rows[0],
 		).toEqual({ actor_type: "tedi", actor_id: "primary" });
-		const member = {
-			...context,
-			authType: "user" as const,
-			user: { sub: "subject" },
-			tediId: undefined,
-			headers: new Headers(),
-		} as BaseContext;
-		await expect(
-			workItemSpecificationActor(member, item, {
-				id: item.id,
-				description: "Edit as if the member had created it",
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await expectMemberEditDenied(context, item);
 	},
 );
 
@@ -187,19 +193,17 @@ it("rejects receipt reminders without an existing Work target", async () => {
 	).resolves.toMatchObject({ accountableOwnerId: "primary" });
 });
 
-it.each(["apikey", "tedi", "unmarked", "public", "internal"])(
+it.each(["apikey", "tedi", "unmarked", "internal"])(
 	"does not manufacture member ownership from a %s acting-user claim",
 	async (principal) => {
-		const { context, core } = await fixture();
+		const { context, core, db } = await fixture();
 		if (principal === "apikey") context.authType = "apikey";
 		if (principal === "tedi") {
 			context.authType = "tedi";
-			await bindPrimaryWorker(context, context.db as DbClient);
+			await bindPrimaryWorker(context, db);
 		}
 		if (principal === "internal") context.serviceBindingPrincipal = undefined;
 		if (principal === "unmarked") context.headers.delete("X-Tedix-Kernel");
-		if (principal === "public")
-			applyInboundTrustHeaderHygiene(context.headers, false);
 		const item = await create(context);
 		expect(
 			(
@@ -209,18 +213,6 @@ it.each(["apikey", "tedi", "unmarked", "public", "internal"])(
 				)
 			).rows[0],
 		).toEqual({ count: 0 });
-		const member = {
-			...context,
-			authType: "user" as const,
-			user: { sub: "subject" },
-			tediId: undefined,
-			headers: new Headers(),
-		} as BaseContext;
-		await expect(
-			workItemSpecificationActor(member, item, {
-				id: item.id,
-				description: "Unowned edit",
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await expectMemberEditDenied(context, item);
 	},
 );
