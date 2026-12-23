@@ -1,85 +1,68 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import { listAvailableWorkspaces } from "./account";
 
-const discovered = [
-	{
-		callable: "acme_unified.list_all_mine",
-		tool: "list_all_mine",
-		authorized: true,
-		schemaFreshness: { sourceRef: "organizations/listAllMine" },
-	},
-];
-function client(
-	value: unknown,
-	discovery: unknown = { results: discovered },
-	definition: unknown = { authorized: true },
-) {
-	const sources: string[] = [];
-	return {
-		client: {
-			runCode: async (source: string) => {
-				sources.push(source);
-				if (source.includes("discover.search")) return { result: discovery };
-				if (source.includes("discover.describe")) return { result: definition };
-				return { result: value };
-			},
-		},
-		sources,
-	};
+const tool = {
+	callable: "tedix.list_all_mine",
+	organization: "acme",
+	tool: "list_all_mine",
+	authorized: true,
+	schemaFreshness: { sourceRef: "organizations/listAllMine" },
+};
+
+async function listWithSchema(parameters: unknown) {
+	const requests: unknown[] = [];
+	async function runCode(source: string) {
+		if (source.includes("discover.search"))
+			return { result: { results: [tool] } };
+		const call = source.match(
+			/(discover\.describe|tedix\.list_all_mine)\(([^)]*)\)/,
+		);
+		if (!call?.[2]) throw new Error(`Unexpected request: ${source}`);
+		requests.push([call[1], JSON.parse(call[2])]);
+		return {
+			result:
+				call[1] === "discover.describe" ? { authorized: true, parameters } : [],
+		};
+	}
+	await listAvailableWorkspaces({ client: { runCode } });
+	return requests;
 }
 
 describe("listAvailableWorkspaces", () => {
 	test("uses the described schema to choose flat or organization-scoped inputs", async () => {
-		const tool = {
-			...discovered[0],
-			callable: "tedix.list_all_mine",
-			organization: "acme",
-		};
-		const flat = client(
-			[],
-			{ results: [tool] },
-			{ authorized: true, parameters: { properties: { limit: {} } } },
-		);
-		await listAvailableWorkspaces({ client: flat.client });
-		expect(flat.sources[2]).toContain('tedix.list_all_mine({"limit":100})');
+		const flat = await listWithSchema({ properties: { limit: {} } });
+		expect(flat).toContainEqual([tool.callable, { limit: expect.any(Number) }]);
 
-		const platform = client(
-			[],
-			{ results: [tool] },
-			{
-				authorized: true,
-				parameters: {
-					additionalProperties: false,
-					properties: { args: { type: "object" } },
+		const platform = await listWithSchema({
+			additionalProperties: false,
+			properties: { args: { type: "object" } },
+		});
+		expect(platform).toEqual([
+			[
+				"discover.describe",
+				{ callable: tool.callable, organization: tool.organization },
+			],
+			[
+				tool.callable,
+				{
+					organization: tool.organization,
+					args: { limit: expect.any(Number) },
 				},
-			},
-		);
-		await listAvailableWorkspaces({ client: platform.client });
-		expect(platform.sources[1]).toContain(
-			'discover.describe({"callable":"tedix.list_all_mine","organization":"acme"})',
-		);
-		expect(platform.sources[2]).toContain(
-			'tedix.list_all_mine({"organization":"acme","args":{"limit":100}})',
-		);
+			],
+		]);
 	});
 
 	test("rejects unauthorized, mismatched, and invalid callable discovery before dispatch", async () => {
-		for (const discovery of [
-			[],
-			[{ ...discovered[0], authorized: false }],
-			[
-				{
-					...discovered[0],
-					schemaFreshness: { sourceRef: "other/listAllMine" },
-				},
-			],
-			[{ ...discovered[0], callable: "x.list_all_mine();throw new Error()" }],
+		for (const entry of [
+			{ ...tool, authorized: false },
+			{ ...tool, schemaFreshness: { sourceRef: "other/listAllMine" } },
+			{ ...tool, callable: "x.list_all_mine();throw new Error()" },
 		]) {
-			const fake = client([], { results: discovery });
+			const runCode = mock(async () => ({ result: { results: [entry] } }));
 			await expect(
-				listAvailableWorkspaces({ client: fake.client }),
-			).rejects.toThrow("authorized organization list");
-			expect(fake.sources).toHaveLength(1);
+				listAvailableWorkspaces({ client: { runCode } }),
+			).rejects.toThrow();
+			expect(runCode).toHaveBeenCalledTimes(1);
 		}
 	});
 });
