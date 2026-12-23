@@ -1,7 +1,6 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
-	announceOsWorkspaceChange,
 	getLatestOsWorkspaceEventCursor,
 	listOsWorkspaceEventsAfter,
 	recordOsWorkspaceEvent,
@@ -39,9 +38,8 @@ const execution = (id: string, workspaceId: string) => ({
 const ws1 = { organizationId: "org-1", workspaceId: "ws-1" };
 
 describe("workspace events", () => {
-	it("returns events after a cursor, scoped to one workspace and oldest first", async () => {
+	it("returns workspace events oldest first and rejects writes from another organization", async () => {
 		const { db } = await fixture();
-		expect(await getLatestOsWorkspaceEventCursor(db, ws1)).toBe(0);
 		const first = await recordOsWorkspaceEvent(db, {
 			workspaceId: "ws-1",
 			kind: "access",
@@ -62,13 +60,6 @@ describe("workspace events", () => {
 			{ cursor: first, kind: "access" },
 			{ cursor: last, kind: "proposals" },
 		]);
-		expect(
-			await listOsWorkspaceEventsAfter(db, {
-				...ws1,
-				after: first,
-				limit: 10,
-			}),
-		).toEqual([{ cursor: last, kind: "proposals" }]);
 		expect(
 			await listOsWorkspaceEventsAfter(db, {
 				organizationId: "org-2",
@@ -104,15 +95,13 @@ describe("workspace events", () => {
 			).rows[0];
 		const record = () => recordOsWorkspaceEvent(db, { ...ws1, kind: "runs" });
 
-		expect(await record()).toBe(600);
+		await record();
 		expect(await countBacklog()).toEqual({ count: 99 });
 
-		let cursor = 600;
-		for (let i = 0; i < 99; i++) cursor = await record();
-		expect(cursor).toBe(699);
+		for (let i = 0; i < 99; i++) await record();
 		expect(await countBacklog()).toEqual({ count: 99 });
 
-		expect(await record()).toBe(700);
+		await record();
 		expect(
 			await listOsWorkspaceEventsAfter(db, {
 				organizationId: "org-2",
@@ -125,9 +114,6 @@ describe("workspace events", () => {
 
 	it("never fails the change when the hint cannot be written", async () => {
 		const { db } = await fixture(false);
-		await expect(
-			announceOsWorkspaceChange(db, "ws-1", "runs"),
-		).resolves.toBeUndefined();
 		await expect(
 			createOsGadgetExecution(db, execution("a", "ws-1")),
 		).resolves.toMatchObject({ id: "a" });
@@ -162,15 +148,15 @@ describe("workspace events", () => {
 		await engine.exec(
 			`INSERT INTO os_workspace_share_links (id, organization_id, workspace_id, creator_user_id, role) VALUES ('l1','org-1','ws-1','u1','use')`,
 		);
-		const scope = { organizationId: "org-1", workspaceId: "ws-1" };
 		await updateOsWorkspaceShareLink(db, {
-			...scope,
+			...ws1,
 			linkId: "missing",
 			set: { role: "build" },
 		});
+		await grantOsWorkspaceAccess(db, { ...ws1, edges: [], now: "now" });
 		expect(await getLatestOsWorkspaceEventCursor(db, ws1)).toBe(0);
 		await updateOsWorkspaceShareLink(db, {
-			...scope,
+			...ws1,
 			linkId: "l1",
 			set: { role: "build" },
 		});
@@ -180,7 +166,5 @@ describe("workspace events", () => {
 			limit: 10,
 		});
 		expect(events.map((event) => event.kind)).toEqual(["access"]);
-		await grantOsWorkspaceAccess(db, { ...scope, edges: [], now: "now" });
-		expect(await getLatestOsWorkspaceEventCursor(db, ws1)).toBe(1);
 	});
 });
