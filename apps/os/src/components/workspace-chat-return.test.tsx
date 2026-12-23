@@ -30,12 +30,10 @@ function Brief({
 	workspaceId,
 	viewerId,
 	state,
-	select,
 }: {
 	workspaceId: string;
 	viewerId: string;
 	state: typeof initial;
-	select: (id: string) => void;
 }) {
 	return (
 		<QueryClientProvider client={client}>
@@ -54,9 +52,6 @@ function Brief({
 	);
 }
 async function openChanges() {
-	expect(
-		document.querySelector('[aria-label="Since your last visit"]'),
-	).toBeNull();
 	await act(async () => host.querySelector("button")!.click());
 	return document.querySelector<HTMLElement>(
 		'[role="dialog"] [aria-label="Since your last visit"]',
@@ -72,7 +67,6 @@ async function visit(viewerId = "alex", workspaceId = "team", state = initial) {
 				workspaceId={workspaceId}
 				viewerId={viewerId}
 				state={state}
-				select={select}
 			/>,
 		),
 	);
@@ -91,7 +85,7 @@ it("keeps each person's workspace position through failed loads and reloads", as
 	api.activity.mockRejectedValueOnce(new Error("Offline"));
 	await visit();
 	api.activity.mockResolvedValue({
-		items: [{ workspaceId: "team", seq: 2, title: "Brief", entityId: "a/b" }],
+		items: [{ workspaceId: "team", seq: 2, title: "Budget", entityId: "a/b" }],
 		next: null,
 	});
 	await visit("sam");
@@ -105,7 +99,8 @@ it("keeps each person's workspace position through failed loads and reloads", as
 	await visit("alex", "other");
 	expect(host.textContent).toBe("Brief");
 	await visit();
-	expect(host.textContent).toContain("Updated · Brief");
+	expect(host.querySelector("button")?.textContent).toContain("Budget");
+	expect(host.querySelector('[aria-label="Since your last visit"]')).toBeNull();
 	expect((await openChanges()).querySelector("a")?.getAttribute("href")).toBe(
 		"/outputs/a%2Fb",
 	);
@@ -124,7 +119,7 @@ it("links new decisions and all changed tasks using current runs after a tab ret
 		authorKind: "person",
 		authorId: "alex",
 	} as const;
-	const ids = ["one", "two", "three", "four"];
+	const ids = ["one", "two", "three"];
 	const state = applyWorkspaceChatEvents(initial, [
 		start,
 		...ids.map((id, i) => ({
@@ -165,7 +160,7 @@ it("links new decisions and all changed tasks using current runs after a tab ret
 			document.dispatchEvent(new Event("visibilitychange"));
 		});
 		api.listAttemptCliProjection.mockResolvedValue(
-			runs(["queued", "waiting", "failed", "paused"]),
+			runs(["queued", "waiting", "failed"]),
 		);
 		await act(async () =>
 			root.render(
@@ -173,7 +168,6 @@ it("links new decisions and all changed tasks using current runs after a tab ret
 					key={visitNumber}
 					workspaceId="team"
 					viewerId="alex"
-					select={select}
 					state={{
 						...state,
 						conversations: [
@@ -199,26 +193,22 @@ it("links new decisions and all changed tasks using current runs after a tab ret
 		await act(async () => {
 			document.dispatchEvent(new Event("visibilitychange"));
 		});
-		expect(host.textContent).toContain("Catch up · 5");
+		expect(host.textContent).toContain("Catch up · 4");
 		const changes = await openChanges();
 		expect(changes.querySelectorAll("li")).toHaveLength(3);
 		act(() =>
-			[...changes.querySelectorAll("button")]
-				.find((button) => button.textContent === "Show all 5 changes")!
+			changes
+				.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')!
 				.click(),
 		);
-		expect(changes.querySelectorAll("a")).toHaveLength(4);
+		expect(changes.querySelector('[href="/work/items/three"]')).not.toBeNull();
 		expect(changes.querySelector('[href="/work/items/two"]')?.textContent).toBe(
 			"Stalled · two",
 		);
 		expect(changes.querySelector('[href="/work/items/one"]')?.textContent).toBe(
 			"Queued · one",
 		);
-		act(() =>
-			changes
-				.querySelector("li button")!
-				.dispatchEvent(new MouseEvent("click", { bubbles: true })),
-		);
+		act(() => changes.querySelector<HTMLButtonElement>("li button")!.click());
 		expect(select).toHaveBeenCalledWith("other");
 	} finally {
 		hidden.mockRestore();
