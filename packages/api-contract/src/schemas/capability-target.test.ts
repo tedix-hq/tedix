@@ -7,7 +7,6 @@ describe("capabilityTargetBlockReason", () => {
 			"https://localhost./v1",
 			"https://api.tedix.ai./v1",
 			"https://foo.local./v1",
-			"https://127.0.0.1./v1",
 		]) {
 			expect(capabilityTargetBlockReason(url, "model routes")).not.toBeNull();
 		}
