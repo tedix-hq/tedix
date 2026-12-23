@@ -15,7 +15,6 @@ const mocks = vi.hoisted(() => ({
 	events: vi.fn(),
 	dispose: vi.fn(),
 	retired: vi.fn(),
-	reopened: vi.fn(),
 }));
 vi.mock("@/lib/api", () => {
 	// Only the two collaborator reads are real here. Every other API path is a
@@ -39,10 +38,7 @@ vi.mock("@/lib/capability-lifecycle", () => ({
 	disposeOsCapabilities: mocks.dispose,
 }));
 vi.mock("@/components/shared-workspace-page", () => ({
-	SharedWorkspacePage: function SharedWorkspacePage() {
-		useEffect(() => mocks.reopened(), []);
-		return <div>Reopened workspace</div>;
-	},
+	SharedWorkspacePage: () => <div>Reopened workspace</div>,
 }));
 import {
 	WorkspaceAccessBoundary,
@@ -81,13 +77,8 @@ describe("open workspace permission changes", () => {
 			}).queryKey,
 			{ role: "build", leave: "organization" },
 		);
-		const container = document.createElement("div"),
-			root = createRoot(container);
-		const mount = vi.fn();
-		function PrivateCanvas() {
-			mount();
-			return <div>Private Canvas</div>;
-		}
+		const root = createRoot(document.createElement("div"));
+		const PrivateCanvas = vi.fn(() => null);
 		try {
 			await act(async () => {
 				root.render(
@@ -99,8 +90,7 @@ describe("open workspace permission changes", () => {
 				);
 				await vi.advanceTimersByTimeAsync(1);
 			});
-			expect(mount).not.toHaveBeenCalled();
-			expect(container.textContent).not.toContain("Private Canvas");
+			expect(PrivateCanvas).not.toHaveBeenCalled();
 		} finally {
 			act(() => root.unmount());
 			client.clear();
