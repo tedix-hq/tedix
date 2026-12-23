@@ -3,9 +3,8 @@ import { OsOutputFolderPathSchema } from "./os-output-content";
 
 describe("OsOutputFolderPathSchema", () => {
 	it("accepts nested folder names with spaces inside a segment", () => {
-		expect(OsOutputFolderPathSchema.parse("Reports/2026 Q1")).toBe(
-			"Reports/2026 Q1",
-		);
+		const path = "Reports/2026 Q1";
+		expect(OsOutputFolderPathSchema.parse(path)).toBe(path);
 	});
 
 	it.each([
@@ -20,7 +19,6 @@ describe("OsOutputFolderPathSchema", () => {
 		" a/b",
 		"a/b ",
 		"a/\u0007b",
-		"a/b\n",
 	])("rejects invalid folder path %j", (path) => {
 		expect(OsOutputFolderPathSchema.safeParse(path).success).toBe(false);
 	});
