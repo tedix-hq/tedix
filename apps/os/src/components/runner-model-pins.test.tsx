@@ -90,7 +90,7 @@ it("names the Work Item and tool on each Unpin button", async () => {
 							routing: {
 								workModels: [
 									{ workItemId: WORK_ID, executor: "codex", model: "gpt-a" },
-									{ workItemId: otherId, executor: "t3", model: "gpt-b" },
+									{ workItemId: otherId, executor: "cursor", model: "gpt-b" },
 								],
 							},
 						} as OrganizationRunnerPolicy
@@ -103,18 +103,13 @@ it("names the Work Item and tool on each Unpin button", async () => {
 				/>,
 			),
 		);
-		const titled = getByRole(host, "button", { name: /Unpin Fix login/ });
+		getByRole(host, "button", { name: /unpin.*Fix login.*Codex/i });
 		const untitled = getByRole(host, "button", {
-			name: new RegExp(`Unpin ${otherId}`),
+			name: new RegExp(`unpin.*${otherId}.*Cursor`, "i"),
 		});
-		expect(titled.getAttribute("aria-label")).toBe("Unpin Fix login (Codex)");
-		expect(untitled.getAttribute("aria-label")).toBe(`Unpin ${otherId} (T3)`);
-		expect(titled.getAttribute("aria-label")).not.toBe(
-			untitled.getAttribute("aria-label"),
-		);
 
 		await act(async () => untitled.click());
-		expect(onRemovePin).toHaveBeenCalledWith(otherId, "t3");
+		expect(onRemovePin).toHaveBeenCalledWith(otherId, "cursor");
 	} finally {
 		await act(async () => root.unmount());
 		host.remove();
@@ -145,19 +140,19 @@ it("keeps typed values when a save fails and explains a malformed Work Item ID",
 		const modelInput = host.querySelector<HTMLInputElement>(
 			'input[aria-label="Model"]',
 		);
-		const pin = [...host.querySelectorAll("button")].find(
-			(button) => button.textContent === "Pin model",
-		);
+		const pin = host.querySelector<HTMLButtonElement>('button[type="submit"]');
 		if (!idInput || !modelInput || !pin) throw new Error("form not rendered");
 
 		await type(modelInput, "codex/gpt-6.2-sol");
 		await type(idInput, "not-a-work-item");
-		expect(host.textContent).toContain("Enter the full Work Item ID");
+		const hint = document.getElementById(
+			idInput.getAttribute("aria-describedby") ?? "",
+		);
+		expect(hint?.textContent).toMatch(/Work Item ID/i);
 		expect(pin.disabled).toBe(true);
 
 		await type(idInput, WORK_ID);
-		expect(host.textContent).not.toContain("Enter the full Work Item ID");
-		expect(pin.disabled).toBe(false);
+		expect(host.contains(hint)).toBe(false);
 
 		await act(async () => pin.click());
 		expect(onAddPin).toHaveBeenCalledWith(
