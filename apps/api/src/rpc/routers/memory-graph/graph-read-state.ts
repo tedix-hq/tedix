@@ -129,25 +129,6 @@ export function toOptimizationSignalStatus(
 		: undefined;
 }
 
-// =============================================================================
-// ASSEMBLE CONTEXT
-// =============================================================================
-
-// NOTE: The Home kernel does NOT call this handler on the per-turn path.
-// It uses the bounded relevance blend in kernel/context-assembly.ts
-// (assembleHomeContext: one org-scoped D1 search, fail-soft,
-// ahead of the static getTopPlatformFacts top-N). Explicit graph assembly
-// rechecks the D1-owned projection and GDS freshness on every request; when
-// admission fails it degrades to D1 without graph-derived boosts.
-export async function getContextAssemblyGraphClient(
-	context: BaseContext,
-): Promise<GraphClient | undefined> {
-	const { graphClient, meta } = await getGraphReadState(context, {
-		requiresGds: true,
-	});
-	return meta.degraded ? undefined : (graphClient ?? undefined);
-}
-
 export // =============================================================================
 // GRAPH DB QUERIES (Neo4j-powered)
 // =============================================================================

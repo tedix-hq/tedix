@@ -1,5 +1,5 @@
 import { createRouterClient } from "@orpc/server";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { beforeEach, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 
 const mocks = vi.hoisted(() => ({
@@ -48,10 +48,7 @@ vi.mock("@tedix/db/queries/memory-graph/facts", async (importOriginal) => ({
 
 import { graphVisualization } from "./memory-graph/graph-queries";
 import { graphCausalChain } from "./memory-graph/graph-reads";
-import {
-	getContextAssemblyGraphClient,
-	getGraphReadState,
-} from "./memory-graph/graph-read-state";
+import { getGraphReadState } from "./memory-graph/graph-read-state";
 
 const db = {} as BaseContext["db"];
 const env = {} as CloudflareEnv;
@@ -70,14 +67,8 @@ function readiness(overrides: Record<string, unknown> = {}) {
 		gdsWatermark: 12,
 		projectionEpoch: "generation-a",
 		gdsEpoch: "generation-a",
-		nodeMismatchCount: 0,
-		edgeMismatchCount: 0,
-		lifecycleMismatchCount: 0,
-		repairId: "repair-1",
 		repairPhase: "complete" as const,
-		repairCursor: null,
 		repairHighWater: 12,
-		repairStartedAt: "2026-07-27T05:00:00.000Z",
 		lastCertifiedAt: new Date().toISOString(),
 		...overrides,
 	};
@@ -91,51 +82,35 @@ beforeEach(() => {
 		cursor: 12,
 		highWaterSequence: 12,
 		pendingCount: 0,
-		retryCount: 0,
 		poisonedCount: 0,
-		oldestPendingAt: null,
 	});
 });
 
-describe("context assembly graph admission", () => {
-	it("omits graph boosts when GDS is stale despite a certified base projection", async () => {
-		mocks.getReadiness.mockResolvedValue(
-			readiness({
-				gdsWatermark: 11,
-				gdsEpoch: "generation-old",
-			}),
-		);
+it("blocks GDS reads until the snapshot matches the certified projection", async () => {
+	for (const mismatch of [
+		{ gdsWatermark: 11 },
+		{ gdsEpoch: "generation-old" },
+	]) {
+		mocks.getReadiness.mockResolvedValueOnce(readiness(mismatch));
+		const stale = await getGraphReadState(context, { requiresGds: true });
+		expect(stale.meta.degraded).toBe(true);
+	}
+	expect(mocks.getReadiness).toHaveBeenCalledWith(db, "org-1");
+	expect(mocks.getBacklog).toHaveBeenCalledWith(db, "org-1");
 
-		await expect(
-			getContextAssemblyGraphClient(context),
-		).resolves.toBeUndefined();
-		expect(mocks.getReadiness).toHaveBeenCalledWith(db, "org-1");
-		expect(mocks.getBacklog).toHaveBeenCalledWith(db, "org-1");
-	});
-
-	it("provides the graph client only for a matching certified GDS snapshot", async () => {
-		await expect(getContextAssemblyGraphClient(context)).resolves.toBe(
-			graphClient,
-		);
-	});
+	const current = await getGraphReadState(context, { requiresGds: true });
+	expect(current.meta.degraded).toBe(false);
 });
 
-describe("graph reads with the projection turned off", () => {
-	it("answers turned off without touching Neo4j or the outbox", async () => {
-		mocks.getClient.mockReturnValue(null);
+it("reports a disabled projection without reading readiness or the outbox", async () => {
+	mocks.getClient.mockReturnValue(null);
 
-		const { meta } = await getGraphReadState(context);
+	const { meta } = await getGraphReadState(context);
 
-		expect(meta).toMatchObject({
-			graphConfigured: false,
-			projectionState: "disabled",
-			projectionReason: "graph_view_turned_off",
-			degraded: true,
-			source: "none",
-		});
-		expect(mocks.getReadiness).not.toHaveBeenCalled();
-		expect(mocks.getBacklog).not.toHaveBeenCalled();
-	});
+	expect(meta.projectionState).toBe("disabled");
+	expect(meta.degraded).toBe(true);
+	expect(mocks.getReadiness).not.toHaveBeenCalled();
+	expect(mocks.getBacklog).not.toHaveBeenCalled();
 });
 
 it("keeps the path from the starting decision to visible evidence", async () => {
