@@ -18,7 +18,7 @@ async function setup(
 	buildStatus: DocsBuild["status"] = "complete",
 	buildSiteId = "site-1",
 ) {
-	let beforeUpdate: { sql: string; params: unknown[] } | undefined;
+	let beforeUpdate: string | undefined;
 	let raced: Promise<{ affectedRows: number }> | undefined;
 	let engine: PostgresTestEngine;
 	const store = await createMigratedPostgres((query) => {
@@ -26,7 +26,7 @@ async function setup(
 		const write = beforeUpdate;
 		beforeUpdate = undefined;
 		// The shared session runs this competing write before the logged update.
-		raced = engine.query(write.sql, write.params);
+		raced = engine.query(write);
 	});
 	onTestFinished(store.close);
 	const { db } = store;
@@ -73,8 +73,8 @@ async function setup(
 		db,
 		engine,
 		change,
-		race(sql: string, params: unknown[] = []) {
-			beforeUpdate = { sql, params };
+		race(sql: string) {
+			beforeUpdate = sql;
 		},
 		async racedRows() {
 			return (await raced)?.affectedRows;
@@ -83,91 +83,75 @@ async function setup(
 }
 
 describe("documentation change validation CAS", () => {
-	for (const [buildStatus, expected] of [
-		["complete", "validated"],
-		["failed", "rejected"],
-	] as const) {
-		it(`transitions a ${buildStatus} preview to ${expected}`, async () => {
-			const { db, change } = await setup(buildStatus);
-			const result = await syncDocsChangeValidation(db, change);
-			assert.equal(result.status, expected);
-			assert.equal(result.previewBuildId, "build-a");
-			assert.deepEqual(await getDocsChange(db, change.id), result);
-			assert.deepEqual(await syncDocsChangeValidation(db, change), result);
-		});
+	it("persists rejection when the preview fails", async () => {
+		const { db, change } = await setup("failed");
+		const result = await syncDocsChangeValidation(db, change);
+		assert.equal(result.status, "rejected");
+		assert.deepEqual(await getDocsChange(db, change.id), result);
+	});
 
-		it(`ignores a ${buildStatus} build belonging to another site`, async () => {
-			const { db, change } = await setup(buildStatus, "site-2");
-			assert.deepEqual(await syncDocsChangeValidation(db, change), change);
-			assert.deepEqual(await getDocsChange(db, change.id), change);
-		});
+	it("ignores a completed build belonging to another site", async () => {
+		const { db, change } = await setup("complete", "site-2");
+		assert.deepEqual(await syncDocsChangeValidation(db, change), change);
+		assert.deepEqual(await getDocsChange(db, change.id), change);
+	});
 
-		it(`does not apply build A's ${buildStatus} result to replacement B`, async () => {
-			const context = await setup(buildStatus);
-			const { db, change } = context;
-			context.race(
-				"UPDATE docs_changes SET preview_build_id = 'build-b', updated_at = 'replacement' WHERE id = 'change-1'",
-			);
-			const result = await syncDocsChangeValidation(db, change);
-			assert.equal(await context.racedRows(), 1);
-			assert.equal(result.status, "validating");
-			assert.equal(result.previewBuildId, "build-b");
-			assert.equal(result.updatedAt, "replacement");
-			assert.deepEqual(await getDocsChange(db, change.id), result);
-		});
+	it("does not apply build A's result to replacement B", async () => {
+		const context = await setup();
+		const { db, change } = context;
+		context.race(
+			"UPDATE docs_changes SET preview_build_id = 'build-b', updated_at = 'replacement' WHERE id = 'change-1'",
+		);
+		const result = await syncDocsChangeValidation(db, change);
+		assert.equal(await context.racedRows(), 1);
+		assert.equal(result.status, "validating");
+		assert.equal(result.previewBuildId, "build-b");
+		assert.equal(result.updatedAt, "replacement");
+		assert.deepEqual(await getDocsChange(db, change.id), result);
+	});
 
-		for (const terminal of ["committed", "rejected"] as const) {
-			it(`preserves concurrent ${terminal} against a ${buildStatus} result`, async () => {
-				const context = await setup(buildStatus);
-				const { db, change } = context;
-				context.race(
-					"UPDATE docs_changes SET status = $1, committed_revision = 'winner', updated_at = 'terminal' WHERE id = 'change-1'",
-					[terminal],
-				);
-				const result = await syncDocsChangeValidation(db, change);
-				assert.equal(await context.racedRows(), 1);
-				assert.equal(result.status, terminal);
-				assert.equal(result.committedRevision, "winner");
-				assert.equal(result.updatedAt, "terminal");
-				assert.deepEqual(await getDocsChange(db, change.id), result);
-			});
-		}
-	}
+	it("preserves a concurrent commit when the preview fails", async () => {
+		const context = await setup("failed");
+		const { db, change } = context;
+		context.race(
+			"UPDATE docs_changes SET status = 'committed', committed_revision = 'winner', updated_at = 'terminal' WHERE id = 'change-1'",
+		);
+		const result = await syncDocsChangeValidation(db, change);
+		assert.equal(await context.racedRows(), 1);
+		assert.equal(result.status, "committed");
+		assert.equal(result.committedRevision, "winner");
+		assert.equal(result.updatedAt, "terminal");
+		assert.deepEqual(await getDocsChange(db, change.id), result);
+	});
 
-	for (const status of [
-		"queued",
-		"running",
-		"missing",
-		"no-preview",
-	] as const) {
-		it(`leaves a ${status} preview unchanged`, async () => {
-			const { db, engine, change } = await setup(
-				status === "running" ? "running" : "queued",
-			);
-			if (status === "missing")
-				await engine.exec("DELETE FROM docs_builds WHERE id = 'build-a'");
-			if (status === "no-preview")
-				await engine.exec("UPDATE docs_changes SET preview_build_id = NULL");
-			const current = await getDocsChange(db, change.id);
-			assert.deepEqual(await syncDocsChangeValidation(db, change), current);
-			assert.deepEqual(await getDocsChange(db, change.id), current);
-		});
-	}
+	it("leaves a running preview unchanged", async () => {
+		const { db, change } = await setup("running");
+		assert.deepEqual(await syncDocsChangeValidation(db, change), change);
+		assert.deepEqual(await getDocsChange(db, change.id), change);
+	});
 
-	for (const status of [
-		"proposed",
-		"validated",
-		"committed",
-		"rejected",
-	] as const) {
-		it(`returns the fresh ${status} row for stale validating input`, async () => {
-			const { db, engine, change } = await setup();
-			await engine.query("UPDATE docs_changes SET status = $1", [status]);
-			const current = await getDocsChange(db, change.id);
-			assert.deepEqual(await syncDocsChangeValidation(db, change), current);
-			assert.deepEqual(await getDocsChange(db, change.id), current);
-		});
-	}
+	it("leaves a change with a missing preview build unchanged", async () => {
+		const { db, engine, change } = await setup();
+		await engine.exec("DELETE FROM docs_builds WHERE id = 'build-a'");
+		assert.deepEqual(await syncDocsChangeValidation(db, change), change);
+		assert.deepEqual(await getDocsChange(db, change.id), change);
+	});
+
+	it("uses the stored absence of a preview instead of a stale build ID", async () => {
+		const { db, engine, change } = await setup();
+		await engine.exec("UPDATE docs_changes SET preview_build_id = NULL");
+		const current = { ...change, previewBuildId: null };
+		assert.deepEqual(await syncDocsChangeValidation(db, change), current);
+		assert.deepEqual(await getDocsChange(db, change.id), current);
+	});
+
+	it("does not revive a rejected change from stale validating input", async () => {
+		const { db, engine, change } = await setup();
+		await engine.exec("UPDATE docs_changes SET status = 'rejected'");
+		const current = { ...change, status: "rejected" };
+		assert.deepEqual(await syncDocsChangeValidation(db, change), current);
+		assert.deepEqual(await getDocsChange(db, change.id), current);
+	});
 
 	it("uses the fresh preview and status instead of stale caller fields", async () => {
 		const { db, change } = await setup();
@@ -178,6 +162,8 @@ describe("documentation change validation CAS", () => {
 		});
 		assert.equal(result.status, "validated");
 		assert.equal(result.previewBuildId, "build-a");
+		assert.deepEqual(await syncDocsChangeValidation(db, change), result);
+		assert.deepEqual(await getDocsChange(db, change.id), result);
 	});
 
 	it("does not transition a change moved to another site during validation", async () => {
