@@ -1,101 +1,45 @@
-import { afterEach, expect, test } from "bun:test";
+import { expect, mock, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startExternalAgentSession } from "./external-agent-session-start";
 
-const organizationId = "11111111-1111-4111-8111-111111111111";
-const principalId = "33333333-3333-4333-8333-333333333333";
-const sessionId = "44444444-4444-4444-8444-444444444444";
-const url = "https://gateway.example.test/mcp";
-const envKeys = [
-	"TEDIX_CONFIG_DIR",
-	"TEDIX_ORGANIZATION",
-	"TEDIX_EXTERNAL_AGENT",
-	"TEDIX_EXTERNAL_AGENT_PRINCIPAL_ID",
-	"TEDIX_AGENT_KEY",
-	"TEDIX_AGENT_SESSION",
-] as const;
-const savedEnv = Object.fromEntries(
-	envKeys.map((key) => [key, process.env[key]]),
-);
-const dirs: string[] = [];
-
-afterEach(() => {
-	for (const key of envKeys) {
-		if (savedEnv[key] === undefined) delete process.env[key];
-		else process.env[key] = savedEnv[key];
-	}
-	for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true });
-});
-
-function setup() {
+test("TEDIX_AGENT_KEY cannot enroll a cloud agent without the owner", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "tedix-cloud-auth-"));
-	dirs.push(dir);
-	Object.assign(process.env, {
+	const env = {
 		TEDIX_CONFIG_DIR: dir,
+		TEDIX_LANE_AGENT_STORE: "",
 		TEDIX_AGENT_SESSION: "codex:cloud-test-session",
-	});
-	return dir;
-}
-
-function exchange(token: string) {
-	return Response.json({
-		session: {
-			id: sessionId,
-			organizationId,
-			principalId,
-			externalSessionKey: "codex:cloud-test-session",
-			harness: "codex",
-			harnessVersion: "1.2.3",
-			modelProvider: "example",
-			modelId: "test-model",
-			modelVersion: "test-version",
-			identitySource: "explicit",
-			status: "active",
-			creditEligible: true,
-			startedAt: "2026-10-20T00:00:00.000Z",
-			lastSeenAt: "2026-10-20T00:00:00.000Z",
-			endedAt: null,
-			metadata: {},
-		},
-		credential: {
-			accessToken: token,
-			clientRecordId: "test-client",
-			expiresIn: 120,
-			mcpServerUrl: url,
-		},
-	});
-}
-
-const startOptions = {
-	workspace: "cloud",
-	mcpUrl: url,
-	harness: "codex",
-	harnessVersion: "1.2.3",
-	modelProvider: "example",
-	modelId: "test-model",
-	modelVersion: "test-version",
-};
-
-test("TEDIX_AGENT_KEY no longer enrolls a cloud agent without the owner", async () => {
-	const dir = setup();
-	Object.assign(process.env, {
-		TEDIX_ORGANIZATION: organizationId,
+		TEDIX_ORGANIZATION: "11111111-1111-4111-8111-111111111111",
 		TEDIX_EXTERNAL_AGENT: "cloud-test",
-		TEDIX_EXTERNAL_AGENT_PRINCIPAL_ID: principalId,
+		TEDIX_EXTERNAL_AGENT_PRINCIPAL_ID: "33333333-3333-4333-8333-333333333333",
 		TEDIX_AGENT_KEY: "bootstrap-secret",
-	});
-	let exchanges = 0;
-	await expect(
-		startExternalAgentSession({
-			...startOptions,
-			fetch: async () => {
-				exchanges++;
-				return exchange("bearer");
-			},
-		}),
-	).rejects.toThrow();
-	expect(exchanges).toBe(0);
-	expect(existsSync(join(dir, "external-agents.json"))).toBe(false);
+	};
+	const savedEnv = Object.keys(env).map(
+		(key) => [key, process.env[key]] as const,
+	);
+	try {
+		Object.assign(process.env, env);
+		const fetch = mock(async () => new Response(null));
+		await expect(
+			startExternalAgentSession({
+				workspace: "cloud",
+				mcpUrl: "https://gateway.example.test/mcp",
+				harness: "codex",
+				harnessVersion: "1.2.3",
+				modelProvider: "example",
+				modelId: "test-model",
+				modelVersion: "test-version",
+				fetch,
+			}),
+		).rejects.toThrow(/signed-in owner/i);
+		expect(fetch).not.toHaveBeenCalled();
+		expect(existsSync(join(dir, "external-agents.json"))).toBe(false);
+	} finally {
+		for (const [key, value] of savedEnv) {
+			if (value === undefined) delete process.env[key];
+			else process.env[key] = value;
+		}
+		rmSync(dir, { recursive: true });
+	}
 });
