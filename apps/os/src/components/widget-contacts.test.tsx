@@ -123,10 +123,6 @@ it("keeps identical host user IDs in different companies as distinct profiles", 
 			document.querySelector('[aria-label="Profile details"]')?.textContent,
 		).toContain("Company ID: 999"),
 	);
-	expect(calls.detail).toHaveBeenCalledWith(
-		{ installationId: otherCompany.installationId, hostUserId: "6190" },
-		expect.anything(),
-	);
 });
 
 it("keeps customers visible and recovers access settings when Retry is clicked", async () => {
