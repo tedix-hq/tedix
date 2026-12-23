@@ -464,7 +464,7 @@ it("settles a deploy blocker atomically and waits for the named Ship event", asy
 				workVersion: 1,
 				contractVersion: 1,
 				outcomeText,
-				blocked: { kind: "deploy", commitSha, surface: "api" },
+				blocked: { kind: "deploy", commitSha, surface: "core-copy" },
 			},
 		},
 	};
@@ -493,13 +493,13 @@ it("settles a deploy blocker atomically and waits for the named Ship event", asy
 		branch: "main",
 		green: true,
 		sha: commitSha,
-		surface: "api",
+		surface: "core-copy",
 		now: observedAt,
 	};
 	const laterSha = "b".repeat(40);
 	for (const [label, unrelated] of [
 		["failed deploy", { green: false }],
-		["wrong surface", { surface: "os" }],
+		["wrong surface", { surface: "archive-lake" }],
 		["unproven commit", { sha: laterSha }],
 	] as const) {
 		await settleRecoveredRepositoryShipObservations(db, {
