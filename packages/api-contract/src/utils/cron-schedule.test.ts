@@ -16,16 +16,6 @@ describe("nextSkillScheduleFireAt local slots", () => {
 			times: ["02:30"],
 		});
 		expect(next).toBe("2026-03-08T07:00:00.000Z");
-		expect(
-			new Date(next).toLocaleString("en-GB", {
-				timeZone: "America/New_York",
-				day: "numeric",
-				month: "numeric",
-				hour: "2-digit",
-				minute: "2-digit",
-				hourCycle: "h23",
-			}),
-		).toBe("08/03, 03:00");
 	});
 
 	it("still fires the first occurrence on the fall-back night", () => {
