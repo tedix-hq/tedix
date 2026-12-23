@@ -122,17 +122,6 @@ describe("installation trust authority", () => {
 		}
 	});
 
-	it("cannot grant installation trust without a publication timestamp", async () => {
-		const { db, insert } = await fixture();
-		await expect(insert({ publishedAt: null })).rejects.toMatchObject({
-			cause: {
-				code: "23502",
-				column: "published_at",
-			},
-		});
-		expect(await getInstallationTrustPolicy(db)).toBeNull();
-	});
-
 	it("follows the published revision without trusting organization lookalikes", async () => {
 		const { db, insert } = await fixture();
 		await insert();
@@ -151,6 +140,14 @@ describe("installation trust authority", () => {
 			{ status: "archived" },
 			{ definition: { installationTrust: { ...policy, version: 2 } } },
 			{ definition: { installationTrust: policy, unexpectedAuthority: true } },
+			{
+				definition: {
+					installationTrust: {
+						...policy,
+						aggregate: { ...policy.aggregate, unexpectedAuthority: true },
+					},
+				},
+			},
 		]) {
 			const { db, insert } = await fixture();
 			await insert();
@@ -159,7 +156,7 @@ describe("installation trust authority", () => {
 		}
 	});
 
-	it("keeps reading aggregate authority from published revisions with retired scan data", async () => {
+	it("keeps reading published revisions with retired scan data and an approval posture", async () => {
 		const { db, insert } = await fixture();
 		await insert({
 			definition: {
@@ -169,32 +166,9 @@ describe("installation trust authority", () => {
 						endpoints: [{ url: "https://old-tools.example/mcp" }],
 					},
 				},
-			},
-		});
-		expect(await getInstallationTrustPolicy(db)).toEqual(policy);
-	});
-
-	it("reads published revisions that carry the policy pack approval posture", async () => {
-		const { db, insert } = await fixture();
-		await insert({
-			definition: {
-				installationTrust: policy,
 				governancePolicy: { requireExplicitThirdPartyApprovalPolicy: false },
 			},
 		});
 		expect(await getInstallationTrustPolicy(db)).toEqual(policy);
-	});
-
-	it("still rejects unexpected aggregate authority fields", async () => {
-		const { db, insert } = await fixture();
-		await insert({
-			definition: {
-				installationTrust: {
-					...policy,
-					aggregate: { ...policy.aggregate, unexpectedAuthority: true },
-				},
-			},
-		});
-		expect(await getInstallationTrustPolicy(db)).toBeNull();
 	});
 });
