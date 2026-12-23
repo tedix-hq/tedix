@@ -11,13 +11,11 @@ test("only verified Bun archives are reused, and corrupt cache entries are repla
 	const cache = await mkdtemp(join(tmpdir(), "tedix-bun-cache-test-"));
 	const bytes = Buffer.from("pinned Bun archive");
 	const digest = `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
-	let requests = 0;
 	let body = Buffer.from("incomplete download");
 	const server = Bun.serve({
 		hostname: "127.0.0.1",
 		port: 0,
 		fetch() {
-			requests++;
 			return new Response(body);
 		},
 	});
@@ -29,11 +27,11 @@ test("only verified Bun archives are reused, and corrupt cache entries are repla
 		assert.deepEqual(await readdir(cache), []);
 		body = bytes;
 		assert.deepEqual(await downloadBun(server.url.href, digest, cache), bytes);
+		const [archive] = await readdir(cache);
+		await writeFile(join(cache, archive), "corrupt archive");
 		assert.deepEqual(await downloadBun(server.url.href, digest, cache), bytes);
-		assert.equal(requests, 2);
-		await writeFile(join(cache, `${digest.slice(7)}.zip`), "corrupt archive");
+		await server.stop(true);
 		assert.deepEqual(await downloadBun(server.url.href, digest, cache), bytes);
-		assert.equal(requests, 3);
 	} finally {
 		server.stop(true);
 		await rm(cache, { recursive: true, force: true });
