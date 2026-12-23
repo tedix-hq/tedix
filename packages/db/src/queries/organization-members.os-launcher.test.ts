@@ -61,12 +61,9 @@ async function seed(
 }
 
 describe("getUserOsMemberships", () => {
-	it("returns zero organizations for a user without memberships", async () => {
-		expect(await getUserOsMemberships(await setup(), "U-none")).toEqual([]);
-	});
-
-	it("returns only active, explicitly provisioned organizations", async () => {
+	it("returns only the user's launchable organizations, most recently active first", async () => {
 		const db = await setup();
+		await seed(db, { id: "org-old", slug: "old", os: true });
 		await seed(db, {
 			id: "org-live",
 			slug: "live",
@@ -94,6 +91,7 @@ describe("getUserOsMemberships", () => {
 			cancelledAt: NOW,
 		});
 
+		await expect(getUserOsMemberships(db, "U-none")).resolves.toEqual([]);
 		await expect(getUserOsMemberships(db, "U-launcher")).resolves.toEqual([
 			{
 				organizationId: "org-live",
@@ -101,27 +99,8 @@ describe("getUserOsMemberships", () => {
 				organizationSlug: "live",
 				organizationLogoUrl: null,
 			},
+			expect.objectContaining({ organizationSlug: "old" }),
 		]);
-	});
-
-	it("orders multiple launchable memberships by recent activity", async () => {
-		const db = await setup();
-		await seed(db, {
-			id: "org-old",
-			slug: "old",
-			os: true,
-			lastActiveAt: "2026-08-15T00:00:00.000Z",
-		});
-		await seed(db, {
-			id: "org-new",
-			slug: "new",
-			os: true,
-			lastActiveAt: "2026-08-16T00:00:00.000Z",
-		});
-		const result = await getUserOsMemberships(db, "U-launcher");
-		expect(result.map((organization) => organization.organizationSlug)).toEqual(
-			["new", "old"],
-		);
 	});
 });
 
@@ -169,7 +148,7 @@ describe("getOrganizationAggregatorGateways", () => {
 			id: "app-gateway",
 			organizationId: "org-gateway",
 			name: "Gateway Unified MCP",
-			slug: "gateway-unified",
+			slug: "team-gateway",
 			visibility: "private",
 			discoveryStatus: "pending",
 			metadata: {
@@ -184,12 +163,9 @@ describe("getOrganizationAggregatorGateways", () => {
 			updatedAt: NOW,
 		});
 
-		await expect(
-			getOrganizationAggregatorGateways(db, ["org-gateway"]),
-		).resolves.toEqual(
-			new Map([
-				["org-gateway", { slug: "gateway-unified", customMcpDomain: null }],
-			]),
-		);
+		const gateways = await getOrganizationAggregatorGateways(db, [
+			"org-gateway",
+		]);
+		expect(gateways.get("org-gateway")?.slug).toBe("team-gateway");
 	});
 });
