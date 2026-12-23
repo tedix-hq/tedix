@@ -4,6 +4,7 @@ import type { ChatApproval } from "@/lib/workspace-chat-state";
 export function approvalStatus(approval: ChatApproval) {
 	if (approval.execution?.status === "applied") return "Applied";
 	if (approval.execution?.status === "failed") return "Failed";
+	if (approval.execution?.status === "unknown") return "Unknown";
 	if (approval.decision === "deny") return "Denied";
 	if (approval.automatic) return "Applying…";
 	if (approval.decision === "approve") return "Approved";
@@ -13,6 +14,7 @@ export function approvalStatus(approval: ChatApproval) {
 export function approvalBadge(approval: ChatApproval): BadgeVariant {
 	if (approval.execution?.status === "applied") return "success";
 	if (approval.execution?.status === "failed") return "error";
+	if (approval.execution?.status === "unknown") return "warning";
 	if (approval.decision === null && !approval.automatic) return "warning";
 	return "secondary";
 }

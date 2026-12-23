@@ -51,7 +51,15 @@ export interface ApprovalRow {
 	actor_kind: ActorKind;
 	tedi_id: string | null;
 	/** `expired`: a staged change nobody decided in time. */
-	status: "pending" | "approved" | "denied" | "applied" | "failed" | "expired";
+	status:
+		| "pending"
+		| "approved"
+		| "sending"
+		| "unknown"
+		| "denied"
+		| "applied"
+		| "failed"
+		| "expired";
 	decided_by: string | null;
 	/** Set when the gate held it; see `approval-modes.ts`. */
 	action_class: ActionClass | null;

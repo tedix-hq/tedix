@@ -10,6 +10,7 @@ import {
 	replaceOsOutputRevisionBody,
 } from "@tedix/db/queries/durable-sqlite/os-output-revisions";
 import { migrateSheetBlocks } from "@tedix/workspace-feed/sheet-block-migration";
+import { CallNotApplied } from "./call-failure";
 import { canonicalizeStoredOutputBody } from "@tedix/workspace-feed/output-body";
 import {
 	canonicalizeOutputContent,
@@ -434,7 +435,7 @@ export async function reviseOutput(
 	const result = await host.deps.commitOutput(input.outputId, () =>
 		createOsOutputRevision(host.deps.tenant, params),
 	);
-	if (!result.ok) throw new Error(`Revise failed: ${result.reason}`);
+	if (!result.ok) throw new CallNotApplied(`Revise failed: ${result.reason}`);
 	if (result.revision.revision !== existing.revision)
 		await host.deps.notifyOutputRevision({
 			outputId: input.outputId,

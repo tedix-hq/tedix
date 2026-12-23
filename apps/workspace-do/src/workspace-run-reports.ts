@@ -208,7 +208,7 @@ export function createWorkspaceRunReports(host: Host) {
 				if (
 					now < expires &&
 					approvals.some(
-						({ status }) => status === "pending" || status === "approved",
+						({ status }) => status === "pending" || status === "sending",
 					)
 				) {
 					reschedule(now + COMMAND_POLL_MS);

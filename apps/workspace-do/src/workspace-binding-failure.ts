@@ -12,7 +12,7 @@ import {
 	fileWriteAppliesAtOnce,
 	ownOutputEditAppliesAtOnce,
 } from "./auto-approval";
-import { callFailureText } from "./call-failure";
+import { CallNotApplied, callFailureText } from "./call-failure";
 import type { WorkspaceScope } from "./env";
 import { isWorkspaceFileAction } from "./file-actions";
 import { stepFailure } from "./turn-failure";
@@ -47,6 +47,24 @@ export async function handleBindingFailure(
 		error.decision.reason === READ_ONLY_REASON
 			? READ_ONLY_REFUSAL
 			: callFailureText(error);
+	// A binding can throw after the service committed the write. Preserve
+	// uncertainty for the approval instead of returning a definite failure.
+	if (
+		decided &&
+		!(error instanceof CallRefusedError) &&
+		!(error instanceof AccountReadHeld) &&
+		!(error instanceof CallNotApplied)
+	) {
+		host.events.append(turn.conversationId, {
+			type: "step.finished",
+			turnId: turn.turnId,
+			stepId,
+			status: "error",
+			durationMs: Date.now() - started,
+			...stepFailure("The action’s result is unknown."),
+		});
+		throw error;
+	}
 	if (binding === "apps" && method === "publishDraft") {
 		const draft = await host.knownAppDraft(
 			scope,

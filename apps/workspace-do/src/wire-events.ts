@@ -207,7 +207,7 @@ export type WireEventBody =
 	| {
 			type: "approval.executed";
 			approvalId: string;
-			status: "applied" | "failed";
+			status: "applied" | "failed" | "unknown";
 			error?: string;
 			/** The file the write saved; revision 1 means it created the file. */
 			output?: { outputId: string; revision: number };

@@ -226,11 +226,13 @@ export function approvalNoticeText(notice: ApprovalNotice): string {
 		return `${name} was already decided by someone else.`;
 	const approving = notice.decision === "approve";
 	const why =
-		notice.reason === "failed"
-			? `${name} could not be applied${notice.error ? `: ${notice.error.trim().replace(/[.\s]+$/, "")}` : ""}.`
-			: approving
-				? `${name} was denied by someone else.`
-				: `${name} was approved before it could be denied.`;
+		notice.reason === "unknown"
+			? `${name}: ${notice.error ?? "Result unknown. Check the destination before trying again."}`
+			: notice.reason === "failed"
+				? `${name} could not be applied${notice.error ? `: ${notice.error.trim().replace(/[.\s]+$/, "")}` : ""}.`
+				: approving
+					? `${name} was denied by someone else.`
+					: `${name} was approved before it could be denied.`;
 	if (notice.total === 1) return why;
 	const rest = notice.total - notice.done - 1;
 	return `${approving ? "Approved" : "Denied"} ${notice.done} of ${notice.total}. ${why}${rest > 0 ? " The rest are still waiting." : ""}`;

@@ -233,12 +233,14 @@ export class SqlComplianceAdapter implements ComplianceAdapter {
 		if (decision.verdict !== "allow" || outcome.status === "not_applied")
 			return;
 		const receipt = await this.receiptFor(call, holds);
-		if (receipt?.state === "approved") {
-			this.storage.run(
-				"UPDATE approval_receipts SET consumed = 1 WHERE request_id = ?",
-				receipt.request_id,
-			);
-		}
+		if (receipt?.state === "approved") this.consumeApproval(receipt.request_id);
+	}
+
+	consumeApproval(requestId: string) {
+		this.storage.run(
+			"UPDATE approval_receipts SET consumed = 1 WHERE request_id = ?",
+			requestId,
+		);
 	}
 
 	recordApproval(

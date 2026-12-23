@@ -418,7 +418,7 @@ export type WorkspaceChatLedgerEvent =
 	| (Stamped & {
 			type: "approval.executed";
 			approvalId: string;
-			status: "applied" | "failed";
+			status: "applied" | "failed" | "unknown";
 			error?: string;
 			/** The file the write saved; revision 1 means it created the file. */
 			output?: { outputId: string; revision: number };
@@ -624,7 +624,7 @@ export type WorkspaceChatControlMessage =
 			/** Where the run stopped; every request after it still waits. */
 			stopped?: {
 				approvalId: string;
-				reason: "failed" | "decided_otherwise";
+				reason: "failed" | "unknown" | "decided_otherwise";
 				error?: string;
 			};
 	  }

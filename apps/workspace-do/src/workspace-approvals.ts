@@ -83,8 +83,44 @@ interface Host {
 	invokeBinding: InvokeBinding;
 }
 
+const unknownResult =
+	"This action may have happened. Check the affected file or service’s activity history before trying again. Do not retry automatically.";
+
 export function createWorkspaceApprovals(host: Host) {
 	const approvals = createWorkspaceApprovalStore(host.store);
+
+	function recordUnknown(approval: ApprovalRow) {
+		const approvalId = approval.approval_id;
+		approvals.recordExecution(approvalId, "unknown");
+		host.compliance.consumeApproval(approvalId);
+		approvals.clearWaitingTurn(approvalId);
+		approvals.saveReceipt(approvalId, { applied: false });
+		host.events.append(approval.conversation_id, {
+			type: "approval.executed",
+			approvalId,
+			status: "unknown",
+			error: unknownResult,
+		});
+		return {
+			applied: false,
+			unknown: true as const,
+			summary: `Approved ${approval.binding}.${approval.method}: ${unknownResult}`,
+			outcome: { ok: false as const, error: unknownResult },
+		};
+	}
+
+	function recoverInterrupted() {
+		for (const approval of approvals.interrupted()) {
+			const result = recordUnknown(approval);
+			host.queue.queueDecisionNote(approval.conversation_id, {
+				by: approval.decided_by ?? approval.actor_id,
+				tediId: approval.tedi_id,
+				originTurnIds: host.queue.createOrigins(approval.turn_id),
+				text: result.summary,
+				displayText: unknownResult,
+			});
+		}
+	}
 
 	/**
 	 * A person decides a held write. On approve the same call runs again with
@@ -207,6 +243,16 @@ export function createWorkspaceApprovals(host: Host) {
 					// to land and report what it was.
 					await host.deciding.get(approvalId);
 					const status = approvals.status(approvalId);
+					if (status === "unknown" || status === "sending") {
+						stopped = true;
+						results.push({
+							...approvals.receipt(approvalId),
+							applied: false,
+							alreadyDecided: true,
+							stopped: { reason: "unknown", error: unknownResult },
+						});
+						continue;
+					}
 					const otherwise = approve ? status === "denied" : status !== "denied";
 					stopped = otherwise;
 					results.push({
@@ -234,8 +280,9 @@ export function createWorkspaceApprovals(host: Host) {
 					: undefined;
 				if (waitingTurnId) approvals.clearWaitingTurn(approvalId);
 				if (
-					(!staged || (waitingTurnId && outcome.applied)) &&
-					!commandFollowupOwnsApproval(host.store, approval)
+					outcome.unknown ||
+					((!staged || (waitingTurnId && outcome.applied)) &&
+						!commandFollowupOwnsApproval(host.store, approval))
 				) {
 					const conversation = decided.get(approval.conversation_id) ?? {
 						first: approval,
@@ -260,7 +307,9 @@ export function createWorkspaceApprovals(host: Host) {
 					...(failed
 						? {
 								stopped: {
-									reason: "failed" as const,
+									reason: outcome.unknown
+										? ("unknown" as const)
+										: ("failed" as const),
 									...(outcome.outcome && !outcome.outcome.ok
 										? { error: outcome.outcome.error }
 										: {}),
@@ -323,7 +372,7 @@ export function createWorkspaceApprovals(host: Host) {
 		const origin = host.turn(approval.turn_id);
 		if (origin?.actor_id !== turn.actor_id || origin.tedi_id !== turn.tedi_id)
 			return;
-		if (approval.status === "pending" || approval.status === "approved") {
+		if (approval.status === "pending" || approval.status === "sending") {
 			approvals.saveWaitingTurn(approvalId, turn.turn_id);
 		} else if (approval.status === "applied" && approval.decided_by) {
 			// The person accepted while the model was still writing its reply.
@@ -363,6 +412,7 @@ export function createWorkspaceApprovals(host: Host) {
 		applied: boolean;
 		summary: string;
 		refusal?: string;
+		unknown?: true;
 		outcome?: { ok: true; value: unknown } | { ok: false; error: string };
 	} | null> {
 		const approvalId = approval.approval_id;
@@ -506,6 +556,7 @@ export function createWorkspaceApprovals(host: Host) {
 		/** For a staged change: the call accepting it runs, or why it cannot. */
 		prepared?: { args: unknown[]; argsHash: string } | { error: string },
 	): Promise<{
+		unknown?: true;
 		applied: boolean;
 		summary: string;
 		outcome?: { ok: true; value: unknown } | { ok: false; error: string };
@@ -524,7 +575,12 @@ export function createWorkspaceApprovals(host: Host) {
 				operation: approval.method,
 				argsHash: call.argsHash,
 			});
-		approvals.recordDecision(approvalId, state, input.by, now);
+		approvals.recordDecision(
+			approvalId,
+			state === "approved" ? "sending" : "denied",
+			input.by,
+			now,
+		);
 		host.events.append(approval.conversation_id, {
 			type: "approval.decided",
 			approvalId,
@@ -577,10 +633,8 @@ export function createWorkspaceApprovals(host: Host) {
 							: undefined,
 						schedulerChange ? approval.step_id : undefined,
 					)
-					.catch((error: unknown) => ({
-						ok: false as const,
-						error: error instanceof Error ? error.message : String(error),
-					})));
+					.catch(() => null));
+			if (!outcome) return recordUnknown(approval);
 			applied = outcome.ok;
 			result = outcome;
 			const status = applied ? "applied" : "failed";
@@ -658,6 +712,7 @@ export function createWorkspaceApprovals(host: Host) {
 		return { applied, summary, ...(result ? { outcome: result } : {}) };
 	}
 	return {
+		recoverInterrupted,
 		decideApproval,
 		approveAllLike,
 		decideApprovals,

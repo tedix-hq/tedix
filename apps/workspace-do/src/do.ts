@@ -91,6 +91,7 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 			runnerTurnPort: this.runnerTurnPort.bind(this),
 			codeTimeoutMs: this.codeTimeoutMs.bind(this),
 		});
+		this.svc.approvals.recoverInterrupted();
 		this.svc.alarm.wake();
 	}
 

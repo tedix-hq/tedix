@@ -791,6 +791,8 @@ describe("workspace agent linked account reads", () => {
 			}),
 		).toMatchObject({ status: "refused" });
 		expect(mocks.consume).not.toHaveBeenCalled();
+		mocks.gateway.mockRejectedValueOnce(new Error("Gateway timeout"));
+		await expect(write(replay)).rejects.toThrow("could not be confirmed");
 		expect(await write(replay)).toMatchObject({ status: "ok" });
 		expect(mocks.consume).toHaveBeenCalledTimes(1);
 		expect(

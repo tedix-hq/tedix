@@ -5,6 +5,9 @@
  * goes on.
  */
 
+/** A rejection before the operation could change anything. */
+export class CallNotApplied extends Error {}
+
 /** Half of a two-part character such as an emoji: an unpaired UTF-16 surrogate. */
 const HALF_CHARACTER =
 	/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;

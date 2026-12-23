@@ -50,7 +50,7 @@ export function createWorkspaceApprovalStore(store: WorkspaceStorage) {
 		},
 		recordDecision(
 			approvalId: string,
-			status: "approved" | "denied",
+			status: "sending" | "denied",
 			by: string,
 			at: string,
 		) {
@@ -62,7 +62,16 @@ export function createWorkspaceApprovalStore(store: WorkspaceStorage) {
 				approvalId,
 			);
 		},
-		recordExecution(approvalId: string, status: "applied" | "failed") {
+		interrupted() {
+			// Older workspaces used approved for the same window.
+			return store.exec<ApprovalRow>(
+				"SELECT * FROM approvals WHERE status IN ('sending', 'approved')",
+			);
+		},
+		recordExecution(
+			approvalId: string,
+			status: "applied" | "failed" | "unknown",
+		) {
 			store.run(
 				"UPDATE approvals SET status = ? WHERE approval_id = ?",
 				status,

@@ -3035,6 +3035,85 @@ describe("a guest tedi's own skills and tools", () => {
 	});
 });
 
+test.each(["restart", "timeout"])(
+	"a lost approval reply on %s is unknown and never resent",
+	async (fault) => {
+		const { ws, run, chatEvents, decide } = workspaceChat(scope);
+		const { conversationId } = await run(
+			"Read the prices",
+			'export default ({ web }) => web.fetch("https://example.com/prices")',
+		);
+		const [request] = ofType(
+			await chatEvents(conversationId),
+			"approval.requested",
+		);
+		const id = request!.approvalId;
+		await runInDurableObject(ws, (instance, state) => {
+			const { bindingCalls, store } = (instance as WorkspaceDO)["svc"];
+			const invoke = bindingCalls.invokeBinding;
+			bindingCalls.invokeBinding = async (...args) => {
+				store.put(
+					"test:sent",
+					store.exec<{ status: string }>(
+						"SELECT status FROM approvals WHERE approval_id = ?",
+						id,
+					)[0]?.status,
+				);
+				const result = await invoke(...args);
+				if (!result.ok) return result;
+				await state.storage.sync();
+				if (fault === "restart") state.abort("restart");
+				throw new Error("Timed out waiting for reply");
+			};
+		});
+		if (fault === "restart") {
+			await runInDurableObject(ws, (instance) =>
+				(instance as WorkspaceDO).decideApproval(scope, {
+					approvalId: id,
+					decision: "approve",
+					by: "u1",
+				}),
+			).catch(() => {});
+		} else {
+			await ws.scriptModel(scope, [{ text: "Please check first." }]);
+			expect(await decide(id)).toMatchObject({
+				stopped: { reason: "unknown" },
+			});
+		}
+		const fresh = workspaceChat(scope);
+		const events = await fresh.chatEvents(conversationId);
+		if (fault === "timeout")
+			expectMatch(events, {
+				type: "turn.started",
+				text: expect.stringContaining("Do not retry automatically"),
+			});
+		expect(ofType(events, "approval.executed")).toMatchObject([
+			{
+				approvalId: id,
+				status: "unknown",
+				error: expect.stringContaining("Check"),
+			},
+		]);
+		await runInDurableObject(fresh.ws, (instance) => {
+			const { store } = (instance as WorkspaceDO)["svc"];
+			expect(store.get("test:sent")).toBe("sending");
+			if (fault === "restart")
+				expect(store.get(`decision-notes:${conversationId}`)).toMatchObject([
+					{ text: expect.stringContaining("may have") },
+				]);
+		});
+		expect(await fresh.decide(id)).toMatchObject({
+			alreadyDecided: true,
+			stopped: { reason: "unknown" },
+		});
+		expect(
+			ofType(await fresh.chatEvents(conversationId), "step.started").filter(
+				(step) => step.tool === "web.fetch",
+			),
+		).toHaveLength(2);
+	},
+);
+
 test("a workspace approval resumes the held web read, which fetches only once approved", async () => {
 	const { ws, run, chatEvents, decide, finished } = workspaceChat(scope);
 	const { conversationId } = await run(

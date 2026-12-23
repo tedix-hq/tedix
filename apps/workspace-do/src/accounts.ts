@@ -14,6 +14,7 @@ import { boundedEventText } from "./event-ledger";
 import { MAX_TOOL_RESULT_CHARS } from "./turn-tool-results";
 import type { WorkspaceScope } from "./env";
 import type { ConnectionRequest } from "./bindings";
+import { CallNotApplied } from "./call-failure";
 
 export interface AccountService {
 	availableConnections?(
@@ -89,7 +90,7 @@ export function workspaceAccounts(deps: {
 				: {}),
 		});
 		if (!parsed.success)
-			throw new Error(
+			throw new CallNotApplied(
 				"Supply a resourceId, a tool name, and a JSON object of arguments.",
 			);
 		const result = await deps.api.readLinkedAccount(parsed.data);
@@ -104,10 +105,10 @@ export function workspaceAccounts(deps: {
 						};
 			}
 			case "refused":
-				throw new Error(result.message);
+				throw new CallNotApplied(result.message);
 			case "approval_required":
 				if (deps.approvalRequestId)
-					throw new Error(
+					throw new CallNotApplied(
 						"The approved action is still held by the connection policy.",
 					);
 				throw new AccountReadHeld(result.approvalId);
@@ -130,7 +131,7 @@ export function workspaceAccounts(deps: {
 								}
 							: {}),
 					});
-				throw new Error(
+				throw new CallNotApplied(
 					result.reason === "expired"
 						? "Reconnect the account before using this source."
 						: "Connect the account before using this source.",

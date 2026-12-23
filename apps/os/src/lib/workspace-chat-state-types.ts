@@ -68,7 +68,7 @@ export type ChatApproval = {
 	/** Rejected because the staged change it built on was rejected. */
 	dependsOnRejected?: boolean;
 	execution?: {
-		status: "applied" | "failed";
+		status: "applied" | "failed" | "unknown";
 		error?: string;
 		/** The file the write saved; revision 1 means it created the file. */
 		output?: { outputId: string; revision: number };
@@ -242,7 +242,7 @@ export type ApprovalNotice =
 			/** How many this run decided itself before it stopped. */
 			done: number;
 			request: WaitingApproval | null;
-			reason: "failed" | "decided_otherwise";
+			reason: "failed" | "unknown" | "decided_otherwise";
 			error?: string;
 	  }
 	| {

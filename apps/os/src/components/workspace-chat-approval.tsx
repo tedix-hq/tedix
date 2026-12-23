@@ -223,23 +223,25 @@ export function ApprovalCard({
 				</Text>
 			) : null}
 			<Text role="body" tone="secondary">
-				{failed
-					? "The workspace could not apply this action. See Technical details for the recorded error."
-					: applied
-						? page
-							? "The agent read this page."
-							: "The workspace applied this change."
-						: approval.decision === "deny"
-							? "The action was denied."
-							: approval.automatic
-								? "Applying…"
-								: approval.decision === "approve"
-									? "Your approval was recorded. The action's result has not been recorded."
-									: page
-										? `The agent wants to read this page. If you approve, it can read pages on ${page.site} for the rest of this conversation.`
-										: action
-											? "This happens only if you approve it."
-											: "Review the proposed change, then approve or deny it."}
+				{approval.execution?.status === "unknown"
+					? approval.execution.error
+					: failed
+						? "The workspace could not apply this action. See Technical details for the recorded error."
+						: applied
+							? page
+								? "The agent read this page."
+								: "The workspace applied this change."
+							: approval.decision === "deny"
+								? "The action was denied."
+								: approval.automatic
+									? "Applying…"
+									: approval.decision === "approve"
+										? "Your approval was recorded. The action's result has not been recorded."
+										: page
+											? `The agent wants to read this page. If you approve, it can read pages on ${page.site} for the rest of this conversation.`
+											: action
+												? "This happens only if you approve it."
+												: "Review the proposed change, then approve or deny it."}
 			</Text>
 			{open &&
 				!approval.automatic &&

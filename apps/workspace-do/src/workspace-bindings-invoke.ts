@@ -1,6 +1,6 @@
 import type { WorkspaceFileState } from "@tedix/api-contract/schemas/workspace-file-action";
 import type { BindingName } from "./binding-names";
-import { unsavableTextError } from "./call-failure";
+import { CallNotApplied, unsavableTextError } from "./call-failure";
 import type { WorkspaceScope } from "./env";
 import {
 	boundedEventInput,
@@ -95,7 +95,7 @@ export function createWorkspaceBindingInvoker(
 			// Refused here, before any check or card, so the model can correct
 			// the text and nothing waits for a decision that could not apply.
 			const unsavable = unsavableTextError(args);
-			if (unsavable) throw new Error(unsavable);
+			if (unsavable) throw new CallNotApplied(unsavable);
 			const value = await (fn as (...a: unknown[]) => Promise<unknown>)(
 				...args,
 			);

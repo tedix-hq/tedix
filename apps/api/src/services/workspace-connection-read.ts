@@ -217,6 +217,10 @@ export async function readLinkedWorkspaceAccount(
 			typeof error.message === "string"
 		)
 			return { status: "refused", message: error.message };
+		// A lost reply after approval is not a refusal. Keep provider details
+		// private while letting chat record an uncertain outcome.
+		if (request.approvalRequestId)
+			throw new Error("The approved connection action could not be confirmed.");
 		return {
 			status: "refused",
 			message:

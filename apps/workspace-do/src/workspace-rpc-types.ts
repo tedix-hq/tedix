@@ -91,7 +91,10 @@ export interface ApprovalResult {
 	 * The run stopped at this request and left the ones after it waiting:
 	 * its change failed to apply, or someone decided it the other way.
 	 */
-	stopped?: { reason: "failed" | "decided_otherwise"; error?: string };
+	stopped?: {
+		reason: "failed" | "unknown" | "decided_otherwise";
+		error?: string;
+	};
 	/** An earlier request stopped the run before this one; it still waits. */
 	left?: true;
 }

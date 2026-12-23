@@ -24,6 +24,12 @@ export function stagedStatus(approval: ChatApproval): {
 		};
 	if (approval.execution?.status === "applied")
 		return { label: "Applied", variant: "success" };
+	if (approval.execution?.status === "unknown")
+		return {
+			label: "Unknown",
+			variant: "warning",
+			note: approval.execution.error,
+		};
 	if (approval.execution?.status === "failed")
 		return {
 			label: /stale/i.test(approval.execution.error ?? "")

@@ -145,8 +145,8 @@ export function summarizeCommandJobs(
 						? "Did not run: approval was denied"
 						: status === "failed"
 							? "Did not produce a result: the approved request failed"
-							: status === "approved"
-								? "Approved, but no command result was available"
+							: status === "unknown" || status === "sending"
+								? "The command may have run. Check the computer before trying again."
 								: "Did not run: still awaiting approval",
 			},
 		});

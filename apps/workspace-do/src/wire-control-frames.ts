@@ -113,7 +113,7 @@ export type WireControlFrame =
 			/** Where the run stopped; every request after it still waits. */
 			stopped?: {
 				approvalId: string;
-				reason: "failed" | "decided_otherwise";
+				reason: "failed" | "unknown" | "decided_otherwise";
 				error?: string;
 			};
 	  }
