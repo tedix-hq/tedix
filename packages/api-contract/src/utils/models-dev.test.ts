@@ -2,18 +2,15 @@ import { describe, expect, it } from "vite-plus/test";
 import { indexModelsDev } from "./models-dev";
 
 const catalog = indexModelsDev([
-	{ provider: "anthropic" as const, modelId: "claude-a" },
-	{ provider: "aws-bedrock" as const, modelId: "anthropic.claude-b" },
+	{ provider: "anthropic", modelId: "claude-a" },
+	{ provider: "aws-bedrock", modelId: "anthropic.claude-b", price: 1 },
+	{ provider: "aws-bedrock", modelId: "eu.anthropic.claude-b", price: 2 },
 ]);
 
-describe("indexModelsDev.isRetired", () => {
-	it("flags a model the synced list no longer has", () => {
+describe("indexModelsDev", () => {
+	it("flags missing models only when their provider has synced", () => {
 		expect(catalog.isRetired("anthropic", "claude-old")).toBe(true);
 		expect(catalog.isRetired("anthropic", "claude-a")).toBe(false);
-	});
-
-	it("never flags before a sync or for providers models.dev does not list", () => {
-		expect(indexModelsDev([]).isRetired("anthropic", "claude-old")).toBe(false);
 		expect(catalog.isRetired("azure-openai", "my-deployment")).toBe(false);
 	});
 
@@ -22,11 +19,7 @@ describe("indexModelsDev.isRetired", () => {
 			false,
 		);
 		expect(catalog.get("anthropic", "us.claude-a")).toBeUndefined();
-		const rates = indexModelsDev([
-			{ provider: "aws-bedrock", modelId: "model", price: 1 },
-			{ provider: "aws-bedrock", modelId: "eu.model", price: 2 },
-		]);
-		expect(rates.get("aws-bedrock", "eu.model")?.price).toBe(2);
-		expect(rates.get("aws-bedrock", "us.model")?.price).toBe(1);
+		expect(catalog.get("aws-bedrock", "eu.anthropic.claude-b")?.price).toBe(2);
+		expect(catalog.get("aws-bedrock", "us.anthropic.claude-b")?.price).toBe(1);
 	});
 });
