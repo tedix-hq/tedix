@@ -1494,6 +1494,70 @@ it("caps orphan recovery blocker and log reasons for a 10 KB error", async () =>
 	expect(log).toHaveBeenCalledWith("orphan-recovery-deferred", work.id, reason);
 });
 
+it("keeps the lease between a timed out Git proof read and the next settlement", async () => {
+	const f = fixture();
+	const attemptId = "99999999-9999-4999-8999-999999999999";
+	saveReceipt(f.dir, {
+		phase: "settling",
+		admissionState: "admitted",
+		attemptId,
+		session: "codex:proof",
+		executorKey: "key",
+		outcome: "failed",
+		baseCommit: "a".repeat(40),
+		repo: f.dir,
+	});
+	let timeout = true;
+	f.deps.workCommits = async () => {
+		if (timeout) throw new Error("git fetch timed out");
+		return [];
+	};
+	const runner = f.restart();
+	try {
+		await runner.settlement.settle(readReceipt(f.dir));
+		expect(runner.leases.hasBridges).toBe(true);
+		expect(f.events.some((event) => event.verb === "settle")).toBe(false);
+		timeout = false;
+		await runner.settlement.settle(readReceipt(f.dir));
+		expect(runner.leases.hasBridges).toBe(false);
+		expect(f.events.filter((event) => event.verb === "settle")).toHaveLength(1);
+	} finally {
+		runner.leases.stopBridges();
+	}
+});
+
+it.each(["succeeded", "expired"])(
+	"recovers a stopped run as %s without inventing a process exit",
+	async (outcome) => {
+		const f = fixture();
+		const attemptId = "99999999-9999-4999-8999-999999999999";
+		const session = "codex:ended";
+		saveReceipt(f.dir, {
+			phase: "admitted",
+			admissionState: "admitted",
+			attemptId,
+			session,
+			executorKey: "key",
+		});
+		f.control.history.data = [
+			{
+				id: attemptId,
+				externalSessionKey: session,
+				outcome,
+				runtimeState: outcome === "expired" ? "expired" : "finished",
+				expiresAt: new Date(Date.now() - 60_000).toISOString(),
+				metadata: { dispatchVersion: 2 },
+			},
+		];
+		await takeOverRetainedRuns(tickTakeoverHost(f.dispatcher));
+		const receipt = readReceipt(f.dir);
+		expect(receipt.outcome).toBe(outcome);
+		expect(receipt.note).toContain(outcome);
+		expect(receipt.note).not.toContain("SIGTERM");
+		expect(workStarts(f.events)).toHaveLength(0);
+	},
+);
+
 it("keeps an orphan hold while a foreign Attempt lease is live", async () => {
 	const { dispatcher, dir, control } = fixture();
 	const attemptId = "99999999-9999-4999-8999-999999999999";

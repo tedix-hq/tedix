@@ -296,6 +296,8 @@ export async function verifyPendingCommitProof(
 		) {
 			// An unavailable proof source cannot prove either success or failure.
 			host.log("settlement-proof-deferred", receipt.itemId, String(error));
+			lease.stop();
+			host.leases.bridgeProofRetry(receipt);
 			return false;
 		}
 		receipt.outcome = "failed";

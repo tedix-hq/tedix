@@ -64,6 +64,8 @@ export async function recoverLandedCommits(
 		} catch (error) {
 			host.log("settlement-proof-deferred", receipt.itemId, String(error));
 			host.save(path, receipt);
+			lease.stop();
+			host.leases.bridgeProofRetry(receipt);
 			return false;
 		}
 	}

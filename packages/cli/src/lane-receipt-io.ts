@@ -14,7 +14,7 @@ import { WorkAttemptOutcomeSchema } from "@tedix/api-contract/schemas/work-attem
 import { NativeProviderActivitySchema } from "@tedix/api-contract/schemas/dispatcher-health";
 import { LaneResultSchema } from "./lane-result-schema";
 import { tediLaneTurnReceiptSchema } from "./lane-receipt-schema";
-import type { Receipt } from "./lane-receipts";
+import type { Receipt, WorkAttempt } from "./lane-receipts";
 import { UUID_RE } from "./work-identity";
 import { lastLaneOutputTurn } from "./lane-output";
 
@@ -311,7 +311,18 @@ export function readOpenCodeTerminalEvidence(
 	return { kind: "none" };
 }
 
-export function orphanStopNote(receipt: Receipt): string {
+export function orphanStopNote(receipt: Receipt, attempt: WorkAttempt): string {
+	const outcome =
+		attempt.outcome ??
+		(["finished", "failed", "cancelled", "expired"].includes(
+			attempt.runtimeState,
+		)
+			? attempt.runtimeState
+			: attempt.finishedAt
+				? "finished"
+				: "lease elapsed");
+	const note = `Recovered local run after Attempt ${attempt.id} ended (${outcome}).`;
+	if (outcome === "succeeded") return note;
 	let tail = "";
 	if (receipt.repo && receipt.attemptId && UUID_RE.test(receipt.attemptId)) {
 		const directory = join(dirname(receipt.repo), receipt.attemptId);
@@ -338,5 +349,5 @@ export function orphanStopNote(receipt: Receipt): string {
 			}
 		}
 	}
-	return `Orphan lane stopped after its Attempt expired (exit code 143, SIGTERM). stderr tail: ${tail || "(empty)"}`;
+	return tail ? `${note} stderr tail: ${tail}` : note;
 }

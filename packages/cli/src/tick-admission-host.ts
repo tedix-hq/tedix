@@ -146,7 +146,8 @@ async function heldRunState(
 		itemId,
 		`${local}; ${server}; no local process. Recovering its receipt so a fresh Attempt can start`,
 	);
-	if (!row.held && !row.t3Turn?.abandoned) row.note = orphanStopNote(row);
+	if (!row.held && !row.t3Turn?.abandoned)
+		row.note = orphanStopNote(row, attempt);
 	runner.leases.withdrawPush(row);
 	await runner.recovery.recoverOrphan(row, history);
 	runner.releasedAttempts.set(row.attemptId, row);

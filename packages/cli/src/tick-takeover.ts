@@ -329,7 +329,7 @@ export async function takeOverRetainedRuns(
 						)))
 				) {
 					if (!row.held && !row.t3Turn?.abandoned)
-						row.note = orphanStopNote(row);
+						row.note = orphanStopNote(row, attempt);
 					host.recheckAfter.delete(orphanKey);
 					await host.recoverOrphan(row, history);
 					host.releasedAttempts.set(row.attemptId, row);

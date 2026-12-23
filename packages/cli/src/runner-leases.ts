@@ -49,6 +49,7 @@ export function leaseWritesStopped(receipt: Receipt) {
 export class RunnerLeases {
 	/** Lease renewals for runs a previous runner left, by Attempt ID. */
 	private readonly bridgedLeases = new Map<string, () => void>();
+	private readonly proofRetries = new Set<string>();
 	private readonly refused = new Set<string>();
 	readonly refusedBridges: ReadonlySet<string> = this.refused;
 
@@ -94,7 +95,8 @@ export class RunnerLeases {
 				checks.push(this.bridgeLease(row, attemptId));
 			}
 		for (const attemptId of this.bridgedLeases.keys())
-			if (!wanted.has(attemptId)) this.stopBridge(attemptId);
+			if (!wanted.has(attemptId) && !this.proofRetries.has(attemptId))
+				this.stopBridge(attemptId);
 		return Promise.all(checks);
 	}
 
@@ -152,6 +154,33 @@ export class RunnerLeases {
 				this.stopBridge(attemptId);
 			this.host.log("lease-bridge-check-failed", row.itemId, String(error));
 		}
+	}
+
+	/** Cover the gap between a transient proof failure and the next settlement pass. */
+	bridgeProofRetry(row: Receipt) {
+		const id = row.attemptId;
+		if (
+			!id ||
+			row.phase !== "settling" ||
+			row.admissionState !== "admitted" ||
+			leaseWritesStopped(row) ||
+			this.bridgedLeases.has(id)
+		)
+			return;
+		const cancel = this.keepLease(row, () => {
+			// A lost renewal may mean the server already settled this Attempt.
+			// Let reconciliation read its outcome before changing the receipt.
+			this.stopBridge(id);
+			this.refused.add(id);
+		});
+		const timer = setTimeout(() => this.stopBridge(id), LEASE_BRIDGE_WINDOW_MS);
+		timer.unref();
+		this.proofRetries.add(id);
+		this.bridgedLeases.set(id, () => {
+			clearTimeout(timer);
+			this.proofRetries.delete(id);
+			cancel();
+		});
 	}
 
 	stopBridge(attemptId: string) {

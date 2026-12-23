@@ -10,6 +10,7 @@ export interface SettlementHost {
 	call: DispatcherCall;
 	leases: {
 		stopBridge(attemptId: string): void;
+		bridgeProofRetry(receipt: Receipt): void;
 		releaseExpired(receipt: Receipt): Promise<void>;
 		renewRun(receipt: Receipt): Promise<unknown>;
 		keepLease(receipt: Receipt): () => void;
