@@ -27,13 +27,15 @@ import {
 	setRunnerPolicy,
 } from "./runner-policy-procedures";
 import {
-	getProviderKeySpend,
 	importOpenCodeGateways,
-	listProviderKeyModels,
-	testProviderKey,
 	testRunnerGateway,
 	verifySavedGateway,
 } from "./runner-gateway-procedures";
+import {
+	getProviderKeySpend,
+	listProviderKeyModels,
+	testProviderKey,
+} from "./runner-provider-key-procedures";
 import {
 	listRunnerThroughput,
 	reportRunnerThroughput,
