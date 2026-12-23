@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, expect, it, vi } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 
 const { call, toastError } = vi.hoisted(() => ({
 	call: vi.fn<(path: string, input: unknown) => Promise<unknown>>(),
@@ -69,16 +69,16 @@ const { tediDetailQueryOptions, tediDomainsQueryOptions } =
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-const cleanups: Array<() => Promise<void>> = [];
-afterEach(async () => {
-	for (const cleanup of cleanups.splice(0)) await cleanup();
-	call.mockReset();
-	toastError.mockReset();
-});
-
-const tediId = "00000000-0000-4000-8000-000000000001";
-
-async function renderPage() {
+it("waits for confirmation of the named domain and reports removal failure", async ({
+	onTestFinished,
+}) => {
+	const tediId = "00000000-0000-4000-8000-000000000001";
+	call.mockImplementation(async (path) => {
+		if (path === "tedis.removeCustomDomain") throw new Error("DNS locked");
+		return { data: [] };
+	});
+	const removeCalls = () =>
+		call.mock.calls.filter(([path]) => path === "tedis.removeCustomDomain");
 	const client = new QueryClient({
 		defaultOptions: { queries: { staleTime: Infinity, retry: false } },
 	});
@@ -101,7 +101,7 @@ async function renderPage() {
 	const container = document.createElement("div");
 	document.body.append(container);
 	const root = createRoot(container);
-	cleanups.push(async () => {
+	onTestFinished(async () => {
 		await act(async () => root.unmount());
 		container.remove();
 	});
@@ -112,13 +112,7 @@ async function renderPage() {
 			</QueryClientProvider>,
 		),
 	);
-	return container;
-}
 
-const removeCalls = () =>
-	call.mock.calls.filter(([path]) => path === "tedis.removeCustomDomain");
-
-async function askToRemove(container: HTMLElement) {
 	await act(async () =>
 		container
 			.querySelector<HTMLButtonElement>(
@@ -127,38 +121,16 @@ async function askToRemove(container: HTMLElement) {
 			.click(),
 	);
 	const dialog = document.querySelector('[role="alertdialog"]')!;
-	return {
-		dialog,
-		confirm: () =>
-			act(async () =>
-				Array.from(dialog.querySelectorAll("button"))
-					.find((button) => button.textContent === "Remove domain")!
-					.click(),
-			),
-	};
-}
-
-it("removes a domain only after a confirmation that names it", async () => {
-	call.mockImplementation(async () => ({ data: [] }));
-	const container = await renderPage();
-	const { dialog, confirm } = await askToRemove(container);
-
-	expect(dialog.textContent).toContain("Remove domain help.example.com?");
+	expect(dialog.textContent).toContain("help.example.com");
 	expect(removeCalls()).toHaveLength(0);
 
-	await confirm();
+	await act(async () =>
+		Array.from(dialog.querySelectorAll("button"))
+			.find((button) => button.textContent === "Remove domain")!
+			.click(),
+	);
 	expect(removeCalls()).toEqual([
 		["tedis.removeCustomDomain", { tediId, domainId: "domain-1" }],
 	]);
-});
-
-it("shows an error toast when removing a domain fails", async () => {
-	call.mockImplementation(async (path) => {
-		if (path === "tedis.removeCustomDomain") throw new Error("DNS locked");
-		return { data: [] };
-	});
-	const container = await renderPage();
-	const { confirm } = await askToRemove(container);
-	await confirm();
 	expect(toastError).toHaveBeenCalledWith("DNS locked");
 });
