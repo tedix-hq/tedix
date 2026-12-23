@@ -49,9 +49,10 @@ function chatRequest() {
 }
 
 describe("workspace chat organization routing", () => {
-	it("forwards same-origin chat actions with the verified workspace identity", async () => {
-		const { env, objectRequests } = chatEnv();
+	it("forwards only same-origin chat actions with the verified OIDC identity", async () => {
+		const { env, apiRequests, objectRequests } = chatEnv();
 		const origin = "https://acme.os.tedix.dev";
+		const action = { type: "pin", conversationId: "chat-1", pinned: true };
 		const request = (source: string) =>
 			new Request(`${origin}/workspace/${workspaceId}/chat`, {
 				method: "POST",
@@ -61,14 +62,11 @@ describe("workspace chat organization routing", () => {
 					Origin: source,
 					"X-Workspace-Actor-Id": "spoofed-user",
 				},
-				body: JSON.stringify({
-					type: "pin",
-					conversationId: "chat-1",
-					pinned: true,
-				}),
+				body: JSON.stringify(action),
 			});
 		const resolve: TenantResolver = async () => ({
 			provisioned: true,
+			identityProvider: "oidc",
 			organizationId,
 			descopeTenantId: "auth-tenant-acme",
 		});
@@ -79,8 +77,12 @@ describe("workspace chat organization routing", () => {
 		expect(objectRequests).toHaveLength(0);
 
 		await handleOsRequest(request(origin), env, resolve);
+		expect(apiRequests.at(-1)?.headers.get("X-Tedix-Tenant-Id")).toBe(
+			organizationId,
+		);
 		expect(objectRequests).toHaveLength(1);
 		const forwarded = objectRequests[0]!;
+		expect(forwarded.headers.get("X-Workspace-Org")).toBe(organizationId);
 		expect(forwarded.method).toBe("POST");
 		expect(new URL(forwarded.url).pathname).toBe(
 			`/workspaces/${workspaceId}/chat-actions`,
@@ -89,40 +91,31 @@ describe("workspace chat organization routing", () => {
 			"fictional-member",
 		);
 		expect(forwarded.headers.has("Authorization")).toBe(false);
-		expect(await forwarded.json()).toEqual({
-			type: "pin",
-			conversationId: "chat-1",
-			pinned: true,
-		});
+		expect(await forwarded.json()).toEqual(action);
 	});
 
-	it.each(["descope", "oidc"] as const)(
-		"routes %s chat by canonical organization while keeping the authentication tenant",
-		async (provider) => {
-			const { env, apiRequests, objectRequests } = chatEnv();
-			const resolver: TenantResolver = async () => ({
-				provisioned: true,
-				organizationId,
-				descopeTenantId: "auth-tenant-acme",
-				...(provider === "oidc" ? { identityProvider: "oidc" as const } : {}),
-			});
-			const response = await handleOsRequest(chatRequest(), env, resolver);
-			await expect(response.text()).resolves.toBe("object-upgrade");
-			expect(apiRequests[0]?.headers.get("X-Tedix-Tenant-Id")).toBe(
-				provider === "oidc" ? organizationId : "auth-tenant-acme",
-			);
-			expect(objectRequests).toHaveLength(1);
-			const forwarded = objectRequests[0]!;
-			expect(forwarded.headers.get("X-Workspace-Org")).toBe(organizationId);
-			expect(forwarded.headers.get("X-Workspace-Id")).toBe(workspaceId);
-			expect(forwarded.headers.get("X-Workspace-Actor-Id")).toBe(
-				"fictional-member",
-			);
-			expect(forwarded.headers.get("X-Tedix-Workspace-Role")).toBe("build");
-			expect(forwarded.headers.has("Authorization")).toBe(false);
-			expect(new URL(forwarded.url).searchParams.get("after")).toBe("7");
-		},
-	);
+	it("authenticates with the Descope tenant and subscribes under the canonical organization", async () => {
+		const { env, apiRequests, objectRequests } = chatEnv();
+		const response = await handleOsRequest(chatRequest(), env, async () => ({
+			provisioned: true,
+			organizationId,
+			descopeTenantId: "auth-tenant-acme",
+		}));
+		await expect(response.text()).resolves.toBe("object-upgrade");
+		expect(apiRequests[0]?.headers.get("X-Tedix-Tenant-Id")).toBe(
+			"auth-tenant-acme",
+		);
+		expect(objectRequests).toHaveLength(1);
+		const forwarded = objectRequests[0]!;
+		expect(forwarded.headers.get("X-Workspace-Org")).toBe(organizationId);
+		expect(forwarded.headers.get("X-Workspace-Id")).toBe(workspaceId);
+		expect(forwarded.headers.get("X-Workspace-Actor-Id")).toBe(
+			"fictional-member",
+		);
+		expect(forwarded.headers.get("X-Tedix-Workspace-Role")).toBe("build");
+		expect(forwarded.headers.has("Authorization")).toBe(false);
+		expect(new URL(forwarded.url).searchParams.get("after")).toBe("7");
+	});
 
 	it("refuses a missing canonical organization instead of addressing an auth-tenant object", async () => {
 		const { env, objectRequests } = chatEnv();
