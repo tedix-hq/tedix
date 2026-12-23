@@ -829,6 +829,502 @@ async function seedCodexSession(db: PostgresTestEngine) {
 		externalSessionKey: "codex:fixture",
 	};
 }
+const guardCreatedAt = "2026-08-20T00:00:00.000Z";
+const guardStartedAt = "2026-08-20T00:30:00.000Z";
+const guardExpiry = "2026-08-20T02:00:00.000Z";
+
+function insertGuardAdmission(
+	engine: PostgresTestEngine,
+	{
+		id = "admission",
+		decidedAt = guardCreatedAt,
+		expiresAt = guardExpiry,
+		executor = tediScope,
+	}: {
+		id?: string;
+		decidedAt?: string;
+		expiresAt?: string;
+		executor?: {
+			executorType: string;
+			executorId: string;
+			executorSessionId?: string;
+			externalSessionKey?: string;
+		};
+	} = {},
+) {
+	return engine.query(
+		`INSERT INTO work_admissions(
+			id,org_id,work_item_id,work_item_version,admission_spec_revision,
+			executor_type,executor_id,executor_session_id,external_session_key,
+			decision,decided_at,expires_at,created_at
+		)
+		SELECT $1,org_id,id,version,admission_spec_revision,$2,$3,$4,$5,
+			'admitted',$6,$7,$6
+		FROM work_items WHERE id='work'`,
+		[
+			id,
+			executor.executorType,
+			executor.executorId,
+			executor.executorSessionId ?? null,
+			executor.externalSessionKey ?? null,
+			decidedAt,
+			expiresAt,
+		],
+	);
+}
+
+function insertGuardAttempt(
+	engine: PostgresTestEngine,
+	expiresAt = guardExpiry,
+) {
+	return engine.query(
+		`INSERT INTO work_attempts(
+			id,admission_id,work_item_id,org_id,executor_type,executor_id,
+			executor_session_id,external_session_key,runtime_state,attempt_number,
+			started_at,heartbeat_at,expires_at
+		)
+		SELECT 'attempt',id,work_item_id,org_id,executor_type,executor_id,
+			executor_session_id,external_session_key,'running',1,$1,$1,$2
+		FROM work_admissions WHERE id='admission'`,
+		[guardStartedAt, expiresAt],
+	);
+}
+
+async function seedGuardBudget(engine: PostgresTestEngine) {
+	await engine.exec(`
+		INSERT INTO work_budget_envelopes(
+			id,org_id,scope_type,scope_id,limit_micros,reservation_micros,currency,mode,created_at
+		) VALUES ('envelope','org','work_item','work',120,60,'USD','stop','${guardCreatedAt}')
+	`);
+}
+
+function reserveGuardBudget(
+	engine: PostgresTestEngine,
+	admissionId = "admission",
+) {
+	return engine.query(
+		`INSERT INTO work_budget_reservations(
+			id,org_id,admission_id,work_item_id,envelope_id,envelope_version,
+			amount_micros,state,reserved_at,expires_at
+		)
+		SELECT 'budget-' || id,org_id,id,work_item_id,'envelope',1,60,'active',decided_at,expires_at
+		FROM work_admissions WHERE id=$1`,
+		[admissionId],
+	);
+}
+
+function seedGuardResource(engine: PostgresTestEngine) {
+	return engine.exec(`
+		INSERT INTO work_resource_pools(id,org_id,resource_key,allocation_mode,capacity,created_at)
+		VALUES ('pool','org','browser','exclusive',1,'${guardCreatedAt}');
+		INSERT INTO work_resource_requirements(org_id,work_item_id,resource_key,quantity,created_at,updated_at)
+		VALUES ('org','work','browser',1,'${guardCreatedAt}','${guardCreatedAt}');
+	`);
+}
+
+function reserveGuardResource(engine: PostgresTestEngine) {
+	return engine.exec(`
+		INSERT INTO work_resource_reservations(
+			id,org_id,admission_id,work_item_id,pool_id,pool_version,
+			resource_key,quantity,state,reserved_at,expires_at
+		)
+		SELECT 'resource',org_id,id,work_item_id,'pool',1,'browser',1,'active',decided_at,expires_at
+		FROM work_admissions WHERE id='admission'
+	`);
+}
+
+function insertGuardProposal(
+	engine: PostgresTestEngine,
+	{
+		requesterType = "system",
+		requesterId = "tedix",
+		expiresAt = guardExpiry,
+	} = {},
+) {
+	return engine.query(
+		`INSERT INTO work_approval_proposals(
+			id,org_id,work_item_id,work_item_version,authority_key,action,proposal,
+			requester_type,requester_id,approver_type,approver_id,rationale,expires_at,created_at
+		)
+		SELECT 'proposal',org_id,id,version,'deploy','admission','{}',
+			$1,$2,'user','user','Need approval',$3,$4
+		FROM work_items WHERE id='work'`,
+		[requesterType, requesterId, expiresAt, guardCreatedAt],
+	);
+}
+
+function insertGuardDecision(engine: PostgresTestEngine, id = "decision") {
+	return engine.query(
+		`INSERT INTO work_approval_decisions(
+			id,proposal_id,resolved_proposal_version,decision,decider_type,decider_id,rationale,decided_at
+		) VALUES ($1,'proposal',2,'approved','user','user','Approved','2026-08-20T00:10:00.000Z')`,
+		[id],
+	);
+}
+
+describe("Work lifecycle guards on migrated Postgres", () => {
+	async function acceptedWork() {
+		const { engine } = await postgresFixture();
+		await engine.exec(
+			"UPDATE work_items SET disposition='accepted' WHERE id='work'",
+		);
+		return engine;
+	}
+
+	it("fences approval resolution and retains the original decision and scope", async () => {
+		const engine = await acceptedWork();
+		await expect(
+			insertGuardProposal(engine, {
+				requesterType: "user",
+				requesterId: "user",
+			}),
+		).rejects.toMatchObject({ message: "self approval is forbidden" });
+		await insertGuardProposal(engine);
+		const resolve = `status='approved',version=2,resolution_fence='forged',resolved_at='${guardStartedAt}'`;
+		await expect(
+			engine.exec(
+				`UPDATE work_approval_proposals SET ${resolve},authority_key='other' WHERE id='proposal'`,
+			),
+		).rejects.toMatchObject({ message: "approval scope is immutable" });
+		await expect(
+			engine.exec(
+				`UPDATE work_approval_proposals SET ${resolve} WHERE id='proposal'`,
+			),
+		).rejects.toMatchObject({
+			message: "approval resolution requires decision receipt",
+		});
+		await insertGuardDecision(engine);
+		expect(
+			(
+				await engine.query(
+					"SELECT status,version FROM work_approval_proposals WHERE id='proposal'",
+				)
+			).rows,
+		).toEqual([{ status: "approved", version: 2 }]);
+		await expect(insertGuardDecision(engine, "loser")).rejects.toMatchObject({
+			message: "approval decision lost resolution race",
+		});
+		for (const statement of [
+			"UPDATE work_approval_decisions SET rationale='changed' WHERE id='decision'",
+			"DELETE FROM work_approval_decisions WHERE id='decision'",
+		]) {
+			await expect(engine.exec(statement)).rejects.toMatchObject({
+				message: "approval decisions are immutable",
+			});
+		}
+	});
+
+	it("rejects an expired admission and prevents altering or deleting an admitted receipt", async () => {
+		const engine = await acceptedWork();
+		await expect(
+			insertGuardAdmission(engine, { expiresAt: guardCreatedAt }),
+		).rejects.toMatchObject({
+			message: "expired admission",
+		});
+		await insertGuardAdmission(engine);
+		for (const statement of [
+			`UPDATE work_admissions SET expires_at='${guardStartedAt}' WHERE id='admission'`,
+			"DELETE FROM work_admissions WHERE id='admission'",
+		]) {
+			await expect(engine.exec(statement)).rejects.toMatchObject({
+				message: "admissions are immutable",
+			});
+		}
+	});
+
+	it.each([
+		[
+			"at both caps",
+			WORK_ADMISSION_RESOURCE_REQUIREMENT_CAP,
+			WORK_ADMISSION_BUDGET_ENVELOPE_CAP,
+			null,
+		],
+		[
+			"past the resource cap",
+			WORK_ADMISSION_RESOURCE_REQUIREMENT_CAP + 1,
+			0,
+			"resource requirement facts exceed admission cap",
+		],
+		[
+			"past the budget cap",
+			0,
+			WORK_ADMISSION_BUDGET_ENVELOPE_CAP + 1,
+			"budget envelope facts exceed admission cap",
+		],
+	] as const)(
+		"enforces admission fact bounds %s",
+		async (_scenario, resources, budgets, message) => {
+			const engine = await acceptedWork();
+			await engine.query(
+				`INSERT INTO work_resource_pools(id,org_id,resource_key,allocation_mode,capacity,created_at)
+			SELECT 'pool-' || n,'org','resource-' || n,'capacity',1,$2 FROM generate_series(1,$1::int) n`,
+				[resources, guardCreatedAt],
+			);
+			await engine.query(
+				`INSERT INTO work_resource_requirements(org_id,work_item_id,resource_key,quantity,created_at,updated_at)
+			SELECT 'org','work','resource-' || n,1,$2,$2 FROM generate_series(1,$1::int) n`,
+				[resources, guardCreatedAt],
+			);
+			await engine.query(
+				`INSERT INTO work_cases(id,org_id,project_id,title,kind,stage,accountable_owner_type,accountable_owner_id,opened_at,created_at)
+			SELECT 'case-' || n,'org','project','Budget case','incident','investigating','system','tedix',$2,$2
+			FROM generate_series(1,$1::int) n`,
+				[budgets, guardCreatedAt],
+			);
+			await engine.exec(`
+			INSERT INTO work_case_items(id,org_id,case_id,work_item_id,discovered_at)
+			SELECT 'link-' || id,org_id,id,'work',created_at FROM work_cases;
+			INSERT INTO work_budget_envelopes(id,org_id,scope_type,scope_id,limit_micros,reservation_micros,currency,created_at)
+			SELECT 'budget-' || id,org_id,'case',id,10,1,'USD',created_at FROM work_cases;
+		`);
+			const insert = insertGuardAdmission(engine);
+			if (message) await expect(insert).rejects.toMatchObject({ message });
+			else expect((await insert).affectedRows).toBe(1);
+		},
+	);
+
+	it("rechecks the external executor session at admission and Attempt start", async () => {
+		const engine = await acceptedWork();
+		const executor = await seedCodexSession(engine);
+		await insertGuardAdmission(engine, { executor });
+		await engine.exec(`
+			UPDATE external_agent_sessions SET status='ended',ended_at='2026-08-20T00:20:00.000Z' WHERE id='session'
+		`);
+		await expect(
+			insertGuardAdmission(engine, {
+				id: "after-end",
+				executor,
+				decidedAt: guardStartedAt,
+			}),
+		).rejects.toMatchObject({ message: "inactive external executor session" });
+		await expect(insertGuardAttempt(engine)).rejects.toMatchObject({
+			message: "inactive external executor session",
+		});
+	});
+
+	it("rechecks approval expiry after admission", async () => {
+		const engine = await acceptedWork();
+		await engine.exec(`UPDATE work_items SET required_authorities='["deploy"]',
+			admission_spec_revision='approval-revision',updated_at='${guardCreatedAt}',version=2 WHERE id='work'`);
+		await insertGuardProposal(engine, {
+			expiresAt: "2026-08-20T00:20:00.000Z",
+		});
+		await insertGuardDecision(engine);
+		await insertGuardAdmission(engine, {
+			decidedAt: "2026-08-20T00:15:00.000Z",
+		});
+		await expect(insertGuardAttempt(engine)).rejects.toMatchObject({
+			message: "attempt approval expired or revoked",
+		});
+	});
+
+	it("rechecks capability revocation after admission", async () => {
+		const engine = await acceptedWork();
+		await engine.exec(`
+			UPDATE work_items SET required_capabilities='["browser"]',
+				admission_spec_revision='capability-revision',updated_at='${guardCreatedAt}',version=2 WHERE id='work';
+			INSERT INTO org_capabilities(id,organization_id,name,slug,pace_layer,status,created_at)
+			VALUES ('cap','org','Browser','browser','record','active','${guardCreatedAt}');
+			INSERT INTO capability_links(id,capability_id,organization_id,entity_kind,entity_id,created_at)
+			VALUES ('link','cap','org','tedi','tedi','${guardCreatedAt}');
+		`);
+		await insertGuardAdmission(engine);
+		await engine.exec(
+			"UPDATE org_capabilities SET status='archived',archived_at='2026-08-20T00:20:00.000Z' WHERE id='cap'",
+		);
+		await expect(insertGuardAttempt(engine)).rejects.toMatchObject({
+			message: "attempt capability revoked",
+		});
+	});
+
+	it("requires matching lease and reservation receipts and rechecks the resource pool at start", async () => {
+		const engine = await acceptedWork();
+		await seedGuardResource(engine);
+		await seedGuardBudget(engine);
+		await insertGuardAdmission(engine);
+		await expect(
+			insertGuardAttempt(engine, guardStartedAt),
+		).rejects.toMatchObject({
+			message: "attempt does not match active admission",
+		});
+		await expect(insertGuardAttempt(engine)).rejects.toMatchObject({
+			message: "attempt resource reservation missing or pool revoked",
+		});
+		await reserveGuardResource(engine);
+		await expect(insertGuardAttempt(engine)).rejects.toMatchObject({
+			message: "attempt budget reservation missing",
+		});
+		await reserveGuardBudget(engine);
+		await engine.exec(
+			"UPDATE work_resource_pools SET enabled=false,version=2,updated_at='2026-08-20T00:20:00.000Z' WHERE id='pool'",
+		);
+		await expect(insertGuardAttempt(engine)).rejects.toMatchObject({
+			message: "attempt resource reservation missing or pool revoked",
+		});
+	});
+
+	it("rejects budget exhaustion and a limit below active commitments", async () => {
+		const engine = await acceptedWork();
+		await seedGuardBudget(engine);
+		// The limit guard compares against the database clock, unlike the insert guard.
+		const {
+			rows: [expiry],
+		} = await engine.query<{ expires_at: string }>(
+			`SELECT to_char((now() AT TIME ZONE 'UTC') + interval '1 day',
+				'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS expires_at`,
+		);
+		for (const id of ["first", "second", "third"]) {
+			await insertGuardAdmission(engine, { id, expiresAt: expiry!.expires_at });
+		}
+		await reserveGuardBudget(engine, "first");
+		await reserveGuardBudget(engine, "second");
+		await expect(reserveGuardBudget(engine, "third")).rejects.toMatchObject({
+			message: "budget exhausted",
+		});
+		// The new limit still fits one reservation; only the aggregate violates it.
+		await expect(
+			engine.exec(
+				"UPDATE work_budget_envelopes SET limit_micros=100,version=2 WHERE id='envelope'",
+			),
+		).rejects.toMatchObject({ message: "budget below commitments" });
+	});
+
+	it("requires settlement or timeout before changing a running Attempt's reservations", async () => {
+		const engine = await acceptedWork();
+		await seedGuardResource(engine);
+		await seedGuardBudget(engine);
+		await insertGuardAdmission(engine);
+		await reserveGuardResource(engine);
+		await reserveGuardBudget(engine);
+		expect((await insertGuardAttempt(engine)).affectedRows).toBe(1);
+		for (const kind of ["budget", "resource"]) {
+			for (const [state, action, reason] of [
+				["released", "release", "settlement or losing start"],
+				["consumed", "consume", "settlement"],
+				["expired", "expiry", "timeout"],
+			]) {
+				const amount =
+					kind === "budget" && state === "consumed"
+						? ",consumed_micros=60"
+						: "";
+				await expect(
+					engine.exec(
+						`UPDATE work_${kind}_reservations SET state='${state}',version=2,settled_at='${guardExpiry}'${amount}
+					WHERE admission_id='admission'`,
+					),
+				).rejects.toMatchObject({
+					message: `${kind} ${action} lacks ${reason}`,
+				});
+			}
+		}
+	});
+
+	it("requires a current authorized responder and a receipt for a lifecycle transition", async () => {
+		const { engine } = await postgresFixture();
+		await engine.exec(`
+			INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at)
+			VALUES ('request','org','work','question','Question','Answer?','system','tedix','user','user','${guardCreatedAt}')
+		`);
+		const resolve = `status='resolved',resolved_at='${guardStartedAt}',resolution_fence='answer-fence',version=2`;
+		await expect(
+			engine.exec(`UPDATE work_interactions SET ${resolve} WHERE id='request'`),
+		).rejects.toMatchObject({
+			message: "interaction response receipt missing",
+		});
+		await expect(
+			engine.exec(`UPDATE work_interactions SET status='cancelled',cancelled_at='${guardStartedAt}',
+				resolution_fence='cancel-fence',version=2,subject='forged' WHERE id='request'`),
+		).rejects.toMatchObject({
+			message: "interaction immutable fields changed",
+		});
+		const respond = (
+			id: string,
+			version: number,
+			responderType: string,
+			responderId: string,
+			kind = "answer",
+		) =>
+			engine.query(
+				`INSERT INTO work_interaction_responses(
+					id,org_id,interaction_id,resolved_request_version,resolution_fence,
+					responder_type,responder_id,body,response_kind,resolves_request,responded_at
+				) VALUES ($1,'org','request',$2,'answer-fence',$3,$4,'Answer',$5,true,$6)`,
+				[id, version, responderType, responderId, kind, guardStartedAt],
+			);
+		await expect(
+			respond("wrong-responder", 2, "tedi", "tedi"),
+		).rejects.toMatchObject({
+			message: "interaction response is stale or unauthorized",
+		});
+		await expect(
+			respond("stale-version", 1, "user", "user"),
+		).rejects.toMatchObject({
+			message: "interaction response is stale or unauthorized",
+		});
+		await expect(
+			respond("wrong-kind", 2, "user", "user", "coordination_update"),
+		).rejects.toMatchObject({
+			message: "interaction response kind does not match request",
+		});
+		await respond("answer", 2, "user", "user");
+		expect(
+			(
+				await engine.query(
+					"SELECT status,version,resolution_fence FROM work_interactions WHERE id='request'",
+				)
+			).rows,
+		).toEqual([
+			{ status: "resolved", version: 2, resolution_fence: "answer-fence" },
+		]);
+		await expect(respond("loser", 2, "user", "user")).rejects.toMatchObject({
+			message: "interaction response lost resolution race",
+		});
+		await expect(
+			engine.exec(
+				"UPDATE work_interaction_responses SET body='forged' WHERE id='answer'",
+			),
+		).rejects.toMatchObject({ message: "interaction responses are immutable" });
+		await expect(
+			engine.exec(
+				"UPDATE work_interactions SET status='open',resolved_at=NULL,resolution_fence=NULL,version=3 WHERE id='request'",
+			),
+		).rejects.toMatchObject({ message: "invalid interaction transition" });
+	});
+
+	it("rejects transitive case cycles and freezes dependencies of closed cases", async () => {
+		const { engine } = await postgresFixture();
+		await engine.exec(`
+			INSERT INTO work_cases(id,org_id,project_id,title,kind,stage,accountable_owner_type,accountable_owner_id,opened_at,created_at)
+			SELECT id,'org','project',id,'incident','investigating','system','tedix','${guardCreatedAt}','${guardCreatedAt}'
+			FROM (VALUES ('first'),('second'),('third'),('fourth')) AS cases(id)
+		`);
+		const depend = (id: string, prerequisite: string, dependent: string) =>
+			engine.query(
+				`INSERT INTO work_case_dependencies(id,org_id,prerequisite_case_id,dependent_case_id,created_at)
+				VALUES ($1,'org',$2,$3,$4)`,
+				[id, prerequisite, dependent, guardCreatedAt],
+			);
+		await depend("one", "first", "second");
+		await depend("two", "second", "third");
+		await expect(depend("cycle", "third", "first")).rejects.toMatchObject({
+			message: "case dependency cycle",
+		});
+		await engine.exec(`UPDATE work_cases SET stage='closed',closed_at='${guardStartedAt}',
+			updated_at='${guardStartedAt}',version=2 WHERE id='first'`);
+		await expect(depend("outgoing", "first", "fourth")).rejects.toMatchObject({
+			message: "closed case cannot accept dependencies",
+		});
+		await expect(depend("incoming", "fourth", "first")).rejects.toMatchObject({
+			message: "closed case cannot accept dependencies",
+		});
+		await expect(
+			engine.exec("DELETE FROM work_case_dependencies WHERE id='one'"),
+		).rejects.toMatchObject({
+			message: "closed case dependencies are retained",
+		});
+	});
+});
+
 describe("Work factory queries on migrated Postgres", () => {
 	it("advances the Work version and admission revision on budget creation and update", async () => {
 		const { db, engine } = await postgresFixture();

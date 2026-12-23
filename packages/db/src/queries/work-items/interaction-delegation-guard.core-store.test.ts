@@ -21,11 +21,14 @@ describe("work_interaction_delegation_guard on postgres", () => {
 		close = fixture.close;
 		await engine.exec(`
 			INSERT INTO organizations(id,name,slug,metadata)
-			VALUES('org','Org','org','{}');
+			VALUES('org','Org','org','{}'),('foreign','Foreign','foreign','{}');
 			INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,kind,role,status)
 			VALUES('m-person','org','person','descope-person','person@example.test','human','member','active');
 			INSERT INTO tedis(id,organization_id,owner_user_id,name,slug,status,retired_at)
-			VALUES('builder','org','person','Builder','builder','active',NULL);
+			VALUES
+				('builder','org','person','Builder','builder','active',NULL),
+				('paused','org',NULL,'Paused','paused','paused',NULL),
+				('foreign-builder','foreign',NULL,'Foreign Builder','foreign-builder','active',NULL);
 			INSERT INTO work_interactions(id,org_id,kind,status,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata)
 			VALUES
 				('q-commit','org','question','open','Pick a date','Choose Friday or Monday','system','tedix','user','person','${createdAt}','{"note":"keep"}'),
@@ -34,6 +37,8 @@ describe("work_interaction_delegation_guard on postgres", () => {
 				('q-resolved2','org','question','open','Pick a date','Choose Friday or Monday','system','tedix','user','person','${createdAt}','{"delegatedApproval":{"ownerId":"person","actorType":"tedi","actorId":"builder"}}'),
 				('q-delegate','org','question','open','Pick a date','Choose Friday or Monday','system','tedix','user','person','${createdAt}','{}'),
 				('q-nodelegate','org','question','open','Pick a date','Choose Friday or Monday','system','tedix','user','person','${createdAt}','{}');
+			INSERT INTO work_interactions(id,org_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,expires_at)
+			VALUES ('q-forgery','org','question','Pick a date','Choose Friday or Monday','system','tedix','user','person','${createdAt}','2026-11-03T00:00:00.000Z');
 		`);
 	});
 	afterAll(() => close());
@@ -154,20 +159,84 @@ describe("work_interaction_delegation_guard on postgres", () => {
 	});
 
 	it("still allows a valid delegation to a tedi and rejects an unsigned retarget", async () => {
-		await engine.exec(`
+		const audit = {
+			delegation: {
+				fromType: "user",
+				fromId: "person",
+				toTediId: "builder",
+				delegatedAt: "2026-11-02T00:00:00.000Z",
+			},
+		};
+		await engine.query(
+			`
 			UPDATE work_interactions SET target_type='tedi', target_id='builder', version=version+1,
-				metadata = metadata || '{"delegation":{"fromType":"user","fromId":"person","toTediId":"builder","delegatedAt":"2026-11-02T00:00:00.000Z"}}'::jsonb
-			WHERE id='q-delegate';
-		`);
+				metadata = metadata || $1::jsonb
+			WHERE id='q-delegate'`,
+			[audit],
+		);
 		const row = await engine.query<{ target_type: string; target_id: string }>(
 			`SELECT target_type, target_id FROM work_interactions WHERE id='q-delegate'`,
 		);
 		expect(row.rows[0]).toEqual({ target_type: "tedi", target_id: "builder" });
+		expect(await metadata("q-delegate")).toEqual(audit);
 		await expect(
 			engine.exec(`
 				UPDATE work_interactions SET target_type='tedi', target_id='builder', version=version+1
 				WHERE id='q-nodelegate';
 			`),
 		).rejects.toThrow(/invalid interaction delegation/);
+	});
+
+	it.each<
+		[
+			string,
+			{
+				fromId?: string;
+				toTediId?: string;
+				targetId?: string;
+				version?: number;
+				delegatedAt?: string;
+				subject?: string;
+				source?: string;
+			},
+		]
+	>([
+		["wrong human", { fromId: "another-person" }],
+		["wrong tedi", { toTediId: "another-tedi" }],
+		["stale request version", { version: 1 }],
+		["expired request", { delegatedAt: "2026-11-03T00:00:00.000Z" }],
+		["inactive tedi", { targetId: "paused", toTediId: "paused" }],
+		[
+			"foreign tedi",
+			{ targetId: "foreign-builder", toTediId: "foreign-builder" },
+		],
+		["changed source", { source: "forged" }],
+		["changed content", { subject: "Forged question" }],
+	])("rejects question delegation with %s", async (_name, changes) => {
+		const audit = {
+			delegation: {
+				fromType: "user",
+				fromId: changes.fromId ?? "person",
+				toTediId: changes.toTediId ?? "builder",
+				delegatedAt: changes.delegatedAt ?? "2026-11-02T00:00:00.000Z",
+			},
+			source: changes.source,
+		};
+		await expect(
+			engine.query(
+				`UPDATE work_interactions SET target_type='tedi',target_id=$1,version=$2,subject=$3,metadata=$4
+				WHERE id='q-forgery'`,
+				[
+					changes.targetId ?? "builder",
+					changes.version ?? 2,
+					changes.subject ?? "Pick a date",
+					audit,
+				],
+			),
+		).rejects.toMatchObject({
+			message: changes.subject
+				? "interaction immutable fields changed"
+				: "invalid interaction delegation",
+		});
 	});
 });
