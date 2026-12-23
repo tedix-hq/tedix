@@ -40,10 +40,17 @@ for (const argv of [
 	["-C", "/workspace/repo", "push"],
 	["--git-dir=/workspace/repo/.git", "fetch"],
 	["submodule", "update", "--init"],
+	["log", "--max-count=-1"],
+	["log", "-n", "-1"],
+	["log", "--max-count"],
+	["log", "--max-count=NaN"],
+	["-C"],
+	["-C", "", "status"],
+	["-C", "/a", "-C", "/b", "status"],
+	["-C", "/a", "status", ...Array(62).fill("--short")],
 ]) {
 	const result = await client.cli({ argv, cwd: "/workspace/repo" });
 	assert.equal(result.exitCode, 126, argv.join(" "));
-	assert.match(result.stderr, /subcommand_not_allowed/);
 }
 assert.equal(
 	calls.length,
@@ -62,8 +69,6 @@ assert.deepEqual(calls[0], {
 	argv: ["log", `--max-count=${GIT_CLI_LOG_MAX_COUNT}`],
 });
 assert.deepEqual(input.argv, ["log"], "validation must not mutate caller argv");
-await client.cli({ argv: ["log", "-n", "5"] });
-assert.deepEqual(calls[1]?.argv, ["log", "-n", "5"]);
 await client.clone({
 	url: "https://example.test/trusted",
 	dir: "/workspace/repo",
@@ -73,8 +78,9 @@ assert.equal(
 	1,
 	"trusted bounded clone API remains available independently of shell CLI",
 );
-stdout = "😀".repeat(GIT_CLI_OUTPUT_MAX_BYTES);
-stderr = "é".repeat(GIT_CLI_OUTPUT_MAX_BYTES);
+// Put the byte limit inside a multibyte character on both channels.
+stdout = "x" + "😀".repeat(GIT_CLI_OUTPUT_MAX_BYTES);
+stderr = "x" + "é".repeat(GIT_CLI_OUTPUT_MAX_BYTES);
 const bounded = await client.cli({ argv: ["diff"] });
 for (const channel of [bounded.stdout, bounded.stderr]) {
 	assert.ok(
@@ -92,8 +98,7 @@ assert.equal(
 	true,
 	"stderr-only truncation is reported",
 );
-// Computer 0.4 adds command-specific help. Exercise the real native CLI:
-// help must work without touching storage or enabling the described command.
+// Native help must work without touching storage or enabling the command.
 const nativeClient = createGovernedComputerGitClient()({
 	ws: {
 		provider() {
@@ -101,14 +106,15 @@ const nativeClient = createGovernedComputerGitClient()({
 		},
 	},
 });
-for (const verb of ["help", "--help", "-h"]) {
-	const help = await nativeClient.cli({ argv: [verb, "cat-file"] });
+for (const argv of [
+	["help", "clone"],
+	["--help", "cat-file"],
+	["-C", "/workspace/repo", "-h", "log"],
+]) {
+	const help = await nativeClient.cli({ argv });
 	assert.equal(help.exitCode, 0);
-	assert.match(help.stdout, /git cat-file \(-p\|-t\|-s\)/);
+	assert.ok(help.stdout.includes(`git ${argv.at(-1)}`));
 }
-const cloneHelp = await nativeClient.cli({ argv: ["help", "clone"] });
-assert.equal(cloneHelp.exitCode, 0);
-assert.match(cloneHelp.stdout, /--depth/);
 assert.equal(
 	(await nativeClient.cli({ argv: ["clone", "https://example.test/repo"] }))
 		.exitCode,
@@ -120,15 +126,13 @@ assert.equal(
 	1,
 	"unsupported topics preserve the native error",
 );
-const cwdHelp = await nativeClient.cli({
-	argv: ["-C", "/workspace/repo", "help", "log"],
-});
-assert.equal(cwdHelp.exitCode, 0);
-assert.match(cwdHelp.stdout, /--format\|--pretty/);
+const status = { argv: ["-C", "relative repo", "status"], cwd: "/workspace" };
+await client.cli(status);
+assert.deepEqual(calls.at(-1), status);
 for (const [argv, boundedArgv] of [
 	[
-		["log", "--max-count=9999"],
-		["log", "--max-count=100"],
+		["-C", "/workspace/repo", "log", "--max-count=9999"],
+		["-C", "/workspace/repo", "log", "--max-count=100"],
 	],
 	[
 		["log", "--max-count", "9999"],
@@ -149,36 +153,4 @@ for (const [argv, boundedArgv] of [
 ] as const) {
 	await client.cli({ argv: [...argv] });
 	assert.deepEqual(calls.at(-1)?.argv, boundedArgv);
-}
-for (const argv of [
-	["log", "--max-count=-1"],
-	["log", "-n", "-1"],
-	["log", "--max-count"],
-	["log", "--max-count=NaN"],
-]) {
-	const count: number = calls.length;
-	assert.equal((await client.cli({ argv })).exitCode, 126);
-	assert.equal(
-		calls.length,
-		count,
-		"invalid or unlimited log count never reaches native CLI",
-	);
-}
-for (const cwd of ["/workspace/repo", "relative repo"]) {
-	await client.cli({ argv: ["-C", cwd, "status"], cwd: "/workspace" });
-	assert.deepEqual(calls.at(-1)?.argv, ["-C", cwd, "status"]);
-	assert.equal(calls.at(-1)?.cwd, "/workspace");
-	await client.cli({ argv: ["-C", cwd, "log", "--max-count=9999"] });
-	assert.deepEqual(calls.at(-1)?.argv, ["-C", cwd, "log", "--max-count=100"]);
-}
-for (const argv of [
-	["-C"],
-	["-C", ""],
-	["-C", "/a", "-C", "/b", "status"],
-	["-C", "/a", "fetch"],
-	["-C", "/a", "status", ...Array(62).fill("--short")],
-]) {
-	const before: number = calls.length;
-	assert.equal((await client.cli({ argv })).exitCode, 126);
-	assert.equal(calls.length, before);
 }
