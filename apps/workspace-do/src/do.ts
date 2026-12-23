@@ -201,11 +201,17 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 		scope: WorkspaceScope,
 		turnId: string,
 		progress: TurnProgress,
+		sequence?: number,
 	): void {
 		this.bindScope(scope);
 		const turn = this.#turn(turnId);
 		if (!turn || turn.status !== "running") return;
-		this.svc.turnRecords.saveProgress(turn.conversation_id, turnId, progress);
+		this.svc.turnRecords.saveProgress(
+			turn.conversation_id,
+			turnId,
+			progress,
+			sequence,
+		);
 	}
 
 	/**

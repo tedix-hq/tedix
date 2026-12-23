@@ -1,20 +1,16 @@
 import { DurableObject } from "cloudflare:workers";
 import { tenantStoreName } from "@tedix/db/tenant-store/router";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
-import type { WorkspaceEnv, WorkspaceScope } from "./env";
+import type { WorkspaceEnv } from "./env";
 import { workspaceLog } from "./log";
 import type { ModelPort } from "./model";
 import { SANDBOX_TIMEOUT_MS } from "./sandbox";
 import { createRunnerSandbox } from "./workspace-sandbox-runner";
-import type { AddedMessage, TurnProgress, TurnResult } from "./turn-loop";
+import type { TurnResult } from "./turn-loop";
 import { turnFailure } from "./turn-failure";
 import { loopbackEnv } from "./workspace-binding-loopback";
 import type { TurnPlan } from "./workspace-plan-types";
-import {
-	type CodeRunEffects,
-	executeTurn,
-	type LoopEvent,
-} from "./workspace-turn-loop";
+import { executeTurn } from "./workspace-turn-loop";
 import { admittedTurnModel } from "./workspace-turn-models";
 
 type FacetResult = TurnResult | { stopReason: "failed"; error: string };
@@ -46,37 +42,10 @@ export class TurnFacet extends DurableObject<WorkspaceEnv> {
 	async run(plan: TurnPlan, objectName: string): Promise<FacetResult> {
 		const startedAt = Date.now();
 		try {
-			const parent = durableObjectStubByName(
-				this.env.WORKSPACE,
-				this.env,
-				objectName,
-			) as unknown as {
-				appendTurnEvent(
-					scope: WorkspaceScope,
-					turnId: string,
-					event: LoopEvent,
-				): Promise<void>;
-				saveTurnProgress(
-					scope: WorkspaceScope,
-					turnId: string,
-					progress: TurnProgress,
-				): Promise<void>;
-				takeQueuedMessages(
-					scope: WorkspaceScope,
-					turnId: string,
-				): Promise<AddedMessage[]>;
-				startCodeRun(
-					scope: WorkspaceScope,
-					turnId: string,
-					runId: string,
-					supportsImages: boolean,
-				): Promise<void>;
-				endCodeRun(
-					scope: WorkspaceScope,
-					turnId: string,
-					runId: string,
-				): Promise<CodeRunEffects | undefined>;
-			};
+			const connect = () =>
+				durableObjectStubByName(this.env.WORKSPACE, this.env, objectName);
+			let parent = connect();
+			let progressSequence = 0;
 			return await executeTurn(plan, {
 				env: this.env,
 				sandbox: this.#sandbox,
@@ -95,8 +64,28 @@ export class TurnFacet extends DurableObject<WorkspaceEnv> {
 					timeoutMs: await this.codeTimeoutMs(plan),
 				},
 				emit: (event) => parent.appendTurnEvent(plan.scope, plan.turnId, event),
-				save: (progress) =>
-					parent.saveTurnProgress(plan.scope, plan.turnId, progress),
+				save: async (progress) => {
+					const sequence = ++progressSequence;
+					const save = () =>
+						parent.saveTurnProgress(
+							plan.scope,
+							plan.turnId,
+							progress,
+							sequence,
+						);
+					try {
+						await save();
+					} catch (error) {
+						if (!(
+							error instanceof Error &&
+							"retryable" in error &&
+							error.retryable === true
+						))
+							throw error;
+						parent = connect();
+						await save();
+					}
+				},
 				takeAdded: () => parent.takeQueuedMessages(plan.scope, plan.turnId),
 				signal: this.#stop.signal,
 			});

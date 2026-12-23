@@ -8,7 +8,7 @@ import { STAGED_SCHEMA } from "./staged-change-schema";
 import { WEB_SCHEMA } from "./web";
 
 /** WorkspaceDO-owned tables, separate from TenantStore's generated chain. */
-export const WORKSPACE_SCHEMA_VERSION = 6;
+export const WORKSPACE_SCHEMA_VERSION = 7;
 
 const CHAT_SCHEMA = `
 CREATE TABLE IF NOT EXISTS conversations (
@@ -158,6 +158,15 @@ export function migrateWorkspaceSchema(storage: WorkspaceStorage): void {
 		)
 			storage.run("ALTER TABLE person_chats ADD COLUMN tedi_id TEXT");
 	}
+	if (
+		version < 7 &&
+		!storage
+			.exec<{ name: string }>("PRAGMA table_info(turns)")
+			.some((entry) => entry.name === "progress_seq")
+	)
+		storage.run(
+			"ALTER TABLE turns ADD COLUMN progress_seq INTEGER NOT NULL DEFAULT 0",
+		);
 	storage.run(
 		"INSERT OR REPLACE INTO workspace_schema_version (slot, version, applied_at) VALUES (1, ?, ?)",
 		WORKSPACE_SCHEMA_VERSION,

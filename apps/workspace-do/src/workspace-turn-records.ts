@@ -7,7 +7,7 @@ import type { TurnRow } from "./workspace-chat-rows";
 import type { LoopEvent } from "./workspace-turn-loop";
 
 interface WorkspaceTurnRecordsHost {
-	readonly store: Pick<WorkspaceStorage, "delete" | "put" | "run">;
+	readonly store: Pick<WorkspaceStorage, "delete" | "exec" | "put" | "run">;
 	readonly events: Pick<SqlEventLedger, "append">;
 	readonly ctx: DurableObjectState;
 	readonly turn: (turnId: string) => TurnRow | undefined;
@@ -114,10 +114,30 @@ export function createWorkspaceTurnRecords(host: WorkspaceTurnRecordsHost) {
 		conversationId: string,
 		turnId: string,
 		progress: TurnProgress,
+		sequence?: number,
 	) {
 		if (host.turn(turnId)?.status !== "running") return;
 		const now = new Date().toISOString();
 		host.ctx.storage.transactionSync(() => {
+			// The sender may lose our reply after this transaction commits. The
+			// receipt must survive compaction of the messages it acknowledges.
+			if (sequence !== undefined) {
+				const [turn] = host.store.exec<{ progress_seq: number }>(
+					"SELECT progress_seq FROM turns WHERE turn_id = ? AND conversation_id = ?",
+					turnId,
+					conversationId,
+				);
+				if (!turn || !Number.isSafeInteger(sequence) || sequence < 1)
+					throw new Error("Invalid turn progress sequence");
+				if (sequence <= turn.progress_seq) return;
+				if (sequence !== turn.progress_seq + 1)
+					throw new Error("Missing earlier turn progress");
+				host.store.run(
+					"UPDATE turns SET progress_seq = ? WHERE turn_id = ?",
+					sequence,
+					turnId,
+				);
+			}
 			if (progress.compaction) {
 				host.store.put(
 					`compaction:${conversationId}`,

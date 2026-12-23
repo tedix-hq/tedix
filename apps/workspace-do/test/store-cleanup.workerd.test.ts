@@ -94,6 +94,49 @@ test("creates command rules on reopen of a pre-command-rule v5 store", async () 
 	);
 });
 
+test("a v6 transcript survives migration and replay of a facet message batch", async () => {
+	const scope = {
+		organizationId: "org_test",
+		workspaceId: crypto.randomUUID(),
+	};
+	const ws = tenantStoreStub(testEnv.WORKSPACE, testEnv, scope);
+	const old = { role: "user", content: "Earlier message", timestamp: 1 };
+	await runInDurableObject(ws, (_instance, { storage }) => {
+		storage.sql.exec("ALTER TABLE turns DROP COLUMN progress_seq");
+		storage.sql.exec("UPDATE workspace_schema_version SET version = 6");
+		storage.sql.exec(
+			"INSERT INTO messages (conversation_id, turn_id, at, message) VALUES ('chat', 'old', 'then', ?)",
+			JSON.stringify(old),
+		);
+	});
+	await evictDurableObject(ws);
+	await runInDurableObject(ws, (instance, { storage }) => {
+		storage.sql.exec(
+			"INSERT INTO turns (turn_id, conversation_id, started_at, status, actor_id, actor_kind) VALUES ('next', 'chat', 'now', 'running', 'person', 'user')",
+		);
+		const message = {
+			role: "user" as const,
+			content: "Next message",
+			timestamp: 2,
+		};
+		const save = (sequence: number) =>
+			instance.saveTurnProgress(
+				scope,
+				"next",
+				{ messages: [message] },
+				sequence,
+			);
+		expect(() => save(2)).toThrow("Missing earlier turn progress");
+		save(1);
+		save(1);
+		expect(
+			Array.from(
+				storage.sql.exec("SELECT message FROM messages ORDER BY seq").raw(),
+			),
+		).toEqual([[JSON.stringify(old)], [JSON.stringify(message)]]);
+	});
+});
+
 test("sweeps new and existing object IDs and reports an unreadable ID", async () => {
 	const existing = tenantStoreStub(testEnv.WORKSPACE, testEnv, {
 		organizationId: "org_test",
