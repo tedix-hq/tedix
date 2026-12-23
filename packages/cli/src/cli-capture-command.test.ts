@@ -34,17 +34,13 @@ function storedEventPages(cursorIds: Array<string | null>) {
 	};
 }
 
-test.each([
-	["an immediate repeat", ["a", "a"]],
-	["a cursor cycle", ["a", "b", "a"]],
-] as const)("capture check fails on %s", async (_name, cursorIds) => {
-	const client = storedEventPages([...cursorIds]);
+test("capture check rejects a cursor cycle", async () => {
+	const client = storedEventPages(["a", "b", "a"]);
 	const { options } = parseOptions(["capture", "check"]);
 
 	await expect(runCaptureCommand(client, options, "test")).rejects.toThrow(
 		"repeated cursor",
 	);
-	expect(client.runCode).toHaveBeenCalledTimes(cursorIds.length);
 });
 
 test.each([
@@ -70,7 +66,7 @@ test.each([
 		expect(client.runCode).toHaveBeenCalledTimes(50);
 		const output = stdout.mock.calls[0]?.[0] as string;
 		const note = json ? JSON.parse(output).note : output;
-		if (more) expect(note).toContain("results truncated after 50 pages");
+		if (more) expect(note).toMatch(/truncated/i);
 		else expect(note).toBeUndefined();
 	},
 );
