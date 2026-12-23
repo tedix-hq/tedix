@@ -97,51 +97,46 @@ export async function lexicalRecall(
 					.orderBy(entityPool.entityId)
 					.limit(POSTGRES_RECALL_CANDIDATES),
 			);
-			// Walk names best first so the LIMIT stops after the first few. Over
-			// the unordered CTE, Postgres read the resolutions of all 128 names
-			// and sorted them: about 6,800 of the 8,200 buffers an empty search
-			// with common words read (19 Dec 2026). The ordered subquery keeps
-			// its sort, and an incremental sort orders each name's mentions.
-			const entitiesByRank = db
-				.select({
-					entityId: rankedEntities.entityId,
-					rank: rankedEntities.rank,
-					name: rankedEntities.name,
-				})
-				.from(rankedEntities)
-				.orderBy(desc(rankedEntities.rank), rankedEntities.entityId)
-				.as("entities_by_rank");
-			const rankedMentions = db
-				.select({
-					name: entitiesByRank.name,
-					mentionId: sql<string>`entity_resolutions.mention_id`.as(
-						"mention_id",
-					),
-				})
-				.from(entitiesByRank)
-				.crossJoin(sql`LATERAL (
-					SELECT r.mention_id FROM memory_entity_resolutions r
-					WHERE r.organization_id = ${organizationId} AND r.entity_id = ${entitiesByRank.entityId}
-					AND r.status = 'active' AND r.valid_to IS NULL
-					ORDER BY r.mention_id LIMIT ${LEXICAL_RECALL_ARM_CANDIDATES}
-				) AS entity_resolutions`)
-				.orderBy(
-					desc(entitiesByRank.rank),
-					entitiesByRank.entityId,
-					sql`entity_resolutions.mention_id`,
+			// A LIMIT above the join can still sort 128 × 64 resolutions. Walk
+			// the ranked names with a shared quota so each index lookup reads
+			// only the remaining slots, even if PostgreSQL changes its sort plan.
+			const rankedMentions = sql`(
+				WITH RECURSIVE ordered_entities AS MATERIALIZED (
+					SELECT ranked_entity_id, ranked_entity_name,
+						row_number() OVER (ORDER BY ranked_entity_rank DESC, ranked_entity_id) AS position
+					FROM ${rankedEntities}
+				), mention_walk (position, name, mention_ids, remaining) AS (
+					SELECT 0::bigint, NULL::text, ARRAY[]::text[], ${LEXICAL_RECALL_ARM_CANDIDATES}::integer
+					UNION ALL
+					SELECT e.position, e.ranked_entity_name, mentions.ids,
+						walk.remaining - cardinality(mentions.ids)
+					FROM mention_walk AS walk
+					JOIN ordered_entities AS e ON e.position = walk.position + 1
+					CROSS JOIN LATERAL (
+						SELECT ARRAY(
+							SELECT r.mention_id FROM memory_entity_resolutions AS r
+							WHERE r.organization_id = ${organizationId} AND r.entity_id = e.ranked_entity_id
+								AND r.status = 'active' AND r.valid_to IS NULL
+							ORDER BY r.mention_id LIMIT walk.remaining
+						) AS ids
+						OFFSET 0
+					) AS mentions
+					WHERE walk.remaining > 0
 				)
-				.limit(LEXICAL_RECALL_ARM_CANDIDATES)
-				.as("ranked_mentions");
+				SELECT walk.name, mention.mention_id
+				FROM mention_walk AS walk
+				CROSS JOIN LATERAL unnest(walk.mention_ids) AS mention(mention_id)
+			) AS ranked_mentions`;
 			// Limit the resolution stream before fetching mention rows.
 			const entityIds = db
 				.select({
 					factId: sql<string>`matched_mention.source_fact_id`.as("fact_id"),
 					rank: sql<number | null>`NULL::real`.as("arm_rank"),
-					name: sql<string | null>`${rankedMentions.name}`.as("arm_name"),
+					name: sql<string | null>`ranked_mentions.name`.as("arm_name"),
 				})
 				.from(rankedMentions).crossJoin(sql`LATERAL (
 					SELECT m.source_fact_id FROM memory_entity_mentions m
-					WHERE m.organization_id = ${organizationId} AND m.id = ${rankedMentions.mentionId}
+					WHERE m.organization_id = ${organizationId} AND m.id = ranked_mentions.mention_id
 					OFFSET 0
 				) AS matched_mention`);
 			const union = pgUnionAll as unknown as typeof sqliteUnion;
