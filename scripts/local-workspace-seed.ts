@@ -1,4 +1,7 @@
-import { demoPackWorkspaceFiles } from "./local-demo-pack-workspace-files";
+import {
+	demoPackWorkspaceFiles,
+	inlineRevisionBody,
+} from "./local-demo-pack-workspace-files";
 
 type Row = Record<string, string | number | null>;
 const ORG = "00000000-0000-4000-8000-000000000001";
@@ -32,7 +35,7 @@ export function localWorkspaceFiles(nowMs: number = Date.now()) {
 						organization_id: ORG,
 						output_id: "00000000-0000-4000-8000-000000000008",
 						revision: 1,
-						content: JSON.stringify({
+						...inlineRevisionBody({
 							kind: "document",
 							blocks: [{ type: "paragraph", text: "Shared local draft" }],
 						}),

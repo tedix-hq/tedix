@@ -13,11 +13,13 @@ const ENVELOPE = JSON.stringify({ version: 1, sources: [] });
 const owner = { created_by_kind: "user", created_by_id: "local-demo-owner" };
 
 /** An inline body with its digest, so a sheet read can upgrade it to blocks. */
-function body(content: unknown) {
+export function inlineRevisionBody(content: unknown) {
 	const text = JSON.stringify(content);
+	const digest = createHash("sha256").update(text).digest("hex");
 	return {
 		content: text,
-		content_sha256: createHash("sha256").update(text).digest("hex"),
+		content_sha256: digest,
+		body_r2_key: `os-output-revisions/v1/${ORG}/${digest}.gz`,
 		content_bytes: Buffer.byteLength(text),
 	};
 }
@@ -65,7 +67,7 @@ export function demoPackWorkspaceFiles(
 						organization_id: ORG,
 						output_id: sheetId,
 						revision: 1,
-						...body(sheet),
+						...inlineRevisionBody(sheet),
 						access_envelope: ENVELOPE,
 						...owner,
 					},
@@ -95,7 +97,7 @@ export function demoPackWorkspaceFiles(
 						organization_id: ORG,
 						output_id: demoTodayId,
 						revision: 1,
-						...body(demoTodayContent(nowMs)),
+						...inlineRevisionBody(demoTodayContent(nowMs)),
 						access_envelope: ENVELOPE,
 						...owner,
 						created_at: now,
