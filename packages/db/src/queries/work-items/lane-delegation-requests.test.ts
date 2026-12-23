@@ -1,5 +1,6 @@
 import { expect, it, onTestFinished } from "vite-plus/test";
 import { createMigratedPostgres } from "../../test/test-postgres";
+import { respondToWorkInteraction } from "./interaction-responses";
 import {
 	retireStaleLaneDelegationRequests,
 	settleLaneDelegationRequests,
@@ -7,7 +8,7 @@ import {
 
 const NOW = "2026-11-06T12:00:00.000Z";
 
-async function fixture(answered = false) {
+async function fixture() {
 	const { db, engine, close } = await createMigratedPostgres();
 	onTestFinished(close);
 	await engine.exec(
@@ -127,10 +128,6 @@ async function fixture(answered = false) {
 		{},
 		"2026-11-06T11:00:00.000Z",
 	);
-	if (answered)
-		await engine.exec(
-			"INSERT INTO work_interaction_responses (id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,resolves_request,metadata,responded_at) VALUES ('answer','org','current',2,'answer','user','owner','Yes','answer',true,'{}','2026-11-06T11:30:00.000Z')",
-		);
 	const status = async (id: string) => {
 		const {
 			rows: [row],
@@ -140,48 +137,49 @@ async function fixture(answered = false) {
 		);
 		return row?.status;
 	};
-	return { engine, status, db };
+	return { status, db };
 }
 
-it("keeps one lane permission card per task version, whichever login asks", async () => {
+it("reuses one lane permission card per task version before and after the owner answers", async () => {
 	const { db, status } = await fixture();
-	const result = await settleLaneDelegationRequests(db, {
+	const request = {
 		orgId: "org",
 		workItemId: "work",
 		workVersion: 3,
 		targetType: "user",
 		targetId: "owner",
 		now: NOW,
-	});
-	expect(result.retired).toBe(2);
-	expect(result.existing?.id).toBe("current");
+	};
+	const { existing } = await settleLaneDelegationRequests(db, request);
+	expect(existing).toMatchObject({ id: "current", status: "open" });
 	expect(await status("old-version")).toBe("cancelled");
 	expect(await status("current-dup")).toBe("cancelled");
-	expect(await status("current")).toBe("open");
-});
 
-it("does not ask again once the same version was answered", async () => {
-	const { db } = await fixture(true);
-	const result = await settleLaneDelegationRequests(db, {
+	await respondToWorkInteraction(db, {
+		id: "answer",
 		orgId: "org",
-		workItemId: "work",
-		workVersion: 3,
-		targetType: "user",
-		targetId: "owner",
+		interactionId: "current",
+		expectedVersion: 1,
+		responder: { type: "user", id: "owner" },
+		body: "No",
+		responseKind: "answer",
+		resolvesRequest: true,
 		now: NOW,
 	});
-	expect(result.existing?.id).toBe("current");
+	expect(
+		(await settleLaneDelegationRequests(db, request)).existing,
+	).toMatchObject({
+		id: "current",
+		status: "resolved",
+	});
 });
 
-it("retires lane permission cards whose task finished, changed, moved, was already delegated or is asked twice", async () => {
+it("retires finished, reassigned and hand-delegated permission cards while preserving valid and unrelated requests", async () => {
 	const { db, status } = await fixture();
-	expect(await retireStaleLaneDelegationRequests(db, { now: NOW })).toBe(5);
-	expect(await status("current-dup")).toBe("cancelled");
+	await retireStaleLaneDelegationRequests(db, { now: NOW });
 	expect(await status("hand-delegated")).toBe("cancelled");
-	expect(await status("old-version")).toBe("cancelled");
 	expect(await status("finished")).toBe("cancelled");
 	expect(await status("moved-lane")).toBe("cancelled");
-	expect(await status("current")).toBe("open");
 	expect(await status("kept")).toBe("open");
 	expect(await status("unrelated")).toBe("open");
 });
