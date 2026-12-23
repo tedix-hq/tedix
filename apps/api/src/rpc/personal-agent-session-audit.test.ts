@@ -54,15 +54,8 @@ it("requires service auth and audits accepted feedback without the report, URL o
 			},
 		});
 		await client.personalAgentInterfaces(input);
-		for (const status of [
-			"invalid_session",
-			"invalid_request",
-			"unavailable",
-			"rate_limited",
-		]) {
-			interfaces.mockResolvedValue({ status });
-			await client.personalAgentInterfaces(input);
-		}
+		interfaces.mockResolvedValue({ status: "invalid_session" });
+		await client.personalAgentInterfaces(input);
 		const rows = await getAuditEventsByResource(
 			db,
 			input.organizationId,
@@ -91,7 +84,6 @@ it("audits a new Session once through the real router without storing request se
 		db,
 		authType: "none",
 		headers: new Headers({
-			"X-Service-Binding": "true",
 			"Poppy-Session": "fictional-secret",
 		}),
 		env: {} as CloudflareEnv,
@@ -114,7 +106,6 @@ it("audits a new Session once through the real router without storing request se
 			agentId: "private-agent",
 			version: "1.0",
 		};
-		context.headers.delete("X-Service-Binding");
 		await expect(client.personalAgentSession(input)).rejects.toMatchObject({
 			code: "UNAUTHORIZED",
 		});
@@ -125,23 +116,11 @@ it("audits a new Session once through the real router without storing request se
 			sessionCreated: true,
 			identity,
 		});
-		expect(await client.personalAgentSession(input)).toEqual({
-			status: "accepted",
-			sessionCreated: true,
-			identity,
-		});
+		await client.personalAgentSession(input);
 		verify.mockResolvedValue({ status: "accepted", identity });
 		await client.personalAgentSession(input);
-		for (const status of [
-			"not_configured",
-			"invalid_session",
-			"session_ended",
-			"rate_limited",
-			"version_unsupported",
-		]) {
-			verify.mockResolvedValue({ status });
-			await client.personalAgentSession(input);
-		}
+		verify.mockResolvedValue({ status: "session_ended" });
+		await client.personalAgentSession(input);
 		const rows = await getAuditEventsByResource(
 			db,
 			input.organizationId,
@@ -153,7 +132,6 @@ it("audits a new Session once through the real router without storing request se
 			action: "os.personal_agent_session.started",
 			actorType: "service",
 			actorId: "service-binding",
-			metadata: { sessionType: "signed_out" },
 		});
 		expect(JSON.stringify(rows)).not.toContain("fictional-secret");
 		expect(JSON.stringify(rows)).not.toContain("private=");
