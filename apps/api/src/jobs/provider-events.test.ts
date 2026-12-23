@@ -81,12 +81,14 @@ beforeEach(() => {
 });
 describe("provider notification maintenance", () => {
 	it.each([
-		{ status: 405, delayMs: 60 * 60_000, errorLogs: 0 },
-		{ status: 501, delayMs: 60 * 60_000, errorLogs: 0 },
-		{ status: 503, delayMs: 5 * 60_000, errorLogs: 1 },
+		{ status: 405, delayMs: 60 * 60_000, errorLogs: 0, transient: false },
+		{ status: 501, delayMs: 60 * 60_000, errorLogs: 0, transient: false },
+		{ status: 500, delayMs: 5 * 60_000, errorLogs: 1, transient: false },
+		{ status: 502, delayMs: 5 * 60_000, errorLogs: 0, transient: true },
+		{ status: 530, delayMs: 5 * 60_000, errorLogs: 0, transient: true },
 	])(
 		"handles MCP poll HTTP $status with the correct retry and logging",
-		async ({ status, delayMs, errorLogs }) => {
+		async ({ status, delayMs, errorLogs, transient }) => {
 			const now = Date.now();
 			const leaseUntil = new Date(now + 60_000).toISOString();
 			const log = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -115,7 +117,7 @@ describe("provider notification maintenance", () => {
 					poll.organizationId,
 					poll.id,
 					{
-						status: "error",
+						...(transient ? {} : { status: "error" }),
 						lastError: expect.stringContaining(`HTTP ${status}`),
 						nextReconcileAt: new Date(now + delayMs).toISOString(),
 						leaseUntil: null,

@@ -36,6 +36,24 @@ export async function recordSubscriptionFailure(
 		typeof error.status === "number"
 	) {
 		const status = error.status;
+		// Gateway and Cloudflare edge errors (502-504, 520-530) are transient:
+		// keep the status, retry on the normal interval and log nothing.
+		if ((status >= 502 && status <= 504) || (status >= 520 && status <= 530)) {
+			await updateProviderEventSubscription(
+				context.db,
+				row.organizationId,
+				row.id,
+				{
+					lastError: `Upstream MCP endpoint temporarily unavailable (HTTP ${status}); retrying`,
+					nextReconcileAt: new Date(
+						Date.now() + RECONCILE_INTERVAL_MS,
+					).toISOString(),
+					leaseUntil: null,
+				},
+				expectedLeaseUntil,
+			);
+			return;
+		}
 		const unsupported = status === 405 || status === 501;
 		const retryMs = unsupported ? 60 * 60_000 : RECONCILE_INTERVAL_MS;
 		const lastError = unsupported
