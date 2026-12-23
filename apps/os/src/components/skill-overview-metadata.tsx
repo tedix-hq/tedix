@@ -11,7 +11,7 @@ import {
 	SectionTitle,
 } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
-import { SkillConnectionsList } from "@/components/skill-settings-page";
+import { SkillConnectionsList } from "@/components/skill-connections-list";
 import { formatCount } from "@/lib/format";
 import { installedAppEligibilityQueryOptions } from "@/lib/query-options/apps";
 import { deriveSkillDocumentUse } from "@/lib/skill-documents";
