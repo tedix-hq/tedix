@@ -101,19 +101,30 @@ export async function authenticateExternalAgentSession({
 					connectGateway,
 					includeTenantPolicyPresence,
 				]),
-				() =>
+				() => {
+					// The shared cache read may have consumed the remaining budget.
+					// preToolBudgetMs floors exhausted budgets at 1 ms.
+					const remaining = phaseTimings.preToolBudgetMs(
+						PRE_TOOL_REFUSAL_RESERVE_MS,
+					);
+					if (remaining === 1) {
+						throw Object.assign(new Error("Session check deadline reached"), {
+							retryable: true,
+						});
+					}
 					// A live check can reach a new API isolate seconds late (5.8 s
 					// on 21 Dec), so a slow one also asks a fresh API request,
 					// bypassing the coalesced read. Each answer is validated alike.
-					hedgeSlowCheck(
+					return hedgeSlowCheck(
 						resolve(
 							clientRecordId.startsWith("session:")
 								? env.API_SERVICE
 								: (gatewayReadBinding(env.API_SERVICE) as Fetcher),
 						),
-						Date.now() + budgetMs,
+						Date.now() + Math.min(budgetMs, remaining ?? budgetMs),
 						() => resolve(env.API_SERVICE),
-					),
+					);
+				},
 				(promise) => ctx.waitUntil(promise),
 				() => {
 					budgetMs = liveSessionBudgetMs(phaseTimings);

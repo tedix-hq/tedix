@@ -708,6 +708,52 @@ describe("resolveFreshExternalAgentAihAuthority", () => {
 		}
 	});
 
+	it("refuses an exhausted session lookup without calling the API and still serves cached answers", async () => {
+		const fetch = vi.fn(async () =>
+			Response.json({
+				json: {
+					principal: {
+						id: identity.principalId,
+						organizationId: identity.organizationId,
+					},
+					session: { id: identity.sessionId },
+					credentialScopes: ["mcp:work.read"],
+				},
+			}),
+		);
+		const authenticate = (elapsed: number) => {
+			const ctx = { waitUntil: vi.fn() } as unknown as ExecutionContext;
+			const phaseTimings = requestPhaseTimings(
+				ctx,
+				performance.now() - elapsed,
+			);
+			phaseTimings.armPreToolDeadline(4_000);
+			return authenticateExternalAgentSession({
+				headers: new Headers(),
+				env: apiEnv(fetch),
+				ctx,
+				earlyResolvedApp: null,
+				clientRecordId: "session:fixture-deadline",
+				scopes: [],
+				externalAgentIdentity: identity,
+				mcpServerId: undefined,
+				isFederatedWorkload: false,
+				includeTenantPolicyPresence: false,
+				phaseTimings,
+				markAuth: () => {},
+			});
+		};
+		const refusal = await authenticate(12_000);
+		expect(refusal).toMatchObject({ status: 503 });
+		expect(await (refusal as Response).json()).toMatchObject({
+			error: "external_agent_validation_unavailable",
+		});
+		expect(fetch).not.toHaveBeenCalled();
+		await expect(authenticate(5_000)).resolves.toBeNull();
+		await expect(authenticate(12_000)).resolves.toBeNull();
+		expect(fetch).toHaveBeenCalledTimes(1);
+	});
+
 	it("answers a stalled live session check from a second API request", async () => {
 		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
 		try {
