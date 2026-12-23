@@ -174,48 +174,39 @@ describe("readRunSet settled delegated charges", () => {
 });
 
 describe("readConversationCharges", () => {
-	it("sums credits over the conversation's runs and delegated child runs", async () => {
-		mocks.listRuns.mockResolvedValueOnce([
-			run("run-1", "tedi:child-1"),
-			run("run-2"),
-		]);
+	it("includes delegated credits across pages but counts only conversation runs", async () => {
+		const firstPage = Array.from({ length: 100 }, (_, i) => run(`run-${i}`));
+		mocks.listRuns
+			.mockResolvedValueOnce(firstPage)
+			.mockResolvedValueOnce([run("run-100", "tedi:child")]);
 		const result = await client().readConversationCharges({
 			conversationId: "home:fictional",
 		});
 		expect(result).toEqual({
 			credits: 12,
 			chargeCount: 3,
-			runCount: 2,
+			runCount: 101,
 		});
 		expect(mocks.access.mock.calls[0]![1]).toEqual({
 			conversationId: "home:fictional",
 			organizationId: ORG_ID,
 			required: "read",
 		});
-		expect(mocks.listRuns.mock.calls[0]![1]).toMatchObject({
-			organizationId: ORG_ID,
-			conversationId: "home:fictional",
-			offset: 0,
-		});
-		expect(mocks.sumCharges.mock.calls[0]![1]).toEqual({
-			organizationId: ORG_ID,
-			runIds: ["run-1", "tedi:child-1", "run-2"],
-		});
-	});
-
-	it("pages through long conversations and stops at a short page", async () => {
-		const page = (start: number, size: number) =>
-			Array.from({ length: size }, (_, index) => run(`run-${start + index}`));
-		mocks.listRuns
-			.mockResolvedValueOnce(page(0, 100))
-			.mockResolvedValueOnce(page(100, 7));
-		const result = await client().readConversationCharges({
-			conversationId: "home:long",
-		});
-		expect(result.runCount).toBe(107);
-		expect(mocks.listRuns).toHaveBeenCalledTimes(2);
-		expect(mocks.listRuns.mock.calls[1]![1]).toMatchObject({ offset: 100 });
-		expect(mocks.sumCharges.mock.calls[0]![1].runIds).toHaveLength(107);
+		const scope = { organizationId: ORG_ID, conversationId: "home:fictional" };
+		expect(mocks.listRuns.mock.calls.map(([, query]) => query)).toMatchObject([
+			{ ...scope, offset: 0 },
+			{ ...scope, offset: firstPage.length },
+		]);
+		const charges = mocks.sumCharges.mock.calls[0]![1];
+		expect(charges.organizationId).toBe(ORG_ID);
+		expect(charges.runIds).toEqual(
+			expect.arrayContaining([
+				...firstPage.map(({ id }) => id),
+				"run-100",
+				"tedi:child",
+			]),
+		);
+		expect(charges.runIds).toHaveLength(102);
 	});
 
 	it("refuses a conversation the caller may not read", async () => {
