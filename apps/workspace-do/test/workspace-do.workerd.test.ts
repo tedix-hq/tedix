@@ -3501,6 +3501,7 @@ test("linked Work status distinguishes holds, lease progress, and delivery", () 
 		id: workItemId,
 		disposition: "accepted" as const,
 		dispatchState: "ready" as const,
+		executorType: "external_agent" as const,
 		acceptedAt: startedAt,
 		completedAt: null,
 		cancelledAt: null,
@@ -3547,6 +3548,8 @@ test("linked Work status distinguishes holds, lease progress, and delivery", () 
 	};
 	expect(projectConversationWorkStatus(base)).toMatchObject({
 		state: "queued",
+		attemptId: null,
+		explanation: expect.stringContaining("No run has started"),
 		availableSlots: null,
 	});
 	for (const [detail, reason, slots] of [
@@ -3622,6 +3625,60 @@ test("linked Work status distinguishes holds, lease progress, and delivery", () 
 		state: "running",
 		progressAt: startedAt,
 	});
+	const diagnostic = (
+		state: "provider_stalled" | "approval_wait",
+		at = sampleAt,
+	) => ({
+		...report,
+		duty: {
+			...report.duty,
+			activity: {
+				...report.duty.activity,
+				current: [
+					{
+						id: workItemId,
+						phase: "working" as const,
+						nativeActivity: { state, observedAt: at },
+					},
+				],
+			},
+		},
+	});
+	const active = {
+		...base,
+		attempt,
+		reports: [diagnostic("provider_stalled")],
+	};
+	expect(projectConversationWorkStatus(active)).toMatchObject({
+		state: "blocked",
+		reason: "runner_hold",
+		progressAt: sampleAt,
+	});
+	expect(
+		projectConversationWorkStatus({
+			...active,
+			reports: [
+				diagnostic("approval_wait"),
+				diagnostic("provider_stalled", startedAt),
+			],
+		}),
+	).toMatchObject({
+		state: "blocked",
+		explanation: expect.stringContaining("approval"),
+	});
+	expect(
+		projectConversationWorkStatus({
+			...active,
+			freshAfter: sampleAt,
+			reports: [diagnostic("provider_stalled", startedAt)],
+		}).state,
+	).toBe("running");
+	expect(
+		projectConversationWorkStatus({
+			...active,
+			attempt: { ...attempt, expiresAt: observedAt },
+		}).reason,
+	).toBe("lease_expired");
 	expect(
 		projectConversationWorkStatus({
 			...base,

@@ -394,7 +394,7 @@ export function ComposerInput({
 				}}
 				placeholder={
 					disabledReason ??
-					(busy ? "Add to what the agent is working on…" : placeholder)
+					(busy ? "Queue a follow-up in this chat…" : placeholder)
 				}
 				ref={textarea}
 				rows={1}

@@ -107,11 +107,18 @@ export async function readConversationWorkCard(
 				}).catch(diagnosticUnavailable)
 			: null,
 	]);
+	const question = ask || checkAsk;
 	const status = projectConversationWorkStatus({
 		item,
 		attempt,
 		reports: reports ?? [],
-		wait: Boolean(ask || checkAsk || runBlock),
+		wait: question
+			? "person"
+			: runBlock &&
+				  isRecord(item.metadata?.runBlock) &&
+				  item.metadata.runBlock.kind === "approval"
+				? "approval"
+				: Boolean(runBlock),
 		readiness: projection?.data[0]?.readiness.state,
 		delivery:
 			attempt?.outcome && attempt.outcome !== "expired"
@@ -121,10 +128,13 @@ export async function readConversationWorkCard(
 		freshAfter,
 	});
 	const leaseEnd = Date.parse(attempt?.expiresAt ?? "");
-	// Recheck at the known lease deadline. A renewed lease moves the deadline.
+	// Runner diagnostics can change without a Work event. Only sample during a known lease.
 	const reconcileAt =
-		!attempt?.outcome && leaseEnd > Date.parse(now) ? leaseEnd : undefined;
-	const question = ask || checkAsk;
+		!attempt?.outcome && leaseEnd > Date.parse(now)
+			? settings && attempt?.runtimeState === "running"
+				? Math.min(leaseEnd, Date.parse(now) + 60_000)
+				: leaseEnd
+			: undefined;
 	const reviewMetadata = review ? review.metadata : null;
 	const verdict =
 		reviewMetadata?.reviewVerdict ??

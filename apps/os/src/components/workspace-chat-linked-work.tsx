@@ -86,7 +86,7 @@ export function LinkedWorkCard({
 		: status
 			? RUN_STATUS_LABELS[status.state]
 			: "Run status unknown";
-	const reason = status ? status.explanation : card.waiting?.prompt;
+	const reason = card.waiting?.prompt || status?.explanation;
 	const showWaitReason =
 		(!status && card.waiting) ||
 		status?.state === "blocked" ||
@@ -96,7 +96,11 @@ export function LinkedWorkCard({
 	const terminal =
 		card.disposition === "completed" || card.disposition === "cancelled";
 	const canOpenRun =
-		attemptId && !terminal && !outcome && status?.state !== "terminal";
+		attemptId &&
+		!terminal &&
+		!outcome &&
+		status?.attemptId === card.attempt?.id &&
+		(status?.state === "running" || status?.reason === "runner_hold");
 	return (
 		<ChatCard
 			title={
@@ -142,6 +146,14 @@ export function LinkedWorkCard({
 				{status?.nextAction ? (
 					<Text role="caption">{sanitizeUntrustedText(status.nextAction)}</Text>
 				) : null}
+				{!terminal && !canOpenRun && (
+					<a
+						className="type-tedix-caption underline"
+						href={`/work/items/${encodeURIComponent(card.workItemId)}`}
+					>
+						Check task details
+					</a>
+				)}
 				{canOpenRun ? (
 					<div>
 						<Button

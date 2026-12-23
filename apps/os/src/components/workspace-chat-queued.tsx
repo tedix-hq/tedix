@@ -92,8 +92,8 @@ export function QueuedMessages({
 							{message.editing
 								? "Editing"
 								: message.next
-									? "Sending next"
-									: "Not read yet"}
+									? "Next in chat · unread"
+									: "Queued in chat · unread"}
 						</Text>
 						{onChangeMessage &&
 						message.authorKind === "person" &&

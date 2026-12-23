@@ -111,6 +111,7 @@ export function projectConversationWorkStatus({
 		| "id"
 		| "disposition"
 		| "dispatchState"
+		| "executorType"
 		| "acceptedAt"
 		| "completedAt"
 		| "cancelledAt"
@@ -129,7 +130,7 @@ export function projectConversationWorkStatus({
 		  >
 		| undefined;
 	reports: readonly DispatcherHealthReportRow[];
-	wait: boolean;
+	wait: boolean | "approval" | "person";
 	readiness?: string;
 	delivery: ConversationWorkStatus["delivery"];
 	observedAt: string;
@@ -169,7 +170,8 @@ export function projectConversationWorkStatus({
 				progress &&
 				attempt &&
 				progress.observedAt >= attempt.startedAt &&
-				progress.observedAt <= observedAt
+				progress.observedAt >= freshAfter &&
+				progress.observedAt <= report.observedAt
 				? [progress]
 				: [];
 		})
@@ -239,10 +241,18 @@ export function projectConversationWorkStatus({
 			reason: "lease_expired",
 			explanation:
 				"The runner’s lease expired. The run can no longer be confirmed active.",
-			nextAction: openWork,
+			nextAction:
+				"Check Work for a result or a newer run before starting again.",
 		};
 		progress = finishedAt ? "The lease expired" : "The run started";
 		progressAt = finishedAt ?? startedAt;
+	} else if (wait === "approval") {
+		status = {
+			state: "blocked",
+			reason: "work_hold",
+			explanation: "Work needs approval to continue.",
+			nextAction: "Open Work to review the approval request.",
+		};
 	} else if (
 		wait ||
 		outcome === "waiting_on_user" ||
@@ -250,7 +260,7 @@ export function projectConversationWorkStatus({
 		attempt?.runtimeState === "waiting"
 	) {
 		status =
-			outcome === "waiting_on_user"
+			wait === "person" || outcome === "waiting_on_user"
 				? waitingOnPerson
 				: pausedAt
 					? {
@@ -279,8 +289,8 @@ export function projectConversationWorkStatus({
 	} else if (attempt?.runtimeState === "running") {
 		status = {
 			state: "running",
-			explanation: "A runner has an active lease.",
-			nextAction: openWork,
+			explanation: "A runner has started this task.",
+			nextAction: "Use Run controls to send a follow-up without interrupting.",
 		};
 		const labels = {
 			provider_progress: "The model made progress",
@@ -294,6 +304,28 @@ export function projectConversationWorkStatus({
 		} satisfies Record<NonNullable<typeof native>["state"], string>;
 		progress = native ? labels[native.state] : "The run started";
 		progressAt = utc(native?.observedAt) ?? startedAt;
+		if (native?.state === "approval_wait") {
+			status = {
+				state: "blocked",
+				reason: "runner_hold",
+				explanation: "The runner needs approval to continue.",
+				nextAction: "Review the request on the runner’s computer.",
+			};
+		} else if (
+			native?.state === "provider_stalled" ||
+			native?.state === "provider_stall_stopped"
+		) {
+			status = {
+				state: "blocked",
+				reason: "runner_hold",
+				explanation: "The runner still holds this task.",
+				nextAction:
+					"Check the latest steps in Run controls before deciding whether to stop.",
+			};
+		} else if (native?.state === "provider_stall_warning") {
+			status.nextAction =
+				"Check the latest steps in Run controls or wait for a response.";
+		}
 	} else if (readiness && Object.hasOwn(readinessExplanation, readiness)) {
 		status = {
 			state: "blocked",
@@ -325,9 +357,13 @@ export function projectConversationWorkStatus({
 		status = {
 			state: "queued",
 			explanation:
-				item.disposition === "accepted"
-					? "Waiting for a runner. The wait reason is unknown."
-					: "Work is waiting to be accepted.",
+				item.disposition !== "accepted"
+					? "Work is waiting to be accepted."
+					: item.executorType === "external_agent" &&
+						  item.dispatchState === "ready" &&
+						  !attempt
+						? "Queued for a runner. No run has started yet."
+						: "Waiting for a runner. The wait reason is unknown.",
 			nextAction: openWork,
 		};
 		progressAt = utc(item.acceptedAt);

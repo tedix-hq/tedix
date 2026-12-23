@@ -181,7 +181,10 @@ export function AgentRunCardView({
 	const question =
 		steps?.at(-1)?.kind === "question" ? steps.at(-1)?.text : undefined;
 	const waitReason =
-		(needsPerson ? question : permissionHold)?.trim() || "Reason unknown.";
+		(needsPerson ? question : permissionHold)?.trim() ||
+		(waiting && !stale
+			? "No runner has started this task yet."
+			: "Reason unknown.");
 	let status = "Loading the run…";
 	if (readDenied) status = "You don’t have permission to view this run.";
 	else if (failed)
@@ -220,7 +223,15 @@ export function AgentRunCardView({
 		: attemptCommits(attempt);
 	const facts = live ? null : finishedRunFacts(attempt);
 	const activeAttempt =
-		!stale && live && !stopRequested && attemptId ? attemptId : undefined;
+		!stale &&
+		!failed &&
+		!readDenied &&
+		!targetChanged &&
+		live &&
+		!stopRequested &&
+		attemptId
+			? attemptId
+			: undefined;
 	const capabilities = run?.capabilities;
 	const canFollowUp = onInterrupt && capabilities?.followUp !== false;
 	const canInterrupt = onInterrupt && capabilities?.interrupt !== false;

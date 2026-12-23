@@ -80,10 +80,10 @@ describe("AgentRunCardView", () => {
 	it("submits once per press and retries an interrupt against the same Attempt and key", async () => {
 		const active = run(1);
 		const onInterrupt = vi
-			.fn(async () => ({}))
+			.fn(async (_message: { clientRequestId: string }) => ({}))
 			.mockRejectedValueOnce(new Error("Delivery unconfirmed"));
 		const onStop = vi.fn(async () => ({}));
-		const { host, unmount } = await mount(
+		const { host, rerender, unmount } = await mount(
 			<AgentRunCardView
 				agentRun={agentRun}
 				run={active}
@@ -124,6 +124,7 @@ describe("AgentRunCardView", () => {
 			"Delivery unconfirmed",
 		);
 		window.dispatchEvent(new Event("online"));
+		window.dispatchEvent(new Event("online"));
 		expect(onInterrupt).toHaveBeenCalledTimes(1);
 		await act(async () => {
 			submit();
@@ -132,6 +133,45 @@ describe("AgentRunCardView", () => {
 		expect(onInterrupt.mock.calls[1]).toEqual(onInterrupt.mock.calls[0]);
 		expect(onStop).not.toHaveBeenCalled();
 		expect(host.querySelector("textarea")).toBeNull();
+		expect(host.textContent).toContain("Message sent");
+		const [request] = onInterrupt.mock.calls[1]!;
+		const deliveredAt = new Date().toISOString();
+		const receipt = (appliedAt: string | null) => (
+			<AgentRunCardView
+				agentRun={agentRun}
+				run={run(1, {
+					capabilities: {
+						steps: "live",
+						followUp: false,
+						interrupt: false,
+						stop: false,
+					},
+					messages: [
+						{
+							id: request.clientRequestId,
+							body: "Switch to cursor pagination",
+							kind: "follow_up",
+							interrupt: true,
+							senderType: "user",
+							senderId: "viewer",
+							createdAt: deliveredAt,
+							deliveredAt,
+							appliedAt,
+						},
+					],
+				})}
+				onInterrupt={onInterrupt}
+				onStop={onStop}
+				LinkComponent={TaskLink}
+			/>
+		);
+		await rerender(receipt(null));
+		expect(host.textContent).toContain("Delivered to the runner");
+		expect(host.textContent).not.toContain("Message applied");
+		expect(host.textContent).not.toMatch(/Follow up|Interrupt|Stop run/);
+		await rerender(receipt(deliveredAt));
+		expect(host.textContent).toContain("Message applied");
+		expect(onInterrupt).toHaveBeenCalledTimes(2);
 		unmount();
 	});
 
