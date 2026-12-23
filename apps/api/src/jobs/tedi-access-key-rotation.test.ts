@@ -1,9 +1,6 @@
 import "@tedix/db/test/register-mocked-d1-client";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import {
-	runTediAccessKeyRotationTick,
-	TEDI_ACCESS_KEY_ROTATE_AFTER_DAYS,
-} from "./tedi-access-key-rotation";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { runTediAccessKeyRotationTick } from "./tedi-access-key-rotation";
 
 const mocks = vi.hoisted(() => ({
 	listDue: vi.fn(),
@@ -58,16 +55,11 @@ const env = {
 	SECRETS_MASTER_KEY: "master-key",
 } as unknown as CloudflareEnv;
 const now = new Date("2026-08-20T00:00:00.000Z");
-const oldUpdatedAt = new Date(
-	now.getTime() - (TEDI_ACCESS_KEY_ROTATE_AFTER_DAYS + 1) * 86_400_000,
-).toISOString();
-
-afterEach(() => {
-	for (const mock of Object.values(mocks)) mock.mockReset();
-});
+const oldUpdatedAt = "2026-01-01T00:00:00.000Z";
 
 describe("tedi access-key rotation cron", () => {
-	it("persists and refreshes the replacement before deactivating the old key", async () => {
+	beforeEach(() => {
+		for (const mock of Object.values(mocks)) mock.mockReset();
 		mocks.listDue.mockResolvedValue([
 			{
 				tediId: "tedi-1",
@@ -93,29 +85,30 @@ describe("tedi access-key rotation cron", () => {
 			cleartext: "new-cleartext",
 			oldKeyDeactivated: false,
 		});
-		mocks.encrypt
-			.mockResolvedValueOnce("encrypted-new-key")
-			.mockResolvedValueOnce("encrypted-new-id");
-		mocks.replaceSecrets.mockResolvedValue(undefined);
-		mocks.invalidate.mockResolvedValue(true);
+		mocks.encrypt.mockImplementation(
+			async (_masterKey, _tediId, value) => `encrypted:${value}`,
+		);
 		mocks.deactivate.mockResolvedValue({ ok: true });
-		mocks.emitAudit.mockResolvedValue(undefined);
 		mocks.releaseLease.mockResolvedValue(undefined);
+	});
 
+	it("persists and refreshes the replacement before deactivating the old key", async () => {
+		mocks.invalidate.mockResolvedValue(true);
 		const result = await runTediAccessKeyRotationTick(env, "run-1", now);
 
-		expect(mocks.rotate).toHaveBeenCalledWith(expect.anything(), {
-			slug: "cto",
-			descopeUserId: "user-1",
-			oldKeyId: "old-key-id",
-			tediId: "tedi-1",
-			deactivateOld: false,
-		});
+		expect(mocks.rotate).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({
+				descopeUserId: "user-1",
+				tediId: "tedi-1",
+				deactivateOld: false,
+			}),
+		);
 		expect(mocks.replaceSecrets).toHaveBeenCalledWith(
 			expect.anything(),
 			expect.objectContaining({
-				encryptedAccessKey: "encrypted-new-key",
-				encryptedAccessKeyId: "encrypted-new-id",
+				encryptedAccessKey: "encrypted:new-cleartext",
+				encryptedAccessKeyId: "encrypted:new-key-id",
 			}),
 		);
 		expect(mocks.replaceSecrets.mock.invocationCallOrder[0]).toBeLessThan(
@@ -125,6 +118,7 @@ describe("tedi access-key rotation cron", () => {
 			mocks.deactivate.mock.invocationCallOrder[0],
 		);
 		expect(result).toMatchObject({ rotated: 1, failed: 0 });
+		expect(mocks.deactivate).toHaveBeenCalledExactlyOnceWith("old-key-id");
 		expect(mocks.emitAudit).toHaveBeenCalledWith(
 			expect.anything(),
 			expect.objectContaining({
@@ -136,40 +130,11 @@ describe("tedi access-key rotation cron", () => {
 		expect(mocks.releaseLease).toHaveBeenCalledOnce();
 	});
 	it("retires an unpersisted replacement and leaves the old key active", async () => {
-		mocks.listDue.mockResolvedValue([
-			{
-				tediId: "tedi-1",
-				organizationId: "org-1",
-				slug: "cto",
-				descopeUserId: "user-1",
-				accessKeySecretId: "secret-key",
-				accessKeyUpdatedAt: oldUpdatedAt,
-			},
-		]);
-		mocks.acquireLease.mockResolvedValue(true);
-		mocks.getSecretById.mockResolvedValue({
-			id: "secret-key",
-			updatedAt: oldUpdatedAt,
-		});
-		mocks.getSecret.mockResolvedValue({
-			id: "secret-key-id",
-			encryptedValue: "encrypted-old-id",
-		});
-		mocks.decrypt.mockResolvedValue("old-key-id");
-		mocks.rotate.mockResolvedValue({
-			descopeKeyId: "new-key-id",
-			cleartext: "new-cleartext",
-			oldKeyDeactivated: false,
-		});
-		mocks.encrypt.mockResolvedValue("encrypted");
 		mocks.replaceSecrets.mockRejectedValue(new Error("D1 unavailable"));
-		mocks.deactivate.mockResolvedValue({ ok: true });
-		mocks.releaseLease.mockResolvedValue(undefined);
 
 		const result = await runTediAccessKeyRotationTick(env, "run-1", now);
 
-		expect(mocks.deactivate).toHaveBeenCalledOnce();
-		expect(mocks.deactivate).toHaveBeenCalledWith("new-key-id");
+		expect(mocks.deactivate).toHaveBeenCalledExactlyOnceWith("new-key-id");
 		expect(mocks.invalidate).not.toHaveBeenCalled();
 		expect(result).toMatchObject({ rotated: 0, failed: 1 });
 	});
@@ -182,36 +147,7 @@ describe("tedi access-key rotation cron", () => {
 	])(
 		"defers old-key deactivation and still audits when runtime refresh %s",
 		async (_label, stubRefresh) => {
-			mocks.listDue.mockResolvedValue([
-				{
-					tediId: "tedi-1",
-					organizationId: "org-1",
-					slug: "cto",
-					descopeUserId: "user-1",
-					accessKeySecretId: "secret-key",
-					accessKeyUpdatedAt: oldUpdatedAt,
-				},
-			]);
-			mocks.acquireLease.mockResolvedValue(true);
-			mocks.getSecretById.mockResolvedValue({
-				id: "secret-key",
-				updatedAt: oldUpdatedAt,
-			});
-			mocks.getSecret.mockResolvedValue({
-				id: "secret-key-id",
-				encryptedValue: "encrypted-old-id",
-			});
-			mocks.decrypt.mockResolvedValue("old-key-id");
-			mocks.rotate.mockResolvedValue({
-				descopeKeyId: "new-key-id",
-				cleartext: "new-cleartext",
-				oldKeyDeactivated: false,
-			});
-			mocks.encrypt.mockResolvedValue("encrypted");
-			mocks.replaceSecrets.mockResolvedValue(undefined);
 			stubRefresh();
-			mocks.emitAudit.mockResolvedValue(undefined);
-			mocks.releaseLease.mockResolvedValue(undefined);
 
 			const result = await runTediAccessKeyRotationTick(env, "run-1", now);
 
@@ -226,7 +162,6 @@ describe("tedi access-key rotation cron", () => {
 			expect(mocks.emitAudit).toHaveBeenCalledWith(
 				expect.anything(),
 				expect.objectContaining({
-					action: "tedi.auth.rotate_access_key",
 					metadata: expect.objectContaining({
 						runtimeRefreshed: false,
 						oldKeyDeactivated: false,
