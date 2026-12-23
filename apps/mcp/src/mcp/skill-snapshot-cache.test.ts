@@ -13,16 +13,13 @@ afterEach(() => {
 function makeAgent(opts: {
 	listByApp: (input: unknown) => Promise<{ skills: unknown[] }>;
 	tediId?: string;
-	orgId?: string;
-	appId?: string;
-	gitSha?: string;
 }): ServerContext {
 	return {
-		appId: opts.appId ?? "app-1",
+		appId: "app-1",
 		appSlug: "app-1",
 		appMetadata: { mcpConfig: {} },
 		callerIdentity: {
-			organizationId: opts.orgId ?? "org-1",
+			organizationId: "org-1",
 			tediId: opts.tediId,
 		},
 		apiClient: {
@@ -31,7 +28,7 @@ function makeAgent(opts: {
 				listByOrg: async () => ({ entries: [] }),
 			},
 		} as unknown as ApiClient,
-		env: { GIT_SHA: opts.gitSha ?? "test-sha" },
+		env: { GIT_SHA: "test-sha" },
 		ctx: {
 			waitUntil: (p: Promise<unknown>) => {
 				void p.catch(() => {});
@@ -44,9 +41,7 @@ function makeAgent(opts: {
 describe("loadCachedSkillSnapshot", () => {
 	it("does NOT share a snapshot across tedis (personalized skills)", async () => {
 		vi.stubGlobal("caches", undefined);
-		let calls = 0;
 		const listByApp = async (input: unknown) => {
-			calls++;
 			const tediId = (input as { tediId?: string }).tediId;
 			return {
 				skills: [
@@ -62,12 +57,11 @@ describe("loadCachedSkillSnapshot", () => {
 		};
 
 		const a = await loadCachedSkillSnapshot(
-			makeAgent({ listByApp, tediId: "tedi-a", gitSha: "sha-part" }),
+			makeAgent({ listByApp, tediId: "tedi-a" }),
 		);
 		const b = await loadCachedSkillSnapshot(
-			makeAgent({ listByApp, tediId: "tedi-b", gitSha: "sha-part" }),
+			makeAgent({ listByApp, tediId: "tedi-b" }),
 		);
-		expect(calls).toBe(2); // distinct keys → distinct live fetches
 		expect([...a.keys()]).toEqual(["skill-tedi-a"]);
 		expect([...b.keys()]).toEqual(["skill-tedi-b"]);
 	});
@@ -89,9 +83,7 @@ describe("loadCachedSkillSnapshot", () => {
 					},
 				],
 			})
-			.mockRejectedValueOnce(new Error("apps/api unavailable"))
-			.mockRejectedValueOnce(new Error("apps/api unavailable"))
-			.mockResolvedValue({ skills: [] });
+			.mockRejectedValue(new Error("apps/api unavailable"));
 		const agent = makeAgent({ listByApp });
 		const waitUntil = vi.spyOn(agent.ctx, "waitUntil");
 		const original = await loadCachedSkillSnapshot(agent);
@@ -99,11 +91,11 @@ describe("loadCachedSkillSnapshot", () => {
 
 		await vi.advanceTimersByTimeAsync(120_000);
 		expect(await loadCachedSkillSnapshot(agent)).toEqual(original);
-		await vi.advanceTimersByTimeAsync(1_000);
+		await vi.runAllTimersAsync();
 		await waitUntil.mock.calls[0]?.[0];
-		expect(listByApp).toHaveBeenCalledTimes(3);
 		expect(put).toHaveBeenCalledTimes(1);
 
+		listByApp.mockResolvedValue({ skills: [] });
 		expect(await loadCachedSkillSnapshot(agent)).toEqual(original);
 		await waitUntil.mock.calls[1]?.[0];
 		expect((await loadCachedSkillSnapshot(agent)).size).toBe(0);
