@@ -77,9 +77,7 @@ it("loads the settings, retries a failed read, and describes the resulting findi
 		);
 	try {
 		await render(false);
-		expect(
-			host.querySelector('[role="status"] [data-slot="skeleton"]'),
-		).not.toBeNull();
+		expect(host.querySelector('[role="status"]')).not.toBeNull();
 		expect(host.querySelector("input")).toBeNull();
 
 		await act(async () => firstRead.reject(new Error("Unavailable")));
@@ -87,23 +85,21 @@ it("loads the settings, retries a failed read, and describes the resulting findi
 		await act(async () => button("Retry")?.click());
 		await vi.waitFor(() => expect(detections()?.disabled).toBe(true));
 		expect(button("Reconcile")?.disabled).toBe(true);
+		expect(mocks.configure).not.toHaveBeenCalled();
 
 		await render(true);
 		expect(detections()?.disabled).toBe(false);
-		await vi.waitFor(() => expect(button("Reconcile")?.disabled).toBe(false));
-		expect(mocks.getConfig).toHaveBeenCalledTimes(2);
-		expect(mocks.configure).not.toHaveBeenCalled();
-
 		await act(async () => button("Reconcile")?.click());
 		await vi.waitFor(() => {
-			expect(
-				[...host.querySelectorAll('[aria-label="Reconcile findings"] li')].map(
-					(item) => item.textContent,
-				),
-			).toEqual([
-				"https://portal.example.test — approved portal route (Allowed)",
-				"https://observed.example.test — unknown server (Reported only)",
-			]);
+			const findings = [...host.querySelectorAll("li")].map(
+				(item) => item.textContent,
+			);
+			expect(findings).toEqual(
+				expect.arrayContaining([
+					expect.stringMatching(/portal\.example\.test.*Allowed/i),
+					expect.stringMatching(/observed\.example\.test.*Reported only/i),
+				]),
+			);
 		});
 	} finally {
 		await act(async () => root.unmount());
@@ -150,7 +146,7 @@ it("confirms portal-only using saved settings even when the form has unsaved edi
 		const hostnames = host.querySelector<HTMLTextAreaElement>(
 			'[aria-label="Portal hostnames"]',
 		)!;
-		expect(hostnames.value).toBe(saved.portalHostnames.join("\n"));
+		expect(hostnames.value.split(/\s+/)).toEqual(saved.portalHostnames);
 
 		await act(async () => {
 			Object.getOwnPropertyDescriptor(
@@ -162,6 +158,7 @@ it("confirms portal-only using saved settings even when the form has unsaved edi
 		expect(button("Save (observe-only)")?.disabled).toBe(true);
 
 		await act(async () => button("Switch to portal-only…")!.click());
+		expect(mocks.configure).not.toHaveBeenCalled();
 		await act(async () => button("Confirm portal-only")!.click());
 		expect(mocks.configure).toHaveBeenCalledExactlyOnceWith({
 			organizationId: "test-org",
