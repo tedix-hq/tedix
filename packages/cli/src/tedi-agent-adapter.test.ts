@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { AgentSession } from "./agent-adapter";
+import type { AgentSession, AgentSessionSnapshot } from "./agent-adapter";
+import { AgentRuntime } from "./agent-runtime";
 import { createTediAgentAdapter } from "./tedi-agent-adapter";
 
 const marker = "turn-marker";
@@ -102,4 +103,191 @@ test("starts another turn in the same session after the provider rejects", async
 	} finally {
 		await session.close();
 	}
+});
+
+/** One durable cloud turn behind two CLI processes. Counts every send. */
+function fakeCloud(reads: { fail: number; pendingReads: number }) {
+	const sends: string[] = [];
+	return {
+		sends,
+		provider(deadline: AbortSignal) {
+			return {
+				sessionKey: "tedi-session",
+				deadline,
+				wait: async () => {
+					await sleep(1);
+				},
+				call: async (method: string, input: object, signal?: AbortSignal) => {
+					if (method === "run_tedi_turn") {
+						const id = (input as { client_request_id: string })
+							.client_request_id;
+						if (!sends.includes(id)) sends.push(id);
+						return { accepted: true, run_id: `tedi:mcp:${id}` };
+					}
+					signal?.throwIfAborted();
+					if (reads.fail > 0) {
+						reads.fail--;
+						throw Object.assign(new Error("socket hang up"), {
+							code: "ECONNRESET",
+						});
+					}
+					if (!sends.length) return { messages: [] };
+					const done = reads.pendingReads-- <= 0;
+					return {
+						messages: [
+							{
+								role: "assistant",
+								runId: `tedi:mcp:${sends[0]}`,
+								status: done ? "completed" : "streaming",
+								text: done ? "Done" : undefined,
+							},
+						],
+					};
+				},
+			};
+		},
+	};
+}
+
+const noPause = { wait: async () => {}, retryWaits: [0, 0, 0, 0] };
+
+test("a restarted process reattaches to the same cloud turn through read failures", async () => {
+	const cloud = fakeCloud({ fail: 0, pendingReads: 2 });
+	const first = new AgentRuntime(
+		createTediAgentAdapter(cloud.provider(new AbortController().signal)),
+		noPause,
+	);
+	const original = await first.openSession(options);
+	const checkpoints: AgentSessionSnapshot[] = [];
+	await first.startTurn(
+		original,
+		{ text: "Run this", marker },
+		async (snapshot) => {
+			checkpoints.push(snapshot);
+		},
+	);
+	expect(checkpoints.at(-1)?.pending).toEqual({ marker, turnId: runId });
+	await original.close();
+
+	// Restart once with the acceptance receipt, once with only the pre-send marker.
+	for (const resume of [
+		checkpoints.at(-1)!,
+		{ ...checkpoints[0]!, pending: { marker } },
+	]) {
+		const reads = { fail: 0, pendingReads: 1 };
+		const restarted = fakeCloud(reads);
+		restarted.sends.push(...cloud.sends);
+		const runtime = new AgentRuntime(
+			createTediAgentAdapter(restarted.provider(new AbortController().signal)),
+			noPause,
+		);
+		const session = await runtime.openSession({ ...options, resume });
+		reads.fail = 2;
+		await runtime.startTurn(
+			session,
+			{ text: "Run this", marker },
+			async () => {},
+		);
+		expect(session.snapshot().pending).toEqual({ marker, turnId: runId });
+		expect((await readThroughTerminal(session)).at(-1)).toEqual({
+			type: "turn_terminal",
+			turnId: runId,
+			status: "completed",
+		});
+		expect(restarted.sends).toEqual(cloud.sends);
+		await session.close();
+	}
+	expect(cloud.sends).toHaveLength(1);
+});
+
+test("a resume under another model, settings or session is refused before any call", async () => {
+	const cloud = fakeCloud({ fail: 0, pendingReads: 0 });
+	const calls: string[] = [];
+	const provider = cloud.provider(new AbortController().signal);
+	const runtime = new AgentRuntime(
+		createTediAgentAdapter({
+			...provider,
+			call: (method, input, signal) => {
+				calls.push(method);
+				return provider.call(method, input, signal);
+			},
+		}),
+		noPause,
+	);
+	const resume: AgentSessionSnapshot = {
+		version: 1,
+		sessionId: "tedi-session",
+		cwd: options.cwd,
+		model: options.model,
+		settings: options.settings,
+		pending: { marker, turnId: runId },
+	};
+	await expect(
+		runtime.openSession({ ...options, model: "other-tedi", resume }),
+	).rejects.toThrow(
+		"Resume must keep the original workspace, model and settings",
+	);
+	await expect(
+		runtime.openSession({ ...options, settings: { effort: "high" }, resume }),
+	).rejects.toThrow(
+		"Resume must keep the original workspace, model and settings",
+	);
+	await expect(
+		runtime.openSession({
+			...options,
+			resume: { ...resume, sessionId: "other-session" },
+		}),
+	).rejects.toThrow("Tedi resume belongs to a different session");
+	expect(calls).toEqual([]);
+	expect(cloud.sends).toEqual([]);
+});
+
+test("a wait that hits its deadline fails the watch but leaves the cloud turn to be reattached", async () => {
+	const cloud = fakeCloud({ fail: 0, pendingReads: Infinity });
+	const deadline = new AbortController();
+	const runtime = new AgentRuntime(
+		createTediAgentAdapter(cloud.provider(deadline.signal)),
+		noPause,
+	);
+	const session = await runtime.openSession(options);
+	await runtime.startTurn(
+		session,
+		{ text: "Run this", marker },
+		async () => {},
+	);
+	deadline.abort();
+	const terminal = (await readThroughTerminal(session)).at(-1);
+	expect(terminal).toMatchObject({
+		type: "turn_terminal",
+		turnId: runId,
+		status: "failed",
+		failure: {
+			kind: "unavailable",
+			message: `Timed out waiting for Tedi turn ${runId} reply`,
+		},
+	});
+	const pending = session.snapshot().pending;
+	await session.close();
+
+	const later = fakeCloud({ fail: 0, pendingReads: 0 });
+	later.sends.push(...cloud.sends);
+	const resumed = new AgentRuntime(
+		createTediAgentAdapter(later.provider(new AbortController().signal)),
+		noPause,
+	);
+	const reopened = await resumed.openSession({
+		...options,
+		resume: { version: 1, sessionId: "tedi-session", ...options, pending },
+	});
+	await resumed.startTurn(
+		reopened,
+		{ text: "Run this", marker },
+		async () => {},
+	);
+	expect((await readThroughTerminal(reopened)).at(-1)).toMatchObject({
+		status: "completed",
+	});
+	expect(cloud.sends).toHaveLength(1);
+	expect(later.sends).toEqual(cloud.sends);
+	await reopened.close();
 });
