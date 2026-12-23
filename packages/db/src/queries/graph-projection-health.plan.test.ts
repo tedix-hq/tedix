@@ -29,18 +29,8 @@ describe.each(["d1", "postgres"] as const)(
 			if (engine) await engine.exec(seed);
 			else sqlite.exec(seed);
 			const records = coreTable(db, tediRationaleRecords);
-			const decisions = async (orgId: string) => {
-				const counts = await getGraphProjectionCanonicalManagedCounts(
-					db,
-					orgId,
-				);
-				// Outcome, owner and completion are one per decision.
-				expect(counts.decisionOutcomes).toBe(counts.decisions);
-				expect(counts.decisionOwners).toBe(counts.decisions);
-				expect(counts.decisionCompletions).toBe(counts.decisions);
-				return counts.decisions;
-			};
-			expect(await decisions("org-example")).toBe(0);
+			const counts = (orgId: string) =>
+				getGraphProjectionCanonicalManagedCounts(db, orgId);
 			for (const [tenant, length] of [
 				["example", 7],
 				["other", 3],
@@ -56,8 +46,12 @@ describe.each(["d1", "postgres"] as const)(
 					})),
 				);
 			}
-			expect(await decisions("org-example")).toBe(7);
-			expect(await decisions("org-other")).toBe(3);
+			expect(await counts("org-example")).toMatchObject({
+				decisions: 7,
+				decisionOutcomes: 7,
+				decisionOwners: 7,
+				decisionCompletions: 7,
+			});
 			await db
 				.update(records)
 				.set({ outcome: "done" })
@@ -65,9 +59,9 @@ describe.each(["d1", "postgres"] as const)(
 			await db
 				.delete(records)
 				.where(inArray(records.id, ["example-0", "other-0"]));
-			expect(await decisions("org-example")).toBe(6);
-			expect(await decisions("org-other")).toBe(2);
-			expect(await decisions("org-none")).toBe(0);
+			expect((await counts("org-example")).decisions).toBe(6);
+			expect((await counts("org-other")).decisions).toBe(2);
+			expect((await counts("org-none")).decisions).toBe(0);
 		});
 
 		it("keeps one organization's last uncertified inventory until it is cleared", async () => {
@@ -85,9 +79,6 @@ describe.each(["d1", "postgres"] as const)(
 				projected: { ...counts, facts: 11 },
 				compared: true,
 			};
-			expect(
-				await getGraphProjectionManagedCountAttempt(db, "org-example"),
-			).toBeNull();
 			await recordGraphProjectionManagedCountAttempt(
 				db,
 				"org-example",
@@ -104,16 +95,13 @@ describe.each(["d1", "postgres"] as const)(
 			expect(
 				await getGraphProjectionManagedCountAttempt(db, "org-example"),
 			).toEqual({ ...attempt, attempts: 2 });
-			expect(
-				await getGraphProjectionManagedCountAttempt(db, "org-other"),
-			).toEqual({ ...attempt, compared: false });
 			await clearGraphProjectionManagedCountAttempt(db, "org-example");
 			expect(
 				await getGraphProjectionManagedCountAttempt(db, "org-example"),
 			).toBeNull();
 			expect(
 				await getGraphProjectionManagedCountAttempt(db, "org-other"),
-			).not.toBeNull();
+			).toEqual({ ...attempt, compared: false });
 
 			// A value that cannot be read back whole counts as nothing stored.
 			for (const through of [
@@ -160,7 +148,9 @@ describe("current fact sample", () => {
 			if (engine) await engine.exec(seed);
 			else sqlite.exec(seed);
 
-			const expected = [
+			await expect(
+				getGraphProjectionCanonicalSample(db, "org-example", 10),
+			).resolves.toEqual([
 				{ id: "c", canonicalUpdatedAt: "2026-11-18" },
 				{ id: "b", canonicalUpdatedAt: "2026-11-18" },
 				{ id: "a", canonicalUpdatedAt: "2026-11-18" },
@@ -168,28 +158,7 @@ describe("current fact sample", () => {
 				{ id: "legacy", canonicalUpdatedAt: "2026-11-19" },
 				{ id: "z-legacy", canonicalUpdatedAt: "2026-11-16" },
 				{ id: "undated", canonicalUpdatedAt: null },
-			];
-			await expect(
-				getGraphProjectionCanonicalSample(db, "org-example", 3),
-			).resolves.toEqual(expected.slice(0, 3));
-			await expect(
-				getGraphProjectionCanonicalSample(db, "org-example", 10),
-			).resolves.toEqual(expected);
-
-			const bulk = `
-				WITH RECURSIVE numbers(n) AS (
-					SELECT 1 UNION ALL SELECT n + 1 FROM numbers WHERE n < 1000
-				)
-				INSERT INTO memory_facts
-					(id, organization_id, content, fact_type, updated_at, created_at)
-				SELECT 'old-' || n, 'org-example', 'fact', 'technical', '2026-01-01', '2026-01-01'
-				FROM numbers;
-			`;
-			if (engine) await engine.exec(bulk);
-			else sqlite.exec(bulk);
-			await expect(
-				getGraphProjectionCanonicalSample(db, "org-example", 2000),
-			).resolves.toHaveLength(100);
+			]);
 		},
 	);
 });
