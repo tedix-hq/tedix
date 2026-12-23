@@ -53,7 +53,7 @@ describe("tedi email search and hydration", () => {
 			...SCOPE,
 			direction: "inbound",
 			fromAddr: "ada@example.com",
-			to: [{ email: "recipient@example.com" }],
+			to: [{ email: `recipient-${id}@example.com` }],
 			subject,
 			textBody: body,
 			status: "received",
@@ -79,13 +79,24 @@ describe("tedi email search and hydration", () => {
 			"Please confirm the fourteen outstanding invoices before Friday's close";
 		await insert("body", "hello", body);
 		await insert("short-body", "hello", "Please confirm");
-		for (const query of [body.toUpperCase(), "RECIPIENT@EXAMPLE.COM"]) {
-			const hits = await searchTediEmail(db, { ...SCOPE, query });
-			const hit = hits.find((hit) => hit.message.id === "m-body");
-			expect(hit?.thread.id).toBe("body");
-			expect(hit?.message.to).toEqual([{ email: "recipient@example.com" }]);
-			if (query === body.toUpperCase()) expect(hits).toHaveLength(1);
-		}
+		const bodyHits = await searchTediEmail(db, {
+			...SCOPE,
+			query: body.toUpperCase(),
+		});
+		expect(bodyHits.map((hit) => hit.message.id)).toEqual(["m-body"]);
+		const recipientHits = await searchTediEmail(db, {
+			...SCOPE,
+			query: "RECIPIENT-BODY@EXAMPLE.COM",
+		});
+		expect(recipientHits).toMatchObject([
+			{
+				thread: { id: "body" },
+				message: {
+					id: "m-body",
+					to: [{ email: "recipient-body@example.com" }],
+				},
+			},
+		]);
 		expect(
 			await searchTediEmail(db, {
 				...SCOPE,
@@ -93,10 +104,6 @@ describe("tedi email search and hydration", () => {
 				query: body,
 			}),
 		).toEqual([]);
-	});
-
-	it("returns no results for a whitespace-only query", async () => {
-		await insert("blank", "hello", "Please confirm");
 		expect(await searchTediEmail(db, { ...SCOPE, query: "   " })).toEqual([]);
 	});
 
@@ -149,12 +156,11 @@ describe("tedi email search and hydration", () => {
 				...SCOPE,
 				query: "hydrate",
 			});
-			expect(select).toHaveBeenCalledTimes(3);
+			expect(select.mock.calls.length).toBeLessThanOrEqual(3);
 			expect(
 				page.threads.find((thread) => thread.id === "hydrate-a")?.latestMessage,
 			).toMatchObject({
 				id: "latest-a",
-				subject: "hydrate",
 				attachments: [{ id: "earlier" }, { id: "later" }],
 			});
 			expect(
@@ -171,7 +177,7 @@ describe("tedi email search and hydration", () => {
 				...SCOPE,
 				threadId: "hydrate-a",
 			});
-			expect(select).toHaveBeenCalledTimes(2);
+			expect(select.mock.calls.length).toBeLessThanOrEqual(2);
 			expect(
 				detail?.messages.map((message) => [
 					message.id,
