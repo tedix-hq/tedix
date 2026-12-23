@@ -36,7 +36,9 @@ read those fields for the complete package list and current versions.
 | `emdash`, `@emdash-cms/cloudflare` | exact, matching release line                                | Keep each installation's package pair, local patches, and lockfile aligned. Regenerate the embedded snapshot when starter dependencies change.                                                                                                                                               | [emdash-cms/emdash](https://github.com/emdash-cms/emdash)                                                                      |
 
 Upgrade `agents`, `@cloudflare/ai-chat` and the Pi packages together. AI Chat
-0.12.5 requires Agents 0.35.0 or later. Tedix uses Agents 0.35.1 and Pi 1.9.
+0.13.0 requires Agents 0.37.0 or later, and Agents 0.38.1 requires Pi 1.11. Do not
+roll a deployed Pi upgrade back: an earlier Pi cannot always read what a later
+one stored, so fix a bad deploy with a new commit.
 
 The current `@earendil-works/pi-ai` release pins its provider clients exactly:
 `@anthropic-ai/sdk` 0.129.0, `@google/genai` 3.6.1, `openai` 7.59.0, and
@@ -73,7 +75,7 @@ The root `patchedDependencies` names the following packages.
   taxonomy archives, and atomic menu replacement.
 - `patches/@emdash-cms/cloudflare@1.8.0.patch` implements the collection-deletion
   registry guard using D1 batches or Durable Object `transactionSync`.
-- `patches/agents@0.35.1.patch` preserves the admission check before a native
+- `patches/agents@0.38.1.patch` preserves the admission check before a native
   facet wake is armed or dispatched. It also exposes `Symbol.dispose` on
   renewing Workflow stubs so the SDK releases the current stub at the end of
   the run.

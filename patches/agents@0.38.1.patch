@@ -1,6 +1,7 @@
---- a/dist/agent-routing-D7LcxDfT.d.ts
-+++ b/dist/agent-routing-D7LcxDfT.d.ts
-@@ -4614,6 +4614,8 @@
+diff --color -ru a/dist/agent-routing-BPHuyTfo.d.ts b/dist/agent-routing-BPHuyTfo.d.ts
+--- a/dist/agent-routing-BPHuyTfo.d.ts
++++ b/dist/agent-routing-BPHuyTfo.d.ts
+@@ -4642,6 +4642,8 @@
      target: LifecycleRouteAddress | undefined,
      envelope: LifecycleRouteEnvelope
    ): Promise<unknown>;
@@ -9,6 +10,7 @@
    /**
     * Clean root-owned bookkeeping for a sub-tree of facets. This
     * bulk-cancels schedules whose `owner_path` starts with the given
+diff --color -ru a/dist/browser/ai.js b/dist/browser/ai.js
 --- a/dist/browser/ai.js
 +++ b/dist/browser/ai.js
 @@ -4,7 +4,6 @@
@@ -19,7 +21,7 @@
  let didDebugQuickActionSkip = false;
  function connectorOptions(options, ctx) {
  	if (options.cdpUrl) return {
-@@ -48,10 +47,6 @@
+@@ -49,10 +48,6 @@
  * https://github.com/cloudflare/agents/blob/main/docs/agents/browse-the-web.md#persistent-browser
  */
  function createBrowserRuntime(options) {
@@ -30,9 +32,13 @@
  	const ctx = resolveCtx(options);
  	if (!ctx) throw new Error("createBrowserRuntime requires a Durable Object 'ctx' — pass it explicitly, or call from within an Agent so it can be resolved via getCurrentAgent()");
  	const connector = new BrowserConnector(ctx, connectorOptions(options, ctx));
+diff --color -ru a/dist/durable-object-lifecycle-C_rPJ07l.js b/dist/durable-object-lifecycle-C_rPJ07l.js
 --- a/dist/durable-object-lifecycle-C_rPJ07l.js
 +++ b/dist/durable-object-lifecycle-C_rPJ07l.js
-@@ -338,6 +338,6 @@
+@@ -335,9 +335,9 @@
+ 	list(capability) {
+ 		return _assertClassBrand(_JobQueue_brand, this, _sql).call(this, "SELECT * FROM cf_agents_jobs WHERE capability = ? ORDER BY time ASC", capability).map(jobFromRow);
+ 	}
 -	/** Raw due rows at `nowMs`, ordered by due time. */
 +	/** Snapshot only dispatch metadata; dueRow reads the current payload one job at a time. */
  	due(nowMs) {
@@ -48,9 +54,10 @@
 -//# sourceMappingURL=durable-object-lifecycle-C_rPJ07l.js.map
 \ No newline at end of file
 +//# sourceMappingURL=durable-object-lifecycle-C_rPJ07l.js.map
+diff --color -ru a/dist/keep-alive-Bhd41Vpa.js b/dist/keep-alive-Bhd41Vpa.js
 --- a/dist/keep-alive-Bhd41Vpa.js
 +++ b/dist/keep-alive-Bhd41Vpa.js
-@@ -87,20 +87,19 @@
+@@ -87,19 +87,18 @@
  		throw error;
  	}
  }
@@ -75,10 +82,11 @@
  	};
  }
  //#endregion
- export { KeepAlive as n, DEFAULT_KEEP_ALIVE_INTERVAL_MS as t };
---- a/dist/scheduler-CQ1aOw8V.js
-+++ b/dist/scheduler-CQ1aOw8V.js
-@@ -1107,14 +1107,18 @@
+diff --color -ru a/dist/scheduler-CYjh3no0.js b/dist/scheduler-CYjh3no0.js
+--- a/dist/scheduler-CYjh3no0.js
++++ b/dist/scheduler-CYjh3no0.js
+@@ -1106,15 +1106,19 @@
+ }
  /** Find the job an idempotent insert deduplicates onto, if any. */
  function _findMatchingJob(timing, callback, payloadJson) {
 -	for (const owned of _assertClassBrand(_Scheduler_brand, this, _ownedJobs).call(this)) {
@@ -101,9 +109,10 @@
  	}
  }
  function _jobToSchedule(job, timing) {
---- a/dist/src-DSadBy1w.js
-+++ b/dist/src-DSadBy1w.js
-@@ -243,6 +243,14 @@
+diff --color -ru a/dist/src-gSQ1ljYK.js b/dist/src-gSQ1ljYK.js
+--- a/dist/src-gSQ1ljYK.js
++++ b/dist/src-gSQ1ljYK.js
+@@ -242,6 +242,14 @@
  	return error instanceof Error && error.message === STALE_ROOT_CHANNEL;
  }
  var _root = /* @__PURE__ */ new WeakMap();
@@ -118,7 +127,7 @@
  var _run = /* @__PURE__ */ new WeakMap();
  /**
  * The root's side of the calls its facets make to it, handed down at facet
-@@ -499,7 +507,12 @@
+@@ -498,7 +506,12 @@
  			else await this.cleanupPrefix(stalePath);
  			return false;
  		}
@@ -132,7 +141,7 @@
  	}
  	/** Body of the single native-RPC aperture for routed Lifecycle capabilities. */
  	routeLifecycle(target, envelope) {
-@@ -641,13 +654,19 @@
+@@ -640,13 +653,19 @@
  			class: Cls,
  			id: facetId
  		}));
@@ -154,7 +163,7 @@
  			throw error;
  		}
  		return stub;
-@@ -1298,10 +1317,15 @@
+@@ -1298,22 +1317,25 @@
  */
  function _holdRootChannel() {
  	if (!_classPrivateFieldGet2(_host, this)._isFacet || !_classPrivateFieldGet2(_rootChannel, this)) return;
@@ -173,7 +182,8 @@
 +	}, () => {});
 +	_classPrivateFieldGet2(_host, this).ctx.waitUntil(cleanup);
  }
-@@ -1310,10 +1334,8 @@
+ /** Let go of the channel a facet was handed: its calls go through a stub. */
+ function _releaseRootChannel() {
  	if (!_classPrivateFieldGet2(_host, this)._isFacet) return;
  	const channel = _classPrivateFieldGet2(_rootChannel, this);
  	_classPrivateFieldSet2(_rootChannel, this, void 0);
@@ -186,7 +196,7 @@
  	try {
  		channel?.[Symbol.dispose]?.();
  	} catch {}
-@@ -2200,9 +2222,19 @@
+@@ -2213,9 +2235,19 @@
  	}
  	/** Read an instance's status from the service and update its record. */
  	async status(workflowName, workflowId) {
@@ -209,7 +219,7 @@
  	}
  	/**
  	* Apply the status change a workflow callback implies. Progress moves a
-@@ -3395,7 +3427,8 @@
+@@ -3412,7 +3444,8 @@
  	_routeLifecycleToRoot(envelope) {
  		return this._dynamicAgents.routeLifecycleToRoot(envelope);
  	}
@@ -219,7 +229,7 @@
  		return this._dynamicAgents.routeLifecycleToTarget(target, envelope);
  	}
  	/**
-@@ -3415,9 +3448,11 @@
+@@ -3432,9 +3465,11 @@
  	}
  	/** Single native-RPC aperture for routed Lifecycle capabilities. */
  	async _cf_routeLifecycle(target, envelope) {
@@ -231,22 +241,23 @@
  	/**
  	* Clean root-owned bookkeeping for a sub-tree of facets. This
  	* bulk-cancels schedules whose `owner_path` starts with the given
-@@ -4648,4 +4683,4 @@
+@@ -4690,4 +4725,4 @@
  //#endregion
  export { getCurrentAgent as n, Agent as t };
  
--//# sourceMappingURL=src-DSadBy1w.js.map
+-//# sourceMappingURL=src-gSQ1ljYK.js.map
 \ No newline at end of file
-+//# sourceMappingURL=src-DSadBy1w.js.map
++//# sourceMappingURL=src-gSQ1ljYK.js.map
+diff --color -ru a/dist/stub-renewal.js b/dist/stub-renewal.js
 --- a/dist/stub-renewal.js
 +++ b/dist/stub-renewal.js
-@@ -101,5 +101,8 @@
+@@ -100,6 +100,9 @@
+ 				};
  			}
  		});
--	} });
 +	}, has(_target, prop) {
 +		// AgentWorkflow tests for Symbol.dispose on the wrapper before disposing.
 +		return prop === Symbol.dispose && prop in current;
-+	} });
+ 	} });
  }
  function isRemoteError(error) {

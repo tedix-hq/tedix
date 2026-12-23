@@ -143,7 +143,7 @@
 		"chat": "4.47.0",
 		"fast-xml-parser": "^5.12.1",
 		"@ai-sdk/azure": "^4.0.141",
-		"@cloudflare/ai-chat": "0.12.5",
+		"@cloudflare/ai-chat": "0.13.0",
 		"@cloudflare/kumo": "2.20.0",
 		"@cloudflare/puppeteer": "2.0.1",
 		"@cloudflare/sandbox": "1.0.3",
@@ -163,7 +163,7 @@
 		"@types/node": "^26.6.12",
 		"@x402/core": "^2.33.0",
 		"@x402/evm": "^2.33.0",
-		"agents": "0.35.1",
+		"agents": "0.38.1",
 		"drizzle-orm": "1.0.0-rc.6",
 		"fflate": "^0.8.4",
 		"hono": "^5.0.1",
@@ -185,10 +185,10 @@
 		"emdash": "1.8.0",
 		"@emdash-cms/cloudflare": "1.8.0",
 		"@cloudflare/codemode": "^0.5.7",
-		"@earendil-works/chord": "1.9.0",
-		"@earendil-works/pi-ai": "1.9.0",
-		"@earendil-works/pi-durable": "1.9.0",
-		"@earendil-works/pi-schema": "1.9.0",
+		"@earendil-works/chord": "1.11.0",
+		"@earendil-works/pi-ai": "1.11.0",
+		"@earendil-works/pi-durable": "1.11.0",
+		"@earendil-works/pi-schema": "1.11.0",
 		"@cloudflare/computer": "0.11.5",
 		"ai": "7.1.4",
 		"@ai-sdk/provider": "^4.0.40"
@@ -196,7 +196,7 @@
 	"patchedDependencies": {
 		"emdash@1.8.0": "patches/emdash@1.8.0.patch",
 		"@emdash-cms/cloudflare@1.8.0": "patches/@emdash-cms/cloudflare@1.8.0.patch",
-		"agents@0.35.1": "patches/agents@0.35.1.patch",
+		"agents@0.38.1": "patches/agents@0.38.1.patch",
 		"@modelcontextprotocol/server-memory@2.2.3": "patches/@modelcontextprotocol/server-memory@2.2.3.patch"
 	},
 	"trustedDependencies": [
