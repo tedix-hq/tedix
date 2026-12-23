@@ -78,14 +78,15 @@ export function applyTurnToConversationSummary(
 			...(previous?.pinnedAt ? { pinnedAt: previous.pinnedAt } : {}),
 			...(previous?.startedBy ? { startedBy: previous.startedBy } : {}),
 			...(previous?.usage ? { usage: previous.usage } : {}),
-			// A handoff or an automatic reply has its own author, but keeps
-			// the recipient the person was talking to.
+			// A handoff, an automatic reply or a background task has its own
+			// author or executor, but keeps the recipient the person was talking to.
 			tediId:
 				previous &&
 				((previous.lastTurnAt && previous.lastTurnAt > event.at) ||
 					event.handedFrom ||
 					event.runReport ||
 					event.commandReport ||
+					event.backgroundTask ||
 					event.fromAppId)
 					? (previous.tediId ?? null)
 					: event.handedFrom

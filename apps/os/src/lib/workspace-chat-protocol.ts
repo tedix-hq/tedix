@@ -277,6 +277,8 @@ export type WorkspaceChatLedgerEvent =
 			/** The run this turn reports on; the run started it, not the person. */
 			runReport?: { workItemId: string; title: string };
 			commandReport?: true;
+			/** The person started a background task; no chat recipient answered. */
+			backgroundTask?: true;
 			authorId: string;
 			authorKind: "person" | "tedi";
 			/** The workspace app the person asked from. */
