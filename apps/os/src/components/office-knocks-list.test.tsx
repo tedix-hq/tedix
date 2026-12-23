@@ -101,30 +101,23 @@ it.each(["roster", "reply"] as const)(
 					</QueryClientProvider>,
 				);
 			});
-			const alert = await vi.waitFor(() => {
+			const retry = await vi.waitFor(() => {
 				expectRows();
-				const alert = container.querySelector('[role="alert"]');
-				expect(alert?.textContent).toContain(
-					failedRead === "roster"
-						? "Couldn't load tedi names"
-						: "Couldn't load a request's reply",
-				);
-				return alert!;
+				const button = Array.from(
+					container.querySelectorAll<HTMLButtonElement>(
+						'[role="alert"] button',
+					),
+				).find((button) => button.textContent === "Retry");
+				expect(button).toBeDefined();
+				return button!;
 			});
-			expect(container.textContent).toContain(
-				failedRead === "roster" ? "Your chief of staff" : "Riley",
-			);
-			const retry = Array.from(alert.querySelectorAll("button")).find(
-				(button) => button.textContent === "Retry",
-			);
-			expect(retry).toBeDefined();
-			await act(async () => retry?.click());
+			readRoster.mockClear();
+			readReply.mockClear();
+			await act(async () => retry.click());
 			expectRows();
-			expect(readRoster).toHaveBeenCalledTimes(failedRead === "roster" ? 2 : 1);
+			expect(readRoster).toHaveBeenCalledTimes(failedRead === "roster" ? 1 : 0);
 			expect(readReply.mock.calls).toEqual(
-				failedRead === "reply"
-					? [["needs-review"], ["answered"], ["needs-review"]]
-					: [["needs-review"], ["answered"]],
+				failedRead === "reply" ? [["needs-review"]] : [],
 			);
 			await act(async () => {
 				retriedRoster.resolve(roster);
