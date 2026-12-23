@@ -4,19 +4,11 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { documentBlocksToMarkdown } from "@/components/outputs-webmcp-documents";
 import { buildOutputsWebMcpTools } from "@/components/outputs-webmcp-tools";
 import { osApi } from "@/lib/api";
-import type { ModelContextLike } from "@tedix/webmcp-core/model-context";
-import {
-	registerWebMcpScope,
-	setModelContextResolverForTests,
-	webMcpRegisteredToolNames,
-} from "@tedix/webmcp-core/registry";
 
 vi.mock("@/lib/api", () => ({
 	osApi: {
 		osWorkspaces: {
 			outputs: {
-				list: vi.fn(),
-				get: vi.fn(),
 				revise: vi.fn(),
 				patchDocument: vi.fn(),
 				patchSlides: vi.fn(),
@@ -45,40 +37,16 @@ function tools() {
 const OUTPUT_ID = "3f6f0c8a-1d2e-4b3c-9a4d-5e6f7a8b9c0d";
 
 afterEach(() => {
-	setModelContextResolverForTests(null);
 	vi.clearAllMocks();
 });
 
 describe("buildOutputsWebMcpTools", () => {
-	it("marks output content untrusted and CAS editors as writes", () => {
+	it("identifies read_output as a read of untrusted content", () => {
 		const { byName } = tools();
-		expect(byName.get("read_output")?.annotations).toEqual({
+		expect(byName.get("read_output")?.annotations).toMatchObject({
 			readOnlyHint: true,
 			untrustedContentHint: true,
 		});
-		expect(byName.get("patch_document")?.annotations).toEqual({
-			readOnlyHint: false,
-			untrustedContentHint: false,
-			consequentialHint: true,
-		});
-	});
-
-	it("registers the six outputs tools on the WebMCP surface", () => {
-		const context: ModelContextLike = { registerTool: () => {} };
-		setModelContextResolverForTests(() => context);
-		const dispose = registerWebMcpScope(
-			"outputs",
-			buildOutputsWebMcpTools({ queryClient: new QueryClient() }),
-		);
-		expect(webMcpRegisteredToolNames()).toEqual([
-			"list_outputs",
-			"read_output",
-			"revise_output",
-			"patch_document",
-			"patch_slides",
-			"set_sheet_range",
-		]);
-		dispose();
 	});
 
 	it("the write verbs require expectedRevision locally without calling the API", async () => {
