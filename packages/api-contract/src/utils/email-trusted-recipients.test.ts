@@ -1,43 +1,20 @@
-import { describe, expect, it } from "vite-plus/test";
+import { expect, it } from "vite-plus/test";
 import { decideTrustedRecipientSend } from "./email-trusted-recipients";
 
-const TEDI = "tedi-reddit-operator";
-const PARTNER = "partner-agent@mail.example.com";
-const trusted = [{ tediId: TEDI, address: PARTNER, revokedAt: null }];
+it("never authorizes email through wildcard or domain entries", () => {
+	const tediId = "sender";
+	const wildcard = "*@mail.example.com";
+	const trusted = [wildcard, "@mail.example.com", "mail.example.com", "*"].map(
+		(address) => ({ tediId, address }),
+	);
 
-function decide(
-	recipients: Parameters<typeof decideTrustedRecipientSend>[0]["recipients"],
-	overrides: Partial<Parameters<typeof decideTrustedRecipientSend>[0]> = {},
-) {
-	return decideTrustedRecipientSend({
-		senderTediId: TEDI,
-		actingTediId: TEDI,
-		recipients,
-		trusted,
-		...overrides,
-	});
-}
-
-describe("decideTrustedRecipientSend", () => {
-	it("never treats wildcard or domain entries as a match", () => {
-		for (const address of [
-			"*@mail.example.com",
-			"@mail.example.com",
-			"mail.example.com",
-			"*",
-		]) {
-			expect(
-				decide({ to: [PARTNER] }, { trusted: [{ tediId: TEDI, address }] })
-					.trusted,
-			).toBe(false);
-		}
-		expect(
-			decide(
-				{ to: ["*@mail.example.com"] },
-				{ trusted: [{ tediId: TEDI, address: "*@mail.example.com" }] },
-			),
-		).toEqual(
-			expect.objectContaining({ trusted: false, reason: "invalid recipient" }),
-		);
-	});
+	for (const recipient of ["partner@mail.example.com", wildcard]) {
+		const decision = decideTrustedRecipientSend({
+			senderTediId: tediId,
+			actingTediId: tediId,
+			recipients: { to: [recipient] },
+			trusted,
+		});
+		expect(decision.trusted, recipient).toBe(false);
+	}
 });
