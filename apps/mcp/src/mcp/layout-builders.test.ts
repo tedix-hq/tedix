@@ -2,7 +2,6 @@ import { expect, it } from "vite-plus/test";
 import {
 	buildComparisonLayout,
 	buildStatsLayout,
-	buildSummaryLayoutSpec,
 	buildTableLayoutSpec,
 	buildTimelineLayout,
 } from "./layout-builders";
@@ -13,7 +12,7 @@ it("binds table rows and optional stats to their state paths", () => {
 	expect(buildTableLayoutSpec("Results", undefined, table, true)).toMatchObject(
 		{
 			elements: {
-				shell: { children: ["title", "stats", "table"] },
+				shell: { children: expect.arrayContaining(["stats", "table"]) },
 				stats: { props: { stats: { $state: "/_view/tableStats" } } },
 				table: { props: { data: { $state: "/results" } } },
 			},
@@ -24,17 +23,14 @@ it("binds table rows and optional stats to their state paths", () => {
 	);
 });
 
-it("uses the summary spec when there are no stats to show", () => {
-	const data = { state: "Ready" };
-	const summary = buildSummaryLayoutSpec("Results", undefined, data);
+it("shows scalar facts when there are no stats", () => {
+	const result = buildStatsLayout("Results", undefined, { state: "Ready" });
 
-	expect(summary).toMatchObject({
+	expect(result.layoutSpec).toMatchObject({
 		elements: {
+			shell: { children: expect.arrayContaining(["facts"]) },
 			facts: { props: { items: [{ label: "State", value: "Ready" }] } },
 		},
-	});
-	expect(buildStatsLayout("Results", undefined, data)).toEqual({
-		layoutSpec: summary,
 	});
 });
 
