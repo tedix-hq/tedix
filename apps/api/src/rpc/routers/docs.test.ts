@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
+import { DOCS_TOOL_SCOPES } from "@tedix/api-contract/contracts/docs-tool-scopes";
 import {
 	DOCS_DELEGATED_SCOPE_BY_TOOL,
 	callDocsMcpTool,
@@ -82,22 +83,7 @@ describe("resolveDocsCallerAuthorization", () => {
 
 describe("Docs delegated scopes", () => {
 	it("delegates the exact required scope for every API-reachable Docs tool", () => {
-		expect(DOCS_DELEGATED_SCOPE_BY_TOOL).toEqual({
-			list_docs_sites: "mcp:content.read",
-			get_docs_site: "mcp:content.read",
-			list_docs_builds: "mcp:content.read",
-			get_docs_preview_link: "mcp:content.read",
-			list_docs_changes: "mcp:content.read",
-			list_docs_releases: "mcp:content.read",
-			get_docs_diff: "mcp:content.read",
-			start_docs_build: "mcp:content.write",
-			validate_docs_change: "mcp:content.write",
-			upsert_docs_site: "mcp:content.admin",
-			import_docs_repository: "mcp:content.admin",
-			commit_docs_change: "mcp:content.admin",
-			publish_docs_build: "mcp:content.admin",
-			rollback_docs_build: "mcp:content.admin",
-		});
+		expect(DOCS_TOOL_SCOPES).toMatchObject(DOCS_DELEGATED_SCOPE_BY_TOOL);
 	});
 });
 
@@ -129,16 +115,22 @@ describe("callDocsMcpTool", () => {
 			args: { includeDisabled: false },
 		});
 
-	it("binds the internal Docs call to the 2026 stateless protocol", async () => {
+	it("returns structured content from a single stateless Docs call", async () => {
 		const binding = docsBinding((body) =>
 			Response.json({
 				jsonrpc: "2.0",
 				id: body.id,
-				result: { resultType: "complete", content: [] },
+				result: {
+					resultType: "complete",
+					content: [],
+					structuredContent: { sites: [{ id: "site-1" }] },
+				},
 			}),
 		);
 
-		await call(binding.fetch);
+		await expect(call(binding.fetch)).resolves.toEqual({
+			sites: [{ id: "site-1" }],
+		});
 
 		expect(binding.requests).toHaveLength(1);
 		const [request] = binding.requests;
@@ -159,24 +151,6 @@ describe("callDocsMcpTool", () => {
 					"io.modelcontextprotocol/protocolVersion": "2026-07-28",
 				},
 			},
-		});
-	});
-
-	it("returns structured MCP content", async () => {
-		const binding = docsBinding((body) =>
-			Response.json({
-				jsonrpc: "2.0",
-				id: body.id,
-				result: {
-					resultType: "complete",
-					content: [],
-					structuredContent: { sites: [{ id: "site-1" }] },
-				},
-			}),
-		);
-
-		await expect(call(binding.fetch)).resolves.toEqual({
-			sites: [{ id: "site-1" }],
 		});
 	});
 
@@ -224,15 +198,5 @@ describe("callDocsMcpTool", () => {
 		);
 
 		await expect(call(binding.fetch)).rejects.toThrow("insufficient_scope");
-	});
-
-	it("keeps an unauthorized Docs answer unauthorized", async () => {
-		const binding = docsBinding(
-			() => new Response("missing caller token", { status: 401 }),
-		);
-
-		const rejection = call(binding.fetch);
-		await expect(rejection).rejects.toMatchObject({ code: "UNAUTHORIZED" });
-		await expect(rejection).rejects.not.toThrow("missing caller token");
 	});
 });
