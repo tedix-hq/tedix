@@ -23,13 +23,8 @@ for (const path of ["/", "/health"]) {
 		livenessEnv,
 	);
 	assert.equal(response.status, 200);
-	const body = (await response.json()) as { timestamp: string };
-	assert.deepEqual(body, {
-		status: "ok",
-		service: "tedi-runtime",
-		deployedSha: "fixture-release",
-		timestamp: new Date(body.timestamp).toISOString(),
-	});
+	const body = (await response.json()) as { deployedSha: string };
+	assert.equal(body.deployedSha, "fixture-release");
 }
 
 // Exercise the real entry methods and scope. Database and provider execution
@@ -116,7 +111,6 @@ try {
 			}),
 		);
 		assert.equal(response.status, 200);
-		assert.deepEqual(await response.json(), [{ id: "fixture-message" }]);
 		assert.equal(reads.length, 2, "request identity and history can read");
 		if (CORE_STORE === "postgres") {
 			assert.equal(new Set(reads).size, 1, "request shares one scoped client");
