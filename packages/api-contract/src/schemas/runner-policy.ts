@@ -354,6 +354,9 @@ const platformProviders: RunnerProviders = {
 		kind: "tedix_included",
 		enabled: true,
 		billing: "Included with Tedix",
+		// In local mode Tedi uses the launcher's published loopback models.
+		// The transport still requires a configured local server and model ID.
+		chatProviders: ["local-openai"],
 		efforts: [],
 		executor: "tedi",
 		vendor: "tedix",

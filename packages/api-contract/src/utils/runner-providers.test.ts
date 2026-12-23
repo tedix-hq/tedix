@@ -2,7 +2,11 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { organizationModelCatalog } from "./runner-providers";
 import { orderedProviders } from "./runner-provider-order";
-import { providerKeyPlan, routeOffered } from "./runner-provider-resolution";
+import {
+	effectiveProviders,
+	providerKeyPlan,
+	routeOffered,
+} from "./runner-provider-resolution";
 import {
 	ModelCatalogConfigSchema,
 	payerFallbackPolicy,
@@ -10,6 +14,21 @@ import {
 import { PLATFORM_DEFAULT_MODEL_REF as tedix } from "../schemas/model-catalog";
 import { modelCatalogConfig, modelCatalogEntry } from "../test/model-catalog";
 import type { RunnerProviders } from "../schemas/runner-policy";
+
+it("keeps the launcher model for local chat unless its provider is disabled", () => {
+	const ref = "local-openai/qwen2.5:0.5b";
+	const catalog = modelCatalogConfig([modelCatalogEntry(ref)]);
+	const defaults = effectiveProviders(null);
+	expect(organizationModelCatalog(catalog, defaults).entries).toMatchObject([
+		{ ref, payer: "tenant" },
+	]);
+	expect(
+		organizationModelCatalog(catalog, {
+			...defaults,
+			tedi: { ...defaults.tedi!, enabled: false },
+		}).entries,
+	).toEqual([]);
+});
 
 const providers = {
 	codex: {
