@@ -1,17 +1,14 @@
 import { afterAll, mock, spyOn, test } from "bun:test";
 import type { DbClient } from "@tedix/db/client";
 import { withCoreStore } from "@tedix/db/core-store/scope";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
 import setupTestPostgres from "../../../packages/db/src/test/postgres-global-setup";
-import { schemaDdl, type tableDdl } from "@tedix/db/test/schema-ddl";
-import { skillRunArtifacts, skillRuns } from "@tedix/db/schema/cognitive";
 import { loadPinnedFactoryContext } from "../src/factory-context";
-import { Database } from "bun:sqlite";
 import "./runner-shims.test";
 import "./workflow-connection-recovery.test";
 import "./workflow-timeline.test";
 import assert from "node:assert/strict";
+import pg from "pg";
 import trajectoryMining from "../examples/trajectory-mining/scripts/workflow";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { recordArtifactOnceForRun } from "../src/artifact-immutability";
@@ -75,12 +72,6 @@ import {
 } from "../src/workflow-runtime-compatibility";
 import { workflowSubmissionHasAbortIntent } from "../src/workflow-submission";
 
-function createTestDatabase(...tables: Parameters<typeof tableDdl>[0][]) {
-	const sqlite = new Database(":memory:");
-	sqlite.exec(schemaDdl({ foreignKeys: false }, ...tables));
-	return sqlite;
-}
-
 let postgresServer: ReturnType<typeof setupTestPostgres> | undefined;
 afterAll(async () => (await postgresServer)?.());
 
@@ -119,20 +110,6 @@ async function workflowCoreFixture(runId?: string, status = "completed") {
 		await fixture.close();
 		throw error;
 	}
-}
-
-// The lost-response test injects failures in D1PreparedStatement.raw(), including
-// a committed insert whose response was lost. Keep its run and pointer on D1.
-function createD1ArtifactFaultFixture(runId: string) {
-	const sqlite = createTestDatabase(skillRuns, skillRunArtifacts);
-	sqlite
-		.prepare(
-			`INSERT INTO skill_runs (id, workflow_instance_id, organization_id, skill_id, tedi_id,
-				runtime_environment, status)
-			 VALUES (?, ?, 'org-1', 'skill-1', 'tedi-1', 'production', 'completed')`,
-		)
-		.run(runId, runId);
-	return { sqlite, db: createD1Facade(sqlite) };
 }
 
 async function createRestartReceiptFixture(restartId: string) {
@@ -952,7 +929,14 @@ test("sealed run evidence cannot be rewritten by a divergent replay, inline or i
 });
 
 test("a failed or lost evidence insert never deletes R2 bytes a committed row still references", async () => {
-	const { sqlite, db } = createD1ArtifactFaultFixture("run-1");
+	const runId = "run-1";
+	await using fixture = await workflowCoreFixture(runId);
+	const { engine, env } = fixture;
+	const database = new URL(fixture.url).pathname.slice(1);
+	const query = pg.Client.prototype.query as (
+		this: pg.Client,
+		...args: unknown[]
+	) => unknown;
 	for (const [scenario, storedBytes, survivingBytes] of [
 		["delayed-commit", '"incoming"', ['"incoming"']],
 		["commit-then-throw", '"incoming"', ['"incoming"']],
@@ -965,95 +949,119 @@ test("a failed or lost evidence insert never deletes R2 bytes a committed row st
 		const objects = new Map<string, string>();
 		const insertError = new Error(`insert-${scenario}`);
 		let insertAttempted = false;
+		let readbackFailed = false;
 		let finishCommit: (() => Promise<unknown>) | undefined;
-		const faultDb = {
-			prepare: (query: string) => {
-				const statement = db.prepare(query);
-				return {
-					bind: (...values: unknown[]) => {
-						const bound = statement.bind(...values);
-						return {
-							raw: async () => {
-								if (!/^insert/i.test(query)) {
-									if (insertAttempted && scenario === "commit-readback-fails")
-										throw new Error("readback unavailable");
-									return bound.raw();
-								}
-								insertAttempted = true;
-								if (scenario === "delayed-commit")
-									finishCommit = () => bound.raw();
-								if (
-									scenario === "commit-then-throw" ||
-									scenario === "commit-readback-fails"
-								) {
-									await bound.raw();
-								}
-								if (
-									scenario === "concurrent-inline-winner" ||
-									scenario === "ignored-insert" ||
-									scenario === "delete-fails"
-								) {
-									const winnerKey =
-										scenario === "concurrent-inline-winner"
-											? null
-											: `winner-${scenario}`;
-									if (winnerKey) objects.set(winnerKey, '"winner"');
-									sqlite
-										.prepare(`INSERT INTO skill_run_artifacts
-										(id, run_id, path, content_inline, content_r2_key, size_bytes)
-										VALUES (?, 'run-1', ?, ?, ?, 8)`)
-										.run(
-											`winner-${scenario}`,
-											path,
-											winnerKey ? null : '"winner"',
-											winnerKey,
-										);
-									if (scenario === "ignored-insert") return bound.raw();
-								}
-								throw insertError;
-							},
-						};
-					},
-				};
+		const fault = spyOn(pg.Client.prototype, "query").mockImplementation(
+			function (this: pg.Client, ...args: unknown[]): never {
+				const callback = args.at(-1);
+				// The production pool uses callbacks; the fixture's SQL connection
+				// uses promises and remains available to seed and inspect rows.
+				if (this.database !== database || typeof callback !== "function")
+					return query.apply(this, args) as never;
+				const statement = args[0] as pg.QueryConfig | string;
+				const sql = typeof statement === "string" ? statement : statement.text;
+				if (!/^insert into "skill_run_artifacts"/i.test(sql)) {
+					if (
+						insertAttempted &&
+						scenario === "commit-readback-fails" &&
+						/\bfrom "skill_run_artifacts"/i.test(sql)
+					) {
+						readbackFailed = true;
+						return callback(new Error("readback unavailable")) as never;
+					}
+					return query.apply(this, args) as never;
+				}
+				insertAttempted = true;
+				if (scenario === "delayed-commit") {
+					const values = Array.isArray(args[1])
+						? args[1]
+						: typeof statement === "string"
+							? undefined
+							: statement.values;
+					finishCommit = () => engine.query(sql, values);
+					return callback(insertError) as never;
+				}
+				if (
+					scenario === "commit-then-throw" ||
+					scenario === "commit-readback-fails"
+				) {
+					args[args.length - 1] = (error: Error | null) =>
+						callback(error ?? insertError);
+					return query.apply(this, args) as never;
+				}
+				const winnerKey =
+					scenario === "concurrent-inline-winner" ? null : `winner-${scenario}`;
+				if (winnerKey) objects.set(winnerKey, '"winner"');
+				void engine
+					.query(
+						`INSERT INTO skill_run_artifacts
+						 (id, run_id, path, content_inline, content_r2_key, size_bytes)
+						 VALUES ($1, $2, $3, $4, $5, 8)`,
+						[
+							`winner-${scenario}`,
+							runId,
+							path,
+							winnerKey ? null : '"winner"',
+							winnerKey,
+						],
+					)
+					.then(() => {
+						if (scenario === "ignored-insert") query.apply(this, args);
+						else callback(insertError);
+					}, callback);
+				return undefined as never;
 			},
-		} as unknown as D1Database;
+		);
+		let deleteFailed = false;
 		const bucket = {
 			put: async (key: string, value: string) => {
 				objects.set(key, value);
 			},
 			delete: async (key: string) => {
-				if (scenario === "delete-fails") throw new Error("delete unavailable");
+				if (scenario === "delete-fails") {
+					deleteFailed = true;
+					throw new Error("delete unavailable");
+				}
 				objects.delete(key);
 			},
 		} as unknown as R2Bucket;
-		const write = recordArtifactOnceForRun(
-			faultDb,
-			"run-1",
-			{ path, value: "incoming" },
-			bucket,
-		);
-		if (scenario === "ignored-insert") {
-			assert.equal((await write).id, "winner-ignored-insert");
-		} else {
-			await assert.rejects(
-				write,
-				(error) => error instanceof Error && error.cause === insertError,
+		try {
+			const write = withCoreStore(env, () =>
+				recordArtifactOnceForRun(
+					env.DB,
+					runId,
+					{ path, value: "incoming" },
+					bucket,
+				),
 			);
+			if (scenario === "ignored-insert") {
+				assert.equal((await write).id, "winner-ignored-insert");
+			} else {
+				await assert.rejects(
+					write,
+					(error) => error instanceof Error && error.cause === insertError,
+					scenario,
+				);
+			}
+		} finally {
+			fault.mockRestore();
 		}
+		assert.equal(readbackFailed, scenario === "commit-readback-fails");
+		assert.equal(deleteFailed, scenario === "delete-fails");
 		if (scenario === "delayed-commit") {
 			assert.ok(finishCommit);
 			await finishCommit();
 		}
 		assert.deepEqual([...objects.values()].sort(), survivingBytes, scenario);
-		const row = await db
-			.prepare(
-				"SELECT content_inline, content_r2_key FROM skill_run_artifacts WHERE run_id = ? AND path = ?",
-			)
-			.bind("run-1", path)
-			.first<{
-				content_inline: string | null;
-				content_r2_key: string | null;
-			}>();
+		const {
+			rows: [row],
+		} = await engine.query<{
+			content_inline: string | null;
+			content_r2_key: string | null;
+		}>(
+			"SELECT content_inline, content_r2_key FROM skill_run_artifacts WHERE run_id = $1 AND path = $2",
+			[runId, path],
+		);
 		const stored = row?.content_r2_key
 			? objects.get(row.content_r2_key)
 			: row?.content_inline;
