@@ -32,10 +32,8 @@ import {
 import { link, opine } from "./memory-graph/review-reasoning";
 import { gapsDetect, gapsList, gapsResolve } from "./memory-graph/gaps-health";
 import { search } from "./memory-graph/memory-search";
-import {
-	optimizeBacklog,
-	optimizeExecute,
-} from "./memory-graph/graph-optimize";
+import { optimizeBacklog } from "./memory-graph/graph-optimize-backlog";
+import { optimizeExecute } from "./memory-graph/graph-optimize-execute";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
 	resolveMemoryFactOwnership,
