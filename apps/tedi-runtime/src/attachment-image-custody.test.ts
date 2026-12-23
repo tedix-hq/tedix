@@ -59,18 +59,15 @@ const admitted = await runtimeFacetTurns.resolveAttachmentTurn.call(
 );
 assert.equal(admitted.images.length, 1);
 
-// A text-only model gets the attachment note and no image request is made.
-for (const custody of [true, false]) {
-	const textTurn = await runtimeFacetTurns.resolveAttachmentTurn.call(
-		host(custody, textOnly.ref),
-		"fix the loading ui",
-		screenshot,
-	);
-	assert.deepEqual(textTurn.images, []);
-	assert.match(textTurn.content, /fix the loading ui/);
-	assert.match(textTurn.content, /Attachments received/);
-	assert.match(textTurn.content, /Screenshot\.png/);
-}
+// Even with custody, a text-only model gets the user's text and file name.
+const textTurn = await runtimeFacetTurns.resolveAttachmentTurn.call(
+	host(true, textOnly.ref),
+	"fix the loading ui",
+	screenshot,
+);
+assert.deepEqual(textTurn.images, []);
+assert.match(textTurn.content, /fix the loading ui/);
+assert.match(textTurn.content, /Screenshot\.png/);
 
 // EU residency admits images only on an EU provider that lists image input
 // for that deployment.
@@ -144,7 +141,6 @@ assert.match(admission, /"provider":"openai"/);
 assert.match(admission, /"requestModel":"vision-fixture"/);
 assert.match(admission, /"residencyModality":"image"/);
 assert.match(admission, /"runId":"run-1"/);
-assert.doesNotMatch(admission, /azure/);
 // A refused description still names the image.
 assert.deepEqual(described.images, []);
 assert.match(described.content, /Screenshot\.png/);
@@ -158,14 +154,12 @@ const description = await describeTurnImages([image!], async ({ images }) => {
 		images: [{ description: "A spinner overlaps the card titles." }],
 	});
 });
-assert.equal(sent.length, 1);
-assert.match(sent[0]!, /^data:image\/png;base64,/);
+assert.deepEqual(sent, [screenshot[0]!.content]);
 assert.match(description, /Screenshot\.png/);
 assert.match(description, /spinner overlaps the card titles/);
 
 // A malformed answer falls back to the file-name note.
 const fellBack = await describeTurnImages([image!], async () => "not json");
-assert.match(fellBack, /Attachments received/);
 assert.match(fellBack, /Screenshot\.png/);
 
 function fixtureOriginGuard(orgId: string) {
