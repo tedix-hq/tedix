@@ -35,7 +35,8 @@ describe("conversation state", () => {
 		await close?.();
 	});
 
-	it("preserves explicit titles, pinned ordering and scoped activity", async () => {
+	it("lists pinned sessions first with their titles and newest read position", async () => {
+		const plain = { ...scope, sessionKey: "plain" };
 		await upsertTediSessionState(db, {
 			...scope,
 			sessionKey: "pinned",
@@ -49,24 +50,23 @@ describe("conversation state", () => {
 			derivedTitle: "Replacement",
 		});
 		await upsertTediSessionState(db, {
-			...scope,
-			sessionKey: "plain",
+			...plain,
 			title: "Chat",
+			lastSeenAt: 100,
 		});
 		await upsertTediSessionState(db, {
-			...scope,
-			sessionKey: "plain",
+			...plain,
 			derivedTitle: "Planning",
+			lastSeenAt: 300,
 		});
-		expect(
-			(await listTediSessionStates(db, scope)).map((row) => row.sessionKey),
-		).toEqual(["pinned", "plain"]);
-		expect(
-			await getTediSessionState(db, { ...scope, sessionKey: "pinned" }),
-		).toMatchObject({ title: "My title", lastSeenAt: 123 });
-		expect(
-			await getTediSessionState(db, { ...scope, sessionKey: "plain" }),
-		).toMatchObject({ title: "Planning" });
+		await upsertTediSessionState(db, { ...plain, lastSeenAt: 200 });
+		expect(await listTediSessionStates(db, scope)).toMatchObject([
+			{ sessionKey: "pinned", title: "My title", lastSeenAt: 123 },
+			{ sessionKey: "plain", title: "Planning", lastSeenAt: 300 },
+		]);
+	});
+
+	it("returns the latest conversation activity within scope", async () => {
 		await db.insert(coreTable(db, tediRuntimeEvents)).values([
 			{
 				id: "one",
@@ -101,19 +101,6 @@ describe("conversation state", () => {
 		]);
 	});
 
-	it("keeps the newest lastSeenAt when an older value arrives later", async () => {
-		const key = { ...scope, sessionKey: "seen" };
-		await upsertTediSessionState(db, { ...key, lastSeenAt: 200 });
-		await upsertTediSessionState(db, { ...key, lastSeenAt: 100 });
-		expect(await getTediSessionState(db, key)).toMatchObject({
-			lastSeenAt: 200,
-		});
-		await upsertTediSessionState(db, { ...key, lastSeenAt: 300 });
-		expect(await getTediSessionState(db, key)).toMatchObject({
-			lastSeenAt: 300,
-		});
-	});
-
 	it("rejects negative and fractional lastSeenAt", () => {
 		for (const lastSeenAt of [-1, 1.5, null])
 			expect(
@@ -125,6 +112,13 @@ describe("conversation state", () => {
 	});
 
 	it("deletes a large key set once, keeps other users and creates tombstones", async () => {
+		const owner = { ...scope, userId: "bulk-owner" };
+		await upsertTediSessionState(db, {
+			...owner,
+			sessionKey: "pinned",
+			title: "My title",
+			pinned: true,
+		});
 		await upsertTediSessionState(db, {
 			...scope,
 			userId: "other-person",
@@ -140,7 +134,7 @@ describe("conversation state", () => {
 		try {
 			expect(
 				await bulkSoftDeleteTediSessionStates(db, {
-					...scope,
+					...owner,
 					sessionKeys: keys,
 				}),
 			).toBe(keys.length);
@@ -149,14 +143,14 @@ describe("conversation state", () => {
 			insert.mockRestore();
 		}
 		expect(
-			await getTediSessionState(db, { ...scope, sessionKey: "pinned" }),
+			await getTediSessionState(db, { ...owner, sessionKey: "pinned" }),
 		).toMatchObject({
 			title: "My title",
 			pinnedAt: null,
 			deletedAt: expect.any(String),
 		});
 		expect(
-			await getTediSessionState(db, { ...scope, sessionKey: "new-149" }),
+			await getTediSessionState(db, { ...owner, sessionKey: "new-149" }),
 		).toMatchObject({ deletedAt: expect.any(String) });
 		expect(
 			await getTediSessionState(db, {
@@ -167,14 +161,14 @@ describe("conversation state", () => {
 		).toMatchObject({ deletedAt: null, pinnedAt: expect.any(String) });
 		expect(
 			await getTediSessionState(db, {
-				...scope,
+				...owner,
 				organizationId: "other",
 				sessionKey: "pinned",
 			}),
 		).toBeNull();
 		expect(
 			await bulkSoftDeleteTediSessionStates(db, {
-				...scope,
+				...owner,
 				sessionKeys: [],
 			}),
 		).toBe(0);
