@@ -43,7 +43,7 @@ describe("provider probe receipts", () => {
 			now: "2026-10-30T12:00:00.000Z",
 		};
 		for (const change of [
-			{ organizationId: "other" },
+			{ organizationId: "org-a" },
 			{ argsDigest: "other" },
 			{ now: "2026-10-30T12:00:30.000Z" },
 		])
@@ -85,18 +85,15 @@ describe("provider probe receipts", () => {
 		};
 		expect(
 			await listMachineProviderProbeResults(db, {
-				organizationId: "other",
-				now: base.now,
+				...base,
+				organizationId: "org-a",
 			}),
-		).toHaveLength(0);
-		expect(
-			await listMachineProviderProbeResults(db, {
-				organizationId: "org",
-				now: base.now,
-			}),
-		).toHaveLength(1);
+		).toEqual([]);
+		expect(await listMachineProviderProbeResults(db, base)).toMatchObject([
+			{ id: "proof" },
+		]);
 		for (const change of [
-			{ organizationId: "other" },
+			{ organizationId: "org-a" },
 			{ profileId: "other" },
 			{ profileDigest: "other" },
 			{ argsDigest: "other" },
@@ -109,12 +106,13 @@ describe("provider probe receipts", () => {
 			consumeMachineProviderProbeResult(db, base),
 			consumeMachineProviderProbeResult(db, base),
 		]);
-		expect(consumed.filter(Boolean)).toHaveLength(1);
-		expect(consumed.find(Boolean)).toMatchObject({
-			principalId: "machine",
-			sessionId: "session",
-			accountRevisionDigest: "account",
-		});
+		expect(consumed.filter((row) => row !== undefined)).toMatchObject([
+			{
+				principalId: "machine",
+				sessionId: "session",
+				accountRevisionDigest: "account",
+			},
+		]);
 	});
 	it("is scoped to organization and exact arguments, expires, and is single use", async () => {
 		const db = await fixture();
@@ -133,30 +131,21 @@ describe("provider probe receipts", () => {
 			argsDigest: "args-digest",
 			now: "2026-10-30T12:00:00.000Z",
 		};
-		expect(
-			await consumeProviderProbeReceipt(db, {
-				...base,
-				organizationId: "org-b",
-			}),
-		).toBeUndefined();
-		expect(
-			await consumeProviderProbeReceipt(db, { ...base, argsDigest: "other" }),
-		).toBeUndefined();
-		expect(
-			await consumeProviderProbeReceipt(db, {
-				...base,
-				now: "2026-10-30T12:00:30.000Z",
-			}),
-		).toBeUndefined();
+		for (const change of [
+			{ organizationId: "org" },
+			{ argsDigest: "other" },
+			{ now: "2026-10-30T12:00:30.000Z" },
+		])
+			expect(
+				await consumeProviderProbeReceipt(db, { ...base, ...change }),
+			).toBeUndefined();
 		const results = await Promise.all([
 			consumeProviderProbeReceipt(db, base),
 			consumeProviderProbeReceipt(db, base),
 		]);
-		expect(results.filter(Boolean)).toHaveLength(1);
-		expect(results.find(Boolean)).toMatchObject({
-			actorUserId: "owner",
-			profileId: "profile",
-		});
+		expect(results.filter((row) => row !== undefined)).toMatchObject([
+			{ actorUserId: "owner", profileId: "profile" },
+		]);
 	});
 
 	it("binds a successful result to owner, organization, profile, revision and exact arguments", async () => {
@@ -181,7 +170,7 @@ describe("provider probe receipts", () => {
 			now: "2026-10-30T12:00:00.000Z",
 		};
 		for (const change of [
-			{ organizationId: "org-b" },
+			{ organizationId: "org" },
 			{ actorUserId: "other" },
 			{ profileId: "other" },
 			{ profileDigest: "other" },
@@ -195,9 +184,8 @@ describe("provider probe receipts", () => {
 			consumeProviderProbeResult(db, base),
 			consumeProviderProbeResult(db, base),
 		]);
-		expect(results.filter(Boolean)).toHaveLength(1);
-		expect(results.find(Boolean)).toMatchObject({
-			accountRevisionDigest: "identity",
-		});
+		expect(results.filter((row) => row !== undefined)).toMatchObject([
+			{ accountRevisionDigest: "identity" },
+		]);
 	});
 });
