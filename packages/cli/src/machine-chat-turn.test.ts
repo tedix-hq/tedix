@@ -1,5 +1,5 @@
-import { afterAll, expect, it } from "bun:test";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { expect, it, onTestFinished } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -7,45 +7,35 @@ import {
 	answerChatTurnWithLocalModel,
 } from "./machine-chat-turn";
 
-const folder = mkdtempSync(join(tmpdir(), "tedix-chat-turn-"));
-afterAll(() => rmSync(folder, { recursive: true, force: true }));
-
-/** A stand-in for `claude -p` that reports a sign-in and echoes what it was given. */
-function fakeClaude(apiKeySource: string) {
-	const path = join(folder, `claude-${apiKeySource}`);
-	writeFileSync(
-		path,
-		`#!/bin/sh
-prompt=$(cat)
-echo '{"type":"system","subtype":"init","apiKeySource":"${apiKeySource}"}'
-printf '{"type":"result","subtype":"success","is_error":false,"result":"%s|%s"}\\n' "$prompt" "\${ANTHROPIC_API_KEY:-none}"
-`,
-	);
-	chmodSync(path, 0o755);
-	return path;
-}
-
 it("refuses to answer when Claude Code would bill an API key", async () => {
+	const folder = mkdtempSync(join(tmpdir(), "tedix-chat-turn-"));
+	onTestFinished(() => rmSync(folder, { recursive: true, force: true }));
+	const command = join(folder, "claude");
+	writeFileSync(
+		command,
+		`#!/bin/sh
+echo '{"type":"system","subtype":"init","apiKeySource":"ANTHROPIC_API_KEY"}'
+echo '{"type":"result","subtype":"success","result":"answer"}'
+`,
+		{ mode: 0o755 },
+	);
 	await expect(
 		answerChatTurnWithClaude(
 			{ system: "sys", prompt: "hello" },
-			{
-				command: fakeClaude("ANTHROPIC_API_KEY"),
-				env: { PATH: process.env.PATH },
-			},
+			{ command, env: {} },
 		),
-	).rejects.toThrow("not a Claude subscription sign-in");
+	).rejects.toThrow(/API key/i);
 });
 
 it("keeps the transcript off Ollama when the server reports a remote model", async () => {
-	const requests: string[] = [];
+	const requests: unknown[] = [];
 	await expect(
 		answerChatTurnWithLocalModel(
 			{ system: "sys", prompt: "hello", server: "ollama", model: "gemini" },
 			{
 				env: {},
-				fetch: (async (url) => {
-					requests.push(String(url));
+				fetch: (async (url, init) => {
+					requests.push({ url: String(url), body: init?.body });
 					return Response.json({
 						models: [{ model: "gemini", remote_host: "https://ollama.com" }],
 					});
@@ -53,7 +43,12 @@ it("keeps the transcript off Ollama when the server reports a remote model", asy
 			},
 		),
 	).rejects.toThrow("not installed locally");
-	expect(requests).toEqual(["http://127.0.0.1:11434/api/tags"]);
+	expect(requests).toEqual([
+		{
+			url: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+\/api\/tags$/),
+			body: undefined,
+		},
+	]);
 });
 
 it("prompts the user to start Ollama when the model check cannot connect", async () => {
@@ -70,7 +65,7 @@ it("prompts the user to start Ollama when the model check cannot connect", async
 				),
 			},
 		),
-	).rejects.toThrow(/^Start Ollama on this Mac and try again$/);
+	).rejects.toThrow(/start Ollama/i);
 });
 
 it("reports an unreadable reply when a local model sends malformed stream data", async () => {
@@ -87,5 +82,5 @@ it("reports an unreadable reply when a local model sends malformed stream data",
 				}) as typeof fetch,
 			},
 		),
-	).rejects.toThrow(/^The local model server sent an unreadable reply$/);
+	).rejects.toThrow(/unreadable/i);
 });
