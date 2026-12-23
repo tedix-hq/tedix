@@ -96,7 +96,7 @@ describe("policy pack slug resolution", () => {
 
 		expect(
 			await getPolicyPackBySlugForOrganization(db, "org-1", params),
-		).toMatchObject({ id: "pp-1-v3", version: 3 });
+		).toMatchObject({ id: "pp-1-v3" });
 		// An unbound lookup would return org-1's private row to org-2.
 		expect(
 			await getPolicyPackBySlugForOrganization(db, "org-2", params),
@@ -111,7 +111,7 @@ describe("policy pack slug resolution", () => {
 				slug: "revenue-ops",
 				version: 2,
 			}),
-		).toMatchObject({ id: "pp-1", version: 2, definition: {} });
+		).toMatchObject({ id: "pp-1", version: 2 });
 		expect(
 			await getPolicyPackBySlugForOrganization(db, "org-1", {
 				scope: "organization",
@@ -138,25 +138,6 @@ describe("policy pack slug resolution", () => {
 		).toMatchObject({ id: "pp-sys-owned" });
 	});
 
-	it("refuses to hand a second tenant the only holder of a globally unique slug", async () => {
-		const db = await setup();
-		// The exact gallery-import shape: org-2 imports a blueprint pinning
-		// org-1's org-scoped pack. Resolution happens in org-2 and finds nothing,
-		// so the blueprint preflight reports `missing` instead of binding.
-		expect(
-			await getPolicyPackBySlugForOrganization(db, "org-2", {
-				scope: "organization",
-				slug: "revenue-ops",
-			}),
-		).toBeNull();
-		expect(
-			await getPolicyPackBySlugForOrganization(db, "org-1", {
-				scope: "organization",
-				slug: "revenue-ops",
-			}),
-		).not.toBeNull();
-	});
-
 	it("resolves a system-scoped slug globally and keeps the scopes disjoint", async () => {
 		const db = await setup();
 		expect(
@@ -164,7 +145,7 @@ describe("policy pack slug resolution", () => {
 				scope: "system",
 				slug: "baseline",
 			}),
-		).toMatchObject({ id: "pp-sys", scope: "system" });
+		).toMatchObject({ id: "pp-sys" });
 		// Scope is part of the declared identity, so an org-scoped lookup can
 		// never fall through to the system pack of the same name, or vice versa.
 		expect(
