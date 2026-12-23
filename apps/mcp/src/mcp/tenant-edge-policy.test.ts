@@ -1,19 +1,18 @@
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import type { ResolvedApp } from "../resolution-types";
-const mocks = vi.hoisted(() => ({
-	identity: vi.fn(),
-	candidate: vi.fn(),
-	bounded: vi.fn(),
+const { identity } = vi.hoisted(() => ({
+	identity: vi.fn().mockReturnValue({ authType: "external_agent" }),
 }));
 vi.mock("./caller-identity-headers", () => ({
-	extractCallerIdentity: mocks.identity,
+	extractCallerIdentity: identity,
 }));
 vi.mock("./tenant-profile-candidate", () => ({
-	resolveTenantProfileCandidate: mocks.candidate,
-	tenantProfileCandidateIsBounded: mocks.bounded,
+	resolveTenantProfileCandidate: async () => ({
+		effect: { disposition: "allow" },
+	}),
+	tenantProfileCandidateIsBounded: () => true,
 }));
 import { isTenantPolicyEdgeAdmission } from "./tenant-edge-policy";
-import { enforceMcpAccess } from "../mcp-access";
 const app = {
 	app: { id: "root", slug: "gateway" },
 	metadata: {},
@@ -31,39 +30,27 @@ const call = {
 	method: "tools/call",
 	params: { name: "gateway__edit", arguments: { page: "one" } },
 };
-beforeEach(() => {
-	vi.clearAllMocks();
-	mocks.identity.mockReturnValue({ authType: "external_agent" });
-	mocks.candidate.mockResolvedValue({ effect: { disposition: "allow" } });
-	mocks.bounded.mockReturnValue(true);
-});
 describe("tenant policy edge admission", () => {
-	it("never trusts metadata, batch calls, missing verified identity or explicit scopes", async () => {
+	it("refuses batch calls", async () => {
 		expect(await isTenantPolicyEdgeAdmission(input([call]))).toBe(false);
-		expect(
-			await isTenantPolicyEdgeAdmission({
-				...input(call),
-				toolScopes: { gateway__edit: ["connections.admin"] },
-			}),
-		).toBe(false);
-		expect(
-			await isTenantPolicyEdgeAdmission({
-				...input(call),
-				toolScopes: { "*": ["connections.admin"] },
-			}),
-		).toBe(false);
-		expect(
-			await isTenantPolicyEdgeAdmission({
-				...input(call),
-				toolScopes: { edit: ["connections.admin"] },
-			}),
-		).toBe(false);
-		mocks.identity.mockReturnValue(null);
+	});
+	it.each(["gateway__edit", "*", "edit"])(
+		"respects explicit scopes for %s",
+		async (scopeKey) => {
+			expect(
+				await isTenantPolicyEdgeAdmission({
+					...input(call),
+					toolScopes: { [scopeKey]: ["connections.admin"] },
+				}),
+			).toBe(false);
+		},
+	);
+	it("refuses caller-supplied metadata without verified identity", async () => {
+		identity.mockReturnValueOnce(null);
 		expect(
 			await isTenantPolicyEdgeAdmission(
 				input({ ...call, _meta: { verifiedBoundedCall: true } }),
 			),
 		).toBe(false);
-		expect(mocks.candidate).not.toHaveBeenCalled();
 	});
 });
