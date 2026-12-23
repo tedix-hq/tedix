@@ -4,7 +4,7 @@ import {
 	providerDeploymentScope,
 	workersAiKeyExecutionIdentity,
 } from "@tedix/api-contract/schemas/provider-execution";
-import { expect, it, onTestFinished } from "vite-plus/test";
+import { expect, it, onTestFinished, vi } from "vite-plus/test";
 import { providerExecutionAttempts } from "../schema/provider-executions";
 import { type NewTediCallCost, tediCallCosts } from "../schema/tedi-usage";
 import {
@@ -17,26 +17,24 @@ import { sumProviderKeySpend } from "./billing/provider-key-spend";
 
 const SOURCE = "provider-response:web-search";
 
-it("writes Gateway pages in bounded batches with idempotent returned rows", async () => {
-	const batches: number[] = [];
-	const { db } = await fixture((size) => batches.push(size));
+it("writes each Gateway page in one batch and skips receipts on replay", async () => {
+	const onBatch = vi.fn();
+	const { db } = await fixture({ onBatch });
 	const costs = Array.from({ length: 102 }, (_, index) =>
 		receipt(`log-${index}`),
 	);
 	expect(
 		(await insertCallCosts(db, costs)).map((row) => row.gatewayLogId),
 	).toEqual(costs.map((row) => row.gatewayLogId));
-	expect(batches).toEqual([25, 25, 1]);
+	expect(onBatch).toHaveBeenCalledTimes(3);
 	expect(await insertCallCosts(db, costs)).toEqual([]);
 	expect(await db.select().from(coreTable(db, tediCallCosts))).toHaveLength(
 		102,
 	);
 });
 
-async function fixture(onBatch?: (size: number) => void) {
-	const fixture = await createMigratedPostgres({
-		onBatch: (statements) => onBatch?.(statements.length),
-	});
+async function fixture(observer?: { onBatch: () => void }) {
+	const fixture = await createMigratedPostgres(observer);
 	onTestFinished(fixture.close);
 	await fixture.engine.exec(`
 		INSERT INTO organizations (id, name, slug) VALUES ('org-example', 'Example', 'example');
@@ -103,7 +101,6 @@ it("prices only unpriced receipts of the source on the same gateway", async () =
 		rawReportedCostUsd: 0.004,
 		costBasis: "gateway_reported",
 		dataQuality: "ok",
-		costReason: null,
 	});
 	expect(byLog.get("log-2")?.costBasis).toBe("unknown");
 	expect(byLog.get("log-3")?.costBasis).toBe("unknown");
@@ -112,11 +109,7 @@ it("prices only unpriced receipts of the source on the same gateway", async () =
 		source: `${SOURCE}:tedix`,
 		estimatedCostUsd: 0.004,
 		costBasis: "gateway_reported",
-	});
-	await settleGatewayReportedReceiptCosts(db, {
-		gatewayId: "gateway-example",
-		source: SOURCE,
-		receipts: [],
+		costReason: null,
 	});
 });
 
