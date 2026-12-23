@@ -13,7 +13,7 @@ import {
 	reportFlag,
 } from "./repository-observer";
 import { recordObservedWorkDeployments } from "./work-items/events";
-import { openProductionVerificationPass } from "./work-items/production-verification-sweep";
+import { openProductionVerificationPass } from "./work-items/production-verification-pass";
 import { releaseWorkDeployBlocks } from "./work-items/deploy-blocks";
 import {
 	settleShipStepAlerts,
