@@ -2,7 +2,6 @@ import { describe, expect, it } from "vite-plus/test";
 import {
 	delegatedMachineScopes,
 	hasScope,
-	isTediMcpToolReadOnly,
 	requiredTediMcpToolScope,
 	resolveTediScopes,
 } from "./scopes";
@@ -13,7 +12,6 @@ describe("tedi MCP read scopes", () => {
 		["mcp_read_resource", "tedi:skills.read"],
 		["mcp_directory_read", "tedi:skills.read"],
 	])("preserves read access for %s", (toolName, scope) => {
-		expect(isTediMcpToolReadOnly(toolName)).toBe(true);
 		expect(requiredTediMcpToolScope(toolName)).toBe(scope);
 	});
 
@@ -23,7 +21,6 @@ describe("tedi MCP read scopes", () => {
 		"mcp_call_tool",
 		"mcp_read_resource_override",
 	])("requires write access for %s", (toolName) => {
-		expect(isTediMcpToolReadOnly(toolName)).toBe(false);
 		expect(requiredTediMcpToolScope(toolName)).toBe("tedi:config.write");
 	});
 });
