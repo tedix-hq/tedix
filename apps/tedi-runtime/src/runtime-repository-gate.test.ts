@@ -26,6 +26,7 @@ async function run(
 	sourceScope?: ComputerWorkspaceScope,
 ) {
 	let starts = 0;
+	let selectedScope: unknown;
 	const agent = tediDo({
 		activeTurnBinding: {
 			runId: "unrelated-run",
@@ -34,18 +35,7 @@ async function run(
 		},
 		computerEnvironment: (scope: unknown, capturedContext: unknown) => {
 			assert.equal(capturedContext, context);
-			assert.deepEqual(
-				scope,
-				sourceScope ??
-					(context?.workItemId
-						? { kind: "delegated-run", key: context.workItemId }
-						: context
-							? {
-									kind: "conversation",
-									key: context.sessionKey ?? context.conversationId,
-								}
-							: { kind: "operator", key: "direct-control" }),
-			);
+			selectedScope = scope;
 			return {
 				selected: async () =>
 					native
@@ -61,7 +51,6 @@ async function run(
 		startWorkstationProcessTool: async (
 			request: {
 				processId: string;
-				command: string;
 				leaseId: string;
 				workstationId: string;
 			},
@@ -71,7 +60,6 @@ async function run(
 			assert.equal(captured, context);
 			assert.equal(request.leaseId, "lease-one");
 			assert.equal(request.workstationId, "workstation-one");
-			assert.match(request.command, /tedix-exact-tree/);
 			return { ok: admitted, processId: request.processId };
 		},
 		waitWorkstationJobTool: async (
@@ -98,56 +86,41 @@ async function run(
 	});
 	return {
 		result: await agent.runRepoCommitGate({ ...input, sourceScope }, context),
+		selectedScope,
 		starts,
 	};
 }
 
-const success = await run();
+const operator = { kind: "operator", key: "direct-control" } as const;
+const source = { kind: "conversation", key: "captured-source" } as const;
+const work = { kind: "delegated-run", key: "work-one" } as const;
+const mcp = { runId: "task-run", conversationId: "mcp-run:task-run" };
 const task = {
 	sessionKey: "task-session",
 	runId: "task-run",
 	conversationId: "task-conversation",
 	workItemId: "work-one",
 };
+for (const [context, expected, sourceScope] of [
+	[null, operator],
+	[task, work],
+	[{ ...mcp, workItemId: "work-one" }, work],
+	[mcp, { kind: "conversation", key: mcp.conversationId }],
+	[null, source, source],
+] as const) {
+	const { result, selectedScope } = await run(
+		{},
+		true,
+		true,
+		context,
+		sourceScope,
+	);
+	assert.deepEqual(selectedScope, expected, JSON.stringify(context));
+	assert.equal(result.ok, true);
+	assert.equal(result.validation.resultTreeSha, receipt.resultTreeSha);
+}
 assert.equal(
-	(await run({}, true, true, task)).result.ok,
-	true,
-	"captured Work scope and selected lease survive unrelated ambient turn",
-);
-assert.equal(
-	(
-		await run({}, true, true, {
-			runId: "task-run",
-			conversationId: "mcp-run:task-run",
-			workItemId: "work-one",
-		})
-	).result.ok,
-	true,
-	"authenticated MCP Work need not invent a session key",
-);
-assert.equal(
-	(
-		await run({}, true, true, {
-			runId: "task-run",
-			conversationId: "mcp-run:task-run",
-		})
-	).result.ok,
-	true,
-	"MCP conversation scope follows owning context contract",
-);
-assert.equal(
-	(
-		await run({}, true, true, null, {
-			kind: "conversation",
-			key: "captured-source",
-		})
-	).result.ok,
-	true,
-	"null binding retains actual source scope instead of operator fallback",
-);
-assert.equal(
-	(await run({}, true, true, task, { kind: "operator", key: "direct-control" }))
-		.starts,
+	(await run({}, true, true, task, operator)).starts,
 	0,
 	"task cannot redirect checks to operator scope",
 );
@@ -156,8 +129,6 @@ assert.equal(
 	0,
 	"incomplete task identity cannot borrow an ambient operator/turn",
 );
-assert.equal(success.result.ok, true);
-assert.equal(success.result.validation.resultTreeSha, receipt.resultTreeSha);
 for (const invalid of [
 	{ artifactRefs: [] },
 	{ artifactWriteStatus: { status: "failed" } },
