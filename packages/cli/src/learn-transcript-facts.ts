@@ -12,7 +12,8 @@
  */
 import { basename, join } from "node:path";
 import { commandHead } from "./learn-analyze-signals";
-import { FactCollector, cleanFactText } from "./learn-fact-collector";
+import { FactCollector } from "./learn-fact-collector";
+import { cleanFactText } from "./learn-fact-helpers";
 import { bump, UUID_PATTERN, type SessionFacts } from "./learn-facts";
 import { repoWebUrl } from "./learn-repository";
 import { humanText, textParts } from "./learn-sessions";
