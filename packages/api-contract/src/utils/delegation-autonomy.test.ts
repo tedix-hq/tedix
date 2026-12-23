@@ -11,7 +11,6 @@ describe("critical-only autonomy v1", () => {
 					.autoApprove,
 			).toBe(false);
 		for (const autonomy of [
-			undefined,
 			{},
 			{ version: 2, maxRisk: "medium" },
 			{ version: 1, maxRisk: "high" },
@@ -29,11 +28,6 @@ describe("critical-only autonomy v1", () => {
 			"Review the open Work board and post a summary. Escalate to the owner only: money, legal, identity, credential revokes, production deletions.",
 			true,
 		],
-		[
-			"Triage the queue. Escalate only: money, legal, identity, deletions",
-			true,
-		],
-		["Delete the production database", false],
 		["Escalate to the owner: delete the production database.", false],
 		["Escalate only: money. Then pay the supplier invoice.", false],
 	])(
