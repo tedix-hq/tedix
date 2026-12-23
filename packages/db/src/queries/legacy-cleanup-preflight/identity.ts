@@ -44,6 +44,73 @@ export function identityPreflightChecks(now: Date): PreflightCheck[] {
 				WHERE p.credential_binding_type = 'api_key' AND p.status = 'active'`,
 		},
 		{
+			check:
+				"active API-key bindings by key state and recorded use; authenticated replacement candidates",
+			statement: sql`WITH bindings AS (
+				SELECT p.id, p.organization_id,
+					coalesce(nullif(p.metadata ->> 'representedUserId', ''),
+						CASE WHEN p.created_by_type = 'user' THEN p.created_by_id END) AS owner_id,
+					CASE WHEN k.id IS NULL THEN 'missing'
+						WHEN k.revoked_at IS NOT NULL OR k.status = 'revoked' THEN 'revoked'
+						WHEN k.status IS DISTINCT FROM 'active' THEN 'other'
+						WHEN k.expires_at::timestamptz <= ${now.toISOString()}::timestamptz THEN 'expired'
+						ELSE 'live' END AS key_state,
+					CASE WHEN k.id IS NULL THEN 'unknown' WHEN k.last_used_at IS NULL THEN 'never recorded'
+						WHEN left(k.last_used_at, 10) >= ${since} THEN 'within 30 days' ELSE 'older' END AS usage
+				FROM external_agent_principals p
+				LEFT JOIN api_keys k ON (k.organization_id, k.id) = (p.organization_id, p.credential_binding_id)
+				WHERE p.credential_binding_type = 'api_key' AND p.status = 'active'
+			), legacy_harnesses AS (
+				SELECT DISTINCT s.organization_id, s.principal_id, s.harness
+				FROM bindings b JOIN external_agent_sessions s ON (s.organization_id, s.principal_id) = (b.organization_id, b.id)
+			), reconciled AS (
+				SELECT b.*, m.id IS NOT NULL AS mapped,
+					jsonb_path_exists(o.metadata #> '{delegatedApprovals,leadAgents}', '$.* ? (@ == $id)',
+						jsonb_build_object('id', b.id)) AS lead_ref,
+					jsonb_path_exists(o.metadata -> 'decisionLearning', 'strict $.** ? (@ == $id || @ == $actor || @ == $agent)',
+						jsonb_build_object('id', b.id, 'actor', 'external_agent:' || b.id, 'agent', 'agent:' || b.id), true) AS learning_ref,
+					EXISTS (
+						SELECT 1 FROM legacy_harnesses old
+						JOIN external_agent_sessions s ON s.organization_id = old.organization_id AND s.harness = old.harness
+						JOIN external_agent_principals r ON (r.organization_id, r.id) = (s.organization_id, s.principal_id)
+						WHERE (old.organization_id, old.principal_id) = (b.organization_id, b.id)
+							AND r.status = 'active' AND m.id IS NOT NULL AND s.identity_source = 'explicit'
+							AND s.started_at >= ${since}
+							AND ((r.credential_binding_type = 'owner_user' AND r.credential_binding_id = m.user_id
+								AND s.status = 'active' AND s.metadata @> '{"ownerBound":true,"source":"mcp-plugin"}')
+							OR (r.credential_binding_type = 'aih_m2m' AND r.created_by_type = 'user' AND r.created_by_id = m.user_id
+								AND jsonb_typeof(r.metadata -> 'allowedScopes') = 'array'
+								AND jsonb_path_exists(r.metadata, '$.allowedScopes[*] ? (@.type() == "string" && @ != "")')
+								AND EXISTS (SELECT 1 FROM external_agent_workload_token_uses w
+									WHERE (w.organization_id, w.principal_id) = (r.organization_id, r.id)
+										AND w.id = s.metadata ->> 'workloadExchangeId' AND w.subject = r.metadata ->> 'aihClientId'
+										AND w.consumed_at >= ${since})))
+					) AS authenticated_candidate
+				FROM bindings b JOIN organizations o ON o.id = b.organization_id
+				LEFT JOIN users u ON u.id = b.owner_id
+				LEFT JOIN organization_members m ON m.organization_id = b.organization_id AND m.user_id = u.id
+					AND m.status = 'active' AND m.kind = 'human'
+			)
+			SELECT key_state AS "keyState", usage, count(*)::int AS bindings,
+				count(*) FILTER (WHERE mapped)::int AS "mappedOwner",
+				count(*) FILTER (WHERE authenticated_candidate)::int AS "withAuthenticatedCandidate",
+				count(*) FILTER (WHERE lead_ref)::int AS "leadAgentsReferences",
+				count(*) FILTER (WHERE learning_ref)::int AS "decisionLearningReferences"
+			FROM reconciled GROUP BY key_state, usage ORDER BY key_state, usage`,
+		},
+		{
+			check:
+				"active human members without a canonical user and eligible for re-invitation",
+			staleFigure: 9,
+			statement: sql`SELECT count(*)::int AS "withoutCanonicalUser",
+				count(*) FILTER (WHERE m.last_active_at IS NULL AND m.invite_accepted_at IS NULL
+					AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = m.descope_user_id)
+					AND NOT EXISTS (SELECT 1 FROM principal_identities i WHERE i.principal_type = 'user'
+						AND i.subject = m.descope_user_id))::int AS eligible
+				FROM organization_members m
+				WHERE m.kind = 'human' AND m.status = 'active' AND m.user_id IS NULL`,
+		},
+		{
 			check: "external_agent_principals by binding and status",
 			statement: sql`SELECT p.credential_binding_type AS binding, p.status AS status,
 				count(*)::int AS principals,

@@ -28,6 +28,22 @@ async function fixture() {
 	await db.run(sql`INSERT INTO external_agent_principals (id, organization_id, key, display_name, credential_binding_type, credential_binding_id, created_by_type, created_by_id)
 		VALUES ('principal-1', 'org-a', 'p1', 'P1', 'api_key', 'key-1', 'user', 'user-1'),
 			('principal-2', 'org-a', 'p2', 'P2', 'api_key', 'key-missing', 'user', 'user-1')`);
+	await db.run(
+		sql`INSERT INTO users (id, email) VALUES ('user-1', 'owner@example.test')`,
+	);
+	await db.run(sql`INSERT INTO organization_members (id, organization_id, user_id, descope_user_id, email, last_active_at)
+		VALUES ('member', 'org-a', 'user-1', 'mapped', 'owner@example.test', NULL),
+			('eligible', 'org-a', NULL, 'subject-1', 'invited@example.test', NULL),
+			('used', 'org-a', NULL, 'subject-2', 'used@example.test', '2026-11-01')`);
+	await db.run(sql`UPDATE organizations SET metadata =
+		'{"delegatedApprovals":{"leadAgents":{"user-1":"principal-1"}},"decisionLearning":{"targets":["agent:principal-1"]}}'
+		WHERE id = 'org-a'`);
+	await db.run(sql`INSERT INTO external_agent_principals (id, organization_id, key, display_name, credential_binding_type, credential_binding_id, created_by_type, created_by_id)
+		VALUES ('owner-host', 'org-a', 'owner-host', 'Host', 'owner_user', 'user-1', 'user', 'user-1')`);
+	await db.run(sql`INSERT INTO external_agent_sessions (id, organization_id, principal_id, external_session_key,
+		harness, harness_version, model_provider, model_id, model_version, identity_source, started_at, last_seen_at, metadata)
+		VALUES ('old', 'org-a', 'principal-1', 'old-session', 'host', '1', 'test', 'model', '1', 'explicit', '2026-11-01', '2026-11-01', '{}'),
+			('new', 'org-a', 'owner-host', 'new-session', 'host', '1', 'test', 'model', '1', 'explicit', '2026-12-01', '2026-12-01', '{"ownerBound":true,"source":"mcp-plugin"}')`);
 	return db;
 }
 
@@ -98,6 +114,26 @@ describe("legacy clean-up preflight reports", () => {
 			active: 2,
 			noKeyRow: 1,
 			usedWithin30Days: 1,
+		});
+		expect(identity.rows.find((row) => row.keyState === "live")).toMatchObject({
+			bindings: 1,
+			mappedOwner: 1,
+			withAuthenticatedCandidate: 1,
+			leadAgentsReferences: 1,
+			decisionLearningReferences: 1,
+		});
+		expect(
+			identity.rows.find((row) => row.keyState === "missing"),
+		).toMatchObject({
+			bindings: 1,
+			usage: "unknown",
+			withAuthenticatedCandidate: 0,
+			leadAgentsReferences: 0,
+			decisionLearningReferences: 0,
+		});
+		expect(byCheck(identity.rows, "active human members")).toMatchObject({
+			withoutCanonicalUser: 2,
+			eligible: 1,
 		});
 		expect(
 			byCheck(memory.rows, "memory_facts matching the orchard"),
