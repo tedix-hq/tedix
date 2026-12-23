@@ -1,22 +1,14 @@
-import { existsSync } from "node:fs";
 import type { WorkAttemptCloseoutResultSchema } from "@tedix/api-contract/schemas/work-item-record";
 import type * as z from "zod";
 import { recordDispatcherCompletion } from "./dispatcher-health-record";
 import { CliReadError } from "./hooks/cli-json-read";
-import { laneCommitChanges } from "./lane-git";
-import { laneDeferralAt } from "./lane-receipt-schema";
-import {
-	boundedTelemetryTools,
-	type Receipt,
-	receiptCostMicros,
-} from "./lane-receipts";
+import type { Receipt } from "./lane-receipts";
 import {
 	LaneResultRefusedError,
 	LaneResultRevisionError,
 } from "./lane-result-proof";
 import { recordUnlandedCommits } from "./lane-retained-checkout";
 import { isSettlementOutcome } from "./lane-retry-state";
-import { recordRouteResult } from "./lane-route-health";
 import { isMissingAgentSession } from "./lease-renewer";
 import { leaseWritesStopped } from "./runner-leases";
 import { completeWork } from "./runner-settlement-completion";
@@ -24,19 +16,16 @@ import { settlementEvidence } from "./runner-settlement-evidence";
 import { settlementNote, settlementOutcome } from "./runner-settlement-helpers";
 import type { SettlementHost } from "./runner-settlement-host";
 import {
+	recordSettlementRoute,
+	settlementCommitChanges,
+	settlementFailureClass,
+	settlementMetadata,
+	updateSettledReceiptPhase,
+} from "./runner-settlement-receipt";
+import {
 	acknowledgeLateOwnerUpdates,
 	ownerUpdateRefusal,
 } from "./runner-settlement-refusals";
-
-function recordSettlementRoute(host: SettlementHost, receipt: Receipt) {
-	const now = Date.now();
-	receipt.routeHealthAt ??= now;
-	try {
-		recordRouteResult(host.directory, receipt, now);
-	} catch (error) {
-		host.log("route-health-write-failed", receipt.itemId, String(error));
-	}
-}
 
 export async function closeoutAttempt(
 	host: SettlementHost,
@@ -44,14 +33,7 @@ export async function closeoutAttempt(
 	path: string,
 	lease: { stop: () => void },
 ) {
-	const failureClass =
-		receipt.outcome === "expired" ||
-		(receipt.outcome === "failed" &&
-			(receipt.routing?.capacityRefused || receipt.failure?.source !== "agent"))
-			? "environment"
-			: receipt.outcome === "failed"
-				? "task"
-				: undefined;
+	const failureClass = settlementFailureClass(receipt);
 	// Share the local failure before remote settlement makes the retry
 	// visible to the other runners. Success must be confirmed first.
 	if (failureClass === "environment") recordSettlementRoute(host, receipt);
@@ -67,13 +49,10 @@ export async function closeoutAttempt(
 				}
 			: undefined;
 	host.save(path, receipt);
-	const statsRepo =
-		receipt.repo && existsSync(receipt.repo)
-			? receipt.repo
-			: (receipt.sourceRepo ?? host.options.repo);
-	const runnerChanges = statsRepo
-		? await laneCommitChanges(statsRepo, receipt.commits ?? [])
-		: null;
+	const runnerChanges = await settlementCommitChanges(
+		receipt,
+		host.options.repo,
+	);
 	if (await host.deps.darkWake()) {
 		host.log("settlement-deferred", receipt.itemId, "macOS dark wake");
 		return;
@@ -96,7 +75,6 @@ export async function closeoutAttempt(
 	// the dedicated completion path keeps the owner review guarded.
 	let sentComplete = complete;
 	let settled = false;
-	const runnerCostMicros = receiptCostMicros(receipt);
 	const note = settlementNote(receipt);
 	const summary = `Result:\n${unlanded}${note}`.slice(0, 2000).trim();
 	const outcome = settlementOutcome(receipt);
@@ -112,55 +90,7 @@ export async function closeoutAttempt(
 		JSON.stringify({
 			...(settlement ? { settlement } : {}),
 			...(sentComplete ? { complete: sentComplete } : {}),
-			metadata: {
-				dispatchVersion: receipt.version,
-				...(failureClass ? { failureClass } : {}),
-				...(receipt.failure
-					? {
-							failureCategory: receipt.failure.category,
-							failureStep: receipt.failure.step,
-							failureSource: receipt.failure.source,
-							...(receipt.failure.detail
-								? { failureDetail: receipt.failure.detail }
-								: {}),
-						}
-					: {}),
-				routing: receipt.routing ?? null,
-				session: receipt.session,
-				usage: receipt.telemetry?.usage ?? receipt.runnerSample?.usage ?? null,
-				...(receipt.pricing ? { runnerCostBasis: receipt.pricing.basis } : {}),
-				...(receipt.planUsageAtStart
-					? { runnerPlanUsageAtStart: receipt.planUsageAtStart }
-					: {}),
-				...(receipt.subscriptionUsage
-					? { runnerSubscription: receipt.subscriptionUsage }
-					: {}),
-				...(runnerCostMicros === undefined ? {} : { runnerCostMicros }),
-				runnerTelemetry: receipt.telemetry
-					? {
-							...receipt.telemetry,
-							brief: "",
-							finalMessage: "",
-							corrections: [],
-							tools: boundedTelemetryTools(receipt.telemetry.tools),
-							shas: [],
-							workItems: [],
-						}
-					: null,
-				runnerChanges,
-				// No spawned child means the run ended before the agent
-				// turn; the marker keeps it out of the execution hold.
-				...(["failed", "expired", "cancelled"].includes(
-					receipt.outcome ?? "",
-				) && receipt.pid === undefined
-					? { agentTurnStarted: false }
-					: {}),
-				...(receipt.laneResult ? { laneResult: receipt.laneResult } : {}),
-				...(receipt.approvalWait ? { approvalWait: receipt.approvalWait } : {}),
-				...(receipt.recoveredCommits?.length
-					? { recoveredCommits: receipt.recoveredCommits }
-					: {}),
-			},
+			metadata: settlementMetadata(receipt, failureClass, runnerChanges),
 		}),
 	];
 	try {
@@ -282,21 +212,7 @@ export async function closeoutAttempt(
 			delete receipt.completionError;
 		}
 
-		receipt.phase =
-			receipt.outcome !== "landed_unverified" &&
-			(["failed", "expired"].includes(receipt.outcome ?? "") ||
-				(receipt.outcome === "cancelled" &&
-					!receipt.laneResult &&
-					!receipt.held) ||
-				receipt.laneResult?.outcome === "deferred" ||
-				receipt.laneResult?.outcome === "blocked")
-				? "deferred"
-				: "settled";
-		if (receipt.laneResult?.outcome === "deferred")
-			receipt.recheckAt = receipt.approvalWait
-				? Date.now() + 60_000
-				: laneDeferralAt(receipt.laneResult);
-		else delete receipt.recheckAt;
+		updateSettledReceiptPhase(receipt);
 		// A failed run's cause otherwise reaches only the Work note; keep it
 		// in the dispatcher log too, between admitted and settled.
 		if (receipt.outcome === "failed")
