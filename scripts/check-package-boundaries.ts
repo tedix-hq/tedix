@@ -9,9 +9,8 @@
  * ban, the plane/model boundary, and TypeScript config consistency.
  */
 
-import { spawnSync } from "node:child_process";
-import { detachedGitEnv } from "./oss/git-env.ts";
 import { existsSync, readFileSync } from "node:fs";
+import { gitLsFiles, lineNumber, readText } from "./package-boundary-files.ts";
 
 const TRACKED_PATH_DENY_PATTERNS: Array<{ pattern: RegExp; reason: string }> = [
 	{
@@ -39,63 +38,6 @@ const TRACKED_PATH_DENY_PATTERNS: Array<{ pattern: RegExp; reason: string }> = [
 		reason: "Current docs do not keep tracked archive/scratch folders.",
 	},
 ];
-
-const TEXT_EXTENSIONS = new Set([
-	".astro",
-	".cjs",
-	".css",
-	".cts",
-	".js",
-	".json",
-	".jsonc",
-	".jsx",
-	".md",
-	".mjs",
-	".mts",
-	".sh",
-	".ts",
-	".tsx",
-	".txt",
-	".yaml",
-	".yml",
-]);
-
-function gitLsFiles(): string[] {
-	const result = spawnSync("git", ["ls-files"], {
-		encoding: "utf8",
-		env: detachedGitEnv(),
-	});
-	if (result.status !== 0) {
-		throw new Error(result.stderr || "git ls-files failed");
-	}
-	return result.stdout.split("\n").filter(Boolean).sort();
-}
-
-function extension(path: string): string {
-	const dot = path.lastIndexOf(".");
-	return dot === -1 ? "" : path.slice(dot);
-}
-
-function isTextFile(path: string): boolean {
-	return TEXT_EXTENSIONS.has(extension(path));
-}
-
-function readText(path: string): string | null {
-	if (!isTextFile(path)) return null;
-	try {
-		return readFileSync(path, "utf8");
-	} catch {
-		return null;
-	}
-}
-
-function lineNumber(text: string, index: number): number {
-	let line = 1;
-	for (let i = 0; i < index; i += 1) {
-		if (text.charCodeAt(i) === 10) line += 1;
-	}
-	return line;
-}
 
 const files = gitLsFiles();
 const failures: string[] = [];

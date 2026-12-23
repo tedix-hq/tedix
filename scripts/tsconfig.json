@@ -36,6 +36,7 @@
 		"bump.test.ts",
 		"billing-catalog.test.ts",
 		"check-package-boundaries.ts",
+		"package-boundary-files.ts",
 		"check-package-exports.ts",
 		"package-export-files.ts",
 		"package-export-specifiers.ts",
