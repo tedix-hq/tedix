@@ -14,7 +14,7 @@ import { writeWorkspaceCredentials } from "./credential-store";
 import { landedDeployments } from "./lane-deployments";
 import { gitCommonDir } from "./lane-git";
 import { canPushRetainedLane, checkoutRepository } from "./lane-landing";
-import { fetchLaneMain } from "./lane-source-refresh";
+import { fetchLaneMain, queueProofFetch } from "./lane-source-refresh";
 import { cleanupLaneWorktree } from "./lane-worktree-cleanup";
 import {
 	provisionLaneWorktree,
@@ -235,6 +235,28 @@ it("restores a missing origin/main and falls back to it only while fresh enough"
 		provisionLaneWorktree(repo, join(root, "stale")),
 	).rejects.toThrow("missing.git");
 }, 30_000);
+
+it("shares queued proof fetches but never stale results or a failed queue entry", async () => {
+	const first = Promise.withResolvers<void>();
+	const next = Promise.withResolvers<void>();
+	const starts: (() => void)[] = [];
+	const request = () =>
+		queueProofFetch("shared", async (started) => {
+			starts.push(started);
+			await (starts.length === 1 ? first : next).promise;
+		});
+	const waiting = Array.from({ length: 24 }, request);
+	expect(starts).toHaveLength(1);
+	starts[0]!();
+	const later = request();
+	expect(starts).toHaveLength(2);
+	first.resolve();
+	await Promise.all(waiting);
+	expect(request()).toBe(later);
+	next.reject(new Error("lock unavailable"));
+	await expect(later).rejects.toThrow("lock unavailable");
+	await queueProofFetch("shared", async (started) => started());
+});
 
 it("prepares from the fetched origin/main when the source checkout cannot move", async () => {
 	const { root, repo, git } = gitFixture();

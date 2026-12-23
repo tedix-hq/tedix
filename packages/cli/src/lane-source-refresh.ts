@@ -97,6 +97,10 @@ async function startSourceMaintenance(repo: string): Promise<void> {
 	}
 }
 
+// Share only queued reads. Once Git starts, a later proof may refer to a
+// commit pushed after that fetch sampled origin, so it needs a new batch.
+const queuedProofFetches = new Map<string, Promise<void>>();
+
 // Run checkouts share refs/remotes/origin/main with the dispatcher's source
 // repository, so two fetches racing on that ref fail with "cannot lock ref ...
 // is at X but expected Y" and used to fail Work preparation. Take the shared
@@ -105,6 +109,46 @@ export async function fetchOriginMain(
 	repo: string,
 	flags: string[] = [],
 ): Promise<void> {
+	const [common, origin] = await Promise.all([
+		gitCommonDir(repo),
+		gitOutput(repo, ["remote", "get-url", "origin"]),
+	]);
+	// A relative local origin resolves separately in each worktree.
+	const key = JSON.stringify([
+		common,
+		origin,
+		flags,
+		/^(?:\/|[^/:]+:)/.test(origin) ? null : repo,
+	]);
+	return queueProofFetch(key, (started) =>
+		fetchProofBatch(repo, flags, started),
+	);
+}
+
+export function queueProofFetch(
+	key: string,
+	fetch: (started: () => void) => Promise<void>,
+) {
+	const queued = queuedProofFetches.get(key);
+	if (queued) return queued;
+	let started = false;
+	const forget = () => {
+		if (queuedProofFetches.get(key) === pending) queuedProofFetches.delete(key);
+	};
+	const pending = fetch(() => {
+		if (started) return;
+		started = true;
+		queuedProofFetches.delete(key);
+	}).finally(forget);
+	if (!started) queuedProofFetches.set(key, pending);
+	return pending;
+}
+
+async function fetchProofBatch(
+	repo: string,
+	flags: string[],
+	started: () => void,
+) {
 	const args = [
 		"fetch",
 		...flags,
@@ -113,9 +157,10 @@ export async function fetchOriginMain(
 	];
 	for (let attempt = 0; ; attempt++) {
 		try {
-			await withLaneSourceLock(repo, "fetch origin/main", () =>
-				sourceLockGit(repo, args),
-			);
+			await withLaneSourceLock(repo, "fetch origin/main", () => {
+				started();
+				return sourceLockGit(repo, args);
+			});
 			void startSourceMaintenance(repo);
 			return;
 		} catch (error) {
