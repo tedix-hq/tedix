@@ -1,6 +1,11 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, createWriteStream, statSync } from "node:fs";
+import {
+	existsSync,
+	createReadStream,
+	createWriteStream,
+	statSync,
+} from "node:fs";
 import {
 	mkdir,
 	mkdtemp,
@@ -32,7 +37,11 @@ function runtimeName(): string {
 		: version;
 }
 
-export type DemoProgress = (message: string) => void;
+/**
+ * Reports what the first start is doing. `detail` says which step this is
+ * and how far along; without it the page shows its general hint.
+ */
+export type DemoProgress = (message: string, detail?: string) => void;
 export type DemoCloudflare = { accountId: string; gateway: string };
 export type DemoLocalModel = { port: number; ids: string[] };
 type DemoInference = DemoCloudflare | DemoLocalModel;
@@ -57,14 +66,42 @@ export function bundledLocalRunning(): boolean {
 	return ready;
 }
 
-async function unpack(directory: string) {
+function runtimeUnpacked(): boolean {
+	return existsSync(join(localData(), runtimeName(), "bin", "bun"));
+}
+
+/** Streams the archive through tar so the share read is known while it unpacks. */
+async function unpack(
+	directory: string,
+	onPercent?: (percent: number) => void,
+) {
 	if (existsSync(join(directory, "bin", "bun"))) return;
 	const temporary = await mkdtemp(join(directory, "..", "install-"));
 	try {
+		const size = statSync(payload()).size;
 		await new Promise<void>((resolve, reject) => {
-			const child = spawn("/usr/bin/tar", ["-xf", payload(), "-C", temporary], {
+			const child = spawn("/usr/bin/tar", ["-xf", "-", "-C", temporary], {
+				stdio: ["pipe", "ignore", "ignore"],
 				signal: shutdown.signal,
 			});
+			const archive = createReadStream(payload());
+			let read = 0;
+			let reported = 0;
+			archive.on("data", (chunk) => {
+				read += chunk.length;
+				const percent = Math.min(99, Math.floor((read * 100) / size / 2) * 2);
+				if (percent > reported) {
+					reported = percent;
+					onPercent?.(percent);
+				}
+			});
+			archive.once("error", (error) => {
+				child.kill();
+				reject(error);
+			});
+			// tar closing early surfaces through its exit code.
+			child.stdin.once("error", () => {});
+			archive.pipe(child.stdin);
 			child.once("error", reject);
 			child.once("exit", (code) =>
 				code === 0
@@ -79,7 +116,7 @@ async function unpack(directory: string) {
 }
 
 /**
- * Deletes the Local Workspace runtimes of earlier builds (about 3 GB
+ * Deletes the Local Workspace runtimes of earlier builds (gigabytes
  * each). Runs once at every start, so an update frees the space even when
  * Local Workspace is never opened again.
  */
@@ -93,22 +130,33 @@ export async function removeOldRuntimes(): Promise<void> {
 		}
 }
 
-function prepareRuntime(): Promise<string> {
+function prepareRuntime(
+	onPercent?: (percent: number) => void,
+): Promise<string> {
 	return (preparingRuntime ??= (async () => {
 		const state = localData();
 		await mkdir(state, { recursive: true, mode: 0o700 });
 		const current = runtimeName();
 		const runtime = join(state, current);
-		await unpack(runtime);
-		// Each version unpacks about 3 GB. Drop earlier versions and anything
-		// an interrupted unpack left behind.
-		for (const name of await readdir(state))
-			if (
-				(name.startsWith("runtime-") && name !== current) ||
-				name.startsWith("install-")
-			)
-				await rm(join(state, name), { recursive: true, force: true });
+		await unpack(runtime, onPercent);
 		shutdown.signal.throwIfAborted();
+		// Each version unpacks to gigabytes. Drop earlier versions and anything
+		// an interrupted unpack left behind, without holding up the start.
+		void readdir(state)
+			.then((names) =>
+				Promise.all(
+					names
+						.filter(
+							(name) =>
+								(name.startsWith("runtime-") && name !== current) ||
+								name.startsWith("install-"),
+						)
+						.map((name) =>
+							rm(join(state, name), { recursive: true, force: true }),
+						),
+				),
+			)
+			.catch(() => {});
 		return runtime;
 	})().finally(() => {
 		preparingRuntime = undefined;
@@ -210,10 +258,55 @@ export function startupFailureReason(output: string): string {
 		: "Tedix on this Mac stopped while starting.";
 }
 
+const STAGES = ["database", "screens", "services"] as const;
+type Stage = (typeof STAGES)[number];
+
+const STAGE_HINTS: Record<Stage, string> = {
+	database: "Setting up the database is the longest part of a first start.",
+	screens: "Building the screens Tedix shows. Almost there.",
+	services: "Starting the parts that run on this Mac.",
+};
+
+/**
+ * "Step 2 of 4" for the page under the stage name. A start that finds its
+ * files already unpacked has no unpacking step and one step fewer.
+ */
+export function stageDetail(
+	stage: Stage | "unpack",
+	unpacking: boolean,
+	progress?: string,
+): string {
+	const offset = unpacking ? 1 : 0;
+	const step = stage === "unpack" ? 1 : STAGES.indexOf(stage) + 1 + offset;
+	const hint =
+		stage === "unpack"
+			? "This happens once after Tedix is installed or updated."
+			: STAGE_HINTS[stage];
+	return `Step ${step} of ${STAGES.length + offset}${progress ? ` · ${progress}` : ""}. ${hint}`;
+}
+
+/** The newest "(N of M)" the launcher printed while applying migrations. */
+export function migrationProgress(
+	output: string,
+): { applied: number; total: number } | undefined {
+	const found = [
+		...output.matchAll(/Applying database migrations \((\d+) of (\d+)\)/g),
+	].at(-1);
+	return found
+		? { applied: Number(found[1]), total: Number(found[2]) }
+		: undefined;
+}
+
 async function start(progress: DemoProgress, inference?: DemoInference | null) {
 	const state = localData();
 	progress("Getting Tedix ready on this Mac");
-	const runtime = await prepareRuntime();
+	const unpacking = !runtimeUnpacked();
+	const runtime = await prepareRuntime((percent) =>
+		progress(
+			"Unpacking Tedix on this Mac",
+			stageDetail("unpack", true, `${percent}%`),
+		),
+	);
 	progress("Checking the files Tedix needs");
 	const sourceSha = (
 		await readFile(join(runtime, "source-sha"), "utf8")
@@ -308,25 +401,31 @@ async function start(progress: DemoProgress, inference?: DemoInference | null) {
 		const milestones = [
 			[
 				"Applying isolated local database migrations",
+				"database",
 				"Preparing your workspace",
 			],
 			[
 				"Seeding the optional deterministic demo workspace",
+				"database",
 				"Adding a sample project and files",
 			],
 			[
 				"Building the Tedix OS Worker and assets",
+				"screens",
 				"Getting your workspace ready to open",
 			],
 			[
 				"Starting the API, MCP gateway and Tedix OS",
+				"services",
 				"Starting Tedix on this Mac",
 			],
 			[
 				"Provisioning seeded workspace file storage",
+				"services",
 				"Putting the sample files in place",
 			],
 		] as const;
+		let counted = "";
 		function finish(error?: Error) {
 			clearTimeout(timeout);
 			child.stdout.off("data", read);
@@ -350,11 +449,23 @@ async function start(progress: DemoProgress, inference?: DemoInference | null) {
 		function read(chunk: Buffer) {
 			keepOutput(chunk);
 			tail = (tail + chunk.toString()).slice(-4096);
-			for (const [index, [marker, message]] of milestones.entries())
+			for (const [index, [marker, stage, message]] of milestones.entries())
 				if (index > phase && tail.includes(marker)) {
 					phase = index;
-					progress(message);
+					counted = "";
+					progress(message, stageDetail(stage, unpacking));
 				}
+			const migrations = phase === 0 ? migrationProgress(tail) : undefined;
+			if (migrations) {
+				const text = `${migrations.applied} of ${migrations.total}`;
+				if (text !== counted) {
+					counted = text;
+					progress(
+						"Preparing your workspace",
+						stageDetail("database", unpacking, `${text} setup parts`),
+					);
+				}
+			}
 			if (!tail.includes("Tedix OS: http://localhost:3030")) return;
 			ready = true;
 			activeInference = inference ?? undefined;

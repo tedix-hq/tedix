@@ -59,6 +59,7 @@ let bundled = false;
 let setupPage = "";
 let busy = false;
 let startupMessage = "";
+let startupDetail: string | undefined;
 let accounts: CloudflareAccount[] = [];
 let returnToSetup: (() => void) | undefined;
 /** The open folder's workspace page, once it is ready. */
@@ -253,10 +254,12 @@ async function openWorkspace(cloudflare: DemoCloudflare | null) {
 	accounts = [];
 	hideWorkspace();
 	startupMessage = "Getting Tedix ready on this Mac";
+	startupDetail = undefined;
 	showProgress(startupMessage);
-	const progress = (message: string) => {
+	const progress = (message: string, detail?: string) => {
 		startupMessage = message;
-		if (window && bundled) showProgress(message);
+		startupDetail = detail;
+		if (window && bundled) showProgress(message, detail);
 	};
 	try {
 		workspacePath = await startLocalWorkspace(folder, cloudflare, progress);
@@ -485,7 +488,7 @@ export function openLocalTedix(
 		return;
 	}
 	void app.dock?.show();
-	if (bundled && busy) showProgress(startupMessage);
+	if (bundled && busy) showProgress(startupMessage, startupDetail);
 	else if (bundled && start === "cloudflare") void loadCloudflare();
 	else if (bundled && start === "workspace")
 		if (bundledLocalRunning() && workspacePath) loadWorkspace();

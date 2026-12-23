@@ -19,6 +19,7 @@ import {
 	type LocalModelEnv,
 } from "@tedix/api-contract/schemas/local-model";
 import type { LocalPostgres } from "@tedix/db/test/local-postgres";
+import { applyLocalMigrations } from "./lib/local-migrations";
 import {
 	applyLocalCoreSchema,
 	copyLocalSeedsToPostgres,
@@ -644,7 +645,12 @@ async function main(): Promise<void> {
 		);
 	}
 	console.log("→ Applying isolated local database migrations");
-	await run("bun", ["run", "dev:local:seed"], false, localEnvironment);
+	await applyLocalMigrations({
+		dbRoot: resolve(import.meta.dir, "../packages/db"),
+		environment: localEnvironment,
+		progress: (applied, total) =>
+			console.log(`→ Applying database migrations (${applied} of ${total})`),
+	});
 	console.log("→ Configuring the isolated local installation");
 	await run(
 		"bun",

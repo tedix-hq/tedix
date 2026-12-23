@@ -60,7 +60,17 @@ try {
 	mkdirSync(bin, { recursive: true });
 	const sources = join(work, "sources.tar");
 	run("git", ["archive", "--format=tar", "-o", sources, "HEAD"], root);
-	run("/usr/bin/tar", ["-xf", sources, "-C", runtime]);
+	// Drizzle's per-migration snapshots are over 1 GB of JSON that only
+	// `drizzle-kit generate` reads. Leaving them out cuts the first unpack
+	// on a customer's Mac by about a third.
+	run("/usr/bin/tar", [
+		"-xf",
+		sources,
+		"-C",
+		runtime,
+		"--exclude",
+		"packages/db/*drizzle*/*/snapshot.json",
+	]);
 	writeFileSync(
 		join(runtime, "source-sha"),
 		execFileSync("git", ["rev-parse", "HEAD"], { cwd: root }),
