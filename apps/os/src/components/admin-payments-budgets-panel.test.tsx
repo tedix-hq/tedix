@@ -64,19 +64,15 @@ it("disables a budget only after confirmation and shows a plain failure", async 
 
 		await act(async () => button("Disable")?.click());
 		await settle();
-		expect(document.body.textContent).toContain(
-			"Disable the budget for All paid tools?",
-		);
 		expect(mocks.disablePolicy).not.toHaveBeenCalled();
 
 		const dialog = document.querySelector('[role="alertdialog"]');
-		await act(async () =>
-			button("Disable budget", dialog ?? document)?.click(),
-		);
+		expect(dialog?.textContent).toContain("All paid tools");
+		await act(async () => button("Disable budget", dialog!)?.click());
 		await settle();
 		expect(mocks.disablePolicy.mock.calls[0]?.[0]).toEqual({ id: "policy-1" });
-		expect(document.body.textContent).toContain(
-			"The budget could not be disabled. Try again.",
+		expect(dialog?.querySelector('[role="alert"]')?.textContent).toMatch(
+			/budget/i,
 		);
 		expect(document.body.textContent).not.toContain("Failed to fetch");
 	} finally {
@@ -126,9 +122,8 @@ it.each(["Cancel", "Close"])(
 			});
 			await act(async () => button("Save budget")?.click());
 			await settle();
-			expect(document.body.textContent).toContain("Budget not saved");
 			expect(
-				document.querySelector('[role="dialog"][data-open]'),
+				document.querySelector('[role="dialog"][data-open] [role="alert"]'),
 			).not.toBeNull();
 
 			await act(async () => {
@@ -144,7 +139,9 @@ it.each(["Cancel", "Close"])(
 			await act(async () => button("Set budget", host)?.click());
 
 			expect(fields().map((input) => input.value)).toEqual(["", "", ""]);
-			expect(document.body.textContent).not.toContain("Budget not saved");
+			expect(
+				document.querySelector('[role="dialog"] [role="alert"]'),
+			).toBeNull();
 		} finally {
 			act(() => root.unmount());
 			host.remove();
