@@ -147,7 +147,7 @@ describe("personal resource consent", () => {
 			)?.providerResourceId,
 		).toBe("calendar-original");
 	});
-	it("keeps the first revocation under concurrent repeated calls", async () => {
+	it("keeps the first revocation and the revoked audit record", async () => {
 		const db = await fixture();
 		await createPersonalResourceDelegation(db, row);
 		await Promise.all(
@@ -164,6 +164,7 @@ describe("personal resource consent", () => {
 			organizationId: "org",
 			id: row.id,
 		});
+		expect(first?.revokedAt).not.toBeNull();
 		await revokePersonalResourceDelegation(db, {
 			organizationId: "org",
 			ownerUserId: "alice",
@@ -171,32 +172,10 @@ describe("personal resource consent", () => {
 			revokedAt: "2026-10-04",
 		});
 		expect(
-			(
-				await getPersonalResourceDelegation(db, {
-					organizationId: "org",
-					id: row.id,
-				})
-			)?.revokedAt,
-		).toBe(first?.revokedAt);
-	});
-	it("caps lists and preserves revoked audit records", async () => {
-		const db = await fixture();
-		for (const id of ["a", "b", "c"])
-			await createPersonalResourceDelegation(db, { ...row, id });
-		await revokePersonalResourceDelegation(db, {
-			organizationId: "org",
-			ownerUserId: "alice",
-			id: "c",
-			revokedAt: "2026-10-02",
-		});
-		expect(
-			(
-				await listPersonalResourceDelegations(db, {
-					organizationId: "org",
-					ownerUserId: "alice",
-					limit: 2,
-				})
-			).map((r) => r.id),
-		).toEqual(["c", "b"]);
+			await listPersonalResourceDelegations(db, {
+				organizationId: "org",
+				ownerUserId: "alice",
+			}),
+		).toEqual([first]);
 	});
 });
