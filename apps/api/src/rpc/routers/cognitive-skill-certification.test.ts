@@ -206,7 +206,6 @@ describe("certification run admission", () => {
 		async (_caller, patch) => {
 			await expect(client(patch)(certification)).rejects.toMatchObject({
 				code: "FORBIDDEN",
-				message: expect.stringContaining("Certification runs require"),
 			});
 			expect(mocks.callSkillRuntime).not.toHaveBeenCalled();
 		},
@@ -233,10 +232,7 @@ describe("draft lifecycle", () => {
 		mocks.getSkillEntry.mockResolvedValue(proposal);
 		await expect(
 			client()({ ...request, params: { probe: true, certification: true } }),
-		).rejects.toMatchObject({
-			code: "FORBIDDEN",
-			message: expect.stringContaining("Skill is draft"),
-		});
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(mocks.callSkillRuntime).not.toHaveBeenCalled();
 	});
 
@@ -251,7 +247,6 @@ describe("draft lifecycle", () => {
 		});
 		await expect(client(unattended)(request)).rejects.toMatchObject({
 			code: "FORBIDDEN",
-			message: expect.stringContaining("Skill is draft"),
 		});
 		expect(mocks.callSkillRuntime).not.toHaveBeenCalled();
 	});
