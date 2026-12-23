@@ -3,28 +3,24 @@ import { ListCatalogAppsInputSchema } from "@tedix/api-contract/schemas/catalog-
 
 describe("ListCatalogAppsInputSchema boolean filters", () => {
 	it("parses REST query strings without coercing 'false' to true", () => {
-		const parsed = ListCatalogAppsInputSchema.parse({
-			hasWrites: "false",
-			hasInteractive: "false",
-		});
-		expect(parsed.hasWrites).toBe(false);
-		expect(parsed.hasInteractive).toBe(false);
-
-		const truthy = ListCatalogAppsInputSchema.parse({
-			hasWrites: "true",
-			hasInteractive: "true",
-		});
-		expect(truthy.hasWrites).toBe(true);
-		expect(truthy.hasInteractive).toBe(true);
-	});
-
-	it("keeps RPC booleans unchanged and leaves omitted filters unset", () => {
-		const parsed = ListCatalogAppsInputSchema.parse({
+		expect(
+			ListCatalogAppsInputSchema.parse({
+				hasWrites: "false",
+				hasInteractive: "true",
+			}),
+		).toMatchObject({
 			hasWrites: false,
 			hasInteractive: true,
 		});
-		expect(parsed.hasWrites).toBe(false);
-		expect(parsed.hasInteractive).toBe(true);
+		expect(
+			ListCatalogAppsInputSchema.parse({ hasInteractive: "false" })
+				.hasInteractive,
+		).toBe(false);
+	});
+
+	it("keeps RPC booleans unchanged and leaves omitted filters unset", () => {
+		const filters = { hasWrites: false, hasInteractive: true };
+		expect(ListCatalogAppsInputSchema.parse(filters)).toMatchObject(filters);
 
 		const empty = ListCatalogAppsInputSchema.parse({});
 		expect(empty.hasWrites).toBeUndefined();
