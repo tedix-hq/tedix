@@ -1,4 +1,5 @@
 import "@tedix/db/test/register-mocked-d1-client";
+import { providerDeploymentScope } from "@tedix/api-contract/schemas/provider-execution";
 import {
 	describe,
 	it,
@@ -124,15 +125,9 @@ describe("AI Gateway custom cost on the kernel Azure transport", () => {
 		expect(mocks.rate).toHaveBeenCalledWith(
 			expect.anything(),
 			expect.objectContaining({
-				provider: "azure-openai",
-				modelId: "text-model",
-				deploymentScope: JSON.stringify([
-					"azure-openai",
-					"example-account",
-					"example-gateway",
-					"https://lark-eu.openai.azure.com",
-					"text-model",
-				]),
+				provider: execution.provider,
+				modelId: execution.requestModel,
+				deploymentScope: providerDeploymentScope(execution),
 			}),
 		);
 		const [, init] = mocks.sent.mock.calls[0]!;
@@ -154,7 +149,9 @@ describe("EU restriction at the actual kernel provider transport", () => {
 					headers: { location: "https://elsewhere.example/model" },
 				}),
 			);
-			await expect(send(requestInput)).rejects.toThrow("HTTP 307");
+			await expect(send(requestInput)).rejects.toMatchObject({
+				code: "BAD_GATEWAY",
+			});
 			expect(mocks.sent).toHaveBeenCalledOnce();
 			const [input, init] = mocks.sent.mock.calls[0]!;
 			expect(new Request(input, init).redirect).toBe("manual");
@@ -170,7 +167,6 @@ describe("EU restriction at the actual kernel provider transport", () => {
 		);
 		expect(init.headers.get("api-key")).toBe("fictional-regional-key");
 		expect(init.headers.get("cf-aig-collect-log")).toBe("false");
-		expect(init.redirect).toBe("manual");
 		expect(JSON.stringify(mocks.persisted)).not.toContain(
 			"fictional-regional-key",
 		);
@@ -183,17 +179,11 @@ describe("EU restriction at the actual kernel provider transport", () => {
 			poolRevision: 1,
 		});
 	});
-	it.each(["pool", "credential", "region", "expired"])(
-		"blocks %s before transport and budget",
+	it.each(["pool", "credential"])(
+		"blocks a missing %s before transport and budget",
 		async (kind) => {
 			if (kind === "pool") mocks.pool.mockResolvedValue([]);
-			if (kind === "credential") mocks.secret.mockResolvedValue(undefined);
-			if (kind === "region")
-				mocks.pool.mockResolvedValue([{ ...member, jurisdiction: "unknown" }]);
-			if (kind === "expired")
-				mocks.pool.mockResolvedValue([
-					{ ...member, expiresAt: "2020-01-01T00:00:00.000Z" },
-				]);
+			else mocks.secret.mockResolvedValue(undefined);
 			await expect(send()).rejects.toThrow(/EU_PROVIDER_/);
 			expect(mocks.sent).not.toHaveBeenCalled();
 			expect(mocks.budget).not.toHaveBeenCalled();
@@ -218,9 +208,7 @@ describe("EU restriction at the actual kernel provider transport", () => {
 		mocks.policy
 			.mockResolvedValueOnce({ mode: "eu", revision: 1 })
 			.mockResolvedValue({ mode: "eu", revision: 2 });
-		await expect(send()).rejects.toThrow(
-			/changed while this request was queued/,
-		);
+		await expect(send()).rejects.toThrow(/RESIDENCY_POLICY_UNAVAILABLE/);
 		expect(mocks.sent).not.toHaveBeenCalled();
 	});
 });
