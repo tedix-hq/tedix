@@ -104,8 +104,9 @@ export async function investigationBlock(
 	if (!folder && !workspace)
 		return {
 			code: "location_required",
-			reason:
-				"The background search needs an approved folder or checkout on the computer, so nothing started.",
+			reason: machine.machineTools.includes("open_workspace")
+				? "The search didn't start because it needs an approved folder or checkout. Would you like to search a separate checkout of the connected repository? No settings change is needed."
+				: "The background search needs an approved folder or checkout on the computer, so nothing started.",
 		};
 }
 
@@ -175,7 +176,7 @@ export function workspaceMachine(deps: {
 				...(offerId ? { readOnlyOffer: { offerId } } : {}),
 				next: offerId
 					? "Nothing is running and no result will follow. Tell the person the reason in one sentence, and that they can choose Search files read-only on the card to search the same source without commands. Do not start it yourself or promise a later result."
-					: "Nothing is running and no result will follow. Tell the person the reason in one sentence and what they can do next. Do not promise a later result.",
+					: "Nothing is running and no result will follow. Explain why and what the person can do next. If the reason offers a separate checkout, offer that first and wait for the person's answer. Do not promise a later result.",
 			};
 		},
 		async combineBackgroundResults(input: { jobs?: unknown }) {
