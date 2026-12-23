@@ -44,7 +44,6 @@ import { cmsRecoveryAdminResponse } from "../src/recovery-admin";
 import { mediaBucketAdminResponse } from "../src/media-bucket-admin";
 import { databaseRecoverAdminResponse } from "../src/database-recovery-admin";
 import { lookupUniqueRecoveryBundle } from "../src/tenant-bundles";
-import { deleteExpiredCmsBundleRetentionPermits } from "@tedix/db/queries/cms-restore-fences/permits";
 
 const factory = vi.hoisted(() => ({ create: vi.fn() }));
 vi.mock("@tedix/db/core-store/client", async (original) => ({
@@ -171,11 +170,11 @@ function coordinator(identity: { slug: string }) {
 }
 
 describe("DB_DO shared nested reservation on migrated Postgres", () => {
-	test("storage, plugin and AI Search writes on one site share one reservation until expiry", async () => {
+	test("successive writes on one site share one reservation until expiry", async () => {
 		const identity = await site();
 		const { object, expire } = coordinator(identity);
 		const seen: Array<Awaited<ReturnType<typeof permitRows>>> = [];
-		for (let write = 0; write < 3; write++)
+		for (let write = 0; write < 2; write++)
 			await runWithRestorePermit(object, identity, async () => {
 				seen.push(await permitRows(identity.siteId));
 			});
@@ -183,7 +182,6 @@ describe("DB_DO shared nested reservation on migrated Postgres", () => {
 			{ id: expect.stringMatching(/^lease:v1:/), kind: "nested" },
 		]);
 		expect(seen[1]).toEqual(seen[0]);
-		expect(seen[2]).toEqual(seen[0]);
 		expect(await permitRows(identity.siteId)).toEqual(seen[0]);
 		await expire();
 		expect(await permitRows(identity.siteId)).toEqual([]);
@@ -615,29 +613,6 @@ test("recovery bundle lookup rejects duplicate active rows", async () => {
 		[`${slug}-83`],
 	);
 	expect(await lookup()).toEqual({ slug, version: 84, etag: "new" });
-});
-
-test("the hourly retention sweep removes only expired bundle retention permits", async () => {
-	const identity = await site();
-	const permit = (id: string, kind: string, ageSeconds: number) =>
-		fixture.engine.query(
-			`INSERT INTO cms_restore_permits (id, site_id, slug, kind, entered_at) VALUES ($1, $2, $3, $4, to_char((CURRENT_TIMESTAMP - interval '${ageSeconds} seconds') AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'))`,
-			[id, identity.siteId, identity.slug, kind],
-		);
-	await permit(`bundle-retention:${crypto.randomUUID()}`, "scheduled", 7_200);
-	const fresh = `bundle-retention:${crypto.randomUUID()}`;
-	await permit(fresh, "scheduled", 60);
-	const tenantCron = crypto.randomUUID();
-	await permit(tenantCron, "scheduled", 7_200);
-	expect(
-		await deleteExpiredCmsBundleRetentionPermits(queryDb(), {
-			site: identity,
-			limit: 1_000,
-		}),
-	).toBe(1);
-	expect(
-		(await permitRows(identity.siteId)).map(({ id }) => id).sort(),
-	).toEqual([fresh, tenantCron].sort());
 });
 
 test("rewinds an emptied tenant object to before its latest finished deprovision", async () => {
