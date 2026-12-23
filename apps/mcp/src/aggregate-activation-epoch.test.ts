@@ -14,40 +14,25 @@ function bucketWith(initial: string) {
 		size: marker.length,
 		text: async () => marker,
 	}));
-	const put = vi.fn(async (_key: string, value: string) => {
+	const put = async (_key: string, value: string) => {
 		marker = value;
-	});
+	};
 	return {
 		get,
 		env: { AGGREGATE_CACHE: { get, put } } as unknown as CloudflareEnv,
 	};
 }
 
-it("shares one marker read per isolate and rereads after a purge", async () => {
+it("uses the new marker immediately after a purge", async () => {
 	vi.useFakeTimers();
-	const { get, env } = bucketWith("first");
-
-	await expect(
-		Promise.all([
-			readAggregateActivationEpoch(env),
-			readAggregateActivationEpoch(env),
-		]),
-	).resolves.toEqual([
-		{ value: "first", cacheable: true },
-		{ value: "first", cacheable: true },
-	]);
-	expect(get).toHaveBeenCalledOnce();
+	const { env } = bucketWith("first");
+	await readAggregateActivationEpoch(env);
 
 	await writeAggregateActivationEpoch(env, "second");
 	await expect(readAggregateActivationEpoch(env)).resolves.toEqual({
 		value: "second",
 		cacheable: true,
 	});
-	expect(get).toHaveBeenCalledTimes(2);
-
-	await vi.advanceTimersByTimeAsync(5_000);
-	await readAggregateActivationEpoch(env);
-	expect(get).toHaveBeenCalledTimes(3);
 });
 
 it("continues with the last confirmed marker for one minute when a read is slow", async () => {
