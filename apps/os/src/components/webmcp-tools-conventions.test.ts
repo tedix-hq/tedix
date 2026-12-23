@@ -14,7 +14,7 @@ import { buildRunWebMcpTools } from "./run-webmcp-tools";
 import { buildSkillsWebMcpTools } from "./skills-webmcp-tools";
 import { buildWorkItemWebMcpTools } from "./work-item-webmcp-tools";
 import { buildWorkWebMcpTools } from "./work-webmcp-tools";
-import { buildWorkspaceWebMcpTools } from "./workspace-webmcp-tools";
+import { buildWorkspaceWebMcpTools } from "./workspace-webmcp-tool-builders";
 
 const unexpectedExecution = (): never => {
 	throw new Error("Convention checks must not execute tools");
