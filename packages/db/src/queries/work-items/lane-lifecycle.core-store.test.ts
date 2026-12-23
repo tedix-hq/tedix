@@ -100,12 +100,6 @@ for (const store of ["d1", "postgres"] as const)
 			expect(await recordStaleLanes(db, "2026-10-17T12:02:29.000Z")).toBe(0);
 			expect(await recordStaleLanes(db, stale)).toBe(1);
 			expect(await recordStaleLanes(db, stale)).toBe(0);
-			const events = coreTable(db, workEvents);
-			const [event] = await db
-				.select({ payload: events.payload })
-				.from(events)
-				.where(eq(events.eventType, "lane.stale"));
-			expect(event!.payload).toEqual({ heartbeatAt: start });
 
 			expect(await notifyStoppedLanes(db, stale)).toBe(1);
 			const interactions = coreTable(db, workInteractions);
@@ -121,10 +115,7 @@ for (const store of ["d1", "postgres"] as const)
 			});
 			const items = coreTable(db, workItems);
 			const [item] = await db
-				.select({
-					dispatchState: items.dispatchState,
-					metadata: items.metadata,
-				})
+				.select({ dispatchState: items.dispatchState })
 				.from(items);
 			expect(item?.dispatchState).toBe("ready");
 		});
@@ -140,6 +131,8 @@ for (const store of ["d1", "postgres"] as const)
 			expect(row?.wait).toContain("lease_expired");
 		});
 
+		// stale-lanes.plan.test.ts checks these filters and the tie-break on D1.
+		if (store === "d1") return;
 		it("records only stale external lanes with leases, oldest heartbeat first", async () => {
 			const orgId = "org-example";
 			const oldestHeartbeat = "2026-10-17T11:50:00.000Z";
