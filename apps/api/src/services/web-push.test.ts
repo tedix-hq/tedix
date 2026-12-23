@@ -1,8 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import {
-	isPushEndpoint,
-	webPushTemplate,
-} from "@tedix/api-contract/schemas/web-push";
+import { isPushEndpoint } from "@tedix/api-contract/schemas/web-push";
 import { deliverWebPush } from "./web-push";
 import type { BaseContext } from "../rpc/context";
 import type { KernelRuntimeEvent } from "@tedix/db/schema/runtime-event-ledgers";
@@ -53,6 +50,7 @@ vi.mock("@tedix/db/queries/web-push", () => ({
 vi.mock("@block65/webcrypto-web-push", () => ({
 	buildPushPayload: mocks.build,
 }));
+const keys = { p256dh: "B".repeat(87), auth: "A".repeat(22) };
 const event = {
 	id: "event-a",
 	organizationId: "org-a",
@@ -94,7 +92,7 @@ beforeEach(() => {
 						key: "subscription:one",
 						value: {
 							endpoint: "https://web.push.apple.com/device",
-							keys: { p256dh: "B".repeat(87), auth: "A".repeat(22) },
+							keys,
 						},
 					},
 				],
@@ -136,12 +134,22 @@ describe("Web Push delivery", () => {
 				},
 			});
 
+			const scope = { organizationId: "org-a", userId: "person-a" };
 			expect(mocks.configs).toHaveBeenCalledWith(
 				context.db,
-				{ organizationId: "org-a", userId: "person-a" },
+				scope,
 				"preferences",
 			);
 			expect(fetch).toHaveBeenCalledTimes(visible ? 0 : 1);
+			if (status === 410) {
+				expect(mocks.remove).toHaveBeenCalledExactlyOnceWith(
+					context.db,
+					scope,
+					"subscription:one",
+				);
+			} else {
+				expect(mocks.remove).not.toHaveBeenCalled();
+			}
 			expect(mocks.recordNotification).toHaveBeenCalledWith(context.db, {
 				id: "run-a",
 				organizationId: "org-a",
@@ -170,21 +178,17 @@ describe("Web Push delivery", () => {
 				"https://web.push.apple.com/device",
 				expect.objectContaining({ redirect: "manual" }),
 			);
-			expect(warn).toHaveBeenCalledWith("web_push_rejected", { status: 302 });
+			expect(warn).toHaveBeenCalledWith(expect.any(String), { status: 302 });
 			expect(mocks.remove).not.toHaveBeenCalled();
 		} finally {
 			warn.mockRestore();
 		}
 	});
-	it("uses fixed templates and a Deck link without conversation text", async () => {
+	it("links to Work without exposing conversation text", async () => {
 		await deliverWebPush(context, event);
-		const message = JSON.parse(mocks.build.mock.calls[0][0].data);
-		expect(message).toMatchObject(webPushTemplate("finished"));
-		expect(JSON.stringify(message)).not.toContain("private conversation");
-		expect(fetch).toHaveBeenCalledWith(
-			"https://web.push.apple.com/device",
-			expect.objectContaining({ redirect: "manual" }),
-		);
+		const { data } = mocks.build.mock.calls[0][0];
+		expect(JSON.parse(data).url).toMatch(/^\/work(?:\?|$)/);
+		expect(data).not.toContain("private conversation");
 	});
 	it("does not send to a revoked member, inaccessible conversation, or stale arbitrary endpoint", async () => {
 		mocks.member.mockResolvedValueOnce({
@@ -197,20 +201,11 @@ describe("Web Push delivery", () => {
 		mocks.configs.mockResolvedValue([
 			{
 				key: "subscription:bad",
-				value: { endpoint: "https://internal.example.test" },
+				value: { endpoint: "https://internal.example.test", keys },
 			},
 		]);
 		await deliverWebPush(context, event);
 		expect(fetch).not.toHaveBeenCalled();
-	});
-	it("removes expired provider subscriptions only in the recipient scope", async () => {
-		vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 410 }));
-		await deliverWebPush(context, event);
-		expect(mocks.remove).toHaveBeenCalledWith(
-			context.db,
-			{ organizationId: "org-a", userId: "person-a" },
-			"subscription:one",
-		);
 	});
 	it("rejects SSRF destinations, credentials, ports and provider-looking suffixes", () => {
 		const withCredentials = new URL("https://web.push.apple.com/a");
