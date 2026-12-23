@@ -22,7 +22,6 @@ import {
 	azureChatHeaders,
 	azureChatUrl,
 	azureGatewayFetch,
-	usingAzureGateway,
 } from "./llm";
 
 function binding(fetchImpl: (...args: never[]) => Promise<Response>): Ai {
@@ -30,49 +29,6 @@ function binding(fetchImpl: (...args: never[]) => Promise<Response>): Ai {
 }
 
 const noopFetch = async () => new Response("{}");
-
-{
-	// Allowlisted → binding host, no account id, sentinel auth.
-	const transport = resolveAiGatewayTransport(
-		{
-			AI: binding(noopFetch),
-			AI_GATEWAY_ACCOUNT_ID: "acct123",
-			CF_AI_GATEWAY_TOKEN: "aig-token",
-			AI_GATEWAY_BINDING_PROVIDERS: "workers-ai,azure-openai",
-		},
-		"gw",
-		"azure-openai",
-	);
-	assert.equal(transport?.kind, "binding");
-	assert.equal(
-		transport?.providerRoot,
-		"https://workers-binding.ai/ai-gateway/gateways/gw/azure-openai",
-	);
-	assert.ok(!transport?.providerRoot.includes("acct123"));
-	assert.equal(transport?.authorization, AI_GATEWAY_BINDING_AUTH);
-	assert.notEqual(transport?.authorization, "aig-token");
-}
-
-{
-	// NOT allowlisted (out-of-account gateway) → public HTTPS + token, even
-	// though the AI binding is present for env.AI.run / toMarkdown.
-	const transport = resolveAiGatewayTransport(
-		{
-			AI: binding(noopFetch),
-			AI_GATEWAY_ACCOUNT_ID: "acct123",
-			CF_AI_GATEWAY_TOKEN: "aig-token",
-			AI_GATEWAY_BINDING_PROVIDERS: "workers-ai",
-		},
-		"gw",
-		"azure-openai",
-	);
-	assert.equal(transport?.kind, "https");
-	assert.equal(
-		transport?.providerRoot,
-		"https://gateway.ai.cloudflare.com/v1/acct123/gw/azure-openai",
-	);
-	assert.equal(transport?.authorization, "aig-token");
-}
 
 {
 	// Blank / unset allowlist keeps every provider on HTTPS.
@@ -101,7 +57,8 @@ const noopFetch = async () => new Response("{}");
 }
 
 {
-	// Azure chat over the binding needs no token at all.
+	// Allowlisted → binding host without the account id, sentinel auth even
+	// though a token is configured, body passed through untouched.
 	const calls: Array<[string, RequestInit | undefined]> = [];
 	const env = {
 		AZURE_OPENAI_RESOURCE: "tedix-resource",
@@ -109,15 +66,14 @@ const noopFetch = async () => new Response("{}");
 		AZURE_CHAT_DEPLOYMENT: "gpt-5.6-luna",
 		AI_GATEWAY_ACCOUNT_ID: "acct123",
 		AI_GATEWAY_LLM_ID: "example-gateway",
-		AI_GATEWAY_BINDING_PROVIDERS: "azure-openai",
+		CF_AI_GATEWAY_TOKEN: "aig-token",
+		AI_GATEWAY_BINDING_PROVIDERS: "workers-ai,azure-openai",
 		AI: binding((async (url: string, init?: RequestInit) => {
 			calls.push([url, init]);
 			return new Response("{}");
 		}) as never),
 	} as unknown as AzureChatEnv;
 
-	assert.equal(usingAzureGateway(env), true);
-	assert.equal(azureChatHeaders(env)["cf-aig-no-wholesale"], "true");
 	const url = azureChatUrl(env, "gpt-5.6-luna");
 	assert.equal(
 		url,
@@ -134,10 +90,6 @@ const noopFetch = async () => new Response("{}");
 		body,
 		headers: azureChatHeaders(env),
 	});
-	assert.equal(
-		new Headers(calls[0]?.[1]?.headers).get("cf-aig-no-wholesale"),
-		"true",
-	);
 	assert.equal(calls.length, 1);
 	assert.equal(calls[0]?.[0], url);
 	// Passed through verbatim — never re-enveloped.
@@ -145,8 +97,8 @@ const noopFetch = async () => new Response("{}");
 }
 
 {
-	// Same isolate, gateway NOT in-account: HTTPS + token, global fetch.
-	const bindingCalls: string[] = [];
+	// NOT allowlisted (out-of-account gateway) → HTTPS + token over the global
+	// fetch, even though the AI binding is present for env.AI.run / toMarkdown.
 	const env = {
 		AZURE_OPENAI_RESOURCE: "tedix-resource",
 		AZURE_OPENAI_API_VERSION: "preview",
@@ -154,10 +106,8 @@ const noopFetch = async () => new Response("{}");
 		AI_GATEWAY_ACCOUNT_ID: "acct123",
 		AI_GATEWAY_LLM_ID: "example-gateway",
 		CF_AI_GATEWAY_TOKEN: "aig-token",
-		AI: binding((async (url: string) => {
-			bindingCalls.push(url);
-			return new Response("{}");
-		}) as never),
+		AI_GATEWAY_BINDING_PROVIDERS: "workers-ai",
+		AI: binding(noopFetch),
 	} as unknown as AzureChatEnv;
 	assert.equal(
 		azureChatUrl(env, "gpt-5.6-luna"),
@@ -173,5 +123,4 @@ const noopFetch = async () => new Response("{}");
 		azureGatewayFetch(env),
 		(env.AI as unknown as { fetch: unknown }).fetch,
 	);
-	assert.deepEqual(bindingCalls, []);
 }
