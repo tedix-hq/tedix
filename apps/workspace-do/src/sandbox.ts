@@ -19,14 +19,22 @@ import type {
 
 export const COMPATIBILITY_DATE = "2026-05-14";
 export const SANDBOX_TIMEOUT_MS = 60_000;
+// CPU time, not waiting: a run spends little on calls it awaits, so this
+// leaves room for real data work while a tight loop is cut off.
+export const SANDBOX_CPU_MS = 10_000;
 // Keep room under the Durable Object's ten-worker limit for other Loader calls.
 const MAX_ACTIVE_SANDBOXES = 8;
 const SANDBOX_WAIT_MS = 2_000;
+const CPU_LIMIT_ERROR_PATTERN = /CPU (?:time )?limit|exceeded[^.]*\bCPU\b/i;
 const SANDBOX_BUSY =
 	"Too many workspace code runs are active. Wait for one to finish, then try this call again.";
 
 export function sandboxTimeoutError(timeoutMs: number): string {
 	return `The code did not finish within ${Math.round(timeoutMs / 1000)} s, so its result is unknown. Calls it made before then may have taken effect; later ones are refused. Read the current state before you repeat a change, and split long work into shorter runs.`;
+}
+
+export function sandboxCpuError(cpuMs: number): string {
+	return `The code used more than ${Math.round(cpuMs / 1000)} s of processor time, so it was stopped and its result is unknown. Calls it made before then may have taken effect. Read the current state before you repeat a change, and do less work per run: fetch only the rows you need, avoid large loops, and split the work across runs.`;
 }
 
 /**
@@ -165,6 +173,7 @@ export function createLoaderSandbox(
 					env: {},
 					// No network: the sandbox reaches the workspace only through env stubs.
 					globalOutbound: null,
+					limits: { cpuMs: SANDBOX_CPU_MS },
 				});
 				using workerHandle = disposable(worker);
 				const entrypoint =
@@ -181,9 +190,11 @@ export function createLoaderSandbox(
 				return { ...outcome, durationMs: Date.now() - started };
 			} catch (error) {
 				const message = callFailureText(error);
+				if (/^Dynamic worker concurrency limit exceeded\b/i.test(message))
+					return failed(SANDBOX_BUSY);
 				return failed(
-					/^Dynamic worker concurrency limit exceeded\b/i.test(message)
-						? SANDBOX_BUSY
+					CPU_LIMIT_ERROR_PATTERN.test(message)
+						? sandboxCpuError(SANDBOX_CPU_MS)
 						: message,
 				);
 			} finally {
