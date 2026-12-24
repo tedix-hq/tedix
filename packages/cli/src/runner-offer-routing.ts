@@ -27,7 +27,7 @@ import {
 import { machineDevicesPath } from "./machine-device";
 import { machineToolsPaused } from "./machine-tools-audit";
 import { machineToolsIdentity } from "./machine-tools-identity";
-import type { PlacementWork } from "./scheduler-placement-candidate";
+import type { PlacementWork } from "./scheduler-placement-capacity";
 
 export type PlacementOffer = "rules" | "all";
 

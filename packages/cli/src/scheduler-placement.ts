@@ -26,13 +26,13 @@ import {
 	ruleFor,
 	t3RouteProvider,
 } from "./lane-route-pool";
+import { evaluatePlacementCandidate } from "./scheduler-placement-candidate";
 import {
-	evaluatePlacementCandidate,
 	routeMatchesModel,
 	type CandidateOptions,
 	type PlacementCandidate,
 	type PlacementWork,
-} from "./scheduler-placement-candidate";
+} from "./scheduler-placement-capacity";
 import { describePace } from "./scheduler-pacing";
 import type { ExecutorBudgets } from "./scheduler-budget";
 
