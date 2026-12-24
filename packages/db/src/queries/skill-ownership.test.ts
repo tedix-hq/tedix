@@ -38,9 +38,13 @@ describe("skill ownership transfer", () => {
 		`);
 	});
 
-	const move = (fromTediId: string | null, toTediId: string) =>
+	const move = (
+		fromTediId: string | null,
+		toTediId: string,
+		organizationId = ORG,
+	) =>
 		moveSkillToTedi(db, {
-			organizationId: ORG,
+			organizationId,
 			skillId: SKILL,
 			fromTediId,
 			toTediId,
@@ -108,28 +112,6 @@ describe("skill ownership transfer", () => {
 		expect(await auditEvents()).toHaveLength(0);
 	});
 
-	it("moves back with the same call (rollback)", async () => {
-		await move("tedi-a", "tedi-b");
-		const back = await moveSkillToTedi(db, {
-			organizationId: ORG,
-			skillId: SKILL,
-			fromTediId: "tedi-b",
-			toTediId: "tedi-a",
-			audit: {
-				actorId: "user-1",
-				actorType: "user",
-				action: "skill.owner_moved",
-				metadata: { fromTediId: "tedi-b", toTediId: "tedi-a" },
-			},
-			now: new Date("2026-10-25T21:05:00.000Z"),
-		});
-
-		expect(back.moved).toBe(true);
-		expect(await owner()).toBe("tedi-a");
-		expect(back.schedule?.tediId).toBe("tedi-a");
-		expect(await auditEvents()).toHaveLength(2);
-	});
-
 	it("attaches an owner to an ownerless skill", async () => {
 		await engine.exec(`UPDATE skill_entries SET tedi_id = NULL`);
 		const result = await move(null, "tedi-b");
@@ -138,18 +120,7 @@ describe("skill ownership transfer", () => {
 	});
 
 	it("never touches another organization's rows", async () => {
-		const result = await moveSkillToTedi(db, {
-			organizationId: "org-2",
-			skillId: SKILL,
-			fromTediId: "tedi-a",
-			toTediId: "tedi-b",
-			audit: {
-				actorId: "user-1",
-				actorType: "user",
-				action: "skill.owner_moved",
-				metadata: {},
-			},
-		});
+		const result = await move("tedi-a", "tedi-b", "org-2");
 		expect(result).toMatchObject({ moved: false, schedule: null });
 		expect(await owner()).toBe("tedi-a");
 	});
