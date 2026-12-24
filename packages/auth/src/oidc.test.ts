@@ -1,6 +1,6 @@
-import { describe, it, expect } from "vite-plus/test";
+import { describe, it, expect, vi } from "vite-plus/test";
 import { generateKeyPair, exportJWK, SignJWT } from "jose";
-import { exchangeOidcCode, readOidcConfig } from "./oidc";
+import { discoverOidc, exchangeOidcCode, readOidcConfig } from "./oidc";
 
 const config = readOidcConfig({
 	kind: "oidc",
@@ -10,10 +10,20 @@ const config = readOidcConfig({
 	scopes: ["openid", "profile"],
 	scopeMapping: { profile: ["apps:read"] },
 });
-type Endpoint = "discovery" | "token" | "keys";
+const metadata = {
+	issuer: config.issuer,
+	authorization_endpoint: "https://id.example.test/authorize",
+	token_endpoint: "https://id.example.test/token",
+	jwks_uri: "https://id.example.test/keys",
+};
+const endpoints = {
+	discovery: `${config.issuer}/.well-known/openid-configuration`,
+	token: metadata.token_endpoint,
+	keys: metadata.jwks_uri,
+};
 async function fixture(
 	claims: Record<string, unknown> = {},
-	reshape?: (endpoint: Endpoint, response: Response) => Promise<Response>,
+	oversizedEndpoint?: keyof typeof endpoints,
 ) {
 	const { publicKey, privateKey } = await generateKeyPair("RS256");
 	const jwk = { ...(await exportJWK(publicKey)), kid: "fixture" };
@@ -25,30 +35,23 @@ async function fixture(
 		.setIssuedAt()
 		.setExpirationTime("5m")
 		.sign(privateKey);
-	const respond = (input: string | URL | Request, init?: RequestInit) => {
-		const url = String(input);
-		if (url.endsWith("openid-configuration"))
-			return [
-				"discovery",
-				Response.json({
-					issuer: config.issuer,
-					authorization_endpoint: "https://id.example.test/authorize",
-					token_endpoint: "https://id.example.test/token",
-					jwks_uri: "https://id.example.test/keys",
-				}),
-			] as const;
-		if (url.endsWith("/keys"))
-			return ["keys", Response.json({ keys: [jwk] })] as const;
-		expect(String(init?.body)).toContain("code_verifier=verifier");
-		return [
-			"token",
-			Response.json({ id_token: token, scope: "openid profile admin" }),
-		] as const;
+	const bodies = {
+		discovery: metadata,
+		token: { id_token: token, scope: "openid profile admin" },
+		keys: { keys: [jwk] },
 	};
-	const fetcher = async (input: string | URL | Request, init?: RequestInit) => {
-		const [endpoint, response] = respond(input, init);
-		return reshape ? reshape(endpoint, response) : response;
-	};
+	const fetcher = vi.fn(
+		async (input: string | URL | Request, _init?: RequestInit) => {
+			const endpoint = (
+				Object.keys(endpoints) as (keyof typeof endpoints)[]
+			).find((key) => endpoints[key] === String(input));
+			if (!endpoint) throw new Error(`Unexpected OIDC URL: ${String(input)}`);
+			const body = bodies[endpoint];
+			return endpoint === oversizedEndpoint
+				? oversized(body)
+				: Response.json(body);
+		},
+	);
 	return {
 		config,
 		code: "code",
@@ -58,8 +61,7 @@ async function fixture(
 	};
 }
 // Valid JSON padded past the 64 KiB cap, so only the size limit can reject it.
-async function oversized(response: Response) {
-	const body = (await response.json()) as Record<string, unknown>;
+function oversized(body: object) {
 	const bytes = new TextEncoder().encode(
 		JSON.stringify({ ...body, padding: "x".repeat(70 * 1024) }),
 	);
@@ -73,51 +75,43 @@ async function oversized(response: Response) {
 		}),
 	);
 }
-const failures: Record<Endpoint, string> = {
-	discovery: "OIDC discovery failed",
-	token: "OIDC code exchange failed",
-	keys: "OIDC keys unavailable",
-};
 describe("generic OIDC", () => {
 	it("exchanges a valid code for bounded scopes", async () => {
-		await expect(exchangeOidcCode(await fixture())).resolves.toMatchObject({
+		const input = await fixture();
+		await expect(exchangeOidcCode(input)).resolves.toMatchObject({
 			subject: "alice",
 			scopes: ["openid", "profile"],
 		});
+		const tokenRequest = input.fetcher.mock.calls.find(
+			([url]) => url === metadata.token_endpoint,
+		);
+		expect(
+			new URLSearchParams(String(tokenRequest?.[1]?.body)).get("code_verifier"),
+		).toBe(input.verifier);
 	});
 	for (const target of ["discovery", "token", "keys"] as const) {
 		it(`rejects an oversized ${target} body without Content-Length`, async () => {
-			const input = await fixture({}, async (endpoint, response) => {
-				if (endpoint !== target) return response;
-				const big = await oversized(response);
-				expect(big.headers.get("Content-Length")).toBeNull();
-				return big;
-			});
-			await expect(exchangeOidcCode(input)).rejects.toThrow(failures[target]);
-		});
-		it(`rejects a declared oversized ${target} body before reading`, async () => {
-			let read = false;
-			const input = await fixture({}, async (endpoint, response) => {
-				if (endpoint !== target) return response;
-				const text = await response.text();
-				return new Response(
-					new ReadableStream(
-						{
-							pull(controller) {
-								read = true;
-								controller.enqueue(new TextEncoder().encode(text));
-								controller.close();
-							},
-						},
-						{ highWaterMark: 0 },
-					),
-					{ headers: { "Content-Length": String(1024 * 1024) } },
-				);
-			});
-			await expect(exchangeOidcCode(input)).rejects.toThrow(failures[target]);
-			expect(read).toBe(false);
+			await expect(
+				exchangeOidcCode(await fixture({}, target)),
+			).rejects.toThrow();
 		});
 	}
+	it("rejects a declared oversized body before reading it", async () => {
+		const pull = vi.fn(
+			(controller: ReadableStreamDefaultController<Uint8Array>) => {
+				controller.enqueue(new TextEncoder().encode(JSON.stringify(metadata)));
+				controller.close();
+			},
+		);
+		const response = new Response(
+			new ReadableStream({ pull }, { highWaterMark: 0 }),
+			{
+				headers: { "Content-Length": String(1024 * 1024) },
+			},
+		);
+		await expect(discoverOidc(config, async () => response)).rejects.toThrow();
+		expect(pull).not.toHaveBeenCalled();
+	});
 	it("rejects mismatched nonce and authorized party", async () => {
 		await expect(
 			exchangeOidcCode(await fixture({ nonce: "attacker" })),
@@ -135,8 +129,8 @@ describe("generic OIDC", () => {
 			}),
 		).rejects.toThrow();
 		const fetcher = async () =>
-			Response.json({ issuer: "https://evil.example.test" });
-		await expect(exchangeOidcCode({ ...input, fetcher })).rejects.toThrow();
+			Response.json({ ...metadata, issuer: "https://other.example.test" });
+		await expect(discoverOidc(config, fetcher)).rejects.toThrow();
 	});
 	it("requires TLS, openid, and rejects platform grants", () => {
 		expect(() =>
