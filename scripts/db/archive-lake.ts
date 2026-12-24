@@ -23,10 +23,10 @@ import {
 	expectedLakeBindings,
 	replayArchiveLake,
 } from "./archive-lake-replay";
+import type { HistoryBucket } from "./history-bucket";
 import {
 	createHistoryBucket,
 	d1RestReader,
-	type HistoryBucket,
 	parseD1Targets,
 	resend,
 	sha256,

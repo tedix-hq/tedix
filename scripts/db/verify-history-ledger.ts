@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join, basename } from "node:path";
-import { digest, verifyLedger } from "./history-ledger";
+import { digest } from "./history-bucket";
+import { verifyLedger } from "./history-ledger";
 
 // Bundled into every pack; no repository, credentials or network required.
 const [root, keysPath] = process.argv.slice(2);

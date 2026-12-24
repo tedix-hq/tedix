@@ -13,22 +13,10 @@ import {
 	type HistoryTable,
 } from "@tedix/db/queries/history-export";
 import { remoteD1QueryRest } from "../lib/remote-d1";
-import {
-	collectLedger,
-	inRange,
-	objectKeys,
-	verifyLedger,
-} from "./history-ledger";
-
-export interface HistoryBucket {
-	list(options: { prefix: string; continuationToken?: string }): Promise<{
-		contents?: { key: string }[];
-		isTruncated?: boolean;
-		nextContinuationToken?: string;
-	}>;
-	get(key: string): Promise<Uint8Array>;
-	put(key: string, bytes: Uint8Array): Promise<void>;
-}
+import { type HistoryBucket, objectKeys } from "./history-bucket";
+import { verifyLedger } from "./history-ledger";
+import { collectLedger } from "./history-ledger-collection";
+import { inRange } from "./history-range";
 
 type Sleep = (ms: number) => Promise<unknown>;
 

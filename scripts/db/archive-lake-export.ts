@@ -16,7 +16,8 @@ import {
 	type HistoryRow,
 	type HistoryTable,
 } from "@tedix/db/queries/history-export";
-import { type HistoryBucket, rowTime, sha256 } from "./history-export";
+import type { HistoryBucket } from "./history-bucket";
+import { rowTime, sha256 } from "./history-export";
 
 export const EXPORT_PREFIX = "d1-export/v1";
 export const LOGS_EXPORT_TABLES = [

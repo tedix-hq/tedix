@@ -7,10 +7,10 @@ import {
 import { decodeParquet } from "@tedix/db/utils/parquet";
 import { encodeParquet } from "@tedix/db/utils/parquet-encode";
 import type { ParquetColumnSpec } from "@tedix/db/utils/parquet-schema";
+import type { HistoryBucket } from "./history-bucket";
 import {
 	archiveKeys,
 	decodeArchiveRows,
-	type HistoryBucket,
 	rowTime,
 	sha256,
 } from "./history-export";

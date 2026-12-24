@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
 	DAY_MANIFEST_FORMAT,
 	EVIDENCE_BUNDLE_FORMAT,
@@ -12,111 +11,12 @@ import {
 	verifyChain,
 	type SealedRecordInput,
 } from "@tedix/agent-governance/seal";
-import type { HistoryBucket } from "./history-export";
-
-export const digest = (bytes: Uint8Array) =>
-	createHash("sha256").update(bytes).digest("hex");
-const evidencePrefix = (organization: string) =>
-	`change-record-evidence/v1/${encodeURIComponent(organization)}/`;
-
-export async function* objectKeys(bucket: HistoryBucket, prefix: string) {
-	let continuationToken: string | undefined;
-	const seen = new Set<string>();
-	do {
-		const page = await bucket.list({ prefix, continuationToken });
-		for (const { key } of page.contents ?? []) {
-			if (!key.startsWith(prefix))
-				throw new Error("Object tenant prefix mismatch");
-			yield key;
-		}
-		if (!page.isTruncated) break;
-		const next = page.nextContinuationToken;
-		if (!next || seen.has(next))
-			throw new Error("Object pagination did not advance");
-		seen.add(next);
-		continuationToken = next;
-	} while (true);
-}
-
-export function inRange(value: unknown, from: string, to: string) {
-	if (typeof value !== "string" || !Number.isFinite(Date.parse(value)))
-		throw new Error("Invalid ledger timestamp");
-	const time = new Date(value).toISOString();
-	return time >= from && time < to;
-}
+import { digest, evidencePrefix } from "./history-bucket";
+import { inRange } from "./history-range";
 
 export interface LedgerObject {
 	key: string;
 	bytes: Uint8Array;
-}
-
-/** Scan by record time, not sealing day: historical records can be sealed later. */
-export async function collectLedger(
-	bucket: HistoryBucket,
-	organization: string,
-	from: string,
-	to: string,
-) {
-	const prefix = evidencePrefix(organization);
-	const bundles = new Map<string, Uint8Array>();
-	const days: { key: string; bytes: Uint8Array; value: DayManifest }[] = [];
-	for await (const key of objectKeys(bucket, prefix)) {
-		const bytes = await bucket.get(key);
-		const value = JSON.parse(new TextDecoder().decode(bytes));
-		if (key.startsWith(prefix + "days/")) {
-			if (
-				value.format !== DAY_MANIFEST_FORMAT ||
-				value.organizationId !== organization ||
-				key !== `${prefix}days/${value.day}.json`
-			)
-				throw new Error("Invalid ledger day manifest");
-			days.push({ key, bytes, value });
-		} else {
-			if (
-				value.format !== EVIDENCE_BUNDLE_FORMAT ||
-				value.checkpoint.organizationId !== organization
-			)
-				throw new Error("Ledger tenant or format mismatch");
-			if (
-				value.records.some((row: Record<string, unknown>) =>
-					inRange(row.recordedAt, from, to),
-				) ||
-				inRange(value.checkpoint.sealedAt, from, to)
-			)
-				bundles.set(key, bytes);
-		}
-	}
-	const selected = new Set(bundles.keys());
-	const objects: LedgerObject[] = [];
-	for (const day of days) {
-		if (
-			!inRange(
-				`${day.value.day}T00:00:00Z`,
-				from.slice(0, 10) + "T00:00:00.000Z",
-				to,
-			) &&
-			!day.value.checkpoints.some((cp) => selected.has(cp.bundleKey))
-		)
-			continue;
-		objects.push({ key: day.key, bytes: day.bytes });
-		for (const cp of day.value.checkpoints) {
-			if (
-				!cp.bundleKey.startsWith(prefix) ||
-				cp.bundleKey.startsWith(prefix + "days/")
-			)
-				throw new Error("Ledger bundle tenant prefix mismatch");
-			let bundle = bundles.get(cp.bundleKey);
-			if (!bundle) {
-				bundle = await bucket.get(cp.bundleKey);
-				bundles.set(cp.bundleKey, bundle);
-			}
-			if (digest(bundle) !== cp.bundleSha256)
-				throw new Error("Missing or changed ledger bundle");
-			selected.add(cp.bundleKey);
-		}
-	}
-	for (const key of selected) objects.push({ key, bytes: bundles.get(key)! });
-	return objects;
 }
 
 /** Keys are supplied independently; bundle publicKey is descriptive, never a trust root. */
