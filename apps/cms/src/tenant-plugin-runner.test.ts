@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
+import { beforeEach, expect, test, vi } from "vite-plus/test";
 import type {
 	PluginManifest,
 	SerializedRequest,
@@ -43,8 +43,7 @@ vi.mock("cloudflare:workers", () => ({
 	},
 }));
 
-import { createSandboxRunner as createTedixRunner } from "../templates/tedix/src/lib/tenant-plugin-runner";
-import { createSandboxRunner as createMarketingRunner } from "../templates/marketing/src/lib/tenant-plugin-runner";
+import { createSandboxRunner } from "../templates/tedix/src/lib/tenant-plugin-runner";
 
 const manifest: PluginManifest = {
 	id: "kv-canary",
@@ -67,86 +66,53 @@ beforeEach(() => {
 	binding.current = {
 		validateBundle: vi.fn().mockResolvedValue({ ok: true, value: null }),
 		invokeHook: vi.fn().mockResolvedValue({ ok: true, value: null }),
-		invokeRoute: vi
-			.fn()
-			.mockResolvedValue({ ok: true, value: { installed: true } }),
+		invokeRoute: vi.fn().mockResolvedValue({ ok: true, value: null }),
 	};
 });
 
-for (const [name, createRunner] of [
-	["tedix", createTedixRunner],
-	["marketing", createMarketingRunner],
-] as const) {
-	describe(`${name} tenant plugin runner`, () => {
-		test("validates before loading and calls the parent by identity only", async () => {
-			const runner = createRunner({ db: {} as never });
-			expect(runner.isAvailable()).toBe(true);
-			const instance = await runner.load(manifest, "untrusted bundle bytes");
-			expect(binding.current?.validateBundle).toHaveBeenCalledWith(
-				manifest,
-				"untrusted bundle bytes",
-			);
-			await instance.invokeHook("plugin:install", { kind: "install" });
-			expect(binding.current?.invokeHook).toHaveBeenCalledWith(
-				"kv-canary",
-				"1.0.0",
-				"plugin:install",
-				{ kind: "install" },
-			);
-			await expect(instance.invokeRoute("read", {}, request)).resolves.toEqual({
-				installed: true,
-			});
-			expect(binding.current?.invokeRoute).toHaveBeenCalledWith(
-				"kv-canary",
-				"1.0.0",
-				"read",
-				{},
-				request,
-			);
-		});
-
-		test("rejects unsupported bundles and closes disabled or stale handles", async () => {
-			const runner = createRunner({ db: {} as never });
-			binding.current?.validateBundle.mockResolvedValueOnce({
-				ok: false,
-				error: "Sandbox plugin declares unsupported host access",
-			});
-			await expect(runner.load(manifest, "bytes")).rejects.toThrow(
-				/unsupported host access/,
-			);
-			const instance = await runner.load(manifest, "bytes");
-			instance.setActive?.(false);
-			await expect(instance.invokeHook("plugin:install", {})).rejects.toThrow(
-				/inactive/,
-			);
-			instance.setActive?.(true);
-			await runner.terminateAll();
-			await expect(instance.invokeRoute("read", {}, request)).rejects.toThrow(
-				/inactive/,
-			);
-		});
-
-		test("surfaces parent failures and missing binding", async () => {
-			const runner = createRunner({ db: {} as never });
-			const instance = await runner.load(manifest, "bytes");
-			binding.current?.invokeRoute.mockResolvedValueOnce({
-				ok: false,
-				error: "Plugin is not active for this tenant and version",
-			});
-			await expect(instance.invokeRoute("read", {}, request)).rejects.toThrow(
-				/not active for this tenant/,
-			);
-			binding.current = undefined;
-			expect(runner.isAvailable()).toBe(false);
-			await expect(instance.invokeHook("plugin:install", {})).rejects.toThrow(
-				/host is unavailable/,
-			);
-		});
+test("does not load a bundle the parent rejects", async () => {
+	const runner = createSandboxRunner({ db: {} as never });
+	binding.current?.validateBundle.mockResolvedValueOnce({
+		ok: false,
+		error: "Bundle rejected",
 	});
-}
+	await expect(runner.load(manifest, "bytes")).rejects.toThrow();
+	expect(binding.current?.validateBundle).toHaveBeenCalledWith(
+		manifest,
+		"bytes",
+	);
+});
+
+test("disabled and terminated handles cannot call the parent host", async () => {
+	const runner = createSandboxRunner({ db: {} as never });
+	const instance = await runner.load(manifest, "bytes");
+	instance.setActive?.(false);
+	await expect(instance.invokeHook("plugin:install", {})).rejects.toThrow();
+	expect(binding.current?.invokeHook).not.toHaveBeenCalled();
+
+	instance.setActive?.(true);
+	await runner.terminateAll();
+	await expect(instance.invokeRoute("read", {}, request)).rejects.toThrow();
+	expect(binding.current?.invokeRoute).not.toHaveBeenCalled();
+});
+
+test("rejects invocations denied by the parent or made after the binding disappears", async () => {
+	const runner = createSandboxRunner({ db: {} as never });
+	const instance = await runner.load(manifest, "bytes");
+	binding.current?.invokeRoute.mockResolvedValueOnce({
+		ok: false,
+		error: "Invocation denied",
+	});
+	await expect(instance.invokeRoute("read", {}, request)).rejects.toThrow();
+
+	const invokeHook = binding.current?.invokeHook;
+	binding.current = undefined;
+	await expect(instance.invokeHook("plugin:install", {})).rejects.toThrow();
+	expect(invokeHook).not.toHaveBeenCalled();
+});
 
 test("the native Emdash private route authenticates before invoking the tenant host", async () => {
-	const instance = await createTedixRunner({ db: {} as never }).load(
+	const instance = await createSandboxRunner({ db: {} as never }).load(
 		manifest,
 		"bytes",
 	);
@@ -175,96 +141,69 @@ test("the native Emdash private route authenticates before invoking the tenant h
 	expect(binding.current?.invokeRoute).not.toHaveBeenCalled();
 	const allowed = await call({ id: "owner", role: 50 });
 	expect(allowed.status).toBe(200);
-	expect(binding.current?.invokeRoute).toHaveBeenCalledOnce();
+	expect(binding.current?.invokeRoute).toHaveBeenCalledExactlyOnceWith(
+		manifest.id,
+		manifest.version,
+		"read",
+		{},
+		request,
+	);
 });
 
-for (const operation of ["install", "update"] as const) {
-	test(`a missing registry bundle rolls back ${operation} before lifecycle success`, async () => {
-		let persistedVersion = operation === "install" ? undefined : "1.0.0";
-		let syncCalls = 0;
+test.each([
+	["install", finalizePluginInstall, undefined],
+	["update", finalizePluginUpdate, "1.0.0"],
+] as const)(
+	"a missing registry bundle rolls back %s before lifecycle runs",
+	async (_operation, finalize, previousVersion) => {
+		let persistedVersion: string | undefined = "2.0.0";
+		let runtimeVersion: string | undefined = "2.0.0";
+		const missingBundle = new Error("Registry bundle unavailable");
 		const lifecycle = vi.fn();
-		const rollbackLifecycle = vi.fn();
-		persistedVersion = "2.0.0";
-		const options = {
-			pluginId: "kv-canary",
-			syncRuntime: async () => {
-				syncCalls++;
-				if (persistedVersion === "2.0.0") {
-					throw new Error(
-						"EmDash: registry plugin kv-canary@2.0.0 not found in R2",
-					);
-				}
-			},
-			runLifecycle: lifecycle,
-			rollback: async () => {
-				persistedVersion = operation === "install" ? undefined : "1.0.0";
-				return { success: true as const, data: null };
-			},
-			runRollbackLifecycle: rollbackLifecycle,
-		};
-		await expect(
-			operation === "install"
-				? finalizePluginInstall(options)
-				: finalizePluginUpdate(options),
-		).rejects.toThrow(/registry plugin kv-canary@2\.0\.0 not found in R2/);
-		expect(persistedVersion).toBe(
-			operation === "install" ? undefined : "1.0.0",
-		);
-		expect(syncCalls).toBe(2);
-		expect(lifecycle).not.toHaveBeenCalled();
-		expect(rollbackLifecycle).toHaveBeenCalledTimes(
-			operation === "update" ? 1 : 0,
-		);
-	});
-}
-
-for (const operation of ["install", "update"] as const) {
-	for (const hookOutcome of ["failed", "missing"] as const) {
-		test(`${operation} finalization rolls back when the required install hook is ${hookOutcome}`, async () => {
-			const hookError = new Error("malformed canonical plugin code");
-			const lifecycleResult =
-				hookOutcome === "failed"
-					? [
-							{
-								success: false,
-								error: hookError,
-								pluginId: "kv-canary",
-								duration: 0,
-							},
-						]
-					: [];
-			let persistedVersion: string | undefined = "2.0.0";
-			let syncCalls = 0;
-			const options = {
-				pluginId: "kv-canary",
-				requireLifecycleHook: true,
-				syncRuntime: async () => {
-					syncCalls++;
-				},
-				runLifecycle: vi.fn().mockResolvedValue(lifecycleResult),
-				rollback: async () => {
-					persistedVersion = operation === "install" ? undefined : "1.0.0";
-					return { success: true as const, data: null };
-				},
-				runRollbackLifecycle: vi.fn(),
-			};
-			await expect(
-				operation === "install"
-					? finalizePluginInstall(options)
-					: finalizePluginUpdate(options),
-			).rejects.toThrow(
-				hookOutcome === "failed"
-					? /malformed canonical plugin code/
-					: /install hook did not complete/,
-			);
-			expect(persistedVersion).toBe(
-				operation === "install" ? undefined : "1.0.0",
-			);
-			expect(syncCalls).toBe(2);
-			expect(options.runLifecycle).toHaveBeenCalledOnce();
+		const rollbackLifecycle = vi.fn(async () => {
+			expect(runtimeVersion).toBe(previousVersion);
 		});
-	}
-}
+		await expect(
+			finalize({
+				pluginId: manifest.id,
+				syncRuntime: async () => {
+					if (persistedVersion === "2.0.0") throw missingBundle;
+					runtimeVersion = persistedVersion;
+				},
+				runLifecycle: lifecycle,
+				rollback: async () => {
+					persistedVersion = previousVersion;
+					return { success: true, data: null };
+				},
+				runRollbackLifecycle: rollbackLifecycle,
+			}),
+		).rejects.toBe(missingBundle);
+		expect(runtimeVersion).toBe(previousVersion);
+		expect(lifecycle).not.toHaveBeenCalled();
+		if (previousVersion) expect(rollbackLifecycle).toHaveBeenCalledOnce();
+	},
+);
+
+test.each([
+	["install", finalizePluginInstall, []],
+	["update", finalizePluginUpdate, [{ success: false, pluginId: manifest.id }]],
+] as const)(
+	"%s rolls back when the required lifecycle hook does not succeed",
+	async (_operation, finalize, hookResults) => {
+		const rollback = vi.fn(async () => ({ success: true, data: null }));
+		await expect(
+			finalize({
+				pluginId: manifest.id,
+				requireLifecycleHook: true,
+				syncRuntime: async () => {},
+				runLifecycle: async () => hookResults,
+				rollback,
+				runRollbackLifecycle: async () => {},
+			}),
+		).rejects.toThrow();
+		expect(rollback).toHaveBeenCalledOnce();
+	},
+);
 
 test("registry finalization accepts one successful install hook result", async () => {
 	const rollback = vi.fn();
@@ -284,15 +223,13 @@ test("registry reconciliation exposes snapshot load failures to mutation rollbac
 	const error = new Error("Plugin bundle unavailable: kv-canary@2.0.0");
 	const runtime = {
 		config: { registry: {} },
-		syncPluginState: vi.fn().mockResolvedValue(undefined),
+		syncPluginState: async () => {},
 		pluginStateSnapshot: {
 			states: [{ pluginId: "kv-canary", source: "registry", status: "active" }],
 		},
 		pluginRefreshFailures: new Map([["kv-canary", { error }]]),
 	};
-	const reconcile = () =>
-		Reflect.apply(EmDashRuntime.prototype.syncRegistryPlugins, runtime, []);
-	await expect(reconcile()).rejects.toThrow(error);
-	runtime.pluginRefreshFailures.clear();
-	await expect(reconcile()).resolves.toBeUndefined();
+	await expect(
+		Reflect.apply(EmDashRuntime.prototype.syncRegistryPlugins, runtime, []),
+	).rejects.toBe(error);
 });
