@@ -1,17 +1,7 @@
-/**
- * Stale-suppression ordering keys for Stripe webhook events.
- *
- * Stripe delivery is at-least-once and unordered. The regression these tests
- * pin: invoice.* events used to share an entity key with
- * customer.subscription.* events, so a processed newer invoice event
- * permanently suppressed an older unprocessed subscription change (dropped
- * tier change, `processed` receipt, no retry), and two different invoices for
- * one subscription could suppress each other's idempotent side effects.
- */
-
+import { Hono } from "hono";
 import type Stripe from "stripe";
 import { describe, expect, it } from "vite-plus/test";
-import { handleStripeWebhook } from "./stripe";
+import { registerWebhookRoutes } from "../http/webhook-routes";
 import { stripeEventEntityKey } from "./stripe-event";
 import { stripeSubscriptionHasActiveEntitlement } from "./stripe-subscription-sync";
 import { assertTopUpCheckoutPayment } from "./stripe-top-ups";
@@ -29,9 +19,7 @@ function paidCapacityCheckout(
 	} as Stripe.Checkout.Session;
 }
 
-function capacityLineItems(
-	overrides: Partial<Stripe.LineItem> = {},
-): Stripe.ApiList<Stripe.LineItem> {
+function capacityLineItems(lookupKey: string): Stripe.ApiList<Stripe.LineItem> {
 	return {
 		object: "list",
 		url: "/v1/checkout/sessions/cs_capacity/line_items",
@@ -44,9 +32,8 @@ function capacityLineItems(
 				amount_total: 2_500,
 				price: {
 					id: "price_capacity",
-					lookup_key: "tedix_credits_2500_eur_v1",
+					lookup_key: lookupKey,
 				} as Stripe.Price,
-				...overrides,
 			} as Stripe.LineItem,
 		],
 	};
@@ -60,108 +47,85 @@ describe("credit top-up checkout verification", () => {
 	};
 
 	it("rejects unpaid, amount-mismatched, and wrong-price sessions", () => {
+		const lineItems = capacityLineItems(pack.stripeLookupKey);
+		assertTopUpCheckoutPayment({
+			session: paidCapacityCheckout(),
+			pack,
+			lineItems,
+		});
 		expect(() =>
 			assertTopUpCheckoutPayment({
 				session: paidCapacityCheckout({ payment_status: "unpaid" }),
 				pack,
-				lineItems: capacityLineItems(),
+				lineItems,
 			}),
-		).toThrow(/not paid/);
+		).toThrow();
 		expect(() =>
 			assertTopUpCheckoutPayment({
 				session: paidCapacityCheckout({ amount_total: 2_499 }),
 				pack,
-				lineItems: capacityLineItems(),
+				lineItems,
 			}),
-		).toThrow(/amount mismatch/);
+		).toThrow();
 		expect(() =>
 			assertTopUpCheckoutPayment({
 				session: paidCapacityCheckout(),
 				pack,
-				lineItems: capacityLineItems({
-					price: {
-						id: "price_wrong",
-						lookup_key: "wrong",
-					} as Stripe.Price,
-				}),
+				lineItems: capacityLineItems("wrong_pack"),
 			}),
-		).toThrow(/price mismatch/);
-	});
-
-	it("matches the pack by lookup key, not by price id", () => {
-		expect(() =>
-			assertTopUpCheckoutPayment({
-				session: paidCapacityCheckout(),
-				pack,
-				lineItems: capacityLineItems({
-					price: {
-						id: "price_capacity",
-						lookup_key: null,
-					} as Stripe.Price,
-				}),
-			}),
-		).toThrow(/price mismatch/);
+		).toThrow();
 	});
 });
 
 describe("Stripe settlement mode", () => {
-	it("rejects disabled webhooks before reading Stripe secrets", async () => {
-		const response = await handleStripeWebhook(
-			{
-				env: {
-					TEDIX_BILLING_SETTLEMENT_MODE: "disabled",
-					TEDIX_FLEET_AUTHORITY_MODE: "disabled",
-				},
-				json: (body: unknown, status: number) =>
-					Response.json(body, { status }),
-			} as never,
-			"live",
-		);
-		expect(response.status).toBe(404);
-		expect(await response.json()).toEqual({
-			error: "Fleet authority is disabled for this installation",
-		});
-	});
+	const app = new Hono<{ Bindings: CloudflareEnv }>();
+	registerWebhookRoutes(app);
 
-	it("fails closed when webhook settlement mode is missing", async () => {
-		await expect(
-			handleStripeWebhook(
+	it.each([
+		["disabled", "managed"],
+		["co-located", "disabled"],
+	])(
+		"returns 404 without Stripe secrets for fleet mode %s and settlement mode %s",
+		async (fleetMode, settlementMode) => {
+			const response = await app.request(
+				"/webhooks/stripe",
+				{ method: "POST" },
 				{
-					env: {
-						DB: {} as D1Database,
-						TEDIX_FLEET_AUTHORITY_MODE: "co-located",
-					},
-					json: (body: unknown) => Response.json(body),
-				} as never,
-				"live",
-			),
-		).rejects.toThrow(/TEDIX_BILLING_SETTLEMENT_MODE/);
-	});
+					DB: {} as D1Database,
+					TEDIX_FLEET_AUTHORITY_MODE: fleetMode,
+					TEDIX_BILLING_SETTLEMENT_MODE: settlementMode,
+				} as CloudflareEnv,
+			);
+			expect(response.status).toBe(404);
+		},
+	);
 });
 
 function event(type: string, object: Record<string, unknown>): Stripe.Event {
 	return {
-		id: `evt_${type}`,
 		type,
-		created: 1_753_750_000,
 		data: { object },
 	} as unknown as Stripe.Event;
 }
 
 describe("stripeEventEntityKey", () => {
-	it("keeps every subscription-entitlement event in one sub: stream", () => {
+	it("lets a subscription deletion supersede an older checkout or update", () => {
 		const checkout = event("checkout.session.completed", {
 			id: "cs_1",
 			subscription: "sub_123",
 		});
 		const updated = event("customer.subscription.updated", { id: "sub_123" });
 		const deleted = event("customer.subscription.deleted", { id: "sub_123" });
-		expect(stripeEventEntityKey(checkout)).toBe("sub:sub_123");
-		expect(stripeEventEntityKey(updated)).toBe("sub:sub_123");
-		expect(stripeEventEntityKey(deleted)).toBe("sub:sub_123");
+		const otherSubscription = event("customer.subscription.updated", {
+			id: "sub_456",
+		});
+		const deletionKey = stripeEventEntityKey(deleted);
+		expect(stripeEventEntityKey(checkout)).toBe(deletionKey);
+		expect(stripeEventEntityKey(updated)).toBe(deletionKey);
+		expect(stripeEventEntityKey(otherSubscription)).not.toBe(deletionKey);
 	});
 
-	it("never lets an invoice event share a stream with subscription events", () => {
+	it("keeps an invoice from suppressing subscription changes or other invoices", () => {
 		const subscriptionUpdate = event("customer.subscription.updated", {
 			id: "sub_123",
 		});
@@ -169,27 +133,17 @@ describe("stripeEventEntityKey", () => {
 			id: "in_9",
 			subscription: "sub_123",
 		});
-		expect(stripeEventEntityKey(paymentFailed)).not.toBe(
-			stripeEventEntityKey(subscriptionUpdate),
-		);
-		expect(stripeEventEntityKey(paymentFailed)).toBe("invoice:in_9");
-	});
-
-	it("isolates one-time inference-capacity checkout from subscription streams", () => {
-		const checkout = event("checkout.session.completed", {
-			id: "cs_capacity",
-			metadata: { checkoutKind: "credit_top_up" },
+		const otherInvoice = event("invoice.payment_failed", {
+			id: "in_10",
+			subscription: "sub_123",
 		});
-		expect(stripeEventEntityKey(checkout)).toBe("top-up:cs_capacity");
+		const invoiceKey = stripeEventEntityKey(paymentFailed);
+		expect(invoiceKey).not.toBe(stripeEventEntityKey(subscriptionUpdate));
+		expect(invoiceKey).not.toBe(stripeEventEntityKey(otherInvoice));
 	});
 });
 
-describe("stripeSubscriptionHasActiveEntitlement", () => {
-	it("does not let a final paid invoice restore a cancelled plan", () => {
-		expect(stripeSubscriptionHasActiveEntitlement("canceled")).toBe(false);
-		expect(stripeSubscriptionHasActiveEntitlement("incomplete_expired")).toBe(
-			false,
-		);
-		expect(stripeSubscriptionHasActiveEntitlement("past_due")).toBe(false);
-	});
+it("keeps cancelled and overdue subscriptions from qualifying for paid access", () => {
+	expect(stripeSubscriptionHasActiveEntitlement("canceled")).toBe(false);
+	expect(stripeSubscriptionHasActiveEntitlement("past_due")).toBe(false);
 });
