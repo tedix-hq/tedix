@@ -56,6 +56,7 @@ export type ChatApproval = {
 	decision: ApprovalDecision | null;
 	decidedBy?: string;
 	decidedAt?: string;
+	decidedSeq?: number;
 	/** The change applied at once; it never waited for a person. */
 	automatic?: boolean;
 	/** "Approve all like this in this turn" may be offered. */
@@ -168,6 +169,7 @@ export type ChatTurn = {
 	reply: string;
 	replyDeltas?: Array<{ seq: number; text: string }>;
 	replyThroughSeq?: number;
+	replyDoneSeq?: number;
 	/** When the first word of the reply arrived. */
 	replyStartedAt?: string;
 	replyMessageId: string | null;
@@ -311,6 +313,7 @@ export type WorkspaceChatState = {
 			decision: ApprovalDecision;
 			decidedBy: string;
 			decidedAt: string;
+			decidedSeq: number;
 			automatic?: boolean;
 			expired?: boolean;
 			dependsOnRejected?: boolean;

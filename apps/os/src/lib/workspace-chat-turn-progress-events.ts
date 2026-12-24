@@ -65,6 +65,7 @@ export function reduceTurnProgressEvent(
 				reply: event.text,
 				replyMessageId: event.messageId,
 				replyDone: true,
+				replyDoneSeq: event.seq,
 				replyDeltas: undefined,
 				...(event.usage ? { usage: event.usage, usageSeq: event.seq } : {}),
 				...(event.model ? { model: event.model, modelSeq: event.seq } : {}),
@@ -157,6 +158,7 @@ export function reduceTurnProgressEvent(
 				reply: "",
 				replyDeltas: undefined,
 				replyDone: false,
+				replyDoneSeq: undefined,
 			}));
 		case "turn.finished":
 			return place(event.turnId)((turn) => {

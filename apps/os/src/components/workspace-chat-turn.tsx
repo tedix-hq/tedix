@@ -174,16 +174,24 @@ export function TurnView({
 	// Staged changes are decided on the conversation's review card.
 	const held = turn.approvals.filter((approval) => !approval.staged);
 	const staged = turn.approvals.filter((approval) => approval.staged);
+	const reviewed = staged.filter(
+		(approval) => approval.execution || approval.decision === "deny",
+	);
 	const reviewResult =
-		settled &&
-		staged.some(
-			(approval) => approval.execution || approval.decision === "deny",
-		)
+		settled && reviewed.length > 0
 			? staged.map((approval) => ({
 					id: approval.approvalId,
 					text: `${stagedStatus(approval).label}: ${approval.title}`,
 				}))
 			: null;
+	// The final reply can replace a preview that was streamed before approval.
+	const replyDoneSeq = turn.replyDoneSeq;
+	const replyAfterReview =
+		reviewResult &&
+		replyDoneSeq !== undefined &&
+		reviewed.every(
+			({ decidedSeq }) => decidedSeq !== undefined && decidedSeq < replyDoneSeq,
+		);
 	if (turn.importedFrom) {
 		const role = turn.text ? "user" : "assistant";
 		return (
@@ -335,7 +343,7 @@ export function TurnView({
 						{reviewResult.map(({ id, text }) => (
 							<p key={id}>{text}</p>
 						))}
-						{turn.reply ? (
+						{turn.reply && !replyAfterReview ? (
 							<Collapsible>
 								<CollapsibleDefaultTrigger>
 									Reply before review
@@ -346,7 +354,8 @@ export function TurnView({
 							</Collapsible>
 						) : null}
 					</div>
-				) : turn.reply ? (
+				) : null}
+				{turn.reply && (!reviewResult || replyAfterReview) ? (
 					<div
 						className="workspace-chat-prose"
 						data-streaming={!turn.replyDone}
@@ -497,7 +506,11 @@ export function TurnView({
 				<TurnFooter
 					turn={turn}
 					modelLabel={modelLabel}
-					reviewText={reviewResult?.map(({ text }) => text).join("\n")}
+					reviewText={
+						replyAfterReview
+							? undefined
+							: reviewResult?.map(({ text }) => text).join("\n")
+					}
 					onContinue={onContinue}
 					onRetry={sendAgain}
 				/>

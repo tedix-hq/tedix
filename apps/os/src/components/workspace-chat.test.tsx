@@ -1072,6 +1072,89 @@ describe("WorkspaceChat", () => {
 		},
 	);
 
+	it.each(["before", "after"] as const)(
+		"renders the final reply according to whether it was recorded %s the review",
+		(timing) => {
+			const fake = fakeClient("c1");
+			mount(fake);
+			const afterReview = timing === "after";
+			const turnEvent = { at, conversationId: "c1", turnId: "t1" };
+			const reply = afterReview
+				? "The document has been saved."
+				: "Ready for review.";
+
+			const events: WorkspaceChatLedgerEvent[] = [
+				started,
+				{
+					...turnEvent,
+					seq: 2,
+					type: "approval.requested",
+					stepId: "s1",
+					approvalId: "a1",
+					title: "New document",
+					reason: "staged_for_review",
+					staged: { kind: "output", expiresAt: at },
+				},
+				{
+					...turnEvent,
+					seq: 3,
+					type: "assistant.delta",
+					messageId: "t1",
+					text: "Ready for review.",
+				},
+				{
+					...turnEvent,
+					seq: afterReview ? 6 : 4,
+					type: "assistant.done",
+					messageId: "t1",
+					text: reply,
+				},
+				{
+					...turnEvent,
+					seq: afterReview ? 4 : 6,
+					type: "approval.decided",
+					approvalId: "a1",
+					decision: "approve",
+					by: "p",
+				},
+				{
+					...turnEvent,
+					seq: afterReview ? 5 : 7,
+					type: "approval.executed",
+					approvalId: "a1",
+					status: "applied",
+				},
+				{
+					...turnEvent,
+					seq: afterReview ? 7 : 5,
+					type: "turn.finished",
+					status: "done",
+					durationMs: 1000,
+				},
+			];
+			act(() => fake.feed(events.sort((a, b) => a.seq - b.seq)));
+
+			const prose = host.querySelector(
+				".workspace-chat-reply .workspace-chat-prose",
+			);
+			expect(prose?.textContent).toContain("Applied: New document");
+			const disclosure = [...host.querySelectorAll("button")].find(
+				(button) => button.textContent === "Reply before review",
+			);
+			if (afterReview) {
+				expect(disclosure).toBeUndefined();
+				expect(
+					host.querySelector(".workspace-chat-prose[data-streaming='false']")
+						?.textContent,
+				).toContain(reply);
+			} else {
+				expect(disclosure?.getAttribute("aria-expanded")).toBe("false");
+				act(() => disclosure?.click());
+				expect(prose?.textContent).toContain(reply);
+			}
+		},
+	);
+
 	it("names each Approve and Deny button after its item", () => {
 		const fake = fakeClient("c1");
 		mount(fake);
