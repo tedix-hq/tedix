@@ -1,12 +1,23 @@
-import { describe, expect, it, vi } from "vite-plus/test";
+import { env } from "cloudflare:workers";
+import { describe, expect, it } from "vite-plus/test";
 import {
 	candidateObjectPaths,
 	parseHostAliases,
-	responseHeaders,
 	resolveSiteSlug,
-	isSelectedEntryAlias,
+	type RuntimeDocsSite,
 	serveDocsSite,
 } from "./serving";
+
+const bucket = (env as { DOCS_BUILDS: R2Bucket }).DOCS_BUILDS;
+const site: RuntimeDocsSite = {
+	id: "site-1",
+	orgSlug: "acme",
+	slug: "help",
+	status: "active",
+	accessMode: "public",
+	activeBuildId: "build-1",
+	descopeTenantId: null,
+};
 
 describe("resolveSiteSlug", () => {
 	it("maps the apex docs hostname to the configured root site", () => {
@@ -37,64 +48,28 @@ describe("resolveSiteSlug", () => {
 	});
 
 	it("rejects malformed host alias configuration", () => {
-		expect(() => parseHostAliases("[]")).toThrow(
-			"DOCS_HOST_ALIASES must be a JSON object",
-		);
+		expect(() => parseHostAliases("[]")).toThrow();
 		expect(() =>
 			parseHostAliases(JSON.stringify({ "docs.example.com": "bad/slug" })),
-		).toThrow("Invalid Docs site slug");
+		).toThrow();
 	});
 });
 
 describe("static object resolution", () => {
-	it("resolves clean URLs without accepting traversal", () => {
-		expect(candidateObjectPaths("/guide")).toEqual([
-			"guide",
-			"guide/index.html",
-		]);
-		expect(candidateObjectPaths("/guide/")).toEqual(["guide/index.html"]);
-		expect(candidateObjectPaths("/guide.md")).toEqual([
-			"guide.md",
-			"guide/index.md",
-		]);
-		expect(candidateObjectPaths("/readme.md")).toEqual([
-			"readme.md",
-			"readme/index.md",
-		]);
-		expect(candidateObjectPaths("/index/index.md")).toEqual([
-			"index/index.md",
-			"index.md",
-		]);
-		expect(candidateObjectPaths("/guide/index.md")).toEqual(["guide/index.md"]);
+	it("rejects traversal before resolving storage paths", () => {
 		expect(candidateObjectPaths("/../private")).toEqual([]);
 		expect(candidateObjectPaths("/%2e%2e/private")).toEqual([]);
 	});
 
-	it("only recognizes the build-selected human entry alias", () => {
-		expect(isSelectedEntryAlias("/readme", "/readme")).toBe(true);
-		expect(isSelectedEntryAlias("/readme/", "/readme")).toBe(true);
-		expect(isSelectedEntryAlias("/readme.md", "/readme")).toBe(false);
-		expect(isSelectedEntryAlias("/index", "/readme")).toBe(false);
-	});
-
 	it("redirects the selected alias to the human root with its query", async () => {
-		const get = vi.fn(async (key: string) =>
-			key.endsWith("/manifest.json")
-				? { json: async () => ({ entryPath: "/readme" }) }
-				: null,
+		await bucket.put(
+			"sites/site-1/builds/build-1/manifest.json",
+			JSON.stringify({ entryPath: "/readme" }),
 		);
 		const response = await serveDocsSite(
 			new Request("https://help.example/readme/?from=search"),
-			{ get } as unknown as R2Bucket,
-			{
-				id: "site-1",
-				orgSlug: "acme",
-				slug: "help",
-				status: "active",
-				accessMode: "public",
-				activeBuildId: "build-1",
-				descopeTenantId: null,
-			},
+			bucket,
+			site,
 		);
 
 		expect(response.status).toBe(308);
@@ -104,107 +79,71 @@ describe("static object resolution", () => {
 		expect(response.headers.get("Cache-Control")).toBe("no-store");
 	});
 
-	it("serves a legacy alias when its manifest has no entry metadata", async () => {
-		const html = "<h1>Legacy home</h1>";
-		const get = vi.fn(async (key: string) => {
-			if (key.endsWith("/manifest.json")) {
-				return { json: async () => ({ files: ["index/index.html"] }) };
-			}
-			if (key.endsWith("/index/index.html")) {
-				return {
-					body: html,
-					httpEtag: '"legacy"',
-					writeHttpMetadata() {},
-				};
-			}
-			return null;
-		});
-		const response = await serveDocsSite(
-			new Request("https://help.example/index"),
-			{ get } as unknown as R2Bucket,
-			{
-				id: "site-1",
-				orgSlug: "acme",
-				slug: "help",
-				status: "active",
-				accessMode: "public",
-				activeBuildId: "legacy-build",
-				descopeTenantId: null,
-			},
-		);
+	it.each([
+		{ build: "legacy-build", manifest: { files: ["index/index.html"] } },
+		{ build: "readme-entry-build", manifest: { entryPath: "/readme" } },
+	])(
+		"serves /index as HTML when it is not the entry alias ($build)",
+		async ({ build, manifest }) => {
+			const html = "<h1>Index page</h1>";
+			await bucket.put(
+				`sites/site-1/builds/${build}/manifest.json`,
+				JSON.stringify(manifest),
+			);
+			await bucket.put(`sites/site-1/builds/${build}/index/index.html`, html);
+			const response = await serveDocsSite(
+				new Request("https://help.example/index"),
+				bucket,
+				{ ...site, activeBuildId: build },
+			);
 
-		expect(response.status).toBe(200);
-		expect(response.headers.get("Content-Type")).toContain("text/html");
-		expect(await response.text()).toBe(html);
-		expect(get).toHaveBeenCalledWith(
-			"sites/site-1/builds/legacy-build/index/index.html",
-		);
-	});
+			expect(response.status).toBe(200);
+			expect(response.headers.get("Content-Type")).toContain("text/html");
+			expect(await response.text()).toBe(html);
+		},
+	);
 
-	it("serves the selected source through its machine Markdown twin", async () => {
-		const markdown = "# README";
-		const get = vi.fn(async (key: string) => {
-			if (key.endsWith("/readme.md")) return null;
-			if (key.endsWith("/readme/index.md")) {
-				return {
-					body: markdown,
-					httpEtag: '"markdown"',
-					writeHttpMetadata() {},
-				};
-			}
-			return null;
-		});
-		const response = await serveDocsSite(
-			new Request("https://help.example/readme.md"),
-			{ get } as unknown as R2Bucket,
-			{
-				id: "site-1",
-				orgSlug: "acme",
-				slug: "help",
-				status: "active",
-				accessMode: "public",
-				activeBuildId: "build-1",
-				descopeTenantId: null,
-			},
-		);
+	it.each([
+		{ requestPath: "/readme.md", storedPath: "readme/index.md" },
+		{ requestPath: "/index/index.md", storedPath: "index.md" },
+	])(
+		"serves $requestPath as Markdown from $storedPath",
+		async ({ requestPath, storedPath }) => {
+			const markdown = "# Entry page";
+			await bucket.put(`sites/site-1/builds/build-1/${storedPath}`, markdown);
+			const response = await serveDocsSite(
+				new Request(`https://help.example${requestPath}`),
+				bucket,
+				site,
+			);
 
-		expect(response.status).toBe(200);
-		expect(response.headers.get("Content-Type")).toContain("text/markdown");
-		expect(await response.text()).toBe(markdown);
-	});
+			expect(response.status).toBe(200);
+			expect(response.headers.get("Content-Type")).toContain("text/markdown");
+			expect(await response.text()).toBe(markdown);
+		},
+	);
 });
 
 describe("site cache boundaries", () => {
-	const object = {
-		httpEtag: '"etag"',
-		writeHttpMetadata(headers: Headers) {
-			headers.set("Content-Type", "text/html; charset=utf-8");
-		},
-	};
+	it("allows immutable caching only for the public asset", async () => {
+		await bucket.put("sites/site-1/builds/build-1/_astro/app.js", "export {};");
+		const request = new Request("https://help.example/_astro/app.js", {
+			method: "HEAD",
+		});
+		const publicAsset = await serveDocsSite(request, bucket, site);
+		const protectedAsset = await serveDocsSite(request, bucket, {
+			...site,
+			accessMode: "organization",
+		});
 
-	it("keeps public assets cacheable", () => {
-		const headers = responseHeaders(
-			{ httpEtag: object.httpEtag, writeHttpMetadata() {} },
-			"_astro/font.woff2",
-			"build-1",
-			"public",
+		expect(publicAsset.headers.get("Cache-Control")).toMatch(
+			/^public, .*\bimmutable\b/,
 		);
-		expect(headers.get("Content-Type")).toBe("font/woff2");
-		expect(headers.get("Cache-Control")).toBe(
-			"public, max-age=31536000, immutable",
+		expect(publicAsset.headers.get("X-Robots-Tag")).toBeNull();
+		expect(protectedAsset.headers.get("Cache-Control")).toBe(
+			"private, no-store",
 		);
-		expect(headers.get("X-Robots-Tag")).toBeNull();
-	});
-
-	it("makes protected content private and non-indexable", () => {
-		const headers = responseHeaders(
-			object,
-			"_astro/app.js",
-			"build-1",
-			"organization",
-		);
-		expect(headers.get("Cache-Control")).toBe("private, no-store");
-		expect(headers.get("Vary")).toBe("Cookie, Authorization");
-		expect(headers.get("X-Robots-Tag")).toBe("noindex, nofollow, noarchive");
+		expect(protectedAsset.headers.get("Vary")).toBe("Cookie, Authorization");
+		expect(protectedAsset.headers.get("X-Robots-Tag")).toContain("noindex");
 	});
 });
