@@ -2,15 +2,13 @@
 
 import { and, desc, gte, isNull, lt, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { likeText } from "../../core-store/dialect";
-import { tediCallCosts } from "../../schema/tedi-usage";
+import { tediCallCosts } from "../../schema-pg/core";
 import {
 	effectiveCallCostsRelation,
 	reviewedCostMicros,
 	sourceRetiredProjection,
 } from "./effective-call-costs";
-import { wholeSum } from "./provider-health-sql";
+import { gatewayLogSource, wholeSum } from "./provider-health-sql";
 
 /** Recent source observations, independent of tenant attribution or settlement. */
 export async function getRecentProviderPricingHealth(
@@ -25,7 +23,7 @@ export async function getRecentProviderPricingHealth(
 		throw new Error("Invalid provider pricing health window");
 	// One statement gives totals and bounded examples from the same snapshot.
 	// Window aggregates run over every group BEFORE LIMIT, not only examples.
-	const calls = coreTable(db, tediCallCosts);
+	const calls = tediCallCosts;
 	const observations = db.$with("observations").as(
 		db
 			.select({
@@ -53,7 +51,7 @@ export async function getRecentProviderPricingHealth(
 					gte(calls.snapshotAt, window.sinceInclusive),
 					lt(calls.snapshotAt, window.untilExclusive),
 					sql`${calls.provider} IN ('azure-openai', 'workers-ai')`,
-					sql`(${calls.source} = 'ai-gateway-log' OR ${likeText(db, calls.source, "ai-gateway-log:%")})`,
+					gatewayLogSource(calls.source),
 					isNull(calls.usageKind),
 					sql`${calls.source} NOT IN ('ai-gateway-log:voice-stt', 'ai-gateway-log:voice-tts')`,
 					sql`(${calls.dataQuality} = 'quarantined_no_pricing' OR ${calls.costBasis} = 'unknown' OR ${calls.estimatedCostUsd} IS NULL)`,
@@ -71,10 +69,9 @@ export async function getRecentProviderPricingHealth(
 				deployment: observations.deployment,
 				reason: observations.reason,
 				rowCount: sql<number>`COUNT(*)`.as("row_count"),
-				tokens: wholeSum(
-					db,
-					sql`COALESCE(SUM(${observations.totalTokens}), 0)`,
-				).as("tokens"),
+				tokens: wholeSum(sql`COALESCE(SUM(${observations.totalTokens}), 0)`).as(
+					"tokens",
+				),
 				unattributedCount:
 					sql<number>`SUM(CASE WHEN ${observations.orgId} IS NULL THEN 1 ELSE 0 END)`.as(
 						"unattributed_count",
@@ -113,18 +110,13 @@ export async function getRecentProviderPricingHealth(
 			unreservedCount: grouped.unreservedCount,
 			firstObservedAt: grouped.firstAt,
 			lastObservedAt: grouped.lastAt,
-			totalRows: wholeSum(db, sql`SUM(${grouped.rowCount}) OVER ()`),
-			totalTokens: wholeSum(db, sql`SUM(${grouped.tokens}) OVER ()`),
+			totalRows: wholeSum(sql`SUM(${grouped.rowCount}) OVER ()`),
+			totalTokens: wholeSum(sql`SUM(${grouped.tokens}) OVER ()`),
 			totalUnattributed: wholeSum(
-				db,
 				sql`SUM(${grouped.unattributedCount}) OVER ()`,
 			),
-			totalUnreserved: wholeSum(
-				db,
-				sql`SUM(${grouped.unreservedCount}) OVER ()`,
-			),
+			totalUnreserved: wholeSum(sql`SUM(${grouped.unreservedCount}) OVER ()`),
 			missingRateRows: wholeSum(
-				db,
 				sql`SUM(CASE WHEN ${grouped.reason} = 'missing_rate' THEN ${grouped.rowCount} ELSE 0 END) OVER ()`,
 			),
 			totalGroups: sql<number>`COUNT(*) OVER ()`,
@@ -170,15 +162,12 @@ export async function getRecentProviderPricingHealth(
 		.select({
 			reviewedEstimateRowCount: sql<number>`COUNT(${reviewedCostMicros})`,
 			reviewedEstimateTokens: wholeSum(
-				db,
 				sql`COALESCE(SUM(CASE WHEN ${reviewedCostMicros} IS NOT NULL THEN ${tediCallCosts.totalTokens} ELSE 0 END),0)`,
 			),
 			reviewedEstimateMicros: wholeSum(
-				db,
 				sql`COALESCE(SUM(${reviewedCostMicros}),0)`,
 			),
 			sourceRetiredRowCount: wholeSum(
-				db,
 				sql`COALESCE(SUM(${sourceRetiredProjection}),0)`,
 			),
 		})

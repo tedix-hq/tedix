@@ -1,45 +1,36 @@
 import { sql, type SQLWrapper } from "drizzle-orm";
-import type { DbClient } from "../../client";
-import { coreStore } from "../../core-store/dialect";
-import { sumFlag, wholeSum } from "./provider-health-sql";
+import { wholeSum } from "./provider-health-sql";
 
-export function attributionTotals(
-	db: DbClient,
-	c: {
-		totalTokens: SQLWrapper;
-		ownership: SQLWrapper;
-		expiredObserved: SQLWrapper;
-		billingReservationId: SQLWrapper;
-		disposition: SQLWrapper;
-		chargeMatch: SQLWrapper;
-		holdMatch: SQLWrapper;
-		chargeConflict: SQLWrapper;
-		holdConflict: SQLWrapper;
-	},
-) {
-	const postgres = coreStore(db) === "postgres";
-	const expired = postgres ? sql`${c.expiredObserved} <> 0` : c.expiredObserved;
+export function attributionTotals(c: {
+	totalTokens: SQLWrapper;
+	ownership: SQLWrapper;
+	expiredObserved: SQLWrapper;
+	billingReservationId: SQLWrapper;
+	disposition: SQLWrapper;
+	chargeMatch: SQLWrapper;
+	holdMatch: SQLWrapper;
+	chargeConflict: SQLWrapper;
+	holdConflict: SQLWrapper;
+}) {
+	const expired = sql`${c.expiredObserved} <> 0`;
 	const countWhere = (condition: SQLWrapper) =>
-		sql<number>`COALESCE(SUM(${sumFlag(db, condition)}),0)`;
+		sql<number>`COALESCE(SUM((${condition})::int),0)`;
 	return {
-		invalidTokenRows: sql<number>`COALESCE(SUM(${
-			postgres
-				? sql`CASE WHEN pg_typeof(${c.totalTokens}) NOT IN ('smallint','integer','bigint') OR ${c.totalTokens} < 0 OR ${c.totalTokens} > 9007199254740991 THEN 1 ELSE 0 END`
-				: sql`typeof(${c.totalTokens}) <> 'integer' OR ${c.totalTokens} < 0 OR ${c.totalTokens} > 9007199254740991`
-		}),0)`.as("invalidTokenRows"),
+		invalidTokenRows:
+			sql<number>`COALESCE(SUM(CASE WHEN pg_typeof(${c.totalTokens}) NOT IN ('smallint','integer','bigint') OR ${c.totalTokens} < 0 OR ${c.totalTokens} > 9007199254740991 THEN 1 ELSE 0 END),0)`.as(
+				"invalidTokenRows",
+			),
 		totalRows: sql<number>`COUNT(*)`.as("totalRows"),
-		totalTokens: wholeSum(db, sql`COALESCE(SUM(${c.totalTokens}),0)`).as(
+		totalTokens: wholeSum(sql`COALESCE(SUM(${c.totalTokens}),0)`).as(
 			"totalTokens",
 		),
 		unattributedRows: countWhere(sql`${c.ownership} = 'unproven'`).as(
 			"unattributedRows",
 		),
 		unattributedTokens: wholeSum(
-			db,
 			sql`COALESCE(SUM(CASE WHEN ${c.ownership} = 'unproven' THEN ${c.totalTokens} ELSE 0 END),0)`,
 		).as("unattributedTokens"),
 		expiredObservedRows: wholeSum(
-			db,
 			sql`COALESCE(SUM(${c.expiredObserved}),0)`,
 		).as("expiredObservedRows"),
 		expiredReservations:

@@ -1,18 +1,13 @@
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { createDbClient } from "../../client";
-import { providerExecutionAttempts } from "../../schema/provider-executions";
-import { tediCallCosts } from "../../schema/tedi-usage";
-import { coreTable } from "../../core-store/client";
-import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedPostgres } from "../../test/test-postgres";
-import { schemaDdl } from "../../test/schema-ddl";
-import { billingProviderCostEvidenceVersions } from "../../schema/billing-provider-costs";
 import {
-	billingUsageReservations,
+	billingProviderCostEvidenceVersions,
 	billingUsageCharges,
 	billingUsageQuarantines,
-} from "../../schema/billing-usage";
+	billingUsageReservations,
+	providerExecutionAttempts,
+	tediCallCosts,
+} from "../../schema-pg/core";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { getBillingSettlementHealth } from "./health";
 import { getRecentProviderAttributionHealth } from "./provider-attribution-health";
 import { getRecentProviderPricingHealth } from "./provider-pricing-health";
@@ -36,7 +31,7 @@ async function seedSettlementHealth(
 		);
 	}
 	for (const id of ["recent", "wallet", "wallet-again"]) {
-		await db.insert(coreTable(db, providerExecutionAttempts)).values({
+		await db.insert(providerExecutionAttempts).values({
 			id,
 			organizationId: "org",
 			source: "kernel",
@@ -117,53 +112,6 @@ it("reads settlement health on Postgres without duplicating holds or changing th
 	await expectSettlementHealth(db);
 });
 
-it("reads settlement health through D1 covering indexes", async () => {
-	const { db, sqlite, insert } = d1Fixture();
-	onTestFinished(() => sqlite.close());
-	await seedSettlementHealth(db, insert);
-	const plans: string[] = [];
-	const observedDb = createDbClient(
-		createD1Facade({
-			prepare(query) {
-				plans.push(
-					...sqlite
-						.prepare(`EXPLAIN QUERY PLAN ${query}`)
-						.all(...Array((query.match(/\?/g) ?? []).length).fill(null))
-						.map((row) => String(row.detail)),
-				);
-				return sqlite.prepare(query);
-			},
-			exec: (query) => sqlite.exec(query),
-		}),
-	);
-	await expectSettlementHealth(observedDb);
-	for (const index of [
-		"idx_billing_reservation_newest",
-		"idx_provider_execution_authorized",
-		"idx_call_costs_reservation_health",
-		"idx_billing_charge_created",
-	]) {
-		expect(plans.join(" | ")).toContain(`USING COVERING INDEX ${index}`);
-	}
-	expect(plans.join(" | ")).not.toMatch(/SCAN tedi_call_costs/);
-});
-
-function d1Fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF");
-	for (const table of [
-		tediCallCosts,
-		billingUsageReservations,
-		billingUsageCharges,
-		billingUsageQuarantines,
-		providerExecutionAttempts,
-		billingProviderCostEvidenceVersions,
-	])
-		sqlite.exec(schemaDdl(table));
-	const db = createDbClient(createD1Facade(sqlite));
-	return { db, sqlite, insert: costInserter(db) };
-}
-
 function costInserter(
 	db: Awaited<ReturnType<typeof createMigratedPostgres>>["db"],
 ) {
@@ -172,7 +120,7 @@ function costInserter(
 		patch: Partial<typeof tediCallCosts.$inferInsert> = {},
 	) => {
 		seq++;
-		await db.insert(coreTable(db, tediCallCosts)).values({
+		await db.insert(tediCallCosts).values({
 			id: `row-${seq}`,
 			gatewayLogId: `log-${seq}`,
 			gatewayId: "gateway",
@@ -344,7 +292,7 @@ async function reservation(
 	organizationId = "org",
 	createdAt?: string,
 ) {
-	await db.insert(coreTable(db, billingUsageReservations)).values({
+	await db.insert(billingUsageReservations).values({
 		id,
 		createdAt,
 		organizationId,
@@ -366,7 +314,7 @@ async function charge(
 	organizationId = "org",
 	createdAt?: string,
 ) {
-	await db.insert(coreTable(db, billingUsageCharges)).values({
+	await db.insert(billingUsageCharges).values({
 		id: `charge-${log}`,
 		createdAt,
 		organizationId,
@@ -386,7 +334,7 @@ async function hold(
 	sourceSnapshotAt = window.sinceInclusive,
 	createdAt?: string,
 ) {
-	await db.insert(coreTable(db, billingUsageQuarantines)).values({
+	await db.insert(billingUsageQuarantines).values({
 		id: `hold-${log}`,
 		createdAt,
 		gatewayLogId: log,
@@ -454,7 +402,7 @@ describe("recent platform attribution coverage", () => {
 	it("counts positive observations only and preserves late-charge precedence without receipt fanout", async () => {
 		const { db, insert } = await fixture();
 		await reservation(db, "unused");
-		await db.insert(coreTable(db, providerExecutionAttempts)).values({
+		await db.insert(providerExecutionAttempts).values({
 			id: "admission-only",
 			organizationId: "org",
 			source: "kernel",
@@ -676,16 +624,6 @@ describe("attribution window and source numeric integrity", () => {
 			),
 		).rejects.toMatchObject({ code: "22P02" });
 	});
-	it("rejects fractional tokens read from legacy SQLite storage", async () => {
-		const { db, sqlite, insert } = d1Fixture();
-		onTestFinished(() => sqlite.close());
-		await reservation(db, "r");
-		await insert({ orgId: "org", billingReservationId: "r", totalTokens: 1 });
-		sqlite.exec("UPDATE tedi_call_costs SET total_tokens=1.5");
-		await expect(
-			getRecentProviderAttributionHealth(db, window),
-		).rejects.toThrow("Invalid provider attribution health source tokens");
-	});
 	it("accepts a positive exact safe integer boundary", async () => {
 		const { db, insert } = await fixture();
 		await insert({ totalTokens: Number.MAX_SAFE_INTEGER });
@@ -697,7 +635,7 @@ describe("attribution window and source numeric integrity", () => {
 
 it("returns provider health totals as numbers on Postgres, where SUM(bigint) is numeric", async () => {
 	const { db, close } = await createMigratedPostgres();
-	await db.insert(coreTable(db, tediCallCosts)).values({
+	await db.insert(tediCallCosts).values({
 		id: "row-1",
 		gatewayLogId: "log-1",
 		gatewayId: "gateway",

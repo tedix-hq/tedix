@@ -12,9 +12,10 @@ import {
 } from "@tedix/api-contract/utils/credit-pricing";
 import type { CreditFxRate } from "@tedix/api-contract/schemas/billing";
 import type { DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { billingPlanVersions as schemaPlanVersions } from "../../schema/billing";
-import { billingCreditConsumptions as schemaConsumptions } from "../../schema/billing-credits";
+import {
+	billingCreditConsumptions as consumptions,
+	billingPlanVersions as planVersions,
+} from "../../schema-pg/core";
 import {
 	listCloudflareDailyCosts,
 	type CloudflareDailyCost,
@@ -93,7 +94,6 @@ function consumptionMeter(row: {
 export async function latestCreditFx(
 	db: DbQueryClient,
 ): Promise<CreditFxRate | null> {
-	const planVersions = coreTable(db, schemaPlanVersions);
 	const rows = await db
 		.select({ creditFx: planVersions.creditFx })
 		.from(planVersions)
@@ -113,7 +113,6 @@ export async function getPlatformCostMargin(
 	db: DbQueryClient,
 	window: { from: string; to: string },
 ): Promise<PlatformCostMargin> {
-	const consumptions = coreTable(db, schemaConsumptions);
 	const [products, charges, fx] = await Promise.all([
 		listCloudflareDailyCosts(db, window.from, window.to),
 		db

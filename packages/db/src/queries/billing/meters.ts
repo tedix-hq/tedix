@@ -22,19 +22,17 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { DYNAMIC_WORKER_PROVIDER } from "@tedix/api-contract/utils/credit-pricing";
 import { and, eq, gt, gte, inArray, isNull, lt, lte, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { jsonRead } from "../../core-store/dialect";
-import { billingAccounts as schemaBillingAccounts } from "../../schema/billing";
-import { billingProviderUsage as schemaBillingProviderUsage } from "../../schema/billing-usage";
 import {
-	skillRuns as schemaSkillRuns,
-	skillRunArtifacts as schemaSkillRunArtifacts,
-} from "../../schema/cognitive";
-import { kernelToolResults as schemaKernelToolResults } from "../../schema/kernel-tool-results";
-import { tediArtifacts as schemaTediArtifacts } from "../../schema/tedi-artifacts";
-import { runtimeSubmissions as schemaRuntimeSubmissions } from "../../schema/runtime-submissions";
-import { tedis as schemaTedis } from "../../schema/tedis";
-import { workspaceOutputIndex as schemaWorkspaceOutputIndex } from "../../schema/workspace-feed";
+	billingAccounts,
+	billingProviderUsage as usage,
+	kernelToolResults as toolResults,
+	runtimeSubmissions as submissions,
+	skillRunArtifacts as runArtifacts,
+	skillRuns as runs,
+	tediArtifacts as artifacts,
+	tedis,
+	workspaceOutputIndex as outputs,
+} from "../../schema-pg/core";
 import { buildCreditConsumptionStatements } from "./credit-consumption";
 import { getBillingEntitlement } from "./entitlements";
 import { getChargedCreditsByMeter, METER_CREDIT_KIND } from "./meter-charges";
@@ -59,22 +57,13 @@ export async function getOrgMeterUsage(
 	db: DbClient,
 	input: { organizationId: string; periodStart: string; periodEnd: string },
 ): Promise<OrgMeterUsage> {
-	const usage = coreTable(db, schemaBillingProviderUsage);
-	const submissions = coreTable(db, schemaRuntimeSubmissions);
-	const artifacts = coreTable(db, schemaTediArtifacts);
-	const toolResults = coreTable(db, schemaKernelToolResults);
-	const runArtifacts = coreTable(db, schemaSkillRunArtifacts);
-	const runs = coreTable(db, schemaSkillRuns);
-	const outputs = coreTable(db, schemaWorkspaceOutputIndex);
-	const tedisTable = coreTable(db, schemaTedis);
-
 	// One flush group writes a `runs` count on each of its anonymous/named
 	// rows; group on the shared provider usage id prefix so it counts once.
 	const groupRef = sql`replace(replace(${usage.providerUsageId}, ':anonymous', ''), ':named', '')`;
 	const toolRunGroups = db.$with("meter_tool_run_groups").as(
 		db
 			.select({
-				runs: sql<number>`MAX(${jsonRead(db, usage.metadata, ["runs"], "number")})`.as(
+				runs: sql<number>`MAX(CASE WHEN jsonb_typeof(${usage.metadata} -> 'runs') = 'number' THEN (${usage.metadata} ->> 'runs')::numeric END)`.as(
 					"runs",
 				),
 			})
@@ -147,11 +136,11 @@ export async function getOrgMeterUsage(
 			.where(eq(outputs.organizationId, input.organizationId)),
 		db
 			.select({ total: sql<number>`COUNT(*)` })
-			.from(tedisTable)
+			.from(tedis)
 			.where(
 				and(
-					eq(tedisTable.organizationId, input.organizationId),
-					isNull(tedisTable.retiredAt),
+					eq(tedis.organizationId, input.organizationId),
+					isNull(tedis.retiredAt),
 				),
 			),
 	]);
@@ -208,15 +197,14 @@ export async function listBillingAccountsForMeterSettlement(
 	db: DbClient,
 	now: string,
 ): Promise<{ organizationId: string }[]> {
-	const accounts = coreTable(db, schemaBillingAccounts);
 	return db
-		.select({ organizationId: accounts.organizationId })
-		.from(accounts)
+		.select({ organizationId: billingAccounts.organizationId })
+		.from(billingAccounts)
 		.where(
 			and(
-				inArray(accounts.status, ["trial", "active"]),
-				lte(accounts.periodStart, now),
-				gt(accounts.periodEnd, now),
+				inArray(billingAccounts.status, ["trial", "active"]),
+				lte(billingAccounts.periodStart, now),
+				gt(billingAccounts.periodEnd, now),
 			),
 		);
 }

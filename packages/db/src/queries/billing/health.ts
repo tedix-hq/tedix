@@ -1,16 +1,12 @@
 import { and, eq, gte, isNotNull, notExists, sql } from "drizzle-orm";
-import { union } from "drizzle-orm/sqlite-core";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
 import {
-	anyBillingReservation,
-	billingUsageCharges as schemaBillingUsageCharges,
-	billingUsageQuarantines as schemaBillingUsageQuarantines,
-	billingUsageReservations as schemaBillingUsageReservations,
-} from "../../schema/billing-usage";
-import { providerExecutionAttempts as schemaProviderExecutionAttempts } from "../../schema/provider-executions";
-import { tediCallCosts } from "../../schema/tedi-usage";
+	billingUsageCharges as chargesTable,
+	billingUsageQuarantines as quarantinesTable,
+	billingUsageReservations as reservationsTable,
+	providerExecutionAttempts as attemptsTable,
+	tediCallCosts as callsTable,
+} from "../../schema-pg/core";
 
 export interface BillingSettlementHealth {
 	unsettledReservedSuccessCount: number;
@@ -30,24 +26,12 @@ export async function getBillingSettlementHealth(
 	since24h: string,
 	unsettledSince: string,
 ): Promise<BillingSettlementHealth> {
-	const postgres = coreStore(db) === "postgres";
-	const reservationsTable = coreTable(db, schemaBillingUsageReservations);
-	const attemptsTable = coreTable(db, schemaProviderExecutionAttempts);
-	const callsTable = coreTable(db, tediCallCosts);
-	const chargesTable = coreTable(db, schemaBillingUsageCharges);
-	const quarantinesTable = coreTable(db, schemaBillingUsageQuarantines);
 	const recentReservations = db
 		.select({ id: sql<string>`${reservationsTable.id}`.as("id") })
-		.from(
-			postgres
-				? sql`${reservationsTable}`
-				: sql`${reservationsTable} INDEXED BY idx_billing_reservation_newest`,
-		)
+		.from(reservationsTable)
 		.where(
 			and(
-				postgres
-					? sql`${reservationsTable.createdAt} >= ''`
-					: anyBillingReservation,
+				sql`${reservationsTable.createdAt} >= ''`,
 				gte(reservationsTable.createdAt, unsettledSince),
 			),
 		);
@@ -63,10 +47,10 @@ export async function getBillingSettlementHealth(
 			),
 		);
 	// UNION counts a call once even when its hold has both kinds of evidence.
-	const recentReservationIds = union(recentReservations, recentWalletHolds).as(
-		"recent_reservation_ids",
-	);
-	// One D1 batch reads every figure from the same snapshot.
+	const recentReservationIds = recentReservations
+		.union(recentWalletHolds)
+		.as("recent_reservation_ids");
+	// Read all settlement figures in one batch.
 	const [calls, charges, quarantines] = await db.batch([
 		db
 			.select({
@@ -78,8 +62,6 @@ export async function getBillingSettlementHealth(
 				),
 			})
 			.from(recentReservationIds)
-			// CROSS JOIN keeps recent holds outside the call lookup in SQLite's
-			// loop order; an inner join may start with the entire call history.
 			.crossJoin(callsTable)
 			.where(
 				and(

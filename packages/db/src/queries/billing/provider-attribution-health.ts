@@ -2,20 +2,18 @@
 
 import { and, desc, eq, exists, gte, isNull, lt, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { booleanValue, likeText } from "../../core-store/dialect";
 import {
-	billingUsageCharges as schemaBillingUsageCharges,
-	billingUsageQuarantines as schemaBillingUsageQuarantines,
-	billingUsageReservations as schemaBillingUsageReservations,
-} from "../../schema/billing-usage";
-import { providerExecutionAttempts as schemaProviderExecutionAttempts } from "../../schema/provider-executions";
-import { tediCallCosts } from "../../schema/tedi-usage";
+	billingUsageCharges as charges,
+	billingUsageQuarantines as quarantines,
+	billingUsageReservations as reservations,
+	providerExecutionAttempts as attempts,
+	tediCallCosts as call,
+} from "../../schema-pg/core";
 import {
 	attributionTotals,
 	formatAttributionHealth,
 } from "./provider-attribution-aggregates";
-import { notSame, wholeSum } from "./provider-health-sql";
+import { gatewayLogSource, notSame, wholeSum } from "./provider-health-sql";
 
 /** Platform-only token observations: ownership, pricing and receipt coverage are separate. */
 export async function getRecentProviderAttributionHealth(
@@ -32,11 +30,6 @@ export async function getRecentProviderAttributionHealth(
 		throw new Error("Invalid provider attribution health window");
 	const sinceInclusive = new Date(sinceMs).toISOString();
 	const untilExclusive = new Date(untilMs).toISOString();
-	const call = coreTable(db, tediCallCosts);
-	const reservations = coreTable(db, schemaBillingUsageReservations);
-	const attempts = coreTable(db, schemaProviderExecutionAttempts);
-	const charges = coreTable(db, schemaBillingUsageCharges);
-	const quarantines = coreTable(db, schemaBillingUsageQuarantines);
 	const observations = db.$with("observations").as(
 		db
 			.select({
@@ -110,7 +103,7 @@ export async function getRecentProviderAttributionHealth(
 						.where(
 							and(
 								eq(charges.gatewayLogId, call.gatewayLogId),
-								sql`(${notSame(db, charges.reservationId, call.billingReservationId)} OR ${notSame(db, charges.organizationId, call.orgId)})`,
+								sql`(${notSame(charges.reservationId, call.billingReservationId)} OR ${notSame(charges.organizationId, call.orgId)})`,
 							),
 						),
 				).as("charge_conflict"),
@@ -133,7 +126,7 @@ export async function getRecentProviderAttributionHealth(
 						.where(
 							and(
 								eq(quarantines.gatewayLogId, call.gatewayLogId),
-								sql`(${notSame(db, quarantines.organizationId, call.orgId)} OR ${quarantines.organizationId} IS NULL OR ${notSame(db, quarantines.sourceSnapshotAt, call.snapshotAt)})`,
+								sql`(${notSame(quarantines.organizationId, call.orgId)} OR ${quarantines.organizationId} IS NULL OR ${notSame(quarantines.sourceSnapshotAt, call.snapshotAt)})`,
 							),
 						),
 				).as("hold_conflict"),
@@ -144,7 +137,7 @@ export async function getRecentProviderAttributionHealth(
 					gte(call.snapshotAt, sinceInclusive),
 					lt(call.snapshotAt, untilExclusive),
 					sql`${call.provider} IN ('azure-openai','workers-ai')`,
-					sql`(${call.source} = 'ai-gateway-log' OR ${likeText(db, call.source, "ai-gateway-log:%")})`,
+					gatewayLogSource(call.source),
 					isNull(call.usageKind),
 					sql`${call.source} NOT IN ('ai-gateway-log:voice-stt','ai-gateway-log:voice-tts')`,
 				),
@@ -164,7 +157,7 @@ export async function getRecentProviderAttributionHealth(
 				holdMatch: o.holdMatch,
 				holdConflict: o.holdConflict,
 				expiredObserved:
-					sql<number>`CASE WHEN ${o.expiredMatch} AND ${o.success} = ${booleanValue(db, true)} AND ${o.totalTokens} > 0 THEN 1 ELSE 0 END`.as(
+					sql<number>`CASE WHEN ${o.expiredMatch} AND ${o.success} = true AND ${o.totalTokens} > 0 THEN 1 ELSE 0 END`.as(
 						"expired_observed",
 					),
 				disposition: sql<string>`CASE
@@ -185,16 +178,12 @@ export async function getRecentProviderAttributionHealth(
 				pricing: c.pricing,
 				disposition: c.disposition,
 				rowCount: sql<number>`COUNT(*)`.as("row_count"),
-				tokens: wholeSum(db, sql`COALESCE(SUM(${c.totalTokens}),0)`).as(
-					"tokens",
-				),
+				tokens: wholeSum(sql`COALESCE(SUM(${c.totalTokens}),0)`).as("tokens"),
 			})
 			.from(c)
 			.groupBy(c.provider, c.ownership, c.pricing, c.disposition),
 	);
-	const totals = db
-		.$with("totals")
-		.as(db.select(attributionTotals(db, c)).from(c));
+	const totals = db.$with("totals").as(db.select(attributionTotals(c)).from(c));
 	const rows = await db
 		.with(observations, classified, grouped, totals)
 		.select({

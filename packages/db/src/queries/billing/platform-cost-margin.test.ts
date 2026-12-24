@@ -1,12 +1,11 @@
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
-import { organizations } from "../../schema/organizations";
 import { describe, expect, it } from "vite-plus/test";
-import { coreTable } from "../../core-store/client";
-import { createDbQueryClient, type DbQueryClient } from "../../query-client";
-import { billingPlanVersions } from "../../schema/billing";
-import { billingCreditConsumptions } from "../../schema/billing-credits";
-import { billingCloudflareDailyCosts } from "../../schema/billing-provider-costs";
-import { createD1Facade } from "../../test/d1-facade";
+import type { DbQueryClient } from "../../query-client";
+import {
+	billingCloudflareDailyCosts,
+	billingCreditConsumptions,
+	billingPlanVersions as planVersions,
+	organizations,
+} from "../../schema-pg/core";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { getPlatformCostMargin } from "./platform-cost-margin";
 
@@ -40,9 +39,8 @@ describe("platform cost margin", () => {
 		const fixture = await postgresFixture();
 		const { db } = fixture;
 		try {
-			const planVersions = coreTable(db, billingPlanVersions);
 			await db.delete(planVersions);
-			await db.insert(coreTable(db, organizations)).values([
+			await db.insert(organizations).values([
 				{ id: "customer", name: "Customer", slug: "customer" },
 				{ id: "internal", name: "Internal", slug: "internal" },
 			]);
@@ -62,7 +60,7 @@ describe("platform cost margin", () => {
 					asOf: "2026-11-01",
 				},
 			});
-			await db.insert(coreTable(db, billingCreditConsumptions)).values(
+			await db.insert(billingCreditConsumptions).values(
 				(
 					[
 						[
@@ -104,7 +102,7 @@ describe("platform cost margin", () => {
 					createdAt,
 				})),
 			);
-			await db.insert(coreTable(db, billingCloudflareDailyCosts)).values(
+			await db.insert(billingCloudflareDailyCosts).values(
 				(
 					[
 						["Dynamic Workers", 625_000],
@@ -154,31 +152,6 @@ describe("platform cost margin", () => {
 			);
 		} finally {
 			await fixture.close();
-		}
-	});
-
-	it("drives the D1 credit window from its created_at index", async () => {
-		const sqlite = createMigratedSqlite();
-		let creditRead = "";
-		const db = createDbQueryClient(
-			createD1Facade(sqlite, {
-				onPrepare(query) {
-					if (isCreditRead(query)) creditRead = query;
-				},
-			}),
-		);
-		try {
-			await getPlatformCostMargin(db, { from: "2026-11-01", to: "2026-11-30" });
-			const plan = sqlite
-				.prepare(`EXPLAIN QUERY PLAN ${creditRead}`)
-				.all(...Array((creditRead.match(/\?/g) ?? []).length).fill(null))
-				.map((row) => String(row.detail))
-				.join("\n");
-			expect(plan).toMatch(
-				/SEARCH billing_credit_consumptions USING INDEX idx_billing_credit_consumption_created \(created_at>\? AND created_at<\?\)/,
-			);
-		} finally {
-			sqlite.close();
 		}
 	});
 });
