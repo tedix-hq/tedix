@@ -3,18 +3,12 @@ import { agentHarnessName as providerName } from "@tedix/api-contract/utils/agen
 import { CREDIT_VALUE_EUR_MICROS } from "@tedix/api-contract/utils/credit-pricing";
 import { creditsName, totals } from "./data";
 
-export const cloudflareName = "Cloudflare";
-
 export function usageChartData(
 	usage: AgentUsage,
-	hourly: boolean,
+	chartHourly: boolean,
 	showCost: boolean,
 ) {
 	const summary = totals(usage.groups);
-	const cloudflare = showCost ? usage.cloudflare : undefined;
-	const incompleteCloudflareDays = new Set(cloudflare?.incompleteDays);
-	const chartHourly =
-		hourly && !cloudflare?.rows.length && incompleteCloudflareDays.size === 0;
 	const bucketKey = (bucket: string) => bucket.slice(0, chartHourly ? 13 : 10);
 	const creditCount = usage.credits.reduce((sum, row) => sum + row.credits, 0);
 	const usdPerCredit = usage.creditFx
@@ -39,7 +33,6 @@ export function usageChartData(
 		new Set([
 			...usage.groups.map((row) => providerName(row.harness)),
 			...(showCost && creditCost !== null ? [creditsName] : []),
-			...(cloudflare?.rows.length ? [cloudflareName] : []),
 		]),
 	).sort();
 	const buckets = new Map<string, Map<string, number>>();
@@ -71,45 +64,28 @@ export function usageChartData(
 				);
 		}
 	}
-	const dailyCloudflare = new Map<string, number>();
-	for (const row of cloudflare?.rows ?? [])
-		dailyCloudflare.set(
-			row.day,
-			(dailyCloudflare.get(row.day) ?? 0) + row.costMicros,
-		);
-	for (const [day, costMicros] of dailyCloudflare)
-		buckets.get(day)?.set(cloudflareName, costMicros / 1_000_000);
 	const shares = new Map<string, number>();
 	const bars = Array.from(buckets, ([bucket, values]) => {
-		let positive = 0;
-		let negative = 0;
+		let amount = 0;
 		for (const [provider, value] of values) {
-			if (value < 0) negative += value;
-			else {
-				shares.set(provider, (shares.get(provider) ?? 0) + value);
-				positive += value;
-			}
+			shares.set(provider, (shares.get(provider) ?? 0) + value);
+			amount += value;
 		}
-		return { bucket, values, positive, negative };
+		return { bucket, values, amount };
 	});
-	const max = Math.max(0, ...bars.map((bar) => bar.positive));
-	const min = Math.min(0, ...bars.map((bar) => bar.negative));
-	const range = max - min;
-	const total = bars.reduce((sum, bar) => sum + bar.positive, 0);
+	const max = Math.max(0, ...bars.map((bar) => bar.amount));
+	const total = bars.reduce((sum, bar) => sum + bar.amount, 0);
 	return {
 		summary,
 		creditCount,
 		creditCost,
 		totalCost,
 		chart: {
-			incompleteCloudflareDays,
 			chartHourly,
 			series,
 			shares,
 			bars,
 			max,
-			min,
-			range,
 			total,
 		},
 	};

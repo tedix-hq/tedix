@@ -37,8 +37,12 @@ export function PlanLimits({ usage }: { usage: AgentUsage }) {
 		<section aria-label="Plan limits" className="divide-y divide-kumo-hairline">
 			<div className="grid gap-2 py-4">
 				<h2 className="type-tedix-section font-semibold">
-					Plan usage not linked to recorded runs
+					Shared account usage
 				</h2>
+				<p className="type-tedix-body text-kumo-subtle">
+					Allowance changes cover the whole account. Differences from Tedix run
+					estimates cannot be attributed to a person or a run.
+				</p>
 				{usage.planMovement?.length ? (
 					<ul className="grid gap-2 type-tedix-body">
 						{usage.planMovement.map((movement) => (
@@ -57,10 +61,11 @@ export function PlanLimits({ usage }: { usage: AgentUsage }) {
 								used
 								{" · "}
 								{movement.unexplainedUsd === null
-									? "Plan price unavailable"
-									: `${formatUsd(movement.unexplainedUsd)} difference (${formatUsd(movement.observedUsd)} estimated plan use, ${formatUsd(movement.recordedAttemptCostUsd)} recorded on runs)`}
+									? "Difference unavailable"
+									: `${formatUsd(movement.unexplainedUsd)} difference`}
+								{` · ${formatUsd(movement.observedUsd)} estimated plan use · ${formatUsd(movement.recordedAttemptCostUsd)} on priced Tedix runs`}
 								{movement.unpricedAttempts > 0 &&
-									` · ${movement.unpricedAttempts} runs without recorded costs`}
+									` · ${formatCount(movement.unpricedAttempts)} runs without recorded costs`}
 								<div className="type-tedix-caption text-kumo-subtle">
 									{formatDateTime(movement.from)} to{" "}
 									{formatDateTime(movement.to)}
@@ -70,7 +75,9 @@ export function PlanLimits({ usage }: { usage: AgentUsage }) {
 					</ul>
 				) : (
 					<p className="type-tedix-body text-kumo-subtle">
-						No comparable plan increases observed in this period.
+						{usage.planMovement
+							? "No comparable plan increases observed in this period."
+							: "Plan comparisons unavailable."}
 					</p>
 				)}
 			</div>

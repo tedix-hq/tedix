@@ -73,7 +73,7 @@ export function ComputePage({
 		>
 			<PageShell
 				title="Usage"
-				description="What your agents used and what it cost, by model and provider."
+				description="Tedix-managed runs, estimated costs and shared account usage."
 				actions={
 					permissions.includes("billing:manage") && (
 						<Button
@@ -170,6 +170,7 @@ export function ComputePage({
 						usage={usage.data}
 						mode={mode}
 						hourly={period === "24h"}
+						onSectionChange={setSection}
 						canManageRouting={permissions.includes("settings:manage")}
 					/>
 				)}

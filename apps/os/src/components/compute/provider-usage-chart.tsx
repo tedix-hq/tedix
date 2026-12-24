@@ -3,7 +3,7 @@ import { SettingsSection } from "@/components/kumo/page";
 import { useTheme } from "@/hooks/use-theme";
 import { formatPercent } from "@/lib/format";
 import { formatUsageBucket, formatUsageValue } from "./usage-formatters";
-import { cloudflareName, type usageChartData } from "./usage-series";
+import type { usageChartData } from "./usage-series";
 
 export function ProviderUsageChart({
 	chart,
@@ -12,17 +12,7 @@ export function ProviderUsageChart({
 	chart: ReturnType<typeof usageChartData>["chart"];
 	mode: "Cost" | "Tokens";
 }) {
-	const {
-		incompleteCloudflareDays,
-		chartHourly,
-		series,
-		shares,
-		bars,
-		max,
-		min,
-		range,
-		total,
-	} = chart;
+	const { chartHourly, series, shares, bars, max, total } = chart;
 	const { theme } = useTheme();
 	const showCost = mode === "Cost";
 	const colors = new Map(
@@ -34,10 +24,10 @@ export function ProviderUsageChart({
 	const label = (bucket: string) => formatUsageBucket(bucket, chartHourly);
 	return (
 		<SettingsSection
-			heading={showCost ? "Cost by provider" : "Tokens by provider"}
+			heading={showCost ? "Estimated cost by provider" : "Tokens by provider"}
 			description={`Each ${chartHourly ? "hour" : "day"} in this period, in UTC.`}
 		>
-			{range > 0 ? (
+			{max > 0 ? (
 				<figure
 					aria-label={`${mode} by provider and ${chartHourly ? "hour" : "day"} (UTC)`}
 				>
@@ -45,12 +35,9 @@ export function ProviderUsageChart({
 						className="flex h-40 items-stretch gap-px border-b border-kumo-hairline pt-1 sm:gap-1"
 						role="list"
 					>
-						{bars.map(({ bucket, values, positive, negative }) => {
+						{bars.map(({ bucket, values, amount }) => {
 							const details = [
 								label(bucket),
-								...(incompleteCloudflareDays.has(bucket)
-									? ["Cloudflare billing pending"]
-									: []),
 								...Array.from(
 									values,
 									([name, value]) =>
@@ -66,11 +53,8 @@ export function ProviderUsageChart({
 									aria-label={details.join(", ")}
 								>
 									<div
-										className="absolute flex w-full flex-col-reverse overflow-hidden rounded-t-sm"
-										style={{
-											bottom: `${(-100 * min) / range}%`,
-											height: `${(100 * positive) / range}%`,
-										}}
+										className="absolute bottom-0 flex w-full flex-col-reverse overflow-hidden rounded-t-sm"
+										style={{ height: `${(100 * amount) / max}%` }}
 									>
 										{series.map((name) => {
 											const value = values.get(name) ?? 0;
@@ -80,23 +64,13 @@ export function ProviderUsageChart({
 														key={name}
 														style={{
 															backgroundColor: colors.get(name),
-															height: `${(100 * value) / positive}%`,
+															height: `${(100 * value) / amount}%`,
 														}}
 													/>
 												)
 											);
 										})}
 									</div>
-									{negative < 0 && (
-										<div
-											className="absolute w-full rounded-b-sm"
-											style={{
-												top: `${(100 * max) / range}%`,
-												height: `${(-100 * negative) / range}%`,
-												backgroundColor: colors.get(cloudflareName),
-											}}
-										/>
-									)}
 								</div>
 							);
 						})}

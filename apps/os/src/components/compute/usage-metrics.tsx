@@ -34,11 +34,21 @@ export function UsageMetrics({
 	usage,
 	mode,
 	hourly,
+	onSectionChange,
 	canManageRouting,
 }: {
-	usage: AgentUsage;
+	usage: AgentUsage & {
+		coverage?: { reason: string; runs: number }[];
+		cacheBreakdown?: {
+			model: string;
+			runs: number;
+			cacheReadUsd: number;
+			cacheWriteUsd: number;
+		}[];
+	};
 	mode: "Cost" | "Tokens";
 	hourly: boolean;
+	onSectionChange: (section: "Providers" | "Limits" | "Models") => void;
 	canManageRouting: boolean;
 }) {
 	const [detail, setDetail] = useState<
@@ -61,6 +71,8 @@ export function UsageMetrics({
 			? models.find((item) => item.model === detail.model)
 			: undefined;
 	const unpriced = summary.runs - summary.priced;
+	const missingCreditRate = creditCount > 0 && creditCost === null;
+	const partial = unpriced > 0 || missingCreditRate;
 	return (
 		<>
 			<TabsContent
@@ -71,17 +83,25 @@ export function UsageMetrics({
 				<MetricGrid appearance="bounded" columns={4}>
 					<MetricItem
 						emphasis="dialog"
-						label={showCost ? "Estimated cost" : "Measured tokens"}
+						label={
+							showCost
+								? partial
+									? "Partial estimate"
+									: "Estimated cost"
+								: "Measured tokens"
+						}
 						value={
 							showCost ? formatUsd(totalCost) : formatCompact(summary.tokens)
 						}
 						description={
-							showCost ? `Agent runs ${formatUsd(summary.cost)}` : undefined
+							showCost
+								? `Run estimates before credits: ${formatUsd(summary.cost)}`
+								: undefined
 						}
 					/>
 					<MetricItem
 						emphasis="dialog"
-						label="Runs"
+						label="Tedix-managed runs"
 						value={formatCount(summary.runs)}
 					/>
 					<MetricItem
@@ -114,10 +134,60 @@ export function UsageMetrics({
 						}
 					/>
 				</MetricGrid>
+				<div className="grid gap-1 type-tedix-body text-kumo-subtle">
+					<p>
+						Overview covers Tedix-managed runs and metered Tedix credits. Shared
+						account bills are separate.
+					</p>
+					{showCost && (
+						<p>
+							{missingCreditRate
+								? "No exchange rate available. The estimate uses priced runs only."
+								: creditCost !== null
+									? "The USD value of credits replaces the corresponding run costs in the estimate."
+									: "Run costs are estimates. Check your provider invoice for actual charges."}
+						</p>
+					)}
+					{unpriced > 0 && (
+						<p>Unpriced runs are excluded from run estimates.</p>
+					)}
+					{usage.coverage?.length ? (
+						<ul aria-label="Run coverage">
+							{usage.coverage.map((row) => (
+								<li key={row.reason}>
+									{formatUnpricedReason(row.reason)}: {formatCount(row.runs)}
+								</li>
+							))}
+						</ul>
+					) : null}
+					<div className="flex flex-wrap gap-x-4">
+						<Button
+							variant="link"
+							size="sm"
+							onClick={() => onSectionChange("Models")}
+						>
+							Models and cache costs
+						</Button>
+						<Button
+							variant="link"
+							size="sm"
+							onClick={() => onSectionChange("Providers")}
+						>
+							Provider billing
+						</Button>
+						<Button
+							variant="link"
+							size="sm"
+							onClick={() => onSectionChange("Limits")}
+						>
+							Balances and plan limits
+						</Button>
+					</div>
+				</div>
 				<ProviderUsageChart chart={chart} mode={mode} />
 				<SettingsSection
 					heading="Top models"
-					description="The models that used the most in this period."
+					description="Open a model breakdown to see how its runs were priced."
 				>
 					<UsageTable
 						label="Top models"
@@ -152,6 +222,36 @@ export function UsageMetrics({
 				className="grid gap-tedix-section"
 			>
 				<VertexImageUsage rows={usage.vertexImages ?? []} />
+				<SettingsSection
+					heading="Estimated cache costs"
+					description="Only recorded segments are shown. These costs are part of run estimates."
+				>
+					{usage.cacheBreakdown ? (
+						<UsageTable
+							label="Cache costs by model"
+							emptyTitle="No cache cost segments recorded in this period"
+							rows={usage.cacheBreakdown}
+							rowKey={(row) => row.model}
+							nameHeader="Model"
+							name={(row) => row.model}
+							metrics={[
+								{ label: "Runs", value: (row) => formatCount(row.runs) },
+								{
+									label: "Cache reads",
+									value: (row) => formatUsd(row.cacheReadUsd),
+								},
+								{
+									label: "Cache writes",
+									value: (row) => formatUsd(row.cacheWriteUsd),
+								},
+							]}
+						/>
+					) : (
+						<p className="type-tedix-body text-kumo-subtle">
+							Cache cost breakdown unavailable.
+						</p>
+					)}
+				</SettingsSection>
 				<UsageTable
 					label="Usage by model"
 					emptyTitle="No model usage in this period"
@@ -281,6 +381,10 @@ export function UsageMetrics({
 			</TabsContent>
 			<TabsContent value="Providers" keepMounted>
 				<div className="grid gap-4">
+					<p className="type-tedix-body text-kumo-subtle">
+						Provider totals can overlap with run estimates. Shared account bills
+						may include other usage. These amounts are shown separately.
+					</p>
 					{usage.bedrock && (
 						<section className="grid gap-2" aria-label="aws-bedrock usage">
 							<h2 className="font-semibold">Amazon Bedrock</h2>
@@ -295,9 +399,7 @@ export function UsageMetrics({
 					)}
 					{usage.cloudflare && <CloudflareCostTable usage={usage.cloudflare} />}
 					{!usage.bedrock && !usage.cloudflare && (
-						<p className="text-kumo-subtle">
-							No provider billing data in this period.
-						</p>
+						<p className="text-kumo-subtle">No provider data in this period.</p>
 					)}
 				</div>
 			</TabsContent>
@@ -310,7 +412,9 @@ export function UsageMetrics({
 						<SheetDescription>
 							{model
 								? `${formatCount(model.runs)} runs · ${formatCount(model.runs - model.priced)} unpriced`
-								: `Showing ${formatCount(usage.unpriced.length)} of ${formatCount(unpriced)} unpriced runs.`}
+								: usage.unpriced.length
+									? `Showing ${formatCount(usage.unpriced.length)} of ${formatCount(unpriced)} unpriced runs.`
+									: "Individual run details are unavailable for this period."}
 						</SheetDescription>
 					</SheetHeader>
 					<div className="px-5 pb-5">

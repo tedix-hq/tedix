@@ -1,6 +1,8 @@
 import type { BillingOverview } from "@tedix/api-contract/schemas/billing";
 import type { AgentUsage } from "@tedix/api-contract/schemas/billing-agent-usage";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { billingOverviewQueryOptions } from "@/lib/query-options/billing";
@@ -91,9 +93,7 @@ const usage: AgentUsage = {
 	],
 };
 
-function renderUsage(
-	providers: Pick<AgentUsage, "cloudflare" | "bedrock" | "vertexImages"> = {},
-) {
+function renderUsage(providers: Partial<AgentUsage> = {}) {
 	const client = new QueryClient();
 	authority.permissions = ["billing:read"];
 	client.setQueryData(
@@ -152,6 +152,94 @@ describe("Billing access", () => {
 });
 
 describe("Usage costs", () => {
+	it("opens account limits without inferring a dollar difference from missing plan prices", async () => {
+		const client = new QueryClient({
+			defaultOptions: { queries: { staleTime: Infinity } },
+		});
+		authority.permissions = ["billing:read"];
+		client.setQueryData(
+			osQuery.billing.getAgentUsage.queryOptions({ input: { period: "7d" } })
+				.queryKey,
+			{
+				...usage,
+				planMovement: [
+					{
+						provider: "codex",
+						window: "weekly",
+						resetAt: Date.parse(usage.to),
+						from: Date.parse(usage.from),
+						to: Date.parse(usage.to),
+						observedPercent: 15,
+						observedUsd: null,
+						recordedAttemptCostUsd: 2,
+						unpricedAttempts: 1,
+						unexplainedUsd: null,
+					},
+				],
+			},
+		);
+		const container = document.createElement("div");
+		const root = createRoot(container);
+		try {
+			await act(async () =>
+				root.render(
+					<QueryClientProvider client={client}>
+						<ComputePage />
+					</QueryClientProvider>,
+				),
+			);
+			const limits = [...container.querySelectorAll("button")].find(
+				(button) => button.textContent === "Balances and plan limits",
+			);
+			await act(async () => limits!.click());
+			const panel = container.querySelector('[aria-label="Plan limits"]');
+			expect(panel?.textContent).toContain("Difference unavailable");
+			expect(panel?.textContent).toContain("$2.00 on priced Tedix runs");
+		} finally {
+			await act(async () => root.unmount());
+			client.clear();
+		}
+	});
+
+	it("keeps cache segments inside the estimate and replaces credit-backed costs only with a rate", () => {
+		const report = {
+			groups: [
+				{ ...usage.groups[0]!, creditBackedCostUsd: 1 },
+				usage.groups[1]!,
+			],
+			cacheBreakdown: [
+				{
+					model: "test-model",
+					runs: 1,
+					cacheReadUsd: 0.15,
+					cacheWriteUsd: 0.25,
+				},
+			],
+			coverage: [{ reason: "missing_rate", runs: 1 }],
+		};
+		const body = renderUsage(report);
+		const overview = body.querySelector('[role="tabpanel"]:not([hidden])');
+		expect(overview?.textContent).toContain("$2.20");
+		expect(overview?.textContent).toContain(
+			"No governed rate matches the recorded usage: 1",
+		);
+		const cache = body.querySelector(
+			'[aria-label="Cache costs by model"] tbody',
+		);
+		expect(cache?.textContent).toContain("$0.15");
+		expect(cache?.textContent).toContain("$0.25");
+		const noRate = renderUsage({ ...report, creditFx: null });
+		expect(noRate.textContent).toContain("USD estimate unavailable");
+		expect(
+			noRate
+				.querySelector("figure [role=listitem]")
+				?.getAttribute("aria-label"),
+		).toContain("$2.00");
+		expect(renderUsage().textContent).toContain(
+			"Cache cost breakdown unavailable",
+		);
+	});
+
 	it("keeps image estimates separate from the seven-day run and credit total", () => {
 		const body = renderUsage({
 			vertexImages: [
@@ -250,6 +338,10 @@ describe("Usage costs", () => {
 			},
 		});
 		const bedrock = body.querySelector('[aria-label="aws-bedrock usage"]');
+		expect(body.querySelector('figure [aria-label*="Cloudflare"]')).toBeNull();
+		expect(
+			body.querySelector('figure [aria-label*="Tedix credits"]'),
+		).toBeTruthy();
 		expect(bedrock?.textContent).toContain("$0.05");
 		expect(bedrock?.textContent).toContain("Unpriced calls: 1");
 		expect(
