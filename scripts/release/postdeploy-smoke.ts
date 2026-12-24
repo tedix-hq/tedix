@@ -55,7 +55,6 @@ import {
 	checkGateway,
 	checkHealth,
 	timed,
-	type CheckResult,
 	type SchemaProbes,
 } from "./postdeploy-smoke-checks";
 import {
@@ -65,6 +64,7 @@ import {
 	sessionExchangeBody,
 } from "./postdeploy-smoke-client";
 import { parseArgs, type SmokeOptions } from "./postdeploy-smoke-options";
+import type { CheckResult } from "./postdeploy-smoke-validators";
 
 function readSchemaProbes(path: string): SchemaProbes {
 	const probes: unknown = JSON.parse(readFileSync(path, "utf8"));

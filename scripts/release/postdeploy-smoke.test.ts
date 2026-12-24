@@ -3,11 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MCP_MODERN_PROTOCOL_VERSION } from "../../packages/mcp-shared/src/protocol";
-import {
-	CREDIT_LIMIT_CODE,
-	checkGateway,
-	checkHealth,
-} from "./postdeploy-smoke-checks";
+import { checkGateway, checkHealth } from "./postdeploy-smoke-checks";
 import {
 	exchangeWorkloadCredential,
 	sessionExchangeBody,
@@ -15,6 +11,7 @@ import {
 	WORK_LIST_CALLABLE,
 } from "./postdeploy-smoke-client";
 import { parseArgs } from "./postdeploy-smoke-options";
+import { CREDIT_LIMIT_CODE } from "./postdeploy-smoke-validators";
 import { runSmoke } from "./postdeploy-smoke";
 
 const ORG = "00000000-0000-4000-8000-000000000001";

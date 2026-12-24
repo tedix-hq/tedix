@@ -159,6 +159,7 @@
 		"release/postdeploy-smoke-checks.ts",
 		"release/postdeploy-smoke-client.ts",
 		"release/postdeploy-smoke-options.ts",
+		"release/postdeploy-smoke-validators.ts",
 		"release/plan-cli-release.ts",
 		"release/plan-cli-release.test.ts",
 		"run-local.ts",
