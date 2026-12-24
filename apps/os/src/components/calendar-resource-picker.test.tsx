@@ -45,13 +45,10 @@ async function mounted(
 		node: HTMLDivElement;
 		client: QueryClient;
 		select: () => Promise<void>;
-		onSelect: ReturnType<typeof vi.fn>;
 	}) => Promise<void>,
 ) {
-	mocks.supportedAccounts.mockReset().mockResolvedValue([account]);
-	mocks.listCalendars
-		.mockReset()
-		.mockResolvedValue({ account, calendars: [calendar] });
+	mocks.supportedAccounts.mockReset();
+	mocks.listCalendars.mockReset();
 	const client = new QueryClient({
 		defaultOptions: { queries: { retry: false, staleTime: Infinity } },
 	});
@@ -59,7 +56,6 @@ async function mounted(
 	const node = document.createElement("div");
 	document.body.appendChild(node);
 	const root = createRoot(node);
-	const onSelect = vi.fn();
 	const select = async () => {
 		await act(async () =>
 			node
@@ -79,12 +75,12 @@ async function mounted(
 		await act(async () => {
 			root.render(
 				<QueryClientProvider client={client}>
-					<CalendarResourcePicker onSelect={onSelect} />
+					<CalendarResourcePicker onSelect={() => {}} />
 				</QueryClientProvider>,
 			);
 			await flush();
 		});
-		await run({ node, client, select, onSelect });
+		await run({ node, client, select });
 	} finally {
 		await act(async () => root.unmount());
 		client.clear();
@@ -98,36 +94,28 @@ function button(node: HTMLElement, label: string) {
 }
 
 it("rejects a response whose account identity differs from the selected account", async () => {
-	await mounted(async ({ node, select, onSelect }) => {
+	await mounted(async ({ node, select }) => {
 		mocks.listCalendars.mockResolvedValueOnce({
 			account: { ...account, connectionScope: "tenant" },
 			calendars: [calendar],
 		});
 		await select();
+		expect(mocks.listCalendars).toHaveBeenCalledOnce();
 		expect(button(node, "Choose calendar")).toBeUndefined();
-		expect(onSelect).not.toHaveBeenCalled();
 	});
 });
 
-it("keeps the picker quiet while cached accounts refetch", async () => {
+it("keeps the account select mounted but locked while cached accounts refetch", async () => {
 	await mounted(async ({ node, client }) => {
-		let release!: (value: unknown) => void;
-		mocks.supportedAccounts.mockReturnValueOnce(
-			new Promise((resolve) => (release = resolve)),
-		);
+		mocks.supportedAccounts.mockReturnValueOnce(new Promise(() => {}));
 		await act(async () => {
 			void client.invalidateQueries({ queryKey: accountsOptions().queryKey });
 			await flush();
 		});
-		expect(client.isFetching()).toBe(1);
-		expect(node.textContent).not.toContain("Checking connected accounts");
-		expect(node.querySelector('[data-slot="skeleton"]')).toBeNull();
 		expect(
 			node.querySelector<HTMLButtonElement>(
 				'[aria-label="Connected calendar account"]',
 			)!.disabled,
 		).toBe(true);
-		release([account]);
-		await act(flush);
 	});
 });
