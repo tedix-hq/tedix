@@ -1,20 +1,14 @@
 /** Catalog persistence for SEP-2640 MCP Skills manifests. */
 
-import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { eq, sql } from "drizzle-orm";
-import {
-	appCatalogMcpSkills as schemaAppCatalogMcpSkills,
-	type CatalogMcpSkillResources,
-} from "../../schema/catalog-mcp";
-import { coreTable } from "../../core-store/client";
+import { appCatalogMcpSkills } from "../../schema-pg/core";
 import { chunkForBoundParams } from "../../utils/batch";
 import type { DbClient as Database } from "../../client";
 
-export interface CatalogMcpSkillSyncInput {
-	skillUri: string;
-	frontmatter: Record<string, JsonValue>;
-	resources: CatalogMcpSkillResources;
-}
+export type CatalogMcpSkillSyncInput = Pick<
+	typeof appCatalogMcpSkills.$inferInsert,
+	"skillUri" | "frontmatter" | "resources"
+>;
 
 /**
  * Upsert manifests observed in skills/list. SEP-2640 permits that method to
@@ -26,20 +20,15 @@ export async function syncCatalogMcpSkills(
 	skills: CatalogMcpSkillSyncInput[],
 ): Promise<{ added: number; updated: number; removed: 0 }> {
 	const now = new Date().toISOString();
-	const appCatalogMcpSkills = coreTable(db, schemaAppCatalogMcpSkills);
 	const existing = await db
-		.select()
+		.select({ skillUri: appCatalogMcpSkills.skillUri })
 		.from(appCatalogMcpSkills)
 		.where(eq(appCatalogMcpSkills.catalogAppId, catalogAppId));
-	const existingByUri = new Map(
-		existing.map((skill) => [skill.skillUri, skill]),
-	);
+	const existingUris = new Set(existing.map((skill) => skill.skillUri));
 	const uniqueSkills = new Map(skills.map((skill) => [skill.skillUri, skill]));
 
-	// One multi-row upsert per chunk: detectedAt is only read on insert, and
-	// the conflict update never rewrites it, so a uniform value is faithful.
-	// 7 bound columns per row keeps each chunk under the D1 parameter cap.
-	for (const chunk of chunkForBoundParams([...uniqueSkills.values()], 14)) {
+	// Seven parameters per manifest; leave room under Postgres's bind limit.
+	for (const chunk of chunkForBoundParams([...uniqueSkills.values()], 1000)) {
 		await db
 			.insert(appCatalogMcpSkills)
 			.values(
@@ -69,7 +58,7 @@ export async function syncCatalogMcpSkills(
 	let added = 0;
 	let updated = 0;
 	for (const skill of uniqueSkills.keys()) {
-		if (existingByUri.has(skill)) updated++;
+		if (existingUris.has(skill)) updated++;
 		else added++;
 	}
 	return { added, updated, removed: 0 };

@@ -1,7 +1,6 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { appCatalogMcpSkills } from "../../schema/catalog-mcp";
+import { appCatalogMcpSkills } from "../../schema-pg/core";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { syncCatalogMcpSkills } from "./mcp-skills";
 
@@ -40,7 +39,7 @@ describe("syncCatalogMcpSkills", () => {
 			removed: 0,
 		});
 
-		const rows = await db.select().from(coreTable(db, appCatalogMcpSkills));
+		const rows = await db.select().from(appCatalogMcpSkills);
 		expect(rows).toHaveLength(2);
 		expect(rows.map((row) => row.catalogAppId).sort()).toEqual([
 			"app-1",
@@ -51,7 +50,7 @@ describe("syncCatalogMcpSkills", () => {
 
 	it("updates an observed manifest but leaves omitted skills intact", async () => {
 		const db = await realDb();
-		const skills = () => db.select().from(coreTable(db, appCatalogMcpSkills));
+		const skills = () => db.select().from(appCatalogMcpSkills);
 		const original = {
 			skillUri: "skill://acme/refunds/SKILL.md",
 			frontmatter: { name: "refunds", description: "Old description" },

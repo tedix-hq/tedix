@@ -35,6 +35,7 @@ import {
 	index,
 	check,
 } from "drizzle-orm/pg-core";
+import type { CatalogMcpSkillResources } from "../schema/catalog-mcp-content";
 export const catalogSchema = pgSchema("catalog");
 export const kernelArchivePilotSchema = pgSchema("kernel_archive_pilot");
 export const archiveLakeSchema = pgSchema("archive_lake");
@@ -663,8 +664,10 @@ export const appCatalogMcpSkills = catalogSchema.table(
 		id: text("id").primaryKey(),
 		catalogAppId: text("catalog_app_id").notNull(),
 		skillUri: text("skill_uri").notNull(),
-		frontmatter: jsonb("frontmatter").notNull(),
-		resources: jsonb("resources").notNull(),
+		frontmatter: jsonb("frontmatter")
+			.$type<Record<string, JsonValue>>()
+			.notNull(),
+		resources: jsonb("resources").$type<CatalogMcpSkillResources>().notNull(),
 		detectedAt: text("detected_at").notNull(),
 		lastSeenAt: text("last_seen_at").notNull(),
 	},
