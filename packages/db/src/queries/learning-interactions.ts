@@ -1,23 +1,19 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { and, desc, eq, gte, inArray, lte, type SQL, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { anyIds, coreStore } from "../core-store/dialect";
+import { pgTextArray } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
+import { learningInteractionEvents } from "../schema-pg/core";
 import {
 	decisionHistoryEvent,
-	personalDecisionHistory,
 	sharedDecisionHistory,
 } from "../schema/decision-history-predicates";
-import {
-	type LearningInteractionEventRow,
-	learningInteractionEvents as d1LearningInteractionEvents,
-} from "../schema/learning-feedback";
-import { batchNonEmpty, chunkForBoundParams } from "../utils/batch";
 import { prefixedColumns } from "../utils/select";
 import { LearningFeedbackIdempotencyConflictError } from "./learning-feedback-errors";
 import * as readers from "./learning-interaction-readers";
 
+type LearningInteractionEventRow =
+	typeof learningInteractionEvents.$inferSelect;
 type LearningInteractionKind = LearningInteractionEventRow["eventKind"];
 type LearningScopeKind = LearningInteractionEventRow["scopeKind"];
 type LearningSignalClass = LearningInteractionEventRow["signalClass"];
@@ -91,7 +87,6 @@ export async function recordLearningInteraction(
 		replayAcrossThreads?: boolean;
 	},
 ): Promise<{ event: LearningInteractionEventRow; duplicate: boolean }> {
-	const learningInteractionEvents = coreTable(db, d1LearningInteractionEvents);
 	const { replayAcrossThreads, ...values } = input;
 	const inserted = await db
 		.insert(learningInteractionEvents)
@@ -149,8 +144,7 @@ export async function recordLearningInteraction(
  * personal events; decision-learning surfaces only, Feed impressions left out,
  * newest first.
  *
- * Each half walks its own partial index in time order and stops at `limit`;
- * it states that index's WHERE word for word, which is what lets SQLite use it.
+ * Each half uses the predicate of its partial index and stops at `limit`.
  */
 export function buildDecisionLearningHistoryStatement(
 	db: DbQueryClient,
@@ -160,19 +154,10 @@ export function buildDecisionLearningHistoryStatement(
 		limit: number;
 	},
 ) {
-	const learningInteractionEvents = coreTable(db, d1LearningInteractionEvents);
-	// Production statistics make the planner prefer idx_learning_event_org_occurred
-	// for the shared read, walking ~17k of a tenant's newest events per call
-	// (48 s of main D1 time in 13 min on 21 Nov 2026). The hint keeps it on the
-	// partial index whose WHERE this read states word for word.
-	const newest = (history: SQL | undefined, hinted = false) =>
+	const newest = (history: SQL | undefined) =>
 		db
 			.select(prefixedColumns(learningInteractionEvents, "history"))
-			.from(
-				hinted && coreStore(db) === "d1"
-					? sql`${learningInteractionEvents} INDEXED BY idx_learning_event_decision_history_shared`
-					: learningInteractionEvents,
-			)
+			.from(learningInteractionEvents)
 			.where(
 				and(
 					eq(learningInteractionEvents.organizationId, input.organizationId),
@@ -181,15 +166,13 @@ export function buildDecisionLearningHistoryStatement(
 			)
 			.orderBy(desc(learningInteractionEvents.occurredAt))
 			.limit(input.limit);
-	const shared = newest(sharedDecisionHistory, true);
+	const shared = newest(sharedDecisionHistory);
 	if (!input.personalScopeId) return shared;
 	const sharedHistory = shared.as("shared_history");
 	const personalHistory = newest(
 		and(
 			eq(learningInteractionEvents.scopeId, input.personalScopeId),
-			coreStore(db) === "d1"
-				? personalDecisionHistory
-				: sql`scope_kind = 'personal' AND ${decisionHistoryEvent}`,
+			sql`scope_kind = 'personal' AND ${decisionHistoryEvent}`,
 		),
 	).as("personal_history");
 	return db
@@ -200,11 +183,8 @@ export function buildDecisionLearningHistoryStatement(
 		.limit(input.limit);
 }
 
-/** Rows per INSERT: 18 columns each keeps a statement under D1's 100 bound params. */
-const INTERACTION_INSERT_CHUNK = 5;
-
 /**
- * Insert many learning events in one D1 batch, idempotent per
+ * Insert many learning events, idempotent per
  * (organization, clientEventId): an existing key is skipped, never compared or
  * overwritten. Returns how many rows were new.
  */
@@ -212,41 +192,28 @@ export async function recordLearningInteractionsBatch(
 	db: DbClient,
 	rows: Array<
 		Omit<
-			typeof d1LearningInteractionEvents.$inferInsert,
+			typeof learningInteractionEvents.$inferInsert,
 			"id" | "createdAt" | "signalClass"
 		> & { signalClass?: LearningSignalClass }
 	>,
 ): Promise<{ recorded: number }> {
-	const learningInteractionEvents = coreTable(db, d1LearningInteractionEvents);
 	if (rows.length === 0) return { recorded: 0 };
-	const statements = chunkForBoundParams(
-		rows,
-		coreStore(db) === "postgres" ? rows.length : INTERACTION_INSERT_CHUNK,
-	).map((chunk) =>
-		db
-			.insert(learningInteractionEvents)
-			.values(
-				chunk.map((row) => ({
-					...row,
-					id: crypto.randomUUID(),
-					signalClass: row.signalClass ?? "quality",
-				})),
-			)
-			.onConflictDoNothing({
-				target: [
-					learningInteractionEvents.organizationId,
-					learningInteractionEvents.clientEventId,
-				],
-			})
-			.returning({ id: learningInteractionEvents.id }),
-	);
-	const results = await db.batch(batchNonEmpty(statements));
-	return {
-		recorded: results.reduce(
-			(sum, inserted) => sum + (inserted as unknown[]).length,
-			0,
-		),
-	};
+	const inserted = await db
+		.insert(learningInteractionEvents)
+		.values(
+			rows.map((row) => ({
+				...row,
+				signalClass: row.signalClass ?? "quality",
+			})),
+		)
+		.onConflictDoNothing({
+			target: [
+				learningInteractionEvents.organizationId,
+				learningInteractionEvents.clientEventId,
+			],
+		})
+		.returning({ id: learningInteractionEvents.id });
+	return { recorded: inserted.length };
 }
 
 /**
@@ -264,7 +231,6 @@ export async function listLearningEventTimesInThreads(
 		to: string;
 	},
 ): Promise<Array<{ threadId: string | null; occurredAt: string }>> {
-	const learningInteractionEvents = coreTable(db, d1LearningInteractionEvents);
 	if (input.threadIds.length === 0) return [];
 	return db
 		.select({
@@ -291,7 +257,6 @@ export async function getLearningInteractionsByIds(
 	organizationId: string,
 	ids: string[],
 ): Promise<LearningInteractionEventRow[]> {
-	const learningInteractionEvents = coreTable(db, d1LearningInteractionEvents);
 	if (ids.length === 0) return [];
 	const rows: LearningInteractionEventRow[] = await db
 		.select()
@@ -299,7 +264,7 @@ export async function getLearningInteractionsByIds(
 		.where(
 			and(
 				eq(learningInteractionEvents.organizationId, organizationId),
-				anyIds(db, learningInteractionEvents.id, [...new Set(ids)]),
+				sql`${learningInteractionEvents.id} = ANY(${pgTextArray(ids)}::text[])`,
 			),
 		);
 

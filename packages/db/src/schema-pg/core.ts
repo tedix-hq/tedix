@@ -18,6 +18,16 @@
  * swaps one for the other at runtime.
  */
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import {
+	LEARNING_CHANGE_KINDS,
+	LEARNING_IMPROVEMENT_STATUSES,
+	LEARNING_INTERACTION_KINDS,
+	LEARNING_MEASUREMENT_WINDOWS,
+	LEARNING_PROMOTION_ROUTES,
+	LEARNING_SCOPE_KINDS,
+	LEARNING_SIGNAL_CLASSES,
+	LEARNING_SUBJECT_KINDS,
+} from "@tedix/api-contract/schemas/learning-feedback";
 import { sql } from "drizzle-orm";
 import type { MachineToolCallStatus } from "@tedix/api-contract/schemas/machine-tool-calls";
 import type { StoredMachineToolName } from "@tedix/api-contract/schemas/machine-tool-names";
@@ -5713,12 +5723,14 @@ export const learningFeedbackAttributions = pgTable(
 		organizationId: text("organization_id").notNull(),
 		clientAttributionId: text("client_attribution_id").notNull(),
 		feedbackEventId: text("feedback_event_id").notNull(),
-		subjectKind: text("subject_kind").notNull(),
+		subjectKind: text("subject_kind", {
+			enum: LEARNING_SUBJECT_KINDS,
+		}).notNull(),
 		subjectId: text("subject_id").notNull(),
-		changeKind: text("change_kind").notNull(),
+		changeKind: text("change_kind", { enum: LEARNING_CHANGE_KINDS }).notNull(),
 		rationale: text("rationale"),
-		evidenceRefs: jsonb("evidence_refs").notNull(),
-		metadata: jsonb("metadata"),
+		evidenceRefs: jsonb("evidence_refs").$type<string[]>().notNull(),
+		metadata: jsonb("metadata").$type<Record<string, JsonValue>>(),
 		occurredAt: text("occurred_at").notNull(),
 		createdAt: text("created_at")
 			.notNull()
@@ -5765,7 +5777,9 @@ export const learningFeedbackMeasurements = pgTable(
 		organizationId: text("organization_id").notNull(),
 		clientMeasurementId: text("client_measurement_id").notNull(),
 		attributionId: text("attribution_id").notNull(),
-		windowKind: text("window_kind").notNull(),
+		windowKind: text("window_kind", {
+			enum: LEARNING_MEASUREMENT_WINDOWS,
+		}).notNull(),
 		windowStart: text("window_start").notNull(),
 		windowEnd: text("window_end").notNull(),
 		opportunityCount: bigint("opportunity_count", { mode: "number" }).notNull(),
@@ -5773,7 +5787,7 @@ export const learningFeedbackMeasurements = pgTable(
 		successCount: bigint("success_count", { mode: "number" })
 			.notNull()
 			.default(0),
-		metadata: jsonb("metadata"),
+		metadata: jsonb("metadata").$type<Record<string, JsonValue>>(),
 		createdAt: text("created_at")
 			.notNull()
 			.default(
@@ -5817,21 +5831,29 @@ export const learningImprovementProposals = pgTable(
 		organizationId: text("organization_id").notNull(),
 		clientProposalId: text("client_proposal_id").notNull(),
 		tediId: text("tedi_id"),
-		scopeKind: text("scope_kind").notNull(),
+		scopeKind: text("scope_kind", { enum: LEARNING_SCOPE_KINDS }).notNull(),
 		scopeId: text("scope_id").notNull(),
 		issueKey: text("issue_key").notNull(),
-		subjectKind: text("subject_kind").notNull(),
+		subjectKind: text("subject_kind", {
+			enum: LEARNING_SUBJECT_KINDS,
+		}).notNull(),
 		subjectId: text("subject_id").notNull(),
-		status: text("status").notNull().default("proposed"),
-		promotionRoute: text("promotion_route").notNull(),
+		status: text("status", { enum: LEARNING_IMPROVEMENT_STATUSES })
+			.notNull()
+			.default("proposed"),
+		promotionRoute: text("promotion_route", {
+			enum: LEARNING_PROMOTION_ROUTES,
+		}).notNull(),
 		recommendation: text("recommendation").notNull(),
-		evidenceEventIds: jsonb("evidence_event_ids").notNull(),
+		evidenceEventIds: jsonb("evidence_event_ids").$type<string[]>().notNull(),
 		attributionId: text("attribution_id"),
 		baselineMeasurementId: text("baseline_measurement_id"),
 		followupMeasurementId: text("followup_measurement_id"),
 		evaluationNote: text("evaluation_note"),
 		reviewReason: text("review_reason"),
-		proposedByType: text("proposed_by_type").notNull(),
+		proposedByType: text("proposed_by_type", {
+			enum: ["user", "tedi", "service", "api_key", "unknown"],
+		}).notNull(),
 		proposedById: text("proposed_by_id"),
 		reviewedById: text("reviewed_by_id"),
 		createdAt: text("created_at")
@@ -5910,13 +5932,19 @@ export const learningInteractionEvents = pgTable(
 			.primaryKey()
 			.$defaultFn(() => crypto.randomUUID()),
 		organizationId: text("organization_id").notNull(),
-		actorType: text("actor_type").notNull(),
+		actorType: text("actor_type", {
+			enum: ["user", "tedi", "service", "api_key", "unknown"],
+		}).notNull(),
 		actorId: text("actor_id"),
 		tediId: text("tedi_id"),
 		clientEventId: text("client_event_id").notNull(),
-		signalClass: text("signal_class").notNull().default("quality"),
-		eventKind: text("event_kind").notNull(),
-		scopeKind: text("scope_kind").notNull(),
+		signalClass: text("signal_class", { enum: LEARNING_SIGNAL_CLASSES })
+			.notNull()
+			.default("quality"),
+		eventKind: text("event_kind", {
+			enum: LEARNING_INTERACTION_KINDS,
+		}).notNull(),
+		scopeKind: text("scope_kind", { enum: LEARNING_SCOPE_KINDS }).notNull(),
 		scopeId: text("scope_id").notNull(),
 		issueKey: text("issue_key"),
 		surface: text("surface").notNull(),

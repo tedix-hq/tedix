@@ -29,10 +29,11 @@ import {
 	sql,
 } from "drizzle-orm";
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
+import type { PgTable } from "drizzle-orm/pg-core";
 import { coreStore } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 
-type PrefixedSelection<TTable extends SQLiteTable> = {
+type PrefixedSelection<TTable extends SQLiteTable | PgTable> = {
 	[K in keyof TTable["_"]["columns"]]: SQL<
 		TTable["_"]["columns"][K]["_"]["data"]
 	>;
@@ -56,7 +57,7 @@ type PrefixedSelection<TTable extends SQLiteTable> = {
  *   .from(billingAccounts)
  *   .innerJoin(billingPlanVersions, eq(...))
  */
-export function prefixedColumns<TTable extends SQLiteTable>(
+export function prefixedColumns<TTable extends SQLiteTable | PgTable>(
 	table: TTable,
 	prefix: string,
 ): PrefixedSelection<TTable> {

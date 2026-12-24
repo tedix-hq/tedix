@@ -1,15 +1,19 @@
 import { and, desc, eq, inArray, ne, or } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import type { LearningInteractionEventRow } from "../schema/learning-feedback";
 import {
-	type LearningFeedbackAttributionRow,
-	type LearningImprovementProposalRow,
-	learningImprovementProposals as d1LearningImprovementProposals,
-} from "../schema/learning-feedback-measurements";
+	type learningFeedbackAttributions,
+	learningImprovementProposals,
+	type learningInteractionEvents,
+} from "../schema-pg/core";
 import { LearningFeedbackIdempotencyConflictError } from "./learning-feedback-errors";
 import { listLearningInteractions } from "./learning-interactions";
 
+type LearningImprovementProposalRow =
+	typeof learningImprovementProposals.$inferSelect;
+type LearningInteractionEventRow =
+	typeof learningInteractionEvents.$inferSelect;
+type LearningFeedbackAttributionRow =
+	typeof learningFeedbackAttributions.$inferSelect;
 type LearningImprovementStatus = LearningImprovementProposalRow["status"];
 type LearningInteractionKind = LearningInteractionEventRow["eventKind"];
 type LearningPromotionRoute = LearningImprovementProposalRow["promotionRoute"];
@@ -197,10 +201,6 @@ export async function proposeLearningImprovement(
 		proposedById: string | null;
 	},
 ): Promise<{ proposal: LearningImprovementProposalRow; duplicate: boolean }> {
-	const learningImprovementProposals = coreTable(
-		db,
-		d1LearningImprovementProposals,
-	);
 	const values = {
 		...input,
 		promotionRoute: promotionRouteForSubject(input.subjectKind),
@@ -256,10 +256,6 @@ export async function getLearningImprovementProposal(
 	organizationId: string,
 	id: string,
 ): Promise<LearningImprovementProposalRow | null> {
-	const learningImprovementProposals = coreTable(
-		db,
-		d1LearningImprovementProposals,
-	);
 	const rows = await db
 		.select()
 		.from(learningImprovementProposals)
@@ -290,10 +286,6 @@ export async function updateLearningImprovementProposal(
 		reviewedAt?: string | null;
 	},
 ): Promise<LearningImprovementProposalRow | null> {
-	const learningImprovementProposals = coreTable(
-		db,
-		d1LearningImprovementProposals,
-	);
 	const { organizationId, id, fromStatuses, expectedUpdatedAt, ...patch } =
 		input;
 	const rows = await db
@@ -323,10 +315,6 @@ export async function listLearningImprovementProposals(
 		limit: number;
 	},
 ): Promise<LearningImprovementProposalRow[]> {
-	const learningImprovementProposals = coreTable(
-		db,
-		d1LearningImprovementProposals,
-	);
 	const conditions = [
 		eq(learningImprovementProposals.organizationId, input.organizationId),
 	];

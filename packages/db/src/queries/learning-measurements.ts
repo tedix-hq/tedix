@@ -1,22 +1,21 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { and, eq, ne, or } from "drizzle-orm";
+import { and, eq, ne, or, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { anyIds } from "../core-store/dialect";
+import { pgTextArray } from "../core-store/dialect";
 import {
-	type LearningInteractionEventRow,
-	learningInteractionEvents as d1LearningInteractionEvents,
-} from "../schema/learning-feedback";
-import {
-	type LearningFeedbackAttributionRow,
-	type LearningFeedbackMeasurementRow,
-	learningFeedbackAttributions as d1LearningFeedbackAttributions,
-	learningFeedbackMeasurements as d1LearningFeedbackMeasurements,
-} from "../schema/learning-feedback-measurements";
+	learningFeedbackAttributions,
+	learningFeedbackMeasurements,
+	learningInteractionEvents,
+} from "../schema-pg/core";
 import { prefixedColumns } from "../utils/select";
 import { LearningFeedbackIdempotencyConflictError } from "./learning-feedback-errors";
 
-type LearningInteractionKind = LearningInteractionEventRow["eventKind"];
+type LearningFeedbackAttributionRow =
+	typeof learningFeedbackAttributions.$inferSelect;
+type LearningFeedbackMeasurementRow =
+	typeof learningFeedbackMeasurements.$inferSelect;
+type LearningInteractionKind =
+	typeof learningInteractionEvents.$inferSelect.eventKind;
 type LearningSubjectKind = LearningFeedbackAttributionRow["subjectKind"];
 type LearningMeasurementWindow = LearningFeedbackMeasurementRow["windowKind"];
 
@@ -50,10 +49,6 @@ export async function getLearningMeasurementsByIds(
 	organizationId: string,
 	ids: string[],
 ): Promise<LearningFeedbackMeasurementRow[]> {
-	const learningFeedbackMeasurements = coreTable(
-		db,
-		d1LearningFeedbackMeasurements,
-	);
 	if (ids.length === 0) return [];
 	const rows: LearningFeedbackMeasurementRow[] = await db
 		.select()
@@ -61,7 +56,7 @@ export async function getLearningMeasurementsByIds(
 		.where(
 			and(
 				eq(learningFeedbackMeasurements.organizationId, organizationId),
-				anyIds(db, learningFeedbackMeasurements.id, [...new Set(ids)]),
+				sql`${learningFeedbackMeasurements.id} = ANY(${pgTextArray(ids)}::text[])`,
 			),
 		);
 
@@ -86,10 +81,6 @@ export async function recordLearningMeasurement(
 	measurement: LearningFeedbackMeasurementRow;
 	duplicate: boolean;
 }> {
-	const learningFeedbackMeasurements = coreTable(
-		db,
-		d1LearningFeedbackMeasurements,
-	);
 	const inserted = await db
 		.insert(learningFeedbackMeasurements)
 		.values(input)
@@ -262,15 +253,6 @@ export async function getLearningFeedbackSummary(
 		issueKey?: string;
 	},
 ): Promise<LearningFeedbackSummaryResult> {
-	const learningFeedbackAttributions = coreTable(
-		db,
-		d1LearningFeedbackAttributions,
-	);
-	const learningInteractionEvents = coreTable(db, d1LearningInteractionEvents);
-	const learningFeedbackMeasurements = coreTable(
-		db,
-		d1LearningFeedbackMeasurements,
-	);
 	const conditions = [
 		eq(learningFeedbackAttributions.organizationId, input.organizationId),
 		eq(learningFeedbackAttributions.subjectKind, input.subjectKind),

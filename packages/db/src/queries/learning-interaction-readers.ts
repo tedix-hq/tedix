@@ -15,14 +15,11 @@ import {
 	sql,
 } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { booleanValue, coreStore, jsonRead } from "../core-store/dialect";
-import type { DbQueryClient } from "../query-client";
-import {
-	type LearningInteractionEventRow,
-	learningInteractionEvents as d1LearningInteractionEvents,
-} from "../schema/learning-feedback";
+import { learningInteractionEvents } from "../schema-pg/core";
 import { prefixedColumns } from "../utils/select";
+
+type LearningInteractionEventRow =
+	typeof learningInteractionEvents.$inferSelect;
 
 export async function listLearningInteractions(
 	db: DbClient,
@@ -44,7 +41,6 @@ export async function listLearningInteractions(
 		limit: number;
 	},
 ): Promise<LearningInteractionEventRow[]> {
-	const learningInteractionEvents = coreTable(db, d1LearningInteractionEvents);
 	const conditions = [
 		eq(learningInteractionEvents.organizationId, input.organizationId),
 	];
@@ -97,31 +93,22 @@ export async function listLearningInteractions(
 	) {
 		// Limit each visible scope before merging. A tenant-time walk can read
 		// every other person's private event before finding this person's history.
-		const newest = (scope: SQL, source: SQL) =>
+		const newest = (scope: SQL | undefined) =>
 			db
 				.select(prefixedColumns(learningInteractionEvents, "history"))
-				.from(source)
+				.from(learningInteractionEvents)
 				.where(and(...conditions, scope))
 				.orderBy(desc(learningInteractionEvents.occurredAt))
 				.limit(input.limit);
-		// Literal predicate implies the partial index; hints keep production
-		// statistics from choosing a tenant-wide index for either branch.
-		const shared = newest(
-			sql`scope_kind <> 'personal'`,
-			coreStore(db) === "d1"
-				? sql`${learningInteractionEvents} INDEXED BY idx_learning_event_shared_occurred`
-				: sql`${learningInteractionEvents}`,
-		);
+		// Keep the shared partial-index predicate literal.
+		const shared = newest(sql`scope_kind <> 'personal'`);
 		if (!input.personalScopeId) return shared;
 		const sharedHistory = shared.as("shared_history");
 		const personalHistory = newest(
 			and(
 				eq(learningInteractionEvents.scopeKind, "personal"),
 				eq(learningInteractionEvents.scopeId, input.personalScopeId),
-			)!,
-			coreStore(db) === "d1"
-				? sql`${learningInteractionEvents} INDEXED BY idx_learning_event_scope_occurred`
-				: sql`${learningInteractionEvents}`,
+			),
 		).as("personal_history");
 		return db
 			.select()
@@ -150,9 +137,17 @@ export async function listLearningInteractions(
 	return rows;
 }
 
-function notCorrectedLearningEvent(db: DbQueryClient) {
-	const learningInteractionEvents = coreTable(db, d1LearningInteractionEvents);
-	return sql`NOT EXISTS (SELECT 1 FROM learning_interaction_events AS correction WHERE correction.organization_id = ${learningInteractionEvents.organizationId} AND correction.actor_id = ${learningInteractionEvents.actorId} AND correction.scope_kind = ${learningInteractionEvents.scopeKind} AND correction.scope_id = ${learningInteractionEvents.scopeId} AND correction.event_kind = 'undone' AND ${jsonRead(db, sql`correction.metadata`, ["learningCorrection"], "boolean")} = ${booleanValue(db, true)} AND ${jsonRead(db, sql`correction.metadata`, ["correctsEventId"])} = ${learningInteractionEvents.id})`;
+function notCorrectedLearningEvent() {
+	return sql`NOT EXISTS (
+		SELECT 1 FROM ${learningInteractionEvents} AS correction
+		WHERE correction.organization_id = ${learningInteractionEvents.organizationId}
+			AND correction.actor_id = ${learningInteractionEvents.actorId}
+			AND correction.scope_kind = ${learningInteractionEvents.scopeKind}
+			AND correction.scope_id = ${learningInteractionEvents.scopeId}
+			AND correction.event_kind = 'undone'
+			AND correction.metadata -> 'learningCorrection' = 'true'::jsonb
+			AND correction.metadata ->> 'correctsEventId' = ${learningInteractionEvents.id}
+	)`;
 }
 
 /**
@@ -171,7 +166,6 @@ export async function listLearningInteractionsForReflection(
 		limit: number;
 	},
 ): Promise<LearningInteractionEventRow[]> {
-	const learningInteractionEvents = coreTable(db, d1LearningInteractionEvents);
 	if (input.surfaces.length === 0) return [];
 	return db
 		.select()
@@ -179,7 +173,7 @@ export async function listLearningInteractionsForReflection(
 		.where(
 			and(
 				eq(learningInteractionEvents.organizationId, input.organizationId),
-				notCorrectedLearningEvent(db),
+				notCorrectedLearningEvent(),
 				// bound-params: callers pass a fixed list of producer surfaces
 				inArray(learningInteractionEvents.surface, input.surfaces),
 				gte(learningInteractionEvents.occurredAt, input.since),
@@ -205,7 +199,6 @@ export async function listFactoryVerdictEvents(
 		limit: number;
 	},
 ): Promise<LearningInteractionEventRow[]> {
-	const learningInteractionEvents = coreTable(db, d1LearningInteractionEvents);
 	return db
 		.select()
 		.from(learningInteractionEvents)
@@ -214,8 +207,8 @@ export async function listFactoryVerdictEvents(
 				eq(learningInteractionEvents.organizationId, input.organizationId),
 				eq(learningInteractionEvents.surface, "decision_deck"),
 				gte(learningInteractionEvents.occurredAt, input.since),
-				sql`substr(${jsonRead(db, learningInteractionEvents.metadata, ["decisionClass"])}, 1, ${input.classPrefix.length}) = ${input.classPrefix}`,
-				notCorrectedLearningEvent(db),
+				sql`starts_with(${learningInteractionEvents.metadata} ->> 'decisionClass', ${input.classPrefix})`,
+				notCorrectedLearningEvent(),
 			),
 		)
 		.orderBy(desc(learningInteractionEvents.occurredAt))
@@ -244,7 +237,6 @@ export async function listLearningOwnersForReflection(
 		ownerUserId?: string;
 	},
 ): Promise<LearningOwnerSummary[]> {
-	const learningInteractionEvents = coreTable(db, d1LearningInteractionEvents);
 	if (input.surfaces.length === 0) return [];
 	const newestAt = max(learningInteractionEvents.occurredAt);
 	const events = count();
@@ -296,7 +288,6 @@ export async function listOwnerLearningInteractionsPage(
 		limit: number;
 	},
 ): Promise<LearningInteractionEventRow[]> {
-	const learningInteractionEvents = coreTable(db, d1LearningInteractionEvents);
 	if (input.surfaces.length === 0) return [];
 	return db
 		.select()
@@ -304,7 +295,7 @@ export async function listOwnerLearningInteractionsPage(
 		.where(
 			and(
 				eq(learningInteractionEvents.organizationId, input.organizationId),
-				notCorrectedLearningEvent(db),
+				notCorrectedLearningEvent(),
 				eq(learningInteractionEvents.scopeKind, "personal"),
 				eq(learningInteractionEvents.scopeId, input.ownerUserId),
 				// bound-params: callers pass a fixed list of producer surfaces
