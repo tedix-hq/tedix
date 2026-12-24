@@ -2,18 +2,17 @@
 
 import { and, eq, gte, lt, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { billingProviderUsage as schemaBillingProviderUsage } from "../../schema/billing-usage";
-import { jgetNumber, jgetText } from "./json-paths";
+import { billingProviderUsage as usage } from "../../schema-pg/core";
 import {
 	allocationTimestamp,
 	EVIDENCE_TRIM_CHARS,
 	instant,
 	instrText,
+	jgetNumber,
+	jgetText,
 	jinteger,
 	jsonDocument,
 	jtype,
-	postgres,
 	trimChars,
 } from "./workstation-cost-coverage-sql";
 
@@ -54,8 +53,6 @@ export async function getWorkstationCostCoverage(
 		throw new Error("Invalid workstation coverage window or organization");
 	const periodStart = new Date(start).toISOString(),
 		periodEnd = new Date(end).toISOString();
-	const pg = postgres(db);
-	const usage = coreTable(db, schemaBillingProviderUsage);
 	const scoped = db.$with("scoped").as(
 		db
 			.select({
@@ -63,7 +60,7 @@ export async function getWorkstationCostCoverage(
 				cost: sql<number>`${usage.providerCostMicros}`.as("cost"),
 				quality: sql<string>`${usage.providerCostQuality}`.as("quality"),
 				occurred: sql<string>`${usage.occurredAt}`.as("occurred"),
-				evidence: jsonDocument(db, usage.metadata).as("evidence"),
+				evidence: jsonDocument(usage.metadata).as("evidence"),
 			})
 			.from(usage)
 			.where(
@@ -83,30 +80,23 @@ export async function getWorkstationCostCoverage(
 				quality: scoped.quality,
 				occurred: scoped.occurred,
 				evidence: scoped.evidence,
-				chargePeriod: jgetText(db, scoped.evidence, [
+				chargePeriod: jgetText(scoped.evidence, [
 					"allocation",
 					"chargePeriod",
 				]).as("charge_period"),
-				chargeTotal: jgetNumber(db, scoped.evidence, [
+				chargeTotal: jgetNumber(scoped.evidence, [
 					"allocation",
 					"chargeTotalMicros",
 				]).as("charge_total"),
-				share: jgetNumber(db, scoped.evidence, [
+				share: jgetNumber(scoped.evidence, [
 					"allocation",
 					"shareBasisPoints",
 				]).as("share"),
-				numericOk: sql<number>`CASE WHEN ${
-					pg
-						? sql`pg_typeof(${scoped.quantity}) IN ('smallint','integer','bigint')`
-						: sql`typeof(${scoped.quantity}) = 'integer'`
-				} AND ${scoped.quantity} BETWEEN 0 AND 9007199254740991
- AND ${
-		pg
-			? sql`pg_typeof(${scoped.cost}) IN ('smallint','integer','bigint')`
-			: sql`typeof(${scoped.cost}) = 'integer'`
- } AND ${scoped.cost} BETWEEN 0 AND 9007199254740991 THEN 1 ELSE 0 END`.as(
-					"numeric_ok",
-				),
+				numericOk:
+					sql<number>`CASE WHEN pg_typeof(${scoped.quantity}) IN ('smallint','integer','bigint') AND ${scoped.quantity} BETWEEN 0 AND 9007199254740991
+ AND pg_typeof(${scoped.cost}) IN ('smallint','integer','bigint') AND ${scoped.cost} BETWEEN 0 AND 9007199254740991 THEN 1 ELSE 0 END`.as(
+						"numeric_ok",
+					),
 			})
 			.from(scoped),
 	);
@@ -122,12 +112,12 @@ export async function getWorkstationCostCoverage(
 				chargeTotal: fields.chargeTotal,
 				share: fields.share,
 				numericOk: fields.numericOk,
-				allocationStart: (pg
-					? sql`substr(${fields.chargePeriod}, 1, GREATEST(${instrText(db, fields.chargePeriod, "..")} - 1, 0))`
-					: sql`substr(${fields.chargePeriod}, 1, ${instrText(db, fields.chargePeriod, "..")} - 1)`
-				).as("allocation_start"),
+				allocationStart:
+					sql`substr(${fields.chargePeriod}, 1, GREATEST(${instrText(fields.chargePeriod, "..")} - 1, 0))`.as(
+						"allocation_start",
+					),
 				allocationEnd:
-					sql<string>`substr(${fields.chargePeriod}, ${instrText(db, fields.chargePeriod, "..")} + 2)`.as(
+					sql<string>`substr(${fields.chargePeriod}, ${instrText(fields.chargePeriod, "..")} + 2)`.as(
 						"allocation_end",
 					),
 			})
@@ -141,16 +131,16 @@ export async function getWorkstationCostCoverage(
 				cost: p.cost,
 				numericOk: p.numericOk,
 				category: sql<string>`CASE WHEN ${p.quality} = 'provider_reconciled'
- AND ${jtype(db, p.evidence, ["pricingStatus"])} = 'string' AND ${jgetText(db, p.evidence, ["pricingStatus"])} = 'allocated'
- AND ${jtype(db, p.evidence, ["allocation"])} = 'object'
- AND ${jgetText(db, p.evidence, ["allocation", "basis"])} = 'workstation_lease_wall_clock_share'
- AND ${jtype(db, p.evidence, ["allocation", "chargeSourceRef"])} = 'string' AND length(${trimChars(db, jgetText(db, p.evidence, ["allocation", "chargeSourceRef"]), EVIDENCE_TRIM_CHARS)}) > 0
- AND ${jtype(db, p.evidence, ["allocation", "chargePeriod"])} = 'string' AND ${instrText(db, p.chargePeriod, "..")} > 0 AND ${instrText(db, p.allocationEnd, "..")} = 0
- AND ${allocationTimestamp(db, "allocation_start")} AND ${allocationTimestamp(db, "allocation_end")}
- AND ${instant(db, p.allocationStart)} < ${instant(db, p.allocationEnd)}
- AND ${instant(db, p.occurred)} >= ${instant(db, p.allocationStart)} AND ${instant(db, p.occurred)} < ${instant(db, p.allocationEnd)}
- AND ${jinteger(db, p.evidence, ["allocation", "chargeTotalMicros"])} AND ${p.chargeTotal} BETWEEN 0 AND 9007199254740991 AND ${p.cost} <= ${p.chargeTotal}
- AND ${jinteger(db, p.evidence, ["allocation", "shareBasisPoints"])} AND ${p.share} BETWEEN 0 AND 10000
+ AND ${jtype(p.evidence, ["pricingStatus"])} = 'string' AND ${jgetText(p.evidence, ["pricingStatus"])} = 'allocated'
+ AND ${jtype(p.evidence, ["allocation"])} = 'object'
+ AND ${jgetText(p.evidence, ["allocation", "basis"])} = 'workstation_lease_wall_clock_share'
+ AND ${jtype(p.evidence, ["allocation", "chargeSourceRef"])} = 'string' AND length(${trimChars(jgetText(p.evidence, ["allocation", "chargeSourceRef"]), EVIDENCE_TRIM_CHARS)}) > 0
+ AND ${jtype(p.evidence, ["allocation", "chargePeriod"])} = 'string' AND ${instrText(p.chargePeriod, "..")} > 0 AND ${instrText(p.allocationEnd, "..")} = 0
+ AND ${allocationTimestamp("allocation_start")} AND ${allocationTimestamp("allocation_end")}
+ AND ${instant(p.allocationStart)} < ${instant(p.allocationEnd)}
+ AND ${instant(p.occurred)} >= ${instant(p.allocationStart)} AND ${instant(p.occurred)} < ${instant(p.allocationEnd)}
+ AND ${jinteger(p.evidence, ["allocation", "chargeTotalMicros"])} AND ${p.chargeTotal} BETWEEN 0 AND 9007199254740991 AND ${p.cost} <= ${p.chargeTotal}
+ AND ${jinteger(p.evidence, ["allocation", "shareBasisPoints"])} AND ${p.share} BETWEEN 0 AND 10000
  THEN 'reconciled' WHEN ${p.quality} = 'estimated' THEN 'pending' ELSE 'unproven' END`.as(
 					"category",
 				),
@@ -158,10 +148,7 @@ export async function getWorkstationCostCoverage(
 			.from(p),
 	);
 	const c = classified;
-	// Group once by category instead of one SUM(CASE category ...) per output:
-	// SQLite inlines the CTEs, so every reference to the category re-ran the
-	// whole JSON classification for each row (about 290 ms a call in
-	// production on 21 Nov 2026, enough to tip main D1 into overload).
+	// Evaluate the JSON category only once per row.
 	const groups = await db
 		.with(scoped, fields, periods, classified)
 		.select({
@@ -170,8 +157,8 @@ export async function getWorkstationCostCoverage(
 			rows: sql<number>`COUNT(*)`,
 			// Postgres SUM(bigint) is numeric and drivers return it as text;
 			// float8 keeps the totals numeric for the safe-integer checks below.
-			seconds: sql<number>`COALESCE(SUM(${c.quantity})${pg ? sql`::float8` : sql``}, 0)`,
-			cost: sql<number>`COALESCE(SUM(${c.cost})${pg ? sql`::float8` : sql``}, 0)`,
+			seconds: sql<number>`COALESCE(SUM(${c.quantity})::float8, 0)`,
+			cost: sql<number>`COALESCE(SUM(${c.cost})::float8, 0)`,
 		})
 		.from(c)
 		.groupBy(c.category, c.numericOk);
