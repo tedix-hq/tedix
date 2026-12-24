@@ -388,7 +388,7 @@ The admitted runner can fetch the approved IDs with
 opens its record. Files, app sessions and sharing still use their own access
 rules. When the Attempt ends, its runner loses access through these grants.
 
-### Request a read-only production report
+### Request a production report
 
 When Work needs a production number, such as a row count, an inventory or a
 query plan, a runner can request a named report instead of waiting for a
@@ -404,6 +404,21 @@ also return a `nextCursor` to pass on the next call. Every run posts a dated
 receipt with the result on the Work Item. Reports marked `platform` cover the
 whole installation, so they run only for the installation's operator
 organization.
+
+A report whose description starts with "Writes" changes stored data. It also
+needs a write grant: the installation's private configuration
+(`PRODUCTION_WRITE_REPORT_GRANTS`) names the answered approval request that
+allows the change and the one executor that may run it. Without a matching
+grant the report is refused and nothing changes.
+
+```json
+{
+	"REPORT_ID": {
+		"approvalRequestId": "APPROVAL_REQUEST_ID",
+		"executorId": "EXECUTOR_ID"
+	}
+}
+```
 
 ## Source priority
 

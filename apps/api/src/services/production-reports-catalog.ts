@@ -8,6 +8,8 @@ interface ProductionReportDefinition {
 	source: "core_store" | "tedi_runtime" | "cloudflare_api";
 	timeLimitMs: number;
 	pages: boolean;
+	/** Changes production data; needs a write grant (see write-grants). */
+	writes?: boolean;
 	/** Reads statements written for Postgres only. */
 	postgresOnly?: boolean;
 }
@@ -51,6 +53,7 @@ export const PRODUCTION_REPORTS: Readonly<
 		source: "tedi_runtime",
 		timeLimitMs: 10_000,
 		pages: true,
+		writes: true,
 	},
 	workspace_store_legacy_shapes: {
 		title: "Workspace store schema and older usage rows",

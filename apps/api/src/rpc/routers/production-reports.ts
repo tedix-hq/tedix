@@ -14,6 +14,7 @@ import {
 	runProductionReport,
 } from "../../services/production-reports";
 import { PRODUCTION_REPORTS } from "../../services/production-reports-catalog";
+import { productionWriteRefusal } from "../../services/production-reports-write-grants";
 import { withAuth } from "../orpc-forwarded-identity";
 import { withAuthorization } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
@@ -110,6 +111,15 @@ export const productionReportsContractRouter = {
 				organizationId,
 			);
 			if (unavailable) throw createError(ErrorCodes.FORBIDDEN, unavailable);
+			if (PRODUCTION_REPORTS[input.reportId].writes) {
+				const refused = await productionWriteRefusal({
+					id: input.reportId,
+					context,
+					organizationId,
+					executorId: agent.executor.id,
+				});
+				if (refused) throw createError(ErrorCodes.FORBIDDEN, refused);
+			}
 			if (input.cursor && !PRODUCTION_REPORTS[input.reportId].pages)
 				throw createError(
 					ErrorCodes.BAD_REQUEST,

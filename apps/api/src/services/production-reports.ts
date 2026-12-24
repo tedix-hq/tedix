@@ -36,6 +36,7 @@ import type {
 	ProductionReportRun,
 	ProductionReportRunInput,
 } from "./production-reports-types";
+import { productionWriteGrant } from "./production-reports-write-grants";
 
 /** Organizations allowed to run platform reports, from a private-overlay Worker var. */
 function productionReportOperatorOrganizations(
@@ -64,6 +65,8 @@ export function productionReportUnavailableReason(
 		!productionReportOperatorOrganizations(env).has(organizationId)
 	)
 		return "Platform reports run only for the installation's operator organization (PRODUCTION_REPORT_OPERATOR_ORGS).";
+	if (definition.writes && !productionWriteGrant(id, env))
+		return "The installation has no write grant for this report (PRODUCTION_WRITE_REPORT_GRANTS).";
 	if (
 		definition.postgresOnly &&
 		(env as { CORE_STORE?: string }).CORE_STORE !== "postgres"

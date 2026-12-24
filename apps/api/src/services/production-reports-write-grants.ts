@@ -1,0 +1,60 @@
+/**
+ * A report that writes production data needs more than an admitted Attempt:
+ * the installation's private overlay names, per report, the resolved approval
+ * that allows it and the one executor that may run it. Anything missing or
+ * unreadable refuses the write.
+ */
+import type { ProductionReportId } from "@tedix/api-contract/schemas/production-reports";
+import { listWorkInteractionResponses } from "@tedix/db/queries/work-items/interaction-response-reads";
+import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
+import * as z from "zod";
+import type { BaseContext } from "../rpc/context";
+
+const WriteGrantsSchema = z.record(
+	z.string(),
+	z.strictObject({
+		approvalRequestId: z.uuid(),
+		executorId: z.string().min(1),
+	}),
+);
+
+/** The grant for one report, or null when none is configured. */
+export function productionWriteGrant(
+	id: ProductionReportId,
+	env: BaseContext["env"],
+) {
+	const raw = (env as { PRODUCTION_WRITE_REPORT_GRANTS?: string })
+		.PRODUCTION_WRITE_REPORT_GRANTS;
+	if (!raw) return null;
+	try {
+		return WriteGrantsSchema.safeParse(JSON.parse(raw)).data?.[id] ?? null;
+	} catch {
+		return null;
+	}
+}
+
+/** Why this executor may not run the writing report, or null when it may. */
+export async function productionWriteRefusal(input: {
+	id: ProductionReportId;
+	context: BaseContext;
+	organizationId: string;
+	executorId: string;
+}): Promise<string | null> {
+	const grant = productionWriteGrant(input.id, input.context.env);
+	if (!grant || grant.executorId !== input.executorId)
+		return "This report writes production data and runs only for the executor named in its write grant (PRODUCTION_WRITE_REPORT_GRANTS).";
+	const scope = {
+		orgId: input.organizationId,
+		interactionId: grant.approvalRequestId,
+	};
+	const request = await getWorkInteraction(input.context.db, scope);
+	const answered =
+		request?.status === "resolved" &&
+		(await listWorkInteractionResponses(input.context.db, scope)).some(
+			(response) =>
+				response.resolvesRequest && response.responderType === "user",
+		);
+	return answered
+		? null
+		: "The approval named in this report's write grant has no resolving answer from a person in this organization.";
+}

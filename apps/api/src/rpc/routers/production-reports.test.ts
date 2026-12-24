@@ -9,6 +9,10 @@ import * as targets from "@tedix/db/queries/retention-backlog-report";
 import { organizations } from "@tedix/db/schema/organizations";
 import { workAttempts } from "@tedix/db/schema/work-attempts";
 import { workItems } from "@tedix/db/schema/work-items";
+import {
+	workInteractionResponses,
+	workInteractions,
+} from "@tedix/db/schema/work-interactions";
 import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
 import type { PostgresTestEngine } from "@tedix/db/test/test-postgres";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -209,6 +213,62 @@ describe("production reports", () => {
 			rows: expect.arrayContaining([
 				expect.objectContaining({ table: "audit_events", eligibleRows: 0 }),
 			]),
+		});
+	});
+
+	it("writes only for the granted executor under an approval a person answered", async () => {
+		const { clientFor, db, engine } = await fixture();
+		const approvalRequestId = "66666666-6666-4666-8666-666666666666";
+		const grant = (executorId: string) => ({
+			...operatorEnv,
+			PRODUCTION_WRITE_REPORT_GRANTS: JSON.stringify({
+				session_entries_upgrade: { approvalRequestId, executorId },
+			}),
+		});
+		const targetsRead = vi
+			.spyOn(targets, "listTediRuntimeTargetsPage")
+			.mockResolvedValue([]);
+		const input = reportInput("session_entries_upgrade");
+		const refused = async (env: Record<string, string>) =>
+			expect(clientFor(env).run(input)).rejects.toMatchObject({
+				code: "FORBIDDEN",
+			});
+		await refused(operatorEnv);
+		await refused(grant("another-runner"));
+		await refused(grant("runner"));
+		const at = new Date().toISOString();
+		await unchecked(engine, () =>
+			db.insert(workInteractions).values({
+				id: approvalRequestId,
+				orgId: ORG_ID,
+				kind: "question",
+				status: "resolved",
+				subject: "Upgrade",
+				prompt: "Upgrade the stores?",
+				creatorType: "system",
+				creatorId: "system",
+				createdAt: at,
+			}),
+		);
+		await refused(grant("runner"));
+		expect(targetsRead).not.toHaveBeenCalled();
+		await unchecked(engine, () =>
+			db.insert(workInteractionResponses).values({
+				id: "response",
+				orgId: ORG_ID,
+				interactionId: approvalRequestId,
+				resolvedRequestVersion: 1,
+				resolutionFence: "fence",
+				responderType: "user",
+				responderId: "owner",
+				body: "Proceed",
+				responseKind: "answer",
+				resolvesRequest: true,
+				respondedAt: at,
+			}),
+		);
+		await expect(clientFor(grant("runner")).run(input)).resolves.toMatchObject({
+			complete: true,
 		});
 	});
 
