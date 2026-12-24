@@ -44,9 +44,10 @@ test("claudeSetupRead accepts the claude.ai connector's capitalized tool names",
 	expect(read.account).toBe("ada@example.com");
 });
 
-test("Cursor prompt and assistant text do not count as a profile call", () => {
+test("Cursor ignores get_profile mentions in messages and unrelated tool calls", () => {
 	const output = [
 		'{"type":"user","message":{"role":"user","content":[{"type":"text","text":"Call the Tedix get_profile tool once."}]}}',
+		'{"type":"tool_call","subtype":"started","tool_call":{"mcpToolCall":{"args":{"toolName":"tedix_get_profile_help","args":{"query":"get_profile"}}}}}',
 		'{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"I could not call get_profile."}]}}',
 	].join("\n");
 
@@ -61,11 +62,4 @@ test("Cursor recognizes a profile call by its tool name", () => {
 
 	expect(cursorSetupRead(mcpCall).called).toBe(true);
 	expect(cursorSetupRead(functionCall).called).toBe(true);
-});
-
-test("Cursor ignores other tool calls that mention get_profile", () => {
-	const output =
-		'{"type":"tool_call","subtype":"started","tool_call":{"mcpToolCall":{"args":{"toolName":"tedix_get_profile_help","args":{"query":"get_profile"}}}}}';
-
-	expect(cursorSetupRead(output).called).toBe(false);
 });
