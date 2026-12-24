@@ -11,28 +11,27 @@ describe("contentFreeMcpException", () => {
 		const error = new Error("outer bearer secret", {
 			cause: new TypeError("inner bearer secret"),
 		});
-		expect(contentFreeMcpException(error)).toEqual({
+		const logged = contentFreeMcpException(error);
+		expect(logged).toMatchObject({
 			name: "Error",
-			message: "Content omitted",
-			cause: { name: "TypeError", message: "Content omitted" },
+			cause: { name: "TypeError" },
 		});
+		expect(JSON.stringify(logged)).not.toContain("bearer secret");
 	});
 });
 
 describe("MCP failure classification", () => {
-	it("classifies a timeout from an aggregate member", () => {
-		expect(
-			mcpFailureClass(new AggregateError([new Error("x timed out")])),
-		).toEqual({ errorClass: "AggregateError", messageClass: "timed out" });
-	});
-
-	it("finds an R2 code in a later aggregate member's cause", () => {
+	it("finds the failure class and R2 code inside an aggregate error", () => {
 		const error = new AggregateError([
 			null,
-			new Error("R2 write failed", {
-				cause: new Error("Reduce your concurrent request rate. (10058)"),
+			new Error("R2 write timed out", {
+				cause: new Error("Write failed (10058)"),
 			}),
 		]);
+		expect(mcpFailureClass(error)).toEqual({
+			errorClass: "AggregateError",
+			messageClass: "timed out",
+		});
 		expect(mcpErrorCode(error)).toBe("10058");
 	});
 
