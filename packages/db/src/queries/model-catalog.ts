@@ -1,6 +1,4 @@
 import { eq } from "drizzle-orm";
-import { coreTable } from "../core-store/client";
-import { organizations as schemaOrganizations } from "../schema/organizations";
 import { ModelCatalogConfigSchema } from "@tedix/api-contract/schemas/model-catalog-config";
 import type { DbQueryClient } from "../query-client";
 import { getActiveSystemPolicyDefinition } from "./control-plane/system-policy";
@@ -8,6 +6,7 @@ import { getOrganizationRunnerPolicy } from "./runner-policy";
 import { effectiveProviders } from "@tedix/api-contract/utils/runner-provider-resolution";
 import { orderedProviders } from "@tedix/api-contract/utils/runner-provider-order";
 import { organizationModelCatalog } from "@tedix/api-contract/utils/runner-providers";
+import { organizations } from "../schema-pg/core";
 
 /**
  * The platform's published catalog as published, for validating platform
@@ -53,7 +52,6 @@ async function readOrganizationModelMetadata(
 	db: DbQueryClient,
 	organizationId: string,
 ) {
-	const organizations = coreTable(db, schemaOrganizations);
 	const [row] = await db
 		.select({ metadata: organizations.metadata })
 		.from(organizations)

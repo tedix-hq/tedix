@@ -3,11 +3,9 @@ import {
 	modelCatalogConfig,
 	modelCatalogEntry,
 } from "@tedix/api-contract/test/model-catalog";
-import { coreTable } from "../core-store/client";
-import { policyPacks } from "../schema/control-plane";
-import { organizations } from "../schema/organizations";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { getPublishedModelCatalog } from "./model-catalog";
+import { organizations, policyPacks } from "../schema-pg/core";
 
 async function fixture() {
 	const { db, engine, close } = await createMigratedPostgres();
@@ -20,7 +18,7 @@ async function fixture() {
 		status = "active",
 		definition: unknown = { modelCatalog: config },
 	) => {
-		await db.insert(coreTable(db, policyPacks)).values({
+		await db.insert(policyPacks).values({
 			id: `catalog-${version}`,
 			name: "Example catalog",
 			slug: "model-catalog",
@@ -61,7 +59,7 @@ describe("published model registry", () => {
 		const f = await fixture();
 		await f.publish(1);
 		await f.db
-			.insert(coreTable(f.db, organizations))
+			.insert(organizations)
 			.values({ id: "example-org", name: "Example", slug: "example" });
 		await f.engine.exec(
 			"UPDATE policy_packs SET organization_id='example-org'",
