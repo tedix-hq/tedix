@@ -6,7 +6,7 @@ import {
 	TRACKED_CLOSE_DELAY_MS,
 	withCoreStore,
 } from "@tedix/db/core-store/scope";
-import { providerModelRateVersions } from "@tedix/db/schema";
+import { providerModelRateVersions } from "@tedix/db/schema-pg/core";
 import {
 	createMigratedPostgres,
 	type PostgresTestEngine,
@@ -156,7 +156,7 @@ it("publishes activity, usage and prices through Postgres and closes each scope"
 		await Promise.all(scheduled);
 		expect(connection.closed).toBe(3);
 		const modelId = "@cf/example/model";
-		await db.insert(coreTable(db, providerModelRateVersions)).values({
+		await db.insert(providerModelRateVersions).values({
 			id: "fixture-rate",
 			...turnPricingIdentity(env, modelId)!,
 			effectiveFrom: at,

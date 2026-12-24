@@ -51,7 +51,7 @@ const REASONS: Record<string, string> = {
 
 /** Cost fields for a finished turn; never a fabricated zero. */
 export async function priceTurn(
-	db: DbQueryClient | D1Database | undefined,
+	db: DbQueryClient | undefined,
 	env: AzureGatewayEnv,
 	modelId: string | undefined,
 	usage: NonNullable<TurnResult["usage"]>,

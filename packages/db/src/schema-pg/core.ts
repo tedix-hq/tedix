@@ -9494,7 +9494,7 @@ export const providerModelRateVersions = pgTable(
 		cacheWriteMicrousdPerMillion: bigint("cache_write_microusd_per_million", {
 			mode: "number",
 		}).notNull(),
-		currency: text("currency").notNull(),
+		currency: text("currency").$type<"USD">().notNull(),
 		evidenceUri: text("evidence_uri").notNull(),
 		evidenceDigest: text("evidence_digest").notNull(),
 		verifiedAt: text("verified_at").notNull(),

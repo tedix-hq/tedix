@@ -2,12 +2,8 @@
 
 import { and, asc, eq, gt, lte, sql } from "drizzle-orm";
 import { type DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
-import {
-	providerModelRateVersions as schemaProviderModelRateVersions,
-	type NewProviderModelRateVersionRow,
-} from "../../schema/provider-model-rates";
+import { providerModelRateVersions } from "../../schema-pg/core";
+import type { NewProviderModelRateVersionRow } from "../../schema/provider-model-rates";
 
 export interface PublishProviderModelRateParams extends NewProviderModelRateVersionRow {}
 
@@ -30,7 +26,6 @@ export async function publishProviderModelRate(
 			(!Number.isSafeInteger(tokenMax) || tokenMax <= tokenMin))
 	)
 		return null;
-	// The Postgres table lacks D1's amount CHECK, so both stores rely on this.
 	for (const amount of [
 		input.inputMicrousdPerMillion,
 		input.outputMicrousdPerMillion,
@@ -41,13 +36,6 @@ export async function publishProviderModelRate(
 			throw new RangeError(
 				"Provider rates must be whole micro-USD amounts within the safe integer range",
 			);
-	const postgres = coreStore(db) === "postgres";
-	const providerModelRateVersions = coreTable(
-		db,
-		schemaProviderModelRateVersions,
-	);
-	const isNot = postgres ? sql`IS DISTINCT FROM` : sql`IS NOT`;
-	const is = postgres ? sql`IS NOT DISTINCT FROM` : sql`IS`;
 	// Raw: a FROM-less conditional INSERT ... SELECT ... WHERE NOT EXISTS; Drizzle cannot build it.
 	// Postgres cannot infer a type for a bare NULL parameter; cast both.
 	const tokenMaxParam = sql`CAST(${tokenMax} AS bigint)`;
@@ -63,7 +51,7 @@ export async function publishProviderModelRate(
  AND NOT EXISTS (
    SELECT 1 FROM provider_model_rate_versions AS existing
    WHERE existing.provider = ${input.provider} AND existing.model_id = ${input.modelId} AND existing.deployment_scope = ${input.deploymentScope}
-    AND (existing.id ${isNot} ${priorParam})
+    AND (existing.id IS DISTINCT FROM ${priorParam})
     AND (existing.input_token_max IS NULL OR existing.input_token_max > ${tokenMin})
     AND (${tokenMaxParam} IS NULL OR existing.input_token_min < ${tokenMaxParam})
     AND NOT EXISTS (SELECT 1 FROM provider_model_rate_versions AS correction WHERE correction.supersedes_rate_version_id = existing.id AND correction.effective_from <= ${from})
@@ -72,7 +60,7 @@ export async function publishProviderModelRate(
    SELECT 1 FROM provider_model_rate_versions AS original
    WHERE original.id = ${priorParam} AND original.provider = ${input.provider} AND original.model_id = ${input.modelId}
     AND original.deployment_scope = ${input.deploymentScope} AND original.input_token_min = ${tokenMin}
-    AND (original.input_token_max ${is} ${tokenMaxParam})
+    AND (original.input_token_max IS NOT DISTINCT FROM ${tokenMaxParam})
     AND (original.effective_from = ${from}
       OR (${from} > ${published} AND ${from} > original.effective_from))
     AND NOT EXISTS (SELECT 1 FROM provider_model_rate_versions AS correction WHERE correction.supersedes_rate_version_id = original.id)
@@ -84,29 +72,25 @@ export async function publishProviderModelRate(
 		.from(providerModelRateVersions)
 		.where(eq(providerModelRateVersions.id, input.id))
 		.limit(1);
-	// D1 serializes batches. Under READ COMMITTED two concurrent NOT EXISTS
-	// fences can both pass, so Postgres takes a per-rate-key lock first.
-	if (postgres) {
-		const key = JSON.stringify([
-			"provider-model-rate",
-			input.provider,
-			input.modelId,
-			input.deploymentScope,
-		]);
-		const [, inserted, [row]] = await db.batch([
-			db
-				.select({
-					lock: sql`pg_advisory_xact_lock(hashtextextended(${key}, 0))`.as(
-						"rate_lock",
-					),
-				})
-				.from(sql`(select 1) as rate_lock_scope`),
-			insert,
-			readBack,
-		]);
-		return inserted.length ? (row ?? null) : null;
-	}
-	const [inserted, [row]] = await db.batch([insert, readBack]);
+	// Under READ COMMITTED, two concurrent NOT EXISTS fences can both pass.
+	// Serialize publication for the same provider, model and deployment.
+	const key = JSON.stringify([
+		"provider-model-rate",
+		input.provider,
+		input.modelId,
+		input.deploymentScope,
+	]);
+	const [, inserted, [row]] = await db.batch([
+		db
+			.select({
+				lock: sql`pg_advisory_xact_lock(hashtextextended(${key}, 0))`.as(
+					"rate_lock",
+				),
+			})
+			.from(sql`(select 1) as rate_lock_scope`),
+		insert,
+		readBack,
+	]);
 	return inserted.length ? (row ?? null) : null;
 }
 
@@ -119,10 +103,6 @@ export async function listProviderModelRates(
 		limit?: number;
 	} = {},
 ) {
-	const providerModelRateVersions = coreTable(
-		db,
-		schemaProviderModelRateVersions,
-	);
 	return db
 		.select()
 		.from(providerModelRateVersions)
@@ -147,7 +127,7 @@ export async function getProviderModelRateReceipt(
 	db: DbQueryClient,
 	rateVersionId: string,
 ) {
-	const rates = coreTable(db, schemaProviderModelRateVersions);
+	const rates = providerModelRateVersions;
 	const [receipt] = await db
 		.select({
 			id: rates.id,
@@ -187,10 +167,6 @@ export async function findProviderModelRates(
 	const occurredAtMs = Date.parse(input.occurredAt);
 	if (!Number.isFinite(occurredAtMs)) return [];
 	const occurredAt = new Date(occurredAtMs).toISOString();
-	const providerModelRateVersions = coreTable(
-		db,
-		schemaProviderModelRateVersions,
-	);
 	return db
 		.select()
 		.from(providerModelRateVersions)

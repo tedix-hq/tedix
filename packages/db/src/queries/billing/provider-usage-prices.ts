@@ -1,10 +1,9 @@
 /** Usage pricing and current-rate resolution over published provider rates. */
 
 import { and, asc, eq, lte, sql } from "drizzle-orm";
-import { createDbQueryClient, type DbQueryClient } from "../../query-client";
-import { coreTable } from "../../core-store/client";
+import type { DbQueryClient } from "../../query-client";
 import { getD1BindingKey } from "../../d1-binding-key";
-import { providerModelRateVersions as schemaProviderModelRateVersions } from "../../schema/provider-model-rates";
+import { providerModelRateVersions } from "../../schema-pg/core";
 import {
 	computeCostMicros,
 	type ProviderTokenUsage,
@@ -37,7 +36,7 @@ export function createProviderModelRateLookup(db: DbQueryClient) {
 				expiresAt: Date.now() + 60_000,
 				rows: db
 					.select()
-					.from(coreTable(db, schemaProviderModelRateVersions))
+					.from(providerModelRateVersions)
 					.then((rows) => rows),
 			};
 			rateSnapshots.set(key, snapshot);
@@ -81,7 +80,7 @@ export function createProviderModelRateLookup(db: DbQueryClient) {
  * fabricated zero.
  */
 export async function resolveDirectProviderUsagePrice(
-	db: DbQueryClient | D1Database,
+	db: DbQueryClient,
 	identity: {
 		provider: string;
 		modelId: string;
@@ -111,8 +110,7 @@ export async function resolveDirectProviderUsagePrice(
 	) {
 		return { costUsd: null, rateVersionId: null, reason: "invalid_usage" };
 	}
-	const query = "prepare" in db ? createDbQueryClient(db) : db;
-	const rows = await createProviderModelRateLookup(query)({
+	const rows = await createProviderModelRateLookup(db)({
 		...identity,
 		inputTokens: usage.inputTokens ?? 0,
 	});
@@ -140,7 +138,7 @@ export async function resolveDirectProviderUsagePrice(
  * under-counted. Unresolvable usage returns a reason, never a zero.
  */
 export async function resolveVendorModelUsagePrice(
-	db: DbQueryClient | D1Database,
+	db: DbQueryClient,
 	identity: { provider: string; modelId: string; occurredAt: string },
 	usage: ProviderTokenUsage,
 ): Promise<{
@@ -157,10 +155,9 @@ export async function resolveVendorModelUsagePrice(
 		!Number.isFinite(occurredAtMs)
 	)
 		return { costUsd: null, rateVersionId: null, reason: "invalid_usage" };
-	const query = "prepare" in db ? createDbQueryClient(db) : db;
 	const occurredAt = new Date(occurredAtMs).toISOString();
-	const rates = coreTable(query, schemaProviderModelRateVersions);
-	const rows = await query
+	const rates = providerModelRateVersions;
+	const rows = await db
 		.select()
 		.from(rates)
 		.where(
@@ -209,10 +206,6 @@ export async function listEffectiveProviderModelRates(
 	const occurredAtTime = new Date(input.occurredAt);
 	if (Number.isNaN(occurredAtTime.getTime())) return [];
 	const occurredAt = occurredAtTime.toISOString();
-	const providerModelRateVersions = coreTable(
-		db,
-		schemaProviderModelRateVersions,
-	);
 	return db
 		.select()
 		.from(providerModelRateVersions)

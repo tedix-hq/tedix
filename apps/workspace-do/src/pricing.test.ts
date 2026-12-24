@@ -1,3 +1,5 @@
+import type { DbQueryClient } from "@tedix/db/query-client";
+import { DrizzleQueryError } from "drizzle-orm";
 import { expect, spyOn, test } from "bun:test";
 import { providerDeploymentScope } from "@tedix/api-contract/schemas/provider-execution";
 import { priceTurn, turnPricingIdentity } from "./pricing";
@@ -32,7 +34,7 @@ test("prices with the same rate scope that billing records", () => {
 	});
 });
 
-function price(db?: D1Database, partial = false) {
+function price(db?: DbQueryClient, partial = false) {
 	return priceTurn(
 		db,
 		env,
@@ -44,13 +46,14 @@ function price(db?: D1Database, partial = false) {
 
 test("distinguishes unavailable costs and logs only the failed lookup without tenant text", async () => {
 	const failing = {
-		prepare() {
-			throw new Error("tenant-secret rate query text");
+		select() {
+			throw new DrizzleQueryError(
+				"private query",
+				[],
+				new Error("tenant-secret rate query text"),
+			);
 		},
-		batch() {
-			throw new Error("tenant-secret rate query text");
-		},
-	} as unknown as D1Database;
+	} as unknown as DbQueryClient;
 	const warn = spyOn(console, "warn").mockImplementation(() => {});
 	try {
 		expect(await price()).toEqual({

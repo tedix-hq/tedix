@@ -11,7 +11,10 @@ import {
 	vi,
 } from "vite-plus/test";
 import { createDbQueryClient, type DbQueryClient } from "../../query-client";
-import { type NewProviderModelRateVersionRow } from "../../schema/provider-model-rates";
+import {
+	providerModelRateVersions as legacyRates,
+	type NewProviderModelRateVersionRow,
+} from "../../schema/provider-model-rates";
 import { registerD1BindingKey } from "../../d1-binding-key";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedPostgres } from "../../test/test-postgres";
@@ -616,7 +619,7 @@ it("rejects malformed starts and empty scopes in stored D1 rows", async () => {
 	const { sqlite, db } = d1Fixture();
 	try {
 		const original = rate();
-		await publishProviderModelRate(db, original);
+		await db.insert(legacyRates).values(original);
 		for (const [column, value] of invalidStoredValues)
 			expect(
 				() =>
@@ -627,7 +630,7 @@ it("rejects malformed starts and empty scopes in stored D1 rows", async () => {
 						.run(value, original.id),
 				`${column} = ${JSON.stringify(value)}`,
 			).toThrow();
-		expect(await listProviderModelRates(db)).toEqual([original]);
+		expect(await db.select().from(legacyRates)).toEqual([original]);
 		const update = sqlite.prepare(
 			"UPDATE provider_model_rate_versions SET effective_from = ? WHERE id = ?",
 		);
@@ -697,14 +700,20 @@ it("migrates a populated D1 correction chain without losing fields or references
 			foreign_keys: 1,
 		});
 		expect(sqlite.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
-		expect(await listProviderModelRates(db)).toEqual(history);
-		expect(await findProviderModelRates(db, lookup)).toEqual([correction]);
-		expect(
-			await findProviderModelRates(db, {
-				...lookup,
-				occurredAt: "2040-01-01T00:00:00.000Z",
-			}),
-		).toEqual([correction]);
+		expect(await db.select().from(legacyRates).orderBy(legacyRates.id)).toEqual(
+			history,
+		);
+		const activeRates = sqlite.prepare(`
+			SELECT rate.id FROM provider_model_rate_versions AS rate
+			WHERE rate.effective_from <= ? AND NOT EXISTS (
+				SELECT 1 FROM provider_model_rate_versions AS revision
+				WHERE revision.supersedes_rate_version_id = rate.id
+					AND revision.effective_from <= ?
+			)
+		`);
+		for (const at of [lookup.occurredAt, "2040-01-01T00:00:00.000Z"]) {
+			expect(activeRates.all(at, at)).toEqual([{ id: correction.id }]);
+		}
 		expect(
 			sqlite
 				.prepare("PRAGMA table_info(provider_model_rate_versions)")
@@ -718,7 +727,9 @@ it("migrates a populated D1 correction chain without losing fields or references
 				.run(original.id),
 		).toThrow();
 		const open = rate({ modelId: "new/model" });
-		expect(await publishProviderModelRate(db, open)).toEqual(open);
+		expect(await db.insert(legacyRates).values(open).returning()).toEqual([
+			open,
+		]);
 	} finally {
 		sqlite.close();
 	}
