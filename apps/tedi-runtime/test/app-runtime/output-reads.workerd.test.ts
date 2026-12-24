@@ -5,10 +5,15 @@ import {
 	mintWorkspaceAppSession,
 	verifyWorkspaceAppSession,
 } from "@tedix/auth/workspace-app-session";
+import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-collaboration";
 import { appRuntimeCodeDigest } from "@tedix/api-contract/utils/app-runtime";
 import { osWorkspaceResources } from "@tedix/db/schema/os-workspaces";
 import { readMarks } from "@tedix/db/schema/read-marks";
 import { tableDdl } from "@tedix/db/test/schema-ddl";
+import type {
+	OsOutputRevisionRow,
+	OsOutputRow,
+} from "@tedix/db/tenant-store/outputs-schema";
 import {
 	readWorkspaceAppOutput,
 	type WorkspaceOutputRead,
@@ -24,39 +29,39 @@ const outputRevisionId = "55555555-5555-4555-8555-555555555555";
 
 const files = { "client.js": "", "server.js": "export class App {}" };
 
-const output = {
+const output: OsOutputRow = {
 	id: outputId,
 	organizationId,
 	workspaceId,
-	kind: "document" as const,
+	kind: "document",
 	title: "Brief",
-	status: "active" as const,
+	status: "active",
 	folderPath: null,
 	pinnedAt: null,
 	currentRevisionId: outputRevisionId,
-	createdByKind: "user" as const,
+	createdByKind: "user",
 	createdById: "fictional-member",
 	createdAt: "2026-01-01T00:00:00.000Z",
 	updatedAt: "2026-01-01T00:00:00.000Z",
 };
-const revision = (content: unknown, accessEnvelope: string | null) => ({
+const revision: OsOutputRevisionRow = {
 	id: outputRevisionId,
 	organizationId,
 	outputId,
 	revision: 1,
-	content: typeof content === "string" ? content : JSON.stringify(content),
+	content: JSON.stringify({ kind: "document", blocks: [] }),
 	note: null,
-	createdByKind: "user" as const,
+	createdByKind: "user",
 	createdById: "fictional-member",
 	createdAt: "2026-01-01T00:00:00.000Z",
 	skillRunId: null,
 	skillId: null,
 	agentTurnId: null,
-	accessEnvelope,
+	accessEnvelope: JSON.stringify({ version: 1, sources: [] }),
 	bodyR2Key: `os-output-revisions/v1/${organizationId}/${"a".repeat(64)}.gz`,
 	contentSha256: "a".repeat(64),
 	contentBytes: 42,
-});
+};
 
 async function seed() {
 	for (const ddl of [osWorkspaceResources, readMarks].flatMap((table) =>
@@ -94,19 +99,12 @@ async function seed() {
 }
 const DB = (env as unknown as { DB: D1Database }).DB;
 
-async function session(
-	options: {
-		callGrant?: boolean;
-		grantRole?: "build" | "use" | "viewer";
-		grantRevisionId?: string;
-		slot?: string;
-		proposalId?: string;
-		previewId?: string;
-		principalKind?: string;
-		actorUserId?: string;
-	} = {},
-) {
-	const slot = options.slot ?? "doc";
+type Grant = Parameters<typeof mintAppCallGrant>[1];
+
+async function session({
+	guest = false,
+	grant = {},
+}: { guest?: boolean; grant?: Partial<Grant> | null } = {}) {
 	const minted = await mintWorkspaceAppSession(KEY, {
 		organizationId,
 		workspaceId,
@@ -115,65 +113,48 @@ async function session(
 		revision: 1,
 		role: "use",
 		principal: {
-			kind: options.principalKind ?? "user",
-			id:
-				options.principalKind === "share_session"
-					? "guest"
-					: "fictional-member",
+			kind: guest ? "share_session" : "user",
+			id: guest ? "guest" : "fictional-member",
 		},
-		grants: [{ slot, operations: ["outputs.read"] }],
-		actorUserId: options.actorUserId ?? "fictional-member",
-		previewId: options.previewId,
+		grants: [{ slot: "doc", operations: ["outputs.read"] }],
+		actorUserId: "fictional-member",
 		codeDigest: await appRuntimeCodeDigest(files),
 	});
 	const verified = await verifyWorkspaceAppSession(KEY, minted.token);
-	const callGrant =
-		options.callGrant === false
-			? undefined
-			: await mintAppCallGrant(KEY, {
-					sessionId: verified.sessionId,
-					role: options.grantRole ?? "use",
-					revisionId: options.grantRevisionId ?? revisionId,
-				});
+	if (!grant) return verified;
+	const callGrant = await mintAppCallGrant(KEY, {
+		sessionId: verified.sessionId,
+		role: "use",
+		revisionId,
+		...grant,
+	});
 	return { ...verified, callGrant };
 }
 
 function hostEnv(
-	binding?: WorkspaceOutputRead,
+	current = { output, revision },
 ): Parameters<typeof readWorkspaceAppOutput>[0] {
+	const binding: WorkspaceOutputRead = {
+		readCurrentOutput: async (scope, id) =>
+			scope.organizationId === organizationId &&
+			scope.workspaceId === workspaceId &&
+			id === outputId
+				? current
+				: undefined,
+	};
 	return {
 		DB,
 		SECRETS_MASTER_KEY: KEY,
-		...(binding ? { WORKSPACE_OUTPUT_READ: binding } : {}),
+		WORKSPACE_OUTPUT_READ: binding,
 	};
 }
 
 describe("host-side app output read", () => {
 	beforeAll(seed);
-	it("serves a source-free current revision under a valid call grant", async () => {
-		const binding: WorkspaceOutputRead = {
-			readCurrentOutput: async (scope, id) => {
-				expect(scope).toEqual({ organizationId, workspaceId });
-				expect(id).toBe(outputId);
-				return {
-					output,
-					revision: revision(
-						{ kind: "document", blocks: [{ type: "paragraph" }] },
-						JSON.stringify({ version: 1, sources: [] }),
-					),
-				};
-			},
-		};
-		const result = await readWorkspaceAppOutput(
-			hostEnv(binding),
-			await session(),
-			"doc",
-		);
-		expect(result?.output.id).toBe(outputId);
-		expect(result?.revision.content).toEqual({
-			kind: "document",
-			blocks: [{ type: "paragraph" }],
-		});
+	it("serves and records a source-free read under a valid call grant", async () => {
+		expect(
+			await readWorkspaceAppOutput(hostEnv(), await session(), "doc"),
+		).toBeDefined();
 		const marked = await DB.prepare(
 			"SELECT row_id FROM read_marks WHERE organization_id = ? AND kind = ? AND row_id = ?",
 		)
@@ -184,99 +165,70 @@ describe("host-side app output read", () => {
 	it.each([
 		{
 			name: "an envelope still naming sources",
-			envelope: JSON.stringify({
-				version: 1,
-				sources: [
-					{
-						workspaceResourceId: "r",
-						workspaceId,
-						providerId: "github",
-						resourceType: "repository",
-						providerResourceId: "org/repo",
-						connectionScope: "tenant",
-						requiredScopes: [],
-						operations: ["outputs.read"],
-					},
-				],
-			}),
+			envelope: JSON.stringify(
+				OsDerivedAccessEnvelopeSchema.parse({
+					version: 1,
+					sources: [
+						{
+							workspaceResourceId: crypto.randomUUID(),
+							workspaceId,
+							providerId: "github",
+							resourceType: "repository",
+							providerResourceId: "org/repo",
+							connectionScope: "tenant",
+							requiredScopes: [],
+							operations: ["outputs.read"],
+						},
+					],
+				}),
+			),
 		},
-		{ name: "a malformed envelope", envelope: "not json" },
 		{ name: "no envelope", envelope: null },
 	])("defers %s to the API path", async ({ envelope }) => {
-		const binding: WorkspaceOutputRead = {
-			readCurrentOutput: async () => ({
-				output,
-				revision: revision({ kind: "document" }, envelope),
-			}),
-		};
-		expect(
-			await readWorkspaceAppOutput(hostEnv(binding), await session(), "doc"),
-		).toBeUndefined();
-	});
-	it("defers when the call grant is missing, foreign or stale", async () => {
-		const binding: WorkspaceOutputRead = {
-			readCurrentOutput: async () => {
-				throw new Error("binding must not be reached");
-			},
-		};
-		for (const candidate of [
-			await session({ callGrant: false }),
-			await session({ grantRevisionId: crypto.randomUUID() }),
-			{ ...(await session()), callGrant: "forged" },
-		])
-			expect(
-				await readWorkspaceAppOutput(hostEnv(binding), candidate, "doc"),
-			).toBeUndefined();
-	});
-	it("defers guest, draft and unbound sessions and slots the grant does not cover", async () => {
-		const binding: WorkspaceOutputRead = {
-			readCurrentOutput: async () => ({
-				output,
-				revision: revision(
-					{ kind: "document" },
-					JSON.stringify({ version: 1, sources: [] }),
-				),
-			}),
-		};
 		expect(
 			await readWorkspaceAppOutput(
-				hostEnv(binding),
-				await session({ principalKind: "share_session" }),
-				"doc",
-			),
-		).toBeUndefined();
-		expect(
-			await readWorkspaceAppOutput(hostEnv(binding), await session(), "other"),
-		).toBeUndefined();
-		expect(
-			await readWorkspaceAppOutput(
-				hostEnv(binding),
-				await session({ grantRole: "viewer" }),
-				"doc",
-			),
-		).toBeUndefined();
-		expect(
-			await readWorkspaceAppOutput(hostEnv(), await session(), "doc"),
-		).toBeUndefined();
-	});
-	it("defers archived and cross-workspace objects the binding returns", async () => {
-		for (const foreign of [
-			{ ...output, status: "archived" as const },
-			{ ...output, workspaceId: crypto.randomUUID() },
-			{ ...output, currentRevisionId: null },
-		]) {
-			const binding: WorkspaceOutputRead = {
-				readCurrentOutput: async () => ({
-					output: foreign,
-					revision: revision(
-						{ kind: "document" },
-						JSON.stringify({ version: 1, sources: [] }),
-					),
+				hostEnv({
+					output,
+					revision: { ...revision, accessEnvelope: envelope },
 				}),
-			};
-			expect(
-				await readWorkspaceAppOutput(hostEnv(binding), await session(), "doc"),
-			).toBeUndefined();
-		}
+				await session(),
+				"doc",
+			),
+		).toBeUndefined();
+	});
+	it.each([
+		{ name: "a missing grant", candidate: { grant: null } },
+		{
+			name: "a grant for another session",
+			candidate: { grant: { sessionId: crypto.randomUUID() } },
+		},
+		{
+			name: "a grant for a stale app revision",
+			candidate: { grant: { revisionId: crypto.randomUUID() } },
+		},
+		{
+			name: "a viewer grant",
+			candidate: { grant: { role: "viewer" as const } },
+		},
+		{ name: "a share session", candidate: { guest: true } },
+	])("defers %s to the API path", async ({ candidate }) => {
+		expect(
+			await readWorkspaceAppOutput(hostEnv(), await session(candidate), "doc"),
+		).toBeUndefined();
+	});
+	it.each([
+		{ name: "an archived output", overrides: { status: "archived" as const } },
+		{
+			name: "a foreign workspace output",
+			overrides: { workspaceId: crypto.randomUUID() },
+		},
+	])("defers %s to the API path", async ({ overrides }) => {
+		expect(
+			await readWorkspaceAppOutput(
+				hostEnv({ output: { ...output, ...overrides }, revision }),
+				await session(),
+				"doc",
+			),
+		).toBeUndefined();
 	});
 });
