@@ -1,35 +1,29 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { kernelRuntimeRuns as d1KernelRuntimeRuns } from "../schema/kernel-runtime-runs";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { jsonRead, jsonType, jsonWrite } from "../core-store/dialect";
-import {
-	type StoreDb,
-	jsonDocumentKind,
-	emptyJsonDocument,
-	jsonDocument,
-	jsonLiteral,
-	jsonSetPaths,
-	jsonRemovePath,
-} from "./kernel-run-json";
+import { kernelRuntimeRuns } from "../schema-pg/core";
 import {
 	type KernelRuntimeRun,
 	type KernelRuntimeRunUpdate,
 } from "./kernel-runtime-runs";
 
-function preserveStoredRunMetadata(db: StoreDb, patch: KernelRuntimeRunUpdate) {
+function preserveStoredRunMetadata(patch: KernelRuntimeRunUpdate) {
 	if (patch.metadata === undefined) return patch;
-	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
-	let metadata = jsonDocument(db, patch.metadata);
-	for (const key of [
-		"homeDelegationResume",
-		"homeDelegationResolutionClaim",
-		"pushRecipient",
-	] as const) {
-		const path = [key];
-		metadata = sql`case when ${jsonType(db, kernelRuntimeRuns.metadata, path)} = 'object' then ${jsonSetPaths(db, sql`case when ${jsonDocumentKind(db, metadata)} = 'object' then ${metadata} else ${emptyJsonDocument(db)} end`, [[path, jsonRead(db, kernelRuntimeRuns.metadata, path, "json")]])} else ${jsonRemovePath(db, metadata, path)} end`;
-	}
+	const stored = kernelRuntimeRuns.metadata;
+	const protectedKeys = sql`ARRAY['homeDelegationResume', 'homeDelegationResolutionClaim', 'pushRecipient']`;
+	const replacement = sql.param(patch.metadata, stored);
+	const metadata = sql`(
+		SELECT COALESCE(
+			(${replacement}::jsonb - ${protectedKeys}) || COALESCE(preserved, '{}'::jsonb),
+			preserved,
+			'null'::jsonb
+		)
+		FROM (
+			SELECT jsonb_object_agg(key, ${stored} -> key) AS preserved
+			FROM unnest(${protectedKeys}) AS protected(key)
+			WHERE jsonb_typeof(${stored} -> key) = 'object'
+		) AS evidence
+	)`;
 	return { ...patch, metadata };
 }
 
@@ -41,10 +35,9 @@ export async function updateKernelRuntimeRunForOrg(
 		patch: KernelRuntimeRunUpdate;
 	},
 ): Promise<void> {
-	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
 	await db
 		.update(kernelRuntimeRuns)
-		.set(preserveStoredRunMetadata(db, input.patch))
+		.set(preserveStoredRunMetadata(input.patch))
 		.where(
 			and(
 				eq(kernelRuntimeRuns.id, input.id),
@@ -66,22 +59,17 @@ export async function recordKernelRunWakeNotification(
 		};
 	},
 ): Promise<void> {
-	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
+	const { metadata } = kernelRuntimeRuns;
 	await db
 		.update(kernelRuntimeRuns)
 		.set({
-			metadata: jsonSetPaths(db, kernelRuntimeRuns.metadata, [
-				[
-					["pushRecipient", "notification"],
-					jsonLiteral(db, input.notification),
-				],
-			]),
+			metadata: sql`jsonb_set(${metadata}, '{pushRecipient,notification}', ${sql.param(input.notification, metadata)}::jsonb, true)`,
 		})
 		.where(
 			and(
 				eq(kernelRuntimeRuns.id, input.id),
 				eq(kernelRuntimeRuns.organizationId, input.organizationId),
-				sql`${jsonRead(db, kernelRuntimeRuns.metadata, ["pushRecipient", "descopeUserId"])} = ${input.notification.recipientId}`,
+				sql`${metadata} #>> '{pushRecipient,descopeUserId}' = ${input.notification.recipientId}`,
 			),
 		);
 }
@@ -99,10 +87,9 @@ export function buildTransitionKernelRuntimeRunStatusStatement(
 	db: DbClient,
 	input: TransitionKernelRuntimeRunStatusParams,
 ) {
-	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
 	return db
 		.update(kernelRuntimeRuns)
-		.set(preserveStoredRunMetadata(db, input.patch))
+		.set(preserveStoredRunMetadata(input.patch))
 		.where(
 			and(
 				eq(kernelRuntimeRuns.id, input.id),
@@ -134,25 +121,17 @@ export async function saveApprovedKernelWriteResultReference(
 		reference: Record<string, JsonValue>;
 	},
 ): Promise<void> {
-	const runs = coreTable(db, d1KernelRuntimeRuns);
+	const runs = kernelRuntimeRuns;
 	await db
 		.update(runs)
 		.set({
-			metadata: jsonWrite(
-				db,
-				runs.metadata,
-				["kernelToolResultReference"],
-				input.reference,
-			),
+			metadata: sql`jsonb_set(coalesce(${runs.metadata}, '{}'::jsonb), '{kernelToolResultReference}', ${sql.param(input.reference, runs.metadata)}::jsonb, true)`,
 		})
 		.where(
 			and(
 				eq(runs.id, input.id),
 				eq(runs.organizationId, input.organizationId),
-				eq(
-					jsonRead(db, runs.metadata, ["kernelWriteExecutedAt"]),
-					input.writeClaimedAt,
-				),
+				sql`${runs.metadata} ->> 'kernelWriteExecutedAt' = ${input.writeClaimedAt}`,
 			),
 		);
 }

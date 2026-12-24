@@ -77,17 +77,6 @@ export function jsonSetPaths(
 	)})`;
 }
 
-/** `json_remove`/`#-` for one path on a JSON document expression. */
-export function jsonRemovePath(
-	db: StoreDb,
-	document: SQL,
-	path: readonly string[],
-): SQL {
-	return postgres(db)
-		? sql`(${document} #- ${pgTextArray(path)}::text[])`
-		: sql`json_remove(${document}, ${sqliteJsonPath(path)})`;
-}
-
 /** Run-row columns readers select/return; generated columns stay in SQL only. */
 export function kernelRunStoredColumns(db: StoreDb) {
 	const {
