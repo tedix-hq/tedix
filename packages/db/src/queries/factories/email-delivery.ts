@@ -1,13 +1,14 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { and, eq, inArray, like, sql } from "drizzle-orm";
-import { alias as pgAlias, type PgTable } from "drizzle-orm/pg-core";
+import { and, eq, inArray, like, sql, type SQL } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { alias as sqliteAlias } from "drizzle-orm/sqlite-core";
-import { coreTable } from "../../core-store/client";
-import { anyIds, coreStore, jsonRead } from "../../core-store/dialect";
+import { pgTextArray } from "../../core-store/dialect";
+import { getLogStores } from "../../log-stores";
 import type { DbQueryClient } from "../../query-client";
-import { skillRunArtifacts as d1SkillRunArtifacts } from "../../schema/cognitive";
+import { skillRunArtifacts } from "../../schema-pg/core";
+import { skillRunArtifacts as logArtifacts } from "../../schema/cognitive";
 import { chunkForBoundParams } from "../../utils/batch";
-import { readLogStores } from "../../utils/log-store";
+import { overlappingLogPartitions } from "../../utils/log-store";
 
 const text = (value: unknown): string | null =>
 	typeof value === "string" && value.length > 0 ? value : null;
@@ -16,6 +17,45 @@ const text = (value: unknown): string | null =>
 // workflows can still declare email_send: the skill-runtime bridge calls the
 // new tool, but its receipt keeps the declared method name.
 const TEDI_EMAIL_SEND_METHODS = ["send_tedi_email", "email_send"];
+
+const pgTimeline = alias(skillRunArtifacts, "email_timeline");
+const logTimeline = sqliteAlias(logArtifacts, "email_timeline");
+
+function readEmailReceipts(
+	db: DbQueryClient,
+	artifacts: typeof skillRunArtifacts | typeof logArtifacts,
+	timeline: typeof pgTimeline | typeof logTimeline,
+	runFilter: SQL,
+	namespace: SQL,
+	method: SQL,
+) {
+	// The timeline identifies the call; the full receipt says whether it sent.
+	return db
+		.select({
+			runId: artifacts.runId,
+			path: artifacts.path,
+			contentInline: artifacts.contentInline,
+			contentR2Key: artifacts.contentR2Key,
+		})
+		.from(timeline)
+		.innerJoin(
+			artifacts,
+			and(
+				eq(artifacts.runId, timeline.runId),
+				eq(artifacts.path, sql`substr(${timeline.path}, 10)`),
+			),
+		)
+		.where(
+			and(
+				runFilter,
+				like(timeline.path, "timeline/%/calls/%.json"),
+				eq(timeline.outcome, "success"),
+				eq(artifacts.outcome, "success"),
+				eq(namespace, "tedi"),
+				inArray(method, TEDI_EMAIL_SEND_METHODS),
+			),
+		);
+}
 
 export async function countFactoryEmailSends(
 	db: DbQueryClient,
@@ -26,52 +66,31 @@ export async function countFactoryEmailSends(
 	const counts = new Map<string, number>();
 	if (runIds.length === 0) return counts;
 
-	const read = (store: DbQueryClient) => {
-		const artifacts = coreTable(store, d1SkillRunArtifacts);
-		const postgres = coreStore(store) === "postgres";
-		const timeline = postgres
-			? (pgAlias(
-					artifacts as unknown as PgTable,
-					"email_timeline",
-				) as unknown as typeof artifacts)
-			: sqliteAlias(artifacts, "email_timeline");
-		const receipt = postgres
-			? sql`${timeline.contentInline}::jsonb`
-			: timeline.contentInline;
-		// The inline timeline identifies the call. The full receipt distinguishes
-		// provider acceptance from a successful RPC that returned sent: false.
-		return store
-			.select({
-				runId: artifacts.runId,
-				path: artifacts.path,
-				contentInline: artifacts.contentInline,
-				contentR2Key: artifacts.contentR2Key,
-			})
-			.from(timeline)
-			.innerJoin(
-				artifacts,
-				and(
-					eq(artifacts.runId, timeline.runId),
-					eq(artifacts.path, sql`substr(${timeline.path}, 10)`),
-				),
-			)
-			.where(
-				and(
-					anyIds(store, timeline.runId, runIds),
-					like(timeline.path, "timeline/%/calls/%.json"),
-					eq(timeline.outcome, "success"),
-					eq(artifacts.outcome, "success"),
-					sql`coalesce(${jsonRead(store, receipt, ["ns"])}, ${jsonRead(store, receipt, ["namespace"])}) = 'tedi'`,
-					inArray(
-						sql`coalesce(${jsonRead(store, receipt, ["m"])}, ${jsonRead(store, receipt, ["method"])})`,
-						TEDI_EMAIL_SEND_METHODS,
-					),
-				),
-			);
-	};
-	const pages = (await readLogStores(db, read, { from: lookback })) ?? [
-		await read(db),
-	];
+	const stores = getLogStores(db);
+	const logs = await overlappingLogPartitions(stores?.partitions ?? [], {
+		from: lookback,
+	});
+	const receipt = sql`${pgTimeline.contentInline}::jsonb`;
+	const pages = await Promise.all([
+		readEmailReceipts(
+			stores?.main ?? db,
+			skillRunArtifacts,
+			pgTimeline,
+			sql`${pgTimeline.runId} = ANY(${pgTextArray(runIds)}::text[])`,
+			sql`coalesce(${receipt} ->> 'ns', ${receipt} ->> 'namespace')`,
+			sql`coalesce(${receipt} ->> 'm', ${receipt} ->> 'method')`,
+		),
+		...logs.map((store) =>
+			readEmailReceipts(
+				store,
+				logArtifacts,
+				logTimeline,
+				sql`${logTimeline.runId} IN (SELECT value FROM json_each(${JSON.stringify(runIds)}))`,
+				sql`coalesce(json_extract(${logTimeline.contentInline}, '$.ns'), json_extract(${logTimeline.contentInline}, '$.namespace'))`,
+				sql`coalesce(json_extract(${logTimeline.contentInline}, '$.m'), json_extract(${logTimeline.contentInline}, '$.method'))`,
+			),
+		),
+	]);
 	const receipts = new Map(
 		pages
 			.reverse()

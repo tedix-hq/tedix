@@ -9667,9 +9667,13 @@ export const skillRunEffectObservations = pgTable(
 		organizationId: text("organization_id").notNull(),
 		skillRunId: text("skill_run_id").notNull(),
 		workItemId: text("work_item_id"),
-		source: text("source").notNull().default("human_attestation"),
+		source: text("source", { enum: ["human_attestation"] })
+			.notNull()
+			.default("human_attestation"),
 		observerUserId: text("observer_user_id").notNull(),
-		observedState: text("observed_state").notNull(),
+		observedState: text("observed_state", {
+			enum: ["confirmed", "contradicted", "uncertain"],
+		}).notNull(),
 		evidenceRef: text("evidence_ref").notNull(),
 		effectNote: text("effect_note").notNull(),
 		observedAt: text("observed_at").notNull(),

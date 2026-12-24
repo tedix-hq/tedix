@@ -1,10 +1,10 @@
 import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
-import { coreTable } from "../core-store/client";
-import { booleanValue, jsonRead } from "../core-store/dialect";
-import { runtimeProfiles as schemaRuntimeProfiles } from "../schema/control-plane";
-import { tediRuntimeLeases } from "../schema/tedi-runtime";
-import { tedis as schemaTedis } from "../schema/tedis";
+import {
+	runtimeProfiles,
+	tediRuntimeLeases as leases,
+	tedis,
+} from "../schema-pg/core";
 
 /**
  * List tedis whose assigned runtime profile sets `runtimePolicy.alwaysOn=true`.
@@ -14,8 +14,7 @@ import { tedis as schemaTedis } from "../schema/tedis";
  * region resync — anything that bypasses keepAlive). Returns id + slug only;
  * the cron probes health and calls TEDI_SERVICE.fetch to wake.
  *
- * Filters on the JSON path `runtime_profiles.config.runtimePolicy.alwaysOn`
- * through jsonRead. Tedis without an assigned profile (FK NULL) are
+ * Tedis without an assigned profile (FK NULL) are
  * excluded, and so are retired tedis — retirement keeps the row (and its
  * memory) alive, so without this predicate the keepalive cron would keep
  * resurrecting workers their organization has already retired.
@@ -23,8 +22,6 @@ import { tedis as schemaTedis } from "../schema/tedis";
 export async function getAlwaysOnTedis(
 	db: DbClient,
 ): Promise<Array<{ id: string; slug: string }>> {
-	const tedis = coreTable(db, schemaTedis);
-	const runtimeProfiles = coreTable(db, schemaRuntimeProfiles);
 	const rows = await db
 		.select({ id: tedis.id, slug: tedis.slug })
 		.from(tedis)
@@ -40,7 +37,7 @@ export async function getAlwaysOnTedis(
 		)
 		.where(
 			and(
-				sql`${jsonRead(db, runtimeProfiles.config, ["runtimePolicy", "alwaysOn"], "boolean")} = ${booleanValue(db, true)}`,
+				sql`${runtimeProfiles.config} #> '{runtimePolicy,alwaysOn}' = 'true'::jsonb`,
 				isNull(tedis.retiredAt),
 			),
 		);
@@ -65,7 +62,6 @@ export async function tryAcquireTediRuntimeLease(
 	db: DbClient,
 	params: TryAcquireTediRuntimeLeaseParams,
 ): Promise<boolean> {
-	const leases = coreTable(db, tediRuntimeLeases);
 	const nowMs = params.nowMs ?? Date.now();
 	const expiresAt = nowMs + params.ttlMs;
 	const leaseId = `${params.tediId}:${params.name}`;
@@ -114,7 +110,6 @@ export async function releaseTediRuntimeLease(
 	db: DbClient,
 	params: ReleaseTediRuntimeLeaseParams,
 ): Promise<void> {
-	const leases = coreTable(db, tediRuntimeLeases);
 	const leaseId = `${params.tediId}:${params.name}`;
 	await db
 		.delete(leases)

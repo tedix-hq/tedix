@@ -1,14 +1,18 @@
-/** Portable bootstrap reads; JSON stays text for the runtime's existing parsers. */
+/** Runtime bootstrap reads; JSON stays text for the runtime's existing parsers. */
 import { sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import { coreTable } from "../core-store/client";
-import { tedis } from "../schema/tedis";
-import { organizations } from "../schema/organizations";
-import { tediSecrets } from "../schema/tedi-secrets";
-import { apiKeys } from "../schema/api-keys";
-import { billingAccounts, billingPlanVersions } from "../schema/billing";
-import { policyPacks } from "../schema/control-plane";
-import { tediApprovalRequests } from "../schema/approvals";
+import {
+	apiKeys,
+	billingAccounts,
+	billingPlanVersions,
+	organizations,
+	policyPacks,
+	tediApprovalRequests,
+	tediSecrets,
+	tedis,
+} from "../schema-pg/core";
+import { tedis as sqliteTedis } from "../schema/tedis";
 
 export interface TediRuntimeRouteRow {
 	id: string;
@@ -30,8 +34,8 @@ export async function getTediRuntimeRouteBySlug(
   SELECT t.id, t.slug, t.organization_id AS "organizationId",
    t.runtime_kind AS "runtimeKind", t.isolate_agent_id AS "isolateAgentId", t.status,
    t.descope_mcp_resource_id AS "descopeMcpResourceId", o.descope_tenant_id AS "organizationDescopeTenantId"
-  FROM ${coreTable(db, tedis)} t
-  LEFT JOIN ${coreTable(db, organizations)} o ON o.id = t.organization_id
+  FROM ${tedis} t
+  LEFT JOIN ${organizations} o ON o.id = t.organization_id
   WHERE t.slug = ${slug} LIMIT 1`)) ?? null
 	);
 }
@@ -43,7 +47,7 @@ export async function getTediEmailIngressRouteBySlug(
 ): Promise<{ agentId: string } | null> {
 	return (
 		(await db.get<{ agentId: string }>(sql`
-  SELECT coalesce(isolate_agent_id, slug) AS "agentId" FROM ${coreTable(db, tedis)}
+  SELECT coalesce(isolate_agent_id, slug) AS "agentId" FROM ${coreTable(db, sqliteTedis)}
   WHERE slug = ${slug} AND retired_at IS NULL AND (status IS NULL OR status != 'paused') LIMIT 1`)) ??
 		null
 	);
@@ -61,7 +65,7 @@ export async function getTediRuntimeBodyGeneration(
 		}>(sql`SELECT body_generation_id AS "bodyGenerationId",
   body_generation_token_hash AS "bodyGenerationTokenHash",
   body_generation_token_expires_at AS "bodyGenerationTokenExpiresAt"
-  FROM ${coreTable(db, tedis)} WHERE id = ${tediId} LIMIT 1`)) ?? null
+  FROM ${tedis} WHERE id = ${tediId} LIMIT 1`)) ?? null
 	);
 }
 
@@ -74,7 +78,7 @@ export async function markTediRuntimeBodyGenerationReady(
 		at: string;
 	},
 ): Promise<void> {
-	await db.run(sql`UPDATE ${coreTable(db, tedis)} SET body_generation_status = 'ready',
+	await db.run(sql`UPDATE ${tedis} SET body_generation_status = 'ready',
   body_generation_external_id = ${input.externalId}, body_generation_heartbeat_at = ${input.at},
   last_seen_at = ${input.at}, updated_at = CURRENT_TIMESTAMP
   WHERE id = ${input.tediId} AND body_generation_id = ${input.generationId}`);
@@ -86,7 +90,7 @@ export async function getTediRuntimeEncryptedSecret(
 	name: string,
 ): Promise<string | null> {
 	const row = await db.get<{ encrypted_value: string | null }>(sql`
-  SELECT encrypted_value FROM ${coreTable(db, tediSecrets)} WHERE tedi_id = ${tediId} AND name = ${name} LIMIT 1`);
+  SELECT encrypted_value FROM ${tediSecrets} WHERE tedi_id = ${tediId} AND name = ${name} LIMIT 1`);
 	return row?.encrypted_value ?? null;
 }
 
@@ -104,7 +108,7 @@ export async function findTediRuntimeApiKeyByHash(
 	now: string,
 ): Promise<TediRuntimeApiKeyRow | null> {
 	const select = sql`SELECT id, organization_id AS "organizationId", status,
-  expires_at AS "expiresAt", CAST(ip_allowlist AS text) AS "ipAllowlist" FROM ${coreTable(db, apiKeys)}`;
+  expires_at AS "expiresAt", CAST(ip_allowlist AS text) AS "ipAllowlist" FROM ${apiKeys}`;
 	const current = await db.get<TediRuntimeApiKeyRow>(
 		sql`${select} WHERE key_hash = ${keyHash} LIMIT 1`,
 	);
@@ -130,12 +134,11 @@ export async function resolveCanonicalRuntimeParentIdentity(
 	db: DbQueryClient,
 	name: string,
 ): Promise<TediRuntimeIdentityRow | null> {
-	const t = coreTable(db, tedis);
 	return (
 		(await db.get<TediRuntimeIdentityRow>(sql`SELECT id, organization_id AS "orgId", slug,
-  isolate_agent_id AS "isolateAgentId", runtime_kind AS "runtimeKind", status FROM ${t}
+  isolate_agent_id AS "isolateAgentId", runtime_kind AS "runtimeKind", status FROM ${tedis}
   WHERE COALESCE(isolate_agent_id, slug) = ${name}
-   AND (SELECT COUNT(*) FROM ${t} WHERE COALESCE(isolate_agent_id, slug) = ${name}) = 1 LIMIT 1`)) ??
+   AND (SELECT COUNT(*) FROM ${tedis} WHERE COALESCE(isolate_agent_id, slug) = ${name}) = 1 LIMIT 1`)) ??
 		null
 	);
 }
@@ -151,7 +154,7 @@ export async function resolveTediRuntimeIdentity(
 	return (
 		(await db.get<TediRuntimeIdentityRow>(sql`SELECT id, organization_id AS "orgId", slug,
   isolate_agent_id AS "isolateAgentId", runtime_kind AS "runtimeKind", status
-  FROM ${coreTable(db, tedis)} WHERE ${where} LIMIT 1`)) ?? null
+  FROM ${tedis} WHERE ${where} LIMIT 1`)) ?? null
 	);
 }
 
@@ -162,7 +165,7 @@ export async function getTediRuntimeChannels(
 	const row = await db.get<{
 		channels: string | null;
 	}>(sql`SELECT CAST(channels AS text) AS channels
-  FROM ${coreTable(db, tedis)} WHERE id = ${tediId} LIMIT 1`);
+  FROM ${tedis} WHERE id = ${tediId} LIMIT 1`);
 	return row?.channels ?? null;
 }
 
@@ -181,12 +184,12 @@ export async function getTediRuntimeGovernance(
 		}>(sql`SELECT CAST(t.tool_policy AS text) AS "toolPolicy", CAST(t.budgets AS text) AS budgets,
   CAST(o.metadata AS text) AS "organizationMetadata",
   CAST(p.max_iterations_per_task AS double precision) AS "runtimeProfileMaxIterationsPerTask",
-  CASE WHEN EXISTS(SELECT 1 FROM ${coreTable(db, tediSecrets)} s
+  CASE WHEN EXISTS(SELECT 1 FROM ${tediSecrets} s
    WHERE s.tedi_id = t.id AND s.name = 'POPPY_AGENT_SIGNING_KEY') THEN 1 ELSE 0 END AS "poppyAgentEnabled"
-  FROM ${coreTable(db, tedis)} t
-  JOIN ${coreTable(db, organizations)} o ON o.id = t.organization_id
-  LEFT JOIN ${coreTable(db, billingAccounts)} a ON a.organization_id = t.organization_id
-  LEFT JOIN ${coreTable(db, billingPlanVersions)} p ON p.id = a.plan_version_id
+  FROM ${tedis} t
+  JOIN ${organizations} o ON o.id = t.organization_id
+  LEFT JOIN ${billingAccounts} a ON a.organization_id = t.organization_id
+  LEFT JOIN ${billingPlanVersions} p ON p.id = a.plan_version_id
   WHERE t.id = ${tediId} LIMIT 1`)) ?? null
 	);
 }
@@ -198,9 +201,9 @@ export async function getTediRuntimePolicy(db: DbQueryClient, tediId: string) {
 			runtimeOverrides: string | null;
 		}>(sql`
   SELECT CAST(pp.definition AS text) AS definition, CAST(t.runtime_overrides AS text) AS "runtimeOverrides"
-  FROM ${coreTable(db, tedis)} t
-  JOIN ${coreTable(db, policyPacks)} pp ON pp.id = COALESCE(t.policy_pack_id,
-   (SELECT fallback.id FROM ${coreTable(db, policyPacks)} fallback
+  FROM ${tedis} t
+  JOIN ${policyPacks} pp ON pp.id = COALESCE(t.policy_pack_id,
+   (SELECT fallback.id FROM ${policyPacks} fallback
     WHERE fallback.slug = 'system-default' AND fallback.scope = 'system' AND fallback.status = 'active'
     ORDER BY fallback.version DESC LIMIT 1)) WHERE t.id = ${tediId} LIMIT 1`)) ??
 		null
@@ -214,7 +217,7 @@ export async function getTediRuntimeRepoConfig(
 	const row = await db.get<{
 		repo_config: string | null;
 	}>(sql`SELECT CAST(repo_config AS text) AS repo_config
-  FROM ${coreTable(db, tedis)} WHERE id = ${tediId} LIMIT 1`);
+  FROM ${tedis} WHERE id = ${tediId} LIMIT 1`);
 	return row?.repo_config ?? null;
 }
 
@@ -235,8 +238,7 @@ export async function getTediRuntimeApproval(
 	return (
 		(await db.get<TediRuntimeApprovalRow>(sql`SELECT status, resolution, tedi_id AS "tediId", org_id AS "orgId",
   CAST(payload AS text) AS payload, resolved_at AS "resolvedAt", resolved_by AS "resolvedBy"
-  FROM ${coreTable(db, tediApprovalRequests)} WHERE id = ${id} LIMIT 1`)) ??
-		null
+  FROM ${tediApprovalRequests} WHERE id = ${id} LIMIT 1`)) ?? null
 	);
 }
 
@@ -246,7 +248,7 @@ export async function updateTediRuntimeApprovalResolution(
 	resolution: string,
 ): Promise<void> {
 	await db.run(
-		sql`UPDATE ${coreTable(db, tediApprovalRequests)} SET resolution = ${resolution} WHERE id = ${id}`,
+		sql`UPDATE ${tediApprovalRequests} SET resolution = ${resolution} WHERE id = ${id}`,
 	);
 }
 
@@ -262,7 +264,7 @@ export async function getTediRuntimeCanonicalIsolateId(
 		isolateAgentId: string | null;
 		retiredAt: string | null;
 	}>(sql`
-  SELECT isolate_agent_id AS "isolateAgentId", retired_at AS "retiredAt" FROM ${coreTable(db, tedis)} WHERE id = ${tediId} LIMIT 1`);
+  SELECT isolate_agent_id AS "isolateAgentId", retired_at AS "retiredAt" FROM ${tedis} WHERE id = ${tediId} LIMIT 1`);
 	return {
 		exists: row != null,
 		isolateAgentId: row?.isolateAgentId ?? null,

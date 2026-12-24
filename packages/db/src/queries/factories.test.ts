@@ -1,3 +1,8 @@
+import { DatabaseSync } from "node:sqlite";
+import { renderLogsDbSchema } from "../../scripts/logs-db-schema";
+import { postgresClientView } from "../core-store/client";
+import { configureLogStore } from "../log-stores";
+import { createD1Facade } from "../test/d1-facade";
 import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	projects,
@@ -242,7 +247,7 @@ describe("listFactoryHealth", () => {
 		});
 	});
 
-	it("credits an email-only run for accepted sends, including R2-backed receipts", async () => {
+	it("credits accepted sends across Postgres and SQLite logs, including R2-backed receipts", async () => {
 		const { db } = await seed();
 		const runId = "r-radar-1";
 		const sent = JSON.stringify({
@@ -271,6 +276,29 @@ describe("listFactoryHealth", () => {
 			('failure-receipt', ${runId}, ${failed}, ${sent.replace('"sent":true', '"sent":false')}, NULL),
 			('retry-timeline', ${runId}, ${"timeline/" + retry}, ${timeline}, NULL),
 			('retry-receipt', ${runId}, ${retry}, NULL, 'message-receipt')`);
+		using logs = new DatabaseSync(":memory:");
+		logs.exec(renderLogsDbSchema("skill_run_artifacts"));
+		logs.exec(renderLogsDbSchema("log_partition"));
+		logs.exec(`INSERT INTO log_partition VALUES ('current', 'active',
+			'2026-10-01', NULL, '2026-10-15')`);
+		const insertLog = logs.prepare(`INSERT INTO skill_run_artifacts
+			(id, run_id, path, content_inline) VALUES (?, ?, ?, ?)`);
+		insertLog.run("duplicate-timeline", runId, `timeline/${success}`, timeline);
+		insertLog.run("duplicate-receipt", runId, success, sent);
+		const archived = "epochs/0/steps/x:notify/1/attempts/1/calls/run/3.json";
+		insertLog.run("archived-timeline", runId, `timeline/${archived}`, timeline);
+		insertLog.run(
+			"archived-receipt",
+			runId,
+			archived,
+			sent.replace("message-1", "message-2"),
+		);
+		configureLogStore(
+			db,
+			{ LOGS_DB: createD1Facade(logs) },
+			[],
+			postgresClientView(db),
+		);
 		const artifactBucket = {
 			get: async (key: string) =>
 				key === "message-receipt" ? { text: async () => sent } : null,
@@ -285,7 +313,7 @@ describe("listFactoryHealth", () => {
 		).find((entry) => entry.slug === "radar");
 		expect(radar).toMatchObject({
 			verdict: "healthy",
-			runs: [{ runId, delivered: 1, outputs: { emailSends: 1 } }],
+			runs: [{ runId, delivered: 2, outputs: { emailSends: 2 } }],
 		});
 	});
 });
