@@ -5,25 +5,22 @@
 
 import { CREDIT_VALUE_EUR_MICROS } from "@tedix/api-contract/utils/credit-pricing";
 import { and, eq, gt, type SQL, sql, type SQLWrapper } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { coreStore } from "../../core-store/dialect";
-import { billingAccounts as schemaBillingAccounts } from "../../schema/billing";
+import type { BillingCreditKind } from "../../schema/billing-credits";
 import {
-	type BillingCreditKind,
-	billingCreditConsumptions as schemaBillingCreditConsumptions,
-	billingCreditMeterOutbox as schemaBillingCreditMeterOutbox,
-	billingCreditTopUps as schemaBillingCreditTopUps,
-	billingCreditUsageTotals as schemaBillingCreditUsageTotals,
-} from "../../schema/billing-credits";
+	billingAccounts,
+	billingCreditConsumptions,
+	billingCreditMeterOutbox,
+	billingCreditTopUps,
+	billingCreditUsageTotals,
+} from "../../schema-pg/core";
 import { buildCreditNoticeStatements } from "./credit-notice-statements";
 import {
 	creditAdmissionPredicate,
 	creditCapacityCte,
 	creditPoolCte,
 } from "./credit-pool";
-import { sqlMax, sqlMin } from "./credit-sql";
 import { liveAtSql } from "./usage-window";
 
 export interface CreditConsumptionInput {
@@ -47,7 +44,7 @@ export interface CreditConsumptionInput {
 const CREDIT_METER_EVENT = "tedix_credits";
 
 /**
- * The D1 batch statements that record one consumption and apply it: insert
+ * The batch statements that record one consumption and apply it: insert
  * the split row, draw top-ups soonest-expiring first, add to the period
  * totals for the organization, tedi and member, raise the 80%/100% notices,
  * and queue pay-as-you-go credits for the Stripe meter. Statements after the
@@ -59,25 +56,13 @@ export function buildCreditConsumptionStatements(
 ) {
 	const subject = { tediId: input.tediId, userId: input.userId };
 	// An untyped literal in the Postgres CTE projection defaults to text.
-	const amount =
-		coreStore(db) === "postgres"
-			? sql<number>`(${input.credits})::bigint`
-			: sql<number>`(${input.credits})`;
+	const amount = sql<number>`(${input.credits})::bigint`;
 	const pool = creditPoolCte(db, {
 		organizationId: input.organizationId,
 		now: input.now,
 		subject,
 	});
 	const capacity = creditCapacityCte(db, pool, { now: input.now, subject });
-	const billingCreditUsageTotals = coreTable(
-		db,
-		schemaBillingCreditUsageTotals,
-	);
-	const billingCreditConsumptions = coreTable(
-		db,
-		schemaBillingCreditConsumptions,
-	);
-	const billingCreditTopUps = coreTable(db, schemaBillingCreditTopUps);
 	const periodIncludedUsed = db
 		.select({ used: billingCreditUsageTotals.includedCredits })
 		.from(billingCreditUsageTotals)
@@ -104,23 +89,14 @@ export function buildCreditConsumptionStatements(
 				paygEnabled: capacity.paygEnabled,
 				topUpRemaining: capacity.topUpRemaining,
 				amount: sql<number>`${amount}`.as("amount"),
-				includedPart: sql<number>`${sqlMin(
-					db,
-					amount,
-					sqlMax(
-						db,
-						sql`${capacity.includedCredits} - COALESCE((${periodIncludedUsed}), 0)`,
-						sql`0`,
+				includedPart:
+					sql<number>`LEAST(${amount}, GREATEST(${capacity.includedCredits} - COALESCE((${periodIncludedUsed}), 0), 0))`.as(
+						"included_part",
 					),
-				)}`.as("included_part"),
 			})
 			.from(capacity),
 	);
-	const topUpPart = sql<number>`${sqlMin(
-		db,
-		sql`${split.amount} - ${split.includedPart}`,
-		split.topUpRemaining,
-	)}`;
+	const topUpPart = sql<number>`LEAST(${split.amount} - ${split.includedPart}, ${split.topUpRemaining})`;
 	const paygPart = sql<number>`${split.amount} - ${split.includedPart} - ${topUpPart}`;
 	const insert = db
 		.with(pool, capacity, split)
@@ -193,7 +169,7 @@ export function buildCreditConsumptionStatements(
 				and(
 					eq(billingCreditTopUps.organizationId, input.organizationId),
 					sql`${billingCreditTopUps.consumedCredits} < ${billingCreditTopUps.credits}`,
-					liveAtSql(db, "billing_credit_top_ups.expires_at", input.now),
+					liveAtSql(billingCreditTopUps.expiresAt, input.now),
 				),
 			),
 	);
@@ -201,7 +177,7 @@ export function buildCreditConsumptionStatements(
 		.with(ordered)
 		.update(billingCreditTopUps)
 		.set({
-			consumedCredits: sql`${billingCreditTopUps.consumedCredits} + ${sqlMin(db, ordered.remaining, sql`(${need}) - ${ordered.before}`)}`,
+			consumedCredits: sql`${billingCreditTopUps.consumedCredits} + LEAST(${ordered.remaining}, (${need}) - ${ordered.before})`,
 			updatedAt: input.now,
 		})
 		.from(ordered)
@@ -270,14 +246,7 @@ export function buildCreditConsumptionStatements(
 				},
 			});
 
-	const meterAccount = alias(
-		coreTable(db, schemaBillingAccounts),
-		"meter_account",
-	);
-	const billingCreditMeterOutbox = coreTable(
-		db,
-		schemaBillingCreditMeterOutbox,
-	);
+	const meterAccount = alias(billingAccounts, "meter_account");
 	const meter = db
 		.insert(billingCreditMeterOutbox)
 		.select(

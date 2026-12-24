@@ -1,12 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { organizations } from "../../schema/organizations";
-import { tedis } from "../../schema/tedis";
-import { runtimeSubmissions } from "../../schema/runtime-submissions";
-import { tediArtifacts } from "../../schema/tedi-artifacts";
-import { billingAccounts, billingPlanVersions } from "../../schema/billing";
-import { billingProviderUsage } from "../../schema/billing-usage";
+import {
+	organizations,
+	tedis,
+	runtimeSubmissions,
+	tediArtifacts,
+	billingAccounts,
+	billingPlanVersions,
+	billingProviderUsage,
+} from "../../schema-pg/core";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { getCreditPoolSnapshot } from "./credit-pool";
 import { getOrgMeterRollup, settleOrgBillingMeters } from "./meters";
@@ -23,9 +25,9 @@ describe("on migrated Postgres", () => {
 		db = fixture.db;
 		close = fixture.close;
 		await db
-			.insert(coreTable(db, organizations))
+			.insert(organizations)
 			.values({ id: "org-meter", name: "Meter Org", slug: "meter-org" });
-		await db.insert(coreTable(db, billingPlanVersions)).values({
+		await db.insert(billingPlanVersions).values({
 			id: "plan-meter",
 			planKey: "growth",
 			version: 9002,
@@ -50,7 +52,7 @@ describe("on migrated Postgres", () => {
 			effectiveAt: periodStart,
 			createdAt: now,
 		});
-		await db.insert(coreTable(db, billingAccounts)).values({
+		await db.insert(billingAccounts).values({
 			organizationId: "org-meter",
 			planVersionId: "plan-meter",
 			status: "active",
@@ -61,7 +63,7 @@ describe("on migrated Postgres", () => {
 			updatedAt: now,
 		});
 		for (const slug of ["agent-one", "agent-two"])
-			await db.insert(coreTable(db, tedis)).values({
+			await db.insert(tedis).values({
 				id: `tedi-${slug}`,
 				organizationId: "org-meter",
 				name: slug,
@@ -73,7 +75,7 @@ describe("on migrated Postgres", () => {
 	});
 
 	it("counts usage per meter and charges the plan's rate past the allowance", async () => {
-		const usage = coreTable(db, billingProviderUsage);
+		const usage = billingProviderUsage;
 		const walletRow = (
 			group: string,
 			identity: "anonymous" | "named",
@@ -101,7 +103,7 @@ describe("on migrated Postgres", () => {
 				walletRow("flush-2:g2", "anonymous", 1500, 500),
 			]);
 
-		const submissions = coreTable(db, runtimeSubmissions);
+		const submissions = runtimeSubmissions;
 		for (const [i, kind] of (
 			["skill_workflow", "workflow", "system", "home"] as const
 		).entries())
@@ -116,7 +118,7 @@ describe("on migrated Postgres", () => {
 			});
 		// 3 automatic starts used ("home" does not count); the plan allows 2.
 
-		const artifacts = coreTable(db, tediArtifacts);
+		const artifacts = tediArtifacts;
 		await db.insert(artifacts).values({
 			id: "artifact-1",
 			organizationId: "org-meter",

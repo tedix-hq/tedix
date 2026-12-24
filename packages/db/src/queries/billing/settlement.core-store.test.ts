@@ -1,16 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { billingAccounts, billingPlanVersions } from "../../schema/billing";
 import {
+	billingAccounts,
+	billingPlanVersions,
 	billingCreditConsumptions,
 	billingCreditUsageTotals,
-} from "../../schema/billing-credits";
-import {
 	billingUsageCharges,
 	billingUsageReservations,
-} from "../../schema/billing-usage";
-import { organizations } from "../../schema/organizations";
+	organizations,
+} from "../../schema-pg/core";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { settleBillingUsage } from "./settlement";
 
@@ -30,12 +28,12 @@ describe("voice charge settlement", () => {
 		const fixture = await createMigratedPostgres();
 		db = fixture.db;
 		close = fixture.close;
-		await db.insert(coreTable(db, organizations)).values({
+		await db.insert(organizations).values({
 			id: "org",
 			name: "Org",
 			slug: "org",
 		});
-		await db.insert(coreTable(db, billingPlanVersions)).values({
+		await db.insert(billingPlanVersions).values({
 			id: "plan",
 			planKey: "growth",
 			version: 9001,
@@ -47,14 +45,14 @@ describe("voice charge settlement", () => {
 			maxIterationsPerTask: 1,
 			effectiveAt: PERIOD_START,
 		});
-		await db.insert(coreTable(db, billingAccounts)).values({
+		await db.insert(billingAccounts).values({
 			organizationId: "org",
 			planVersionId: "plan",
 			status: "active",
 			periodStart: PERIOD_START,
 			periodEnd: PERIOD_END,
 		});
-		await db.insert(coreTable(db, billingUsageReservations)).values({
+		await db.insert(billingUsageReservations).values({
 			id: "voice-res",
 			organizationId: "org",
 			planVersionId: "plan",
@@ -112,13 +110,9 @@ describe("voice charge settlement", () => {
 			gatewayLogId: null,
 			credits: 2,
 		});
-		const reservations = await db
-			.select()
-			.from(coreTable(db, billingUsageReservations));
+		const reservations = await db.select().from(billingUsageReservations);
 		expect(reservations.map((row) => row.status)).toEqual(["settled"]);
-		const totals = await db
-			.select()
-			.from(coreTable(db, billingCreditUsageTotals));
+		const totals = await db.select().from(billingCreditUsageTotals);
 		expect(
 			totals.find(
 				(row) =>
@@ -126,9 +120,7 @@ describe("voice charge settlement", () => {
 					row.subjectKey === "organization",
 			),
 		).toMatchObject({ aiCredits: 2 });
-		const consumptions = await db
-			.select()
-			.from(coreTable(db, billingCreditConsumptions));
+		const consumptions = await db.select().from(billingCreditConsumptions);
 		expect(consumptions).toHaveLength(1);
 		expect(consumptions[0]).toMatchObject({
 			sourceRef: "voice-charge",
@@ -140,12 +132,8 @@ describe("voice charge settlement", () => {
 			id: "voice-charge",
 		});
 		expect(
-			await db
-				.select({ id: billingUsageCharges.id })
-				.from(coreTable(db, billingUsageCharges)),
+			await db.select({ id: billingUsageCharges.id }).from(billingUsageCharges),
 		).toEqual([{ id: "voice-charge" }]);
-		expect(
-			await db.select().from(coreTable(db, billingCreditConsumptions)),
-		).toHaveLength(1);
+		expect(await db.select().from(billingCreditConsumptions)).toHaveLength(1);
 	});
 });

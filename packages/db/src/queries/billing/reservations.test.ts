@@ -1,8 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { organizations } from "../../schema/organizations";
-import { billingPlanVersions, billingAccounts } from "../../schema/billing";
+import {
+	organizations,
+	billingPlanVersions,
+	billingAccounts,
+} from "../../schema-pg/core";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	getBillingReservationFreshness,
@@ -25,9 +27,9 @@ describe("on migrated Postgres", () => {
 		db = fixture.db;
 		close = fixture.close;
 		await db
-			.insert(coreTable(db, organizations))
+			.insert(organizations)
 			.values({ id: "org-example", name: "Example", slug: "example" });
-		await db.insert(coreTable(db, billingPlanVersions)).values({
+		await db.insert(billingPlanVersions).values({
 			id: "plan-example",
 			planKey: "growth",
 			version: 9001,
@@ -45,7 +47,7 @@ describe("on migrated Postgres", () => {
 			effectiveAt: now,
 			createdAt: now,
 		});
-		await db.insert(coreTable(db, billingAccounts)).values({
+		await db.insert(billingAccounts).values({
 			organizationId: "org-example",
 			planVersionId: "plan-example",
 			status: "active",

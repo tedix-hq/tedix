@@ -2,10 +2,12 @@ import { getCreditPoolSnapshot } from "./credit-pool";
 import { postWalletFlush } from "./wallet-flush";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { organizations } from "../../schema/organizations";
-import { billingPlanVersions, billingAccounts } from "../../schema/billing";
-import { billingProviderUsage } from "../../schema/billing-usage";
+import {
+	organizations,
+	billingPlanVersions,
+	billingAccounts,
+	billingProviderUsage,
+} from "../../schema-pg/core";
 import { createMigratedPostgres } from "../../test/test-postgres";
 
 const now = "2026-07-27T12:00:00.000Z";
@@ -20,9 +22,9 @@ describe("wallet flush posting", () => {
 		close = fixture.close;
 		exec = (ddl) => fixture.engine.exec(ddl);
 		await db
-			.insert(coreTable(db, organizations))
+			.insert(organizations)
 			.values({ id: "org-example", name: "Example", slug: "example" });
-		await db.insert(coreTable(db, billingPlanVersions)).values({
+		await db.insert(billingPlanVersions).values({
 			id: "plan-example",
 			planKey: "growth",
 			version: 9001,
@@ -40,7 +42,7 @@ describe("wallet flush posting", () => {
 			effectiveAt: now,
 			createdAt: now,
 		});
-		await db.insert(coreTable(db, billingAccounts)).values({
+		await db.insert(billingAccounts).values({
 			organizationId: "org-example",
 			planVersionId: "plan-example",
 			status: "active",
@@ -100,9 +102,7 @@ describe("wallet flush posting", () => {
 		const after = await snapshot();
 		// Only the model-call group draws; the five code-run groups draw none.
 		expect(before!.availableCredits - after!.availableCredits).toBe(7);
-		const evidence = await db
-			.select()
-			.from(coreTable(db, billingProviderUsage));
+		const evidence = await db.select().from(billingProviderUsage);
 		expect(evidence).toHaveLength(10);
 		expect(evidence).toEqual(
 			expect.arrayContaining([
@@ -135,8 +135,6 @@ describe("wallet flush posting", () => {
 			postWalletFlush(db, { ...flush, flushId: "rollback" }),
 		).rejects.toThrow();
 		expect((await snapshot())?.availableCredits).toBe(after?.availableCredits);
-		expect(
-			await db.select().from(coreTable(db, billingProviderUsage)),
-		).toHaveLength(10);
+		expect(await db.select().from(billingProviderUsage)).toHaveLength(10);
 	});
 });

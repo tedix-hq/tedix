@@ -8,21 +8,18 @@ import {
 	type CreditNoticeThreshold,
 } from "@tedix/api-contract/utils/credit-pricing";
 import { and, eq, exists, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
 import {
-	billingAccounts as schemaBillingAccounts,
-	billingPlanVersions as schemaBillingPlanVersions,
-} from "../../schema/billing";
-import {
-	billingCreditCaps as schemaBillingCreditCaps,
-	billingCreditConsumptions as schemaBillingCreditConsumptions,
-	billingCreditNotices as schemaBillingCreditNotices,
-	billingMemberCreditNotices as schemaBillingMemberCreditNotices,
-	billingMemberCreditTopUps as schemaBillingMemberCreditTopUps,
-	billingCreditUsageTotals as schemaBillingCreditUsageTotals,
-} from "../../schema/billing-credits";
+	billingAccounts,
+	billingPlanVersions,
+	billingCreditCaps,
+	billingCreditConsumptions,
+	billingCreditNotices,
+	billingMemberCreditNotices,
+	billingMemberCreditTopUps,
+	billingCreditUsageTotals,
+} from "../../schema-pg/core";
 
 export interface CreditNoticeInput {
 	/** The consumption row; no notice is raised unless it was recorded. */
@@ -40,24 +37,9 @@ export function buildCreditNoticeStatements(
 	db: DbClient,
 	input: CreditNoticeInput,
 ) {
-	const billingCreditUsageTotals = coreTable(
-		db,
-		schemaBillingCreditUsageTotals,
-	);
-	const billingCreditConsumptions = coreTable(
-		db,
-		schemaBillingCreditConsumptions,
-	);
 	const total = alias(billingCreditUsageTotals, "notice_total");
-	const noticeAccount = alias(
-		coreTable(db, schemaBillingAccounts),
-		"notice_account",
-	);
-	const noticePlan = alias(
-		coreTable(db, schemaBillingPlanVersions),
-		"notice_plan",
-	);
-	const billingCreditNotices = coreTable(db, schemaBillingCreditNotices);
+	const noticeAccount = alias(billingAccounts, "notice_account");
+	const noticePlan = alias(billingPlanVersions, "notice_plan");
 	const raiseNotice = (threshold: CreditNoticeThreshold) =>
 		db
 			.insert(billingCreditNotices)
@@ -98,17 +80,10 @@ export function buildCreditNoticeStatements(
 		billingCreditUsageTotals,
 		"member_notice_total",
 	);
-	const memberNoticeCap = alias(
-		coreTable(db, schemaBillingCreditCaps),
-		"member_notice_cap",
-	);
+	const memberNoticeCap = alias(billingCreditCaps, "member_notice_cap");
 	const memberNoticeTopUp = alias(
-		coreTable(db, schemaBillingMemberCreditTopUps),
+		billingMemberCreditTopUps,
 		"member_notice_top_up",
-	);
-	const billingMemberCreditNotices = coreTable(
-		db,
-		schemaBillingMemberCreditNotices,
 	);
 	const memberCapRow = db
 		.select({ cap: memberNoticeCap.monthlyCapCredits })

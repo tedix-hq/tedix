@@ -22,26 +22,23 @@ import {
 	sql,
 	type SQLWrapper,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { booleanValue } from "../../core-store/dialect";
-import {
-	type BillingAccount,
-	type BillingAccountStatus,
-	type BillingPlanKey,
-	billingAccounts as schemaBillingAccounts,
-	billingPlanVersions as schemaBillingPlanVersions,
+import type {
+	BillingAccount,
+	BillingAccountStatus,
+	BillingPlanKey,
 } from "../../schema/billing";
 import {
-	billingCreditCaps as schemaBillingCreditCaps,
-	billingMemberCreditTopUps as schemaBillingMemberCreditTopUps,
-	billingCreditTopUps as schemaBillingCreditTopUps,
-	billingCreditUsageTotals as schemaBillingCreditUsageTotals,
-} from "../../schema/billing-credits";
-import { billingServiceCreditReservations as schemaBillingServiceCreditReservations } from "../../schema/billing-service-credits";
-import { billingUsageReservations as schemaBillingUsageReservations } from "../../schema/billing-usage";
-import { sqlMax } from "./credit-sql";
+	billingAccounts,
+	billingPlanVersions,
+	billingCreditCaps,
+	billingMemberCreditTopUps,
+	billingCreditTopUps,
+	billingCreditUsageTotals,
+	billingServiceCreditReservations,
+	billingUsageReservations,
+} from "../../schema-pg/core";
 import { liveAtSql } from "./usage-window";
 
 export type CreditRefusalCode =
@@ -59,32 +56,16 @@ export interface CreditSubject {
 
 type Ref = SQLWrapper | AnyColumn;
 
-function poolAliases(db: DbClient) {
-	return {
-		account: alias(coreTable(db, schemaBillingAccounts), "account"),
-		plan: alias(coreTable(db, schemaBillingPlanVersions), "plan"),
-		orgTotal: alias(
-			coreTable(db, schemaBillingCreditUsageTotals),
-			"organization_total",
-		),
-		usedTotal: alias(
-			coreTable(db, schemaBillingCreditUsageTotals),
-			"used_total",
-		),
-		topUp: alias(coreTable(db, schemaBillingCreditTopUps), "top_up"),
-		heldAi: alias(coreTable(db, schemaBillingUsageReservations), "held_ai"),
-		heldService: alias(
-			coreTable(db, schemaBillingServiceCreditReservations),
-			"held_service",
-		),
-		tediCap: alias(coreTable(db, schemaBillingCreditCaps), "tedi_cap"),
-		memberCap: alias(coreTable(db, schemaBillingCreditCaps), "member_cap"),
-		memberTopUp: alias(
-			coreTable(db, schemaBillingMemberCreditTopUps),
-			"member_top_up",
-		),
-	};
-}
+const account = alias(billingAccounts, "account");
+const plan = alias(billingPlanVersions, "plan");
+const orgTotal = alias(billingCreditUsageTotals, "organization_total");
+const usedTotal = alias(billingCreditUsageTotals, "used_total");
+const topUp = alias(billingCreditTopUps, "top_up");
+const heldAi = alias(billingUsageReservations, "held_ai");
+const heldService = alias(billingServiceCreditReservations, "held_service");
+const tediCap = alias(billingCreditCaps, "tedi_cap");
+const memberCap = alias(billingCreditCaps, "member_cap");
+const memberTopUp = alias(billingMemberCreditTopUps, "member_top_up");
 
 /**
  * Credits held by live reservations of one organization and period: AI and
@@ -96,7 +77,6 @@ function heldCredits(
 	now: string,
 	filter?: { kind: "tedi" | "member"; value: string | null },
 ): SQL {
-	const { heldAi, heldService } = poolAliases(db);
 	const ai = db
 		.select({ total: sql`SUM(${heldAi.credits})` })
 		.from(heldAi)
@@ -104,7 +84,7 @@ function heldCredits(
 			and(
 				sql`${heldAi.organizationId} = ${ref.organizationId}`,
 				eq(heldAi.status, "reserved"),
-				liveAtSql(db, "held_ai.expires_at", now),
+				liveAtSql(heldAi.expiresAt, now),
 				sql`${heldAi.periodStart} = ${ref.periodStart}`,
 				sql`${heldAi.periodEnd} = ${ref.periodEnd}`,
 				filter?.kind === "tedi"
@@ -121,7 +101,7 @@ function heldCredits(
 			and(
 				sql`${heldService.organizationId} = ${ref.organizationId}`,
 				eq(heldService.status, "reserved"),
-				liveAtSql(db, "held_service.expires_at", now),
+				liveAtSql(heldService.expiresAt, now),
 				sql`${heldService.periodStart} = ${ref.periodStart}`,
 				sql`${heldService.periodEnd} = ${ref.periodEnd}`,
 				filter?.kind === "tedi"
@@ -141,7 +121,6 @@ function subjectUsed(
 	kind: "tedi" | "member",
 	key: string | null,
 ): SQL {
-	const { usedTotal } = poolAliases(db);
 	const total = db
 		.select({
 			used: sql`${usedTotal.aiCredits} + ${usedTotal.codeRunCredits} + ${usedTotal.serviceCredits}`,
@@ -163,8 +142,6 @@ export function buildCreditPoolSelect(
 	db: DbClient,
 	input: { organizationId: string; now: string; subject?: CreditSubject },
 ) {
-	const { account, plan, orgTotal, topUp, tediCap, memberCap, memberTopUp } =
-		poolAliases(db);
 	const tediId = input.subject?.tediId ?? null;
 	const userId = input.subject?.userId ?? null;
 	const topUpRemaining = db
@@ -176,7 +153,7 @@ export function buildCreditPoolSelect(
 			and(
 				eq(topUp.organizationId, account.organizationId),
 				sql`${topUp.consumedCredits} < ${topUp.credits}`,
-				liveAtSql(db, "top_up.expires_at", input.now),
+				liveAtSql(topUp.expiresAt, input.now),
 			),
 		);
 	const cap = (
@@ -274,7 +251,7 @@ export function buildCreditPoolSelect(
 				"service_credits",
 			),
 			paygEnabled:
-				sql<number>`(${plan.allowOverage} = ${booleanValue(db, true)} AND ${account.overageEnabled} = ${booleanValue(db, true)} AND ${account.hardSpendLimitMicros} IS NOT NULL)`.as(
+				sql<boolean>`(${plan.allowOverage} AND ${account.overageEnabled} AND ${account.hardSpendLimitMicros} IS NOT NULL)`.as(
 					"payg_enabled",
 				),
 			paygOptedIn: sql<number>`${account.overageEnabled}`.as("payg_opted_in"),
@@ -330,8 +307,7 @@ export function creditPoolCte(
 
 /**
  * Over `pool`: available credits and, only where a cap exists, the tedi's
- * and member's use including their live holds. SQLite evaluates a CASE
- * branch's subqueries only when that branch is taken.
+ * and member's use including their live holds.
  */
 export function buildCreditCapacitySelect(
 	db: DbClient,
@@ -379,18 +355,11 @@ export function buildCreditCapacitySelect(
 			heldCredits: pool.heldCredits,
 			tediCap: pool.tediCap,
 			memberCap: pool.memberCap,
-			availableCredits: sql<number>`${sqlMax(
-				db,
-				sql`${pool.includedCredits} - ${pool.includedUsed}`,
-				sql`0`,
-			)}
+			availableCredits:
+				sql<number>`GREATEST(${pool.includedCredits} - ${pool.includedUsed}, 0)
 				+ ${pool.topUpRemaining}
 				+ CASE WHEN ${pool.paygEnabled}
-					THEN ${sqlMax(
-						db,
-						sql`CAST((${pool.paygCapMicros} - ${pool.paygChargeMicros}) / ${CREDIT_VALUE_EUR_MICROS} AS BIGINT)`,
-						sql`0`,
-					)}
+					THEN GREATEST(CAST((${pool.paygCapMicros} - ${pool.paygChargeMicros}) / ${CREDIT_VALUE_EUR_MICROS} AS BIGINT), 0)
 					ELSE 0 END
 				- ${pool.heldCredits}`.as("available_credits"),
 			tediUsed: sql<number>`CASE WHEN ${pool.tediCap} IS NULL THEN 0 ELSE

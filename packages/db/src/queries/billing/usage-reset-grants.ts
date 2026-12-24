@@ -6,11 +6,9 @@
 
 import { and, desc, eq, gte, or } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { billingUsageResetGrants as schemaBillingUsageResetGrants } from "../../schema/billing-credits";
+import { billingUsageResetGrants } from "../../schema-pg/core";
 
-export type UsageResetGrantRow =
-	typeof schemaBillingUsageResetGrants.$inferSelect;
+export type UsageResetGrantRow = typeof billingUsageResetGrants.$inferSelect;
 
 export async function insertUsageResetGrant(
 	db: DbClient,
@@ -23,7 +21,7 @@ export async function insertUsageResetGrant(
 		reason: string | null;
 	},
 ): Promise<void> {
-	const grants = coreTable(db, schemaBillingUsageResetGrants);
+	const grants = billingUsageResetGrants;
 	await db.insert(grants).values(input).onConflictDoNothing({
 		target: grants.id,
 	});
@@ -34,7 +32,7 @@ export async function listUsageResetGrants(
 	db: DbClient,
 	input: { organizationId: string; since: string },
 ): Promise<UsageResetGrantRow[]> {
-	const grants = coreTable(db, schemaBillingUsageResetGrants);
+	const grants = billingUsageResetGrants;
 	return db
 		.select()
 		.from(grants)

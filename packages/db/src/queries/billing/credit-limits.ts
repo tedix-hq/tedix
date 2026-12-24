@@ -7,14 +7,13 @@
 import type { CreditNoticeThreshold } from "@tedix/api-contract/utils/credit-pricing";
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
-import { coreTable } from "../../core-store/client";
-import { billingAccounts as schemaBillingAccounts } from "../../schema/billing";
 import {
-	billingCreditCaps as schemaBillingCreditCaps,
-	billingCreditNotices as schemaBillingCreditNotices,
-	billingMemberCreditTopUps as schemaBillingMemberCreditTopUps,
-	billingCreditUsageTotals as schemaBillingCreditUsageTotals,
-} from "../../schema/billing-credits";
+	billingAccounts,
+	billingCreditCaps,
+	billingCreditNotices,
+	billingMemberCreditTopUps,
+	billingCreditUsageTotals,
+} from "../../schema-pg/core";
 
 export interface CreditNoticeRow {
 	threshold: CreditNoticeThreshold;
@@ -25,7 +24,6 @@ export async function listCreditNotices(
 	db: DbClient,
 	input: { organizationId: string; periodStart: string },
 ): Promise<CreditNoticeRow[]> {
-	const billingCreditNotices = coreTable(db, schemaBillingCreditNotices);
 	const rows = await db
 		.select({
 			threshold: billingCreditNotices.threshold,
@@ -64,15 +62,6 @@ export async function listCreditSubjectUsage(
 		subjectKind: "tedi" | "member";
 	},
 ): Promise<CreditSubjectUsageRow[]> {
-	const billingCreditUsageTotals = coreTable(
-		db,
-		schemaBillingCreditUsageTotals,
-	);
-	const billingCreditCaps = coreTable(db, schemaBillingCreditCaps);
-	const billingMemberCreditTopUps = coreTable(
-		db,
-		schemaBillingMemberCreditTopUps,
-	);
 	const [totals, caps] = await db.batch([
 		db
 			.select({
@@ -103,7 +92,6 @@ export async function listCreditSubjectUsage(
 	let defaultCap: number | null = null;
 	const topUps = new Map<string, number>();
 	if (input.subjectKind === "member") {
-		const billingAccounts = coreTable(db, schemaBillingAccounts);
 		const [accountRows, topUpRows] = await db.batch([
 			db
 				.select({ defaultCap: billingAccounts.defaultMemberCapCredits })
@@ -166,7 +154,7 @@ export async function getCreditSubjectUsedCredits(
 		subjectKey: string;
 	},
 ): Promise<number> {
-	const totals = coreTable(db, schemaBillingCreditUsageTotals);
+	const totals = billingCreditUsageTotals;
 	const [row] = await db
 		.select({
 			used: sql<number>`${totals.aiCredits} + ${totals.codeRunCredits} + ${totals.serviceCredits}`,
@@ -208,7 +196,6 @@ export async function setCreditCaps(
 	db: DbClient,
 	input: SetCreditCapsInput,
 ): Promise<void> {
-	const billingCreditCaps = coreTable(db, schemaBillingCreditCaps);
 	const defaultCapStatements =
 		input.defaultMemberCapCredits === undefined
 			? []
@@ -221,7 +208,7 @@ export async function setCreditCaps(
 						throw new Error(
 							"Monthly credit caps must be non-negative integers",
 						);
-					const billingAccounts = coreTable(db, schemaBillingAccounts);
+
 					return [
 						db
 							.update(billingAccounts)
