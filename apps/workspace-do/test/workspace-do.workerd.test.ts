@@ -124,6 +124,11 @@ import type { WorkspaceRpc } from "../src/workspace-rpc";
 import { type ScriptStep, workSubscriptionKey } from "./worker";
 import { personChatsName } from "../src/person-chats";
 import {
+	piApprovalKey,
+	workspacePiFacet,
+	type PiApprovalRegistration,
+} from "../src/workspace-pi-alarm";
+import {
 	scope,
 	testEnv,
 	type Stub,
@@ -4610,6 +4615,198 @@ test("Workspace Pi stays parked for approval while a reminder fires, then finish
 	expect(await decide(card!.approvalId)).toMatchObject({ applied: true });
 	await expectFinished(ws, own, paused.turnId, "The document is ready.");
 	expect(await ws.outputQuery(own, { op: "list" })).toHaveLength(1);
+});
+
+/** A Pi turn that stopped to wait for a person to accept its staged document. */
+async function parkedPiTurn() {
+	const own = { ...scope, workspaceId: "pilot-scripts" };
+	await seedWorkspaceRows([own]);
+	await privateTo(own, "u1");
+	const chat = workspaceChat(own);
+	const { ws, run, chatEvents } = chat;
+	await seedWorkspaceApprovalPreference(ws, "ask_for_changes");
+	await ws.outputQuery(own, { op: "initialize" });
+	const started = await run(
+		"Stage a document.",
+		`export default async ({ outputs }) => outputs.create({ title: "Parked document", content: { kind: "document", blocks: [] } })`,
+	);
+	const [card] = ofType(
+		await chatEvents(started.conversationId),
+		"approval.requested",
+	);
+	await ws.scriptModel(own, [
+		{ waitForApprovalId: card!.approvalId, reply: "Waiting for approval." },
+		{ text: "The document is ready." },
+	]);
+	const paused = await sendUserTurn(ws, own, "Wait for the approval.", {
+		conversationId: started.conversationId,
+	});
+	// Parked: nothing here runs the turn and it waits for the decision.
+	await expect
+		.poll(() =>
+			runInDurableObject(ws, (instance) => {
+				const { running, store } = (instance as WorkspaceDO)["svc"];
+				return (
+					!running.has(paused.turnId) &&
+					store.get<PiApprovalRegistration>(piApprovalKey(paused.turnId))
+						?.pending
+				);
+			}),
+		)
+		.toBe(true);
+	const wake = () =>
+		runInDurableObject(ws, (instance) => {
+			const { store } = (instance as WorkspaceDO)["svc"];
+			return workspacePiFacet(
+				(instance as unknown as { ctx: DurableObjectState }).ctx,
+				paused.conversationId,
+			).notifyApproval(
+				paused.turnId,
+				store.get<PiApprovalRegistration>(piApprovalKey(paused.turnId))!,
+			);
+		});
+	const send = (turnId: string, text: string) =>
+		sendUserTurn(ws, own, text, {
+			turnId,
+			conversationId: paused.conversationId,
+		});
+	return { ...chat, own, card: card!, paused, wake, send };
+}
+
+test.each(["a timed recheck", "a decision", "a new message"] as const)(
+	"Workspace Pi checks access again when %s resumes a parked turn",
+	async (resume) => {
+		const { ws, own, card, paused, wake, send, chatEvents, decide } =
+			await parkedPiTurn();
+		const waitKey = () =>
+			runInDurableObject(
+				ws,
+				(instance) =>
+					(instance as WorkspaceDO)["svc"].store.get<PiApprovalRegistration>(
+						piApprovalKey(paused.turnId),
+					)?.signalKey,
+			);
+		// The first resume still has access, and parks again.
+		const first = await waitKey();
+		await wake();
+		await expect.poll(waitKey).not.toBe(first);
+		const calls = (await ws.readModelCalls(own)).length;
+		const before = (await chatEvents(paused.conversationId)).at(-1)!.seq;
+		const messageId = crypto.randomUUID();
+		await privateTo(own, "another-owner");
+		try {
+			if (resume === "a timed recheck") await wake();
+			if (resume === "a decision") await decide(card.approvalId);
+			if (resume === "a new message") await send(messageId, "Use euros.");
+			await expect
+				.poll(async () => (await ws.readTurn(own, paused.turnId))?.status)
+				.toBe("failed");
+			await runDurableObjectAlarm(ws);
+			const after = (await chatEvents(paused.conversationId)).filter(
+				(event) => event.seq > before,
+			);
+			expect((await ws.readModelCalls(own)).length).toBe(calls);
+			for (const type of ["turn.started", "assistant.delta"] as const)
+				expect(ofType(after, type)).toEqual([]);
+			// An accepted change still applies; the agent runs nothing after it.
+			expect(
+				ofType(after, "step.started").filter(
+					(event) => event.tool === "run_code",
+				),
+			).toEqual([]);
+			if (resume === "a new message")
+				await expect
+					.poll(async () =>
+						ofType(
+							await chatEvents(paused.conversationId),
+							"message.returned",
+						).map((event) => event.messageId),
+					)
+					.toContain(messageId);
+		} finally {
+			await privateTo(own, "u1");
+		}
+	},
+);
+
+test("Workspace Pi answers a message sent during a reply once, in the next turn", async () => {
+	const own = { ...scope, workspaceId: "pilot-scripts" };
+	await seedWorkspaceRows([own]);
+	await privateTo(own, "u1");
+	const ws = workspace(own);
+	const calls = (await ws.readModelCalls(own)).length;
+	await scriptTool(
+		ws,
+		own,
+		"export default async () => { await new Promise((resolve) => setTimeout(resolve, 1500)); return 42; }",
+		"First answer.",
+	);
+	const turn = await sendUserTurn(ws, own, "Total the invoices");
+	await expect
+		.poll(async () => (await ws.readModelCalls(own)).length)
+		.toBe(calls + 1);
+	await ws.scriptModel(own, [{ text: "In euros." }]);
+	const messageId = crypto.randomUUID();
+	const queued = await sendUserTurn(ws, own, "Use euros", {
+		turnId: messageId,
+		conversationId: turn.conversationId,
+	});
+	expect(queued).toMatchObject({ queued: true });
+	// The running turn already holds its own script.
+	await ws.scriptModel(own, [{ text: "In euros." }]);
+	await expect
+		.poll(async () => (await ws.readTurn(own, messageId))?.status, {
+			timeout: 20_000,
+		})
+		.toBe("finished");
+	expect(await ws.readTurn(own, messageId)).toMatchObject({
+		text: "In euros.",
+	});
+	const asked = (await ws.readModelCalls(own))
+		.slice(calls)
+		.filter((call) => call.at(-1) === "Use euros");
+	expect(asked).toHaveLength(1);
+});
+
+test("Workspace Pi answers a message sent while parked for approval, and still continues after it", async () => {
+	const { ws, own, card, paused, send, chatEvents, decide } =
+		await parkedPiTurn();
+	const calls = (await ws.readModelCalls(own)).length;
+	await ws.scriptModel(own, [{ text: "Euros noted." }]);
+	const messageId = crypto.randomUUID();
+	expect(await send(messageId, "Use euros")).toMatchObject({ queued: true });
+	await expect
+		.poll(async () => (await ws.readTurn(own, messageId))?.status, {
+			timeout: 20_000,
+		})
+		.toBe("finished");
+	expect(await ws.readTurn(own, messageId)).toMatchObject({
+		text: "Euros noted.",
+	});
+	expect(await ws.readTurn(own, paused.turnId)).toMatchObject({
+		status: "finished",
+		text: "Waiting for approval.",
+	});
+	expect(
+		(await ws.readModelCalls(own))
+			.slice(calls)
+			.filter((call) => call.at(-1) === "Use euros"),
+	).toHaveLength(1);
+	await ws.scriptModel(own, [{ text: "The document is ready." }]);
+	const before = (await chatEvents(paused.conversationId)).at(-1)!.seq;
+	expect(await decide(card.approvalId)).toMatchObject({ applied: true });
+	await expect
+		.poll(
+			async () =>
+				ofType(
+					(await chatEvents(paused.conversationId)).filter(
+						(event) => event.seq > before,
+					),
+					"assistant.done",
+				).map((event) => event.text),
+			{ timeout: 20_000 },
+		)
+		.toEqual(["The document is ready."]);
 });
 
 test("a script replay reuses the saved result, refuses changed arguments and never resends an uncertain call", async () => {

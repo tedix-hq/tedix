@@ -300,7 +300,17 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 
 	async assertWorkspacePiTurn(scope: WorkspaceScope, turnId: string) {
 		this.bindScope(scope);
-		await this.svc.turnExecution.waitForPiResume(turnId);
+		try {
+			await this.svc.turnExecution.checkPiAccess(turnId);
+		} catch (error) {
+			// A parked turn has no executor to report this, so end it here.
+			this.svc.alarm.failTurn(
+				turnId,
+				error instanceof Error ? error.message : String(error),
+			);
+			await this.svc.scheduleAlarm(Date.now());
+			throw error;
+		}
 		if (
 			!usesWorkspacePiPilot(this.env, scope) ||
 			this.#turn(turnId)?.status !== "running" ||

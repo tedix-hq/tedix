@@ -30,7 +30,7 @@ import { commandFollowupOwnsApproval } from "./workspace-command-summary";
 import { unknownActionResult as unknownResult } from "./call-failure";
 import {
 	piApprovalKey,
-	workspacePiFacet,
+	wakeParkedPiTurn,
 	type PiApprovalWait,
 	type PiApprovalRegistration,
 } from "./workspace-pi-alarm";
@@ -75,7 +75,10 @@ interface Host {
 	readonly staged: StagedChanges;
 	readonly queue: Pick<
 		ReturnType<typeof createWorkspaceMessageQueue>,
-		"createOrigins" | "queueDecisionNote" | "sendDecisionNotes"
+		| "createOrigins"
+		| "queueDecisionNote"
+		| "sendDecisionNotes"
+		| "queuedMessages"
 	>;
 	readonly stagedReceipts: Map<string, Map<string, string>>;
 	readonly compliance: SqlComplianceAdapter;
@@ -105,16 +108,7 @@ export function createWorkspaceApprovals(host: Host) {
 		if (!running) return false;
 		const wait = host.store.get<PiApprovalWait>(piApprovalKey(running.turn_id));
 		if (wait?.approvalId !== approval.approval_id) return false;
-		host.ctx.waitUntil(
-			Promise.resolve(
-				workspacePiFacet(host.ctx, approval.conversation_id).notifyApproval(
-					running.turn_id,
-					wait,
-				),
-			).catch(() => {
-				// Pi's durable deadline will read the same decision if this delivery is lost.
-			}),
-		);
+		wakeParkedPiTurn(host.ctx, approval.conversation_id, running.turn_id, wait);
 		return true;
 	}
 
@@ -143,8 +137,18 @@ export function createWorkspaceApprovals(host: Host) {
 			approval.status === "sending" ||
 			approval.status === "approved"
 		) {
+			// A message sent meanwhile must not wait for the decision: end this
+			// turn as the old loop does, so the message gets the next one.
+			const yields =
+				(registration?.taskId === wait.taskId &&
+					registration.yieldedReply !== undefined) ||
+				host.queue.queuedMessages(turn.conversation_id).length > 0;
 			host.ctx.storage.transactionSync(() => {
-				host.store.put(key, { ...wait, pending: true });
+				host.store.put(key, {
+					...wait,
+					pending: !yields,
+					...(yields ? { yieldedReply: reply } : {}),
+				});
 				if (registration?.taskId !== wait.taskId)
 					host.events.append(turn.conversation_id, {
 						type: "assistant.delta",
@@ -153,7 +157,7 @@ export function createWorkspaceApprovals(host: Host) {
 						text: boundedEventText(reply),
 					});
 			});
-			return { pending: true };
+			return yields ? { pending: false, yields } : { pending: true };
 		}
 		if (registration?.taskId === wait.taskId)
 			host.store.put(key, { ...wait, pending: false });

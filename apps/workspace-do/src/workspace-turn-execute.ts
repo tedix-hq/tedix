@@ -209,19 +209,18 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 		);
 	}
 
-	function waitForPiResume(
-		turnId: string,
-		checkpoint?: PiCheckpoint,
-		scope?: WorkspaceScope,
-	) {
-		const existing = resumeChecks.get(turnId);
-		if (existing) return existing;
-		if (host.running.has(turnId) && !checkpoint) return undefined;
-		const prior = checkpoint ?? piCheckpoint(turnId);
-		if (!prior) return undefined;
-		const check = verifyResume(scope ?? prior.plan.scope, prior.input);
-		resumeChecks.set(turnId, check);
-		return check;
+	/**
+	 * Calls within one resume share its check. Once a turn has parked for
+	 * approval, or while nothing here runs it, every call checks again.
+	 */
+	function checkPiAccess(turnId: string) {
+		if (
+			host.running.has(turnId) &&
+			host.store.get(piApprovalKey(turnId)) === undefined
+		)
+			return resumeChecks.get(turnId);
+		const prior = piCheckpoint(turnId);
+		return prior && verifyResume(prior.plan.scope, prior.input);
 	}
 
 	function resumeInterruptedPiTurn(scope: WorkspaceScope, row: TurnRow) {
@@ -235,7 +234,10 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 			return true;
 		const controller = new AbortController();
 		host.running.set(row.turn_id, controller);
-		void waitForPiResume(row.turn_id, checkpoint, scope);
+		const check = verifyResume(scope, checkpoint.input);
+		// `execute` awaits it and reports the failure.
+		check.catch(() => {});
+		resumeChecks.set(row.turn_id, check);
 		host.ctx.waitUntil(
 			execute(
 				scope,
@@ -665,6 +667,16 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 						return;
 					}
 					if (host.turn(turnId)?.status !== "running") return;
+					const wait = pilot
+						? host.store.get<PiApprovalRegistration>(piApprovalKey(turnId))
+						: undefined;
+					if (
+						wait?.yieldedReply !== undefined &&
+						result.stopReason === "answered"
+					) {
+						result.text = wait.yieldedReply;
+						result.waitForApprovalId = wait.approvalId;
+					}
 					if (selectionUsage !== undefined)
 						result.usage = investigationUsage(selectionUsage, result.usage);
 					const usage = result.usage
@@ -837,10 +849,10 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 							durationMs: Date.now() - startedAt,
 						});
 				} finally {
+					resumeChecks.delete(turnId);
 					host.running.delete(turnId);
 					if (!keepPi || host.turn(turnId)?.status !== "running") {
 						if (host.turn(turnId)?.status !== "running") {
-							resumeChecks.delete(turnId);
 							deletePiCheckpoint(host.ctx.storage, piCheckpointKey(turnId));
 							host.store.delete(piApprovalKey(turnId));
 						}
@@ -915,6 +927,6 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 		resumeInterruptedPiTurn,
 		piCheckpoint,
 		execute,
-		waitForPiResume,
+		checkPiAccess,
 	};
 }

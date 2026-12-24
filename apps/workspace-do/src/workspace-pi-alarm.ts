@@ -14,7 +14,11 @@ export type PiApprovalWait = {
 	taskId: number;
 	signalKey: string;
 };
-export type PiApprovalRegistration = PiApprovalWait & { pending: boolean };
+/** `yieldedReply`: the turn stopped waiting so that a newer message gets answered. */
+export type PiApprovalRegistration = PiApprovalWait & {
+	pending: boolean;
+	yieldedReply?: string;
+};
 const WAKE_RETRY_MS = 30_000;
 
 export function workspacePiFacet(
@@ -27,6 +31,22 @@ export function workspacePiFacet(
 		WorkspacePiFacet,
 		"run" | "drive" | "stop" | "notifyApproval" | "recoverProjection"
 	>;
+}
+
+/** Wake a parked turn so it reads the decision, or a message sent meanwhile. */
+export function wakeParkedPiTurn(
+	ctx: DurableObjectState,
+	conversationId: string,
+	turnId: string,
+	wait: PiApprovalWait,
+) {
+	ctx.waitUntil(
+		Promise.resolve(
+			workspacePiFacet(ctx, conversationId).notifyApproval(turnId, wait),
+		).catch(() => {
+			// Pi's durable deadline reads the same state if this delivery is lost.
+		}),
+	);
 }
 
 export function createWorkspaceAlarmDeadlines(

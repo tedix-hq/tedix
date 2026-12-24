@@ -406,6 +406,11 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 								until,
 							};
 						}
+						if (state.yields)
+							return {
+								output: [{ type: "text", text: "End this turn here." }],
+								control: { terminate: true },
+							};
 						return {
 							output: [
 								{

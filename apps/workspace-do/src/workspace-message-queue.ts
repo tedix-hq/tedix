@@ -5,8 +5,21 @@ import type {
 	WorkspaceUserMessage,
 } from "./attachments";
 import type { SqlEventLedger } from "./event-ledger";
-import type { TurnRequest, WorkspaceScope } from "./env";
-import type { WorkspaceSession } from "./session-access";
+import {
+	usesWorkspacePiPilot,
+	type TurnRequest,
+	type WorkspaceEnv,
+	type WorkspaceScope,
+} from "./env";
+import {
+	workspaceSessionAccess,
+	type WorkspaceSession,
+} from "./session-access";
+import {
+	piApprovalKey,
+	wakeParkedPiTurn,
+	type PiApprovalRegistration,
+} from "./workspace-pi-alarm";
 import { workspaceLog, type WorkspaceLogFields } from "./log";
 import type { WorkspaceStorage } from "./runtime";
 import type { AddedMessage } from "./turn-loop";
@@ -57,6 +70,8 @@ interface Host {
 	readonly store: WorkspaceStorage;
 	readonly events: SqlEventLedger;
 	readonly ctx: DurableObjectState;
+	readonly env: WorkspaceEnv;
+	scheduleAlarm(due: number): Promise<void>;
 	bindScope(scope: WorkspaceScope): void;
 	turn(turnId: string): TurnRow | undefined;
 	diagnostics(): Partial<WorkspaceLogFields>;
@@ -79,6 +94,15 @@ export function createWorkspaceMessageQueue(host: Host) {
 			"SELECT * FROM queued_messages WHERE conversation_id = ? AND status IN ('queued', 'next') ORDER BY (status = 'next') DESC, rowid ASC",
 			conversationId,
 		);
+	}
+
+	/** A turn parked for approval would leave a new message unanswered. */
+	function wakeIfParked(turn: TurnRow) {
+		const wait = host.store.get<PiApprovalRegistration>(
+			piApprovalKey(turn.turn_id),
+		);
+		if (wait?.pending)
+			wakeParkedPiTurn(host.ctx, turn.conversation_id, turn.turn_id, wait);
 	}
 
 	/** Hold a message for the turn that is working, and show it as waiting. */
@@ -118,6 +142,7 @@ export function createWorkspaceMessageQueue(host: Host) {
 			now,
 			working.conversation_id,
 		);
+		wakeIfParked(working);
 		return row;
 	}
 
@@ -328,9 +353,32 @@ export function createWorkspaceMessageQueue(host: Host) {
 		scope: WorkspaceScope,
 		conversationId: string,
 	): Promise<boolean> {
-		if (host.runningTurnIn(conversationId)) return false;
+		const working = host.runningTurnIn(conversationId);
 		const [next] = queuedMessages(conversationId);
-		if (!next) return false;
+		if (working && next) wakeIfParked(working);
+		if (working || !next) return false;
+		// The sender may have lost access while the message waited.
+		if (next.actor_kind === "user" && usesWorkspacePiPilot(host.env, scope)) {
+			const access = await workspaceSessionAccess(
+				host.env,
+				{ scope, actorId: next.actor_id, actorKind: "user", scopes: null },
+				true,
+			);
+			if (access === "unknown") {
+				await host.scheduleAlarm(Date.now() + 1_000);
+				return false;
+			}
+			// Another caller may have taken or changed the queue during the read.
+			if (
+				host.runningTurnIn(conversationId) ||
+				queuedMessages(conversationId)[0]?.message_id !== next.message_id
+			)
+				return false;
+			if (access === "denied") {
+				returnQueuedMessage(next);
+				return startQueuedMessage(scope, conversationId);
+			}
+		}
 		const request = readQueuedRequest(next);
 		host.store.run(
 			"UPDATE queued_messages SET status = 'started' WHERE message_id = ?",

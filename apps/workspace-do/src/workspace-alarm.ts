@@ -295,6 +295,11 @@ export function createWorkspaceAlarm(host: Host) {
 		return true;
 	}
 
+	function failTurn(turnId: string, reason: string) {
+		const turn = host.turn(turnId);
+		if (turn?.status === "running") stopTurn(turn, reason, "failed");
+	}
+
 	function stopTurn(
 		turn: TurnRow,
 		reason: string,
@@ -358,5 +363,5 @@ export function createWorkspaceAlarm(host: Host) {
 		host.waiters.delete(turn.turn_id);
 	}
 
-	return { alarm, cancelTurn, wake };
+	return { alarm, cancelTurn, failTurn, wake };
 }

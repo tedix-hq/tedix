@@ -380,6 +380,8 @@ export function wireWorkspaceDo(
 		runningTurnIn,
 		sendTurn: host.sendTurn,
 		diagnostics,
+		env,
+		scheduleAlarm,
 	});
 
 	const moves = createWorkspaceConversationMove({
